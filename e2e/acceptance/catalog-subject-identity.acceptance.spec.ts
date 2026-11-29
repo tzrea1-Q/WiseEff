@@ -41,6 +41,10 @@ test("reviews Huawei shared aliases and driver rules from module management", as
   const name = "huawei,direct_charger";
   const subjectId = "csub_drv_huawei_direct_charger";
   const route = `/parameter-admin/modules?selectedSubject=${subjectId}`;
+  async function selectIdentity(subjectName: string) {
+    await page.getByRole("button", { name: `更多操作：${subjectName}`, exact: true }).click();
+    await page.getByRole("menuitem", { name: `共享标识：${subjectName}`, exact: true }).click();
+  }
   const foreignOrganizationId = "org-foreign-rules";
   const foreignProjectId = "foreign-rules-project";
   try {
@@ -87,7 +91,7 @@ test("reviews Huawei shared aliases and driver rules from module management", as
     await catalogScreenshot(page, testInfo, "huawei-organization-match-1440x900");
 
     await signInCatalogActor(page, "platform-admin", route);
-    await page.getByRole("button", { name: `共享标识：${name}` }).click();
+    await selectIdentity(name);
     const identity = page.getByRole("dialog", { name: `共享标识：${name}` });
     const aliasLabel = "保留旧名为正式目录别名";
     const keepOldAlias = identity.getByRole("checkbox", { name: aliasLabel });
@@ -123,7 +127,7 @@ test("reviews Huawei shared aliases and driver rules from module management", as
     await catalogScreenshot(page, testInfo, "huawei-shared-alias-preview-1440x900");
 
     await signInBrowserAsUser(page, reviewer.userId, reviewer.email, reviewer.name, catalogAppUrl(route));
-    await page.getByRole("button", { name: `共享标识：${name}` }).click();
+    await selectIdentity(name);
     await identity.getByText("复核已有共享标识候选").click();
     await identity.getByLabel("候选编号").fill(candidateId!);
     await identity.getByRole("button", { name: "读取待审核候选" }).click();
@@ -162,7 +166,7 @@ test("reviews Huawei shared aliases and driver rules from module management", as
         fileName, role: "base", sortOrder: 0, content }] }, foreignAuth);
 
     await signInCatalogActor(page, "platform-admin", route);
-    await page.getByRole("button", { name: `共享标识：${name}` }).click();
+    await selectIdentity(name);
     await identity.getByRole("combobox", { name: "共享标识操作" }).click();
     await page.getByRole("option", { name: "修订驱动默认规则" }).click();
     await identity.getByRole("combobox", { name: "驱动性质" }).click();
@@ -212,7 +216,7 @@ test("reviews Huawei shared aliases and driver rules from module management", as
     await catalogScreenshot(page, testInfo, "huawei-shared-driver-rules-preview-1440x900");
 
     await signInBrowserAsUser(page, reviewer.userId, reviewer.email, reviewer.name, catalogAppUrl(route));
-    await page.getByRole("button", { name: `共享标识：${name}` }).click();
+    await selectIdentity(name);
     await identity.getByText("复核已有共享标识候选").click();
     await identity.getByLabel("候选编号").fill(rulesCandidateId!);
     await identity.getByRole("button", { name: "读取待审核候选" }).click();
@@ -227,7 +231,7 @@ test("reviews Huawei shared aliases and driver rules from module management", as
 
     const openSharedIdentity = async (subjectRoute: string, subjectName: string) => {
       await signInCatalogActor(page, "platform-admin", subjectRoute);
-      await page.getByRole("button", { name: `共享标识：${subjectName}` }).click();
+      await selectIdentity(subjectName);
       return page.getByRole("dialog", { name: `共享标识：${subjectName}` });
     };
     const reviewLifecycle = async (label: string, before: string, after: string) => {
@@ -242,7 +246,7 @@ test("reviews Huawei shared aliases and driver rules from module management", as
       const reviewedId = await preview.getByText(/^候选编号/u).locator("code").first().textContent();
       expect(reviewedId).toMatch(/^ccand_/u);
       await signInBrowserAsUser(page, reviewer.userId, reviewer.email, reviewer.name, catalogAppUrl(route));
-      await page.getByRole("button", { name: `共享标识：${name}` }).click();
+      await selectIdentity(name);
       await identity.getByText("复核已有共享标识候选").click();
       await identity.getByLabel("候选编号").fill(reviewedId!);
       await identity.getByRole("button", { name: "读取待审核候选" }).click();

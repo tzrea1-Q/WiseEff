@@ -1,3 +1,5 @@
+import { Badge } from "@/components/ui/badge";
+import { RowActionMenu, type RowActionMenuProps } from "@/components/common/RowActionMenu";
 import { SelectControl } from "@/components/common/SelectControl";
 import { ViewSwitch } from "@/components/ui/view-switch";
 import { listAllCanonicalPages } from "@/application/parameter-catalog/listAllCanonicalPages";
@@ -693,28 +695,30 @@ export function CanonicalSubjectPlacementPanel({
               {!loading && inventoryComplete ? `${activeSubjectCount} 个有效主体。` : ""}查看参数定义，或维护主体的模块归属。
             </p>
           </div>
-          {canCreateSubject ? <button type="button" className="button primary sm"
-            disabled={!publicationSurface?.authoringAllowed}
-            title={publicationSurface?.authoringAllowed ? undefined : publicationError || "目录当前不可编写"}
-            onClick={() => setCreateSubjectOpen(true)}>新增主体</button> : null}
-          <button
-            type="button"
-            className="button subtle"
-            onClick={() => {
-              if (pendingRead.current) return;
-              setPublicationRefresh(value => value + 1);
-              void loadCanonical();
-              void onChanged?.();
-            }}
-            disabled={refreshing}
-          >
-            <RefreshCw
-              className={refreshing ? "dts-status-icon dts-status-icon--spin" : undefined}
-              size={14}
-              aria-hidden="true"
-            />
-            刷新规范数据
-          </button>
+          <div className="parameter-module-mapping-panel__actions ml-auto">
+            <button
+              type="button"
+              className="button subtle"
+              onClick={() => {
+                if (pendingRead.current) return;
+                setPublicationRefresh(value => value + 1);
+                void loadCanonical();
+                void onChanged?.();
+              }}
+              disabled={refreshing}
+            >
+              <RefreshCw
+                className={refreshing ? "dts-status-icon dts-status-icon--spin" : undefined}
+                size={14}
+                aria-hidden="true"
+              />
+              刷新规范数据
+            </button>
+            {canCreateSubject ? <button type="button" className="button primary"
+              disabled={!publicationSurface?.authoringAllowed}
+              title={publicationSurface?.authoringAllowed ? undefined : publicationError || "目录当前不可编写"}
+              onClick={() => setCreateSubjectOpen(true)}>新增主体</button> : null}
+          </div>
         </header>
         {lifecycleNotice ? <p role="status">{lifecycleNotice}</p> : null}
         {publicationError ? <p role="alert">{publicationError}</p> : null}
@@ -824,6 +828,35 @@ export function CanonicalSubjectPlacementPanel({
                     : subject.ownerSubjectId && (!owner || owner.membership.status !== "active" ||
                       (registrationBySubjectId.get(owner.id)?.status ?? owner.registration.status) !== "active")
                       ? "所属驱动未启用，请先恢复所属驱动。" : undefined;
+                  const more: RowActionMenuProps["items"][number][] = [];
+                  if (canManageIdentity) more.push({
+                    id: "identity", label: "共享标识", ariaLabel: `共享标识：${subject.canonicalName}`,
+                    onSelect: () => setIdentitySubjectId(subject.id)
+                  });
+                  if (subject.type === "driver" && subject.membership.status === "active" && canCreateSubject) more.push({
+                    id: "child", label: "新增子节点类型", ariaLabel: `新增子节点类型：${subject.canonicalName}`,
+                    disabled: subject.canonicalType === "node-type",
+                    title: subject.canonicalType === "node-type" ? "此主体仅在当前组织按驱动识别；新增子节点需要目录中的驱动主体。" : undefined,
+                    onSelect: () => { setCreateOwnerSubjectId(subject.id); setCreateSubjectOpen(true); }
+                  });
+                  if (!subject.definitionCounts.active && canCreateSubject && onNavigate && subject.membership.status === "active" && registrationStatus !== "retired") more.push({
+                    id: "definition", label: "新增定义", ariaLabel: `新增定义：${subject.canonicalName}`,
+                    onSelect: () => onNavigate(`${buildCatalogHref({ ...EMPTY_CATALOG_URL_ANCHOR, subjectId: subject.id })}&createDefinition=1`)
+                  });
+                  if (subject.ownerSubjectId && placementAllowed && registrationId) more.push({
+                    id: "alias", label: "编辑展示别名", ariaLabel: `编辑展示别名：${subject.canonicalName}`,
+                    disabled: !inventoryReady || openingSubjectId === subject.id,
+                    onSelect: () => {
+                      editorTrigger.current = document.activeElement instanceof HTMLButtonElement ? document.activeElement : null;
+                      closeEditor();
+                      void openPlacement(subject, registrationId);
+                    }
+                  });
+                  if (lifecycleAllowed && registrationStatus !== "retired") more.push({
+                    id: "remove", label: `移除${subjectLabel}`, ariaLabel: `移除${subjectLabel}：${subject.canonicalName}`,
+                    destructive: true, disabled: !inventoryReady,
+                    onRequestConfirmation: () => setLifecycleDialog({ intent: lifecycleIntent, subject, registrationId })
+                  });
                   const childCount = childCounts.get(subject.id) ?? 0;
                   return (
                     <li
@@ -837,32 +870,26 @@ export function CanonicalSubjectPlacementPanel({
                     >
                       <div className="parameter-module-mapping-panel__tree-label canonical-subject-identity">
                         <strong title="规范标识">{subject.canonicalName}</strong>
-                        {registration?.displayAlias ? <span className="canonical-subject-meta" title="组织展示别名">{registration.displayAlias}</span> : null}
                         <span className="parameter-module-mapping-panel__auto-tag">
                           {subjectTypeLabel(subject.type)}
                         </span>
+                        {registration?.displayAlias ? <span className="canonical-subject-alias">别名：{registration.displayAlias}</span> : null}
                       </div>
                       <span className="canonical-subject-meta">
                         {subject.definitionCounts.active} 个有效定义{subject.definitionCounts.deprecated > 0 ? ` · ${subject.definitionCounts.deprecated} 个已废弃定义` : ""}
-                        {childCount ? <span>含 {childCount} 个子节点</span> : null}
+                        {childCount ? <span> · 含 {childCount} 个子节点</span> : null}
                         {childCount && registrationStatus === "unregistered" ? <span>，将随驱动一同登记</span> : null}
                       </span>
-                      <span className="canonical-subject-meta">
-                        {subject.membership.status === "retired" ? <span className="parameter-catalog__badge" data-tone="warning">共享已退役 · </span>
-                          : owner?.membership.status === "retired" ? <span className="parameter-catalog__badge" data-tone="warning">所属驱动已退役 · </span> : null}
-                        {registrationStatus === "retired" ? <span className="parameter-catalog__badge" data-tone="warning">组织已停用 · </span> : null}
-                        {placement && !placement.moduleId ? <span className="parameter-catalog__badge" data-tone="warning">未分配模块</span> : placement
-                          ? `归属：${moduleLabels.get(placement.moduleId ?? "") ?? placement.displayName}`
-                          : "未登记"}
-                      </span>
+                      <div className="canonical-subject-meta canonical-subject-placement">
+                        <Badge variant={registrationStatus === "active" ? "secondary" : "outline"}>
+                          {registrationStatus === "active" ? "已登记" : registrationStatus === "retired" ? "组织已停用" : "未登记"}
+                        </Badge>
+                        {subject.membership.status === "retired" ? <Badge variant="outline">共享已退役</Badge>
+                          : owner?.membership.status === "retired" ? <Badge variant="outline">所属驱动已退役</Badge> : null}
+                        <span>归属：{placement?.moduleId ? moduleLabels.get(placement.moduleId) ?? placement.displayName
+                          : registrationStatus === "unregistered" ? "—" : "未分配模块"}</span>
+                      </div>
                       <div className="parameter-module-mapping-panel__actions canonical-subject-actions">
-                        {canManageIdentity ? <button type="button" className="button subtle"
-                          aria-label={`共享标识：${subject.canonicalName}`} onClick={() => setIdentitySubjectId(subject.id)}>共享标识</button> : null}
-                        {subject.type === "driver" && subject.membership.status === "active" && canCreateSubject ? <button
-                          type="button" className="button subtle" aria-label={`新增子节点类型：${subject.canonicalName}`}
-                          disabled={subject.canonicalType === "node-type"}
-                          title={subject.canonicalType === "node-type" ? "此主体仅在当前组织按驱动识别；新增子节点需要目录中的驱动主体。" : undefined}
-                          onClick={() => { setCreateOwnerSubjectId(subject.id); setCreateSubjectOpen(true); }}>新增子节点类型</button> : null}
                         {registrationId && (subject.type !== "configuration-schema" || placementAllowed) ? <button type="button" className="button subtle"
                           aria-label={editorTitle(subject)} disabled={subject.type === "configuration-schema" && !inventoryReady}
                           onClick={event => {
@@ -871,13 +898,6 @@ export function CanonicalSubjectPlacementPanel({
                             if (subject.type === "configuration-schema") void openPlacement(subject, registrationId);
                             else setRecognitionSubject({ registrationId, subject });
                           }}>{canAdmin ? "编辑" : "查看"}{subject.ownerSubjectId ? "节点" : "主体"}</button> : null}
-                        {subject.ownerSubjectId && placementAllowed && registrationId ? <button type="button" className="button subtle"
-                          aria-label={`编辑展示别名：${subject.canonicalName}`} disabled={!inventoryReady || openingSubjectId === subject.id}
-                          onClick={event => {
-                            editorTrigger.current = event.currentTarget;
-                            closeEditor();
-                            void openPlacement(subject, registrationId);
-                          }}>编辑展示别名</button> : null}
                         {subject.definitionCounts.active > 0 ? <button
                           type="button"
                           className="button subtle"
@@ -889,9 +909,7 @@ export function CanonicalSubjectPlacementPanel({
                           }}
                         >
                           {expandedSubjectId === subject.id ? "收起参数" : "查看参数"}
-                        </button> : canCreateSubject && onNavigate && subject.membership.status === "active" && registrationStatus !== "retired" ? <button
-                          type="button" className="button subtle" aria-label={`新增定义：${subject.canonicalName}`}
-                          onClick={() => onNavigate(`${buildCatalogHref({ ...EMPTY_CATALOG_URL_ANCHOR, subjectId: subject.id })}&createDefinition=1`)}>新增定义</button> : null}
+                        </button> : null}
                         {registrationAllowed && subject.registration.status === "unregistered" ? (
                           <button
                             type="button"
@@ -910,13 +928,14 @@ export function CanonicalSubjectPlacementPanel({
                             {onCreateBusinessModule ? <button type="button" className="button subtle sm" onClick={onCreateBusinessModule}>新建业务分类</button> : null}
                           </span>
                         ) : null}
-                        {lifecycleAllowed ? <button type="button" className="button subtle"
-                          aria-label={`${registrationStatus === "retired" ? "恢复" : "移除"}${subjectLabel}：${subject.canonicalName}`}
+                        {lifecycleAllowed && registrationStatus === "retired" ? <button type="button" className="button subtle"
+                          aria-label={`恢复${subjectLabel}：${subject.canonicalName}`}
                           disabled={!inventoryReady || Boolean(restoreBlockedReason)}
                           title={restoreBlockedReason}
                           onClick={() => setLifecycleDialog({ intent: lifecycleIntent, subject, registrationId })}>
-                          {registrationStatus === "retired" ? `恢复${subjectLabel}` : `移除${subjectLabel}`}
+                          恢复{subjectLabel}
                         </button> : null}
+                        {more.length > 0 ? <RowActionMenu label={`主体操作：${subject.canonicalName}`} triggerLabel={`更多操作：${subject.canonicalName}`} items={more} /> : null}
                       </div>
                       {subject.ownerSubjectId ? <div className="canonical-subject-owner-guidance">
                         <span>所属驱动：<a href={`/parameter-admin/modules?selectedSubject=${encodeURIComponent(subject.ownerSubjectId)}`}

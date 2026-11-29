@@ -33,7 +33,8 @@ test("removes and restores unregistered drivers with and without definitions in 
     for (const [subjectId, definitions] of [[SUBJECT_ID, 1], [PLACEMENT_PEER_SUBJECT_ID, 0]] as const) {
       const row = page.locator(`[data-canonical-subject-id="${subjectId}"]`);
       await expect(row).toContainText("未登记");
-      await row.getByRole("button", { name: /^移除驱动：/ }).click();
+      await row.getByRole("button", { name: /^更多操作：/ }).click();
+      await page.getByRole("menuitem", { name: /^移除驱动：/ }).click();
       const dialog = page.getByRole("dialog", { name: "移除驱动", exact: true });
       await expect(dialog).toContainText(`目录中有 ${definitions} 个有效定义`);
       await expect(dialog).toContainText("平台共享定义及其他组织的登记不受影响");

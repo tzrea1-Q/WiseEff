@@ -51,7 +51,8 @@ test.describe("canonical parameter catalog governance interactions", () => {
     const modulesUrl = "/parameter-admin/modules?moduleId=pmod-op08-driver";
     await signInCatalogActor(page, "org-admin", modulesUrl);
     const row = page.locator(`[data-canonical-subject-id="${fixture.sensorSubjectId}"]`);
-    await row.getByRole("button", { name: `移除驱动：${name}` }).click();
+    await row.getByRole("button", { name: `更多操作：${name}`, exact: true }).click();
+    await page.getByRole("menuitem", { name: `移除驱动：${name}`, exact: true }).click();
     const remove = page.getByRole("dialog", { name: "移除驱动", exact: true });
     await expect(remove).toContainText("0 个参数绑定，涉及 0 个项目");
     await expect(remove.getByRole("button", { name: "确认移除" })).toBeDisabled();
@@ -60,7 +61,8 @@ test.describe("canonical parameter catalog governance interactions", () => {
     const initial = await catalogJson(page.request, "GET", `${registrationPath}/${registration.id}`);
     expect((initial.body as { item: { status: string } }).item.status).toBe("active");
 
-    await row.getByRole("button", { name: `移除驱动：${name}` }).click();
+    await row.getByRole("button", { name: `更多操作：${name}`, exact: true }).click();
+    await page.getByRole("menuitem", { name: `移除驱动：${name}`, exact: true }).click();
     await expect(remove).toContainText("0 个参数绑定，涉及 0 个项目");
     await remove.getByRole("textbox", { name: "操作原因" }).fill("浏览器移除验证，保留此原因");
     // A real intervening retire/restore cycle makes the open confirmation stale.
@@ -109,10 +111,15 @@ test.describe("canonical parameter catalog governance interactions", () => {
     const final = await catalogJson(page.request, "GET", `${registrationPath}/${registration.id}`);
     expect((final.body as { item: { status: string; placement: { id: string } } }).item).toMatchObject({ status: "active", placement: { id: registration.placement.id } });
     await selectControlOption(page.getByRole("combobox", { name: "筛选登记状态" }), "registered");
-    await expect(row.getByRole("button", { name: `移除驱动：${name}` })).toBeEnabled();
+    await row.getByRole("button", { name: `更多操作：${name}`, exact: true }).click();
+    await expect(page.getByRole("menuitem", { name: `移除驱动：${name}` })).toBeEnabled();
+    await page.keyboard.press("Escape");
     await catalogScreenshot(page, testInfo, "registration-restored-1440x900");
     await signInCatalogActor(page, "user", modulesUrl);
-    await expect(page.getByRole("button", { name: `移除驱动：${name}` })).toHaveCount(0);
+    await expect(row).toBeVisible();
+    const more = row.getByRole("button", { name: `更多操作：${name}`, exact: true });
+    if (await more.count()) await more.click();
+    await expect(page.getByRole("menuitem", { name: `移除驱动：${name}` })).toHaveCount(0);
   });
 
   test("resolves Review Queue items through one atomic typed command", async ({ page }, testInfo) => {

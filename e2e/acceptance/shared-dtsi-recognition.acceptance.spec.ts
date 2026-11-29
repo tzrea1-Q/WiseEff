@@ -112,8 +112,9 @@ test("#1431 recognizes frozen source instances, submits an ambiguity proposal an
     await expect(placement.getByRole("status",{name:"当前主体与去向",exact:true})).toBeVisible();
     await assertNoPageOverflow(page);await catalogScreenshot(page,testInfo,"shared-related-placement-1280");
     await page.keyboard.press("Escape");await expect(placementTrigger).toBeFocused();
-    const retireTrigger=page.getByRole("button",{name:"移除节点类型：charger",exact:true});
+    const retireTrigger=page.getByRole("button",{name:"更多操作：charger",exact:true});
     await retireTrigger.click();
+    await page.getByRole("menuitem",{name:"移除节点类型：charger",exact:true}).click();
     const retirement=page.getByRole("dialog",{name:"移除节点类型",exact:true});
     await expect(retirement.getByLabel("操作原因",{exact:true})).toBeVisible();
     await expect(retirement.getByText("正在读取登记与引用影响…",{exact:true})).toHaveCount(0);
