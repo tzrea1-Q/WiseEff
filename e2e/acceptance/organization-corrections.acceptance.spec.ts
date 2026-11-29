@@ -29,10 +29,12 @@ test("sets and clears an owned node display alias in Module management", async (
     subject.ownerSubjectId && subject.state === "active" && subject.displayAlias === null);
   expect(child).toBeDefined();
   await signInBrowserAsRole(page, "admin", `/parameter-admin/modules?selectedSubject=${encodeURIComponent(child.subjectId)}`);
-  const edit = page.getByRole("button", { name: /^编辑展示别名：/ }).first();
+  const row = page.locator(`[data-canonical-subject-id="${child.subjectId}"]`);
+  const edit = page.getByRole("menuitem", { name: /^编辑展示别名：/ });
   const dialog = page.getByRole("dialog", { name: /^编辑节点展示别名/ });
   const label = "浏览器验证子节点别名";
   for (const alias of [label, ""]) {
+    await row.getByRole("button", { name: /^更多操作：/ }).click();
     await expect(edit).toBeEnabled();
     if (alias) await edit.press("Enter");
     else await edit.click();
@@ -48,7 +50,7 @@ test("sets and clears an owned node display alias in Module management", async (
     const exported = await exportStructure(request);
     expect(exported.subjects.find((subject: { subjectId: string }) => subject.subjectId === child.subjectId))
       .toEqual({ ...child, displayAlias: alias || null });
-    if (alias) await expect(page.getByText(alias, { exact: true })).toBeVisible();
+    if (alias) await expect(row.getByText(`别名：${alias}`, { exact: true })).toBeVisible();
   }
 });
 

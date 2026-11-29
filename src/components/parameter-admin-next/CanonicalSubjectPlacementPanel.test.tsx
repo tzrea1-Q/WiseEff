@@ -274,7 +274,7 @@ describe("CanonicalSubjectPlacementPanel", () => {
     const ports = createPorts();
     const pendingChild = { ...unregisteredSubject, type: "node-type" as const, ownerSubjectId: "owner" };
     const retiredRegistration = { ...registeredSubject, id: "stopped", registration: { status: "retired" as const, id: "reg-stopped" } };
-    const unset = { ...registeredSubject, id: "unset", registration: { status: "active" as const, id: "reg-unset",
+    const unset = { ...registeredSubject, id: "unset", canonicalName: "vendor,unassigned-driver", registration: { status: "active" as const, id: "reg-unset",
       placement: { id: "placement-unset", displayName: "unset", parentPlacementId: null } } };
     const retiredSubject = { ...unregisteredSubject, id: "retired", membership: { ...unregisteredSubject.membership, status: "retired" as const } };
     const items = [pendingChild, retiredRegistration, unset, retiredSubject];
@@ -286,6 +286,11 @@ describe("CanonicalSubjectPlacementPanel", () => {
       expect.objectContaining({ id: pendingChild.id, moduleId: null, ownerSubjectId: "owner" })
     ]));
     const row = await screen.findByRole("listitem", { name: `${pendingChild.canonicalName}（节点类型）` });
+    expect(within(row).getByText("未登记")).toBeVisible();
+    expect(within(row).getByText("归属：—")).toBeVisible();
+    const registered = screen.getByRole("listitem", { name: `${unset.canonicalName}（驱动）` });
+    expect(within(registered).getByText("已登记")).toBeVisible();
+    expect(within(registered).getByText("归属：未分配模块")).toBeVisible();
     expect(within(row).queryByRole("button", { name: /登记主体/ })).not.toBeInTheDocument();
   });
 
@@ -335,7 +340,7 @@ describe("CanonicalSubjectPlacementPanel", () => {
     render(<CanonicalSubjectPlacementPanel {...ports} organizationId={CATALOG_ORGANIZATION_ID} actor="org-admin" canAdmin
       onTreeSubjectsChange={onTreeSubjectsChange} />);
     const row = await screen.findByRole("listitem", { name: "vendor,driver（驱动）" });
-    expect(within(row).getByText("旧驱动名称")).toBeInTheDocument();
+    expect(within(row).getByText("别名：旧驱动名称")).toBeInTheDocument();
     expect(onTreeSubjectsChange).toHaveBeenCalledWith(expect.arrayContaining([
       expect.objectContaining({ id: "subject-driver", name: "vendor,driver", displayAlias: "旧驱动名称" }),
     ]));
@@ -398,8 +403,10 @@ describe("CanonicalSubjectPlacementPanel", () => {
     expect(within(childRow).queryByRole("button", { name: /登记主体/ })).not.toBeInTheDocument();
     expect(within(childRow).getByRole("button", { name: "编辑节点：battery1" })).toBeEnabled();
     expect(within(childRow).queryByRole("button", { name: /识别规则|调整归属|管理.*所属驱动/ })).not.toBeInTheDocument();
-    expect(within(childRow).getByRole("button", { name: "移除节点：battery1" })).toBeEnabled();
-    expect(screen.getByText("含 1 个子节点")).toBeInTheDocument();
+    await userEvent.click(within(childRow).getByRole("button", { name: "更多操作：battery1" }));
+    expect(screen.getByRole("menuitem", { name: "移除节点：battery1" })).toHaveAttribute("data-destructive", "true");
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByText(/含 1 个子节点/)).toBeInTheDocument();
     expect(within(childRow).getByRole("link", { name: driver.canonicalName })).toHaveAttribute("href", `/parameter-admin/modules?selectedSubject=${driver.id}`);
     await openPlacementEditor("battery1", "节点");
     await screen.findByRole("dialog", { name: "编辑节点：battery1" });
@@ -573,7 +580,8 @@ describe("CanonicalSubjectPlacementPanel", () => {
     render(<CanonicalSubjectPlacementPanel {...ports} organizationId={CATALOG_ORGANIZATION_ID}
       actor="org-admin" canAdmin sessionPermissions={["catalog:author", "catalog:publish"]} onNavigate={navigate} />);
     const row = await screen.findByRole("listitem", { name: /vendor,declaration/ });
-    await userEvent.setup().click(within(row).getByRole("button", { name: "新增定义：vendor,declaration" }));
+    await userEvent.click(within(row).getByRole("button", { name: "更多操作：vendor,declaration" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "新增定义：vendor,declaration" }));
     expect(navigate).toHaveBeenCalledWith(expect.stringContaining("subjectId=declaration&createDefinition=1"));
     const create = screen.getByRole("button", { name: "新增主体" });
     await waitFor(() => expect(create).toBeEnabled());
@@ -587,7 +595,8 @@ describe("CanonicalSubjectPlacementPanel", () => {
     const ports = createPorts();
     render(<CanonicalSubjectPlacementPanel {...ports} organizationId={CATALOG_ORGANIZATION_ID}
       actor="org-admin" canAdmin sessionPermissions={["catalog:author", "catalog:publish"]} />);
-    const create = await screen.findByRole("button", { name: "新增子节点类型：vendor,driver" });
+    await userEvent.click(await screen.findByRole("button", { name: "更多操作：vendor,driver" }));
+    const create = screen.getByRole("menuitem", { name: "新增子节点类型：vendor,driver" });
     await userEvent.click(create);
     const dialog = await screen.findByRole("dialog", { name: "新增主体" });
     expect(within(dialog).getByLabelText("节点名称")).toBeVisible();
@@ -600,8 +609,9 @@ describe("CanonicalSubjectPlacementPanel", () => {
       canonicalName: "fm1230_swi" }], totalCount: 1, hasMore: false, nextCursor: null, catalogReleaseId: CATALOG_RELEASE_ID });
     render(<CanonicalSubjectPlacementPanel {...ports} organizationId={CATALOG_ORGANIZATION_ID}
       actor="org-admin" canAdmin sessionPermissions={["catalog:author", "catalog:publish"]} />);
-    const create = await screen.findByRole("button", { name: "新增子节点类型：fm1230_swi" });
-    expect(create).toBeDisabled();
+    await userEvent.click(await screen.findByRole("button", { name: "更多操作：fm1230_swi" }));
+    const create = screen.getByRole("menuitem", { name: "新增子节点类型：fm1230_swi" });
+    expect(create).toHaveAttribute("aria-disabled", "true");
     expect(create).toHaveAttribute("title", "此主体仅在当前组织按驱动识别；新增子节点需要目录中的驱动主体。");
   });
 
@@ -646,7 +656,9 @@ describe("CanonicalSubjectPlacementPanel", () => {
     const ports = createPorts();
     render(<CanonicalSubjectPlacementPanel {...ports} organizationId={CATALOG_ORGANIZATION_ID} actor={canAdmin ? "org-admin" : "user"} canAdmin={canAdmin} />);
     await screen.findByRole("list", { name: "规范主体列表" });
-    expect(screen.queryByRole("button", { name: "移除驱动：vendor,driver" })).toBe(canAdmin ? screen.getByRole("button", { name: "移除驱动：vendor,driver" }) : null);
+    const trigger = screen.queryByRole("button", { name: "更多操作：vendor,driver" });
+    if (trigger) await userEvent.click(trigger);
+    expect(Boolean(screen.queryByRole("menuitem", { name: "移除驱动：vendor,driver" }))).toBe(canAdmin);
   });
 
   it.each([0, 2])("offers removal for an unregistered driver with %s definitions without requiring a destination module", async (count) => {
@@ -657,8 +669,9 @@ describe("CanonicalSubjectPlacementPanel", () => {
     ports.listRegistrations.mockResolvedValue({ items: [], totalCount: 0, hasMore: false, nextCursor: null,
       catalogReleaseId: CATALOG_RELEASE_ID });
     render(<CanonicalSubjectPlacementPanel {...ports} modules={[]} organizationId={CATALOG_ORGANIZATION_ID} actor="org-admin" canAdmin />);
-    const remove = await screen.findByRole("button", { name: "移除驱动：arm,gic-v3" });
-    await waitFor(() => expect(remove).toBeEnabled());
+    await userEvent.click(await screen.findByRole("button", { name: "更多操作：arm,gic-v3" }));
+    const remove = screen.getByRole("menuitem", { name: "移除驱动：arm,gic-v3" });
+    await waitFor(() => expect(remove).not.toHaveAttribute("aria-disabled", "true"));
   });
 
   it("keeps a failed partial inventory readable and retries the complete inventory before enabling writes", async () => {
