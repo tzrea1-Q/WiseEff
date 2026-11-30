@@ -109,6 +109,7 @@ export function RegistrationDialog({
   onRefreshEvidence
 }: RegistrationDialogProps) {
   const moduleOptions = moduleTargets ?? [];
+  const showModulePicker = moduleOptions.length > 0 || (intent === "register-subject" && moduleTargets !== undefined);
   const allowed = canExecuteGovernanceAction(actor, intent, domainState);
   const gateRef = useRef<GovernanceSubmitGate>(createGovernanceSubmitGate());
   const wasOpen = useRef(false);
@@ -365,7 +366,7 @@ export function RegistrationDialog({
                         aliasChanged && !aliasValid ? "请输入最多 128 个字符的展示别名。" : "仅当前组织可见。留空使用规范名称。"}</span>
                     </label> : null}
                     {displayAliasOnly ? <p>业务归属随所属驱动，识别继续使用规范标识及有效匹配规则。</p> : <>
-                    {moduleTargets === undefined && !initializing ? (
+                    {!showModulePicker && !initializing ? (
                       <fieldset>
                         <legend>{governanceCopy.placementMode}</legend>
                         <label>
@@ -425,7 +426,7 @@ export function RegistrationDialog({
                         onValueChange={(value) => { setCreateNew(value === "new"); setConfirmOpen(false); }}
                         options={[{ value: "existing", label: "选择业务分类" }, { value: "new", label: "新建业务分类" }]} />
                     </label> : null}
-                    {moduleTargets !== undefined && !initializing ? (
+                    {showModulePicker && !initializing ? (
                       <label>
                         目标模块
                         <SelectControl

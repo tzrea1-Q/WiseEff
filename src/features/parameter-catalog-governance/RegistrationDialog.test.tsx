@@ -407,6 +407,13 @@ describe("RegistrationDialog", () => {
     expect(screen.getByRole("button", { name: "继续确认" })).toBeDisabled();
   });
 
+  it("shows the default root placement of a restored subject with no available modules", () => {
+    renderDialog({ intent: "update-placement", domainState: ready, ifMatch: "etag-reg", moduleOptions: [] });
+    expect(screen.getByRole("radio", { name: "使用默认根放置" })).toBeChecked();
+    expect(screen.queryByRole("combobox", { name: "目标模块" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "继续确认" })).toBeDisabled();
+  });
+
   it("lets Org Admin choose default-root Placement, reconfirm, and register once with release and idempotency", async () => {
     const onCompleted = vi.fn();
     const { createRegistration } = renderDialog({ onCompleted });
