@@ -830,16 +830,22 @@ export async function buildCompleteSuccessor(
   return buildSuccessor(input);
 }
 
-export async function buildSuccessorFromSnapshot(input: BuildCompleteSuccessorInput, snapshot: PreviewSnapshot): Promise<BuildCompleteSuccessorResult> {
+export async function buildSuccessorFromSnapshot(input: BuildCompleteSuccessorInput, snapshot: PreviewSnapshot,
+  verifySpelling?: (target: CatalogReleaseNode) => Promise<boolean>): Promise<BuildCompleteSuccessorResult> {
   const [change] = input.changeSet;
-  const spelling = snapshot.coversSubjectSpellings && input.changeSet.length === 1 &&
+  const spelling = (snapshot.coversSubjectSpellings || verifySpelling) && input.changeSet.length === 1 &&
     (change.op === "rename-subject" || change.op === "set-subject-alias");
   const drivers = onlyDriverCreations(input.changeSet);
   if ((!spelling && !drivers && !onlyDefinitionEdits(input.changeSet)) ||
       snapshot.target.manifest.release.digest !== input.predecessorArtifact.digest || input.persist) {
     return fail({ kind: "invalid-input", reason: "invalid preview snapshot build" });
   }
-  return buildSuccessor(input, snapshot);
+  const result = await buildSuccessor(input, snapshot);
+  if (spelling && verifySpelling && result.ok && result.value.kind === "successor") {
+    const target = targetReleaseOf(result.value.artifact.bundle);
+    if (!target || !await verifySpelling(target)) return fail({ kind: "predecessor-incomplete", cause: { detail: "unproven-spelling-history" } });
+  }
+  return result;
 }
 
 async function buildSuccessor(

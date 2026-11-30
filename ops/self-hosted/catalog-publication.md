@@ -114,14 +114,18 @@ For a long-running job, correlate `claimed`, `activation-timeout`, `settled`, an
 
 ### Memory budgets for preview and publication
 
-For shared subject renames and formal alias edits, the API can preview against a
-validated snapshot of the pinned release. The first preview of a legacy release
-can still take longer while it validates history. Eligible spelling edits and
-Markdown definition imports store one complete target release and a reference
-to its predecessor. The target includes the carried-forward definitions, the
-imported changes, source files, and manifest indexes. Markdown previews still
-validate the complete lineage. Activation and historical replay reconstruct
-the bundle from the stored releases.
+A shared subject rename checks the proposed name and any retained alias against
+the pinned Catalog. With a verified base and sufficient name history, the API
+builds the candidate from the current target. The manager reads the activation
+checkpoint and one successor artifact. Follow the same job from `compile-append`
+to `activated`. A subsequent `artifact-read` with multiple records followed by
+`compile` means the manager used full historical validation. A missing
+checkpoint or insufficient evidence for the spelling can require that fallback.
+
+Eligible spelling edits and Markdown definition imports store one complete target
+and its predecessor reference. The target includes carried-forward definitions,
+source files, and manifest indexes. Historical replay reconstructs the bundle
+from these stored releases.
 
 Older full artifacts also contain earlier release snapshots. Preview and
 activation can read those artifacts across the Node single-string limit.

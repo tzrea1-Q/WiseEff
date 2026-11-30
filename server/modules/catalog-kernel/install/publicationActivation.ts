@@ -31,7 +31,7 @@ import {
 } from "../../catalog-publication/persistence/activationCheckpoint";
 import type { CatalogActivationReceiptRecord, ReleaseArtifactRecord } from "../../catalog-publication/persistence/types";
 import { artifactReadFailure } from "../../catalog-publication/persistence/artifactReadFailure";
-import { hasUnrenamedDriverHistory } from "../../catalog-publication/persistence/driverIdentityHistory";
+import { hasUnrenamedDriverHistory, isSharedSpellingHistoryCovered } from "../../catalog-publication/persistence/driverIdentityHistory";
 import {
   CatalogActivationReceiptId,
   CatalogMaterializationFingerprint,
@@ -80,7 +80,7 @@ import {
 } from "./publicationTypes";
 import { isPublicationFrozen } from "../../catalog-publication/runtime/freeze";
 import { inspectSubjectRulesImpact } from "../../catalog-publication/subjectRulesImpact";
-import { subjectRulesProvenance } from "../compiler/subjectIdentity";
+import { sharedSpellingEditOf, subjectRulesProvenance } from "../compiler/subjectIdentity";
 
 export type PublicationActivationOptions = MaterializeReleaseOptions;
 
@@ -233,22 +233,31 @@ const requireOnlineJob = async (db: Queryable, command: OnlinePublicationCommand
   }
 };
 
-const readOnlineArtifact = async (
-  pool: pg.Pool, command: OnlinePublicationCommand, certify: boolean, tryAppend: boolean,
-): Promise<{ lineage: StoredArtifactLineage; base: Checkpoint | null; epoch: string | null } | null> => {
+async function withPublicationRead<T>(pool: pg.Pool, deadline: number | undefined, read: (db: Queryable) => Promise<T>): Promise<T> {
   const client = await pool.connect();
   let discard = false;
   try {
     await client.query("begin isolation level repeatable read read only");
     await setSynchronizerRole(client);
-    await applyPublicationTimeouts(client, command.activationDeadlineMs);
-    const db = asQueryable(client, command.activationDeadlineMs);
+    await applyPublicationTimeouts(client, deadline);
+    const result = await read(asQueryable(client, deadline));
+    await client.query("commit");
+    return result;
+  } catch (error) {
+    await client.query("rollback").catch(() => { discard = true; });
+    throw error;
+  } finally {
+    client.release(discard || undefined);
+  }
+}
+
+const readOnlineArtifact = async (
+  pool: pg.Pool, command: OnlinePublicationCommand, certify: boolean, tryAppend: boolean,
+): Promise<{ lineage: StoredArtifactLineage; base: Checkpoint | null; epoch: string | null } | null> =>
+  withPublicationRead(pool, command.activationDeadlineMs, async db => {
     await requireOnlineJob(db, command);
     const receipt = await getReceiptByJobId(db, command.jobId);
-    if (receipt.ok) {
-      await client.query("commit");
-      return null;
-    }
+    if (receipt.ok) return null;
     const candidate = await getCandidate(db, command.candidateId);
     if (!candidate.ok) {
       throw new PublicationActivationFailure({
@@ -274,15 +283,8 @@ const readOnlineArtifact = async (
         kind: "publication-not-authorized", reason: "candidate-tampered", detail: "artifact identity does not match the candidate",
       });
     }
-    await client.query("commit");
     return { lineage: artifact.value, base, epoch };
-  } catch (error) {
-    await client.query("rollback").catch(() => { discard = true; });
-    throw error;
-  } finally {
-    client.release(discard || undefined);
-  }
-};
+  });
 
 type OnlineBundle = { artifact: ArtifactIdentity; epoch: string | null } & (
   | { kind: "full"; bundle: CatalogReleaseBundle }
@@ -319,7 +321,7 @@ async function readOnlineBundle(
 
 type CompiledInput = { compiled: CatalogInstallationRelease; checkpoint?: PreparedCheckpoint };
 
-async function compileOnlineInput(input: OnlineBundle): Promise<CompiledInput | null> {
+async function compileOnlineInput(input: OnlineBundle, pool: pg.Pool, deadline: number | undefined): Promise<CompiledInput | null> {
   if (input.kind === "append") {
     const { base, target } = input;
     const proof = base.proof;
@@ -329,7 +331,10 @@ async function compileOnlineInput(input: OnlineBundle): Promise<CompiledInput | 
         proof.materializationFingerprint !== base.materializationFingerprint) {
       throw new PublicationActivationFailure({ kind: "artifact-unreadable" });
     }
-    const appended = await timeCatalogStage("compile-append", () => compileCatalogInstallAppend(proof, base.target, target));
+    const spelling = sharedSpellingEditOf(target);
+    if (spelling && !await withPublicationRead(pool, deadline, db =>
+      isSharedSpellingHistoryCovered(db, base.target, spelling, proof))) return null;
+    const appended = await timeCatalogStage("compile-append", () => compileCatalogInstallAppend(proof, base.target, target, spelling));
     return appended && {
       compiled: appended.compiled,
       checkpoint: { epoch: base.epoch, target, proof: appended.proof, newRevisionIds: appended.newRevisionIds, newDriverIds: appended.newDriverIds },
@@ -359,7 +364,7 @@ export const prepareOnlinePublication = async (
       const input = await readOnlineBundle(pool, command, certify, tryAppend);
       if (!input) return { kind: "receipt" };
       remainingPublicationTime(command.activationDeadlineMs);
-      const result = await compileOnlineInput(input);
+      const result = await compileOnlineInput(input, pool, command.activationDeadlineMs);
       if (!result) continue;
       const { compiled } = result;
       remainingPublicationTime(command.activationDeadlineMs);

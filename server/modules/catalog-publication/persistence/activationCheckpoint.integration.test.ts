@@ -4,6 +4,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { applyMigrations, migrationsDir, withTempDatabase } from "../../../testing/tempDatabase";
 import { buildCatalogInstallProof } from "../../catalog-kernel/compiler/installChain";
 import { createDatabase } from "../../../shared/database/client";
+import { withCatalogStageLogging } from "../../../observability/catalogPublicationStages";
+import { previewPublicationCandidate } from "../preview";
 import { checkDriverSpellingHistory } from "../builder/identitySnapshot";
 import { ACTIVATION_CHECKPOINT_VERSION } from "../builder/capabilities";
 import { hasUnrenamedDriverHistory } from "./driverIdentityHistory";
@@ -12,7 +14,7 @@ import { bootstrapFirstAcme, buildAuthorizedJob, persistPredecessorArtifact } fr
 import { CATALOG_BASELINE_READER_ROLE, CATALOG_PUBLICATION_COORDINATOR_ROLE, CATALOG_SYNCHRONIZER_ROLE } from "../../catalog-kernel/security/catalogRoleManifest";
 import {
   CorruptActivationCheckpoint, hasAvailableAppendIdentities, lockCheckpointEpoch,
-  putActivationCheckpoint, readActivationCheckpoint, readCheckpointEpoch,
+  putActivationCheckpoint, readActivationCheckpoint, readCheckpointEpoch, readSpellingPreviewCheckpoint,
 } from "./activationCheckpoint";
 import { asQueryable, openEphemeralClient, requirePgvectorTestDatabase, sha256Digest, withCommittedRole, withProductionLogin } from "./integrationHarness";
 
@@ -59,6 +61,10 @@ describe("durable activation proof", () => {
     const checkpoint = await installBase();
     const digest = checkpoint.target.manifest.release.digest;
     const { client, url } = database;
+    await withProductionLogin(client, url, "empty", async login => {
+      await login.query(`set role ${CATALOG_BASELINE_READER_ROLE}`);
+      expect(await readSpellingPreviewCheckpoint(asQueryable(login), digest)).toBeUndefined();
+    }, CATALOG_BASELINE_READER_ROLE);
     await withProductionLogin(client, url, "sync", async login => {
       await withCommittedRole(login, CATALOG_SYNCHRONIZER_ROLE, async () => {
         const db = asQueryable(login);
@@ -96,8 +102,36 @@ describe("durable activation proof", () => {
         await expect(login.query("select * from catalog_publication.activation_checkpoints")).rejects.toMatchObject({ code: "42501" });
         await expect(login.query("insert into catalog_publication.activation_checkpoints default values")).rejects.toMatchObject({ code: "42501" });
         await expect(login.query("select catalog_publication.lock_checkpoint_epoch()")).rejects.toMatchObject({ code: "42501" });
+        const view = "catalog_publication.current_spelling_preview_checkpoint";
+        expect((await login.query("select has_table_privilege(current_user, $1, 'insert,update,delete') as writable", [view])).rows)
+          .toEqual([{ writable: false }]);
+        if (role === CATALOG_BASELINE_READER_ROLE) {
+          const pinned = await readSpellingPreviewCheckpoint(asQueryable(login), digest);
+          expect(pinned).toMatchObject({ snapshot: { target: checkpoint.target, coversSubjectSpellings: false }, proof: checkpoint.proof });
+          expect(await readSpellingPreviewCheckpoint(asQueryable(login), digest, pinned!.snapshot)).toEqual(pinned);
+          expect(await readSpellingPreviewCheckpoint(asQueryable(login), sha256Digest("another-base"))).toBeUndefined();
+        } else {
+          await expect(login.query(`select * from ${view}`)).rejects.toMatchObject({ code: "42501" });
+        }
       }, role);
     }
+  });
+
+  it("previews a shared rename using only the installed target when the legacy base has no preview snapshot", async () => {
+    const checkpoint = await installBase();
+    const db = createDatabase(asQueryable(database.client));
+    expect(await putActivationCheckpoint(db, checkpoint)).toBe(true);
+    expect((await db.query("select count(*)::integer as n from catalog_publication.preview_snapshots")).rows).toEqual([{ n: 0 }]);
+    const stages: Record<string, string | number>[] = [];
+    const result = await withCatalogStageLogging({ requestId: "checkpoint-preview" }, () => previewPublicationCandidate({
+      db, predecessorDigest: checkpoint.target.manifest.release.digest,
+      changeSet: [{ op: "rename-subject", subjectId: "csub_acme_power", selector: "acme,renamed", keepOldAlias: true }],
+      authorPrincipalId: "rename-author", authorOrganizationId: "rename-org",
+    }), row => stages.push(row));
+    expect(result.ok).toBe(true);
+    expect(stages).toContainEqual(expect.objectContaining({ stage: "activation-checkpoint-read", state: "finished",
+      byteCount: expect.any(Number) }));
+    expect(stages.some(row => row.stage === "predecessor-decode" || (row.stage === "artifact-read" && Number(row.artifactCount) > 0))).toBe(false);
   });
 
   it("detects changed proof or target bytes and rejects a conflicting replacement", async () => {
@@ -110,6 +144,7 @@ describe("durable activation proof", () => {
       try {
         await database.client.query(`update catalog_publication.activation_checkpoints set ${column} = decode('ff','hex')`);
         await expect(readActivationCheckpoint(db, checkpoint.target.manifest.release.digest, checkpoint.version)).rejects.toBeInstanceOf(CorruptActivationCheckpoint);
+        await expect(readSpellingPreviewCheckpoint(db, checkpoint.target.manifest.release.digest)).rejects.toBeInstanceOf(CorruptActivationCheckpoint);
       } finally {
         await database.client.query("rollback");
       }
@@ -167,6 +202,8 @@ describe("durable activation proof", () => {
     const targetDigest = next.candidate.artifactDigest;
     const nextProof = await readActivationCheckpoint(db, targetDigest, base.version);
     expect(nextProof?.target.manifest.release.digest).toBe(targetDigest);
+    expect(await readSpellingPreviewCheckpoint(db, digest)).toBeUndefined();
+    expect((await readSpellingPreviewCheckpoint(db, targetDigest))?.proof.releaseDigest).toBe(targetDigest);
     expect((await client.query(
       "select c.target_bytes is null as compact from catalog_publication.activation_checkpoints c where c.artifact_digest=$1", [targetDigest],
     )).rows).toEqual([{ compact: true }]);
@@ -179,6 +216,7 @@ describe("durable activation proof", () => {
     await client.query("begin");
     await rewrite();
     expect(await readActivationCheckpoint(db, targetDigest, base.version)).toBeNull();
+    expect(await readSpellingPreviewCheckpoint(db, targetDigest)).toBeUndefined();
     expect(await lockCheckpointEpoch(db, base.epoch)).toBe(false);
     await client.query("rollback");
     expect((await readActivationCheckpoint(db, targetDigest, base.version))?.epoch).toBe(base.epoch);

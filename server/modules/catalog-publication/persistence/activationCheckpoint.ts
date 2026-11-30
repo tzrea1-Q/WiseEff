@@ -4,6 +4,9 @@ import type { CatalogReleaseNode } from "../../catalog-kernel/compiler/types";
 import { encodeBundleBytes, parseBundleBytes } from "../builder/bundleCodec";
 import { artifactByteChunkJoin, artifactByteColumns, assembleArtifactBytes, type ArtifactByteChunkRow } from "./artifactByteTransport";
 import { sha256DigestOfBytes } from "./store";
+import { isCatalogInstallProof, type CatalogInstallProof } from "../../catalog-kernel/compiler/installChain";
+import { ACTIVATION_CHECKPOINT_VERSION, LEGACY_ACTIVATION_CHECKPOINT_VERSION } from "../builder/capabilities";
+import type { PreviewSnapshot } from "./types";
 
 export type ActivationCheckpoint = {
   epoch: string;
@@ -16,6 +19,56 @@ export type ActivationCheckpoint = {
 
 export class CorruptActivationCheckpoint extends Error {
   constructor() { super("catalog-activation-checkpoint-corrupt"); }
+}
+
+type ProofRow = {
+  pins_match: boolean; proof_bytes: Buffer; proof_checksum: string; compiled_model_digest: string;
+  toolchain_digest: string; materialization_fingerprint: string; release_id: string; target_checksum: string;
+};
+
+function decodeProof(pin: ProofRow): unknown {
+  if (!pin.pins_match || sha256DigestOfBytes(pin.proof_bytes) !== pin.proof_checksum) throw new CorruptActivationCheckpoint();
+  try { return JSON.parse(pin.proof_bytes.toString("utf8")); }
+  catch { throw new CorruptActivationCheckpoint(); }
+}
+
+function decodeTarget(rows: readonly ArtifactByteChunkRow[], pin: Pick<ProofRow, "target_checksum" | "release_id">, digest: string) {
+  try {
+    const bytes = assembleArtifactBytes(rows);
+    if (sha256DigestOfBytes(bytes) !== pin.target_checksum) throw new CorruptActivationCheckpoint();
+    const parsed = parseBundleBytes(bytes);
+    if (!parsed.ok || parsed.bundle.targetReleaseId !== pin.release_id || parsed.bundle.releases.length !== 1) throw new CorruptActivationCheckpoint();
+    const target = parsed.bundle.releases[0]!;
+    if (target.manifest.release.id !== pin.release_id || target.manifest.release.digest !== digest) throw new CorruptActivationCheckpoint();
+    return target;
+  } catch { throw new CorruptActivationCheckpoint(); }
+}
+
+/** The read-only view exposes only the current synchronizer checkpoint. Read the
+ * target bytes only when no checksum-verified preview target is already available. */
+export async function readSpellingPreviewCheckpoint(db: Queryable, digest: string, existing?: PreviewSnapshot):
+  Promise<{ snapshot: PreviewSnapshot; proof: CatalogInstallProof } | undefined> {
+  const { rows } = await timeCatalogStage("activation-checkpoint-read", () => db.query<ProofRow & ArtifactByteChunkRow>(`
+    select release_id, proof_bytes, proof_checksum, compiled_model_digest, toolchain_digest,
+           materialization_fingerprint, target_checksum, pins_match ${existing ? "" : ", bytes.*"}
+      from (select * from catalog_publication.current_spelling_preview_checkpoint
+             where release_digest=$1 and version in ($2,$3) order by (version=$2) desc limit 1) artifact
+      ${existing ? "" : `left join lateral (select ${artifactByteColumns} from
+           (select artifact.target_bytes as artifact_bytes) artifact ${artifactByteChunkJoin}) bytes on true
+         order by bytes.artifact_byte_start`}`,
+    [digest, ACTIVATION_CHECKPOINT_VERSION, LEGACY_ACTIVATION_CHECKPOINT_VERSION]),
+  result => ({ artifactCount: !existing && result.rows.length ? 1 : 0, byteCount: result.rows[0]?.artifact_byte_length ?? 0 }));
+  const pin = rows[0];
+  if (!pin) return;
+  const proof = decodeProof(pin);
+  const target = existing?.target ?? decodeTarget(rows, pin, digest);
+  if (!isCatalogInstallProof(proof) || pin.release_id !== target.manifest.release.id || target.manifest.release.digest !== digest ||
+    proof.releaseId !== target.manifest.release.id ||
+    proof.releaseDigest !== digest || proof.sequence !== target.manifest.release.sequence ||
+    proof.compiledReleaseDigest !== pin.compiled_model_digest || proof.toolchainDigest !== pin.toolchain_digest ||
+    proof.materializationFingerprint !== pin.materialization_fingerprint) throw new CorruptActivationCheckpoint();
+  return { proof, snapshot: existing ?? { target, coversSubjectSpellings: false,
+    hasDtsExamples: proof.hasDtsExamples, hasSubjectRules: proof.versionedSubjectIds.length !== 0 } };
 }
 
 export async function readCheckpointEpoch(db: Queryable): Promise<string | null> {
@@ -63,14 +116,7 @@ export async function readActivationCheckpointProof(db: Queryable, digest: strin
          and exists (select from catalog_publication.checkpoint_epoch where singleton and generation::text = $3)`, [digest, version, epoch]);
   const pin = pins.rows[0];
   if (!pin) return null;
-  if (!pin.pins_match || sha256DigestOfBytes(pin.proof_bytes) !== pin.proof_checksum) throw new CorruptActivationCheckpoint();
-  let proof: unknown;
-  try {
-    proof = JSON.parse(pin.proof_bytes.toString("utf8"));
-  } catch {
-    throw new CorruptActivationCheckpoint();
-  }
-  return { epoch, pin, proof };
+  return { epoch, pin, proof: decodeProof(pin) };
 }
 
 /** Use the same repeatable-read transaction that pins the candidate artifact. */
@@ -85,19 +131,7 @@ export async function readActivationCheckpoint(db: Queryable, digest: string, ve
        where c.artifact_id = $1 and c.version = $2
      ) artifact ${artifactByteChunkJoin} order by chunk.byte_start`, [pin.artifact_id, version],
   ), result => ({ artifactCount: result.rows.length ? 1 : 0, byteCount: result.rows[0]?.artifact_byte_length ?? 0 }));
-  let target: CatalogReleaseNode;
-  try {
-    const bytes = assembleArtifactBytes(targetRows.rows);
-    if (sha256DigestOfBytes(bytes) !== pin.target_checksum) throw new CorruptActivationCheckpoint();
-    const parsed = parseBundleBytes(bytes);
-    if (!parsed.ok || parsed.bundle.targetReleaseId !== pin.release_id || parsed.bundle.releases.length !== 1) {
-      throw new CorruptActivationCheckpoint();
-    }
-    target = parsed.bundle.releases[0]!;
-    if (target.manifest.release.id !== pin.release_id || target.manifest.release.digest !== digest) throw new CorruptActivationCheckpoint();
-  } catch {
-    throw new CorruptActivationCheckpoint();
-  }
+  const target = decodeTarget(targetRows.rows, pin, digest);
   return { epoch, target, proof, compiledReleaseDigest: pin.compiled_model_digest,
     toolchainDigest: pin.toolchain_digest, materializationFingerprint: pin.materialization_fingerprint };
 }

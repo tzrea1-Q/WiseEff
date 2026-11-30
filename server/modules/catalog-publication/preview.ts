@@ -24,6 +24,10 @@ import {
   persistSuccessorBuild,
 } from "./builder/completeSuccessor";
 import { targetReleaseOf } from "./builder/bundleCodec";
+import { CorruptActivationCheckpoint, readSpellingPreviewCheckpoint } from "./persistence/activationCheckpoint";
+import { isSharedSpellingHistoryCovered } from "./persistence/driverIdentityHistory";
+import { sharedSpellingEditOf } from "../catalog-kernel/compiler/subjectIdentity";
+import type { CatalogInstallProof } from "../catalog-kernel/compiler/installChain";
 import { appendPreviewSnapshot, canAppendPreviewSnapshot, checkDriverSpellingHistory, identitySnapshotOf, onlyDefinitionEdits, onlyDriverCreations, withPreviewBaseline } from "./builder/identitySnapshot";
 import {
   readPreparedPredecessor,
@@ -433,16 +437,19 @@ type PreparedPreview = { ok: true; value: { persist(db: Database): Promise<Previ
 export const preparePublicationCandidate = (input: PreviewInput & { readonly moduleDriverImport?: true }) => prepare(input, true);
 export const previewPublicationCandidate = (input: PreviewInput) => preview(input);
 
-const previewSnapshotAccess = async (db: Database) => (await db.query<{ available: boolean; can_read: boolean; checkpoint_format: boolean }>(
+const previewSnapshotAccess = async (db: Database) => (await db.query<{
+  available: boolean; can_read: boolean; checkpoint_format: boolean; spelling_checkpoint: boolean;
+}>(
   `select exists (select from pg_catalog.pg_attribute where attrelid=to_regclass('catalog_publication.preview_snapshots')
     and attname='has_dts_examples' and not attisdropped) as available,
     to_regclass('catalog_publication.activation_checkpoints') is not null as checkpoint_format,
+    to_regclass('catalog_publication.current_spelling_preview_checkpoint') is not null as spelling_checkpoint,
     pg_catalog.pg_has_role(session_user, to_regrole($1), 'SET') as can_read`,
   [CATALOG_BASELINE_READER_ROLE],
 )).rows[0];
 
-const loadPreviewSnapshot = (db: Database, digest: string, scope?: "definitions" | "spellings") =>
-  withPreviewBaseline(db, tx => getValidatedPreviewSnapshot(tx, digest, scope));
+const loadPreviewSnapshot = (db: Database, digest: string) =>
+  withPreviewBaseline(db, tx => getValidatedPreviewSnapshot(tx, digest));
 
 /** The planner and builder share the exact snapshot verified against this artifact. */
 export async function prepareMarkdownPlanningSnapshot(db: Database, predecessorDigest: string) {
@@ -478,11 +485,25 @@ async function prepare(input: PreviewInput & { readonly moduleDriverImport?: tru
   // can reject invalid changes before checking whether to save a preview snapshot.
   const access = !planningSnapshot && (spelling || standaloneDrivers || input.markdownSource) ? await previewSnapshotAccess(input.db) : undefined;
   let snapshotsAvailable = planningSnapshot ? true : access?.available;
-  let snapshot = useSnapshot && compactEligible && (!spelling || planningSnapshot?.coversSubjectSpellings) ? planningSnapshot : undefined;
+  let snapshot = useSnapshot && compactEligible ? planningSnapshot : undefined;
+  let spellingProof: CatalogInstallProof | undefined;
   if (snapshotsAvailable && access?.can_read && useSnapshot && compactEligible && !snapshot && !input.predecessorArtifact) {
-    const found = await loadPreviewSnapshot(input.db, input.predecessorDigest, spelling ? "spellings" : "definitions");
+    const found = await loadPreviewSnapshot(input.db, input.predecessorDigest);
     if (found.ok) snapshot = found.value;
     else if (found.error.kind !== "not-found") return { ok: false, error: { kind: "predecessor-incomplete", detail: found.error.kind } };
+    if (spelling && !snapshot?.coversSubjectSpellings && access.spelling_checkpoint) {
+      try {
+        const checkpoint = await withPreviewBaseline(input.db, tx =>
+          readSpellingPreviewCheckpoint(tx, input.predecessorDigest, snapshot));
+        if (checkpoint) {
+          spellingProof = checkpoint.proof;
+          snapshot = checkpoint.snapshot;
+        }
+      } catch (error) {
+        if (!(error instanceof CorruptActivationCheckpoint)) throw error;
+        return { ok: false, error: { kind: "predecessor-incomplete", detail: error.message } };
+      }
+    }
   }
   let predecessorArtifact = input.predecessorArtifact;
   if (!snapshot && !predecessorArtifact) {
@@ -499,7 +520,7 @@ async function prepare(input: PreviewInput & { readonly moduleDriverImport?: tru
     return { ok: false, error: { kind: "predecessor-incomplete", detail: "predecessor-target-missing" } };
   }
   const toolchain = predecessorTarget.manifest.toolchain;
-  const useInstallChain = (planningCheckpointFormat || access?.checkpoint_format) && (definitions || drivers);
+  const useInstallChain = (planningCheckpointFormat || access?.checkpoint_format) && (definitions || drivers || spelling);
   const frozen = fallbackIdentity ?? mintFrozenIdentity(
     predecessorTarget.manifest.release.version,
     {
@@ -529,11 +550,24 @@ async function prepare(input: PreviewInput & { readonly moduleDriverImport?: tru
     proposal,
     productPath,
   };
+  const base = snapshot;
+  const verifySpelling = spelling && base ? async (target: CatalogReleaseNode) => {
+    const edit = sharedSpellingEditOf(target);
+    if (!edit || edit.subjectId !== spelling.subjectId) return false;
+    return withPreviewBaseline(input.db, tx => isSharedSpellingHistoryCovered(tx, base.target, edit, {
+      coversSubjectSpellings: base.coversSubjectSpellings,
+      driverSpellings: spellingProof?.driverSpellings,
+      releaseCount: spellingProof?.releaseCount,
+    }));
+  } : undefined;
   const built = await timeCatalogStage("candidate-build", () =>
-    snapshot ? buildSuccessorFromSnapshot(buildInput, snapshot) : buildCompleteSuccessor(buildInput));
-  // Reviewed historical retirements may rely on an earlier successor state.
-  // Resolve ambiguous diagnostics against the original complete lineage.
-  if (snapshot && !built.ok && built.error.kind === "invalid-release") return prepare(input, false, undefined, frozen);
+    base ? buildSuccessorFromSnapshot(buildInput, base, verifySpelling) : buildCompleteSuccessor(buildInput));
+  // Resolve ambiguous historical name claims and reviewed retirements against
+  // the complete lineage using the same frozen identity.
+  if (snapshot && !built.ok && (built.error.kind === "invalid-release" ||
+    (built.error.kind === "predecessor-incomplete" && "detail" in built.error.cause && built.error.cause.detail === "unproven-spelling-history"))) {
+    return prepare(input, false, undefined, frozen);
+  }
 
   if (!built.ok) {
     if (built.error.kind === "artifact-missing") {
@@ -588,7 +622,7 @@ async function prepare(input: PreviewInput & { readonly moduleDriverImport?: tru
     if (history === "occupied") return { ok: false, error: { kind: "subject-selector-occupied" } };
     if (history === "unknown") return prepare(input, false, undefined, frozen);
   }
-  if (snapshot && !await canAppendPreviewSnapshot(input.db, snapshot, spelling, frozen, built.value.artifact.artifactDigest)) {
+  if (snapshot && !await canAppendPreviewSnapshot(input.db, snapshot, frozen, built.value.artifact.artifactDigest)) {
     return prepare(input, false, undefined, frozen);
   }
 
