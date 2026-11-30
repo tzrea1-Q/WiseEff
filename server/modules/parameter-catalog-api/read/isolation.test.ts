@@ -33,11 +33,13 @@ describe("S8-READ production Catalog isolation", () => {
       [
         "dto.ts",
         "errors.ts",
+        "exportDriverDocument.ts",
         "handlers.ts",
         "http.ts",
         "index.ts",
         "ports.ts",
         "query.ts",
+        "revisionExportSnapshot.ts",
         "routes.ts",
         "threatMatrix.ts",
         "types.ts",
