@@ -9,7 +9,9 @@ import { useBrowserDiagnostics } from "./helpers/browserDiagnostics";
 import { seedAcceptanceRoleMatrix } from "./helpers/roleFixtures";
 import { ACCEPTANCE_ORGANIZATION, acceptanceCast } from "./helpers/cast";
 import { createPostgresDatabase, getRootPostgresPool } from "../../server/shared/database/client";
-import { firstAcmePredecessor } from "../../server/modules/catalog-publication/builder/predecessorHarness";
+import { compileVendorCatalogSuccessor } from "../../scripts/compile-vendor-catalog-release";
+import { refreshAuthoritativeSource } from "../../server/modules/catalog-kernel/compiler/__fixtures__/catalogReleaseBundle";
+import { compileOrThrow, firstReleaseBundle } from "../../server/modules/catalog-kernel/runtime/catalogChain.fixture";
 import { jsonCatalogReleaseSource } from "../../server/modules/catalog-kernel/interface";
 import { installPublishedRelease, createCatalogInstaller } from "../../server/modules/catalog-kernel/install/installer";
 import { adoptPreexistingCatalog } from "../../server/modules/catalog-publication/runtime/adoption";
@@ -34,7 +36,19 @@ test("imports an owned definition and explicitly registers its child without cha
   const registrationPath = `/api/v2/organizations/${organizationId}/subject-registrations`;
   try {
     await seedAcceptanceRoleMatrix();
-    const { bundle, compiled } = firstAcmePredecessor();
+    // Keep the original sample driver and two real vendor export shapes: reference-only and empty.
+    const bundle = firstReleaseBundle();
+    const release = bundle.releases[0]! as Parameters<typeof refreshAuthoritativeSource>[0];
+    const vendor = compileVendorCatalogSuccessor().bundle.releases.at(-1)!;
+    const referenceSubjects = ["csub_drv_arm_amba_bus", "csub_drv_arm_gic_v3"];
+    for (const document of vendor.documents) {
+      if ((document.kind === "subject" && referenceSubjects.includes(document.content.id)) ||
+        (document.kind === "definition" && referenceSubjects.includes(document.content.subjectId))) {
+        release.documents.push(structuredClone(document) as typeof release.documents[number]);
+      }
+    }
+    refreshAuthoritativeSource(release);
+    const compiled = compileOrThrow(bundle);
     const pin = { id: compiled.release.id, digest: CatalogReleaseDigest(compiled.aggregateDigest) };
     expect((await installPublishedRelease(pool, { mode: "bootstrap", source: jsonCatalogReleaseSource(bundle),
       expectedTargetDigest: compiled.aggregateDigest })).ok).toBe(true);
@@ -224,7 +238,15 @@ test("imports an owned definition and explicitly registers its child without cha
       return JSZip.loadAsync(await readFile((await archive.path())!), { checkCRC32: true });
     }
     const rootZip = await downloadDrivers("导出全目录驱动参数");
-    expect(Object.keys(rootZip.files).sort()).toEqual(["acme,fan.md", "acme,power.md"]);
+    expect(Object.keys(rootZip.files).sort()).toEqual(["acme,fan.md", "acme,power.md", "arm,amba-bus.md", "arm,gic-v3.md"]);
+    const bus = await rootZip.file("arm,amba-bus.md")!.async("string");
+    expect(bus).toContain("`interrupt-parent`");
+    expect(bus).toContain("仅供查阅，参数无法无损回导");
+    expect(bus).toContain('"type": "array"');
+    expect(bus).not.toMatch(/^##? /mu);
+    const empty = await rootZip.file("arm,gic-v3.md")!.async("string");
+    expect(empty).toContain("没有可见参数");
+    expect(empty).not.toMatch(/^##? /mu);
     const fan = await rootZip.file("acme,fan.md")!.async("string");
     expect(fan).toContain("## `rpm_limit`");
     expect(fan).not.toContain("## `iin_max`");
@@ -245,11 +267,28 @@ test("imports an owned definition and explicitly registers its child without cha
     await catalogScreenshot(page, testInfo, "driver-directory-export-1440x900");
 
     await entry.click();
-    await dialog.getByTestId("file-drop-zone-input").setInputFiles({
-      name: "acme,power.md", mimeType: "text/markdown", buffer: Buffer.from(markdown)
-    });
+    await dialog.getByTestId("file-drop-zone-input").setInputFiles([
+      { name: "arm,amba-bus.md", mimeType: "text/markdown", buffer: Buffer.from(bus) },
+      { name: "arm,gic-v3.md", mimeType: "text/markdown", buffer: Buffer.from(empty) },
+      { name: "acme,power.md", mimeType: "text/markdown", buffer: Buffer.from(markdown) }
+    ]);
     await dialog.getByRole("button", { name: "解析并预览", exact: true }).click();
+    await expect(dialog.getByRole("region", { name: "整批导入结果" })).toContainText("已完成全部 3 个文件");
     await expect(dialog.getByText("没有需要发布的变更。", { exact: true })).toBeVisible();
-    await expect(dialog.getByRole("table", { name: "导入结果" })).toContainText("second_property");
+    await expect(dialog.getByRole("button", { name: "仅显示错误与冲突" })).toHaveCount(0);
+    const results = dialog.getByRole("table", { name: "导入结果" });
+    for (const name of ["arm,amba-bus.md", "arm,gic-v3.md"]) {
+      await expect(results.getByRole("row").filter({ hasText: name })).toContainText("此驱动文档没有可修订的参数，已跳过。");
+    }
+    await expect(results).toContainText("second_property");
+    await catalogScreenshot(page, testInfo, "driver-reference-reimport-preview-1440x900");
+
+    await dialog.getByText("Markdown 文档（3 个文件）", { exact: true }).click();
+    await dialog.getByRole("button", { name: "acme,power.md", exact: true }).click();
+    await dialog.getByLabel("Markdown 文档", { exact: true }).fill(markdown.replace(/^## `second_property` .+$/mu, "## `second_property` 更新后的显示名"));
+    await dialog.getByRole("button", { name: "解析并预览", exact: true }).click();
+    await expect(results.getByRole("row").filter({ hasText: "second_property" })).toContainText("修订");
+    await expect(dialog.getByText("修订 1", { exact: true })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "仅显示错误与冲突" })).toHaveCount(0);
   } finally { await db.close(); }
 });

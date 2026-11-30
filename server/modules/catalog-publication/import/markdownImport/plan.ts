@@ -129,7 +129,13 @@ export function planMarkdownImport(document: string, fileName: string, snapshot:
         }
       }
     }
-    if (entries.length === entryStart) {
+    if (syntax.referenceOnlyDriver) {
+      source.parserVersion = "markdown-import/v4";
+      entries.push({ subjectHeading: "", definitionHeading: "", selector: syntax.referenceOnlyDriver,
+        propertyKey: "", displayName: "", outcome: "skip", diagnostics: [
+          { subjectHeading: "", definitionHeading: "", field: "文档", line: 1, message: "此驱动文档没有可修订的参数，已跳过。" },
+        ] });
+    } else if (entries.length === entryStart) {
       entries.push(documentError({ subjectHeading: "", definitionHeading: "", field: "文档",
         message: "文档中没有有效的定义标题。", line: 1 }));
     }

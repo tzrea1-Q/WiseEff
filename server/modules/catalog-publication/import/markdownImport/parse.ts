@@ -160,7 +160,26 @@ export function parseMarkdown(document: string): SyntaxTree {
     }
   }
   finish();
+  if (!subjects.length && !diagnostics.length) {
+    const driver = referenceOnlyDriver(document);
+    if (driver) return { subjects, diagnostics, referenceOnlyDriver: driver };
+  }
   return { subjects, diagnostics };
+}
+
+/** At this point the document contains only blockquotes and blank lines. */
+function referenceOnlyDriver(document: string): string | undefined {
+  const [header, ...blocks] = document.replace(/\r\n?/gu, "\n").replace(/^> ?/gmu, "").trim().split(/\n(?:[ \t]*\n)+/u);
+  const selector = /^驱动 `([^`\n]+)` · 目录版本 `[^`\n]+`$/u.exec(header ?? "")?.[1];
+  if (!selector || !blocks.length) return;
+  if (blocks.length === 1 && blocks[0] === "此驱动及其所属子节点没有可见参数。") return selector;
+  for (let index = 0; index < blocks.length; index += 2) {
+    const label = blocks[index]!;
+    const data = blocks[index + 1];
+    if (!/^\*\*.+ \/ `[^`\n]+`\*\*（仅供查阅，[^）\n]+）$/u.test(label) ||
+      !data?.startsWith("```json\n") || !data.endsWith("\n```")) return;
+  }
+  return selector;
 }
 
 function closesFence(text: string, fence: string): boolean {

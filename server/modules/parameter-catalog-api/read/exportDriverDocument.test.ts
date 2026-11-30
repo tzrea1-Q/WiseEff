@@ -22,6 +22,43 @@ describe("driver revision documents", () => {
     expect(empty.skipped).toEqual([]);
     expect(empty.document).toContain(driver.content.selector.value);
     expect(empty.document).toContain("没有可见参数");
+    const plan = planMarkdownImport(retired.document, "retired.md", first, [{ fileName: "empty.md", document: empty.document }]);
+    expect(plan).toMatchObject({ noChange: true, changeSet: null, placementHints: [], entries: [
+      { fileName: "retired.md", selector: driver.content.selector.value, outcome: "skip" },
+      { fileName: "empty.md", selector: driver.content.selector.value, outcome: "skip" },
+    ] });
+  });
+
+  it("reimports an existing reference-only arm,amba-bus export alongside an editable driver", () => {
+    const source = targetReleaseOf(compileLocalizedVendorCatalogSuccessor().bundle)!;
+    const arm = source.documents.find(item => item.kind === "subject" && item.content.selector.value === "arm,amba-bus");
+    if (arm?.kind !== "subject") throw new Error("arm,amba-bus fixture missing");
+    const scope = { subjects: { kind: "all" }, definitions: { kind: "all" } } as const;
+    const exported = exportDriverDocument(source, arm.content.id, scope)!;
+    expect(exported.document).toContain("**arm,amba-bus / `interrupt-parent`**（仅供查阅，参数无法无损回导）");
+    // Previously downloaded files can carry an older release ID, CRLF, and bare Markdown quote separators.
+    const document = exported.document.replace(source.manifest.release.id, "crel_6a05a528ce5e4cac")
+      .replace(/^> $/gmu, ">").replace(/\n/gu, "\r\n");
+    const plan = (others: { fileName: string; document: string }[] = []) =>
+      planMarkdownImport(document, "arm,amba-bus.md", source, others);
+    expect(plan()).toMatchObject({ noChange: true, changeSet: null, placementHints: [], entries: [
+      { selector: "arm,amba-bus", outcome: "skip", diagnostics: [{ field: "文档" }] },
+    ] });
+
+    const gpio = source.documents.find(item => item.kind === "definition" && item.content.subjectId === "csub_drv_sc8562" && item.content.propertyKey === "gpio_int");
+    if (gpio?.kind !== "definition") throw new Error("sc8562 gpio_int fixture missing");
+    const editable = exportDriverDocument(source, gpio.content.subjectId, {
+      ...scope, definitions: { kind: "only", ids: [ParameterDefinitionId(gpio.content.id)], fingerprint: "gpio" },
+    })!.document.replace(/^## `gpio_int` .+$/mu, "## `gpio_int` 已修订的显示名称");
+    const mixed = plan([{ fileName: "gpio.md", document: editable }]);
+    expect(mixed).toMatchObject({ noChange: false, entries: [
+      { fileName: "arm,amba-bus.md", outcome: "skip" }, { fileName: "gpio.md", outcome: "revise" },
+    ], changeSet: [{ op: "revise-definition", definitionId: gpio.content.id }], source: { parserVersion: "markdown-import/v4" } });
+    for (const invalid of ["", "> 普通说明", document.split("\r\n")[0]!, editable.split("\n# Driver ")[0]!,
+      document + "\r\n遗漏了标题的正文", document + "\r\n# Driver `arm,amba-bus`"]) {
+      expect(plan([{ fileName: "bad.md", document: invalid }])).toMatchObject({ changeSet: null, noChange: false,
+        entries: [{ outcome: "skip" }, { fileName: "bad.md", outcome: "error" }] });
+    }
   });
 
   it("retains sc8562 gpio_int nested schema alongside its editable revision", () => {

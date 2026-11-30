@@ -32,7 +32,7 @@ export type Subject = {
   metadataLines: { text: string; line: number }[];
   definitions: Definition[];
 };
-export type SyntaxTree = { subjects: Subject[]; diagnostics: SyntaxDiagnostic[] };
+export type SyntaxTree = { subjects: Subject[]; diagnostics: SyntaxDiagnostic[]; referenceOnlyDriver?: string };
 
 export type SubjectMatch = {
   subjectId: string;
