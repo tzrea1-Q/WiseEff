@@ -1,5 +1,5 @@
 export { compileCatalogInstallAppend, compileCatalogRelease, createCatalogReleaseDigestValidator, validateCatalogReleaseDigest, validateIdentityAppendDigest } from "./compileCatalogRelease";
-export { buildCatalogInstallProof, collectDriverSpellings, isCatalogInstallProof, type CatalogInstallProof } from "./installChain";
+export { buildCatalogInstallProof, collectDivergentNonDriverKeys, collectDriverSpellings, isCatalogInstallProof, type CatalogInstallProof } from "./installChain";
 export { isCatalogReleaseBundle } from "./validation";
 export { freezeCatalogJson } from "./contractArtifacts";
 export {

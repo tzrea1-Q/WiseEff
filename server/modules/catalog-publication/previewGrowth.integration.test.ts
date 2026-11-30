@@ -20,7 +20,7 @@ it("bounds preview and activation reads for Markdown and consecutive shared rena
   const script = fileURLToPath(new URL("../../../scripts/benchmark-catalog-markdown-publication.ts", import.meta.url));
   // Exercise both runtime logins, including enqueue, manager activation and
   // receipt verification. Measure BYTEA rows on the actual PostgreSQL socket.
-  const { stdout } = await promisify(execFile)(process.execPath, ["--import", "tsx", script, "2", "2", "--legacy-mixed", "--verify-replay", "--check-no-op", "--check-shared-rename"],
+  const { stdout } = await promisify(execFile)(process.execPath, ["--import", "tsx", script, "2", "2", "--legacy-mixed", "--verify-replay", "--check-no-op", "--check-shared-rename", "--check-non-driver-renames", "--check-proof-upgrade"],
     { env: { ...process.env, TEST_DATABASE_URL: resolveTestDatabaseUrl() } });
   const rows = stdout.trim().split("\n").filter(line => line.startsWith("{")).map(line => JSON.parse(line) as {
     stage: string; depth: number; historyReadBytes: number; snapshotReadBytes: number; checkpointReadBytes: number; artifactRecordsRead: number;
@@ -39,6 +39,13 @@ it("bounds preview and activation reads for Markdown and consecutive shared rena
   const renameActivations = rows.filter(row => row.stage === "rename-manager");
   expect(renameActivations.map(row => row.artifactRecordsRead)).toEqual([1, 1]);
   for (const row of renameActivations) expect(row.checkpointReadBytes).toBeGreaterThan(0);
+  const otherPreviews = rows.filter(row => row.stage === "non-driver-rename-preview");
+  expect(otherPreviews.map(row => row.historyReadBytes)).toEqual([0, 0, 0]);
+  const otherActivations = rows.filter(row => row.stage === "non-driver-rename-manager");
+  expect(otherActivations.map(row => row.artifactRecordsRead)).toEqual([1, 1, 1]);
+  for (const row of otherActivations) expect(row.checkpointReadBytes).toBeGreaterThan(0);
+  expect(rows.find(row => row.stage === "upgrade-prewarm")?.historyReadBytes).toBeGreaterThan(0);
+  expect(rows.find(row => row.stage === "repeat-upgrade-prewarm")).toMatchObject({ historyReadBytes: 0 });
 }, 120_000);
 
 it("bounds warm identity and Markdown definition preview IO as release history grows at fixed Catalog size", async () => {

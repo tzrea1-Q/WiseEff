@@ -7,7 +7,7 @@ import type { PreviewSnapshot } from "../persistence/types";
 import { isCatalogInstallProof } from "../../catalog-kernel/compiler/installChain";
 import { CorruptActivationCheckpoint, readActivationCheckpointProof, readCheckpointEpoch } from "../persistence/activationCheckpoint";
 import { hasUnrenamedDriverHistory } from "../persistence/driverIdentityHistory";
-import { ACTIVATION_CHECKPOINT_VERSION, LEGACY_ACTIVATION_CHECKPOINT_VERSION } from "./capabilities";
+import { activationCheckpointVersions } from "./capabilities";
 
 export function withPreviewBaseline<T>(db: Database, read: (tx: Database) => Promise<T>): Promise<T> {
   return db.transaction(async tx => {
@@ -50,8 +50,7 @@ export async function checkDriverSpellingHistory(db: Database, target: CatalogRe
     has_table_privilege(current_user, to_regclass('catalog_publication.activation_checkpoints'), 'select')
     and has_table_privilege(current_user, to_regclass('catalog_publication.checkpoint_epoch'), 'select') as readable`);
   const epoch = access.rows[0]?.readable && await readCheckpointEpoch(db);
-  const checked = epoch && (await readActivationCheckpointProof(db, release.digest, ACTIVATION_CHECKPOINT_VERSION, epoch) ??
-    await readActivationCheckpointProof(db, release.digest, LEGACY_ACTIVATION_CHECKPOINT_VERSION, epoch));
+  const checked = epoch && await readActivationCheckpointProof(db, release.digest, activationCheckpointVersions, epoch);
   if (!checked) return release.predecessor === null ? "available" : "unknown";
   const { proof, pin } = checked;
   if (!isCatalogInstallProof(proof) || proof.releaseDigest !== release.digest || proof.releaseId !== release.id ||

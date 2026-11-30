@@ -520,7 +520,8 @@ async function prepare(input: PreviewInput & { readonly moduleDriverImport?: tru
     return { ok: false, error: { kind: "predecessor-incomplete", detail: "predecessor-target-missing" } };
   }
   const toolchain = predecessorTarget.manifest.toolchain;
-  const useInstallChain = (planningCheckpointFormat || access?.checkpoint_format) && (definitions || drivers || spelling);
+  const useInstallChain = (definitions || drivers) && (planningCheckpointFormat || access?.checkpoint_format) ||
+    Boolean(spelling && access?.spelling_checkpoint);
   const frozen = fallbackIdentity ?? mintFrozenIdentity(
     predecessorTarget.manifest.release.version,
     {
@@ -557,6 +558,7 @@ async function prepare(input: PreviewInput & { readonly moduleDriverImport?: tru
     return withPreviewBaseline(input.db, tx => isSharedSpellingHistoryCovered(tx, base.target, edit, {
       coversSubjectSpellings: base.coversSubjectSpellings,
       driverSpellings: spellingProof?.driverSpellings,
+      divergentNonDriverKeys: spellingProof?.divergentNonDriverKeys,
       releaseCount: spellingProof?.releaseCount,
     }));
   } : undefined;

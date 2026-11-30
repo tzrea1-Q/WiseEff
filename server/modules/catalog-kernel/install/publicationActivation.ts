@@ -5,8 +5,10 @@ import { timeCatalogStage } from "../../../observability/catalogPublicationStage
 import { verifyAuthorizationForActivation } from "../../catalog-publication/authorization/authorize";
 import {
   ACTIVATION_CHECKPOINT_VERSION,
+  activationCheckpointVersions,
   admitCompiledReleaseSchemas,
   CATALOG_CAPABILITY_ALLOW_LIST,
+  DRIVER_ACTIVATION_CHECKPOINT_VERSION,
   LEGACY_ACTIVATION_CHECKPOINT_VERSION,
 } from "../../catalog-publication/builder/capabilities";
 import { CATALOG_INSTALL_CHAIN_CAPABILITY_REVISION, type CapabilityAllowListIdentity } from "../../catalog-publication/builder/types";
@@ -31,7 +33,7 @@ import {
 } from "../../catalog-publication/persistence/activationCheckpoint";
 import type { CatalogActivationReceiptRecord, ReleaseArtifactRecord } from "../../catalog-publication/persistence/types";
 import { artifactReadFailure } from "../../catalog-publication/persistence/artifactReadFailure";
-import { hasUnrenamedDriverHistory, isSharedSpellingHistoryCovered } from "../../catalog-publication/persistence/driverIdentityHistory";
+import { isSharedSpellingHistoryCovered, restoreSpellingEvidence } from "../../catalog-publication/persistence/driverIdentityHistory";
 import {
   CatalogActivationReceiptId,
   CatalogMaterializationFingerprint,
@@ -44,7 +46,6 @@ import {
 import type { Queryable } from "../../../shared/database/client";
 import {
   buildCatalogInstallProof,
-  collectDriverSpellings,
   compileCatalogInstallAppend,
   compileCatalogRelease,
   isInstallChainToolchain,
@@ -267,13 +268,9 @@ const readOnlineArtifact = async (
     const epoch = certify ? await readCheckpointEpoch(db) : null;
     const marked = candidate.value.capabilityContract.revision === CATALOG_INSTALL_CHAIN_CAPABILITY_REVISION;
     const base = epoch !== null && tryAppend && marked
-      ? await readActivationCheckpoint(db, candidate.value.expectedBaseReleaseDigest, ACTIVATION_CHECKPOINT_VERSION, epoch)
-        ?? await readActivationCheckpoint(db, candidate.value.expectedBaseReleaseDigest, LEGACY_ACTIVATION_CHECKPOINT_VERSION, epoch)
+      ? await readActivationCheckpoint(db, candidate.value.expectedBaseReleaseDigest, activationCheckpointVersions, epoch)
       : null;
-    if (base && isCatalogInstallProof(base.proof) && !base.proof.driverSpellings &&
-        await hasUnrenamedDriverHistory(db, base.target.manifest.release.id, base.proof.releaseCount)) {
-      base.proof = { ...base.proof, driverSpellings: collectDriverSpellings(base.target.documents) };
-    }
+    if (base && isCatalogInstallProof(base.proof)) base.proof = await restoreSpellingEvidence(db, base.target, base.proof);
     const artifact = await readArtifactLineage(db, candidate.value.artifactDigest, base === null);
     if (!artifact.ok) {
       throw new PublicationActivationFailure(artifactReadFailure(artifact.error));
@@ -849,7 +846,8 @@ export const activateOnlinePublication = async (
   maybeFailStage(options, "pointer");
   await advanceCurrentPointer(client, compiled.release.id);
   if (checkpoint && !await putActivationCheckpoint(db, {
-    epoch: checkpoint.epoch, version: checkpoint.proof.driverSpellings ? ACTIVATION_CHECKPOINT_VERSION : LEGACY_ACTIVATION_CHECKPOINT_VERSION,
+    epoch: checkpoint.epoch, version: !checkpoint.proof.driverSpellings ? LEGACY_ACTIVATION_CHECKPOINT_VERSION :
+      checkpoint.proof.divergentNonDriverKeys ? ACTIVATION_CHECKPOINT_VERSION : DRIVER_ACTIVATION_CHECKPOINT_VERSION,
     target: checkpoint.target, proof: checkpoint.proof,
     artifactChecksum: artifact.bytesChecksum, compiledReleaseDigest: compiled.compiledReleaseDigest,
     toolchainDigest: compiled.toolchainDigest, materializationFingerprint: compiled.materializationFingerprint,

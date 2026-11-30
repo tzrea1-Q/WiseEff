@@ -7,8 +7,10 @@
 // --rebuild-checkpoints-at N drops this disposable database's current derived rows and prewarms before round N.
 // --check-no-op measures an unchanged revision separately after all successful publications.
 // --check-shared-rename measures two subsequent identity publications, with and without retaining the old name.
+// --check-non-driver-renames exercises scoped node names, historical conflicts and a configuration schema.
+// --check-proof-upgrade checks one-time prewarm of a v2 proof after an earlier scoped rename.
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { parseArgs } from "node:util";
 import pg from "pg";
 
@@ -24,6 +26,7 @@ import { createCatalogInstaller, installPublishedRelease } from "../server/modul
 import { CATALOG_MIGRATION_OWNER } from "../server/modules/catalog-kernel/security/catalogRoleManifest";
 import { CatalogArtifactId, CatalogReleaseId, CatalogReleaseDigest } from "../server/modules/parameter-catalog-contract";
 import { revisePublicationPolicy } from "../server/modules/catalog-publication/authorization/policy";
+import { ACTIVATION_CHECKPOINT_VERSION, DRIVER_ACTIVATION_CHECKPOINT_VERSION } from "../server/modules/catalog-publication/builder/capabilities";
 import { EPHEMERAL_POLICY_REVISION_CONFIRMATION } from "../server/modules/catalog-publication/authorization/types";
 import { refreshSuccessorSource, encodeBundleBytes } from "../server/modules/catalog-publication/builder/bundleCodec";
 import { firstAcmePredecessor } from "../server/modules/catalog-publication/builder/predecessorHarness";
@@ -45,11 +48,12 @@ const { values: options, positionals } = parseArgs({
     "legacy-mixed": { type: "boolean" }, "documentation-bytes": { type: "string" },
     "activation-timeout-ms": { type: "string" }, "verify-replay": { type: "boolean" }, prewarm: { type: "boolean" },
     "check-no-op": { type: "boolean" }, "rebuild-checkpoints-at": { type: "string" },
-    "check-shared-rename": { type: "boolean" },
+    "check-shared-rename": { type: "boolean" }, "check-non-driver-renames": { type: "boolean" }, "check-proof-upgrade": { type: "boolean" },
   },
   allowPositionals: true,
 });
 assert(positionals.length <= 2, "Expected starting definitions and rounds");
+assert(!options["check-proof-upgrade"] || options["check-non-driver-renames"], "Proof upgrade fixture requires scoped node renames");
 const definitions = positiveInteger(positionals[0], 100);
 const rounds = positiveInteger(positionals[1], 3);
 const rebuildAt = options["rebuild-checkpoints-at"] === undefined ? 0 : positiveInteger(options["rebuild-checkpoints-at"], 1);
@@ -58,6 +62,12 @@ const documentationBytes = options["documentation-bytes"] ? positiveInteger(opti
 const activationTimeoutMs = options["activation-timeout-ms"] === undefined ? undefined : positiveInteger(options["activation-timeout-ms"], 1);
 const legacy = options["legacy-mixed"] === true;
 const subjectCount = Math.min(definitions, 240);
+const nonDrivers = options["check-non-driver-renames"] ? [
+  { id: "bench_node_a", kind: "node-type", selectorKind: "node-type-name", name: "battery1", key: "bench_hidden_key", owner: "csub_acme_power" },
+  { id: "bench_node_b", kind: "node-type", selectorKind: "node-type-name", name: "battery1", key: "battery1", owner: "csub_bench_1" },
+  { id: "bench_node_c", kind: "node-type", selectorKind: "node-type-name", name: "bench_other", key: "bench_other", owner: "csub_acme_power" },
+  { id: "bench_schema", kind: "configuration-schema", selectorKind: "configuration-schema-id", name: "bench_schema", key: "bench_schema", owner: null },
+] as const : [];
 
 function syntheticBundle(): CatalogReleaseBundle {
   const template = firstAcmePredecessor().first;
@@ -65,7 +75,7 @@ function syntheticBundle(): CatalogReleaseBundle {
   const alias = template.documents.find(doc => doc.kind === "alias");
   const definition = template.documents.find(doc => doc.kind === "definition");
   assert(driver && alias && definition);
-  const subjects = Array.from({ length: subjectCount }, (_, n) => {
+  const subjects = Array.from({ length: nonDrivers.length ? Math.max(2, subjectCount) : subjectCount }, (_, n) => {
     if (n === 0) return legacy
       ? { ...driver, content: { ...driver.content, canonicalKey: "driver:bench,legacy" } }
       : driver;
@@ -76,6 +86,12 @@ function syntheticBundle(): CatalogReleaseBundle {
   const documents: CatalogReleaseDocument[] = [...subjects, alias, { ...alias, content: {
     ...alias.content, id: "cali_bench_second", normalizedSelector: "acme,power-v2",
   } }];
+  for (const { id, kind, selectorKind, name, key, owner } of nonDrivers) {
+    documents.push({ ...driver, content: { ...driver.content, id: `csub_${id}`, kind,
+      canonicalKey: `${kind}:${key}`, selector: { ...driver.content.selector, kind: selectorKind, value: name }, subtype: {},
+      ...(owner && { ownerSubjectId: owner }),
+    } });
+  }
   const documentationSuffix = "d".repeat(documentationBytes);
   for (let n = 0; n < definitions; n++) {
     const key = `param_${n}`;
@@ -123,7 +139,8 @@ async function installSyntheticSeed(api: Database, installerPool: pg.Pool) {
     targetReleaseDigest: digest, predecessorReleaseId: null, predecessorReleaseDigest: null, sourceKind: "repository-bundle", toolchain: base.toolchain,
   }));
   if (!stored.ok) throw new Error(JSON.stringify(stored.error));
-  return { id: base.release.id, baseArtifactBytes: artifactBytes.byteLength };
+  const subjects = bundle.releases[0]!.documents.filter(doc => doc.kind === "subject").length;
+  return { id: base.release.id, baseArtifactBytes: artifactBytes.byteLength, subjects };
 }
 
 async function main() {
@@ -151,13 +168,13 @@ async function main() {
         assert(policy.ok, JSON.stringify(policy));
       });
       const seed = await installSyntheticSeed(api, installerPool);
-      console.log(JSON.stringify({ stage: "setup", definitions, subjects: subjectCount, aliases: 2, rounds, legacy, documentationBytes,
+      console.log(JSON.stringify({ stage: "setup", definitions, subjects: seed.subjects, aliases: 2, rounds, legacy, documentationBytes,
         activationTimeoutMs, baseArtifactBytes: seed.baseArtifactBytes, node: process.version }));
-      async function measurePrewarm(depth: number, headCount: number) {
+      async function measurePrewarm(depth: number, headCount: number, stage = "prewarm") {
         const { prewarmCatalogCheckpoint } = await import("../server/modules/catalog-publication/runtime/prewarmCheckpoint");
-        const warmed = await measure(depth, headCount, "prewarm", managerWire, () => prewarmCatalogCheckpoint(managerPool));
+        const warmed = await measure(depth, headCount, stage, managerWire, () => prewarmCatalogCheckpoint(managerPool));
         assert.equal(warmed.status, "warmed");
-        const repeated = await measure(depth, headCount, "repeat-prewarm", managerWire, () => prewarmCatalogCheckpoint(managerPool));
+        const repeated = await measure(depth, headCount, `repeat-${stage}`, managerWire, () => prewarmCatalogCheckpoint(managerPool));
         assert.equal(repeated.status, "already-warm");
       }
       if (options.prewarm) await measurePrewarm(0, definitions);
@@ -225,22 +242,73 @@ async function main() {
         if (!unchanged.ok) throw new Error(JSON.stringify(unchanged.error));
         assert("noChange" in unchanged.value && unchanged.value.noChange && unchanged.value.candidate === null);
       }
-      if (options["check-shared-rename"]) {
+      if (options["check-shared-rename"] || nonDrivers.length) {
         const admin = makeTestAuthContext({ userId: "benchmark-reviewer", organizationId: scope.organizationId, roleId: "platform-admin" });
         const actor = { principalId: admin.user.id, organizationId: scope.organizationId, actorKind: "platform-admin" as const,
           permissions: admin.permissions, trustedActor: createUserInvocation(admin) };
-        for (const [index, keepOldAlias] of [true, false].entries()) {
+        const renames = [
+          ...(options["check-shared-rename"] ? [true, false].map((keepOldAlias, index) => ({
+            subjectId: "csub_acme_power", selector: `bench,power-${rounds + index + 1}`, keepOldAlias, stage: "rename",
+          })) : []),
+          ...nonDrivers.filter(({ id }) => id !== "bench_node_c").map(({ id, kind }) => ({
+            subjectId: `csub_${id}`, selector: kind === "node-type" ? "battery-corrected" : "bench_schema_revised",
+            keepOldAlias: kind === "node-type", stage: "non-driver-rename",
+          })),
+        ];
+        for (const [index, { subjectId, selector, keepOldAlias, stage }] of renames.entries()) {
           const depth = rounds + index + 1;
-          const preview = await measure(depth, currentDefinitions, "rename-preview", apiWire, () => commands.previewCandidate({
-            ...actor, catalogReleaseId: current, changeSet: [{ op: "rename-subject", subjectId: "csub_acme_power",
-              selector: `bench,power-${depth}`, keepOldAlias }],
+          const preview = await measure(depth, currentDefinitions, `${stage}-preview`, apiWire, () => commands.previewCandidate({
+            ...actor, catalogReleaseId: current, changeSet: [{ op: "rename-subject", subjectId, selector, keepOldAlias }],
           }));
           if (!preview.ok) throw new Error(JSON.stringify(preview.error));
           assert("id" in preview.value);
-          await publishMeasured(depth, preview.value.id, actor, "rename-manager");
+          await publishMeasured(depth, preview.value.id, actor, `${stage}-manager`);
           const head = await db.query<{ id: string }>("select current_catalog_release_id as id from parameter_catalog.catalog_state");
           assert.notEqual(current, head.rows[0]!.id);
           current = head.rows[0]!.id;
+          if (options["check-proof-upgrade"] && subjectId === "csub_bench_node_a") {
+            // Original v2 synchronizers could certify driver spellings but could
+            // not record the divergent node key that this rename just retired.
+            const checkpoint = (await db.query<{ artifact_id: string; proof_bytes: Buffer }>(`
+              select artifact_id, proof_bytes from catalog_publication.activation_checkpoints c
+              join parameter_catalog.catalog_releases r on r.release_digest=c.artifact_digest
+              where r.id=$1 and c.version=$2`, [current, ACTIVATION_CHECKPOINT_VERSION])).rows[0]!;
+            const proof = JSON.parse(checkpoint.proof_bytes.toString("utf8"));
+            assert(proof.divergentNonDriverKeys.includes("node-type:bench_hidden_key"));
+            delete proof.divergentNonDriverKeys;
+            const previous = Buffer.from(JSON.stringify(proof));
+            await db.query(`update catalog_publication.activation_checkpoints set version=$1, proof_bytes=$2, proof_checksum=$3
+              where artifact_id=$4 and version=$5`, [DRIVER_ACTIVATION_CHECKPOINT_VERSION, previous,
+              `sha256:${createHash("sha256").update(previous).digest("hex")}`, checkpoint.artifact_id, ACTIVATION_CHECKPOINT_VERSION]);
+            await measurePrewarm(depth, currentDefinitions, "upgrade-prewarm");
+            const upgraded = await db.query<{ version: string; proof_bytes: Buffer }>(
+              "select version, proof_bytes from catalog_publication.activation_checkpoints where artifact_id=$1", [checkpoint.artifact_id]);
+            assert.equal(upgraded.rows.length, 2);
+            assert.deepEqual(upgraded.rows.find(row => row.version === DRIVER_ACTIVATION_CHECKPOINT_VERSION)?.proof_bytes, previous);
+            const latest = upgraded.rows.find(row => row.version === ACTIVATION_CHECKPOINT_VERSION);
+            assert(latest && JSON.parse(latest.proof_bytes.toString("utf8")).divergentNonDriverKeys.includes("node-type:bench_hidden_key"));
+          }
+        }
+        if (nonDrivers.length) {
+          const conflict = await commands.previewCandidate({ ...actor, catalogReleaseId: current, changeSet: [{
+            op: "rename-subject", subjectId: "csub_bench_node_c", selector: "bench_hidden_key", keepOldAlias: false,
+          }] });
+          assert.deepEqual(conflict, { ok: false, error: { kind: "reason", reason: "subject-selector-occupied" } });
+          const moved = await commands.previewCandidate({ ...actor, catalogReleaseId: current, changeSet: [{
+            op: "change-subject-owner", subjectId: "csub_bench_node_a", ownerSubjectId: null,
+          }] });
+          if (!moved.ok) throw new Error(JSON.stringify(moved.error));
+          assert("id" in moved.value);
+          await publishMeasured(rounds + renames.length + 1, moved.value.id, actor, "move-manager");
+          current = (await db.query<{ id: string }>("select current_catalog_release_id as id from parameter_catalog.catalog_state")).rows[0]!.id;
+          for (const formerClaim of [
+            { op: "rename-subject", selector: "battery-corrected", keepOldAlias: false },
+            { op: "set-subject-alias", selector: "battery1", active: true },
+          ] as const) {
+            const reclaimed = await commands.previewCandidate({ ...actor, catalogReleaseId: current,
+              changeSet: [{ ...formerClaim, subjectId: "csub_bench_node_c" }] });
+            assert.deepEqual(reclaimed, { ok: false, error: { kind: "reason", reason: "subject-selector-occupied" } });
+          }
         }
       }
       const { rows: [storage] } = await db.query<{ artifacts: number; artifact_bytes: string }>(

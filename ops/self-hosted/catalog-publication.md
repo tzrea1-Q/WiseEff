@@ -10,14 +10,14 @@ cd /srv/wiseeff/ops/self-hosted
 
 ### Prewarm an existing catalog after upgrade
 
-After migration 0376, run once using the upgraded manager image. Upgrade the API, manager and offline catalog tooling together before creating v9 candidates. Keep the pre-upgrade backup when planning a binary rollback across the first install-chain publication.
+Migration 0376 adds activation checkpoints. Migration 0377 lets the API read the installed checkpoint when previewing a shared name change. Apply both migrations and upgrade the API, manager and offline catalog tooling together before creating new candidates. Run the following command once with the upgraded manager image. Keep the pre-upgrade backup when planning a binary rollback across the first install-chain publication.
 
 ```bash
 ./scripts/compose --env-file .env exec -T publication-manager \
   node --import tsx scripts/catalog-publication-ops.ts prewarm-checkpoint
 ```
 
-The command verifies the current historical lineage once and seeds preview and activation checkpoints. Its initial run can take minutes. Publication remains available during compilation. A short final transaction rechecks the current release, byte checksum, compiler and materialization before saving. The command preserves the release pointer, jobs, receipts, freeze and policy.
+The command can restore a missing preview snapshot from a verified target. It upgrades a v1 or v2 checkpoint by writing a separate v3 checkpoint with historical spelling evidence. A cold installation, or an older proof whose missing names cannot be recovered from installed rows, needs one full history verification. This can take minutes and runs outside the publication job's activation deadline. Publication remains available during compilation. A short final transaction rechecks the current release and its verification data before saving. The command preserves the release pointer, jobs, receipts, freeze and policy.
 
 | Status | Operator action |
 | --- | --- |
