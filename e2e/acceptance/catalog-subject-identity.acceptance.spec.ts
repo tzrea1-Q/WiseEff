@@ -86,7 +86,7 @@ test("reviews Huawei shared aliases and driver rules from module management", as
     await importer.getByRole("combobox", { name: "direct_charger 的组织匹配主体" }).click();
     await page.getByRole("option", { name: /huawei,direct_charger/ }).click();
     await importer.getByRole("button", { name: "解析并预览" }).click();
-    await expect(importer.getByText("组织 compatible 规则 · huawei,direct_charger")).toBeVisible();
+    await expect(importer.getByRole("rowheader", { name: /huawei,direct_charger.*组织 compatible 规则 · direct_charger/u })).toBeVisible();
     await assertNoPageOverflow(page);
     await catalogScreenshot(page, testInfo, "huawei-organization-match-1440x900");
 
