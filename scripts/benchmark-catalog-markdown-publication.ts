@@ -6,6 +6,7 @@
 // --prewarm verifies and caches the installed bootstrap release before the first Markdown preview.
 // --rebuild-checkpoints-at N drops this disposable database's current derived rows and prewarms before round N.
 // --check-no-op measures an unchanged revision separately after all successful publications.
+// --check-shared-rename measures two subsequent identity publications, with and without retaining the old name.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { parseArgs } from "node:util";
@@ -31,6 +32,7 @@ import { runPublicationManagerOnce } from "../server/modules/catalog-publication
 import { decodeStoredArtifact, persistArtifact, readArtifactLineage } from "../server/modules/catalog-publication/persistence/store";
 import { provisionPublicationRuntimeLogins, dropLabRuntimeLogins } from "../server/testing/labRuntimeLogins";
 import { bindCatalogPublicationCommands } from "../server/modules/parameter-catalog-api/publication/ports";
+import type { TrustedPublicationScope } from "../server/modules/parameter-catalog-api/publication/types";
 
 function positiveInteger(argument: string | undefined, fallback: number) {
   const value = Number(argument ?? fallback);
@@ -43,6 +45,7 @@ const { values: options, positionals } = parseArgs({
     "legacy-mixed": { type: "boolean" }, "documentation-bytes": { type: "string" },
     "activation-timeout-ms": { type: "string" }, "verify-replay": { type: "boolean" }, prewarm: { type: "boolean" },
     "check-no-op": { type: "boolean" }, "rebuild-checkpoints-at": { type: "string" },
+    "check-shared-rename": { type: "boolean" },
   },
   allowPositionals: true,
 });
@@ -161,6 +164,20 @@ async function main() {
       let current = seed.id;
       let currentDefinitions = definitions;
       let lastRevisionMarkdown = "";
+      async function publishMeasured(depth: number, candidateId: string, actor: TrustedPublicationScope, managerStage: string) {
+        const queued = await measure(depth, currentDefinitions, "enqueue", apiWire, () => commands.publishCandidate({
+          ...actor, catalogReleaseId: current, candidateId, idempotencyKey: `bench-${depth}`,
+        }));
+        if (!queued.ok) throw new Error(JSON.stringify(queued.error));
+        const completed = await measure(depth, currentDefinitions, managerStage, managerWire, () => runPublicationManagerOnce({
+          db: manager, pool: managerPool, installer: createCatalogInstaller(managerPool),
+          resolvePublisherActor: async () => actor.trustedActor, ownerId: "bench-manager", activationTimeoutMs,
+        }));
+        assert.equal(completed, "claimed");
+        const verified = await commands.getPublication({ ...actor, jobId: queued.value.id });
+        assert(verified.ok && verified.value.effective && verified.value.isCurrent && verified.value.attemptCount === 1,
+          JSON.stringify(verified));
+      }
       for (let depth = 1; depth <= rounds; depth++) {
         if (depth === rebuildAt) {
           await db.transaction(async tx => {
@@ -185,19 +202,7 @@ async function main() {
         }));
         if (!preview.ok) throw new Error(JSON.stringify(preview.error));
         assert("candidate" in preview.value && preview.value.candidate);
-        const candidateId = preview.value.candidate.id;
-        const queued = await measure(depth, currentDefinitions, "enqueue", apiWire, () => commands.publishCandidate({
-          ...scope, catalogReleaseId: current, candidateId, idempotencyKey: `bench-${depth}`,
-        }));
-        if (!queued.ok) throw new Error(JSON.stringify(queued.error));
-        const completed = await measure(depth, currentDefinitions, "manager", managerWire, () => runPublicationManagerOnce({
-          db: manager, pool: managerPool, installer: createCatalogInstaller(managerPool),
-          resolvePublisherActor: async () => scope.trustedActor, ownerId: "bench-manager", activationTimeoutMs,
-        }));
-        assert.equal(completed, "claimed");
-        const verified = await commands.getPublication({ ...scope, jobId: queued.value.id });
-        assert(verified.ok && verified.value.effective && verified.value.isCurrent && verified.value.attemptCount === 1,
-          JSON.stringify(verified));
+        await publishMeasured(depth, preview.value.candidate.id, scope, "manager");
         const head = (await db.query<{ id: string; heads: number }>(
           `select current_catalog_release_id as id, (select count(*)::int from parameter_catalog.catalog_release_definition_heads
              where release_id = state.current_catalog_release_id) as heads from parameter_catalog.catalog_state state`,
@@ -219,6 +224,24 @@ async function main() {
         }));
         if (!unchanged.ok) throw new Error(JSON.stringify(unchanged.error));
         assert("noChange" in unchanged.value && unchanged.value.noChange && unchanged.value.candidate === null);
+      }
+      if (options["check-shared-rename"]) {
+        const admin = makeTestAuthContext({ userId: "benchmark-reviewer", organizationId: scope.organizationId, roleId: "platform-admin" });
+        const actor = { principalId: admin.user.id, organizationId: scope.organizationId, actorKind: "platform-admin" as const,
+          permissions: admin.permissions, trustedActor: createUserInvocation(admin) };
+        for (const [index, keepOldAlias] of [true, false].entries()) {
+          const depth = rounds + index + 1;
+          const preview = await measure(depth, currentDefinitions, "rename-preview", apiWire, () => commands.previewCandidate({
+            ...actor, catalogReleaseId: current, changeSet: [{ op: "rename-subject", subjectId: "csub_acme_power",
+              selector: `bench,power-${depth}`, keepOldAlias }],
+          }));
+          if (!preview.ok) throw new Error(JSON.stringify(preview.error));
+          assert("id" in preview.value);
+          await publishMeasured(depth, preview.value.id, actor, "rename-manager");
+          const head = await db.query<{ id: string }>("select current_catalog_release_id as id from parameter_catalog.catalog_state");
+          assert.notEqual(current, head.rows[0]!.id);
+          current = head.rows[0]!.id;
+        }
       }
       const { rows: [storage] } = await db.query<{ artifacts: number; artifact_bytes: string }>(
         `select count(*)::int as artifacts, sum(octet_length(artifact_bytes))::text as artifact_bytes

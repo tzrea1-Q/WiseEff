@@ -16,14 +16,14 @@ import { persistArtifact } from "./persistence/store";
 import { previewPublicationCandidate } from "./preview";
 import { dropLabRuntimeLogins, provisionPublicationRuntimeLogins } from "./runtime/provisionRuntimeLogins";
 
-it("reads no history for the next Markdown preview after publishing against legacy subject keys", async () => {
+it("bounds preview and activation reads for Markdown and consecutive shared renames on a legacy catalog", async () => {
   const script = fileURLToPath(new URL("../../../scripts/benchmark-catalog-markdown-publication.ts", import.meta.url));
   // Exercise both runtime logins, including enqueue, manager activation and
   // receipt verification. Measure BYTEA rows on the actual PostgreSQL socket.
-  const { stdout } = await promisify(execFile)(process.execPath, ["--import", "tsx", script, "2", "2", "--legacy-mixed", "--verify-replay", "--check-no-op"],
+  const { stdout } = await promisify(execFile)(process.execPath, ["--import", "tsx", script, "2", "2", "--legacy-mixed", "--verify-replay", "--check-no-op", "--check-shared-rename"],
     { env: { ...process.env, TEST_DATABASE_URL: resolveTestDatabaseUrl() } });
   const rows = stdout.trim().split("\n").filter(line => line.startsWith("{")).map(line => JSON.parse(line) as {
-    stage: string; depth: number; historyReadBytes: number; snapshotReadBytes: number; checkpointReadBytes: number;
+    stage: string; depth: number; historyReadBytes: number; snapshotReadBytes: number; checkpointReadBytes: number; artifactRecordsRead: number;
   });
   const previews = rows.filter(row => row.stage === "preview");
   expect(previews).toHaveLength(2);
@@ -34,6 +34,11 @@ it("reads no history for the next Markdown preview after publishing against lega
   const activation = rows.find(row => row.stage === "manager" && row.depth === 2);
   expect(activation).toMatchObject({ artifactRecordsRead: 1 });
   expect(activation?.checkpointReadBytes).toBeGreaterThan(0);
+  const renamePreviews = rows.filter(row => row.stage === "rename-preview");
+  expect(renamePreviews.map(row => row.historyReadBytes)).toEqual([0, 0]);
+  const renameActivations = rows.filter(row => row.stage === "rename-manager");
+  expect(renameActivations.map(row => row.artifactRecordsRead)).toEqual([1, 1]);
+  for (const row of renameActivations) expect(row.checkpointReadBytes).toBeGreaterThan(0);
 }, 120_000);
 
 it("bounds warm identity and Markdown definition preview IO as release history grows at fixed Catalog size", async () => {
