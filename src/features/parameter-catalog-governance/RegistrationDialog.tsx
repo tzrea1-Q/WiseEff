@@ -96,7 +96,7 @@ export function RegistrationDialog({
   registrationId,
   ifMatch,
   placementOptions = [],
-  moduleOptions = [],
+  moduleOptions: moduleTargets,
   newDestinationParents = [],
   initialDestinationModuleId = "",
   subjectImpact,
@@ -108,6 +108,7 @@ export function RegistrationDialog({
   onCompleted,
   onRefreshEvidence
 }: RegistrationDialogProps) {
+  const moduleOptions = moduleTargets ?? [];
   const allowed = canExecuteGovernanceAction(actor, intent, domainState);
   const gateRef = useRef<GovernanceSubmitGate>(createGovernanceSubmitGate());
   const wasOpen = useRef(false);
@@ -257,7 +258,7 @@ export function RegistrationDialog({
     (choice.parentPlacementId.trim().length > 0 && choice.displayName.trim().length > 0);
   const destinationReady = initializing
     ? newDestinationParents.some((option) => option.id === newParentId) && Boolean(newModuleName.trim())
-    : moduleOptions.length === 0 || moduleOptions.some((option) => option.id === destinationModuleId);
+    : moduleTargets === undefined || moduleOptions.some((option) => option.id === destinationModuleId);
   const selectedDestinationName =
     (initializing ? `${newDestinationParents.find((option) => option.id === newParentId)?.displayName ?? "未选择业务分类"} / ${newModuleName.trim() || "未填写模块名称"}` : moduleOptions.find((option) => option.id === destinationModuleId)?.displayName) ??
     (destinationModuleId || "未选择目标模块");
@@ -364,7 +365,7 @@ export function RegistrationDialog({
                         aliasChanged && !aliasValid ? "请输入最多 128 个字符的展示别名。" : "仅当前组织可见。留空使用规范名称。"}</span>
                     </label> : null}
                     {displayAliasOnly ? <p>业务归属随所属驱动，识别继续使用规范标识及有效匹配规则。</p> : <>
-                    {moduleOptions.length === 0 && !initializing ? (
+                    {moduleTargets === undefined && !initializing ? (
                       <fieldset>
                         <legend>{governanceCopy.placementMode}</legend>
                         <label>
@@ -424,15 +425,15 @@ export function RegistrationDialog({
                         onValueChange={(value) => { setCreateNew(value === "new"); setConfirmOpen(false); }}
                         options={[{ value: "existing", label: "选择业务分类" }, { value: "new", label: "新建业务分类" }]} />
                     </label> : null}
-                    {moduleOptions.length > 0 && !initializing ? (
+                    {moduleTargets !== undefined && !initializing ? (
                       <label>
                         目标模块
                         <SelectControl
                           ariaLabel="目标模块"
-                          disabled={inputDisabled}
+                          disabled={inputDisabled || moduleOptions.length === 0}
                           value={destinationModuleId}
                           onValueChange={(value) => { setDestinationDraft(value === initialDestinationModuleId ? undefined : value); setConfirmOpen(false); setAcceptedReplacement(null); }}
-                          options={[{ value: "", label: "请选择目标模块" }, ...moduleOptions.map((option) => ({
+                          options={[{ value: "", label: moduleOptions.length ? "请选择目标模块" : "暂无可选目标模块" }, ...moduleOptions.map((option) => ({
                             value: option.id,
                             label: `${option.displayName}${option.impactSummary ? ` · ${option.impactSummary}` : ""}`
                           }))]}

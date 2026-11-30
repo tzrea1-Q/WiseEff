@@ -172,7 +172,7 @@ export function CatalogOrganizationSurface({
   const subjectLoad = navigator.pending ? "loading" : navigator.error !== undefined ? "error" : "ready";
   const catalogSubjects = subjectLoad === "ready" ? navigator.data?.subjects?.items ?? [] : [];
   const modules = subjectLoad === "ready" ? navigator.data?.modules : undefined;
-  const reviewModules = useMemo<RegistrationModuleOption[]>(() => {
+  const targetModules = useMemo<RegistrationModuleOption[]>(() => {
     if (!modules) return [];
     const nodes = toAttributionFlatNodes(modules);
     return modules.filter(module => module.kind === "business" || (module.kind === "unclassified" && module.parentId === null))
@@ -445,7 +445,7 @@ export function CatalogOrganizationSurface({
                   organizationId={organizationId}
                   catalogReleaseId={catalogReleaseId}
                   selectedReviewItemId={anchor.reviewItemId ?? undefined}
-                  moduleOptions={reviewModules}
+                  moduleOptions={targetModules}
                   subjects={catalogSubjects}
                   onContinueDefinition={(context) => {
                     setPendingWorkOpen(false);
@@ -493,6 +493,7 @@ export function CatalogOrganizationSurface({
           subjectId={subjectId}
           catalogReleaseId={catalogReleaseId}
           registrationId={actionRegistrationId ?? undefined}
+          moduleOptions={action === "register-subject" ? targetModules : undefined}
           createIdempotencyKey={createGovernanceIdempotencyKey}
           onCompleted={() => setSurfaceEpoch((value) => value + 1)}
           onRefreshEvidence={() => setSurfaceEpoch((value) => value + 1)}

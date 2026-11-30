@@ -116,10 +116,8 @@ test.describe("canonical parameter catalog governance interactions", () => {
     await page.keyboard.press("Escape");
     await catalogScreenshot(page, testInfo, "registration-restored-1440x900");
     await signInCatalogActor(page, "user", modulesUrl);
-    await expect(row).toBeVisible();
-    const more = row.getByRole("button", { name: `更多操作：${name}`, exact: true });
-    if (await more.count()) await more.click();
-    await expect(page.getByRole("menuitem", { name: `移除驱动：${name}` })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "无权访问该页面" })).toBeVisible();
+    await expect(row).toHaveCount(0);
   });
 
   test("resolves Review Queue items through one atomic typed command", async ({ page }, testInfo) => {
@@ -170,41 +168,42 @@ test.describe("canonical parameter catalog governance interactions", () => {
   test("registers an unregistered Subject with an explicit Placement choice", async ({ page }, testInfo) => {
     // @acceptance PCAT-UI-07
     // @operation PCAT-REGISTRATION-001
-    const before = await countSubjectRegistrations(fixture.pool, fixture.organizationId, fixture.sensorSubjectId);
+    const { organizationBId, sensorSubjectId } = fixture;
+    const targetModuleId = "pmod-op08-org-b-driver";
+    expect(await countSubjectRegistrations(fixture.pool, organizationBId, sensorSubjectId)).toBe(0);
     await openCatalogAt(
       page,
-      "org-admin",
+      "org-b-admin",
       catalogHref(fixture, {
-        subjectId: fixture.sensorSubjectId,
+        subjectId: sensorSubjectId,
         catalogReleaseId: fixture.chain.pinF.id
       }).slice(CATALOG_PAGE_PATH.length)
     );
-    if (before === 0) {
-      await waitForCatalogState(page, "unregistered");
-      await expect(page.getByText(/尚未登记/).first()).toBeVisible();
-      await page
-        .getByRole("button", { name: catalogUiCopy.actionLabels["register-subject"], exact: true })
-        .click();
-      const dialog = page.getByRole("dialog", { name: "登记主体" });
-      await expect(dialog).toBeVisible();
-      await expect(dialog.getByText("使用默认根放置")).toBeVisible();
-      await dialog.getByRole("textbox", { name: "原因" }).fill("op08 explicit sensor registration");
-      await dialog.getByRole("button", { name: "继续确认" }).click();
-      await confirmGovernanceDialog(page, "确认登记");
-      await expect(page.getByRole("dialog", { name: "登记主体" })).toHaveCount(0);
-      await page.reload();
-      await expect(catalogPage(page)).toBeVisible();
-    }
-    const after = await countSubjectRegistrations(fixture.pool, fixture.organizationId, fixture.sensorSubjectId);
-    expect(after).toBeGreaterThanOrEqual(1);
-    expect(after).toBeGreaterThanOrEqual(before);
+    await waitForCatalogState(page, "unregistered");
+    await expect(page.getByText(/尚未登记/).first()).toBeVisible();
+    await page.getByRole("button", { name: catalogUiCopy.actionLabels["register-subject"], exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "登记主体", exact: true });
+    const next = dialog.getByRole("button", { name: "继续确认" });
+    await expect(next).toBeDisabled();
+    await selectControlOption(dialog.getByRole("combobox", { name: "目标模块" }), targetModuleId);
+    await dialog.getByRole("textbox", { name: "原因" }).fill("op08 explicit sensor registration");
+    await catalogScreenshot(page, testInfo, "registration-destination-1440x900");
+    await next.click();
+    await confirmGovernanceDialog(page, "确认登记");
+    await expect(dialog).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByRole("button", { name: "调整放置", exact: true })).toBeVisible();
+    expect(await countSubjectRegistrations(fixture.pool, organizationBId, sensorSubjectId)).toBe(1);
+    const registered = await catalogJson(page.request, "GET", `/api/v2/catalog/subjects/${sensorSubjectId}`, { actor: "org-b-admin" });
+    expect(registered.status).toBe(200);
+    expect(registered.body).toMatchObject({ item: { registration: { status: "active", placement: { moduleId: targetModuleId } } } });
     const denied = await catalogJson(page.request, "POST", `/api/v2/organizations/${fixture.organizationId}/subject-registrations`, {
       actor: "user",
       headers: {
         "X-WiseEff-Catalog-Release": fixture.chain.pinF.id,
         "Idempotency-Key": `pcat-ui-07-user:${Date.now()}`
       },
-      data: { subjectId: fixture.sensorSubjectId, placement: { mode: "use-default" }, reason: "user denied" }
+      data: { subjectId: sensorSubjectId, placement: { mode: "use-default" }, destinationModuleId: "pmod-op08-driver", reason: "user denied" }
     });
     expect(denied.status).toBe(403);
     await catalogScreenshot(page, testInfo, "pcat-ui-07-register");
