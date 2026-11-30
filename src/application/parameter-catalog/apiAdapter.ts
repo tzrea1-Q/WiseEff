@@ -34,7 +34,7 @@ export function createApiParameterCatalogRepository(
     createPublicationCandidate: (body, context) => client.createPublicationCandidate(body, context),
     previewMarkdownImport: (body, context) => client.previewMarkdownImport(body, context),
     previewClaimedOwners: (context) => client.previewClaimedOwners(context),
-    exportRevisionDocument: (ids, query) => client.exportRevisionDocument(ids, query),
+    exportRevisionDocument: (selection, query) => client.exportRevisionDocument(selection, query),
     getPublicationCandidate: (candidateId) => client.getPublicationCandidate(candidateId),
     publishPublicationCandidate: (candidateId, body, context) =>
       client.publishPublicationCandidate(candidateId, body, context),

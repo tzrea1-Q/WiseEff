@@ -1,0 +1,59 @@
+import { describe, expect, it, vi } from "vitest";
+import { compileLocalizedVendorCatalogSuccessor } from "../../../../scripts/compile-vendor-catalog-release";
+import { targetReleaseOf } from "../../catalog-publication/builder/bundleCodec";
+import { firstAcmePredecessor } from "../../catalog-publication/builder/predecessorHarness";
+import { planMarkdownImport } from "../../catalog-publication/import/markdownImport";
+import { CatalogReleaseDigest, ParameterDefinitionId } from "../../parameter-catalog-contract";
+import { exportDriverDocument } from "./exportDriverDocument";
+import { cacheRevisionExportSnapshot } from "./revisionExportSnapshot";
+
+describe("driver revision documents", () => {
+  it("preserves retired-driver parameters as references and names drivers with no definitions", () => {
+    const { first } = firstAcmePredecessor();
+    const subject = first.documents.find(item => item.kind === "subject")!;
+    const definition = first.documents.find(item => item.kind === "definition")!;
+    const driver = { ...subject, content: { ...subject.content, lifecycle: "retired" as const } };
+    const scope = { subjects: { kind: "all" }, definitions: { kind: "all" } } as const;
+    const retired = exportDriverDocument({ ...first, documents: [driver, definition] }, driver.content.id, scope)!;
+    expect(retired.skipped).toEqual([{ id: definition.content.id, reason: "retired" }]);
+    expect(retired.document).toContain(definition.content.revision.documentation);
+    expect(retired.document).not.toMatch(/^##? /mu);
+    const empty = exportDriverDocument({ ...first, documents: [driver] }, driver.content.id, scope)!;
+    expect(empty.skipped).toEqual([]);
+    expect(empty.document).toContain(driver.content.selector.value);
+    expect(empty.document).toContain("没有可见参数");
+  });
+
+  it("retains sc8562 gpio_int nested schema alongside its editable revision", () => {
+    const source = targetReleaseOf(compileLocalizedVendorCatalogSuccessor().bundle)!;
+    const gpio = source.documents.find(item => item.kind === "definition" && item.content.subjectId === "csub_drv_sc8562" && item.content.propertyKey === "gpio_int");
+    if (gpio?.kind !== "definition") throw new Error("sc8562 gpio_int fixture missing");
+    const item = exportDriverDocument(source, gpio.content.subjectId, {
+      subjects: { kind: "all" }, definitions: { kind: "only", ids: [ParameterDefinitionId(gpio.content.id)], fingerprint: "gpio" },
+    })!;
+    expect(item.skipped).toEqual([]);
+    expect(item.document).toContain("## `gpio_int`");
+    const schemaBlock = item.document.match(/> ```json\n([\s\S]*?)\n> ```/u)![1]!.replace(/^> /gmu, "");
+    expect(JSON.parse(schemaBlock)).toEqual({ valueSchema: gpio.content.revision.valueSchema });
+    expect(gpio.content.revision.valueSchema).toMatchObject({ description: expect.any(String), items: { minItems: 3, maxItems: 3 } });
+    expect(planMarkdownImport(item.document, "gpio.md", source)).toMatchObject({ noChange: true, entries: [{ definitionId: gpio.content.id }] });
+  });
+
+  it("shares concurrent reads, retries failures, and evicts superseded same-ID contents", async () => {
+    const { first, compiled } = firstAcmePredecessor();
+    const pin = compiled.release;
+    const replacement = { ...pin, digest: CatalogReleaseDigest(`sha256:${"1".repeat(64)}`) };
+    const changed = { ...first, manifest: { ...first.manifest, release: { ...first.manifest.release, digest: replacement.digest } } };
+    const load = vi.fn().mockRejectedValueOnce(new Error("unavailable")).mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(first).mockResolvedValueOnce(changed).mockResolvedValueOnce(changed);
+    const read = cacheRevisionExportSnapshot(load);
+    await expect(read(pin)).rejects.toThrow("unavailable");
+    expect(await read(pin)).toBeNull();
+    expect(await Promise.all([read(pin), read(pin)])).toEqual([first, first]);
+    expect(Object.isFrozen((await read(pin))!.documents)).toBe(true);
+    expect(load).toHaveBeenCalledTimes(3);
+    expect(await read(replacement)).toBe(changed);
+    expect(await read(pin)).toBeNull();
+    expect(load).toHaveBeenCalledTimes(5);
+  });
+});

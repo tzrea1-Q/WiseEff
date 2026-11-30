@@ -328,9 +328,14 @@ export function createParameterCatalogClient(options: CatalogClientOptions = {})
   }
 
   const client = {
-    exportRevisionDocument: (ids: string[], query: { catalogReleaseId: string }) => {
+    exportRevisionDocument: (selection: string[] | { driverSubjectId: string; catalogReleaseDigest: string }, query: { catalogReleaseId: string }) => {
       const params = new URLSearchParams({ catalogReleaseId: query.catalogReleaseId });
-      for (const id of ids) params.append("definitionId", id);
+      if (Array.isArray(selection)) {
+        for (const id of selection) params.append("definitionId", id);
+      } else {
+        params.set("driverSubjectId", selection.driverSubjectId);
+        params.set("catalogReleaseDigest", selection.catalogReleaseDigest);
+      }
       return request("GET", `${canonical("catalog.exportRevisionDocument")}?${params}`, catalogRevisionDocumentResponseSchema,
         "CatalogRevisionDocumentResponse");
     },

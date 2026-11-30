@@ -22,6 +22,8 @@ import { DefinitionLifecycleDialog, type DefinitionLifecycleIntent } from "./Def
 import { createGovernanceIdempotencyKey } from "./governanceState";
 import { PublicationDialog } from "./PublicationDialog";
 import { DefinitionImportDialog } from "./DefinitionImportDialog";
+import { DriverDirectoryExport } from "./DriverDirectoryExport";
+import { withOrganizationScope } from "@/infrastructure/http/organizationScope";
 import { ClaimedOwnerPublicationDialog } from "./ClaimedOwnerPublicationDialog";
 import { BatchRegistrationTable, type BatchRegistrationEntry } from "./BatchRegistrationTable";
 import { onBatchRegistrationHandoff, takeBatchRegistrationHandoff } from "./batchRegistrationHandoff";
@@ -170,7 +172,7 @@ export function CatalogOrganizationSurface({
   const subjectLoad = navigator.pending ? "loading" : navigator.error !== undefined ? "error" : "ready";
   const catalogSubjects = subjectLoad === "ready" ? navigator.data?.subjects?.items ?? [] : [];
   const modules = subjectLoad === "ready" ? navigator.data?.modules : undefined;
-  const reviewModules = useMemo<RegistrationModuleOption[]>(() => {
+  const targetModules = useMemo<RegistrationModuleOption[]>(() => {
     if (!modules) return [];
     const nodes = toAttributionFlatNodes(modules);
     return modules.filter(module => module.kind === "business" || (module.kind === "unclassified" && module.parentId === null))
@@ -323,6 +325,13 @@ export function CatalogOrganizationSurface({
         onDomainStateChange={setDomainState}
         onAction={handleAction}
         onImportDefinitions={canImportDefinitions ? () => { setImportDocument(undefined); setImportOpen(true); } : undefined}
+        driverDirectoryExport={runtimeMode === "api" && subjectLoad === "ready" && navigator.data?.document.item && catalog.exportRevisionDocument
+          ? <DriverDirectoryExport key={JSON.stringify([organizationId, currentPersonId, navigator.data.document.item.digest, anchor.moduleNodeId, surfaceEpoch])}
+              subjects={catalogSubjects} modules={modules ?? []} moduleId={anchor.moduleNodeId}
+              catalogReleaseId={navigator.data.document.item.catalogReleaseId} catalogReleaseDigest={navigator.data.document.item.digest}
+              latestCatalogHref={withOrganizationScope(buildCatalogHref({ ...anchor, catalogReleaseId: null, cursor: null, cursorTrail: null }), organizationId)}
+              exportDocument={catalog.exportRevisionDocument} />
+          : undefined}
         onPublishClaimedOwners={actor !== "agent" && organizationId && catalogReleaseId && sessionPermissions?.some(permission =>
           ["catalog:author", "catalog:publish", "catalog:review-high-risk"].includes(permission))
           ? () => setClaimedOwnersOpen(true) : undefined}
@@ -436,7 +445,7 @@ export function CatalogOrganizationSurface({
                   organizationId={organizationId}
                   catalogReleaseId={catalogReleaseId}
                   selectedReviewItemId={anchor.reviewItemId ?? undefined}
-                  moduleOptions={reviewModules}
+                  moduleOptions={targetModules}
                   subjects={catalogSubjects}
                   onContinueDefinition={(context) => {
                     setPendingWorkOpen(false);
@@ -484,6 +493,7 @@ export function CatalogOrganizationSurface({
           subjectId={subjectId}
           catalogReleaseId={catalogReleaseId}
           registrationId={actionRegistrationId ?? undefined}
+          moduleOptions={action === "register-subject" ? targetModules : undefined}
           createIdempotencyKey={createGovernanceIdempotencyKey}
           onCompleted={() => setSurfaceEpoch((value) => value + 1)}
           onRefreshEvidence={() => setSurfaceEpoch((value) => value + 1)}
