@@ -96,7 +96,10 @@ const activationCheckpointVersion = (algorithm: string) => hashContractJson({
   allowList: CATALOG_CAPABILITY_ALLOW_LIST,
 } as unknown as ContractJsonValue);
 export const LEGACY_ACTIVATION_CHECKPOINT_VERSION = activationCheckpointVersion("catalog-activation-checkpoint/v1");
-export const ACTIVATION_CHECKPOINT_VERSION = activationCheckpointVersion("catalog-activation-checkpoint/v2");
+export const DRIVER_ACTIVATION_CHECKPOINT_VERSION = activationCheckpointVersion("catalog-activation-checkpoint/v2");
+export const ACTIVATION_CHECKPOINT_VERSION = activationCheckpointVersion("catalog-activation-checkpoint/v3");
+export const activationCheckpointVersions = [ACTIVATION_CHECKPOINT_VERSION, DRIVER_ACTIVATION_CHECKPOINT_VERSION,
+  LEGACY_ACTIVATION_CHECKPOINT_VERSION] as const;
 
 const CONTENT_KEYS = new Set([
   "displayName",

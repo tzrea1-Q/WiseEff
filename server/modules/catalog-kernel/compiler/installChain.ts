@@ -19,6 +19,8 @@ interface ChainState {
   readonly versionedSubjectIds: readonly string[];
   /** Absent in older installation proofs. Both selector and canonical key are permanent. */
   readonly driverSpellings?: readonly string[];
+  /** Non-driver natural keys that cannot be recovered from the historical selector index. */
+  readonly divergentNonDriverKeys?: readonly string[];
 }
 
 /** Store only with a verified installation and the checksum of its exact target node. */
@@ -49,6 +51,16 @@ export function collectDriverSpellings(documents: readonly CatalogReleaseDocumen
   return [...spellings].sort();
 }
 
+export function collectDivergentNonDriverKeys(documents: readonly CatalogReleaseDocument[], prior?: readonly string[]): string[] {
+  const keys = new Set(prior);
+  for (const document of documents) {
+    if (document.kind !== "subject") continue;
+    const { kind, canonicalKey, selector } = document.content;
+    if (kind !== "driver" && canonicalKey !== `${kind}:${selector.value}`) keys.add(canonicalKey);
+  }
+  return [...keys].sort();
+}
+
 export function extendInstallChain(previous: ChainState | undefined, node: NormalizedRelease): ChainState {
   const subjects = new Set(previous?.versionedSubjectIds);
   let hasOwners = previous?.hasOwners ?? false;
@@ -76,6 +88,8 @@ export function extendInstallChain(previous: ChainState | undefined, node: Norma
     releaseCount: (previous?.releaseCount ?? 0) + 1,
     modelChainDigest, toolchainChainDigest, hasOwners, hasDtsExamples, versionedSubjectIds: [...subjects].sort(),
     ...(!previous || previous.driverSpellings ? { driverSpellings: collectDriverSpellings(node.documents, previous?.driverSpellings) } : {}),
+    ...(!previous || previous.divergentNonDriverKeys
+      ? { divergentNonDriverKeys: collectDivergentNonDriverKeys(node.documents, previous?.divergentNonDriverKeys) } : {}),
   };
 }
 
@@ -106,6 +120,8 @@ export function installChainReceipt(state: ChainState, target: NormalizedRelease
 }
 
 const digest = (value: unknown): value is string => typeof value === "string" && /^sha256:[0-9a-f]{64}$/u.test(value);
+const optionalSortedStrings = (values: unknown): boolean => values === undefined ||
+  (Array.isArray(values) && values.every((value, i) => typeof value === "string" && (i === 0 || values[i - 1] < value)));
 
 export function isCatalogInstallProof(value: unknown): value is CatalogInstallProof {
   if (!value || typeof value !== "object") return false;
@@ -117,8 +133,7 @@ export function isCatalogInstallProof(value: unknown): value is CatalogInstallPr
     proof.sourceCompilerFingerprint === sourceCompilerContract(proof.hasOwners, proof.hasDtsExamples).compilerFingerprint &&
     digest(proof.releaseDigest) && digest(proof.compiledReleaseDigest) && digest(proof.toolchainDigest) &&
     digest(proof.materializationFingerprint) && digest(proof.modelChainDigest) && digest(proof.toolchainChainDigest) &&
-    (proof.driverSpellings === undefined || (Array.isArray(proof.driverSpellings) && proof.driverSpellings.every((value, i, values) =>
-      typeof value === "string" && (i === 0 || values[i - 1] < value)))) &&
+    optionalSortedStrings(proof.driverSpellings) && optionalSortedStrings(proof.divergentNonDriverKeys) &&
     Array.isArray(proof.versionedSubjectIds) && proof.versionedSubjectIds.every((id, i, ids) =>
       typeof id === "string" && id.length > 0 && (i === 0 || ids[i - 1] < id));
 }
@@ -132,6 +147,7 @@ export function proofForInstall(state: ChainState, target: NormalizedRelease, pi
     releaseCount: state.releaseCount, modelChainDigest: state.modelChainDigest, toolchainChainDigest: state.toolchainChainDigest,
     hasOwners: state.hasOwners, hasDtsExamples: state.hasDtsExamples, versionedSubjectIds: state.versionedSubjectIds,
     ...(state.driverSpellings && { driverSpellings: state.driverSpellings }),
+    ...(state.divergentNonDriverKeys && { divergentNonDriverKeys: state.divergentNonDriverKeys }),
     sourceCompilerFingerprint: sourceCompilerContract(state.hasOwners, state.hasDtsExamples).compilerFingerprint,
     releaseId: target.release.id, releaseDigest: target.release.digest, sequence: target.release.sequence,
     compiledReleaseDigest: pins.compiledReleaseDigest, toolchainDigest: pins.toolchainDigest,

@@ -8,7 +8,7 @@ import {
 import {
   refreshAuthoritativeSource, refreshReleaseAggregateDigest, reorderCatalogReleaseBundle, validCatalogReleaseBundle,
 } from "./__fixtures__/catalogReleaseBundle";
-import { SUBJECT_IDENTITY_CORRECTION, SUBJECT_RULES_CORRECTION, TYPED_CHANGESET_SOURCE_PATH } from "./subjectIdentity";
+import { sharedSpellingEditOf, SUBJECT_IDENTITY_CORRECTION, SUBJECT_RULES_CORRECTION, TYPED_CHANGESET_SOURCE_PATH } from "./subjectIdentity";
 
 type MutableNode = Parameters<typeof refreshAuthoritativeSource>[0];
 const copy = (node: CatalogReleaseNode) => structuredClone(node) as MutableNode;
@@ -33,6 +33,14 @@ function compile(releases: readonly CatalogReleaseNode[]) {
   return result.value;
 }
 
+function refreshCorrection(node: MutableNode) {
+  refreshAuthoritativeSource(node);
+  for (const doc of node.documents) doc.source.path = TYPED_CHANGESET_SOURCE_PATH;
+  for (const doc of node.manifest.documents) doc.sourcePath = TYPED_CHANGESET_SOURCE_PATH;
+  node.manifest.files[0]!.path = node.sources[0]!.path = TYPED_CHANGESET_SOURCE_PATH;
+  refreshReleaseAggregateDigest(node);
+}
+
 describe("versioned installation chain", () => {
   it("matches a full install for added drivers and remembers both spellings of a historical identity", () => {
     const first = copy(validCatalogReleaseBundle().releases[0]!);
@@ -44,11 +52,7 @@ describe("versioned installation chain", () => {
     changed.content.selector.value = "sample,renamed";
     changed.content.canonicalKey = "driver:sample,renamed";
     changed.content.selector.provenance = { source: SUBJECT_IDENTITY_CORRECTION, reviewReference: renamed.manifest.release.id };
-    refreshAuthoritativeSource(renamed);
-    for (const doc of renamed.documents) doc.source.path = TYPED_CHANGESET_SOURCE_PATH;
-    for (const doc of renamed.manifest.documents) doc.sourcePath = TYPED_CHANGESET_SOURCE_PATH;
-    renamed.manifest.files[0]!.path = renamed.sources[0]!.path = TYPED_CHANGESET_SOURCE_PATH;
-    refreshReleaseAggregateDigest(renamed);
+    refreshCorrection(renamed);
     const proof = buildCatalogInstallProof(compile([first, renamed]));
     expect(proof.driverSpellings).toEqual(expect.arrayContaining(["sample,legacy-key", original.content.selector.value, "sample,renamed"]));
     for (const name of ["sample,new", "sample,legacy-key", original.content.selector.value]) {
@@ -71,6 +75,60 @@ describe("versioned installation chain", () => {
         expect(warm).toBeNull();
         expect(cold.ok).toBe(false);
       }
+    }
+  });
+
+  it("matches full replay across certified renames, alias retention, disable, restore and transfer", () => {
+    const first = copy(validCatalogReleaseBundle().releases[0]!);
+    const secondDriver = structuredClone(first.documents.find(doc => doc.kind === "subject")!);
+    secondDriver.content.id = "csub_other_driver";
+    secondDriver.content.canonicalKey = "driver:acme,other";
+    secondDriver.content.selector.value = "acme,other";
+    first.documents.push(secondDriver);
+    refreshAuthoritativeSource(first);
+    const history = [first];
+    let proof = buildCatalogInstallProof(compile(history));
+    const keptId = "cali_kept_original";
+    for (const op of ["rename-keep", "rename", "disable", "restore", "transfer"]) {
+      const base = history.at(-1)!;
+      const next = successor(base);
+      const provenance = { source: SUBJECT_IDENTITY_CORRECTION, reviewReference: next.manifest.release.id };
+      const driver = next.documents.find(doc => doc.kind === "subject" && doc.content.id === "csub_acme_power");
+      if (driver?.kind !== "subject") throw new Error("fixture subject missing");
+      if (op === "rename-keep" || op === "rename") {
+        if (op === "rename-keep") {
+          const kept = structuredClone(next.documents.find(doc => doc.kind === "alias")!);
+          kept.content.id = keptId;
+          kept.content.normalizedSelector = driver.content.selector.value;
+          kept.content.selectorProvenance = { ...provenance };
+          next.documents.push(kept);
+        }
+        driver.content.selector.value = op === "rename-keep" ? "acme,renamed" : "acme,renamed-again";
+        driver.content.canonicalKey = `driver:${driver.content.selector.value}`;
+        driver.content.selector.provenance = provenance;
+      } else {
+        const alias = next.documents.find(doc => doc.kind === "alias" && doc.content.id === keptId);
+        if (alias?.kind !== "alias") throw new Error("fixture retained alias missing");
+        alias.content.selectorProvenance = provenance;
+        alias.content.lifecycle = op === "disable" ? "retired" : "active";
+        alias.content.tombstone = op === "disable" ? { reason: "alias-disabled",
+          withdrawnByReleaseId: next.manifest.release.id, previousSelector: alias.content.normalizedSelector } : null;
+        if (op === "transfer") alias.content.subjectId = secondDriver.content.id;
+      }
+      refreshCorrection(next);
+      const edit = sharedSpellingEditOf(next);
+      expect(edit).toBeDefined();
+      expect(compileCatalogInstallAppend(proof, base, next)).toBeNull();
+      const unrelated = { ...edit!, subjectId: "csub_unrelated" };
+      expect(compileCatalogInstallAppend(proof, base, next, unrelated)).toBeNull();
+      const warm = compileCatalogInstallAppend(proof, base, next, edit);
+      if (!warm) throw new Error(`eligible identity correction rejected: ${op}`);
+      history.push(next);
+      const cold = compile(history);
+      expect(warm.proof).toEqual(buildCatalogInstallProof(cold));
+      expect(warm.compiled.modelReceipt).toEqual(cold.modelReceipt);
+      expect(warm.compiled.materializationFingerprint).toBe(cold.materializationFingerprint);
+      proof = warm.proof;
     }
   });
 

@@ -920,7 +920,7 @@ it("publishes a mixed Markdown create and revision in one Candidate", async () =
     expect(snapshot.value.target.documents.some(doc => doc.kind === "definition" && doc.content.revision.dtsExamples !== undefined)).toBe(false);
     const oldRevision = allocationForRevision("iin_max", 1);
     expect(snapshot.value.target.documents.some(doc => doc.kind === "definition" && doc.content.revision.id === oldRevision.revisionId)).toBe(false);
-    const available = (revisionId: string) => canAppendPreviewSnapshot(db, snapshot.value, undefined,
+    const available = (revisionId: string) => canAppendPreviewSnapshot(db, snapshot.value,
       frozenPageIdentity([{ ...oldRevision, revisionId }], "next", "9.0.0"), `sha256:${"a".repeat(64)}`);
     expect(await available("drev_fresh_import")).toBe(true);
     expect(await available(oldRevision.revisionId)).toBe(false);

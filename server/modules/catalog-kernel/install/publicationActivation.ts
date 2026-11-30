@@ -5,8 +5,10 @@ import { timeCatalogStage } from "../../../observability/catalogPublicationStage
 import { verifyAuthorizationForActivation } from "../../catalog-publication/authorization/authorize";
 import {
   ACTIVATION_CHECKPOINT_VERSION,
+  activationCheckpointVersions,
   admitCompiledReleaseSchemas,
   CATALOG_CAPABILITY_ALLOW_LIST,
+  DRIVER_ACTIVATION_CHECKPOINT_VERSION,
   LEGACY_ACTIVATION_CHECKPOINT_VERSION,
 } from "../../catalog-publication/builder/capabilities";
 import { CATALOG_INSTALL_CHAIN_CAPABILITY_REVISION, type CapabilityAllowListIdentity } from "../../catalog-publication/builder/types";
@@ -31,7 +33,7 @@ import {
 } from "../../catalog-publication/persistence/activationCheckpoint";
 import type { CatalogActivationReceiptRecord, ReleaseArtifactRecord } from "../../catalog-publication/persistence/types";
 import { artifactReadFailure } from "../../catalog-publication/persistence/artifactReadFailure";
-import { hasUnrenamedDriverHistory } from "../../catalog-publication/persistence/driverIdentityHistory";
+import { isSharedSpellingHistoryCovered, restoreSpellingEvidence } from "../../catalog-publication/persistence/driverIdentityHistory";
 import {
   CatalogActivationReceiptId,
   CatalogMaterializationFingerprint,
@@ -44,7 +46,6 @@ import {
 import type { Queryable } from "../../../shared/database/client";
 import {
   buildCatalogInstallProof,
-  collectDriverSpellings,
   compileCatalogInstallAppend,
   compileCatalogRelease,
   isInstallChainToolchain,
@@ -80,7 +81,7 @@ import {
 } from "./publicationTypes";
 import { isPublicationFrozen } from "../../catalog-publication/runtime/freeze";
 import { inspectSubjectRulesImpact } from "../../catalog-publication/subjectRulesImpact";
-import { subjectRulesProvenance } from "../compiler/subjectIdentity";
+import { sharedSpellingEditOf, subjectRulesProvenance } from "../compiler/subjectIdentity";
 
 export type PublicationActivationOptions = MaterializeReleaseOptions;
 
@@ -233,22 +234,31 @@ const requireOnlineJob = async (db: Queryable, command: OnlinePublicationCommand
   }
 };
 
-const readOnlineArtifact = async (
-  pool: pg.Pool, command: OnlinePublicationCommand, certify: boolean, tryAppend: boolean,
-): Promise<{ lineage: StoredArtifactLineage; base: Checkpoint | null; epoch: string | null } | null> => {
+async function withPublicationRead<T>(pool: pg.Pool, deadline: number | undefined, read: (db: Queryable) => Promise<T>): Promise<T> {
   const client = await pool.connect();
   let discard = false;
   try {
     await client.query("begin isolation level repeatable read read only");
     await setSynchronizerRole(client);
-    await applyPublicationTimeouts(client, command.activationDeadlineMs);
-    const db = asQueryable(client, command.activationDeadlineMs);
+    await applyPublicationTimeouts(client, deadline);
+    const result = await read(asQueryable(client, deadline));
+    await client.query("commit");
+    return result;
+  } catch (error) {
+    await client.query("rollback").catch(() => { discard = true; });
+    throw error;
+  } finally {
+    client.release(discard || undefined);
+  }
+}
+
+const readOnlineArtifact = async (
+  pool: pg.Pool, command: OnlinePublicationCommand, certify: boolean, tryAppend: boolean,
+): Promise<{ lineage: StoredArtifactLineage; base: Checkpoint | null; epoch: string | null } | null> =>
+  withPublicationRead(pool, command.activationDeadlineMs, async db => {
     await requireOnlineJob(db, command);
     const receipt = await getReceiptByJobId(db, command.jobId);
-    if (receipt.ok) {
-      await client.query("commit");
-      return null;
-    }
+    if (receipt.ok) return null;
     const candidate = await getCandidate(db, command.candidateId);
     if (!candidate.ok) {
       throw new PublicationActivationFailure({
@@ -258,13 +268,9 @@ const readOnlineArtifact = async (
     const epoch = certify ? await readCheckpointEpoch(db) : null;
     const marked = candidate.value.capabilityContract.revision === CATALOG_INSTALL_CHAIN_CAPABILITY_REVISION;
     const base = epoch !== null && tryAppend && marked
-      ? await readActivationCheckpoint(db, candidate.value.expectedBaseReleaseDigest, ACTIVATION_CHECKPOINT_VERSION, epoch)
-        ?? await readActivationCheckpoint(db, candidate.value.expectedBaseReleaseDigest, LEGACY_ACTIVATION_CHECKPOINT_VERSION, epoch)
+      ? await readActivationCheckpoint(db, candidate.value.expectedBaseReleaseDigest, activationCheckpointVersions, epoch)
       : null;
-    if (base && isCatalogInstallProof(base.proof) && !base.proof.driverSpellings &&
-        await hasUnrenamedDriverHistory(db, base.target.manifest.release.id, base.proof.releaseCount)) {
-      base.proof = { ...base.proof, driverSpellings: collectDriverSpellings(base.target.documents) };
-    }
+    if (base && isCatalogInstallProof(base.proof)) base.proof = await restoreSpellingEvidence(db, base.target, base.proof);
     const artifact = await readArtifactLineage(db, candidate.value.artifactDigest, base === null);
     if (!artifact.ok) {
       throw new PublicationActivationFailure(artifactReadFailure(artifact.error));
@@ -274,15 +280,8 @@ const readOnlineArtifact = async (
         kind: "publication-not-authorized", reason: "candidate-tampered", detail: "artifact identity does not match the candidate",
       });
     }
-    await client.query("commit");
     return { lineage: artifact.value, base, epoch };
-  } catch (error) {
-    await client.query("rollback").catch(() => { discard = true; });
-    throw error;
-  } finally {
-    client.release(discard || undefined);
-  }
-};
+  });
 
 type OnlineBundle = { artifact: ArtifactIdentity; epoch: string | null } & (
   | { kind: "full"; bundle: CatalogReleaseBundle }
@@ -319,7 +318,7 @@ async function readOnlineBundle(
 
 type CompiledInput = { compiled: CatalogInstallationRelease; checkpoint?: PreparedCheckpoint };
 
-async function compileOnlineInput(input: OnlineBundle): Promise<CompiledInput | null> {
+async function compileOnlineInput(input: OnlineBundle, pool: pg.Pool, deadline: number | undefined): Promise<CompiledInput | null> {
   if (input.kind === "append") {
     const { base, target } = input;
     const proof = base.proof;
@@ -329,7 +328,10 @@ async function compileOnlineInput(input: OnlineBundle): Promise<CompiledInput | 
         proof.materializationFingerprint !== base.materializationFingerprint) {
       throw new PublicationActivationFailure({ kind: "artifact-unreadable" });
     }
-    const appended = await timeCatalogStage("compile-append", () => compileCatalogInstallAppend(proof, base.target, target));
+    const spelling = sharedSpellingEditOf(target);
+    if (spelling && !await withPublicationRead(pool, deadline, db =>
+      isSharedSpellingHistoryCovered(db, base.target, spelling, proof))) return null;
+    const appended = await timeCatalogStage("compile-append", () => compileCatalogInstallAppend(proof, base.target, target, spelling));
     return appended && {
       compiled: appended.compiled,
       checkpoint: { epoch: base.epoch, target, proof: appended.proof, newRevisionIds: appended.newRevisionIds, newDriverIds: appended.newDriverIds },
@@ -359,7 +361,7 @@ export const prepareOnlinePublication = async (
       const input = await readOnlineBundle(pool, command, certify, tryAppend);
       if (!input) return { kind: "receipt" };
       remainingPublicationTime(command.activationDeadlineMs);
-      const result = await compileOnlineInput(input);
+      const result = await compileOnlineInput(input, pool, command.activationDeadlineMs);
       if (!result) continue;
       const { compiled } = result;
       remainingPublicationTime(command.activationDeadlineMs);
@@ -844,7 +846,8 @@ export const activateOnlinePublication = async (
   maybeFailStage(options, "pointer");
   await advanceCurrentPointer(client, compiled.release.id);
   if (checkpoint && !await putActivationCheckpoint(db, {
-    epoch: checkpoint.epoch, version: checkpoint.proof.driverSpellings ? ACTIVATION_CHECKPOINT_VERSION : LEGACY_ACTIVATION_CHECKPOINT_VERSION,
+    epoch: checkpoint.epoch, version: !checkpoint.proof.driverSpellings ? LEGACY_ACTIVATION_CHECKPOINT_VERSION :
+      checkpoint.proof.divergentNonDriverKeys ? ACTIVATION_CHECKPOINT_VERSION : DRIVER_ACTIVATION_CHECKPOINT_VERSION,
     target: checkpoint.target, proof: checkpoint.proof,
     artifactChecksum: artifact.bytesChecksum, compiledReleaseDigest: compiled.compiledReleaseDigest,
     toolchainDigest: compiled.toolchainDigest, materializationFingerprint: compiled.materializationFingerprint,

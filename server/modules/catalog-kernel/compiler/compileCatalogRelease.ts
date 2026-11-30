@@ -19,6 +19,7 @@ import type {
 } from "./types";
 import { freezeCatalogJson } from "./contractArtifacts";
 import { isInstallChainToolchain } from "./contract";
+import { isCorrectedIdentity, type SharedSpellingEdit } from "./subjectIdentity";
 import {
   extendInstallChain, fullInstallProofs, installChainReceipt,
   isCatalogInstallProof, proofForInstall, replayInstallChain, sourceCompilerContract, type CatalogInstallProof,
@@ -244,7 +245,7 @@ export const compileCatalogRelease = (
   return { ok: true, value };
 };
 
-const appendIdentities = (base: CatalogReleaseNode, target: CatalogReleaseNode, proof: CatalogInstallProof) => {
+const appendIdentities = (base: CatalogReleaseNode, target: CatalogReleaseNode, proof: CatalogInstallProof, spelling?: SharedSpellingEdit) => {
   const byIdentity = new Map(base.documents.map(document => [`${document.kind}:${document.content.id}`, document]));
   if (byIdentity.size !== base.documents.length) return null;
   const seen = new Set<string>();
@@ -260,14 +261,30 @@ const appendIdentities = (base: CatalogReleaseNode, target: CatalogReleaseNode, 
     if (previous?.normalizedDigest === document.normalizedDigest) continue;
     if (document.kind === "subject") {
       const { content } = document;
-      if (previous || !claimedSpellings || content.kind !== "driver" || content.lifecycle !== "active" ||
+      if (previous) {
+        if (previous.kind !== "subject" || !isCorrectedIdentity(document, target) ||
+          spelling?.subjectId !== content.id || spelling.newSelector !== content.selector.value ||
+          previous.content.selector.value === content.selector.value) return null;
+        if (spelling.alias && (spelling.alias.value !== previous.content.selector.value ||
+          spelling.alias.selectorKind !== previous.content.selector.kind)) return null;
+        continue;
+      }
+      if (spelling || !claimedSpellings || content.kind !== "driver" || content.lifecycle !== "active" ||
           content.ownerSubjectId !== undefined || content.selector.kind !== "driver-compatible" ||
           content.canonicalKey !== `driver:${content.selector.value}` || content.selector.provenance.source !== "typed-changeset" ||
           claimedSpellings.has(content.selector.value)) return null;
       newDriverIds.push(content.id);
       continue;
     }
-    if (document.kind !== "definition") return null;
+    if (document.kind === "alias") {
+      const { content } = document;
+      if (!spelling?.alias || !isCorrectedIdentity(document, target) || spelling.subjectId !== content.subjectId ||
+        spelling.alias.id !== content.id || spelling.alias.selectorKind !== content.selectorKind ||
+        spelling.alias.value !== content.normalizedSelector) return null;
+      if (spelling.newSelector !== undefined && (previous || content.lifecycle !== "active")) return null;
+      continue;
+    }
+    if (document.kind !== "definition" || spelling) return null;
     const { revision } = document.content;
     if (revision.lifecycle !== "active" || revision.successorDefinitionId !== undefined) return null;
     if (previous?.kind === "definition") {
@@ -286,9 +303,11 @@ const appendIdentities = (base: CatalogReleaseNode, target: CatalogReleaseNode, 
  * must reject historical release/revision key collisions before using this projection.
  * Mandatory membership retains prior identities. Driver-only appends additionally
  * check both permanent spellings against the certified history, including renames.
+ * For a shared identity edit the caller must certify these exact spellings against
+ * the installed base's history. Without that evidence a changed subject or alias is rejected.
  */
 export function compileCatalogInstallAppend(
-  proof: unknown, base: CatalogReleaseNode, successor: CatalogReleaseNode,
+  proof: unknown, base: CatalogReleaseNode, successor: CatalogReleaseNode, verifiedSpelling?: SharedSpellingEdit,
 ) {
   if (!isCatalogInstallProof(proof) || !isInstallChainToolchain(successor?.manifest?.toolchain)) return null;
   const before = base?.manifest?.release;
@@ -301,7 +320,7 @@ export function compileCatalogInstallAppend(
     bundle => prepareIdentityAppend(bundle, base),
   );
   if (!validated.ok) return null;
-  const identities = appendIdentities(base, validated.target, proof);
+  const identities = appendIdentities(base, validated.target, proof, verifiedSpelling);
   if (!identities) return null;
   const target = normalizeRelease(validated.target);
   const state = extendInstallChain(proof, target);
