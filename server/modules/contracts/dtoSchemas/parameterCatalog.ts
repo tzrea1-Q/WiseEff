@@ -2591,10 +2591,13 @@ export const parameterCatalogSchemaRegistry = {
     successHeaders: [catalogReleaseResponseHeader]
   },
   "catalog.exportRevisionDocument": {
-    summary: "Export visible definitions as a Markdown revision document",
+    summary: "Export selected definitions or one driver and its owned nodes as a Markdown revision document",
     tags: ["catalog"], responseBody: "CatalogRevisionDocumentResponse", additionalResponses: catalogReadErrors,
     requestParameters: [{ name: "catalogReleaseId", in: "query", required: true },
-      { name: "definitionId", in: "query", required: true, description: "Repeat for up to 128 definition IDs." }],
+      { name: "definitionId", in: "query", schema: { type: "array", items: { type: "string" } },
+        description: "Repeat for up to 128 definition IDs. Supply these IDs or one driverSubjectId." },
+      { name: "driverSubjectId", in: "query", description: "One canonical driver. Includes all visible driver and owned node parameters, with read-only references for those that cannot be revised. Mutually exclusive with definitionId." },
+      { name: "catalogReleaseDigest", in: "query", description: "Required with driverSubjectId. Pins every document in a directory export to the same current release contents." }],
     successHeaders: [catalogReleaseResponseHeader]
   },
   "catalog.listSubjects": {

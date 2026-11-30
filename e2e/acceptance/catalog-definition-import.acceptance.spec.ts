@@ -1,5 +1,6 @@
 import "./helpers/loadAcceptanceEnvironment";
 import { readFile } from "node:fs/promises";
+import JSZip from "jszip";
 import { expect } from "playwright/test";
 import { catalogRuntimeTest as test } from "./helpers/catalogFixtureRuntime";
 import { catalogJson, catalogScreenshot, openCatalogAt, confirmGovernanceDialog,
@@ -20,7 +21,7 @@ import { runPublicationManagerOnce } from "../../server/modules/catalog-publicat
 import { CatalogReleaseDigest } from "../../server/modules/parameter-catalog-contract";
 import { createUserInvocation } from "../../server/modules/auth/trustedInvocation";
 import { getAuthContext } from "../../server/modules/auth/repository";
-import type { CatalogMarkdownImportResponse, CatalogRegistrationResponse } from "../../src/infrastructure/http/parameterCatalogDtos";
+import type { CatalogMarkdownImportResponse, CatalogRegistrationResponse, CatalogSubjectListResponse } from "../../src/infrastructure/http/parameterCatalogDtos";
 
 test.use({ catalogRuntimeScope: import.meta.url, catalogRuntimeDatabaseUrl: process.env.TEST_DATABASE_URL,
   viewport: { width: 1440, height: 900 } });
@@ -124,15 +125,18 @@ test("imports an owned definition and explicitly registers its child without cha
     await dialog.getByText("Markdown 文档（3 个文件）", { exact: true }).click();
     await dialog.getByRole("button", { name: "移除 errors.md", exact: true }).click();
     await dialog.getByRole("button", { name: "second.md", exact: true }).click();
-    await dialog.getByLabel("Markdown 文档", { exact: true }).fill(importedDocument.replace("clear_water_intrused_flag_after_read", "second_property"));
+    await dialog.getByLabel("Markdown 文档", { exact: true }).fill([
+      importedDocument.replace("clear_water_intrused_flag_after_read", "second_property"),
+      "# Driver `acme,fan`", "nature: physical-device · cardinality: multiple",
+      "## `rpm_limit` 转速上限", "| 字段 | 值 |", "| --- | --- |", "| 操作 | 新建 |", "| 类型 | integer |"
+    ].join("\n"));
     const previewing = page.waitForResponse(response => response.request().method() === "POST"
       && new URL(response.url()).pathname === "/api/v2/catalog/publication-candidates");
     await dialog.getByRole("button", { name: "解析并预览", exact: true }).click();
     const preview = await previewing;
     expect(preview.status()).toBe(201);
     const candidate = (await preview.json() as CatalogMarkdownImportResponse).item.candidate;
-    expect(candidate).toMatchObject({ impactSummary: { addedDefinitionCount: 2, addedSubjectCount: 1 } });
-    const childId = candidate!.impactSummary.addedSubjectIds![0]!;
+    expect(candidate).toMatchObject({ impactSummary: { addedDefinitionCount: 3, addedSubjectCount: 2 } });
     await expect(dialog.getByRole("table", { name: "导入结果" })).toContainText("clear_water_intrused_flag_after_read");
     await assertNoPageOverflow(page);
     await catalogScreenshot(page, testInfo, "definition-import-preview-1440x900");
@@ -145,6 +149,11 @@ test("imports an owned definition and explicitly registers its child without cha
       resolvePublisherActor: async principalId => createUserInvocation(await getAuthContext(db, principalId)),
       ownerId: "definition-import-browser-manager" })).toBe("claimed");
     await expect(dialog.getByRole("status", { name: "发布任务状态" })).toHaveAttribute("data-publication-status", "active", { timeout: 30_000 });
+    const nodes = await catalogJson(page.request, "GET", "/api/v2/catalog/subjects?type=node-type");
+    const children = (nodes.body as CatalogSubjectListResponse).items.filter(node => node.ownerSubjectId === driverId);
+    expect(children).toHaveLength(1);
+    const childId = children[0]!.id;
+    expect(candidate!.impactSummary.addedSubjectIds).toContain(childId);
     const childBefore = await catalogJson(page.request, "GET", `/api/v2/catalog/subjects/${childId}`);
     expect(childBefore.body).toMatchObject({ item: { id: childId, ownerSubjectId: driverId, registration: { status: "unregistered" } } });
     const readChild = async () => (await pool.query(`select registration.id, registration.status, registration.owner_subject_id, effective.module_id
@@ -204,5 +213,43 @@ test("imports an owned definition and explicitly registers its child without cha
     await expect(supplement).toHaveCount(0);
     expect(await readChild()).toEqual(childAfter);
     expect(await readDriver()).toEqual(driverBefore);
+
+    await page.keyboard.press("Escape");
+    await expect(dialog).not.toBeVisible();
+    async function downloadDrivers(label: string) {
+      const exporting = page.waitForEvent("download");
+      await page.getByRole("button", { name: label, exact: true }).press("Enter");
+      const archive = await exporting;
+      expect(archive.suggestedFilename()).toBe("驱动参数.zip");
+      return JSZip.loadAsync(await readFile((await archive.path())!), { checkCRC32: true });
+    }
+    const rootZip = await downloadDrivers("导出全目录驱动参数");
+    expect(Object.keys(rootZip.files).sort()).toEqual(["acme,fan.md", "acme,power.md"]);
+    const fan = await rootZip.file("acme,fan.md")!.async("string");
+    expect(fan).toContain("## `rpm_limit`");
+    expect(fan).not.toContain("## `iin_max`");
+    const navigator = page.getByRole("navigation", { name: "参数定义模块树" });
+    await navigator.getByRole("button", { name: new RegExp(`^${moduleName}`) }).click();
+    const zip = await downloadDrivers("导出本目录驱动参数");
+    expect(Object.keys(zip.files)).toEqual(["acme,power.md"]);
+    const markdown = await zip.file("acme,power.md")!.async("string");
+    expect(markdown).toBe(await rootZip.file("acme,power.md")!.async("string"));
+    expect(markdown).not.toContain("## `rpm_limit`");
+    expect(markdown).toContain("# Driver `acme,power`");
+    expect(markdown).toContain("## `iin_max`");
+    expect(markdown).toContain("# NodeType `import-battery`");
+    expect(markdown).toContain("parent: acme,power");
+    expect(markdown).toContain("## `clear_water_intrused_flag_after_read`");
+    expect(markdown).toContain("## `second_property`");
+    await assertNoPageOverflow(page);
+    await catalogScreenshot(page, testInfo, "driver-directory-export-1440x900");
+
+    await entry.click();
+    await dialog.getByTestId("file-drop-zone-input").setInputFiles({
+      name: "acme,power.md", mimeType: "text/markdown", buffer: Buffer.from(markdown)
+    });
+    await dialog.getByRole("button", { name: "解析并预览", exact: true }).click();
+    await expect(dialog.getByText("没有需要发布的变更。", { exact: true })).toBeVisible();
+    await expect(dialog.getByRole("table", { name: "导入结果" })).toContainText("second_property");
   } finally { await db.close(); }
 });

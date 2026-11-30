@@ -126,7 +126,7 @@ export interface ParameterCatalogRepository {
   ): Promise<CatalogPublicationCandidateResponse>;
   previewMarkdownImport?(body: CatalogMarkdownImportRequest, context: CatalogPublicationWriteContext): Promise<CatalogMarkdownImportResponse>;
   previewClaimedOwners?(context: CatalogPublicationWriteContext): Promise<CatalogClaimedOwnersResponse>;
-  exportRevisionDocument?(ids: string[], query: { catalogReleaseId: string }): Promise<CatalogRevisionDocumentResponse>;
+  exportRevisionDocument?(selection: string[] | { driverSubjectId: string; catalogReleaseDigest: string }, query: { catalogReleaseId: string }): Promise<CatalogRevisionDocumentResponse>;
   getPublicationCandidate(candidateId: string): Promise<CatalogPublicationCandidateResponse>;
   publishPublicationCandidate(
     candidateId: string,

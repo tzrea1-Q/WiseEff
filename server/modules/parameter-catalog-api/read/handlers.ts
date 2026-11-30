@@ -4,6 +4,7 @@ import type {
   CurrentCatalogSnapshot,
 } from "../../catalog-kernel/interface";
 import { serializeMarkdownRevision } from "../../catalog-publication/import/markdownImport";
+import { exportDriverDocument } from "./exportDriverDocument";
 import type { z } from "zod";
 import {
   CATALOG_RELEASE_HEADER,
@@ -350,17 +351,31 @@ async function handleGetCatalog(
 
 async function handleRevisionExport(snapshot: CatalogSnapshot, ports: CatalogReadPorts, scope: TrustedCatalogScope,
   request: CatalogReadRequest): Promise<CatalogReadResponse> {
-  const ids = queryArray(request.query, "definitionId");
-  if (!queryValue(request.query, "catalogReleaseId") || !ids?.length || ids.length > 128 || ids.some((id) => !id.trim())) {
+  const ids = queryArray(request.query, "definitionId") ?? [];
+  const driverId = request.query.driverSubjectId;
+  if (driverId !== undefined && (typeof driverId !== "string" || !driverId.trim() || ids.length)) {
+    return validationFailed(request.requestId, "driverSubjectId");
+  }
+  if (!queryValue(request.query, "catalogReleaseId")) return validationFailed(request.requestId, "catalogReleaseId");
+  const expectedDigest = request.query.catalogReleaseDigest;
+  if (driverId && (typeof expectedDigest !== "string" || !/^sha256:[a-f0-9]{64}$/u.test(expectedDigest))) {
+    return validationFailed(request.requestId, "catalogReleaseDigest");
+  }
+  if (!driverId && (!ids.length || ids.length > 128 || ids.some((id) => !id.trim()))) {
     return validationFailed(request.requestId, "definitionId");
   }
   const current = await ports.readiness.current();
   if (current.status !== "ready") return catalogNotReady(request.requestId);
-  if (current.document.pin.id !== snapshot.release.id || current.document.pin.digest !== snapshot.release.digest) {
+  if (current.document.pin.id !== snapshot.release.id || current.document.pin.digest !== snapshot.release.digest ||
+      (driverId && expectedDigest !== current.document.pin.digest)) {
     return releaseDrift(request.requestId, snapshot.release.id, current.document.pin.id);
   }
   const source = await ports.loadRevisionExportSnapshot?.(observedPin(snapshot));
   if (!source || source.manifest.release.id !== snapshot.release.id) return catalogNotReady(request.requestId);
+  if (driverId) {
+    const item = exportDriverDocument(source, driverId, scope);
+    return item ? catalogReadOk({ item }, snapshot.release.id, request.requestId) : notFound(request.requestId, "subject-not-published");
+  }
   const allowed: string[] = [];
   const skipped: z.infer<typeof catalogRevisionDocumentResponseSchema>["item"]["skipped"] = [];
   for (const id of ids) {

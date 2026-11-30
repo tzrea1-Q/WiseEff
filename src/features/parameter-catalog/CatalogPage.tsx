@@ -180,6 +180,7 @@ export type CatalogPageProps = {
   definitionPublishingAllowed?: boolean;
   definitionAuthoringAllowed?: boolean;
   onImportDefinitions?: () => void;
+  driverDirectoryExport?: ReactNode;
   onPublishClaimedOwners?: () => void;
   onOpenUnregisteredSubjects?: () => void;
   definitionDeletionAllowed?: boolean;
@@ -295,6 +296,7 @@ export function CatalogPage({
   definitionPublishingAllowed = false,
   definitionAuthoringAllowed = false,
   onImportDefinitions,
+  driverDirectoryExport,
   onPublishClaimedOwners,
   onOpenUnregisteredSubjects,
   definitionDeletionAllowed = false,
@@ -1091,10 +1093,11 @@ export function CatalogPage({
               onChange={(event) => toggleRetiredSubjects(event.target.checked)} />
             包含已停用和退役主体
           </label> : null}
-          {!libraryMode && (actions.length > 0 || onOpenPendingWork || onImportDefinitions || onPublishClaimedOwners || onOpenUnregisteredSubjects) ? (
+          {!libraryMode && (actions.length > 0 || onOpenPendingWork || onImportDefinitions || driverDirectoryExport || onPublishClaimedOwners || onOpenUnregisteredSubjects) ? (
             <div className="parameter-catalog__actions" role="group" aria-label="目录动作">
               {onOpenUnregisteredSubjects ? <button type="button" className="button subtle sm" onClick={onOpenUnregisteredSubjects}>待登记主体</button> : null}
               {onImportDefinitions ? <button type="button" className="button subtle sm" onClick={onImportDefinitions}>批量导入定义</button> : null}
+              {driverDirectoryExport}
               {onPublishClaimedOwners ? <button type="button" className="button subtle sm" onClick={onPublishClaimedOwners}>发布已认领归属</button> : null}
               {onOpenPendingWork ? (
                 <button

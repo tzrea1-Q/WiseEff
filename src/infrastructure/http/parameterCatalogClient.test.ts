@@ -117,6 +117,18 @@ const catalogDocument = {
 };
 
 describe("parameter catalog client contract", () => {
+  it("pins driver exports to the organization and digest while preserving selected definition exports", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async () => jsonResponse({ item: { document: "# Driver", skipped: [] } }));
+    const client = createParameterCatalogClient({ fetchImpl: fetchMock, organizationId: "target" });
+    const pin = { catalogReleaseId: "release" };
+    await client.exportRevisionDocument({ driverSubjectId: "driver/a", catalogReleaseDigest: "sha256:test" }, pin);
+    await client.exportRevisionDocument(["a", "b"], pin);
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "/api/v2/catalog/revision-document?catalogReleaseId=release&driverSubjectId=driver%2Fa&catalogReleaseDigest=sha256%3Atest&organizationId=target",
+      "/api/v2/catalog/revision-document?catalogReleaseId=release&definitionId=a&definitionId=b&organizationId=target",
+    ]);
+  });
+
   it("publishes module-structure driver declarations with the reviewed request and reads publication progress", async () => {
     const body: ModuleStructureApplyRequest = { mode: "update", resolutions: {}, mappings: {}, token: "a".repeat(64),
       reason: "Reviewed new drivers", idempotencyKey: "import-driver-key", document: {

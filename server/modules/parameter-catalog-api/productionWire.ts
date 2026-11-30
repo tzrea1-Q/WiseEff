@@ -71,8 +71,8 @@ import { createParameterCatalogMigrationService } from "../parameter-catalog-mig
 import type { ReplacementPublicationPorts } from "../parameter-catalog-migration/types";
 import { enqueuePublicationJob } from "../catalog-publication/enqueue";
 import { withPublicationCoordinator } from "../catalog-publication/coordinator";
-import { getArtifactByDigest, getJob, getReceiptByJobId } from "../catalog-publication/persistence/store";
-import { parseBundleBytes, targetReleaseOf } from "../catalog-publication/builder/bundleCodec";
+import { decodeStoredArtifact, getJob, getReceiptByJobId, readArtifactLineage } from "../catalog-publication/persistence/store";
+import { targetReleaseOf } from "../catalog-publication/builder/bundleCodec";
 import {
   bindCatalogGovernanceCommands,
   bindGovernanceCatalogQueryPorts,
@@ -103,6 +103,7 @@ import { registerCatalogReadRoutes } from "./read/routes";
 import { registerProjectConfigurations } from "./projectConfigurations";
 import { selectConfiguredDefinitions } from "../parameter-bindings/queries/currentInstances";
 import { handleCatalogRead } from "./read/handlers";
+import { cacheRevisionExportSnapshot } from "./read/revisionExportSnapshot";
 import {
   createRegistrationProjectionFromQueries,
   createUsageProjectionFromQueries,
@@ -724,13 +725,13 @@ const createReadPorts = (
     selectConfiguredDefinitions: (organizationId, definitionIds, projectId) => selectConfiguredDefinitions(pool, organizationId, definitionIds, projectId),
     timeline: kernelOnlyTimelineComposer,
     authenticate: authenticateCatalog(resolveAuth, db),
-    loadRevisionExportSnapshot: async (pin) => {
+    loadRevisionExportSnapshot: cacheRevisionExportSnapshot(async (pin) => {
       if (!db) return null;
-      const artifact = await getArtifactByDigest(db, pin.digest);
-      if (!artifact.ok) return null;
-      const bundle = parseBundleBytes(artifact.value.artifactBytes);
-      return bundle.ok ? targetReleaseOf(bundle.bundle) ?? null : null;
-    },
+      const lineage = await readArtifactLineage(db, pin.digest);
+      if (!lineage.ok) return null;
+      const bundle = decodeStoredArtifact(lineage.value);
+      return bundle.ok ? targetReleaseOf(bundle.value) ?? null : null;
+    }),
   };
 };
 

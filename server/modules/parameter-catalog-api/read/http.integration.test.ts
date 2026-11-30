@@ -3,7 +3,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { createCatalogKernel } from "../../catalog-kernel/interface";
 import { firstAcmePredecessor } from "../../catalog-publication/builder/predecessorHarness";
-import { ParameterDefinitionId } from "../../parameter-catalog-contract/index";
+import { planMarkdownImport } from "../../catalog-publication/import/markdownImport";
+import { CatalogSubjectId, ParameterDefinitionId } from "../../parameter-catalog-contract/index";
 import { seedCompiledCatalogProjection } from "../../catalog-kernel/runtime/currentSnapshot";
 import {
   CATALOG_RELEASE_HEADER,
@@ -13,6 +14,7 @@ import {
   catalogDefinitionRevisionResponseSchema,
   catalogDefinitionTimelineResponseSchema,
   catalogDocumentResponseSchema,
+  catalogRevisionDocumentResponseSchema,
   catalogSubjectListResponseSchema,
   catalogSubjectResponseSchema,
 } from "../../contracts/dtoSchemas/parameterCatalog";
@@ -41,6 +43,7 @@ describe("S8-READ HTTP against a real catalog snapshot", () => {
   let pool: pg.Pool;
   let ports: CatalogReadPorts;
   let releaseId: string;
+  let releaseDigest: string;
   let previousReleaseId: string;
 
   beforeAll(async () => {
@@ -53,6 +56,7 @@ describe("S8-READ HTTP against a real catalog snapshot", () => {
       throw new Error("seeded current catalog must load");
     }
     releaseId = loaded.value.release.id;
+    releaseDigest = loaded.value.release.digest;
     previousReleaseId = pins.previous.id;
     const document = {
       pin: pins.current,
@@ -163,12 +167,68 @@ describe("S8-READ HTTP against a real catalog snapshot", () => {
     expect(drift.status).toBe(409);
   });
 
+  it("exports a whole visible driver with editable child definitions and lossless read-only references", async () => {
+    const source = firstAcmePredecessor().first;
+    const driver = source.documents.find(item => item.kind === "subject")!;
+    const definition = source.documents.find(item => item.kind === "definition")!;
+    const driverId = driver.content.id;
+    const child = (id: string, ownerSubjectId?: string, name = "port") => ({ ...driver, content: { ...driver.content, id,
+      kind: "node-type" as const, ownerSubjectId, selector: { ...driver.content.selector, kind: "node-type-name" as const, value: name } } });
+    const entry = (key: string, subjectId = driverId, revision: Partial<typeof definition.content.revision> = {}) => ({ ...definition,
+      content: { ...definition.content, id: `pdef_${key}`, subjectId, propertyKey: key, revision: { ...definition.content.revision, ...revision } } });
+    const port = child("csub_port", driverId);
+    const hiddenChild = child("csub_private", driverId, "private-port");
+    const standalone = child("csub_independent");
+    const editable = Array.from({ length: 129 }, (_, index) => entry(`limit_${index}`));
+    const childEntry = entry("port_limit", port.content.id);
+    const note = "First line\n## `forged` Second heading";
+    const reference = entry("reference", port.content.id, { documentation: note, examples: [17] });
+    const deprecated = entry("old_limit", driverId, { lifecycle: "deprecated", successorDefinitionId: "pdef_hidden" });
+    const retired = entry("retired_limit", driverId, { lifecycle: "retired" });
+    const blocked = [entry("hidden"), entry("hidden_node", hiddenChild.content.id), entry("independent_limit", standalone.content.id)];
+    const all = [...editable, childEntry, reference, deprecated, retired, ...blocked];
+    const pinned = { ...source, manifest: { ...source.manifest, release: { ...source.manifest.release, id: releaseId } },
+      documents: [driver, port, standalone, hiddenChild, ...all] };
+    const restricted: TrustedCatalogScope = { ...scope,
+      subjects: { kind: "only", ids: [driverId, port.content.id, standalone.content.id].map(CatalogSubjectId), fingerprint: "subjects" },
+      definitions: { kind: "only", ids: all.filter(item => item !== blocked[0]).map(item => ParameterDefinitionId(item.content.id)), fingerprint: "defs" } };
+    const request = (auth: TrustedCatalogScope, id = driverId, pin = releaseId, extra = "", digest = releaseDigest) => requestJson(createCatalogReadHttpServer({ ...ports,
+      authenticate: async () => ({ ok: true, scope: auth }), loadRevisionExportSnapshot: async () => pinned }),
+    `/api/v2/catalog/revision-document?catalogReleaseId=${pin}&driverSubjectId=${id}&catalogReleaseDigest=${digest}${extra}`);
+    const response = await request(restricted);
+    expect(response.status).toBe(200);
+    const { item } = catalogRevisionDocumentResponseSchema.parse(response.body);
+    expect(item.document).toContain("# NodeType `port`\n\nparent: acme,power");
+    expect(item.document).toContain(JSON.stringify(note));
+    expect(item.document).toContain('"examples": [\n>     17');
+    expect(item.skipped).toEqual(expect.arrayContaining([{ id: reference.content.id, reason: "documentation-not-expressible" },
+      { id: retired.content.id, reason: "retired" }, { id: deprecated.content.id, reason: "deprecated" }]));
+    expect(item.skipped).toHaveLength(3);
+    for (const row of blocked) expect(JSON.stringify(item)).not.toContain(row.content.propertyKey);
+    const reimport = planMarkdownImport(item.document, "acme,power.md", pinned);
+    expect(reimport.noChange).toBe(true);
+    expect(reimport.entries.map(row => row.definitionId).sort()).toEqual([...editable, childEntry].map(row => row.content.id).sort());
+    expect((await request({ ...restricted, canReadCatalog: false })).status).toBe(403);
+    expect((await request(restricted, hiddenChild.content.id)).status).toBe(404);
+    expect((await request(restricted, port.content.id)).status).toBe(404);
+    expect((await request({ ...restricted, subjects: { kind: "only", ids: [], fingerprint: "none" } })).status).toBe(404);
+    expect((await request(restricted, driverId, previousReleaseId)).status).toBe(409);
+    expect((await request(restricted, driverId, releaseId, "", `sha256:${"0".repeat(64)}`)).status).toBe(409);
+    expect((await request(restricted, driverId, releaseId, "", "")).status).toBe(400);
+    for (const extra of ["&definitionId=pdef_limit_0", `&driverSubjectId=${driverId}`]) {
+      expect((await request(restricted, driverId, releaseId, extra)).status).toBe(400);
+    }
+    const empty = await request({ ...restricted, definitions: { kind: "only", ids: [], fingerprint: "none" } });
+    expect(catalogRevisionDocumentResponseSchema.parse(empty.body).item).toEqual({ document: expect.stringContaining("没有可见参数"), skipped: [] });
+  });
+
   it("skips individually when documentation or another field cannot round trip", async () => {
     const source = firstAcmePredecessor().first;
     const definition = source.documents.find((item) => item.kind === "definition");
     if (!definition || definition.kind !== "definition") throw new Error("fixture missing");
     for (const [revision, reason] of [
       [{ documentation: "第一段\n\n## 文档标题" }, "documentation-not-expressible"],
+      [{ documentation: "说明\n```\n未闭合" }, "documentation-not-expressible"],
       [{ description: "第一行\n第二行" }, "not-round-trippable"],
     ] as const) {
       const changed = { ...source, manifest: { ...source.manifest, release: { ...source.manifest.release, id: releaseId } }, documents: source.documents.map((item) => item === definition

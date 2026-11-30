@@ -55,19 +55,29 @@ function serialize(snapshot: CatalogReleaseNode, definitionIds: readonly string[
 export function serializeMarkdownRevision(snapshot: CatalogReleaseNode, definitionIds: readonly string[]) {
   const allowed: string[] = [];
   const skipped: { definitionId: string; reason: "documentation-not-expressible" | "not-round-trippable" }[] = [];
+  const subjects = new Map(snapshot.documents.filter(item => item.kind === "subject").map(item => [item.content.id, item]));
+  const definitions = new Map(snapshot.documents.filter(item => item.kind === "definition").map(item => [item.content.id, item]));
   for (const definitionId of definitionIds) {
-    const definition = snapshot.documents.find((item) => item.kind === "definition" && item.content.id === definitionId);
-    const block = serialize(snapshot, [definitionId]);
-    const syntax = parseMarkdown(serialize(snapshot, [definitionId], true));
+    const definition = definitions.get(definitionId);
+    const subject = definition && subjects.get(definition.content.subjectId);
+    if (!subject || !definition) {
+      skipped.push({ definitionId, reason: "not-round-trippable" });
+      continue;
+    }
+    const owner = subject.content.ownerSubjectId && subjects.get(subject.content.ownerSubjectId);
+    const single = { ...snapshot, documents: owner ? [owner, subject, definition] : [subject, definition] };
+    const block = serialize(single, [definitionId]);
+    // An unclosed code fence would absorb the next parameter or subject when blocks are joined.
+    const syntax = parseMarkdown(serialize(single, [definitionId], true) + "\n# Driver `boundary`\n");
     const parsed = syntax.subjects[0]?.definitions[0];
-    if (definition?.kind === "definition" && definition.content.revision.documentation !== "-"
-      && (syntax.subjects.length !== 1 || syntax.subjects[0]?.definitions.length !== 1
+    if (definition.content.revision.documentation !== "-"
+      && (syntax.subjects.length !== 2 || syntax.subjects[0]?.definitions.length !== 1
         || parsed?.documentation !== definition.content.revision.documentation)) {
       skipped.push({ definitionId, reason: "documentation-not-expressible" });
       continue;
     }
     const plan = planMarkdownImport(block, "export.md", snapshot);
-    if (!plan.noChange || plan.entries.length !== 1 || plan.entries[0]?.outcome !== "skip") {
+    if (!plan.noChange || plan.entries.length !== 1 || plan.entries[0]?.definitionId !== definitionId) {
       skipped.push({ definitionId, reason: "not-round-trippable" });
       continue;
     }

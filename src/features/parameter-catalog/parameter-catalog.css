@@ -61,11 +61,18 @@
   min-width: 0;
 }
 
-.parameter-catalog__historical-filter {
+.parameter-catalog__export-feedback {
+  flex-basis: 100%;
+  order: 1;
+  font-size: var(--text-sm);
+}
+
+.navigator-workbench__controls > .parameter-catalog__historical-filter {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  flex-shrink: 0;
+  flex: 0 0 auto;
+  white-space: nowrap;
   font-size: var(--text-sm);
   color: var(--pcat-secondary);
   cursor: pointer;

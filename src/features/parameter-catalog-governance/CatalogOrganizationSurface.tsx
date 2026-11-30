@@ -22,6 +22,8 @@ import { DefinitionLifecycleDialog, type DefinitionLifecycleIntent } from "./Def
 import { createGovernanceIdempotencyKey } from "./governanceState";
 import { PublicationDialog } from "./PublicationDialog";
 import { DefinitionImportDialog } from "./DefinitionImportDialog";
+import { DriverDirectoryExport } from "./DriverDirectoryExport";
+import { withOrganizationScope } from "@/infrastructure/http/organizationScope";
 import { ClaimedOwnerPublicationDialog } from "./ClaimedOwnerPublicationDialog";
 import { BatchRegistrationTable, type BatchRegistrationEntry } from "./BatchRegistrationTable";
 import { onBatchRegistrationHandoff, takeBatchRegistrationHandoff } from "./batchRegistrationHandoff";
@@ -323,6 +325,13 @@ export function CatalogOrganizationSurface({
         onDomainStateChange={setDomainState}
         onAction={handleAction}
         onImportDefinitions={canImportDefinitions ? () => { setImportDocument(undefined); setImportOpen(true); } : undefined}
+        driverDirectoryExport={runtimeMode === "api" && subjectLoad === "ready" && navigator.data?.document.item && catalog.exportRevisionDocument
+          ? <DriverDirectoryExport key={JSON.stringify([organizationId, currentPersonId, navigator.data.document.item.digest, anchor.moduleNodeId, surfaceEpoch])}
+              subjects={catalogSubjects} modules={modules ?? []} moduleId={anchor.moduleNodeId}
+              catalogReleaseId={navigator.data.document.item.catalogReleaseId} catalogReleaseDigest={navigator.data.document.item.digest}
+              latestCatalogHref={withOrganizationScope(buildCatalogHref({ ...anchor, catalogReleaseId: null, cursor: null, cursorTrail: null }), organizationId)}
+              exportDocument={catalog.exportRevisionDocument} />
+          : undefined}
         onPublishClaimedOwners={actor !== "agent" && organizationId && catalogReleaseId && sessionPermissions?.some(permission =>
           ["catalog:author", "catalog:publish", "catalog:review-high-risk"].includes(permission))
           ? () => setClaimedOwnersOpen(true) : undefined}
