@@ -61,6 +61,19 @@ describe("lexDts", () => {
     expect(kinds(tokens).filter((k) => k === "number")).toHaveLength(3);
   });
 
+  it("distinguishes digit-leading property names from numbers in other positions", () => {
+    const source = '7-port = <(1+2) 0x10>; chip@6E { 42; /delete-property/ 42; };';
+    const tokens = lexDts(source).filter(token => /^[0-9]/u.test(token.value));
+    expect(tokens.map(token => [token.kind, token.value])).toEqual([
+      ["ident", "7-port"], ["number", "1"], ["number", "2"], ["number", "0x10"],
+      ["number", "6E"], ["ident", "42"], ["ident", "42"],
+    ]);
+    for (const token of tokens) {
+      expect(source.slice(token.span.start, token.span.end)).toBe(token.value);
+    }
+    expect(lexDts("1bad: chip {};")[0]?.kind).toBe("number");
+  });
+
   it("tokenizes negative integers", () => {
     const tokens = lexDts("<-1>");
     expect(values(tokens)).toEqual(["<", "-1", ">"]);
