@@ -15,6 +15,8 @@ export type UseWorkbenchCandidateOrchestrationParams = {
   selectedConfigSet: { id: string } | null;
   selectedMemberFileId: string | null;
   activeCandidate: { id: string; status: string } | null;
+  initialDtsRoot: boolean;
+  onActivated: () => void;
   activatingCandidate: boolean;
   notifyMutation: (message: string) => void;
   setInspectorOpen: (open: boolean) => void;
@@ -32,6 +34,8 @@ export function useWorkbenchCandidateOrchestration(params: UseWorkbenchCandidate
     selectedConfigSet,
     selectedMemberFileId,
     activeCandidate,
+    initialDtsRoot,
+    onActivated,
     activatingCandidate,
     notifyMutation,
     setInspectorOpen,
@@ -101,9 +105,9 @@ export function useWorkbenchCandidateOrchestration(params: UseWorkbenchCandidate
   }, [candidateFlow, fileRepository, notifyMutation, projectId]);
 
   const handleOpenActivateCandidate = useCallback(() => {
-    candidateFlow.setActivateRole("overlay");
+    candidateFlow.setActivateRole(initialDtsRoot ? "base" : "overlay");
     setActivateConfirmOpen(true);
-  }, [candidateFlow]);
+  }, [candidateFlow, initialDtsRoot]);
 
   const handleAbandonCandidate = useCallback(() => {
     void (async () => {
@@ -150,6 +154,7 @@ export function useWorkbenchCandidateOrchestration(params: UseWorkbenchCandidate
         workspaceLoadSession.retryFiles();
         workspaceLoadSession.retryMembers();
         workspaceLoadSession.retrySource();
+        onActivated();
         setBaselinesRetry((value) => value + 1);
         if (selectedConfigSet) {
           onNavigate(
@@ -175,6 +180,7 @@ export function useWorkbenchCandidateOrchestration(params: UseWorkbenchCandidate
     candidateFlow,
     fileRepository,
     notifyMutation,
+    onActivated,
     onNavigate,
     projectId,
     search,

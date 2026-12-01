@@ -639,7 +639,7 @@ describe("ProjectConfigurationWorkbench", () => {
     expect(getTopology).not.toHaveBeenCalled();
     expect(screen.getByRole("status", { name: "正在加载生效配置…" })).toBeVisible();
     await act(async () => release([]));
-    expect(await screen.findByText(canAdmin ? "此配置尚无已解析的修订。请在源码中同步来源文件。" : "此配置尚无已解析的修订，请联系项目管理员。")).toBeVisible();
+    expect(await screen.findByText(canAdmin ? "此配置尚无已完成的修订。请在「源码」中选择项目入口文件，预览首条修订。" : "此配置尚无已解析的修订，请联系项目管理员。")).toBeVisible();
     expect(getTopology).not.toHaveBeenCalled();
   });
   it("loads an explicit historical effective revision when current configuration members are empty", async () => {
@@ -1535,6 +1535,57 @@ describe("ProjectConfigurationWorkbench", () => {
     expect(inspector).toHaveTextContent("model");
     expect(inspector).not.toHaveTextContent("文件格式");
     expect(screen.getByRole("treeitem", { name: "属性 board/model" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("initializes an existing overlay on HTTP and reloads revisions to unlock editing", async () => {
+    vi.stubGlobal("crypto", { getRandomValues: webcrypto.getRandomValues.bind(webcrypto) });
+    let initialized = false;
+    const revisions = vi.fn<ParameterTopologyRepository["listConfigRevisions"]>(async () => initialized
+      ? [{ id: "first-revision", configSetId: "cs-default", revisionNumber: 1, status: "resolved", createdAt: "now" }] : []);
+    const dtsRepository = createDtsRepository({
+      listConfigSetFiles: vi.fn(async () => [{ configSetId: "cs-default", fileId: "file-board", fileName: "aurora-board.dts",
+        format: "dts" as const, role: "overlay" as const, sortOrder: 0, currentVersionId: "version-board-12" }])
+    });
+    const apiClient = createApiClient({ baseUrl: "", fetchImpl: async (input, init) => {
+      const body: unknown = JSON.parse(String(init?.body));
+      expect(body).toMatchObject({ fileId: "file-board", role: "base", setAsRoot: true, initializeRoot: true });
+      if (String(input).endsWith("/apply")) {
+        expect(body).toMatchObject({ clientMutationId: expect.stringMatching(/^[\da-f-]{36}$/), reason: "使用已有项目入口" });
+        initialized = true;
+        return Response.json({item: {requestId: "request", fileId: "file-board", fileVersionId: "version-board-12", configRevisionId: "first-revision"}});
+      }
+      return Response.json({item: {proofToken: "a".repeat(64), configSetId: "cs-default", fileName: "aurora-board.dts", format: "dts",
+        members: [], entryFile: "aurora-board.dts", includeSearchPaths: ["."], overlayOrder: [], diagnostics: [],
+        impact: { parameterChanges: 0, nodeAdditions: 1, nodeRemovals: 0, retainedBindings: 0, sourceReplacements: 0 }}});
+    }});
+    renderSourceWorkbench({ dtsRepository, topologyRepository: createTopologyRepository({ listConfigRevisions: revisions }), apiClient });
+    expect(await screen.findByText("仅预览：尚无已完成的配置修订。")).toBeVisible();
+    expect(screen.queryByText("正在准备源码…")).not.toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "编辑" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "以此文件建立首条修订" }));
+    const dialog = await screen.findByRole("dialog", { name: "建立首条配置修订" });
+    fireEvent.change(within(dialog).getByRole("textbox", {name: "初始化原因"}), {target: {value: "使用已有项目入口"}});
+    const apply = within(dialog).getByRole("button", {name: "确认建立首条修订"});
+    await waitFor(() => expect(apply).toBeEnabled());
+    fireEvent.click(apply);
+    await waitFor(() => expect(screen.queryByRole("dialog", {name: "建立首条配置修订"})).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("radio", {name: "编辑"})).toBeEnabled());
+    await enterSourceEdit();
+    expect(initialized).toBe(true);
+    expect(revisions.mock.calls.length).toBeGreaterThan(1);
+  });
+
+  it("distinguishes a failed revision request from a revision that cannot be edited", async () => {
+    const listConfigRevisions = vi.fn<ParameterTopologyRepository["listConfigRevisions"]>()
+      .mockRejectedValueOnce(new Error("配置修订读取超时"))
+      .mockResolvedValue([{ id: "failed", configSetId: "cs-default", revisionNumber: 1, status: "invalid", createdAt: "now" }]);
+    renderSourceWorkbench({topologyRepository: createTopologyRepository({listConfigRevisions})});
+    const retry = await screen.findByRole("button", {name: "重试加载配置修订"});
+    expect(screen.queryByRole("button", {name: "以此文件建立首条修订"})).not.toBeInTheDocument();
+    fireEvent.click(retry);
+    expect(await screen.findByText("仅预览：没有可用于编辑的配置修订。")).toBeVisible();
+    expect(screen.getByRole("radio", {name: "编辑"})).toBeDisabled();
+    expect(screen.queryByRole("button", {name: "以此文件建立首条修订"})).not.toBeInTheDocument();
   });
 
   it("keeps parameter details read-only beside one full-file editor", async () => {
@@ -3028,6 +3079,25 @@ describe("ProjectConfigurationWorkbench", () => {
       await openSourceUpdates();
       await screen.findByRole("complementary", { name: "配置检查器" });
       expect(screen.queryByTestId("activate-candidate")).not.toBeInTheDocument();
+  });
+
+  it.each([["overlay.dts", "base"], ["chip.dtsi", "overlay"]])("suggests the initial role for %s and allows an explicit override", async (fileName, role) => {
+    renderWorkbench({
+      search: "?configSet=cs-default&tab=source&sourceMode=candidate&candidate=new&inspector=candidates",
+      dtsRepository: createDtsRepository({listConfigSetFiles: vi.fn(async () => [])}),
+      topologyRepository: createTopologyRepository({listConfigRevisions: vi.fn(async () => [])}),
+      fileRepository: createFileRepository({
+        getCandidate: vi.fn(async () => ({ id: "new", projectId: PROJECT.id, fileName, format: "dts" as const,
+          status: "ready" as const, diagnostics: [], blockers: [], impact: {}, createdAt: "now", updatedAt: "now" })),
+        getCandidateSourcePreview: vi.fn(async () => ({ kind: "legacy" as const, candidateId: "new", format: "dts", canSubmit: false })),
+        downloadCandidate: vi.fn(async () => ({ contentType: "text/plain", fileName, bytes: new TextEncoder().encode("/dts-v1/;\n/ { };\n") }))
+      })
+    });
+    fireEvent.click(await screen.findByTestId("activate-candidate"));
+    const selection = await screen.findByRole("combobox", {name: "新文件用途"});
+    expect(selection).toHaveAttribute("data-value", role);
+    await selectControlOption(selection, role === "base" ? "overlay" : "base");
+    expect(selection).toHaveAttribute("data-value", role === "base" ? "overlay" : "base");
   });
 
   it.each(["canonical", "unknown"])("blocks new-file candidate activation into a %s target configuration set", async (kind) => {

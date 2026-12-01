@@ -5,13 +5,16 @@ import { Input } from "@/components/ui/input";
 import { createCanonicalMemberAdditionClient, type MemberAdditionPreview } from "@/infrastructure/http/canonicalMemberAdditionClient";
 import { WiseEffApiError } from "@/infrastructure/http/apiClient";
 import { presentError } from "@/infrastructure/http/presentError";
+import { createGovernanceIdempotencyKey } from "@/features/parameter-catalog-governance/governanceState";
 
-export function WorkbenchSetRootDialog({ projectId, configSetId, fileId, fileName, onDismiss, onApplied, client: supplied }: {
+export function WorkbenchSetRootDialog({ projectId, configSetId, fileId, fileName, initialize = false, onDismiss, onApplied, client: supplied }: {
   projectId: string; configSetId: string; fileId: string; fileName: string;
+  initialize?: boolean;
   onDismiss: () => void; onApplied: () => void; client?: ReturnType<typeof createCanonicalMemberAdditionClient>;
 }) {
   const client = useMemo(() => supplied ?? createCanonicalMemberAdditionClient(), [supplied]);
-  const body = useMemo(() => ({ fileId, role: "base" as const, sortOrder: 0, setAsRoot: true as const }), [fileId]);
+  const body = useMemo(() => ({ fileId, role: "base" as const, sortOrder: 0, setAsRoot: true as const,
+    ...(initialize ? { initializeRoot: true as const } : {}) }), [fileId, initialize]);
   const [preview, setPreview] = useState<MemberAdditionPreview | null>(null);
   const [reason, setReason] = useState(""), [error, setError] = useState("");
   const [diagnostics, setDiagnostics] = useState<string[]>([]);
@@ -34,8 +37,10 @@ export function WorkbenchSetRootDialog({ projectId, configSetId, fileId, fileNam
   async function apply() {
     if (busy || !preview || !reason.trim()) return;
     setBusy(true); setError(""); setDiagnostics([]);
-    mutation.current ??= { proofToken: preview.proofToken, reason: reason.trim(), clientMutationId: crypto.randomUUID() };
-    try { await client.apply(projectId, configSetId, { ...body, ...mutation.current }); onApplied(); }
+    try {
+      mutation.current ??= { proofToken: preview.proofToken, reason: reason.trim(), clientMutationId: createGovernanceIdempotencyKey() };
+      await client.apply(projectId, configSetId, { ...body, ...mutation.current }); onApplied();
+    }
     catch (cause) {
       if (cause instanceof WiseEffApiError && ["CONFLICT", "VALIDATION_FAILED", "FORBIDDEN", "NOT_FOUND"].includes(cause.code)) {
         mutation.current = null; setPreview(null);
@@ -46,7 +51,9 @@ export function WorkbenchSetRootDialog({ projectId, configSetId, fileId, fileNam
   return <ModalDialog open onDismiss={busy ? undefined : onDismiss} initialFocusRef={cancel} describedBy
     className="review-dialog submission-dialog" backdropClassName="param-admin-modal-backdrop">
     {({ titleId, descriptionId }) => <>
-      <header><div><h2 id={titleId}>设为根文件</h2><p id={descriptionId}>{fileName} 将作为根文件；原根文件改为第一个覆盖层。</p></div></header>
+      <header><div><h2 id={titleId}>{initialize ? "建立首条配置修订" : "设为根文件"}</h2>
+        <p id={descriptionId}>{initialize ? `使用 ${fileName} 的当前版本作为入口，解析本配置集。` : `${fileName} 将作为根文件；原根文件改为第一个覆盖层。`}</p>
+      </div></header>
       <div className="review-dialog__body" aria-busy={busy || loading}>
         {loading ? <p role="status">正在验证配置与参数影响…</p> : null}
         {preview ? <>
@@ -57,12 +64,12 @@ export function WorkbenchSetRootDialog({ projectId, configSetId, fileId, fileNam
           {preview.diagnostics.map((item, index) => <p key={index}>{item.message}</p>)}
           <p>确认后由当前管理员直接提交，并记录实际操作人。</p>
         </> : null}
-        <label>切换原因<Input aria-label="切换原因" value={reason} maxLength={2000} disabled={busy || Boolean(mutation.current)} onChange={(event) => setReason(event.target.value)} /></label>
+        <label>{initialize ? "初始化原因" : "切换原因"}<Input value={reason} maxLength={2000} disabled={busy || Boolean(mutation.current)} onChange={(event) => setReason(event.target.value)} /></label>
         {error ? <div role="alert"><p>{error}</p>{!mutation.current ? <Button variant="outline" disabled={busy || loading} onClick={() => setRefresh((value) => value + 1)}>重新预览</Button> : null}</div> : null}
         {diagnostics.length ? <ul aria-label="来源校验诊断">{diagnostics.map((message, index) => <li key={index}>{message}</li>)}</ul> : null}
       </div>
       <footer className="review-dialog__footer"><Button ref={cancel} variant="outline" disabled={busy} onClick={onDismiss}>取消</Button>
-        <Button disabled={busy || loading || !preview || !reason.trim()} onClick={() => void apply()}>{busy ? "正在切换…" : mutation.current ? "重试同一操作" : "确认设为根文件"}</Button></footer>
+        <Button disabled={busy || loading || !preview || !reason.trim()} onClick={() => void apply()}>{busy ? "正在提交…" : mutation.current ? "重试同一操作" : initialize ? "确认建立首条修订" : "确认设为根文件"}</Button></footer>
     </>}
   </ModalDialog>;
 }

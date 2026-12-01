@@ -26,14 +26,19 @@ const additionFields = {
     convertPrivate:z.object({configRevisionId:z.string().min(1),fileId:z.string().min(1),fileVersionId:z.string().min(1)}).strict().optional()}).strict().optional(),
   removeSharedReference: z.object({resourceId:z.string().uuid(),versionId:z.string().uuid()}).strict().optional(),
   setAsRoot: z.literal(true).optional(),
+  initializeRoot: z.literal(true).optional(),
   role: z.enum(["base", "overlay", "charging", "thermal", "misc"]), sortOrder: z.number().int().min(0).max(100000),
   json: z.object({ configurationSchemaId: z.string().trim().min(1), rootPointer: z.string(),
     mappings: z.array(z.object({ definitionId: z.string().min(1), pointer: z.string() }).strict()).min(1).max(1000) }).strict().optional()
 };
 const exactlyOneSource = (value: { candidateId?: string; fileId?: string; sharedReference?: unknown; removeSharedReference?:unknown }) => [value.candidateId, value.fileId, value.sharedReference,value.removeSharedReference].filter(Boolean).length === 1;
-export const memberAdditionBodySchema = z.object(additionFields).strict().refine(exactlyOneSource, "Choose exactly one candidate or existing file.");
+const validInitialRoot = (value: { initializeRoot?: true; setAsRoot?: true; fileId?: string; role: string; json?: unknown }) =>
+  !value.initializeRoot || (value.setAsRoot === true && Boolean(value.fileId) && value.role === "base" && !value.json);
+export const memberAdditionBodySchema = z.object(additionFields).strict().refine(exactlyOneSource, "Choose exactly one candidate or existing file.")
+  .refine(validInitialRoot, "Initialize a configuration using an existing DTS root file.");
 export const memberAdditionApplyBodySchema = z.object({ ...additionFields, proofToken: z.string().regex(/^[0-9a-f]{64}$/),
-  reason: z.string().trim().min(1).max(2000), clientMutationId: z.string().trim().min(1).max(160) }).strict().refine(exactlyOneSource, "Choose exactly one candidate or existing file.");
+  reason: z.string().trim().min(1).max(2000), clientMutationId: z.string().trim().min(1).max(160) }).strict().refine(exactlyOneSource, "Choose exactly one candidate or existing file.")
+  .refine(validInitialRoot, "Initialize a configuration using an existing DTS root file.");
 export const memberAdditionIntentSchema=z.object({id:z.string().uuid(),clientMutationId:z.string().uuid(),projectId:z.string(),projectName:z.string(),
   configSetId:z.string(),configSetName:z.string(),status:z.enum(["pending","applied","stopped"]),result:z.object({requestId:z.string(),fileId:z.string(),fileVersionId:z.string(),configRevisionId:z.string()}).optional()});
 export const memberAdditionIntentResponseSchema=z.object({item:memberAdditionIntentSchema});

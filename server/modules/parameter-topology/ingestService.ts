@@ -89,7 +89,7 @@ export type ConfigRevisionIngestOptions = {
 
 /** Frozen by the whole-source owner after read-only continuity inspection. */
 export type ReviewedSourceContinuity = {
-  baseConfigRevisionId: string;
+  baseConfigRevisionId: string | null;
   restorationBaseConfigRevisionId?: string;
   restorationNodes?: Array<{ baseConfigRevisionId: string; nodeLocator: string; logicalNodeId: string;
     /** Exact unowned source identity; ancestors and managed identities remain protected. */
@@ -458,6 +458,9 @@ async function buildLogicalRevisionsWithContinuity(
     );
 
   if (input.reviewedSource) {
+    if (input.reviewedSource.baseConfigRevisionId === null && input.revisionNumber !== 1) {
+      throw new ApiError("CONFLICT", "配置已有修订，请重新预览。");
+    }
     const frozen = input.reviewedSource.nodes;
     const previousIds = new Set(previousRows.map((row) => row.logicalNodeId));
     if (frozen.length !== sorted.length || new Set(frozen.map((row) => row.logicalNodeId)).size !== frozen.length) {
@@ -696,18 +699,26 @@ async function buildLogicalRevisionsWithContinuity(
 
 /** No revisions, logical identities, bindings or values are written by preview. */
 export async function prepareReviewedSourceContinuity(tx: Queryable, input: {
-  organizationId: string; projectId: string; configSetId: string; baseConfigRevisionId: string;
+  organizationId: string; projectId: string; configSetId: string; baseConfigRevisionId: string | null;
   effectiveNodes: Map<string, DtsEffectiveNode>; sourceDigest: string;
   restorationBaseConfigRevisionId?: string;
   restorationNodes?: ReviewedSourceContinuity["restorationNodes"];
 }): Promise<ReviewedSourceContinuity> {
-  const base = (await tx.query<{ revision_number: number }>(
-    "select revision_number from dts_config_revisions where id=$1 and organization_id=$2 and project_id=$3 and config_set_id=$4",
-    [input.baseConfigRevisionId, input.organizationId, input.projectId, input.configSetId])).rows[0];
-  if (!base) throw new ApiError("CONFLICT", "Source continuity base is unavailable.");
+  let revisionNumber = 1;
+  if (input.baseConfigRevisionId === null) {
+    if (await nextConfigRevisionNumber(tx, input.configSetId) !== 1) {
+      throw new ApiError("CONFLICT", "配置已有修订，请重新预览。");
+    }
+  } else {
+    const base = (await tx.query<{ revision_number: number }>(
+      "select revision_number from dts_config_revisions where id=$1 and organization_id=$2 and project_id=$3 and config_set_id=$4",
+      [input.baseConfigRevisionId, input.organizationId, input.projectId, input.configSetId])).rows[0];
+    if (!base) throw new ApiError("CONFLICT", "Source continuity base is unavailable.");
+    revisionNumber = base.revision_number + 1;
+  }
   const registry = await getCachedOrganizationSchemaRegistry(tx, { schemasRoot, organizationId: input.organizationId });
   const prepared = await buildLogicalRevisionsWithContinuity(tx, { ...input, registry,
-    revisionNumber: base.revision_number + 1, continuityBaseConfigRevisionId: input.baseConfigRevisionId });
+    revisionNumber, continuityBaseConfigRevisionId: input.baseConfigRevisionId ?? undefined });
   if (prepared.ambiguous.length) throw new ApiError("CONFLICT", "DTS node identity continuity requires an explicit mapping decision.", {
     reason: "logical-continuity-decision-needed", nodes: prepared.ambiguous.map((row) => row.previous.nodeLocator),
     candidates: prepared.ambiguous.flatMap(row=>row.continuity.candidates.map(candidate=>candidate.nodeLocator))

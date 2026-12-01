@@ -86052,6 +86052,12 @@
               true
             ]
           },
+          "initializeRoot": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
           "role": {
             "type": "string",
             "enum": [
@@ -86847,6 +86853,12 @@
             "additionalProperties": false
           },
           "setAsRoot": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "initializeRoot": {
             "type": "boolean",
             "enum": [
               true
