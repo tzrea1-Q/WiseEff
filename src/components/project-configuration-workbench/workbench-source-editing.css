@@ -99,3 +99,22 @@
 @media (max-width: 960px) {
   .workbench-source-save-dialog__body { grid-template-columns: minmax(0, 1fr); }
 }
+
+.workbench-initial-source__editor {
+  height: clamp(12rem, 45dvh, 32rem);
+  flex: 0 0 auto;
+  overflow: hidden;
+  border: var(--stroke-hairline) solid var(--border);
+  border-radius: var(--radius-md);
+}
+.workbench-initial-pins { max-width: 44rem; }
+.workbench-initial-pins__picker { display: grid; gap: var(--space-2); }
+.workbench-initial-pins__list { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.workbench-initial-pins__list li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); overflow-wrap: anywhere; }
+.workbench-initial-pins__list li span { flex: 1; min-width: 0; }
+
+.workbench-root-diagnostics {
+  max-height: 15rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}

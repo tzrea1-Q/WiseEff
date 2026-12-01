@@ -124,7 +124,9 @@ describe("staged shared DTSI pins in a configuration without revisions", () => {
     expect(edited.body.item.fileVersionId).not.toBe(project.versionId);
     const missing = await project.preview();
     expect(missing.status, missing.bodyText).toBe(400);
-    expect(missing.bodyText).toContain("fleet.dtsi");
+    expect(missing.body).toMatchObject({ error: { details: { diagnostics: expect.arrayContaining([
+      expect.objectContaining({ code: "include-missing", sourceName: "overlay.dts", message: expect.stringContaining("找不到引用文件（fleet.dtsi）") })
+    ]) } } });
     const staged = await project.stage(project.empty.digest, [fleet]);
     expect(staged.status, staged.bodyText).toBe(200);
     expect(staged.body.item.pins).toEqual([fleet]);

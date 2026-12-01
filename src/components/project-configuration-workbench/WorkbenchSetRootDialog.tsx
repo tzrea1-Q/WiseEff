@@ -1,3 +1,4 @@
+import { WorkbenchRootSourceChange } from "./WorkbenchRootSourceChange";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { Button } from "@/components/ui/button";
@@ -7,9 +8,9 @@ import { WiseEffApiError } from "@/infrastructure/http/apiClient";
 import { presentError } from "@/infrastructure/http/presentError";
 import { createGovernanceIdempotencyKey } from "@/features/parameter-catalog-governance/governanceState";
 
-export function WorkbenchSetRootDialog({ projectId, configSetId, fileId, fileName, initialize = false, onDismiss, onApplied, client: supplied }: {
+export function WorkbenchSetRootDialog({ projectId, configSetId, fileId, fileName, initialize = false, onDismiss, onApplied, onEditInitialSource, onManageInitialPins, client: supplied }: {
   projectId: string; configSetId: string; fileId: string; fileName: string;
-  initialize?: boolean;
+  initialize?: boolean; onEditInitialSource?: () => void; onManageInitialPins?: () => void;
   onDismiss: () => void; onApplied: () => void; client?: ReturnType<typeof createCanonicalMemberAdditionClient>;
 }) {
   const client = useMemo(() => supplied ?? createCanonicalMemberAdditionClient(), [supplied]);
@@ -61,12 +62,20 @@ export function WorkbenchSetRootDialog({ projectId, configSetId, fileId, fileNam
           <p>参数变化：{preview.impact.parameterChanges}；新增节点：{preview.impact.nodeAdditions}；移除节点：{preview.impact.nodeRemovals}。</p>
           {preview.impact.restoredParameters ? <p>恢复 {preview.impact.restoredParameters} 个已删除参数，保留原身份及历史。</p> : null}
           <p>保留 {preview.impact.retainedBindings} 个参数关联；{preview.impact.sourceReplacements} 个参数切换来源，身份及历史保留。</p>
+          {initialize && preview.sharedComposition?.length ? <section aria-label="本次修订的共享依赖"><h3>共享 DTSI 依赖</h3>
+            <ul>{preview.sharedComposition.map(item => <li key={item.resourceId}>{item.name} · v{item.version} · {item.direct ? "直接引用" : "间接依赖"} · {item.mountPath || "资源原路径"}
+              <ul>{item.sources.map(source => <li key={source.fileId}>{source.sourceName}</li>)}</ul></li>)}</ul></section> : null}
+          {initialize && preview.rootEdit ? <WorkbenchRootSourceChange edit={preview.rootEdit} /> : null}
           {preview.diagnostics.map((item, index) => <p key={index}>{item.message}</p>)}
           <p>确认后由当前管理员直接提交，并记录实际操作人。</p>
         </> : null}
         <label>{initialize ? "初始化原因" : "切换原因"}<Input value={reason} maxLength={2000} disabled={busy || Boolean(mutation.current)} onChange={(event) => setReason(event.target.value)} /></label>
         {error ? <div role="alert"><p>{error}</p>{!mutation.current ? <Button variant="outline" disabled={busy || loading} onClick={() => setRefresh((value) => value + 1)}>重新预览</Button> : null}</div> : null}
-        {diagnostics.length ? <ul aria-label="来源校验诊断">{diagnostics.map((message, index) => <li key={index}>{message}</li>)}</ul> : null}
+        {initialize && error && !preview && !mutation.current ? <div className="workbench-source-save-dialog__actions">
+          {onEditInitialSource ? <Button variant="outline" onClick={onEditInitialSource}>编辑初始化源码</Button> : null}
+          {onManageInitialPins ? <Button variant="outline" onClick={onManageInitialPins}>共享 DTSI 依赖</Button> : null}
+        </div> : null}
+        {diagnostics.length ? <ul className="workbench-root-diagnostics" aria-label="来源校验诊断">{diagnostics.map((message, index) => <li key={index}>{message}</li>)}</ul> : null}
       </div>
       <footer className="review-dialog__footer"><Button ref={cancel} variant="outline" disabled={busy} onClick={onDismiss}>取消</Button>
         <Button disabled={busy || loading || !preview || !reason.trim()} onClick={() => void apply()}>{busy ? "正在提交…" : mutation.current ? "重试同一操作" : initialize ? "确认建立首条修订" : "确认设为根文件"}</Button></footer>

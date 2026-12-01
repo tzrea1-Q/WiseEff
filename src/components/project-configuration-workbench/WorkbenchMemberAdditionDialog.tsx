@@ -1,4 +1,5 @@
 import { createGovernanceIdempotencyKey as createUuid } from "@/features/parameter-catalog-governance/governanceState";
+import { WorkbenchRootSourceChange } from "./WorkbenchRootSourceChange";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createSharedDtsiClient } from "@/infrastructure/http/sharedDtsiClient";
 import { createDefaultApiClient } from "@/infrastructure/http/defaultApiClient";
@@ -331,8 +332,7 @@ export function WorkbenchMemberAdditionDialog({ projectId, configSets, initialCo
             <details><summary>项目自有及已有来源</summary><ul className="workbench-member-addition-dialog__members">{preview.members.filter(member=>!preview.sharedComposition!.some(resource=>resource.sources.some(source=>source.fileId===member.fileId))).map(member=><li key={member.fileId}>{member.sourceName} · {roleLabels[member.role as keyof typeof roleLabels]??member.role}</li>)}</ul></details>
           </>:<ul className="workbench-member-addition-dialog__members">{preview.members.map((member) => <li key={member.fileId}><span>{member.sourceName}</span><span>{roleLabels[member.role as keyof typeof roleLabels] ?? member.role} · 顺序 {member.sortOrder}</span></li>)}</ul>}
           {preview.sharedReference ? <p>{conversionSource?`确认后固定引用版本 ${preview.sharedReference.version}；来源成员只读，其他项目不受影响。`:`确认后将固定引用版本 ${preview.sharedReference.version}；来源成员只读，其他项目不受影响。`}</p> : null}
-          {preview.rootEdit && preview.rootEdit.before!==preview.rootEdit.after ? <details><summary>项目根文件 include 变更：{preview.rootEdit.sourceName}</summary>
-            <h4>当前源码</h4><pre aria-label="当前根文件源码">{preview.rootEdit.before}</pre><h4>确认后源码</h4><pre aria-label="确认后根文件源码">{preview.rootEdit.after}</pre></details> : null}
+          {preview.rootEdit ? <WorkbenchRootSourceChange edit={preview.rootEdit} /> : null}
           {preview.entryFile && !preview.rootEdit ? <p>入口：{preview.entryFile}</p> : null}
           {preview.includeSearchPaths.length && !preview.rootEdit ? <p>include 路径：{preview.includeSearchPaths.join("、")}</p> : null}
           {preview.overlayOrder.length ? <p>覆盖顺序：{preview.overlayOrder.join(" → ")}</p> : null}
