@@ -130,6 +130,12 @@ describe("staged shared DTSI pins in a configuration without revisions", () => {
     const staged = await project.stage(project.empty.digest, [fleet]);
     expect(staged.status, staged.bodyText).toBe(200);
     expect(staged.body.item.pins).toEqual([fleet]);
+    await expect(db.query(`insert into public.dts_config_revisions
+      (id, organization_id, project_id, config_set_id, revision_number, status)
+      values ('unreviewed-first-revision', $1, $2, $3, 1, 'resolved')`,
+      [organizationId, project.projectId, project.configSetId])).rejects.toMatchObject({
+      code: "23514", message: "Pending initial shared DTSI pins require the reviewed first-root operation"
+    });
     expect((await call<PinState>(project.pins)).body.item).toEqual(staged.body.item);
     const preview = await project.preview();
     expect(preview.status, preview.bodyText).toBe(200);

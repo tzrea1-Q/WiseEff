@@ -863,6 +863,7 @@ describe("legacy parameter plane archive", () => {
       { relation: "public.dts_config_revision_members", trigger_name: "project_shared_manifest_retained", function_name: "public.guard_project_shared_dtsi_identity" },
       { relation: "public.dts_config_revisions", trigger_name: "dts_config_revisions_execution_identity_default_user", function_name: "public.parameter_execution_identity_default_user" },
       { relation: "public.dts_config_revisions", trigger_name: "dts_config_revisions_pinned_provenance_immutable", function_name: "parameter_catalog.protect_pinned_source_provenance" },
+      { relation: "public.dts_config_revisions", trigger_name: "require_consumed_initial_shared_pins", function_name: "public.require_consumed_initial_shared_pins" },
       { relation: "public.dts_config_revisions", trigger_name: "zz_historical_attribution_capture", function_name: "public.capture_parameter_history_attribution" },
       { relation: "public.dts_logical_node_revisions", trigger_name: "dts_logical_node_revisions_pinned_provenance_immutable", function_name: "parameter_catalog.protect_pinned_source_provenance" },
       { relation: "public.dts_release_baseline", trigger_name: "dts_release_baseline_source_snapshot_immutable", function_name: "parameter_catalog.protect_baseline_source_snapshot" },
