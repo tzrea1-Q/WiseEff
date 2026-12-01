@@ -16,9 +16,14 @@ export type InitialSharedDtsiPin = { resourceId: string; versionId: string; moun
 const pinList = sharedDtsiDependencySchema.array().max(32);
 
 async function currentPins(db: Database, organizationId: string, target: Target, lock: boolean) {
-  const set = (await db.query<{ pins: InitialSharedDtsiPin[] }>(`select initial_shared_dtsi_pins as pins
-    from public.dts_config_set where id=$1 and project_id=$2 and organization_id=$3 ${lock ? "for update" : ""}`,
-    [target.configSetId, target.projectId, organizationId])).rows[0];
+  type PinRow = { pins: InitialSharedDtsiPin[] };
+  const params = [target.configSetId, target.projectId, organizationId];
+  const result = lock
+    ? await db.query<PinRow>(`select initial_shared_dtsi_pins as pins from public.dts_config_set
+        where id=$1 and project_id=$2 and organization_id=$3 for update`, params)
+    : await db.query<PinRow>(`select initial_shared_dtsi_pins as pins from public.dts_config_set
+        where id=$1 and project_id=$2 and organization_id=$3`, params);
+  const set = result.rows[0];
   if (!set) throw new ApiError("NOT_FOUND", "目标配置不存在或不属于当前项目。");
   if ((await db.query("select 1 from public.dts_config_revisions where config_set_id=$1 limit 1", [target.configSetId])).rowCount) {
     throw new ApiError("CONFLICT", "配置已建立修订，请刷新后通过配置组成管理共享引用。");
