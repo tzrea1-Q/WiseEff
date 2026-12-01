@@ -52,6 +52,18 @@ export function initialDtsOverlayOrder(input: DtsConfigSetInput): string[] {
   return input.overlayOrder.filter(name => !included.has(name) || !reachable.has(name));
 }
 
+/** A CPP include in an inactive branch cannot prove that its target was actually applied. */
+export function assertActiveInitialDtsIncludes(input: DtsConfigSetInput, configuredOverlays: readonly string[], activeSourceFiles: readonly string[]): void {
+  const applied = new Set([...input.overlayOrder, ...activeSourceFiles]);
+  const omitted = new Set(configuredOverlays.filter(name => /\.dtsi?$/iu.test(name) && !applied.has(name)));
+  if (!omitted.size) return;
+  const diagnostics = inspectDtsCppIncludes(input)
+    .filter(edge => omitted.has(edge.target))
+    .map(({ sourceName, target, line, column }) => ({ sourceName, line, column, severity: "error", code: "inactive-overlay-include",
+      message: `${sourceName}:${line}：当前构建条件未包含 ${target}，无法确定是否应将它作为独立覆盖文件。请启用此引用，或移除引用并保留独立覆盖文件，再重新预览。` }));
+  throw new ApiError("VALIDATION_FAILED", "部分配置成员仅由未启用的条件分支引用，请核对覆盖文件后重新预览。", { diagnostics });
+}
+
 export function retargetProjectIncludes(
   input: { entryFile: string; includeSearchPaths: string[]; overlayOrder: string[]; defines: Record<string, string>; files: Files },
   from: string, to: string, sharedNames: ReadonlySet<string>
