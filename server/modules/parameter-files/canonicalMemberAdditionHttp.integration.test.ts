@@ -73,6 +73,105 @@ describe("Canonical member addition through the real API role", () => {
     await db?.close(); await lane?.drop(); if (directory) await rm(directory, { recursive: true, force: true });
   }, 120_000);
 
+  async function activateInitialOverlay(projectId: string) {
+    await db.query("insert into projects(id,organization_id,name,code,status) values ($1,$2,$1,$1,'initialized')", [projectId, ORG]);
+    const target = await createConfigSet(db, admin, { projectId, name: "default" });
+    const candidatesPath = `/api/v1/projects/${projectId}/parameter-file-candidates`;
+    const created = await post<{ item: { id: string } }>(candidatesPath, {
+      fileName: "overlay.dts", contentBase64: Buffer.from(source).toString("base64")
+    });
+    expect(created.status, created.bodyText).toBe(201);
+    const activated = await post<{ file: { id: string }; version: { id: string } }>(`${candidatesPath}/${created.body.item.id}/activate`, {
+      configSetId: target.id, role: "overlay", expectedCurrentVersionId: null
+    });
+    expect(activated.status, activated.bodyText).toBe(200);
+    const fileId = activated.body.file.id;
+    const memberPath = `/api/v1/projects/${projectId}/config-sets/${target.id}/member-addition`;
+    return {
+      fileId, fileVersionId: activated.body.version.id, configSetId: target.id, memberPath, candidatesPath,
+      setRoot: { fileId, role: "base", sortOrder: 0, setAsRoot: true, initializeRoot: true },
+      state: () => captureConfigurationSourceState(db, { organizationId: ORG, projectId })
+    };
+  }
+
+  it("makes a lone activated overlay editable by creating revision one from its existing version", async () => {
+    const projectId = "initial-dts-recovery";
+    const f = await activateInitialOverlay(projectId);
+    const before = await f.state();
+    expect(before).toMatchObject({ revisions: [], versions: [f.fileVersionId], files: [{ id: f.fileId, currentVersionId: f.fileVersionId }] });
+    const preview = await post<{ item: MemberAdditionPreview }>(`${f.memberPath}/preview`, f.setRoot);
+    expect(preview.status, preview.bodyText).toBe(200);
+    expect(preview.body.item).toMatchObject({
+      entryFile: "overlay.dts", overlayOrder: [], members: [{ fileId: f.fileId, fileVersionId: f.fileVersionId, role: "base" }]
+    });
+    expect(await f.state()).toEqual(before);
+    expect((await db.query("select config_set_role from project_parameter_files where id=$1", [f.fileId])).rows)
+      .toEqual([{ config_set_role: "overlay" }]);
+
+    const confirm = { ...f.setRoot, reason: "Use original project initialization DTS", proofToken: preview.body.item.proofToken };
+    const mutations = ["initial-root-a", "initial-root-b"].map(clientMutationId => ({ ...confirm, clientMutationId }));
+    const readerId = "initial-root-reader";
+    await db.query("insert into users(id,organization_id,name,title,is_active) values ($1,$2,'Reader','Viewer',true)", [readerId, ORG]);
+    await db.query("insert into user_role_bindings(id,user_id,organization_id,role_id) values ($1,$1,$2,'guest')", [readerId, ORG]);
+    const reader = makeTestAuthContext({ organizationId: ORG, userId: readerId, roles: [{ roleId: "guest", projectId: null }] });
+    const unauthorized = await post(`${f.memberPath}/apply`, mutations[0], reader);
+    expect(unauthorized.status, unauthorized.bodyText).toBe(403);
+    type Receipt = { item: { fileId: string; fileVersionId: string; configRevisionId: string } };
+    const results = await Promise.all(mutations.map(input => post<Receipt>(`${f.memberPath}/apply`, input)));
+    expect(results.map(result => result.status).sort(), results.map(result => result.bodyText).join("\n")).toEqual([200, 409]);
+    const winner = results.findIndex(result => result.status === 200);
+    const receipt = results[winner]!.body;
+    expect(receipt.item).toMatchObject({ fileId: f.fileId, fileVersionId: f.fileVersionId });
+    const after = await f.state();
+    expect(after).toMatchObject({ files: before.files, versions: before.versions, revisions: [receipt.item.configRevisionId] });
+    expect((await db.query(`select r.revision_number,r.status,r.entry_file,m.file_id,m.file_version_id,m.role,f.config_set_role
+      from dts_config_revisions r join dts_config_revision_members m on m.config_revision_id=r.id
+      join project_parameter_files f on f.id=m.file_id where r.config_set_id=$1`, [f.configSetId])).rows).toEqual([{
+      revision_number: 1, status: "resolved", entry_file: "overlay.dts", file_id: f.fileId,
+      file_version_id: f.fileVersionId, role: "base", config_set_role: "base"
+    }]);
+    const replay = await post<Receipt>(`${f.memberPath}/apply`, mutations[winner]);
+    expect(replay.status, replay.bodyText).toBe(200);
+    expect(replay.body).toEqual(receipt);
+    expect(await f.state()).toEqual(after);
+
+    const edited = await post<{ item: { id: string } }>(f.candidatesPath, {
+      fileId: f.fileId, fileName: "overlay.dts", intent: "source_revision", expectedCurrentVersionId: f.fileVersionId,
+      expectedConfigRevisionId: receipt.item.configRevisionId, clientMutationId: "stage-recovered-dts",
+      contentBase64: Buffer.from(source.replace("<36>", "<41>")).toString("base64")
+    });
+    expect(edited.status, edited.bodyText).toBe(201);
+    const editPreview = await requestJson<{ item: SourceRevisionPreview }>(server(), `${f.candidatesPath}/${edited.body.item.id}/source-preview`);
+    expect(editPreview.status, editPreview.bodyText).toBe(200);
+    const appliedEdit = await post(`${f.candidatesPath}/${edited.body.item.id}/source-apply`, {
+      expectedCurrentVersionId: f.fileVersionId, expectedProofToken: editPreview.body.item.proofToken,
+      clientMutationId: "apply-recovered-dts", reason: "Save the first source edit"
+    });
+    expect(appliedEdit.status, appliedEdit.bodyText).toBe(200);
+  }, 120_000);
+
+  it("refuses a stale first-root preview and reports missing DTS dependencies without initializing the set", async () => {
+    const projectId = "stale-initial-dts";
+    const f = await activateInitialOverlay(projectId);
+    const preview = await post<{ item: MemberAdditionPreview }>(`${f.memberPath}/preview`, f.setRoot);
+    expect(preview.status, preview.bodyText).toBe(200);
+    const versionsPath = `/api/v1/projects/${projectId}/parameter-files/${f.fileId}/versions`;
+    const update = await post(versionsPath, { contentBase64: Buffer.from(source.replace("<36>", "<40>")).toString("base64") });
+    expect(update.status, update.bodyText).toBe(201);
+    const stale = await post(`${f.memberPath}/apply`, {
+      ...f.setRoot, proofToken: preview.body.item.proofToken, reason: "Old version", clientMutationId: "stale-initial-root"
+    });
+    expect(stale.status, stale.bodyText).toBe(409);
+    const broken = await post(versionsPath, { contentBase64: Buffer.from('/dts-v1/;\n/include/ "missing.dtsi"\n/ {};').toString("base64") });
+    expect(broken.status, broken.bodyText).toBe(201);
+    const refused = await post(`${f.memberPath}/preview`, f.setRoot);
+    expect(refused.status, refused.bodyText).toBe(400);
+    expect(refused.bodyText).toContain("missing.dtsi");
+    expect((await f.state()).revisions).toEqual([]);
+    expect((await db.query("select config_set_role from project_parameter_files where id=$1", [f.fileId])).rows)
+      .toEqual([{ config_set_role: "overlay" }]);
+  }, 120_000);
+
   it("keeps an uploaded overlay staged until its exact composition preview is confirmed", async () => {
     const before = await listCatalogBindingRowsForProject(api, admin, { projectId: PROJECT });
     expect(before).toHaveLength(1);

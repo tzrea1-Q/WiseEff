@@ -9,6 +9,7 @@ afterEach(() => cleanup());
 
 function snapshot(overrides: Partial<ConfigRevisionGateSnapshot> = {}): ConfigRevisionGateSnapshot {
   return {
+    configSetId: "cs-1",
     revisions: [
       {
         id: "rev-cs-2",

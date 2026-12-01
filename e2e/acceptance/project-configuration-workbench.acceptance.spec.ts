@@ -335,7 +335,7 @@ test.describe("project configuration workbench read-only browser acceptance", ()
         await dismissXiaozeHint(page);
         await expect(page.getByRole("region", { name: "项目配置工作台" })).toBeVisible({ timeout: 30_000 });
         await expect(page.getByRole("tab", { name: "生效配置", exact: true })).toHaveAttribute("aria-selected", "true");
-        await expect(page.getByText("此配置尚无已解析的修订。请在源码中同步来源文件。", { exact: true })).toBeVisible();
+        await expect(page.getByText("此配置尚无已完成的修订。请在「源码」中选择项目入口文件，预览首条修订。", { exact: true })).toBeVisible();
         for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 800 }]) {
           await page.setViewportSize(viewport);
           const path = testInfo.outputPath(`unresolved-effective-${viewport.width}.png`);

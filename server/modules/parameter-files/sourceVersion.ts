@@ -22,8 +22,8 @@ type SourceVersion = Member & {
   checksum: string; sizeBytes: number; storageKey: string; versionNumber: number;
 };
 
-const MAX_SOURCE_MEMBERS = 128;
-const MAX_SOURCE_BYTES = 32 * 1024 * 1024;
+export const MAX_SOURCE_MEMBERS = 128;
+export const MAX_SOURCE_BYTES = 32 * 1024 * 1024;
 const MAX_MANIFEST_METADATA_BYTES = 8 * 1024 * 1024;
 const REVISION_MEMBER_ROLES = new Set(["base", "overlay", "charging", "thermal", "misc", "include"]);
 const DTS_OVERLAY_ROLES = new Set(["overlay", "charging", "thermal", "misc"]);

@@ -196,7 +196,7 @@ export function ProjectConfigurationWorkbench({
   const removalClient = useMemo(() => createAdministratorMemberRemovalClient(apiClient), [apiClient]);
   const { toast } = useToast();
   const [memberRemovalTarget, setMemberRemovalTarget] = useState<DtsConfigSetMemberFile | null>(null);
-  const [setRootTarget, setSetRootTarget] = useState<DtsConfigSetMemberFile | null>(null);
+  const [setRootTarget, setSetRootTarget] = useState<{member: DtsConfigSetMemberFile; initialize: boolean} | null>(null);
   const correctionClient = useMemo(() => apiMode && apiClient ? createConfigurationCorrectionClient(apiClient, project.id) : null,
     [apiMode, apiClient, project.id]);
   const [correctionTask, setCorrectionTask] = useState<{
@@ -455,9 +455,16 @@ export function ProjectConfigurationWorkbench({
     () => navigationSession.resolveSelectedConfigSet({ search, configSets }),
     [configSets, navigationSession, search]
   );
-  const sharedImportRevisionId = revisionGate.loading || revisionGate.error ? null : revisionGate.revisions
-    .filter(revision => revision.configSetId === selectedConfigSet?.id && ["resolved","validated","compiled","pending_approval"].includes(revision.status))
+  const currentRevisions = revisionGate.revisions.filter(revision => revision.configSetId === selectedConfigSet?.id);
+  const revisionsLoading = Boolean(topologyRepository && selectedConfigSet && revisionGate.configSetId !== selectedConfigSet.id) || revisionGate.loading;
+  const hasNoListedRevisions = Boolean(topologyRepository && !revisionsLoading && !revisionGate.error && currentRevisions.length === 0);
+  const sourceRevisionId = revisionsLoading || revisionGate.error ? null : currentRevisions
+    .filter(revision => ["resolved","validated","compiled","pending_approval"].includes(revision.status))
     .sort((left,right) => right.revisionNumber-left.revisionNumber)[0]?.id ?? null;
+  const revisionNotice = revisionsLoading ? "正在加载配置修订…"
+    : revisionGate.error ? `仅预览：${revisionGate.error}`
+    : hasNoListedRevisions ? "仅预览：尚无已完成的配置修订。"
+    : "仅预览：没有可用于编辑的配置修订。";
   const configBaselines = useMemo(
     () => baselines.filter((item) => item.configSetId === selectedConfigSet?.id),
     [baselines, selectedConfigSet?.id]
@@ -467,10 +474,11 @@ export function ProjectConfigurationWorkbench({
     void workspaceLoadSession.loadMembers(project.id, selectedConfigSet?.id ?? null, dtsRepository);
   }, [dtsRepository, membersRetry, project.id, selectedConfigSet, workspaceLoadSession]);
 
-  useEffect(() => {
+  const loadRevisions = useCallback(() => {
     if (!topologyRepository) return;
     void revisionGate.session.load(project.id, selectedConfigSet?.id ?? null, topologyRepository);
   }, [project.id, revisionGate.session, selectedConfigSet?.id, topologyRepository]);
+  useEffect(loadRevisions, [loadRevisions]);
 
   const selectedMembers = useMemo(() => {
     if (!selectedConfigSet) return [];
@@ -1389,6 +1397,10 @@ export function ProjectConfigurationWorkbench({
     selectedConfigSet,
     selectedMemberFileId,
     activeCandidate,
+    initialDtsRoot: hasNoListedRevisions && !membersListLoading && !membersError && !activeCandidate?.fileId
+      && activeCandidate?.format === "dts" && /\.dts$/i.test(activeCandidate.fileName)
+      && !selectedMembers.some(member => member.role === "base" || /\.dts$/i.test(member.fileName)),
+    onActivated: loadRevisions,
     activatingCandidate,
     notifyMutation,
     setInspectorOpen,
@@ -2140,7 +2152,7 @@ export function ProjectConfigurationWorkbench({
           : currentEffective && selectedMembers.length === 0 ? <SectionEmpty message={canAdmin ? "此配置尚无来源文件。请通过「配置」菜单添加来源或导入完整配置。" : "此配置尚无来源文件，请联系项目管理员。"} />
           : currentEffective && revisionGate.error ? <SectionError message={revisionGate.error} onRetry={() => void revisionGate.session.load(project.id, selectedConfigSet.id, topologyRepository)} />
           : currentEffective && revisionGate.loading ? <SectionSkeleton label="正在加载生效配置…" />
-          : currentEffective && !currentEffectiveRevisionId ? <SectionEmpty message={canAdmin ? "此配置尚无已解析的修订。请在源码中同步来源文件。" : "此配置尚无已解析的修订，请联系项目管理员。"} />
+          : currentEffective && !currentEffectiveRevisionId ? <SectionEmpty message={canAdmin ? "此配置尚无已完成的修订。请在「源码」中选择项目入口文件，预览首条修订。" : "此配置尚无已解析的修订，请联系项目管理员。"} />
           : effectiveError ? <SectionError message={effectiveError} onRetry={() => setEffectiveRetry(value => value + 1)} />
           : !effectiveTree ? <SectionSkeleton label="正在加载生效配置…" />
           : effectiveTree.nodes.length === 0 ? <SectionEmpty message="当前配置修订没有生效设备树节点。" />
@@ -2156,9 +2168,10 @@ export function ProjectConfigurationWorkbench({
               && sourceIdentity.fileId === selectedMember.fileId && sourceIdentity.versionId === selectedMember.currentVersionId ? <WorkbenchSourceEditingPane
               scope={{ userId: currentUserId, organizationId: resolvedOrganizationId, projectId: project.id, configSetId: selectedConfigSet.id, fileId: selectedMember.fileId }}
               session={sourceEditSession} editorSessions={sourceEditorSessions} flushRef={sourceFlushRef} fileName={selectedMember.fileName} baseVersionId={selectedMember.currentVersionId}
-              configRevisionId={revisionGate.loading || revisionGate.error ? null : revisionGate.revisions
-                .filter((revision) => revision.configSetId === selectedConfigSet.id && ["resolved", "validated", "compiled", "pending_approval"].includes(revision.status))
-                .sort((left, right) => right.revisionNumber - left.revisionNumber)[0]?.id ?? null}
+              configRevisionId={sourceRevisionId} revisionNotice={revisionNotice}
+              onRetryRevisions={!revisionsLoading && revisionGate.error ? loadRevisions : undefined}
+              onInitializeRoot={hasNoListedRevisions && apiMode && canEdit && canAdmin && /\.dtsi?$/i.test(selectedMember.fileName)
+                ? () => setSetRootTarget({ member: selectedMember, initialize: true }) : undefined}
               source={source} repository={fileRepository} canEdit={apiMode && canEdit && (canAdmin || Boolean(selectedSourceOverride)) && !selectedMember.sharedReference}
               canEditSource={apiMode && canEdit && canAdmin && !selectedSourceOverride} canDirectApply={apiMode && canEdit && canAdmin}
               localOverrideIntent={selectedSourceOverride?.input}
@@ -2276,18 +2289,18 @@ export function ProjectConfigurationWorkbench({
         onCanonicalAdd={apiMode ? () => {dismissSwitchTask();openMemberAddition();} : undefined}
         onSwitchSharedVersion={apiMode?member=>{setSwitchSharedMember(member);if(member.sharedReference){const task={scope:switchTaskKey,reference:member.sharedReference,draft:{versionId:"",reason:""}};try{saveSwitchTask(task);}catch{setSwitchTask(task);}}openMemberAddition();}:undefined}
         onRemoveSharedReference={apiMode?member=>{if(member.sharedReference){const task:SwitchTask={scope:switchTaskKey,operation:"remove",reference:member.sharedReference,draft:{versionId:"",reason:""}};try{saveSwitchTask(task);}catch{setSwitchTask(task);}openMemberAddition();}}:undefined}
-        onSetRoot={apiMode ? setSetRootTarget : undefined}
+        onSetRoot={apiMode ? member => setSetRootTarget({ member, initialize: hasNoListedRevisions }) : undefined}
         onCorrectConfigSet={correctionClient ? () => setCorrection({ kind: "config", item: selectedConfigSet }) : undefined}
         onCorrectFile={correctionClient ? (kind, member) => setCorrection({
           kind, configSetId: selectedConfigSet.id, fileId: member.fileId, fileName: member.fileName
         }) : undefined}
-        onConvertShared={apiMode&&sharedImportRevisionId?member=>{if(!member.currentVersionId)return;dismissSwitchTask();setConversionSource({configRevisionId:sharedImportRevisionId,fileId:member.fileId,fileVersionId:member.currentVersionId,sourceName:member.fileName});openMemberAddition();}:undefined}
-        onCreateShared={apiMode && sharedDtsiClient && sharedImportRevisionId ? member => {
+        onConvertShared={apiMode&&sourceRevisionId?member=>{if(!member.currentVersionId)return;dismissSwitchTask();setConversionSource({configRevisionId:sourceRevisionId,fileId:member.fileId,fileVersionId:member.currentVersionId,sourceName:member.fileName});openMemberAddition();}:undefined}
+        onCreateShared={apiMode && sharedDtsiClient && sourceRevisionId ? member => {
           void runAction("create-shared",async () => {
             if(!member.currentVersionId) throw new Error("请先重新核对配置修订与文件版本。");
             let draft;
             try { draft = await sharedDtsiClient.importProject(project.id,selectedConfigSet.id,{name:member.fileName,
-              configRevisionId:sharedImportRevisionId,fileId:member.fileId,fileVersionId:member.currentVersionId}); }
+              configRevisionId:sourceRevisionId,fileId:member.fileId,fileVersionId:member.currentVersionId}); }
             catch(error) { if(currentSharedImport.current === sharedImportScope) throw error;return; }
             if(currentSharedImport.current !== sharedImportScope) return;
             const params = new URLSearchParams({resource:draft.resourceId,version:"draft"});
@@ -2413,9 +2426,10 @@ export function ProjectConfigurationWorkbench({
 
       {taskDock}
 
-      {setRootTarget && selectedConfigSet ? <WorkbenchSetRootDialog projectId={project.id} configSetId={selectedConfigSet.id}
+      {setRootTarget && selectedConfigSet && setRootTarget.member.configSetId === selectedConfigSet.id ? <WorkbenchSetRootDialog projectId={project.id} configSetId={selectedConfigSet.id}
+        initialize={setRootTarget.initialize}
         client={additionClient}
-        fileId={setRootTarget.fileId} fileName={setRootTarget.fileName} onDismiss={() => setSetRootTarget(null)}
+        fileId={setRootTarget.member.fileId} fileName={setRootTarget.member.fileName} onDismiss={() => setSetRootTarget(null)}
         onApplied={() => {
           setSetRootTarget(null); workspaceLoadSession.retryMembers(); workspaceLoadSession.retryFiles();
           workspaceLoadSession.retrySource(); workspaceLoadSession.retryStructure();

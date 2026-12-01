@@ -565,7 +565,8 @@ export async function submitSourceRevisionCandidate(db: Database, storage: Objec
   });
 }
 
-export type FrozenSourceRequestProof = Pick<SourceRevisionProof, "configSetId" | "baseConfigRevisionId" | "baseDigest" | "proposedDigest" | "proofDigest" | "targets"> & {
+export type FrozenSourceRequestProof = Pick<SourceRevisionProof, "configSetId" | "baseDigest" | "proposedDigest" | "proofDigest" | "targets"> & {
+  baseConfigRevisionId: string | null;
   kind: "source_revision" | "member_addition" | "configuration_restore";
   candidateId: string | null;
   members: readonly unknown[];

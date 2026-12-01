@@ -10,6 +10,7 @@ export type ConfigRevisionGateRepository = Pick<
 export type RevisionValidationTone = "ok" | "warn" | "fail";
 
 export type ConfigRevisionGateSnapshot = {
+  configSetId: string | null;
   revisions: ConfigRevisionSummary[];
   loading: boolean;
   error: string;
@@ -38,6 +39,7 @@ export type ConfigRevisionGateSession = ConfigRevisionGateSnapshot & {
 
 function emptySnapshot(): ConfigRevisionGateSnapshot {
   return {
+    configSetId: null,
     revisions: [],
     loading: false,
     error: "",
@@ -90,6 +92,7 @@ export function createConfigRevisionGateSession(): ConfigRevisionGateSession {
 
   function rebuild(): ConfigRevisionGateSnapshot {
     return {
+      configSetId: scopeConfigSetId,
       revisions,
       loading,
       error,
@@ -113,6 +116,9 @@ export function createConfigRevisionGateSession(): ConfigRevisionGateSession {
   }
 
   const session: ConfigRevisionGateSession = {
+    get configSetId() {
+      return cached.configSetId;
+    },
     get revisions() {
       return cached.revisions;
     },
