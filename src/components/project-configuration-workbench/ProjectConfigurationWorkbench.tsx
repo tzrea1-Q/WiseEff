@@ -16,6 +16,7 @@ import type { ParameterCatalogRepository } from "@/application/ports/ParameterCa
 import { WorkbenchMemberRemovalDialog } from "./WorkbenchMemberRemovalDialog";
 import { SharedMemberPendingOperations } from "./SharedMemberPendingOperations";
 import { createMemberAdditionIntentClient, type MemberAdditionIntent } from "@/infrastructure/http/memberAdditionIntentClient";
+import { useInitialConfigurationDialogs } from "./useInitialConfigurationDialogs";
 import { WorkbenchSetRootDialog } from "./WorkbenchSetRootDialog";
 import { CanonicalMemberRemovalSubmitDialog } from "@/features/parameter-review/CanonicalMemberRemovalSubmitDialog";
 import { CanonicalBatchSubmitDialog } from "@/features/parameter-review/CanonicalBatchSubmitDialog";
@@ -463,7 +464,7 @@ export function ProjectConfigurationWorkbench({
     .sort((left,right) => right.revisionNumber-left.revisionNumber)[0]?.id ?? null;
   const revisionNotice = revisionsLoading ? "正在加载配置修订…"
     : revisionGate.error ? `仅预览：${revisionGate.error}`
-    : hasNoListedRevisions ? "仅预览：尚无已完成的配置修订。"
+    : hasNoListedRevisions ? "尚无已完成的配置修订。"
     : "仅预览：没有可用于编辑的配置修订。";
   const configBaselines = useMemo(
     () => baselines.filter((item) => item.configSetId === selectedConfigSet?.id),
@@ -784,6 +785,18 @@ export function ProjectConfigurationWorkbench({
   const [switchSharedMember,setSwitchSharedMember]=useState<DtsConfigSetMemberFile|null>(null);
   const [conversionSource,setConversionSource]=useState<{configRevisionId:string;fileId:string;fileVersionId:string;sourceName:string}|undefined>();
   const resolvedOrganizationId = organizationId ?? selectedConfigSet?.organizationId ?? null;
+  const initialConfiguration = useInitialConfigurationDialogs({
+    api: apiClient, sharedClient: sharedDtsiClient, organizationId: resolvedOrganizationId, userId: currentUserId, projectId: project.id,
+    configSetId: selectedConfigSet?.id, configName: selectedConfigSet?.name,
+    canManage: apiMode && canAdmin && canEdit && resolvedOrganizationId === selectedConfigSet?.organizationId,
+    empty: hasNoListedRevisions, search, repository: fileRepository,
+    refreshWorkspace: () => {
+      workspaceLoadSession.retryMembers(); workspaceLoadSession.retryFiles(); workspaceLoadSession.retrySource();
+      workspaceLoadSession.retryStructure(); setVersionsReloadToken(value => value + 1); setSourceWorkflowReloadToken(value => value + 1);
+    },
+    onSourceSaved: () => showToast("已保存新的项目文件版本，可继续预览首条修订。"),
+    onPinsSaved: () => showToast("已保存初始化依赖，可继续预览首条修订。")
+  });
   const intentClient=useMemo(()=>apiClient&&resolvedOrganizationId&&apiMode?createMemberAdditionIntentClient(apiClient,resolvedOrganizationId):null,[apiClient,resolvedOrganizationId,apiMode]);
   const [intentRefresh,setIntentRefresh]=useState(0);
   const [pendingIntentFocus,setPendingIntentFocus]=useState<{projectId:string;configSetId:string}|undefined>();
@@ -2058,6 +2071,7 @@ export function ProjectConfigurationWorkbench({
         syncBlocked={pendingAction !== null || sourceWorkflowLoading || Boolean(sourceWorkflowError) || !sourceWorkflow}
         pendingAction={pendingAction}
         onOpenActivity={openActivityInspector}
+        onManageInitialPins={initialConfiguration.canStart ? initialConfiguration.openPins : undefined}
         onExportConfigSet={() => void runAction("export-config-set", exportSelectedConfigSet)}
         onImportPackage={apiMode && !filesLoading && !filesError && !configSetsLoading && !configSetsError && !projectFiles.length ? () => setPackageImportOpen(true) : undefined}
         onCreateConfigSet={submitCreateConfigSet}
@@ -2163,12 +2177,14 @@ export function ProjectConfigurationWorkbench({
               .sort((a,b) => (a.role === "overlay" ? -1 : 0) - (b.role === "overlay" ? -1 : 0)).map(member => ({fileId:member.fileId,fileName:member.fileName}))}
             onPrepareOverride={apiMode && canEdit && effectiveRevision === "current" && fileRepository.prepareProjectLocalOverride ? prepareLocalOverride : undefined} /> : null}
         {contentTab === "source" && selectedConfigSet ? <WorkbenchSourceCanvas
-            workingEditor={selectedMember?.format === "dts" && !selectedMember.sharedReference && selectedMember.currentVersionId && source && resolvedOrganizationId
+            workingEditor={selectedMember?.format === "dts" && !selectedMember.sharedReference && selectedMember.currentVersionId && (source || initialConfiguration.canStart) && resolvedOrganizationId
               && !sourceLoading && !sourceError && sourceIdentity?.projectId === project.id
               && sourceIdentity.fileId === selectedMember.fileId && sourceIdentity.versionId === selectedMember.currentVersionId ? <WorkbenchSourceEditingPane
               scope={{ userId: currentUserId, organizationId: resolvedOrganizationId, projectId: project.id, configSetId: selectedConfigSet.id, fileId: selectedMember.fileId }}
               session={sourceEditSession} editorSessions={sourceEditorSessions} flushRef={sourceFlushRef} fileName={selectedMember.fileName} baseVersionId={selectedMember.currentVersionId}
               configRevisionId={sourceRevisionId} revisionNotice={revisionNotice}
+              onEditInitialSource={initialConfiguration.canStart && /\.dtsi?$/i.test(selectedMember.fileName) ? () => initialConfiguration.openSource(selectedMember, source) : undefined}
+              onManageInitialPins={initialConfiguration.canStart ? initialConfiguration.openPins : undefined}
               onRetryRevisions={!revisionsLoading && revisionGate.error ? loadRevisions : undefined}
               onInitializeRoot={hasNoListedRevisions && apiMode && canEdit && canAdmin && /\.dtsi?$/i.test(selectedMember.fileName)
                 ? () => setSetRootTarget({ member: selectedMember, initialize: true }) : undefined}
@@ -2426,8 +2442,12 @@ export function ProjectConfigurationWorkbench({
 
       {taskDock}
 
+      {initialConfiguration.dialogs}
       {setRootTarget && selectedConfigSet && setRootTarget.member.configSetId === selectedConfigSet.id ? <WorkbenchSetRootDialog projectId={project.id} configSetId={selectedConfigSet.id}
         initialize={setRootTarget.initialize}
+        onEditInitialSource={setRootTarget.initialize && initialConfiguration.canStart && setRootTarget.member.currentVersionId && !setRootTarget.member.sharedReference && /\.dtsi?$/i.test(setRootTarget.member.fileName)
+          ? () => { initialConfiguration.openSource(setRootTarget.member); setSetRootTarget(null); } : undefined}
+        onManageInitialPins={setRootTarget.initialize && initialConfiguration.canStart ? () => { initialConfiguration.openPins(); setSetRootTarget(null); } : undefined}
         client={additionClient}
         fileId={setRootTarget.member.fileId} fileName={setRootTarget.member.fileName} onDismiss={() => setSetRootTarget(null)}
         onApplied={() => {

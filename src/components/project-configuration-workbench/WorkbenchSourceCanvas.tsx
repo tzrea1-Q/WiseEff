@@ -230,7 +230,7 @@ export function WorkbenchSourceCanvas({
       selectedMember &&
       canvasMode === "working" &&
       selectedMember.currentVersionId &&
-      !source ? (
+      !source && !workingEditor ? (
         <div className="configuration-workbench__source-state" role="status">
           <strong>源码内容为空</strong>
           <p>当前活跃版本没有可显示的源码内容；可重试或在「配置组成」中查看该文件的版本历史。</p>

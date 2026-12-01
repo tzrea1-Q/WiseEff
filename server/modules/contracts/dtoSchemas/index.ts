@@ -106,6 +106,7 @@ export * from "./canonicalManualSync";
 export * from "./productFeedback";
 export * from "./sourceRevision";
 export * from "./canonicalMemberAddition";
+export * from "./initialConfiguration";
 export * from "./configSetPackage";
 export * from "./configurationCorrection";
 export * from "./parameterDefinitionDeletion";

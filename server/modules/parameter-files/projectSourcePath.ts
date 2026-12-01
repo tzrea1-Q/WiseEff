@@ -2,7 +2,8 @@ import posixPath from "node:path/posix";
 import { ApiError } from "../../shared/http/errors";
 import { lexDts, type DtsConfigSetInput } from "../dts";
 import { resolveIncludeTarget } from "../dts/configSetResolver";
-import { inspectDtsCppIncludeArguments, inspectDtsCppIncludes, requiresDtsPreprocessing } from "../dts/cppSources";
+import { DtsPreprocessingError, inspectDtsCppIncludeArguments, inspectDtsCppIncludes, requiresDtsPreprocessing } from "../dts/cppSources";
+import { stripDtsComments } from "../dts/preprocess";
 
 type Files = Map<string, { content: string; fileVersionId: string }>;
 type Reference = { sourceName: string; target: string; line: number; column: number };
@@ -62,6 +63,59 @@ export function assertActiveInitialDtsIncludes(input: DtsConfigSetInput, configu
     .map(({ sourceName, target, line, column }) => ({ sourceName, line, column, severity: "error", code: "inactive-overlay-include",
       message: `${sourceName}:${line}：当前构建条件未包含 ${target}，无法确定是否应将它作为独立覆盖文件。请启用此引用，或移除引用并保留独立覆盖文件，再重新预览。` }));
   throw new ApiError("VALIDATION_FAILED", "部分配置成员仅由未启用的条件分支引用，请核对覆盖文件后重新预览。", { diagnostics });
+}
+
+/** Merge missing entries around the leading explicit includes without moving or replacing user source. */
+export function insertInitialSharedIncludes(input: DtsConfigSetInput, orderedNames: string[], missing: string[]) {
+  const before = input.files.get(input.entryFile)!.content, masked = stripDtsComments(before);
+  const header = /^\s*\/dts-v1\/\s*;(?:\s*\/plugin\/\s*;)?/u.exec(masked);
+  if (!header) throw new ApiError("VALIDATION_FAILED", "请在项目根文件中显式引用共享入口，或将 /dts-v1/; 放在源码开头后重新预览。",
+    { diagnostics: missing.map(name => ({ sourceName: input.entryFile, code: "shared-entry-include", severity: "error", message: `请引用共享入口 ${name}。` })) });
+  const cppTargets = new Map<number, string>();
+  if (requiresDtsPreprocessing(input.files, input.defines)) {
+    try {
+      for (const edge of inspectDtsCppIncludes(input)) if (edge.sourceName === input.entryFile) cppTargets.set(edge.line, edge.target);
+    }
+    catch (error) {
+      if (!(error instanceof DtsPreprocessingError)) throw error;
+      throw new ApiError("VALIDATION_FAILED", error.message, { diagnostics: [{ severity: "error", code: error.code, sourceName: error.fileName,
+        line: input.files.get(error.fileName)?.content.slice(0, error.offset).split("\n").length, message: error.message }] });
+    }
+  }
+  const rank = new Map(orderedNames.map((name, index) => [name, index]));
+  const prefix: { end: number; rank: number }[] = [];
+  const directive = /\s*(?:\/include\/\s*"([^"\r\n]+)"(?:[ \t]*;)?|#[ \t]*include[ \t]*(?:"([^"\r\n]+)"|<([^>\r\n]+)>)[ \t]*(?=\r?\n|$))/uy;
+  let cursor = header[0].length;
+  let line = header[0].split("\n").length;
+  for (;;) {
+    directive.lastIndex = cursor;
+    const match = directive.exec(masked);
+    if (!match) break;
+    cursor = directive.lastIndex;
+    const literal = match[1] ?? match[2] ?? match[3]!;
+    if (cppTargets.size) line += match[0].split("\n").length - 1;
+    const native = resolveIncludeTarget(input.entryFile, literal, input.includeSearchPaths, input.files);
+    const target = cppTargets.get(line) ?? (native.ok ? native.fileName : literal);
+    prefix.push({ end: cursor, rank: rank.get(target) ?? -1 });
+  }
+  const additions = new Map<number, string[]>();
+  for (const name of missing) {
+    const next = prefix.findIndex(item => item.rank > rank.get(name)!);
+    const offset = next === 0 ? header[0].length : prefix[next < 0 ? prefix.length - 1 : next - 1]?.end ?? header[0].length;
+    const lines = additions.get(offset) ?? [];
+    lines.push(`/include/ ${JSON.stringify(posixPath.relative(posixPath.dirname(input.entryFile), name))}`);
+    additions.set(offset, lines);
+  }
+  const spans: { start: number; end: number }[] = [];
+  let after = "", consumed = 0;
+  for (const [at, lines] of [...additions].sort(([left], [right]) => left - right)) {
+    after += before.slice(consumed, at);
+    const start = after.length;
+    after += `\n${lines.join("\n")}\n`;
+    spans.push({ start, end: after.length });
+    consumed = at;
+  }
+  return { after: after + before.slice(consumed), spans };
 }
 
 export function retargetProjectIncludes(

@@ -75,6 +75,26 @@ describe("shared DTSI project usage", () => {
     const check=async(name:string,message:string)=>{const row=(await screen.findByText(name)).closest("tr")!;expect(within(row).getByText(message)).toBeVisible();expect(within(row).getByRole("link",{name:"前往配置工作台"})).toHaveAttribute("href",expect.stringContaining("tab=source"));};
     await check("尚无解析","尚无已解析的配置来源");await check("缺少根文件","配置缺少有效的项目根文件");await check("源码已变化","项目源码与已解析配置不一致");
   });
+  it("passes a verified shared version and target configuration to initialization only for writable projects", async () => {
+    const version = {id: versionOne, resourceId: resourceOne, version: 1, name: "共享电源", changeDescription: "首次", digest: "fixed", createdAt: "today", createdByUserId: "admin"};
+    const projects = [true, false].map((canConfigure, index) => ({ projectId: "project-" + index, projectName: "项目" + index, projectCode: String(index),
+      configSetId: "config-" + index, configSetName: "default", configurationReady: false, configurationIssue: "no-resolved-source", canConfigure, references: [] }));
+    const api = clientFor(async input => {
+      if (String(input).includes("project-usages")) return Response.json({items: projects, total: 2, visibility: "organization"});
+      if (String(input).includes("/detail")) return Response.json({item: {resourceId: resourceOne, name: "共享电源", updatedAt: "today", draftRevision: null, currentVersion: version}});
+      return Response.json({item: {...version, members: [{id: resourceTwo, sourceName: "power.dtsi", content: "/ {};", checksum: "hash", sizeBytes: 5}],
+        manifest: {schemaVersion: "shared-dtsi/v1", members: [{id: resourceTwo, sourceName: "power.dtsi", checksum: "hash", sizeBytes: 5, role: "include"}], externalReferences: []}}});
+    });
+    render(<SharedDtsiPage apiClient={api} canWrite currentUserId="user" organizationId="org-a" onNavigate={() => {}}
+      search={`?view=projects&referenceResource=${resourceOne}&referenceVersion=${versionOne}`}/>);
+    const adopt = await screen.findByRole("link", {name: "设置初始化依赖"});
+    const target = new URL(adopt.getAttribute("href")!, "https://example.test");
+    expect(target.pathname).toBe("/parameter-admin/projects/project-0/configuration");
+    expect(Object.fromEntries(target.searchParams)).toMatchObject({organization: "org-a", configSet: "config-0", initialSharedTarget: "config-0",
+      initialSharedResource: resourceOne, initialSharedVersion: versionOne});
+    const readonly = screen.getByRole("link", {name: "前往配置工作台"});
+    expect(new URL(readonly.getAttribute("href")!, "https://example.test").searchParams.has("initialSharedResource")).toBe(false);
+  });
   it("returns to the resource when session storage rejects the focus hint",async()=>{
     const set=vi.spyOn(Storage.prototype,"setItem").mockImplementation(()=>{throw new DOMException("denied","SecurityError");});const navigate=vi.fn();
     try{render(<SharedDtsiPage apiClient={clientFor(async()=>new Response(JSON.stringify({items:[],total:0,visibility:"organization"})))} canWrite currentUserId="user-a" organizationId="org-a" search={`?view=projects&referenceResource=${resourceOne}&referenceVersion=${versionOne}`} onNavigate={navigate}/>);

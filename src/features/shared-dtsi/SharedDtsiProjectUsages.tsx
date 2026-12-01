@@ -154,10 +154,15 @@ export function SharedDtsiProjectUsages({apiClient,organizationId,currentUserId,
     const target=new URLSearchParams(search);target.set("resource",resourceId);target.set("version",versionId);target.delete("tab");
     return `/parameter-admin/sources?${target}`;
   };
-  const projectPath=(row:Row)=>{
+  const projectPath=(row:Row,initialPin=false)=>{
     const target=new URLSearchParams({returnTo:usageReturn});
     if(organizationId)target.set("organization",organizationId);
     if(row.configSetId){target.set("configSet",row.configSetId);target.set("tab",row.configurationReady?"effective":"source");}
+    if(initialPin&&source&&row.configSetId){
+      target.set("initialSharedTarget",row.configSetId);
+      target.set("initialSharedResource",source.resourceId);
+      target.set("initialSharedVersion",source.versionId);
+    }
     return `/parameter-admin/projects/${encodeURIComponent(row.projectId)}/configuration?${target}`;
   };
   const recoverReference=(location:SharedSwitchConflict,draft:{resourceId?:string;versionId:string;reason:string;mountPath?:string})=>{
@@ -224,14 +229,15 @@ export function SharedDtsiProjectUsages({apiClient,organizationId,currentUserId,
           return <div className="shared-dtsi-usage-references">{direct.length?direct.map(ref=><span key={ref.resourceId}>{resource(ref)}{ref.requiredBy.length?<span>同时由 {ref.requiredBy.map(item=>item.resourceName).join("、")} 引入</span>:null}</span>):<span>未引用共享资源包</span>}
             {dependencies.length?<details><summary>依赖关系（{dependencies.length}）</summary><ul>{dependencies.map(ref=><li key={ref.resourceId}>{resource(ref)}
               {ref.requiredBy.length?<span> · 由 {ref.requiredBy.map(item=>item.resourceName).join("、")} 引入</span>:null}</li>)}</ul></details>:null}</div>;}},
-        {key:"action",header:"操作",render:row=>{const target=projectPath(row),existing=source?row.references.find(ref=>ref.resourceId===source.resourceId):undefined;return <div className="shared-dtsi-usage-action">
+        {key:"action",header:"操作",render:row=>{const stage=Boolean(canWrite&&organizationId&&source&&row.canConfigure&&row.configSetId&&row.configurationIssue==="no-resolved-source");
+          const target=projectPath(row,stage),existing=source?row.references.find(ref=>ref.resourceId===source.resourceId):undefined;return <div className="shared-dtsi-usage-action">
           {!row.configSetId?<span>请先创建配置</span>:!row.configurationReady?<span>{row.configurationIssue==="no-resolved-source"?"尚无已解析的配置来源":row.configurationIssue==="missing-root"?"配置缺少有效的项目根文件":row.configurationIssue==="source-changed"?"项目源码与已解析配置不一致":"请先完成配置初始化"}</span>:null}
           {referenceMode&&row.configSetId&&row.configurationReady&&!row.canConfigure?<span>没有配置权限</span>:null}
           {unavailableTargets.has(targetKey(row))?<><span>配置不可用，请核对权限或初始化状态</span><Button variant="outline" size="sm" disabled={rechecking===targetKey(row)} onClick={()=>void recheckTarget(row)}>{rechecking===targetKey(row)?"正在核对…":"重新核对"}</Button></>:null}
           {referenceMode&&row.projectId===params.get("referenceTargetProject")&&row.configSetId===params.get("referenceTargetConfig")?<span>上次选择的配置</span>:null}
           {referenceMode&&existing&&!existing.direct?<span>由 {existing.requiredBy.map((ref,index)=>{const direct=row.references.find(item=>item.resourceId===ref.resourceId&&item.direct);const path=direct?sourcePath(direct.resourceId,direct.versionId):target;return <span key={ref.resourceId}>{index?"、":""}<a href={path} onClick={event=>follow(event,path)}>{ref.resourceName}</a></span>;})} 引入</span>:referenceMode&&source&&existing?.versionId===source.versionId?<span>已固定此版本</span>:null}
           {canWrite&&row.configSetId && row.configurationReady && row.canConfigure&&!unavailableTargets.has(targetKey(row))&&(!referenceMode||source&&!existing||source&&existing?.direct&&existing.versionId!==source.versionId)?<Button variant="outline" size="sm" disabled={Boolean(opening)} onClick={event=>void openConfiguration(row,event.currentTarget)}>{opening===targetKey(row)?"正在核对…":referenceMode?(existing?`切换至 v${source!.version}`:"引用到此配置"):"配置资源包"}</Button>:null}
-          <Button asChild variant="outline" size="sm"><a href={target} onClick={event=>follow(event,target)}>{row.configSetId&&row.configurationReady?"查看生效配置":"前往配置工作台"}</a></Button></div>;}}
+          <Button asChild variant="outline" size="sm"><a href={target} onClick={event=>follow(event,target)}>{stage?"设置初始化依赖":row.configSetId&&row.configurationReady?"查看生效配置":"前往配置工作台"}</a></Button></div>;}}
       ]}} />
     {current?.result && current.result.total>20?<nav className="shared-dtsi-pagination" aria-label="项目使用分页">
       <Button variant="outline" disabled={page===1} onClick={()=>update({usagePage:page===2?"":String(page-1)})}>上一页</Button>

@@ -1559,9 +1559,9 @@ describe("ProjectConfigurationWorkbench", () => {
         impact: { parameterChanges: 0, nodeAdditions: 1, nodeRemovals: 0, retainedBindings: 0, sourceReplacements: 0 }}});
     }});
     renderSourceWorkbench({ dtsRepository, topologyRepository: createTopologyRepository({ listConfigRevisions: revisions }), apiClient });
-    expect(await screen.findByText("仅预览：尚无已完成的配置修订。")).toBeVisible();
+    expect(await screen.findByText("尚无已完成的配置修订。")).toBeVisible();
     expect(screen.queryByText("正在准备源码…")).not.toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: "编辑" })).toBeDisabled();
+    expect(screen.getByRole("radio", { name: "编辑" })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "以此文件建立首条修订" }));
     const dialog = await screen.findByRole("dialog", { name: "建立首条配置修订" });
     fireEvent.change(within(dialog).getByRole("textbox", {name: "初始化原因"}), {target: {value: "使用已有项目入口"}});
@@ -1573,6 +1573,66 @@ describe("ProjectConfigurationWorkbench", () => {
     await enterSourceEdit();
     expect(initialized).toBe(true);
     expect(revisions.mock.calls.length).toBeGreaterThan(1);
+  });
+
+  it("repairs unresolved source from a failed preview, retaining text across dependency inspection and a failed save", async () => {
+    const repair = '/dts-v1/;\n/include/ "still-missing.dtsi"\n&charger { status = "okay"; };\n';
+    const saves: Record<string, unknown>[] = [];
+    const apiClient = createApiClient({ baseUrl: "", fetchImpl: async (input, init) => {
+      const path = String(input);
+      if (path.endsWith("/member-addition/preview")) return Response.json({error: {code: "VALIDATION_FAILED", message: "缺少来源", details: {
+        diagnostics: [{message: "wiring.dtsi 不存在"}] }}}, {status: 400});
+      if (path.endsWith("/initial-configuration/shared-pins")) return Response.json({item: {pins: [], digest: "e".repeat(64)}});
+      if (path.endsWith("/initial-configuration/source")) {
+        saves.push(JSON.parse(String(init?.body)));
+        if (saves.length === 1) return Response.json({error: {code: "CONFLICT", message: "当前版本已变化。"}}, {status: 409});
+        return Response.json({item: {fileId: "file-board", fileVersionId: "new-version"}});
+      }
+      return Response.json({items: [], total: 0});
+    }});
+    const { createCandidate } = renderSourceWorkbench({ apiClient, topologyRepository: createTopologyRepository({ listConfigRevisions: vi.fn(async () => []) }) });
+    fireEvent.click(await screen.findByRole("button", {name: "以此文件建立首条修订"}));
+    const first = await screen.findByRole("dialog", {name: "建立首条配置修订"});
+    expect(await within(first).findByText("wiring.dtsi 不存在")).toBeVisible();
+    fireEvent.click(within(first).getByRole("button", {name: "编辑初始化源码"}));
+    const edit = await screen.findByRole("dialog", {name: "编辑初始化源码"});
+    const input = await within(edit).findByRole("textbox", {name: "初始化 DTS 源码"});
+    fireEvent.change(input, { target: {value: repair} });
+    fireEvent.change(within(edit).getByRole("textbox", {name: "修改原因"}), {target: {value: "保留引用，修复私有源码"}});
+    fireEvent.click(within(edit).getByRole("button", {name: "共享 DTSI 依赖"}));
+    const pins = await screen.findByRole("dialog", {name: "初始化共享 DTSI 依赖"});
+    expect(await within(pins).findByText("尚未选择共享依赖。")).toBeVisible();
+    fireEvent.click(within(pins).getByRole("button", {name: "关闭"}));
+    expect(input).toHaveValue(repair);
+    fireEvent.click(within(edit).getByRole("button", {name: "保存源码版本"}));
+    expect(await within(edit).findByRole("alert")).toHaveTextContent("当前版本已变化");
+    expect(input).toHaveValue(repair);
+    fireEvent.click(within(edit).getByRole("button", {name: "关闭"}));
+    fireEvent.click(within(await screen.findByRole("dialog", {name: "放弃未保存的源码？"})).getByRole("button", {name: "继续编辑"}));
+    fireEvent.click(within(edit).getByRole("button", {name: "保存源码版本"}));
+    await waitFor(() => expect(edit).not.toBeInTheDocument());
+    expect(saves).toHaveLength(2);
+    expect(saves[0]).toMatchObject({fileId: "file-board", expectedVersionId: "version-board-12", sourceText: repair, reason: "保留引用，修复私有源码"});
+    expect(saves[1]).toEqual(saves[0]);
+    expect(createCandidate).not.toHaveBeenCalled();
+  });
+
+  it("requires authoritative initial state and project administration before exposing an editable draft", async () => {
+    const apiClient = createApiClient({ baseUrl: "", fetchImpl: async () => Response.json({error: {
+      code: "CONFLICT", message: "配置已建立修订。"
+    }}, {status: 409}) });
+    const topologyRepository = createTopologyRepository({ listConfigRevisions: vi.fn(async () => []) });
+    renderSourceWorkbench({ apiClient, topologyRepository });
+    const toggle = await screen.findByRole("radio", {name: "编辑"});
+    await waitFor(() => expect(toggle).toBeEnabled()); fireEvent.click(toggle);
+    const dialog = await screen.findByRole("dialog", {name: "编辑初始化源码"});
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("配置已建立修订");
+    expect(within(dialog).queryByRole("textbox", {name: "初始化 DTS 源码"})).toBeNull();
+    cleanup();
+    renderSourceWorkbench({ apiClient, topologyRepository, canAdmin: false });
+    await screen.findByText("尚无已完成的配置修订。");
+    expect(screen.getByRole("radio", {name: "编辑"})).toBeDisabled();
+    expect(screen.queryByRole("button", {name: "共享 DTSI 依赖"})).toBeNull();
   });
 
   it("distinguishes a failed revision request from a revision that cannot be edited", async () => {
