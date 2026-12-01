@@ -44,7 +44,7 @@ export function registerSharedDtsiRoutes(router: WiseEffRouter, options: {
   router.get("/api/v2/shared-dtsi", async request => {
     const { db, auth } = await access(request);
     const query = parse(z.object({ q: z.string().trim().max(160).default(""), offset: z.coerce.number().int().min(0).max(100_000).default(0), limit: z.coerce.number().int().min(1).max(100).default(20), organizationId: z.string().optional(),
-      eligible: z.literal("1").optional(), exclude: z.string().max(1220).optional().transform(value=>value?value.split(","):[]).pipe(z.array(z.string().uuid()).max(33)), includeMemberCount:z.literal("1").optional() }), request.query);
+      state: z.enum(["active","retired"]).optional(), eligible: z.literal("1").optional(), exclude: z.string().max(1220).optional().transform(value=>value?value.split(","):[]).pipe(z.array(z.string().uuid()).max(33)), includeMemberCount:z.literal("1").optional() }), request.query);
     return { status: 200, body: await listSharedDtsiResources(db, auth, query) };
   });
   router.post("/api/v2/shared-dtsi", async request => {
@@ -78,7 +78,7 @@ export function registerSharedDtsiRoutes(router: WiseEffRouter, options: {
   });
   router.delete("/api/v2/shared-dtsi/:resourceId/draft", async request => {
     const { db, auth, context } = await access(request);
-    return { status: 200, body: await discardSharedDtsiDraft(db, auth, resourceId(request), parse(sharedDtsiDraftDiscardSchema, request.body).expectedRevision, context) };
+    return { status: 200, body: await discardSharedDtsiDraft(db, auth, resourceId(request), parse(sharedDtsiDraftDiscardSchema, request.body), context) };
   });
   router.get("/api/v2/shared-dtsi/:resourceId/detail", async request => {
     const { db,auth }=await access(request);

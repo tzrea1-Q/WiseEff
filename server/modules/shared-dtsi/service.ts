@@ -44,7 +44,7 @@ export async function getSharedDtsiDraft(db: Database, auth: AuthContext, resour
   const { buildInputs, ...draft } = row;
   return { ...draft, ...(buildInputs && (buildInputs.includeSearchPaths.length || Object.keys(buildInputs.defines).length) ? { buildInputs } : {}), updatedAt: row.updatedAt.toISOString() };
 }
-export async function listSharedDtsiResources(db: Database, auth: AuthContext, input: { q: string; offset: number; limit: number; eligible?: "1"; exclude?: string[]; includeMemberCount?: "1" }) {
+export async function listSharedDtsiResources(db: Database, auth: AuthContext, input: { q: string; offset: number; limit: number; state?: SharedDtsiResourceSummary["state"]; eligible?: "1"; exclude?: string[]; includeMemberCount?: "1" }) {
   requireRead(auth);
   if (input.q) {
     const {getSharedDtsiVersion,preparePublishedSharedDtsiSource} = await import("./publication");
@@ -86,14 +86,14 @@ export async function listSharedDtsiResources(db: Database, auth: AuthContext, i
     }
     return {items:matches.slice(input.offset,input.offset+input.limit),total:matches.length};
   }
-  const values = [parameterOrganizationId(auth), input.q, input.exclude??[]];
+  const values = [parameterOrganizationId(auth), input.q, input.exclude??[], input.state ?? null];
   const tables = `from public.shared_dtsi_resources r left join public.shared_dtsi_drafts d on d.resource_id=r.id and d.organization_id=r.organization_id
     left join lateral (select id,resource_id,version,name,change_description,digest,created_at,created_by_user_id
       from public.shared_dtsi_revisions where resource_id=r.id and organization_id=r.organization_id order by version desc limit 1) v on true`;
   const filter = ` where r.organization_id=$1 and ($2='' or position(lower($2) in lower(r.name))>0
     or exists(select 1 from public.shared_dtsi_draft_members m where m.draft_id=d.id and position(lower($2) in lower(m.source_name))>0)
     or exists(select 1 from public.shared_dtsi_revision_members m where m.revision_id=v.id and position(lower($2) in lower(m.source_name))>0))
-    and r.id <> all($3::text[]) ${input.eligible?"and r.state='active' and v.id is not null":""}`;
+    and r.id <> all($3::text[]) and ($4::text is null or r.state=$4) ${input.eligible?"and r.state='active' and v.id is not null":""}`;
   const memberCountColumn = input.includeMemberCount === "1" ? `coalesce((select count(*)::integer from public.shared_dtsi_revision_members m where m.revision_id=v.id and m.organization_id=r.organization_id group by m.revision_id),
       (select count(*)::integer from public.shared_dtsi_draft_members m where m.draft_id=d.id and m.organization_id=r.organization_id group by m.draft_id), 0) as "memberCount",
       case when exists(select 1 from public.shared_dtsi_revision_members m where m.revision_id=v.id and m.organization_id=r.organization_id) then 'published'
@@ -104,7 +104,7 @@ export async function listSharedDtsiResources(db: Database, auth: AuthContext, i
     ${memberCountColumn}
     case when v.id is null then null else jsonb_build_object('id',v.id,'resourceId',v.resource_id,'version',v.version,'name',v.name,
       'changeDescription',v.change_description,'digest',v.digest,'createdAt',v.created_at,'createdByUserId',v.created_by_user_id) end as "currentVersion" ${tables}${filter}
-    order by r.updated_at desc,r.id limit $4 offset $5`, [...values, input.limit, input.offset])).rows;
+    order by r.updated_at desc,r.id limit $5 offset $6`, [...values, input.limit, input.offset])).rows;
   const total = (await db.query<{ count: string }>(`select count(*) ${tables}${filter}`, values)).rows[0]!.count;
   return { items: rows.map(row => ({ ...row, updatedAt: row.updatedAt.toISOString() })) satisfies SharedDtsiResourceSummary[], total: Number(total) };
 }
@@ -176,11 +176,15 @@ export async function saveSharedDtsiDraft(db: Database, auth: AuthContext, resou
     return getSharedDtsiDraft(tx, auth, resourceId);
   });
 }
-export async function discardSharedDtsiDraft(db: Database, auth: AuthContext, resourceId: string, expectedRevision: number, context: WriteContext) {
+export async function discardSharedDtsiDraft(db: Database, auth: AuthContext, resourceId: string, input: { expectedRevision: number; expectedDraftId?: string; unpublishedOnly?: true }, context: WriteContext) {
   requireWrite(auth, context);
   return db.transaction(async tx => {
-    const draft = await lockDraft(tx, auth, resourceId, expectedRevision);
+    const draft = await lockDraft(tx, auth, resourceId, input.expectedRevision);
+    if (input.expectedDraftId && input.expectedDraftId !== draft.id)
+      throw new ApiError("CONFLICT", "草稿已被替换，请重新载入后核对。");
     const published = (await tx.query<{name:string}>("select name from public.shared_dtsi_revisions where resource_id=$1 and organization_id=$2 order by version desc limit 1",[resourceId,parameterOrganizationId(auth)])).rows[0];
+    if (published && input.unpublishedOnly)
+      throw new ApiError("CONFLICT", "资源包已有发布版本，请重新载入后核对。");
     await tx.query(published ? "delete from public.shared_dtsi_drafts where resource_id=$1 and organization_id=$2"
       : "delete from public.shared_dtsi_resources where id=$1 and organization_id=$2", [resourceId, parameterOrganizationId(auth)]);
     if (published) await tx.query("update public.shared_dtsi_resources set name=$3,updated_at=now() where id=$1 and organization_id=$2",[resourceId,parameterOrganizationId(auth),published.name]);

@@ -68,6 +68,31 @@ it.each([
   });
 });
 
+it.each(["/include/", "#include"])("locates a missing property name inside a %s member", async directive => {
+  const draft = draftWithFiles({
+    "board.dts": `/dts-v1/;\n${directive} "parts/device.dtsi"\n`,
+    "parts/device.dtsi": "/ {\n  device {\n    = <1>;\n  };\n};\n",
+  });
+  await expect(sharedDtsiPublicationSource(draft)).rejects.toMatchObject({
+    code: "VALIDATION_FAILED",
+    details: { diagnostics: [expect.objectContaining({
+      sourceName: "parts/device.dtsi", line: 3, column: 5, message: expect.stringContaining("属性名"),
+    })] },
+  });
+});
+
+it("locates the original line when a macro removes the property name", async () => {
+  const draft = draftWithFiles({
+    "board.dts": '#include "parts/device.dtsi"\n',
+    "parts/device.dtsi": "#define EMPTY\n/ {\n    EMPTY = <1>;\n};\n",
+  });
+  await expect(sharedDtsiPublicationSource(draft)).rejects.toMatchObject({
+    details: { diagnostics: [expect.objectContaining({
+      sourceName: "parts/device.dtsi", line: 3, column: 1, message: expect.stringMatching(/属性名.*行首/u),
+    })] },
+  });
+});
+
 it("reports an empty assignment at its real source location", async () => {
   const draft: Parameters<typeof sharedDtsiPublicationSource>[0] = {
     id:"11111111-1111-4111-8111-111111111111", resourceId:"22222222-2222-4222-8222-222222222222",

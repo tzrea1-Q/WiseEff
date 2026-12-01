@@ -6,7 +6,7 @@ import { dirname, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stripDtsComments } from "./preprocess";
 import type { DtsConfigSetInput } from "./configSetResolver";
-import { parseDts } from "./parser";
+import { DtsParseError, parseDts } from "./parser";
 import { parseDtsValue } from "./valueAst";
 import type { DtsDocument, DtsNodeCst, DtsPropertyCst } from "./types";
 import { dtsDefinesSchema } from "../contracts/dtoSchemas/dtsPreprocessing";
@@ -287,14 +287,12 @@ async function prepareOriginalSources(input: DtsConfigSetInput): Promise<Prepare
   const activeLines = new Map<string, Set<number>>(), sourceFiles = new Set<string>();
   const semanticProperties = new Map<string, DtsPropertyCst>();
   let statements = 0, totalOriginalBytes = 0, totalExpandedBytes = 0;
-  const fail = (name: string, message: string): never => { throw new DtsPreprocessingError("preprocess-origin", `${name}：${message} 请编辑原始源码，或在项目中添加明确的本地覆盖。`, name); };
+  const fail = (name: string, message: string, offset?: number): never => { throw new DtsPreprocessingError("preprocess-origin", `${name}：${message} 请编辑原始源码，或在项目中添加明确的本地覆盖。`, name, offset); };
   const originals = new Map([...input.files].map(([name, file]) => [name, file.content.split("\n")]));
   const cleanOriginals = new Map([...input.files].map(([name, file]) => [name, stripDtsComments(file.content).split("\n")]));
   const starts = new Map([...originals].map(([name, lines]) => { let offset = 0; return [name, lines.map(line => { const start = offset; offset += line.length + 1; return start; })]; }));
-  const outputText = (output: string, original: boolean) => {
-    const segments: Segment[] = [];
-    let sourceName = "", sourceLine = 0, text = "";
-    const clean = stripDtsComments(output).split("\n");
+  function* outputLines(output: string) {
+    let sourceName = "", sourceLine = 0;
     for (const [index, line] of output.split("\n").entries()) {
       const marker = /^# (\d+) "([^"\\]+)"(?: [1-4])*$/u.exec(line);
       if (marker) {
@@ -306,7 +304,14 @@ async function prepareOriginalSources(input: DtsConfigSetInput): Promise<Prepare
       if (!input.files.has(sourceName)) continue;
       const number = sourceLine++;
       if (/^\s*#\s*(?:define|undef)\b/u.test(line) || directiveLines.get(sourceName)!.has(number)) continue;
-      const content = line.replace(new RegExp(`^${PREFIX} `, "u"), "");
+      yield { index, sourceName, number, content: line.replace(new RegExp(`^${PREFIX} `, "u"), "") };
+    }
+  }
+  const outputText = (output: string, original: boolean) => {
+    const segments: Segment[] = [];
+    let text = "";
+    const clean = original ? stripDtsComments(output).split("\n") : [];
+    for (const { index, sourceName, number, content } of outputLines(output)) {
       if (!content.trim()) { text += "\n"; continue; }
       if (!original) { text += content + "\n"; continue; }
       const source = originals.get(sourceName)![number - 1];
@@ -343,12 +348,33 @@ async function prepareOriginalSources(input: DtsConfigSetInput): Promise<Prepare
     }
     for (const entry of [input.entryFile, ...input.overlayOrder]) {
       const active = outputText(await runCpp(root, entry, input.includeSearchPaths, defines, true, deadline), true);
-      const expanded = outputText(await runCpp(root, entry, input.includeSearchPaths, defines, false, deadline), false);
+      const expandedOutput = await runCpp(root, entry, input.includeSearchPaths, defines, false, deadline);
+      const expanded = outputText(expandedOutput, false);
       totalOriginalBytes += Buffer.byteLength(active.text); totalExpandedBytes += Buffer.byteLength(expanded.text);
       if (totalOriginalBytes > MAX_OUTPUT || totalExpandedBytes > MAX_OUTPUT) throw new DtsPreprocessingError("preprocess-limit", "完整配置展开超过 32 MiB 上限。", entry);
-      let document: DtsDocument, originalDocument: DtsDocument;
-      try { document = parseDts(expanded.text); originalDocument = parseDts(active.text); }
-      catch (error) { return fail(entry, `预处理后仍有不支持的设备树语法：${error instanceof Error ? error.message : "解析失败"}`); }
+      const parsePrepared = (text: string, locate: (offset: number) => { sourceName: string; start: number; lineOnly?: boolean } | null): DtsDocument => {
+        try { return parseDts(text); }
+        catch (error) {
+          const message = error instanceof DtsParseError ? error.diagnostic : error instanceof Error ? error.message : "解析失败";
+          const origin = error instanceof DtsParseError ? locate(error.offset) : null;
+          const lineHint = origin?.lineOnly ? " 定位到宏展开所在原始行的行首。" : "";
+          return fail(origin?.sourceName ?? entry, `预处理后仍有不支持的设备树语法：${message}${lineHint}`, origin?.start);
+        }
+      };
+      const originalDocument = parsePrepared(active.text, offset => active.origin({ start: offset, end: offset }));
+      const document = parsePrepared(expanded.text, offset => {
+        // CPP's line markers survive macro expansion, but columns can shift.
+        let start = 0;
+        for (const { sourceName, number, content } of outputLines(expandedOutput)) {
+          const length = content.trim() ? content.length : 0;
+          if (offset >= start && offset < start + length) {
+            const lineStart = starts.get(sourceName)?.[number - 1];
+            return lineStart === undefined ? null : { sourceName, start: lineStart, lineOnly: true };
+          }
+          start += length + 1;
+        }
+        return null;
+      });
       const origins = new Map<string, { sourceName: string; start: number; end: number }>();
       if (!document.topLevel.length) fail(entry, "预处理后没有设备树声明，不能将空图视为成功。");
       const compare = (raw: DtsNodeCst[], semantic: DtsNodeCst[]) => {
