@@ -71,3 +71,18 @@ export function closureMembers(resources:SharedDtsiClosureResource[]):SharedDtsi
 export function closureManifest(resources:SharedDtsiClosureResource[]) {
   return resources.map(({item:_item,direct:_direct,...pin})=>pin);
 }
+
+/** Include providers before their consumers, retaining the declared order of independent pins. */
+export function dependencyFirstSharedResources(resources: SharedDtsiClosureResource[], directPins: Pin[]) {
+  const byId = new Map(resources.map(resource => [resource.resourceId, resource]));
+  const visited = new Set<string>(), ordered: SharedDtsiClosureResource[] = [];
+  const visit = (pin: Pin) => {
+    if (visited.has(pin.resourceId)) return;
+    visited.add(pin.resourceId);
+    const resource = byId.get(pin.resourceId)!;
+    for (const dependency of resource.item.manifest.dependencies ?? []) visit(dependency);
+    ordered.push(resource);
+  };
+  for (const pin of directPins) visit(pin);
+  return ordered;
+}

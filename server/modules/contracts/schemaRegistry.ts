@@ -2163,6 +2163,21 @@ export const schemaRegistry: Record<string, ContractSchemaRef> = {
     responseBody: "CanonicalMemberAdditionPreviewResponse",
     additionalResponses: { "400": "ErrorResponse", "403": "ErrorResponse", "404": "ErrorResponse", "409": "ErrorResponse" }
   },
+  "parameterFiles.getInitialConfigurationPins": {
+    summary: "Read the shared DTSI versions selected for the first configuration revision",
+    tags: ["parameter-files"], responseBody: "InitialConfigurationPinsResponse",
+    additionalResponses: { "403": "ErrorResponse", "404": "ErrorResponse", "409": "ErrorResponse" }
+  },
+  "parameterFiles.replaceInitialConfigurationPins": {
+    summary: "Stage shared DTSI versions before the project can resolve its first revision",
+    tags: ["parameter-files"], requestBody: "ReplaceInitialConfigurationPinsRequest", responseBody: "InitialConfigurationPinsResponse",
+    additionalResponses: { "400": "ErrorResponse", "403": "ErrorResponse", "404": "ErrorResponse", "409": "ErrorResponse" }
+  },
+  "parameterFiles.saveInitialConfigurationSource": {
+    summary: "Save a private DTS source version before the first configuration revision",
+    tags: ["parameter-files"], requestBody: "SaveInitialConfigurationSourceRequest", responseBody: "InitialConfigurationSourceResponse",
+    additionalResponses: { "400": "ErrorResponse", "403": "ErrorResponse", "404": "ErrorResponse", "409": "ErrorResponse" }
+  },
   "parameterFiles.applyCanonicalMemberAddition": {
     summary: "Atomically add the confirmed Canonical member as the current human administrator",
     tags: ["parameter-files"], requestBody: "CanonicalMemberAdditionApplyRequest",

@@ -7,6 +7,9 @@ import {
 import { canonicalManualSyncPrepareRequestSchema } from "../contracts/dtoSchemas/canonicalManualSync";
 import { appendBaselineErratumSchema, updateConfigurationMetadataSchema, updateDraftBaselineSchema } from "../contracts/dtoSchemas/configurationCorrection";
 import { projectLocalOverrideRequestSchema } from "../contracts/dtoSchemas/sourceRevision";
+import { replaceInitialConfigurationPinsSchema, saveInitialConfigurationSourceSchema } from "../contracts/dtoSchemas/initialConfiguration";
+import { getInitialSharedDtsiPins, replaceInitialSharedDtsiPins } from "./initialSharedDtsi";
+import { saveInitialConfigurationSource } from "./initialConfigurationSource";
 import { prepareProjectLocalOverride } from "./projectLocalOverride";
 
 import { asAuditTx, withAuditedWrite } from "../audit/auditedWrite";
@@ -333,6 +336,33 @@ export function registerParameterFileRoutes(
     assertTrustedRefusalAuditSink(refusalAuditSink);
     return refusalAuditSink;
   }
+  async function initialConfigurationContext(request: RouteRequest) {
+    const db = requireDb(options.db);
+    const scope = parseWithSchema(paramsWithConfigSetIdSchema, request.params);
+    const invocation = createUserInvocation(await options.getCurrentAuthContext(request));
+    const auth = await parameterRequestAccess(db, invocation, request);
+    return { db, scope, auth, invocation: parameterInvocation(auth) ?? invocation };
+  }
+  const initialConfigurationPath = "/api/v1/projects/:projectId/config-sets/:configSetId/initial-configuration";
+  router.get(`${initialConfigurationPath}/shared-pins`, async request => {
+    const { db, scope, auth } = await initialConfigurationContext(request);
+    requireCanView(auth);
+    return { status: 200, body: { item: await getInitialSharedDtsiPins(db, auth, scope) } };
+  });
+  router.put(`${initialConfigurationPath}/shared-pins`, async request => {
+    const { db, scope, auth, invocation } = await initialConfigurationContext(request);
+    const body = parseWithSchema(replaceInitialConfigurationPinsSchema, request.body, "请选择有效的共享版本并填写原因。");
+    const item = await replaceInitialSharedDtsiPins(db, auth, { ...scope, ...body },
+      { invocation, requestId: request.requestId, refusalSink: requireSubmissionRefusalSink() });
+    return { status: 200, body: { item } };
+  });
+  router.post(`${initialConfigurationPath}/source`, async request => {
+    const { db, scope, auth, invocation } = await initialConfigurationContext(request);
+    const body = parseWithSchema(saveInitialConfigurationSourceSchema, request.body, "请核对文件版本、源码及修改原因。");
+    const item = await saveInitialConfigurationSource(db, requireObjectStore(options.objectStore), auth, { ...scope, ...body },
+      { invocation, requestId: request.requestId, refusalSink: requireSubmissionRefusalSink() });
+    return { status: 200, body: { item } };
+  });
   function validationDeps() {
     return {
       objectStore: requireObjectStore(options.objectStore),
