@@ -711,8 +711,8 @@ export async function prepareReviewedSourceContinuity(tx: Queryable, input: {
     }
   } else {
     const base = (await tx.query<{ revision_number: number }>(
-    "select revision_number from dts_config_revisions where id=$1 and organization_id=$2 and project_id=$3 and config_set_id=$4",
-    [input.baseConfigRevisionId, input.organizationId, input.projectId, input.configSetId])).rows[0];
+      "select revision_number from dts_config_revisions where id=$1 and organization_id=$2 and project_id=$3 and config_set_id=$4",
+      [input.baseConfigRevisionId, input.organizationId, input.projectId, input.configSetId])).rows[0];
     if (!base) throw new ApiError("CONFLICT", "Source continuity base is unavailable.");
     revisionNumber = base.revision_number + 1;
   }

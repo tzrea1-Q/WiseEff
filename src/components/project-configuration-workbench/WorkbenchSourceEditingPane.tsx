@@ -312,6 +312,8 @@ export function WorkbenchSourceEditingPane({ scope: inputScope, fileName, baseVe
         items={[{ value: "preview", label: "预览" }, { value: "edit", label: "编辑", disabled: !canEdit || !canEditSource || !ready }]}
         onValueChange={(value) => setEditingKeys((current) => { const next = new Set(current); if (value === "edit") next.add(key); else next.delete(key); return next; })} />
       <span role="status">{!ready ? preparationStatus : requestId ? "已提交审核 · 工作配置尚未更新" : dirty ? "未保存修改" : "当前工作配置"}</span>
+      {onInitializeRoot ? <Button variant="outline" size="sm" onClick={onInitializeRoot}>以此文件建立首条修订</Button> : null}
+      {onRetryRevisions ? <Button variant="outline" size="sm" onClick={onRetryRevisions}>重试加载配置修订</Button> : null}
       <div className="workbench-source-editing__actions">
         <Button variant="outline" size="sm" disabled={!canEdit || !dirty || busy || stale || file?.mergeConflicts || legacyDraftsDirty || !ready} onClick={() => void beginSave()}>保存修改</Button>
         <Button variant="ghost" size="sm" disabled={!dirty || busy} onClick={() => setDiscardOpen(true)}>放弃修改</Button>
@@ -320,8 +322,6 @@ export function WorkbenchSourceEditingPane({ scope: inputScope, fileName, baseVe
     {changeSummary && dirty ? <p className="workbench-source-editing__notice" role="status">{changeSummary}</p> : null}
     {!canEdit ? <p className="workbench-source-editing__notice">当前为只读预览，需要项目文件修改权限才能编辑。</p>
       : !canEditSource ? <p className="workbench-source-editing__notice">仅可保存已证明的项目差异；整份源码编辑另需文件管理权限。</p> : null}
-    {onInitializeRoot ? <Button variant="outline" size="sm" onClick={onInitializeRoot}>以此文件建立首条修订</Button> : null}
-    {onRetryRevisions ? <Button variant="outline" size="sm" onClick={onRetryRevisions}>重试加载配置修订</Button> : null}
     {openError && configRevisionId ? <p role="alert">{openError} <Button variant="outline" size="sm" onClick={() => setOpenRetry(value => value + 1)}>重试读取草稿</Button></p> : null}
     {mixedEndings && dirty ? <p className="workbench-source-editing__notice" role="note">原文件混用了换行形式，编辑后可能统一为 LF，请在保存差异中核对。</p> : null}
     {stale ? <p className="workbench-source-editing__notice" role="alert">文件或配置版本已更新，旧草稿仍保留。请核对最新版本后继续。<Button size="sm" variant="outline" disabled={!canEdit || busy || file?.mergeConflicts} onClick={() => void rebase()}>基于最新版本继续编辑</Button><Button size="sm" variant="ghost" onClick={() => setCompareOpen(true)}>对照最新来源</Button><Button size="sm" variant="ghost" onClick={() => download()}>下载草稿</Button><Button size="sm" variant="ghost" onClick={onRefresh}>刷新来源</Button></p> : null}

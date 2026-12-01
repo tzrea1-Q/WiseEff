@@ -49,9 +49,9 @@ import { ingestDtsFileVersion } from "./structuralIngest";
 import { MAX_SOURCE_BYTES, MAX_SOURCE_MEMBERS, rethrowSourceTransactionError } from "./sourceVersion";
 import { withCanonicalSourceAttemptTransaction } from "./canonicalSourceAttemptTransaction";
 import { provePrivateSharedConversion } from "./sharedConversion";
-import type { ConfigSetRole } from "./types";
+import { OVERLAY_ROLES, type ConfigSetRole } from "./types";
 import { filterPreviouslySuspendedSourceBindings } from "./sourceManagedScope";
-import { retargetProjectIncludes } from "./projectSourcePath";
+import { initialDtsOverlayOrder, retargetProjectIncludes } from "./projectSourcePath";
 import { buildDtsParsedIndex } from "./parseIndex";
 
 export type MemberAdditionInput = {
@@ -415,7 +415,7 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
       if (row.fileId === target.fileId) return { ...row, role: "base", sortOrder: 0 };
       if (row.format === "dts" && row.role === "base") return { ...row, role: "overlay" };
       return row;
-    });
+    }).sort((left, right) => left.sortOrder - right.sortOrder || left.sourceName.localeCompare(right.sourceName));
   } else if (input.setAsRoot) {
     const oldRoot = afterMembers.find((row) => row.format === "dts" && row.role === "base" && row.sourceName === revision.entry_file);
     if (!oldRoot || afterMembers.filter((row) => row.format === "dts" && row.role === "base").length !== 1) conflict("当前配置缺少唯一有效根文件，请重新核对来源。");
@@ -434,8 +434,9 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
   const completeResources = recomposing?sharedResources:[...currentResources,...sharedResources.filter(resource=>!currentResources.some(existing=>existing.resourceId===resource.resourceId))];
   const declaredBuildInputs = revision.declared_build_inputs;
   const {includeSearchPaths,defines} = composeDtsBuildInputs(declaredBuildInputs,completeResources);
-  const overlayNames=afterMembers.filter((row)=>row.format==="dts" && (row.role==="overlay" ||
-    !previous && (row.role==="charging" || row.role==="thermal" || row.role==="misc" && /\.dts$/iu.test(row.sourceName)))).map(row=>row.sourceName);
+  const overlayNames = afterMembers
+    .filter(row => row.format === "dts" && (previous ? row.role === "overlay" : OVERLAY_ROLES.has(row.role as ConfigSetRole)))
+    .map(row => row.sourceName);
   const previousOverlays = adjusting ? revision.overlay_order
     : input.setAsRoot ? overlayNames : [...revision.overlay_order,...overlayNames.filter(name=>!revision.overlay_order.includes(name))];
   let pathCorrection: Proof["pathCorrection"];
@@ -472,7 +473,7 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
     pathCorrection = { from, to, versions, references: retargeted?.references ?? [] };
   }
   const entryFile = pathCorrection && previousEntry === pathCorrection.from ? pathCorrection.to : previousEntry;
-  const overlayOrder = previousOverlays.map(name => pathCorrection && name === pathCorrection.from ? pathCorrection.to : name);
+  let overlayOrder = previousOverlays.map(name => pathCorrection && name === pathCorrection.from ? pathCorrection.to : name);
   const dts = afterMembers.filter(row => row.format === "dts");
   let continuity: ReviewedSourceContinuity | null = null;
   let resolved: ReturnType<typeof resolveDtsConfigSet> | null = null;
@@ -514,6 +515,7 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
     if (!entryFile || dts.filter((row) => row.role === "base").length !== 1
       || !dts.some((row) => row.sourceName === entryFile && row.role === "base")) conflict("DTS 配置需要唯一可用的基础入口，请检查文件用途。");
     const files = new Map(dts.map((row) => [row.sourceName, { content: contents.get(row.fileId)!, fileVersionId: row.fileVersionId }]));
+    if (!previous) overlayOrder = initialDtsOverlayOrder({ entryFile, includeSearchPaths, defines, overlayOrder, files });
     resolved = await resolveDtsConfigSetAsync({ entryFile, includeSearchPaths, defines, overlayOrder, requireExactOrigins: true, files });
     diagnostics.push(...resolved.diagnostics.map(({ severity, code, message, fileName,offset }) => ({ ...switchSource(message,fileName,offset),severity,code,...(code==="dangling-reference"?{rawMessage:message}:{}),
       message: rootDiagnosticMessage(code,message,input.setAsRoot||removing?fileName:undefined).replace(/^配置：/,"") })));

@@ -1397,7 +1397,7 @@ export function ProjectConfigurationWorkbench({
     selectedConfigSet,
     selectedMemberFileId,
     activeCandidate,
-    initialDtsRoot: hasNoListedRevisions && !membersListLoading && !membersError && !activeCandidate?.fileId
+    initialDtsRoot: !membersListLoading && !membersError && !activeCandidate?.fileId
       && activeCandidate?.format === "dts" && /\.dts$/i.test(activeCandidate.fileName)
       && !selectedMembers.some(member => member.role === "base" || /\.dts$/i.test(member.fileName)),
     onActivated: loadRevisions,

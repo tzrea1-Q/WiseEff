@@ -3081,6 +3081,25 @@ describe("ProjectConfigurationWorkbench", () => {
       expect(screen.queryByTestId("activate-candidate")).not.toBeInTheDocument();
   });
 
+  it.each([["overlay.dts", "base"], ["chip.dtsi", "overlay"]])("suggests the initial role for %s and allows an explicit override", async (fileName, role) => {
+    renderWorkbench({
+      search: "?configSet=cs-default&tab=source&sourceMode=candidate&candidate=new&inspector=candidates",
+      dtsRepository: createDtsRepository({listConfigSetFiles: vi.fn(async () => [])}),
+      topologyRepository: createTopologyRepository({listConfigRevisions: vi.fn(async () => [])}),
+      fileRepository: createFileRepository({
+        getCandidate: vi.fn(async () => ({ id: "new", projectId: PROJECT.id, fileName, format: "dts" as const,
+          status: "ready" as const, diagnostics: [], blockers: [], impact: {}, createdAt: "now", updatedAt: "now" })),
+        getCandidateSourcePreview: vi.fn(async () => ({ kind: "legacy" as const, candidateId: "new", format: "dts", canSubmit: false })),
+        downloadCandidate: vi.fn(async () => ({ contentType: "text/plain", fileName, bytes: new TextEncoder().encode("/dts-v1/;\n/ { };\n") }))
+      })
+    });
+    fireEvent.click(await screen.findByTestId("activate-candidate"));
+    const selection = await screen.findByRole("combobox", {name: "新文件用途"});
+    expect(selection).toHaveAttribute("data-value", role);
+    await selectControlOption(selection, role === "base" ? "overlay" : "base");
+    expect(selection).toHaveAttribute("data-value", role === "base" ? "overlay" : "base");
+  });
+
   it.each(["canonical", "unknown"])("blocks new-file candidate activation into a %s target configuration set", async (kind) => {
     const activateCandidate = vi.fn();
     const getSourceWorkflow = vi.fn(async () => {

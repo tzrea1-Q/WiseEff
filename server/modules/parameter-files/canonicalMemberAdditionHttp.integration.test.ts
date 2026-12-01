@@ -172,6 +172,32 @@ describe("Canonical member addition through the real API role", () => {
       .toEqual([{ config_set_role: "overlay" }]);
   }, 120_000);
 
+  it("includes referenced fragments once and applies a standalone misc DTSI in the first revision", async () => {
+    const projectId = "multi-source-initial-dts";
+    await db.query("insert into projects(id,organization_id,name,code,status) values ($1,$2,$1,$1,'initialized')", [projectId, ORG]);
+    const target = await createConfigSet(db, admin, { projectId, name: "default" });
+    const add = async (fileName: string, text: string, role: "overlay" | "misc", sortOrder: number) => {
+      const upload = await uploadProjectParameterFile(db, storage, admin, { projectId, fileName, bytes: Buffer.from(text) });
+      await addConfigSetFile(db, admin, { configSetId: target.id, fileId: upload.file.id, role, sortOrder });
+      return { fileId: upload.file.id, fileVersionId: upload.version.id };
+    };
+    const root = await add("board.dts", '/dts-v1/;\n/include/ "board-types.dtsi"\n/ { compatible = "test,board"; model = "Multi-file board"; };', "overlay", 0);
+    const include = await add("board-types.dtsi", '/ { charger: charger { compatible = "acme,power"; iin_max = <36>; }; };', "misc", 1);
+    const overlay = await add("tuning.dtsi", '/dts-v1/; /plugin/; &charger { iin_max = <43>; };', "misc", 2);
+    const memberPath = `/api/v1/projects/${projectId}/config-sets/${target.id}/member-addition`;
+    const setRoot = { fileId: root.fileId, setAsRoot: true, initializeRoot: true, role: "base", sortOrder: 0 };
+    const preview = await post<{ item: MemberAdditionPreview }>(`${memberPath}/preview`, setRoot);
+    expect(preview.status, preview.bodyText).toBe(200);
+    expect(preview.body.item.overlayOrder).toEqual(["tuning.dtsi"]);
+    expect(preview.body.item.members.map(({ fileId, fileVersionId }) => ({ fileId, fileVersionId })))
+      .toEqual(expect.arrayContaining([root, include, overlay]));
+    const applied = await post(`${memberPath}/apply`, { ...setRoot, proofToken: preview.body.item.proofToken,
+      reason: "Initialize board and retain its file composition", clientMutationId: "initial-multi-source" });
+    expect(applied.status, applied.bodyText).toBe(200);
+    const values = await listCatalogBindingRowsForProject(api, admin, { projectId });
+    expect(values.map(binding => binding.rawValue)).toEqual(["<43>"]);
+  }, 120_000);
+
   it("keeps an uploaded overlay staged until its exact composition preview is confirmed", async () => {
     const before = await listCatalogBindingRowsForProject(api, admin, { projectId: PROJECT });
     expect(before).toHaveLength(1);
