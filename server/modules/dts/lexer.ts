@@ -53,10 +53,19 @@ function isHexDigit(ch: string): boolean {
   return /[0-9A-Fa-f]/.test(ch);
 }
 
+function canStartPropertyName(tokens: DtsToken[]): boolean {
+  const previous = tokens.at(-1);
+  return !previous || previous.kind === "lbrace" || previous.kind === "rbrace" || previous.kind === "semi"
+    || previous.value === "/delete-property/"
+    || (previous.kind === "string" && tokens.at(-2)?.value === "/include/");
+}
+
 /** Lex DTS source into a token stream. Comments are stripped first (length-preserving). */
 export function lexDts(source: string): DtsToken[] {
   const text = stripDtsComments(source);
   const tokens: DtsToken[] = [];
+  // The delimiter distinguishes property declarations from labels and node names.
+  const digitPropertyName = /[0-9][A-Za-z0-9_,.+#?-]*(?=[ \t\r\n]*[=;])/y;
   let i = 0;
   let parentheses = 0;
 
@@ -133,6 +142,15 @@ export function lexDts(source: string): DtsToken[] {
       push("bytes", i, j + 1);
       i = j + 1;
       continue;
+    }
+
+    if (isDigit(ch) && canStartPropertyName(tokens)) {
+      digitPropertyName.lastIndex = i;
+      if (digitPropertyName.test(text)) {
+        push("ident", i, digitPropertyName.lastIndex);
+        i = digitPropertyName.lastIndex;
+        continue;
+      }
     }
 
     if (ch === "0" && (text[i + 1] === "x" || text[i + 1] === "X")) {

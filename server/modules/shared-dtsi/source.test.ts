@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { parseDts } from "../dts/parser";
 import { sharedDtsiPublicationSource } from "./source";
 
 function draftWithFiles(files: Record<string, string>): Parameters<typeof sharedDtsiPublicationSource>[0] {
@@ -10,6 +11,29 @@ function draftWithFiles(files: Record<string, string>): Parameters<typeof shared
     })),
   };
 }
+
+it.each(["/include/", "#include"])("imports digit-leading display-port properties through %s", async directive => {
+  const content = `/ {
+    display-port {
+      1st_connection /* preferred */ = "dfp_d";
+      2nd_connection = "dfp_d";
+    };
+  };`;
+  const draft = draftWithFiles({
+    "board.dts": `${directive} "display-port.dtsi"\n`,
+    "display-port.dtsi": content,
+  });
+  const { members } = await sharedDtsiPublicationSource(draft);
+  const imported = members.find(member => member.sourceName === "display-port.dtsi")!;
+  expect(imported.content).toBe(content);
+  expect(parseDts(imported.content).topLevel[0]?.children).toMatchObject([{
+    name: "display-port",
+    children: [
+      { kind: "property", name: "1st_connection", value: { kind: "strings", values: ["dfp_d"] } },
+      { kind: "property", name: "2nd_connection", value: { kind: "strings", values: ["dfp_d"] } },
+    ],
+  }]);
+});
 
 it.each(["loose members", "included members"])("accepts repeated labels on the same node in %s", async mode => {
   const files: Record<string, string> = {
