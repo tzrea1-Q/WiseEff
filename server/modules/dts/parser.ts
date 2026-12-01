@@ -12,6 +12,12 @@ import type {
 import { classifyDtsValue } from "./valueTyping";
 import { parseDtsValue } from "./valueAst";
 
+export class DtsParseError extends Error {
+  constructor(message: string, readonly offset: number, readonly diagnostic = message) {
+    super(message);
+  }
+}
+
 /**
  * `parseDtsValue` covers the DTS forms exercised by our fixtures; fall back to a value shaped
  * like the legacy `valueType` classification for any unrecognized RHS so an unusual real-world
@@ -101,10 +107,11 @@ class Parser {
     return token;
   }
 
-  private expect(kind: DtsToken["kind"], message?: string): DtsToken {
+  private expect(kind: DtsToken["kind"], message?: string, diagnostic?: string): DtsToken {
     const token = this.peek();
     if (token.kind !== kind) {
-      throw new Error(message ?? `Expected ${kind} but found ${token.kind} (${token.value}) at ${token.span.start}`);
+      throw new DtsParseError(message ?? `Expected ${kind} but found ${token.kind} (${token.value}) at ${token.span.start}`,
+        token.span.start, diagnostic);
     }
     return this.advance();
   }
@@ -176,7 +183,7 @@ class Parser {
         if (addr.kind === "number" || addr.kind === "ident") {
           unitAddress = this.advance().value;
         } else {
-          throw new Error(`Expected unit address after @ at ${addr.span.start}`);
+          throw new DtsParseError(`Expected unit address after @ at ${addr.span.start}`, addr.span.start);
         }
       }
     }
@@ -253,7 +260,7 @@ class Parser {
       if (addr.kind === "number" || addr.kind === "ident") {
         unitAddress = this.advance().value;
       } else {
-        throw new Error(`Expected unit address after @ at ${addr.span.start}`);
+        throw new DtsParseError(`Expected unit address after @ at ${addr.span.start}`, addr.span.start);
       }
     }
     const semi = this.expect("semi", `Expected ';' after ${tok.value} ${nameTok.value}`);
@@ -265,7 +272,7 @@ class Parser {
   }
 
   private parseProperty(): DtsPropertyCst {
-    const nameTok = this.expect("ident", "Expected property name");
+    const nameTok = this.expect("ident", "Expected property name", "此处需要属性名。");
     const name = nameTok.value;
 
     if (this.check("eq")) {
@@ -301,7 +308,7 @@ class Parser {
   private parsePropertyValue(): { rawText: string; span: { start: number; end: number } } {
     if (this.check("semi")) {
       const pos = this.peek().span.start;
-      throw new Error(`Expected property value at ${pos}`);
+      throw new DtsParseError(`Expected property value at ${pos}`, pos, "属性赋值缺少值。");
     }
 
     const startTok = this.peek();

@@ -94,13 +94,13 @@ describe("shared DTSI draft authoring", () => {
     const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ items: [], total: 0 })));
     render(<SharedDtsiPage apiClient={createApiClient({ baseUrl: "", fetchImpl })}
       canWrite={canWrite} search="" onNavigate={() => {}} />);
-    expect(await screen.findByText("尚无共享 DTSI")).toBeVisible();
+    expect(await screen.findByText("暂无可用资源包")).toBeVisible();
     expect(fetchImpl).toHaveBeenCalled();
   });
   it("loads the resource list when session storage is unavailable",async()=>{
     const get=vi.spyOn(Storage.prototype,"getItem").mockImplementation(()=>{throw new DOMException("denied","SecurityError");});
     try{render(<SharedDtsiPage apiClient={createApiClient({baseUrl:"",fetchImpl:async()=>new Response(JSON.stringify({items:[],total:0}))})} currentUserId="user" canWrite search="" onNavigate={()=>{}}/>);
-      expect(await screen.findByText("尚无共享 DTSI")).toBeVisible();
+      expect(await screen.findByText("暂无可用资源包")).toBeVisible();
     }finally{get.mockRestore();}
   });
   it("restores resource search and page from the URL after returning",async()=>{
@@ -112,6 +112,12 @@ describe("shared DTSI draft authoring", () => {
     expect(screen.getByText("2 / 2")).toBeVisible();
     view.unmount();render(<SharedDtsiPage apiClient={api} canWrite search={search} onNavigate={navigate}/>);
     expect(await screen.findByRole("searchbox",{name:"搜索共享 DTSI"})).toHaveValue("clock");expect(await screen.findByText("2 / 2")).toBeVisible();
+  });
+  it("returns to the last available page when a concurrent deletion empties the requested page", async () => {
+    const navigate = vi.fn();
+    const api = createApiClient({baseUrl:"",fetchImpl:async () => new Response(JSON.stringify({items:[],total:20}))});
+    render(<SharedDtsiPage apiClient={api} canWrite search="?resourceQuery=clock&resourcePage=2" onNavigate={navigate} />);
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/parameter-admin/sources?resourceQuery=clock"));
   });
   it("opens project selection with the exact published version from a resource row", async () => {
     const resourceId="33333333-3333-4333-8333-333333333333", versionId="44444444-4444-4444-8444-444444444444";
@@ -340,9 +346,9 @@ describe("shared DTSI draft authoring", () => {
     const user=userEvent.setup();setup({existingDraft:true});
     await screen.findByLabelText("资源名称");
     const more=screen.getByRole("button",{name:"资源更多操作"});
-    expect(screen.queryByRole("button",{name:"丢弃草稿"})).not.toBeInTheDocument();
-    await user.click(more);await user.click(screen.getByRole("menuitem",{name:"丢弃草稿"}));
-    const dialog=screen.getByRole("dialog",{name:"丢弃共享 DTSI 草稿？"});await user.click(within(dialog).getByRole("button",{name:"取消"}));
+    expect(screen.queryByRole("button",{name:"删除资源包"})).not.toBeInTheDocument();
+    await user.click(more);await user.click(screen.getByRole("menuitem",{name:"删除资源包"}));
+    const dialog=screen.getByRole("dialog",{name:"删除资源包？"});await user.click(within(dialog).getByRole("button",{name:"取消"}));
     expect(more).toHaveFocus();
     await user.click(more);expect(screen.getByRole("menuitem",{name:"停用资源"})).toBeVisible();
   });
@@ -1117,7 +1123,7 @@ describe("shared DTSI draft authoring", () => {
     expect(screen.getByLabelText("DTSI 源码")).toHaveTextContent("local-part");
     expect(screen.getByLabelText("版本说明")).toHaveValue("Local description");
     expect(screen.getByRole("button", { name: "重新载入" })).toBeVisible();
-    await user.click(screen.getByRole("button",{name:"资源更多操作"}));expect(screen.getByRole("menuitem",{name:"丢弃草稿"})).toHaveAttribute("aria-disabled","true");await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button",{name:"资源更多操作"}));expect(screen.getByRole("menuitem",{name:"删除资源包"})).toHaveAttribute("aria-disabled","true");await user.keyboard("{Escape}");
     await user.click(screen.getByRole("button", { name: "重新载入" }));
     await screen.findByRole("dialog", { name: "重新载入草稿？" });
     await user.click(screen.getByRole("button", { name: "继续编辑" }));
@@ -1132,7 +1138,7 @@ describe("shared DTSI draft authoring", () => {
 
   it("does not offer draft mutations to a resource reader", async () => {
     setup({ writable: false });
-    await screen.findByText("尚无共享 DTSI");
+    await screen.findByText("暂无可用资源包");
     expect(screen.queryByRole("button", { name: "导入资源" })).not.toBeInTheDocument();
   });
 
@@ -1159,7 +1165,7 @@ describe("shared DTSI draft authoring", () => {
     expect(screen.getByLabelText("资源名称")).toHaveValue("Existing draft local");
     expect(screen.getByLabelText("版本说明")).toHaveValue("Existing change local");
     expect(screen.getByRole("button",{name:"重新载入"})).toBeVisible();
-    await user.click(screen.getByRole("button",{name:"资源更多操作"}));expect(screen.getByRole("menuitem",{name:"丢弃草稿"})).toHaveAttribute("aria-disabled","true");
+    await user.click(screen.getByRole("button",{name:"资源更多操作"}));expect(screen.getByRole("menuitem",{name:"删除资源包"})).toHaveAttribute("aria-disabled","true");
   });
 
   it("ignores a file read that finishes after leaving and opening another draft", async () => {

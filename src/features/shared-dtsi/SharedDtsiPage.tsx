@@ -1,5 +1,5 @@
 import { createGovernanceIdempotencyKey as createUuid } from "@/features/parameter-catalog-governance/governanceState";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { ArrowLeft } from "lucide-react";
 import type { SharedDtsiDraft, SharedDtsiDraftInput, SharedDtsiResourceSummary, SharedDtsiResourceDetail,
@@ -86,7 +86,7 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
   const projectReturnPath = /^\/parameter-admin\/projects\/[^/?#]+\/configuration\?/.test(projectContext) ? projectContext : null;
   const requestedTab = new URLSearchParams(search).get("tab");
   const tab = requestedTab === "versions" || requestedTab === "recognition" || requestedTab === "usages" ? requestedTab : "source";
-  const scopeKey = `${organizationId ?? ""}:${search}:${canWrite}`;
+  const scopeKey = `${organizationId ?? ""}:${currentUserId ?? ""}:${search}:${canWrite}`;
   const active = useRef<Scope>({ key: scopeKey, client, pending: false });
   if (active.current.key !== scopeKey || active.current.client !== client) active.current = { key: scopeKey, client, pending: false };
   const scope = active.current;
@@ -99,8 +99,14 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
   const [rows, setRows] = useState<SharedDtsiResourceSummary[]>([]);
   const [total, setTotal] = useState(0);
   const listParams=new URLSearchParams(search),query=listParams.get("resourceQuery")??"",requestedPage=Number(listParams.get("resourcePage")??"1");
+  const includeRetired = listParams.get("includeRetired") === "1";
   const page=Number.isSafeInteger(requestedPage)&&requestedPage>0&&requestedPage<=5001?requestedPage:1;
   const updateList=(changes:Record<string,string>)=>{const params=new URLSearchParams(search);for(const [key,value] of Object.entries(changes)){if(value)params.set(key,value);else params.delete(key);}onNavigate(`/parameter-admin/sources${params.size?`?${params}`:""}`);};
+  const loadListPage = useEffectEvent((result: {items: SharedDtsiResourceSummary[]; total: number}) => {
+    const lastPage = Math.max(1, Math.ceil(result.total / 20));
+    if (page > lastPage) updateList({resourcePage:lastPage === 1 ? "" : String(lastPage)});
+    else { setRows(result.items); setTotal(result.total); }
+  });
   const [draft, setDraft] = useState<SharedDtsiDraft | null>(null);
   const [detail, setDetail] = useState<SharedDtsiResourceDetail | null>(null);
   const [published, setPublished] = useState<SharedDtsiVersion | null>(null);
@@ -140,7 +146,7 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
   const [saved, setSaved] = useState<string | null>(null);
   const [postSaveChanged,setPostSaveChanged]=useState(false);
   const [leaving, setLeaving] = useState(false);
-  const [discardOpen, setDiscardOpen] = useState(false);
+  const [discard, setDiscard] = useState<{scope: Scope; resource: SharedDtsiResourceDetail; revision: number; draftId?: string; error?: string; stale?: boolean} | null>(null);
   const [reloadOpen, setReloadOpen] = useState(false);
   const [reload, setReload] = useState(0);
   const editor = useRef<WorkbenchDtsEditorHandle>(null);
@@ -277,8 +283,8 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
         }
       } else throw new Error("资源没有可读取的源码。");
       carryLoaded=true;
-    }) : client.list({ q: query, offset: (page - 1) * 20, limit: 20 }).then(result => {
-      if (!cancelled && isCurrent(scope)) { setRows(result.items); setTotal(result.total); }
+    }) : client.list({ q: query, offset: (page - 1) * 20, limit: 20, state:includeRetired ? undefined : "active" }).then(result => {
+      if (!cancelled && isCurrent(scope)) loadListPage(result);
     })).catch(cause => { if (!cancelled && isCurrent(scope)) {setError(message(cause));if(carry){
       resume.current={...carry,preview:false};const index=Math.max(0,carry.savedDraft.members.findIndex(member=>member.id===carry.activeId));
       memberKeys.current=carry.savedDraft.members.map(member=>carry.members.find(old=>old.id===member.id)!.key);
@@ -286,7 +292,7 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
     }} })
       .finally(() => { if (!cancelled && isCurrent(scope)) {if(carryLoaded && resume.current===carry)resume.current=null; setLoading(false); setLoadedScope(scope); } });
     return () => { cancelled = true; };
-  }, [client, selected, selectedVersion, tab, query, page, historyPage,usagePage, reload, scope, isCurrent, projectUsageView]);
+  }, [client, selected, selectedVersion, tab, query, page, historyPage,usagePage, reload, scope, isCurrent, projectUsageView, includeRetired]);
 
   const persist = async (operation: Scope) => {
     if (!client) throw new Error("API 不可用。");
@@ -476,7 +482,7 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
       disabled={pending} onClick={()=>select(index)}>{member.sourceName}</Button>{editable && index!==memberIndex && memberPathError(index)?<span className="shared-dtsi-member-error" id={`shared-member-error-${index}`}>{memberPathError(index)}</span>:null}</li>)}</ul></nav>:null;
   useEffect(() => {
     if (!diagnosticTarget || diagnosticTarget.index !== memberIndex) return;
-    editor.current?.revealLine(diagnosticTarget.line, diagnosticTarget.column);
+    editor.current?.revealLine(diagnosticTarget.line, diagnosticTarget.column, {moveCursor:true});
     editor.current?.focus();
     setDiagnosticTarget(null);
   }, [diagnosticTarget, memberIndex]);
@@ -513,14 +519,50 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
   </>;
 
   if (!client) return <section className="shared-dtsi-page"><h1>共享 DTSI</h1><p role="status">共享 DTSI 需要 API 模式和有效登录。</p></section>;
+  const discardTarget = discard?.scope === scope && canWrite ? discard : null;
+  const discardDialog = discardTarget && <ConfirmDialog open
+    title={discardTarget.resource.currentVersion ? "丢弃共享 DTSI 草稿？" : "删除资源包？"}
+    description={discardTarget.resource.currentVersion ? "仅丢弃尚未发布的修改，已发布版本和历史会保留。" : `将永久删除未发布的资源包「${discardTarget.resource.name}」及其全部源码草稿。此操作无法撤销。`}
+    confirmLabel={discardTarget.resource.currentVersion ? "丢弃草稿" : "删除资源包"}
+    tone="danger" pending={pending} confirmDisabled={discardTarget.stale || conflict} error={discardTarget.error}
+    onCancel={() => {
+      if (scope.pending) return;
+      setDiscard(null);
+      if (!selected && discardTarget.stale) setReload(value => value + 1);
+    }}
+    onConfirm={async () => {
+      if (scope.pending || !isCurrent(scope)) return;
+      const {resource, revision} = discardTarget;
+      scope.pending = true;
+      setPending(true);
+      try {
+        await client.discard(resource.resourceId, revision, {unpublishedOnly:resource.currentVersion ? undefined : true, expectedDraftId:discardTarget.draftId});
+        if (!isCurrent(scope)) return;
+        setDiscard(null);
+        if (selected) {
+          setEditorDirty(false);
+          if (resource.currentVersion) leave(selected, {version:resource.currentVersion.id,tab:"source"});
+          else leave("");
+        } else setReload(value => value + 1);
+      } catch (cause) {
+        if (!isCurrent(scope)) return;
+        const stale = cause instanceof WiseEffApiError && (cause.code === "CONFLICT" || cause.code === "NOT_FOUND");
+        setDiscard({...discardTarget, error:message(cause), stale});
+        if (selected && stale) { setConflict(true); setError(message(cause)); }
+      } finally {
+        scope.pending = false;
+        if (isCurrent(scope)) setPending(false);
+      }
+    }} />;
   const listHeader = <div className="shared-dtsi-list-heading"><h1>共享 DTSI</h1><ViewSwitch variant="toggle-outline" ariaLabel="共享 DTSI 视图" value={projectUsageView?"projects":"resources"}
     onValueChange={value=>{const params=new URLSearchParams(search);if(value==="projects")params.set("view","projects");else for(const key of ["view","referenceResource","referenceVersion","referenceReturn","referenceTargetProject","referenceTargetConfig"])params.delete(key);onNavigate(`/parameter-admin/sources${params.size?`?${params}`:""}`);}}
     items={[{value:"resources",label:"资源包"},{value:"projects",label:"项目使用"}]} /></div>;
   if (!selected && projectUsageView && apiClient) return <SharedDtsiProjectUsages apiClient={apiClient} organizationId={organizationId} currentUserId={currentUserId} canWrite={canWrite} search={search} onNavigate={onNavigate} header={listHeader} />;
   if (!selected) return <div className="shared-dtsi-page"><AdminListPage label="共享 DTSI" headerContent={listHeader}
     headerActions={canWrite ? <Button onClick={() => void navigate("new")}>导入资源</Button> : null}
-    filterBar={<SearchField className="shared-dtsi-list-search" ariaLabel="搜索共享 DTSI" maxLength={160} value={query} onValueChange={value => updateList({resourceQuery:value,resourcePage:""})} placeholder="搜索名称、路径或已验证 compatible 标识" />}
-    emptyState={{ title: query ? "没有匹配的资源" : "尚无共享 DTSI", message: query ? "请调整搜索条件。" : "导入公共源码后，可在这里保存草稿并发布共享版本。" }}
+    filterBar={<><SearchField className="shared-dtsi-list-search" ariaLabel="搜索共享 DTSI" maxLength={160} value={query} onValueChange={value => updateList({resourceQuery:value,resourcePage:""})} placeholder="搜索名称、路径或已验证 compatible 标识" />
+      <label className="inline-flex items-center gap-2"><input type="checkbox" checked={includeRetired} onChange={event => updateList({includeRetired:event.target.checked ? "1" : "",resourcePage:""})} />包含已停用资源</label></>}
+    emptyState={{ title: query ? "没有匹配的资源" : includeRetired ? "尚无共享 DTSI" : "暂无可用资源包", message: includeRetired ? (query ? "请调整搜索条件。" : "导入公共源码后，可在这里保存草稿并发布共享版本。") : "可勾选「包含已停用资源」查看已停用的资源包。" }}
     tableState={busyLoading ? <SectionSkeleton label="正在加载共享 DTSI" /> : error ? <SectionError message={error} onRetry={() => setReload(value => value + 1)} /> : undefined}
     table={{ rows, rowKey: row => row.resourceId, pageSize: 20, page: 1, fluid: true,
       columns: [
@@ -530,15 +572,29 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
           : "文件信息不可用" },
         { key: "state", header: "最新发布版本", render: row => `${row.state==="retired"?"已停用 · ":""}${row.currentVersion ? `v${row.currentVersion.version}${row.draftRevision ? " · 有草稿" : ""}` : "草稿"}` },
         { key: "updatedAt", header: "最后修改", render: row => formatAbsolute(row.updatedAt) },
-        { key: "action", header: "操作", render: row => canWrite && row.state!=="retired" && row.currentVersion ? <Button variant="outline" size="sm" data-reference-resource={row.resourceId} onClick={()=>void referenceToProject(row.resourceId,row.currentVersion!.id)}>引用到项目</Button> : null }
+        { key: "action", header: "操作", render: row => {
+          if (!canWrite) return null;
+          if (!row.currentVersion && row.draftRevision !== null) {
+            const revision = row.draftRevision;
+            return <Button variant="outline" size="sm" onClick={() => setDiscard({scope, resource:row, revision})}>删除资源包</Button>;
+          }
+          const version = row.currentVersion;
+          return version && <div className="shared-dtsi-actions">
+            {row.state !== "retired" && <Button variant="outline" size="sm" data-reference-resource={row.resourceId} onClick={() => void referenceToProject(row.resourceId, version.id)}>引用到项目</Button>}
+            <SharedDtsiLifecycle key={scopeKey} inList client={client} resource={row} canWrite={canWrite} pending={pending}
+              onPending={value => { scope.pending=value; if (isCurrent(scope)) setPending(value); }}
+              onChanged={() => { if (isCurrent(scope)) setReload(value => value + 1); }} />
+          </div>;
+        } }
       ] }} />
+    {discardDialog}
     {!loading && total > 20 ? <nav className="shared-dtsi-pagination" aria-label="共享 DTSI 分页"><Button variant="outline" disabled={page === 1} onClick={() => updateList({resourcePage:page===2?"":String(page-1)})}>上一页</Button>
       <span>{page} / {Math.ceil(total / 20)}</span><Button variant="outline" disabled={page * 20 >= total} onClick={() => updateList({resourcePage:String(page+1)})}>下一页</Button></nav> : null}
   </div>;
 
   const lifecycleControls=client&&detail?<SharedDtsiLifecycle key={scopeKey} client={client} resource={detail} canWrite={canWrite} pending={pending}
     onPending={value=>{scope.pending=value;if(isCurrent(scope))setPending(value);}} onChanged={value=>{if(isCurrent(scope))setDetail(value);}}
-    onDiscard={draft?()=>setDiscardOpen(true):undefined} discardDisabled={conflict} />:null;
+    onDiscard={draft?()=>setDiscard({scope, resource:detail, revision:draft.revision, draftId:draft.id}):undefined} discardDisabled={conflict} />:null;
   if (busyLoading) return <section className="shared-dtsi-page"><SectionSkeleton label={operation==="checking"?"正在检查源码与依赖":"正在加载共享 DTSI"} /></section>;
 
   if (selected === "new" && !sourceReady) return <section className="shared-dtsi-page shared-dtsi-page--editor" aria-label="导入共享 DTSI">
@@ -704,11 +760,6 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
     <ConfirmDialog open={reloadOpen} title="重新载入草稿？" description="本地未保存的修改将被当前服务端草稿替换。"
       confirmLabel="重新载入" cancelLabel="继续编辑" onCancel={() => setReloadOpen(false)}
       onConfirm={() => { setReloadOpen(false); setReload(value => value + 1); }} />
-    <ConfirmDialog open={discardOpen} title="丢弃共享 DTSI 草稿？" description={detail?.currentVersion?"仅丢弃尚未发布的修改，已发布版本和历史会保留。":"这份未发布的资源及源码草稿将被移除。"} confirmLabel="丢弃草稿" tone="danger" pending={pending} confirmDisabled={conflict} error={error}
-      onCancel={() => { if (!pending) setDiscardOpen(false); }} onConfirm={() => { if (!client || !draft || scope.pending) return; scope.pending=true; setPending(true); setError("");
-        void client.discard(draft.resourceId, draft.revision).then(() => { if(!isCurrent(scope))return; setDiscardOpen(false); setEditorDirty(false);
-          if(detail?.currentVersion)leave(selected,{version:detail.currentVersion.id,tab:"source"});else leave(""); })
-          .catch(cause => { if(isCurrent(scope)){setError(message(cause));setConflict(cause instanceof WiseEffApiError && cause.code === "CONFLICT");} })
-          .finally(() => {scope.pending=false;if(isCurrent(scope))setPending(false);}); }} />
+    {discardDialog}
   </section>;
 }

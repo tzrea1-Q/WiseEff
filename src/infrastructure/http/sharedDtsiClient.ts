@@ -10,7 +10,7 @@ export function createSharedDtsiClient(api: ApiClient) {
       const result = await api.post<{item:unknown}>(`${base}/import-preview`, {archive});
       return sharedDtsiImportPreviewSchema.parse(result.item);
     },
-    async list(input: { q?: string; offset?: number; limit?: number; eligible?: "1"; exclude?: string } = {}) {
+    async list(input: { q?: string; offset?: number; limit?: number; state?: SharedDtsiLifecycleInput["state"]; eligible?: "1"; exclude?: string } = {}) {
       const query = new URLSearchParams({includeMemberCount:"1"});
       for (const [key, value] of Object.entries(input)) if (value !== undefined) query.set(key, String(value));
       return sharedDtsiListSchema.parse(await api.get(`${base}?${query}`));
@@ -31,8 +31,8 @@ export function createSharedDtsiClient(api: ApiClient) {
       const result = await api.put<{ item: unknown }>(`${resource(id)}/draft`, input);
       return sharedDtsiDraftSchema.parse(result.item);
     },
-    async discard(id: string, expectedRevision: number) {
-      await api.delete(`${resource(id)}/draft`, { expectedRevision });
+    async discard(id: string, expectedRevision: number, options?: { unpublishedOnly?: true; expectedDraftId?: string }) {
+      await api.delete(`${resource(id)}/draft`, { expectedRevision, ...options });
     },
     async detail(id: string) {
       const result=await api.get<{item:unknown}>(`${resource(id)}/detail`);

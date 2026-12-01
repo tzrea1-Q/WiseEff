@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { ApiError } from "../../shared/http/errors";
 import { lexDts, offsetToLineColumn, parseDts, parseDtsValue, type DtsNodeCst } from "../dts";
+import { DtsParseError } from "../dts/parser";
 import { expandDtsIncludes, resolveIncludeTarget } from "../dts/configSetResolver";
 import { dtsReferencePath } from "../../../src/domain/dts/reference";
 import { parseCanonicalCompatibleSelector } from "../parameter-catalog-contract";
@@ -157,10 +158,10 @@ export async function sharedDtsiPublicationSource(draft: SharedDtsiDraft) {
       }
     } catch(error) {
       if(error instanceof ApiError)throw error;
+      if(error instanceof DtsParseError)fail(error.offset,error.diagnostic);
       const message=error instanceof Error?error.message:"设备树语法无效。";
-      const offset=/(?:offset|at) (\d+)$/u.exec(message)?.[1];
-      fail(offset === undefined ? undefined : Number(offset),
-        /^Expected property value at \d+$/u.test(message) ? "属性赋值缺少值。" : message);
+      const offset=/offset (\d+)$/u.exec(message)?.[1];
+      fail(offset === undefined ? undefined : Number(offset),message);
     }
   }
   if(!declarations)reject(roots[0]?.sourceName??draft.members[0]!.sourceName,undefined,"源码中没有可发布的设备树声明。");

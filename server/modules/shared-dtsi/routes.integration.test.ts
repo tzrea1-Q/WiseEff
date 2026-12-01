@@ -122,6 +122,8 @@ describe("shared DTSI draft HTTP workflow (PostgreSQL API login)", () => {
     expect(sharedDtsiListSchema.parse((await publicationCall<unknown>("?q=CountTarget")).body).total).toBe(3);
     expect((await publicationCall(`/${single.resourceId}/lifecycle`, "POST", { state: "retired", expectedLifecycleRevision: 1, idempotencyKey: "count-retire" })).status).toBe(200);
     expect(sharedDtsiListSchema.parse((await publicationCall<unknown>("?q=CountTarget%20single")).body).items[0]).toMatchObject({ state: "retired", memberCount: 1 });
+    expect((await publicationCall("?q=CountTarget%20single&state=active")).body).toMatchObject({items:[],total:0});
+    expect((await publicationCall("?q=CountTarget%20single&state=retired")).body).toMatchObject({items:[{resourceId:single.resourceId}],total:1});
     expect((await call(`/${single.resourceId}/draft`, "DELETE", { expectedRevision: 1 })).status).toBe(200);
     expect((await call(`/${versioned.resourceId}/draft`, "DELETE", { expectedRevision: 2 })).status).toBe(200);
     const afterDiscard = sharedDtsiListSchema.parse((await publicationCall<unknown>("?q=CountTarget")).body);
@@ -911,10 +913,14 @@ describe("shared DTSI draft HTTP workflow (PostgreSQL API login)", () => {
     expect(newDraft.status,newDraft.bodyText).toBe(201);
     expect(newDraft.body.item.id).not.toBe(draft.id);
     expect(newDraft.body.item.members[0]!.id).toBe(draft.members[0]!.id);
+    // A delete confirmed from the old list must not discard the new draft, also at revision 1.
+    expect((await call(`/${draft.resourceId}/draft`,"DELETE",{expectedRevision:1,unpublishedOnly:true})).status).toBe(409);
+    expect((await call(`/${draft.resourceId}/draft`,"DELETE",{expectedRevision:1,expectedDraftId:draft.id})).status).toBe(409);
+    expect((await call(`/${draft.resourceId}`)).body.item.id).toBe(newDraft.body.item.id);
     const changed=await call(`/${draft.resourceId}/draft`,"PUT",{name:"Renamed draft",sourceName:"inc/renamed.dtsi",content:source.replace("disabled","okay"),changeDescription:"修改后续草稿",expectedRevision:1});
     expect(changed.status).toBe(200);
     expect(changed.body.item.members[0]!.id).toBe(draft.members[0]!.id);
-    expect((await call(`/${draft.resourceId}/draft`,"DELETE",{expectedRevision:2})).status).toBe(200);
+    expect((await call(`/${draft.resourceId}/draft`,"DELETE",{expectedRevision:2,expectedDraftId:newDraft.body.item.id})).status).toBe(200);
     expect((await publicationCall<{item:{name:string}}>(`/${draft.resourceId}/detail`)).body.item.name).toBe("Retained history");
     expect((await publicationCall<Version>(`/${draft.resourceId}/versions/${published.body.item.id}`)).body).toEqual(published.body);
     await expect(api.query("update public.shared_dtsi_revisions set name='changed' where id=$1",[published.body.item.id])).rejects.toThrow();

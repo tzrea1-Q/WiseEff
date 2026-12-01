@@ -189,6 +189,19 @@
             }
           },
           {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "description": "Filter resources by lifecycle state before pagination.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "retired"
+              ]
+            }
+          },
+          {
             "name": "exclude",
             "in": "query",
             "required": false,
@@ -32048,6 +32061,15 @@
         "properties": {
           "expectedRevision": {
             "type": "number"
+          },
+          "expectedDraftId": {
+            "type": "string"
+          },
+          "unpublishedOnly": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
           }
         },
         "required": [

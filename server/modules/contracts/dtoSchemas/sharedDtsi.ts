@@ -26,7 +26,11 @@ export const sharedDtsiDraftInputSchema = z.object({
 }).strict();
 export const sharedDtsiDraftUpdateSchema = sharedDtsiDraftInputSchema.extend({ expectedRevision: z.number().int().positive() }).strict();
 export const sharedDtsiArchiveInputSchema = sharedDtsiDraftInputSchema.pick({archive:true}).required();
-export const sharedDtsiDraftDiscardSchema = z.object({ expectedRevision: z.number().int().positive() }).strict();
+export const sharedDtsiDraftDiscardSchema = z.object({
+  expectedRevision: z.number().int().positive(),
+  expectedDraftId: id.optional(),
+  unpublishedOnly: z.literal(true).optional(),
+}).strict();
 export const sharedDtsiProjectImportSchema = z.object({ name: z.string().trim().min(1).max(160),
   configRevisionId: z.string().min(1).max(200), fileId: z.string().min(1).max(200), fileVersionId: z.string().min(1).max(200) }).strict();
 const sourceEvidence = z.object({ digest: z.string().regex(/^sha256:[a-f0-9]{64}$/u) }).strict();
@@ -162,6 +166,7 @@ export const sharedDtsiSchemaRegistry = {
   "sharedDtsi.list": { summary: "List Organization shared DTSI resources", tags, responseBody: "SharedDtsiListResponse",
     requestParameters: [{ name: "q", in: "query" as const }, { name: "offset", in: "query" as const }, { name: "limit", in: "query" as const },
       { name: "eligible", in: "query" as const, description: "Set to 1 to return only active resources with published versions before pagination.", schema: {type:"string" as const,enum:["1"]} },
+      { name: "state", in: "query" as const, description: "Filter resources by lifecycle state before pagination.", schema: {type:"string" as const,enum:["active","retired"]} },
       { name: "exclude", in: "query" as const, description: "Comma-separated resource UUIDs to exclude before pagination, up to 33.", schema: {type:"string" as const} },
       { name: "includeMemberCount", in: "query" as const, description: "Set to 1 to include the source member count and its published or draft scope.", schema: {type:"string" as const,enum:["1"]} }] },
   "sharedDtsi.create": { summary: "Create a shared DTSI resource draft", tags, requestBody: "SharedDtsiDraftRequest", responseBody: "SharedDtsiDraftResponse", successStatus: 201 as const },

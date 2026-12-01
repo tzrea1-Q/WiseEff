@@ -14,7 +14,7 @@ test("retires and restores a shared resource through keyboard confirmation with 
   page.on("response",response=>{if(response.status()>=500)failures.push(`${new URL(response.url()).pathname} ${response.status()}`);});
   await page.setViewportSize({width:1440,height:900});
   await signInCatalogActor(page,"org-admin","/parameter-admin/sources");await dismissXiaozeHint(page);
-  await expect(page.getByText("尚无共享 DTSI",{exact:true})).toBeVisible();await catalogScreenshot(page,testInfo,"shared-list-empty-1440");
+  await expect(page.getByText("暂无可用资源包",{exact:true})).toBeVisible();await catalogScreenshot(page,testInfo,"shared-list-empty-1440");
   const name="共享资源生命周期 · 长路径与固定历史";
   const created=await catalogJson(page.request,"POST","/api/v2/shared-dtsi",{data:{name,sourceName:"platform/long-source-path/lifecycle-common.dtsi",content:'/ { lifecycle: lifecycle { compatible = "test,lifecycle"; status = "okay"; }; };',changeDescription:"Lifecycle browser evidence"}});
   expect(created.status).toBe(201);const resourceId=(created.body as {item:{resourceId:string}}).item.resourceId;
@@ -61,15 +61,34 @@ test("retires and restores a shared resource through keyboard confirmation with 
   await dialog.getByRole("button",{name:"恢复资源",exact:true}).focus();await page.keyboard.press("Enter");
   await expect(page.getByText("资源已恢复，可再次建立新引用。",{exact:true})).toBeVisible();
   await expect(page.getByRole("button",{name:"创建新版本",exact:true})).toBeVisible();
-  await page.getByRole("button",{name:"资源更多操作",exact:true}).click();await page.getByRole("menuitem",{name:"停用资源",exact:true}).click();
+  await page.setViewportSize({width:1440,height:900});
+  await page.getByRole("button",{name:"返回资源列表",exact:true}).click();
+  const row=page.getByRole("row").filter({has:page.getByRole("button",{name,exact:true})});
+  const includeRetired=page.getByRole("checkbox",{name:"包含已停用资源",exact:true});
+  await expect(includeRetired).not.toBeChecked();
+  await expect(row.getByRole("button",{name:"删除资源包",exact:true})).toHaveCount(0);
+  await row.getByRole("button",{name:"停用资源",exact:true}).press("Enter");
   await page.getByRole("dialog",{name:"停用资源？",exact:true}).getByRole("button",{name:"停用资源",exact:true}).click();
+  await expect(row).toHaveCount(0);
+  await includeRetired.check();
+  await expect(row.getByRole("button",{name:"恢复资源",exact:true})).toBeVisible();
+  await catalogScreenshot(page,testInfo,"shared-dtsi-list-retired-1440");
+  await row.getByRole("button",{name,exact:true}).click();
   await expect(page.getByText(/^资源已停用/)).toBeVisible();
   expect((await catalogJson(page.request,"GET",`/api/v2/shared-dtsi/${resourceId}/versions/${versionId}`)).body).toEqual(published.body);
+  await page.setViewportSize({width:1280,height:800});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
   await catalogScreenshot(page,testInfo,"shared-lifecycle-retired-1280");
+  await page.getByRole("button",{name:"返回资源列表",exact:true}).click();
+  await includeRetired.check();
+  await row.getByRole("button",{name:"恢复资源",exact:true}).press("Enter");
+  await page.getByRole("dialog",{name:"恢复资源？",exact:true}).getByRole("button",{name:"恢复资源",exact:true}).press("Enter");
+  await expect(row.getByRole("button",{name:"停用资源",exact:true})).toBeVisible();
+  await includeRetired.uncheck();
+  await expect(row).toBeVisible();
   const db=createPostgresDatabase(catalogAcceptanceRuntime.runtime.databaseUrl);
   try{expect((await db.query<{action:string;metadata:{lifecycleRevision:number}}>("select action,metadata from public.audit_events where kind='shared-dtsi-lifecycle' and target_id=$1 order by created_at,id",[resourceId])).rows)
-    .toEqual(["retire","restore","retire","restore","retire"].map((action,index)=>expect.objectContaining({action,metadata:expect.objectContaining({lifecycleRevision:index+2})})));}
+    .toEqual(["retire","restore","retire","restore","retire","restore"].map((action,index)=>expect.objectContaining({action,metadata:expect.objectContaining({lifecycleRevision:index+2})})));}
   finally{await db.close();}
   await signInCatalogActor(page,"user",`/parameter-admin/sources?resource=${resourceId}`);await dismissXiaozeHint(page);
   await expect(page.getByLabel("已发布 DTSI 源码",{exact:true})).toHaveAttribute("aria-readonly","true");

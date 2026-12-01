@@ -24,7 +24,7 @@ export type WorkbenchDtsEditorHandle = {
   getSnapshot(): WorkbenchDtsEditorSnapshot | null;
   flush(): WorkbenchDtsEditorSnapshot | null;
   focus(): void;
-  revealLine(line: number, column?: number): void;
+  revealLine(line: number, column?: number, options?: {moveCursor?: boolean}): void;
   openSearch(): void;
 };
 export type WorkbenchDtsEditorProps = {
@@ -181,11 +181,12 @@ export const WorkbenchDtsEditor = forwardRef<WorkbenchDtsEditorHandle, Workbench
     editor.dispatch({ effects });
   }, []);
 
-  const revealLine = useCallback((line: number, column = 1) => {
+  const revealLine = useCallback((line: number, column = 1, options?: {moveCursor?: boolean}) => {
     const editor = view.current;
     if (!editor) return;
     const pos = linePosition(editor.state.doc, line, column);
     revealRange(pos, editor.state.doc.lineAt(pos).to);
+    if (options?.moveCursor) editor.dispatch({selection:{anchor:pos}});
   }, [revealRange]);
 
   const runtimeExtensions = useCallback((): Extension => [

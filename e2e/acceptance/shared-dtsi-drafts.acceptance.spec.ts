@@ -1,5 +1,6 @@
 import "./helpers/loadAcceptanceEnvironment";
 import { expect } from "playwright/test";
+import JSZip from "jszip";
 import { test, catalogAppUrl } from "./helpers/catalogFixtureRuntime";
 import { catalogJson, catalogScreenshot, dismissXiaozeHint, signInCatalogActor } from "./helpers/catalogBrowser";
 
@@ -50,7 +51,7 @@ test("preserves multifile edits after a real revision conflict and rejects a rea
   }finally{await reader.close();}
 });
 
-test("imports and edits a shared DTSI draft, keeps stale input, and discards with the keyboard", async ({ page, catalogAcceptanceRuntime }, testInfo) => {
+test("imports and edits a shared DTSI draft, keeps stale input, and deletes the unpublished package with the keyboard", async ({ page, catalogAcceptanceRuntime }, testInfo) => {
   void catalogAcceptanceRuntime;
   await page.setViewportSize({ width: 1440, height: 900 });
   await signInCatalogActor(page, "org-admin", "/parameter-admin/sources");
@@ -82,10 +83,71 @@ test("imports and edits a shared DTSI draft, keeps stale input, and discards wit
   const leave = page.getByRole("dialog", { name: "重新载入草稿？" });
   await leave.getByRole("button", { name: "重新载入", exact: true }).click();
   await expect(page.getByLabel("资源名称")).toHaveValue("Concurrent administrator draft");
-  await page.getByRole("button", { name: "资源更多操作", exact: true }).click();await page.getByRole("menuitem", { name: "丢弃草稿", exact: true }).click();
-  const discard = page.getByRole("dialog", { name: "丢弃共享 DTSI 草稿？" });
-  await discard.getByRole("button", { name: "丢弃草稿", exact: true }).focus();
+  await page.getByRole("button", { name: "资源更多操作", exact: true }).click();
+  await page.getByRole("menuitem", { name: "删除资源包", exact: true }).click();
+  const discard = page.getByRole("dialog", { name: "删除资源包？", exact: true });
+  await discard.getByRole("button", { name: "删除资源包", exact: true }).focus();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { name: "共享 DTSI", exact: true })).toBeVisible();
   expect((await catalogJson(page.request, "GET", `/api/v2/shared-dtsi/${resourceId}`)).status).toBe(404);
+});
+
+test("locates a property syntax error in an included DTSI and deletes the imported package from the list", async ({ page, catalogAcceptanceRuntime }, testInfo) => {
+  void catalogAcceptanceRuntime;
+  const failures: string[] = [];
+  page.on("pageerror", error => failures.push(error.message));
+  page.on("response", response => {
+    if (response.status() >= 500) failures.push(`${response.status()} ${new URL(response.url()).pathname}`);
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await signInCatalogActor(page, "org-admin", "/parameter-admin/sources");
+  await dismissXiaozeHint(page);
+  await page.getByRole("button", { name: "导入资源", exact: true }).click();
+  const archive = new JSZip();
+  archive.file("board.dts", '/dts-v1/;\n/include/ "parts/device.dtsi"\n');
+  archive.file("parts/device.dtsi", "/ {\n  device {\n    = <1>;\n  };\n};\n");
+  await page.locator('input[type="file"]').first().setInputFiles({
+    name: "device-package.zip", mimeType: "application/zip", buffer: await archive.generateAsync({ type: "nodebuffer" }),
+  });
+  const name = `DTSI 语法定位 ${Date.now()}`;
+  await page.getByLabel("资源名称", { exact: true }).fill(name);
+  await page.getByRole("button", { name: "准备发布", exact: true }).click();
+  await page.getByLabel("版本说明", { exact: true }).fill("检查被包含文件的属性语法");
+  const checked = page.waitForResponse(response => response.request().method() === "POST" && new URL(response.url()).pathname.endsWith("/publication-preview"));
+  await page.getByRole("button", { name: "检查并预览", exact: true }).click();
+  expect((await checked).status()).toBe(400);
+  const location = page.getByRole("alert").getByRole("button", { name: "定位源码：parts/device.dtsi:3:5", exact: true });
+  await expect(location).toBeVisible();
+  await expect(page.getByLabel("文件路径", { exact: true })).toHaveValue("board.dts");
+  await location.press("Enter");
+  await expect(page.getByLabel("文件路径", { exact: true })).toHaveValue("parts/device.dtsi");
+  const editor = page.getByLabel("DTSI 源码", { exact: true });
+  await expect(editor).toBeFocused();
+  await expect.poll(() => editor.evaluate(element => {
+    const selection = window.getSelection();
+    const line = selection?.focusNode?.parentElement?.closest(".cm-line");
+    if (!line || !element.contains(line) || !selection?.focusNode) return null;
+    const beforeCaret = document.createRange();
+    beforeCaret.selectNodeContents(line);
+    beforeCaret.setEnd(selection.focusNode, selection.focusOffset);
+    return { line: line.textContent, offset: beforeCaret.toString().length };
+  })).toEqual({ line: "    = <1>;", offset: 4 });
+  await catalogScreenshot(page, testInfo, "shared-dtsi-property-name-location-1440");
+
+  const resourceId = new URL(page.url()).searchParams.get("resource")!;
+  await page.getByRole("button", { name: "返回资源列表", exact: true }).click();
+  const row = page.getByRole("row").filter({ has: page.getByRole("button", { name, exact: true }) });
+  const remove = row.getByRole("button", { name: "删除资源包", exact: true });
+  await remove.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "删除资源包？", exact: true });
+  await expect(dialog).toContainText(name);
+  await catalogScreenshot(page, testInfo, "shared-dtsi-package-delete-confirm-1440");
+  await dialog.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  expect((await catalogJson(page.request, "GET", `/api/v2/shared-dtsi/${resourceId}`)).status).toBe(200);
+  await remove.press("Enter");
+  await dialog.getByRole("button", { name: "删除资源包", exact: true }).press("Enter");
+  await expect(row).toHaveCount(0);
+  expect((await catalogJson(page.request, "GET", `/api/v2/shared-dtsi/${resourceId}`)).status).toBe(404);
+  expect(failures).toEqual([]);
 });
