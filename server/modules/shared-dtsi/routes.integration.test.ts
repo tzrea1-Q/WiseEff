@@ -545,16 +545,23 @@ describe("shared DTSI draft HTTP workflow (PostgreSQL API login)", () => {
     expect(preview.status,preview.bodyText).toBe(201);
     const released=await publicationCall<{item:{id:string;members:{id:string}[]}}>(`/${dependency.resourceId}/publications`,"POST",{previewId:preview.body.item.id,idempotencyKey:"diagnostic-dependency"});
     expect(released.status,released.bodyText).toBe(201);
-    const consumer=(await call("","POST",{name:"Located consumer",sourceName:"consumer.dtsi",content:"/ { same: own {}; };",changeDescription:"Test conflict",
-      dependencies:[{resourceId:dependency.resourceId,versionId:released.body.item.id,mountPath:"vendor"}]})).body.item;
-    const result=await publicationCall<{error:{details:{diagnostics:{sourceName:string;line:number;source:{resourceId:string;versionId:string;memberId:string}}[]}}}>(`/${consumer.resourceId}/publication-preview`,"POST",{expectedRevision:1});
+    const dependencies=[{resourceId:dependency.resourceId,versionId:released.body.item.id,mountPath:"vendor"}];
+    const consumer=(await call("","POST",{name:"Located consumer",sourceName:"consumer.dtsi",content:"/ { same: own {}; };",
+      changeDescription:"Reuse the label from a pinned dependency",dependencies})).body.item;
+    const accepted=await publicationCall(`/${consumer.resourceId}/publication-preview`,"POST",{expectedRevision:1});
+    expect(accepted.status,accepted.bodyText).toBe(201);
+    const saved=await call(`/${consumer.resourceId}/draft`,"PUT",{name:consumer.name,expectedRevision:1,dependencies,
+      changeDescription:"Include the same labelled declaration twice",members:consumer.members.map(member=>({...member,
+        content:'/include/ "vendor/shared.dtsi"\n/include/ "vendor/shared.dtsi"\n'}))});
+    expect(saved.status,saved.bodyText).toBe(200);
+    const result=await publicationCall<{error:{details:{diagnostics:{sourceName:string;line:number;source:{resourceId:string;versionId:string;memberId:string}}[]}}}>(`/${consumer.resourceId}/publication-preview`,"POST",{expectedRevision:2});
     expect(result.status,result.bodyText).toBe(400);
     expect(result.body.error.details.diagnostics).toEqual([expect.objectContaining({sourceName:"vendor/shared.dtsi",line:1,
       source:{resourceId:dependency.resourceId,versionId:released.body.item.id,memberId:released.body.item.members[0]!.id}})]);
     await db.query("insert into public.users(id,organization_id,name,title,is_active) values ('other-diagnostic-admin','org-other-dtsi','Other admin','Admin',true)");
     await db.query("insert into public.user_role_bindings(id,user_id,organization_id,role_id) values ('other-diagnostic-role','other-diagnostic-admin','org-other-dtsi','admin')");
     const other=makeTestAuthContext({organizationId:"org-other-dtsi",userId:"other-diagnostic-admin"});
-    const denied=await publicationCall(`/${consumer.resourceId}/publication-preview`,"POST",{expectedRevision:1},other);
+    const denied=await publicationCall(`/${consumer.resourceId}/publication-preview`,"POST",{expectedRevision:2},other);
     expect(denied.status).toBe(404);
     expect(denied.bodyText).not.toContain(dependency.resourceId);
   });
