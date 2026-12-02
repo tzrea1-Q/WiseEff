@@ -48,14 +48,39 @@ it.each(["loose members", "included members"])("accepts repeated labels on the s
   expect(members).toMatchObject(draft.members);
 });
 
-it("locates a real conflict in the included file and identifies both node paths", async () => {
+it.each(["separate roots", "/include/", "#include"])("keeps both board-specific I2C declarations for %s", async mode => {
+  const files: Record<string, string> = {
+    "huawei_nfc.dtsi": '/ { amba { i2c1: i2c@FDF0A000 { pn547_nfc: nfc@28 { status = "disabled"; }; }; }; };',
+    "huawei_usbpd.dtsi": '/ { amba { i2c1: i2c@FFD72000 { fusb30x_i2c1@22 { compatible = "fairchild,fusb302"; reg = <0x22>; status = "disabled"; }; }; }; };',
+  };
+  if (mode !== "separate roots") files["overlay.dts"] = `${mode} "huawei_nfc.dtsi"\n${mode} "huawei_usbpd.dtsi"`;
+  const draft = draftWithFiles(files);
+  const result = await sharedDtsiPublicationSource(draft);
+  expect(result.members).toMatchObject(draft.members);
+  expect(result.ambiguousLabels).toEqual(new Set(["i2c1"]));
+  expect(result.manifest.compatibleSelectors).toEqual(["fairchild,fusb302"]);
+});
+
+it.each([0, 1])("uses only the I2C binding selected by the board macro NFC=%i", async nfc => {
   const draft = draftWithFiles({
-    "board.dts": '/dts-v1/;\n/include/ "first.dtsi"\n/include/ "second.dtsi"',
-    "first.dtsi": "/ { spmi: spmi { pmic: pmic@0 {}; }; };",
-    "second.dtsi": "/ { spmi: spmi {\n  pmic: pmic@1 {};\n}; };",
+    "overlay.dts": '#if NFC\n#include "nfc.dtsi"\n#else\n#include "usbpd.dtsi"\n#endif\n&i2c1 { status = "okay"; };',
+    "nfc.dtsi": '/ { amba { i2c1: i2c@FDF0A000 { compatible = "test,nfc"; }; }; };',
+    "usbpd.dtsi": '/ { amba { i2c1: i2c@FFD72000 { compatible = "test,usbpd"; }; }; };',
+  });
+  draft.buildInputs = { includeSearchPaths: [], defines: { NFC: String(nfc) } };
+  const result = await sharedDtsiPublicationSource(draft);
+  expect(result.ambiguousLabels.size).toBe(0);
+  expect(result.manifest.externalReferences).toEqual([]);
+  expect(result.manifest.compatibleSelectors).toEqual([nfc ? "test,nfc" : "test,usbpd"]);
+});
+
+it("locates a same-file conflict in the included file and identifies both node paths", async () => {
+  const draft = draftWithFiles({
+    "board.dts": '/dts-v1/;\n/include/ "pmic.dtsi"',
+    "pmic.dtsi": "/ { spmi: spmi { pmic: pmic@0 {};\n  pmic: pmic@1 {};\n}; };",
   });
   await expect(sharedDtsiPublicationSource(draft)).rejects.toMatchObject({
-    details: { diagnostics: [{ sourceName: "second.dtsi", line: 2, column: 3,
+    details: { diagnostics: [{ sourceName: "pmic.dtsi", line: 2, column: 3,
       message: expect.stringMatching(/pmic.*\/spmi\/pmic@0.*\/spmi\/pmic@1/u) }] },
   });
 });

@@ -75,7 +75,8 @@ export async function sharedDtsiPublicationSource(draft: SharedDtsiDraft) {
     depths.set(sourceName,depth);return depth;
   };
   for (const member of draft.members) visitGraph(member.sourceName,[member.sourceName]);
-  const labelBindings = new Map<string, { path: string | null; block: number }>();
+  const labelPaths = new Map<string, string | null>();
+  const ambiguousLabels = new Set<string>();
   const references=new Set<string>(),paths=new Set<string>();
   const roots=draft.members.filter(member=>/\.dtsi?$/u.test(member.sourceName) && !included.has(member.sourceName));
   let preprocessing: Awaited<ReturnType<typeof prepareDtsSources>>;
@@ -91,6 +92,7 @@ export async function sharedDtsiPublicationSource(draft: SharedDtsiDraft) {
   const compatibleSelectors=new Set<string>();
   const hasSharedIncludes = graph.length > included.size;
   for (const root of roots) {
+    const bindingsByFile = new Map<string, Map<string, { path: string | null; block: number }>>();
     const labelledOrigins = new Set<string>();
     let expanded:{text:string;diagnostics:ReturnType<typeof expandDtsIncludes>["diagnostics"];originAt:(offset:number)=>{fileName:string;offset:number}|undefined};
     try {
@@ -119,26 +121,34 @@ export async function sharedDtsiPublicationSource(draft: SharedDtsiDraft) {
         const path=node.refTarget?dtsReferencePath(node.refTarget):node.isOverlayRoot?"/":parentPath===null?null
           :`${parentPath==="/"?"":parentPath}/${node.name}${node.unitAddress!==undefined?`@${node.unitAddress}`:""}`;
         if(path!==null && !node.refTarget)paths.add(path);
-        // One entry may reopen a node in different fragments, but must not replay the same labelled source.
-        if (hasSharedIncludes && node.labels.length) {
+        if (node.labels.length) {
           const origin = expanded.originAt(node.span.start);
-          if (origin) {
+          if (hasSharedIncludes && origin) {
             const key = JSON.stringify([origin.fileName, origin.offset]);
             if (labelledOrigins.has(key))
               reject(origin.fileName, origin.offset, `节点标签 ${node.labels[0]} 所在声明在同一入口被重复包含。`);
             labelledOrigins.add(key);
           }
-        }
-        for (const label of node.labels) {
-          const previous = labelBindings.get(label);
-          if (previous) {
-            if (path !== null && previous.path !== null && previous.path !== path)
-              fail(node.span.start, `节点标签 ${label} 重复，分别指向 ${previous.path} 和 ${path}。`);
-            // Separate top-level blocks can reopen a known path. Siblings in one block cannot.
-            if (path === null || previous.path === null || previous.block === declarations)
-              fail(node.span.start, `节点标签 ${label} 重复。`);
+          const sourceName = origin?.fileName ?? root.sourceName;
+          let bindings = bindingsByFile.get(sourceName);
+          if (!bindings) {
+            bindings = new Map();
+            bindingsByFile.set(sourceName, bindings);
           }
-          labelBindings.set(label, { path, block: declarations });
+          for (const label of node.labels) {
+            const previous = bindings.get(label);
+            if (previous) {
+              if (path !== null && previous.path !== null && previous.path !== path)
+                fail(node.span.start, `节点标签 ${label} 重复，分别指向 ${previous.path} 和 ${path}。`);
+              // Separate top-level blocks can reopen a known path. Siblings in one block cannot.
+              if (path === null || previous.path === null || previous.block === declarations)
+                fail(node.span.start, `节点标签 ${label} 重复。`);
+            }
+            bindings.set(label, { path, block: declarations });
+            // A shared resource can contain alternatives for the same board-level label.
+            if (labelPaths.has(label) && (path === null || labelPaths.get(label) !== path)) ambiguousLabels.add(label);
+            labelPaths.set(label, path);
+          }
         }
         for (const child of node.children) {
           if (child.kind==="node")visit(child,path);
@@ -168,6 +178,6 @@ export async function sharedDtsiPublicationSource(draft: SharedDtsiDraft) {
   const members=draft.members.map(member=>({...member,checksum:`sha256:${createHash("sha256").update(member.content).digest("hex")}`,sizeBytes:Buffer.byteLength(member.content)}));
   const manifest:SharedDtsiManifest={schemaVersion:"shared-dtsi/v1",...(draft.sourceEvidence ? {sourceEvidence:draft.sourceEvidence}:{}),members:members.map(({content:_,...member})=>({...member,role:/\.dtsi?$/u.test(member.sourceName)?"include":"header"})),
     compatibleSelectors:[...compatibleSelectors].sort(),includeGraph:graph,buildInputs:{includeSearchPaths, ...(preprocessing?.receipt.defines ? { defines: preprocessing.receipt.defines } : {}), ...(preprocessing ? { preprocessing: preprocessing.receipt } : {})},externalReferences:[...references].filter(reference=>reference.startsWith("&{")
-      ?!paths.has(dtsReferencePath(reference.slice(1))!):!labelBindings.has(reference)).sort()};
-  return {members,manifest,preprocessing,digest:`sha256:${createHash("sha256").update(JSON.stringify({name:draft.name,manifest,changeDescription:draft.changeDescription})).digest("hex")}`};
+      ?!paths.has(dtsReferencePath(reference.slice(1))!):!labelPaths.has(reference)).sort()};
+  return {members,manifest,preprocessing,ambiguousLabels,digest:`sha256:${createHash("sha256").update(JSON.stringify({name:draft.name,manifest,changeDescription:draft.changeDescription})).digest("hex")}`};
 }

@@ -35,6 +35,8 @@ export type DtsConfigSetInput = {
   preparedSources?: PreparedDtsSources;
   /** Library inspection only: exact frozen external requirements, never project context. */
   libraryExternalReferences?: ReadonlySet<string>;
+  /** Shared-source inspection cannot bind a reference to one of several candidate nodes. */
+  libraryAmbiguousLabels?: ReadonlySet<string>;
 };
 
 export type DtsResolutionDiagnosticCode =
@@ -153,6 +155,7 @@ interface Builder {
 
 interface WalkContext {
   libraryExternalReferences?: ReadonlySet<string>;
+  libraryAmbiguousLabels?: ReadonlySet<string>;
   fileForOffset: (offset: number) => string;
   originForSpan: (span: { start: number; end: number }) => DtsSourceChainEntry["origin"];
   visitEntry: () => void;
@@ -349,6 +352,10 @@ function ensureNode(ctx: WalkContext, locator: string, name: string, unitAddress
 }
 
 function registerLabel(ctx: WalkContext, label: string, node: MutableNode, fileName: string): void {
+  if (ctx.libraryAmbiguousLabels?.has(label)) {
+    node.labels.add(label);
+    return;
+  }
   const existing = ctx.byLabel.get(label);
   if (existing && existing !== node) {
     ctx.diagnostics.push({
@@ -462,6 +469,7 @@ function walkNode(ctx: WalkContext, cst: DtsNodeCst, parentLocator: string): voi
       return;
     }
     if (!target) {
+      const ambiguous = ctx.libraryAmbiguousLabels?.has(cst.refTarget);
       // Self-anchoring overlay: the referenced label is not defined anywhere in the
       // uploaded file set. Dropping the fragment would silently lose its business
       // parameters, and failing the whole ingest would leave the project unusable.
@@ -474,9 +482,12 @@ function walkNode(ctx: WalkContext, cst: DtsNodeCst, parentLocator: string): voi
         severity: "warning",
         fileName,
         offset,
-        message: `Overlay target "&${cst.refTarget}" is not defined in the uploaded file set; its properties are attached to a synthetic anchor node so parameters stay manageable (full-tree resolution unavailable until the definition is provided)`,
+        message: ambiguous
+          ? `Overlay target "&${cst.refTarget}" has multiple declarations in the shared resource; the target remains unresolved`
+          : `Overlay target "&${cst.refTarget}" is not defined in the uploaded file set; its properties are attached to a synthetic anchor node so parameters stay manageable (full-tree resolution unavailable until the definition is provided)`,
       });
-      node = ensureNode(ctx, cst.refTarget, cst.refTarget, undefined, fileName,true);
+      const anchor = ambiguous ? `&${cst.refTarget}` : cst.refTarget;
+      node = ensureNode(ctx, anchor, cst.refTarget, undefined, fileName,true);
       if(path===null)registerLabel(ctx, cst.refTarget, node, fileName);
     } else {
       node = target;
@@ -535,6 +546,7 @@ function ingestDocument(
 
   const ctx: WalkContext = {
     libraryExternalReferences:input.libraryExternalReferences,
+    libraryAmbiguousLabels:input.libraryAmbiguousLabels,
     fileForOffset: (offset) => preprocessing
       ? preprocessing.documents.get(fileName)!.originForSpan({ start: offset, end: offset })?.sourceName ?? fileName
       : resolveSegment(builder.segments, offset),
