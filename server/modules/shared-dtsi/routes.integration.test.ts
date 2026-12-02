@@ -419,6 +419,42 @@ describe("shared DTSI draft HTTP workflow (PostgreSQL API login)", () => {
     expect(ambiguous.body.item.requestedChange).toMatchObject({kind:"source-recognition",sourceEvidence:{nodeLocator:"/unit@1",candidate:{status:"ambiguous"}}});
   });
 
+  it("publishes repeated i2c6 siblings and recognizes all three USB-PD devices on the same bus", async () => {
+    const sourceName = "huawei_usbpd.dtsi";
+    const content = `amba {
+  i2c6: i2c@FFD6A000 {
+    fusb30x@22 { compatible = "fairchild,fusb302"; reg = <0x22>; status = "disabled"; };
+    superswitch_fusb3601_i2c1@25 { compatible = "fairchild,fusb3601"; reg = <0x25>; status = "disabled"; };
+  };
+  i2c6: i2c@FFD6A000 {
+    fusb30x_i2c6@22 { compatible = "fairchild,fusb302"; reg = <0x22>; status = "disabled"; };
+  };
+};`;
+    const created = await call("", "POST", {name:"USB-PD", sourceName, content, changeDescription:"Import both i2c6 declarations"});
+    expect(created.status, created.bodyText).toBe(201);
+    const base = `/${created.body.item.resourceId}`;
+    const preview = await publicationCall<{item:{id:string}}>(`${base}/publication-preview`, "POST", {expectedRevision:1});
+    expect(preview.status, preview.bodyText).toBe(201);
+    const version = await publicationCall<{item:Draft}>(`${base}/publications`, "POST", {
+      previewId:preview.body.item.id, idempotencyKey:"usbpd-i2c6",
+    });
+    expect(version.status, version.bodyText).toBe(201);
+    expect(version.body.item.members).toEqual([expect.objectContaining({sourceName, content})]);
+    const result = await publicationCall<{items:unknown[]}>(`${base}/versions/${version.body.item.id}/recognition`);
+    expect(result.status, result.bodyText).toBe(200);
+    expect(result.body.items).toHaveLength(3);
+    for (const [name, compatible, line] of [
+      ["fusb30x@22", "fairchild,fusb302", 3],
+      ["superswitch_fusb3601_i2c1@25", "fairchild,fusb3601", 4],
+      ["fusb30x_i2c6@22", "fairchild,fusb302", 7],
+    ] as const) {
+      expect(result.body.items).toContainEqual(expect.objectContaining({
+        nodeLocator:`/amba/i2c@FFD6A000/${name}`, unresolved:false,
+        compatibles:[expect.objectContaining({compatible})], source:expect.objectContaining({sourceName, line}),
+      }));
+    }
+  });
+
   it("publishes alternative I2C controllers and keeps ambiguous overlay evidence separate from real nodes", async () => {
     const members = [
       { sourceName: "nfc.dtsi", content: '/ { amba { i2c1: i2c@FDF0A000 { compatible = "test,nfc-bus"; }; }; };' },

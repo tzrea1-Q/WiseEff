@@ -92,7 +92,7 @@ export async function sharedDtsiPublicationSource(draft: SharedDtsiDraft) {
   const compatibleSelectors=new Set<string>();
   const hasSharedIncludes = graph.length > included.size;
   for (const root of roots) {
-    const bindingsByFile = new Map<string, Map<string, { path: string | null; block: number }>>();
+    const bindingsByFile = new Map<string, Map<string, string | null>>();
     const labelledOrigins = new Set<string>();
     let expanded:{text:string;diagnostics:ReturnType<typeof expandDtsIncludes>["diagnostics"];originAt:(offset:number)=>{fileName:string;offset:number}|undefined};
     try {
@@ -136,15 +136,14 @@ export async function sharedDtsiPublicationSource(draft: SharedDtsiDraft) {
             bindingsByFile.set(sourceName, bindings);
           }
           for (const label of node.labels) {
-            const previous = bindings.get(label);
-            if (previous) {
-              if (path !== null && previous.path !== null && previous.path !== path)
-                fail(node.span.start, `节点标签 ${label} 重复，分别指向 ${previous.path} 和 ${path}。`);
-              // Separate top-level blocks can reopen a known path. Siblings in one block cannot.
-              if (path === null || previous.path === null || previous.block === declarations)
+            const previousPath = bindings.get(label);
+            if (previousPath !== undefined) {
+              if (path === null || previousPath === null)
                 fail(node.span.start, `节点标签 ${label} 重复。`);
+              if (previousPath !== path)
+                fail(node.span.start, `节点标签 ${label} 重复，分别指向 ${previousPath} 和 ${path}。`);
             }
-            bindings.set(label, { path, block: declarations });
+            bindings.set(label, path);
             // A shared resource can contain alternatives for the same board-level label.
             if (labelPaths.has(label) && (path === null || labelPaths.get(label) !== path)) ambiguousLabels.add(label);
             labelPaths.set(label, path);
