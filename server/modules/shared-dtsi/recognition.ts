@@ -27,7 +27,7 @@ export async function readSharedDtsiCompatibleEvidence(db: Database, auth: AuthC
   if (!roots.length) throw new ApiError("VALIDATION_FAILED", "固定版本没有可识别的源码入口。");
   const resolved = resolveDtsConfigSet({entryFile:roots[0]!.sourceName,overlayOrder:roots.slice(1).map(member=>member.sourceName),
     ...composeDtsBuildInputs(declared,resources),files,requireExactOrigins:true,preparedSources:prepared.preprocessing??undefined,
-    libraryExternalReferences:new Set(prepared.manifest.externalReferences)});
+    libraryExternalReferences:new Set(prepared.manifest.externalReferences),libraryAmbiguousLabels:prepared.ambiguousLabels});
   if (resolved.diagnostics.some(diagnostic => diagnostic.severity === "error"))
     throw new ApiError("VALIDATION_FAILED", "固定版本的来源暂不可识别，请核对完整依赖。", {diagnostics:resolved.diagnostics});
   const ownership = new Map(version.members.map(member => [member.sourceName, {resourceId,versionId,memberId:member.id,sourceName:member.sourceName,version:version.version}]));
@@ -45,7 +45,8 @@ export async function readSharedDtsiCompatibleEvidence(db: Database, auth: AuthC
     const owner = ownership.get(effect.fileName);
     if (!owner || !effect.origin) throw new ApiError("VALIDATION_FAILED", "compatible 原始来源位置不可验证。");
     const stub = stubs.find(path=>node.nodeLocator===path || node.nodeLocator.startsWith(`${path}/`));
-    items.push({nodeLocator:stub ? `&${node.nodeLocator.slice(1)}` : node.nodeLocator,unresolved:!!stub,labels:node.labels,
+    const nodeLocator = stub ? node.nodeLocator.slice(1) : node.nodeLocator;
+    items.push({nodeLocator:stub && !nodeLocator.startsWith("&") ? `&${nodeLocator}` : nodeLocator,unresolved:!!stub,labels:node.labels,
       compatibles:[...new Set(value.values)],source:{...owner,line:offsetToLineColumn(files.get(effect.fileName)!.content,effect.origin.start).line}});
   }
   return {resourceId,versionId,items};

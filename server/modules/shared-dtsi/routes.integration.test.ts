@@ -419,6 +419,38 @@ describe("shared DTSI draft HTTP workflow (PostgreSQL API login)", () => {
     expect(ambiguous.body.item.requestedChange).toMatchObject({kind:"source-recognition",sourceEvidence:{nodeLocator:"/unit@1",candidate:{status:"ambiguous"}}});
   });
 
+  it("publishes alternative I2C controllers and keeps ambiguous overlay evidence separate from real nodes", async () => {
+    const members = [
+      { sourceName: "nfc.dtsi", content: '/ { amba { i2c1: i2c@FDF0A000 { compatible = "test,nfc-bus"; }; }; };' },
+      { sourceName: "usbpd.dtsi", content: '/ { amba { i2c1: i2c@FFD72000 { compatible = "test,pd-bus"; }; }; };' },
+      { sourceName: "overlay.dts", content: [
+        '/include/ "nfc.dtsi"', '&i2c1 { child { compatible = "test,child"; }; };', '/include/ "usbpd.dtsi"',
+        '/ { i2c1 { compatible = "test,absolute-node"; }; };',
+      ].join("\n") },
+    ];
+    const draft = await call("", "POST", { name: "Board variants", members, changeDescription: "Import board sources" });
+    expect(draft.status, draft.bodyText).toBe(201);
+    const base = `/${draft.body.item.resourceId}`;
+    const preview = await publicationCall<{item:{id:string}}>(`${base}/publication-preview`, "POST", {expectedRevision:1});
+    expect(preview.status, preview.bodyText).toBe(201);
+    const published = await publicationCall<{item:Draft}>(`${base}/publications`, "POST", {previewId:preview.body.item.id,idempotencyKey:"alternative-buses"});
+    expect(published.status, published.bodyText).toBe(201);
+    expect(published.body.item.members).toEqual(expect.arrayContaining(members.map(member => expect.objectContaining(member))));
+    const recognition = await publicationCall<{items:unknown[]}>(`${base}/versions/${published.body.item.id}/recognition`);
+    expect(recognition.status, recognition.bodyText).toBe(200);
+    const expected = [
+      ["/amba/i2c@FDF0A000", "test,nfc-bus", "nfc.dtsi", ["i2c1"], false],
+      ["/amba/i2c@FFD72000", "test,pd-bus", "usbpd.dtsi", ["i2c1"], false],
+      ["&i2c1/child", "test,child", "overlay.dts", [], true],
+      ["/i2c1", "test,absolute-node", "overlay.dts", [], false],
+    ] as const;
+    expect(recognition.body.items).toHaveLength(expected.length);
+    for (const [nodeLocator, compatible, sourceName, labels, unresolved] of expected) {
+      expect(recognition.body.items).toContainEqual(expect.objectContaining({ nodeLocator, labels, unresolved,
+        source: expect.objectContaining({sourceName}), compatibles: [expect.objectContaining({compatible})] }));
+    }
+  });
+
   it("recognizes compatible evidence beneath an unresolved native path while project resolution stays strict",async()=>{
     if(!await (await import("../parameter-modules/recognitionSettings")).captureModuleRecognitionCatalog(db))
       await installPublishedCatalogMatchChain((await import("../../shared/database/client")).getRootPostgresPool(db)!);
@@ -709,7 +741,7 @@ describe("shared DTSI draft HTTP workflow (PostgreSQL API login)", () => {
     expect((await call("?q=Unsafe%20ZIP")).body.items).toEqual([]);
   });
 
-  it("retains incomplete drafts and rejects cycles, version/path/label collisions and inaccessible fixed dependencies",async()=>{
+  it("retains incomplete drafts and rejects cycles, version/path collisions and inaccessible fixed dependencies",async()=>{
     const publish=async(name:string,content:string)=>{
       const draft=(await call("","POST",{name,sourceName:"shared.dtsi",content,changeDescription:"Dependency diagnostics"})).body.item;
       const preview=await publicationCall<{item:{id:string}}>(`/${draft.resourceId}/publication-preview`,"POST",{expectedRevision:1});
@@ -730,7 +762,7 @@ describe("shared DTSI draft HTTP workflow (PostgreSQL API login)", () => {
       [[pin,{...pin,mountPath:"different"}],'/ { root {}; };',"版本或挂载路径冲突",true],
       [[pin,{...pin,versionId:successor.body.item.id}],'/ { root {}; };',"版本或挂载路径冲突",true],
       [[pin,{resourceId:other.resourceId,versionId:other.id,mountPath:"vendor"}],'/ { root {}; };',"挂载路径重复",true],
-      [[pin],'/ { duplicate: local {}; };',"标签",false],
+      [[pin],'/ { duplicate: local {}; duplicate: second {}; };',"标签",false],
       [[{...pin,resourceId:"99999999-9999-4999-8999-999999999999"}],'/ { root {}; };',"不存在",true],
       [[pin],'/include/ "vendor/missing.dtsi"\n',"缺少依赖文件",false]
     ] as const) {
