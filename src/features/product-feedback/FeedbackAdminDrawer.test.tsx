@@ -19,6 +19,19 @@ function beginPublicReply(text: string) {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe("FeedbackAdminDrawer", () => {
+  it("keeps feedback details and refresh available when handling is read-only", () => {
+    const onRefresh = vi.fn().mockResolvedValue(feedback());
+    const props = renderDrawer({ readOnly: true, onRefresh });
+    const detail = screen.getByRole("article", { name: "上传日志后没有看到进度提示" });
+    expect(within(detail).getByText("处理安排")).toBeInTheDocument();
+    expect(within(detail).queryByRole("button", { name: "开始处理" })).not.toBeInTheDocument();
+    expect(within(detail).queryByRole("button", { name: /回复提交人|写内部备注|^编辑$/u })).not.toBeInTheDocument();
+    fireEvent.click(within(detail).getByRole("button", { name: "刷新反馈详情" }));
+    expect(onRefresh).toHaveBeenCalledOnce();
+    expect(props.onUpdate).not.toHaveBeenCalled();
+    expect(props.onAppendProgress).not.toHaveBeenCalled();
+  });
+
   it("presents a focused page article with read-only metadata and no default editing fields", () => {
     renderDrawer({ feedback: feedback({ description: "上传日志后没有看到进度提示\n完整步骤与证据", submitter: { id: "user-1", name: "李四", username: "lisi" }, progressEvents: [{ id: "event-1", feedbackId: "feedback-1", kind: "progress", publicMessage: "已定位问题", internalMessage: "仅内部可见", createdAt: "2026-07-08T09:00:00.000Z" }] }) });
     const detail = screen.getByRole("article", { name: "上传日志后没有看到进度提示" });
@@ -156,6 +169,12 @@ describe("FeedbackAdminDrawer", () => {
     fireEvent.click(screen.getByRole("button", { name: "返回反馈列表" }));
     fireEvent.click(screen.getByRole("button", { name: "放弃并返回" }));
     expect(props.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("names the originating handover list on the return control", () => {
+    const { onClose } = renderDrawer({ backLabel: "返回交接清单" });
+    fireEvent.click(screen.getByRole("button", { name: "返回交接清单" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it("uses the existing shell guard and reuses its pending leave decision", async () => {

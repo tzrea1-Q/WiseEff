@@ -121,6 +121,10 @@ test.describe("M5.11 visual quality gate", () => {
       }
       await test.step("quality:readiness", () => expectUsablePage(page));
       await test.step("quality:readiness", () => settleQualityRoute(page, route.path));
+      if (route.path === "/organization") {
+        await test.step("quality:readiness", () =>
+          expect(page.getByRole("region", { name: "ChargeLab概览", exact: true })).toBeVisible());
+      }
       await test.step("quality:readiness", () => closeXiaozePopupIfOpen(page));
       await test.step("quality:readiness", () => settleXiaozePopupClosed(page));
       await test.step("quality:readiness", () => dismissXiaozeToggleHintIfPresent(page));
@@ -215,12 +219,12 @@ test.describe("M5.11 interaction-state visual gate", () => {
     await test.step("quality:navigation", () => page.goto("/organization/members"));
     await test.step("quality:readiness", () => expectUsablePage(page));
     await test.step("quality:readiness", () => prepareInteractionSurface(page));
-    await expect(page.getByRole("table", { name: "平台用户" })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole("table", { name: "组织成员" })).toBeVisible({ timeout: 20_000 });
     await test.step("quality:readiness", () => settleAppToasts(page));
   }
 
   async function expectProductionFirstUser(page: Page) {
-    const firstRow = page.getByRole("table", { name: "平台用户" }).locator("tbody tr").first();
+    const firstRow = page.getByRole("table", { name: "组织成员" }).locator("tbody tr").first();
     await expect(firstRow).toContainText("Chen Na");
     await expect(firstRow).toContainText("chen.na");
     await expect(firstRow).not.toContainText("chen@chargelab.cn");
@@ -294,7 +298,7 @@ test.describe("M5.11 interaction-state visual gate", () => {
     annotateFailureRoute(testInfo, VISUAL_INTERACTION_FAILURE_ROUTE);
     await openUserPermissions(page);
 
-    const table = page.getByRole("table", { name: "平台用户" });
+    const table = page.getByRole("table", { name: "组织成员" });
     await expectProductionFirstUser(page);
     const sortButton = table.getByRole("button", { name: "用户", exact: true });
     await focusViaKeyboard(page, sortButton);

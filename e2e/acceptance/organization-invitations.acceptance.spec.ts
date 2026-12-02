@@ -50,7 +50,7 @@ test("manages one-time invitations and joins with an immediately usable local ac
   await page.getByRole("button", { name: "登录", exact: true }).click();
   registerToken((await (await operatorLogin).json() as { token: string }).token);
   await prepareInteractionSurface(page);
-  await page.getByRole("button", { name: "邀请", exact: true }).click();
+  await page.getByRole("link", { name: "邀请", exact: true }).click();
   await expect(page.getByText("暂无邀请。", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "创建邀请", exact: true }).click();
   let dialog = page.getByRole("dialog", { name: "创建邀请", exact: true });

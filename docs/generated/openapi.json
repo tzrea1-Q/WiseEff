@@ -35144,6 +35144,9 @@
                     "feedback-draft",
                     "feedback-work"
                   ]
+                },
+                "summary": {
+                  "type": "string"
                 }
               },
               "required": [
@@ -35152,7 +35155,8 @@
                 "responsibleUserId",
                 "responsibleUserName",
                 "pending",
-                "kind"
+                "kind",
+                "summary"
               ],
               "additionalProperties": false
             }
@@ -35827,6 +35831,9 @@
                       "null"
                     ]
                   },
+                  "pendingRegistrationRequests": {
+                    "type": "number"
+                  },
                   "pendingHandovers": {
                     "type": "number"
                   },
@@ -35836,6 +35843,7 @@
                 },
                 "required": [
                   "pendingInvitations",
+                  "pendingRegistrationRequests",
                   "pendingHandovers",
                   "pendingIdentitySync"
                 ],
@@ -36958,6 +36966,9 @@
           },
           "oidcIssuer": {
             "type": "string"
+          },
+          "localUserImportEnabled": {
+            "type": "boolean"
           }
         },
         "required": [

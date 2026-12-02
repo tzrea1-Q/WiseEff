@@ -83,6 +83,30 @@
   overflow: hidden;
 }
 
+.organization-deletion-dialog > h3 {
+  font-size: var(--text-xl);
+  font-weight: 600;
+}
+
+.organization-deletion-dialog h4 {
+  margin-bottom: var(--space-2);
+  font-weight: 600;
+}
+
+.organization-deletion-dialog ul {
+  list-style: disc;
+  padding-inline-start: var(--space-5);
+}
+
+.organization-deletion-dialog li + li {
+  margin-top: var(--space-2);
+}
+
+.organization-deletion__boundaries {
+  border-top: var(--stroke-hairline) solid var(--border);
+  padding-top: var(--space-3);
+}
+
 .platform-organizations__body {
   display: flex;
   flex-direction: column;

@@ -28,6 +28,8 @@ export type FeedbackAdminDrawerProps = {
   feedback: ProductFeedback | null;
   open: boolean;
   onClose: () => void;
+  backLabel?: string;
+  readOnly?: boolean;
   onUpdate: (id: string, patch: ProductFeedbackUpdateInput) => Promise<ProductFeedback>;
   onAppendProgress?: (id: string, input: ProductFeedbackAppendProgressInput) => Promise<ProductFeedback>;
   getAttachmentObjectUrl: (feedbackId: string, attachmentId: string) => Promise<string>;
@@ -38,7 +40,7 @@ export type FeedbackAdminDrawerProps = {
   listAssignees?: () => Promise<Assignee[]>;
 };
 
-export function FeedbackAdminDrawer({ feedback, open, onClose, onUpdate, onAppendProgress, getAttachmentObjectUrl, onRefresh, onDeleteAttachment, loading = false, loadError = "", listAssignees }: FeedbackAdminDrawerProps) {
+export function FeedbackAdminDrawer({ feedback, open, onClose, backLabel = "返回反馈列表", readOnly = false, onUpdate, onAppendProgress, getAttachmentObjectUrl, onRefresh, onDeleteAttachment, loading = false, loadError = "", listAssignees }: FeedbackAdminDrawerProps) {
   const [action, setAction] = useState<Action | null>(null);
   const [actionMessage, setActionMessage] = useState("");
   const [resolutionCode, setResolutionCode] = useState<ProductFeedbackResolutionCode>("completed");
@@ -66,7 +68,7 @@ export function FeedbackAdminDrawer({ feedback, open, onClose, onUpdate, onAppen
   const effectiveFeedbackType = feedback?.effectiveFeedbackType ?? feedback?.feedbackType ?? "experience";
   const triageDirty = editingTriage && Boolean(feedback && (feedbackType !== effectiveFeedbackType
     || priority !== (feedback.priority ?? "normal") || assigneeUserId !== (feedback.assigneeUserId ?? "")));
-  const dirty = Boolean(replies.public.trim() || replies.internal.trim() || triageDirty || (action && actionMessage.trim()));
+  const dirty = !readOnly && Boolean(replies.public.trim() || replies.internal.trim() || triageDirty || (action && actionMessage.trim()));
 
   useEffect(() => {
     setAction(null); setActionMessage(""); setReplies({ public: "", internal: "" }); setReplyOpen(false); setReplyMode("public");
@@ -117,7 +119,8 @@ export function FeedbackAdminDrawer({ feedback, open, onClose, onUpdate, onAppen
   const title = firstLine?.slice(0, 100) || "反馈详情";
   const body = firstLine && firstLine.length <= 100 ? description.slice(firstLine.length).trim() : description;
   const author = feedback?.submitter ? feedback.submitter.username ? `${feedback.submitter.name} (@${feedback.submitter.username})` : feedback.submitter.name : feedback?.submitterUserId === null ? "已注销用户" : "内测用户";
-  const locked = pending || loading;
+  const busy = pending || loading;
+  const locked = busy || readOnly;
   const requestClose = () => { if (!pending) { if (dirty) setDiscardTarget("page"); else onClose(); } };
   const cancelAction = () => { setAction(null); setActionMessage(""); setTaskError(""); };
   const openAction = (next: Action) => { setResolutionCode(feedback?.resolutionCode ?? "completed"); setActionMessage(""); setTaskError(""); setAction(next); };
@@ -173,22 +176,22 @@ export function FeedbackAdminDrawer({ feedback, open, onClose, onUpdate, onAppen
     finally { setPending(false); }
   };
   const beginReply = (mode: "public" | "internal") => { setReplyMode(mode); setReplyOpen(true); setErrorMessage(""); setSuccessMessage(""); };
-  const deleteAttachment = onDeleteAttachment && feedback ? async (attachmentId: string) => { await onDeleteAttachment(feedback.id, attachmentId); } : undefined;
+  const deleteAttachment = !readOnly && onDeleteAttachment && feedback ? async (attachmentId: string) => { await onDeleteAttachment(feedback.id, attachmentId); } : undefined;
 
   return <>
     <article className="feedback-record" aria-label={title} aria-busy={locked || undefined}>
       <header className="feedback-record-toolbar">
-        <Button variant="ghost" size="sm" disabled={pending} onClick={requestClose}><ArrowLeft data-icon="inline-start" />返回反馈列表</Button>
+        <Button variant="ghost" size="sm" disabled={pending} onClick={requestClose}><ArrowLeft data-icon="inline-start" />{backLabel}</Button>
         <div className="feedback-record-toolbar-actions">
-          {onRefresh && <Button variant="ghost" size="icon" aria-label="刷新反馈详情" disabled={locked || dirty} onClick={() => void onRefresh()}><RefreshCw className="size-4" /></Button>}
-          {feedback?.status === "resolved" && <Button variant="ghost" size="sm" disabled={locked} onClick={() => openAction("reopen")}><RotateCcw data-icon="inline-start" />重新打开</Button>}
-          {feedback && <Button size="sm" disabled={locked} onClick={() => feedback.status === "open" ? void startProcessing() : openAction(feedback.status === "in_progress" ? "resolve" : feedback.status === "resolved" ? "close" : "reopen")}>
+          {onRefresh && <Button variant="ghost" size="icon" aria-label="刷新反馈详情" disabled={busy || dirty} onClick={() => void onRefresh()}><RefreshCw className="size-4" /></Button>}
+          {!readOnly && feedback?.status === "resolved" && <Button variant="ghost" size="sm" disabled={locked} onClick={() => openAction("reopen")}><RotateCcw data-icon="inline-start" />重新打开</Button>}
+          {!readOnly && feedback && <Button size="sm" disabled={locked} onClick={() => feedback.status === "open" ? void startProcessing() : openAction(feedback.status === "in_progress" ? "resolve" : feedback.status === "resolved" ? "close" : "reopen")}>
             {feedback.status === "open" ? <PlayCircle data-icon="inline-start" /> : feedback.status === "closed" ? <RotateCcw data-icon="inline-start" /> : <CheckCircle2 data-icon="inline-start" />}
             {feedback.status === "open" ? "开始处理" : feedback.status === "in_progress" ? "标记解决" : feedback.status === "resolved" ? "关闭反馈" : "重新打开"}
           </Button>}
         </div>
       </header>
-      {loadError && <div className="feedback-record-notice" role="alert">{loadError}{onRefresh && <Button variant="ghost" size="sm" disabled={locked || dirty} onClick={() => void onRefresh()}>重新加载详情</Button>}</div>}
+      {loadError && <div className="feedback-record-notice" role="alert">{loadError}{onRefresh && <Button variant="ghost" size="sm" disabled={busy || dirty} onClick={() => void onRefresh()}>重新加载详情</Button>}</div>}
       {loading && !feedback && <div className="feedback-record-content"><SectionSkeleton label="正在加载反馈详情" /></div>}
       {feedback && <div className="feedback-record-grid">
         <div className="feedback-record-content">
@@ -201,14 +204,14 @@ export function FeedbackAdminDrawer({ feedback, open, onClose, onUpdate, onAppen
           </section>
           <section className="feedback-record-conversation" aria-label="沟通与进展">
             <div className="feedback-record-section-heading"><h3>沟通与进展</h3><span>{feedback.progressEvents?.length ?? 0} 条记录</span></div>
-            {replyOpen ? <form className="feedback-record-reply" onSubmit={saveReply}>
+            {!readOnly && (replyOpen ? <form className="feedback-record-reply" onSubmit={saveReply}>
               <div className="feedback-record-reply-head"><ViewSwitch variant="toggle" ariaLabel="回复可见范围" value={replyMode} onValueChange={(mode) => { setReplyMode(mode as "public" | "internal"); setErrorMessage(""); }} items={[{ value: "public", label: `公开回复${replies.public.trim() ? " · 未发送" : ""}`, disabled: locked }, { value: "internal", label: `内部备注${replies.internal.trim() ? " · 未保存" : ""}`, disabled: locked }]} /></div>
               <label className="sr-only" htmlFor="feedback-reply">{replyMode === "public" ? "公开回复" : "内部备注"}</label>
               <Textarea ref={replyRef} id="feedback-reply" rows={3} value={replies[replyMode]} maxLength={2000} disabled={locked || feedback.status === "closed"} onChange={(event) => { setReplies((current) => ({ ...current, [replyMode]: event.target.value })); setErrorMessage(""); }} placeholder={replyMode === "public" ? "向提交人说明进展，或询问更多信息…" : "记录排查线索或交接信息，仅管理员可见…"} />
               <p className="feedback-record-reply-visibility">{replyMode === "internal" ? <LockKeyhole size={13} /> : <MessageSquare size={13} />}{feedback.status === "closed" ? "反馈已关闭，未发送的内容仍保留。重新打开后可继续发送。" : replyMode === "public" ? "提交人可见，发送后会通知对方" : "仅管理员可见，不通知提交人"}</p>
               {errorMessage && <p className="feedback-admin-inline-error" role="alert">{errorMessage}</p>}
               <div className="feedback-record-reply-actions"><span>{replies[replyMode].length} / 2000</span><Button type="button" variant="ghost" size="sm" disabled={locked} onClick={() => { setReplies({ public: "", internal: "" }); setReplyOpen(false); setErrorMessage(""); }}>取消</Button><Button type="submit" size="sm" disabled={locked || feedback.status === "closed" || !replies[replyMode].trim()}><Send data-icon="inline-start" />{pending ? "保存中…" : replyMode === "public" ? "发送回复" : "保存内部备注"}</Button></div>
-            </form> : feedback.status !== "closed" ? <div className="feedback-record-reply-prompt"><button type="button" disabled={locked} onClick={() => beginReply("public")}><MessageSquare size={17} /><span>回复提交人…</span><ChevronRight size={15} /></button><Button variant="ghost" size="sm" disabled={locked} onClick={() => beginReply("internal")}><LockKeyhole data-icon="inline-start" />写内部备注</Button></div> : <p className="feedback-record-closed">反馈已关闭。需要继续沟通时，可在右上角重新打开。</p>}
+            </form> : feedback.status !== "closed" ? <div className="feedback-record-reply-prompt"><button type="button" disabled={locked} onClick={() => beginReply("public")}><MessageSquare size={17} /><span>回复提交人…</span><ChevronRight size={15} /></button><Button variant="ghost" size="sm" disabled={locked} onClick={() => beginReply("internal")}><LockKeyhole data-icon="inline-start" />写内部备注</Button></div> : <p className="feedback-record-closed">反馈已关闭。需要继续沟通时，可在右上角重新打开。</p>)}
             {errorMessage && !replyOpen && <p className="feedback-admin-inline-error" role="alert">{errorMessage}</p>}
             {successMessage && <p className="feedback-record-success" role="status">{successMessage}</p>}
             <FeedbackProgressTimeline key={feedback.id} events={feedback.progressEvents} isAdmin initialVisibleCount={4} attachments={feedback.attachments} getAttachmentObjectUrl={getAttachmentObjectUrl} onDeleteAttachment={deleteAttachment} />
@@ -216,8 +219,8 @@ export function FeedbackAdminDrawer({ feedback, open, onClose, onUpdate, onAppen
           </section>
         </div>
         <aside className="feedback-record-aside" aria-label="反馈信息">
-          <section><div className="feedback-record-section-heading"><h3>处理安排</h3><Button variant="ghost" size="sm" disabled={locked || editingTriage} onClick={() => { setEditingTriage(true); setTriageError(""); }}><Pencil data-icon="inline-start" />编辑</Button></div>
-            {editingTriage ? <div className="feedback-record-triage-editor">
+          <section><div className="feedback-record-section-heading"><h3>处理安排</h3>{!readOnly && <Button variant="ghost" size="sm" disabled={locked || editingTriage} onClick={() => { setEditingTriage(true); setTriageError(""); }}><Pencil data-icon="inline-start" />编辑</Button>}</div>
+            {!readOnly && editingTriage ? <div className="feedback-record-triage-editor">
               <div className="feedback-admin-field"><label htmlFor="feedback-effective-type">处理分类</label><SelectControl id="feedback-effective-type" ariaLabel="处理分类" value={feedbackType} onValueChange={setFeedbackType} disabled={locked} options={productFeedbackTypes.map((value) => ({ value, label: productFeedbackTypeLabels[value] }))} /></div>
               <div className="feedback-admin-field"><label htmlFor="feedback-priority">优先级</label><SelectControl id="feedback-priority" ariaLabel="优先级" value={priority} onValueChange={setPriority} disabled={locked} options={Object.entries(priorityLabels).map(([value, label]) => ({ value: value as typeof priority, label }))} /></div>
               <div className="feedback-admin-field"><label htmlFor="feedback-assignee">负责人</label><SelectControl id="feedback-assignee" ariaLabel="负责人" value={assigneeUserId} onValueChange={setAssigneeUserId} disabled={locked || assigneesLoading || Boolean(assigneesError) || !listAssignees} options={[{ value: "", label: "未分配负责人" }, ...assignees.map((item) => ({ value: item.id, label: item.name })), ...(assigneeUserId && !assignees.some((item) => item.id === assigneeUserId) ? [{ value: assigneeUserId, label: feedback.assignee?.name ?? "当前负责人" }] : [])]} /></div>
@@ -231,7 +234,7 @@ export function FeedbackAdminDrawer({ feedback, open, onClose, onUpdate, onAppen
         </aside>
       </div>}
     </article>
-    <ModalDialog open={action !== null} className="feedback-action-dialog" onDismiss={pending ? undefined : () => actionMessage.trim() ? setDiscardTarget("action") : cancelAction()} initialFocusRef={reasonRef} describedBy>
+    <ModalDialog open={!readOnly && action !== null} className="feedback-action-dialog" onDismiss={pending ? undefined : () => actionMessage.trim() ? setDiscardTarget("action") : cancelAction()} initialFocusRef={reasonRef} describedBy>
       {({ titleId, descriptionId }) => <form onSubmit={saveAction}>
         <header className="feedback-action-head"><div><h2 id={titleId}>{action ? actionLabels[action] : "处理反馈"}</h2><p id={descriptionId}>{action === "reopen" ? "说明为什么需要继续处理，提交人会收到通知。" : action === "close" ? "关闭后仍可重新打开，处理记录会保留。" : "填写处理结果，提交人会收到通知。"}</p></div><Button type="button" variant="ghost" size="icon" aria-label="关闭操作窗口" disabled={pending} onClick={() => actionMessage.trim() ? setDiscardTarget("action") : cancelAction()}><CircleX size={18} /></Button></header>
         <div className="feedback-action-fields">

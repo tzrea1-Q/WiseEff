@@ -52,7 +52,7 @@ test.describe("member offboarding with real local sessions and paired device", (
       await page.goto(route);
       await page.getByLabel("用户名", { exact: true }).fill(username); await page.getByLabel("密码", { exact: true }).fill(LOCAL_DEMO_SHARED_PASSWORD);
       await page.getByRole("button", { name: "登录", exact: true }).click(); await prepareInteractionSurface(page);
-      const row = page.getByRole("table", { name: "平台用户" }).getByRole("row").filter({ hasText: name });
+      const row = page.getByRole("table", { name: "组织成员" }).getByRole("row").filter({ hasText: name });
       await expect(row).toContainText("启用");
       await row.getByRole("button", { name: /：更多$/ }).click(); await page.getByRole("menuitem", { name: "停用", exact: true }).click();
       const confirmation = page.getByRole("dialog", { name: "确认停用用户", exact: true });

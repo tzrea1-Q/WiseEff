@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createPostgresDatabase } from "./client";
+import { resolveTestDatabaseUrl } from "../../testing/tempDatabase";
 import { isTestDatabaseAvailable } from "../../testing/testDatabase";
 import { sanitizeForJson, serializePostgresJsonb, stripLoneSurrogates } from "./jsonb";
 
@@ -37,8 +38,7 @@ describe("postgres jsonb serialization", () => {
   });
 
   it.skipIf(!databaseAvailable)("accepts serialized json in postgres jsonb casts", async () => {
-    const databaseUrl = process.env.DATABASE_URL ?? "postgres://wiseeff:wiseeff@127.0.0.1:5432/wiseeff";
-    const db = createPostgresDatabase(databaseUrl);
+    const db = createPostgresDatabase(resolveTestDatabaseUrl());
     const payload = serializePostgresJsonb([{ snippet: "\uD800" }], "array");
     try {
       await expect(db.query("select $1::jsonb as value", [payload])).resolves.toBeDefined();

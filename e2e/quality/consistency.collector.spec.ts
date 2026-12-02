@@ -83,8 +83,8 @@ test("resolves root switch signatures and catches scoped geometry or semantic dr
         --surface: rgb(255, 255, 255); --surface-sunken: rgb(247, 249, 252);
         --nav-selected: rgb(0, 61, 155); --accent-soft: rgb(218, 226, 255);
       }
-      button { display: inline-block; box-sizing: border-box; font-weight: var(--view-switch-font-weight); background: var(--surface); }
-      nav button { height: var(--space-10); border-radius: var(--radius-full); font-size: var(--text-md); line-height: var(--leading-md); }
+      button, nav a { display: inline-block; box-sizing: border-box; font-weight: var(--view-switch-font-weight); background: var(--surface); }
+      nav :is(button, a) { height: var(--space-10); border-radius: var(--radius-full); font-size: var(--text-md); line-height: var(--leading-md); }
       [role="tab"] { height: var(--space-8); border-radius: var(--radius-md); font-size: var(--text-base); line-height: var(--leading-base); }
       [role="radio"] { height: calc(var(--space-6) + var(--space-1)); border-radius: var(--radius-sm); font-size: var(--text-sm); line-height: var(--leading-sm); background: var(--surface-sunken); }
       [aria-current="page"] { background: var(--nav-selected); }
@@ -114,6 +114,28 @@ test("resolves root switch signatures and catches scoped geometry or semantic dr
   expect(overridden.viewSwitchSignatures[0].height).toBe(40);
   expect(() => requireViewSwitchStyles({ ...overridden, viewSwitches: overridden.viewSwitches.filter((control) => control.role !== "radio") }, "/organization/members")).toThrow("matched 0");
   await page.locator("nav").evaluate((element) => element.classList.remove("scoped"));
+  await page.locator("nav").evaluate((element) => {
+    element.innerHTML = '<a class="view-switch__item" href="https://example.test/organization" aria-current="page">组织管理</a><a class="view-switch__item" href="https://example.test/organization/members">人员管理</a>';
+  });
+  const assertLinks = async (valid: boolean) => {
+    const sample = await test.step("quality:capture", () => page.evaluate(collectConsistencyMeasurements));
+    const assert = () => requireViewSwitchStyles({ ...sample, viewSwitches: sample.viewSwitches.filter((control) => control.role !== "radio") }, "/organization/members");
+    if (valid) expect(assert).not.toThrow();
+    else expect(assert).toThrow("matched 0");
+  };
+  await assertLinks(true);
+  const current = page.locator('nav [aria-current="page"]');
+  await current.evaluate((element) => element.setAttribute("href", "#"));
+  await assertLinks(false);
+  await current.evaluate((element) => {
+    element.setAttribute("href", "https://example.test/organization");
+    element.removeAttribute("aria-current");
+  });
+  await assertLinks(false);
+  await page.getByRole("link", { name: "组织管理" }).evaluate((element) => element.setAttribute("aria-current", "page"));
+  await page.locator("nav").evaluate((element) => element.setAttribute("role", "group"));
+  await assertLinks(false);
+  await page.locator("nav").evaluate((element) => element.removeAttribute("role"));
   await page.getByRole("tablist").evaluate((element) => {
     element.removeAttribute("role");
     element.querySelectorAll("button").forEach((button) => button.removeAttribute("role"));

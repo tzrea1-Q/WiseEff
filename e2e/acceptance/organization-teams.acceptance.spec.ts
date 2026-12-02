@@ -78,8 +78,8 @@ test("manages flat teams and explicit multi-team membership without changing acc
   await expect(dialog.getByLabel("团队名称", { exact: true })).toHaveValue(renamedName);
   await dialog.getByRole("button", { name: "保存名称", exact: true }).click(); await expect(dialog).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath("organization-teams-1440.png"), animations: "disabled" });
-  await page.getByRole("button", { name: "成员与权限", exact: true }).click(); await prepareInteractionSurface(page);
-  const memberRow = page.getByRole("table", { name: "平台用户", exact: true }).getByRole("row").filter({ hasText: firstName });
+  await page.getByRole("link", { name: "成员与权限", exact: true }).click(); await prepareInteractionSurface(page);
+  const memberRow = page.getByRole("table", { name: "组织成员", exact: true }).getByRole("row").filter({ hasText: firstName });
   await expect(memberRow).toContainText(renamedName); await expect(memberRow).toContainText(otherTeam);
   await page.screenshot({ path: testInfo.outputPath("organization-members-team-column-1440.png"), animations: "disabled" });
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -91,7 +91,7 @@ test("manages flat teams and explicit multi-team membership without changing acc
   await expect(dialog.getByRole("region", { name: "团队归属", exact: true })).toContainText(`${renamedName}、${otherTeam}`);
   await page.screenshot({ path: testInfo.outputPath("organization-member-teams-1440.png"), animations: "disabled" });
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "团队", exact: true }).click();
+  await page.getByRole("link", { name: "团队", exact: true }).click();
   row = table.getByRole("row").filter({ hasText: renamedName });
   await row.getByRole("button", { name: `${renamedName} 操作：更多`, exact: true }).click();
   await page.getByRole("menuitem", { name: "删除", exact: true }).click();

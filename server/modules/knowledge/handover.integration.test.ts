@@ -123,8 +123,15 @@ describe("knowledge handover through real HTTP and PostgreSQL", () => {
     expect((await db.query("select id from audit_events where kind='knowledge-handover' and target_id=$1", [entry.id])).rowCount).toBe(1);
   });
   it("hands off feedback triage only to administrators and preserves organization machine credentials", async () => {
-    const created = await request<{ item: { id: string } }>("product-feedback", "POST", { description: "Needs a new handler", pagePath: "/knowledge", pageTitle: "Knowledge", feedbackType: "experience" }, "departing");
+    const created = await request<{ item: { id: string } }>("product-feedback", "POST", { description: "Needs a new handler\nfor search", pagePath: "/knowledge", pageTitle: "Knowledge", feedbackType: "experience" }, "departing");
     expect(created.status).toBe(201); const id = created.body.item.id;
+    const other = await request<{ item: { id: string } }>("product-feedback", "POST", { description: "索".repeat(101), pagePath: "/knowledge", pageTitle: "Knowledge", feedbackType: "experience" }, "departing");
+    expect(other.status).toBe(201);
+    const handovers = await request<{ items: Array<{ id: string; title: string; summary: string }> }>("product-feedback/handovers");
+    expect(handovers.body.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id, title: "Knowledge", summary: "Needs a new handler for search" }),
+      expect.objectContaining({ id: other.body.item.id, title: "Knowledge", summary: `${"索".repeat(100)}…` })
+    ]));
     const assign = (responsibleUserId: string | null, expectedResponsibleUserId: string | null = null) => request(`product-feedback/handovers/${id}`, "PATCH", { responsibleUserId, expectedResponsibleUserId });
     expect((await assign("handover-editor")).status).toBe(400);
     expect((await assign("handover-admin")).status).toBe(200);

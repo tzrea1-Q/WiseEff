@@ -110,6 +110,7 @@ export function registerAuthRoutes(
     getCurrentAuthContext: AuthContextResolver;
     localAuthService?: LocalAuthService;
     authPublicConfig?: () => Promise<AuthPublicConfig> | AuthPublicConfig;
+    localUserImportEnabled?: boolean;
   }
 ) {
   if (!options.getCurrentAuthContext) {
@@ -117,21 +118,13 @@ export function registerAuthRoutes(
   }
 
   router.get("/api/v1/auth/local-config", async () => {
-    if (options.authPublicConfig) {
-      return { status: 200, body: await options.authPublicConfig() };
-    }
-    if (options.localAuthService) {
-      return { status: 200, body: await options.localAuthService.getPublicConfig() };
-    }
-    return {
-      status: 200,
-      body: {
-        provider: "development",
-        selfRegisterEnabled: false,
-        hasLocalAdmin: true,
-        evaluationOrganizationName: null
-      } satisfies AuthPublicConfig
-    };
+    const config = await (options.authPublicConfig?.() ?? options.localAuthService?.getPublicConfig() ?? {
+      provider: "development",
+      selfRegisterEnabled: false,
+      hasLocalAdmin: true,
+      evaluationOrganizationName: null
+    } satisfies AuthPublicConfig);
+    return { status: 200, body: { ...config, localUserImportEnabled: options.localUserImportEnabled ?? false } };
   });
 
   router.get("/api/v1/platform/experience-registration", async (request) => {

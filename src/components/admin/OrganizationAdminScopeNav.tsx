@@ -6,6 +6,7 @@ import {
   type OrganizationAdminArea
 } from "@/application/organization/organizationAdminPath";
 import { ViewSwitch } from "@/components/ui/view-switch";
+import { withOrganizationScope } from "@/infrastructure/http/organizationScope";
 
 export type OrganizationAdminScopeNavProps = {
   active: OrganizationAdminArea;
@@ -31,13 +32,14 @@ export function OrganizationAdminScopeNav({ active, onNavigate, organizationId, 
     { value: "resources", label: <><Library size={16} aria-hidden="true" />资源</> },
     { value: "profile", label: <><Settings2 size={16} aria-hidden="true" />组织资料</> }
   ];
+  const pathFor = (value: string) => withOrganizationScope(buildOrganizationAdminPath(value as OrganizationAdminArea), organizationId);
   return (
     <ViewSwitch
       variant="section"
       ariaLabel={ORGANIZATION_ADMIN_UI.scopeNavAria}
       value={active === "bridges" || active === "integrations" ? "resources" : active}
-      onValueChange={(value) => onNavigate(`${buildOrganizationAdminPath(value as OrganizationAdminArea)}${organizationId ? `?organizationId=${encodeURIComponent(organizationId)}` : ""}`)}
-      items={destinations}
+      onValueChange={(value) => onNavigate(pathFor(value))}
+      items={destinations.map((item) => ({ ...item, href: pathFor(item.value) }))}
     />
   );
 }

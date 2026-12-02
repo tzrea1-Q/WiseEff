@@ -140,16 +140,18 @@ async function inspect(tx: Database, auth: AuthContext, projectId: string, input
   if (!dtsBuildInputsSchema.safeParse(declared).success) invalid("私有导入的构建声明超过当前项目支持的搜索目录或宏上限，请先精简配置包后重新导出。");
   const effective = composeDtsBuildInputs(declared, resources);
   if (!isDeepStrictEqual(effective, manifest.resolvedBuildInputs)) conflict("本地声明与固定版本不能重现包内构建输入。");
+  const dtsFiles = new Map(manifest.members.filter(row => row.format === "dts")
+    .map(row => [row.sourceName, { content: contents.get(row.sourceName)!, fileVersionId: row.checksum }] as const));
   const resolved = manifest.entryFile ? await resolveDtsConfigSetAsync({ entryFile: manifest.entryFile, includeSearchPaths: manifest.includeSearchPaths,
     overlayOrder: manifest.overlayOrder, defines: effective.defines, preprocessing: manifest.preprocessing, requireExactOrigins: true,
-    files: new Map(manifest.members.filter(row => row.format === "dts").map(row => [row.sourceName, { content: contents.get(row.sourceName)!, fileVersionId:row.checksum }])) }) : null;
+    files: dtsFiles }) : null;
   if (manifest.members.some(row => row.format === "dts") && !resolved) invalid("设备树配置缺少明确入口文件。");
   if (resolved?.diagnostics.some(row => row.severity === "error")) throw new ApiError("VALIDATION_FAILED", "完整来源无法解析，请修复后重新导出。", { diagnostics: resolved.diagnostics });
   if (raw && resolved?.preprocessing) manifest.preprocessing=resolved.preprocessing.receipt;
   if (resolved) {
     const validation = await createDtsToolchainRunner().validate({ entryFile: manifest.entryFile!, includeSearchPaths: manifest.includeSearchPaths,
       defines: effective.defines, overlayOrder: manifest.overlayOrder, formerRootOverlayFiles:manifest.formerRootOverlayFiles,
-      files: new Map([...contents].filter(([name]) => !name.endsWith(".json")).map(([name, content]) => [name, { content }])) }, { mode: "release" });
+      files: dtsFiles, preparedSources: resolved.preprocessing }, { mode: "release" });
     if (!validation.ok) throw new ApiError("VALIDATION_FAILED", "原始源码构建未通过，请修复后重新导出。", { diagnostics: validation.diagnostics });
   }
   for (const source of manifest.jsonSources) {

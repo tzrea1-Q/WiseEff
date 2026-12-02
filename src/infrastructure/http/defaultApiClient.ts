@@ -1,6 +1,6 @@
 import { createDefaultOidcAuthProvider, type BrowserOidcWindow } from "@/infrastructure/auth/oidcAuthProvider";
 import { createApiClient } from "./apiClient";
-import { readLocalAuthToken } from "./authClient";
+import { getLocalApiAuthorization } from "./authClient";
 import { resolveWiseEffApiBaseUrl, wiseEffApiAuthorization } from "./runtimeMode";
 
 export type DefaultApiClientOptions = {
@@ -17,12 +17,12 @@ export function createDefaultApiClient(options: DefaultApiClientOptions = {}) {
     organizationId: options.organizationId,
     authorization: wiseEffApiAuthorization,
     getAuthorization: async () => {
+      const localAuthorization = getLocalApiAuthorization();
       const oidcAuthorization = await oidcProvider?.getAuthorization();
       if (oidcAuthorization?.trim()) {
         return oidcAuthorization;
       }
-      const localToken = readLocalAuthToken();
-      return localToken ? `Bearer ${localToken}` : undefined;
+      return localAuthorization;
     },
     onAuthorizationFailure: oidcProvider?.logout,
     fetchImpl: options.fetchImpl ?? fetch

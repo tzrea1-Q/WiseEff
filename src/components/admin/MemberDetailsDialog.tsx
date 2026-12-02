@@ -10,7 +10,7 @@ import { ProjectReviewRolesPanel, type ProjectReviewRolesPanelProps } from "@/co
 import { requestSettingsLeave } from "@/application/settingsFormNavigation";
 import { presentError } from "@/infrastructure/http/presentError";
 import { MemberOidcIdentityPanel } from "./MemberOidcIdentityPanel";
-import { organizationRoleIds } from "@/domain/users/types";
+import { isProjectWorkflowRoleId, organizationRoleIds, projectWorkflowRoleLabels } from "@/domain/users/types";
 import { ViewSwitch } from "@/components/ui/view-switch";
 import { SectionEmpty } from "@/components/common/SectionState";
 
@@ -20,7 +20,6 @@ type Props = {
   actions?: UserGovernanceActions;
   roleEditor: ReactNode;
   teamMembership?: ReactNode;
-  roleLabel: (roleId: User["roleId"]) => string;
   onUpdated: (user: User) => void;
   onClose: () => void;
   oidcIssuer?: string;
@@ -30,7 +29,7 @@ type Props = {
   onManageTeams?: () => void;
 };
 
-export function MemberDetailsDialog({ user, state, actions, roleEditor, teamMembership, roleLabel, onUpdated, onClose, oidcIssuer, projects = state.configDraft.projects, reviewRolesClient, readOnly = false, onManageTeams }: Props) {
+export function MemberDetailsDialog({ user, state, actions, roleEditor, teamMembership, onUpdated, onClose, oidcIssuer, projects = state.configDraft.projects, reviewRolesClient, readOnly = false, onManageTeams }: Props) {
   const [name, setName] = useState(user.name);
   const [title, setTitle] = useState(user.title);
   const [email, setEmail] = useState(user.email ?? "");
@@ -98,7 +97,6 @@ export function MemberDetailsDialog({ user, state, actions, roleEditor, teamMemb
             {readOnly ? <dl><dt>姓名</dt><dd>{user.name}</dd><dt>本地登录名</dt><dd>{user.username ?? "未设置"}</dd><dt>资料邮箱</dt><dd>{user.email ?? "未填写"}</dd><dt>职务</dt><dd>{user.title || "未填写"}</dd></dl> : <SettingsFormPage label="成员基本资料" saveLabel="保存基本资料" dirty={dirty} saving={pending} error={error} onSave={() => void save()}
               onDiscard={() => { setName(user.name); setTitle(user.title); setEmail(user.email ?? ""); setError(""); setSaved(false); }}>
               <div className="member-details__section">
-              <h3>基本资料</h3>
               <div className="flex flex-wrap items-center gap-2">
                 <p className="member-details__hint">本地登录名：{user.username ?? "未设置"}</p>
                 {canCorrectUsername ? <Button type="button" size="sm" variant="outline" disabled={pending} onClick={() => { setUsername(user.username!); setUsernameError(""); }}>更正本地登录名</Button> : null}
@@ -115,7 +113,7 @@ export function MemberDetailsDialog({ user, state, actions, roleEditor, teamMemb
                 <input className="user-permissions-modal-control" type="email" value={email} disabled={pending || !actions?.updateUserProfile}
                   onChange={(event) => { setEmail(event.target.value); setError(""); setSaved(false); }} />
               </label>
-              <p className="member-details__hint">资料邮箱用于成员资料。外部登录使用「访问权限」中的 OIDC 身份绑定。</p>
+              {oidcIssuer && <p className="member-details__hint">外部登录使用「访问权限」中的 OIDC 身份绑定。</p>}
               {saved ? <p role="status" className="member-details__hint">成员资料已保存。</p> : null}
               </div>
             </SettingsFormPage>}
@@ -128,17 +126,18 @@ export function MemberDetailsDialog({ user, state, actions, roleEditor, teamMemb
             </div>
             <div hidden={area !== "projects"} role="tabpanel" id="member-details-projects-panel" aria-labelledby="member-details-projects">
             {projects.length ?
-            <section className="member-details__section" aria-label="项目职责"><h3>项目职责</h3>
+            <div className="member-details__section">
               <p className="member-details__hint">审核与合入职责按项目配置，独立于组织工具权限及项目编辑角色。</p>
               <div className="member-details__projects">{projects.map((project) => {
-                const roles = (user.roles ?? []).filter((role) => role.projectId === project.id && !role.roleId.startsWith("catalog-capability-"));
+                const duties = (user.roles ?? []).flatMap(({ projectId, roleId }) =>
+                  projectId === project.id && isProjectWorkflowRoleId(roleId) ? [projectWorkflowRoleLabels[roleId]] : []);
                 return <div className="member-details__project" key={project.id}><div><strong>{project.name}</strong>
-                  <span className="member-details__hint">{roles.length ? roles.map((role) => roleLabel(role.roleId)).join("、") : "未分配审核职责"}</span></div>
+                  <span className="member-details__hint">{duties.join("、") || "未分配审核与合入职责"}</span></div>
                   {actions && !readOnly ? <Button type="button" variant="outline" size="sm" aria-label={`配置 ${user.name} 在 ${project.name} 的职责`}
                     onClick={() => { void (async () => { if (await requestSettingsLeave()) { setName(user.name); setTitle(user.title); setEmail(user.email ?? ""); setError(""); setProjectId(project.id); } })(); }}>配置</Button> : null}
                 </div>;
               })}</div>
-            </section> : <SectionEmpty message="本组织暂无可配置的项目。" />}
+            </div> : <SectionEmpty message="本组织暂无可配置的项目。" />}
             </div>
           </>}
         </div>

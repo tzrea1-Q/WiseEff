@@ -173,6 +173,26 @@ describe("createApiClient", () => {
     expect(init?.headers).not.toHaveProperty("Content-Type");
   });
 
+  it.each(["Headers", "tuples", "record"] as const)("preserves caller %s and lets Request add the authenticated multipart boundary", async (kind) => {
+    const fetchMock = createFetchMock(new Response("{}", { status: 200 }));
+    const client = createApiClient({ baseUrl: "https://api.example", authorization: "Bearer fixture-token", fetchImpl: fetchMock });
+    const fields: [string, string][] = [["aCcEpT", "application/json"], ["aUtHoRiZaTiOn", "Bearer previous"]];
+    const headers = kind === "Headers" ? new Headers(fields) : kind === "tuples" ? fields : Object.fromEntries(fields);
+    const body = new FormData();
+    body.append("file", new File(["sample"], "sample.txt"));
+
+    await client.raw("/api/v1/log-files", { method: "POST", body, headers });
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(new Headers(init?.headers).has("Content-Type")).toBe(false);
+    expect(new Headers(headers).get("Authorization")).toBe("Bearer previous");
+    const request = new Request(String(url), init);
+    expect(request.headers.get("Accept")).toBe("application/json");
+    expect(request.headers.get("Authorization")).toBe("Bearer fixture-token");
+    expect(request.headers.get("Content-Type")).toMatch(/^multipart\/form-data; boundary=.+$/u);
+    if (kind === "record") expect(init?.headers).toEqual({ aCcEpT: "application/json", Authorization: "Bearer fixture-token" });
+  });
+
   it("maps API error responses", async () => {
     const fetchMock = createFetchMock(
       new Response(

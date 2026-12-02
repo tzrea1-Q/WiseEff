@@ -73,15 +73,15 @@ export function OrganizationTeamsPage({ client, readOnly = false, search = "" }:
         { key: "name", header: "团队名称", render: (team) => <><strong>{team.name}</strong>{memberId ? <Badge variant="outline">{team.memberIds.includes(memberId) ? "已加入" : "未加入"}</Badge> : null}</> },
         { key: "members", header: "成员", render: (team) => team.memberIds.length ? `${names(team).slice(0, 3).join("、")}${team.memberIds.length > 3 ? " 等" : " ·"} ${team.memberIds.length} 人` : <span className="member-list-meta">暂无成员</span> }
       ] }}
-      emptyState={{ message: teams.length === 0 ? "还没有团队，可创建团队为成员分组。" : memberId && onlyMemberTeams ? `${member?.name ?? "该成员"} 尚未加入匹配的团队，可显示全部团队后管理成员。` : "没有匹配的团队。", actionLabel: teams.length === 0 ? (readOnly ? undefined : "创建团队") : "显示全部团队", onAction: teams.length === 0 ? (readOnly ? undefined : () => start("create")) : () => { setQuery(""); setOnlyMemberTeams(false); } }}
+      emptyState={{ message: teams.length === 0 ? (readOnly ? "暂无团队。" : "还没有团队，可创建团队为成员分组。") : memberId && onlyMemberTeams ? `${member?.name ?? "该成员"} 尚未加入匹配的团队，可显示全部团队${readOnly ? "。" : "后管理成员。"}` : "没有匹配的团队。", actionLabel: teams.length === 0 ? (readOnly ? undefined : "创建团队") : "显示全部团队", onAction: teams.length === 0 ? (readOnly ? undefined : () => start("create")) : () => { setQuery(""); setOnlyMemberTeams(false); } }}
       rowActions={readOnly ? undefined : (team) => ({ label: `${team.name} 操作`, primaryAction: { id: "members", label: "管理成员", ariaLabel: `管理 ${team.name} 的成员`, onSelect: () => start("members", team) }, items: [
         { id: "rename", label: "改名", onSelect: () => start("rename", team) },
         { id: "delete", label: "删除", destructive: true, onRequestConfirmation: () => { setDeleting(team); setError(""); } }
       ] })} />
-    <ModalDialog open={Boolean(editing)} className="user-permissions-modal-card modal-card--md" onDismiss={() => void dismiss()}>{({ titleId }) => <>
+    <ModalDialog open={Boolean(editing)} className="user-permissions-modal-card member-details-card modal-card--md" onDismiss={() => void dismiss()}>{({ titleId }) => <>
       <h2 id={titleId}>{title}</h2>
-      <form id="organization-team-editor" className="modal-body" aria-label={title} aria-busy={pending} onSubmit={(event) => { event.preventDefault(); void save(); }}>
-        <fieldset className="user-permissions-modal-fields" disabled={pending || readOnly}>
+      <form id="organization-team-editor" className="member-details" aria-label={title} aria-busy={pending} onSubmit={(event) => { event.preventDefault(); void save(); }}>
+        <fieldset className="member-organization-roles" disabled={pending || readOnly}>
         {editing?.kind === "members" ? <div className="member-details__section">
           {member ? <p className="member-details__hint">正在管理 {member.name} 的团队归属；其他成员保持原有选择。</p> : null}
           <MultiSelectDropdown label="选择团队成员" value={memberIds} disabled={pending || readOnly} searchable options={users.map((user) => ({ value: user.id, label: `${user.name} · ${user.username ?? user.email ?? user.id}${user.isActive ? "" : "（已停用）"}` }))} onChange={setMemberIds} />

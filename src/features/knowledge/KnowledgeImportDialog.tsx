@@ -18,8 +18,8 @@ const labels = { created: "已创建草稿", duplicate_skipped: "重复，已跳
   extraction_failed: "提取失败，草稿已保留", rejected: "导入失败" };
 const isZip = (file: File) => /\.zip$/i.test(file.name);
 
-export function KnowledgeImportDialog({ open, repository, onClose, onComplete, organizationId, resumeBatchId }: {
-  open: boolean; repository: KnowledgeRepository; onClose: () => void; onComplete: () => void; organizationId?: string; resumeBatchId?: string;
+export function KnowledgeImportDialog({ open, repository, onClose, onComplete, organizationId, resumeBatchId, readOnly = false }: {
+  open: boolean; repository: KnowledgeRepository; onClose: () => void; onComplete: () => void; organizationId?: string; resumeBatchId?: string; readOnly?: boolean;
 }) {
   const requestClose = () => { const decision = requestSettingsLeave(); if (decision instanceof Promise) void decision.then((allowed) => { if (allowed) onClose(); }); else if (decision) onClose(); };
   const [files, setFiles] = useState<File[]>([]);
@@ -45,6 +45,7 @@ export function KnowledgeImportDialog({ open, repository, onClose, onComplete, o
   }, [open, repository, resumeBatchId]);
 
   const complete = async (id: string) => {
+    if (readOnly) return;
     setError("");
     try {
       await repository.completeImport(id);
@@ -56,6 +57,7 @@ export function KnowledgeImportDialog({ open, repository, onClose, onComplete, o
     }
   };
   const submit = async () => {
+    if (readOnly) return;
     if (!files.length) { setError("请选择要导入的文档。"); return; }
     if (files.filter(isZip).length > 1) { setError("每批最多选择一个 ZIP 压缩包。"); return; }
     if (files.filter((file) => !isZip(file)).length > KNOWLEDGE_IMPORT_DOCUMENT_LIMIT) { setError(`每批最多导入 ${KNOWLEDGE_IMPORT_DOCUMENT_LIMIT} 个文档。`); return; }
@@ -103,18 +105,18 @@ export function KnowledgeImportDialog({ open, repository, onClose, onComplete, o
     setPending(false);
   };
 
-  return <><SettingsLeaveGuard dirty={open && (!finished && (files.length > 0 || tags.length > 0) || pending || summaryPending)} saving={pending || summaryPending} />
+  return <><SettingsLeaveGuard dirty={!readOnly && open && (!finished && (files.length > 0 || tags.length > 0) || pending || summaryPending)} saving={!readOnly && (pending || summaryPending)} />
   <ModalDialog open={open} onDismiss={requestClose} describedBy backdropClassName="knowledge-modal-backdrop"
     className="submission-dialog modal-card--lg flex min-w-0 flex-col gap-4">
     {({ titleId, descriptionId }) => <>
       <div>
-        <h2 id={titleId} className="text-base font-semibold text-foreground">批量导入</h2>
+        <h2 id={titleId} className="text-base font-semibold text-foreground">{readOnly ? "导入报告" : "批量导入"}</h2>
         <p id={descriptionId} className="mt-1 text-xs text-muted-foreground">
-          支持 PDF、DOCX、TXT、MD 和一个 ZIP 压缩包，文件夹名转为标签。每批最多 {KNOWLEDGE_IMPORT_DOCUMENT_LIMIT} 个文档、解压后 {KNOWLEDGE_IMPORT_BYTE_LIMIT / 1024 / 1024} MB，每个文档最多 {KNOWLEDGE_FILE_BYTE_LIMIT / 1024 / 1024} MB。每份文档创建独立草稿，重复内容跳过。
+          {readOnly ? "查看此批次已记录的导入结果。" : `支持 PDF、DOCX、TXT、MD 和一个 ZIP 压缩包，文件夹名转为标签。每批最多 ${KNOWLEDGE_IMPORT_DOCUMENT_LIMIT} 个文档、解压后 ${KNOWLEDGE_IMPORT_BYTE_LIMIT / 1024 / 1024} MB，每个文档最多 ${KNOWLEDGE_FILE_BYTE_LIMIT / 1024 / 1024} MB。每份文档创建独立草稿，重复内容跳过。`}
         </p>
       </div>
       <div className="min-h-0 overflow-auto">
-        {!batchId ? <div className="flex flex-col gap-4">
+        {!readOnly && !batchId ? <div className="flex flex-col gap-4">
           <FileDropZone label="选择文档或 ZIP" multiple accept=".pdf,.docx,.txt,.md,.zip" files={files} disabled={pending}
             onSelect={(selected) => setFiles((previous) => [...previous, ...selected])}
             onRemove={(index) => setFiles((previous) => previous.filter((_, i) => i !== index))} />
@@ -148,11 +150,11 @@ export function KnowledgeImportDialog({ open, repository, onClose, onComplete, o
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <div className="flex shrink-0 justify-end gap-2">
         <Button variant="outline" size="sm" onClick={requestClose}>关闭</Button>
-        {!batchId ? <Button size="sm" disabled={pending || !files.length} aria-busy={pending || undefined} onClick={() => void submit()}>
+        {!readOnly && !batchId ? <Button size="sm" disabled={pending || !files.length} aria-busy={pending || undefined} onClick={() => void submit()}>
           {pending ? "正在开始…" : "开始导入"}
         </Button> : null}
-        {summaryPending ? <Button size="sm" onClick={() => void complete(batchId!)}>{resumeBatchId ? "完成批次汇总" : "重试汇总"}</Button> : null}
-        {finished && !summaryPending ? <Button size="sm" onClick={() => {
+        {!readOnly && summaryPending ? <Button size="sm" onClick={() => void complete(batchId!)}>{resumeBatchId ? "完成批次汇总" : "重试汇总"}</Button> : null}
+        {!readOnly && finished && !summaryPending ? <Button size="sm" onClick={() => {
           setBatchId(null); setFiles([]); setRows([]); setTags(""); setFinished(false); setError("");
         }}>继续导入</Button> : null}
       </div>

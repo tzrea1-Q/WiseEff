@@ -330,8 +330,8 @@ test("xiaoze-history", async ({ page }) => {
 
 test("organization-and-governance-members", async ({ page }) => {
   await openWorkflow(page, "/organization/members");
-  await expect(page.getByRole("table", { name: "平台用户" })).toBeVisible();
-  await expect(page.getByRole("table", { name: "平台用户" }).locator("tbody tr").first()).toContainText("Chen Na");
+  await expect(page.getByRole("table", { name: "组织成员" })).toBeVisible();
+  await expect(page.getByRole("table", { name: "组织成员" }).locator("tbody tr").first()).toContainText("Chen Na");
   await capture(page, "organization-and-governance-members");
 });
 

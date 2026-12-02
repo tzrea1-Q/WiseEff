@@ -126,12 +126,16 @@ function inspectHeadTree(cwd: string, head: string): void {
 
 function requireRepositoryMetadata(cwd: string): RepositoryMetadata {
   strictConfig(cwd);
-  if (decode(gitChecked(cwd, ["rev-parse", "--is-inside-work-tree"])).trim() !== "true"
-    || decode(gitChecked(cwd, ["rev-parse", "--is-shallow-repository"])).trim() !== "false"
-    || decode(gitChecked(cwd, ["rev-parse", "--show-object-format"])).trim() !== "sha1") return fail("UNCONFIRMED_REPOSITORY");
-  if (decode(gitChecked(cwd, ["rev-parse", "--show-prefix"])) !== "\n") return fail("NON_ROOT_CWD");
-  for (const relative of ["shallow", "info/grafts", "objects/info/alternates", "info/sparse-checkout"]) {
-    const file = path.resolve(cwd, decode(gitChecked(cwd, ["rev-parse", "--path-format=absolute", "--git-path", relative])).trim());
+  const metadataPaths = ["shallow", "info/grafts", "objects/info/alternates", "info/sparse-checkout"];
+  const [inside, shallow, format, prefix, ...filesToCheck] = decode(gitChecked(cwd, [
+    "rev-parse", "--is-inside-work-tree", "--is-shallow-repository", "--show-object-format", "--show-prefix",
+    "--path-format=absolute", ...metadataPaths.flatMap(relative => ["--git-path", relative]),
+  ])).split("\n");
+  if (inside !== "true" || shallow !== "false" || format !== "sha1") return fail("UNCONFIRMED_REPOSITORY");
+  if (prefix !== "") return fail("NON_ROOT_CWD");
+  if (filesToCheck.pop() !== "" || filesToCheck.length !== metadataPaths.length
+    || filesToCheck.some(file => !path.isAbsolute(file))) return fail("UNCONFIRMED_REPOSITORY");
+  for (const file of filesToCheck) {
     if (existsSync(file)) {
       const stat = lstatSync(file);
       if (!stat.isFile() || stat.isSymbolicLink()) return fail("UNCONFIRMED_REPOSITORY");

@@ -1,8 +1,9 @@
-import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { probeDtsPreprocessor } from "./cppSources";
+import { pinnedDtsPreprocessor, prepareDtsSources, probeDtsPreprocessor } from "./cppSources";
 import { requirePinnedDtsPreprocessor } from "../../../scripts/bootstrap-dts-toolchain";
 
 describe("preprocessing sandbox probe diagnostics", () => {
@@ -71,4 +72,79 @@ describe("preprocessing sandbox probe diagnostics", () => {
       await rejected;
     } finally { vi.useRealTimers(); rmSync(dir, { recursive: true, force: true }); }
   });
+});
+
+it.each([
+  { platform: "darwin", compilerExit: 0, cleanupExit: 0, error: null, checkRecovery: true },
+  { platform: "linux", compilerExit: 0, cleanupExit: 0, error: null },
+  { platform: "darwin", compilerExit: 137, cleanupExit: 0, error: "preprocess-limit" },
+  { platform: "linux", compilerExit: 137, cleanupExit: 0, error: "preprocess-limit" },
+  { platform: "darwin", compilerExit: 0, cleanupExit: 1, error: "preprocess-failed" },
+  { platform: "darwin", compilerExit: 137, cleanupExit: 1, error: "preprocess-limit" },
+])("runs and cleans up CPP on $platform (compiler $compilerExit, cleanup $cleanupExit)", async ({ platform, compilerExit, cleanupExit, error, checkRecovery }) => {
+  const platformDescriptor = Object.getOwnPropertyDescriptor(process, "platform")!;
+  const originalPath = process.env.PATH;
+  const dir = mkdtempSync(join(tmpdir(), "dts-cleanup-"));
+  const callsFile = join(dir, "calls");
+  const orphanId = "a".repeat(64);
+  const orphanName = "wiseeff-cpp-abcd0000-abcd-abcd-abcd-abcd00000000";
+  const image = pinnedDtsPreprocessor().image;
+  try {
+    const previous = checkRecovery ? spawnSync(process.execPath, ["-e", "process.kill(process.pid, 'SIGKILL')"]) : null;
+    if (checkRecovery) expect(previous).toMatchObject({ signal: "SIGKILL" });
+    writeFileSync(join(dir, "docker"), `#!/bin/sh
+case "$1" in
+  image) echo linux/amd64 ;;
+  info) echo "true true true" ;;
+  ps)
+    ${checkRecovery ? `[ "$5" = status=exited ] || exit 1
+    scope=${"$"}{7#label=wiseeff.dts.cpp.macos-cleanup-scope=}
+    printf '%s\\t%s\\t%s\\t%s\\t%s\\n' '${orphanId}' '${orphanName}' '${image}' '${previous?.pid}' "$scope"
+    printf '%s\\t%s\\t%s\\t%s\\t%s\\n' '${"b".repeat(64)}' '${orphanName}' '${image}' '${process.pid}' "$scope"
+    printf '%s\\t%s\\t%s\\t%s\\t%s\\n' '${"c".repeat(64)}' '${orphanName}' 'different-image' '${previous?.pid}' "$scope"
+    printf '%s\\t%s\\t%s\\t%s\\t%s\\n' '${"d".repeat(64)}' '${orphanName}' '${image}' '${previous?.pid}' 'different-scope'
+    printf '%s\\t%s\\t%s\\t%s\\t%s\\n' '${"e".repeat(64)}' 'other-container' '${image}' '${previous?.pid}' "$scope"` : ":"}
+    ;;
+  run)
+    printf '%s\\n' "$*" >> '${callsFile}'
+    printf '%s\\n' '# 2 "board.dts"' '/ {};'
+    if [ ${compilerExit} -ne 0 ]; then echo "original compiler diagnostic" >&2; fi
+    exit ${compilerExit}
+    ;;
+  rm)
+    printf '%s\\n' "$*" >> '${callsFile}'
+    exit ${cleanupExit}
+    ;;
+esac
+`, { mode: 0o755 });
+    Object.defineProperty(process, "platform", { value: platform });
+    process.env.PATH = dir;
+    const result = prepareDtsSources({
+      entryFile: "board.dts", overlayOrder: [], includeSearchPaths: [],
+      files: new Map([["board.dts", { fileVersionId: "board-v1", content: "#define UNUSED 1\n/ {};\n" }]]),
+    });
+    if (error) await expect(result).rejects.toMatchObject({ code: error });
+    else await expect(result).resolves.toMatchObject({ receipt: { schemaVersion: "dts-cpp/v1" } });
+    if (compilerExit) await expect(result).rejects.toThrow("original compiler diagnostic");
+    if (cleanupExit) await expect(result).rejects.toThrow("临时预处理容器清理失败");
+
+    const calls = readFileSync(callsFile, "utf8").trim().split("\n");
+    const runs = calls.filter(call => call.startsWith("run ")).map(call => call.split(" "));
+    expect(runs).toHaveLength(error ? 1 : 2);
+    const names = runs.map(args => {
+      expect(args.includes("--rm")).toBe(platform === "linux");
+      const name = args[args.indexOf("--name") + 1];
+      expect(name).toMatch(/^wiseeff-cpp-/u);
+      return name;
+    });
+    expect(new Set(names).size).toBe(runs.length);
+    expect(calls.filter(call => call.startsWith("rm "))).toEqual([
+      ...(checkRecovery ? [`rm ${orphanId}`] : []),
+      ...(platform === "darwin" || compilerExit !== 0 ? names.map(name => `rm --force ${name}`) : []),
+    ]);
+  } finally {
+    Object.defineProperty(process, "platform", platformDescriptor);
+    process.env.PATH = originalPath;
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

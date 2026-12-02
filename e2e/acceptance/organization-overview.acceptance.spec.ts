@@ -40,21 +40,21 @@ test("organization overview retains administrator scope while ordinary members u
     await page.screenshot({ path: testInfo.outputPath("organization-overview-ready-1440.png"), animations: "disabled" });
     const nav = page.getByRole("navigation", { name: "组织管理范围", exact: true });
     for (const [label, path] of [["成员与权限", "members"], ["邀请", "invitations"], ["团队", "teams"], ["项目参与", "projects"], ["业务交接", "handovers"], ["资源", "resources"], ["组织资料", "settings"], ["概览", ""]]) {
-      await nav.getByRole("button", { name: label, exact: true }).click();
+      await nav.getByRole("link", { name: label, exact: true }).click();
       await expect(page).toHaveURL(new RegExp(`/organization${path ? `/${path}` : ""}\\?organizationId=${org}$`));
       await expect(page.getByRole("region", { name: "当前操作组织", exact: true })).toContainText(name);
-      if (path === "members") await expect(page.getByRole("table", { name: "平台用户", exact: true })).toContainText("概览普通成员");
+      if (path === "members") await expect(page.getByRole("table", { name: "组织成员", exact: true })).toContainText("概览普通成员");
       if (path === "teams") await expect(page.getByRole("table", { name: "组织团队", exact: true })).toContainText("研发团队");
       if (path === "projects") await expect(page.getByRole("combobox", { name: "选择项目", exact: true })).toBeVisible();
     }
-    await nav.getByRole("button", { name: "资源", exact: true }).click();
+    await nav.getByRole("link", { name: "资源", exact: true }).click();
     for (const title of ["设备代理", "集成凭据"]) await expect(page.getByRole("region", { name: "组织资源", exact: true }).getByRole("button", { name: title, exact: true })).toBeVisible();
     for (const title of ["参数资源", "知识库", "日志分析"]) await expect(page.getByRole("region", { name: "组织资源", exact: true }).getByRole("button", { name: title, exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "设备代理", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/organization/bridges\\?organizationId=${org}$`));
     await page.getByRole("button", { name: "集成凭据", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/organization/integrations\\?organizationId=${org}$`));
-    await nav.getByRole("button", { name: "资源", exact: true }).click();
+    await nav.getByRole("link", { name: "资源", exact: true }).click();
     for (const [title, destination] of [["设备代理", "/organization/bridges"], ["集成凭据", "/organization/integrations"]]) {
       await page.getByRole("region", { name: "组织资源", exact: true }).getByRole("button", { name: title, exact: true }).click();
       await expect(page).toHaveURL(url => url.pathname === destination && url.searchParams.get("organizationId") === org);
@@ -71,7 +71,7 @@ test("organization overview retains administrator scope while ordinary members u
       if (failSummary) { await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: { code: "INTERNAL_ERROR", message: "组织概览暂不可用" } }) }); }
       else await route.continue();
     });
-    await nav.getByRole("button", { name: "概览", exact: true }).click();
+    await nav.getByRole("link", { name: "概览", exact: true }).click();
     await expect(page.getByRole("alert")).toContainText("组织概览暂不可用");
     await page.screenshot({ path: testInfo.outputPath("organization-overview-failure-1440.png"), animations: "disabled" });
     failSummary = false;

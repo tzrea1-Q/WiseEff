@@ -150,7 +150,7 @@ test.describe("M5.5 permissions matrix browser acceptance", () => {
     expect(target).toBeDefined();
     const identifier = target!.username ?? target!.email ?? target!.name;
     await page.getByRole("search", { name: "用户筛选" }).getByLabel("搜索").fill(identifier);
-    const member = page.getByRole("table", { name: "平台用户", exact: true }).getByRole("row").filter({ hasText: identifier });
+    const member = page.getByRole("table", { name: "组织成员", exact: true }).getByRole("row").filter({ hasText: identifier });
     await member.getByRole("button", { name: `查看 ${target!.name} 的成员资料` }).click();
     const memberDialog = page.getByRole("dialog", { name: `${target!.name} · 成员资料` });
     await memberDialog.getByRole("tab", { name: "访问权限", exact: true }).click();

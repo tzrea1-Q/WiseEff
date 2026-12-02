@@ -81,12 +81,12 @@ export function PlatformOrganizationsPage({ client, authClient, onNavigate }: { 
       filterBar={<SearchField value={query} onValueChange={setQuery} ariaLabel="搜索组织" placeholder="搜索组织名称或编号" loading={loading} maxLength={200} />}
       notice={<>{notice ? <p role="status">{notice}</p> : null}{authenticationError ? <SectionError message={authenticationError} onRetry={() => setAuthenticationAttempt(value => value + 1)} /> : null}</>}
       tableState={loading ? <SectionSkeleton label="正在加载组织目录" /> : error ? <SectionError message={error} onRetry={() => setAttempt((value) => value + 1)} /> : undefined}
-      table={{ rows: items, rowKey: (row) => row.id, ariaLabel: "平台组织目录", columns: [
-        { key: "name", header: "组织", render: (row) => <div><strong>{row.name}</strong><div className="platform-organizations__id">{row.id}</div></div> },
+      table={{ fluid: true, rows: items, rowKey: (row) => row.id, ariaLabel: "平台组织目录", columns: [
+        { key: "name", header: "组织", render: (row) => <div className="whitespace-normal [overflow-wrap:anywhere]"><strong>{row.name}</strong><div className="platform-organizations__id">{row.id}</div></div> },
         { key: "status", header: "状态", render: row => <Badge variant="secondary">{row.status === "deleting" ? "清理中" : row.status === "suspended" ? "已停用" : "正常"}</Badge> },
-        { key: "administrators", header: "管理员", render: (row) => row.administrators.map((admin) => `${admin.name}${!admin.isActive ? "（已停用）" : !admin.canLogin ? "（未配置登录身份）" : ""}`).join("、") || "暂无管理员" },
+        { key: "administrators", header: "管理员", render: (row) => <div className="whitespace-normal [overflow-wrap:anywhere]">{row.administrators.map((admin) => `${admin.name}${!admin.isActive ? "（已停用）" : !admin.canLogin ? "（未配置登录身份）" : ""}`).join("、") || "暂无管理员"}</div> },
         { key: "createdAt", header: "创建时间", render: (row) => formatAbsolute(row.createdAt) }
-      ] }} rowActions={(row) => ({ label: `${row.name}操作`, items: [{ id: "details", label: "查看资料", onSelect: () => { setSelected(row); setAdministratorOpen(false); setNotice(""); } }, ...(row.status !== "deleting" ? [{ id: "administrators", label: "管理管理员", onSelect: () => { setSelected(row); setAdministratorOpen(true); setNotice(""); } }] : [])], primaryAction: { id: "enter", label: row.status === "deleting" ? "查看清理进度" : "进入组织", onSelect: () => row.status === "deleting" ? setErasure("records") : onNavigate(`/organization?organizationId=${encodeURIComponent(row.id)}`) } })}
+      ] }} rowActions={(row) => ({ label: `${row.name}操作`, items: [{ id: "details", label: "查看资料", onSelect: () => { setSelected(row); setAdministratorOpen(false); setNotice(""); } }, ...(row.status !== "deleting" ? [{ id: "administrators", label: "调整组织管理员", onSelect: () => { setSelected(row); setAdministratorOpen(true); setNotice(""); } }] : [])], primaryAction: { id: "enter", label: row.status === "deleting" ? "查看清理进度" : "进入组织", onSelect: () => row.status === "deleting" ? setErasure("records") : onNavigate(`/organization?organizationId=${encodeURIComponent(row.id)}`) } })}
       emptyState={{ title: query ? "未找到匹配的组织" : "暂无组织", message: query ? "调整名称或编号后重试。" : "创建组织并指定初始管理员。" }} />
     {registrationSettingsOpen ? <ExperienceRegistrationSettings client={client} local={authentication?.provider === "local"} onClose={() => setRegistrationSettingsOpen(false)} /> : null}
     {deletionPreview ? <OrganizationDeletionPreviewDialog key={deletionPreview} organizationId={deletionPreview} client={client} onClose={() => setDeletionPreview(null)} onNavigate={onNavigate} onOpenRegistrationSettings={() => { setDeletionPreview(null); setRegistrationSettingsOpen(true); }} onRequestDelete={preview => { setDeletionPreview(null); setErasure(preview); }} /> : null}
@@ -115,7 +115,7 @@ export function PlatformOrganizationsPage({ client, authClient, onNavigate }: { 
       {({ titleId }) => <><h3 id={titleId}>组织资料</h3>{selected ? <dl className="platform-organizations__details">
         <dt>名称</dt><dd>{selected.name}</dd><dt>组织编号</dt><dd>{selected.id}</dd><dt>状态</dt><dd>{selected.status === "deleting" ? "清理中" : selected.status === "suspended" ? "已停用" : "正常"}</dd>
         <dt>创建时间</dt><dd>{formatAbsolute(selected.createdAt)}</dd><dt>管理员</dt><dd>{selected.administrators.map((admin) => `${admin.name}${!admin.isActive ? "（已停用）" : !admin.canLogin ? "（未配置登录身份）" : ""}`).join("、") || "暂无管理员"}</dd>
-      </dl> : null}{selected && selected.status !== "deleting" ? <Button variant="outline" disabled={administratorPending} onClick={() => setAdministratorOpen(value => !value)} aria-expanded={administratorOpen}>管理管理员</Button> : null}
+      </dl> : null}{selected && selected.status !== "deleting" ? <Button variant="outline" disabled={administratorPending} onClick={() => setAdministratorOpen(value => !value)} aria-expanded={administratorOpen}>{administratorOpen ? "收起管理员操作" : "增授或新建管理员"}</Button> : null}
       {selected && selected.status !== "deleting" && administratorOpen ? <OrganizationAdministratorControls key={selected.id} organization={selected} authentication={authentication} client={client} onPendingChange={setAdministratorPending}
         onUpdated={(item) => { setSelected(item); setAttempt((value) => value + 1); setNotice("组织管理员已调整。"); }} /> : null}
       <div className="platform-organizations__actions"><Button variant="outline" disabled={administratorPending} onClick={() => setSelected(null)}>关闭</Button>
@@ -124,7 +124,10 @@ export function PlatformOrganizationsPage({ client, authClient, onNavigate }: { 
         {selected?.status === "deleting" ? <Button onClick={() => { setSelected(null); setErasure("records"); }}>查看清理进度</Button> : selected ? <Button disabled={administratorPending} onClick={() => onNavigate(`/organization?organizationId=${encodeURIComponent(selected.id)}`)}>进入组织</Button> : null}</div></>}
     </ModalDialog>
     <ConfirmDialog open={lifecycleOpen} title={selected?.status === "suspended" ? "恢复组织" : "停用组织"}
-      description={selected?.status === "suspended" ? "恢复组织业务后，已单独停用的成员和已撤销的凭据仍保持原状态。" : "成员将仅可查看数据，新业务、排队任务、回调和设备操作暂停。已启动的分析与索引允许保存结果，已发出的设备操作显示实际结果。"}
+      description={<div className="flex flex-col gap-2 [overflow-wrap:anywhere]">
+        {selected ? <p><strong>{selected.name}</strong>（组织编号 {selected.id}）</p> : null}
+        <p>{selected?.status === "suspended" ? "恢复组织业务后，已单独停用的成员和已撤销的凭据仍保持原状态。" : "成员将仅可查看数据，新业务、排队任务、回调和设备操作暂停。已启动的分析与索引允许保存结果，已发出的设备操作显示实际结果。"}</p>
+      </div>}
       confirmLabel={selected?.status === "suspended" ? "确认恢复组织" : "确认停用组织"} pending={administratorPending} error={lifecycleError}
       onCancel={() => setLifecycleOpen(false)} onConfirm={() => {
         if (!selected || administratorPending) return;

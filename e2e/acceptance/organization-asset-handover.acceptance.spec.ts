@@ -34,12 +34,14 @@ test("takes over pending organization assets after departure and account deletio
   let failList = true;
   await page.route(url => url.pathname === "/api/v1/knowledge/handovers", route => failList ? route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: { code: "INTERNAL_ERROR", message: "交接清单暂不可用" } }) }) : route.continue());
   await signInBrowserAsRole(page, "platform-admin", `/organization/members?organizationId=${org}`);
-  await page.getByRole("button", { name: "业务交接", exact: true }).click();
+  await page.getByRole("link", { name: "业务交接", exact: true }).click();
   await expect(page.getByText("交接清单暂不可用", { exact: true })).toBeVisible(); failList = false;
   await page.getByRole("button", { name: "重试", exact: true }).click();
   const knowledge = page.getByRole("table", { name: "知识业务交接", exact: true }), feedbackTable = page.getByRole("table", { name: "反馈业务交接", exact: true });
   let row = knowledge.getByRole("row").filter({ hasText: title });
   await expect(row).toContainText("待交接"); await expect(feedbackTable).toContainText(feedbackTitle);
+  await expect(feedbackTable).toContainText("原作者未提交的反馈");
+  await expect(feedbackTable).toContainText(feedbackId);
   await page.screenshot({ path: testInfo.outputPath("organization-assets-pending-1440.png"), animations: "disabled" });
   await row.getByRole("button", { name: "继续处理", exact: true }).click();
   let editor = page.getByRole("dialog", { name: "编辑知识条目", exact: true });
@@ -47,6 +49,7 @@ test("takes over pending organization assets after departure and account deletio
   await editor.getByRole("button", { name: "保存为新修订", exact: true }).click(); await expect(editor).toHaveCount(0);
   await row.getByRole("button", { name: /更多$/ }).click(); await page.getByRole("menuitem", { name: "指定接任者", exact: true }).click();
   const assignment = page.getByRole("dialog", { name: "指定接任者", exact: true });
+  await expect(assignment.getByRole("button", { name: "保存交接", exact: true })).toBeDisabled();
   await assignment.getByRole("combobox", { name: "接任者", exact: true }).click(); await page.getByRole("option", { name: successorName, exact: true }).click();
   await page.screenshot({ path: testInfo.outputPath("organization-assets-assignment-1440.png"), animations: "disabled" });
   await assignment.getByRole("button", { name: "保存交接", exact: true }).click(); await expect(assignment).toHaveCount(0); await expect(row).toHaveCount(0);

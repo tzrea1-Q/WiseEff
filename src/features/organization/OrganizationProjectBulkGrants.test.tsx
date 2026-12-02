@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { OrganizationProjectsPanel } from "./OrganizationProjectsPanel";
 import { createUserGovernanceClient } from "@/infrastructure/http/userGovernanceClient";
 import { createApiClient } from "@/infrastructure/http/apiClient";
+import { requestSettingsLeave } from "@/application/settingsFormNavigation";
 
 afterEach(() => vi.unstubAllGlobals());
 const person = (id: string, isActive = true) => ({ id, name: id, title: "Engineer", isActive, organizationId: "target", roles: [], createdAt: "2026-01-01", lastActiveAt: null });
@@ -62,12 +63,33 @@ it("previews concrete team members and adds roles without replacing existing par
     { roles: ["hardware-user", "software-user"], expectedRoles: ["hardware-user"] },
     { roles: ["software-user"], expectedRoles: [] }
   ]);
+  expect(requestSettingsLeave()).toBe(true);
+  await userEvent.click(within(dialog).getByRole("button", { name: "关闭" }));
+  expect(dialog).not.toBeInTheDocument();
+});
+it("retains draft selections until the administrator confirms leaving", async () => {
+  setup();
+  await userEvent.click(await screen.findByRole("button", { name: "批量授予项目角色" }));
+  const dialog = screen.getByRole("dialog", { name: "批量授予项目角色" });
+  await userEvent.click(await within(dialog).findByRole("combobox", { name: "选择来源团队" }));
+  await userEvent.click(screen.getByRole("option", { name: "Engineering" }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "关闭" }));
+  const confirm = screen.getByRole("dialog", { name: "放弃未保存的更改？" });
+  await userEvent.click(within(confirm).getByRole("button", { name: "继续编辑" }));
+  expect(within(dialog).getByRole("button", { name: "选择实际授权成员 (4)" })).toHaveAccessibleDescription(/Alice.*Bob/);
+  await userEvent.keyboard("{Escape}");
+  await userEvent.click(within(screen.getByRole("dialog", { name: "放弃未保存的更改？" })).getByRole("button", { name: "放弃并离开" }));
+  expect(dialog).not.toBeInTheDocument();
 });
 it("retains mixed results and reconciles conflict and uncertain writes before retrying only unfinished members", async () => {
   const { bodies } = setup("retry");
   const dialog = await preview();
   await userEvent.click(within(dialog).getByRole("button", { name: "确认授予 2 人" }));
   expect(await within(dialog).findByText("已生效 0 人，需重试 2 人，已跳过 2 人")).toBeInTheDocument();
+  let leave: ReturnType<typeof requestSettingsLeave> | undefined;
+  act(() => { leave = requestSettingsLeave(); });
+  await userEvent.click(within(screen.getByRole("dialog", { name: "放弃未保存的更改？" })).getByRole("button", { name: "继续编辑" }));
+  await expect(leave).resolves.toBe(false);
   expect(within(dialog).queryByRole("button", { name: "确认授予 2 人" })).not.toBeInTheDocument();
   await userEvent.click(within(dialog).getByRole("button", { name: "重新核对可重试项" }));
   expect(await within(dialog).findByText("已核实生效")).toBeInTheDocument();
@@ -83,6 +105,7 @@ it("stops the remaining batch when its target workspace is left during a pending
   const dialog = await preview();
   await userEvent.click(within(dialog).getByRole("button", { name: "确认授予 2 人" }));
   await vi.waitFor(() => expect(bodies).toHaveLength(1));
+  expect(requestSettingsLeave()).toBe(false);
   unmount();
   await act(async () => { release(); await held; });
   expect(bodies).toHaveLength(1);

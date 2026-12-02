@@ -6,7 +6,6 @@ import { describe, expect, it, vi } from "vitest";
 import { browserPlatformSkips, buildCodexBrowserEvidence, checkCodexLanePorts, codexBrowserEvidenceSchema, launchCodexBrowserSuite, planCodexBrowserRun, runCodexBrowserCli, runCodexBrowserPlan, summarizeBrowserReport } from "./run-codex-browser";
 import { selectBrowserImpact, type StaticCoverage } from "./test-impact";
 import { buildPlaywrightWebServers } from "../playwright.shared";
-import { createBearerTokenForUser } from "../e2e/acceptance/helpers/runtime";
 import { castByRole } from "../e2e/acceptance/helpers/cast";
 import { developmentAuthContext } from "../server/modules/auth/routes";
 
@@ -56,6 +55,9 @@ describe("Codex browser runner", () => {
       const plan = planCodexBrowserRun({ ...worktree, root }, selection, { ...environment, AUTH_MODE: "development" }, "darwin");
       let sequence = 0;
       let seeded = false;
+      const acceptanceTokens: Array<string | undefined> = [];
+      let acceptanceIssuer: string | undefined;
+      let acceptanceSecret: string | undefined;
       const result = await runCodexBrowserPlan(plan, ["src/features/log-analysis/LogsPage.tsx"], (command, args, options) => launchCodexBrowserSuite(command, args, options, {
         spawn: (executable, childArgs, childOptions) => {
           const name = childArgs.includes("scripts/browser-seed-contract.ts") ? "seed" : childArgs.includes("server/index.ts") ? "api" : childArgs.includes("--strictPort") ? "frontend" : "tests";
@@ -63,9 +65,21 @@ describe("Codex browser runner", () => {
           expect(executable).toBe("/usr/bin/sandbox-exec");
           expect(childArgs.slice(0, 2)).toEqual(args.slice(0, 2));
           expect(childOptions.detached).toBe(true);
-          expect(childOptions.env).toMatchObject({ DATABASE_URL: plan.env.DATABASE_URL, WISEEFF_RUNTIME_LANE: "7", AUTH_TOKEN_HMAC_SECRET: "test-hmac-secret" });
+          expect(childOptions.env).toMatchObject({ DATABASE_URL: plan.env.DATABASE_URL, WISEEFF_RUNTIME_LANE: "7" });
+          if (options.suite === "quality") expect(childOptions.env.AUTH_TOKEN_HMAC_SECRET).toBe(plan.env.AUTH_TOKEN_HMAC_SECRET);
+          else if (name === "api") {
+            acceptanceIssuer = childOptions.env.AUTH_TOKEN_ISSUER;
+            acceptanceSecret = childOptions.env.AUTH_TOKEN_HMAC_SECRET;
+            expect(acceptanceIssuer).not.toBe(plan.env.AUTH_TOKEN_ISSUER);
+            expect(acceptanceSecret).toMatch(/^[a-f0-9]{64}$/);
+            expect(acceptanceSecret).not.toBe(plan.env.AUTH_TOKEN_HMAC_SECRET);
+          } else if (name === "frontend") expect(childOptions.env.AUTH_TOKEN_HMAC_SECRET).toBeUndefined();
+          else if (name === "tests") expect(childOptions.env.AUTH_TOKEN_HMAC_SECRET).toBe(acceptanceSecret);
           if (name === "api") expect(childOptions.env.AUTH_MODE).toBe(options.suite === "quality" ? "development" : "production");
           if (name === "frontend") expect(childOptions.env.WISEEFF_LOCAL_BRIDGE_PROXY_URL).toBe("http://127.0.0.1:40014");
+          if (options.suite === "acceptance" && (name === "frontend" || name === "tests")) {
+            acceptanceTokens.push(childOptions.env[name === "frontend" ? "VITE_WISEEFF_API_AUTHORIZATION" : "M5_SMOKE_AUTHORIZATION"]);
+          }
           const child = Object.assign(new ChildProcess(), { pid: ++sequence, exitCode: null, signalCode: null, label: `${options.suite}:${name}` });
           if (name === "tests") {
             expect(childOptions.env.WISEEFF_ACCEPTANCE_NO_START_RUNTIME).toBe("true");
@@ -75,15 +89,20 @@ describe("Codex browser runner", () => {
           if (name === "seed") queueMicrotask(() => { seeded = true; child.emit("close", 0, null); });
           return child;
         },
-        request: async (url, headers) => {
+        request: async (url, headers = {}) => {
           if (url.endsWith("/api/v1/me")) {
             events.push(`${options.suite}:auth:${new URL(url).port}`);
             expect([`${plan.lane.apiURL}/api/v1/me`, `${plan.lane.baseURL}/api/v1/me`]).toContain(url);
-            const actor = castByRole.admin;
             expect(seeded).toBe(true);
-            expect(headers).toEqual(options.suite === "quality" ? { "x-wiseeff-user": developmentAuthContext.user.id } : {
-              Authorization: createBearerTokenForUser(actor.userId, actor.email, actor.name, undefined, plan.env),
-            });
+            if (options.suite === "quality") {
+              expect(headers).toEqual({ "x-wiseeff-user": developmentAuthContext.user.id });
+            } else {
+              acceptanceTokens.push(headers.Authorization);
+              const [payload] = headers.Authorization.replace(/^Bearer /, "").split(".");
+              const claims = JSON.parse(Buffer.from(payload, "base64url").toString());
+              expect(claims).toMatchObject({ sub: castByRole.admin.userId, iss: acceptanceIssuer });
+              expect(claims.exp - claims.iat).toBeLessThanOrEqual(12 * 60 * 60);
+            }
           }
           return 200;
         },
@@ -93,6 +112,8 @@ describe("Codex browser runner", () => {
         },
       }), async () => { events.push("ports"); return null; });
       expect(result.status).toBe("failed");
+      expect(acceptanceTokens).toHaveLength(4);
+      expect(new Set(acceptanceTokens).size).toBe(1);
       expect(result.authProbes).toEqual([
         { suite: "quality", mode: "development", mechanism: "development-header", httpStatus: 200 },
         { suite: "acceptance", mode: "production", mechanism: "bearer", httpStatus: 200 },
@@ -102,6 +123,30 @@ describe("Codex browser runner", () => {
         "ports", "acceptance:start:api", "acceptance:start:frontend", "acceptance:auth:20014", "acceptance:auth:20015", "acceptance:start:tests", "stop:acceptance:tests", "stop:acceptance:frontend", "stop:acceptance:api", "ports",
       ]);
     } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
+  it("uses the configured credentials for the acceptance API and browser proxy", async () => {
+    const plan = planCodexBrowserRun(worktree, selection, {
+      ...environment, M5_SMOKE_AUTHORIZATION: "Bearer direct-api", VITE_WISEEFF_API_AUTHORIZATION: "Bearer browser",
+    }, "darwin");
+    const probes: Array<[string, string]> = [];
+    let pid = 0;
+    const result = await launchCodexBrowserSuite(plan.commands[1].command, plan.commands[1].args, {
+      cwd: worktree.root, env: plan.env, stdio: "inherit", shell: false, suite: "acceptance",
+    }, {
+      spawn: (_command, args) => {
+        const child = Object.assign(new ChildProcess(), { pid: ++pid, exitCode: null, signalCode: null });
+        if (args.includes("test")) queueMicrotask(() => child.emit("close", 0, null));
+        return child;
+      },
+      request: async (url, headers = {}) => {
+        if (url.endsWith("/api/v1/me")) probes.push([url, headers.Authorization]);
+        return 200;
+      },
+      stop: async () => undefined,
+    });
+    expect(result.status).toBe(0);
+    expect(probes).toEqual([[`${plan.lane.apiURL}/api/v1/me`, "Bearer direct-api"], [`${plan.lane.baseURL}/api/v1/me`, "Bearer browser"]]);
   });
 
   it.each([
@@ -173,6 +218,7 @@ describe("Codex browser runner", () => {
     }, {
       spawn: (_command, args) => {
         const name = args.includes("scripts/browser-seed-contract.ts") ? "seed" : args.includes("server/index.ts") ? "api" : args.includes("--strictPort") ? "frontend" : "tests";
+        if (name === "api") expect(args.slice(-4)).toEqual([process.execPath, "--import", "tsx", "server/index.ts"]);
         started.push(name);
         const child = Object.assign(new ChildProcess(), { pid: started.length, label: name, exitCode: null, signalCode: null });
         if (name === "seed") queueMicrotask(() => child.emit("close", failure === "seed" ? 1 : 0, null));

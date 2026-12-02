@@ -72,8 +72,8 @@ test("previews the selected Organization's full erasure impact, retries a failed
   await page.screenshot({ path: testInfo.outputPath("organization-deletion-preview-counts-1440.png"), animations: "disabled" });
   await dialog.getByRole("button", { name: "关闭预览", exact: true }).scrollIntoViewIfNeeded();
   await expect(dialog.getByRole("region", { name: "平台账号影响" })).toContainText("待调离平台账号");
-  await expect(dialog.getByRole("region", { name: "删除边界" })).toContainText("在线删除不等于备份即时擦除");
-  await expect(dialog.getByRole("region", { name: "删除边界" })).toContainText("平台级参数定义删除回执和未完成的全局清理任务保留");
+  await expect(dialog.getByRole("region", { name: "保留范围与恢复边界" })).toContainText("在线删除不等于备份即时擦除");
+  await expect(dialog.getByRole("region", { name: "保留范围与恢复边界" })).toContainText("平台级参数定义删除回执和未完成的全局清理任务保留");
   await page.screenshot({ path: testInfo.outputPath("organization-deletion-preview-boundary-1440.png"), animations: "disabled" });
   await dialog.getByRole("button", { name: "关闭预览", exact: true }).press("Enter"); await expect(dialog).toHaveCount(0);
   await directoryRow.getByRole("button", { name: /更多$/ }).press("Enter");

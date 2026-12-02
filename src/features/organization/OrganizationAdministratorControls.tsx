@@ -40,8 +40,7 @@ export function OrganizationAdministratorControls({ organization, authentication
 
   if (loadError) return <SectionError message={loadError} onRetry={() => setAttempt((value) => value + 1)} />;
   if (!recovery) return <SectionSkeleton label="正在核对有效管理员" />;
-  return <section aria-label="管理员管理" className="platform-organizations__administration">
-    <h4>管理员管理</h4>
+  return <section aria-label="组织管理员操作" className="platform-organizations__administration">
     <p>{recovery.usableAdministratorIds.length ? `当前有 ${recovery.usableAdministratorIds.length} 位可登录的组织管理员。` : "当前没有可登录的组织管理员，请指定负责人。"}</p>
     {!mode ? <div className="platform-organizations__actions">
       <Button variant="outline" disabled={!authentication || !recovery.members.length} onClick={() => choose("existing")}>增授管理员角色</Button>

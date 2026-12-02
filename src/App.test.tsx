@@ -49,7 +49,7 @@ import {
   renderApp
 } from "./test/harness";
 import { createApiClient, WiseEffApiError } from "@/infrastructure/http/apiClient";
-import { createAuthClient } from "@/infrastructure/http/authClient";
+import { clearLocalAuthToken, createAuthClient, readLocalAuthToken, writeLocalAuthToken } from "@/infrastructure/http/authClient";
 import { createDebuggingAdminClient } from "@/infrastructure/http/debuggingAdminClient";
 import { SettingsFormPage } from "@/components/layout/SettingsFormPage";
 import type { InitializationReviewDto, ProjectInitializationStateDto } from "@/domain/parameters/initializationTypes";
@@ -124,11 +124,11 @@ it("waits for the settings leave dialog before changing a shell route", async ()
 it("keeps the current page until an asynchronous browser-back guard is resolved", async () => {
   window.history.replaceState(null, "", "/organization/settings");
   renderApp({ initialAppState: adminState });
-  fireEvent.click(await screen.findByRole("button", { name: "成员与权限" }));
+  fireEvent.click(await screen.findByRole("link", { name: "成员与权限" }));
   render(<SettingsFormPage label="未保存设置" dirty onSave={vi.fn()} onDiscard={vi.fn()}>未保存的草稿</SettingsFormPage>);
   window.history.back();
   const dialog = await screen.findByRole("dialog", { name: "放弃未保存的更改？" });
-  expect(screen.getByRole("table", { name: "平台用户" })).toBeInTheDocument();
+  expect(screen.getByRole("table", { name: "组织成员" })).toBeInTheDocument();
   fireEvent.click(within(dialog).getByRole("button", { name: "继续编辑" }));
   await waitFor(() => expect(window.location.pathname).toBe("/organization/members"));
   window.history.back();
@@ -140,9 +140,9 @@ it("keeps the current page until an asynchronous browser-back guard is resolved"
 it("restores the settings URL after cancelling Back across a history entry created without navigation metadata", async () => {
   window.history.replaceState(null, "", "/organization/settings");
   renderApp({ initialAppState: adminState });
-  fireEvent.click(await screen.findByRole("button", { name: "成员与权限" }));
+  fireEvent.click(await screen.findByRole("link", { name: "成员与权限" }));
   window.history.pushState(null, "", "/organization/members?search=member");
-  fireEvent.click(within(screen.getByRole("navigation", { name: "组织管理范围" })).getByRole("button", { name: "组织资料" }));
+  fireEvent.click(within(screen.getByRole("navigation", { name: "组织管理范围" })).getByRole("link", { name: "组织资料" }));
   await screen.findByRole("region", { name: "组织档案" });
   render(<SettingsFormPage label="未保存设置" dirty onSave={vi.fn()} onDiscard={vi.fn()}>保留未保存的草稿</SettingsFormPage>);
 
@@ -159,9 +159,9 @@ it("restores the settings URL after cancelling Back across a history entry creat
 it("lets a newer browser Back supersede shell navigation waiting on the same leave dialog", async () => {
   window.history.replaceState(null, "", "/organization/settings?previous=1");
   renderApp({ initialAppState: adminState });
-  fireEvent.click(await screen.findByRole("button", { name: "成员与权限" }));
+  fireEvent.click(await screen.findByRole("link", { name: "成员与权限" }));
   const dirtyForm = render(<SettingsFormPage label="未保存设置" dirty onSave={vi.fn()} onDiscard={vi.fn()}>未保存的草稿</SettingsFormPage>);
-  fireEvent.click(within(screen.getByRole("navigation", { name: "组织管理范围" })).getByRole("button", { name: "组织资料" }));
+  fireEvent.click(within(screen.getByRole("navigation", { name: "组织管理范围" })).getByRole("link", { name: "组织资料" }));
   const dialog = screen.getByRole("dialog", { name: "放弃未保存的更改？" });
 
   window.history.back();
@@ -172,7 +172,7 @@ it("lets a newer browser Back supersede shell navigation waiting on the same lea
   expect(window.location.pathname + window.location.search).toBe("/organization/settings?previous=1");
   dirtyForm.unmount();
   window.history.forward();
-  await screen.findByRole("table", { name: "平台用户" });
+  await screen.findByRole("table", { name: "组织成员" });
   expect(window.location.pathname).toBe("/organization/members");
 });
 
@@ -190,7 +190,7 @@ it("guards synthetic route synchronization and preserves the next native Back gu
   window.history.pushState(null, "", "/organization/members");
   window.dispatchEvent(new PopStateEvent("popstate"));
   fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "放弃并离开" }));
-  await screen.findByRole("table", { name: "平台用户" });
+  await screen.findByRole("table", { name: "组织成员" });
   window.history.back();
   fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "继续编辑" }));
   await waitFor(() => expect(window.location.pathname).toBe("/organization/members"));
@@ -222,7 +222,7 @@ it("keeps the current route when a settings form rejects shell navigation", asyn
   const rejectLeave = (event: Event) => event.preventDefault();
   window.addEventListener("wiseeff:settings-before-leave", rejectLeave);
   try {
-    fireEvent.click(await screen.findByRole("button", { name: "成员与权限" }));
+    fireEvent.click(await screen.findByRole("link", { name: "成员与权限" }));
     expect(window.location.pathname).toBe("/organization/settings");
   } finally {
     window.removeEventListener("wiseeff:settings-before-leave", rejectLeave);
@@ -232,7 +232,7 @@ it("keeps the current route when a settings form rejects shell navigation", asyn
 it("restores browser history when a settings form rejects back navigation", async () => {
   window.history.replaceState(null, "", "/organization/settings");
   renderApp({ initialAppState: adminState });
-  fireEvent.click(await screen.findByRole("button", { name: "成员与权限" }));
+  fireEvent.click(await screen.findByRole("link", { name: "成员与权限" }));
   expect(window.location.pathname).toBe("/organization/members");
   const rejectLeave = (event: Event) => event.preventDefault();
   window.addEventListener("wiseeff:settings-before-leave", rejectLeave);
@@ -241,7 +241,7 @@ it("restores browser history when a settings form rejects back navigation", asyn
     window.history.back();
     await waitFor(() => expect(go).toHaveBeenCalledWith(1));
     await waitFor(() => expect(window.location.pathname).toBe("/organization/members"));
-    expect(screen.getByRole("table", { name: "平台用户" })).toBeInTheDocument();
+    expect(screen.getByRole("table", { name: "组织成员" })).toBeInTheDocument();
   } finally {
     window.removeEventListener("wiseeff:settings-before-leave", rejectLeave);
   }
@@ -292,6 +292,28 @@ it("does not request project initialization after logout completes", async () =>
   fireEvent.click(screen.getByRole("button", { name: "退出登录" }));
   expect(await screen.findByRole("heading", { name: "登录雷泽" })).toBeInTheDocument();
   expect(requestsAfterLogout).toEqual([]);
+});
+
+it("checks the new session when an older logout finishes after a new login", async () => {
+  let finishLogout!: () => void;
+  const revocation = new Promise<void>(resolve => { finishLogout = resolve; });
+  const authClient = { ...createTestAuthClient("admin"), logout: vi.fn(() => revocation) };
+  writeLocalAuthToken("previous-session");
+  try {
+    renderApp({ path: "/parameter-home", runtimeMode: "api", initialAppState: adminState, ports: { authClient } });
+    fireEvent.click(await screen.findByRole("button", { name: /打开用户菜单$/ }));
+    fireEvent.click(screen.getByRole("button", { name: "退出登录" }));
+    expect(authClient.logout).toHaveBeenCalledOnce();
+    const previousChecks = vi.mocked(authClient.getCurrentAuthContext).mock.calls.length;
+    writeLocalAuthToken("next-session");
+    await act(async () => finishLogout());
+    await waitFor(() => expect(vi.mocked(authClient.getCurrentAuthContext).mock.calls.length).toBeGreaterThan(previousChecks));
+    expect(readLocalAuthToken()).toBe("next-session");
+    expect(await screen.findByRole("button", { name: /打开用户菜单$/ })).toBeInTheDocument();
+  } finally {
+    finishLogout();
+    clearLocalAuthToken();
+  }
 });
 
 it.each(["identity", "permission", "partial permission", "organization"])("discards an in-flight initialization list after %s changes", async (change) => {
@@ -1325,6 +1347,7 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
       />
     );
 
+    await act(() => vi.dynamicImportSettled());
     expect(await screen.findAllByText("gpio_int")).not.toHaveLength(0);
     expect(screen.getByLabelText("DTS 参数工作台")).toBeInTheDocument();
     expect(screen.queryByLabelText("项目拓扑工作区")).not.toBeInTheDocument();

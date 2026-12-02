@@ -215,7 +215,12 @@ for (const [format, choice, decision] of [
         const before = (await db.query<{ id: string; current_value_id: string }>(
           "select id,current_value_id from parameter_catalog.project_parameter_bindings where id=any($1::text[]) order by id",
           [[selectedBindingId!, siblingBindingId!]])).rows;
-        await signInBrowserAsRole(page, "admin", `${runtime.frontendUrl}/parameter-admin/projects/${projectId}/configuration?configSet=${set.id}&file=${fileId}&sourceMode=candidate&candidate=${candidateId}`);
+        const [sourcePreview] = await Promise.all([
+          page.waitForResponse(response => response.request().method() === "GET"
+            && new URL(response.url()).pathname === `/api/v1/projects/${projectId}/parameter-file-candidates/${candidateId}/source-preview`),
+          signInBrowserAsRole(page, "admin", `${runtime.frontendUrl}/parameter-admin/projects/${projectId}/configuration?configSet=${set.id}&file=${fileId}&sourceMode=candidate&candidate=${candidateId}`),
+        ]);
+        expect(sourcePreview.status(), await sourcePreview.text()).toBe(200);
         await dismissXiaozeHint(page);
         await expect(page.getByRole("heading", { name: fileName })).toBeVisible();
         const inspector = page.getByRole("complementary", { name: "配置检查器" });

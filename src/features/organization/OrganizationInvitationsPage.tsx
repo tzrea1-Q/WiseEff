@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { AdminListPage } from "@/components/layout/AdminListPage";
 import { SettingsLeaveGuard } from "@/components/layout/SettingsFormPage";
 import { requestSettingsLeave } from "@/application/settingsFormNavigation";
@@ -18,12 +18,15 @@ import type { InvitationProjectPreset, OrganizationInvitationDto, OrganizationIn
 const statusNames = { pending: "待接受", expired: "已过期", revoked: "已撤销", accepted: "已接受" };
 export function OrganizationInvitationsPage({ client, canGrantPlatformAdmin, onBack, onViewMember, readOnly = false, search = "" }: { client?: OrganizationInvitationsClient; canGrantPlatformAdmin: boolean; onBack(): void; onViewMember?: (userId: string) => void; readOnly?: boolean; search?: string }) {
   const [invitations, setInvitations] = useState<OrganizationInvitationDto[]>([]), [status, setStatus] = useState<"loading" | "ready" | "error" | "external">("loading"), [attempt, setAttempt] = useState(0), [loadError, setLoadError] = useState("");
-  const [editing, setEditing] = useState<{ item?: OrganizationInvitationDto } | null>(null), [label, setLabel] = useState(""), [roles, setRoles] = useState<PlatformRoleId[]>(["hardware-user"]), [days, setDays] = useState(7);
+  const [editing, setEditing] = useState<{ item?: OrganizationInvitationDto } | null>(null), [label, setLabel] = useState(""), [roles, setRoles] = useState<PlatformRoleId[]>(["hardware-user"]), [daysInput, setDaysInput] = useState("7");
   const [teams, setTeams] = useState<Array<{ id: string; name: string }>>([]), [projectChoices, setProjectChoices] = useState<Array<{ id: string; name: string }>>([]);
   const [teamIds, setTeamIds] = useState<string[]>([]), [projects, setProjects] = useState<InvitationProjectPreset[]>([]);
   const [pending, setPending] = useState(false), [error, setError] = useState(""), [revoking, setRevoking] = useState<OrganizationInvitationDto | null>(null), [link, setLink] = useState(""), [copied, setCopied] = useState(false);
   const [query, setQuery] = useState(""), [statusFilter, setStatusFilter] = useState(() => new URLSearchParams(search).get("status") ?? "all");
   const openedFromLink = useRef(false);
+  const daysHintId = useId();
+  const days = Number(daysInput);
+  const validDays = Number.isInteger(days) && days >= 1 && days <= 30;
   useEffect(() => { const value = new URLSearchParams(search).get("status"); setStatusFilter(value && value in statusNames ? value : "all"); }, [search]);
   useEffect(() => {
     if (!client) return;
@@ -36,7 +39,7 @@ export function OrganizationInvitationsPage({ client, canGrantPlatformAdmin, onB
     }).catch((failure: unknown) => { if (!cancelled) { setLoadError(presentError(failure, "邀请列表加载失败。")); setStatus("error"); } });
     return () => { cancelled = true; };
   }, [client, attempt]);
-  const reset = useCallback((item?: OrganizationInvitationDto) => { setLabel(item?.label ?? ""); setRoles(item?.roles ?? ["hardware-user"]); setTeamIds(item?.teams.map((team) => team.id) ?? []); setProjects(item?.projects.map(({ projectId, roles: projectRoles }) => ({ projectId, roles: projectRoles })) ?? []); setDays(7); setError(""); }, []);
+  const reset = useCallback((item?: OrganizationInvitationDto) => { setLabel(item?.label ?? ""); setRoles(item?.roles ?? ["hardware-user"]); setTeamIds(item?.teams.map((team) => team.id) ?? []); setProjects(item?.projects.map(({ projectId, roles: projectRoles }) => ({ projectId, roles: projectRoles })) ?? []); setDaysInput("7"); setError(""); }, []);
   useEffect(() => {
     if (new URLSearchParams(search).get("create") !== "1") { openedFromLink.current = false; return; }
     if (!readOnly && status === "ready" && !openedFromLink.current) { openedFromLink.current = true; reset(); setEditing({}); }
@@ -49,7 +52,7 @@ export function OrganizationInvitationsPage({ client, canGrantPlatformAdmin, onB
   const projectName = (id: string) => projectChoices.find((item) => item.id === id)?.name ?? editing?.item?.projects.find((item) => item.projectId === id)?.name ?? id;
   async function save() {
     if (!client || !editing || pending || readOnly) return;
-    if (!label.trim() || !roles.length || !Number.isInteger(days) || days < 1 || days > 30) { setError("请填写邀请备注、至少一个角色及 1–30 天有效期。"); return; }
+    if (!label.trim() || !roles.length || !validDays) { setError("请填写邀请备注、至少一个角色及 1–30 天有效期。"); return; }
     if (projects.some((project) => !project.roles.length)) { setError("请为每个预设项目选择至少一个参与角色。"); return; }
     setPending(true); setError("");
     try {
@@ -67,7 +70,7 @@ export function OrganizationInvitationsPage({ client, canGrantPlatformAdmin, onB
   if (!client) return <SectionEmpty message="邀请管理需要 API 连接。" />;
   if (status === "external") return <SectionEmpty message="当前使用外部身份认证，请在成员管理中直接绑定身份。密码邀请仅适用于本地账号。" actionLabel="返回成员管理" onAction={onBack} />;
   const title = editing?.item ? "修改并重新生成邀请" : "创建邀请";
-  const valid = Boolean(label.trim() && roles.length && Number.isInteger(days) && days >= 1 && days <= 30 && projects.every((project) => project.roles.length > 0));
+  const valid = Boolean(label.trim() && roles.length && validDays && projects.every((project) => project.roles.length > 0));
   const needle = query.trim().toLocaleLowerCase();
   const visibleInvitations = invitations.filter((item) => (statusFilter === "all" || item.status === statusFilter) &&
     [item.label, ...item.teams.map((team) => team.name), ...item.projects.map((project) => project.name)].some((value) => value.toLocaleLowerCase().includes(needle)));
@@ -96,7 +99,10 @@ export function OrganizationInvitationsPage({ client, canGrantPlatformAdmin, onB
         {projects.map((project) => <div className="member-details__section" key={project.projectId}><MultiSelectDropdown label={`${projectName(project.projectId)} 的项目编辑角色`} value={project.roles} disabled={pending || readOnly} options={platformRoles.filter((role) => role.level === "user" || role.level === "committer").map((role) => ({ value: role.id, label: roleLabels[role.id] }))} onChange={(values) => setProjects((current) => current.map((item) => item.projectId === project.projectId ? { ...item, roles: values as InvitationProjectPreset["roles"] } : item))} /></div>)}
         <p className="member-details__hint">团队仅用于分组；项目参与角色单独授予，不包含审核或合入职责。预设目标失效时须修正并重新生成邀请。</p>
         <Button variant="ghost" type="button" disabled={pending || status === "loading"} onClick={() => setAttempt((value) => value + 1)}>刷新可选团队和项目</Button>
-        <label className="user-permissions-modal-field"><span>有效天数</span><input type="number" className="user-permissions-modal-control" required min={1} max={30} value={days} disabled={pending} onChange={(event) => setDays(Number(event.target.value))} /></label>
+        <div className="grid gap-2">
+          <label className="user-permissions-modal-field"><span>有效天数</span><input type="number" className="user-permissions-modal-control" required min={1} max={30} value={daysInput} disabled={pending} aria-invalid={!validDays} aria-describedby={daysHintId} onChange={(event) => setDaysInput(event.target.value)} /></label>
+          <p id={daysHintId} className={validDays ? "member-details__hint" : "text-sm text-destructive"}>{validDays ? "可设置 1–30 天。" : "请输入 1–30 之间的整数天数。"}</p>
+        </div>
       </fieldset>{error ? <p role="alert">{error}</p> : null}</form><div className="user-permissions-modal-actions"><Button variant="outline" disabled={pending} onClick={() => { setEditing(null); setError(""); }}>取消</Button><Button form="organization-invitation-editor" type="submit" disabled={pending || readOnly || !valid}>{pending ? "生成中…" : editing?.item ? "重新生成邀请链接" : "生成邀请链接"}</Button></div><SettingsLeaveGuard dirty={Boolean(editing) && dirty} saving={pending} />
     </>}</ModalDialog>
     <ModalDialog open={Boolean(link)} className="user-permissions-modal-card member-details-card modal-card--md" onDismiss={() => { setLink(""); setError(""); }}>{({ titleId }) => <>

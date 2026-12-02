@@ -767,14 +767,15 @@ describe.skipIf(!databaseAvailable)("explicit migrated template fixtures", () =>
     });
     const original = pg.Client.prototype.connect;
     const spy = vi.spyOn(pg.Client.prototype, "connect").mockImplementation(function (this: pg.Client) {
-      if (this.database?.includes("_esetupf_")) {
+      // A longer database prefix leaves less room for the fixture label.
+      if (this.database && /_es_[a-z0-9]+$/.test(this.database)) {
         name = this.database;
         return Promise.reject(new Error("template connect probe"));
       }
       return (original as (this: pg.Client) => Promise<pg.Client>).call(this);
     });
     try {
-      await expect(withTempDatabase({ prefix: "setupf", migrate: "template" }, async () => {
+      await expect(withTempDatabase({ prefix: "s", migrate: "template" }, async () => {
         throw new Error("callback must not run");
       })).rejects.toThrow("template connect probe");
     } finally { spy.mockRestore(); }
@@ -845,23 +846,24 @@ describe.skipIf(!databaseAvailable)("explicit migrated template fixtures", () =>
     let first!: ReturnType<typeof createEphemeralTestDatabase>, second!: ReturnType<typeof createEphemeralTestDatabase>;
     const original = pg.Client.prototype.query;
     const spy = vi.spyOn(pg.Client.prototype, "query").mockImplementation(function (this: pg.Client, sql: unknown, values?: unknown) {
-      if (typeof sql === "string" && sql.startsWith("create database") && sql.includes("_equeone_")) {
+      if (typeof sql === "string" && /^create database \w+_ea_[a-z0-9]+ template /u.test(sql)) {
         copied();
         return firstReturn.then(() => Reflect.apply(original, this, [sql, values]));
       }
       const result = Reflect.apply(original, this, [sql, values]);
-      if (typeof sql === "string" && sql.includes("pg_database") && Array.isArray(values) && values[0]?.includes("_equetwo_")) {
+      if (typeof sql === "string" && sql.includes("pg_database") && Array.isArray(values) && typeof values[0] === "string"
+        && /_eb_[a-z0-9]+$/.test(values[0])) {
         return result.then((value: unknown) => { secondLookup(); return value; });
       }
-      if (typeof sql === "string" && sql.startsWith("create database") && sql.includes("_equetwo_")) secondCreated = true;
+      if (typeof sql === "string" && /^create database \w+_eb_[a-z0-9]+ template /u.test(sql)) secondCreated = true;
       return result;
     } as typeof original);
     try {
       let outerEnded = false;
       const outer = withTestClusterRoleCatalogLock(async () => {
-        first = createEphemeralTestDatabase("queone");
+        first = createEphemeralTestDatabase("a");
         await firstReady;
-        second = createEphemeralTestDatabase("quetwo");
+        second = createEphemeralTestDatabase("b");
         await secondReached;
         await new Promise<void>((resolve) => setImmediate(resolve));
       }).then(() => { outerEnded = true; });

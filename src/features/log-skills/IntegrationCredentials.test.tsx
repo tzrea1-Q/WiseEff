@@ -55,8 +55,8 @@ describe("integration credentials", () => {
       .toEqual([newest.name, older.name, revoked.name]);
     expect(within(rows[0]).getByTitle(newest.name)).toHaveClass("truncate");
     expect(within(rows[0]).getAllByRole("cell")[0]).toHaveTextContent("未绑定 · 创建于");
-    expect(within(rows[0]).getAllByTitle(formatAbsolute(newest.createdAt).slice(0, 16).replaceAll("-", "/"))[0]).toHaveTextContent(`创建于 ${formatAbsolute(newest.createdAt).slice(0, 16).replaceAll("-", "/")}`);
-    expect(within(rows[0]).getAllByTitle(formatAbsolute(newest.createdAt).slice(0, 16).replaceAll("-", "/"))[0]).toHaveClass("whitespace-nowrap");
+    expect(within(rows[0]).getByText(`创建于 ${formatAbsolute(newest.createdAt)}`)).toHaveAttribute("datetime", newest.createdAt);
+    expect(within(rows[0]).getByText(`创建于 ${formatAbsolute(newest.createdAt)}`)).toHaveClass("whitespace-nowrap");
     expect(within(rows[1]).getAllByRole("cell")[0]).toHaveTextContent(`绑定：${skill.name} · 创建于`);
     expect(within(rows[1]).getByText("尚未使用")).toBeVisible();
     expect(within(rows[0]).getByText("有效")).toHaveAttribute("data-slot", "badge");

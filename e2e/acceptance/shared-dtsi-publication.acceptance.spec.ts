@@ -127,13 +127,20 @@ test("publishes original header macros and recovers an unfrozen-input diagnostic
   await page.keyboard.insertText(header);
   await page.getByRole("button", { name: "保存草稿", exact: true }).click();
   await expect(page.getByText("草稿已保存", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "检查并预览", exact: true }).click();
+  const [preview] = await Promise.all([
+    page.waitForResponse(response => response.request().method() === "POST" && new URL(response.url()).pathname === `/api/v2/shared-dtsi/${resourceId}/publication-preview`),
+    page.getByRole("button", { name: "检查并预览", exact: true }).click(),
+  ]);
+  expect(preview.status(), await preview.text()).toBe(201);
   await expect(page.getByRole("heading", { name: "发布预览", exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: "发布摘要", exact: true }).getByText("cpp-common", { exact: true })).toBeVisible();
   await page.setViewportSize({ width: 1440, height: 900 });
   await catalogScreenshot(page, testInfo, "shared-dtsi-cpp-preview-1440");
-  await page.getByRole("button", { name: "发布版本", exact: true }).focus();
-  await page.keyboard.press("Enter");
+  const [publication] = await Promise.all([
+    page.waitForResponse(response => response.request().method() === "POST" && new URL(response.url()).pathname === `/api/v2/shared-dtsi/${resourceId}/publications`),
+    page.getByRole("button", { name: "发布版本", exact: true }).press("Enter"),
+  ]);
+  expect(publication.status(), await publication.text()).toBe(201);
   await expect(page.getByText("v1 · 已发布，只读", { exact: true })).toBeVisible();
   const detail = await catalogJson(page.request, "GET", `/api/v2/shared-dtsi/${resourceId}/detail`);
   const versionId = (detail.body as { item: { currentVersion: { id: string } } }).item.currentVersion.id;

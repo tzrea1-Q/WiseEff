@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useId, useState } from "react";
 import { Popover } from "radix-ui";
 import { ChevronDown } from "lucide-react";
 import { filterItems } from "@/lib/search";
@@ -31,6 +31,9 @@ export function MultiSelectDropdown({
 }) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
+  const summaryId = useId();
+  const labelsById = !compact && value.length ? new Map(options.map((option) => [option.value, option.label])) : null;
+  const selectedLabels = labelsById && value.map((id) => labelsById.get(id) ?? id);
   const modalPopup = useContext(ModalPopupContext);
 
   useEffect(() => {
@@ -50,10 +53,11 @@ export function MultiSelectDropdown({
   };
 
   return (
-    <Popover.Root open={open && !disabled} onOpenChange={(next) => { setOpen(next); if (next) setSearch(""); }}>
+    <><Popover.Root open={open && !disabled} onOpenChange={(next) => { setOpen(next); if (next) setSearch(""); }}>
       <Popover.Trigger asChild><button
         className={`select-control${compact ? " compact-filter-control" : ""}`}
         data-compact-control={compact ? "filter" : undefined}
+        aria-describedby={selectedLabels ? summaryId : undefined}
         type="button"
         disabled={disabled}
       >
@@ -85,5 +89,7 @@ export function MultiSelectDropdown({
         </div>
       </Popover.Content></Popover.Portal>
     </Popover.Root>
+    {selectedLabels ? <p id={summaryId} className="multi-select-dropdown__summary">{selectedLabels.join("、")}</p> : null}
+    </>
   );
 }

@@ -45,7 +45,7 @@ export function buildPlaywrightWebServers({
 
   return [
     {
-      command: "npm run dev:api",
+      command: `"${process.execPath}" --import tsx server/index.ts`,
       env: {
         PORT: apiPort,
         XIAOZE_DETERMINISTIC: "true",
@@ -74,6 +74,7 @@ export function buildPlaywrightWebServers({
     {
       command: frontendCommand,
       env: {
+        WISEEFF_BROWSER_STATIC_SOURCE: "true",
         VITE_WISEEFF_RUNTIME_MODE: "api",
         VITE_WISEEFF_API_BASE_URL: env.WISEEFF_RUNTIME_LANE ? baseURL : apiURL,
         WISEEFF_DEV_API_PROXY_URL: apiURL,

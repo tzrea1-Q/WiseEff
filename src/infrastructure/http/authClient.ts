@@ -70,9 +70,11 @@ export type LocalAuthPublicConfigDto = {
   hasLocalAdmin: boolean;
   evaluationOrganizationName: string | null;
   oidcIssuer?: string;
+  localUserImportEnabled?: boolean;
 };
 
 export const LOCAL_AUTH_TOKEN_STORAGE_KEY = "wiseeff.localAuthToken";
+let localSessionReads: { token: string; controller: AbortController } | undefined;
 
 function storageAvailable() {
   return typeof window !== "undefined" && typeof window.localStorage !== "undefined";
@@ -84,14 +86,30 @@ export function readLocalAuthToken() {
   return token?.trim() || undefined;
 }
 
+function localReadSession() {
+  const token = readLocalAuthToken();
+  if (token !== localSessionReads?.token) {
+    localSessionReads?.controller.abort();
+    localSessionReads = token ? { token, controller: new AbortController() } : undefined;
+  }
+  return localSessionReads;
+}
+
+export function getLocalApiAuthorization() {
+  const session = localReadSession();
+  return session ? { value: `Bearer ${session.token}`, readSignal: session.controller.signal } : undefined;
+}
+
 export function writeLocalAuthToken(token: string) {
   if (!storageAvailable()) return;
   window.localStorage.setItem(LOCAL_AUTH_TOKEN_STORAGE_KEY, token);
+  localReadSession();
 }
 
 export function clearLocalAuthToken() {
   if (!storageAvailable()) return;
   window.localStorage.removeItem(LOCAL_AUTH_TOKEN_STORAGE_KEY);
+  localReadSession();
 }
 
 export function createAuthClient(apiClient = createDefaultApiClient()) {
@@ -111,10 +129,12 @@ export function createAuthClient(apiClient = createDefaultApiClient()) {
       return response;
     },
     async logout() {
+      const session = localReadSession();
+      session?.controller.abort();
       try {
         await apiClient.post<{ ok: true }>("/api/v1/auth/logout", {});
       } finally {
-        clearLocalAuthToken();
+        if (localReadSession() === session) clearLocalAuthToken();
       }
     },
     updateCurrentUserProfile: (input: UpdateCurrentUserProfileInput) => apiClient.patch<AuthContextDto>("/api/v1/me/profile", input),

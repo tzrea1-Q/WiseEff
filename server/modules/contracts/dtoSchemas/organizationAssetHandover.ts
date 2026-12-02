@@ -15,7 +15,7 @@ export const assetHandoverDtoSchemaCatalog = {
   ProjectHandoverRequest: projectHandoverBodySchema,
   ProjectHandoverResponse: z.object({ items: z.array(item.extend({ id: z.string(), kind: z.enum(projectHandoverKinds), projectId: z.string(), projectName: z.string(), updatedAt: z.string(), version: z.string(), historicalAttribution: z.unknown(), submitterUserId: z.string().nullable(), requestKind: z.string().nullable(), proofDigest: z.string().nullable(), candidates: z.array(candidate) })) }),
   KnowledgeHandoverResponse: z.object({ items: z.array(item.extend({ kind: z.enum(["entry", "import"]), createdByUserId: z.string().nullable() })), candidates: z.array(candidate) }),
-  FeedbackHandoverResponse: z.object({ items: z.array(item.extend({ kind: z.enum(["feedback-draft", "feedback-work"]) })), candidates: z.array(candidate.extend({ canTriage: z.boolean() })) }),
+  FeedbackHandoverResponse: z.object({ items: z.array(item.extend({ kind: z.enum(["feedback-draft", "feedback-work"]), summary: z.string().max(201) })), candidates: z.array(candidate.extend({ canTriage: z.boolean() })) }),
   AssetHandoverSavedResponse: okEnvelopeSchema
 };
 export const assetHandoverRoutes = [

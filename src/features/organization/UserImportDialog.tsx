@@ -175,7 +175,7 @@ export function UserImportDialog({ actorId, organizationId, actions, roleLabels,
       </div>
       <p className="user-import-dialog__hint">可授予角色：{grantableRoleLabels.join("、")}。多个角色用中文分号（；）分隔。</p>
       {busy ? <p className="user-import-dialog__notice" role="status">正在检查文件和用户名…</p> : null}
-      {error ? <div className="user-import-dialog__notice user-import-dialog__notice--error" role="alert"><strong>{outcome === "unknown" ? "结果尚未确认" : outcome === "rolled-back" ? "未创建任何账号" : "文件检查失败"}</strong><p>{error}</p></div> : null}
+      {error ? <div className="user-import-dialog__notice user-import-dialog__notice--error" role="alert"><strong>{outcome === "unknown" ? "结果尚未确认" : outcome === "rolled-back" ? "未创建任何账号" : fileError ? "文件检查失败" : "导入操作失败"}</strong><p>{error}</p></div> : null}
       {reportError ? <div className="user-import-dialog__notice user-import-dialog__notice--error" role="alert">{reportError}</div> : null}
       {fileError && outcome !== "unknown" ? <><p>请修改含凭据的原始模板并重新上传预检；本清单不是可导入的凭据模板。</p><Button type="button" variant="outline" onClick={() => void downloadReport({ kind: "file-error", organizationName })}><Download aria-hidden="true" />下载错误清单</Button></> : null}
       {outcome === "pending" ? <p role="status">正在创建 {preview?.total} 位成员。关闭不会取消服务器上的创建。</p> : null}

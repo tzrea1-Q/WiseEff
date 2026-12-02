@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { createPrototypeState } from "@/mockData";
@@ -46,6 +46,7 @@ it("freezes the complete member picker during save and retains other team member
   await userEvent.click(within(dialog).getByRole("button", { name: /^选择团队成员/ }));
   await userEvent.click(screen.getByRole("checkbox", { name: `${people[1].name} · ${people[1].username ?? people[1].email ?? people[1].id}` }));
   await userEvent.keyboard("{Escape}");
+  expect(within(dialog).getByRole("button", { name: /^选择团队成员/ })).toHaveAccessibleDescription(new RegExp(people[1].name));
   await userEvent.click(within(dialog).getByRole("button", { name: "保存团队成员" }));
   expect(within(dialog).getByRole("button", { name: /^选择团队成员/ })).toBeDisabled();
   expect(client.replaceTeamMembers).toHaveBeenCalledWith(team.id, people.map((person) => person.id));
@@ -69,6 +70,18 @@ it("opens linked invitation creation with Chinese roles and freezes every preset
   const dialog = await screen.findByRole("dialog", { name: "创建邀请" });
   expect(within(dialog).getByRole("button", { name: "生成邀请链接" })).toBeDisabled();
   await userEvent.type(within(dialog).getByLabelText("邀请备注"), "新人加入");
+  const days = within(dialog).getByRole("spinbutton", { name: "有效天数" });
+  const submit = within(dialog).getByRole("button", { name: "生成邀请链接" });
+  expect(days).toHaveAccessibleDescription("可设置 1–30 天。");
+  for (const invalid of ["31", "1.5", ""]) {
+    fireEvent.change(days, { target: { value: invalid } });
+    expect(days).toHaveAttribute("aria-invalid", "true");
+    expect(days).toHaveAccessibleDescription("请输入 1–30 之间的整数天数。");
+    expect(submit).toBeDisabled();
+  }
+  fireEvent.change(days, { target: { value: "30" } });
+  expect(submit).toBeEnabled();
+  expect(within(dialog).getByRole("button", { name: /^组织角色/ })).toHaveAccessibleDescription("硬件开发");
   await userEvent.click(within(dialog).getByRole("button", { name: /^组织角色/ }));
   expect(screen.getByRole("checkbox", { name: "硬件开发" })).toBeChecked();
   expect(screen.queryByText("Hardware User")).not.toBeInTheDocument();
@@ -94,6 +107,11 @@ it("keeps read-only teams and invitations free of write actions", async () => {
   const teamsView = render(<OrganizationTeamsPage client={teamsClient()} readOnly />);
   await screen.findByText(team.name);
   expect(screen.queryByRole("button", { name: /创建团队|管理.*的成员|更多/ })).not.toBeInTheDocument();
+  const client = teamsClient();
+  vi.mocked(client.listTeams).mockResolvedValue([]);
+  teamsView.rerender(<OrganizationTeamsPage client={client} readOnly />);
+  expect(await screen.findByText("暂无团队。")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "创建团队" })).not.toBeInTheDocument();
   teamsView.unmount();
   render(<OrganizationInvitationsPage client={invitationsClient()} readOnly canGrantPlatformAdmin={false} onBack={vi.fn()} search="?create=1" />);
   await screen.findByText("暂无邀请。");

@@ -22,6 +22,10 @@ describe("organization workspace summary through HTTP and PostgreSQL", () => {
       ('summary-valid','summary-target','Valid','{hardware-user}','summary-valid',now()+interval '1 day'),
       ('summary-expired','summary-target','Expired','{hardware-user}','summary-expired',now()-interval '1 day'),
       ('summary-foreign','summary-home','Foreign','{hardware-user}','summary-foreign',now()+interval '1 day')`);
+    await db.query(`insert into local_registration_role_requests(id,organization_id,user_id,current_role_id,requested_role_id,status) values
+      ('summary-request','summary-target','summary-member','hardware-user','hardware-committer','pending'),
+      ('summary-decided','summary-target','summary-admin','software-user','software-committer','approved'),
+      ('summary-other','summary-home','summary-platform','software-user','software-committer','pending')`);
     await db.query("update projects set initialization_status='initialization_draft' where id='summary-project-1'");
     await db.query(`insert into project_parameter_initialization_drafts(id,organization_id,project_id,project_name,project_code,owner_user_id,created_by_user_id)
       values('summary-handover','summary-target','summary-project-1','Retained draft','SUMMARY',null,'summary-admin')`);
@@ -34,7 +38,7 @@ describe("organization workspace summary through HTTP and PostgreSQL", () => {
   it("counts only the explicit target and preserves the real actor home", async () => {
     const result = await request<{ item: OrganizationWorkspaceSummary }>(`${path}?organizationId=summary-target`);
     expect(result.status, result.bodyText).toBe(200);
-    expect(result.body.item).toMatchObject({ organization: { id: "summary-target", name: "Target", status: "active" }, counts: { members: 2, teams: 1, projects: 2 }, administration: { pendingInvitations: 1, pendingHandovers: 1, pendingIdentitySync: 1 } });
+    expect(result.body.item).toMatchObject({ organization: { id: "summary-target", name: "Target", status: "active" }, counts: { members: 2, teams: 1, projects: 2 }, administration: { pendingInvitations: 1, pendingRegistrationRequests: 1, pendingHandovers: 1, pendingIdentitySync: 1 } });
     expect((await request<{ item: OrganizationWorkspaceSummary }>(path, "summary-admin")).body.item).toEqual(result.body.item);
     expect((await request<{ organization: { id: string } }>("/api/v1/me")).body.organization.id).toBe("summary-home");
     expect((await request(`${path}?organizationId=summary-home`, "summary-admin")).status).toBe(403);

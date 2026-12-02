@@ -13,7 +13,7 @@ import {
   type ProjectWorkflowRoleId,
   type ProjectWorkflowRoleBindingsDto
 } from "@/infrastructure/http/userGovernanceClient";
-import type { UserAccount } from "@/domain/users/types";
+import { projectWorkflowRoleLabels as ROLE_LABELS, type UserAccount } from "@/domain/users/types";
 import { presentError } from "@/infrastructure/http/presentError";
 import "./project-review-roles.css";
 
@@ -27,11 +27,6 @@ export type ProjectReviewRolesPanelProps = {
   userGovernanceClient?: ReturnType<typeof createUserGovernanceClient>;
 };
 
-const ROLE_LABELS: Record<ProjectWorkflowRoleId, string> = {
-  "hardware-committer": "硬件 MDE",
-  "software-committer": "软件 MDE",
-  "software-user": "软件开发"
-};
 const ALL_WORKFLOW_ROLES: ProjectWorkflowRoleId[] = ["hardware-committer", "software-committer", "software-user"];
 const defaultUserGovernanceClient = createUserGovernanceClient();
 
@@ -81,9 +76,9 @@ export function ProjectReviewRolesPanel({ projectId, projectName = projectId, us
     .some((value) => value?.toLowerCase().includes(searchQuery.trim().toLowerCase())));
   const activeBindings = bindingsDto?.bindings.filter((binding) => binding.isActive) ?? [];
   const pools = [
-    { title: "硬件 MDE 池", help: "负责第 1 阶段硬件检视", members: activeBindings.filter((binding) => binding.roles.includes("hardware-committer")) },
-    { title: "软件 MDE 池", help: "负责第 2 阶段软件检视", members: activeBindings.filter((binding) => binding.roles.includes("software-committer")) },
-    { title: "软件开发 (合入) 池", help: "负责第 3 阶段合入（软件 MDE 可兼任）", members: activeBindings.filter((binding) => binding.roles.includes("software-user") || binding.roles.includes("software-committer")) }
+    { title: "硬件审核池", help: "负责第 1 阶段硬件检视", members: activeBindings.filter((binding) => binding.roles.includes("hardware-committer")) },
+    { title: "软件审核池", help: "负责第 2 阶段软件检视", members: activeBindings.filter((binding) => binding.roles.includes("software-committer")) },
+    { title: "软件合入池", help: "负责第 3 阶段合入", members: activeBindings.filter((binding) => binding.roles.includes("software-user") || binding.roles.includes("software-committer")) }
   ];
   const missingRoles = ALL_WORKFLOW_ROLES.filter((_role, index) => pools[index].members.length === 0);
 
@@ -143,7 +138,7 @@ export function ProjectReviewRolesPanel({ projectId, projectName = projectId, us
       onSave={() => setConfirmDialog(changes)} onDiscard={() => {
         setDraftRoles(Object.fromEntries(currentRolesMap)); setError(null); setFailedUserId(null); setSaveSuccessMessage(null);
       }}>
-      {!userId ? <SettingsFormSection title={`${projectName} 项目审核角色配置`} help="配置参数检视流转所需的硬件 MDE、软件 MDE、软件开发职责；组织角色和其他项目绑定保持不变。">
+      {!userId ? <SettingsFormSection title={`${projectName} 项目审核角色配置`} help="配置参数检视流程中的硬件审核、软件审核与合入职责。">
         {missingRoles.length ? <div className="project-review-roles__warning" role="alert"><strong>审核职责未就绪</strong>
           <p>当前项目缺失以下审核角色：<strong>{missingRoles.map((role) => ROLE_LABELS[role]).join("、")}</strong>。在补齐全部三类角色前，普通参数变更提交将被门禁拦截。</p>
         </div> : <p className="project-review-roles__success" role="status">审核职责已就绪</p>}

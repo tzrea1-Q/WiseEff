@@ -81,7 +81,7 @@ test("operates one Organization from invitation and handover through transfer, s
   await page.getByRole("dialog", { name: "组织资料", exact: true }).getByRole("button", { name: "进入组织", exact: true }).click();
   const scope = (route: string) => `${route}${route.includes("?") ? "&" : "?"}organizationId=${org}`;
   const workspace = page.getByRole("navigation", { name: "组织管理范围" });
-  for (const entry of ["概览", "成员与权限", "邀请", "团队", "项目参与", "业务交接", "资源", "组织资料"]) await expect(workspace.getByRole("button", { name: entry, exact: true })).toBeVisible();
+  for (const entry of ["概览", "成员与权限", "邀请", "团队", "项目参与", "业务交接", "资源", "组织资料"]) await expect(workspace.getByRole("link", { name: entry, exact: true })).toBeVisible();
   const home = await page.context().newPage(), homeDiagnostics = installBrowserDiagnostics(home, testInfo);
   await home.goto("/organization"); await prepareInteractionSurface(home);
   await expect(home.getByRole("region", { name: "当前操作组织" })).toContainText(platform.auth.organization.name);
@@ -104,7 +104,7 @@ test("operates one Organization from invitation and handover through transfer, s
       const body = await response.json() as { token?: string }; if (body.token) registerSecret(body.token);
     } await route.fulfill({ response });
   });
-  await page.getByRole("button", { name: "邀请", exact: true }).click();
+  await page.getByRole("link", { name: "邀请", exact: true }).click();
   await page.getByRole("button", { name: "创建邀请", exact: true }).click();
   const invitation = page.getByRole("dialog", { name: "创建邀请", exact: true });
   await invitation.getByLabel("邀请备注", { exact: true }).fill("闭环接任者");
@@ -217,6 +217,25 @@ test("operates one Organization from invitation and handover through transfer, s
   expect((await machineUpload()).status()).toBe(403);
   await call("GET", `/api/v1/knowledge/entries/${draft.id}`, undefined, successor);
   await adminPage.screenshot({ path: artifact("operations-suspended-1440.png"), animations: "disabled" });
+  const handovers = scope("/organization/handovers");
+  await adminPage.goto(handovers); await prepareInteractionSurface(adminPage);
+  await adminPage.getByRole("checkbox", { name: "仅显示待交接" }).uncheck();
+  const suspendedDraft = adminPage.getByRole("row").filter({ hasText: "闭环原始知识草稿" });
+  await expect(suspendedDraft).toContainText("受邀接任者");
+  await expect(suspendedDraft.getByRole("button", { name: "继续处理", exact: true }).and(adminPage.locator(":enabled"))).toHaveCount(0);
+  await suspendedDraft.getByRole("button", { name: "查看详情", exact: true }).click();
+  const readOnlyDraft = adminPage.getByRole("dialog").filter({ hasText: "闭环原始知识草稿" });
+  await expect(readOnlyDraft).toBeVisible();
+  await expect(readOnlyDraft.getByRole("button", { name: /^(编辑|发布|彻底删除)$/ }).and(adminPage.locator(":enabled"))).toHaveCount(0);
+  await adminPage.screenshot({ path: testInfo.outputPath("suspended-handover-detail-1440.png"), animations: "disabled" });
+  await call("PATCH", scope(`/api/v1/knowledge/handovers/entry/${draft.id}`),
+    { responsibleUserId: null, expectedResponsibleUserId: successor.auth.user.id }, admin, 403);
+  const maintenancePage = await page.context().newPage();
+  await maintenancePage.goto(handovers); await prepareInteractionSurface(maintenancePage);
+  await maintenancePage.getByRole("checkbox", { name: "仅显示待交接" }).uncheck();
+  await maintenancePage.getByRole("row").filter({ hasText: "闭环原始知识草稿" }).getByRole("button", { name: /更多$/ }).click();
+  await expect(maintenancePage.getByRole("menuitem", { name: "指定接任者", exact: true })).toBeEnabled();
+  await maintenancePage.close();
   await details.getByRole("button", { name: "恢复组织", exact: true }).click();
   await page.getByRole("dialog", { name: "恢复组织", exact: true }).getByRole("button", { name: "确认恢复组织", exact: true }).press("Enter");
   await expect(details.getByRole("button", { name: "停用组织", exact: true })).toBeVisible();

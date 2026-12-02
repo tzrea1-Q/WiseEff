@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { dirname, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stripDtsComments } from "./preprocess";
@@ -16,6 +16,9 @@ const MAX_BYTES = 16 * 1024 * 1024;
 const MAX_OUTPUT = 32 * 1024 * 1024;
 const MAX_STATEMENTS = 100_000;
 const sha = (value: string) => `sha256:${createHash("sha256").update(value).digest("hex")}`;
+const CPP_OWNER_LABEL = "wiseeff.dts.cpp.owner";
+const MAC_CPP_SCOPE_LABEL = "wiseeff.dts.cpp.macos-cleanup-scope";
+const macCppScope = () => sha(JSON.stringify([hostname(), process.getuid?.(), fileURLToPath(import.meta.url)]));
 // Match UTF-16 code units so masked astral characters retain their original CST offsets.
 const blank = (text: string) => text.replace(/[^\r\n]/g, " ");
 
@@ -238,12 +241,36 @@ export function dtsPreprocessingInputDigest(input: DtsConfigSetInput) {
     files: [...input.files].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([name, file]) => [name, sha(file.content)]) }));
 }
 
+let nextMacRecovery = 0;
+async function recoverMacCppContainers(image: string) {
+  const now = Date.now();
+  if (process.platform !== "darwin" || now < nextMacRecovery) return;
+  nextMacRecovery = now + 30_000;
+  const scope = macCppScope();
+  const listed = await boundedDocker(["ps", "--all", "--no-trunc", "--filter", "status=exited",
+    "--filter", `label=${MAC_CPP_SCOPE_LABEL}=${scope}`, "--format", `{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Label "${CPP_OWNER_LABEL}"}}\t{{.Label "${MAC_CPP_SCOPE_LABEL}"}}`], 1000, 8192);
+  if (listed.status !== 0 || listed.limited) return;
+  const ownedExited = listed.stdout.split("\n").flatMap(row => {
+    const [id, name, candidateImage, owner, candidateScope] = row.split("\t");
+    if (!id || !/^[a-f0-9]{64}$/u.test(id) || !/^wiseeff-cpp-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(name ?? "")
+      || candidateImage !== image || candidateScope !== scope || !owner || !/^[1-9][0-9]*$/u.test(owner)) return [];
+    try { process.kill(Number(owner), 0); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === "ESRCH") return [id]; }
+    return [];
+  });
+  // Use immutable IDs without force, so a container restarted after listing is left alone.
+  if (ownedExited.length) await boundedDocker(["rm", ...ownedExited], 2000, 8192);
+}
+
 /** Run only the pinned Linux image with a read-only, operation-owned manifest mount. */
 async function runCpp(root: string, entry: string, roots: string[], defines: Record<string, string>, directivesOnly: boolean, deadline: number): Promise<string> {
   const remaining = deadline - Date.now();
   if (remaining <= 0) throw new DtsPreprocessingError("preprocess-limit", "完整工程预处理超过 30 秒上限。", entry);
   const pin = pinnedDtsPreprocessor(), name = `wiseeff-cpp-${randomUUID()}`;
-  const result = await boundedDocker(["run", "--rm", "--pull=never", "--name", name, "--label", `wiseeff.dts.cpp.owner=${process.pid}`, "--platform", pin.platform,
+  // Docker Desktop on macOS can stall attachment while waiting for auto-removal.
+  const explicitCleanup = process.platform === "darwin";
+  const result = await boundedDocker(["run", ...(explicitCleanup ? ["--label", `${MAC_CPP_SCOPE_LABEL}=${macCppScope()}`] : ["--rm"]),
+    "--pull=never", "--name", name, "--label", `${CPP_OWNER_LABEL}=${process.pid}`, "--platform", pin.platform,
     "--network=none", "--read-only", "--log-driver=none", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--pids-limit=8", "--memory=512m", "--memory-swap=512m",
     `--user=${process.getuid?.() || 65534}:${process.getgid?.() || 65534}`, "--ulimit=cpu=5:5", "--ulimit=fsize=33554432:33554432", "--workdir=/source", "--env=LC_ALL=C", "--env=LANG=C",
     "--mount", `type=bind,source=${root},target=/source,readonly`, "--entrypoint=/usr/bin/timeout", pin.image,
@@ -251,14 +278,24 @@ async function runCpp(root: string, entry: string, roots: string[], defines: Rec
     ...Object.entries(defines).flatMap(([name, value]) => ["-D", `${name}=${value}`]),
     "-fmax-include-depth=16", "-ftrack-macro-expansion=0", ...roots.flatMap(path => ["-I", path]), "-I", ".",
     ...(directivesOnly ? ["-fdirectives-only"] : []), `./${entry}`], Math.min(10_000, remaining), MAX_OUTPUT);
-  if (result.error || result.limited || result.status !== 0) {
-    // Killing a Docker client does not kill its container; explicitly reap that exact owned name.
-    await boundedDocker(["rm", "--force", name], 3000, 8192);
+  const failed = result.error || result.limited || result.status !== 0;
+  let cleanupDiagnostic = "";
+  if (explicitCleanup || failed) {
+    // Killing a Docker client does not kill its container. Reap only this exact owned name.
+    const cleanup = await boundedDocker(["rm", "--force", name], 3000, 8192);
+    if (cleanup.error || cleanup.limited || (cleanup.status !== 0 && !cleanup.stderr.includes(`No such container: ${name}`))) {
+      const reason = cleanup.error ? "无法启动 Docker 客户端" : cleanup.limited ? "Docker 客户端超时或超过输出限制" : `Docker 退出状态 ${cleanup.status}`;
+      cleanupDiagnostic = `临时预处理容器清理失败（${reason}）。`;
+    }
+  }
+  if (failed) {
     const limited = result.limited || [124, 137, 152].includes(result.status ?? 0)
       || /^gcc: fatal error: Killed signal terminated program cc1$/mu.test(result.stderr ?? "");
+    const diagnostic = `${entry}：受控预处理失败或超过输出/时间/内存上限。${result.stderr.slice(0, 4096)}`;
     throw new DtsPreprocessingError(limited ? "preprocess-limit" : "preprocess-failed",
-      `${entry}：受控预处理失败或超过输出/时间/内存上限。${(result.stderr ?? "").slice(0, 4096)}`, entry);
+      cleanupDiagnostic ? `${diagnostic}\n${cleanupDiagnostic}` : diagnostic, entry);
   }
+  if (cleanupDiagnostic) throw new DtsPreprocessingError("preprocess-failed", `${entry}：${cleanupDiagnostic}`, entry);
   return result.stdout;
 }
 
@@ -282,7 +319,9 @@ async function prepareOriginalSources(input: DtsConfigSetInput): Promise<Prepare
   for (const root of [input.entryFile, ...input.overlayOrder]) visitDeclared(root);
   const probe = await probeDtsPreprocessor();
   if (!probe.available) throw new DtsPreprocessingError("preprocess-unavailable", probe.reason!, input.entryFile);
-  const pin = pinnedDtsPreprocessor(), root = mkdtempSync(join(tmpdir(), "wiseeff-cpp-"));
+  const pin = pinnedDtsPreprocessor();
+  await recoverMacCppContainers(pin.image);
+  const root = mkdtempSync(join(tmpdir(), "wiseeff-cpp-"));
   const documents = new Map<string, PreparedDtsDocument>(), originalDocuments = new Map<string, DtsDocument>();
   const activeLines = new Map<string, Set<number>>(), sourceFiles = new Set<string>();
   const semanticProperties = new Map<string, DtsPropertyCst>();

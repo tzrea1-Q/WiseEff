@@ -589,6 +589,7 @@ function RoutedPage({
       return (
         <OrganizationComponent
           workspaceClient={runtime?.organizationWorkspaceClient}
+          homeOrganizationId={organizationId}
           onAuthorityLost={onAuthContextRefresh}
           state={state}
           dispatch={dispatch}

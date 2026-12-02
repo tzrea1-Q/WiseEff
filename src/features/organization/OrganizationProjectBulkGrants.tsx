@@ -5,6 +5,8 @@ import { SectionError, SectionSkeleton } from "@/components/common/SectionState"
 import { SelectControl } from "@/components/common/SelectControl";
 import { MultiSelectDropdown } from "@/components/MultiSelectDropdown";
 import { Button } from "@/components/ui/button";
+import { SettingsLeaveGuard } from "@/components/layout/SettingsFormPage";
+import { requestSettingsLeave } from "@/application/settingsFormNavigation";
 import { roleLabels } from "@/UserPermissionsPage";
 import { presentError } from "@/infrastructure/http/presentError";
 import type { ProjectMember, ProjectMemberRoleId } from "@/infrastructure/http/userGovernanceClient";
@@ -75,7 +77,9 @@ export function OrganizationProjectBulkGrants({ client, projectId, projectName, 
   const savedCount = rows?.filter((row) => row.state === "saved").length ?? 0;
   const retryCount = rows?.filter(row => row.state === "review").length ?? 0;
   const skippedCount = rows?.filter(row => row.state === "blocked").length ?? 0;
-  return <ModalDialog open className="user-permissions-modal-card member-details-card modal-card--lg" onDismiss={() => { if (!pending) onClose(); }}>{({ titleId }) => <>
+  const dirty = pending || (submitted ? readyCount > 0 || retryCount > 0 : Boolean(teamId || userIds.length || roles.length));
+  const dismiss = async () => { if (!pending && await requestSettingsLeave()) onClose(); };
+  return <ModalDialog open className="user-permissions-modal-card member-details-card modal-card--lg" onDismiss={() => void dismiss()}>{({ titleId }) => <>
     <h2 id={titleId}>批量授予项目角色</h2>
     <div className="member-details">
       <p>项目：{projectName}</p>
@@ -107,7 +111,8 @@ export function OrganizationProjectBulkGrants({ client, projectId, projectName, 
         {retryCount > 0 && <Button variant="outline" disabled={pending} onClick={() => void preview(true)}>重新核对可重试项</Button>}
         {readyCount > 0 && <Button disabled={pending} onClick={() => void grant()}>{pending ? "正在授予" : `确认授予 ${readyCount} 人`}</Button>}
       </>}
-      <Button variant="outline" disabled={pending} onClick={onClose}>关闭</Button>
+      <Button variant="outline" disabled={pending} onClick={() => void dismiss()}>关闭</Button>
     </div>
+    <SettingsLeaveGuard dirty={dirty} saving={pending} description="离开将放弃本次授权的选择及尚待处理的项目角色。已生效的角色会保留。" />
   </>}</ModalDialog>;
 }

@@ -1,5 +1,6 @@
 import { Fragment, useId, type KeyboardEvent, type ReactNode } from "react";
 import { RadioGroup, Tabs } from "radix-ui";
+import { handleSpaLinkClick } from "@/linear-template/spaLinkNavigation";
 
 import "./view-switch.css";
 
@@ -10,23 +11,23 @@ type ViewSwitchItem = {
   title?: string;
 };
 
-type PageSwitchItem = ViewSwitchItem & { group?: string };
+type Destination = ViewSwitchItem & { group?: string; href?: string };
 
 type ViewSwitchProps = {
   ariaLabel: string;
   value: string;
   onValueChange: (value: string) => void;
 } & (
-  | { variant: "section" | "toggle" | "toggle-outline"; items: ViewSwitchItem[] }
-  | { variant: "page"; items: PageSwitchItem[] }
+  | { variant: "toggle" | "toggle-outline"; items: ViewSwitchItem[] }
+  | { variant: "section" | "page"; items: Destination[] }
   | { variant: "tabs"; items: (ViewSwitchItem & { id: string; panelId: string })[] }
 );
 
-function handleNavigationRovingFocus(event: KeyboardEvent<HTMLButtonElement>) {
+function handleNavigationRovingFocus(event: KeyboardEvent<HTMLElement>) {
   const nav = event.currentTarget.closest("nav");
   if (!nav) return;
-  const buttons = [...nav.querySelectorAll<HTMLButtonElement>("button.view-switch__item:not(:disabled)")];
-  const current = buttons.indexOf(event.currentTarget);
+  const items = [...nav.querySelectorAll<HTMLElement>("button.view-switch__item:not(:disabled), a.view-switch__item[href]")];
+  const current = items.indexOf(event.currentTarget);
   if (current < 0) return;
   let next: number;
   switch (event.key) {
@@ -34,19 +35,19 @@ function handleNavigationRovingFocus(event: KeyboardEvent<HTMLButtonElement>) {
       next = 0;
       break;
     case "End":
-      next = buttons.length - 1;
+      next = items.length - 1;
       break;
     case "ArrowRight":
-      next = (current + 1) % buttons.length;
+      next = (current + 1) % items.length;
       break;
     case "ArrowLeft":
-      next = (current - 1 + buttons.length) % buttons.length;
+      next = (current - 1 + items.length) % items.length;
       break;
     default:
       return;
   }
   event.preventDefault();
-  buttons[next]?.focus();
+  items[next]?.focus();
 }
 
 export function ViewSwitch({ variant, ariaLabel, value, onValueChange, items }: ViewSwitchProps) {
@@ -78,22 +79,21 @@ export function ViewSwitch({ variant, ariaLabel, value, onValueChange, items }: 
       </Tabs.Root>
     );
   }
-  const renderDestination = (item: ViewSwitchItem) => (
-    <button
-      key={item.value}
-      type="button"
-      className="view-switch__item"
-      disabled={item.disabled}
-      title={item.title}
-      aria-current={item.value === value ? "page" : undefined}
-      onClick={() => onValueChange(item.value)}
-      onKeyDown={handleNavigationRovingFocus}
-    >
-      {item.label}
-    </button>
-  );
+  const renderDestination = (item: Destination) => {
+    const props = {
+      className: "view-switch__item",
+      title: item.title,
+      "aria-current": item.value === value ? "page" as const : undefined,
+      onKeyDown: handleNavigationRovingFocus
+    };
+    const href = item.disabled ? undefined : item.href;
+    return href ? <a key={item.value} {...props} href={href}
+      onClick={(event) => handleSpaLinkClick(event, href, () => onValueChange(item.value))}>{item.label}</a>
+      : <button key={item.value} {...props} type="button" disabled={item.disabled}
+        onClick={() => onValueChange(item.value)}>{item.label}</button>;
+  };
 
-  const groups: { caption?: string; items: PageSwitchItem[] }[] = [];
+  const groups: { caption?: string; items: Destination[] }[] = [];
   if (variant === "page") {
     for (const item of items) {
       const previous = groups.at(-1);

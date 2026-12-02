@@ -1,8 +1,70 @@
 import { describe, expect, it, vi } from "vitest";
 import { createApiClient } from "./apiClient";
-import { createAuthClient, LOCAL_AUTH_TOKEN_STORAGE_KEY } from "./authClient";
+import { clearLocalAuthToken, createAuthClient, LOCAL_AUTH_TOKEN_STORAGE_KEY, readLocalAuthToken, writeLocalAuthToken } from "./authClient";
+import { createDefaultApiClient } from "./defaultApiClient";
 
 describe("createAuthClient", () => {
+  it("cancels local session reads on logout while the revocation request completes", async () => {
+    let finishLogout!: () => void;
+    const revoking = new Promise<void>(resolve => { finishLogout = resolve; });
+    const signals: Array<AbortSignal | null | undefined> = [];
+    const api = createDefaultApiClient({ fetchImpl: async (input, init) => {
+      if (String(input).endsWith("/auth/logout")) {
+        expect(init?.signal?.aborted).not.toBe(true);
+        expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer first-session");
+        await revoking;
+      } else {
+        signals.push(init?.signal);
+        if (signals.length === 1) {
+          const signal = init?.signal;
+          if (!signal) throw new Error("Missing local session signal");
+          await new Promise<void>((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
+        }
+        init?.signal?.throwIfAborted();
+      }
+      return new Response("{}", { status: 200 });
+    } });
+    try {
+      writeLocalAuthToken("first-session");
+      const interrupted = expect(api.get("/api/v1/platform/organizations")).rejects.toMatchObject({ name: "AbortError" });
+      await vi.waitFor(() => expect(signals).toHaveLength(1));
+      const logout = createAuthClient(api).logout();
+      const lateRead = expect(api.get("/api/v1/parameters/dashboard/hotspots")).rejects.toMatchObject({ name: "AbortError" });
+      writeLocalAuthToken("next-session");
+      await interrupted;
+      await lateRead;
+      expect(signals[1]?.aborted).toBe(true);
+      finishLogout();
+      await logout;
+      expect(readLocalAuthToken()).toBe("next-session");
+      const controller = new AbortController();
+      await api.get("/api/v1/platform/organizations", { signal: controller.signal });
+      expect(signals[2]?.aborted).toBe(false);
+      controller.abort();
+      expect(signals[2]?.aborted).toBe(true);
+    } finally {
+      finishLogout();
+      clearLocalAuthToken();
+    }
+  });
+
+  it("uses the OIDC credential without the stale local session's cancellation signal", async () => {
+    writeLocalAuthToken("stale-local-session");
+    try {
+      const controller = new AbortController();
+      const fetchImpl = vi.fn(async () => new Response("{}"));
+      const api = createDefaultApiClient({ fetchImpl, oidcWindow: { wiseEffOidc: { getAccessToken: async () => "oidc-session" } } });
+      const request = api.get("/api/v1/me", { signal: controller.signal });
+      clearLocalAuthToken();
+      await request;
+      expect(fetchImpl).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: "Bearer oidc-session" }), signal: controller.signal,
+      }));
+    } finally {
+      clearLocalAuthToken();
+    }
+  });
+
   it("fetches the current auth context", async () => {
     const fetchMock = vi.fn(async () =>
       new Response(

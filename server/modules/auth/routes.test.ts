@@ -369,13 +369,23 @@ describe("GET /api/v1/me", () => {
       selfRegisterEnabled: boolean;
       hasLocalAdmin: boolean;
       evaluationOrganizationName: string | null;
+      localUserImportEnabled: boolean;
     }>(createWiseEffServer(serverOptions), "/api/v1/auth/local-config");
     expect(config.status).toBe(200);
     expect(config.body).toMatchObject({
       provider: "local",
       selfRegisterEnabled: true,
-      evaluationOrganizationName: "ChargeLab"
+      evaluationOrganizationName: "ChargeLab",
+      localUserImportEnabled: true
     });
+
+    const developmentServer = createWiseEffServer({ ...serverOptions, auth: { mode: "development" } });
+    const developmentConfig = await requestJson(developmentServer, "/api/v1/auth/local-config");
+    expect(developmentConfig.body).toMatchObject({ provider: "local", localUserImportEnabled: false });
+    const developmentPreview = await requestJson(developmentServer, "/api/v1/users/imports/preview", {
+      method: "POST", body: JSON.stringify({ rows: [] })
+    });
+    expect(developmentPreview.status).toBe(403);
 
     const registered = await requestJson<{ token: string }>(createWiseEffServer(serverOptions), "/api/v1/auth/register", {
       method: "POST",

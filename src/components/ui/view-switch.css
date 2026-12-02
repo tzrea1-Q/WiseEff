@@ -65,6 +65,10 @@
   color: var(--text);
 }
 
+a.view-switch__item {
+  text-decoration: none;
+}
+
 .view-switch__item:active:not(:disabled) {
   background: var(--accent-soft);
 }

@@ -8,8 +8,8 @@ import { afterEach, expect, it } from "vitest";
 import { assertCiMergeIdentity, createPreview } from "./plan";
 
 const roots: string[] = [];
-function fixture() {
-  const cwd = mkdtempSync(`${tmpdir()}/git-preview-`);
+function fixture(prefix = "git-preview-") {
+  const cwd = mkdtempSync(path.join(tmpdir(), prefix));
   roots.push(cwd);
   const git = (...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
   git("init", "-q"); git("config", "user.name", "preview"); git("config", "user.email", "preview@example.invalid");
@@ -127,8 +127,9 @@ it("refuses unmerged index stages before status", () => {
 });
 
 it("requires the canonical Git root before index or status inspection", () => {
-  const { cwd, base } = fixture();
-  const nested = path.join(cwd, "nested");
+  const { cwd, base } = fixture("git preview with spaces-");
+  expect(createPreview({ cwd, base }).head).toBe(base);
+  const nested = path.join(cwd, "nested directory");
   mkdirSync(nested);
   expect(() => createPreview({ cwd: nested, base })).toThrow("NON_ROOT_CWD");
 });

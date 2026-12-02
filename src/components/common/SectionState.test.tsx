@@ -17,8 +17,9 @@ describe("SectionState", () => {
   it("keeps one useful empty-state action and the shared icon", () => {
     const onAction = vi.fn();
     const { container } = render(<SectionEmpty title="暂无项目" message="请先创建项目。" actionLabel="新建项目" onAction={onAction} />);
-    expect(screen.getByText("暂无项目")).toBeInTheDocument();
+    expect(container.querySelector('[data-slot="empty-title"]')).toHaveTextContent("暂无项目");
     expect(container.querySelectorAll("p")).toHaveLength(1);
+    expect(container.querySelector("p")).toHaveTextContent(/^请先创建项目。$/);
     expect(container.querySelector('[data-slot="empty-icon"] svg')).toHaveAttribute("aria-hidden", "true");
     expect(screen.getAllByRole("button")).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "新建项目" }));

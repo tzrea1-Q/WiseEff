@@ -77,8 +77,15 @@ export function collectConsistencyMeasurements() {
     const style = getComputedStyle(element);
     const group = element.closest('nav,[role="tablist"],[role="radiogroup"],.protocol-switch,.review-view-tabs,.local-device-bridge-wizard__steps')
       ?? element.parentElement!;
+    const href = element.getAttribute("href")?.trim();
+    const navigationLink = element.matches("a") ? {
+      hasDestination: Boolean(href && !href.startsWith("#") && ["http:", "https:"].includes((element as HTMLAnchorElement).protocol)),
+      ariaCurrent: element.getAttribute("aria-current"),
+      currentCount: [...group.querySelectorAll('a[href][aria-current="page"],button[aria-current="page"]')].filter(visible).length
+    } : null;
     return {
       dom: describeElement(element), group: describeElement(group), role: role(element), groupRole: role(group),
+      navigationLink,
       height: element.getBoundingClientRect().height,
       radius: [style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomRightRadius, style.borderBottomLeftRadius].join(" "),
       fontSize: style.fontSize, lineHeight: style.lineHeight, fontWeight: style.fontWeight, background: style.backgroundColor,

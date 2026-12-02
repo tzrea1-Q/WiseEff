@@ -93,16 +93,17 @@ function ProjectRoster({ client, projectId, projectName, projectSelector, readOn
     <SelectControl ariaLabel="筛选参与者账号状态" value={statusFilter} onValueChange={setStatusFilter} options={[{ value: "all", label: "全部账号" }, { value: "active", label: "已启用" }, { value: "inactive", label: "已停用" }]} /></div>}
     notice={<p>{readOnly ? "当前组织仅可查看。" : "项目编辑角色控制参数修改；审核与合入职责单独配置。"}</p>}
     tableState={error ? <SectionError message={error} onRetry={() => setAttempt((value) => value + 1)} /> : members === null ? <SectionSkeleton label="正在加载项目参与名单" /> : undefined}
-    table={{ rows: (members ?? []).filter(member => `${member.name} ${member.username ?? ""} ${member.title}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()) && (statusFilter === "all" || member.isActive === (statusFilter === "active"))), rowKey: (member) => member.userId, ariaLabel: "项目参与名单", columns: [
-      { key: "name", header: "成员", render: (member) => member.name },
-      { key: "username", header: "用户名", render: (member) => member.username ?? "未设置" },
-      { key: "title", header: "职务", render: (member) => member.title || "未设置" },
-      { key: "roles", header: "项目编辑角色", render: (member) => member.roles.map((role) => roleLabels[role]).join("、") },
+    table={{ fluid: true, rows: (members ?? []).filter(member => `${member.name} ${member.username ?? ""} ${member.title}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()) && (statusFilter === "all" || member.isActive === (statusFilter === "active"))), rowKey: (member) => member.userId, ariaLabel: "项目参与名单", columns: [
+      { key: "name", header: "成员", render: (member) => <span className="whitespace-normal [overflow-wrap:anywhere]">{member.name}</span> },
+      { key: "username", header: "用户名", render: (member) => <span className="whitespace-normal [overflow-wrap:anywhere]">{member.username ?? "未设置"}</span> },
+      { key: "title", header: "职务", render: (member) => <span className="whitespace-normal [overflow-wrap:anywhere]">{member.title || "未设置"}</span> },
+      { key: "roles", header: "项目编辑角色", render: (member) => <span className="whitespace-normal">{member.roles.map((role) => roleLabels[role]).join("、")}</span> },
       { key: "status", header: "账号状态", render: (member) => <Badge variant={member.isActive ? "secondary" : "outline"}>{member.isActive ? "已启用" : "已停用"}</Badge> }
     ] }} emptyState={{ title: query || statusFilter !== "all" ? "没有匹配的参与者" : "暂无项目参与者", message: query || statusFilter !== "all" ? "请调整搜索或账号状态。" : "组织成员仍可查看项目，管理员可直接管理。" }}
     rowActions={readOnly ? undefined : (member) => ({ label: `${member.name} 项目参与操作`, primaryAction: { id: "edit", label: "修改", ariaLabel: `修改 ${member.name} 的项目编辑角色`, onSelect: () => void edit(member) }, items: [] })} />
     <ModalDialog open={editing && !readOnly} className="user-permissions-modal-card member-details-card modal-card--md" onDismiss={() => void dismiss()}>{({ titleId }) => <>
-      <h2 id={titleId}>配置项目参与者</h2><p>项目：{projectName}</p><div className="member-details"><form id={participantFormId} aria-label="项目参与角色" className="settings-form-page" aria-busy={pending} onSubmit={event => { event.preventDefault(); void save(); }}>
+      <h2 id={titleId}>配置项目参与者</h2><div className="member-details"><form id={participantFormId} aria-label="项目参与角色" className="settings-form-page" aria-busy={pending} onSubmit={event => { event.preventDefault(); void save(); }}>
+        <p>项目：{projectName}</p>
         {adding ? <label htmlFor={participantId}>参与成员</label> : <span>参与成员</span>}
         {adding ? <SearchableSelectControl id={participantId} ariaLabel="选择参与成员" value={userId} disabled={pending || loadingUsers} options={[{ value: "", label: loadingUsers ? "正在加载成员…" : "请选择参与成员" }, ...users.filter((user) => !members?.some((member) => member.userId === user.id)).map((user) => ({ value: user.id, label: `${user.name}${user.isActive ? "" : "（已停用）"}` }))]} onValueChange={setUserId} /> : <p id={participantId}>{members?.find(member => member.userId === userId)?.name ?? userId}</p>}
         <MultiSelectDropdown label="项目编辑角色" value={roles} options={roleOptions} disabled={pending || readOnly} onChange={(values) => setRoles(values as ProjectMemberRoleId[])} />
