@@ -41,7 +41,7 @@ export function OrganizationDeletionPreviewDialog({ organizationId, client, onCl
         <p><strong>{preview.organizationName}</strong>（{preview.organizationId}）</p>
         <p>本页仅查看影响，不会执行删除。需保留的平台账号请先调离。</p>
         {onRequestDelete && !executionAvailable && !preview.blockers.length ? <p>当前预览未允许执行删除，请核对影响明细。</p> : null}
-        {preview.blockers.length ? <div role="status"><strong>执行前需处理</strong><ul>{preview.blockers.map(item => <li key={item.code}>{item.message}</li>)}</ul></div> : null}
+        {preview.blockers.length ? <div role="status"><h4>执行前需处理</h4><ul>{preview.blockers.map(item => <li key={item.code}>{item.message}</li>)}</ul></div> : null}
         {preview.blockers.some(item => item.code === "experience-registration") && onOpenRegistrationSettings ? <Button variant="outline" onClick={onOpenRegistrationSettings}>调整体验注册设置</Button> : null}
         <p>下列数量包含历史及关联记录；尚未核实的归属按关系项计数。</p>
         <dl className="platform-organizations__details" aria-label="组织删除影响数量">
@@ -56,7 +56,7 @@ export function OrganizationDeletionPreviewDialog({ organizationId, client, onCl
         <section aria-label="在途工作影响"><h4>需要停止或协调的工作</h4>{preview.producers.some(item => item.count > 0) ? <ul>{preview.producers.filter(item => item.count > 0).map(item => <li key={item.key}>{item.label}：{item.count}</li>)}</ul> : <p>当前没有在途工作。</p>}</section>
         {zeroRows.length ? <details><summary>查看零值明细（{zeroRows.length} 项）</summary><dl className="platform-organizations__details">{zeroRows.map(row => <div key={row.key} className="organization-deletion__count"><dt>{row.label}</dt><dd>0 {row.unit}</dd></div>)}</dl></details> : null}
         <p>公开体验注册：{preview.experienceRegistration.isTarget ? preview.experienceRegistration.enabled ? "当前正在使用此组织，需先关闭或更换目标。" : "已关闭，仍配置为此组织。" : "未指向此组织。"}</p>
-        {preview.notes.length > 2 ? <section aria-label="删除边界"><h4>保留范围与恢复边界</h4><ul>{preview.notes.slice(2).map(note => <li key={note}>{note}</li>)}</ul></section> : null}
+        {preview.notes.length > 2 ? <section aria-label="保留范围与恢复边界" className="organization-deletion__boundaries"><h4>保留范围与恢复边界</h4><ul>{preview.notes.slice(2).map(note => <li key={note}>{note}</li>)}</ul></section> : null}
       </> : null}</div>
       <div className="platform-organizations__actions platform-organizations__footer">
         {preview && onRequestDelete && preview.admissionAvailable && executionAvailable && ["active", "suspended"].includes(preview.status) ? <Button variant="destructive" onClick={() => onRequestDelete(preview)}>开始彻底删除</Button> : null}

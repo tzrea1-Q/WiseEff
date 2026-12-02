@@ -9,6 +9,18 @@ export type PlatformRoleId =
   | "admin"
   | "platform-admin";
 
+export const projectWorkflowRoleLabels = {
+  "hardware-committer": "硬件审核",
+  "software-committer": "软件审核与合入",
+  "software-user": "软件合入"
+} satisfies Partial<Record<PlatformRoleId, string>>;
+
+export type ProjectWorkflowRoleId = keyof typeof projectWorkflowRoleLabels;
+
+export function isProjectWorkflowRoleId(roleId: PlatformRoleId): roleId is ProjectWorkflowRoleId {
+  return Object.hasOwn(projectWorkflowRoleLabels, roleId);
+}
+
 export type PermissionKey =
   | "parameter:view"
   | "parameter:edit"

@@ -40,11 +40,20 @@ test("imports a raw project source directory with an explicit entry and frozen b
     await dialog.getByRole("checkbox",{name:`覆盖文件 ${root}/overlays/project.dtsi`,exact:true}).check();
     await dialog.locator(".review-dialog__body").evaluate(element=>{element.scrollTop=0;});await page.screenshot({path:testInfo.outputPath("raw-project-entry-overlay-1440.png")});
     await dialog.getByText("构建设置",{exact:true}).click();await dialog.getByLabel("include 搜索目录（每行一个）",{exact:true}).fill(`${root}/include`);
-    await dialog.getByRole("button",{name:"预览导入",exact:true}).focus();await page.keyboard.press("Enter");
+    const previewButton = dialog.getByRole("button", { name: "预览导入", exact: true });
+    const previewImport = async (activate: () => Promise<void>) => {
+      const [preview] = await Promise.all([
+        page.waitForResponse(response => response.request().method() === "POST" && new URL(response.url()).pathname === `/api/v1/projects/${project}/config-set-import/preview`),
+        activate(),
+      ]);
+      expect(preview.status(), await preview.text()).toBe(200);
+    };
+    await previewImport(() => previewButton.press("Enter"));
     await expect(dialog.getByLabel("配置导入预览")).toContainText("项目私有");await dialog.getByRole("textbox",{name:"导入原因",exact:true}).fill("保留项目原始目录与有序覆盖");
     for(const viewport of [{width:1440,height:900},{width:1280,height:800}]){await page.setViewportSize(viewport);await assertNoPageOverflow(page);await expect(dialog.getByRole("button",{name:"确认导入",exact:true})).toBeInViewport({ratio:1});expect(await dialog.evaluate(element=>element.scrollWidth<=element.clientWidth)).toBe(true);await page.screenshot({path:testInfo.outputPath(`raw-project-preview-${viewport.width}.png`)});}
     await dialog.getByLabel("构建宏（每行 NAME=VALUE）",{exact:true}).fill("EXTRA=1");await expect(dialog.getByRole("button",{name:"确认导入",exact:true})).toHaveCount(0);
-    await dialog.getByRole("button",{name:"预览导入",exact:true}).click();await expect(dialog.getByRole("button",{name:"确认导入",exact:true})).toBeEnabled();
+    await previewImport(() => previewButton.click());
+    await expect(dialog.getByRole("button",{name:"确认导入",exact:true})).toBeEnabled();
     const applying=page.waitForResponse(response=>response.request().method()==="POST"&&new URL(response.url()).pathname===`/api/v1/projects/${project}/config-set-import/apply`);
     await dialog.getByRole("button",{name:"确认导入",exact:true}).focus();await page.keyboard.press("Enter");const applied=await applying;expect(applied.status(),await applied.text()).toBe(200);const result=(await applied.json()).item as ConfigSetImportResult;await expect(dialog).toHaveCount(0);
     const exported=await catalogJson(page.request,"GET",`/api/v1/projects/${project}/config-sets/${result.configSetId}/export`);expect(exported.status).toBe(200);const actual=exported.body as ExportConfigSetResult;

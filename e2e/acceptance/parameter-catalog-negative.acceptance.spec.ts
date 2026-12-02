@@ -54,10 +54,12 @@ test.describe("canonical parameter catalog negative and responsive contract", ()
     // @operation PCAT-CONFLICT-RECONFIRM-001
     const before = await countProposals(fixture.pool);
     await ingestOpenReview(fixture.pool, fixture.chain.pinF.id);
-    await openCatalogAt(page, "org-admin", `?catalogReleaseId=${fixture.chain.pinF.id}&review=open`);
-    await waitForCatalogState(page, /ready|empty|unregistered/);
-    await expect(catalogPage(page)).toHaveAttribute("data-catalog-state", "empty");
-    const queue = page.getByRole("region", { name: "待审核事项" });
+    await signInCatalogActor(page, "org-admin", `${CATALOG_PAGE_PATH}?catalogReleaseId=${fixture.chain.pinF.id}&review=open`);
+    const queue = page.getByRole("dialog", { name: "待审核事项", exact: true });
+    await expect(queue).toBeVisible();
+    // The open review dialog removes the background catalog from the accessibility tree.
+    await expect(page.getByRole("region", { name: "参数定义目录", includeHidden: true }))
+      .toHaveAttribute("data-catalog-state", "empty", { timeout: 30_000 });
     await queue.getByRole("button", { name: "处理审核" }).first().click();
     const dialog = page.getByRole("dialog", { name: "处理审核" });
     await expect(dialog).toBeVisible();

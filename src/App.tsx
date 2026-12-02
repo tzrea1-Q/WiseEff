@@ -107,6 +107,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   clearLocalAuthToken,
+  readLocalAuthToken,
   type AuthContextDto,
   type AuthSessionDto,
   type ChangeCurrentUserPasswordInput,
@@ -307,7 +308,13 @@ function AppShell({
     return getPageByPath(window.location.pathname).path;
   });
   const [search, setSearch] = useState(() => window.location.pathname === "/log-dashboard" ? "" : window.location.search);
-  const operatingOrganizationId = new URLSearchParams(search).get("organizationId") ?? undefined;
+  const [homeOrganization, setHomeOrganization] = useState(() =>
+    ({ id: runtimeMode === "api" ? "" : CATALOG_ORGANIZATION_ID, name: "" }));
+  const organizationId = homeOrganization.id;
+  const page = getPageByPath(path);
+  const requestedOrganizationId = new URLSearchParams(search).get("organizationId") ?? undefined;
+  // Scoped organization links can make the home ID explicit without changing tenants.
+  const operatingOrganizationId = page.key === "user-permissions" && requestedOrganizationId === organizationId ? undefined : requestedOrganizationId;
   const scopeKey = `${state.currentUserId}:${operatingOrganizationId ?? "home"}`;
   const scopeRef = useRef({ key: scopeKey, generation: 0 });
   if (scopeRef.current.key !== scopeKey) scopeRef.current = { key: scopeKey, generation: scopeRef.current.generation + 1 };
@@ -324,9 +331,6 @@ function AppShell({
   const [apiAuthPermissions, setApiAuthPermissions] = useState<string[]>([]);
   const [apiAuthRoles, setApiAuthRoles] = useState<AuthContextDto["roles"] | null>(null);
   const [apiProjectMemberships, setApiProjectMemberships] = useState<AuthContextDto["projectMemberships"]>([]);
-  const [homeOrganization, setHomeOrganization] = useState(() =>
-    ({ id: runtimeMode === "api" ? "" : CATALOG_ORGANIZATION_ID, name: "" }));
-  const organizationId = homeOrganization.id;
   const initializationKey = JSON.stringify([scopeKey, organizationId, apiAuthStatus, apiAuthPermissions, apiAuthRoles,
     state.users.find((user) => user.id === state.currentUserId)?.isActive]);
   const initializationScope = useRef({ key: initializationKey, generation: 0 });
@@ -343,7 +347,8 @@ function AppShell({
   const isTabletRailViewport = useMediaQuery("(min-width: 769px) and (max-width: 900px)");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const effectiveSidebarCollapsed = !isMobileNavViewport && (sidebarCollapsed || isTabletRailViewport);
-  const page = getPageByPath(path);
+  const documentTitle = page.key === "user-permissions" || page.key === "platform-organizations" ? `${page.title} · 雷泽` : "雷泽";
+  useEffect(() => { document.title = documentTitle; }, [documentTitle]);
   const showHomeOrganizationSuspended = homeOrganizationSuspended && page.key !== "user-permissions" && page.key !== "platform-organizations";
   const pageKeyRef = useRef(page.key);
   const xiaozeContextSummary = useMemo(() => getXiaozeContextSummary(path), [path]);
@@ -483,6 +488,9 @@ function AppShell({
       dispatch: (action) => { if (scopeRef.current.generation === scopeGeneration && dashboardRepositoryRef.current === dashboardRepository) dashboardDispatch(action); } }),
     [dashboardRepository, scopeGeneration]
   );
+  const readOnlyKnowledgePage = page.key === "knowledge" && (requiresBusinessScope
+    ? confirmedScope?.organization.status === "suspended"
+    : homeOrganizationSuspended);
   const knowledgeCapability = useMemo<KnowledgeCapability>(
     () => ({
       userId: state.currentUserId,
@@ -491,14 +499,14 @@ function AppShell({
       canView: runtimeMode === "api" ? apiAuthPermissions.includes("knowledge:view") : true,
       canEdit:
         runtimeMode === "api"
-          ? apiAuthPermissions.includes("knowledge:edit")
+          ? !readOnlyKnowledgePage && apiAuthPermissions.includes("knowledge:edit")
           : canPerform(currentRoleId, "knowledge.edit"),
       canManage:
         runtimeMode === "api"
-          ? apiAuthPermissions.includes("knowledge:manage")
+          ? !readOnlyKnowledgePage && apiAuthPermissions.includes("knowledge:manage")
           : canPerform(currentRoleId, "knowledge.manage")
     }),
-    [apiAuthPermissions, currentRoleId, runtimeMode, state.currentUserId]
+    [apiAuthPermissions, currentRoleId, readOnlyKnowledgePage, runtimeMode, state.currentUserId]
   );
   // Mock mode is a data-source substitution (ADR-0002): the demo account may start runs.
   const canStartDtsReload =
@@ -1141,8 +1149,10 @@ function AppShell({
   );
 
   const handleLogout = useCallback(async () => {
+    const endingToken = readLocalAuthToken();
     invalidateSharedOperationSession();
     clearSharedSwitchTasksForLogout();
+    clearSessionDraftsForLogout();
     domainDataHydratedRef.current = false;
     const client = appRuntime.authClient;
     try {
@@ -1151,13 +1161,18 @@ function AppShell({
       // A failed server-side logout must not trap the user in the app;
       // always clear the local session and return to the login screen.
     }
+    const currentToken = readLocalAuthToken();
+    if (currentToken && currentToken !== endingToken) {
+      setApiAuthStatus("checking");
+      setAuthProbeAttempt(attempt => attempt + 1);
+      return;
+    }
     initializationScope.current.generation += 1;
     initializationAuth.current = null;
     initializationCreatedProjectIds.current.clear();
     dispatch({ type: "CLEAR_PARAMETER_INITIALIZATION" });
     if (runtimeMode === "api") dispatch({ type: "CLEAR_API_RUNTIME_DOMAIN", domain: "parameters" });
     clearLocalAuthToken();
-    clearSessionDraftsForLogout();
     setApiAuthRoles(null);
     setApiProjectMemberships([]);
     setApiAuthStatus("unauthenticated");
@@ -1712,6 +1727,7 @@ function TopBar({
   const canCreateProject = canCreateProjectOverride ?? canPerform(currentRoleId, "parameter.edit");
   const showProjectInitAction = page.path === "/parameters" && canCreateProject;
   const showProjectSelector = pageUsesProjectScope(page.key) && page.key !== "parameter-home" && page.path !== "/parameters/definitions";
+  const Title = page.key === "user-permissions" || page.key === "platform-organizations" ? "h1" : "div";
   const workspaceOwnsHeader = /^\/log-admin\/skills\/[^/]+\/?$/.test(page.path);
   const currentUser = state.users.find((user) => user.id === state.currentUserId);
   const visibleUserName = currentUser?.name ?? "账户信息暂不可用";
@@ -1763,7 +1779,7 @@ function TopBar({
               <Menu size={18} aria-hidden="true" />
             </button>
           ) : null}
-          {!workspaceOwnsHeader ? <div className="topbar-title">{page.title}</div> : null}
+          {!workspaceOwnsHeader ? <Title className="topbar-title">{page.title}</Title> : null}
           {pageLeadingActions ? <div className="topbar-page-leading">{pageLeadingActions}</div> : null}
         </div>
         {!workspaceOwnsHeader && page.subtitle ? <div className="topbar-subtitle">{page.subtitle}</div> : null}

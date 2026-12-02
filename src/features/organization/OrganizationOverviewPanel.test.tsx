@@ -3,13 +3,15 @@ import { describe, expect, it, vi } from "vitest";
 import { OrganizationOverviewPanel, OrganizationResourcesPanel } from "./OrganizationOverviewPanel";
 import type { OrganizationWorkspaceSummary } from "@/infrastructure/http/userGovernanceClient";
 
-const summary: OrganizationWorkspaceSummary = { organization: { id: "target", name: "目标组织", status: "active" }, counts: { members: 4, teams: 2, projects: 3 }, administration: { pendingInvitations: 1, pendingHandovers: 2, pendingIdentitySync: 1 } };
+const summary: OrganizationWorkspaceSummary = { organization: { id: "target", name: "目标组织", status: "active" }, counts: { members: 4, teams: 2, projects: 3 }, administration: { pendingInvitations: 1, pendingRegistrationRequests: 3, pendingHandovers: 2, pendingIdentitySync: 1 } };
 describe("organization overview", () => {
   it("shows real clickable counts and target-scoped pending work", async () => {
     const onNavigate = vi.fn();
     render(<OrganizationOverviewPanel load={vi.fn().mockResolvedValue(summary)} onNavigate={onNavigate} organizationId="target" />);
     fireEvent.click(await screen.findByRole("button", { name: "成员 4" }));
     expect(onNavigate).toHaveBeenLastCalledWith("/organization/members?organizationId=target");
+    fireEvent.click(screen.getByRole("button", { name: "待审批注册申请 3" }));
+    expect(onNavigate).toHaveBeenLastCalledWith("/organization/members?tab=approvals&organizationId=target");
     fireEvent.click(screen.getByRole("button", { name: "待同步身份 1" }));
     expect(onNavigate).toHaveBeenLastCalledWith("/organization/members?identity=pending&organizationId=target");
   });
@@ -38,7 +40,7 @@ describe("organization overview", () => {
     expect(onNavigate).toHaveBeenCalledWith("/parameters");
   });
   it("collapses zero pending work and respects unavailable business workflows", async () => {
-    render(<OrganizationOverviewPanel visibleWorkflows={[]} load={vi.fn().mockResolvedValue({ ...summary, administration: { pendingInvitations: 0, pendingHandovers: 0, pendingIdentitySync: 0 } })} onNavigate={vi.fn()} />);
+    render(<OrganizationOverviewPanel visibleWorkflows={[]} load={vi.fn().mockResolvedValue({ ...summary, administration: { pendingInvitations: 0, pendingRegistrationRequests: 0, pendingHandovers: 0, pendingIdentitySync: 0 } })} onNavigate={vi.fn()} />);
     expect(await screen.findByText("暂无待处理事项")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /待接受|待交接|待同步/ })).not.toBeInTheDocument();
   });

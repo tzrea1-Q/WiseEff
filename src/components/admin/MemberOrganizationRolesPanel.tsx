@@ -71,7 +71,7 @@ export function MemberOrganizationRolesPanel({ user, options, disabledReason, is
           <span><strong>{option.label}</strong><span className="member-details__hint">{option.description}</span></span>
         </label>)}
       </fieldset>
-      <p className="member-details__hint">已授予：{label(savedRoles)}。支持组合角色或全部取消；项目职责独立保留。{isSelf ? "撤销自身管理权限前，请确认已有其他管理员接任。" : ""}</p>
+      <p className="member-details__hint">{savedRoles.length ? `已授予：${label(savedRoles)}` : label(savedRoles)}。支持组合角色或全部取消；项目职责独立保留。{isSelf ? "撤销自身管理权限前，请确认已有其他管理员接任。" : ""}</p>
       {disabledReason ? <p className="member-details__hint">{disabledReason}</p> : null}
       {saved ? <p role="status" className="member-details__hint">组织角色已保存。</p> : null}
       {!confirm && conflictRoles !== null ? <div role="alert"><p>{error}</p><p>当前组织角色：{label(conflictRoles)}</p>

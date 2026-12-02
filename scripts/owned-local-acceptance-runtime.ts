@@ -10,7 +10,7 @@ import {
   realpathSync,
   renameSync,
   readFileSync,
-  unlinkSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:net";
@@ -463,7 +463,7 @@ export async function provisionOwnedLocalAcceptanceRuntime(
         String(frontendPort),
         "--strictPort",
       ],
-      env,
+      env: { ...env, WISEEFF_BROWSER_STATIC_SOURCE: "true" },
       port: frontendPort,
       log: frontendLog,
     });
@@ -1598,11 +1598,7 @@ function writeDescriptor(descriptorPath: string, descriptor: OwnedLocalAcceptanc
     renameSync(candidate, descriptorPath);
     fsyncOwnedDirectory(path.dirname(descriptorPath));
   } finally {
-    try {
-      unlinkSync(candidate);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    }
+    rmSync(candidate, { force: true });
   }
 }
 
@@ -1730,11 +1726,7 @@ function writeDatabaseCreationJournal(
     }, null, 2)}\n`, { encoding: "utf8", flag: "wx" });
     renameSync(temporaryPath, journalPath);
   } finally {
-    try {
-      unlinkSync(temporaryPath);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    }
+    rmSync(temporaryPath, { force: true });
   }
 }
 

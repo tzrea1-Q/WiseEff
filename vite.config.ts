@@ -89,6 +89,8 @@ export default defineConfig({
   },
   server: {
     port: Number(process.env.WISEEFF_FRONTEND_PORT ?? 5173),
+    // Browser acceptance serves a fixed checkout. Avoid native watcher registration on macOS.
+    ...(process.env.WISEEFF_BROWSER_STATIC_SOURCE === "true" ? { watch: null } : {}),
     allowedHosts: resolvePreviewAllowedHosts(),
     fs: {
       allow: [projectRoot, path.resolve(projectRoot, "../..")]
@@ -131,6 +133,7 @@ export default defineConfig({
       "packages/**",
       "scripts/**",
       "ops/**",
+      "test-results/**",
       // Gitignored scratch area; stray *.test.* files there must not join the suite.
       "work/**"
     ],

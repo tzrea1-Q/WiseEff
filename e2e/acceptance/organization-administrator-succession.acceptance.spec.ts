@@ -102,7 +102,7 @@ test.describe("organization administrator succession with actual local login", (
     expect((await searching).status()).toBe(200);
     const row = page.getByRole("table", { name: "平台组织目录" }).getByRole("row").filter({ hasText: organization.name });
     await row.getByRole("button", { name: /更多$/ }).click();
-    await page.getByRole("menuitem", { name: "管理管理员", exact: true }).click();
+    await page.getByRole("menuitem", { name: "调整组织管理员", exact: true }).click();
     const details = page.getByRole("dialog", { name: "组织资料", exact: true });
     await expect(details).toContainText("当前有 1 位可登录的组织管理员");
     await details.getByText("紧急操作", { exact: true }).click();

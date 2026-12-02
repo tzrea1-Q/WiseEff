@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/button";
 import type { ReactNode } from "react";
 import { Inbox } from "lucide-react";
-import { Empty, EmptyHeader, EmptyMedia } from "@/components/ui/empty";
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 
 type SectionSkeletonProps = {
   label: string;
@@ -33,7 +33,8 @@ export function SectionEmpty({ icon, title, message, actionLabel, onAction }: Se
     <Empty className="section-empty">
       <EmptyHeader>
         <EmptyMedia variant="icon">{icon ?? <Inbox aria-hidden="true" />}</EmptyMedia>
-        <p>{title ? <><strong>{title}</strong>{" "}</> : null}{message}</p>
+        {title ? <EmptyTitle>{title}</EmptyTitle> : null}
+        <EmptyDescription><p>{message}</p></EmptyDescription>
       </EmptyHeader>
       {actionLabel && onAction ? (
         <Button type="button" variant="outline" size="sm" onClick={onAction}>

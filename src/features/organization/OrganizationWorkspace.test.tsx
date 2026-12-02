@@ -12,6 +12,103 @@ function response(body: unknown) { return new Response(JSON.stringify(body), { s
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe("organization workspace target ownership", () => {
+  it.each([
+    { role: "admin", status: "suspended", allowAssignment: false },
+    { role: "platform-admin", status: "suspended", allowAssignment: true },
+    { role: "admin", status: "active", allowAssignment: true }
+  ] as const)("exposes only authorized handover actions for $role in a $status organization", async ({ role, status, allowAssignment }) => {
+    const member = { ...actor, roles: [{ projectId: null, roleId: role }], permissions: role === "admin" ? ["users:manage", "admin:access"] : [...actor.permissions, "admin:access"] };
+    const currentOrganization = { ...actor.organization, status };
+    const work = { responsibleUserId: null, responsibleUserName: null, pending: true };
+    const onNavigate = vi.fn();
+    vi.stubGlobal("fetch", vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname.endsWith("operating-scope")) return response({ actor: member, organization: currentOrganization });
+      expect(url.searchParams.get("organizationId")).toBe("home");
+      if (url.pathname.endsWith("/knowledge/handovers")) return response({
+        items: [{ ...work, id: "draft", kind: "entry", title: "知识草稿" }], candidates: []
+      });
+      if (url.pathname.endsWith("/product-feedback/handovers")) return response({ items: [], candidates: [] });
+      if (url.pathname.endsWith("/project-handovers")) return response({
+        items: [{ ...work, id: "review", kind: "hardware-review", projectId: "beta", projectName: "Beta", title: "审核任务", version: "1", historicalAttribution: { actors: {} }, candidates: [] }]
+      });
+      throw new Error(`Unexpected request ${url.pathname}`);
+    }));
+    render(<OrganizationWorkspace state={{ ...state, activeRoleId: role }} dispatch={vi.fn()} onNavigate={onNavigate} area="handovers" search="?organizationId=home" workspaceClient={createOrganizationWorkspaceClient()} />);
+    const knowledge = within(await screen.findByRole("table", { name: "知识业务交接" }));
+    const project = within(await screen.findByRole("table", { name: "项目业务交接" }));
+    if (status === "suspended") {
+      await userEvent.click(knowledge.getByRole("button", { name: "查看详情" }));
+      expect(onNavigate).toHaveBeenCalledWith("/knowledge?entryId=draft&organizationId=home");
+      await userEvent.click(project.getByRole("button", { name: "打开项目业务" }));
+      expect(onNavigate.mock.lastCall?.[0]).toContain("legacyRequest=review");
+      expect(onNavigate.mock.lastCall?.[0]).toContain("organizationId=home");
+      expect(project.queryByRole("button", { name: "指派处理人" })).not.toBeInTheDocument();
+    } else {
+      expect(knowledge.getByRole("button", { name: "继续处理" })).toBeInTheDocument();
+      expect(project.getByRole("button", { name: "指派处理人" })).toBeInTheDocument();
+    }
+    const more = knowledge.queryByRole("button", { name: "知识草稿：更多" });
+    if (allowAssignment) {
+      await userEvent.click(more!);
+      await userEvent.click(screen.getByRole("menuitem", { name: "指定接任者" }));
+      expect(screen.getByRole("dialog", { name: "指定接任者" })).toBeInTheDocument();
+    } else {
+      expect(more).not.toBeInTheDocument();
+      expect(project.queryByRole("button", { name: "审核任务：更多" })).not.toBeInTheDocument();
+    }
+  });
+
+  it("keeps the scoped navigation focused through implicit-home normalization and members loading", async () => {
+    const enterRequests = vi.fn();
+    vi.stubGlobal("fetch", vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname === "/api/v1/me") {
+        enterRequests();
+        return response(actor);
+      }
+      if (url.pathname.endsWith("operating-scope")) {
+        enterRequests();
+        return response({ actor, organization: actor.organization });
+      }
+      if (url.pathname.endsWith("project-candidates")) return new Promise<Response>(() => {});
+      throw new Error(`Unexpected request ${url.pathname}`);
+    }));
+    const onNavigate = vi.fn(), props = { state, dispatch: vi.fn(), onNavigate, homeOrganizationId: "home", workspaceClient: createOrganizationWorkspaceClient() };
+    const view = render(<OrganizationWorkspace {...props} area="overview" search="" />);
+    const nav = await screen.findByRole("navigation", { name: "组织管理范围" });
+    const members = within(nav).getByRole("link", { name: "成员与权限" });
+    expect(members).toHaveAttribute("href", "/organization/members?organizationId=home");
+    members.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(onNavigate).toHaveBeenCalledWith("/organization/members?organizationId=home");
+    view.rerender(<OrganizationWorkspace {...props} area="members" search="?organizationId=home" />);
+    expect(screen.getByRole("status", { name: "正在加载组织成员工作区" })).toBeInTheDocument();
+    expect(members).toHaveFocus();
+    expect(members).toHaveAttribute("aria-current", "page");
+    expect(enterRequests).toHaveBeenCalledTimes(1);
+    await userEvent.tab();
+    expect(within(nav).getByRole("link", { name: "邀请" })).toHaveFocus();
+  });
+
+  it("enters through the explicit scope endpoint when a home-organization link opens the workspace", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(String(input), "http://localhost");
+      if (url.pathname.endsWith("operating-scope")) return response({ actor, organization: actor.organization });
+      throw new Error(`Unexpected request ${url.pathname}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const props = { state, dispatch: vi.fn(), onNavigate: vi.fn(), homeOrganizationId: "home", workspaceClient: createOrganizationWorkspaceClient() };
+    const view = render(<OrganizationWorkspace {...props} area="resources" search="?organizationId=home" />);
+    expect(await screen.findByRole("navigation", { name: "组织管理范围" })).toBeInTheDocument();
+    const [[url, init]] = fetchMock.mock.calls;
+    expect(String(url)).toContain("/api/v1/organization/operating-scope");
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(String(init?.body))).toEqual({ organizationId: "home" });
+    view.rerender(<OrganizationWorkspace {...props} area="resources" search="" />);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("leaves management without showing target data when the resolved session has lost management permission", async () => {
     const revoked = { ...actor, permissions: [] };
     vi.stubGlobal("fetch", vi.fn<typeof fetch>(async () => response({ actor: revoked, organization: { id: "target", name: "Secret target" } })));
@@ -95,7 +192,7 @@ describe("organization workspace target ownership", () => {
     expect(within(scope).getByText("Target organization")).toBeInTheDocument();
     expect(within(scope).getByText("所属组织：Home organization")).toBeInTheDocument();
     expect(await screen.findByLabelText("显示名称")).toHaveValue("Target organization");
-    await userEvent.click(screen.getByRole("button", { name: "成员与权限" }));
+    await userEvent.click(screen.getByRole("link", { name: "成员与权限" }));
     expect(navigate).toHaveBeenLastCalledWith("/organization/members?organizationId=target");
     await userEvent.click(screen.getByRole("button", { name: "返回所属组织" }));
     expect(navigate).toHaveBeenLastCalledWith("/organization");

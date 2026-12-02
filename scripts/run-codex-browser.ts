@@ -1,4 +1,5 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
 import { tmpdir, userInfo } from "node:os";
@@ -14,7 +15,7 @@ import { createVitestImpact, type selectBrowserImpact } from "./test-impact";
 import { readStaticChanges, staticCoverageSchema, type StaticCoverage } from "./check-static-coverage";
 import { buildPlaywrightWebServers, resolveApiAuthorization } from "../playwright.shared";
 import { stopOwnedProcessGroup, waitForOwnedProcessGroupExit } from "./owned-process-group";
-import { createBearerTokenForUser } from "../e2e/acceptance/helpers/runtime";
+import { createBearerTokenForUser, smokeHeaders } from "../e2e/acceptance/helpers/runtime";
 import { ACCEPTANCE_ORGANIZATION, castByRole } from "../e2e/acceptance/helpers/cast";
 import { developmentAuthContext } from "../server/modules/auth/routes";
 
@@ -294,9 +295,23 @@ export async function launchCodexBrowserSuite(command: string, args: string[], o
     return child;
   };
   try {
+    const actor = castByRole.admin;
+    const suiteEnv = { ...options.env };
+    if (options.suite === "acceptance") {
+      const configured = smokeHeaders(suiteEnv).Authorization || resolveApiAuthorization(suiteEnv);
+      if (configured) {
+        suiteEnv.M5_SMOKE_AUTHORIZATION = configured;
+      } else if (!suiteEnv.AUTH_PROVIDER || suiteEnv.AUTH_PROVIDER === "hmac") {
+        // Generated browser credentials are valid only against this suite's disposable API.
+        suiteEnv.AUTH_TOKEN_ISSUER = `wiseeff-acceptance-${randomUUID()}`;
+        suiteEnv.AUTH_TOKEN_HMAC_SECRET = randomBytes(32).toString("hex");
+        const expiresAt = Math.floor(Date.now() / 1000) + 12 * 60 * 60;
+        suiteEnv.M5_SMOKE_AUTHORIZATION = createBearerTokenForUser(actor.userId, actor.email, actor.name, ACCEPTANCE_ORGANIZATION.id, suiteEnv, expiresAt)!;
+      }
+    }
     const servers = buildPlaywrightWebServers({ baseURL: options.env.WISEEFF_ACCEPTANCE_FRONTEND_URL!, apiURL: options.env.VITE_WISEEFF_API_BASE_URL!, reuseExistingServer: false,
       ...(options.suite === "acceptance" ? { authMode: "production", includeXiaozeProactive: true, projectConfigurationWorkbenchEnabled: true } : {}),
-    }, options.env) as Array<{ env?: NodeJS.ProcessEnv; url?: string }>;
+    }, suiteEnv) as Array<{ env?: NodeJS.ProcessEnv; url?: string }>;
     const apiEnv = { ...options.env, ...servers[0].env };
     const browserEnv = { ...options.env, ...servers[1].env };
     if (options.suite === "quality" && options.env.WISEEFF_QUALITY_SKIP_SEED !== "true") {
@@ -307,9 +322,11 @@ export async function launchCodexBrowserSuite(command: string, args: string[], o
     }
     for (const [index, server] of servers.entries()) {
       const serverArgs = index === 0
-        ? [process.execPath, resolve(options.cwd, "node_modules/tsx/dist/cli.mjs"), "watch", "server/index.ts"]
+        ? [process.execPath, "--import", "tsx", "server/index.ts"]
         : [process.execPath, resolve(options.cwd, "node_modules/vite/bin/vite.js"), "--host", "127.0.0.1", "--port", new URL(options.env.WISEEFF_ACCEPTANCE_FRONTEND_URL!).port, "--strictPort"];
-      const child = start([...args.slice(0, 2), ...serverArgs], { ...options.env, ...server.env });
+      const serverEnv = { ...suiteEnv, ...server.env };
+      if (index === 1 && options.suite === "acceptance") delete serverEnv.AUTH_TOKEN_HMAC_SECRET;
+      const child = start([...args.slice(0, 2), ...serverArgs], serverEnv);
       child.once("close", () => { if (!stopping) controller.abort(new Error("runtime-exited")); });
       const deadline = Date.now() + 60_000;
       while (true) {
@@ -320,21 +337,19 @@ export async function launchCodexBrowserSuite(command: string, args: string[], o
       }
       if (index === 1 && await runtime.request(new URL("/src/main.tsx", server.url).href, {}, controller.signal) !== 200) throw new Error("frontend-transform-failed");
     }
-    const actor = castByRole.admin;
     const mode = apiEnv.AUTH_MODE === "development" ? "development" : "production";
-    const authorization = mode === "development" ? undefined : options.suite === "quality"
-      ? resolveApiAuthorization(browserEnv)
-      : createBearerTokenForUser(actor.userId, actor.email, actor.name, ACCEPTANCE_ORGANIZATION.id, apiEnv);
-    const headers: Record<string, string> = mode === "development" ? { "x-wiseeff-user": options.suite === "quality" ? developmentAuthContext.user.id : actor.userId } : authorization ? { Authorization: authorization } : {};
+    const browserAuthorization = resolveApiAuthorization(browserEnv);
+    const apiAuthorization = options.suite === "acceptance" ? smokeHeaders(suiteEnv).Authorization : browserAuthorization;
     let httpStatus: number | null = null;
-    for (const baseURL of [options.env.VITE_WISEEFF_API_BASE_URL, options.env.WISEEFF_ACCEPTANCE_FRONTEND_URL]) {
+    for (const [baseURL, authorization] of [[suiteEnv.VITE_WISEEFF_API_BASE_URL, apiAuthorization], [suiteEnv.WISEEFF_ACCEPTANCE_FRONTEND_URL, browserAuthorization]]) {
+      const headers: Record<string, string> = mode === "development" ? { "x-wiseeff-user": developmentAuthContext.user.id } : authorization ? { Authorization: authorization } : {};
       try { httpStatus = await runtime.request(`${baseURL}/api/v1/me`, headers, controller.signal); } catch { httpStatus = null; }
       if (httpStatus !== 200) break;
     }
     result.authProbe = { suite: options.suite, mode, mechanism: mode === "development" ? "development-header" : "bearer", httpStatus };
     if (httpStatus !== 200) result.block = { reason: "authentication probe failed", suite: options.suite, httpStatus };
     else {
-      const child = start(args, { ...options.env, WISEEFF_ACCEPTANCE_NO_START_RUNTIME: "true", ...(options.suite === "quality" ? { WISEEFF_QUALITY_SKIP_SEED: "true" } : {}) });
+      const child = start(args, { ...suiteEnv, WISEEFF_ACCEPTANCE_NO_START_RUNTIME: "true", ...(options.suite === "quality" ? { WISEEFF_QUALITY_SKIP_SEED: "true" } : {}) });
       result.status = await waitForOwnedProcessGroupExit(child, { signal: controller.signal });
       result.signal = child.signalCode;
     }

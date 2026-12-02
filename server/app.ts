@@ -166,6 +166,7 @@ export function buildWiseEffRouter(options: WiseEffServerOptions = {}) {
   const tracing = options.tracing ?? defaultTracingBoundary;
   const localAuthService = options.env?.AUTH_PROVIDER && options.env.AUTH_PROVIDER !== "local" ? undefined
     : options.localAuthService ?? (options.db ? createEnvLocalAuthService(options.db, options.env) : undefined);
+  const authenticationProvider = options.auth?.mode === "production" ? options.env?.AUTH_PROVIDER : undefined;
   const authResolver = createAuthContextResolver({
     mode: options.auth?.mode ?? "development",
     verifier: options.auth?.verifier,
@@ -194,6 +195,7 @@ export function buildWiseEffRouter(options: WiseEffServerOptions = {}) {
     db: options.db,
     getCurrentAuthContext: authResolver,
     localAuthService,
+    localUserImportEnabled: Boolean(options.db) && authenticationProvider === "local",
     authPublicConfig: localAuthService
       ? () => localAuthService.getPublicConfig()
       : () => {
@@ -229,7 +231,7 @@ export function buildWiseEffRouter(options: WiseEffServerOptions = {}) {
     registrationOrganizationId: options.env?.AUTH_LOCAL_REGISTRATION_ORGANIZATION_ID,
     localInvitationsEnabled: Boolean(localAuthService) && (options.env?.AUTH_PROVIDER === undefined || options.env.AUTH_PROVIDER === "local"),
     bridgeConnectionPool: options.deviceBridge?.connectionPool,
-    authenticationProvider: options.auth?.mode === "production" ? options.env?.AUTH_PROVIDER : undefined,
+    authenticationProvider,
     oidcIssuer: options.env?.AUTH_PROVIDER === "oidc" ? options.env.AUTH_OIDC_ISSUER : undefined,
     getCurrentAuthContext: authResolver
   });

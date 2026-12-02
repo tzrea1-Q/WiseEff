@@ -21,9 +21,9 @@ type Kind = keyof typeof labels;
 type Work = { id: string; kind: Kind; projectId: string; projectName: string; title: string; responsibleUserId: string | null; responsibleUserName: string | null; pending: boolean; version: string; historicalAttribution: HistoricalAttribution; candidates: Array<{ id: string; name: string }> };
 const originalAuthor = (item: Work) => historicalIdentityLabel(item.historicalAttribution.actors[item.kind === "source-draft" || item.kind === "initialization-draft" ? "created_by_user_id" : item.kind.endsWith("draft") ? "user_id" : "submitter_user_id"]);
 
-export function OrganizationProjectHandoverPanel({ organizationId, currentUserId, pendingOnly, onNavigate, refreshSignal, hideEmpty = false, onVisibleCountChange }: {
+export function OrganizationProjectHandoverPanel({ organizationId, currentUserId, pendingOnly, onNavigate, refreshSignal, hideEmpty = false, onVisibleCountChange, readOnly = false, allowAssignment = !readOnly }: {
   organizationId?: string; currentUserId: string; pendingOnly: boolean; onNavigate: (path: string) => void; refreshSignal: number;
-  hideEmpty?: boolean; onVisibleCountChange?: (count: number | null) => void;
+  hideEmpty?: boolean; onVisibleCountChange?: (count: number | null) => void; readOnly?: boolean; allowAssignment?: boolean;
 }) {
   const client = useMemo(() => createDefaultApiClient({ organizationId }), [organizationId]);
   const [items, setItems] = useState<Work[] | null>(null), [error, setError] = useState("");
@@ -65,7 +65,7 @@ export function OrganizationProjectHandoverPanel({ organizationId, currentUserId
     }
   }, [continuation, saving, assignment, navigate]);
   const saveInitialization = async (submit: boolean) => {
-    if (!initialDraft) return;
+    if (readOnly || !initialDraft) return;
     setSaving(true); setAssignmentError("");
     try {
       const draft = await initialization.upsertDraft({ ...initialDraft, ownerUserId: initialDraft.ownerUserId ?? currentUserId, notes });
@@ -76,11 +76,12 @@ export function OrganizationProjectHandoverPanel({ organizationId, currentUserId
     finally { setSaving(false); }
   };
   const openAssignment = (item: Work, takeOver = false) => {
-    setAssignment(item); setSuccessor(takeOver ? currentUserId : item.pending ? "" : item.responsibleUserId ?? "");
+    setAssignment(item); setSuccessor(takeOver ? currentUserId : item.responsibleUserId ?? "");
     setContinueAfter(takeOver); setAssignmentError("");
   };
+  const assignmentChanged = Boolean(assignment && (successor || null) !== assignment.responsibleUserId);
   const save = async () => {
-    if (!assignment) return;
+    if (!allowAssignment || saving || !assignment || !assignmentChanged) return;
     setSaving(true); setAssignmentError("");
     try {
       await client.patch(`/api/v1/organization/project-handovers/${assignment.kind}/${encodeURIComponent(assignment.id)}`, { responsibleUserId: successor || null, expectedVersion: assignment.version });
@@ -96,28 +97,37 @@ export function OrganizationProjectHandoverPanel({ organizationId, currentUserId
   return <section aria-label="项目业务交接" className="flex flex-col gap-3">
     {error ? <SectionError message={error} onRetry={reload} /> : null}
     <AdminListPage label="项目业务交接" headerContent="项目业务交接" headerActions={null} filterBar={null}
-      table={{ ariaLabel: "项目业务交接", rows: visibleItems ?? [], rowKey: item => `${item.kind}:${item.id}`, columns: [
-        { key: "project", header: "项目", render: item => item.projectName },
-        { key: "work", header: "待办与职责", render: item => <div><p className="font-medium">{item.title}</p><p className="text-xs text-muted-foreground">{labels[item.kind]} · 原作者：{originalAuthor(item)}</p></div> },
-        { key: "responsible", header: "当前责任人", render: item => item.responsibleUserName ?? "未指定" },
+      table={{ fluid: true, ariaLabel: "项目业务交接", rows: visibleItems ?? [], rowKey: item => `${item.kind}:${item.id}`, columns: [
+        { key: "project", header: "项目", render: item => <span className="whitespace-normal [overflow-wrap:anywhere]">{item.projectName}</span> },
+        { key: "work", header: "待办与职责", render: item => <div className="whitespace-normal [overflow-wrap:anywhere]"><p className="font-medium">{item.title}</p><p className="text-xs text-muted-foreground">{labels[item.kind]} · 原作者：{originalAuthor(item)}</p></div> },
+        { key: "responsible", header: "当前责任人", render: item => <span className="whitespace-normal [overflow-wrap:anywhere]">{item.responsibleUserName ?? "未指定"}</span> },
         { key: "pending", header: "交接状态", render: item => <Badge variant={item.pending ? "outline" : "secondary"}>{item.pending ? "待交接" : "已分配"}</Badge> }
-      ] }} rowActions={item => ({ label: item.title, primaryAction: item.kind.endsWith("draft")
-        ? { id: "continue", label: item.responsibleUserId === currentUserId ? "继续处理" : "接管并继续", onSelect: () => item.responsibleUserId === currentUserId ? navigate(item) : openAssignment(item, true) }
-        : { id: "assign", label: "指派处理人", onSelect: () => openAssignment(item) },
-        items: [...(item.kind.endsWith("draft") ? [{ id: "assign", label: "指定接任者", onSelect: () => openAssignment(item) }] : []), { id: "open", label: "打开项目业务", onSelect: () => navigate(item) }] })}
+      ] }} rowActions={item => {
+        const open = { id: "open", label: "打开项目业务", onSelect: () => navigate(item) };
+        const assign = { id: "assign", label: "指派处理人", onSelect: () => openAssignment(item) };
+        if (readOnly) return { label: item.title, primaryAction: open, items: allowAssignment ? [assign] : [] };
+        const draft = item.kind.endsWith("draft");
+        return { label: item.title, primaryAction: draft
+          ? { id: "continue", label: item.responsibleUserId === currentUserId ? "继续处理" : "接管并继续", onSelect: () => item.responsibleUserId === currentUserId ? navigate(item) : openAssignment(item, true) }
+          : assign, items: draft ? [{ ...assign, label: "指定接任者" }, open] : [open] };
+      }}
       emptyState={{ title: "暂无待交接项目业务", message: pendingOnly ? "取消待交接筛选，可查看已分配的草稿及审核、合入职责。" : "当前没有未完成的项目业务。" }} />
-    <SettingsLeaveGuard dirty={Boolean(assignment && successor !== (assignment.responsibleUserId ?? "")) || Boolean(initialDraft && notes !== initialDraft.notes)} saving={saving} />
-    <ModalDialog open={Boolean(assignment)} onDismiss={async () => { if (!saving && await requestSettingsLeave()) setAssignment(null); }} describedBy className="submission-dialog modal-card--sm flex flex-col gap-4">
+    <SettingsLeaveGuard dirty={(allowAssignment && assignmentChanged) || (!readOnly && Boolean(initialDraft && notes !== initialDraft.notes))} saving={saving} />
+    <ModalDialog open={allowAssignment && Boolean(assignment)} onDismiss={async () => { if (!saving && await requestSettingsLeave()) setAssignment(null); }} describedBy className="submission-dialog modal-card--sm flex flex-col gap-4">
       {({ titleId, descriptionId }) => <><h2 id={titleId}>{continueAfter ? "接管项目草稿" : "指定项目接任者"}</h2><p id={descriptionId} className="text-sm text-muted-foreground">{assignment?.projectName} · {assignment?.title}。原始作者和历史署名保留；已有同一参数草稿时不会覆盖。</p>
-        <SelectControl ariaLabel="项目接任者" value={successor} onValueChange={setSuccessor} disabled={saving || continueAfter} options={[{ value: "", label: "待交接" }, ...(assignment?.candidates ?? []).map(candidate => ({ value: candidate.id, label: candidate.name }))]} />
+        <SelectControl ariaLabel="项目接任者" value={successor} onValueChange={setSuccessor} disabled={saving || continueAfter} options={[
+          { value: "", label: "待交接" },
+          ...(assignment?.responsibleUserId && !assignment.candidates.some(candidate => candidate.id === assignment.responsibleUserId) ? [{ value: assignment.responsibleUserId, label: `${assignment.responsibleUserName ?? "当前责任人"}（不可接任）`, hidden: true }] : []),
+          ...(assignment?.candidates ?? []).map(candidate => ({ value: candidate.id, label: candidate.name }))
+        ]} />
         {assignmentError ? <p role="alert" className="text-destructive">{assignmentError}</p> : null}
-        <div className="flex justify-end gap-2"><Button variant="outline" disabled={saving} onClick={async () => { if (await requestSettingsLeave()) setAssignment(null); }}>关闭</Button><Button disabled={saving} onClick={() => void save()}>{continueAfter ? "确认接管并继续" : "保存项目交接"}</Button></div></>}
+        <div className="flex justify-end gap-2"><Button variant="outline" disabled={saving} onClick={async () => { if (await requestSettingsLeave()) setAssignment(null); }}>关闭</Button><Button disabled={saving || !assignmentChanged} onClick={() => void save()}>{continueAfter ? "确认接管并继续" : "保存项目交接"}</Button></div></>}
     </ModalDialog>
     <ModalDialog open={Boolean(initialDraft)} onDismiss={async () => { if (!saving && await requestSettingsLeave()) setInitialDraft(null); }} describedBy className="submission-dialog modal-card--sm flex flex-col gap-4">
-      {({ titleId, descriptionId }) => <><h2 id={titleId}>继续项目初始化</h2><p id={descriptionId}>{initialDraft?.projectName} · {initialDraft?.emptyLibrary ? "从空项目开始" : `保留 ${initialDraft?.bindingSnapshots.length ?? 0} 项来源快照`}</p>
-        {initialStatus === "initialization_pending_review" ? <p role="status">该初始化已经提交，等待管理员在参数审核中处理。原始提交署名保留。</p> : <label className="flex flex-col gap-2 text-sm">初始化说明<Textarea value={notes} onChange={event => setNotes(event.target.value)} disabled={saving} /></label>}
+      {({ titleId, descriptionId }) => <><h2 id={titleId}>{readOnly ? "查看项目初始化" : "继续项目初始化"}</h2><p id={descriptionId}>{initialDraft?.projectName} · {initialDraft?.emptyLibrary ? "从空项目开始" : `保留 ${initialDraft?.bindingSnapshots.length ?? 0} 项来源快照`}</p>
+        {initialStatus === "initialization_pending_review" ? <p role="status">该初始化已经提交，等待管理员在参数审核中处理。原始提交署名保留。</p> : <label className="flex flex-col gap-2 text-sm">初始化说明<Textarea value={notes} onChange={event => setNotes(event.target.value)} readOnly={readOnly} disabled={saving} /></label>}
         {assignmentError ? <p role="alert" className="text-destructive">{assignmentError}</p> : null}
-        <div className="flex justify-end gap-2"><Button variant="outline" disabled={saving} onClick={async () => { if (await requestSettingsLeave()) setInitialDraft(null); }}>关闭</Button>{initialStatus !== "initialization_pending_review" ? <><Button variant="outline" disabled={saving} onClick={() => void saveInitialization(false)}>保存初始化草稿</Button><Button disabled={saving} onClick={() => void saveInitialization(true)}>提交初始化审核</Button></> : <Button onClick={() => { setInitialDraft(null); onNavigate(withOrganizationScope(changeCenterHref("review", { project: initialDraft!.projectId }), organizationId)); }}>前往参数审核</Button>}</div></>}
+        <div className="flex justify-end gap-2"><Button variant="outline" disabled={saving} onClick={async () => { if (await requestSettingsLeave()) setInitialDraft(null); }}>关闭</Button>{initialStatus === "initialization_pending_review" ? <Button onClick={() => { setInitialDraft(null); onNavigate(withOrganizationScope(changeCenterHref("review", { project: initialDraft!.projectId }), organizationId)); }}>前往参数审核</Button> : !readOnly ? <><Button variant="outline" disabled={saving} onClick={() => void saveInitialization(false)}>保存初始化草稿</Button><Button disabled={saving} onClick={() => void saveInitialization(true)}>提交初始化审核</Button></> : null}</div></>}
     </ModalDialog>
   </section>;
 }

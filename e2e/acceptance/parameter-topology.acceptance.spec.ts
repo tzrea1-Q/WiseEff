@@ -2409,11 +2409,12 @@ test.describe("Parameter topology / schema browser acceptance", () => {
       expect(new URL(page.url()).searchParams.has("moduleNode")).toBe(false);
       await expect(semanticBindingRow(workspace, "mt5788@2B")).toBeVisible();
       const nodeDraftReadPath = "/api/v1/parameter-drafts/mine";
-      const nodeDraftReadUrl = apiRoute(`${nodeDraftReadPath}?projectId=${encodeURIComponent(projectId)}`);
+      const nodeDraftRoute = `${nodeDraftReadPath}?projectId=${encodeURIComponent(projectId)}`;
+      const nodeDraftReadUrls = new Set([apiRoute(nodeDraftRoute), new URL(nodeDraftRoute, page.url()).href]);
       const valueDraftReadPath = `/api/v2/projects/${projectId}/parameter-value-drafts`;
       const injectedFailure: ExpectedApiFailure = { method: "GET", path: nodeDraftReadPath, status: 500 };
       let structuralHydrationReads = 0;
-      await page.route((url) => url.href === nodeDraftReadUrl && ++structuralHydrationReads === 2, async (route) => {
+      await page.route((url) => nodeDraftReadUrls.has(url.href) && ++structuralHydrationReads === 2, async (route) => {
         expect(route.request().method()).toBe("GET");
         await route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({
           error: { code: "INTERNAL_ERROR", message: "节点启用草稿读取暂时不可用（验收注入）" }
@@ -2426,7 +2427,7 @@ test.describe("Parameter topology / schema browser acceptance", () => {
         [, failedDraftRead, healthyValueDraftRead] = await Promise.all([
           page.reload(),
           page.waitForResponse((response) => response.request().method() === "GET"
-            && response.url() === nodeDraftReadUrl && response.status() === 500),
+            && nodeDraftReadUrls.has(response.url()) && response.status() === 500),
           page.waitForResponse((response) => response.request().method() === "GET"
             && new URL(response.url()).pathname === valueDraftReadPath && response.status() === 200)
         ]);
@@ -2443,7 +2444,7 @@ test.describe("Parameter topology / schema browser acceptance", () => {
       const draftFailureScreenshot = testInfo.outputPath("node-enablement-draft-read-failure.png");
       await page.screenshot({ path: draftFailureScreenshot, fullPage: true, animations: "disabled" });
       const retriedDraftReadPromise = page.waitForResponse((response) => response.request().method() === "GET"
-        && response.url() === nodeDraftReadUrl && response.status() === 200);
+        && nodeDraftReadUrls.has(response.url()) && response.status() === 200);
       await draftReadError.getByRole("button", { name: "重试加载节点启用草稿" }).click();
       const retriedDraftRead = await retriedDraftReadPromise;
       expect((await retriedDraftRead.json()).items).toEqual(expect.arrayContaining([

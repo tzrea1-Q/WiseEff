@@ -94,6 +94,23 @@ describe("local Playwright runtime lanes", () => {
     expect(vite.server.proxy["/downloads"].target).toBe("http://127.0.0.1:20004");
     expect(vite.server.proxy["/local-bridge"].target).toBe("http://127.0.0.1:40004");
   });
+  it("disables Vite's watcher only for the browser runtime", async () => {
+    vi.stubEnv("WISEEFF_BROWSER_STATIC_SOURCE", undefined);
+    const development = (await import("../vite.config")).default as { server: { watch?: null; hmr?: false } };
+    expect(development.server.watch).toBeUndefined();
+    expect(development.server.hmr).toBeUndefined();
+
+    const { buildPlaywrightWebServers } = await import("../playwright.shared");
+    const servers = buildPlaywrightWebServers({
+      baseURL: "http://127.0.0.1:5173", apiURL: "http://127.0.0.1:8787", reuseExistingServer: false
+    }, {}) as Array<{ command: string; env: Record<string, string> }>;
+    expect(servers[0].command).toContain("--import tsx server/index.ts");
+    expect(servers[0].env).not.toHaveProperty("WISEEFF_BROWSER_STATIC_SOURCE");
+    vi.stubEnv("WISEEFF_BROWSER_STATIC_SOURCE", servers[1].env.WISEEFF_BROWSER_STATIC_SOURCE);
+    vi.resetModules();
+    const acceptance = (await import("../vite.config")).default as { server: { watch?: null } };
+    expect(acceptance.server.watch).toBeNull();
+  });
   it.each([undefined, "", "   "])("keeps the legacy local-bridge proxy when its override is %s, including CI", async (override) => {
     vi.stubEnv("CI", "true");
     vi.stubEnv("WISEEFF_LOCAL_BRIDGE_PROXY_URL", override);

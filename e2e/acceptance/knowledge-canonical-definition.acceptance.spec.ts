@@ -424,6 +424,7 @@ test("manages exact Definition references, published-only reverse links and same
     const cleanupErrors: unknown[] = [];
     for (const cleanup of [
       () => testInfo.attach("knowledge-http", { body: JSON.stringify(http), contentType: "application/json" }),
+      () => page.close(),
       () => vite?.close(),
       async () => {
         if (api?.listening) {

@@ -34,7 +34,7 @@ import { formatLastActive, normalizeTimestampInput } from "@/domain/format/forma
 import { presentError } from "@/infrastructure/http/presentError";
 import { requestSettingsLeave } from "@/application/settingsFormNavigation";
 import { withOrganizationScope } from "@/infrastructure/http/organizationScope";
-import { migrateLegacyRoleId, organizationRoleIds, pickPrimaryPlatformRoleId, platformRoles, type PlatformRoleId } from "@/domain/users/types";
+import { isProjectWorkflowRoleId, migrateLegacyRoleId, organizationRoleIds, pickPrimaryPlatformRoleId, platformRoles, projectWorkflowRoleLabels, type PlatformRoleId } from "@/domain/users/types";
 import type { CreateGovernedUserInput, UpdateOrganizationRolesInput, OrganizationTeamsClient, OrganizationTeamDto } from "@/infrastructure/http/userGovernanceClient";
 import type { UserImportPreview, UserImportReceipt } from "@/infrastructure/http/userGovernanceClient";
 import type { UserImportRow } from "@/application/userImportWorkbook";
@@ -274,7 +274,7 @@ export function UserPermissionsPage({
     return () => { cancelled = true; };
   }, [teamActions, directoryReloadToken]);
   const teamNames = (userId: string) => teams?.filter((team) => team.memberIds.includes(userId)).map((team) => team.name).join("、") || "未加入团队";
-  const [authentication, setAuthentication] = useState<{ provider: string; oidcIssuer?: string }>({ provider: userGovernanceActions?.getAuthenticationConfig ? "pending" : "local" });
+  const [authentication, setAuthentication] = useState<Pick<LocalAuthPublicConfigDto, "oidcIssuer" | "localUserImportEnabled"> & { provider: LocalAuthPublicConfigDto["provider"] | "pending" | "unavailable" }>({ provider: userGovernanceActions?.getAuthenticationConfig ? "pending" : "local" });
   useEffect(() => {
     if (!userGovernanceActions || !canPerform(migrateLegacyRoleId(state.activeRoleId), "users.manage")) {
       return;
@@ -319,6 +319,7 @@ export function UserPermissionsPage({
   const [addUserOpen, setAddUserOpen] = useState(false);
   const [addMemberChoiceOpen, setAddMemberChoiceOpen] = useState(false);
   const [userImportOpen, setUserImportOpen] = useState(false);
+  const canImportUsers = Boolean(!readOnly && authentication.localUserImportEnabled && directoryScope && userGovernanceActions?.previewUserImport);
   const [oidcSubject, setOidcSubject] = useState("");
   const [oidcEmail, setOidcEmail] = useState("");
   const [name, setName] = useState("");
@@ -696,12 +697,14 @@ export function UserPermissionsPage({
     {
       key: "title",
       header: "职务",
+      widthClass: "w-[90px]",
       sortAccessor: (user) => user.title,
       render: (user) => user.title || <span className="member-list-meta">未填写</span>
     },
     {
       key: "role",
       header: "组织角色",
+      widthClass: "w-[132px]",
       sortAccessor: (user) => roleLabelOf(organizationRoleOf(user)),
       headerFilter: <ColumnFilter compact label="组织角色" groupLabel="组织角色筛选"
         values={[...new Set(users.flatMap(organizationRoleLabels))].sort((a, b) => a.localeCompare(b, "zh-CN"))}
@@ -714,12 +717,12 @@ export function UserPermissionsPage({
     {
       key: "projectRoles",
       header: "项目职责",
+      widthClass: "w-[96px]",
       render: (user) => {
-        const projectBindings = (user.roles ?? []).filter(
-          (r) => r.projectId !== null && !r.roleId.startsWith("catalog-capability-")
-        );
+        const projectBindings = (user.roles ?? []).flatMap(({ projectId, roleId }) =>
+          projectId !== null && isProjectWorkflowRoleId(roleId) ? [{ projectId, label: projectWorkflowRoleLabels[roleId] }] : []);
         return (
-          <span title={projectBindings.map((binding) => `${projects.find((project) => project.id === binding.projectId)?.name ?? binding.projectId}：${roleLabelOf(binding.roleId)}`).join("；")}>
+          <span title={projectBindings.map((binding) => `${projects.find((project) => project.id === binding.projectId)?.name ?? binding.projectId}：${binding.label}`).join("；")}>
             {projectBindings.length ? `${new Set(projectBindings.map((binding) => binding.projectId)).size} 个项目` : "未分配"}
           </span>
         );
@@ -728,6 +731,7 @@ export function UserPermissionsPage({
     {
       key: "status",
       header: "状态",
+      widthClass: "w-[104px]",
       sortAccessor: (user) => statusLabelOf(user.isActive),
       headerFilter: headerFilterConfig("status", "状态"),
       render: (user) => <span className="member-status" data-active={user.isActive}>{statusLabelOf(user.isActive)}</span>
@@ -735,11 +739,12 @@ export function UserPermissionsPage({
     {
       key: "lastActive",
       header: "最近活跃",
+      widthClass: "w-[104px]",
       sortAccessor: (user) => { const value = normalizeTimestampInput(user.lastActive); return value ? new Date(value).getTime() : 0; },
       render: (user) => <span title={lastActiveTooltip(user.lastActive)}>{user.lastActive === "never" ? "从未登录" : formatLastActive(user.lastActive)}</span>
     }
   ];
-  if (teamActions) accountColumns.splice(2, 0, { key: "teams", header: "团队", render: (user) => teamError ? "加载失败" : teams ? teamNames(user.id) : "正在加载" });
+  if (teamActions) accountColumns.splice(2, 0, { key: "teams", header: "团队", widthClass: "w-[112px]", render: (user) => teamError ? "加载失败" : teams ? teamNames(user.id) : "正在加载" });
 
   return (
     <section className="user-permissions-page" aria-label="用户权限">
@@ -747,7 +752,7 @@ export function UserPermissionsPage({
         <Button variant="outline" onClick={() => onNavigate(`/organization/members?${new URLSearchParams({ organizationId: transferResult.target.id, memberId: transferResult.userId })}`)}>查看目标成员</Button>
         <Button variant="outline" onClick={() => onNavigate(withOrganizationScope("/organization/handovers", directoryScope))}>处理原组织交接</Button>
       </section> : null}
-      <AdminListPageHeader label="平台用户" className="user-permissions-toolbar" content={
+      <AdminListPageHeader label="组织成员" className="user-permissions-toolbar" content={
         approvalWorkflowEnabled ? (
           <ViewSwitch
             variant="tabs"
@@ -769,7 +774,7 @@ export function UserPermissionsPage({
             <span className="eyebrow">用户治理</span>
             <h2>成员列表</h2>
           </div>
-        )} actions={workspace === "accounts" && !readOnly ? <>{authentication.provider === "local" && userGovernanceActions?.previewUserImport && directoryScope ? <button className="button" type="button" onClick={() => setUserImportOpen(true)}>批量导入</button> : null}<button className="button primary user-permissions-primary-action" type="button" disabled={["pending","unavailable"].includes(authentication.provider)} onClick={() => { if (onInvite && authentication.provider === "local") setAddMemberChoiceOpen(true); else setAddUserOpen(true); }}>
+        )} actions={workspace === "accounts" && !readOnly ? <>{canImportUsers ? <button className="button" type="button" onClick={() => setUserImportOpen(true)}>批量导入</button> : null}<button className="button primary user-permissions-primary-action" type="button" disabled={["pending","unavailable"].includes(authentication.provider)} onClick={() => { if (onInvite && authentication.provider === "local") setAddMemberChoiceOpen(true); else setAddUserOpen(true); }}>
           <UserPlus size={16} aria-hidden="true" /><span>添加成员</span>
         </button></> : null} />
 
@@ -791,7 +796,7 @@ export function UserPermissionsPage({
             id="user-permissions-workspace-accounts-panel"
             aria-labelledby={approvalWorkflowEnabled ? "user-permissions-workspace-accounts" : undefined}
           >
-            <AdminListPage label="平台用户" headerActions={null}
+            <AdminListPage label="组织成员" headerActions={null}
               filterBar={
                       <div className="user-permissions-filters" role="search" aria-label="用户筛选">
                   <label className="admin-list-page__filter-field user-permissions-filter-field user-permissions-filter-field--search">
@@ -804,7 +809,7 @@ export function UserPermissionsPage({
                 </div>}
               tableState={userDirectoryStatus === "loading" ? <SectionSkeleton label="正在加载用户名录" />
                 : userDirectoryStatus === "error" ? <SectionError message={userDirectoryError || "无法加载用户名录，请稍后重试。"} onRetry={handleUserDirectoryRetry} /> : undefined}
-              table={{ ariaLabel: "平台用户", rows: filteredUsers, rowKey: (user) => user.id, columns: accountColumns,
+              table={{ ariaLabel: "组织成员", tableClassName: "organization-members-table", rows: filteredUsers, rowKey: (user) => user.id, columns: accountColumns,
                 page, onPageChange: setPage, sort, onSort: (key) => { setSort({ key, direction: sort.key === key && sort.direction === "asc" ? "desc" : "asc" }); setPage(1); } }}
               emptyState={{ message: users.length === 0 ? "暂无组织成员。" : "没有符合筛选条件的用户，请调整搜索或筛选条件。",
                 actionLabel: users.length === 0 ? (readOnly ? undefined : "添加成员") : "清除筛选条件", onAction: () => {
@@ -929,7 +934,7 @@ export function UserPermissionsPage({
         onManageTeams={!readOnly && teamActions ? () => onNavigate(`/organization/teams?${new URLSearchParams({ ...(directoryScope ? { organizationId: directoryScope } : {}), memberId: selectedMember.id })}`) : undefined}
         teamMembership={teamActions ? <section className="member-details__section" aria-label="团队归属"><h3>团队</h3><p>{teamError || (teams ? teamNames(selectedMember.id) : "正在加载团队归属")}</p></section> : undefined}
         oidcIssuer={authentication.provider === "oidc" ? authentication.oidcIssuer : undefined}
-        onUpdated={applyUpdatedUser} onClose={() => { setMemberId(null); setDirectoryReloadToken((value) => value + 1); }} roleLabel={roleLabelOf}
+        onUpdated={applyUpdatedUser} onClose={() => { setMemberId(null); setDirectoryReloadToken((value) => value + 1); }}
         roleEditor={<MemberOrganizationRolesPanel user={selectedMember} readOnly={readOnly}
           options={assignableRolesForUser(state, organizationRoleOf(selectedMember)).map((role) => ({ id: role.id, label: roleLabelOf(role.id), description: roleCapabilityDescriptions[role.id] }))}
           isSelf={selectedMember.id === state.currentUserId}
@@ -1015,11 +1020,11 @@ export function UserPermissionsPage({
         onConfirm={() => void confirmGovernanceAction()}
       />
 
-      {userImportOpen && !readOnly && directoryScope && userGovernanceActions?.previewUserImport ? <UserImportDialog key={`${state.currentUserId}:${directoryScope}`} actorId={state.currentUserId} organizationId={directoryScope} actions={userGovernanceActions} roleLabels={roleLabels} canGrantPlatformAdmin={state.activeRoleId === "platform-admin"} onClose={() => setUserImportOpen(false)} onCreated={() => setDirectoryReloadToken(value => value + 1)} /> : null}
-      <ModalDialog open={addMemberChoiceOpen && !readOnly} onDismiss={() => setAddMemberChoiceOpen(false)} className="user-permissions-modal-card modal-card--sm">{({ titleId }) => <>
-        <h3 id={titleId}>添加成员</h3><div className="modal-body">
-          <Button onClick={() => { setAddMemberChoiceOpen(false); onInvite?.(); }}>邀请加入</Button><p className="member-details__hint">成员通过邀请链接自行设置登录账号和密码。</p>
-          <Button variant="outline" onClick={() => { setAddMemberChoiceOpen(false); setAddUserOpen(true); }}>直接创建账号</Button><p className="member-details__hint">由管理员设置初始密码，创建后立即启用。</p>
+      {userImportOpen && canImportUsers && directoryScope && userGovernanceActions ? <UserImportDialog key={`${state.currentUserId}:${directoryScope}`} actorId={state.currentUserId} organizationId={directoryScope} actions={userGovernanceActions} roleLabels={roleLabels} canGrantPlatformAdmin={state.activeRoleId === "platform-admin"} onClose={() => setUserImportOpen(false)} onCreated={() => setDirectoryReloadToken(value => value + 1)} /> : null}
+      <ModalDialog open={addMemberChoiceOpen && !readOnly} onDismiss={() => setAddMemberChoiceOpen(false)} className="user-permissions-modal-card modal-card--sm" backdropClassName="user-permissions-modal">{({ titleId }) => <>
+        <h3 id={titleId}>添加成员</h3><div className="user-permissions-modal-fields">
+          <div className="grid justify-items-start gap-2"><Button onClick={() => { setAddMemberChoiceOpen(false); onInvite?.(); }}>邀请加入</Button><p className="member-details__hint">成员通过邀请链接自行设置登录账号和密码。</p></div>
+          <div className="grid justify-items-start gap-2"><Button variant="outline" onClick={() => { setAddMemberChoiceOpen(false); setAddUserOpen(true); }}>直接创建账号</Button><p className="member-details__hint">由管理员设置初始密码，创建后立即启用。</p></div>
         </div><div className="user-permissions-modal-actions"><Button variant="outline" onClick={() => setAddMemberChoiceOpen(false)}>取消</Button></div>
       </>}</ModalDialog>
       {addUserOpen && (

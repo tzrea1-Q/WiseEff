@@ -1,4 +1,4 @@
-import { pickPrimaryPlatformRoleId, type PlatformRoleId, type UserAccount } from "@/domain/users/types";
+import { pickPrimaryPlatformRoleId, type PlatformRoleId, type ProjectWorkflowRoleId, type UserAccount } from "@/domain/users/types";
 import { createApiClient } from "./apiClient";
 import { createDefaultApiClient, type DefaultApiClientOptions } from "./defaultApiClient";
 import type { LocalAuthPublicConfigDto } from "./authClient";
@@ -68,7 +68,7 @@ export type OrganizationRecordDto = {
 export type OrganizationWorkspaceSummary = {
   organization: { id: string; name: string; status: "active" | "suspended" };
   counts: { members: number; teams: number; projects: number };
-  administration: { pendingInvitations: number | null; pendingHandovers: number; pendingIdentitySync: number } | null;
+  administration: { pendingInvitations: number | null; pendingRegistrationRequests: number; pendingHandovers: number; pendingIdentitySync: number } | null;
 };
 export type OrganizationTeamDto = { id: string; organizationId: string; name: string; memberIds: string[] };
 export type OrganizationTeamsClient = Pick<ReturnType<typeof createUserGovernanceClient>, "listTeams" | "createTeam" | "renameTeam" | "replaceTeamMembers" | "deleteTeam" | "listUsers">;
@@ -82,7 +82,7 @@ export type CreateGovernedUserInput = {
   projectId?: string | null;
 } | { authentication: "oidc"; name: string; title: string; issuer: string; subject: string; email?: string; roleId: PlatformRoleId };
 
-export type ProjectWorkflowRoleId = "hardware-committer" | "software-committer" | "software-user";
+export type { ProjectWorkflowRoleId } from "@/domain/users/types";
 
 export type ProjectMemberRoleId = "hardware-user" | "software-user" | "hardware-committer" | "software-committer";
 export type ProjectMember = { userId: string; name: string; username: string | null; title: string; isActive: boolean; roles: ProjectMemberRoleId[] };

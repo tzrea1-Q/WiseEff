@@ -72,6 +72,10 @@
   min-width: var(--admin-list-table-min-width);
 }
 
+.admin-list-page .data-table-scroll--fluid > table {
+  min-width: 0;
+}
+
 .admin-list-page th,
 .admin-list-page td {
   white-space: nowrap;

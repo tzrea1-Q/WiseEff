@@ -865,10 +865,11 @@ export async function startDisposablePostCutoverRuntime(
   const adminUrl = adminDatabaseUrl(baseDatabaseUrl);
   const apiPort = options.apiPort ?? (process.env.WISEEFF_ACCEPTANCE_NESTED_API_PORT
     ? Number(process.env.WISEEFF_ACCEPTANCE_NESTED_API_PORT) : await allocateLoopbackPort());
+  const proxyLaneApi = Boolean(process.env.WISEEFF_RUNTIME_LANE)
+    && options.frontendPort === undefined && !process.env.WISEEFF_ACCEPTANCE_NESTED_FRONTEND_PORT;
   const frontendPort = options.frontendPort ?? (process.env.WISEEFF_ACCEPTANCE_NESTED_FRONTEND_PORT
     ? Number(process.env.WISEEFF_ACCEPTANCE_NESTED_FRONTEND_PORT) : await allocateLoopbackPort({
-    min: 5_173,
-    max: 5_199,
+    ...(proxyLaneApi ? {} : { min: 5_173, max: 5_199 }),
     excluded: new Set([apiPort]),
   }));
   if (![apiPort, frontendPort].every((port) => Number.isInteger(port) && port > 0 && port <= 65_535)
@@ -916,7 +917,7 @@ export async function startDisposablePostCutoverRuntime(
       recordNestedRuntimeProgress(nestedManifestPath, databaseName, { migrationRunId });
     }
 
-    const spawnApi = () => spawnRuntime("npm", ["run", "dev:api"], {
+    const spawnApi = () => spawnRuntime(process.execPath, ["--import", "tsx", "server/index.ts"], {
       DATABASE_URL: databaseUrl,
       PORT: String(apiPort),
       AUTH_MODE: "production",
@@ -949,10 +950,12 @@ export async function startDisposablePostCutoverRuntime(
       ["vite", "--host", "127.0.0.1", "--port", String(frontendPort), "--strictPort"],
       {
         VITE_WISEEFF_RUNTIME_MODE: "api",
-        VITE_WISEEFF_API_BASE_URL: apiUrl,
+        VITE_WISEEFF_API_BASE_URL: proxyLaneApi ? frontendUrl : apiUrl,
+        ...(proxyLaneApi ? { WISEEFF_DEV_API_PROXY_URL: apiUrl } : {}),
         [OWNED_ACCEPTANCE_DESCRIPTOR_ENV]: undefined,
         [OWNED_ACCEPTANCE_NESTED_RUNTIME_ID_ENV]: databaseName,
         ...(options.frontendEnv ?? {}),
+        WISEEFF_BROWSER_STATIC_SOURCE: "true",
       },
       nestedManifestPath ? nestedProcessSupervision(
         nestedManifestPath,

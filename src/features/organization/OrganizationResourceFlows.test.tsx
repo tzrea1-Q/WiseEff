@@ -101,6 +101,38 @@ it("combines all three empty handover groups into a single empty state", async (
   expect(screen.getByText("交接规则").closest("details")).not.toHaveAttribute("open");
 });
 
+it("identifies same-page feedback in the assignment dialog and saves only changed responsibility", async () => {
+  const first = { id: "feedback-1", kind: "feedback-work", title: "知识库", summary: "搜索结果缺失", responsibleUserId: null, responsibleUserName: null, pending: true };
+  const second = { ...first, id: "feedback-2", summary: "目录无法展开" };
+  const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+    const path = new URL(String(input), "http://localhost").pathname;
+    if (init?.method === "PATCH") return new Response(null, { status: 204 });
+    return new Response(JSON.stringify(path.endsWith("product-feedback/handovers")
+      ? { items: [first, second], candidates: [{ id: "admin", name: "管理员", canTriage: true }] }
+      : { items: [], candidates: [] }));
+  });
+  vi.stubGlobal("fetch", fetcher);
+  render(<OrganizationAssetHandoverPanel enabled organizationId="target" currentUserId="admin" onNavigate={vi.fn()} />);
+  const table = await screen.findByRole("table", { name: "反馈业务交接" });
+  expect(table).toHaveTextContent(first.summary);
+  expect(table).toHaveTextContent(second.summary);
+  await userEvent.click(within(table).getByRole("button", { name: "反馈编号：feedback-2：更多" }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "指定接任者" }));
+  const dialog = screen.getByRole("dialog", { name: "指定接任者" });
+  expect(dialog).toHaveAccessibleDescription(/知识库.*目录无法展开.*feedback-2/);
+  const save = within(dialog).getByRole("button", { name: "保存交接" });
+  expect(save).toBeDisabled();
+  await userEvent.click(within(dialog).getByRole("combobox", { name: "接任者" }));
+  await userEvent.click(screen.getByRole("option", { name: "管理员" }));
+  expect(save).toBeEnabled();
+  await userEvent.click(save);
+  await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  const patches = fetcher.mock.calls.filter(([, init]) => init?.method === "PATCH");
+  expect(patches).toHaveLength(1);
+  expect(String(patches[0][0])).toContain("/product-feedback/handovers/feedback-2");
+  expect(JSON.parse(String(patches[0][1]?.body))).toEqual({ responsibleUserId: "admin", expectedResponsibleUserId: null });
+});
+
 it("offers a single assignment action for a non-draft project handover", async () => {
   vi.stubGlobal("fetch", vi.fn().mockImplementation(async () => new Response(JSON.stringify({ items: [{ id: "review", kind: "hardware-review", projectId: "beta", projectName: "Beta", title: "审核任务", responsibleUserId: null, responsibleUserName: null, pending: true, version: "1", historicalAttribution: { actors: {} }, candidates: [] }] }))));
   render(<OrganizationProjectHandoverPanel currentUserId="admin" pendingOnly onNavigate={vi.fn()} refreshSignal={0} />);
@@ -108,6 +140,9 @@ it("offers a single assignment action for a non-draft project handover", async (
   await userEvent.click(screen.getByRole("button", { name: "审核任务：更多" }));
   expect(screen.queryByRole("menuitem", { name: "指定接任者" })).not.toBeInTheDocument();
   expect(screen.getByRole("menuitem", { name: "打开项目业务" })).toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  await userEvent.click(screen.getByRole("button", { name: "指派处理人" }));
+  expect(screen.getByRole("button", { name: "保存项目交接" })).toBeDisabled();
 });
 
 it("keeps the directory and direct entry usable when authentication metadata fails", async () => {
@@ -119,6 +154,11 @@ it("keeps the directory and direct entry usable when authentication metadata fai
   expect(screen.getByRole("button", { name: "创建组织" })).toBeDisabled();
   await userEvent.click(screen.getByRole("button", { name: "进入组织" }));
   expect(onNavigate).toHaveBeenCalledWith("/organization?organizationId=target");
+  await userEvent.click(screen.getByRole("button", { name: "目标组织操作：更多" }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "查看资料" }));
+  await userEvent.click(within(screen.getByRole("dialog", { name: "组织资料" })).getByRole("button", { name: "停用组织" }));
+  const confirmation = screen.getByRole("dialog", { name: "停用组织" });
+  expect(confirmation).toHaveAccessibleDescription(/目标组织.*target/);
 });
 
 it("keeps emergency administrator controls collapsed and names additive grants accurately", async () => {

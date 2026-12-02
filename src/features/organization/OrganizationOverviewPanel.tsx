@@ -27,6 +27,7 @@ export function OrganizationOverviewPanel({ load, onNavigate, organizationId, vi
   const admin = summary.administration;
   const pending = admin ? [
     { label: "待接受邀请", count: admin.pendingInvitations ?? 0, path: "/organization/invitations?status=pending" },
+    { label: "待审批注册申请", count: admin.pendingRegistrationRequests, path: "/organization/members?tab=approvals" },
     { label: "待交接事项", count: admin.pendingHandovers, path: "/organization/handovers" },
     { label: "待同步身份", count: admin.pendingIdentitySync, path: "/organization/members?identity=pending" }
   ].filter(item => item.count > 0) : [];

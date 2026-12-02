@@ -14,7 +14,7 @@ const signatures = [
 const pageSignature = signatures[4];
 
 function measurement(style = signatures[0], selected = true) {
-  return { ...style, dom: "button.organization-switch", group: "nav.organization", selected,
+  return { ...style, dom: "button.organization-switch", group: "nav.organization", selected, navigationLink: null,
     background: selected ? style.selectedBackground : style.background };
 }
 

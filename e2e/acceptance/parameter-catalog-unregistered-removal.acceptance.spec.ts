@@ -30,8 +30,10 @@ test("removes and restores unregistered drivers with and without definitions in 
       expectedTargetDigest: compiled.value.aggregateDigest });
     expect(installed.ok).toBe(true);
     await signInBrowserAsRole(page, "admin", catalogAppUrl("/parameter-admin/modules"));
+    const subjects = page.getByRole("region", { name: "规范主体归属", exact: true });
+    await expect(subjects.getByText(/^\d+ 个有效主体。/)).toBeVisible({ timeout: 20_000 });
     for (const [subjectId, definitions] of [[SUBJECT_ID, 1], [PLACEMENT_PEER_SUBJECT_ID, 0]] as const) {
-      const row = page.locator(`[data-canonical-subject-id="${subjectId}"]`);
+      const row = subjects.locator(`[data-canonical-subject-id="${subjectId}"]`);
       await expect(row).toContainText("未登记");
       await row.getByRole("button", { name: /^更多操作：/ }).click();
       await page.getByRole("menuitem", { name: /^移除驱动：/ }).click();

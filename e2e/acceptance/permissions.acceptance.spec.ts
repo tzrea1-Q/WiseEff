@@ -347,7 +347,7 @@ test.describe("M5.4 manual flow H - permissions and user governance", () => {
       dialog = await openMember();
       await expect(dialog.getByRole("group", { name: "组织角色选择" }).locator("input:checked")).toHaveCount(0);
       await dialog.getByRole("tab", { name: "项目职责", exact: true }).click();
-      await expect(dialog.getByRole("region", { name: "项目职责" })).toContainText("硬件MDE");
+      await expect(dialog.getByRole("tabpanel", { name: "项目职责" })).toContainText("硬件审核");
       await dialog.getByRole("tab", { name: "访问权限", exact: true }).click();
 
       await dialog.getByRole("checkbox", { name: "软件开发" }).check();
@@ -386,7 +386,7 @@ test.describe("M5.4 manual flow H - permissions and user governance", () => {
     await page.goto("/organization/members");
 
     await expect(page.getByRole("region", { name: "用户权限" })).toBeVisible();
-    const table = page.getByRole("table", { name: "平台用户" });
+    const table = page.getByRole("table", { name: "组织成员" });
     await expect(table).toBeVisible();
     await filterUsersTo(page, "Xu Yun");
     await expect(table.getByRole("row").filter({ hasText: "Xu Yun" })).toBeVisible();
@@ -503,7 +503,7 @@ test.describe("M5.4 manual flow H - permissions and user governance", () => {
     await page.goto("/organization/members");
 
     await expect(page.getByRole("region", { name: "用户权限" })).toBeVisible();
-    const table = page.getByRole("table", { name: "平台用户" });
+    const table = page.getByRole("table", { name: "组织成员" });
     await filterUsersTo(page, "Wang Jie");
     await table.getByRole("row").filter({ hasText: "Wang Jie" }).getByRole("button", { name: "查看 Wang Jie 的成员资料" }).click();
     const wangDialog = page.getByRole("dialog", { name: "Wang Jie · 成员资料" });
@@ -608,7 +608,7 @@ test.describe("M5.4 manual flow H - permissions and user governance", () => {
     await setPrototypeRole(page, "Software User");
     await expect(page).toHaveURL(/\/parameter-home$/);
     await expect(page.getByRole("link", { name: "组织管理", exact: true })).toHaveCount(0);
-    await expect(page.getByRole("table", { name: "平台用户" })).toHaveCount(0);
+    await expect(page.getByRole("table", { name: "组织成员" })).toHaveCount(0);
 
     const deniedDelete = await page.request.delete(apiRoute("/api/v1/users/u-wang-jie"), {
       headers: authHeadersForUser(

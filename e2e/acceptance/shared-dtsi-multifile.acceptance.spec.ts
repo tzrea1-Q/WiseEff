@@ -462,7 +462,11 @@ test("selects a fixed cross-resource dependency in the full resource editor and 
   await expect(pin).toHaveText(`${name} · 版本 1 · vendor 查看源码`);
   const sourceLink=new URL((await pin.getByRole("link",{name:"查看源码",exact:true}).getAttribute("href"))!,page.url());
   expect(sourceLink.searchParams.get("resource")).toBe(leaf.resourceId);expect(sourceLink.searchParams.get("version")).toBe(versionId);
-  await page.getByRole("button",{name:"发布版本",exact:true}).focus();await page.keyboard.press("Enter");
+  const [publication] = await Promise.all([
+    page.waitForResponse(response => response.request().method() === "POST" && new URL(response.url()).pathname === `/api/v2/shared-dtsi/${resourceId}/publications`),
+    page.getByRole("button", { name: "发布版本", exact: true }).press("Enter"),
+  ]);
+  expect(publication.status(), await publication.text()).toBe(201);
   await expect(page.getByText("v1 · 已发布，只读",{exact:true})).toBeVisible();
   const detail=await catalogJson(page.request,"GET",`/api/v2/shared-dtsi/${resourceId}/detail`);
   const exact=await catalogJson(page.request,"GET",`/api/v2/shared-dtsi/${resourceId}/versions/${(detail.body as {item:{currentVersion:{id:string}}}).item.currentVersion.id}`);

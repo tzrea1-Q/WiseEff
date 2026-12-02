@@ -141,7 +141,8 @@ export const dtoSchemaCatalog: Record<string, ZodTypeAny> = {
   OrganizationProjectCandidatesResponse: z.object({ items: z.array(z.object({ id: z.string(), name: z.string() }).strict()) }).strict(),
   LocalAuthPublicConfigResponse: z.object({
     provider: z.enum(["local", "oidc", "hmac", "development"]), selfRegisterEnabled: z.boolean(),
-    hasLocalAdmin: z.boolean(), evaluationOrganizationName: z.string().nullable(), oidcIssuer: z.string().optional()
+    hasLocalAdmin: z.boolean(), evaluationOrganizationName: z.string().nullable(), oidcIssuer: z.string().optional(),
+    localUserImportEnabled: z.boolean().optional()
   }),
   OrganizationDeviceBridgeListResponse: organizationBridgeListResponseSchema,
   OrganizationDeviceBridgeResponse: organizationBridgeResponseSchema,

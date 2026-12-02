@@ -21,7 +21,7 @@ function renderMember(updateUserProfile: NonNullable<UserGovernanceActions["upda
   function Example() {
     const [member, setMember] = useState(user);
     return <MemberDetailsDialog user={member} state={state} actions={actions} roleEditor={<span>组织角色编辑</span>}
-      roleLabel={(roleId) => roleId} onUpdated={(next) => { onUpdated(next); setMember(next); }} onClose={onClose} />;
+      onUpdated={(next) => { onUpdated(next); setMember(next); }} onClose={onClose} />;
   }
   render(<Example />);
   return { user, onUpdated, onClose };
@@ -32,6 +32,7 @@ describe("MemberDetailsDialog", () => {
     const update = vi.fn<NonNullable<UserGovernanceActions["updateUserProfile"]>>();
     const { user } = renderMember(update);
     const email = screen.getByRole("textbox", { name: "资料邮箱" });
+    expect(screen.queryByText(/外部登录使用/)).not.toBeInTheDocument();
     expect(email).toHaveValue(user.email ?? "");
     fireEvent.change(email, { target: { value: "invalid-email" } });
     fireEvent.click(screen.getByRole("button", { name: "保存基本资料" }));
@@ -119,7 +120,7 @@ describe("MemberDetailsDialog", () => {
         else if (decision) setRoute("teams");
       };
       return route === "teams" ? <h1>团队管理</h1> : open ? <MemberDetailsDialog user={user} state={state}
-        actions={actions} roleEditor={<span>组织角色编辑</span>} roleLabel={(roleId) => roleId}
+        actions={actions} roleEditor={<span>组织角色编辑</span>}
         onUpdated={vi.fn()} onClose={() => setOpen(false)} onManageTeams={navigate} /> : <p>成员列表</p>;
     }
     render(<RoutedExample />);

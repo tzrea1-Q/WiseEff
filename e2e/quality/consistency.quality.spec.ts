@@ -651,8 +651,11 @@ for (const route of consistencyReadOnlyRoutes) {
             await expect(files).toBeInViewport({ ratio: 1 });
           } else if (requestedInspector === "file") {
             await expect(page.getByRole("complementary", { name: "配置检查器", exact: true })).toBeVisible();
-            const initialMeasurements = await page.evaluate(collectConsistencyMeasurements);
-            requireNavigatorWorkbenchGeometry(initialMeasurements.navigatorWorkbenches, route.path);
+            // The inspector can mount before the workbench layout settles.
+            await expect(async () => {
+              const initialMeasurements = await page.evaluate(collectConsistencyMeasurements);
+              requireNavigatorWorkbenchGeometry(initialMeasurements.navigatorWorkbenches, route.path);
+            }).toPass({ timeout: 20_000 });
           }
           if (await files.isVisible()) {
             await expect(files.getByRole("table", { name: "配置文件", exact: true })).toBeVisible();

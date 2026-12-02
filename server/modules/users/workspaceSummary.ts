@@ -22,8 +22,9 @@ export async function getOrganizationWorkspaceSummary(db: Database, invocation: 
     (select count(*)::int from projects where organization_id=$1) as projects`, [organizationId])).rows[0];
   const administrator = auth.permissions.includes("users:manage") && auth.roles.some(role => role.projectId === null && ["admin", "platform-admin"].includes(role.roleId));
   if (!administrator) return { organization, counts, administration: null };
-  const pending = (await db.query<{ pendingInvitations: number; pendingIdentitySync: number }>(`select
+  const pending = (await db.query<{ pendingInvitations: number; pendingRegistrationRequests: number; pendingIdentitySync: number }>(`select
     (select count(*)::int from organization_invitations where organization_id=$1 and status='pending' and expires_at>now()) as "pendingInvitations",
+    (select count(*)::int from local_registration_role_requests where organization_id=$1 and status='pending') as "pendingRegistrationRequests",
     (select count(*)::int from user_oidc_identities i join users u on u.id=i.user_id and u.organization_id=i.organization_id
       where i.organization_id=$1 and i.transfer_pending_since is not null and i.transfer_verified_at is null) as "pendingIdentitySync"`, [organizationId])).rows[0];
   // Reuse the domain's current responsibility/eligibility rules, including transferred and disabled owners.

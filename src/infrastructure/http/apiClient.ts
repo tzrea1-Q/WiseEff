@@ -13,10 +13,12 @@ export class WiseEffApiError extends Error {
   }
 }
 
+type Authorization = string | { value: string; readSignal: AbortSignal } | undefined;
+
 type ApiClientOptions = {
   baseUrl: string;
   authorization?: string;
-  getAuthorization?: () => string | undefined | Promise<string | undefined>;
+  getAuthorization?: () => Authorization | Promise<Authorization>;
   onAuthorizationFailure?: (error: unknown) => void;
   fetchImpl?: typeof fetch;
   organizationId?: string;
@@ -45,30 +47,30 @@ export function createApiClient({ baseUrl, authorization, getAuthorization, onAu
     }
   }
 
-  async function headers(input: Record<string, string>) {
-    const resolvedAuthorization = await resolveAuthorization();
-    return resolvedAuthorization?.trim() ? { ...input, Authorization: resolvedAuthorization } : input;
-  }
-
   async function request<T>(path: string, init: RequestInit): Promise<T> {
-    const response = await fetchImpl(requestUrl(path), {
-      ...init,
-      headers: await headers((init.headers ?? {}) as Record<string, string>)
-    });
-    const body = await parseJson(response);
-
-    if (!response.ok) {
-      const error = body?.error ?? {};
-      throw new WiseEffApiError(error.code ?? "INTERNAL_ERROR", error.message ?? "Request failed.", error.details ?? {}, error.requestId ?? "", response.status);
-    }
-
-    return body as T;
+    return await parseJson(await raw(path, init)) as T;
   }
 
   async function raw(path: string, init: RequestInit): Promise<Response> {
+    const resolved = await resolveAuthorization();
+    const value = typeof resolved === "object" ? resolved.value : resolved;
+    const sessionSignal = typeof resolved === "object" && (init.method ?? "GET").toUpperCase() === "GET"
+      ? resolved.readSignal : undefined;
+    let headers = init.headers ?? {};
+    if (value?.trim()) {
+      if (headers instanceof Headers || Array.isArray(headers)) {
+        const authorizedHeaders = new Headers(headers);
+        authorizedHeaders.set("Authorization", value);
+        headers = authorizedHeaders;
+      } else {
+        const otherHeaders = Object.fromEntries(Object.entries(headers).filter(([name]) => name.toLowerCase() !== "authorization"));
+        headers = { ...otherHeaders, Authorization: value };
+      }
+    }
     const response = await fetchImpl(requestUrl(path), {
       ...init,
-      headers: await headers((init.headers ?? {}) as Record<string, string>)
+      ...(sessionSignal ? { signal: init.signal ? AbortSignal.any([init.signal, sessionSignal]) : sessionSignal } : {}),
+      headers
     });
 
     if (!response.ok) {

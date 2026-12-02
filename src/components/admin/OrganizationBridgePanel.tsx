@@ -58,7 +58,7 @@ export function OrganizationBridgePanel({ enabled, actions = defaultActions, rea
   }
   if (!enabled) return <SectionEmpty title="设备代理治理需要管理员权限与 API 模式" message="请在已连接后台的组织管理页面操作。" />;
   return <section className="grid gap-4" aria-label="组织设备代理">
-    <div><h2>设备代理</h2><p className="text-sm text-muted-foreground">查看成员的设备代理配对。{readOnly ? "当前组织仅可查看。" : "撤销后，原连接和凭据立即失效。"}</p></div>
+    <p className="text-sm text-muted-foreground">查看成员的设备代理配对。{readOnly ? "当前组织仅可查看。" : "撤销后，原连接和凭据立即失效。"}</p>
     <div className="flex flex-wrap items-center gap-3"><SearchField ariaLabel="搜索设备代理" placeholder="搜索成员、机器或代理编号" value={query} onValueChange={setQuery} />
       <SelectControl ariaLabel="筛选设备代理状态" value={status} onValueChange={setStatus} options={[{ value: "all", label: "全部状态" }, { value: "online", label: "在线" }, { value: "offline", label: "离线" }, { value: "revoked", label: "已撤销" }]} />
       <Button variant="outline" disabled={pending || loading} onClick={() => void load()}>{loading ? "刷新中…" : "刷新目录"}</Button></div>

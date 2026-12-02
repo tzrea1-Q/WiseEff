@@ -84,7 +84,8 @@ test("D #906 real API JSON batch source preview shows complete targets and B sub
     const apiFailures: string[] = [];
     page.on("pageerror", (error) => pageErrors.push(error.message));
     page.on("response", (response) => {
-      if (response.url().startsWith(runtime!.apiUrl) && response.status() >= 400) {
+      const url = new URL(response.url());
+      if (response.status() >= 400 && (url.origin === runtime!.apiUrl || (url.origin === runtime!.frontendUrl && url.pathname.startsWith("/api/")))) {
         apiFailures.push(`${response.status()} ${new URL(response.url()).pathname}`);
       }
     });

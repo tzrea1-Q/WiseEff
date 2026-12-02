@@ -90,7 +90,7 @@ describe("ProjectReviewRolesPanel", () => {
     expect(screen.queryByRole("searchbox", { name: "搜索成员" })).not.toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "审核职责候选池" })).not.toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
-    await userEvent.click(within(member).getByRole("checkbox", { name: "为 User One 配置 软件 MDE" }));
+    await userEvent.click(within(member).getByRole("checkbox", { name: "为 User One 配置 软件审核与合入" }));
     await userEvent.click(screen.getByRole("button", { name: "保存审核职责" }));
     const confirmation = screen.getByRole("dialog", { name: "确认更新项目审核角色" });
     expect(within(confirmation).queryByText("User Two")).not.toBeInTheDocument();
@@ -117,10 +117,10 @@ describe("ProjectReviewRolesPanel", () => {
     expect(search).toBeVisible();
     expect(screen.getByRole("heading", { name: "aurora 项目审核角色配置" })).toBeVisible();
     expect(screen.getByRole("alert")).toHaveTextContent("审核职责未就绪");
-    expect(screen.getByText("硬件 MDE 池")).toBeVisible();
+    expect(screen.getByText("硬件审核池")).toBeVisible();
     await userEvent.type(search, "User One");
-    expect(screen.queryByRole("checkbox", { name: "为 User Two 配置 硬件 MDE" })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("checkbox", { name: "为 User One 配置 硬件 MDE" }));
+    expect(screen.queryByRole("checkbox", { name: "为 User Two 配置 硬件审核" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("checkbox", { name: "为 User One 配置 硬件审核" }));
     await userEvent.click(screen.getByRole("button", { name: "保存" }));
     expect(screen.getByRole("dialog", { name: "确认更新项目审核角色" })).toBeVisible();
     expect(client.updateProjectWorkflowRoleBindings).not.toHaveBeenCalled();
@@ -130,7 +130,7 @@ describe("ProjectReviewRolesPanel", () => {
       roles: ["hardware-committer"], expectedRoles: []
     });
     await userEvent.clear(search);
-    expect(screen.getByRole("checkbox", { name: "为 User Two 配置 硬件 MDE" })).toBeVisible();
+    expect(screen.getByRole("checkbox", { name: "为 User Two 配置 硬件审核" })).toBeVisible();
   });
 
   it("keeps the unsaved leave guard active while refreshing a conflict", async () => {
@@ -142,15 +142,15 @@ describe("ProjectReviewRolesPanel", () => {
       updateProjectWorkflowRoleBindings: vi.fn().mockRejectedValue({ details: { code: "role-bindings-stale" } })
     });
     render(<ProjectReviewRolesPanel projectId="aurora" onBack={vi.fn()} userGovernanceClient={client as any} />);
-    await userEvent.click(await screen.findByRole("checkbox", { name: "为 User One 配置 软件 MDE" }));
-    await userEvent.click(screen.getByRole("checkbox", { name: "为 User Two 配置 硬件 MDE" }));
+    await userEvent.click(await screen.findByRole("checkbox", { name: "为 User One 配置 软件审核与合入" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "为 User Two 配置 硬件审核" }));
     await userEvent.click(screen.getByRole("button", { name: "保存" }));
     await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "确认保存" }));
     await waitFor(() => expect(client.getProjectWorkflowRoleBindings).toHaveBeenCalledTimes(2));
     expect(requestSettingsLeave()).toBe(false);
     finishRefresh(mockBindings);
     await screen.findByRole("alert", { name: "保存错误摘要" });
-    expect(screen.getByRole("checkbox", { name: "为 User Two 配置 硬件 MDE" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "为 User Two 配置 硬件审核" })).toBeChecked();
   });
 
   it("shows readiness from saved members even when a later member fails to save", async () => {
@@ -161,8 +161,8 @@ describe("ProjectReviewRolesPanel", () => {
         .mockRejectedValue(new Error("网络中断"))
     });
     render(<ProjectReviewRolesPanel projectId="aurora" onBack={vi.fn()} userGovernanceClient={client as any} />);
-    await userEvent.click(await screen.findByRole("checkbox", { name: "为 User One 配置 软件 MDE" }));
-    await userEvent.click(screen.getByRole("checkbox", { name: "为 User Two 配置 硬件 MDE" }));
+    await userEvent.click(await screen.findByRole("checkbox", { name: "为 User One 配置 软件审核与合入" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "为 User Two 配置 硬件审核" }));
     await userEvent.click(screen.getByRole("button", { name: "保存" }));
     await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "确认保存" }));
     await screen.findByRole("alert", { name: "保存错误摘要" });
@@ -170,8 +170,8 @@ describe("ProjectReviewRolesPanel", () => {
     expect(screen.queryByText("审核职责未就绪")).not.toBeInTheDocument();
     expect(within(screen.getByRole("group", { name: "审核职责候选池" })).getAllByText("1 人就绪")).toHaveLength(3);
     await userEvent.click(screen.getByRole("button", { name: "放弃" }));
-    expect(screen.getByRole("checkbox", { name: "为 User One 配置 软件 MDE" })).toBeChecked();
-    expect(screen.getByRole("checkbox", { name: "为 User Two 配置 硬件 MDE" })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "为 User One 配置 软件审核与合入" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "为 User Two 配置 硬件审核" })).not.toBeChecked();
     expect(client.updateProjectWorkflowRoleBindings).toHaveBeenCalledTimes(2);
   });
 
@@ -182,8 +182,8 @@ describe("ProjectReviewRolesPanel", () => {
       updateProjectWorkflowRoleBindings: vi.fn().mockRejectedValue({ details: { code: "role-bindings-stale" } })
     });
     render(<ProjectReviewRolesPanel projectId="aurora" onBack={vi.fn()} userGovernanceClient={client as any} />);
-    await userEvent.click(await screen.findByRole("checkbox", { name: "为 User One 配置 软件 MDE" }));
-    await userEvent.click(screen.getByRole("checkbox", { name: "为 User Two 配置 硬件 MDE" }));
+    await userEvent.click(await screen.findByRole("checkbox", { name: "为 User One 配置 软件审核与合入" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "为 User Two 配置 硬件审核" }));
     await userEvent.click(screen.getByRole("button", { name: "保存" }));
     await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "确认保存" }));
     const summary = await screen.findByRole("alert", { name: "保存错误摘要" });
@@ -191,8 +191,8 @@ describe("ProjectReviewRolesPanel", () => {
     expect(summary).toHaveTextContent("刷新失败");
     expect(summary).toHaveTextContent("读取失败");
     expect(summary).not.toHaveTextContent("已刷新最新数据");
-    expect(screen.getByRole("checkbox", { name: "为 User One 配置 软件 MDE" })).toBeChecked();
-    expect(screen.getByRole("checkbox", { name: "为 User Two 配置 硬件 MDE" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "为 User One 配置 软件审核与合入" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "为 User Two 配置 硬件审核" })).toBeChecked();
     expect(screen.getByRole("button", { name: "保存" })).toBeEnabled();
     expect(client.updateProjectWorkflowRoleBindings).toHaveBeenCalledTimes(1);
   });
@@ -209,12 +209,12 @@ describe("ProjectReviewRolesPanel", () => {
       updateProjectWorkflowRoleBindings: vi.fn().mockRejectedValue({ details: { code: "role-bindings-stale" } })
     });
     render(<ProjectReviewRolesPanel projectId="aurora" onBack={vi.fn()} userGovernanceClient={client as any} />);
-    await userEvent.click(await screen.findByRole("checkbox", { name: "为 User One 配置 软件 MDE" }));
+    await userEvent.click(await screen.findByRole("checkbox", { name: "为 User One 配置 软件审核与合入" }));
     await userEvent.click(screen.getByRole("button", { name: "保存" }));
     await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "确认保存" }));
     await screen.findByRole("alert", { name: "保存错误摘要" });
-    expect(screen.getByRole("checkbox", { name: "为 User Two 配置 软件 MDE" })).toBeChecked();
-    expect(screen.getByRole("checkbox", { name: "为 User Two 配置 软件开发" })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "为 User Two 配置 软件审核与合入" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "为 User Two 配置 软件合入" })).not.toBeChecked();
     expect(screen.queryByRole("button", { name: "保存" })).not.toBeInTheDocument();
     expect(client.updateProjectWorkflowRoleBindings).toHaveBeenCalledTimes(1);
   });
@@ -225,13 +225,13 @@ describe("ProjectReviewRolesPanel", () => {
       updateProjectWorkflowRoleBindings: vi.fn().mockRejectedValue({ details: { code: "role-bindings-stale" } })
     });
     render(<ProjectReviewRolesPanel projectId="aurora" onBack={vi.fn()} userGovernanceClient={client as any} />);
-    await userEvent.click(await screen.findByRole("checkbox", { name: "为 User One 配置 软件 MDE" }));
-    await userEvent.click(screen.getByRole("checkbox", { name: "为 User Two 配置 硬件 MDE" }));
+    await userEvent.click(await screen.findByRole("checkbox", { name: "为 User One 配置 软件审核与合入" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "为 User Two 配置 硬件审核" }));
     await userEvent.click(screen.getByRole("button", { name: "保存" }));
     await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "确认保存" }));
     await screen.findByRole("alert", { name: "保存错误摘要" });
-    expect(screen.getByRole("checkbox", { name: "为 User One 配置 软件 MDE" })).not.toBeChecked();
-    expect(screen.getByRole("checkbox", { name: "为 User Two 配置 硬件 MDE" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "为 User One 配置 软件审核与合入" })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "为 User Two 配置 硬件审核" })).toBeChecked();
     expect(client.updateProjectWorkflowRoleBindings).toHaveBeenCalledTimes(1);
   });
 
@@ -244,19 +244,19 @@ describe("ProjectReviewRolesPanel", () => {
       updateProjectWorkflowRoleBindings: vi.fn().mockRejectedValue({ details: { code: "role-bindings-stale" } })
     });
     render(<ProjectReviewRolesPanel projectId="aurora" onBack={vi.fn()} userGovernanceClient={client as any} />);
-    await userEvent.click(await screen.findByRole("checkbox", { name: "为 User One 配置 软件 MDE" }));
-    await userEvent.click(screen.getByRole("checkbox", { name: "为 User Two 配置 硬件 MDE" }));
-    await userEvent.click(screen.getByRole("checkbox", { name: "为 User Three 配置 软件开发" }));
+    await userEvent.click(await screen.findByRole("checkbox", { name: "为 User One 配置 软件审核与合入" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "为 User Two 配置 硬件审核" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "为 User Three 配置 软件合入" }));
     await userEvent.click(screen.getByRole("button", { name: "保存" }));
     await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "确认保存" }));
     await screen.findByRole("alert", { name: "保存错误摘要" });
-    const pendingGrant = screen.getByRole("checkbox", { name: "为 User Two 配置 硬件 MDE" });
+    const pendingGrant = screen.getByRole("checkbox", { name: "为 User Two 配置 硬件审核" });
     expect(pendingGrant).toBeChecked();
     expect(pendingGrant).toBeEnabled();
     await userEvent.click(pendingGrant);
     expect(pendingGrant).not.toBeChecked();
     expect(pendingGrant).toBeDisabled();
-    expect(screen.getByRole("checkbox", { name: "为 User Three 配置 软件开发" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "为 User Three 配置 软件合入" })).toBeChecked();
     expect(client.updateProjectWorkflowRoleBindings).toHaveBeenCalledTimes(1);
   });
 
@@ -275,8 +275,8 @@ describe("ProjectReviewRolesPanel", () => {
       })
     });
     render(<ProjectReviewRolesPanel projectId="aurora" onBack={vi.fn()} userGovernanceClient={client as any} />);
-    await userEvent.click(await screen.findByRole("checkbox", { name: "为 User One 配置 软件 MDE" }));
-    await userEvent.click(screen.getByRole("checkbox", { name: "为 User Two 配置 硬件 MDE" }));
+    await userEvent.click(await screen.findByRole("checkbox", { name: "为 User One 配置 软件审核与合入" }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "为 User Two 配置 硬件审核" }));
     await userEvent.click(screen.getByRole("button", { name: "保存" }));
     const confirmation = screen.getByRole("dialog");
     expect(within(confirmation).getByText("User One")).toBeInTheDocument();
@@ -297,7 +297,7 @@ describe("ProjectReviewRolesPanel", () => {
   it("discards all matrix edits without updating project roles", async () => {
     const client = createMockClient();
     render(<ProjectReviewRolesPanel projectId="aurora" onBack={vi.fn()} userGovernanceClient={client as any} />);
-    const role = await screen.findByRole("checkbox", { name: "为 User One 配置 软件 MDE" });
+    const role = await screen.findByRole("checkbox", { name: "为 User One 配置 软件审核与合入" });
     await userEvent.click(role);
     await userEvent.click(screen.getByRole("button", { name: "放弃" }));
     expect(role).not.toBeChecked();
@@ -329,9 +329,9 @@ describe("ProjectReviewRolesPanel", () => {
     // Check candidate pool cards
     const pools = screen.getByRole("group", { name: "审核职责候选池" });
     expect(within(pools).getAllByRole("article")).toHaveLength(3);
-    expect(screen.getByText("硬件 MDE 池")).toBeInTheDocument();
+    expect(screen.getByText("硬件审核池")).toBeInTheDocument();
     expect(screen.getByText("1 人就绪")).toBeInTheDocument();
-    expect(screen.getByText("软件 MDE 池")).toBeInTheDocument();
+    expect(screen.getByText("软件审核池")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: "组织成员职责授权" })).toBeInTheDocument();
   });
 
@@ -376,7 +376,7 @@ describe("ProjectReviewRolesPanel", () => {
 
     const table = await screen.findByRole("table");
     const user1Row = within(table).getByText("User One").closest("tr")!;
-    const swCheckbox = within(user1Row).getByRole("checkbox", { name: "为 User One 配置 软件 MDE" });
+    const swCheckbox = within(user1Row).getByRole("checkbox", { name: "为 User One 配置 软件审核与合入" });
     expect(swCheckbox).not.toBeChecked();
 
     // Check software committer role
@@ -429,7 +429,7 @@ describe("ProjectReviewRolesPanel", () => {
 
     const table = await screen.findByRole("table");
     const user1Row = within(table).getByText("User One").closest("tr")!;
-    const swCheckbox = within(user1Row).getByRole("checkbox", { name: "为 User One 配置 软件 MDE" });
+    const swCheckbox = within(user1Row).getByRole("checkbox", { name: "为 User One 配置 软件审核与合入" });
     await userEvent.click(swCheckbox);
 
     const saveButton = screen.getByRole("button", { name: "保存" });

@@ -12,11 +12,15 @@ const administrator = `exists(select 1 from user_role_bindings b join roles r on
 export async function listFeedbackHandovers(db: Queryable, auth: ProductFeedbackAccessContext) {
   requireProductFeedbackAdmin(auth);
   const organizationId = feedbackOrganizationId(auth);
-  const items = (await db.query<{ id: string; title: string; kind: "feedback-draft" | "feedback-work"; responsibleUserId: string | null; responsibleUserName: string | null; pending: boolean }>(`
+  const items = (await db.query<{ id: string; title: string; summary: string; kind: "feedback-draft" | "feedback-work"; responsibleUserId: string | null; responsibleUserName: string | null; pending: boolean }>(`
     select f.id,case when f.submitted_at is null then 'feedback-draft' else 'feedback-work' end as kind,
-      coalesce(nullif(f.page_title,''),'产品反馈') as title,case when f.submitted_at is null then f.draft_owner_user_id else f.assignee_user_id end as "responsibleUserId",u.name as "responsibleUserName",
+      coalesce(nullif(f.page_title,''),'产品反馈') as title,
+      case when length(summary.text)>100 then left(summary.text,100)||'…' else summary.text end as summary,
+      case when f.submitted_at is null then f.draft_owner_user_id else f.assignee_user_id end as "responsibleUserId",u.name as "responsibleUserName",
       not coalesce(u.is_active and u.organization_id=$1 and (f.submitted_at is null or ${administrator}),false) as pending
-    from product_feedback f left join users u on u.id=case when f.submitted_at is null then f.draft_owner_user_id else f.assignee_user_id end
+    from product_feedback f
+    cross join lateral (select trim(regexp_replace(f.description,'[[:space:]]+',' ','g')) as text) summary
+    left join users u on u.id=case when f.submitted_at is null then f.draft_owner_user_id else f.assignee_user_id end
     where f.organization_id=$1 and (f.submitted_at is null or f.status in ('open','in_progress')) order by pending desc,f.updated_at desc,f.id`, [organizationId])).rows;
   const candidates = (await db.query<{ id: string; name: string; canTriage: boolean }>(`select u.id,u.name,${administrator} as "canTriage" from users u where u.organization_id=$1 and u.is_active order by u.name,u.id`, [organizationId])).rows;
   return { items, candidates };

@@ -155,10 +155,10 @@ describe("permission-aware routing", () => {
     expect(screen.getByText("该页面不可访问，已返回工作台。")).toBeInTheDocument();
     expect(screen.queryByText("组织概览")).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "用户权限" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("table", { name: "平台用户" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("table", { name: "组织成员" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "添加成员" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "管理邀请" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "业务交接" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "业务交接" })).not.toBeInTheDocument();
     for (const action of Object.values(userGovernanceActions)) expect(action).not.toHaveBeenCalled();
   });
 

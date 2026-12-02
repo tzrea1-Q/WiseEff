@@ -56,7 +56,7 @@ test.describe("fixed-target member and settings workspace", () => {
     await row.getByRole("button", { name: "进入组织", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`organizationId=${target.id}`));
     await expect(page.getByRole("region", { name: "当前操作组织" })).toContainText(organizationName);
-    await page.getByRole("navigation", { name: "组织管理范围" }).getByRole("button", { name: "组织资料", exact: true }).click();
+    await page.getByRole("navigation", { name: "组织管理范围" }).getByRole("link", { name: "组织资料", exact: true }).click();
     await expect(page.getByLabel("显示名称", { exact: true })).toHaveValue(organizationName);
 
     const homePage = await page.context().newPage();
@@ -70,10 +70,10 @@ test.describe("fixed-target member and settings workspace", () => {
     await page.getByRole("button", { name: "保存组织名称", exact: true }).click(); expect((await rename).status()).toBe(200);
     await expect(page.getByRole("region", { name: "当前操作组织" })).toContainText(`${organizationName}-已改名`);
     await expect(homePage.getByLabel("显示名称", { exact: true })).toHaveValue(session.auth.organization.name);
-    await page.getByRole("button", { name: "成员与权限", exact: true }).click();
+    await page.getByRole("link", { name: "成员与权限", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`organization/members\\?organizationId=${target.id}`));
-    await expect(page.getByRole("table", { name: "平台用户", exact: true })).toContainText(`初始管理员-${suffix}`);
-    await expect(page.getByRole("table", { name: "平台用户", exact: true })).not.toContainText(operatorName);
+    await expect(page.getByRole("table", { name: "组织成员", exact: true })).toContainText(`初始管理员-${suffix}`);
+    await expect(page.getByRole("table", { name: "组织成员", exact: true })).not.toContainText(operatorName);
     await page.getByRole("button", { name: "添加成员", exact: true }).click();
     await page.getByRole("button", { name: "直接创建账号", exact: true }).click();
     const adding = page.getByRole("dialog", { name: "添加成员", exact: true });
@@ -86,7 +86,7 @@ test.describe("fixed-target member and settings workspace", () => {
     const accountResponse = await creating; expect(accountResponse.status()).toBe(201);
     const account = (await accountResponse.json() as { item: { id: string; organizationId: string } }).item;
     expect(account.organizationId).toBe(target.id);
-    let memberRow = page.getByRole("table", { name: "平台用户", exact: true }).getByRole("row").filter({ hasText: memberUsername });
+    let memberRow = page.getByRole("table", { name: "组织成员", exact: true }).getByRole("row").filter({ hasText: memberUsername });
     await memberRow.getByRole("button", { name: `查看 ${memberName} 的成员资料`, exact: true }).click();
     const details = page.getByRole("dialog", { name: `${memberName} · 成员资料`, exact: true });
     await details.getByLabel("姓名", { exact: true }).fill(`${memberName}-已改名`);
@@ -100,12 +100,12 @@ test.describe("fixed-target member and settings workspace", () => {
     await page.getByRole("dialog", { name: "确认调整用户角色", exact: true }).getByRole("button", { name: "确认调整", exact: true }).click(); expect((await roles).status()).toBe(200);
     await renamedDetails.getByRole("tab", { name: "项目职责", exact: true }).click();
     await renamedDetails.getByRole("button", { name: `配置 ${memberName}-已改名 在 ${projectName} 的职责`, exact: true }).click();
-    await renamedDetails.getByRole("checkbox", { name: `为 ${memberName}-已改名 配置 软件 MDE`, exact: true }).check();
+    await renamedDetails.getByRole("checkbox", { name: `为 ${memberName}-已改名 配置 软件审核与合入`, exact: true }).check();
     await renamedDetails.getByRole("form", { name: "项目审核角色设置", exact: true }).getByRole("button", { name: "保存审核职责", exact: true }).click();
     const duties = scopedResponse(page, `/api/v1/projects/${projectId}/workflow-role-bindings/${account.id}`, "PUT", target.id);
     await page.getByRole("dialog", { name: "确认更新项目审核角色", exact: true }).getByRole("button", { name: "确认保存", exact: true }).click(); expect((await duties).status()).toBe(200);
     await renamedDetails.getByRole("button", { name: "关闭", exact: true }).click();
-    memberRow = page.getByRole("table", { name: "平台用户", exact: true }).getByRole("row").filter({ hasText: memberUsername });
+    memberRow = page.getByRole("table", { name: "组织成员", exact: true }).getByRole("row").filter({ hasText: memberUsername });
     await memberRow.getByRole("button", { name: /：更多$/ }).click();
     await page.getByRole("menuitem", { name: `重置 ${memberName}-已改名 的密码`, exact: true }).click();
     const resetting = page.getByRole("dialog", { name: "重置密码", exact: true });

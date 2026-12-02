@@ -80,12 +80,12 @@ test.describe("project review role configuration", () => {
       timeout: 30_000
     });
     await expect(page.getByRole("alert")).toContainText("审核职责未就绪");
-    await expect(page.getByText("硬件 MDE 池")).toBeVisible();
+    await expect(page.getByText("硬件审核池")).toBeVisible();
 
     const search = page.getByRole("searchbox", { name: "搜索成员" });
     await search.fill(acceptanceCast.wangJie.name);
     const hardwareCheckbox = page.getByRole("checkbox", {
-      name: `为 ${acceptanceCast.wangJie.name} 配置 硬件 MDE`
+      name: `为 ${acceptanceCast.wangJie.name} 配置 硬件审核`
     });
     await expect(hardwareCheckbox).toBeVisible();
     await hardwareCheckbox.check();

@@ -11,9 +11,14 @@ export function requireViewSwitchStyles(measurements: Pick<ConsistencyMeasuremen
   const observed = new Set<string>();
   for (const control of measurements.viewSwitches) {
     if (control.role === "listitem" && control.group.includes(".local-device-bridge-wizard__steps")) continue;
+    const link = control.navigationLink;
     const matches = measurements.viewSwitchSignatures.filter((style) =>
       allowed.some((variant) => variant === style.variant)
-      && control.role === style.role && control.groupRole === style.groupRole
+      && (link
+        ? style.variant === "section" && control.role === "link" && link.hasDestination && link.currentCount === 1
+          && (control.selected ? link.ariaCurrent === "page" : link.ariaCurrent === null || link.ariaCurrent === "false")
+        : control.role === style.role)
+      && control.groupRole === style.groupRole
       && control.height === style.height && control.radius === style.radius
       && control.fontSize === style.fontSize && control.lineHeight === style.lineHeight && control.fontWeight === style.fontWeight
       && control.background === (control.selected ? style.selectedBackground : style.background)

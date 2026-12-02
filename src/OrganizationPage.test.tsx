@@ -39,7 +39,7 @@ describe("OrganizationPage", () => {
   it("offers the organization Bridge inventory beside member governance", async () => {
     const onNavigate = vi.fn();
     renderOrganizationPage(createOrganizationActions(), { onNavigate });
-    await userEvent.click(screen.getByRole("button", { name: "资源" }));
+    await userEvent.click(screen.getByRole("link", { name: "资源" }));
     expect(onNavigate).toHaveBeenCalledWith("/organization/resources");
   });
   it("discards a changed name without a server write and hides clean save actions", async () => {
@@ -57,21 +57,21 @@ describe("OrganizationPage", () => {
     renderOrganizationPage(createOrganizationActions());
 
     const scopeNav = screen.getByRole("navigation", { name: "组织管理范围" });
-    expect(within(scopeNav).getByRole("button", { name: "组织资料" })).toHaveAttribute("aria-current", "page");
+    expect(within(scopeNav).getByRole("link", { name: "组织资料" })).toHaveAttribute("aria-current", "page");
     expect(await screen.findByRole("region", { name: "组织档案" })).toBeInTheDocument();
     expect(await screen.findByLabelText("显示名称")).toHaveValue("ChargeLab");
     expect(screen.getByText("org-chargelab")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "用户权限" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("table", { name: "平台用户" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("table", { name: "组织成员" })).not.toBeInTheDocument();
   });
 
   it("shows the members table on the people-management peer", async () => {
     renderOrganizationPage(createOrganizationActions(), { area: "members" });
 
     const scopeNav = screen.getByRole("navigation", { name: "组织管理范围" });
-    expect(within(scopeNav).getByRole("button", { name: "成员与权限" })).toHaveAttribute("aria-current", "page");
+    expect(within(scopeNav).getByRole("link", { name: "成员与权限" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("region", { name: "用户权限" })).toBeInTheDocument();
-    expect(screen.getByRole("table", { name: "平台用户" })).toBeInTheDocument();
+    expect(screen.getByRole("table", { name: "组织成员" })).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "组织档案" })).not.toBeInTheDocument();
   });
 
@@ -79,7 +79,7 @@ describe("OrganizationPage", () => {
     const onNavigate = vi.fn();
     renderOrganizationPage(createOrganizationActions(), { onNavigate });
 
-    fireEvent.click(screen.getByRole("button", { name: "成员与权限" }));
+    fireEvent.click(screen.getByRole("link", { name: "成员与权限" }));
     expect(onNavigate).toHaveBeenCalledWith("/organization/members");
   });
 
@@ -87,8 +87,8 @@ describe("OrganizationPage", () => {
     const onNavigate = vi.fn();
     renderOrganizationPage(createOrganizationActions(), { area, onNavigate });
     const navigation = screen.getByRole("navigation", { name: "组织管理范围" });
-    const profile = within(navigation).getByRole("button", { name: "概览" });
-    const members = within(navigation).getByRole("button", { name: "成员与权限" });
+    const profile = within(navigation).getByRole("link", { name: "概览" });
+    const members = within(navigation).getByRole("link", { name: "成员与权限" });
     profile.focus();
     await userEvent.keyboard("{ArrowRight}");
     expect(members).toHaveFocus();

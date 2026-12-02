@@ -16,7 +16,7 @@ import { OrganizationAssetHandoverPanel } from "@/features/organization/Organiza
 import { withOrganizationScope } from "@/infrastructure/http/organizationScope";
 import { OrganizationInvitationsPage } from "@/features/organization/OrganizationInvitationsPage";
 import type { OrganizationInvitationsClient } from "@/infrastructure/http/organizationInvitationsClient";
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { OrganizationOverviewPanel, OrganizationResourcesPanel } from "@/features/organization/OrganizationOverviewPanel";
 import type { OrganizationWorkspaceSummary } from "@/infrastructure/http/userGovernanceClient";
 import { VISIBLE_WORKFLOWS, type WorkflowId } from "@/domain/workflowDiscovery";
@@ -46,6 +46,8 @@ export type OrganizationPageProps = UserPermissionsPageProps & {
   credentialRepository?: ComponentProps<typeof IntegrationCredentials>["repository"];
   invitationActions?: OrganizationInvitationsClient;
   projectMembershipClient?: ProjectMembershipClient;
+  membersState?: ReactNode;
+  allowHandoverMaintenance?: boolean;
   visibleWorkflows?: readonly WorkflowId[];
   publication?: WorkflowPublicationView;
 };
@@ -60,10 +62,41 @@ export function OrganizationPage({
   credentialRepository,
   invitationActions,
   projectMembershipClient,
+  membersState,
+  allowHandoverMaintenance,
   visibleWorkflows = VISIBLE_WORKFLOWS,
   publication,
   ...memberProps
 }: OrganizationPageProps) {
+  const administrator = canPerform(memberProps.state.activeRoleId, "users.manage");
+
+  return (
+    <div className="organization-page">
+      <OrganizationAdminScopeNav active={area} administrator={administrator} organizationId={memberProps.directoryScope} onNavigate={memberProps.onNavigate} />
+      {administrator && (area === "bridges" || area === "integrations") ? <ViewSwitch variant="section" ariaLabel="组织资源控制台" value={area}
+        onValueChange={(value) => memberProps.onNavigate(withOrganizationScope(`/organization/${value}`, memberProps.directoryScope))}
+        items={[{ value: "resources", label: "全部资源" }, { value: "bridges", label: "设备代理" }, { value: "integrations", label: "集成凭据" }]} /> : null}
+      {area === "overview" ? <OrganizationOverviewPanel load={organizationActions?.getWorkspaceSummary} visibleWorkflows={visibleWorkflows} organizationId={memberProps.directoryScope} onNavigate={memberProps.onNavigate} />
+        : area === "resources" ? <OrganizationResourcesPanel administrator={administrator} roleId={memberProps.state.activeRoleId} visibleWorkflows={visibleWorkflows} publication={publication} organizationId={memberProps.directoryScope} onNavigate={memberProps.onNavigate} />
+        : !administrator && area !== "profile" ? <SectionEmpty message="此区域由组织管理员维护。" actionLabel="查看组织资源" onAction={() => memberProps.onNavigate(withOrganizationScope("/organization/resources", memberProps.directoryScope))} />
+        : area === "handovers" ? <OrganizationAssetHandoverPanel organizationId={memberProps.directoryScope} enabled={apiMode} currentUserId={memberProps.state.currentUserId} onNavigate={memberProps.onNavigate} readOnly={readOnly} allowAssignment={!readOnly || allowHandoverMaintenance} />
+        : area === "invitations" ? <OrganizationInvitationsPage client={invitationActions} readOnly={readOnly} search={memberProps.search} canGrantPlatformAdmin={memberProps.state.activeRoleId === "platform-admin"}
+          onViewMember={(id) => memberProps.onNavigate(withOrganizationScope(`/organization/members?memberId=${encodeURIComponent(id)}`, memberProps.directoryScope))}
+          onBack={() => memberProps.onNavigate(withOrganizationScope("/organization/members", memberProps.directoryScope))} />
+        : area === "teams" ? <OrganizationTeamsPage client={memberProps.teamActions} readOnly={readOnly} search={memberProps.search} />
+        : area === "bridges" ? <OrganizationBridgePanel enabled={apiMode && administrator} readOnly={readOnly} onNavigate={memberProps.onNavigate} actions={bridgeActions} />
+        : area === "integrations" ? <div className="skill-section"><IntegrationCredentials repository={credentialRepository} apiMode={apiMode} canView={administrator && canPerform(memberProps.state.activeRoleId, "logs.admin-domains")} canEdit={!readOnly && canPerform(memberProps.state.activeRoleId, "logs.admin-domains")} disabled={false} /></div>
+        : area === "projects" ? <OrganizationProjectsPanel client={projectMembershipClient} readOnly={readOnly} search={memberProps.search} onNavigate={memberProps.onNavigate} organizationId={memberProps.directoryScope} />
+        : area === "members" ? (membersState || <UserPermissionsPage {...memberProps} readOnly={readOnly} onInvite={invitationActions ? () => memberProps.onNavigate(withOrganizationScope("/organization/invitations?create=1", memberProps.directoryScope)) : undefined} />)
+        : <OrganizationProfile organizationActions={organizationActions} onOrganizationUpdated={onOrganizationUpdated} readOnly={readOnly} administrator={administrator} />}
+    </div>
+  );
+}
+
+function OrganizationProfile({ organizationActions, onOrganizationUpdated, readOnly, administrator }: Pick<OrganizationPageProps, "organizationActions" | "onOrganizationUpdated"> & {
+  readOnly: boolean;
+  administrator: boolean;
+}) {
   const [organization, setOrganization] = useState<OrganizationRecord | null>(null);
   const [displayName, setDisplayName] = useState("");
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
@@ -73,7 +106,6 @@ export function OrganizationPage({
   const [fieldError, setFieldError] = useState("");
   const [saved, setSaved] = useState(false);
   const nameInput = useRef<HTMLInputElement>(null);
-  const administrator = canPerform(memberProps.state.activeRoleId, "users.manage");
 
   const loadOrganization = useCallback(async () => {
     if (!organizationActions) {
@@ -94,11 +126,8 @@ export function OrganizationPage({
   }, [organizationActions]);
 
   useEffect(() => {
-    if (area !== "profile") {
-      return;
-    }
     void loadOrganization();
-  }, [area, loadOrganization]);
+  }, [loadOrganization]);
 
   async function submitRename() {
     if (!organizationActions || !organization || saving || readOnly || !administrator) {
@@ -134,84 +163,65 @@ export function OrganizationPage({
   const dirty = useDirtyState(displayName, organization?.name ?? "");
 
   return (
-    <div className="organization-page">
-      <OrganizationAdminScopeNav active={area} administrator={administrator} organizationId={memberProps.directoryScope} onNavigate={memberProps.onNavigate} />
-      {administrator && (area === "bridges" || area === "integrations") ? <ViewSwitch variant="section" ariaLabel="组织资源控制台" value={area}
-        onValueChange={(value) => memberProps.onNavigate(withOrganizationScope(`/organization/${value}`, memberProps.directoryScope))}
-        items={[{ value: "resources", label: "全部资源" }, { value: "bridges", label: "设备代理" }, { value: "integrations", label: "集成凭据" }]} /> : null}
-      {area === "overview" ? <OrganizationOverviewPanel load={organizationActions?.getWorkspaceSummary} visibleWorkflows={visibleWorkflows} organizationId={memberProps.directoryScope} onNavigate={memberProps.onNavigate} />
-        : area === "resources" ? <OrganizationResourcesPanel administrator={administrator} roleId={memberProps.state.activeRoleId} visibleWorkflows={visibleWorkflows} publication={publication} organizationId={memberProps.directoryScope} onNavigate={memberProps.onNavigate} />
-        : !administrator && area !== "profile" ? <SectionEmpty message="此区域由组织管理员维护。" actionLabel="查看组织资源" onAction={() => memberProps.onNavigate(withOrganizationScope("/organization/resources", memberProps.directoryScope))} />
-        : area === "handovers" ? <OrganizationAssetHandoverPanel organizationId={memberProps.directoryScope} enabled={apiMode} currentUserId={memberProps.state.currentUserId} onNavigate={memberProps.onNavigate} />
-        : area === "invitations" ? <OrganizationInvitationsPage client={invitationActions} readOnly={readOnly} search={memberProps.search} canGrantPlatformAdmin={memberProps.state.activeRoleId === "platform-admin"}
-          onViewMember={(id) => memberProps.onNavigate(withOrganizationScope(`/organization/members?memberId=${encodeURIComponent(id)}`, memberProps.directoryScope))}
-          onBack={() => memberProps.onNavigate(withOrganizationScope("/organization/members", memberProps.directoryScope))} />
-        : area === "teams" ? <OrganizationTeamsPage client={memberProps.teamActions} readOnly={readOnly} search={memberProps.search} />
-        : area === "bridges" ? <OrganizationBridgePanel enabled={apiMode && administrator} readOnly={readOnly} onNavigate={memberProps.onNavigate} actions={bridgeActions} />
-        : area === "integrations" ? <div className="skill-section"><IntegrationCredentials repository={credentialRepository} apiMode={apiMode} canView={administrator && canPerform(memberProps.state.activeRoleId, "logs.admin-domains")} canEdit={!readOnly && canPerform(memberProps.state.activeRoleId, "logs.admin-domains")} disabled={false} /></div>
-        : area === "projects" ? <OrganizationProjectsPanel client={projectMembershipClient} readOnly={readOnly} search={memberProps.search} onNavigate={memberProps.onNavigate} organizationId={memberProps.directoryScope} />
-        : area === "members" ? <UserPermissionsPage {...memberProps} readOnly={readOnly} onInvite={invitationActions ? () => memberProps.onNavigate(withOrganizationScope("/organization/invitations?create=1", memberProps.directoryScope)) : undefined} /> : (
-        <section className="organization-profile" aria-label="组织档案">
-          {!administrator ? <p>显示名称由组织管理员维护。</p> : null}
-          {status === "loading" ? <SectionSkeleton label="正在加载组织档案" /> : null}
-          {status === "error" ? <SectionError message={error} onRetry={() => void loadOrganization()} /> : null}
-          {status === "ready" && organizationActions && organization ? (
-            <SettingsFormPage label="组织资料" saveLabel="保存组织名称" dirty={dirty} saving={saving} error={saveError}
-              onSave={() => void submitRename()} onDiscard={() => {
-                setDisplayName(organization.name); setSaveError(""); setFieldError(""); setSaved(false);
-              }}>
-              <SettingsFormSection title="基本信息" help="更名会更新成员看到的组织名称，组织编号保持固定。">
-                <div className="organization-profile__field">
-                  <label className="organization-profile__label" htmlFor="organization-display-name">显示名称</label>
-                  <input
-                    ref={nameInput}
-                    id="organization-display-name"
-                    className="organization-profile__control"
-                    value={displayName}
-                    maxLength={80}
-                    disabled={saving || readOnly || !administrator}
-                    aria-invalid={fieldError ? true : undefined}
-                    aria-describedby={fieldError ? "organization-display-name-error" : undefined}
-                    onChange={(event) => {
-                      setDisplayName(event.target.value);
-                      setSaveError("");
-                      setFieldError("");
-                      setSaved(false);
-                    }}
-                    required
-                  />
-                  {fieldError ? (
-                    <p id="organization-display-name-error" className="organization-profile__error" role="alert">
-                      {fieldError}
-                    </p>
-                  ) : null}
-                </div>
-                <dl className="organization-profile__meta">
-                  <div>
-                    <dt className="organization-profile__label">组织编号</dt>
-                    <dd><code className="organization-profile__id">{organization.id}</code></dd>
-                  </div>
-                  <div>
-                    <dt className="organization-profile__label">创建时间</dt>
-                    <dd>
-                      <time
-                        className="organization-profile__created-at"
-                        dateTime={organization.createdAt}
-                        title={formatAbsolute(organization.createdAt)}
-                      >
-                        {formatAbsolute(organization.createdAt)}
-                      </time>
-                    </dd>
-                  </div>
-                </dl>
-                {saved ? (
-                  <p className="organization-profile__success" role="status">组织名称已保存。</p>
-                ) : null}
-              </SettingsFormSection>
-            </SettingsFormPage>
-          ) : null}
-        </section>
-      )}
-    </div>
+    <section className="organization-profile" aria-label="组织档案">
+      {!administrator ? <p>显示名称由组织管理员维护。</p> : null}
+      {status === "loading" ? <SectionSkeleton label="正在加载组织档案" /> : null}
+      {status === "error" ? <SectionError message={error} onRetry={() => void loadOrganization()} /> : null}
+      {status === "ready" && organizationActions && organization ? (
+        <SettingsFormPage label="组织资料" saveLabel="保存组织名称" dirty={dirty} saving={saving} error={saveError}
+          onSave={() => void submitRename()} onDiscard={() => {
+            setDisplayName(organization.name); setSaveError(""); setFieldError(""); setSaved(false);
+          }}>
+          <SettingsFormSection title="基本信息" help="更名会更新成员看到的组织名称，组织编号保持固定。">
+            <div className="organization-profile__field">
+              <label className="organization-profile__label" htmlFor="organization-display-name">显示名称</label>
+              <input
+                ref={nameInput}
+                id="organization-display-name"
+                className="organization-profile__control"
+                value={displayName}
+                maxLength={80}
+                disabled={saving || readOnly || !administrator}
+                aria-invalid={fieldError ? true : undefined}
+                aria-describedby={fieldError ? "organization-display-name-error" : undefined}
+                onChange={(event) => {
+                  setDisplayName(event.target.value);
+                  setSaveError("");
+                  setFieldError("");
+                  setSaved(false);
+                }}
+                required
+              />
+              {fieldError ? (
+                <p id="organization-display-name-error" className="organization-profile__error" role="alert">
+                  {fieldError}
+                </p>
+              ) : null}
+            </div>
+            <dl className="organization-profile__meta">
+              <div>
+                <dt className="organization-profile__label">组织编号</dt>
+                <dd><code className="organization-profile__id">{organization.id}</code></dd>
+              </div>
+              <div>
+                <dt className="organization-profile__label">创建时间</dt>
+                <dd>
+                  <time
+                    className="organization-profile__created-at"
+                    dateTime={organization.createdAt}
+                    title={formatAbsolute(organization.createdAt)}
+                  >
+                    {formatAbsolute(organization.createdAt)}
+                  </time>
+                </dd>
+              </div>
+            </dl>
+            {saved ? (
+              <p className="organization-profile__success" role="status">组织名称已保存。</p>
+            ) : null}
+          </SettingsFormSection>
+        </SettingsFormPage>
+      ) : null}
+    </section>
   );
 }

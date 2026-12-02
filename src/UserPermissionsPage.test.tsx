@@ -121,10 +121,24 @@ describe("UserPermissionsPage", () => {
     const dispatch = vi.fn();
     const actions: UserGovernanceActions = { listUsers: vi.fn(async () => [member]), createUser: vi.fn(), updateOrganizationRoles: vi.fn(), setUserActive: vi.fn(), deleteUser: vi.fn() };
     render(<UserPermissionsPage state={state} dispatch={dispatch} onNavigate={vi.fn()} search="" userGovernanceActions={actions} directoryScope="target-organization" />);
-    const table = await screen.findByRole("table", { name: "平台用户" });
+    const table = await screen.findByRole("table", { name: "组织成员" });
     expect(await within(table).findByText("Target-only member")).toBeInTheDocument();
     expect(within(table).queryByText(state.users.find((user) => user.id === state.currentUserId)!.name)).not.toBeInTheDocument();
     expect(dispatch).not.toHaveBeenCalledWith(expect.objectContaining({ type: "HYDRATE_USERS" }));
+  });
+  it.each([false, true])("uses the server's import capability (%s) for a local login provider", async (localUserImportEnabled) => {
+    const state = { ...createPrototypeState(), activeRoleId: "admin" as const };
+    const actions: UserGovernanceActions = {
+      listUsers: vi.fn(async () => state.users), createUser: vi.fn(), updateOrganizationRoles: vi.fn(),
+      setUserActive: vi.fn(), deleteUser: vi.fn(), previewUserImport: vi.fn(),
+      getAuthenticationConfig: vi.fn(async () => ({
+        provider: "local" as const, selfRegisterEnabled: false, hasLocalAdmin: true,
+        evaluationOrganizationName: null, localUserImportEnabled
+      }))
+    };
+    render(<UserPermissionsPage state={state} dispatch={vi.fn()} onNavigate={vi.fn()} search="" userGovernanceActions={actions} directoryScope="target-organization" />);
+    await screen.findByRole("table", { name: "组织成员" });
+    expect(Boolean(screen.queryByRole("button", { name: /^批量导入$/ }))).toBe(localUserImportEnabled);
   });
   it("enables own role editing while the server protects the last effective administrator", async () => {
     const base = createPrototypeState();
@@ -195,9 +209,10 @@ describe("UserPermissionsPage", () => {
     await userEvent.click(within(confirm).getByRole("button", { name: "确认调整" }));
     expect(actions.updateOrganizationRoles).toHaveBeenCalledWith("u-liu-min", { roles: [], expectedRoles: ["software-user"] });
     await waitFor(() => expect(within(dialog).getByRole("status")).toHaveTextContent("组织角色已保存"));
+    expect(within(dialog).queryByText(/已授予：未授予组织级角色/)).not.toBeInTheDocument();
     expect(within(within(dialog).getByRole("group", { name: "组织角色选择" })).getAllByRole<HTMLInputElement>("checkbox").every((box) => !box.checked)).toBe(true);
     await userEvent.click(within(dialog).getByRole("tab", { name: "项目职责" }));
-    expect(within(dialog).getByRole("region", { name: "项目职责" })).toHaveTextContent("硬件MDE");
+    expect(within(dialog).getByRole("tabpanel", { name: "项目职责" })).toHaveTextContent("硬件审核");
   });
 
   it("shows current roles on a stale update and requires an explicit reload before retry", async () => {
@@ -445,7 +460,7 @@ describe("UserPermissionsPage", () => {
     expect(document.querySelector(".user-permissions-page")).toBeInTheDocument();
     expect(document.querySelector(".user-permissions-toolbar")).toContainElement(screen.getByRole("button", { name: "添加成员" }));
     expect(document.querySelector(".user-permissions-grid")).toBeInTheDocument();
-    expect(screen.getByRole("table", { name: "平台用户" })).toBeInTheDocument();
+    expect(screen.getByRole("table", { name: "组织成员" })).toBeInTheDocument();
   });
 
   it("keeps search and result counts in the toolbar without duplicate role or status selectors", () => {
@@ -478,7 +493,7 @@ describe("UserPermissionsPage", () => {
     expect(page).toHaveTextContent("添加成员");
     expect(page).toHaveTextContent("搜索");
     expect(page).toHaveTextContent("成员列表");
-    expect(screen.getByRole("table", { name: "平台用户" })).toBeInTheDocument();
+    expect(screen.getByRole("table", { name: "组织成员" })).toBeInTheDocument();
     expect(page).toHaveTextContent("硬件开发");
     expect(page).toHaveTextContent("软件开发");
     expect(page).toHaveTextContent("硬件MDE");
@@ -1151,7 +1166,7 @@ describe("UserPermissionsPage", () => {
     expect(approvals).toHaveAttribute("aria-controls", screen.getByRole("tabpanel", { name: /注册申请/ }).id);
     expect(screen.getByRole("tabpanel", { name: /注册申请/ })).toBeInTheDocument();
     expect(screen.queryByRole("search", { name: "用户筛选" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("table", { name: "平台用户" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("table", { name: "组织成员" })).not.toBeInTheDocument();
   });
 
   it("renders compact role labels in the table and moves the selector into member details", async () => {
@@ -1184,7 +1199,7 @@ describe("UserPermissionsPage", () => {
   it("keeps only role and status header filters and sorts recent activity", async () => {
     renderPage();
 
-    const table = screen.getByRole("table", { name: "平台用户" });
+    const table = screen.getByRole("table", { name: "组织成员" });
     const checks: Array<[string, string, string]> = [
       ["组织角色", "筛选组织角色", "管理员"],
       ["状态", "筛选状态", "启用"]
@@ -1215,7 +1230,7 @@ describe("UserPermissionsPage", () => {
   it("sorts accounts from the shared table shell and exposes aria-sort", async () => {
     renderPage();
 
-    const table = screen.getByRole("table", { name: "平台用户" });
+    const table = screen.getByRole("table", { name: "组织成员" });
     const userHeader = within(table).getByRole("columnheader", { name: /用户/ });
     expect(userHeader).toHaveAttribute("aria-sort", "ascending");
 
@@ -1231,7 +1246,7 @@ describe("UserPermissionsPage", () => {
 
     await userEvent.type(screen.getByRole("searchbox", { name: "搜索用户" }), "不存在的账号名");
 
-    const table = screen.getByRole("table", { name: "平台用户" });
+    const table = screen.getByRole("table", { name: "组织成员" });
     expect(within(table).getByText("没有符合筛选条件的用户，请调整搜索或筛选条件。")).toBeInTheDocument();
     expect(within(table).queryByText("Xu Yun")).not.toBeInTheDocument();
   });

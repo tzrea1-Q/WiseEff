@@ -11,13 +11,16 @@ import { createIntegrationCredentialClient } from "@/infrastructure/http/logClie
 import { createAccountTransferClient } from "@/infrastructure/http/accountTransferClient";
 
 /** A URL target owns its clients and view state. No session-wide organization switch. */
-export function OrganizationWorkspace({ workspaceClient, onAuthorityLost, ...props }: OrganizationPageProps & { workspaceClient?: OrganizationWorkspaceClient; onAuthorityLost?: (context: AuthContextDto) => void }) {
-  const requestedId = new URLSearchParams(props.search).get("organizationId") ?? undefined;
-  if (!workspaceClient) return requestedId === undefined ? <OrganizationPage {...props} /> : <SectionEmpty message="当前组织管理连接不支持切换组织。" actionLabel="返回所属组织" onAction={() => props.onNavigate("/organization")} />;
-  return <ResolvedOrganizationWorkspace key={requestedId ?? "home"} {...props} requestedId={requestedId} workspaceClient={workspaceClient} onAuthorityLost={onAuthorityLost} />;
+export function OrganizationWorkspace({ workspaceClient, homeOrganizationId, onAuthorityLost, ...props }: OrganizationPageProps & { workspaceClient?: OrganizationWorkspaceClient; homeOrganizationId?: string; onAuthorityLost?: (context: AuthContextDto) => void }) {
+  const urlOrganizationId = new URLSearchParams(props.search).get("organizationId") ?? undefined;
+  const scopeId = urlOrganizationId === homeOrganizationId ? undefined : urlOrganizationId;
+  if (!workspaceClient) return urlOrganizationId === undefined ? <OrganizationPage {...props} /> : <SectionEmpty message="当前组织管理连接不支持切换组织。" actionLabel="返回所属组织" onAction={() => props.onNavigate("/organization")} />;
+  return <ResolvedOrganizationWorkspace key={JSON.stringify(scopeId ?? null)} {...props} requestedId={urlOrganizationId} workspaceClient={workspaceClient} onAuthorityLost={onAuthorityLost} />;
 }
 
 function ResolvedOrganizationWorkspace({ requestedId, workspaceClient, onAuthorityLost, ...props }: OrganizationPageProps & { requestedId?: string; workspaceClient: OrganizationWorkspaceClient; onAuthorityLost?: (context: AuthContextDto) => void }) {
+  // Enter using the original URL. Peer navigation can add or remove the explicit home ID.
+  const [entryOrganizationId] = useState(requestedId);
   const [scope, setScope] = useState<Awaited<ReturnType<typeof workspaceClient.enterOperatingContext>> | null>(null);
   const [error, setError] = useState(""), [attempt, setAttempt] = useState(0);
   const [projects, setProjects] = useState<Array<{ id: string; name: string }> | null>(null), [projectError, setProjectError] = useState("");
@@ -37,7 +40,7 @@ function ResolvedOrganizationWorkspace({ requestedId, workspaceClient, onAuthori
   useEffect(() => {
     let cancelled = false;
     setError("");
-    void workspaceClient.enterOperatingContext(requestedId).then((next) => {
+    void workspaceClient.enterOperatingContext(entryOrganizationId).then((next) => {
       if (cancelled) return;
       if (!next.actor.permissions.includes("users:manage") || !next.actor.roles.some(role => role.projectId === null && (role.roleId === "admin" || role.roleId === "platform-admin"))) {
         setScope(null); setError("当前账号无法访问此页面。"); onAuthorityLost?.(next.actor); return;
@@ -46,7 +49,7 @@ function ResolvedOrganizationWorkspace({ requestedId, workspaceClient, onAuthori
     })
       .catch((failure: unknown) => { if (!cancelled) setError(presentError(failure, "无法进入该组织，请返回组织目录重试。")); });
     return () => { cancelled = true; };
-  }, [workspaceClient, requestedId, attempt, onAuthorityLost]);
+  }, [workspaceClient, entryOrganizationId, attempt, onAuthorityLost]);
   useEffect(() => {
     if (props.area !== "members" || !client || !administrator) return;
     let cancelled = false;
@@ -66,13 +69,14 @@ function ResolvedOrganizationWorkspace({ requestedId, workspaceClient, onAuthori
         {foreign ? <Button variant="outline" onClick={() => props.onNavigate("/organization")}>返回所属组织</Button> : null}</div> : null}
     </section>
     {scope.organization.status === "suspended" ? <p role="status">组织已停用，业务数据仅可查看。{platform ? "可继续办理交接，或返回组织目录恢复组织。" : "请联系平台管理员恢复组织。"}</p> : null}
-    {administrator && props.area === "members" && projectError ? <SectionError message={projectError} onRetry={() => setAttempt((value) => value + 1)} />
-        : administrator && props.area === "members" && !projects ? <SectionSkeleton label="正在加载组织成员工作区" />
-          : <OrganizationPage key={`${scope.organization.id}:${props.area ?? "overview"}`} {...props} apiMode readOnly={scope.organization.status === "suspended" || !administrator} directoryScope={scope.organization.id}
+    <OrganizationPage key={scope.organization.id} {...props} apiMode readOnly={scope.organization.status === "suspended" || !administrator} directoryScope={scope.organization.id}
+            allowHandoverMaintenance={platform && scope.actor.user.isActive && scope.actor.user.organizationId === scope.actor.organization.id && scope.actor.permissions.includes("platform:access")}
+            membersState={administrator && (projectError ? <SectionError message={projectError} onRetry={() => setAttempt((value) => value + 1)} />
+              : !projects ? <SectionSkeleton label="正在加载组织成员工作区" /> : null)}
             userGovernanceActions={client} teamActions={client} accountTransferClient={accountTransferClient} invitationActions={client} organizationActions={client} reviewRolesClient={client} projectCandidates={projects ?? []} bridgeActions={bridgeActions} credentialRepository={credentialRepository} projectMembershipClient={client}
             onOrganizationUpdated={async (organization) => {
               setScope((current) => current ? { ...current, organization: { ...current.organization, id: organization.id, name: organization.name } } : current);
               if (organization.id === scope.actor.organization.id) await props.onOrganizationUpdated?.(organization);
-            }} />}
+            }} />
   </div>;
 }
