@@ -51,8 +51,9 @@ it("serializes only CREATE DATABASE, allowing the next ready clone during anothe
   const copyStarted = new Promise<void>((resolve) => { copied = resolve; });
   const callbackBlocked = new Promise<void>((resolve) => { releaseCallback = resolve; });
   const callbackStarted = new Promise<void>((resolve) => { entered = resolve; });
+  const createCalls = () => postgres.query.mock.calls.filter(([text]) => text.startsWith("create database "));
   postgres.query.mockImplementation(async (text: string) => {
-    if (text.startsWith("create database ") && text.includes("_efirst_")) {
+    if (text.startsWith("create database ") && createCalls().length === 1) {
       copied();
       await copyBlocked;
     }
@@ -69,7 +70,7 @@ it("serializes only CREATE DATABASE, allowing the next ready clone during anothe
       expect(postgres.locks.has(4_201_659)).toBe(true);
     });
     await vi.waitFor(() => expect(postgres.locks.get(4_201_660)).toHaveLength(1));
-    expect(postgres.query.mock.calls.some(([text]) => text.startsWith("create database ") && text.includes("_esecond_"))).toBe(false);
+    expect(createCalls()).toHaveLength(1);
     releaseCopy();
     await callbackStarted;
     await second;
@@ -80,7 +81,7 @@ it("serializes only CREATE DATABASE, allowing the next ready clone during anothe
   }
   expect(postgres.query).toHaveBeenCalledWith("select set_config('lock_timeout', $1, false)", ["120000ms"]);
   expect(postgres.query).toHaveBeenCalledWith("reset lock_timeout", []);
-  expect(postgres.query.mock.calls.filter(([text]) => text.startsWith("create database "))).toHaveLength(2);
+  expect(createCalls()).toHaveLength(2);
 });
 
 it("retains the bounded lock wait and resets lock_timeout when clone acquisition fails", async () => {

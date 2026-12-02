@@ -231,7 +231,8 @@ export async function applyConfigSetImport(db: Database, storage: ObjectStore, a
     if (plan.manifest.entryFile) {
       const revision = await ingestConfigRevisionInTransaction(tx, { organizationId, projectId, configSetId: operationId,
         entryFile: plan.manifest.entryFile, includeSearchPaths: plan.manifest.includeSearchPaths, overlayOrder: plan.manifest.overlayOrder,
-        defines: plan.effective.defines, declaredBuildInputs: plan.declared, preprocessing: plan.manifest.preprocessing, members }, auth, { createdByUserId: auth.user.id, domain: attribution });
+        defines: plan.effective.defines, declaredBuildInputs: plan.declared, preprocessing: plan.manifest.preprocessing, members },
+        auth, { createdByUserId: auth.user.id, domain: attribution }, { preparedSources: plan.resolved?.preprocessing });
       if (revision.status !== "resolved") conflict("导入配置未能完整构建；所有变更已回滚。");
       revisionId = revision.id;
       if (plan.catalog) {

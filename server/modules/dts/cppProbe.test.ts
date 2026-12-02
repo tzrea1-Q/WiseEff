@@ -81,7 +81,8 @@ it.each([
   { platform: "linux", compilerExit: 137, cleanupExit: 0, error: "preprocess-limit" },
   { platform: "darwin", compilerExit: 0, cleanupExit: 1, error: "preprocess-failed" },
   { platform: "darwin", compilerExit: 137, cleanupExit: 1, error: "preprocess-limit" },
-])("runs and cleans up CPP on $platform (compiler $compilerExit, cleanup $cleanupExit)", async ({ platform, compilerExit, cleanupExit, error, checkRecovery }) => {
+  { platform: "darwin", compilerExit: 0, cleanupExit: 0, launchExit: 125, error: "preprocess-failed" },
+])("runs and cleans up CPP on $platform (compiler $compilerExit, cleanup $cleanupExit, expected $error)", async ({ platform, compilerExit, cleanupExit, error, checkRecovery, launchExit = 0 }) => {
   const platformDescriptor = Object.getOwnPropertyDescriptor(process, "platform")!;
   const originalPath = process.env.PATH;
   const dir = mkdtempSync(join(tmpdir(), "dts-cleanup-"));
@@ -97,7 +98,7 @@ case "$1" in
   image) echo linux/amd64 ;;
   info) echo "true true true" ;;
   ps)
-    ${checkRecovery ? `[ "$5" = status=exited ] || exit 1
+    ${checkRecovery ? `[ "$5" = status=exited ] && [ "$9" = status=created ] || exit 1
     scope=${"$"}{7#label=wiseeff.dts.cpp.macos-cleanup-scope=}
     printf '%s\\t%s\\t%s\\t%s\\t%s\\n' '${orphanId}' '${orphanName}' '${image}' '${previous?.pid}' "$scope"
     printf '%s\\t%s\\t%s\\t%s\\t%s\\n' '${"b".repeat(64)}' '${orphanName}' '${image}' '${process.pid}' "$scope"
@@ -105,8 +106,12 @@ case "$1" in
     printf '%s\\t%s\\t%s\\t%s\\t%s\\n' '${"d".repeat(64)}' '${orphanName}' '${image}' '${previous?.pid}' 'different-scope'
     printf '%s\\t%s\\t%s\\t%s\\t%s\\n' '${"e".repeat(64)}' 'other-container' '${image}' '${previous?.pid}' "$scope"` : ":"}
     ;;
-  run)
+  run|exec)
     printf '%s\\n' "$*" >> '${callsFile}'
+    if [ "$1" = run ] && [ "$2" = -d ]; then
+      if [ ${launchExit} -ne 0 ]; then echo "startup diagnostic" >&2; fi
+      exit ${launchExit}
+    fi
     printf '%s\\n' '# 2 "board.dts"' '/ {};'
     if [ ${compilerExit} -ne 0 ]; then echo "original compiler diagnostic" >&2; fi
     exit ${compilerExit}
@@ -126,6 +131,7 @@ esac
     if (error) await expect(result).rejects.toMatchObject({ code: error });
     else await expect(result).resolves.toMatchObject({ receipt: { schemaVersion: "dts-cpp/v1" } });
     if (compilerExit) await expect(result).rejects.toThrow("original compiler diagnostic");
+    if (launchExit) await expect(result).rejects.toThrow("startup diagnostic");
     if (cleanupExit) await expect(result).rejects.toThrow("临时预处理容器清理失败");
 
     const calls = readFileSync(callsFile, "utf8").trim().split("\n");
@@ -133,17 +139,77 @@ esac
     expect(runs).toHaveLength(error ? 1 : 2);
     const names = runs.map(args => {
       expect(args.includes("--rm")).toBe(platform === "linux");
+      expect(args.includes("-d")).toBe(platform === "darwin");
+      expect(args).toEqual(expect.arrayContaining(["--network=none", "--read-only", "--pids-limit=8", "--memory=512m", "--memory-swap=512m", image]));
+      if (platform === "darwin") expect(args.slice(-3)).toEqual(["--entrypoint=/bin/sleep", image, "10"]);
+      else expect(args[args.indexOf(image) - 1]).toBe("--entrypoint=/usr/bin/timeout");
       const name = args[args.indexOf("--name") + 1];
       expect(name).toMatch(/^wiseeff-cpp-/u);
       return name;
     });
     expect(new Set(names).size).toBe(runs.length);
+    const execs = calls.filter(call => call.startsWith("exec ")).map(call => call.split(" "));
+    expect(execs).toHaveLength(platform === "darwin" && !launchExit ? names.length : 0);
+    const compilers = platform === "darwin" ? execs.map((args, index) => {
+      expect(args.slice(0, 3)).toEqual(["exec", names[index], "/usr/bin/timeout"]);
+      return args.slice(3);
+    }) : runs.map(args => args.slice(args.indexOf(image) + 1));
+    for (const [index, args] of compilers.entries()) {
+      expect(args.slice(0, 4)).toEqual(["--signal=KILL", "5s", "/usr/local/bin/gcc", "-E"]);
+      expect(args.at(-1)).toBe("./board.dts");
+      expect(args.includes("-fdirectives-only")).toBe(index === 0);
+    }
     expect(calls.filter(call => call.startsWith("rm "))).toEqual([
       ...(checkRecovery ? [`rm ${orphanId}`] : []),
       ...(platform === "darwin" || compilerExit !== 0 ? names.map(name => `rm --force ${name}`) : []),
     ]);
   } finally {
     Object.defineProperty(process, "platform", platformDescriptor);
+    process.env.PATH = originalPath;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it("shares the macOS startup and compiler client deadline", async () => {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  const dir = mkdtempSync(join(tmpdir(), "dts-cpp-deadline-"));
+  const started = join(dir, "started"), release = join(dir, "release"), executing = join(dir, "executing"), cleaned = join(dir, "cleaned");
+  const originalPath = process.env.PATH;
+  const waitForFile = async (file: string) => {
+    const deadline = performance.now() + 3000;
+    while (!existsSync(file) && performance.now() < deadline) await new Promise(resolve => setImmediate(resolve));
+    expect(existsSync(file)).toBe(true);
+  };
+  try {
+    writeFileSync(join(dir, "docker"), `#!/bin/sh
+case "$1" in
+  image) echo linux/amd64 ;;
+  info) echo "true true true" ;;
+  run) /usr/bin/touch '${started}'; while [ ! -f '${release}' ]; do /bin/sleep .01; done ;;
+  exec) /usr/bin/touch '${executing}'; exec /bin/sleep 120 ;;
+  rm) /usr/bin/touch '${cleaned}' ;;
+esac
+`, { mode: 0o755 });
+    Object.defineProperty(process, "platform", { value: "darwin" });
+    process.env.PATH = dir;
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    const result = prepareDtsSources({
+      entryFile: "board.dts", overlayOrder: [], includeSearchPaths: [],
+      files: new Map([["board.dts", { fileVersionId: "board-v1", content: "#define UNUSED 1\n/ {};\n" }]]),
+    });
+    const rejected = expect(result).rejects.toMatchObject({ code: "preprocess-limit" });
+    await waitForFile(started);
+    await vi.advanceTimersByTimeAsync(8000);
+    writeFileSync(release, "");
+    await waitForFile(executing);
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(existsSync(cleaned)).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await rejected;
+    expect(existsSync(cleaned)).toBe(true);
+  } finally {
+    vi.useRealTimers();
+    Object.defineProperty(process, "platform", platform);
     process.env.PATH = originalPath;
     rmSync(dir, { recursive: true, force: true });
   }

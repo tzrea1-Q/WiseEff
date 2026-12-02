@@ -80,8 +80,9 @@ function dockerEnvironment(): NodeJS.ProcessEnv {
 }
 
 function boundedDocker(args: string[], timeoutMs: number, maxBytes: number): Promise<{
-  stdout: string; stderr: string; status: number | null; error?: Error; limited: boolean; limitReason: "timeout" | "output-limit" | null;
+  stdout: string; stderr: string; status: number | null; error?: Error; limited: boolean; limitReason: "timeout" | "output-limit" | null; bytes: number;
 }> {
+  if (timeoutMs <= 0) return Promise.resolve({ stdout: "", stderr: "", status: null, limited: true, limitReason: "timeout", bytes: 0 });
   return new Promise(resolve => {
     const child = spawn("docker", args, { env: dockerEnvironment(), stdio: ["ignore", "pipe", "pipe"] });
     const stdout: Buffer[] = [], stderr: Buffer[] = [];
@@ -89,7 +90,7 @@ function boundedDocker(args: string[], timeoutMs: number, maxBytes: number): Pro
     const timer = setTimeout(() => { limited = true; limitReason = "timeout"; child.kill("SIGKILL"); }, timeoutMs);
     const finish = (status: number | null, error?: Error) => {
       if (settled) return; settled = true; clearTimeout(timer);
-      resolve({ stdout: Buffer.concat(stdout).toString("utf8"), stderr: Buffer.concat(stderr).toString("utf8"), status, error, limited, limitReason });
+      resolve({ stdout: Buffer.concat(stdout).toString("utf8"), stderr: Buffer.concat(stderr).toString("utf8"), status, error, limited, limitReason, bytes: size });
     };
     const consume = (target: Buffer[], chunk: Buffer) => {
       if (settled || limited) return;
@@ -248,9 +249,10 @@ async function recoverMacCppContainers(image: string) {
   nextMacRecovery = now + 30_000;
   const scope = macCppScope();
   const listed = await boundedDocker(["ps", "--all", "--no-trunc", "--filter", "status=exited",
-    "--filter", `label=${MAC_CPP_SCOPE_LABEL}=${scope}`, "--format", `{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Label "${CPP_OWNER_LABEL}"}}\t{{.Label "${MAC_CPP_SCOPE_LABEL}"}}`], 1000, 8192);
+    "--filter", `label=${MAC_CPP_SCOPE_LABEL}=${scope}`, "--filter", "status=created",
+    "--format", `{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Label "${CPP_OWNER_LABEL}"}}\t{{.Label "${MAC_CPP_SCOPE_LABEL}"}}`], 1000, 8192);
   if (listed.status !== 0 || listed.limited) return;
-  const ownedExited = listed.stdout.split("\n").flatMap(row => {
+  const ownedStopped = listed.stdout.split("\n").flatMap(row => {
     const [id, name, candidateImage, owner, candidateScope] = row.split("\t");
     if (!id || !/^[a-f0-9]{64}$/u.test(id) || !/^wiseeff-cpp-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(name ?? "")
       || candidateImage !== image || candidateScope !== scope || !owner || !/^[1-9][0-9]*$/u.test(owner)) return [];
@@ -259,25 +261,37 @@ async function recoverMacCppContainers(image: string) {
     return [];
   });
   // Use immutable IDs without force, so a container restarted after listing is left alone.
-  if (ownedExited.length) await boundedDocker(["rm", ...ownedExited], 2000, 8192);
+  if (ownedStopped.length) await boundedDocker(["rm", ...ownedStopped], 2000, 8192);
 }
 
 /** Run only the pinned Linux image with a read-only, operation-owned manifest mount. */
 async function runCpp(root: string, entry: string, roots: string[], defines: Record<string, string>, directivesOnly: boolean, deadline: number): Promise<string> {
-  const remaining = deadline - Date.now();
-  if (remaining <= 0) throw new DtsPreprocessingError("preprocess-limit", "完整工程预处理超过 30 秒上限。", entry);
+  const started = Date.now();
+  if (deadline <= started) throw new DtsPreprocessingError("preprocess-limit", "完整工程预处理超过 30 秒上限。", entry);
+  const clientDeadline = Math.min(deadline, started + 10_000);
   const pin = pinnedDtsPreprocessor(), name = `wiseeff-cpp-${randomUUID()}`;
-  // Docker Desktop on macOS can stall attachment while waiting for auto-removal.
+  // Docker Desktop can stall starting an attached container; attach only to the compiler exec.
   const explicitCleanup = process.platform === "darwin";
-  const result = await boundedDocker(["run", ...(explicitCleanup ? ["--label", `${MAC_CPP_SCOPE_LABEL}=${macCppScope()}`] : ["--rm"]),
-    "--pull=never", "--name", name, "--label", `${CPP_OWNER_LABEL}=${process.pid}`, "--platform", pin.platform,
+  const containerArgs = ["--pull=never", "--name", name, "--label", `${CPP_OWNER_LABEL}=${process.pid}`, "--platform", pin.platform,
     "--network=none", "--read-only", "--log-driver=none", "--cap-drop=ALL", "--security-opt=no-new-privileges", "--pids-limit=8", "--memory=512m", "--memory-swap=512m",
     `--user=${process.getuid?.() || 65534}:${process.getgid?.() || 65534}`, "--ulimit=cpu=5:5", "--ulimit=fsize=33554432:33554432", "--workdir=/source", "--env=LC_ALL=C", "--env=LANG=C",
-    "--mount", `type=bind,source=${root},target=/source,readonly`, "--entrypoint=/usr/bin/timeout", pin.image,
-    "--signal=KILL", "5s", "/usr/local/bin/gcc", "-E", "-x", "c", "-std=c17", "-nostdinc", "-undef", "-Werror", "-D__DTS__=1", "-finput-charset=UTF-8", "-fexec-charset=UTF-8",
+    "--mount", `type=bind,source=${root},target=/source,readonly`];
+  const compile = ["--signal=KILL", "5s", "/usr/local/bin/gcc", "-E", "-x", "c", "-std=c17", "-nostdinc", "-undef", "-Werror", "-D__DTS__=1", "-finput-charset=UTF-8", "-fexec-charset=UTF-8",
     ...Object.entries(defines).flatMap(([name, value]) => ["-D", `${name}=${value}`]),
     "-fmax-include-depth=16", "-ftrack-macro-expansion=0", ...roots.flatMap(path => ["-I", path]), "-I", ".",
-    ...(directivesOnly ? ["-fdirectives-only"] : []), `./${entry}`], Math.min(10_000, remaining), MAX_OUTPUT);
+    ...(directivesOnly ? ["-fdirectives-only"] : []), `./${entry}`];
+  let result;
+  if (explicitCleanup) {
+    const launch = await boundedDocker(["run", "-d", "--label", `${MAC_CPP_SCOPE_LABEL}=${macCppScope()}`, ...containerArgs,
+      "--entrypoint=/bin/sleep", pin.image, "10"], clientDeadline - Date.now(), MAX_OUTPUT);
+    result = launch;
+    if (!launch.error && !launch.limited && launch.status === 0) {
+      result = await boundedDocker(["exec", name, "/usr/bin/timeout", ...compile], clientDeadline - Date.now(), MAX_OUTPUT - launch.bytes);
+      result.stderr = launch.stderr + result.stderr;
+    }
+  } else {
+    result = await boundedDocker(["run", "--rm", ...containerArgs, "--entrypoint=/usr/bin/timeout", pin.image, ...compile], clientDeadline - Date.now(), MAX_OUTPUT);
+  }
   const failed = result.error || result.limited || result.status !== 0;
   let cleanupDiagnostic = "";
   if (explicitCleanup || failed) {
