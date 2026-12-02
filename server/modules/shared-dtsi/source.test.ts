@@ -108,10 +108,20 @@ it("allows separate entries to include the same labelled source once each", asyn
   expect(manifest.externalReferences).toEqual(["external"]);
 });
 
-it.each([
-  "/ { bus: bus {}; bus: bus {}; };",
-  "&first { dev: device {}; }; &second { dev: device {}; };",
-])("keeps conflicting labels invalid in %s", async content => {
+it.each(["/include/", "#include"])("reopens a labelled sibling at the same absolute path through %s", async directive => {
+  const content = '/ { amba { i2c6: i2c@FFD6A000 {}; i2c6: i2c@FFD6A000 {}; }; };';
+  const draft = draftWithFiles({
+    "overlay.dts": `${directive} "huawei_usbpd.dtsi"\n&i2c6 { status = "okay"; };`,
+    "huawei_usbpd.dtsi": content,
+  });
+  const result = await sharedDtsiPublicationSource(draft);
+  expect(result.members).toMatchObject(draft.members);
+  expect(result.ambiguousLabels.size).toBe(0);
+  expect(result.manifest.externalReferences).toEqual([]);
+});
+
+it("rejects repeated labels whose parent paths cannot be resolved", async () => {
+  const content = "&first { dev: device {}; }; &second { dev: device {}; };";
   await expect(sharedDtsiPublicationSource(draftWithFiles({ "shared.dtsi": content }))).rejects.toMatchObject({
     code: "VALIDATION_FAILED", details: { diagnostics: [expect.objectContaining({ sourceName: "shared.dtsi", line: 1 })] },
   });
