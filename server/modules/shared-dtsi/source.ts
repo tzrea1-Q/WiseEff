@@ -4,6 +4,7 @@ import { lexDts, parseDtsValue, type DtsNodeCst } from "../dts";
 import { parseDtsForDiagnostics } from "../dts/parser";
 import { expandDtsIncludes, resolveIncludeTarget, SourceProofLimit } from "../dts/configSetResolver";
 import { dtsReferencePath } from "../../../src/domain/dts/reference";
+import { DtsIncbinError } from "../../../src/domain/dts/incbin";
 import { parseCanonicalCompatibleSelector } from "../parameter-catalog-contract";
 import type { SharedDtsiDraft, SharedDtsiManifest } from "../contracts/dtoSchemas/sharedDtsi";
 import { DtsPreprocessingError, inspectDtsCppIncludes, prepareDtsSources, requiresDtsPreprocessing, type PreparedDtsDocument } from "../dts/cppSources";
@@ -67,7 +68,7 @@ export async function sharedDtsiPublicationSource(draft: SharedDtsiDraft) {
         }
         graph.push({sourceName,target:target.fileName,...diagnostics.location(sourceName,token.span.start)});
         included.add(target.fileName);
-      } else if (!["/dts-v1/","/delete-node/","/delete-property/","/bits/","/omit-if-no-ref/"].includes(token.value))
+      } else if (!["/dts-v1/","/delete-node/","/delete-property/","/bits/","/omit-if-no-ref/","/incbin/"].includes(token.value))
         report(token.span.start,`当前共享发布不支持 ${token.value} 指令。`);
     }
   }
@@ -142,6 +143,7 @@ export async function sharedDtsiPublicationSource(draft: SharedDtsiDraft) {
   };
   let declarations=0,expandedBytes=0;
   const compatibleSelectors=new Set<string>();
+  const externalBinaryReferences = new Set<string>();
   const hasSharedIncludes = graph.length > included.size;
   for (const root of roots) {
     const prepared = preparedDocuments.get(root.sourceName);
@@ -215,10 +217,15 @@ export async function sharedDtsiPublicationSource(draft: SharedDtsiDraft) {
           else if(child.kind==="property") {
             try {
               const parsed=parseDtsValue(child.name,child.rawText).value;
+              if (parsed.kind === "mixed") for (const segment of parsed.segments) {
+                if (segment.kind === "incbin") externalBinaryReferences.add(segment.path);
+              }
               if(child.name==="compatible" && parsed.kind==="strings")for(const value of parsed.values)
                 if(parseCanonicalCompatibleSelector(value).ok)compatibleSelectors.add(value);
             }
-            catch {report(child.span.start,`属性 ${child.name} 的值需要补充依赖或使用当前支持的 DTS 值语法。`);}
+            catch (error) {
+              report(child.span.start,error instanceof DtsIncbinError ? error.message : `属性 ${child.name} 的值需要补充依赖或使用当前支持的 DTS 值语法。`);
+            }
           }
         }
       };
@@ -235,6 +242,7 @@ export async function sharedDtsiPublicationSource(draft: SharedDtsiDraft) {
   diagnostics.throwIfAny();
   const members=draft.members.map(member=>({...member,checksum:`sha256:${createHash("sha256").update(member.content).digest("hex")}`,sizeBytes:Buffer.byteLength(member.content)}));
   const manifest:SharedDtsiManifest={schemaVersion:"shared-dtsi/v1",...(draft.sourceEvidence ? {sourceEvidence:draft.sourceEvidence}:{}),members:members.map(({content:_,...member})=>({...member,role:/\.dtsi?$/u.test(member.sourceName)?"include":"header"})),
+    ...(externalBinaryReferences.size > 0 && {externalBinaryReferences:[...externalBinaryReferences].sort()}),
     compatibleSelectors:[...compatibleSelectors].sort(),includeGraph:graph,buildInputs:{includeSearchPaths, ...(preprocessing?.receipt.defines ? { defines: preprocessing.receipt.defines } : {}), ...(preprocessing ? { preprocessing: preprocessing.receipt } : {})},externalReferences:[...references].filter(reference=>reference.startsWith("&{")
       ?!paths.has(dtsReferencePath(reference.slice(1))!):!labelPaths.has(reference)).sort()};
   return {members,manifest,preprocessing,ambiguousLabels,digest:`sha256:${createHash("sha256").update(JSON.stringify({name:draft.name,manifest,changeDescription:draft.changeDescription})).digest("hex")}`};

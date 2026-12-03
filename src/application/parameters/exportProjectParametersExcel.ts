@@ -1,5 +1,6 @@
 import * as XLSX from "xlsx";
 import type { ProjectParameterBinding } from "@/domain/parameter-topology/types";
+import { formatDtsSourceReference } from "@/domain/parameter-topology/parseDtsValue";
 
 const PARAMETER_EXPORT_HEADERS = [
   "属性键",
@@ -42,6 +43,7 @@ function formatEffectiveValue(
   return value.segments
     .map((segment) => {
       if (segment.kind === "string") return segment.value;
+      if (segment.kind !== "cells") return formatDtsSourceReference(segment);
       return segment.cells
         .map((cell) => (cell.kind === "integer" ? cell.raw || cell.value : cell.label))
         .join(" ");

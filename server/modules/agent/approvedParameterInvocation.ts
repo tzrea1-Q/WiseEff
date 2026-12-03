@@ -119,6 +119,8 @@ function stripDtsLayout(value: ReturnType<typeof parseDtsValue>["value"]): unkno
         segments: value.segments.map((segment) =>
           segment.kind === "string"
             ? { kind: "string", value: segment.value }
+            : segment.kind === "path-reference" ? segment
+            : segment.kind === "incbin" ? { kind: segment.kind, path: segment.path, offset: segment.offset, length: segment.length }
             : {
                 kind: "cells",
                 bits: segment.bits,

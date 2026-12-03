@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { withEphemeralDanglingAnchorStub } from "../dts/danglingAnchorStub";
 import { lexDts } from "../dts/lexer";
 import { stripDtsComments } from "../dts/preprocess";
+import { nativeDtcInputs } from "./nativeDtcInputs";
 import { DtsPreprocessingError, dtsPreprocessingInputDigest, pinnedDtsPreprocessor, prepareDtsSources, type DtsPreprocessingReceipt, type PreparedDtsSources } from "../dts/cppSources";
 
 export type DtsToolchainMode = "release" | "warn" | "off";
@@ -716,7 +717,7 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
         };
       }
 
-      for (const name of [configSet.entryFile, ...configSet.overlayOrder]) {
+      for (const name of [configSet.entryFile, ...configSet.overlayOrder, ...configSet.files.keys()]) {
         if (!isSafeLogicalPath(name)) {
           return failed(
             mode,
@@ -792,7 +793,15 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
         if (prepared) artifacts.preprocessing = prepared.receipt;
         const semanticConfigSet = prepared ? { ...configSet, files: new Map([...configSet.files].map(([name, file]) =>
           [name, { content: prepared.documents.get(name)?.text ?? file.content }])) } : configSet;
-        compileConfigSet = withEphemeralOverlayFragmentWrap(withEphemeralEntryCompileStub(semanticConfigSet));
+        const inputs = nativeDtcInputs(semanticConfigSet.files, [configSet.entryFile, ...configSet.overlayOrder], configSet.includeSearchPaths ?? []);
+        if (inputs.issue) {
+          rmSync(tmpDir, { recursive: true, force: true });
+          const {line,...issue} = inputs.issue;
+          const result = failed(mode, issue.code === "path-escape" ? "path-escape" : "compile-failed", versions,
+            [{...issue,...(prepared ? {} : {line}),stage:"dtc",severity:"error"}], artifacts);
+          return mode === "warn" ? {...result, ok:true} : result;
+        }
+        compileConfigSet = withEphemeralOverlayFragmentWrap(withEphemeralEntryCompileStub({ ...semanticConfigSet, files:inputs.files }));
       } catch (error) {
         rmSync(tmpDir, { recursive: true, force: true });
         if (!(error instanceof DtsPreprocessingError)) throw error;

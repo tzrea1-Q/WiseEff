@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { isDtsReferenceTarget } from "../../../src/domain/dts/reference";
+import { formatDtsSourceReference } from "../dts/valueAst";
 import type { ContractJsonValue } from "../parameter-catalog-contract";
 
 const nonEmptyString = z.string().min(1);
@@ -11,12 +13,18 @@ const dtsCellSchema: z.ZodType<{ kind: "integer"; raw: string; value: string } |
 
 const dtsValueSegmentSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("string"), raw: z.string(), value: z.string() }),
+  z.object({ kind: z.literal("path-reference"), target: z.string().refine(isDtsReferenceTarget, "Invalid DTS node-path reference") }),
+  z.object({ kind: z.literal("incbin"), path: z.string(), raw: z.string(), offset: z.string().optional(), length: z.string().optional() }),
   z.object({
     kind: z.literal("cells"),
     bits: z.union([z.literal(8), z.literal(16), z.literal(32), z.literal(64)]),
     cells: z.array(dtsCellSchema)
   })
-]);
+]).refine(segment => {
+  if (segment.kind !== "incbin") return true;
+  try { formatDtsSourceReference(segment); return true; }
+  catch { return false; }
+}, "Invalid DTS binary reference");
 
 /** Locked domain DtsValue — never path-derived identity. */
 export const dtsValueSchema = z.discriminatedUnion("kind", [

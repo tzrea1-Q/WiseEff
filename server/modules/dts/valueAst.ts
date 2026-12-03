@@ -1,1 +1,1 @@
-export { parseDtsValue, renderDtsValue, type DtsValueParseResult } from "../../../src/domain/parameter-topology/parseDtsValue";
+export { formatDtsSourceReference, parseDtsValue, renderDtsValue, type DtsValueParseResult } from "../../../src/domain/parameter-topology/parseDtsValue";

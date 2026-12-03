@@ -1,9 +1,10 @@
 import { spawn as nodeSpawn } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { resolveDtsToolchainCommands } from "./dtsToolchain";
+import { nativeDtcInputs } from "./nativeDtcInputs";
 
 export type ValidationMode = "block" | "warn" | "off";
 
@@ -251,13 +252,18 @@ export function createSubprocessDtcValidator(deps: CreateSubprocessDtcValidatorD
         };
       }
 
+      const inputs = nativeDtcInputs(new Map(files.map(file => [file.name,file])), files.map(file => file.name));
+      if (inputs.issue) return { ok:mode === "warn", mode, compiler:"dtc", diagnostics:[{...inputs.issue,severity:"error"}] };
       const tmpDir = tmpDirFactory();
       const diagnostics: DtcDiagnostic[] = [];
       try {
+        for (const [name,file] of inputs.files) {
+          const filePath = join(tmpDir, name);
+          mkdirSync(dirname(filePath),{recursive:true});
+          writeFileSync(filePath, file.content, "utf8");
+        }
         for (const file of files) {
           const filePath = join(tmpDir, file.name);
-          writeFileSync(filePath, file.content, "utf8");
-
           const outPath = join(tmpDir, `${file.name}.dtb`);
           const args = ["-I", "dts", "-O", "dtb", "-o", outPath, ...(isOverlayFile(file) ? ["-@"] : []), filePath];
 
@@ -297,7 +303,7 @@ export function createSubprocessDtcValidator(deps: CreateSubprocessDtcValidatorD
               message: "dt-schema tool is unavailable; binding validation was skipped."
             });
           } else {
-            const schemaResult = await schemaRunner(files, { cwd: tmpDir, timeoutMs });
+            const schemaResult = await schemaRunner([...inputs.files].map(([name,file]) => ({name,content:file.content})), { cwd: tmpDir, timeoutMs });
             if (!schemaResult.available) {
               diagnostics.push({
                 file: SKIPPED_FILE_LABEL,

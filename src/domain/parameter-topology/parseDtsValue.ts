@@ -1,7 +1,8 @@
 /** Browser-safe source value parser and renderer shared with the server. */
 import type { DtsCell, DtsValue, DtsValueSegment } from "./types";
 import { stripDtsComments } from "../dts/comments";
-import { dtsReferencePath } from "../dts/reference";
+import { dtsReferencePath, isDtsReferenceTarget } from "../dts/reference";
+import { DtsIncbinError, parseDtsIncbin } from "../dts/incbin";
 
 export interface DtsValueParseResult {
   value: DtsValue;
@@ -260,7 +261,25 @@ function patchCellsGroupItem(itemRaw: string, bits: CellWidth, cells: DtsCell[])
 
 function renderSegment(segment: DtsValueSegment): string {
   if (segment.kind === "string") return segment.raw;
-  return renderCellsValue(segment.bits, [segment.cells]);
+  if (segment.kind === "cells") return renderCellsValue(segment.bits, [segment.cells]);
+  return formatDtsSourceReference(segment, true);
+}
+
+/** Native references and file slices remain symbolic until a device tree is compiled. */
+export function formatDtsSourceReference(segment: ReferenceSegment, preserveRaw = false): string {
+  if (segment.kind === "path-reference") {
+    if (!isDtsReferenceTarget(segment.target)) throw new SyntaxError("Invalid DTS node-path reference");
+    return `&${segment.target}`;
+  }
+  const original = readIncbin(segment.raw);
+  if (original.path !== segment.path || original.offset !== segment.offset || original.length !== segment.length) {
+    throw new DtsIncbinError("/incbin/ 的原始取值和文件范围不一致。");
+  }
+  if (preserveRaw) return segment.raw;
+  const path = JSON.stringify(segment.path).replace(/\\(?:u00([\da-f]{2})|.)/gu,
+    (escaped, hex: string | undefined) => hex ? `\\x${hex}` : escaped);
+  const range = segment.offset === undefined ? "" : `, ${segment.offset}, ${segment.length}`;
+  return `/incbin/(${path}${range})`;
 }
 
 function renderCellsValue(bits: CellWidth, groups: DtsCell[][]): string {
@@ -290,7 +309,8 @@ interface CellsItem {
   cells: DtsCell[];
 }
 
-type ParsedItem = StringItem | CellsItem;
+type ReferenceSegment = Extract<DtsValueSegment, { kind: "path-reference" | "incbin" }>;
+type ParsedItem = StringItem | CellsItem | { type: "reference"; segment: ReferenceSegment };
 
 /** Split a value's raw text on top-level commas, respecting `<...>` depth and `"..."` quoting. */
 function splitTopLevelItems(rawText: string): string[] {
@@ -298,6 +318,7 @@ function splitTopLevelItems(rawText: string): string[] {
   const items: string[] = [];
   let depth = 0;
   let parentheses = 0;
+  let braces = 0;
   let inString = false;
   let start = 0;
 
@@ -317,6 +338,8 @@ function splitTopLevelItems(rawText: string): string[] {
     }
     if (ch === "(") parentheses += 1;
     if (ch === ")") parentheses -= 1;
+    if (ch === "{") braces += 1;
+    if (ch === "}") braces -= 1;
     if (parentheses < 0) throw new SyntaxError("Unexpected closing DTS expression parenthesis");
     if (ch === "<" && parentheses === 0) {
       depth += 1;
@@ -328,11 +351,12 @@ function splitTopLevelItems(rawText: string): string[] {
       if (depth < 0) throw new SyntaxError("Unexpected closing DTS cell bracket");
       continue;
     }
-    if (ch === "," && depth === 0) {
+    if (ch === "," && depth === 0 && parentheses === 0 && braces === 0) {
       items.push(rawText.slice(start, i));
       start = i + 1;
     }
   }
+  if ((inString || parentheses !== 0) && semantic.slice(start).trimStart().startsWith("/incbin/")) throw new DtsIncbinError();
   if (inString) throw new SyntaxError("Unterminated DTS string");
   if (parentheses !== 0) throw new SyntaxError("Unterminated DTS expression");
   if (depth !== 0) throw new SyntaxError("Unterminated DTS cell group");
@@ -343,9 +367,23 @@ function splitTopLevelItems(rawText: string): string[] {
 const STRING_RE = /^"((?:\\.|[^"\\])*)"$/;
 const BITS_GROUP_RE = /^\/bits\/\s+(\d+)\s+<([\s\S]*)>$/;
 
+function readIncbin(raw: string): Extract<DtsValueSegment, { kind: "incbin" }> {
+  return parseDtsIncbin(raw, token => token.startsWith("(") ? evaluateIntegerExpression(token) : integerLiteral(token));
+}
+
 function parseTopLevelItem(itemRawWithWhitespace: string): ParsedItem {
   const trimmed = stripDtsComments(itemRawWithWhitespace).trim();
 
+  if (trimmed.startsWith("/incbin/")) {
+    return { type: "reference", segment: readIncbin(itemRawWithWhitespace) };
+  }
+  if (trimmed.startsWith("&")) {
+    const match = /^&(?:([A-Za-z_][A-Za-z0-9_]*)|\s*\{\s*([^{}]*?)\s*\})$/u.exec(trimmed);
+    if (!match) throw new SyntaxError("Invalid DTS node-path reference");
+    const target = match[1] ?? `{${match[2]}}`;
+    dtsReferencePath(target);
+    return { type: "reference", segment: { kind: "path-reference", target } };
+  }
   const stringMatch = STRING_RE.exec(trimmed);
   if (stringMatch) {
     return { type: "string", raw: trimmed, sourceRaw: itemRawWithWhitespace, value: stringMatch[1] };
@@ -510,7 +548,7 @@ function combineItems(items: ParsedItem[]): DtsValue {
   }
 
   const segments: DtsValueSegment[] = items.map((item) =>
-    item.type === "string"
+    item.type === "reference" ? item.segment : item.type === "string"
       ? { kind: "string", raw: item.raw, value: item.value }
       : { kind: "cells", bits: item.bits, cells: item.cells },
   );

@@ -619,6 +619,68 @@ describe("shared DTSI draft HTTP workflow (PostgreSQL API login)", () => {
       source:expect.objectContaining({sourceName:"coresight.dtsi", line:2})})]);
   });
 
+  it("publishes vendor aliases, binary references and literal node names with their original evidence", async () => {
+    const sourceName = "vendor.dtsi";
+    const content = [
+      "/ {",
+      "  aliases { i2c2 = &i2c2; i2c21 = &i2c21; serial0 = &serial0; };",
+      "  i2c2: i2c@2 {};",
+      '  mmccard: mmccard@ { compatible = "mmc-card"; broken-hpi; };',
+      '  1861 { compatible = "white"; manufacturer_id = <0x8B6>; model = "HUFS_MODEL_ANY"; rev = "HUFS_REV_ANY"; };',
+      "};",
+      '&hm_overlay{ blob = /incbin/("hm_kernel.dtb"); /* hm_kernel dtb */ };',
+      "",
+    ].join("\r\n");
+    const created = await call("", "POST", {
+      name: "Hardware aliases and storage", sourceName, content, changeDescription: "Import product fragment",
+    });
+    expect(created.status, created.bodyText).toBe(201);
+    const draft = created.body.item;
+    const base = `/${draft.resourceId}`;
+    type Preview = import("../contracts/dtoSchemas/sharedDtsi").SharedDtsiPublicationPreview;
+    type Version = import("../contracts/dtoSchemas/sharedDtsi").SharedDtsiVersion;
+    const preview = await publicationCall<{item:Preview}>(`${base}/publication-preview`, "POST", {expectedRevision:1});
+    expect(preview.status, preview.bodyText).toBe(201);
+    expect(preview.body.item.manifest).toMatchObject({
+      externalReferences: ["hm_overlay", "i2c21", "serial0"],
+      externalBinaryReferences: ["hm_kernel.dtb"],
+      includeGraph: [],
+    });
+    expect(preview.body.item.manifest.buildInputs.preprocessing).toBeUndefined();
+    expect(preview.body.item.comparison.semantic.after).toContain("serial0 = &serial0;");
+    expect(preview.body.item.comparison.semantic.after).toContain('blob = /incbin/("hm_kernel.dtb");');
+    const published = await publicationCall<{item:Version}>(`${base}/publications`, "POST", {
+      previewId:preview.body.item.id, idempotencyKey:"publish-vendor-fragment",
+    });
+    expect(published.status, published.bodyText).toBe(201);
+    const version = published.body.item;
+    expect(version.members).toEqual([expect.objectContaining({id:draft.members[0]!.id, sourceName, content})]);
+    expect(version.manifest).toEqual(preview.body.item.manifest);
+    const versionPath = `${base}/versions/${version.id}`;
+    const recognition = await publicationCall<{items:unknown[]}>(`${versionPath}/recognition`);
+    expect(recognition.status, recognition.bodyText).toBe(200);
+    expect(recognition.body.items).toHaveLength(2);
+    for (const [nodeLocator, labels, compatible, line] of [
+      ["/mmccard@", ["mmccard"], "mmc-card", 4], ["/1861", [], "white", 5],
+    ] as const) {
+      expect(recognition.body.items).toContainEqual(expect.objectContaining({
+        nodeLocator, labels, unresolved:false, compatibles:[expect.objectContaining({compatible})],
+        source:expect.objectContaining({sourceName, line, versionId:version.id, memberId:draft.members[0]!.id}),
+      }));
+    }
+
+    const nextDraft = await call(`${base}/draft`, "POST", {baseVersionId:version.id});
+    expect(nextDraft.status, nextDraft.bodyText).toBe(201);
+    const saved = await call(`${base}/draft`, "PUT", {
+      name:draft.name, sourceName, content:content.replace("hm_kernel.dtb", "next.dtb"),
+      changeDescription:"Update binary filename", expectedRevision:nextDraft.body.item.revision,
+    });
+    expect(saved.status, saved.bodyText).toBe(200);
+    const original = await publicationCall<{item:Version}>(versionPath);
+    expect(original.status, original.bodyText).toBe(200);
+    expect(original.body.item).toEqual(version);
+  });
+
   it("formats each CPP diagnostic location once while retaining the exact header line", async () => {
     const sourceName="include/dt-bindings/power.h";
     const draft=(await call("","POST",{name:"Located CPP error",changeDescription:"Repair original header",members:[

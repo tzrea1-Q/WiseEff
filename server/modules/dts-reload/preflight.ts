@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { parseDts, resolveDts, type ResolvedNode } from "../dts";
+import { nativeDtcInputs } from "../parameter-files/nativeDtcInputs";
 import {
   probeDtsToolchain,
   resolveDtsToolchainCommands,
@@ -129,9 +130,10 @@ export async function runDebugOverlayPreflight(input: PreflightInput): Promise<P
     const overlayDtboPath = join(workDir, "debug-overlay.dtbo");
     const mergedDtbPath = join(workDir, "merged.dtb");
 
-    await writeFile(baseDtsPath, input.baseSource, "utf8");
-    await writeFile(overlayDtsPath, input.overlaySource, "utf8");
-
+    const files = new Map([["base.dts",{content:input.baseSource}],["debug-overlay.dts",{content:input.overlaySource}]]);
+    const base = nativeDtcInputs(files, ["base.dts"]);
+    if (base.issue) return fail("compile-base", {stage:"compile-base",code:"base-compile-failed",message:base.issue.message});
+    for (const [name,file] of base.files) await writeFile(join(workDir,name), file.content, "utf8");
     const compileBase = await runDtsToolchainCommand(
       commands.dtc,
       // `-@` emits `/__symbols__` so overlays that carry phandle cells (e.g. gpio_int)
@@ -157,6 +159,9 @@ export async function runDebugOverlayPreflight(input: PreflightInput): Promise<P
     }
     steps.push({ step: "compile-base", outcome: "passed" });
 
+    const overlay = nativeDtcInputs(files, ["debug-overlay.dts"]);
+    if (overlay.issue) return fail("compile-overlay", {stage:"compile-overlay",code:"overlay-compile-failed",message:overlay.issue.message});
+    for (const [name,file] of overlay.files) await writeFile(join(workDir,name), file.content, "utf8");
     const compileOverlay = await runDtsToolchainCommand(
       commands.dtc,
       ["-@", "-I", "dts", "-O", "dtb", "-o", overlayDtboPath, overlayDtsPath],

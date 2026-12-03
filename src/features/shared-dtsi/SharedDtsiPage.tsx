@@ -73,6 +73,14 @@ const fixedBuildInputs = (input: SharedDtsiVersion["manifest"]["buildInputs"]) =
     {Object.keys(input.defines ?? {}).length ? <div><dt>预处理宏</dt><dd>{buildTexts({ includeSearchPaths: [], defines: input.defines ?? {} }).defines}</dd></div> : null}
   </dl></details> : null;
 
+function ExternalBinaryFiles({ files }: { files?: string[] }) {
+  if (!files?.length) return null;
+  return <details open className="shared-dtsi-binary-files">
+    <summary id="shared-dtsi-binary-files-title">外部二进制文件（/incbin/）</summary>
+    <ul aria-labelledby="shared-dtsi-binary-files-title">{files.map(file => <li key={file}><code>{file}</code></li>)}</ul>
+  </details>;
+}
+
 function SharedDtsiTitle({name,draft=false}:{name:string;draft?:boolean}) {
   const ref=useRef<HTMLSpanElement>(null),[truncated,setTruncated]=useState(false);
   useEffect(()=>{
@@ -639,6 +647,7 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
         <dl className="shared-dtsi-preview-facts"><dt>检查范围</dt><dd>已检查源码及共享资源依赖；未验证项目编译、设备树 Schema 或硬件。</dd>
           <dt>发布影响</dt><dd>本组织有查看权限的用户可读取完整源码；发布不会自动更新项目配置。</dd></dl>
       </div>
+      <ExternalBinaryFiles files={currentPreview.data.manifest.externalBinaryReferences} />
   </section>
     {fixedBuildInputs(currentPreview.data.manifest.buildInputs)}
     {currentPreview.data.manifest.dependencyClosure?.length?<details><summary>完整固定依赖（{currentPreview.data.manifest.dependencyClosure.length}）</summary>
@@ -672,6 +681,7 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
           <div><dt>发布时间</dt><dd>{formatAbsolute(published.createdAt)}</dd></div>
           <div><dt>发布者</dt><dd>{published.createdByName??published.createdByUserId}</dd></div>
           <div><dt>变更说明</dt><dd>{published.changeDescription}</dd></div></dl>
+        <ExternalBinaryFiles files={published.manifest.externalBinaryReferences} />
         {fixedBuildInputs(published.manifest.buildInputs)}
         {published.manifest.dependencyClosure?.length?<details><summary>完整固定依赖（{published.manifest.dependencyClosure.length}）</summary>
           <ul>{published.manifest.dependencyClosure.map(pin=><li key={pin.resourceId}>{pin.name} · 版本 {pin.version} · {pin.mountPath||"资源根目录"} <a

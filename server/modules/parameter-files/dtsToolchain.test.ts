@@ -24,6 +24,7 @@ import {
 import { missingReferencedLabels } from "../dts/danglingAnchorStub";
 import { resolveDtsConfigSet } from "../dts/configSetResolver";
 import { prepareDtsSources } from "../dts/cppSources";
+import { nativeDtcInputs } from "./nativeDtcInputs";
 
 type FakeChild = ChildProcess & {
   stdoutEmitter: EventEmitter;
@@ -278,6 +279,39 @@ describe("checkPinnedToolchainVersions", () => {
 });
 
 describe("createDtsToolchainRunner", () => {
+  it("stages only frozen native includes and resolves a declared search directory", () => {
+    const files = new Map([
+      ["boards/phone.dts", {content:'/dts-v1/; /include/\n  "common.dtsi"'}],
+      ["vendor/common.dtsi", {content:'/* /incbin/("unused") */ / { title = "/incbin/"; include { node {}; }; aliases { target = &{/include/node}; }; };'}],
+      ["other.dtsi", {content:'/ { blob = /incbin/("unused.dtb"); };'}],
+    ]);
+    const compile = () => nativeDtcInputs(files, ["boards/phone.dts"], ["vendor"]);
+    const result = compile();
+    expect(result.issue).toBeUndefined();
+    expect([...result.files.keys()]).toEqual(["boards/phone.dts","vendor/common.dtsi"]);
+    expect(result.files.get("boards/phone.dts")?.content).toContain('"../vendor/common.dtsi"');
+    files.set("vendor/common.dtsi",{content:'/include/ "absent.dtsi"\n/ {};' });
+    expect(compile().issue).toMatchObject({file:"vendor/common.dtsi",line:1,code:"include-missing"});
+  });
+  it("requires frozen binary inputs for reachable members and leaves unselected members out of compilation", async () => {
+    const compile = vi.fn(() => ({ code:1, stderr:"compiler ran" }));
+    const runner = createDtsToolchainRunner({probeTools:async () => pinnedProbe(), spawnFn:fakeSpawnScript(compile)});
+    const files = new Map([
+      ["board.dts", {content:'/dts-v1/;\n/include/ "parts/hm.dtsi"\n/ {};'}],
+      ["parts/hm.dtsi", {content:'/ {\n  blob = /incbin/("hm_kernel.dtb");\n};'}],
+    ]);
+    const config = happyConfigSet({files, overlayOrder:[]});
+    for (const mode of ["release","warn"] as const) {
+      const result = await runner.validate(config, {mode});
+      expect(result).toMatchObject({ok:mode === "warn", failureCode:"compile-failed", diagnostics:[{
+        file:"parts/hm.dtsi", line:2, code:"external-binary-input", message:expect.stringContaining("hm_kernel.dtb"),
+      }]});
+    }
+    expect(compile).not.toHaveBeenCalled();
+    files.set("board.dts", {content:'/dts-v1/; /* /include/ "parts/hm.dtsi" */ / { note = "/incbin/"; };'});
+    expect((await runner.validate(config)).diagnostics).toContainEqual(expect.objectContaining({message:"compiler ran"}));
+    expect(compile).toHaveBeenCalledOnce();
+  });
   it("does not turn an unrelated absolute compiler path into a project source",async()=>{
     const runner=createDtsToolchainRunner({probeTools:async()=>pinnedProbe(),tmpDirFactory:trackingTmpDirFactory,
       spawnFn:fakeSpawnScript((_command,args)=>({code:2,stderr:`${args.at(-1)}:2.1-2: ERROR (test): same\n/Users/private/other.dts:2.1-2: ERROR (test): same\n`}))});

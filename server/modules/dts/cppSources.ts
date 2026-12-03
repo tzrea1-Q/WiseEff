@@ -8,6 +8,7 @@ import { stripDtsComments } from "./preprocess";
 import type { DtsConfigSetInput } from "./configSetResolver";
 import { DtsParseError, parseDts, parseDtsForDiagnostics } from "./parser";
 import { parseDtsValue } from "./valueAst";
+import { DtsIncbinError } from "../../../src/domain/dts/incbin";
 import type { DtsDocument, DtsNodeCst, DtsPropertyCst } from "./types";
 import { dtsDefinesSchema } from "../contracts/dtoSchemas/dtsPreprocessing";
 
@@ -525,7 +526,10 @@ async function prepareOriginalSources(input: DtsConfigSetInput, onDiagnostic?: R
             origins.set(JSON.stringify({ start: value.span.start, end: value.span.start }), origin);
             if (value.kind === "property") {
               try { value.value = parseDtsValue(value.name, value.rawText).value; }
-              catch { proofError(`属性 ${value.name} 的展开值不受支持。`, original.span.start); continue; }
+              catch (error) {
+                proofError(error instanceof DtsIncbinError ? error.message : `属性 ${value.name} 的展开值不受支持。`, original.span.start);
+                continue;
+              }
               const key = JSON.stringify([origin.sourceName, origin.start, origin.end, value.name]);
               const previous = entryProperties.get(key) ?? semanticProperties.get(key);
               if (previous && JSON.stringify(previous.value) !== JSON.stringify(value.value)) {

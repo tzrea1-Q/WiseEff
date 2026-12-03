@@ -33082,6 +33082,12 @@
                       "type": "string"
                     }
                   },
+                  "externalBinaryReferences": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
                   "compatibleSelectors": {
                     "type": "array",
                     "items": {
@@ -33559,6 +33565,12 @@
                     }
                   },
                   "externalReferences": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "externalBinaryReferences": {
                     "type": "array",
                     "items": {
                       "type": "string"
