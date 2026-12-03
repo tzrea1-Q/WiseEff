@@ -6,6 +6,7 @@ import { normalizeManifestLogicalPath, normalizePersistedManifest } from "../par
 import type { ConfigRevisionMemberRole } from "../parameter-topology/types";
 import { MAX_PARAMETER_SOURCE_BYTES } from "./jsonSource";
 import { dtsBuildInputsSchema } from "../contracts/dtoSchemas/dtsPreprocessing";
+import { dtsSourceCapacity, dtsSourceCapacityProblem } from "../../../src/domain/dts/sourceCapacity";
 
 export type ExactSourceRevisionIdentity = {
   organizationId: string; projectId: string; configSetId: string; configRevisionId: string;
@@ -22,14 +23,23 @@ type SourceVersion = Member & {
   checksum: string; sizeBytes: number; storageKey: string; versionNumber: number;
 };
 
-export const MAX_SOURCE_MEMBERS = 128;
-export const MAX_SOURCE_BYTES = 32 * 1024 * 1024;
+type RevisionCapacity = { fileCount: number; totalBytes: number };
+// Window totals cover the complete revision even when its metadata rows are bounded by LIMIT.
+const capacityColumns = `(count(*) over manifest)::float8 as "fileCount",
+  coalesce(sum(version.size_bytes) over manifest,0)::float8 as "totalBytes"`;
+const MAX_PROOF_ROWS = 100_000;
 const MAX_MANIFEST_METADATA_BYTES = 8 * 1024 * 1024;
 const REVISION_MEMBER_ROLES = new Set(["base", "overlay", "charging", "thermal", "misc", "include"]);
 const DTS_OVERLAY_ROLES = new Set(["overlay", "charging", "thermal", "misc"]);
 
 function conflict(message: string): never { throw new ApiError("CONFLICT", message, { reason: "source-proof-invalid" }); }
-function limit(): never { throw new ApiError("CONFLICT", "Exact source proof exceeds its bounded capacity.", { reason: "source-proof-limit" }); }
+function limit(message = "Exact source proof exceeds its bounded capacity."): never {
+  throw new ApiError("CONFLICT", message, { reason: "source-proof-limit" });
+}
+function assertRevisionCapacity({fileCount, totalBytes}: RevisionCapacity) {
+  const problem = dtsSourceCapacityProblem("项目配置修订", fileCount, totalBytes);
+  if (problem) limit(problem);
+}
 /** Callers must roll back their entire transaction; no reads may follow this refusal. */
 export function rethrowSourceTransactionError(error: unknown): never {
   if ((error as { code?: string; constraint?: string })?.code === "23505"
@@ -45,22 +55,45 @@ export function rethrowSourceTransactionError(error: unknown): never {
   throw error;
 }
 const ids = (values: string[]) => [...new Set(values)].sort();
-const members = async (tx: Queryable, revisionIds: string[]) => (await tx.query<Member>(
-  `select id,config_revision_id as "configRevisionId",file_id as "fileId",file_version_id as "fileVersionId",
-    source_name as "sourceName",role,sort_order as "sortOrder"
-   from dts_config_revision_members where config_revision_id=any($1::text[]) order by id limit 129`, [revisionIds],
+const members = async (tx: Queryable, revisionIds: string[]) => (await tx.query<Member & RevisionCapacity & {
+  projectId: string; organizationId: string; configSetId: string;
+}>(
+  `select member.id,member.config_revision_id as "configRevisionId",member.file_id as "fileId",member.file_version_id as "fileVersionId",
+    member.source_name as "sourceName",member.role,member.sort_order as "sortOrder",${capacityColumns},
+    revision.organization_id as "organizationId",revision.project_id as "projectId",revision.config_set_id as "configSetId"
+   from dts_config_revision_members member join dts_config_revisions revision on revision.id=member.config_revision_id
+   left join project_parameter_file_versions version on version.id=member.file_version_id and version.file_id=member.file_id
+   where member.config_revision_id=any($1::text[]) window manifest as (partition by member.config_revision_id)
+   order by member.id limit $2`,
+  [revisionIds, Math.min(dtsSourceCapacity.maxFiles * revisionIds.length, MAX_PROOF_ROWS) + 1],
 )).rows;
 
 /** Source-prefix locks only; callers acquire Binding/workflow locks afterward in the same transaction. */
 export async function lockExactSourceRevisionsForProof(tx: Queryable, inputs: readonly ExactSourceRevisionIdentity[]): Promise<void> {
   if (!inputs.length) return;
-  const revisionIds = ids(inputs.map((entry) => entry.configRevisionId));
-  const before = await members(tx, revisionIds);
-  if (before.length > 128) limit();
+  const scopeKey = (row: Pick<ExactSourceRevisionIdentity, "organizationId" | "projectId" | "configSetId">) =>
+    JSON.stringify([row.organizationId, row.projectId, row.configSetId]);
+  const revisionScopes = new Map<string, string>();
   for (const input of inputs) {
-    if (before.filter((member) => member.configRevisionId === input.configRevisionId
-      && member.fileId === input.fileId && member.fileVersionId === input.fileVersionId).length !== 1) conflict("Exact source membership is missing.");
+    const scope = scopeKey(input);
+    const previous = revisionScopes.get(input.configRevisionId);
+    if (previous !== undefined && previous !== scope) conflict("Exact source revision has inconsistent ownership.");
+    revisionScopes.set(input.configRevisionId, scope);
   }
+  const revisionIds = [...revisionScopes.keys()].sort();
+  const before = await members(tx, revisionIds);
+  if (before.length > MAX_PROOF_ROWS) limit();
+  for (const row of before) {
+    const scope = revisionScopes.get(row.configRevisionId);
+    if (scope === undefined) continue;
+    if (scopeKey(row) !== scope) conflict("Exact source revision belongs to a different configuration.");
+    assertRevisionCapacity(row);
+    revisionScopes.delete(row.configRevisionId);
+  }
+  const membershipKey = (row: Pick<Member, "configRevisionId" | "fileId" | "fileVersionId">) =>
+    JSON.stringify([row.configRevisionId, row.fileId, row.fileVersionId]);
+  const pinnedMembers = new Set(before.map(membershipKey));
+  if (inputs.some(input => !pinnedMembers.has(membershipKey(input)))) conflict("Exact source membership is missing.");
   const setIds = ids(inputs.map((entry) => entry.configSetId));
   const fileIds = ids(before.map((member) => member.fileId));
   const versionIds = ids(before.map((member) => member.fileVersionId));
@@ -116,22 +149,23 @@ export async function loadExactSourceRevisionForProof(tx: Queryable, objectStore
     conflict("Source revision manifest has malformed metadata.");
   }
   const { entryFile,includeSearchPaths,overlayOrder } = rawRevision;
-  const rows = (await tx.query<SourceVersion>(
+  const inventory = (await tx.query<SourceVersion & RevisionCapacity>(
     `select member.id,member.config_revision_id as "configRevisionId",member.file_id as "fileId",
       member.file_version_id as "fileVersionId",member.source_name as "sourceName",member.role,member.sort_order as "sortOrder",member.shared_reference as "sharedReference",
       file.organization_id as "organizationId",file.project_id as "projectId",file.config_set_id as "configSetId",file.format,
-      version.checksum,version.size_bytes::float8 as "sizeBytes",version.storage_key as "storageKey",version.version_number as "versionNumber"
+      version.checksum,version.size_bytes::float8 as "sizeBytes",version.storage_key as "storageKey",version.version_number as "versionNumber",${capacityColumns}
      from dts_config_revision_members member
      left join project_parameter_file_versions version on version.id=member.file_version_id and version.file_id=member.file_id
      left join project_parameter_files file on file.id=member.file_id
-     where member.config_revision_id=$1 order by member.sort_order,member.id limit 129`, [input.configRevisionId],
+     where member.config_revision_id=$1 window manifest as () order by member.sort_order,member.id limit $2`,
+    [input.configRevisionId, dtsSourceCapacity.maxFiles + 1],
   )).rows;
-  if (rows.length > MAX_SOURCE_MEMBERS) limit();
+  if (inventory[0]) assertRevisionCapacity(inventory[0]);
+  const rows = inventory.map(({fileCount: _count, totalBytes: _bytes, ...row}) => row);
   if (Buffer.byteLength(JSON.stringify({ revision: rawRevision,members: rows })) > MAX_MANIFEST_METADATA_BYTES) limit();
   const fileIds = new Set<string>();
   const versionIds = new Set<string>();
   const aliases = new Set<string>();
-  let totalBytes = 0;
   for (const row of rows) {
     if (row.configRevisionId !== input.configRevisionId
       || typeof row.sourceName !== "string" || !REVISION_MEMBER_ROLES.has(row.role)
@@ -150,8 +184,6 @@ export async function loadExactSourceRevisionForProof(tx: Queryable, objectStore
     fileIds.add(row.fileId);
     versionIds.add(row.fileVersionId);
     aliases.add(normalizedAlias);
-    totalBytes += row.sizeBytes;
-    if (totalBytes > MAX_SOURCE_BYTES) limit();
   }
   if (rows.filter((row) => row.fileId === input.fileId && row.fileVersionId === input.fileVersionId).length !== 1) conflict("Source version is absent from its exact manifest.");
 

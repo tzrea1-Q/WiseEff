@@ -10,6 +10,7 @@ import { composeDtsBuildInputs, loadSharedDtsiClosure, mountedSharedPath } from 
 import { assertSharedDtsiNewReferences, lockSharedDtsiReferences } from "../shared-dtsi/lifecycle";
 import { requireCanonicalUserInvocation, type CanonicalSourceSecurityContext } from "./canonicalSource";
 import { requireCurrentSourceAdministrator, sourceRevisionDigest } from "./sourceRevisionService";
+import { dtsSourceCapacityProblem } from "../../../src/domain/dts/sourceCapacity";
 
 type Target = { projectId: string; configSetId: string };
 export type InitialSharedDtsiPin = { resourceId: string; versionId: string; mountPath: string };
@@ -61,15 +62,22 @@ export async function replaceInitialSharedDtsiPins(db: Database, auth: AuthConte
     const closure = await loadSharedDtsiClosure(tx, auth, pins);
     await assertSharedDtsiNewReferences(tx, auth, closure);
     composeDtsBuildInputs({ includeSearchPaths: ["."], defines: {} }, closure);
-    const privateMembers = (await tx.query<{ name: string }>(`select file_name as name from public.project_parameter_files
-      where config_set_id=$1 and project_id=$2 and organization_id=$3`, [input.configSetId, input.projectId, organizationId])).rows;
+    const privateMembers = (await tx.query<{ name: string; sizeBytes: number }>(`select file.file_name as name,
+      coalesce(version.size_bytes,0)::float8 as "sizeBytes" from public.project_parameter_files file
+      left join public.project_parameter_file_versions version on version.id=file.current_version_id and version.file_id=file.id
+      where file.config_set_id=$1 and file.project_id=$2 and file.organization_id=$3`, [input.configSetId, input.projectId, organizationId])).rows;
     const names = new Set(privateMembers.map(file => file.name.normalize("NFC")));
+    let memberCount = privateMembers.length;
+    let totalBytes = privateMembers.reduce((sum, member) => sum + member.sizeBytes, 0);
     for (const resource of closure) for (const member of resource.item.members) {
       const name = mountedSharedPath(resource.mountPath, member.sourceName).normalize("NFC");
       if (names.has(name)) throw new ApiError("CONFLICT", `${name}：共享来源与项目文件同名，请调整挂载目录。`);
       names.add(name);
+      memberCount++;
+      totalBytes += member.sizeBytes;
     }
-    if (names.size > 128) throw new ApiError("VALIDATION_FAILED", "完整配置不能超过 128 个来源文件。");
+    const problem = dtsSourceCapacityProblem("项目配置", memberCount, totalBytes);
+    if (problem) throw new ApiError("VALIDATION_FAILED", problem);
     await tx.query(`update public.dts_config_set set initial_shared_dtsi_pins=$1::jsonb,updated_at=now()
       where id=$2 and project_id=$3 and organization_id=$4`, [JSON.stringify(pins), input.configSetId, input.projectId, organizationId]);
     await writeTrustedAuditEventInTx(asAuditTx(tx), { invocation, app: "parameters", kind: "config-set", action: "initial_shared_pins_changed",

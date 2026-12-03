@@ -66,6 +66,21 @@ describe("resolveDtsConfigSet", () => {
     expect(result.effective.nodesByLocator.size).toBe(0);
   });
 
+  it("proves independent entries whose combined text exceeds the single-entry expansion limit", () => {
+    const files = new Map<string, DtsConfigSetFile>();
+    const overlayOrder: string[] = [];
+    const padding = " ".repeat(1024 * 1024);
+    for (let index = 0; index < 33; index++) {
+      const name = `board-${index}.dts`;
+      files.set(name, { fileVersionId: name, content: `/ { device-${index} { present; }; };\n${padding}` });
+      if (index) overlayOrder.push(name);
+    }
+    const result = resolveDtsConfigSet({ entryFile: "board-0.dts", includeSearchPaths: [], overlayOrder, files, requireExactOrigins: true });
+    expect(result.diagnostics).toEqual([]);
+    expect(result.sourceFiles).toHaveLength(files.size);
+    expect(result.effective.nodesByLocator.get("/device-32")?.properties.has("present")).toBe(true);
+  });
+
   it("refuses excessive include depth before resolving an exact source proof", () => {
     const files = new Map<string, DtsConfigSetFile>();
     for (let index = 0; index < 65; index += 1) {

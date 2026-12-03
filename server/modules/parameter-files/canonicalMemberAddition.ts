@@ -11,7 +11,7 @@ import { trustedDomainAttribution } from "../auth/trustedInvocation";
 import { NormalizedConfigurationSchemaId, PropertyKey, type CatalogSnapshot } from "../catalog-kernel/interface";
 import { lexDts, resolveDtsConfigSet, resolveDtsConfigSetAsync } from "../dts";
 import { resolveIncludeTarget } from "../dts/configSetResolver";
-import { closureManifest, composeDtsBuildInputs, dependencyFirstSharedResources, loadSharedDtsiClosure, mountedSharedPath } from "../shared-dtsi/dependencies";
+import { closureManifest, composeDtsBuildInputs, dependencyFirstSharedResources, loadSharedDtsiClosure, mountedSharedPath, sharedDtsiMaxClosureResources } from "../shared-dtsi/dependencies";
 import { assertSharedDtsiNewReferences, lockSharedDtsiReferences } from "../shared-dtsi/lifecycle";
 import type { DtsBuildInputs } from "../contracts/dtoSchemas/dtsPreprocessing";
 import { DtsPreprocessingError, inspectDtsCppIncludes, type DtsPreprocessingReceipt } from "../dts/cppSources";
@@ -46,7 +46,8 @@ import { freezeSourceRevisionRequest, loadSnapshot, loadSourceRevisionCatalogSna
   sameSourceRevision, sourceRevisionDigest, type SourceRevisionTarget, type SourceRevisionNewProperty } from "./sourceRevisionService";
 import { applySourceRestoration, matchingDeletedSourceAnchors, prepareSourceRestorations, sourceRestorationNodes, type SourceRestoration } from "./sourceRestoration";
 import { ingestDtsFileVersion } from "./structuralIngest";
-import { MAX_SOURCE_BYTES, MAX_SOURCE_MEMBERS, rethrowSourceTransactionError } from "./sourceVersion";
+import { rethrowSourceTransactionError } from "./sourceVersion";
+import { dtsSourceCapacity, dtsSourceCapacityProblem } from "../../../src/domain/dts/sourceCapacity";
 import { withCanonicalSourceAttemptTransaction } from "./canonicalSourceAttemptTransaction";
 import { provePrivateSharedConversion } from "./sharedConversion";
 import { OVERLAY_ROLES, type ConfigSetRole } from "./types";
@@ -72,6 +73,10 @@ type Member = {
   role: string; sortOrder: number; checksum: string; sizeBytes: number;
 };
 type StoredMember = Member & { storageKey: string; currentVersionId: string; currentRole: string; currentOrder: number };
+function assertConfigurationCapacity(members: readonly Pick<Member, "sizeBytes">[]) {
+  const problem = dtsSourceCapacityProblem("项目配置", members.length, members.reduce((sum, member) => sum + member.sizeBytes, 0));
+  if (problem) throw new ApiError("VALIDATION_FAILED", problem);
+}
 type Cohort = Awaited<ReturnType<typeof loadSourceBindingCohortReadOnly>>[number] & {
   fileId: string; fileVersionId: string; format: "dts" | "json"; logicalNodeId: string | null;
   propertyName: string; locator: Record<string, ContractJsonValue>; rootPointer: string | null;
@@ -185,9 +190,7 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
   if (!members.length || members.length !== count || members.some((row) => row.currentVersionId !== row.fileVersionId
     || (row.role === "include" ? "misc" : row.role) !== row.currentRole || row.sortOrder !== row.currentOrder)) conflict("当前配置成员已变化，请重新核对配置来源。");
   if (!previous) {
-    if (members.length > MAX_SOURCE_MEMBERS || members.reduce((sum, member) => sum + member.sizeBytes, 0) > MAX_SOURCE_BYTES) {
-      throw new ApiError("VALIDATION_FAILED", "当前配置超过完整来源可验证的容量。");
-    }
+    assertConfigurationCapacity(members);
     if (members.some(row => normalizeManifestLogicalPath(row.sourceName) !== row.sourceName)
       || new Set(members.map(row => row.sourceName.normalize("NFC"))).size !== members.length) {
       throw new ApiError("VALIDATION_FAILED", "当前配置存在无效或重复的来源文件路径。");
@@ -259,6 +262,12 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
   const initialShared = !previous && pins.length > 0;
   const sharedResources=await loadSharedDtsiClosure(tx,auth,pins);
   await assertSharedDtsiNewReferences(tx,auth,sharedResources,currentReferences);
+  const currentPins = currentReferences.map(({resourceId, versionId, mountPath}) => ({resourceId, versionId, mountPath}));
+  const currentResources = await loadSharedDtsiClosure(tx,auth,currentPins);
+  const completeResources = recomposing ? sharedResources : [...currentResources,
+    ...sharedResources.filter(resource => !currentResources.some(existing => existing.resourceId === resource.resourceId))];
+  if (completeResources.length > sharedDtsiMaxClosureResources) throw new ApiError("VALIDATION_FAILED",
+    `项目配置共引用 ${completeResources.length} 个共享资源，超过 ${sharedDtsiMaxClosureResources} 个资源的上限。`, { reason: "shared-dependency-conflict" });
   const converting=input.sharedReference?.convertPrivate;
   if(converting && (converting.configRevisionId!==revision.id || replacing || removing || input.setAsRoot || input.json))conflict("转换来源或当前修订已变化，请重新预览。");
   const conversion=converting?await provePrivateSharedConversion(tx,storage,auth,{...converting,projectId:input.projectId,configSetId:input.configSetId},sharedResources):null;
@@ -321,14 +330,20 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
       if(normalizeManifestLogicalPath(member.sourceName)!==member.sourceName || names.has(member.sourceName.normalize("NFC")))conflict(`${member.sourceName}：共享挂载路径与配置成员重复。`);
       names.add(member.sourceName.normalize("NFC"));
     }
-    if(retainedMembers.length+sharedTargets.length>128)throw new ApiError("VALIDATION_FAILED","完整配置不能超过 128 个成员。");
-    if (initialShared && [...retainedMembers, ...sharedTargets].reduce((total, member) => total + member.sizeBytes, 0) > MAX_SOURCE_BYTES) {
-      throw new ApiError("VALIDATION_FAILED", "当前配置超过完整来源可验证的容量。");
-    }
     if(additionSortOrder+sharedTargets.length-1>100000)throw new ApiError("VALIDATION_FAILED","完整依赖的成员列表顺序超过 100000，请先整理成员顺序。");
   }
   if (target.format === "json" && input.role === "overlay") throw new ApiError("VALIDATION_FAILED", "JSON 文件不能作为 DTS 覆盖层。");
   if (target.format !== "json" && input.json) throw new ApiError("VALIDATION_FAILED", "只有 JSON 文件可指定配置规范及字段映射。");
+  let afterMembers: Member[] = [...retainedMembers.map(({ fileId, fileVersionId, sourceName, format, role, sortOrder, checksum, sizeBytes }) =>
+    ({ fileId, fileVersionId, sourceName, format, role, sortOrder, checksum, sizeBytes })),
+  ...((!input.setAsRoot && !adjusting || initialShared) ? (removing||shared?sharedTargets:[target]).map((row,index)=>({ fileId: row.fileId, fileVersionId: row.fileVersionId, sourceName: row.sourceName, format: row.format,
+    role: shared ? "include" : input.role, sortOrder: additionSortOrder+index, checksum: row.checksum, sizeBytes: row.sizeBytes })) : [])].sort((a, b) => a.sortOrder - b.sortOrder || a.fileId.localeCompare(b.fileId));
+  if(conversion)afterMembers=members.map(({fileId,fileVersionId,sourceName,format,role,sortOrder,checksum,sizeBytes})=>({fileId,fileVersionId,sourceName,format,role,sortOrder,checksum,sizeBytes}));
+  // Replacement/removal may shrink the root, and moving a file can shorten several include paths.
+  // Their final byte count is checked again after the exact edits.
+  const fixedBytes = moving ? 0 : afterMembers.reduce((sum, member) =>
+    sum + (recomposing && member.sourceName === revision.entry_file ? 0 : member.sizeBytes), 0);
+  if (afterMembers.length > dtsSourceCapacity.maxFiles || fixedBytes > dtsSourceCapacity.maxTotalBytes) assertConfigurationCapacity(afterMembers);
   if (!storage.getBounded) throw new ApiError("INTERNAL_ERROR", "Bounded source storage is required.");
   const contents = new Map<string, string>(), beforeContents=new Map<string,string>();
   for (const member of [...members, ...(shared?sharedTargets:[target])]) {
@@ -343,11 +358,6 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
     contents.set(member.fileId, text);
     if(!("content" in member))beforeContents.set(member.fileId,text);
   }
-  let afterMembers: Member[] = [...retainedMembers.map(({ fileId, fileVersionId, sourceName, format, role, sortOrder, checksum, sizeBytes }) =>
-    ({ fileId, fileVersionId, sourceName, format, role, sortOrder, checksum, sizeBytes })),
-  ...((!input.setAsRoot && !adjusting || initialShared) ? (removing||shared?sharedTargets:[target]).map((row,index)=>({ fileId: row.fileId, fileVersionId: row.fileVersionId, sourceName: row.sourceName, format: row.format,
-    role: shared ? "include" : input.role, sortOrder: additionSortOrder+index, checksum: row.checksum, sizeBytes: row.sizeBytes })) : [])].sort((a, b) => a.sortOrder - b.sortOrder || a.fileId.localeCompare(b.fileId));
-  if(conversion)afterMembers=members.map(({fileId,fileVersionId,sourceName,format,role,sortOrder,checksum,sizeBytes})=>({fileId,fileVersionId,sourceName,format,role,sortOrder,checksum,sizeBytes}));
   let rootEdit: Proof["rootEdit"];
   let rootInsertion:{fileId:string;spans:{start:number;end:number}[]}|undefined;
   if ((shared||removing) && !conversion && !initialShared) {
@@ -434,11 +444,6 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
       .sort((a, b) => a.sortOrder - b.sortOrder || a.fileId.localeCompare(b.fileId));
   }
   const previousEntry = input.setAsRoot ? target.sourceName : revision.entry_file ?? afterMembers.find((row) => row.format === "dts" && row.role === "base")?.sourceName ?? null;
-  const currentPins = (await tx.query<{resourceId:string;versionId:string;mountPath:string}>(`select resource_id as "resourceId",revision_id as "versionId",mount_path as "mountPath"
-    from public.project_shared_dtsi_references where organization_id=$1 and project_id=$2 and config_set_id=$3 order by created_at,id`,
-    [parameterOrganizationId(auth),input.projectId,input.configSetId])).rows;
-  const currentResources = await loadSharedDtsiClosure(tx,auth,currentPins);
-  const completeResources = recomposing?sharedResources:[...currentResources,...sharedResources.filter(resource=>!currentResources.some(existing=>existing.resourceId===resource.resourceId))];
   const declaredBuildInputs = revision.declared_build_inputs;
   const {includeSearchPaths,defines} = composeDtsBuildInputs(declaredBuildInputs,completeResources);
   const overlayNames = afterMembers
@@ -500,6 +505,7 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
     });
     pathCorrection = { from, to, versions, references: retargeted?.references ?? [] };
   }
+  assertConfigurationCapacity(afterMembers);
   const entryFile = pathCorrection && previousEntry === pathCorrection.from ? pathCorrection.to : previousEntry;
   let overlayOrder = previousOverlays.map(name => pathCorrection && name === pathCorrection.from ? pathCorrection.to : name);
   const dts = afterMembers.filter(row => row.format === "dts");

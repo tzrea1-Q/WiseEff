@@ -44,9 +44,10 @@ describe("staged shared DTSI pins in a configuration without revisions", () => {
     return requestJson<T>(createHttpServer(router), url, { method, body: body === undefined ? undefined : JSON.stringify(body) });
   }
 
-  async function publish(sourceName: string, content: string, dependencies: Pin[] = [], auth = admin): Promise<Pin> {
+  async function publish(name: string, source: string | { sourceName: string; content: string }[], dependencies: Pin[] = [], auth = admin): Promise<Pin> {
     const draft = await call<{ item: { resourceId: string } }>("/api/v2/shared-dtsi", "POST", {
-      name: sourceName, sourceName, content, dependencies, changeDescription: "Verify the initial project configuration"
+      name, ...(typeof source === "string" ? { sourceName: name, content: source } : { members: source }),
+      dependencies, changeDescription: "Verify the initial project configuration"
     }, auth);
     expect(draft.status, draft.bodyText).toBe(201);
     const resourceId = draft.body.item.resourceId;
@@ -112,6 +113,65 @@ describe("staged shared DTSI pins in a configuration without revisions", () => {
     return (await db.query<{ resourceId: string; versionId: string; direct: boolean }>(`select resource_id as "resourceId",
       revision_id as "versionId", is_direct as direct from project_shared_dtsi_references where config_set_id=$1 order by resource_id`, [configSetId])).rows;
   }
+
+  describe("a project closure larger than one shared upload", () => {
+    const sourceComment = `/*${"x".repeat(129 * 1024)}*/\n`;
+    const members = (group: string, count: number) => Array.from({length:count}, (_, index) => ({
+      sourceName:`${group}/part-${index}.dtsi`,
+      content:`${sourceComment}/ { ${group}-${index} { status = "okay"; }; };\n`,
+    }));
+    const leftMembers = members("left", 64), rightMembers = members("right", 65);
+    let left: Pin, right: Pin;
+
+    beforeAll(async () => {
+      expect([...leftMembers, ...rightMembers].reduce((sum, member) => sum + Buffer.byteLength(member.content), 0))
+        .toBeGreaterThan(16 * 1024 * 1024);
+      left = await publish("Left component revisions", leftMembers, [power]);
+      right = await publish("Right component revisions", rightMembers, [power]);
+    }, 120_000);
+
+    it.each(["initial", "canonical"] as const)("composes both published components through %s selection and exports each source once", async selection => {
+      const project = await fixture(`large-shared-${selection}`, board);
+      const directPins = selection === "initial" ? [left, right] : [left];
+      const staged = await project.stage(project.empty.digest, directPins);
+      expect(staged.status, staged.bodyText).toBe(200);
+      expect((await call<PinState>(project.pins)).body.item).toEqual(staged.body.item);
+      const preview = await project.preview();
+      expect(preview.status, preview.bodyText).toBe(200);
+      const expectedMembers = ["overlay.dts", "vendor/power.dtsi", ...leftMembers.map(m => m.sourceName), ...rightMembers.map(m => m.sourceName)].sort();
+      if (selection === "initial") expect(preview.body.item.members.map(m => m.sourceName).sort()).toEqual(expectedMembers);
+      const first = await project.apply(preview.body.item.proofToken, `large-${selection}-root`);
+      expect(first.status, first.bodyText).toBe(200);
+
+      if (selection === "canonical") {
+        const endpoint = `${project.url}/member-addition`;
+        const addition = { sharedReference:right, role:"misc", sortOrder:1 };
+        const second = await call<{item: MemberAdditionPreview}>(`${endpoint}/preview`, "POST", addition);
+        expect(second.status, second.bodyText).toBe(200);
+        expect(second.body.item.members.map(m => m.sourceName).sort()).toEqual(expectedMembers);
+        const applied = await call<Applied>(`${endpoint}/apply`, "POST", {
+          ...addition, proofToken:second.body.item.proofToken, clientMutationId:"large-reference-addition", reason:"Add the second published component",
+        });
+        expect(applied.status, applied.bodyText).toBe(200);
+      }
+
+      const refs = await references(project.configSetId);
+      expect(refs).toHaveLength(3);
+      for (const pin of [power, left, right]) expect(refs).toContainEqual({
+        resourceId:pin.resourceId, versionId:pin.versionId, direct:pin !== power,
+      });
+      const files = await call<{items:{fileName:string}[]}>(`${project.url}/files`);
+      expect(files.status, files.bodyText).toBe(200);
+      expect(files.body.items.map(file => file.fileName).sort()).toEqual(expectedMembers);
+      const exported = await call<{files:{name:string; content:string}[]}>(`${project.url}/export`);
+      expect(exported.status, exported.bodyText).toBe(200);
+      expect(exported.body.files.map(file => file.name).sort()).toEqual(expectedMembers);
+      const originals = new Map(exported.body.files.map(file => [file.name, file.content]));
+      for (const member of [...leftMembers, ...rightMembers]) expect(originals.get(member.sourceName)).toBe(member.content);
+      const values = await listCatalogBindingRowsForProject(api, admin, { projectId:project.projectId });
+      expect(values.map(value => value.rawValue)).toEqual(["<43>"]);
+    }, 120_000);
+  });
 
   it("keeps a source correction and exact pins staged, then promotes the explicitly included original private file", async () => {
     const project = await fixture("initial-pins-explicit", withInclude.replace("<43>", "<40>"));

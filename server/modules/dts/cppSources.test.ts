@@ -1,9 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { inspectDtsCppIncludes, prepareDtsSources, requiresDtsPreprocessing } from "./cppSources";
+import { inspectDtsCppIncludeArguments, inspectDtsCppIncludes, prepareDtsSources, requiresDtsPreprocessing } from "./cppSources";
 import { resolveDtsConfigSetAsync as resolveDtsConfigSet } from "./configSetResolver";
+import { dtsSourceCapacity } from "../../../src/domain/dts/sourceCapacity";
 
 const input = (content: string, header = "") => ({ entryFile: "board.dts", includeSearchPaths: [], overlayOrder: [],
   files: new Map([["board.dts", { fileVersionId: "board-v1", content }], ["defs.h", { fileVersionId: "defs-v1", content: header }]]) });
+
+function mountSharedHeaders(manifest: ReturnType<typeof input>) {
+  const padding = " ".repeat(256 * 1024 - 22);
+  for (let library = 0; library < 3; library++) for (let member = 0; member < 48; member++) {
+    const name = `vendor${library}/tuning${member}.h`;
+    manifest.files.set(name, { fileVersionId: name, content: `#define VALUE ${member}\n${padding}` });
+  }
+}
 
 const etb = [
   'etb1:etb@1,f9342000 {',
@@ -14,6 +23,32 @@ const etb = [
 ].join("\n");
 
 describe("controlled original DTS preprocessing", () => {
+  it("locates original include arguments after a BOM, a spliced CRLF and an astral comment through EOF", () => {
+    const content = '\uFEFF#include \\\r\n  "defs.h"\r\n// 🧪\r\n/include/ "last.dtsi"';
+    const manifest = input(content);
+    manifest.files.set("last.dtsi", { fileVersionId: "last", content: "/ {};" });
+    const edges = inspectDtsCppIncludeArguments(manifest);
+    expect(edges.map(({ line, column, argumentSpan: { start, end } }) => [line, column, start, end, content.slice(start, end)]))
+      .toEqual([[1, 2, content.indexOf('"defs.h"'), content.indexOf('"defs.h"') + 8, '"defs.h"'],
+        [4, 1, content.indexOf('"last.dtsi"'), content.length, '"last.dtsi"']]);
+  });
+  it("checks a mounted set above both the single-upload file count and 32 MiB", () => {
+    const manifest = input('#include "vendor0/tuning0.h"\n/ {};');
+    mountSharedHeaders(manifest);
+    expect(inspectDtsCppIncludes(manifest)).toEqual([{ sourceName: "board.dts", target: "vendor0/tuning0.h", line: 1, column: 1 }]);
+  });
+
+  it("reports mounted UTF-8 bytes beyond the complete input limit before processing the sources", () => {
+    const manifest = input('#include "defs.h"\n/ {};');
+    const twoMiB = "é".repeat(1024 * 1024);
+    for (let index = 0; index < dtsSourceCapacity.maxTotalBytes / Buffer.byteLength(twoMiB); index++) {
+      const name = `vendor/member${index}.dtsi`;
+      manifest.files.set(name, { fileVersionId: name, content: twoMiB });
+    }
+    expect(() => inspectDtsCppIncludes(manifest)).toThrow(expect.objectContaining({ code: "preprocess-limit",
+      message: expect.stringContaining(`${dtsSourceCapacity.maxTotalBytes + Buffer.byteLength(manifest.files.get("board.dts")!.content)} 字节`) }));
+  });
+
   it("retains the legacy source path without requiring a compiler", async () => {
     expect(await prepareDtsSources(input('/dts-v1/; / { node { value = <7>; }; };'))).toBeNull();
   });
@@ -128,9 +163,17 @@ describe("native pinned CPP original-source proof", () => {
 
   it("composes native include and C headers through one frozen semantic expansion", async () => {
     const manifest = input('#include "defs.h"\n/dts-v1/;\n/include/ "nodes.dtsi"\n', "#define LIMIT 37\n");
+    mountSharedHeaders(manifest);
+    const inactive = "// 🧪\r\n/ { separate {}; };";
+    manifest.files.set("unused.dtsi", { fileVersionId: "unused-v1", content: inactive });
     manifest.files.set("nodes.dtsi", { fileVersionId: "node-v1", content: '/ { node { value = <LIMIT>; }; };\n' });
     const result = await resolveDtsConfigSet(manifest);
     expect(result.diagnostics).toEqual([]);
+    expect(result.preprocessing!.originalDocuments.get("unused.dtsi")).toEqual({
+      source: inactive.replace(/[^\r\n]/g, " "), topLevel: [], directives: [],
+    });
+    expect(result.sourceFiles).toEqual(expect.arrayContaining(["board.dts", "defs.h", "nodes.dtsi"]));
+    expect(result.sourceFiles).not.toContain("unused.dtsi");
     expect(result.effective.nodesByLocator.get("/node")!.properties.get("value")!.sourceChain[0]).toMatchObject({
       fileName: "nodes.dtsi", rawText: "<37>", origin: { fileVersionId: "node-v1", mode: "expanded-v1" }
     });

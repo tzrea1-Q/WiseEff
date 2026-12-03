@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import { createDatabase } from "../../shared/database/client";
 import { makeTestAuthContext } from "../../testing/authContext";
 import { sharedDtsiPublicationSource } from "./source";
+import { completePublicationSource } from "./publication";
 import { compareSharedDtsiVersions } from "./comparison";
 import { readSharedDtsiCompatibleEvidence, bindSharedDtsiProposalEvidence } from "./recognition";
 import type { ProposalCommand } from "../parameter-governance/proposals/command";
@@ -11,12 +12,12 @@ import { listSharedDtsiResources } from "./service";
 const receipt={schemaVersion:"dts-cpp/v1",image:`gcc@sha256:${"0".repeat(64)}`,platform:"linux/amd64",compilerVersion:"14.2.0",
   language:"c17",encoding:"UTF-8",locale:"C",inputDigest:`sha256:${"1".repeat(64)}`,outputDigest:`sha256:${"2".repeat(64)}`} as const;
 
-async function fixture() {
+async function fixture(extraMembers: {id: string; sourceName: string; content: string}[] = []) {
   const auth=makeTestAuthContext(),resourceId="00000000-0000-4000-8000-000000000001";
   const draft={id:"00000000-0000-4000-8000-000000000002",resourceId,name:"Historical source",revision:1,
     updatedAt:"2026-10-24T00:00:00.000Z",changeDescription:"Publish exact source",
     sourceEvidence:{digest:`sha256:${"3".repeat(64)}`},
-    members:[{id:"00000000-0000-4000-8000-000000000003",sourceName:"shared.dtsi",content:'/ { unit { compatible="review,source"; }; };'}]};
+    members:[{id:"00000000-0000-4000-8000-000000000003",sourceName:"shared.dtsi",content:'/ { unit { compatible="review,source"; }; };'}, ...extraMembers]};
   const source=await sharedDtsiPublicationSource(draft);
   const before="00000000-0000-4000-8000-000000000004",after="00000000-0000-4000-8000-000000000005";
   const version=(id:string)=>({id,resourceId,version:1,name:draft.name,changeDescription:draft.changeDescription,
@@ -35,6 +36,25 @@ async function fixture() {
   }});
   return {auth,resourceId,source,before,after,rows,db};
 }
+
+it("publishes a shared member atop a pinned 128-member resource", async () => {
+  const extras = Array.from({ length: 127 }, (_, i) => ({
+    id: `11111111-1111-4111-8111-${String(i).padStart(12, "0")}`,
+    sourceName: `member-${i}.dtsi`,
+    content: `/ { unit-${i} {}; };`,
+  }));
+  const f = await fixture(extras);
+  const pin = { resourceId: f.resourceId, versionId: f.before, mountPath: "vendor" };
+  const member = { id: "22222222-2222-4222-8222-000000000001", sourceName: "board.dtsi", content: '/include/ "vendor/shared.dtsi"' };
+  const source = await completePublicationSource(f.db, f.auth, {
+    id: "22222222-2222-4222-8222-000000000002", resourceId: "22222222-2222-4222-8222-000000000003",
+    name: "Board", revision: 1, updatedAt: "2026-10-24T00:00:00.000Z", changeDescription: "Mount vendor",
+    members: [member], dependencies: [pin],
+  });
+  expect(source.members).toMatchObject([member]);
+  expect(source.manifest.dependencyClosure).toMatchObject([pin]);
+  expect(source.manifest.compatibleSelectors).toContain("review,source");
+});
 
 it("compares a historical manifest without the derived selector projection and preserves opaque origin evidence",async()=>{
   const f=await fixture();
