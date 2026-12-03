@@ -174,8 +174,8 @@ function InitialPinsDialog({ projectId, configSetId, configName, client, sharedC
             </Button> : null}
           </div> : null}
           {base ? <>
-            <div className="workbench-initial-pins__selection" data-picker-open={Boolean(picker)}>
-              <section className="workbench-initial-pins__selected" aria-labelledby={`${id}-selected`}>
+            <div className="workbench-initial-pins__selection" data-split={Boolean(picker && pins.length)}>
+              {(!picker || pins.length > 0) && <section className="workbench-initial-pins__selected" aria-labelledby={`${id}-selected`}>
                 <div className="workbench-initial-pins__section-heading">
                   <h3 id={`${id}-selected`}>直接依赖</h3><span>{pins.length} / 32</span>
                   <Button ref={addButton} size="sm" variant="outline" disabled={listDisabled || pins.length >= 32}
@@ -203,7 +203,7 @@ function InitialPinsDialog({ projectId, configSetId, configName, client, sharedC
                     </div>
                   </li>)}
                 </ol> : <p className="workbench-initial-pins__empty">尚未选择共享依赖。</p>}
-              </section>
+              </section>}
               {picker ? <div className="workbench-initial-pins__editor" inert={blocked || undefined}>
                 <WorkbenchInitialPinPicker seed={picker.seed} client={sharedClient} pins={pins}
                   editing={pins.some(pin => pin.resourceId === picker.seed?.resourceId)} onPending={setPickerDirty}
@@ -218,7 +218,7 @@ function InitialPinsDialog({ projectId, configSetId, configName, client, sharedC
             </div>
             <label className="workbench-initial-pins__reason">
               修改原因
-              <Textarea rows={2} maxLength={2000} value={reason} disabled={blocked} onChange={event => setReason(event.target.value)} />
+              <Textarea rows={2} maxLength={2000} required={dirty} value={reason} disabled={blocked || saveBlockedByConflict} onChange={event => setReason(event.target.value)} />
             </label>
           </> : null}
         </div>

@@ -161,7 +161,8 @@
 }
 .workbench-initial-pins > footer > div { margin-inline-start: auto; }
 @media (min-width: 960px) {
-  .workbench-initial-pins__selection[data-picker-open="true"] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .workbench-initial-pins__selection[data-split="true"],
+  .workbench-initial-pins__selection[data-split="false"] .workbench-initial-pins__picker-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 .workbench-root-diagnostics {

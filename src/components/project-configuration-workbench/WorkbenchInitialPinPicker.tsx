@@ -85,20 +85,25 @@ export function WorkbenchInitialPinPicker({ client, seed, pins, editing = false,
     ? storedPin && resourceId === seed?.resourceId && (storedPin.versionId !== pin.data.versionId || storedPin.mountPath !== pin.data.mountPath)
     : !storedPin);
   return <section className="workbench-initial-pins__picker" aria-label={editing ? "编辑依赖版本" : "选择依赖版本"}>
+    <h3>{editing ? "更改依赖" : "添加依赖"}</h3>
     {editing ? <p>共享资源：{resource?.name ?? seed?.resourceId}</p> : <>
-      <label>搜索共享资源<Input ref={searchRef} type="search" maxLength={160} value={query} onChange={event => {
-        setQuery(event.target.value); setResourceOffset(0);
-      }} /></label>
-      <label htmlFor={`${id}-resource`}>共享资源</label>
-      <SelectControl id={`${id}-resource`} value={resourceId ?? ""} disabled={!options.length || checkingSeed}
-        placeholder="选择已发布的共享资源" options={[...options.map(item => ({ value: item.resourceId, label: item.name })),
-          ...(resource && !options.some(item => item.resourceId === resourceId) ? [{ value: resource.resourceId, label: resource.name, hidden: true }] : [])]}
-        onValueChange={value => {
-          const next = options.find(item => item.resourceId === value);
-          if (!next || next.resourceId === resourceId) return;
-          setUseSeed(false); setSeedError(""); setResource(next); setVersion(null); setVersionOffset(0);
-          if (resourceId) setMountPath("");
-        }} />
+      <div className="workbench-initial-pins__picker-fields">
+        <label>搜索共享资源<Input ref={searchRef} type="search" maxLength={160} value={query} onChange={event => {
+          setQuery(event.target.value); setResourceOffset(0);
+        }} /></label>
+        <div>
+          <label htmlFor={`${id}-resource`}>共享资源</label>
+          <SelectControl id={`${id}-resource`} value={resourceId ?? ""} disabled={!options.length || checkingSeed}
+            placeholder="选择已发布的共享资源" options={[...options.map(item => ({ value: item.resourceId, label: item.name })),
+              ...(resource && !options.some(item => item.resourceId === resourceId) ? [{ value: resource.resourceId, label: resource.name, hidden: true }] : [])]}
+            onValueChange={value => {
+              const next = options.find(item => item.resourceId === value);
+              if (!next || next.resourceId === resourceId) return;
+              setUseSeed(false); setSeedError(""); setResource(next); setVersion(null); setVersionOffset(0);
+              if (resourceId) setMountPath("");
+            }} />
+        </div>
+      </div>
       {!resourcePage && !resourcesError ? <p role="status">正在读取共享资源…</p> : null}
       {resourcePage && !options.length ? <p role="status">没有可添加的已发布资源。{pins.length
         ? "可调整搜索，或在依赖列表中编辑已添加的资源。"
@@ -139,7 +144,7 @@ export function WorkbenchInitialPinPicker({ client, seed, pins, editing = false,
     {maxReached ? <p role="status">每个配置最多可选 32 项直接依赖。请先移除一项再添加。</p> : null}
     {editing && pin?.success && !canStage ? <p role="status">修改版本或挂载目录后即可更新此依赖。</p> : null}
     <div className="workbench-source-save-dialog__actions">
-      <Button variant="outline" disabled={!canStage} onClick={() => {
+      <Button disabled={!canStage} onClick={() => {
         if (canStage && version) onStage(pin.data, `${version.name} · v${version.version}`);
       }}>{editing ? "更新此依赖" : "添加到依赖列表"}</Button>
       <Button variant="ghost" onClick={onCancel}>取消选择</Button>
