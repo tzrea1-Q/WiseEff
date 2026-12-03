@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { parseDts } from "../dts/parser";
 import { sharedDtsiPublicationSource } from "./source";
+import { SharedDtsiDiagnostics } from "./diagnostics";
 
 function draftWithFiles(files: Record<string, string>): Parameters<typeof sharedDtsiPublicationSource>[0] {
   return {
@@ -196,4 +197,50 @@ it("uses the parser offset instead of matching location-like source text", async
   await expect(sharedDtsiPublicationSource(draft)).rejects.toMatchObject({
     details:{diagnostics:[expect.objectContaining({sourceName:"shared.dtsi",line:1,column:3})]}
   });
+});
+
+it("deduplicates recovered syntax diagnostics at original CRLF locations across two roots", async () => {
+  const input = draftWithFiles({
+    "a.dts": '/include/ "part.dtsi"',
+    "b.dts": '/include/ "part.dtsi"',
+    "part.dtsi": '/ {\r\n  first = ;\r\n  second = ;\r\n};',
+  });
+  await expect(sharedDtsiPublicationSource(input)).rejects.toMatchObject({ details: { diagnostics: [
+    {sourceName:"part.dtsi",line:2,column:11,message:"属性赋值缺少值。"},
+    {sourceName:"part.dtsi",line:3,column:12,message:"属性赋值缺少值。"},
+  ] } });
+});
+
+it("reports native errors alongside independent CPP preflight failures", async () => {
+  const input = draftWithFiles({
+    "trace.dtsi": '#line 1 "elsewhere.dtsi"\n#include "missing.h"\n',
+    "native.dtsi": "/ { first = ; second = ; };",
+  });
+  await expect(sharedDtsiPublicationSource(input)).rejects.toMatchObject({ details: { diagnostics: [
+    expect.objectContaining({sourceName:"trace.dtsi",line:1}),
+    expect.objectContaining({sourceName:"trace.dtsi",line:2}),
+    expect.objectContaining({sourceName:"native.dtsi",line:1,column:13}),
+    expect.objectContaining({sourceName:"native.dtsi",line:1,column:24}),
+  ] } });
+});
+
+it("checks independent #include roots when another CPP root has an invalid directive", async () => {
+  const input = draftWithFiles({
+    "broken.dtsi": "#line 200\n",
+    "board.dts": '#include "trace.dtsi"\n',
+    "trace.dtsi": "/ { sink = ; };",
+  });
+  await expect(sharedDtsiPublicationSource(input)).rejects.toMatchObject({ details: { diagnostics: [
+    expect.objectContaining({sourceName:"broken.dtsi",line:1}),
+    expect.objectContaining({sourceName:"trace.dtsi",line:1,column:12}),
+  ] } });
+});
+
+it("stops with an explicit diagnostic when unique diagnostic text exceeds its budget", () => {
+  const diagnostics = new SharedDtsiDiagnostics(new Map());
+  expect(() => {
+    for (let i = 0; i < 2048; i++) diagnostics.add(undefined, undefined, `${i} ${"x".repeat(1024)}`);
+  }).toThrow(expect.objectContaining({ details: { diagnostics: expect.arrayContaining([
+    expect.objectContaining({message:expect.stringContaining("1 MiB")}),
+  ]) } }));
 });

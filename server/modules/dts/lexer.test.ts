@@ -61,6 +61,12 @@ describe("lexDts", () => {
     expect(kinds(tokens).filter((k) => k === "number")).toHaveLength(3);
   });
 
+  it("keeps comma-separated unit addresses together for nodes and deletions", () => {
+    const tokens = lexDts('/ { chip@1,fe,2 { names = "a","b"; }; /delete-node/ chip@1,fe,2; };');
+    expect(tokens.filter(token => token.kind === "ident" && token.value === "1,fe,2")).toHaveLength(2);
+    expect(tokens.filter(token => token.kind === "comma")).toHaveLength(1);
+  });
+
   it("distinguishes digit-leading property names from numbers in other positions", () => {
     const source = '7-port = <(1+2) 0x10>; chip@6E { 42; /delete-property/ 42; };';
     const tokens = lexDts(source).filter(token => /^[0-9]/u.test(token.value));

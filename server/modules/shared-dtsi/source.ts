@@ -1,113 +1,173 @@
 import { createHash } from "node:crypto";
 import { ApiError } from "../../shared/http/errors";
-import { lexDts, offsetToLineColumn, parseDts, parseDtsValue, type DtsNodeCst } from "../dts";
-import { DtsParseError } from "../dts/parser";
-import { expandDtsIncludes, resolveIncludeTarget } from "../dts/configSetResolver";
+import { lexDts, parseDtsValue, type DtsNodeCst } from "../dts";
+import { parseDtsForDiagnostics } from "../dts/parser";
+import { expandDtsIncludes, resolveIncludeTarget, SourceProofLimit } from "../dts/configSetResolver";
 import { dtsReferencePath } from "../../../src/domain/dts/reference";
 import { parseCanonicalCompatibleSelector } from "../parameter-catalog-contract";
 import type { SharedDtsiDraft, SharedDtsiManifest } from "../contracts/dtoSchemas/sharedDtsi";
-import { DtsPreprocessingError, inspectDtsCppIncludes, prepareDtsSources, requiresDtsPreprocessing } from "../dts/cppSources";
+import { DtsPreprocessingError, inspectDtsCppIncludes, prepareDtsSources, requiresDtsPreprocessing, type PreparedDtsDocument } from "../dts/cppSources";
+import { SharedDtsiDiagnostics } from "./diagnostics";
 
 export async function sharedDtsiPublicationSource(draft: SharedDtsiDraft) {
-  if (!draft.changeDescription.trim()) throw new ApiError("VALIDATION_FAILED","请填写变更说明后再预览发布。");
-  const byName = new Map(draft.members.map(member=>[member.sourceName,member]));
   const files = new Map(draft.members.map(member=>[member.sourceName,{content:member.content,fileVersionId:member.id}]));
+  const diagnostics = new SharedDtsiDiagnostics(files);
+  if (!draft.changeDescription.trim()) diagnostics.add(undefined, undefined, "请填写变更说明后再预览发布。");
   const includeSearchPaths = draft.buildInputs?.includeSearchPaths ?? [], defines = draft.buildInputs?.defines ?? {};
-  const reject=(sourceName:string,offset:number|undefined,message:string,code?:string):never=>{
-    const member=byName.get(sourceName);
-    if (!member || offset === undefined || !Number.isInteger(offset) || offset < 0 || offset > member.content.length)
-      throw new ApiError("VALIDATION_FAILED",message,code?{reason:code}:{});
-    const location=offsetToLineColumn(member.content,offset);
-    const prefix=[`${sourceName}：`,`${sourceName}:`].find(value=>message.startsWith(value));
-    const detail=prefix?message.slice(prefix.length).replace(/^\d+(?::\d+)?[：:]\s*/u,"").trimStart():message;
-    throw new ApiError("VALIDATION_FAILED",`${sourceName}:${location.line}:${location.column}：${detail}`,
-      {diagnostics:[{sourceName,...location,message:detail,...(code ? { code } : {})}]});
+  const reportCpp = (error: DtsPreprocessingError) => {
+    if (error.code === "preprocess-busy") throw new ApiError("CONFLICT", error.message, {reason:error.code});
+    const named = error.hasSourceOffset || error.message.startsWith(`${error.fileName}：`) || error.message.startsWith(`${error.fileName}:`);
+    diagnostics.add(named ? error.fileName : undefined, error.hasSourceOffset ? error.offset : undefined, error.message, error.code);
   };
+  const reportLex = (name: string, offset: number, message: string) =>
+    diagnostics.add(name, offset, message.replace(/ at offset \d+$/u, ""));
   const graph: SharedDtsiManifest["includeGraph"] = [], included = new Set<string>();
+  const membersToParse = draft.members.filter(member => /\.dtsi?$/u.test(member.sourceName));
   const cpp = requiresDtsPreprocessing(files, defines);
-  if (cpp) {
+  let validCppGraph = true;
+  const invalidCppMembers = new Set<string>();
+  let globalCppError = false;
+  if (cpp && membersToParse.length) {
+    const preflightError = (error: DtsPreprocessingError) => {
+      validCppGraph = false;
+      if (error.hasSourceOffset || error.message.startsWith(`${error.fileName}：`)) invalidCppMembers.add(error.fileName);
+      else globalCppError = true;
+      reportCpp(error);
+    };
     try {
-      graph.push(...inspectDtsCppIncludes({ entryFile: draft.members.find(member => /\.dtsi?$/u.test(member.sourceName))!.sourceName,
-        files, includeSearchPaths, defines, overlayOrder: [] }));
+      graph.push(...inspectDtsCppIncludes({ entryFile: membersToParse[0]!.sourceName,
+        files, includeSearchPaths, defines, overlayOrder: [] }, preflightError));
       for (const edge of graph) included.add(edge.target);
     } catch (error) {
-      if (error instanceof DtsPreprocessingError) reject(error.fileName, error.hasSourceOffset ? error.offset : undefined, error.message, error.code);
-      throw error;
+      if (!(error instanceof DtsPreprocessingError)) throw error;
+      globalCppError = true;
+      preflightError(error);
     }
   }
-  for (const member of draft.members.filter(value=>/\.dtsi?$/u.test(value.sourceName))) {
-    if (cpp) continue;
-    let tokens;
-    try { tokens=lexDts(member.content); }
-    catch (error) { const message=error instanceof Error?error.message:"设备树语法无效。";const offset=/offset (\d+)$/u.exec(message)?.[1];reject(member.sourceName,offset === undefined ? undefined : Number(offset),message); }
-    for (let i=0;i<tokens!.length;i++) {
-      const token=tokens![i]!,next=tokens![i+1];
+  for (const member of cpp ? [] : membersToParse) {
+    const {sourceName} = member;
+    const report = (offset: number, message: string) => diagnostics.add(sourceName, offset, message);
+    const tokens = lexDts(member.content, (offset, message) => reportLex(sourceName, offset, message));
+    for (let i=0;i<tokens.length;i++) {
+      const token=tokens[i]!,next=tokens[i+1];
       const directive=token.value==="#" && next?.kind==="ident"?`#${next.value}`:token.value;
-      if (token.kind==="ident" && /^#(?:include|include_next|define|undef|if|ifdef|ifndef|elif|else|endif|pragma|line|error|warning|embed)$/u.test(directive))
-        reject(member.sourceName,token.span.start,"此源码需要尚未接入的 C 预处理，不能直接发布。");
+      if (token.kind==="ident" && next?.kind !== "semi" && next?.kind !== "eq" && /^#(?:include|include_next|define|undef|if|ifdef|ifndef|elif|else|endif|pragma|line|error|warning|embed)$/u.test(directive))
+        report(token.span.start,"此源码需要 C 预处理，请将预处理指令置于独立行。");
       if (token.kind!=="directive") continue;
       if (token.value==="/include/") {
-        if (next?.kind!=="string") reject(member.sourceName,token.span.start,"include 需要双引号中的相对路径。");
-        const requested=next!.value.slice(1,-1), target=resolveIncludeTarget(member.sourceName,requested,includeSearchPaths,files);
-        if (!target.ok) reject(member.sourceName,token.span.start,target.code==="path-escape"?`依赖路径 ${requested} 逃逸资源目录。`:`缺少依赖文件 ${requested}。`);
-        if (!target.ok) continue;
-        if (!/\.dtsi?$/u.test(target.fileName)) reject(member.sourceName,token.span.start,`头文件 ${target.fileName} 需要 C 预处理，不能作为普通 DTSI 解析。`);
-        graph.push({sourceName:member.sourceName,target:target.fileName,...offsetToLineColumn(member.content,token.span.start)});
+        if (next?.kind!=="string") { report(token.span.start,"include 需要双引号中的相对路径。"); continue; }
+        const requested=next.value.slice(1,-1), target=resolveIncludeTarget(sourceName,requested,includeSearchPaths,files);
+        if (!target.ok) {
+          report(token.span.start,target.code==="path-escape"?`依赖路径 ${requested} 逃逸资源目录。`:`缺少依赖文件 ${requested}。`);
+          continue;
+        }
+        if (!/\.dtsi?$/u.test(target.fileName)) {
+          report(token.span.start,`头文件 ${target.fileName} 需要 C 预处理，不能作为普通 DTSI 解析。`);
+          continue;
+        }
+        graph.push({sourceName,target:target.fileName,...diagnostics.location(sourceName,token.span.start)});
         included.add(target.fileName);
       } else if (!["/dts-v1/","/delete-node/","/delete-property/","/bits/","/omit-if-no-ref/"].includes(token.value))
-        reject(member.sourceName,token.span.start,`当前共享发布不支持 ${token.value} 指令。`);
+        report(token.span.start,`当前共享发布不支持 ${token.value} 指令。`);
     }
   }
+  const edgesByFile = new Map<string, typeof graph>();
+  for (const edge of graph) {
+    const edges = edgesByFile.get(edge.sourceName);
+    if (edges) edges.push(edge);
+    else edgesByFile.set(edge.sourceName, [edge]);
+  }
+  const blockedExpansion = new Set<string>();
   const depths=new Map<string,number>();
   const visitGraph=(sourceName:string,stack:string[]):number=>{
     const known=depths.get(sourceName);if(known!==undefined)return known;
     let depth=1;
-    for (const edge of graph.filter(value=>value.sourceName===sourceName)) {
+    for (const edge of edgesByFile.get(sourceName) ?? []) {
       const cycle=stack.includes(edge.target);
       const childDepth=cycle?0:visitGraph(edge.target,[...stack,edge.target]);
       if (cycle || childDepth>=16) {
-        const lines=byName.get(sourceName)!.content.split("\n");
-        const offset=lines.slice(0,edge.line-1).reduce((total,line)=>total+line.length+1,0)+edge.column-1;
-        reject(sourceName,offset,cycle?`include 循环：${[...stack,edge.target].join(" → ")}。`:"include 嵌套超过 16 层。");
+        diagnostics.add(sourceName,diagnostics.offset(sourceName,edge.line,edge.column),
+          cycle?`include 循环：${[...stack,edge.target].join(" → ")}。`:"include 嵌套超过 16 层。");
+        blockedExpansion.add(sourceName);
       }
+      if (blockedExpansion.has(edge.target)) blockedExpansion.add(sourceName);
       depth=Math.max(depth,childDepth+1);
     }
     depths.set(sourceName,depth);return depth;
   };
-  for (const member of draft.members) visitGraph(member.sourceName,[member.sourceName]);
+  if (!cpp) for (const member of membersToParse) visitGraph(member.sourceName,[member.sourceName]);
   const labelPaths = new Map<string, string | null>();
   const ambiguousLabels = new Set<string>();
   const references=new Set<string>(),paths=new Set<string>();
-  const roots=draft.members.filter(member=>/\.dtsi?$/u.test(member.sourceName) && !included.has(member.sourceName));
-  let preprocessing: Awaited<ReturnType<typeof prepareDtsSources>>;
-  try { preprocessing = cpp ? await prepareDtsSources({ entryFile: roots[0]!.sourceName, overlayOrder: roots.slice(1).map(member => member.sourceName), files, includeSearchPaths, defines }) : null; }
-  catch (error) {
-    if (error instanceof DtsPreprocessingError) {
-      if (error.code === "preprocess-busy") throw new ApiError("CONFLICT", error.message, { reason: error.code });
-      reject(error.fileName, error.hasSourceOffset ? error.offset : undefined, error.message, error.code);
+  const roots=membersToParse.filter(member=>!included.has(member.sourceName));
+  const preparedDocuments = new Map<string,PreparedDtsDocument>();
+  let preprocessing: Awaited<ReturnType<typeof prepareDtsSources>> = null;
+  // A failed preflight must never result in a receipt. Independent CPP entries
+  // can still be diagnosed against their fully checked, closed subset of inputs.
+  const cleanFiles = new Map<string,boolean>();
+  const isClean = (name: string): boolean => {
+    const known = cleanFiles.get(name);
+    if (known !== undefined) return known;
+    cleanFiles.set(name, false);
+    const clean = !invalidCppMembers.has(name) && (edgesByFile.get(name) ?? []).every(edge => isClean(edge.target));
+    cleanFiles.set(name, clean);
+    return clean;
+  };
+  const compileRoots = validCppGraph ? roots : globalCppError ? [] : roots.filter(root => isClean(root.sourceName));
+  let compilerUnavailable = false;
+  if (cpp && compileRoots.length) {
+    try {
+      const compileFiles = validCppGraph ? files : new Map([...files].filter(([name]) => cleanFiles.get(name)));
+      const result = await prepareDtsSources({ entryFile: compileRoots[0]!.sourceName, overlayOrder: compileRoots.slice(1).map(member => member.sourceName),
+        files: compileFiles, includeSearchPaths, defines }, reportCpp, (entry, document) => preparedDocuments.set(entry, document));
+      if (validCppGraph) preprocessing = result;
+    } catch (error) {
+      if (!(error instanceof DtsPreprocessingError)) throw error;
+      compilerUnavailable = error.code === "preprocess-unavailable";
+      reportCpp(error);
     }
-    throw error;
   }
+  // An invalid CPP manifest cannot be compiled. Native entries with a wholly native
+  // include closure can still be checked without interpreting conditional branches.
+  const nativeClosures = new Map<string,boolean>();
+  const canCheckNatively = (name: string): boolean => {
+    const known = nativeClosures.get(name);
+    if (known !== undefined) return known;
+    nativeClosures.set(name, false);
+    const file = files.get(name)!;
+    const native = /\.dtsi?$/u.test(name) && !requiresDtsPreprocessing(new Map([[name, file]]), defines)
+      && (edgesByFile.get(name) ?? []).every(edge => canCheckNatively(edge.target));
+    nativeClosures.set(name, native);
+    return native;
+  };
   let declarations=0,expandedBytes=0;
   const compatibleSelectors=new Set<string>();
   const hasSharedIncludes = graph.length > included.size;
   for (const root of roots) {
+    const prepared = preparedDocuments.get(root.sourceName);
+    if (blockedExpansion.has(root.sourceName) || (cpp && !prepared && ((validCppGraph && !compilerUnavailable) || !canCheckNatively(root.sourceName)))) continue;
     const bindingsByFile = new Map<string, Map<string, string | null>>();
     const labelledOrigins = new Set<string>();
-    let expanded:{text:string;diagnostics:ReturnType<typeof expandDtsIncludes>["diagnostics"];originAt:(offset:number)=>{fileName:string;offset:number}|undefined};
+    let expanded:{text:string;originAt:(offset:number)=>{fileName:string;offset:number}|undefined};
     try {
-      const prepared = preprocessing?.documents.get(root.sourceName);
-      expanded = prepared ? { text: prepared.text, diagnostics: [], originAt: (offset: number) => {
+      expanded = prepared ? { text: prepared.text, originAt: (offset: number) => {
         const origin = prepared.originForSpan({ start: offset, end: offset });
         return origin ? { fileName: origin.sourceName, offset: origin.start } : undefined;
-      } } : expandDtsIncludes({entryFile:root.sourceName,files,includeSearchPaths});
+      } } : expandDtsIncludes({entryFile:root.sourceName,files,includeSearchPaths},reportLex);
     }
-    catch {return reject(root.sourceName,undefined,"include 展开源码超过 32 MiB 安全上限。");}
-    const fail=(offset:number|undefined,message:string):never=>{const origin=offset !== undefined && expanded.text.length ? expanded.originAt(offset) : undefined;return reject(origin?.fileName ?? root.sourceName,origin?.offset,message);};
+    catch (error) {
+      if (!(error instanceof SourceProofLimit)) throw error;
+      diagnostics.add(root.sourceName,undefined,"include 展开源码超过安全上限。");
+      break;
+    }
+    const report=(offset:number|undefined,message:string)=>{
+      const origin=offset === undefined ? undefined : expanded.originAt(offset);
+      diagnostics.add(origin?.fileName ?? root.sourceName,origin?.offset,message);
+    };
     expandedBytes+=Buffer.byteLength(expanded.text);
-    if (expandedBytes>32*1024*1024) fail(undefined,"include 展开源码超过 32 MiB。");
+    if (expandedBytes>32*1024*1024) { report(undefined,"include 展开源码超过 32 MiB。"); break; }
     try {
-      const tokens=lexDts(expanded.text);
+      const tokens=lexDts(expanded.text, (offset,message)=>report(offset,message.replace(/ at offset \d+$/u,"")));
       for (const token of tokens.entries()) {
         const [index,value]=token;
         if(value.kind==="path-ref")references.add(`&${value.value}`);
@@ -116,7 +176,7 @@ export async function sharedDtsiPublicationSource(draft: SharedDtsiDraft) {
           if (next?.kind==="ident") references.add(next.value);
         }
       }
-      const document=parseDts(expanded.text);
+      const document=prepared?.document ?? parseDtsForDiagnostics(expanded.text,report,tokens);
       const visit=(node:DtsNodeCst,parentPath:string|null="")=>{
         const path=node.refTarget?dtsReferencePath(node.refTarget):node.isOverlayRoot?"/":parentPath===null?null
           :`${parentPath==="/"?"":parentPath}/${node.name}${node.unitAddress!==undefined?`@${node.unitAddress}`:""}`;
@@ -125,8 +185,10 @@ export async function sharedDtsiPublicationSource(draft: SharedDtsiDraft) {
           const origin = expanded.originAt(node.span.start);
           if (hasSharedIncludes && origin) {
             const key = JSON.stringify([origin.fileName, origin.offset]);
-            if (labelledOrigins.has(key))
-              reject(origin.fileName, origin.offset, `节点标签 ${node.labels[0]} 所在声明在同一入口被重复包含。`);
+            if (labelledOrigins.has(key)) {
+              diagnostics.add(origin.fileName, origin.offset, `节点标签 ${node.labels[0]} 所在声明在同一入口被重复包含。`);
+              return;
+            }
             labelledOrigins.add(key);
           }
           const sourceName = origin?.fileName ?? root.sourceName;
@@ -139,11 +201,10 @@ export async function sharedDtsiPublicationSource(draft: SharedDtsiDraft) {
             const previousPath = bindings.get(label);
             if (previousPath !== undefined) {
               if (path === null || previousPath === null)
-                fail(node.span.start, `节点标签 ${label} 重复。`);
-              if (previousPath !== path)
-                fail(node.span.start, `节点标签 ${label} 重复，分别指向 ${previousPath} 和 ${path}。`);
-            }
-            bindings.set(label, path);
+                report(node.span.start, `节点标签 ${label} 重复。`);
+              else if (previousPath !== path)
+                report(node.span.start, `节点标签 ${label} 重复，分别指向 ${previousPath} 和 ${path}。`);
+            } else bindings.set(label, path);
             // A shared resource can contain alternatives for the same board-level label.
             if (labelPaths.has(label) && (path === null || labelPaths.get(label) !== path)) ambiguousLabels.add(label);
             labelPaths.set(label, path);
@@ -157,7 +218,7 @@ export async function sharedDtsiPublicationSource(draft: SharedDtsiDraft) {
               if(child.name==="compatible" && parsed.kind==="strings")for(const value of parsed.values)
                 if(parseCanonicalCompatibleSelector(value).ok)compatibleSelectors.add(value);
             }
-            catch {fail(child.span.start,`属性 ${child.name} 的值需要补充依赖或使用当前支持的 DTS 值语法。`);}
+            catch {report(child.span.start,`属性 ${child.name} 的值需要补充依赖或使用当前支持的 DTS 值语法。`);}
           }
         }
       };
@@ -165,15 +226,13 @@ export async function sharedDtsiPublicationSource(draft: SharedDtsiDraft) {
         declarations++;
         visit(node);
       }
-    } catch(error) {
-      if(error instanceof ApiError)throw error;
-      if(error instanceof DtsParseError)fail(error.offset,error.diagnostic);
-      const message=error instanceof Error?error.message:"设备树语法无效。";
-      const offset=/offset (\d+)$/u.exec(message)?.[1];
-      fail(offset === undefined ? undefined : Number(offset),message);
+    } catch (error) {
+      if (!(error instanceof RangeError) || !/call stack/iu.test(error.message)) throw error;
+      report(undefined,"节点嵌套超过解析器可检查的深度。");
     }
   }
-  if(!declarations)reject(roots[0]?.sourceName??draft.members[0]!.sourceName,undefined,"源码中没有可发布的设备树声明。");
+  if(!declarations && !diagnostics.size) diagnostics.add(roots[0]?.sourceName??draft.members[0]?.sourceName,undefined,"源码中没有可发布的设备树声明。");
+  diagnostics.throwIfAny();
   const members=draft.members.map(member=>({...member,checksum:`sha256:${createHash("sha256").update(member.content).digest("hex")}`,sizeBytes:Buffer.byteLength(member.content)}));
   const manifest:SharedDtsiManifest={schemaVersion:"shared-dtsi/v1",...(draft.sourceEvidence ? {sourceEvidence:draft.sourceEvidence}:{}),members:members.map(({content:_,...member})=>({...member,role:/\.dtsi?$/u.test(member.sourceName)?"include":"header"})),
     compatibleSelectors:[...compatibleSelectors].sort(),includeGraph:graph,buildInputs:{includeSearchPaths, ...(preprocessing?.receipt.defines ? { defines: preprocessing.receipt.defines } : {}), ...(preprocessing ? { preprocessing: preprocessing.receipt } : {})},externalReferences:[...references].filter(reference=>reference.startsWith("&{")

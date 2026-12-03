@@ -48,7 +48,7 @@ export type DtsResolutionDiagnosticCode =
   | "label-duplicate"
   | "source-proof-limit" | "source-syntax" | DtsPreprocessingFailureCode;
 
-class SourceProofLimit extends Error {}
+export class SourceProofLimit extends Error {}
 
 export type DtsResolutionDiagnostic = {
   code: DtsResolutionDiagnosticCode;
@@ -246,6 +246,7 @@ function expandFile(
   diagnostics: DtsResolutionDiagnostic[],
   builder: Builder,
   requireExactOrigins = false,
+  reportLexError?: (fileName: string, offset: number, message: string) => void,
 ): void {
   if (requireExactOrigins && stack.length >= 64) throw new SourceProofLimit();
   if (stack.includes(fileName)) {
@@ -276,7 +277,7 @@ function expandFile(
   const cleaned = stripDtsComments(file.content);
   let cursor = 0;
   let tokens:ReturnType<typeof lexDts>;
-  try {tokens=lexDts(cleaned);}catch(error){if(error instanceof DtsPathReferenceError)error.sourceName=fileName;throw error;}
+  try {tokens=lexDts(cleaned, reportLexError && ((offset, message) => reportLexError(fileName, offset, message)));}catch(error){if(error instanceof DtsPathReferenceError)error.sourceName=fileName;throw error;}
   for (let i=0;i<tokens.length;i++) {
     const token=tokens[i]!;
     if (token.kind!=="directive" || token.value!=="/include/" || tokens[i+1]?.kind!=="string") continue;
@@ -286,7 +287,7 @@ function expandFile(
     const requestedPath = argument.value.slice(1,-1);
     const resolution = resolveIncludeTarget(fileName, requestedPath, includeSearchPaths, files);
     if (resolution.ok) {
-      expandFile(resolution.fileName, nextStack, files, includeSearchPaths, diagnostics, builder, requireExactOrigins);
+      expandFile(resolution.fileName, nextStack, files, includeSearchPaths, diagnostics, builder, requireExactOrigins, reportLexError);
     } else {
       diagnostics.push({
         code: resolution.code,
@@ -305,10 +306,11 @@ function expandFile(
 }
 
 /** Bounded native include expansion with original source spans, also usable by reusable libraries. */
-export function expandDtsIncludes(input: Pick<DtsConfigSetInput,"entryFile"|"files"|"includeSearchPaths">) {
+export function expandDtsIncludes(input: Pick<DtsConfigSetInput,"entryFile"|"files"|"includeSearchPaths">,
+  reportLexError?: (fileName: string, offset: number, message: string) => void) {
   const builder: Builder = {text:"",segments:[],sourceFiles:new Set(),proofBudget:{expandedBytes:0,entries:0,metadataBytes:0}};
   const diagnostics: DtsResolutionDiagnostic[] = [];
-  expandFile(input.entryFile,[],input.files,input.includeSearchPaths,diagnostics,builder,true);
+  expandFile(input.entryFile,[],input.files,input.includeSearchPaths,diagnostics,builder,true,reportLexError);
   return {text:builder.text,diagnostics,originAt(offset:number) {
     const segment=builder.segments.find(value=>offset>=value.start && offset<value.end) ?? builder.segments.at(-1);
     return segment ? {fileName:segment.fileName,offset:segment.sourceStart+Math.max(0,offset-segment.start)} : {fileName:input.entryFile,offset:0};

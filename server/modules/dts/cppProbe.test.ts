@@ -79,10 +79,12 @@ it.each([
   { platform: "linux", compilerExit: 0, cleanupExit: 0, error: null },
   { platform: "darwin", compilerExit: 137, cleanupExit: 0, error: "preprocess-limit" },
   { platform: "linux", compilerExit: 137, cleanupExit: 0, error: "preprocess-limit" },
-  { platform: "darwin", compilerExit: 0, cleanupExit: 1, error: "preprocess-failed" },
+  { platform: "darwin", compilerExit: 0, cleanupExit: 1, error: "preprocess-failed", preview: true },
   { platform: "darwin", compilerExit: 137, cleanupExit: 1, error: "preprocess-limit" },
   { platform: "darwin", compilerExit: 0, cleanupExit: 0, launchExit: 125, error: "preprocess-failed" },
-])("runs and cleans up CPP on $platform (compiler $compilerExit, cleanup $cleanupExit, expected $error)", async ({ platform, compilerExit, cleanupExit, error, checkRecovery, launchExit = 0 }) => {
+  { platform: "darwin", compilerExit: 0, cleanupExit: 0, launchExit: 1, error: "preprocess-failed", preview: true },
+  { platform: "linux", compilerExit: 1, cleanupExit: 0, error: "preprocess-failed", preview: true },
+])("runs and cleans up CPP on $platform (compiler $compilerExit, cleanup $cleanupExit, expected $error)", async ({ platform, compilerExit, cleanupExit, error, checkRecovery, launchExit = 0, preview = false }) => {
   const platformDescriptor = Object.getOwnPropertyDescriptor(process, "platform")!;
   const originalPath = process.env.PATH;
   const dir = mkdtempSync(join(tmpdir(), "dts-cleanup-"));
@@ -109,7 +111,7 @@ case "$1" in
   run|exec)
     printf '%s\\n' "$*" >> '${callsFile}'
     if [ "$1" = run ] && [ "$2" = -d ]; then
-      if [ ${launchExit} -ne 0 ]; then echo "startup diagnostic" >&2; fi
+      if [ ${launchExit} -ne 0 ]; then echo "board.dts:1:1: error: startup diagnostic" >&2; fi
       exit ${launchExit}
     fi
     printf '%s\\n' '# 2 "board.dts"' '/ {};'
@@ -124,15 +126,17 @@ esac
 `, { mode: 0o755 });
     Object.defineProperty(process, "platform", { value: platform });
     process.env.PATH = dir;
-    const result = prepareDtsSources({
-      entryFile: "board.dts", overlayOrder: [], includeSearchPaths: [],
-      files: new Map([["board.dts", { fileVersionId: "board-v1", content: "#define UNUSED 1\n/ {};\n" }]]),
-    });
+    const files = new Map([["board.dts", { fileVersionId: "board-v1", content: "#define UNUSED 1\n/ {};\n" }]]);
+    if (preview) files.set("overlay.dts", { fileVersionId: "overlay-v1", content: "/ {};" });
+    const onDiagnostic = vi.fn();
+    const result = prepareDtsSources({ entryFile: "board.dts", overlayOrder: preview ? ["overlay.dts"] : [],
+      includeSearchPaths: [], files }, preview ? onDiagnostic : undefined);
     if (error) await expect(result).rejects.toMatchObject({ code: error });
     else await expect(result).resolves.toMatchObject({ receipt: { schemaVersion: "dts-cpp/v1" } });
     if (compilerExit) await expect(result).rejects.toThrow("original compiler diagnostic");
     if (launchExit) await expect(result).rejects.toThrow("startup diagnostic");
     if (cleanupExit) await expect(result).rejects.toThrow("临时预处理容器清理失败");
+    expect(onDiagnostic).not.toHaveBeenCalled();
 
     const calls = readFileSync(callsFile, "utf8").trim().split("\n");
     const runs = calls.filter(call => call.startsWith("run ")).map(call => call.split(" "));

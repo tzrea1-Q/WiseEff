@@ -1,4 +1,4 @@
-import { lexDts, type DtsToken } from "./lexer";
+import { lexDts, type DtsDiagnosticReporter, type DtsToken } from "./lexer";
 import type {
   DtsDeleteNodeCst,
   DtsDeletePropertyCst,
@@ -43,14 +43,11 @@ function safeParseDtsValue(name: string, rawText: string, valueType: DtsValueTyp
 }
 
 class Parser {
-  private readonly tokens: DtsToken[];
-  private readonly source: string;
   private i = 0;
+  private lastErrorOffset = -1;
 
-  constructor(source: string) {
-    this.source = source;
-    this.tokens = lexDts(source);
-  }
+  constructor(private readonly source: string, private readonly tokens: DtsToken[],
+    private readonly report?: DtsDiagnosticReporter) {}
 
   parse(): DtsDocument {
     const directives: DtsDirective[] = [];
@@ -58,16 +55,15 @@ class Parser {
     const orphanProperties: import("./types").DtsPropertyCst[] = [];
 
     while (!this.check("eof")) {
-      if (this.check("directive")) {
-        directives.push(this.parseDirective());
-        continue;
+      const start = this.i;
+      try {
+        if (this.check("directive")) directives.push(this.parseDirective());
+        else if (this.looksLikeNode()) topLevel.push(this.parseNode());
+        // Top-level properties (fragment-style) attach to a synthetic root for indexing.
+        else orphanProperties.push(this.parseProperty());
+      } catch (error) {
+        this.recover(error, start, false);
       }
-      if (this.looksLikeNode() || this.check("slash") || this.check("amp")) {
-        topLevel.push(this.parseNode());
-        continue;
-      }
-      // Top-level properties (fragment-style) attach to a synthetic root for indexing.
-      orphanProperties.push(this.parseProperty());
     }
 
     if (orphanProperties.length > 0) {
@@ -95,10 +91,6 @@ class Parser {
     return this.peek(offset).kind === kind;
   }
 
-  private at(...kinds: Array<DtsToken["kind"]>): boolean {
-    return kinds.includes(this.peek().kind);
-  }
-
   private advance(): DtsToken {
     const token = this.peek();
     if (token.kind !== "eof") {
@@ -114,6 +106,33 @@ class Parser {
         token.span.start, diagnostic);
     }
     return this.advance();
+  }
+
+  /** Skip one malformed statement, respecting nested bodies and the enclosing node's closing brace. */
+  private recover(error: unknown, start: number, insideNode: boolean): void {
+    if (!this.report || !(error instanceof DtsParseError)) throw error;
+    // The lexer has already reported invalid tokens. A single EOF can close several open scopes.
+    if (!this.check("invalid") && this.lastErrorOffset !== error.offset) {
+      this.report(error.offset, error.diagnostic);
+      this.lastErrorOffset = error.offset;
+    }
+    if (this.i > start && (this.looksLikeNode() ||
+      (this.check("ident") && (this.check("eq", 1) || this.check("semi", 1))))) return;
+    let braces = 0;
+    while (!this.check("eof")) {
+      if (this.check("rbrace")) {
+        if (braces === 0 && insideNode) return;
+        this.advance();
+        if (--braces <= 0) {
+          if (this.check("semi")) this.advance();
+          return;
+        }
+      } else {
+        const token = this.advance();
+        if (token.kind === "lbrace") braces++;
+        if (token.kind === "semi" && braces === 0) return;
+      }
+    }
   }
 
   private parseDirective(): DtsDirective {
@@ -192,12 +211,13 @@ class Parser {
     const children: Array<DtsNodeCst | DtsPropertyCst | DtsDeletePropertyCst | DtsDeleteNodeCst> = [];
 
     while (!this.check("rbrace") && !this.check("eof")) {
-      if (this.isDeleteDirective()) {
-        children.push(this.parseDeleteDirective());
-      } else if (this.looksLikeNode()) {
-        children.push(this.parseNode());
-      } else {
-        children.push(this.parseProperty());
+      const statementStart = this.i;
+      try {
+        if (this.isDeleteDirective()) children.push(this.parseDeleteDirective());
+        else if (this.looksLikeNode()) children.push(this.parseNode());
+        else children.push(this.parseProperty());
+      } catch (error) {
+        this.recover(error, statementStart, true);
       }
     }
 
@@ -317,8 +337,19 @@ class Parser {
     let end = startTok.span.end;
 
     while (!this.check("eof")) {
-      if (this.check("semi") && depth === 0) break;
-      const tok = this.advance();
+      const tok = this.peek();
+      if (tok.kind === "semi" && depth === 0) break;
+      if (this.report) {
+        if (tok.kind === "invalid" || tok.kind === "rbrace" || tok.kind === "semi") {
+          throw new DtsParseError(`Incomplete DTS property value at ${tok.span.start}`, tok.span.start,
+            "属性值未完整结束。");
+        }
+        if (depth === 0 && tok.kind === "ident" && this.check("eq", 1)) {
+          throw new DtsParseError("Expected ';' before the next assignment", tok.span.start,
+            "上一条属性赋值未在此声明前结束。");
+        }
+      }
+      this.advance();
       if (tok.kind === "lparen") parentheses += 1;
       if (tok.kind === "rparen") parentheses -= 1;
       if (tok.kind === "lt" && parentheses === 0) depth += 1;
@@ -332,5 +363,11 @@ class Parser {
 }
 
 export function parseDts(source: string): DtsDocument {
-  return new Parser(source).parse();
+  return new Parser(source, lexDts(source)).parse();
+}
+
+/** Inspect unaffected statements after errors. A caller that receives any diagnostic must reject publication. */
+export function parseDtsForDiagnostics(source: string, report: DtsDiagnosticReporter,
+  tokens = lexDts(source, report)): DtsDocument {
+  return new Parser(source, tokens, report).parse();
 }

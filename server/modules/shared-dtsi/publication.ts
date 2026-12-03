@@ -41,12 +41,14 @@ export async function completePublicationSource(db:Database,auth:AuthContext,dra
   try { source=await publicationSource({...draft,members,buildInputs:composeDtsBuildInputs(declared,resources)}); }
   catch (error) {
     if (!(error instanceof ApiError) || !Array.isArray(error.details.diagnostics)) throw error;
+    const origins = new Map(resources.flatMap(resource => resource.item.members.map(member => [
+      mountedSharedPath(resource.mountPath, member.sourceName),
+      {resourceId:resource.resourceId,versionId:resource.versionId,memberId:member.id},
+    ] as const)));
     const diagnostics=error.details.diagnostics.map((diagnostic:unknown) => {
       if (!diagnostic || typeof diagnostic !== "object" || !("sourceName" in diagnostic) || typeof diagnostic.sourceName !== "string") return diagnostic;
-      const matches=resources.flatMap(resource=>resource.item.members
-        .filter(member=>mountedSharedPath(resource.mountPath,member.sourceName)===diagnostic.sourceName)
-        .map(member=>({resourceId:resource.resourceId,versionId:resource.versionId,memberId:member.id})));
-      return matches.length===1 ? {...diagnostic,source:matches[0]} : diagnostic;
+      const source = origins.get(diagnostic.sourceName);
+      return source ? {...diagnostic,source} : diagnostic;
     });
     throw new ApiError(error.code,error.message,{...error.details,diagnostics});
   }

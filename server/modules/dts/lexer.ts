@@ -2,6 +2,7 @@ import { stripDtsComments } from "./preprocess";
 import { dtsReferencePath,DtsPathReferenceError } from "../../../src/domain/dts/reference";
 
 export type DtsTokenKind =
+  | "invalid"
   | "ident"
   | "number"
   | "string"
@@ -35,6 +36,8 @@ export interface DtsToken {
   span: DtsSpan;
 }
 
+export type DtsDiagnosticReporter = (offset: number, message: string) => void;
+
 const DIRECTIVES = new Set(["/dts-v1/", "/plugin/", "/include/", "/bits/", "/delete-node/", "/delete-property/", "/omit-if-no-ref/"]);
 
 function isNameStart(ch: string): boolean {
@@ -61,16 +64,23 @@ function canStartPropertyName(tokens: DtsToken[]): boolean {
 }
 
 /** Lex DTS source into a token stream. Comments are stripped first (length-preserving). */
-export function lexDts(source: string): DtsToken[] {
+export function lexDts(source: string, report?: DtsDiagnosticReporter): DtsToken[] {
   const text = stripDtsComments(source);
   const tokens: DtsToken[] = [];
   // The delimiter distinguishes property declarations from labels and node names.
   const digitPropertyName = /[0-9][A-Za-z0-9_,.+#?-]*(?=[ \t\r\n]*[=;])/y;
+  const compoundUnitAddress = /[0-9][A-Za-z0-9_.+#-]*,[A-Za-z0-9_,.+#-]+/y;
   let i = 0;
   let parentheses = 0;
 
   const push = (kind: DtsTokenKind, start: number, end: number, value = text.slice(start, end)) => {
     tokens.push({ kind, value, span: { start, end } });
+  };
+  const invalid = (error: Error, end: number) => {
+    if (!report) throw error;
+    report(i, error.message);
+    push("invalid", i, end);
+    i = end;
   };
 
   while (i < text.length) {
@@ -84,10 +94,17 @@ export function lexDts(source: string): DtsToken[] {
     if(ch==="&") {
       let brace=i+1;while(/\s/u.test(text[brace]??"") && brace<text.length)brace++;
       if(text[brace]==="{") {
-        const end=text.indexOf("}",brace+1);
-        if(end<0)throw new DtsPathReferenceError(`Unterminated DTS node-path reference at offset ${i}`,i);
+        let end = brace + 1;
+        while (end < text.length && text[end] !== "}" && !(report && text[end] === ";")) end++;
+        if(text[end] !== "}") {
+          invalid(new DtsPathReferenceError(`Unterminated DTS node-path reference at offset ${i}`,i),end);
+          continue;
+        }
         const reference=`{${text.slice(brace+1,end).trim()}}`;
-        try {dtsReferencePath(reference);}catch {throw new DtsPathReferenceError(`Invalid DTS node-path reference at offset ${i}`,i);}
+        try {dtsReferencePath(reference);}catch {
+          invalid(new DtsPathReferenceError(`Invalid DTS node-path reference at offset ${i}`,i),end+1);
+          continue;
+        }
         push("path-ref",i,end+1,reference);i=end+1;continue;
       }
     }
@@ -133,15 +150,25 @@ export function lexDts(source: string): DtsToken[] {
     // dtc decompiles `/bits/ 8 <…>` to square-bracket byte arrays (`[11]`, `[05 05 05]`).
     if (ch === "[") {
       let j = i + 1;
-      while (j < text.length && text[j] !== "]") {
+      while (j < text.length && text[j] !== "]" && !(report && (text[j] === ";" || text[j] === "}"))) {
         j += 1;
       }
-      if (j >= text.length) {
-        throw new Error(`Unterminated byte array at offset ${i}`);
+      if (text[j] !== "]") {
+        invalid(new Error(`Unterminated byte array at offset ${i}`), j);
+        continue;
       }
       push("bytes", i, j + 1);
       i = j + 1;
       continue;
+    }
+
+    if (isDigit(ch) && tokens.at(-1)?.kind === "at") {
+      compoundUnitAddress.lastIndex = i;
+      if (compoundUnitAddress.test(text)) {
+        push("ident", i, compoundUnitAddress.lastIndex);
+        i = compoundUnitAddress.lastIndex;
+        continue;
+      }
     }
 
     if (isDigit(ch) && canStartPropertyName(tokens)) {
@@ -219,7 +246,10 @@ export function lexDts(source: string): DtsToken[] {
     };
 
     if (ch in single) {
-      if (single[ch] === "operator" && parentheses === 0) throw new Error(`Unexpected character '${ch}' at offset ${i}`);
+      if (single[ch] === "operator" && parentheses === 0) {
+        invalid(new Error(`Unexpected character '${ch}' at offset ${i}`), i + 1);
+        continue;
+      }
       if (ch === "(") parentheses += 1;
       if (ch === ")") parentheses -= 1;
       push(single[ch], i, i + 1, ch);
@@ -227,7 +257,7 @@ export function lexDts(source: string): DtsToken[] {
       continue;
     }
 
-    throw new Error(`Unexpected character '${ch}' at offset ${i}`);
+    invalid(new Error(`Unexpected character '${ch}' at offset ${i}`), i + 1);
   }
 
   tokens.push({ kind: "eof", value: "", span: { start: text.length, end: text.length } });

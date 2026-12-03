@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { parseDts } from "./parser";
+import { lexDts } from "./lexer";
+import { parseDts, parseDtsForDiagnostics } from "./parser";
 
 const fixturePath = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -10,6 +11,46 @@ const fixturePath = join(
 );
 
 describe("parseDts", () => {
+  it("reports independent lexical and syntax errors while preserving other statements and offsets", () => {
+    const source = '\uFEFF// 🔎\r\n/ { a { good = "{};"; wire = %; missing = ; bytes = [fe; enabled; }; b { = <1>; }; };';
+    const errors: { offset: number; message: string }[] = [];
+    const report = (offset: number, message: string) => errors.push({ offset, message });
+    const tokens = lexDts(source, report);
+    const doc = parseDtsForDiagnostics(source, report, tokens);
+    expect(errors.sort((a, b) => a.offset - b.offset)).toEqual([
+      {offset:source.indexOf("%"), message:expect.stringMatching(/Unexpected character/u)},
+      {offset:source.indexOf(";", source.indexOf("missing")), message:"属性赋值缺少值。"},
+      {offset:source.indexOf("["), message:expect.stringMatching(/Unterminated byte array/u)},
+      {offset:source.indexOf("= <1>"), message:"此处需要属性名。"},
+    ]);
+    expect(doc.topLevel[0]?.children).toMatchObject([
+      {name:"a", children:[{name:"good", rawText:'"{};"'}, {name:"enabled"}]},
+      {name:"b", children:[]},
+    ]);
+    expect(() => parseDts(source)).toThrow(/Unexpected character/u);
+  });
+
+  it("recovers at enclosing braces and later declarations even if a cell list or semicolon is missing", () => {
+    const source = '/ { bad = <1; good = <2>; inner { missingSemi }; later { = ; }; };';
+    const offsets: number[] = [];
+    const doc = parseDtsForDiagnostics(source, offset => offsets.push(offset));
+    expect(offsets).toEqual([source.indexOf(";"), source.indexOf("}"), source.lastIndexOf("=")]);
+    expect(doc.topLevel[0]?.children).toMatchObject([{name:"good"}, {name:"inner"}, {name:"later"}]);
+  });
+
+  it("checks the assignment following a missing semicolon and resynchronizes after an invalid path reference", () => {
+    const source = '/ { previous = <1>\nsecond = ; broken = <&{/../bad}>; good; };';
+    const offsets: number[] = [];
+    const doc = parseDtsForDiagnostics(source, offset => offsets.push(offset));
+    expect(offsets.sort((a, b) => a - b)).toEqual([source.indexOf("second"), source.indexOf(";"), source.indexOf("&")]);
+    expect(doc.topLevel[0]?.children).toMatchObject([{name:"good"}]);
+  });
+
+  it("keeps strict and diagnostic parsing identical for valid nested statements", () => {
+    const source = readFileSync(fixturePath, "utf8");
+    expect(parseDtsForDiagnostics(source, (_offset, message) => {throw new Error(message);})).toEqual(parseDts(source));
+  });
+
   it("rejects an assignment without a value while accepting a boolean property", () => {
     expect(() => parseDts('/ { node { status = ; }; };')).toThrow(/at \d+/);
     expect(() => parseDts('/ { node { enabled; }; };')).not.toThrow();
