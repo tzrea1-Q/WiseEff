@@ -1,8 +1,9 @@
 import { posix } from "node:path";
 import { resolveIncludeTarget } from "../dts/configSetResolver";
 
-// Read literal file directives outside comments, strings and character literals.
-const sourceTokens = /\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\n]*|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|\/(?:incbin|include)\//gu;
+// Match the pinned dtc lexer's quoted literals, path references and complete slash directives.
+// An unterminated block comment has no provable token boundary for the host compiler.
+const sourceTokens = /\/\*[\s\S]*?(?:\*\/|(?<unterminated>$))|\/\/[^\n]*\n|"(?:\\[^\n]|[^"\\])*"|'(?:\\'|[^'])*'|&\{[A-Za-z0-9,._+*#?@/\-]*\}|\/(?:incbin|include|dts-v1|plugin|memreserve|bits|delete-property|delete-node|omit-if-no-ref)\//gu;
 const includeArgument = /\s*"([^"\\]*)"/y;
 const binaryArgument = /\s*\(\s*("(?:\\[\s\S]|[^"\\])*")/y;
 type InputIssue = {file:string; line?:number; code:string; message:string};
@@ -28,6 +29,10 @@ export function nativeDtcInputs(files: ReadonlyMap<string,SourceFile>, entries: 
     let cursor = 0;
     for (const token of content.matchAll(sourceTokens)) {
       const start = token.index!, end = start + token[0].length;
+      if (token.groups?.unterminated !== undefined) {
+        issue = {file:name,line:content.slice(0,start).split("\n").length,code:"compile-failed",message:"块注释缺少结束标记 */。"};
+        break;
+      }
       if (token[0] === "/incbin/") {
         binaryArgument.lastIndex = end;
         const path = binaryArgument.exec(content)?.[1];
@@ -37,18 +42,18 @@ export function nativeDtcInputs(files: ReadonlyMap<string,SourceFile>, entries: 
       }
       if (token[0] !== "/include/") continue;
       includeArgument.lastIndex = end;
-      const argument = includeArgument.exec(content);
-      const target = argument && resolveIncludeTarget(name, argument[1]!, searchPaths, files);
-      if (!argument || !target?.ok) {
-        issue = {file:name, line:content.slice(0,start).split("\n").length, code:target?.code ?? "include-missing",
-          message:`/include/ 的路径${argument ? ` "${argument[1]}"` : ""} 必须指向本次编译输入中的源码文件。`};
+      const requested = includeArgument.exec(content)?.[1] ?? "";
+      const target = requested ? resolveIncludeTarget(name, requested, searchPaths, files) : {ok:false, code:"include-missing"} as const;
+      if (!target.ok) {
+        issue = {file:name, line:content.slice(0,start).split("\n").length, code:target.code,
+          message:`/include/ 的路径${requested ? ` "${requested}"` : ""} 必须指向本次编译输入中的源码文件。`};
         break;
       }
       pending.push(target.fileName);
       const relative = posix.relative(posix.dirname(name), target.fileName);
-      if (relative !== argument[1]) {
+      if (relative !== requested) {
         // Use the resolved search-path match directly in the ephemeral staging tree.
-        const quote = includeArgument.lastIndex - argument[1]!.length - 2;
+        const quote = includeArgument.lastIndex - requested.length - 2;
         edits.push(content.slice(cursor,quote), JSON.stringify(relative));
         cursor = includeArgument.lastIndex;
       }

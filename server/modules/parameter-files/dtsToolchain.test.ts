@@ -282,7 +282,7 @@ describe("createDtsToolchainRunner", () => {
   it("stages only frozen native includes and resolves a declared search directory", () => {
     const files = new Map([
       ["boards/phone.dts", {content:'/dts-v1/; /include/\n  "common.dtsi"'}],
-      ["vendor/common.dtsi", {content:'/* /incbin/("unused") */ / { title = "/incbin/"; };'}],
+      ["vendor/common.dtsi", {content:'/* /incbin/("unused") */ / { title = "/incbin/"; include { node {}; }; aliases { target = &{/include/node}; }; };'}],
       ["other.dtsi", {content:'/ { blob = /incbin/("unused.dtb"); };'}],
     ]);
     const compile = () => nativeDtcInputs(files, ["boards/phone.dts"], ["vendor"]);
