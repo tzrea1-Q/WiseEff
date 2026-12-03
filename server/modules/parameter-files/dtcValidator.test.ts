@@ -124,6 +124,15 @@ describe("createStubDtcValidator", () => {
 });
 
 describe("createSubprocessDtcValidator - diagnostic mapping", () => {
+  it("reports a binary input prerequisite before compile or schema validation", async () => {
+    const compile = vi.fn(), schemaRunner = vi.fn();
+    const validator = createSubprocessDtcValidator({spawnFn:compile, whichDtc:async () => "dtc", schemaRunner});
+    const files = [{name:"hm.dts", content:'/dts-v1/; / {\n blob = /incbin/("hm_kernel.dtb"); };'}];
+    const result = await validator.validate(files, {mode:"block", enableDtSchema:true});
+    expect(result).toMatchObject({ok:false, diagnostics:[{file:"hm.dts",line:2,message:expect.stringContaining("hm_kernel.dtb")}]});
+    expect(compile).not.toHaveBeenCalled();
+    expect(schemaRunner).not.toHaveBeenCalled();
+  });
   it("maps dtc stderr error lines to diagnostics with file/line/severity/message", async () => {
     const stderr = "board.dts:12: error: unexpected token\n";
     const spawnFn = fakeSpawnThatSucceeds(stderr, 1);

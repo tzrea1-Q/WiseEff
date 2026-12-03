@@ -1,3 +1,6 @@
+import type { DtsValueSegment } from "../../../src/domain/parameter-topology/types";
+export type { DtsValueSegment };
+
 export type DtsValueType =
   | "u32-array"
   | "bytes"
@@ -39,10 +42,6 @@ export interface DtsStringListItem {
 export type DtsCell =
   | { kind: "integer"; raw: string; value: string }
   | { kind: "phandle"; label: string }; // A label or brace-wrapped absolute path, e.g. {/soc/clock}.
-
-export type DtsValueSegment =
-  | { kind: "string"; raw: string; value: string }
-  | { kind: "cells"; bits: 8 | 16 | 32 | 64; cells: DtsCell[] };
 
 export interface DtsDirective {
   kind: "directive";

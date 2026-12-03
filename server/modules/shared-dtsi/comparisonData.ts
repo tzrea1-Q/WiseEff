@@ -1,6 +1,7 @@
 import type { SharedDtsiManifest, SharedDtsiVersion } from "../contracts/dtoSchemas/sharedDtsi";
 import { parseDts, parseDtsValue, renderDtsValue, type DtsDocument, type DtsValue } from "../dts";
 import { expandDtsIncludes } from "../dts/configSetResolver";
+import { formatDtsSourceReference } from "../dts/valueAst";
 import { closureMembers, composeDtsBuildInputs, loadSharedDtsiClosure } from "./dependencies";
 import type { sharedDtsiPublicationSource } from "./source";
 
@@ -12,7 +13,8 @@ function semanticValue(value:DtsValue):DtsValue {
     case "strings":return {kind:value.kind,values:value.values};
     case "cells":return {kind:value.kind,bits:value.bits,groups:value.groups.map(group=>group.map(cell=>cell.kind==="integer"?{kind:cell.kind,raw:cell.value,value:cell.value}:cell))};
     case "mixed":return {kind:value.kind,segments:value.segments.map(segment=>segment.kind==="string"?{kind:segment.kind,raw:JSON.stringify(segment.value),value:segment.value}
-      :{kind:segment.kind,bits:segment.bits,cells:segment.cells.map(cell=>cell.kind==="integer"?{kind:cell.kind,raw:cell.value,value:cell.value}:cell)})};
+      :segment.kind==="cells"?{kind:segment.kind,bits:segment.bits,cells:segment.cells.map(cell=>cell.kind==="integer"?{kind:cell.kind,raw:cell.value,value:cell.value}:cell)}
+      :segment.kind==="incbin"?{...segment,raw:formatDtsSourceReference(segment)}:segment)};
     default:return value;
   }
 }

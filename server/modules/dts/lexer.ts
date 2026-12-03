@@ -56,10 +56,10 @@ function isHexDigit(ch: string): boolean {
   return /[0-9A-Fa-f]/.test(ch);
 }
 
-function canStartPropertyName(tokens: DtsToken[]): boolean {
+function canStartDeclarationName(tokens: DtsToken[]): boolean {
   const previous = tokens.at(-1);
   return !previous || previous.kind === "lbrace" || previous.kind === "rbrace" || previous.kind === "semi"
-    || previous.value === "/delete-property/"
+    || previous.kind === "colon" || previous.value === "/delete-property/" || previous.value === "/delete-node/"
     || (previous.kind === "string" && tokens.at(-2)?.value === "/include/");
 }
 
@@ -67,8 +67,8 @@ function canStartPropertyName(tokens: DtsToken[]): boolean {
 export function lexDts(source: string, report?: DtsDiagnosticReporter): DtsToken[] {
   const text = stripDtsComments(source);
   const tokens: DtsToken[] = [];
-  // The delimiter distinguishes property declarations from labels and node names.
-  const digitPropertyName = /[0-9][A-Za-z0-9_,.+#?-]*(?=[ \t\r\n]*[=;])/y;
+  // The delimiter distinguishes digit-leading declaration names from numbers and labels.
+  const digitDeclarationName = /[0-9][A-Za-z0-9_,.+#?-]*(?=@|[ \t\r\n]*[=;{])/y;
   const compoundUnitAddress = /[0-9][A-Za-z0-9_.+#-]*,[A-Za-z0-9_,.+#-]+/y;
   let i = 0;
   let parentheses = 0;
@@ -171,11 +171,11 @@ export function lexDts(source: string, report?: DtsDiagnosticReporter): DtsToken
       }
     }
 
-    if (isDigit(ch) && canStartPropertyName(tokens)) {
-      digitPropertyName.lastIndex = i;
-      if (digitPropertyName.test(text)) {
-        push("ident", i, digitPropertyName.lastIndex);
-        i = digitPropertyName.lastIndex;
+    if (isDigit(ch) && canStartDeclarationName(tokens)) {
+      digitDeclarationName.lastIndex = i;
+      if (digitDeclarationName.test(text)) {
+        push("ident", i, digitDeclarationName.lastIndex);
+        i = digitDeclarationName.lastIndex;
         continue;
       }
     }
@@ -213,7 +213,8 @@ export function lexDts(source: string, report?: DtsDiagnosticReporter): DtsToken
 
     if (isNameStart(ch)) {
       let j = i + 1;
-      while (j < text.length && isNameContinue(text[j])) {
+      const label = tokens.at(-1)?.kind === "amp";
+      while (j < text.length && (label ? /[a-zA-Z0-9_]/u.test(text[j]) : isNameContinue(text[j]))) {
         j += 1;
       }
       push("ident", i, j);

@@ -1218,6 +1218,7 @@ describe("shared DTSI draft authoring", () => {
     const search=`?${new URLSearchParams({resource:resourceId,version:versionId,member:member.id,line:"1",column:"5",projectContext:context})}`;
     render(<SharedDtsiPage apiClient={api} canWrite organizationId="org" search={search} onNavigate={()=>{}} />);
     await screen.findByText("v1 · 历史版本，只读");
+    expect(screen.queryByRole("list",{name:/外部二进制文件/})).not.toBeInTheDocument();
     expect(screen.getByLabelText("已发布 DTSI 源码")).toHaveTextContent("battery");
     expect(screen.getByLabelText("已发布 DTSI 源码")).toHaveAttribute("aria-readonly","true");
     expect(screen.getByLabelText("已发布 DTSI 源码").querySelector('[data-focused="true"]')).toHaveTextContent("battery");
@@ -1228,9 +1229,11 @@ describe("shared DTSI draft authoring", () => {
   it("publishes a preview, reads immutable history, and discards only the next draft", async () => {
     const user=userEvent.setup();
     const resourceId="33333333-3333-4333-8333-333333333333",versionId="44444444-4444-4444-8444-444444444444";
-    const member={id:"22222222-2222-4222-8222-222222222222",sourceName:"battery.dtsi",content:'/ { battery { compatible = "test,battery"; status = "disabled"; }; };',checksum:"sha256:source",sizeBytes:77};
+    const binaryFiles=["firmware/battery.bin","vendor/calibration.bin"];
+    const content='/ { battery { clocks = <&clock>; firmware = /incbin/("firmware/battery.bin"); calibration = /incbin/("vendor/calibration.bin"); }; };';
+    const member={id:"22222222-2222-4222-8222-222222222222",sourceName:"battery.dtsi",content,checksum:"sha256:source",sizeBytes:content.length};
     const summary={id:versionId,resourceId,version:1,name:"Battery common",changeDescription:"首次共享版本",digest:"sha256:version",createdAt:"2026-10-25T00:00:00Z",createdByUserId:"author"};
-    const manifest={schemaVersion:"shared-dtsi/v1",members:[{id:member.id,sourceName:member.sourceName,checksum:member.checksum,sizeBytes:member.sizeBytes,role:"include"}],externalReferences:[]};
+    const manifest={schemaVersion:"shared-dtsi/v1",members:[{id:member.id,sourceName:member.sourceName,checksum:member.checksum,sizeBytes:member.sizeBytes,role:"include"}],externalReferences:["clock"],externalBinaryReferences:binaryFiles};
     const version={...summary,manifest,members:[member]};
     let published=false,hasDraft=true;
     const api=createApiClient({baseUrl:"",fetchImpl:async(url,init)=>{
@@ -1252,6 +1255,9 @@ describe("shared DTSI draft authoring", () => {
     expect(await screen.findByRole("button",{name:"返回资源列表"})).toHaveAttribute("data-variant","outline");
     await user.click(await screen.findByRole("button",{name:"准备发布"}));await user.click(screen.getByRole("button",{name:"检查并预览"}));
     expect(screen.getByRole("heading",{name:"发布预览"})).toBeVisible();
+    const previewBinaryFiles=screen.getByRole("list",{name:"外部二进制文件（/incbin/）"});
+    expect(within(previewBinaryFiles).getAllByRole("listitem").map(item=>item.textContent)).toEqual(binaryFiles);
+    expect(within(screen.getByRole("region",{name:"发布摘要"})).getByText("clock")).toBeVisible();
     expect(screen.getByText("已检查源码及共享资源依赖；未验证项目编译、设备树 Schema 或硬件。")).toBeVisible();
     expect(screen.getByText("本组织有查看权限的用户可读取完整源码；发布不会自动更新项目配置。")).toBeVisible();
     expect(screen.getByLabelText("首次发布 → 待发布版本")).toBeVisible();
@@ -1267,6 +1273,8 @@ describe("shared DTSI draft authoring", () => {
     expect(screen.getByLabelText("有序语义声明变更后")).toHaveTextContent("battery");
     await user.click(screen.getByRole("button",{name:"发布版本"}));
     await screen.findByText("v1 · 已发布，只读");
+    const publishedBinaryFiles=screen.getByRole("list",{name:"外部二进制文件（/incbin/）"});
+    expect(within(publishedBinaryFiles).getAllByRole("listitem").map(item=>item.textContent)).toEqual(binaryFiles);
     expect(screen.getByRole("button",{name:"返回资源列表"})).toHaveAttribute("data-variant","outline");
     expect(screen.getByLabelText("已发布 DTSI 源码")).toHaveAttribute("aria-readonly","true");
     expect(screen.queryByRole("button",{name:"保存草稿"})).not.toBeInTheDocument();

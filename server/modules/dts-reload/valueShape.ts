@@ -17,6 +17,7 @@
  * preflight, and the frontend one by one.
  */
 import { parseDtsValue, type DtsValue } from "../dts";
+import { formatDtsSourceReference } from "../dts/valueAst";
 import {
   isPhandleCellFamilyKind,
   isIntegerCellFamilyKind,
@@ -61,6 +62,10 @@ export function isBarePhandleListValue(value: DtsValue): boolean {
   );
 }
 
+function hasSourceReference(value: DtsValue): boolean {
+  return value.kind === "mixed" && value.segments.some(segment => segment.kind === "path-reference" || segment.kind === "incbin");
+}
+
 /** Infer the reload surface family from the canonical DTS value payload. */
 export function inferReloadValueShape(value: DtsValue): CandidateValueShape {
   switch (value.kind) {
@@ -71,7 +76,7 @@ export function inferReloadValueShape(value: DtsValue): CandidateValueShape {
     case "bytes":
       return { kind: "bytes", bits: 8, length: value.values.length };
     case "mixed":
-      return { kind: "mixed" };
+      return hasSourceReference(value) ? null : { kind: "mixed" };
     case "cells": {
       const cells = value.groups.flat();
       const isPhandle =
@@ -265,6 +270,7 @@ export function resolveReloadValueShape(
   }
 
   const parsedBaseline = tryParseBaseline(baselineValue);
+  if (parsedBaseline && hasSourceReference(parsedBaseline)) return null;
 
   if (valueShape.kind === "mixed") {
     if (parsedBaseline && isPhandleCellArrayValue(parsedBaseline)) {
@@ -434,6 +440,9 @@ function authoringIssueForParsedValue(
   parsedValue: DtsValue,
   valueShape: ReloadValueShape
 ): ReloadAuthoringIssue | null {
+  if (hasSourceReference(parsedValue)) {
+    return { reason: "unparsable", message: "DTS 路径引用和外部二进制引用需要通过工程编译解析。" };
+  }
   if (valueShape?.kind === "string") {
     if (parsedValue.kind !== "strings" || parsedValue.values.length !== 1) {
       return { reason: "not-single-string" };
@@ -784,6 +793,7 @@ export function canonicalizeReloadValue(
     return value.segments
       .map((segment) => {
         if (segment.kind === "string") return JSON.stringify(segment.value);
+        if (segment.kind !== "cells") return formatDtsSourceReference(segment);
         const cells = segment.cells
           .map((cell) => {
             if (cell.kind === "integer") return decimalCellText(cell);
@@ -852,7 +862,7 @@ export function canonicalizeMixedAsDtbCells(
       while (bytes.length % 4 !== 0) bytes.push(0);
       continue;
     }
-    if (segment.bits !== 32) return null;
+    if (segment.kind !== "cells" || segment.bits !== 32) return null;
     for (const cell of segment.cells) {
       if (cell.kind === "phandle") {
         const resolved = resolvePhandle(cell.label);

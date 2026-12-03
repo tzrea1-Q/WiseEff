@@ -278,6 +278,25 @@ describe("checkPinnedToolchainVersions", () => {
 });
 
 describe("createDtsToolchainRunner", () => {
+  it("requires frozen binary inputs for reachable members and leaves unselected members out of compilation", async () => {
+    const compile = vi.fn(() => ({ code:1, stderr:"compiler ran" }));
+    const runner = createDtsToolchainRunner({probeTools:async () => pinnedProbe(), spawnFn:fakeSpawnScript(compile)});
+    const files = new Map([
+      ["board.dts", {content:'/dts-v1/;\n/include/ "parts/hm.dtsi"\n/ {};'}],
+      ["parts/hm.dtsi", {content:'/ {\n  blob = /incbin/("hm_kernel.dtb");\n};'}],
+    ]);
+    const config = happyConfigSet({files, overlayOrder:[]});
+    for (const mode of ["release","warn"] as const) {
+      const result = await runner.validate(config, {mode});
+      expect(result).toMatchObject({ok:mode === "warn", failureCode:"compile-failed", diagnostics:[{
+        file:"parts/hm.dtsi", line:2, code:"external-binary-input", message:expect.stringContaining("hm_kernel.dtb"),
+      }]});
+    }
+    expect(compile).not.toHaveBeenCalled();
+    files.set("board.dts", {content:'/dts-v1/; /* /include/ "parts/hm.dtsi" */ / { note = "/incbin/"; };'});
+    expect((await runner.validate(config)).diagnostics).toContainEqual(expect.objectContaining({message:"compiler ran"}));
+    expect(compile).toHaveBeenCalledOnce();
+  });
   it("does not turn an unrelated absolute compiler path into a project source",async()=>{
     const runner=createDtsToolchainRunner({probeTools:async()=>pinnedProbe(),tmpDirFactory:trackingTmpDirFactory,
       spawnFn:fakeSpawnScript((_command,args)=>({code:2,stderr:`${args.at(-1)}:2.1-2: ERROR (test): same\n/Users/private/other.dts:2.1-2: ERROR (test): same\n`}))});

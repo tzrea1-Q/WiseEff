@@ -36,6 +36,13 @@ it.each(["/include/", "#include"])("imports digit-leading display-port propertie
   }]);
 });
 
+it("resolves local aliases and reports external labels and absolute paths in property data", async () => {
+  const source = '/ { aliases { i2c2 = &i2c2; serial0 = &serial0; }; i2c2: bus@1,0 {}; device { routes = &i2c2,&serial0,&{/bus@1,0},&{/soc/external@2,0}; }; };';
+  const result = await sharedDtsiPublicationSource(draftWithFiles({ "lib.dtsi": source }));
+  expect(result.members[0]?.content).toBe(source);
+  expect(result.manifest.externalReferences).toEqual(["&{/soc/external@2,0}", "serial0"]);
+});
+
 it.each(["loose members", "included members"])("accepts repeated labels on the same node in %s", async mode => {
   const files: Record<string, string> = {
     "rtc.dtsi": '/ { spmi: spmi { pmic: pmic@0 { rtc { compatible = "vendor,rtc"; interrupt-parent = <&pmic>; }; }; }; };',
@@ -243,4 +250,31 @@ it("stops with an explicit diagnostic when unique diagnostic text exceeds its bu
   }).toThrow(expect.objectContaining({ details: { diagnostics: expect.arrayContaining([
     expect.objectContaining({message:expect.stringContaining("1 MiB")}),
   ]) } }));
+});
+
+it("preserves binary references as distinct source literals and reports malformed incbin once", async () => {
+  const files = {
+    "lib.dtsi": '/ { device { a = /incbin/("blobs/a.dtb"); b = /incbin/("b.bin", 0, 4); c = /incbin/("b.bin"); note = "/incbin/(example)"; }; };',
+  };
+  const {manifest, members} = await sharedDtsiPublicationSource(draftWithFiles(files));
+  expect(members[0]?.content).toBe(files["lib.dtsi"]);
+  expect(manifest.externalBinaryReferences).toEqual(["b.bin", "blobs/a.dtb"]);
+  expect(manifest.includeGraph).toEqual([]);
+  expect(manifest.externalReferences).toEqual([]);
+  await expect(sharedDtsiPublicationSource(draftWithFiles({
+    "lib.dtsi": '/ { device {\n  blob = /incbin/("a.bin", 2);\n}; };',
+  }))).rejects.toMatchObject({details:{diagnostics:[
+    {sourceName:"lib.dtsi",line:2,message:expect.stringContaining("/incbin/")},
+  ]}});
+});
+
+it("inventories only the #include build's active binary references", async () => {
+  const draft = draftWithFiles({
+    "board.dts": '#include "trace.dtsi"',
+    "trace.dtsi": '/ { device {\n#if ACTIVE\n  blob = /incbin/("active.dtb");\n#else\n  blob = /incbin/("inactive.dtb");\n#endif\n}; };',
+  });
+  draft.buildInputs = {includeSearchPaths:[], defines:{ACTIVE:"1"}};
+  const source = await sharedDtsiPublicationSource(draft);
+  expect(source.manifest.externalBinaryReferences).toEqual(["active.dtb"]);
+  expect(source.preprocessing?.receipt).toBeDefined();
 });

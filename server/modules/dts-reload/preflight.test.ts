@@ -43,6 +43,14 @@ function target(nodePath: string, name: string, raw: string) {
 }
 
 describe("runDebugOverlayPreflight", () => {
+  it("reports a binary input prerequisite before generating an overlay artifact", async () => {
+    const result = await runDebugOverlayPreflight({
+      baseSource:'/dts-v1/; / { blob = /incbin/("hm_kernel.dtb"); };',
+      overlaySource:"/dts-v1/; /plugin/; / {};", targets:[],
+    });
+    expect(result).toMatchObject({ok:false, diagnostics:[{stage:"compile-base",message:expect.stringContaining("hm_kernel.dtb")}]});
+    expect(result.overlayBlob).toBeUndefined();
+  });
   it("passes an overlay that targets an existing node and property, and returns the compiled artifact", async () => {
     const targets = [target(NODE_PATH, "watchdog_time", "6000")];
 

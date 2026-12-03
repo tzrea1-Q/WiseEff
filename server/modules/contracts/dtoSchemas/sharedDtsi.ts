@@ -49,6 +49,8 @@ export const sharedDtsiManifestSchema = z.object({
   schemaVersion: z.literal("shared-dtsi/v1"),
   members: z.array(z.object({ id, sourceName: z.string(), checksum: z.string(), sizeBytes: z.number().int().nonnegative(), role: z.enum(["include", "header"]) }).strict()).min(1),
   externalReferences: z.array(z.string()),
+  /** Binary paths declared by active /incbin/ values, retained as build dependencies. */
+  externalBinaryReferences: z.array(z.string()).optional(),
   /** Source-declared selectors, compiled from active syntax; never formal Catalog identities. */
   compatibleSelectors:z.array(z.string()).optional(),
   dependencies:z.array(sharedDtsiDependencySchema).max(32).optional(),

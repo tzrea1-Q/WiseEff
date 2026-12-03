@@ -3,6 +3,32 @@ import { lexDts,parseDts,parseDtsValue,renderDtsValue,resolveDts,resolveDtsConfi
 import { expandDtsIncludes } from "./configSetResolver";
 
 describe("native absolute node-path references",()=>{
+  it("preserves literal trailing @ and digit-leading names through overlays, paths and deletions", () => {
+    const source = `/dts-v1/;
+/ { mmccard {}; card: mmccard@ { slot: 1861 {}; 1861-sdio@2 {}; }; };
+&slot { rate = <1861>; };
+&{/mmccard@/1861} { status = "okay"; };`;
+    const document = parseDts(source);
+    expect(serializeDts(document)).toBe(source);
+    const nodes = resolveDts(source).nodes;
+    expect(nodes.find(node => node.nodePath === "mmccard@")).toMatchObject({ name: "mmccard@", labels: ["card"] });
+    expect(nodes.find(node => node.nodePath === "mmccard@/1861")).toMatchObject({ name: "1861", status: "okay",
+      properties: expect.arrayContaining([expect.objectContaining({name: "rate", rawText: "<1861>"})]),
+    });
+    const overlay = '&card { /delete-node/ 1861; /delete-node/ 1861-sdio@2; }; / { /delete-node/ mmccard@; };';
+    const result = resolveDtsConfigSet({entryFile:"board.dts", includeSearchPaths:[], overlayOrder:["overlay.dtsi"], files:new Map([
+      ["board.dts", {fileVersionId:"v1", content:source}], ["overlay.dtsi", {fileVersionId:"v2", content:overlay}],
+    ])});
+    expect(result.diagnostics).toEqual([]);
+    const byPath = result.effective.nodesByLocator;
+    expect(byPath.get("/mmccard")?.deleted).toBe(false);
+    for (const path of ["/mmccard@", "/mmccard@/1861", "/mmccard@/1861-sdio@2"]) expect(byPath.get(path)?.deleted).toBe(true);
+  });
+
+  it.each(["1861: node {}", "&1861 {}", "mmccard @ {}", "mmccard@@ {}"])('rejects malformed node or label %s', node => {
+    expect(() => parseDts(`/ { ${node}; };`)).toThrow();
+  });
+
   it("keeps bounded library expansion and project source reachability together",()=>{
     const files=new Map([["library.dtsi",{fileVersionId:"root-v1",content:'/include/ "base.dtsi"\n'}],
       ["base.dtsi",{fileVersionId:"base-v1",content:"/ { soc {}; };\n"}]]);

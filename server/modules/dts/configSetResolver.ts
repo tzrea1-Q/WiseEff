@@ -192,7 +192,7 @@ export function resolveIncludeTarget(
   includingFile: string,
   requestedPath: string,
   includeSearchPaths: readonly string[],
-  files: ReadonlyMap<string, DtsConfigSetFile>,
+  files: Pick<ReadonlyMap<string, unknown>, "has">,
 ): IncludeResolution {
   if (posixPath.isAbsolute(requestedPath) || /[:\\\u0000-\u001f\u007f]/u.test(requestedPath)) return {ok:false,code:"path-escape"};
   const candidates = [

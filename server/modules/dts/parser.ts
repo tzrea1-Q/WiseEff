@@ -137,6 +137,7 @@ class Parser {
 
   private parseDirective(): DtsDirective {
     const tok = this.expect("directive");
+    if (tok.value === "/incbin/") throw new DtsParseError("/incbin/ 只能用于属性赋值。", tok.span.start);
     if (tok.value === "/include/") {
       const argTok = this.expect("string", "/include/ requires a string argument");
       const arg = argTok.value.slice(1, -1);
@@ -194,17 +195,7 @@ class Parser {
       name = "/";
       isOverlayRoot = true;
     } else {
-      const nameTok = this.expect("ident", "Expected node name");
-      name = nameTok.value;
-      if (this.check("at")) {
-        this.advance();
-        const addr = this.peek();
-        if (addr.kind === "number" || addr.kind === "ident") {
-          unitAddress = this.advance().value;
-        } else {
-          throw new DtsParseError(`Expected unit address after @ at ${addr.span.start}`, addr.span.start);
-        }
-      }
+      ({ name, unitAddress } = this.parseNodeName("lbrace"));
     }
 
     this.expect("lbrace");
@@ -270,25 +261,28 @@ class Parser {
     );
   }
 
+  private parseNodeName(delimiter: "lbrace" | "semi"): { name: string; unitAddress?: string } {
+    const token = this.expect("ident", "Expected node name");
+    const name = token.value;
+    if (!this.check("at")) return { name };
+    const at = this.advance();
+    // dtc preserves a trailing '@' in the node name. There is no address to index.
+    if (at.span.start === token.span.end && this.check(delimiter)) return { name: `${name}@` };
+    const address = this.peek();
+    if (address.kind === "number" || address.kind === "ident") return { name, unitAddress: this.advance().value };
+    throw new DtsParseError(`Expected unit address after @ at ${address.span.start}`, address.span.start);
+  }
+
   private parseDeleteDirective(): DtsDeletePropertyCst | DtsDeleteNodeCst {
     const tok = this.advance();
-    const nameTok = this.expect("ident", `Expected identifier after ${tok.value}`);
-    let unitAddress: string | undefined;
-    if (tok.value === "/delete-node/" && this.check("at")) {
-      this.advance();
-      const addr = this.peek();
-      if (addr.kind === "number" || addr.kind === "ident") {
-        unitAddress = this.advance().value;
-      } else {
-        throw new DtsParseError(`Expected unit address after @ at ${addr.span.start}`, addr.span.start);
-      }
-    }
-    const semi = this.expect("semi", `Expected ';' after ${tok.value} ${nameTok.value}`);
+    const { name, unitAddress } = tok.value === "/delete-node/" ? this.parseNodeName("semi")
+      : { name: this.expect("ident", `Expected identifier after ${tok.value}`).value };
+    const semi = this.expect("semi", `Expected ';' after ${tok.value} ${name}`);
     const span = { start: tok.span.start, end: semi.span.end };
     if (tok.value === "/delete-property/") {
-      return { kind: "delete-property", name: nameTok.value, span };
+      return { kind: "delete-property", name, span };
     }
-    return { kind: "delete-node", name: nameTok.value, unitAddress, span };
+    return { kind: "delete-node", name, unitAddress, span };
   }
 
   private parseProperty(): DtsPropertyCst {

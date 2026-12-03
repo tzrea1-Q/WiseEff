@@ -1,6 +1,6 @@
 import type { DtsValueType } from "@/application/ports/DtsStructuredRepository";
 import { dtsValueTypeLabel } from "@/domain/dts/dtsValueTypeLabels";
-import { parseDtsValue } from "@/domain/parameter-topology/parseDtsValue";
+import { formatDtsSourceReference, parseDtsValue } from "@/domain/parameter-topology/parseDtsValue";
 import type { DtsCell, DtsValue } from "@/domain/parameter-topology/types";
 import { decodeDtsString } from "./dtsString";
 export { decodeDtsString };
@@ -38,7 +38,8 @@ function classifyParsedValue(value: DtsValue, rawText: string): ClassifiedDtsVal
       valueType: "mixed",
       normalizedValue: value.segments.map((segment) => segment.kind === "string"
         ? segment.raw
-        : `${segment.bits === 32 ? "" : `/bits/ ${segment.bits} `}<${normalizeCells(segment.cells)}>`).join(", "),
+        : segment.kind === "cells" ? `${segment.bits === 32 ? "" : `/bits/ ${segment.bits} `}<${normalizeCells(segment.cells)}>`
+        : formatDtsSourceReference(segment)).join(", "),
     };
     case "cells": {
       const cells = value.groups.flat();

@@ -17,6 +17,8 @@ export type DtsCell =
 
 export type DtsValueSegment =
   | { kind: "string"; raw: string; value: string }
+  | { kind: "path-reference"; target: string }
+  | { kind: "incbin"; path: string; raw: string; offset?: string; length?: string }
   | { kind: "cells"; bits: 8 | 16 | 32 | 64; cells: DtsCell[] };
 
 export type DtsValue =
