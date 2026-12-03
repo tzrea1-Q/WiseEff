@@ -1575,6 +1575,28 @@ describe("ProjectConfigurationWorkbench", () => {
     expect(revisions.mock.calls.length).toBeGreaterThan(1);
   });
 
+  it("keeps the initialization reason and rechecks the preview after dependency inspection", async () => {
+    let previewReads = 0;
+    const apiClient = createApiClient({ baseUrl: "", fetchImpl: async input => {
+      if (String(input).endsWith("/member-addition/preview")) {
+        previewReads++;
+        return Response.json({ error: { code: "VALIDATION_FAILED", message: "缺少来源" } }, { status: 400 });
+      }
+      return Response.json({item: {pins: [], digest: "e".repeat(64)}});
+    }});
+    renderSourceWorkbench({ apiClient, topologyRepository: createTopologyRepository({ listConfigRevisions: vi.fn(async () => []) }) });
+    fireEvent.click(await screen.findByRole("button", {name: "以此文件建立首条修订"}));
+    const first = await screen.findByRole("dialog", {name: "建立首条配置修订"});
+    fireEvent.change(within(first).getByRole("textbox", {name: "初始化原因"}), {target: {value: "使用项目入口"}});
+    fireEvent.click(await within(first).findByRole("button", {name: "共享 DTSI 依赖"}));
+    const dependencies = await screen.findByRole("dialog", {name: "初始化共享 DTSI 依赖"});
+    fireEvent.click(within(dependencies).getByRole("button", {name: "关闭"}));
+    const resumed = await screen.findByRole("dialog", {name: "建立首条配置修订"});
+    expect(await within(resumed).findByRole("alert")).toHaveTextContent("缺少来源");
+    expect(within(resumed).getByRole("textbox", {name: "初始化原因"})).toHaveValue("使用项目入口");
+    expect(previewReads).toBe(2);
+  });
+
   it("repairs unresolved source from a failed preview, retaining text across dependency inspection and a failed save", async () => {
     const repair = '/dts-v1/;\n/include/ "still-missing.dtsi"\n&charger { status = "okay"; };\n';
     const saves: Record<string, unknown>[] = [];

@@ -277,7 +277,10 @@ An Organization Admin can open **Deletion impact preview** from a project's acti
 In "Configuration workbench" (`/parameter-admin/projects/:projectId/configuration`):
 
 - Before the first configuration revision, a project configuration administrator can select an existing private DTS in the source pane, choose **Edit**, enter a reason, and save a source version. You can save while includes or label references remain unresolved. Reopening the workbench loads the latest version of the same file and preserves its upload history.
-- Open **Shared DTSI dependencies**, select a published resource and version, verify its mount directory against the paths in the project source, and add it to the list. Enter a reason and save the list. You can come back to add or adjust dependencies. Keep distinct relative paths when two directories contain a DTSI with the same name.
+- Open **Shared DTSI dependencies** and choose **Add dependency** under **Direct dependencies**. Select a published resource and version, enter the mount directory used by the project source, and add it to the list. Keep distinct relative paths when two directories contain a DTSI with the same name. To update an existing resource, choose **Change dependency** on its row. Check the order, enter a reason, and save the list. If you opened the list from the first-revision preview, the workbench rechecks the preview when you return and keeps the initialization reason you entered.
+
+  ![Choosing a published version and mount directory for the first revision](images/parameter-management-initial-shared-dependency.png)
+
 - When ready, open the actual project entry file and choose **Create the first revision with this file**. Review the fixed shared versions, any includes to be added to the entry, and the diagnostics. Enter a reason and confirm. If a file or target is still missing, use the actions in the diagnostics dialog to edit the source or add a dependency. The saved source versions and dependency list remain available.
 
   ![Editing overlay.dts and selecting shared DTSI dependencies before the first configuration revision](images/parameter-management-first-dts-revision.png)

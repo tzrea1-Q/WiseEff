@@ -2445,9 +2445,10 @@ export function ProjectConfigurationWorkbench({
       {initialConfiguration.dialogs}
       {setRootTarget && selectedConfigSet && setRootTarget.member.configSetId === selectedConfigSet.id ? <WorkbenchSetRootDialog projectId={project.id} configSetId={selectedConfigSet.id}
         initialize={setRootTarget.initialize}
+        editingPins={initialConfiguration.pinsOpen}
         onEditInitialSource={setRootTarget.initialize && initialConfiguration.canStart && setRootTarget.member.currentVersionId && !setRootTarget.member.sharedReference && /\.dtsi?$/i.test(setRootTarget.member.fileName)
           ? () => { initialConfiguration.openSource(setRootTarget.member); setSetRootTarget(null); } : undefined}
-        onManageInitialPins={setRootTarget.initialize && initialConfiguration.canStart ? () => { initialConfiguration.openPins(); setSetRootTarget(null); } : undefined}
+        onManageInitialPins={setRootTarget.initialize && initialConfiguration.canStart ? initialConfiguration.openPins : undefined}
         client={additionClient}
         fileId={setRootTarget.member.fileId} fileName={setRootTarget.member.fileName} onDismiss={() => setSetRootTarget(null)}
         onApplied={() => {

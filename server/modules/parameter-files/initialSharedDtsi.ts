@@ -26,7 +26,7 @@ async function currentPins(db: Database, organizationId: string, target: Target,
   const set = result.rows[0];
   if (!set) throw new ApiError("NOT_FOUND", "目标配置不存在或不属于当前项目。");
   if ((await db.query("select 1 from public.dts_config_revisions where config_set_id=$1 limit 1", [target.configSetId])).rowCount) {
-    throw new ApiError("CONFLICT", "配置已建立修订，请刷新后通过配置组成管理共享引用。");
+    throw new ApiError("CONFLICT", "配置已建立修订，请刷新后通过配置组成管理共享引用。", { reason: "initial-configuration-already-initialized" });
   }
   return { pins: set.pins, digest: sourceRevisionDigest(set.pins) };
 }
@@ -55,7 +55,9 @@ export async function replaceInitialSharedDtsiPins(db: Database, auth: AuthConte
     await lockSharedDtsiReferences(tx, auth);
     const before = await currentPins(tx, organizationId, input, true);
     if (before.digest === digest) return before;
-    if (before.digest !== input.expectedDigest) throw new ApiError("CONFLICT", "共享依赖草稿已变化，请刷新后重新核对。");
+    if (before.digest !== input.expectedDigest) {
+      throw new ApiError("CONFLICT", "共享依赖草稿已变化，请刷新后重新核对。", { reason: "initial-shared-pins-stale" });
+    }
     const closure = await loadSharedDtsiClosure(tx, auth, pins);
     await assertSharedDtsiNewReferences(tx, auth, closure);
     composeDtsBuildInputs({ includeSearchPaths: ["."], defines: {} }, closure);
