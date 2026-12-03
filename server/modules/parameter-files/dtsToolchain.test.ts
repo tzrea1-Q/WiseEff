@@ -24,6 +24,7 @@ import {
 import { missingReferencedLabels } from "../dts/danglingAnchorStub";
 import { resolveDtsConfigSet } from "../dts/configSetResolver";
 import { prepareDtsSources } from "../dts/cppSources";
+import { nativeDtcInputs } from "./nativeDtcInputs";
 
 type FakeChild = ChildProcess & {
   stdoutEmitter: EventEmitter;
@@ -278,6 +279,20 @@ describe("checkPinnedToolchainVersions", () => {
 });
 
 describe("createDtsToolchainRunner", () => {
+  it("stages only frozen native includes and resolves a declared search directory", () => {
+    const files = new Map([
+      ["boards/phone.dts", {content:'/dts-v1/; /include/\n  "common.dtsi"'}],
+      ["vendor/common.dtsi", {content:'/* /incbin/("unused") */ / { title = "/incbin/"; };'}],
+      ["other.dtsi", {content:'/ { blob = /incbin/("unused.dtb"); };'}],
+    ]);
+    const compile = () => nativeDtcInputs(files, ["boards/phone.dts"], ["vendor"]);
+    const result = compile();
+    expect(result.issue).toBeUndefined();
+    expect([...result.files.keys()]).toEqual(["boards/phone.dts","vendor/common.dtsi"]);
+    expect(result.files.get("boards/phone.dts")?.content).toContain('"../vendor/common.dtsi"');
+    files.set("vendor/common.dtsi",{content:'/include/ "absent.dtsi"\n/ {};' });
+    expect(compile().issue).toMatchObject({file:"vendor/common.dtsi",line:1,code:"include-missing"});
+  });
   it("requires frozen binary inputs for reachable members and leaves unselected members out of compilation", async () => {
     const compile = vi.fn(() => ({ code:1, stderr:"compiler ran" }));
     const runner = createDtsToolchainRunner({probeTools:async () => pinnedProbe(), spawnFn:fakeSpawnScript(compile)});
