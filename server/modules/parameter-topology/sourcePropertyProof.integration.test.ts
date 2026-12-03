@@ -366,8 +366,9 @@ describe("exact DTS source value proof before pin creation", () => {
     await expect(db.transaction(async tx => {
       // Four members were created by the base fixture. The last two additions exceed the SQL fetch limit.
       const extras = maxFiles - 4;
-      // Avoid compiling a trigger plan per fixture row while keeping every provenance check active.
-      await tx.query("set local jit = off");
+      // Keep bulk fixture trigger queries in their declared join order; every provenance check stays active.
+      await tx.query("set local join_collapse_limit = 1");
+      await tx.query("set local from_collapse_limit = 1");
       await tx.query(`insert into project_parameter_files(id,organization_id,project_id,file_name,format,config_set_id,config_set_role)
         select 'capacity-file-'||i,$1,$2,'part-'||i||'.dtsi','dts',$3,'include' from generate_series(1,$4::int) i`,
         [organizationId,projectId,configSetId,extras + 2]);
@@ -383,7 +384,8 @@ describe("exact DTS source value proof before pin creation", () => {
       await tx.query(`insert into dts_config_revision_members(id,config_revision_id,file_id,file_version_id,source_name,role,sort_order)
         select 'next-'||id,'capacity-next',file_id,file_version_id,source_name,role,sort_order from dts_config_revision_members where config_revision_id=$1`,
         [identity.configRevisionId]);
-      await tx.query("set local jit = default");
+      await tx.query("set local join_collapse_limit = default");
+      await tx.query("set local from_collapse_limit = default");
       await lockExactSourceRevisionsForProof(tx,[identity,{...identity,configRevisionId:"capacity-next"}]);
       await expect(lockExactSourceRevisionsForProof(tx,[{ ...identity, projectId:"different-project" }, identity]))
         .rejects.toMatchObject({ code:"CONFLICT", details:{ reason:"source-proof-invalid" } });
