@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
+import { dtsSourceCapacityProblem } from "../../../src/domain/dts/sourceCapacity";
 import type { Database } from "../../shared/database/client";
 import { ApiError } from "../../shared/http/errors";
 import type { AuthContext } from "../auth/types";
@@ -28,8 +29,9 @@ const conflict = (message="草稿或共享版本已变化，请重新生成发�
 export async function completePublicationSource(db:Database,auth:AuthContext,draft:SharedDtsiDraft) {
   const resources=await loadSharedDtsiClosure(db,auth,draft.dependencies??[],draft.resourceId);
   const members=[...draft.members,...closureMembers(resources)];
-  if(members.length>128 || members.reduce((size,member)=>size+Buffer.byteLength(member.content),0)>16_777_216)
-    throw new ApiError("VALIDATION_FAILED","完整依赖超过 128 个文件或 16 MiB。");
+  const capacityProblem = dtsSourceCapacityProblem("共享资源及其依赖", members.length,
+    members.reduce((size, member) => size + Buffer.byteLength(member.content), 0));
+  if (capacityProblem) throw new ApiError("VALIDATION_FAILED", capacityProblem);
   const paths=new Set<string>();
   for(const member of members) {
     const path=member.sourceName.normalize("NFC");

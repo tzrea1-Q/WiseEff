@@ -14,6 +14,7 @@ import type { ConfigRevisionManifest } from "./types";
 import { prepareDtsSources } from "../dts/cppSources";
 import { resolveDtsConfigSetAsync } from "../dts/configSetResolver";
 import { createDtsToolchainRunner } from "../parameter-files/dtsToolchain";
+import { dtsSourceCapacity } from "../../../src/domain/dts/sourceCapacity";
 
 describe("exact DTS source value proof before pin creation", () => {
   let database: Awaited<ReturnType<typeof createEphemeralTestDatabase>>;
@@ -357,6 +358,42 @@ describe("exact DTS source value proof before pin creation", () => {
       await tx.query(`update dts_config_revisions set include_search_paths=jsonb_build_array(repeat('x',8*1024*1024)) where id=$1`, [identity.configRevisionId]);
       return proveExactDtsProperty(tx,storage,identity);
     })).rejects.toMatchObject({ code: "CONFLICT",details: { reason: "source-proof-limit" } });
+  });
+
+  it("locks two full revisions independently and counts every over-limit member before reading objects", async () => {
+    const rollback = new Error("roll back revision capacity fixture");
+    const { maxFiles } = dtsSourceCapacity;
+    await expect(db.transaction(async tx => {
+      // Four members were created by the base fixture. The last two additions exceed the SQL fetch limit.
+      const extras = maxFiles - 4;
+      // Avoid compiling a trigger plan per fixture row while keeping every provenance check active.
+      await tx.query("set local jit = off");
+      await tx.query(`insert into project_parameter_files(id,organization_id,project_id,file_name,format,config_set_id,config_set_role)
+        select 'capacity-file-'||i,$1,$2,'part-'||i||'.dtsi','dts',$3,'include' from generate_series(1,$4::int) i`,
+        [organizationId,projectId,configSetId,extras + 2]);
+      await tx.query(`insert into project_parameter_file_versions(id,file_id,version_number,storage_key,checksum,size_bytes,parsed_index,origin,created_by_user_id)
+        select 'capacity-version-'||i,'capacity-file-'||i,1,v.storage_key,v.checksum,v.size_bytes,v.parsed_index,v.origin,v.created_by_user_id
+        from project_parameter_file_versions v cross join generate_series(1,$1::int) i where v.id='version-proof-3'`, [extras + 2]);
+      const add = (from: number, to: number) => tx.query(`insert into dts_config_revision_members(id,config_revision_id,file_id,file_version_id,source_name,role,sort_order)
+        select 'capacity-member-'||i,$1,'capacity-file-'||i,'capacity-version-'||i,'part-'||i||'.dtsi','include',i+4
+        from generate_series($2::int,$3::int) i`, [identity.configRevisionId,from,to]);
+      await add(1, extras);
+      await tx.query(`insert into dts_config_revisions(id,organization_id,project_id,config_set_id,revision_number,status,entry_file)
+        values ('capacity-next',$1,$2,$3,2,'resolved','board.dts')`, [organizationId,projectId,configSetId]);
+      await tx.query(`insert into dts_config_revision_members(id,config_revision_id,file_id,file_version_id,source_name,role,sort_order)
+        select 'next-'||id,'capacity-next',file_id,file_version_id,source_name,role,sort_order from dts_config_revision_members where config_revision_id=$1`,
+        [identity.configRevisionId]);
+      await tx.query("set local jit = default");
+      await lockExactSourceRevisionsForProof(tx,[identity,{...identity,configRevisionId:"capacity-next"}]);
+      await expect(lockExactSourceRevisionsForProof(tx,[{ ...identity, projectId:"different-project" }, identity]))
+        .rejects.toMatchObject({ code:"CONFLICT", details:{ reason:"source-proof-invalid" } });
+      expect((await loadExactSourceRevisionForProof(tx,storage,identity)).members).toHaveLength(maxFiles);
+      await add(extras + 1, extras + 2);
+      const error = { code:"CONFLICT", message:expect.stringContaining(`${maxFiles + 2} 个文件`), details:{reason:"source-proof-limit"} };
+      await expect(lockExactSourceRevisionsForProof(tx,[identity])).rejects.toMatchObject(error);
+      await expect(loadExactSourceRevisionForProof(tx,storage,identity)).rejects.toMatchObject(error);
+      throw rollback;
+    })).rejects.toBe(rollback);
   });
 
   it("fences unpinned version metadata, member aliases and inserted effects through real PostgreSQL locks", async () => {

@@ -1,16 +1,15 @@
 /** Strip DTS block and line comments; keep comment-like text inside string literals. */
 export function stripDtsComments(source: string, strict = false): string {
+  if (!source.includes("/*") && !source.includes("//")) return source;
   const out: string[] = [];
-  let i = 0;
+  let i = 0, start = 0;
   let inString = false;
 
   while (i < source.length) {
     const ch = source[i];
 
     if (inString) {
-      out.push(ch);
       if (ch === "\\" && i + 1 < source.length) {
-        out.push(source[i + 1]);
         i += 2;
         continue;
       }
@@ -23,40 +22,23 @@ export function stripDtsComments(source: string, strict = false): string {
 
     if (ch === '"') {
       inString = true;
-      out.push(ch);
       i += 1;
       continue;
     }
 
-    if (ch === "/" && source[i + 1] === "*") {
-      if (strict && source.indexOf("*/", i + 2) === -1) throw new SyntaxError("Unterminated DTS block comment");
-      out.push("  ");
-      i += 2;
-      while (i < source.length) {
-        if (source[i] === "*" && source[i + 1] === "/") {
-          out.push("  ");
-          i += 2;
-          break;
-        }
-        out.push(source[i] === "\n" ? "\n" : " ");
-        i += 1;
-      }
+    const block = ch === "/" && source[i + 1] === "*";
+    if (block || (ch === "/" && source[i + 1] === "/")) {
+      const close = source.indexOf(block ? "*/" : "\n", i + 2);
+      if (strict && block && close === -1) throw new SyntaxError("Unterminated DTS block comment");
+      const end = close === -1 ? source.length : block ? close + 2 : close;
+      out.push(source.slice(start, i), source.slice(i, end).replace(/[^\n]+/g, run => " ".repeat(run.length)));
+      start = end;
+      i = end;
       continue;
     }
 
-    if (ch === "/" && source[i + 1] === "/") {
-      out.push("  ");
-      i += 2;
-      while (i < source.length && source[i] !== "\n") {
-        out.push(" ");
-        i += 1;
-      }
-      continue;
-    }
-
-    out.push(ch);
     i += 1;
   }
 
-  return out.join("");
+  return out.length ? out.join("") + source.slice(start) : source;
 }

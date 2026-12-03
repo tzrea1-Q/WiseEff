@@ -8,6 +8,7 @@ import { loadFormerRootOverlayFiles } from "./configSetSnapshot";
 import type { CanonicalSourceManifest } from "./canonicalSource";
 import { dtsBuildInputsSchema } from "../contracts/dtoSchemas/dtsPreprocessing";
 import { loadActiveOrganizationSourceRegistrations } from "../parameter-bindings/catalogProjectValueSync";
+import { dtsSourceCapacityProblem } from "../../../src/domain/dts/sourceCapacity";
 
 export type InitializationCopyGroup = {
   key: string; sourceProjectId: string; sourceConfigSetId: string; sourceConfigRevisionId: string;
@@ -43,8 +44,8 @@ export async function loadInitializationCopySources(db: Queryable, storage: Obje
        on version.id=file.current_version_id and version.file_id=file.id
      where file.organization_id=$1 and file.project_id=any($2::text[]) order by file.id for update of file nowait`, [organizationId, projectIds])).rows;
   if (!inventory.length) conflict("来源项目没有可复制的配置源码，请选择其他项目或从零开始。");
-  if (inventory.length > 128 || inventory.reduce((sum, row) => sum + row.sizeBytes, 0) > 32 * 1024 * 1024)
-    conflict("完整复制超过 128 个文件或 32 MiB 的来源容量。");
+  const capacityProblem = dtsSourceCapacityProblem("完整配置复制", inventory.length, inventory.reduce((sum, row) => sum + row.sizeBytes, 0));
+  if (capacityProblem) conflict(capacityProblem);
   if (inventory.some(row => !row.configSetId || !row.fileVersionId || !row.storageKey || !sets.some(set => set.id === row.configSetId)))
     conflict("来源文件尚未加入完整配置或缺少当前版本，请先完成来源配置。");
   const groups: InitializationCopyGroup[] = [];

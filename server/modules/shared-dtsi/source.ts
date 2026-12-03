@@ -4,6 +4,7 @@ import { lexDts, parseDtsValue, type DtsNodeCst } from "../dts";
 import { parseDtsForDiagnostics } from "../dts/parser";
 import { expandDtsIncludes, resolveIncludeTarget, SourceProofLimit } from "../dts/configSetResolver";
 import { dtsReferencePath } from "../../../src/domain/dts/reference";
+import { dtsSourceCapacity } from "../../../src/domain/dts/sourceCapacity";
 import { DtsIncbinError } from "../../../src/domain/dts/incbin";
 import { parseCanonicalCompatibleSelector } from "../parameter-catalog-contract";
 import type { SharedDtsiDraft, SharedDtsiManifest } from "../contracts/dtoSchemas/sharedDtsi";
@@ -159,7 +160,7 @@ export async function sharedDtsiPublicationSource(draft: SharedDtsiDraft) {
     }
     catch (error) {
       if (!(error instanceof SourceProofLimit)) throw error;
-      diagnostics.add(root.sourceName,undefined,"include 展开源码超过安全上限。");
+      diagnostics.add(root.sourceName,undefined,error.message || "include 展开源码超过安全上限。");
       break;
     }
     const report=(offset:number|undefined,message:string)=>{
@@ -167,7 +168,10 @@ export async function sharedDtsiPublicationSource(draft: SharedDtsiDraft) {
       diagnostics.add(origin?.fileName ?? root.sourceName,origin?.offset,message);
     };
     expandedBytes+=Buffer.byteLength(expanded.text);
-    if (expandedBytes>32*1024*1024) { report(undefined,"include 展开源码超过 32 MiB。"); break; }
+    if (expandedBytes > dtsSourceCapacity.maxTotalBytes) {
+      report(undefined,`全部入口累计展开源码超过 ${dtsSourceCapacity.maxTotalBytes / (1024 * 1024)} MiB。`);
+      break;
+    }
     try {
       const tokens=lexDts(expanded.text, (offset,message)=>report(offset,message.replace(/ at offset \d+$/u,"")));
       for (const token of tokens.entries()) {

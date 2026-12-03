@@ -6,6 +6,7 @@ import { stripDtsComments } from "./preprocess";
 import { lexDts } from "./lexer";
 import { DtsPreprocessingError, dtsPreprocessingInputDigest, prepareDtsSources, requiresDtsPreprocessing, type PreparedDtsSources, type DtsPreprocessingReceipt, type DtsPreprocessingFailureCode } from "./cppSources";
 import { dtsActualPathTarget,dtsReferencePath,DtsPathReferenceError } from "../../../src/domain/dts/reference";
+import { dtsMaxExpandedUnitBytes, dtsSourceCapacity } from "../../../src/domain/dts/sourceCapacity";
 import type { DtsDeleteNodeCst, DtsDeletePropertyCst, DtsNodeCst, DtsPropertyCst, DtsValue, DtsValueType } from "./types";
 
 /**
@@ -148,6 +149,7 @@ interface Segment {
 
 interface Builder {
   text: string;
+  unitBytes: number;
   segments: Segment[];
   sourceFiles: Set<string>;
   proofBudget?: { expandedBytes: number; entries: number; metadataBytes: number };
@@ -216,8 +218,13 @@ export function resolveIncludeTarget(
 function appendText(builder: Builder, text: string, fileName: string, sourceStart: number): void {
   if (text.length === 0) return;
   if (builder.proofBudget) {
-    builder.proofBudget.expandedBytes += Buffer.byteLength(text);
-    if (builder.proofBudget.expandedBytes > 32 * 1024 * 1024) throw new SourceProofLimit();
+    const bytes = Buffer.byteLength(text);
+    builder.unitBytes += bytes;
+    builder.proofBudget.expandedBytes += bytes;
+    if (builder.unitBytes > dtsMaxExpandedUnitBytes)
+      throw new SourceProofLimit(`单入口 include 展开超过 ${dtsMaxExpandedUnitBytes / (1024 * 1024)} MiB。`);
+    if (builder.proofBudget.expandedBytes > dtsSourceCapacity.maxTotalBytes)
+      throw new SourceProofLimit(`完整配置各入口累计展开超过 ${dtsSourceCapacity.maxTotalBytes / (1024 * 1024)} MiB。`);
   }
   const start = builder.text.length;
   builder.text += text;
@@ -308,7 +315,7 @@ function expandFile(
 /** Bounded native include expansion with original source spans, also usable by reusable libraries. */
 export function expandDtsIncludes(input: Pick<DtsConfigSetInput,"entryFile"|"files"|"includeSearchPaths">,
   reportLexError?: (fileName: string, offset: number, message: string) => void) {
-  const builder: Builder = {text:"",segments:[],sourceFiles:new Set(),proofBudget:{expandedBytes:0,entries:0,metadataBytes:0}};
+  const builder: Builder = {text:"",unitBytes:0,segments:[],sourceFiles:new Set(),proofBudget:{expandedBytes:0,entries:0,metadataBytes:0}};
   const diagnostics: DtsResolutionDiagnostic[] = [];
   expandFile(input.entryFile,[],input.files,input.includeSearchPaths,diagnostics,builder,true,reportLexError);
   return {text:builder.text,diagnostics,originAt(offset:number) {
@@ -527,7 +534,7 @@ function ingestDocument(
   proofBudget?: Builder["proofBudget"],
   preprocessing?: PreparedDtsSources,
 ): void {
-  const builder: Builder = { text: "", segments: [], sourceFiles, proofBudget };
+  const builder: Builder = { text: "", unitBytes: 0, segments: [], sourceFiles, proofBudget };
 
   let topLevel: DtsNodeCst[];
   try {
@@ -662,7 +669,7 @@ export function resolveDtsConfigSet(input: DtsConfigSetInput): DtsConfigSetResul
     }] };
     if (!(error instanceof SourceProofLimit)) throw error;
     return { effective: { nodesByLocator: new Map() }, sourceFiles: [], diagnostics: [{
-      code: "source-proof-limit",severity: "error",fileName: input.entryFile,message: "Exact source proof exceeds its bounded capacity.",
+      code: "source-proof-limit",severity: "error",fileName: input.entryFile,message: error.message || "Exact source proof exceeds its bounded capacity.",
     }] };
   }
 }

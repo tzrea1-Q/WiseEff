@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { dtsSourceCapacityProblem } from "../../../src/domain/dts/sourceCapacity";
 import type { Database } from "../../shared/database/client";
 import { ApiError } from "../../shared/http/errors";
 import type { AuthContext } from "../auth/types";
@@ -9,6 +10,7 @@ import { getSharedDtsiVersion } from "./publication";
 
 type Pin=NonNullable<SharedDtsiManifest["dependencies"]>[number];
 export type SharedDtsiClosureResource=NonNullable<SharedDtsiManifest["dependencyClosure"]>[number] & {item:SharedDtsiVersion;direct:boolean};
+export const sharedDtsiMaxClosureResources = 64;
 export const mountedSharedPath=(mountPath:string,sourceName:string)=>mountPath?`${mountPath}/${sourceName}`:sourceName;
 const invalid=(message:string):never=>{throw new ApiError("VALIDATION_FAILED",message,{reason:"shared-dependency-conflict"});};
 
@@ -26,7 +28,6 @@ export function composeDtsBuildInputs(local: DtsBuildInputs, resources: Array<{ 
       defines[name] = value;
     }
   }
-  // The complete source owner still enforces its 128-member / 16-MiB and include ambiguity bounds.
   if (includeSearchPaths.length > 128 || Object.keys(defines).length > 32) invalid("完整配置的构建目录或宏超过受控上限。");
   return { includeSearchPaths, defines: Object.fromEntries(Object.entries(defines).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) };
 }
@@ -44,18 +45,22 @@ export async function loadSharedDtsiClosure(db:Database,auth:AuthContext,pins:Pi
       if(previous.versionId!==pin.versionId || previous.mountPath!==pin.mountPath)invalid(`${previous.name}：同一资源的版本或挂载路径冲突。`);
       previous.direct ||= direct;return;
     }
-    if(resources.length>=64)invalid("共享资源闭包超过 64 个资源。");
+    if(resources.length>=sharedDtsiMaxClosureResources)invalid(`共享资源闭包超过 ${sharedDtsiMaxClosureResources} 个资源。`);
     const item=await getSharedDtsiVersion(db,auth,pin.resourceId,pin.versionId);
     const resource={...pin,name:item.name,version:item.version,digest:item.digest,item,direct};
     seen.set(pin.resourceId,resource);resources.push(resource);
+    files += item.members.length;
     for(const member of item.members) {
+      const memberBytes = Buffer.byteLength(member.content);
+      bytes += memberBytes;
       const path=mountedSharedPath(pin.mountPath,member.sourceName).normalize("NFC");
       if(path.length>240 || path.split("/").length>16)invalid(`${item.name}：完整挂载路径超过 240 字符或 16 层。`);
       if(paths.has(path))invalid(`${path}：共享资源挂载路径重复。`);
-      paths.add(path);files++;bytes+=member.sizeBytes;
-      if(files>128 || bytes>16_777_216)invalid("共享资源闭包超过 128 个文件或 16 MiB。");
-      if(member.sizeBytes!==Buffer.byteLength(member.content) || member.checksum!==`sha256:${createHash("sha256").update(member.content).digest("hex")}`)invalid(`${item.name}：固定版本源码校验失败。`);
+      paths.add(path);
+      if(member.sizeBytes!==memberBytes || member.checksum!==`sha256:${createHash("sha256").update(member.content).digest("hex")}`)invalid(`${item.name}：固定版本源码校验失败。`);
     }
+    const capacityProblem = dtsSourceCapacityProblem("共享资源及其依赖", files, bytes);
+    if (capacityProblem) invalid(capacityProblem);
     for(const child of item.manifest.dependencies??[])await visit({...child,mountPath:mountedSharedPath(pin.mountPath,child.mountPath).replace(/\/$/u,"")},[...ancestors,pin.resourceId],false);
     for(const frozen of item.manifest.dependencyClosure??[]) {
       const resolved=seen.get(frozen.resourceId);
