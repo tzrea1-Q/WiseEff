@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { sharedDtsiDependencySchema, type SharedDtsiResourceSummary, type SharedDtsiVersionSummary } from "@wiseeff/dto-schemas";
 import { SelectControl } from "@/components/common/SelectControl";
 import { Button } from "@/components/ui/button";
@@ -10,86 +10,139 @@ import type { createSharedDtsiClient } from "@/infrastructure/http/sharedDtsiCli
 export type PinSelection = Pick<InitialSharedPin, "resourceId" | "versionId">;
 type Resource = Pick<SharedDtsiResourceSummary, "resourceId" | "name">;
 type SharedClient = ReturnType<typeof createSharedDtsiClient>;
+type PageResult<T> = { request: string; client: SharedClient } & ({ page: { items: T[]; total: number }; error?: never } | { page?: never; error: string });
 
-export function WorkbenchInitialPinPicker({ client, seed, pins, onStage, onCancel, onPending }: {
-  client: SharedClient; seed?: PinSelection; pins: InitialSharedPin[];
+const PAGE_SIZE = 20;
+
+export function WorkbenchInitialPinPicker({ client, seed, pins, editing = false, onStage, onCancel, onPending }: {
+  client: SharedClient; seed?: PinSelection; pins: InitialSharedPin[]; editing?: boolean;
   onStage: (pin: InitialSharedPin, label: string) => void; onCancel: () => void; onPending: (pending: boolean) => void;
 }) {
   const [resource, setResource] = useState<Resource | null>(null), [version, setVersion] = useState<SharedDtsiVersionSummary | null>(null);
-  const [mountPath, setMountPath] = useState(pins.find(pin => pin.resourceId === seed?.resourceId)?.mountPath ?? "");
+  const initialMountPath = pins.find(pin => pin.resourceId === seed?.resourceId)?.mountPath ?? "";
+  const [mountPath, setMountPath] = useState(initialMountPath);
   const [query, setQuery] = useState(""), [resourceOffset, setResourceOffset] = useState(0), [versionOffset, setVersionOffset] = useState(0);
-  const [resourcePage, setResourcePage] = useState<{ items: SharedDtsiResourceSummary[]; total: number } | null>(null);
-  const [versionPage, setVersionPage] = useState<{ items: SharedDtsiVersionSummary[]; total: number } | null>(null);
-  const [seedError, setSeedError] = useState(""), [resourcesError, setResourcesError] = useState(""), [versionsError, setVersionsError] = useState("");
-  const [retry, setRetry] = useState(0);
+  const [resourceResult, setResourceResult] = useState<PageResult<SharedDtsiResourceSummary> | null>(null);
+  const [versionResult, setVersionResult] = useState<PageResult<SharedDtsiVersionSummary> | null>(null);
+  const [seedError, setSeedError] = useState("");
+  const [seedRetry, setSeedRetry] = useState(0), [resourceRetry, setResourceRetry] = useState(0), [versionRetry, setVersionRetry] = useState(0);
+  const [useSeed, setUseSeed] = useState(Boolean(seed));
+  const searchRef = useRef<HTMLInputElement>(null), mountRef = useRef<HTMLInputElement>(null);
+  const id = useId();
+  const excluded = pins.map(pin => pin.resourceId).join(",");
+  const resourceId = resource?.resourceId;
+  const resourceRequest = JSON.stringify([query, excluded, resourceOffset, resourceRetry]);
+  const versionRequest = JSON.stringify([resourceId, versionOffset, versionRetry]);
+  const { page: resourcePage, error: resourcesError } = resourceResult?.request === resourceRequest && resourceResult.client === client ? resourceResult : {};
+  const { page: versionPage, error: versionsError } = versionResult?.request === versionRequest && versionResult.client === client ? versionResult : {};
+
+  useEffect(() => { (editing ? mountRef : searchRef).current?.focus(); }, [editing]);
 
   useEffect(() => {
     let active = true;
-    if (!seed) return;
-    setSeedError("");
+    if (!seed || !useSeed) return;
     void Promise.all([client.detail(seed.resourceId), client.version(seed.resourceId, seed.versionId)]).then(([detail, published]) => {
       if (!active) return;
       if (detail.resourceId !== seed.resourceId || detail.state === "retired" || !detail.currentVersion ||
           published.id !== seed.versionId || published.resourceId !== detail.resourceId) {
-        setSeedError("所选资源版本不可用于此配置，请重新选择。"); return;
+        setSeedError("所选资源版本不可用于此配置。请核对资源是否仍处于发布可用状态。"); return;
       }
       setResource(detail); setVersion(published);
     }).catch(cause => { if (active) setSeedError(presentError(cause, "无法核对所选资源版本。")); });
     return () => { active = false; };
-  }, [client, seed, retry]);
+  }, [client, seed, seedRetry, useSeed]);
+  useEffect(() => {
+    if (editing) return;
+    let active = true;
+    void client.list({ q: query.trim(), offset: resourceOffset, limit: PAGE_SIZE, eligible: "1", exclude: excluded || undefined }).then(page => {
+      if (active) setResourceResult({ request: resourceRequest, client, page });
+    }).catch(cause => {
+      if (active) setResourceResult({ request: resourceRequest, client, error: presentError(cause, "无法读取共享资源。") });
+    });
+    return () => { active = false; };
+  }, [client, editing, excluded, query, resourceOffset, resourceRequest]);
   useEffect(() => {
     let active = true;
-    setResourcePage(null); setResourcesError("");
-    void client.list({ q: query, offset: resourceOffset, limit: 20, eligible: "1" }).then(page => {
-      if (active) setResourcePage(page);
-    }).catch(cause => { if (active) setResourcesError(presentError(cause, "无法读取共享资源。")); });
+    if (resourceId) void client.versions(resourceId, versionOffset).then(page => {
+      if (active) setVersionResult({ request: versionRequest, client, page });
+    }).catch(cause => {
+      if (active) setVersionResult({ request: versionRequest, client, error: presentError(cause, "无法读取已发布版本。") });
+    });
     return () => { active = false; };
-  }, [client, query, resourceOffset, retry]);
-  useEffect(() => {
-    let active = true;
-    setVersionPage(null); setVersionsError("");
-    if (resource) void client.versions(resource.resourceId, versionOffset).then(page => {
-      if (active) setVersionPage(page);
-    }).catch(cause => { if (active) setVersionsError(presentError(cause, "无法读取已发布版本。")); });
-    return () => { active = false; };
-  }, [client, resource, versionOffset, retry]);
-  const pending = Boolean(resource || seed || mountPath);
+  }, [client, resourceId, versionOffset, versionRequest]);
+  const pending = Boolean((resourceId && resourceId !== seed?.resourceId) || (version && version.id !== seed?.versionId) || mountPath !== initialMountPath);
   useEffect(() => { onPending(pending); }, [pending, onPending]);
-  const options = (resourcePage?.items ?? []).filter(item => item.state === "active" && item.currentVersion);
-  const versions = versionPage?.items ?? [];
-  const pin = version && resource && version.resourceId === resource.resourceId
-    ? sharedDtsiDependencySchema.safeParse({ resourceId: resource.resourceId, versionId: version.id, mountPath }) : null;
-  const replacing = pins.some(item => item.resourceId === resource?.resourceId);
-  const maxReached = pins.length >= 32 && !replacing;
-  const checkingSeed = Boolean(seed && !resource && !seedError);
-  return <section className="workbench-initial-pins__picker" aria-label="选择依赖版本">
-    <label>搜索共享资源<Input type="search" value={query} onChange={event => { setQuery(event.target.value); setResourceOffset(0); }} /></label>
-    <label>共享资源<SelectControl ariaLabel="共享资源" value={resource?.resourceId ?? ""} disabled={!resourcePage || checkingSeed}
-      placeholder="选择已发布的共享资源" options={[...options.map(item => ({ value: item.resourceId, label: item.name })),
-        ...(resource && !options.some(item => item.resourceId === resource.resourceId) ? [{ value: resource.resourceId, label: resource.name, hidden: true }] : [])]}
-      onValueChange={value => { setResource(options.find(item => item.resourceId === value) ?? null); setVersion(null); setVersionOffset(0);
-        setMountPath(pins.find(item => item.resourceId === value)?.mountPath ?? ""); setSeedError(""); }} /></label>
-    {resourcePage && resourcePage.total > 20 ? <div>
-      <Button size="sm" variant="outline" disabled={!resourceOffset} onClick={() => setResourceOffset(value => value - 20)}>上一页资源</Button>
-      <Button size="sm" variant="outline" disabled={resourceOffset + 20 >= resourcePage.total} onClick={() => setResourceOffset(value => value + 20)}>下一页资源</Button></div> : null}
-    {resourcePage && !options.length ? <p>没有匹配的已发布资源，请调整搜索或先在共享 DTSI 中发布资源。</p> : null}
-    {resource ? <label>已发布版本<SelectControl ariaLabel="已发布版本" value={version?.id ?? ""} disabled={!versionPage} placeholder="选择固定版本"
-      options={[...versions, ...(version && !versions.some(item => item.id === version.id) ? [version] : [])].map(item => ({ value: item.id, label: `v${item.version} · ${item.changeDescription}` }))}
-      onValueChange={value => setVersion(versions.find(item => item.id === value) ?? null)} /></label> : null}
-    {versionPage && versionPage.total > 20 ? <div>
-      <Button size="sm" variant="outline" disabled={!versionOffset} onClick={() => setVersionOffset(value => value - 20)}>较新版本</Button>
-      <Button size="sm" variant="outline" disabled={versionOffset + 20 >= versionPage.total} onClick={() => setVersionOffset(value => value + 20)}>较早版本</Button></div> : null}
-    <label>挂载目录<Input value={mountPath} maxLength={160} placeholder="留空保留资源路径" onChange={event => setMountPath(event.target.value)} /></label>
-    {pin && !pin.success ? <p role="alert">请填写相对目录，例如 vendor/board，或留空使用资源路径。</p> : null}
-    {maxReached ? <p role="note">每个配置最多可选 32 项直接依赖。</p> : null}
+  const options = (resourcePage?.items ?? []).filter(item => item.state === "active" && item.currentVersion &&
+    !pins.some(pin => pin.resourceId === item.resourceId));
+  const versions = versionPage?.items.filter(item => item.resourceId === resourceId) ?? [];
+  const mountValid = sharedDtsiDependencySchema.shape.mountPath.safeParse(mountPath).success;
+  const pin = version && resourceId && version.resourceId === resourceId
+    ? sharedDtsiDependencySchema.safeParse({ resourceId, versionId: version.id, mountPath }) : null;
+  const storedPin = pins.find(item => item.resourceId === resourceId);
+  const maxReached = pins.length >= 32 && !editing;
+  const checkingSeed = Boolean(useSeed && !resource && !seedError);
+  const canStage = pin?.success && !maxReached && !checkingSeed && !seedError && (editing
+    ? storedPin && resourceId === seed?.resourceId && (storedPin.versionId !== pin.data.versionId || storedPin.mountPath !== pin.data.mountPath)
+    : !storedPin);
+  return <section className="workbench-initial-pins__picker" aria-label={editing ? "编辑依赖版本" : "选择依赖版本"}>
+    {editing ? <p>共享资源：{resource?.name ?? seed?.resourceId}</p> : <>
+      <label>搜索共享资源<Input ref={searchRef} type="search" maxLength={160} value={query} onChange={event => {
+        setQuery(event.target.value); setResourceOffset(0);
+      }} /></label>
+      <label htmlFor={`${id}-resource`}>共享资源</label>
+      <SelectControl id={`${id}-resource`} value={resourceId ?? ""} disabled={!options.length || checkingSeed}
+        placeholder="选择已发布的共享资源" options={[...options.map(item => ({ value: item.resourceId, label: item.name })),
+          ...(resource && !options.some(item => item.resourceId === resourceId) ? [{ value: resource.resourceId, label: resource.name, hidden: true }] : [])]}
+        onValueChange={value => {
+          const next = options.find(item => item.resourceId === value);
+          if (!next || next.resourceId === resourceId) return;
+          setUseSeed(false); setSeedError(""); setResource(next); setVersion(null); setVersionOffset(0);
+          if (resourceId) setMountPath("");
+        }} />
+      {!resourcePage && !resourcesError ? <p role="status">正在读取共享资源…</p> : null}
+      {resourcePage && !options.length ? <p role="status">没有可添加的已发布资源。{pins.length
+        ? "可调整搜索，或在依赖列表中编辑已添加的资源。"
+        : "请调整搜索，或先在共享 DTSI 中发布资源。"}</p> : null}
+      {resourceOffset > 0 || (resourcePage?.total ?? 0) > PAGE_SIZE ? <div className="workbench-initial-pins__picker-pagination">
+        <Button size="sm" variant="outline" disabled={!resourceOffset} onClick={() => setResourceOffset(value => value - PAGE_SIZE)}>上一页资源</Button>
+        <Button size="sm" variant="outline" disabled={!resourcePage || resourceOffset + PAGE_SIZE >= resourcePage.total} onClick={() => setResourceOffset(value => value + PAGE_SIZE)}>下一页资源</Button>
+      </div> : null}
+    </>}
     {checkingSeed ? <p role="status">正在核对所选版本…</p> : null}
-    {seedError || resourcesError || versionsError ? <div role="alert">{seedError || resourcesError || versionsError}
-      <Button size="sm" variant="outline" onClick={() => setRetry(value => value + 1)}>重试读取资源</Button></div> : null}
+    {seedError ? <div className="workbench-initial-pins__picker-feedback"><p role="alert">{seedError}</p>
+      <Button size="sm" variant="outline" onClick={() => { setSeedError(""); setSeedRetry(value => value + 1); }}>重试核对所选版本</Button></div> : null}
+    {resourcesError ? <div className="workbench-initial-pins__picker-feedback"><p role="alert">{resourcesError}</p>
+      <Button size="sm" variant="outline" onClick={() => setResourceRetry(value => value + 1)}>重试读取资源</Button></div> : null}
+    <div className="workbench-initial-pins__picker-fields">
+      {resource ? <div>
+        <label htmlFor={`${id}-version`}>已发布版本</label>
+        <SelectControl id={`${id}-version`} value={version?.id ?? ""} disabled={!versions.length} placeholder="选择固定版本"
+          options={[...versions.map(item => ({ value: item.id, label: `v${item.version} · ${item.changeDescription}` })),
+            ...(version && !versions.some(item => item.id === version.id) ? [{ value: version.id, label: `v${version.version} · ${version.changeDescription}`, hidden: true }] : [])]}
+          onValueChange={value => { const next = versions.find(item => item.id === value); if (next) setVersion(next); }} />
+      </div> : null}
+      <div>
+        <label htmlFor={`${id}-mount`}>挂载目录</label>
+        <Input id={`${id}-mount`} ref={mountRef} value={mountPath} maxLength={160} placeholder="留空保留资源路径"
+          aria-invalid={!mountValid} aria-describedby={!mountValid ? `${id}-mount-error` : undefined} onChange={event => setMountPath(event.target.value)} />
+        {!mountValid ? <p id={`${id}-mount-error`} role="alert">请填写相对目录，例如 vendor/board，或留空使用资源路径。</p> : null}
+      </div>
+    </div>
+    {resource && !versionPage && !versionsError ? <p role="status">正在读取已发布版本…</p> : null}
+    {versionPage && !versions.length ? <p role="status">本页没有可选的已发布版本。{versionOffset ? "请返回较新版本。" : "可取消后重新选择。"}</p> : null}
+    {versionsError ? <div className="workbench-initial-pins__picker-feedback"><p role="alert">{versionsError}</p>
+      <Button size="sm" variant="outline" onClick={() => setVersionRetry(value => value + 1)}>重试读取版本</Button></div> : null}
+    {versionOffset > 0 || (versionPage?.total ?? 0) > PAGE_SIZE ? <div className="workbench-initial-pins__picker-pagination">
+      <Button size="sm" variant="outline" disabled={!versionOffset} onClick={() => setVersionOffset(value => value - PAGE_SIZE)}>较新版本</Button>
+      <Button size="sm" variant="outline" disabled={!versionPage || versionOffset + PAGE_SIZE >= versionPage.total} onClick={() => setVersionOffset(value => value + PAGE_SIZE)}>较早版本</Button>
+    </div> : null}
+    {maxReached ? <p role="status">每个配置最多可选 32 项直接依赖。请先移除一项再添加。</p> : null}
+    {editing && pin?.success && !canStage ? <p role="status">修改版本或挂载目录后即可更新此依赖。</p> : null}
     <div className="workbench-source-save-dialog__actions">
-      <Button variant="outline" disabled={!pin?.success || maxReached} onClick={() => {
-        if (pin?.success && version) onStage(pin.data, `${version.name} · v${version.version}`);
-      }}>{replacing ? "更新此依赖" : "添加到依赖列表"}</Button>
-      {pending ? <Button variant="ghost" onClick={onCancel}>取消选择</Button> : null}
+      <Button variant="outline" disabled={!canStage} onClick={() => {
+        if (canStage && version) onStage(pin.data, `${version.name} · v${version.version}`);
+      }}>{editing ? "更新此依赖" : "添加到依赖列表"}</Button>
+      <Button variant="ghost" onClick={onCancel}>取消选择</Button>
     </div>
   </section>;
 }

@@ -8,9 +8,9 @@ import { WiseEffApiError } from "@/infrastructure/http/apiClient";
 import { presentError } from "@/infrastructure/http/presentError";
 import { createGovernanceIdempotencyKey } from "@/features/parameter-catalog-governance/governanceState";
 
-export function WorkbenchSetRootDialog({ projectId, configSetId, fileId, fileName, initialize = false, onDismiss, onApplied, onEditInitialSource, onManageInitialPins, client: supplied }: {
+export function WorkbenchSetRootDialog({ projectId, configSetId, fileId, fileName, initialize = false, editingPins = false, onDismiss, onApplied, onEditInitialSource, onManageInitialPins, client: supplied }: {
   projectId: string; configSetId: string; fileId: string; fileName: string;
-  initialize?: boolean; onEditInitialSource?: () => void; onManageInitialPins?: () => void;
+  initialize?: boolean; editingPins?: boolean; onEditInitialSource?: () => void; onManageInitialPins?: () => void;
   onDismiss: () => void; onApplied: () => void; client?: ReturnType<typeof createCanonicalMemberAdditionClient>;
 }) {
   const client = useMemo(() => supplied ?? createCanonicalMemberAdditionClient(), [supplied]);
@@ -29,12 +29,13 @@ export function WorkbenchSetRootDialog({ projectId, configSetId, fileId, fileNam
       item && typeof item === "object" && "message" in item && typeof item.message === "string" ? [item.message] : []) : []);
   }
   useEffect(() => {
+    if (editingPins) return;
     let active = true;
     setLoading(true); setPreview(null); setError(""); setDiagnostics([]); mutation.current = null;
     void client.preview(projectId, configSetId, body).then((value) => { if (active) setPreview(value); })
       .catch((cause) => { if (active) showError(cause); }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [client, projectId, configSetId, body, refresh]);
+  }, [client, projectId, configSetId, body, refresh, editingPins]);
   async function apply() {
     if (busy || !preview || !reason.trim()) return;
     setBusy(true); setError(""); setDiagnostics([]);
@@ -49,7 +50,7 @@ export function WorkbenchSetRootDialog({ projectId, configSetId, fileId, fileNam
       showError(cause);
     } finally { setBusy(false); }
   }
-  return <ModalDialog open onDismiss={busy ? undefined : onDismiss} initialFocusRef={cancel} describedBy
+  return <ModalDialog open={!editingPins} onDismiss={busy ? undefined : onDismiss} initialFocusRef={cancel} describedBy
     className="review-dialog submission-dialog" backdropClassName="param-admin-modal-backdrop">
     {({ titleId, descriptionId }) => <>
       <header><div><h2 id={titleId}>{initialize ? "建立首条配置修订" : "设为根文件"}</h2>
@@ -71,9 +72,11 @@ export function WorkbenchSetRootDialog({ projectId, configSetId, fileId, fileNam
         </> : null}
         <label>{initialize ? "初始化原因" : "切换原因"}<Input value={reason} maxLength={2000} disabled={busy || Boolean(mutation.current)} onChange={(event) => setReason(event.target.value)} /></label>
         {error ? <div role="alert"><p>{error}</p>{!mutation.current ? <Button variant="outline" disabled={busy || loading} onClick={() => setRefresh((value) => value + 1)}>重新预览</Button> : null}</div> : null}
-        {initialize && error && !preview && !mutation.current ? <div className="workbench-source-save-dialog__actions">
-          {onEditInitialSource ? <Button variant="outline" onClick={onEditInitialSource}>编辑初始化源码</Button> : null}
-          {onManageInitialPins ? <Button variant="outline" onClick={onManageInitialPins}>共享 DTSI 依赖</Button> : null}
+        {initialize && !busy && !loading && !mutation.current ? <div className="workbench-source-save-dialog__actions">
+          {error && !preview && onEditInitialSource ? <Button variant="outline" onClick={onEditInitialSource}>编辑初始化源码</Button> : null}
+          {onManageInitialPins ? <Button variant="outline" onClick={() => {
+            setPreview(null); setLoading(true); onManageInitialPins();
+          }}>共享 DTSI 依赖</Button> : null}
         </div> : null}
         {diagnostics.length ? <ul className="workbench-root-diagnostics" aria-label="来源校验诊断">{diagnostics.map((message, index) => <li key={index}>{message}</li>)}</ul> : null}
       </div>

@@ -195,6 +195,7 @@ describe("staged shared DTSI pins in a configuration without revisions", () => {
     expect(values.map(value => value.rawValue)).toEqual(["<43>"]);
     const late = await project.stage(second.body.item.digest, []);
     expect(late.status, late.bodyText).toBe(409);
+    expect(late.body).toMatchObject({ error: { details: { reason: "initial-configuration-already-initialized" } } });
   }, 120_000);
 
   it("scopes the draft to the project and rejects foreign resources, unauthorized writers and concurrent stale edits", async () => {
@@ -210,6 +211,7 @@ describe("staged shared DTSI pins in a configuration without revisions", () => {
     expect(misplaced.status, misplaced.bodyText).toBe(404);
     const updates = await Promise.all([project.stage(project.empty.digest, [fleet]), project.stage(project.empty.digest, [sibling])]);
     expect(updates.map(update => update.status).sort(), updates.map(update => update.bodyText).join("\n")).toEqual([200, 409]);
+    expect(updates.find(update => update.status === 409)?.body).toMatchObject({ error: { details: { reason: "initial-shared-pins-stale" } } });
     expect((await call<PinState>(project.pins)).body.item).toEqual(updates.find(update => update.status === 200)!.body.item);
     expect((await call<PinState>(otherConfig.pins)).body.item).toEqual(otherConfig.empty);
     expect(await references(project.configSetId)).toEqual([]);

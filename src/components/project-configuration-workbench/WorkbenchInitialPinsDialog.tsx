@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { SettingsLeaveGuard } from "@/components/layout/SettingsFormPage";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { WiseEffApiError } from "@/infrastructure/http/apiClient";
 import type { createInitialConfigurationClient, InitialSharedPin } from "@/infrastructure/http/initialConfigurationClient";
 import { presentError } from "@/infrastructure/http/presentError";
 import type { createSharedDtsiClient } from "@/infrastructure/http/sharedDtsiClient";
@@ -13,112 +14,227 @@ type SharedClient = ReturnType<typeof createSharedDtsiClient>;
 type InitialClient = ReturnType<typeof createInitialConfigurationClient>;
 
 function PinLabel({ pin, client }: { pin: InitialSharedPin; client: SharedClient }) {
-  const [label, setLabel] = useState("");
+  const [result, setResult] = useState<{ name: string; version?: number } | null>(null);
   useEffect(() => {
     let active = true;
     async function resolveLabel() {
       const detail = await client.detail(pin.resourceId);
       if (!active) return;
-      if (detail.currentVersion?.id === pin.versionId) {
-        setLabel(`${detail.currentVersion.name} · v${detail.currentVersion.version}`); return;
+      let version = detail.currentVersion?.id === pin.versionId ? detail.currentVersion : undefined;
+      for (let offset = 0; active && !version; offset += 20) {
+        const page = await client.versions(pin.resourceId, offset).catch(() => null);
+        version = page?.items.find(item => item.id === pin.versionId);
+        if (!page || offset + 20 >= page.total) break;
       }
-      setLabel(`${detail.name} · ${pin.versionId}`);
-      for (let offset = 0; active; offset += 20) {
-        const page = await client.versions(pin.resourceId, offset);
-        const version = page.items.find(item => item.id === pin.versionId);
-        if (version && active) setLabel(`${version.name} · v${version.version}`);
-        if (version || offset + 20 >= page.total) break;
-      }
+      if (active) setResult({ name: version?.name ?? detail.name, version: version?.version });
     }
-    void resolveLabel().catch(() => { /* A pin can still be identified and removed by its stored IDs. */ });
+    void resolveLabel().catch(() => { if (active) setResult({ name: "共享资源" }); });
     return () => { active = false; };
   }, [client, pin.resourceId, pin.versionId]);
-  return <>{label || `${pin.resourceId} · ${pin.versionId}`}</>;
+  if (!result) return <>正在读取固定版本…</>;
+  if (result.version) return <>{result.name} · v{result.version}</>;
+  const identity = `资源 ${pin.resourceId}，固定版本 ${pin.versionId}`;
+  return <abbr title={identity} aria-label={`${result.name}，${identity}`}>{result.name} · 版本 {pin.versionId.slice(0, 8)}…</abbr>;
 }
 
-export function WorkbenchInitialPinsDialog({ projectId, configSetId, configName, client, sharedClient, seed, backgroundSourceDirty, onDismiss, onSaved }: {
+type Props = {
   projectId: string; configSetId: string; configName: string; client: InitialClient; sharedClient: SharedClient; seed?: PinSelection; backgroundSourceDirty: boolean;
   onDismiss: () => void; onSaved: () => void;
-}) {
+};
+
+export function WorkbenchInitialPinsDialog(props: Props) {
+  return <InitialPinsDialog key={JSON.stringify([props.projectId, props.configSetId])} {...props} />;
+}
+
+function InitialPinsDialog({ projectId, configSetId, configName, client, sharedClient, seed, backgroundSourceDirty, onDismiss, onSaved }: Props) {
   const [base, setBase] = useState<Awaited<ReturnType<InitialClient["getPins"]>> | null>(null);
   const [pins, setPins] = useState<InitialSharedPin[]>([]);
   const [labels, setLabels] = useState<Record<string, string>>({});
-  const [picker, setPicker] = useState<{ key: number; seed?: PinSelection }>({ key: 0, seed });
-  const [pending, setPending] = useState(Boolean(seed)), [reason, setReason] = useState("");
-  const [error, setError] = useState(""), [retry, setRetry] = useState(0);
+  const [picker, setPicker] = useState<{ seed?: PinSelection } | null>(seed ? { seed } : null);
+  const [pickerDirty, setPickerDirty] = useState(false), [reason, setReason] = useState("");
+  const [readError, setReadError] = useState<{ message: string; terminal: boolean } | null>(null);
+  const [saveError, setSaveError] = useState<{ message: string; recovery: "reload" | "close" | "edit" } | null>(null);
+  const [request, setRequest] = useState({ attempt: 0, discardDraft: false });
+  const [loading, setLoading] = useState(true);
   const [confirmation, setConfirmation] = useState<"close" | "reload" | null>(null);
   const [saving, setSaving] = useState(false);
   const mounted = useRef(false), inFlight = useRef(false);
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const closeButton = useRef<HTMLButtonElement>(null), addButton = useRef<HTMLButtonElement>(null);
+  const saveButton = useRef<HTMLButtonElement>(null), reloadButton = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLOListElement>(null);
+  const focusRow = useRef<string | null>(null);
+  const restoreListFocus = useRef(false);
+  const id = useId();
+  useLayoutEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   useEffect(() => {
     let active = true;
-    setError(""); setBase(null);
     void client.getPins(projectId, configSetId).then(snapshot => {
-      if (active) { setBase(snapshot); setPins(snapshot.pins); }
-    }).catch(cause => { if (active) setError(presentError(cause, "无法读取初始化共享依赖。")); });
+      if (!active) return;
+      setBase(snapshot);
+      setPins(snapshot.pins);
+      if (request.discardDraft) {
+        setReason("");
+        setPicker(null);
+        setPickerDirty(false);
+        setLabels({});
+      }
+      setSaveError(null);
+    }).catch(cause => {
+      if (active) setReadError({
+        message: presentError(cause, "无法读取初始化共享依赖。"),
+        terminal: cause instanceof WiseEffApiError && cause.details.reason === "initial-configuration-already-initialized"
+      });
+    })
+      .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [client, projectId, configSetId, retry]);
-  const resetPicker = (next?: PinSelection) => {
-    setPending(Boolean(next)); setPicker(current => ({ key: current.key + 1, seed: next }));
-  };
+  }, [client, projectId, configSetId, request]);
+  useLayoutEffect(() => {
+    if (!restoreListFocus.current || picker || loading) return;
+    restoreListFocus.current = false;
+    const row = [...(list.current?.querySelectorAll("li") ?? [])].find(item => item.dataset.resourceId === focusRow.current);
+    const action = row?.querySelector<HTMLButtonElement>("button[data-edit-pin]");
+    (action ?? (addButton.current?.disabled ? null : addButton.current) ?? closeButton.current)?.focus();
+  }, [pins, picker, loading]);
+  useLayoutEffect(() => {
+    if (loading || saving) return;
+    if (readError) (readError.terminal ? closeButton : reloadButton).current?.focus();
+    else if (saveError?.recovery === "reload") reloadButton.current?.focus();
+    else if (saveError?.recovery === "close") closeButton.current?.focus();
+    else if (saveError) saveButton.current?.focus();
+  }, [loading, readError, saveError, saving]);
+  function finishPicker(resourceId?: string) {
+    focusRow.current = resourceId ?? picker?.seed?.resourceId ?? null;
+    restoreListFocus.current = true;
+    setPickerDirty(false);
+    setPicker(null);
+  }
   function movePin(index: number, step: -1 | 1) {
+    focusRow.current = pins[index].resourceId;
+    restoreListFocus.current = true;
     setPins(current => {
       const next = [...current];
       [next[index], next[index + step]] = [next[index + step], next[index]];
       return next;
     });
+    clearEditableError();
   }
+  const clearEditableError = () => setSaveError(current => current?.recovery === "edit" ? null : current);
   const dirty = Boolean(base && JSON.stringify(pins) !== JSON.stringify(base.pins));
-  const close = () => { if (dirty || pending) setConfirmation("close"); else onDismiss(); };
-  const reload = () => { setConfirmation(null); setReason(""); resetPicker(); setRetry(value => value + 1); };
+  const hasDraft = dirty || pickerDirty || Boolean(reason.trim());
+  const close = () => { if (hasDraft) setConfirmation("close"); else onDismiss(); };
+  const reload = () => {
+    setConfirmation(null);
+    closeButton.current?.focus();
+    setLoading(true);
+    setReadError(null);
+    setRequest(current => ({ attempt: current.attempt + 1, discardDraft: Boolean(base) }));
+  };
+  const requestReload = () => { if (hasDraft) setConfirmation("reload"); else reload(); };
+  const blocked = saving || loading;
+  const saveBlockedByConflict = Boolean(readError?.terminal || (saveError && saveError.recovery !== "edit"));
+  const canSave = Boolean(base && dirty && !picker && reason.trim() && !blocked && !saveBlockedByConflict);
   async function save() {
-    if (!base || !dirty || pending || !reason.trim() || inFlight.current) return;
-    inFlight.current = true; setSaving(true); setError("");
+    if (!base || !canSave || inFlight.current) return;
+    inFlight.current = true;
+    setSaving(true);
+    setSaveError(null);
     try {
       await client.replacePins(projectId, configSetId, { expectedDigest: base.digest, pins, reason: reason.trim() });
       if (mounted.current) onSaved();
     } catch (cause) {
-      if (mounted.current) setError(presentError(cause, "依赖保存失败，请重试。"));
+      const failure = cause instanceof WiseEffApiError ? cause.details.reason : undefined;
+      if (mounted.current) setSaveError({
+        message: presentError(cause, "依赖保存失败，请重试。"),
+        recovery: failure === "initial-shared-pins-stale" ? "reload" : failure === "initial-configuration-already-initialized" ? "close" : "edit"
+      });
     } finally {
       inFlight.current = false;
       if (mounted.current) setSaving(false);
     }
   }
+  const listDisabled = blocked || Boolean(picker) || saveBlockedByConflict;
+  const showReload = readError ? !readError.terminal : saveError?.recovery === "reload";
+  const status = loading ? "正在读取共享依赖…" : saving ? "正在保存依赖…"
+    : readError?.terminal || saveError?.recovery === "close" ? "此配置已完成初始化。" : saveError?.recovery === "reload" ? "重新读取前无法保存。"
+    : picker ? "请先完成或取消当前依赖选择。"
+    : dirty ? (reason.trim() ? "有未保存的依赖更改。" : "填写修改原因后即可保存。") : "没有待保存的依赖更改。";
   return <>
-    <ModalDialog open className="workbench-source-save-dialog workbench-initial-pins" backdropClassName="param-admin-modal-backdrop" describedBy
-      onDismiss={saving ? undefined : close}>
+    <ModalDialog open className="workbench-source-save-dialog workbench-source-save-dialog--save workbench-initial-pins"
+      backdropClassName="param-admin-modal-backdrop" describedBy initialFocusRef={closeButton} onDismiss={saving ? undefined : close}>
       {({ titleId, descriptionId }) => <>
-        <header><h2 id={titleId}>初始化共享 DTSI 依赖</h2><p id={descriptionId}>{configName} · 先固定所需资源版本，再与项目入口一起预览首条配置修订。</p></header>
-        {base ? <>
-          {pins.length ? <ul className="workbench-initial-pins__list" aria-label="直接依赖">{pins.map((pin, index) => <li key={pin.versionId + "/" + pin.resourceId}>
-            <span>{labels[pin.versionId] || <PinLabel pin={pin} client={sharedClient} />} · {pin.mountPath || "资源原路径"}</span>
-            {pins.length > 1 ? <>
-              <Button size="sm" variant="ghost" disabled={saving || pending || index === 0} onClick={() => movePin(index, -1)}>上移</Button>
-              <Button size="sm" variant="ghost" disabled={saving || pending || index === pins.length - 1} onClick={() => movePin(index, 1)}>下移</Button>
-            </> : null}
-            <Button size="sm" variant="outline" disabled={saving || pending} onClick={() => resetPicker(pin)}>更改依赖</Button>
-            <Button size="sm" variant="ghost" disabled={saving || pending} onClick={() => setPins(current => current.filter(item => item.resourceId !== pin.resourceId))}>移除依赖</Button>
-          </li>)}</ul> : <p>尚未选择共享依赖。</p>}
-          <fieldset disabled={saving} className="workbench-initial-pins__picker">
-            <WorkbenchInitialPinPicker key={picker.key} seed={picker.seed} client={sharedClient} pins={pins} onPending={setPending}
-              onCancel={() => resetPicker()} onStage={(pin, label) => {
-                setPins(current => current.some(item => item.resourceId === pin.resourceId)
-                  ? current.map(item => item.resourceId === pin.resourceId ? pin : item) : [...current, pin]);
-                setLabels(current => ({ ...current, [pin.versionId]: label })); resetPicker(); setError("");
-              }} />
-            <label>修改原因<Textarea aria-label="修改原因" rows={2} maxLength={2000} value={reason} onChange={event => setReason(event.target.value)} /></label>
-          </fieldset>
-        </> : !error ? <p role="status">正在读取共享依赖…</p> : null}
-        {error ? <div role="alert">{error} <Button variant="outline" size="sm" disabled={saving} onClick={() => {
-          if (base && (dirty || pending)) setConfirmation("reload"); else reload();
-        }}>重新读取已保存依赖</Button></div> : null}
-        <footer className="workbench-source-save-dialog__actions"><Button variant="outline" disabled={saving} onClick={close}>关闭</Button>
-          <Button disabled={saving || !dirty || pending || !reason.trim()} onClick={() => void save()}>{saving ? "正在保存…" : "保存依赖"}</Button></footer>
+        <header className="workbench-source-save-dialog__header">
+          <h2 id={titleId}>初始化共享 DTSI 依赖</h2>
+          <p id={descriptionId}>{configName} · 固定首条配置修订使用的共享资源版本和挂载目录。</p>
+        </header>
+        <div className="workbench-source-save-dialog__body workbench-initial-pins__body" aria-busy={loading}>
+          {readError || saveError ? <div className="workbench-initial-pins__feedback">
+            <p role="alert">{readError?.message || saveError?.message}</p>
+            {showReload ? <Button ref={reloadButton} variant="outline" size="sm" disabled={blocked} onClick={requestReload}>
+              {readError ? "重试读取依赖" : "重新读取已保存依赖"}
+            </Button> : null}
+          </div> : null}
+          {base ? <>
+            <div className="workbench-initial-pins__selection" data-picker-open={Boolean(picker)}>
+              <section className="workbench-initial-pins__selected" aria-labelledby={`${id}-selected`}>
+                <div className="workbench-initial-pins__section-heading">
+                  <h3 id={`${id}-selected`}>直接依赖</h3><span>{pins.length} / 32</span>
+                  <Button ref={addButton} size="sm" variant="outline" disabled={listDisabled || pins.length >= 32}
+                    onClick={() => setPicker({})}>添加依赖</Button>
+                </div>
+                {pins.length ? <ol ref={list} className="workbench-initial-pins__list" aria-labelledby={`${id}-selected`}>
+                  {pins.map((pin, index) => <li key={pin.resourceId} data-resource-id={pin.resourceId}>
+                    <div className="workbench-initial-pins__pin">
+                      <strong id={`${id}-${pin.resourceId}`}>{labels[pin.versionId] || <PinLabel key={pin.versionId} pin={pin} client={sharedClient} />}</strong>
+                      <span>{pin.mountPath ? <>挂载到 <code>{pin.mountPath}</code></> : "资源原路径"}</span>
+                    </div>
+                    <div className="workbench-source-save-dialog__actions">
+                      {pins.length > 1 ? <>
+                        <Button size="sm" variant="ghost" aria-describedby={`${id}-${pin.resourceId}`} disabled={listDisabled || index === 0} onClick={() => movePin(index, -1)}>上移</Button>
+                        <Button size="sm" variant="ghost" aria-describedby={`${id}-${pin.resourceId}`} disabled={listDisabled || index === pins.length - 1} onClick={() => movePin(index, 1)}>下移</Button>
+                      </> : null}
+                      <Button size="sm" variant="outline" data-edit-pin aria-describedby={`${id}-${pin.resourceId}`} disabled={listDisabled}
+                        onClick={() => setPicker({ seed: pin })}>更改依赖</Button>
+                      <Button size="sm" variant="ghost" aria-describedby={`${id}-${pin.resourceId}`} disabled={listDisabled} onClick={() => {
+                        focusRow.current = (pins[index + 1] ?? pins[index - 1])?.resourceId ?? null;
+                        restoreListFocus.current = true;
+                        setPins(current => current.filter(item => item.resourceId !== pin.resourceId));
+                        clearEditableError();
+                      }}>移除依赖</Button>
+                    </div>
+                  </li>)}
+                </ol> : <p className="workbench-initial-pins__empty">尚未选择共享依赖。</p>}
+              </section>
+              {picker ? <div className="workbench-initial-pins__editor" inert={blocked || undefined}>
+                <WorkbenchInitialPinPicker seed={picker.seed} client={sharedClient} pins={pins}
+                  editing={pins.some(pin => pin.resourceId === picker.seed?.resourceId)} onPending={setPickerDirty}
+                  onCancel={() => finishPicker()} onStage={(pin, label) => {
+                    setPins(current => current.some(item => item.resourceId === pin.resourceId)
+                      ? current.map(item => item.resourceId === pin.resourceId ? pin : item) : [...current, pin]);
+                    setLabels(current => ({ ...current, [pin.versionId]: label }));
+                    finishPicker(pin.resourceId);
+                    clearEditableError();
+                  }} />
+              </div> : null}
+            </div>
+            <label className="workbench-initial-pins__reason">
+              修改原因
+              <Textarea rows={2} maxLength={2000} value={reason} disabled={blocked} onChange={event => setReason(event.target.value)} />
+            </label>
+          </> : null}
+        </div>
+        <footer className="workbench-source-save-dialog__footer">
+          <p id={`${id}-status`} role="status">{base || loading ? status : ""}</p>
+          <div className="workbench-source-save-dialog__actions">
+            <Button ref={closeButton} variant="outline" disabled={saving} onClick={close}>关闭</Button>
+            <Button ref={saveButton} aria-describedby={`${id}-status`} disabled={!canSave} onClick={() => void save()}>保存依赖</Button>
+          </div>
+        </footer>
       </>}
     </ModalDialog>
-    <ConfirmDialog open={Boolean(confirmation)} title="放弃未保存的依赖选择？" description={confirmation === "reload" ? "重新读取将恢复服务器上已保存的依赖列表。" : "关闭后将丢失本次依赖选择。"}
-      cancelLabel="继续编辑" confirmLabel={confirmation === "reload" ? "放弃并重新读取" : "放弃选择"} onCancel={() => setConfirmation(null)}
-      onConfirm={confirmation === "reload" ? reload : onDismiss} />
-    <SettingsLeaveGuard dirty={dirty || pending || backgroundSourceDirty} saving={saving} description="离开将放弃未保存的初始化修改。" />
+    <ConfirmDialog open={Boolean(confirmation)} title="放弃未保存的更改？"
+      description={confirmation === "reload" ? "读到服务器上的最新依赖后，将清除本次依赖选择和修改原因。" : "关闭后将丢失本次依赖选择和修改原因。"}
+      tone="danger" cancelLabel="继续编辑" confirmLabel={confirmation === "reload" ? "放弃并重新读取" : "放弃更改"}
+      onCancel={() => setConfirmation(null)} onConfirm={confirmation === "reload" ? reload : onDismiss} />
+    <SettingsLeaveGuard dirty={hasDraft || backgroundSourceDirty} saving={saving} description="离开将放弃未保存的初始化修改。" />
   </>;
 }

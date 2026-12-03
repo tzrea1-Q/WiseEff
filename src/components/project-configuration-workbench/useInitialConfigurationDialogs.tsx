@@ -49,5 +49,5 @@ export function useInitialConfigurationDialogs({ api, sharedClient, organization
       client={client} sharedClient={sharedClient} seed={pins.seed} backgroundSourceDirty={sourceOpen && sourceDirty}
       onDismiss={() => setPins(null)} onSaved={() => { setPins(null); onPinsSaved(); }} /> : null}
   </> : null;
-  return { canStart, openSource, openPins, dialogs };
+  return { canStart, openSource, openPins, pinsOpen, dialogs };
 }
