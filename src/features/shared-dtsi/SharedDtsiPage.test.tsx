@@ -649,10 +649,14 @@ describe("shared DTSI draft authoring", () => {
     await screen.findByText("预处理正忙，请稍后重试。");
     expect(fetchImpl.mock.calls.filter(([url]) => String(url).endsWith("/publication-preview"))).toHaveLength(2);
   });
-  it("opens a source diagnostic at its file while preserving the draft", async () => {
+  it("shows all diagnostics from one check and opens each local source while preserving the draft", async () => {
     const user=userEvent.setup();
     const missing="a-very-long-directory-name/".repeat(6)+"missing.dtsi";
-    setup({previewError:{code:"VALIDATION_FAILED",message:`part.dtsi:2:1：缺少依赖文件 ${missing}。`,details:{diagnostics:[{sourceName:"part.dtsi",line:2,column:1,message:`缺少依赖文件 ${missing}。`}]}}});
+    setup({previewError:{code:"VALIDATION_FAILED",message:`part.dtsi:2:1：缺少依赖文件 ${missing}。`,details:{diagnostics:[
+      {sourceName:"part.dtsi",line:2,column:1,message:`缺少依赖文件 ${missing}。`},
+      {sourceName:"main.dtsi",message:"该文件未通过检查。"},
+      {message:"依赖集合存在冲突。"},
+    ]}}});
     await user.click(await screen.findByRole("button",{name:"导入资源"}));
     await screen.findByRole("button",{name:"选择文件"});
     const files=[new File(["/ {};"],"main.dtsi"),new File(['/include/ "missing.dtsi"\n'],"part.dtsi")];
@@ -664,7 +668,11 @@ describe("shared DTSI draft authoring", () => {
     await screen.findByText("草稿已保存");
     await user.click(screen.getByRole("button",{name:"检查并预览"}));
     const alert=await screen.findByRole("alert");
+    expect(within(alert).getAllByRole("listitem")).toHaveLength(3);
     expect(within(alert).getByText(`缺少依赖文件 ${missing}。`)).toBeVisible();
+    expect(within(alert).getByText("该文件未通过检查。")).toBeVisible();
+    expect(within(alert).getByText("依赖集合存在冲突。")).toBeVisible();
+    expect(within(alert).queryByText(`part.dtsi:2:1：缺少依赖文件 ${missing}。`)).not.toBeInTheDocument();
     expect(screen.getByText("草稿已保存")).toBeVisible();
     const locate=within(alert).getByRole("button",{name:"定位源码：part.dtsi:2:1"});
     expect(locate).toHaveAttribute("data-variant","outline");
@@ -672,6 +680,9 @@ describe("shared DTSI draft authoring", () => {
     await user.keyboard("{Enter}");
     expect(screen.getByLabelText("文件路径")).toHaveValue("part.dtsi");
     expect(screen.getByLabelText("DTSI 源码")).toHaveTextContent('missing.dtsi');
+    expect(screen.getByLabelText("DTSI 源码")).toHaveFocus();
+    await user.click(within(alert).getByRole("button",{name:"定位源码：main.dtsi"}));
+    expect(screen.getByLabelText("文件路径")).toHaveValue("main.dtsi");
     expect(screen.getByLabelText("DTSI 源码")).toHaveFocus();
     expect(screen.getByLabelText("版本说明")).toHaveValue("首次发布");
   });
@@ -759,9 +770,12 @@ describe("shared DTSI draft authoring", () => {
     expect(field).toHaveAccessibleDescription("预处理宏每行填写 NAME=value。");
     expect(field).toHaveValue("INVALID");
   });
-  it("identifies and opens the invalid member path returned by the server", async () => {
+  it("shows independent server field errors together and opens the invalid member path", async () => {
     const user=userEvent.setup();
-    setup({createError:{code:"VALIDATION_FAILED",message:"路径无效",details:{issues:[{path:["members",1,"sourceName"],message:"路径无效"}]}}});
+    setup({createError:{code:"VALIDATION_FAILED",message:"路径无效",details:{issues:[
+      {path:["name"],message:"资源名称重复。"},
+      {path:["members",1,"sourceName"],message:"路径无效"},
+    ]}}});
     await user.click(await screen.findByRole("button",{name:"导入资源"}));
     await screen.findByRole("button",{name:"选择文件"});
     const files=[new File(["/ {};"],"main.dtsi"),new File(["/ {};"],"part.dtsi")];
@@ -769,7 +783,8 @@ describe("shared DTSI draft authoring", () => {
     await user.upload(document.querySelector('input[type="file"]')!,files);
     await screen.findByRole("button",{name:"part.dtsi"});
     await user.click(screen.getByRole("button",{name:"保存草稿"}));
-    expect(await screen.findByRole("alert")).toHaveTextContent("路径无效");
+    expect(await screen.findByRole("list",{name:"检查结果"})).toHaveTextContent("路径无效");
+    expect(screen.getByLabelText("资源名称")).toHaveAccessibleDescription("资源名称重复。");
     const locate=screen.getByRole("button",{name:"定位文件路径：part.dtsi"});
     expect(locate).toHaveAttribute("data-variant","outline");
     await user.click(locate);
@@ -785,8 +800,12 @@ describe("shared DTSI draft authoring", () => {
     const macros=screen.getByLabelText("预处理宏");
     await user.type(macros,"ENABLED");await user.click(screen.getByRole("button",{name:"保存草稿"}));
     expect(await screen.findByRole("alert")).toHaveTextContent("预处理宏每行填写 NAME=value。");
-    await user.clear(macros);await user.type(macros,"ENABLED=1{enter}ENABLED=0");await user.click(screen.getByRole("button",{name:"保存草稿"}));
-    expect(await screen.findByRole("alert")).toHaveTextContent("预处理宏名称重复，请保留一个明确的值。");
+    await user.clear(macros);await user.type(macros,"INVALID{enter}ENABLED=1{enter}ENABLED=0");
+    await user.type(screen.getByLabelText("头文件搜索目录"),"../vendor");
+    await user.click(screen.getByRole("button",{name:"准备发布"}));await user.type(screen.getByLabelText("版本说明"),"首次发布");
+    await user.click(screen.getByRole("button",{name:"检查并预览"}));
+    expect(macros).toHaveAccessibleDescription(/第 1 行：预处理宏每行填写 NAME=value。.*第 3 行：预处理宏名称重复/);
+    expect(screen.getByLabelText("头文件搜索目录")).toHaveAccessibleDescription("搜索目录必须是清单内的相对目录。");
     expect(fetchImpl.mock.calls.filter(([,init])=>init?.method==="POST")).toHaveLength(0);
   });
   it("distinguishes same-name, same-version references by mount path and position", async () => {

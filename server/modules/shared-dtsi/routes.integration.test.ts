@@ -561,6 +561,64 @@ describe("shared DTSI draft HTTP workflow (PostgreSQL API login)", () => {
     expect((await publicationCall<{ item: unknown }>(`/${draft.resourceId}/versions/${published.body.item.id}`)).body.item).toEqual(published.body.item);
   });
 
+  it("reports independent preview errors together, then publishes the corrected CoreSight source", async () => {
+    const coreSight = [
+      "etb1:etb@1,f9342000 {",
+      '  compatible = "arm,coresight-tmc","arm,primecell";',
+      "  reg = <0 0xf9342000 0 0x1000>;",
+      "  #coresight-default-sink;",
+      "};",
+    ].join("\n");
+    const members = [
+      {sourceName:"board.dts", content:'/include/ "coresight.dtsi"'},
+      {sourceName:"coresight.dtsi", content:coreSight.replace("};", "  value-a = ;\n  value-b = ;\n};")},
+      {sourceName:"other.dtsi", content:'/include/ "absent-a.dtsi"\n/include/ "absent-b.dtsi"'},
+    ];
+    const created = await call("", "POST", {name:"CoreSight diagnostics", members, changeDescription:"Import trace buffer"});
+    expect(created.status, created.bodyText).toBe(201);
+    const draft = created.body.item;
+    const base = `/${draft.resourceId}`;
+    const check = await publicationCall<{error:{details:{diagnostics:{
+      sourceName:string; line:number; column:number; message:string;
+    }[]}}}>(`${base}/publication-preview`, "POST", {expectedRevision:1});
+    expect(check.status, check.bodyText).toBe(400);
+    const diagnostics = check.body.error.details.diagnostics;
+    expect(diagnostics).toHaveLength(4);
+    for (const [sourceName, line, message] of [
+      ["coresight.dtsi", 5, "缺少值"], ["coresight.dtsi", 6, "缺少值"],
+      ["other.dtsi", 1, "absent-a.dtsi"], ["other.dtsi", 2, "absent-b.dtsi"],
+    ] as const) {
+      expect(diagnostics).toContainEqual(expect.objectContaining({
+        sourceName, line, column:expect.any(Number), message:expect.stringContaining(message),
+      }));
+    }
+    expect((await call(base)).body.item).toEqual(draft);
+    expect((await call(`${base}/versions`)).body.items).toEqual([]);
+    const previews = await db.query("select id from public.shared_dtsi_publication_previews where resource_id=$1", [draft.resourceId]);
+    expect(previews.rows).toEqual([]);
+
+    const repaired = draft.members.map(member => {
+      if (member.sourceName === "coresight.dtsi") return {...member, content:coreSight};
+      if (member.sourceName === "other.dtsi") return {...member, content:"/ { bus {}; };"};
+      return member;
+    });
+    const saved = await call(`${base}/draft`, "PUT", {name:draft.name, members:repaired, changeDescription:"Correct source", expectedRevision:1});
+    expect(saved.status, saved.bodyText).toBe(200);
+    type Preview = import("../contracts/dtoSchemas/sharedDtsi").SharedDtsiPublicationPreview;
+    const preview = await publicationCall<{item:Preview}>(`${base}/publication-preview`, "POST", {expectedRevision:2});
+    expect(preview.status, preview.bodyText).toBe(201);
+    expect(preview.body.item.manifest.buildInputs.preprocessing).toBeUndefined();
+    const published = await publicationCall<{item:Draft}>(`${base}/publications`, "POST", {
+      previewId:preview.body.item.id, idempotencyKey:"repaired-coresight",
+    });
+    expect(published.status, published.bodyText).toBe(201);
+    expect(published.body.item.members).toContainEqual(expect.objectContaining({sourceName:"coresight.dtsi", content:coreSight}));
+    const recognition = await publicationCall<{items:unknown[]}>(`${base}/versions/${published.body.item.id}/recognition`);
+    expect(recognition.status, recognition.bodyText).toBe(200);
+    expect(recognition.body.items).toEqual([expect.objectContaining({nodeLocator:"/etb@1,f9342000", labels:["etb1"],
+      source:expect.objectContaining({sourceName:"coresight.dtsi", line:2})})]);
+  });
+
   it("formats each CPP diagnostic location once while retaining the exact header line", async () => {
     const sourceName="include/dt-bindings/power.h";
     const draft=(await call("","POST",{name:"Located CPP error",changeDescription:"Repair original header",members:[
@@ -588,12 +646,17 @@ describe("shared DTSI draft HTTP workflow (PostgreSQL API login)", () => {
     expect(accepted.status,accepted.bodyText).toBe(201);
     const saved=await call(`/${consumer.resourceId}/draft`,"PUT",{name:consumer.name,expectedRevision:1,dependencies,
       changeDescription:"Include the same labelled declaration twice",members:consumer.members.map(member=>({...member,
-        content:'/include/ "vendor/shared.dtsi"\n/include/ "vendor/shared.dtsi"\n'}))});
+        content:'/include/ "vendor/shared.dtsi"\n/include/ "vendor/shared.dtsi"\n/ { local: a {}; local: b {}; };\n'}))});
     expect(saved.status,saved.bodyText).toBe(200);
-    const result=await publicationCall<{error:{details:{diagnostics:{sourceName:string;line:number;source:{resourceId:string;versionId:string;memberId:string}}[]}}}>(`/${consumer.resourceId}/publication-preview`,"POST",{expectedRevision:2});
+    const result=await publicationCall<{error:{details:{diagnostics:{sourceName:string;line:number;source?:{resourceId:string;versionId:string;memberId:string}}[]}}}>(`/${consumer.resourceId}/publication-preview`,"POST",{expectedRevision:2});
     expect(result.status,result.bodyText).toBe(400);
-    expect(result.body.error.details.diagnostics).toEqual([expect.objectContaining({sourceName:"vendor/shared.dtsi",line:1,
-      source:{resourceId:dependency.resourceId,versionId:released.body.item.id,memberId:released.body.item.members[0]!.id}})]);
+    const diagnostics = result.body.error.details.diagnostics;
+    expect(diagnostics).toHaveLength(2);
+    expect(diagnostics).toContainEqual(expect.objectContaining({sourceName:"vendor/shared.dtsi",line:1,
+      source:{resourceId:dependency.resourceId,versionId:released.body.item.id,memberId:released.body.item.members[0]!.id}}));
+    const local = diagnostics.find(diagnostic => diagnostic.sourceName === "consumer.dtsi");
+    expect(local).toMatchObject({line:3});
+    expect(local).not.toHaveProperty("source");
     await db.query("insert into public.users(id,organization_id,name,title,is_active) values ('other-diagnostic-admin','org-other-dtsi','Other admin','Admin',true)");
     await db.query("insert into public.user_role_bindings(id,user_id,organization_id,role_id) values ('other-diagnostic-role','other-diagnostic-admin','org-other-dtsi','admin')");
     const other=makeTestAuthContext({organizationId:"org-other-dtsi",userId:"other-diagnostic-admin"});

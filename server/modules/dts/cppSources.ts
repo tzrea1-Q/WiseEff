@@ -6,12 +6,13 @@ import { dirname, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stripDtsComments } from "./preprocess";
 import type { DtsConfigSetInput } from "./configSetResolver";
-import { DtsParseError, parseDts } from "./parser";
+import { DtsParseError, parseDts, parseDtsForDiagnostics } from "./parser";
 import { parseDtsValue } from "./valueAst";
 import type { DtsDocument, DtsNodeCst, DtsPropertyCst } from "./types";
 import { dtsDefinesSchema } from "../contracts/dtoSchemas/dtsPreprocessing";
 
 const PREFIX = "__wiseeff_dts_hash_property__";
+const hashPropertyPrefix = new RegExp(`^\\s*${PREFIX} `, "u");
 const MAX_BYTES = 16 * 1024 * 1024;
 const MAX_OUTPUT = 32 * 1024 * 1024;
 const MAX_STATEMENTS = 100_000;
@@ -28,6 +29,21 @@ function stripCppComments(text: string) {
     token => token.startsWith('"') || token.startsWith("'") ? token : blank(token));
 }
 
+/** A DTS property name is adjacent to the hash and is followed by '=' or ';'. */
+function startsHashProperty(lines: readonly string[], index: number, header = false) {
+  const line = lines[index]!;
+  // Headers remain definition-only. Keep existing assignment shielding for frozen inputs.
+  if (header) return /^\s*#[\w-]+\s*=/u.test(line);
+  const name = /^\s*#[A-Za-z0-9_,.+#-]+/u.exec(line);
+  if (!name) return false;
+  let tail = line.slice(name[0].length).trimStart();
+  // CPP directives such as a standalone #endif can precede the next DTS delimiter.
+  const directive = /^#(?:if|ifdef|ifndef|elif|else|endif|define|undef|include|include_next|pragma|line|error|warning|embed|\d+)$/u.test(name[0].trimStart());
+  if (directive) return tail.startsWith("=");
+  while (!tail && ++index < lines.length) tail = lines[index]!.trimStart();
+  return tail.startsWith("=") || tail.startsWith(";");
+}
+
 export type DtsPreprocessingFailureCode = "preprocess-input" | "preprocess-include-ambiguous" | "preprocess-limit" | "preprocess-origin" | "preprocess-failed" | "preprocess-unavailable" | "preprocess-stale" | "preprocess-busy" | "path-escape";
 export class DtsPreprocessingError extends Error {
   public readonly offset: number;
@@ -35,6 +51,9 @@ export class DtsPreprocessingError extends Error {
   constructor(public readonly code: DtsPreprocessingFailureCode, message: string, public readonly fileName: string, offset?: number) {
     super(message); this.offset = offset ?? 0; this.hasSourceOffset = offset !== undefined;
   }
+}
+class CppCompilerFailure extends DtsPreprocessingError {
+  constructor(entry: string, message: string, readonly stderr: string) { super("preprocess-failed", message, entry); }
 }
 export type DtsPreprocessingReceipt = {
   schemaVersion: "dts-cpp/v1";
@@ -105,7 +124,11 @@ function boundedDocker(args: string[], timeoutMs: number, maxBytes: number): Pro
   });
 }
 
-function checkedInputs(input: DtsConfigSetInput) {
+type ReportCppDiagnostic = (error: DtsPreprocessingError) => void;
+
+function throwDiagnostic(error: DtsPreprocessingError): never { throw error; }
+
+function checkedInputs(input: DtsConfigSetInput, report: ReportCppDiagnostic = throwDiagnostic) {
   const transformed = new Map<string, string>(), directiveLines = new Map<string, Set<number>>();
   const edges = new Map<string, string[]>();
   const includeGraph: Array<IncludeEdge & { argumentSpan: { start: number; end: number } }> = [];
@@ -114,43 +137,46 @@ function checkedInputs(input: DtsConfigSetInput) {
   for (const [name, value] of Object.entries(defines)) {
     const tokens = stripCppComments(value).replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/gu, "");
     if (/\b__(?:DATE|TIME|TIMESTAMP|FILE|BASE_FILE|COUNTER|INCLUDE_LEVEL)__\b|\b__has_(?:include|embed|builtin|feature|extension|attribute)\b|\b_Pragma\b|##/u.test(tokens) || tokens.includes(PREFIX))
-      throw new DtsPreprocessingError("preprocess-input", `构建宏 ${name} 包含未冻结时间、环境探测或编译器指令；请修改构建设置。`, input.entryFile);
+      report(new DtsPreprocessingError("preprocess-input", `构建宏 ${name} 包含未冻结时间、环境探测或编译器指令；请修改构建设置。`, input.entryFile));
   }
-  const fail = (name: string, line: number | undefined, message: string, code: DtsPreprocessingFailureCode = "preprocess-input"): never => {
-    if (line === undefined) throw new DtsPreprocessingError(code, `${name}：${message} 请在原始源码中修正后重新预览。`, name);
-    const offset = input.files.get(name)!.content.split("\n").slice(0, line - 1).reduce((size, value) => size + value.length + 1, 0);
-    throw new DtsPreprocessingError(code, `${name}:${line}：${message} 请在原始源码中修正后重新预览。`, name, offset);
+  let lineOffsets: number[] = [];
+  const fail = (name: string, line: number | undefined, message: string, code: DtsPreprocessingFailureCode = "preprocess-input") => {
+    const place = line === undefined ? name : `${name}:${line}`;
+    report(new DtsPreprocessingError(code, `${place}：${message} 请在原始源码中修正后重新预览。`, name,
+      line === undefined ? undefined : lineOffsets[line - 1]));
   };
   if (input.files.size > 128) throw new DtsPreprocessingError("preprocess-limit", "预处理成员超过 128 个。", input.entryFile);
   const safePath = (name: string) => name !== "." && name === posix.normalize(name) && !name.startsWith("/") && name !== ".."
     && !name.startsWith("../") && !/[:\\\u0000-\u001f\u007f]/u.test(name);
   if (input.includeSearchPaths.some(root => root !== "." && !safePath(root))) throw new DtsPreprocessingError("path-escape", "预处理搜索目录必须在冻结清单内。", input.entryFile);
   const literalTarget = (name: string, target: string, quoted: boolean, line: number) => {
-    if (target.startsWith("/") || /[:\\\u0000-\u001f\u007f]/u.test(target)) fail(name, line, "include 不能读取绝对路径或宿主文件。");
+    if (target.startsWith("/") || /[:\\\u0000-\u001f\u007f]/u.test(target)) return fail(name, line, "include 不能读取绝对路径或宿主文件。");
     const roots = quoted ? [posix.dirname(name), ...input.includeSearchPaths, "."] : [...input.includeSearchPaths, "."];
     let found: string | undefined;
     for (const [index, root] of roots.entries()) {
       const candidate = posix.join(root, target);
-      if (!safePath(candidate)) { if (!found) fail(name, line, "include 搜索会先逃逸冻结清单。"); continue; }
+      if (!safePath(candidate)) { if (!found) return fail(name, line, "include 搜索会先逃逸冻结清单。"); continue; }
       if (!input.files.has(candidate)) continue;
       if (quoted && index === 0) return candidate;
-      if (found && found !== candidate) fail(name, line, `依赖 ${target} 同时匹配多个搜索目录；请使用明确的相对路径或调整构建设置。`, "preprocess-include-ambiguous");
+      if (found && found !== candidate) return fail(name, line, `依赖 ${target} 同时匹配多个搜索目录；请使用明确的相对路径或调整构建设置。`, "preprocess-include-ambiguous");
       found = candidate;
     }
     if (!found) fail(name, line, `缺少冻结依赖 ${target}。`);
-    return found!;
+    return found;
   };
   for (const [name, file] of input.files) {
     if (!safePath(name)) throw new DtsPreprocessingError("path-escape", "预处理文件必须使用清单内的相对路径。", name);
     total += Buffer.byteLength(file.content);
-    if (total > MAX_BYTES || Buffer.byteLength(file.content) > 2 * 1024 * 1024) fail(name, undefined, "预处理原始输入超过文件 2 MiB / 清单 16 MiB 上限。");
+    if (total > MAX_BYTES || Buffer.byteLength(file.content) > 2 * 1024 * 1024)
+      throw new DtsPreprocessingError("preprocess-input", `${name}：预处理原始输入超过文件 2 MiB / 清单 16 MiB 上限。 请在原始源码中修正后重新预览。`, name);
     if (Buffer.from(file.content).toString("utf8") !== file.content) fail(name, undefined, "源码不是完整 UTF-8 文本。");
     if (file.content.includes(PREFIX) || file.content.includes("??") || file.content.includes("%:") || file.content.includes("\0")) fail(name, undefined, "源码含不支持的预处理保留标记、替代指令字符或空字符。");
+    const header = /\.(h|hpp)$/u.test(name);
     const clean = stripCppComments(file.content.replace(/\r\n/gu, "\n").replace(/^\uFEFF/u, " "));
     // Spliced directives are checked as one logical line, including dead conditional branches.
     const lines = clean.split("\n"), originalLines = file.content.replace(/^\uFEFF/u, " ").split("\n");
     let sourceOffset = 0;
-    const lineOffsets = originalLines.map(physical => {
+    lineOffsets = originalLines.map(physical => {
       const start = sourceOffset;
       sourceOffset += physical.length + 1;
       return start;
@@ -170,15 +196,16 @@ function checkedInputs(input: DtsConfigSetInput) {
       if (/\b__has_(?:include|embed|builtin|feature|extension|attribute)\b/u.test(tokens)) fail(name, first + 1, "当前冻结合约不支持环境探测宏。");
       if (/\b_Pragma\b/u.test(tokens)) fail(name, first + 1, "当前冻结合约不支持计算生成的编译器指令。");
       const directive = /^\s*#\s*([A-Za-z_][A-Za-z_0-9]*|\d+)/u.exec(line);
-      if (!directive || /^\s*#[\w-]+\s*=/u.test(line)) continue;
+      if (!directive || startsHashProperty(lines, first, header)) continue;
       for (let cursor = first; cursor <= index; cursor++) masked.add(cursor + 1);
       if (!["include", "define", "undef", "if", "ifdef", "ifndef", "elif", "else", "endif", "error", "warning"].includes(directive[1]!)) fail(name, first + 1, `不支持 #${directive[1]} 指令（包括源码位置重映射）。`);
       if (directive[1] === "include") {
         const include = /^\s*#\s*include\s*("([^"\n]+)"|<([^>\n]+)>)\s*$/du.exec(line);
-        if (!include) fail(name, first + 1, "include 必须是明确的清单内字面路径；不支持宏计算文件名。");
-        const target = include![2] ?? include![3]!;
-        const found = literalTarget(name, target, Boolean(include![2]), first + 1);
-        const [start, end] = include!.indices![1]!;
+        if (!include) { fail(name, first + 1, "include 必须是明确的清单内字面路径；不支持宏计算文件名。"); continue; }
+        const target = include[2] ?? include[3]!;
+        const found = literalTarget(name, target, Boolean(include[2]), first + 1);
+        if (!found) continue;
+        const [start, end] = include.indices![1]!;
         const physicalOffset = (logicalOffset: number) => {
           const segment = logicalStarts.findLastIndex(offset => offset <= logicalOffset);
           return lineOffsets[first + segment]! + logicalOffset - logicalStarts[segment]!;
@@ -194,6 +221,7 @@ function checkedInputs(input: DtsConfigSetInput) {
       if (native) {
         const target = native[2]!;
         const found = literalTarget(name, target, true, index + 1);
+        if (!found) continue;
         dependencies.push(found!); masked.add(index + 1);
         const [start, end] = native.indices![1]!;
         const offset = lineOffsets[index]!;
@@ -201,13 +229,17 @@ function checkedInputs(input: DtsConfigSetInput) {
           argumentSpan: { start: offset + start, end: offset + end } });
         originalLines[index] = `#include "${target}"`;
       } else if (lines[index]!.includes("/include/")) fail(name, index + 1, "启用 C 预处理时，原生 include 必须独占一行。");
-      else if (/^\s*#[\w-]+\s*=/u.test(lines[index]!)) originalLines[index] = `${PREFIX} ${originalLines[index]}`;
+      else if (startsHashProperty(lines, index, header)) {
+        const hash = lines[index]!.indexOf("#");
+        const sourceLine = originalLines[index]!;
+        originalLines[index] = `${sourceLine.slice(0, hash)}${PREFIX} ${sourceLine.slice(hash)}`;
+      }
     }
     transformed.set(name, originalLines.join("\n")); directiveLines.set(name, masked); edges.set(name, dependencies);
   }
   const depths = new Map<string, number>();
   const visit = (name: string, stack: string[]): number => {
-    if (stack.includes(name) || stack.length >= 16) fail(name, undefined, "include 循环或嵌套超过 16 层。");
+    if (stack.includes(name) || stack.length >= 16) { fail(name, undefined, "include 循环或嵌套超过 16 层。"); return 0; }
     const known = depths.get(name); if (known !== undefined) return known;
     let depth = 1;
     for (const target of edges.get(name) ?? []) depth = Math.max(depth, 1 + visit(target, [...stack, name]));
@@ -226,13 +258,13 @@ export function normalizeDtsDefines(value: unknown, entryFile: string): Record<s
 
 export function requiresDtsPreprocessing(files: DtsConfigSetInput["files"], defines?: Readonly<Record<string, string>>) {
   return Boolean(defines && Object.keys(defines).length) || [...files].some(([name, file]) => !/\.(h|hpp)$/u.test(name) && stripCppComments(file.content).split("\n")
-    .some(line => /^\s*#/u.test(line) && !/^\s*#[\w-]+\s*=/u.test(line)));
+    .some((line, index, lines) => /^\s*#/u.test(line) && !startsHashProperty(lines, index)));
 }
 
 export function inspectDtsCppIncludeArguments(input: DtsConfigSetInput) { return checkedInputs(input).includeGraph; }
 
-export function inspectDtsCppIncludes(input: DtsConfigSetInput): IncludeEdge[] {
-  return inspectDtsCppIncludeArguments(input).map(({ argumentSpan: _span, ...edge }) => edge);
+export function inspectDtsCppIncludes(input: DtsConfigSetInput, onDiagnostic?: ReportCppDiagnostic): IncludeEdge[] {
+  return checkedInputs(input, onDiagnostic).includeGraph.map(({ argumentSpan: _span, ...edge }) => edge);
 }
 
 export function dtsPreprocessingInputDigest(input: DtsConfigSetInput) {
@@ -280,12 +312,13 @@ async function runCpp(root: string, entry: string, roots: string[], defines: Rec
     ...Object.entries(defines).flatMap(([name, value]) => ["-D", `${name}=${value}`]),
     "-fmax-include-depth=16", "-ftrack-macro-expansion=0", ...roots.flatMap(path => ["-I", path]), "-I", ".",
     ...(directivesOnly ? ["-fdirectives-only"] : []), `./${entry}`];
-  let result;
+  let result, invokedCompiler = !explicitCleanup;
   if (explicitCleanup) {
     const launch = await boundedDocker(["run", "-d", "--label", `${MAC_CPP_SCOPE_LABEL}=${macCppScope()}`, ...containerArgs,
       "--entrypoint=/bin/sleep", pin.image, "10"], clientDeadline - Date.now(), MAX_OUTPUT);
     result = launch;
     if (!launch.error && !launch.limited && launch.status === 0) {
+      invokedCompiler = true;
       result = await boundedDocker(["exec", name, "/usr/bin/timeout", ...compile], clientDeadline - Date.now(), MAX_OUTPUT - launch.bytes);
       result.stderr = launch.stderr + result.stderr;
     }
@@ -306,6 +339,7 @@ async function runCpp(root: string, entry: string, roots: string[], defines: Rec
     const limited = result.limited || [124, 137, 152].includes(result.status ?? 0)
       || /^gcc: fatal error: Killed signal terminated program cc1$/mu.test(result.stderr ?? "");
     const diagnostic = `${entry}：受控预处理失败或超过输出/时间/内存上限。${result.stderr.slice(0, 4096)}`;
+    if (invokedCompiler && !limited && !cleanupDiagnostic && result.status === 1) throw new CppCompilerFailure(entry, diagnostic, result.stderr);
     throw new DtsPreprocessingError(limited ? "preprocess-limit" : "preprocess-failed",
       cleanupDiagnostic ? `${diagnostic}\n${cleanupDiagnostic}` : diagnostic, entry);
   }
@@ -317,17 +351,26 @@ let activeOperation = false;
 export function assertDtsPreprocessingAvailable(entryFile:string) {
   if (activeOperation) throw new DtsPreprocessingError("preprocess-busy", "当前有工程正在预处理；请保留输入并稍后重新预览。", entryFile);
 }
-export async function prepareDtsSources(input: DtsConfigSetInput): Promise<PreparedDtsSources | null> {
+type InspectPreparedEntry = (entry: string, document: PreparedDtsDocument) => void;
+
+export async function prepareDtsSources(input: DtsConfigSetInput, onDiagnostic?: ReportCppDiagnostic, onDocument?: InspectPreparedEntry): Promise<PreparedDtsSources | null> {
   if (!requiresDtsPreprocessing(input.files, input.defines ?? input.preprocessing?.defines)) return null;
   assertDtsPreprocessingAvailable(input.entryFile);
   activeOperation = true;
-  try { return await prepareOriginalSources(input); }
+  try { return await prepareOriginalSources(input, onDiagnostic, onDocument); }
   finally { activeOperation = false; }
 }
 
-async function prepareOriginalSources(input: DtsConfigSetInput): Promise<PreparedDtsSources> {
+async function prepareOriginalSources(input: DtsConfigSetInput, onDiagnostic?: ReportCppDiagnostic, onDocument?: InspectPreparedEntry): Promise<PreparedDtsSources | null> {
   const deadline = Date.now() + 30_000;
-  const { transformed, directiveLines, defines, edges } = checkedInputs(input);
+  let errors = 0;
+  const report = (error: DtsPreprocessingError) => {
+    if (!onDiagnostic) throw error;
+    errors++;
+    onDiagnostic(error);
+  };
+  const { transformed, directiveLines, defines, edges } = checkedInputs(input, report);
+  if (errors) return null;
   const declared = new Set<string>();
   const visitDeclared = (name: string) => { if (declared.has(name)) return; declared.add(name); for (const child of edges.get(name) ?? []) visitDeclared(child); };
   for (const root of [input.entryFile, ...input.overlayOrder]) visitDeclared(root);
@@ -340,7 +383,12 @@ async function prepareOriginalSources(input: DtsConfigSetInput): Promise<Prepare
   const activeLines = new Map<string, Set<number>>(), sourceFiles = new Set<string>();
   const semanticProperties = new Map<string, DtsPropertyCst>();
   let statements = 0, totalOriginalBytes = 0, totalExpandedBytes = 0;
-  const fail = (name: string, message: string, offset?: number): never => { throw new DtsPreprocessingError("preprocess-origin", `${name}：${message} 请编辑原始源码，或在项目中添加明确的本地覆盖。`, name, offset); };
+  const originError = (name: string, message: string, offset?: number) => new DtsPreprocessingError("preprocess-origin",
+    `${name}：${message} 请编辑原始源码，或在项目中添加明确的本地覆盖。`, name, offset);
+  const fail = (name: string, message: string): never => { throw originError(name, message); };
+  const countStatement = (entry: string) => {
+    if (++statements > MAX_STATEMENTS) throw new DtsPreprocessingError("preprocess-limit", `${entry}：展开声明超过 100000 项上限。`, entry);
+  };
   const originals = new Map([...input.files].map(([name, file]) => [name, file.content.split("\n")]));
   const cleanOriginals = new Map([...input.files].map(([name, file]) => [name, stripDtsComments(file.content).split("\n")]));
   const starts = new Map([...originals].map(([name, lines]) => { let offset = 0; return [name, lines.map(line => { const start = offset; offset += line.length + 1; return start; })]; }));
@@ -357,7 +405,7 @@ async function prepareOriginalSources(input: DtsConfigSetInput): Promise<Prepare
       if (!input.files.has(sourceName)) continue;
       const number = sourceLine++;
       if (/^\s*#\s*(?:define|undef)\b/u.test(line) || directiveLines.get(sourceName)!.has(number)) continue;
-      yield { index, sourceName, number, content: line.replace(new RegExp(`^${PREFIX} `, "u"), "") };
+      yield { index, sourceName, number, content: line.replace(hashPropertyPrefix, "") };
     }
   }
   const outputText = (output: string, original: boolean) => {
@@ -366,11 +414,16 @@ async function prepareOriginalSources(input: DtsConfigSetInput): Promise<Prepare
     const clean = original ? stripDtsComments(output).split("\n") : [];
     for (const { index, sourceName, number, content } of outputLines(output)) {
       if (!content.trim()) { text += "\n"; continue; }
-      if (!original) { text += content + "\n"; continue; }
+      if (!original) {
+        const sourceStart = starts.get(sourceName)?.[number - 1];
+        if (sourceStart !== undefined) segments.push({ start:text.length, end:text.length + content.length, sourceName, sourceStart });
+        text += content + "\n";
+        continue;
+      }
       const source = originals.get(sourceName)![number - 1];
       if (source === undefined) fail(sourceName, "展开位置超出原始成员。");
       const expected = cleanOriginals.get(sourceName)![number - 1]!.replace(/^\uFEFF/u, " ").trim().replace(/\s+/gu, " ");
-      const actual = clean[index]!.replace(new RegExp(`^${PREFIX} `, "u"), "").trim().replace(/\s+/gu, " ");
+      const actual = clean[index]!.replace(hashPropertyPrefix, "").trim().replace(/\s+/gu, " ");
       if (expected !== actual) fail(sourceName, "活动源码与冻结原始行不一致，无法证明唯一写入位置。");
       if (/\.(h|hpp)$/u.test(sourceName) && actual) fail(sourceName, "头文件只能提供预处理定义；请将设备树声明保留在 .dtsi 原始成员中。");
       let active = activeLines.get(sourceName); if (!active) { active = new Set(); activeLines.set(sourceName, active); } active.add(number);
@@ -393,79 +446,124 @@ async function prepareOriginalSources(input: DtsConfigSetInput): Promise<Prepare
       return first && last && first.sourceName === last.sourceName ? { sourceName: first.sourceName,
         start: first.sourceStart + span.start - first.start, end: last.sourceStart + span.end - last.start } : null;
     };
-    return { text, origin };
+    return { text, origin, segmentAt };
   };
   try {
     for (const [name, content] of transformed) {
       const path = join(root, name); mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, content, { mode: 0o444 });
     }
-    for (const entry of [input.entryFile, ...input.overlayOrder]) {
+    const prepareEntry = async (entry: string) => {
+      const errorsAtStart = errors;
       const active = outputText(await runCpp(root, entry, input.includeSearchPaths, defines, true, deadline), true);
       const expandedOutput = await runCpp(root, entry, input.includeSearchPaths, defines, false, deadline);
       const expanded = outputText(expandedOutput, false);
       totalOriginalBytes += Buffer.byteLength(active.text); totalExpandedBytes += Buffer.byteLength(expanded.text);
       if (totalOriginalBytes > MAX_OUTPUT || totalExpandedBytes > MAX_OUTPUT) throw new DtsPreprocessingError("preprocess-limit", "完整配置展开超过 32 MiB 上限。", entry);
-      const parsePrepared = (text: string, locate: (offset: number) => { sourceName: string; start: number; lineOnly?: boolean } | null): DtsDocument => {
+      const rawErrors = new Map<string, number>();
+      const parsePrepared = (source: typeof active, lineOnly = false): DtsDocument => {
+        const syntaxError = (offset: number | undefined, message: string) => {
+          const origin = offset === undefined ? undefined : source.segmentAt(offset);
+          const detail = onDiagnostic ? message.replace(/ at (?:offset )?\d+$/u, "") : message;
+          const key = JSON.stringify([origin?.sourceName, origin?.sourceStart, detail]);
+          const occurrences = rawErrors.get(key) ?? 0;
+          if (lineOnly && occurrences) { rawErrors.set(key, occurrences - 1); return; }
+          if (!lineOnly) rawErrors.set(key, occurrences + 1);
+          const hint = lineOnly && origin ? " 定位到宏展开所在原始行的行首。" : "";
+          const name = origin?.sourceName ?? entry;
+          const sourceOffset = origin && offset !== undefined ? origin.sourceStart + (lineOnly ? 0 : offset - origin.start) : undefined;
+          report(originError(name, `预处理后仍有不支持的设备树语法：${detail}${hint}`, sourceOffset));
+        };
+        const text = source.text;
+        if (onDiagnostic) return parseDtsForDiagnostics(text, syntaxError);
         try { return parseDts(text); }
         catch (error) {
           const message = error instanceof DtsParseError ? error.diagnostic : error instanceof Error ? error.message : "解析失败";
-          const origin = error instanceof DtsParseError ? locate(error.offset) : null;
-          const lineHint = origin?.lineOnly ? " 定位到宏展开所在原始行的行首。" : "";
-          return fail(origin?.sourceName ?? entry, `预处理后仍有不支持的设备树语法：${message}${lineHint}`, origin?.start);
+          syntaxError(error instanceof DtsParseError ? error.offset : undefined, message);
+          throw error;
         }
       };
-      const originalDocument = parsePrepared(active.text, offset => active.origin({ start: offset, end: offset }));
-      const document = parsePrepared(expanded.text, offset => {
-        // CPP's line markers survive macro expansion, but columns can shift.
-        let start = 0;
-        for (const { sourceName, number, content } of outputLines(expandedOutput)) {
-          const length = content.trim() ? content.length : 0;
-          if (offset >= start && offset < start + length) {
-            const lineStart = starts.get(sourceName)?.[number - 1];
-            return lineStart === undefined ? null : { sourceName, start: lineStart, lineOnly: true };
-          }
-          start += length + 1;
-        }
-        return null;
-      });
+      const originalDocument = parsePrepared(active);
+      const document = parsePrepared(expanded, true);
+      if (errors !== errorsAtStart) return;
       const origins = new Map<string, { sourceName: string; start: number; end: number }>();
+      const entryProperties = new Map<string, DtsPropertyCst>();
+      const proofError = (message: string, offset?: number) => {
+        const source = offset === undefined ? null : active.origin({ start:offset, end:offset });
+        report(originError(source?.sourceName ?? entry, message, source?.start));
+      };
       if (!document.topLevel.length) fail(entry, "预处理后没有设备树声明，不能将空图视为成功。");
       const compare = (raw: DtsNodeCst[], semantic: DtsNodeCst[]) => {
-        if (raw.length !== semantic.length) fail(entry, "宏生成了节点声明，不能猜测其原始写入目标。");
+        if (raw.length !== semantic.length) return proofError("宏生成了节点声明，不能猜测其原始写入目标。");
         for (let index = 0; index < raw.length; index++) {
           const before = raw[index]!, after = semantic[index]!;
           const nodeOrigin = active.origin({ start: before.span.start, end: before.span.start });
           if (nodeOrigin) origins.set(JSON.stringify({ start: after.span.start, end: after.span.start }), nodeOrigin);
-          if (++statements > MAX_STATEMENTS) fail(entry, "展开声明超过 100000 项上限。");
+          countStatement(entry);
           if (before.name !== after.name || before.refTarget !== after.refTarget || before.unitAddress !== after.unitAddress || JSON.stringify(before.labels) !== JSON.stringify(after.labels)
-            || before.children.length !== after.children.length) fail(entry, "宏改变了节点或属性声明，无法证明唯一原始来源。");
+            || before.children.length !== after.children.length) {
+            proofError("宏改变了节点或属性声明，无法证明唯一原始来源。", before.span.start);
+            continue;
+          }
           for (let childIndex = 0; childIndex < before.children.length; childIndex++) {
             const original = before.children[childIndex]!, value = after.children[childIndex]!;
-            if (++statements > MAX_STATEMENTS) fail(entry, "展开声明超过 100000 项上限。");
-            if (original.kind !== value.kind || original.name !== value.name) fail(entry, "宏生成或改名了声明，不能猜测写入目标。");
+            countStatement(entry);
+            if (original.kind !== value.kind || original.name !== value.name) {
+              proofError("宏生成或改名了声明，不能猜测写入目标。", original.span.start);
+              continue;
+            }
             if (original.kind === "node" && value.kind === "node") { compare([original], [value]); continue; }
             const origin = active.origin(original.span);
-            if (!origin) fail(entry, "属性跨越不同原始成员，无法证明唯一写入范围。");
+            if (!origin) { proofError("属性跨越不同原始成员，无法证明唯一写入范围。", original.span.start); continue; }
             if (original.kind === "property") {
-              const exact = input.files.get(origin!.sourceName)!.content.slice(origin!.start, origin!.end);
-              if (original.rawText ? exact !== original.rawText : exact.trim() !== original.name) fail(origin!.sourceName, "属性值跨越预处理指令或其他成员，不能猜测原始写入范围。");
+              const exact = input.files.get(origin.sourceName)!.content.slice(origin.start, origin.end);
+              if (original.rawText ? exact !== original.rawText : stripDtsComments(exact).trim() !== original.name) {
+                proofError("属性值跨越预处理指令或其他成员，不能猜测原始写入范围。", original.span.start);
+                continue;
+              }
             }
-            origins.set(JSON.stringify(value.span), origin!);
-            origins.set(JSON.stringify({ start: value.span.start, end: value.span.start }), origin!);
+            origins.set(JSON.stringify(value.span), origin);
+            origins.set(JSON.stringify({ start: value.span.start, end: value.span.start }), origin);
             if (value.kind === "property") {
               try { value.value = parseDtsValue(value.name, value.rawText).value; }
-              catch { fail(origin!.sourceName, `属性 ${value.name} 的展开值不受支持。`); }
-              const key = JSON.stringify([origin!.sourceName, origin!.start, origin!.end, value.name]);
-              const previous = semanticProperties.get(key);
-              if (previous && JSON.stringify(previous.value) !== JSON.stringify(value.value)) fail(origin!.sourceName, `属性 ${value.name} 在多个宏上下文中产生不同结果，来源不唯一。`);
-              semanticProperties.set(key, value);
+              catch { proofError(`属性 ${value.name} 的展开值不受支持。`, original.span.start); continue; }
+              const key = JSON.stringify([origin.sourceName, origin.start, origin.end, value.name]);
+              const previous = entryProperties.get(key) ?? semanticProperties.get(key);
+              if (previous && JSON.stringify(previous.value) !== JSON.stringify(value.value)) {
+                proofError(`属性 ${value.name} 在多个宏上下文中产生不同结果，来源不唯一。`, original.span.start);
+                continue;
+              }
+              entryProperties.set(key, value);
             }
           }
         }
       };
       compare(originalDocument.topLevel, document.topLevel);
-      documents.set(entry, { text: expanded.text, document, originalDocument, originForSpan: span => origins.get(JSON.stringify(span)) ?? null });
+      if (errors !== errorsAtStart) return;
+      for (const [key, value] of entryProperties) semanticProperties.set(key, value);
+      const prepared: PreparedDtsDocument = { text: expanded.text, document, originalDocument, originForSpan: span => origins.get(JSON.stringify(span)) ?? null };
+      documents.set(entry, prepared);
+      onDocument?.(entry, prepared);
+    };
+    for (const entry of [input.entryFile, ...input.overlayOrder]) {
+      try { await prepareEntry(entry); }
+      catch (error) {
+        if (onDiagnostic && error instanceof CppCompilerFailure) {
+          const before = errors;
+          for (const line of error.stderr.split("\n")) {
+            const located = /^(.+?):(\d+):(?:\d+:)? (?:fatal )?error: (.+)$/u.exec(line);
+            if (!located) continue;
+            const name = posix.normalize(located[1]!);
+            const offset = starts.get(name)?.[Number(located[2]) - 1];
+            if (offset !== undefined) report(new DtsPreprocessingError("preprocess-failed",
+              `${name}：受控预处理失败：${located[3]}（定位到原始行的行首）。`, name, offset));
+          }
+          if (errors > before) continue;
+        }
+        if (error instanceof DtsPreprocessingError && error.code === "preprocess-origin") report(error);
+        else throw error;
+      }
     }
+    if (errors) return null;
     for (const [name, file] of input.files) {
       if (/\.(h|hpp)$/u.test(name)) continue;
       const masked = file.content.split("\n").map((line, index) => activeLines.get(name)?.has(index + 1) ? line : blank(line)).join("\n");
@@ -481,8 +579,9 @@ async function prepareOriginalSources(input: DtsConfigSetInput): Promise<Prepare
         } };
         enrich(originalDocument.topLevel); originalDocuments.set(name, originalDocument);
       }
-      catch { fail(name, "原始成员不能作为完整语法声明定位；请保留节点和属性声明，宏仅用于值。"); }
+      catch { report(originError(name, "原始成员不能作为完整语法声明定位；请保留节点和属性声明，宏仅用于值。")); }
     }
+    if (errors) return null;
     const receipt: DtsPreprocessingReceipt = { schemaVersion: "dts-cpp/v1", image: pin.image, platform: pin.platform, compilerVersion: pin.version,
       language: "c17", encoding: "UTF-8", locale: "C", ...(Object.keys(defines).length ? { defines } : {}), inputDigest: dtsPreprocessingInputDigest(input),
       outputDigest: sha(JSON.stringify([...documents].map(([entry, document]) => [entry, document.text]))) };

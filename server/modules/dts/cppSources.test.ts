@@ -1,13 +1,42 @@
 import { describe, expect, it } from "vitest";
-import { prepareDtsSources } from "./cppSources";
+import { inspectDtsCppIncludes, prepareDtsSources, requiresDtsPreprocessing } from "./cppSources";
 import { resolveDtsConfigSetAsync as resolveDtsConfigSet } from "./configSetResolver";
 
 const input = (content: string, header = "") => ({ entryFile: "board.dts", includeSearchPaths: [], overlayOrder: [],
   files: new Map([["board.dts", { fileVersionId: "board-v1", content }], ["defs.h", { fileVersionId: "defs-v1", content: header }]]) });
 
+const etb = [
+  'etb1:etb@1,f9342000 {',
+  '  compatible = "arm,coresight-tmc","arm,primecell";',
+  '  reg = <0 0xf9342000 0 0x1000>;',
+  '  #coresight-default-sink;',
+  '};',
+].join("\n");
+
 describe("controlled original DTS preprocessing", () => {
   it("retains the legacy source path without requiring a compiler", async () => {
     expect(await prepareDtsSources(input('/dts-v1/; / { node { value = <7>; }; };'))).toBeNull();
+  });
+  it("resolves the CoreSight boolean property and compound unit address without CPP", async () => {
+    const manifest = input(etb);
+    expect(requiresDtsPreprocessing(manifest.files)).toBe(false);
+    expect(await prepareDtsSources(manifest)).toBeNull();
+    const result = await resolveDtsConfigSet({ ...manifest, requireExactOrigins: true });
+    expect(result.diagnostics).toEqual([]);
+    const node = result.effective.nodesByLocator.get("/etb@1,f9342000")!;
+    expect(node.labels).toEqual(["etb1"]);
+    expect(node.properties.get("compatible")?.value).toMatchObject({ kind: "strings", values: ["arm,coresight-tmc", "arm,primecell"] });
+    const property = node.properties.get("#coresight-default-sink")!;
+    expect(property.value).toEqual({ kind: "boolean", present: true });
+    const start = etb.indexOf("#coresight-default-sink");
+    expect(property.sourceChain[0]?.origin).toEqual({ fileVersionId: "board-v1", start, end: etb.indexOf(";", start) });
+  });
+  it("recognizes hash declarations alongside real directives while checking headers and line markers", () => {
+    const manifest = input('#include "defs.h"\n' + etb, "#define ENABLE 1");
+    expect(inspectDtsCppIncludes(manifest)).toMatchObject([{ sourceName: "board.dts", target: "defs.h" }]);
+    expect(requiresDtsPreprocessing(input('#endif\n;').files)).toBe(true);
+    expect(() => inspectDtsCppIncludes(input('#123\n;'))).toThrow(/#123/u);
+    expect(() => inspectDtsCppIncludes(input('#include "defs.h"', '#coresight-default-sink;'))).toThrow(/#coresight/u);
   });
   it.each(["__DATE__", "__TIME__", "__TIMESTAMP__", "__FILE__", "__BASE_FILE__"])("refuses unfrozen %s before any compiler execution", async macro => {
     await expect(prepareDtsSources(input('#include "defs.h"\n/ { node { value = <VALUE>; }; };', `#define VALUE ${macro}`)))
@@ -39,6 +68,18 @@ describe("controlled original DTS preprocessing", () => {
 });
 
 describe("native pinned CPP original-source proof", () => {
+  it("retains boolean hash properties, comments and their original spans in a CPP build", async () => {
+    const content = '#include "defs.h"\n' + etb.replace("0x1000", "SIZE")
+      .replace("#coresight-default-sink;", "/* comment\n  */ #coresight-default-sink /* end */\n  ;");
+    const result = await resolveDtsConfigSet({ ...input(content, "#define SIZE 0x1000"), requireExactOrigins: true });
+    expect(result.diagnostics).toEqual([]);
+    const node = result.effective.nodesByLocator.get("/etb@1,f9342000")!;
+    const property = node.properties.get("#coresight-default-sink")!;
+    expect(property.value).toEqual({ kind: "boolean", present: true });
+    const start = content.indexOf("#coresight-default-sink"), end = content.indexOf(";", start);
+    expect(property.sourceChain[0]?.origin).toEqual({ fileVersionId: "board-v1", start, end, mode: "expanded-v1" });
+    expect(node.properties.get("reg")?.value).toMatchObject({ kind: "cells", groups: [[{}, {}, {}, { value: "4096" }]] });
+  });
   it.each(["missing_target", "{/missing}"])("locates unresolved overlay &%s in its original included source", async target => {
     const source = `// 🧪 exact original location\r\n\r\n&${target} { value = <LIMIT>; };\r\n`;
     const manifest = input('#include "defs.h"\n/dts-v1/;\n/include/ "parts/requirements.dtsi"\n/ {};\n', "#define LIMIT 7\n");

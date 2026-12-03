@@ -23,6 +23,7 @@ import { createSharedDtsiClient } from "@/infrastructure/http/sharedDtsiClient";
 import { formatAbsolute } from "@/domain/format/formatDateTime";
 import { dtsBuildInputsSchema, sharedDtsiDraftInputSchema, sharedDtsiImportLimits } from "@wiseeff/dto-schemas";
 import "./shared-dtsi.css";
+import { readSharedDtsiDiagnostics, SharedDtsiDiagnostics, type SharedDtsiDiagnostic } from "./SharedDtsiDiagnostics";
 import { SharedDtsiDependencies } from "./SharedDtsiDependencies";
 import { SharedDtsiRecognition } from "./SharedDtsiRecognition";
 import { SharedDtsiComparison, SharedDtsiComparisonContent } from "./SharedDtsiComparison";
@@ -43,14 +44,27 @@ const staleDraft = (error: unknown) => error instanceof WiseEffApiError && error
 const buildTexts = (input: SharedDtsiDraftInput["buildInputs"]) => ({ paths: input?.includeSearchPaths.join("\n") ?? "",
   defines: Object.entries(input?.defines ?? {}).map(([name, value]) => `${name}=${value}`).join("\n") });
 function buildInputsFromText(paths: string, macros: string): SharedDtsiDraftInput["buildInputs"] {
-  const entries = macros.split("\n").filter(line => line.trim()).map(line => {
+  const issues: { path: PropertyKey[]; message: string }[] = [];
+  const entries = new Map<string, string>();
+  const lines = macros.split("\n");
+  for (const [index, line] of lines.entries()) {
+    if (!line.trim()) continue;
     const at = line.indexOf("=");
-    if (at < 1) throw new WiseEffApiError("VALIDATION_FAILED", "预处理宏每行填写 NAME=value。", {field:"defines"}, "");
-    return [line.slice(0, at).trim(), line.slice(at + 1).trim()] as const;
+    const name = line.slice(0, at).trim();
+    const prefix = lines.length > 1 ? `第 ${index + 1} 行：` : "";
+    if (at < 1 || !name) {
+      issues.push({path:["defines"], message:prefix + "预处理宏每行填写 NAME=value。"});
+    } else {
+      if (entries.has(name)) issues.push({path:["defines"], message:prefix + "预处理宏名称重复，请保留一个明确的值。"});
+      entries.set(name, line.slice(at + 1).trim());
+    }
+  }
+  const parsed = dtsBuildInputsSchema.safeParse({
+    includeSearchPaths: paths.split("\n").map(path => path.trim()).filter(Boolean),
+    defines: Object.fromEntries(entries),
   });
-  if (new Set(entries.map(([name]) => name)).size !== entries.length) throw new WiseEffApiError("VALIDATION_FAILED", "预处理宏名称重复，请保留一个明确的值。", {field:"defines"}, "");
-  const parsed = dtsBuildInputsSchema.safeParse({ includeSearchPaths: paths.split("\n").map(path => path.trim()).filter(Boolean), defines: Object.fromEntries(entries) });
-  if (!parsed.success) throw new WiseEffApiError("VALIDATION_FAILED", parsed.error.issues[0]?.message ?? "构建设置无效。", {issues:parsed.error.issues}, "");
+  if (!parsed.success) issues.push(...parsed.error.issues);
+  if (issues.length || !parsed.success) throw new WiseEffApiError("VALIDATION_FAILED", issues[0]?.message ?? "构建设置无效。", {issues}, "");
   return parsed.data.includeSearchPaths.length || Object.keys(parsed.data.defines).length ? parsed.data : undefined;
 }
 const fixedBuildInputs = (input: SharedDtsiVersion["manifest"]["buildInputs"]) => input.includeSearchPaths.length || Object.keys(input.defines ?? {}).length
@@ -132,7 +146,7 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
   const [addition,setAddition]=useState<NonNullable<typeof replacement>|null>(null);
   const [removeOpen,setRemoveOpen]=useState(false);
   const [newFileOpen,setNewFileOpen]=useState(false),[newFilePath,setNewFilePath]=useState("");
-  const [diagnosticTarget, setDiagnosticTarget] = useState<{ index: number; line: number; column: number } | null>(null);
+  const [diagnosticTarget, setDiagnosticTarget] = useState<{ index: number; line?: number; column?: number } | null>(null);
   const [pathTarget, setPathTarget] = useState<number | null>(null);
   const [editorDirty, setEditorDirty] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -482,7 +496,7 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
       disabled={pending} onClick={()=>select(index)}>{member.sourceName}</Button>{editable && index!==memberIndex && memberPathError(index)?<span className="shared-dtsi-member-error" id={`shared-member-error-${index}`}>{memberPathError(index)}</span>:null}</li>)}</ul></nav>:null;
   useEffect(() => {
     if (!diagnosticTarget || diagnosticTarget.index !== memberIndex) return;
-    editor.current?.revealLine(diagnosticTarget.line, diagnosticTarget.column, {moveCursor:true});
+    if (diagnosticTarget.line) editor.current?.revealLine(diagnosticTarget.line, diagnosticTarget.column, {moveCursor:true});
     editor.current?.focus();
     setDiagnosticTarget(null);
   }, [diagnosticTarget, memberIndex]);
@@ -491,22 +505,28 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
     sourcePath.current?.focus();
     setPathTarget(null);
   }, [pathTarget, memberIndex]);
-  const diagnostic = Array.isArray(previewFailure?.details.diagnostics)
-    ? previewFailure.details.diagnostics.find((item): item is {sourceName:string;line:number;column:number;message:string;source?:{resourceId:string;versionId:string;memberId:string}} =>
-      item && typeof item.sourceName === "string" && Number.isInteger(item.line) && item.line > 0 &&
-      Number.isInteger(item.column) && item.column > 0 && typeof item.message === "string") : undefined;
-  const diagnosticIndex = diagnostic ? sourceMembers(form).findIndex(member => member.sourceName === diagnostic.sourceName) : -1;
-  const fixedSource = diagnostic?.source;
-  const diagnosticBase = fixedSource && typeof fixedSource.resourceId === "string" && typeof fixedSource.versionId === "string" && typeof fixedSource.memberId === "string"
-    ? path(fixedSource.resourceId,{version:fixedSource.versionId,tab:"source"}) : undefined;
-  const diagnosticHref = diagnosticBase && diagnostic && fixedSource
-    ? `${diagnosticBase}${diagnosticBase.includes("?") ? "&" : "?"}${new URLSearchParams({member:fixedSource.memberId,line:String(diagnostic.line),column:String(diagnostic.column)})}` : undefined;
-  const issue = Array.isArray(previewFailure?.details.issues) ? previewFailure.details.issues.find((item): item is {path:(string|number)[];message:string} =>
-    item && Array.isArray(item.path) && typeof item.message === "string") : undefined;
-  const issuePath = issue?.path ?? [];
-  const issueMemberIndex = issuePath[0] === "members" && typeof issuePath[1] === "number" && issuePath[2] === "sourceName" ? issuePath[1] : -1;
-  const issueField = previewFailure?.details.field ?? (issuePath[0] === "buildInputs" ? issuePath[1] : issueMemberIndex === memberIndex ? "sourceName" : issuePath[0]);
-  const fieldError = (field: string) => error && issueField === field ? issue?.message ?? error : undefined;
+  const failure = previewFailure?.message === error ? previewFailure : null;
+  const sourceDiagnostics = useMemo(() => readSharedDtsiDiagnostics(failure?.details.diagnostics), [failure]);
+  const diagnostics: SharedDtsiDiagnostic[] = [...sourceDiagnostics];
+  const fields = new Map<string, string[]>();
+  const issues = Array.isArray(failure?.details.issues) ? failure.details.issues : [];
+  const inlineFields = ["name", "sourceName", "defines", "includeSearchPaths", ...(preparing ? ["changeDescription"] : [])];
+  for (const issue of issues) {
+    if (!issue || !Array.isArray(issue.path) || typeof issue.message !== "string") continue;
+    const [root, index, property] = issue.path;
+    const member = root === "members" && typeof index === "number" ? members[index] : undefined;
+    const memberPath = Boolean(member && property === "sourceName");
+    const field = root === "buildInputs" ? index : memberPath && index === memberIndex ? "sourceName" : root;
+    if (inlineFields.includes(field)) {
+      const messages = fields.get(field) ?? [];
+      messages.push(issue.message);
+      fields.set(field, messages);
+    } else diagnostics.push({ message: issue.message, sourceName: member?.sourceName, memberPath });
+  }
+  if (!issues.length && typeof failure?.details.field === "string" && inlineFields.includes(failure.details.field)) {
+    fields.set(failure.details.field, [failure.message]);
+  }
+  const fieldError = (field: string) => fields.get(field)?.join("；");
   const importControls=<>
     <input ref={upload} type="file" accept=".dts,.dtsi,.h,.hpp,.zip" multiple hidden onChange={event=>{void importFiles(event.target.files);event.target.value="";}} />
     <input ref={directoryUpload} type="file" multiple hidden {...{webkitdirectory:""}} onChange={event=>{void importFiles(event.target.files,true);event.target.value="";}} />
@@ -709,11 +729,14 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
     </header>
     <div className="shared-dtsi-resource-body">
     {loading ? <SectionSkeleton label="正在加载共享 DTSI 草稿" /> : error && !draft && selected !== "new" ? <SectionError message={error} onRetry={() => setReload(value => value + 1)} /> : <>
-      <div className="shared-dtsi-status-line">{uncertainCreate?<div className="shared-dtsi-error" role="alert"><p>保存结果未确认。请先核对资源列表；本页输入会保留。</p><a href={path("")} target="_blank" rel="noreferrer">在新窗口核对资源列表</a>{canWrite?<Button variant="outline" size="sm" onClick={()=>{setUncertainCreate(false);setError("");}}>已核对，可重试</Button>:null}</div>:error && !["name", "sourceName", "defines", "includeSearchPaths", "changeDescription"].some(field => fieldError(field)) ? <div className="shared-dtsi-error" role="alert">{diagnostic && diagnosticIndex >= 0
-        ? <><p>{diagnostic.message}</p><Button variant="outline" size="sm" className="shared-dtsi-error__location" onClick={() => { if (diagnosticIndex !== memberIndex) selectMember(diagnosticIndex); setDiagnosticTarget({index:diagnosticIndex,line:diagnostic.line,column:diagnostic.column}); }}>定位源码：{diagnostic.sourceName}:{diagnostic.line}:{diagnostic.column}</Button></>
-        : diagnostic && diagnosticHref ? <><p>{diagnostic.message}</p><a className="shared-dtsi-error__location" href={diagnosticHref} target="_blank" rel="noreferrer">查看源码：{diagnostic.sourceName}:{diagnostic.line}:{diagnostic.column}（新窗口）</a></>
-        : issueMemberIndex >= 0 && sourceMembers(form)[issueMemberIndex] ? <><p>{issue?.message}</p><Button variant="outline" size="sm" className="shared-dtsi-error__location" onClick={() => { if (issueMemberIndex !== memberIndex) selectMember(issueMemberIndex); setPathTarget(issueMemberIndex); }}>定位文件路径：{sourceMembers(form)[issueMemberIndex]!.sourceName}</Button></>
-        : <p>{error}</p>}{conflict ? <Button variant="outline" onClick={() => setReloadOpen(true)}>重新载入</Button> : null}</div> : null}</div>
+      <div className="shared-dtsi-status-line">{uncertainCreate?<div className="shared-dtsi-error" role="alert"><p>保存结果未确认。请先核对资源列表；本页输入会保留。</p><a href={path("")} target="_blank" rel="noreferrer">在新窗口核对资源列表</a>{canWrite?<Button variant="outline" size="sm" onClick={()=>{setUncertainCreate(false);setError("");}}>已核对，可重试</Button>:null}</div>:error && (diagnostics.length > 0 || !fields.size) ? <div className="shared-dtsi-error" role="alert">
+        {diagnostics.length ? <SharedDtsiDiagnostics diagnostics={diagnostics} members={members}
+          sourceHref={(resourceId, versionId) => path(resourceId, {version:versionId, tab:"source"})}
+          onLocate={(index, diagnostic) => {
+            if (index !== memberIndex) selectMember(index);
+            if (diagnostic.memberPath) setPathTarget(index);
+            else setDiagnosticTarget({index, line:diagnostic.line, column:diagnostic.column});
+          }} /> : <p>{error}</p>}{conflict ? <Button variant="outline" onClick={() => setReloadOpen(true)}>重新载入</Button> : null}</div> : null}</div>
       {postSaveChanged?<p role="status">{selected==="new"?"草稿已创建，请核对后继续。":"草稿在保存后已更新，已载入最新版本。"}</p>:null}
       {draft?.sourceEvidence ? <p className="shared-dtsi-hint">已复制所选私有源码及依赖。本组织有查看权限的用户可读取草稿与发布版本；来源项目配置保持不变。</p> : null}
       <div className="shared-dtsi-fields">
