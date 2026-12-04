@@ -3895,7 +3895,7 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
     expect(within(analysis).queryByText("应用缓解措施")).not.toBeInTheDocument();
   });
 
-  it("uses Chinese visible copy on every page surface", () => {
+  it("uses Chinese visible copy on every page surface", async () => {
     const pageChecks = [
       {
         path: "/",
@@ -3993,18 +3993,18 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
       }
     ];
 
-    pageChecks.forEach(({ path, present, absent }) => {
+    for (const { path, present, absent } of pageChecks) {
       cleanup();
       window.history.replaceState(null, "", path);
       renderAppForCurrentPath();
 
-      present.forEach((text) => {
-        expect(document.body).toHaveTextContent(text);
+      await waitFor(() => {
+        for (const text of present) expect(document.body).toHaveTextContent(text);
       });
       absent.forEach((text) => {
         expect(document.body).not.toHaveTextContent(text);
       });
-    });
+    }
   });
 
   it("uses Chinese helper copy in the global chrome", () => {
