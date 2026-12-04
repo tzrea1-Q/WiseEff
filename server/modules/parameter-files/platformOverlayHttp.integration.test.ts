@@ -137,6 +137,36 @@ describe("platform baselines and product overlays through the project workbench"
     expect((await db.query("select id from public.dts_platform_versions where organization_id=$1 and name=$2", [org, name])).rows).toEqual([]);
   }, 30_000);
 
+  it("records both exact source checksums when a platform upgrade removes a bound property from a retained file", async () => {
+    const set = await createConfigSet(db,home,{projectId,name:"Retained root deletion"});
+    const base = `/api/v1/projects/${projectId}/config-sets/${set.id}/member-addition`;
+    const source = '/dts-v1/; / { model="Tombstone"; compatible="test,platform"; rootparam: power { compatible="acme,power"; iin_max=<37>; }; };';
+    const overlay = await uploadProjectParameterFile(db,store,home,{projectId,fileName:"retained-product.dts",
+      bytes:Buffer.from('/dts-v1/; /plugin/; &rootparam { board_id=<5>; };')});
+    await addConfigSetFile(db,home,{configSetId:set.id,fileId:overlay.file.id,role:"overlay",sortOrder:0});
+    for (const configSource of [source,source.replace('iin_max=<37>;','')]) {
+      const platform = await call<{item:Version}>(registry,"POST",{name:"Tombstone provenance",configSource,pins:[]});
+      expect(platform.status,platform.bodyText).toBe(201);
+      const input = {fileId:overlay.file.id,role:"overlay",sortOrder:0,platformBaselineVersionId:platform.body.item.id};
+      const preview = await call<{item:Preview}>(`${base}/preview`,"POST",input);
+      expect(preview.status,preview.bodyText).toBe(200);
+      const apply = await call(`${base}/apply`,"POST",{...input,proofToken:preview.body.item.proofToken,
+        clientMutationId:randomUUID(),reason:"Review the platform property deletion"});
+      expect(apply.status,apply.bodyText).toBe(200);
+    }
+    const tombstone = await db.query<{before:string;after:string;valid:boolean}>(`select prior_version.checksum as before,
+      next_version.checksum as after,parameter_catalog.valid_source_revision_absence_pin(pin.id) as valid
+      from parameter_catalog.project_value_source_pins pin
+      join public.dts_config_revisions revision on revision.id=pin.config_revision_id
+      join public.project_parameter_file_versions prior_version on prior_version.id=pin.locator->>'baseFileVersionId' and prior_version.file_id=pin.file_id
+      join public.project_parameter_file_versions next_version on next_version.id=pin.locator->>'fileVersionId' and next_version.file_id=pin.file_id
+      where revision.config_set_id=$1 and revision.revision_number=2 and pin.value_state='deleted' and pin.locator->>'propertyName'='iin_max'
+        and pin.delete_proof->>'beforeSourceDigest'=prior_version.checksum and pin.delete_proof->>'afterSourceDigest'=next_version.checksum`,[set.id]);
+    expect(tombstone.rows).toHaveLength(1);
+    expect(tombstone.rows[0].valid).toBe(true);
+    expect(tombstone.rows[0].before).not.toBe(tombstone.rows[0].after);
+  },120_000);
+
   it("saves the original overlay, establishes its real platform target and preflights a subsequent parameter edit", async () => {
     const set = await createConfigSet(db, home, {projectId, name:"CMM-24501"});
     const base = `/api/v1/projects/${projectId}/config-sets/${set.id}`;

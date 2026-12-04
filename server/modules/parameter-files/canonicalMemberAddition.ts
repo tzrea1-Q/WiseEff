@@ -1073,15 +1073,25 @@ export async function applyCanonicalMemberAddition(db: Database, storage: Object
       if (!appended.ok) conflict(`参数同步失败：${appended.error.kind}；所有变更已回滚。`);
       const locator = entry.format === "json" ? entry.locator : deleted ? { kind: "dts-source-absence",
         basePropertyOccurrenceId: entry.locator.propertyOccurrenceId, baseNodeOccurrenceId: entry.locator.nodeOccurrenceId,
-        baseFileVersionId: entry.fileVersionId, fileVersionId: entry.fileVersionId, propertyName: entry.propertyName, logicalNodeId: entry.logicalNodeId! }
+        baseFileVersionId: entry.fileVersionId, fileVersionId: afterFileVersionId, propertyName: entry.propertyName, logicalNodeId: entry.logicalNodeId! }
         : { kind: "dts-property", propertyOccurrenceId: property!.propertyOccurrenceId, nodeOccurrenceId: property!.nodeOccurrenceId,
           fileVersionId: afterFileVersionId, propertyName: entry.propertyName };
       const sourcePinId = randomUUID();
-      const baseMember = proof.members.find((member) => member.fileId === entry.fileId) ?? (proof.sharedRemoval||proof.platformBaseline?proof.sharedSwitch?.beforeMembers.find(member=>member.fileId===entry.fileId&&member.fileVersionId===entry.fileVersionId):undefined);
-      if(deleted&&!baseMember)conflict("删除参数缺少精确的原始来源成员，所有变更已回滚。");
-      const deletionProof = deleted ? { kind: "dts-source-absence-v1", scannerVersion: "dts-config-v1",
-        beforeValueDigest: old.value.valueDigest.startsWith("sha256:") ? old.value.valueDigest : `sha256:${old.value.valueDigest}`,
-        beforeSourceDigest: `sha256:${baseMember!.checksum.replace(/^sha256:/, "")}`, afterSourceDigest: `sha256:${baseMember!.checksum.replace(/^sha256:/, "")}` } : null;
+      let deletionProof = null;
+      if (deleted) {
+        const versions = (await tx.query<{before: string; after: string}>(`select before_version.checksum as before,after_version.checksum as after
+          from parameter_catalog.project_value_source_pins prior
+          join public.project_parameter_file_versions before_version on before_version.id=prior.file_version_id and before_version.file_id=prior.file_id
+          join public.project_parameter_file_versions after_version on after_version.id=$2 and after_version.file_id=prior.file_id
+          where prior.id=$1 and prior.file_version_id=$3 and prior.file_id=$4 and prior.binding_id=$5
+            and prior.organization_id=$6 and prior.project_id=$7 and prior.value_state='present'`,
+          [entry.sourcePinId,afterFileVersionId,entry.fileVersionId,afterFileId,entry.bindingId,parameterOrganizationId(auth),input.projectId])).rows[0];
+        if (!versions) conflict("删除参数缺少精确的前后来源版本，所有变更已回滚。");
+        deletionProof = { kind:"dts-source-absence-v1", scannerVersion:"dts-config-v1",
+          beforeValueDigest:`sha256:${old.value.valueDigest.replace(/^sha256:/, "")}`,
+          beforeSourceDigest:`sha256:${versions.before.replace(/^sha256:/, "")}`,
+          afterSourceDigest:`sha256:${versions.after.replace(/^sha256:/, "")}` };
+      }
       await tx.query(`insert into parameter_catalog.project_value_source_pins
         (id,project_value_id,binding_id,definition_id,organization_id,project_id,source_occurrence_id,config_revision_id,file_id,file_version_id,
          format,property_occurrence_id,locator,locator_digest,value_state,base_source_pin_id,delete_request_id,delete_proof)
