@@ -148,7 +148,7 @@ function renderPage(options: {
 describe("ParameterAdminNextPage · shell", () => {
   it.each([
     { nav: "参数管理后台导航", first: "参数定义", second: "模块", key: "{ArrowRight}", path: "/parameter-admin/modules" },
-    { nav: "参数管理后台导航", first: "参数定义", second: "共享 DTSI", key: "{End}{ArrowLeft}", path: "/parameter-admin/sources" },
+    { nav: "参数管理后台导航", first: "参数定义", second: "设备树资源", key: "{End}{ArrowLeft}", path: "/parameter-admin/sources" },
     { nav: "参数定义管理子视图", first: "定义库", second: "节点对应", key: "{End}", path: "/parameter-admin/specs/identity-mapping?project=aurora" }
   ])("preserves the destination and query contract of $nav by keyboard", async ({ nav, first, second, key, path }) => {
     const user = userEvent.setup();
@@ -172,13 +172,13 @@ describe("ParameterAdminNextPage · shell", () => {
     ["/parameter-admin/specs/identity-mapping", "参数定义"],
     ["/parameter-admin/modules?tab=queue", "模块"],
     ["/parameter-admin/modules?tab=registry", "模块"],
-    ["/parameter-admin/sources", "共享 DTSI"],
+    ["/parameter-admin/sources", "设备树资源"],
     ["/parameter-admin/projects", "项目"],
     ["/parameter-admin/projects/aurora/review-roles", "项目"]
   ])("keeps all four destinations with one current page on %s", (path, currentLabel) => {
     renderPage({ path });
     const nav = within(screen.getByRole("navigation", { name: "参数管理后台导航" }));
-    expect(nav.getAllByRole("button").map((button) => button.textContent)).toEqual(["参数定义", "模块", "共享 DTSI", "项目"]);
+    expect(nav.getAllByRole("button").map((button) => button.textContent)).toEqual(["参数定义", "模块", "设备树资源", "项目"]);
     expect(nav.getAllByRole("button", { current: "page" })).toEqual([nav.getByRole("button", { name: currentLabel })]);
   });
 
@@ -202,6 +202,28 @@ describe("ParameterAdminNextPage · shell", () => {
   it("hides the page navigation in API mode without admin access", () => {
     renderPage({ path: "/parameter-admin/sources", runtimeMode: "api", sessionPermissions: ["parameter:view"] });
     expect(screen.queryByRole("navigation", { name: "参数管理后台导航" })).not.toBeInTheDocument();
+  });
+
+  it("keeps existing DTSI links and switches resource types within the same organization", async () => {
+    const user = userEvent.setup();
+    const base = "/parameter-admin/sources?organizationId=org-a";
+    const { onNavigate, rerender } = renderPage({ path: "/parameter-admin/specs?organizationId=org-a" });
+    const adminNav = within(screen.getByRole("navigation", { name: "参数管理后台导航" }));
+    await user.click(adminNav.getByRole("button", { name: "设备树资源" }));
+    expect(onNavigate).toHaveBeenLastCalledWith(base);
+    rerender(`${base}&resource=old-resource&version=old-version&tab=source`);
+    expect(screen.getByRole("heading", { name: "共享 DTSI" })).toBeVisible();
+    expect(screen.queryByRole("navigation", { name: "设备树资源类型" })).not.toBeInTheDocument();
+    rerender(base);
+    const types = within(screen.getByRole("navigation", { name: "设备树资源类型" }));
+    expect(types.getByRole("link", { name: "DTSI 资源包", current: "page" })).toHaveAttribute("href", base);
+    const platformPath = `${base}&kind=platform`;
+    await user.click(types.getByRole("link", { name: "平台 config.dts" }));
+    expect(onNavigate).toHaveBeenCalledWith(platformPath);
+    rerender(`${platformPath}&platform=nanchang&version=another-version`);
+    expect(types.getByRole("link", { name: "平台 config.dts", current: "page" })).toBeVisible();
+    await user.click(types.getByRole("link", { name: "DTSI 资源包" }));
+    expect(onNavigate).toHaveBeenLastCalledWith(base);
   });
 
   it("opens the project area as its own destination", async () => {

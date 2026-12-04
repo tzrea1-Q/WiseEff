@@ -2480,7 +2480,7 @@ for (const routeId of [
   ...Object.keys(schemaRegistry).filter((routeId) => schemaRegistry[routeId].successStatus !== 410 && (
     routeId.startsWith("organization.teams.") || routeId.startsWith("knowledge.") || routeId.startsWith("xiaoze.") || routeId.startsWith("logs.") || routeId.startsWith("productFeedback.") ||
     routeId.startsWith("parameters.") || routeId.startsWith("parameters-dashboard-") ||
-    routeId.startsWith("parameterFiles.") || routeId.startsWith("parameterTopology.")
+    routeId.startsWith("parameterFiles.") || routeId.startsWith("parameterTopology.") || routeId.startsWith("dtsPlatform.")
   ))
 ]) {
   schemaRegistry[routeId].requestParameters = [...(schemaRegistry[routeId].requestParameters ?? []), {

@@ -109,6 +109,10 @@ describe("Shared DTSI organization erasure through HTTP and a PostgreSQL API log
         pins:[{resourceId:release.draft.resourceId,versionId:release.version,mountPath:""}]},user);
       expect(created.status,created.bodyText).toBe(201);
     }
+    await api.query(`insert into public.dts_platform_drafts
+      (id,organization_id,name,config_source,pins,build_inputs,base_version_id)
+      select gen_random_uuid()::text,organization_id,name,config_source,pins,build_inputs,id
+      from public.dts_platform_versions where organization_id in ('dtsi-target','dtsi-foreign')`);
     const auth = await getAuthContext(db, "dtsi-target-admin"), projectId = "dtsi-target-project";
     await db.query("insert into projects(id,organization_id,name,code,status) values($1,'dtsi-target','Referenced source','DTSI','initialized')", [projectId]);
     const set = await createConfigSet(db, auth, { projectId, name: "Fixed shared source" });
@@ -181,6 +185,7 @@ describe("Shared DTSI organization erasure through HTTP and a PostgreSQL API log
     expect(initial.body.item.inventory).toEqual(expect.arrayContaining([
       { key: "public.project_shared_dtsi_references", category: "projects", count: 1 },
       { key: "public.project_shared_dtsi_snapshots", category: "projects", count: 1 },
+      { key: "public.dts_platform_drafts", category: "organization-parameters", count: 1 },
       { key: "public.member_addition_intents", category: "projects", count: 1 }
     ]));
     for (const [relation, count] of Object.entries({ resources: 2, members: 2, drafts: 1, draft_members: 1,
@@ -219,6 +224,8 @@ describe("Shared DTSI organization erasure through HTTP and a PostgreSQL API log
       await tx.query("select set_config('wiseeff.organization_erasure_id',$1,true),set_config('wiseeff.organization_erasure_lease','forged',true)", [started.body.item.id]);
       await tx.query("delete from public.shared_dtsi_drafts where resource_id=$1", [draft.draft.resourceId]);
     })).rejects.toMatchObject({ code: "55000" });
+    await expect(api.query("delete from public.dts_platform_drafts where organization_id='dtsi-target'"))
+      .rejects.toMatchObject({ code: "55000" });
     await db.query("drop trigger fail_shared_erasure on shared_dtsi_revision_members; drop function fail_shared_erasure()");
     const erased = await request<{ item: { id: string; status: string } }>(`/api/v1/platform/organization-deletions/${started.body.item.id}/retry`, "POST");
     expect(erased.status, erased.bodyText).toBe(200);
@@ -227,6 +234,8 @@ describe("Shared DTSI organization erasure through HTTP and a PostgreSQL API log
       .toEqual([{ n: 0 }]);
     expect((await db.query("select id from organizations where id='dtsi-target'")).rows).toEqual([]);
     expect((await db.query("select organization_id from public.dts_platform_versions order by organization_id")).rows).toEqual([{organization_id:"dtsi-foreign"}]);
+    expect((await db.query("select organization_id from public.dts_platform_drafts order by organization_id")).rows)
+      .toEqual([{ organization_id: "dtsi-foreign" }]);
     expect((await db.query("select id from member_addition_intents where organization_id='dtsi-target'")).rows).toEqual([]);
     expect((await db.query("select id from project_shared_dtsi_references where organization_id='dtsi-target'")).rows).toEqual([]);
     expect((await db.query("select file_id from project_shared_dtsi_snapshots")).rows).toEqual([]);

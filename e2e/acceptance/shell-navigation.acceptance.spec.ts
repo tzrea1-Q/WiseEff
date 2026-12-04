@@ -116,12 +116,15 @@ test.describe("M5.4 manual flow A - shell navigation", () => {
     const body = await response.json();
     expect(body.items.length).toBeGreaterThan(0);
     expect(body.items.every((item: { id: string }) => item.id.startsWith("pbind_"))).toBe(true);
+    expect(body.items).toContainEqual(expect.objectContaining({ propertyKey: "gpio_int" }));
     await expect(page.getByText("旧参数链接仅供历史参考")).toBeVisible();
     await expect(page.getByText(/不会按名称猜测或载入旧参数数据/)).toBeVisible();
     await expect(page.locator(".api-runtime-error-banner")).toHaveCount(0);
     await expect(page.getByLabel("DTS 参数工作台")).toBeVisible();
-    await expect(page.getByRole("table", { name: "DTS 参数列表" })).toBeVisible();
-    await expect(page.getByRole("table", { name: "DTS 参数列表" }).getByRole("row").filter({ hasText: "gpio_int" }).first()).toBeVisible();
+    const table = page.getByRole("table", { name: "DTS 参数列表" });
+    await expect(table.getByRole("row").nth(1)).toBeVisible();
+    await page.getByRole("searchbox", { name: "搜索 DTS 参数" }).fill("gpio_int");
+    await expect(table.getByRole("row").filter({ hasText: "gpio_int" }).first()).toBeVisible();
     expect(historicalReads).toEqual([]);
     await page.keyboard.press("Tab");
     await expect(page.locator(":focus")).toBeVisible();

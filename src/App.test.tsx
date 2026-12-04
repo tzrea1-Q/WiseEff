@@ -3895,7 +3895,7 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
     expect(within(analysis).queryByText("应用缓解措施")).not.toBeInTheDocument();
   });
 
-  it("uses Chinese visible copy on every page surface", () => {
+  it("uses Chinese visible copy on every page surface", async () => {
     const pageChecks = [
       {
         path: "/",
@@ -3963,7 +3963,7 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
       },
       {
         path: "/parameter-admin",
-        present: ["参数管理后台", "组织级", "项目级", "参数定义", "模块导航", "共享 DTSI"],
+        present: ["参数管理后台", "组织级", "项目级", "参数定义", "模块导航", "设备树资源"],
         absent: ["项目参数 Admin", "items", "events", "建设中", "目录发布", "项目值批量导入"]
       },
       {
@@ -3993,18 +3993,16 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
       }
     ];
 
-    pageChecks.forEach(({ path, present, absent }) => {
+    for (const { path, present, absent } of pageChecks) {
       cleanup();
       window.history.replaceState(null, "", path);
       renderAppForCurrentPath();
 
-      present.forEach((text) => {
-        expect(document.body).toHaveTextContent(text);
+      await waitFor(() => {
+        for (const text of present) expect(document.body).toHaveTextContent(text);
+        for (const text of absent) expect(document.body).not.toHaveTextContent(text);
       });
-      absent.forEach((text) => {
-        expect(document.body).not.toHaveTextContent(text);
-      });
-    });
+    }
   });
 
   it("uses Chinese helper copy in the global chrome", () => {

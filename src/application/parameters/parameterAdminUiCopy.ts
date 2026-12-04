@@ -55,7 +55,7 @@ export const PARAMETER_ADMIN_UI = {
   matchHasCandidates: "有多项匹配",
 
   moduleManagement: "模块",
-  sharedDtsi: "共享 DTSI",
+  deviceTreeResources: "设备树资源",
   moduleMapping: "模块归属",
   moduleMappingBlurb: "业务分类 → 驱动组 / 节点类型。在树里维护已归属模块；器件实例由工作台器件层浏览。",
   moduleTreeTitle: "模块树",

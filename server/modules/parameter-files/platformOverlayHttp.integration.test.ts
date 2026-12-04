@@ -12,6 +12,7 @@ import { installDriverSourceFixture } from "../../testing/parameterCatalog/drive
 import { createEphemeralTestDatabase } from "../../testing/testDatabase";
 import { loadDtsPlatformMounts } from "../parameter-topology/platformComposition";
 import { createTrustedRefusalAuditSink } from "../audit/trustedRefusalSink";
+import type { DtsPlatformDraft, DtsPlatformDraftRef, DtsPlatformSummary } from "../contracts/dtoSchemas/dtsPlatformVersions";
 import { dropLabRuntimeLogins, provisionPublicationRuntimeLogins } from "../catalog-publication/runtime/provisionRuntimeLogins";
 import type { ReloadCandidateDto, ReloadRunDto } from "../dts-reload/types";
 import { createLocalObjectStore } from "../logs/objectStore";
@@ -25,6 +26,9 @@ const org = "platform-overlay-org";
 const projectId = "platform-overlay-board";
 const home = makeTestAuthContext({ organizationId:org, userId:"platform-product-admin", roles:[{roleId:"admin", projectId:null}] });
 const registry = "/api/v2/dts-platform-versions";
+const platforms = "/api/v2/dts-platforms";
+const drafts = `${platforms}/draft`;
+const draftRef = ({id,revision}: DtsPlatformDraft): DtsPlatformDraftRef => ({id,revision});
 const board = '/dts-v1/;\n/plugin/;\n&rootparam { board_id = <24501>; iin_max = <42>; };\n';
 const configSource = '/dts-v1/;\n/include/ "active/power.dtsi"\n/include/ "nanchang_vdec.dtsi"\n/include/ "bus.dtsi"\n/ { model = "CMM"; compatible = "test,cmm"; };\n';
 type Pin = { resourceId:string; versionId:string; mountPath:string };
@@ -140,6 +144,109 @@ describe("platform baselines and product overlays through the project workbench"
     expect(result.status, result.bodyText).toBe(403);
     expect((await db.query("select id from public.dts_platform_versions where organization_id=$1 and name=$2", [org, name])).rows).toEqual([]);
   }, 30_000);
+
+  it("lists named platforms, draft-only platforms and immutable history within the operating organization", async () => {
+    const name = "List_% / 南昌", other = `${name} 2`, query = new URLSearchParams({q:"list_%"});
+    const first = await call<{item:Version}>(registry,"POST",{name,pins,configSource});
+    const latest = await call<{item:Version}>(registry,"POST",{name,pins,configSource:configSource+"// latest"});
+    expect([first.status,latest.status]).toEqual([201,201]);
+    const input = {name:other,pins,configSource,expectedBaseVersionId:null,expectedDraft:null};
+    const lookup = `${drafts}?${new URLSearchParams({name:other})}`;
+    expect((await call(lookup)).body).toEqual({item:null});
+    expect((await call(drafts,"PUT",{...input,expectedDraft:undefined})).status).toBe(400);
+    expect((await call(drafts,"PUT",input,guest)).status).toBe(403);
+    expect((await call(drafts,"PUT",input,foreign)).status).toBe(404);
+    const created = await call<{item:DtsPlatformDraft}>(drafts,"PUT",input);
+    expect(created.status,created.bodyText).toBe(200);
+    const ref = draftRef(created.body.item);
+    expect((await call(lookup,"GET",undefined,guest)).body).toEqual(created.body);
+    expect((await call(lookup,"GET",undefined,foreign)).body).toEqual({item:null});
+    expect((await call(drafts,"DELETE",ref,guest)).status).toBe(403);
+    expect((await call(`${drafts}/publications`,"POST",ref,guest)).status).toBe(403);
+    expect((await call(drafts,"DELETE",ref,foreign)).status).toBe(409);
+    expect((await call(`${drafts}/publications`,"POST",ref,foreign)).status).toBe(409);
+
+    const catalog = (offset:number, userId?:string) => call<{items:DtsPlatformSummary[];total:number}>(
+      `${platforms}?${query}&limit=1&offset=${offset}`,"GET",undefined,userId);
+    const head = await catalog(0,guest), tail = await catalog(1);
+    expect(head.status,head.bodyText).toBe(200);
+    expect(head.body).toMatchObject({total:2,items:[{name:other,currentVersion:null,draftRevision:1}]});
+    expect(tail.body).toMatchObject({total:2,items:[{name,currentVersion:{id:latest.body.item.id},draftRevision:null}]});
+    expect((await catalog(2)).body).toEqual({total:2,items:[]});
+    expect((await catalog(0,foreign)).body).toEqual({total:0,items:[]});
+    const history = `${registry}?${new URLSearchParams({name})}&limit=1`;
+    expect((await call(history,"GET",undefined,guest)).body).toMatchObject({total:2,items:[{id:latest.body.item.id}]});
+    expect((await call(`${history}&offset=1`)).body).toMatchObject({total:2,items:[{id:first.body.item.id}]});
+    expect((await call(`${history}&offset=2`)).body).toEqual({total:2,items:[]});
+    const discarded = await call(drafts,"DELETE",ref);
+    expect(discarded.status,discarded.bodyText).toBe(200);
+    expect((await call(lookup)).body).toEqual({item:null});
+    expect((await catalog(0)).body).toMatchObject({total:1,items:[{name}]});
+    const replacement = await call<{item:DtsPlatformDraft}>(drafts,"PUT",input);
+    expect(replacement.body.item.id).not.toBe(ref.id);
+    expect((await call(drafts,"DELETE",ref)).status).toBe(409);
+    expect((await call(drafts,"PUT",{...input,expectedDraft:ref})).status).toBe(409);
+    expect((await call(lookup)).body).toEqual(replacement.body);
+  });
+
+  it("keeps concurrent draft changes and direct workbench publications from overwriting each other", async () => {
+    const name = "Independent nanchang baseline";
+    const input = {name,configSource,pins,buildInputs:{includeSearchPaths:["nanchang"],defines:{BOARD:"24501"}},
+      expectedDraft:null,expectedBaseVersionId:null};
+    const saves = await Promise.all([1,2].map(() => call<{item:DtsPlatformDraft}>(drafts,"PUT",input)));
+    expect(saves.map(response=>response.status).sort()).toEqual([200,409]);
+    const first = saves.find(response=>response.status===200)!.body.item;
+    expect(first).toMatchObject({revision:1,name,configSource,pins,buildInputs:input.buildInputs,baseVersionId:null});
+    const current = await call<{item:DtsPlatformDraft}>(drafts,"PUT",{...input,expectedDraft:draftRef(first),configSource:configSource+"// local"});
+    expect(current.status,current.bodyText).toBe(200);
+    const ref = draftRef(current.body.item);
+    expect(ref).toEqual({id:first.id,revision:2});
+    expect((await call(`${drafts}/publications`,"POST",draftRef(first))).status).toBe(409);
+
+    const outside = await call<{item:Version}>(registry,"POST",{name,configSource:configSource+"// direct",pins});
+    expect(outside.status,outside.bodyText).toBe(201);
+    expect((await call(`${drafts}/publications`,"POST",ref)).body).toMatchObject({error:{code:"CONFLICT",details:{reason:"platform-base-changed"}}});
+    expect((await call(drafts,"PUT",{...input,expectedDraft:ref})).status).toBe(409);
+    const lookup = `${drafts}?${new URLSearchParams({name})}`;
+    expect((await call(lookup)).body).toEqual(current.body);
+    const rebased = await call<{item:DtsPlatformDraft}>(drafts,"PUT",{...input,configSource:current.body.item.configSource,
+      expectedDraft:ref,expectedBaseVersionId:outside.body.item.id});
+    expect(rebased.status,rebased.bodyText).toBe(200);
+    const publish = () => call<{item:Version}>(`${drafts}/publications`,"POST",draftRef(rebased.body.item));
+    const deliveries = await Promise.all([publish(),publish()]);
+    expect(deliveries.map(response=>response.status).sort()).toEqual([200,201]);
+    const version = deliveries[0].body.item;
+    expect(deliveries[1].body.item).toEqual(version);
+    expect(version).toMatchObject({version:2,configSource:current.body.item.configSource,pins,buildInputs:input.buildInputs});
+    expect((await call(lookup)).body).toEqual({item:null});
+    expect((await call(`${registry}?${new URLSearchParams({name})}`)).body).toMatchObject({total:2,items:[{id:version.id},{id:outside.body.item.id}]});
+    await call(drafts,"PUT",{...input,expectedBaseVersionId:version.id});
+    expect((await publish()).body.item).toEqual(version);
+    expect((await call<{item:DtsPlatformDraft}>(lookup)).body.item.id).not.toBe(first.id);
+    const receipts = (await db.query<{action:string}>(`select action from public.audit_events
+      where organization_id=$1 and target_type='dts-platform-draft' and target_id=$2 order by created_at,id`,[org,first.id])).rows;
+    expect(receipts.map(row=>row.action)).toEqual(["create","update","update","publish"]);
+  });
+
+  it("retains the draft if a pinned shared package is retired before publication", async () => {
+    const name = "Retired package in a platform draft";
+    const pin = await publish("Later retired platform dependency", [{sourceName:"device.dtsi",content:"/ { device {}; };"}], "devices");
+    const input = {name,configSource,pins:[pin],expectedDraft:null,expectedBaseVersionId:null};
+    const saved = await call<{item:DtsPlatformDraft}>(drafts,"PUT",input);
+    expect(saved.status,saved.bodyText).toBe(200);
+    const retired = await call(`/api/v2/shared-dtsi/${pin.resourceId}/lifecycle`,"POST",{
+      state:"retired",expectedLifecycleRevision:1,idempotencyKey:"retire-platform-pin",
+    });
+    expect(retired.status,retired.bodyText).toBe(200);
+    const result = await call(`${drafts}/publications`,"POST",draftRef(saved.body.item));
+    expect(result.status,result.bodyText).toBe(409);
+    expect(result.body).toMatchObject({error:{details:{reason:"shared-resource-retired"}}});
+    const query = new URLSearchParams({name});
+    expect((await call(`${drafts}?${query}`)).body).toEqual(saved.body);
+    expect((await call(`${registry}?${query}`)).body).toEqual({items:[],total:0});
+    const revised = await call(drafts,"PUT",{...input,pins:[],expectedDraft:draftRef(saved.body.item)});
+    expect(revised.status,revised.bodyText).toBe(200);
+  });
 
   it("replays a legacy platform with its original mounts and publishes directory lookup as a separate version", async () => {
     const id = randomUUID(), name = "Historical CMM";
@@ -287,10 +394,15 @@ describe("platform baselines and product overlays through the project workbench"
     expect(run.body.item.targets).toMatchObject([{nodePath:"/soc/system-parameters", baselineValue:"<43>", debugValue:"<44>"}]);
     expect(run.body.item.artifact?.sha256).toBeTruthy();
 
-    const upgrade = await call<{item:Version}>(registry, "POST", {
+    const upgradeDraft = await call<{item:DtsPlatformDraft}>(drafts, "PUT", {
       name:platform.body.item.name, pins, configSource:configSource.replace('"CMM"', '"CMM revision 2"'),
+      expectedDraft:null, expectedBaseVersionId:platform.body.item.id,
     });
+    expect(upgradeDraft.status, upgradeDraft.bodyText).toBe(200);
+    const upgrade = await call<{item:Version}>(`${drafts}/publications`,"POST",draftRef(upgradeDraft.body.item));
     expect(upgrade.status, upgrade.bodyText).toBe(201);
+    const retained = await call<ExportConfigSetResult>(`${base}/export`);
+    expect(retained.body.manifest.sourcePackage?.platformVersionId).toBe(platform.body.item.id);
     const next = select(upgrade.body.item.id);
     const nextPreview = await call<{item:Preview}>(`${base}/member-addition/preview`, "POST", next);
     expect(nextPreview.status, nextPreview.bodyText).toBe(200);
