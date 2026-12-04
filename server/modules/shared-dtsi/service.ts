@@ -20,12 +20,12 @@ const draftTables = `from public.shared_dtsi_resources r join public.shared_dtsi
 const legacySelectorCache=new WeakMap<Database,Map<string,string[]>>();
 
 export function requireRead(auth: AuthContext) {
-  if (!auth.user.isActive || (!canViewParameters(auth) && !canAdminParameters(auth))) throw new ApiError("FORBIDDEN", "没有共享 DTSI 的查看权限。");
+  if (!auth.user.isActive || (!canViewParameters(auth) && !canAdminParameters(auth))) throw new ApiError("FORBIDDEN", "没有设备树资源的查看权限。");
 }
 export function requireWrite(auth: AuthContext, context: WriteContext) {
-  if (!auth.user.isActive || !canAdminParameters(auth)) throw new ApiError("FORBIDDEN", "只有参数管理员可以修改共享 DTSI。");
+  if (!auth.user.isActive || !canAdminParameters(auth)) throw new ApiError("FORBIDDEN", "只有参数管理员可以修改设备树资源。");
   const invocation = parameterScopeInvocation(auth, context.invocation, "shared DTSI draft");
-  if (invocation.initiator !== "user") throw new ApiError("FORBIDDEN", "共享 DTSI 修改需要用户操作。");
+  if (invocation.initiator !== "user") throw new ApiError("FORBIDDEN", "修改设备树资源需要用户操作。");
   return invocation;
 }
 function audit(db: Database, auth: AuthContext, context: WriteContext, resourceId: string, action: string, revision: number) {

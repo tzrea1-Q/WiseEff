@@ -72,7 +72,7 @@ describe("organization platform config views", () => {
     await ordered.findByRole("link", { name: "公共包 · v7" });
     const rows = ordered.getAllByRole("listitem");
     expect(rows[0]).toHaveTextContent("平台包 · v7挂载目录 · nanchang");
-    expect(rows[1]).toHaveTextContent("公共包 · v7挂载目录 · 资源根目录");
+    expect(rows[1]).toHaveTextContent("公共包 · v7挂载目录 · 资源原路径");
     const target = new URL(within(rows[0]!).getByRole("link").getAttribute("href")!, "http://wiseeff.test");
     expect(Object.fromEntries(target.searchParams)).toEqual({ organizationId: "my-org", resource: pins[0]!.resourceId, version: pins[0]!.versionId });
     expect(screen.getByText("vendor/include")).toBeVisible();
@@ -83,9 +83,10 @@ describe("organization platform config views", () => {
 
   it("reads draft-only resources without offering writes, including when following an editor link with read permission", async () => {
     const user = userEvent.setup();
+    let published = false;
     const { api } = apiFor(url => {
       if (url.pathname.endsWith("/draft")) return { item: draft };
-      if (url.pathname.endsWith("/dts-platform-versions")) return { items: [], total: 0 };
+      if (url.pathname.endsWith("/dts-platform-versions")) return { items: published ? [summary(2)] : [], total: published ? 1 : 0 };
       return { items: [{ name, currentVersion: null, draftRevision: draft.revision, updatedAt: stamp }], total: 1 };
     });
     const list = renderPage(api, "?kind=platform");
@@ -95,6 +96,7 @@ describe("organization platform config views", () => {
     expect(await screen.findByLabelText("config.dts 源码")).toHaveAttribute("aria-readonly", "true");
     expect(screen.getByText(/草稿 · 修订 7/)).toBeVisible();
     list.unmount();
+    published = true;
     renderPage(api, `?kind=platform&edit=1&platform=${encodeURIComponent(name)}`);
     expect(await screen.findByLabelText("config.dts 源码")).toHaveTextContent("saved");
     expect(screen.queryByRole("button", { name: "保存草稿" })).not.toBeInTheDocument();

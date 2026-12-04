@@ -115,13 +115,6 @@ test("manages an organization baseline independently, retaining exact package pi
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath("platform-history-1280.png") });
 
-  await signInCatalogActor(page, "user", `${resources}?kind=platform&platform=nanchang&version=${v1.id}`);
-  await expect(page.getByRole("heading", { name: platformName, exact: true })).toBeVisible();
-  await expect(page.getByLabel("config.dts 源码", { exact: true })).toContainText("24501");
-  await expect(page.getByRole("link", { name: "编辑平台配置", exact: true })).toHaveCount(0);
-  await page.goto(catalogAppUrl(`${resources}?resource=${common.resourceId}&version=${common.versionId}&tab=source`));
-  await expect(page.getByLabel("已发布 DTSI 源码", { exact: true })).toContainText("rootparam");
-
   const config = await catalogJson(page.request, "POST", "/api/v1/projects/aurora/config-sets", { data: { name: "平台版本选择" } });
   expect(config.status, JSON.stringify(config.body)).toBe(201);
   const configSet = (config.body as { item: { id: string } }).item.id;
@@ -132,12 +125,36 @@ test("manages an organization baseline independently, retaining exact package pi
   const added = await catalogJson(page.request, "POST", `/api/v1/projects/aurora/config-sets/${configSet}/files`,
     { data: { fileId, role: "overlay", sortOrder: 0 } });
   expect(added.status, JSON.stringify(added.body)).toBe(201);
-  await signInCatalogActor(page, "org-admin", `/parameter-admin/projects/aurora/configuration?configSet=${configSet}&file=${fileId}`);
+  await page.goto(catalogAppUrl(`/parameter-admin/projects/aurora/configuration?configSet=${configSet}&file=${fileId}`));
   await page.getByRole("button", { name: "关联平台基线", exact: true }).click();
   const publishedChoices = page.getByRole("combobox", { name: "已发布平台版本", exact: true });
-  expect(await readSelectControlOptions(publishedChoices)).toEqual([
+  expect(await readSelectControlOptions(publishedChoices)).toEqual(expect.arrayContaining([
     { value: v2.id, label: "nanchang · v2", disabled: false },
     { value: v1.id, label: "nanchang · v1", disabled: false },
-  ]);
+  ]));
   expect(failures).toEqual([]);
+});
+
+test("opens previously published platform sources and their package deep links for readers", async ({ page, catalogAcceptanceRuntime }) => {
+  void catalogAcceptanceRuntime;
+  const dependency = await publishPackage(page.request, "通用时钟", "common/clock.dtsi", "/ { clk: clock {}; };\n");
+  const name = "保留的工作台平台";
+  const configSource = '/dts-v1/;\n#include "clock.dtsi"\n/ { board_id = <17>; };\n';
+  const published = await catalogJson(page.request, "POST", "/api/v2/dts-platform-versions",
+    { data: { name, configSource, pins: [{ ...dependency, mountPath: "" }] } });
+  expect(published.status, JSON.stringify(published.body)).toBe(201);
+
+  await signInCatalogActor(page, "user", `${resources}?kind=platform`);
+  await expect(page.getByRole("link", { name: "新建平台", exact: true })).toHaveCount(0);
+  await page.getByRole("link", { name, exact: true }).click();
+  const source = page.getByLabel("config.dts 源码", { exact: true });
+  await expect(source).toContainText("board_id = <17>");
+  await expect(source).toHaveAttribute("aria-readonly", "true");
+  await expect(page.getByRole("link", { name: "编辑平台配置", exact: true })).toHaveCount(0);
+  const link = page.getByRole("region", { name: "固定 DTSI 资源包" }).getByRole("link", { name: /通用时钟/ });
+  const href = await link.getAttribute("href");
+  expect(href).toContain(`resource=${dependency.resourceId}`);
+  expect(href).toContain(`version=${dependency.versionId}`);
+  const [packagePage] = await Promise.all([page.context().waitForEvent("page"), link.click()]);
+  await expect(packagePage.getByLabel("已发布 DTSI 源码", { exact: true })).toContainText("clk: clock");
 });

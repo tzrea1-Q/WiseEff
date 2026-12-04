@@ -215,7 +215,7 @@ export function PlatformConfigEditor({registry, shared, platformName, initialDra
         description={`将 ${draft.name} 的草稿修订 ${draft.revision} 发布为可供项目关联的固定版本。`} extra={<PlatformConfigContents value={draft} shared={shared} />}
         error={error} onCancel={() => {setDialog(null); setError("");}} onConfirm={() => void run("publish", () => registry.publishDraft(token(draft)),
           version => navigate(() => onPublished(version)), "发布失败，请重试。")} />}</>}
-    {latest && <ModalDialog open describedBy className="platform-config-reconciliation" onDismiss={() => setLatest(null)}>
+    {latest && <ModalDialog open describedBy className="submission-dialog" backdropClassName="param-admin-modal-backdrop" onDismiss={() => setLatest(null)}>
       {({titleId, descriptionId}) => <><h2 id={titleId}>核对最新平台配置</h2>
         <p id={descriptionId}>核对服务器上的源码、共享包和预处理设置后，选择如何继续编辑。</p>
         <div className="platform-config-reconciliation__contents">

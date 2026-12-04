@@ -110,8 +110,8 @@ describe("Shared DTSI organization erasure through HTTP and a PostgreSQL API log
       expect(created.status,created.bodyText).toBe(201);
     }
     await api.query(`insert into public.dts_platform_drafts
-      (id,organization_id,name,config_source,pins,build_inputs,base_version_id,updated_by_user_id)
-      select gen_random_uuid()::text,organization_id,name,config_source,pins,build_inputs,id,created_by_user_id
+      (id,organization_id,name,config_source,pins,build_inputs,base_version_id)
+      select gen_random_uuid()::text,organization_id,name,config_source,pins,build_inputs,id
       from public.dts_platform_versions where organization_id in ('dtsi-target','dtsi-foreign')`);
     const auth = await getAuthContext(db, "dtsi-target-admin"), projectId = "dtsi-target-project";
     await db.query("insert into projects(id,organization_id,name,code,status) values($1,'dtsi-target','Referenced source','DTSI','initialized')", [projectId]);

@@ -77,15 +77,6 @@
   border-radius: var(--radius-md);
 }
 
-.platform-config-reconciliation {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  width: min(48rem, 90vw);
-  max-height: 85vh;
-  padding: var(--space-5);
-}
-
 .platform-config-reconciliation__contents { min-height: 0; overflow: auto; }
 .platform-config-reconciliation__contents > details { margin-block: var(--space-2); }
 .platform-config-reconciliation__contents > details > summary { cursor: pointer; font-weight: 600; }

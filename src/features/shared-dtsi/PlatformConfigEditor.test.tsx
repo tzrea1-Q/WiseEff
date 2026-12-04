@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { ComponentProps } from "react";
 import type { DtsPlatformDraft, DtsPlatformVersion, DtsPlatformDraftInput } from "@wiseeff/dto-schemas";
 import { requestSettingsLeave } from "@/application/settingsFormNavigation";
-import { WiseEffApiError } from "@/infrastructure/http/apiClient";
+import { createApiClient, WiseEffApiError } from "@/infrastructure/http/apiClient";
 import { createDtsPlatformVersionClient } from "@/infrastructure/http/dtsPlatformVersionClient";
 import { createSharedDtsiClient } from "@/infrastructure/http/sharedDtsiClient";
 import { PlatformConfigEditor } from "./PlatformConfigEditor";
@@ -33,9 +33,11 @@ function setup(overrides: Partial<ComponentProps<typeof PlatformConfigEditor>> =
       revision: (input.expectedDraft?.revision ?? 0) + 1})),
     publishDraft: vi.fn().mockResolvedValue(version), discardDraft: vi.fn().mockResolvedValue(undefined),
   };
-  const shared = {...createSharedDtsiClient(), detail: vi.fn(async (resourceId: string) => ({
-    name: resourceId, currentVersion: {name: resourceId, id: resourceId + "-version", version: 1},
-  })) as ReturnType<typeof createSharedDtsiClient>["detail"]};
+  const shared = {...createSharedDtsiClient(createApiClient({baseUrl: "/"})), detail: vi.fn(async (resourceId: string) => ({
+    resourceId, name: resourceId, state: "active" as const, updatedAt: stamp, lifecycleRevision: 1, draftRevision: null,
+    currentVersion: {resourceId, name: resourceId, id: resourceId + "-version", version: 1,
+      digest: "fixed", createdAt: stamp, createdByUserId: "author", changeDescription: "首次发布"},
+  }))};
   const onPublished = vi.fn(() => requestSettingsLeave()), onSaved = vi.fn(() => requestSettingsLeave());
   const onBack = vi.fn(() => requestSettingsLeave()), onDiscarded = vi.fn(() => requestSettingsLeave());
   const view = render(<PlatformConfigEditor registry={registry} shared={shared} initialDraft={null} sourceVersion={null} headVersion={null}

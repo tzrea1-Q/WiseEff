@@ -45,8 +45,8 @@ it.skipIf(!available)("upgrades populated platforms and limits draft edits to th
       await draftPrivileges();
 
       const insert = (organization: string, baseVersion: string | null) => api.query(`insert into dts_platform_drafts
-        (id,organization_id,name,config_source,pins,build_inputs,base_version_id,updated_by_user_id)
-        values ($1,$2,'nanchang','/ {};','[]','{}',$3,'owner')`, [randomUUID(), organization, baseVersion]);
+        (id,organization_id,name,config_source,pins,build_inputs,base_version_id)
+        values ($1,$2,'nanchang','/ {};','[]','{}',$3)`, [randomUUID(), organization, baseVersion]);
       await expect(insert("one", "two-v1")).rejects.toMatchObject({ code: "23503" });
       await expect(insert("one", "other-name")).rejects.toMatchObject({ code: "23503" });
       await insert("one", "one-v1");

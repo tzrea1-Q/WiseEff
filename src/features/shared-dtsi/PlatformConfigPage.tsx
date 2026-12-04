@@ -133,12 +133,16 @@ function PlatformDetail({ platform, search, onNavigate, registry, shared, canWri
   const params = new URLSearchParams(search);
   const versionId = params.get("version") ?? "";
   const showDraft = !versionId && params.get("draft") === "1";
+  const editorLink = !versionId && params.get("edit") === "1";
   const read = useCallback(async () => {
     const { items: [head] } = await registry.history(platform, 0, 1);
-    if (showDraft || (!versionId && !head)) {
+    if (showDraft || editorLink || (!versionId && !head)) {
       const draft = await registry.draft(platform);
-      if (!draft || draft.name !== platform) throw new Error(showDraft ? "该平台草稿已发布或被丢弃。" : "找不到该平台配置。");
-      return { value: draft, label: `草稿 · 修订 ${draft.revision}`, draft: true, historical: false };
+      if (draft) {
+        if (draft.name !== platform) throw new Error("所选草稿不属于此平台。");
+        return { value: draft, label: `草稿 · 修订 ${draft.revision}`, draft: true, historical: false };
+      }
+      if (showDraft || !head) throw new Error(showDraft ? "该平台草稿已发布或被丢弃。" : "找不到该平台配置。");
     }
     if (!head || head.name !== platform) throw new Error("所选版本不属于此平台。");
     const selectedId = versionId || head.id;
@@ -146,7 +150,7 @@ function PlatformDetail({ platform, search, onNavigate, registry, shared, canWri
     if (version.name !== platform || version.id !== selectedId) throw new Error("所选版本不属于此平台。");
     return { value: version, label: `v${version.version} · ${version.id === head.id ? "最新发布版本" : "历史版本"}`,
       draft: false, historical: version.id !== head.id };
-  }, [registry, platform, versionId, showDraft]);
+  }, [registry, platform, versionId, showDraft, editorLink]);
   const { data, error, loading, retry } = usePlatformRead(read, "无法读取平台配置。");
   return <section className="shared-dtsi-page platform-config-page" aria-label="平台配置详情">
     <header className="shared-dtsi-header"><div className="shared-dtsi-heading"><BackToList search={search} onNavigate={onNavigate} />

@@ -35,7 +35,7 @@ export function registerSharedDtsiRoutes(router: WiseEffRouter, options: {
   }
   function parse<Schema extends z.ZodTypeAny>(schema: Schema, value: unknown): z.output<Schema> {
     const result = schema.safeParse(value);
-    if (!result.success) throw new ApiError("VALIDATION_FAILED", result.error.issues[0]?.message ?? "共享 DTSI 输入无效。", { issues: result.error.issues });
+    if (!result.success) throw new ApiError("VALIDATION_FAILED", result.error.issues[0]?.message ?? "设备树资源输入无效。", { issues: result.error.issues });
     return result.data;
   }
   const resourceId = (request: RouteRequest) => parse(z.string().uuid(), request.params.resourceId);

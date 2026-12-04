@@ -3596,7 +3596,6 @@ Indexes:
 | `build_inputs` | `jsonb` | no | — |
 | `base_version_id` | `text` | yes | — |
 | `updated_at` | `timestamp with time zone` | no | `now()` |
-| `updated_by_user_id` | `text` | no | — |
 
 Constraints:
 

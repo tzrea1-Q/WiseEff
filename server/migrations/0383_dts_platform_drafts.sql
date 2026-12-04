@@ -12,7 +12,6 @@ create table public.dts_platform_drafts (
   build_inputs jsonb not null check (jsonb_typeof(build_inputs) = 'object'),
   base_version_id text,
   updated_at timestamptz not null default now(),
-  updated_by_user_id text not null,
   unique (organization_id, name),
   foreign key (organization_id, name, base_version_id)
     references public.dts_platform_versions(organization_id, name, id)
@@ -32,7 +31,7 @@ do $$ declare login text; begin
         or shobj_description(r.oid, 'pg_authid') ~ '^wiseeff-publication-runtime:lab:[a-z0-9]{6,24}$')
       and has_table_privilege(r.oid, 'public.dts_platform_versions', 'INSERT')
   loop
-    execute format('grant select, insert, delete, update(revision, config_source, pins, build_inputs, base_version_id, updated_at, updated_by_user_id) on public.dts_platform_drafts to %I', login);
+    execute format('grant select, insert, delete, update(revision, config_source, pins, build_inputs, base_version_id, updated_at) on public.dts_platform_drafts to %I', login);
   end loop;
 end $$;
 grant select, delete on public.dts_platform_drafts to catalog_migration_owner;

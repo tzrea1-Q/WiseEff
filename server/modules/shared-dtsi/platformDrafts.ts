@@ -33,7 +33,7 @@ export async function listDtsPlatforms(db: Database, auth: AuthContext, query: {
       select * from platforms order by updated_at desc,name limit $3 offset $4
     )
     select page.name,page.revision as "draftRevision",page.updated_at as "updatedAt",
-      to_jsonb(v) as "currentVersion", counts.total
+      case when v.id is not null then to_jsonb(v) end as "currentVersion", counts.total
     from (select count(*)::int as total from platforms) counts left join page on true
     left join lateral (
       select id,name,version,pins,build_inputs as "buildInputs",created_at as "createdAt"
@@ -91,14 +91,14 @@ export async function saveDtsPlatformDraft(db: Database, auth: AuthContext, inpu
         await loadSharedDtsiClosure(tx, auth, retainedPins));
     }
     const row = (await tx.query<DraftRow>(`insert into public.dts_platform_drafts as d
-      (id,organization_id,name,config_source,pins,build_inputs,base_version_id,updated_by_user_id)
-      values ($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7,$8)
+      (id,organization_id,name,config_source,pins,build_inputs,base_version_id)
+      values ($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7)
       on conflict (organization_id,name) do update set revision=d.revision+1,config_source=excluded.config_source,
         pins=excluded.pins,build_inputs=excluded.build_inputs,base_version_id=excluded.base_version_id,
-        updated_by_user_id=excluded.updated_by_user_id,updated_at=clock_timestamp()
+        updated_at=clock_timestamp()
       returning ${draftColumns}`, [previous?.id ?? randomUUID(), organization, input.name, input.configSource,
       JSON.stringify(input.pins), JSON.stringify(input.buildInputs ?? {includeSearchPaths:[],defines:{}}),
-      input.expectedBaseVersionId, auth.user.id])).rows[0]!;
+      input.expectedBaseVersionId])).rows[0]!;
     await auditDraft(tx, {...context,invocation}, row, previous ? "update" : "create");
     return draftDto(row);
   });

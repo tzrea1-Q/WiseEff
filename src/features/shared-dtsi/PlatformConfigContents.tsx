@@ -26,12 +26,13 @@ export function PlatformConfigContents({ value, shared, sourceExpanded = false, 
     <div className="platform-config-contents__settings">
       <section aria-label="固定 DTSI 资源包">
         <h2>固定 DTSI 资源包</h2>
+        {value.pins.length > 1 && <p>优先级从低到高</p>}
         {value.pins.length ? <ol>{value.pins.map(pin => {
           const label = <PinLabel pin={pin} client={shared} />;
           return <li key={pin.versionId}>{sourceHref
             ? <a href={sourceHref(pin.resourceId, pin.versionId)} target="_blank" rel="noreferrer">{label}</a>
             : label}
-            <span>挂载目录 · {pin.mountPath || "资源根目录"}</span>
+            <span>挂载目录 · {pin.mountPath || "资源原路径"}</span>
           </li>;
         })}</ol> : <p>未引用资源包</p>}
       </section>

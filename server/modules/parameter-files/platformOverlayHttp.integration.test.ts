@@ -228,6 +228,26 @@ describe("platform baselines and product overlays through the project workbench"
     expect(receipts.map(row=>row.action)).toEqual(["create","update","update","publish"]);
   });
 
+  it("retains the draft if a pinned shared package is retired before publication", async () => {
+    const name = "Retired package in a platform draft";
+    const pin = await publish("Later retired platform dependency", [{sourceName:"device.dtsi",content:"/ { device {}; };"}], "devices");
+    const input = {name,configSource,pins:[pin],expectedDraft:null,expectedBaseVersionId:null};
+    const saved = await call<{item:DtsPlatformDraft}>(drafts,"PUT",input);
+    expect(saved.status,saved.bodyText).toBe(200);
+    const retired = await call(`/api/v2/shared-dtsi/${pin.resourceId}/lifecycle`,"POST",{
+      state:"retired",expectedLifecycleRevision:1,idempotencyKey:"retire-platform-pin",
+    });
+    expect(retired.status,retired.bodyText).toBe(200);
+    const result = await call(`${drafts}/publications`,"POST",draftRef(saved.body.item));
+    expect(result.status,result.bodyText).toBe(409);
+    expect(result.body).toMatchObject({error:{details:{reason:"shared-resource-retired"}}});
+    const query = new URLSearchParams({name});
+    expect((await call(`${drafts}?${query}`)).body).toEqual(saved.body);
+    expect((await call(`${registry}?${query}`)).body).toEqual({items:[],total:0});
+    const revised = await call(drafts,"PUT",{...input,pins:[],expectedDraft:draftRef(saved.body.item)});
+    expect(revised.status,revised.bodyText).toBe(200);
+  });
+
   it("replays a legacy platform with its original mounts and publishes directory lookup as a separate version", async () => {
     const id = randomUUID(), name = "Historical CMM";
     await db.query(`insert into public.dts_platform_versions

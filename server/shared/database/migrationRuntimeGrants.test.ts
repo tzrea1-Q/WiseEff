@@ -28,7 +28,7 @@ function missingRuntimeGrants(sql: string): string[] {
       if (table === "dts_platform_drafts") {
         // This migration also rewrites erasure routines with dynamic SQL. Pin the
         // reviewed bytes and test the actual LOGIN ACLs on upgrade and provisioning.
-        return createHash("sha256").update(sql).digest("hex") === "a313378b9d2ca57655832fbb5eeff5d7a9e04dc06f34d3b67c234cf756182ea9"
+        return createHash("sha256").update(sql).digest("hex") === "3bff47488c02dc3d650c076c8bff486d666cf4126bb3bd524a9495cb8b4d06a8"
           && compact.includes("onpublic.dts_platform_draftsto%i',login)");
       }
       const cleanupRoutines: Record<string, string> = {
