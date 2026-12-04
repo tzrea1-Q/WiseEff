@@ -73,6 +73,13 @@ export async function readConfigSetPackage(input: ConfigSetImportBody["archive"]
   const parsed = configSetSourcePackageSchema.safeParse((json as { sourcePackage?: unknown })?.sourcePackage);
   if (!parsed.success) invalid(metadata?"配置包缺少完整原始源码和构建清单，请从当前配置重新导出。":"源码路径、文件数量或构建输入不符合导入要求。");
   const manifest = parsed.data!;
+  if (manifest.schemaVersion === "wiseeff-config-set/v2") {
+    const productOverlay = manifest.overlayOrder[0];
+    if (!productOverlay) invalid("平台配置包缺少产品 overlay 路径。");
+    throw new ApiError("CONFLICT",
+      `请将产品 overlay「${productOverlay}」及其引用的项目私有源码按原路径上传到目标配置，再从工作台选择该 overlay，绑定平台基线版本 ${manifest.platformVersionId}。`,
+      { reason: "platform-package-rebind", platformVersionId: manifest.platformVersionId, overlayFile: productOverlay });
+  }
   files.delete(configSetPackageManifestName);
   if (files.size !== manifest.members.length || [...files.values()].reduce((sum, bytes) => sum + bytes.length, 0) > configSetPackageLimits.maxTotalBytes)
     invalid("配置包文件数、总大小或清单与原始文件不一致。");

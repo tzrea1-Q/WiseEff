@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import { dtsBuildInputsSchema, type DtsBuildInputs } from "../contracts/dtoSchemas/dtsPreprocessing";
 import type { SharedDtsiManifest } from "../contracts/dtoSchemas/sharedDtsi";
 import { composeDtsBuildInputs } from "../shared-dtsi/dependencies";
+import { orderPlatformResources, readPinnedDtsPlatform } from "./platformComposition";
 import type { PreparedDtsSources } from "../dts/cppSources";
 
 import type { AuthContext } from "../auth/types";
@@ -811,22 +812,38 @@ async function ingestConfigRevisionTx(
     });
   }
 
-  const sharedInputs = (await tx.query<{name:string;mountPath:string;manifest:SharedDtsiManifest}>(`select upstream.name,reference.mount_path as "mountPath",upstream.manifest
+  const scope = [manifest.organizationId, manifest.projectId, manifest.configSetId];
+  const prior = (await tx.query<{ platform_version_id: string | null; inputs: DtsBuildInputs }>(
+    `select platform_version_id,declared_build_inputs as inputs from public.dts_config_revisions
+     where organization_id=$1 and project_id=$2 and config_set_id=$3 and status in ('resolved','validated','compiled','pending_approval')
+     order by revision_number desc limit 1`, scope)).rows[0];
+  const platformVersionId = manifest.platformVersionId ?? prior?.platform_version_id;
+  const platform = await readPinnedDtsPlatform(tx, manifest.organizationId, platformVersionId);
+  const platformPackageMounts = platform?.pins.map(pin => pin.mountPath);
+  if (platform && (normalized.manifest.entryFile !== "config.dts" || normalized.manifest.overlayOrder.length !== 1
+    || dtsMembers.find(member => member.fileName === normalized.manifest.entryFile)?.content !== platform.configSource
+    || !dtsMembers.some(member => member.fileName === normalized.manifest.overlayOrder[0] && member.role === "overlay"))) {
+    throw new ApiError("CONFLICT", "配置入口或产品覆盖与固定平台基线不一致，请重新预览。", { reason: "platform-entry-stale" });
+  }
+  const sharedInputs = (await tx.query<{name:string;resourceId:string;versionId:string;direct:boolean;mountPath:string;manifest:SharedDtsiManifest}>(`select upstream.name,
+    reference.resource_id as "resourceId",reference.revision_id as "versionId",reference.is_direct as direct,reference.mount_path as "mountPath",upstream.manifest
     from public.project_shared_dtsi_references reference join public.shared_dtsi_revisions upstream on upstream.id=reference.revision_id and upstream.organization_id=reference.organization_id
     where reference.organization_id=$1 and reference.project_id=$2 and reference.config_set_id=$3 order by reference.created_at,reference.id`,
-    [manifest.organizationId,manifest.projectId,manifest.configSetId])).rows;
-  let declaredBuildInputs = manifest.declaredBuildInputs;
+    scope)).rows;
+  const orderedInputs = platform ? orderPlatformResources(platform.pins, sharedInputs) : sharedInputs;
+  if (platform && manifest.declaredBuildInputs && !isDeepStrictEqual(platform.buildInputs, manifest.declaredBuildInputs)) {
+    throw new ApiError("CONFLICT", "构建设置已偏离固定的平台基线，请重新预览。", { reason: "platform-inputs-stale" });
+  }
+  let declaredBuildInputs = platform?.buildInputs ?? manifest.declaredBuildInputs;
   if (!declaredBuildInputs && sharedInputs.length) {
     // Reuse the persisted local declaration; merged compiler inputs cannot establish ownership.
-    declaredBuildInputs = (await tx.query<{inputs:DtsBuildInputs}>(`select declared_build_inputs as inputs from public.dts_config_revisions
-      where organization_id=$1 and project_id=$2 and config_set_id=$3 and status in ('resolved','validated','compiled','pending_approval') order by revision_number desc limit 1`,
-      [manifest.organizationId,manifest.projectId,manifest.configSetId])).rows[0]?.inputs;
+    declaredBuildInputs = prior?.inputs;
     if (!declaredBuildInputs) throw new ApiError("CONFLICT","缺少项目本地构建声明，请恢复完整来源后重新预览。",{reason:"shared-build-inputs-required"});
   }
   const declared = dtsBuildInputsSchema.safeParse(declaredBuildInputs ?? {includeSearchPaths:normalized.manifest.includeSearchPaths,defines:manifest.defines??manifest.preprocessing?.defines??{}});
   if (!declared.success) throw new ApiError("CONFLICT","本地构建声明无效，请修正搜索目录或构建宏后重试。",{reason:"shared-build-inputs-required"});
   declaredBuildInputs = declared.data;
-  const effectiveInputs = composeDtsBuildInputs(declaredBuildInputs,sharedInputs.map(row=>({...row,item:{manifest:row.manifest}})));
+  const effectiveInputs = composeDtsBuildInputs(declaredBuildInputs,orderedInputs.map(row=>({...row,item:{manifest:row.manifest}})));
   if (!isDeepStrictEqual(normalizeIncludeSearchPaths(effectiveInputs.includeSearchPaths),normalized.manifest.includeSearchPaths)
     || !isDeepStrictEqual(effectiveInputs.defines,manifest.defines??manifest.preprocessing?.defines??{}))
     throw new ApiError("CONFLICT","完整构建输入与本地声明及固定共享版本不一致，请重新生成配置预览。",{reason:"shared-build-inputs-stale"});
@@ -848,6 +865,7 @@ async function ingestConfigRevisionTx(
     entryFile: normalized.manifest.entryFile,
     includeSearchPaths: normalized.manifest.includeSearchPaths,
     overlayOrder: normalized.manifest.overlayOrder,
+    platformVersionId,
     declaredBuildInputs,
   });
 
@@ -868,6 +886,7 @@ async function ingestConfigRevisionTx(
       preparedSources: options?.preparedSources,
       preprocessing: manifest.preprocessing,
       defines: manifest.defines ?? manifest.preprocessing?.defines,
+      platformPackageMounts,
       entryFile: normalized.manifest.entryFile,
       includeSearchPaths: normalized.manifest.includeSearchPaths,
       overlayOrder: normalized.manifest.overlayOrder,
@@ -882,7 +901,7 @@ async function ingestConfigRevisionTx(
       [manifest.organizationId, manifest.projectId, manifest.configSetId])).rows;
     for (const reference of referenced) {
       const member = dtsMembers.find(row => row.fileId === reference.fileId && row.fileVersionId === reference.fileVersionId && row.fileName === reference.sourceName);
-      if (!member || !(resolved.preprocessing?.declaredSourceFiles ?? resolved.sourceFiles).includes(reference.sourceName)
+      if (!member || (!platform && !(resolved.preprocessing?.declaredSourceFiles ?? resolved.sourceFiles).includes(reference.sourceName))
         || createHash("sha256").update(member.content).digest("hex") !== reference.checksum.replace(/^sha256:/, "")) {
         throw new ApiError("CONFLICT", "固定共享引用必须完整保留且由项目入口实际引用；请通过配置组成变更引用。", { reason: "shared-reference-closure-required" });
       }
@@ -952,7 +971,9 @@ async function ingestConfigRevisionTx(
     revision = { ...revision, preprocessing: resolved.preprocessing.receipt };
   }
 
+  const activePlatformSources = platform ? new Set(resolved.sourceFiles) : undefined;
   for (const member of dtsMembers) {
+    if (activePlatformSources && !activePlatformSources.has(member.fileName)) continue;
     if (resolved.preprocessing && /\.(h|hpp)$/u.test(member.fileName)) continue;
     const collected = collectFileOccurrences(
       member.fileVersionId,

@@ -1,6 +1,16 @@
 import { z } from "zod";
+import { dtsBuildInputsSchema, dtsPreprocessingReceiptSchema } from "./dtsPreprocessing";
 
 const nonEmptyString = z.string().min(1);
+
+export const dtsConfigRevisionSchema = z.object({
+  id:nonEmptyString, organizationId:nonEmptyString, projectId:nonEmptyString, configSetId:nonEmptyString,
+  revisionNumber:z.number().int().positive(), status:z.enum(["draft","resolving","needs_mapping","invalid","resolved","validated","validation_failed","compiled","pending_approval"]),
+  platformVersionId:z.string().uuid().nullish(), entryFile:z.string().optional(), includeSearchPaths:z.array(z.string()).optional(),
+  overlayOrder:z.array(z.string()).optional(), preprocessing:dtsPreprocessingReceiptSchema.nullish(), declaredBuildInputs:dtsBuildInputsSchema.optional(),
+  manifestState:z.enum(["complete","needs_review"]).optional(), createdByUserId:z.string().optional(), createdAt:z.string(), resolvedAt:z.string().optional(),
+}).strict();
+export const dtsConfigRevisionListSchema = z.object({items:z.array(dtsConfigRevisionSchema)}).strict();
 
 export const dtsValueTypeSchema = z.enum([
   "u32-array", "bytes", "string-list", "phandle-list", "mixed", "bool", "empty"

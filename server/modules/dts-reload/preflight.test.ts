@@ -43,6 +43,37 @@ function target(nodePath: string, name: string, raw: string) {
 }
 
 describe("runDebugOverlayPreflight", () => {
+  const platformConfig = {
+    platformPackageMounts: ["chip", "product"], entryFile: "board.dts", includeSearchPaths: [],
+    overlayOrder: ["z-first.dts", "a-second.dts"], frozenPreprocessing: null,
+    files: new Map(Object.entries({
+      "board.dts": '/dts-v1/;\n/include/ "bus.dtsi"\n',
+      "chip/bus.dtsi": "/ { other_bus: inactive { value = <1>; }; };",
+      "product/bus.dtsi": "/ { soc { bus: i2c@4000 { }; }; };",
+      "unused.dtsi": "/ { phantom { value = <1>; }; };",
+      "z-first.dts": "/dts-v1/; /plugin/; &bus { sensor@35 { value = <12>; }; };",
+      "a-second.dts": '/dts-v1/; /plugin/; / { fragment@0 { target-path = "/soc/i2c@4000/sensor@35"; __overlay__ { value = <33>; }; }; };',
+    }).map(([name,content]) => [name,{content}])),
+  };
+  it("merges the debug DTBO onto the pinned platform and ordered product overlays at the actual bus address", async () => {
+    const nodePath = "/soc/i2c@4000/sensor@35", targets = [target(nodePath, "value", "99")];
+    const result = await runDebugOverlayPreflight({ platformConfig, targets, overlaySource: generateDebugOverlay(targets) });
+    expect(result.diagnostics).toEqual([]);
+    expect(result.observedValues).toEqual([{ nodePath, propertyName: "value", before: "<33>", after: "<99>" }]);
+    expect(result.overlayBlob?.byteLength).toBeGreaterThan(0);
+  });
+
+  it("excludes unreferenced files and does not create missing platform anchor nodes", async () => {
+    const targets = [target("/phantom", "value", "2")], overlaySource = generateDebugOverlay(targets);
+    const phantom = await runDebugOverlayPreflight({ platformConfig, targets, overlaySource });
+    expect(phantom.diagnostics).toContainEqual(expect.objectContaining({ code:"target-node-missing", nodePath:"/phantom" }));
+    expect(phantom.overlayBlob).toBeUndefined();
+    const files = new Map(platformConfig.files);
+    files.set("board.dts", { content: platformConfig.files.get("board.dts")!.content + "\n&missing_bus { value = <1>; };" });
+    const missing = await runDebugOverlayPreflight({ platformConfig: {...platformConfig, files}, targets, overlaySource });
+    expect(missing.diagnostics).toContainEqual(expect.objectContaining({ stage:"compile-base", code:"base-compile-failed", message:expect.stringContaining("missing_bus") }));
+    expect(missing.overlayBlob).toBeUndefined();
+  });
   it("reports a binary input prerequisite before generating an overlay artifact", async () => {
     const result = await runDebugOverlayPreflight({
       baseSource:'/dts-v1/; / { blob = /incbin/("hm_kernel.dtb"); };',

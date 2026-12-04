@@ -575,7 +575,8 @@ async function createCandidateInScope(
           [sourceRevisionContext.baseConfigRevisionId, fileId])).rows[0]?.sourceName;
         if (!name || !snapshot.entryFile) throw new ApiError("CONFLICT", "完整原始工程来源已变化，请重新打开源码编辑器。");
         const files = new Map([...snapshot.toolchainFiles].map(([key, file]) => [key, { ...file, fileVersionId: key }]));
-        const manifest = { entryFile: snapshot.entryFile, includeSearchPaths: snapshot.includeSearchPaths, overlayOrder: snapshot.overlayOrder, files, defines: snapshot.preprocessing?.defines };
+        const manifest = { entryFile: snapshot.entryFile, includeSearchPaths: snapshot.includeSearchPaths, overlayOrder: snapshot.overlayOrder,
+          files, defines: snapshot.preprocessing?.defines, platformPackageMounts: snapshot.platformPackageMounts };
         files.set(name, { content: source, fileVersionId: candidateId });
         const after = await resolveDtsConfigSetAsync({ ...manifest, requireExactOrigins: true });
         const failure = after.diagnostics.find(row => row.severity === "error");

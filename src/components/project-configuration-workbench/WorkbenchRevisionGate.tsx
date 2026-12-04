@@ -37,6 +37,7 @@ export function WorkbenchRevisionGate({
   onRetry
 }: WorkbenchRevisionGateProps) {
   const presented = presentRevisionValidation(snapshot.lastRun);
+  const selected = snapshot.revisions.find(revision => revision.id === snapshot.selectedRevisionId);
   const empty = !snapshot.loading && snapshot.revisions.length === 0 && !snapshot.error;
   const validateDisabledReason = !canAdmin
     ? "仅管理员可以校验配置修订。"
@@ -87,6 +88,7 @@ export function WorkbenchRevisionGate({
         <p>{configRevisionOptionLabel(snapshot.revisions[0].revisionNumber, snapshot.revisions[0].status)}</p>
       ) : null}
 
+      {selected?.platformVersionId && <p>固定平台版本：<code>{selected.platformVersionId}</code></p>}
       <div className="configuration-workbench__revision-gate-actions">
         <button
           className="button subtle"

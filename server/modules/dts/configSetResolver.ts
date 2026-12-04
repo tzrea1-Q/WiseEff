@@ -1,11 +1,12 @@
-import posixPath from "node:path/posix";
 import { isDeepStrictEqual } from "node:util";
+import { resolveIncludeTarget } from "./includeTarget";
+export { resolveIncludeTarget } from "./includeTarget";
 
-import { parseDts } from "./parser";
+import { DtsParseError, parseDts } from "./parser";
 import { stripDtsComments } from "./preprocess";
 import { lexDts } from "./lexer";
-import { DtsPreprocessingError, dtsPreprocessingInputDigest, prepareDtsSources, requiresDtsPreprocessing, type PreparedDtsSources, type DtsPreprocessingReceipt, type DtsPreprocessingFailureCode } from "./cppSources";
-import { dtsActualPathTarget,dtsReferencePath,DtsPathReferenceError } from "../../../src/domain/dts/reference";
+import { DtsPreprocessingError, dtsPreprocessingInputDigest, prepareDtsSources, requiresConfigSetPreprocessing, type PreparedDtsSources, type DtsPreprocessingReceipt, type DtsPreprocessingFailureCode } from "./cppSources";
+import { dtsActualPathTarget,dtsReferencePath,DtsPathReferenceError,isDtsReferenceTarget } from "../../../src/domain/dts/reference";
 import { dtsMaxExpandedUnitBytes, dtsSourceCapacity } from "../../../src/domain/dts/sourceCapacity";
 import type { DtsDeleteNodeCst, DtsDeletePropertyCst, DtsNodeCst, DtsPropertyCst, DtsValue, DtsValueType } from "./types";
 
@@ -26,6 +27,8 @@ export type DtsConfigSetFile = {
 export type DtsConfigSetInput = {
   entryFile: string;
   includeSearchPaths: string[];
+  /** Platform library locations in increasing override priority. Absent on legacy configurations. */
+  platformPackageMounts?: readonly string[];
   defines?: Readonly<Record<string, string>>;
   overlayOrder: string[];
   files: ReadonlyMap<string, DtsConfigSetFile>;
@@ -156,6 +159,8 @@ interface Builder {
 }
 
 interface WalkContext {
+  requireRealTargets: boolean;
+  productOverlay: boolean;
   libraryExternalReferences?: ReadonlySet<string>;
   libraryAmbiguousLabels?: ReadonlySet<string>;
   fileForOffset: (offset: number) => string;
@@ -183,37 +188,6 @@ function joinLocator(parent: string, segment: string): string {
   return `${parent}/${segment}`;
 }
 
-function isEscaping(normalized: string): boolean {
-  return normalized === ".." || normalized.startsWith("../");
-}
-
-type IncludeResolution = { ok: true; fileName: string } | { ok: false; code: "include-missing" | "path-escape" };
-
-/** Resolve an `/include/ "path"` request against the including file, then declared search roots. */
-export function resolveIncludeTarget(
-  includingFile: string,
-  requestedPath: string,
-  includeSearchPaths: readonly string[],
-  files: Pick<ReadonlyMap<string, unknown>, "has">,
-): IncludeResolution {
-  if (posixPath.isAbsolute(requestedPath) || /[:\\\u0000-\u001f\u007f]/u.test(requestedPath)) return {ok:false,code:"path-escape"};
-  const candidates = [
-    posixPath.normalize(posixPath.join(posixPath.dirname(includingFile), requestedPath)),
-    ...includeSearchPaths.map((root) => posixPath.normalize(posixPath.join(root, requestedPath))),
-  ];
-
-  let sawEscape = false;
-  for (const candidate of candidates) {
-    if (isEscaping(candidate)) {
-      sawEscape = true;
-      continue;
-    }
-    if (files.has(candidate)) {
-      return { ok: true, fileName: candidate };
-    }
-  }
-  return { ok: false, code: sawEscape ? "path-escape" : "include-missing" };
-}
 
 function appendText(builder: Builder, text: string, fileName: string, sourceStart: number): void {
   if (text.length === 0) return;
@@ -254,6 +228,7 @@ function expandFile(
   builder: Builder,
   requireExactOrigins = false,
   reportLexError?: (fileName: string, offset: number, message: string) => void,
+  platformPackageMounts?: readonly string[],
 ): void {
   if (requireExactOrigins && stack.length >= 64) throw new SourceProofLimit();
   if (stack.includes(fileName)) {
@@ -292,9 +267,9 @@ function expandFile(
     const matchIndex = token.span.start;
     appendText(builder, cleaned.slice(cursor, matchIndex), fileName, cursor);
     const requestedPath = argument.value.slice(1,-1);
-    const resolution = resolveIncludeTarget(fileName, requestedPath, includeSearchPaths, files);
+    const resolution = resolveIncludeTarget(fileName, requestedPath, includeSearchPaths, files, platformPackageMounts);
     if (resolution.ok) {
-      expandFile(resolution.fileName, nextStack, files, includeSearchPaths, diagnostics, builder, requireExactOrigins, reportLexError);
+      expandFile(resolution.fileName, nextStack, files, includeSearchPaths, diagnostics, builder, requireExactOrigins, reportLexError, platformPackageMounts);
     } else {
       diagnostics.push({
         code: resolution.code,
@@ -313,11 +288,11 @@ function expandFile(
 }
 
 /** Bounded native include expansion with original source spans, also usable by reusable libraries. */
-export function expandDtsIncludes(input: Pick<DtsConfigSetInput,"entryFile"|"files"|"includeSearchPaths">,
+export function expandDtsIncludes(input: Pick<DtsConfigSetInput,"entryFile"|"files"|"includeSearchPaths"|"platformPackageMounts">,
   reportLexError?: (fileName: string, offset: number, message: string) => void) {
   const builder: Builder = {text:"",unitBytes:0,segments:[],sourceFiles:new Set(),proofBudget:{expandedBytes:0,entries:0,metadataBytes:0}};
   const diagnostics: DtsResolutionDiagnostic[] = [];
-  expandFile(input.entryFile,[],input.files,input.includeSearchPaths,diagnostics,builder,true,reportLexError);
+  expandFile(input.entryFile,[],input.files,input.includeSearchPaths,diagnostics,builder,true,reportLexError,input.platformPackageMounts);
   return {text:builder.text,diagnostics,originAt(offset:number) {
     const segment=builder.segments.find(value=>offset>=value.start && offset<value.end) ?? builder.segments.at(-1);
     return segment ? {fileName:segment.fileName,offset:segment.sourceStart+Math.max(0,offset-segment.start)} : {fileName:input.entryFile,offset:0};
@@ -360,7 +335,7 @@ function ensureNode(ctx: WalkContext, locator: string, name: string, unitAddress
   return node;
 }
 
-function registerLabel(ctx: WalkContext, label: string, node: MutableNode, fileName: string): void {
+function registerLabel(ctx: WalkContext, label: string, node: MutableNode, fileName: string, declarationStart: number): void {
   if (ctx.libraryAmbiguousLabels?.has(label)) {
     node.labels.add(label);
     return;
@@ -371,12 +346,41 @@ function registerLabel(ctx: WalkContext, label: string, node: MutableNode, fileN
       code: "label-duplicate",
       severity: "error",
       fileName,
+      ...(ctx.requireRealTargets && { offset: ctx.originForSpan({start:declarationStart,end:declarationStart})?.start }),
       message: `Label "${label}" already resolves to node "${displayLocator(existing.locator)}"; ignoring duplicate binding to "${displayLocator(node.locator)}"`,
     });
     return;
   }
   node.labels.add(label);
   ctx.byLabel.set(label, node);
+}
+
+function overlaySyntaxDiagnostic(ctx: WalkContext, offset: number, message: string) {
+  ctx.diagnostics.push({ code: "source-syntax", severity: "error", fileName: ctx.fileForOffset(offset),
+    offset: ctx.originForSpan({ start: offset, end: offset })?.start, message });
+}
+
+/** fdtoverlay applies the __overlay__ payload of each root child. Other root data remains DTBO metadata. */
+function walkProductOverlayRoot(ctx: WalkContext, root: DtsNodeCst) {
+  for (const fragment of root.children) {
+    if (fragment.kind !== "node") continue;
+    const payloads = fragment.children.filter((child): child is DtsNodeCst => child.kind === "node" && child.name === "__overlay__");
+    if (!payloads.length) continue;
+    const targets = fragment.children.filter((child): child is DtsPropertyCst => child.kind === "property"
+      && (child.name === "target" || child.name === "target-path"));
+    const target = targets[0], value = target?.value;
+    let reference: string | undefined;
+    if (target?.name === "target-path" && value?.kind === "strings" && value.values.length === 1) reference = `{${value.values[0]}}`;
+    if (target?.name === "target" && value?.kind === "cells" && value.bits === 32 && value.groups.length === 1 && value.groups[0]?.length === 1) {
+      const cell = value.groups[0][0];
+      if (cell?.kind === "phandle") reference = cell.label;
+    }
+    if (payloads.length !== 1 || targets.length !== 1 || !reference || !isDtsReferenceTarget(reference)) {
+      overlaySyntaxDiagnostic(ctx, fragment.span.start, "平台 overlay 片段需要唯一的 __overlay__ 与 target = <&label> 或 target-path 绝对路径。");
+      continue;
+    }
+    walkNode(ctx, { ...payloads[0]!, refTarget: reference }, "");
+  }
 }
 
 function walkProperty(ctx: WalkContext, node: MutableNode, cst: DtsPropertyCst, fileName: string): void {
@@ -472,7 +476,7 @@ function walkNode(ctx: WalkContext, cst: DtsNodeCst, parentLocator: string): voi
     const path=dtsReferencePath(cst.refTarget);
     const offset = ctx.originForSpan({ start: cst.span.start, end: cst.span.start })?.start;
     const target = path!==null?dtsActualPathTarget(ctx.byLocator,path.slice(1)):ctx.byLabel.get(cst.refTarget);
-    if(path!==null && (!target || target.deleted) && !ctx.libraryExternalReferences?.has(`&${cst.refTarget}`)) {
+    if((!target || target.deleted) && (ctx.requireRealTargets || path!==null && !ctx.libraryExternalReferences?.has(`&${cst.refTarget}`))) {
       ctx.diagnostics.push({code:"target-unresolved",severity:"error",fileName,offset,
         message:`Overlay target "&${cst.refTarget}" is not defined in the uploaded file set`});
       return;
@@ -497,7 +501,7 @@ function walkNode(ctx: WalkContext, cst: DtsNodeCst, parentLocator: string): voi
       });
       const anchor = ambiguous ? `&${cst.refTarget}` : cst.refTarget;
       node = ensureNode(ctx, anchor, cst.refTarget, undefined, fileName,true);
-      if(path===null)registerLabel(ctx, cst.refTarget, node, fileName);
+      if(path===null)registerLabel(ctx, cst.refTarget, node, fileName, cst.span.start);
     } else {
       node = target;
     }
@@ -505,12 +509,16 @@ function walkNode(ctx: WalkContext, cst: DtsNodeCst, parentLocator: string): voi
     const locator = joinLocator(parentLocator, segmentFor(cst));
     node = ensureNode(ctx, locator, cst.isOverlayRoot ? "/" : cst.name, cst.unitAddress, fileName);
     for (const label of cst.labels) {
-      registerLabel(ctx, label, node, fileName);
+      registerLabel(ctx, label, node, fileName, cst.span.start);
     }
   }
 
   for (const child of cst.children) {
     const childFileName = ctx.fileForOffset(child.span.start);
+    if (ctx.productOverlay && (child.kind === "delete-property" || child.kind === "delete-node")) {
+      overlaySyntaxDiagnostic(ctx, child.span.start, "无法将 DTBO 源码中的删除指令证明为对平台基础树的更改。");
+      continue;
+    }
     if (child.kind === "property") {
       walkProperty(ctx, node, child, childFileName);
     } else if (child.kind === "node") {
@@ -542,20 +550,26 @@ function ingestDocument(
       topLevel = preprocessing.documents.get(fileName)!.document.topLevel;
       for (const source of preprocessing.sourceFiles) sourceFiles.add(source);
     } else {
-      expandFile(fileName, [], input.files, input.includeSearchPaths, diagnostics, builder, input.requireExactOrigins);
+      expandFile(fileName, [], input.files, input.includeSearchPaths, diagnostics, builder, input.requireExactOrigins, undefined, input.platformPackageMounts);
       topLevel = parseDts(builder.text).topLevel;
     }
   } catch (error) {
     if (error instanceof SourceProofLimit) throw error;
     if(error instanceof DtsPathReferenceError)diagnostics.push({code:"target-unresolved",severity:"error",fileName:error.sourceName??fileName,offset:error.offset,message:error.message});
-    else diagnostics.push({ code: "source-syntax", severity: "error", fileName,
+    else if (input.platformPackageMounts && error instanceof DtsParseError) {
+      const segment = builder.segments.find(row => row.start <= error.offset && error.offset < row.end) ?? builder.segments.at(-1);
+      diagnostics.push({code:"source-syntax", severity:"error", fileName: segment?.fileName ?? fileName,
+        offset: segment ? segment.sourceStart + error.offset - segment.start : error.offset, message:error.diagnostic});
+    } else diagnostics.push({ code: "source-syntax", severity: "error", fileName,
       message: error instanceof Error ? error.message : "设备树源码语法不受支持，请在原始源码中修正。" });
     return;
   }
 
   const ctx: WalkContext = {
-    libraryExternalReferences:input.libraryExternalReferences,
-    libraryAmbiguousLabels:input.libraryAmbiguousLabels,
+    requireRealTargets: input.platformPackageMounts !== undefined,
+    productOverlay: input.platformPackageMounts !== undefined && fileName !== input.entryFile,
+    libraryExternalReferences:input.platformPackageMounts ? undefined : input.libraryExternalReferences,
+    libraryAmbiguousLabels:input.platformPackageMounts ? undefined : input.libraryAmbiguousLabels,
     fileForOffset: (offset) => preprocessing
       ? preprocessing.documents.get(fileName)!.originForSpan({ start: offset, end: offset })?.sourceName ?? fileName
       : resolveSegment(builder.segments, offset),
@@ -584,7 +598,8 @@ function ingestDocument(
     byLabel,
   };
   for (const node of topLevel) {
-    walkNode(ctx, node, "");
+    if (ctx.productOverlay && node.isOverlayRoot) walkProductOverlayRoot(ctx, node);
+    else walkNode(ctx, node, "");
   }
 }
 
@@ -634,7 +649,7 @@ export function resolveDtsConfigSet(input: DtsConfigSetInput): DtsConfigSetResul
 
   try {
     const preprocessing = input.preparedSources;
-    if (requiresDtsPreprocessing(input.files, input.defines ?? input.preprocessing?.defines) && !preprocessing) throw new DtsPreprocessingError("preprocess-unavailable", "原始工程需要通过受控异步预处理入口解析。", input.entryFile);
+    if (!preprocessing && requiresConfigSetPreprocessing(input)) throw new DtsPreprocessingError("preprocess-unavailable", "原始工程需要通过受控异步预处理入口解析。", input.entryFile);
     if (preprocessing && preprocessing.receipt.inputDigest !== dtsPreprocessingInputDigest(input)) throw new DtsPreprocessingError("preprocess-stale", "预处理证明不属于当前冻结输入，请重新预览。", input.entryFile);
     if (input.preprocessing && !isDeepStrictEqual(input.preprocessing, preprocessing?.receipt)) {
       throw new DtsPreprocessingError("preprocess-stale", "冻结的预处理输入或工具身份已经变化，请重新预览。", input.entryFile);
@@ -656,10 +671,17 @@ export function resolveDtsConfigSet(input: DtsConfigSetInput): DtsConfigSetResul
 
     for(const node of byLocator.values())for(const property of node.properties.values()) {
       if(node.deleted || property.deleted)continue;
-      for(const token of lexDts(property.rawText))if(token.kind==="path-ref") {
-        const target=dtsActualPathTarget(byLocator,dtsReferencePath(token.value)!.slice(1));
-        if((!target || target.deleted)&&!input.libraryExternalReferences?.has(`&${token.value}`))diagnostics.push({code:"target-unresolved",severity:"error",fileName:property.sourceChain.at(-1)!.fileName,
-          message:`Property reference "&${token.value}" is not defined in the uploaded file set`});
+      const tokens = lexDts(property.rawText);
+      for (const [index, token] of tokens.entries()) {
+        const name = token.kind === "path-ref" ? token.value : input.platformPackageMounts && token.kind === "amp"
+          && tokens[index + 1]?.kind === "ident" ? tokens[index + 1]!.value : undefined;
+        if (!name) continue;
+        const path = dtsReferencePath(name), target = path === null ? byLabel.get(name) : dtsActualPathTarget(byLocator, path.slice(1));
+        if (target && !target.deleted || !input.platformPackageMounts && input.libraryExternalReferences?.has(`&${name}`)) continue;
+        const source = property.sourceChain.at(-1)!;
+        diagnostics.push({ code:"target-unresolved", severity:"error", fileName:source.fileName,
+          ...(source.origin && { offset: source.origin.mode === "expanded-v1" ? source.origin.start : source.origin.start + token.span.start }),
+          message:`Property reference "&${name}" is not defined in the uploaded file set` });
       }
     }
     return { effective: { nodesByLocator: finalize(byLocator) }, diagnostics, sourceFiles: [...sourceFiles], ...(preprocessing ? { preprocessing } : {}) };

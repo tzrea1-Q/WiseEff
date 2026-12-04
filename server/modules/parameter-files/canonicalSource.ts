@@ -16,6 +16,7 @@ import { ensureOverlayProperty } from "../parameter-topology/overlayWriteback";
 import { canonicalizeLogicalNodeCompatible, resolveEnablementWriteLock, verifyEnablementWriteLock } from "../parameter-topology/writeLock";
 import { getChangeRequestEnablementWriteLock } from "../parameter-drafts/repository";
 import { ingestConfigRevisionInTransaction } from "../parameter-topology/ingestService";
+import { loadDtsPlatformMounts } from "../parameter-topology/platformComposition";
 import { assertProjectSourceWritable, insertFileVersion } from "./repository";
 import type { ConfigRevisionMemberRole } from "../parameter-topology/types";
 import { insertParameterFileCandidate } from "./candidateRepository";
@@ -34,6 +35,7 @@ import { filterPreviouslySuspendedSourceBindings } from "./sourceManagedScope";
 export type { CanonicalSourceBindingPin } from "../parameter-bindings/values";
 
 export type CanonicalSourceManifest = CanonicalValueSourcePin & {
+  platformVersionId?: string;
   preprocessing?: import("../dts/cppSources").DtsPreprocessingReceipt;
   declaredBuildInputs?: import("../contracts/dtoSchemas/dtsPreprocessing").DtsBuildInputs;
   members: Array<{
@@ -187,6 +189,7 @@ export async function loadCanonicalSourceSnapshot(
   const files: Array<{ name: string; format: "dts" | "json"; versionNumber: number; content: string }> = [];
   const declared = source.revision.declaredBuildInputs;
   const manifest: CanonicalSourceManifest = { ...pin, ...(source.revision.preprocessing ? { preprocessing: source.revision.preprocessing } : {}),
+    ...(source.revision.platformVersionId ? { platformVersionId: source.revision.platformVersionId } : {}),
     ...(Object.keys(declared.defines).length || JSON.stringify(declared.includeSearchPaths) !== JSON.stringify(source.revision.includeSearchPaths) ? { declaredBuildInputs: declared } : {}), members: [] };
   for (const member of source.members) {
     if (member.format === "json") parseJsonSource(member.bytes);
@@ -229,6 +232,8 @@ async function assertPreparedDeletedAnchorsRemainAbsent(
   const deleted = await loadDeletedSourceAnchors(db,input.manifest);
   const members = input.manifest.members;
   const resolved = deleted.some((anchor) => anchor.format === "dts") ? await resolveDtsConfigSetAsync({
+    platformPackageMounts: await loadDtsPlatformMounts(db, input.manifest.organizationId, input.manifest.platformVersionId),
+    defines: input.manifest.preprocessing?.defines,
     entryFile: input.manifest.entryFile!, includeSearchPaths: input.manifest.includeSearchPaths,
     overlayOrder: input.manifest.overlayOrder, requireExactOrigins: true,
     files: new Map(members.flatMap((member, index) => member.format === "dts" ? [[member.sourceName, {

@@ -274,6 +274,8 @@ export async function runValidationGate(
       entryFile,
       includeSearchPaths: snapshot.includeSearchPaths,
       overlayOrder: snapshot.overlayOrder,
+      platformPackageMounts: snapshot.platformPackageMounts,
+      defines: snapshot.preprocessing?.defines,
       formerRootOverlayFiles: snapshot.formerRootOverlayFiles,
       files
     },

@@ -10,7 +10,8 @@ type InputIssue = {file:string; line?:number; code:string; message:string};
 type SourceFile = {content:string};
 
 /** Stage the compiler's reachable frozen text closure. Native dtc opens both file directives itself. */
-export function nativeDtcInputs(files: ReadonlyMap<string,SourceFile>, entries: readonly string[], searchPaths: readonly string[] = []) {
+export function nativeDtcInputs(files: ReadonlyMap<string,SourceFile>, entries: readonly string[], searchPaths: readonly string[] = [],
+  platformPackageMounts?: readonly string[]) {
   const staged = new Map<string,SourceFile>();
   const pending = [...entries].reverse();
   let issue: InputIssue | undefined;
@@ -43,7 +44,7 @@ export function nativeDtcInputs(files: ReadonlyMap<string,SourceFile>, entries: 
       if (token[0] !== "/include/") continue;
       includeArgument.lastIndex = end;
       const requested = includeArgument.exec(content)?.[1] ?? "";
-      const target = requested ? resolveIncludeTarget(name, requested, searchPaths, files) : {ok:false, code:"include-missing"} as const;
+      const target = requested ? resolveIncludeTarget(name, requested, searchPaths, files, platformPackageMounts) : {ok:false, code:"include-missing"} as const;
       if (!target.ok) {
         issue = {file:name, line:content.slice(0,start).split("\n").length, code:target.code,
           message:`/include/ 的路径${requested ? ` "${requested}"` : ""} 必须指向本次编译输入中的源码文件。`};

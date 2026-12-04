@@ -210,6 +210,17 @@ Review evidence updates automatically on opening the form, returning to the wind
 
 The Historical registry is a read-only snapshot, distinct from current canonical registration. Search, filter or sort its rows and open details for recorded driver attributes and parsing coverage. This API does not provide a historical timeline. Node-mapping history remains accessible after pending tasks are resolved.
 
+## Associate a product overlay with a platform
+
+For boards that build a platform `config.dts` and a separate `/plugin/;` product `overlay.dts`, the configuration workbench can pin both inputs.
+
+1. Keep the board's own `overlay.dts` in the project. Before creating the first configuration revision you can edit and save a source version with external labels such as `&rootparam`.
+2. Open **Associate platform baseline**. Choose an existing organization version or publish one by uploading the chip platform's actual `config.dts`. Pin published source packages in increasing priority. For example, when `common` precedes `nanchang`, an include with the same relative path in both packages selects the platform file. Labels declared by different reachable files must still identify an unambiguous node.
+3. Select the project's product overlay and preview the association. Check the platform version, entry, product file and impact, enter a reason and confirm. Each project previews and adopts subsequent platform versions independently.
+4. Check a registered parameter's absolute node path, effective value and source in the workbench, then run a preflight for that parameter in **Parameter debugging**. Resolve reported missing active inputs, conflicting active labels or unresolved targets in the corresponding source or build configuration.
+
+![Platform association preview showing the ordered common and nanchang packages, config.dts and the product overlay](images/project-platform-association.png)
+
 ## Manage shared DTSI versions
 
 To adopt a published private source, choose **Convert to shared reference** from that private member's menu in **Configuration composition**, then select an exact published version. Preview verifies the original publication evidence, complete dependency mapping, bytes, build inputs and unchanged effective configuration. Review the converted files and retained identities, enter a change description and confirm. Matching filenames or hashes do not authorize conversion. Missing evidence, changed defaults (including those hidden by a local override), ambiguous identity or a stale preview blocks the whole operation. JSON, local overrides and other projects remain unchanged. Original file versions and history stay available; restoring an exact pre-conversion private snapshot also restores private editing rights, while historical shared versions remain immutable.

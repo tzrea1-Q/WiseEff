@@ -19,6 +19,8 @@ import { sharedDtsiProjectImportSchema } from "../contracts/dtoSchemas/sharedDts
 import { compareSharedDtsiVersions } from "./comparison";
 import { sharedDtsiLifecycleSchema } from "../contracts/dtoSchemas/sharedDtsi";
 import { changeSharedDtsiLifecycle } from "./lifecycle";
+import { dtsPlatformVersionInputSchema } from "../contracts/dtoSchemas/dtsPlatformVersions";
+import { createDtsPlatformVersion, getDtsPlatformVersion, listDtsPlatformVersions } from "./platformVersions";
 
 export function registerSharedDtsiRoutes(router: WiseEffRouter, options: {
   db?: Database; objectStore?: ObjectStore; getCurrentAuthContext: (request: RouteRequest) => Promise<AuthContext> | AuthContext;
@@ -35,6 +37,19 @@ export function registerSharedDtsiRoutes(router: WiseEffRouter, options: {
     return result.data;
   }
   const resourceId = (request: RouteRequest) => parse(z.string().uuid(), request.params.resourceId);
+  router.get("/api/v2/dts-platform-versions", async request => {
+    const {db,auth} = await access(request);
+    const {offset,limit} = parse(z.object({offset:z.coerce.number().int().min(0).max(100000).default(0),limit:z.coerce.number().int().min(1).max(100).default(20)}),request.query);
+    return {status:200,body:await listDtsPlatformVersions(db,auth,offset,limit)};
+  });
+  router.post("/api/v2/dts-platform-versions", async request => {
+    const {db,auth,context} = await access(request);
+    return {status:201,body:{item:await createDtsPlatformVersion(db,auth,parse(dtsPlatformVersionInputSchema,request.body),context)}};
+  });
+  router.get("/api/v2/dts-platform-versions/:versionId", async request => {
+    const {db,auth} = await access(request);
+    return {status:200,body:{item:await getDtsPlatformVersion(db,auth,parse(z.string().uuid(),request.params.versionId))}};
+  });
   router.post("/api/v2/projects/:projectId/config-sets/:configSetId/shared-dtsi", async request => {
     const {db,auth,context} = await access(request);
     if(!options.objectStore) throw new ApiError("INTERNAL_ERROR", "Project source storage is required.");

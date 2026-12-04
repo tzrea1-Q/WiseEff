@@ -13,12 +13,18 @@ function missingRuntimeGrants(sql: string): string[] {
     if (parts.length === 2 && parts[0] !== "public") continue;
     const table = parts.at(-1)!;
     if (optOuts.includes(table)) {
-      if (table === "member_addition_intents") missing.push(table);
+      if (table === "member_addition_intents" || table === "dts_platform_versions") missing.push(table);
       continue;
     }
     const hasGrant = blocks.some((block) => {
       if (block.index! <= create.index!) return false;
       const compact = block[2].replace(/\s+/g, "").toLowerCase();
+      if (table === "dts_platform_versions") {
+        // Only the API creates immutable versions. The same migration updates
+        // erasure functions with dynamic SQL, so pin the complete reviewed SQL.
+        return createHash("sha256").update(sql).digest("hex") === "39dc8eb844ad0e4ec5154698b11fb732d7b52770f60596b2a26f7c3217c95ffc"
+          && compact.includes("executeformat('grantselect,insertonpublic.dts_platform_versionsto%i',login)");
+      }
       const cleanupRoutines: Record<string, string> = {
         organization_erasures: "",
         knowledge_attachment_writes: "public.knowledge_erasure_object_referenced(text,text,text)",
@@ -374,6 +380,17 @@ describe("public table runtime grants (0185 onward)", () => {
       sql.replace("to %I', role_name", "to %I', another_role")]) {
       expect(missingRuntimeGrants(invalid)).toEqual(["public_experience_registration"]);
     }
+  });
+
+  it("requires the reviewed platform grants and rejects broader or missing access", () => {
+    const sql = readFileSync(new URL("0380_dts_platform_versions.sql", migrationsDir), "utf8");
+    expect(missingRuntimeGrants(sql)).toEqual([]);
+    for (const changed of [
+      sql.replace("grant select,insert on public.dts_platform_versions", "grant select on public.dts_platform_versions"),
+      sql.replace("and not r.rolinherit", ""),
+      sql + "\ngrant update on public.dts_platform_versions to public;",
+      "-- runtime-acl: owner-only dts_platform_versions omitted\n" + sql,
+    ]) expect(missingRuntimeGrants(changed)).toEqual(["dts_platform_versions"]);
   });
 
   it("recognizes only the restricted intent fence grants", () => {

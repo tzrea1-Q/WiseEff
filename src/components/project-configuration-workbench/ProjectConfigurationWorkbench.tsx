@@ -17,6 +17,9 @@ import { WorkbenchMemberRemovalDialog } from "./WorkbenchMemberRemovalDialog";
 import { SharedMemberPendingOperations } from "./SharedMemberPendingOperations";
 import { createMemberAdditionIntentClient, type MemberAdditionIntent } from "@/infrastructure/http/memberAdditionIntentClient";
 import { useInitialConfigurationDialogs } from "./useInitialConfigurationDialogs";
+import { WorkbenchPlatformBaselineDialog } from "./WorkbenchPlatformBaselineDialog";
+import { createDtsPlatformVersionClient } from "@/infrastructure/http/dtsPlatformVersionClient";
+import { isPluginOverlay } from "@/domain/dts/isPluginOverlay";
 import { WorkbenchSetRootDialog } from "./WorkbenchSetRootDialog";
 import { CanonicalMemberRemovalSubmitDialog } from "@/features/parameter-review/CanonicalMemberRemovalSubmitDialog";
 import { CanonicalBatchSubmitDialog } from "@/features/parameter-review/CanonicalBatchSubmitDialog";
@@ -184,6 +187,8 @@ export function ProjectConfigurationWorkbench({
   const governanceClient = useMemo(() => createUserGovernanceClient(apiClient), [apiClient]);
   const conflictClient = useMemo(() => createCanonicalConflictClient(apiClient), [apiClient]);
   const additionClient = useMemo(() => createCanonicalMemberAdditionClient(apiClient), [apiClient]);
+  const platformRegistry = useMemo(() => createDtsPlatformVersionClient(apiClient), [apiClient]);
+  const [platformDialog, setPlatformDialog] = useState<{scope:string; fileId?:string} | null>(null);
   const sharedDtsiClient = useMemo(() => apiClient ? createSharedDtsiClient(apiClient) : undefined, [apiClient]);
   const packageClient = useMemo(() => createConfigSetPackageClient(apiClient), [apiClient]);
   const [packageImportOpen, setPackageImportOpen] = useState(false);
@@ -457,6 +462,9 @@ export function ProjectConfigurationWorkbench({
     [configSets, navigationSession, search]
   );
   const currentRevisions = revisionGate.revisions.filter(revision => revision.configSetId === selectedConfigSet?.id);
+  const latestRevision = currentRevisions.filter(revision=>revision.status!=="resolving").sort((a,b)=>b.revisionNumber-a.revisionNumber)[0];
+  const platformVersionId = latestRevision?.platformVersionId;
+  const platformRoot = platformVersionId ? latestRevision.entryFile : undefined;
   const revisionsLoading = Boolean(topologyRepository && selectedConfigSet && revisionGate.configSetId !== selectedConfigSet.id) || revisionGate.loading;
   const hasNoListedRevisions = Boolean(topologyRepository && !revisionsLoading && !revisionGate.error && currentRevisions.length === 0);
   const sourceRevisionId = revisionsLoading || revisionGate.error ? null : currentRevisions
@@ -491,13 +499,14 @@ export function ProjectConfigurationWorkbench({
         const file = filesById.get(item.fileId);
         return {
           ...item,
+          ...(platformVersionId && item.role === "base" && (item.fileName === platformRoot || file?.fileName === platformRoot) ? {platformVersionId} : {}),
           fileName: file?.fileName ?? item.fileName,
           format: file?.format ?? item.format,
           currentVersionId: item.currentVersionId ?? file?.currentVersionId,
           currentVersionNumber: item.currentVersionNumber ?? file?.currentVersionNumber
         };
       });
-  }, [members, projectFiles, selectedConfigSet]);
+  }, [members, projectFiles, selectedConfigSet, platformVersionId, platformRoot]);
 
   const membersListLoading =
     membersLoading ||
@@ -507,11 +516,12 @@ export function ProjectConfigurationWorkbench({
     .map((member) => `${member.fileId}:${member.currentVersionId ?? ""}`)
     .join("|");
 
+  const productOverlayName = platformVersionId ? latestRevision.overlayOrder?.[0] : undefined;
   const selectedMember = useMemo(
-    () =>
+    () => revisionsLoading && !queryValue(search, "file") ? null :
       navigationSession.resolveSelectedMember(
         {
-          search,
+          productOverlayName, search,
           projectId: project.id,
           configSets,
           selectedMembers,
@@ -522,7 +532,7 @@ export function ProjectConfigurationWorkbench({
         selectedConfigSet
       ),
     [
-      configSets,
+      revisionsLoading, productOverlayName, configSets,
       membersError,
       membersListLoading,
       navigationSession,
@@ -548,8 +558,7 @@ export function ProjectConfigurationWorkbench({
   const showContentTabs = Boolean(topologyRepository) || contentTab === "conflicts" || syncConflicts.length > 0 || Boolean(conflictsError);
   const effectiveRevision = queryValue(search, "revision") ?? "current";
   const currentEffective = ["current", "latest", "head"].includes(effectiveRevision);
-  const currentEffectiveRevisionId = revisionGate.revisions.filter(revision => revision.configSetId === selectedConfigSet?.id && revision.status !== "resolving")
-    .sort((left, right) => right.revisionNumber - left.revisionNumber)[0]?.id ?? null;
+  const currentEffectiveRevisionId = latestRevision?.id ?? null;
   const effectiveKey = `${project.id}/${selectedConfigSet?.id}/${effectiveRevision}/${currentEffective ? currentEffectiveRevisionId : ""}`;
   const [effectiveRetry, setEffectiveRetry] = useState(0);
   const [effectiveResult, setEffectiveResult] = useState<{ key: string; tree?: Extract<TopologyTree, { view: "effective" }>; error?: string } | null>(null);
@@ -794,9 +803,18 @@ export function ProjectConfigurationWorkbench({
       workspaceLoadSession.retryMembers(); workspaceLoadSession.retryFiles(); workspaceLoadSession.retrySource();
       workspaceLoadSession.retryStructure(); setVersionsReloadToken(value => value + 1); setSourceWorkflowReloadToken(value => value + 1);
     },
-    onSourceSaved: () => showToast("已保存新的项目文件版本，可继续预览首条修订。"),
+    onSourceSaved: plugin => showToast(plugin ? "产品 overlay 源码版本已保存，待关联平台基线。" : "已保存新的项目文件版本，可继续预览首条修订。"),
     onPinsSaved: () => showToast("已保存初始化依赖，可继续预览首条修订。")
   });
+  const platformScope = JSON.stringify([resolvedOrganizationId, currentUserId, project.id, selectedConfigSet?.id]);
+  const selectedSourceReadOnly = Boolean(selectedMember?.sharedReference || selectedMember?.platformVersionId);
+  const platformFiles = selectedMembers.filter(member => member.format === "dts" && member.currentVersionId && !member.sharedReference &&
+    !member.platformVersionId && /\.dts(?:i|o)?$/iu.test(member.fileName) && (!platformVersionId || member.fileName === latestRevision.overlayOrder?.[0]));
+  const canManagePlatform = Boolean(apiMode && apiClient && canAdmin && canEdit && sharedDtsiClient && selectedConfigSet &&
+    resolvedOrganizationId === selectedConfigSet.organizationId && !revisionsLoading && !revisionGate.error && (hasNoListedRevisions || platformVersionId));
+  const openPlatform = (fileId?:string) => { if (canManagePlatform) setPlatformDialog({scope:platformScope,fileId}); };
+  const pluginWaiting = hasNoListedRevisions && Boolean(selectedMember && !selectedMember.sharedReference && selectedMember.fileId === sourceIdentity?.fileId &&
+    selectedMember.currentVersionId === sourceIdentity?.versionId && source && isPluginOverlay(source));
   const intentClient=useMemo(()=>apiClient&&resolvedOrganizationId&&apiMode?createMemberAdditionIntentClient(apiClient,resolvedOrganizationId):null,[apiClient,resolvedOrganizationId,apiMode]);
   const [intentRefresh,setIntentRefresh]=useState(0);
   const [pendingIntentFocus,setPendingIntentFocus]=useState<{projectId:string;configSetId:string}|undefined>();
@@ -1163,7 +1181,7 @@ export function ProjectConfigurationWorkbench({
 
   const handleRequestRollbackVersion = useCallback(
     (version: ProjectParameterFileVersion) => {
-      if (!canAdmin || !selectedMember || selectedMember.sharedReference) return;
+      if (!canAdmin || !selectedMember || selectedSourceReadOnly) return;
       if (sourceWorkflowLoading || sourceWorkflowError || !sourceWorkflow) {
         showToast(sourceWorkflowError || "来源工作流仍在加载，暂不能执行版本回滚。");
         return;
@@ -1420,7 +1438,7 @@ export function ProjectConfigurationWorkbench({
     setBaselinesRetry
   });
 
-  const canSubmitBatchReview = Boolean(apiMode && canEdit && canAdmin && !selectedMember?.sharedReference && activeCandidate?.status === "ready"
+  const canSubmitBatchReview = Boolean(apiMode && canEdit && canAdmin && !selectedSourceReadOnly && activeCandidate?.status === "ready"
     && sourcePreview?.kind === "canonical" && sourcePreview.candidateId === activeCandidate.id
     && ["json", "dts"].includes(sourcePreview.format.toLowerCase()) && sourcePreview.proofToken
     && sourcePreview.bindings && sourcePreview.bindings.length >= 2
@@ -1583,7 +1601,7 @@ export function ProjectConfigurationWorkbench({
     Boolean(selectedStructureNode) &&
     !canEditCritical &&
     isCriticalDtsNodePath(selectedStructureNode!.nodePath);
-  const editorLocked = !canEdit || Boolean(selectedMember?.sharedReference) || criticalLocked || staleDraftLocked;
+  const editorLocked = !canEdit || selectedSourceReadOnly || criticalLocked || staleDraftLocked;
 
   const activePropertyDraftKey =
     selectedMember && selectedStructureNode && selectedStructureProperty
@@ -1783,7 +1801,7 @@ export function ProjectConfigurationWorkbench({
   );
 
   const handleSubmitSelected = useCallback(async () => {
-    if (!selectedMember || selectedMember.sharedReference || !canEdit || submittingEdits) return;
+    if (!selectedMember || selectedSourceReadOnly || !canEdit || submittingEdits) return;
     try {
       await structuredEditSession.submit({
         projectId: project.id,
@@ -1893,9 +1911,9 @@ export function ProjectConfigurationWorkbench({
               selectedPropertyName={selectedPropertyName}
               selectedNodePath={selectedNodePath}
               sourceUpdateUpload={<div className="configuration-workbench__source-update-upload">
-                {selectedMember?.sharedReference ? <p>共享引用版本 {selectedMember.sharedReference.version} 的来源只读；可查看来源和历史。</p>
+                {selectedMember?.platformVersionId ? <p>平台基线固定的 config.dts 只读；通过发布并切换平台版本更新。</p> : selectedMember?.sharedReference ? <p>共享引用版本 {selectedMember.sharedReference.version} 的来源只读；可查看来源和历史。</p>
                   : selectedMember ? <p>更新「{selectedMember.fileName}」，上传后先核对差异。</p> : null}
-                {canAdmin && !selectedMember?.sharedReference ? <Button type="button" size="sm" variant="outline" disabled={uploadingCandidate}
+                {canAdmin && !selectedSourceReadOnly ? <Button type="button" size="sm" variant="outline" disabled={uploadingCandidate}
                   onClick={() => candidateFileInputRef.current?.click()}>
                   {uploadingCandidate ? "上传中…" : selectedMember ? "上传新文件" : "添加来源文件"}
                 </Button> : !canAdmin ? <p role="note">仅项目管理员可上传文件，已有更新记录可查看。</p> : null}
@@ -1933,7 +1951,7 @@ export function ProjectConfigurationWorkbench({
               baselinePinnedMembersLoading={baselinePinnedMembersLoading}
               baselinePinnedMembersError={baselinePinnedMembersError}
               onRetryBaselineMembers={() => { void releaseBaselineSession.loadPinnedMembers(project.id, dtsRepository); }}
-              canAdmin={canAdmin && (inspectorLevel === "release" || !selectedMember?.sharedReference)}
+              canAdmin={canAdmin && (inspectorLevel === "release" || !selectedSourceReadOnly)}
               releaseReadiness={readinessError ? null : releaseReadiness}
               sessionDraftsDirty={sessionDraftsDirty || sourceDraftsDirty}
               sourceEditing={selectedMember?.format === "dts"}
@@ -1973,7 +1991,7 @@ export function ProjectConfigurationWorkbench({
                   : changeCenterHref("review", { project: project.id }));
               }}
               canRecompute={canAdmin && canRecompute}
-              canActivate={canAdmin && !selectedMember?.sharedReference && canActivate && (activeCandidate?.fileId ? legacySourceWorkflowConfirmed : sourceWorkflowSetReady && !sourceWorkflowSetCanonical && sourcePreview?.kind === "legacy" && !sourcePreviewLoading && !sourcePreviewError)}
+              canActivate={canAdmin && !selectedSourceReadOnly && canActivate && (activeCandidate?.fileId ? legacySourceWorkflowConfirmed : sourceWorkflowSetReady && !sourceWorkflowSetCanonical && sourcePreview?.kind === "legacy" && !sourcePreviewLoading && !sourcePreviewError)}
               canAbandon={canAdmin && canAbandon}
               onRecomputeCandidate={handleRecomputeCandidate}
               onActivateCandidate={handleOpenActivateCandidate}
@@ -2059,7 +2077,7 @@ export function ProjectConfigurationWorkbench({
         configSetsError={configSetsError}
         onSelectConfigSet={selectConfigSet}
         canAdmin={canAdmin}
-        canSyncFile={canAdmin && Boolean(selectedMember) && !selectedMember?.sharedReference && sourceWorkflow?.canonical === false}
+        canSyncFile={canAdmin && Boolean(selectedMember) && !selectedSourceReadOnly && sourceWorkflow?.canonical === false}
         onInspectorToggle={() => { if (inspectorOpen) closeInspector(); else openInspector("file"); }}
         candidateFileInputRef={candidateFileInputRef}
         onOpenInspector={openInspector}
@@ -2072,6 +2090,7 @@ export function ProjectConfigurationWorkbench({
         pendingAction={pendingAction}
         onOpenActivity={openActivityInspector}
         onManageInitialPins={initialConfiguration.canStart ? initialConfiguration.openPins : undefined}
+        onPlatformBaseline={canManagePlatform ? () => openPlatform(selectedMember?.fileId) : undefined} platformBound={Boolean(platformVersionId)}
         onExportConfigSet={() => void runAction("export-config-set", exportSelectedConfigSet)}
         onImportPackage={apiMode && !filesLoading && !filesError && !configSetsLoading && !configSetsError && !projectFiles.length ? () => setPackageImportOpen(true) : undefined}
         onCreateConfigSet={submitCreateConfigSet}
@@ -2173,22 +2192,23 @@ export function ProjectConfigurationWorkbench({
           : <WorkbenchEffectiveConfiguration key={`${effectiveTree.revisionId}/${effectiveNode?.logicalNodeId}`} node={effectiveNode}
             blockingAncestorPath={effectiveTree.nodes.find(node => node.logicalNodeId === effectiveNode?.enablement?.blockingAncestorId)?.locator}
             projectId={project.id} configSetId={selectedConfigSet.id} revisionId={effectiveTree.revisionId} search={search} onNavigate={onNavigate}
-            overrideTargets={selectedMembers.filter(member => member.format === "dts" && !member.sharedReference && !/\.(h|hpp)$/u.test(member.fileName))
+            overrideTargets={selectedMembers.filter(member => member.format === "dts" && !member.platformVersionId && !member.sharedReference && !/\.(h|hpp)$/u.test(member.fileName))
               .sort((a,b) => (a.role === "overlay" ? -1 : 0) - (b.role === "overlay" ? -1 : 0)).map(member => ({fileId:member.fileId,fileName:member.fileName}))}
             onPrepareOverride={apiMode && canEdit && effectiveRevision === "current" && fileRepository.prepareProjectLocalOverride ? prepareLocalOverride : undefined} /> : null}
         {contentTab === "source" && selectedConfigSet ? <WorkbenchSourceCanvas
-            workingEditor={selectedMember?.format === "dts" && !selectedMember.sharedReference && selectedMember.currentVersionId && (source || initialConfiguration.canStart) && resolvedOrganizationId
+            workingEditor={selectedMember?.format === "dts" && !selectedSourceReadOnly && selectedMember.currentVersionId && (source || initialConfiguration.canStart) && resolvedOrganizationId
               && !sourceLoading && !sourceError && sourceIdentity?.projectId === project.id
               && sourceIdentity.fileId === selectedMember.fileId && sourceIdentity.versionId === selectedMember.currentVersionId ? <WorkbenchSourceEditingPane
               scope={{ userId: currentUserId, organizationId: resolvedOrganizationId, projectId: project.id, configSetId: selectedConfigSet.id, fileId: selectedMember.fileId }}
               session={sourceEditSession} editorSessions={sourceEditorSessions} flushRef={sourceFlushRef} fileName={selectedMember.fileName} baseVersionId={selectedMember.currentVersionId}
-              configRevisionId={sourceRevisionId} revisionNotice={revisionNotice}
-              onEditInitialSource={initialConfiguration.canStart && /\.dtsi?$/i.test(selectedMember.fileName) ? () => initialConfiguration.openSource(selectedMember, source) : undefined}
+              configRevisionId={sourceRevisionId} revisionNotice={pluginWaiting ? "产品 overlay 源码版本已保存，待关联平台基线。" : revisionNotice}
+              onEditInitialSource={initialConfiguration.canStart && /\.dts(?:i|o)?$/i.test(selectedMember.fileName) ? () => initialConfiguration.openSource(selectedMember, source) : undefined}
               onManageInitialPins={initialConfiguration.canStart ? initialConfiguration.openPins : undefined}
+              onPlatformBaseline={canManagePlatform && platformFiles.some(member=>member.fileId===selectedMember.fileId) ? () => openPlatform(selectedMember.fileId) : undefined} platformBound={Boolean(platformVersionId)}
               onRetryRevisions={!revisionsLoading && revisionGate.error ? loadRevisions : undefined}
-              onInitializeRoot={hasNoListedRevisions && apiMode && canEdit && canAdmin && /\.dtsi?$/i.test(selectedMember.fileName)
+              onInitializeRoot={hasNoListedRevisions && !pluginWaiting && apiMode && canEdit && canAdmin && /\.dtsi?$/i.test(selectedMember.fileName)
                 ? () => setSetRootTarget({ member: selectedMember, initialize: true }) : undefined}
-              source={source} repository={fileRepository} canEdit={apiMode && canEdit && (canAdmin || Boolean(selectedSourceOverride)) && !selectedMember.sharedReference}
+              source={source} repository={fileRepository} canEdit={apiMode && canEdit && (canAdmin || Boolean(selectedSourceOverride)) && !selectedSourceReadOnly}
               canEditSource={apiMode && canEdit && canAdmin && !selectedSourceOverride} canDirectApply={apiMode && canEdit && canAdmin}
               localOverrideIntent={selectedSourceOverride?.input}
               changeSummary={selectedSourceOverride
@@ -2443,9 +2463,19 @@ export function ProjectConfigurationWorkbench({
       {taskDock}
 
       {initialConfiguration.dialogs}
+      {platformDialog?.scope === platformScope && canManagePlatform && selectedConfigSet && sharedDtsiClient ? <WorkbenchPlatformBaselineDialog
+        key={platformScope} projectId={project.id} configSetId={selectedConfigSet.id} configName={selectedConfigSet.name === "default" ? "默认配置" : selectedConfigSet.name} files={platformFiles}
+        selectedFileId={platformFiles.find(member=>member.fileId===platformDialog.fileId)?.fileId}
+        currentVersionId={platformVersionId} registry={platformRegistry} shared={sharedDtsiClient} addition={additionClient} initial={initialConfiguration.client}
+        onDismiss={()=>setPlatformDialog(null)}
+        canEditPins={initialConfiguration.canStart}
+        onApplied={()=>{setPlatformDialog(null);workspaceLoadSession.retryMembers();workspaceLoadSession.retryFiles();workspaceLoadSession.retrySource();
+          workspaceLoadSession.retryStructure();setSourceWorkflowReloadToken(value=>value+1);setVersionsReloadToken(value=>value+1);loadRevisions();}} /> : null}
       {setRootTarget && selectedConfigSet && setRootTarget.member.configSetId === selectedConfigSet.id ? <WorkbenchSetRootDialog projectId={project.id} configSetId={selectedConfigSet.id}
         initialize={setRootTarget.initialize}
         editingPins={initialConfiguration.pinsOpen}
+        onPlatformBaseline={canManagePlatform && platformFiles.some(member=>member.fileId===setRootTarget.member.fileId)
+          ? ()=>{openPlatform(setRootTarget.member.fileId);setSetRootTarget(null);} : undefined}
         onEditInitialSource={setRootTarget.initialize && initialConfiguration.canStart && setRootTarget.member.currentVersionId && !setRootTarget.member.sharedReference && /\.dtsi?$/i.test(setRootTarget.member.fileName)
           ? () => { initialConfiguration.openSource(setRootTarget.member); setSetRootTarget(null); } : undefined}
         onManageInitialPins={setRootTarget.initialize && initialConfiguration.canStart ? initialConfiguration.openPins : undefined}

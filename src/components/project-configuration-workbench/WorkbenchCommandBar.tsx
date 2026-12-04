@@ -36,6 +36,8 @@ export type WorkbenchCommandBarProps = {
   onExportConfigSet: () => void;
   onImportPackage?: () => void;
   onManageInitialPins?: () => void;
+  onPlatformBaseline?: () => void;
+  platformBound?: boolean;
   onSyncFile: () => void;
   syncLabel: string;
   syncBlocked: boolean;
@@ -48,7 +50,7 @@ export function WorkbenchCommandBar({
   primaryAction, project, onLeave, returnLabel, configSets, selectedConfigSet, configSetsLoading,
   configSetsError, onSelectConfigSet, canAdmin, canSyncFile, onInspectorToggle,
   onOpenInspector, candidateFileInputRef, onCandidateFileChange,
-  pendingAction, onOpenActivity, onExportConfigSet, onImportPackage, onManageInitialPins,
+  pendingAction, onOpenActivity, onExportConfigSet, onImportPackage, onManageInitialPins, onPlatformBaseline, platformBound,
   onCreateConfigSet, onSyncFile, syncLabel, syncBlocked,
   createConfigSetOpen: controlledCreateOpen, onCreateConfigSetOpenChange
 }: WorkbenchCommandBarProps) {
@@ -103,6 +105,8 @@ export function WorkbenchCommandBar({
                 onSelect={() => { schemeTriggerRef.current?.focus(); openDetails("config-set"); }}><FolderOpen aria-hidden="true" />{canAdmin ? "配置组成" : "查看文件"}</DropdownMenu.Item> : null}
               {onManageInitialPins ? <DropdownMenu.Item className="row-action-menu__item button-size-sm" disabled={pendingAction !== null}
                 onSelect={() => { schemeTriggerRef.current?.focus(); onManageInitialPins(); }}>共享 DTSI 依赖</DropdownMenu.Item> : null}
+              {onPlatformBaseline && <DropdownMenu.Item className="row-action-menu__item button-size-sm" disabled={pendingAction !== null}
+                onSelect={() => { schemeTriggerRef.current?.focus(); onPlatformBaseline(); }}>{platformBound ? "切换平台基线" : "关联平台基线"}</DropdownMenu.Item>}
               {canAdmin && selectedConfigSet ? <DropdownMenu.Item className="row-action-menu__item button-size-sm"
                 disabled={pendingAction !== null}
                 onSelect={onExportConfigSet}><Download aria-hidden="true" />{pendingAction === "export-config-set" ? "正在导出…" : "导出当前配置"}</DropdownMenu.Item> : null}

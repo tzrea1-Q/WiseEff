@@ -12,7 +12,7 @@ export function useInitialConfigurationDialogs({ api, sharedClient, organization
   repository, refreshWorkspace, onSourceSaved, onPinsSaved }: {
   api?: ApiClient; sharedClient?: ReturnType<typeof createSharedDtsiClient>; organizationId: string | null; projectId: string; userId: string;
   configSetId?: string; configName?: string; canManage: boolean; empty: boolean; search: string; repository: ParameterFileRepository;
-  refreshWorkspace: () => void; onSourceSaved: () => void; onPinsSaved: () => void;
+  refreshWorkspace: () => void; onSourceSaved: (plugin: boolean) => void; onPinsSaved: () => void;
 }) {
   const client = useMemo(() => createInitialConfigurationClient(api), [api]);
   const scope = useMemo(() => ({ api, organizationId, projectId, configSetId, userId, canManage }), [api, organizationId, projectId, configSetId, userId, canManage]);
@@ -44,10 +44,10 @@ export function useInitialConfigurationDialogs({ api, sharedClient, organization
   const dialogs = configSetId && sharedClient ? <>
     {sourceOpen ? <WorkbenchInitialSourceDialog target={source.target} client={client} projectId={projectId} configSetId={configSetId}
       covered={pinsOpen} onDirtyChange={setSourceDirty} repository={repository} onManagePins={openPins} onDismiss={() => setSource(null)}
-      onStale={refreshWorkspace} onSaved={() => { setSource(null); refreshWorkspace(); onSourceSaved(); }} /> : null}
+      onStale={refreshWorkspace} onSaved={plugin => { setSource(null); refreshWorkspace(); onSourceSaved(plugin); }} /> : null}
     {pinsOpen ? <WorkbenchInitialPinsDialog projectId={projectId} configSetId={configSetId} configName={configName === "default" ? "默认配置" : configName ?? ""}
       client={client} sharedClient={sharedClient} seed={pins.seed} backgroundSourceDirty={sourceOpen && sourceDirty}
       onDismiss={() => setPins(null)} onSaved={() => { setPins(null); onPinsSaved(); }} /> : null}
   </> : null;
-  return { canStart, openSource, openPins, pinsOpen, dialogs };
+  return { canStart, openSource, openPins, pinsOpen, dialogs, client };
 }

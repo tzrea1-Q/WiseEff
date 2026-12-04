@@ -132,10 +132,10 @@ export async function lockExactSourceRevisionsForProof(tx: Queryable, inputs: re
 /** Pre-pin read: storage metadata is always resolved server-side, never accepted from a command. */
 export async function loadExactSourceRevisionForProof(tx: Queryable, objectStore: ObjectStore, input: ExactSourceRevisionIdentity) {
   if (!objectStore?.getBounded) conflict("Exact source proof requires bounded source storage.");
-  const revisions = await tx.query<{ entryFile: string | null; includeSearchPaths: string[]; overlayOrder: string[]; status: string; manifestState: string; preprocessing: import("../dts/cppSources").DtsPreprocessingReceipt | null;
+  const revisions = await tx.query<{ entryFile: string | null; includeSearchPaths: string[]; overlayOrder: string[]; platformVersionId?: string | null; status: string; manifestState: string; preprocessing: import("../dts/cppSources").DtsPreprocessingReceipt | null;
     declaredBuildInputs: import("../contracts/dtoSchemas/dtsPreprocessing").DtsBuildInputs }>(
     `select entry_file as "entryFile",include_search_paths as "includeSearchPaths",overlay_order as "overlayOrder",
-      status,manifest_state as "manifestState",preprocessing,declared_build_inputs as "declaredBuildInputs" from dts_config_revisions
+      status,manifest_state as "manifestState",preprocessing,declared_build_inputs as "declaredBuildInputs",platform_version_id as "platformVersionId" from dts_config_revisions
      where id=$1 and organization_id=$2 and project_id=$3 and config_set_id=$4`,
     [input.configRevisionId,input.organizationId,input.projectId,input.configSetId],
   );
@@ -226,5 +226,7 @@ export async function loadExactSourceRevisionForProof(tx: Queryable, objectStore
     const { storageKey: _storageKey, sharedReference, ...metadata } = row;
     result.push({ ...metadata, ...(sharedReference ? { sharedReference } : {}), bytes: bytes!, content: content! });
   }
-  return { revision: rawRevision, members: result };
+  // Preserve the proof digest of existing revisions that predate platform composition.
+  const { platformVersionId, ...revision } = rawRevision;
+  return { revision: { ...revision, ...(platformVersionId ? { platformVersionId } : {}) }, members: result };
 }

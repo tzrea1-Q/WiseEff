@@ -534,6 +534,9 @@ export type ConfigRevisionSummary = {
   id: string;
   configSetId: string;
   revisionNumber: number;
+  platformVersionId?: string | null;
+  entryFile?: string;
+  overlayOrder?: string[];
   status: ConfigRevisionStatus;
   createdAt: string;
 };

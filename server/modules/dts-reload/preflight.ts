@@ -5,9 +5,11 @@ import { join } from "node:path";
 import { parseDts, resolveDts, type ResolvedNode } from "../dts";
 import { nativeDtcInputs } from "../parameter-files/nativeDtcInputs";
 import {
+  createDtsToolchainRunner,
   probeDtsToolchain,
   resolveDtsToolchainCommands,
-  runDtsToolchainCommand
+  runDtsToolchainCommand,
+  type PlatformDtsCompilation
 } from "../parameter-files/dtsToolchain";
 import type { DebugOverlayTarget } from "./debugOverlay";
 import { canonicalizeMixedAsDtbCells, canonicalizeReloadValue, decimalCellText } from "./valueShape";
@@ -55,13 +57,12 @@ export interface PreflightResult {
   toolVersions: { dtc: string | null; fdtoverlay: string | null };
 }
 
-export interface PreflightInput {
-  /** Full base device-tree source for the project's configuration set. */
-  baseSource: string;
+export type ReloadBaseInput = { baseSource: string; platformConfig?: never } | { platformConfig: PlatformDtsCompilation; baseSource?: never };
+export type PreflightInput = ReloadBaseInput & {
   overlaySource: string;
   targets: readonly DebugOverlayTarget[];
   timeoutMs?: number;
-}
+};
 
 const DEFAULT_TIMEOUT_MS = 20_000;
 
@@ -130,22 +131,24 @@ export async function runDebugOverlayPreflight(input: PreflightInput): Promise<P
     const overlayDtboPath = join(workDir, "debug-overlay.dtbo");
     const mergedDtbPath = join(workDir, "merged.dtb");
 
-    const files = new Map([["base.dts",{content:input.baseSource}],["debug-overlay.dts",{content:input.overlaySource}]]);
-    const base = nativeDtcInputs(files, ["base.dts"]);
-    if (base.issue) return fail("compile-base", {stage:"compile-base",code:"base-compile-failed",message:base.issue.message});
-    for (const [name,file] of base.files) await writeFile(join(workDir,name), file.content, "utf8");
-    const compileBase = await runDtsToolchainCommand(
-      commands.dtc,
-      // `-@` emits `/__symbols__` so overlays that carry phandle cells (e.g. gpio_int)
-      // can resolve `&label` fixups at `fdtoverlay` time.
-      ["-@", "-I", "dts", "-O", "dtb", "-o", baseDtbPath, baseDtsPath],
-      { cwd: workDir, timeoutMs }
-    );
-    if (compileBase.code !== 0) {
-      return fail("compile-base", {
-        stage: "compile-base",
-        code: "base-compile-failed",
-        message: toolMessage(compileBase.stderr, compileBase.stdout)
+    const files = new Map([["debug-overlay.dts", {content:input.overlaySource}]]);
+    if (input.platformConfig) {
+      const compiled = await createDtsToolchainRunner({ probeTools: async () => probe }).compileEffectiveDtb(input.platformConfig, timeoutMs);
+      if (!compiled.ok || !compiled.effectiveDtb) return fail("compile-base", {
+        stage: "compile-base", code: compiled.failureCode === "toolchain-unavailable" ? "toolchain-unavailable" : "base-compile-failed",
+        message: compiled.diagnostics.map(issue => `${issue.file}：${issue.message}`).join("\n"),
+      });
+      await writeFile(baseDtbPath, compiled.effectiveDtb);
+    } else {
+      files.set("base.dts", { content:input.baseSource });
+      const base = nativeDtcInputs(files, ["base.dts"]);
+      if (base.issue) return fail("compile-base", {stage:"compile-base",code:"base-compile-failed",message:base.issue.message});
+      for (const [name,file] of base.files) await writeFile(join(workDir,name), file.content, "utf8");
+      const compileBase = await runDtsToolchainCommand(commands.dtc, ["-@", "-I", "dts", "-O", "dtb", "-o", baseDtbPath, baseDtsPath], {
+        cwd: workDir, timeoutMs
+      });
+      if (compileBase.code !== 0) return fail("compile-base", {
+        stage: "compile-base", code: "base-compile-failed", message: toolMessage(compileBase.stderr, compileBase.stdout)
       });
     }
 

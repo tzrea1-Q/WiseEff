@@ -13,7 +13,7 @@ import { WorkbenchInitialPinPicker, type PinSelection } from "./WorkbenchInitial
 type SharedClient = ReturnType<typeof createSharedDtsiClient>;
 type InitialClient = ReturnType<typeof createInitialConfigurationClient>;
 
-function PinLabel({ pin, client }: { pin: InitialSharedPin; client: SharedClient }) {
+export function PinLabel({ pin, client }: { pin: InitialSharedPin; client: SharedClient }) {
   const [result, setResult] = useState<{ name: string; version?: number } | null>(null);
   useEffect(() => {
     let active = true;
@@ -39,6 +39,7 @@ function PinLabel({ pin, client }: { pin: InitialSharedPin; client: SharedClient
 
 type Props = {
   projectId: string; configSetId: string; configName: string; client: InitialClient; sharedClient: SharedClient; seed?: PinSelection; backgroundSourceDirty: boolean;
+  platformDraft?: {pins: InitialSharedPin[]; onUpdate: (pins: InitialSharedPin[])=>void};
   onDismiss: () => void; onSaved: () => void;
 };
 
@@ -46,7 +47,7 @@ export function WorkbenchInitialPinsDialog(props: Props) {
   return <InitialPinsDialog key={JSON.stringify([props.projectId, props.configSetId])} {...props} />;
 }
 
-function InitialPinsDialog({ projectId, configSetId, configName, client, sharedClient, seed, backgroundSourceDirty, onDismiss, onSaved }: Props) {
+function InitialPinsDialog({ projectId, configSetId, configName, client, sharedClient, seed, backgroundSourceDirty, platformDraft, onDismiss, onSaved }: Props) {
   const [base, setBase] = useState<Awaited<ReturnType<InitialClient["getPins"]>> | null>(null);
   const [pins, setPins] = useState<InitialSharedPin[]>([]);
   const [labels, setLabels] = useState<Record<string, string>>({});
@@ -67,6 +68,10 @@ function InitialPinsDialog({ projectId, configSetId, configName, client, sharedC
   const id = useId();
   useLayoutEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   useEffect(() => {
+    if (platformDraft) {
+      setBase({pins: platformDraft.pins, digest: ""}); setPins(platformDraft.pins); setLoading(false);
+      return;
+    }
     let active = true;
     void client.getPins(projectId, configSetId).then(snapshot => {
       if (!active) return;
@@ -87,7 +92,7 @@ function InitialPinsDialog({ projectId, configSetId, configName, client, sharedC
     })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [client, projectId, configSetId, request]);
+  }, [client, projectId, configSetId, request, platformDraft]);
   useLayoutEffect(() => {
     if (!restoreListFocus.current || picker || loading) return;
     restoreListFocus.current = false;
@@ -132,9 +137,10 @@ function InitialPinsDialog({ projectId, configSetId, configName, client, sharedC
   const requestReload = () => { if (hasDraft) setConfirmation("reload"); else reload(); };
   const blocked = saving || loading;
   const saveBlockedByConflict = Boolean(readError?.terminal || (saveError && saveError.recovery !== "edit"));
-  const canSave = Boolean(base && dirty && !picker && reason.trim() && !blocked && !saveBlockedByConflict);
+  const canSave = Boolean(base && dirty && !picker && (platformDraft || reason.trim()) && !blocked && !saveBlockedByConflict);
   async function save() {
     if (!base || !canSave || inFlight.current) return;
+    if (platformDraft) { platformDraft.onUpdate(pins); return; }
     inFlight.current = true;
     setSaving(true);
     setSaveError(null);
@@ -157,14 +163,14 @@ function InitialPinsDialog({ projectId, configSetId, configName, client, sharedC
   const status = loading ? "正在读取共享依赖…" : saving ? "正在保存依赖…"
     : readError?.terminal || saveError?.recovery === "close" ? "此配置已完成初始化。" : saveError?.recovery === "reload" ? "重新读取前无法保存。"
     : picker ? "请先完成或取消当前依赖选择。"
-    : dirty ? (reason.trim() ? "有未保存的依赖更改。" : "填写修改原因后即可保存。") : "没有待保存的依赖更改。";
+    : dirty ? (platformDraft || reason.trim() ? "有未保存的依赖更改。" : "填写修改原因后即可保存。") : "没有待保存的依赖更改。";
   return <>
     <ModalDialog open className="workbench-source-save-dialog workbench-source-save-dialog--save workbench-initial-pins"
       backdropClassName="param-admin-modal-backdrop" describedBy initialFocusRef={closeButton} onDismiss={saving ? undefined : close}>
       {({ titleId, descriptionId }) => <>
         <header className="workbench-source-save-dialog__header">
-          <h2 id={titleId}>初始化共享 DTSI 依赖</h2>
-          <p id={descriptionId}>{configName} · 固定首条配置修订使用的共享资源版本和挂载目录。</p>
+          <h2 id={titleId}>{platformDraft ? "平台共享包和顺序" : "初始化共享 DTSI 依赖"}</h2>
+          <p id={descriptionId}>{configName} · {platformDraft ? "选择本次发布的平台版本使用的共享包和挂载目录。" : "固定首条配置修订使用的共享资源版本和挂载目录。"}</p>
         </header>
         <div className="workbench-source-save-dialog__body workbench-initial-pins__body" aria-busy={loading}>
           {readError || saveError ? <div className="workbench-initial-pins__feedback">
@@ -181,6 +187,7 @@ function InitialPinsDialog({ projectId, configSetId, configName, client, sharedC
                   <Button ref={addButton} size="sm" variant="outline" disabled={listDisabled || pins.length >= 32}
                     onClick={() => setPicker({})}>添加依赖</Button>
                 </div>
+                <p>为平台基线选择共享包时，按优先级从低到高排列，例如 common → nanchang。</p>
                 {pins.length ? <ol ref={list} className="workbench-initial-pins__list" aria-labelledby={`${id}-selected`}>
                   {pins.map((pin, index) => <li key={pin.resourceId} data-resource-id={pin.resourceId}>
                     <div className="workbench-initial-pins__pin">
@@ -216,17 +223,17 @@ function InitialPinsDialog({ projectId, configSetId, configName, client, sharedC
                   }} />
               </div> : null}
             </div>
-            <label className="workbench-initial-pins__reason">
+            {!platformDraft && <label className="workbench-initial-pins__reason">
               修改原因
               <Textarea rows={2} maxLength={2000} required={dirty} value={reason} disabled={blocked || saveBlockedByConflict} onChange={event => setReason(event.target.value)} />
-            </label>
+            </label>}
           </> : null}
         </div>
         <footer className="workbench-source-save-dialog__footer">
           <p id={`${id}-status`} role="status">{base || loading ? status : ""}</p>
           <div className="workbench-source-save-dialog__actions">
             <Button ref={closeButton} variant="outline" disabled={saving} onClick={close}>关闭</Button>
-            <Button ref={saveButton} aria-describedby={`${id}-status`} disabled={!canSave} onClick={() => void save()}>保存依赖</Button>
+            <Button ref={saveButton} aria-describedby={`${id}-status`} disabled={!canSave} onClick={() => void save()}>{platformDraft ? "使用此顺序" : "保存依赖"}</Button>
           </div>
         </footer>
       </>}

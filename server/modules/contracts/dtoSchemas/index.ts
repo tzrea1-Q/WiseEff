@@ -28,17 +28,22 @@ import { canonicalConflictDtoSchemaCatalog } from "./canonicalConflict";
 import { canonicalBatchRollbackDtoSchemaCatalog } from "./canonicalBatchRollback";
 import { canonicalManualSyncDtoSchemaCatalog } from "./canonicalManualSync";
 import { productFeedbackCoveredRouteIds, productFeedbackDtoSchemaCatalog } from "./productFeedback";
-import { structuralReadResponseSchema, dtsSearchResponseSchema } from "./dtsStructure";
+import { structuralReadResponseSchema, dtsSearchResponseSchema, dtsConfigRevisionListSchema } from "./dtsStructure";
+export { dtsConfigRevisionSchema, dtsConfigRevisionListSchema } from "./dtsStructure";
 import { sourceRevisionCoveredRouteIds, sourceRevisionDtoSchemaCatalog } from "./sourceRevision";
 import { parameterDefinitionDeletionDtoSchemaCatalog, parameterDefinitionDeletionCoveredRouteIds } from "./parameterDefinitionDeletion";
 import { workflowPublicationDtoSchemaCatalog, workflowPublicationCoveredRouteIds } from "./workflowPublication";
 import { sharedDtsiDtoSchemaCatalog, sharedDtsiRoutes } from "./sharedDtsi";
+import { dtsPlatformSchemas, dtsPlatformRoutes } from "./dtsPlatformVersions";
+export * from "./dtsPlatformVersions";
 export * from "./sharedDtsi";
 export * from "./dtsPreprocessing";
 export { workflowPublicationAdminStateSchema, workflowPublicationStateSchema } from "./workflowPublication";
 
 export const dtoSchemaCatalog: Record<string, ZodTypeAny> = {
+  ConfigRevisionListResponse: dtsConfigRevisionListSchema,
   ...sharedDtsiDtoSchemaCatalog,
+  ...dtsPlatformSchemas,
   ...organizationDeletionDtoSchemaCatalog,
   ...accountTransferDtoSchemaCatalog,
   ...assetHandoverDtoSchemaCatalog,
@@ -67,6 +72,8 @@ export const dtoSchemaCatalog: Record<string, ZodTypeAny> = {
 export const dtoSchemaCoveredRouteIds = [
   "parameters.initialization.completeCopyPreview",
   ...sharedDtsiRoutes.map(route => route.id),
+  ...dtsPlatformRoutes.map(route => route.id),
+  "parameterTopology.listConfigRevisions",
   ...organizationDeletionRoutes.map(route => route.id),
   ...accountTransferRoutes.map(route => route.id),
   ...assetHandoverRoutes.map(route => route.id),

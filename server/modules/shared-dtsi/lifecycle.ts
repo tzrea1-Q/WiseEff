@@ -27,19 +27,24 @@ export async function assertSharedDtsiNewReferences(db: Database, auth: AuthCont
   if (retired) throw new ApiError("CONFLICT", `${retired.name}：资源已停用，不能建立新的直接或传递引用；请选择可用资源。`, { reason: "shared-resource-retired" });
 }
 
+export async function lockSharedDtsiWriter(tx:Database,auth:AuthContext,context:WriteContext) {
+  const invocation = requireWrite(auth,context);
+  if (!(await tx.query("select id from public.users where id=$1 and organization_id=$2 and is_active for no key update",[auth.user.id,auth.organization.id])).rowCount)
+    throw new ApiError("FORBIDDEN","需要当前有效的参数管理员账户。");
+  await lockSharedDtsiReferences(tx,auth);
+  const current = await getAuthContext(tx,auth.user.id), organizationId = parameterOrganizationId(auth);
+  if (!canOperateInOrganization(current,organizationId)) throw new ApiError("FORBIDDEN","当前账户不能管理此组织的共享资源。");
+  const authorized = withParameterAccess(current,await resolveOperatingContext(tx,invocation,organizationId));
+  return requireWrite(authorized,{...context,invocation:parameterInvocation(authorized)!});
+}
+
 export async function changeSharedDtsiLifecycle(db: Database, auth: AuthContext, resourceId: string, input: SharedDtsiLifecycleInput, context: WriteContext) {
-  const invocation=requireWrite(auth, context);
+  requireWrite(auth, context);
   const organizationId = parameterOrganizationId(auth);
   const auditId=`shared-dtsi-lifecycle:${createHash("sha256").update(JSON.stringify([organizationId,resourceId,auth.user.id,input.idempotencyKey])).digest("hex")}`;
   return db.transaction(async tx => {
     // Match the project writer's actor -> reference-admission lock order.
-    if(!(await tx.query("select id from public.users where id=$1 and organization_id=$2 and is_active for no key update",[auth.user.id,auth.organization.id])).rowCount)
-      throw new ApiError("FORBIDDEN","需要当前有效的参数管理员账户。");
-    const current=await getAuthContext(tx,auth.user.id);
-    if(!canOperateInOrganization(current,organizationId))throw new ApiError("FORBIDDEN","当前账户不能管理此组织的共享资源。");
-    const authorized=withParameterAccess(current,await resolveOperatingContext(tx,invocation,organizationId));
-    requireWrite(authorized,{...context,invocation:parameterInvocation(authorized)!});
-    await lockSharedDtsiReferences(tx, auth);
+    const invocation=await lockSharedDtsiWriter(tx,auth,context);
     const replay=(await tx.query<{metadata:{request:SharedDtsiLifecycleInput;result:SharedDtsiLifecycleResult}}>(`select metadata from public.audit_events
       where id=$1 and organization_id=$2 and actor_user_id=$3 and kind='shared-dtsi-lifecycle' and target_id=$4`,[auditId,organizationId,auth.user.id,resourceId])).rows[0];
     if(replay){

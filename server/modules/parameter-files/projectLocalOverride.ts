@@ -8,6 +8,7 @@ import { isStructuralPropertyKey } from "../parameter-topology/parameterSurface"
 import { parameterOrganizationId } from "../parameters/operatingScope";
 import { assertProjectSourceWritable, getProjectParameterFileById } from "./repository";
 import { loadExactSourceRevisionForProof } from "./sourceVersion";
+import { loadDtsPlatformMounts } from "../parameter-topology/platformComposition";
 import { requireCurrentSourceEditor, sourceRevisionDigest } from "./sourceRevisionService";
 import { canAdminParameters } from "../parameter-kernel/policy";
 import { findCurrentSourceBindingId, readOwnedCurrentBinding, loadOwnedProjectValueSourcePin } from "../parameter-bindings/values";
@@ -64,10 +65,11 @@ export async function prepareProjectLocalOverride(db: Database, storage: ObjectS
     const exact = await loadExactSourceRevisionForProof(tx, storage, { organizationId, projectId: input.projectId,
       configSetId: input.configSetId, configRevisionId: current.id, fileId: first.file_id, fileVersionId: first.file_version_id });
     const { revision, members } = exact;
+    const platformPackageMounts = await loadDtsPlatformMounts(tx, organizationId, revision.platformVersionId);
     if (!revision.entryFile) throw new ApiError("CONFLICT", "配置缺少真实项目入口。");
     const files = new Map(members.filter(member => member.format === "dts").map(member => [member.sourceName, { content: member.content, fileVersionId: member.fileVersionId }]));
     const resolve = () => resolveDtsConfigSetAsync({ entryFile: revision.entryFile!, includeSearchPaths: revision.includeSearchPaths,
-      defines: revision.preprocessing?.defines,
+      defines: revision.preprocessing?.defines, platformPackageMounts,
       overlayOrder: revision.overlayOrder, requireExactOrigins: true, files });
     const beforeGraph = await resolve();
     if (beforeGraph.diagnostics.some(row => row.severity === "error")) throw new ApiError("CONFLICT", "配置来源无法精确解析，请打开项目原始源码修正。", { reason: "override-origin-ambiguous" });
@@ -83,7 +85,7 @@ export async function prepareProjectLocalOverride(db: Database, storage: ObjectS
     const originMember = members.find(member => member.sourceName === origin?.fileName);
     if (!nodeOperation && (!property || property.deleted || !originMember)) throw new ApiError("CONFLICT", "所选属性没有可覆盖的生效声明。");
     const removeOverride = input.action === "remove-override" || input.action === "remove-status-override";
-    const privateOrigin = originMember && !originMember.sharedReference;
+    const privateOrigin = originMember && !originMember.sharedReference && !(revision.platformVersionId && originMember.role === "base");
     const target = removeOverride ? originMember
       : input.targetFileId ? members.find(member => member.fileId === input.targetFileId)
       : privateOrigin && input.action !== "delete-node" ? originMember

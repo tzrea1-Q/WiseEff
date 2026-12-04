@@ -10,6 +10,7 @@ import { asAuditTx, writeTrustedAuditEventInTx } from "../audit/auditedWrite";
 import { createCatalogKernel, PropertyKey, type CatalogSnapshot } from "../catalog-kernel/interface";
 import { loadOrganizationCatalogSnapshot } from "../parameter-modules/recognitionSettings";
 import { resolveDtsConfigSetAsync } from "../dts";
+import { loadDtsPlatformMounts } from "../parameter-topology/platformComposition";
 import type { ObjectStore } from "../logs/objectStore";
 import { loadPublishedCatalog, rawTextToPayload, resolveObservedSubject, parseCompatibles, nearestAncestorCompatibles,
   lockSourceCatalogGovernance, loadActiveOrganizationSourceRegistrations } from "../parameter-bindings/catalogProjectValueSync";
@@ -62,7 +63,7 @@ export type SourceRevisionProof = {
   fileId: string; configSetId: string; baseVersionId: string; baseConfigRevisionId: string;
   baseDigest: string; proposedDigest: string; members: SourceRevisionMember[];
   cohort: SourceRevisionCohort[]; continuity: ReviewedSourceContinuity;
-  entryFile: string; includeSearchPaths: string[]; overlayOrder: string[];
+  entryFile: string; includeSearchPaths: string[]; overlayOrder: string[]; platformVersionId?: string;
   preprocessing?: import("../dts/cppSources").DtsPreprocessingReceipt;
   declaredBuildInputs?: import("../contracts/dtoSchemas/dtsPreprocessing").DtsBuildInputs;
   catalogRelease: { id: string; digest: string } | null;
@@ -197,9 +198,9 @@ export async function inspectSourceRevision(tx: Database, storage: ObjectStore, 
       [context.configSetId, parameterOrganizationId(auth), input.projectId]);
   }
   if (snapshot) snapshot = await loadOrganizationCatalogSnapshot(tx, parameterOrganizationId(auth), snapshot);
-  const revision = (await tx.query<{ id: string; entry_file: string; include_search_paths: string[]; overlay_order: string[];
+  const revision = (await tx.query<{ id: string; entry_file: string; include_search_paths: string[]; overlay_order: string[]; platform_version_id: string | null;
     preprocessing: import("../dts/cppSources").DtsPreprocessingReceipt | null; declared_build_inputs: import("../contracts/dtoSchemas/dtsPreprocessing").DtsBuildInputs }>(
-    `select id,entry_file,include_search_paths,overlay_order,preprocessing,declared_build_inputs from public.dts_config_revisions
+    `select id,entry_file,include_search_paths,overlay_order,preprocessing,declared_build_inputs,platform_version_id from public.dts_config_revisions
      where config_set_id=$1 and organization_id=$2 and project_id=$3
        and status in ('resolved','validated','compiled','pending_approval') order by revision_number desc limit 1`,
     [context.configSetId, parameterOrganizationId(auth), input.projectId])).rows[0];
@@ -248,9 +249,10 @@ export async function inspectSourceRevision(tx: Database, storage: ObjectStore, 
       || generated.binding?.definitionId !== context.localOverride.definitionId || generated.binding?.sourcePinId !== context.localOverride.sourcePinId) conflict("The local override differs from its exact authorized property patch.");
   }
   const changed = rows.find((row) => row.fileId === candidate.fileId)!;
+  const platformPackageMounts = await loadDtsPlatformMounts(tx, parameterOrganizationId(auth), revision.platform_version_id);
   files.set(changed.sourceName, { content: after, fileVersionId: candidate.id });
   const resolved = await resolveDtsConfigSetAsync({ entryFile: revision.entry_file, includeSearchPaths: revision.include_search_paths,
-    defines: revision.preprocessing?.defines,
+    platformPackageMounts, defines: revision.preprocessing?.defines,
     overlayOrder: revision.overlay_order, requireExactOrigins: true, files });
   const diagnostics: SourceRevisionDiagnostic[] = resolved.diagnostics.map((row) => ({
     severity: row.severity, code: row.code, message: row.message, file: row.fileName
@@ -303,7 +305,7 @@ export async function inspectSourceRevision(tx: Database, storage: ObjectStore, 
     }
   }
   const toolchain = await (options.toolchain ?? createDtsToolchainRunner()).validate({
-    defines: revision.preprocessing?.defines,
+    platformPackageMounts, preparedSources: resolved.preprocessing, defines: revision.preprocessing?.defines,
     entryFile: revision.entry_file, includeSearchPaths: revision.include_search_paths,
     overlayOrder: revision.overlay_order, files,
     formerRootOverlayFiles: await loadFormerRootOverlayFiles(tx, context.configSetId, rows, revision.overlay_order)
@@ -457,6 +459,7 @@ export async function inspectSourceRevision(tx: Database, storage: ObjectStore, 
     candidateId: candidate.id, fileId: candidate.fileId, configSetId: context.configSetId, baseVersionId: context.baseVersionId,
     baseConfigRevisionId: revision.id, baseDigest: sourceRevisionDigest(Buffer.from(before)), proposedDigest: sourceRevisionDigest(bytes),
     entryFile: revision.entry_file, includeSearchPaths: revision.include_search_paths, overlayOrder: revision.overlay_order,
+    ...(revision.platform_version_id ? { platformVersionId: revision.platform_version_id } : {}),
     ...(resolved.preprocessing ? { preprocessing: resolved.preprocessing.receipt } : {}),
     declaredBuildInputs: revision.declared_build_inputs,
     members, cohort, excludedBindings, resumptions, continuity, catalogRelease: snapshot ? { id: snapshot.release.id, digest: snapshot.release.digest } : null,

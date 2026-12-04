@@ -16,7 +16,7 @@ import {
 } from "../../shared/database/client";
 import { ApiError } from "../../shared/http/errors";
 import { reloadCompletionDatabase, requireCurrentReloadLifecycle } from "./lifecycle";
-import { buildReloadBaseSource } from "./baseSource";
+import { loadReloadBaseInput } from "./baseSource";
 import { classifyReloadCandidate, normalizeReloadCandidates } from "./candidates";
 import {
   payloadToBindingView
@@ -46,7 +46,7 @@ import {
   requireDtsReloadView,
   type DtsReloadInvocationContext
 } from "./policy";
-import { runDebugOverlayPreflight } from "./preflight";
+import { runDebugOverlayPreflight, type ReloadBaseInput } from "./preflight";
 import {
   clearReloadRunStorageKeys,
   getReloadCandidateRow,
@@ -55,7 +55,6 @@ import {
   insertReloadRunTarget,
   listExpiredReloadArtifactRuns,
   listLastReloadByBindingIds,
-  listProjectDtsMemberSources,
   listReloadCandidateRows,
   listReloadRunRows,
   listReloadRunTargets,
@@ -720,62 +719,6 @@ function isReloadArtifactRetentionExpired(createdAt: string, completedAt: string
   return Date.now() - anchorMs > retentionMs;
 }
 
-async function loadBaseSource(
-  db: Queryable,
-  objectStore: ObjectStore,
-  auth: AuthContext,
-  projectId: string,
-  configRevisionIds: string[]
-): Promise<{ baseSource: string }> {
-  const members = await listProjectDtsMemberSources(db, {
-    organizationId: auth.organization.id,
-    projectId,
-    configRevisionIds
-  });
-
-  if (members.length === 0) {
-    throw new ApiError(
-      "CONFLICT",
-      "The project has no DTS configuration-set members to build a base device tree from.",
-      { code: "reload-base-missing", projectId }
-    );
-  }
-  if (new Set(members.map((member) => member.file_id)).size !== members.length) {
-    throw new ApiError("CONFLICT", "Reload targets reference incompatible versions of the same source file.", {
-      code: "reload-base-source-version-conflict", projectId
-    });
-  }
-
-  const sources = [];
-  for (const member of members) {
-    let bytes: Buffer;
-    try {
-      bytes = await objectStore.get(member.storage_key);
-    } catch (error) {
-      // A storage read failure is not a "missing config set" — surface it distinctly so the
-      // blocked run does not mislead operators into thinking the project has no DTS members.
-      throw new ApiError(
-        "CONFLICT",
-        `Failed to read DTS configuration-set member "${member.file_name}" from storage.`,
-        {
-          code: "reload-base-read-failed",
-          projectId,
-          fileName: member.file_name,
-          cause: error instanceof Error ? error.message : String(error)
-        }
-      );
-    }
-    sources.push({
-      fileName: member.file_name,
-      role: member.role,
-      sortOrder: Number(member.sort_order),
-      content: bytes.toString("utf8")
-    });
-  }
-
-  return { baseSource: buildReloadBaseSource(sources) };
-}
-
 /**
  * Edge mapping from pure authoring issues (ReloadValueShape module) onto the HTTP error
  * contract. Message wording and `details` fields are part of the API behavior — keep
@@ -1084,12 +1027,12 @@ export async function startReloadRun(
     trustedContext
   );
 
-  let baseSource: string;
+  let base: ReloadBaseInput;
   try {
-    ({ baseSource } = await loadBaseSource(db, objectStore, auth, input.projectId, configRevisionIds));
+    base = await loadReloadBaseInput(db, objectStore, auth.organization.id, input.projectId, configRevisionIds);
   } catch (error) {
     const failureCode =
-      error instanceof ApiError ? String(error.details?.code ?? "reload-base-missing") : "reload-base-missing";
+      error instanceof ApiError ? String(error.details?.code ?? error.details?.reason ?? "reload-base-missing") : "reload-base-missing";
     const message = error instanceof Error ? error.message : "Failed to build base device tree.";
     await assertLibraryUntouched(db, input.projectId, auth.organization.id, beforeFingerprint);
     const persisted = await persistRunOutcome(db, objectStore, auth, {
@@ -1127,7 +1070,7 @@ export async function startReloadRun(
   }
 
   const preflight = await runDebugOverlayPreflight({
-    baseSource,
+    ...base,
     overlaySource,
     targets: overlayTargets
   });
