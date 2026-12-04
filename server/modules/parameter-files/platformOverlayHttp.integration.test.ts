@@ -205,8 +205,9 @@ describe("platform baselines and product overlays through the project workbench"
     const candidates = `/api/v1/projects/${projectId}/parameter-file-candidates`;
     const topology = await call<{item:TopologyTree}>(`/api/v2/projects/${projectId}/config-sets/${set.id}/revisions/${applied.body.item.configRevisionId}/topology`);
     expect(topology.status, topology.bodyText).toBe(200);
-    if (topology.body.item.view !== "effective") throw new Error("Expected the applied effective topology");
-    const node = topology.body.item.nodes.find(row => row.locator === "/soc/system-parameters");
+    const tree: TopologyTree = topology.body.item;
+    if (tree.view !== "effective") throw new Error("Expected the applied effective topology");
+    const node = tree.nodes.find(row => row.locator === "/soc/system-parameters");
     const occurrence = node?.effects.filter(row => row.propertyName === "iin_max").at(-1);
     expect(occurrence).toBeDefined();
     const prepared = await call<{item:{fileId:string; before:string; after:string; afterValue:string}}>(`${base}/local-override/prepare`, "POST", {
