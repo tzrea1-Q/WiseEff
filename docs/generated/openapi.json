@@ -909,6 +909,129 @@
         }
       }
     },
+    "/api/v2/dts-platform-versions": {
+      "get": {
+        "operationId": "dtsPlatform.list",
+        "summary": "List immutable organization DTS platform versions",
+        "tags": [
+          "parameter-files"
+        ],
+        "parameters": [
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000,
+              "default": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DtsPlatformVersionList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "500": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      },
+      "post": {
+        "operationId": "dtsPlatform.create",
+        "summary": "Create an immutable DTS platform version",
+        "tags": [
+          "parameter-files"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DtsPlatformVersionInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DtsPlatformVersionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "500": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      }
+    },
+    "/api/v2/dts-platform-versions/{versionId}": {
+      "get": {
+        "operationId": "dtsPlatform.get",
+        "summary": "Read an immutable platform configuration and ordered shared pins",
+        "tags": [
+          "parameter-files"
+        ],
+        "parameters": [
+          {
+            "name": "versionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DtsPlatformVersionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "500": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      }
+    },
     "/api/v1/platform/organization-deletions": {
       "get": {
         "operationId": "organizationErasures.list",
@@ -34118,6 +34241,230 @@
         "additionalProperties": false,
         "x-wiseeff-schema": "SharedDtsiNewVersionDraftRequest"
       },
+      "DtsPlatformVersionList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "number"
+                },
+                "pins": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "resourceId": {
+                        "type": "string"
+                      },
+                      "versionId": {
+                        "type": "string"
+                      },
+                      "mountPath": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "resourceId",
+                      "versionId",
+                      "mountPath"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "buildInputs": {
+                  "type": "object",
+                  "properties": {
+                    "includeSearchPaths": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "defines": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "createdAt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "version",
+                "pins",
+                "buildInputs",
+                "createdAt"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "additionalProperties": false,
+        "x-wiseeff-schema": "DtsPlatformVersionList"
+      },
+      "DtsPlatformVersionInput": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "configSource": {
+            "type": "string"
+          },
+          "pins": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "resourceId": {
+                  "type": "string"
+                },
+                "versionId": {
+                  "type": "string"
+                },
+                "mountPath": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "resourceId",
+                "versionId",
+                "mountPath"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "buildInputs": {
+            "type": "object",
+            "properties": {
+              "includeSearchPaths": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "defines": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "name",
+          "configSource",
+          "pins"
+        ],
+        "additionalProperties": false,
+        "x-wiseeff-schema": "DtsPlatformVersionInput"
+      },
+      "DtsPlatformVersionResponse": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "version": {
+                "type": "number"
+              },
+              "pins": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "resourceId": {
+                      "type": "string"
+                    },
+                    "versionId": {
+                      "type": "string"
+                    },
+                    "mountPath": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "resourceId",
+                    "versionId",
+                    "mountPath"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "buildInputs": {
+                "type": "object",
+                "properties": {
+                  "includeSearchPaths": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "defines": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "additionalProperties": false
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "configSource": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "version",
+              "pins",
+              "buildInputs",
+              "createdAt",
+              "configSource"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "additionalProperties": false,
+        "x-wiseeff-schema": "DtsPlatformVersionResponse"
+      },
       "OrganizationErasureListResponse": {
         "type": "object",
         "properties": {
@@ -44198,6 +44545,185 @@
       },
       "ConfigRevisionListResponse": {
         "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "organizationId": {
+                  "type": "string"
+                },
+                "projectId": {
+                  "type": "string"
+                },
+                "configSetId": {
+                  "type": "string"
+                },
+                "revisionNumber": {
+                  "type": "number"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "draft",
+                    "resolving",
+                    "needs_mapping",
+                    "invalid",
+                    "resolved",
+                    "validated",
+                    "validation_failed",
+                    "compiled",
+                    "pending_approval"
+                  ]
+                },
+                "platformVersionId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "entryFile": {
+                  "type": "string"
+                },
+                "includeSearchPaths": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "overlayOrder": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "preprocessing": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "schemaVersion": {
+                      "type": "string",
+                      "enum": [
+                        "dts-cpp/v1"
+                      ]
+                    },
+                    "image": {
+                      "type": "string"
+                    },
+                    "platform": {
+                      "type": "string",
+                      "enum": [
+                        "linux/amd64"
+                      ]
+                    },
+                    "compilerVersion": {
+                      "type": "string",
+                      "enum": [
+                        "14.2.0"
+                      ]
+                    },
+                    "language": {
+                      "type": "string",
+                      "enum": [
+                        "c17"
+                      ]
+                    },
+                    "encoding": {
+                      "type": "string",
+                      "enum": [
+                        "UTF-8"
+                      ]
+                    },
+                    "locale": {
+                      "type": "string",
+                      "enum": [
+                        "C"
+                      ]
+                    },
+                    "defines": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "inputDigest": {
+                      "type": "string"
+                    },
+                    "outputDigest": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "schemaVersion",
+                    "image",
+                    "platform",
+                    "compilerVersion",
+                    "language",
+                    "encoding",
+                    "locale",
+                    "inputDigest",
+                    "outputDigest"
+                  ],
+                  "additionalProperties": false
+                },
+                "declaredBuildInputs": {
+                  "type": "object",
+                  "properties": {
+                    "includeSearchPaths": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "defines": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "manifestState": {
+                  "type": "string",
+                  "enum": [
+                    "complete",
+                    "needs_review"
+                  ]
+                },
+                "createdByUserId": {
+                  "type": "string"
+                },
+                "createdAt": {
+                  "type": "string"
+                },
+                "resolvedAt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "organizationId",
+                "projectId",
+                "configSetId",
+                "revisionNumber",
+                "status",
+                "createdAt"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false,
         "x-wiseeff-schema": "ConfigRevisionListResponse"
       },
       "ParameterTopologyResponse": {
@@ -86212,6 +86738,9 @@
       "CanonicalMemberAdditionPreviewRequest": {
         "type": "object",
         "properties": {
+          "platformBaselineVersionId": {
+            "type": "string"
+          },
           "candidateId": {
             "type": "string"
           },
@@ -86605,6 +87134,49 @@
                   "sources",
                   "effective",
                   "build"
+                ],
+                "additionalProperties": false
+              },
+              "platformBaseline": {
+                "type": "object",
+                "properties": {
+                  "versionId": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "number"
+                  },
+                  "previousVersionId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "configFileId": {
+                    "type": "string"
+                  },
+                  "configFileVersionId": {
+                    "type": "string"
+                  },
+                  "overlayFileId": {
+                    "type": "string"
+                  },
+                  "overlayFileVersionId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "versionId",
+                  "name",
+                  "version",
+                  "previousVersionId",
+                  "configFileId",
+                  "configFileVersionId",
+                  "overlayFileId",
+                  "overlayFileVersionId"
                 ],
                 "additionalProperties": false
               },
@@ -87160,6 +87732,9 @@
       "CanonicalMemberAdditionApplyRequest": {
         "type": "object",
         "properties": {
+          "platformBaselineVersionId": {
+            "type": "string"
+          },
           "candidateId": {
             "type": "string"
           },

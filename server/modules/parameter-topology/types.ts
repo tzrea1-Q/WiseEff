@@ -34,6 +34,7 @@ export type ConfigRevisionManifestMember = {
  * Isolated DTS members without entry/overlays/includes must not call ingest.
  */
 export type ConfigRevisionManifest = {
+  platformVersionId?: string | null;
   preprocessing?: import("../dts/cppSources").DtsPreprocessingReceipt;
   defines?: Record<string, string>;
   declaredBuildInputs?: import("../contracts/dtoSchemas/dtsPreprocessing").DtsBuildInputs;
@@ -47,6 +48,7 @@ export type ConfigRevisionManifest = {
 };
 
 export type DtsConfigRevisionDto = {
+  platformVersionId?: string | null;
   id: string;
   organizationId: string;
   projectId: string;

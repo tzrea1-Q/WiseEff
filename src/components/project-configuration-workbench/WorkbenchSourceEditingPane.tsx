@@ -32,6 +32,8 @@ type Props = {
   onInitializeRoot?: () => void;
   onEditInitialSource?: () => void;
   onManageInitialPins?: () => void;
+  onPlatformBaseline?: () => void;
+  platformBound?: boolean;
   source: string;
   changeSummary?: string;
   session: SourceEditSession;
@@ -58,7 +60,7 @@ type Attempt = { saved: SourceEditSaveSnapshot; mutationId: string; candidate?: 
   submission?: SubmitParameterFileSourceReviewInput; directApplication?: ApplyParameterFileSourceInput };
 
 export function WorkbenchSourceEditingPane({ scope: inputScope, fileName, baseVersionId, configRevisionId, revisionNotice,
-  onRetryRevisions, onInitializeRoot, onEditInitialSource, onManageInitialPins, source, changeSummary,
+  onRetryRevisions, onInitializeRoot, onEditInitialSource, onManageInitialPins, onPlatformBaseline, platformBound, source, changeSummary,
   session, editorSessions, repository, canEdit, canEditSource = canEdit, canDirectApply = canEdit, localOverrideIntent, visible, legacyDraftsDirty, onOpenLegacyDrafts, onDirtyChange,
   onRefresh, focusSpan, focusLine, findQuery, findNextToken, onVisibleLineChange, flushRef }: Props) {
   const scope = useMemo(() => ({ userId: inputScope.userId, organizationId: inputScope.organizationId, projectId: inputScope.projectId,
@@ -317,6 +319,7 @@ export function WorkbenchSourceEditingPane({ scope: inputScope, fileName, baseVe
           setEditingKeys((current) => { const next = new Set(current); if (value === "edit") next.add(key); else next.delete(key); return next; }); }} />
       <span role="status">{!ready ? preparationStatus : requestId ? "已提交审核 · 工作配置尚未更新" : dirty ? "未保存修改" : "当前工作配置"}</span>
       {onManageInitialPins ? <Button variant="outline" size="sm" onClick={onManageInitialPins}>共享 DTSI 依赖</Button> : null}
+      {onPlatformBaseline && <Button variant="outline" size="sm" onClick={onPlatformBaseline}>{platformBound ? "切换平台基线" : "关联平台基线"}</Button>}
       {onInitializeRoot ? <Button variant="outline" size="sm" onClick={onInitializeRoot}>以此文件建立首条修订</Button> : null}
       {onRetryRevisions ? <Button variant="outline" size="sm" onClick={onRetryRevisions}>重试加载配置修订</Button> : null}
       <div className="workbench-source-editing__actions">

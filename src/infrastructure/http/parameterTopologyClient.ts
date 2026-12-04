@@ -319,6 +319,9 @@ function configRevisionFromDto(
     id: dto.id,
     configSetId: dto.configSetId,
     revisionNumber: dto.revisionNumber,
+    ...(dto.platformVersionId ? {platformVersionId:dto.platformVersionId} : {}),
+    ...(dto.entryFile ? {entryFile:dto.entryFile} : {}),
+    ...(dto.overlayOrder ? {overlayOrder:dto.overlayOrder} : {}),
     status: dto.status,
     createdAt: dto.createdAt,
   };

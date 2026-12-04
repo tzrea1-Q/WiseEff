@@ -30,6 +30,7 @@ export type WorkbenchNavigationSnapshot = {
 };
 
 export type WorkbenchNavigationResolveContext = {
+  productOverlayName?: string;
   search: string;
   projectId: string;
   configSets: DtsConfigSet[];
@@ -299,6 +300,7 @@ export function createWorkbenchNavigationSession(): WorkbenchNavigationSession {
         }
       }
       return (
+        ctx.selectedMembers.find((item) => item.fileName === ctx.productOverlayName && !item.sharedReference) ??
         ctx.selectedMembers.find((item) => item.format === "dts" && item.currentVersionId) ??
         ctx.selectedMembers.find((item) => item.currentVersionId) ??
         ctx.selectedMembers[0] ??

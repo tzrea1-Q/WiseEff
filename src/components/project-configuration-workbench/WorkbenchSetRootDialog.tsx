@@ -8,9 +8,10 @@ import { WiseEffApiError } from "@/infrastructure/http/apiClient";
 import { presentError } from "@/infrastructure/http/presentError";
 import { createGovernanceIdempotencyKey } from "@/features/parameter-catalog-governance/governanceState";
 
-export function WorkbenchSetRootDialog({ projectId, configSetId, fileId, fileName, initialize = false, editingPins = false, onDismiss, onApplied, onEditInitialSource, onManageInitialPins, client: supplied }: {
+export function WorkbenchSetRootDialog({ projectId, configSetId, fileId, fileName, initialize = false, editingPins = false, onDismiss, onApplied, onEditInitialSource, onManageInitialPins, onPlatformBaseline, client: supplied }: {
   projectId: string; configSetId: string; fileId: string; fileName: string;
   initialize?: boolean; editingPins?: boolean; onEditInitialSource?: () => void; onManageInitialPins?: () => void;
+  onPlatformBaseline?: () => void;
   onDismiss: () => void; onApplied: () => void; client?: ReturnType<typeof createCanonicalMemberAdditionClient>;
 }) {
   const client = useMemo(() => supplied ?? createCanonicalMemberAdditionClient(), [supplied]);
@@ -79,6 +80,7 @@ export function WorkbenchSetRootDialog({ projectId, configSetId, fileId, fileNam
           }}>共享 DTSI 依赖</Button> : null}
         </div> : null}
         {diagnostics.length ? <ul className="workbench-root-diagnostics" aria-label="来源校验诊断">{diagnostics.map((message, index) => <li key={index}>{message}</li>)}</ul> : null}
+        {onPlatformBaseline && <Button variant="outline" disabled={busy || Boolean(mutation.current)} onClick={onPlatformBaseline}>选择平台基线</Button>}
       </div>
       <footer className="review-dialog__footer"><Button ref={cancel} variant="outline" disabled={busy} onClick={onDismiss}>取消</Button>
         <Button disabled={busy || loading || !preview || !reason.trim()} onClick={() => void apply()}>{busy ? "正在提交…" : mutation.current ? "重试同一操作" : initialize ? "确认建立首条修订" : "确认设为根文件"}</Button></footer>

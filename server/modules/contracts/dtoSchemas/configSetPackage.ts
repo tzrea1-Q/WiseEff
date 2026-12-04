@@ -7,8 +7,7 @@ export const configSetPackageLimits = { maxFiles: 128, maxFileBytes: 2_097_152, 
 const path = z.string().min(1).max(240).refine(value => value === value.trim() && !/[:\\\u0000-\u001f\u007f]/u.test(value)
   && value.split("/").every(part => part && part !== "." && part !== ".."), "文件路径必须是完整的相对路径。");
 const sharedMember = z.object({ resourceId: z.string(), versionId: z.string(), memberId: z.string() });
-export const configSetSourcePackageSchema = z.object({
-  schemaVersion: z.literal("wiseeff-config-set/v1"),
+const configSetSourceFiles = z.object({
   entryFile: path.nullable(), includeSearchPaths: z.array(dtsBuildInputsSchema.shape.includeSearchPaths.removeDefault().element).max(128), overlayOrder: z.array(path).max(128),
   formerRootOverlayFiles: z.array(path).max(128).default([]),
   declaredBuildInputs: dtsBuildInputsSchema,
@@ -21,6 +20,11 @@ export const configSetSourcePackageSchema = z.object({
   jsonSources: z.array(z.object({ sourceName: path, configurationSchemaId: z.string().min(1).max(240), rootPointer: z.string().max(2000),
     mappings: z.array(z.object({ definitionId: z.string().min(1).max(240), pointer: z.string().max(2000) })).min(1).max(1000) })).max(128)
 });
+export const configSetSourcePackageSchema = z.discriminatedUnion("schemaVersion", [
+  configSetSourceFiles.extend({ schemaVersion: z.literal("wiseeff-config-set/v1"), platformVersionId: z.never().optional() }),
+  configSetSourceFiles.extend({ schemaVersion: z.literal("wiseeff-config-set/v2"), platformVersionId: z.string().uuid(),
+    platformPins: z.array(sharedDtsiDependencySchema).max(32) })
+]);
 export type ConfigSetSourcePackage = z.infer<typeof configSetSourcePackageSchema>;
 const importFields = {
   name: z.string().trim().min(1).max(120), ownership: z.enum(["reuse", "private"]),

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import JSZip from "jszip";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createRouter } from "../../shared/http/router";
 import { createHttpServer } from "../../shared/http/server";
 import { requestJson } from "../../test/testClient";
@@ -28,6 +28,24 @@ describe("complete source package public import boundary", () => {
     });
     expect(result.status).toBe(500);
     expect(result.bodyText).toContain("storage");
+  });
+
+  it("routes platform source packages to the pinned overlay workflow instead of creating legacy project files", async () => {
+    const platformVersionId = randomUUID();
+    const files = new Map([["config.dts", "/dts-v1/; / {};"], ["boards/product.dtso", "/dts-v1/; /plugin/; &{/} { enabled; };"]]);
+    const members = [...files].map(([sourceName, source], sortOrder) => ({ sourceName, format:"dts", role:sortOrder ? "overlay" : "base",
+      sortOrder, checksum:`sha256:${createHash("sha256").update(source).digest("hex")}` }));
+    const buildInputs = {includeSearchPaths:[], defines:{}};
+    const sourcePackage = {schemaVersion:"wiseeff-config-set/v2", platformVersionId, platformPins:[], entryFile:"config.dts", overlayOrder:["boards/product.dtso"],
+      includeSearchPaths:[], declaredBuildInputs:buildInputs, resolvedBuildInputs:buildInputs, members, sharedClosure:[], jsonSources:[]};
+    const zip = new JSZip();
+    for (const [name, content] of files) zip.file(name, content, {createFolders:false});
+    const archive = async () => ({name:"platform.zip", contentBase64:await zip.generateAsync({type:"base64"})});
+    zip.file(configSetPackageManifestName, JSON.stringify({sourcePackage}));
+    await expect(readConfigSetPackage(await archive())).rejects.toMatchObject({code:"CONFLICT",
+      details:{reason:"platform-package-rebind", platformVersionId, overlayFile:"boards/product.dtso"}});
+    zip.file(configSetPackageManifestName, JSON.stringify({sourcePackage:{...sourcePackage, schemaVersion:"wiseeff-config-set/v1"}}));
+    await expect(readConfigSetPackage(await archive())).rejects.toMatchObject({code:"VALIDATION_FAILED"});
   });
 
   it("retains exact BOM/CRLF comments and directories while ignoring archived project and approval identities", async () => {

@@ -286,7 +286,8 @@ export async function assertLegacySourceMutationAllowed(db: Queryable, fileId: s
   if (JSON.stringify(before.rows) !== JSON.stringify(locked.rows)) throw new ApiError("CONFLICT", "Source membership changed during mutation.");
   const canonical = await db.query(
     `select 1 from parameter_catalog.project_parameter_source_occurrences where file_id=any($1::text[]) or config_set_id=any($2::text[])
-     union all select 1 from public.project_shared_dtsi_references where config_set_id=any($2::text[]) limit 1`,
+     union all select 1 from public.project_shared_dtsi_references where config_set_id=any($2::text[])
+     union all select 1 from public.dts_config_revisions where config_set_id=any($2::text[]) and platform_version_id is not null limit 1`,
     [fileIds,setIds],
   );
   if (canonical.rows.length) throw new ApiError("CONFLICT", "Canonical source changes require a prepared and approved source transaction.", {
@@ -296,9 +297,16 @@ export async function assertLegacySourceMutationAllowed(db: Queryable, fileId: s
 
 /** Shared snapshot bytes and identity can only be derived by an explicit reference operation. */
 export async function assertProjectSourceWritable(db: Queryable, fileId: string): Promise<void> {
-  if ((await db.query(`select 1 where not public.shared_dtsi_private_source_is_restored($1) and (
+  const result = await db.query<{ platform: boolean }>(`select true as platform where exists (
+    select 1 from public.dts_config_revision_members m join public.dts_config_revisions r on r.id=m.config_revision_id
+    where m.file_id=$1 and r.platform_version_id is not null and m.role='base' and m.source_name=r.entry_file)
+    union all select false where not public.shared_dtsi_private_source_is_restored($1) and (
     exists(select 1 from public.project_shared_dtsi_snapshots where file_id=$1)
-    or exists(select 1 from public.dts_config_revision_members where file_id=$1 and shared_reference is not null))`, [fileId])).rows.length) {
+    or exists(select 1 from public.dts_config_revision_members where file_id=$1 and shared_reference is not null))`, [fileId]);
+  if (result.rows.some(row => row.platform)) {
+    throw new ApiError("CONFLICT", "config.dts 属于固定平台基线。请编辑项目 overlay，或发布并切换平台版本。", { reason: "platform-config-readonly" });
+  }
+  if (result.rows.length) {
     throw new ApiError("CONFLICT", "共享引用源码只读，请修改项目覆盖或变更固定引用版本。", { reason: "shared-reference-readonly" });
   }
 }

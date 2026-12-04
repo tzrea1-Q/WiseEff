@@ -31,6 +31,14 @@ function makeObjectStore(contents: Record<string, string>): ObjectStore {
 }
 
 describe("loadConfigSetSnapshot", () => {
+  it("refuses a stale platform inventory instead of treating the mounted sources as legacy overlays", async () => {
+    const db = makeDb([memberRow()]);
+    db.query.mockResolvedValueOnce({rows: [memberRow()], rowCount: 1})
+      .mockResolvedValueOnce({rows: [{platform_version_id: "pinned-platform", exact: false}], rowCount: 1});
+    await expect(loadConfigSetSnapshot(db as never, makeObjectStore({"key-base": "/dts-v1/;"}), "cs-1"))
+      .rejects.toMatchObject({details: {reason: "platform-source-stale"}});
+  });
+
   it("identifies only historical roots that are explicitly present in the overlay manifest", async () => {
     const db = makeDb([{ file_id: "old-root" }, { file_id: "current-root" }]);
     expect(await loadFormerRootOverlayFiles(db as never, "cs-1", [

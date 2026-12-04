@@ -1,6 +1,43 @@
-import { describe, expect, it } from "vitest";
+import { createHash, randomUUID } from "node:crypto";
+import { describe, expect, it, vi } from "vitest";
+import type { Queryable } from "../../shared/database/client";
+import type { ObjectStore } from "../logs/objectStore";
 
-import { buildReloadBaseSource } from "./baseSource";
+import { buildReloadBaseSource, loadReloadBaseInput } from "./baseSource";
+
+describe("loadReloadBaseInput", () => {
+  const platform = {file_id:"base", file_version_id:"base-v1", platform_version_id:"platform-v1", platform_config_set_id:"set"};
+
+  it("blocks targets from multiple revisions before reading any platform source", async () => {
+    const query = vi.fn().mockResolvedValue({ rows: [platform] });
+    await expect(loadReloadBaseInput({query} as Queryable, {} as ObjectStore, "org", "project", ["rev", "legacy"]))
+      .rejects.toMatchObject({ details: { code: "reload-base-revision-conflict" } });
+    expect(query).toHaveBeenCalledTimes(1);
+  });
+
+  it("loads the immutable revision bytes, overlay order and same-organization platform pins", async () => {
+    const names = ["entry.dts", "product.dts"];
+    const content = ["/dts-v1/; / { bus: i2c {}; };", "/dts-v1/; /plugin/; &bus { value = <1>; };"];
+    const revision = {platformVersionId:"platform-v1",entryFile:names[0],overlayOrder:[names[1]],includeSearchPaths:["headers"],
+      status:"resolved",manifestState:"complete",preprocessing:null,declaredBuildInputs:{includeSearchPaths:[],defines:{}}};
+    const rows = names.map((sourceName,i) => ({
+      id:`member-${i}`, configRevisionId:"rev", fileId:i ? "overlay" : "base", fileVersionId:i ? "overlay-v1" : "base-v1",
+      sourceName,role:i ? "overlay" : "base",sortOrder:i,organizationId:"org",projectId:"project",configSetId:"set",
+      format:"dts",checksum:createHash("sha256").update(content[i]!).digest("hex"),sizeBytes:Buffer.byteLength(content[i]!),
+      storageKey:sourceName,versionNumber:1,fileCount:2,totalBytes:Buffer.byteLength(content.join("")),
+    }));
+    const query = vi.fn().mockResolvedValueOnce({rows:[platform]}).mockResolvedValueOnce({rows:[revision]}).mockResolvedValueOnce({rows})
+      .mockResolvedValueOnce({rows:[{pins:["chip","product"].map(mountPath => ({resourceId:randomUUID(),versionId:randomUUID(),mountPath})),
+        configSource:content[0],buildInputs:{includeSearchPaths:[],defines:{}}}]});
+    const getBounded = vi.fn(async (key: string) => Buffer.from(content[names.indexOf(key)]!));
+    const base = await loadReloadBaseInput({query} as Queryable, {getBounded} as unknown as ObjectStore, "org", "project", ["rev"]);
+    expect(base).toMatchObject({platformConfig:{ entryFile:names[0],overlayOrder:[names[1]],includeSearchPaths:["headers"],
+      platformPackageMounts:["chip","product"],frozenPreprocessing:null }});
+    expect(base.platformConfig?.files.get("product.dts")?.content).toBe(content[1]);
+    expect(query.mock.calls.at(-1)?.[1]).toEqual(["org","platform-v1"]);
+    expect(getBounded).toHaveBeenCalledTimes(2);
+  });
+});
 
 describe("buildReloadBaseSource", () => {
   it("puts the entry file ahead of overlay members regardless of listing order", () => {

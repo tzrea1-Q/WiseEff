@@ -17,7 +17,7 @@ import { createUserInvocation, type TrustedInvocationContext } from "../auth/tru
 import { withAuditedWrite } from "../audit/auditedWrite";
 import type { AuditCorrelationContext } from "../audit/types";
 import type { AuthContext } from "../auth/types";
-import { parseDts, serializeDts } from "../dts";
+import { readPinnedDtsPlatform } from "../parameter-topology/platformComposition";
 import type { ObjectStore } from "../logs/objectStore";
 import { canAdminParameters } from "../parameter-kernel/policy";
 import type { Database, Queryable } from "../../shared/database/client";
@@ -103,13 +103,6 @@ function requireParameterFileAdmin(auth: AuthContext) {
   }
 }
 
-function formatExportedContent(format: ParameterFileFormat, source: string): string {
-  if (format === "dts") {
-    return serializeDts(parseDts(source));
-  }
-  return source;
-}
-
 function computeRequiresConfirmation(result: {
   ok: boolean;
   mode: ValidationMode;
@@ -189,8 +182,7 @@ export async function exportFile(
     });
   }
 
-  const source = await loadVersionSource(deps.objectStore, version.storageKey);
-  const content = formatExportedContent(file.format, source);
+  const content = await loadVersionSource(deps.objectStore, version.storageKey);
 
   await writeExportAudit(
     db,
@@ -267,22 +259,29 @@ export async function exportConfigSet(
     }
   }
 
-  const validator = deps.validator ?? createSubprocessDtcValidator();
-  const mode = readDtsValidationMode();
-  const complete = (hasSharedReferences || snapshot.preprocessing || snapshot.sourceMembers) && snapshot.entryFile ? await createDtsToolchainRunner().validate({entryFile:snapshot.entryFile,
-    includeSearchPaths:snapshot.includeSearchPaths,defines:snapshot.preprocessing?.defines,overlayOrder:snapshot.overlayOrder,
-    formerRootOverlayFiles:snapshot.formerRootOverlayFiles,
-    files:new Map(dtsFilesForValidation.map(file=>[file.name,{content:file.content}]))},{mode:mode==="block"?"release":mode}) : null;
-  const validation = complete ? {ok:complete.ok,mode,compiler:complete.compiler.dtc?"dtc" as const:"unavailable" as const,diagnostics:complete.diagnostics}
-    : await validator.validate(dtsFilesForValidation, { mode });
-  const requiresConfirmation = computeRequiresConfirmation(validation);
-
   const loadReferences = async (reader: Queryable) => (await reader.query<{ resourceId: string; versionId: string; mountPath: string }>(`select resource_id as "resourceId",revision_id as "versionId",mount_path as "mountPath"
     from public.project_shared_dtsi_references where organization_id=$1 and project_id=$2 and config_set_id=$3 and is_direct order by created_at,id`,
     [parameterOrganizationId(auth),configSet.projectId,configSetId])).rows;
   const references = await loadReferences(db);
-  const resources = await loadSharedDtsiClosure(db as Database, auth, references);
+  const platform = await readPinnedDtsPlatform(db, parameterOrganizationId(auth), snapshot.platformVersionId);
+  if (platform && (references.length !== platform.pins.length ||
+    platform.pins.some(pin => !references.some(reference => isDeepStrictEqual(pin, reference))))) {
+    throw new ApiError("CONFLICT", "项目共享引用与已固定的平台版本不一致，请重新预览平台基线。");
+  }
+  const resources = await loadSharedDtsiClosure(db, auth, platform?.pins ?? references);
   const declaredBuildInputs = snapshot.declaredBuildInputs ?? {includeSearchPaths:snapshot.includeSearchPaths,defines:snapshot.preprocessing?.defines??{}};
+  const resolvedBuildInputs = composeDtsBuildInputs(declaredBuildInputs, resources);
+  const mode = platform ? "block" : readDtsValidationMode();
+  const complete = (hasSharedReferences || snapshot.preprocessing || snapshot.sourceMembers) && snapshot.entryFile
+    ? await createDtsToolchainRunner().validate({
+      entryFile: snapshot.entryFile, includeSearchPaths: snapshot.includeSearchPaths, defines: resolvedBuildInputs.defines,
+      overlayOrder: snapshot.overlayOrder, formerRootOverlayFiles: snapshot.formerRootOverlayFiles, files: snapshot.toolchainFiles,
+      ...(platform ? { platformPackageMounts: platform.pins.map(pin => pin.mountPath), frozenPreprocessing: snapshot.preprocessing ?? null } : {}),
+    }, { mode: mode === "block" ? "release" : mode }) : null;
+  const validation = complete ? { ok:complete.ok, mode, compiler:complete.compiler.dtc ? "dtc" as const : "unavailable" as const, diagnostics:complete.diagnostics }
+    : await (deps.validator ?? createSubprocessDtcValidator()).validate(dtsFilesForValidation, {mode});
+  const requiresConfirmation = computeRequiresConfirmation(validation);
+
   const jsonSources: ConfigSetSourcePackage["jsonSources"] = [];
   let catalog: Awaited<ReturnType<typeof loadSnapshot>> | undefined;
   const scope = {organizationId:parameterOrganizationId(auth),projectId:configSet.projectId,configSetId};
@@ -305,9 +304,12 @@ export async function exportConfigSet(
     if (!source) { source={sourceName,rootPointer:manifest.rootPointer??"",configurationSchemaId:String(subject.subject.canonicalKey),mappings:[]};jsonSources.push(source); }
     source.mappings.push({definitionId:manifest.definitionId,pointer});
   }
-  const sourcePackage: ConfigSetSourcePackage = {schemaVersion:"wiseeff-config-set/v1",entryFile:snapshot.entryFile,
+  const sourcePackage: ConfigSetSourcePackage = {
+    ...(platform ? {schemaVersion:"wiseeff-config-set/v2",platformVersionId:snapshot.platformVersionId!,platformPins:platform.pins} as const
+      : {schemaVersion:"wiseeff-config-set/v1"} as const),
+    entryFile:snapshot.entryFile,
     includeSearchPaths:snapshot.includeSearchPaths,overlayOrder:snapshot.overlayOrder,formerRootOverlayFiles:snapshot.formerRootOverlayFiles??[],declaredBuildInputs,
-    resolvedBuildInputs:composeDtsBuildInputs(declaredBuildInputs,resources),...(snapshot.preprocessing?{preprocessing:snapshot.preprocessing}:{}),
+    resolvedBuildInputs,...(snapshot.preprocessing?{preprocessing:snapshot.preprocessing}:{}),
     members:snapshot.members.map((member,index)=>({sourceName:files[index]!.name,format:member.format,
       role:snapshot.sourceMembers?.find(row=>row.fileId===member.fileId)?.role??member.role,sortOrder:member.sortOrder,
       checksum:`sha256:${createHash("sha256").update(member.content).digest("hex")}`,

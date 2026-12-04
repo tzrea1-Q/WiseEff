@@ -133,7 +133,7 @@ export function WorkbenchSourceCanvas({
             <h2>{displayedFileName}</h2>
             <span title={canvasMode === "candidate" ? candidateId ?? undefined : canvasMode === "working" ? selectedMember?.currentVersionId ?? undefined : historyVersionId ?? undefined}>
               {canvasMode === "working"
-                ? selectedMember?.sharedReference ? `共享固定版本 ${selectedMember.sharedReference.version} · 只读` : "工作配置"
+                ? selectedMember?.platformVersionId ? "平台基线入口 · 只读" : selectedMember?.sharedReference ? `共享固定版本 ${selectedMember.sharedReference.version} · 只读` : "工作配置"
                 : canvasMode === "history"
                   ? "历史版本 · 只读"
                   : canvasMode === "candidate"

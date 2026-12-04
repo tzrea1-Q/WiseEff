@@ -960,6 +960,9 @@ export async function readLibraryFingerprint(
 }
 
 export type ConfigSetMemberSourceRow = {
+  platform_version_id: string | null;
+  platform_config_set_id: string | null;
+  includes_platform_revision: boolean;
   file_id: string;
   file_version_id: string;
   file_name: string;
@@ -974,17 +977,20 @@ export async function listProjectDtsMemberSources(
   input: { organizationId: string; projectId: string; configRevisionIds: string[] }
 ): Promise<ConfigSetMemberSourceRow[]> {
   const result = await db.query<ConfigSetMemberSourceRow>(
-    `select distinct ppf.id as file_id, v.id as file_version_id,
+    `with selected as (select id,config_set_id,organization_id,project_id,platform_version_id from dts_config_revisions
+       where organization_id=$1 and project_id=$2 and id=any($3::text[]))
+     select distinct ppf.id as file_id, v.id as file_version_id,
        member.source_name as file_name, member.role, member.sort_order,
-       v.storage_key, ppf.format
+       v.storage_key, ppf.format, revision.platform_version_id,
+       exists(select 1 from selected where platform_version_id is not null) as includes_platform_revision,
+       case when revision.platform_version_id is not null then revision.config_set_id end as platform_config_set_id
      from dts_config_revision_members member
-     join dts_config_revisions revision on revision.id=member.config_revision_id
+     join selected revision on revision.id=member.config_revision_id
      join project_parameter_files ppf on ppf.id=member.file_id
        and ppf.config_set_id=revision.config_set_id
        and ppf.organization_id=revision.organization_id and ppf.project_id=revision.project_id
      join project_parameter_file_versions v on v.id=member.file_version_id and v.file_id=ppf.id
-     where revision.organization_id=$1 and revision.project_id=$2
-       and revision.id=any($3::text[]) and ppf.format='dts'
+     where ppf.format='dts'
      order by member.sort_order, member.source_name, ppf.id, v.id`,
     [input.organizationId, input.projectId, input.configRevisionIds]
   );

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,6 +15,7 @@ import {
 } from "../../testing/testDatabase";
 import { seedCoreGraph } from "../../testing/fixtures";
 import { addConfigSetFile, createConfigSet } from "./configSetService";
+import { insertFileVersion, insertProjectParameterFile, setCurrentVersion } from "./repository";
 import { createStubDtcValidator } from "./dtcValidator";
 import { exportConfigSet, exportFile } from "./exportService";
 import { uploadProjectParameterFile } from "./service";
@@ -106,7 +108,7 @@ describe.skipIf(!databaseAvailable)("export service", () => {
   });
 
   describe("exportFile", () => {
-    it("exports dts content via serializeDts(parseDts(source)) and matches the teaching fixture byte-for-byte", async () => {
+    it("exports the exact current DTS version", async () => {
       // v1 carries different content so the export provably reads the *current* version.
       await uploadFile("board-a.dts", teachingFixture.replace("single_value = <42>;", "single_value = <99>;"));
       const upload = await uploadFile("board-a.dts", teachingFixture);
@@ -131,6 +133,17 @@ describe.skipIf(!databaseAvailable)("export service", () => {
         project_id: "project-1"
       });
       expect(audits[0].metadata).toMatchObject({ fileName: "board-a.dts", format: "dts", versionNumber: 2 });
+    });
+
+    it("exports a CPP product overlay with its original macros, BOM, comments and line endings", async () => {
+      const fileName = "board.dtso";
+      const source = '\uFEFF/dts-v1/;\r\n/plugin/;\r\n#define BOARD_ID 24501\r\n// CMM product\r\n&rootparam { board_id = <BOARD_ID>; };\r\n';
+      const stored = await objectStore.put({organizationId:"org-1", fileName, contentType:"text/plain", bytes:Buffer.from(source)});
+      const file = await insertProjectParameterFile(db, {id:randomUUID(), organizationId:"org-1", projectId:"project-1", fileName, format:"dts"});
+      const version = await insertFileVersion(db, {id:randomUUID(), fileId:file.id, versionNumber:1, storageKey:stored.storageKey,
+        checksum:stored.checksumSha256, sizeBytes:Buffer.byteLength(source), origin:"upload", createdByUserId:"user-1"});
+      await setCurrentVersion(db, {fileId:file.id, versionId:version.id});
+      expect((await exportFile(db, adminAuth(), file.id, {objectStore})).content).toBe(source);
     });
 
     it("exports json content as the original UTF-8 text without transformation", async () => {

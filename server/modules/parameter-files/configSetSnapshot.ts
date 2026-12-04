@@ -1,6 +1,8 @@
 import type { Queryable } from "../../shared/database/client";
+import { ApiError } from "../../shared/http/errors";
 import type { ObjectStore } from "../logs/objectStore";
 import { listConfigSetMemberFiles } from "./baselineRepository";
+import { loadDtsPlatformMounts } from "../parameter-topology/platformComposition";
 import type { ConfigSetRole, ParameterFileFormat, ConfigSetMemberFileDto } from "./types";
 
 /** Roles applied over the base when assembling/compiling a config set. */
@@ -55,6 +57,8 @@ export type ConfigSetSnapshotSkipped = {
 };
 
 export type ConfigSetSnapshot = {
+  platformVersionId?: string;
+  platformPackageMounts?: string[];
   sourceMembers?: Array<{ fileId: string; sourceName: string; role: import("../parameter-topology/types").ConfigRevisionMemberRole }>;
   preprocessing?: import("../dts/cppSources").DtsPreprocessingReceipt;
   declaredBuildInputs?: import("../contracts/dtoSchemas/dtsPreprocessing").DtsBuildInputs;
@@ -139,25 +143,31 @@ export async function loadConfigSetSnapshot(
 
   // Canonical revisions already persist exact parser inputs. Reusing them
   // avoids compiling include-only members as overlays from legacy role names.
-  const manifest = (await db.query<{ entry_file: string | null; include_search_paths: string[]; overlay_order: string[];
+  const manifest = (await db.query<{ entry_file: string | null; include_search_paths: string[]; overlay_order: string[]; organization_id: string; platform_version_id: string | null; exact: boolean;
     preprocessing: import("../dts/cppSources").DtsPreprocessingReceipt | null;
     declared_build_inputs: import("../contracts/dtoSchemas/dtsPreprocessing").DtsBuildInputs;
-    members: Array<{ fileId: string; sourceName: string; role: import("../parameter-topology/types").ConfigRevisionMemberRole }> }>(`select revision.entry_file,revision.include_search_paths,revision.overlay_order,revision.preprocessing,revision.declared_build_inputs,
-      (select jsonb_agg(jsonb_build_object('fileId',member.file_id,'sourceName',member.source_name,'role',member.role))
-        from dts_config_revision_members member where member.config_revision_id=revision.id) as members
-    from dts_config_revisions revision where revision.config_set_id=$1 and revision.status in ('resolved','validated','compiled','pending_approval')
-      and (select count(*) from dts_config_revision_members member where member.config_revision_id=revision.id)=$2
-      and not exists(select 1 from dts_config_revision_members member
-        left join project_parameter_files file on file.id=member.file_id and file.config_set_id=revision.config_set_id
-        where member.config_revision_id=revision.id and (file.id is null or file.current_version_id is distinct from member.file_version_id
-          or file.config_set_role is distinct from case when member.role='include' then 'misc' else member.role end
-          or file.config_set_sort_order is distinct from member.sort_order))
+    members: Array<{ fileId: string; sourceName: string; role: import("../parameter-topology/types").ConfigRevisionMemberRole }> }>(`select revision.entry_file,revision.include_search_paths,revision.overlay_order,revision.preprocessing,revision.declared_build_inputs,revision.organization_id,revision.platform_version_id,
+      inventory.members,inventory.exact
+    from dts_config_revisions revision cross join lateral (
+      select jsonb_agg(jsonb_build_object('fileId',member.file_id,'sourceName',member.source_name,'role',member.role)) as members,
+        count(*)=$2 and bool_and(file.id is not null and file.current_version_id is not distinct from member.file_version_id
+          and file.config_set_role is not distinct from case when member.role='include' then 'misc' else member.role end
+          and file.config_set_sort_order is not distinct from member.sort_order) as exact
+      from dts_config_revision_members member left join project_parameter_files file on file.id=member.file_id and file.config_set_id=revision.config_set_id
+      where member.config_revision_id=revision.id
+    ) inventory where revision.config_set_id=$1 and revision.status in ('resolved','validated','compiled','pending_approval')
+      and (inventory.exact or revision.platform_version_id is not null)
     order by revision.revision_number desc limit 1`,[configSetId,members.length])).rows[0];
+  if (manifest?.platform_version_id && (!manifest.exact || skipped.length)) {
+    throw new ApiError("CONFLICT", "平台配置的文件或版本与当前修订不一致，请刷新工作台并核对配置组成。", { reason: "platform-source-stale" });
+  }
   const exactManifest = manifest && Array.isArray(manifest.members) ? manifest : null;
   const sourceName = (fileId: string,fileName: string) => exactManifest?.members.find((row) => row.fileId===fileId)?.sourceName ?? fileName;
   const overlayOrder = exactManifest?.overlay_order ?? overlays.map((overlay) => overlay.name);
 
   return {
+    ...(exactManifest?.platform_version_id ? { platformVersionId: exactManifest.platform_version_id,
+      platformPackageMounts: await loadDtsPlatformMounts(db, exactManifest.organization_id, exactManifest.platform_version_id) } : {}),
     ...(exactManifest ? { sourceMembers: exactManifest.members } : {}),
     ...(exactManifest?.preprocessing ? { preprocessing: exactManifest.preprocessing } : {}),
     ...(exactManifest ? { declaredBuildInputs: exactManifest.declared_build_inputs } : {}),

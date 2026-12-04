@@ -6,6 +6,7 @@ import type { ObjectStore } from "../logs/objectStore";
 import { loadExactSourceRevisionForProof, type ExactSourceRevisionIdentity } from "../parameter-files/sourceVersion";
 import { parseDts, parseDtsValue, resolveDtsConfigSetAsync, type DtsNodeCst, type DtsValue } from "../dts";
 import { normalizePersistedManifest } from "./configRevisionManifest";
+import { loadDtsPlatformMounts } from "./platformComposition";
 import type { ConfigRevisionMemberRole } from "./types";
 
 export type ExactDtsSourceIdentity = ExactSourceRevisionIdentity & {
@@ -55,6 +56,7 @@ export async function proveExactDtsProperty(tx: Queryable, objectStore: ObjectSt
   if (logical.length !== 1) refuse("Logical source ownership is missing or ambiguous.");
   const resolved = await resolveDtsConfigSetAsync({
     ...normalized.manifest,
+    platformPackageMounts: await loadDtsPlatformMounts(tx, input.organizationId, source.revision.platformVersionId),
     requireExactOrigins: true,
     preprocessing: source.revision.preprocessing,
     files: new Map(dtsMembers.map((member) => [member.sourceName, { fileVersionId: member.fileVersionId, content: member.content }])),
@@ -89,7 +91,9 @@ export async function proveExactDtsProperty(tx: Queryable, objectStore: ObjectSt
   )).rows;
   if (effects.length !== property.sourceChain.length) refuse("Stored DTS effect chain does not match the exact source.");
   const parsed = new Map<string, ReturnType<typeof parseDts>>();
+  const activeSources = source.revision.platformVersionId ? new Set(resolved.sourceFiles) : undefined;
   for (const member of dtsMembers) {
+    if (activeSources && !activeSources.has(member.sourceName)) continue;
     if (resolved.preprocessing && /\.(h|hpp)$/u.test(member.sourceName)) continue;
     try { parsed.set(member.fileVersionId, resolved.preprocessing?.originalDocuments.get(member.sourceName) ?? parseDts(member.content)); }
     catch { refuse("DTS source member cannot be parsed exactly."); }

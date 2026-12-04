@@ -1,4 +1,5 @@
 import { parameterOrganizationId } from "../parameters/operatingScope";
+import { loadDtsPlatformMounts } from "../parameter-topology/platformComposition";
 import { createHash, randomUUID } from "node:crypto";
 
 import type { Database } from "../../shared/database/client";
@@ -187,9 +188,9 @@ async function inspectAdministratorMemberRemoval(tx: Database, storage: ObjectSt
   const current = (await tx.query<MemberFile>(`select id,current_version_id,config_set_role,config_set_sort_order,format
     from public.project_parameter_files where organization_id=$1 and project_id=$2 and config_set_id=$3 order by id for update nowait`, scope)).rows;
   if (!current.some((file) => file.id === input.fileId)) throw new ApiError("NOT_FOUND", "该文件已不在配置中，请刷新文件管理。");
-  const revision = (await tx.query<{ id: string; entry_file: string; include_search_paths: string[]; overlay_order: string[];
+  const revision = (await tx.query<{ id: string; entry_file: string; include_search_paths: string[]; overlay_order: string[]; platform_version_id: string | null;
     preprocessing: import("../dts/cppSources").DtsPreprocessingReceipt | null; declared_build_inputs: import("../contracts/dtoSchemas/dtsPreprocessing").DtsBuildInputs }>(`
-    select id,entry_file,include_search_paths,overlay_order,preprocessing,declared_build_inputs from public.dts_config_revisions
+    select id,entry_file,include_search_paths,overlay_order,preprocessing,declared_build_inputs,platform_version_id from public.dts_config_revisions
     where organization_id=$1 and project_id=$2 and config_set_id=$3 and status in ('resolved','validated','compiled','pending_approval')
     order by revision_number desc limit 1`, scope)).rows[0];
   if (!revision) conflict("配置缺少可用来源版本，请先在配置工作台解析当前文件。");
@@ -216,6 +217,9 @@ async function inspectAdministratorMemberRemoval(tx: Database, storage: ObjectSt
   }
   const survivors = members.filter((member) => member.fileId !== input.fileId);
   const removed = members.find((member) => member.fileId === input.fileId)!;
+  if (revision.platform_version_id && revision.overlay_order.includes(removed.sourceName)) {
+    throw new ApiError("CONFLICT", "该文件是当前平台基线上的产品 overlay，请保留产品入口。", { reason: "platform-overlay-required" });
+  }
   const overlayOrder = revision.overlay_order.filter((name) => name !== removed.sourceName);
   const configuration: NonNullable<CanonicalMemberRemovalProof["configuration"]> = {
     entryFile: revision.entry_file, includeSearchPaths: revision.include_search_paths, overlayOrder,
@@ -239,13 +243,14 @@ async function inspectAdministratorMemberRemoval(tx: Database, storage: ObjectSt
     if (!survivors.some((row) => row.format === "dts" && row.role === "base" && row.sourceName === revision.entry_file)) {
       throw new ApiError("VALIDATION_FAILED", "不能移除当前 DTS 根文件。请先将其他 DTS 文件设为根文件。", { reason: "missing-base" });
     }
-    const resolved = await resolveDtsConfigSetAsync({ ...configuration, files: sourceFiles, requireExactOrigins: true });
+    const platformPackageMounts = await loadDtsPlatformMounts(tx, parameterOrganizationId(auth), revision.platform_version_id);
+    const resolved = await resolveDtsConfigSetAsync({ ...configuration, platformPackageMounts, files: sourceFiles, requireExactOrigins: true });
     if (resolved.preprocessing) configuration.preprocessing = resolved.preprocessing.receipt;
     effective = resolved.effective;
     const errors = resolved.diagnostics.filter((row) => row.severity === "error" || /dangling|unresolved/.test(row.code));
     if (errors.length) throw new ApiError("VALIDATION_FAILED", `移除后存在未解决的 include 或节点引用：${errors.map((row) => `${row.fileName ?? "配置"}：${row.message}`).join("；")}。请先更新引用文件，再重新预览。`, { reason: "unresolved-source-dependency", diagnostics: errors });
     const formerRootOverlayFiles = await loadFormerRootOverlayFiles(tx, input.configSetId, survivors, overlayOrder);
-    const validation = await (toolchain ?? createDtsToolchainRunner()).validate({ ...configuration, files: sourceFiles, formerRootOverlayFiles }, { mode: "release" });
+    const validation = await (toolchain ?? createDtsToolchainRunner()).validate({ ...configuration, platformPackageMounts, preparedSources: resolved.preprocessing, files: sourceFiles, formerRootOverlayFiles }, { mode: "release" });
     if (!validation.ok || validation.mode !== "release") throw new ApiError("VALIDATION_FAILED", "移除后的 DTS 配置无法构建，请修复配置文件后重新预览。", { reason: validation.failureCode, diagnostics: validation.diagnostics });
     anchors = await matchingDeletedSourceAnchors(tx, restorationScope, resolved.effective.nodesByLocator, survivors);
     configuration.continuity = await prepareReviewedSourceContinuity(tx, { organizationId: parameterOrganizationId(auth), projectId: input.projectId,

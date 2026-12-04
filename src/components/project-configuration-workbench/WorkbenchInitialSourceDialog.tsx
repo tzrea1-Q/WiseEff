@@ -9,6 +9,7 @@ import { createGovernanceIdempotencyKey } from "@/features/parameter-catalog-gov
 import type { createInitialConfigurationClient } from "@/infrastructure/http/initialConfigurationClient";
 import { WiseEffApiError } from "@/infrastructure/http/apiClient";
 import { presentError } from "@/infrastructure/http/presentError";
+import { isPluginOverlay } from "@/domain/dts/isPluginOverlay";
 import type { WorkbenchDtsEditorHandle } from "./WorkbenchDtsEditor";
 
 const DtsEditor = lazy(() => import("./WorkbenchDtsEditor").then(module => ({ default: module.WorkbenchDtsEditor })));
@@ -18,7 +19,7 @@ export type InitialSourceTarget = { fileId: string; versionId: string; fileName:
 export function WorkbenchInitialSourceDialog({ target, client, projectId, configSetId, repository, onDismiss, onSaved, onManagePins, covered, onDirtyChange, onStale }: {
   target: InitialSourceTarget; client: ReturnType<typeof createInitialConfigurationClient>;
   projectId: string; configSetId: string; repository: ParameterFileRepository;
-  onDismiss: () => void; onSaved: () => void; onStale: () => void; onManagePins: () => void; covered: boolean; onDirtyChange: (dirty: boolean) => void;
+  onDismiss: () => void; onSaved: (plugin: boolean) => void; onStale: () => void; onManagePins: () => void; covered: boolean; onDirtyChange: (dirty: boolean) => void;
 }) {
   const editor = useRef<WorkbenchDtsEditorHandle>(null);
   const [source, setSource] = useState<string | null>(null);
@@ -52,7 +53,7 @@ export function WorkbenchInitialSourceDialog({ target, client, projectId, config
         attempt.current = { sourceText: snapshot.text, reason: explanation, clientMutationId: createGovernanceIdempotencyKey() };
       }
       await client.saveSource(projectId, configSetId, { fileId: target.fileId, expectedVersionId: target.versionId, ...attempt.current });
-      if (mounted.current) onSaved();
+      if (mounted.current) onSaved(isPluginOverlay(snapshot.text));
     } catch (cause) {
       if (mounted.current) {
         setError(presentError(cause, "保存源码失败，请重试。"));

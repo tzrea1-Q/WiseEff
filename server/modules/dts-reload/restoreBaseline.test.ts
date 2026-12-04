@@ -25,10 +25,6 @@ vi.mock("./preflight", () => ({
   }))
 }));
 
-vi.mock("./baseSource", () => ({
-  buildReloadBaseSource: vi.fn(async () => "/dts-v1/;\n/ {\n};\n")
-}));
-
 vi.mock("./sensitiveGate", () => ({
   assertSensitiveReloadBatchAllowed: vi.fn(async () => []),
   matchReloadCandidatesSensitive: vi.fn(async () => [])

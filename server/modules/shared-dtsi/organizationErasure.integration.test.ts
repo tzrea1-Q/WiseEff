@@ -104,6 +104,11 @@ describe("Shared DTSI organization erasure through HTTP and a PostgreSQL API log
     const draft = await create("dtsi-target-admin", "Owned draft", false);
     const foreign = await create("dtsi-foreign-admin", "Foreign published", true);
     const foreignDraft = await create("dtsi-foreign-admin", "Foreign draft", false);
+    for (const [user,release] of [["dtsi-target-admin",owned],["dtsi-foreign-admin",foreign]] as const) {
+      const created = await request("/api/v2/dts-platform-versions","POST",{name:"Common platform",configSource:'/include/ "battery.dtsi"',
+        pins:[{resourceId:release.draft.resourceId,versionId:release.version,mountPath:""}]},user);
+      expect(created.status,created.bodyText).toBe(201);
+    }
     const auth = await getAuthContext(db, "dtsi-target-admin"), projectId = "dtsi-target-project";
     await db.query("insert into projects(id,organization_id,name,code,status) values($1,'dtsi-target','Referenced source','DTSI','initialized')", [projectId]);
     const set = await createConfigSet(db, auth, { projectId, name: "Fixed shared source" });
@@ -221,6 +226,7 @@ describe("Shared DTSI organization erasure through HTTP and a PostgreSQL API log
     for (const relation of relations) expect((await db.query(`select count(*)::int n from public.shared_dtsi_${relation} where organization_id='dtsi-target'`)).rows)
       .toEqual([{ n: 0 }]);
     expect((await db.query("select id from organizations where id='dtsi-target'")).rows).toEqual([]);
+    expect((await db.query("select organization_id from public.dts_platform_versions order by organization_id")).rows).toEqual([{organization_id:"dtsi-foreign"}]);
     expect((await db.query("select id from member_addition_intents where organization_id='dtsi-target'")).rows).toEqual([]);
     expect((await db.query("select id from project_shared_dtsi_references where organization_id='dtsi-target'")).rows).toEqual([]);
     expect((await db.query("select file_id from project_shared_dtsi_snapshots")).rows).toEqual([]);

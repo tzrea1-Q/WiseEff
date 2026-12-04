@@ -2,7 +2,7 @@ import posixPath from "node:path/posix";
 import { ApiError } from "../../shared/http/errors";
 import { lexDts, type DtsConfigSetInput } from "../dts";
 import { resolveIncludeTarget } from "../dts/configSetResolver";
-import { DtsPreprocessingError, inspectDtsCppIncludeArguments, inspectDtsCppIncludes, requiresDtsPreprocessing } from "../dts/cppSources";
+import { DtsPreprocessingError, inspectDtsCppIncludeArguments, inspectDtsCppIncludes, requiresConfigSetPreprocessing, requiresDtsPreprocessing } from "../dts/cppSources";
 import { stripDtsComments } from "../dts/preprocess";
 
 type Files = Map<string, { content: string; fileVersionId: string }>;
@@ -119,14 +119,14 @@ export function insertInitialSharedIncludes(input: DtsConfigSetInput, orderedNam
 }
 
 export function retargetProjectIncludes(
-  input: { entryFile: string; includeSearchPaths: string[]; overlayOrder: string[]; defines: Record<string, string>; files: Files },
+  input: { entryFile: string; includeSearchPaths: string[]; overlayOrder: string[]; defines: Record<string, string>; files: Files; platformPackageMounts?: string[] },
   from: string, to: string, sharedNames: ReadonlySet<string>
 ) {
   const rename = (name: string) => name === from ? to : name;
   const references: Reference[] = [];
   const affected = new Map<string, Array<{ start: number; end: number; text: string }>>();
   const files: Files = new Map([...input.files].map(([name, file]) => [rename(name), file]));
-  const cpp = requiresDtsPreprocessing(input.files, input.defines);
+  const cpp = requiresConfigSetPreprocessing(input);
   const refusal = (reference: Reference, message: string): never => {
     throw new ApiError("CONFLICT", message, { diagnostics: [{ ...reference, severity: "error", code: "include-path-correction", message }] });
   };
@@ -136,7 +136,8 @@ export function retargetProjectIncludes(
     }
     const edits = affected.get(reference.sourceName) ?? [];
     const { start, end } = span!;
-    const literal = JSON.stringify(posixPath.relative(posixPath.dirname(rename(reference.sourceName)), rename(reference.target)));
+    const relative = posixPath.relative(posixPath.dirname(rename(reference.sourceName)), rename(reference.target));
+    const literal = JSON.stringify(input.platformPackageMounts && !relative.startsWith("../") ? `./${relative}` : relative);
     const splices = cpp ? input.files.get(reference.sourceName)!.content.slice(start, end).match(/\\\r?\n/gu) : null;
     edits.push({ start, end, text: splices ? `"${splices.join("")}${literal.slice(1)}` : literal });
     affected.set(reference.sourceName, edits);
@@ -149,10 +150,14 @@ export function retargetProjectIncludes(
       rewrite(edge, argumentSpan);
     }
   } else {
-    for (const [sourceName, file] of input.files) {
+    const sources = new Set(input.platformPackageMounts ? [input.entryFile, ...input.overlayOrder] : input.files.keys());
+    for (const sourceName of sources) {
+      const file = input.files.get(sourceName);
+      if (!file) continue;
       for (const { directive, argument, path } of nativeIncludeDirectives(file.content)) {
-        const prior = resolveIncludeTarget(sourceName, path, input.includeSearchPaths, input.files);
-        const updated = resolveIncludeTarget(rename(sourceName), path, input.includeSearchPaths, files);
+        const prior = resolveIncludeTarget(sourceName, path, input.includeSearchPaths, input.files, input.platformPackageMounts);
+        const updated = resolveIncludeTarget(rename(sourceName), path, input.includeSearchPaths, files, input.platformPackageMounts);
+        if (input.platformPackageMounts && prior.ok) sources.add(prior.fileName);
         const prefix = file.content.slice(0, directive.span.start);
         const location = { sourceName, target: prior.ok ? prior.fileName : path, line: prefix.split("\n").length, column: prefix.length - prefix.lastIndexOf("\n") };
         if (!prior.ok) refusal(location, "当前 include 无法解析，请修正引用后重新预览。");

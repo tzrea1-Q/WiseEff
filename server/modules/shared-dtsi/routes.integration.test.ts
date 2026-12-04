@@ -25,6 +25,7 @@ describe("shared DTSI draft HTTP workflow (PostgreSQL API login)", () => {
   let lane: Awaited<ReturnType<typeof createEphemeralTestDatabase>>;
   let db: ReturnType<typeof createPostgresDatabase>;
   let api: ReturnType<typeof createPostgresDatabase>;
+  let roles: {api:string;worker:string;manager:string};
   const token = `shared_dtsi_${process.pid}`;
   function server(actor = auth) {
     const router = createRouter();
@@ -201,6 +202,7 @@ describe("shared DTSI draft HTTP workflow (PostgreSQL API login)", () => {
       const failures: unknown[] = [];
       try {
         const logins = await provisionPublicationRuntimeLogins(lane.url, { mode: "lab", runToken: token });
+        roles = {api:logins.apiRole, worker:logins.workerRole, manager:logins.managerRole};
         api = createPostgresDatabase(logins.apiUrl);
         expect((await api.query<{ rolsuper: boolean; rolinherit: boolean }>("select rolsuper,rolinherit from pg_roles where rolname=current_user")).rows[0])
           .toEqual({ rolsuper: false, rolinherit: false });
@@ -1346,5 +1348,52 @@ describe("shared DTSI draft HTTP workflow (PostgreSQL API login)", () => {
     expect((await publicationCall<{item:Version}>(`/${first.resourceId}/versions/${first.id}`)).body.item).toEqual(first);
     expect((await publicationCall<{item:Version}>(`/${first.resourceId}/versions/${second.id}`)).body.item.members.find(member=>member.sourceName==="main.dtsi")!.content).toBe(original);
   },120_000);
+
+  it("publishes immutable organization platform versions with exact source and ordered pins", async () => {
+    type Platform = import("../contracts/dtoSchemas/dtsPlatformVersions").DtsPlatformVersion;
+    const base = "/api/v2/dts-platform-versions";
+    const privileges = async (role:string) => (await db.query(`select has_table_privilege($1,'public.dts_platform_versions','SELECT') as read,
+      has_table_privilege($1,'public.dts_platform_versions','INSERT') as create,
+      has_table_privilege($1,'public.dts_platform_versions','UPDATE,DELETE') as mutate,
+      has_function_privilege($1,'public.materialize_dts_platform_config(text,text)','EXECUTE') as materialize`,[role])).rows[0];
+    expect(await privileges(roles.api)).toEqual({read:true,create:true,mutate:false,materialize:true});
+    expect(await privileges(roles.worker)).toEqual({read:false,create:false,mutate:false,materialize:false});
+    expect(await privileges(roles.manager)).toEqual({read:true,create:false,mutate:false,materialize:false});
+    const platform = (path = "", body?: unknown, actor = auth) => requestJson<{item:Platform;items:Platform[];total:number}>(server(actor),base + path,
+      body === undefined ? {} : {method:"POST",body:JSON.stringify(body)});
+    async function pin(name:string) {
+      const draft = (await call("", "POST", {name,sourceName:`${name}.dtsi`,content:source,changeDescription:"platform package"})).body.item;
+      const start = `/${draft.resourceId}`, preview = (await publicationCall<{item:{id:string}}>(`${start}/publication-preview`,"POST",{expectedRevision:1})).body.item;
+      const release = await publicationCall<{item:{id:string}}>(`${start}/publications`,"POST",{previewId:preview.id,idempotencyKey:`publish-${name}`});
+      expect(release.status,release.bodyText).toBe(201);
+      return {resourceId:draft.resourceId,versionId:release.body.item.id,mountPath:name};
+    }
+    const pins = [await pin("soc"),await pin("board")];
+    const input = {name:"test-platform",configSource:'/dts-v1/;\r\n/include/ "board/board.dtsi"\r\n',pins};
+    const first = await platform("",input);
+    expect(first.status,first.bodyText).toBe(201);
+    expect(first.body.item).toMatchObject({...input,version:1,buildInputs:{includeSearchPaths:[],defines:{}}});
+    expect((await platform("",input)).body.item.id).toBe(first.body.item.id);
+    const second = await platform("",{...input,pins:[...pins].reverse(),buildInputs:{includeSearchPaths:["soc"],defines:{BOARD:"1"}}});
+    expect(second.body.item).toMatchObject({version:2,pins:[...pins].reverse(),buildInputs:{defines:{BOARD:"1"}}});
+    expect((await platform(`/${first.body.item.id}`)).body.item).toEqual(first.body.item);
+    const list = (await platform("?limit=1")).body;
+    expect(list.total).toBe(2);
+    expect(list.items[0]?.id).toBe(second.body.item.id);
+    expect(list.items[0]).not.toHaveProperty("configSource");
+    expect((await platform(`/${first.body.item.id}`,undefined,makeTestAuthContext({organizationId:"org-other-dtsi",userId:"other"}))).status).toBe(404);
+    expect((await platform("",{...input,pins:[pins[0],pins[0]]})).status).toBe(400);
+    expect((await platform("",{...input,pins:[{...pins[0],versionId:randomUUID()}]})).status).toBe(404);
+    await expect(db.query("update public.dts_platform_versions set config_source='changed' where id=$1",[first.body.item.id])).rejects.toThrow(/immutable/u);
+    await expect(db.query("insert into public.dts_platform_versions(id,organization_id,name,version,config_source,pins,build_inputs,created_by_user_id) values ($1,'org-other-dtsi','foreign',1,'/ {};',$2,'{}','other')",[randomUUID(),JSON.stringify(pins)])).rejects.toThrow(/same organization/u);
+    expect((await db.query("select id from audit_events where kind='dts-platform-version' and target_id=$1",[first.body.item.id])).rows).toHaveLength(1);
+    const retired = await call(`/${pins[0]!.resourceId}/lifecycle`,"POST",{state:"retired",expectedLifecycleRevision:1,idempotencyKey:"retire-platform-source"});
+    expect(retired.status,retired.bodyText).toBe(200);
+    expect((await platform("",{...input,name:"retired-package"})).status).toBe(409);
+    expect((await platform(`/${first.body.item.id}`)).body.item.pins).toEqual(pins);
+    await db.query("delete from user_role_bindings where id='shared-dtsi-role'");
+    try { expect((await platform("",{...input,name:"revoked"})).status).toBe(403); }
+    finally { await db.query("insert into user_role_bindings(id,user_id,organization_id,role_id) values ('shared-dtsi-role','user-shared-dtsi','org-shared-dtsi','admin')"); }
+  });
   });
 });

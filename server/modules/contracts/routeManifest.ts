@@ -10,6 +10,7 @@ import { organizationTeamRoutes } from "./dtoSchemas/organizationTeams";
 import { organizationWorkspaceRoutes } from "./dtoSchemas/organizationWorkspace";
 import { assetHandoverRoutes } from "./dtoSchemas/organizationAssetHandover";
 import { sharedDtsiRoutes } from "./dtoSchemas/sharedDtsi";
+import { dtsPlatformRoutes } from "./dtoSchemas/dtsPlatformVersions";
 
 export type RouteModule =
   | "workflow-publication"
@@ -42,6 +43,7 @@ export type RouteManifestEntry = {
 
 export const routeManifest = [
   ...sharedDtsiRoutes,
+  ...dtsPlatformRoutes,
   ...organizationDeletionRoutes,
   ...accountTransferRoutes,
   ...assetHandoverRoutes,

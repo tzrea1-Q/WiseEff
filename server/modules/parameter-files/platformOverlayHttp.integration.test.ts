@@ -1,0 +1,251 @@
+import { randomUUID } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { TopologyTree } from "../../../src/domain/parameter-topology/types";
+import { createWiseEffServer } from "../../app";
+import { createPostgresDatabase } from "../../shared/database/client";
+import { requestJson } from "../../test/testClient";
+import { makeTestAuthContext } from "../../testing/authContext";
+import { installDriverSourceFixture } from "../../testing/parameterCatalog/driverSource";
+import { createEphemeralTestDatabase } from "../../testing/testDatabase";
+import { createTrustedRefusalAuditSink } from "../audit/trustedRefusalSink";
+import { dropLabRuntimeLogins, provisionPublicationRuntimeLogins } from "../catalog-publication/runtime/provisionRuntimeLogins";
+import type { ReloadCandidateDto, ReloadRunDto } from "../dts-reload/types";
+import { createLocalObjectStore } from "../logs/objectStore";
+import type { ExportConfigSetResult } from "./exportService";
+import { addConfigSetFile, createConfigSet } from "./configSetService";
+import { uploadProjectParameterFile } from "./service";
+import type { SourceRevisionRequestDto } from "./sourceRevisionRoutes";
+import type { SourceRevisionPreview } from "./sourceRevisionService";
+
+const org = "platform-overlay-org";
+const projectId = "platform-overlay-board";
+const home = makeTestAuthContext({ organizationId:org, userId:"platform-product-admin", roles:[{roleId:"admin", projectId:null}] });
+const registry = "/api/v2/dts-platform-versions";
+const board = '/dts-v1/;\n/plugin/;\n&rootparam { board_id = <24501>; iin_max = <42>; };\n';
+const configSource = '/dts-v1/;\n/include/ "active/power.dtsi"\n/ { model = "CMM"; compatible = "test,cmm"; };\n';
+type Pin = { resourceId:string; versionId:string; mountPath:string };
+type Version = { id:string; version:number; name:string };
+type Preview = {
+  proofToken:string; entryFile:string; overlayOrder:string[];
+  platformBaseline:{versionId:string; configFileId:string; overlayFileId:string};
+};
+
+describe("platform baselines and product overlays through the project workbench", () => {
+  const guest = "platform-overlay-guest", foreign = "foreign-platform-owner", publisher = "platform-revoked-publisher";
+  const runToken = `platform_anchors_${process.pid}`;
+  let lane: Awaited<ReturnType<typeof createEphemeralTestDatabase>>;
+  let db: ReturnType<typeof createPostgresDatabase>, api: ReturnType<typeof createPostgresDatabase>;
+  let store: ReturnType<typeof createLocalObjectStore>, directory: string;
+  let pins: Pin[];
+
+  function call<T>(path: string, method = "GET", body?: unknown, userId = home.user.id) {
+    const server = createWiseEffServer({db:api, objectStore:store, dtsReloadRefusalAuditSink:createTrustedRefusalAuditSink(db)});
+    return requestJson<T>(server, path, {
+      method, headers:{"x-wiseeff-user":userId}, ...(body === undefined ? {} : {body:JSON.stringify(body)}),
+    });
+  }
+
+  async function publish(name: string, members: {sourceName:string; content:string}[], mountPath: string): Promise<Pin> {
+    const created = await call<{item:{resourceId:string}}>("/api/v2/shared-dtsi", "POST", {name, members, changeDescription:name});
+    expect(created.status, created.bodyText).toBe(201);
+    const resourceId = created.body.item.resourceId;
+    const preview = await call<{item:{id:string}}>(`/api/v2/shared-dtsi/${resourceId}/publication-preview`, "POST", {expectedRevision:1});
+    expect(preview.status, preview.bodyText).toBe(201);
+    const version = await call<{item:{id:string}}>(`/api/v2/shared-dtsi/${resourceId}/publications`, "POST", {
+      previewId:preview.body.item.id, idempotencyKey:resourceId,
+    });
+    expect(version.status, version.bodyText).toBe(201);
+    return {resourceId, versionId:version.body.item.id, mountPath};
+  }
+
+  beforeAll(async () => {
+    lane = await createEphemeralTestDatabase("platform-overlay-http");
+    db = createPostgresDatabase(lane.url);
+    directory = await mkdtemp(join(tmpdir(), "wiseeff-overlay-http-"));
+    store = createLocalObjectStore(directory);
+    for (const [userId, organization, role] of [
+      [home.user.id, org, "admin"], [guest, org, "guest"], [publisher, org, "admin"], [foreign, "other-platform-org", "admin"],
+    ]) {
+      await db.query("insert into organizations(id,name) values ($1,$1) on conflict do nothing", [organization]);
+      await db.query("insert into users(id,organization_id,name,title,is_active) values ($1,$2,$1,'Test',true)", [userId, organization]);
+      await db.query("insert into user_role_bindings(id,user_id,organization_id,role_id) values ($1,$1,$2,$3)", [userId, organization, role]);
+    }
+    await db.query("insert into projects(id,organization_id,name,code,status) values ($1,$2,$1,$1,'initialized')", [projectId, org]);
+    await installDriverSourceFixture(db, home, {subjectId:"csub_acme_power", compatible:"acme,power",
+      businessName:"Board power", driverName:"Charging", idempotencyKey:"platform-anchors-driver", reason:"Verify the product board override"});
+    api = createPostgresDatabase((await provisionPublicationRuntimeLogins(lane.url, {mode:"lab", runToken})).apiUrl);
+    pins = [
+      await publish("CMM platform", [
+        {sourceName:"power.dtsi", content:'/ { soc { rootparam: system-parameters { compatible = "acme,power"; iin_max = <36>; }; i2c6: i2c@6000 {}; }; };'},
+      ], "active"),
+      await publish("Other board variant", [
+        {sourceName:"power.dtsi", content:'/ { soc { rootparam: other-board {}; i2c6: i2c@7000 {}; }; };'},
+        {sourceName:"unused.dtsi", content:'&only_on_another_product { enabled; };'},
+      ], "other"),
+    ];
+  }, 120_000);
+
+  afterAll(async () => {
+    await api?.close();
+    if (lane) await dropLabRuntimeLogins(lane.url, runToken);
+    await db?.close();
+    await lane?.drop();
+    if (directory) await rm(directory, {recursive:true, force:true});
+  }, 120_000);
+
+  it("publishes only authorized platform sources and gives concurrent versions distinct identities", async () => {
+    const input = {name:"Platform publication concurrency", configSource, pins};
+    const denied = await call(registry, "POST", input, guest);
+    expect(denied.status, denied.bodyText).toBe(403);
+    const foreignPublish = await call(registry, "POST", input, foreign);
+    expect([403, 404]).toContain(foreignPublish.status);
+    const writes = await Promise.all(["first", "second"].map(note =>
+      call<{item:Version}>(registry, "POST", {...input, configSource:configSource + `// ${note}\n`})));
+    for (const result of writes) expect(result.status, result.bodyText).toBe(201);
+    expect(writes[0].body.item.id).not.toBe(writes[1].body.item.id);
+    expect(writes.map(result => result.body.item.version).sort()).toEqual([1, 2]);
+    const other = await call<{items:Version[]}>(registry, "GET", undefined, foreign);
+    expect(other.status, other.bodyText).toBe(200);
+    expect(other.body.items.some(version => version.name === input.name)).toBe(false);
+    const versionPath = `${registry}/${writes[0].body.item.id}`;
+    const foreignRead = await call(versionPath, "GET", undefined, foreign);
+    expect(foreignRead.status, foreignRead.bodyText).toBe(404);
+    expect(foreignRead.bodyText).not.toContain("active/power.dtsi");
+    const owned = await call<{item:{configSource:string; pins:Pin[]}}>(versionPath);
+    expect(owned.status, owned.bodyText).toBe(200);
+    expect(owned.body.item).toMatchObject({configSource:configSource + "// first\n", pins});
+  }, 120_000);
+
+  it("rechecks permission after waiting to publish a platform version", async () => {
+    const name = "Queued publication";
+    let pending!: ReturnType<typeof call>;
+    await db.transaction(async tx => {
+      // Role changes take the account row first, as in the user-management writer.
+      await tx.query("select id from public.users where id=$1 and organization_id=$2 for update", [publisher, org]);
+      pending = call(registry, "POST", {name, configSource, pins}, publisher);
+      await vi.waitFor(async () => {
+        const waiting = await tx.query("select 1 from pg_stat_activity where pg_backend_pid() = any(pg_blocking_pids(pid))");
+        expect(waiting.rows).toHaveLength(1);
+      }, {timeout:8000});
+      await tx.query("update user_role_bindings set role_id='guest' where id=$1", [publisher]);
+    });
+    const result = await pending;
+    expect(result.status, result.bodyText).toBe(403);
+    expect((await db.query("select id from public.dts_platform_versions where organization_id=$1 and name=$2", [org, name])).rows).toEqual([]);
+  }, 30_000);
+
+  it("saves the original overlay, establishes its real platform target and preflights a subsequent parameter edit", async () => {
+    const set = await createConfigSet(db, home, {projectId, name:"CMM-24501"});
+    const base = `/api/v1/projects/${projectId}/config-sets/${set.id}`;
+    const file = await uploadProjectParameterFile(db, store, home, {projectId, fileName:"cmm-overlay.dts", bytes:Buffer.from(board.replace("24501","24500"))});
+    await addConfigSetFile(db, home, {configSetId:set.id, fileId:file.file.id, role:"overlay", sortOrder:0});
+    const saved = await call<{item:{fileVersionId:string}}>(`${base}/initial-configuration/source`, "POST", {
+      fileId:file.file.id, expectedVersionId:file.version.id, sourceText:board, reason:"Record CMM 24501 before its platform arrives", clientMutationId:randomUUID(),
+    });
+    expect(saved.status, saved.bodyText).toBe(200);
+    const content = (versionId: string) => call(`/api/v1/projects/${projectId}/parameter-files/${file.file.id}/versions/${versionId}/content`);
+    expect((await content(saved.body.item.fileVersionId)).bodyText).toBe(board);
+    expect((await db.query("select id from dts_config_revisions where config_set_id=$1", [set.id])).rows).toEqual([]);
+
+    const missing = await call<{item:Version}>(registry, "POST", {name:"Missing external label", pins, configSource:'/dts-v1/; / { model = "No target"; };'});
+    expect(missing.status, missing.bodyText).toBe(201);
+    const select = (versionId: string) => ({fileId:file.file.id, role:"overlay", sortOrder:0, platformBaselineVersionId:versionId});
+    const bad = await call(`${base}/member-addition/preview`, "POST", select(missing.body.item.id));
+    expect(bad.status, bad.bodyText).toBe(400);
+    expect(bad.bodyText).toContain("rootparam");
+    const platform = await call<{item:Version}>(registry, "POST", {name:"CMM platform base", pins, configSource});
+    expect(platform.status, platform.bodyText).toBe(201);
+    const input = select(platform.body.item.id);
+    const preview = await call<{item:Preview}>(`${base}/member-addition/preview`, "POST", input);
+    expect(preview.status, preview.bodyText).toBe(200);
+    expect(preview.body.item).toMatchObject({entryFile:"config.dts", overlayOrder:["cmm-overlay.dts"],
+      platformBaseline:{versionId:platform.body.item.id, overlayFileId:file.file.id}});
+    const wrongPlatform = await call(`${base}/member-addition/apply`, "POST", {
+      ...select(missing.body.item.id), proofToken:preview.body.item.proofToken, reason:"A different platform", clientMutationId:randomUUID(),
+    });
+    expect([400, 409]).toContain(wrongPlatform.status);
+    expect((await db.query("select id from dts_config_revisions where config_set_id=$1", [set.id])).rows).toEqual([]);
+    const applied = await call<{item:{configRevisionId:string}}>(`${base}/member-addition/apply`, "POST", {
+      ...input, proofToken:preview.body.item.proofToken, reason:"Bind the CMM product to its platform", clientMutationId:randomUUID(),
+    });
+    expect(applied.status, applied.bodyText).toBe(200);
+    const candidates = `/api/v1/projects/${projectId}/parameter-file-candidates`;
+    const topology = await call<{item:TopologyTree}>(`/api/v2/projects/${projectId}/config-sets/${set.id}/revisions/${applied.body.item.configRevisionId}/topology`);
+    expect(topology.status, topology.bodyText).toBe(200);
+    if (topology.body.item.view !== "effective") throw new Error("Expected the applied effective topology");
+    const node = topology.body.item.nodes.find(row => row.locator === "/soc/system-parameters");
+    const occurrence = node?.effects.filter(row => row.propertyName === "iin_max").at(-1);
+    expect(occurrence).toBeDefined();
+    const prepared = await call<{item:{fileId:string; before:string; after:string; afterValue:string}}>(`${base}/local-override/prepare`, "POST", {
+      expectedConfigRevisionId:applied.body.item.configRevisionId, logicalNodeId:node!.logicalNodeId,
+      propertyOccurrenceId:occurrence!.propertyOccurrenceId, propertyName:"iin_max", action:"set", rawText:"<43>",
+    });
+    expect(prepared.status, prepared.bodyText).toBe(200);
+    expect(prepared.body.item).toMatchObject({fileId:file.file.id, before:board, afterValue:"<43>"});
+    const changed = prepared.body.item.after;
+    expect(changed).toContain("board_id = <24501>");
+    const edit = await call<{item:{id:string}}>(candidates, "POST", {
+      intent:"source_revision", fileId:file.file.id, fileName:"cmm-overlay.dts", contentBase64:Buffer.from(changed).toString("base64"),
+      expectedCurrentVersionId:saved.body.item.fileVersionId, expectedConfigRevisionId:applied.body.item.configRevisionId, clientMutationId:randomUUID(),
+    });
+    expect(edit.status, edit.bodyText).toBe(201);
+    const revisionPath = `${candidates}/${edit.body.item.id}`;
+    const reviewed = await call<{item:SourceRevisionPreview}>(`${revisionPath}/source-preview`);
+    expect(reviewed.status, reviewed.bodyText).toBe(200);
+    const committed = await call<{item:SourceRevisionRequestDto}>(`${revisionPath}/source-apply`, "POST", {
+      expectedCurrentVersionId:saved.body.item.fileVersionId, expectedProofToken:reviewed.body.item.proofToken,
+      clientMutationId:randomUUID(), reason:"Confirm the new board current",
+    });
+    expect(committed.status, committed.bodyText).toBe(200);
+    const revision = committed.body.item.appliedSourceResult!;
+    const revisions = await db.query<{platform_version_id:string}>(`select platform_version_id from dts_config_revisions
+      where id = any($1::text[]) and config_set_id=$2 order by revision_number`, [[applied.body.item.configRevisionId, revision.configRevisionId], set.id]);
+    expect(revisions.rows.map(row => row.platform_version_id)).toEqual([platform.body.item.id, platform.body.item.id]);
+    expect((await content(revision.fileVersionId)).bodyText).toBe(changed);
+    expect((await content(saved.body.item.fileVersionId)).bodyText).toBe(board);
+
+    const exported = await call<ExportConfigSetResult>(`${base}/export`);
+    expect(exported.status, exported.bodyText).toBe(200);
+    expect(exported.body.manifest.validation).toMatchObject({ok:true, mode:"block", compiler:"dtc"});
+    expect(exported.body.manifest.sourcePackage).toMatchObject({schemaVersion:"wiseeff-config-set/v2",
+      platformVersionId:platform.body.item.id, platformPins:pins, entryFile:"config.dts", overlayOrder:["cmm-overlay.dts"]});
+    expect(exported.body.files.find(source => source.name === "cmm-overlay.dts")?.content).toBe(changed);
+    expect(exported.body.files.find(source => source.name === "config.dts")?.content).toBe(configSource);
+
+    const reload = `/api/v1/dts-reload/projects/${projectId}`;
+    const available = await call<{items:ReloadCandidateDto[]}>(`${reload}/candidates`);
+    expect(available.status, available.bodyText).toBe(200);
+    const target = available.body.items.find(row => row.propertyKey === "iin_max");
+    expect(target).toMatchObject({nodePath:"/soc/system-parameters", baselineValue:"<43>", debuggable:true,
+      protectedReferencePin:{configRevisionId:revision.configRevisionId}});
+    const run = await call<{item:ReloadRunDto}>(`${reload}/runs`, "POST", {targets:[{
+      ...target!.protectedReferencePin, ...target!.writebackSourcePin, bindingId:target!.bindingId, debugValue:"<44>",
+    }]});
+    expect(run.status, run.bodyText).toBe(201);
+    expect(run.body.item.status, JSON.stringify(run.body.item.diagnostics)).toBe("validated");
+    expect(run.body.item.targets).toMatchObject([{nodePath:"/soc/system-parameters", baselineValue:"<43>", debugValue:"<44>"}]);
+    expect(run.body.item.artifact?.sha256).toBeTruthy();
+
+    const upgrade = await call<{item:Version}>(registry, "POST", {
+      name:platform.body.item.name, pins, configSource:configSource.replace('"CMM"', '"CMM revision 2"'),
+    });
+    expect(upgrade.status, upgrade.bodyText).toBe(201);
+    const next = select(upgrade.body.item.id);
+    const nextPreview = await call<{item:Preview}>(`${base}/member-addition/preview`, "POST", next);
+    expect(nextPreview.status, nextPreview.bodyText).toBe(200);
+    expect(nextPreview.body.item.platformBaseline).toMatchObject({
+      versionId:upgrade.body.item.id, previousVersionId:platform.body.item.id, overlayFileId:file.file.id,
+    });
+    const switched = await call<{item:{configRevisionId:string}}>(`${base}/member-addition/apply`, "POST", {
+      ...next, proofToken:nextPreview.body.item.proofToken, reason:"Upgrade CMM platform", clientMutationId:randomUUID(),
+    });
+    expect(switched.status, switched.bodyText).toBe(200);
+    const history = await db.query<{platform_version_id:string}>(`select platform_version_id from dts_config_revisions
+      where config_set_id=$1 order by revision_number`, [set.id]);
+    expect(history.rows.map(row => row.platform_version_id)).toEqual([platform.body.item.id, platform.body.item.id, upgrade.body.item.id]);
+    expect((await content(revision.fileVersionId)).bodyText).toBe(changed);
+  }, 120_000);
+});

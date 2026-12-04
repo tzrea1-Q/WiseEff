@@ -39,6 +39,7 @@ const CANONICAL_SOURCE_READ_FUNCTIONS = [
   "parameter_catalog.module_deletion_references(text,text[])",
   "public.derive_shared_dtsi_switch_version(text,text,text,text)",
   "public.apply_shared_dtsi_switch(text,jsonb)",
+  "public.materialize_dts_platform_config(text,text)",
   "public.shared_dtsi_private_source_is_restored(text)",
   "public.restore_private_shared_dtsi_source(text,text)",
   "parameter_catalog.source_origin_matches(text, text, text)",
@@ -467,6 +468,10 @@ export async function provisionPublicationRuntimeLogins(
 
       await grantPublicAppDml(admin, names.api);
       await grantPublicAppDml(admin, names.worker);
+      if ((await admin.query("select to_regclass('public.dts_platform_versions') is not null as present")).rows[0].present) {
+        await admin.query(`revoke all on public.dts_platform_versions from ${quoteIdent(names.api)}, ${quoteIdent(names.worker)}`);
+        await admin.query(`grant select,insert on public.dts_platform_versions to ${quoteIdent(names.api)}`);
+      }
       const memberIntents = await admin.query<{ exists: boolean }>("select to_regclass('public.member_addition_intents') is not null as exists");
       if (memberIntents.rows[0]?.exists) {
         await admin.query(`revoke all on public.member_addition_intents from ${quoteIdent(names.api)}, ${quoteIdent(names.worker)}`);

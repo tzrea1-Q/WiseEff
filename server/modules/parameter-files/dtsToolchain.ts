@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { dirname, join, normalize, posix, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 
 import { withEphemeralDanglingAnchorStub } from "../dts/danglingAnchorStub";
 import { lexDts } from "../dts/lexer";
@@ -71,6 +72,9 @@ export type DtsToolchainFile = {
 export type DtsToolchainConfigSet = {
   /** Operation-owned CPP; native compilation and schema validation still run. */
   preparedSources?: PreparedDtsSources;
+  /** Explicit receipt from an immutable revision, including null for a native-only revision. */
+  frozenPreprocessing?: DtsPreprocessingReceipt | null;
+  platformPackageMounts?: readonly string[];
   defines?: Readonly<Record<string, string>>;
   entryFile: string;
   includeSearchPaths?: string[];
@@ -293,7 +297,8 @@ export type PinnedVersionCheckResult =
  */
 export function checkPinnedToolchainVersions(
   actual: DtsToolchainVersions,
-  pinned: PinnedDtsToolchainVersions = loadPinnedToolchainVersions()
+  pinned: PinnedDtsToolchainVersions = loadPinnedToolchainVersions(),
+  includeSchema = true
 ): PinnedVersionCheckResult {
   const checks: Array<{ tool: "dtc" | "fdtoverlay" | "dtschema"; actual: string | null; expected: string }> = [
     { tool: "dtc", actual: actual.dtc, expected: pinned.dtc.version },
@@ -302,6 +307,7 @@ export function checkPinnedToolchainVersions(
   ];
 
   for (const check of checks) {
+    if (!includeSchema && check.tool === "dtschema") continue;
     const parsed = extractSemverLike(check.actual);
     if (!parsed) {
       return {
@@ -497,6 +503,7 @@ function inputManifestHash(configSet: DtsToolchainConfigSet): string {
       entryFile: configSet.entryFile,
       overlayOrder: configSet.overlayOrder,
       includeSearchPaths: configSet.includeSearchPaths ?? [],
+      ...(configSet.platformPackageMounts !== undefined && { platformPackageMounts: configSet.platformPackageMounts }),
       ...(configSet.defines && Object.keys(configSet.defines).length ? { defines: Object.fromEntries(Object.entries(configSet.defines).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) } : {}),
       ...(configSet.formerRootOverlayFiles?.length ? { formerRootOverlayFiles: [...configSet.formerRootOverlayFiles].sort() } : {}),
       files: entries
@@ -636,19 +643,24 @@ export function withEphemeralOverlayFragmentWrap(configSet: DtsToolchainConfigSe
  * base `dtc -@` → overlay DTBO → `fdtoverlay` in manifest order → `dt-validate`.
  * Restricted subprocess: isolated tmpdir, minimal env, hard timeout, no network assumptions.
  */
-export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}): DtsToolchainRunner {
+type DtsCompilationResult = DtsToolchainResult & { effectiveDtb?: Buffer };
+export type PlatformDtsCompilation = DtsToolchainConfigSet & { platformPackageMounts: readonly string[] };
+
+export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}): DtsToolchainRunner & {
+  compileEffectiveDtb(configSet: PlatformDtsCompilation, timeoutMs?: number): Promise<DtsCompilationResult>;
+} {
   const spawnFn = deps.spawnFn ?? nodeSpawn;
   const probeTools = deps.probeTools ?? (() => probeDtsToolchain(spawnFn));
   const tmpDirFactory = deps.tmpDirFactory ?? (() => mkdtempSync(join(tmpdir(), "dts-toolchain-")));
   const pinned = deps.pinnedVersions ?? loadPinnedToolchainVersions();
 
-  const runner: DtsToolchainRunner = {
+  const pipeline = {
     async probe() {
       return probeTools();
     },
 
-    async validate(configSet, opts = {}) {
-      const mode = opts.mode ?? "release";
+    async run(configSet: DtsToolchainConfigSet, opts: DtsToolchainValidateOptions = {}, compileOnly = false): Promise<DtsCompilationResult> {
+      const mode = configSet.platformPackageMounts !== undefined ? "release" : opts.mode ?? "release";
       const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
       const failOnSchema = opts.failOnSchema ?? mode === "release";
       const artifacts: DtsToolchainArtifacts = {
@@ -673,7 +685,7 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
 
       const probe = await probeTools();
       const versions = versionsFromProbe(probe);
-      const toolsReady = Boolean(probe.dtc.path && probe.fdtoverlay.path && probe.dtschema.path);
+      const toolsReady = Boolean(probe.dtc.path && probe.fdtoverlay.path && (compileOnly || probe.dtschema.path));
 
       if (!toolsReady) {
         const diagnostics: DtsToolchainDiagnostic[] = [
@@ -691,7 +703,7 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
         return softUnavailable(mode, versions, diagnostics);
       }
 
-      const pinCheck = checkPinnedToolchainVersions(versions, pinned);
+      const pinCheck = checkPinnedToolchainVersions(versions, pinned, !compileOnly);
       if (!pinCheck.ok) {
         const diagnostics: DtsToolchainDiagnostic[] = [
           {
@@ -790,10 +802,12 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
           }
         }
         const prepared = supplied ?? await prepareDtsSources(sourceInput);
+        if (configSet.frozenPreprocessing !== undefined && !isDeepStrictEqual(configSet.frozenPreprocessing, prepared?.receipt ?? null))
+          throw new DtsPreprocessingError("preprocess-stale", "当前预处理结果与固化修订不一致。", configSet.entryFile);
         if (prepared) artifacts.preprocessing = prepared.receipt;
         const semanticConfigSet = prepared ? { ...configSet, files: new Map([...configSet.files].map(([name, file]) =>
           [name, { content: prepared.documents.get(name)?.text ?? file.content }])) } : configSet;
-        const inputs = nativeDtcInputs(semanticConfigSet.files, [configSet.entryFile, ...configSet.overlayOrder], configSet.includeSearchPaths ?? []);
+        const inputs = nativeDtcInputs(semanticConfigSet.files, [configSet.entryFile, ...configSet.overlayOrder], configSet.includeSearchPaths ?? [], configSet.platformPackageMounts);
         if (inputs.issue) {
           rmSync(tmpDir, { recursive: true, force: true });
           const {line,...issue} = inputs.issue;
@@ -801,7 +815,9 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
             [{...issue,...(prepared ? {} : {line}),stage:"dtc",severity:"error"}], artifacts);
           return mode === "warn" ? {...result, ok:true} : result;
         }
-        compileConfigSet = withEphemeralOverlayFragmentWrap(withEphemeralEntryCompileStub({ ...semanticConfigSet, files:inputs.files }));
+        compileConfigSet = { ...semanticConfigSet, files:inputs.files };
+        if (configSet.platformPackageMounts === undefined)
+          compileConfigSet = withEphemeralOverlayFragmentWrap(withEphemeralEntryCompileStub(compileConfigSet));
       } catch (error) {
         rmSync(tmpDir, { recursive: true, force: true });
         if (!(error instanceof DtsPreprocessingError)) throw error;
@@ -836,7 +852,7 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
           const result = failed(mode, "timeout", versions, diagnostics, artifacts);
           return mode === "warn" ? { ...result, ok: true } : result;
         }
-        if (baseCompile.spawnError || (baseCompile.code !== 0 && baseCompile.code !== null)) {
+        if (baseCompile.spawnError || baseCompile.code !== 0) {
           diagnostics.push(...parseDtcStderr(baseCompile.stderr,tmpDir,configSet,compileConfigSet));
           if (diagnostics.length === 0) {
             diagnostics.push({
@@ -859,9 +875,9 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
           .digest("hex");
 
         const dtboPaths: string[] = [];
-        for (const overlayName of configSet.overlayOrder) {
+        for (const [index, overlayName] of configSet.overlayOrder.entries()) {
           const overlaySrc = join(tmpDir, overlayName);
-          const dtboPath = join(tmpDir, `${overlayName.replace(/[\\/]/g, "__")}.dtbo`);
+          const dtboPath = join(tmpDir, `overlay-${index}.dtbo`);
           const overlayCompile = await runProcess(
             spawnFn,
             probe.dtc.path!,
@@ -881,7 +897,7 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
             const result = failed(mode, "timeout", versions, diagnostics, artifacts);
             return mode === "warn" ? { ...result, ok: true } : result;
           }
-          if (overlayCompile.spawnError || (overlayCompile.code !== 0 && overlayCompile.code !== null)) {
+          if (overlayCompile.spawnError || overlayCompile.code !== 0) {
             diagnostics.push(...parseDtcStderr(overlayCompile.stderr,tmpDir,configSet,compileConfigSet));
             if (!diagnostics.some((d) => d.file === overlayName && d.severity === "error")) {
               diagnostics.push({
@@ -924,7 +940,7 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
             const result = failed(mode, "timeout", versions, diagnostics, artifacts);
             return mode === "warn" ? { ...result, ok: true } : result;
           }
-          if (overlayApply.spawnError || (overlayApply.code !== 0 && overlayApply.code !== null)) {
+          if (overlayApply.spawnError || overlayApply.code !== 0) {
             diagnostics.push({
               file: SKIPPED_FILE_LABEL,
               severity: "error",
@@ -939,9 +955,12 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
           }
         }
 
-        artifacts.effectiveDtbSha256 = createHash("sha256")
-          .update(readFileSync(effectiveDtb, "latin1"), "latin1")
-          .digest("hex");
+        const bytes = Buffer.from(readFileSync(effectiveDtb, "latin1"), "latin1");
+        artifacts.effectiveDtbSha256 = createHash("sha256").update(bytes).digest("hex");
+        if (compileOnly) {
+          if (diagnostics.some(issue => issue.severity === "error")) return failed(mode, "compile-failed", versions, diagnostics, artifacts);
+          return { ok: true, mode, compiler: versions, diagnostics, artifacts, effectiveDtb: bytes };
+        }
 
         // Prefer committed WiseEff Linux bindings with compatible-match so
         // proprietary golden properties are covered by vendor schema instead of
@@ -1019,10 +1038,13 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
     }
   };
 
-  const innerValidate = runner.validate.bind(runner);
+  const innerValidate = pipeline.run;
+  const runner = { probe: pipeline.probe,
+    validate: (configSet: DtsToolchainConfigSet, opts: DtsToolchainValidateOptions = {}) => innerValidate(configSet, opts),
+    compileEffectiveDtb: (configSet: PlatformDtsCompilation, timeoutMs?: number) => pipeline.run(configSet, {timeoutMs}, true) };
   runner.validate = async (configSet, opts = {}) => {
     const startedAt = Date.now();
-    const mode = opts.mode ?? "release";
+    const mode = configSet.platformPackageMounts !== undefined ? "release" : opts.mode ?? "release";
     try {
       const result = await innerValidate(configSet, opts);
       const durationMs = Math.max(0, Date.now() - startedAt);

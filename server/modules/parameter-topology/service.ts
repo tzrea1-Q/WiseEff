@@ -5,6 +5,7 @@ import { createUserInvocation } from "../auth/trustedInvocation";
 import type { AuditCorrelationContext } from "../audit/types";
 import type { AuthContext } from "../auth/types";
 import { resolveDtsConfigSetAsync } from "../dts";
+import { loadDtsPlatformMounts } from "./platformComposition";
 import type { ObjectStore } from "../logs/objectStore";
 import {
   createDtsToolchainRunner,
@@ -1061,8 +1062,10 @@ export async function validateConfigRevision(
   const overlayOrder = normalized.manifest.overlayOrder;
   const includeSearchPaths = normalized.manifest.includeSearchPaths;
 
+  const platformPackageMounts = await loadDtsPlatformMounts(db, revision.organizationId, revision.platformVersionId);
   const resolved = await resolveDtsConfigSetAsync({
     entryFile,
+    platformPackageMounts,
     includeSearchPaths,
     overlayOrder,
     preprocessing: revision.preprocessing,
@@ -1104,6 +1107,7 @@ export async function validateConfigRevision(
   const toolchainResult = await toolchain.validate(
     {
       defines: revision.preprocessing?.defines,
+      platformPackageMounts,
       entryFile,
       includeSearchPaths,
       overlayOrder,

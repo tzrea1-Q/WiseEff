@@ -1,3 +1,4 @@
+import { isPluginOverlay } from "../../../src/domain/dts/isPluginOverlay";
 import { parameterOrganizationId } from "../parameters/operatingScope";
 import posixPath from "node:path/posix";
 import { randomUUID } from "node:crypto";
@@ -15,7 +16,8 @@ import { closureManifest, composeDtsBuildInputs, dependencyFirstSharedResources,
 import { assertSharedDtsiNewReferences, lockSharedDtsiReferences } from "../shared-dtsi/lifecycle";
 import type { DtsBuildInputs } from "../contracts/dtoSchemas/dtsPreprocessing";
 import { DtsPreprocessingError, inspectDtsCppIncludes, type DtsPreprocessingReceipt } from "../dts/cppSources";
-import type { SharedReferenceSwitchPreview, SharedSwitchConflict } from "../contracts/dtoSchemas/canonicalMemberAddition";
+import type { PlatformBaselineSelection, SharedReferenceSwitchPreview, SharedSwitchConflict } from "../contracts/dtoSchemas/canonicalMemberAddition";
+import { getDtsPlatformVersion } from "../shared-dtsi/platformVersions";
 import type { ObjectStore } from "../logs/objectStore";
 import { asValueClient, listObservedProperties, lockSourceCatalogGovernance, nearestAncestorCompatibles, parseCompatibles, rawTextToPayload,
   resolveObservedSubject, syncPublishedCatalogProjectValuesInTransaction } from "../parameter-bindings/catalogProjectValueSync";
@@ -58,6 +60,7 @@ import type { InitialSharedDtsiPin } from "./initialSharedDtsi";
 
 export type MemberAdditionInput = {
   projectId: string; configSetId: string; candidateId?: string; fileId?: string;
+  platformBaselineVersionId?: string;
   sharedReference?: { resourceId: string; versionId: string; mountPath?: string; replaceVersionId?: string;
     convertPrivate?:{configRevisionId:string;fileId:string;fileVersionId:string} };
   removeSharedReference?: {resourceId:string;versionId:string};
@@ -85,6 +88,7 @@ type NewProperty = SourceRevisionNewProperty;
 type Proof = {
   kind: "member_addition"; organizationId: string; projectId: string; configSetId: string; setAsRoot?: boolean; initializeRoot?: true;
   initialSharedPins?: InitialSharedDtsiPin[];
+  platformBaseline?: PlatformBaselineSelection;
   candidateId: string | null; fileId: string; baseConfigRevisionId: string | null; baseDigest: string; proposedDigest: string;
   entryFile: string | null; includeSearchPaths: string[]; overlayOrder: string[];
   declaredBuildInputs: DtsBuildInputs; preprocessing?: DtsPreprocessingReceipt;
@@ -110,6 +114,7 @@ type Proof = {
     values: Array<{ definitionId: string; pointer: string; value: ContractJsonValue }> };
 };
 export type MemberAdditionPreview = {
+  platformBaseline?: PlatformBaselineSelection;
   proofToken: string; configSetId: string; fileName: string; format: "dts" | "json";
   members: Member[]; entryFile: string | null; includeSearchPaths: string[]; overlayOrder: string[];
   sharedReference?: Proof["sharedReference"];
@@ -151,14 +156,23 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
   if (!set) throw new ApiError("NOT_FOUND", "目标配置不存在或不属于当前项目。");
   await tx.query("select id from public.project_parameter_files where organization_id=$1 and project_id=$2 and (config_set_id=$3 or id=$4) order by id for update nowait",
     [parameterOrganizationId(auth), input.projectId, input.configSetId, input.fileId ?? null]);
-  const previous = (await tx.query<{ id: string; entry_file: string | null; include_search_paths: string[]; overlay_order: string[]; declared_build_inputs: DtsBuildInputs; preprocessing:DtsPreprocessingReceipt|null }>(
-    `select id,entry_file,include_search_paths,overlay_order,declared_build_inputs,preprocessing from public.dts_config_revisions
+  const previous = (await tx.query<{ id: string; entry_file: string | null; include_search_paths: string[]; overlay_order: string[]; declared_build_inputs: DtsBuildInputs; preprocessing:DtsPreprocessingReceipt|null; platform_version_id: string | null }>(
+    `select id,entry_file,include_search_paths,overlay_order,declared_build_inputs,preprocessing,platform_version_id from public.dts_config_revisions
      where organization_id=$1 and project_id=$2 and config_set_id=$3 and status='resolved' order by revision_number desc limit 1 for update nowait`,
     [parameterOrganizationId(auth), input.projectId, input.configSetId])).rows[0];
+  const selectingPlatform = input.platformBaselineVersionId !== undefined;
+  if (selectingPlatform && (!input.fileId || input.role !== "overlay" || input.setAsRoot || input.initializeRoot || input.json || input.pathCorrection || input.jsonCorrection || input.sharedReference || input.removeSharedReference || input.candidateId))
+    throw new ApiError("VALIDATION_FAILED", "请选择平台版本和项目中的产品 overlay。");
+  const versionId = input.platformBaselineVersionId ?? previous?.platform_version_id;
+  const platform = versionId ? await getDtsPlatformVersion(tx, auth, versionId) : null;
+  if (platform && !selectingPlatform && (input.setAsRoot || input.sharedReference || input.removeSharedReference))
+    conflict("请通过平台版本变更调整底树或共享包。");
+  if (selectingPlatform && !previous && set.pins.length && !sameSourceRevision(set.pins,platform!.pins))
+    conflict("已暂存的共享版本与平台不一致，请先核对暂存引用。");
   if (input.initializeRoot && previous) conflict("当前配置已建立修订，请刷新后核对根文件。");
   if (!previous) {
-    if (!input.setAsRoot || !input.fileId || input.role !== "base" || input.candidateId || input.json
-      || input.pathCorrection || input.jsonCorrection || input.sharedReference || input.removeSharedReference) {
+    if (!selectingPlatform && (!input.setAsRoot || !input.fileId || input.role !== "base" || input.candidateId || input.json
+      || input.pathCorrection || input.jsonCorrection || input.sharedReference || input.removeSharedReference)) {
       conflict("配置尚无可构建的当前来源版本，请先完成配置初始化。");
     }
     const latest = (await tx.query<{ status: string }>(`select status from public.dts_config_revisions
@@ -244,7 +258,7 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
     join public.dts_config_revisions revision on revision.id=member.config_revision_id
     where file.organization_id=$1 and file.project_id=$2 and file.config_set_id is null and revision.config_set_id=$3
       and member.shared_reference->>'resourceId'=$4 limit 1`,[parameterOrganizationId(auth),input.projectId,input.configSetId,input.sharedReference.resourceId])).rowCount);
-  const recomposing=Boolean(replacing||removing||recovering);
+  const recomposing=Boolean(replacing||removing||recovering||selectingPlatform && previous);
   const replaced=currentReferences.find(row=>row.resourceId===(removing??input.sharedReference)?.resourceId);
   if(removing&&(!replaced||replaced.versionId!==removing.versionId))conflict("当前固定引用已变化，请重新核对配置组成后预览。");
   if(removing&&!replaced?.direct)
@@ -257,12 +271,14 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
       join public.project_shared_dtsi_references ref on ref.id=snapshot.reference_id
       join public.shared_dtsi_revision_members member on member.revision_id=snapshot.revision_id and member.member_id=snapshot.member_id
       join public.project_parameter_files pf on pf.id=snapshot.file_id where ref.config_set_id=$1 order by pf.id`,[input.configSetId])).rows:[];
-  const pins=removing?currentReferences.filter(row=>row.direct&&row.resourceId!==removing.resourceId).map(({resourceId,versionId,mountPath})=>({resourceId,versionId,mountPath})):input.sharedReference ? [{resourceId:input.sharedReference.resourceId,versionId:input.sharedReference.versionId,mountPath:replaced?.mountPath??input.sharedReference.mountPath??""},
+  const pins=selectingPlatform ? platform!.pins : removing?currentReferences.filter(row=>row.direct&&row.resourceId!==removing.resourceId).map(({resourceId,versionId,mountPath})=>({resourceId,versionId,mountPath})):input.sharedReference ? [{resourceId:input.sharedReference.resourceId,versionId:input.sharedReference.versionId,mountPath:replaced?.mountPath??input.sharedReference.mountPath??""},
     ...(recomposing?currentReferences.filter(row=>row.direct&&row.resourceId!==input.sharedReference!.resourceId).map(({resourceId,versionId,mountPath})=>({resourceId,versionId,mountPath})):[])] : previous ? [] : set.pins;
   const initialShared = !previous && pins.length > 0;
   const sharedResources=await loadSharedDtsiClosure(tx,auth,pins);
   await assertSharedDtsiNewReferences(tx,auth,sharedResources,currentReferences);
-  const currentPins = currentReferences.map(({resourceId, versionId, mountPath}) => ({resourceId, versionId, mountPath}));
+  const previousPlatform = previous?.platform_version_id ? previous.platform_version_id === platform?.id ? platform : await getDtsPlatformVersion(tx,auth,previous.platform_version_id) : null;
+  const platformPackageMounts = platform?.pins.map(pin => pin.mountPath);
+  const currentPins = previousPlatform?.pins ?? currentReferences.map(({resourceId, versionId, mountPath}) => ({resourceId, versionId, mountPath}));
   const currentResources = await loadSharedDtsiClosure(tx,auth,currentPins);
   const completeResources = recomposing ? sharedResources : [...currentResources,
     ...sharedResources.filter(resource => !currentResources.some(existing => existing.resourceId === resource.resourceId))];
@@ -285,7 +301,7 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
     conflict("同一共享成员存在多个历史项目文件锚点，请先完成身份核对。");
   const shared=sharedResources[0]?.item??null;
   const additionSortOrder=shared?Math.max(...members.filter(member=>!beforeSources.some(source=>source.fileId===member.fileId)).map(member=>member.sortOrder))+1:input.sortOrder;
-  if(shared && !initialShared && (input.role!=="misc" || input.setAsRoot || input.json))throw new ApiError("VALIDATION_FAILED","共享资源以 include 用途加入完整配置。");
+  if(shared && !initialShared && !selectingPlatform && (input.role!=="misc" || input.setAsRoot || input.json))throw new ApiError("VALIDATION_FAILED","共享资源以 include 用途加入完整配置。");
   const reused=new Set<string>();
   for(const resource of sharedResources) {
     const current=(await tx.query<{versionId:string;mountPath:string}>("select revision_id as \"versionId\",mount_path as \"mountPath\" from public.project_shared_dtsi_references where config_set_id=$1 and resource_id=$2",[input.configSetId,resource.resourceId])).rows[0];
@@ -307,7 +323,10 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
     where organization_id=$1 and project_id=$2 and file_name=any($3::text[])`,[parameterOrganizationId(auth),input.projectId,sharedTargets.map(target=>configurationSourceFileName(input.configSetId,target.sourceName))])).rows:[];
   for(const collision of physicalCollisions)if(!sharedTargets.some(target=>target.fileId===collision.id && configurationSourceFileName(input.configSetId,target.sourceName)===collision.fileName))
     conflict("共享源码的目标位置已有文件，请调整挂载目录后重试；当前配置未改变。");
-  if (input.setAsRoot) {
+  if (selectingPlatform) {
+    if (existing?.configSetId !== input.configSetId || existing.format !== "dts" || !members.some(row => row.fileId === existing.id))
+      throw new ApiError("VALIDATION_FAILED", "产品 overlay 必须是当前项目配置中的 DTS 文件。");
+  } else if (input.setAsRoot) {
     if (input.candidateId || input.json || input.role !== "base" || existing?.format !== "dts"
       || existing.configSetId !== input.configSetId || !members.some((row) => row.fileId === existing.id && row.sourceName !== revision.entry_file)) {
       throw new ApiError("VALIDATION_FAILED", "请选择当前配置中尚未作为根文件的 DTS 文件。");
@@ -316,12 +335,12 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
   const target = adjusting ?? (removing ? members.find(member=>member.sourceName===revision.entry_file&&member.role==="base"&&member.format==="dts")??null : candidate ? { fileId: `member_${candidate.id}`, fileVersionId: candidate.id, sourceName: candidate.fileName,
     format: candidate.format, storageKey: candidate.storageKey!, checksum: candidate.checksum!, sizeBytes: candidate.sizeBytes! }
     : existing ? { fileId: existing.id, fileVersionId: existing.fileVersionId,
-      sourceName: input.setAsRoot ? members.find((row) => row.fileId === existing.id)!.sourceName : existing.fileName,
+      sourceName: input.setAsRoot || selectingPlatform ? members.find((row) => row.fileId === existing.id)!.sourceName : existing.fileName,
       format: existing.format, storageKey: existing.storageKey, checksum: existing.checksum, sizeBytes: existing.sizeBytes }
     : (converting?sharedTargets.find(member=>member.fileId===converting.fileId):sharedTargets[0])??null);
   if (!target || !["dts", "json"].includes(target.format)) throw new ApiError("VALIDATION_FAILED", "请选择 DTS/JSON 候选或已有文件。");
   const retainedMembers=members.filter(member=>!beforeSources.some(source=>source.fileId===member.fileId));
-  if (normalizeManifestLogicalPath(target.sourceName) !== target.sourceName || !conversion && retainedMembers.some((row) => row.sourceName === target.sourceName && (!(adjusting||input.setAsRoot||removing) || row.fileId !== target.fileId))) {
+  if (normalizeManifestLogicalPath(target.sourceName) !== target.sourceName || !conversion && retainedMembers.some((row) => row.sourceName === target.sourceName && (!(adjusting||input.setAsRoot||removing||selectingPlatform) || row.fileId !== target.fileId))) {
     conflict("文件来源名称不合法或与已有成员重名，请使用不同文件名重新上传。");
   }
   if(sharedTargets.length && !conversion) {
@@ -332,13 +351,36 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
     }
     if(additionSortOrder+sharedTargets.length-1>100000)throw new ApiError("VALIDATION_FAILED","完整依赖的成员列表顺序超过 100000，请先整理成员顺序。");
   }
+  if (platform && !selectingPlatform && !adjusting && (input.role === "base" || input.role === "overlay"))
+    conflict("平台配置已固定 config.dts 和一个产品 overlay。请以其他用途加入文件，再通过平台选择更换产品 overlay。");
   if (target.format === "json" && input.role === "overlay") throw new ApiError("VALIDATION_FAILED", "JSON 文件不能作为 DTS 覆盖层。");
   if (target.format !== "json" && input.json) throw new ApiError("VALIDATION_FAILED", "只有 JSON 文件可指定配置规范及字段映射。");
   let afterMembers: Member[] = [...retainedMembers.map(({ fileId, fileVersionId, sourceName, format, role, sortOrder, checksum, sizeBytes }) =>
     ({ fileId, fileVersionId, sourceName, format, role, sortOrder, checksum, sizeBytes })),
-  ...((!input.setAsRoot && !adjusting || initialShared) ? (removing||shared?sharedTargets:[target]).map((row,index)=>({ fileId: row.fileId, fileVersionId: row.fileVersionId, sourceName: row.sourceName, format: row.format,
+  ...((!input.setAsRoot && !adjusting || initialShared) ? (removing||shared||selectingPlatform?sharedTargets:[target]).map((row,index)=>({ fileId: row.fileId, fileVersionId: row.fileVersionId, sourceName: row.sourceName, format: row.format,
     role: shared ? "include" : input.role, sortOrder: additionSortOrder+index, checksum: row.checksum, sizeBytes: row.sizeBytes })) : [])].sort((a, b) => a.sortOrder - b.sortOrder || a.fileId.localeCompare(b.fileId));
   if(conversion)afterMembers=members.map(({fileId,fileVersionId,sourceName,format,role,sortOrder,checksum,sizeBytes})=>({fileId,fileVersionId,sourceName,format,role,sortOrder,checksum,sizeBytes}));
+  let platformBaseline: PlatformBaselineSelection | undefined;
+  if (selectingPlatform && platform) {
+    const configFileId = `platform_config_${sourceRevisionDigest(input.configSetId)}`;
+    if (afterMembers.some(member => member.sourceName === "config.dts" && member.fileId !== configFileId))
+      conflict("平台入口 config.dts 与现有项目或共享成员同名，请先调整来源路径。");
+    const samePlatform = previous?.platform_version_id === platform.id;
+    const currentRoot = members.find(member => member.fileId === configFileId && member.sourceName === "config.dts" && member.role === "base");
+    if (samePlatform && !currentRoot) conflict("当前配置缺少已固定的平台入口，请核对来源。");
+    if (samePlatform && previous.overlay_order.length === 1 && previous.overlay_order[0] === target.sourceName)
+      conflict("当前配置已使用选定的平台版本和产品 overlay。");
+    const configFileVersionId = samePlatform ? currentRoot!.fileVersionId
+      : `platform_version_${sourceRevisionDigest([input.configSetId, platform.id, revision.id])}`;
+    platformBaseline = { versionId:platform.id, name:platform.name, version:platform.version, previousVersionId:previous?.platform_version_id ?? null,
+      configFileId, configFileVersionId, overlayFileId:target.fileId, overlayFileVersionId:target.fileVersionId };
+    afterMembers = afterMembers.filter(member => member.fileId !== configFileId).map(member => {
+      if (member.fileId === target.fileId) return { ...member, role:"overlay" };
+      return member.format === "dts" && (member.role === "base" || member.role === "overlay") ? { ...member, role:"include" } : member;
+    });
+    afterMembers.unshift({ fileId:configFileId, fileVersionId:configFileVersionId, sourceName:"config.dts", format:"dts", role:"base",
+      sortOrder:0, sizeBytes:Buffer.byteLength(platform.configSource), checksum:`sha256:${sourceRevisionDigest(Buffer.from(platform.configSource))}` });
+  }
   // Replacement/removal may shrink the root, and moving a file can shorten several include paths.
   // Their final byte count is checked again after the exact edits.
   const fixedBytes = moving ? 0 : afterMembers.reduce((sum, member) =>
@@ -358,9 +400,15 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
     contents.set(member.fileId, text);
     if(!("content" in member))beforeContents.set(member.fileId,text);
   }
+  if (platformBaseline) {
+    contents.set(platformBaseline.configFileId, platform!.configSource);
+    const product = contents.get(target.fileId)!;
+    if (!isPluginOverlay(product))
+      throw new ApiError("VALIDATION_FAILED", "选中的产品 overlay 需要声明 /plugin/;。");
+  }
   let rootEdit: Proof["rootEdit"];
   let rootInsertion:{fileId:string;spans:{start:number;end:number}[]}|undefined;
-  if ((shared||removing) && !conversion && !initialShared) {
+  if ((shared||removing) && !conversion && !initialShared && !platform) {
     const root = members.find(member => member.sourceName === revision.entry_file && member.role === "base" && member.format === "dts");
     if (!root) throw new ApiError("VALIDATION_FAILED", "请先提供真实项目根文件并解析配置，再添加共享引用。");
     await assertProjectSourceWritable(tx, root.fileId);
@@ -443,13 +491,23 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
       : overlays.includes(row.sourceName) && row.format === "dts" ? { ...row, role: "overlay", sortOrder: overlays.indexOf(row.sourceName) + 1 } : row)
       .sort((a, b) => a.sortOrder - b.sortOrder || a.fileId.localeCompare(b.fileId));
   }
-  const previousEntry = input.setAsRoot ? target.sourceName : revision.entry_file ?? afterMembers.find((row) => row.format === "dts" && row.role === "base")?.sourceName ?? null;
-  const declaredBuildInputs = revision.declared_build_inputs;
+  const previousEntry = platform ? "config.dts" : input.setAsRoot ? target.sourceName : revision.entry_file ?? afterMembers.find((row) => row.format === "dts" && row.role === "base")?.sourceName ?? null;
+  const declaredBuildInputs = platform?.buildInputs ?? revision.declared_build_inputs;
   const {includeSearchPaths,defines} = composeDtsBuildInputs(declaredBuildInputs,completeResources);
   const overlayNames = afterMembers
     .filter(row => row.format === "dts" && (previous ? row.role === "overlay" : OVERLAY_ROLES.has(row.role as ConfigSetRole)))
     .map(row => row.sourceName);
-  if (initialShared) {
+  if (!previous && !platform && input.setAsRoot && isPluginOverlay(contents.get(target.fileId)!)) {
+    const files = new Map(afterMembers.filter(member => member.format === "dts").map(member => [member.sourceName, {
+      content:contents.get(member.fileId)!, fileVersionId:member.fileVersionId
+    }]));
+    const authored = await resolveDtsConfigSetAsync({entryFile:target.sourceName, includeSearchPaths, defines, overlayOrder:[], files});
+    const external = authored.diagnostics.filter(row => row.code === "dangling-reference" || row.code === "target-unresolved");
+    if (external.length) throw new ApiError("VALIDATION_FAILED", "产品 overlay 待关联平台基线。请选择提供这些节点的已发布平台版本，再检查并预览。", {
+      reason:"platform-baseline-required", diagnostics:external.map(row => ({...row, sourceName:row.fileName, severity:"error"}))
+    });
+  }
+  if (initialShared && !platform) {
     const files = new Map(afterMembers.filter(member => member.format === "dts").map(member => [member.sourceName, {
       content: contents.get(member.fileId)!, fileVersionId: member.fileVersionId
     }]));
@@ -458,6 +516,12 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
     const source = { entryFile: target.sourceName, includeSearchPaths, defines, overlayOrder: [...overlayNames, ...sharedEntries], files };
     const entries = new Set(initialDtsOverlayOrder(source));
     const missing = sharedEntries.filter(name => entries.has(name));
+    if (missing.length && isPluginOverlay(contents.get(target.fileId)!)) {
+      throw new ApiError("VALIDATION_FAILED", "产品 overlay 待关联平台基线。请选择声明包引用顺序的已发布平台版本。", {
+        reason:"platform-baseline-required", diagnostics:[{sourceName:target.sourceName,severity:"error",code:"platform-baseline-required",
+          message:"产品 overlay 未显式包含这些固定成员，平台 config.dts 应声明实际入口。"}]
+      });
+    }
     if (missing.length) {
       const before = contents.get(target.fileId)!;
       const { after, spans } = insertInitialSharedIncludes(source, sharedEntries, missing);
@@ -470,7 +534,7 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
         sizeBytes: Buffer.byteLength(after) } : member);
     }
   }
-  const previousOverlays = adjusting ? revision.overlay_order
+  const previousOverlays = selectingPlatform ? [target.sourceName] : platform || adjusting ? revision.overlay_order
     : input.setAsRoot ? overlayNames : [...revision.overlay_order,...overlayNames.filter(name=>!revision.overlay_order.includes(name))];
   let pathCorrection: Proof["pathCorrection"];
   if (moving) {
@@ -481,8 +545,9 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
     let retargeted: ReturnType<typeof retargetProjectIncludes> | undefined;
     if (moving.format === "dts" && previousEntry) {
       const sharedNames = new Set(currentResources.flatMap(resource => resource.item.members.map(member => mountedSharedPath(resource.mountPath, member.sourceName))));
+      if (platform) sharedNames.add("config.dts");
       try {
-        retargeted = retargetProjectIncludes({ entryFile: previousEntry, overlayOrder: previousOverlays, includeSearchPaths, defines, files }, from, to, sharedNames);
+        retargeted = retargetProjectIncludes({ entryFile: previousEntry, overlayOrder: previousOverlays, includeSearchPaths, defines, files, platformPackageMounts }, from, to, sharedNames);
       } catch (error) {
         if (!(error instanceof DtsPreprocessingError)) throw error;
         const prefix = files.get(error.fileName)?.content.slice(0, error.offset);
@@ -513,7 +578,8 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
   let resolved: ReturnType<typeof resolveDtsConfigSet> | null = null;
   const switchSource=(message:string,sourceName:string,offset?:number,node?:string,property?:string,identity=false):SharedSwitchConflict=>{
     const sharedSource=sharedTargets.find(source=>source.sourceName===sourceName);
-    const member=members.find(source=>source.sourceName===sourceName);
+    const member = platform && sourceName === "config.dts" ? afterMembers.find(source => source.sourceName === sourceName)
+      : members.find(source => source.sourceName === sourceName) ?? afterMembers.find(source => source.sourceName === sourceName);
     const historical=beforeSources.find(source=>source.sourceName===sourceName);
     const historicalReference=currentReferences.find(reference=>reference.id===historical?.referenceId);
     const mappedRoot=Boolean(rootInsertion&&member?.fileId===rootInsertion.fileId);
@@ -550,19 +616,19 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
     if (!entryFile || dts.filter((row) => row.role === "base").length !== 1
       || !dts.some((row) => row.sourceName === entryFile && row.role === "base")) conflict("DTS 配置需要唯一可用的基础入口，请检查文件用途。");
     const files = new Map(dts.map((row) => [row.sourceName, { content: contents.get(row.fileId)!, fileVersionId: row.fileVersionId }]));
-    if (!previous) overlayOrder = initialDtsOverlayOrder({ entryFile, includeSearchPaths, defines, overlayOrder, files });
-    resolved = await resolveDtsConfigSetAsync({ entryFile, includeSearchPaths, defines, overlayOrder, requireExactOrigins: true, files });
+    if (!previous && !platform) overlayOrder = initialDtsOverlayOrder({ entryFile, includeSearchPaths, defines, overlayOrder, files });
+    resolved = await resolveDtsConfigSetAsync({ entryFile, includeSearchPaths, defines, overlayOrder, requireExactOrigins: true, files, platformPackageMounts });
     diagnostics.push(...resolved.diagnostics.map(({ severity, code, message, fileName,offset }) => ({ ...switchSource(message,fileName,offset),severity,code,...(code==="dangling-reference"?{rawMessage:message}:{}),
-      message: rootDiagnosticMessage(code,message,input.setAsRoot||removing?fileName:undefined).replace(/^配置：/,"") })));
+      message: platform ? message : rootDiagnosticMessage(code,message,input.setAsRoot||removing?fileName:undefined).replace(/^配置：/,"") })));
     if (diagnostics.some((row) => row.severity === "error" || /dangling|unresolved/.test(row.code))) {
       refuseSwitch(new ApiError("VALIDATION_FAILED", removing?"移除后仍有项目 include/overlay 使用该来源，请修正项目源码，再返回移除任务重新预览。":"配置包含未解决的 include/overlay 引用，请修正来源后重试。", { diagnostics }),
         resolved.diagnostics.filter(row=>row.severity==="error"||/dangling|unresolved/.test(row.code)).map(row=>switchSource(removing||row.code==="preprocess-include-ambiguous"?rootDiagnosticMessage(row.code,row.message).replace(/^配置：/,""):row.message,row.fileName,row.offset)));
     }
-    if (!previous && resolved.preprocessing) {
+    if (!platform && !previous && resolved.preprocessing) {
       const configured = initialShared ? [...overlayNames, ...sharedTargets.map(member => member.sourceName)] : overlayNames;
       assertActiveInitialDtsIncludes({ entryFile, includeSearchPaths, defines, overlayOrder, files }, configured, resolved.preprocessing.sourceFiles);
     }
-    if (initialShared) {
+    if (!platform && initialShared) {
       const referenced = new Set(resolved.preprocessing?.declaredSourceFiles ?? resolved.sourceFiles);
       const unused = sharedTargets.filter(member => !referenced.has(member.sourceName));
       if (unused.length) throw new ApiError("VALIDATION_FAILED", "项目入口未引用完整的共享来源，请核对引用路径。", {
@@ -674,13 +740,13 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
   }
   if(dts.length && entryFile){
     const files=new Map(dts.map(row=>[row.sourceName,{content:contents.get(row.fileId)!,fileVersionId:row.fileVersionId}]));
-    const formerRootOverlayFiles = await loadFormerRootOverlayFiles(tx, input.configSetId, afterMembers, overlayOrder);
-    const validated = await (toolchain ?? createDtsToolchainRunner()).validate({ entryFile, includeSearchPaths, defines, overlayOrder, files, formerRootOverlayFiles, preparedSources: resolved?.preprocessing }, { mode: "release" });
-    const toolchainDiagnostics=validated.diagnostics.map((row) => {const source=sharedTargets.find(member=>member.sourceName===row.file)??members.find(member=>member.sourceName===row.file);
+    const formerRootOverlayFiles = platform ? [] : await loadFormerRootOverlayFiles(tx, input.configSetId, afterMembers, overlayOrder);
+    const validated = await (toolchain ?? createDtsToolchainRunner()).validate({ entryFile, includeSearchPaths, defines, overlayOrder, files, platformPackageMounts, formerRootOverlayFiles, preparedSources: resolved?.preprocessing }, { mode: "release" });
+    const toolchainDiagnostics=validated.diagnostics.map((row) => {const source=sharedTargets.find(member=>member.sourceName===row.file)??afterMembers.find(member=>member.sourceName===row.file);
       const text=source?contents.get(source.fileId):undefined,lines=text?.split("\n");
       const offset=row.line&&lines&&row.line<=lines.length?lines.slice(0,row.line-1).reduce((sum,line)=>sum+line.length+1,0):undefined;
       const sourceName=source?row.file:"配置";
-      const message=rootDiagnosticMessage(row.code??"toolchain","",input.setAsRoot&&source?`${sourceName}${row.line?`，第 ${row.line} 行`:""}`:undefined).replace(/^配置：/,"");
+      const message=platform ? row.message : rootDiagnosticMessage(row.code??"toolchain","",input.setAsRoot&&source?`${sourceName}${row.line?`，第 ${row.line} 行`:""}`:undefined).replace(/^配置：/,"");
       return { ...switchSource(message,sourceName,offset),severity: row.severity, code: row.code ?? "toolchain",message };});
     diagnostics.push(...toolchainDiagnostics);
     if (!validated.ok || validated.mode !== "release") refuseSwitch(new ApiError("VALIDATION_FAILED", "DTS 工具链未通过，当前组成未改变。", { diagnostics }),
@@ -727,10 +793,11 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
     ...(jsonCorrection ? { jsonCorrection } : {}),
     ...(sharedConversion?{sharedConversion}:{}),
     ...(!previous ? { initializeRoot: true as const, administratorId: auth.user.id } : input.setAsRoot ? { setAsRoot: true } : {}),
-    ...(initialShared ? { initialSharedPins: pins } : {}),
+    ...(platformBaseline ? { platformBaseline } : {}),
+    ...(!previous && (selectingPlatform || initialShared) ? { initialSharedPins: set.pins } : {}),
     ...(recomposing?{sharedSwitch:{beforeReferences:currentReferences,beforeSources,beforeMembers:members.map(({storageKey:_key,currentVersionId:_current,currentRole:_role,currentOrder:_order,...member})=>member),beforeFiles:[...beforeSources,...retainedSources.filter(source=>sharedTargets.some(target=>target.fileId===source.fileId))].map(({fileId,fileVersionId})=>({fileId,fileVersionId}))}}:{}),
     ...(removing?{sharedRemoval:{...removing,name:currentResources.find(resource=>resource.resourceId===removing.resourceId)!.name,version:currentResources.find(resource=>resource.resourceId===removing.resourceId)!.version},sharedClosure:closureManifest(sharedResources),sharedComposition:sharedResources.map(({item:_item,...resource})=>({...resource,sources:sharedTargets.filter(member=>member.resourceId===resource.resourceId).map(({memberId,fileId,fileVersionId,sourceName})=>({memberId,fileId,fileVersionId,sourceName}))})),rootEdit}:{}),
-    ...(shared&&!removing ? { ...(!initialShared ? { sharedReference: { resourceId: shared.resourceId, versionId: shared.id, version: shared.version, memberId: sharedTargets.find(member=>member.fileId===target.fileId)!.memberId, digest: shared.digest } } : {}),
+    ...((shared || selectingPlatform) && !removing ? { ...(shared && !initialShared && !selectingPlatform ? { sharedReference: { resourceId: shared.resourceId, versionId: shared.id, version: shared.version, memberId: sharedTargets.find(member=>member.fileId===target.fileId)!.memberId, digest: shared.digest } } : {}),
       sharedClosure:closureManifest(sharedResources),sharedComposition:sharedResources.filter(resource=>!reused.has(resource.resourceId)).map(({item:_item,...resource})=>({...resource,sources:sharedTargets.filter(member=>member.resourceId===resource.resourceId)
         .map(({memberId,fileId,fileVersionId,sourceName})=>({memberId,fileId,fileVersionId,sourceName}))})),...(rootEdit?{rootEdit}:{}) } : {}),
     candidateId: candidate?.id ?? null, fileId: target.fileId, baseConfigRevisionId: revision.id,
@@ -741,12 +808,14 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
     catalogRelease: snapshot ? { id: snapshot.release.id, digest: snapshot.release.digest } : null };
   const proof: Proof = { ...facts, proofDigest: sourceRevisionDigest(facts) };
   let switchPreview:SharedReferenceSwitchPreview|undefined;
-  if((replacing||removing)&&resolved&&entryFile) {
+  if((replacing||removing||selectingPlatform && previous)&&resolved&&entryFile) {
     const before=await resolveDtsConfigSetAsync({entryFile:revision.entry_file!,includeSearchPaths:revision.include_search_paths,overlayOrder:revision.overlay_order,
-      preprocessing:revision.preprocessing??undefined,defines:composeDtsBuildInputs(declaredBuildInputs,currentResources).defines,requireExactOrigins:true,
+      preprocessing:revision.preprocessing??undefined,defines:composeDtsBuildInputs(revision.declared_build_inputs,currentResources).defines,platformPackageMounts:previousPlatform?.pins.map(pin=>pin.mountPath),requireExactOrigins:true,
       files:new Map(members.filter(member=>member.format==="dts").map(member=>[member.sourceName,{content:beforeContents.get(member.fileId)!,fileVersionId:member.fileVersionId}]))});
     if(before.diagnostics.some(row=>row.severity==="error"))conflict("当前来源无法重现，请先修复来源证明后重新预览。");
     const oldNames=new Set(beforeSources.map(source=>source.sourceName)),nextNames=new Set(sharedTargets.map(source=>source.sourceName));
+    if (previousPlatform) oldNames.add("config.dts");
+    if (platform) nextNames.add("config.dts");
     const effective:SharedReferenceSwitchPreview["effective"]=[];
     for(const locator of new Set([...before.effective.nodesByLocator.keys(),...resolved.effective.nodesByLocator.keys()])) {
       const oldNode=before.effective.nodesByLocator.get(locator),nextNode=resolved.effective.nodesByLocator.get(locator);
@@ -762,7 +831,7 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
             before:oldValue,after:nextValue,originBefore,originAfter,localOverride});
       }
     }
-    switchPreview={beforeVersion:currentResources.find(resource=>resource.resourceId===(removing??shared)!.resourceId)!.version,afterVersion:removing?null:shared!.version,
+    switchPreview={beforeVersion:selectingPlatform ? previousPlatform?.version ?? 0 : currentResources.find(resource=>resource.resourceId===(removing??shared)!.resourceId)!.version,afterVersion:platformBaseline?.version ?? (removing?null:shared!.version),
       dependencies:{before:currentResources.map(({name,version,mountPath})=>({name,version,mountPath})),after:sharedResources.map(({name,version,mountPath})=>({name,version,mountPath}))},
       sources:[...new Set([...members.map(member=>member.sourceName),...afterMembers.map(member=>member.sourceName)])].map(sourceName=>({sourceName,
         before:beforeContents.get(members.find(member=>member.sourceName===sourceName)?.fileId??"")??null,
@@ -775,6 +844,7 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
     ...(sharedConversion?{sharedConversion}:{}),
     ...(shared ? { sharedReference: proof.sharedReference,sharedComposition:proof.sharedComposition, rootEdit } : {}),
     ...(switchPreview?{sharedSwitch:switchPreview}:{}),
+    ...(platformBaseline?{platformBaseline}:{}),
     ...(removing?{sharedRemoval:proof.sharedRemoval,sharedComposition:proof.sharedComposition,rootEdit}:{}),
     members: afterMembers, entryFile, includeSearchPaths, overlayOrder, diagnostics,
     impact: { parameterChanges: targets.length + newProperties.length + (input.json?.mappings.length ?? 0),
@@ -782,7 +852,7 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
       nodeRemovals: beforeNodes.filter((row) => !continuity?.nodes.some((node) => node.logicalNodeId === row.id)).length,
       retainedBindings: cohort.length - targets.filter((row) => row.action === "delete").length - restorations.length,
       sourceReplacements: originTransfers.length, restoredParameters: restorations.length } };
-  return { proof, preview, contents, candidate, target, resolved, checkedJson, organizationSnapshot: snapshot };
+  return { proof, preview, contents, candidate, target, resolved, checkedJson, platformVersionId:platform?.id, organizationSnapshot: snapshot };
 }
 
 export async function previewCanonicalMemberAddition(db: Database, storage: ObjectStore, auth: AuthContext, input: MemberAdditionInput,
@@ -830,7 +900,7 @@ export async function applyCanonicalMemberAddition(db: Database, storage: Object
       compatibleIsAuthoritative: true, invocation: security.invocation, requestId: security.requestId, refusalSink: security.refusalSink });
     await lockSourceConfigurationBindings(tx, { organizationId: parameterOrganizationId(auth), projectId: input.projectId, configSetId: input.configSetId });
     const derived=proof.sharedComposition?.flatMap(resource=>resource.sources.map(source=>proof.members.find(member=>member.fileId===source.fileId)!))??[];
-    if (candidate || proof.sharedReference && !proof.sharedConversion || proof.initializeRoot && derived.length) {
+    if (candidate || proof.sharedReference && !proof.sharedConversion || (proof.initializeRoot || proof.platformBaseline) && derived.length) {
       for(const source of derived.length?derived:[target])if(!proof.sharedSwitch?.beforeFiles.some(before=>before.fileId===source.fileId))await insertProjectParameterFile(tx, { id: source.fileId, organizationId: parameterOrganizationId(auth), projectId: input.projectId,
         fileName: proof.sharedComposition ? configurationSourceFileName(input.configSetId,source.sourceName) : source.sourceName, format: source.format, enabled: true });
       if (candidate) await tx.query("update public.project_parameter_file_candidates set file_id=$2 where id=$1 and status='ready' and file_id is null", [candidate.id, target.fileId]);
@@ -840,6 +910,22 @@ export async function applyCanonicalMemberAddition(db: Database, storage: Object
     const attribution = trustedDomainAttribution(security.invocation);
     let fileVersionId = target.fileVersionId;
     const versionIds = new Map<string, string>();
+    if (proof.platformBaseline) {
+      versionIds.set(proof.platformBaseline.configFileId,proof.platformBaseline.configFileVersionId);
+      versionIds.set(target.fileId,target.fileVersionId);
+    }
+    if (proof.platformBaseline && proof.platformBaseline.versionId !== proof.platformBaseline.previousVersionId) {
+      const { configFileId, configFileVersionId } = proof.platformBaseline;
+      const member = proof.members.find(source => source.fileId === configFileId)!;
+      const configSource = contents.get(configFileId)!;
+      const stored = await attempt.objectStore.put({ organizationId:parameterOrganizationId(auth), fileName:`${randomUUID()}.dts`,
+        contentType:"text/plain", bytes:Buffer.from(configSource) });
+      if (sourceRevisionDigest(await attempt.objectStore.getBounded!(stored.storageKey, MAX_PARAMETER_SOURCE_BYTES)) !== member.checksum.replace(/^sha256:/, ""))
+        conflict("平台入口快照写入校验失败，配置未改变。");
+      await tx.query("select public.materialize_dts_platform_config($1,$2)", [requestId,stored.storageKey]);
+      await ingestDtsFileVersion(tx,configFileVersionId,configSource,inspected.resolved?.preprocessing?.originalDocuments.get("config.dts"),
+        inspected.resolved ? new Set(inspected.resolved.effective.nodesByLocator.keys()) : undefined);
+    }
     for (const edit of proof.pathCorrection?.versions ?? []) {
       const member = proof.members.find(row => row.fileId === edit.fileId)!;
       const base = await getFileVersionById(tx, { versionId: edit.baseFileVersionId });
@@ -881,7 +967,7 @@ export async function applyCanonicalMemberAddition(db: Database, storage: Object
       if(source.fileId===target.fileId)fileVersionId = version.id;
       versionIds.set(source.fileId, version.id);
       if(!proof.sharedSwitch)await setCurrentVersion(tx, { fileId: source.fileId, versionId: version.id });
-      if (source.format === "dts" && !/\.(h|hpp)$/u.test(source.sourceName)) await ingestDtsFileVersion(tx, version.id, contents.get(source.fileId)!, inspected.resolved?.preprocessing?.originalDocuments.get(source.sourceName),
+      if ((!proof.platformBaseline || inspected.resolved?.sourceFiles.includes(source.sourceName)) && source.format === "dts" && !/\.(h|hpp)$/u.test(source.sourceName)) await ingestDtsFileVersion(tx, version.id, contents.get(source.fileId)!, inspected.resolved?.preprocessing?.originalDocuments.get(source.sourceName),
         inspected.resolved ? new Set(inspected.resolved.effective.nodesByLocator.keys()) : undefined);
     }
     if (proof.rootEdit) {
@@ -900,11 +986,13 @@ export async function applyCanonicalMemberAddition(db: Database, storage: Object
     }
     if(proof.sharedSwitch) {
       await tx.query("select public.apply_shared_dtsi_switch($1,$2::jsonb)",[requestId,JSON.stringify(derived.map(source=>({fileId:source.fileId,fileVersionId:versionIds.get(source.fileId)!})))]);
-    } else if(proof.sharedConversion || proof.pathCorrection || proof.jsonCorrection) {
+    }
+    if (proof.sharedSwitch && !proof.platformBaseline || proof.sharedConversion || proof.pathCorrection || proof.jsonCorrection) {
       // Exact existing versions acquire an immutable upstream reference; no source or role is rewritten.
-    } else if (input.setAsRoot) {
+    } else if (input.setAsRoot || proof.platformBaseline) {
       const sharedIds = new Set(derived.map(source => source.fileId));
       for (const member of proof.members) {
+        if (member.fileId === proof.platformBaseline?.configFileId || proof.sharedSwitch && sharedIds.has(member.fileId)) continue;
         const updated = await tx.query(`update public.project_parameter_files set config_set_id=$6,config_set_role=$4,config_set_sort_order=$5,updated_at=now()
           where id=$1 and organization_id=$2 and project_id=$3 and config_set_id is not distinct from $8::text and current_version_id=$7`,
         [member.fileId, parameterOrganizationId(auth), input.projectId, member.role === "include" ? "misc" : member.role, member.sortOrder, input.configSetId,
@@ -942,7 +1030,7 @@ export async function applyCanonicalMemberAddition(db: Database, storage: Object
     if (proof.entryFile && proof.continuity) {
       const revision = await ingestConfigRevisionInTransaction(tx, { organizationId: parameterOrganizationId(auth), projectId: input.projectId,
         configSetId: input.configSetId, entryFile: proof.entryFile, includeSearchPaths: proof.includeSearchPaths,
-        overlayOrder: proof.overlayOrder, preprocessing:proof.preprocessing, declaredBuildInputs:proof.declaredBuildInputs, members }, auth, { createdByUserId: auth.user.id, domain: attribution }, { reviewedSource: proof.continuity, preparedSources: inspected.resolved?.preprocessing });
+        overlayOrder: proof.overlayOrder, platformVersionId:inspected.platformVersionId, preprocessing:proof.preprocessing, declaredBuildInputs:proof.declaredBuildInputs, members }, auth, { createdByUserId: auth.user.id, domain: attribution }, { reviewedSource: proof.continuity, preparedSources: inspected.resolved?.preprocessing });
       if (revision.status !== "resolved") conflict("文件组成无法构建，所有变更已回滚。");
       if(snapshot)await produceDtsReviewEvidenceInTransaction(tx,db,storage,auth,revision.id);
       revisionId = revision.id;
@@ -973,7 +1061,7 @@ export async function applyCanonicalMemberAddition(db: Database, storage: Object
       if (!old || currentBinding.status !== "current" || currentBinding.binding.currentValueId !== entry.oldValueId || !pinned) conflict("参数当前值已变化，所有变更已回滚。");
       const change = proof.targets.find((row) => row.bindingId === entry.bindingId), deleted = change?.action === "delete";
       const afterFileId = change?.afterFileId ?? entry.fileId;
-      const afterFileVersionId = versionIds.get(afterFileId) ?? proof.members.find((member) => member.fileId === afterFileId)?.fileVersionId ?? (deleted&&proof.sharedRemoval?entry.fileVersionId:undefined);
+      const afterFileVersionId = versionIds.get(afterFileId) ?? proof.members.find((member) => member.fileId === afterFileId)?.fileVersionId ?? (deleted&&(proof.sharedRemoval||proof.platformBaseline)?entry.fileVersionId:undefined);
       if(!afterFileVersionId)conflict("参数来源缺少精确的文件版本，所有变更已回滚。");
       const property = entry.format === "dts" && !deleted ? observed.find((row) => row.fileId === afterFileId && row.logicalNodeId === entry.logicalNodeId && row.propertyKey === entry.propertyName) : null;
       if (entry.format === "dts" && !deleted && !property) conflict("参数来源未完整生成，所有变更已回滚。");
@@ -989,7 +1077,7 @@ export async function applyCanonicalMemberAddition(db: Database, storage: Object
         : { kind: "dts-property", propertyOccurrenceId: property!.propertyOccurrenceId, nodeOccurrenceId: property!.nodeOccurrenceId,
           fileVersionId: afterFileVersionId, propertyName: entry.propertyName };
       const sourcePinId = randomUUID();
-      const baseMember = proof.members.find((member) => member.fileId === entry.fileId) ?? (proof.sharedRemoval?proof.sharedSwitch?.beforeMembers.find(member=>member.fileId===entry.fileId&&member.fileVersionId===entry.fileVersionId):undefined);
+      const baseMember = proof.members.find((member) => member.fileId === entry.fileId) ?? (proof.sharedRemoval||proof.platformBaseline?proof.sharedSwitch?.beforeMembers.find(member=>member.fileId===entry.fileId&&member.fileVersionId===entry.fileVersionId):undefined);
       if(deleted&&!baseMember)conflict("删除参数缺少精确的原始来源成员，所有变更已回滚。");
       const deletionProof = deleted ? { kind: "dts-source-absence-v1", scannerVersion: "dts-config-v1",
         beforeValueDigest: old.value.valueDigest.startsWith("sha256:") ? old.value.valueDigest : `sha256:${old.value.valueDigest}`,
@@ -1029,11 +1117,11 @@ export async function applyCanonicalMemberAddition(db: Database, storage: Object
       ...(proof.pathCorrection ? { pathCorrection: proof.pathCorrection } : {}),
       ...(jsonCorrection ? { jsonCorrection } : {}),
       ...(proof.sharedComposition?{derivedSources:derived.map(source=>({fileId:source.fileId,fileVersionId:versionIds.get(source.fileId)!}))}:{}),
-      ...(proof.rootEdit ? { rootFileVersionId: versionIds.get(proof.rootEdit.fileId) }
+      ...(proof.platformBaseline ? { rootFileVersionId:proof.platformBaseline.configFileVersionId } : proof.rootEdit ? { rootFileVersionId: versionIds.get(proof.rootEdit.fileId) }
         : proof.initializeRoot && derived.length ? { rootFileVersionId: fileVersionId } : {}), sourceRevisionProofDigest: proof.proofDigest, results };
     await writeTrustedAuditEventInTx(asAuditTx(tx), { id: auditRef, invocation: security.invocation, app: "parameters", kind: "parameter-topology-governance",
       action: "value-change-applied", severity: "Medium", projectId: input.projectId, targetType: "project-parameter-value-change-request", targetId: requestId,
-      metadata: { applicationMode: "administrator_direct", appliedByUserId: auth.user.id, requestKind: "member_addition", operation: proof.jsonCorrection ? "correct_json_instance" : proof.pathCorrection ? "correct_source_path" : proof.sharedConversion?"convert_private_shared":proof.sharedRemoval?"remove_shared_reference":proof.sharedSwitch?"switch_shared_version":proof.initializeRoot ? "initialize_root" : input.setAsRoot ? "set_root" : "add_member",
+      metadata: { applicationMode: "administrator_direct", appliedByUserId: auth.user.id, requestKind: "member_addition", operation: proof.platformBaseline ? proof.baseConfigRevisionId ? "switch_platform" : "initialize_platform" : proof.jsonCorrection ? "correct_json_instance" : proof.pathCorrection ? "correct_source_path" : proof.sharedConversion?"convert_private_shared":proof.sharedRemoval?"remove_shared_reference":proof.sharedSwitch?"switch_shared_version":proof.initializeRoot ? "initialize_root" : input.setAsRoot ? "set_root" : "add_member",
         restoredParameters: proof.restorations?.length ?? 0, configSetId: input.configSetId, result: receipt }, traceId: security.requestId });
     if (candidate) await tx.query("update public.project_parameter_file_candidates set status='active',activated_at=now(),activated_by_user_id=$2,activated_version_id=$3 where id=$1 and status='ready'",
       [candidate.id, auth.user.id, fileVersionId]);

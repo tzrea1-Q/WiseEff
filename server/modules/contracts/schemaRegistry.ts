@@ -1,5 +1,6 @@
 import type { RouteManifestEntry } from "./routeManifest";
 import { sharedDtsiSchemaRegistry } from "./dtoSchemas/sharedDtsi";
+import { dtsPlatformRegistry } from "./dtoSchemas/dtsPlatformVersions";
 import { organizationDeletionSchemaRegistry } from "./dtoSchemas/organizationDeletion";
 import { accountTransferSchemaRegistry } from "./dtoSchemas/accountTransfer";
 import { parameterCatalogSchemaRegistry } from "./dtoSchemas/parameterCatalog";
@@ -64,6 +65,7 @@ export const schemaRegistry: Record<string, ContractSchemaRef> = {
   "parameterFiles.prepareProjectLocalOverride": { summary: "Prepare an exact project-owned property or node operation source draft", tags: ["parameter-files"],
     requestBody: "ProjectLocalOverrideRequest", responseBody: "ProjectLocalOverrideResponse", additionalResponses: { "403": "ErrorResponse", "409": "ErrorResponse" } },
   ...sharedDtsiSchemaRegistry,
+  ...dtsPlatformRegistry,
   ...organizationDeletionSchemaRegistry,
   ...accountTransferSchemaRegistry,
   ...assetHandoverSchemaRegistry,
