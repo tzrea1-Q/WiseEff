@@ -10,6 +10,7 @@ import { requestJson } from "../../test/testClient";
 import { makeTestAuthContext } from "../../testing/authContext";
 import { installDriverSourceFixture } from "../../testing/parameterCatalog/driverSource";
 import { createEphemeralTestDatabase } from "../../testing/testDatabase";
+import { loadDtsPlatformMounts } from "../parameter-topology/platformComposition";
 import { createTrustedRefusalAuditSink } from "../audit/trustedRefusalSink";
 import { dropLabRuntimeLogins, provisionPublicationRuntimeLogins } from "../catalog-publication/runtime/provisionRuntimeLogins";
 import type { ReloadCandidateDto, ReloadRunDto } from "../dts-reload/types";
@@ -25,7 +26,7 @@ const projectId = "platform-overlay-board";
 const home = makeTestAuthContext({ organizationId:org, userId:"platform-product-admin", roles:[{roleId:"admin", projectId:null}] });
 const registry = "/api/v2/dts-platform-versions";
 const board = '/dts-v1/;\n/plugin/;\n&rootparam { board_id = <24501>; iin_max = <42>; };\n';
-const configSource = '/dts-v1/;\n/include/ "active/power.dtsi"\n/ { model = "CMM"; compatible = "test,cmm"; };\n';
+const configSource = '/dts-v1/;\n/include/ "active/power.dtsi"\n/include/ "nanchang_vdec.dtsi"\n/include/ "bus.dtsi"\n/ { model = "CMM"; compatible = "test,cmm"; };\n';
 type Pin = { resourceId:string; versionId:string; mountPath:string };
 type Version = { id:string; version:number; name:string };
 type Preview = {
@@ -80,11 +81,14 @@ describe("platform baselines and product overlays through the project workbench"
     pins = [
       await publish("CMM platform", [
         {sourceName:"power.dtsi", content:'/ { soc { rootparam: system-parameters { compatible = "acme,power"; iin_max = <36>; }; i2c6: i2c@6000 {}; }; };'},
+        {sourceName:"bus.dtsi", content:'/ { common-bus {}; };'},
       ], "active"),
       await publish("Other board variant", [
-        {sourceName:"power.dtsi", content:'/ { soc { rootparam: other-board {}; i2c6: i2c@7000 {}; }; };'},
-        {sourceName:"unused.dtsi", content:'&only_on_another_product { enabled; };'},
-      ], "other"),
+        {sourceName:"nanchang/power.dtsi", content:'/ { soc { rootparam: other-board {}; i2c6: i2c@7000 {}; }; };'},
+        {sourceName:"nanchang/unused.dtsi", content:'&only_on_another_product { enabled; };'},
+        {sourceName:"nanchang/nanchang_vdec.dtsi", content:'/ { video-decoder {}; };'},
+        {sourceName:"nanchang/bus.dtsi", content:'/ { platform-bus {}; };'},
+      ], "nanchang"),
     ];
   }, 120_000);
 
@@ -136,6 +140,21 @@ describe("platform baselines and product overlays through the project workbench"
     expect(result.status, result.bodyText).toBe(403);
     expect((await db.query("select id from public.dts_platform_versions where organization_id=$1 and name=$2", [org, name])).rows).toEqual([]);
   }, 30_000);
+
+  it("replays a legacy platform with its original mounts and publishes directory lookup as a separate version", async () => {
+    const id = randomUUID(), name = "Historical CMM";
+    await db.query(`insert into public.dts_platform_versions
+      (id, organization_id, name, version, config_source, pins, build_inputs, created_by_user_id, use_package_directories)
+      values ($1,$2,$3,1,$4,$5,'{"includeSearchPaths":[],"defines":{}}',$6,false)`,
+      [id, org, name, configSource, JSON.stringify(pins), home.user.id]);
+    expect(await loadDtsPlatformMounts(api, org, id)).toEqual(["active", "nanchang"]);
+    const published = await call<{item:Version}>(registry, "POST", {name, configSource, pins});
+    expect(published.status, published.bodyText).toBe(201);
+    expect(published.body.item.version).toBe(2);
+    const repeated = await call<{item:Version}>(registry, "POST", {name, configSource, pins});
+    expect(repeated.body.item.id).toBe(published.body.item.id);
+    expect(await loadDtsPlatformMounts(api, org, id)).toEqual(["active", "nanchang"]);
+  });
 
   it("records both exact source checksums when a platform upgrade removes a bound property from a retained file", async () => {
     const set = await createConfigSet(db,home,{projectId,name:"Retained root deletion"});
@@ -212,6 +231,8 @@ describe("platform baselines and product overlays through the project workbench"
     expect(topology.status, topology.bodyText).toBe(200);
     const tree: TopologyTree = topology.body.item;
     if (tree.view !== "effective") throw new Error("Expected the applied effective topology");
+    expect(tree.nodes.map(row => row.locator)).toEqual(expect.arrayContaining(["/video-decoder", "/platform-bus"]));
+    expect(tree.nodes.some(row => row.locator === "/common-bus")).toBe(false);
     const node = tree.nodes.find(row => row.locator === "/soc/system-parameters");
     const occurrence = node?.effects.filter(row => row.propertyName === "iin_max").at(-1);
     expect(occurrence).toBeDefined();
@@ -250,6 +271,7 @@ describe("platform baselines and product overlays through the project workbench"
       platformVersionId:platform.body.item.id, platformPins:pins, entryFile:"config.dts", overlayOrder:["cmm-overlay.dts"]});
     expect(exported.body.files.find(source => source.name === "cmm-overlay.dts")?.content).toBe(changed);
     expect(exported.body.files.find(source => source.name === "config.dts")?.content).toBe(configSource);
+    expect(exported.body.files.find(source => source.name === "nanchang/nanchang/nanchang_vdec.dtsi")?.content).toContain("video-decoder");
 
     const reload = `/api/v1/dts-reload/projects/${projectId}`;
     const available = await call<{items:ReloadCandidateDto[]}>(`${reload}/candidates`);

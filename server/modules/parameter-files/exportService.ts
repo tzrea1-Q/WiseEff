@@ -276,7 +276,7 @@ export async function exportConfigSet(
     ? await createDtsToolchainRunner().validate({
       entryFile: snapshot.entryFile, includeSearchPaths: snapshot.includeSearchPaths, defines: resolvedBuildInputs.defines,
       overlayOrder: snapshot.overlayOrder, formerRootOverlayFiles: snapshot.formerRootOverlayFiles, files: snapshot.toolchainFiles,
-      ...(platform ? { platformPackageMounts: platform.pins.map(pin => pin.mountPath), frozenPreprocessing: snapshot.preprocessing ?? null } : {}),
+      ...(platform ? { platformPackageMounts: platform.packageMounts, frozenPreprocessing: snapshot.preprocessing ?? null } : {}),
     }, { mode: mode === "block" ? "release" : mode }) : null;
   const validation = complete ? { ok:complete.ok, mode, compiler:complete.compiler.dtc ? "dtc" as const : "unavailable" as const, diagnostics:complete.diagnostics }
     : await (deps.validator ?? createSubprocessDtcValidator()).validate(dtsFilesForValidation, {mode});

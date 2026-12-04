@@ -819,7 +819,7 @@ async function ingestConfigRevisionTx(
      order by revision_number desc limit 1`, scope)).rows[0];
   const platformVersionId = manifest.platformVersionId ?? prior?.platform_version_id;
   const platform = await readPinnedDtsPlatform(tx, manifest.organizationId, platformVersionId);
-  const platformPackageMounts = platform?.pins.map(pin => pin.mountPath);
+  const platformPackageMounts = platform?.packageMounts;
   if (platform && (normalized.manifest.entryFile !== "config.dts" || normalized.manifest.overlayOrder.length !== 1
     || dtsMembers.find(member => member.fileName === normalized.manifest.entryFile)?.content !== platform.configSource
     || !dtsMembers.some(member => member.fileName === normalized.manifest.overlayOrder[0] && member.role === "overlay"))) {

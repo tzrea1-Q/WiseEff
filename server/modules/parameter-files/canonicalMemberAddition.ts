@@ -18,6 +18,7 @@ import type { DtsBuildInputs } from "../contracts/dtoSchemas/dtsPreprocessing";
 import { DtsPreprocessingError, inspectDtsCppIncludes, type DtsPreprocessingReceipt } from "../dts/cppSources";
 import type { PlatformBaselineSelection, SharedReferenceSwitchPreview, SharedSwitchConflict } from "../contracts/dtoSchemas/canonicalMemberAddition";
 import { getDtsPlatformVersion } from "../shared-dtsi/platformVersions";
+import { loadDtsPlatformMounts } from "../parameter-topology/platformComposition";
 import type { ObjectStore } from "../logs/objectStore";
 import { asValueClient, listObservedProperties, lockSourceCatalogGovernance, nearestAncestorCompatibles, parseCompatibles, rawTextToPayload,
   resolveObservedSubject, syncPublishedCatalogProjectValuesInTransaction } from "../parameter-bindings/catalogProjectValueSync";
@@ -89,6 +90,7 @@ type Proof = {
   kind: "member_addition"; organizationId: string; projectId: string; configSetId: string; setAsRoot?: boolean; initializeRoot?: true;
   initialSharedPins?: InitialSharedDtsiPin[];
   platformBaseline?: PlatformBaselineSelection;
+  platformPackageMounts?: string[];
   candidateId: string | null; fileId: string; baseConfigRevisionId: string | null; baseDigest: string; proposedDigest: string;
   entryFile: string | null; includeSearchPaths: string[]; overlayOrder: string[];
   declaredBuildInputs: DtsBuildInputs; preprocessing?: DtsPreprocessingReceipt;
@@ -277,7 +279,7 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
   const sharedResources=await loadSharedDtsiClosure(tx,auth,pins);
   await assertSharedDtsiNewReferences(tx,auth,sharedResources,currentReferences);
   const previousPlatform = previous?.platform_version_id ? previous.platform_version_id === platform?.id ? platform : await getDtsPlatformVersion(tx,auth,previous.platform_version_id) : null;
-  const platformPackageMounts = platform?.pins.map(pin => pin.mountPath);
+  const platformPackageMounts = await loadDtsPlatformMounts(tx, parameterOrganizationId(auth), platform?.id);
   const currentPins = previousPlatform?.pins ?? currentReferences.map(({resourceId, versionId, mountPath}) => ({resourceId, versionId, mountPath}));
   const currentResources = await loadSharedDtsiClosure(tx,auth,currentPins);
   const completeResources = recomposing ? sharedResources : [...currentResources,
@@ -794,6 +796,8 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
     ...(sharedConversion?{sharedConversion}:{}),
     ...(!previous ? { initializeRoot: true as const, administratorId: auth.user.id } : input.setAsRoot ? { setAsRoot: true } : {}),
     ...(platformBaseline ? { platformBaseline } : {}),
+    ...(platform && platformPackageMounts && !isDeepStrictEqual(platformPackageMounts, platform.pins.map(pin => pin.mountPath))
+      ? { platformPackageMounts } : {}),
     ...(!previous && (selectingPlatform || initialShared) ? { initialSharedPins: set.pins } : {}),
     ...(recomposing?{sharedSwitch:{beforeReferences:currentReferences,beforeSources,beforeMembers:members.map(({storageKey:_key,currentVersionId:_current,currentRole:_role,currentOrder:_order,...member})=>member),beforeFiles:[...beforeSources,...retainedSources.filter(source=>sharedTargets.some(target=>target.fileId===source.fileId))].map(({fileId,fileVersionId})=>({fileId,fileVersionId}))}}:{}),
     ...(removing?{sharedRemoval:{...removing,name:currentResources.find(resource=>resource.resourceId===removing.resourceId)!.name,version:currentResources.find(resource=>resource.resourceId===removing.resourceId)!.version},sharedClosure:closureManifest(sharedResources),sharedComposition:sharedResources.map(({item:_item,...resource})=>({...resource,sources:sharedTargets.filter(member=>member.resourceId===resource.resourceId).map(({memberId,fileId,fileVersionId,sourceName})=>({memberId,fileId,fileVersionId,sourceName}))})),rootEdit}:{}),
@@ -810,7 +814,8 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
   let switchPreview:SharedReferenceSwitchPreview|undefined;
   if((replacing||removing||selectingPlatform && previous)&&resolved&&entryFile) {
     const before=await resolveDtsConfigSetAsync({entryFile:revision.entry_file!,includeSearchPaths:revision.include_search_paths,overlayOrder:revision.overlay_order,
-      preprocessing:revision.preprocessing??undefined,defines:composeDtsBuildInputs(revision.declared_build_inputs,currentResources).defines,platformPackageMounts:previousPlatform?.pins.map(pin=>pin.mountPath),requireExactOrigins:true,
+      preprocessing:revision.preprocessing??undefined,defines:composeDtsBuildInputs(revision.declared_build_inputs,currentResources).defines,
+      platformPackageMounts:previousPlatform?.id === platform?.id ? platformPackageMounts : await loadDtsPlatformMounts(tx, parameterOrganizationId(auth), previousPlatform?.id),requireExactOrigins:true,
       files:new Map(members.filter(member=>member.format==="dts").map(member=>[member.sourceName,{content:beforeContents.get(member.fileId)!,fileVersionId:member.fileVersionId}]))});
     if(before.diagnostics.some(row=>row.severity==="error"))conflict("当前来源无法重现，请先修复来源证明后重新预览。");
     const oldNames=new Set(beforeSources.map(source=>source.sourceName)),nextNames=new Set(sharedTargets.map(source=>source.sourceName));

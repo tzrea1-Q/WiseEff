@@ -51,7 +51,7 @@ export async function createDtsPlatformVersion(db:Database,auth:AuthContext,inpu
     const pins = JSON.stringify(input.pins), build = JSON.stringify(buildInputs);
     // The organization reference lock serializes version numbering and identical retries.
     const current = (await tx.query<{id:string;version:number;matches:boolean}>(`select id,version,
-      config_source=$3 and pins=$4::jsonb and build_inputs=$5::jsonb as matches from public.dts_platform_versions
+      use_package_directories and config_source=$3 and pins=$4::jsonb and build_inputs=$5::jsonb as matches from public.dts_platform_versions
       where organization_id=$1 and name=$2 order by version desc limit 1`,[organization,input.name,input.configSource,pins,build])).rows[0];
     if (current?.matches) return getDtsPlatformVersion(tx,auth,current.id);
     const id = randomUUID(), version = (current?.version ?? 0) + 1;
