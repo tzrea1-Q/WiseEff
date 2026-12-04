@@ -598,7 +598,7 @@ describe("ProjectConfigurationWorkbench", () => {
     }});
     renderSourceWorkbench({apiClient, fileRepository:createFileRepository({downloadVersion:vi.fn(async()=>({fileName:"aurora-board.dts",
       contentType:"text/plain",bytes:new TextEncoder().encode(plugin)}))}), topologyRepository:createTopologyRepository({
-      listConfigRevisions:vi.fn(async()=>applied ? [{id:"first",configSetId:"cs-default",revisionNumber:1,status:"resolved",createdAt:"today",
+      listConfigRevisions:vi.fn(async()=>applied ? [{id:"first",configSetId:"cs-default",revisionNumber:1,status:"resolved" as const,createdAt:"today",
         entryFile:"config.dts",overlayOrder:["aurora-board.dts"],platformVersionId:platformId}] : [])})});
     expect(await screen.findByText("产品 overlay 源码版本已保存，待关联平台基线。")).toBeVisible();
     expect(screen.queryByRole("button",{name:"以此文件建立首条修订"})).not.toBeInTheDocument();

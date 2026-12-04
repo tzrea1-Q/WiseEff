@@ -3,7 +3,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthContext } from "../auth/types";
 import { createAgentInvocation, createUserInvocation } from "../auth/trustedInvocation";
 import type { ObjectStore, StoredObject } from "../logs/objectStore";
-import type { Database, QueryResult, Queryable } from "../../shared/database/client";
+import type { Database, QueryResult } from "../../shared/database/client";
 import { ApiError } from "../../shared/http/errors";
 
 vi.mock("../audit/repository", () => ({
@@ -229,8 +229,7 @@ function createRestoreDb(options: { residue: Record<string, unknown> | null }) {
 
   const db: Database = {
     query: (text, values = []) => runQuery(text, values),
-    transaction: async <T,>(fn: (queryable: Queryable) => Promise<T>) =>
-      fn({ query: (text, values = []) => runQuery(text, values) })
+    transaction: async fn => fn(db)
   };
 
   return { db, calls, inserts };
@@ -244,7 +243,7 @@ function objectStore(): ObjectStore {
         checksumSha256: "sha",
         fileSizeBytes: input.bytes.length,
         contentType: input.contentType,
-        organizationId: input.organizationId
+        fileName: input.fileName
       };
       return stored;
     }),

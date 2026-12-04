@@ -285,7 +285,9 @@ export const S2_SCH_0369_FINGERPRINT = "e0c64ede0ddcab825f166a3f86f65aea0382f5ee
 export const S2_SCH_0371_FINGERPRINT = "9e41deec30c6b2891da1460f8149ca34545e0c0c6d6505d98c27f9918d03dd8a";
 /** 0376 invalidates activation checkpoints after catalog release or materialization rewrites. */
 export const S2_SCH_0376_FINGERPRINT = "41444c6a345143bc4b81fb502cec33a0420a25e2e9ab5ab7f53b9f64c5f276db";
-export const S2_SCH_LIVE_FINGERPRINT = S2_SCH_0376_FINGERPRINT;
+/** 0380–0381 extend organization erasure and source revision receipts for platform versions. */
+export const S2_SCH_0381_FINGERPRINT = "3009b735927141c31193d8f50f2b30b7f298c39c85de98e64836d413470ba646";
+export const S2_SCH_LIVE_FINGERPRINT = S2_SCH_0381_FINGERPRINT;
 
 const CATALOG_DATABASE_PREFIX = "wiseeff_pcat_";
 const FAKE_ENGINE_PATTERN = /pglite|postgres-js|pg-mem|sqlite|:memory:|memory:\/\//i;
