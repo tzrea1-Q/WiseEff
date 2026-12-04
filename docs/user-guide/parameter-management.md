@@ -219,6 +219,10 @@ For boards that build a platform `config.dts` and a separate `/plugin/;` product
 3. Select the project's product overlay and preview the association. Check the platform version, entry, product file and impact, enter a reason and confirm. Each project previews and adopts subsequent platform versions independently.
 4. Check a registered parameter's absolute node path, effective value and source in the workbench, then run a preflight for that parameter in **Parameter debugging**. Resolve reported missing active inputs, conflicting active labels or unresolved targets in the corresponding source or build configuration.
 
+Directory imports retain the original member paths. If every member of a package is inside one top-level folder such as `nanchang/`, `config.dts` can include `"nanchang_vdec.dtsi"` directly. This works with an empty mount or a mount named `nanchang`, including during parameter-debug preflight. For packages with multiple top-level directories or a mix of directories and root files, use the relative include path or declare the mounted search directory under **Build settings**.
+
+Platform versions published before the upgrade can use the new lookup immediately if they have never been associated with a configuration revision. Versions with existing revisions retain their original lookup. To adopt directory-package lookup in one of those projects, publish a new platform version with the same `config.dts` and shared package versions, preview the changes and switch.
+
 ![Platform association preview showing the ordered common and nanchang packages, config.dts and the product overlay](images/project-platform-association.png)
 
 ## Manage shared DTSI versions
