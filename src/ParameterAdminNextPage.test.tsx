@@ -212,6 +212,9 @@ describe("ParameterAdminNextPage · shell", () => {
     await user.click(adminNav.getByRole("button", { name: "设备树资源" }));
     expect(onNavigate).toHaveBeenLastCalledWith(base);
     rerender(`${base}&resource=old-resource&version=old-version&tab=source`);
+    expect(screen.getByRole("heading", { name: "共享 DTSI" })).toBeVisible();
+    expect(screen.queryByRole("navigation", { name: "设备树资源类型" })).not.toBeInTheDocument();
+    rerender(base);
     const types = within(screen.getByRole("navigation", { name: "设备树资源类型" }));
     expect(types.getByRole("link", { name: "DTSI 资源包", current: "page" })).toHaveAttribute("href", base);
     const platformPath = `${base}&kind=platform`;

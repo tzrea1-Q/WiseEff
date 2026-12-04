@@ -8,6 +8,7 @@ export function DeviceTreeResourcesPage(props: ComponentProps<typeof SharedDtsiP
   const { apiClient, canWrite, currentUserId, onNavigate, organizationId, search } = props;
   const params = new URLSearchParams(search);
   const selected = params.get("kind") === "platform" ? "platform" : "packages";
+  if (selected === "packages" && params.get("resource")) return <SharedDtsiPage {...props} />;
   const scope = new URLSearchParams();
   for (const key of ["organizationId", "organization"]) {
     const value = params.get(key);
