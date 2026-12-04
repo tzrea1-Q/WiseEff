@@ -499,7 +499,7 @@ export function ProjectConfigurationWorkbench({
         const file = filesById.get(item.fileId);
         return {
           ...item,
-          ...(platformVersionId && (item.fileName === platformRoot || file?.fileName === platformRoot) ? {platformVersionId} : {}),
+          ...(platformVersionId && item.role === "base" && (item.fileName === platformRoot || file?.fileName === platformRoot) ? {platformVersionId} : {}),
           fileName: file?.fileName ?? item.fileName,
           format: file?.format ?? item.format,
           currentVersionId: item.currentVersionId ?? file?.currentVersionId,
@@ -807,7 +807,7 @@ export function ProjectConfigurationWorkbench({
     onPinsSaved: () => showToast("已保存初始化依赖，可继续预览首条修订。")
   });
   const platformScope = JSON.stringify([resolvedOrganizationId, currentUserId, project.id, selectedConfigSet?.id]);
-  const selectedSourceReadOnly = Boolean(selectedMember?.sharedReference || selectedMember?.platformVersionId || (revisionsLoading && selectedMember?.role === "base"));
+  const selectedSourceReadOnly = Boolean(selectedMember?.sharedReference || selectedMember?.platformVersionId);
   const platformFiles = selectedMembers.filter(member => member.format === "dts" && member.currentVersionId && !member.sharedReference &&
     !member.platformVersionId && /\.dts(?:i|o)?$/iu.test(member.fileName) && (!platformVersionId || member.fileName === latestRevision.overlayOrder?.[0]));
   const canManagePlatform = Boolean(apiMode && apiClient && canAdmin && canEdit && sharedDtsiClient && selectedConfigSet &&

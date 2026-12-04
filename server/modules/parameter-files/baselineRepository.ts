@@ -28,6 +28,7 @@ type ReleaseBaselineMemberRow = {
 };
 
 type ConfigSetMemberFileRow = {
+  platform_version_id: string | null;
   shared_reference: ConfigSetMemberFileDto["sharedReference"] | null;
   config_set_id: string;
   file_id: string;
@@ -69,6 +70,7 @@ function toReleaseBaselineMemberDto(row: ReleaseBaselineMemberRow): ReleaseBasel
 
 function toConfigSetMemberFileDto(row: ConfigSetMemberFileRow): ConfigSetMemberFileDto {
   return {
+    ...(row.platform_version_id ? { platformVersionId: row.platform_version_id } : {}),
     ...(row.shared_reference ? { sharedReference: row.shared_reference } : {}),
     configSetId: row.config_set_id,
     fileId: row.file_id,
@@ -213,11 +215,8 @@ export async function listConfigSetMemberFiles(
     select
       pf.config_set_id as config_set_id,
       pf.id as file_id,
-      coalesce((select member.source_name from public.dts_config_revision_members member
-        join public.dts_config_revisions revision on revision.id=member.config_revision_id
-        where member.file_id=pf.id and member.file_version_id=pf.current_version_id
-          and revision.organization_id=pf.organization_id and revision.project_id=pf.project_id
-          and revision.config_set_id=pf.config_set_id order by revision.revision_number desc limit 1),pf.file_name) as file_name,
+      coalesce(origin.source_name, pf.file_name) as file_name,
+      origin.platform_version_id,
       pf.format as format,
       pf.config_set_role as config_set_role,
       pf.config_set_sort_order as config_set_sort_order,
@@ -230,6 +229,16 @@ export async function listConfigSetMemberFiles(
         join public.shared_dtsi_revisions upstream on upstream.id=r.revision_id where s.file_id=pf.id) as shared_reference
     from project_parameter_files pf
     left join project_parameter_file_versions v on v.id = pf.current_version_id
+    left join lateral (
+      select member.source_name, case when member.role = 'base' and member.source_name = revision.entry_file
+        then revision.platform_version_id end as platform_version_id
+      from public.dts_config_revision_members member
+      join public.dts_config_revisions revision on revision.id = member.config_revision_id
+      where member.file_id = pf.id and member.file_version_id = pf.current_version_id
+        and revision.organization_id = pf.organization_id and revision.project_id = pf.project_id
+        and revision.config_set_id = pf.config_set_id
+      order by revision.revision_number desc limit 1
+    ) origin on true
     where pf.config_set_id = $1
     order by pf.config_set_sort_order asc, file_name asc
     `,

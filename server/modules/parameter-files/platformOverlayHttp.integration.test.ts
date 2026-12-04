@@ -202,6 +202,11 @@ describe("platform baselines and product overlays through the project workbench"
       ...input, proofToken:preview.body.item.proofToken, reason:"Bind the CMM product to its platform", clientMutationId:randomUUID(),
     });
     expect(applied.status, applied.bodyText).toBe(200);
+    const members = await call<{items: {fileId: string; fileName: string; platformVersionId?: string}[]}>(
+      `/api/v1/projects/${projectId}/config-sets/${set.id}/files`);
+    expect(members.status, members.bodyText).toBe(200);
+    expect(members.body.items.find(member => member.fileName === "config.dts")?.platformVersionId).toBe(platform.body.item.id);
+    expect(members.body.items.find(member => member.fileId === file.file.id)).not.toHaveProperty("platformVersionId");
     const candidates = `/api/v1/projects/${projectId}/parameter-file-candidates`;
     const topology = await call<{item:TopologyTree}>(`/api/v2/projects/${projectId}/config-sets/${set.id}/revisions/${applied.body.item.configRevisionId}/topology`);
     expect(topology.status, topology.bodyText).toBe(200);
