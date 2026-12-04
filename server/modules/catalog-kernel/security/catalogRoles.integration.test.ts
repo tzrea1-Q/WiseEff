@@ -1579,7 +1579,7 @@ describe("canonical Catalog roles, grants, and guard reachability", () => {
         and e.stage='domains' and e.id=current_setting('wiseeff.organization_erasure_id',true)
         and e.lease_owner=current_setting('wiseeff.organization_erasure_lease',true) and e.lease_expires_at>clock_timestamp()) then
         if tg_op='DELETE' and tg_table_schema='public'
-          and tg_table_name=any(array['dts_platform_versions','shared_dtsi_resources','shared_dtsi_members','shared_dtsi_drafts','shared_dtsi_draft_members',
+          and tg_table_name=any(array['dts_platform_drafts','dts_platform_versions','shared_dtsi_resources','shared_dtsi_members','shared_dtsi_drafts','shared_dtsi_draft_members',
             'shared_dtsi_revisions','shared_dtsi_revision_members','shared_dtsi_publication_previews','project_shared_dtsi_references'])
           and parameter_catalog.definition_purge_allows_change(TG_TABLE_SCHEMA,TG_TABLE_NAME,old_value,'DELETE') then return old; end if;`);
       const privatePinOwner = branch.security_definer && branch.owner === CATALOG_MIGRATION_OWNER && !branch.runtime_execute

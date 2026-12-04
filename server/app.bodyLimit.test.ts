@@ -28,6 +28,16 @@ describe("module structure transport body limit", () => {
 });
 
 describe("shared-source transport body limit",()=>{
+  it("bounds platform source writes and draft revision commands before collecting bytes", async () => {
+    const sourceCap = 6 * 2 * 1024 * 1024 + 128 * 1024;
+    for (const [method,path,cap] of [
+      ["POST","/api/v2/dts-platform-versions",sourceCap], ["PUT","/api//v2//dts-platforms//draft//",sourceCap],
+      ["DELETE","/api/v2/dts-platforms/draft",4096], ["POST","/api//v2//dts-platforms//draft//publications//",4096],
+    ] as const) {
+      expect(resolveRouteBodyLimit({method,path})).toBe(cap);
+      expect(await requestDeclaredOversize(createHttpServer(createRouter(),{maxBodyBytes:resolveRouteBodyLimit}),path,method,cap+1)).toMatchObject({status:413});
+    }
+  });
   it("rejects oversized complete-package bodies before collecting bytes at either project import action",async()=>{
     const cap=24*1024*1024;
     for(const path of ["/api/v1/projects/new/config-set-import/preview","/api//v1//projects//new//config-set-import//apply//"]) {

@@ -455,7 +455,10 @@ export function resolveRouteBodyLimit({ method, path, contentType }: { method: s
     return 8 * 1024 * 1024;
   }
   // A JSON-escaped 2 MiB config.dts, its build settings and up to 32 shared pins.
-  if (method === "POST" && /^\/+api\/+v2\/+dts-platform-versions\/*$/u.test(path)) return 6 * sharedDtsiImportLimits.maxFileBytes + 128 * 1024;
+  if ((method === "POST" && /^\/+api\/+v2\/+dts-platform-versions\/*$/u.test(path))
+    || (method === "PUT" && /^\/+api\/+v2\/+dts-platforms\/+draft\/*$/u.test(path))) return 6 * sharedDtsiImportLimits.maxFileBytes + 128 * 1024;
+  if ((method === "DELETE" && /^\/+api\/+v2\/+dts-platforms\/+draft\/*$/u.test(path))
+    || (method === "POST" && /^\/+api\/+v2\/+dts-platforms\/+draft\/+publications\/*$/u.test(path))) return 4 * 1024;
   // The ZIP is base64 encoded in a small JSON envelope.
   if (method === "POST" && /^\/+api\/+v2\/+shared-dtsi\/+import-preview\/*$/u.test(path)) return Math.ceil(sharedDtsiImportLimits.maxArchiveBytes / 3) * 4 + 64 * 1024;
   // Base64 of a bounded 17 MiB ZIP plus the name, ownership choice and confirmation.

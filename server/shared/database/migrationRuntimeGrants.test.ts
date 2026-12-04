@@ -13,7 +13,7 @@ function missingRuntimeGrants(sql: string): string[] {
     if (parts.length === 2 && parts[0] !== "public") continue;
     const table = parts.at(-1)!;
     if (optOuts.includes(table)) {
-      if (table === "member_addition_intents" || table === "dts_platform_versions") missing.push(table);
+      if (["member_addition_intents", "dts_platform_versions", "dts_platform_drafts"].includes(table)) missing.push(table);
       continue;
     }
     const hasGrant = blocks.some((block) => {
@@ -24,6 +24,12 @@ function missingRuntimeGrants(sql: string): string[] {
         // erasure functions with dynamic SQL, so pin the complete reviewed SQL.
         return createHash("sha256").update(sql).digest("hex") === "39dc8eb844ad0e4ec5154698b11fb732d7b52770f60596b2a26f7c3217c95ffc"
           && compact.includes("executeformat('grantselect,insertonpublic.dts_platform_versionsto%i',login)");
+      }
+      if (table === "dts_platform_drafts") {
+        // This migration also rewrites erasure routines with dynamic SQL. Pin the
+        // reviewed bytes and test the actual LOGIN ACLs on upgrade and provisioning.
+        return createHash("sha256").update(sql).digest("hex") === "a313378b9d2ca57655832fbb5eeff5d7a9e04dc06f34d3b67c234cf756182ea9"
+          && compact.includes("onpublic.dts_platform_draftsto%i',login)");
       }
       const cleanupRoutines: Record<string, string> = {
         organization_erasures: "",
@@ -391,6 +397,14 @@ describe("public table runtime grants (0185 onward)", () => {
       sql + "\ngrant update on public.dts_platform_versions to public;",
       "-- runtime-acl: owner-only dts_platform_versions omitted\n" + sql,
     ]) expect(missingRuntimeGrants(changed)).toEqual(["dts_platform_versions"]);
+    const drafts = readFileSync(new URL("0383_dts_platform_drafts.sql", migrationsDir), "utf8");
+    expect(missingRuntimeGrants(drafts)).toEqual([]);
+    for (const changed of [
+      drafts.replace("update(revision, config_source", "update(organization_id, revision, config_source"),
+      drafts.replace("and not r.rolinherit", ""),
+      drafts + "\ngrant select on public.dts_platform_drafts to public;",
+      "-- runtime-acl: owner-only dts_platform_drafts omitted\n" + drafts,
+    ]) expect(missingRuntimeGrants(changed)).toEqual(["dts_platform_drafts"]);
   });
 
   it("recognizes only the restricted intent fence grants", () => {

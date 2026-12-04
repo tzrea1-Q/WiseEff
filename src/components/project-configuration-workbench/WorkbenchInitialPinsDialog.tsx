@@ -9,6 +9,7 @@ import type { createInitialConfigurationClient, InitialSharedPin } from "@/infra
 import { presentError } from "@/infrastructure/http/presentError";
 import type { createSharedDtsiClient } from "@/infrastructure/http/sharedDtsiClient";
 import { WorkbenchInitialPinPicker, type PinSelection } from "./WorkbenchInitialPinPicker";
+import "./workbench-source-editing.css";
 
 type SharedClient = ReturnType<typeof createSharedDtsiClient>;
 type InitialClient = ReturnType<typeof createInitialConfigurationClient>;
@@ -37,11 +38,14 @@ export function PinLabel({ pin, client }: { pin: InitialSharedPin; client: Share
   return <abbr title={identity} aria-label={`${result.name}，${identity}`}>{result.name} · 版本 {pin.versionId.slice(0, 8)}…</abbr>;
 }
 
+type PlatformPins = {pins: InitialSharedPin[]; onUpdate: (pins: InitialSharedPin[]) => void};
 type Props = {
-  projectId: string; configSetId: string; configName: string; client: InitialClient; sharedClient: SharedClient; seed?: PinSelection; backgroundSourceDirty: boolean;
-  platformDraft?: {pins: InitialSharedPin[]; onUpdate: (pins: InitialSharedPin[])=>void};
+  configName: string; sharedClient: SharedClient; seed?: PinSelection; backgroundSourceDirty: boolean;
   onDismiss: () => void; onSaved: () => void;
-};
+} & (
+  | {projectId: string; configSetId: string; client: InitialClient; platformDraft?: undefined}
+  | {projectId?: string; configSetId?: string; client?: InitialClient; platformDraft: PlatformPins}
+);
 
 export function WorkbenchInitialPinsDialog(props: Props) {
   return <InitialPinsDialog key={JSON.stringify([props.projectId, props.configSetId])} {...props} />;

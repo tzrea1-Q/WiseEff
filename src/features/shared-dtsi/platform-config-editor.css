@@ -1,0 +1,95 @@
+.platform-config-editor {
+  display: grid;
+  align-content: start;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: var(--space-4);
+}
+
+.platform-config-editor__header,
+.platform-config-editor__heading,
+.platform-config-editor__actions,
+.platform-config-editor__panel-heading,
+.platform-config-editor__feedback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.platform-config-editor__header,
+.platform-config-editor__panel-heading {
+  justify-content: space-between;
+}
+
+.platform-config-editor__heading h1 {
+  margin: 0;
+  font-size: var(--text-xl);
+  overflow-wrap: anywhere;
+}
+
+.platform-config-editor__columns {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(16rem, 1fr);
+  align-items: start;
+  gap: var(--space-4);
+}
+
+.platform-config-editor__settings,
+.platform-config-editor__panel,
+.platform-config-editor__name,
+.platform-config-editor__panel label {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.platform-config-editor__name {
+  max-width: 24rem;
+  gap: var(--space-1);
+}
+
+.platform-config-editor__panel {
+  padding: var(--space-4);
+  border: var(--stroke-hairline) solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.platform-config-editor__panel h2 {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+
+.platform-config-editor__panel label { gap: var(--space-1); }
+.platform-config-editor__panel textarea { resize: vertical; }
+.platform-config-editor__feedback p, .platform-config-editor__panel p { margin: 0; color: var(--text-secondary); }
+.platform-config-editor__feedback [role="alert"] { color: var(--danger); }
+.platform-config-editor__pins { margin: 0; padding-inline-start: var(--space-5); list-style: decimal; overflow-wrap: anywhere; }
+.platform-config-editor__source {
+  height: clamp(20rem, 50vh, 40rem);
+  min-width: 0;
+  overflow: hidden;
+  border: var(--stroke-hairline) solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.platform-config-reconciliation {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: min(48rem, 90vw);
+  max-height: 85vh;
+  padding: var(--space-5);
+}
+
+.platform-config-reconciliation__contents { min-height: 0; overflow: auto; }
+.platform-config-reconciliation__contents > details { margin-block: var(--space-2); }
+.platform-config-reconciliation__contents > details > summary { cursor: pointer; font-weight: 600; }
+
+@media (max-width: 1100px) {
+  .platform-config-editor__columns { grid-template-columns: minmax(0, 1fr); }
+}

@@ -3963,7 +3963,7 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
       },
       {
         path: "/parameter-admin",
-        present: ["参数管理后台", "组织级", "项目级", "参数定义", "模块导航", "共享 DTSI"],
+        present: ["参数管理后台", "组织级", "项目级", "参数定义", "模块导航", "设备树资源"],
         absent: ["项目参数 Admin", "items", "events", "建设中", "目录发布", "项目值批量导入"]
       },
       {

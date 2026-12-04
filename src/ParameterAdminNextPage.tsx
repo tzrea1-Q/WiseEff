@@ -38,7 +38,7 @@ import type { SpecRelatedKnowledgeSource } from "@/components/parameter-topology
 import type { AuthContextDto } from "@/infrastructure/http/authClient";
 import { createHttpParameterModuleRegistryRepository } from "@/infrastructure/http/parameterModuleRegistryClient";
 import { createDtsStructuredClient } from "@/infrastructure/http/dtsStructuredClient";
-import { SharedDtsiPage } from "@/features/shared-dtsi/SharedDtsiPage";
+import { DeviceTreeResourcesPage } from "@/features/shared-dtsi/DeviceTreeResourcesPage";
 
 function buildParameterAuditCenterPath(projectId: string) {
   const params = new URLSearchParams({ app: "parameter" });
@@ -231,7 +231,8 @@ export function ParameterAdminNextPage({
         }
       >
         {!isConfigurationWorkbenchRoute && (runtimeMode !== "api" || sessionPermissions === undefined || sessionPermissions?.includes("admin:access")) ? (
-          <ParameterAdminNav active={area === "projects" ? "projects" : organizationView ?? "specs"} onNavigate={onNavigate} />
+          <ParameterAdminNav active={area === "projects" ? "projects" : organizationView ?? "specs"}
+            organizationId={new URLSearchParams(search).get("organizationId") || undefined} onNavigate={onNavigate} />
         ) : null}
         {area === "projects" && /^\/parameter-admin\/projects\/?$/.test(pathname) ? (
           <ProjectValueBulkImportAction
@@ -273,7 +274,7 @@ export function ParameterAdminNextPage({
           )
         ) : organizationView ? (
           <>
-            {organizationView === "sources" ? <SharedDtsiPage key={catalogOrganizationId ?? "home"} apiClient={runtime?.parameterApiClient}
+            {organizationView === "sources" ? <DeviceTreeResourcesPage key={catalogOrganizationId ?? "home"} apiClient={runtime?.parameterApiClient}
               canCreateSubject={Boolean(sessionPermissions?.includes("catalog:author"))}
               canReviewSource={Boolean(sessionRoles?.some(role=>role.roleId==="platform-admin"&&role.projectId===null))}
               canProposeSource={Boolean(sessionRoles?.some(role=>role.roleId==="admin"&&role.projectId===null) && !sessionRoles?.some(role=>role.roleId==="platform-admin"&&role.projectId===null))}

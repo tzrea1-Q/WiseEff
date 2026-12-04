@@ -8,6 +8,16 @@ const configSource = z.string().min(1).max(2_097_152).refine(source => Boolean(s
   && new TextEncoder().encode(source).length <= 2_097_152, "config.dts 需要非空源码，且不能超过 2 MiB。");
 const pins = z.array(sharedDtsiDependencySchema).max(32).refine(items => new Set(items.map(item => item.resourceId)).size === items.length,
   "同一共享资源只能固定一个版本。");
+const uuid = z.string().uuid();
+const revision = z.number().int().positive();
+const total = z.number().int().nonnegative();
+const pagination = z.object({
+  offset: z.coerce.number().int().min(0).max(100_000).default(0),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+});
+export const dtsPlatformListQuerySchema = pagination.extend({ q: z.string().trim().max(160).default("") });
+export const dtsPlatformVersionsQuerySchema = pagination.extend({ name: name.optional() });
+export const dtsPlatformByNameSchema = z.object({ name });
 
 export const dtsPlatformVersionInputSchema = z.object({name, configSource, pins, buildInputs:dtsBuildInputsSchema.optional()}).strict();
 export const dtsPlatformVersionSummarySchema = z.object({id:z.string().uuid(), name, version:z.number().int().positive(), pins,
@@ -19,20 +29,62 @@ export type DtsPlatformVersionInput = z.infer<typeof dtsPlatformVersionInputSche
 export type DtsPlatformVersionSummary = z.infer<typeof dtsPlatformVersionSummarySchema>;
 export type DtsPlatformVersion = z.infer<typeof dtsPlatformVersionSchema>;
 
+export const dtsPlatformDraftRefSchema = z.object({ id: uuid, revision }).strict();
+export const dtsPlatformDraftInputSchema = dtsPlatformVersionInputSchema.extend({
+  expectedDraft: dtsPlatformDraftRefSchema.nullable(),
+  expectedBaseVersionId: uuid.nullable(),
+});
+export const dtsPlatformDraftSchema = dtsPlatformDraftRefSchema.extend({
+  name, configSource, pins, buildInputs: dtsBuildInputsSchema, baseVersionId: uuid.nullable(), updatedAt: z.string(),
+});
+export const dtsPlatformDraftResultSchema = itemEnvelopeSchema(dtsPlatformDraftSchema);
+export const dtsPlatformDraftLookupSchema = itemEnvelopeSchema(dtsPlatformDraftSchema.nullable());
+export const dtsPlatformSummarySchema = z.object({
+  name, currentVersion: dtsPlatformVersionSummarySchema.nullable(), draftRevision: revision.nullable(), updatedAt: z.string(),
+}).strict();
+export const dtsPlatformListSchema = z.object({ items: z.array(dtsPlatformSummarySchema), total }).strict();
+export type DtsPlatformDraft = z.infer<typeof dtsPlatformDraftSchema>;
+export type DtsPlatformDraftInput = z.infer<typeof dtsPlatformDraftInputSchema>;
+export type DtsPlatformDraftRef = z.infer<typeof dtsPlatformDraftRefSchema>;
+export type DtsPlatformSummary = z.infer<typeof dtsPlatformSummarySchema>;
+
 export const dtsPlatformRoutes = [
   {id:"dtsPlatform.list",method:"GET",path:"/api/v2/dts-platform-versions",module:"parameter-files",stability:"commercial-readiness"},
   {id:"dtsPlatform.create",method:"POST",path:"/api/v2/dts-platform-versions",module:"parameter-files",stability:"commercial-readiness"},
   {id:"dtsPlatform.get",method:"GET",path:"/api/v2/dts-platform-versions/:versionId",module:"parameter-files",stability:"commercial-readiness"},
+  {id:"dtsPlatform.listPlatforms",method:"GET",path:"/api/v2/dts-platforms",module:"parameter-files",stability:"commercial-readiness"},
+  {id:"dtsPlatform.getDraft",method:"GET",path:"/api/v2/dts-platforms/draft",module:"parameter-files",stability:"commercial-readiness"},
+  {id:"dtsPlatform.saveDraft",method:"PUT",path:"/api/v2/dts-platforms/draft",module:"parameter-files",stability:"commercial-readiness"},
+  {id:"dtsPlatform.discardDraft",method:"DELETE",path:"/api/v2/dts-platforms/draft",module:"parameter-files",stability:"commercial-readiness"},
+  {id:"dtsPlatform.publishDraft",method:"POST",path:"/api/v2/dts-platforms/draft/publications",module:"parameter-files",stability:"commercial-readiness"},
 ] as const;
 export const dtsPlatformSchemas = {
   DtsPlatformVersionInput:dtsPlatformVersionInputSchema, DtsPlatformVersionResponse:dtsPlatformVersionResponseSchema,
   DtsPlatformVersionList:dtsPlatformVersionListSchema,
+  DtsPlatformDraftInput: dtsPlatformDraftInputSchema, DtsPlatformDraftRef: dtsPlatformDraftRefSchema,
+  DtsPlatformDraftResult: dtsPlatformDraftResultSchema, DtsPlatformDraftLookup: dtsPlatformDraftLookupSchema,
+  DtsPlatformList: dtsPlatformListSchema,
 };
 const tags = ["parameter-files" as const];
+const pageParameters = [
+  {name:"offset",in:"query",schema:{type:"integer",minimum:0,maximum:100000,default:0}},
+  {name:"limit",in:"query",schema:{type:"integer",minimum:1,maximum:100,default:20}},
+] as const;
+const nameParameter = {name:"name",in:"query",description:"Exact platform name",schema:{type:"string"}} as const;
+const writeErrors = {"409":"ErrorResponse"};
 export const dtsPlatformRegistry = {
   "dtsPlatform.list":{summary:"List immutable organization DTS platform versions",tags,responseBody:"DtsPlatformVersionList",
-    requestParameters:[{name:"offset",in:"query" as const,schema:{type:"integer" as const,minimum:0,maximum:100000,default:0}},
-      {name:"limit",in:"query" as const,schema:{type:"integer" as const,minimum:1,maximum:100,default:20}}]},
+    requestParameters:[nameParameter, ...pageParameters]},
   "dtsPlatform.create":{summary:"Create an immutable DTS platform version",tags,requestBody:"DtsPlatformVersionInput",responseBody:"DtsPlatformVersionResponse",successStatus:201 as const},
   "dtsPlatform.get":{summary:"Read an immutable platform configuration and ordered shared pins",tags,responseBody:"DtsPlatformVersionResponse"},
+  "dtsPlatform.listPlatforms": {summary:"List platforms with their latest version and organization draft",tags,responseBody:"DtsPlatformList",
+    requestParameters:[{name:"q",in:"query" as const,description:"Case-insensitive substring of the platform name",schema:{type:"string" as const}}, ...pageParameters]},
+  "dtsPlatform.getDraft": {summary:"Read the organization's current platform draft, if present",tags,responseBody:"DtsPlatformDraftLookup",
+    requestParameters:[{...nameParameter,required:true}]},
+  "dtsPlatform.saveDraft": {summary:"Save a platform draft against its expected draft and published version",tags,
+    requestBody:"DtsPlatformDraftInput",responseBody:"DtsPlatformDraftResult",additionalResponses:writeErrors},
+  "dtsPlatform.discardDraft": {summary:"Discard a specific platform draft revision",tags,
+    requestBody:"DtsPlatformDraftRef",responseBody:"OkResponse",additionalResponses:writeErrors},
+  "dtsPlatform.publishDraft": {summary:"Publish a specific platform draft revision",tags,requestBody:"DtsPlatformDraftRef",
+    responseBody:"DtsPlatformVersionResponse",successStatus:201 as const,additionalSuccessResponses:{"200":"DtsPlatformVersionResponse"},additionalResponses:writeErrors},
 };
