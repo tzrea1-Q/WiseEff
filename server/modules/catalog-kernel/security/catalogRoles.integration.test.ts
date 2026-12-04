@@ -1579,7 +1579,7 @@ describe("canonical Catalog roles, grants, and guard reachability", () => {
         and e.stage='domains' and e.id=current_setting('wiseeff.organization_erasure_id',true)
         and e.lease_owner=current_setting('wiseeff.organization_erasure_lease',true) and e.lease_expires_at>clock_timestamp()) then
         if tg_op='DELETE' and tg_table_schema='public'
-          and tg_table_name=any(array['shared_dtsi_resources','shared_dtsi_members','shared_dtsi_drafts','shared_dtsi_draft_members',
+          and tg_table_name=any(array['dts_platform_versions','shared_dtsi_resources','shared_dtsi_members','shared_dtsi_drafts','shared_dtsi_draft_members',
             'shared_dtsi_revisions','shared_dtsi_revision_members','shared_dtsi_publication_previews','project_shared_dtsi_references'])
           and parameter_catalog.definition_purge_allows_change(TG_TABLE_SCHEMA,TG_TABLE_NAME,old_value,'DELETE') then return old; end if;`);
       const privatePinOwner = branch.security_definer && branch.owner === CATALOG_MIGRATION_OWNER && !branch.runtime_execute
@@ -1591,7 +1591,21 @@ describe("canonical Catalog roles, grants, and guard reachability", () => {
         && branch.security_definer && branch.owner === CATALOG_MIGRATION_OWNER && !branch.runtime_execute
         && /^\s*begin\s+if tg_op='DELETE' and parameter_catalog\.definition_purge_allows_change\(TG_TABLE_SCHEMA,TG_TABLE_NAME,to_jsonb\(old\),'DELETE'\) then return old; end if;\s+if tg_op<>'INSERT' then raise exception using errcode='55000',message='Source suspension receipts are immutable'; end if;/i.test(branch.source)
         && branch.source.match(/definition_purge_allows_change/gi)?.length === 1;
-      expect(explicitOwner || privateInvoker || leasedPrivateProbe || privatePinOwner || intentInvoker || privateSuspensionOwner, branch.identity).toBe(true);
+      const platformSourceOwner = branch.identity === "guard_materialized_platform_source()"
+        && !branch.security_definer && branch.migration_executor_owner
+        && branch.source.includes("old_row:=to_jsonb(old);")
+        && branch.source.includes(`if tg_op in ('DELETE','UPDATE') and current_user='catalog_migration_owner'
+    and parameter_catalog.definition_purge_allows_change(tg_table_schema,tg_table_name,old_row,tg_op) then
+    if tg_op='DELETE' then return old; end if; return new;
+  end if;`)
+        && branch.source.match(/definition_purge_allows_change/gi)?.length === 1;
+      expect(explicitOwner || privateInvoker || leasedPrivateProbe || privatePinOwner || intentInvoker || privateSuspensionOwner || platformSourceOwner, branch.identity).toBe(true);
+      if (platformSourceOwner) {
+        expect(branch.settings).toEqual(["search_path=pg_catalog, public, parameter_catalog"]);
+        const attached = await client.query(`select t.tgrelid::regclass::text as target from pg_trigger t
+          where t.tgfoid='public.guard_materialized_platform_source()'::regprocedure and not t.tgisinternal order by target`);
+        expect(attached.rows).toEqual([{target:"project_parameter_file_versions"}, {target:"project_parameter_files"}]);
+      }
       if (privateSuspensionOwner) {
         expect(branch.settings).toEqual(["search_path=pg_catalog, parameter_catalog, public"]);
         const attached = await client.query(`select c.oid::regclass::text as target from pg_trigger t join pg_class c on c.oid=t.tgrelid
