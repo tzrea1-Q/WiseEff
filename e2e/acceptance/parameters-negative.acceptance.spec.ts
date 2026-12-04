@@ -247,8 +247,11 @@ test.describe("M5.5 parameter negative-path browser acceptance", () => {
     });
     expect(submitResponse.status, submitResponse.bodyText).toBe(201);
     expect(submitResponse.requestId).toBeTruthy();
-    expect(submitResponse.bodyText).toContain("3122");
-    expect(submitResponse.bodyText).not.toContain("4331");
+    expect(JSON.parse(submitResponse.bodyText).item).toMatchObject({
+      draftId: updated.draft!.draftId,
+      bindingId: pair.kept.bindingId,
+      targetValue: "<3122>"
+    });
 
     await recordOperationEvidence({
       operationId: "PARAM-DRAFT-EDIT-001",
