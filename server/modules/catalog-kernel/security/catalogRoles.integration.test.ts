@@ -1602,9 +1602,9 @@ describe("canonical Catalog roles, grants, and guard reachability", () => {
       expect(explicitOwner || privateInvoker || leasedPrivateProbe || privatePinOwner || intentInvoker || privateSuspensionOwner || platformSourceOwner, branch.identity).toBe(true);
       if (platformSourceOwner) {
         expect(branch.settings).toEqual(["search_path=pg_catalog, public, parameter_catalog"]);
-        const attached = await client.query(`select t.tgrelid::regclass::text as target from pg_trigger t
-          where t.tgfoid='public.guard_materialized_platform_source()'::regprocedure and not t.tgisinternal order by target`);
-        expect(attached.rows).toEqual([{target:"project_parameter_file_versions"}, {target:"project_parameter_files"}]);
+        const attached = await client.query<{ target: string }>(`select t.tgrelid::regclass::text as target from pg_trigger t
+          where t.tgfoid='public.guard_materialized_platform_source()'::regprocedure and not t.tgisinternal`);
+        expect(attached.rows.map(row => row.target).sort()).toEqual(["project_parameter_file_versions", "project_parameter_files"]);
       }
       if (privateSuspensionOwner) {
         expect(branch.settings).toEqual(["search_path=pg_catalog, parameter_catalog, public"]);
