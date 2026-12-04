@@ -4000,9 +4000,7 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
 
       await waitFor(() => {
         for (const text of present) expect(document.body).toHaveTextContent(text);
-      });
-      absent.forEach((text) => {
-        expect(document.body).not.toHaveTextContent(text);
+        for (const text of absent) expect(document.body).not.toHaveTextContent(text);
       });
     }
   });
