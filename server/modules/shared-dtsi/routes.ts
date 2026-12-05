@@ -23,6 +23,7 @@ import { dtsPlatformByNameSchema, dtsPlatformDraftInputSchema, dtsPlatformDraftR
   dtsPlatformVersionInputSchema, dtsPlatformVersionsQuerySchema } from "../contracts/dtoSchemas/dtsPlatformVersions";
 import { discardDtsPlatformDraft, getDtsPlatformDraft, listDtsPlatforms, publishDtsPlatformDraft, saveDtsPlatformDraft } from "./platformDrafts";
 import { createDtsPlatformVersion, getDtsPlatformVersion, listDtsPlatformVersions } from "./platformVersions";
+import { previewDtsPlatform } from "./platformCheck";
 
 export function registerSharedDtsiRoutes(router: WiseEffRouter, options: {
   db?: Database; objectStore?: ObjectStore; getCurrentAuthContext: (request: RouteRequest) => Promise<AuthContext> | AuthContext;
@@ -60,6 +61,10 @@ export function registerSharedDtsiRoutes(router: WiseEffRouter, options: {
     const {db,auth} = await access(request);
     const {name} = parse(dtsPlatformByNameSchema,request.query);
     return {status:200,body:{item:await getDtsPlatformDraft(db,auth,name)}};
+  });
+  router.post("/api/v2/dts-platforms/preview", async request => {
+    const {db,auth} = await access(request);
+    return {status:200,body:{item:await previewDtsPlatform(db,auth,parse(dtsPlatformVersionInputSchema,request.body))}};
   });
   router.put("/api/v2/dts-platforms/draft", async request => {
     const {db,auth,context} = await access(request);

@@ -31,6 +31,7 @@ function setup(overrides: Partial<ComponentProps<typeof PlatformConfigEditor>> =
     saveDraft: vi.fn(async (input: DtsPlatformDraftInput) => ({...draft, name: input.name.trim(), pins: input.pins,
       configSource: input.configSource, buildInputs: input.buildInputs ?? inputs, baseVersionId: input.expectedBaseVersionId,
       revision: (input.expectedDraft?.revision ?? 0) + 1})),
+    check: vi.fn().mockResolvedValue({complete:true,sources:[],diagnostics:[]}),
     publishDraft: vi.fn().mockResolvedValue(version), discardDraft: vi.fn().mockResolvedValue(undefined),
   };
   const shared = {...createSharedDtsiClient(createApiClient({baseUrl: "/"})), detail: vi.fn(async (resourceId: string) => ({
@@ -81,6 +82,7 @@ describe("organization platform config editor", () => {
     click("复核并发布");
     expect(await screen.findByRole("dialog", {name: "发布平台版本？"})).toHaveTextContent("草稿修订 1");
     expect(registry.publishDraft).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByRole("button", {name:"发布版本"})).toBeEnabled());
     click("发布版本");
     await waitFor(() => expect(onPublished).toHaveBeenCalledWith(version));
     expect(onPublished.mock.results[0].value).toBe(true);

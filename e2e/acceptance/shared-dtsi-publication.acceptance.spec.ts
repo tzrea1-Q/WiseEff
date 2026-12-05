@@ -243,3 +243,40 @@ test("publishes a source-only shared version and retains its history after disca
   await page.goto(catalogAppUrl("/parameter-admin/sources"));await expect(page.getByRole("button",{name:"battery-common",exact:true})).toBeVisible();await catalogScreenshot(page,testInfo,"shared-list-populated-1280");
   await page.getByRole("searchbox",{name:"搜索共享 DTSI",exact:true}).fill("absent-resource");await expect(page.getByText("没有匹配的资源",{exact:true})).toBeVisible();await catalogScreenshot(page,testInfo,"shared-list-filtered-empty-1280");
 });
+
+test("declares one platform-provided include and follows its original line in the published version", async ({ page, catalogAcceptanceRuntime }, testInfo) => {
+  void catalogAcceptanceRuntime;
+  await page.setViewportSize({width: 1440, height: 900});
+  await signInCatalogActor(page, "org-admin", "/parameter-admin/sources");
+  await dismissXiaozeHint(page);
+  const source = '// Display configuration\n/include/ "dpu_mediadfx.dtsi"\n';
+  const created = await catalogJson(page.request, "POST", "/api/v2/shared-dtsi", {data: {
+    name: "nanchang", sourceName: "display.dtsi", content: source, changeDescription: "由平台提供显示调试配置",
+  }});
+  expect(created.status).toBe(201);
+  const { resourceId } = (created.body as {item: {resourceId: string}}).item;
+  await page.goto(catalogAppUrl(`/parameter-admin/sources?resource=${resourceId}`));
+  await page.getByRole("button", {name: "准备发布", exact: true}).click();
+  const check = page.getByRole("button", {name: "检查并预览", exact: true});
+  await check.click();
+  const declare = page.getByRole("button", {name: "将 display.dtsi:2:1 的 dpu_mediadfx.dtsi 标记为由平台提供", exact: true});
+  await expect(declare).toBeVisible();
+  await catalogScreenshot(page, testInfo, "shared-dtsi-platform-include-diagnostic-1440");
+  await declare.click();
+  await page.getByRole("button", {name: "撤销 display.dtsi:2:1 的平台提供声明", exact: true}).click();
+  await declare.press("Enter");
+  await check.click();
+  await expect(page.getByRole("heading", {name: "发布预览", exact: true})).toBeVisible();
+  await expect(page.getByRole("region", {name: "发布摘要"})).toContainText("已检查可独立解析的源码");
+  await page.getByText("待平台补全的语义检查（1 个入口）", {exact: true}).click();
+  await catalogScreenshot(page, testInfo, "shared-dtsi-platform-include-preview-1440");
+  await page.getByRole("button", {name: "发布版本", exact: true}).click();
+  const origin = page.getByRole("link", {name: "display.dtsi:2:1", exact: true});
+  await expect(origin).toBeVisible();
+  const version = new URL(page.url()).searchParams.get("version");
+  const originUrl = new URL((await origin.getAttribute("href"))!, page.url());
+  expect(originUrl.searchParams.get("version")).toBe(version);
+  expect(originUrl.searchParams.get("line")).toBe("2");
+  await origin.click();
+  await expect(page.getByLabel("已发布 DTSI 源码", {exact: true})).toContainText('/include/ "dpu_mediadfx.dtsi"');
+});

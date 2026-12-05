@@ -2,7 +2,7 @@ import { createGovernanceIdempotencyKey as createUuid } from "@/features/paramet
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { ArrowLeft } from "lucide-react";
-import type { SharedDtsiDraft, SharedDtsiDraftInput, SharedDtsiResourceSummary, SharedDtsiResourceDetail,
+import type { SharedDtsiDraft, SharedDtsiDraftInput, SharedDtsiPlatformInclude, SharedDtsiResourceSummary, SharedDtsiResourceDetail,
   SharedDtsiVersion, SharedDtsiVersionSummary, SharedDtsiPublicationPreview, SharedDtsiUsages } from "@wiseeff/dto-schemas";
 import { AdminListPage } from "@/components/layout/AdminListPage";
 import { DataTable } from "@/components/admin/DataTable";
@@ -22,10 +22,11 @@ import { WiseEffApiError, type ApiClient } from "@/infrastructure/http/apiClient
 import { createSharedDtsiClient } from "@/infrastructure/http/sharedDtsiClient";
 import { formatAbsolute } from "@/domain/format/formatDateTime";
 import { buildTexts, buildInputsFromText } from "@/application/project-configuration/dtsBuildSettings";
-import { sharedDtsiDraftInputSchema, sharedDtsiImportLimits } from "@wiseeff/dto-schemas";
+import { sharedDtsiDraftInputSchema, sharedDtsiImportLimits, sharedDtsiPlatformIncludeKey } from "@wiseeff/dto-schemas";
 import "./shared-dtsi.css";
 import { readSharedDtsiDiagnostics, SharedDtsiDiagnostics, type SharedDtsiDiagnostic } from "./SharedDtsiDiagnostics";
 import { SharedDtsiDependencies } from "./SharedDtsiDependencies";
+import { SharedDtsiPartialSemantics, SharedDtsiPlatformIncludes } from "./SharedDtsiPlatformIncludes";
 import { SharedDtsiRecognition } from "./SharedDtsiRecognition";
 import { SharedDtsiComparison, SharedDtsiComparisonContent } from "./SharedDtsiComparison";
 import { SharedDtsiLifecycle } from "./SharedDtsiLifecycle";
@@ -38,8 +39,9 @@ const empty: SharedDtsiDraftInput = { name: "", sourceName: "common.dtsi", conte
 const draftInput = (draft: SharedDtsiDraft): SharedDtsiDraftInput => ({ name: draft.name,
   sourceName: draft.members[0]!.sourceName, content: draft.members[0]!.content, changeDescription: draft.changeDescription,
   ...(draft.buildInputs ? { buildInputs: draft.buildInputs } : {}),
+  ...(draft.platformIncludes?.length ? { platformIncludes: draft.platformIncludes } : {}),
   dependencies:draft.dependencies??[],members:draft.members });
-const comparable = (input:SharedDtsiDraftInput) => JSON.stringify({name:input.name,changeDescription:input.changeDescription,members:sourceMembers(input),archive:input.archive,dependencies:input.dependencies??[],buildInputs:input.buildInputs});
+const comparable = (input:SharedDtsiDraftInput) => JSON.stringify({name:input.name,changeDescription:input.changeDescription,members:sourceMembers(input),archive:input.archive,dependencies:input.dependencies??[],platformIncludes:input.platformIncludes??[],buildInputs:input.buildInputs});
 const message = (error: unknown) => error instanceof WiseEffApiError ? error.message : "请求失败，请重试。";
 const staleDraft = (error: unknown) => error instanceof WiseEffApiError && error.code === "CONFLICT" && !["preprocess-busy", "shared-resource-retired"].includes(String(error.details.reason));
 const fixedBuildInputs = (input: SharedDtsiVersion["manifest"]["buildInputs"]) => input.includeSearchPaths.length || Object.keys(input.defines ?? {}).length
@@ -203,13 +205,18 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
   }, [currentPreview]);
   useEffect(()=>{if(preparing)descriptionInput.current?.focus();},[preparing]);
   const sessionKey = memberKeys.current[memberIndex] ?? "shared-dtsi-empty";
-  const path = useCallback((resourceId: string, options?: { version?: string; tab?: string }) => {
+  const path = useCallback((resourceId: string, options?: { version?: string; tab?: string; occurrence?: SharedDtsiPlatformInclude }) => {
     const params = new URLSearchParams(search);
     if (resourceId !== selected || options?.version!==undefined && options.version!==selectedVersion) { params.delete("member");params.delete("line");params.delete("column"); }
     if (resourceId !== selected) { params.delete("version"); params.delete("tab");params.delete("projectContext"); }
     if (resourceId) params.set("resource", resourceId); else params.delete("resource");
     if (options?.version !== undefined) { if (options.version) params.set("version", options.version); else params.delete("version"); }
     if (options?.tab !== undefined) { if (options.tab === "source") params.delete("tab"); else params.set("tab", options.tab); }
+    if (options?.occurrence) {
+      params.set("member", options.occurrence.memberId);
+      params.set("line", String(options.occurrence.line));
+      params.set("column", String(options.occurrence.column));
+    }
     return `/parameter-admin/sources${params.size ? `?${params}` : ""}`;
   }, [search, selected,selectedVersion]);
   const leave = (resourceId: string, options?: { version?: string; tab?: string }) => { flushSync(() => setLeaving(true)); onNavigate(path(resourceId, options)); };
@@ -498,6 +505,25 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
     setPathTarget(null);
   }, [pathTarget, memberIndex]);
   const failure = previewFailure?.message === error ? previewFailure : null;
+  const updatePlatformInclude = (include: SharedDtsiPlatformInclude, add: boolean) => {
+    if (!canWrite || scope.pending || conflict || !draft) return;
+    const current = withContent(form, memberIndex, editor.current?.flush()?.text ?? form.content);
+    if (add) {
+      const member = sourceMembers(current).find(member => member.id === include.memberId);
+      const checked = draft.members.find(member => member.id === include.memberId);
+      if (!member || member.sourceName !== include.sourceName || member.content !== checked?.content) {
+        setError("该引用所在的源码已修改，请重新检查后再声明。");
+        return;
+      }
+    }
+    const key = sharedDtsiPlatformIncludeKey(include);
+    const remaining = (current.platformIncludes ?? []).filter(value => sharedDtsiPlatformIncludeKey(value) !== key);
+    const platformIncludes = add ? [...remaining, include] : remaining;
+    edits.current += 1;
+    setForm({...current, platformIncludes});
+    setSaved(null);
+    setPreview(null);
+  };
   const sourceDiagnostics = useMemo(() => readSharedDtsiDiagnostics(failure?.details.diagnostics), [failure]);
   const diagnostics: SharedDtsiDiagnostic[] = [...sourceDiagnostics];
   const fields = new Map<string, string[]>();
@@ -628,10 +654,14 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
         <dl className="shared-dtsi-preview-facts"><dt>资源名称</dt><dd>{currentPreview.data.name}</dd>
           <dt>版本说明</dt><dd>{currentPreview.data.changeDescription}</dd>
           {currentPreview.data.manifest.externalReferences.length ? <><dt>项目需提供的引用</dt><dd>{currentPreview.data.manifest.externalReferences.join("、")}</dd></> : null}</dl>
-        <dl className="shared-dtsi-preview-facts"><dt>检查范围</dt><dd>已检查源码及共享资源依赖；未验证项目编译、设备树 Schema 或硬件。</dd>
+        <dl className="shared-dtsi-preview-facts"><dt>检查范围</dt><dd>{currentPreview.data.manifest.partialSemantics
+          ? "已检查可独立解析的源码。其余入口须在平台补齐依赖后检查。"
+          : "已检查源码及共享资源依赖；未验证项目编译、设备树 Schema 或硬件。"}</dd>
           <dt>发布影响</dt><dd>本组织有查看权限的用户可读取完整源码；发布不会自动更新项目配置。</dd></dl>
       </div>
       <ExternalBinaryFiles files={currentPreview.data.manifest.externalBinaryReferences} />
+      <SharedDtsiPlatformIncludes includes={currentPreview.data.manifest.platformIncludes} />
+      <SharedDtsiPartialSemantics entries={currentPreview.data.manifest.partialSemantics?.skippedEntries} />
   </section>
     {fixedBuildInputs(currentPreview.data.manifest.buildInputs)}
     {currentPreview.data.manifest.dependencyClosure?.length?<details><summary>完整固定依赖（{currentPreview.data.manifest.dependencyClosure.length}）</summary>
@@ -666,6 +696,9 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
           <div><dt>发布者</dt><dd>{published.createdByName??published.createdByUserId}</dd></div>
           <div><dt>变更说明</dt><dd>{published.changeDescription}</dd></div></dl>
         <ExternalBinaryFiles files={published.manifest.externalBinaryReferences} />
+        <SharedDtsiPlatformIncludes includes={published.manifest.platformIncludes}
+          sourceHref={occurrence => path(selected, {version: published.id, tab: "source", occurrence})} />
+        <SharedDtsiPartialSemantics entries={published.manifest.partialSemantics?.skippedEntries} />
         {fixedBuildInputs(published.manifest.buildInputs)}
         {published.manifest.dependencyClosure?.length?<details><summary>完整固定依赖（{published.manifest.dependencyClosure.length}）</summary>
           <ul>{published.manifest.dependencyClosure.map(pin=><li key={pin.resourceId}>{pin.name} · 版本 {pin.version} · {pin.mountPath||"资源根目录"} <a
@@ -725,6 +758,7 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
     {loading ? <SectionSkeleton label="正在加载共享 DTSI 草稿" /> : error && !draft && selected !== "new" ? <SectionError message={error} onRetry={() => setReload(value => value + 1)} /> : <>
       <div className="shared-dtsi-status-line">{uncertainCreate?<div className="shared-dtsi-error" role="alert"><p>保存结果未确认。请先核对资源列表；本页输入会保留。</p><a href={path("")} target="_blank" rel="noreferrer">在新窗口核对资源列表</a>{canWrite?<Button variant="outline" size="sm" onClick={()=>{setUncertainCreate(false);setError("");}}>已核对，可重试</Button>:null}</div>:error && (diagnostics.length > 0 || !fields.size) ? <div className="shared-dtsi-error" role="alert">
         {diagnostics.length ? <SharedDtsiDiagnostics diagnostics={diagnostics} members={members}
+          platformIncludes={form.platformIncludes} onProvide={canWrite && !pending && !conflict ? include => updatePlatformInclude(include, true) : undefined}
           sourceHref={(resourceId, versionId) => path(resourceId, {version:versionId, tab:"source"})}
           onLocate={(index, diagnostic) => {
             if (index !== memberIndex) selectMember(index);
@@ -745,6 +779,8 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
       {canWrite?<SharedDtsiDependencies client={client} value={form.dependencies??[]} resourceId={draft?.resourceId} disabled={pending}
         sourceHref={(resourceId,versionId)=>path(resourceId,{version:versionId,tab:"source"})}
         onChange={dependencies=>{edits.current+=1;setForm(current=>({...current,dependencies}));setPreview(null);setSaved(null);}} />:null}
+      <SharedDtsiPlatformIncludes includes={form.platformIncludes}
+        onRemove={canWrite && draft ? include => updatePlatformInclude(include, false) : undefined} disabled={pending || conflict} />
       <details className="shared-dtsi-build-inputs" open={fieldError("defines") || fieldError("includeSearchPaths") ? true : undefined}><summary>构建设置</summary><div className="shared-dtsi-fields">
         <label>头文件搜索目录<Textarea aria-label="头文件搜索目录" aria-invalid={Boolean(fieldError("includeSearchPaths"))} aria-describedby={fieldError("includeSearchPaths") ? "shared-search-path-error" : undefined} rows={2} value={buildText.paths} placeholder="每行一个资源内目录，例如 include" readOnly={!canWrite} disabled={pending}
           onChange={event => { edits.current += 1; setBuildText({ ...buildText, paths: event.target.value }); setSaved(null); setPreview(null); }} />{fieldError("includeSearchPaths") ? <span id="shared-search-path-error" role="alert">{fieldError("includeSearchPaths")}</span> : null}</label>

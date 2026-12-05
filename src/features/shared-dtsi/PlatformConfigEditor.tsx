@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { ArrowLeft, Upload } from "lucide-react";
 import {
-  dtsPlatformVersionInputSchema, sharedDtsiImportLimits, type DtsPlatformDraft,
+  dtsPlatformVersionInputSchema, sharedDtsiImportLimits, type DtsPlatformCheck, type DtsPlatformDraft,
   type DtsPlatformVersion, type DtsPlatformVersionInput, type DtsPlatformVersionSummary,
 } from "@wiseeff/dto-schemas";
 import { buildInputsFromText, buildTexts } from "@/application/project-configuration/dtsBuildSettings";
@@ -38,7 +38,8 @@ type Current = {draft: DtsPlatformDraft | null; head: DtsPlatformVersion | null}
 type Operation = "import" | "save" | "publish" | "discard" | "check";
 
 function fields(input: DtsPlatformVersionInput | null, name = "") {
-  return {name: input?.name ?? name, source: input?.configSource ?? "", pins: input?.pins ?? [], ...buildTexts(input?.buildInputs)};
+  return {name: input?.name ?? name, source: input?.configSource ?? "", pins: input?.pins ?? [],
+    projectPaths: (input?.projectProvidedPaths ?? []).join("\n"), ...buildTexts(input?.buildInputs)};
 }
 const token = ({id, revision}: DtsPlatformDraft) => ({id, revision});
 
@@ -54,6 +55,8 @@ export function PlatformConfigEditor({registry, shared, platformName, initialDra
   const [conflict, setConflict] = useState(false), [latest, setLatest] = useState<Current | null>(null);
   const [operation, setOperation] = useState<Operation | null>(null), [leaving, setLeaving] = useState(false);
   const [error, setError] = useState("");
+  const [checked, setChecked] = useState<DtsPlatformCheck | null>(null);
+  const [shown, setShown] = useState(30);
   const editor = useRef<WorkbenchDtsEditorHandle>(null), upload = useRef<HTMLInputElement>(null);
   const sectionId = useId();
   const scope = useMemo(() => ({registry, shared, platformName}), [registry, shared, platformName]);
@@ -66,7 +69,7 @@ export function PlatformConfigEditor({registry, shared, platformName, initialDra
   const busy = operation !== null, headId = head?.id ?? null;
   const stale = conflict || baseId !== headId;
   const dirty = sourceDirty || form.source !== base.source || form.name !== base.name
-    || form.paths !== base.paths || form.defines !== base.defines || JSON.stringify(form.pins) !== JSON.stringify(base.pins)
+    || form.paths !== base.paths || form.defines !== base.defines || form.projectPaths !== base.projectPaths || JSON.stringify(form.pins) !== JSON.stringify(base.pins)
     || Boolean(draft && baseId !== draft.baseVersionId);
   const identity = platformName ?? draft?.name ?? head?.name;
   const pinDraft = useMemo(() => ({
@@ -123,7 +126,10 @@ export function PlatformConfigEditor({registry, shared, platformName, initialDra
       const configSource = editor.current?.getSnapshot()?.text ?? form.source;
       if (!dtsPlatformVersionInputSchema.shape.name.safeParse(form.name).success) throw new Error("请输入 1–160 个字符的平台名称，名称不能包含控制字符。");
       if (!dtsPlatformVersionInputSchema.shape.configSource.safeParse(configSource).success) throw new Error("请填写非空、不含空字符且不超过 2 MiB 的 config.dts 源码。");
-      return registry.saveDraft({name: form.name, configSource, pins: form.pins,
+      const paths = form.projectPaths.split(/\r?\n/u).map(path => path.trim()).filter(Boolean);
+      const parsed = dtsPlatformVersionInputSchema.shape.projectProvidedPaths.safeParse(paths);
+      if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? "请核对项目源码的相对路径。");
+      return registry.saveDraft({name: form.name, configSource, pins: form.pins, ...(paths.length > 0 && {projectProvidedPaths:paths}),
         buildInputs: buildInputsFromText(form.paths, form.defines), expectedDraft: draft && token(draft), expectedBaseVersionId: baseId});
     }, saved => {
       const values = fields(saved);
@@ -163,7 +169,12 @@ export function PlatformConfigEditor({registry, shared, platformName, initialDra
       <div className="platform-config-editor__actions">
         {draft && <Button variant="ghost" disabled={busy} onClick={() => {setError(""); setDialog("discard");}}>丢弃草稿</Button>}
         <Button variant={reviewAllowed ? "outline" : "default"} disabled={!saveAllowed} onClick={save}>{operation === "save" ? "保存中…" : "保存草稿"}</Button>
-        <Button variant={reviewAllowed ? "default" : "outline"} disabled={!reviewAllowed} onClick={() => {setError(""); setDialog("publish");}}>复核并发布</Button>
+        <Button variant={reviewAllowed ? "default" : "outline"} disabled={!reviewAllowed} onClick={() => {
+          if (!draft) return;
+          setDialog("publish"); setChecked(null); setShown(30);
+          void run("check", () => registry.check({name:draft.name,configSource:draft.configSource,pins:draft.pins,
+            buildInputs:draft.buildInputs,projectProvidedPaths:draft.projectProvidedPaths}),setChecked,"平台引用检查失败，请重试。");
+        }}>复核并发布</Button>
       </div>
     </header>
     {!identity && <label className="platform-config-editor__name">平台名称<Input maxLength={160} placeholder="例如 nanchang" value={form.name} disabled={busy}
@@ -200,6 +211,8 @@ export function PlatformConfigEditor({registry, shared, platformName, initialDra
             onChange={event => setForm({...form, paths: event.target.value})} /></label>
           <label>预处理宏<Textarea value={form.defines} disabled={busy} rows={2} placeholder="每行一个 NAME=value"
             onChange={event => setForm({...form, defines: event.target.value})} /></label>
+          <label>由项目提供的源码<Textarea value={form.projectPaths} disabled={busy} rows={2} placeholder="每行一个相对路径，例如 pin.dtsi"
+            onChange={event => setForm({...form, projectPaths: event.target.value})} /></label>
         </section>
       </div>
     </div>
@@ -212,7 +225,20 @@ export function PlatformConfigEditor({registry, shared, platformName, initialDra
       description={`将删除 ${draft.name} 的草稿修订 ${draft.revision} 和本页未保存的更改。`} pending={busy} error={error}
       onCancel={() => {setDialog(null); setError("");}} onConfirm={() => void run("discard", () => registry.discardDraft(token(draft)), () => navigate(onDiscarded), "丢弃草稿失败，请重试。")} />
       {dialog === "publish" && <ConfirmDialog open title="发布平台版本？" cancelLabel="返回编辑" confirmLabel="发布版本" pendingLabel="发布中…" pending={busy}
-        description={`将 ${draft.name} 的草稿修订 ${draft.revision} 发布为可供项目关联的固定版本。`} extra={<PlatformConfigContents value={draft} shared={shared} />}
+        description={`将 ${draft.name} 的草稿修订 ${draft.revision} 发布为可供项目关联的固定版本。`} confirmDisabled={!checked || !!checked.diagnostics.length} extra={<>
+          <PlatformConfigContents value={draft} shared={shared} />
+          {operation === "check" && <p role="status">正在从 config.dts 检查引用…</p>}
+          {checked && <section aria-label="平台引用检查">
+            {checked.diagnostics.length > 0 && <ul role="alert">{checked.diagnostics.map((d,i) =>
+              <li key={i}>{d.sourceName}{d.line ? ":" + d.line : ""} · {d.message}</li>)}</ul>}
+            {checked.sources.some(row => row.byProject) && <p>基础树包含项目提供的源码，关联项目时会用实际文件重新检查。</p>}
+            {checked.sources.length > 0 && <details><summary>查看 {checked.sources.length} 处源码引用</summary>
+              <ul>{checked.sources.slice(0,shown).map((row,i) => <li key={i}><code>{row.sourceName}:{row.line}</code> · {row.requestedPath} → {row.byProject ? "由项目提供"
+                : row.provider ? `${row.provider.name} · v${row.provider.version} / ${row.provider.sourceName}` : "未找到"}</li>)}</ul>
+              {shown < checked.sources.length && <Button size="sm" variant="outline" onClick={() => setShown(n => n + 30)}>显示更多引用</Button>}
+            </details>}
+          </section>}
+        </>}
         error={error} onCancel={() => {setDialog(null); setError("");}} onConfirm={() => void run("publish", () => registry.publishDraft(token(draft)),
           version => navigate(() => onPublished(version)), "发布失败，请重试。")} />}</>}
     {latest && <ModalDialog open describedBy className="submission-dialog" backdropClassName="param-admin-modal-backdrop" onDismiss={() => setLatest(null)}>

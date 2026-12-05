@@ -15,6 +15,18 @@ export const sharedDtsiImportPreviewSchema = z.object({ members:z.array(inputMem
 export const sharedDtsiDependencySchema = z.object({resourceId:id,versionId:id,mountPath:z.string().max(160).refine(value=>value==="" ||
   value===value.normalize("NFC") && !/[:\\\u0000-\u001f\u007f]/u.test(value) && value.split("/").length<=16 && value.split("/").every(part=>part!=="" && part!=="." && part!==".."),"挂载路径必须是资源内相对目录。")}).strict();
 export const sharedDtsiClosureSchema = sharedDtsiDependencySchema.extend({name:z.string(),version:z.number().int().positive(),digest:z.string()});
+export const sharedDtsiPlatformIncludeSchema = z.object({
+  memberId: id, sourceName,
+  target: z.string().min(1).max(240),
+  directive: z.enum(["/include/", "#include"]), quoted: z.boolean(),
+  line: z.number().int().positive(), column: z.number().int().positive(), offset: z.number().int().nonnegative(),
+}).strict();
+export type SharedDtsiPlatformInclude = z.infer<typeof sharedDtsiPlatformIncludeSchema>;
+export const sharedDtsiPlatformIncludeKey = (include: SharedDtsiPlatformInclude) => JSON.stringify([
+  include.memberId, include.sourceName, include.directive, include.quoted, include.target, include.offset, include.line, include.column,
+]);
+const platformIncludes = z.array(sharedDtsiPlatformIncludeSchema).max(4096).optional();
+const partialSemantics = z.object({ skippedEntries: z.array(z.string()).min(1) }).strict();
 export const sharedDtsiDraftInputSchema = z.object({
   name: z.string().trim().min(1, "请输入资源名称。").max(160).regex(/^[^\u0000-\u001f\u007f]+$/u, "资源名称不能包含控制字符。"), sourceName: sourceName.default("common.dtsi"),
   content: content.default(""),
@@ -22,7 +34,8 @@ export const sharedDtsiDraftInputSchema = z.object({
   buildInputs: dtsBuildInputsSchema.optional(),
   archive: z.object({name:z.string().max(240).regex(/\.zip$/u),contentBase64:z.string().max(11_184_812).regex(/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u)}).strict().optional(),
   changeDescription: changeDescription.default(""),
-  dependencies:z.array(sharedDtsiDependencySchema).max(32).optional()
+  dependencies:z.array(sharedDtsiDependencySchema).max(32).optional(),
+  platformIncludes,
 }).strict();
 export const sharedDtsiDraftUpdateSchema = sharedDtsiDraftInputSchema.extend({ expectedRevision: z.number().int().positive() }).strict();
 export const sharedDtsiArchiveInputSchema = sharedDtsiDraftInputSchema.pick({archive:true}).required();
@@ -39,6 +52,7 @@ export const sharedDtsiDraftSchema = z.object({
   buildInputs: dtsBuildInputsSchema.optional(),
   members: z.array(z.object({ id, sourceName: z.string(), content: z.string() }).strict()).min(1),
   dependencies:z.array(sharedDtsiDependencySchema).max(32).optional(),
+  platformIncludes,
   sourceEvidence: sourceEvidence.nullable().optional()
 }).strict();
 export const sharedDtsiVersionSummarySchema = z.object({
@@ -55,6 +69,8 @@ export const sharedDtsiManifestSchema = z.object({
   compatibleSelectors:z.array(z.string()).optional(),
   dependencies:z.array(sharedDtsiDependencySchema).max(32).optional(),
   dependencyClosure:z.array(sharedDtsiClosureSchema).max(64).optional(),
+  platformIncludes,
+  partialSemantics: partialSemantics.optional(),
   sourceEvidence: sourceEvidence.optional(),
   includeGraph: z.array(z.object({ sourceName: z.string(), target: z.string(), line: z.number().int().positive(), column: z.number().int().positive() }).strict()).default([]),
   buildInputs: z.object({ includeSearchPaths: z.array(z.string()), defines: dtsDefinesSchema.optional(), preprocessing: dtsPreprocessingReceiptSchema.optional() }).strict().default({ includeSearchPaths: [] })
@@ -66,7 +82,7 @@ export const sharedDtsiResourceSummarySchema = z.object({ resourceId: id, name: 
   sourceName: z.string(), memberCount: z.number().int().nonnegative().optional(), memberCountScope:z.enum(["published","draft"]).nullable().optional(), draftRevision: z.number().int().positive().nullable(), currentVersion: sharedDtsiVersionSummarySchema.nullable() }).strict();
 export const sharedDtsiResourceDetailSchema = sharedDtsiResourceSummarySchema.omit({ sourceName: true, memberCount: true, memberCountScope:true });
 export const sharedDtsiVersionsSchema = z.object({items:z.array(sharedDtsiVersionSummarySchema),total:z.number().int().nonnegative()}).strict();
-export const sharedDtsiRecognitionSchema = z.object({resourceId:id,versionId:id,catalogReleaseId:z.string().nullable(),items:z.array(z.object({
+export const sharedDtsiRecognitionSchema = z.object({resourceId:id,versionId:id,catalogReleaseId:z.string().nullable(),partialSemantics:partialSemantics.optional(),items:z.array(z.object({
   nodeLocator:z.string(),unresolved:z.boolean(),labels:z.array(z.string()),
   candidate:z.object({status:z.enum(["recognized","unknown","ambiguous","retired","unavailable"]),subjectIds:z.array(z.string())}).strict(),
   source:z.object({resourceId:id,versionId:id,memberId:id,sourceName:z.string(),version:z.number().int().positive(),line:z.number().int().positive()}).strict(),
@@ -89,7 +105,8 @@ export const sharedDtsiComparisonSchema=z.object({before:sharedDtsiVersionSummar
   buildInputs:z.object({before:dtsBuildInputsSchema,after:dtsBuildInputsSchema}).strict(),
   sources:z.array(z.object({resourceId:id,resourceName:z.string(),memberId:id,before:comparisonSource.nullable(),after:comparisonSource.nullable()}).strict()),
   dependencies:z.object({before:z.array(sharedDtsiClosureSchema),after:z.array(sharedDtsiClosureSchema)}).strict(),
-  semantic:z.object({scope:z.literal("ordered-fragment-declarations"),before:z.string(),after:z.string(),externalReferences:z.array(z.string())}).strict()
+  semantic:z.object({scope:z.literal("ordered-fragment-declarations"),before:z.string(),after:z.string(),externalReferences:z.array(z.string()),
+    partialBefore:z.array(z.string()).optional(),partialAfter:z.array(z.string()).optional()}).strict()
 }).strict();
 export type SharedDtsiComparison=z.infer<typeof sharedDtsiComparisonSchema>;
 export const sharedDtsiPendingComparisonSchema=sharedDtsiComparisonSchema.omit({before:true,after:true}).extend({before:sharedDtsiVersionSummarySchema.nullable()}).strict();

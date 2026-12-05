@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { resolveDtsConfigSetAsync, type DtsConfigSetInput } from "./configSetResolver";
+import { resolveDtsConfigSetAsync, type DtsConfigSetInput, type DtsIncludeResolution } from "./configSetResolver";
+import { pendingPlatformInput } from "./includeTarget";
 import { dtsPreprocessingInputDigest, inspectDtsCppIncludes, requiresConfigSetPreprocessing } from "./cppSources";
 
 function project(base: string, overlay: string, sources: Record<string, string> = {}): DtsConfigSetInput {
@@ -79,6 +80,12 @@ describe("platform base and product sources", () => {
 });
 
 describe("native pinned CPP platform selection", () => {
+  it("reserves only matching project inputs for quoted and angle includes", () => {
+    const mounts = {directories:[],fallbackDirectories:[],members:{},pendingProjectPaths:["dir/board.h"]};
+    expect(pendingPlatformInput(mounts,"dir/parent.dtsi","board.h",true)).toBe(true);
+    expect(pendingPlatformInput(mounts,"dir/parent.dtsi","board.h",false)).toBe(false);
+    expect(pendingPlatformInput(mounts,"dir/parent.dtsi","dir/board.h",false)).toBe(true);
+  });
   const base = [
     '/dts-v1/;', '#include "defs.h"', '#if BOARD == 2', '#include "nodes/bus.dtsi"',
     '#else', '#include "missing-when-active.h"', '#include "unused-broken.h"', '#endif',
@@ -92,7 +99,11 @@ describe("native pinned CPP platform selection", () => {
   };
   it("preprocesses the winning files in active branches and keeps original source offsets", async () => {
     const input = project(base, '/dts-v1/; /plugin/; &bus { enabled; };', sources);
-    const result = await resolveDtsConfigSetAsync(input);
+    const active: DtsIncludeResolution[] = [];
+    const result = await resolveDtsConfigSetAsync({...input,onInclude:edge => active.push(edge)});
+    expect(active.map(edge => [edge.line,edge.requestedPath,edge.targetSourceName])).toEqual([
+      [2,"defs.h","nanchang/defs.h"], [4,"nodes/bus.dtsi","nanchang/nodes/bus.dtsi"],
+    ]);
     expect(result.diagnostics).toEqual([]);
     expect(result.sourceFiles.sort()).toEqual(["nanchang/defs.h", "nanchang/nodes/bus.dtsi", "platform/config.dts", "product/overlay.dts"]);
     const cell = result.effective.nodesByLocator.get("/i2c@2")!.properties.get("chosen")!;

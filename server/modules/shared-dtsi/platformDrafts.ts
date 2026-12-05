@@ -12,7 +12,7 @@ import { getDtsPlatformVersion, publishLockedDtsPlatformVersion } from "./platfo
 import { requireRead, type WriteContext } from "./service";
 
 const draftColumns = `id, revision, name, config_source as "configSource", pins, build_inputs as "buildInputs",
-  base_version_id as "baseVersionId", updated_at as "updatedAt"`;
+  project_provided_paths as "projectProvidedPaths", base_version_id as "baseVersionId", updated_at as "updatedAt"`;
 type DraftRow = Omit<DtsPlatformDraft, "updatedAt"> & { updatedAt: Date };
 const draftDto = (row: DraftRow): DtsPlatformDraft => ({ ...row, updatedAt: row.updatedAt.toISOString() });
 
@@ -36,7 +36,7 @@ export async function listDtsPlatforms(db: Database, auth: AuthContext, query: {
       case when v.id is not null then to_jsonb(v) end as "currentVersion", counts.total
     from (select count(*)::int as total from platforms) counts left join page on true
     left join lateral (
-      select id,name,version,pins,build_inputs as "buildInputs",created_at as "createdAt"
+      select id,name,version,pins,build_inputs as "buildInputs",project_provided_paths as "projectProvidedPaths",created_at as "createdAt"
       from public.dts_platform_versions where organization_id=$1 and id=page.id
     ) v on true order by page.updated_at desc,page.name`,
     [parameterOrganizationId(auth), query.q, query.limit, query.offset])).rows;
@@ -87,18 +87,18 @@ export async function saveDtsPlatformDraft(db: Database, auth: AuthContext, inpu
     // Edits to source text can keep the exact pins already admitted for this draft.
     const retainedPins = previous?.pins ?? [];
     if (!isDeepStrictEqual(input.pins, retainedPins)) {
-      await assertSharedDtsiNewReferences(tx, auth, await loadSharedDtsiClosure(tx, auth, input.pins),
-        await loadSharedDtsiClosure(tx, auth, retainedPins));
+      await assertSharedDtsiNewReferences(tx, auth, await loadSharedDtsiClosure(tx, auth, input.pins,undefined,{platformLayers:true}),
+        await loadSharedDtsiClosure(tx, auth, retainedPins,undefined,{platformLayers:true}));
     }
     const row = (await tx.query<DraftRow>(`insert into public.dts_platform_drafts as d
-      (id,organization_id,name,config_source,pins,build_inputs,base_version_id)
-      values ($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7)
+      (id,organization_id,name,config_source,pins,build_inputs,base_version_id,project_provided_paths)
+      values ($1,$2,$3,$4,$5::jsonb,$6::jsonb,$7,$8::jsonb)
       on conflict (organization_id,name) do update set revision=d.revision+1,config_source=excluded.config_source,
         pins=excluded.pins,build_inputs=excluded.build_inputs,base_version_id=excluded.base_version_id,
-        updated_at=clock_timestamp()
+        project_provided_paths=excluded.project_provided_paths,updated_at=clock_timestamp()
       returning ${draftColumns}`, [previous?.id ?? randomUUID(), organization, input.name, input.configSource,
       JSON.stringify(input.pins), JSON.stringify(input.buildInputs ?? {includeSearchPaths:[],defines:{}}),
-      input.expectedBaseVersionId])).rows[0]!;
+      input.expectedBaseVersionId, JSON.stringify(input.projectProvidedPaths ?? [])])).rows[0]!;
     await auditDraft(tx, {...context,invocation}, row, previous ? "update" : "create");
     return draftDto(row);
   });

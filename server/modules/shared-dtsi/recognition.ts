@@ -21,9 +21,13 @@ export async function readSharedDtsiCompatibleEvidence(db: Database, auth: AuthC
   const declared={includeSearchPaths:version.manifest.buildInputs.includeSearchPaths,defines:version.manifest.buildInputs.defines??{}};
   const prepared=await preparePublishedSharedDtsiSource(db,auth,version);
   const members = [...version.members, ...closureMembers(resources)];
-  const files = new Map(members.map(member => [member.sourceName, {fileVersionId: member.id, content: member.content}]));
+  const files = new Map(members.filter(member => !prepared.incompleteSourceNames.has(member.sourceName))
+    .map(member => [member.sourceName, {fileVersionId: member.id, content: member.content}]));
   const included = new Set(prepared.manifest.includeGraph.map(edge => edge.target));
-  const roots = members.filter(member => /\.dtsi?$/u.test(member.sourceName) && !included.has(member.sourceName));
+  const partialSemantics = prepared.manifest.partialSemantics;
+  const skipped = new Set(partialSemantics?.skippedEntries);
+  const roots = members.filter(member => /\.dtsi?$/u.test(member.sourceName) && !included.has(member.sourceName) && !skipped.has(member.sourceName));
+  if (!roots.length && partialSemantics) return {resourceId,versionId,partialSemantics,items:[]};
   if (!roots.length) throw new ApiError("VALIDATION_FAILED", "固定版本没有可识别的源码入口。");
   const resolved = resolveDtsConfigSet({entryFile:roots[0]!.sourceName,overlayOrder:roots.slice(1).map(member=>member.sourceName),
     ...composeDtsBuildInputs(declared,resources),files,requireExactOrigins:true,preparedSources:prepared.preprocessing??undefined,
@@ -49,7 +53,7 @@ export async function readSharedDtsiCompatibleEvidence(db: Database, auth: AuthC
     items.push({nodeLocator:stub && !nodeLocator.startsWith("&") ? `&${nodeLocator}` : nodeLocator,unresolved:!!stub,labels:node.labels,
       compatibles:[...new Set(value.values)],source:{...owner,line:offsetToLineColumn(files.get(effect.fileName)!.content,effect.origin.start).line}});
   }
-  return {resourceId,versionId,items};
+  return {resourceId,versionId,items,...(partialSemantics && {partialSemantics})};
 }
 
 export async function recognizeSharedDtsiVersion(db: Database, auth: AuthContext, resourceId: string, versionId: string) {
