@@ -11,7 +11,7 @@ export async function inspectSharedDtsiArchive(input:SharedDtsiDraftInput) {
   try {
     files=await readBoundedZipArchive(Buffer.from(input.archive.contentBase64,"base64"),{...analysisCaseArchiveLimits,
       maxCompressedBytes:sharedDtsiImportLimits.maxArchiveBytes,maxFileBytes:sharedDtsiImportLimits.maxFileBytes,
-      maxFiles:sharedDtsiImportLimits.maxFiles,maxUnpackedBytes:sharedDtsiImportLimits.maxTotalBytes});
+      maxFiles:sharedDtsiImportLimits.maxScannedFiles,maxUnpackedBytes:sharedDtsiImportLimits.maxTotalBytes});
   } catch(error) {
     if(error instanceof AnalysisCaseArchiveError)throw new ApiError("VALIDATION_FAILED",error.message,{diagnostics:error.problems.map(message=>({sourceName:input.archive!.name,message}))});
     throw error;

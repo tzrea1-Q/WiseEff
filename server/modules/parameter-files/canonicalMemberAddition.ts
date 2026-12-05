@@ -908,6 +908,13 @@ export async function applyCanonicalMemberAddition(db: Database, storage: Object
       compatibleIsAuthoritative: true, invocation: security.invocation, requestId: security.requestId, refusalSink: security.refusalSink });
     await lockSourceConfigurationBindings(tx, { organizationId: parameterOrganizationId(auth), projectId: input.projectId, configSetId: input.configSetId });
     const derived=proof.sharedComposition?.flatMap(resource=>resource.sources.map(source=>proof.members.find(member=>member.fileId===source.fileId)!))??[];
+    if (derived.length) {
+      // Each derived version rechecks the frozen provenance in row triggers. These indexed
+      // point lookups use the declared join order without repeatedly compiling native plans.
+      await tx.query("set local jit = off");
+      await tx.query("set local join_collapse_limit = 1");
+      await tx.query("set local from_collapse_limit = 1");
+    }
     if (candidate || proof.sharedReference && !proof.sharedConversion || (proof.initializeRoot || proof.platformBaseline) && derived.length) {
       for(const source of derived.length?derived:[target])if(!proof.sharedSwitch?.beforeFiles.some(before=>before.fileId===source.fileId))await insertProjectParameterFile(tx, { id: source.fileId, organizationId: parameterOrganizationId(auth), projectId: input.projectId,
         fileName: proof.sharedComposition ? configurationSourceFileName(input.configSetId,source.sourceName) : source.sourceName, format: source.format, enabled: true });
