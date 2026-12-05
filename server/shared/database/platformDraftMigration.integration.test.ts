@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "vitest";
 import { dropLabRuntimeLogins, provisionPublicationRuntimeLogins } from "../../testing/labRuntimeLogins";
-import { readCanonicalSchemaFingerprint, S2_SCH_0381_FINGERPRINT, S2_SCH_0383_FINGERPRINT } from "../../testing/parameterCatalog/database";
+import {
+  readCanonicalSchemaFingerprint, S2_SCH_0381_FINGERPRINT, S2_SCH_0383_FINGERPRINT, S2_SCH_0388_FINGERPRINT,
+  S2_SCH_0389_FINGERPRINT, S2_SCH_0390_FINGERPRINT,
+} from "../../testing/parameterCatalog/database";
 import { applyMigrations, migrationsDir, withTempDatabase } from "../../testing/tempDatabase";
 import { isTestDatabaseAvailable } from "../../testing/testDatabase";
 import { createPostgresDatabase } from "./client";
@@ -65,5 +68,46 @@ it.skipIf(!available)("upgrades populated platforms and limits draft edits to th
       await api.close();
       expect((await dropLabRuntimeLogins(connectionString, token)).failed).toEqual([]);
     }
+  });
+}, 120_000);
+
+it.skipIf(!available)("pins every private-source receipt migration and retains its catalog guard privileges", async () => {
+  const addition = "parameter_catalog.assert_member_addition_receipt()";
+  const privateGuards = [
+    addition, "parameter_catalog.assert_removed_member_has_tombstone()", "parameter_catalog.protect_pinned_source_file()",
+    "parameter_catalog.valid_source_revision_absence_pin(text)",
+  ];
+  const stages = [
+    {name:"0388_project_private_source_draft.sql", fingerprint:S2_SCH_0388_FINGERPRINT, changed:privateGuards},
+    {name:"0389_project_dts_source_layers.sql", fingerprint:S2_SCH_0389_FINGERPRINT, changed:[addition]},
+    {name:"0390_platform_receipt_continuity.sql", fingerprint:S2_SCH_0390_FINGERPRINT, changed:[addition]},
+  ];
+  await withTempDatabase({prefix:"platform_receipt_upgrade", migrate:false}, async ({db, connectionString}) => {
+    const functions = async () => (await db.query<{
+      name:string; definition:string; owner:string; acl:string|null; definer:boolean; settings:string[]|null;
+    }>(`select p.oid::regprocedure::text as name, encode(sha256(convert_to(pg_get_functiondef(p.oid),'UTF8')),'hex') as definition,
+      p.proowner::regrole::text as owner, p.proacl::text as acl, p.prosecdef as definer, p.proconfig as settings
+      from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='parameter_catalog' order by name`)).rows;
+    await applyMigrations(db, migrationsDir, {before:stages[0]!.name});
+    expect(await readCanonicalSchemaFingerprint(connectionString)).toBe(S2_SCH_0383_FINGERPRINT);
+    let previous = await functions();
+    const protectedRows = previous.filter(row => privateGuards.includes(row.name));
+    expect(protectedRows.map(row => row.name)).toEqual(privateGuards);
+    for (const row of protectedRows) expect(row).toMatchObject({
+      owner:"catalog_migration_owner", acl:"{catalog_migration_owner=X/catalog_migration_owner}", definer:true,
+    });
+    for (const stage of stages) {
+      expect(await applyMigrations(db, migrationsDir, {through:stage.name})).toEqual([stage.name]);
+      expect(await readCanonicalSchemaFingerprint(connectionString), stage.name).toBe(stage.fingerprint);
+      const current = await functions();
+      const policy = ({definition: _definition, ...security}: typeof current[number]) => security;
+      expect(current.map(policy), stage.name).toEqual(previous.map(policy));
+      expect(current.filter((row, index) => row.definition !== previous[index]!.definition).map(row => row.name), stage.name)
+        .toEqual(stage.changed);
+      previous = current;
+    }
+    // A catalog definition changed outside the migration ledger must still fail the live schema check.
+    await db.query("alter function parameter_catalog.assert_member_addition_receipt() cost 301");
+    expect(await readCanonicalSchemaFingerprint(connectionString)).not.toBe(S2_SCH_0390_FINGERPRINT);
   });
 }, 120_000);
