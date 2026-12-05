@@ -169,8 +169,9 @@ describe("platform baselines and product overlays through the project workbench"
     const revision = applied.body.item.configRevisionId;
     const history = await call<{item:TopologyTree}>(`/api/v2/projects/${projectId}/config-sets/${set.id}/revisions/${revision}/topology`);
     expect(history.status, history.bodyText).toBe(200);
-    if (history.body.item.view !== "effective") throw new Error("Expected the frozen effective board topology");
-    expect(history.body.item.nodes.map(node => node.locator)).toContain("/device");
+    const tree: TopologyTree = history.body.item;
+    if (tree.view !== "effective") throw new Error("Expected the frozen effective board topology");
+    expect(tree.nodes.map(node => node.locator)).toContain("/device");
     const manifest = await db.query("select source_name from dts_config_revision_members where config_revision_id=$1", [revision]);
     expect(manifest.rows).toHaveLength(1032);
     expect(manifest.rows).toEqual(expect.arrayContaining(names.map(source_name => ({source_name}))));
