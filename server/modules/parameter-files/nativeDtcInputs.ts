@@ -1,5 +1,5 @@
 import { posix } from "node:path";
-import { resolveIncludeTarget } from "../dts/configSetResolver";
+import { resolveIncludeTarget, type PlatformIncludeMounts } from "../dts/includeTarget";
 
 // Match the pinned dtc lexer's quoted literals, path references and complete slash directives.
 // An unterminated block comment has no provable token boundary for the host compiler.
@@ -11,7 +11,7 @@ type SourceFile = {content:string};
 
 /** Stage the compiler's reachable frozen text closure. Native dtc opens both file directives itself. */
 export function nativeDtcInputs(files: ReadonlyMap<string,SourceFile>, entries: readonly string[], searchPaths: readonly string[] = [],
-  platformPackageMounts?: readonly string[]) {
+  platformPackageMounts?: PlatformIncludeMounts) {
   const staged = new Map<string,SourceFile>();
   const pending = [...entries].reverse();
   let issue: InputIssue | undefined;

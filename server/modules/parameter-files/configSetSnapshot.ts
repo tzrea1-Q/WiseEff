@@ -3,6 +3,7 @@ import { ApiError } from "../../shared/http/errors";
 import type { ObjectStore } from "../logs/objectStore";
 import { listConfigSetMemberFiles } from "./baselineRepository";
 import { loadDtsPlatformMounts } from "../parameter-topology/platformComposition";
+import type { PlatformIncludeMounts } from "../dts/includeTarget";
 import type { ConfigSetRole, ParameterFileFormat, ConfigSetMemberFileDto } from "./types";
 
 /** Roles applied over the base when assembling/compiling a config set. */
@@ -58,7 +59,7 @@ export type ConfigSetSnapshotSkipped = {
 
 export type ConfigSetSnapshot = {
   platformVersionId?: string;
-  platformPackageMounts?: string[];
+  platformPackageMounts?: PlatformIncludeMounts;
   sourceMembers?: Array<{ fileId: string; sourceName: string; role: import("../parameter-topology/types").ConfigRevisionMemberRole }>;
   preprocessing?: import("../dts/cppSources").DtsPreprocessingReceipt;
   declaredBuildInputs?: import("../contracts/dtoSchemas/dtsPreprocessing").DtsBuildInputs;

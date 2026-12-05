@@ -19,6 +19,15 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+function directoryFile(path: string, content: string) {
+  const file = new File([content], path.split("/").at(-1)!);
+  Object.defineProperties(file, {
+    webkitRelativePath: {value: path},
+    arrayBuffer: {value: async () => new TextEncoder().encode(content).buffer},
+  });
+  return file;
+}
+
 function setup(options: { writable?: boolean; existingDraft?: boolean; saveError?: boolean;dependency?:boolean;beforeCreate?:()=>Promise<void>;beforePreview?:()=>Promise<void>;onOrganizationLayout?:()=>void;onDraftGet?:(item:Record<string,unknown>)=>Promise<Record<string,unknown>>; reorderOnSave?:boolean; previewError?: {code:string;message:string;details:Record<string,unknown>}; createError?: {code:string;message:string;details:Record<string,unknown>};createStatus?:number; draftOnly?:boolean; pagination?:boolean; failSearch?:Promise<void>; failVersions?:boolean; failPinnedVersion?:boolean } = {}) {
   const resourceId = "33333333-3333-4333-8333-333333333333";
   let item: Record<string, unknown> | null = options.existingDraft ? {id:"11111111-1111-4111-8111-111111111111",resourceId,name:"Existing draft",revision:1,updatedAt:"2026-10-25T00:00:00Z",changeDescription:"Existing change",members:[{id:"22222222-2222-4222-8222-000000000000",sourceName:"existing.dtsi",content:"/ { existing {}; };"}]} : null;
@@ -612,24 +621,59 @@ describe("shared DTSI draft authoring", () => {
     expect(JSON.parse(request[1]!.body as string)).toMatchObject({members:[{sourceName:"lib/new.dtsi",content:"/ { new {}; };"}]});
     expect(JSON.parse(request[1]!.body as string)).not.toHaveProperty("archive");
   });
-  it("imports a directory with auxiliary files and preserves the existing source when replacement is cancelled", async () => {
-    const user=userEvent.setup();setup();
+  it("imports paths relative to the selected directory and preserves the selection when replacement is cancelled", async () => {
+    const user=userEvent.setup();const {fetchImpl}=setup();
     await user.click(await screen.findByRole("button",{name:"导入资源"}));
     await screen.findByRole("button",{name:"选择目录"});
-    const sourceFile=new File(["source"],"common.dtsi"),readme=new File(["notes"],"README.md");
-    Object.defineProperty(sourceFile,"webkitRelativePath",{value:"library/common.dtsi"});
-    Object.defineProperty(sourceFile,"arrayBuffer",{value:async()=>new TextEncoder().encode("/ { original {}; };").buffer});
-    Object.defineProperty(readme,"webkitRelativePath",{value:"library/README.md"});
-    await user.upload(document.querySelectorAll<HTMLInputElement>('input[type="file"]')[1]!,[sourceFile,readme]);
+    const files = [
+      directoryFile("library/common.dtsi", "/ { original {}; };"),
+      directoryFile("library/parts/common.dtsi", "/ { nested {}; };"),
+      directoryFile("library/notes/README.md", "notes"),
+    ];
+    await user.upload(document.querySelector<HTMLInputElement>("input[webkitdirectory]")!, files);
     expect(await screen.findByLabelText("DTSI 源码")).toHaveTextContent("original");
     expect(screen.getByLabelText("资源名称")).toHaveValue("library");
-    expect(screen.getByText("已忽略 1 个非源码文件")).toBeVisible();
+    await user.click(screen.getByText("已忽略 1 个非源码文件"));
+    expect(screen.getByText("notes/README.md：不支持的文件类型")).toBeVisible();
     const other=new File(["other"],"other.dtsi");
     Object.defineProperty(other,"arrayBuffer",{value:async()=>new TextEncoder().encode("/ { replacement {}; };").buffer});
     await user.upload(document.querySelector<HTMLInputElement>('input[type="file"]')!,other);
     await user.click(within(await screen.findByRole("dialog",{name:"替换全部源码？"})).getByRole("button",{name:"取消"}));
     expect(screen.getByLabelText("DTSI 源码")).toHaveTextContent("original");
-    expect(screen.getByLabelText("文件路径")).toHaveValue("library/common.dtsi");
+    expect(screen.getByLabelText("文件路径")).toHaveValue("common.dtsi");
+    expect(screen.getByRole("button", {name:"parts/common.dtsi"})).toBeVisible();
+    await user.click(screen.getByRole("button", {name:"保存草稿"}));
+    const request = fetchImpl.mock.calls.find(([url, init]) => String(url).endsWith("/shared-dtsi") && init?.method === "POST")!;
+    expect(JSON.parse(request[1]!.body as string).members).toEqual([
+      {sourceName:"common.dtsi",content:"/ { original {}; };"},
+      {sourceName:"parts/common.dtsi",content:"/ { nested {}; };"},
+    ]);
+  });
+
+  it.each(["add", "replace"])("keeps the matched flat member identity when importing a directory into a mixed draft (%s)", async mode => {
+    const user = userEvent.setup();
+    const flat = {id:"22222222-2222-4222-8222-000000000000", sourceName:"fastboot.dtsi", content:"/ { flat {}; };"};
+    const nested = {id:"22222222-2222-4222-8222-000000000001", sourceName:"nanchang/fastboot.dtsi", content:"/ { nested {}; };"};
+    const header = {id:"22222222-2222-4222-8222-000000000002", sourceName:"café.h", content:""};
+    const {fetchImpl} = setup({existingDraft:true, onDraftGet:async item => ({...item,members:[flat,nested,header]})});
+    await screen.findByRole("button",{name:nested.sourceName});
+    const adding = mode === "add";
+    const picker = document.querySelector<HTMLInputElement>(adding ? 'input[aria-label="添加源码目录"]' : 'input[webkitdirectory]:not([aria-label])')!;
+    const content = "/ { updated {}; };";
+    const upload = () => user.upload(picker, [directoryFile("nanchang/fastboot.dtsi", content), directoryFile("nanchang/cafe\u0301.h", "#define X 2")]);
+    const confirmation = () => screen.findByRole("dialog", {name:adding ? "替换重名文件？" : "替换全部源码？"});
+    await upload();
+    await user.click(within(await confirmation()).getByRole("button", {name:"取消"}));
+    expect(screen.getByLabelText("DTSI 源码")).toHaveTextContent("flat");
+    expect(screen.getByRole("button", {name:nested.sourceName})).toBeVisible();
+    await upload();
+    await user.click(within(await confirmation()).getByRole("button", {name:adding ? "替换重名文件" : "替换源码"}));
+    await user.click(screen.getByRole("button", {name:"保存草稿"}));
+    const request = fetchImpl.mock.calls.find(([, init]) => init?.method === "PUT")!;
+    expect(JSON.parse(request[1]!.body as string).members).toEqual([
+      {...flat, content}, ...(adding ? [nested] : []),
+      {...header, sourceName:adding ? header.sourceName : "cafe\u0301.h", content:"#define X 2"},
+    ]);
   });
   it("allows retry when preprocessing is busy without treating it as a stale draft", async () => {
     const user = userEvent.setup();

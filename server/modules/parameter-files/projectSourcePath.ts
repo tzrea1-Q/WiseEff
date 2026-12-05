@@ -119,7 +119,7 @@ export function insertInitialSharedIncludes(input: DtsConfigSetInput, orderedNam
 }
 
 export function retargetProjectIncludes(
-  input: { entryFile: string; includeSearchPaths: string[]; overlayOrder: string[]; defines: Record<string, string>; files: Files; platformPackageMounts?: string[] },
+  input: { entryFile: string; includeSearchPaths: string[]; overlayOrder: string[]; defines: Record<string, string>; files: Files; platformPackageMounts?: DtsConfigSetInput["platformPackageMounts"] },
   from: string, to: string, sharedNames: ReadonlySet<string>
 ) {
   const rename = (name: string) => name === from ? to : name;

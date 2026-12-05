@@ -30,7 +30,7 @@ import { SharedDtsiRecognition } from "./SharedDtsiRecognition";
 import { SharedDtsiComparison, SharedDtsiComparisonContent } from "./SharedDtsiComparison";
 import { SharedDtsiLifecycle } from "./SharedDtsiLifecycle";
 import { SharedDtsiProjectUsages } from "./SharedDtsiProjectUsages";
-import { conflictingMembers, hasDuplicateMemberPaths, hasMemberPath, mergeSourceMembers, sourceMembers, withContent } from "./sharedDtsiMembers";
+import { conflictingMembers, hasDuplicateMemberPaths, hasMemberPath, mergeSourceMembers, selectedMemberPath, sourceMembers, withContent } from "./sharedDtsiMembers";
 
 type Props = { apiClient?: ApiClient; canWrite: boolean; canCreateSubject?:boolean;canProposeSource?:boolean;canReviewSource?:boolean;search: string; organizationId?: string; currentUserId?:string; onNavigate: (path: string) => void };
 type Scope = { key: string; client: ReturnType<typeof createSharedDtsiClient> | null; pending: boolean };
@@ -376,10 +376,15 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
   const applyImport = (choice:NonNullable<typeof replacement>) => {
     if (!isCurrent(scope) || choice.edit !== edits.current || scope.pending) return;
     setEditorVersion(++editorEpoch.current); edits.current += 1;memberKeys.current=choice.members.map(()=>createUuid());
-    setForm(current => ({...current,name:nameTouched.current||draft||sourceReady&&current.name?current.name:choice.name,
-      sourceName:choice.members[0]!.sourceName,content:choice.members[0]!.content,archive:undefined,
-      members:choice.members.map(member=>({...member,...(current.members?.find(old=>old.sourceName===member.sourceName)?.id
-        ? {id:current.members.find(old=>old.sourceName===member.sourceName)!.id} : {})}))}));
+    setForm(current => {
+      const idsByPath = new Map(current.members?.map(member => [member.sourceName.normalize("NFC"), member.id]));
+      return {...current,name:nameTouched.current||draft||sourceReady&&current.name?current.name:choice.name,
+        sourceName:choice.members[0]!.sourceName,content:choice.members[0]!.content,archive:undefined,
+        members:choice.members.map(member => {
+          const id = idsByPath.get(member.sourceName.normalize("NFC"));
+          return id ? {...member, id} : member;
+        })};
+    });
     setMemberIndex(0);setSourceReady(true);setIgnoredFiles(choice.ignored);setReplacement(null);
     setEditorDirty(true);setSaved(null);setError("");setReloadEditor(value=>value+1);
   };
@@ -403,7 +408,8 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
     setImporting(true);setError("");
     try {
       const file=files[0]!;
-      const isArchive=files.length===1 && file.name.endsWith(".zip");
+      const directoryName = directory ? file.webkitRelativePath?.split("/")[0] ?? "" : undefined;
+      const isArchive=!directory && files.length===1 && file.name.endsWith(".zip");
       if (files.length>sharedDtsiImportLimits.maxFiles || files.reduce((size,value)=>size+value.size,0)>sharedDtsiImportLimits.maxTotalBytes
         || files.some(value=>value.size>(isArchive?sharedDtsiImportLimits.maxArchiveBytes:sharedDtsiImportLimits.maxFileBytes))) {
         setError("最多 128 个文件，单文件 2 MiB、源码共 16 MiB；ZIP 最大 8 MiB。");return;
@@ -416,18 +422,21 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
         members=result.members;ignored=result.ignored;
       } else {
         if(files.some(value=>/\.zip$/iu.test(value.name))) throw new WiseEffApiError("VALIDATION_FAILED","请单独选择 ZIP 归档。",{},"");
-        const paths=files.map(value=>value.webkitRelativePath||value.name);
-        if(new Set(paths).size!==paths.length) throw new WiseEffApiError("VALIDATION_FAILED","选择的文件包含重复路径，请调整后重试。",{},"");
-        for(const path of paths) {
-          const checked=sharedDtsiDraftInputSchema.shape.sourceName.safeParse(/\.(dts|dtsi|h|hpp)$/u.test(path)?path:`${path}.dtsi`);
-          if(!checked.success) throw new WiseEffApiError("VALIDATION_FAILED",`${path}：${checked.error.issues[0]?.message}`,{},"");
-        }
-        const sources=files.filter(value=>/\.(dts|dtsi|h|hpp)$/u.test(value.name));
-        ignored=files.filter(value=>!sources.includes(value)).map(value=>value.webkitRelativePath||value.name);
+        const entries = files.map(file => {
+          const sourceName = selectedMemberPath(file, directoryName);
+          if (sourceName === null) throw new WiseEffApiError("VALIDATION_FAILED", `${file.webkitRelativePath || file.name}：文件路径无效，请重新选择。`, {}, "");
+          const supported = /\.(dts|dtsi|h|hpp)$/u.test(sourceName);
+          const checked = sharedDtsiDraftInputSchema.shape.sourceName.safeParse(supported ? sourceName : `${sourceName}.dtsi`);
+          if (!checked.success) throw new WiseEffApiError("VALIDATION_FAILED", `${sourceName}：${checked.error.issues[0]?.message}`, {}, "");
+          return { file, sourceName, supported };
+        });
+        if(new Set(entries.map(entry => entry.sourceName.normalize("NFC"))).size !== entries.length)
+          throw new WiseEffApiError("VALIDATION_FAILED","选择的文件包含重复路径，请调整后重试。",{},"");
+        const sources = entries.filter(entry => entry.supported);
+        ignored = entries.filter(entry => !entry.supported).map(entry => entry.sourceName);
         if(!sources.length) throw new WiseEffApiError("VALIDATION_FAILED","未找到支持的源码文件，请选择 .dts、.dtsi、.h 或 .hpp 文件。",{},"");
-        members=await Promise.all(sources.map(async value=>{
-          const sourceName=value.webkitRelativePath||value.name;
-          try {return {sourceName,content:new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(await value.arrayBuffer())};}
+        members=await Promise.all(sources.map(async ({file, sourceName})=>{
+          try {return {sourceName,content:new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(await file.arrayBuffer())};}
           catch {throw new WiseEffApiError("VALIDATION_FAILED",`${sourceName}：源码必须采用 UTF-8 编码。`,{},"");}
         }));
       }
@@ -441,7 +450,7 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
       if(!adding && !members.some(member=>/\.dtsi?$/u.test(member.sourceName)))
         throw new WiseEffApiError("VALIDATION_FAILED","资源至少需要一个 .dts 或 .dtsi 源码文件。",{},"");
       if (!isCurrent(scope) || request !== importSequence.current || edit !== edits.current || scope.pending) return;
-      const name=directory&&file.webkitRelativePath ? file.webkitRelativePath.split("/")[0]! : file.name.replace(/\.(dts|dtsi|h|hpp|zip)$/u,"");
+      const name=directoryName || file.name.replace(/\.(dts|dtsi|h|hpp|zip)$/u,"");
       const choice={members,name,ignored,edit};
       if(adding) {
         if(conflictingMembers(sourceMembers(form),members).length) setAddition(choice);

@@ -11,7 +11,7 @@ import type { AuthContext } from "../auth/types";
 import { trustedDomainAttribution } from "../auth/trustedInvocation";
 import { NormalizedConfigurationSchemaId, PropertyKey, type CatalogSnapshot } from "../catalog-kernel/interface";
 import { lexDts, resolveDtsConfigSet, resolveDtsConfigSetAsync } from "../dts";
-import { resolveIncludeTarget } from "../dts/configSetResolver";
+import { resolveIncludeTarget, type PlatformIncludeMounts } from "../dts/includeTarget";
 import { closureManifest, composeDtsBuildInputs, dependencyFirstSharedResources, loadSharedDtsiClosure, mountedSharedPath, sharedDtsiMaxClosureResources } from "../shared-dtsi/dependencies";
 import { assertSharedDtsiNewReferences, lockSharedDtsiReferences } from "../shared-dtsi/lifecycle";
 import type { DtsBuildInputs } from "../contracts/dtoSchemas/dtsPreprocessing";
@@ -90,7 +90,7 @@ type Proof = {
   kind: "member_addition"; organizationId: string; projectId: string; configSetId: string; setAsRoot?: boolean; initializeRoot?: true;
   initialSharedPins?: InitialSharedDtsiPin[];
   platformBaseline?: PlatformBaselineSelection;
-  platformPackageMounts?: string[];
+  platformPackageMounts?: PlatformIncludeMounts;
   candidateId: string | null; fileId: string; baseConfigRevisionId: string | null; baseDigest: string; proposedDigest: string;
   entryFile: string | null; includeSearchPaths: string[]; overlayOrder: string[];
   declaredBuildInputs: DtsBuildInputs; preprocessing?: DtsPreprocessingReceipt;

@@ -30,7 +30,16 @@ const platforms = "/api/v2/dts-platforms";
 const drafts = `${platforms}/draft`;
 const draftRef = ({id,revision}: DtsPlatformDraft): DtsPlatformDraftRef => ({id,revision});
 const board = '/dts-v1/;\n/plugin/;\n&rootparam { board_id = <24501>; iin_max = <42>; };\n';
-const configSource = '/dts-v1/;\n/include/ "active/power.dtsi"\n/include/ "nanchang_vdec.dtsi"\n/include/ "bus.dtsi"\n/ { model = "CMM"; compatible = "test,cmm"; };\n';
+const configSource = [
+  "/dts-v1/;",
+  '/include/ "./common/power.dtsi"',
+  '/include/ "nanchang_gpio.dtsi"',
+  '/include/ "nanchang_vdec.dtsi"',
+  '/include/ "bus.dtsi"',
+  '/include/ "nanchang/bus.dtsi"',
+  '/ { model = "CMM"; compatible = "test,cmm"; };',
+  "",
+].join("\n");
 type Pin = { resourceId:string; versionId:string; mountPath:string };
 type Version = { id:string; version:number; name:string };
 type Preview = {
@@ -83,16 +92,19 @@ describe("platform baselines and product overlays through the project workbench"
       businessName:"Board power", driverName:"Charging", idempotencyKey:"platform-anchors-driver", reason:"Verify the product board override"});
     api = createPostgresDatabase((await provisionPublicationRuntimeLogins(lane.url, {mode:"lab", runToken})).apiUrl);
     pins = [
-      await publish("CMM platform", [
-        {sourceName:"power.dtsi", content:'/ { soc { rootparam: system-parameters { compatible = "acme,power"; iin_max = <36>; }; i2c6: i2c@6000 {}; }; };'},
-        {sourceName:"bus.dtsi", content:'/ { common-bus {}; };'},
-      ], "active"),
-      await publish("Other board variant", [
+      await publish("common", [
+        {sourceName:"common/power.dtsi", content:'/ { soc { rootparam: system-parameters { compatible = "acme,power"; iin_max = <36>; }; i2c6: i2c@6000 {}; }; };'},
+        {sourceName:"common/bus.dtsi", content:'/ { common-bus {}; };'},
+        {sourceName:"common/nanchang_vdec.dtsi", content:'/ { common-decoder {}; };'},
+      ], ""),
+      await publish("nanchang", [
+        {sourceName:"bus.dtsi", content:'/ { platform-bus {}; };'},
         {sourceName:"nanchang/power.dtsi", content:'/ { soc { rootparam: other-board {}; i2c6: i2c@7000 {}; }; };'},
         {sourceName:"nanchang/unused.dtsi", content:'&only_on_another_product { enabled; };'},
+        {sourceName:"nanchang/nanchang_gpio.dtsi", content:'/ { platform-gpio {}; };'},
         {sourceName:"nanchang/nanchang_vdec.dtsi", content:'/ { video-decoder {}; };'},
-        {sourceName:"nanchang/bus.dtsi", content:'/ { platform-bus {}; };'},
-      ], "nanchang"),
+        {sourceName:"nanchang/bus.dtsi", content:'/ { directory-bus {}; };'},
+      ], ""),
     ];
   }, 120_000);
 
@@ -121,7 +133,7 @@ describe("platform baselines and product overlays through the project workbench"
     const versionPath = `${registry}/${writes[0].body.item.id}`;
     const foreignRead = await call(versionPath, "GET", undefined, foreign);
     expect(foreignRead.status, foreignRead.bodyText).toBe(404);
-    expect(foreignRead.bodyText).not.toContain("active/power.dtsi");
+    expect(foreignRead.bodyText).not.toContain("common/power.dtsi");
     const owned = await call<{item:{configSource:string; pins:Pin[]}}>(versionPath);
     expect(owned.status, owned.bodyText).toBe(200);
     expect(owned.body.item).toMatchObject({configSource:configSource + "// first\n", pins});
@@ -248,19 +260,27 @@ describe("platform baselines and product overlays through the project workbench"
     expect(revised.status,revised.bodyText).toBe(200);
   });
 
-  it("replays a legacy platform with its original mounts and publishes directory lookup as a separate version", async () => {
-    const id = randomUUID(), name = "Historical CMM";
+  it.each([
+    {directories:false, roots:["active", "chip"]},
+    {directories:true, roots:["active", "active/common", "chip"]},
+  ])("retains the historical directory policy ($directories) when republishing the same pins and source", async ({directories, roots}) => {
+    const id = randomUUID(), name = `Historical CMM ${directories ? "single directory" : "mounts"}`;
+    const mountedPins = [{...pins[0]!, mountPath:"active"}, {...pins[1]!, mountPath:"chip"}];
     await db.query(`insert into public.dts_platform_versions
-      (id, organization_id, name, version, config_source, pins, build_inputs, created_by_user_id, use_package_directories)
-      values ($1,$2,$3,1,$4,$5,'{"includeSearchPaths":[],"defines":{}}',$6,false)`,
-      [id, org, name, configSource, JSON.stringify(pins), home.user.id]);
-    expect(await loadDtsPlatformMounts(api, org, id)).toEqual(["active", "nanchang"]);
-    const published = await call<{item:Version}>(registry, "POST", {name, configSource, pins});
+      (id, organization_id, name, version, config_source, pins, build_inputs, created_by_user_id,
+       use_package_directories, use_mixed_package_directories)
+      values ($1,$2,$3,1,$4,$5,'{"includeSearchPaths":[],"defines":{}}',$6,$7,false)`,
+      [id, org, name, configSource, JSON.stringify(mountedPins), home.user.id, directories]);
+    const input = {name, configSource, pins: mountedPins};
+    const published = await call<{item:Version}>(registry, "POST", input);
     expect(published.status, published.bodyText).toBe(201);
     expect(published.body.item.version).toBe(2);
-    const repeated = await call<{item:Version}>(registry, "POST", {name, configSource, pins});
+    expect(await loadDtsPlatformMounts(api, org, published.body.item.id)).toMatchObject({
+      members: {"nanchang_vdec.dtsi":"chip/nanchang/nanchang_vdec.dtsi", "bus.dtsi":"chip/bus.dtsi"},
+    });
+    const repeated = await call<{item:Version}>(registry, "POST", input);
     expect(repeated.body.item.id).toBe(published.body.item.id);
-    expect(await loadDtsPlatformMounts(api, org, id)).toEqual(["active", "nanchang"]);
+    expect(await loadDtsPlatformMounts(api, org, id)).toEqual(roots);
   });
 
   it("records both exact source checksums when a platform upgrade removes a bound property from a retained file", async () => {
@@ -330,7 +350,7 @@ describe("platform baselines and product overlays through the project workbench"
     expect((await call<Draft>(draftsPath)).body.item).toEqual(staged.body.item);
     expect(await references()).toEqual([]);
 
-    const changed = await stage(staged.body.item.digest, staged.body.item.pins.map(pin => ({ ...pin, mountPath: `legacy/${pin.mountPath}` })));
+    const changed = await stage(staged.body.item.digest, staged.body.item.pins.map((pin, index) => ({ ...pin, mountPath: `legacy/${index}` })));
     expect(changed.status, changed.bodyText).toBe(200);
     const stale = await apply(first.body.item.proofToken);
     expect(stale.status, stale.bodyText).toBe(409);
@@ -429,12 +449,16 @@ describe("platform baselines and product overlays through the project workbench"
     expect((await content(saved.body.item.fileVersionId)).bodyText).toBe(board);
     expect((await db.query("select id from dts_config_revisions where config_set_id=$1", [set.id])).rows).toEqual([]);
 
-    const missing = await call<{item:Version}>(registry, "POST", {name:"Missing external label", pins, configSource:'/dts-v1/; / { model = "No target"; };'});
+    const missing = await call<{item:Version}>(registry, "POST", {name:"Missing product inputs", pins,
+      configSource:'/dts-v1/;\n/include/ "nanchang_gpio.dtsi"\n/include/ "absent-peripheral.dtsi"\n/ { model = "No target"; };'});
     expect(missing.status, missing.bodyText).toBe(201);
     const select = (versionId: string) => ({fileId:file.file.id, role:"overlay", sortOrder:0, platformBaselineVersionId:versionId});
-    const bad = await call(`${base}/member-addition/preview`, "POST", select(missing.body.item.id));
+    const bad = await call<{error:{details:{diagnostics:{code:string}[]}}}>(`${base}/member-addition/preview`, "POST", select(missing.body.item.id));
     expect(bad.status, bad.bodyText).toBe(400);
     expect(bad.bodyText).toContain("rootparam");
+    expect(bad.body.error.details.diagnostics.filter(row => row.code === "include-missing")).toEqual([
+      expect.objectContaining({sourceName:"config.dts", line:3, message:expect.stringContaining("absent-peripheral.dtsi")}),
+    ]);
     const platform = await call<{item:Version}>(registry, "POST", {name:"CMM platform base", pins, configSource});
     expect(platform.status, platform.bodyText).toBe(201);
     const input = select(platform.body.item.id);
@@ -462,8 +486,9 @@ describe("platform baselines and product overlays through the project workbench"
     expect(topology.status, topology.bodyText).toBe(200);
     const tree: TopologyTree = topology.body.item;
     if (tree.view !== "effective") throw new Error("Expected the applied effective topology");
-    expect(tree.nodes.map(row => row.locator)).toEqual(expect.arrayContaining(["/video-decoder", "/platform-bus"]));
-    expect(tree.nodes.some(row => row.locator === "/common-bus")).toBe(false);
+    const locators = tree.nodes.map(row => row.locator);
+    expect(locators).toEqual(expect.arrayContaining(["/platform-gpio", "/video-decoder", "/platform-bus", "/directory-bus"]));
+    for (const unused of ["/common-bus", "/common-decoder", "/soc/other-board"]) expect(locators).not.toContain(unused);
     const node = tree.nodes.find(row => row.locator === "/soc/system-parameters");
     const occurrence = node?.effects.filter(row => row.propertyName === "iin_max").at(-1);
     expect(occurrence).toBeDefined();
@@ -502,7 +527,9 @@ describe("platform baselines and product overlays through the project workbench"
       platformVersionId:platform.body.item.id, platformPins:pins, entryFile:"config.dts", overlayOrder:["cmm-overlay.dts"]});
     expect(exported.body.files.find(source => source.name === "cmm-overlay.dts")?.content).toBe(changed);
     expect(exported.body.files.find(source => source.name === "config.dts")?.content).toBe(configSource);
-    expect(exported.body.files.find(source => source.name === "nanchang/nanchang/nanchang_vdec.dtsi")?.content).toContain("video-decoder");
+    expect(exported.body.files.find(source => source.name === "nanchang/nanchang_vdec.dtsi")?.content).toContain("video-decoder");
+    expect(exported.body.files.find(source => source.name === "bus.dtsi")?.content).toContain("platform-bus");
+    expect(exported.body.files.find(source => source.name === "nanchang/bus.dtsi")?.content).toContain("directory-bus");
 
     const reload = `/api/v1/dts-reload/projects/${projectId}`;
     const available = await call<{items:ReloadCandidateDto[]}>(`${reload}/candidates`);
