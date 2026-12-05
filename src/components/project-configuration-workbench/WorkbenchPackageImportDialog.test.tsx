@@ -1,10 +1,29 @@
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
+import JSZip from "jszip";
 import { WorkbenchPackageImportDialog } from "./WorkbenchPackageImportDialog";
 import type { ConfigSetImportPreview } from "@wiseeff/dto-schemas";
+import { configSetPackageManifestName } from "@wiseeff/dto-schemas";
 
 afterEach(cleanup);
+it.each([true,false])("keeps raw folder paths and recognizes only the root export manifest (manifest=%s)", async frozen => {
+  const user = userEvent.setup(), client = {preview:vi.fn().mockResolvedValue(result),apply:vi.fn()};
+  const paths = ["boards/board.dts", `docs/${configSetPackageManifestName}`, ...(frozen ? [configSetPackageManifestName] : [])];
+  const selection = paths.map(path => {
+    const file = new File(["data"], path.split("/").at(-1)!);
+    Object.defineProperty(file,"webkitRelativePath",{value:`chosen/${path}`});
+    Object.defineProperty(file,"arrayBuffer",{value:async () => new Uint8Array(new TextEncoder().encode("data")).buffer});
+    return file;
+  });
+  render(<WorkbenchPackageImportDialog projectId="project" client={client} onDismiss={vi.fn()} onApplied={vi.fn()}/>);
+  await user.upload(screen.getByLabelText("源码目录"), selection);
+  const preview = screen.getByRole("button",{name:"预览导入"});
+  await waitFor(() => expect(preview).toBeEnabled());
+  await user.click(preview);
+  const packaged = await JSZip.loadAsync(client.preview.mock.calls[0]![1].archive.contentBase64,{base64:true});
+  expect(Object.keys(packaged.files).sort()).toEqual(paths.map(path => frozen ? path : `chosen/${path}`).sort());
+});
 it.each(["archive.zip","board.dts"])("keeps the selected %s read when the configuration name and ownership change",async(fileName)=>{
   const user=userEvent.setup(),client={preview:vi.fn().mockResolvedValue(result),apply:vi.fn()};
   let complete!:(bytes:ArrayBuffer)=>void;

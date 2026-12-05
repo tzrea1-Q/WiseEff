@@ -44,7 +44,9 @@ export async function readConfigSetPackage(input: ConfigSetImportBody["archive"]
   let files: Map<string, Buffer>;
   try {
     files = await readBoundedZipArchive(Buffer.from(input.contentBase64, "base64"), { ...analysisCaseArchiveLimits,
-      maxFiles: configSetPackageLimits.maxFiles + 1, maxFileBytes: configSetPackageLimits.maxManifestBytes,
+      // Leave room for the optional manifest and one excess original so both ZIP formats
+      // report the source limit at the boundary.
+      maxFiles: configSetPackageLimits.maxFiles + 2, maxFileBytes: configSetPackageLimits.maxManifestBytes,
       maxUnpackedBytes: configSetPackageLimits.maxTotalBytes + configSetPackageLimits.maxManifestBytes, maxCompressedBytes: configSetPackageLimits.maxArchiveBytes });
   } catch (error) {
     if (error instanceof AnalysisCaseArchiveError) invalid(error.message);

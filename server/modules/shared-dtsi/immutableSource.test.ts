@@ -54,6 +54,10 @@ it("publishes a shared member atop a pinned 1024-member resource", async () => {
   expect(source.members).toMatchObject([member]);
   expect(source.manifest.dependencyClosure).toMatchObject([pin]);
   expect(source.manifest.compatibleSelectors).toContain("review,source");
+  await expect(completePublicationSource(f.db,f.auth,{
+    id:f.before,resourceId:f.resourceId,name:"Overfull package",revision:1,updatedAt:f.rows[0]!.createdAt.toISOString(),changeDescription:"Recheck stored members",
+    members:[...f.source.members,member],
+  })).rejects.toThrow(/共享 DTSI 包.*1025.*1024/u);
 });
 
 it("compares a historical manifest without the derived selector projection and preserves opaque origin evidence",async()=>{
