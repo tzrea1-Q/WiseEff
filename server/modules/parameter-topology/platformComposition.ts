@@ -3,10 +3,10 @@ import { ApiError } from "../../shared/http/errors";
 import type { DtsBuildInputs } from "../contracts/dtoSchemas/dtsPreprocessing";
 import { dtsPlatformVersionInputSchema } from "../contracts/dtoSchemas/dtsPlatformVersions";
 import type { SharedDtsiManifest } from "../contracts/dtoSchemas/sharedDtsi";
-import type { PlatformIncludeMounts } from "../dts/includeTarget";
+import { withProjectLayers, type ProjectSourceLayers, type PlatformPackageMounts } from "../dts/includeTarget";
 
 type Pin = NonNullable<SharedDtsiManifest["dependencies"]>[number];
-type PlatformInputs = { pins: Pin[]; configSource: string; buildInputs: DtsBuildInputs };
+type PlatformInputs = { pins: Pin[]; configSource: string; buildInputs: DtsBuildInputs; projectProvidedPaths: string[] };
 type PlatformLookup = { pins: Pin[]; usePackageDirectories: boolean; useMixedPackageDirectories: boolean };
 
 /** Older directory imports kept the picker folder. Individual files in the same version kept their bare names. */
@@ -19,18 +19,21 @@ function mixedImportDirectory(members: readonly string[], resourceName: string) 
   return members.some(name => paths.has(directory + "/" + name)) ? directory : undefined;
 }
 
+export function platformMemberDirectory(members: readonly string[], name?: string) {
+  const first = members[0] ?? "", slash = first.indexOf("/");
+  const folder = slash < 0 ? undefined : first.slice(0, slash);
+  const common = folder && members.every(path => path.startsWith(folder + "/")) ? folder : undefined;
+  const mixed = !common && name ? mixedImportDirectory(members, name) : undefined;
+  return { directory: common ?? mixed, mixed };
+}
+
 /** Include roots stay in increasing pin priority. Member paths and file identities stay physical. */
 export function platformIncludeMounts(pins: Pin[], membersByVersion: ReadonlyMap<string, readonly string[]>,
-  packageNames?: ReadonlyMap<string, string>): PlatformIncludeMounts {
+  packageNames?: ReadonlyMap<string, string>): PlatformPackageMounts {
   const packages = pins.map(({versionId, mountPath}) => {
     const members = membersByVersion.get(versionId);
     if (!members?.length) throw new ApiError("CONFLICT", "固定平台版本的共享源码成员不可用。");
-    const first = members[0]!, slash = first.indexOf("/");
-    const folder = slash < 0 ? undefined : first.slice(0, slash);
-    const common = folder && members.every(name => name.startsWith(folder + "/")) ? folder : undefined;
-    const name = packageNames?.get(versionId);
-    const mixed = !common && name ? mixedImportDirectory(members, name) : undefined;
-    return {mountPath, members, directory: common ?? mixed, mixed};
+    return {mountPath, members, ...platformMemberDirectory(members, packageNames?.get(versionId))};
   });
   function searchDirectories(includeMixed: boolean) {
     const physical = new Set<string>();
@@ -75,15 +78,22 @@ async function packageMountsFor(db: Queryable, organizationId: string, row: Plat
 export async function readPinnedDtsPlatform(db: Queryable, organizationId: string, versionId?: string | null) {
   if (!versionId) return undefined;
   const result = await db.query<PlatformInputs & PlatformLookup>(`select pins,config_source as "configSource",
-    build_inputs as "buildInputs",use_package_directories as "usePackageDirectories",use_mixed_package_directories as "useMixedPackageDirectories"
+    build_inputs as "buildInputs",project_provided_paths as "projectProvidedPaths",use_package_directories as "usePackageDirectories",use_mixed_package_directories as "useMixedPackageDirectories"
     from public.dts_platform_versions where organization_id=$1 and id=$2`, [organizationId, versionId]);
   const row = result.rows[0];
   const packageMounts = await packageMountsFor(db, organizationId, row);
   return { ...row!, packageMounts };
 }
 
-export async function loadDtsPlatformMounts(db: Queryable, organizationId: string, versionId?: string | null) {
+export async function loadDtsPlatformMounts(db: Queryable, organizationId: string, versionId?: string | null, configRevisionId?: string | null) {
   if (!versionId) return undefined;
+  if (configRevisionId) {
+    const frozen = (await db.query<{ layers: ProjectSourceLayers | null }>(
+      `select project_source_layers as layers from public.dts_config_revisions
+       where organization_id=$1 and id=$2 and platform_version_id=$3`, [organizationId, configRevisionId, versionId])).rows[0];
+    if (!frozen) throw new ApiError("CONFLICT", "配置修订与固定平台版本不一致。");
+    if (frozen.layers) return withProjectLayers(frozen.layers.packageMounts, frozen.layers);
+  }
   const result = await db.query<PlatformLookup>(`select pins,use_package_directories as "usePackageDirectories",use_mixed_package_directories as "useMixedPackageDirectories"
     from public.dts_platform_versions where organization_id=$1 and id=$2`, [organizationId, versionId]);
   return packageMountsFor(db, organizationId, result.rows[0]);

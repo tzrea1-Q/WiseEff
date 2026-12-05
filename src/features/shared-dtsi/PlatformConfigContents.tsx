@@ -38,6 +38,7 @@ export function PlatformConfigContents({ value, shared, sourceExpanded = false, 
       </section>
       <section aria-label="构建设置">
         <h2>构建设置</h2>
+        {!!value.projectProvidedPaths?.length && <><h3>由项目提供的源码</h3><ul>{value.projectProvidedPaths.map(path => <li key={path}><code>{path}</code></li>)}</ul></>}
         {build.paths || build.defines ? <dl>
           {build.paths && <><dt>头文件搜索目录</dt><dd>{build.paths}</dd></>}
           {build.defines && <><dt>预处理宏</dt><dd>{build.defines}</dd></>}

@@ -8,7 +8,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import { withEphemeralDanglingAnchorStub } from "../dts/danglingAnchorStub";
 import { lexDts } from "../dts/lexer";
-import type { PlatformIncludeMounts } from "../dts/includeTarget";
+import { includeMountsForDigest, type PlatformIncludeMounts } from "../dts/includeTarget";
 import { stripDtsComments } from "../dts/preprocess";
 import { nativeDtcInputs } from "./nativeDtcInputs";
 import { DtsPreprocessingError, dtsPreprocessingInputDigest, pinnedDtsPreprocessor, prepareDtsSources, type DtsPreprocessingReceipt, type PreparedDtsSources } from "../dts/cppSources";
@@ -440,7 +440,7 @@ function assertWithinRoot(rootDir: string, candidatePath: string): boolean {
   return rel === "" || (!rel.startsWith(`..${sep}`) && rel !== ".." && !rel.startsWith("../"));
 }
 
-function parseDtcStderr(stderr: string,root:string,original:DtsToolchainConfigSet,compiled:DtsToolchainConfigSet): DtsToolchainDiagnostic[] {
+function parseDtcStderr(stderr: string,root:string,original:DtsToolchainConfigSet,compiled:DtsToolchainConfigSet, stagedSourceNames?: ReadonlyMap<string, string>, originalLines = false): DtsToolchainDiagnostic[] {
   const diagnostics: DtsToolchainDiagnostic[] = [];
   for (const rawLine of stderr.split(/\r?\n/)) {
     const line = rawLine.trim();
@@ -449,8 +449,9 @@ function parseDtcStderr(stderr: string,root:string,original:DtsToolchainConfigSe
     if (!match&&!prefixed) continue;
     const [,file,lineNumber,severityRaw,message]=match??["",prefixed![2],prefixed![3],prefixed![1],prefixed![4]];
     const candidate=resolve(root,file.trim()),logical=relative(root,candidate).replace(/\\/g,"/");
-    const source=assertWithinRoot(root,candidate)&&original.files.has(logical)?logical:SKIPPED_FILE_LABEL;
-    const exact=source!==SKIPPED_FILE_LABEL&&original.files.get(source)?.content===compiled.files.get(source)?.content;
+    const name = stagedSourceNames?.get(logical) ?? logical;
+    const source=assertWithinRoot(root,candidate)&&original.files.has(name)?name:SKIPPED_FILE_LABEL;
+    const exact=source!==SKIPPED_FILE_LABEL && (originalLines || original.files.get(source)?.content===compiled.files.get(logical)?.content);
     const check=line.match(/\b(?:fatal error|error|warning)\s*\(([a-z0-9_]+)\):/i)?.[1]?.toLowerCase();
     const codes:Record<string,string>={duplicate_label:"dtc-duplicate-label",duplicate_node_names:"dtc-duplicate-node",duplicate_property_names:"dtc-duplicate-property",unit_address_vs_reg:"dtc-unit-address",reg_format:"dtc-reg-format",ranges_format:"dtc-ranges-format",phandle_references:"dtc-reference",path_references:"dtc-reference"};
     const code=check?codes[check]:prefixed&&/^syntax error\b/i.test(message)?"dtc-syntax":undefined;
@@ -504,7 +505,7 @@ function inputManifestHash(configSet: DtsToolchainConfigSet): string {
       entryFile: configSet.entryFile,
       overlayOrder: configSet.overlayOrder,
       includeSearchPaths: configSet.includeSearchPaths ?? [],
-      ...(configSet.platformPackageMounts !== undefined && { platformPackageMounts: configSet.platformPackageMounts }),
+      ...(configSet.platformPackageMounts !== undefined && { platformPackageMounts: includeMountsForDigest(configSet.platformPackageMounts) }),
       ...(configSet.defines && Object.keys(configSet.defines).length ? { defines: Object.fromEntries(Object.entries(configSet.defines).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) } : {}),
       ...(configSet.formerRootOverlayFiles?.length ? { formerRootOverlayFiles: [...configSet.formerRootOverlayFiles].sort() } : {}),
       files: entries
@@ -791,6 +792,8 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
       const tmpDir = tmpDirFactory();
       const diagnostics: DtsToolchainDiagnostic[] = [];
       let compileConfigSet: DtsToolchainConfigSet;
+      let stagedSourceNames: ReadonlyMap<string, string> | undefined;
+      let originalLines = false;
       try {
         const sourceInput = { ...configSet, includeSearchPaths: configSet.includeSearchPaths ?? [],
           files: new Map([...configSet.files].map(([name, file]) => [name, { ...file, fileVersionId: name }])) };
@@ -816,7 +819,9 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
             [{...issue,...(prepared ? {} : {line}),stage:"dtc",severity:"error"}], artifacts);
           return mode === "warn" ? {...result, ok:true} : result;
         }
-        compileConfigSet = { ...semanticConfigSet, files:inputs.files };
+        stagedSourceNames = inputs.sourceNames;
+        originalLines = Boolean(stagedSourceNames && !prepared);
+        compileConfigSet = { ...semanticConfigSet, files:inputs.files, entryFile: inputs.entries[0]!, overlayOrder: inputs.entries.slice(1) };
         if (configSet.platformPackageMounts === undefined)
           compileConfigSet = withEphemeralOverlayFragmentWrap(withEphemeralEntryCompileStub(compileConfigSet));
       } catch (error) {
@@ -854,7 +859,7 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
           return mode === "warn" ? { ...result, ok: true } : result;
         }
         if (baseCompile.spawnError || baseCompile.code !== 0) {
-          diagnostics.push(...parseDtcStderr(baseCompile.stderr,tmpDir,configSet,compileConfigSet));
+          diagnostics.push(...parseDtcStderr(baseCompile.stderr,tmpDir,configSet,compileConfigSet,stagedSourceNames,originalLines));
           if (diagnostics.length === 0) {
             diagnostics.push({
               file: configSet.entryFile,
@@ -869,7 +874,7 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
           const result = failed(mode, "compile-failed", versions, diagnostics, artifacts);
           return mode === "warn" ? { ...result, ok: true } : result;
         }
-        diagnostics.push(...parseDtcStderr(baseCompile.stderr,tmpDir,configSet,compileConfigSet));
+        diagnostics.push(...parseDtcStderr(baseCompile.stderr,tmpDir,configSet,compileConfigSet,stagedSourceNames,originalLines));
         // vite-env stubs require encoding; latin1 preserves DTB bytes for hashing/copy.
         artifacts.baseDtbSha256 = createHash("sha256")
           .update(readFileSync(baseDtb, "latin1"), "latin1")
@@ -877,7 +882,7 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
 
         const dtboPaths: string[] = [];
         for (const [index, overlayName] of configSet.overlayOrder.entries()) {
-          const overlaySrc = join(tmpDir, overlayName);
+          const overlaySrc = join(tmpDir, compileConfigSet.overlayOrder[index]!);
           const dtboPath = join(tmpDir, `overlay-${index}.dtbo`);
           const overlayCompile = await runProcess(
             spawnFn,
@@ -899,7 +904,7 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
             return mode === "warn" ? { ...result, ok: true } : result;
           }
           if (overlayCompile.spawnError || overlayCompile.code !== 0) {
-            diagnostics.push(...parseDtcStderr(overlayCompile.stderr,tmpDir,configSet,compileConfigSet));
+            diagnostics.push(...parseDtcStderr(overlayCompile.stderr,tmpDir,configSet,compileConfigSet,stagedSourceNames,originalLines));
             if (!diagnostics.some((d) => d.file === overlayName && d.severity === "error")) {
               diagnostics.push({
                 file: overlayName,
@@ -914,7 +919,7 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
             const result = failed(mode, "compile-failed", versions, diagnostics, artifacts);
             return mode === "warn" ? { ...result, ok: true } : result;
           }
-          diagnostics.push(...parseDtcStderr(overlayCompile.stderr,tmpDir,configSet,compileConfigSet));
+          diagnostics.push(...parseDtcStderr(overlayCompile.stderr,tmpDir,configSet,compileConfigSet,stagedSourceNames,originalLines));
           dtboPaths.push(dtboPath);
         }
 

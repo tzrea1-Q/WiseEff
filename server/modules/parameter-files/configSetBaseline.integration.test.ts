@@ -524,7 +524,7 @@ describe.skipIf(!databaseAvailable)("DTS config set / baseline / gate integratio
       sortOrder: 1
     });
 
-    const result = await exportConfigSet(db!, auth, configSet.id, { objectStore, validator: noopValidator() });
+    const result = await exportConfigSet(db!, auth, { projectId: configSet.projectId, configSetId: configSet.id }, { objectStore, validator: noopValidator() });
 
     expect(result.manifest.members).toHaveLength(2);
     expect(result.files).toHaveLength(2);

@@ -950,7 +950,7 @@ export function registerParameterFileRoutes(
     const auth = await parameterRequestAccess(options.db, createUserInvocation(await options.getCurrentAuthContext(request)), request);
     requireCanAdmin(auth);
     const params = parseWithSchema(paramsWithConfigSetIdSchema, request.params);
-    const result = await exportConfigSet(db, auth, params.configSetId, { ...validationDeps(),snapshot:options.catalogSnapshot }, {
+    const result = await exportConfigSet(db, auth, params, { ...validationDeps(),snapshot:options.catalogSnapshot }, {
       requestId: request.requestId
     });
 

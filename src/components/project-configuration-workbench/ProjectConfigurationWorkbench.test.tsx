@@ -576,6 +576,8 @@ describe("ProjectConfigurationWorkbench", () => {
     const apiClient = createApiClient({baseUrl:"", fetchImpl: async (input, init)=>{
       const path = String(input), data = init?.body ? JSON.parse(String(init.body)) : undefined;
       if (path.endsWith("/shared-pins") || path.endsWith("/dts-platform-versions")) forbiddenRequests.push(path);
+      if (path.endsWith("/project-sources")) return Response.json({item:{digest:"1".repeat(64),baseRevisionId:null,
+        hasChanges:false,requiredPrivatePaths:[],members:[{id:"file-board",sourceName:"aurora-board.dts",role:"overlay",content:plugin}]}});
       if (path.includes("/dts-platform-versions?")) return Response.json({items:[published],total:1});
       if (path.endsWith("/member-addition/preview")) {
         expect(data).toEqual(body); previewCalls++;
@@ -656,6 +658,8 @@ describe("ProjectConfigurationWorkbench", () => {
     const platform = {id:platformId, name:"nanchang", version:2, pins:[], buildInputs:{includeSearchPaths:[],defines:{}}, createdAt:"today"};
     const apiClient = createApiClient({baseUrl:"", fetchImpl: async input => {
       if (String(input).includes("/dts-platform-versions?")) return Response.json({items:[platform],total:1});
+      if (String(input).endsWith("/project-sources")) return Response.json({item:{digest:"1".repeat(64),baseRevisionId:"previous",
+        hasChanges:false,requiredPrivatePaths:[],members:[]}});
       if (String(input).endsWith("/member-addition/preview")) return Response.json({item:{
         proofToken:"a".repeat(64),configSetId:"cs-default",fileName:"aurora-board.dts",format:"dts",members:[],
         entryFile:"config.dts",includeSearchPaths:[],overlayOrder:["aurora-board.dts"],diagnostics:[],

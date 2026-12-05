@@ -65,7 +65,7 @@ export async function prepareProjectLocalOverride(db: Database, storage: ObjectS
     const exact = await loadExactSourceRevisionForProof(tx, storage, { organizationId, projectId: input.projectId,
       configSetId: input.configSetId, configRevisionId: current.id, fileId: first.file_id, fileVersionId: first.file_version_id });
     const { revision, members } = exact;
-    const platformPackageMounts = await loadDtsPlatformMounts(tx, organizationId, revision.platformVersionId);
+    const platformPackageMounts = await loadDtsPlatformMounts(tx, organizationId, revision.platformVersionId, current.id);
     if (!revision.entryFile) throw new ApiError("CONFLICT", "配置缺少真实项目入口。");
     const files = new Map(members.filter(member => member.format === "dts").map(member => [member.sourceName, { content: member.content, fileVersionId: member.fileVersionId }]));
     const resolve = () => resolveDtsConfigSetAsync({ entryFile: revision.entryFile!, includeSearchPaths: revision.includeSearchPaths,

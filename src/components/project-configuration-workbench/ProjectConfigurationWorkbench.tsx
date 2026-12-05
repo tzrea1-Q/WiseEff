@@ -18,6 +18,8 @@ import { SharedMemberPendingOperations } from "./SharedMemberPendingOperations";
 import { createMemberAdditionIntentClient, type MemberAdditionIntent } from "@/infrastructure/http/memberAdditionIntentClient";
 import { useInitialConfigurationDialogs } from "./useInitialConfigurationDialogs";
 import { WorkbenchPlatformBaselineDialog } from "./WorkbenchPlatformBaselineDialog";
+import { WorkbenchProjectSourcesDialog } from "./WorkbenchProjectSourcesDialog";
+import { createProjectSourceDraftClient, type ProjectSourceDraft } from "@/infrastructure/http/projectSourceDraftClient";
 import { createDtsPlatformVersionClient } from "@/infrastructure/http/dtsPlatformVersionClient";
 import { isPluginOverlay } from "@/domain/dts/isPluginOverlay";
 import { WorkbenchSetRootDialog } from "./WorkbenchSetRootDialog";
@@ -188,7 +190,12 @@ export function ProjectConfigurationWorkbench({
   const conflictClient = useMemo(() => createCanonicalConflictClient(apiClient), [apiClient]);
   const additionClient = useMemo(() => createCanonicalMemberAdditionClient(apiClient), [apiClient]);
   const platformRegistry = useMemo(() => createDtsPlatformVersionClient(apiClient), [apiClient]);
-  const [platformDialog, setPlatformDialog] = useState<{scope:string; fileId?:string} | null>(null);
+  const projectSourceClient = useMemo(() => createProjectSourceDraftClient(apiClient), [apiClient]);
+  const [projectSourceScope, setProjectSourceScope] = useState<string | null>(null);
+  const [sourceArchive, setSourceArchive] = useState<File | undefined>();
+  const [platformDialog, setPlatformDialog] = useState<{
+    scope:string; fileId?:string; draft?:ProjectSourceDraft; suggestedPlatformId?:string
+  } | null>(null);
   const sharedDtsiClient = useMemo(() => apiClient ? createSharedDtsiClient(apiClient) : undefined, [apiClient]);
   const packageClient = useMemo(() => createConfigSetPackageClient(apiClient), [apiClient]);
   const [packageImportOpen, setPackageImportOpen] = useState(false);
@@ -816,10 +823,12 @@ export function ProjectConfigurationWorkbench({
   const selectedSourceReadOnly = Boolean(selectedMember?.sharedReference || selectedMember?.platformVersionId);
   const platformFiles = selectedMembers.filter(member => member.format === "dts" && member.currentVersionId && !member.sharedReference &&
     !member.platformVersionId && /\.dts(?:i|o)?$/iu.test(member.fileName) && (!platformVersionId || member.fileName === latestRevision.overlayOrder?.[0]));
-  const canManagePlatform = Boolean(apiMode && apiClient && canAdmin && canEdit && sharedDtsiClient && selectedConfigSet &&
+  const canManageProjectSources = Boolean(apiMode && apiClient && canAdmin && canEdit && sharedDtsiClient && selectedConfigSet &&
     resolvedOrganizationId === selectedConfigSet.organizationId && !revisionsLoading && !revisionGate.error
-    && (hasNoListedRevisions || platformVersionId || (latestRevision?.status === "resolved" && productOverlaySelected)));
+    && (hasNoListedRevisions || platformVersionId || (sourceRevisionId && sourceRevisionId === latestRevision?.id)));
+  const canManagePlatform = canManageProjectSources && Boolean(hasNoListedRevisions || platformVersionId || productOverlaySelected);
   const openPlatform = (fileId?:string) => { if (canManagePlatform) setPlatformDialog({scope:platformScope,fileId}); };
+  const openProjectSources = () => {setSourceArchive(undefined); setPlatformDialog(null); setProjectSourceScope(platformScope);};
   const memberTargetMode = platformVersionId ? "platform" : revisionsLoading || revisionGate.error || hasNoListedRevisions ? "initial" : "standalone";
   const intentClient=useMemo(()=>apiClient&&resolvedOrganizationId&&apiMode?createMemberAdditionIntentClient(apiClient,resolvedOrganizationId):null,[apiClient,resolvedOrganizationId,apiMode]);
   const [intentRefresh,setIntentRefresh]=useState(0);
@@ -2035,6 +2044,8 @@ export function ProjectConfigurationWorkbench({
                   <WorkbenchRevisionGate
                     snapshot={revisionGate}
                     canAdmin={canAdmin}
+                    readIncludeSources={apiMode && apiClient ? id => projectSourceClient.readRevisionIncludes(project.id, selectedConfigSet.id, id) : undefined}
+                    organizationId={resolvedOrganizationId ?? undefined}
                     onSelect={(revisionId) => revisionGate.session.select(revisionId)}
                     onValidate={() => {
                       // The session already surfaces the failure as its actionError.
@@ -2095,6 +2106,7 @@ export function ProjectConfigurationWorkbench({
         syncBlocked={pendingAction !== null || sourceWorkflowLoading || Boolean(sourceWorkflowError) || !sourceWorkflow}
         pendingAction={pendingAction}
         onOpenActivity={openActivityInspector}
+        onProjectSources={canManageProjectSources ? openProjectSources : undefined}
         onPlatformBaseline={canManagePlatform ? () => openPlatform(selectedMember?.fileId) : undefined} platformBound={Boolean(platformVersionId)}
         onExportConfigSet={() => void runAction("export-config-set", exportSelectedConfigSet)}
         onImportPackage={apiMode && !filesLoading && !filesError && !configSetsLoading && !configSetsError && !projectFiles.length ? () => setPackageImportOpen(true) : undefined}
@@ -2391,6 +2403,9 @@ export function ProjectConfigurationWorkbench({
         }} /> : null}
 
       {packageImportOpen && apiMode && canAdmin ? <WorkbenchPackageImportDialog key={`${resolvedOrganizationId}:${project.id}`} projectId={project.id} client={packageClient}
+        onRebind={canManageProjectSources && selectedConfigSet ? file => {
+          setPackageImportOpen(false); setSourceArchive(file); setProjectSourceScope(platformScope);
+        } : undefined}
         onDismiss={() => setPackageImportOpen(false)} onApplied={async result => {
           workspaceLoadSession.setConfigSets(await dtsRepository.listConfigSets(project.id));
           setPackageImportOpen(false); workspaceLoadSession.retryConfigSets(); workspaceLoadSession.retryFiles(); workspaceLoadSession.retryMembers();
@@ -2469,10 +2484,21 @@ export function ProjectConfigurationWorkbench({
       {taskDock}
 
       {initialConfiguration.dialogs}
-      {platformDialog?.scope === platformScope && canManagePlatform && selectedConfigSet && sharedDtsiClient ? <WorkbenchPlatformBaselineDialog
+      {projectSourceScope === platformScope && canManageProjectSources && selectedConfigSet ? <WorkbenchProjectSourcesDialog
+        key={platformScope} projectId={project.id} configSetId={selectedConfigSet.id} configName={selectedConfigSet.name}
+        client={projectSourceClient} initialArchive={sourceArchive} currentPlatformVersionId={platformVersionId} onDismiss={() => {setProjectSourceScope(null); setSourceArchive(undefined);}}
+        onReview={(draft, suggestedPlatformId) => {
+          setSourceArchive(undefined);
+          setProjectSourceScope(null);
+          setPlatformDialog({scope:platformScope, draft, suggestedPlatformId, fileId:draft.members.find(file => file.role === "overlay")?.id});
+        }} /> : null}
+      {platformDialog?.scope === platformScope && canManageProjectSources && (canManagePlatform || platformDialog.draft) && selectedConfigSet && sharedDtsiClient ? <WorkbenchPlatformBaselineDialog
         key={platformScope + (platformVersionId ?? "")} projectId={project.id} configSetId={selectedConfigSet.id} files={platformFiles}
+        organizationId={resolvedOrganizationId ?? undefined}
         selectedFileId={platformFiles.find(member=>member.fileId===platformDialog.fileId)?.fileId}
         currentVersionId={platformVersionId} registry={platformRegistry} shared={sharedDtsiClient} addition={additionClient}
+        drafts={projectSourceClient} savedDraft={platformDialog.draft} suggestedPlatformId={platformDialog.suggestedPlatformId}
+        onProjectSources={openProjectSources}
         onDismiss={()=>setPlatformDialog(null)}
         onApplied={()=>{setPlatformDialog(null);workspaceLoadSession.retryMembers();workspaceLoadSession.retryFiles();workspaceLoadSession.retrySource();
           workspaceLoadSession.retryStructure();setSourceWorkflowReloadToken(value=>value+1);setVersionsReloadToken(value=>value+1);loadRevisions();}} /> : null}

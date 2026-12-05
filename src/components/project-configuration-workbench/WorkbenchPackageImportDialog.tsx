@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react";
-import JSZip from "jszip";
-import { configSetPackageLimits, type ConfigSetImportBody, type ConfigSetImportPreview, type ConfigSetImportResult } from "@wiseeff/dto-schemas";
+import { generateSourceZip } from "@/domain/dts/sourceZip";
+import { configSetPackageLimits, configSetPackageManifestName, type ConfigSetImportBody, type ConfigSetImportPreview, type ConfigSetImportResult } from "@wiseeff/dto-schemas";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,13 +9,17 @@ import { SelectControl } from "@/components/common/SelectControl";
 import { createConfigSetPackageClient } from "@/infrastructure/http/configSetPackageClient";
 import { WiseEffApiError } from "@/infrastructure/http/apiClient";
 import { presentError } from "@/infrastructure/http/presentError";
+import { dtsByteSizeProblem, dtsFileCountProblem } from "@/domain/dts/sourceCapacity";
 
-export function WorkbenchPackageImportDialog({ projectId, onDismiss, onApplied, client: supplied }: {
+export function WorkbenchPackageImportDialog({ projectId, onDismiss, onApplied, onRebind, client: supplied }: {
   projectId: string; onDismiss: () => void; onApplied: (result: ConfigSetImportResult) => void | Promise<void>;
   client?: ReturnType<typeof createConfigSetPackageClient>;
+  onRebind?: (file: File) => void;
 }) {
   const client = useMemo(() => supplied ?? createConfigSetPackageClient(), [supplied]);
   const [archive, setArchive] = useState<ConfigSetImportBody["archive"] | null>(null), [name, setName] = useState("");
+  const originalArchive = useRef<File | undefined>(undefined);
+  const [rebind, setRebind] = useState(false);
   const [ownership, setOwnership] = useState<ConfigSetImportBody["ownership"]>("reuse"), [reason, setReason] = useState("");
   const [preview, setPreview] = useState<ConfigSetImportPreview | null>(null), [error, setError] = useState("");
   const [sourceFiles,setSourceFiles]=useState<Array<{sourceName:string;format:"dts"|"json"}>|null>(null);
@@ -23,8 +27,9 @@ export function WorkbenchPackageImportDialog({ projectId, onDismiss, onApplied, 
   const [diagnostics, setDiagnostics] = useState<string[]>([]), [pending, setPending] = useState<"file" | "preview" | "apply" | null>(null);
   const first = useRef<HTMLInputElement>(null), directoryInput=useRef<HTMLInputElement>(null), generation = useRef(0), fileGeneration=useRef(0);
   const mutation = useRef<{ proofToken: string; reason: string; clientMutationId: string } | null>(null);
-  function invalidate() { generation.current += 1; setPending(current=>current==="file"?current:null); setPreview(null); setError(""); setDiagnostics([]); mutation.current = null; }
+  function invalidate() { generation.current += 1; setPending(current=>current==="file"?current:null); setPreview(null); setError(""); setDiagnostics([]); setRebind(false); mutation.current = null; }
   function showError(cause: unknown, unknownResult = false) {
+    setRebind(cause instanceof WiseEffApiError && cause.details.reason === "platform-package-rebind");
     const message = presentError(cause, unknownResult ? "文件和输入已保留。" : "配置预览失败，文件和输入已保留。");
     setError(unknownResult ? `未能确认导入结果，请重试同一操作。${message}` : message);
     const rows = cause instanceof WiseEffApiError ? cause.details.diagnostics : null;
@@ -34,12 +39,50 @@ export function WorkbenchPackageImportDialog({ projectId, onDismiss, onApplied, 
     invalidate(); const selected=++fileGeneration.current; setPending(null);setArchive(null);setSourceFiles(null);setEntryFile("");setOverlays([]);setIncludePaths("");setDefines("");
     if (!files?.length) return;
     const selectedFiles=Array.from(files),zipInput=selectedFiles.length===1&&selectedFiles[0]!.name.toLowerCase().endsWith(".zip");
-    if (zipInput?selectedFiles[0]!.size>configSetPackageLimits.maxArchiveBytes:selectedFiles.length>configSetPackageLimits.maxFiles||selectedFiles.some(file=>file.size>configSetPackageLimits.maxFileBytes||!/\.(dts|dtsi|dtso|h|hpp|json)$/u.test(file.name))||selectedFiles.reduce((sum,file)=>sum+file.size,0)>configSetPackageLimits.maxTotalBytes) {setError("请选择一个不超过 17 MiB 的 ZIP，或最多 128 个 DTS、DTSI、头文件及 JSON（单文件 2 MiB，合计 16 MiB）。");return;}
+    originalArchive.current = zipInput ? selectedFiles[0] : undefined;
+    // A selected unpacked export carries an extra directory segment outside its frozen paths.
+    const directoryManifest = selectedFiles.find(file => file.name === configSetPackageManifestName
+      && file.webkitRelativePath?.split("/").length === 2);
+    const exportRoot = directoryManifest?.webkitRelativePath.slice(0, -configSetPackageManifestName.length);
+    const relativePath = (file: File) => exportRoot && file.webkitRelativePath?.startsWith(exportRoot)
+      ? file.webkitRelativePath.slice(exportRoot.length) : file.webkitRelativePath || file.name;
+    if (zipInput && selectedFiles[0]!.size > configSetPackageLimits.maxArchiveBytes) {
+      setError(dtsByteSizeProblem("完整配置 ZIP", selectedFiles[0]!.size, configSetPackageLimits.maxArchiveBytes));return;
+    }
+    if (!zipInput) {
+      const manifest = selectedFiles.find(file => relativePath(file) === configSetPackageManifestName);
+      const originals = selectedFiles.filter(file => file !== manifest);
+      if (originals.length > configSetPackageLimits.maxFiles) {
+        setError(dtsFileCountProblem("完整配置包的源码", originals.length, configSetPackageLimits.maxFiles));return;
+      }
+      if (manifest && manifest.size > configSetPackageLimits.maxManifestBytes) {
+        setError(dtsByteSizeProblem("完整配置清单", manifest.size, configSetPackageLimits.maxManifestBytes));return;
+      }
+      const unsupported = selectedFiles.find(file => !/\.(dts|dtsi|dtso|h|hpp|json)$/u.test(file.name));
+      if (unsupported) {setError(`${unsupported.name}：请选择 DTS、DTSI、DTSO、头文件或 JSON 源码。`);return;}
+      const oversized = originals.find(file => file.size > configSetPackageLimits.maxFileBytes);
+      if (oversized) {setError(dtsByteSizeProblem(oversized.name, oversized.size, configSetPackageLimits.maxFileBytes));return;}
+      const totalBytes = originals.reduce((sum, file) => sum + file.size, 0);
+      if (totalBytes > configSetPackageLimits.maxTotalBytes) {
+        setError(dtsByteSizeProblem("完整配置包的原始源码", totalBytes, configSetPackageLimits.maxTotalBytes));return;
+      }
+    }
     setPending("file");
     try {
       let bytes:Uint8Array;
       if(zipInput)bytes=new Uint8Array(await selectedFiles[0]!.arrayBuffer());
-      else {const zip=new JSZip(),paths=new Set<string>();for(const file of selectedFiles){const path=file.webkitRelativePath||file.name,key=path.normalize("NFC");if(paths.has(key))throw new Error(`${path}：重复文件路径。`);paths.add(key);zip.file(path,await file.arrayBuffer(),{createFolders:false});}bytes=await zip.generateAsync({type:"uint8array"});}
+      else {
+        const originals = [];
+        for (const file of selectedFiles) originals.push({name:relativePath(file), content:await file.arrayBuffer()});
+        bytes = await generateSourceZip(originals, configSetPackageManifestName);
+        if (originals.some(member => member.name === configSetPackageManifestName) && selected === fileGeneration.current) {
+          originalArchive.current = new File([new Uint8Array(bytes)], "project-sources.zip", {type:"application/zip"});
+        }
+      }
+      if (selected !== fileGeneration.current) return;
+      if (bytes.length > configSetPackageLimits.maxArchiveBytes) {
+        setError(dtsByteSizeProblem("完整配置 ZIP", bytes.length, configSetPackageLimits.maxArchiveBytes));return;
+      }
       let binary = "";
       for (let offset = 0; offset < bytes.length; offset += 0x8000) binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
       if (selected !== fileGeneration.current) return;
@@ -104,6 +147,8 @@ export function WorkbenchPackageImportDialog({ projectId, onDismiss, onApplied, 
           <label>导入原因<Input value={reason} maxLength={2000} disabled={locked} onChange={event => setReason(event.target.value)} /></label>
         </section> : null}
         {error ? <p role="alert">{error}</p> : null}
+        {rebind && originalArchive.current && onRebind && <Button variant="outline"
+          onClick={() => onRebind(originalArchive.current!)}>在当前配置中恢复项目源码</Button>}
         {diagnostics.length ? <ul aria-label="来源校验诊断">{diagnostics.map((message, index) => <li key={index}>{message}</li>)}</ul> : null}
       </div>
       <footer className="review-dialog__footer"><Button variant="outline" disabled={Boolean(pending)} onClick={onDismiss}>取消</Button>

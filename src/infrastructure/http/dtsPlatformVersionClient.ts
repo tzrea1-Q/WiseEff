@@ -1,5 +1,5 @@
 import {
-  dtsPlatformDraftInputSchema, dtsPlatformDraftLookupSchema, dtsPlatformDraftResultSchema, dtsPlatformListSchema,
+  dtsPlatformCheckResponseSchema, dtsPlatformDraftInputSchema, dtsPlatformDraftLookupSchema, dtsPlatformDraftResultSchema, dtsPlatformListSchema,
   dtsPlatformVersionInputSchema, dtsPlatformVersionListSchema, dtsPlatformVersionResponseSchema,
   type DtsPlatformDraftInput, type DtsPlatformDraftRef, type DtsPlatformVersionInput,
 } from "@wiseeff/dto-schemas";
@@ -19,6 +19,9 @@ export function createDtsPlatformVersionClient(api = createDefaultApiClient()) {
     },
     async publish(input: DtsPlatformVersionInput) {
       return dtsPlatformVersionResponseSchema.parse(await api.post(path, dtsPlatformVersionInputSchema.parse(input))).item;
+    },
+    async check(input: DtsPlatformVersionInput) {
+      return dtsPlatformCheckResponseSchema.parse(await api.post(`${platforms}/preview`, dtsPlatformVersionInputSchema.parse(input))).item;
     },
     async listPlatforms(q = "", offset = 0, limit = 20) {
       return dtsPlatformListSchema.parse(await api.get(`${platforms}?${new URLSearchParams({ q, ...page(offset, limit) })}`));

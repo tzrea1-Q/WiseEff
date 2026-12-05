@@ -56,7 +56,7 @@ export async function proveExactDtsProperty(tx: Queryable, objectStore: ObjectSt
   if (logical.length !== 1) refuse("Logical source ownership is missing or ambiguous.");
   const resolved = await resolveDtsConfigSetAsync({
     ...normalized.manifest,
-    platformPackageMounts: await loadDtsPlatformMounts(tx, input.organizationId, source.revision.platformVersionId),
+    platformPackageMounts: await loadDtsPlatformMounts(tx, input.organizationId, source.revision.platformVersionId, input.configRevisionId),
     requireExactOrigins: true,
     preprocessing: source.revision.preprocessing,
     files: new Map(dtsMembers.map((member) => [member.sourceName, { fileVersionId: member.fileVersionId, content: member.content }])),

@@ -2,6 +2,8 @@ import { expect, it } from "vitest";
 import { parseDts } from "../dts/parser";
 import { sharedDtsiPublicationSource } from "./source";
 import { SharedDtsiDiagnostics } from "./diagnostics";
+import { sharedDtsiPlatformIncludeSchema, type SharedDtsiPlatformInclude } from "../contracts/dtoSchemas/sharedDtsi";
+import { ApiError } from "../../shared/http/errors";
 
 function draftWithFiles(files: Record<string, string>): Parameters<typeof sharedDtsiPublicationSource>[0] {
   return {
@@ -12,6 +14,59 @@ function draftWithFiles(files: Record<string, string>): Parameters<typeof shared
     })),
   };
 }
+
+async function missingIncludes(input: ReturnType<typeof draftWithFiles>): Promise<SharedDtsiPlatformInclude[]> {
+  try { await sharedDtsiPublicationSource(input); }
+  catch (error) {
+    if (!(error instanceof ApiError) || !Array.isArray(error.details.diagnostics)) throw error;
+    return error.details.diagnostics.flatMap(diagnostic => {
+      const occurrence = sharedDtsiPlatformIncludeSchema.safeParse(diagnostic.platformInclude);
+      return occurrence.success ? [occurrence.data] : [];
+    });
+  }
+  throw new Error("Expected missing source diagnostics");
+}
+
+it("requires each original include occurrence and withholds semantic claims for its translation unit", async () => {
+  const raw = '/* platform file */\r\n  /include/ "dpu_mediadfx.dtsi"\r\n/include/ "dpu_mediadfx.dtsi"\r\n/ { node { compatible = "example,partial"; }; };';
+  const draft = draftWithFiles({"entry.dtsi": '/include/ "display.dtsi"', "display.dtsi":raw,
+    "independent.dtsi": '/ { other { compatible = "example,checked"; }; };'});
+  const missing = await missingIncludes(draft);
+  expect(missing).toMatchObject([
+    {memberId:draft.members[1]!.id, sourceName:"display.dtsi",directive:"/include/",target:"dpu_mediadfx.dtsi",quoted:true,line:2,column:3,offset:raw.indexOf("/include/")},
+    {memberId:draft.members[1]!.id, sourceName:"display.dtsi",directive:"/include/",target:"dpu_mediadfx.dtsi",quoted:true,line:3,column:1,offset:raw.lastIndexOf("/include/")},
+  ]);
+  expect(await missingIncludes({...draft,platformIncludes:missing.slice(0,1)})).toEqual(missing.slice(1));
+  const result=await sharedDtsiPublicationSource({...draft,platformIncludes:missing});
+  expect(result.manifest.platformIncludes).toEqual(missing);
+  expect(result.manifest.partialSemantics).toEqual({skippedEntries:["entry.dtsi"]});
+  expect(result.manifest.compatibleSelectors).toEqual(["example,checked"]);
+  expect(result.members[1]!.content).toBe(raw);
+  draft.members[1]!.content = '\n' + raw;
+  await expect(sharedDtsiPublicationSource({...draft,platformIncludes:missing})).rejects.toMatchObject({
+    details:{diagnostics:expect.arrayContaining([expect.objectContaining({message:expect.stringContaining("此前确认")})])},
+  });
+});
+
+it("defers an external CPP header without evaluating conditions that depend on its macros", async () => {
+  const raw = '/*原文*/\r\n   #include <board-values.h>\r\n#if EXTERNAL_LIMIT\n/ { limit = <17>; };\n#else\n/ { wrong { compatible = "bad,assumption"; }; };\n#endif';
+  const draft = draftWithFiles({"conditional.dtsi":raw,"native.dtsi":'/ { partial: test { compatible = "ok,checked"; }; };'});
+  const includes = await missingIncludes(draft);
+  expect(includes).toMatchObject([{directive:"#include",target:"board-values.h",quoted:false,offset:raw.indexOf("#"),line:2,column:4}]);
+  const result = await sharedDtsiPublicationSource({...draft,platformIncludes:includes});
+  expect(result.preprocessing).toBeNull();
+  expect(result.manifest.buildInputs.preprocessing).toBeUndefined();
+  expect(result.manifest.compatibleSelectors).toEqual(["ok,checked"]);
+  expect(result.manifest.partialSemantics?.skippedEntries).toEqual(["conditional.dtsi"]);
+});
+
+it("never offers platform acknowledgement for escaping, computed or ambiguous include paths", async () => {
+  const draft = draftWithFiles({"board.dtsi": '#include "../outside.h"\n#include FILE_MACRO\n#include <ambiguous.h>\n',
+    "root1/ambiguous.h":"#define A 4","root2/ambiguous.h":"#define A 5"});
+  draft.buildInputs = { includeSearchPaths:["root1","root2"], defines:{} };
+  expect(await missingIncludes(draft)).toEqual([]);
+  expect(await missingIncludes(draftWithFiles({"board.dtsi":'/include/ "../outside.dtsi"'}))).toEqual([]);
+});
 
 it.each(["/include/", "#include"])("imports digit-leading display-port properties through %s", async directive => {
   const content = `/ {

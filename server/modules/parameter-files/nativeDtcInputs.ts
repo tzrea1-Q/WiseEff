@@ -1,5 +1,5 @@
 import { posix } from "node:path";
-import { resolveIncludeTarget, type PlatformIncludeMounts } from "../dts/includeTarget";
+import { mountsForEntry, resolveIncludeTarget, type PlatformIncludeMounts } from "../dts/includeTarget";
 
 // Match the pinned dtc lexer's quoted literals, path references and complete slash directives.
 // An unterminated block comment has no provable token boundary for the host compiler.
@@ -11,6 +11,28 @@ type SourceFile = {content:string};
 
 /** Stage the compiler's reachable frozen text closure. Native dtc opens both file directives itself. */
 export function nativeDtcInputs(files: ReadonlyMap<string,SourceFile>, entries: readonly string[], searchPaths: readonly string[] = [],
+  platformPackageMounts?: PlatformIncludeMounts) {
+  if (!platformPackageMounts || !("projectLayers" in platformPackageMounts))
+    return { ...stageUnit(files, entries, searchPaths, platformPackageMounts), entries, sourceNames: undefined };
+  // Keep the virtual tree of each translation unit separate, including shared source
+  // reached by both entries. The relative paths rewritten inside each unit stay valid.
+  const staged = new Map<string, SourceFile>(), sourceNames = new Map<string, string>();
+  const stagedEntries: string[] = [];
+  for (const [index, entry] of entries.entries()) {
+    const unit = stageUnit(files, [entry], searchPaths, mountsForEntry(platformPackageMounts, index > 0));
+    const root = `unit-${index}`;
+    for (const [name, file] of unit.files) {
+      const stagedName = posix.join(root, name);
+      staged.set(stagedName, file);
+      sourceNames.set(stagedName, name);
+    }
+    stagedEntries.push(posix.join(root, entry));
+    if (unit.issue) return { files: staged, entries: stagedEntries, sourceNames, issue: unit.issue };
+  }
+  return { files: staged, entries: stagedEntries, sourceNames, issue: undefined };
+}
+
+function stageUnit(files: ReadonlyMap<string, SourceFile>, entries: readonly string[], searchPaths: readonly string[],
   platformPackageMounts?: PlatformIncludeMounts) {
   const staged = new Map<string,SourceFile>();
   const pending = [...entries].reverse();

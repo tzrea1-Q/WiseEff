@@ -1326,6 +1326,60 @@
         }
       }
     },
+    "/api/v2/dts-platforms/preview": {
+      "post": {
+        "operationId": "dtsPlatform.check",
+        "summary": "Check active platform includes against the exact ordered package versions",
+        "tags": [
+          "parameter-files"
+        ],
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "query",
+            "required": false,
+            "description": "Explicit operating Organization; cross-Organization access requires a platform super administrator. Omitting it preserves the endpoint's existing scope.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DtsPlatformVersionInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DtsPlatformCheckResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "500": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      }
+    },
     "/api/v2/dts-platforms/draft/publications": {
       "post": {
         "operationId": "dtsPlatform.publishDraft",
@@ -10716,6 +10770,74 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ConfigRevisionListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "500": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      }
+    },
+    "/api/v2/projects/{projectId}/config-sets/{configSetId}/revisions/{revisionId}/include-resolutions": {
+      "get": {
+        "operationId": "parameterTopology.getRevisionIncludeSources",
+        "summary": "Read the frozen include resolutions of one configuration revision",
+        "tags": [
+          "parameters"
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "configSetId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "revisionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "organizationId",
+            "in": "query",
+            "required": false,
+            "description": "Explicit operating Organization; cross-Organization access requires a platform super administrator. Omitting it preserves the endpoint's existing scope.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevisionIncludeSources"
                 }
               }
             }
@@ -28623,6 +28745,278 @@
         }
       }
     },
+    "/api/v1/projects/{projectId}/config-sets/{configSetId}/project-sources": {
+      "get": {
+        "operationId": "parameterFiles.readProjectSourceDraft",
+        "summary": "Read this configuration's private device tree draft",
+        "tags": [
+          "parameter-files"
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "configSetId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "organizationId",
+            "in": "query",
+            "required": false,
+            "description": "Explicit operating Organization; cross-Organization access requires a platform super administrator. Omitting it preserves the endpoint's existing scope.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectSourceDraftResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "500": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      },
+      "put": {
+        "operationId": "parameterFiles.saveProjectSourceDraft",
+        "summary": "Save the complete private source draft at its reviewed generation",
+        "tags": [
+          "parameter-files"
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "configSetId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "organizationId",
+            "in": "query",
+            "required": false,
+            "description": "Explicit operating Organization; cross-Organization access requires a platform super administrator. Omitting it preserves the endpoint's existing scope.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectSourceDraftSave"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectSourceDraftResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "409": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "500": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "parameterFiles.discardProjectSourceDraft",
+        "summary": "Discard the reviewed draft and reload the current sources",
+        "tags": [
+          "parameter-files"
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "configSetId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "organizationId",
+            "in": "query",
+            "required": false,
+            "description": "Explicit operating Organization; cross-Organization access requires a platform super administrator. Omitting it preserves the endpoint's existing scope.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectSourceDraftDiscard"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectSourceDraftResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "409": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "500": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/config-sets/{configSetId}/project-sources/archive-preview": {
+      "post": {
+        "operationId": "parameterFiles.previewProjectSourceArchive",
+        "summary": "Inspect paths and private source bytes before staging a ZIP",
+        "tags": [
+          "parameter-files"
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "configSetId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "organizationId",
+            "in": "query",
+            "required": false,
+            "description": "Explicit operating Organization; cross-Organization access requires a platform super administrator. Omitting it preserves the endpoint's existing scope.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectSourceArchiveInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectSourceArchivePreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "500": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      }
+    },
     "/api/v1/projects/{projectId}/config-sets/{configSetId}/initial-configuration/shared-pins": {
       "get": {
         "operationId": "parameterFiles.getInitialConfigurationPins",
@@ -32390,6 +32784,53 @@
                   "additionalProperties": false
                 }
               },
+              "platformIncludes": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "memberId": {
+                      "type": "string"
+                    },
+                    "sourceName": {
+                      "type": "string"
+                    },
+                    "target": {
+                      "type": "string"
+                    },
+                    "directive": {
+                      "type": "string",
+                      "enum": [
+                        "/include/",
+                        "#include"
+                      ]
+                    },
+                    "quoted": {
+                      "type": "boolean"
+                    },
+                    "line": {
+                      "type": "number"
+                    },
+                    "column": {
+                      "type": "number"
+                    },
+                    "offset": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "memberId",
+                    "sourceName",
+                    "target",
+                    "directive",
+                    "quoted",
+                    "line",
+                    "column",
+                    "offset"
+                  ],
+                  "additionalProperties": false
+                }
+              },
               "sourceEvidence": {
                 "type": [
                   "object",
@@ -32634,6 +33075,53 @@
               ],
               "additionalProperties": false
             }
+          },
+          "platformIncludes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "memberId": {
+                  "type": "string"
+                },
+                "sourceName": {
+                  "type": "string"
+                },
+                "target": {
+                  "type": "string"
+                },
+                "directive": {
+                  "type": "string",
+                  "enum": [
+                    "/include/",
+                    "#include"
+                  ]
+                },
+                "quoted": {
+                  "type": "boolean"
+                },
+                "line": {
+                  "type": "number"
+                },
+                "column": {
+                  "type": "number"
+                },
+                "offset": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "memberId",
+                "sourceName",
+                "target",
+                "directive",
+                "quoted",
+                "line",
+                "column",
+                "offset"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [
@@ -32732,6 +33220,53 @@
                 "resourceId",
                 "versionId",
                 "mountPath"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "platformIncludes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "memberId": {
+                  "type": "string"
+                },
+                "sourceName": {
+                  "type": "string"
+                },
+                "target": {
+                  "type": "string"
+                },
+                "directive": {
+                  "type": "string",
+                  "enum": [
+                    "/include/",
+                    "#include"
+                  ]
+                },
+                "quoted": {
+                  "type": "boolean"
+                },
+                "line": {
+                  "type": "number"
+                },
+                "column": {
+                  "type": "number"
+                },
+                "offset": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "memberId",
+                "sourceName",
+                "target",
+                "directive",
+                "quoted",
+                "line",
+                "column",
+                "offset"
               ],
               "additionalProperties": false
             }
@@ -33395,6 +33930,18 @@
                     "items": {
                       "type": "string"
                     }
+                  },
+                  "partialBefore": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "partialAfter": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
                   }
                 },
                 "required": [
@@ -33636,6 +34183,68 @@
                       "additionalProperties": false
                     }
                   },
+                  "platformIncludes": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "memberId": {
+                          "type": "string"
+                        },
+                        "sourceName": {
+                          "type": "string"
+                        },
+                        "target": {
+                          "type": "string"
+                        },
+                        "directive": {
+                          "type": "string",
+                          "enum": [
+                            "/include/",
+                            "#include"
+                          ]
+                        },
+                        "quoted": {
+                          "type": "boolean"
+                        },
+                        "line": {
+                          "type": "number"
+                        },
+                        "column": {
+                          "type": "number"
+                        },
+                        "offset": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "memberId",
+                        "sourceName",
+                        "target",
+                        "directive",
+                        "quoted",
+                        "line",
+                        "column",
+                        "offset"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "partialSemantics": {
+                    "type": "object",
+                    "properties": {
+                      "skippedEntries": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "skippedEntries"
+                    ],
+                    "additionalProperties": false
+                  },
                   "sourceEvidence": {
                     "type": "object",
                     "properties": {
@@ -33839,6 +34448,21 @@
               "string",
               "null"
             ]
+          },
+          "partialSemantics": {
+            "type": "object",
+            "properties": {
+              "skippedEntries": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "skippedEntries"
+            ],
+            "additionalProperties": false
           },
           "items": {
             "type": "array",
@@ -34123,6 +34747,68 @@
                       ],
                       "additionalProperties": false
                     }
+                  },
+                  "platformIncludes": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "memberId": {
+                          "type": "string"
+                        },
+                        "sourceName": {
+                          "type": "string"
+                        },
+                        "target": {
+                          "type": "string"
+                        },
+                        "directive": {
+                          "type": "string",
+                          "enum": [
+                            "/include/",
+                            "#include"
+                          ]
+                        },
+                        "quoted": {
+                          "type": "boolean"
+                        },
+                        "line": {
+                          "type": "number"
+                        },
+                        "column": {
+                          "type": "number"
+                        },
+                        "offset": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "memberId",
+                        "sourceName",
+                        "target",
+                        "directive",
+                        "quoted",
+                        "line",
+                        "column",
+                        "offset"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "partialSemantics": {
+                    "type": "object",
+                    "properties": {
+                      "skippedEntries": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "skippedEntries"
+                    ],
+                    "additionalProperties": false
                   },
                   "sourceEvidence": {
                     "type": "object",
@@ -34484,6 +35170,18 @@
                         "items": {
                           "type": "string"
                         }
+                      },
+                      "partialBefore": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "partialAfter": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
                       }
                     },
                     "required": [
@@ -34642,6 +35340,12 @@
                     "additionalProperties": false
                   }
                 },
+                "projectProvidedPaths": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
                 "buildInputs": {
                   "type": "object",
                   "properties": {
@@ -34718,6 +35422,12 @@
               "additionalProperties": false
             }
           },
+          "projectProvidedPaths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "buildInputs": {
             "type": "object",
             "properties": {
@@ -34781,6 +35491,12 @@
                     "mountPath"
                   ],
                   "additionalProperties": false
+                }
+              },
+              "projectProvidedPaths": {
+                "type": "array",
+                "items": {
+                  "type": "string"
                 }
               },
               "buildInputs": {
@@ -34873,6 +35589,12 @@
                           "mountPath"
                         ],
                         "additionalProperties": false
+                      }
+                    },
+                    "projectProvidedPaths": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
                       }
                     },
                     "buildInputs": {
@@ -34981,6 +35703,12 @@
                   "additionalProperties": false
                 }
               },
+              "projectProvidedPaths": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
               "buildInputs": {
                 "type": "object",
                 "properties": {
@@ -35028,6 +35756,111 @@
         "additionalProperties": false,
         "x-wiseeff-schema": "DtsPlatformDraftLookup"
       },
+      "DtsPlatformCheckResponse": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "object",
+            "properties": {
+              "complete": {
+                "type": "boolean"
+              },
+              "sources": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "sourceName": {
+                      "type": "string"
+                    },
+                    "line": {
+                      "type": "number"
+                    },
+                    "requestedPath": {
+                      "type": "string"
+                    },
+                    "provider": {
+                      "type": "object",
+                      "properties": {
+                        "resourceId": {
+                          "type": "string"
+                        },
+                        "versionId": {
+                          "type": "string"
+                        },
+                        "memberId": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "version": {
+                          "type": "number"
+                        },
+                        "sourceName": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "resourceId",
+                        "versionId",
+                        "memberId",
+                        "name",
+                        "version",
+                        "sourceName"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "byProject": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "sourceName",
+                    "line",
+                    "requestedPath",
+                    "byProject"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "diagnostics": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "sourceName": {
+                      "type": "string"
+                    },
+                    "line": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "sourceName",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "complete",
+              "sources",
+              "diagnostics"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "additionalProperties": false,
+        "x-wiseeff-schema": "DtsPlatformCheckResponse"
+      },
       "DtsPlatformDraftInput": {
         "type": "object",
         "properties": {
@@ -35058,6 +35891,12 @@
                 "mountPath"
               ],
               "additionalProperties": false
+            }
+          },
+          "projectProvidedPaths": {
+            "type": "array",
+            "items": {
+              "type": "string"
             }
           },
           "buildInputs": {
@@ -35153,6 +35992,12 @@
                     "mountPath"
                   ],
                   "additionalProperties": false
+                }
+              },
+              "projectProvidedPaths": {
+                "type": "array",
+                "items": {
+                  "type": "string"
                 }
               },
               "buildInputs": {
@@ -45479,6 +46324,90 @@
         ],
         "additionalProperties": false,
         "x-wiseeff-schema": "ConfigRevisionListResponse"
+      },
+      "RevisionIncludeSources": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "object",
+            "properties": {
+              "includeResolutions": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "entryFile": {
+                      "type": "string"
+                    },
+                    "sourceName": {
+                      "type": "string"
+                    },
+                    "line": {
+                      "type": "number"
+                    },
+                    "requestedPath": {
+                      "type": "string"
+                    },
+                    "targetSourceName": {
+                      "type": "string"
+                    },
+                    "targetFileId": {
+                      "type": "string"
+                    },
+                    "targetFileVersionId": {
+                      "type": "string"
+                    },
+                    "origin": {
+                      "type": "string",
+                      "enum": [
+                        "project",
+                        "platform"
+                      ]
+                    },
+                    "resourceId": {
+                      "type": "string"
+                    },
+                    "versionId": {
+                      "type": "string"
+                    },
+                    "memberId": {
+                      "type": "string"
+                    },
+                    "resourceName": {
+                      "type": "string"
+                    },
+                    "resourceVersion": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "entryFile",
+                    "sourceName",
+                    "line",
+                    "requestedPath",
+                    "targetSourceName",
+                    "targetFileId",
+                    "targetFileVersionId",
+                    "origin"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "includeResolutions"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "additionalProperties": false,
+        "x-wiseeff-schema": "RevisionIncludeSources"
       },
       "ParameterTopologyResponse": {
         "type": "object",
@@ -87489,9 +88418,232 @@
         "additionalProperties": false,
         "x-wiseeff-schema": "AdministratorMemberRemovalPreviewResponse"
       },
+      "ProjectSourceDraftResponse": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "object",
+            "properties": {
+              "digest": {
+                "type": "string"
+              },
+              "baseRevisionId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "hasChanges": {
+                "type": "boolean"
+              },
+              "stale": {
+                "type": "boolean",
+                "enum": [
+                  true
+                ]
+              },
+              "members": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "sourceName": {
+                      "type": "string"
+                    },
+                    "content": {
+                      "type": "string"
+                    },
+                    "role": {
+                      "type": "string",
+                      "enum": [
+                        "overlay",
+                        "include"
+                      ]
+                    },
+                    "id": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "sourceName",
+                    "content",
+                    "role",
+                    "id"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "requiredPrivatePaths": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "digest",
+              "baseRevisionId",
+              "hasChanges",
+              "members",
+              "requiredPrivatePaths"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "additionalProperties": false,
+        "x-wiseeff-schema": "ProjectSourceDraftResponse"
+      },
+      "ProjectSourceDraftSave": {
+        "type": "object",
+        "properties": {
+          "baseDigest": {
+            "type": "string"
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "sourceName": {
+                  "type": "string"
+                },
+                "content": {
+                  "type": "string"
+                },
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "overlay",
+                    "include"
+                  ]
+                },
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "sourceName",
+                "content",
+                "role"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "requiredPrivatePaths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "baseDigest",
+          "members",
+          "requiredPrivatePaths"
+        ],
+        "additionalProperties": false,
+        "x-wiseeff-schema": "ProjectSourceDraftSave"
+      },
+      "ProjectSourceDraftDiscard": {
+        "type": "object",
+        "properties": {
+          "baseDigest": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "baseDigest"
+        ],
+        "additionalProperties": false,
+        "x-wiseeff-schema": "ProjectSourceDraftDiscard"
+      },
+      "ProjectSourceArchiveInput": {
+        "type": "object",
+        "properties": {
+          "archive": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "contentBase64": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "contentBase64"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "archive"
+        ],
+        "additionalProperties": false,
+        "x-wiseeff-schema": "ProjectSourceArchiveInput"
+      },
+      "ProjectSourceArchivePreview": {
+        "type": "object",
+        "properties": {
+          "members": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "sourceName": {
+                  "type": "string"
+                },
+                "content": {
+                  "type": "string"
+                },
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "overlay",
+                    "include"
+                  ]
+                }
+              },
+              "required": [
+                "sourceName",
+                "content"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "ignored": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "platformVersionId": {
+            "type": "string"
+          },
+          "requiredPrivatePaths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "members",
+          "ignored"
+        ],
+        "additionalProperties": false,
+        "x-wiseeff-schema": "ProjectSourceArchivePreview"
+      },
       "CanonicalMemberAdditionPreviewRequest": {
         "type": "object",
         "properties": {
+          "projectSourceDraftDigest": {
+            "type": "string"
+          },
           "platformBaselineVersionId": {
             "type": "string"
           },
@@ -87956,6 +89108,68 @@
                   "overlayFileVersionId"
                 ],
                 "additionalProperties": false
+              },
+              "includeResolutions": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "entryFile": {
+                      "type": "string"
+                    },
+                    "sourceName": {
+                      "type": "string"
+                    },
+                    "line": {
+                      "type": "number"
+                    },
+                    "requestedPath": {
+                      "type": "string"
+                    },
+                    "targetSourceName": {
+                      "type": "string"
+                    },
+                    "targetFileId": {
+                      "type": "string"
+                    },
+                    "targetFileVersionId": {
+                      "type": "string"
+                    },
+                    "origin": {
+                      "type": "string",
+                      "enum": [
+                        "project",
+                        "platform"
+                      ]
+                    },
+                    "resourceId": {
+                      "type": "string"
+                    },
+                    "versionId": {
+                      "type": "string"
+                    },
+                    "memberId": {
+                      "type": "string"
+                    },
+                    "resourceName": {
+                      "type": "string"
+                    },
+                    "resourceVersion": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "entryFile",
+                    "sourceName",
+                    "line",
+                    "requestedPath",
+                    "targetSourceName",
+                    "targetFileId",
+                    "targetFileVersionId",
+                    "origin"
+                  ],
+                  "additionalProperties": false
+                }
               },
               "sharedConversion": {
                 "type": "object",
@@ -88509,6 +89723,9 @@
       "CanonicalMemberAdditionApplyRequest": {
         "type": "object",
         "properties": {
+          "projectSourceDraftDigest": {
+            "type": "string"
+          },
           "platformBaselineVersionId": {
             "type": "string"
           },

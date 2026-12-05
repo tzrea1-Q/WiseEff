@@ -102,7 +102,7 @@ describe.skipIf(!databaseAvailable)("export service", () => {
 
     it("exportConfigSet rejects non-admin auth with 403", async () => {
       await expect(
-        exportConfigSet(db, viewerAuth(), "dcs-1", { objectStore })
+        exportConfigSet(db, viewerAuth(), { projectId: "project-1", configSetId: "dcs-1" }, { objectStore })
       ).rejects.toMatchObject({ code: "FORBIDDEN", status: 403 });
     });
   });
@@ -187,7 +187,7 @@ describe.skipIf(!databaseAvailable)("export service", () => {
       const result = await exportConfigSet(
         db,
         adminAuth(),
-        configSet.id,
+        { projectId: configSet.projectId, configSetId: configSet.id },
         { objectStore, validator },
         { requestId: "req-1" }
       );
@@ -262,7 +262,7 @@ describe.skipIf(!databaseAvailable)("export service", () => {
       const configSet = await createConfigSet(db, adminAuth(), { projectId: "project-1", name: "board-a" });
       await addConfigSetFile(db, adminAuth(), { configSetId: configSet.id, fileId: upload.file.id, role: "base", sortOrder: 0 });
 
-      const result = await exportConfigSet(db, adminAuth(), configSet.id, { objectStore, validator });
+      const result = await exportConfigSet(db, adminAuth(), { projectId: configSet.projectId, configSetId: configSet.id }, { objectStore, validator });
 
       expect(result.manifest.validation?.ok).toBe(false);
       expect(result.files).toHaveLength(1);
@@ -271,7 +271,7 @@ describe.skipIf(!databaseAvailable)("export service", () => {
 
     it("returns 404 when the config set does not exist", async () => {
       await expect(
-        exportConfigSet(db, adminAuth(), "missing", { objectStore })
+        exportConfigSet(db, adminAuth(), { projectId: "project-1", configSetId: "missing" }, { objectStore })
       ).rejects.toMatchObject({ code: "NOT_FOUND", status: 404 });
     });
   });

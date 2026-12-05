@@ -192,6 +192,7 @@ describe("createMockDtsStructuredRepository (DtsStructuredRepository contract)",
     expect(exported.manifest.configSetId).toBe(configSet.id);
     expect(exported.files).toEqual(expect.any(Array));
     expect(exported).not.toHaveProperty("item");
+    await expect(repo.exportConfigSet("another-project", configSet.id)).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 
   it("submitStructuredEdits returns a mock submission round with CR items using rawText", async () => {

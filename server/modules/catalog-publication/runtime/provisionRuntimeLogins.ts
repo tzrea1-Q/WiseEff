@@ -500,7 +500,9 @@ export async function provisionPublicationRuntimeLogins(
       await grantPublicSelect(admin, names.manager);
       if ((await admin.query("select to_regclass('public.dts_platform_drafts') is not null as present")).rows[0].present) {
         await admin.query(`revoke all on public.dts_platform_drafts from ${quoteIdent(names.api)}, ${quoteIdent(names.worker)}, ${quoteIdent(names.manager)}`);
-        await admin.query(`grant select, insert, delete, update(revision, config_source, pins, build_inputs, base_version_id, updated_at)
+        const projectInputs = await admin.query<{present:boolean}>(`select exists(select 1 from pg_attribute
+          where attrelid='public.dts_platform_drafts'::regclass and attname='project_provided_paths' and not attisdropped) as present`);
+        await admin.query(`grant select, insert, delete, update(revision, config_source, pins, build_inputs, base_version_id, updated_at${projectInputs.rows[0]?.present ? ", project_provided_paths" : ""})
           on public.dts_platform_drafts to ${quoteIdent(names.api)}`);
       }
       const organizationErasures = await admin.query<{ exists: boolean }>("select to_regclass('public.organization_erasures') is not null as exists");

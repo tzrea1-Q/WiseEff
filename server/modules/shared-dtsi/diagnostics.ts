@@ -1,6 +1,7 @@
 import { ApiError } from "../../shared/http/errors";
+import type { SharedDtsiPlatformInclude } from "../contracts/dtoSchemas/sharedDtsi";
 
-type SourceDiagnostic = { sourceName?: string; line?: number; column?: number; message: string; code?: string };
+type SourceDiagnostic = { sourceName?: string; line?: number; column?: number; message: string; code?: string; platformInclude?: SharedDtsiPlatformInclude };
 const diagnosticByteBudget = 1_048_576;
 
 /** Locations are UTF-16 offsets in the frozen original members, including CRLF. */
@@ -38,13 +39,13 @@ export class SharedDtsiDiagnostics {
 
   get size() { return this.issues.size; }
 
-  add(sourceName: string | undefined, offset: number | undefined, message: string, code?: string) {
+  add(sourceName: string | undefined, offset: number | undefined, message: string, code?: string, platformInclude?: SharedDtsiPlatformInclude) {
     const member = sourceName === undefined ? undefined : this.files.get(sourceName);
     const prefix = sourceName && [`${sourceName}：`, `${sourceName}:`].find(value => message.startsWith(value));
     const detail = prefix ? message.slice(prefix.length).replace(/^\d+(?::\d+)?[：:]\s*/u, "").trimStart() : message;
     const position = sourceName && member && offset !== undefined && Number.isInteger(offset) && offset >= 0 && offset <= member.content.length
       ? this.location(sourceName, offset) : undefined;
-    const issue = { ...(sourceName && {sourceName}), ...position, message: detail, ...(code && {code}) };
+    const issue = { ...(sourceName && {sourceName}), ...position, message: detail, ...(code && {code}), ...(platformInclude && {platformInclude}) };
     const key = JSON.stringify(issue);
     if (this.issues.has(key)) return;
     this.diagnosticBytes += Buffer.byteLength(key);

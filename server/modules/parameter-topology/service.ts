@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { createUserInvocation } from "../auth/trustedInvocation";
 import type { AuditCorrelationContext } from "../audit/types";
 import type { AuthContext } from "../auth/types";
+import type { ProjectIncludeResolution } from "../contracts/dtoSchemas/canonicalMemberAddition";
 import { resolveDtsConfigSetAsync } from "../dts";
 import { loadDtsPlatformMounts } from "./platformComposition";
 import type { ObjectStore } from "../logs/objectStore";
@@ -195,6 +196,19 @@ export async function getTopology(
     diagnostics,
     nodes: effective.nodes
   };
+}
+
+export async function getRevisionIncludeSources(db: Database, auth: AuthContext, scope: {
+  projectId: string; configSetId: string; revisionId: string;
+}) {
+  requireCanView(auth);
+  const result = await db.query<{includeResolutions: ProjectIncludeResolution[] | null}>(
+    'select include_resolutions as "includeResolutions" from public.dts_config_revisions where organization_id=$1 and project_id=$2 and config_set_id=$3 and id=$4',
+    [parameterOrganizationId(auth), scope.projectId, scope.configSetId, scope.revisionId],
+  );
+  const item = result.rows[0];
+  if (!item) throw new ApiError("NOT_FOUND", "所选项目配置修订不存在。");
+  return item;
 }
 
 export async function listConfigRevisions(
@@ -1062,7 +1076,7 @@ export async function validateConfigRevision(
   const overlayOrder = normalized.manifest.overlayOrder;
   const includeSearchPaths = normalized.manifest.includeSearchPaths;
 
-  const platformPackageMounts = await loadDtsPlatformMounts(db, revision.organizationId, revision.platformVersionId);
+  const platformPackageMounts = await loadDtsPlatformMounts(db, revision.organizationId, revision.platformVersionId, revision.id);
   const resolved = await resolveDtsConfigSetAsync({
     entryFile,
     platformPackageMounts,

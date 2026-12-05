@@ -34,6 +34,7 @@ export type ConfigRevisionManifestMember = {
  * Isolated DTS members without entry/overlays/includes must not call ingest.
  */
 export type ConfigRevisionManifest = {
+  projectLayers?: import("../dts/includeTarget").ProjectSourceLayers | null;
   platformVersionId?: string | null;
   preprocessing?: import("../dts/cppSources").DtsPreprocessingReceipt;
   defines?: Record<string, string>;

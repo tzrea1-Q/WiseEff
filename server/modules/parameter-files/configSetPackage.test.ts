@@ -10,6 +10,35 @@ import { readConfigSetPackage } from "./configSetPackage";
 import { configSetPackageManifestName } from "../contracts/dtoSchemas/configSetPackage";
 
 describe("complete source package public import boundary", () => {
+  it("accepts 4096 original sources and reports the count for the 4097th", async () => {
+    const zip = new JSZip();
+    for (let i = 0; i < 4096; i++) zip.file(`part-${i}.dtsi`, "/ {};");
+    const archive = async () => ({name:"sources.zip", contentBase64:await zip.generateAsync({type:"base64"})});
+    const selected = await readConfigSetPackage(await archive());
+    expect(selected.manifest.members).toHaveLength(4096);
+    zip.file(configSetPackageManifestName, JSON.stringify({sourcePackage:selected.manifest}));
+    expect((await readConfigSetPackage(await archive())).contents.size).toBe(4096);
+    zip.file("extra.dtsi", "/ {};");
+    await expect(readConfigSetPackage(await archive())).rejects.toThrow(/4097.*4096/u);
+    zip.remove(configSetPackageManifestName);
+    await expect(readConfigSetPackage(await archive())).rejects.toThrow(/4097.*4096/u);
+  });
+
+  it("limits input ZIP, original member and raw package bytes independently", async () => {
+    const mib = 1024 * 1024;
+    const zip = new JSZip();
+    const archive = async () => ({name:"sizes.zip", contentBase64:await zip.generateAsync({type:"base64"})});
+    zip.file("large.dtsi", "a".repeat(2 * mib + 1));
+    await expect(readConfigSetPackage(await archive())).rejects.toThrow(/large\.dtsi.*2097153.*2 MiB/u);
+    zip.remove("large.dtsi");
+    const full = "a".repeat(2 * mib);
+    for (let i = 0; i < 8; i++) zip.file(`part-${i}.dtsi`, full);
+    expect((await readConfigSetPackage(await archive())).contents.size).toBe(8);
+    zip.file("one-byte.dtsi", "a");
+    expect((await readConfigSetPackage(await archive())).contents.get("one-byte.dtsi")).toBe("a");
+    const oversizedZIP = Buffer.alloc(17 * mib + 1).toString("base64");
+    await expect(readConfigSetPackage({name:"sizes.zip", contentBase64:oversizedZIP})).rejects.toThrow(/17825793.*17825792/u);
+  });
   it("preflights raw sources with the existing archive bounds and rejects invalid original paths and formats",async()=>{
     const zip=new JSZip();zip.file("src/board.dts",'\uFEFF/dts-v1/;\r\n/ {};\r\n',{createFolders:false});
     const input=async()=>({name:"raw.zip",contentBase64:await zip.generateAsync({type:"base64"})});

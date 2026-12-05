@@ -11,6 +11,7 @@ import { applyCanonicalMemberAddition, previewCanonicalMemberAddition } from "./
 import { memberAdditionBodySchema, memberAdditionApplyBodySchema, memberAdditionIntentActionSchema, memberAdditionIntentRegisterSchema } from "../contracts/dtoSchemas/canonicalMemberAddition";
 import { listMemberAdditionIntents, reserveMemberAddition, resolveMemberAdditionIntent } from "./canonicalMemberAdditionIntents";
 import { readCurrentJsonInstances, readJsonCorrectionSchemas } from "./canonicalJsonSource";
+import { registerProjectSourceDraftRoutes } from "./projectSourceDraftRoutes";
 import { loadSnapshot, requireCurrentSourceAdministrator } from "./sourceRevisionService";
 import {
   jsonCorrectionApplySchema, jsonCorrectionPreviewResponseSchema, jsonCorrectionSchema,
@@ -23,6 +24,7 @@ export function registerCanonicalMemberAdditionRoutes(router: WiseEffRouter, opt
 }) {
   const sink = options.refusalAuditSink ?? (options.db && isRootDatabase(options.db) ? createTrustedRefusalAuditSink(options.db) : undefined);
   if (sink) assertTrustedRefusalAuditSink(sink);
+  registerProjectSourceDraftRoutes(router, options, sink);
   async function handle(request: RouteRequest, operation: "preview" | "apply") {
     if (!options.db || !options.objectStore || !sink) throw new ApiError("INTERNAL_ERROR", "Configuration source storage and refusal auditing are required.");
     const params = z.object({ projectId: z.string().min(1), configSetId: z.string().min(1) }).safeParse(request.params);

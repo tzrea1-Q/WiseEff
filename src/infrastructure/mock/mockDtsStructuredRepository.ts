@@ -359,9 +359,9 @@ export function createMockDtsStructuredRepository(
     return created;
   }
 
-  function requireConfigSet(configSetId: string) {
+  function requireConfigSet(configSetId: string, requestedProjectId?: string) {
     const configSet = state.configSets.find((item) => item.id === configSetId);
-    if (!configSet) {
+    if (!configSet || (requestedProjectId !== undefined && configSet.projectId !== requestedProjectId)) {
       throw mockApiError("NOT_FOUND", `Config set not found: ${configSetId}`, { configSetId });
     }
     return configSet;
@@ -401,10 +401,7 @@ export function createMockDtsStructuredRepository(
     },
 
     async listConfigSetFiles(requestedProjectId, configSetId) {
-      const configSet = requireConfigSet(configSetId);
-      if (configSet.projectId !== requestedProjectId) {
-        throw mockApiError("NOT_FOUND", `Config set not found: ${configSetId}`, { configSetId });
-      }
+      requireConfigSet(configSetId, requestedProjectId);
       const identity = fileIdentityForProject(requestedProjectId);
       return state.memberships
         .filter((item) => item.configSetId === configSetId)
@@ -665,7 +662,7 @@ export function createMockDtsStructuredRepository(
     },
 
     async exportConfigSet(requestedProjectId, configSetId) {
-      const configSet = requireConfigSet(configSetId);
+      const configSet = requireConfigSet(configSetId, requestedProjectId);
       const members = state.memberships.filter((item) => item.configSetId === configSetId);
       const result: DtsExportConfigSetResult = {
         manifest: {

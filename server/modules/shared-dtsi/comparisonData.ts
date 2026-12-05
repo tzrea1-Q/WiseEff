@@ -44,7 +44,8 @@ export function compareSharedDtsiSources(before:ComparisonInput|null,after:Compa
     const members=[...version.members,...closureMembers(closure)];
     const files=new Map(members.map(member=>[member.sourceName,{content:member.content,fileVersionId:member.id}]));
     const included=new Set(version.manifest.includeGraph.map(edge=>edge.target));
-    const roots=members.filter(member=>/\.dtsi?$/u.test(member.sourceName)&&!included.has(member.sourceName));
+    const skipped = new Set(version.manifest.partialSemantics?.skippedEntries);
+    const roots=members.filter(member=>/\.dtsi?$/u.test(member.sourceName)&&!included.has(member.sourceName)&&!skipped.has(member.sourceName));
     const declarations=roots.map(root=>`// ${root.sourceName}\n${sharedDtsiDeclarationSemantics(version.preprocessing?.documents.get(root.sourceName)?.document??parseDts(expandDtsIncludes({entryFile:root.sourceName,files,
       includeSearchPaths:composeDtsBuildInputs(declaredInputs(version),closure).includeSearchPaths}).text))}`);
     return {sources,semantics:declarations.join("\n\n")};
@@ -58,5 +59,7 @@ export function compareSharedDtsiSources(before:ComparisonInput|null,after:Compa
       before:a?{sourceName:a.sourceName,content:a.content}:null,after:b?{sourceName:b.sourceName,content:b.content}:null}];
   });
   return {sources,buildInputs:{before:declaredInputs(before),after:declaredInputs(after)},dependencies:{before:before?.manifest.dependencyClosure??[],after:after.manifest.dependencyClosure??[]},semantic:{scope:"ordered-fragment-declarations" as const,before:left.semantics,after:right.semantics,
+    ...(before?.manifest.partialSemantics && {partialBefore:before.manifest.partialSemantics.skippedEntries}),
+    ...(after.manifest.partialSemantics && {partialAfter:after.manifest.partialSemantics.skippedEntries}),
     externalReferences:[...new Set([...(before?.manifest.externalReferences??[]),...after.manifest.externalReferences])]}};
 }
