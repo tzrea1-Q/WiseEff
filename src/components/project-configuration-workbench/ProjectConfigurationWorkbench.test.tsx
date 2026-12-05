@@ -653,7 +653,7 @@ describe("ProjectConfigurationWorkbench", () => {
 
   it("offers an existing standalone revision the platform association when its private product overlay is selected", async () => {
     const platformId = "23333333-3333-4333-8333-333333333333";
-    const platform = {id:platformId, name:"nanchang", version:2, pins:[], createdAt:"today"};
+    const platform = {id:platformId, name:"nanchang", version:2, pins:[], buildInputs:{includeSearchPaths:[],defines:{}}, createdAt:"today"};
     const apiClient = createApiClient({baseUrl:"", fetchImpl: async input => {
       if (String(input).includes("/dts-platform-versions?")) return Response.json({items:[platform],total:1});
       if (String(input).endsWith("/member-addition/preview")) return Response.json({item:{
