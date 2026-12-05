@@ -77,7 +77,7 @@ describe("project and platform include namespaces", () => {
     const product = input.files.get("overlay.dts")!;
     input.files.set("overlay.dts", { ...product, content:`/dts-v1/;\n/plugin/;\n${directive} "pin.dtsi"\n` });
     const from = layers.files["pin.dtsi"]!, to = "board/new-pin.dtsi";
-    const paths = { ...layers.files, [to]:to };
+    const paths: Record<string, string> = { ...layers.files, [to]:to };
     delete paths["pin.dtsi"];
     const next = withProjectLayers(packages.mounts, { ...layers, files:paths });
     const sharedNames = new Set(["config.dts","bridge.dtsi","pin.dtsi"]);

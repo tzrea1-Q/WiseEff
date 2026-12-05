@@ -7,7 +7,9 @@ import { createRouter } from "../../shared/http/router";
 import { requestJson } from "../../test/testClient";
 import { makeTestAuthContext } from "../../testing/authContext";
 import { testRefusalAuditSink } from "../audit/testRefusalSink";
+import { catalogLegacyGoneResponseSchema } from "../contracts/dtoSchemas/parameterCatalog";
 import { registerParameterSpecRoutes } from "../parameter-specs/routes";
+import type { NodeEnablementDraftResult } from "./editService";
 import { registerParameterTopologyRoutes } from "./routes";
 import * as specService from "../parameter-specs/service";
 import * as topologyService from "./service";
@@ -87,7 +89,7 @@ describe("parameter semantic v2 routes", () => {
       body: JSON.stringify({ decision: "resolved", parameterSpecId: "spec-1", reason: "Matched linux schema" })
     });
     expect(response.status).toBe(410);
-    expect(response.body.error.details).toMatchObject({ reason: "legacy-surface-retired", successor: "/parameter-admin/specs?review=open" });
+    expect(catalogLegacyGoneResponseSchema.parse(response.body).error.details).toMatchObject({ reason: "legacy-surface-retired", successor: "/parameter-admin/specs?review=open" });
     expect(response.headers.get("link")).toBe('</parameter-admin/specs?review=open>; rel="successor-version"');
   });
 
@@ -144,7 +146,7 @@ describe("parameter semantic v2 routes", () => {
     );
 
     expect(response.status).toBe(410);
-    expect(response.body.error.details).toMatchObject({ reason: "legacy-surface-retired", successor: "/parameter-admin/specs?review=open" });
+    expect(catalogLegacyGoneResponseSchema.parse(response.body).error.details).toMatchObject({ reason: "legacy-surface-retired", successor: "/parameter-admin/specs?review=open" });
     expect(response.headers.get("link")).toBe('</parameter-admin/specs?review=open>; rel="successor-version"');
   });
 
@@ -187,6 +189,9 @@ describe("parameter semantic v2 routes", () => {
       revisionId: "rev-1",
       configSetId: "cs-1",
       projectId: "project-1",
+      status: "resolved",
+      incompleteBase: false,
+      diagnostics: [],
       nodes: []
     });
 
@@ -274,7 +279,14 @@ describe("parameter semantic v2 routes", () => {
           projectId: "project-1",
           configRevisionId: "rev-1",
           status: "open",
-          candidateLogicalNodeIds: ["ln-a", "ln-b"]
+          taskKind: "identity-ambiguity",
+          previousLogicalNodeId: null,
+          candidateLogicalNodeIds: ["ln-a", "ln-b"],
+          candidateCount: 2,
+          evidence: {},
+          reason: undefined,
+          createdAt: "2026-07-16T01:00:00.000Z",
+          resolvedAt: undefined
         }
       ]
     });
@@ -290,7 +302,7 @@ describe("parameter semantic v2 routes", () => {
       body: JSON.stringify({ decision: "resolved", selectedLogicalNodeId: "ln-a", reason: "Same board instance" })
     });
     expect(response.status).toBe(410);
-    expect(response.body.error.details).toMatchObject({ reason: "legacy-surface-retired", successor: "/parameter-admin/specs?review=open" });
+    expect(catalogLegacyGoneResponseSchema.parse(response.body).error.details).toMatchObject({ reason: "legacy-surface-retired", successor: "/parameter-admin/specs?review=open" });
     expect(db.query).not.toHaveBeenCalled();
     expect(db.transaction).not.toHaveBeenCalled();
   });
@@ -324,7 +336,7 @@ describe("parameter semantic v2 routes", () => {
     );
 
     expect(response.status).toBe(410);
-    expect(response.body.error.details).toMatchObject({ reason: "legacy-surface-retired", successor: "/parameter-admin/specs?review=open" });
+    expect(catalogLegacyGoneResponseSchema.parse(response.body).error.details).toMatchObject({ reason: "legacy-surface-retired", successor: "/parameter-admin/specs?review=open" });
     expect(db.query).not.toHaveBeenCalled();
     expect(db.transaction).not.toHaveBeenCalled();
   });
@@ -338,10 +350,16 @@ describe("parameter semantic v2 routes", () => {
     expect(viewer.status).toBe(403);
 
     vi.mocked(topologyService.validateConfigRevision).mockResolvedValue({
-      id: "run-1",
+      id: "00000000-0000-4000-8000-000000000001",
       status: "passed",
       stage: "toolchain",
-      artifactHashes: { effectiveDtb: "abc" }
+      artifactHashes: {
+        effectiveDtbSha256: "a".repeat(64),
+        revisionId: "rev-1",
+        entryFile: "config.dts",
+        overlayOrder: []
+      },
+      toolchain: { dtc: "1.8.1", fdtoverlay: "1.8.1", dtschema: "2026.6" }
     });
 
     const admin = await requestJson(
@@ -375,7 +393,7 @@ describe("parameter semantic v2 routes", () => {
       overlayFileName: "overlay.dts"
     });
 
-    const response = await requestJson(
+    const response = await requestJson<{ item: NodeEnablementDraftResult }>(
       makeServer({ db: makeDb(), auth: makeEditorAuth() }),
       "/api/v2/projects/project-1/node-enablement-drafts?actorType=agent&initiator=system",
       {
@@ -430,7 +448,7 @@ describe("parameter semantic v2 routes", () => {
       }
     );
     expect(response.status).toBe(410);
-    expect(response.body.error.details).toEqual({
+    expect(catalogLegacyGoneResponseSchema.parse(response.body).error.details).toEqual({
       reason: "legacy-surface-retired", successor: "/api/v2/catalog", retryable: false
     });
     expect(response.headers.get("link")).toBe('</api/v2/catalog>; rel="successor-version"');
