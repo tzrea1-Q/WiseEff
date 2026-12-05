@@ -3,27 +3,59 @@ import { ApiError } from "../../shared/http/errors";
 import type { DtsBuildInputs } from "../contracts/dtoSchemas/dtsPreprocessing";
 import { dtsPlatformVersionInputSchema } from "../contracts/dtoSchemas/dtsPlatformVersions";
 import type { SharedDtsiManifest } from "../contracts/dtoSchemas/sharedDtsi";
+import type { PlatformIncludeMounts } from "../dts/includeTarget";
 
 type Pin = NonNullable<SharedDtsiManifest["dependencies"]>[number];
 type PlatformInputs = { pins: Pin[]; configSource: string; buildInputs: DtsBuildInputs };
-type PlatformLookup = { pins: Pin[]; usePackageDirectories: boolean };
+type PlatformLookup = { pins: Pin[]; usePackageDirectories: boolean; useMixedPackageDirectories: boolean };
+
+/** Older directory imports kept the picker folder. Individual files in the same version kept their bare names. */
+function mixedImportDirectory(members: readonly string[], resourceName: string) {
+  const directories = new Set(members.filter(name => name.includes("/")).map(name => name.split("/", 1)[0]!));
+  if (directories.has(resourceName)) return resourceName;
+  if (directories.size !== 1) return undefined;
+  const [directory] = directories;
+  const paths = new Set(members);
+  return members.some(name => paths.has(directory + "/" + name)) ? directory : undefined;
+}
 
 /** Include roots stay in increasing pin priority. Member paths and file identities stay physical. */
-export function platformIncludeMounts(pins: Pin[], membersByVersion: ReadonlyMap<string, readonly string[]>) {
-  const physicalFallbacks = new Set<string>();
-  const roots = pins.map(pin => {
-    const members = membersByVersion.get(pin.versionId);
+export function platformIncludeMounts(pins: Pin[], membersByVersion: ReadonlyMap<string, readonly string[]>,
+  packageNames?: ReadonlyMap<string, string>): PlatformIncludeMounts {
+  const packages = pins.map(({versionId, mountPath}) => {
+    const members = membersByVersion.get(versionId);
     if (!members?.length) throw new ApiError("CONFLICT", "固定平台版本的共享源码成员不可用。");
-    const first = members[0]!;
-    const slash = first.indexOf("/");
-    if (slash < 1) return pin.mountPath;
-    const folder = first.slice(0, slash);
-    if (!members.every(name => name.startsWith(folder + "/"))) return pin.mountPath;
-    if (pin.mountPath) physicalFallbacks.add(pin.mountPath);
-    return pin.mountPath ? pin.mountPath + "/" + folder : folder;
+    const first = members[0]!, slash = first.indexOf("/");
+    const folder = slash < 0 ? undefined : first.slice(0, slash);
+    const common = folder && members.every(name => name.startsWith(folder + "/")) ? folder : undefined;
+    const name = packageNames?.get(versionId);
+    const mixed = !common && name ? mixedImportDirectory(members, name) : undefined;
+    return {mountPath, members, directory: common ?? mixed, mixed};
   });
-  // Look up the logical name in every package before trying paths that include the wrapper.
-  return [...physicalFallbacks].filter(mount => !roots.includes(mount)).concat(roots);
+  function searchDirectories(includeMixed: boolean) {
+    const physical = new Set<string>();
+    const roots = packages.map(({mountPath, directory, mixed}) => {
+      if (!directory || (mixed && !includeMixed)) return mountPath;
+      if (mountPath || mixed) physical.add(mountPath);
+      return mountPath ? mountPath + "/" + directory : directory;
+    });
+    return [...physical].filter(mount => !roots.includes(mount)).concat(roots);
+  }
+  const directories = searchDirectories(true);
+  if (!packages.some(pkg => pkg.mixed)) return directories;
+
+  // Different unmounted pins share the physical root. Rank only members actually owned by each pin.
+  const members = new Map<string, string>();
+  for (const pkg of packages) {
+    const prefix = pkg.directory && pkg.directory + "/";
+    const mounted = (path: string) => pkg.mountPath ? pkg.mountPath + "/" + path : path;
+    if (prefix) for (const path of pkg.members) {
+      if (path.startsWith(prefix)) members.set(path.slice(prefix.length), mounted(path));
+    }
+    // A real root member wins over the picker-folder alias within this same revision.
+    for (const path of pkg.members) members.set(path, mounted(path));
+  }
+  return { directories, fallbackDirectories: searchDirectories(false), members: Object.fromEntries(members) };
 }
 
 async function packageMountsFor(db: Queryable, organizationId: string, row: PlatformLookup | undefined) {
@@ -31,18 +63,19 @@ async function packageMountsFor(db: Queryable, organizationId: string, row: Plat
     throw new ApiError("CONFLICT", "配置修订引用的平台基线版本不可用。", { reason: "platform-version-unavailable" });
   }
   if (!row.usePackageDirectories || row.pins.length === 0) return row.pins.map(pin => pin.mountPath);
-  const versions = await db.query<{id:string; memberPaths:string[]}>(`select id,
+  const versions = await db.query<{id:string; name:string; memberPaths:string[]}>(`select id,name,
     array(select member->>'sourceName' from jsonb_array_elements(manifest->'members') member) as "memberPaths"
     from public.shared_dtsi_revisions where organization_id=$1 and id=any($2::text[])`,
     [organizationId, row.pins.map(pin => pin.versionId)]);
-  return platformIncludeMounts(row.pins, new Map(versions.rows.map(version => [version.id, version.memberPaths])));
+  return platformIncludeMounts(row.pins, new Map(versions.rows.map(version => [version.id, version.memberPaths])),
+    row.useMixedPackageDirectories ? new Map(versions.rows.map(version => [version.id, version.name])) : undefined);
 }
 
 /** The caller has authorized the project revision. Resolve its immutable, same-organization pin. */
 export async function readPinnedDtsPlatform(db: Queryable, organizationId: string, versionId?: string | null) {
   if (!versionId) return undefined;
   const result = await db.query<PlatformInputs & PlatformLookup>(`select pins,config_source as "configSource",
-    build_inputs as "buildInputs",use_package_directories as "usePackageDirectories"
+    build_inputs as "buildInputs",use_package_directories as "usePackageDirectories",use_mixed_package_directories as "useMixedPackageDirectories"
     from public.dts_platform_versions where organization_id=$1 and id=$2`, [organizationId, versionId]);
   const row = result.rows[0];
   const packageMounts = await packageMountsFor(db, organizationId, row);
@@ -51,7 +84,7 @@ export async function readPinnedDtsPlatform(db: Queryable, organizationId: strin
 
 export async function loadDtsPlatformMounts(db: Queryable, organizationId: string, versionId?: string | null) {
   if (!versionId) return undefined;
-  const result = await db.query<PlatformLookup>(`select pins,use_package_directories as "usePackageDirectories"
+  const result = await db.query<PlatformLookup>(`select pins,use_package_directories as "usePackageDirectories",use_mixed_package_directories as "useMixedPackageDirectories"
     from public.dts_platform_versions where organization_id=$1 and id=$2`, [organizationId, versionId]);
   return packageMountsFor(db, organizationId, result.rows[0]);
 }

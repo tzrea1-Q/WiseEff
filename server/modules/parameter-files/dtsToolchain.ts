@@ -8,6 +8,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import { withEphemeralDanglingAnchorStub } from "../dts/danglingAnchorStub";
 import { lexDts } from "../dts/lexer";
+import type { PlatformIncludeMounts } from "../dts/includeTarget";
 import { stripDtsComments } from "../dts/preprocess";
 import { nativeDtcInputs } from "./nativeDtcInputs";
 import { DtsPreprocessingError, dtsPreprocessingInputDigest, pinnedDtsPreprocessor, prepareDtsSources, type DtsPreprocessingReceipt, type PreparedDtsSources } from "../dts/cppSources";
@@ -74,7 +75,7 @@ export type DtsToolchainConfigSet = {
   preparedSources?: PreparedDtsSources;
   /** Explicit receipt from an immutable revision, including null for a native-only revision. */
   frozenPreprocessing?: DtsPreprocessingReceipt | null;
-  platformPackageMounts?: readonly string[];
+  platformPackageMounts?: PlatformIncludeMounts;
   defines?: Readonly<Record<string, string>>;
   entryFile: string;
   includeSearchPaths?: string[];
@@ -644,7 +645,7 @@ export function withEphemeralOverlayFragmentWrap(configSet: DtsToolchainConfigSe
  * Restricted subprocess: isolated tmpdir, minimal env, hard timeout, no network assumptions.
  */
 type DtsCompilationResult = DtsToolchainResult & { effectiveDtb?: Buffer };
-export type PlatformDtsCompilation = DtsToolchainConfigSet & { platformPackageMounts: readonly string[] };
+export type PlatformDtsCompilation = DtsToolchainConfigSet & { platformPackageMounts: PlatformIncludeMounts };
 
 export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}): DtsToolchainRunner & {
   compileEffectiveDtb(configSet: PlatformDtsCompilation, timeoutMs?: number): Promise<DtsCompilationResult>;

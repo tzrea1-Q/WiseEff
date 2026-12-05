@@ -2,6 +2,17 @@ import type { SharedDtsiDraftInput } from "@wiseeff/dto-schemas";
 
 type Member = NonNullable<SharedDtsiDraftInput["members"]>[number];
 
+/** webkitRelativePath includes the directory selected in the picker, outside the resource. */
+export function selectedMemberPath(file: Pick<File, "name" | "webkitRelativePath">, directoryName?: string) {
+  const path = file.webkitRelativePath || file.name;
+  const parts = path.split("/");
+  if (parts.some(part => !part || part === "." || part === "..") || /[:\\\u0000-\u001f\u007f]/u.test(path)) return null;
+  if (directoryName === undefined) return path;
+  if (!file.webkitRelativePath) return !directoryName && parts.length === 1 ? file.name : null;
+  if (parts.length < 2 || parts[0] !== directoryName || parts.at(-1) !== file.name) return null;
+  return parts.slice(1).join("/");
+}
+
 export const sourceMembers = (input: SharedDtsiDraftInput): Member[] => input.members ?? [{ sourceName: input.sourceName, content: input.content }];
 export const withContent = (input: SharedDtsiDraftInput, index: number, content: string): SharedDtsiDraftInput => ({ ...input, content,
   ...(input.members ? { members: input.members.map((member, at) => at === index ? { ...member, content } : member) } : {}) });

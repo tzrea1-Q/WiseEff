@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { resolveIncludeTarget } from "./includeTarget";
+import { resolveIncludeTarget, type PlatformIncludeMounts } from "./includeTarget";
 export { resolveIncludeTarget } from "./includeTarget";
 
 import { DtsParseError, parseDts } from "./parser";
@@ -28,7 +28,7 @@ export type DtsConfigSetInput = {
   entryFile: string;
   includeSearchPaths: string[];
   /** Platform library locations in increasing override priority. Absent on legacy configurations. */
-  platformPackageMounts?: readonly string[];
+  platformPackageMounts?: PlatformIncludeMounts;
   defines?: Readonly<Record<string, string>>;
   overlayOrder: string[];
   files: ReadonlyMap<string, DtsConfigSetFile>;
@@ -228,7 +228,7 @@ function expandFile(
   builder: Builder,
   requireExactOrigins = false,
   reportLexError?: (fileName: string, offset: number, message: string) => void,
-  platformPackageMounts?: readonly string[],
+  platformPackageMounts?: PlatformIncludeMounts,
 ): void {
   if (requireExactOrigins && stack.length >= 64) throw new SourceProofLimit();
   if (stack.includes(fileName)) {

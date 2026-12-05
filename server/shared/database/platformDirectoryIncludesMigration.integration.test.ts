@@ -5,11 +5,13 @@ import { createPostgresDatabase } from "./client";
 import { applyMigrations, migrationsDir, withTempDatabase } from "../../testing/tempDatabase";
 import { isTestDatabaseAvailable } from "../../testing/testDatabase";
 
-const migration = "0382_dts_platform_directory_includes.sql";
 const available = await isTestDatabaseAvailable();
 
 describe.skipIf(!available)("platform directory include policy upgrade", () => {
-  it("preserves bound versions, enables unbound and new versions, and retains immutable sources", async () => {
+  it.each([
+    { migration: "0382_dts_platform_directory_includes.sql", column: "use_package_directories" },
+    { migration: "0384_dts_platform_mixed_directories.sql", column: "use_mixed_package_directories" },
+  ])("$migration preserves bound versions, enables unbound and new versions, and retains immutable sources", async ({ migration, column }) => {
     await withTempDatabase({ prefix: "platform_dir_upgrade", migrate: false }, async ({ db, connectionString }) => {
       await applyMigrations(db, migrationsDir, { before: migration });
       await db.query(`insert into organizations (id,name) values ('active','Active'),('paused','Paused');
@@ -48,18 +50,18 @@ describe.skipIf(!available)("platform directory include policy upgrade", () => {
         await applying?.catch(() => undefined);
         await connections.close();
       }
-      expect((await db.query(`select to_jsonb(v) - 'use_package_directories' as source
-        from dts_platform_versions v order by id`)).rows).toEqual(original.rows);
+      expect((await db.query(`select to_jsonb(v) - $1::text as source
+        from dts_platform_versions v order by id`, [column])).rows).toEqual(original.rows);
       await insertPlatform("new", "active");
-      const policies = () => db.query("select id,use_package_directories from dts_platform_versions order by id");
+      const policies = () => db.query(`select id,${column} as enabled from dts_platform_versions order by id`);
       const expected = [
-        { id: "being-bound", use_package_directories: false },
-        { id: "bound", use_package_directories: false },
-        { id: "never-bound", use_package_directories: true },
-        { id: "new", use_package_directories: true },
+        { id: "being-bound", enabled: false },
+        { id: "bound", enabled: false },
+        { id: "never-bound", enabled: true },
+        { id: "new", enabled: true },
       ];
       expect((await policies()).rows).toEqual(expected);
-      await expect(db.query("update dts_platform_versions set use_package_directories=false where id='new'"))
+      await expect(db.query(`update dts_platform_versions set ${column}=false where id='new'`))
         .rejects.toMatchObject({ code: "55000" });
       await expect(db.query("update dts_platform_versions set config_source='changed' where id='new'"))
         .rejects.toMatchObject({ code: "55000" });
