@@ -19,7 +19,7 @@ export type InitialSourceTarget = { fileId: string; versionId: string; fileName:
 export function WorkbenchInitialSourceDialog({ target, client, projectId, configSetId, repository, onDismiss, onSaved, onManagePins, covered, onDirtyChange, onStale }: {
   target: InitialSourceTarget; client: ReturnType<typeof createInitialConfigurationClient>;
   projectId: string; configSetId: string; repository: ParameterFileRepository;
-  onDismiss: () => void; onSaved: (plugin: boolean) => void; onStale: () => void; onManagePins: () => void; covered: boolean; onDirtyChange: (dirty: boolean) => void;
+  onDismiss: () => void; onSaved: (plugin: boolean) => void; onStale: () => void; onManagePins?: () => void; covered: boolean; onDirtyChange: (dirty: boolean) => void;
 }) {
   const editor = useRef<WorkbenchDtsEditorHandle>(null);
   const [source, setSource] = useState<string | null>(null);
@@ -76,7 +76,8 @@ export function WorkbenchInitialSourceDialog({ target, client, projectId, config
           </Suspense></div>
           <label>修改原因<Textarea aria-label="修改原因" value={reason} maxLength={2000} rows={2} disabled={saving} onChange={event => setReason(event.target.value)} /></label>
         </>}
-        <footer className="workbench-source-save-dialog__actions"><Button variant="outline" disabled={saving} onClick={onManagePins}>共享 DTSI 依赖</Button>
+        <footer className="workbench-source-save-dialog__actions">
+          {onManagePins && source !== null && !isPluginOverlay(source) && <Button variant="outline" disabled={saving} onClick={onManagePins}>共享 DTSI 依赖</Button>}
           <Button variant="outline" disabled={saving} onClick={close}>关闭</Button>
           <Button disabled={saving || !dirty || !reason.trim()} onClick={() => void save()}>{saving ? "正在保存…" : "保存源码版本"}</Button></footer>
       </>}

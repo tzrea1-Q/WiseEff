@@ -16,7 +16,7 @@ export function useInitialConfigurationDialogs({ api, sharedClient, organization
 }) {
   const client = useMemo(() => createInitialConfigurationClient(api), [api]);
   const scope = useMemo(() => ({ api, organizationId, projectId, configSetId, userId, canManage }), [api, organizationId, projectId, configSetId, userId, canManage]);
-  const [source, setSource] = useState<{ scope: typeof scope; target: InitialSourceTarget } | null>(null);
+  const [source, setSource] = useState<{ scope: typeof scope; target: InitialSourceTarget; fromRootPreview: boolean } | null>(null);
   const [pins, setPins] = useState<{ scope: typeof scope; seed?: PinSelection } | null>(null);
   const [sourceDirty, setSourceDirty] = useState(false);
   const consumedLink = useRef("");
@@ -26,28 +26,33 @@ export function useInitialConfigurationDialogs({ api, sharedClient, organization
   const resourceId = params.get("initialSharedResource"), versionId = params.get("initialSharedVersion");
   const matchingLink = params.get("configSet") === configSetId && params.get("initialSharedTarget") === configSetId && params.get("organization") === organizationId && Boolean(resourceId && versionId);
   useEffect(() => {
-    if (!matchingLink) { consumedLink.current = ""; return; }
-    const link = JSON.stringify([organizationId, userId, projectId, configSetId, resourceId, versionId]);
-    if (!canStart || consumedLink.current === link || !resourceId || !versionId) return;
-    consumedLink.current = link;
-    setPins({ scope, seed: { resourceId, versionId } });
-  }, [scope, organizationId, userId, projectId, configSetId, resourceId, versionId, matchingLink, canStart]);
+    if (!matchingLink) consumedLink.current = "";
+  }, [matchingLink]);
 
-  const openSource = (member: DtsConfigSetMemberFile, loadedText?: string) => {
+  const openSource = (member: DtsConfigSetMemberFile, options?: { loadedText?: string; fromRootPreview?: boolean }) => {
     if (!canStart || member.configSetId !== configSetId || !member.currentVersionId || member.sharedReference || member.format !== "dts") return;
     setSourceDirty(false);
-    setSource({ scope, target: { fileId: member.fileId, versionId: member.currentVersionId, fileName: member.fileName, loadedText } });
+    setSource({ scope, target: { fileId: member.fileId, versionId: member.currentVersionId, fileName: member.fileName, loadedText: options?.loadedText },
+      fromRootPreview: options?.fromRootPreview === true });
   };
-  const openPins = () => setPins({ scope });
+  const openPins = () => {
+    if (!canStart) return;
+    const link = JSON.stringify([organizationId, userId, projectId, configSetId, resourceId, versionId]);
+    if (matchingLink && resourceId && versionId && consumedLink.current !== link) {
+      consumedLink.current = link;
+      setPins({ scope, seed: { resourceId, versionId } });
+    } else setPins({ scope });
+  };
   const sourceOpen = source?.scope === scope && active;
-  const pinsOpen = pins?.scope === scope && active;
+  const pinsOpen = pins?.scope === scope && canStart;
   const dialogs = configSetId && sharedClient ? <>
     {sourceOpen ? <WorkbenchInitialSourceDialog target={source.target} client={client} projectId={projectId} configSetId={configSetId}
-      covered={pinsOpen} onDirtyChange={setSourceDirty} repository={repository} onManagePins={openPins} onDismiss={() => setSource(null)}
+      covered={pinsOpen} onDirtyChange={setSourceDirty} repository={repository}
+      onManagePins={source.fromRootPreview ? openPins : undefined} onDismiss={() => setSource(null)}
       onStale={refreshWorkspace} onSaved={plugin => { setSource(null); refreshWorkspace(); onSourceSaved(plugin); }} /> : null}
     {pinsOpen ? <WorkbenchInitialPinsDialog projectId={projectId} configSetId={configSetId} configName={configName === "default" ? "默认配置" : configName ?? ""}
       client={client} sharedClient={sharedClient} seed={pins.seed} backgroundSourceDirty={sourceOpen && sourceDirty}
       onDismiss={() => setPins(null)} onSaved={() => { setPins(null); onPinsSaved(); }} /> : null}
   </> : null;
-  return { canStart, openSource, openPins, pinsOpen, dialogs, client };
+  return { canStart, openSource, openPins, pinsOpen, dialogs };
 }

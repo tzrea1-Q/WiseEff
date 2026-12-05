@@ -87920,6 +87920,29 @@
                   },
                   "overlayFileVersionId": {
                     "type": "string"
+                  },
+                  "replacedInitialPins": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "resourceId": {
+                          "type": "string"
+                        },
+                        "versionId": {
+                          "type": "string"
+                        },
+                        "mountPath": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "resourceId",
+                        "versionId",
+                        "mountPath"
+                      ],
+                      "additionalProperties": false
+                    }
                   }
                 },
                 "required": [

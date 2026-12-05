@@ -794,6 +794,12 @@ export function ProjectConfigurationWorkbench({
   const [switchSharedMember,setSwitchSharedMember]=useState<DtsConfigSetMemberFile|null>(null);
   const [conversionSource,setConversionSource]=useState<{configRevisionId:string;fileId:string;fileVersionId:string;sourceName:string}|undefined>();
   const resolvedOrganizationId = organizationId ?? selectedConfigSet?.organizationId ?? null;
+  const selectedSourceLoaded = Boolean(selectedMember && sourceIdentity?.projectId === project.id && sourceIdentity.fileId === selectedMember.fileId
+    && sourceIdentity.versionId === selectedMember.currentVersionId && !sourceLoading && !sourceError);
+  const productOverlaySelected = selectedSourceLoaded && selectedMember?.format === "dts" && !selectedMember.sharedReference
+    && !selectedMember.platformVersionId && selectedMembers.some(member => member.fileId === selectedMember.fileId)
+    && isPluginOverlay(source ?? "");
+  const pluginWaiting = hasNoListedRevisions && productOverlaySelected;
   const initialConfiguration = useInitialConfigurationDialogs({
     api: apiClient, sharedClient: sharedDtsiClient, organizationId: resolvedOrganizationId, userId: currentUserId, projectId: project.id,
     configSetId: selectedConfigSet?.id, configName: selectedConfigSet?.name,
@@ -811,10 +817,10 @@ export function ProjectConfigurationWorkbench({
   const platformFiles = selectedMembers.filter(member => member.format === "dts" && member.currentVersionId && !member.sharedReference &&
     !member.platformVersionId && /\.dts(?:i|o)?$/iu.test(member.fileName) && (!platformVersionId || member.fileName === latestRevision.overlayOrder?.[0]));
   const canManagePlatform = Boolean(apiMode && apiClient && canAdmin && canEdit && sharedDtsiClient && selectedConfigSet &&
-    resolvedOrganizationId === selectedConfigSet.organizationId && !revisionsLoading && !revisionGate.error && (hasNoListedRevisions || platformVersionId));
+    resolvedOrganizationId === selectedConfigSet.organizationId && !revisionsLoading && !revisionGate.error
+    && (hasNoListedRevisions || platformVersionId || (latestRevision?.status === "resolved" && productOverlaySelected)));
   const openPlatform = (fileId?:string) => { if (canManagePlatform) setPlatformDialog({scope:platformScope,fileId}); };
-  const pluginWaiting = hasNoListedRevisions && Boolean(selectedMember && !selectedMember.sharedReference && selectedMember.fileId === sourceIdentity?.fileId &&
-    selectedMember.currentVersionId === sourceIdentity?.versionId && source && isPluginOverlay(source));
+  const memberTargetMode = platformVersionId ? "platform" : revisionsLoading || revisionGate.error || hasNoListedRevisions ? "initial" : "standalone";
   const intentClient=useMemo(()=>apiClient&&resolvedOrganizationId&&apiMode?createMemberAdditionIntentClient(apiClient,resolvedOrganizationId):null,[apiClient,resolvedOrganizationId,apiMode]);
   const [intentRefresh,setIntentRefresh]=useState(0);
   const [pendingIntentFocus,setPendingIntentFocus]=useState<{projectId:string;configSetId:string}|undefined>();
@@ -826,7 +832,7 @@ export function ProjectConfigurationWorkbench({
   const openMemberAddition=()=>{setMemberAdditionScope(switchTaskKey);setMemberAdditionOpen(true);};
   type SwitchTask={scope:string;operation?:"remove";reference:{resourceId:string;versionId:string;version:number};draft:{versionId:string;reason:string}};
   const [switchTask,setSwitchTask]=useState<SwitchTask|null>(null);
-  const activeSwitchTask=switchTask?.scope===switchTaskKey?switchTask:null;
+  const activeSwitchTask=memberTargetMode==="standalone" && switchTask?.scope===switchTaskKey?switchTask:null;
   useEffect(()=>{
     currentIntent.current=null;setPendingIntentFocus(undefined);setMemberAdditionOpen(false);setConversionSource(undefined);setSwitchSharedMember(null);
     try {
@@ -2089,7 +2095,6 @@ export function ProjectConfigurationWorkbench({
         syncBlocked={pendingAction !== null || sourceWorkflowLoading || Boolean(sourceWorkflowError) || !sourceWorkflow}
         pendingAction={pendingAction}
         onOpenActivity={openActivityInspector}
-        onManageInitialPins={initialConfiguration.canStart ? initialConfiguration.openPins : undefined}
         onPlatformBaseline={canManagePlatform ? () => openPlatform(selectedMember?.fileId) : undefined} platformBound={Boolean(platformVersionId)}
         onExportConfigSet={() => void runAction("export-config-set", exportSelectedConfigSet)}
         onImportPackage={apiMode && !filesLoading && !filesError && !configSetsLoading && !configSetsError && !projectFiles.length ? () => setPackageImportOpen(true) : undefined}
@@ -2202,9 +2207,7 @@ export function ProjectConfigurationWorkbench({
               scope={{ userId: currentUserId, organizationId: resolvedOrganizationId, projectId: project.id, configSetId: selectedConfigSet.id, fileId: selectedMember.fileId }}
               session={sourceEditSession} editorSessions={sourceEditorSessions} flushRef={sourceFlushRef} fileName={selectedMember.fileName} baseVersionId={selectedMember.currentVersionId}
               configRevisionId={sourceRevisionId} revisionNotice={pluginWaiting ? "产品 overlay 源码版本已保存，待关联平台基线。" : revisionNotice}
-              onEditInitialSource={initialConfiguration.canStart && /\.dts(?:i|o)?$/i.test(selectedMember.fileName) ? () => initialConfiguration.openSource(selectedMember, source) : undefined}
-              onManageInitialPins={initialConfiguration.canStart ? initialConfiguration.openPins : undefined}
-              onPlatformBaseline={canManagePlatform && platformFiles.some(member=>member.fileId===selectedMember.fileId) ? () => openPlatform(selectedMember.fileId) : undefined} platformBound={Boolean(platformVersionId)}
+              onEditInitialSource={initialConfiguration.canStart && /\.dts(?:i|o)?$/i.test(selectedMember.fileName) ? () => initialConfiguration.openSource(selectedMember, { loadedText: source }) : undefined}
               onRetryRevisions={!revisionsLoading && revisionGate.error ? loadRevisions : undefined}
               onInitializeRoot={hasNoListedRevisions && !pluginWaiting && apiMode && canEdit && canAdmin && /\.dtsi?$/i.test(selectedMember.fileName)
                 ? () => setSetRootTarget({ member: selectedMember, initialize: true }) : undefined}
@@ -2285,6 +2288,7 @@ export function ProjectConfigurationWorkbench({
         onClose={closeInspector}
         configSet={selectedConfigSet}
         members={selectedMembers}
+        pluginOverlayFileId={pluginWaiting ? selectedMember?.fileId : undefined}
         canAdmin={canAdmin}
         pendingAction={pendingAction}
         loading={sourceWorkflowSetLoading}
@@ -2359,8 +2363,10 @@ export function ProjectConfigurationWorkbench({
           }
           showToast("已保存更正。");
         }} /> : null}
-      {memberAdditionOpen && memberAdditionScope===switchTaskKey && canAdmin && selectedConfigSet ? <WorkbenchMemberAdditionDialog key={switchTaskKey} projectId={project.id} configSets={configSets}
+      {memberAdditionOpen && memberAdditionScope===switchTaskKey && canAdmin && selectedConfigSet
+        && (memberTargetMode === "standalone" || (!switchSharedMember && !conversionSource && !switchTask)) ? <WorkbenchMemberAdditionDialog key={switchTaskKey} projectId={project.id} configSets={configSets}
         client={additionClient} sharedClient={sharedDtsiClient}
+        initialTargetMode={memberTargetMode} topologyRepository={topologyRepository}
         canContinueOperation={()=>currentMemberAdditionScope.current===switchTaskKey}
         switchReference={activeSwitchTask?.operation==="remove"?undefined:activeSwitchTask?.reference??switchSharedMember?.sharedReference}
         removeReference={activeSwitchTask?.operation==="remove"?activeSwitchTask.reference:undefined}
@@ -2464,20 +2470,19 @@ export function ProjectConfigurationWorkbench({
 
       {initialConfiguration.dialogs}
       {platformDialog?.scope === platformScope && canManagePlatform && selectedConfigSet && sharedDtsiClient ? <WorkbenchPlatformBaselineDialog
-        key={platformScope} projectId={project.id} configSetId={selectedConfigSet.id} configName={selectedConfigSet.name === "default" ? "默认配置" : selectedConfigSet.name} files={platformFiles}
+        key={platformScope + (platformVersionId ?? "")} projectId={project.id} configSetId={selectedConfigSet.id} files={platformFiles}
         selectedFileId={platformFiles.find(member=>member.fileId===platformDialog.fileId)?.fileId}
-        currentVersionId={platformVersionId} registry={platformRegistry} shared={sharedDtsiClient} addition={additionClient} initial={initialConfiguration.client}
+        currentVersionId={platformVersionId} registry={platformRegistry} shared={sharedDtsiClient} addition={additionClient}
         onDismiss={()=>setPlatformDialog(null)}
-        canEditPins={initialConfiguration.canStart}
         onApplied={()=>{setPlatformDialog(null);workspaceLoadSession.retryMembers();workspaceLoadSession.retryFiles();workspaceLoadSession.retrySource();
           workspaceLoadSession.retryStructure();setSourceWorkflowReloadToken(value=>value+1);setVersionsReloadToken(value=>value+1);loadRevisions();}} /> : null}
-      {setRootTarget && selectedConfigSet && setRootTarget.member.configSetId === selectedConfigSet.id ? <WorkbenchSetRootDialog projectId={project.id} configSetId={selectedConfigSet.id}
+      {setRootTarget && selectedConfigSet && !platformVersionId && setRootTarget.member.configSetId === selectedConfigSet.id ? <WorkbenchSetRootDialog projectId={project.id} configSetId={selectedConfigSet.id}
         initialize={setRootTarget.initialize}
         editingPins={initialConfiguration.pinsOpen}
         onPlatformBaseline={canManagePlatform && platformFiles.some(member=>member.fileId===setRootTarget.member.fileId)
           ? ()=>{openPlatform(setRootTarget.member.fileId);setSetRootTarget(null);} : undefined}
         onEditInitialSource={setRootTarget.initialize && initialConfiguration.canStart && setRootTarget.member.currentVersionId && !setRootTarget.member.sharedReference && /\.dtsi?$/i.test(setRootTarget.member.fileName)
-          ? () => { initialConfiguration.openSource(setRootTarget.member); setSetRootTarget(null); } : undefined}
+          ? () => { initialConfiguration.openSource(setRootTarget.member, { fromRootPreview: true }); setSetRootTarget(null); } : undefined}
         onManageInitialPins={setRootTarget.initialize && initialConfiguration.canStart ? initialConfiguration.openPins : undefined}
         client={additionClient}
         fileId={setRootTarget.member.fileId} fileName={setRootTarget.member.fileName} onDismiss={() => setSetRootTarget(null)}

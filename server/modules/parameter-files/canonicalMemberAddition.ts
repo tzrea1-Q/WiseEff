@@ -169,8 +169,6 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
   const platform = versionId ? await getDtsPlatformVersion(tx, auth, versionId) : null;
   if (platform && !selectingPlatform && (input.setAsRoot || input.sharedReference || input.removeSharedReference))
     conflict("请通过平台版本变更调整底树或共享包。");
-  if (selectingPlatform && !previous && set.pins.length && !sameSourceRevision(set.pins,platform!.pins))
-    conflict("已暂存的共享版本与平台不一致，请先核对暂存引用。");
   if (input.initializeRoot && previous) conflict("当前配置已建立修订，请刷新后核对根文件。");
   if (!previous) {
     if (!selectingPlatform && (!input.setAsRoot || !input.fileId || input.role !== "base" || input.candidateId || input.json
@@ -375,7 +373,8 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
     const configFileVersionId = samePlatform ? currentRoot!.fileVersionId
       : `platform_version_${sourceRevisionDigest([input.configSetId, platform.id, revision.id])}`;
     platformBaseline = { versionId:platform.id, name:platform.name, version:platform.version, previousVersionId:previous?.platform_version_id ?? null,
-      configFileId, configFileVersionId, overlayFileId:target.fileId, overlayFileVersionId:target.fileVersionId };
+      configFileId, configFileVersionId, overlayFileId:target.fileId, overlayFileVersionId:target.fileVersionId,
+      ...(!previous && set.pins.length > 0 && !sameSourceRevision(set.pins, platform.pins) ? { replacedInitialPins: set.pins } : {}) };
     afterMembers = afterMembers.filter(member => member.fileId !== configFileId).map(member => {
       if (member.fileId === target.fileId) return { ...member, role:"overlay" };
       return member.format === "dts" && (member.role === "base" || member.role === "overlay") ? { ...member, role:"include" } : member;
@@ -842,6 +841,10 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
         before:beforeContents.get(members.find(member=>member.sourceName===sourceName)?.fileId??"")??null,
         after:contents.get(afterMembers.find(member=>member.sourceName===sourceName)?.fileId??"")??null,
         projectOwned:!oldNames.has(sourceName)&&!nextNames.has(sourceName)})),effective,build:{mode:"release",passed:true,includeSearchPaths,defines}};
+  }
+  if (platformBaseline?.replacedInitialPins) {
+    diagnostics.push({ severity: "warning", code: "platform-replaces-initial-pins",
+      message: `确认关联后，项目暂存的 ${platformBaseline.replacedInitialPins.length} 项共享包依赖将替换为所选平台版本的依赖清单。` });
   }
   const preview: MemberAdditionPreview = { proofToken: proof.proofDigest, configSetId: input.configSetId, fileName: pathCorrection?.to ?? target.sourceName, format: target.format,
     ...(pathCorrection ? { pathCorrection } : {}),

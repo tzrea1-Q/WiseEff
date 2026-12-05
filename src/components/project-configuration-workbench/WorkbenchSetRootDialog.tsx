@@ -20,11 +20,13 @@ export function WorkbenchSetRootDialog({ projectId, configSetId, fileId, fileNam
   const [preview, setPreview] = useState<MemberAdditionPreview | null>(null);
   const [reason, setReason] = useState(""), [error, setError] = useState("");
   const [diagnostics, setDiagnostics] = useState<string[]>([]);
+  const [platformRequired, setPlatformRequired] = useState(false);
   const [loading, setLoading] = useState(true), [busy, setBusy] = useState(false), [refresh, setRefresh] = useState(0);
   const cancel = useRef<HTMLButtonElement>(null);
   const mutation = useRef<{ proofToken: string; reason: string; clientMutationId: string } | null>(null);
   function showError(cause: unknown) {
     setError(presentError(cause, "无法切换根文件，当前配置已保留。"));
+    setPlatformRequired(cause instanceof WiseEffApiError && cause.details.reason === "platform-baseline-required");
     const items = cause instanceof WiseEffApiError ? cause.details.diagnostics : null;
     setDiagnostics(Array.isArray(items) ? items.flatMap((item: unknown) =>
       item && typeof item === "object" && "message" in item && typeof item.message === "string" ? [item.message] : []) : []);
@@ -32,7 +34,7 @@ export function WorkbenchSetRootDialog({ projectId, configSetId, fileId, fileNam
   useEffect(() => {
     if (editingPins) return;
     let active = true;
-    setLoading(true); setPreview(null); setError(""); setDiagnostics([]); mutation.current = null;
+    setLoading(true); setPreview(null); setError(""); setDiagnostics([]); setPlatformRequired(false); mutation.current = null;
     void client.preview(projectId, configSetId, body).then((value) => { if (active) setPreview(value); })
       .catch((cause) => { if (active) showError(cause); }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
@@ -75,12 +77,12 @@ export function WorkbenchSetRootDialog({ projectId, configSetId, fileId, fileNam
         {error ? <div role="alert"><p>{error}</p>{!mutation.current ? <Button variant="outline" disabled={busy || loading} onClick={() => setRefresh((value) => value + 1)}>重新预览</Button> : null}</div> : null}
         {initialize && !busy && !loading && !mutation.current ? <div className="workbench-source-save-dialog__actions">
           {error && !preview && onEditInitialSource ? <Button variant="outline" onClick={onEditInitialSource}>编辑初始化源码</Button> : null}
-          {onManageInitialPins ? <Button variant="outline" onClick={() => {
+          {onManageInitialPins && !platformRequired ? <Button variant="outline" onClick={() => {
             setPreview(null); setLoading(true); onManageInitialPins();
           }}>共享 DTSI 依赖</Button> : null}
         </div> : null}
         {diagnostics.length ? <ul className="workbench-root-diagnostics" aria-label="来源校验诊断">{diagnostics.map((message, index) => <li key={index}>{message}</li>)}</ul> : null}
-        {onPlatformBaseline && <Button variant="outline" disabled={busy || Boolean(mutation.current)} onClick={onPlatformBaseline}>选择平台基线</Button>}
+        {platformRequired && onPlatformBaseline && <Button variant="outline" disabled={busy || Boolean(mutation.current)} onClick={onPlatformBaseline}>关联平台基线</Button>}
       </div>
       <footer className="review-dialog__footer"><Button ref={cancel} variant="outline" disabled={busy} onClick={onDismiss}>取消</Button>
         <Button disabled={busy || loading || !preview || !reason.trim()} onClick={() => void apply()}>{busy ? "正在提交…" : mutation.current ? "重试同一操作" : initialize ? "确认建立首条修订" : "确认设为根文件"}</Button></footer>
