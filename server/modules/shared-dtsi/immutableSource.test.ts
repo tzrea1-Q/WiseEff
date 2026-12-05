@@ -37,8 +37,8 @@ async function fixture(extraMembers: {id: string; sourceName: string; content: s
   return {auth,resourceId,source,before,after,rows,db};
 }
 
-it("publishes a shared member atop a pinned 128-member resource", async () => {
-  const extras = Array.from({ length: 127 }, (_, i) => ({
+it("publishes a shared member atop a pinned 1024-member resource", async () => {
+  const extras = Array.from({ length: 1023 }, (_, i) => ({
     id: `11111111-1111-4111-8111-${String(i).padStart(12, "0")}`,
     sourceName: `member-${i}.dtsi`,
     content: `/ { unit-${i} {}; };`,

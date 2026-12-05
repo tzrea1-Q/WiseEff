@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { dtsByteSizeProblem, dtsFileCountProblem } from "../../../src/domain/dts/sourceCapacity";
 import type { Database } from "../../shared/database/client";
 import { ApiError } from "../../shared/http/errors";
 import type { AuthContext } from "../auth/types";
@@ -130,15 +131,20 @@ export async function createSharedDtsiDraft(db: Database, auth: AuthContext, inp
 }
 export function inputMembers(input: SharedDtsiDraftInput, options: { allowHeaderOnly?: boolean } = {}) {
   const members = input.members ?? [{sourceName:input.sourceName,content:input.content,id:undefined}];
+  if (members.length > sharedDtsiImportLimits.maxFiles)
+    throw new ApiError("VALIDATION_FAILED", dtsFileCountProblem("共享 DTSI 包的源码", members.length, sharedDtsiImportLimits.maxFiles));
   const paths = new Set<string>(), ids = new Set<string>();
   let bytes = 0;
   for (const member of members) {
     const path = member.sourceName.normalize("NFC");
     if (paths.has(path) || member.id && ids.has(member.id)) throw new ApiError("VALIDATION_FAILED", `${member.sourceName}：文件路径或成员身份重复。`);
     paths.add(path); if (member.id) ids.add(member.id);
-    bytes += Buffer.byteLength(member.content);
+    const size = Buffer.byteLength(member.content);
+    if (size > sharedDtsiImportLimits.maxFileBytes)
+      throw new ApiError("VALIDATION_FAILED", dtsByteSizeProblem(member.sourceName, size, sharedDtsiImportLimits.maxFileBytes));
+    bytes += size;
   }
-  if (bytes > sharedDtsiImportLimits.maxTotalBytes) throw new ApiError("VALIDATION_FAILED", "资源源码总量不能超过 16 MiB。");
+  if (bytes > sharedDtsiImportLimits.maxTotalBytes) throw new ApiError("VALIDATION_FAILED", dtsByteSizeProblem("共享 DTSI 包的原始源码", bytes, sharedDtsiImportLimits.maxTotalBytes));
   if (!options.allowHeaderOnly && !members.some(member=>/\.dtsi?$/u.test(member.sourceName))) throw new ApiError("VALIDATION_FAILED", "资源至少需要一个 .dts 或 .dtsi 源码成员；头文件单独保存为依赖。");
   return members;
 }

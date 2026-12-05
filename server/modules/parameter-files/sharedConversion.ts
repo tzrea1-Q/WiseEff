@@ -12,10 +12,10 @@ import { assertProjectSourceWritable } from "./repository";
 import { sameSourceRevision } from "./sourceRevisionService";
 import { loadExactSourceRevisionForProof } from "./sourceVersion";
 import { dtsBuildInputsSchema,dtsDefinesSchema } from "../contracts/dtoSchemas/dtsPreprocessing";
-import { sharedDtsiDependencySchema } from "../contracts/dtoSchemas/sharedDtsi";
+import { sharedDtsiDependencySchema, sharedDtsiImportLimits } from "../contracts/dtoSchemas/sharedDtsi";
 
 const originSchema=z.object({organizationId:z.string().min(1),projectId:z.string().min(1),configSetId:z.string().min(1),configRevisionId:z.string().min(1),fileId:z.string().min(1),fileVersionId:z.string().min(1),
-  members:z.array(z.object({fileId:z.string().min(1),fileVersionId:z.string().min(1),sourceName:z.string().min(1),checksum:z.string().regex(/^(sha256:)?[a-f0-9]{64}$/u)})).min(1).max(128),
+  members:z.array(z.object({fileId:z.string().min(1),fileVersionId:z.string().min(1),sourceName:z.string().min(1),checksum:z.string().regex(/^(sha256:)?[a-f0-9]{64}$/u)})).min(1).max(sharedDtsiImportLimits.maxFiles),
   dependencies:z.array(sharedDtsiDependencySchema).max(32),buildInputs:dtsBuildInputsSchema,
   effectiveBuildInputs:z.object({includeSearchPaths:z.array(z.string()).max(128),defines:dtsDefinesSchema}),evidence:z.object({digest:z.string().regex(/^sha256:[a-f0-9]{64}$/u)})});
 

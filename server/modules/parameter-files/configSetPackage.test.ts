@@ -10,6 +10,18 @@ import { readConfigSetPackage } from "./configSetPackage";
 import { configSetPackageManifestName } from "../contracts/dtoSchemas/configSetPackage";
 
 describe("complete source package public import boundary", () => {
+  it("accepts 4096 original sources and reports the count for the 4097th", async () => {
+    const zip = new JSZip();
+    for (let i = 0; i < 4096; i++) zip.file(`part-${i}.dtsi`, "/ {};");
+    const archive = async () => ({name:"sources.zip", contentBase64:await zip.generateAsync({type:"base64"})});
+    const selected = await readConfigSetPackage(await archive());
+    expect(selected.manifest.members).toHaveLength(4096);
+    zip.file(configSetPackageManifestName, JSON.stringify({sourcePackage:selected.manifest}));
+    expect((await readConfigSetPackage(await archive())).contents.size).toBe(4096);
+    zip.remove(configSetPackageManifestName);
+    zip.file("extra.dtsi", "/ {};");
+    await expect(readConfigSetPackage(await archive())).rejects.toThrow(/4097.*4096/u);
+  });
   it("preflights raw sources with the existing archive bounds and rejects invalid original paths and formats",async()=>{
     const zip=new JSZip();zip.file("src/board.dts",'\uFEFF/dts-v1/;\r\n/ {};\r\n',{createFolders:false});
     const input=async()=>({name:"raw.zip",contentBase64:await zip.generateAsync({type:"base64"})});
