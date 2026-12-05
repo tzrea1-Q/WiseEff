@@ -1,4 +1,9 @@
+import { useEffect, useRef, useState } from "react";
 import { SelectControl } from "@/components/common/SelectControl";
+import { Button } from "@/components/ui/button";
+import { presentError } from "@/infrastructure/http/presentError";
+import type { ProjectIncludeResolution } from "@wiseeff/dto-schemas";
+import { WorkbenchIncludeResolutions } from "./WorkbenchIncludeResolutions";
 import type { ConfigRevisionStatus } from "@/domain/parameter-topology/types";
 import {
   presentRevisionValidation,
@@ -27,14 +32,38 @@ export type WorkbenchRevisionGateProps = {
   onSelect: (revisionId: string) => void;
   onValidate: () => void;
   onRetry: () => void;
+  readIncludeSources?: (id: string) => Promise<ProjectIncludeResolution[] | null>;
+  organizationId?: string;
 };
+
+function RevisionIncludes({id, read, organizationId}: {id:string; read:NonNullable<WorkbenchRevisionGateProps["readIncludeSources"]>; organizationId?:string}) {
+  const [items,setItems] = useState<ProjectIncludeResolution[] | null>();
+  const [error,setError] = useState(""), [loading,setLoading] = useState(false);
+  const mounted = useRef(true), busy = useRef(false);
+  useEffect(() => {mounted.current = true; return () => {mounted.current = false;};}, []);
+  async function load() {
+    if (busy.current) return;
+    busy.current = true; setLoading(true); setError("");
+    try {
+      const result = await read(id);
+      if (mounted.current) setItems(result);
+    } catch (cause) {if (mounted.current) setError(presentError(cause, "无法读取该修订固定的引用来源。"));}
+    finally {busy.current = false; if (mounted.current) setLoading(false);}
+  }
+  if (items === null) return <p>此历史修订未记录逐条 include 的来源。</p>;
+  if (items) return <WorkbenchIncludeResolutions items={items} expanded organizationId={organizationId} />;
+  return <div>{error && <p role="alert">{error}</p>}
+    <Button size="sm" variant="outline" disabled={loading} onClick={() => void load()}>{loading ? "正在读取来源…" : "查看修订引用来源"}</Button>
+  </div>;
+}
 
 export function WorkbenchRevisionGate({
   snapshot,
   canAdmin,
   onSelect,
   onValidate,
-  onRetry
+  onRetry,
+  readIncludeSources, organizationId
 }: WorkbenchRevisionGateProps) {
   const presented = presentRevisionValidation(snapshot.lastRun);
   const selected = snapshot.revisions.find(revision => revision.id === snapshot.selectedRevisionId);
@@ -89,6 +118,7 @@ export function WorkbenchRevisionGate({
       ) : null}
 
       {selected?.platformVersionId && <p>固定平台版本：<code>{selected.platformVersionId}</code></p>}
+      {selected?.platformVersionId && readIncludeSources && <RevisionIncludes key={selected.id} id={selected.id} read={readIncludeSources} organizationId={organizationId} />}
       <div className="configuration-workbench__revision-gate-actions">
         <button
           className="button subtle"

@@ -1,8 +1,9 @@
 import { z } from "zod";
-import { configSetPackageLimits, dtsFileCountProblem } from "../../../../src/domain/dts/sourceCapacity";
-export { configSetPackageLimits };
 import { dtsBuildInputsSchema, dtsDefinesSchema, dtsPreprocessingReceiptSchema } from "./dtsPreprocessing";
 import { sharedDtsiDependencySchema, sharedDtsiManifestSchema } from "./sharedDtsi";
+import { projectIncludeResolutionSchema } from "./canonicalMemberAddition";
+import { configSetPackageLimits, dtsFileCountProblem } from "../../../../src/domain/dts/sourceCapacity";
+export { configSetPackageLimits };
 
 export const configSetPackageManifestName = "wiseeff-config-set-export-manifest.json";
 const path = z.string().min(1).max(240).refine(value => value === value.trim() && !/[:\\\u0000-\u001f\u007f]/u.test(value)
@@ -27,7 +28,17 @@ const configSetSourceFiles = z.object({
 export const configSetSourcePackageSchema = z.discriminatedUnion("schemaVersion", [
   configSetSourceFiles.extend({ schemaVersion: z.literal("wiseeff-config-set/v1"), platformVersionId: z.never().optional() }),
   configSetSourceFiles.extend({ schemaVersion: z.literal("wiseeff-config-set/v2"), platformVersionId: z.string().uuid(),
-    platformPins: z.array(sharedDtsiDependencySchema).max(32) })
+    platformPins: z.array(sharedDtsiDependencySchema).max(32) }),
+  configSetSourceFiles.extend({
+    schemaVersion: z.literal("wiseeff-config-set/v3"), platformVersionId: z.string().uuid(),
+    platformPins: z.array(sharedDtsiDependencySchema).max(32),
+    members: z.array(configSetSourceFiles.shape.members.element.extend({
+      archivePath: z.string().min(1).max(512), projectPath: path.optional(),
+    })).min(1).max(configSetPackageLimits.maxFiles),
+    requiredPrivatePaths: z.array(path).max(configSetPackageLimits.maxFiles),
+    projectProvidedPaths: z.array(path).max(configSetPackageLimits.maxFiles),
+    includeResolutions: z.array(projectIncludeResolutionSchema).optional(),
+  }),
 ]);
 export type ConfigSetSourcePackage = z.infer<typeof configSetSourcePackageSchema>;
 const importFields = {

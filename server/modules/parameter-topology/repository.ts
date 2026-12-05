@@ -109,6 +109,7 @@ export async function insertConfigRevision(
     includeSearchPaths?: string[];
     overlayOrder?: string[];
     platformVersionId?: string | null;
+    projectLayers?: import("../dts/includeTarget").ProjectSourceLayers | null;
     declaredBuildInputs?: import("../contracts/dtoSchemas/dtsPreprocessing").DtsBuildInputs;
     attribution?: TrustedInvocationDomainAttribution;
   },
@@ -119,8 +120,8 @@ export async function insertConfigRevision(
       id, organization_id, project_id, config_set_id, revision_number, status, created_by_user_id,
       initiator_type, initiator_system_kind, initiator_system_name,
       initiator_session_id, initiator_tool_call_id, initiator_approval_id,
-      entry_file, include_search_paths, overlay_order, declared_build_inputs, manifest_state, platform_version_id
-    ) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15::jsonb, $16::jsonb, $17::jsonb, 'complete', $18)
+      entry_file, include_search_paths, overlay_order, declared_build_inputs, manifest_state, platform_version_id, project_source_layers
+    ) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15::jsonb, $16::jsonb, $17::jsonb, 'complete', $18, $19::jsonb)
     returning *
     `,
     [
@@ -142,6 +143,7 @@ export async function insertConfigRevision(
       JSON.stringify(input.overlayOrder ?? []),
       JSON.stringify(input.declaredBuildInputs ?? { includeSearchPaths: input.includeSearchPaths ?? [], defines: {} }),
       input.platformVersionId ?? null,
+      input.projectLayers ? JSON.stringify(input.projectLayers) : null,
     ],
   );
   return toRevisionDto(result.rows[0]);

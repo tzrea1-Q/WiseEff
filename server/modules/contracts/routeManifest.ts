@@ -592,6 +592,13 @@ export const routeManifest = [
     stability: "mvp"
   },
   {
+    id: "parameterTopology.getRevisionIncludeSources",
+    method: "GET",
+    path: "/api/v2/projects/:projectId/config-sets/:configSetId/revisions/:revisionId/include-resolutions",
+    module: "parameters",
+    stability: "mvp"
+  },
+  {
     id: "parameterTopology.getTopology",
     method: "GET",
     path: "/api/v2/projects/:projectId/config-sets/:configSetId/revisions/:revisionId/topology",
@@ -1318,6 +1325,10 @@ export const routeManifest = [
   },
   { id: "parameterFiles.listConfigSets", method: "GET", path: "/api/v1/projects/:projectId/config-sets", module: "parameter-files", stability: "mvp" },
   { id: "parameterFiles.previewCanonicalMemberAddition", method: "POST", path: "/api/v1/projects/:projectId/config-sets/:configSetId/member-addition/preview", module: "parameter-files", stability: "mvp" },
+  { id: "parameterFiles.readProjectSourceDraft", method: "GET", path: "/api/v1/projects/:projectId/config-sets/:configSetId/project-sources", module: "parameter-files", stability: "mvp" },
+  { id: "parameterFiles.saveProjectSourceDraft", method: "PUT", path: "/api/v1/projects/:projectId/config-sets/:configSetId/project-sources", module: "parameter-files", stability: "mvp" },
+  { id: "parameterFiles.discardProjectSourceDraft", method: "DELETE", path: "/api/v1/projects/:projectId/config-sets/:configSetId/project-sources", module: "parameter-files", stability: "mvp" },
+  { id: "parameterFiles.previewProjectSourceArchive", method: "POST", path: "/api/v1/projects/:projectId/config-sets/:configSetId/project-sources/archive-preview", module: "parameter-files", stability: "mvp" },
   { id: "parameterFiles.getInitialConfigurationPins", method: "GET", path: "/api/v1/projects/:projectId/config-sets/:configSetId/initial-configuration/shared-pins", module: "parameter-files", stability: "mvp" },
   { id: "parameterFiles.replaceInitialConfigurationPins", method: "PUT", path: "/api/v1/projects/:projectId/config-sets/:configSetId/initial-configuration/shared-pins", module: "parameter-files", stability: "mvp" },
   { id: "parameterFiles.saveInitialConfigurationSource", method: "POST", path: "/api/v1/projects/:projectId/config-sets/:configSetId/initial-configuration/source", module: "parameter-files", stability: "mvp" },

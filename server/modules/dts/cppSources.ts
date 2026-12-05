@@ -5,7 +5,7 @@ import { hostname, tmpdir } from "node:os";
 import { dirname, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stripDtsComments } from "./preprocess";
-import { resolveIncludeTarget } from "./includeTarget";
+import { includeMountsForDigest, mountsForEntry, resolveIncludeTarget } from "./includeTarget";
 import { lexDts } from "./lexer";
 import type { DtsConfigSetInput, DtsIncludeResolution } from "./configSetResolver";
 import { DtsParseError, parseDts, parseDtsForDiagnostics } from "./parser";
@@ -94,7 +94,7 @@ type Segment = { start: number; end: number; sourceName: string; sourceStart: nu
 type IncludeEdge = { sourceName: string; target: string; line: number; column: number };
 export type PreparedDtsDocument = { text: string; document: DtsDocument; originalDocument: DtsDocument;
   originForSpan: (span: { start: number; end: number }) => { sourceName: string; start: number; end: number } | null };
-export type PreparedDtsSources = { receipt: DtsPreprocessingReceipt; documents: Map<string, PreparedDtsDocument>;
+export type PreparedDtsSources = { includeResolutions?: DtsIncludeResolution[]; receipt: DtsPreprocessingReceipt; documents: Map<string, PreparedDtsDocument>;
   originalDocuments: Map<string, DtsDocument>; sourceFiles: string[]; declaredSourceFiles: string[] };
 
 export function pinnedDtsPreprocessor() {
@@ -249,7 +249,8 @@ function checkedInputs(input: DtsConfigSetInput, report: ReportCppDiagnostic = t
       } else {
         const code = !result.ok && result.code === "path-escape" ? "path-escape" : "preprocess-input";
         const failure = new DtsPreprocessingError(code,
-          `${name}:${first + 1}：include 无法在冻结的平台输入中定位 ${target}。`, name, lineOffset(first));
+          `${name}:${first + 1}：${!result.ok && result.projectPath
+            ? `请在项目私有源码中补充 ${result.projectPath}。` : `include 无法在冻结的平台输入中定位 ${target}。`}`, name, lineOffset(first));
         if (code === "preprocess-input") failure.missingInclude = occurrence;
         deferred.set(JSON.stringify([name, first + 1]), failure);
         rewrite[first] = includesOnly
@@ -362,6 +363,16 @@ export function requiresConfigSetPreprocessing(input: DtsConfigSetInput) {
   const defines = input.defines ?? input.preprocessing?.defines;
   if (!input.platformPackageMounts) return requiresDtsPreprocessing(input.files, defines);
   if (defines && Object.keys(defines).length) return true;
+  return inputsByTranslationUnit(input).some(unit => hasReachableDirective(unit));
+}
+
+function inputsByTranslationUnit(input: DtsConfigSetInput): DtsConfigSetInput[] {
+  if (!input.platformPackageMounts || !("projectLayers" in input.platformPackageMounts)) return [input];
+  return [input.entryFile, ...input.overlayOrder].map(entry => ({ ...input, entryFile: entry, overlayOrder: [],
+    platformPackageMounts: mountsForEntry(input.platformPackageMounts, entry !== input.entryFile) }));
+}
+
+function hasReachableDirective(input: DtsConfigSetInput) {
   const pending = new Set([input.entryFile, ...input.overlayOrder]);
   for (const name of pending) {
     const file = input.files.get(name);
@@ -379,16 +390,16 @@ export function requiresConfigSetPreprocessing(input: DtsConfigSetInput) {
   return false;
 }
 
-export function inspectDtsCppIncludeArguments(input: DtsConfigSetInput) { return checkedInputs(input).includeGraph; }
+export function inspectDtsCppIncludeArguments(input: DtsConfigSetInput) { return inputsByTranslationUnit(input).flatMap(unit => checkedInputs(unit).includeGraph); }
 
 export function inspectDtsCppIncludes(input: DtsConfigSetInput, onDiagnostic?: ReportCppDiagnostic): IncludeEdge[] {
-  return checkedInputs(input, onDiagnostic).includeGraph.map(({ argumentSpan: _span, ...edge }) => edge);
+  return inputsByTranslationUnit(input).flatMap(unit => checkedInputs(unit, onDiagnostic).includeGraph).map(({ argumentSpan: _span, ...edge }) => edge);
 }
 
 export function dtsPreprocessingInputDigest(input: DtsConfigSetInput) {
   const defines = normalizeDtsDefines(input.defines ?? input.preprocessing?.defines, input.entryFile);
   return sha(JSON.stringify({ entryFile: input.entryFile, overlayOrder: input.overlayOrder, includeSearchPaths: input.includeSearchPaths,
-    ...(input.platformPackageMounts && {platformPackageMounts:input.platformPackageMounts}),
+    ...(input.platformPackageMounts && {platformPackageMounts:includeMountsForDigest(input.platformPackageMounts)}),
     ...(Object.keys(defines).length ? { defines } : {}),
     files: [...input.files].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([name, file]) => [name, sha(file.content)]) }));
 }
@@ -497,11 +508,17 @@ async function prepareOriginalSources(input: DtsConfigSetInput, onDiagnostic: Re
     errors++;
     onDiagnostic(error);
   };
-  const { transformed, directiveLines, defines, edges, deferred, includeOccurrences } = checkedInputs(input, report, includesOnly);
+  const includeResolutions: DtsIncludeResolution[] = [];
+  const units = inputsByTranslationUnit(input).map(unit => {
+    const checked = checkedInputs(unit, report, includesOnly);
+    const reached = new Set([unit.entryFile, ...unit.overlayOrder]);
+    for (const name of reached) for (const child of checked.edges.get(name) ?? []) reached.add(child);
+    return { ...checked, roots: [unit.entryFile, ...unit.overlayOrder], reached };
+  });
   if (errors) return null;
-  const declared = new Set<string>();
-  const visitDeclared = (name: string) => { if (declared.has(name)) return; declared.add(name); for (const child of edges.get(name) ?? []) visitDeclared(child); };
-  for (const root of [input.entryFile, ...input.overlayOrder]) visitDeclared(root);
+  const { defines } = units[0]!;
+  const declared = new Set(units.flatMap(unit => [...unit.reached]));
+  let { directiveLines, includeOccurrences, deferred } = units[0]!;
   const probe = await probeDtsPreprocessor();
   if (!probe.available) throw new DtsPreprocessingError("preprocess-unavailable", probe.reason!, input.entryFile);
   const pin = pinnedDtsPreprocessor();
@@ -551,7 +568,11 @@ async function prepareOriginalSources(input: DtsConfigSetInput, onDiagnostic: Re
       }
       if (traceEntry && /^#include\s/u.test(line)) {
         const occurrence = includeOccurrences.get(JSON.stringify([sourceName, number]));
-        if (occurrence) input.onInclude?.({entryFile:traceEntry, ...occurrence});
+        if (occurrence) {
+          const edge = { entryFile: traceEntry, ...occurrence };
+          includeResolutions.push(edge);
+          input.onInclude?.(edge);
+        }
         continue;
       }
       if (/^\s*#\s*(?:define|undef)\b/u.test(line) || directiveLines.get(sourceName)!.has(number)) continue;
@@ -607,20 +628,16 @@ async function prepareOriginalSources(input: DtsConfigSetInput, onDiagnostic: Re
     return { text, origin, segmentAt, bytes };
   };
   try {
-    for (const [name, content] of transformed) {
-      if (!declared.has(name)) continue;
-      const path = join(root, name); mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, content, { mode: 0o444 });
-    }
-    const prepareEntry = async (entry: string) => {
+    const prepareEntry = async (entry: string, workspace: string) => {
       const errorsAtStart = errors;
-      const directives = await runCpp(root, entry, input.includeSearchPaths, defines, true, deadline, Boolean(input.onInclude));
+      const directives = await runCpp(workspace, entry, input.includeSearchPaths, defines, true, deadline, Boolean(input.onInclude));
       if (includesOnly) {
-        for (const _line of outputLines(directives, entry)) { /* Consume the source markers and active includes. */ }
+        for (const _line of outputLines(directives, entry)) { /* Consume only actual includes in this translation unit. */ }
         return;
       }
       const active = outputText(directives, true, entry, totalOriginalBytes);
       totalOriginalBytes += active.bytes;
-      const expandedOutput = await runCpp(root, entry, input.includeSearchPaths, defines, false, deadline);
+      const expandedOutput = await runCpp(workspace, entry, input.includeSearchPaths, defines, false, deadline);
       const expanded = outputText(expandedOutput, false, entry, totalExpandedBytes);
       totalExpandedBytes += expanded.bytes;
       const rawErrors = new Map<string, number>();
@@ -711,31 +728,44 @@ async function prepareOriginalSources(input: DtsConfigSetInput, onDiagnostic: Re
       documents.set(entry, prepared);
       onDocument?.(entry, prepared);
     };
-    for (const entry of [input.entryFile, ...input.overlayOrder]) {
-      try { await prepareEntry(entry); }
-      catch (error) {
-        if ((onDiagnostic || input.platformPackageMounts) && error instanceof CppCompilerFailure) {
-          // Even with a real, active #error GCC has already emitted evidence for other directives.
-          if (includesOnly) for (const _line of outputLines(error.stdout, entry)) { /* Consume the evidenced include sites. */ }
-          const before = errors;
-          for (const line of error.stderr.split("\n")) {
-            const located = /^(.+?):(\d+):(?:\d+:)? (?:fatal )?error: (.+)$/u.exec(line);
-            if (!located) continue;
-            const name = posix.normalize(located[1]!);
-            const frozen = deferred.get(JSON.stringify([name, Number(located[2])]));
-            if (frozen && located[3]!.includes("#error WISEEFF_FROZEN_INPUT")) {
-              if (frozen.missingInclude) input.onInclude?.({entryFile:entry, ...frozen.missingInclude});
-              report(frozen);
-              continue;
+    for (const [unitIndex, unit] of units.entries()) {
+      const workspace = join(root, String(unitIndex));
+      // The same package file may include the platform pin in config.dts and a private
+      // pin in overlay.dts. Each entry receives only its own rewritten source view.
+      for (const name of unit.reached) {
+        const content = unit.transformed.get(name);
+        if (content === undefined) continue;
+        const path = join(workspace, name);
+        mkdirSync(dirname(path), { recursive: true });
+        writeFileSync(path, content, { mode: 0o444 });
+      }
+      ({ directiveLines, includeOccurrences, deferred } = unit);
+      for (const entry of unit.roots) {
+        try { await prepareEntry(entry, workspace); }
+        catch (error) {
+          if ((onDiagnostic || input.platformPackageMounts) && error instanceof CppCompilerFailure) {
+            // Even when an active #error aborts GCC, earlier directives in this unit still have evidence.
+            if (includesOnly) for (const _line of outputLines(error.stdout, entry)) { /* Consume evidenced include sites. */ }
+            const before = errors;
+            for (const line of error.stderr.split("\n")) {
+              const located = /^(.+?):(\d+):(?:\d+:)? (?:fatal )?error: (.+)$/u.exec(line);
+              if (!located) continue;
+              const name = posix.normalize(located[1]!);
+              const frozen = unit.deferred.get(JSON.stringify([name, Number(located[2])]));
+              if (frozen && located[3]!.includes("#error WISEEFF_FROZEN_INPUT")) {
+                if (frozen.missingInclude) input.onInclude?.({entryFile:entry, ...frozen.missingInclude});
+                report(frozen);
+                continue;
+              }
+              const offset = input.files.has(name) ? linesFor(name).starts[Number(located[2]) - 1] : undefined;
+              if (offset !== undefined) report(new DtsPreprocessingError("preprocess-failed",
+                `${name}：受控预处理失败：${located[3]}（定位到原始行的行首）。`, name, offset));
             }
-            const offset = input.files.has(name) ? linesFor(name).starts[Number(located[2]) - 1] : undefined;
-            if (offset !== undefined) report(new DtsPreprocessingError("preprocess-failed",
-              `${name}：受控预处理失败：${located[3]}（定位到原始行的行首）。`, name, offset));
+            if (errors > before) continue;
           }
-          if (errors > before) continue;
+          if (error instanceof DtsPreprocessingError && error.code === "preprocess-origin") report(error);
+          else throw error;
         }
-        if (error instanceof DtsPreprocessingError && error.code === "preprocess-origin") report(error);
-        else throw error;
       }
     }
     if (errors || includesOnly) return null;
@@ -766,6 +796,6 @@ async function prepareOriginalSources(input: DtsConfigSetInput, onDiagnostic: Re
       language: "c17", encoding: "UTF-8", locale: "C", ...(Object.keys(defines).length ? { defines } : {}), inputDigest: dtsPreprocessingInputDigest(input),
       outputDigest: sha(JSON.stringify([...documents].map(([entry, document]) => [entry, document.text]))) };
     if (Date.now() > deadline) throw new DtsPreprocessingError("preprocess-limit", "完整工程预处理超过 30 秒上限。", input.entryFile);
-    return { receipt, documents, originalDocuments, sourceFiles: [...sourceFiles], declaredSourceFiles: [...(input.platformPackageMounts ? sourceFiles : declared)] };
+    return { receipt, documents, originalDocuments, ...(input.onInclude && { includeResolutions }), sourceFiles: [...sourceFiles], declaredSourceFiles: [...(input.platformPackageMounts ? sourceFiles : declared)] };
   } finally { rmSync(root, { recursive: true, force: true }); }
 }

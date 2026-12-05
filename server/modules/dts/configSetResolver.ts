@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { resolveIncludeTarget, type PlatformIncludeMounts } from "./includeTarget";
+import { mountsForEntry, resolveIncludeTarget, type PlatformIncludeMounts } from "./includeTarget";
 export { resolveIncludeTarget } from "./includeTarget";
 
 import { DtsParseError, parseDts } from "./parser";
@@ -62,8 +62,8 @@ export type DtsResolutionDiagnostic = {
   severity: "error" | "warning";
   fileName: string;
   message: string;
-  offset?: number;
   requestedPath?: string;
+  offset?: number;
   line?: number;
 };
 
@@ -293,6 +293,7 @@ function expandFile(
         message:
           resolution.code === "path-escape"
             ? `Include path "${requestedPath}" in "${fileName}" resolves outside the config set`
+            : resolution.projectPath ? `当前引用要求项目提供 ${resolution.projectPath}，请在项目私有源码中补充该文件。`
             : `Include target "${requestedPath}" referenced from "${fileName}" was not found`,
       });
     }
@@ -564,7 +565,7 @@ function ingestDocument(
       topLevel = preprocessing.documents.get(fileName)!.document.topLevel;
       for (const source of preprocessing.sourceFiles) sourceFiles.add(source);
     } else {
-      expandFile(fileName, [], input.files, input.includeSearchPaths, diagnostics, builder, input.requireExactOrigins, undefined, input.platformPackageMounts,input.onInclude);
+      expandFile(fileName, [], input.files, input.includeSearchPaths, diagnostics, builder, input.requireExactOrigins, undefined, mountsForEntry(input.platformPackageMounts, fileName !== input.entryFile), input.onInclude);
       topLevel = parseDts(builder.text).topLevel;
     }
   } catch (error) {
@@ -713,7 +714,9 @@ export function resolveDtsConfigSet(input: DtsConfigSetInput): DtsConfigSetResul
 /** The API source owner awaits native work; the existing pure resolver stays synchronous. */
 export async function resolveDtsConfigSetAsync(input: DtsConfigSetInput): Promise<DtsConfigSetResult> {
   try {
-    const preparedSources = input.preparedSources ?? await prepareDtsSources(input) ?? undefined;
+    const supplied = input.onInclude && !input.preparedSources?.includeResolutions ? undefined : input.preparedSources;
+    const preparedSources = supplied ?? await prepareDtsSources(input) ?? undefined;
+    if (supplied && input.onInclude) for (const edge of supplied.includeResolutions!) input.onInclude(edge);
     return resolveDtsConfigSet({ ...input, preparedSources });
   } catch (error) {
     if (!(error instanceof DtsPreprocessingError)) throw error;

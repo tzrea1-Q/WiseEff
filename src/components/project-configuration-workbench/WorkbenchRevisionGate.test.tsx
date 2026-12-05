@@ -38,6 +38,24 @@ function snapshot(overrides: Partial<ConfigRevisionGateSnapshot> = {}): ConfigRe
 }
 
 describe("WorkbenchRevisionGate", () => {
+  it("reads the selected historical source receipt only when requested, and distinguishes older revisions", async () => {
+    const revisions = snapshot().revisions.map(item => ({...item, platformVersionId:"platform"}));
+    const read = vi.fn(async (id: string) => id === revisions[0]!.id ? [{
+      entryFile:"overlay.dts",sourceName:"dpu/panel.dtsi",line:12,requestedPath:"pin.dtsi",targetSourceName:"dpu/pin.dtsi",
+      origin:"project" as const,targetFileId:"pins",targetFileVersionId:"frozen-pins",
+    }] : null);
+    const props = {canAdmin:false, onSelect:vi.fn(), onValidate:vi.fn(), onRetry:vi.fn(), readIncludeSources:read};
+    const {rerender} = render(<WorkbenchRevisionGate snapshot={snapshot({revisions, selectedRevisionId:revisions[0]!.id})} {...props} />);
+    expect(read).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button",{name:"查看修订引用来源"}));
+    expect(await screen.findByText("dpu/panel.dtsi:12")).toBeVisible();
+    rerender(<WorkbenchRevisionGate snapshot={snapshot({revisions, selectedRevisionId:revisions[1]!.id})} {...props} />);
+    expect(screen.queryByText("dpu/panel.dtsi:12")).toBeNull();
+    fireEvent.click(screen.getByRole("button",{name:"查看修订引用来源"}));
+    expect(await screen.findByText("此历史修订未记录逐条 include 的来源。")).toBeVisible();
+    expect(read.mock.calls.map(([id]) => id)).toEqual(revisions.map(row => row.id));
+  });
+
   it("lists product labels and validates the selected listed id", async () => {
     const onSelect = vi.fn();
     const onValidate = vi.fn();

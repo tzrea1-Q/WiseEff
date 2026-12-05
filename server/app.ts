@@ -49,6 +49,8 @@ import { isRetiredCatalogWriteRoute, registerCatalogLegacyRetirementRoutes } fro
 import { registerParameterModuleRoutes } from "./modules/parameter-modules/routes";
 import { registerSharedDtsiRoutes } from "./modules/shared-dtsi/routes";
 import { sharedDtsiImportLimits } from "./modules/contracts/dtoSchemas/sharedDtsi";
+import { dtsSourceCapacity } from "../src/domain/dts/sourceCapacity";
+import { configSetPackageLimits } from "./modules/contracts/dtoSchemas/configSetPackage";
 import { registerParameterTopologyRoutes } from "./modules/parameter-topology/routes";
 import { registerCatalogProjectValueConsumerRoutes } from "./modules/parameter-bindings/catalogProjectValueRoutes";
 import { registerDtsReloadRoutes } from "./modules/dts-reload/routes";
@@ -459,6 +461,10 @@ export function resolveRouteBodyLimit({ method, path, contentType }: { method: s
     || (method === "PUT" && /^\/+api\/+v2\/+dts-platforms\/+draft\/*$/u.test(path))) return 6 * sharedDtsiImportLimits.maxFileBytes + 128 * 1024;
   if ((method === "DELETE" && /^\/+api\/+v2\/+dts-platforms\/+draft\/*$/u.test(path))
     || (method === "POST" && /^\/+api\/+v2\/+dts-platforms\/+draft\/+publications\/*$/u.test(path))) return 4 * 1024;
+  if (method === "PUT" && /^\/+api\/+v1\/+projects\/+[^/]+\/+config-sets\/+[^/]+\/+project-sources\/*$/u.test(path))
+    return dtsSourceCapacity.maxTotalBytes * 2 + 4 * 1024 * 1024;
+  if (method === "POST" && /^\/+api\/+v1\/+projects\/+[^/]+\/+config-sets\/+[^/]+\/+project-sources\/+archive-preview\/*$/u.test(path))
+    return Math.ceil(configSetPackageLimits.maxArchiveBytes / 3) * 4 + 64 * 1024;
   // The ZIP is base64 encoded in a small JSON envelope.
   if (method === "POST" && /^\/+api\/+v2\/+shared-dtsi\/+import-preview\/*$/u.test(path)) return Math.ceil(sharedDtsiImportLimits.maxArchiveBytes / 3) * 4 + 64 * 1024;
   // Base64 of a bounded 17 MiB ZIP plus the name, ownership choice and confirmation.

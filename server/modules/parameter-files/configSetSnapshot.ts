@@ -58,6 +58,7 @@ export type ConfigSetSnapshotSkipped = {
 };
 
 export type ConfigSetSnapshot = {
+  includeResolutions?: import("../contracts/dtoSchemas/canonicalMemberAddition").ProjectIncludeResolution[];
   platformVersionId?: string;
   platformPackageMounts?: PlatformIncludeMounts;
   sourceMembers?: Array<{ fileId: string; sourceName: string; role: import("../parameter-topology/types").ConfigRevisionMemberRole }>;
@@ -144,10 +145,10 @@ export async function loadConfigSetSnapshot(
 
   // Canonical revisions already persist exact parser inputs. Reusing them
   // avoids compiling include-only members as overlays from legacy role names.
-  const manifest = (await db.query<{ entry_file: string | null; include_search_paths: string[]; overlay_order: string[]; organization_id: string; platform_version_id: string | null; exact: boolean;
+  const manifest = (await db.query<{ include_resolutions: ConfigSetSnapshot["includeResolutions"] | null; id:string; entry_file: string | null; include_search_paths: string[]; overlay_order: string[]; organization_id: string; platform_version_id: string | null; exact: boolean;
     preprocessing: import("../dts/cppSources").DtsPreprocessingReceipt | null;
     declared_build_inputs: import("../contracts/dtoSchemas/dtsPreprocessing").DtsBuildInputs;
-    members: Array<{ fileId: string; sourceName: string; role: import("../parameter-topology/types").ConfigRevisionMemberRole }> }>(`select revision.entry_file,revision.include_search_paths,revision.overlay_order,revision.preprocessing,revision.declared_build_inputs,revision.organization_id,revision.platform_version_id,
+    members: Array<{ fileId: string; sourceName: string; role: import("../parameter-topology/types").ConfigRevisionMemberRole }> }>(`select revision.id,revision.include_resolutions,revision.entry_file,revision.include_search_paths,revision.overlay_order,revision.preprocessing,revision.declared_build_inputs,revision.organization_id,revision.platform_version_id,
       inventory.members,inventory.exact
     from dts_config_revisions revision cross join lateral (
       select jsonb_agg(jsonb_build_object('fileId',member.file_id,'sourceName',member.source_name,'role',member.role)) as members,
@@ -168,7 +169,8 @@ export async function loadConfigSetSnapshot(
 
   return {
     ...(exactManifest?.platform_version_id ? { platformVersionId: exactManifest.platform_version_id,
-      platformPackageMounts: await loadDtsPlatformMounts(db, exactManifest.organization_id, exactManifest.platform_version_id) } : {}),
+      platformPackageMounts: await loadDtsPlatformMounts(db, exactManifest.organization_id, exactManifest.platform_version_id, exactManifest.id) } : {}),
+    ...(exactManifest?.include_resolutions && { includeResolutions: exactManifest.include_resolutions }),
     ...(exactManifest ? { sourceMembers: exactManifest.members } : {}),
     ...(exactManifest?.preprocessing ? { preprocessing: exactManifest.preprocessing } : {}),
     ...(exactManifest ? { declaredBuildInputs: exactManifest.declared_build_inputs } : {}),

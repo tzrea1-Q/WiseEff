@@ -19,6 +19,7 @@ vi.mock("../parameter-specs/service", () => ({
 
 vi.mock("./service", () => ({
   getTopology: vi.fn(),
+  getRevisionIncludeSources: vi.fn(),
   listConfigRevisions: vi.fn(),
   listIdentityMappingTasks: vi.fn(),
   validateConfigRevision: vi.fn(),
@@ -239,6 +240,18 @@ describe("parameter semantic v2 routes", () => {
       expect.objectContaining({ organization: { id: "org-1", name: "ChargeLab" } }),
       { projectId: "project-1", configSetId: "cs-1" }
     );
+  });
+
+  it("exposes a frozen include receipt only to a parameter viewer in the requested revision scope", async () => {
+    const url = "/api/v2/projects/project-1/config-sets/cs-1/revisions/rev-1/include-resolutions";
+    const denied = await requestJson(makeServer({db:makeDb(), auth:makeAuth({permissions:[]})}), url);
+    expect(denied.status).toBe(403);
+    expect(topologyService.getRevisionIncludeSources).not.toHaveBeenCalled();
+    vi.mocked(topologyService.getRevisionIncludeSources).mockResolvedValue({includeResolutions:null});
+    const read = await requestJson(makeServer({db:makeDb()}),url);
+    expect(read.status).toBe(200);
+    expect(topologyService.getRevisionIncludeSources).toHaveBeenCalledWith(expect.anything(),
+      expect.objectContaining({organization:{id:"org-1",name:"ChargeLab"}}), {projectId:"project-1",configSetId:"cs-1",revisionId:"rev-1"});
   });
 
   it("GET config-set revisions requires parameter view permission", async () => {

@@ -23,6 +23,7 @@ import { canAdminParameters } from "../parameter-kernel/policy";
 import type { Database, Queryable } from "../../shared/database/client";
 import { ApiError } from "../../shared/http/errors";
 import { loadConfigSetSnapshot } from "./configSetSnapshot";
+import { sharedSourceArchiveName } from "./platformSourceArchive";
 import { createDtsToolchainRunner } from "./dtsToolchain";
 import { getConfigSetById } from "./configSetRepository";
 import {
@@ -232,10 +233,11 @@ export async function exportConfigSet(
   const manifestMembers: ExportConfigSetManifestMember[] = [];
   const files: ExportConfigSetFile[] = [];
   const dtsFilesForValidation: Array<{ name: string; content: string }> = [];
+  const revisionMembers = new Map(snapshot.sourceMembers?.map(row => [row.fileId, row]));
 
   for (const member of snapshot.members) {
     const content = member.content;
-    const sourceName = snapshot.sourceMembers?.find(row => row.fileId === member.fileId)?.sourceName ?? member.fileName;
+    const sourceName = revisionMembers.get(member.fileId)?.sourceName ?? member.fileName;
 
     manifestMembers.push({
       ...(member.sharedReference ? { sharedReference: member.sharedReference } : {}),
@@ -268,7 +270,9 @@ export async function exportConfigSet(
     platform.pins.some(pin => !references.some(reference => isDeepStrictEqual(pin, reference))))) {
     throw new ApiError("CONFLICT", "项目共享引用与已固定的平台版本不一致，请重新预览平台基线。");
   }
-  const resources = await loadSharedDtsiClosure(db, auth, platform?.pins ?? references);
+  const mounts = snapshot.platformPackageMounts ?? platform?.packageMounts;
+  const layers = mounts && "projectLayers" in mounts ? mounts.projectLayers : undefined;
+  const resources = await loadSharedDtsiClosure(db, auth, platform?.pins ?? references, undefined, {platformLayers:!!layers});
   const declaredBuildInputs = snapshot.declaredBuildInputs ?? {includeSearchPaths:snapshot.includeSearchPaths,defines:snapshot.preprocessing?.defines??{}};
   const resolvedBuildInputs = composeDtsBuildInputs(declaredBuildInputs, resources);
   const mode = platform ? "block" : readDtsValidationMode();
@@ -276,7 +280,7 @@ export async function exportConfigSet(
     ? await createDtsToolchainRunner().validate({
       entryFile: snapshot.entryFile, includeSearchPaths: snapshot.includeSearchPaths, defines: resolvedBuildInputs.defines,
       overlayOrder: snapshot.overlayOrder, formerRootOverlayFiles: snapshot.formerRootOverlayFiles, files: snapshot.toolchainFiles,
-      ...(platform ? { platformPackageMounts: platform.packageMounts, frozenPreprocessing: snapshot.preprocessing ?? null } : {}),
+      ...(platform ? { platformPackageMounts: mounts, frozenPreprocessing: snapshot.preprocessing ?? null } : {}),
     }, { mode: mode === "block" ? "release" : mode }) : null;
   const validation = complete ? { ok:complete.ok, mode, compiler:complete.compiler.dtc ? "dtc" as const : "unavailable" as const, diagnostics:complete.diagnostics }
     : await (deps.validator ?? createSubprocessDtcValidator()).validate(dtsFilesForValidation, {mode});
@@ -304,18 +308,38 @@ export async function exportConfigSet(
     if (!source) { source={sourceName,rootPointer:manifest.rootPointer??"",configurationSchemaId:String(subject.subject.canonicalKey),mappings:[]};jsonSources.push(source); }
     source.mappings.push({definitionId:manifest.definitionId,pointer});
   }
-  const sourcePackage: ConfigSetSourcePackage = {
-    ...(platform ? {schemaVersion:"wiseeff-config-set/v2",platformVersionId:snapshot.platformVersionId!,platformPins:platform.pins} as const
-      : {schemaVersion:"wiseeff-config-set/v1"} as const),
+  const sourceInventory = {
     entryFile:snapshot.entryFile,
     includeSearchPaths:snapshot.includeSearchPaths,overlayOrder:snapshot.overlayOrder,formerRootOverlayFiles:snapshot.formerRootOverlayFiles??[],declaredBuildInputs,
     resolvedBuildInputs,...(snapshot.preprocessing?{preprocessing:snapshot.preprocessing}:{}),
     members:snapshot.members.map((member,index)=>({sourceName:files[index]!.name,format:member.format,
-      role:snapshot.sourceMembers?.find(row=>row.fileId===member.fileId)?.role??member.role,sortOrder:member.sortOrder,
+      role:revisionMembers.get(member.fileId)?.role??member.role,sortOrder:member.sortOrder,
       checksum:`sha256:${createHash("sha256").update(member.content).digest("hex")}`,
       ...(member.sharedReference?{shared:{resourceId:member.sharedReference.resourceId,versionId:member.sharedReference.versionId,memberId:member.sharedReference.memberId}}:{})})),
     sharedClosure:resources.map(resource=>({resourceId:resource.resourceId,versionId:resource.versionId,mountPath:resource.mountPath,
       direct:resource.direct,digest:resource.digest,manifest:resource.item.manifest})),jsonSources};
+  let sourcePackage: ConfigSetSourcePackage;
+  if (platform && layers) {
+    const logical = new Map(Object.entries(layers.files).map(([name, physical]) => [physical, name]));
+    const sharedNames = new Map(resources.flatMap(resource => resource.item.members.map(member =>
+      [resource.versionId + "/" + member.id, sharedSourceArchiveName(resource.versionId, member.sourceName)] as const)));
+    const members = sourceInventory.members.map((member, index) => {
+      const projectPath = logical.get(member.sourceName);
+      const archivePath = projectPath ? "project/" + projectPath : member.shared ? sharedNames.get(member.shared.versionId + "/" + member.shared.memberId)
+        : member.role === "base" ? "platform/" + member.sourceName : member.format === "json" ? "attachments/" + member.sourceName : undefined;
+      if (!archivePath || (projectPath && (member.shared || member.role === "base")))
+        throw new ApiError("CONFLICT", `${member.sourceName}：冻结配置中的文件归属不完整，请重新预览关联。`);
+      files[index]!.name = archivePath;
+      return {...member, archivePath, ...(projectPath && {projectPath})};
+    });
+    sourcePackage = {...sourceInventory, schemaVersion:"wiseeff-config-set/v3", platformVersionId:snapshot.platformVersionId!, platformPins:platform.pins,
+      members, requiredPrivatePaths:layers.requiredPrivatePaths, projectProvidedPaths:layers.projectProvidedPaths,
+      ...(snapshot.includeResolutions && {includeResolutions:snapshot.includeResolutions})};
+  } else {
+    sourcePackage = {...sourceInventory, ...(platform
+      ? {schemaVersion:"wiseeff-config-set/v2",platformVersionId:snapshot.platformVersionId!,platformPins:platform.pins} as const
+      : {schemaVersion:"wiseeff-config-set/v1"} as const)};
+  }
 
   const manifest: ExportConfigSetManifest = {
     sourcePackage,

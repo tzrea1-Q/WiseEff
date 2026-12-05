@@ -28,8 +28,8 @@ import { canonicalConflictDtoSchemaCatalog } from "./canonicalConflict";
 import { canonicalBatchRollbackDtoSchemaCatalog } from "./canonicalBatchRollback";
 import { canonicalManualSyncDtoSchemaCatalog } from "./canonicalManualSync";
 import { productFeedbackCoveredRouteIds, productFeedbackDtoSchemaCatalog } from "./productFeedback";
-import { structuralReadResponseSchema, dtsSearchResponseSchema, dtsConfigRevisionListSchema } from "./dtsStructure";
-export { dtsConfigRevisionSchema, dtsConfigRevisionListSchema } from "./dtsStructure";
+import { structuralReadResponseSchema, dtsSearchResponseSchema, dtsConfigRevisionListSchema, revisionIncludeSourcesSchema } from "./dtsStructure";
+export { dtsConfigRevisionSchema, dtsConfigRevisionListSchema, revisionIncludeSourcesSchema } from "./dtsStructure";
 import { sourceRevisionCoveredRouteIds, sourceRevisionDtoSchemaCatalog } from "./sourceRevision";
 import { parameterDefinitionDeletionDtoSchemaCatalog, parameterDefinitionDeletionCoveredRouteIds } from "./parameterDefinitionDeletion";
 import { workflowPublicationDtoSchemaCatalog, workflowPublicationCoveredRouteIds } from "./workflowPublication";
@@ -42,6 +42,7 @@ export { workflowPublicationAdminStateSchema, workflowPublicationStateSchema } f
 
 export const dtoSchemaCatalog: Record<string, ZodTypeAny> = {
   ConfigRevisionListResponse: dtsConfigRevisionListSchema,
+  RevisionIncludeSources: revisionIncludeSourcesSchema,
   ...sharedDtsiDtoSchemaCatalog,
   ...dtsPlatformSchemas,
   ...organizationDeletionDtoSchemaCatalog,
@@ -74,6 +75,7 @@ export const dtoSchemaCoveredRouteIds = [
   ...sharedDtsiRoutes.map(route => route.id),
   ...dtsPlatformRoutes.map(route => route.id),
   "parameterTopology.listConfigRevisions",
+  "parameterTopology.getRevisionIncludeSources",
   ...organizationDeletionRoutes.map(route => route.id),
   ...accountTransferRoutes.map(route => route.id),
   ...assetHandoverRoutes.map(route => route.id),
@@ -123,3 +125,4 @@ export { listSignalFields, type SignalField } from "../../logs/parsing/signalFie
 export { signalRuleSetSchema, signalPreviewRequestSchema, signalPreviewResponseSchema } from "../../logs/signalRules";
 export { validatedLogFormatProfileSchema } from "../../logs/formatProfile";
 export * from "./memberRemoval";
+export * from "./projectSourceDraft";
