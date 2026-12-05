@@ -1,5 +1,5 @@
 {
-  "source": "Native Vitest console completed-file timings: GitHub CI 42459347229 (head b8179e3caac8aa1bb09c4a69a4e62790794210d5), shard 1 job 128665294375 298/298 files and shard 2 job 128665294437 297/297 files; CI 42457042487 (head 22ff097be568abfb87b6cdbe59a642f1329b4d19), shard 3 job 128658614642 299/299 files and 2705/2705 tests completed before job cancellation. Total 894/894 distinct files; sole intervening source edit is test fixture inventory. Advisory scheduling weights only, not passed job or acceptance evidence.",
+  "source": "Native Vitest console completed-file timings: GitHub CI 42459347229 (head b8179e3caac8aa1bb09c4a69a4e62790794210d5), shard 1 job 128665294375 298/298 files and shard 2 job 128665294437 297/297 files; CI 42457042487 (head 22ff097be568abfb87b6cdbe59a642f1329b4d19), shard 3 job 128658614642 299/299 files and 2705/2705 tests completed before job cancellation. Total 894/894 distinct files; sole intervening source edit is test fixture inventory. Advisory scheduling weights only, not passed job or acceptance evidence. Platform overlay HTTP integration suite completed in 111729 ms in GitHub CI 47511146675, shard 3 job 145647077301, before the job timed out.",
   "fileDurationMs": {
     "server/app.bodyLimit.test.ts": 1068,
     "server/app.test.ts": 2273,
@@ -589,6 +589,7 @@
     "server/modules/parameter-files/parameterCatalogComparisonContribution.test.ts": 1304,
     "server/modules/parameter-files/parseIndex.test.ts": 228,
     "server/modules/parameter-files/parserSafety.integration.test.ts": 40,
+    "server/modules/parameter-files/platformOverlayHttp.integration.test.ts": 111729,
     "server/modules/parameter-files/projectLocalOverrideHttp.integration.test.ts": 132340,
     "server/modules/parameter-files/releaseReadinessService.test.ts": 4740,
     "server/modules/parameter-files/repairStructuralIndex.integration.test.ts": 1746,
