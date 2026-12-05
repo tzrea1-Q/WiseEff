@@ -70,12 +70,42 @@ describe("WorkbenchConfigurationFilesDialog", () => {
     expect(screen.queryByRole("button", { name: "更新文件" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "查看源码" })).toBeInTheDocument();
   });
+  it("keeps platform packages and the product overlay fixed while exposing their source and history", async () => {
+    const user = userEvent.setup();
+    const values = props({canonical: true, onCanonicalAdd: vi.fn(), onSwitchSharedVersion: vi.fn(), onRemoveSharedReference: vi.fn(),
+      onConvertShared: vi.fn(), onSetRoot: vi.fn()});
+    const base = {...values.members[0]!, fileName: "config.dts", platformVersionId: "platform-v1"};
+    const product = {...values.members[0]!, role: "overlay" as const, fileId: "product", fileName: "overlay.dts"};
+    const shared = {...values.members[0]!, role: "misc" as const, fileId: "board", fileName: "common/power.dtsi",
+      sharedReference: {referenceId: "ref", resourceId: "resource", versionId: "version", version: 2, memberId: "member", digest: "fixed", readOnly: true as const, direct: true}};
+    render(<WorkbenchConfigurationFilesDialog {...values} members={[base, product, shared, values.members[1]!]} />);
+
+    await user.click(screen.getByRole("button", {name: "添加配置文件"}));
+    expect(values.onCanonicalAdd).toHaveBeenCalledOnce();
+    const sharedRow = screen.getByRole("row", {name: /common\/power\.dtsi/u});
+    expect(sharedRow).toHaveTextContent("平台固定共享包 · 版本 2 · 只读");
+    await user.click(within(sharedRow).getByRole("button", {name: "查看源码"}));
+    expect(values.onOpenFile).toHaveBeenCalledWith("board");
+    await user.click(within(sharedRow).getByRole("button", {name: "common/power.dtsi 更多"}));
+    expect(screen.queryByRole("menuitem", {name: "切换共享版本"})).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", {name: "移除引用"})).not.toBeInTheDocument();
+    await user.click(screen.getByRole("menuitem", {name: "版本历史与下载"}));
+    expect(values.onOpenVersions).toHaveBeenCalledWith("board");
+    await user.click(screen.getByRole("button", {name: "overlay.dts 更多"}));
+    expect(screen.queryByRole("menuitem", {name: "设为根文件"})).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", {name: "转换为共享引用"})).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", {name: "预览移除影响"})).not.toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", {name: "charging.json 更多"}));
+    expect(screen.getByRole("menuitem", {name: "预览移除影响"})).toBeVisible();
+  });
   it("offers set-root only for a checked non-root DTS member", async () => {
     const user = userEvent.setup(), onSetRoot = vi.fn();
     const values = props({ canonical: true, onSetRoot });
     values.members.push({ configSetId: "set", fileId: "next", fileName: "next.dts", format: "dts", role: "misc", sortOrder: 3 });
-    const view = render(<WorkbenchConfigurationFilesDialog {...values} />);
-    for (const name of ["主板.dts", "charging.json"]) {
+    values.members.push({ configSetId: "set", fileId: "product", fileName: "overlay.dts", format: "dts", role: "overlay", sortOrder: 4 });
+    const view = render(<WorkbenchConfigurationFilesDialog {...values} pluginOverlayFileId="product" />);
+    for (const name of ["主板.dts", "charging.json", "overlay.dts"]) {
       await user.click(screen.getByRole("button", { name: `${name} 更多` }));
       expect(screen.queryByRole("menuitem", { name: "设为根文件" })).not.toBeInTheDocument();
       await user.keyboard("{Escape}");

@@ -19,6 +19,7 @@ export type WorkbenchConfigurationFilesDialogProps = {
   onClose: () => void;
   configSet: DtsConfigSet;
   members: DtsConfigSetMemberFile[];
+  pluginOverlayFileId?: string;
   canAdmin: boolean;
   pendingAction: string | null;
   loading: boolean;
@@ -54,7 +55,7 @@ export type WorkbenchConfigurationFilesDialogProps = {
 };
 
 export function WorkbenchConfigurationFilesDialog({
-  open, onClose, configSet, members, canAdmin, pendingAction, loading, error, operationError = "", ready, canonical, onRetry,
+  open, onClose, configSet, members, pluginOverlayFileId, canAdmin, pendingAction, loading, error, operationError = "", ready, canonical, onRetry,
   availableFiles, addErrors, memberFileId, memberRole, memberSortOrder, onMemberFileIdChange,
   onMemberRoleChange, onMemberSortOrderChange, onAddMember, onRemoveMember, canRequestReviewedMemberRemoval,
   onOpenFile, onUpdateFile, onOpenVersions, onAddSourceFile, onCanonicalAdd, onReviewedMemberRemoval, onSetRoot,onSwitchSharedVersion,onRemoveSharedReference,onCreateShared,onConvertShared,
@@ -64,9 +65,11 @@ export function WorkbenchConfigurationFilesDialog({
   const closeRef = useRef<HTMLButtonElement>(null);
   const busy = pendingAction === "create-shared" || pendingAction === "add-member" || pendingAction === "remove-member" || Boolean(pendingAction?.startsWith("remove-member-"));
   const checked = ready && !loading && !error;
+  const platformBound = members.some(member => member.platformVersionId);
+  const canEditRootAndReferences = canAdmin && checked && !platformBound;
   const canAdd = canAdmin && checked && !canonical && !onCanonicalAdd;
   const canRemove = (member: DtsConfigSetMemberFile) => !member.platformVersionId && !member.sharedReference && canAdmin && checked
-    && (!canonical || canRequestReviewedMemberRemoval);
+    && !(platformBound && member.role === "overlay") && (!canonical || canRequestReviewedMemberRemoval);
   const addError = addErrors[memberFileId];
   const selectedFileAvailable = availableFiles.some((file) => file.id === memberFileId);
 
@@ -107,7 +110,8 @@ export function WorkbenchConfigurationFilesDialog({
             <TableCell className="workbench-configuration-files-dialog__name">
               <Button type="button" variant="link" className="workbench-configuration-files-dialog__file-link" disabled={busy}
                 onClick={() => onOpenFile(member.fileId)}>{member.fileName}</Button>
-              <p>{member.platformVersionId ? "平台基线入口 · 只读" : member.sharedReference ? `共享引用 · 版本 ${member.sharedReference.version} · 只读` : "项目私有源码"}</p>
+              <p>{member.platformVersionId ? "平台基线入口 · 只读" : member.sharedReference
+                ? `${platformBound ? "平台固定共享包" : "共享引用"} · 版本 ${member.sharedReference.version} · 只读` : "项目私有源码"}</p>
             </TableCell>
             <TableCell>{member.format.toUpperCase()}</TableCell><TableCell>{ROLE_LABELS[member.role]}</TableCell>
             <TableCell>{member.currentVersionNumber === undefined ? "暂无版本" : `版本 ${member.currentVersionNumber}`}</TableCell>
@@ -120,17 +124,17 @@ export function WorkbenchConfigurationFilesDialog({
                   ? [{ id: "correct-path", label: "更正文件路径", disabled: busy, onSelect: () => onCorrectFile("path", member) },
                     ...(member.format === "json" ? [{ id: "correct-json", label: "更正 JSON 实例关联", disabled: busy, onSelect: () => onCorrectFile("json", member) }] : [])]
                   : []),
-                ...(canAdmin&&checked&&member.sharedReference?.direct&&onSwitchSharedVersion
+                ...(canEditRootAndReferences&&member.sharedReference?.direct&&onSwitchSharedVersion
                   && members.find(item=>item.sharedReference?.resourceId===member.sharedReference!.resourceId)?.fileId===member.fileId
                   ?[{id:"switch-shared",label:"切换共享版本",disabled:busy,onSelect:()=>onSwitchSharedVersion(member)}]:[]),
-                ...(canAdmin&&checked&&member.sharedReference?.direct&&onRemoveSharedReference
+                ...(canEditRootAndReferences&&member.sharedReference?.direct&&onRemoveSharedReference
                   && members.find(item=>item.sharedReference?.resourceId===member.sharedReference!.resourceId)?.fileId===member.fileId
                   ?[{id:"remove-shared",label:"移除引用",destructive:true as const,disabled:busy,onRequestConfirmation:()=>onRemoveSharedReference(member)}]:[]),
                 ...(canAdmin && checked && !member.platformVersionId && !member.sharedReference && member.format === "dts" && /\.dtsi?$/u.test(member.fileName) && onCreateShared
                   ? [{id:"create-shared",label:"创建共享资源",disabled:busy,onSelect:()=>onCreateShared(member)}] : []),
-                ...(canAdmin && checked && !member.platformVersionId && !member.sharedReference && member.format === "dts" && /\.dtsi?$/u.test(member.fileName) && onConvertShared
+                ...(canEditRootAndReferences && !member.sharedReference && member.format === "dts" && /\.dtsi?$/u.test(member.fileName) && onConvertShared
                   ? [{id:"convert-shared",label:"转换为共享引用",disabled:busy,onSelect:()=>onConvertShared(member)}] : []),
-                ...(canAdmin && checked && !member.platformVersionId && !member.sharedReference && member.format === "dts" && member.role !== "base" && onSetRoot
+                ...(canEditRootAndReferences && member.fileId !== pluginOverlayFileId && !member.sharedReference && member.format === "dts" && member.role !== "base" && onSetRoot
                   ? [{ id: "set-root", label: "设为根文件", disabled: busy, onSelect: () => onSetRoot(member) }] : []),
                 ...(canRemove(member) ? [{ id: "remove", label: canonical ? "预览移除影响" : "从配置移除", destructive: true as const,
                   disabled: busy, onRequestConfirmation: () => onRemoveMember(member) }] : []),

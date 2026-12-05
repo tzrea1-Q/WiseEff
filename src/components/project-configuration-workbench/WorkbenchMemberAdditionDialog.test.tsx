@@ -10,6 +10,46 @@ import { invalidateSharedOperationSession } from "@/application/project-configur
 
 afterEach(cleanup);
 
+it("uses the selected configuration's platform pins and roles when adding a private file", async () => {
+  const user = userEvent.setup();
+  const configSets = [{id: "standalone", name: "独立配置"}, {id: "platform", name: "平台配置"}, {id: "new", name: "新配置"}];
+  const revision = {id: "r1", configSetId: "platform", revisionNumber: 1, platformVersionId: "platform-v3", status: "resolved" as const, createdAt: "today"};
+  let finish!: (rows: typeof revision[]) => void;
+  const pending = new Promise<typeof revision[]>(resolve => { finish = resolve; });
+  const topologyRepository = {listConfigRevisions: vi.fn(async (_project: string, target: string) => target === "platform" ? pending : [])};
+  const client = {upload: vi.fn(), preview: vi.fn().mockRejectedValue(new Error("测试校验")), apply: vi.fn()};
+  const sharedClient = {list: vi.fn().mockResolvedValue({items: [], total: 0}), versions: vi.fn()};
+  const privateFile = {id: "private", projectId: "project", fileName: "power.dtsi", format: "dts" as const, enabled: true, updatedAt: ""};
+  render(<WorkbenchMemberAdditionDialog projectId="project" configSets={configSets} initialConfigSetId="standalone" initialTargetMode="standalone"
+    topologyRepository={topologyRepository} availableFiles={[privateFile]} client={client} sharedClient={sharedClient} onDismiss={vi.fn()} onApplied={vi.fn()}/>);
+  const choose = async (field: string, option: string) => {
+    await user.click(screen.getByRole("combobox", {name: field}));
+    await user.click(screen.getByRole("option", {name: option}));
+  };
+  await choose("文件用途", "覆盖层");
+  await choose("文件来源", "引用共享 DTSI 固定版本");
+  await choose("目标配置", "平台配置");
+  expect(screen.getByRole("combobox", {name: "文件来源"})).toBeDisabled();
+  expect(screen.queryByRole("combobox", {name: "共享资源"})).not.toBeInTheDocument();
+  await act(async () => { finish([revision]); await pending; });
+  await user.click(screen.getByRole("combobox", {name: "文件来源"}));
+  expect(screen.queryByRole("option", {name: "引用共享 DTSI 固定版本"})).not.toBeInTheDocument();
+  await user.click(screen.getByRole("option", {name: "选择已有项目文件"}));
+  await user.click(screen.getByRole("combobox", {name: "文件用途"}));
+  expect(screen.queryByRole("option", {name: "覆盖层"})).not.toBeInTheDocument();
+  expect(screen.queryByRole("option", {name: "基础"})).not.toBeInTheDocument();
+  await user.keyboard("{Escape}");
+  await user.click(screen.getByRole("button", {name: "预览加入配置"}));
+  expect(client.preview).toHaveBeenCalledWith("project", "platform", {fileId: "private", role: "misc", sortOrder: 0});
+  await choose("目标配置", "新配置");
+  await user.click(screen.getByRole("combobox", {name: "文件来源"}));
+  expect(screen.queryByRole("option", {name: "引用共享 DTSI 固定版本"})).not.toBeInTheDocument();
+  await user.keyboard("{Escape}");
+  await choose("目标配置", "独立配置");
+  await choose("文件来源", "引用共享 DTSI 固定版本");
+  expect(screen.getByRole("combobox", {name: "共享资源"})).toBeInTheDocument();
+});
+
 it("offers the actual source location when adding a shared resource fails validation",async()=>{
   const user=userEvent.setup(),resourceId="11111111-1111-4111-8111-111111111111",versionId="22222222-2222-4222-8222-222222222222",recover=vi.fn();
   const failure=new WiseEffApiError("VALIDATION_FAILED","配置包含未解决的引用。",{diagnostics:[{severity:"error",code:"dangling-reference",message:"找不到覆盖目标节点（&missing）。",rawMessage:'Overlay target "&missing" is not defined in the uploaded file set',sourceName:"shared.dtsi",line:2,resourceId,versionId,memberId:"member"}]},"request",422);

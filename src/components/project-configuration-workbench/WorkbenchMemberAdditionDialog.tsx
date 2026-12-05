@@ -7,6 +7,7 @@ import type { SharedDtsiResourceSummary, SharedDtsiVersionSummary } from "@wisee
 import { sharedSwitchConflictSchema, type SharedSwitchConflict } from "@wiseeff/dto-schemas";
 import type { ProjectParameterFile } from "@/application/ports/ParameterFileRepository";
 import type { ParameterFileRepository } from "@/application/ports/ParameterFileRepository";
+import type { ParameterTopologyRepository } from "@/application/ports/ParameterTopologyRepository";
 import type { ParameterCatalogRepository } from "@/application/ports/ParameterCatalogRepository";
 import type { JsonRegistrationSelection } from "@/application/project-configuration/jsonRegistration";
 import { ModalDialog } from "@/components/common/ModalDialog";
@@ -23,9 +24,13 @@ import "./workbench-member-addition-dialog.css";
 import { currentSharedOperationSession } from "@/application/project-configuration/sharedOperationSession";
 
 const roleLabels = { base: "基础", overlay: "覆盖层", charging: "充电", thermal: "温控", misc: "其他 / include" };
+type TargetMode = "platform" | "standalone" | "initial";
+type TargetRevisions = Pick<ParameterTopologyRepository, "listConfigRevisions">;
+
 export type RecoveredMemberOperation=MemberAdditionBody & {proofToken:string;reason:string;clientMutationId:string};
-export function WorkbenchMemberAdditionDialog({ projectId, configSets, initialConfigSetId, availableFiles, switchReference, removeReference, conversionSource, switchDraft, initialSharedSource, initialAdditionDraft, projectRoot, onSwitchDraftChange, onRecoverSwitch, client: suppliedClient, sharedClient: suppliedSharedClient, catalogRepository, fileRepository, onDismiss, onApplied, sharedOnly=false, preserveUncertain=false, existingReferences=[], targetProjectName, onUncertainDismiss, refreshExistingReferences, onOperationStart, onOperationResolved, onDefinitiveRejection, canContinueOperation, checkPending }: {
+export function WorkbenchMemberAdditionDialog({ projectId, configSets, initialConfigSetId, initialTargetMode = "standalone", topologyRepository, availableFiles, switchReference, removeReference, conversionSource, switchDraft, initialSharedSource, initialAdditionDraft, projectRoot, onSwitchDraftChange, onRecoverSwitch, client: suppliedClient, sharedClient: suppliedSharedClient, catalogRepository, fileRepository, onDismiss, onApplied, sharedOnly=false, preserveUncertain=false, existingReferences=[], targetProjectName, onUncertainDismiss, refreshExistingReferences, onOperationStart, onOperationResolved, onDefinitiveRejection, canContinueOperation, checkPending }: {
   projectId: string; configSets: Array<{ id: string; name: string }>; initialConfigSetId: string;
+  initialTargetMode?: TargetMode; topologyRepository?: TargetRevisions;
   availableFiles: ProjectParameterFile[]; client?: ReturnType<typeof createCanonicalMemberAdditionClient>;
   switchReference?: {resourceId:string;versionId:string;version:number};
   conversionSource?:{configRevisionId:string;fileId:string;fileVersionId:string;sourceName:string};
@@ -55,10 +60,29 @@ export function WorkbenchMemberAdditionDialog({ projectId, configSets, initialCo
   const sharedClient = useMemo(() => suppliedSharedClient ?? createSharedDtsiClient(createDefaultApiClient()), [suppliedSharedClient]);
   const closeRef = useRef<HTMLButtonElement>(null);
   const selectionRef=useRef<HTMLDetailsElement>(null);
-  const [configSetId, setConfigSetId] = useState(initialConfigSetId), [source, setSource] = useState(reference||conversionSource||sharedOnly?"shared":"upload");
+  const [configSetId, setConfigSetId] = useState(initialConfigSetId), [selectedSource, setSource] = useState("upload");
+  const [targetRead, setTargetRead] = useState<{id: string; mode?: TargetMode; error?: string}>();
+  const [targetRetry, setTargetRetry] = useState(0);
+  useEffect(() => {
+    if (configSetId === initialConfigSetId || !topologyRepository) return;
+    let active = true;
+    void topologyRepository.listConfigRevisions(projectId, configSetId).then(revisions => {
+      const latest = revisions.filter(item => item.configSetId === configSetId && item.status !== "resolving")
+        .sort((a, b) => b.revisionNumber - a.revisionNumber)[0];
+      if (active) setTargetRead({id: configSetId, mode: latest?.platformVersionId ? "platform" : latest ? "standalone" : "initial"});
+    }).catch(cause => {
+      if (active) setTargetRead({id: configSetId, error: presentError(cause, "无法读取目标配置的修订。")});
+    });
+    return () => { active = false; };
+  }, [configSetId, initialConfigSetId, projectId, targetRetry, topologyRepository]);
+  const targetMode = configSetId === initialConfigSetId || !topologyRepository ? initialTargetMode
+    : targetRead?.id === configSetId ? targetRead.mode : undefined;
+  const source = reference || conversionSource || sharedOnly ? "shared"
+    : selectedSource === "shared" && targetMode !== "standalone" ? "upload" : selectedSource;
   const [file, setFile] = useState<File | null>(null), [fileId, setFileId] = useState(availableFiles[0]?.id ?? "");
   const [candidate, setCandidate] = useState<{ id: string; fileName: string; format: "dts" | "json" } | null>(null);
-  const [role, setRole] = useState<MemberAdditionBody["role"]>("misc"), [sortOrder, setSortOrder] = useState("0");
+  const [selectedRole, setRole] = useState<MemberAdditionBody["role"]>("misc"), [sortOrder, setSortOrder] = useState("0");
+  const role = targetMode === "platform" && (selectedRole === "base" || selectedRole === "overlay") ? "misc" : selectedRole;
   const [registration, setRegistration] = useState<JsonRegistrationSelection>({ configurationSchemaId: "", mappings: [] });
   const [registrationOpen, setRegistrationOpen] = useState(false);
   const [preview, setPreview] = useState<MemberAdditionPreview | null>(null), [preparedBody, setPreparedBody] = useState<MemberAdditionBody | null>(null);
@@ -129,6 +153,7 @@ export function WorkbenchMemberAdditionDialog({ projectId, configSets, initialCo
     } finally {if(mounted.current)setRefreshingReferences(false);}
   }
   async function prepare() {
+    if (!targetMode) return;
     invalidate(); setBusy(true);
     try {
       if(source==="shared"&&checkPending&&await checkPending(configSetId)){if(mounted.current)setError("此配置有待核对操作，请先返回并处理。");return;}
@@ -209,11 +234,17 @@ export function WorkbenchMemberAdditionDialog({ projectId, configSets, initialCo
         <form onSubmit={(event) => { event.preventDefault(); void prepare(); }}>
           <fieldset disabled={busy||uncertain||refreshingReferences} aria-label={sharedOnly?"资源包与版本":"文件与目标配置"}>
             {!sharedOnly?<label>目标配置<SelectControl ariaLabel="目标配置" value={configSetId} disabled={busy||Boolean(reference||conversionSource)}
-              onValueChange={(value) => { setConfigSetId(value); invalidate(); }}
+              onValueChange={(value) => {
+                if (value !== configSetId) { setConfigSetId(value); setTargetRead(undefined); invalidate(); }
+              }}
               options={configSets.map((set) => ({ value: set.id, label: set.name === "default" ? "默认配置" : set.name }))} /></label>:null}
-            {!reference&&!conversionSource&&!sharedOnly?<label>文件来源<SelectControl ariaLabel="文件来源" value={source} disabled={busy}
+            {!targetMode && (targetRead?.error ? <div role="alert">{targetRead.error}
+              <Button type="button" variant="outline" onClick={() => { setTargetRead(undefined); setTargetRetry(value => value + 1); }}>重试读取目标配置</Button>
+            </div> : <p role="status">正在核对目标配置…</p>)}
+            {!reference&&!conversionSource&&!sharedOnly?<label>文件来源<SelectControl ariaLabel="文件来源" value={source} disabled={busy || !targetMode}
               onValueChange={(value) => { setSource(value); setRegistration({ configurationSchemaId: "", mappings: [] }); invalidate(); }}
-              options={[{ value: "upload", label: "上传新文件" }, { value: "existing", label: "选择已有项目文件", disabled: !availableFiles.length }, { value: "shared", label: "引用共享 DTSI 固定版本" }]} /></label>:null}
+              options={[{ value: "upload", label: "上传新文件" }, { value: "existing", label: "选择已有项目文件", disabled: !availableFiles.length },
+                ...(targetMode === "standalone" ? [{ value: "shared", label: "引用共享 DTSI 固定版本" }] : [])]} /></label>:null}
             {source === "upload" ? <label>上传文件<Input aria-label="上传文件" type="file" accept=".dts,.dtsi,.dtso,.json"
               onChange={(event) => { setFile(event.target.files?.[0] ?? null); setCandidate(null); setRegistration({ configurationSchemaId: "", mappings: [] }); invalidate(); }} /></label>
               : source === "existing" ? <label>待加入文件<SelectControl ariaLabel="待加入文件" value={fileId} disabled={busy}
@@ -245,9 +276,10 @@ export function WorkbenchMemberAdditionDialog({ projectId, configSets, initialCo
               </>}
             {candidate && source === "upload" ? <p role="status">已保存候选：{candidate.fileName}；尚未加入配置。</p> : null}
             {!removeReference&&!sharedOnly?<div className="workbench-member-addition-dialog__columns">
-              {source !== "shared" ? <label>文件用途<SelectControl ariaLabel="文件用途" value={role} disabled={busy}
+              {source !== "shared" ? <label>文件用途<SelectControl ariaLabel="文件用途" value={role} disabled={busy || !targetMode}
                 onValueChange={(value) => { setRole(value); invalidate(); }}
-                options={(Object.keys(roleLabels) as Array<MemberAdditionBody["role"]>).map((value) => ({ value, label: roleLabels[value] }))} /></label> : <p>{conversionSource?"文件用途、顺序和项目根入口保持原样。":"用途：共享 include（项目根入口保持不变）"}</p>}
+                options={(Object.keys(roleLabels) as Array<MemberAdditionBody["role"]>).filter(value => targetMode !== "platform" || (value !== "base" && value !== "overlay"))
+                  .map(value => ({ value, label: roleLabels[value] }))} /></label> : <p>{conversionSource?"文件用途、顺序和项目根入口保持原样。":"用途：共享 include（项目根入口保持不变）"}</p>}
               {source!=="shared"?<label>文件顺序<Input aria-label="文件顺序" type="number" required min="0" max="100000" step="1" value={sortOrder}
                 onChange={(event) => { setSortOrder(event.target.value); invalidate(); }} /></label>:null}
             </div>:null}
@@ -257,7 +289,7 @@ export function WorkbenchMemberAdditionDialog({ projectId, configSets, initialCo
                 file={source === "upload" ? file : null} existingFile={source === "existing" ? availableFiles.find((item) => item.id === fileId) : undefined}
                 catalog={catalogRepository} files={fileRepository} value={registration} onChange={(value) => { setRegistration(value); invalidate(); }} /> : null}
             </details> : null}
-            <Button type="submit" disabled={busy || refreshRequired || refreshingReferences || !configSetId || (!removeReference&&(source === "shared" ? !resourceId || !versionId || sharedLoading || Boolean(sharedError) : source === "existing" ? !fileId : !file && !candidate))}>{busy ? "正在核对…" : removeReference?"预览移除引用":conversionSource?"预览共享转换":switchReference?"预览版本切换":"预览加入配置"}</Button>
+            <Button type="submit" disabled={busy || refreshRequired || refreshingReferences || !targetMode || !configSetId || (!removeReference&&(source === "shared" ? !resourceId || !versionId || sharedLoading || Boolean(sharedError) : source === "existing" ? !fileId : !file && !candidate))}>{busy ? "正在核对…" : removeReference?"预览移除引用":conversionSource?"预览共享转换":switchReference?"预览版本切换":"预览加入配置"}</Button>
           </fieldset>
         </form></details>
         {error||refreshError ? <p role="alert">{reference&&switchConflicts.length&&!uncertain?(removeReference?"移除引用未通过。":"版本切换未通过。"):error}{refreshError?`；重新核对失败：${refreshError}`:""}</p> : null}

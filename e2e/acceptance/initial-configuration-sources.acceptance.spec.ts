@@ -59,7 +59,8 @@ test("repairs an unresolved initialization overlay and pins a published include 
     await dismissXiaozeHint(page);
     const sourcePane = page.getByRole("region", { name: "DTS 编辑工作区" });
     await expect(sourcePane.getByRole("radio", { name: "编辑", exact: true })).toBeEnabled();
-    await expect(sourcePane.getByRole("button", { name: "共享 DTSI 依赖", exact: true })).toBeEnabled();
+    await expect(sourcePane.getByRole("button", { name: "共享 DTSI 依赖", exact: true })).toHaveCount(0);
+    await expect(initialize).toBeEnabled();
     await expect(sourcePane.locator(".cm-content")).toContainText("old-board.dtsi");
     await assertNoPageOverflow(page);
     await page.screenshot({ path: testInfo.outputPath("initial-dts-sources.png") });
@@ -137,7 +138,8 @@ test("repairs an unresolved initialization overlay and pins a published include 
     await expect(initialReason).toHaveValue("使用当前入口和固定的供电库版本");
     await expect(preview.getByRole("button", { name: "确认建立首条修订" })).toBeEnabled();
     await page.reload();
-    await page.getByRole("button", { name: "共享 DTSI 依赖", exact: true }).click();
+    await initialize.click();
+    await preview.getByRole("button", { name: "共享 DTSI 依赖", exact: true }).click();
     const savedList = pins.getByRole("list", { name: "直接依赖" });
     await expect(savedList).toContainText("vendor");
     await expect(savedList).toContainText("CMM 电源定义 · v1");
@@ -147,7 +149,6 @@ test("repairs an unresolved initialization overlay and pins a published include 
     expect((await revisionRows()).items).toEqual([]);
     await pins.getByRole("button", { name: "关闭", exact: true }).click();
 
-    await initialize.click();
     await expect(composition).toContainText("CMM 电源定义 · v1");
     await expect(composition).toContainText("vendor/power.dtsi");
     await preview.getByRole("textbox", { name: "初始化原因" }).fill("使用当前入口和固定的供电库版本");

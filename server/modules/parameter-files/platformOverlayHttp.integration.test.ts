@@ -293,6 +293,129 @@ describe("platform baselines and product overlays through the project workbench"
     expect(tombstone.rows[0].before).not.toBe(tombstone.rows[0].after);
   },120_000);
 
+  it.each(["ordered", "empty"] as const)("replaces staged dependencies only on confirmed association with an %s platform pin list", async kind => {
+    const set = await createConfigSet(db, home, { projectId, name: `legacy-pins-${kind}` });
+    const file = await uploadProjectParameterFile(db, store, home, {
+      projectId, fileName: `legacy-${kind}.dts`, bytes: Buffer.from("/dts-v1/; /plugin/; &board { board_id = <42>; };"),
+    });
+    await addConfigSetFile(db, home, { configSetId: set.id, fileId: file.file.id, role: "overlay", sortOrder: 0 });
+    const targetPins = kind === "ordered" ? pins : [];
+    const platform = await call<{item: Version}>(registry, "POST", {
+      name: `legacy-pins-${kind}`, configSource: '/dts-v1/; / { board: board {}; };', pins: targetPins,
+    });
+    expect(platform.status, platform.bodyText).toBe(201);
+    const prefix = `/api/v1/projects/${projectId}/config-sets/${set.id}`;
+    const draftsPath = `${prefix}/initial-configuration/shared-pins`;
+    type Draft = { item: { pins: Pin[]; digest: string } };
+    const stage = (expectedDigest: string, selected: Pin[]) => call<Draft>(draftsPath, "PUT", {
+      expectedDigest, pins: selected, reason: "Stage an independent root configuration",
+    });
+    const selected = { fileId: file.file.id, role: "overlay", sortOrder: 0, platformBaselineVersionId: platform.body.item.id };
+    const preview = () => call<{item: Preview}>(`${prefix}/member-addition/preview`, "POST", selected);
+    const apply = (proofToken: string) => call(`${prefix}/member-addition/apply`, "POST", {
+      ...selected, proofToken, reason: "Use the reviewed platform dependencies", clientMutationId: randomUUID(),
+    });
+    const references = async () => (await db.query<Pin>(`select resource_id as "resourceId", revision_id as "versionId", mount_path as "mountPath"
+      from public.project_shared_dtsi_references where config_set_id=$1 order by resource_id`, [set.id])).rows;
+    const empty = await call<Draft>(draftsPath);
+    expect(empty.status, empty.bodyText).toBe(200);
+    const staged = await stage(empty.body.item.digest, [...pins].reverse());
+    expect(staged.status, staged.bodyText).toBe(200);
+    const first = await preview();
+    expect(first.status, first.bodyText).toBe(200);
+    expect(first.body.item).toMatchObject({
+      platformBaseline: { replacedInitialPins: staged.body.item.pins },
+      diagnostics: expect.arrayContaining([expect.objectContaining({ severity: "warning", code: "platform-replaces-initial-pins" })]),
+    });
+    expect((await call<Draft>(draftsPath)).body.item).toEqual(staged.body.item);
+    expect(await references()).toEqual([]);
+
+    const changed = await stage(staged.body.item.digest, staged.body.item.pins.map(pin => ({ ...pin, mountPath: `legacy/${pin.mountPath}` })));
+    expect(changed.status, changed.bodyText).toBe(200);
+    const stale = await apply(first.body.item.proofToken);
+    expect(stale.status, stale.bodyText).toBe(409);
+    expect((await call<Draft>(draftsPath)).body.item).toEqual(changed.body.item);
+    expect(await references()).toEqual([]);
+    expect((await db.query("select id from public.dts_config_revisions where config_set_id=$1", [set.id])).rows).toEqual([]);
+    const refreshed = await preview();
+    expect(refreshed.status, refreshed.bodyText).toBe(200);
+    expect(refreshed.body.item.platformBaseline).toMatchObject({ replacedInitialPins: changed.body.item.pins });
+    const confirmed = await apply(refreshed.body.item.proofToken);
+    expect(confirmed.status, confirmed.bodyText).toBe(200);
+    expect(await references()).toEqual([...targetPins].sort((a, b) => a.resourceId.localeCompare(b.resourceId)));
+    const revisions = await db.query("select platform_version_id, overlay_order from public.dts_config_revisions where config_set_id=$1", [set.id]);
+    expect(revisions.rows).toEqual([{ platform_version_id: platform.body.item.id, overlay_order: [file.file.fileName] }]);
+    expect((await db.query("select initial_shared_dtsi_pins as pins from public.dts_config_set where id=$1", [set.id])).rows).toEqual([{ pins: [] }]);
+  }, 120_000);
+
+  it("associates an existing standalone revision with a published platform and keeps its old root, shared pin and product history", async () => {
+    const set = await createConfigSet(db, home, { projectId, name: "standalone-to-platform" });
+    const prefix = `/api/v1/projects/${projectId}/config-sets/${set.id}`;
+    const legacy = await publish("Standalone peripheral", [{ sourceName: "peripheral.dtsi", content: "/ { old-peripheral {}; };" }], "legacy");
+    const root = await uploadProjectParameterFile(db, store, home, { projectId, fileName: "standalone-base.dts",
+      bytes: Buffer.from('/dts-v1/;\n/include/ "legacy/peripheral.dtsi"\n/ { chassis: chassis { variant = "standalone"; }; };') });
+    const product = await uploadProjectParameterFile(db, store, home, { projectId, fileName: "standalone-product.dts",
+      bytes: Buffer.from('/dts-v1/; /plugin/; &chassis { product = "CMM"; };') });
+    await addConfigSetFile(db, home, { configSetId: set.id, fileId: root.file.id, role: "base", sortOrder: 0 });
+    await addConfigSetFile(db, home, { configSetId: set.id, fileId: product.file.id, role: "overlay", sortOrder: 1 });
+    const draft = await call<{item: { digest: string }}>(`${prefix}/initial-configuration/shared-pins`);
+    const staged = await call(`${prefix}/initial-configuration/shared-pins`, "PUT", {
+      expectedDigest: draft.body.item.digest, pins: [legacy], reason: "Use the standalone peripheral",
+    });
+    expect(staged.status, staged.bodyText).toBe(200);
+    const initial = { fileId: root.file.id, role: "base", sortOrder: 0, setAsRoot: true, initializeRoot: true };
+    const standalone = await call<{item: Preview}>(`${prefix}/member-addition/preview`, "POST", initial);
+    expect(standalone.status, standalone.bodyText).toBe(200);
+    const apply = (input: typeof initial | { fileId: string; role: string; sortOrder: number; platformBaselineVersionId: string }, proofToken: string) =>
+      call<{item: { configRevisionId: string }}>(`${prefix}/member-addition/apply`, "POST", {
+        ...input, proofToken, reason: "Confirm the reviewed project configuration", clientMutationId: randomUUID(),
+      });
+    const established = await apply(initial, standalone.body.item.proofToken);
+    expect(established.status, established.bodyText).toBe(200);
+    const members = async (revision: string) => (await db.query(`select source_name, file_version_id, role, shared_reference
+      from public.dts_config_revision_members where config_revision_id=$1 order by source_name`, [revision])).rows;
+    const priorMembers = await members(established.body.item.configRevisionId);
+    expect(priorMembers).toEqual(expect.arrayContaining([
+      expect.objectContaining({ source_name: root.file.fileName, role: "base" }),
+      expect.objectContaining({ source_name: product.file.fileName, role: "overlay", file_version_id: product.version.id }),
+      expect.objectContaining({ source_name: "legacy/peripheral.dtsi", shared_reference: expect.objectContaining({ versionId: legacy.versionId }) }),
+    ]));
+    const platform = await call<{item: Version}>(registry, "POST", {
+      name: "Platform for existing standalone", configSource: '/dts-v1/;\n/include/ "bus.dtsi"\n/ { chassis: chassis { variant = "platform"; }; };',
+      pins: [pins[1]],
+    });
+    expect(platform.status, platform.bodyText).toBe(201);
+    const selection = { fileId: product.file.id, role: "overlay", sortOrder: 0, platformBaselineVersionId: platform.body.item.id };
+    const refused = await call(`${prefix}/member-addition/preview`, "POST", { ...selection, fileId: root.file.id });
+    expect(refused.status, refused.bodyText).toBe(400);
+    expect(refused.bodyText).toContain("/plugin/;");
+    const preview = await call<{item: Preview}>(`${prefix}/member-addition/preview`, "POST", selection);
+    expect(preview.status, preview.bodyText).toBe(200);
+    expect(preview.body.item).toMatchObject({
+      entryFile: "config.dts", overlayOrder: [product.file.fileName],
+      platformBaseline: { previousVersionId: null, versionId: platform.body.item.id },
+      sharedSwitch: {
+        dependencies: { before: [{ mountPath: legacy.mountPath }], after: [{ mountPath: pins[1]!.mountPath }] },
+        effective: expect.arrayContaining([expect.objectContaining({ node: "/chassis", property: "variant", before: '"standalone"', after: '"platform"' })]),
+      },
+    });
+    const refs = async () => (await db.query("select revision_id from public.project_shared_dtsi_references where config_set_id=$1", [set.id])).rows;
+    expect(await refs()).toEqual([{ revision_id: legacy.versionId }]);
+    const result = await apply(selection, preview.body.item.proofToken);
+    expect(result.status, result.bodyText).toBe(200);
+    expect(await refs()).toEqual([{ revision_id: pins[1]!.versionId }]);
+    expect(await members(established.body.item.configRevisionId)).toEqual(priorMembers);
+    expect(await members(result.body.item.configRevisionId)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ source_name: "config.dts", role: "base" }),
+      expect.objectContaining({ source_name: root.file.fileName, role: "include", file_version_id: root.version.id }),
+      expect.objectContaining({ source_name: product.file.fileName, role: "overlay", file_version_id: product.version.id }),
+    ]));
+    const revisions = await db.query("select entry_file, platform_version_id from public.dts_config_revisions where config_set_id=$1 order by revision_number", [set.id]);
+    expect(revisions.rows).toEqual([
+      { entry_file: root.file.fileName, platform_version_id: null }, { entry_file: "config.dts", platform_version_id: platform.body.item.id },
+    ]);
+  }, 120_000);
+
   it("saves the original overlay, establishes its real platform target and preflights a subsequent parameter edit", async () => {
     const set = await createConfigSet(db, home, {projectId, name:"CMM-24501"});
     const base = `/api/v1/projects/${projectId}/config-sets/${set.id}`;
@@ -319,6 +442,7 @@ describe("platform baselines and product overlays through the project workbench"
     expect(preview.status, preview.bodyText).toBe(200);
     expect(preview.body.item).toMatchObject({entryFile:"config.dts", overlayOrder:["cmm-overlay.dts"],
       platformBaseline:{versionId:platform.body.item.id, overlayFileId:file.file.id}});
+    expect(preview.body.item.platformBaseline).not.toHaveProperty("replacedInitialPins");
     const wrongPlatform = await call(`${base}/member-addition/apply`, "POST", {
       ...select(missing.body.item.id), proofToken:preview.body.item.proofToken, reason:"A different platform", clientMutationId:randomUUID(),
     });

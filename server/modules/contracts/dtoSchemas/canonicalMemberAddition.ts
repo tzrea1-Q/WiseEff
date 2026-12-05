@@ -51,7 +51,8 @@ export const memberAdditionIntentActionSchema=z.object({}).strict();
 export type MemberAdditionIntent=z.infer<typeof memberAdditionIntentSchema>;
 export const platformBaselineSelectionSchema = z.object({
   versionId: z.string(), name: z.string(), version: z.number().int(), previousVersionId: z.string().nullable(),
-  configFileId: z.string(), configFileVersionId: z.string(), overlayFileId: z.string(), overlayFileVersionId: z.string()
+  configFileId: z.string(), configFileVersionId: z.string(), overlayFileId: z.string(), overlayFileVersionId: z.string(),
+  replacedInitialPins: z.array(sharedDtsiDependencySchema).min(1).max(32).optional()
 });
 export type PlatformBaselineSelection = z.infer<typeof platformBaselineSelectionSchema>;
 export const memberAdditionPreviewResponseSchema = z.object({ item: z.object({

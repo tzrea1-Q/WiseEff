@@ -125,13 +125,62 @@ test("manages an organization baseline independently, retaining exact package pi
   const added = await catalogJson(page.request, "POST", `/api/v1/projects/aurora/config-sets/${configSet}/files`,
     { data: { fileId, role: "overlay", sortOrder: 0 } });
   expect(added.status, JSON.stringify(added.body)).toBe(201);
-  await page.goto(catalogAppUrl(`/parameter-admin/projects/aurora/configuration?configSet=${configSet}&file=${fileId}`));
-  await page.getByRole("button", { name: "关联平台基线", exact: true }).click();
-  const publishedChoices = page.getByRole("combobox", { name: "已发布平台版本", exact: true });
+  const projectConfiguration = `/api/v1/projects/aurora/config-sets/${configSet}`;
+  const projectPinWrites: string[] = [];
+  page.on("request", request => {
+    if (request.method() !== "GET" && new URL(request.url()).pathname === `${projectConfiguration}/initial-configuration/shared-pins`) {
+      projectPinWrites.push(request.method());
+    }
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(catalogAppUrl(`/parameter-admin/projects/aurora/configuration?configSet=${configSet}&file=${fileId}&tab=source`));
+  const source = page.getByRole("region", { name: "DTS 编辑工作区" });
+  const associate = page.getByRole("button", { name: "关联平台基线", exact: true });
+  await expect(associate).toBeEnabled();
+  await expect(source.locator(".cm-content")).toContainText("&rootparam");
+  await expect(source.getByRole("button", { name: "共享 DTSI 依赖", exact: true })).toHaveCount(0);
+  await expect(source.getByRole("button", { name: "关联平台基线", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "配置", exact: true }).click();
+  await expect(page.getByRole("menuitem", { name: "配置组成", exact: true })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "关联平台基线", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: "共享 DTSI 依赖", exact: true })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath("project-platform-entry-1440.png") });
+  await associate.press("Enter");
+  const association = page.getByRole("dialog", { name: "关联平台基线", exact: true });
+  await expect(association.getByRole("button", { name: "导入并发布平台基线" })).toHaveCount(0);
+  await expect(association.getByRole("button", { name: "修改共享包和顺序" })).toHaveCount(0);
+  const publishedChoices = association.getByRole("combobox", { name: "已发布平台版本", exact: true });
   expect(await readSelectControlOptions(publishedChoices)).toEqual(expect.arrayContaining([
     { value: v2.id, label: "nanchang · v2", disabled: false },
     { value: v1.id, label: "nanchang · v1", disabled: false },
   ]));
+  await selectControlOption(publishedChoices, v2.id);
+  await association.getByText("平台固定共享包（优先级从低到高）", { exact: true }).click();
+  await expect(association.getByRole("listitem")).toHaveText([/common · v1.*vendor/, /nanchang · v1.*资源原路径/]);
+  await association.getByRole("button", { name: "预览平台关联" }).click();
+  const preview = association.getByRole("region", { name: "平台关联预览" });
+  await expect(preview).toContainText("nanchang · v2");
+  await expect(preview).toContainText("config.dts");
+  await expect(preview).toContainText("overlay.dts");
+  const confirm = association.getByRole("button", { name: "确认建立首条修订", exact: true });
+  await expect(confirm).toBeDisabled();
+  await preview.getByRole("textbox", { name: "变更原因" }).fill("使用 nanchang 平台版本及其固定资源包");
+  await page.screenshot({ path: testInfo.outputPath("project-platform-association-1440.png") });
+  await confirm.click();
+  await expect(association).toBeHidden();
+  await expect(page.getByRole("button", { name: "切换平台基线", exact: true })).toBeEnabled();
+  const exported = await catalogJson(page.request, "GET", `${projectConfiguration}/export`);
+  expect(exported.status, JSON.stringify(exported.body)).toBe(200);
+  expect(exported.body).toMatchObject({
+    manifest: { sourcePackage: { platformVersionId: v2.id, platformPins: pins, entryFile: "config.dts", overlayOrder: ["overlay.dts"] } },
+    files: expect.arrayContaining([
+      expect.objectContaining({ name: "vendor/common/common_power.dtsi", content: expect.stringContaining("rootparam:") }),
+      expect.objectContaining({ name: "nanchang/nanchang_vdec.dtsi", content: expect.stringContaining("vdec:") }),
+    ]),
+  });
+  expect(projectPinWrites).toEqual([]);
   expect(failures).toEqual([]);
 });
 

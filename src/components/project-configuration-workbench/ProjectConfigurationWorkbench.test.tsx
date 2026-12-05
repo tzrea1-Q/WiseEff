@@ -565,29 +565,27 @@ function legacyDraftStorage(baseVersionId = "version-board-12") {
 }
 
 describe("ProjectConfigurationWorkbench", () => {
-  it("publishes build inputs, displays every located and unlocated platform error, and binds only after exact preview confirmation", async () => {
+  it("uses the published platform without configuring project pins and binds only after exact preview confirmation", async () => {
     const platformId = "23333333-3333-4333-8333-333333333333";
-    const raw = '/dts-v1/;\r\n#if FEATURE\r\n/ { rootparam: node {}; };\r\n#endif\r\n';
+    const oldPin = {resourceId:"43333333-3333-4333-8333-333333333333",versionId:"53333333-3333-4333-8333-333333333333",mountPath:"legacy"};
     const plugin = '/dts-v1/; /plugin/; &rootparam { board-number = <24501>; };';
     const published = {id:platformId, name:"CMM", version:1, pins:[], buildInputs:{includeSearchPaths:["headers"],defines:{FEATURE:"1"}}, createdAt:"today"};
     const body = {fileId:"file-board", role:"overlay", sortOrder:0, platformBaselineVersionId:platformId};
-    let saved = false, previewCalls = 0, applied = false;
+    let previewCalls = 0, applied = false;
+    const forbiddenRequests: string[] = [];
     const apiClient = createApiClient({baseUrl:"", fetchImpl: async (input, init)=>{
       const path = String(input), data = init?.body ? JSON.parse(String(init.body)) : undefined;
-      if (path.endsWith("/shared-pins")) return Response.json({item:{pins:[],digest:"a".repeat(64)}});
-      if (path.includes("/dts-platform-versions?")) return Response.json({items:saved ? [published] : [],total:saved ? 1 : 0});
-      if (path.endsWith("/dts-platform-versions")) {
-        expect(data).toEqual({name:"CMM",configSource:raw,pins:[],buildInputs:published.buildInputs});
-        saved = true; return Response.json({item:{...published,configSource:raw}}, {status:201});
-      }
+      if (path.endsWith("/shared-pins") || path.endsWith("/dts-platform-versions")) forbiddenRequests.push(path);
+      if (path.includes("/dts-platform-versions?")) return Response.json({items:[published],total:1});
       if (path.endsWith("/member-addition/preview")) {
         expect(data).toEqual(body); previewCalls++;
         if (previewCalls === 1) return Response.json({error:{code:"VALIDATION_FAILED",message:"配置引用不完整。",details:{
           diagnostics:[{message:"缺少目标节点。",sourceName:"aurora-board.dts",line:2,column:1,rawMessage:"Original unresolved target"},{message:"缺少输入文件。"}]}}},{status:400});
         return Response.json({item:{proofToken:"b".repeat(64), configSetId:"cs-default",fileName:"aurora-board.dts",format:"dts",
-          members:[], entryFile:"config.dts",includeSearchPaths:[],overlayOrder:["aurora-board.dts"],diagnostics:[],
+          members:[], entryFile:"config.dts",includeSearchPaths:[],overlayOrder:["aurora-board.dts"],
+          diagnostics:[{severity:"warning",code:"platform-replaces-initial-pins",message:"确认后将采用平台固定的资源包。"}],
           platformBaseline:{versionId:platformId,name:"CMM",version:1,previousVersionId:null,configFileId:"platform",configFileVersionId:"platform-source",
-            overlayFileId:"file-board",overlayFileVersionId:"version-board-12"},
+            overlayFileId:"file-board",overlayFileVersionId:"version-board-12",replacedInitialPins:[oldPin]},
           impact:{parameterChanges:1,nodeAdditions:1,nodeRemovals:0,retainedBindings:0,sourceReplacements:0}}});
       }
       if (path.endsWith("/member-addition/apply")) {
@@ -596,24 +594,22 @@ describe("ProjectConfigurationWorkbench", () => {
       }
       throw new Error("Unexpected path " + path);
     }});
-    renderSourceWorkbench({apiClient, fileRepository:createFileRepository({downloadVersion:vi.fn(async()=>({fileName:"aurora-board.dts",
+    renderSourceWorkbench({apiClient,
+      search:`?tab=source&organization=org-1&configSet=cs-default&initialSharedTarget=cs-default&initialSharedResource=${oldPin.resourceId}&initialSharedVersion=${oldPin.versionId}`,
+      fileRepository:createFileRepository({downloadVersion:vi.fn(async()=>({fileName:"aurora-board.dts",
       contentType:"text/plain",bytes:new TextEncoder().encode(plugin)}))}), topologyRepository:createTopologyRepository({
       listConfigRevisions:vi.fn(async()=>applied ? [{id:"first",configSetId:"cs-default",revisionNumber:1,status:"resolved" as const,createdAt:"today",
         entryFile:"config.dts",overlayOrder:["aurora-board.dts"],platformVersionId:platformId}] : [])})});
     expect(await screen.findByText("产品 overlay 源码版本已保存，待关联平台基线。")).toBeVisible();
     expect(screen.queryByRole("button",{name:"以此文件建立首条修订"})).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button",{name:"关联平台基线"}));
+    expect(screen.queryByRole("dialog",{name:"初始化共享 DTSI 依赖"})).not.toBeInTheDocument();
+    expect(screen.queryByRole("button",{name:"共享 DTSI 依赖"})).not.toBeInTheDocument();
+    fireEvent.click(within(screen.getByLabelText("配置命令栏")).getByRole("button",{name:"关联平台基线"}));
     const dialog = within(await screen.findByRole("dialog",{name:"关联平台基线"}));
-    fireEvent.click(await dialog.findByRole("button",{name:"导入并发布平台基线"}));
-    fireEvent.change(dialog.getByLabelText("平台名称"), {target:{value:"CMM"}});
-    const config = new File([raw],"config.dts");
-    Object.defineProperty(config,"arrayBuffer",{value:async()=>new TextEncoder().encode(raw).buffer});
-    fireEvent.change(dialog.getByLabelText("平台入口 config.dts"),{target:{files:[config]}});
-    fireEvent.click(dialog.getByText("构建设置"));
-    fireEvent.change(dialog.getByLabelText("头文件搜索目录"),{target:{value:"headers"}});
-    fireEvent.change(dialog.getByLabelText("预处理宏"),{target:{value:"FEATURE=1"}});
-    await waitFor(()=>expect(dialog.getByRole("button",{name:"发布平台版本"})).toBeEnabled());
-    fireEvent.click(dialog.getByRole("button",{name:"发布平台版本"}));
+    expect(dialog.queryByRole("button",{name:"导入并发布平台基线"})).not.toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.click(await dialog.findByRole("combobox",{name:"已发布平台版本"}));
+    await user.click(screen.getByRole("option",{name:"CMM · v1"}));
     const check = await dialog.findByRole("button",{name:"预览平台关联"});
     fireEvent.click(check);
     expect(await dialog.findByText("aurora-board.dts:2:1")).toBeVisible();
@@ -623,10 +619,14 @@ describe("ProjectConfigurationWorkbench", () => {
     expect(dialog.queryByRole("button",{name:"确认建立首条修订"})).not.toBeInTheDocument();
     fireEvent.click(check);
     const apply = await dialog.findByRole("button",{name:"确认建立首条修订"});
+    expect(dialog.getByText("确认后将采用平台固定的资源包。")).toBeVisible();
+    fireEvent.click(dialog.getByText("查看将被替换的项目暂存依赖"));
+    expect(dialog.getByText(/· legacy/)).toBeVisible();
     expect(apply).toBeDisabled(); expect(applied).toBe(false);
     fireEvent.change(dialog.getByLabelText("变更原因"),{target:{value:"固定产品平台"}}); fireEvent.click(apply);
     await waitFor(()=>expect(applied).toBe(true));
     expect(await screen.findByRole("button",{name:"切换平台基线"})).toBeVisible();
+    expect(forbiddenRequests).toEqual([]);
   });
 
   it("waits for the platform revision before defaulting to the editable product overlay, and keeps explicit config links read-only", async () => {
@@ -649,6 +649,37 @@ describe("ProjectConfigurationWorkbench", () => {
     renderSourceWorkbench({dtsRepository,topologyRepository,search:"?configSet=cs-default&file=platform-config&tab=source"});
     expect(await screen.findByText(/平台基线入口 · 只读/)).toBeVisible();
     expect(screen.queryByRole("radio",{name:"编辑"})).not.toBeInTheDocument();
+  });
+
+  it("offers an existing standalone revision the platform association when its private product overlay is selected", async () => {
+    const platformId = "23333333-3333-4333-8333-333333333333";
+    const platform = {id:platformId, name:"nanchang", version:2, pins:[], createdAt:"today"};
+    const apiClient = createApiClient({baseUrl:"", fetchImpl: async input => {
+      if (String(input).includes("/dts-platform-versions?")) return Response.json({items:[platform],total:1});
+      if (String(input).endsWith("/member-addition/preview")) return Response.json({item:{
+        proofToken:"a".repeat(64),configSetId:"cs-default",fileName:"aurora-board.dts",format:"dts",members:[],
+        entryFile:"config.dts",includeSearchPaths:[],overlayOrder:["aurora-board.dts"],diagnostics:[],
+        platformBaseline:{versionId:platformId,name:platform.name,version:2,previousVersionId:null,configFileId:"cfg",configFileVersionId:"v2",
+          overlayFileId:"file-board",overlayFileVersionId:"version-board-12"},
+        sharedSwitch:{beforeVersion:0,afterVersion:2,dependencies:{before:[],after:[]},sources:[],effective:[],
+          build:{mode:"release",passed:true,includeSearchPaths:[],defines:{}}},
+        impact:{parameterChanges:0,nodeAdditions:0,nodeRemovals:0,retainedBindings:0,sourceReplacements:0}
+      }});
+      throw new Error("Unexpected path " + input);
+    }});
+    renderSourceWorkbench({apiClient, fileRepository:createFileRepository({downloadVersion:vi.fn(async()=>({
+      fileName:"aurora-board.dts",contentType:"text/plain",bytes:new TextEncoder().encode("/dts-v1/; /plugin/; / {};")
+    }))})});
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button",{name:"关联平台基线"}));
+    const dialog = within(screen.getByRole("dialog",{name:"关联平台基线"}));
+    await user.click(await dialog.findByRole("combobox",{name:"已发布平台版本"}));
+    await user.click(screen.getByRole("option",{name:"nanchang · v2"}));
+    await user.click(dialog.getByRole("button",{name:"预览平台关联"}));
+    expect(await dialog.findByRole("button",{name:"确认关联平台"})).toBeDisabled();
+    await user.click(dialog.getByText("配置差异"));
+    expect(dialog.getByText(/原配置使用项目根 DTS/)).toBeVisible();
+    expect(dialog.queryByRole("button",{name:"确认建立首条修订"})).not.toBeInTheDocument();
   });
 
   it("registers and applies a shared addition to the configuration selected in the dialog",async()=>{
@@ -1670,12 +1701,16 @@ describe("ProjectConfigurationWorkbench", () => {
       }
       return Response.json({item: {pins: [], digest: "e".repeat(64)}});
     }});
-    renderSourceWorkbench({ apiClient, topologyRepository: createTopologyRepository({ listConfigRevisions: vi.fn(async () => []) }) });
+    renderSourceWorkbench({ apiClient, topologyRepository: createTopologyRepository({ listConfigRevisions: vi.fn(async () => []) }),
+      search:"?tab=source&organization=org-1&configSet=cs-default&initialSharedTarget=cs-default&initialSharedResource=11111111-1111-4111-8111-111111111111&initialSharedVersion=22222222-2222-4222-8222-222222222222" });
+    await screen.findByRole("button", {name: "以此文件建立首条修订"});
+    expect(screen.queryByRole("dialog", {name: "初始化共享 DTSI 依赖"})).not.toBeInTheDocument();
     fireEvent.click(await screen.findByRole("button", {name: "以此文件建立首条修订"}));
     const first = await screen.findByRole("dialog", {name: "建立首条配置修订"});
     fireEvent.change(within(first).getByRole("textbox", {name: "初始化原因"}), {target: {value: "使用项目入口"}});
     fireEvent.click(await within(first).findByRole("button", {name: "共享 DTSI 依赖"}));
     const dependencies = await screen.findByRole("dialog", {name: "初始化共享 DTSI 依赖"});
+    expect(await within(dependencies).findByRole("region", {name: "选择依赖版本"})).toBeVisible();
     fireEvent.click(within(dependencies).getByRole("button", {name: "关闭"}));
     const resumed = await screen.findByRole("dialog", {name: "建立首条配置修订"});
     expect(await within(resumed).findByRole("alert")).toHaveTextContent("缺少来源");
