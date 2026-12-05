@@ -15,7 +15,7 @@ import { assertCanonicalValueConstraints } from "../parameter-bindings/values/se
 import { readSourceRegistrationAgreement } from "../parameter-bindings/binding";
 import { DefinitionRevisionId, ParameterDefinitionId, ProjectValueId, type ContractJsonValue } from "../parameter-catalog-contract";
 import { ingestConfigRevisionInTransaction, prepareReviewedSourceContinuity, type ReviewedSourceContinuity } from "../parameter-topology/ingestService";
-import { insertConfigRevision, insertConfigRevisionMembers, nextConfigRevisionNumber } from "../parameter-topology/repository";
+import { CONTINUITY_BASELINE_STATUSES, insertConfigRevision, insertConfigRevisionMembers, nextConfigRevisionNumber } from "../parameter-topology/repository";
 import type { ConfigRevisionMemberRole } from "../parameter-topology/types";
 import { loadOrganizationCatalogSnapshot } from "../parameter-modules/recognitionSettings";
 import { createDtsToolchainRunner } from "./dtsToolchain";
@@ -71,13 +71,20 @@ async function revisionMembers(tx: Queryable, auth: AuthContext, projectId: stri
     order by member.sort_order,member.file_id`, [revisionId,parameterOrganizationId(auth),projectId,configSetId])).rows;
 }
 
+async function currentSnapshotRevision(tx: Queryable, auth: AuthContext, projectId: string, configSetId: string) {
+  return (await tx.query<Revision>(`select * from public.dts_config_revisions
+    where organization_id=$1 and project_id=$2 and config_set_id=$3
+      and (status='resolved' or (project_source_layers is not null and status=any($4::text[])))
+    order by revision_number desc limit 1`,
+    [parameterOrganizationId(auth), projectId, configSetId, [...CONTINUITY_BASELINE_STATUSES]])).rows[0];
+}
+
 /** Capture only an actually persisted complete source composition; legacy sets
  * keep their legacy baseline, with explicit missing-information diagnostics. */
 export async function captureBaselineSourceSnapshot(tx: Queryable, auth: AuthContext, projectId: string, configSetId: string): Promise<BaselineSourceSnapshot | null> {
   const canonical = (await tx.query(`select id from parameter_catalog.project_parameter_source_occurrences
     where organization_id=$1 and project_id=$2 and config_set_id=$3 limit 1`, [parameterOrganizationId(auth),projectId,configSetId])).rows.length > 0;
-  const revision = (await tx.query<Revision>(`select * from public.dts_config_revisions where organization_id=$1 and project_id=$2
-    and config_set_id=$3 and status='resolved' order by revision_number desc limit 1`, [parameterOrganizationId(auth),projectId,configSetId])).rows[0];
+  const revision = await currentSnapshotRevision(tx, auth, projectId, configSetId);
   if (!revision) {
     if (!canonical) return null;
     conflict("当前规范配置没有完整来源修订，请先在配置编辑器完成配置构建。");
@@ -126,12 +133,12 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
       where request.organization_id=revision.organization_id and request.project_id=revision.project_id and request.status='approved'
         and request.applied_source_result->>'configRevisionId'=revision.id limit 1) as source_pin_count
     from public.dts_config_revisions revision where revision.organization_id=$1 and revision.project_id=$2 and revision.config_set_id=$3
-      and revision.status='resolved'
+      and (revision.status='resolved' or (revision.project_source_layers is not null and revision.status=any($6::text[])))
       and (select count(*) from public.dts_config_revision_members member where member.config_revision_id=revision.id)=$4
       and not exists(select 1 from public.dts_release_baseline_members saved where saved.baseline_id=$5
         and not exists(select 1 from public.dts_config_revision_members member where member.config_revision_id=revision.id
           and member.file_id=saved.file_id and member.file_version_id=saved.file_version_id)) order by revision.revision_number desc`,
-    [parameterOrganizationId(auth),input.projectId,configSetId,pinned.length,input.baselineId])).rows;
+    [parameterOrganizationId(auth),input.projectId,configSetId,pinned.length,input.baselineId,[...CONTINUITY_BASELINE_STATUSES]])).rows;
   preview.historicalRevisions = historical.filter((row) => row.source_pin_count !== null).map((row) => ({ id: row.id,revisionNumber: row.revision_number }));
   const selected = baseline.source_snapshot?.configRevisionId ?? input.sourceConfigRevisionId;
   const targetRevision = historical.find((row) => row.id === selected);
@@ -141,8 +148,7 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
     return { preview,configSetId };
   }
   if (!targetRevision || (!baseline.source_snapshot && targetRevision.source_pin_count === null)) conflict("选定历史修订没有快照所钉的完整成员版本及参数来源清单，请重新选择。");
-  const current = (await tx.query<Revision>(`select * from public.dts_config_revisions where organization_id=$1 and project_id=$2
-    and config_set_id=$3 and status='resolved' order by revision_number desc limit 1`,[parameterOrganizationId(auth),input.projectId,configSetId])).rows[0];
+  const current = await currentSnapshotRevision(tx, auth, input.projectId, configSetId);
   if (!current) conflict("当前配置来源修订不存在。");
   if (targetRevision.platform_version_id !== current.platform_version_id) {
     preview.missingInformation = [targetRevision.platform_version_id

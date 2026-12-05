@@ -495,7 +495,7 @@ describe("config set and baseline routes", () => {
     expect(exportService.exportConfigSet).toHaveBeenCalledWith(
       db,
       expect.objectContaining({ organization: expect.objectContaining({ id: "org-1" }) }),
-      "cs-1",
+      { projectId: "project-1", configSetId: "cs-1" },
       { objectStore, validator: undefined },
       { requestId: "test-request" }
     );

@@ -213,7 +213,7 @@ export async function exportFile(
 export async function exportConfigSet(
   db: Database,
   auth: AuthContext,
-  configSetId: string,
+  { projectId, configSetId }: { projectId: string; configSetId: string },
   deps: ExportConfigSetDeps,
   context: ExportServiceContext = {}
 ): Promise<ExportConfigSetResult> {
@@ -223,7 +223,7 @@ export async function exportConfigSet(
     organizationId: parameterOrganizationId(auth),
     configSetId
   });
-  if (!configSet) {
+  if (!configSet || configSet.projectId !== projectId) {
     throw new ApiError("NOT_FOUND", "Config set not found.", { configSetId });
   }
 

@@ -14,7 +14,14 @@
 .workbench-project-sources__files li > button { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); width: 100%; text-align: left; padding: var(--space-2); color: var(--text); border-radius: var(--radius-sm); }
 .workbench-project-sources__files li > button:hover,
 .workbench-project-sources__files li > button[aria-current] { background: var(--surface-raised); }
-.workbench-project-sources__files li > button[aria-current] { box-shadow: inset 2px 0 var(--accent); font-weight: 600; }
+.workbench-project-sources__files li > button[aria-current] { position: relative; font-weight: 600; }
+.workbench-project-sources__files li > button[aria-current]::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  border-inline-start: 2px solid var(--accent);
+}
 .workbench-project-sources__files li span,
 .workbench-platform-resolutions td { overflow-wrap: anywhere; }
 .workbench-project-sources__files small { white-space: nowrap; color: var(--text-muted); }

@@ -203,8 +203,9 @@ describe("platform baselines and product overlays through the project workbench"
     const prefix = `/api/v1/projects/${projectId}/config-sets/${set.id}`;
     const sources = `${prefix}/project-sources`;
     const read = () => call<{item:ProjectSourceDraft}>(sources);
-    const platform = await call<{item:Version}>(registry,"POST",{name:"Validated private platform",pins:[],configSource:
-      '/dts-v1/; / { model="Test board"; compatible="wiseeff,test-board"; #address-cells=<1>; #size-cells=<1>; board: options {}; };'});
+    const shared = await publish("Validated board pins",[{sourceName:"board/pin.dtsi",content:"/ { platform-pin {}; };"}],"");
+    const platform = await call<{item:Version}>(registry,"POST",{name:"Validated private platform",pins:[shared],configSource:
+      '/dts-v1/;\n/include/ "board/pin.dtsi"\n/ { model="Test board"; compatible="wiseeff,test-board"; #address-cells=<1>; #size-cells=<1>; board: options {}; };'});
     expect(platform.status,platform.bodyText).toBe(201);
     const saveAndApply = async (current:ProjectSourceDraft, members:ProjectSourceDraftSave["members"]) => {
       const staged = await call<{item:ProjectSourceDraft}>(sources,"PUT",{
@@ -226,6 +227,15 @@ describe("platform baselines and product overlays through the project workbench"
     const validation = await call<{item:{status:string}}>(`/api/v2/projects/${projectId}/config-revisions/${first}/validate`,"POST",{});
     expect(validation.status,validation.bodyText).toBe(200);
     expect(validation.body.item.status,validation.bodyText).toBe("passed");
+    const readiness = await call<{item:{gateToken:string}}>(`${prefix}/release-readiness`);
+    expect(readiness.status,readiness.bodyText).toBe(200);
+    const snapshot = await call<{item:{id:string}}>(`${prefix}/baselines`,"POST",{
+      name:"Validated board pins",gateToken:readiness.body.item.gateToken});
+    expect(snapshot.status,snapshot.bodyText).toBe(201);
+    const frozenSnapshot = async () => (await db.query<{source_snapshot:{configRevisionId:string}}>(
+      "select source_snapshot from public.dts_release_baseline where id=$1",[snapshot.body.item.id])).rows[0]!.source_snapshot;
+    const originalSnapshot = await frozenSnapshot();
+    expect(originalSnapshot).toMatchObject({configRevisionId:first});
     const current = (await read()).body.item;
     expect(current).toMatchObject({hasChanges:false,baseRevisionId:first,requiredPrivatePaths:["board/pin.dtsi"]});
     const second = await saveAndApply(current,current.members.map(file=> file.role==="include"
@@ -235,6 +245,28 @@ describe("platform baselines and product overlays through the project workbench"
     expect(revisions.rows).toEqual([{id:first,status:"validated"},{id:second,status:"resolved"}]);
     expect((await read()).body.item).toMatchObject({hasChanges:false,baseRevisionId:second,
       members:expect.arrayContaining([expect.objectContaining({sourceName:"board/pin.dtsi",content:'&board { status="disabled"; };'})])});
+    const currentValidation = await call<{item:{status:string}}>(`/api/v2/projects/${projectId}/config-revisions/${second}/validate`,"POST",{});
+    expect(currentValidation.body.item.status,currentValidation.bodyText).toBe("passed");
+    const baselinePath = `/api/v1/projects/${projectId}/baselines/${snapshot.body.item.id}`;
+    const review = await call<{item:{canonical:{canRestore:boolean;sourceConfigRevisionId:string;proofToken:string}}}>(`${baselinePath}/restore-preview`);
+    expect(review.status,review.bodyText).toBe(200);
+    expect(review.body.item.canonical).toMatchObject({canRestore:true,sourceConfigRevisionId:first});
+    const confirmation = {sourceConfigRevisionId:first,proofToken:review.body.item.canonical.proofToken,
+      confirmCompositionChanges:true,reason:"Restore verified pins",clientMutationId:randomUUID()};
+    expect((await call(`${baselinePath}/rollback`,"POST",confirmation,guest)).status).toBe(403);
+    expect([403,404]).toContain((await call(`${baselinePath}/rollback`,"POST",confirmation,foreign)).status);
+    const restore = await call<{item:{configRevisionId:string}}>(`${baselinePath}/rollback`,"POST",confirmation);
+    expect(restore.status,restore.bodyText).toBe(200);
+    const restored = restore.body.item.configRevisionId;
+    expect((await read()).body.item).toMatchObject({baseRevisionId:restored,requiredPrivatePaths:["board/pin.dtsi"],
+      members:expect.arrayContaining([expect.objectContaining({sourceName:"board/pin.dtsi",content:'&board { status="okay"; };'})])});
+    const historicalOrigins = async (id:string) => (await db.query<{include_resolutions:ProjectIncludeResolution[]}>(
+      "select include_resolutions from public.dts_config_revisions where id=$1",[id])).rows[0]!.include_resolutions;
+    for (const revision of [first,restored]) expect(await historicalOrigins(revision)).toEqual(expect.arrayContaining([
+      expect.objectContaining({sourceName:"config.dts",requestedPath:"board/pin.dtsi",origin:"platform",versionId:shared.versionId}),
+      expect.objectContaining({sourceName:"overlay.dts",requestedPath:"board/pin.dtsi",origin:"project"}),
+    ]));
+    expect(await frozenSnapshot()).toEqual(originalSnapshot);
   },120_000);
 
   it("serializes conflicting drafts, rejects foreign file identities and discards only a reviewed generation", async () => {
@@ -330,6 +362,12 @@ describe("platform baselines and product overlays through the project workbench"
       expect(run.body.item.artifact?.sha256).toBeTruthy();
       const exported = await call<ExportConfigSetResult>(`${prefix}/export`);
       expect(exported.status,exported.bodyText).toBe(200);
+      if (project === "product-b") {
+        const mismatched = await call<{error:{code:string}}>(`/api/v1/projects/product-a/config-sets/${set.id}/export`);
+        expect(mismatched.status, mismatched.bodyText).toBe(404);
+        expect(mismatched.body.error.code).toBe("NOT_FOUND");
+        expect(mismatched.body).not.toHaveProperty("files");
+      }
       expect(exported.body.manifest.validation?.ok).toBe(true);
       expect(exported.body.manifest.sourcePackage).toMatchObject({schemaVersion:"wiseeff-config-set/v3",platformVersionId:baseline.body.item.id,
         includeResolutions:expect.arrayContaining([expect.objectContaining({origin:"project",sourceName:"overlay.dts",targetFileId:productPin.id})])});
@@ -433,8 +471,9 @@ describe("platform baselines and product overlays through the project workbench"
     const revision = applied.body.item.configRevisionId;
     const history = await call<{item:TopologyTree}>(`/api/v2/projects/${projectId}/config-sets/${set.id}/revisions/${revision}/topology`);
     expect(history.status, history.bodyText).toBe(200);
-    if (history.body.item.view !== "effective") throw new Error("Expected the frozen effective board topology");
-    expect(history.body.item.nodes.map(node => node.locator)).toContain("/device");
+    const tree: TopologyTree = history.body.item;
+    if (tree.view !== "effective") throw new Error("Expected the frozen effective board topology");
+    expect(tree.nodes.map(node => node.locator)).toContain("/device");
     const manifest = await db.query("select source_name from dts_config_revision_members where config_revision_id=$1", [revision]);
     expect(manifest.rows).toHaveLength(1032);
     expect(manifest.rows).toEqual(expect.arrayContaining(names.map(source_name => ({source_name}))));
@@ -903,13 +942,15 @@ describe("platform baselines and product overlays through the project workbench"
     const exported = await call<ExportConfigSetResult>(`${base}/export`);
     expect(exported.status, exported.bodyText).toBe(200);
     expect(exported.body.manifest.validation).toMatchObject({ok:true, mode:"block", compiler:"dtc"});
-    expect(exported.body.manifest.sourcePackage).toMatchObject({schemaVersion:"wiseeff-config-set/v2",
+    expect(exported.body.manifest.sourcePackage).toMatchObject({schemaVersion:"wiseeff-config-set/v3",
       platformVersionId:platform.body.item.id, platformPins:pins, entryFile:"config.dts", overlayOrder:["cmm-overlay.dts"]});
-    expect(exported.body.files.find(source => source.name === "cmm-overlay.dts")?.content).toBe(changed);
-    expect(exported.body.files.find(source => source.name === "config.dts")?.content).toBe(configSource);
-    expect(exported.body.files.find(source => source.name === "nanchang/nanchang_vdec.dtsi")?.content).toContain("video-decoder");
-    expect(exported.body.files.find(source => source.name === "bus.dtsi")?.content).toContain("platform-bus");
-    expect(exported.body.files.find(source => source.name === "nanchang/bus.dtsi")?.content).toContain("directory-bus");
+    const originals = new Map(exported.body.files.map(source => [source.name, source.content]));
+    const chipSources = `shared/${pins[1]!.versionId}`;
+    expect(originals.get("project/cmm-overlay.dts")).toBe(changed);
+    expect(originals.get("platform/config.dts")).toBe(configSource);
+    expect(originals.get(`${chipSources}/nanchang/nanchang_vdec.dtsi`)).toContain("video-decoder");
+    expect(originals.get(`${chipSources}/bus.dtsi`)).toContain("platform-bus");
+    expect(originals.get(`${chipSources}/nanchang/bus.dtsi`)).toContain("directory-bus");
 
     const reload = `/api/v1/dts-reload/projects/${projectId}`;
     const available = await call<{items:ReloadCandidateDto[]}>(`${reload}/candidates`);
