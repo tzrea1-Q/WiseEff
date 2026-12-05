@@ -33,7 +33,7 @@ export function composeDtsBuildInputs(local: DtsBuildInputs, resources: Array<{ 
 }
 
 /** Resolve only exact organization-authorized immutable revisions, in declared dependency order. */
-export async function loadSharedDtsiClosure(db:Database,auth:AuthContext,pins:Pin[],ownerResourceId?:string) {
+export async function loadSharedDtsiClosure(db:Database,auth:AuthContext,pins:Pin[],ownerResourceId?:string,options?:{platformLayers:boolean}) {
   const resources:SharedDtsiClosureResource[]=[],seen=new Map<string,SharedDtsiClosureResource>(),paths=new Set<string>();
   let bytes=0,files=0;
   const visit=async(pin:Pin,ancestors:string[],direct:boolean):Promise<void>=>{
@@ -50,12 +50,14 @@ export async function loadSharedDtsiClosure(db:Database,auth:AuthContext,pins:Pi
     const resource={...pin,name:item.name,version:item.version,digest:item.digest,item,direct};
     seen.set(pin.resourceId,resource);resources.push(resource);
     files += item.members.length;
+    const localPaths = new Set<string>();
     for(const member of item.members) {
       const memberBytes = Buffer.byteLength(member.content);
       bytes += memberBytes;
       const path=mountedSharedPath(pin.mountPath,member.sourceName).normalize("NFC");
       if(path.length>240 || path.split("/").length>16)invalid(`${item.name}：完整挂载路径超过 240 字符或 16 层。`);
-      if(paths.has(path))invalid(`${path}：共享资源挂载路径重复。`);
+      if(localPaths.has(path) || (!options?.platformLayers && paths.has(path)))invalid(`${path}：共享资源挂载路径重复。`);
+      localPaths.add(path);
       paths.add(path);
       if(member.sizeBytes!==memberBytes || member.checksum!==`sha256:${createHash("sha256").update(member.content).digest("hex")}`)invalid(`${item.name}：固定版本源码校验失败。`);
     }
@@ -78,9 +80,9 @@ export function closureManifest(resources:SharedDtsiClosureResource[]) {
 }
 
 /** Include providers before their consumers, retaining the declared order of independent pins. */
-export function dependencyFirstSharedResources(resources: SharedDtsiClosureResource[], directPins: Pin[]) {
+export function dependencyFirstSharedResources<T extends {resourceId: string; item: {manifest: {dependencies?: Pin[]}}}>(resources: T[], directPins: Pin[]) {
   const byId = new Map(resources.map(resource => [resource.resourceId, resource]));
-  const visited = new Set<string>(), ordered: SharedDtsiClosureResource[] = [];
+  const visited = new Set<string>(), ordered: T[] = [];
   const visit = (pin: Pin) => {
     if (visited.has(pin.resourceId)) return;
     visited.add(pin.resourceId);

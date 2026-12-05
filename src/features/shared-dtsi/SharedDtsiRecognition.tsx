@@ -4,6 +4,7 @@ import type { createSharedDtsiClient } from "@/infrastructure/http/sharedDtsiCli
 import { presentError } from "@/infrastructure/http/presentError";
 import { SectionEmpty, SectionError, SectionSkeleton } from "@/components/common/SectionState";
 import { buildCatalogHref, CATALOG_READ_PAGE_PATH, EMPTY_CATALOG_URL_ANCHOR, serializeCatalogUrlAnchor } from "@/application/parameter-catalog/urlAnchor";
+import { SharedDtsiPartialSemantics } from "./SharedDtsiPlatformIncludes";
 
 export function sharedRecognitionSourceHref(source: Recognition["items"][number]["source"], organizationId?: string,projectContext?:string|null) {
   const params=new URLSearchParams({resource:source.resourceId,version:source.versionId,member:source.memberId,line:String(source.line),tab:"source"});
@@ -31,8 +32,11 @@ export function SharedDtsiRecognition({client,resourceId,versionId,canWrite,canC
   const follow=(href:string)=>(event:React.MouseEvent<HTMLAnchorElement>)=>{if(!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey){event.preventDefault();onNavigate(href);}};
   return <section className="shared-dtsi-recognition" aria-label="固定版本来源识别">
     <p className="shared-dtsi-hint">compatible 标识用于匹配正式主体；节点标签仅表示源码定位。源码值不会自动成为参数定义。</p>
+    <SharedDtsiPartialSemantics entries={data.partialSemantics?.skippedEntries} />
     {!data.catalogReleaseId?<p role="status">正式目录暂不可用，仍可查看固定版本的来源证据。</p>:null}
-    {!data.items.length?<SectionEmpty message="此固定版本没有 compatible 声明。可继续查看源码及项目配置。" />:<ul>{data.items.map((item,index)=><li key={`${item.nodeLocator}:${index}`}>
+    {!data.items.length?<SectionEmpty message={data.partialSemantics
+      ? "当前可解析的源码中未找到 compatible 声明。其余入口需由平台补齐依赖。"
+      : "此固定版本没有 compatible 声明。可继续查看源码及项目配置。"} />:<ul>{data.items.map((item,index)=><li key={`${item.nodeLocator}:${index}`}>
       <h3><code>{item.nodeLocator}</code>{item.unresolved?<span> · 待项目补充上下文</span>:null}</h3>
       {item.candidate.status==="ambiguous"?<p>此节点的多个 compatible 标识匹配不同主体，需核对识别依据。</p>:null}
       {item.labels.length?<p>节点标签：{item.labels.join("、")}</p>:null}

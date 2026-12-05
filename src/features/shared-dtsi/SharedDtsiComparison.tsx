@@ -6,6 +6,7 @@ import { SelectControl } from "@/components/common/SelectControl";
 import { ReviewSourceDiff } from "@/features/parameter-review/ReviewSourceDiff";
 import { ViewSwitch } from "@/components/ui/view-switch";
 import { presentError } from "@/infrastructure/http/presentError";
+import { SharedDtsiPartialSemantics } from "./SharedDtsiPlatformIncludes";
 import "@/features/parameter-review/parameter-review.css";
 
 export function SharedDtsiComparison({client,resourceId,before,after,showVersionLabel=true}:{client:ReturnType<typeof createSharedDtsiClient>;resourceId:string;before:string;after:string;showVersionLabel?:boolean}) {
@@ -48,8 +49,11 @@ export function SharedDtsiComparisonContent({result,resourceId,beforeLabel,after
       {source?.before||source?.after?<ReviewSourceDiff before={source.before?.content??""} after={source.after?.content??""} beforeMissing={!source.before} afterMissing={!source.after} label="共享原始源码" legendLabel="源码差异" virtualized />:source?<p role="alert">文件信息不完整，无法显示差异。</p>:null}
     </>:<SectionEmpty title="原始源码没有变化" message="所选版本的文件内容和路径一致。" />
       :<><p>按真实 include 和声明顺序比较节点、标签、类型化属性值和删除操作；忽略注释与数值写法。项目最终效果与兼容性尚未评估。</p>
+        <SharedDtsiPartialSemantics entries={result.semantic.partialBefore} title={`${beforeLabel} 待平台补全的入口`} />
+        <SharedDtsiPartialSemantics entries={result.semantic.partialAfter} title={`${afterLabel} 待平台补全的入口`} />
         {currentExternalReferences===undefined&&result.semantic.externalReferences.length?<p>两个版本涉及的外部引用：{result.semantic.externalReferences.join("、")}</p>:null}
         {previousReferences.length?<p>仅旧版本中的引用：{previousReferences.join("、")}</p>:null}
-        <ReviewSourceDiff before={result.semantic.before} after={result.semantic.after} beforeMissing={initialPublication} label="有序语义声明" legendLabel="声明差异" unchangedMessage="语义声明没有变化。" virtualized /></>}
+        <ReviewSourceDiff before={result.semantic.before} after={result.semantic.after} beforeMissing={initialPublication} label="有序语义声明" legendLabel="声明差异"
+          unchangedMessage={result.semantic.partialBefore?.length || result.semantic.partialAfter?.length ? "可独立解析的语义声明没有变化。" : "语义声明没有变化。"} virtualized /></>}
   </section>;
 }

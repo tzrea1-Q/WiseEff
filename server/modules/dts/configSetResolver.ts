@@ -24,11 +24,14 @@ export type DtsConfigSetFile = {
   content: string;
 };
 
+export type DtsIncludeResolution = {entryFile: string; sourceName: string; line: number; requestedPath: string; targetSourceName?: string; quoted?: boolean; projectPath?: string};
+
 export type DtsConfigSetInput = {
   entryFile: string;
   includeSearchPaths: string[];
   /** Platform library locations in increasing override priority. Absent on legacy configurations. */
   platformPackageMounts?: PlatformIncludeMounts;
+  onInclude?: (edge: DtsIncludeResolution) => void;
   defines?: Readonly<Record<string, string>>;
   overlayOrder: string[];
   files: ReadonlyMap<string, DtsConfigSetFile>;
@@ -60,6 +63,8 @@ export type DtsResolutionDiagnostic = {
   fileName: string;
   message: string;
   offset?: number;
+  requestedPath?: string;
+  line?: number;
 };
 
 export type DtsSourceEffect = "set" | "override" | "delete";
@@ -229,8 +234,9 @@ function expandFile(
   requireExactOrigins = false,
   reportLexError?: (fileName: string, offset: number, message: string) => void,
   platformPackageMounts?: PlatformIncludeMounts,
+  onInclude?: DtsConfigSetInput["onInclude"],
 ): void {
-  if (requireExactOrigins && stack.length >= 64) throw new SourceProofLimit();
+  if (requireExactOrigins && stack.length >= 64) throw new SourceProofLimit(fileName + "：原生 include 嵌套超过 64 层。");
   if (stack.includes(fileName)) {
     diagnostics.push({
       code: "include-cycle",
@@ -260,6 +266,7 @@ function expandFile(
   let cursor = 0;
   let tokens:ReturnType<typeof lexDts>;
   try {tokens=lexDts(cleaned, reportLexError && ((offset, message) => reportLexError(fileName, offset, message)));}catch(error){if(error instanceof DtsPathReferenceError)error.sourceName=fileName;throw error;}
+  let line = 1, nextNewline = cleaned.indexOf("\n");
   for (let i=0;i<tokens.length;i++) {
     const token=tokens[i]!;
     if (token.kind!=="directive" || token.value!=="/include/" || tokens[i+1]?.kind!=="string") continue;
@@ -268,14 +275,21 @@ function expandFile(
     appendText(builder, cleaned.slice(cursor, matchIndex), fileName, cursor);
     const requestedPath = argument.value.slice(1,-1);
     const resolution = resolveIncludeTarget(fileName, requestedPath, includeSearchPaths, files, platformPackageMounts);
+    if (onInclude) {
+      while (nextNewline >= 0 && nextNewline < matchIndex) { line++; nextNewline = cleaned.indexOf("\n", nextNewline + 1); }
+      onInclude({entryFile:stack[0] ?? fileName, sourceName:fileName, line, requestedPath,
+        ...(resolution.ok ? {targetSourceName:resolution.fileName} : resolution.projectPath && {projectPath:resolution.projectPath})});
+    }
     if (resolution.ok) {
-      expandFile(resolution.fileName, nextStack, files, includeSearchPaths, diagnostics, builder, requireExactOrigins, reportLexError, platformPackageMounts);
+      expandFile(resolution.fileName, nextStack, files, includeSearchPaths, diagnostics, builder, requireExactOrigins, reportLexError, platformPackageMounts, onInclude);
     } else {
       diagnostics.push({
         code: resolution.code,
         severity: "error",
         fileName,
         offset: matchIndex,
+        requestedPath,
+        ...(onInclude && {line}),
         message:
           resolution.code === "path-escape"
             ? `Include path "${requestedPath}" in "${fileName}" resolves outside the config set`
@@ -288,11 +302,11 @@ function expandFile(
 }
 
 /** Bounded native include expansion with original source spans, also usable by reusable libraries. */
-export function expandDtsIncludes(input: Pick<DtsConfigSetInput,"entryFile"|"files"|"includeSearchPaths"|"platformPackageMounts">,
+export function expandDtsIncludes(input: Pick<DtsConfigSetInput,"entryFile"|"files"|"includeSearchPaths"|"platformPackageMounts"|"onInclude">,
   reportLexError?: (fileName: string, offset: number, message: string) => void) {
   const builder: Builder = {text:"",unitBytes:0,segments:[],sourceFiles:new Set(),proofBudget:{expandedBytes:0,entries:0,metadataBytes:0}};
   const diagnostics: DtsResolutionDiagnostic[] = [];
-  expandFile(input.entryFile,[],input.files,input.includeSearchPaths,diagnostics,builder,true,reportLexError,input.platformPackageMounts);
+  expandFile(input.entryFile,[],input.files,input.includeSearchPaths,diagnostics,builder,true,reportLexError,input.platformPackageMounts,input.onInclude);
   return {text:builder.text,diagnostics,originAt(offset:number) {
     const segment=builder.segments.find(value=>offset>=value.start && offset<value.end) ?? builder.segments.at(-1);
     return segment ? {fileName:segment.fileName,offset:segment.sourceStart+Math.max(0,offset-segment.start)} : {fileName:input.entryFile,offset:0};
@@ -550,7 +564,7 @@ function ingestDocument(
       topLevel = preprocessing.documents.get(fileName)!.document.topLevel;
       for (const source of preprocessing.sourceFiles) sourceFiles.add(source);
     } else {
-      expandFile(fileName, [], input.files, input.includeSearchPaths, diagnostics, builder, input.requireExactOrigins, undefined, input.platformPackageMounts);
+      expandFile(fileName, [], input.files, input.includeSearchPaths, diagnostics, builder, input.requireExactOrigins, undefined, input.platformPackageMounts,input.onInclude);
       topLevel = parseDts(builder.text).topLevel;
     }
   } catch (error) {

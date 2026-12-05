@@ -157,12 +157,12 @@ function preflightZipDirectory(bytes: Buffer, limits: typeof analysisCaseArchive
     throw new AnalysisCaseArchiveError(["archive.zip: ZIP 文件目录无效"]);
   }
   const maxEntries = 2 * limits.maxFiles;
-  if (count > maxEntries) throw new AnalysisCaseArchiveError([`archive.zip: 条目数量（含目录）超过 ${maxEntries} 个上限`]);
+  if (count > maxEntries) throw new AnalysisCaseArchiveError([`archive.zip: 条目数量（含目录）超过 ${maxEntries} 个上限，已声明 ${count} 个`]);
   let entries = 0, files = 0, totalBytes = 0, at = start;
   const paths = new Set<string>();
   // Count actual records too: an attacker can underreport the EOCD entry count.
   while (at < end) {
-    if (++entries > maxEntries) throw new AnalysisCaseArchiveError([`archive.zip: 条目数量（含目录）超过 ${maxEntries} 个上限`]);
+    if (++entries > maxEntries) throw new AnalysisCaseArchiveError([`archive.zip: 条目数量（含目录）超过 ${maxEntries} 个上限，已计入 ${entries} 个`]);
     if (at + 46 > end || bytes.readUInt32LE(at) !== 0x02014b50) throw new AnalysisCaseArchiveError(["archive.zip: ZIP 文件目录无效"]);
     const nameLength = bytes.readUInt16LE(at + 28), extraLength = bytes.readUInt16LE(at + 30);
     const next = at + 46 + nameLength + extraLength + bytes.readUInt16LE(at + 32);
@@ -173,9 +173,9 @@ function preflightZipDirectory(bytes: Buffer, limits: typeof analysisCaseArchive
     paths.add(path);
     const compressed = bytes.readUInt32LE(at + 20), unpacked = bytes.readUInt32LE(at + 24), local = bytes.readUInt32LE(at + 42);
     if (compressed === 0xffffffff || unpacked === 0xffffffff || local === 0xffffffff) throw new AnalysisCaseArchiveError([`${name}: 不支持 ZIP64 格式`]);
-    if (unpacked > limits.maxFileBytes) throw new AnalysisCaseArchiveError([`${name}: 声明的文件大小超过 ${limits.maxFileBytes} 字节上限`]);
+    if (unpacked > limits.maxFileBytes) throw new AnalysisCaseArchiveError([`${name}: 声明的文件大小超过 ${limits.maxFileBytes} 字节上限，已计入 ${unpacked} 字节`]);
     totalBytes += unpacked;
-    if (totalBytes > limits.maxUnpackedBytes) throw new AnalysisCaseArchiveError([`${name}: 声明的解压大小超过 ${limits.maxUnpackedBytes} 字节上限`]);
+    if (totalBytes > limits.maxUnpackedBytes) throw new AnalysisCaseArchiveError([`${name}: 声明的解压大小超过 ${limits.maxUnpackedBytes} 字节上限，已计入 ${totalBytes} 字节`]);
     const flags = bytes.readUInt16LE(at + 8), method = bytes.readUInt16LE(at + 10);
     if (flags & 0x41) throw new AnalysisCaseArchiveError([`${name}: 不支持加密的 ZIP 条目`]);
     if (method !== 0 && method !== 8) throw new AnalysisCaseArchiveError([`${name}: 不支持此 ZIP 压缩方式`]);
@@ -190,7 +190,7 @@ function preflightZipDirectory(bytes: Buffer, limits: typeof analysisCaseArchive
     checkZipPathExtras(bytes.subarray(local + 30 + localNameLength, data), rawName, name);
     const directory = nameLength > 0 && bytes[at + 46 + nameLength - 1] === 0x2f
       || (bytes.readUInt32LE(at + 38) >>> 16 & 0xf000) === 0x4000;
-    if (!directory && ++files > limits.maxFiles) throw new AnalysisCaseArchiveError([`archive.zip: 文件数量超过 ${limits.maxFiles} 个上限`]);
+    if (!directory && ++files > limits.maxFiles) throw new AnalysisCaseArchiveError([`archive.zip: 文件数量超过 ${limits.maxFiles} 个上限，已计入 ${files} 个`]);
     at = next;
   }
   if (entries !== count) throw new AnalysisCaseArchiveError(["archive.zip: ZIP 目录条目数量与结束记录不一致"]);
@@ -201,7 +201,7 @@ export async function readBoundedZipArchive(
   bytes: Buffer,
   limits = analysisCaseArchiveLimits
 ): Promise<Map<string, Buffer>> {
-  if (bytes.length > limits.maxCompressedBytes) throw new AnalysisCaseArchiveError(["archive.zip: 压缩包大小超过上限"]);
+  if (bytes.length > limits.maxCompressedBytes) throw new AnalysisCaseArchiveError([`archive.zip: 压缩包大小超过上限，已计入 ${bytes.length} 字节，上限为 ${limits.maxCompressedBytes} 字节`]);
   if (bytes.length < 4 || bytes.readUInt32LE(0) !== 0x04034b50) throw new AnalysisCaseArchiveError(["archive.zip: 请提供 ZIP 压缩包"]);
   preflightZipDirectory(bytes, limits);
   // JSZip exposes original names before its traversal normalization, without inflating entries.
