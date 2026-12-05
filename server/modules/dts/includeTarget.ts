@@ -1,6 +1,6 @@
 import { posix } from "node:path";
 
-type Target = { ok: true; fileName: string } | { ok: false; code: "include-missing" | "path-escape" };
+type Target = { ok: true; fileName: string } | { ok: false; code: "include-missing" | "path-escape"; projectPath?: string };
 
 export type PlatformIncludeMounts = readonly string[] | {
   directories: readonly string[];
@@ -15,27 +15,24 @@ export type PlatformIncludeMounts = readonly string[] | {
   pendingProjectPaths?: readonly string[];
 };
 
-export function pendingPlatformInput(mounts: PlatformIncludeMounts | undefined, sourceName: string, target: string, quoted = true) {
-  if (!mounts || !("pendingProjectPaths" in mounts) || !mounts.pendingProjectPaths?.length) return false;
-  if (posix.isAbsolute(target) || /[:\\\u0000-\u001f\u007f]/u.test(target)) return false;
-  const owner = mounts.sourceOwners && Object.hasOwn(mounts.sourceOwners, sourceName) ? mounts.sourceOwners[sourceName] : undefined;
-  const location = owner?.logicalPath ?? owner?.path ?? sourceName;
-  const normalized = posix.normalize(target);
-  const relative = posix.join(posix.dirname(location), target);
-  return (quoted && mounts.pendingProjectPaths.includes(relative)) || mounts.pendingProjectPaths.includes(normalized);
-}
-
 /** Platform mounts overlay the same logical path in declaration order. Explicit paths keep their physical identity. */
 export function resolveIncludeTarget(
   includingFile: string, requestedPath: string, searchPaths: readonly string[],
   files: Pick<ReadonlyMap<string, unknown>, "has">, platformPackageMounts?: PlatformIncludeMounts, quoted = true,
 ): Target {
   if (posix.isAbsolute(requestedPath) || /[:\\\u0000-\u001f\u007f]/u.test(requestedPath)) return { ok: false, code: "path-escape" };
-  if (pendingPlatformInput(platformPackageMounts, includingFile, requestedPath, quoted)) return {ok:false, code:"include-missing"};
   const locations = platformPackageMounts && "sourceOwners" in platformPackageMounts ? platformPackageMounts : undefined;
   const own = locations?.sourceOwners && Object.hasOwn(locations.sourceOwners, includingFile) ? locations.sourceOwners[includingFile] : undefined;
   const directory = posix.dirname(includingFile);
-  const candidates: string[] = [];
+  const candidates: (string | {projectPath:string})[] = [];
+  const pending = platformPackageMounts && "pendingProjectPaths" in platformPackageMounts ? platformPackageMounts.pendingProjectPaths : undefined;
+  const considerProject = (logical:string) => {
+    if (pending?.includes(logical)) candidates.push({projectPath:logical});
+  };
+  const physical = (name:string) => {
+    considerProject(name);
+    candidates.push(name);
+  };
   if (!platformPackageMounts) {
     candidates.push(posix.join(directory, requestedPath), ...searchPaths.map(root => posix.join(root, requestedPath)));
   } else {
@@ -49,40 +46,44 @@ export function resolveIncludeTarget(
     };
     const fromPackages = (name: string) => {
       const logical = posix.normalize(name);
+      considerProject(logical);
       if ("members" in platformPackageMounts && Object.hasOwn(platformPackageMounts.members, logical)) {
-        candidates.push(platformPackageMounts.members[logical]!);
+        physical(platformPackageMounts.members[logical]!);
       } else {
-        for (const mount of fallbacks) candidates.push(posix.join(mount, logical));
+        for (const mount of fallbacks) physical(posix.join(mount, logical));
       }
     };
-    if (requestedPath.startsWith("./") || requestedPath.startsWith("../")) {
+    if ((quoted || !locations) && (requestedPath.startsWith("./") || requestedPath.startsWith("../"))) {
       if (own && locations?.packageFiles) {
         const relative = posix.join(posix.dirname(own.path), requestedPath);
         const local = locations.packageFiles[own.versionId];
-        if (local && Object.hasOwn(local, relative)) candidates.push(local[relative]!);
         if (relative === ".." || relative.startsWith("../")) return {ok:false, code:"path-escape"};
+        considerProject(posix.join(posix.dirname(own.logicalPath ?? own.path), requestedPath));
+        if (local && Object.hasOwn(local, relative)) physical(local[relative]!);
       }
-      candidates.push(posix.join(directory, requestedPath));
+      physical(posix.join(directory, requestedPath));
     }
-    else if (owner(requestedPath)) candidates.push(posix.normalize(requestedPath));
+    else if (owner(requestedPath)) physical(posix.normalize(requestedPath));
     else {
       if (quoted) {
         if (own) fromPackages(posix.join(posix.dirname(own.logicalPath ?? own.path), requestedPath));
         const mount = owner(directory);
         if (mount || mounts.includes("")) fromPackages(posix.join(posix.relative(mount || ".", directory), requestedPath));
-        else candidates.push(posix.join(directory, requestedPath));
+        else physical(posix.join(directory, requestedPath));
       }
       fromPackages(requestedPath);
       for (const root of searchPaths) {
         const mount = owner(root);
         if (mount) fromPackages(posix.join(posix.relative(mount, root), requestedPath));
-        if (!mount || "members" in platformPackageMounts) candidates.push(posix.join(root, requestedPath));
+        else if (locations) fromPackages(posix.join(root,requestedPath));
+        if (!mount || "members" in platformPackageMounts) physical(posix.join(root, requestedPath));
       }
-      candidates.push(posix.normalize(requestedPath));
+      physical(posix.normalize(requestedPath));
     }
   }
   let escaped = false;
   for (const candidate of candidates) {
+    if (typeof candidate !== "string") return {ok:false,code:"include-missing", projectPath:candidate.projectPath};
     if (candidate === ".." || candidate.startsWith("../") || posix.isAbsolute(candidate)) escaped = true;
     else if (files.has(candidate)) return { ok: true, fileName: candidate };
   }

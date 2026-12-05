@@ -1,17 +1,28 @@
 import { z } from "zod";
+import { dtsByteSizeProblem, dtsFileCountProblem, sharedDtsiImportLimits } from "../../../../src/domain/dts/sourceCapacity";
+export { sharedDtsiImportLimits };
 import { itemEnvelopeSchema, okEnvelopeSchema } from "./envelopes";
 import { dtsBuildInputsSchema, dtsDefinesSchema, dtsPreprocessingReceiptSchema } from "./dtsPreprocessing";
 
 const id = z.string().uuid();
 const changeDescription = z.string().trim().max(1000).regex(/^[^\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]*$/u);
-export const sharedDtsiImportLimits = { maxFiles: 128, maxFileBytes: 2_097_152, maxTotalBytes: 16_777_216, maxDepth: 16, maxArchiveBytes: 8_388_608 } as const;
 const sourceName = z.string().min(1).max(240).refine(value =>
   /\.(dts|dtsi|h|hpp)$/u.test(value) && value === value.trim() && !/[:\\\u0000-\u001f\u007f]/u.test(value)
   && !value.startsWith("/") && value.split("/").length <= sharedDtsiImportLimits.maxDepth && value.split("/").every(part => part !== "" && part !== "." && part !== ".."),
 "请输入最多 16 层的资源内 .dts、.dtsi、.h 或 .hpp 相对路径。");
-const content = z.string().max(2_097_152).refine(value => new TextEncoder().encode(value).length <= 2_097_152 && !value.includes("\0"), "源码不能包含空字符，且不能超过 2 MiB。");
+const content = z.string({errorMap:(issue, context) => ({message:issue.code === "too_big"
+  ? dtsByteSizeProblem("单个源码文件", new TextEncoder().encode(context.data).length, sharedDtsiImportLimits.maxFileBytes)
+  : context.defaultError})}).max(sharedDtsiImportLimits.maxFileBytes).superRefine((value, context) => {
+  if (value.length > sharedDtsiImportLimits.maxFileBytes) return;
+  const bytes = new TextEncoder().encode(value).length;
+  if (bytes > sharedDtsiImportLimits.maxFileBytes) context.addIssue({ code: "custom", message: dtsByteSizeProblem("单个源码文件", bytes, sharedDtsiImportLimits.maxFileBytes) });
+  if (value.includes("\0")) context.addIssue({ code: "custom", message: "源码不能包含空字符。" });
+});
 const inputMember = z.object({ id: id.optional(), sourceName, content }).strict();
-export const sharedDtsiImportPreviewSchema = z.object({ members:z.array(inputMember).min(1).max(128), ignored:z.array(z.string()).max(128) }).strict();
+const inputMembers = z.array(inputMember, { errorMap: (issue, context) => ({
+  message: issue.code === "too_big" ? dtsFileCountProblem("共享 DTSI 包的源码", context.data.length, sharedDtsiImportLimits.maxFiles) : context.defaultError,
+}) }).min(1, "请选择至少一个源码文件。").max(sharedDtsiImportLimits.maxFiles);
+export const sharedDtsiImportPreviewSchema = z.object({ members:inputMembers, ignored:z.array(z.string()).max(sharedDtsiImportLimits.maxScannedFiles) }).strict();
 export const sharedDtsiDependencySchema = z.object({resourceId:id,versionId:id,mountPath:z.string().max(160).refine(value=>value==="" ||
   value===value.normalize("NFC") && !/[:\\\u0000-\u001f\u007f]/u.test(value) && value.split("/").length<=16 && value.split("/").every(part=>part!=="" && part!=="." && part!==".."),"挂载路径必须是资源内相对目录。")}).strict();
 export const sharedDtsiClosureSchema = sharedDtsiDependencySchema.extend({name:z.string(),version:z.number().int().positive(),digest:z.string()});
@@ -30,9 +41,11 @@ const partialSemantics = z.object({ skippedEntries: z.array(z.string()).min(1) }
 export const sharedDtsiDraftInputSchema = z.object({
   name: z.string().trim().min(1, "请输入资源名称。").max(160).regex(/^[^\u0000-\u001f\u007f]+$/u, "资源名称不能包含控制字符。"), sourceName: sourceName.default("common.dtsi"),
   content: content.default(""),
-  members: z.array(inputMember).min(1).max(128).optional(),
+  members: inputMembers.optional(),
   buildInputs: dtsBuildInputsSchema.optional(),
-  archive: z.object({name:z.string().max(240).regex(/\.zip$/u),contentBase64:z.string().max(11_184_812).regex(/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u)}).strict().optional(),
+  archive: z.object({name:z.string().max(240).regex(/\.zip$/u),contentBase64:z.string()
+    .max(Math.ceil(sharedDtsiImportLimits.maxArchiveBytes / 3) * 4, "共享 DTSI 包的 ZIP 超过 8 MiB 上限。")
+    .regex(/^[A-Za-z0-9+/]*={0,2}$/u).refine(value => value.length % 4 === 0, "ZIP 的 Base64 长度无效。")}).strict().optional(),
   changeDescription: changeDescription.default(""),
   dependencies:z.array(sharedDtsiDependencySchema).max(32).optional(),
   platformIncludes,

@@ -231,6 +231,34 @@ describe("explicit private source conversion through the real API role",{timeout
     expect(after.map(member=>({fileId:member.fileId,currentVersionId:member.currentVersionId}))).toEqual((before as Array<{fileId:string;currentVersionId:string}>).map(member=>({fileId:member.fileId,currentVersionId:member.currentVersionId})));
     expect(await readdir(directory,{recursive:true})).toEqual(objects);
   });
+  it("promotes 129 private source files and verifies every member in the stored conversion receipt", async () => {
+    const set = await createConfigSet(db,admin,{projectId:A,name:"Large original source"});
+    const paths = Array.from({length:128}, (_, i) => `receipt-${i}.dtsi`);
+    const rootName = "receipt-board.dts";
+    const source = ["/dts-v1/;", ...paths.map(name => `/include/ "${name}"`), '/ { compatible="test,board"; model="Large source"; };'].join("\n");
+    const members = [];
+    for (const [i, fileName] of [rootName, ...paths].entries()) {
+      const content = i === 0 ? source : "/ {};";
+      const role = i === 0 ? "base" as const : "include" as const;
+      const file = await uploadProjectParameterFile(db,storage,admin,{projectId:A,fileName,bytes:Buffer.from(content)});
+      await addConfigSetFile(db,admin,{configSetId:set.id,fileId:file.file.id,role:role === "base" ? "base" : "misc",sortOrder:i});
+      members.push({fileId:file.file.id,fileVersionId:file.version.id,fileName,role,sortOrder:i,content});
+    }
+    const revision = await ingestConfigRevision(db,{organizationId:ORG,projectId:A,configSetId:set.id,entryFile:rootName,
+      includeSearchPaths:["."],overlayOrder:[],members},admin);
+    expect(revision.status).toBe("resolved");
+    const convertPrivate = {configRevisionId:revision.id,fileId:members[0]!.fileId,fileVersionId:members[0]!.fileVersionId};
+    const base = `/api/v1/projects/${A}/config-sets/${set.id}/member-addition`;
+    const imported = await post<{item:{resourceId:string}}>(`/api/v2/projects/${A}/config-sets/${set.id}/shared-dtsi`,{...convertPrivate,name:"129 original sources"});
+    expect(imported.status,imported.bodyText).toBe(201);
+    const version = await publish(imported.body.item.resourceId,1,"129-source-receipt");
+    expect(version.members).toHaveLength(129);
+    const preview = await post<{item:MemberAdditionPreview}>(`${base}/preview`,{role:"misc",sortOrder:0,
+      sharedReference:{resourceId:version.resourceId,versionId:version.id,convertPrivate}});
+    expect(preview.status,preview.bodyText).toBe(200);
+    expect(preview.body.item.sharedConversion?.files).toHaveLength(129);
+  });
+
   it.each([false,true])("restores private ownership immediately when every original version is identical and only the canonical restore receipt distinguishes current history (Agent origin=%s)",async(agentOrigin)=>{
     const configSetId=(await createConfigSet(db,admin,{projectId:A,name:`Unchanged whole-source private restore ${agentOrigin}`})).id;
     const content='/dts-v1/; / { compatible = "test,board"; model = "Private ownership restore"; charger: charger { compatible = "acme,power"; iin_max = <36>; }; };';

@@ -367,6 +367,7 @@ describe("exact DTS source value proof before pin creation", () => {
       // Four members were created by the base fixture. The last two additions exceed the SQL fetch limit.
       const extras = maxFiles - 4;
       // Keep bulk fixture trigger queries in their declared join order; every provenance check stays active.
+      await tx.query("set local jit = off");
       await tx.query("set local join_collapse_limit = 1");
       await tx.query("set local from_collapse_limit = 1");
       await tx.query(`insert into project_parameter_files(id,organization_id,project_id,file_name,format,config_set_id,config_set_role)
@@ -386,6 +387,7 @@ describe("exact DTS source value proof before pin creation", () => {
         [identity.configRevisionId]);
       await tx.query("set local join_collapse_limit = default");
       await tx.query("set local from_collapse_limit = default");
+      await tx.query("set local jit = default");
       await lockExactSourceRevisionsForProof(tx,[identity,{...identity,configRevisionId:"capacity-next"}]);
       await expect(lockExactSourceRevisionsForProof(tx,[{ ...identity, projectId:"different-project" }, identity]))
         .rejects.toMatchObject({ code:"CONFLICT", details:{ reason:"source-proof-invalid" } });

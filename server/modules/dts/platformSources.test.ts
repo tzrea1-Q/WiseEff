@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { resolveDtsConfigSetAsync, type DtsConfigSetInput, type DtsIncludeResolution } from "./configSetResolver";
-import { pendingPlatformInput } from "./includeTarget";
+import { resolveIncludeTarget } from "./includeTarget";
 import { dtsPreprocessingInputDigest, inspectDtsCppIncludes, requiresConfigSetPreprocessing } from "./cppSources";
 
 function project(base: string, overlay: string, sources: Record<string, string> = {}): DtsConfigSetInput {
@@ -82,9 +82,13 @@ describe("platform base and product sources", () => {
 describe("native pinned CPP platform selection", () => {
   it("reserves only matching project inputs for quoted and angle includes", () => {
     const mounts = {directories:[],fallbackDirectories:[],members:{},pendingProjectPaths:["dir/board.h"]};
-    expect(pendingPlatformInput(mounts,"dir/parent.dtsi","board.h",true)).toBe(true);
-    expect(pendingPlatformInput(mounts,"dir/parent.dtsi","board.h",false)).toBe(false);
-    expect(pendingPlatformInput(mounts,"dir/parent.dtsi","dir/board.h",false)).toBe(true);
+    const files = new Map();
+    expect(resolveIncludeTarget("dir/parent.dtsi","board.h",[],files,mounts,true)).toHaveProperty("projectPath","dir/board.h");
+    expect(resolveIncludeTarget("dir/parent.dtsi","board.h",[],files,mounts,false)).not.toHaveProperty("projectPath");
+    expect(resolveIncludeTarget("dir/parent.dtsi","dir/board.h",[],files,mounts,false)).toHaveProperty("projectPath","dir/board.h");
+    expect(resolveIncludeTarget("config.dts","board.h",["dir"],files,mounts,false)).toHaveProperty("projectPath","dir/board.h");
+    files.set("board.h",{});
+    expect(resolveIncludeTarget("config.dts","board.h",["dir"],files,{...mounts,members:{"board.h":"board.h"}},false)).toEqual({ok:true,fileName:"board.h"});
   });
   const base = [
     '/dts-v1/;', '#include "defs.h"', '#if BOARD == 2', '#include "nodes/bus.dtsi"',

@@ -129,7 +129,7 @@ export function PlatformConfigEditor({registry, shared, platformName, initialDra
       const paths = form.projectPaths.split(/\r?\n/u).map(path => path.trim()).filter(Boolean);
       const parsed = dtsPlatformVersionInputSchema.shape.projectProvidedPaths.safeParse(paths);
       if (!parsed.success) throw new Error(parsed.error.issues[0]?.message ?? "请核对项目源码的相对路径。");
-      return registry.saveDraft({name: form.name, configSource, pins: form.pins, ...(paths.length > 0 && {projectProvidedPaths:paths}),
+      return registry.saveDraft({name: form.name, configSource, pins: form.pins, projectProvidedPaths:paths,
         buildInputs: buildInputsFromText(form.paths, form.defines), expectedDraft: draft && token(draft), expectedBaseVersionId: baseId});
     }, saved => {
       const values = fields(saved);

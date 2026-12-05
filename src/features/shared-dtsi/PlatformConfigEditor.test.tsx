@@ -76,7 +76,7 @@ describe("organization platform config editor", () => {
     click("保存草稿");
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
     expect(onSaved.mock.results[0].value).toBe(true);
-    expect(registry.saveDraft).toHaveBeenCalledWith({name: "nanchang", configSource: text, pins: [],
+    expect(registry.saveDraft).toHaveBeenCalledWith({name: "nanchang", configSource: text, pins: [],projectProvidedPaths:[],
       buildInputs: {includeSearchPaths: ["inc", "common/inc"], defines: {SOC_ID: "42"}}, expectedDraft: null, expectedBaseVersionId: null});
     expect(screen.getByRole("button", {name: "保存草稿"})).toBeDisabled();
     click("复核并发布");

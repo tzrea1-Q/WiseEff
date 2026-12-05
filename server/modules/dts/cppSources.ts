@@ -16,6 +16,9 @@ import type { DtsDocument, DtsNodeCst, DtsPropertyCst } from "./types";
 import { dtsDefinesSchema } from "../contracts/dtoSchemas/dtsPreprocessing";
 
 const PREFIX = "__wiseeff_dts_hash_property__";
+// Reserved in original sources and build definitions. Only the platform check stages these directives.
+const TRACE_UNKNOWN = `${PREFIX}unknown_input`;
+const TRACE_ISSUE = `#pragma ${PREFIX}input_issue`;
 const hashPropertyPrefix = new RegExp(`^\\s*${PREFIX} `, "u");
 const MAX_OUTPUT = dtsMaxExpandedUnitBytes;
 const MAX_STATEMENTS = 100_000;
@@ -27,9 +30,23 @@ const macCppScope = () => sha(JSON.stringify([hostname(), process.getuid?.(), fi
 const blank = (text: string) => text.replace(/[^\r\n]+/g, run => " ".repeat(run.length));
 
 /** CPP headers also have character literals; comment delimiters inside them are data. */
-function stripCppComments(text: string) {
+function stripCppComments(text: string, preserveUnterminated = false) {
   return text.replace(/"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\r\n]*/gu,
-    token => token.startsWith('"') || token.startsWith("'") ? token : blank(token));
+    token => token.startsWith('"') || token.startsWith("'") || (preserveUnterminated && token.startsWith("/*") && token.indexOf("*/", 2) < 0)
+      ? token : blank(token));
+}
+
+/** Extra trace directives must not split a source comment. CPP joins spliced physical lines before removing comments. */
+function platformTraceText(text: string) {
+  if (!text.includes("\\\n")) return stripCppComments(text, true);
+  const segments = text.split("\\\n");
+  const clean = stripCppComments(segments.join(""), true);
+  let offset = 0;
+  return segments.map(segment => {
+    const start = offset;
+    offset += segment.length;
+    return clean.slice(start, offset);
+  }).join("\\\n");
 }
 
 /** A DTS property name is adjacent to the hash and is followed by '=' or ';'. */
@@ -59,7 +76,7 @@ export class DtsPreprocessingError extends Error {
   }
 }
 class CppCompilerFailure extends DtsPreprocessingError {
-  constructor(entry: string, message: string, readonly stderr: string) { super("preprocess-failed", message, entry); }
+  constructor(entry: string, message: string, readonly stderr: string, readonly stdout: string) { super("preprocess-failed", message, entry); }
 }
 export type DtsPreprocessingReceipt = {
   schemaVersion: "dts-cpp/v1";
@@ -134,13 +151,22 @@ type ReportCppDiagnostic = (error: DtsPreprocessingError) => void;
 
 function throwDiagnostic(error: DtsPreprocessingError): never { throw error; }
 
-function checkedInputs(input: DtsConfigSetInput, report: ReportCppDiagnostic = throwDiagnostic) {
+export function checkedDtsDefines(value: unknown, entry: string, report: ReportCppDiagnostic = throwDiagnostic) {
+  const defines = normalizeDtsDefines(value,entry);
+  for (const [name, replacement] of Object.entries(defines)) {
+    const tokens = stripCppComments(replacement).replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/gu, "");
+    if (/\b__(?:DATE|TIME|TIMESTAMP|FILE|BASE_FILE|COUNTER|INCLUDE_LEVEL)__\b|\b__has_(?:include|embed|builtin|feature|extension|attribute)\b|\b_Pragma\b|##/u.test(tokens) || tokens.includes(PREFIX))
+      report(new DtsPreprocessingError("preprocess-input", "构建宏 " + name + " 包含未冻结时间、环境探测或编译器指令；请修改构建设置。", entry));
+  }
+  return defines;
+}
+
+function checkedInputs(input: DtsConfigSetInput, report: ReportCppDiagnostic = throwDiagnostic, includesOnly = false) {
   const transformed = new Map<string, string>(), directiveLines = new Map<string, Set<number>>();
   const edges = new Map<string, string[]>();
   const includeGraph: Array<IncludeEdge & { argumentSpan: { start: number; end: number } }> = [];
   const platform = input.platformPackageMounts !== undefined;
-  // Conditional inclusion is decided by the pinned CPP. A staged #error carries a frozen diagnostic
-  // and only fires when the compiler actually enters this file/branch.
+  // Only an active compiler directive can report its frozen diagnostic.
   const deferred = new Map<string, DtsPreprocessingError>();
   const includeOccurrences = new Map<string, Omit<DtsIncludeResolution, "entryFile">>();
   let invalidFile: DtsPreprocessingError | undefined;
@@ -153,12 +179,7 @@ function checkedInputs(input: DtsConfigSetInput, report: ReportCppDiagnostic = t
   }
   const capacity = dtsSourceCapacityProblem("受控预处理输入", input.files.size, total);
   if (capacity) throw new DtsPreprocessingError("preprocess-limit", capacity, input.entryFile);
-  const defines = normalizeDtsDefines(input.defines ?? input.preprocessing?.defines, input.entryFile);
-  for (const [name, value] of Object.entries(defines)) {
-    const tokens = stripCppComments(value).replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/gu, "");
-    if (/\b__(?:DATE|TIME|TIMESTAMP|FILE|BASE_FILE|COUNTER|INCLUDE_LEVEL)__\b|\b__has_(?:include|embed|builtin|feature|extension|attribute)\b|\b_Pragma\b|##/u.test(tokens) || tokens.includes(PREFIX))
-      report(new DtsPreprocessingError("preprocess-input", `构建宏 ${name} 包含未冻结时间、环境探测或编译器指令；请修改构建设置。`, input.entryFile));
-  }
+  const defines = checkedDtsDefines(input.defines ?? input.preprocessing?.defines,input.entryFile,report);
   let indexedSource = "", lineOffsets = [0];
   const lineOffset = (index: number) => {
     while (lineOffsets.length <= index) {
@@ -204,19 +225,22 @@ function checkedInputs(input: DtsConfigSetInput, report: ReportCppDiagnostic = t
     if (Buffer.from(file.content).toString("utf8") !== file.content) fail(name, undefined, "源码不是完整 UTF-8 文本。");
     if (file.content.includes(PREFIX) || file.content.includes("??") || file.content.includes("%:") || file.content.includes("\0")) fail(name, undefined, "源码含不支持的预处理保留标记、替代指令字符或空字符。");
     const header = /\.(h|hpp)$/u.test(name);
-    const clean = stripCppComments(file.content.replace(/\r\n/gu, "\n").replace(/^\uFEFF/u, " "));
+    const normalized = file.content.replace(/\r\n/gu, "\n").replace(/^\uFEFF/u, " ");
+    const traceText = includesOnly ? platformTraceText(normalized) : undefined;
+    const clean = stripCppComments(traceText ?? normalized);
     // Spliced directives are checked as one logical line, including dead conditional branches.
     const lines = clean.split("\n");
     indexedSource = file.content;
     lineOffsets = [0];
-    let rewrittenLines = file.content.startsWith("\uFEFF") ? file.content.replace(/^\uFEFF/u, " ").split("\n") : undefined;
+    let rewrittenLines = traceText?.split("\n") ?? (file.content.startsWith("\uFEFF") ? file.content.replace(/^\uFEFF/u, " ").split("\n") : undefined);
     const editableLines = () => rewrittenLines ??= file.content.split("\n");
     const masked = new Set<number>(), dependencies: string[] = [];
     const includeTarget = (literal: DtsLiteralInclude, first: number, last: number) => {
       const { target, quoted } = literal;
       if (!platform) return literalTarget(name, first + 1, literal);
       const result = resolveIncludeTarget(name, target, input.includeSearchPaths, input.files, input.platformPackageMounts, quoted);
-      const occurrence = {sourceName:name, line:first + 1, requestedPath:target, quoted, ...(result.ok && {targetSourceName:result.fileName})};
+      const occurrence = {sourceName:name, line:first + 1, requestedPath:target, quoted,
+        ...(result.ok ? {targetSourceName:result.fileName} : result.projectPath && {projectPath:result.projectPath})};
       if (input.onInclude) includeOccurrences.set(JSON.stringify([name, first + 1]), occurrence);
       const rewrite = editableLines();
       if (result.ok && !/["\\]/u.test(result.fileName)) {
@@ -228,7 +252,9 @@ function checkedInputs(input: DtsConfigSetInput, report: ReportCppDiagnostic = t
           `${name}:${first + 1}：include 无法在冻结的平台输入中定位 ${target}。`, name, lineOffset(first));
         if (code === "preprocess-input") failure.missingInclude = occurrence;
         deferred.set(JSON.stringify([name, first + 1]), failure);
-        rewrite[first] = "#error WISEEFF_FROZEN_INPUT";
+        rewrite[first] = includesOnly
+          ? `${TRACE_ISSUE}\n#define ${TRACE_UNKNOWN} 1\n#line ${first + 2}`
+          : "#error WISEEFF_FROZEN_INPUT";
       }
       for (let index = first + 1; index <= last; index++) rewrite[index] = "";
       return result.ok ? result.fileName : undefined;
@@ -249,6 +275,17 @@ function checkedInputs(input: DtsConfigSetInput, report: ReportCppDiagnostic = t
       const directive = /^\s*#\s*([A-Za-z_][A-Za-z_0-9]*|\d+)/u.exec(line);
       if (!directive || startsHashProperty(lines, first, header)) continue;
       for (let cursor = first; cursor <= index; cursor++) masked.add(cursor + 1);
+      if (includesOnly) {
+        // A missing header can affect every subsequent macro. Keep branches GCC already entered,
+        // but do not evaluate any new conditional group or macro definition with guessed inputs.
+        // Reset after the outer #endif as GCC ignores #line inside skipped groups.
+        const kind = directive[1];
+        if (kind === "if" || kind === "ifdef" || kind === "ifndef" || kind === "define" || kind === "undef") {
+          const rewrite = editableLines();
+          rewrite[first] = `#ifndef ${TRACE_UNKNOWN}\n#line ${first + 1}\n${rewrite[first]}`;
+          if (kind === "define" || kind === "undef") rewrite[index] += `\n#endif\n#line ${index + 2}`;
+        } else if (kind === "endif") editableLines()[index] += `\n#endif\n#line ${index + 2}`;
+      }
       if (!["include", "define", "undef", "if", "ifdef", "ifndef", "elif", "else", "endif", "error", "warning"].includes(directive[1]!)) fail(name, first + 1, `不支持 #${directive[1]} 指令（包括源码位置重映射）。`);
       if (directive[1] === "include") {
         const include = /^\s*#\s*include\s*("([^"\n]+)"|<([^>\n]+)>)\s*$/du.exec(line);
@@ -288,7 +325,7 @@ function checkedInputs(input: DtsConfigSetInput, report: ReportCppDiagnostic = t
     }
     if (invalidFile) {
       deferred.set(JSON.stringify([name, 1]), invalidFile);
-      transformed.set(name, "#error WISEEFF_FROZEN_INPUT\n");
+      transformed.set(name, includesOnly ? `${TRACE_ISSUE}\n#define ${TRACE_UNKNOWN} 1\n` : "#error WISEEFF_FROZEN_INPUT\n");
     } else transformed.set(name, rewrittenLines?.join("\n") ?? file.content);
     directiveLines.set(name, masked); edges.set(name, dependencies);
   }
@@ -421,7 +458,7 @@ async function runCpp(root: string, entry: string, roots: string[], defines: Rec
     const limited = result.limited || [124, 137, 152].includes(result.status ?? 0)
       || /^gcc: fatal error: Killed signal terminated program cc1$/mu.test(result.stderr ?? "");
     const diagnostic = `${entry}：受控预处理失败或超过输出/时间/内存上限。${result.stderr.slice(0, 4096)}`;
-    if (invokedCompiler && !limited && !cleanupDiagnostic && result.status === 1) throw new CppCompilerFailure(entry, diagnostic, result.stderr);
+    if (invokedCompiler && !limited && !cleanupDiagnostic && result.status === 1) throw new CppCompilerFailure(entry, diagnostic, result.stderr, result.stdout);
     throw new DtsPreprocessingError(limited ? "preprocess-limit" : "preprocess-failed",
       cleanupDiagnostic ? `${diagnostic}\n${cleanupDiagnostic}` : diagnostic, entry);
   }
@@ -460,7 +497,7 @@ async function prepareOriginalSources(input: DtsConfigSetInput, onDiagnostic: Re
     errors++;
     onDiagnostic(error);
   };
-  const { transformed, directiveLines, defines, edges, deferred, includeOccurrences } = checkedInputs(input, report);
+  const { transformed, directiveLines, defines, edges, deferred, includeOccurrences } = checkedInputs(input, report, includesOnly);
   if (errors) return null;
   const declared = new Set<string>();
   const visitDeclared = (name: string) => { if (declared.has(name)) return; declared.add(name); for (const child of edges.get(name) ?? []) visitDeclared(child); };
@@ -505,6 +542,13 @@ async function prepareOriginalSources(input: DtsConfigSetInput, onDiagnostic: Re
       }
       if (!input.files.has(sourceName)) continue;
       const number = sourceLine++;
+      if (includesOnly && traceEntry && line === TRACE_ISSUE) {
+        const issue = deferred.get(JSON.stringify([sourceName, number]));
+        if (!issue) throw originError(traceEntry, "编译器返回无法定位的预检诊断。");
+        if (issue.missingInclude) input.onInclude?.({entryFile:traceEntry, ...issue.missingInclude});
+        report(issue);
+        continue;
+      }
       if (traceEntry && /^#include\s/u.test(line)) {
         const occurrence = includeOccurrences.get(JSON.stringify([sourceName, number]));
         if (occurrence) input.onInclude?.({entryFile:traceEntry, ...occurrence});
@@ -671,6 +715,8 @@ async function prepareOriginalSources(input: DtsConfigSetInput, onDiagnostic: Re
       try { await prepareEntry(entry); }
       catch (error) {
         if ((onDiagnostic || input.platformPackageMounts) && error instanceof CppCompilerFailure) {
+          // Even with a real, active #error GCC has already emitted evidence for other directives.
+          if (includesOnly) for (const _line of outputLines(error.stdout, entry)) { /* Consume the evidenced include sites. */ }
           const before = errors;
           for (const line of error.stderr.split("\n")) {
             const located = /^(.+?):(\d+):(?:\d+:)? (?:fatal )?error: (.+)$/u.exec(line);

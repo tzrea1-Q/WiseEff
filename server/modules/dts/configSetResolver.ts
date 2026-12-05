@@ -24,7 +24,7 @@ export type DtsConfigSetFile = {
   content: string;
 };
 
-export type DtsIncludeResolution = {entryFile: string; sourceName: string; line: number; requestedPath: string; targetSourceName?: string; quoted?: boolean};
+export type DtsIncludeResolution = {entryFile: string; sourceName: string; line: number; requestedPath: string; targetSourceName?: string; quoted?: boolean; projectPath?: string};
 
 export type DtsConfigSetInput = {
   entryFile: string;
@@ -64,6 +64,7 @@ export type DtsResolutionDiagnostic = {
   message: string;
   offset?: number;
   requestedPath?: string;
+  line?: number;
 };
 
 export type DtsSourceEffect = "set" | "override" | "delete";
@@ -235,7 +236,7 @@ function expandFile(
   platformPackageMounts?: PlatformIncludeMounts,
   onInclude?: DtsConfigSetInput["onInclude"],
 ): void {
-  if (requireExactOrigins && stack.length >= 64) throw new SourceProofLimit();
+  if (requireExactOrigins && stack.length >= 64) throw new SourceProofLimit(fileName + "：原生 include 嵌套超过 64 层。");
   if (stack.includes(fileName)) {
     diagnostics.push({
       code: "include-cycle",
@@ -277,7 +278,7 @@ function expandFile(
     if (onInclude) {
       while (nextNewline >= 0 && nextNewline < matchIndex) { line++; nextNewline = cleaned.indexOf("\n", nextNewline + 1); }
       onInclude({entryFile:stack[0] ?? fileName, sourceName:fileName, line, requestedPath,
-        ...(resolution.ok && {targetSourceName:resolution.fileName})});
+        ...(resolution.ok ? {targetSourceName:resolution.fileName} : resolution.projectPath && {projectPath:resolution.projectPath})});
     }
     if (resolution.ok) {
       expandFile(resolution.fileName, nextStack, files, includeSearchPaths, diagnostics, builder, requireExactOrigins, reportLexError, platformPackageMounts, onInclude);
@@ -288,6 +289,7 @@ function expandFile(
         fileName,
         offset: matchIndex,
         requestedPath,
+        ...(onInclude && {line}),
         message:
           resolution.code === "path-escape"
             ? `Include path "${requestedPath}" in "${fileName}" resolves outside the config set`

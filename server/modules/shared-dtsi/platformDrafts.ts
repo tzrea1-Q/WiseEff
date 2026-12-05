@@ -61,11 +61,12 @@ function draftChanged() {
 }
 
 async function checkBaseVersion(tx: Database, organization: string, name: string, expected: string | null) {
-  const result = await tx.query<{id:string}>(`select id from public.dts_platform_versions
+  const result = await tx.query<{id:string; projectPaths:string[]}>(`select id,project_provided_paths as "projectPaths" from public.dts_platform_versions
     where organization_id=$1 and name=$2 order by version desc limit 1`, [organization, name]);
   const current = result.rows[0]?.id ?? null;
   if (current !== expected) throw new ApiError("CONFLICT", "平台已发布版本有变化，请核对最新版本后再保存草稿。",
     {reason:"platform-base-changed", currentVersionId:current});
+  return result.rows[0]?.projectPaths ?? [];
 }
 
 function auditDraft(tx: Database, context: WriteContext, draft: DtsPlatformDraftRef & {name:string}, action: string, versionId?: string) {
@@ -80,10 +81,10 @@ export async function saveDtsPlatformDraft(db: Database, auth: AuthContext, inpu
   const organization = parameterOrganizationId(auth);
   return db.transaction(async tx => {
     const invocation = await lockSharedDtsiWriter(tx, auth, context);
-    const previous = (await tx.query<Pick<DtsPlatformDraft,"id" | "revision" | "pins">>(`select id,revision,pins
+    const previous = (await tx.query<Pick<DtsPlatformDraft,"id" | "revision" | "pins" | "projectProvidedPaths">>(`select id,revision,pins,project_provided_paths as "projectProvidedPaths"
       from public.dts_platform_drafts where organization_id=$1 and name=$2`, [organization, input.name])).rows[0];
     if (previous?.id !== input.expectedDraft?.id || previous?.revision !== input.expectedDraft?.revision) throw draftChanged();
-    await checkBaseVersion(tx, organization, input.name, input.expectedBaseVersionId);
+    const inheritedProjectPaths = await checkBaseVersion(tx, organization, input.name, input.expectedBaseVersionId);
     // Edits to source text can keep the exact pins already admitted for this draft.
     const retainedPins = previous?.pins ?? [];
     if (!isDeepStrictEqual(input.pins, retainedPins)) {
@@ -98,7 +99,7 @@ export async function saveDtsPlatformDraft(db: Database, auth: AuthContext, inpu
         project_provided_paths=excluded.project_provided_paths,updated_at=clock_timestamp()
       returning ${draftColumns}`, [previous?.id ?? randomUUID(), organization, input.name, input.configSource,
       JSON.stringify(input.pins), JSON.stringify(input.buildInputs ?? {includeSearchPaths:[],defines:{}}),
-      input.expectedBaseVersionId, JSON.stringify(input.projectProvidedPaths ?? [])])).rows[0]!;
+      input.expectedBaseVersionId, JSON.stringify(input.projectProvidedPaths ?? previous?.projectProvidedPaths ?? inheritedProjectPaths)])).rows[0]!;
     await auditDraft(tx, {...context,invocation}, row, previous ? "update" : "create");
     return draftDto(row);
   });

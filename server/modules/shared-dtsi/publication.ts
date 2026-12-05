@@ -10,7 +10,7 @@ import { sharedDtsiPublicationSource as publicationSource } from "./source";
 import type { SharedDtsiDraft, SharedDtsiManifest, SharedDtsiPublicationPreview, SharedDtsiResourceDetail,
   SharedDtsiVersion, SharedDtsiVersionSummary } from "../contracts/dtoSchemas/sharedDtsi";
 import { sharedDtsiManifestSchema } from "../contracts/dtoSchemas/sharedDtsi";
-import { getSharedDtsiDraft, lockDraft, requireRead, requireWrite, type WriteContext } from "./service";
+import { assertSharedDtsiPackageCapacity, getSharedDtsiDraft, lockDraft, requireRead, requireWrite, type WriteContext } from "./service";
 import { closureManifest, closureMembers, composeDtsBuildInputs, loadSharedDtsiClosure, mountedSharedPath } from "./dependencies";
 import { assertSharedDtsiNewReferences, lockSharedDtsiReferences } from "./lifecycle";
 import { compareSharedDtsiSources } from "./comparisonData";
@@ -27,6 +27,7 @@ const summary = (row: VersionRow): SharedDtsiVersionSummary => ({...row,createdA
 const conflict = (message="草稿或共享版本已变化，请重新生成发布预览。") => new ApiError("CONFLICT",message,{reason:"shared-source-preview-stale"});
 
 export async function completePublicationSource(db:Database,auth:AuthContext,draft:SharedDtsiDraft) {
+  assertSharedDtsiPackageCapacity(draft.members);
   const resources=await loadSharedDtsiClosure(db,auth,draft.dependencies??[],draft.resourceId);
   const members=[...draft.members,...closureMembers(resources)];
   const capacityProblem = dtsSourceCapacityProblem("共享资源及其依赖", members.length,
