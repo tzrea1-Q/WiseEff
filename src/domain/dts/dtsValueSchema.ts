@@ -27,12 +27,18 @@ function schemaValue(value: DtsValue, schema: Record<string, unknown>): unknown 
 
 /** Check a value after the caller has projected its DTS or JSON representation. */
 export function projectedValueSchemaIssue(value: unknown, schema: Record<string, unknown>,
-  legacyTypes: "ignore" | "match" = "ignore", path = "取值"): string | undefined {
+  legacyTypes: "ignore" | "match" = "ignore", itemPath?: string): string | undefined {
+  const path = itemPath ?? "取值";
   switch (schema.type) {
     case "array": {
       if (!Array.isArray(value)) return `${path}应为数组`;
       if (typeof schema.minItems === "number" && value.length < schema.minItems) return `${path}至少需要 ${schema.minItems} 项，当前 ${value.length} 项`;
       if (typeof schema.maxItems === "number" && value.length > schema.maxItems) return `${path}最多允许 ${schema.maxItems} 项，当前 ${value.length} 项`;
+      // Older whole-source checks could not project a root boolean item schema or
+      // validate a member against it in a nested array. Keep those writes blocked.
+      if (legacyTypes === "match" && schema.items === true && (itemPath === undefined || value.length > 0)) {
+        return `${path}的数组项规则为 true，当前无法校验该定义`;
+      }
       if (record(schema.items)) {
         for (let index = 0; index < value.length; index += 1) {
           const error = projectedValueSchemaIssue(value[index], schema.items, legacyTypes, `${path}第 ${index + 1} 项`);

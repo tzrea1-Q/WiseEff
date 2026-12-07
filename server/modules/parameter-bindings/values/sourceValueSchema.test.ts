@@ -41,6 +41,8 @@ describe("whole-source pinned supported value schema", () => {
     [{ type: "object" }, "", "取值应为对象"],
     [{ type: ["boolean", "null"] }, "", "取值与参数定义声明的类型不匹配"],
     [{ type: "array", items: { type: "object" } }, "<1>", "取值第 1 项应为对象"],
+    [{ type: "array", items: true }, "<1>", "取值的数组项规则为 true，当前无法校验该定义"],
+    [{ type: "array", items: { type: "array", items: true } }, "<1>, <2>", "取值第 1 项的数组项规则为 true，当前无法校验该定义"],
     [{ type: "integer", maximum: 9007199254740992 }, "/bits/ 64 <9007199254740993>", "取值不能大于 9007199254740992"],
     [{ type: "array", minItems: 3 }, "<1 2>", "取值至少需要 3 项，当前 2 项"],
     [{ type: "array", items: { type: "array", items: { type: "integer", minimum: 2 } } },
