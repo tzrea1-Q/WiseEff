@@ -1,5 +1,7 @@
 import "./helpers/loadAcceptanceEnvironment";
 import { randomUUID } from "node:crypto";
+import { mkdir, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { expect } from "playwright/test";
 import { createLocalObjectStore } from "../../server/modules/logs/objectStore";
 import { addConfigSetFile, createConfigSet } from "../../server/modules/parameter-files/configSetService";
@@ -8,11 +10,97 @@ import { resolveParameterIdentityMode } from "../../server/modules/parameter-ker
 import { createPostgresDatabase } from "../../server/shared/database/client";
 import { makeTestAuthContext } from "../../server/testing/authContext";
 import { ACCEPTANCE_ORGANIZATION, acceptanceCast } from "./helpers/cast";
-import { assertNoPageOverflow, catalogJson, dismissXiaozeHint, signInCatalogActor } from "./helpers/catalogBrowser";
+import { assertNoPageOverflow, catalogAuthHeaders, catalogJson, dismissXiaozeHint, signInCatalogActor } from "./helpers/catalogBrowser";
+import { apiRoute } from "./helpers/runtime";
 import { test } from "./helpers/catalogFixtureRuntime";
 import { selectControlOption } from "./helpers/selectControl";
 
 test.use({ catalogRuntimeScope: import.meta.url, catalogRuntimeDatabaseUrl: process.env.TEST_DATABASE_URL });
+
+test("stages a project's private source directory, supplements a missing file and freezes the product include origins", async ({page, catalogAcceptanceRuntime}, testInfo) => {
+  void catalogAcceptanceRuntime;
+  test.setTimeout(180_000);
+  await page.setViewportSize({width:1440,height:900});
+  const config = await catalogJson(page.request, "POST", "/api/v1/projects/aurora/config-sets", {data:{name:"CMM · AL10 VA"}});
+  expect(config.status, JSON.stringify(config.body)).toBe(201);
+  const set = (config.body as {item:{id:string}}).item.id;
+  const path = "/api/v1/projects/aurora/config-sets/" + set;
+  const platform = await catalogJson(page.request, "POST", "/api/v2/dts-platform-versions", {data:{
+    name:"nanchang", configSource:'/dts-v1/;\n/ { model = "Nanchang"; compatible = "example,nanchang"; rootparam: rootparam {}; };\n', pins:[],
+  }});
+  expect(platform.status, JSON.stringify(platform.body)).toBe(201);
+  await signInCatalogActor(page, "org-admin", "/parameter-admin/projects/aurora/configuration?configSet=" + set + "&tab=source");
+  await dismissXiaozeHint(page);
+  const open = page.getByRole("button",{name:"项目源码",exact:true});
+  await open.click();
+  const draft = page.getByRole("dialog",{name:"项目源码",exact:true});
+  const members = [
+    "overlay_battery.dtsi", "pin.dtsi", "modem_pin.dtsi", "lcdkit3.0/default/devkit_lcd_kit.dtsi",
+    "lcdkit3.0/cmm/devkit_lcd_kit.dtsi", "hi11xx_connectivity_dto.dtsi",
+  ];
+  const selectedDirectory = testInfo.outputPath("CMM");
+  const overlay = ['/dts-v1/;', '/plugin/;', ...members.map(name => '/include/ "' + name + '"'), ""].join("\n");
+  const pinSource = "&rootparam { pin-value = <42>; };\n";
+  for (const [name, content] of [["overlay.dts", overlay], ...members.filter(name => name !== "pin.dtsi").map((name, i) => [name, "&rootparam { board-setting-" + i + " = <1>; };\n"])]) {
+    const target = join(selectedDirectory, name!);
+    await mkdir(dirname(target), {recursive:true}); await writeFile(target, content!);
+  }
+  await draft.getByLabel("选择项目源码目录").setInputFiles(selectedDirectory);
+  await draft.getByText(/由本项目提供的必备文件/).click();
+  await draft.getByRole("textbox",{name:"必备相对路径（每行一个）"}).fill("pin.dtsi");
+  await draft.getByRole("button",{name:"保存草稿",exact:true}).click();
+  await expect(draft).toContainText("项目源码草稿已保存。");
+  await page.reload();
+  await open.click();
+  await expect(draft).toContainText("项目文件（6）");
+  await draft.getByLabel("选择项目源码文件").setInputFiles({name:"pin.dtsi",mimeType:"text/plain",buffer:Buffer.from(pinSource)});
+  await draft.getByRole("button",{name:"保存草稿",exact:true}).click();
+  await expect(draft).toContainText("项目源码草稿已保存。");
+  await draft.getByRole("button",{name:"overlay.dts 产品入口",exact:true}).click();
+  await expect(draft.getByRole("textbox",{name:"源码",exact:true})).toHaveValue(overlay);
+  await assertNoPageOverflow(page);
+  await page.screenshot({path:testInfo.outputPath("project-private-sources-1440.png")});
+  const frozenDraft = await catalogJson(page.request, "GET", path + "/project-sources");
+  expect(frozenDraft.status).toBe(200);
+  expect(frozenDraft.body).toMatchObject({item:{hasChanges:true,requiredPrivatePaths:["pin.dtsi"],
+    members:expect.arrayContaining(members.map(sourceName => expect.objectContaining({sourceName,role:"include"})))}});
+  await draft.getByRole("button",{name:"前往平台预览"}).click();
+  const association = page.getByRole("dialog",{name:"关联平台基线"});
+  await selectControlOption(association.getByRole("combobox",{name:"已发布平台版本"}), {label:"nanchang · v1"});
+  await association.getByRole("button",{name:"预览平台关联"}).click();
+  await expect(association.getByRole("region",{name:"平台关联预览"})).toBeVisible();
+  await association.getByText("实际引用来源（6）").click();
+  await expect(association.getByRole("row").filter({hasText:"overlay.dts:4"})).toContainText("本项目");
+  expect(await association.locator("table").evaluate(table => table.getBoundingClientRect().right <= table.closest('[role="dialog"]')!.getBoundingClientRect().right)).toBe(true);
+  await page.screenshot({path:testInfo.outputPath("project-private-include-origins-1440.png")});
+  await association.getByRole("textbox",{name:"变更原因"}).fill("固定 CMM 产品源码和平台版本");
+  const committed = page.waitForResponse(response => response.url().endsWith("/member-addition/apply"), {timeout:75_000});
+  await association.getByRole("button",{name:"确认建立首条修订"}).click();
+  const receipt = await committed;
+  expect(receipt.ok(), await receipt.text()).toBe(true);
+  await expect(association).toBeHidden();
+  const {item:{configRevisionId}} = await receipt.json() as {item:{configRevisionId:string}};
+  const historyPath = "/api/v2/projects/aurora/config-sets/" + set + "/revisions/" + configRevisionId + "/include-resolutions";
+  const history = await catalogJson(page.request, "GET", historyPath);
+  expect(history.status).toBe(200);
+  expect(history.body).toMatchObject({item:{includeResolutions:expect.arrayContaining([
+    expect.objectContaining({entryFile:"overlay.dts",sourceName:"overlay.dts",line:4,requestedPath:"pin.dtsi",origin:"project"}),
+  ])}});
+  const edges = (history.body as {item:{includeResolutions:{requestedPath:string;targetFileId:string;targetFileVersionId:string}[]}}).item.includeResolutions;
+  const pin = edges.find(edge => edge.requestedPath === "pin.dtsi")!;
+  const original = await page.request.get(apiRoute("/api/v1/projects/aurora/parameter-files/" + pin.targetFileId + "/versions/" + pin.targetFileVersionId + "/content"),
+    {headers:catalogAuthHeaders("org-admin")});
+  expect(original.status()).toBe(200);
+  expect(await original.text()).toBe(pinSource);
+  const otherSet = await catalogJson(page.request, "GET", historyPath.replace(set, "other-config"));
+  expect(otherSet.status).toBe(404);
+  const otherOrg = await catalogJson(page.request, "GET", historyPath, {actor:"org-b-admin"});
+  expect([403,404]).toContain(otherOrg.status);
+  const applied = await catalogJson(page.request, "GET", path + "/project-sources");
+  expect(applied.body).toMatchObject({item:{hasChanges:false, members:expect.arrayContaining([
+    expect.objectContaining({sourceName:"pin.dtsi",content:pinSource}),
+  ])}});
+});
 
 test("repairs an unresolved initialization overlay and pins a published include before the first revision", async ({ page, catalogAcceptanceRuntime }, testInfo) => {
   test.setTimeout(180_000);

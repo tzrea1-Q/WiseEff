@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { posix } from "node:path";
 import { ApiError } from "../../shared/http/errors";
-import type { PlatformIncludeMounts } from "../dts/includeTarget";
+import type { PlatformPackageMounts } from "../dts/includeTarget";
 import { platformIncludeMounts, platformMemberDirectory } from "../parameter-topology/platformComposition";
 import { dependencyFirstSharedResources, mountedSharedPath, type SharedDtsiClosureResource } from "./dependencies";
 
@@ -54,7 +54,7 @@ export function platformSourceLayout(closure: (PlatformPin & {name:string; item:
     names.set(r.versionId, byId);
   }
   const directories = "directories" in oldMounts ? oldMounts.directories : oldMounts;
-  const mounts: PlatformIncludeMounts = { directories,
+  const mounts: PlatformPackageMounts = { directories,
     fallbackDirectories: "fallbackDirectories" in oldMounts ? oldMounts.fallbackDirectories : directories,
     members: Object.fromEntries(logical), sourceOwners: Object.fromEntries(owners), packageFiles: Object.fromEntries(packageFiles) };
   return {names, mounts};

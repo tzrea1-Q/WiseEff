@@ -1,5 +1,10 @@
 import { z } from "zod";
+import { projectIncludeResolutionSchema } from "./canonicalMemberAddition";
 import { dtsBuildInputsSchema, dtsPreprocessingReceiptSchema } from "./dtsPreprocessing";
+
+export const revisionIncludeSourcesSchema = z.object({item: z.object({
+  includeResolutions: z.array(projectIncludeResolutionSchema).nullable(),
+}).strict()}).strict();
 
 const nonEmptyString = z.string().min(1);
 

@@ -201,10 +201,12 @@ test("manages an organization baseline independently, retaining exact package pi
   const exported = await catalogJson(page.request, "GET", `${projectConfiguration}/export`);
   expect(exported.status, JSON.stringify(exported.body)).toBe(200);
   expect(exported.body).toMatchObject({
-    manifest: { sourcePackage: { platformVersionId: v2.id, platformPins: pins, entryFile: "config.dts", overlayOrder: ["overlay.dts"] } },
+    manifest: { sourcePackage: { schemaVersion: "wiseeff-config-set/v3", platformVersionId: v2.id, platformPins: pins, entryFile: "config.dts", overlayOrder: ["overlay.dts"] } },
     files: expect.arrayContaining([
-      expect.objectContaining({ name: "vendor/common/common_power.dtsi", content: expect.stringContaining("rootparam:") }),
-      expect.objectContaining({ name: "nanchang/nanchang_vdec.dtsi", content: expect.stringContaining("vdec:") }),
+      expect.objectContaining({ name: "platform/config.dts", content: revised }),
+      expect.objectContaining({ name: "project/overlay.dts" }),
+      expect.objectContaining({ name: `shared/${common.versionId}/common/common_power.dtsi`, content: expect.stringContaining("rootparam:") }),
+      expect.objectContaining({ name: `shared/${chip.versionId}/nanchang/nanchang_vdec.dtsi`, content: expect.stringContaining("vdec:") }),
     ]),
   });
   expect(projectPinWrites).toEqual([]);

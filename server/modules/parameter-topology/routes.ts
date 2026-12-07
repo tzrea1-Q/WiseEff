@@ -31,6 +31,7 @@ import {
   createNodeEnablementDraft,
   getBindingCompare,
   getBindingHistory,
+  getRevisionIncludeSources,
   getTopology,
   listConfigRevisions,
   listIdentityMappingTasks,
@@ -99,6 +100,14 @@ export function registerParameterTopologyRoutes(
       return { status: 200, body: result };
     }
   );
+
+  router.get("/api/v2/projects/:projectId/config-sets/:configSetId/revisions/:revisionId/include-resolutions", async request => {
+    const db = requireDb(options.db);
+    const auth = await parameterRequestAccess(db, createUserInvocation(await options.getCurrentAuthContext(request)), request);
+    requireCanView(auth);
+    const item = await getRevisionIncludeSources(db, auth, parseWithSchema(topologyParamsSchema, request.params));
+    return {status: 200, body: {item}};
+  });
 
   router.get(
     "/api/v2/projects/:projectId/config-sets/:configSetId/revisions/:revisionId/topology",

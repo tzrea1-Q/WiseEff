@@ -289,7 +289,13 @@ export const S2_SCH_0376_FINGERPRINT = "41444c6a345143bc4b81fb502cec33a0420a25e2
 export const S2_SCH_0381_FINGERPRINT = "3009b735927141c31193d8f50f2b30b7f298c39c85de98e64836d413470ba646";
 /** 0383 includes platform drafts in the organization deletion inventory and purge. */
 export const S2_SCH_0383_FINGERPRINT = "770be29003b27240f8f7b6c2293c68d105d15c00ad85491528f21df4fed5a89d";
-export const S2_SCH_LIVE_FINGERPRINT = S2_SCH_0383_FINGERPRINT;
+/** 0388 checks reviewed private member versions, pin changes and removal evidence. */
+export const S2_SCH_0388_FINGERPRINT = "a72442147bbfd3c964fff3c0dcd14bbee70050af9046669b9bfe9f557ff067e4";
+/** 0389 binds shared member identities and frozen project layers in the member addition receipt. */
+export const S2_SCH_0389_FINGERPRINT = "84abc94aa9fd15d17c03aaa10bcba32d485db2ffbd00e43ea49b2d2ec30ace13";
+/** 0390 verifies the platform receipt's predecessor after validation, compilation or submission for approval. */
+export const S2_SCH_0390_FINGERPRINT = "a763c227d2fa2b86f2c1e18a609668c8a6f51c8714f268fe7641ede86e51f285";
+export const S2_SCH_LIVE_FINGERPRINT = S2_SCH_0390_FINGERPRINT;
 
 const CATALOG_DATABASE_PREFIX = "wiseeff_pcat_";
 const FAKE_ENGINE_PATTERN = /pglite|postgres-js|pg-mem|sqlite|:memory:|memory:\/\//i;

@@ -1,4 +1,5 @@
 import { parameterOrganizationId } from "../parameters/operatingScope";
+import { withProjectLayers, type ProjectSourceLayers } from "../dts/includeTarget";
 import { loadDtsPlatformMounts } from "../parameter-topology/platformComposition";
 import { createHash, randomUUID } from "node:crypto";
 
@@ -65,7 +66,7 @@ export type CanonicalMemberRemovalProof = Readonly<{
     locator: Record<string, ContractJsonValue>; valueDigest: string;
   }>[];
   proofDigest: string;
-  configuration?: { entryFile: string; includeSearchPaths: string[]; overlayOrder: string[]; continuity?: ReviewedSourceContinuity;
+  configuration?: { projectLayers?: ProjectSourceLayers; entryFile: string; includeSearchPaths: string[]; overlayOrder: string[]; continuity?: ReviewedSourceContinuity;
     defines?: Record<string, string>; preprocessing?: import("../dts/cppSources").DtsPreprocessingReceipt;
     declaredBuildInputs?: import("../contracts/dtoSchemas/dtsPreprocessing").DtsBuildInputs };
   newProperties?: SourceRevisionNewProperty[];
@@ -243,7 +244,12 @@ async function inspectAdministratorMemberRemoval(tx: Database, storage: ObjectSt
     if (!survivors.some((row) => row.format === "dts" && row.role === "base" && row.sourceName === revision.entry_file)) {
       throw new ApiError("VALIDATION_FAILED", "不能移除当前 DTS 根文件。请先将其他 DTS 文件设为根文件。", { reason: "missing-base" });
     }
-    const platformPackageMounts = await loadDtsPlatformMounts(tx, parameterOrganizationId(auth), revision.platform_version_id);
+    let platformPackageMounts = await loadDtsPlatformMounts(tx, parameterOrganizationId(auth), revision.platform_version_id, revision.id);
+    if (platformPackageMounts && "projectLayers" in platformPackageMounts) {
+      const previous = platformPackageMounts.projectLayers;
+      configuration.projectLayers = { ...previous, files:Object.fromEntries(Object.entries(previous.files).filter(([,name]) => name !== removed.sourceName)) };
+      platformPackageMounts = withProjectLayers(previous.packageMounts, configuration.projectLayers);
+    }
     const resolved = await resolveDtsConfigSetAsync({ ...configuration, platformPackageMounts, files: sourceFiles, requireExactOrigins: true });
     if (resolved.preprocessing) configuration.preprocessing = resolved.preprocessing.receipt;
     effective = resolved.effective;

@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import JSZip from "jszip";
 import type { TopologyTree } from "../../../src/domain/parameter-topology/types";
 import { createWiseEffServer } from "../../app";
 import { createPostgresDatabase } from "../../shared/database/client";
@@ -13,6 +14,9 @@ import { createEphemeralTestDatabase } from "../../testing/testDatabase";
 import { loadDtsPlatformMounts } from "../parameter-topology/platformComposition";
 import { createTrustedRefusalAuditSink } from "../audit/trustedRefusalSink";
 import type { DtsPlatformDraft, DtsPlatformDraftRef, DtsPlatformSummary } from "../contracts/dtoSchemas/dtsPlatformVersions";
+import type { ProjectIncludeResolution } from "../contracts/dtoSchemas/canonicalMemberAddition";
+import type { ProjectSourceArchivePreview, ProjectSourceDraft, ProjectSourceDraftSave } from "../contracts/dtoSchemas/projectSourceDraft";
+import { configSetPackageManifestName } from "../contracts/dtoSchemas/configSetPackage";
 import { dropLabRuntimeLogins, provisionPublicationRuntimeLogins } from "../catalog-publication/runtime/provisionRuntimeLogins";
 import type { ReloadCandidateDto, ReloadRunDto } from "../dts-reload/types";
 import { createLocalObjectStore } from "../logs/objectStore";
@@ -115,6 +119,304 @@ describe("platform baselines and product overlays through the project workbench"
     await lane?.drop();
     if (directory) await rm(directory, {recursive:true, force:true});
   }, 120_000);
+
+  it("saves incomplete board sources then atomically applies, renames and removes exact private versions", async () => {
+    const set = await createConfigSet(db,home,{projectId,name:"Private source stage"});
+    const prefix = `/api/v1/projects/${projectId}/config-sets/${set.id}`;
+    const sources = `${prefix}/project-sources`, addition = `${prefix}/member-addition`;
+    const published = await call<{item:Version}>(registry, "POST", {name:"Private stage platform", pins:[], configSource:
+      '/dts-v1/; / { model="Test"; compatible="test,cmm"; rootparam: power { compatible="acme,power"; }; };'});
+    expect(published.status,published.bodyText).toBe(201);
+    const get = () => call<{item:ProjectSourceDraft}>(sources);
+    const put = (body: ProjectSourceDraftSave) => call<{item:ProjectSourceDraft}>(sources,"PUT",body);
+    const select = (draft: ProjectSourceDraft) => ({ fileId:draft.members.find(file => file.role === "overlay")!.id,
+      projectSourceDraftDigest:draft.digest, platformBaselineVersionId:published.body.item.id, role:"overlay", sortOrder:0 });
+    const preview = (draft: ProjectSourceDraft) => call<{item:Preview}>(`${addition}/preview`,"POST",select(draft));
+    const apply = (draft: ProjectSourceDraft, proofToken:string, clientMutationId=randomUUID()) => call<{item:{configRevisionId:string}}>(
+      `${addition}/apply`,"POST",{...select(draft),proofToken,clientMutationId,reason:"Review project sources together"});
+    const empty = await get();
+    expect(empty.status,empty.bodyText).toBe(200);
+    expect(empty.body.item).toMatchObject({hasChanges:false,members:[],baseRevisionId:null});
+    expect((await call(sources,"GET",undefined,guest)).status).toBe(403);
+    expect([403,404]).toContain((await call(sources,"GET",undefined,foreign)).status);
+    const overlay = {sourceName:"overlay.dts",role:"overlay" as const,content:'/dts-v1/;\n/plugin/;\n/include/ "power-local.dtsi"\n'};
+    const partial = await put({baseDigest:empty.body.item.digest,members:[overlay],requiredPrivatePaths:[]});
+    expect(partial.status,partial.bodyText).toBe(200);
+    expect((await get()).body.item).toEqual(partial.body.item);
+    expect((await preview(partial.body.item)).status).toBe(400);
+    expect((await db.query("select id from dts_config_revisions where config_set_id=$1",[set.id])).rows).toEqual([]);
+    const edit = {baseDigest:partial.body.item.digest,requiredPrivatePaths:["power-local.dtsi"],members:[
+      ...partial.body.item.members,{sourceName:"power-local.dtsi",role:"include" as const,content:"&rootparam { iin_max=<51>; };"}
+    ]};
+    const full = await put(edit);
+    expect(full.status,full.bodyText).toBe(200);
+    expect((await put(edit)).body.item.digest).toBe(full.body.item.digest);
+    expect((await put({...edit,requiredPrivatePaths:[]})).status).toBe(409);
+    const reviewed = await preview(full.body.item);
+    expect(reviewed.status,reviewed.bodyText).toBe(200);
+    expect((await apply(partial.body.item,reviewed.body.item.proofToken)).status).toBe(409);
+    const mutation = randomUUID();
+    const readGeneration = async () => (await db.query<{generation:number}>(
+      "select project_source_draft_generation::int as generation from dts_config_set where id=$1",[set.id])).rows[0]!.generation;
+    const beforeApply = await readGeneration();
+    const first = await apply(full.body.item,reviewed.body.item.proofToken,mutation);
+    expect(first.status,first.bodyText).toBe(200);
+    expect(await readGeneration()).toBe(beforeApply + 1);
+    expect((await apply(full.body.item,reviewed.body.item.proofToken,mutation)).body.item).toEqual(first.body.item);
+    expect(await readGeneration()).toBe(beforeApply + 1);
+    expect((await put(edit)).status).toBe(409);
+    const current = await get();
+    expect(current.body.item).toMatchObject({baseRevisionId:first.body.item.configRevisionId,hasChanges:false,
+      requiredPrivatePaths:["power-local.dtsi"]});
+    const source = current.body.item.members.find(file => file.sourceName === "power-local.dtsi")!;
+    const root = current.body.item.members.find(file => file.sourceName === "overlay.dts")!;
+    const renamed = await put({baseDigest:current.body.item.digest,requiredPrivatePaths:["board/power.dtsi"],members:[
+      {...root,content:root.content.replace("power-local.dtsi","board/power.dtsi")}, {...source,sourceName:"board/power.dtsi",content:"&rootparam { iin_max=<62>; };"}
+    ]});
+    expect(renamed.status,renamed.bodyText).toBe(200);
+    const confirmed = await preview(renamed.body.item);
+    expect(confirmed.status,confirmed.bodyText).toBe(200);
+    const second = await apply(renamed.body.item,confirmed.body.item.proofToken);
+    expect(second.status,second.bodyText).toBe(200);
+    const history = await db.query<{source_name:string;file_version_id:string}>(`select source_name,file_version_id
+      from dts_config_revision_members where file_id=$1 and config_revision_id=any($2::text[]) order by source_name`,
+      [source.id,[first.body.item.configRevisionId,second.body.item.configRevisionId]]);
+    expect(history.rows.map(row => row.source_name)).toEqual(["board/power.dtsi","power-local.dtsi"]);
+    expect(new Set(history.rows.map(row => row.file_version_id)).size).toBe(2);
+    const later = (await get()).body.item;
+    const remove = await put({baseDigest:later.digest,requiredPrivatePaths:[],members:[
+      {...root,content:'/dts-v1/; /plugin/; &rootparam { board_id=<63>; };'}
+    ]});
+    const finalProof = await preview(remove.body.item);
+    expect(finalProof.status,finalProof.bodyText).toBe(200);
+    const final = await apply(remove.body.item,finalProof.body.item.proofToken);
+    expect(final.status,final.bodyText).toBe(200);
+    expect((await db.query("select config_set_id from project_parameter_files where id=$1",[source.id])).rows).toEqual([{config_set_id:null}]);
+    expect((await db.query("select file_version_id from dts_config_revision_members where config_revision_id=$1 and file_id=$2",
+      [second.body.item.configRevisionId,source.id])).rowCount).toBe(1);
+    expect((await db.query(`select parameter_catalog.valid_source_revision_absence_pin(id) as valid from parameter_catalog.project_value_source_pins
+      where config_revision_id=$1 and file_id=$2 and value_state='deleted'`,[final.body.item.configRevisionId,source.id])).rows).toEqual([{valid:true}]);
+  },120_000);
+
+  it("creates a second private source revision after validating its platform predecessor", async () => {
+    const set = await createConfigSet(db, home, {projectId,name:"Validated board source"});
+    const prefix = `/api/v1/projects/${projectId}/config-sets/${set.id}`;
+    const sources = `${prefix}/project-sources`;
+    const read = () => call<{item:ProjectSourceDraft}>(sources);
+    const shared = await publish("Validated board pins",[{sourceName:"board/pin.dtsi",content:"/ { platform-pin {}; };"}],"");
+    const platform = await call<{item:Version}>(registry,"POST",{name:"Validated private platform",pins:[shared],configSource:
+      '/dts-v1/;\n/include/ "board/pin.dtsi"\n/ { model="Test board"; compatible="wiseeff,test-board"; #address-cells=<1>; #size-cells=<1>; board: options {}; };'});
+    expect(platform.status,platform.bodyText).toBe(201);
+    const saveAndApply = async (current:ProjectSourceDraft, members:ProjectSourceDraftSave["members"]) => {
+      const staged = await call<{item:ProjectSourceDraft}>(sources,"PUT",{
+        baseDigest:current.digest,members,requiredPrivatePaths:["board/pin.dtsi"]});
+      expect(staged.status,staged.bodyText).toBe(200);
+      const input = {fileId:staged.body.item.members.find(file=>file.role==="overlay")!.id,role:"overlay",sortOrder:0,
+        platformBaselineVersionId:platform.body.item.id,projectSourceDraftDigest:staged.body.item.digest};
+      const preview = await call<{item:Preview}>(`${prefix}/member-addition/preview`,"POST",input);
+      expect(preview.status,preview.bodyText).toBe(200);
+      const confirmed = await call<{item:{configRevisionId:string}}>(`${prefix}/member-addition/apply`,"POST",{
+        ...input,proofToken:preview.body.item.proofToken,clientMutationId:randomUUID(),reason:"Update validated project source"});
+      expect(confirmed.status,confirmed.bodyText).toBe(200);
+      return confirmed.body.item.configRevisionId;
+    };
+    const first = await saveAndApply((await read()).body.item,[
+      {sourceName:"overlay.dts",role:"overlay",content:'/dts-v1/;\n/plugin/;\n/include/ "board/pin.dtsi"\n'},
+      {sourceName:"board/pin.dtsi",role:"include",content:'&board { status="okay"; };'},
+    ]);
+    const validation = await call<{item:{status:string}}>(`/api/v2/projects/${projectId}/config-revisions/${first}/validate`,"POST",{});
+    expect(validation.status,validation.bodyText).toBe(200);
+    expect(validation.body.item.status,validation.bodyText).toBe("passed");
+    const readiness = await call<{item:{gateToken:string}}>(`${prefix}/release-readiness`);
+    expect(readiness.status,readiness.bodyText).toBe(200);
+    const snapshot = await call<{item:{id:string}}>(`${prefix}/baselines`,"POST",{
+      name:"Validated board pins",gateToken:readiness.body.item.gateToken});
+    expect(snapshot.status,snapshot.bodyText).toBe(201);
+    const frozenSnapshot = async () => (await db.query<{source_snapshot:{configRevisionId:string}}>(
+      "select source_snapshot from public.dts_release_baseline where id=$1",[snapshot.body.item.id])).rows[0]!.source_snapshot;
+    const originalSnapshot = await frozenSnapshot();
+    expect(originalSnapshot).toMatchObject({configRevisionId:first});
+    const current = (await read()).body.item;
+    expect(current).toMatchObject({hasChanges:false,baseRevisionId:first,requiredPrivatePaths:["board/pin.dtsi"]});
+    const second = await saveAndApply(current,current.members.map(file=> file.role==="include"
+      ? {...file,content:'&board { status="disabled"; };'} : file));
+    const revisions = await db.query<{id:string;status:string}>(`select id,status from public.dts_config_revisions
+      where config_set_id=$1 order by revision_number`,[set.id]);
+    expect(revisions.rows).toEqual([{id:first,status:"validated"},{id:second,status:"resolved"}]);
+    expect((await read()).body.item).toMatchObject({hasChanges:false,baseRevisionId:second,
+      members:expect.arrayContaining([expect.objectContaining({sourceName:"board/pin.dtsi",content:'&board { status="disabled"; };'})])});
+    const currentValidation = await call<{item:{status:string}}>(`/api/v2/projects/${projectId}/config-revisions/${second}/validate`,"POST",{});
+    expect(currentValidation.body.item.status,currentValidation.bodyText).toBe("passed");
+    const baselinePath = `/api/v1/projects/${projectId}/baselines/${snapshot.body.item.id}`;
+    const review = await call<{item:{canonical:{canRestore:boolean;sourceConfigRevisionId:string;proofToken:string}}}>(`${baselinePath}/restore-preview`);
+    expect(review.status,review.bodyText).toBe(200);
+    expect(review.body.item.canonical).toMatchObject({canRestore:true,sourceConfigRevisionId:first});
+    const confirmation = {sourceConfigRevisionId:first,proofToken:review.body.item.canonical.proofToken,
+      confirmCompositionChanges:true,reason:"Restore verified pins",clientMutationId:randomUUID()};
+    expect((await call(`${baselinePath}/rollback`,"POST",confirmation,guest)).status).toBe(403);
+    expect([403,404]).toContain((await call(`${baselinePath}/rollback`,"POST",confirmation,foreign)).status);
+    const restore = await call<{item:{configRevisionId:string}}>(`${baselinePath}/rollback`,"POST",confirmation);
+    expect(restore.status,restore.bodyText).toBe(200);
+    const restored = restore.body.item.configRevisionId;
+    expect((await read()).body.item).toMatchObject({baseRevisionId:restored,requiredPrivatePaths:["board/pin.dtsi"],
+      members:expect.arrayContaining([expect.objectContaining({sourceName:"board/pin.dtsi",content:'&board { status="okay"; };'})])});
+    const historicalOrigins = async (id:string) => (await db.query<{include_resolutions:ProjectIncludeResolution[]}>(
+      "select include_resolutions from public.dts_config_revisions where id=$1",[id])).rows[0]!.include_resolutions;
+    for (const revision of [first,restored]) expect(await historicalOrigins(revision)).toEqual(expect.arrayContaining([
+      expect.objectContaining({sourceName:"config.dts",requestedPath:"board/pin.dtsi",origin:"platform",versionId:shared.versionId}),
+      expect.objectContaining({sourceName:"overlay.dts",requestedPath:"board/pin.dtsi",origin:"project"}),
+    ]));
+    expect(await frozenSnapshot()).toEqual(originalSnapshot);
+  },120_000);
+
+  it("serializes conflicting drafts, rejects foreign file identities and discards only a reviewed generation", async () => {
+    const set = await createConfigSet(db,home,{projectId,name:"Concurrent private drafts"});
+    const path = `/api/v1/projects/${projectId}/config-sets/${set.id}/project-sources`;
+    const original = await call<{item:ProjectSourceDraft}>(path);
+    for (const file of [{id:"outside-this-configuration",sourceName:"pin.dtsi"}, {sourceName:"../escape.dtsi"}]) {
+      const denied = await call(path,"PUT",{baseDigest:original.body.item.digest,
+        members:[{...file,content:"",role:"include"}],requiredPrivatePaths:[]});
+      expect(denied.status,denied.bodyText).toBe(400);
+    }
+    const requests = ["one.dtsi","two.dtsi"].map(sourceName => ({
+      baseDigest:original.body.item.digest,members:[{sourceName,content:"/* pending */",role:"include"}],requiredPrivatePaths:[] }));
+    const save = (body:typeof requests[number]) => call<{item:ProjectSourceDraft}>(path,"PUT",body);
+    const writes = await Promise.all(requests.map(save));
+    expect(writes.map(res=>res.status).sort()).toEqual([200,409]);
+    const index = writes.findIndex(res=>res.status===200);
+    const accepted = writes[index]!.body.item, acceptedRequest = requests[index]!;
+    expect((await save(acceptedRequest)).body.item).toEqual(accepted);
+    const stale = await call(path,"DELETE",{baseDigest:original.body.item.digest});
+    expect(stale.status,stale.bodyText).toBe(409);
+    const discarded = await call<{item:ProjectSourceDraft}>(path,"DELETE",{baseDigest:accepted.digest});
+    expect(discarded.status,discarded.bodyText).toBe(200);
+    expect(discarded.body.item.digest).not.toBe(original.body.item.digest);
+    expect(discarded.body.item).toEqual({...original.body.item,digest:discarded.body.item.digest});
+    expect((await save(acceptedRequest)).status).toBe(409);
+    expect((await call<{item:ProjectSourceDraft}>(path)).body.item).toEqual(discarded.body.item);
+    const emptyDiscard = await call<{item:ProjectSourceDraft}>(path,"DELETE",{baseDigest:discarded.body.item.digest});
+    expect(emptyDiscard.body.item).toEqual(discarded.body.item);
+    const next = {...acceptedRequest, baseDigest:discarded.body.item.digest};
+    const nextWrite = await save(next);
+    expect(nextWrite.status,nextWrite.bodyText).toBe(200);
+    expect(nextWrite.body.item.digest).not.toBe(accepted.digest);
+    expect((await save(next)).body.item).toEqual(nextWrite.body.item);
+    expect((await save(acceptedRequest)).status).toBe(409);
+    expect((await call(path,"DELETE",{baseDigest:accepted.digest})).status).toBe(409);
+    expect((await call<{item:ProjectSourceDraft}>(path)).body.item).toEqual(nextWrite.body.item);
+  });
+
+  it("preflights two projects against the same frozen platform and each product's six private sources", async () => {
+    const common = await publish("Private fixture common", [{sourceName:"pin.dtsi",content:"/ { common-pin {}; };"}], "");
+    const chip = await publish("Private fixture chip", [{sourceName:"pin.dtsi",content:"/ { platform-pin {}; };"}], "");
+    const baseline = await call<{item:Version}>(registry,"POST",{name:"Six board sources platform",pins:[common,chip],
+      configSource:'/dts-v1/;\n/include/ "pin.dtsi"\n/ { model="Board"; compatible="test,cmm"; soc { rootparam: power { compatible="acme,power"; }; }; };'});
+    expect(baseline.status,baseline.bodyText).toBe(201);
+    const names = ["overlay_battery.dtsi","pin.dtsi","modem_pin.dtsi","lcdkit3.0/default/devkit_lcd_kit.dtsi",
+      "lcdkit3.0/cmm/devkit_lcd_kit.dtsi","hi11xx_connectivity_dto.dtsi"];
+    const overlay = ["/dts-v1/;","/plugin/;",...names.map(path => `/include/ "${path}"`),""].join("\n");
+    const results: Array<{fileId:string; revisionId:string}> = [];
+    for (const [project, value] of [["product-a",53],["product-b",72]] as const) {
+      await db.query("insert into projects(id,organization_id,name,code,status) values ($1,$2,$1,$1,'initialized')",[project,org]);
+      const set = await createConfigSet(db,home,{projectId:project,name:"Review sources"});
+      const prefix = `/api/v1/projects/${project}/config-sets/${set.id}`;
+      const read = await call<{item:ProjectSourceDraft}>(`${prefix}/project-sources`);
+      const draft = await call<{item:ProjectSourceDraft}>(`${prefix}/project-sources`,"PUT",{baseDigest:read.body.item.digest,
+        requiredPrivatePaths:names,members:[{sourceName:"overlay.dts",content:overlay,role:"overlay"},
+          ...names.map((sourceName,index) => ({sourceName,role:"include",
+            content: `&rootparam { ${sourceName === "pin.dtsi" ? "iin_max" : "fixture-" + index}=<${value}>; };`}))]});
+      expect(draft.status,draft.bodyText).toBe(200);
+      const productPin = draft.body.item.members.find(file => file.sourceName === "pin.dtsi")!;
+      const input = {fileId:draft.body.item.members.find(file => file.role === "overlay")!.id,role:"overlay",sortOrder:0,
+        projectSourceDraftDigest:draft.body.item.digest,platformBaselineVersionId:baseline.body.item.id};
+      const preview = await call<{item:Preview & {includeResolutions?:{sourceName:string;targetSourceName:string;origin:string;targetFileId:string}[]}}>(
+        `${prefix}/member-addition/preview`,"POST",input);
+      expect(preview.status,preview.bodyText).toBe(200);
+      expect(preview.body.item.includeResolutions).toEqual(expect.arrayContaining([
+        expect.objectContaining({sourceName:"config.dts",line:2,requestedPath:"pin.dtsi",origin:"platform",versionId:chip.versionId}),
+        ...draft.body.item.members.filter(file=>file.role==="include").map(file=>expect.objectContaining({
+          sourceName:"overlay.dts",line:names.indexOf(file.sourceName)+3,requestedPath:file.sourceName,origin:"project",targetFileId:file.id
+        }))
+      ]));
+      const applied = await call<{item:{configRevisionId:string}}>(`${prefix}/member-addition/apply`,"POST",{...input,
+        proofToken:preview.body.item.proofToken,clientMutationId:randomUUID(),reason:"Verify per-project parameter provenance"});
+      expect(applied.status,applied.bodyText).toBe(200);
+      const revisionId = applied.body.item.configRevisionId;
+      const graph = await call<{item:TopologyTree}>(`/api/v2/projects/${project}/config-sets/${set.id}/revisions/${revisionId}/topology`);
+      expect(graph.status,graph.bodyText).toBe(200);
+      const tree: TopologyTree = graph.body.item;
+      if (tree.view !== "effective") throw new Error("Expected an effective project device tree");
+      const nodes = tree.nodes.map(node=>node.locator);
+      expect(nodes).toContain("/platform-pin");
+      expect(nodes).not.toContain("/common-pin");
+      expect(tree.nodes.find(node=>node.locator==="/soc/power")?.effects.filter(row=>row.propertyName==="iin_max").at(-1))
+        .toMatchObject({source:{fileId:productPin.id}});
+      const reload = `/api/v1/dts-reload/projects/${project}`;
+      const available = await call<{items:ReloadCandidateDto[]}>(`${reload}/candidates`);
+      const target = available.body.items.find(row=>row.propertyKey==="iin_max");
+      expect(target).toMatchObject({nodePath:"/soc/power",baselineValue:`<${value}>`,debuggable:true,protectedReferencePin:{configRevisionId:revisionId}});
+      const run = await call<{item:ReloadRunDto}>(`${reload}/runs`,"POST",{targets:[{
+        ...target!.protectedReferencePin,...target!.writebackSourcePin,bindingId:target!.bindingId,debugValue:"<68>"}]});
+      expect(run.status,run.bodyText).toBe(201);
+      expect(run.body.item.status,JSON.stringify(run.body.item.diagnostics)).toBe("validated");
+      expect(run.body.item.artifact?.sha256).toBeTruthy();
+      const exported = await call<ExportConfigSetResult>(`${prefix}/export`);
+      expect(exported.status,exported.bodyText).toBe(200);
+      if (project === "product-b") {
+        const mismatched = await call<{error:{code:string}}>(`/api/v1/projects/product-a/config-sets/${set.id}/export`);
+        expect(mismatched.status, mismatched.bodyText).toBe(404);
+        expect(mismatched.body.error.code).toBe("NOT_FOUND");
+        expect(mismatched.body).not.toHaveProperty("files");
+      }
+      expect(exported.body.manifest.validation?.ok).toBe(true);
+      expect(exported.body.manifest.sourcePackage).toMatchObject({schemaVersion:"wiseeff-config-set/v3",platformVersionId:baseline.body.item.id,
+        includeResolutions:expect.arrayContaining([expect.objectContaining({origin:"project",sourceName:"overlay.dts",targetFileId:productPin.id})])});
+      const archive = new JSZip();
+      archive.file(configSetPackageManifestName, JSON.stringify(exported.body.manifest));
+      for (const file of exported.body.files) archive.file(file.name,file.content,{createFolders:false});
+      const restoredSet = await createConfigSet(db,home,{projectId:project,name:"Round-trip project sources"});
+      const restore = `/api/v1/projects/${project}/config-sets/${restoredSet.id}/project-sources`;
+      const inspected = await call<ProjectSourceArchivePreview>(`${restore}/archive-preview`,"POST",{archive:{
+        name:"complete.zip",contentBase64:await archive.generateAsync({type:"base64"})}});
+      expect(inspected.status,inspected.bodyText).toBe(200);
+      expect(inspected.body.platformVersionId).toBe(baseline.body.item.id);
+      expect(inspected.body.ignored).toHaveLength(3);
+      const empty = await call<{item:ProjectSourceDraft}>(restore);
+      const saved = await call<{item:ProjectSourceDraft}>(restore,"PUT",{baseDigest:empty.body.item.digest,
+        members:inspected.body.members,requiredPrivatePaths:inspected.body.requiredPrivatePaths});
+      expect(saved.status,saved.bodyText).toBe(200);
+      expect(saved.body.item.baseRevisionId).toBeNull();
+      expect(new Set(saved.body.item.requiredPrivatePaths)).toEqual(new Set(names));
+      expect(new Map(saved.body.item.members.map(row=>[row.sourceName,row.content])))
+        .toEqual(new Map(draft.body.item.members.map(row=>[row.sourceName,row.content])));
+      if (project === "product-a") {
+        const snapshots = () => db.query(`select s.file_id,s.file_version_id,s.reference_id from project_shared_dtsi_snapshots s
+          join project_shared_dtsi_references r on r.id=s.reference_id where r.config_set_id=$1 order by s.file_id`, [set.id]);
+        const before = (await snapshots()).rows;
+        expect(before).toHaveLength(2);
+        const current = (await call<{item:ProjectSourceDraft}>(`${prefix}/project-sources`)).body.item;
+        const missing = await call<{item:ProjectSourceDraft}>(`${prefix}/project-sources`,"PUT",{baseDigest:current.digest,
+          members:current.members.filter(file=>file.id!==productPin.id),requiredPrivatePaths:names});
+        const missingPreview = await call(`${prefix}/member-addition/preview`,"POST",{...input,projectSourceDraftDigest:missing.body.item.digest});
+        expect(missingPreview.status,missingPreview.bodyText).toBe(400);
+        expect(missingPreview.bodyText).toContain("pin.dtsi");
+        const edited = await call<{item:ProjectSourceDraft}>(`${prefix}/project-sources`,"PUT",{baseDigest:missing.body.item.digest,
+          members:current.members.map(file => file.id === productPin.id ? {...file,content:"&rootparam { iin_max=<54>; };"} : file),
+          requiredPrivatePaths:names});
+        expect(edited.status,edited.bodyText).toBe(200);
+        const update = {...input,projectSourceDraftDigest:edited.body.item.digest};
+        const review = await call<{item:Preview}>(`${prefix}/member-addition/preview`,"POST",update);
+        expect(review.status,review.bodyText).toBe(200);
+        const next = await call(`${prefix}/member-addition/apply`,"POST",{...update,proofToken:review.body.item.proofToken,
+          clientMutationId:randomUUID(),reason:"Update only the project pin"});
+        expect(next.status,next.bodyText).toBe(200);
+        expect((await snapshots()).rows).toEqual(before);
+      }
+      results.push({fileId:productPin.id,revisionId});
+    }
+    expect(results[0]!.fileId).not.toBe(results[1]!.fileId);
+    expect(results[0]!.revisionId).not.toBe(results[1]!.revisionId);
+  },120_000);
 
   it("publishes only authorized platform sources and gives concurrent versions distinct identities", async () => {
     const input = {name:"Platform publication concurrency", configSource, pins};
@@ -356,6 +658,50 @@ describe("platform baselines and product overlays through the project workbench"
     expect(await loadDtsPlatformMounts(api, org, id)).toEqual(roots);
   });
 
+  it("records the shared file version shown in preview on first association, upgrade and return", async () => {
+    const set = await createConfigSet(db, home, {projectId, name:"Shared version receipts"});
+    const base = `/api/v1/projects/${projectId}/config-sets/${set.id}/member-addition`;
+    const pin = await publish("Shared version receipts", [{sourceName:"port.dtsi", content:"/ { port: port {}; };"}], "");
+    const platformIds: string[] = [];
+    for (const version of [1, 2]) {
+      const platform = await call<{item:Version}>(registry, "POST", {name:"Shared version receipts", pins:[pin],
+        configSource:`/dts-v1/;\n/include/ "port.dtsi"\n/ { model="Ports"; compatible="test,ports"; version=<${version}>; };\n`});
+      expect(platform.status,platform.bodyText).toBe(201);
+      platformIds.push(platform.body.item.id);
+    }
+    const overlay = await uploadProjectParameterFile(db,store,home,{projectId,fileName:"ports-product.dts",
+      bytes:Buffer.from('/dts-v1/; /plugin/; &port { enabled; };')});
+    await addConfigSetFile(db,home,{configSetId:set.id,fileId:overlay.file.id,role:"overlay",sortOrder:0});
+    const receipts = new Map<string,ProjectIncludeResolution[]>();
+    for (const platformBaselineVersionId of [platformIds[0], platformIds[1], platformIds[0]]) {
+      const input = {fileId:overlay.file.id, role:"overlay", sortOrder:0, platformBaselineVersionId};
+      const preview = await call<{item:Preview & {includeResolutions:ProjectIncludeResolution[]}}>(`${base}/preview`, "POST", input);
+      expect(preview.status,preview.bodyText).toBe(200);
+      const shown = preview.body.item.includeResolutions;
+      expect(shown).toEqual([expect.objectContaining({origin:"platform", requestedPath:"port.dtsi", versionId:pin.versionId})]);
+      const confirm = {...input, proofToken:preview.body.item.proofToken, clientMutationId:randomUUID(), reason:"Confirm the reviewed port version"};
+      const applied = await call<{item:{configRevisionId:string}}>(`${base}/apply`, "POST", confirm);
+      expect(applied.status,applied.bodyText).toBe(200);
+      const replay = await call(`${base}/apply`, "POST", confirm);
+      expect(replay.status,replay.bodyText).toBe(200);
+      expect(replay.body).toEqual(applied.body);
+      receipts.set(applied.body.item.configRevisionId, shown);
+    }
+    const reviewed = [...receipts.values()].map(edges => edges[0]!);
+    expect(new Set(reviewed.map(edge => edge.targetFileId)).size).toBe(1);
+    expect(new Set(reviewed.map(edge => edge.targetFileVersionId)).size).toBe(3);
+    for (const [revisionId, shown] of receipts) {
+      const history = await call<{item:{includeResolutions:ProjectIncludeResolution[]}}>(
+        `/api/v2/projects/${projectId}/config-sets/${set.id}/revisions/${revisionId}/include-resolutions`);
+      expect(history.status,history.bodyText).toBe(200);
+      expect(history.body.item.includeResolutions).toEqual(shown);
+      const member = await db.query<{id:string}>(`select version.id from public.dts_config_revision_members member
+        join public.project_parameter_file_versions version on version.file_id=member.file_id and version.id=member.file_version_id
+        where member.config_revision_id=$1 and member.file_id=$2`, [revisionId,shown[0]!.targetFileId]);
+      expect(member.rows).toEqual([{id:shown[0]!.targetFileVersionId}]);
+    }
+  },120_000);
+
   it("records both exact source checksums when a platform upgrade removes a bound property from a retained file", async () => {
     const set = await createConfigSet(db,home,{projectId,name:"Retained root deletion"});
     const base = `/api/v1/projects/${projectId}/config-sets/${set.id}/member-addition`;
@@ -596,13 +942,15 @@ describe("platform baselines and product overlays through the project workbench"
     const exported = await call<ExportConfigSetResult>(`${base}/export`);
     expect(exported.status, exported.bodyText).toBe(200);
     expect(exported.body.manifest.validation).toMatchObject({ok:true, mode:"block", compiler:"dtc"});
-    expect(exported.body.manifest.sourcePackage).toMatchObject({schemaVersion:"wiseeff-config-set/v2",
+    expect(exported.body.manifest.sourcePackage).toMatchObject({schemaVersion:"wiseeff-config-set/v3",
       platformVersionId:platform.body.item.id, platformPins:pins, entryFile:"config.dts", overlayOrder:["cmm-overlay.dts"]});
-    expect(exported.body.files.find(source => source.name === "cmm-overlay.dts")?.content).toBe(changed);
-    expect(exported.body.files.find(source => source.name === "config.dts")?.content).toBe(configSource);
-    expect(exported.body.files.find(source => source.name === "nanchang/nanchang_vdec.dtsi")?.content).toContain("video-decoder");
-    expect(exported.body.files.find(source => source.name === "bus.dtsi")?.content).toContain("platform-bus");
-    expect(exported.body.files.find(source => source.name === "nanchang/bus.dtsi")?.content).toContain("directory-bus");
+    const originals = new Map(exported.body.files.map(source => [source.name, source.content]));
+    const chipSources = `shared/${pins[1]!.versionId}`;
+    expect(originals.get("project/cmm-overlay.dts")).toBe(changed);
+    expect(originals.get("platform/config.dts")).toBe(configSource);
+    expect(originals.get(`${chipSources}/nanchang/nanchang_vdec.dtsi`)).toContain("video-decoder");
+    expect(originals.get(`${chipSources}/bus.dtsi`)).toContain("platform-bus");
+    expect(originals.get(`${chipSources}/nanchang/bus.dtsi`)).toContain("directory-bus");
 
     const reload = `/api/v1/dts-reload/projects/${projectId}`;
     const available = await call<{items:ReloadCandidateDto[]}>(`${reload}/candidates`);

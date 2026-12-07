@@ -35,6 +35,7 @@ export type WorkbenchCommandBarProps = {
   onOpenActivity: () => void;
   onExportConfigSet: () => void;
   onImportPackage?: () => void;
+  onProjectSources?: () => void;
   onPlatformBaseline?: () => void;
   platformBound?: boolean;
   onSyncFile: () => void;
@@ -49,7 +50,7 @@ export function WorkbenchCommandBar({
   primaryAction, project, onLeave, returnLabel, configSets, selectedConfigSet, configSetsLoading,
   configSetsError, onSelectConfigSet, canAdmin, canSyncFile, onInspectorToggle,
   onOpenInspector, candidateFileInputRef, onCandidateFileChange,
-  pendingAction, onOpenActivity, onExportConfigSet, onImportPackage, onPlatformBaseline, platformBound,
+  pendingAction, onOpenActivity, onExportConfigSet, onImportPackage, onProjectSources, onPlatformBaseline, platformBound,
   onCreateConfigSet, onSyncFile, syncLabel, syncBlocked,
   createConfigSetOpen: controlledCreateOpen, onCreateConfigSetOpenChange
 }: WorkbenchCommandBarProps) {
@@ -110,6 +111,9 @@ export function WorkbenchCommandBar({
         </DropdownMenu.Root>
       </div>
       <div className="configuration-workbench__command-actions">
+        {onProjectSources && <Button type="button" variant="outline" size="sm" disabled={pendingAction !== null} onClick={onProjectSources}>
+          <FolderOpen aria-hidden="true" />项目源码
+        </Button>}
         {onPlatformBaseline && <Button type="button" variant="outline" size="sm" disabled={pendingAction !== null} onClick={onPlatformBaseline}>
           {platformBound ? "切换平台基线" : "关联平台基线"}
         </Button>}

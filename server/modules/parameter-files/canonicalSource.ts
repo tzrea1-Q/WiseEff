@@ -232,7 +232,7 @@ async function assertPreparedDeletedAnchorsRemainAbsent(
   const deleted = await loadDeletedSourceAnchors(db,input.manifest);
   const members = input.manifest.members;
   const resolved = deleted.some((anchor) => anchor.format === "dts") ? await resolveDtsConfigSetAsync({
-    platformPackageMounts: await loadDtsPlatformMounts(db, input.manifest.organizationId, input.manifest.platformVersionId),
+    platformPackageMounts: await loadDtsPlatformMounts(db, input.manifest.organizationId, input.manifest.platformVersionId, input.manifest.configRevisionId),
     defines: input.manifest.preprocessing?.defines,
     entryFile: input.manifest.entryFile!, includeSearchPaths: input.manifest.includeSearchPaths,
     overlayOrder: input.manifest.overlayOrder, requireExactOrigins: true,

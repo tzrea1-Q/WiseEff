@@ -30,6 +30,7 @@ import "@/features/parameter-catalog-governance/review-queue.css";
 import "@/components/parameter-topology/module-governance.css";
 import "@/components/project-configuration-workbench/workbench-member-addition-dialog.css";
 import "@/components/project-configuration-workbench/workbench-source-editing.css";
+import "@/components/project-configuration-workbench/workbench-project-sources.css";
 import "@/components/project-configuration-workbench/workbench-configuration-versions-dialog.css";
 import "@/components/project-configuration-workbench/workbench-configuration-files-dialog.css";
 import "@/components/project-configuration-workbench/configuration-workbench.css";

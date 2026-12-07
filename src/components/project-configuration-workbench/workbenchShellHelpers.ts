@@ -12,6 +12,8 @@ import type {
   ProjectParameterFileVersion
 } from "@/application/ports/ParameterFileRepository";
 import type { DtsViewerFocusSpan } from "@/components/parameter-topology/ProjectPrimaryDtsViewer";
+import { projectSourcesManifestName, projectSourcesManifestSchema } from "@/domain/dts/projectSourcesArchive";
+import { generateSourceZip } from "@/domain/dts/sourceZip";
 
 export const ROLE_LABELS: Record<ConfigSetRole, string> = {
   base: "基础",
@@ -61,17 +63,29 @@ export async function downloadExportBundle(
     }
     names.add(name);
   }
-  const manifest = JSON.stringify(result.manifest, null, 2);
+  const manifest = JSON.stringify(result.manifest);
   if (typeof manifest !== "string") throw new Error("导出清单无效，无法生成 ZIP 文件。");
-  const { default: JSZip } = await import("jszip");
-  const zip = new JSZip();
-  zip.file(manifestName, manifest);
-  for (const file of result.files) zip.file(file.name, file.content, { createFolders: false });
-  const blob = await zip.generateAsync({ type: "blob", mimeType: "application/zip" });
+  const bytes = await generateSourceZip([...result.files,{name:manifestName,content:manifest}], manifestName, "download");
+  saveSourceZip(configSetName, "export", bytes);
+}
+
+export async function downloadProjectSourceArchive(input: {
+  name:string; members:ReadonlyArray<{sourceName:string;content:string;role:"overlay"|"include"}>;
+  requiredPrivatePaths:string[]; platformVersionId?:string;
+}) {
+  const manifest = projectSourcesManifestSchema.parse({schemaVersion:"wiseeff-project-sources/v1",requiredPrivatePaths:input.requiredPrivatePaths,
+    members:input.members.map(({sourceName,role}) => ({sourceName,role})),platformVersionId:input.platformVersionId});
+  const files = input.members.map(member => ({name:member.sourceName,content:member.content}));
+  const bytes = await generateSourceZip([...files,{name:projectSourcesManifestName,content:JSON.stringify(manifest)}], projectSourcesManifestName, "download");
+  saveSourceZip(input.name, "project-sources", bytes);
+}
+
+function saveSourceZip(name: string, suffix: string, bytes: Uint8Array<ArrayBuffer>) {
+  const blob = new Blob([bytes], {type:"application/zip"});
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = `${configSetName.replace(/[<>:"/\\|?*\u0000-\u001f\u007f]/g, "_").trim() || "config-set"}-export.zip`;
+  link.download = `${name.replace(/[<>:"/\\|?*\u0000-\u001f\u007f]/g, "_").trim() || "config-set"}-${suffix}.zip`;
   document.body.append(link);
   try {
     link.click();

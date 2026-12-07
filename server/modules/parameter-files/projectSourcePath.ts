@@ -1,3 +1,4 @@
+import { mountsForEntry, projectLogicalSourceName, type PlatformIncludeMounts } from "../dts/includeTarget";
 import posixPath from "node:path/posix";
 import { ApiError } from "../../shared/http/errors";
 import { lexDts, type DtsConfigSetInput } from "../dts";
@@ -120,9 +121,20 @@ export function insertInitialSharedIncludes(input: DtsConfigSetInput, orderedNam
 
 export function retargetProjectIncludes(
   input: { entryFile: string; includeSearchPaths: string[]; overlayOrder: string[]; defines: Record<string, string>; files: Files; platformPackageMounts?: DtsConfigSetInput["platformPackageMounts"] },
-  from: string, to: string, sharedNames: ReadonlySet<string>
+  from: string, to: string, sharedNames: ReadonlySet<string>, nextMounts = input.platformPackageMounts
 ) {
   const rename = (name: string) => name === from ? to : name;
+  const logical = (mounts: PlatformIncludeMounts | undefined, physical: string) => {
+    if (!mounts || !("projectLayers" in mounts)) return physical;
+    const owner = "sourceOwners" in mounts.packages ? mounts.packages.sourceOwners?.[physical] : undefined;
+    return owner?.logicalPath ?? projectLogicalSourceName(mounts.projectLayers, physical);
+  };
+  const currentLogical = (name: string) => logical(input.platformPackageMounts, name);
+  const nextLogical = (name: string) => logical(nextMounts, rename(name));
+  const units = input.platformPackageMounts && "projectLayers" in input.platformPackageMounts
+    ? [input.entryFile, ...input.overlayOrder].map((entry,index) => ({
+      entryFile:entry, overlayOrder:[], before:mountsForEntry(input.platformPackageMounts,index>0), after:mountsForEntry(nextMounts,index>0),
+    })) : [{entryFile:input.entryFile,overlayOrder:input.overlayOrder,before:input.platformPackageMounts,after:nextMounts}];
   const references: Reference[] = [];
   const affected = new Map<string, Array<{ start: number; end: number; text: string }>>();
   const files: Files = new Map([...input.files].map(([name, file]) => [rename(name), file]));
@@ -136,32 +148,38 @@ export function retargetProjectIncludes(
     }
     const edits = affected.get(reference.sourceName) ?? [];
     const { start, end } = span!;
-    const relative = posixPath.relative(posixPath.dirname(rename(reference.sourceName)), rename(reference.target));
+    const relative = posixPath.relative(posixPath.dirname(nextLogical(reference.sourceName)), nextLogical(reference.target));
     const literal = JSON.stringify(input.platformPackageMounts && !relative.startsWith("../") ? `./${relative}` : relative);
     const splices = cpp ? input.files.get(reference.sourceName)!.content.slice(start, end).match(/\\\r?\n/gu) : null;
-    edits.push({ start, end, text: splices ? `"${splices.join("")}${literal.slice(1)}` : literal });
+    const text = splices ? `"${splices.join("")}${literal.slice(1)}` : literal;
+    const existing = edits.find(edit => edit.start === start && edit.end === end);
+    if (existing?.text === text) return;
+    if (existing) refusal(reference, "基础入口与产品入口需要不同的 include 更正，请分别修改其来源。");
+    edits.push({start, end, text});
     affected.set(reference.sourceName, edits);
     references.push(reference);
   };
-  const cppEdges = cpp ? inspectDtsCppIncludeArguments(input) : [];
-  if (cpp) {
-    for (const { argumentSpan, ...edge } of cppEdges) {
-      if (edge.target !== from && posixPath.dirname(rename(edge.sourceName)) === posixPath.dirname(edge.sourceName)) continue;
-      rewrite(edge, argumentSpan);
-    }
-  } else {
-    const sources = new Set(input.platformPackageMounts ? [input.entryFile, ...input.overlayOrder] : input.files.keys());
-    for (const sourceName of sources) {
-      const file = input.files.get(sourceName);
-      if (!file) continue;
-      for (const { directive, argument, path } of nativeIncludeDirectives(file.content)) {
-        const prior = resolveIncludeTarget(sourceName, path, input.includeSearchPaths, input.files, input.platformPackageMounts);
-        const updated = resolveIncludeTarget(rename(sourceName), path, input.includeSearchPaths, files, input.platformPackageMounts);
-        if (input.platformPackageMounts && prior.ok) sources.add(prior.fileName);
-        const prefix = file.content.slice(0, directive.span.start);
-        const location = { sourceName, target: prior.ok ? prior.fileName : path, line: prefix.split("\n").length, column: prefix.length - prefix.lastIndexOf("\n") };
-        if (!prior.ok) refusal(location, "当前 include 无法解析，请修正引用后重新预览。");
-        if (!updated.ok || updated.fileName !== rename(location.target)) rewrite(location, argument.span);
+  const cppByUnit = units.map(unit => ({unit, edges:cpp ? inspectDtsCppIncludeArguments({...input, ...unit, platformPackageMounts:unit.before}) : []}));
+  for (const {unit, edges:cppEdges} of cppByUnit) {
+    if (cpp) {
+      for (const { argumentSpan, ...edge } of cppEdges) {
+        if (edge.target !== from && posixPath.dirname(nextLogical(edge.sourceName)) === posixPath.dirname(currentLogical(edge.sourceName))) continue;
+        rewrite(edge, argumentSpan);
+      }
+    } else {
+      const sources = new Set(unit.before ? [unit.entryFile, ...unit.overlayOrder] : input.files.keys());
+      for (const sourceName of sources) {
+        const file = input.files.get(sourceName);
+        if (!file) continue;
+        for (const { directive, argument, path } of nativeIncludeDirectives(file.content)) {
+          const prior = resolveIncludeTarget(sourceName, path, input.includeSearchPaths, input.files, unit.before);
+          const updated = resolveIncludeTarget(rename(sourceName), path, input.includeSearchPaths, files, unit.after);
+          if (unit.before && prior.ok) sources.add(prior.fileName);
+          const prefix = file.content.slice(0, directive.span.start);
+          const location = { sourceName, target: prior.ok ? prior.fileName : path, line: prefix.split("\n").length, column: prefix.length - prefix.lastIndexOf("\n") };
+          if (!prior.ok) refusal(location, "当前 include 无法解析，请修正引用后重新预览。");
+          if (!updated.ok || updated.fileName !== rename(location.target)) rewrite(location, argument.span);
+        }
       }
     }
   }
@@ -173,8 +191,8 @@ export function retargetProjectIncludes(
     }
     files.set(rename(name), { ...file, content });
   }
-  if (cpp) {
-    const next = inspectDtsCppIncludes({ ...input, files, entryFile: rename(input.entryFile), overlayOrder: input.overlayOrder.map(rename) });
+  if (cpp) for (const {unit, edges:cppEdges} of cppByUnit) {
+    const next = inspectDtsCppIncludeArguments({ ...input, entryFile:rename(unit.entryFile), overlayOrder:unit.overlayOrder.map(rename), files, platformPackageMounts:unit.after });
     const byLocation = new Map(next.map(edge => [JSON.stringify([edge.sourceName, edge.line, edge.column]), edge.target]));
     for (const { argumentSpan: _span, ...edge } of cppEdges) {
       if (byLocation.get(JSON.stringify([rename(edge.sourceName), edge.line, edge.column])) !== rename(edge.target)) {

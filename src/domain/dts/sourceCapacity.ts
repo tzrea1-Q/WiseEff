@@ -9,7 +9,7 @@ export const sharedDtsiImportLimits = {
 } as const;
 
 export const configSetPackageLimits = {
-  maxFiles: dtsSourceCapacity.maxFiles, maxFileBytes: 2 * mib, maxTotalBytes: 16 * mib,
+  maxFiles: dtsSourceCapacity.maxFiles, maxFileBytes: 2 * mib, maxTotalBytes: dtsSourceCapacity.maxTotalBytes,
   maxManifestBytes: 4 * mib, maxArchiveBytes: 17 * mib,
 } as const;
 

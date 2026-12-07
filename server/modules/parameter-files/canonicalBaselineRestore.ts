@@ -15,11 +15,13 @@ import { assertCanonicalValueConstraints } from "../parameter-bindings/values/se
 import { readSourceRegistrationAgreement } from "../parameter-bindings/binding";
 import { DefinitionRevisionId, ParameterDefinitionId, ProjectValueId, type ContractJsonValue } from "../parameter-catalog-contract";
 import { ingestConfigRevisionInTransaction, prepareReviewedSourceContinuity, type ReviewedSourceContinuity } from "../parameter-topology/ingestService";
-import { insertConfigRevision, insertConfigRevisionMembers, nextConfigRevisionNumber } from "../parameter-topology/repository";
+import { CONTINUITY_BASELINE_STATUSES, insertConfigRevision, insertConfigRevisionMembers, nextConfigRevisionNumber } from "../parameter-topology/repository";
 import type { ConfigRevisionMemberRole } from "../parameter-topology/types";
 import { loadOrganizationCatalogSnapshot } from "../parameter-modules/recognitionSettings";
 import { createDtsToolchainRunner } from "./dtsToolchain";
 import { loadFormerRootOverlayFiles } from "./configSetSnapshot";
+import { projectLogicalSourceName, withProjectLayers, type ProjectSourceLayers } from "../dts/includeTarget";
+import { platformSourceLayout } from "../shared-dtsi/platformSourceLayout";
 import { loadDtsPlatformMounts } from "../parameter-topology/platformComposition";
 import { MAX_PARAMETER_SOURCE_BYTES, parseJsonSource, readJsonSourceValue } from "./jsonSource";
 import { freezeSourceRevisionRequest, loadSnapshot, loadSourceRevisionCatalogSnapshots, requireCurrentSourceAdministrator, sameSourceRevision, sourceRevisionDigest } from "./sourceRevisionService";
@@ -40,7 +42,7 @@ type Member = { fileId: string; fileVersionId: string; sourceName: string; forma
   versionNumber: number; parsedIndex: ParsedIndex; currentVersionId: string | null; currentConfigSetId: string | null;
   currentRole: string | null; currentOrder: number;
   sharedReference: import("./types").ConfigSetMemberFileDto["sharedReference"] | null };
-type Revision = { id: string; revision_number: number; entry_file: string | null; include_search_paths: string[]; overlay_order: string[]; platform_version_id: string | null;
+type Revision = { project_source_layers: ProjectSourceLayers | null; id: string; revision_number: number; entry_file: string | null; include_search_paths: string[]; overlay_order: string[]; platform_version_id: string | null;
   preprocessing: import("../dts/cppSources").DtsPreprocessingReceipt | null; declared_build_inputs: import("../contracts/dtoSchemas/dtsPreprocessing").DtsBuildInputs };
 export type CanonicalRestorePreview = {
   canRestore: boolean; proofToken?: string; sourceConfigRevisionId?: string;
@@ -69,13 +71,20 @@ async function revisionMembers(tx: Queryable, auth: AuthContext, projectId: stri
     order by member.sort_order,member.file_id`, [revisionId,parameterOrganizationId(auth),projectId,configSetId])).rows;
 }
 
+async function currentSnapshotRevision(tx: Queryable, auth: AuthContext, projectId: string, configSetId: string) {
+  return (await tx.query<Revision>(`select * from public.dts_config_revisions
+    where organization_id=$1 and project_id=$2 and config_set_id=$3
+      and (status='resolved' or (project_source_layers is not null and status=any($4::text[])))
+    order by revision_number desc limit 1`,
+    [parameterOrganizationId(auth), projectId, configSetId, [...CONTINUITY_BASELINE_STATUSES]])).rows[0];
+}
+
 /** Capture only an actually persisted complete source composition; legacy sets
  * keep their legacy baseline, with explicit missing-information diagnostics. */
 export async function captureBaselineSourceSnapshot(tx: Queryable, auth: AuthContext, projectId: string, configSetId: string): Promise<BaselineSourceSnapshot | null> {
   const canonical = (await tx.query(`select id from parameter_catalog.project_parameter_source_occurrences
     where organization_id=$1 and project_id=$2 and config_set_id=$3 limit 1`, [parameterOrganizationId(auth),projectId,configSetId])).rows.length > 0;
-  const revision = (await tx.query<Revision>(`select * from public.dts_config_revisions where organization_id=$1 and project_id=$2
-    and config_set_id=$3 and status='resolved' order by revision_number desc limit 1`, [parameterOrganizationId(auth),projectId,configSetId])).rows[0];
+  const revision = await currentSnapshotRevision(tx, auth, projectId, configSetId);
   if (!revision) {
     if (!canonical) return null;
     conflict("当前规范配置没有完整来源修订，请先在配置编辑器完成配置构建。");
@@ -124,12 +133,12 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
       where request.organization_id=revision.organization_id and request.project_id=revision.project_id and request.status='approved'
         and request.applied_source_result->>'configRevisionId'=revision.id limit 1) as source_pin_count
     from public.dts_config_revisions revision where revision.organization_id=$1 and revision.project_id=$2 and revision.config_set_id=$3
-      and revision.status='resolved'
+      and (revision.status='resolved' or (revision.project_source_layers is not null and revision.status=any($6::text[])))
       and (select count(*) from public.dts_config_revision_members member where member.config_revision_id=revision.id)=$4
       and not exists(select 1 from public.dts_release_baseline_members saved where saved.baseline_id=$5
         and not exists(select 1 from public.dts_config_revision_members member where member.config_revision_id=revision.id
           and member.file_id=saved.file_id and member.file_version_id=saved.file_version_id)) order by revision.revision_number desc`,
-    [parameterOrganizationId(auth),input.projectId,configSetId,pinned.length,input.baselineId])).rows;
+    [parameterOrganizationId(auth),input.projectId,configSetId,pinned.length,input.baselineId,[...CONTINUITY_BASELINE_STATUSES]])).rows;
   preview.historicalRevisions = historical.filter((row) => row.source_pin_count !== null).map((row) => ({ id: row.id,revisionNumber: row.revision_number }));
   const selected = baseline.source_snapshot?.configRevisionId ?? input.sourceConfigRevisionId;
   const targetRevision = historical.find((row) => row.id === selected);
@@ -139,8 +148,7 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
     return { preview,configSetId };
   }
   if (!targetRevision || (!baseline.source_snapshot && targetRevision.source_pin_count === null)) conflict("选定历史修订没有快照所钉的完整成员版本及参数来源清单，请重新选择。");
-  const current = (await tx.query<Revision>(`select * from public.dts_config_revisions where organization_id=$1 and project_id=$2
-    and config_set_id=$3 and status='resolved' order by revision_number desc limit 1`,[parameterOrganizationId(auth),input.projectId,configSetId])).rows[0];
+  const current = await currentSnapshotRevision(tx, auth, input.projectId, configSetId);
   if (!current) conflict("当前配置来源修订不存在。");
   if (targetRevision.platform_version_id !== current.platform_version_id) {
     preview.missingInformation = [targetRevision.platform_version_id
@@ -203,14 +211,15 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
     sharedComposition.push({ ...receipt,sources: sources.map((source) => ({ memberId: source.sharedReference!.memberId,
       fileId: source.fileId,fileVersionId: source.fileVersionId,sourceName: source.sourceName })) });
   }
-  const resources = await loadSharedDtsiClosure(tx,auth,sharedComposition.filter((resource) => resource.direct)
-    .map(({ resourceId,versionId,mountPath }) => ({ resourceId,versionId,mountPath })));
+  const restorePins = sharedComposition.filter(resource => resource.direct).map(({ resourceId,versionId,mountPath }) => ({ resourceId,versionId,mountPath }));
+  const resources = await loadSharedDtsiClosure(tx,auth,restorePins,undefined,{platformLayers:!!targetRevision.project_source_layers});
+  const sharedLayout = targetRevision.project_source_layers && platformSourceLayout(resources, restorePins);
   if (resources.length !== sharedComposition.length || resources.some((resource) => {
     const saved = sharedComposition.find((row) => row.resourceId === resource.resourceId);
     return !saved || saved.versionId !== resource.versionId || saved.digest !== resource.digest || saved.mountPath !== resource.mountPath
       || saved.sources.length !== resource.item.members.length || resource.item.members.some((upstream) => !members.some((source) =>
         source.sharedReference?.resourceId === resource.resourceId && source.sharedReference.memberId === upstream.id
-        && source.sourceName === mountedSharedPath(resource.mountPath,upstream.sourceName)
+        && source.sourceName === (sharedLayout?.names.get(resource.versionId)?.get(upstream.id) ?? mountedSharedPath(resource.mountPath,upstream.sourceName))
         && source.checksum.replace(/^sha256:/,"") === upstream.checksum.replace(/^sha256:/,"") && source.sizeBytes === upstream.sizeBytes));
   })) conflict("历史共享闭包与固定发布版本不一致，无法恢复。");
   const beforeReferences = (await tx.query<{id:string;resourceId:string;versionId:string;mountPath:string;direct:boolean}>(`select id,resource_id as "resourceId",revision_id as "versionId",mount_path as "mountPath",is_direct as direct
@@ -220,6 +229,17 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
     join public.project_shared_dtsi_references reference on reference.id=source.reference_id
     join public.shared_dtsi_revision_members member on member.revision_id=source.revision_id and member.member_id=source.member_id
     where source.reference_id=any($1::text[]) order by source.file_id`,[beforeReferences.map((row) => row.id)])).rows;
+  for (const source of beforeSources) source.sourceName = currentMembers.find(member => member.fileId === source.fileId)!.sourceName;
+  let projectLayers = targetRevision.project_source_layers;
+  if (projectLayers && extras.length) {
+    const files = { ...projectLayers.files };
+    for (const extra of extras.filter(member => member.format === "dts" && !member.sharedReference)) {
+      const logical = projectLogicalSourceName(current.project_source_layers, extra.sourceName);
+      if (Object.hasOwn(files, logical)) conflict(`快照与保留的项目文件使用了相同路径：${logical}。`);
+      Object.defineProperty(files, logical, { enumerable: true, value: extra.sourceName });
+    }
+    projectLayers = { ...projectLayers, files };
+  }
   if (sharedComposition.length) preview.sharedDependencies = sharedComposition.map((resource) => ({ resourceId: resource.resourceId,name: resource.name,
     beforeVersion: currentMembers.find((member) => member.sharedReference?.resourceId === resource.resourceId)?.sharedReference?.version ?? null,
     targetVersion: resource.version,mountPath: resource.mountPath }));
@@ -245,7 +265,8 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
   if (dts.length) {
     if (!entryFile) conflict("历史修订缺少 DTS 入口；请在配置编辑器补齐来源并另存完整快照。");
     const files = new Map(dts.map((row) => [row.sourceName,{ content: contents.get(`${row.fileId}:${row.fileVersionId}`)!,fileVersionId: row.fileVersionId }]));
-    const platformPackageMounts = await loadDtsPlatformMounts(tx, parameterOrganizationId(auth), targetRevision.platform_version_id);
+    const platformPackageMounts = projectLayers ? withProjectLayers(projectLayers.packageMounts, projectLayers)
+      : await loadDtsPlatformMounts(tx, parameterOrganizationId(auth), targetRevision.platform_version_id, targetRevision.id);
     resolved = await resolveDtsConfigSetAsync({ entryFile,includeSearchPaths,overlayOrder,files,defines,platformPackageMounts,requireExactOrigins: true });
     if (resolved.diagnostics.some((row) => row.severity === "error" || /dangling|unresolved/.test(row.code))) throw new ApiError("VALIDATION_FAILED","恢复组合包含未解决的 include/overlay 引用。",{ diagnostics: resolved.diagnostics });
     const formerRootOverlayFiles = await loadFormerRootOverlayFiles(tx, configSetId, members, overlayOrder);
@@ -334,7 +355,7 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
     baseDigest: sourceRevisionDigest(currentMembers),proposedDigest: sourceRevisionDigest(members),members,cohort: planned,suspendedBindings,continuity,
     ...(sharedComposition.length || beforeReferences.length ? { sharedComposition,sharedSwitch: { beforeReferences,beforeSources,
       beforeFiles: [...beforeSources,...sharedMembers.map((member) => ({ fileId: member.fileId,fileVersionId: member.currentVersionId }))] } } : {}),
-    entryFile,includeSearchPaths,overlayOrder,declaredBuildInputs, ...(targetRevision.platform_version_id ? { platformVersionId: targetRevision.platform_version_id } : {}),
+    entryFile,includeSearchPaths,overlayOrder,declaredBuildInputs, ...(targetRevision.platform_version_id ? { platformVersionId: targetRevision.platform_version_id, projectLayers: projectLayers ?? null } : {}),
     ...(resolved?.preprocessing ? { preprocessing: resolved.preprocessing.receipt } : {}), catalogRelease: snapshot ? { id: snapshot.release.id,digest: snapshot.release.digest } : null,
     targets: planned.filter((row) => row.changed).map((row) => ({ bindingId: row.bindingId,action: "set" as const,payload: row.payload,afterFileId: row.fileId,propertyName: row.propertyName })),
     originTransfers: planned.filter((row) => row.fileId !== row.sourceFileId).map((row) => ({ bindingId: row.bindingId,oldValueId: row.oldValueId,
@@ -430,7 +451,7 @@ export async function applyCanonicalBaselineRestore(db: Database, storage: Objec
     let revisionId: string;
     if (proof.entryFile && proof.continuity) {
       const revision = await ingestConfigRevisionInTransaction(tx,{ organizationId: parameterOrganizationId(auth),projectId: input.projectId,configSetId,
-        entryFile: proof.entryFile,includeSearchPaths: proof.includeSearchPaths,overlayOrder: proof.overlayOrder,preprocessing:proof.preprocessing,declaredBuildInputs:proof.declaredBuildInputs,members },auth,
+        entryFile: proof.entryFile,includeSearchPaths: proof.includeSearchPaths,overlayOrder: proof.overlayOrder, projectLayers:proof.projectLayers, preprocessing:proof.preprocessing,declaredBuildInputs:proof.declaredBuildInputs,members },auth,
         { createdByUserId: auth.user.id,domain: attribution },{ reviewedSource: proof.continuity });
       if (revision.status !== "resolved") conflict("恢复配置构建失败，整次恢复已回滚。");
       if (snapshot) await produceDtsReviewEvidenceInTransaction(tx,db,storage,auth,revision.id);

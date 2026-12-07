@@ -35,7 +35,7 @@ describe("complete source package public import boundary", () => {
     for (let i = 0; i < 8; i++) zip.file(`part-${i}.dtsi`, full);
     expect((await readConfigSetPackage(await archive())).contents.size).toBe(8);
     zip.file("one-byte.dtsi", "a");
-    await expect(readConfigSetPackage(await archive())).rejects.toThrow(/原始源码.*16777217.*16 MiB/u);
+    expect((await readConfigSetPackage(await archive())).contents.get("one-byte.dtsi")).toBe("a");
     const oversizedZIP = Buffer.alloc(17 * mib + 1).toString("base64");
     await expect(readConfigSetPackage({name:"sizes.zip", contentBase64:oversizedZIP})).rejects.toThrow(/17825793.*17825792/u);
   });

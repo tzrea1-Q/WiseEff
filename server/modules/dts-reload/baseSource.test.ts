@@ -15,7 +15,7 @@ describe("loadReloadBaseInput", () => {
     expect(query).toHaveBeenCalledTimes(1);
   });
 
-  it("loads the immutable revision bytes, overlay order and same-organization platform pins", async () => {
+  it.each(["legacy", "layered"])("loads the immutable revision bytes, overlay order and same-organization pins for a %s revision", async (kind) => {
     const names = ["entry.dts", "product.dts"];
     const content = ["/dts-v1/; / { bus: i2c {}; };", "/dts-v1/; /plugin/; &bus { value = <1>; };"];
     const revision = {platformVersionId:"platform-v1",entryFile:names[0],overlayOrder:[names[1]],includeSearchPaths:["headers"],
@@ -26,15 +26,22 @@ describe("loadReloadBaseInput", () => {
       format:"dts",checksum:createHash("sha256").update(content[i]!).digest("hex"),sizeBytes:Buffer.byteLength(content[i]!),
       storageKey:sourceName,versionNumber:1,fileCount:2,totalBytes:Buffer.byteLength(content.join("")),
     }));
+    const packageMounts = ["chip", "product"];
+    const layers = kind === "layered" ? {
+      schemaVersion: "dts-project-layers/v1", packageMounts, files: { "product.dts": "product.dts" },
+      requiredPrivatePaths: [], projectProvidedPaths: [],
+    } : null;
     const query = vi.fn().mockResolvedValueOnce({rows:[platform]}).mockResolvedValueOnce({rows:[revision]}).mockResolvedValueOnce({rows})
-      .mockResolvedValueOnce({rows:[{pins:["chip","product"].map(mountPath => ({resourceId:randomUUID(),versionId:randomUUID(),mountPath})),
-        configSource:content[0],buildInputs:{includeSearchPaths:[],defines:{}}}]});
+      .mockResolvedValueOnce({rows:[{layers}]});
+    if (!layers) query.mockResolvedValueOnce({rows:[{pins:packageMounts.map(mountPath => ({resourceId:randomUUID(),versionId:randomUUID(),mountPath})),
+      configSource:content[0],buildInputs:{includeSearchPaths:[],defines:{}}}]});
     const getBounded = vi.fn(async (key: string) => Buffer.from(content[names.indexOf(key)]!));
     const base = await loadReloadBaseInput({query} as Queryable, {getBounded} as unknown as ObjectStore, "org", "project", ["rev"]);
     expect(base).toMatchObject({platformConfig:{ entryFile:names[0],overlayOrder:[names[1]],includeSearchPaths:["headers"],
-      platformPackageMounts:["chip","product"],frozenPreprocessing:null }});
+      platformPackageMounts: layers ? { packages: packageMounts, projectLayers: layers } : packageMounts, frozenPreprocessing:null }});
     expect(base.platformConfig?.files.get("product.dts")?.content).toBe(content[1]);
-    expect(query.mock.calls.at(-1)?.[1]).toEqual(["org","platform-v1"]);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining("project_source_layers"), ["org", "rev", "platform-v1"]);
+    expect(query.mock.calls.at(-1)?.[1]).toEqual(layers ? ["org", "rev", "platform-v1"] : ["org", "platform-v1"]);
     expect(getBounded).toHaveBeenCalledTimes(2);
   });
 });

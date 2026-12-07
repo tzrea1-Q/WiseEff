@@ -164,7 +164,7 @@ describe("fresh database fixture policy", () => {
       // Upgrade pre-0382 published platform versions with and without an existing project revision.
       "server/shared/database/platformDirectoryIncludesMigration.integration.test.ts": ["platform_dir_upgrade:false"],
       // Exercise the already provisioned API LOGIN and immutable platform history before adding their drafts.
-      "server/shared/database/platformDraftMigration.integration.test.ts": ["platform_draft_upgrade:false"],
+      "server/shared/database/platformDraftMigration.integration.test.ts": ["platform_draft_upgrade:false", "platform_receipt_upgrade:false"],
       // Replay 0335, verify compatible comma-spaces in 0336, then restore the old Catalog predicate.
       "server/testing/parameterCatalog/compatibleCommaSpacesMigration.integration.test.ts": ["compatible_spaces:false"],
       // Compare exact Catalog changes and restore the historical projection around 0335.

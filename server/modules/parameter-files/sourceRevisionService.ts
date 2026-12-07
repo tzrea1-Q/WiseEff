@@ -249,7 +249,7 @@ export async function inspectSourceRevision(tx: Database, storage: ObjectStore, 
       || generated.binding?.definitionId !== context.localOverride.definitionId || generated.binding?.sourcePinId !== context.localOverride.sourcePinId) conflict("The local override differs from its exact authorized property patch.");
   }
   const changed = rows.find((row) => row.fileId === candidate.fileId)!;
-  const platformPackageMounts = await loadDtsPlatformMounts(tx, parameterOrganizationId(auth), revision.platform_version_id);
+  const platformPackageMounts = await loadDtsPlatformMounts(tx, parameterOrganizationId(auth), revision.platform_version_id, revision.id);
   files.set(changed.sourceName, { content: after, fileVersionId: candidate.id });
   const resolved = await resolveDtsConfigSetAsync({ entryFile: revision.entry_file, includeSearchPaths: revision.include_search_paths,
     platformPackageMounts, defines: revision.preprocessing?.defines,

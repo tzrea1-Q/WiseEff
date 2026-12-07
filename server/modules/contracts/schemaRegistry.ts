@@ -845,6 +845,11 @@ export const schemaRegistry: Record<string, ContractSchemaRef> = {
     responseBody: "ConfigRevisionListResponse",
     additionalResponses: { "403": "ErrorResponse", "404": "ErrorResponse" }
   },
+  "parameterTopology.getRevisionIncludeSources": {
+    summary: "Read the frozen include resolutions of one configuration revision",
+    tags: ["parameters"], responseBody: "RevisionIncludeSources",
+    additionalResponses: { "403": "ErrorResponse", "404": "ErrorResponse" }
+  },
   "parameterTopology.getTopology": {
     summary: "Get source or effective DTS topology for a config revision",
     tags: ["parameters"],
@@ -2159,6 +2164,14 @@ export const schemaRegistry: Record<string, ContractSchemaRef> = {
     tags: ["parameter-files"], responseBody: "AdministratorMemberRemovalPreviewResponse",
     additionalResponses: { "403": "ErrorResponse", "404": "ErrorResponse", "409": "ErrorResponse" }
   },
+  "parameterFiles.readProjectSourceDraft": { summary: "Read this configuration's private device tree draft", tags: ["parameter-files"],
+    responseBody: "ProjectSourceDraftResponse", additionalResponses: { "403": "ErrorResponse", "404": "ErrorResponse" } },
+  "parameterFiles.saveProjectSourceDraft": { summary: "Save the complete private source draft at its reviewed generation", tags: ["parameter-files"],
+    requestBody: "ProjectSourceDraftSave", responseBody: "ProjectSourceDraftResponse", additionalResponses: { "400": "ErrorResponse", "403": "ErrorResponse", "404": "ErrorResponse", "409": "ErrorResponse" } },
+  "parameterFiles.discardProjectSourceDraft": { summary: "Discard the reviewed draft and reload the current sources", tags: ["parameter-files"],
+    requestBody: "ProjectSourceDraftDiscard", responseBody: "ProjectSourceDraftResponse", additionalResponses: { "403": "ErrorResponse", "404": "ErrorResponse", "409": "ErrorResponse" } },
+  "parameterFiles.previewProjectSourceArchive": { summary: "Inspect paths and private source bytes before staging a ZIP", tags: ["parameter-files"],
+    requestBody: "ProjectSourceArchiveInput", responseBody: "ProjectSourceArchivePreview", additionalResponses: { "400": "ErrorResponse", "403": "ErrorResponse", "404": "ErrorResponse" } },
   "parameterFiles.previewCanonicalMemberAddition": {
     summary: "Preview a staged or existing member against the complete Canonical configuration",
     tags: ["parameter-files"], requestBody: "CanonicalMemberAdditionPreviewRequest",

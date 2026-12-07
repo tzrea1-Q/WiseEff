@@ -35,6 +35,8 @@ import { insertFileVersion, insertProjectParameterFile, setCurrentVersion } from
 import { loadSnapshot, requireCurrentSourceAdministrator, sourceRevisionDigest } from "./sourceRevisionService";
 import { ingestDtsFileVersion } from "./structuralIngest";
 import { rethrowSourceTransactionError } from "./sourceVersion";
+import { decodeConfigSetText, projectArchiveContents } from "./platformSourceArchive";
+export { readPlatformProjectSourceArchive } from "./platformSourceArchive";
 
 const invalid = (message: string): never => { throw new ApiError("VALIDATION_FAILED", message); };
 const conflict = (message: string): never => { throw new ApiError("CONFLICT", message, { reason: "configuration-import-stale" }); };
@@ -52,10 +54,6 @@ export async function readConfigSetPackage(input: ConfigSetImportBody["archive"]
     if (error instanceof AnalysisCaseArchiveError) invalid(error.message);
     throw error;
   }
-  const decode = (bytes: Buffer, name: string) => {
-    try { return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes); }
-    catch { return invalid(`${name}：源码必须采用 UTF-8 编码。`); }
-  };
   const metadata = files.get(configSetPackageManifestName);
   files.delete(configSetPackageManifestName);
   if (files.size > configSetPackageLimits.maxFiles)
@@ -66,7 +64,7 @@ export async function readConfigSetPackage(input: ConfigSetImportBody["archive"]
   let json: unknown;
   if (metadata) {
     if (selection) invalid("导出包已经冻结入口和构建输入，请使用包内清单。");
-    try { json = JSON.parse(decode(metadata, configSetPackageManifestName)); }
+    try { json = JSON.parse(decodeConfigSetText(metadata, configSetPackageManifestName)); }
     catch { invalid("配置导出清单不是有效 JSON。"); }
   } else {
     const buildInputs=selection?.buildInputs ?? {includeSearchPaths:[],defines:{}};
@@ -85,12 +83,12 @@ export async function readConfigSetPackage(input: ConfigSetImportBody["archive"]
     invalid(count?.message ?? (metadata?"配置包缺少完整原始源码和构建清单，请从当前配置重新导出。":"源码路径、文件数量或构建输入不符合导入要求。"));
   }
   const manifest = parsed.data!;
-  if (manifest.schemaVersion === "wiseeff-config-set/v2") {
-    const productOverlay = manifest.overlayOrder[0];
-    if (!productOverlay) invalid("平台配置包缺少产品 overlay 路径。");
+  if (manifest.schemaVersion !== "wiseeff-config-set/v1") {
+    const restored = projectArchiveContents(files, manifest);
+    const productOverlay = restored.members.find(member => member.role === "overlay")!.sourceName;
     throw new ApiError("CONFLICT",
-      `请将产品 overlay「${productOverlay}」及其引用的项目私有源码按原路径上传到目标配置，再从工作台选择该 overlay，绑定平台基线版本 ${manifest.platformVersionId}。`,
-      { reason: "platform-package-rebind", platformVersionId: manifest.platformVersionId, overlayFile: productOverlay });
+      `在目标工作台的「项目源码」中导入此 ZIP，即可一次暂存 ${restored.members.length} 个项目文件（产品入口「${productOverlay}」）。关联并预览平台版本 ${manifest.platformVersionId} 后确认修订。`,
+      { reason: "platform-package-rebind", platformVersionId: manifest.platformVersionId, overlayFile: productOverlay, privateCount:restored.members.length });
   }
   if (files.size !== manifest.members.length)
     invalid(`配置包包含 ${files.size} 个原始文件，清单声明了 ${manifest.members.length} 个。`);
@@ -105,7 +103,7 @@ export async function readConfigSetPackage(input: ConfigSetImportBody["archive"]
     if (!bytes || member.checksum !== `sha256:${sourceRevisionDigest(bytes)}`) invalid(`${member.sourceName}：原始源码缺失或校验失败。`);
     if (member.sourceName === configSetPackageManifestName || !/\.(?:dts|dtsi|dtso|h|hpp|json)$/u.test(member.sourceName)
       || member.format !== (member.sourceName.endsWith(".json") ? "json" : "dts")) invalid(`${member.sourceName}：文件格式与清单不一致。`);
-    const content = decode(bytes!, member.sourceName);
+    const content = decodeConfigSetText(bytes!, member.sourceName);
     if (member.format === "json") parseJsonSource(content);
     contents.set(member.sourceName, content);
   }
@@ -124,11 +122,11 @@ async function inspect(tx: Database, auth: AuthContext, projectId: string, input
   if (!project) throw new ApiError("NOT_FOUND", "目标项目不存在。");
   if (project.initialization_status !== "initialized") conflict("请先通过现有项目初始化审核，再导入完整配置包。");
   if (project.status === "archived") conflict("请先恢复目标项目，再导入完整配置。");
+  const { manifest, contents, raw, needsSelection } = await readConfigSetPackage(input.archive,input.sourceConfiguration);
   if ((await tx.query("select id from project_parameter_files where project_id=$1 and organization_id=$2 limit 1", [projectId, organizationId])).rows.length)
     conflict("完整配置包只能导入尚无来源文件的新项目；请选择空项目。");
   const emptySets=(await tx.query<{id:string;name:string}>("select id,name from dts_config_set where project_id=$1 and organization_id=$2 order by id",[projectId,organizationId])).rows;
   if (emptySets.some(row=>row.name===input.name)) conflict("配置名称已存在，请填写另一个名称后重新预览。");
-  const { manifest, contents, raw, needsSelection } = await readConfigSetPackage(input.archive,input.sourceConfiguration);
   if (needsSelection) return {selection:{kind:"source-selection" as const,members:manifest.members.map(({sourceName,format})=>({sourceName,format}))}};
   if (raw && input.ownership!=="private") invalid("原始项目源码只能作为项目私有源码导入。");
   const governance = await lockSourceCatalogGovernance(tx, organizationId);

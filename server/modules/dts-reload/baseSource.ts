@@ -78,7 +78,7 @@ export async function loadReloadBaseInput(
     const source = await loadExactSourceRevisionForProof(db, objectStore, { organizationId, projectId,
       configSetId: platform.platform_config_set_id, configRevisionId: configRevisionIds[0]!, fileId: platform.file_id, fileVersionId: platform.file_version_id });
     const revision = source.revision;
-    const platformPackageMounts = await loadDtsPlatformMounts(db, organizationId, revision.platformVersionId);
+    const platformPackageMounts = await loadDtsPlatformMounts(db, organizationId, revision.platformVersionId, configRevisionIds[0]);
     if (!platformPackageMounts || revision.platformVersionId !== platform.platform_version_id || !revision.entryFile || !revision.overlayOrder.length) {
       throw new ApiError("CONFLICT", "固化修订缺少平台版本、base 或产品 overlay。", {code:"reload-base-source-invalid", projectId});
     }
