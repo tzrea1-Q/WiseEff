@@ -566,6 +566,71 @@ describe("createDtsToolchainRunner", () => {
     expect(result.diagnostics.some((d) => d.severity === "error" && /compatible/i.test(d.message))).toBe(true);
   });
 
+  it("validates vendor wire formats on the merged nodes and keeps unrelated schema failures blocking", async () => {
+    const runner = createDtsToolchainRunner();
+    const chips = ["slot2_wl2868c", "slot2_wl28681c", "slot1_wl2868c", "slot1_wl28681c",
+      "wl28681c", "slot3_wl2868c", "slot3_wl28681c"];
+    const regulators = chips.map((model, index) => {
+      const ldos = Array.from({length: 7}, (_, i) => {
+        const reg = (model.endsWith("81c") ? 4 : 3) + i;
+        return `${model}_ldo${i + 1}@${reg.toString(16)} { reg = /bits/ 16 <${reg}>; regulator-name = "l${i + 1}"; };`;
+      });
+      return `${model}_regulators@${index} { compatible = "qcom,${model}"; reg = <${index}>;
+        #address-cells = <1>; #size-cells = <0>; ${ldos.join("\n")} };`;
+    }).join("\n");
+    const base = `/dts-v1/; / { #address-cells = <1>; #size-cells = <0>;
+      charger: charger@33 { compatible = "bk,bk96285"; reg = <0x33>; };
+      ${regulators}
+      direct { compatible = "huawei,direct_charger"; temp_para = "10", "20"; };
+    };`;
+    const config = (extra: string, board = base, temps = "<0 100 5000 10 100 999 1500 0>") => happyConfigSet({platformPackageMounts: [], files: new Map([
+      ["board.dts", {content: board}],
+      ["power.dtso", {content: `/dts-v1/; /plugin/; &charger { temp_para = ${temps}; ${extra} };`}],
+    ])});
+    const ok = await runner.validate(config(""));
+    expect(ok.ok, JSON.stringify(ok.diagnostics)).toBe(true);
+    expect(ok.diagnostics.filter(row => row.severity === "warning" && row.code === "dtc-reg-format")).toHaveLength(49);
+    const compiled = await runner.compileEffectiveDtb({...config(""), platformPackageMounts: []});
+    expect(ok.artifacts.effectiveDtbSha256).toBe(createHash("sha256").update(compiled.effectiveDtb!).digest("hex"));
+    const dump = spawnSync((await runner.probe()).dtc.path!, ["-I", "dtb", "-O", "dts"], {input: compiled.effectiveDtb, encoding: "utf8"});
+    expect(dump.status).toBe(0);
+    expect(dump.stdout).toMatch(/slot2_wl2868c_ldo1@3\s*\{\s*reg = \[00 03\]/);
+    expect(dump.stdout).toContain("0x1388");
+
+    const unrelated = await runner.validate(config('child { reg = /bits/ 16 <3>; regulator-name = "l1"; };'));
+    expect(unrelated).toMatchObject({ok: false, failureCode: "schema-failed"});
+    expect(unrelated.diagnostics).toContainEqual(expect.objectContaining({severity: "error", message: expect.stringContaining("size (2)")}));
+    const wrongParent = await runner.validate(config("", base.replace("qcom,slot2_wl2868c", "example,other")));
+    expect(wrongParent).toMatchObject({ok: false, failureCode: "schema-failed"});
+    const wrongString = await runner.validate(config("", base.replace('temp_para = "10", "20"', 'temp_para = <5000 0>')));
+    expect(wrongString).toMatchObject({ok: false, failureCode: "schema-failed"});
+    const wrongLdo = await runner.validate(config("", base.replace("/bits/ 16 <3>", "<3>")));
+    expect(wrongLdo).toMatchObject({ok: false, failureCode: "schema-failed"});
+    expect(wrongLdo.diagnostics.some(issue => issue.message.includes("slot2_wl2868c_ldo1@3") && issue.message.includes("reg"))).toBe(true);
+    const wrongCharger = await runner.validate(config("", base, "[01 02]"));
+    expect(wrongCharger).toMatchObject({ok: false, failureCode: "schema-failed"});
+    expect(wrongCharger.diagnostics.some(issue => issue.message.includes("/charger@33:temp_para") && issue.message.includes("2 bytes"))).toBe(true);
+    const otherProperty = await runner.validate(config("volt_para = <5000 0>;"));
+    expect(otherProperty).toMatchObject({ok: false, failureCode: "schema-failed"});
+    expect(otherProperty.diagnostics.some(issue => issue.message.includes("/charger@33:volt_para"))).toBe(true);
+  }, 60_000);
+
+  it("requires the configured validator to run the contextual decoder before accepting vendor DTBs", async () => {
+    const runner = createDtsToolchainRunner({probeTools: async () => pinnedProbe(), tmpDirFactory: trackingTmpDirFactory,
+      spawnFn: fakeSpawnScript((command, args) => {
+        if (command === "dtc" || command === "fdtoverlay") {
+          writeFileSync(args[args.indexOf("-o") + 1], Buffer.from("bk,bk96285\0"));
+        } else {
+          expect(command).toBe("dt-validate");
+        }
+        return {code: 0};
+      })});
+    const result = await runner.validate(happyConfigSet());
+    expect(result).toMatchObject({ok: false, failureCode: "schema-failed", diagnostics: [
+      expect.objectContaining({message: expect.stringContaining("did not load")}),
+    ]});
+  });
+
   it("keeps warning-policy soft under warn mode while release still fails on schema errors", async () => {
     const spawnFn = fakeSpawnScript((command, args) => {
       if (command === "dtc") {
