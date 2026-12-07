@@ -15,6 +15,61 @@ describe("platform base and product sources", () => {
   const selected = "/* 🧪 */ / { bus: i2c@2 { status = \"disabled\"; }; };";
   const board = "/dts-v1/; /plugin/; / { board_id = <42>; }; &bus { status = \"okay\"; };";
 
+  it("reports independent native syntax and include errors in just the selected sources", async () => {
+    const base = '/dts-v1/;\n/include/ "device.dtsi"\n/include/ "absent.dtsi"\n/ { bus: i2c {}; };';
+    const device = "/* 🧪 */\r\n/ { pins {\r\n a = ;\r\n b = ;\r\n §;\r\n}; };";
+    const product = '/dts-v1/;\n/plugin/;\n&bus {\n x = ;\n y = ;\n};';
+    const input = project(base, product, {
+      "nanchang/device.dtsi":device, "common/device.dtsi":"#error unselected variant",
+      "nanchang/unrelated.dtsi":"/ { unrelated = ; };",
+    });
+    const result = await resolveDtsConfigSetAsync({...input, collectSourceDiagnostics:true});
+    const locations = result.diagnostics.map(row => [row.code, row.fileName, row.offset]);
+    expect(locations).toHaveLength(6);
+    expect(locations).toEqual(expect.arrayContaining([
+      ["include-missing", input.entryFile, base.indexOf('/include/ "absent')],
+      ...["a = ;", "b = ;"].map(statement => ["source-syntax", "nanchang/device.dtsi", device.indexOf(statement) + 4]),
+      ["source-syntax", "nanchang/device.dtsi", device.indexOf("§")],
+      ...["x = ;", "y = ;"].map(statement => ["source-syntax", "product/overlay.dts", product.indexOf(statement) + 4]),
+    ]));
+    expect(result.effective.nodesByLocator.size).toBe(0);
+    expect(result.preprocessing).toBeUndefined();
+  });
+
+  it("retains CPP input limits and reports independent invalid build macros", async () => {
+    const input = project("/ { bus: i2c {}; };", board);
+    const invalid = await resolveDtsConfigSetAsync({...input, collectSourceDiagnostics:true, defines:{CLOCK:"__TIME__", DAY:"__DATE__"}});
+    expect(invalid.diagnostics).toEqual(["CLOCK", "DAY"].map(name => expect.objectContaining({
+      code:"preprocess-input", fileName:input.entryFile, message:expect.stringContaining(name),
+    })));
+    expect(invalid.preprocessing).toBeUndefined();
+    expect(invalid.effective.nodesByLocator.size).toBe(0);
+    const oversized = project('#include "large.dtsi"', board, {"nanchang/large.dtsi":" ".repeat(2 * 1024 * 1024 + 1)});
+    const limited = await resolveDtsConfigSetAsync({...oversized, collectSourceDiagnostics:true});
+    expect(limited.diagnostics).toEqual([expect.objectContaining({code:"preprocess-input", fileName:"nanchang/large.dtsi"})]);
+    expect(limited.effective.nodesByLocator.size).toBe(0);
+  });
+
+  it("reports a missing include together with overlay and property targets absent from the parsed sources", async () => {
+    const input = project('/include/ "absent-peripheral.dtsi"\n/ { bus: i2c {}; };',
+      '/dts-v1/; /plugin/; &bus { pins = <&missing_pin>; }; &rootparam {};');
+    const result = await resolveDtsConfigSetAsync({...input, collectSourceDiagnostics:true});
+    expect(result.diagnostics).toEqual([
+      expect.objectContaining({code:"include-missing", fileName:input.entryFile}),
+      expect.objectContaining({code:"target-unresolved", message:expect.stringContaining("&rootparam")}),
+      expect.objectContaining({code:"target-unresolved", message:expect.stringContaining("&missing_pin")}),
+    ]);
+    expect(result.effective.nodesByLocator.size).toBe(0);
+  });
+
+  it("stops native syntax recovery at its diagnostic budget and retains the problems already found", async () => {
+    const input = project("/ {\n" + "p = ;\n".repeat(20_000) + "};", board);
+    const result = await resolveDtsConfigSetAsync({...input, collectSourceDiagnostics:true});
+    expect(result.diagnostics[0]).toMatchObject({code:"source-syntax", fileName:input.entryFile});
+    expect(result.diagnostics.at(-1)).toMatchObject({code:"source-proof-limit", message:expect.stringContaining("1 MiB")});
+    expect(result.effective.nodesByLocator.size).toBe(0);
+  });
+
   it("selects nested package-relative includes by priority and retains both sources of a product override", async () => {
     const input = project('/dts-v1/; /include/ "nodes/entry.dtsi"', board, {
       "common/nodes/entry.dtsi": '/include/ "bus.dtsi"', "common/nodes/bus.dtsi": common, "nanchang/nodes/bus.dtsi": selected,
@@ -22,6 +77,7 @@ describe("platform base and product sources", () => {
     });
     expect(requiresConfigSetPreprocessing(input)).toBe(false);
     const result = await resolveDtsConfigSetAsync(input);
+    expect(await resolveDtsConfigSetAsync({...input, collectSourceDiagnostics:true})).toEqual(result);
     expect(result.diagnostics).toEqual([]);
     expect(result.preprocessing).toBeUndefined();
     expect(result.sourceFiles).toEqual(["platform/config.dts", "common/nodes/entry.dtsi", "nanchang/nodes/bus.dtsi", "product/overlay.dts"]);
@@ -80,6 +136,24 @@ describe("platform base and product sources", () => {
 });
 
 describe("native pinned CPP platform selection", () => {
+  it("collects active syntax and compiler failures across base and product entries", async () => {
+    const device = "/ { n {\n a = ;\n b = ;\n}; };";
+    const header = "#error first failure\n#error second failure";
+    const input = project('#if 1\n#include "broken.dtsi"\n#else\n#include "inactive.dtsi"\n#endif',
+      '#include "product.h"\n/ {};', {
+        "nanchang/broken.dtsi": device, "nanchang/product.h": header, "nanchang/inactive.dtsi": "#error inactive",
+      });
+    const result = await resolveDtsConfigSetAsync({...input, collectSourceDiagnostics:true});
+    expect(result.diagnostics.map(row => [row.code,row.fileName,row.offset])).toEqual([
+      ["preprocess-origin","nanchang/broken.dtsi",device.indexOf("a = ;") + 4],
+      ["preprocess-origin","nanchang/broken.dtsi",device.indexOf("b = ;") + 4],
+      ["preprocess-failed","nanchang/product.h",0],
+      ["preprocess-failed","nanchang/product.h",header.indexOf("#error second")],
+    ]);
+    expect(result.effective.nodesByLocator.size).toBe(0);
+    expect(result.preprocessing).toBeUndefined();
+  });
+
   it("reserves only matching project inputs for quoted and angle includes", () => {
     const mounts = {directories:[],fallbackDirectories:[],members:{},pendingProjectPaths:["dir/board.h"]};
     const files = new Map();

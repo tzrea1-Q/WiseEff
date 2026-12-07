@@ -9,8 +9,9 @@ import { asAuditTx, writeTrustedAuditEventInTx } from "../audit/auditedWrite";
 import { requireActiveOrganization } from "../auth/organizationLifecycle";
 import type { AuthContext } from "../auth/types";
 import { trustedDomainAttribution } from "../auth/trustedInvocation";
-import { NormalizedConfigurationSchemaId, PropertyKey, type CatalogSnapshot } from "../catalog-kernel/interface";
+import { NormalizedConfigurationSchemaId, PropertyKey, type CatalogSnapshot, type DefinitionRevisionSnapshot } from "../catalog-kernel/interface";
 import { lexDts, resolveDtsConfigSet, resolveDtsConfigSetAsync } from "../dts";
+import { indexSourceLines } from "../dts/offsetToLineColumn";
 import { withProjectLayers, projectLogicalSourceName, resolveIncludeTarget, type PlatformIncludeMounts, type ProjectSourceLayers } from "../dts/includeTarget";
 import type { DtsIncludeResolution } from "../dts/configSetResolver";
 import { platformSourceLayout, platformMemberSourceName } from "../shared-dtsi/platformSourceLayout";
@@ -646,6 +647,15 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
   let continuity: ReviewedSourceContinuity | null = null;
   let resolved: ReturnType<typeof resolveDtsConfigSet> | null = null;
   const observedIncludes: DtsIncludeResolution[] = [];
+  const lineIndexes = new Map<string, ReturnType<typeof indexSourceLines>>();
+  function linesFor(text: string) {
+    let lines = lineIndexes.get(text);
+    if (!lines) {
+      lines = indexSourceLines(text);
+      lineIndexes.set(text, lines);
+    }
+    return lines;
+  }
   const switchSource=(message:string,sourceName:string,offset?:number,node?:string,property?:string,identity=false):SharedSwitchConflict=>{
     const sharedSource=sharedTargets.find(source=>source.sourceName===sourceName);
     const member = platform && sourceName === "config.dts" ? afterMembers.find(source => source.sourceName === sourceName)
@@ -657,7 +667,7 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
     const inserted = offset !== undefined && spans.some(span => offset >= span.start && offset < span.end);
     const originalOffset = offset === undefined ? undefined : offset - spans.reduce((removed, span) => removed + (span.end <= offset ? span.end - span.start : 0), 0);
     const text=mappedRoot?rootEdit!.before:contents.get(sharedSource?.fileId??member?.fileId??"");
-    return {message,sourceName:packageSources.get(sourceName)?.logicalName ?? projectLogicalSourceName(projectLayers,sourceName),...(originalOffset===undefined||inserted||text===undefined?{}:{line:text.slice(0,originalOffset).split("\n").length}),
+    return {message,sourceName:packageSources.get(sourceName)?.logicalName ?? projectLogicalSourceName(projectLayers,sourceName),...(originalOffset===undefined||inserted||text===undefined?{}:{line:linesFor(text).lineAt(originalOffset)}),
       ...(node?{node}:{}),...(property?{property}:{}),...(identity?{identity:true}:{}),
       ...(sharedSource?{resourceId:sharedSource.resourceId,versionId:sharedResources.find(resource=>resource.resourceId===sharedSource.resourceId)!.versionId,memberId:sharedSource.memberId}
         :historical&&historicalReference?{resourceId:historicalReference.resourceId,versionId:historicalReference.versionId,memberId:historical.memberId}
@@ -687,12 +697,24 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
       || !dts.some((row) => row.sourceName === entryFile && row.role === "base")) conflict("DTS 配置需要唯一可用的基础入口，请检查文件用途。");
     const files = new Map(dts.map((row) => [row.sourceName, { content: contents.get(row.fileId)!, fileVersionId: row.fileVersionId }]));
     if (!previous && !platform) overlayOrder = initialDtsOverlayOrder({ entryFile, includeSearchPaths, defines, overlayOrder, files });
-    resolved = await resolveDtsConfigSetAsync({ entryFile, includeSearchPaths, defines, overlayOrder, requireExactOrigins: true, files, platformPackageMounts, onInclude: projectLayers ? edge => observedIncludes.push(edge) : undefined });
-    diagnostics.push(...resolved.diagnostics.map(({ severity, code, message, fileName,offset }) => ({ ...switchSource(message,fileName,offset),severity,code,...(code==="dangling-reference"?{rawMessage:message}:{}),
-      message: platform ? message : rootDiagnosticMessage(code,message,input.setAsRoot||removing?fileName:undefined).replace(/^配置：/,"") })));
-    if (diagnostics.some((row) => row.severity === "error" || /dangling|unresolved/.test(row.code))) {
-      refuseSwitch(new ApiError("VALIDATION_FAILED", removing?"移除后仍有项目 include/overlay 使用该来源，请修正项目源码，再返回移除任务重新预览。":"配置包含未解决的 include/overlay 引用，请修正来源后重试。", { diagnostics }),
-        resolved.diagnostics.filter(row=>row.severity==="error"||/dangling|unresolved/.test(row.code)).map(row=>switchSource(removing||row.code==="preprocess-include-ambiguous"?rootDiagnosticMessage(row.code,row.message).replace(/^配置：/,""):row.message,row.fileName,row.offset)));
+    resolved = await resolveDtsConfigSetAsync({ entryFile, includeSearchPaths, defines, overlayOrder, requireExactOrigins: true, files, platformPackageMounts,
+      collectSourceDiagnostics: Boolean(platform), onInclude: projectLayers ? edge => observedIncludes.push(edge) : undefined });
+    const sourceProblems: SharedSwitchConflict[] = [];
+    for (const { severity, code, message, fileName, offset } of resolved.diagnostics) {
+      const source = switchSource(message, fileName, offset);
+      diagnostics.push({ ...source, severity, code, ...(code === "dangling-reference" && { rawMessage: message }),
+        message: platform ? message : rootDiagnosticMessage(code, message, input.setAsRoot || removing ? fileName : undefined).replace(/^配置：/, "") });
+      if (severity === "error" || /dangling|unresolved/.test(code)) {
+        const copy = !platform && (removing || code === "preprocess-include-ambiguous")
+          ? rootDiagnosticMessage(code, message).replace(/^配置：/, "") : message;
+        sourceProblems.push({ ...source, message: copy });
+      }
+    }
+    if (sourceProblems.length) {
+      const summary = platform ? `本次预览发现 ${sourceProblems.length} 项源码问题，请按位置检查。`
+        : removing ? "移除后仍有项目 include/overlay 使用该来源，请修正项目源码，再返回移除任务重新预览。"
+        : "配置包含未解决的 include/overlay 引用，请修正来源后重试。";
+      refuseSwitch(new ApiError("VALIDATION_FAILED", summary, { diagnostics }), sourceProblems);
     }
     if (!platform && !previous && resolved.preprocessing) {
       const configured = initialShared ? [...overlayNames, ...sharedTargets.map(member => member.sourceName)] : overlayNames;
@@ -742,6 +764,34 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
     retainedCohort) : [];
   const currentBindingIds = new Set(currentCohort.map(entry => entry.bindingId));
   const suspendedProperties = new Set<string>();
+  const propertyProblems: Array<SharedSwitchConflict & {
+    severity: "error"; code: "definition-value-constraint" | "dts-property-value" | "shared-version-identity" | "shared-version-conflict";
+    definitionId?: string; definitionRevisionId?: string; bindingId?: string; rawMessage?: string;
+  }> = [];
+  const conflictingNodes = new Set<string>();
+  function checkedPropertyPayload(nodeLocator: string, name: string, rawText: string, definition: DefinitionRevisionSnapshot) {
+    let payload: ReturnType<typeof rawTextToPayload> | undefined;
+    try {
+      payload = rawTextToPayload(name, rawText);
+      assertCanonicalValueConstraints(definition, payload, true);
+      return payload;
+    } catch (error) {
+      const excerpt = rawText.length > 160 ? rawText.slice(0, 160) + "…" : rawText;
+      const origin = { definitionId: definition.definitionId, definitionRevisionId: definition.id, projectCorrection: true };
+      if (!payload && (error instanceof SyntaxError || error instanceof RangeError)) {
+        const message = `无法解析属性 ${name} 的 DTS 值 ${excerpt}。`;
+        propertyProblems.push({ ...nodeSource(message, nodeLocator, name), ...origin, severity: "error",
+          code: "dts-property-value", rawMessage: error.message.slice(0, 320) });
+      } else if (payload && error instanceof ApiError && error.details.reason === "definition-value-constraint"
+        && typeof error.details.constraintMessage === "string") {
+        const actual = payload.kind === "boolean" ? `${payload.value}（布尔值）` : excerpt || "空值";
+        const message = `属性 ${name} 的实际值为 ${actual}。${error.details.constraintMessage}。`;
+        propertyProblems.push({ ...nodeSource(message, nodeLocator, name), ...origin, severity: "error", code: "definition-value-constraint" });
+      } else {
+        throw error;
+      }
+    }
+  }
   for (const entry of retainedCohort) if (!currentBindingIds.has(entry.bindingId)) {
     const pin = await loadOwnedProjectValueSourcePin(tx, { ...scope, bindingId: entry.bindingId, projectValueId: entry.oldValueId });
     if (pin?.format === "dts" && pin.logicalNodeId && typeof pin.locator.propertyName === "string") {
@@ -772,24 +822,34 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
     if (node && !node.deleted && snapshot && resolveObservedSubject(snapshot, {
       compatibles: parseCompatibles(node.properties.get("compatible")?.rawText ?? null), nodeName: node.name,
       ownerCompatibles: nearestAncestorCompatibles(resolved!.effective.nodesByLocator, node.nodeLocator)
-    })?.subjectId !== current.binding.subjectId) refuseSwitch(new ApiError("CONFLICT","当前节点识别与已有参数关联不一致，请核对来源后重新预览。",{reason:"shared-version-identity"}),[nodeSource("compatible 标识与原参数关联的主体不一致。",logical!.nodeLocator,"compatible",true)]);
+    })?.subjectId !== current.binding.subjectId) {
+      if (!conflictingNodes.has(node.nodeLocator)) {
+        conflictingNodes.add(node.nodeLocator);
+        propertyProblems.push({ ...nodeSource("compatible 标识与原参数关联的主体不一致。", node.nodeLocator, "compatible", true),
+          severity: "error", code: "shared-version-identity" });
+      }
+      continue;
+    }
     if (!property || property.deleted || node?.deleted || !origin) {
       const previousLocator=logical?.nodeLocator??(await tx.query<{nodeLocator:string}>("select node_locator as \"nodeLocator\" from public.dts_logical_node_revisions where config_revision_id=$1 and logical_node_id=$2",[revision.id,pin.logicalNodeId])).rows[0]?.nodeLocator;
       const missingLocation=node?nodeSource("目标版本未保留此已关联参数；请修正项目声明或选择兼容版本。",logical!.nodeLocator,propertyName)
         :switchSource("目标版本移除了此参数的原始节点；请选择兼容版本，或先在项目源码中保留所需声明。",members.find(member=>member.fileId===pin.fileId)!.sourceName,undefined,previousLocator,propertyName);
-      if(replacing)refuseSwitch(new ApiError("CONFLICT",`版本切换移除了已关联参数 ${logical?.nodeLocator??"未知节点"} · ${propertyName}，请先处理来源冲突后重新预览。`,{reason:"shared-version-conflict",bindingId:entry.bindingId}),
-        [{...missingLocation,projectCorrection:true}]);
+      if (replacing) {
+        propertyProblems.push({ ...missingLocation, severity: "error", code: "shared-version-conflict",
+          bindingId: entry.bindingId, projectCorrection: true });
+        continue;
+      }
       targets.push({ bindingId: entry.bindingId, action: "delete", payload: old.value.payload, afterFileId: pin.fileId, propertyName });
     } else {
-      const payload = rawTextToPayload(propertyName, property.rawText);
-      try{assertCanonicalValueConstraints(definition.revision, payload, true);}catch(error){refuseSwitch(error,[{...nodeSource("生效值不满足已固定的参数定义约束。",logical!.nodeLocator,propertyName),projectCorrection:true}]);}
+      const payload = checkedPropertyPayload(logical!.nodeLocator, propertyName, property.rawText, definition.revision);
+      if (!payload) continue;
       if (!sameSourceRevision(payload, old.value.payload) || origin.fileId !== pin.fileId) targets.push({ bindingId: entry.bindingId, action: "set", payload, afterFileId: origin.fileId, propertyName });
       if (origin.fileId !== pin.fileId) originTransfers.push({ bindingId: entry.bindingId, oldValueId: entry.oldValueId,
         sourcePinId: pin.sourcePinId, fromFileId: pin.fileId, toFileId: origin.fileId });
     }
   }
   if (snapshot && resolved && continuity && !adjusting) for (const node of resolved.effective.nodesByLocator.values()) {
-    if (node.deleted) continue;
+    if (node.deleted || conflictingNodes.has(node.nodeLocator)) continue;
     const subject = resolveObservedSubject(snapshot, { compatibles: parseCompatibles(node.properties.get("compatible")?.rawText ?? null), nodeName: node.name,
       ownerCompatibles: nearestAncestorCompatibles(resolved.effective.nodesByLocator, node.nodeLocator) });
     const registration = subject && await readSourceRegistrationAgreement(tx, { organizationId: parameterOrganizationId(auth), subjectId: subject.subjectId });
@@ -801,8 +861,8 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
       const definition = snapshot.getDefinition({ subjectId: CatalogSubjectId(subject.subjectId), propertyKey: PropertyKey(name) });
       if (!member || definition.status !== "found" || suspendedProperties.has(JSON.stringify([logical.logicalNodeId, name]))
         || cohort.some((entry) => entry.logicalNodeId === logical.logicalNodeId && entry.propertyName === name)) continue;
-      const payload = rawTextToPayload(name, property.rawText);
-      try{assertCanonicalValueConstraints(definition.definition.selectedRevision, payload, true);}catch(error){refuseSwitch(error,[{...nodeSource("目标声明不满足参数定义约束。",node.nodeLocator,name),projectCorrection:true}]);}
+      const payload = checkedPropertyPayload(node.nodeLocator, name, property.rawText, definition.definition.selectedRevision);
+      if (!payload) continue;
       newProperties.push({ fileId: member.fileId, logicalNodeId: logical.logicalNodeId, nodeLocator: node.nodeLocator, propertyName: name,
         definitionId: definition.definition.id, definitionRevisionId: definition.definition.selectedRevision.id,
         registrationId: registration.id, subjectId: subject.subjectId, payload });
@@ -813,11 +873,27 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
     const formerRootOverlayFiles = platform ? [] : await loadFormerRootOverlayFiles(tx, input.configSetId, afterMembers, overlayOrder);
     const validated = await (toolchain ?? createDtsToolchainRunner()).validate({ entryFile, includeSearchPaths, defines, overlayOrder, files, platformPackageMounts, formerRootOverlayFiles, preparedSources: resolved?.preprocessing }, { mode: "release" });
     const toolchainDiagnostics=validated.diagnostics.map((row) => {const source=sharedTargets.find(member=>member.sourceName===row.file)??afterMembers.find(member=>member.sourceName===row.file);
-      const text=source?contents.get(source.fileId):undefined,lines=text?.split("\n");
-      const offset=row.line&&lines&&row.line<=lines.length?lines.slice(0,row.line-1).reduce((sum,line)=>sum+line.length+1,0):undefined;
+      const text=source?contents.get(source.fileId):undefined;
+      const offset=row.line && text !== undefined ? linesFor(text).startOf(row.line) : undefined;
       const sourceName=source?row.file:"配置";
       const message=platform ? row.message : rootDiagnosticMessage(row.code??"toolchain","",input.setAsRoot&&source?`${sourceName}${row.line?`，第 ${row.line} 行`:""}`:undefined).replace(/^配置：/,"");
       return { ...switchSource(message,sourceName,offset),severity: row.severity, code: row.code ?? "toolchain",message };});
+    const firstProblem = propertyProblems[0];
+    if (firstProblem) {
+      const { code, definitionId, definitionRevisionId, bindingId } = firstProblem;
+      const blockingTools = toolchainDiagnostics.filter(row => row.severity === "error");
+      if ((!validated.ok || validated.mode !== "release") && !blockingTools.length) {
+        const failed = { ...switchSource("DTS 工具链未通过发布校验。", entryFile), severity: "error" as const, code: "toolchain" };
+        toolchainDiagnostics.push(failed);
+        blockingTools.push(failed);
+      }
+      const problems = [...propertyProblems, ...blockingTools];
+      const error = new ApiError(code === "shared-version-identity" || code === "shared-version-conflict" ? "CONFLICT" : "VALIDATION_FAILED",
+        `配置预览发现 ${problems.length} 项错误，请核对下列源码和参数定义。`,
+        { reason: code, ...(definitionId && {definitionId, definitionRevisionId}), ...(bindingId && {bindingId}),
+          diagnostics: [...diagnostics, ...propertyProblems, ...toolchainDiagnostics] });
+      refuseSwitch(error, problems);
+    }
     diagnostics.push(...toolchainDiagnostics);
     if (!validated.ok || validated.mode !== "release") refuseSwitch(new ApiError("VALIDATION_FAILED", "DTS 工具链未通过，当前组成未改变。", { diagnostics }),
       toolchainDiagnostics);

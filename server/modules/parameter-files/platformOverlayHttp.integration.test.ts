@@ -9,6 +9,7 @@ import { createWiseEffServer } from "../../app";
 import { createPostgresDatabase } from "../../shared/database/client";
 import { requestJson } from "../../test/testClient";
 import { makeTestAuthContext } from "../../testing/authContext";
+import { captureConfigurationSourceState } from "../../testing/parameterCatalog/configurationSource";
 import { installDriverSourceFixture } from "../../testing/parameterCatalog/driverSource";
 import { createEphemeralTestDatabase } from "../../testing/testDatabase";
 import { loadDtsPlatformMounts } from "../parameter-topology/platformComposition";
@@ -196,6 +197,86 @@ describe("platform baselines and product overlays through the project workbench"
       [second.body.item.configRevisionId,source.id])).rowCount).toBe(1);
     expect((await db.query(`select parameter_catalog.valid_source_revision_absence_pin(id) as valid from parameter_catalog.project_value_source_pins
       where config_revision_id=$1 and file_id=$2 and value_state='deleted'`,[final.body.item.configRevisionId,source.id])).rows).toEqual([{valid:true}]);
+  },120_000);
+
+  it("reports all catalog mismatches and independent compiler errors in a platform preview", async () => {
+    const boardProjectId = "platform-constraint-diagnostics";
+    await db.query("insert into projects(id,organization_id,name,code,status) values ($1,$2,$1,$1,'initialized')", [boardProjectId,org]);
+    const set = await createConfigSet(db, home, {projectId:boardProjectId, name:"Platform constraint diagnostics"});
+    const prefix = `/api/v1/projects/${boardProjectId}/config-sets/${set.id}`;
+    const sourcePath = `${prefix}/project-sources`, addition = `${prefix}/member-addition`;
+    const platform = await call<{item:Version}>(registry, "POST", {name:"Constraint diagnostics", pins:[], configSource:[
+      "/dts-v1/;",
+      '/ { model="Diagnostic board"; compatible="test,board"; #address-cells=<1>; #size-cells=<1>;',
+      '  left: charger@1 { compatible="acme,power"; reg=<1 1>; };',
+      '  right: charger@2 { compatible="acme,power"; reg=<2 1>; };',
+      "};",
+    ].join("\n")});
+    expect(platform.status,platform.bodyText).toBe(201);
+    const readDraft = () => call<{item:ProjectSourceDraft}>(sourcePath);
+    async function stage(content:string) {
+      const {body} = await readDraft();
+      const staged = await call<{item:ProjectSourceDraft}>(sourcePath, "PUT", {
+        baseDigest:body.item.digest, requiredPrivatePaths:[], members:[{
+          id:body.item.members[0]?.id, sourceName:"overlay.dts", role:"overlay", content,
+        }],
+      });
+      expect(staged.status,staged.bodyText).toBe(200);
+      return {fileId:staged.body.item.members[0]!.id, role:"overlay", sortOrder:0,
+        projectSourceDraftDigest:staged.body.item.digest, platformBaselineVersionId:platform.body.item.id};
+    }
+    type Diagnostic = {code:string; sourceName:string; line?:number; node?:string; property?:string; message:string};
+    async function reject(left:string, right:string, extraLines:string[] = []) {
+      const input = await stage(["/dts-v1/;", "/plugin/;", "&left {", left, "};",
+        "&right {", right, ...extraLines, "};"].join("\n"));
+      const scope = {organizationId:org, projectId:boardProjectId};
+      const before = await captureConfigurationSourceState(db, scope);
+      const rejected = await call<{error:{details:{reason?:string; diagnostics:Diagnostic[]}}}>(`${addition}/preview`, "POST", input);
+      expect(rejected.status,rejected.bodyText).toBe(400);
+      expect(rejected.body).not.toHaveProperty("item");
+      expect((await readDraft()).body.item.digest).toBe(input.projectSourceDraftDigest);
+      expect(await captureConfigurationSourceState(db, scope)).toMatchObject({
+        bindings:before.bindings, values:before.values, pins:before.pins, revisions:before.revisions,
+        members:before.members, files:before.files, versions:before.versions,
+      });
+      return rejected.body.error.details;
+    }
+    function checkConstraints(diagnostics:Diagnostic[]) {
+      const constraints = diagnostics.filter(issue => issue.code === "definition-value-constraint");
+      expect(constraints).toHaveLength(2);
+      for (const [node,line,actual] of [["/charger@1",4,"true"],["/charger@2",7,"fast"]] as const) {
+        const issue = constraints.find(row => row.node === node);
+        expect(issue).toMatchObject({sourceName:"overlay.dts",line,property:"iin_max"});
+        expect(issue!.message).toContain("iin_max");
+        expect(issue!.message).toContain("整数");
+        expect(issue!.message).toContain(actual);
+      }
+    }
+
+    const first = await reject("iin_max;", 'iin_max = "fast";', ["phandle = <1 2>;"]);
+    checkConstraints(first.diagnostics);
+    expect(first.diagnostics).toContainEqual(expect.objectContaining({sourceName:"overlay.dts",line:8,
+      message:expect.stringContaining("bad length (8) phandle property")}));
+
+    const valid = await stage("/dts-v1/;\n/plugin/;\n&left { iin_max = <42>; };");
+    const reviewed = await call<{item:Preview}>(`${addition}/preview`, "POST", valid);
+    expect(reviewed.status,reviewed.bodyText).toBe(200);
+    const applied = await call(`${addition}/apply`, "POST", {...valid, proofToken:reviewed.body.item.proofToken,
+      clientMutationId:randomUUID(), reason:"Establish one bound charging limit"});
+    expect(applied.status,applied.bodyText).toBe(200);
+    const revised = await reject("iin_max;", 'iin_max = "fast";');
+    checkConstraints(revised.diagnostics);
+    expect(revised.reason).toBe("definition-value-constraint");
+    const malformed = await reject("iin_max = [zz];", "iin_max;");
+    expect(malformed.diagnostics).toEqual(expect.arrayContaining([
+      expect.objectContaining({code:"dts-property-value",sourceName:"overlay.dts",line:4,node:"/charger@1",property:"iin_max"}),
+      expect.objectContaining({code:"definition-value-constraint",sourceName:"overlay.dts",line:7,node:"/charger@2",property:"iin_max"}),
+    ]));
+    const syntax = await reject("bad_left = ;", "bad_right = ;");
+    expect(syntax.diagnostics.filter(issue => issue.code === "source-syntax")).toEqual([
+      expect.objectContaining({sourceName:"overlay.dts",line:4,message:expect.stringContaining("缺少值")}),
+      expect.objectContaining({sourceName:"overlay.dts",line:7,message:expect.stringContaining("缺少值")}),
+    ]);
   },120_000);
 
   it("creates a second private source revision after validating its platform predecessor", async () => {

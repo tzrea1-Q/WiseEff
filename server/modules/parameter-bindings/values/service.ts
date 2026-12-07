@@ -1,4 +1,5 @@
 import pg from "pg";
+import { projectedValueSchemaIssue } from "../../../../src/domain/dts/dtsValueSchema";
 import type { Queryable } from "../../../shared/database/client";
 import { ApiError } from "../../../shared/http/errors";
 
@@ -436,24 +437,13 @@ export const assertCanonicalValueConstraints = (
       if (schema.items && "type" in schema.items && schema.items.type === "array") value = [value];
     }
   }
-  const matchesExact = (shape: SupportedValueSchema, candidate: unknown): boolean => {
-    if (!("type" in shape)) return true;
-    if (shape.type === "integer" || shape.type === "number") {
-      if (typeof candidate !== "bigint" && (typeof candidate !== "number" || !Number.isFinite(candidate)
-        || (shape.type === "integer" && !Number.isInteger(candidate)))) return false;
-      return (shape.minimum === undefined || candidate >= shape.minimum) && (shape.maximum === undefined || candidate <= shape.maximum);
-    }
-    if (shape.type === "array") return Array.isArray(candidate)
-      && (shape.minItems === undefined || candidate.length >= shape.minItems)
-      && (shape.maxItems === undefined || candidate.length <= shape.maxItems)
-      && (!shape.items || candidate.every((entry) => matchesExact(shape.items!, entry)));
-    return shape.type === "null" ? candidate === null : typeof candidate === shape.type;
-  };
-  if (!(fullSchema ? matchesExact(schema, value) : exampleMatchesSchema(schema, value))) {
+  const constraintMessage = fullSchema ? projectedValueSchemaIssue(value, schema, "match") : undefined;
+  if (constraintMessage || (!fullSchema && !exampleMatchesSchema(schema, value))) {
     throw new ApiError("VALIDATION_FAILED", "Value does not satisfy its Catalog Definition revision.", {
       reason: "definition-value-constraint",
       definitionId: revision.definitionId,
       definitionRevisionId: revision.id,
+      ...(constraintMessage && { constraintMessage }),
     });
   }
 };

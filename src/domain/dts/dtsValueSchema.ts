@@ -1,5 +1,5 @@
-import { parseDtsValue } from "@/domain/parameter-topology/parseDtsValue";
-import type { DtsCell, DtsValue } from "@/domain/parameter-topology/types";
+import { parseDtsValue } from "../parameter-topology/parseDtsValue";
+import type { DtsCell, DtsValue } from "../parameter-topology/types";
 
 const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -25,7 +25,9 @@ function schemaValue(value: DtsValue, schema: Record<string, unknown>): unknown 
   }
 }
 
-function check(value: unknown, schema: Record<string, unknown>, path = "取值"): string | undefined {
+/** Check a value after the caller has projected its DTS or JSON representation. */
+export function projectedValueSchemaIssue(value: unknown, schema: Record<string, unknown>,
+  legacyTypes: "ignore" | "match" = "ignore", path = "取值"): string | undefined {
   switch (schema.type) {
     case "array": {
       if (!Array.isArray(value)) return `${path}应为数组`;
@@ -33,7 +35,7 @@ function check(value: unknown, schema: Record<string, unknown>, path = "取值")
       if (typeof schema.maxItems === "number" && value.length > schema.maxItems) return `${path}最多允许 ${schema.maxItems} 项，当前 ${value.length} 项`;
       if (record(schema.items)) {
         for (let index = 0; index < value.length; index += 1) {
-          const error = check(value[index], schema.items, `${path}第 ${index + 1} 项`);
+          const error = projectedValueSchemaIssue(value[index], schema.items, legacyTypes, `${path}第 ${index + 1} 项`);
           if (error) return error;
         }
       }
@@ -41,7 +43,9 @@ function check(value: unknown, schema: Record<string, unknown>, path = "取值")
     }
     case "integer":
     case "number": {
-      if (typeof value !== "bigint" && (typeof value !== "number" || !Number.isFinite(value))) return `${path}应为数值`;
+      if (typeof value !== "bigint" && (typeof value !== "number" || !Number.isFinite(value))) {
+        return `${path}应为${schema.type === "integer" ? "整数" : "数值"}`;
+      }
       if (schema.type === "integer" && typeof value === "number" && !Number.isInteger(value)) return `${path}应为整数`;
       // Relational BigInt/Number comparison preserves the cell's integer precision.
       if (typeof schema.minimum === "number" && value < schema.minimum) return `${path}不能小于 ${schema.minimum}`;
@@ -51,7 +55,13 @@ function check(value: unknown, schema: Record<string, unknown>, path = "取值")
     case "string": return typeof value === "string" ? undefined : `${path}应为单个字符串`;
     case "boolean": return typeof value === "boolean" ? undefined : `${path}应为布尔属性`;
     case "null": return value === null ? undefined : `${path}应为空属性`;
-    default: return;
+    default:
+      // The Catalog can retain older explicit types. Whole-source validation has always
+      // compared these to typeof, while the editor checks only types it understands.
+      if (legacyTypes === "match" && "type" in schema && typeof value !== schema.type) {
+        return schema.type === "object" ? `${path}应为对象` : `${path}与参数定义声明的类型不匹配`;
+      }
+      return;
   }
 }
 
@@ -59,7 +69,7 @@ function check(value: unknown, schema: Record<string, unknown>, path = "取值")
 export function validateDtsValueAgainstSchema(propertyName: string, rawText: string, schema: unknown): string | undefined {
   if (!record(schema)) return;
   try {
-    return check(schemaValue(parseDtsValue(propertyName, rawText).value, schema), schema);
+    return projectedValueSchemaIssue(schemaValue(parseDtsValue(propertyName, rawText).value, schema), schema);
   } catch {
     // Syntax owns its own diagnostics and must be checked before this function.
     return;

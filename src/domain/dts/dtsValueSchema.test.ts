@@ -6,6 +6,10 @@ describe("pinned DTS value schema", () => {
     expect(validate("current", "<7>", { type: "integer", maximum: 6 })).toContain("不能大于 6");
     expect(validate("counter", "/bits/ 64 <9007199254740993>", { type: "integer", maximum: 9007199254740992 })).toContain("不能大于");
   });
+  it("leaves unrecognized historical types to the pinned Catalog check", () => {
+    expect(validate("flag", "", { type: "object" })).toBeUndefined();
+    expect(validate("flags", "<1 2>", { type: "array", items: { type: ["integer", "null"] } })).toBeUndefined();
+  });
   it("checks flat and grouped arrays without flattening a declared nested shape", () => {
     const item = { type: "integer", minimum: 0, maximum: 10 };
     expect(validate("values", "<1 12>", { type: "array", items: item })).toContain("第 2 项不能大于 10");

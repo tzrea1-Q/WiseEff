@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { mountsForEntry, resolveIncludeTarget, type PlatformIncludeMounts } from "./includeTarget";
 export { resolveIncludeTarget } from "./includeTarget";
 
-import { DtsParseError, parseDts } from "./parser";
+import { DtsParseError, parseDts, parseDtsForDiagnostics } from "./parser";
 import { stripDtsComments } from "./preprocess";
 import { lexDts } from "./lexer";
 import { DtsPreprocessingError, dtsPreprocessingInputDigest, prepareDtsSources, requiresConfigSetPreprocessing, type PreparedDtsSources, type DtsPreprocessingReceipt, type DtsPreprocessingFailureCode } from "./cppSources";
@@ -32,6 +32,8 @@ export type DtsConfigSetInput = {
   /** Platform library locations in increasing override priority. Absent on legacy configurations. */
   platformPackageMounts?: PlatformIncludeMounts;
   onInclude?: (edge: DtsIncludeResolution) => void;
+  /** Preview may recover syntax for diagnostics only. An invalid source set has no effective tree. */
+  collectSourceDiagnostics?: boolean;
   defines?: Readonly<Record<string, string>>;
   overlayOrder: string[];
   files: ReadonlyMap<string, DtsConfigSetFile>;
@@ -66,6 +68,23 @@ export type DtsResolutionDiagnostic = {
   offset?: number;
   line?: number;
 };
+
+class PreviewSourceDiagnostics {
+  readonly items: DtsResolutionDiagnostic[] = [];
+  hasUnparsedSource = false;
+  private readonly seen = new Set<string>();
+  private bytes = 0;
+
+  add(issue: DtsResolutionDiagnostic) {
+    const key = JSON.stringify(issue);
+    if (this.seen.has(key)) return;
+    this.bytes += Buffer.byteLength(key);
+    if (this.bytes > 1024 * 1024) throw new SourceProofLimit("源码诊断达到 1 MiB，本次检查已停止。请先修正列出的问题后再预览。");
+    this.seen.add(key);
+    this.items.push(issue);
+    if (issue.code === "source-syntax" || issue.code === "target-unresolved") this.hasUnparsedSource = true;
+  }
+}
 
 export type DtsSourceEffect = "set" | "override" | "delete";
 
@@ -229,7 +248,7 @@ function expandFile(
   stack: readonly string[],
   files: ReadonlyMap<string, DtsConfigSetFile>,
   includeSearchPaths: readonly string[],
-  diagnostics: DtsResolutionDiagnostic[],
+  report: (issue: DtsResolutionDiagnostic) => void,
   builder: Builder,
   requireExactOrigins = false,
   reportLexError?: (fileName: string, offset: number, message: string) => void,
@@ -238,7 +257,7 @@ function expandFile(
 ): void {
   if (requireExactOrigins && stack.length >= 64) throw new SourceProofLimit(fileName + "：原生 include 嵌套超过 64 层。");
   if (stack.includes(fileName)) {
-    diagnostics.push({
+    report({
       code: "include-cycle",
       severity: "error",
       fileName,
@@ -249,7 +268,7 @@ function expandFile(
   const file = files.get(fileName);
   if (file) builder.sourceFiles.add(fileName);
   if (!file) {
-    diagnostics.push({
+    report({
       code: "include-missing",
       severity: "error",
       fileName,
@@ -281,9 +300,9 @@ function expandFile(
         ...(resolution.ok ? {targetSourceName:resolution.fileName} : resolution.projectPath && {projectPath:resolution.projectPath})});
     }
     if (resolution.ok) {
-      expandFile(resolution.fileName, nextStack, files, includeSearchPaths, diagnostics, builder, requireExactOrigins, reportLexError, platformPackageMounts, onInclude);
+      expandFile(resolution.fileName, nextStack, files, includeSearchPaths, report, builder, requireExactOrigins, reportLexError, platformPackageMounts, onInclude);
     } else {
-      diagnostics.push({
+      report({
         code: resolution.code,
         severity: "error",
         fileName,
@@ -307,11 +326,22 @@ export function expandDtsIncludes(input: Pick<DtsConfigSetInput,"entryFile"|"fil
   reportLexError?: (fileName: string, offset: number, message: string) => void) {
   const builder: Builder = {text:"",unitBytes:0,segments:[],sourceFiles:new Set(),proofBudget:{expandedBytes:0,entries:0,metadataBytes:0}};
   const diagnostics: DtsResolutionDiagnostic[] = [];
-  expandFile(input.entryFile,[],input.files,input.includeSearchPaths,diagnostics,builder,true,reportLexError,input.platformPackageMounts,input.onInclude);
+  expandFile(input.entryFile,[],input.files,input.includeSearchPaths,issue => diagnostics.push(issue),builder,true,reportLexError,input.platformPackageMounts,input.onInclude);
   return {text:builder.text,diagnostics,originAt(offset:number) {
-    const segment=builder.segments.find(value=>offset>=value.start && offset<value.end) ?? builder.segments.at(-1);
-    return segment ? {fileName:segment.fileName,offset:segment.sourceStart+Math.max(0,offset-segment.start)} : {fileName:input.entryFile,offset:0};
+    return originalSourcePosition(builder.segments, offset, input.entryFile);
   }};
+}
+
+function originalSourcePosition(segments: readonly Segment[], offset: number, fallbackFile: string) {
+  let low = 0, high = segments.length;
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    if (segments[mid]!.end <= offset) low = mid + 1;
+    else high = mid;
+  }
+  const segment = segments[low] ?? segments.at(-1);
+  return segment ? { fileName:segment.fileName, offset:segment.sourceStart + Math.max(0, offset - segment.start) }
+    : { fileName:fallbackFile, offset:0 };
 }
 
 function resolveSegment(segments: readonly Segment[], offset: number): string {
@@ -556,8 +586,10 @@ function ingestDocument(
   sourceFiles: Set<string>,
   proofBudget?: Builder["proofBudget"],
   preprocessing?: PreparedDtsSources,
+  sourceDiagnostics?: PreviewSourceDiagnostics,
 ): void {
   const builder: Builder = { text: "", unitBytes: 0, segments: [], sourceFiles, proofBudget };
+  const reportSource = (issue: DtsResolutionDiagnostic) => sourceDiagnostics ? sourceDiagnostics.add(issue) : diagnostics.push(issue);
 
   let topLevel: DtsNodeCst[];
   try {
@@ -565,17 +597,23 @@ function ingestDocument(
       topLevel = preprocessing.documents.get(fileName)!.document.topLevel;
       for (const source of preprocessing.sourceFiles) sourceFiles.add(source);
     } else {
-      expandFile(fileName, [], input.files, input.includeSearchPaths, diagnostics, builder, input.requireExactOrigins, undefined, mountsForEntry(input.platformPackageMounts, fileName !== input.entryFile), input.onInclude);
-      topLevel = parseDts(builder.text).topLevel;
+      const reportSyntax = sourceDiagnostics && ((source: string, offset: number, message: string) =>
+        sourceDiagnostics.add({ code:"source-syntax", severity:"error", fileName:source, offset, message:message.replace(/ at offset \d+$/u, "") }));
+      expandFile(fileName, [], input.files, input.includeSearchPaths, reportSource, builder, input.requireExactOrigins, reportSyntax, mountsForEntry(input.platformPackageMounts, fileName !== input.entryFile), input.onInclude);
+      topLevel = reportSyntax ? parseDtsForDiagnostics(builder.text, (offset, message) => {
+        const origin = originalSourcePosition(builder.segments, offset, fileName);
+        reportSyntax(origin.fileName, origin.offset, message);
+      }).topLevel : parseDts(builder.text).topLevel;
     }
+    // An unavailable include still permits checking the statements that parsed. A
+    // recovered syntax tree cannot establish nodes or support checks on later overlays.
+    if (sourceDiagnostics?.hasUnparsedSource) return;
   } catch (error) {
     if (error instanceof SourceProofLimit) throw error;
-    if(error instanceof DtsPathReferenceError)diagnostics.push({code:"target-unresolved",severity:"error",fileName:error.sourceName??fileName,offset:error.offset,message:error.message});
+    if(error instanceof DtsPathReferenceError)reportSource({code:"target-unresolved",severity:"error",fileName:error.sourceName??fileName,offset:error.offset,message:error.message});
     else if (input.platformPackageMounts && error instanceof DtsParseError) {
-      const segment = builder.segments.find(row => row.start <= error.offset && error.offset < row.end) ?? builder.segments.at(-1);
-      diagnostics.push({code:"source-syntax", severity:"error", fileName: segment?.fileName ?? fileName,
-        offset: segment ? segment.sourceStart + error.offset - segment.start : error.offset, message:error.diagnostic});
-    } else diagnostics.push({ code: "source-syntax", severity: "error", fileName,
+      reportSource({code:"source-syntax", severity:"error", ...originalSourcePosition(builder.segments, error.offset, fileName), message:error.diagnostic});
+    } else reportSource({ code: "source-syntax", severity: "error", fileName,
       message: error instanceof Error ? error.message : "设备树源码语法不受支持，请在原始源码中修正。" });
     return;
   }
@@ -639,6 +677,10 @@ function finalize(byLocator: Map<string, MutableNode>): Map<string, DtsEffective
   return out;
 }
 
+function invalidSourceSet(diagnostics: DtsResolutionDiagnostic[]): DtsConfigSetResult {
+  return { effective: { nodesByLocator: new Map() }, sourceFiles: [], diagnostics };
+}
+
 /**
  * Resolve a complete DTS config set: expand includes for the base and every overlay, then apply
  * overlays in `overlayOrder` on top of the expanded base, recording per-property provenance.
@@ -647,6 +689,7 @@ function finalize(byLocator: Map<string, MutableNode>): Map<string, DtsEffective
  */
 export function resolveDtsConfigSet(input: DtsConfigSetInput): DtsConfigSetResult {
   const diagnostics: DtsResolutionDiagnostic[] = [];
+  const sourceDiagnostics = input.collectSourceDiagnostics ? new PreviewSourceDiagnostics() : undefined;
   const byLocator = new Map<string, MutableNode>();
   const byLabel = new Map<string, MutableNode>();
   const sourceFiles = new Set<string>();
@@ -669,21 +712,24 @@ export function resolveDtsConfigSet(input: DtsConfigSetInput): DtsConfigSetResul
     if (input.preprocessing && !isDeepStrictEqual(input.preprocessing, preprocessing?.receipt)) {
       throw new DtsPreprocessingError("preprocess-stale", "冻结的预处理输入或工具身份已经变化，请重新预览。", input.entryFile);
     }
-    ingestDocument(input.entryFile, input, diagnostics, byLocator, byLabel, sourceFiles, proofBudget, preprocessing);
+    ingestDocument(input.entryFile, input, diagnostics, byLocator, byLabel, sourceFiles, proofBudget, preprocessing, sourceDiagnostics);
 
     for (const overlayFile of input.overlayOrder) {
       if (!input.files.has(overlayFile)) {
-        diagnostics.push({
+        const missing: DtsResolutionDiagnostic = {
           code: "include-missing",
           severity: "error",
           fileName: overlayFile,
           message: `Overlay file "${overlayFile}" was not found in the config set manifest`,
-        });
+        };
+        if (sourceDiagnostics) sourceDiagnostics.add(missing);
+        else diagnostics.push(missing);
         continue;
       }
-      ingestDocument(overlayFile, input, diagnostics, byLocator, byLabel, sourceFiles, proofBudget, preprocessing);
+      ingestDocument(overlayFile, input, diagnostics, byLocator, byLabel, sourceFiles, proofBudget, preprocessing, sourceDiagnostics);
     }
 
+    if (sourceDiagnostics?.hasUnparsedSource) return invalidSourceSet([...sourceDiagnostics.items, ...diagnostics]);
     for(const node of byLocator.values())for(const property of node.properties.values()) {
       if(node.deleted || property.deleted)continue;
       const tokens = lexDts(property.rawText);
@@ -699,28 +745,36 @@ export function resolveDtsConfigSet(input: DtsConfigSetInput): DtsConfigSetResul
           message:`Property reference "&${name}" is not defined in the uploaded file set` });
       }
     }
+    if (sourceDiagnostics?.items.length) return invalidSourceSet([...sourceDiagnostics.items, ...diagnostics]);
     return { effective: { nodesByLocator: finalize(byLocator) }, diagnostics, sourceFiles: [...sourceFiles], ...(preprocessing ? { preprocessing } : {}) };
   } catch (error) {
     if (error instanceof DtsPreprocessingError) return { effective: { nodesByLocator: new Map() }, sourceFiles: [], diagnostics: [{
       code: error.code, severity: "error", fileName: error.fileName, offset: error.offset, message: error.message,
     }] };
     if (!(error instanceof SourceProofLimit)) throw error;
-    return { effective: { nodesByLocator: new Map() }, sourceFiles: [], diagnostics: [{
+    return invalidSourceSet([...(sourceDiagnostics?.items ?? []), {
       code: "source-proof-limit",severity: "error",fileName: input.entryFile,message: error.message || "Exact source proof exceeds its bounded capacity.",
-    }] };
+    }]);
   }
 }
 
 /** The API source owner awaits native work; the existing pure resolver stays synchronous. */
 export async function resolveDtsConfigSetAsync(input: DtsConfigSetInput): Promise<DtsConfigSetResult> {
+  const sourceDiagnostics = input.collectSourceDiagnostics ? new PreviewSourceDiagnostics() : undefined;
   try {
     const supplied = input.onInclude && !input.preparedSources?.includeResolutions ? undefined : input.preparedSources;
-    const preparedSources = supplied ?? await prepareDtsSources(input) ?? undefined;
+    const preparedSources = supplied ?? await prepareDtsSources(input, sourceDiagnostics && (error => sourceDiagnostics.add({
+      code:error.code, severity:"error", fileName:error.fileName, ...(error.hasSourceOffset && {offset:error.offset}), message:error.message,
+    }))) ?? undefined;
+    if (sourceDiagnostics?.items.length) return invalidSourceSet(sourceDiagnostics.items);
     if (supplied && input.onInclude) for (const edge of supplied.includeResolutions!) input.onInclude(edge);
     return resolveDtsConfigSet({ ...input, preparedSources });
   } catch (error) {
+    if (sourceDiagnostics && error instanceof SourceProofLimit) return invalidSourceSet([...sourceDiagnostics.items, {
+      code:"source-proof-limit", severity:"error", fileName:input.entryFile, message:error.message,
+    }]);
     if (!(error instanceof DtsPreprocessingError)) throw error;
-    return { effective: { nodesByLocator: new Map() }, sourceFiles: [], diagnostics: [{ code: error.code, severity: "error",
-      fileName: error.fileName, offset: error.offset, message: error.message }] };
+    return invalidSourceSet([...(sourceDiagnostics?.items ?? []), { code: error.code, severity: "error",
+      fileName: error.fileName, ...((!sourceDiagnostics || error.hasSourceOffset) && {offset:error.offset}), message: error.message }]);
   }
 }
