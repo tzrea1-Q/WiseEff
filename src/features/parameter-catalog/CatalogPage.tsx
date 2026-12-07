@@ -1,6 +1,6 @@
 import { SelectControl } from "@/components/common/SelectControl";
 import { withOrganizationScope } from "@/infrastructure/http/organizationScope";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, CircleX } from "lucide-react";
 import { SearchField } from "@/components/common/SearchField";
 import { NavigatorWorkbench } from "@/components/layout/NavigatorWorkbench";
@@ -136,6 +136,7 @@ export type CatalogPageProps = {
    */
   /** Called on close with whether the editor completed a change. */
   onEditorClosed?: (changed: boolean) => void;
+  onDefinitionDeletionOpenChange?: (open: boolean) => void;
   onDefinitionDeleted?: (definitionId: string) => void;
   renderDefinitionEditor?: (
     definition: DefinitionItem,
@@ -290,6 +291,7 @@ export function CatalogPage({
   onOpenPendingWork,
   reviewCountOverride,
   onEditorClosed,
+  onDefinitionDeletionOpenChange,
   onDefinitionDeleted,
   renderDefinitionEditor,
   onDefinitionCommand,
@@ -666,6 +668,8 @@ export function CatalogPage({
       : item.lifecycle === "active" && ownerWritable(item));
   const definitionEditable = definition ? detailIsCurrent && canEditDefinition(definition) : false;
   const canDeleteDefinition = !libraryMode && definitionDeletionAllowed && Boolean(repository.previewDefinitionDeletion && repository.deleteDefinition);
+  const deletionOpen = Boolean(deletingDefinition && canDeleteDefinition);
+  useLayoutEffect(() => { onDefinitionDeletionOpenChange?.(deletionOpen); }, [deletionOpen, onDefinitionDeletionOpenChange]);
   const definitionActionLabel = definitionEditable ? "编辑" : "查看";
   const ownerStatusLabel = (item: DefinitionItem) => subjectsById.get(item.subject.id)?.membership.status === "retired"
     ? "主体已退役"

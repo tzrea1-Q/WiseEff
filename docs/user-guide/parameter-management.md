@@ -172,6 +172,8 @@ For the same flat GPIO array in the single-definition editor, choose **Array** a
 
 If the editor reports that the Catalog version has changed, select **Load latest revision** in the same editor. Your draft and reason stay available. Review any fields changed in the published revision. If the same field was edited on both sides, choose the value to use. Select **Confirm and continue editing**, check the resulting form, then select **Save content revision** to submit it.
 
+**Queued** means the publication manager has accepted the submission. You can close the editor and edit another definition while it runs. If two submissions use the same Catalog version, one may still need review after the other takes effect. In the same browser tab, the Catalog list shows which definition needs attention. Open it to recover the submitted fields and reason, even after reloading the tab. Select **Load latest revision**, review the changes, and save again when ready. **Discard this draft** clears the retained input after confirmation.
+
 ### Batch retire or restore definitions
 
 In API mode, Catalog governors can select definition rows or select every definition under the current subject. Select up to 128 definitions with the same lifecycle, then choose **Retire selected** or **Restore selected**. Mixed states must be separated into different batches. Review the current Organization's usage totals and each definition, optionally enter one shared reason, and preview the changes. Confirm the Candidate through the existing authorization and publication flow. After activation, choose **Done** to load the current release. The batch succeeds or fails together; existing identities, historical revisions and pinned project references remain.
