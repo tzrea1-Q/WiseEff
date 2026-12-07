@@ -479,11 +479,13 @@ async function prepare(input: PreviewInput & { readonly moduleDriverImport?: tru
   // The general publication API preserves its existing capability contract.
   // Only the module import opts into driver checkpoint compilation.
   const drivers = input.moduleDriverImport === true && standaloneDrivers;
-  const definitions = Boolean(input.markdownSource && onlyDefinitionEdits(input.changeSet));
+  const singleRevision = input.changeSet.length === 1 && first?.op === "revise-definition";
+  const definitions = singleRevision || Boolean(input.markdownSource && onlyDefinitionEdits(input.changeSet));
   const compactEligible = Boolean(spelling || drivers || definitions);
   // Only compact writers need the storage format before building. Other edits
   // can reject invalid changes before checking whether to save a preview snapshot.
-  const access = !planningSnapshot && (spelling || standaloneDrivers || input.markdownSource) ? await previewSnapshotAccess(input.db) : undefined;
+  const access = !planningSnapshot && (singleRevision || spelling || standaloneDrivers || input.markdownSource)
+    ? await previewSnapshotAccess(input.db) : undefined;
   let snapshotsAvailable = planningSnapshot ? true : access?.available;
   let snapshot = useSnapshot && compactEligible ? planningSnapshot : undefined;
   let spellingProof: CatalogInstallProof | undefined;

@@ -122,7 +122,7 @@ to `activated`. A subsequent `artifact-read` with multiple records followed by
 `compile` means the manager used full historical validation. A missing
 checkpoint or insufficient evidence for the spelling can require that fallback.
 
-Eligible spelling edits and Markdown definition imports store one complete target
+Single definition revisions from the editor, eligible spelling edits and Markdown definition imports store one complete target
 and its predecessor reference. The target includes carried-forward definitions,
 source files, and manifest indexes. Historical replay reconstructs the bundle
 from these stored releases.

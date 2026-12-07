@@ -165,6 +165,7 @@ describe("parameter catalog stable failures", () => {
       "artifact-missing",
       "artifact-unreadable",
       "artifact-scalar-too-large",
+      "artifact-too-large",
       "artifact-read-failed",
       "predecessor-incomplete",
       "activation-timeout",

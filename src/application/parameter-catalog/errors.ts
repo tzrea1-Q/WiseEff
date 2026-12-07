@@ -40,6 +40,7 @@ const FAILURE_CODE: Record<CatalogApiFailureReason, string> = {
   "artifact-missing": "CONFLICT",
   "artifact-unreadable": "CONFLICT",
   "artifact-scalar-too-large": "CONFLICT",
+  "artifact-too-large": "INTERNAL_ERROR",
   "artifact-read-failed": "INTERNAL_ERROR",
   "predecessor-incomplete": "CONFLICT",
   "activation-timeout": "CONFLICT",

@@ -247,6 +247,9 @@ const jobView = async (input: {
 };
 
 const mapPreviewError = (kind: string, detail?: string): CatalogPublicationFailure => {
+  if (kind === "persist-failed") {
+    return detail === "artifact-too-large" ? { kind: "reason", reason: detail } : { kind: "storage" };
+  }
   if (kind === "artifact-missing" || kind === "artifact-unreadable" || kind === "artifact-scalar-too-large" || kind === "artifact-read-failed") {
     return { kind: "reason", reason: kind };
   }
@@ -394,7 +397,7 @@ export function bindCatalogPublicationCommands(input: {
       if (!previewed.ok) {
         return { ok: false, error: mapPreviewError(previewed.error.kind,
           previewed.error.kind === "invalid-input" ? previewed.error.reason
-            : previewed.error.kind === "unsupported-catalog-capability" ? previewed.error.detail : undefined) };
+            : "detail" in previewed.error ? previewed.error.detail : undefined) };
       }
       if (plan?.changeSet) {
         const facts = previewed.value.impactFacts;

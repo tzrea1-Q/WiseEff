@@ -23,6 +23,7 @@ const REASON_HTTP_STATUS: Partial<Record<CatalogApiFailureReason, number>> = {
   "artifact-missing": 409,
   "artifact-unreadable": 409,
   "artifact-scalar-too-large": 409,
+  "artifact-too-large": 500,
   "artifact-read-failed": 500,
   "predecessor-incomplete": 409,
   "activation-receipt-mismatch": 409,
