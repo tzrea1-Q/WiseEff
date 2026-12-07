@@ -4,6 +4,29 @@ import JSZip from "jszip";
 import { test, catalogAppUrl } from "./helpers/catalogFixtureRuntime";
 import { catalogJson, catalogScreenshot, dismissXiaozeHint, signInCatalogActor } from "./helpers/catalogBrowser";
 
+test("imports 129 supported originals and lists ignored entries separately", async ({page,catalogAcceptanceRuntime},testInfo) => {
+  void catalogAcceptanceRuntime;
+  await page.setViewportSize({width:1440, height:900});
+  await signInCatalogActor(page, "org-admin", "/parameter-admin/sources");
+  await dismissXiaozeHint(page);
+  await page.getByRole("button",{name:"导入资源",exact:true}).click();
+  const zip = new JSZip();
+  for (let i = 0; i < 129; i++) zip.file(`platform-${i}.dtsi`, `/ { unit-${i} {}; };\n`);
+  zip.file("README.md","Package notes");
+  const failures: string[] = [];
+  page.on("pageerror", error => failures.push(error.message));
+  page.on("response", response => { if (response.status() >= 400) failures.push(`${response.status()} ${new URL(response.url()).pathname}`); });
+  await page.locator('input[type="file"]').first().setInputFiles({name:"nanchang.zip",mimeType:"application/zip",buffer:await zip.generateAsync({type:"nodebuffer"})});
+  await expect(page.getByText("源码文件 129 / 1024")).toBeVisible();
+  await expect(page.getByText("已忽略 1 个非源码文件")).toBeVisible();
+  await catalogScreenshot(page,testInfo,"shared-dtsi-source-capacity-1440");
+  await page.getByRole("button",{name:"保存草稿",exact:true}).click();
+  await expect(page.getByText("草稿已保存",{exact:true})).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("源码文件 129 / 1024")).toBeVisible();
+  expect(failures).toEqual([]);
+});
+
 test("inspects a ZIP before saving and preserves edited source until replacement is confirmed",async({page,catalogAcceptanceRuntime},testInfo)=>{
   void catalogAcceptanceRuntime;
   await page.setViewportSize({width:1440,height:900});

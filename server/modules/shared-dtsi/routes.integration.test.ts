@@ -1206,14 +1206,16 @@ describe("shared DTSI draft HTTP workflow (PostgreSQL API login)", () => {
   });
 
   it("serializes competing updates and refuses stale saves and discards without losing source", async () => {
-    const draft = (await call("", "POST", { name: "Concurrent source", sourceName: "battery.dtsi", content: source })).body.item;
+    const members = Array.from({length:1024}, (_, i) => ({sourceName:`part-${i}.dtsi`, content:source}));
+    const draft = (await call("", "POST", { name: "Concurrent source", members })).body.item;
     const updates = await Promise.all(["first", "second"].map(name => call(`/${draft.resourceId}/draft`, "PUT", {
-      name, sourceName: "battery.dtsi", content: `// ${name}\n${source}`, expectedRevision: 1
+      name, members:draft.members.map(member => ({...member, content:`// ${name}\n${source}`})), expectedRevision: 1
     })));
     expect(updates.map(result => result.status).sort()).toEqual([200, 409]);
     const current = (await call(`/${draft.resourceId}`)).body.item;
     expect(current.revision).toBe(2);
-    expect(current.members[0]!.content).toBe(`// ${current.name}\n${source}`);
+    expect(current.members).toHaveLength(1024);
+    expect(current.members.every(member => member.content === `// ${current.name}\n${source}`)).toBe(true);
     expect((await call(`/${draft.resourceId}/draft`, "DELETE", { expectedRevision: 1 })).status).toBe(409);
     expect((await call(`/${draft.resourceId}`)).body.item).toEqual(current);
     await call(`/${draft.resourceId}/draft`, "DELETE", { expectedRevision: 2 });

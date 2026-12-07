@@ -139,6 +139,44 @@ describe("platform baselines and product overlays through the project workbench"
     expect(owned.body.item).toMatchObject({configSource:configSource + "// first\n", pins});
   }, 120_000);
 
+  it("publishes and binds two 512-file packages with six private includes and reopens the 1032-member revision", async () => {
+    const members = (first: string) => Array.from({length:512}, (_, i) => ({
+      sourceName:`part-${i}.dtsi`, content:i === 0 ? first : "/ {};",
+    }));
+    const shared = await publish("Capacity common", members("/ { board: device {}; };"), "common");
+    const chip = await publish("Capacity nanchang", members("&board { platform-property; };"), "nanchang");
+    const baseline = await call<{item:Version}>(registry, "POST", {name:"Capacity baseline", pins:[shared, chip],
+      configSource:'/dts-v1/;\n/include/ "common/part-0.dtsi"\n/include/ "nanchang/part-0.dtsi"\n/ { compatible="test,capacity"; };'});
+    expect(baseline.status, baseline.bodyText).toBe(201);
+    const set = await createConfigSet(db, home, {projectId, name:"1032-source board"});
+    const names = Array.from({length:6}, (_, i) => `private-${i}.dtsi`);
+    for (const [i, name] of names.entries()) {
+      const file = await uploadProjectParameterFile(db, store, home, {projectId, fileName:name, bytes:Buffer.from(`&board { input-${i}; };`)});
+      await addConfigSetFile(db, home, {configSetId:set.id, fileId:file.file.id, role:"misc", sortOrder:i + 1});
+    }
+    const source = ['/dts-v1/;', '/plugin/;', ...names.map(name => `/include/ "${name}"`), '&board { board-id=<1>; };'].join("\n");
+    const overlay = await uploadProjectParameterFile(db, store, home, {projectId, fileName:"capacity-overlay.dts", bytes:Buffer.from(source)});
+    await addConfigSetFile(db, home, {configSetId:set.id, fileId:overlay.file.id, role:"overlay", sortOrder:0});
+    const base = `/api/v1/projects/${projectId}/config-sets/${set.id}/member-addition`;
+    const input = {fileId:overlay.file.id, role:"overlay", sortOrder:0, platformBaselineVersionId:baseline.body.item.id};
+    const preview = await call<{item:Preview & {members:unknown[]}}>(`${base}/preview`, "POST", input);
+    expect(preview.status, preview.bodyText).toBe(200);
+    expect(preview.body.item.members).toHaveLength(1032);
+    const applied = await call<{item:{configRevisionId:string}}>(`${base}/apply`, "POST", {
+      ...input, proofToken:preview.body.item.proofToken, reason:"Freeze all platform and board sources", clientMutationId:randomUUID(),
+    });
+    expect(applied.status, applied.bodyText).toBe(200);
+    const revision = applied.body.item.configRevisionId;
+    const history = await call<{item:TopologyTree}>(`/api/v2/projects/${projectId}/config-sets/${set.id}/revisions/${revision}/topology`);
+    expect(history.status, history.bodyText).toBe(200);
+    const tree: TopologyTree = history.body.item;
+    if (tree.view !== "effective") throw new Error("Expected the frozen effective board topology");
+    expect(tree.nodes.map(node => node.locator)).toContain("/device");
+    const manifest = await db.query("select source_name from dts_config_revision_members where config_revision_id=$1", [revision]);
+    expect(manifest.rows).toHaveLength(1032);
+    expect(manifest.rows).toEqual(expect.arrayContaining(names.map(source_name => ({source_name}))));
+  }, 180_000);
+
   it("rechecks permission after waiting to publish a platform version", async () => {
     const name = "Queued publication";
     let pending!: ReturnType<typeof call>;

@@ -462,13 +462,15 @@ describe("shared DTSI draft authoring", () => {
         expect.objectContaining({sourceName:"z.dtsi",content:"server changed local"})]));
     }
   });
-  it("prevents creating a 129th file and explains the limit",async()=>{
+  it("imports a full package alongside an ignored file and explains the source limit",async()=>{
     const user=userEvent.setup();setup();
     await user.click(await screen.findByRole("button",{name:"导入资源"}));await screen.findByRole("button",{name:"选择文件"});
-    const files=Array.from({length:128},(_,index)=>{const name=`file-${index}.dtsi`;const file=new File([name],name);Object.defineProperty(file,"arrayBuffer",{value:async()=>new TextEncoder().encode(name).buffer});return file;});
-    await user.upload(document.querySelector<HTMLInputElement>('input[type="file"]')!,files);
-    expect(await screen.findByRole("button",{name:"新建源码"})).toBeDisabled();
-    expect(screen.getByText("最多 128 个文件，请先移除文件。")).toBeVisible();
+    const files=Array.from({length:1024},(_,index)=>{const name=`file-${index}.dtsi`;const file=new File([name],name);Object.defineProperty(file,"arrayBuffer",{value:async()=>new TextEncoder().encode(name).buffer});return file;});
+    const directory = document.querySelector<HTMLInputElement>("input[webkitdirectory]")!;
+    fireEvent.change(directory,{target:{files:[...files, new File(["notes"], "README.txt")]}});
+    expect(await screen.findByText("已达到单包 1024 个源码文件的上限。请先移除文件。")).toBeVisible();
+    expect(screen.getByText("已忽略 1 个非源码文件")).toBeVisible();
+    expect(screen.getByText("新建源码").closest("button")).toBeDisabled();
   });
   it("creates an explicitly named source without replacing the current file",async()=>{
     const user=userEvent.setup();setup();

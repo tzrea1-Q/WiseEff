@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
+import { dtsByteSizeProblem, dtsFileCountProblem } from "../../../src/domain/dts/sourceCapacity";
 import type { Database } from "../../shared/database/client";
 import { ApiError } from "../../shared/http/errors";
 import { asAuditTx, writeTrustedAuditEventInTx } from "../audit/auditedWrite";
@@ -43,7 +44,9 @@ export async function readConfigSetPackage(input: ConfigSetImportBody["archive"]
   let files: Map<string, Buffer>;
   try {
     files = await readBoundedZipArchive(Buffer.from(input.contentBase64, "base64"), { ...analysisCaseArchiveLimits,
-      maxFiles: configSetPackageLimits.maxFiles + 1, maxFileBytes: configSetPackageLimits.maxManifestBytes,
+      // Leave room for the optional manifest and one excess original so both ZIP formats
+      // report the source limit at the boundary.
+      maxFiles: configSetPackageLimits.maxFiles + 2, maxFileBytes: configSetPackageLimits.maxManifestBytes,
       maxUnpackedBytes: configSetPackageLimits.maxTotalBytes + configSetPackageLimits.maxManifestBytes, maxCompressedBytes: configSetPackageLimits.maxArchiveBytes });
   } catch (error) {
     if (error instanceof AnalysisCaseArchiveError) invalid(error.message);
@@ -54,6 +57,12 @@ export async function readConfigSetPackage(input: ConfigSetImportBody["archive"]
     catch { return invalid(`${name}：源码必须采用 UTF-8 编码。`); }
   };
   const metadata = files.get(configSetPackageManifestName);
+  files.delete(configSetPackageManifestName);
+  if (files.size > configSetPackageLimits.maxFiles)
+    invalid(dtsFileCountProblem("完整配置包的源码", files.size, configSetPackageLimits.maxFiles));
+  const totalBytes = [...files.values()].reduce((sum, bytes) => sum + bytes.length, 0);
+  if (totalBytes > configSetPackageLimits.maxTotalBytes)
+    invalid(dtsByteSizeProblem("完整配置包的原始源码", totalBytes, configSetPackageLimits.maxTotalBytes));
   let json: unknown;
   if (metadata) {
     if (selection) invalid("导出包已经冻结入口和构建输入，请使用包内清单。");
@@ -71,7 +80,10 @@ export async function readConfigSetPackage(input: ConfigSetImportBody["archive"]
         role:sourceName===selection?.entryFile?"base":selection?.overlayOrder.includes(sourceName)?"overlay":"include",sortOrder,checksum:`sha256:${sourceRevisionDigest(bytes)}`}))}};
   }
   const parsed = configSetSourcePackageSchema.safeParse((json as { sourcePackage?: unknown })?.sourcePackage);
-  if (!parsed.success) invalid(metadata?"配置包缺少完整原始源码和构建清单，请从当前配置重新导出。":"源码路径、文件数量或构建输入不符合导入要求。");
+  if (!parsed.success) {
+    const count = parsed.error.issues.find(issue => issue.code === "too_big" && issue.path.length === 1 && issue.path[0] === "members");
+    invalid(count?.message ?? (metadata?"配置包缺少完整原始源码和构建清单，请从当前配置重新导出。":"源码路径、文件数量或构建输入不符合导入要求。"));
+  }
   const manifest = parsed.data!;
   if (manifest.schemaVersion === "wiseeff-config-set/v2") {
     const productOverlay = manifest.overlayOrder[0];
@@ -80,16 +92,16 @@ export async function readConfigSetPackage(input: ConfigSetImportBody["archive"]
       `请将产品 overlay「${productOverlay}」及其引用的项目私有源码按原路径上传到目标配置，再从工作台选择该 overlay，绑定平台基线版本 ${manifest.platformVersionId}。`,
       { reason: "platform-package-rebind", platformVersionId: manifest.platformVersionId, overlayFile: productOverlay });
   }
-  files.delete(configSetPackageManifestName);
-  if (files.size !== manifest.members.length || [...files.values()].reduce((sum, bytes) => sum + bytes.length, 0) > configSetPackageLimits.maxTotalBytes)
-    invalid("配置包文件数、总大小或清单与原始文件不一致。");
+  if (files.size !== manifest.members.length)
+    invalid(`配置包包含 ${files.size} 个原始文件，清单声明了 ${manifest.members.length} 个。`);
   const contents = new Map<string, string>(), paths = new Set<string>();
   for (const member of manifest.members) {
     const key = member.sourceName.normalize("NFC");
     if (paths.has(key)) invalid(`${member.sourceName}：清单包含重复路径。`);
     paths.add(key);
     const bytes = files.get(member.sourceName);
-    if (bytes && bytes.length>configSetPackageLimits.maxFileBytes) invalid(`${member.sourceName}：单个原始文件超过 2 MiB 上限。`);
+    if (bytes && bytes.length>configSetPackageLimits.maxFileBytes)
+      invalid(dtsByteSizeProblem(member.sourceName, bytes.length, configSetPackageLimits.maxFileBytes));
     if (!bytes || member.checksum !== `sha256:${sourceRevisionDigest(bytes)}`) invalid(`${member.sourceName}：原始源码缺失或校验失败。`);
     if (member.sourceName === configSetPackageManifestName || !/\.(?:dts|dtsi|dtso|h|hpp|json)$/u.test(member.sourceName)
       || member.format !== (member.sourceName.endsWith(".json") ? "json" : "dts")) invalid(`${member.sourceName}：文件格式与清单不一致。`);
