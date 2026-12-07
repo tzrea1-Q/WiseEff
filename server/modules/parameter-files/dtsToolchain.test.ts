@@ -610,10 +610,32 @@ describe("createDtsToolchainRunner", () => {
     const wrongCharger = await runner.validate(config("", base, "[01 02]"));
     expect(wrongCharger).toMatchObject({ok: false, failureCode: "schema-failed"});
     expect(wrongCharger.diagnostics.some(issue => issue.message.includes("/charger@33:temp_para") && issue.message.includes("2 bytes"))).toBe(true);
-    const otherProperty = await runner.validate(config("volt_para = <5000 0>;"));
+    const otherProperty = await runner.validate(config(`volt_para = <5000 0>;
+      bad@1 { reg = /bits/ 16 <1>; };
+      bad@2 { reg = /bits/ 16 <2>; };`));
     expect(otherProperty).toMatchObject({ok: false, failureCode: "schema-failed"});
     expect(otherProperty.diagnostics.some(issue => issue.message.includes("/charger@33:volt_para"))).toBe(true);
+    for (const node of ["bad@1", "bad@2"]) {
+      expect(otherProperty.diagnostics).toContainEqual(expect.objectContaining({
+        severity: "error", stage: "dt-validate", message: expect.stringContaining(`/charger@33/${node}:reg: size (2)`),
+      }));
+    }
+    expect(otherProperty.diagnostics.some(issue => issue.message.includes("Traceback"))).toBe(false);
   }, 60_000);
+
+  it("validates an MT5788 temperature table when no other vendor decoder is present", async () => {
+    const runner = createDtsToolchainRunner();
+    const config = (temperature: string) => happyConfigSet({platformPackageMounts: [], files: new Map([
+      ["board.dts", {content: `/dts-v1/; / { #address-cells = <1>; #size-cells = <0>;
+        rx: mt5788@2B { compatible = "mt,mt5788"; reg = <0x2b>; }; };`}],
+      ["power.dtso", {content: `/dts-v1/; /plugin/; &rx { temp_para = ${temperature}; };`}],
+    ])});
+    const valid = await runner.validate(config("<0 100 5000 10  100 999 3000 0>"));
+    expect(valid.ok, JSON.stringify(valid.diagnostics)).toBe(true);
+    const invalid = await runner.validate(config("[13 88]"));
+    expect(invalid).toMatchObject({ok: false, failureCode: "schema-failed"});
+    expect(invalid.diagnostics.some(issue => issue.message.includes("/mt5788@2B:temp_para") && issue.message.includes("2 bytes"))).toBe(true);
+  });
 
   it("requires the configured validator to run the contextual decoder before accepting vendor DTBs", async () => {
     const runner = createDtsToolchainRunner({probeTools: async () => pinnedProbe(), tmpDirFactory: trackingTmpDirFactory,

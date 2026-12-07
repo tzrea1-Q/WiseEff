@@ -271,6 +271,11 @@ function buildVendorProperties(
     properties[child] = { type: "object" };
   }
 
+  // The published vendor seed predates the MT5788 temperature table. Describe
+  // the driver's optional wire format without changing historical catalog releases.
+  if (compatible === "mt,mt5788") {
+    properties.temp_para ??= { $ref: "/schemas/types.yaml#/definitions/uint32-array" };
+  }
   properties.compatible = { contains: { const: compatible } };
 
   required.delete("status");
