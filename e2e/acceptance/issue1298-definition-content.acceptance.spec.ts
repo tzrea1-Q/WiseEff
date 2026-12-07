@@ -4,6 +4,7 @@ import { test } from "./helpers/catalogFixtureRuntime";
 import { catalogJson, catalogScreenshot, openCatalogAt, CATALOG_EXPECTED_API_FAILURES } from "./helpers/catalogBrowser";
 import { useBrowserDiagnostics } from "./helpers/browserDiagnostics";
 import { acceptanceCast } from "./helpers/cast";
+import { growDefinitionRevisionHistory } from "./helpers/definitionRevisionHistory";
 import { retiredPowerSubjectSuccessorBundle } from "../../server/modules/catalog-kernel/runtime/catalogChain.fixture";
 import { adoptPreexistingCatalog } from "../../server/modules/catalog-publication/runtime/adoption";
 import { revisePublicationPolicy } from "../../server/modules/catalog-publication/authorization/policy";
@@ -21,7 +22,8 @@ test.use({ catalogRuntimeScope: import.meta.url });
 useBrowserDiagnostics(test, { expectedApiFailures: CATALOG_EXPECTED_API_FAILURES });
 
 test("#1298 administrator clears optional content and round-trips DTS examples after refresh", async ({ page, catalogAcceptanceRuntime }, testInfo) => {
-  test.setTimeout(180_000);
+  const verifyGiBHistory = process.env.WISEEFF_TEST_GIB_CATALOG === "1";
+  test.setTimeout(verifyGiBHistory ? 45 * 60_000 : 180_000);
   await page.setViewportSize({ width: 1440, height: 900 });
   const { runtime, fixture } = catalogAcceptanceRuntime;
   const db = createPostgresDatabase(runtime.databaseUrl);
@@ -132,6 +134,8 @@ test("#1298 administrator clears optional content and round-trips DTS examples a
     expect(stringDefinitions.status).toBe(200);
     const stringDefinition = catalogDefinitionListResponseSchema.parse(stringDefinitions.body).items.find((item) => item.propertyKey === "trx_plim")!;
     expect(stringDefinition).toBeDefined();
+    if (verifyGiBHistory) await growDefinitionRevisionHistory(db, page.request, fixture.chargerSubjectId, activate);
+    const stringParent = await collectPublicationPolicyInstanceSnapshot(db);
     await openCatalogAt(page, "org-admin", `?subjectId=${fixture.chargerSubjectId}&definitionId=${stringDefinition.id}`);
     const values = ["5017", "5500", "1200", "-1", "2", "-1", "-1", "-1",
       "12000", "12000", "2300", "-1", "6|9|10", "-1", "3", "-1",
@@ -143,14 +147,25 @@ test("#1298 administrator clears optional content and round-trips DTS examples a
     await catalogScreenshot(page, testInfo, "dts-string-list-example-input");
     const stringQueued = page.waitForResponse((response) => response.request().method() === "POST" && /\/publication-candidates\/[^/]+\/publish$/u.test(new URL(response.url()).pathname));
     await editor.getByRole("button", { name: "保存内容修订" }).click();
-    expect((await stringQueued).status()).toBe(201);
+    const stringResponse = await stringQueued;
+    expect(stringResponse.status()).toBe(201);
+    const stringJobId = (await stringResponse.json()).item.id as string;
     expect(await activate()).toBe("claimed");
     await expect(editor.getByRole("region", { name: "内容修订结果" })).toContainText("已生效", { timeout: 30_000 });
     await page.reload();
     await expect(editor.getByLabel("示例（DTS 或 JSON）")).toHaveValue(JSON.stringify([values]));
     const stringRead = await catalogJson(page.request, "GET", `/api/v2/catalog/definitions/${stringDefinition.id}`);
     expect(stringRead.status).toBe(200);
-    expect(catalogDefinitionResponseSchema.parse(stringRead.body).item.currentRevision.examples).toEqual([values]);
+    const stringRevision = catalogDefinitionResponseSchema.parse(stringRead.body).item.currentRevision;
+    expect(stringRevision).toMatchObject({ examples: [values], revisionNumber: stringDefinition.currentRevision.revisionNumber + 1 });
+    expect(stringRevision.id).not.toBe(stringDefinition.currentRevision.id);
+    const stringReceipt = await db.query<{ release_id: string; predecessor_release_id: string; storage_format: string }>(`
+      select r.release_id, r.predecessor_release_id, a.storage_format
+        from parameter_catalog.catalog_activation_receipts r join catalog_publication.release_artifacts a
+          on a.artifact_digest=r.release_digest
+       where r.publication_job_id=$1 and r.kind='online-publication'`, [stringJobId]);
+    expect(stringReceipt.rows).toEqual([{ release_id: stringRevision.publishedInCatalogReleaseId,
+      predecessor_release_id: stringParent.currentReleaseId, storage_format: "successor-v1" }]);
   } finally {
     await db.close();
   }

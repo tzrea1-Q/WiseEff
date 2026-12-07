@@ -10,7 +10,7 @@ import { CatalogArtifactId, CatalogReleaseDigest, CatalogReleaseId } from "../pa
 import { jsonCatalogReleaseSource } from "../catalog-kernel/interface";
 import { installPublishedRelease } from "../catalog-kernel/install/installer";
 import { encodeBundleBytes, refreshSuccessorSource } from "./builder/bundleCodec";
-import { firstAcmePredecessor, pageIntegerChange } from "./builder/predecessorHarness";
+import { firstAcmePredecessor, integerContent, pageIntegerChange } from "./builder/predecessorHarness";
 import { withPublicationCoordinator } from "./coordinator";
 import { persistArtifact } from "./persistence/store";
 import { previewPublicationCandidate } from "./preview";
@@ -48,7 +48,7 @@ it("bounds preview and activation reads for Markdown and consecutive shared rena
   expect(rows.find(row => row.stage === "repeat-upgrade-prewarm")).toMatchObject({ historyReadBytes: 0 });
 }, 120_000);
 
-it("bounds warm identity and Markdown definition preview IO as release history grows at fixed Catalog size", async () => {
+it("bounds warm identity, editor revision and Markdown definition preview IO as release history grows at fixed Catalog size", async () => {
   await withTempDatabase({ prefix: "previewgrowth", migrate: false }, async ({ db, connectionString }) => {
     await applyMigrations(db, migrationsDir, { before: "0368" });
     const token = randomBytes(8).toString("hex");
@@ -142,6 +142,17 @@ it("bounds warm identity and Markdown definition preview IO as release history g
           markdownSource: { fileName: "growth.md", sha256: `sha256:${"0".repeat(64)}`, parserVersion: "markdown-import/v2" },
         });
         expect(markdown.ok, JSON.stringify(markdown.ok ? null : markdown.error)).toBe(true);
+        const revision = await previewPublicationCandidate({
+          db: observe(api), predecessorDigest: target.digest, authorPrincipalId: "growth-admin", authorOrganizationId: "growth",
+          changeSet: [{ op: "revise-definition", class: "documentation", definitionId: "pdef_acme_power_iin_max",
+            content: integerContent("Input current limit", "Updated in the editor.") }],
+        });
+        if (!revision.ok) throw new Error(JSON.stringify(revision.error));
+        const artifact = await api.query<{ storage_format: string; source_kind: string; bytes: number }>(
+          `select storage_format, source_kind, octet_length(artifact_bytes) as bytes
+          from catalog_publication.release_artifacts where id=$1`, [revision.value.candidate.artifactId]);
+        expect(artifact.rows[0]).toMatchObject({ storage_format: "successor-v1", source_kind: "typed-changeset" });
+        expect(artifact.rows[0]!.bytes).toBeLessThan(bytes.byteLength);
         console.info({ depth, cold, p50: samples[4], p95: samples[9], historyReads, maxArtifactBytes: Math.max(...writes) });
         expect.soft(historyReads).toBe(0);
         artifactSizes.push(...writes);

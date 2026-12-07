@@ -132,6 +132,7 @@ export type CatalogPublicationFailure = {
     | "forbidden"
     | "unauthenticated"
     | "validation"
+    | "storage"
     | "reason";
   readonly reason?: string;
   readonly field?: string;

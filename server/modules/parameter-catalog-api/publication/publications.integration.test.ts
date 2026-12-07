@@ -22,6 +22,7 @@ import { getArtifactByDigest, getValidatedPreviewSnapshot } from "../../catalog-
 import { preparePredecessorArtifact, preparedPredecessorBundle, readPreparedPredecessor } from "../../catalog-publication/builder/preparedPredecessor";
 import { previewPublicationCandidate } from "../../catalog-publication/preview";
 import * as bundleCodec from "../../catalog-publication/builder/bundleCodec";
+import * as artifactTransport from "../../catalog-publication/persistence/artifactByteTransport";
 import { encodeBundleBytes, parseBundleBytes, targetReleaseOf } from "../../catalog-publication/builder/bundleCodec";
 import { createCatalogReadHttpServer } from "../read/http";
 import { kernelOnlyTimelineComposer, unregisteredProjection, zeroUsageProjection } from "../read/ports";
@@ -195,6 +196,28 @@ describe("CP-07 publication HTTP against real PostgreSQL", () => {
     await client?.end().catch(() => undefined);
     await db?.close().catch(() => undefined);
     await database?.drop();
+  });
+
+  it("reports an oversized generated artifact as a non-retryable storage failure and rolls back the candidate", async () => {
+    const countStored = () => asCoordinator(client, () => client.query(
+      `select (select count(*) from catalog_publication.release_artifacts) as artifacts,
+              (select count(*) from catalog_publication.candidates) as candidates`,
+    ));
+    const before = await countStored();
+    const guard = vi.spyOn(artifactTransport, "canBindArtifact").mockReturnValue(false);
+    try {
+      const response = await request("POST", "/api/v2/catalog/publication-candidates", {
+        headers: { [CATALOG_RELEASE_HEADER]: pinId },
+        body: { changeSet: changeSetFor("oversized_artifact") },
+      });
+      expect(guard).toHaveBeenCalled();
+      expect(response).toMatchObject({ status: 500, body: { error: {
+        code: "INTERNAL_ERROR", details: { reason: "artifact-too-large", retryable: false },
+      } } });
+      expect((await countStored()).rows).toEqual(before.rows);
+    } finally {
+      guard.mockRestore();
+    }
   });
 
   it("plans Markdown on the server, preserves evidence, and refuses invalid or unauthorized requests", async () => {

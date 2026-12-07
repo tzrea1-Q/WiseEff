@@ -666,6 +666,22 @@ describe("DefinitionEditorBody", () => {
     expect(onOpenEntry).toHaveBeenCalledWith("kb-903");
   });
 
+  it.each([
+    ["artifact-too-large", "INTERNAL_ERROR", "生成的目录发布包超过存储写入上限，候选未保存。请管理员检查发布包大小。 当前输入已保留。"],
+    ["candidate-stale", "CONFLICT", "预览候选已失效，请重新预览。输入已保留。"],
+  ])("keeps the edit and shows one retained-input notice for %s", async (reason, code, message) => {
+    const { catalog } = renderDialog();
+    vi.spyOn(catalog, "createPublicationCandidate").mockRejectedValue(new WiseEffApiError(code, "Preview failed", { reason }, "preview"));
+    const publish = vi.spyOn(catalog, "publishPublicationCandidate");
+    fireEvent.change(screen.getByLabelText("显示名"), { target: { value: "修订后的显示名" } });
+    fireEvent.change(screen.getByLabelText("修改原因"), { target: { value: "修正显示名" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存内容修订" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(message);
+    expect(screen.getByLabelText("显示名")).toHaveValue("修订后的显示名");
+    expect(screen.getByLabelText("修改原因")).toHaveValue("修正显示名");
+    expect(publish).not.toHaveBeenCalled();
+  });
+
   it("reports dirty and pending state and follows content publication to completion", async () => {
     const user = userEvent.setup();
     const ports = createMockCatalogPorts({ scenario: "ready", publicationOutcome: "queued" });

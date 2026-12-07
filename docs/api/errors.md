@@ -56,6 +56,8 @@ Catalog and bounded-legacy clients must branch on `error.details.reason`, never 
 
 A publication job can report `item.failure.reason = activation-timeout` with HTTP 200. While its status is `failed-retryable`, the manager can claim it again. Clients continue polling the same job ID without resubmitting the candidate. A `failed-terminal` job has finished automatic processing. Show its `attemptCount` and preserve the draft for a new preview after the activation issue is resolved.
 
+If the generated catalog artifact exceeds the storage write limit, candidate creation returns HTTP 500 (`INTERNAL_ERROR`, `details.reason = artifact-too-large`, `retryable = false`). The transaction rolls back. The editor preserves the draft while the administrator investigates the artifact size.
+
 ## Duplicate Definition Previews
 
 Publication candidate creation returns HTTP 409 (`CONFLICT`, `details.reason = definition-already-exists`, `retryable = false`) when the same Subject and property key already exist in the predecessor or occur more than once in the ChangeSet. Keep the draft input and edit the existing definition, or correct the property key before previewing again. This is a definition conflict, not an unsupported schema capability; no candidate or artifact is persisted for the rejected preview.

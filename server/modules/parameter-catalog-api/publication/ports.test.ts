@@ -157,7 +157,7 @@ describe("publication preview retired owner boundary", () => {
       vi.spyOn(currentPointer, "readCurrentCatalogPointer").mockResolvedValue({
         kind: "installed", current: vendor.compiled.release, predecessorReleaseId: null, subjectOwnerEpoch: "0",
       });
-      const db = { query: vi.fn(), transaction: vi.fn() } as unknown as Database;
+      const db = { query: vi.fn().mockResolvedValue({ rows: [{ available: false }] }), transaction: vi.fn() } as unknown as Database;
       const commands = bindCatalogPublicationCommands({ db, pool: {} as Parameters<typeof currentPointer.readCurrentCatalogPointer>[0] });
       const content = integerContent("Input current limit", "Retired subject remains read-only.");
       const change = op === "create-definition"
@@ -175,7 +175,11 @@ describe("publication preview retired owner boundary", () => {
         status: 409,
         body: { error: { details: { reason: "subject-retired", retryable: false } } },
       });
-      expect(db.query).not.toHaveBeenCalled();
+      if (op === "revise-definition") {
+        expect(db.query).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("pg_catalog.pg_attribute"), expect.any(Array));
+      } else {
+        expect(db.query).not.toHaveBeenCalled();
+      }
       expect(db.transaction).not.toHaveBeenCalled();
     },
   );

@@ -131,6 +131,8 @@ export function catalogErrorCopy(reason: CatalogApiFailureReason | "unknown"): s
       return "目录发布包无法解析或校验。请管理员检查发布包及其前序版本，修复后重新预览并发布。";
     case "artifact-scalar-too-large":
       return "目录发布包中有单个字段超出运行时长度上限。请管理员检查该字段后重新预览。";
+    case "artifact-too-large":
+      return "生成的目录发布包超过存储写入上限，候选未保存。请管理员检查发布包大小。";
     case "artifact-read-failed":
       return "读取目录发布包时发生存储错误。请管理员检查数据库连接、读取权限和发布管理器日志。";
     case "predecessor-incomplete":

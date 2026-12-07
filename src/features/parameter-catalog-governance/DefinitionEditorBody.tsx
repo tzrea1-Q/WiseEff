@@ -1312,7 +1312,8 @@ function failureText(error: unknown): string {
     if (error.details.reason === "publication-self-approval-forbidden") return catalogErrorCopy(error.details.reason);
   }
   const state = catalogStateFromFailure(error);
-  return `${catalogStateMessage(state) ?? "操作未完成，请稍后重试。"} 当前输入已保留。`;
+  const message = catalogStateMessage(state) ?? "操作未完成，请稍后重试。";
+  return message.endsWith("输入已保留。") ? message : `${message} 当前输入已保留。`;
 }
 
 function isMergeSourcePending(reason: string | null): boolean {
