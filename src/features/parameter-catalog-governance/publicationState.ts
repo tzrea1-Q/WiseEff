@@ -516,6 +516,7 @@ export function buildPublicationChangeSet(
         op: "revise-definition",
         definitionId: draft.definitionId,
         class: draft.reviseClass,
+        ...(draft.reason.trim() ? { reason: draft.reason.trim() } : {}),
         content: definitionRevisionContentOf(draft, revisionSchema)
       }
     ];

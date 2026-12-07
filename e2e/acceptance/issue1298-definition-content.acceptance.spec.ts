@@ -19,7 +19,9 @@ import { runPublicationManagerOnce } from "../../server/modules/catalog-publicat
 import { catalogDefinitionListResponseSchema, catalogDefinitionResponseSchema } from "../../server/modules/contracts/dtoSchemas/parameterCatalog";
 
 test.use({ catalogRuntimeScope: import.meta.url });
-useBrowserDiagnostics(test, { expectedApiFailures: CATALOG_EXPECTED_API_FAILURES });
+const candidatePath = "/api/v2/catalog/publication-candidates";
+useBrowserDiagnostics(test, { expectedApiFailures: [...CATALOG_EXPECTED_API_FAILURES,
+  { method: "POST", path: candidatePath, status: 409, exact: true }] });
 
 test("#1298 administrator clears optional content and round-trips DTS examples after refresh", async ({ page, catalogAcceptanceRuntime }, testInfo) => {
   const verifyGiBHistory = process.env.WISEEFF_TEST_GIB_CATALOG === "1";
@@ -99,8 +101,73 @@ test("#1298 administrator clears optional content and round-trips DTS examples a
     await page.keyboard.press("Backspace");
     await expect(editor.getByText(/本次将移除：单位、示例/)).toBeVisible();
     await catalogScreenshot(page, testInfo, "issue1298-optional-content-removal-preview");
+    const draftDisplayName = "实验室充电电流限制";
+    const latestDocumentation = "另一位编辑者已补充电流限制的测量条件";
+    const reviewedRelease = await test.step("Recover the draft against a concurrently published revision in the open editor", async () => {
+      await editor.getByLabel("显示名").fill(draftDisplayName);
+      const previousRelease = definition!.currentRevision.publishedInCatalogReleaseId;
+      const headers = { "X-WiseEff-Catalog-Release": previousRelease };
+      const remote = await catalogJson(page.request, "POST", candidatePath, { headers, data: { changeSet: [{
+        op: "revise-definition", definitionId, class: "documentation",
+        content: { displayName: "台架充电电流限制", documentation: latestDocumentation,
+          valueSchema: definition!.currentRevision.valueShape.schema },
+      }] } });
+      expect(remote.status, JSON.stringify(remote.body)).toBe(201);
+      const remoteId = (remote.body as { item: { id: string } }).item.id;
+      const remoteJob = await catalogJson(page.request, "POST", `${candidatePath}/${remoteId}/publish`,
+        { headers, data: { idempotencyKey: remoteId } });
+      expect(remoteJob.status).toBe(201);
+      expect(await activate()).toBe("claimed");
+      const latestRelease = (await collectPublicationPolicyInstanceSnapshot(db)).currentReleaseId;
+      expect(latestRelease).not.toBe(previousRelease);
+
+      const writes: string[] = [];
+      page.on("request", request => {
+        const path = new URL(request.url()).pathname;
+        if (request.method() === "POST" && path.startsWith(candidatePath)) writes.push(path);
+      });
+      const refused = page.waitForResponse(response =>
+        response.request().method() === "POST" && new URL(response.url()).pathname === candidatePath);
+      const save = editor.getByRole("button", { name: "保存内容修订" });
+      await save.click();
+      const response = await refused;
+      expect(response.status()).toBe(409);
+      expect(await response.json()).toMatchObject({ error: { details: { reason: "release-drift",
+        expectedCatalogReleaseId: previousRelease, currentCatalogReleaseId: latestRelease } } });
+      await expect(editor.getByText(/目录版本已变化/u).first()).toBeVisible();
+      await expect(save).toBeDisabled();
+      await editor.getByRole("button", { name: "加载最新修订" }).press("Enter");
+      const review = editor.getByRole("region", { name: "核对最新修订" });
+      const confirm = review.getByRole("button", { name: "确认并继续编辑" });
+      await expect(confirm).toBeDisabled();
+      const conflictingName = review.getByRole("group", { name: "显示名" });
+      await expect(conflictingName).toContainText(draftDisplayName);
+      await expect(conflictingName).toContainText("台架充电电流限制");
+      await conflictingName.getByRole("radio", { name: "使用我的输入" }).check();
+      await expect(confirm).toBeEnabled();
+      await confirm.scrollIntoViewIfNeeded();
+      await catalogScreenshot(page, testInfo, "definition-release-drift-review");
+      await confirm.press("Enter");
+      await expect(page).toHaveURL(url => url.searchParams.get("catalogReleaseId") === latestRelease &&
+        url.searchParams.get("definitionId") === definitionId);
+      await expect(editor.getByLabel("显示名")).toHaveValue(draftDisplayName);
+      await expect(editor.getByLabel("说明", { exact: true })).toHaveValue(latestDocumentation);
+      await expect(editor.getByLabel("单位")).toHaveValue("");
+      await expect(examples).toHaveValue("");
+      await expect(editor.getByLabel("修改原因")).toHaveValue("清除错误的单位与示例");
+      await expect(save).toBeEnabled();
+      expect(writes).toEqual([candidatePath]);
+      return latestRelease;
+    });
+    const revised = page.waitForRequest(request => request.method() === "POST" && new URL(request.url()).pathname === candidatePath);
     const queued = page.waitForResponse((response) => response.request().method() === "POST" && /\/publication-candidates\/[^/]+\/publish$/u.test(new URL(response.url()).pathname));
     await editor.getByRole("button", { name: "保存内容修订" }).click();
+    const request = await revised;
+    expect(request.headers()["x-wiseeff-catalog-release"]).toBe(reviewedRelease);
+    expect(request.postDataJSON()).toMatchObject({ changeSet: [{
+      op: "revise-definition", definitionId, reason: "清除错误的单位与示例",
+      content: { displayName: draftDisplayName, documentation: latestDocumentation, unit: null, examples: null },
+    }] });
     expect((await queued).status()).toBe(201);
     expect(await activate()).toBe("claimed");
     await expect(editor.getByRole("region", { name: "内容修订结果" })).toContainText("已生效", { timeout: 30_000 });
@@ -110,7 +177,8 @@ test("#1298 administrator clears optional content and round-trips DTS examples a
     const read = await catalogJson(page.request, "GET", `/api/v2/catalog/definitions/${definitionId}`);
     expect(read.status).toBe(200);
     const current = catalogDefinitionResponseSchema.parse(read.body).item;
-    expect(current.currentRevision).toMatchObject({ revisionNumber: 2, unit: null, examples: [], documentation: "原有说明" });
+    expect(current.currentRevision).toMatchObject({ revisionNumber: 3, displayName: draftDisplayName,
+      unit: null, examples: [], documentation: latestDocumentation });
     const history = await catalogJson(page.request, "GET", `/api/v2/catalog/definitions/${definitionId}/revisions/${definition!.currentRevision.id}`);
     expect(history.status).toBe(200);
     expect(history.body).toMatchObject({ item: { revisionNumber: 1, unit: { symbol: "mA" }, examples: [100, 200] } });

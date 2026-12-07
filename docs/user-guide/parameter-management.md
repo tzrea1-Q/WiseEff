@@ -170,6 +170,8 @@ In definition management, read the value type, unit and limits before editing. R
 
 For the same flat GPIO array in the single-definition editor, choose **Array** as the value shape and **Mixed** as the array element type. Fill in the element type description and set both outer item counts to `3`. Enter a reason, select **Save content revision**, and follow the publication review shown in the editor.
 
+If the editor reports that the Catalog version has changed, select **Load latest revision** in the same editor. Your draft and reason stay available. Review any fields changed in the published revision. If the same field was edited on both sides, choose the value to use. Select **Confirm and continue editing**, check the resulting form, then select **Save content revision** to submit it.
+
 ### Batch retire or restore definitions
 
 In API mode, Catalog governors can select definition rows or select every definition under the current subject. Select up to 128 definitions with the same lifecycle, then choose **Retire selected** or **Restore selected**. Mixed states must be separated into different batches. Review the current Organization's usage totals and each definition, optionally enter one shared reason, and preview the changes. Confirm the Candidate through the existing authorization and publication flow. After activation, choose **Done** to load the current release. The batch succeeds or fails together; existing identities, historical revisions and pinned project references remain.

@@ -1,6 +1,6 @@
 import { SelectControl } from "@/components/common/SelectControl";
 import { DefinitionDocumentation } from "@/components/parameters/DefinitionDocumentation";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { CatalogActorKind } from "@/application/parameter-catalog/authority";
 import { catalogStateFromFailure, type CatalogDomainState } from "@/application/parameter-catalog/states";
@@ -49,7 +49,8 @@ import {
 } from "./publicationState";
 import { createGovernanceIdempotencyKey } from "./governanceState";
 import { DtsExamplesEditor } from "./DtsExamplesEditor";
-import { DefinitionValueSchemaFields, definitionSchemaDraftOf, definitionSchemaOf } from "./DefinitionValueSchemaFields";
+import { DefinitionValueSchemaFields, definitionSchemaOf } from "./DefinitionValueSchemaFields";
+import { contentDraftOf, DefinitionRevisionReview, type ContentDraft } from "./DefinitionRevisionReview";
 
 export type DefinitionEditorBodyProps = {
   actor: CatalogActorKind;
@@ -71,6 +72,8 @@ export type DefinitionEditorBodyProps = {
   createIdempotencyKey?: () => string;
   onCompleted?: () => void;
   onRefreshEvidence?: () => void | Promise<void>;
+  /** Select the verified current release while keeping the same definition dialog open. */
+  onSelectRelease?: (releaseId: string) => void;
   /** Read-only history the page loaded for this definition. */
   history: ReactNode;
   /** Ask the page to load revisions and the timeline for this definition. */
@@ -84,25 +87,6 @@ export type DefinitionEditorBodyProps = {
   reviewHighRiskAllowed?: boolean;
 };
 
-
-/** Editor state for the definition's content, derived from its current revision. */
-type ContentDraft = Pick<
-  PublicationDraft,
-  "displayName" | "documentation" | "description" | "unit" | "examples" | "dtsExamples"
-> & { schema: ReturnType<typeof definitionSchemaDraftOf> };
-
-const contentDraftOf = (definition: CatalogDefinitionResponse["item"]): ContentDraft => {
-  const revision = definition.currentRevision;
-  return {
-    displayName: revision.displayName,
-    documentation: revision.documentation ?? "",
-    description: "",
-    unit: revision.unit?.symbol ?? "",
-    examples: revision.examples?.length ? JSON.stringify(revision.examples) : "",
-    ...(revision.dtsExamples !== undefined ? { dtsExamples: revision.dtsExamples } : {}),
-    schema: definitionSchemaDraftOf(revision.valueShape.schema as PublicationValueSchema)
-  };
-};
 
 const fingerprintContent = (draft: ContentDraft): string =>
   [draft.displayName, draft.documentation, draft.unit, JSON.stringify(draft.schema), draft.examples,
@@ -164,6 +148,7 @@ export function DefinitionEditorBody({
   createIdempotencyKey,
   onCompleted,
   onRefreshEvidence,
+  onSelectRelease,
   history,
   onHistoryOpenChange,
   onClose,
@@ -177,7 +162,14 @@ export function DefinitionEditorBody({
   const [subjectId, setSubjectId] = useState(definition.subject.id);
   const [propertyKey, setPropertyKey] = useState(definition.propertyKey);
   const [content, setContent] = useState(() => contentDraftOf(definition));
-  const [editingRevisionId, setEditingRevisionId] = useState(definition.currentRevision.id);
+  const [editingDefinition, setEditingDefinition] = useState(definition);
+  const [recovery, setRecovery] = useState<{ target: string | null } | null>(null);
+  const recoveryRead = useRef(0);
+  const [loadingLatest, setLoadingLatest] = useState(false);
+  useEffect(() => {
+    setLoadingLatest(false);
+    return () => { recoveryRead.current += 1; };
+  }, [catalog, definition.id, organizationId]);
   const [reason, setReason] = useState("");
   const [selectedProjects, setSelectedProjects] = useState<string[]>([]);
   const [preview, setPreview] = useState<CatalogReplacementPreview | null>(null);
@@ -187,7 +179,8 @@ export function DefinitionEditorBody({
   const [replacement, setReplacement] = useState<CatalogReplacement | null>(null);
   const [replacementRecords, setReplacementRecords] = useState<CatalogReplacement[] | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const [pending, setPending] = useState(false);
+  const [commandPending, setPending] = useState(false);
+  const pending = commandPending || loadingLatest;
   const [error, setError] = useState("");
   const [existingDefinition, setExistingDefinition] = useState<{ definitionId: string; subjectId: string } | null>(null);
   const [mergeChoices, setMergeChoices] = useState<Record<string, "source" | "target">>({});
@@ -220,7 +213,8 @@ export function DefinitionEditorBody({
     setSubjectId(definition.subject.id);
     setPropertyKey(definition.propertyKey);
     setContent(contentDraftOf(definition));
-    setEditingRevisionId(definition.currentRevision.id);
+    setEditingDefinition(definition);
+    setRecovery(null);
     setReason("");
     setSelectedProjects([]);
     setPreview(null);
@@ -285,8 +279,10 @@ export function DefinitionEditorBody({
   const canReviewRevision = editable && targetSubjectAllowed && reviewHighRiskAllowed && canExecutePublicationAction(
     actor, "review-high-risk-publication", publicationState, sessionPermissions
   );
-  const staleContent = editingRevisionId !== definition.currentRevision.id;
-  const canSaveContentRevision = !staleContent && (deprecationChanged ? editable && targetSubjectAllowed : canPublish || canReviewRevision);
+  const staleContent = editingDefinition.currentRevision.id !== definition.currentRevision.id;
+  const needsReview = recovery !== null || staleContent;
+  const reviewReady = Boolean(recovery?.target && recovery.target === catalogReleaseId);
+  const canSaveContentRevision = !needsReview && (deprecationChanged ? editable && targetSubjectAllowed : canPublish || canReviewRevision);
   const unresolvedMerge = preview?.projects.some(project => project.mergeConflict && !project.mergeConflict.choice) ||
     preview?.projects.some(project => project.mergeConflict &&
       (mergeChoices[project.projectId] ?? project.mergeConflict.choice) !== project.mergeConflict.choice);
@@ -321,6 +317,41 @@ export function DefinitionEditorBody({
     window.addEventListener("beforeunload", preventUnload);
     return () => window.removeEventListener("beforeunload", preventUnload);
   }, [dirty, pending]);
+
+  const showEditFailure = (caught: unknown) => {
+    if (caught instanceof WiseEffApiError && caught.details.reason === "release-drift") {
+      setRecovery({ target: null });
+      setRevisionCandidate(null);
+      setPreview(null);
+      setExistingDefinition(null);
+      setMergeChoices({});
+      setReviewId("");
+      setReviewing(false);
+      setIdempotencyKey(null);
+      setPreviewIdempotencyKey(null);
+      setPhase("compose");
+      setError("");
+    } else setError(failureText(caught));
+  };
+
+  const loadLatestRevision = async () => {
+    if (pending || !onSelectRelease) return;
+    const attempt = ++recoveryRead.current;
+    setLoadingLatest(true);
+    setError("");
+    setRecovery({ target: null });
+    try {
+      const latest = (await catalog.getCatalog()).item;
+      if (attempt !== recoveryRead.current) return;
+      if (!latest) throw new Error("unpublished");
+      setRecovery({ target: latest.catalogReleaseId });
+      onSelectRelease(latest.catalogReleaseId);
+    } catch {
+      if (attempt === recoveryRead.current) setError("加载最新修订失败，当前输入已保留。请重试。");
+    } finally {
+      if (attempt === recoveryRead.current) setLoadingLatest(false);
+    }
+  };
 
   const refreshPublication = async () => {
     if (!publicationJob) return;
@@ -361,7 +392,7 @@ export function DefinitionEditorBody({
   }, [catalog, publicationJobId, publicationPending, onRefreshEvidence]);
 
   const runPreview = async (mergeIntoDefinitionId?: string) => {
-    if (!editable || !targetSubjectAllowed || staleContent || pending) return;
+    if (!editable || !targetSubjectAllowed || needsReview || pending) return;
     const draft = contentDraft(propertyKey);
     if (!validateExamples(draft)) return;
     if (selectedProjects.length === 0 && actor !== "platform-admin") {
@@ -402,7 +433,7 @@ export function DefinitionEditorBody({
         typeof caught.details.existingDefinitionId === "string" && typeof caught.details.subjectId === "string") {
         setExistingDefinition({ definitionId: caught.details.existingDefinitionId, subjectId: caught.details.subjectId });
       }
-      setError(failureText(caught));
+      showEditFailure(caught);
     } finally {
       setPending(false);
     }
@@ -442,11 +473,24 @@ export function DefinitionEditorBody({
   };
 
   /** Content-only edit: publish a revision, no project reference moves. */
+  const finishContentPublication = async (job: CatalogPublicationJobResponse["item"]) => {
+    setPublicationJob(job);
+    setPhase("content-saved");
+    onCompleted?.();
+    if (publicationSuccessKind(job)) {
+      try { await onRefreshEvidence?.(); } catch (caught) { setError(failureText(caught)); }
+    }
+  };
+
   const saveContentRevision = async () => {
     if (!canSaveContentRevision || pending) return;
     if (deprecationChanged ? (contentChanged || identityChanged || (deprecated && !successor)) : !validateExamples()) return;
     if (!reason.trim()) {
       setError("请填写修改原因，用于审计。");
+      return;
+    }
+    if (reason.trim().length > 512) {
+      setError("修改原因最多可填写 512 个字符。当前输入已保留。");
       return;
     }
     setPending(true);
@@ -469,12 +513,9 @@ export function DefinitionEditorBody({
         { idempotencyKey: key },
         { catalogReleaseId }
       );
-      if (publicationSuccessKind(published.item)) await onRefreshEvidence?.();
-      setPublicationJob(published.item);
-      setPhase("content-saved");
-      onCompleted?.();
+      await finishContentPublication(published.item);
     } catch (caught) {
-      setError(failureText(caught));
+      showEditFailure(caught);
     } finally {
       setPending(false);
     }
@@ -529,19 +570,16 @@ export function DefinitionEditorBody({
   };
 
   const publishReviewedRevision = async () => {
-    if (!canReviewRevision || !reviewing || !revisionCandidate || revisionCandidate.expectedBaseReleaseId !== catalogReleaseId) return;
+    if (needsReview || !canReviewRevision || !reviewing || !revisionCandidate || revisionCandidate.expectedBaseReleaseId !== catalogReleaseId) return;
     setPending(true);
     setError("");
     try {
       const key = idempotencyKey ?? (createIdempotencyKey ?? createGovernanceIdempotencyKey)();
       setIdempotencyKey(key);
       const result = await catalog.publishPublicationCandidate(revisionCandidate.id, { idempotencyKey: key }, { catalogReleaseId });
-      setPublicationJob(result.item);
-      setPhase("content-saved");
-      if (publicationSuccessKind(result.item)) await onRefreshEvidence?.();
-      onCompleted?.();
+      await finishContentPublication(result.item);
     } catch (caught) {
-      setError(failureText(caught));
+      showEditFailure(caught);
     } finally {
       setPending(false);
     }
@@ -659,7 +697,7 @@ export function DefinitionEditorBody({
 
         {editable ? (
           <div className="definition-editor__form">
-            <fieldset className="definition-editor__inputs" disabled={pending || phase !== "compose"}>
+            <fieldset className="definition-editor__inputs" disabled={pending || reviewReady || phase !== "compose"}>
             <div className="definition-editor__card">
               <div className="definition-editor__card-header">
                 <span className="definition-editor__card-title">核心属性定义</span>
@@ -888,7 +926,7 @@ export function DefinitionEditorBody({
                     data-status={identityChanged || staleContent ? "warning" : contentChanged ? "info" : "neutral"}
                   />
                   <p className="parameter-catalog__muted" data-definition-editor-hint="true">
-                    {staleContent ? "当前定义已有新修订，请关闭后重新打开编辑器。" : identityChanged
+                    {needsReview ? "请先核对最新修订，再保存当前输入。" : identityChanged
                       ? "保存会发布替代身份，并把选定项目的当前引用迁移过去；旧身份与历史保持不变。"
                       : contentChanged
                         ? `内容修订只发布新修订，不迁移项目引用。${removedOptionalContent.length ? `本次将移除：${removedOptionalContent.join("、")}。` : ""}`
@@ -914,7 +952,7 @@ export function DefinitionEditorBody({
                       disabled={
                         !allowed ||
                         !targetSubjectAllowed ||
-                         staleContent ||
+                        needsReview ||
                         pending ||
                          Boolean(schemaError) ||
                         (selectedProjects.length === 0 && actor !== "platform-admin") ||
@@ -1225,6 +1263,33 @@ export function DefinitionEditorBody({
             {error}
           </p>
         ) : null}
+        {phase === "compose" && needsReview ? <>
+          {reviewReady ? <DefinitionRevisionReview
+            key={JSON.stringify([catalogReleaseId, definition.currentRevision.id])}
+            original={editingDefinition} latest={definition} writable={editable} onReload={loadLatestRevision}
+            draft={{ ...content, subjectId, propertyKey, lifecycle: { deprecated, successor } }}
+            onConfirm={({ subjectId: nextSubject, propertyKey: nextKey, lifecycle, ...merged }) => {
+              setSubjectId(nextSubject);
+              setPropertyKey(nextKey);
+              setDeprecated(lifecycle.deprecated);
+              setSuccessor(lifecycle.successor);
+              setContent(merged);
+              setEditingDefinition(definition);
+              setRecovery(null);
+              setError("");
+              setRevisionCandidate(null);
+              setPreview(null);
+              setIdempotencyKey(null);
+              setPreviewIdempotencyKey(null);
+            }} /> : <div className="definition-editor__phase-panel">
+            <p role="alert">{recovery ? "目录版本已变化。当前输入和修改原因已保留。" : "当前定义已有新修订。当前输入和修改原因已保留。"}</p>
+            {recovery?.target && (domainState.kind === "error" || domainState.kind === "conflict") ?
+              <p>未能读取最新修订，请重新加载。</p> : null}
+            {onSelectRelease ? <button type="button" className="button subtle"
+              disabled={pending || Boolean(recovery?.target && domainState.kind === "loading")}
+              onClick={() => void loadLatestRevision()}>加载最新修订</button> : null}
+          </div>}
+        </> : null}
         {existingDefinition && phase === "compose" && identityChanged ? <div className="dialog-actions">
           <a target="_blank" rel="noreferrer" href={`?${new URLSearchParams({
             subjectId: existingDefinition.subjectId, definitionId: existingDefinition.definitionId })}`}>查看已有定义</a>
@@ -1239,12 +1304,12 @@ export function DefinitionEditorBody({
             onClick={() => { setReplacement(item); setPreview(null); setIdempotencyKey(null); setPhase("executed"); }}>
             {item.newIdentity.propertyKey} · {item.createdAt} · {item.reason}</button></p>)}
         </details> : null}
-        {canReviewRevision && phase === "compose" ? <details className="definition-editor__more">
+        {canReviewRevision && phase === "compose" && !needsReview ? <details className="definition-editor__more">
           <summary>复核定义发布候选</summary>
           <label>候选编号<input value={reviewId} disabled={pending} onChange={event => { setReviewId(event.target.value); setReviewing(false); }} /></label>
           <button type="button" className="button subtle" disabled={pending || !reviewId.trim()} onClick={() => void loadRevisionCandidate()}>读取候选</button>
         </details> : null}
-        {revisionCandidate && phase === "compose" ? <section aria-label="定义发布候选">
+        {revisionCandidate && phase === "compose" && !needsReview ? <section aria-label="定义发布候选">
           <p>{canReviewRevision && reviewing ? "核对共享定义的变更后确认发布。" : "请由具备高风险复核权限的人员核对候选并确认发布。"}</p>
           <dl className="parameter-catalog__dl">
             <dt>候选编号</dt><dd><code>{revisionCandidate.id}</code></dd>
@@ -1300,6 +1365,7 @@ function failureText(error: unknown): string {
   const dtsError = publicationFieldError(error);
   if (dtsError?.input === "dtsExamples") return `${dtsError.message}当前输入已保留。`;
   if (error instanceof WiseEffApiError) {
+    if (error.details.reason === "release-drift") return "目录版本已变化。当前输入已保留。";
     switch (error.details.field) {
       case "definition-successor-missing": return "后继定义不存在，或后继链缺少定义。";
       case "definition-successor-invalid": return "定义不能将自身设为后继。";
