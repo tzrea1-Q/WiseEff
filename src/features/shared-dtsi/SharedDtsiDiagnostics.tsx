@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { sharedDtsiPlatformIncludeKey, sharedDtsiPlatformIncludeSchema, type SharedDtsiPlatformInclude } from "@wiseeff/dto-schemas";
 import { Button } from "@/components/ui/button";
 
 const coordinate = z.number().int().positive().optional().catch(undefined);
@@ -8,6 +9,7 @@ const sourceDiagnostic = z.object({
   line: coordinate,
   column: coordinate,
   source: z.object({ resourceId: z.string().min(1), versionId: z.string().min(1), memberId: z.string().min(1) }).optional().catch(undefined),
+  platformInclude: sharedDtsiPlatformIncludeSchema.optional().catch(undefined),
 });
 export type SharedDtsiDiagnostic = z.infer<typeof sourceDiagnostic> & { memberPath?: boolean };
 
@@ -19,13 +21,17 @@ export function readSharedDtsiDiagnostics(value: unknown): SharedDtsiDiagnostic[
   });
 }
 
-export function SharedDtsiDiagnostics({ diagnostics, members, sourceHref, onLocate }: {
+export function SharedDtsiDiagnostics({ diagnostics, members, sourceHref, onLocate, platformIncludes, onProvide }: {
   diagnostics: SharedDtsiDiagnostic[];
-  members: { sourceName: string }[];
+  members: { sourceName: string; id?: string }[];
   sourceHref: (resourceId: string, versionId: string) => string;
   onLocate: (index: number, diagnostic: SharedDtsiDiagnostic) => void;
+  platformIncludes?: SharedDtsiPlatformInclude[];
+  onProvide?: (include: SharedDtsiPlatformInclude) => void;
 }) {
   const memberIndices = new Map(members.map((member, index) => [member.sourceName, index]));
+  const memberIds = new Map(members.map(member => [member.sourceName, member.id]));
+  const declared = new Set(platformIncludes?.map(sharedDtsiPlatformIncludeKey));
   const locationControl = (diagnostic: SharedDtsiDiagnostic) => {
     const { sourceName, line, column, source } = diagnostic;
     if (!sourceName) return null;
@@ -45,7 +51,17 @@ export function SharedDtsiDiagnostics({ diagnostics, members, sourceHref, onLoca
   };
   return <>{diagnostics.length > 1 && <p>本次检查发现 {diagnostics.length} 项问题</p>}
     <ul className="shared-dtsi-diagnostics" aria-label="检查结果">
-      {diagnostics.map((diagnostic, index) => <li key={index}><p>{diagnostic.message}</p>{locationControl(diagnostic)}</li>)}
+      {diagnostics.map((diagnostic, index) => {
+        const include = diagnostic.platformInclude;
+        const canProvide = !diagnostic.source && include && include.sourceName === diagnostic.sourceName
+          && memberIds.get(include.sourceName) === include.memberId;
+        return <li key={index}><p>{diagnostic.message}</p>{locationControl(diagnostic)}
+          {canProvide && onProvide && (declared.has(sharedDtsiPlatformIncludeKey(include))
+            ? <span>已标记由平台提供，请重新检查。</span>
+            : <Button variant="outline" size="sm" className="shared-dtsi-error__location" aria-label={`将 ${include.sourceName}:${include.line}:${include.column} 的 ${include.target} 标记为由平台提供`}
+              onClick={() => onProvide(include)}>由平台提供</Button>)}
+        </li>;
+      })}
     </ul>
   </>;
 }

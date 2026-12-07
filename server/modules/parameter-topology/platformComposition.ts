@@ -19,18 +19,21 @@ function mixedImportDirectory(members: readonly string[], resourceName: string) 
   return members.some(name => paths.has(directory + "/" + name)) ? directory : undefined;
 }
 
+export function platformMemberDirectory(members: readonly string[], name?: string) {
+  const first = members[0] ?? "", slash = first.indexOf("/");
+  const folder = slash < 0 ? undefined : first.slice(0, slash);
+  const common = folder && members.every(path => path.startsWith(folder + "/")) ? folder : undefined;
+  const mixed = !common && name ? mixedImportDirectory(members, name) : undefined;
+  return { directory: common ?? mixed, mixed };
+}
+
 /** Include roots stay in increasing pin priority. Member paths and file identities stay physical. */
 export function platformIncludeMounts(pins: Pin[], membersByVersion: ReadonlyMap<string, readonly string[]>,
   packageNames?: ReadonlyMap<string, string>): PlatformIncludeMounts {
   const packages = pins.map(({versionId, mountPath}) => {
     const members = membersByVersion.get(versionId);
     if (!members?.length) throw new ApiError("CONFLICT", "固定平台版本的共享源码成员不可用。");
-    const first = members[0]!, slash = first.indexOf("/");
-    const folder = slash < 0 ? undefined : first.slice(0, slash);
-    const common = folder && members.every(name => name.startsWith(folder + "/")) ? folder : undefined;
-    const name = packageNames?.get(versionId);
-    const mixed = !common && name ? mixedImportDirectory(members, name) : undefined;
-    return {mountPath, members, directory: common ?? mixed, mixed};
+    return {mountPath, members, ...platformMemberDirectory(members, packageNames?.get(versionId))};
   });
   function searchDirectories(includeMixed: boolean) {
     const physical = new Set<string>();

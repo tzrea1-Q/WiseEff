@@ -40,8 +40,12 @@ export async function completePublicationSource(db:Database,auth:AuthContext,dra
     paths.add(path);
   }
   const declared = draft.buildInputs ?? { includeSearchPaths: [], defines: {} };
+  const ownedMemberIds = new Set(draft.members.map(member => member.id));
+  const inherited = resources.flatMap(resource => (resource.item.manifest.platformIncludes ?? []).map(include => ({
+    ...include, sourceName: mountedSharedPath(resource.mountPath, include.sourceName),
+  })));
   let source: Awaited<ReturnType<typeof publicationSource>>;
-  try { source=await publicationSource({...draft,members,buildInputs:composeDtsBuildInputs(declared,resources)}); }
+  try { source=await publicationSource({...draft,members,buildInputs:composeDtsBuildInputs(declared,resources)}, { ownedMemberIds, inherited }); }
   catch (error) {
     if (!(error instanceof ApiError) || !Array.isArray(error.details.diagnostics)) throw error;
     const origins = new Map(resources.flatMap(resource => resource.item.members.map(member => [
@@ -56,11 +60,10 @@ export async function completePublicationSource(db:Database,auth:AuthContext,dra
     throw new ApiError(error.code,error.message,{...error.details,diagnostics});
   }
   if(!resources.length && !draft.dependencies?.length)return source;
-  const own=new Set(draft.members.map(member=>member.id));
-  source.members=source.members.filter(member=>own.has(member.id));
-  source.manifest={...source.manifest,members:source.manifest.members.filter(member=>own.has(member.id)),
+  source.members=source.members.filter(member=>ownedMemberIds.has(member.id));
+  source.manifest={...source.manifest,members:source.manifest.members.filter(member=>ownedMemberIds.has(member.id)),
     buildInputs:{includeSearchPaths:declared.includeSearchPaths,...(Object.keys(declared.defines).length?{defines:declared.defines}:{}),
-      ...(source.preprocessing?{preprocessing:source.preprocessing.receipt}:{})},
+      ...(source.manifest.buildInputs.preprocessing?{preprocessing:source.manifest.buildInputs.preprocessing}:{})},
     dependencies:draft.dependencies??[],dependencyClosure:closureManifest(resources)};
   source.digest=digest({name:draft.name,manifest:source.manifest,changeDescription:draft.changeDescription});
   return source;
@@ -70,7 +73,7 @@ export async function completePublicationSource(db:Database,auth:AuthContext,dra
 export async function preparePublishedSharedDtsiSource(db:Database,auth:AuthContext,version:SharedDtsiVersion) {
   const source=await completePublicationSource(db,auth,{id:version.id,resourceId:version.resourceId,name:version.name,
     revision:version.version,updatedAt:version.createdAt,changeDescription:version.changeDescription,members:version.members,
-    dependencies:version.manifest.dependencies,sourceEvidence:version.manifest.sourceEvidence,
+    dependencies:version.manifest.dependencies,platformIncludes:version.manifest.platformIncludes,sourceEvidence:version.manifest.sourceEvidence,
     buildInputs:{includeSearchPaths:version.manifest.buildInputs.includeSearchPaths,defines:version.manifest.buildInputs.defines??{}}});
   const manifest={...source.manifest};
   // Old publications predate this rebuildable search projection; never rewrite their immutable JSON.
@@ -195,7 +198,8 @@ export async function createSharedDtsiVersionDraft(db:Database,auth:AuthContext,
     const version=await getSharedDtsiVersion(tx,auth,resourceId,baseVersionId),draftId=randomUUID();
     const buildInputs = {includeSearchPaths:version.manifest.buildInputs.includeSearchPaths,defines:version.manifest.buildInputs.defines ?? {}};
     await tx.query("insert into public.shared_dtsi_drafts(id,resource_id,organization_id,created_by_user_id,updated_by_user_id,build_inputs) values ($1,$2,$3,$4,$4,$5::jsonb)",[draftId,resourceId,organizationId,auth.user.id,JSON.stringify(buildInputs)]);
-    await tx.query("update public.shared_dtsi_drafts set dependencies=$2::jsonb where id=$1",[draftId,JSON.stringify(version.manifest.dependencies??[])]);
+    await tx.query("update public.shared_dtsi_drafts set dependencies=$2::jsonb,platform_includes=$3::jsonb where id=$1",
+      [draftId,JSON.stringify(version.manifest.dependencies??[]),JSON.stringify(version.manifest.platformIncludes??[])]);
     if(version.manifest.sourceEvidence) await tx.query("update public.shared_dtsi_drafts set source_origin=$2::jsonb where id=$1",[draftId,JSON.stringify({evidence:version.manifest.sourceEvidence})]);
     for (const member of version.members) await tx.query(`insert into public.shared_dtsi_draft_members(draft_id,member_id,resource_id,organization_id,source_name,content)
       values ($1,$2,$3,$4,$5,$6)`,[draftId,member.id,resourceId,organizationId,member.sourceName,member.content]);

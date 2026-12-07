@@ -1326,6 +1326,60 @@
         }
       }
     },
+    "/api/v2/dts-platforms/preview": {
+      "post": {
+        "operationId": "dtsPlatform.check",
+        "summary": "Check active platform includes against the exact ordered package versions",
+        "tags": [
+          "parameter-files"
+        ],
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "query",
+            "required": false,
+            "description": "Explicit operating Organization; cross-Organization access requires a platform super administrator. Omitting it preserves the endpoint's existing scope.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DtsPlatformVersionInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DtsPlatformCheckResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "500": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      }
+    },
     "/api/v2/dts-platforms/draft/publications": {
       "post": {
         "operationId": "dtsPlatform.publishDraft",
@@ -32390,6 +32444,53 @@
                   "additionalProperties": false
                 }
               },
+              "platformIncludes": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "memberId": {
+                      "type": "string"
+                    },
+                    "sourceName": {
+                      "type": "string"
+                    },
+                    "target": {
+                      "type": "string"
+                    },
+                    "directive": {
+                      "type": "string",
+                      "enum": [
+                        "/include/",
+                        "#include"
+                      ]
+                    },
+                    "quoted": {
+                      "type": "boolean"
+                    },
+                    "line": {
+                      "type": "number"
+                    },
+                    "column": {
+                      "type": "number"
+                    },
+                    "offset": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "memberId",
+                    "sourceName",
+                    "target",
+                    "directive",
+                    "quoted",
+                    "line",
+                    "column",
+                    "offset"
+                  ],
+                  "additionalProperties": false
+                }
+              },
               "sourceEvidence": {
                 "type": [
                   "object",
@@ -32634,6 +32735,53 @@
               ],
               "additionalProperties": false
             }
+          },
+          "platformIncludes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "memberId": {
+                  "type": "string"
+                },
+                "sourceName": {
+                  "type": "string"
+                },
+                "target": {
+                  "type": "string"
+                },
+                "directive": {
+                  "type": "string",
+                  "enum": [
+                    "/include/",
+                    "#include"
+                  ]
+                },
+                "quoted": {
+                  "type": "boolean"
+                },
+                "line": {
+                  "type": "number"
+                },
+                "column": {
+                  "type": "number"
+                },
+                "offset": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "memberId",
+                "sourceName",
+                "target",
+                "directive",
+                "quoted",
+                "line",
+                "column",
+                "offset"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [
@@ -32732,6 +32880,53 @@
                 "resourceId",
                 "versionId",
                 "mountPath"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "platformIncludes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "memberId": {
+                  "type": "string"
+                },
+                "sourceName": {
+                  "type": "string"
+                },
+                "target": {
+                  "type": "string"
+                },
+                "directive": {
+                  "type": "string",
+                  "enum": [
+                    "/include/",
+                    "#include"
+                  ]
+                },
+                "quoted": {
+                  "type": "boolean"
+                },
+                "line": {
+                  "type": "number"
+                },
+                "column": {
+                  "type": "number"
+                },
+                "offset": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "memberId",
+                "sourceName",
+                "target",
+                "directive",
+                "quoted",
+                "line",
+                "column",
+                "offset"
               ],
               "additionalProperties": false
             }
@@ -33395,6 +33590,18 @@
                     "items": {
                       "type": "string"
                     }
+                  },
+                  "partialBefore": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "partialAfter": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
                   }
                 },
                 "required": [
@@ -33636,6 +33843,68 @@
                       "additionalProperties": false
                     }
                   },
+                  "platformIncludes": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "memberId": {
+                          "type": "string"
+                        },
+                        "sourceName": {
+                          "type": "string"
+                        },
+                        "target": {
+                          "type": "string"
+                        },
+                        "directive": {
+                          "type": "string",
+                          "enum": [
+                            "/include/",
+                            "#include"
+                          ]
+                        },
+                        "quoted": {
+                          "type": "boolean"
+                        },
+                        "line": {
+                          "type": "number"
+                        },
+                        "column": {
+                          "type": "number"
+                        },
+                        "offset": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "memberId",
+                        "sourceName",
+                        "target",
+                        "directive",
+                        "quoted",
+                        "line",
+                        "column",
+                        "offset"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "partialSemantics": {
+                    "type": "object",
+                    "properties": {
+                      "skippedEntries": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "skippedEntries"
+                    ],
+                    "additionalProperties": false
+                  },
                   "sourceEvidence": {
                     "type": "object",
                     "properties": {
@@ -33839,6 +34108,21 @@
               "string",
               "null"
             ]
+          },
+          "partialSemantics": {
+            "type": "object",
+            "properties": {
+              "skippedEntries": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "skippedEntries"
+            ],
+            "additionalProperties": false
           },
           "items": {
             "type": "array",
@@ -34123,6 +34407,68 @@
                       ],
                       "additionalProperties": false
                     }
+                  },
+                  "platformIncludes": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "memberId": {
+                          "type": "string"
+                        },
+                        "sourceName": {
+                          "type": "string"
+                        },
+                        "target": {
+                          "type": "string"
+                        },
+                        "directive": {
+                          "type": "string",
+                          "enum": [
+                            "/include/",
+                            "#include"
+                          ]
+                        },
+                        "quoted": {
+                          "type": "boolean"
+                        },
+                        "line": {
+                          "type": "number"
+                        },
+                        "column": {
+                          "type": "number"
+                        },
+                        "offset": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "memberId",
+                        "sourceName",
+                        "target",
+                        "directive",
+                        "quoted",
+                        "line",
+                        "column",
+                        "offset"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "partialSemantics": {
+                    "type": "object",
+                    "properties": {
+                      "skippedEntries": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "skippedEntries"
+                    ],
+                    "additionalProperties": false
                   },
                   "sourceEvidence": {
                     "type": "object",
@@ -34484,6 +34830,18 @@
                         "items": {
                           "type": "string"
                         }
+                      },
+                      "partialBefore": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "partialAfter": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
                       }
                     },
                     "required": [
@@ -34642,6 +35000,12 @@
                     "additionalProperties": false
                   }
                 },
+                "projectProvidedPaths": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
                 "buildInputs": {
                   "type": "object",
                   "properties": {
@@ -34718,6 +35082,12 @@
               "additionalProperties": false
             }
           },
+          "projectProvidedPaths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "buildInputs": {
             "type": "object",
             "properties": {
@@ -34781,6 +35151,12 @@
                     "mountPath"
                   ],
                   "additionalProperties": false
+                }
+              },
+              "projectProvidedPaths": {
+                "type": "array",
+                "items": {
+                  "type": "string"
                 }
               },
               "buildInputs": {
@@ -34873,6 +35249,12 @@
                           "mountPath"
                         ],
                         "additionalProperties": false
+                      }
+                    },
+                    "projectProvidedPaths": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
                       }
                     },
                     "buildInputs": {
@@ -34981,6 +35363,12 @@
                   "additionalProperties": false
                 }
               },
+              "projectProvidedPaths": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
               "buildInputs": {
                 "type": "object",
                 "properties": {
@@ -35028,6 +35416,111 @@
         "additionalProperties": false,
         "x-wiseeff-schema": "DtsPlatformDraftLookup"
       },
+      "DtsPlatformCheckResponse": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "object",
+            "properties": {
+              "complete": {
+                "type": "boolean"
+              },
+              "sources": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "sourceName": {
+                      "type": "string"
+                    },
+                    "line": {
+                      "type": "number"
+                    },
+                    "requestedPath": {
+                      "type": "string"
+                    },
+                    "provider": {
+                      "type": "object",
+                      "properties": {
+                        "resourceId": {
+                          "type": "string"
+                        },
+                        "versionId": {
+                          "type": "string"
+                        },
+                        "memberId": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "version": {
+                          "type": "number"
+                        },
+                        "sourceName": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "resourceId",
+                        "versionId",
+                        "memberId",
+                        "name",
+                        "version",
+                        "sourceName"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "byProject": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "sourceName",
+                    "line",
+                    "requestedPath",
+                    "byProject"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "diagnostics": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "sourceName": {
+                      "type": "string"
+                    },
+                    "line": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "sourceName",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "complete",
+              "sources",
+              "diagnostics"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "additionalProperties": false,
+        "x-wiseeff-schema": "DtsPlatformCheckResponse"
+      },
       "DtsPlatformDraftInput": {
         "type": "object",
         "properties": {
@@ -35058,6 +35551,12 @@
                 "mountPath"
               ],
               "additionalProperties": false
+            }
+          },
+          "projectProvidedPaths": {
+            "type": "array",
+            "items": {
+              "type": "string"
             }
           },
           "buildInputs": {
@@ -35153,6 +35652,12 @@
                     "mountPath"
                   ],
                   "additionalProperties": false
+                }
+              },
+              "projectProvidedPaths": {
+                "type": "array",
+                "items": {
+                  "type": "string"
                 }
               },
               "buildInputs": {

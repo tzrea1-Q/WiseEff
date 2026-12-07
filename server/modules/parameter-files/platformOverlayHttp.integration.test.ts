@@ -177,6 +177,40 @@ describe("platform baselines and product overlays through the project workbench"
     expect(manifest.rows).toEqual(expect.arrayContaining(names.map(source_name => ({source_name}))));
   }, 180_000);
 
+  it("checks reachable include origins, distinct flat package priorities, and declared project inputs", async () => {
+    const shared = await publish("compat-common", [
+      {sourceName:"pin.dtsi",content:"/ { common_pin; };"},
+      {sourceName:"dpu_mediadfx.dtsi",content:"/ { diagnostic_display; };"},
+    ], "");
+    const chip = await publish("compat-chip", [{sourceName:"pin.dtsi",content:"/ { chip_pin; };"}], "");
+    const input = {name:"Checked platform", pins:[shared,chip],
+      configSource:'/dts-v1/;\n/include/ "pin.dtsi"\n/include/ "dpu_mediadfx.dtsi"\n/include/ "board/required.dtsi"\n'};
+    const inspect = async (body: typeof input & {projectProvidedPaths?:string[]}) =>
+      call<{item: import("../contracts/dtoSchemas/dtsPlatformVersions").DtsPlatformCheck}>(platforms+"/preview","POST",body);
+    const missing = await inspect(input);
+    expect(missing.status, missing.bodyText).toBe(200);
+    expect(missing.body.item.diagnostics).toEqual([expect.objectContaining({sourceName:"config.dts",line:4})]);
+    const blocked = await call(registry, "POST",input);
+    expect(blocked.status,blocked.bodyText).toBe(400);
+    const ready = {...input,projectProvidedPaths:["board/required.dtsi"]};
+    const checked = await inspect(ready);
+    expect(checked.body.item).toMatchObject({complete:false,diagnostics:[],sources:[
+      {line:2,requestedPath:"pin.dtsi",provider:{versionId:chip.versionId}},
+      {line:3,requestedPath:"dpu_mediadfx.dtsi",provider:{versionId:shared.versionId}},
+      {line:4,requestedPath:"board/required.dtsi",byProject:true},
+    ]});
+    const published = await call<{item:Version}>(registry,"POST",ready);
+    expect(published.status,published.bodyText).toBe(201);
+    const saved = await call<{item:DtsPlatformDraft}>(drafts,"PUT",{...input,expectedDraft:null,expectedBaseVersionId:published.body.item.id});
+    expect(saved.body.item.projectProvidedPaths).toEqual(ready.projectProvidedPaths);
+    const kept = await call<{item:DtsPlatformDraft}>(drafts,"PUT",{...input,expectedDraft:draftRef(saved.body.item),expectedBaseVersionId:published.body.item.id});
+    expect(kept.body.item.projectProvidedPaths).toEqual(ready.projectProvidedPaths);
+    const cleared = await call<{item:DtsPlatformDraft}>(drafts,"PUT",{...input,expectedDraft:draftRef(kept.body.item),
+      expectedBaseVersionId:published.body.item.id,projectProvidedPaths:[]});
+    expect(cleared.body.item.projectProvidedPaths).toEqual([]);
+    expect((await call(platforms+"/preview","POST",ready,foreign)).status).toBe(404);
+  });
+
   it("rechecks permission after waiting to publish a platform version", async () => {
     const name = "Queued publication";
     let pending!: ReturnType<typeof call>;
@@ -304,12 +338,13 @@ describe("platform baselines and product overlays through the project workbench"
   ])("retains the historical directory policy ($directories) when republishing the same pins and source", async ({directories, roots}) => {
     const id = randomUUID(), name = `Historical CMM ${directories ? "single directory" : "mounts"}`;
     const mountedPins = [{...pins[0]!, mountPath:"active"}, {...pins[1]!, mountPath:"chip"}];
+    const mountedSource = configSource.replace('"./common/power.dtsi"', '"./active/common/power.dtsi"');
     await db.query(`insert into public.dts_platform_versions
       (id, organization_id, name, version, config_source, pins, build_inputs, created_by_user_id,
        use_package_directories, use_mixed_package_directories)
       values ($1,$2,$3,1,$4,$5,'{"includeSearchPaths":[],"defines":{}}',$6,$7,false)`,
-      [id, org, name, configSource, JSON.stringify(mountedPins), home.user.id, directories]);
-    const input = {name, configSource, pins: mountedPins};
+      [id, org, name, mountedSource, JSON.stringify(mountedPins), home.user.id, directories]);
+    const input = {name, configSource:mountedSource, pins: mountedPins};
     const published = await call<{item:Version}>(registry, "POST", input);
     expect(published.status, published.bodyText).toBe(201);
     expect(published.body.item.version).toBe(2);
@@ -487,7 +522,7 @@ describe("platform baselines and product overlays through the project workbench"
     expect((await content(saved.body.item.fileVersionId)).bodyText).toBe(board);
     expect((await db.query("select id from dts_config_revisions where config_set_id=$1", [set.id])).rows).toEqual([]);
 
-    const missing = await call<{item:Version}>(registry, "POST", {name:"Missing product inputs", pins,
+    const missing = await call<{item:Version}>(registry, "POST", {name:"Missing product inputs", pins, projectProvidedPaths:["absent-peripheral.dtsi"],
       configSource:'/dts-v1/;\n/include/ "nanchang_gpio.dtsi"\n/include/ "absent-peripheral.dtsi"\n/ { model = "No target"; };'});
     expect(missing.status, missing.bodyText).toBe(201);
     const select = (versionId: string) => ({fileId:file.file.id, role:"overlay", sortOrder:0, platformBaselineVersionId:versionId});

@@ -55,6 +55,33 @@ async function publishDraft(page: Page) {
   return (await response.json() as { item: DtsPlatformVersion }).item;
 }
 
+test("reviews a common include alongside a board-provided file before publishing the platform", async ({page,catalogAcceptanceRuntime},testInfo) => {
+  void catalogAcceptanceRuntime;
+  await page.setViewportSize({width:1440,height:900});
+  const common = await publishPackage(page.request,"公共显示配置","dpu_mediadfx.dtsi","/ { display {}; };");
+  await signInCatalogActor(page,"org-admin",resources);
+  await dismissXiaozeHint(page);
+  await page.getByRole("link",{name:"平台 config.dts",exact:true}).click();
+  await page.getByRole("link",{name:"新建平台",exact:true}).click();
+  await page.getByRole("textbox",{name:"平台名称"}).fill("nanchang 基线");
+  await page.getByLabel("导入 config.dts 文件").setInputFiles({name:"config.dts",mimeType:"text/plain",
+    buffer:Buffer.from('/dts-v1/;\n/include/ "dpu_mediadfx.dtsi"\n/include/ "pin.dtsi"\n')});
+  await page.getByRole("textbox",{name:"由项目提供的源码"}).fill("pin.dtsi");
+  await page.getByRole("button",{name:"配置共享包"}).click();
+  const pins = page.getByRole("dialog");
+  await addPin(pins,common,"");
+  await pins.getByRole("button",{name:"使用此顺序",exact:true}).click();
+  await page.getByRole("button",{name:"保存草稿"}).click();
+  await page.getByRole("button",{name:"复核并发布"}).click();
+  const dialog = page.getByRole("dialog",{name:"发布平台版本？"});
+  await dialog.getByText("查看 2 处源码引用").click();
+  await expect(dialog.getByText(/公共显示配置 · v1 \/ dpu_mediadfx/)).toBeVisible();
+  await expect(dialog.getByText(/pin\.dtsi → 由项目提供/)).toBeVisible();
+  await page.screenshot({path:testInfo.outputPath("platform-providers-1440.png")});
+  await dialog.getByRole("button",{name:"发布版本",exact:true}).click();
+  await expect(dialog).toBeHidden();
+});
+
 test("manages an organization baseline independently, retaining exact package pins and published versions for projects", async ({ page, catalogAcceptanceRuntime }, testInfo) => {
   void catalogAcceptanceRuntime;
   const failures: string[] = [];

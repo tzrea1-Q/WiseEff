@@ -15,7 +15,7 @@ import { loadSharedDtsiClosure } from "./dependencies";
 
 export type WriteContext = { invocation: TrustedInvocationContext; requestId: string };
 type DraftRow = Omit<SharedDtsiDraft, "members" | "updatedAt"> & { updatedAt: Date };
-const draftColumns = `d.id,d.resource_id as "resourceId",r.name,d.revision,d.updated_at as "updatedAt",d.change_description as "changeDescription",d.build_inputs as "buildInputs",d.dependencies,d.source_origin->'evidence' as "sourceEvidence"`;
+const draftColumns = `d.id,d.resource_id as "resourceId",r.name,d.revision,d.updated_at as "updatedAt",d.change_description as "changeDescription",d.build_inputs as "buildInputs",d.dependencies,d.platform_includes as "platformIncludes",d.source_origin->'evidence' as "sourceEvidence"`;
 const draftTables = `from public.shared_dtsi_resources r join public.shared_dtsi_drafts d on d.resource_id=r.id and d.organization_id=r.organization_id`;
 // Immutable legacy search projection only; every read still authorizes its resource, and authoring re-reads source evidence.
 const legacySelectorCache=new WeakMap<Database,Map<string,string[]>>();
@@ -42,8 +42,9 @@ export async function getSharedDtsiDraft(db: Database, auth: AuthContext, resour
       from public.shared_dtsi_draft_members m where m.draft_id=d.id and m.organization_id=d.organization_id) as members
     ${draftTables} where r.id=$1 and r.organization_id=$2`, [resourceId, parameterOrganizationId(auth)])).rows[0];
   if (!row) throw new ApiError("NOT_FOUND", "共享 DTSI 草稿不存在。");
-  const { buildInputs, ...draft } = row;
-  return { ...draft, ...(buildInputs && (buildInputs.includeSearchPaths.length || Object.keys(buildInputs.defines).length) ? { buildInputs } : {}), updatedAt: row.updatedAt.toISOString() };
+  const { buildInputs, platformIncludes, ...draft } = row;
+  return { ...draft, ...(platformIncludes?.length && { platformIncludes }),
+    ...(buildInputs && (buildInputs.includeSearchPaths.length || Object.keys(buildInputs.defines).length) ? { buildInputs } : {}), updatedAt: row.updatedAt.toISOString() };
 }
 export async function listSharedDtsiResources(db: Database, auth: AuthContext, input: { q: string; offset: number; limit: number; state?: SharedDtsiResourceSummary["state"]; eligible?: "1"; exclude?: string[]; includeMemberCount?: "1" }) {
   requireRead(auth);
@@ -112,6 +113,7 @@ export async function listSharedDtsiResources(db: Database, auth: AuthContext, i
 export async function createSharedDtsiDraft(db: Database, auth: AuthContext, input: SharedDtsiDraftInput, context: WriteContext) {
   requireWrite(auth, context);
   const members = inputMembers(input);
+  if (input.platformIncludes?.length) throw new ApiError("VALIDATION_FAILED", "请先检查已保存的源码成员，再确认由平台提供的引用。");
   return db.transaction(async tx => {
     const organizationId = parameterOrganizationId(auth), resourceId = randomUUID(), draftId = randomUUID();
     await lockSharedDtsiReferences(tx,auth);
@@ -182,7 +184,8 @@ export async function saveSharedDtsiDraft(db: Database, auth: AuthContext, resou
     await tx.query("delete from public.shared_dtsi_draft_members where draft_id=$1 and organization_id=$2",[draft.id,organizationId]);
     for (const member of assigned) await tx.query("insert into public.shared_dtsi_draft_members(draft_id,member_id,resource_id,organization_id,source_name,content) values ($1,$2,$3,$4,$5,$6)",[draft.id,member.id,resourceId,organizationId,member.sourceName,member.content]);
     await tx.query("update public.shared_dtsi_drafts set revision=revision+1,updated_by_user_id=$3,updated_at=now(),change_description=$4,build_inputs=$5::jsonb where id=$1 and organization_id=$2", [draft.id, organizationId, auth.user.id,input.changeDescription,JSON.stringify(input.buildInputs ?? {includeSearchPaths:[],defines:{}})]);
-    await tx.query("update public.shared_dtsi_drafts set dependencies=$2::jsonb where id=$1",[draft.id,JSON.stringify(input.dependencies??[])]);
+    await tx.query("update public.shared_dtsi_drafts set dependencies=$2::jsonb,platform_includes=$3::jsonb where id=$1",
+      [draft.id,JSON.stringify(input.dependencies??[]),JSON.stringify(input.platformIncludes??previous.platformIncludes??[])]);
     await audit(tx, auth, context, resourceId, "save", draft.revision + 1);
     return getSharedDtsiDraft(tx, auth, resourceId);
   });

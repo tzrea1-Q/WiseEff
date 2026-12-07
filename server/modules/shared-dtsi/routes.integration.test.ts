@@ -15,6 +15,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { createHash, randomUUID } from "node:crypto";
 import { registerOperationsRoutes } from "../operations/routes";
+import type { SharedDtsiPlatformInclude, SharedDtsiPublicationPreview, SharedDtsiVersion, SharedDtsiRecognition } from "../contracts/dtoSchemas/sharedDtsi";
 
 const source = '/ { battery: battery { compatible = "test,battery"; status = "disabled"; }; };\n';
 const auth = makeTestAuthContext({ organizationId: "org-shared-dtsi", userId: "user-shared-dtsi" });
@@ -727,6 +728,65 @@ describe("shared DTSI draft HTTP workflow (PostgreSQL API login)", () => {
     const denied=await publicationCall(`/${consumer.resourceId}/publication-preview`,"POST",{expectedRevision:2},other);
     expect(denied.status).toBe(404);
     expect(denied.bodyText).not.toContain(dependency.resourceId);
+  });
+
+  it("publishes an individually acknowledged platform include, replays its partial evidence and resolves it from an explicit frozen provider", async () => {
+    const raw = '/include/ "dpu_mediadfx.dtsi"\n/ { display { compatible = "example,display"; }; };\n';
+    const input = {name:"nanchang",changeDescription:"保留由平台提供的显示依赖",members:[
+      {sourceName:"display.dtsi",content:raw},
+      {sourceName:"independent.dtsi",content:'/ { aux { compatible = "example,aux"; }; };'},
+    ]};
+    const draft = (await call("", "POST", input)).body.item;
+    const url = `/${draft.resourceId}`;
+    const missing = await publicationCall<{error:{details:{diagnostics:{platformInclude:SharedDtsiPlatformInclude}[]}}}>(
+      `${url}/publication-preview`, "POST",{expectedRevision:1});
+    expect(missing.status,missing.bodyText).toBe(400);
+    const platformIncludes = missing.body.error.details.diagnostics.map(issue => issue.platformInclude);
+    expect(platformIncludes).toMatchObject([{memberId:draft.members[0]!.id,sourceName:"display.dtsi",line:1,column:1,offset:0,target:"dpu_mediadfx.dtsi"}]);
+    const saved = await call(`${url}/draft`,"PUT",{...input,members:draft.members,expectedRevision:1,platformIncludes});
+    expect(saved.status,saved.bodyText).toBe(200);
+    const preview = (await publicationCall<{item:SharedDtsiPublicationPreview}>(`${url}/publication-preview`,"POST",{expectedRevision:2})).body.item;
+    expect(preview.comparison.semantic.partialAfter).toEqual(["display.dtsi"]);
+    expect(preview.comparison.semantic.after).not.toContain("example,display");
+    const publication = await publicationCall<{item:SharedDtsiVersion}>(`${url}/publications`,"POST",{previewId:preview.id,idempotencyKey:"platform-provided"});
+    expect(publication.status,publication.bodyText).toBe(201);
+    const version = publication.body.item;
+    expect(version.manifest.platformIncludes).toEqual(platformIncludes);
+    expect(version.members.find(member=>member.sourceName==="display.dtsi")?.content).toBe(raw);
+    const recognition = await publicationCall<SharedDtsiRecognition>(`${url}/versions/${version.id}/recognition`);
+    expect(recognition.status,recognition.bodyText).toBe(200);
+    expect(recognition.body.partialSemantics?.skippedEntries).toEqual(["display.dtsi"]);
+    expect(recognition.body.items.map(item=>item.nodeLocator)).toEqual(["/aux"]);
+
+    const common = (await call("","POST",{name:"common",changeDescription:"初版",sourceName:"dpu_mediadfx.dtsi",
+      content:'/ { dpu { compatible = "example,dpu"; }; };'})).body.item;
+    const commonPreview = (await publicationCall<{item:SharedDtsiPublicationPreview}>(`/${common.resourceId}/publication-preview`,"POST",{expectedRevision:1})).body.item;
+    const commonVersion = (await publicationCall<{item:SharedDtsiVersion}>(`/${common.resourceId}/publications`,"POST",{previewId:commonPreview.id,idempotencyKey:"platform-provider"})).body.item;
+    expect(commonVersion.manifest).not.toHaveProperty("platformIncludes");
+    expect(commonVersion.manifest).not.toHaveProperty("partialSemantics");
+    const pins = [{resourceId:draft.resourceId,versionId:version.id,mountPath:"platform"}];
+    const consumerInput = {name:"fixed-consumer",changeDescription:"检查固定提供方",sourceName:"entry.dtsi",content:'/include/ "platform/display.dtsi"\n',
+      buildInputs:{includeSearchPaths:["common"],defines:{}}};
+    const consumer = (await call("","POST",{...consumerInput,dependencies:pins})).body.item;
+    const inherited = await publicationCall<{item:SharedDtsiPublicationPreview}>(`/${consumer.resourceId}/publication-preview`,"POST",{expectedRevision:1});
+    expect(inherited.status,inherited.bodyText).toBe(201);
+    expect(inherited.body.item.manifest.partialSemantics?.skippedEntries).toEqual(["entry.dtsi"]);
+    expect(inherited.body.item.manifest).not.toHaveProperty("platformIncludes");
+    const fixed = await call(`/${consumer.resourceId}/draft`,"PUT",{...consumerInput,expectedRevision:1,dependencies:[
+      ...pins,{resourceId:common.resourceId,versionId:commonVersion.id,mountPath:"common"}]});
+    expect(fixed.status,fixed.bodyText).toBe(200);
+    const complete = await publicationCall<{item:SharedDtsiPublicationPreview}>(`/${consumer.resourceId}/publication-preview`,"POST",{expectedRevision:2});
+    expect(complete.status,complete.bodyText).toBe(201);
+    expect(complete.body.item.manifest).not.toHaveProperty("partialSemantics");
+    expect(complete.body.item.manifest.compatibleSelectors).toEqual(["example,aux","example,display","example,dpu"]);
+    expect(complete.body.item.manifest.includeGraph).toContainEqual({
+      sourceName:"platform/display.dtsi",target:"common/dpu_mediadfx.dtsi",line:1,column:1,
+    });
+
+    const next = await publicationCall<{item:Draft & {platformIncludes:SharedDtsiPlatformInclude[]}}>(`${url}/draft`,"POST",{baseVersionId:version.id});
+    expect(next.status,next.bodyText).toBe(201);
+    expect(next.body.item.platformIncludes).toEqual(platformIncludes);
+    expect((await publicationCall<{item:SharedDtsiVersion}>(`${url}/versions/${version.id}`)).body.item).toEqual(version);
   });
 
   it("freezes declared include roots and external defines without flattening original header directories", async () => {
