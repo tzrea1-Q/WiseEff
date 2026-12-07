@@ -13,28 +13,32 @@ import { collectPublicationPolicyInstanceSnapshot } from "../../server/modules/c
 import { CATALOG_CAPABILITY_CONTRACT_REVISION } from "../../server/modules/catalog-publication/builder/types";
 import { createUserInvocation } from "../../server/modules/auth/trustedInvocation";
 import { getAuthContext } from "../../server/modules/auth/repository";
-import { createPostgresDatabase, getRootPostgresPool } from "../../server/shared/database/client";
+import { createPostgresDatabase, getRootPostgresPool, type RootDatabase } from "../../server/shared/database/client";
 import { createCatalogInstaller } from "../../server/modules/catalog-kernel/install/installer";
 import { runPublicationManagerOnce } from "../../server/modules/catalog-publication/jobs/manager";
-import { catalogDefinitionListResponseSchema, catalogDefinitionResponseSchema } from "../../server/modules/contracts/dtoSchemas/parameterCatalog";
+import {
+  catalogDefinitionListResponseSchema, catalogDefinitionResponseSchema,
+  catalogPublicationCandidateResponseSchema, catalogPublicationJobResponseSchema,
+} from "../../server/modules/contracts/dtoSchemas/parameterCatalog";
 
 test.use({ catalogRuntimeScope: import.meta.url });
 const candidatePath = "/api/v2/catalog/publication-candidates";
 useBrowserDiagnostics(test, { expectedApiFailures: [...CATALOG_EXPECTED_API_FAILURES,
   { method: "POST", path: candidatePath, status: 409, exact: true }] });
 
-test("#1298 administrator clears optional content and round-trips DTS examples after refresh", async ({ page, catalogAcceptanceRuntime }, testInfo) => {
-  const verifyGiBHistory = process.env.WISEEFF_TEST_GIB_CATALOG === "1";
-  test.setTimeout(verifyGiBHistory ? 45 * 60_000 : 180_000);
-  await page.setViewportSize({ width: 1440, height: 900 });
+function activateNext(db: RootDatabase) {
+  const pool = getRootPostgresPool(db)!;
+  return runPublicationManagerOnce({ db, pool, installer: createCatalogInstaller(pool),
+    resolvePublisherActor: async (principalId) => createUserInvocation(await getAuthContext(db, principalId)),
+    ownerId: "definition-content-browser-manager" });
+}
+
+test.beforeAll(async ({ catalogAcceptanceRuntime }) => {
   const { runtime, fixture } = catalogAcceptanceRuntime;
   const db = createPostgresDatabase(runtime.databaseUrl);
   const pool = getRootPostgresPool(db)!;
   const actorId = acceptanceCast.acceptanceAdmin.userId;
   const actor = createUserInvocation(await getAuthContext(db, actorId));
-  const activate = () => runPublicationManagerOnce({ db, pool, installer: createCatalogInstaller(pool),
-    resolvePublisherActor: async (principalId) => createUserInvocation(await getAuthContext(db, principalId)),
-    ownerId: "issue1298-browser-manager" });
   try {
     // Only this fixture-owned database is adopted and enabled. Missing publication
     // capability is a setup failure, never a conditional pass or skip.
@@ -58,6 +62,19 @@ test("#1298 administrator clears optional content and round-trips DTS examples a
         expectedCurrentDigest: fixture.chain.pinF.digest, expectedPolicyRevision: snapshot.policyRevision,
         expectedFrozen: snapshot.frozen, expectedAdopted: snapshot.adopted } });
     expect(enabled.ok).toBe(true);
+  } finally {
+    await db.close();
+  }
+});
+
+test("#1298 administrator clears optional content and round-trips DTS examples after refresh", async ({ page, catalogAcceptanceRuntime }, testInfo) => {
+  const verifyGiBHistory = process.env.WISEEFF_TEST_GIB_CATALOG === "1";
+  test.setTimeout(verifyGiBHistory ? 45 * 60_000 : 180_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { runtime, fixture } = catalogAcceptanceRuntime;
+  const db = createPostgresDatabase(runtime.databaseUrl);
+  const activate = () => activateNext(db);
+  try {
     await openCatalogAt(page, "org-admin");
     const surface = await catalogJson(page.request, "GET", "/api/v2/catalog/publication-surface");
     expect(surface.status).toBe(200);
@@ -234,6 +251,130 @@ test("#1298 administrator clears optional content and round-trips DTS examples a
        where r.publication_job_id=$1 and r.kind='online-publication'`, [stringJobId]);
     expect(stringReceipt.rows).toEqual([{ release_id: stringRevision.publishedInCatalogReleaseId,
       predecessor_release_id: stringParent.currentReleaseId, storage_format: "successor-v1" }]);
+  } finally {
+    await db.close();
+  }
+});
+
+test("recovers a queued definition revision after another publication, editor close and tab reload", async ({ page, catalogAcceptanceRuntime }, testInfo) => {
+  test.setTimeout(180_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const { runtime, fixture } = catalogAcceptanceRuntime;
+  const db = createPostgresDatabase(runtime.databaseUrl);
+  const keyA = "queued_current_limit";
+  const keyB = "queued_voltage_limit";
+  const draftA = "恒流阶段的测量条件";
+  const reasonA = "补充恒流阶段的验证步骤";
+  const draftB = "恒压阶段的测量条件";
+  const reasonB = "补充恒压阶段的验证步骤";
+  try {
+    const parent = await collectPublicationPolicyInstanceSnapshot(db);
+    const headers = { "X-WiseEff-Catalog-Release": parent.currentReleaseId! };
+    const seeded = await catalogJson(page.request, "POST", candidatePath, { headers, data: { changeSet: [keyA, keyB].map(propertyKey => ({
+      op: "create-definition", subjectId: fixture.chargerSubjectId, propertyKey,
+      content: { displayName: propertyKey, documentation: "初始测量条件", valueSchema: { type: "integer" } },
+    })) } });
+    expect(seeded.status, JSON.stringify(seeded.body)).toBe(201);
+    const seedId = catalogPublicationCandidateResponseSchema.parse(seeded.body).item.id;
+    const published = await catalogJson(page.request, "POST", `${candidatePath}/${seedId}/publish`,
+      { headers, data: { idempotencyKey: seedId } });
+    expect(published.status).toBe(201);
+    expect(await activateNext(db)).toBe("claimed");
+    const list = await catalogJson(page.request, "GET", `/api/v2/catalog/subjects/${fixture.chargerSubjectId}/definitions`);
+    const { items, catalogReleaseId: base } = catalogDefinitionListResponseSchema.parse(list.body);
+    const definitionA = items.find(item => item.propertyKey === keyA)!;
+    const definitionB = items.find(item => item.propertyKey === keyB)!;
+
+    await openCatalogAt(page, "org-admin", `?subjectId=${fixture.chargerSubjectId}&q=queued_`);
+    const editor = page.getByRole("region", { name: "定义详情" });
+    const documentation = editor.getByLabel("说明", { exact: true });
+    const reason = editor.getByLabel("修改原因");
+    const save = editor.getByRole("button", { name: "保存内容修订" });
+    const load = editor.getByRole("button", { name: "加载最新修订", exact: true });
+    const open = (key: string) => page.getByRole("button", { name: `编辑 ${key}`, exact: true }).click();
+    const close = async () => {
+      await page.getByRole("dialog", { name: /^编辑 /u }).getByRole("button", { name: "关闭", exact: true }).first().click();
+      await expect(editor).toBeHidden();
+    };
+    const submit = async (definitionId: string, releaseId: string, edit: string, editReason: string) => {
+      const [candidate, queued] = await Promise.all([
+        page.waitForResponse(r => r.request().method() === "POST" && new URL(r.url()).pathname === candidatePath),
+        page.waitForResponse(r => r.request().method() === "POST" && /\/publication-candidates\/[^/]+\/publish$/u.test(new URL(r.url()).pathname)),
+        save.click(),
+      ]);
+      expect(candidate.status()).toBe(201);
+      expect(candidate.request().headers()["x-wiseeff-catalog-release"]).toBe(releaseId);
+      expect(candidate.request().postDataJSON()).toMatchObject({
+        changeSet: [{ definitionId, reason: editReason, content: { documentation: edit } }],
+      });
+      expect(queued.status()).toBe(201);
+      const job = catalogPublicationJobResponseSchema.parse(await queued.json()).item;
+      expect(job.status).toBe("queued");
+      await expect(editor.getByRole("region", { name: "内容修订结果" })).toContainText("入队");
+      return job.id;
+    };
+    const readRevision = async (id: string) => {
+      const read = await catalogJson(page.request, "GET", `/api/v2/catalog/definitions/${id}`);
+      expect(read.status).toBe(200);
+      return catalogDefinitionResponseSchema.parse(read.body).item.currentRevision;
+    };
+
+    await open(keyA);
+    await documentation.fill(draftA);
+    await reason.fill(reasonA);
+    await submit(definitionA.id, base, draftA, reasonA);
+    await close();
+    await open(keyB);
+    await documentation.fill(draftB);
+    await reason.fill(reasonB);
+    const staleJobId = await submit(definitionB.id, base, draftB, reasonB);
+
+    const writes: string[] = [];
+    page.on("request", request => {
+      const path = new URL(request.url()).pathname;
+      if (request.method() === "POST" && path.startsWith(candidatePath)) writes.push(path);
+    });
+    expect(await activateNext(db)).toBe("claimed");
+    const activeA = await readRevision(definitionA.id);
+    expect(activeA).toMatchObject({ revisionNumber: 2, documentation: draftA });
+    expect(await activateNext(db)).toBe("claimed");
+    const staleJob = await catalogJson(page.request, "GET", `/api/v2/catalog/publications/${staleJobId}`);
+    expect(staleJob.body).toMatchObject({ item: { status: "needs-rebase", effective: false } });
+    expect(await readRevision(definitionB.id)).toMatchObject({ revisionNumber: 1, documentation: "初始测量条件" });
+    await expect(load).toBeVisible({ timeout: 30_000 });
+    await expect(editor.getByRole("status").filter({ hasText: "目录版本已变化，本次修订尚未生效" })).toBeVisible();
+    await expect(page).toHaveURL(url => url.searchParams.get("catalogReleaseId") === base && url.searchParams.get("definitionId") === definitionB.id);
+    await expect(documentation).toHaveValue(draftB);
+    await expect(reason).toHaveValue(reasonB);
+    await load.scrollIntoViewIfNeeded();
+    await catalogScreenshot(page, testInfo, "queued-definition-needs-rebase");
+
+    await close();
+    await expect(page).toHaveURL(url => url.searchParams.get("catalogReleaseId") === activeA.publishedInCatalogReleaseId, { timeout: 30_000 });
+    await open(keyB);
+    await expect(documentation).toHaveValue(draftB);
+    await expect(reason).toHaveValue(reasonB);
+    await page.reload();
+    await expect(documentation).toHaveValue(draftB);
+    await expect(reason).toHaveValue(reasonB);
+    await load.click();
+    const review = editor.getByRole("region", { name: "核对最新修订" });
+    await expect(review).toContainText("这条参数的修订没有变化");
+    const confirm = review.getByRole("button", { name: "确认并继续编辑" });
+    await confirm.scrollIntoViewIfNeeded();
+    await catalogScreenshot(page, testInfo, "queued-definition-draft-recovered");
+    await confirm.click();
+    await expect(save).toBeEnabled();
+    await expect(documentation).toHaveValue(draftB);
+    await expect(reason).toHaveValue(reasonB);
+    expect(writes).toEqual([]);
+
+    await submit(definitionB.id, activeA.publishedInCatalogReleaseId, draftB, reasonB);
+    expect(await activateNext(db)).toBe("claimed");
+    await expect(editor.getByRole("region", { name: "内容修订结果" })).toContainText("已生效", { timeout: 30_000 });
+    expect(await readRevision(definitionA.id)).toEqual(activeA);
+    expect(await readRevision(definitionB.id)).toMatchObject({ revisionNumber: 2, documentation: draftB });
+    expect(writes).toHaveLength(2);
   } finally {
     await db.close();
   }

@@ -1,6 +1,6 @@
 import { SelectControl } from "@/components/common/SelectControl";
 import { DefinitionDocumentation } from "@/components/parameters/DefinitionDocumentation";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { CatalogActorKind } from "@/application/parameter-catalog/authority";
 import { catalogStateFromFailure, type CatalogDomainState } from "@/application/parameter-catalog/states";
@@ -50,11 +50,17 @@ import {
 import { createGovernanceIdempotencyKey } from "./governanceState";
 import { DtsExamplesEditor } from "./DtsExamplesEditor";
 import { DefinitionValueSchemaFields, definitionSchemaOf } from "./DefinitionValueSchemaFields";
-import { contentDraftOf, DefinitionRevisionReview, type ContentDraft } from "./DefinitionRevisionReview";
+import { contentDraftOf, DefinitionRevisionReview, reviewDraftOf, type ContentDraft, type ReviewDefinition, type ReviewDraft } from "./DefinitionRevisionReview";
+import {
+  forgetDefinitionPublication, listDefinitionPublications, markDefinitionPublicationMissing, publicationNeedsRebase,
+  storeDefinitionPublication, updateDefinitionPublicationJob
+} from "./definitionPublicationRecovery";
 
 export type DefinitionEditorBodyProps = {
   actor: CatalogActorKind;
   organizationId?: string;
+  currentPersonId?: string;
+  recoveryAllowed?: boolean;
   sessionPermissions?: readonly string[] | null;
   domainState: CatalogDomainState;
   catalog: ParameterCatalogRepository;
@@ -114,6 +120,9 @@ const awaitsSuccessorActivation = (error: unknown): boolean =>
   error instanceof WiseEffApiError &&
   (error.details.reason === "catalog-not-ready" || error.details.reason === "release-drift");
 
+const deniedPublicationRead = (error: unknown) => error instanceof WiseEffApiError &&
+  (error.code === "FORBIDDEN" || error.code === "UNAUTHENTICATED");
+
 const projectStatusLabel = {
   completed: "已完成",
   blocked: "已阻止",
@@ -136,6 +145,8 @@ const projectStatusLabel = {
 export function DefinitionEditorBody({
   actor,
   organizationId,
+  currentPersonId = "",
+  recoveryAllowed = true,
   sessionPermissions,
   domainState,
   catalog,
@@ -162,20 +173,25 @@ export function DefinitionEditorBody({
   const [subjectId, setSubjectId] = useState(definition.subject.id);
   const [propertyKey, setPropertyKey] = useState(definition.propertyKey);
   const [content, setContent] = useState(() => contentDraftOf(definition));
-  const [editingDefinition, setEditingDefinition] = useState(definition);
+  const [editingDefinition, setEditingDefinition] = useState<ReviewDefinition>(definition);
   const [recovery, setRecovery] = useState<{ target: string | null } | null>(null);
   const recoveryRead = useRef(0);
   const [loadingLatest, setLoadingLatest] = useState(false);
   useEffect(() => {
     setLoadingLatest(false);
     return () => { recoveryRead.current += 1; };
-  }, [catalog, definition.id, organizationId]);
+  }, [catalog, definition.id, organizationId, currentPersonId, recoveryAllowed]);
   const [reason, setReason] = useState("");
   const [selectedProjects, setSelectedProjects] = useState<string[]>([]);
   const [preview, setPreview] = useState<CatalogReplacementPreview | null>(null);
   const [publicationJob, setPublicationJob] = useState<
     CatalogPublicationJobResponse["item"] | null
   >(null);
+  const [submittedJobId, setSubmittedJobId] = useState<string | null>(null);
+  const [jobReadState, setJobReadState] = useState<"missing" | "denied" | "restored-active" | null>(null);
+  const publicationRead = useRef(0);
+  const initializedScope = useRef<string | null>(null);
+  const [discardRecoveryOpen, setDiscardRecoveryOpen] = useState(false);
   const [replacement, setReplacement] = useState<CatalogReplacement | null>(null);
   const [replacementRecords, setReplacementRecords] = useState<CatalogReplacement[] | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -189,11 +205,13 @@ export function DefinitionEditorBody({
   const [successor, setSuccessor] = useState(publishedSuccessor);
   const [successorSearch, setSuccessorSearch] = useState("");
   const [successorOptions, setSuccessorOptions] = useState<CatalogDefinitionResponse["item"][]>([]);
-  const [revisionCandidate, setRevisionCandidate] = useState<CatalogPublicationCandidateResponse["item"] | null>(null);
+  const [revisionCandidate, setRevisionCandidate] = useState<(CatalogPublicationCandidateResponse["item"] & { draftFingerprint?: string }) | null>(null);
   const [reviewId, setReviewId] = useState("");
   const [reviewing, setReviewing] = useState(false);
   const [previewIdempotencyKey, setPreviewIdempotencyKey] = useState<string | null>(null);
   const [idempotencyKey, setIdempotencyKey] = useState<string | null>(null);
+  const reviewFingerprint = () => JSON.stringify([content, subjectId, propertyKey, deprecated, successor, reason]);
+  const reviewInputChanged = revisionCandidate?.draftFingerprint !== undefined && revisionCandidate.draftFingerprint !== reviewFingerprint();
 
   const publicationState: CatalogDomainState = actor === "platform-admin" && domainState.kind === "retired" &&
     (domainState.target === "registration" || (domainState.target === "definition" && definition.lifecycle === "deprecated"))
@@ -208,26 +226,39 @@ export function DefinitionEditorBody({
     ? "当前目录暂不允许发布，请查看发布状态说明。"
     : "当前会话缺少目录发布权限。";
 
-  useEffect(() => {
-    setPhase("compose");
-    setSubjectId(definition.subject.id);
-    setPropertyKey(definition.propertyKey);
-    setContent(contentDraftOf(definition));
-    setEditingDefinition(definition);
+  const applyDraft = (base: ReviewDefinition, { subjectId, propertyKey, lifecycle, ...fields }: ReviewDraft) => {
+    setSubjectId(subjectId);
+    setPropertyKey(propertyKey);
+    setDeprecated(lifecycle.deprecated);
+    setSuccessor(lifecycle.successor);
+    setContent(fields);
+    setEditingDefinition(base);
+  };
+
+  useLayoutEffect(() => {
+    const scope = JSON.stringify([currentPersonId, organizationId, definition.id]);
+    const scopeChanged = scope !== initializedScope.current;
+    initializedScope.current = scope;
+    const stored = recoveryAllowed ? listDefinitionPublications(currentPersonId, organizationId ?? "").find(item => item.definitionId === definition.id) : undefined;
+    // A permission update only mounts or removes a submitted draft. Ordinary unsaved edits stay in place.
+    if (!scopeChanged && !stored && !submittedJobId) return;
+    setPhase(stored ? "content-saved" : "compose");
+    applyDraft(stored?.original ?? definition, stored?.draft ?? reviewDraftOf(definition));
     setRecovery(null);
-    setReason("");
+    setReason(stored?.reason ?? "");
     setSelectedProjects([]);
     setPreview(null);
     setReplacement(null);
     setReplacementRecords(null);
-    setPublicationJob(null);
+    setSubmittedJobId(stored?.job.id ?? null);
+    setPublicationJob(stored?.job ?? null);
+    setJobReadState(stored?.jobMissing ? "missing" : stored && publicationSuccessKind(stored.job) ? "restored-active" : null);
+    setDiscardRecoveryOpen(false);
     setConfirmOpen(false);
     setPending(false);
     setError("");
     setExistingDefinition(null);
     setMergeChoices({});
-    setDeprecated(definition.lifecycle === "deprecated");
-    setSuccessor(publishedSuccessor);
     setSuccessorSearch("");
     setSuccessorOptions([]);
     setRevisionCandidate(null);
@@ -236,10 +267,10 @@ export function DefinitionEditorBody({
     setPreviewIdempotencyKey(null);
     setIdempotencyKey(null);
     setHistoryOpen(false);
-    // Reset only when the edited definition changes; a refreshed snapshot yields a
-    // new object for the same definition and must not collapse the disclosure.
+    return () => { publicationRead.current += 1; };
+    // A fresh release for this same editor must preserve the user's input.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [definition.id]);
+  }, [definition.id, organizationId, currentPersonId, recoveryAllowed]);
 
   const definitionSubject = useMemo(
     () => subjects.find((subject) => subject.id === definition.subject.id),
@@ -318,20 +349,26 @@ export function DefinitionEditorBody({
     return () => window.removeEventListener("beforeunload", preventUnload);
   }, [dirty, pending]);
 
+  const beginRevisionReview = () => {
+    publicationRead.current += 1;
+    setPublicationJob(null);
+    setJobReadState(null);
+    setRecovery({ target: null });
+    setRevisionCandidate(null);
+    setPreview(null);
+    setExistingDefinition(null);
+    setMergeChoices({});
+    setReviewId("");
+    setReviewing(false);
+    setIdempotencyKey(null);
+    setPreviewIdempotencyKey(null);
+    setPhase("compose");
+    setError("");
+  };
+
   const showEditFailure = (caught: unknown) => {
-    if (caught instanceof WiseEffApiError && caught.details.reason === "release-drift") {
-      setRecovery({ target: null });
-      setRevisionCandidate(null);
-      setPreview(null);
-      setExistingDefinition(null);
-      setMergeChoices({});
-      setReviewId("");
-      setReviewing(false);
-      setIdempotencyKey(null);
-      setPreviewIdempotencyKey(null);
-      setPhase("compose");
-      setError("");
-    } else setError(failureText(caught));
+    if (caught instanceof WiseEffApiError && caught.details.reason === "release-drift") beginRevisionReview();
+    else setError(failureText(caught));
   };
 
   const loadLatestRevision = async () => {
@@ -353,43 +390,61 @@ export function DefinitionEditorBody({
     }
   };
 
+  const applyPublicationStatus = async (job: CatalogPublicationJobResponse["item"], attempt: number) => {
+    if (attempt !== publicationRead.current) return;
+    if (publicationSuccessKind(job)) {
+      try { await onRefreshEvidence?.(); }
+      catch (caught) {
+        if (attempt !== publicationRead.current) return;
+        setPublicationJob(job);
+        setJobReadState(deniedPublicationRead(caught) ? "denied" : "restored-active");
+        setError("修订已生效，读取当前目录失败。请刷新发布状态。");
+        return;
+      }
+    }
+    if (attempt !== publicationRead.current) return;
+    updateDefinitionPublicationJob(currentPersonId, organizationId ?? "", definition.id, job);
+    setPublicationJob(job);
+    setJobReadState(null);
+    setError("");
+  };
+
   const refreshPublication = async () => {
     if (!publicationJob) return;
+    const attempt = ++publicationRead.current;
+    let job: CatalogPublicationJobResponse["item"];
     try {
-      const response = await catalog.getPublication(publicationJob.id);
-      if (publicationSuccessKind(response.item)) await onRefreshEvidence?.();
-      setPublicationJob(response.item);
-      setError("");
+      ({ item: job } = await catalog.getPublication(publicationJob.id));
+      if (job.id !== publicationJob.id) throw new Error("发布状态与当前任务不匹配。");
     } catch (caught) {
-      setError(failureText(caught));
+      if (attempt !== publicationRead.current) return;
+      if (caught instanceof WiseEffApiError && caught.code === "NOT_FOUND") {
+        markDefinitionPublicationMissing(currentPersonId, organizationId ?? "", definition.id, publicationJob.id);
+        setJobReadState("missing");
+        setError("");
+      } else if (deniedPublicationRead(caught)) {
+        setJobReadState("denied");
+        setError("当前会话无法读取发布任务。恢复访问权限后可刷新发布状态。");
+      } else setError(failureText(caught));
+      return;
     }
+    await applyPublicationStatus(job, attempt);
   };
+  const pollPublication = useEffectEvent(refreshPublication);
   const publicationJobId = publicationJob?.id;
-  const publicationPending = publicationJobIsPending(publicationJob);
+  const publicationPending = recoveryAllowed && (jobReadState === "restored-active" || (!jobReadState && publicationJobIsPending(publicationJob)));
 
   useEffect(() => {
     if (!publicationJobId || !publicationPending) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
-      let keepPolling = true;
-      try {
-        const response = await catalog.getPublication(publicationJobId);
-        if (cancelled) return;
-        if (publicationSuccessKind(response.item)) await onRefreshEvidence?.();
-        if (cancelled) return;
-        keepPolling = publicationJobIsPending(response.item);
-        setPublicationJob(response.item);
-        setError("");
-      } catch (caught) {
-        if (!cancelled) setError(failureText(caught));
-      } finally {
-        if (!cancelled && keepPolling) timer = setTimeout(() => void poll(), 1000);
-      }
+      await pollPublication();
+      if (!cancelled) timer = setTimeout(() => void poll(), 1000);
     };
     timer = setTimeout(() => void poll(), 1000);
-    return () => { cancelled = true; clearTimeout(timer); };
-  }, [catalog, publicationJobId, publicationPending, onRefreshEvidence]);
+    return () => { cancelled = true; publicationRead.current += 1; clearTimeout(timer); };
+  }, [catalog, publicationJobId, publicationPending]);
 
   const runPreview = async (mergeIntoDefinitionId?: string) => {
     if (!editable || !targetSubjectAllowed || needsReview || pending) return;
@@ -473,13 +528,19 @@ export function DefinitionEditorBody({
   };
 
   /** Content-only edit: publish a revision, no project reference moves. */
-  const finishContentPublication = async (job: CatalogPublicationJobResponse["item"]) => {
+  const finishContentPublication = async (job: CatalogPublicationJobResponse["item"], ownDraft = true) => {
+    setJobReadState(null);
+    setSubmittedJobId(ownDraft ? job.id : null);
+    if (recoveryAllowed && ownDraft && (publicationJobIsPending(job) || publicationNeedsRebase(job) || publicationSuccessKind(job))) {
+      storeDefinitionPublication(currentPersonId, organizationId ?? "", {
+        definitionId: definition.id, catalogReleaseId, job, original: editingDefinition,
+        draft: { ...content, subjectId, propertyKey, lifecycle: { deprecated, successor } }, reason,
+      });
+    }
     setPublicationJob(job);
     setPhase("content-saved");
     onCompleted?.();
-    if (publicationSuccessKind(job)) {
-      try { await onRefreshEvidence?.(); } catch (caught) { setError(failureText(caught)); }
-    }
+    if (publicationSuccessKind(job)) await applyPublicationStatus(job, ++publicationRead.current);
   };
 
   const saveContentRevision = async () => {
@@ -496,7 +557,7 @@ export function DefinitionEditorBody({
     setPending(true);
     setError("");
     try {
-      const key = idempotencyKey ?? (createIdempotencyKey ?? createGovernanceIdempotencyKey)();
+      const key = (!reviewInputChanged && idempotencyKey) || (createIdempotencyKey ?? createGovernanceIdempotencyKey)();
       setIdempotencyKey(key);
       const candidate = await catalog.createPublicationCandidate(
         { changeSet: deprecationChanged ? [{ op: "revise-definition", definitionId: definition.id, class: "semantic",
@@ -504,7 +565,7 @@ export function DefinitionEditorBody({
         { catalogReleaseId }
       );
       if (deprecationChanged || (candidate.item.riskClass === "high" && !canReviewRevision)) {
-        setRevisionCandidate(candidate.item);
+        setRevisionCandidate({ ...candidate.item, draftFingerprint: reviewFingerprint() });
         setReviewing(canReviewRevision);
         return;
       }
@@ -570,14 +631,14 @@ export function DefinitionEditorBody({
   };
 
   const publishReviewedRevision = async () => {
-    if (needsReview || !canReviewRevision || !reviewing || !revisionCandidate || revisionCandidate.expectedBaseReleaseId !== catalogReleaseId) return;
+    if (needsReview || reviewInputChanged || !canReviewRevision || !reviewing || !revisionCandidate || revisionCandidate.expectedBaseReleaseId !== catalogReleaseId) return;
     setPending(true);
     setError("");
     try {
       const key = idempotencyKey ?? (createIdempotencyKey ?? createGovernanceIdempotencyKey)();
       setIdempotencyKey(key);
       const result = await catalog.publishPublicationCandidate(revisionCandidate.id, { idempotencyKey: key }, { catalogReleaseId });
-      await finishContentPublication(result.item);
+      await finishContentPublication(result.item, revisionCandidate.draftFingerprint !== undefined);
     } catch (caught) {
       showEditFailure(caught);
     } finally {
@@ -627,8 +688,8 @@ export function DefinitionEditorBody({
       setReplacement(response.item);
       setPhase("executed");
       setConfirmOpen(false);
-      void onRefreshEvidence?.();
       onCompleted?.();
+      await onRefreshEvidence?.();
     } catch (caught) {
       setError(failureText(caught));
       setConfirmOpen(false);
@@ -655,7 +716,7 @@ export function DefinitionEditorBody({
         { catalogReleaseId, idempotencyKey: key, ifMatch: replacement.etag }
       );
       setReplacement(response.item);
-      void onRefreshEvidence?.();
+      await onRefreshEvidence?.();
     } catch (caught) {
       setError(failureText(caught));
     } finally {
@@ -1241,13 +1302,23 @@ export function DefinitionEditorBody({
             <div className="definition-editor__card-header">
               <h3 className="definition-editor__card-title">内容修订结果</h3>
             </div>
-            <p>{publicationStatusCopy(publicationJob).message}</p>
-            {publicationJobIsPending(publicationJob) ? (
+            {jobReadState === "denied" ? null : publicationNeedsRebase(publicationJob) || jobReadState === "missing" ? (
+              submittedJobId === publicationJob.id ? <>
+                <p role="status">{jobReadState === "missing"
+                  ? "未找到原发布任务。请加载最新修订，核对已发布的值和本次输入后再决定是否保存。"
+                  : "目录版本已变化，本次修订尚未生效。已保留提交的内容和修改原因，请加载最新修订并核对后再保存。"}</p>
+                {onSelectRelease ? <button type="button" className="button primary" disabled={pending}
+                  onClick={() => { beginRevisionReview(); void loadLatestRevision(); }}>加载最新修订</button> : null}
+                <button type="button" className="button subtle" onClick={() => setDiscardRecoveryOpen(true)}>放弃本次草稿</button>
+              </> : <p role="status">{jobReadState === "missing" ? "未找到原发布任务，请检查已发布的修订。" :
+                "目录版本已变化，此候选未生效。请提交人基于最新修订创建新候选后重新复核。"}</p>
+            ) : <p>{publicationStatusCopy(publicationJob).message}</p>}
+            {publicationJobIsPending(publicationJob) && !jobReadState ? (
               <p className="parameter-catalog__muted">
                 发布任务仍在处理中，状态将自动更新。
               </p>
             ) : null}
-            {publicationJobIsPending(publicationJob) || error ? <button type="button" className="button subtle" onClick={() => void refreshPublication()}>刷新发布状态</button> : null}
+            {publicationJobIsPending(publicationJob) || jobReadState || error ? <button type="button" className="button subtle" onClick={() => void refreshPublication()}>刷新发布状态</button> : null}
             {onClose ? (
               <div className="dialog-actions definition-editor__dialog-actions">
                 <button type="button" className="button subtle" onClick={onClose}>
@@ -1268,13 +1339,11 @@ export function DefinitionEditorBody({
             key={JSON.stringify([catalogReleaseId, definition.currentRevision.id])}
             original={editingDefinition} latest={definition} writable={editable} onReload={loadLatestRevision}
             draft={{ ...content, subjectId, propertyKey, lifecycle: { deprecated, successor } }}
-            onConfirm={({ subjectId: nextSubject, propertyKey: nextKey, lifecycle, ...merged }) => {
-              setSubjectId(nextSubject);
-              setPropertyKey(nextKey);
-              setDeprecated(lifecycle.deprecated);
-              setSuccessor(lifecycle.successor);
-              setContent(merged);
-              setEditingDefinition(definition);
+            onConfirm={merged => {
+              applyDraft(definition, merged);
+              const stored = listDefinitionPublications(currentPersonId, organizationId ?? "")
+                .find(item => item.definitionId === definition.id && item.job.id === submittedJobId);
+              if (stored) storeDefinitionPublication(currentPersonId, organizationId ?? "", { ...stored, original: definition, draft: merged, reason });
               setRecovery(null);
               setError("");
               setRevisionCandidate(null);
@@ -1324,7 +1393,8 @@ export function DefinitionEditorBody({
                 revisionCandidate.impactSummary.definitionReplacement.subjectId}</dd>
             </> : null}
           </dl>
-          {canReviewRevision && reviewing ? <button type="button" className="button primary" disabled={pending || revisionCandidate.expectedBaseReleaseId !== catalogReleaseId}
+          {reviewInputChanged ? <p role="status">输入已修改，请重新预览本次修订。</p> : null}
+          {canReviewRevision && reviewing ? <button type="button" className="button primary" disabled={pending || reviewInputChanged || revisionCandidate.expectedBaseReleaseId !== catalogReleaseId}
             onClick={() => void publishReviewedRevision()}>确认发布定义候选</button> : null}
           {revisionCandidate.expectedBaseReleaseId !== catalogReleaseId ? <p role="alert">目录版本已变化，请重新预览。</p> : null}
         </section> : null}
@@ -1335,6 +1405,24 @@ export function DefinitionEditorBody({
           </details>
         ) : null}
       </section>
+      <ConfirmDialog open={discardRecoveryOpen} title="放弃本次草稿？"
+        description="将清除这次未生效的输入和修改原因。已发布的参数修订会保留。"
+        confirmLabel="放弃草稿" cancelLabel="保留草稿"
+        onCancel={() => setDiscardRecoveryOpen(false)}
+        onConfirm={() => {
+          if (submittedJobId) forgetDefinitionPublication(currentPersonId, organizationId ?? "", definition.id, submittedJobId);
+          setSubmittedJobId(null);
+          setDiscardRecoveryOpen(false);
+          setPublicationJob(null);
+          setReason("");
+          setRecovery(null);
+          setError("");
+          setPhase("compose");
+          setIdempotencyKey(null);
+          setRevisionCandidate(null);
+          applyDraft(definition, reviewDraftOf(definition));
+          onClose?.();
+        }} />
       <ConfirmDialog
         open={confirmOpen && canPublish}
         title={preview?.impact.selectedProjectCount === 0 ? "确认执行身份纠错" : "确认执行身份纠错迁移"}

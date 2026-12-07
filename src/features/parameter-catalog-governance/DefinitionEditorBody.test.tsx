@@ -19,10 +19,19 @@ import { catalogStateFromFailure, deriveCatalogDomainState } from "@/application
 import { WiseEffApiError } from "@/infrastructure/http/apiClient";
 
 import { DefinitionEditorBody } from "./DefinitionEditorBody";
+import { listDefinitionPublications, storeDefinitionPublication, updateDefinitionPublicationJob } from "./definitionPublicationRecovery";
+import { reviewDraftOf } from "./DefinitionRevisionReview";
 import { publicationCopy } from "./publicationState";
 import { createMockKnowledgeRepository } from "@/infrastructure/mock/mockKnowledgeRepository";
 
 const ready = deriveCatalogDomainState({ document: readyCatalogDocument });
+
+function submitStoredRevision(user: string, org: string, job = catalogPublicationJob) {
+  storeDefinitionPublication(user, org, {
+    definitionId: activeDefinition.id, catalogReleaseId: CATALOG_RELEASE_ID, job, original: activeDefinition,
+    draft: { ...reviewDraftOf(activeDefinition), displayName: "我的名称", unit: "" }, reason: "调整名称并清空单位",
+  });
+}
 
 function EditorDialog({ children }: PropsWithChildren) {
   return <ModalDialog open className="confirm-dialog" onDismiss={() => undefined}>
@@ -324,6 +333,91 @@ describe("DefinitionEditorBody", () => {
     })] }, { catalogReleaseId: latestId });
   });
 
+  it("recovers a submitted edit against a newer revision of the same definition in its own account and organization", async () => {
+    const currentPersonId = "queue-editor-user";
+    const organizationId = "org-draft-owner";
+    submitStoredRevision(currentPersonId, organizationId);
+    updateDefinitionPublicationJob(currentPersonId, organizationId, activeDefinition.id,
+      { ...catalogPublicationJob, status: "needs-rebase", failure: { class: "lineage", reason: "needs-rebase" } });
+    const ports = createMockCatalogPorts({ scenario: "ready" });
+    const select = vi.fn();
+    const latest = { ...activeDefinition, currentRevision: { ...activeDefinition.currentRevision,
+      id: "revision-next", revisionNumber: activeDefinition.currentRevision.revisionNumber + 1,
+      displayName: "另一人的名称", documentation: "最新线上说明",
+    } };
+    const editor = (user: string, org: string, recoveryAllowed = true) => <DefinitionEditorBody
+      currentPersonId={user} organizationId={org} authoringAllowed publishingAllowed actor="org-admin"
+      sessionPermissions={["catalog:author", "catalog:publish"]} recoveryAllowed={recoveryAllowed}
+      catalogReleaseId="current-release" catalog={ports.catalog} subjects={[registeredSubject]}
+      history={null} definition={latest} domainState={ready} onSelectRelease={select} />;
+    vi.spyOn(ports.catalog, "getCatalog").mockResolvedValue({ item: { ...readyCatalogDocument.item, catalogReleaseId: "current-release" } });
+    const create = vi.spyOn(ports.catalog, "createPublicationCandidate");
+    const publish = vi.spyOn(ports.catalog, "publishPublicationCandidate");
+    const { rerender } = render(editor("other-user", organizationId));
+    expect(screen.getByLabelText("显示名")).toHaveValue("另一人的名称");
+    rerender(editor(currentPersonId, "other-organization"));
+    expect(screen.getByLabelText("修改原因")).toHaveValue("");
+    rerender(editor(currentPersonId, organizationId));
+    expect(await screen.findByLabelText("修改原因")).toHaveValue("调整名称并清空单位");
+    rerender(editor(currentPersonId, organizationId, false));
+    expect(screen.queryByRole("button", { name: "加载最新修订" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("修改原因")).toHaveValue("");
+    rerender(editor(currentPersonId, organizationId));
+    fireEvent.click(screen.getByRole("button", { name: "加载最新修订" }));
+    const review = await screen.findByRole("region", { name: "核对最新修订" });
+    const confirm = within(review).getByRole("button", { name: "确认并继续编辑" });
+    expect(confirm).toBeDisabled();
+    fireEvent.click(within(review).getByRole("radio", { name: "使用我的输入" }));
+    fireEvent.click(confirm);
+    expect(screen.getByLabelText("显示名")).toHaveValue("我的名称");
+    expect(screen.getByLabelText("说明")).toHaveValue("最新线上说明");
+    expect(screen.getByLabelText("单位")).toHaveValue("");
+    expect(create).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "保存内容修订" }));
+    await waitFor(() => expect(create).toHaveBeenCalledWith({ changeSet: [expect.objectContaining({
+      definitionId: activeDefinition.id, reason: "调整名称并清空单位",
+      content: expect.objectContaining({ displayName: "我的名称", documentation: "最新线上说明", unit: null }),
+    })] }, { catalogReleaseId: "current-release" }));
+  });
+
+  it("lets the owner keep or discard a missing submitted job after reopening the definition", async () => {
+    const currentPersonId = "missing-job-owner";
+    const organizationId = "missing-job-org";
+    submitStoredRevision(currentPersonId, organizationId);
+    const first = renderDialog(undefined, undefined, { currentPersonId, organizationId, onSelectRelease: vi.fn() });
+    vi.spyOn(first.catalog, "getPublication").mockRejectedValue(new WiseEffApiError("NOT_FOUND", "gone", {}, "missing"));
+    fireEvent.click(screen.getByRole("button", { name: "刷新发布状态" }));
+    expect(await screen.findByText(/未找到原发布任务/)).toBeVisible();
+    expect(listDefinitionPublications(currentPersonId, organizationId)[0].jobMissing).toBe(true);
+    first.unmount();
+    renderDialog(undefined, undefined, { currentPersonId, organizationId, onSelectRelease: vi.fn() });
+    expect(await screen.findByRole("button", { name: "加载最新修订" })).toBeVisible();
+    expect(screen.getByLabelText("修改原因")).toHaveValue("调整名称并清空单位");
+    fireEvent.click(screen.getByRole("button", { name: "放弃本次草稿" }));
+    fireEvent.click(screen.getByRole("button", { name: "保留草稿" }));
+    expect(listDefinitionPublications(currentPersonId, organizationId)).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "放弃本次草稿" }));
+    fireEvent.click(screen.getByRole("button", { name: "放弃草稿" }));
+    expect(listDefinitionPublications(currentPersonId, organizationId)).toHaveLength(0);
+    expect(screen.getByLabelText("显示名")).toBeEnabled();
+    expect(screen.getByLabelText("修改原因")).toHaveValue("");
+  });
+
+  it("finishes a restored active receipt after a transient failure reading the current release", async () => {
+    const currentPersonId = "active-job-owner";
+    const organizationId = "active-job-org";
+    const active = { ...catalogPublicationJob, status: "active" as const, effective: true, isCurrent: true, currentness: "active" as const };
+    submitStoredRevision(currentPersonId, organizationId, active);
+    const refresh = vi.fn().mockRejectedValueOnce(new WiseEffApiError("NOT_FOUND", "catalog unavailable", {}, "catalog")).mockResolvedValue(undefined);
+    const { catalog } = renderDialog(undefined, undefined, { currentPersonId, organizationId, onRefreshEvidence: refresh });
+    vi.spyOn(catalog, "getPublication").mockResolvedValue({ item: active });
+    await waitFor(() => expect(refresh).toHaveBeenCalled(), { timeout: 2500 });
+    expect(listDefinitionPublications(currentPersonId, organizationId)[0].jobMissing).toBeFalsy();
+    await waitFor(() => expect(listDefinitionPublications(currentPersonId, organizationId)).toHaveLength(0), { timeout: 2500 });
+    expect(screen.getByRole("region", { name: "内容修订结果" })).toHaveTextContent("已生效");
+  });
+
   it("ignores a superseded current-release read and can confirm an unchanged definition on the new release", async () => {
     const { catalog } = createMockCatalogPorts({ scenario: "ready" });
     const other = createMockCatalogPorts({ scenario: "ready" }).catalog;
@@ -502,6 +596,11 @@ describe("DefinitionEditorBody", () => {
       expect(screen.queryByRole("button", { name: "确认发布定义候选" })).not.toBeInTheDocument();
       return;
     }
+    await user.type(screen.getByLabelText("修改原因"), "，补充依据");
+    expect(screen.getByRole("button", { name: "确认发布定义候选" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "预览弃用修订" }));
+    expect(candidate).toHaveBeenLastCalledWith({ changeSet: [expect.objectContaining({ reason: "撤销误弃用，补充依据" })] },
+      { catalogReleaseId: CATALOG_RELEASE_ID });
     await user.click(screen.getByRole("button", { name: "确认发布定义候选" }));
     await waitFor(() => expect(publish).toHaveBeenCalledWith(
       "ccand_withdrawal", { idempotencyKey: "idem-847-correction" }, { catalogReleaseId: CATALOG_RELEASE_ID }
@@ -784,10 +883,10 @@ describe("DefinitionEditorBody", () => {
   it("reports dirty and pending state and follows content publication to completion", async () => {
     const user = userEvent.setup();
     const ports = createMockCatalogPorts({ scenario: "ready", publicationOutcome: "queued" });
-    const read = vi.spyOn(ports.catalog, "getPublication").mockRejectedValueOnce(new Error("temporary transport failure")).mockResolvedValue({ item: {
-      id: "job-content", candidateId: "candidate-content", status: "active", attemptCount: 1,
+    const read = vi.spyOn(ports.catalog, "getPublication").mockRejectedValueOnce(new Error("temporary transport failure")).mockImplementation(async id => ({ item: {
+      id, candidateId: "candidate-content", status: "active", attemptCount: 1,
       effective: true, isCurrent: true, currentness: "active", failure: null
-    } });
+    } }));
     const state = vi.fn();
     render(<DefinitionEditorBody authoringAllowed publishingAllowed history={<div />} actor="org-admin"
       sessionPermissions={["catalog:author", "catalog:publish"]} domainState={ready} catalog={ports.catalog}

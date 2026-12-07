@@ -10,6 +10,7 @@ import { deriveCatalogDomainState } from "@/application/parameter-catalog/states
 import type { CatalogPageProps } from "@/features/parameter-catalog/CatalogPage";
 import type { ParameterCatalogRepository } from "@/application/ports/ParameterCatalogRepository";
 import { CatalogOrganizationSurface } from "./CatalogOrganizationSurface";
+import { forgetDefinitionPublication, listDefinitionPublications } from "./definitionPublicationRecovery";
 
 // Isolate the heavy catalog page, but keep the real editor and its subject select.
 // These are component/port-double tests, not public API or browser evidence.
@@ -54,11 +55,11 @@ function deferredPage() {
   return { promise, resolve, reject };
 }
 
-function surface(catalog: ParameterCatalogRepository, onAnchorChange = vi.fn()) {
+function surface(catalog: ParameterCatalogRepository, onAnchorChange = vi.fn(), search = "") {
   return <CatalogOrganizationSurface
     catalog={catalog} governance={createMockCatalogPorts({ scenario: "ready" }).governance}
     actor="org-admin" sessionPermissions={["catalog:author", "catalog:publish"]}
-    search="" onAnchorChange={onAnchorChange} currentPersonId="person-admin"
+    search={search} onAnchorChange={onAnchorChange} currentPersonId="person-admin"
   />;
 }
 
@@ -119,11 +120,11 @@ describe("CatalogOrganizationSurface editor subject collection", () => {
     const current = vi.spyOn(catalog, "getCatalog").mockResolvedValueOnce(readyCatalogDocument).mockResolvedValue({
       ...readyCatalogDocument, item: { ...readyCatalogDocument.item!, catalogReleaseId: latest }
     });
-    vi.spyOn(catalog, "getPublication").mockResolvedValue({ item: {
-      ...catalogPublicationJob, status: "active", effective: true, isCurrent: true, currentness: "active"
-    } });
+    vi.spyOn(catalog, "getPublication").mockImplementation(async id => ({ item: {
+      ...catalogPublicationJob, id, status: "active", effective: true, isCurrent: true, currentness: "active"
+    } }));
     const navigate = vi.fn();
-    render(surface(catalog, navigate));
+    render(surface(catalog, navigate, "?definitionId=" + activeDefinition.id));
     await user.click(screen.getByRole("button", { name: "打开定义编辑器" }));
     await user.type(await screen.findByLabelText("显示名"), "更新");
     await user.type(screen.getByLabelText("修改原因"), "发布内容修订");
@@ -132,6 +133,33 @@ describe("CatalogOrganizationSurface editor subject collection", () => {
     expect(current).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(navigate).toHaveBeenCalledWith(expect.stringContaining(`catalogReleaseId=${latest}`), "replace"), { timeout: 4000 });
     expect(screen.getByRole("region", { name: "内容修订结果" })).toHaveTextContent("目录发布已生效");
+  });
+
+  it("does not reopen a dismissed editor when its activation read finishes late", async () => {
+    const user = userEvent.setup();
+    const ports = createMockCatalogPorts({ scenario: "ready", publicationOutcome: "queued" });
+    const currentPersonId = "foreground-publication";
+    let finish!: (response: Awaited<ReturnType<ParameterCatalogRepository["getCatalog"]>>) => void;
+    vi.spyOn(ports.catalog, "getCatalog").mockImplementation(async query => query?.catalogReleaseId ? readyCatalogDocument
+      : new Promise(resolve => { finish = resolve; }));
+    vi.spyOn(ports.catalog, "getPublication").mockImplementation(async id => ({ item: {
+      ...catalogPublicationJob, id, status: "active", effective: true, isCurrent: true, currentness: "active"
+    } }));
+    const navigate = vi.fn();
+    const view = render(<CatalogOrganizationSurface {...ports} currentPersonId={currentPersonId}
+      organizationId={CATALOG_ORGANIZATION_ID} actor="org-admin" sessionPermissions={["catalog:author", "catalog:publish"]}
+      search={`?definitionId=${activeDefinition.id}&catalogReleaseId=${CATALOG_RELEASE_ID}`} onAnchorChange={navigate} />);
+    await user.click(screen.getByRole("button", { name: "打开定义编辑器" }));
+    await user.type(await screen.findByLabelText("显示名"), "更新");
+    await user.type(screen.getByLabelText("修改原因"), "跟踪已提交的修订");
+    await user.click(screen.getByRole("button", { name: "保存内容修订" }));
+    await waitFor(() => expect(finish).toBeTypeOf("function"), { timeout: 4000 });
+    view.unmount();
+    await act(async () => finish({ item: { ...readyCatalogDocument.item, catalogReleaseId: "crel_late" } }));
+    expect(navigate).not.toHaveBeenCalled();
+    const [record] = listDefinitionPublications(currentPersonId, CATALOG_ORGANIZATION_ID);
+    expect(record?.definitionId).toBe(activeDefinition.id);
+    forgetDefinitionPublication(currentPersonId, CATALOG_ORGANIZATION_ID, activeDefinition.id, record!.job.id);
   });
 
   it("ignores an automatic evidence check that finishes after the organization changes", async () => {

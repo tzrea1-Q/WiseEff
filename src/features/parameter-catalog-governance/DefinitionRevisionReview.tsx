@@ -4,12 +4,12 @@ import type { CatalogDefinitionResponse } from "@/infrastructure/http/parameterC
 import { definitionSchemaDraftOf, definitionSchemaOf } from "./DefinitionValueSchemaFields";
 import type { PublicationDraft, PublicationValueSchema } from "./publicationState";
 
-type Definition = CatalogDefinitionResponse["item"];
+export type ReviewDefinition = Pick<CatalogDefinitionResponse["item"], "id" | "subject" | "propertyKey" | "lifecycle" | "currentRevision">;
 export type ContentDraft = Pick<PublicationDraft,
   "displayName" | "documentation" | "description" | "unit" | "examples" | "dtsExamples"
 > & { schema: ReturnType<typeof definitionSchemaDraftOf> };
 
-export function contentDraftOf(definition: Definition): ContentDraft {
+export function contentDraftOf(definition: ReviewDefinition): ContentDraft {
   const revision = definition.currentRevision;
   return {
     displayName: revision.displayName,
@@ -27,11 +27,11 @@ const labels = {
   examples: "示例", dtsExamples: "DTS 示例", subjectId: "主体", propertyKey: "属性键", lifecycle: "弃用状态与后继定义",
 };
 type Field = keyof typeof labels;
-type ReviewDraft = ContentDraft & {
+export type ReviewDraft = ContentDraft & {
   subjectId: string; propertyKey: string; lifecycle: { deprecated: boolean; successor: string };
 };
 const fields = Object.keys(labels) as Field[];
-const draftOf = (item: Definition): ReviewDraft => ({
+export const reviewDraftOf = (item: ReviewDefinition): ReviewDraft => ({
   ...contentDraftOf(item), subjectId: item.subject.id, propertyKey: item.propertyKey,
   lifecycle: { deprecated: item.lifecycle === "deprecated", successor: item.currentRevision.successorDefinitionId ?? "" },
 });
@@ -48,13 +48,13 @@ function display(value: unknown): string {
 
 /** Merge only explicit local changes onto the revision the user has just read. */
 export function DefinitionRevisionReview({ original, latest, draft, writable, onConfirm, onReload }: {
-  original: Definition; latest: Definition; draft: ReviewDraft; writable: boolean;
+  original: ReviewDefinition; latest: ReviewDefinition; draft: ReviewDraft; writable: boolean;
   onConfirm: (merged: ReviewDraft) => void;
   onReload: () => void;
 }) {
   const [choices, setChoices] = useState<Partial<Record<Field, "local" | "latest">>>({});
-  const base = draftOf(original);
-  const incoming = draftOf(latest);
+  const base = reviewDraftOf(original);
+  const incoming = reviewDraftOf(latest);
   const merged = { ...draft };
   function adopt<K extends Field>(key: K) { merged[key] = incoming[key]; }
   const changes = fields.flatMap(key => {

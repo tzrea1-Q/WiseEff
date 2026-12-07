@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import {
   catalogActorForRole,
@@ -17,6 +17,7 @@ import { onDefinitionImportHandoff, takeDefinitionImportHandoff } from "@/featur
 
 import { CatalogHistoryBody } from "../parameter-catalog/CatalogPage";
 import { DefinitionEditorBody } from "./DefinitionEditorBody";
+import { useBackgroundDefinitionPublications } from "./useBackgroundDefinitionPublications";
 import { DefinitionLifecycleDialog, type DefinitionLifecycleIntent } from "./DefinitionLifecycleDialog";
 
 import { createGovernanceIdempotencyKey } from "./governanceState";
@@ -129,6 +130,7 @@ export function CatalogOrganizationSurface({
   useEffect(() => onDefinitionImportHandoff(() => setHandoffEpoch((value) => value + 1)), []);
   const [actionRegistrationId, setActionRegistrationId] = useState<string | null>(null);
   const [surfaceEpoch, setSurfaceEpoch] = useState(0);
+  const [deletionOpen, setDeletionOpen] = useState(false);
   const [pendingWorkOpen, setPendingWorkOpen] = useState(Boolean(anchor.reviewItemId) || reviewQueueRequested);
   const [reviewEditorActive, setReviewEditorActive] = useState(false);
   const [reviewCount, setReviewCount] = useState<number | null | undefined>(undefined);
@@ -236,12 +238,27 @@ export function CatalogOrganizationSurface({
       catalogReleaseId: releaseId, cursor: null, cursorTrail: null }), "replace");
     setSurfaceEpoch((value) => value + 1);
   }, [search, onAnchorChange]);
-  const refreshCurrentCatalog = useCallback(async () => {
+  const routeGeneration = useRef(0);
+  useLayoutEffect(() => () => { routeGeneration.current += 1; }, [catalog, search, currentPersonId, organizationId]);
+  const refreshCurrentCatalog = useCallback(async (requireSameRoute = false) => {
+    const generation = routeGeneration.current;
     const latest = await catalog.getCatalog();
     if (!latest.item) throw new Error("Catalog is not published");
-    selectCatalogRelease(latest.item.catalogReleaseId);
+    if (generation === routeGeneration.current) selectCatalogRelease(latest.item.catalogReleaseId);
+    else if (requireSameRoute) throw new Error("目录页面已切换");
     return latest.item.catalogReleaseId;
   }, [catalog, selectCatalogRelease]);
+  const canFollowPublication = !anchor.definitionId && !anchor.reviewItemId && !definitionCreationRequested &&
+    (Boolean(anchor.subjectId) || !readLegacyCatalogBookmark(search)) && !action && !pendingWorkOpen &&
+    !lifecycle && !deletionOpen && !importOpen && !claimedOwnersOpen && !batchEntry;
+  const mayReadPublication = actor !== "agent" && Boolean(sessionPermissions?.some(permission =>
+    ["catalog:author", "catalog:publish", "catalog:review-high-risk"].includes(permission)));
+  const recoverablePublications = useBackgroundDefinitionPublications({
+    catalog, userId: mayReadPublication ? currentPersonId : "", organizationId: organizationId ?? "",
+    definitionId: anchor.definitionId, releaseId: anchor.catalogReleaseId, canFollow: canFollowPublication,
+    selectRelease: selectCatalogRelease,
+  });
+  const showRecovery = canFollowPublication && recoverablePublications.length > 0;
   const dismissReview = () => {
     if (reviewEditorActive) {
       if (reviewLeaveGuard.current?.() !== false) handleSelectReviewItem(null);
@@ -277,7 +294,15 @@ export function CatalogOrganizationSurface({
         navigatorRead={navigator}
         reviewCountOverride={reviewCount}
         taskContent={taskContent}
-        notice={publicationSurfaceLoad === "error" || surfaceStatus || pendingCleanup.length > 0 || cleanupError ? <>
+        notice={showRecovery || publicationSurfaceLoad === "error" || surfaceStatus || pendingCleanup.length > 0 || cleanupError ? <>
+          {showRecovery ? <section className="parameter-catalog__banner" data-tone="warning" aria-label="待核对的内容修订">
+            <p>{recoverablePublications.length} 笔内容修订的发布结果需要核对。打开修订可查看已保留的输入。</p>
+            {recoverablePublications.map(record => <button key={record.job.id} type="button" className="button subtle"
+              onClick={() => onAnchorChange(buildCatalogHref({ ...anchor, definitionId: record.definitionId,
+                subjectId: record.original.subject.id, catalogReleaseId: record.catalogReleaseId, cursor: null, cursorTrail: null }), "push")}>
+              核对 {catalogSubjects.find(item => item.id === record.original.subject.id)?.canonicalName ?? record.original.subject.id} / {record.original.propertyKey}
+            </button>)}
+          </section> : null}
           {definitionDeletionAllowed && (pendingCleanup.length > 0 || cleanupError) ? (
             <section className="parameter-catalog__banner" data-tone="warning" aria-label="待完成存储清理">
               <p>待完成存储清理（{pendingCleanup.length}）</p>
@@ -341,6 +366,7 @@ export function CatalogOrganizationSurface({
         onOpenUnregisteredSubjects={registrationAllowed && organizationId && catalogReleaseId ? () => { setBatchEntry({}); setBatchEpoch((value) => value + 1); } : undefined}
         onOpenPendingWork={reviewQueueAllowed ? () => setPendingWorkOpen(true) : undefined}
         onEditorClosed={(changed) => { if (changed) setSurfaceEpoch(value => value + 1); }}
+        onDefinitionDeletionOpenChange={setDeletionOpen}
         onDefinitionDeleted={() => setCleanupEpoch(value => value + 1)}
         organizationId={organizationId}
         listReviewItems={
@@ -378,6 +404,8 @@ export function CatalogOrganizationSurface({
           ) : null}
           <DefinitionEditorBody
             key={JSON.stringify([organizationId, currentPersonId, definition.id])}
+            currentPersonId={currentPersonId}
+            recoveryAllowed={mayReadPublication}
             actor={actor}
             organizationId={organizationId}
             sessionPermissions={sessionPermissions}
@@ -394,7 +422,7 @@ export function CatalogOrganizationSurface({
             // Refresh the release anchor after activation, keeping the result
             // panel mounted while subsequent reads use the applied revision.
             onCompleted={history.onChanged}
-            onRefreshEvidence={async () => { history.onChanged?.(); await refreshCurrentCatalog(); }}
+            onRefreshEvidence={async () => { history.onChanged?.(); await refreshCurrentCatalog(true); }}
             authoringAllowed={publicationSurfaceAllowsAuthoring(publicationSurface)}
             publishingAllowed={publicationSurfaceAllowsPublishing(publicationSurface)}
             reviewHighRiskAllowed={publicationSurface?.reviewHighRiskAllowed}
