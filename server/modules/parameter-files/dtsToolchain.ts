@@ -977,7 +977,7 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
           : [effectiveDtb];
         // Only dispatch on candidate DTBs. The decoder checks exact compatible,
         // parent and property on the merged tree; these byte matches grant no exception.
-        const vendorDecode = ["bk,bk96285\0", "wl2868c\0", "wl28681c\0"].some(tag => bytes.includes(tag));
+        const vendorDecode = ["bk,bk96285\0", "mt,mt5788\0", "wl2868c\0", "wl28681c\0"].some(tag => bytes.includes(tag));
         const schemaEnv = minimalEnv();
         const decoderReceipt = join(tmpDir, `decoder-${randomUUID()}`);
         if (vendorDecode) {

@@ -264,6 +264,7 @@ describe("platform baselines and product overlays through the project workbench"
   iin_max = <42>;
   #address-cells = <1>; #size-cells = <0>;
   bk96285@33 { compatible = "bk,bk96285"; reg = <0x33>; temp_para = <0 100 5000 10 100 999 1500 0>; };
+  mt5788@2B { compatible = "mt,mt5788"; reg = <0x2b>; temp_para = <0 100 5000 10 100 999 3000 0>; };
   slot2_wl2868c_regulators@2f {
     compatible = "qcom,slot2_wl2868c"; reg = <0x2f>;
     slot2_wl2868c_ldo1@0x03 { reg = /bits/ 16 <0x03>; regulator-name = "slot2_wl2868c_l1"; };
