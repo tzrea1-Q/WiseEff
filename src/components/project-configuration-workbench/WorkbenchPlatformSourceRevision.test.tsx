@@ -9,6 +9,54 @@ import { WorkbenchPlatformBaselineDialog } from "./WorkbenchPlatformBaselineDial
 
 afterEach(cleanup);
 
+it("shows all distinct checks from a failed platform preview and replaces them when the user retries", async () => {
+  const versionId = "23333333-3333-4333-8333-333333333333";
+  const first = {sourceName: "overlay.dts", line: 632, node: "/charger", property: "weak_source_sleep_enabled",
+    message: "weak_source_sleep_enabled 需要整数，实际值为 true。", rawMessage: "Expected integer."};
+  const second = {...first, property: "charge_done_sleep_enabled", message: "charge_done_sleep_enabled 需要整数，实际值为 true。"};
+  const third = {sourceName: "overlay.dts", line: 632, node: "/charger", property: "recharge_para", message: "recharge_para 的数组项数超过上限。"};
+  const standalone = {sourceName: "platform.dtsi", line: 30, message: "平台节点的来源已变化。"};
+  const errors = [
+    {diagnostics: [first, second], switchConflicts: [{...first, message: first.rawMessage, rawMessage: undefined}, third],
+      issues: [{path: ["defines", "BOARD"], message: "构建宏无效。"}]},
+    {switchConflicts: [standalone]},
+  ];
+  const api = createApiClient({baseUrl: "", fetchImpl: async input => {
+    const path = String(input);
+    if (path.includes("/dts-platform-versions?")) return Response.json({items: [{
+      id: versionId, name: "nanchang", version: 3, pins: [], buildInputs: {includeSearchPaths: [], defines: {}}, createdAt: "today",
+    }], total: 1});
+    if (path.endsWith("/member-addition/preview")) return Response.json({
+      error: {code: "VALIDATION_FAILED", message: "项目配置未通过校验。", details: errors.shift()},
+    }, {status: 422});
+    throw new Error("Unexpected request " + path);
+  }});
+  render(<WorkbenchPlatformBaselineDialog projectId="CMM" configSetId="config" files={[]} suggestedPlatformId={versionId}
+    savedDraft={{digest: "a".repeat(64), baseRevisionId: null, hasChanges: true, requiredPrivatePaths: [],
+      members: [{id: "entry", sourceName: "overlay.dts", role: "overlay", content: "/dts-v1/; /plugin/;"}]}}
+    drafts={createProjectSourceDraftClient(api)} addition={createCanonicalMemberAdditionClient(api)} registry={createDtsPlatformVersionClient(api)}
+    shared={createSharedDtsiClient(api)} onDismiss={vi.fn()} onProjectSources={vi.fn()} onApplied={vi.fn()} />);
+  const preview = await screen.findByRole("button", {name: "预览平台关联"});
+  await waitFor(() => expect(preview).toBeEnabled());
+  fireEvent.click(preview);
+  const list = within(await screen.findByRole("list", {name: "平台关联检查结果"}));
+  expect(list.getAllByRole("listitem")).toHaveLength(4);
+  expect(list.getAllByText("overlay.dts:632")).toHaveLength(3);
+  expect(list.getByText(first.message)).toBeVisible();
+  expect(list.getByText(second.message)).toBeVisible();
+  expect(list.getByText(third.message)).toBeVisible();
+  expect(list.getByText("defines.BOARD")).toBeVisible();
+  expect(list.getByText("构建宏无效。")).toBeVisible();
+  fireEvent.click(within(list.getAllByRole("listitem")[0]!).getByText("查看原始诊断"));
+  expect(within(list.getAllByRole("listitem")[0]!).getByText(first.rawMessage)).toBeVisible();
+  expect(screen.queryByRole("button", {name: "确认建立首条修订"})).not.toBeInTheDocument();
+
+  fireEvent.click(preview);
+  expect(await screen.findByText(standalone.message)).toBeVisible();
+  expect(screen.getByText("platform.dtsi:30")).toBeVisible();
+  expect(screen.queryByText(first.message)).not.toBeInTheDocument();
+});
+
 it("previews and confirms a staged project revision on the same exact platform with both pin.dtsi providers", async () => {
   const versionId = "23333333-3333-4333-8333-333333333333";
   const draftDigest = "a".repeat(64), token = "c".repeat(64);

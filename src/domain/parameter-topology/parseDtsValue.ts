@@ -403,7 +403,7 @@ function parseTopLevelItem(itemRawWithWhitespace: string): ParsedItem {
     return { type: "cells", bits: 32, cells: parseCellsGroup(trimmed.slice(1, -1), 32) };
   }
 
-  throw new Error(`Unrecognized DTS value token: "${trimmed}"`);
+  throw new SyntaxError(`Unrecognized DTS value token: "${trimmed}"`);
 }
 
 function scanCellTokens(inner: string): Array<{ start: number; raw: string }> {

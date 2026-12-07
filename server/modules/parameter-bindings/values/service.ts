@@ -1,4 +1,5 @@
 import pg from "pg";
+import { projectedValueSchemaIssue } from "../../../../src/domain/dts/dtsValueSchema";
 import type { Queryable } from "../../../shared/database/client";
 import { ApiError } from "../../../shared/http/errors";
 
@@ -409,8 +410,9 @@ export const assertCanonicalValueConstraints = (
   const schema = revision.content.valueShape.schema as SupportedValueSchema;
   if (!fullSchema && !hasArrayConstraints(schema)) return;
   let value: unknown = payload.value;
-  const cellGroups = "type" in schema && schema.type === "array" && schema.items && "type" in schema.items
-    && schema.items.type === "array" && (schema.items.minItems !== undefined || schema.items.maxItems !== undefined);
+  const groupedItems = "type" in schema && schema.type === "array" && schema.items && typeof schema.items === "object"
+    && "type" in schema.items && schema.items.type === "array" ? schema.items : undefined;
+  const cellGroups = groupedItems && (groupedItems.minItems !== undefined || groupedItems.maxItems !== undefined);
   if (revision.content.matching.selectorKind !== "configuration-schema-id") {
     if (payload.kind === "json") {
       const parsed = dtsValueSchema.safeParse(value);
@@ -424,8 +426,7 @@ export const assertCanonicalValueConstraints = (
         } else if (dts.kind === "cells") {
           const groups = dts.groups.map((group) => group.map((cell) => cell.kind === "integer"
             ? fullSchema ? BigInt(cell.value) : Number(cell.value) : fullSchema ? { reference: cell.label } : `&${cell.label}`));
-          value = "type" in schema && schema.type === "array" && schema.items && "type" in schema.items && schema.items.type === "array"
-            ? groups : groups.flat();
+          value = groupedItems ? groups : groups.flat();
           if (fullSchema && "type" in schema && schema.type !== "array" && Array.isArray(value) && value.length === 1) value = value[0];
         } else if (dts.kind === "bytes") {
           value = fullSchema ? dts.values.map(BigInt) : renderDtsValue(dts);
@@ -433,27 +434,16 @@ export const assertCanonicalValueConstraints = (
       }
     } else if ("type" in schema && schema.type === "array" && (!cellGroups || payload.kind === "number" || payload.kind === "number-array")) {
       value = Array.isArray(value) ? value : [value];
-      if (schema.items && "type" in schema.items && schema.items.type === "array") value = [value];
+      if (groupedItems) value = [value];
     }
   }
-  const matchesExact = (shape: SupportedValueSchema, candidate: unknown): boolean => {
-    if (!("type" in shape)) return true;
-    if (shape.type === "integer" || shape.type === "number") {
-      if (typeof candidate !== "bigint" && (typeof candidate !== "number" || !Number.isFinite(candidate)
-        || (shape.type === "integer" && !Number.isInteger(candidate)))) return false;
-      return (shape.minimum === undefined || candidate >= shape.minimum) && (shape.maximum === undefined || candidate <= shape.maximum);
-    }
-    if (shape.type === "array") return Array.isArray(candidate)
-      && (shape.minItems === undefined || candidate.length >= shape.minItems)
-      && (shape.maxItems === undefined || candidate.length <= shape.maxItems)
-      && (!shape.items || candidate.every((entry) => matchesExact(shape.items!, entry)));
-    return shape.type === "null" ? candidate === null : typeof candidate === shape.type;
-  };
-  if (!(fullSchema ? matchesExact(schema, value) : exampleMatchesSchema(schema, value))) {
+  const constraintMessage = fullSchema ? projectedValueSchemaIssue(value, schema, "match") : undefined;
+  if (constraintMessage || (!fullSchema && !exampleMatchesSchema(schema, value))) {
     throw new ApiError("VALIDATION_FAILED", "Value does not satisfy its Catalog Definition revision.", {
       reason: "definition-value-constraint",
       definitionId: revision.definitionId,
       definitionRevisionId: revision.id,
+      ...(constraintMessage && { constraintMessage }),
     });
   }
 };

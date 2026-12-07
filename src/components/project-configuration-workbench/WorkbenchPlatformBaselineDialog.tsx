@@ -19,27 +19,43 @@ import { WorkbenchIncludeResolutions } from "./WorkbenchIncludeResolutions";
 const diagnosticSchema = z.object({
   message: z.string().min(1), rawMessage: z.string().optional(), sourceName: z.string().optional(),
   line: z.number().int().positive().optional(), column: z.number().int().positive().optional(),
+  node: z.string().optional(), property: z.string().optional(),
+  path: z.union([z.string(), z.array(z.union([z.string(), z.number()]))]).optional(),
 });
 type Diagnostic = z.infer<typeof diagnosticSchema>;
 function Diagnostics({items}: {items: Diagnostic[]}) {
-  return items.length ? <ul aria-label="平台关联检查结果">{items.map((item,index) => <li key={index}>
-    {item.sourceName && <code>{[item.sourceName,item.line,item.line && item.column].filter(Boolean).join(":")}</code>}
-    <p>{item.message}</p>
-    {item.rawMessage && item.rawMessage !== item.message && <details><summary>查看原始诊断</summary><pre>{item.rawMessage}</pre></details>}
-  </li>)}</ul> : null;
+  return items.length ? <ul aria-label="平台关联检查结果">{items.map((item,index) => {
+    const location = item.sourceName ? [item.sourceName, item.line, item.line && item.column].filter(Boolean).join(":")
+      : Array.isArray(item.path) ? item.path.join(".") : item.path;
+    return <li key={index}>
+      {location && <code>{location}</code>}
+      <p>{item.message}</p>
+      {item.rawMessage && item.rawMessage !== item.message && <details><summary>查看原始诊断</summary><pre>{item.rawMessage}</pre></details>}
+    </li>;
+  })}</ul> : null;
 }
 function collectDiagnostics(cause: unknown): Diagnostic[] {
   if (!(cause instanceof WiseEffApiError)) return [];
+  const diagnostics: Diagnostic[] = [];
+  const seen = new Set<string>();
   for (const input of [cause.details.diagnostics,cause.details.switchConflicts,cause.details.issues]) {
-    if (Array.isArray(input)) {
-      const diagnostics = input.flatMap(item => {
-        const result = diagnosticSchema.safeParse(item);
-        return result.success ? [result.data] : [];
-      });
-      if (diagnostics.length) return diagnostics;
+    if (!Array.isArray(input)) continue;
+    const keys = new Set<string>();
+    for (const item of input) {
+      const result = diagnosticSchema.safeParse(item);
+      if (!result.success) continue;
+      const row = result.data;
+      const key = (...messages: string[]) => JSON.stringify([row.sourceName, row.line, row.column, row.node, row.property, row.path, ...messages]);
+      const detailKey = row.rawMessage && row.rawMessage !== row.message ? key(row.message, row.rawMessage) : key(row.message);
+      if (!seen.has(detailKey)) diagnostics.push(row);
+      keys.add(detailKey);
+      keys.add(key(row.message));
+      if (row.rawMessage) keys.add(key(row.rawMessage));
     }
+    // Several occurrences can share a line. Only suppress copies from another error collection.
+    for (const key of keys) seen.add(key);
   }
-  return [];
+  return diagnostics;
 }
 
 type Props = {
