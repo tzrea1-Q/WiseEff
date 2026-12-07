@@ -231,14 +231,17 @@ export function CatalogOrganizationSurface({
   );
 
   const surfaceStatus = publicationSurface ? publicationSurfaceAdvisory(publicationSurface) : null;
+  const selectCatalogRelease = useCallback((releaseId: string) => {
+    onAnchorChange(buildCatalogHref({ ...parseCatalogUrlAnchor(search),
+      catalogReleaseId: releaseId, cursor: null, cursorTrail: null }), "replace");
+    setSurfaceEpoch((value) => value + 1);
+  }, [search, onAnchorChange]);
   const refreshCurrentCatalog = useCallback(async () => {
     const latest = await catalog.getCatalog();
     if (!latest.item) throw new Error("Catalog is not published");
-    onAnchorChange(buildCatalogHref({ ...parseCatalogUrlAnchor(search),
-      catalogReleaseId: latest.item.catalogReleaseId, cursor: null }), "replace");
-    setSurfaceEpoch((value) => value + 1);
+    selectCatalogRelease(latest.item.catalogReleaseId);
     return latest.item.catalogReleaseId;
-  }, [catalog, search, onAnchorChange]);
+  }, [catalog, selectCatalogRelease]);
   const dismissReview = () => {
     if (reviewEditorActive) {
       if (reviewLeaveGuard.current?.() !== false) handleSelectReviewItem(null);
@@ -374,12 +377,14 @@ export function CatalogOrganizationSurface({
             />
           ) : null}
           <DefinitionEditorBody
+            key={JSON.stringify([organizationId, currentPersonId, definition.id])}
             actor={actor}
             organizationId={organizationId}
             sessionPermissions={sessionPermissions}
             domainState={history.domainState}
             catalog={catalog}
-            catalogReleaseId={catalogReleaseId}
+            catalogReleaseId={history.loadedReleaseId ?? ""}
+            onSelectRelease={selectCatalogRelease}
             definition={definition}
             relatedKnowledge={relatedKnowledge}
             subjects={catalogSubjects}

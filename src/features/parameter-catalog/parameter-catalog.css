@@ -385,6 +385,11 @@
 }
 
 /* Error banner */
+.definition-editor__review-value {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .definition-editor__error {
   margin: 0;
   padding: var(--space-2) var(--space-3);

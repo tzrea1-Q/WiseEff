@@ -259,6 +259,105 @@ describe("DefinitionEditorBody", () => {
     expect(preview).not.toHaveBeenCalled();
   });
 
+  it.each(["preview", "publish"] as const)("retains the draft after %s drift and waits for a reviewed, fresh baseline", async (stage) => {
+    const { catalog } = createMockCatalogPorts({ scenario: "ready" });
+    const latestId = "crel_latest";
+    const drift = new WiseEffApiError("CONFLICT", "Release changed", { reason: "release-drift" }, "req-drift");
+    const read = vi.spyOn(catalog, "getCatalog").mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue({ item: { ...readyCatalogDocument.item, catalogReleaseId: latestId } });
+    const candidate = vi.spyOn(catalog, "createPublicationCandidate").mockResolvedValue({
+      item: { id: "ccand_latest", expectedBaseReleaseId: latestId, expectedBaseReleaseDigest: "sha256:latest",
+        riskClass: "low", capabilityContract: { revision: "v1", allowListId: "test" },
+        impactSummary: { addedDefinitionCount: 0, changedDefinitionCount: 1, addedSubjectCount: 0 } },
+    });
+    const publish = vi.spyOn(catalog, "publishPublicationCandidate").mockResolvedValue({ item: catalogPublicationJob });
+    if (stage === "preview") candidate.mockRejectedValueOnce(drift);
+    else publish.mockRejectedValueOnce(drift);
+    const select = vi.fn();
+    const makeKey = vi.fn().mockReturnValueOnce("first-attempt").mockReturnValueOnce("reviewed-attempt");
+    const editor = (definition: typeof activeDefinition, pin: string, writable = true) => (
+      <DefinitionEditorBody authoringAllowed={writable} publishingAllowed history={null} actor="org-admin"
+        sessionPermissions={["catalog:author", "catalog:publish"]} domainState={ready} catalog={catalog}
+        onSelectRelease={select} createIdempotencyKey={makeKey} catalogReleaseId={pin}
+        definition={definition} subjects={[registeredSubject]} />);
+    const { rerender } = render(editor(activeDefinition, CATALOG_RELEASE_ID));
+    const save = () => screen.getByRole("button", { name: "保存内容修订" });
+    const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    change("显示名", "我的显示名");
+    change("单位", "");
+    change("修改原因", "修正参数名称和单位");
+    fireEvent.click(save());
+    expect(await screen.findByRole("alert")).toHaveTextContent("目录版本已变化");
+    expect(save()).toBeDisabled();
+    const reload = () => screen.getByRole("button", { name: "加载最新修订" });
+    fireEvent.click(reload());
+    await screen.findByText(/加载最新修订失败/);
+    expect(screen.getByLabelText("显示名")).toHaveValue("我的显示名");
+    fireEvent.click(reload());
+    await waitFor(() => expect(select).toHaveBeenCalledWith(latestId));
+    expect(read).toHaveBeenLastCalledWith();
+    expect(save()).toBeDisabled();
+    const latest = { ...activeDefinition, currentRevision: { ...activeDefinition.currentRevision,
+      id: "drev_newer", revisionNumber: 7, displayName: "线上显示名", documentation: "线上新说明" } };
+    rerender(editor(latest, latestId, false));
+    expect(screen.getByRole("button", { name: "重新加载最新修订" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "确认并继续编辑" })).toBeNull();
+    rerender(editor(latest, latestId));
+    const confirm = screen.getByRole("button", { name: "确认并继续编辑" });
+    expect(confirm).toBeDisabled();
+    fireEvent.click(within(screen.getByRole("group", { name: "显示名" })).getByRole("radio",
+      { name: stage === "preview" ? "使用我的输入" : "使用最新值" }));
+    fireEvent.click(confirm);
+    const chosen = stage === "preview" ? "我的显示名" : "线上显示名";
+    expect(screen.getByLabelText("显示名")).toHaveValue(chosen);
+    expect(screen.getByLabelText("说明")).toHaveValue("线上新说明");
+    expect(screen.getByLabelText("单位")).toHaveValue("");
+    expect(screen.getByLabelText("修改原因")).toHaveValue("修正参数名称和单位");
+    expect(candidate).toHaveBeenCalledTimes(1);
+    expect(publish).toHaveBeenCalledTimes(stage === "preview" ? 0 : 1);
+    fireEvent.click(save());
+    await waitFor(() => expect(publish).toHaveBeenLastCalledWith("ccand_latest",
+      { idempotencyKey: "reviewed-attempt" }, { catalogReleaseId: latestId }));
+    expect(candidate).toHaveBeenLastCalledWith({ changeSet: [expect.objectContaining({
+      definitionId: activeDefinition.id, reason: "修正参数名称和单位",
+      content: expect.objectContaining({ displayName: chosen, documentation: "线上新说明", unit: null }),
+    })] }, { catalogReleaseId: latestId });
+  });
+
+  it("ignores a superseded current-release read and can confirm an unchanged definition on the new release", async () => {
+    const { catalog } = createMockCatalogPorts({ scenario: "ready" });
+    const other = createMockCatalogPorts({ scenario: "ready" }).catalog;
+    const select = vi.fn();
+    let finish!: (document: typeof readyCatalogDocument) => void;
+    vi.spyOn(catalog, "getCatalog").mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    vi.spyOn(other, "getCatalog").mockResolvedValue({ item: { ...readyCatalogDocument.item, catalogReleaseId: "fresh" } });
+    vi.spyOn(catalog, "createPublicationCandidate").mockRejectedValue(
+      new WiseEffApiError("CONFLICT", "Release changed", { reason: "release-drift" }, "req-drift"));
+    const editor = (repository: typeof catalog, pin: string) => <DefinitionEditorBody
+      authoringAllowed publishingAllowed history={null} actor="org-admin" sessionPermissions={["catalog:author", "catalog:publish"]}
+      domainState={ready} catalog={repository} catalogReleaseId={pin} onSelectRelease={select}
+      definition={activeDefinition} subjects={[registeredSubject]} />;
+    const { rerender } = render(editor(catalog, CATALOG_RELEASE_ID));
+    fireEvent.change(screen.getByLabelText("说明"), { target: { value: "草稿说明" } });
+    fireEvent.change(screen.getByLabelText("修改原因"), { target: { value: "补充" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存内容修订" }));
+    const reload = await screen.findByRole("button", { name: "加载最新修订" });
+    fireEvent.click(reload);
+    expect(reload).toBeDisabled();
+    rerender(editor(other, CATALOG_RELEASE_ID));
+    await waitFor(() => expect(reload).toBeEnabled());
+    finish(readyCatalogDocument);
+    fireEvent.click(reload);
+    await waitFor(() => expect(select).toHaveBeenCalledTimes(1));
+    expect(select).toHaveBeenCalledWith("fresh");
+    rerender(editor(other, "fresh"));
+    expect(await screen.findByText(/这条参数的修订没有变化/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "保存内容修订" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "确认并继续编辑" }));
+    expect(screen.getByLabelText("说明")).toHaveValue("草稿说明");
+    expect(screen.getByRole("button", { name: "保存内容修订" })).toBeEnabled();
+  });
+
   it("retains invalid example text and round-trips string examples without coercion", async () => {
     const user = userEvent.setup();
     const ports = createMockCatalogPorts({ scenario: "ready" });
@@ -743,6 +842,7 @@ describe("DefinitionEditorBody", () => {
           op: "revise-definition",
           definitionId: activeDefinition.id,
           class: "semantic",
+          reason: "限制允许的中断数量",
           content: {
             displayName: activeDefinition.currentRevision.displayName,
             documentation: activeDefinition.currentRevision.documentation,

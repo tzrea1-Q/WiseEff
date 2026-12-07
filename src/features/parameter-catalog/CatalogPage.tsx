@@ -141,6 +141,7 @@ export type CatalogPageProps = {
     definition: DefinitionItem,
     history: {
       domainState: CatalogDomainState;
+      loadedReleaseId: string | null;
       revisions: RevisionItem[];
       timeline: CatalogDefinitionTimelineResponse | null;
       onHistoryOpenChange: (open: boolean) => void;
@@ -1336,6 +1337,7 @@ export function CatalogPage({
                   <div data-definition-editor="true">
                     {renderDefinitionEditor(definition, {
                       domainState,
+                      loadedReleaseId: detailIsCurrent ? readPin?.catalogReleaseId ?? null : null,
                       revisions: historyData?.revisions ?? [],
                       timeline: historyData?.timeline ?? null,
                       onHistoryOpenChange: (open) => setHistorySelection(open ? detailScope : null),
