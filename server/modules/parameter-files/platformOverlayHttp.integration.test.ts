@@ -258,7 +258,17 @@ describe("platform baselines and product overlays through the project workbench"
     expect(first.diagnostics).toContainEqual(expect.objectContaining({sourceName:"overlay.dts",line:8,
       message:expect.stringContaining("bad length (8) phandle property")}));
 
-    const valid = await stage("/dts-v1/;\n/plugin/;\n&left { iin_max = <42>; };");
+    const valid = await stage(`/dts-v1/;
+/plugin/;
+&left {
+  iin_max = <42>;
+  #address-cells = <1>; #size-cells = <0>;
+  bk96285@33 { compatible = "bk,bk96285"; reg = <0x33>; temp_para = <0 100 5000 10 100 999 1500 0>; };
+  slot2_wl2868c_regulators@2f {
+    compatible = "qcom,slot2_wl2868c"; reg = <0x2f>;
+    slot2_wl2868c_ldo1@0x03 { reg = /bits/ 16 <0x03>; regulator-name = "slot2_wl2868c_l1"; };
+  };
+};`);
     const reviewed = await call<{item:Preview}>(`${addition}/preview`, "POST", valid);
     expect(reviewed.status,reviewed.bodyText).toBe(200);
     const applied = await call(`${addition}/apply`, "POST", {...valid, proofToken:reviewed.body.item.proofToken,

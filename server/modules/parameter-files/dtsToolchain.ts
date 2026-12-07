@@ -975,11 +975,24 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
         const schemaArgs = schemaDir
           ? ["-s", schemaDir, "-c", effectiveDtb]
           : [effectiveDtb];
+        // Only dispatch on candidate DTBs. The decoder checks exact compatible,
+        // parent and property on the merged tree; these byte matches grant no exception.
+        const vendorDecode = ["bk,bk96285\0", "wl2868c\0", "wl28681c\0"].some(tag => bytes.includes(tag));
+        const schemaEnv = minimalEnv();
+        const decoderReceipt = join(tmpDir, `decoder-${randomUUID()}`);
+        if (vendorDecode) {
+          // Install the hook in this invocation of the configured CLI only. Never
+          // import Python modules from the uploaded DTS tree or a caller's PYTHONPATH.
+          schemaEnv.PYTHONPATH = join(repoRootFromModule(), "tools/dts-toolchain/vendor_decode");
+          schemaEnv.PYTHONDONTWRITEBYTECODE = "1";
+          schemaEnv.WISEEFF_DTS_DECODER_RECEIPT = decoderReceipt;
+          schemaEnv.WISEEFF_DTS_SCHEMA_VERSION = pinned.dtschema;
+        }
         const schema = await runProcess(
           spawnFn,
           probe.dtschema.path!,
           schemaArgs,
-          { cwd: tmpDir, env: minimalEnv() },
+          { cwd: tmpDir, env: schemaEnv },
           timeoutMs
         );
 
@@ -1007,10 +1020,11 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
         }
 
         const schemaOutput = `${schema.stderr}\n${schema.stdout}`.trim();
-        const schemaReported =
-          (schema.code !== 0 && schema.code !== null) || Boolean(schema.stderr.trim());
-        if (schemaReported) {
-          diagnostics.push(...parseSchemaStderr(schemaOutput || schema.stderr, "effective.dtb"));
+        if (schema.code !== 0 || schema.stderr.trim()) {
+          const fallback = schema.code === null ? "dt-validate was interrupted." : `dt-validate exited with status ${schema.code}.`;
+          diagnostics.push(...parseSchemaStderr(schemaOutput || fallback, "effective.dtb"));
+        } else if (vendorDecode && !existsSync(decoderReceipt)) {
+          diagnostics.push(...parseSchemaStderr("dt-validate did not load the pinned vendor property decoder.", "effective.dtb"));
         }
 
         if (mode === "warn") {
