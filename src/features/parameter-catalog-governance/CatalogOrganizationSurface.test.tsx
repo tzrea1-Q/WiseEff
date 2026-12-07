@@ -26,6 +26,7 @@ vi.mock("@/features/parameter-catalog", () => ({
       <button onClick={() => props.onEditorClosed?.(true)}>刷新目录</button>
       {open && props.renderDefinitionEditor?.(activeDefinition, {
         domainState: deriveCatalogDomainState({ document: readyCatalogDocument }),
+        loadedReleaseId: readyCatalogDocument.item.catalogReleaseId,
         timeline: null, revisions: [], onHistoryOpenChange: vi.fn(), onClose: vi.fn()
       })}
     </>;
