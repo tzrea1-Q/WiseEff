@@ -94,7 +94,12 @@ describe("platform baselines and product overlays through the project workbench"
     }
     await db.query("insert into projects(id,organization_id,name,code,status) values ($1,$2,$1,$1,'initialized')", [projectId, org]);
     await installDriverSourceFixture(db, home, {subjectId:"csub_acme_power", compatible:"acme,power",
-      businessName:"Board power", driverName:"Charging", idempotencyKey:"platform-anchors-driver", reason:"Verify the product board override"});
+      businessName:"Board power", driverName:"Charging", idempotencyKey:"platform-anchors-driver", reason:"Verify the product board override",
+      additionalDrivers: [
+        {subjectId:"csub_temperature_cells", compatible:"example,temperature-cells", definition:{propertyKey:"temp_para", itemType:"integer"}},
+        {subjectId:"csub_temperature_strings", compatible:"example,temperature-strings", definition:{propertyKey:"temp_para", itemType:"string"}},
+        {subjectId:"csub_temperature_spare", compatible:"example,temperature-spare"},
+      ]});
     api = createPostgresDatabase((await provisionPublicationRuntimeLogins(lane.url, {mode:"lab", runToken})).apiUrl);
     pins = [
       await publish("common", [
@@ -290,6 +295,69 @@ describe("platform baselines and product overlays through the project workbench"
     ]);
   },120_000);
 
+  it("checks homonymous vendor properties on their own registered subjects and keeps other properties unmanaged", async () => {
+    const scopedProjectId = "platform-subject-scoped";
+    await db.query("insert into projects(id,organization_id,name,code,status) values ($1,$2,$1,$1,'initialized')", [scopedProjectId,org]);
+    const set = await createConfigSet(db, home, {projectId:scopedProjectId, name:"Subject-scoped platform"});
+    const prefix = `/api/v1/projects/${scopedProjectId}/config-sets/${set.id}`;
+    const platform = await call<{item:Version}>(registry, "POST", {name:"Subject-scoped vendor properties", pins:[], configSource:`/dts-v1/;
+/ {
+  cells: cell-table { compatible = "example,temperature-cells"; };
+  strings: text-table { compatible = "example,temperature-strings"; };
+  spare: spare-table { compatible = "example,temperature-spare"; };
+  receiver: receiver { compatible = "mt,mt5788"; };
+};`});
+    expect(platform.status,platform.bodyText).toBe(201);
+    async function stage(cells:string, strings:string) {
+      const sourcePath = `${prefix}/project-sources`;
+      const draft = (await call<{item:ProjectSourceDraft}>(sourcePath)).body.item;
+      const content = `/dts-v1/;
+/plugin/;
+&cells { temp_para = ${cells}; };
+&strings { temp_para = ${strings}; };
+&spare { temp_para = [ff 00 81]; };
+&receiver {
+  unmanaged_calibration = [ff 00 81];
+  channel@4 { reg = /bits/ 16 <4>; };
+};`;
+      const staged = await call<{item:ProjectSourceDraft}>(sourcePath,"PUT",{baseDigest:draft.digest, requiredPrivatePaths:[],
+        members:[{id:draft.members[0]?.id, sourceName:"overlay.dts", role:"overlay", content}]});
+      expect(staged.status,staged.bodyText).toBe(200);
+      return {fileId:staged.body.item.members[0]!.id, role:"overlay", sortOrder:0,
+        projectSourceDraftDigest:staged.body.item.digest, platformBaselineVersionId:platform.body.item.id};
+    }
+    type Issue = {code:string; severity:string; node?:string; property?:string; line?:number; sourceName:string; message:string};
+    const rejected = await call<{error:{details:{diagnostics:Issue[]}}}>(`${prefix}/member-addition/preview`, "POST",
+      await stage('"007"', "<7>"));
+    expect(rejected.status,rejected.bodyText).toBe(400);
+    const errors = rejected.body.error.details.diagnostics.filter(issue => issue.severity === "error");
+    expect(errors,rejected.bodyText).toHaveLength(2);
+    for (const [node,line] of [["/cell-table",3],["/text-table",4]] as const) {
+      expect(errors).toContainEqual(expect.objectContaining({code:"definition-value-constraint", node, property:"temp_para", sourceName:"overlay.dts", line}));
+    }
+
+    const singletons = await call(`${prefix}/member-addition/preview`, "POST", await stage("<7>", '"007"'));
+    expect(singletons.status,singletons.bodyText).toBe(200);
+    const input = await stage("<0 100 5000 10>", '"007", "5000"');
+    const preview = await call<{item:Preview & {diagnostics:Issue[]}}>(`${prefix}/member-addition/preview`, "POST", input);
+    expect(preview.status,preview.bodyText).toBe(200);
+    expect(preview.body.item.diagnostics.some(issue => /temp_para|unmanaged_calibration/.test(issue.message))).toBe(false);
+    const applied = await call(`${prefix}/member-addition/apply`, "POST", {...input,
+      proofToken:preview.body.item.proofToken, clientMutationId:randomUUID(), reason:"Review each driver's own temperature table"});
+    expect(applied.status,applied.bodyText).toBe(200);
+    const saved = await call<{item:ProjectSourceDraft}>(`${prefix}/project-sources`);
+    expect(saved.body.item.members[0]?.content).toContain("&spare { temp_para = [ff 00 81]; };");
+    expect(saved.body.item.members[0]?.content).toContain("reg = /bits/ 16 <4>;");
+    const bindings = await call<{items:Array<{parameterSpecId:string; effectiveValue:unknown}>}>(
+      `/api/v2/projects/${scopedProjectId}/parameter-bindings`);
+    expect(bindings.status,bindings.bodyText).toBe(200);
+    expect(bindings.body.items).toHaveLength(2);
+    expect(bindings.body.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({parameterSpecId:"pdef_csub_temperature_cells_temp_para", effectiveValue:{kind:"number-array", value:[0,100,5000,10]}}),
+      expect.objectContaining({parameterSpecId:"pdef_csub_temperature_strings_temp_para", effectiveValue:{kind:"string-array", value:["007","5000"]}}),
+    ]));
+  },120_000);
+
   it("creates a second private source revision after validating its platform predecessor", async () => {
     const set = await createConfigSet(db, home, {projectId,name:"Validated board source"});
     const prefix = `/api/v1/projects/${projectId}/config-sets/${set.id}`;
@@ -297,7 +365,7 @@ describe("platform baselines and product overlays through the project workbench"
     const read = () => call<{item:ProjectSourceDraft}>(sources);
     const shared = await publish("Validated board pins",[{sourceName:"board/pin.dtsi",content:"/ { platform-pin {}; };"}],"");
     const platform = await call<{item:Version}>(registry,"POST",{name:"Validated private platform",pins:[shared],configSource:
-      '/dts-v1/;\n/include/ "board/pin.dtsi"\n/ { model="Test board"; compatible="wiseeff,test-board"; #address-cells=<1>; #size-cells=<1>; board: options {}; };'});
+      '/dts-v1/;\n/include/ "board/pin.dtsi"\n/ { model="Test board"; compatible="wiseeff,test-board"; #address-cells=<1>; #size-cells=<1>; board: options {}; receiver { compatible="mt,mt5788"; private_calibration=[ff 00 81]; }; };'});
     expect(platform.status,platform.bodyText).toBe(201);
     const saveAndApply = async (current:ProjectSourceDraft, members:ProjectSourceDraftSave["members"]) => {
       const staged = await call<{item:ProjectSourceDraft}>(sources,"PUT",{

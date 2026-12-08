@@ -251,6 +251,16 @@ export async function loadPublishedCatalog(pool: pg.Pool): Promise<CatalogSnapsh
   return loaded.ok ? loaded.value : null;
 }
 
+/** Read the published rules in the transaction that checks organization registration and placement. */
+export async function loadPublishedCatalogInTransaction(tx: Queryable): Promise<CatalogSnapshot | null> {
+  const client = catalogReadTransaction(asValueClient(tx) as pg.PoolClient);
+  const pointer = await readCurrentCatalogPointer(client);
+  if (pointer.kind === "empty") return null;
+  const loaded = await createCatalogKernel(client).loadCurrentCatalog(pointer.current);
+  if (!loaded.ok) throw new ApiError("CONFLICT", "当前参数目录不可用，请重新校验。", { reason: loaded.error.kind });
+  return loaded.value;
+}
+
 /** Organization navigation uses the governance owner's current active selection. */
 export function loadOrganizationRegisteredSubjectSelection(
   pool: pg.Pool,

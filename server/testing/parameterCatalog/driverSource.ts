@@ -7,7 +7,7 @@ import type { Database } from "../../shared/database/client";
 import { randomUUID } from "node:crypto";
 import type { AuthContext } from "../../modules/auth/types";
 import { getRootPostgresPool } from "../../shared/database/client";
-import { validCatalogReleaseBundle } from "../../modules/catalog-kernel/compiler/__fixtures__/catalogReleaseBundle";
+import { refreshAuthoritativeSource, validCatalogReleaseBundle } from "../../modules/catalog-kernel/compiler/__fixtures__/catalogReleaseBundle";
 import { compileCatalogRelease } from "../../modules/catalog-kernel/compiler";
 import { jsonCatalogReleaseSource } from "../../modules/catalog-kernel/interface";
 import { installPublishedRelease } from "../../modules/catalog-kernel/install/installer";
@@ -76,13 +76,44 @@ export async function installDriverSourceFixture(
     idempotencyKey: string;
     reason: string;
     legacyPlacement?: boolean;
+    additionalDrivers?: {
+      subjectId: string;
+      compatible: string;
+      definition?: { propertyKey: string; itemType: "integer" | "string" };
+    }[];
   },
 ): Promise<{ release: { id: string; digest: string }; driverModuleId: string }> {
   const pool = getRootPostgresPool(db);
   if (!pool) throw new Error("Driver Catalog fixture requires native PostgreSQL");
 
   const full = validCatalogReleaseBundle();
-  const first = structuredClone(full.releases[0]!);
+  const first = structuredClone(full.releases[0]!) as Parameters<typeof refreshAuthoritativeSource>[0];
+  if (input.additionalDrivers?.length) {
+    const subject = first.documents.find(doc => doc.kind === "subject")!;
+    const definition = first.documents.find(doc => doc.kind === "definition")!;
+    for (const driver of input.additionalDrivers) {
+      const next = structuredClone(subject);
+      next.content.id = driver.subjectId;
+      next.content.canonicalKey = `driver:${driver.compatible}`;
+      next.content.selector.value = driver.compatible;
+      first.documents.push(next);
+      if (driver.definition) {
+        const {propertyKey, itemType} = driver.definition;
+        const sibling = structuredClone(definition);
+        sibling.content.subjectId = driver.subjectId;
+        sibling.content.id = `pdef_${driver.subjectId}_${propertyKey}`;
+        sibling.content.propertyKey = propertyKey;
+        sibling.content.revision.id = `drev_${driver.subjectId}_${propertyKey}_1`;
+        sibling.content.revision.displayName = propertyKey;
+        sibling.content.revision.documentation = `${driver.compatible} property ${propertyKey}`;
+        delete sibling.content.revision.unit;
+        sibling.content.revision.matching.sourceProperty = propertyKey;
+        sibling.content.revision.valueSchema = {type: "array", items: {type: itemType}};
+        first.documents.push(sibling);
+      }
+    }
+    refreshAuthoritativeSource(first);
+  }
   const bundle = {
     schemaVersion: full.schemaVersion,
     targetReleaseId: first.manifest.release.id,
@@ -140,8 +171,13 @@ export async function installDriverSourceFixture(
   try {
     await client.query("begin");
     await client.query("set constraints all deferred");
-    const registration = await writeGuardedRegistration(client, command);
-    if (!registration.ok) throw new Error(JSON.stringify(registration.error));
+    const commands = [command, ...(input.additionalDrivers ?? []).map(driver => ({
+      ...command, subjectId: CatalogSubjectId(driver.subjectId), idempotencyKey: `${input.idempotencyKey}-${driver.subjectId}`,
+    }))];
+    for (const registration of commands) {
+      const result = await writeGuardedRegistration(client, registration);
+      if (!result.ok) throw new Error(JSON.stringify(result.error));
+    }
     await client.query("set constraints all immediate");
     await client.query("commit");
   } catch (error) {

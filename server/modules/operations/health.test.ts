@@ -1,10 +1,37 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { resolveXiaozeLlmConfig } from "../../config/xiaozeLlmConfig";
 import type { Queryable } from "../../shared/database/client";
+import * as dtsToolchain from "../parameter-files/dtsToolchain";
 import { catalogPublicationDependencyHealth, buildLiveHealth, buildReadyHealth } from "./health";
 
 describe("operations health", () => {
+  describe("project DTS toolchain readiness", () => {
+    const pinned = dtsToolchain.loadPinnedToolchainVersions();
+    const native = pinned.dtc.version;
+    afterEach(() => vi.restoreAllMocks());
+
+    it.each([
+      { dtc: native, fdtoverlay: native, dtschema: null, status: "ready" },
+      { dtc: native, fdtoverlay: native, dtschema: "0.0", status: "ready" },
+      { dtc: null, fdtoverlay: native, dtschema: pinned.dtschema, status: "missing" },
+      { dtc: native, fdtoverlay: null, dtschema: pinned.dtschema, status: "missing" },
+      { dtc: native, fdtoverlay: "0.0", dtschema: pinned.dtschema, status: "failed" },
+    ])("reports $status for dtc=$dtc, fdtoverlay=$fdtoverlay, dtschema=$dtschema", async ({ dtc, fdtoverlay, dtschema, status }) => {
+      vi.spyOn(dtsToolchain, "probeDtsToolchain").mockResolvedValue({
+        dtc: { path: dtc && "dtc", version: dtc },
+        fdtoverlay: { path: fdtoverlay && "fdtoverlay", version: fdtoverlay },
+        dtschema: { path: dtschema && "dt-validate", version: dtschema }
+      });
+      const health = await buildReadyHealth({});
+      expect(health.body.dependencies.dtsToolchain).toMatchObject({
+        ok: status === "ready",
+        status,
+        details: { dtschema: dtschema ?? "unavailable" }
+      });
+    });
+  });
+
   it("reports liveness without checking dependencies", () => {
     expect(buildLiveHealth()).toMatchObject({
       ok: true,

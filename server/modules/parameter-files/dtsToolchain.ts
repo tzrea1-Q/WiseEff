@@ -71,7 +71,7 @@ export type DtsToolchainFile = {
 };
 
 export type DtsToolchainConfigSet = {
-  /** Operation-owned CPP; native compilation and schema validation still run. */
+  /** Operation-owned CPP used by the native compiler. */
   preparedSources?: PreparedDtsSources;
   /** Explicit receipt from an immutable revision, including null for a native-only revision. */
   frozenPreprocessing?: DtsPreprocessingReceipt | null;
@@ -88,11 +88,8 @@ export type DtsToolchainConfigSet = {
 export type DtsToolchainValidateOptions = {
   mode?: DtsToolchainMode;
   timeoutMs?: number;
-  /**
-   * When false, `dt-validate` still runs and diagnostics are recorded, but schema
-   * findings do not fail the run. Release defaults to true (fail-closed).
-   */
-  failOnSchema?: boolean;
+  /** Offline lint of Linux bindings. Project parameter types come from the subject's Catalog definition. */
+  lintLinuxBindings?: boolean;
 };
 
 export type PinnedDtsToolchainVersions = {
@@ -372,14 +369,14 @@ export function runDtsToolchainCommand(
 
 export async function probeDtsToolchain(
   spawnFn: SpawnFn = nodeSpawn,
-  options: ResolveDtsToolchainCommandsOptions = {}
+  options: ResolveDtsToolchainCommandsOptions & { includeSchema?: boolean } = {}
 ): Promise<DtsToolchainProbe> {
   const env = options.env ?? process.env;
   const commands = resolveDtsToolchainCommands({ ...options, env });
   const [dtc, fdtoverlay, dtschema] = await Promise.all([
     probeCommand(spawnFn, commands.dtc, ["--version"], env),
     probeCommand(spawnFn, commands.fdtoverlay, ["--version"], env),
-    probeCommand(spawnFn, commands.dtschema, ["--version"], env)
+    options.includeSchema === false ? { path: null, version: null } : probeCommand(spawnFn, commands.dtschema, ["--version"], env)
   ]);
   return { dtc, fdtoverlay, dtschema };
 }
@@ -642,7 +639,8 @@ export function withEphemeralOverlayFragmentWrap(configSet: DtsToolchainConfigSe
 
 /**
  * Complete DTS config-set toolchain runner:
- * base `dtc -@` → overlay DTBO → `fdtoverlay` in manifest order → `dt-validate`.
+ * Compile native source and overlays, then check the merged tree's structure.
+ * Offline binding lint can additionally run dt-validate.
  * Restricted subprocess: isolated tmpdir, minimal env, hard timeout, no network assumptions.
  */
 type DtsCompilationResult = DtsToolchainResult & { effectiveDtb?: Buffer };
@@ -652,7 +650,7 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
   compileEffectiveDtb(configSet: PlatformDtsCompilation, timeoutMs?: number): Promise<DtsCompilationResult>;
 } {
   const spawnFn = deps.spawnFn ?? nodeSpawn;
-  const probeTools = deps.probeTools ?? (() => probeDtsToolchain(spawnFn));
+  const probeTools = deps.probeTools ?? ((includeSchema = true) => probeDtsToolchain(spawnFn, { includeSchema }));
   const tmpDirFactory = deps.tmpDirFactory ?? (() => mkdtempSync(join(tmpdir(), "dts-toolchain-")));
   const pinned = deps.pinnedVersions ?? loadPinnedToolchainVersions();
 
@@ -664,7 +662,7 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
     async run(configSet: DtsToolchainConfigSet, opts: DtsToolchainValidateOptions = {}, compileOnly = false): Promise<DtsCompilationResult> {
       const mode = configSet.platformPackageMounts !== undefined ? "release" : opts.mode ?? "release";
       const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-      const failOnSchema = opts.failOnSchema ?? mode === "release";
+      const lintBindings = opts.lintLinuxBindings === true;
       const artifacts: DtsToolchainArtifacts = {
         inputManifestSha256: inputManifestHash(configSet)
       };
@@ -685,9 +683,10 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
         };
       }
 
-      const probe = await probeTools();
+      const probe = await probeTools(lintBindings);
       const versions = versionsFromProbe(probe);
-      const toolsReady = Boolean(probe.dtc.path && probe.fdtoverlay.path && (compileOnly || probe.dtschema.path));
+      if (!lintBindings) versions.dtschema = null;
+      const toolsReady = Boolean(probe.dtc.path && probe.fdtoverlay.path && (!lintBindings || probe.dtschema.path));
 
       if (!toolsReady) {
         const diagnostics: DtsToolchainDiagnostic[] = [
@@ -705,7 +704,7 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
         return softUnavailable(mode, versions, diagnostics);
       }
 
-      const pinCheck = checkPinnedToolchainVersions(versions, pinned, !compileOnly);
+      const pinCheck = checkPinnedToolchainVersions(versions, pinned, lintBindings);
       if (!pinCheck.ok) {
         const diagnostics: DtsToolchainDiagnostic[] = [
           {
@@ -963,36 +962,37 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
 
         const bytes = Buffer.from(readFileSync(effectiveDtb, "latin1"), "latin1");
         artifacts.effectiveDtbSha256 = createHash("sha256").update(bytes).digest("hex");
-        if (compileOnly) {
-          if (diagnostics.some(issue => issue.severity === "error")) return failed(mode, "compile-failed", versions, diagnostics, artifacts);
-          return { ok: true, mode, compiler: versions, diagnostics, artifacts, effectiveDtb: bytes };
+        if (dtboPaths.length) {
+          // Overlay application can create structural errors absent from either input.
+          // Native warnings were already collected with their original source locations.
+          const merged = await runProcess(spawnFn, probe.dtc.path!, ["-q", "-I", "dtb", "-O", "null", effectiveDtb],
+            { cwd: tmpDir, env: minimalEnv() }, timeoutMs);
+          if (merged.timedOut || merged.spawnError || merged.code !== 0) {
+            const code = merged.timedOut ? "timeout" : "compile-failed";
+            const detail = merged.stderr.trim().replaceAll(effectiveDtb, "effective.dtb");
+            diagnostics.push({ file: "effective.dtb", severity: "error", stage: "dtc", code,
+              message: merged.timedOut ? "dtc merged-tree validation timed out." : detail || "dtc could not validate the merged device tree." });
+            const result = failed(mode, code, versions, diagnostics, artifacts);
+            return mode === "warn" ? { ...result, ok: true } : result;
+          }
+        }
+        if (!lintBindings) {
+          if (mode === "release" && diagnostics.some(issue => issue.severity === "error")) {
+            return failed(mode, "compile-failed", versions, diagnostics, artifacts);
+          }
+          return { ok: true, mode, compiler: versions, diagnostics, artifacts, ...(compileOnly && { effectiveDtb: bytes }) };
         }
 
-        // Prefer committed WiseEff Linux bindings with compatible-match so
-        // proprietary golden properties are covered by vendor schema instead of
-        // falling through bare dt-core — fail-closed schema errors still apply.
+        // Repository binding maintenance is an explicit offline operation.
         const schemaDir = resolveLinuxBindingsDir();
         const schemaArgs = schemaDir
           ? ["-s", schemaDir, "-c", effectiveDtb]
           : [effectiveDtb];
-        // Only dispatch on candidate DTBs. The decoder checks exact compatible,
-        // parent and property on the merged tree; these byte matches grant no exception.
-        const vendorDecode = ["bk,bk96285\0", "mt,mt5788\0", "wl2868c\0", "wl28681c\0"].some(tag => bytes.includes(tag));
-        const schemaEnv = minimalEnv();
-        const decoderReceipt = join(tmpDir, `decoder-${randomUUID()}`);
-        if (vendorDecode) {
-          // Install the hook in this invocation of the configured CLI only. Never
-          // import Python modules from the uploaded DTS tree or a caller's PYTHONPATH.
-          schemaEnv.PYTHONPATH = join(repoRootFromModule(), "tools/dts-toolchain/vendor_decode");
-          schemaEnv.PYTHONDONTWRITEBYTECODE = "1";
-          schemaEnv.WISEEFF_DTS_DECODER_RECEIPT = decoderReceipt;
-          schemaEnv.WISEEFF_DTS_SCHEMA_VERSION = pinned.dtschema;
-        }
         const schema = await runProcess(
           spawnFn,
           probe.dtschema.path!,
           schemaArgs,
-          { cwd: tmpDir, env: schemaEnv },
+          { cwd: tmpDir, env: minimalEnv() },
           timeoutMs
         );
 
@@ -1023,8 +1023,6 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
         if (schema.code !== 0 || schema.stderr.trim()) {
           const fallback = schema.code === null ? "dt-validate was interrupted." : `dt-validate exited with status ${schema.code}.`;
           diagnostics.push(...parseSchemaStderr(schemaOutput || fallback, "effective.dtb"));
-        } else if (vendorDecode && !existsSync(decoderReceipt)) {
-          diagnostics.push(...parseSchemaStderr("dt-validate did not load the pinned vendor property decoder.", "effective.dtb"));
         }
 
         if (mode === "warn") {
@@ -1041,7 +1039,7 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
         const hasSchemaError = diagnostics.some(
           (d) => d.severity === "error" && d.stage === "dt-validate"
         );
-        if (hasSchemaError && failOnSchema) {
+        if (hasSchemaError) {
           return failed(mode, "schema-failed", versions, diagnostics, artifacts);
         }
 

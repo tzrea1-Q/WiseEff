@@ -13,6 +13,7 @@ export type ValidateDtsConfigSetArgs = {
   overlayOrder: string[];
   files: Array<{ name: string; path: string }>;
   mode?: "release" | "warn" | "off";
+  lintLinuxBindings?: boolean;
 };
 
 export async function validateDtsConfigSetFromPaths(
@@ -31,7 +32,7 @@ export async function validateDtsConfigSetFromPaths(
   };
 
   const runner = createDtsToolchainRunner();
-  return runner.validate(configSet, { mode: input.mode ?? "release" });
+  return runner.validate(configSet, { mode: input.mode ?? "release", lintLinuxBindings: input.lintLinuxBindings });
 }
 
 function parseArgs(argv: string[]) {
@@ -42,7 +43,7 @@ function parseArgs(argv: string[]) {
 
   if (!entryFile) {
     throw new Error(
-      "Usage: tsx scripts/validate-dts-config-set.ts --entry=board.dts [--overlays=a.dtso,b.dtso] --file=board.dts=/path/board.dts [--mode=release|warn|off]"
+      "Usage: tsx scripts/validate-dts-config-set.ts --entry=board.dts [--overlays=a.dtso,b.dtso] --file=board.dts=/path/board.dts [--mode=release|warn|off] [--lint-linux-bindings]"
     );
   }
 
@@ -61,7 +62,7 @@ function parseArgs(argv: string[]) {
     .map((part) => part.trim())
     .filter(Boolean);
 
-  return { entryFile, overlayOrder, files, mode } satisfies ValidateDtsConfigSetArgs;
+  return { entryFile, overlayOrder, files, mode, lintLinuxBindings: argv.includes("--lint-linux-bindings") } satisfies ValidateDtsConfigSetArgs;
 }
 
 async function main() {
@@ -79,7 +80,8 @@ async function main() {
           path: path.join(seedDir, "aurora-board.dts")
         }
       ],
-      mode: args.mode
+      mode: args.mode,
+      lintLinuxBindings: args.lintLinuxBindings
     });
     console.log(JSON.stringify(result, null, 2));
     if (!result.ok) {

@@ -5,7 +5,10 @@ import { createUserInvocation } from "../auth/trustedInvocation";
 import type { AuditCorrelationContext } from "../audit/types";
 import type { AuthContext } from "../auth/types";
 import type { ProjectIncludeResolution } from "../contracts/dtoSchemas/canonicalMemberAddition";
-import { resolveDtsConfigSetAsync } from "../dts";
+import { resolveDtsConfigSetAsync, type DtsEffectiveConfigSet, type DtsConfigSetFile } from "../dts";
+import { indexSourceLines } from "../dts/offsetToLineColumn";
+import { loadOrganizationCatalogSnapshot } from "../parameter-modules/recognitionSettings";
+import { registeredDtsProperties, checkDtsPropertyValue } from "../parameter-files/catalogDtsProperties";
 import { loadDtsPlatformMounts } from "./platformComposition";
 import type { ObjectStore } from "../logs/objectStore";
 import {
@@ -23,7 +26,7 @@ import { canAdminParameters, canEditParameters, canViewParameters } from "../par
 import type { TrustedSensitiveNodeWriteContext } from "../parameter-kernel/sensitiveNode";
 import { getRootPostgresPool, type Database, type Queryable } from "../../shared/database/client";
 import { ApiError, pinnedSourceGraphConflict } from "../../shared/http/errors";
-import { readCanonicalBindingChangeHistory } from "../parameter-bindings/catalogProjectValueSync";
+import { loadPublishedCatalogInTransaction, readCanonicalBindingChangeHistory } from "../parameter-bindings/catalogProjectValueSync";
 import { disableBindingReadJit } from "../parameter-bindings/readTransaction";
 import {
   countBlockingIdentityMappingTasksForRevision,
@@ -634,6 +637,38 @@ function toPersistedDiagnostics(
   }));
 }
 
+/** Source-pinned revisions are immutable. Re-validate other saved revisions against the current organization catalog. */
+async function validateRegisteredDtsValues(
+  db: Database, organizationId: string, effective: DtsEffectiveConfigSet, files: ReadonlyMap<string, DtsConfigSetFile>,
+) {
+  return db.transaction(async tx => {
+    const catalog = await loadPublishedCatalogInTransaction(tx);
+    if (!catalog) return [];
+    const snapshot = await loadOrganizationCatalogSnapshot(tx, organizationId, catalog);
+    const errors: PersistedValidationDiagnostic[] = [];
+    const indexes = new Map<string, ReturnType<typeof indexSourceLines>>();
+    for await (const { node, name, property, definition } of registeredDtsProperties(tx, organizationId, snapshot, effective)) {
+      const result = checkDtsPropertyValue(name, property.rawText, definition.selectedRevision);
+      if (result.ok) continue;
+      const source = property.sourceChain.at(-1);
+      const fileName = source?.fileName ?? "<config-set>";
+      const file = files.get(fileName);
+      let startLine: number | undefined;
+      if (source?.origin && file) {
+        let lines = indexes.get(fileName);
+        if (!lines) {
+          lines = indexSourceLines(file.content);
+          indexes.set(fileName, lines);
+        }
+        startLine = lines.lineAt(source.origin.start);
+      }
+      errors.push({ id: randomUUID(), severity: "error", stage: "schema", code: result.code,
+        message: `${node.nodeLocator} — ${result.message}`, fileName, startLine });
+    }
+    return errors;
+  });
+}
+
 async function persistFailedValidation(
   db: Database,
   auth: AuthContext,
@@ -719,7 +754,8 @@ async function persistFailedValidation(
       severity: diagnostic.severity,
       stage: diagnostic.stage,
       message: diagnostic.message,
-      fileName: diagnostic.fileName
+      fileName: diagnostic.fileName,
+      ...(diagnostic.startLine !== undefined && { startLine: diagnostic.startLine })
     }))
   };
 }
@@ -1144,8 +1180,9 @@ export async function validateConfigRevision(
     overlayOrder
   };
 
-  if (!toolchainResult.ok) {
-    const failureCode = (toolchainResult.failureCode ?? "compile-failed") as ValidateFailureCode;
+  const valueDiagnostics = await validateRegisteredDtsValues(db, revision.organizationId, resolved.effective, files);
+  if (!toolchainResult.ok || valueDiagnostics.length) {
+    const failureCode = (toolchainResult.ok ? "schema-failed" : toolchainResult.failureCode ?? "compile-failed") as ValidateFailureCode;
     return persistFailedValidation(
       db,
       auth,
@@ -1155,7 +1192,7 @@ export async function validateConfigRevision(
         configSetId: revision.configSetId,
         stage,
         failureCode,
-        diagnostics: toPersistedDiagnostics(
+        diagnostics: [...toPersistedDiagnostics(
           toolchainResult.diagnostics.map((diagnostic: DtsToolchainDiagnostic) => ({
             code: diagnostic.code ?? failureCode,
             severity: diagnostic.severity,
@@ -1166,7 +1203,7 @@ export async function validateConfigRevision(
           })),
           "toolchain",
           failureCode
-        ),
+        ), ...valueDiagnostics],
         toolchain: toolchainPayload,
         artifactHashes
       },

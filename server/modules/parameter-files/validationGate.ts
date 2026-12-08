@@ -70,7 +70,7 @@ function computeRequiresConfirmation(result: {
   if (
     typeof result.compiler === "object" &&
     result.ok &&
-    (!result.compiler.dtc || !result.compiler.fdtoverlay || !result.compiler.dtschema)
+    (!result.compiler.dtc || !result.compiler.fdtoverlay)
   ) {
     return true;
   }
@@ -128,7 +128,7 @@ function toGateDiagnostics(result: DtsToolchainResult): DtcDiagnostic[] {
 }
 
 function compilerSummary(result: DtsToolchainResult): ValidationGateResult["compiler"] {
-  if (!result.compiler.dtc && !result.compiler.fdtoverlay && !result.compiler.dtschema) {
+  if (!result.compiler.dtc && !result.compiler.fdtoverlay) {
     return "unavailable";
   }
   return result.compiler;

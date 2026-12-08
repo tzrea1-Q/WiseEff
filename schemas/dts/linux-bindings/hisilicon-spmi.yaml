@@ -17,5 +17,5 @@ required:
 additionalProperties: false
 unevaluatedProperties: false
 patternProperties:
-  ^.*@[0-9a-fA-F]+$:
+  ^scharger_v800@[0-9a-fA-F]+(?:,[0-9a-fA-F]+)*$:
     type: object

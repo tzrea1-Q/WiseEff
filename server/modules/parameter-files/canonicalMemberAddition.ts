@@ -9,7 +9,7 @@ import { asAuditTx, writeTrustedAuditEventInTx } from "../audit/auditedWrite";
 import { requireActiveOrganization } from "../auth/organizationLifecycle";
 import type { AuthContext } from "../auth/types";
 import { trustedDomainAttribution } from "../auth/trustedInvocation";
-import { NormalizedConfigurationSchemaId, PropertyKey, type CatalogSnapshot, type DefinitionRevisionSnapshot } from "../catalog-kernel/interface";
+import { NormalizedConfigurationSchemaId, type CatalogSnapshot, type DefinitionRevisionSnapshot } from "../catalog-kernel/interface";
 import { lexDts, resolveDtsConfigSet, resolveDtsConfigSetAsync } from "../dts";
 import { indexSourceLines } from "../dts/offsetToLineColumn";
 import { withProjectLayers, projectLogicalSourceName, resolveIncludeTarget, type PlatformIncludeMounts, type ProjectSourceLayers } from "../dts/includeTarget";
@@ -31,12 +31,12 @@ import { appendProjectValue, loadOwnedProjectValueSourcePin, loadSourceBindingCo
 import { assertCanonicalValueConstraints } from "../parameter-bindings/values/service";
 import { deriveHistoryEventId } from "../parameter-bindings/values/repositories";
 import { readSourceRegistrationAgreement } from "../parameter-bindings/binding";
-import { CatalogSubjectId, DefinitionRevisionId, ParameterDefinitionId, ProjectValueId, type ContractJsonValue } from "../parameter-catalog-contract";
+import { DefinitionRevisionId, ParameterDefinitionId, ProjectValueId, type ContractJsonValue } from "../parameter-catalog-contract";
 import { assertTrustedSensitiveNodeWriteAllowed } from "../parameter-kernel/sensitiveNode";
 import { ingestConfigRevisionInTransaction, prepareReviewedSourceContinuity, type ReviewedSourceContinuity } from "../parameter-topology/ingestService";
 import { produceDtsReviewEvidenceInTransaction } from "../parameter-catalog-api/productionEvidence";
 import { normalizeManifestLogicalPath } from "../parameter-topology/configRevisionManifest";
-import { isStructuralPropertyKey } from "../parameter-topology/parameterSurface";
+import { checkDtsPropertyValue, registeredDtsProperties } from "./catalogDtsProperties";
 import { loadOrganizationCatalogSnapshot, lockOrganizationModuleRecognition } from "../parameter-modules/recognitionSettings";
 import { CONTINUITY_BASELINE_STATUSES, insertConfigRevision, insertConfigRevisionMembers, nextConfigRevisionNumber } from "../parameter-topology/repository";
 import type { ConfigRevisionManifestMember, ConfigRevisionMemberRole } from "../parameter-topology/types";
@@ -770,27 +770,13 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
   }> = [];
   const conflictingNodes = new Set<string>();
   function checkedPropertyPayload(nodeLocator: string, name: string, rawText: string, definition: DefinitionRevisionSnapshot) {
-    let payload: ReturnType<typeof rawTextToPayload> | undefined;
-    try {
-      payload = rawTextToPayload(name, rawText);
-      assertCanonicalValueConstraints(definition, payload, true);
-      return payload;
-    } catch (error) {
-      const excerpt = rawText.length > 160 ? rawText.slice(0, 160) + "…" : rawText;
-      const origin = { definitionId: definition.definitionId, definitionRevisionId: definition.id, projectCorrection: true };
-      if (!payload && (error instanceof SyntaxError || error instanceof RangeError)) {
-        const message = `无法解析属性 ${name} 的 DTS 值 ${excerpt}。`;
-        propertyProblems.push({ ...nodeSource(message, nodeLocator, name), ...origin, severity: "error",
-          code: "dts-property-value", rawMessage: error.message.slice(0, 320) });
-      } else if (payload && error instanceof ApiError && error.details.reason === "definition-value-constraint"
-        && typeof error.details.constraintMessage === "string") {
-        const actual = payload.kind === "boolean" ? `${payload.value}（布尔值）` : excerpt || "空值";
-        const message = `属性 ${name} 的实际值为 ${actual}。${error.details.constraintMessage}。`;
-        propertyProblems.push({ ...nodeSource(message, nodeLocator, name), ...origin, severity: "error", code: "definition-value-constraint" });
-      } else {
-        throw error;
-      }
-    }
+    const result = checkDtsPropertyValue(name, rawText, definition);
+    if (result.ok) return result.payload;
+    propertyProblems.push({
+      ...nodeSource(result.message, nodeLocator, name), severity: "error", code: result.code,
+      definitionId: definition.definitionId, definitionRevisionId: definition.id, projectCorrection: true,
+      ...(result.rawMessage && { rawMessage: result.rawMessage }),
+    });
   }
   for (const entry of retainedCohort) if (!currentBindingIds.has(entry.bindingId)) {
     const pin = await loadOwnedProjectValueSourcePin(tx, { ...scope, bindingId: entry.bindingId, projectValueId: entry.oldValueId });
@@ -848,23 +834,18 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
         sourcePinId: pin.sourcePinId, fromFileId: pin.fileId, toFileId: origin.fileId });
     }
   }
-  if (snapshot && resolved && continuity && !adjusting) for (const node of resolved.effective.nodesByLocator.values()) {
-    if (node.deleted || conflictingNodes.has(node.nodeLocator)) continue;
-    const subject = resolveObservedSubject(snapshot, { compatibles: parseCompatibles(node.properties.get("compatible")?.rawText ?? null), nodeName: node.name,
-      ownerCompatibles: nearestAncestorCompatibles(resolved.effective.nodesByLocator, node.nodeLocator) });
-    const registration = subject && await readSourceRegistrationAgreement(tx, { organizationId: parameterOrganizationId(auth), subjectId: subject.subjectId });
-    if (!subject || !registration) continue;
-    const logical = continuity.nodes.find((row) => row.nodeLocator === node.nodeLocator)!;
-    for (const [name, property] of node.properties) {
-      if (property.deleted || isStructuralPropertyKey(name)) continue;
+  if (snapshot && resolved && continuity && !adjusting) {
+    for await (const { node, name, property, subject, registration, definition } of
+      registeredDtsProperties(tx, parameterOrganizationId(auth), snapshot, resolved.effective)) {
+      if (conflictingNodes.has(node.nodeLocator)) continue;
       const member = afterMembers.find((row) => row.sourceName === property.sourceChain.at(-1)?.fileName);
-      const definition = snapshot.getDefinition({ subjectId: CatalogSubjectId(subject.subjectId), propertyKey: PropertyKey(name) });
-      if (!member || definition.status !== "found" || suspendedProperties.has(JSON.stringify([logical.logicalNodeId, name]))
+      const logical = continuity.nodes.find((row) => row.nodeLocator === node.nodeLocator)!;
+      if (!member || suspendedProperties.has(JSON.stringify([logical.logicalNodeId, name]))
         || cohort.some((entry) => entry.logicalNodeId === logical.logicalNodeId && entry.propertyName === name)) continue;
-      const payload = checkedPropertyPayload(node.nodeLocator, name, property.rawText, definition.definition.selectedRevision);
+      const payload = checkedPropertyPayload(node.nodeLocator, name, property.rawText, definition.selectedRevision);
       if (!payload) continue;
       newProperties.push({ fileId: member.fileId, logicalNodeId: logical.logicalNodeId, nodeLocator: node.nodeLocator, propertyName: name,
-        definitionId: definition.definition.id, definitionRevisionId: definition.definition.selectedRevision.id,
+        definitionId: definition.id, definitionRevisionId: definition.selectedRevision.id,
         registrationId: registration.id, subjectId: subject.subjectId, payload });
     }
   }

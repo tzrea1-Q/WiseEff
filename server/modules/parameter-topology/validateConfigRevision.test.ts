@@ -3,8 +3,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { AuthContext } from "../auth/types";
 import type { DtsToolchainRunner, DtsToolchainResult } from "../parameter-files/dtsToolchain";
+import { createPostgresDatabase, type Database } from "../../shared/database/client";
+import { installDriverSourceFixture } from "../../testing/parameterCatalog/driverSource";
 import type { InMemoryTestDatabase } from "../../testing/testDatabase";
-import { createInMemoryTestDatabase, isTestDatabaseAvailable } from "../../testing/testDatabase";
+import { createEphemeralTestDatabase, createInMemoryTestDatabase, isTestDatabaseAvailable } from "../../testing/testDatabase";
 import { makeTestAuthContext } from "../../testing/authContext";
 import { ingestConfigRevision } from "./ingestService";
 import { validateConfigRevision } from "./service";
@@ -77,7 +79,7 @@ function makeToolchain(result: DtsToolchainResult | (() => DtsToolchainResult)):
   };
 }
 
-async function seedGraph(db: InMemoryTestDatabase) {
+async function seedGraph(db: Database) {
   await db.query(
     `insert into organizations (id, name) values ($1, 'Topo Validate Org')
      on conflict (id) do update set name = excluded.name`,
@@ -110,7 +112,7 @@ async function seedGraph(db: InMemoryTestDatabase) {
 }
 
 async function insertPinnedMember(
-  db: InMemoryTestDatabase,
+  db: Database,
   input: {
     fileId: string;
     fileName: string;
@@ -153,7 +155,7 @@ async function insertPinnedMember(
 }
 
 async function seedRevision(
-  db: InMemoryTestDatabase,
+  db: Database,
   auth: AuthContext,
   options: { baseContent?: string; overlayContent?: string; withMembers?: boolean } = {}
 ) {
@@ -224,11 +226,11 @@ async function seedRevision(
   return ingestConfigRevision(db, manifest, auth);
 }
 
-async function clearOpenReviews(db: InMemoryTestDatabase) {
+async function clearOpenReviews(db: Database) {
   await db.query(`delete from parameter_spec_review_tasks where organization_id = $1`, [ORG_ID]);
 }
 
-async function revisionStatus(db: InMemoryTestDatabase, revisionId: string) {
+async function revisionStatus(db: Database, revisionId: string) {
   const result = await db.query<{ status: string }>(
     `select status from dts_config_revisions where id = $1`,
     [revisionId]
@@ -781,3 +783,52 @@ describe.skipIf(!databaseAvailable)("validateConfigRevision fail-closed", () => 
     expect(stored.rows[0]?.overlay_order).toEqual(["validate-overlay.dts"]);
   });
 });
+
+it.skipIf(!databaseAvailable)("rechecks a saved revision against each registered driver's own property and reports all source lines", async () => {
+  const lane = await createEphemeralTestDatabase("saved-property-rules");
+  const db = createPostgresDatabase(lane.url);
+  try {
+    await seedGraph(db);
+    const auth = makeTestAuthContext({ userId: USER_ID, organizationId: ORG_ID });
+    await db.query("insert into user_role_bindings (id,user_id,organization_id,role_id) values ($1,$1,$2,'admin')", [USER_ID, ORG_ID]);
+    const revision = await seedRevision(db, auth, {
+      baseContent: `/dts-v1/;
+/ {
+  numbers: numbers { compatible = "example,cell-table"; };
+  strings: strings { compatible = "example,string-table"; };
+  valid { compatible = "example,cell-table"; temp_para = <7>; };
+  spare { compatible = "acme,power"; temp_para = [ff]; };
+};`,
+      overlayContent: `/dts-v1/;
+/plugin/;
+&numbers { temp_para = "007"; };
+&strings { temp_para = <7>; };`,
+    });
+    await clearOpenReviews(db);
+    await installDriverSourceFixture(db, auth, {
+      subjectId: "csub_acme_power", compatible: "acme,power", businessName: "Power", driverName: "Power driver",
+      reason: "Saved revision parameter validation", idempotencyKey: randomUUID(),
+      additionalDrivers: [
+        { subjectId: "csub_saved_cells", compatible: "example,cell-table", definition: { propertyKey: "temp_para", itemType: "integer" } },
+        { subjectId: "csub_saved_strings", compatible: "example,string-table", definition: { propertyKey: "temp_para", itemType: "string" } },
+      ],
+    });
+    const validate = (toolResult: DtsToolchainResult) => validateConfigRevision(db, auth, { projectId: PROJECT_ID, revisionId: revision.id },
+      {}, { toolchain: makeToolchain(toolResult) });
+    const result = await validate(toolchainResult());
+    expect(result).toMatchObject({ status: "failed", failureCode: "schema-failed", diagnostics: [
+      { code: "definition-value-constraint", fileName: "validate-overlay.dts", startLine: 3, message: expect.stringContaining("/numbers") },
+      { code: "definition-value-constraint", fileName: "validate-overlay.dts", startLine: 4, message: expect.stringContaining("/strings") },
+    ] });
+    expect(await revisionStatus(db, revision.id)).not.toBe("validated");
+    const combined = await validate(toolchainResult({ ok: false, failureCode: "compile-failed", diagnostics: [
+      { code: "compile-failed", severity: "error", stage: "dtc", message: "Native compile error", file: "validate-base.dts", line: 1 },
+    ] }));
+    expect(combined).toMatchObject({ status: "failed", failureCode: "compile-failed", diagnostics: [
+      { code: "compile-failed" }, { code: "definition-value-constraint" }, { code: "definition-value-constraint" },
+    ] });
+  } finally {
+    await db.close();
+    await lane.drop();
+  }
+}, 120_000);

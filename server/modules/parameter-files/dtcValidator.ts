@@ -203,7 +203,7 @@ export interface CreateSubprocessDtcValidatorDeps {
 /**
  * Restricted subprocess implementation of DtcValidator (legacy file-by-file path).
  * Prefer `createDtsToolchainRunner` / `dtsToolchain.ts` for complete config-set
- * validation (base `dtc -@` → overlay DTBO → `fdtoverlay` → `dt-validate`).
+ * validation (base `dtc -@` → overlay DTBO → `fdtoverlay` → merged-tree structural checks).
  *
  * Security posture is unchanged: isolated tmpdir, minimal env, hard timeout,
  * best-effort cleanup. mode=off never invokes whichDtc/spawn.
