@@ -35,8 +35,8 @@ export function SharedDtsiRecognition({client,resourceId,versionId,canWrite,canC
     <SharedDtsiPartialSemantics entries={data.partialSemantics?.skippedEntries} />
     {!data.catalogReleaseId?<p role="status">正式目录暂不可用，仍可查看固定版本的来源证据。</p>:null}
     {!data.items.length?<SectionEmpty message={data.partialSemantics
-      ? "当前可解析的源码中未找到 compatible 声明。其余入口需由平台补齐依赖。"
-      : "此固定版本没有 compatible 声明。可继续查看源码及项目配置。"} />:<ul>{data.items.map((item,index)=><li key={`${item.nodeLocator}:${index}`}>
+      ? "当前可解析的源码中未找到可用于目录识别的 compatible 标识。其余入口需由平台补齐依赖。"
+      : "此固定版本未找到可用于目录识别的 compatible 标识。可继续查看源码及项目配置。"} />:<ul>{data.items.map((item,index)=><li key={`${item.nodeLocator}:${index}`}>
       <h3><code>{item.nodeLocator}</code>{item.unresolved?<span> · 待项目补充上下文</span>:null}</h3>
       {item.candidate.status==="ambiguous"?<p>此节点的多个 compatible 标识匹配不同主体，需核对识别依据。</p>:null}
       {item.labels.length?<p>节点标签：{item.labels.join("、")}</p>:null}

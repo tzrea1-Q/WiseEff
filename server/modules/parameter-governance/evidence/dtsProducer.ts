@@ -11,7 +11,7 @@ import { PARAMETER_GOVERNANCE_WRITER_ROLE, quoteIdent } from "../../catalog-kern
 import { subjectMatcherRevision } from "../../catalog-kernel/runtime/subjectMatch";
 import { captureCurrentCatalogPin, createPinCapturingCatalogRuntime } from "../../catalog-publication/runtime";
 import { parseDtsValue, type DtsValue } from "../../dts";
-import { CatalogPageLimit, parseCanonicalCompatibleSelector } from "../../parameter-catalog-contract";
+import { catalogCompatibleSelectors, CatalogPageLimit } from "../../parameter-catalog-contract";
 import { parseCompatibles } from "../../dts/compatible";
 import type { ExactSourceRevisionIdentity } from "../../parameter-files/sourceVersion";
 import { canAdminParameters } from "../../parameter-kernel/policy";
@@ -33,6 +33,14 @@ type Property = {
 };
 
 const evidenceFetchSize = 200;
+
+function verifyCompatibleValue(stored: DtsValue, proven: DtsValue): void {
+  // String-list items are optional rendering metadata in older stored ASTs.
+  const agrees = stored.kind === "strings" && proven.kind === "strings"
+    ? isDeepStrictEqual(stored.values, proven.values)
+    : isDeepStrictEqual(stored, proven);
+  if (!agrees) throw new ApiError("CONFLICT", "DTS compatible disagrees with its verified source.", { reason: "source-proof-invalid" });
+}
 
 // PostgreSQL orders the candidates once and releases the transaction's cursor on rollback.
 async function* readEvidenceProperties(tx: Database, configRevisionId: string, organizationId: string,
@@ -156,23 +164,32 @@ export async function produceDtsReviewEvidenceInTransaction(
   const reviewEvidenceIds: string[] = [];
   for await (const property of readEvidenceProperties(tx, configRevisionId, parameterOrganizationId(auth), [...unanchoredCandidates], ownedNames)) {
     const compatibleProperty = property.propertyName === "compatible";
-    const unknownOwned = !continuityByCandidate.has(property.logicalNodeId) && isUnknownOwned(property);
-    if (!compatibleProperty && !continuityByCandidate.has(property.logicalNodeId) && !unknownOwned) continue;
+    const relations = continuityByCandidate.get(property.logicalNodeId);
+    const unknownOwned = !relations && isUnknownOwned(property);
+    if (!compatibleProperty && !relations && !unknownOwned) continue;
     unanchoredCandidates.delete(property.logicalNodeId);
     const parsed = property.semanticValue ?? parseDtsValue(property.propertyName,property.rawText).value;
-    const compatibles = compatibleProperty && parsed.kind === "strings" ? parsed.values : [];
-    if (compatibleProperty && (!compatibles.length
-      || compatibles.some((value) => !parseCanonicalCompatibleSelector(value).ok))) {
-      throw new Error("DTS compatible source has invalid complete selectors");
+    const selectors = compatibleProperty && parsed.kind === "strings" ? catalogCompatibleSelectors(parsed.values).map(DriverCompatible) : [];
+    const identity = {
+      organizationId: parameterOrganizationId(auth), projectId: property.projectId, configSetId: property.configSetId,
+      configRevisionId, fileId: property.fileId, fileVersionId: property.fileVersionId,
+    };
+    const propertyProof = selectors.length ? undefined : await proveExactDtsProperty(tx, objectStore, {
+      ...identity, logicalNodeId: property.logicalNodeId, nodeOccurrenceId: property.nodeOccurrenceId,
+      propertyOccurrenceId: property.propertyOccurrenceId, propertyName: property.propertyName,
+    }, { purpose: "review-evidence", prepared: await prepare(identity) });
+    if (propertyProof && compatibleProperty) {
+      verifyCompatibleValue(parsed, propertyProof.value);
+      if (!relations) continue;
     }
-    const matches = new Map([...new Set(compatibles)].map((compatible) => [compatible,
-      snapshot.resolveSubject({driverCompatibles:[DriverCompatible(compatible)],
+    const matches = new Map(selectors.map((compatible) => [compatible,
+      snapshot.resolveSubject({driverCompatibles:[compatible],
         nodeTypeFallback:{kind:"absent"}})]));
-    const completeMatch = snapshot.resolveSubject({driverCompatibles:compatibles.map(DriverCompatible),
+    const completeMatch = snapshot.resolveSubject({driverCompatibles:selectors,
       nodeTypeFallback:{kind:"absent"}});
     const statuses = [...matches.values()].map((match) => match.status === "matched" && match.subject.kind !== "driver"
       ? "unknown" : match.status);
-    const observationStatus = unknownOwned ? "unknown" : continuityByCandidate.has(property.logicalNodeId) || completeMatch.status === "ambiguous" ? "ambiguous"
+    const observationStatus = unknownOwned ? "unknown" : relations || completeMatch.status === "ambiguous" ? "ambiguous"
       : statuses.every((status) => status === "matched") ? "matched"
       : statuses.includes("unknown") ? "unknown"
       : statuses.includes("ambiguous") ? "ambiguous"
@@ -217,25 +234,15 @@ export async function produceDtsReviewEvidenceInTransaction(
     if (bound.length !== 1) throw new Error("DTS observation provenance is unavailable");
     const input: CurrentDtsCompatibleSourceInput = {organizationId:parameterOrganizationId(auth),
       observationId:observed.id,...bound[0]!};
-    const identity = {
-      organizationId: input.organizationId, projectId: input.projectId, configSetId: input.configSetId,
-      configRevisionId, fileId: property.fileId, fileVersionId: property.fileVersionId,
-    };
     let proof: ExactDtsSourceProof;
-    if (compatibleProperty) {
+    if (propertyProof) {
+      proof = propertyProof;
+    } else {
       const source = await readCurrentDtsCompatibleSource(tx,objectStore,auth,input,() => prepare(identity));
       if (source.status !== "current") throw new Error(`DTS evidence source is ${source.status}${source.status==="unavailable"?`: ${source.reason}`:""}`);
-      if (!isDeepStrictEqual(source.compatibles,compatibles)) {
-        throw new Error("DTS compatible source changed during evidence production");
-      }
+      verifyCompatibleValue(parsed, source.compatibleProof.value);
       proof = source.observationProof;
-    } else {
-      proof = await proveExactDtsProperty(tx,objectStore,{
-        ...identity, logicalNodeId:property.logicalNodeId,nodeOccurrenceId:property.nodeOccurrenceId,
-        propertyOccurrenceId:property.propertyOccurrenceId,propertyName:property.propertyName,
-      }, { purpose: "review-evidence", prepared: await prepare(identity) });
     }
-    const relations = continuityByCandidate.get(property.logicalNodeId);
     if (unknownOwned) {
       await ingestSourceBoundEvidenceInTransaction(tx, {
         organizationId: parameterOrganizationId(auth), sourceIdentity: `dts-owned-node:${observed.id}:${property.nodeName}`,
@@ -253,7 +260,7 @@ export async function produceDtsReviewEvidenceInTransaction(
           relations:JSON.parse(JSON.stringify(relations)),sourceProof:JSON.parse(JSON.stringify(proof))},
       },{kind:"review",observationId:observed.id,projectId:property.projectId,configRevisionId});
     }
-    for (const compatible of new Set(compatibles)) {
+    for (const compatible of selectors) {
       const matched = matches.get(compatible)!;
       if (completeMatch.status !== "ambiguous" && matched.status === "matched" && matched.subject.kind === "driver") continue;
       const status = completeMatch.status === "ambiguous" || matched.status === "ambiguous" ? "ambiguous"

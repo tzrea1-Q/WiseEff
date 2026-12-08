@@ -3,6 +3,42 @@ import { randomUUID } from "node:crypto";
 import { ApiError } from "../../shared/http/errors";
 import type { ObjectStore } from "../logs/objectStore";
 
+const DELETE_BATCH_SIZE = 8;
+const MAX_FAILURE_SAMPLES = 3;
+// Provider error messages can include the signed request or the object key.
+// Only known S3, filesystem and transport codes enter the server log.
+const CLEANUP_ERROR_CODES = new Set([
+  "AccessDenied", "InvalidAccessKeyId", "SignatureDoesNotMatch", "ExpiredToken", "InvalidToken",
+  "NoSuchBucket", "NoSuchKey", "SlowDown", "ServiceUnavailable", "InternalError", "RequestTimeout",
+  "EACCES", "EPERM", "EROFS", "EBUSY", "EMFILE", "ENFILE", "ENOENT", "EISDIR", "EIO",
+  "ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "EHOSTUNREACH", "ENOTFOUND", "EAI_AGAIN",
+  "EPIPE", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_SOCKET",
+]);
+
+function cleanupFailureLabel(reason: unknown): string | undefined {
+  if (!reason || typeof reason !== "object") return undefined;
+  const status = "status" in reason ? reason.status : undefined;
+  const cause = "cause" in reason ? reason.cause : undefined;
+  const code = "code" in reason ? reason.code : cause && typeof cause === "object" && "code" in cause ? cause.code : undefined;
+  return [
+    typeof status === "number" && Number.isInteger(status) && status >= 300 && status <= 599 ? `HTTP ${status}` : "",
+    typeof code === "string" && CLEANUP_ERROR_CODES.has(code) ? code : "",
+  ].filter(Boolean).join(" ") || undefined;
+}
+
+export class CanonicalSourceCleanupError extends ApiError {
+  readonly logSummary: string;
+
+  constructor(attempted: number, failed: number, samples: ReadonlySet<string>) {
+    super("INTERNAL_ERROR", "Canonical source attempt cleanup failed.", {
+      reason: "canonical-source-object-cleanup-failed",
+      objectCount: failed,
+    });
+    const observed = [...samples].join(", ") || "unclassified";
+    this.logSummary = `${failed}/${attempted} object deletions failed. Observed storage errors: ${observed}.`;
+  }
+}
+
 export type CanonicalSourceAttemptCleanupDescriptor = Readonly<{
   storageKeys: readonly string[];
 }>;
@@ -56,25 +92,24 @@ export function createCanonicalSourceAttempt(
       return { storageKeys: [...storageKeys] };
     },
     async cleanupAfterConfirmedRollback() {
-      const results = await Promise.allSettled(
-        [...new Set(storageKeys)].map((storageKey) =>
-          objectStore.delete!(storageKey),
-        ),
-      );
-      const failed = results.filter(
-        (result): result is PromiseRejectedResult =>
-          result.status === "rejected",
-      );
-      if (failed.length) {
-        throw new ApiError(
-          "INTERNAL_ERROR",
-          "Canonical source attempt cleanup failed.",
-          {
-            reason: "canonical-source-object-cleanup-failed",
-            objectCount: failed.length,
-          },
+      const keys = [...new Set(storageKeys)];
+      const samples = new Set<string>();
+      let failed = 0;
+      for (let start = 0; start < keys.length; start += DELETE_BATCH_SIZE) {
+        const results = await Promise.allSettled(
+          keys.slice(start, start + DELETE_BATCH_SIZE).map(async key => objectStore.delete!(key)),
         );
+        for (const result of results) {
+          if (result.status === "rejected") {
+            failed++;
+            if (samples.size < MAX_FAILURE_SAMPLES) {
+              const label = cleanupFailureLabel(result.reason);
+              if (label) samples.add(label);
+            }
+          }
+        }
       }
+      if (failed) throw new CanonicalSourceCleanupError(keys.length, failed, samples);
     },
   };
 }

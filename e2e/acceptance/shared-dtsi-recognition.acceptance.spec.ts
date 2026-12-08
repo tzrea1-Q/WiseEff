@@ -144,7 +144,7 @@ test("#1431 retains source recognition loading, retry and empty states and a scr
   void catalogAcceptanceRuntime;
   await page.setViewportSize({width:1440,height:900});
   await signInCatalogActor(page,"org-admin","/parameter-admin/sources");await dismissXiaozeHint(page);
-  const created=await catalogJson(page.request,"POST","/api/v2/shared-dtsi",{data:{name:"无 compatible 的源码",sourceName:"empty.dtsi",content:'/ { node { status = "disabled"; }; };',changeDescription:"Empty recognition is valid source"}});
+  const created=await catalogJson(page.request,"POST","/api/v2/shared-dtsi",{data:{name:"没有可识别标识的源码",sourceName:"empty.dtsi",content:'/ { node { compatible = "invalid*selector"; }; };',changeDescription:"Empty recognition is valid source"}});
   expect(created.status).toBe(201);const resource=(created.body as {item:{resourceId:string}}).item.resourceId;
   const preview=await catalogJson(page.request,"POST",`/api/v2/shared-dtsi/${resource}/publication-preview`,{data:{expectedRevision:1}});
   const publication=await catalogJson(page.request,"POST",`/api/v2/shared-dtsi/${resource}/publications`,{data:{previewId:(preview.body as {item:{id:string}}).item.id,idempotencyKey:"t21-empty-source"}});
@@ -157,7 +157,7 @@ test("#1431 retains source recognition loading, retry and empty states and a scr
   await page.goto(catalogAppUrl(path));await started;
   await expect(page.getByRole("status",{name:"正在读取固定版本的来源识别",exact:true})).toBeVisible();
   await catalogScreenshot(page,testInfo,"shared-recognition-loading-1440");release();
-  await expect(page.getByText("此固定版本没有 compatible 声明。可继续查看源码及项目配置。",{exact:true})).toBeVisible();
+  await expect(page.getByText("此固定版本未找到可用于目录识别的 compatible 标识。可继续查看源码及项目配置。",{exact:true})).toBeVisible();
   await catalogScreenshot(page,testInfo,"shared-recognition-empty-1440");
   let failRecognition=true;
   await page.route(recognitionUrl,route=>failRecognition?route.fulfill({status:503,contentType:"application/json",body:JSON.stringify({error:{code:"SERVICE_UNAVAILABLE",message:"来源读取暂不可用，请重试。",details:{},requestId:"t21-injected-retry"}})}):route.continue());
@@ -165,7 +165,13 @@ test("#1431 retains source recognition loading, retry and empty states and a scr
   await catalogScreenshot(page,testInfo,"shared-recognition-retry-1440");
   failRecognition=false;
   await page.getByRole("button",{name:"重试",exact:true}).click();
-  await expect(page.getByText("此固定版本没有 compatible 声明。可继续查看源码及项目配置。",{exact:true})).toBeVisible();
+  await expect(page.getByText("此固定版本未找到可用于目录识别的 compatible 标识。可继续查看源码及项目配置。",{exact:true})).toBeVisible();
+  await page.route(recognitionUrl, async route => {
+    const response = await route.fetch();
+    await route.fulfill({response, json: {...await response.json(), partialSemantics: {skippedEntries: ["platform.dtsi"]}}});
+  });
+  await page.reload();
+  await expect(page.getByText("当前可解析的源码中未找到可用于目录识别的 compatible 标识。其余入口需由平台补齐依赖。",{exact:true})).toBeVisible();
   const draft=await catalogJson(page.request,"POST","/api/v2/shared-dtsi",{data:{name:"紧凑窗口完整编辑器",members:[{sourceName:"boards/library/long-hardware-description.dtsi",content:'#include <identity.h>\n/ { node { compatible = DRIVER_ID; }; };\n'},
     {sourceName:"include/identity.h",content:'#define DRIVER_ID "t21,layout"\n#define VOLATILE __TIME__\n'}],buildInputs:{includeSearchPaths:["include"],defines:{ENABLED:"1"}},changeDescription:"验证错误态完整编辑器、长路径和固定操作区域。"}});
   expect(draft.status).toBe(201);const draftId=(draft.body as {item:{resourceId:string}}).item.resourceId;

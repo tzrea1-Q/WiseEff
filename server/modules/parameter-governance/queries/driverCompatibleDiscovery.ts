@@ -8,7 +8,7 @@ import { loadOrganizationCatalogSnapshot } from "../../parameter-modules/recogni
 import { createPinCapturingCatalogRuntime, captureCurrentCatalogPin } from "../../catalog-publication/runtime";
 import { subjectMatcherRevision } from "../../catalog-kernel/runtime/subjectMatch";
 import type { ObjectStore } from "../../logs/objectStore";
-import type { CatalogReleasePin } from "../../parameter-catalog-contract";
+import { catalogCompatibleSelectors, parseCanonicalCompatibleSelector, type CatalogReleasePin } from "../../parameter-catalog-contract";
 import { readCurrentDtsCompatibleSource, type CurrentDtsCompatibleSourceInput,
   type DtsObservationLocator } from "../../parameter-topology/currentDtsCompatibleSource";
 import { requireCanViewProject } from "../../parameter-topology/service";
@@ -21,6 +21,17 @@ const MAX_PAGE = 50;
 const MAX_REVIEW_EVIDENCE = 500;
 const MAX_COMPATIBLES_PER_SOURCE = 64;
 const token = (value: unknown): value is string => isUsableToken(value) && value.length <= 256;
+
+function exceedsCompatibleLimit(values: readonly string[], historical: boolean) {
+  if (values.length <= MAX_COMPATIBLES_PER_SOURCE) return false;
+  if (historical) return true;
+  // The current-source budget counts eligible occurrences, including repeated selectors.
+  let eligible = 0;
+  for (const value of values) {
+    if (parseCanonicalCompatibleSelector(value).ok && ++eligible > MAX_COMPATIBLES_PER_SOURCE) return true;
+  }
+  return false;
+}
 
 type Observation = {
   id: string; projectId: string; logicalNodeId: string; configRevisionId: string;
@@ -50,7 +61,7 @@ export type DriverCompatibleDiscoveryItem = {
         readonly sourceName: string; readonly fileVersionId: string;
         readonly sourceDigest: string; readonly revisionDigest: string;
         readonly location?: { readonly fileId: string; readonly nodeLocator: string; readonly line: number } };
-  /** One entry per complete selector from the source-owned parser. Historical/unavailable sources have none. */
+  /** One entry per distinct Catalog selector in source order. Historical/unavailable sources have none. */
   readonly compatibles: readonly {
     readonly compatible: string;
     readonly candidate:
@@ -201,7 +212,7 @@ export async function listDriverCompatibleDiscovery(input: {
       items.push({ ...identity,source: { status: "unavailable",reason },compatibles: [] });
       continue;
     }
-    if (source.status !== "unavailable" && source.compatibles.length > MAX_COMPATIBLES_PER_SOURCE) {
+    if (source.status !== "unavailable" && exceedsCompatibleLimit(source.compatibles, source.status === "historical")) {
       items.push({ ...identity,source: { status: "unavailable",reason: "compatible-limit" },compatibles: [] });
       continue;
     }
@@ -217,7 +228,7 @@ export async function listDriverCompatibleDiscovery(input: {
         sourceName: proof.sourceName,fileVersionId: proof.fileVersionId,
         sourceDigest: proof.sourceDigest,revisionDigest: proof.revisionDigest,
         location:{fileId:proof.fileId,nodeLocator:proof.nodeLocator,line:source.compatibleLine} },
-        compatibles: [...new Set(source.compatibles)].map((compatible) => {
+        compatibles: catalogCompatibleSelectors(source.compatibles).map((compatible) => {
           const matched = snapshot.resolveSubject({
             driverCompatibles: [DriverCompatible(compatible)], nodeTypeFallback: { kind: "absent" },
           });

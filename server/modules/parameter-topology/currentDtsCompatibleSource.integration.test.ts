@@ -31,6 +31,7 @@ const NO_VIEW = makeTestAuthContext({ userId: "no-view-d897", organizationId: OR
 const base = (includeName: string) => `/dts-v1/;\n/include/ "${includeName}";\n`;
 const source = (limit: number, compatibles: string | null) =>
   `/ { device@0 { ${compatibles === null ? "" : `compatible = ${compatibles}; `}limit = <${limit}>; }; };\n`;
+const mixedCompatibles = ["vendor,other", " board annotation ", "vendor,other", "vendor, fallback"];
 
 describe("#897 source-owned DTS compatible currentness without Binding pins", () => {
   let lane: Awaited<ReturnType<typeof createEphemeralTestDatabase>>;
@@ -144,7 +145,7 @@ describe("#897 source-owned DTS compatible currentness without Binding pins", ()
       compatible: "acme,power",businessName: "D897 business",driverName: "D897 driver",
       idempotencyKey: "d897-source-release",reason: "D897 source read fixture" })).release.id;
     first = await createSet("first",'"vendor,device", "acme,backup"');
-    second = await createSet("second",'"vendor,other"');
+    second = await createSet("second", mixedCompatibles.map(value => JSON.stringify(value)).join(", "));
     absent = await createSet("absent",null);
     const next = await version(first.includeId,2,first.includeName,source(20,'"vendor,device", "acme,backup"'));
     nextVersionId = next.id;
@@ -175,7 +176,8 @@ describe("#897 source-owned DTS compatible currentness without Binding pins", ()
     expect(firstRead.compatibleProof.value).toMatchObject({ kind: "strings",
       values: ["vendor,device","acme,backup"] });
     expect(await readCurrentDtsCompatibleSource(db,storage,viewer,second.input))
-      .toMatchObject({ status: "current",configSetId: second.configSetId,compatibles: ["vendor,other"] });
+      .toMatchObject({ status: "current", configSetId: second.configSetId, compatibles: mixedCompatibles,
+        compatibleProof: { value: { kind: "strings", values: mixedCompatibles } } });
     expect(await captureConfigurationSourceState(db,{ organizationId: ORG,projectId: PROJECT })).toEqual(before);
     expect(await objectBytes()).toEqual(objectsBefore);
   });

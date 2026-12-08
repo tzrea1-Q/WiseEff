@@ -257,6 +257,70 @@ describe("platform baselines and product overlays through the project workbench"
     expect(await evidenceState()).toEqual(after);
   },120_000);
 
+  it("preserves source-only compatible values and uses the exact Catalog selectors from a mixed list", async () => {
+    const project = "platform-selector-board";
+    await db.query("insert into projects(id,organization_id,name,code,status) values ($1,$2,$1,$1,'initialized')", [project,org]);
+    const set = await createConfigSet(db, home, {projectId:project, name:"Example selector board"});
+    const prefix = `/api/v1/projects/${project}/config-sets/${set.id}`;
+    const platform = await call<{item:Version}>(registry, "POST", {name:"Example selector platform", pins:[],
+      configSource:"/dts-v1/; / { devices: devices {}; };"});
+    expect(platform.status,platform.bodyText).toBe(201);
+    const source = `/dts-v1/;
+/plugin/;
+&devices {
+  unmanaged { compatible = "acme,power ", "acme,p*"; iin_max = "private"; };
+  mixed { compatible = "acme,power ", "acme,p*", "acme,power", "example,unlisted"; iin_max = <36>; };
+  numeric { compatible = <7>; iin_max = "private"; };
+};
+`;
+    const readSource = () => call<{item:ProjectSourceDraft}>(`${prefix}/project-sources`);
+    const stage = async (content:string) => {
+      const draft = await readSource();
+      expect(draft.status,draft.bodyText).toBe(200);
+      const staged = await call<{item:ProjectSourceDraft}>(`${prefix}/project-sources`, "PUT", {
+        baseDigest:draft.body.item.digest, requiredPrivatePaths:[],
+        members:[{id:draft.body.item.members[0]?.id, sourceName:"overlay.dts", role:"overlay", content}],
+      });
+      expect(staged.status,staged.bodyText).toBe(200);
+      return {fileId:staged.body.item.members[0]!.id, role:"overlay", sortOrder:0, platformBaselineVersionId:platform.body.item.id,
+        projectSourceDraftDigest:staged.body.item.digest};
+    };
+    const selection = await stage(source);
+    const preview = await call<{item:Preview}>(`${prefix}/member-addition/preview`, "POST", selection);
+    expect(preview.status,preview.bodyText).toBe(200);
+    const applied = await call<{item:{configRevisionId:string}}>(`${prefix}/member-addition/apply`, "POST", {...selection,
+      proofToken:preview.body.item.proofToken, clientMutationId:randomUUID(), reason:"Use the board's exact registered fallback"});
+    expect(applied.status,applied.bodyText).toBe(200);
+    const saved = await readSource();
+    expect(saved.status,saved.bodyText).toBe(200);
+    expect(saved.body.item).toMatchObject({baseRevisionId:applied.body.item.configRevisionId, hasChanges:false,
+      members:[{sourceName:"overlay.dts", content:source}]});
+    const bindings = await call<{items:Array<{definitionId:string; rawValue:string; locator:string}>}>(`/api/v2/projects/${project}/parameter-bindings`);
+    expect(bindings.status,bindings.bodyText).toBe(200);
+    expect(bindings.body.items).toMatchObject([{definitionId:"pdef_acme_power_iin_max", rawValue:"<36>", locator:"/devices/mixed"}]);
+    const state = await captureDtsReviewEvidenceStateFixture(db, {organizationId:org, projectId:project});
+    const observations = new Set(state.observations.map(row => row.id));
+    const evidence = state.evidence.filter(row => row.observationId && observations.has(row.observationId));
+    expect(evidence.map(row => row.evidence?.payload.compatible)).toEqual(["example,unlisted"]);
+    type Candidate = {compatible:string; candidate:{kind:string; registrationId?:string; reviewItemIds?:string[]}};
+    const discovery = await call<{status:string; items:Array<{compatibles:Candidate[]}>}>(
+      `/api/v2/organizations/${org}/driver-compatible-discovery?projectId=${project}`);
+    expect(discovery.status,discovery.bodyText).toBe(200);
+    expect(discovery.body.status,discovery.bodyText).toBe("ready");
+    expect(discovery.body.items.flatMap(item => item.compatibles)).toMatchObject([
+      {compatible:"acme,power", candidate:{kind:"recognized", registrationId:expect.any(String)}},
+      {compatible:"example,unlisted", candidate:{kind:"review-required", reviewItemIds:[expect.any(String)]}},
+    ]);
+
+    const invalid = await stage(source.replace("iin_max = <36>", 'iin_max = "invalid"'));
+    const rejected = await call<{error:{details:{diagnostics:Array<{code:string; property?:string; node?:string}>}}}>(
+      `${prefix}/member-addition/preview`, "POST", invalid);
+    expect(rejected.status,rejected.bodyText).toBe(400);
+    expect(rejected.body.error.details.diagnostics).toContainEqual(expect.objectContaining({
+      code:"definition-value-constraint", node:"/devices/mixed", property:"iin_max",
+    }));
+  },120_000);
+
   it("reports all catalog mismatches and independent compiler errors in a platform preview", async () => {
     const boardProjectId = "platform-constraint-diagnostics";
     await db.query("insert into projects(id,organization_id,name,code,status) values ($1,$2,$1,$1,'initialized')", [boardProjectId,org]);

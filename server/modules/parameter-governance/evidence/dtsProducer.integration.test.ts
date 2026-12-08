@@ -331,6 +331,43 @@ describe("#897 production DTS observation and Review Item association", () => {
     expect(recovered.reviewItems).toHaveLength(before.reviewItems.length + nodes.length);
   },120_000);
 
+  it("proves source-only compatible values before omitting their Catalog evidence", async () => {
+    const projectId = "project-c1-source-only-proof";
+    await db.query("insert into projects(id,organization_id,name,code,status) values ($1,$2,$1,'C1S','initialized')", [projectId,ORG]);
+    const input = {projectId,fileName:"board.dts",bytes:Buffer.from(
+      '/dts-v1/; / { managed { compatible = "example,board"; }; private { compatible = "example,*"; }; };')};
+    const first = await uploadProjectParameterFile(db,storage,auth,input);
+    const set = await createConfigSet(db,auth,{projectId,name:"Source-only compatible proof"});
+    await addConfigSetFile(db,auth,{configSetId:set.id,fileId:first.file.id,role:"base",sortOrder:0});
+    await uploadProjectParameterFile(db,storage,auth,input);
+    const revision = (await db.query<{id:string}>("select id from dts_config_revisions where config_set_id=$1", [set.id])).rows[0]!;
+    const before = await databaseState(projectId);
+    const unsupported = {kind:"strings",values:["example,*"]};
+    for (const corrupt of ["ast", "offset"] as const) {
+      await expect(db.transaction(async tx => {
+        const change = corrupt === "ast"
+          ? await tx.query(`update dts_property_occurrences set ast_json=$2::jsonb
+              where config_revision_id=$1 and ast_json->'values'->>0='example,board'`, [revision.id,JSON.stringify(unsupported)])
+          : await tx.query(`update dts_property_occurrences set start_offset=start_offset+1
+              where config_revision_id=$1 and ast_json->'values'->>0='example,*'`, [revision.id]);
+        expect(change.rowCount).toBe(1);
+        await produceDtsReviewEvidenceInTransaction(tx,db,storage,auth,revision.id);
+      })).rejects.toMatchObject({code:"CONFLICT",details:{reason:"source-proof-invalid"}});
+      expect(await databaseState(projectId)).toEqual(before);
+    }
+    // Older exact string-list ASTs have values without additive per-item rendering metadata.
+    await db.transaction(async tx => {
+      const legacy = await tx.query(`update dts_property_occurrences set ast_json=ast_json-'items'
+        where config_revision_id=$1 and property_name='compatible'`, [revision.id]);
+      expect(legacy.rowCount).toBe(2);
+      await produceDtsReviewEvidenceInTransaction(tx,db,storage,auth,revision.id);
+    });
+    const state = await captureDtsReviewEvidenceStateFixture(db,{organizationId:ORG,projectId});
+    expect(state.observations).toHaveLength(1);
+    expect(state.evidence.filter(row => row.observationId===state.observations[0]!.id)
+      .map(row => row.evidence?.payload.compatible)).toEqual(["example,board"]);
+  });
+
   it("cleans only a new upload object after a post-producer audit failure", async () => {
     const projectId = "project-c1-producer-late";
     await db.query("insert into projects(id,organization_id,name,code,status) values ($1,$2,$1,'C1L','initialized')",
@@ -470,7 +507,7 @@ describe("#897 production DTS observation and Review Item association", () => {
     const organizationId = ORG;
     const projectId = `c1-continuity-${randomBytes(5).toString("hex")}`;
     const previous = `/dts-v1/; / { bus@0 { reg = <0>; dev@10 {}; }; };`;
-    const next = `/dts-v1/; / { bus@0 { reg = <0>; left@10 {}; right@10 {}; }; };`;
+    const next = `/dts-v1/; / { bus@0 { reg = <0>; left@10 { compatible = "vendor,*"; }; right@10 {}; }; };`;
     await db.query("insert into projects(id,organization_id,name,code,status) values ($1,$2,$1,$1,'initialized')", [projectId, ORG]);
     const initial = await uploadProjectParameterFile(db, storage, auth, { projectId, fileName: "board.dts", bytes: Buffer.from(previous) });
     const set = await createConfigSet(db, auth, { projectId, name: "Propertyless continuity" });
@@ -490,6 +527,15 @@ describe("#897 production DTS observation and Review Item association", () => {
     const state = await captureDtsReviewEvidenceStateFixture(api, { organizationId, projectId });
     const payload = state.evidence.find((entry) => entry.evidence?.payload.sourceRevision
       && (entry.evidence.payload.sourceRevision as { configRevisionId: string }).configRevisionId === revision.id)!.evidence!.payload;
+    expect(payload.sourceRevision).toMatchObject({ nodeLocator:"/bus@0/right@10" });
+    const anchored = state.evidence.filter(entry => state.observations.some(observation => observation.id===entry.observationId));
+    expect(anchored).toHaveLength(1);
+    expect(anchored[0]!.evidence).toMatchObject({reason:"ambiguous", payload:{
+      kind:"logical-continuity-decision-needed", priorNodeEquivalent:false, relations:payload.relations,
+      sourceProof:{configRevisionId:revision.id, nodeLocator:"/bus@0/left@10", propertyName:"compatible",
+        propertyOccurrenceId:expect.any(String), value:{kind:"strings",values:["vendor,*"]}},
+    }});
+    expect(state.observations).toHaveLength(1);
     const logicalNodeId = (payload.sourceRevision as { logicalNodeId: string }).logicalNodeId;
     const pin = (await captureCurrentCatalogPin(getRootPostgresPool(api)!))!;
     const command: IngestEvidenceCommand = { organizationId, sourceIdentity: `dts-continuity:${revision.id}:${logicalNodeId}`,
