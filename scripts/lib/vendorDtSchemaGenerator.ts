@@ -38,18 +38,7 @@ export type GeneratedBinding = {
   fileName: string;
   body: string;
   blockers: string[];
-  source: "vendor" | "gpio-controller-template" | "missing";
-};
-
-const GPIO_CONTROLLER_TEMPLATE: Record<string, VendorProperty> = {
-  compatible: { valueShape: "string-list", constraints: {} },
-  "gpio-controller": { valueShape: "empty", constraints: {} },
-  "#gpio-cells": {
-    valueShape: "u32-array",
-    exampleValue: "<2>",
-    constraints: { minItems: 1, maxItems: 1 }
-  }
-  // `status` is node enablement (ADR-0003), never a generated binding property.
+  source: "vendor" | "missing";
 };
 
 const KNOWN_SHAPES = new Set([
@@ -62,17 +51,6 @@ const KNOWN_SHAPES = new Set([
   "boolean",
   "bool",
   "child-node"
-]);
-
-/** Bus / bridge nodes whose children use @unit-address names in seed DTS. */
-const ADDRESSED_CHILD_CONTAINERS = new Set([
-  "wiseeff,board",
-  "wiseeff,amba",
-  "arm,amba-bus",
-  "wiseeff,spmi",
-  "wiseeff,spmi1",
-  "hisilicon,spmi",
-  "huawei,batt_info"
 ]);
 
 export function slug(value: string): string {
@@ -271,11 +249,6 @@ function buildVendorProperties(
     properties[child] = { type: "object" };
   }
 
-  // The published vendor seed predates the MT5788 temperature table. Describe
-  // the driver's optional wire format without changing historical catalog releases.
-  if (compatible === "mt,mt5788") {
-    properties.temp_para ??= { $ref: "/schemas/types.yaml#/definitions/uint32-array" };
-  }
   properties.compatible = { contains: { const: compatible } };
 
   required.delete("status");
@@ -287,7 +260,6 @@ function buildVendorProperties(
 export function renderBindingFromVendorSpec(
   compatible: string,
   spec: VendorSpecDoc,
-  source: GeneratedBinding["source"] = "vendor",
   vendorDir: string | null = null
 ): GeneratedBinding {
   const idSlug = slug(compatible);
@@ -305,7 +277,7 @@ export function renderBindingFromVendorSpec(
       fileName: `${idSlug}.yaml`,
       body: "",
       blockers,
-      source
+      source: "vendor"
     };
   }
 
@@ -314,38 +286,28 @@ export function renderBindingFromVendorSpec(
     $id: `http://devicetree.org/schemas/vendor/wiseeff/${idSlug}.yaml#`,
     title: spec.title ?? compatible,
     description: `WiseEff vendor binding for ${compatible} (generated from vendor property schema).`,
-    maintainers: ["WiseEff"]
+    maintainers: ["WiseEff"],
+    properties,
+    required: [...required].sort(),
+    additionalProperties: false,
+    unevaluatedProperties: false
   };
 
-  const isGpio = source === "gpio-controller-template";
-  const isAddressedContainer = ADDRESSED_CHILD_CONTAINERS.has(compatible);
-
-  if (isGpio) {
-    const cellsConst = cellsConstFromExample(spec.properties?.["#gpio-cells"]?.exampleValue) ?? 2;
-    doc.allOf = [
-      { $ref: "/schemas/gpio/gpio.yaml#" },
-      {
-        type: "object",
-        properties: {
-          compatible: properties.compatible,
-          "#gpio-cells": { const: cellsConst }
-        },
-        required: ["compatible"],
-        additionalProperties: false,
-        unevaluatedProperties: false
-      }
-    ];
-  } else {
-    doc.properties = properties;
-    doc.required = [...required].sort();
-    doc.additionalProperties = false;
-    doc.unevaluatedProperties = false;
-
-    if (isAddressedContainer) {
-      doc.patternProperties = {
-        "^.*@[0-9a-fA-F]+$": { type: "object" }
-      };
+  // A declared child name may have a unit address. A bus with no named
+  // children describes their addresses through its cell declarations.
+  const unitAddress = "@[0-9a-fA-F]+(?:,[0-9a-fA-F]+)*$";
+  const childPatterns: Record<string, { type: "object" }> = {};
+  if (spec.childNodes?.length) {
+    for (const name of spec.childNodes) {
+      if (name.includes("@")) continue;
+      const literal = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      childPatterns[`^${literal}${unitAddress}`] = { type: "object" };
     }
+  } else if ("#address-cells" in properties && "#size-cells" in properties) {
+    childPatterns[`^[^@]+${unitAddress}`] = { type: "object" };
+  }
+  if (Object.keys(childPatterns).length) {
+    doc.patternProperties = childPatterns;
   }
 
   const body = `%YAML 1.2\n---\n${yaml.dump(doc, { lineWidth: 120, noRefs: true, sortKeys: false })}`;
@@ -354,7 +316,7 @@ export function renderBindingFromVendorSpec(
     fileName: `${idSlug}.yaml`,
     body,
     blockers,
-    source
+    source: "vendor"
   };
 }
 
@@ -363,19 +325,6 @@ export function buildBindingForCompatible(
   vendorByCompatible: Map<string, VendorSpecDoc>,
   vendorDir: string | null = null
 ): GeneratedBinding {
-  if (/^wiseeff,gpio\d+$/i.test(compatible)) {
-    return renderBindingFromVendorSpec(
-      compatible,
-      {
-        title: compatible,
-        compatible: [compatible],
-        properties: GPIO_CONTROLLER_TEMPLATE
-      },
-      "gpio-controller-template",
-      vendorDir
-    );
-  }
-
   const vendor = vendorByCompatible.get(compatible);
   if (!vendor) {
     return {
@@ -387,7 +336,7 @@ export function buildBindingForCompatible(
     };
   }
 
-  return renderBindingFromVendorSpec(compatible, vendor, "vendor", vendorDir);
+  return renderBindingFromVendorSpec(compatible, vendor, vendorDir);
 }
 
 export function loadVendorSpecs(vendorDir: string): Map<string, VendorSpecDoc> {

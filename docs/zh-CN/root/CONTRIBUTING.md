@@ -23,7 +23,15 @@ WiseEff 的变更应保持产品可用、可测试、可审计。先读智能体
 
 真实小泽本地配置使用原子的 `XIAOZE_LLM_API_BASE_URL` / `XIAOZE_LLM_MODEL` / `XIAOZE_LLM_API_KEY` 三键组；旧别名仅在三键全部缺席时作为迁移输入，设置向导与模板只写规范键。规范组任一键存在时，空值也是显式配置，不能回退旧别名。
 
-生产发布失败关闭依赖完整工具链：`npm run dts:toolchain:check`。参数语义身份切换仅在维护窗口执行，见 `docs/runbooks/parameter-identity-cutover.md`；`--apply` 失败后禁止部分继续。
+项目校验使用固定版本的 `dtc` 编译 DTS，使用 `fdtoverlay` 合并覆盖，并按主体的目录定义校验已管理参数。运行 `npm run dts:toolchain:check` 可检查开发工具链安装，包括离线 Linux 绑定校验器。
+
+独立 CLI 提供 `--lint-linux-bindings` 选项，可用仓库内的静态 Linux 绑定检查 DTB。以下命令先编译自包含的示例板源码，再运行 `dt-validate`。
+
+```bash
+npm run dts:config:validate -- --entry=aurora-board.dts --file=aurora-board.dts=src/config/dts-seed/aurora-board.dts --lint-linux-bindings
+```
+
+参数语义身份切换请在维护窗口内按操作手册进行，`--apply` 失败后应停止操作。[参数身份切换手册](../../runbooks/parameter-identity-cutover.md)
 
 原始 DTS/头文件宏输入使用固定版本、隔离运行的[预处理合约](../developer/dts-preprocessing.md)。Bootstrap 安装固定编译器镜像，请求不会拉取工具或宿主依赖。
 

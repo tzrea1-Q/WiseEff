@@ -1,3 +1,4 @@
+/// <reference path="../src/js-yaml.d.ts" />
 /**
  * Real dtc + dt-validate positive/negative fixtures for generated linux-bindings.
  * Skips only when toolchain binaries are missing (reported, not counted as pass).
@@ -7,10 +8,11 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
+import yaml from "js-yaml";
 import { describe, expect, it } from "vitest";
 
 import { generateLinuxDtBindings } from "./generate-linux-dt-bindings";
-import { propertyToDtSchema, renderBindingFromVendorSpec } from "./lib/vendorDtSchemaGenerator";
+import { buildBindingForCompatible, propertyToDtSchema, renderBindingFromVendorSpec, type VendorSpecDoc } from "./lib/vendorDtSchemaGenerator";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const bindingsDir = join(root, "schemas/dts/linux-bindings");
@@ -57,13 +59,47 @@ const gpioBase = `
   #address-cells = <1>;
   #size-cells = <0>;
   gpio13: gpio13 {
-    compatible = "wiseeff,gpio13";
+    compatible = "hisilicon,gpio";
     gpio-controller;
     #gpio-cells = <2>;
   };
 `;
 
 describe("vendorDtSchemaGenerator unit", () => {
+  it("emits only the selected vendor declaration, including for former special cases", () => {
+    const vendors = new Map<string, VendorSpecDoc>([
+      ["mt,mt5788", {}],
+      ["wiseeff,gpio13", { properties: { temp_para: { valueShape: "string-list" } } }]
+    ]);
+    const mt = buildBindingForCompatible("mt,mt5788", vendors);
+    expect(mt.body).not.toContain("temp_para");
+    const gpio = buildBindingForCompatible("wiseeff,gpio13", vendors);
+    expect(gpio.body).toContain("non-unique-string-array");
+    expect(gpio.body).not.toContain("gpio-controller");
+    expect(buildBindingForCompatible("wiseeff,gpio12", vendors).source).toBe("missing");
+  });
+
+  it("derives addressed child patterns from the declared child names or bus cells", () => {
+    function patterns(compatible: string, spec: VendorSpecDoc): RegExp[] {
+      const { body } = renderBindingFromVendorSpec(compatible, spec);
+      const doc = yaml.load(body) as { patternProperties?: Record<string, { type: string }> };
+      return Object.entries(doc.patternProperties ?? {}).map(([pattern, schema]) => {
+        expect(schema).toEqual({ type: "object" });
+        return new RegExp(pattern);
+      });
+    }
+    expect(patterns("arm,amba-bus", {})).toEqual([]);
+    const [child] = patterns("example,parent", { childNodes: ["port.a", "child@1"] });
+    expect("port.a@10,2").toMatch(child!);
+    expect("port0a@1").not.toMatch(child!);
+    expect("other@1").not.toMatch(child!);
+    const [bus] = patterns("example,bus", { properties: {
+      "#address-cells": { valueShape: "u32-array", exampleValue: "<1>" },
+      "#size-cells": { valueShape: "u32-array", exampleValue: "<0>" }
+    } });
+    expect("sensor@4A").toMatch(bus!);
+  });
+
   it("maps gpio_int to phandle-array without blanket additionalProperties", () => {
     const binding = renderBindingFromVendorSpec("sc8562", {
       compatible: ["sc8562"],
@@ -208,7 +244,7 @@ describe.skipIf(!toolchainAvailable())("vendor schema real dt-validate fixtures"
     () => {
       const result = compileAndValidate(`${gpioBase}
   gpio13_bad: gpio_bad {
-    compatible = "wiseeff,gpio13";
+    compatible = "hisilicon,gpio";
     gpio-controller = <1>;
     #gpio-cells = <2>;
   };

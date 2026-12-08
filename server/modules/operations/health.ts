@@ -232,26 +232,36 @@ async function checkDurableQueue(durableQueue?: DurableQueueHealthCheck): Promis
 
 async function checkDtsToolchain(): Promise<DependencyHealth> {
   try {
-    const { probeDtsToolchain, loadPinnedToolchainVersions } = await import(
+    const { probeDtsToolchain, loadPinnedToolchainVersions, checkPinnedToolchainVersions } = await import(
       "../parameter-files/dtsToolchain"
     );
     const pinned = loadPinnedToolchainVersions();
     const probe = await probeDtsToolchain();
-    const ok = Boolean(probe.dtc.path && probe.fdtoverlay.path && probe.dtschema.path);
+    const versions = {
+      dtc: probe.dtc.version,
+      fdtoverlay: probe.fdtoverlay.version,
+      dtschema: probe.dtschema.version
+    };
+    const details = {
+      dtc: versions.dtc ?? "unavailable",
+      fdtoverlay: versions.fdtoverlay ?? "unavailable",
+      dtschema: versions.dtschema ?? "unavailable",
+      pinnedDtc: pinned.dtc.version,
+      pinnedDtcCommit: pinned.dtc.commit,
+      pinnedDtschema: pinned.dtschema
+    };
+    if (!probe.dtc.path || !probe.fdtoverlay.path) {
+      return { ok: false, status: "missing", message: "Project DTS validation requires dtc and fdtoverlay.", details };
+    }
+    const nativePins = checkPinnedToolchainVersions(versions, pinned, false);
+    if (!nativePins.ok) {
+      return { ok: false, status: "failed", message: nativePins.reason, details };
+    }
     return {
-      ok,
-      status: ok ? "ready" : "missing",
-      message: ok
-        ? "DTS toolchain (dtc, fdtoverlay, dt-validate) is available."
-        : "DTS toolchain incomplete; release validation will fail closed.",
-      details: {
-        dtc: probe.dtc.version ?? "unavailable",
-        fdtoverlay: probe.fdtoverlay.version ?? "unavailable",
-        dtschema: probe.dtschema.version ?? "unavailable",
-        pinnedDtc: pinned.dtc.version,
-        pinnedDtcCommit: pinned.dtc.commit,
-        pinnedDtschema: pinned.dtschema
-      }
+      ok: true,
+      status: "ready",
+      message: "Project DTS validation is ready. Offline Linux binding lint also requires dt-validate.",
+      details
     };
   } catch (error) {
     return {

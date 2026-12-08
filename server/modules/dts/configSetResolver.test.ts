@@ -30,6 +30,29 @@ function loadFixtureDir(name: string): Map<string, DtsConfigSetFile> {
 }
 
 describe("resolveDtsConfigSet", () => {
+  it.each([
+    { target: 'target-path = "/chip"', before: "<1>", after: '"invalid"' },
+    { target: "target = <&chip>", before: '"invalid"', after: "<2 3>" },
+  ])("applies a standalone explicit fragment through $target before checking its driver properties", ({ target, before, after }) => {
+    const base = `/dts-v1/; / { chip: chip { compatible = "example,chip"; temp_para = ${before}; }; };`;
+    const overlay = `/dts-v1/; /plugin/;
+/ { metadata = "ignore"; };
+/ { fragment@0 { ${target}; __overlay__ { temp_para = ${after}; }; }; };`;
+    const files = new Map([
+      ["base.dts", { fileVersionId: "base", content: base }],
+      ["overlay.dtso", { fileVersionId: "overlay", content: overlay }],
+    ]);
+    const result = resolveDtsConfigSet({ entryFile: "base.dts", includeSearchPaths: [], overlayOrder: ["overlay.dtso"], files });
+    expect(result.diagnostics).toEqual([]);
+    expect([...result.effective.nodesByLocator.keys()]).toEqual(["/", "/chip"]);
+    expect(result.effective.nodesByLocator.get("/")?.properties.has("metadata")).toBe(false);
+    const chip = result.effective.nodesByLocator.get("/chip");
+    expect(chip?.properties.get("compatible")?.rawText).toBe('"example,chip"');
+    expect(chip?.properties.get("temp_para")).toMatchObject({ rawText: after, sourceChain: [
+      { fileName: "base.dts", effect: "set" }, { fileName: "overlay.dtso", effect: "override", nodeLocator: "/chip" },
+    ] });
+  });
+
   it("reports malformed source rather than returning an empty successful graph",()=>{
     const result=resolveDtsConfigSet({entryFile:"broken.dts",includeSearchPaths:[],overlayOrder:[],files:new Map([
       ["broken.dts",{fileVersionId:"broken",content:"/ { value = %; };"}]

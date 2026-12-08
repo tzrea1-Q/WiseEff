@@ -11,7 +11,7 @@ import type { DtsResolutionDiagnostic } from "./configSetResolver";
  * - L1 (resolve): `resolveDtsConfigSet` merges the config set. A `&label` whose target is
  *   not defined in the uploaded file set becomes a `dangling-reference` **warning** and is
  *   self-anchored to a synthetic node, so parameters stay manageable. Not fail-closed.
- * - L2 (export / release / Admin validate): real `dtc` / `fdtoverlay` / `dt-validate`. This
+ * - L2 (export / release / Admin validate): native `dtc` and `fdtoverlay`. This
  *   is the only place that needs the full tree to link. When dangling references exist, an
  *   **ephemeral** stub defining the missing labels can be prepended to the compile input so
  *   `dtc` can resolve `&label` node overlays.

@@ -302,6 +302,17 @@ describe("published catalog project values", () => {
     if (storageDirectory) await rm(storageDirectory, { recursive: true, force: true });
   });
 
+  it("refuses validation when the published Catalog exists but its definitions cannot be loaded", async () => {
+    const unavailable = {
+      query: pool.query.bind(pool),
+      connect: async () => { throw new Error("cannot load the published projection"); },
+    } as unknown as pg.Pool;
+    await expect(loadPublishedCatalog(unavailable)).resolves.toBeNull();
+    await expect(loadPublishedCatalog(unavailable, { requireValidRelease: true })).rejects.toMatchObject({
+      code: "CONFLICT", details: { reason: "storage-failure" },
+    });
+  });
+
   it("returns zero for an empty Catalog without starving a single-connection pool", async () => {
     await withTempDatabase({ prefix: "sync_one_connection" },async ({ connectionString }) => {
       const single = new pg.Pool({ connectionString,max: 1,connectionTimeoutMillis: 2_000 });

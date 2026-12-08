@@ -6,6 +6,7 @@ import type { AuditCorrelationContext } from "../audit/types";
 import type { AuthContext } from "../auth/types";
 import type { ProjectIncludeResolution } from "../contracts/dtoSchemas/canonicalMemberAddition";
 import { resolveDtsConfigSetAsync } from "../dts";
+import { loadRegisteredDtsCatalog, registeredDtsValueDiagnostics } from "../parameter-files/catalogDtsProperties";
 import { loadDtsPlatformMounts } from "./platformComposition";
 import type { ObjectStore } from "../logs/objectStore";
 import {
@@ -719,7 +720,8 @@ async function persistFailedValidation(
       severity: diagnostic.severity,
       stage: diagnostic.stage,
       message: diagnostic.message,
-      fileName: diagnostic.fileName
+      fileName: diagnostic.fileName,
+      ...(diagnostic.startLine !== undefined && { startLine: diagnostic.startLine })
     }))
   };
 }
@@ -1121,6 +1123,8 @@ export async function validateConfigRevision(
   const toolchainResult = await toolchain.validate(
     {
       defines: revision.preprocessing?.defines,
+      preparedSources: resolved.preprocessing,
+      frozenPreprocessing: revision.preprocessing ?? undefined,
       platformPackageMounts,
       entryFile,
       includeSearchPaths,
@@ -1144,8 +1148,10 @@ export async function validateConfigRevision(
     overlayOrder
   };
 
-  if (!toolchainResult.ok) {
-    const failureCode = (toolchainResult.failureCode ?? "compile-failed") as ValidateFailureCode;
+  const catalog = await loadRegisteredDtsCatalog(db, revision.organizationId);
+  const valueDiagnostics = catalog ? await registeredDtsValueDiagnostics(db, revision.organizationId, catalog, resolved.effective, files) : [];
+  if (!toolchainResult.ok || valueDiagnostics.length) {
+    const failureCode = (toolchainResult.ok ? "schema-failed" : toolchainResult.failureCode ?? "compile-failed") as ValidateFailureCode;
     return persistFailedValidation(
       db,
       auth,
@@ -1155,7 +1161,7 @@ export async function validateConfigRevision(
         configSetId: revision.configSetId,
         stage,
         failureCode,
-        diagnostics: toPersistedDiagnostics(
+        diagnostics: [...toPersistedDiagnostics(
           toolchainResult.diagnostics.map((diagnostic: DtsToolchainDiagnostic) => ({
             code: diagnostic.code ?? failureCode,
             severity: diagnostic.severity,
@@ -1166,7 +1172,7 @@ export async function validateConfigRevision(
           })),
           "toolchain",
           failureCode
-        ),
+        ), ...toPersistedDiagnostics(valueDiagnostics, "schema", "definition-value-constraint")],
         toolchain: toolchainPayload,
         artifactHashes
       },

@@ -8,7 +8,10 @@ import type { AuthContext } from "../auth/types";
 import type { ObjectStore } from "../logs/objectStore";
 import type { Database, Queryable } from "../../shared/database/client";
 import { ApiError } from "../../shared/http/errors";
-import { loadConfigSetSnapshot } from "./configSetSnapshot";
+import { loadConfigSetSnapshot, type ConfigSetSnapshot } from "./configSetSnapshot";
+import { loadRegisteredDtsCatalog, registeredDtsValueDiagnostics } from "./catalogDtsProperties";
+import { resolveDtsConfigSetAsync } from "../dts";
+import { isConfigRevisionSourcePinned } from "../parameter-topology/repository";
 import { getConfigSetById } from "./configSetRepository";
 import { parseJsonSource } from "./jsonSource";
 import {
@@ -70,7 +73,7 @@ function computeRequiresConfirmation(result: {
   if (
     typeof result.compiler === "object" &&
     result.ok &&
-    (!result.compiler.dtc || !result.compiler.fdtoverlay || !result.compiler.dtschema)
+    (!result.compiler.dtc || !result.compiler.fdtoverlay)
   ) {
     return true;
   }
@@ -128,10 +131,26 @@ function toGateDiagnostics(result: DtsToolchainResult): DtcDiagnostic[] {
 }
 
 function compilerSummary(result: DtsToolchainResult): ValidationGateResult["compiler"] {
-  if (!result.compiler.dtc && !result.compiler.fdtoverlay && !result.compiler.dtschema) {
+  if (!result.compiler.dtc && !result.compiler.fdtoverlay) {
     return "unavailable";
   }
   return result.compiler;
+}
+
+async function validateGateProperties(db: Database, organizationId: string, snapshot: ConfigSetSnapshot, mode: ValidationMode) {
+  if (mode === "off" || !snapshot.entryFile || !snapshot.toolchainFiles.size
+    || (snapshot.configRevisionId && await isConfigRevisionSourcePinned(db, snapshot.configRevisionId))) return { diagnostics: [] };
+  const catalog = await loadRegisteredDtsCatalog(db, organizationId);
+  if (!catalog) return { diagnostics: [] };
+  const files = snapshot.toolchainFiles;
+  const resolved = await resolveDtsConfigSetAsync({ files, entryFile: snapshot.entryFile, overlayOrder: snapshot.overlayOrder,
+    includeSearchPaths: snapshot.includeSearchPaths, platformPackageMounts: snapshot.platformPackageMounts,
+    defines: snapshot.preprocessing?.defines, preprocessing: snapshot.preprocessing });
+  // File-only legacy imports can be fragments of an external graph. Check only subjects established by these inputs.
+  const diagnostics: DtcDiagnostic[] = snapshot.configRevisionId ? resolved.diagnostics.filter(row => row.severity === "error")
+    .map(row => ({ file: row.fileName, line: row.line, message: row.message, severity: row.severity })) : [];
+  diagnostics.push(...await registeredDtsValueDiagnostics(db, organizationId, catalog, resolved.effective, files));
+  return { diagnostics, preparedSources: resolved.preprocessing };
 }
 
 export async function runValidationGate(
@@ -169,10 +188,13 @@ export async function runValidationGate(
     return result;
   }
 
+  const values = await validateGateProperties(db, configSet.organizationId, snapshot, mode);
   // Prefer injected legacy validator for focused unit tests.
   if (deps.validator) {
     const validator = deps.validator;
-    const validation = await validator.validate(snapshot.dtsFiles, { mode });
+    const native = await validator.validate(snapshot.dtsFiles, { mode });
+    const validation = { ...native, ok: native.ok && (mode !== "block" || !values.diagnostics.length),
+      diagnostics: [...native.diagnostics, ...values.diagnostics] };
     const requiresConfirmation = computeRequiresConfirmation(validation);
 
     await writeValidationGateAudit(
@@ -276,27 +298,30 @@ export async function runValidationGate(
       overlayOrder: snapshot.overlayOrder,
       platformPackageMounts: snapshot.platformPackageMounts,
       defines: snapshot.preprocessing?.defines,
+      preparedSources: values.preparedSources,
+      frozenPreprocessing: snapshot.preprocessing,
       formerRootOverlayFiles: snapshot.formerRootOverlayFiles,
       files
     },
     { mode: toolchainMode }
   );
 
-  const diagnostics = toGateDiagnostics(toolchainResult);
+  const diagnostics = [...toGateDiagnostics(toolchainResult), ...values.diagnostics];
+  const ok = toolchainResult.ok && (mode !== "block" || !values.diagnostics.length);
   const gateMode: ValidationMode =
     mode === "warn" || mode === "off" || mode === "block" ? mode : "block";
   const mapped: ValidationGateResult = {
-    ok: toolchainResult.ok,
+    ok,
     mode: gateMode,
     requiresConfirmation: computeRequiresConfirmation({
-      ok: toolchainResult.ok,
+      ok,
       mode: gateMode,
       compiler: compilerSummary(toolchainResult)
     }),
     diagnostics,
     compiler: compilerSummary(toolchainResult),
     artifacts: toolchainResult.artifacts,
-    failureCode: toolchainResult.failureCode
+    failureCode: toolchainResult.failureCode ?? (values.diagnostics.length ? "schema-failed" : undefined)
   };
 
   await writeValidationGateAudit(

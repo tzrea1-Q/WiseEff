@@ -30,10 +30,16 @@ For a new local/demo database with the published Catalog, use `npm run db:seed:a
 
 Author seed presentation content in the property `displayName` and `documentation` fields of `schemas/dts/vendor/wiseeff/*.yaml`. `displayName` is optional and defaults to the unchanged property key; invalid names are rejected by the Catalog content/release schema. Refresh `catalog.json` with `npx tsx scripts/enrich-vendor-property-docs.ts`, then compile with `npm run catalog:compile-vendor -- --localized --out /tmp/vendor-catalog-zh.json`. The localized successor changes presentation only, not keys, subjects, value schemas, units, matching, Bindings or Project values. The retained, retired Acme sample's Chinese presentation is seed content in the compiler; its historical fixture stays unchanged. For an adopted or live Catalog, use the normal typed ChangeSet and reviewed release path; do not reseed or edit database rows to rename definitions.
 
-For the full DTS toolchain (dtc + fdtoverlay + dt-validate) used by fail-closed production publish:
+Project validation compiles DTS with the pinned `dtc`, applies overlays with `fdtoverlay`, and checks managed parameter values against their subject’s Catalog definitions. To check the development toolchain installation, including the offline Linux binding validator, run
 
 ```bash
 npm run dts:toolchain:check
+```
+
+To lint a DTB against the repository’s static Linux bindings, opt in at the standalone CLI. This example compiles the self-contained demo board before running `dt-validate`.
+
+```bash
+npm run dts:config:validate -- --entry=aurora-board.dts --file=aurora-board.dts=src/config/dts-seed/aurora-board.dts --lint-linux-bindings
 ```
 
 Original DTS/header macro inputs use the pinned isolated [preprocessing contract](docs/developer/dts-preprocessing.md). Bootstrap installs its fixed compiler image; requests never fetch tools or host dependencies.

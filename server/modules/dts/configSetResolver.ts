@@ -405,11 +405,14 @@ function overlaySyntaxDiagnostic(ctx: WalkContext, offset: number, message: stri
     offset: ctx.originForSpan({ start: offset, end: offset })?.start, message });
 }
 
+const isOverlayPayload = (child: DtsNodeCst["children"][number]): child is DtsNodeCst =>
+  child.kind === "node" && child.name === "__overlay__";
+
 /** fdtoverlay applies the __overlay__ payload of each root child. Other root data remains DTBO metadata. */
-function walkProductOverlayRoot(ctx: WalkContext, root: DtsNodeCst) {
+function walkOverlayFragments(ctx: WalkContext, root: DtsNodeCst) {
   for (const fragment of root.children) {
     if (fragment.kind !== "node") continue;
-    const payloads = fragment.children.filter((child): child is DtsNodeCst => child.kind === "node" && child.name === "__overlay__");
+    const payloads = fragment.children.filter(isOverlayPayload);
     if (!payloads.length) continue;
     const targets = fragment.children.filter((child): child is DtsPropertyCst => child.kind === "property"
       && (child.name === "target" || child.name === "target-path"));
@@ -421,8 +424,15 @@ function walkProductOverlayRoot(ctx: WalkContext, root: DtsNodeCst) {
       if (cell?.kind === "phandle") reference = cell.label;
     }
     if (payloads.length !== 1 || targets.length !== 1 || !reference || !isDtsReferenceTarget(reference)) {
-      overlaySyntaxDiagnostic(ctx, fragment.span.start, "平台 overlay 片段需要唯一的 __overlay__ 与 target = <&label> 或 target-path 绝对路径。");
+      if (ctx.requireRealTargets) overlaySyntaxDiagnostic(ctx, fragment.span.start, "平台 overlay 片段需要唯一的 __overlay__ 与 target = <&label> 或 target-path 绝对路径。");
       continue;
+    }
+    if (!ctx.requireRealTargets) {
+      // Standalone fragments can refer to an external base. Only a target
+      // identified in this project establishes the subject owning its properties.
+      const path = dtsReferencePath(reference);
+      const node = path === null ? ctx.byLabel.get(reference) : dtsActualPathTarget(ctx.byLocator, path.slice(1));
+      if (!node || node.deleted || node.isLabelStub) continue;
     }
     walkNode(ctx, { ...payloads[0]!, refTarget: reference }, "");
   }
@@ -650,8 +660,10 @@ function ingestDocument(
     byLocator,
     byLabel,
   };
+  const explicitFragments = fileName !== input.entryFile && topLevel.some(root => root.isOverlayRoot &&
+    root.children.some(fragment => fragment.kind === "node" && fragment.children.some(isOverlayPayload)));
   for (const node of topLevel) {
-    if (ctx.productOverlay && node.isOverlayRoot) walkProductOverlayRoot(ctx, node);
+    if ((ctx.productOverlay || explicitFragments) && node.isOverlayRoot) walkOverlayFragments(ctx, node);
     else walkNode(ctx, node, "");
   }
 }

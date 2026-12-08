@@ -191,7 +191,8 @@ EFF 夹具工作复用原有自有 Gate0 runtime 与原生验收配置，保持�
 | `npm run dtc:check -- --required` | PATH 上存在真实 Device Tree Compiler | M1 seed、DTS 校验或自托管镜像验收前使用。 |
 | `npm run dtc:seed:compile` | Aurora、Nebula、Atlas 三份已提交 overlay 均通过真实 `dtc -@` 编译 | 修改 DTS fixture、seed 生成、验证门禁或 dtc 部署流程后使用。 |
 | `npm run dts:toolchain:bootstrap` | 项目 venv 安装钉扎 dtschema；dtc/fdtoverlay 匹配 `tools/dts-toolchain/versions.json`（复用宿主或构建钉扎 commit 到 `.wiseeff-tools/dts-toolchain`） | 首次本地设置，或修改 requirements/version pin 后。 |
-| `npm run dts:toolchain:check -- --required` | API/CLI 共享解析器找到 dtc + fdtoverlay + 项目本地 dt-validate，且版本与钉扎一致 | 发布模式校验或身份切换演练前；不得把个人 Python PATH 导出作为必要步骤。 |
+| `npm run dts:toolchain:check -- --required` | 核对原生编译工具、隔离预处理器和离线 Linux 绑定校验器是否符合开发工具链配置 | 工具链安装或版本变更后。 |
+| `npm run dts:config:validate -- --entry=board.dts --file=board.dts=./board.dts --lint-linux-bindings` | 编译本地 DTS，并用静态 Linux 绑定对生成的 DTB 运行 `dt-validate` | 用于独立检查绑定。项目关联按已管理参数所属主体的目录定义校验。 |
 | `npm run parameter-identities:check` | 语义身份迁移只读预检/后检 | 维护窗口前后；见 cutover runbook。 |
 | `npm run parameter-identities:migrate` | 默认 dry-run，或门禁后的 `--apply` 历史迁移 | 仅切换演练；生产禁止双写。 |
 | `npm run parameter-definitions:reconcile -- --dry-run` / `--apply --organization-id <id>` | 经审计的生效驱动定义对账；dry-run 分类 blocker，apply 按组织原子修复 | Issue #649 维护窗口；先做快照，遇 blocker 立即停止。 |

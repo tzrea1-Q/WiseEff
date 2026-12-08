@@ -321,7 +321,7 @@ describe("createDtsToolchainRunner", () => {
   });
   it("maps real pinned dtc absolute diagnostics only to an owned logical source",async()=>{
     const runner=createDtsToolchainRunner();const probe=await runner.probe();
-    expect(probe.dtc.path).toBeTruthy();expect(probe.fdtoverlay.path).toBeTruthy();expect(probe.dtschema.path).toBeTruthy();
+    expect(probe.dtc.path).toBeTruthy();expect(probe.fdtoverlay.path).toBeTruthy();
     const result=await runner.validate({entryFile:"board.dts",includeSearchPaths:[],overlayOrder:[],files:new Map([["board.dts",{content:'/dts-v1/;\n/ { duplicate: x {}; duplicate: y {}; };\n'}]])},{mode:"release"});
     expect(result.ok).toBe(false);expect(result.diagnostics).toEqual(expect.arrayContaining([expect.objectContaining({file:"board.dts",line:2,stage:"dtc",code:"dtc-duplicate-label"})]));
     expect(result.diagnostics.every(item=>!item.file.startsWith("/"))).toBe(true);
@@ -352,7 +352,7 @@ describe("createDtsToolchainRunner", () => {
     try {
       const result = await runner.validate(config, { mode: "release" });
       expect(result).toMatchObject({ ok: true, artifacts: { preprocessing: preparedSources.receipt } });
-      expect(commands).toEqual(["dtc", "dt-validate"]);
+      expect(commands).toEqual(["dtc"]);
       const final = resolveDtsConfigSet({ ...input, preparedSources, files: new Map([...input.files].map(([name, file]) => [name, { ...file, fileVersionId: `persisted-${name}` }])) });
       expect(final.diagnostics).toEqual([]);
       expect(final.effective.nodesByLocator.get("/target")?.properties.get("limit")?.sourceChain.at(-1)?.origin)
@@ -367,13 +367,19 @@ describe("createDtsToolchainRunner", () => {
         expect(refused.ok).toBe(false);
         expect(refused.diagnostics).toContainEqual(expect.objectContaining({ code: "preprocess-stale" }));
       }
-      expect(commands).toEqual(["dtc", "dt-validate"]);
+      expect(commands).toEqual(["dtc"]);
       expect(snapshot()).toBe(before);
     } finally { if (path === undefined) delete process.env.PATH; else process.env.PATH = path; }
   });
 
-  it("compiles base+overlay, runs dt-validate, and returns artifact hashes in release mode", async () => {
+  it("compiles base and overlays and validates their merged structure without any schema decoder", async () => {
+    const commands: string[] = [];
     const spawnFn = fakeSpawnScript((command, args) => {
+      commands.push(command);
+      if (command === "dtc" && args.includes("null")) {
+        expect(args.at(-1)).toMatch(/effective\.dtb$/);
+        return { code: 0 };
+      }
       if (command === "dtc" && args.includes("-O") && args.includes("dtb")) {
         const outIdx = args.indexOf("-o");
         const outPath = args[outIdx + 1];
@@ -385,30 +391,28 @@ describe("createDtsToolchainRunner", () => {
         writeFileSync(args[outIdx + 1], Buffer.from("effective-dtb-bytes"));
         return { code: 0 };
       }
-      if (command === "dt-validate") {
-        return { code: 0, stdout: "" };
-      }
       return { code: 1, stderr: `unexpected ${command}` };
     });
 
     const runner = createDtsToolchainRunner({
       spawnFn,
-      probeTools: async () => pinnedProbe(),
+      probeTools: async () => pinnedProbe({ dtschema: { path: null, version: null } }),
       tmpDirFactory: trackingTmpDirFactory
     });
 
     const result = await runner.validate(happyConfigSet(), { mode: "release" });
     expect(result).toMatchObject({
       ok: true,
-      compiler: { dtc: "1.8.1", fdtoverlay: "1.8.1", dtschema: "2026.6" }
+      compiler: { dtc: "1.8.1", fdtoverlay: "1.8.1", dtschema: null }
     });
+    expect(commands).toEqual(["dtc", "dtc", "fdtoverlay", "dtc"]);
     expect(result.artifacts.effectiveDtbSha256).toMatch(/^[a-f0-9]{64}$/);
     expect(result.artifacts.effectiveDtbSha256).toBe(
       createHash("sha256").update(Buffer.from("effective-dtb-bytes")).digest("hex")
     );
   });
 
-  it("fails closed in release mode when any toolchain binary is missing", async () => {
+  it("fails closed when an explicitly requested offline binding linter is missing", async () => {
     const runner = createDtsToolchainRunner({
       spawnFn: fakeSpawnScript(() => ({ code: 0 })),
       probeTools: async () =>
@@ -418,7 +422,7 @@ describe("createDtsToolchainRunner", () => {
       tmpDirFactory: trackingTmpDirFactory
     });
 
-    const result = await runner.validate(happyConfigSet(), { mode: "release" });
+    const result = await runner.validate(happyConfigSet(), { mode: "release", lintLinuxBindings: true });
     expect(result.ok).toBe(false);
     expect(result.failureCode).toBe("toolchain-unavailable");
     expect(result.diagnostics[0].message).toBe("DTS 校验工具不可用，请联系管理员。");
@@ -451,7 +455,7 @@ describe("createDtsToolchainRunner", () => {
       tmpDirFactory: trackingTmpDirFactory
     });
 
-    const result = await runner.validate(happyConfigSet(), { mode: "release" });
+    const result = await runner.validate(happyConfigSet(), { mode: "release", lintLinuxBindings: true });
     expect(result.ok).toBe(false);
     expect(result.failureCode).toBe("version-mismatch");
     expect(result.diagnostics.some((d) => /Unparseable dtschema version/i.test(d.message))).toBe(true);
@@ -533,8 +537,9 @@ describe("createDtsToolchainRunner", () => {
     expect(result.failureCode).toBe("overlay-order");
   });
 
-  it("surfaces dt-schema errors as release failures", async () => {
+  it("surfaces dt-schema errors during explicit Linux binding lint", async () => {
     const spawnFn = fakeSpawnScript((command, args) => {
+      if (command === "dtc" && args.includes("null")) return {code: 0};
       if (command === "dtc") {
         const outIdx = args.indexOf("-o");
         writeFileSync(args[outIdx + 1], Buffer.from("dtb"));
@@ -560,101 +565,51 @@ describe("createDtsToolchainRunner", () => {
       tmpDirFactory: trackingTmpDirFactory
     });
 
-    const result = await runner.validate(happyConfigSet(), { mode: "release" });
+    const result = await runner.validate(happyConfigSet(), { mode: "release", lintLinuxBindings: true });
     expect(result.ok).toBe(false);
     expect(result.failureCode).toBe("schema-failed");
     expect(result.diagnostics.some((d) => d.severity === "error" && /compatible/i.test(d.message))).toBe(true);
   });
 
-  it("validates vendor wire formats on the merged nodes and keeps unrelated schema failures blocking", async () => {
+  it("preserves vendor cells, strings and 16-bit register bytes during native validation", async () => {
     const runner = createDtsToolchainRunner();
-    const chips = ["slot2_wl2868c", "slot2_wl28681c", "slot1_wl2868c", "slot1_wl28681c",
-      "wl28681c", "slot3_wl2868c", "slot3_wl28681c"];
-    const regulators = chips.map((model, index) => {
-      const ldos = Array.from({length: 7}, (_, i) => {
-        const reg = (model.endsWith("81c") ? 4 : 3) + i;
-        return `${model}_ldo${i + 1}@${reg.toString(16)} { reg = /bits/ 16 <${reg}>; regulator-name = "l${i + 1}"; };`;
-      });
-      return `${model}_regulators@${index} { compatible = "qcom,${model}"; reg = <${index}>;
-        #address-cells = <1>; #size-cells = <0>; ${ldos.join("\n")} };`;
-    }).join("\n");
-    const base = `/dts-v1/; / { #address-cells = <1>; #size-cells = <0>;
-      charger: charger@33 { compatible = "bk,bk96285"; reg = <0x33>; };
-      ${regulators}
-      direct { compatible = "huawei,direct_charger"; temp_para = "10", "20"; };
+    const board = `/dts-v1/; / {
+      #address-cells = <1>; #size-cells = <0>;
+      receiver: receiver@33 { compatible = "example,receiver"; reg = <0x33>; };
+      transmitter { compatible = "example,transmitter"; temp_para = "01", "02"; };
+      regulator { channel@4 { reg = /bits/ 16 <4>; }; };
     };`;
-    const config = (extra: string, board = base, temps = "<0 100 5000 10 100 999 1500 0>") => happyConfigSet({platformPackageMounts: [], files: new Map([
+    const config = happyConfigSet({platformPackageMounts: [], files: new Map([
       ["board.dts", {content: board}],
-      ["power.dtso", {content: `/dts-v1/; /plugin/; &charger { temp_para = ${temps}; ${extra} };`}],
+      ["power.dtso", {content: '/dts-v1/; /plugin/; &receiver { temp_para = <0 100 5000 10>; };'}],
     ])});
-    const ok = await runner.validate(config(""));
-    expect(ok.ok, JSON.stringify(ok.diagnostics)).toBe(true);
-    expect(ok.diagnostics.filter(row => row.severity === "warning" && row.code === "dtc-reg-format")).toHaveLength(49);
-    const compiled = await runner.compileEffectiveDtb({...config(""), platformPackageMounts: []});
-    expect(ok.artifacts.effectiveDtbSha256).toBe(createHash("sha256").update(compiled.effectiveDtb!).digest("hex"));
+    const validation = await runner.validate(config);
+    expect(validation.ok, JSON.stringify(validation.diagnostics)).toBe(true);
+    expect(validation.compiler.dtschema).toBeNull();
+    const compiled = await runner.compileEffectiveDtb({...config, platformPackageMounts: []});
+    expect(compiled.ok).toBe(true);
+    expect(validation.artifacts.effectiveDtbSha256).toBe(createHash("sha256").update(compiled.effectiveDtb!).digest("hex"));
     const dump = spawnSync((await runner.probe()).dtc.path!, ["-I", "dtb", "-O", "dts"], {input: compiled.effectiveDtb, encoding: "utf8"});
     expect(dump.status).toBe(0);
-    expect(dump.stdout).toMatch(/slot2_wl2868c_ldo1@3\s*\{\s*reg = \[00 03\]/);
+    expect(dump.stdout).toMatch(/channel@4\s*\{\s*reg = \[00 04\]/);
     expect(dump.stdout).toContain("0x1388");
-
-    const unrelated = await runner.validate(config('child { reg = /bits/ 16 <3>; regulator-name = "l1"; };'));
-    expect(unrelated).toMatchObject({ok: false, failureCode: "schema-failed"});
-    expect(unrelated.diagnostics).toContainEqual(expect.objectContaining({severity: "error", message: expect.stringContaining("size (2)")}));
-    const wrongParent = await runner.validate(config("", base.replace("qcom,slot2_wl2868c", "example,other")));
-    expect(wrongParent).toMatchObject({ok: false, failureCode: "schema-failed"});
-    const wrongString = await runner.validate(config("", base.replace('temp_para = "10", "20"', 'temp_para = <5000 0>')));
-    expect(wrongString).toMatchObject({ok: false, failureCode: "schema-failed"});
-    const wrongLdo = await runner.validate(config("", base.replace("/bits/ 16 <3>", "<3>")));
-    expect(wrongLdo).toMatchObject({ok: false, failureCode: "schema-failed"});
-    expect(wrongLdo.diagnostics.some(issue => issue.message.includes("slot2_wl2868c_ldo1@3") && issue.message.includes("reg"))).toBe(true);
-    const wrongCharger = await runner.validate(config("", base, "[01 02]"));
-    expect(wrongCharger).toMatchObject({ok: false, failureCode: "schema-failed"});
-    expect(wrongCharger.diagnostics.some(issue => issue.message.includes("/charger@33:temp_para") && issue.message.includes("2 bytes"))).toBe(true);
-    const otherProperty = await runner.validate(config(`volt_para = <5000 0>;
-      bad@1 { reg = /bits/ 16 <1>; };
-      bad@2 { reg = /bits/ 16 <2>; };`));
-    expect(otherProperty).toMatchObject({ok: false, failureCode: "schema-failed"});
-    expect(otherProperty.diagnostics.some(issue => issue.message.includes("/charger@33:volt_para"))).toBe(true);
-    for (const node of ["bad@1", "bad@2"]) {
-      expect(otherProperty.diagnostics).toContainEqual(expect.objectContaining({
-        severity: "error", stage: "dt-validate", message: expect.stringContaining(`/charger@33/${node}:reg: size (2)`),
-      }));
-    }
-    expect(otherProperty.diagnostics.some(issue => issue.message.includes("Traceback"))).toBe(false);
-  }, 60_000);
-
-  it("validates an MT5788 temperature table when no other vendor decoder is present", async () => {
-    const runner = createDtsToolchainRunner();
-    const config = (temperature: string) => happyConfigSet({platformPackageMounts: [], files: new Map([
-      ["board.dts", {content: `/dts-v1/; / { #address-cells = <1>; #size-cells = <0>;
-        rx: mt5788@2B { compatible = "mt,mt5788"; reg = <0x2b>; }; };`}],
-      ["power.dtso", {content: `/dts-v1/; /plugin/; &rx { temp_para = ${temperature}; };`}],
-    ])});
-    const valid = await runner.validate(config("<0 100 5000 10  100 999 3000 0>"));
-    expect(valid.ok, JSON.stringify(valid.diagnostics)).toBe(true);
-    const invalid = await runner.validate(config("[13 88]"));
-    expect(invalid).toMatchObject({ok: false, failureCode: "schema-failed"});
-    expect(invalid.diagnostics.some(issue => issue.message.includes("/mt5788@2B:temp_para") && issue.message.includes("2 bytes"))).toBe(true);
   });
 
-  it("requires the configured validator to run the contextual decoder before accepting vendor DTBs", async () => {
+  it("blocks an invalid merged tree even if both input compilations and overlay application succeeded", async () => {
     const runner = createDtsToolchainRunner({probeTools: async () => pinnedProbe(), tmpDirFactory: trackingTmpDirFactory,
       spawnFn: fakeSpawnScript((command, args) => {
-        if (command === "dtc" || command === "fdtoverlay") {
-          writeFileSync(args[args.indexOf("-o") + 1], Buffer.from("bk,bk96285\0"));
-        } else {
-          expect(command).toBe("dt-validate");
-        }
+        if (command === "dtc" && args.includes("null")) return {code: 2, stderr: "Malformed merged DTB"};
+        if (command !== "dtc" && command !== "fdtoverlay") throw new Error(`Unexpected program: ${command}`);
+        writeFileSync(args[args.indexOf("-o") + 1], Buffer.from("dtb"));
         return {code: 0};
       })});
-    const result = await runner.validate(happyConfigSet());
-    expect(result).toMatchObject({ok: false, failureCode: "schema-failed", diagnostics: [
-      expect.objectContaining({message: expect.stringContaining("did not load")}),
-    ]});
+    expect(await runner.validate(happyConfigSet())).toMatchObject({ok: false, failureCode: "compile-failed",
+      diagnostics: [expect.objectContaining({file: "effective.dtb", stage: "dtc", message: "Malformed merged DTB"})]});
   });
 
   it("keeps warning-policy soft under warn mode while release still fails on schema errors", async () => {
     const spawnFn = fakeSpawnScript((command, args) => {
+      if (command === "dtc" && args.includes("null")) return {code: 0};
       if (command === "dtc") {
         const outIdx = args.indexOf("-o");
         writeFileSync(args[outIdx + 1], Buffer.from("dtb"));
@@ -677,11 +632,11 @@ describe("createDtsToolchainRunner", () => {
       tmpDirFactory: trackingTmpDirFactory
     });
 
-    const warn = await runner.validate(happyConfigSet(), { mode: "warn" });
+    const warn = await runner.validate(happyConfigSet(), { mode: "warn", lintLinuxBindings: true });
     expect(warn.ok).toBe(true);
     expect(warn.diagnostics.some((d) => d.severity === "warning")).toBe(true);
 
-    const release = await runner.validate(happyConfigSet(), { mode: "release" });
+    const release = await runner.validate(happyConfigSet(), { mode: "release", lintLinuxBindings: true });
     expect(release.ok).toBe(false);
   });
 });
@@ -814,28 +769,10 @@ describe("real dts toolchain (optional)", () => {
     expect(cpp.files.get(literal.entryFile)!.content).toContain("<BIT(3)>");
   }, 30_000);
 
-  it(
-    "validates a tiny base+overlay set when host tools are present",
-    async () => {
-    const runner = createDtsToolchainRunner();
-    const probe = await runner.probe();
-    if (!probe.dtc.path || !probe.fdtoverlay.path || !probe.dtschema.path) {
-      return;
-    }
-
-    const result = await runner.validate(happyConfigSet(), { mode: "release" });
-    // Seed-like fixtures often fail vendor schema checks; accept compile success
-    // when dt-validate only reports schema diagnostics without process failure.
-    expect(result.compiler.dtc).toBeTruthy();
-    expect(result.artifacts.effectiveDtbSha256 ?? "").toMatch(/^[a-f0-9]{64}$|^$/);
-    if (result.failureCode === "schema-failed") {
-      expect(result.ok).toBe(false);
-      expect(result.diagnostics.length).toBeGreaterThan(0);
-    } else {
-      expect(result.ok).toBe(true);
-      expect(result.artifacts.effectiveDtbSha256).toMatch(/^[a-f0-9]{64}$/);
-    }
-    },
-    30_000
-  );
+  it("validates a tiny base and overlay with the pinned native tools", async () => {
+    const result = await createDtsToolchainRunner().validate(happyConfigSet(), { mode: "release" });
+    expect(result.ok, JSON.stringify(result.diagnostics)).toBe(true);
+    expect(result.compiler.dtschema).toBeNull();
+    expect(result.artifacts.effectiveDtbSha256).toMatch(/^[a-f0-9]{64}$/);
+  }, 30_000);
 });

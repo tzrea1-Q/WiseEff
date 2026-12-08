@@ -101,7 +101,7 @@ export async function loadSnapshot(db: Database, provided?: CatalogSnapshot): Pr
   if (provided) return provided;
   const pool = getRootPostgresPool(db);
   if (!pool) throw new ApiError("INTERNAL_ERROR", "Source inspection requires a root database or an explicit catalog snapshot.");
-  return loadPublishedCatalog(pool);
+  return loadPublishedCatalog(pool, { requireValidRelease: true });
 }
 
 /** Role updates take this same user fence; never authorize a commit from an old request context. */

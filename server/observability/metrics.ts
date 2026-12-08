@@ -240,7 +240,7 @@ export function createMetricsRegistry(options: { serviceName: string }) {
       }
     },
     setDtsToolchainReady(input: { ok: boolean; dtcVersion?: string; fdtoverlayVersion?: string; dtschemaVersion?: string }) {
-      setGauge("wiseeff_dts_toolchain_ready", "WiseEff DTS toolchain readiness, 1 when dtc/fdtoverlay/dt-validate are available.", {}, input.ok ? 1 : 0);
+      setGauge("wiseeff_dts_toolchain_ready", "WiseEff project DTS toolchain readiness, 1 when the pinned dtc and fdtoverlay are available.", {}, input.ok ? 1 : 0);
       setGauge("wiseeff_dependency_health", "WiseEff dependency health, 1 for healthy and 0 for unhealthy.", { dependency: "dtsToolchain" }, input.ok ? 1 : 0);
       setGauge(
         "wiseeff_dts_toolchain_info",

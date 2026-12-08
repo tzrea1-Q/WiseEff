@@ -18,3 +18,6 @@ required:
   - compatible
 additionalProperties: false
 unevaluatedProperties: false
+patternProperties:
+  ^cccv_para0@[0-9a-fA-F]+(?:,[0-9a-fA-F]+)*$:
+    type: object

@@ -77,7 +77,7 @@ export async function compileDtsSeedEffectiveTrees(
       {
         // Vendor bindings describe properties, not every child node; keep schema advisory.
         mode: "warn",
-        failOnSchema: false
+        lintLinuxBindings: true
       }
     );
 

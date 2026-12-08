@@ -20,3 +20,8 @@ required:
   - compatible
 additionalProperties: false
 unevaluatedProperties: false
+patternProperties:
+  ^battery0@[0-9a-fA-F]+(?:,[0-9a-fA-F]+)*$:
+    type: object
+  ^battery1@[0-9a-fA-F]+(?:,[0-9a-fA-F]+)*$:
+    type: object

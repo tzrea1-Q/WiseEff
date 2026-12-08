@@ -30,7 +30,7 @@ function createFakeChild(): FakeChild {
   return proc;
 }
 
-function fakeSpawnThatSucceeds(stderr = "", exitCode = 0): typeof nodeSpawn {
+function fakeSpawnThatSucceeds(stderr = "", exitCode = 0) {
   const calls: Array<{ command: string; args: string[]; options: unknown }> = [];
   const spawnFn = ((command: string, args: readonly string[] = [], options?: unknown) => {
     calls.push({ command, args: [...args], options });
@@ -43,8 +43,7 @@ function fakeSpawnThatSucceeds(stderr = "", exitCode = 0): typeof nodeSpawn {
     });
     return proc;
   }) as unknown as typeof nodeSpawn;
-  (spawnFn as unknown as { calls: typeof calls }).calls = calls;
-  return spawnFn;
+  return Object.assign(spawnFn, { calls });
 }
 
 function fakeSpawnThatErrors(code = "ENOENT"): typeof nodeSpawn {
@@ -124,14 +123,13 @@ describe("createStubDtcValidator", () => {
 });
 
 describe("createSubprocessDtcValidator - diagnostic mapping", () => {
-  it("reports a binary input prerequisite before compile or schema validation", async () => {
-    const compile = vi.fn(), schemaRunner = vi.fn();
-    const validator = createSubprocessDtcValidator({spawnFn:compile, whichDtc:async () => "dtc", schemaRunner});
+  it("reports a binary input prerequisite before compilation", async () => {
+    const compile = vi.fn();
+    const validator = createSubprocessDtcValidator({spawnFn:compile, whichDtc:async () => "dtc"});
     const files = [{name:"hm.dts", content:'/dts-v1/; / {\n blob = /incbin/("hm_kernel.dtb"); };'}];
-    const result = await validator.validate(files, {mode:"block", enableDtSchema:true});
+    const result = await validator.validate(files, {mode:"block"});
     expect(result).toMatchObject({ok:false, diagnostics:[{file:"hm.dts",line:2,message:expect.stringContaining("hm_kernel.dtb")}]});
     expect(compile).not.toHaveBeenCalled();
-    expect(schemaRunner).not.toHaveBeenCalled();
   });
   it("maps dtc stderr error lines to diagnostics with file/line/severity/message", async () => {
     const stderr = "board.dts:12: error: unexpected token\n";
@@ -272,86 +270,19 @@ describe("createSubprocessDtcValidator - compiler unavailable degrade", () => {
   });
 });
 
-describe("createSubprocessDtcValidator - optional dt-schema hook", () => {
-  it("merges diagnostics from an injected schema runner when enableDtSchema is on", async () => {
-    const schemaRunner = vi.fn(async () => ({
-      available: true as const,
-      diagnostics: [
-        { file: "a.dts", severity: "warning" as const, message: "dt-schema: binding mismatch" }
-      ]
-    }));
-    const validator = createSubprocessDtcValidator({
-      spawnFn: fakeSpawnThatSucceeds("", 0),
-      whichDtc: async () => "dtc",
-      tmpDirFactory: trackingTmpDirFactory,
-      schemaRunner
-    });
-
-    vi.stubEnv("DTS_ENABLE_DT_SCHEMA", "1");
-    const result = await validator.validate([{ name: "a.dts", content: "/dts-v1/; / { };" }], {
-      mode: "warn",
-      enableDtSchema: true
-    });
-
-    expect(schemaRunner).toHaveBeenCalled();
-    expect(result.diagnostics).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ message: "dt-schema: binding mismatch", severity: "warning" })
-      ])
-    );
-    expect(result.ok).toBe(true);
-  });
-
-  it("treats unavailable schema tools as warning by default (does not hard-fail)", async () => {
-    const schemaRunner = vi.fn(async () => ({
-      available: false as const,
-      diagnostics: []
-    }));
-    const validator = createSubprocessDtcValidator({
-      spawnFn: fakeSpawnThatSucceeds("", 0),
-      whichDtc: async () => "dtc",
-      tmpDirFactory: trackingTmpDirFactory,
-      schemaRunner
-    });
-
-    vi.stubEnv("DTS_ENABLE_DT_SCHEMA", "1");
-    const result = await validator.validate([{ name: "a.dts", content: "/dts-v1/; / { };" }], {
-      mode: "block",
-      enableDtSchema: true
-    });
-
-    expect(result.ok).toBe(true);
-    expect(result.diagnostics).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          severity: "warning",
-          message: expect.stringMatching(/dt-schema.*unavailable/i)
-        })
-      ])
-    );
-  });
-
-  it("hard-fails unavailable schema tools only when DTS_DT_SCHEMA_MODE=block", async () => {
+describe("createSubprocessDtcValidator - legacy export settings", () => {
+  it("accepts a native compile with an unmanaged property when old schema flags are present", async () => {
     vi.stubEnv("DTS_ENABLE_DT_SCHEMA", "1");
     vi.stubEnv("DTS_DT_SCHEMA_MODE", "block");
-    const schemaRunner = vi.fn(async () => ({
-      available: false as const,
-      diagnostics: []
-    }));
-    const validator = createSubprocessDtcValidator({
-      spawnFn: fakeSpawnThatSucceeds("", 0),
-      whichDtc: async () => "dtc",
-      tmpDirFactory: trackingTmpDirFactory,
-      schemaRunner
-    });
+    const spawnFn = fakeSpawnThatSucceeds();
+    const validator = createSubprocessDtcValidator({ spawnFn, whichDtc: async () => "dtc" });
+    const result = await validator.validate([{
+      name: "board.dts",
+      content: '/dts-v1/; / { receiver { compatible = "example,receiver"; temp_para = [ff 00 81]; }; };'
+    }], { mode: "block" });
 
-    const result = await validator.validate([{ name: "a.dts", content: "/dts-v1/; / { };" }], {
-      mode: "block",
-      enableDtSchema: true
-    });
-
-    expect(result.ok).toBe(false);
-    expect(result.diagnostics.some((d) => d.severity === "error" && /dt-schema/i.test(d.message))).toBe(true);
+    expect(spawnFn.calls).toHaveLength(1);
+    expect(result).toEqual({ ok: true, mode: "block", compiler: "dtc", diagnostics: [] });
   });
 });
 
