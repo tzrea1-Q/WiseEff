@@ -4,7 +4,6 @@ import type { Database } from "../../shared/database/client";
 import { ApiError } from "../../shared/http/errors";
 import type { AuthContext } from "../auth/types";
 import type { ObjectStore } from "../logs/objectStore";
-import { parseCanonicalCompatibleSelector } from "../parameter-catalog-contract";
 import { canonicalSourceConfigSetRole } from "../parameter-files/canonicalSource";
 import { loadExactSourceRevisionForProof } from "../parameter-files/sourceVersion";
 import { requireCanViewProject } from "./service";
@@ -103,8 +102,7 @@ export async function readCurrentDtsCompatibleSource(
         propertyOccurrenceId: final.propertyOccurrenceId, nodeOccurrenceId: final.nodeOccurrenceId,
       }, { purpose: "review-evidence", prepared: review });
       const parsed = compatibleProof.value;
-      if (parsed.kind !== "strings" || !parsed.values.length
-        || parsed.values.some((value) => !parseCanonicalCompatibleSelector(value).ok)) {
+      if (parsed.kind !== "strings" || !parsed.values.length) {
         return unavailable("compatible-invalid");
       }
       const current = (await tx.query<CurrentFile>(

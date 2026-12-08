@@ -2,6 +2,7 @@ import { isRootDatabase, type Database } from "../../shared/database/client";
 import type { ObjectStore } from "../logs/objectStore";
 import { parameterObjectWriteCustody } from "./objectWriteCustody";
 import {
+  CanonicalSourceCleanupError,
   createCanonicalSourceAttempt,
   type CanonicalSourceAttempt,
 } from "./canonicalSourceAttempt";
@@ -31,9 +32,10 @@ export async function withCanonicalSourceAttemptTransaction<T>(
     try {
       await attempt.cleanupAfterConfirmedRollback();
     } catch (cleanupError) {
+      const summary = cleanupError instanceof CanonicalSourceCleanupError ? ` ${cleanupError.logSummary}` : "";
       throw new AggregateError(
         [error, cleanupError],
-        "Canonical source transaction rolled back but object cleanup failed.",
+        `Canonical source transaction rolled back but object cleanup failed.${summary}`,
       );
     }
     throw error;

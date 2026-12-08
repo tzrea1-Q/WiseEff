@@ -383,11 +383,22 @@ describe("shared DTSI draft HTTP workflow (PostgreSQL API login)", () => {
       const draft = created.body.item;
       const preview = await publicationCall<{item:{id:string}}>(`/${draft.resourceId}/publication-preview`, "POST", {expectedRevision:1});
       expect(preview.status, preview.bodyText).toBe(201);
-      const result = await publicationCall<{item:{id:string;resourceId:string;members:Draft["members"]}}>(`/${draft.resourceId}/publications`, "POST", {previewId:preview.body.item.id,idempotencyKey:`recognition-${draft.resourceId}`});
+      const result = await publicationCall<{item:import("../contracts/dtoSchemas/sharedDtsi").SharedDtsiVersion}>(`/${draft.resourceId}/publications`, "POST", {previewId:preview.body.item.id,idempotencyKey:`recognition-${draft.resourceId}`});
       expect(result.status, result.bodyText).toBe(201);
       return result.body.item;
     };
-    const leaf = await publish("Recognition leaf", "instances.dts", '// compatible = "vendor,comment-only";\n/ { first: unit@1 { compatible = "acme,sensor", "acme,power"; }; second: unit@2 { compatible = "vendor,shared-evidence"; }; third: unit@3 { compatible = "vendor,shared-evidence"; }; };');
+    const content = [
+      '// compatible = "vendor,comment-only";',
+      '/ { first: unit@1 { compatible = "acme,sensor", "invalid*selector", "acme,power", "acme,sensor"; };',
+      'second: unit@2 { compatible = "invalid*selector", "vendor,shared-evidence"; };',
+      'third: unit@3 { compatible = "vendor,shared-evidence"; };',
+      'unit@4 { compatible = "invalid*selector"; };',
+      'unit@5 { compatible = <1>; };',
+      'unit@6 { compatible = "vendor,mixed-property", <1>; }; };',
+    ].join("\n");
+    const leaf = await publish("Recognition leaf", "instances.dts", content);
+    expect(leaf.members[0]?.content).toBe(content);
+    expect(leaf.manifest.compatibleSelectors).toEqual(["acme,power", "acme,sensor", "vendor,shared-evidence"]);
     const root = await publish("Recognition wrapper", "wrapper.dtsi", '/include/ "vendor/instances.dts"\n', [{resourceId:leaf.resourceId,versionId:leaf.id,mountPath:"vendor"}]);
     expect((await publicationCall(`/${leaf.resourceId}/versions/${leaf.id}/recognition`)).status).toBe(200);
     const catalogApp=createWiseEffServer({db:api,auth:{mode:"production",verifier:{verify:async()=>auth}}});
@@ -411,11 +422,13 @@ describe("shared DTSI draft HTTP workflow (PostgreSQL API login)", () => {
       method:"POST",headers:{authorization:"Bearer native-t21","X-WiseEff-Catalog-Release":pin!.id,"Idempotency-Key":`source-${compatible}-${sourceNode}-${kind}-${forged}`},
       body:JSON.stringify({base:{catalogReleaseId:pin!.id},reason:"Review exact shared declaration",requestedChange:{kind,sourceReference:{resourceId:root.resourceId,versionId:root.id,nodeLocator:sourceNode,compatible},...(forged?{sourceEvidence:{trusted:true}}:{}),...(kind==="create-subject"?{changeSet:[{op:"create-subject",kind:"driver",canonicalKey:`driver:${compatible}`,nature:"physical-device",cardinality:"multiple",selector:{kind:"driver-compatible",value:compatible}}]}:{})}})});
     expect((await propose("vendor,forged")).status).toBe(400);
+    expect((await propose("invalid*selector", "/unit@4", "source-recognition")).status).toBe(400);
+    expect((await propose("vendor,mixed-property", "/unit@6", "source-recognition")).status).toBe(400);
     expect((await propose("vendor,shared-evidence","/unit@2","create-subject",true)).status).toBe(400);
     expect((await propose("acme,sensor","/unit@1")).status).toBe(409);
     const proposal=await propose("vendor,shared-evidence");
     expect(proposal.status,proposal.bodyText).toBe(201);
-    expect(proposal.body.item.requestedChange).toMatchObject({sourceEvidence:{resourceId:leaf.resourceId,versionId:leaf.id,memberId:leaf.members[0]!.id,sourceName:"instances.dts",line:2,nodeLocator:"/unit@2",compatible:"vendor,shared-evidence"}});
+    expect(proposal.body.item.requestedChange).toMatchObject({sourceEvidence:{resourceId:leaf.resourceId,versionId:leaf.id,memberId:leaf.members[0]!.id,sourceName:"instances.dts",line:3,nodeLocator:"/unit@2",compatible:"vendor,shared-evidence"}});
     expect((await propose("vendor,shared-evidence")).body.item.id).toBe(proposal.body.item.id);
     const ambiguous=await propose("acme,sensor","/unit@1","source-recognition");
     expect(ambiguous.status,ambiguous.bodyText).toBe(201);

@@ -7,7 +7,7 @@ import { resolveOperatingContext } from "../auth/operatingContext";
 import type { ProposalCommand } from "../parameter-governance/proposals/command";
 import { sharedDtsiRecognitionReferenceSchema } from "../contracts/dtoSchemas/sharedDtsi";
 import { offsetToLineColumn, resolveDtsConfigSet } from "../dts";
-import { parseCanonicalCompatibleSelector } from "../parameter-catalog-contract";
+import { catalogCompatibleSelectors } from "../parameter-catalog-contract";
 import { DriverCompatible } from "../catalog-kernel/interface";
 import { captureModuleRecognitionCatalog, loadOrganizationCatalogSnapshot } from "../parameter-modules/recognitionSettings";
 import { parameterOrganizationId, withParameterAccess } from "../parameters/operatingScope";
@@ -43,15 +43,16 @@ export async function readSharedDtsiCompatibleEvidence(db: Database, auth: AuthC
     const property = node.properties.get("compatible");
     if (node.deleted || !property || property.deleted) continue;
     const value = property.value;
-    if (value?.kind !== "strings" || value.values.some(compatible=>!parseCanonicalCompatibleSelector(compatible).ok))
-      throw new ApiError("VALIDATION_FAILED", "源码中的 compatible 标识无效。");
+    if (value?.kind !== "strings") continue;
+    const compatibles = catalogCompatibleSelectors(value.values);
+    if (!compatibles.length) continue;
     const effect = property.sourceChain.at(-1)!;
     const owner = ownership.get(effect.fileName);
     if (!owner || !effect.origin) throw new ApiError("VALIDATION_FAILED", "compatible 原始来源位置不可验证。");
     const stub = stubs.find(path=>node.nodeLocator===path || node.nodeLocator.startsWith(`${path}/`));
     const nodeLocator = stub ? node.nodeLocator.slice(1) : node.nodeLocator;
     items.push({nodeLocator:stub && !nodeLocator.startsWith("&") ? `&${nodeLocator}` : nodeLocator,unresolved:!!stub,labels:node.labels,
-      compatibles:[...new Set(value.values)],source:{...owner,line:offsetToLineColumn(files.get(effect.fileName)!.content,effect.origin.start).line}});
+      compatibles,source:{...owner,line:offsetToLineColumn(files.get(effect.fileName)!.content,effect.origin.start).line}});
   }
   return {resourceId,versionId,items,...(partialSemantics && {partialSemantics})};
 }

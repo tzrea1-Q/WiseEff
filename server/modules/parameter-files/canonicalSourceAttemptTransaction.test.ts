@@ -1,6 +1,8 @@
+import { inspect } from "node:util";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { createPostgresDatabase, getRootPostgresPool, type Database } from "../../shared/database/client";
+import { serializeApiError } from "../../shared/http/errors";
 import { seedOrganization } from "../../testing/fixtures";
 import { createMemoryObjectStore } from "../../testing/objectStore";
 import { createEphemeralTestDatabase } from "../../testing/testDatabase";
@@ -49,6 +51,27 @@ describe("canonical source attempt confirmed PostgreSQL rollback", () => {
       throw failure;
     })).rejects.toBe(failure);
     expect(objectStore.entries.size).toBe(0);
+  });
+
+  it("retains the database cause and logs a safe cleanup summary without exposing storage errors to the client", async () => {
+    const store = createMemoryObjectStore();
+    const dbFailure = new Error("source revision failed");
+    const deleteFailure = Object.assign(new Error("private object path and response payload"), { status: 503, code: "SlowDown" });
+    const caught = await withCanonicalSourceAttemptTransaction(db, { ...store, delete: async () => { throw deleteFailure; } }, async (_tx, attempt) => {
+      await putAttemptObject(attempt.objectStore);
+      throw dbFailure;
+    }).catch((error: unknown) => error);
+    expect(caught).toBeInstanceOf(AggregateError);
+    const failure = caught as AggregateError;
+    expect(failure.errors[0]).toBe(dbFailure);
+    expect(failure.message).toContain("1/1 object deletions failed. Observed storage errors: HTTP 503 SlowDown.");
+    const logged = inspect(failure, { depth: 1 });
+    expect(logged.split("\n")[0]).toContain("1/1 object deletions failed. Observed storage errors: HTTP 503 SlowDown.");
+    expect(logged).not.toContain(deleteFailure.message);
+    expect(logged).not.toContain([...store.entries.keys()][0]!);
+    expect(serializeApiError(failure, "request-id").error).toMatchObject({
+      code: "INTERNAL_ERROR", message: "Internal server error.", details: {},
+    });
   });
 
   it("cleans after PostgreSQL rejects COMMIT with a deferred constraint error", async () => {

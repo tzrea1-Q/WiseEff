@@ -9,6 +9,7 @@ import {
   definitionProposalStatuses,
   emptyReasons,
   legacyLookupIdentifierTypes,
+  parseCanonicalCompatibleSelector,
   registrationStatuses,
   reviewItemStatuses,
   reviewReasons,
@@ -1593,7 +1594,7 @@ export const catalogDriverCompatibleDiscoveryResponseSchema = z.union([
           location:catalogObject({fileId:z.string(),nodeLocator:z.string(),line:z.number().int().positive()}).optional()})
       ]),
       compatibles: z.array(catalogObject({
-        compatible: z.string(),
+        compatible: z.string().refine(value => parseCanonicalCompatibleSelector(value).ok),
         candidate: z.union([
           catalogObject({kind: z.literal("recognized"), subjectId: z.string(), registrationId: z.string().nullable()}),
           catalogObject({kind: z.literal("review-required"),

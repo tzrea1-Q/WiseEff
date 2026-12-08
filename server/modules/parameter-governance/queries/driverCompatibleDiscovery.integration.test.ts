@@ -9,6 +9,7 @@ import { makeTestAuthContext } from "../../../testing/authContext";
 import { installDriverSourceFixture } from "../../../testing/parameterCatalog/driverSource";
 import { insertDtsObservationSourceFixture } from "../../../testing/parameterCatalog/dtsObservationSource";
 import { createLocalObjectStore } from "../../logs/objectStore";
+import { catalogDriverCompatibleDiscoveryResponseSchema } from "../../contracts/dtoSchemas/parameterCatalog";
 import { ingestConfigRevision } from "../../parameter-topology/ingestService";
 import type { ConfigRevisionManifest } from "../../parameter-topology/types";
 import { createReviewQueueReader } from "../review";
@@ -24,6 +25,7 @@ import { subjectMatcherRevision } from "../../catalog-kernel/runtime/subjectMatc
 import { listDriverCompatibleDiscovery } from "./driverCompatibleDiscovery";
 
 const ORG = "org-c1-read", PROJECT = "project-c1-read", OTHER_PROJECT = "project-c1-other";
+const mixedCompatibles = ["vendor,device", " board annotation ", "other,device", "vendor,device", "acme,power"];
 const admin = makeTestAuthContext({ organizationId: ORG,userId: "c1-admin",
   roles: [{ roleId: "admin",projectId: null }] });
 const viewer = makeTestAuthContext({ organizationId: ORG,userId: "c1-viewer",
@@ -100,7 +102,7 @@ describe("#897 C1 authenticated current DTS discovery", () => {
       businessName:"C1 business",driverName:"C1 driver",idempotencyKey:"c1-driver",reason:"C1 read" });
     releaseId = driver.release.id;
     driverModuleId = driver.driverModuleId;
-    first = await createSource("first");
+    first = await createSource("first", PROJECT, mixedCompatibles.map(value => JSON.stringify(value)).join(", "));
     second = await createSource("second");
     hidden = await createSource("hidden",OTHER_PROJECT);
   },120_000);
@@ -131,6 +133,10 @@ describe("#897 C1 authenticated current DTS discovery", () => {
         { compatible:"other,device",candidate:{ kind:"review-required",reason:"unknown" } },
         { compatible:"acme,power",candidate:{ kind:"recognized",subjectId:"csub_acme_power" } }] });
     expect(firstPage.items[0]?.compatibles).toHaveLength(3);
+    const item = firstPage.items[0]!;
+    expect(catalogDriverCompatibleDiscoveryResponseSchema.safeParse({ ...firstPage, items: [
+      { ...item, compatibles: [{ ...item.compatibles[0], compatible: " board annotation " }] },
+    ] }).success).toBe(false);
     const next = await listDriverCompatibleDiscovery({ ...query,limit:1,cursor:firstPage.nextCursor! });
     expect(next.status === "ready" && next.items.map((item) => item.observationId)).toEqual([second.observationId]);
     expect(next.status === "ready" && next.nextCursor).toBeNull();
@@ -196,9 +202,10 @@ describe("#897 C1 authenticated current DTS discovery", () => {
     expect(nextRevision.status).toBe("resolved");
     const historical = await listDriverCompatibleDiscovery({ db,objectStore:storage,auth:viewer,
       observationId:first.observationId });
-    expect(historical.status === "ready" && historical.items[0]).toMatchObject({
+    const historyPage = catalogDriverCompatibleDiscoveryResponseSchema.parse(historical);
+    expect(historyPage.status === "ready" && historyPage.items[0]).toMatchObject({
       source:{ status:"historical",currentConfigRevisionId:nextRevision.id,
-        historicalCompatibles:["vendor,device","other,device","acme,power"] },compatibles:[] });
+        historicalCompatibles:mixedCompatibles },compatibles:[] });
     await db.query("update project_parameter_files set current_version_id=$2 where id=$1",
       [first.fileId,first.fileVersionId]);
     expect((await db.query<{ id:string }>(
@@ -207,6 +214,24 @@ describe("#897 C1 authenticated current DTS discovery", () => {
     const restored = await listDriverCompatibleDiscovery({ db,objectStore:storage,auth:viewer,
       observationId:first.observationId });
     expect(restored.status === "ready" && restored.items[0]?.source.status).toBe("current");
+  });
+
+  it("applies the discovery limit to eligible current occurrences while preserving valid neighbors", async () => {
+    const sourceWith = async (label: string, values: string[]) => {
+      const source = await createSource(label, PROJECT, values.map(value => JSON.stringify(value)).join(", "));
+      const result = await listDriverCompatibleDiscovery({ db, objectStore: storage, auth: viewer, observationId: source.observationId });
+      const page = catalogDriverCompatibleDiscoveryResponseSchema.parse(result);
+      if (page.status !== "ready") throw new Error("Discovery unavailable");
+      return page.items[0];
+    };
+    const annotations = Array<string>(65).fill("board annotation");
+    expect(await sourceWith("mixed-limit", [...annotations, "acme,power"])).toMatchObject({
+      source: { status: "current" }, compatibles: [{ compatible: "acme,power", candidate: { kind: "recognized" } }],
+    });
+    expect(await sourceWith("annotations-only", annotations)).toMatchObject({ source: { status: "current" }, compatibles: [] });
+    expect(await sourceWith("selector-limit", Array<string>(65).fill("acme,power"))).toMatchObject({
+      source: { status: "unavailable", reason: "compatible-limit" }, compatibles: [],
+    });
   });
 
   it("counts closed review IDs once and returns only persisted open sibling IDs", async () => {

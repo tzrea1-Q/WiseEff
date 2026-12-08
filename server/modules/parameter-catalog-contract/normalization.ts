@@ -131,6 +131,16 @@ export const parseCanonicalCompatibleSelector = (
   return { ok: true, value: asDriverCompatible(compatible) };
 };
 
+/** Ordered exact Catalog identities represented by a DTS string list. The source list stays intact. */
+export function catalogCompatibleSelectors(values: readonly string[]): DriverCompatible[] {
+  const selectors = new Set<DriverCompatible>();
+  for (const value of values) {
+    const parsed = parseCanonicalCompatibleSelector(value);
+    if (parsed.ok) selectors.add(parsed.value);
+  }
+  return [...selectors];
+}
+
 export const parseCanonicalNodeName = (
   input: unknown
 ): CanonicalIdentityParseResult<NormalizedNodeTypeName> => {

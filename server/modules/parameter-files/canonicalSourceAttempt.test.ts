@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createLocalObjectStore, type ObjectStore } from "../logs/objectStore";
+import { createMemoryObjectStore } from "../../testing/objectStore";
 import { createCanonicalSourceAttempt } from "./canonicalSourceAttempt";
 
 describe("canonical source attempt objects", () => {
@@ -57,6 +58,39 @@ describe("canonical source attempt objects", () => {
     await expect(baseStore.get(first.storageKey)).rejects.toThrow();
     await expect(baseStore.get(second.storageKey)).rejects.toThrow();
     expect(await baseStore.get(existing.storageKey)).toEqual(bytes);
+  });
+
+  it("bounds deletes for a large rollback and attempts later keys after individual failures", async () => {
+    const store = createMemoryObjectStore();
+    const rejected = new Map<string, Error>();
+    const deleted: string[] = [];
+    let active = 0, peak = 0;
+    const attempt = createCanonicalSourceAttempt({ ...store, async delete(key) {
+      active++;
+      peak = Math.max(peak, active);
+      await new Promise<void>(complete => setImmediate(complete));
+      active--;
+      deleted.push(key);
+      if (rejected.has(key)) throw rejected.get(key);
+      await store.delete!(key);
+    } });
+    const input = { organizationId: "org", fileName: "project.dts", contentType: "text/plain", bytes: Buffer.from("source") };
+    for (let i = 0; i < 1025; i++) await attempt.objectStore.put(input);
+    const keys = attempt.cleanupDescriptor.storageKeys;
+    rejected.set(keys[0]!, Object.assign(new Error("private storage response"), { status: 403, code: "AccessDenied" }));
+    rejected.set(keys[1]!, new Error("request failed", { cause: Object.assign(new Error(), { code: "ECONNRESET" }) }));
+    rejected.set(keys[2]!, Object.assign(new Error("private path"), { code: "somePrivateKey" }));
+    rejected.set(keys[1024]!, Object.assign(new Error("sensitive response"), { status: 503, code: "SlowDown" }));
+    await expect(attempt.cleanupAfterConfirmedRollback()).rejects.toMatchObject({
+      details: { reason: "canonical-source-object-cleanup-failed", objectCount: 4 },
+      logSummary: "4/1025 object deletions failed. Observed storage errors: HTTP 403 AccessDenied, ECONNRESET, HTTP 503 SlowDown.",
+    });
+    expect(peak).toBeLessThanOrEqual(8);
+    expect(deleted).toEqual(keys);
+    expect([...store.entries.keys()]).toEqual([...rejected.keys()]);
+    rejected.clear();
+    await attempt.cleanupAfterConfirmedRollback();
+    expect(store.entries.size).toBe(0);
   });
 
   it("allows no-write replay without delete but refuses a put before object creation", async () => {

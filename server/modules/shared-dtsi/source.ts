@@ -6,7 +6,7 @@ import { expandDtsIncludes, resolveIncludeTarget, SourceProofLimit } from "../dt
 import { dtsReferencePath } from "../../../src/domain/dts/reference";
 import { dtsSourceCapacity } from "../../../src/domain/dts/sourceCapacity";
 import { DtsIncbinError } from "../../../src/domain/dts/incbin";
-import { parseCanonicalCompatibleSelector } from "../parameter-catalog-contract";
+import { catalogCompatibleSelectors } from "../parameter-catalog-contract";
 import type { SharedDtsiDraft, SharedDtsiManifest, SharedDtsiPlatformInclude } from "../contracts/dtoSchemas/sharedDtsi";
 import { DtsPreprocessingError, inspectDtsCppIncludes, prepareDtsSources, requiresDtsPreprocessing, type PreparedDtsDocument } from "../dts/cppSources";
 import { SharedDtsiDiagnostics } from "./diagnostics";
@@ -247,8 +247,9 @@ export async function sharedDtsiPublicationSource(draft: SharedDtsiDraft, owners
               if (parsed.kind === "mixed") for (const segment of parsed.segments) {
                 if (segment.kind === "incbin") externalBinaryReferences.add(segment.path);
               }
-              if(child.name==="compatible" && parsed.kind==="strings")for(const value of parsed.values)
-                if(parseCanonicalCompatibleSelector(value).ok)compatibleSelectors.add(value);
+              if (child.name === "compatible" && parsed.kind === "strings") {
+                for (const value of catalogCompatibleSelectors(parsed.values)) compatibleSelectors.add(value);
+              }
             }
             catch (error) {
               report(child.span.start,error instanceof DtsIncbinError ? error.message : `属性 ${child.name} 的值需要补充依赖或使用当前支持的 DTS 值语法。`);
