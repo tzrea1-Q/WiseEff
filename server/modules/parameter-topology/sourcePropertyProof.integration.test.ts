@@ -9,7 +9,7 @@ import { makeTestAuthContext } from "../../testing/authContext";
 import { createLocalObjectStore } from "../logs/objectStore";
 import { loadExactSourceRevisionForProof, lockExactSourceRevisionsForProof } from "../parameter-files/sourceVersion";
 import { ingestConfigRevision } from "./ingestService";
-import { proveExactDtsProperty, type ExactDtsSourceIdentity } from "./sourcePropertyProof";
+import { prepareDtsReviewProof, proveExactDtsProperty, type ExactDtsSourceIdentity } from "./sourcePropertyProof";
 import type { ConfigRevisionManifest } from "./types";
 import { prepareDtsSources } from "../dts/cppSources";
 import { resolveDtsConfigSetAsync } from "../dts/configSetResolver";
@@ -95,6 +95,39 @@ describe("exact DTS source value proof before pin creation", () => {
     expect(proof).toMatchObject({nodeLocator:"/other",sourceName:"change.dtso",fileVersionId:"version-proof-2",
       sourceSpan:{start:overlay.indexOf("<7>"),end:overlay.indexOf("<7>")+3},value:{kind:"cells",groups:[[{value:"7"}]]}});
     expect(overlay.slice(proof.sourceSpan.start,proof.sourceSpan.end)).toBe("<7>");
+  });
+
+  it("reads each immutable member once for a review batch and checks each occurrence and transaction", async () => {
+    const boundedRead = vi.spyOn(storage, "getBounded");
+    const invalid = { code: "CONFLICT", details: { reason: "source-proof-invalid" } };
+    try {
+      await expect(prepareDtsReviewProof(db, storage, identity)).rejects.toMatchObject(invalid);
+      const prepared = await db.transaction(async tx => {
+        const prepared = await prepareDtsReviewProof(tx, storage, identity);
+        const options = { purpose: "review-evidence" as const, prepared };
+        for (const input of [identity, pathIdentity, identity]) {
+          const proof = await proveExactDtsProperty(tx, storage, input, options);
+          expect(proof.propertyOccurrenceId).toBe(input.propertyOccurrenceId);
+        }
+        for (const mismatch of [
+          { organizationId: "foreign-organization" }, { projectId: "foreign-project" },
+          { configSetId: "foreign-set" }, { configRevisionId: "foreign-revision" },
+          { fileId: "missing-file" }, { fileVersionId: "missing-version" },
+          { propertyOccurrenceId: pathIdentity.propertyOccurrenceId },
+        ]) {
+          await expect(proveExactDtsProperty(tx, storage, { ...identity, ...mismatch }, options)).rejects.toMatchObject(invalid);
+        }
+        await expect(proveExactDtsProperty(tx, { ...storage }, identity, options)).rejects.toMatchObject(invalid);
+        expect(boundedRead).toHaveBeenCalledTimes(4);
+        return prepared;
+      });
+      await expect(db.transaction(tx => proveExactDtsProperty(tx, storage, identity, {
+        purpose: "review-evidence", prepared,
+      }))).rejects.toMatchObject(invalid);
+      expect(boundedRead).toHaveBeenCalledTimes(4);
+    } finally {
+      boundedRead.mockRestore();
+    }
   });
 
   it("proves expanded macro values against original occurrences and refuses a stale compiler receipt", async () => {

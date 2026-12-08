@@ -4,8 +4,7 @@ import pg from "pg";
 import type { Queryable } from "../../../shared/database/client";
 import { ApiError } from "../../../shared/http/errors";
 import type { ObjectStore } from "../../logs/objectStore";
-import { loadExactSourceRevisionForProof } from "../../parameter-files/sourceVersion";
-import { resolveDtsConfigSetAsync } from "../../dts";
+import { prepareDtsReviewProof, readPreparedDtsReviewProof, type PreparedDtsReviewProof } from "../../parameter-topology/sourcePropertyProof";
 import { listRevisionDiagnostics } from "../../parameter-topology/repository";
 import { subjectMatcherRevision } from "../../catalog-kernel/runtime/subjectMatch";
 
@@ -637,7 +636,7 @@ export async function ingestSourceBoundEvidenceInTransaction(
   input: { readonly kind: "observation" }
     | { readonly kind: "review"; readonly observationId: string; readonly projectId: string; readonly configRevisionId: string }
     | { readonly kind: "revision-review"; readonly projectId: string; readonly configRevisionId: string;
-        readonly logicalNodeId: string; readonly objectStore: ObjectStore },
+        readonly logicalNodeId: string; readonly objectStore: ObjectStore; readonly prepared?: PreparedDtsReviewProof },
 ): Promise<IngestEvidenceResult> {
   const planned = planEvidenceIngest(command, { sourceObservation: input.kind === "observation" });
   if (!planned.ok || planned.value.kind !== (input.kind === "observation" ? "observation" : "review-evidence")) {
@@ -687,17 +686,11 @@ export async function ingestSourceBoundEvidenceInTransaction(
     if (!member) refuse();
     const sourceRevision = { organizationId: command.organizationId, projectId: input.projectId,
       configSetId, configRevisionId: input.configRevisionId, ...node };
-    const source = await loadExactSourceRevisionForProof(tx, input.objectStore, { ...sourceRevision, ...member! });
-    const dtsMembers = source.members.filter((entry) => entry.format === "dts");
-    if (!source.revision.entryFile || !dtsMembers.length) refuse();
-    const resolved = await resolveDtsConfigSetAsync({ entryFile: source.revision.entryFile!,
-      preprocessing: source.revision.preprocessing,
-      includeSearchPaths: source.revision.includeSearchPaths, overlayOrder: source.revision.overlayOrder,
-      files: new Map(dtsMembers.map((entry) => [entry.sourceName, { fileVersionId: entry.fileVersionId, content: entry.content }])),
-      requireExactOrigins: true });
+    const identity = { ...sourceRevision, ...member! };
+    const prepared = input.prepared ?? await prepareDtsReviewProof(tx, input.objectStore, identity);
+    const { source, resolved } = readPreparedDtsReviewProof(prepared, tx, input.objectStore, identity);
     const current = resolved.effective.nodesByLocator.get(node.nodeLocator);
-    if (!current || current.deleted || [...current.properties.values()].some((property) => !property.deleted)
-      || resolved.diagnostics.some((diagnostic) => !(diagnostic.severity === "warning" && diagnostic.code === "dangling-reference"))) refuse();
+    if (!current || current.deleted || [...current.properties.values()].some((property) => !property.deleted)) refuse();
     const relations = (await listRevisionDiagnostics(tx, input.configRevisionId))
       .filter((diagnostic) => diagnostic.code === "logical-continuity-decision-needed")
       .map((diagnostic) => JSON.parse(diagnostic.guidance ?? "null"))

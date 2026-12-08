@@ -13,7 +13,7 @@ import { captureCurrentCatalogPin, createPinCapturingCatalogRuntime } from "../.
 import { parseDtsValue, type DtsValue } from "../../dts";
 import { CatalogPageLimit, parseCanonicalCompatibleSelector } from "../../parameter-catalog-contract";
 import { parseCompatibles } from "../../dts/compatible";
-import { loadExactSourceRevisionForProof } from "../../parameter-files/sourceVersion";
+import type { ExactSourceRevisionIdentity } from "../../parameter-files/sourceVersion";
 import { canAdminParameters } from "../../parameter-kernel/policy";
 import type { ObjectStore } from "../../logs/objectStore";
 import { readCurrentDtsCompatibleSource, type CurrentDtsCompatibleSourceInput,
@@ -21,7 +21,7 @@ import { readCurrentDtsCompatibleSource, type CurrentDtsCompatibleSourceInput,
 import { ingestSourceBoundEvidenceInTransaction } from "./ingest";
 import { materializeReviewItemsInTransaction } from "../review/query";
 import { listRevisionDiagnostics } from "../../parameter-topology/repository";
-import { proveExactDtsProperty, type ExactDtsSourceProof } from "../../parameter-topology/sourcePropertyProof";
+import { prepareDtsReviewProof, proveExactDtsProperty, readPreparedDtsReviewProof, type ExactDtsSourceProof } from "../../parameter-topology/sourcePropertyProof";
 import type { ContinuityAmbiguous } from "../../parameter-topology/bindingService";
 import type { LogicalNodeSnapshot } from "../../dts/identity";
 
@@ -31,6 +31,61 @@ type Property = {
   rawText: string; propertyName: string; semanticValue:DtsValue|null;
   nodeName: string; ownerCompatible: string | null;
 };
+
+const evidenceFetchSize = 200;
+
+// PostgreSQL orders the candidates once and releases the transaction's cursor on rollback.
+async function* readEvidenceProperties(tx: Database, configRevisionId: string, organizationId: string,
+  continuityCandidates: string[], ownedNames: readonly string[]): AsyncGenerator<Property> {
+  await tx.query(
+    `declare dts_review_properties no scroll cursor for
+     select distinct on (logical.logical_node_id) revision.project_id as "projectId",revision.config_set_id as "configSetId",
+       file.id as "fileId",logical.logical_node_id as "logicalNodeId",
+       property.file_version_id as "fileVersionId",property.node_occurrence_id as "nodeOccurrenceId",
+       property.id as "propertyOccurrenceId",property.raw_text as "rawText",property.property_name as "propertyName",property.ast_json as "semanticValue",
+       logical.name as "nodeName",owner.compatible as "ownerCompatible"
+     from dts_occurrence_effects effect
+     join dts_logical_node_revisions logical on logical.id=effect.logical_node_revision_id
+       and logical.config_revision_id=effect.config_revision_id
+     join dts_config_revisions revision on revision.id=effect.config_revision_id
+     left join lateral (
+       with recursive parents as (
+         select p.logical_node_id,p.parent_logical_node_id,p.compatible,1 as depth,array[logical.logical_node_id,p.logical_node_id] as visited
+         from dts_logical_node_revisions p where effect.property_name <> 'compatible'
+           and logical.compatible is null and logical.name=any($4::text[])
+           and p.config_revision_id=logical.config_revision_id and p.logical_node_id=logical.parent_logical_node_id
+         union all
+         select p.logical_node_id,p.parent_logical_node_id,p.compatible,parents.depth+1,parents.visited||p.logical_node_id
+         from parents join dts_logical_node_revisions p on p.config_revision_id=logical.config_revision_id
+           and p.logical_node_id=parents.parent_logical_node_id where not p.logical_node_id=any(parents.visited)
+       ) select compatible from parents where compatible is not null order by depth limit 1
+     ) owner on true
+     join dts_property_occurrences property on property.id=effect.property_occurrence_id
+       and property.config_revision_id=effect.config_revision_id
+     join project_parameter_file_versions version on version.id=property.file_version_id
+     join project_parameter_files file on file.id=version.file_id
+       and file.organization_id=revision.organization_id and file.project_id=revision.project_id
+       and file.config_set_id=revision.config_set_id
+     join dts_config_revision_members member on member.config_revision_id=revision.id
+       and member.file_id=file.id and member.file_version_id=version.id
+     where effect.config_revision_id=$1 and revision.organization_id=$2
+       and (effect.property_name='compatible' or logical.logical_node_id=any($3::text[])
+         or (logical.compatible is null and logical.name=any($4::text[])))
+       and effect.effect_kind in ('set','override')
+       and not exists (select 1 from dts_occurrence_effects later
+         where later.config_revision_id=effect.config_revision_id
+           and later.logical_node_revision_id=effect.logical_node_revision_id
+           and later.property_name=effect.property_name and later.source_order>effect.source_order)
+     order by logical.logical_node_id,(property.property_name='compatible') desc,property.id`,
+    [configRevisionId, organizationId, continuityCandidates, ownedNames],
+  );
+  for (;;) {
+    const { rows } = await tx.query<Property>(`fetch forward ${evidenceFetchSize} from dts_review_properties`);
+    yield* rows;
+    if (rows.length < evidenceFetchSize) break;
+  }
+  await tx.query("close dts_review_properties");
+}
 
 /** File-activation producer. The caller's source revision and these writes commit or roll back together. */
 export async function produceDtsReviewEvidenceInTransaction(
@@ -88,95 +143,22 @@ export async function produceDtsReviewEvidenceInTransaction(
     }
   }
 
-  const candidates = (await tx.query<Property>(
-    `select distinct on (logical.logical_node_id) revision.project_id as "projectId",revision.config_set_id as "configSetId",
-       file.id as "fileId",logical.logical_node_id as "logicalNodeId",
-       property.file_version_id as "fileVersionId",property.node_occurrence_id as "nodeOccurrenceId",
-       property.id as "propertyOccurrenceId",property.raw_text as "rawText",property.property_name as "propertyName",property.ast_json as "semanticValue",
-       logical.name as "nodeName",owner.compatible as "ownerCompatible"
-     from dts_occurrence_effects effect
-     join dts_logical_node_revisions logical on logical.id=effect.logical_node_revision_id
-       and logical.config_revision_id=effect.config_revision_id
-     join dts_config_revisions revision on revision.id=effect.config_revision_id
-     left join lateral (
-       with recursive parents as (
-         select p.logical_node_id,p.parent_logical_node_id,p.compatible,1 as depth,array[logical.logical_node_id,p.logical_node_id] as visited
-         from dts_logical_node_revisions p where p.config_revision_id=logical.config_revision_id and p.logical_node_id=logical.parent_logical_node_id
-         union all
-         select p.logical_node_id,p.parent_logical_node_id,p.compatible,parents.depth+1,parents.visited||p.logical_node_id
-         from parents join dts_logical_node_revisions p on p.config_revision_id=logical.config_revision_id
-           and p.logical_node_id=parents.parent_logical_node_id where not p.logical_node_id=any(parents.visited)
-       ) select compatible from parents where compatible is not null order by depth limit 1
-     ) owner on true
-     join dts_property_occurrences property on property.id=effect.property_occurrence_id
-       and property.config_revision_id=effect.config_revision_id
-     join project_parameter_file_versions version on version.id=property.file_version_id
-     join project_parameter_files file on file.id=version.file_id
-       and file.organization_id=revision.organization_id and file.project_id=revision.project_id
-       and file.config_set_id=revision.config_set_id
-     join dts_config_revision_members member on member.config_revision_id=revision.id
-       and member.file_id=file.id and member.file_version_id=version.id
-     where effect.config_revision_id=$1 and revision.organization_id=$2
-       and (effect.property_name='compatible' or logical.logical_node_id=any($3::text[])
-         or (logical.compatible is null and logical.name=any($4::text[])))
-       and effect.effect_kind in ('set','override')
-       and not exists (select 1 from dts_occurrence_effects later
-         where later.config_revision_id=effect.config_revision_id
-           and later.logical_node_revision_id=effect.logical_node_revision_id
-           and later.property_name=effect.property_name and later.source_order>effect.source_order)
-     order by logical.logical_node_id,(property.property_name='compatible') desc,property.id`,
-    [configRevisionId,parameterOrganizationId(auth),[...continuityByCandidate.keys()],ownedNames],
-  )).rows;
   const isUnknownOwned = (property: Property) => property.propertyName !== "compatible"
     && ownedNames.includes(property.nodeName) && snapshot.resolveSubject({ driverCompatibles: [],
       ownerContext: parseCompatibles(property.ownerCompatible).map(DriverCompatible),
       nodeTypeFallback: { kind: "present", name: NormalizedNodeTypeName(property.nodeName) } }).status === "unknown";
-  const properties = candidates.filter((property) => property.propertyName === "compatible"
-    || continuityByCandidate.has(property.logicalNodeId) || isUnknownOwned(property));
-  const anchoredCandidates = new Set(properties.map((property) => property.logicalNodeId));
-  const propertylessCandidates = [...continuityByCandidate.keys()].filter((candidate) => !anchoredCandidates.has(candidate));
-  if (properties.length + propertylessCandidates.length > 200) throw new Error("DTS review evidence source limit exceeded");
+  const unanchoredCandidates = new Set(continuityByCandidate.keys());
+  let preparation: ReturnType<typeof prepareDtsReviewProof> | undefined;
+  function prepare(identity: ExactSourceRevisionIdentity) {
+    return preparation ??= prepareDtsReviewProof(tx, objectStore, identity);
+  }
   const observationIds: string[] = [];
   const reviewEvidenceIds: string[] = [];
-  if (propertylessCandidates.length) {
-    const member = (await tx.query<{ fileId: string; fileVersionId: string }>(
-      `select file_id as "fileId",file_version_id as "fileVersionId" from dts_config_revision_members
-       where config_revision_id=$1 order by sort_order,id limit 1`, [configRevisionId],
-    )).rows[0];
-    if (!member) throw new ApiError("CONFLICT", "DTS continuity revision has no source members.", { reason: "source-proof-invalid" });
-    const source = await loadExactSourceRevisionForProof(tx,objectStore,{
-      organizationId:parameterOrganizationId(auth),...revision[0]!,configRevisionId,...member,
-    });
-    const nodes = (await tx.query<{ logicalNodeId: string; logicalNodeRevisionId: string; nodeLocator: string }>(
-      `select logical_node_id as "logicalNodeId",id as "logicalNodeRevisionId",node_locator as "nodeLocator"
-       from dts_logical_node_revisions where config_revision_id=$1 and logical_node_id=any($2::text[])`,
-      [configRevisionId,propertylessCandidates],
-    )).rows;
-    for (const logicalNodeId of propertylessCandidates) {
-      const matches = nodes.filter((node) => node.logicalNodeId === logicalNodeId);
-      const relations = continuityByCandidate.get(logicalNodeId)!;
-      if (matches.length !== 1 || relations.some((relation) => !relation.continuity.candidates.some((candidate) =>
-        candidate.logicalNodeId === logicalNodeId && candidate.nodeLocator === matches[0]!.nodeLocator))) {
-        throw new ApiError("CONFLICT", "DTS continuity candidate is absent from its exact revision.", { reason: "source-proof-invalid" });
-      }
-      const evidence = await ingestSourceBoundEvidenceInTransaction(tx,{
-        organizationId:parameterOrganizationId(auth),sourceIdentity:`dts-continuity:${configRevisionId}:${logicalNodeId}`,
-        catalogReleaseId:pin.id,matcherRevision:subjectMatcherRevision,matcherOutput:{status:"ambiguous"},
-        evidence:{kind:"logical-continuity-decision-needed",priorNodeEquivalent:false,
-          relations:JSON.parse(JSON.stringify(relations)),
-          sourceRevision:{organizationId:parameterOrganizationId(auth),...revision[0]!,configRevisionId,...matches[0]!},
-          sourceMembers:source.members.map((entry) => ({fileId:entry.fileId,fileVersionId:entry.fileVersionId,
-            sourceName:entry.sourceName,sourceDigest:`sha256:${entry.checksum.replace(/^sha256:/, "")}`}))},
-      },{kind:"revision-review",projectId:revision[0]!.projectId,configRevisionId,logicalNodeId,objectStore});
-      reviewEvidenceIds.push(evidence.id);
-    }
-  }
-  const continuityProduced = new Set<string>();
-  for (const property of properties) {
+  for await (const property of readEvidenceProperties(tx, configRevisionId, parameterOrganizationId(auth), [...unanchoredCandidates], ownedNames)) {
     const compatibleProperty = property.propertyName === "compatible";
-    if (!compatibleProperty && continuityProduced.has(property.logicalNodeId)) continue;
     const unknownOwned = !continuityByCandidate.has(property.logicalNodeId) && isUnknownOwned(property);
     if (!compatibleProperty && !continuityByCandidate.has(property.logicalNodeId) && !unknownOwned) continue;
+    unanchoredCandidates.delete(property.logicalNodeId);
     const parsed = property.semanticValue ?? parseDtsValue(property.propertyName,property.rawText).value;
     const compatibles = compatibleProperty && parsed.kind === "strings" ? parsed.values : [];
     if (compatibleProperty && (!compatibles.length
@@ -235,9 +217,13 @@ export async function produceDtsReviewEvidenceInTransaction(
     if (bound.length !== 1) throw new Error("DTS observation provenance is unavailable");
     const input: CurrentDtsCompatibleSourceInput = {organizationId:parameterOrganizationId(auth),
       observationId:observed.id,...bound[0]!};
+    const identity = {
+      organizationId: input.organizationId, projectId: input.projectId, configSetId: input.configSetId,
+      configRevisionId, fileId: property.fileId, fileVersionId: property.fileVersionId,
+    };
     let proof: ExactDtsSourceProof;
     if (compatibleProperty) {
-      const source = await readCurrentDtsCompatibleSource(tx,objectStore,auth,input);
+      const source = await readCurrentDtsCompatibleSource(tx,objectStore,auth,input,() => prepare(identity));
       if (source.status !== "current") throw new Error(`DTS evidence source is ${source.status}${source.status==="unavailable"?`: ${source.reason}`:""}`);
       if (!isDeepStrictEqual(source.compatibles,compatibles)) {
         throw new Error("DTS compatible source changed during evidence production");
@@ -245,11 +231,9 @@ export async function produceDtsReviewEvidenceInTransaction(
       proof = source.observationProof;
     } else {
       proof = await proveExactDtsProperty(tx,objectStore,{
-        organizationId:parameterOrganizationId(auth),projectId:property.projectId,configSetId:property.configSetId,
-        fileId:property.fileId,configRevisionId,fileVersionId:property.fileVersionId,
-        logicalNodeId:property.logicalNodeId,nodeOccurrenceId:property.nodeOccurrenceId,
+        ...identity, logicalNodeId:property.logicalNodeId,nodeOccurrenceId:property.nodeOccurrenceId,
         propertyOccurrenceId:property.propertyOccurrenceId,propertyName:property.propertyName,
-      }, { purpose: "review-evidence" });
+      }, { purpose: "review-evidence", prepared: await prepare(identity) });
     }
     const relations = continuityByCandidate.get(property.logicalNodeId);
     if (unknownOwned) {
@@ -259,7 +243,7 @@ export async function produceDtsReviewEvidenceInTransaction(
         evidence: { nodeType: property.nodeName, sourceProof: JSON.parse(JSON.stringify(proof)) },
       }, { kind: "review", observationId: observed.id, projectId: property.projectId, configRevisionId });
     }
-    if (relations && !continuityProduced.has(property.logicalNodeId)) {
+    if (relations) {
       await ingestSourceBoundEvidenceInTransaction(tx,{
         organizationId:parameterOrganizationId(auth),
         sourceIdentity:`dts-continuity:${configRevisionId}:${property.logicalNodeId}`,
@@ -268,7 +252,6 @@ export async function produceDtsReviewEvidenceInTransaction(
         evidence:{kind:"logical-continuity-decision-needed",priorNodeEquivalent:false,
           relations:JSON.parse(JSON.stringify(relations)),sourceProof:JSON.parse(JSON.stringify(proof))},
       },{kind:"review",observationId:observed.id,projectId:property.projectId,configRevisionId});
-      continuityProduced.add(property.logicalNodeId);
     }
     for (const compatible of new Set(compatibles)) {
       const matched = matches.get(compatible)!;
@@ -282,6 +265,44 @@ export async function produceDtsReviewEvidenceInTransaction(
         matcherOutput:{status},evidence:{compatible},
       },{kind:"review",observationId:observed.id,
         projectId:property.projectId,configRevisionId});
+    }
+  }
+  if (unanchoredCandidates.size) {
+    const propertylessCandidates = [...unanchoredCandidates];
+    const member = (await tx.query<{ fileId: string; fileVersionId: string }>(
+      `select file_id as "fileId",file_version_id as "fileVersionId" from dts_config_revision_members
+       where config_revision_id=$1 order by sort_order,id limit 1`, [configRevisionId],
+    )).rows[0];
+    if (!member) throw new ApiError("CONFLICT", "DTS continuity revision has no source members.", { reason: "source-proof-invalid" });
+    const identity = { organizationId: parameterOrganizationId(auth), ...revision[0]!, configRevisionId, ...member };
+    const prepared = await prepare(identity);
+    const { source } = readPreparedDtsReviewProof(prepared, tx, objectStore, identity);
+    const sourceMembers = source.members.map(entry => ({
+      fileId: entry.fileId, fileVersionId: entry.fileVersionId,
+      sourceName: entry.sourceName, sourceDigest: `sha256:${entry.checksum.replace(/^sha256:/, "")}`,
+    }));
+    const nodes = (await tx.query<{ logicalNodeId: string; logicalNodeRevisionId: string; nodeLocator: string }>(
+      `select logical_node_id as "logicalNodeId",id as "logicalNodeRevisionId",node_locator as "nodeLocator"
+       from dts_logical_node_revisions where config_revision_id=$1 and logical_node_id=any($2::text[])`,
+      [configRevisionId,propertylessCandidates],
+    )).rows;
+    const nodesById = new Map(nodes.map(node => [node.logicalNodeId, node]));
+    for (const logicalNodeId of propertylessCandidates) {
+      const node = nodesById.get(logicalNodeId);
+      const relations = continuityByCandidate.get(logicalNodeId)!;
+      if (!node || relations.some((relation) => !relation.continuity.candidates.some((candidate) =>
+        candidate.logicalNodeId === logicalNodeId && candidate.nodeLocator === node.nodeLocator))) {
+        throw new ApiError("CONFLICT", "DTS continuity candidate is absent from its exact revision.", { reason: "source-proof-invalid" });
+      }
+      const evidence = await ingestSourceBoundEvidenceInTransaction(tx,{
+        organizationId:parameterOrganizationId(auth),sourceIdentity:`dts-continuity:${configRevisionId}:${logicalNodeId}`,
+        catalogReleaseId:pin.id,matcherRevision:subjectMatcherRevision,matcherOutput:{status:"ambiguous"},
+        evidence:{kind:"logical-continuity-decision-needed",priorNodeEquivalent:false,
+          relations:JSON.parse(JSON.stringify(relations)),
+          sourceRevision:{organizationId:parameterOrganizationId(auth),...revision[0]!,configRevisionId,...node},
+          sourceMembers},
+      },{kind:"revision-review",projectId:revision[0]!.projectId,configRevisionId,logicalNodeId,objectStore,prepared});
+      reviewEvidenceIds.push(evidence.id);
     }
   }
   const finalPin = await captureCurrentCatalogPin(pool);
