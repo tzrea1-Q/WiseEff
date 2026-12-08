@@ -348,13 +348,15 @@ describe("platform baselines and product overlays through the project workbench"
     const saved = await call<{item:ProjectSourceDraft}>(`${prefix}/project-sources`);
     expect(saved.body.item.members[0]?.content).toContain("&spare { temp_para = [ff 00 81]; };");
     expect(saved.body.item.members[0]?.content).toContain("reg = /bits/ 16 <4>;");
-    const bindings = await call<{items:Array<{parameterSpecId:string; effectiveValue:unknown}>}>(
+    const bindings = await call<{items:Array<{definitionId:string; effectiveValue:unknown}>}>(
       `/api/v2/projects/${scopedProjectId}/parameter-bindings`);
     expect(bindings.status,bindings.bodyText).toBe(200);
     expect(bindings.body.items).toHaveLength(2);
     expect(bindings.body.items).toEqual(expect.arrayContaining([
-      expect.objectContaining({parameterSpecId:"pdef_csub_temperature_cells_temp_para", effectiveValue:{kind:"number-array", value:[0,100,5000,10]}}),
-      expect.objectContaining({parameterSpecId:"pdef_csub_temperature_strings_temp_para", effectiveValue:{kind:"string-array", value:["007","5000"]}}),
+      expect.objectContaining({definitionId:"pdef_csub_temperature_cells_temp_para", rawValue:"<0 100 5000 10>",
+        effectiveValue:expect.objectContaining({kind:"cells"})}),
+      expect.objectContaining({definitionId:"pdef_csub_temperature_strings_temp_para",
+        effectiveValue:expect.objectContaining({kind:"strings", values:["007","5000"]})}),
     ]));
   },120_000);
 

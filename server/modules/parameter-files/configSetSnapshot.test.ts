@@ -97,7 +97,7 @@ describe("loadConfigSetSnapshot", () => {
     expect(snapshot.entryFile).toBe("base.dts");
     expect(snapshot.overlayOrder).toEqual(["charging.dtso", "thermal.dtso"]);
     expect(snapshot.dtsFiles.map((file) => file.name)).toEqual(["base.dts", "thermal.dtso", "charging.dtso"]);
-    expect(snapshot.toolchainFiles.get("charging.dtso")).toEqual({ content: "&charging {};" });
+    expect(snapshot.toolchainFiles.get("charging.dtso")).toEqual({ content: "&charging {};", fileVersionId: "v-charging" });
     expect([...snapshot.toolchainFiles.keys()]).not.toContain("tuning.json");
     expect(snapshot.skipped).toEqual([]);
   });

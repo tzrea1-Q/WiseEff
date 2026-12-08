@@ -4,6 +4,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { AuthContext } from "../auth/types";
 import type { DtsToolchainRunner, DtsToolchainResult } from "../parameter-files/dtsToolchain";
 import { createPostgresDatabase, type Database } from "../../shared/database/client";
+import { createMemoryObjectStore } from "../../testing/objectStore";
+import { runValidationGate } from "../parameter-files/validationGate";
+import { evaluateReleaseReadiness } from "../parameter-files/releaseReadinessService";
 import { installDriverSourceFixture } from "../../testing/parameterCatalog/driverSource";
 import type { InMemoryTestDatabase } from "../../testing/testDatabase";
 import { createEphemeralTestDatabase, createInMemoryTestDatabase, isTestDatabaseAvailable } from "../../testing/testDatabase";
@@ -119,6 +122,7 @@ async function insertPinnedMember(
     versionId: string;
     content: string;
     role: "base" | "overlay";
+    configSetId?: string;
     sortOrder: number;
   }
 ) {
@@ -130,7 +134,7 @@ async function insertPinnedMember(
       config_set_id, config_set_role, config_set_sort_order
     ) values ($1, $2, $3, $4, 'dts', true, $5, $6, $7)
     `,
-    [input.fileId, ORG_ID, PROJECT_ID, input.fileName, CONFIG_SET_ID, input.role, input.sortOrder]
+    [input.fileId, ORG_ID, PROJECT_ID, input.fileName, input.configSetId ?? CONFIG_SET_ID, input.role, input.sortOrder]
   );
   await db.query(
     `
@@ -577,9 +581,9 @@ describe.skipIf(!databaseAvailable)("validateConfigRevision fail-closed", () => 
       [revision.id],
     );
     expect(blocker.rows).toEqual([]);
-    expect(result.diagnostics).toContainEqual(expect.objectContaining({
+    expect(result).toMatchObject({ diagnostics: expect.arrayContaining([expect.objectContaining({
       code: "open-mapping", message: "Blocking identity/cardinality conflicts remain (1); validation fails closed.",
-    }));
+    })]) });
 
     const instances = await db!.query<{ count: string }>(
       `select count(*)::text as count from dts_logical_node_revisions where config_revision_id = $1`,
@@ -601,8 +605,7 @@ describe.skipIf(!databaseAvailable)("validateConfigRevision fail-closed", () => 
       { toolchain: makeToolchain(toolchainResult()) }
     );
 
-    expect(result.status).toBe("passed");
-    expect(result.toolchain).toEqual({ dtc: "1.8.1", fdtoverlay: "1.8.1", dtschema: "2026.6" });
+    expect(result).toMatchObject({ status: "passed", toolchain: { dtc: "1.8.1", fdtoverlay: "1.8.1", dtschema: "2026.6" } });
     expect(result.artifactHashes).toMatchObject({
       effectiveDtbSha256: "b".repeat(64),
       revisionId: revision.id
@@ -813,6 +816,31 @@ it.skipIf(!databaseAvailable)("rechecks a saved revision against each registered
         { subjectId: "csub_saved_strings", compatible: "example,string-table", definition: { propertyKey: "temp_para", itemType: "string" } },
       ],
     });
+    // A second imported set still has file membership only, with no saved topology revision.
+    const legacySet = randomUUID();
+    await db.query("insert into dts_config_set (id, organization_id, project_id, name) values ($1,$2,$3,'legacy-only')",
+      [legacySet, ORG_ID, PROJECT_ID]);
+    await insertPinnedMember(db, { fileId: randomUUID(), versionId: randomUUID(), configSetId: legacySet,
+      fileName: "legacy.dts", role: "base", sortOrder: 0,
+      content: '/dts-v1/; / { example { compatible = "example,string-table"; temp_para = <1>; }; spare { temp_para = <2>; }; };' });
+    const objectStore = createMemoryObjectStore();
+    const sources = await db.query<{ key: string; source: string }>(`select storage_key as key, parsed_index->>'sourceText' as source
+      from project_parameter_file_versions where parsed_index ? 'sourceText'`);
+    for (const { key, source } of sources.rows) objectStore.entries.set(key, Buffer.from(source));
+    const gateDeps = { objectStore, toolchain: makeToolchain(toolchainResult()) };
+    await expect(runValidationGate(db, auth, { configSetId: CONFIG_SET_ID, forRelease: true, mode: "block" }, gateDeps))
+      .rejects.toMatchObject({ details: { failureCode: "schema-failed", diagnostics: [
+        { file: "validate-overlay.dts", line: 3, message: expect.stringContaining("/numbers") },
+        { file: "validate-overlay.dts", line: 4, message: expect.stringContaining("/strings") },
+      ] } });
+    await expect(runValidationGate(db, auth, { configSetId: legacySet, forRelease: true, mode: "block" }, gateDeps))
+      .rejects.toMatchObject({ details: { failureCode: "schema-failed", diagnostics: [
+        { file: "legacy.dts", message: expect.stringContaining("/example") },
+      ] } });
+    const readiness = await evaluateReleaseReadiness(db, auth, { configSetId: CONFIG_SET_ID }, gateDeps);
+    expect(readiness.blockers.filter(issue => issue.code === "hard-validation-error")).toMatchObject([
+      { message: expect.stringContaining("/numbers") }, { message: expect.stringContaining("/strings") },
+    ]);
     const validate = (toolResult: DtsToolchainResult) => validateConfigRevision(db, auth, { projectId: PROJECT_ID, revisionId: revision.id },
       {}, { toolchain: makeToolchain(toolResult) });
     const result = await validate(toolchainResult());

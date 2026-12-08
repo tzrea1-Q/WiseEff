@@ -106,8 +106,6 @@ cd ops/self-hosted
 | `WISEEFF_DTS_TOOLCHAIN_DIR` | `<repo>/.wiseeff-tools/dts-toolchain` | DTS release 校验 | 可选受控工具链目录；API 与 CLI check 优先解析其 `bin`（Windows 为 `Scripts`），再查 PATH。 |
 | `WISEEFF_DTC_PATH` / `WISEEFF_FDTOVERLAY_PATH` / `WISEEFF_DT_VALIDATE_PATH` | 未设置 | DTS release 校验 | 受管部署可指定精确二进制；无效 override 失败关闭，不静默回退。 |
 | `DTS_IDENTITY_FALLBACK_MODE` | `allow`（代码默认） | 文件同步 / 结构化编辑身份解析 | 无 `source_*` 绑定时可回退 `(name, module)`。`allow` 保留回退并累计 `identityFallbackUses`；`warn` 允许回退并写 `parameter-file-identity-fallback` 审计；`deny` 时 sync 回退路径 `409 VALIDATION_FAILED`，结构化编辑仍可 insert 新 PPV+source（新绑定≠ fallback）。 |
-| `DTS_ENABLE_DT_SCHEMA` | 关闭（`0` / 未设置） | `dtc` 之后的可选 dt-schema 绑定校验 | 设为 `1`/`true`/`on` 启用可选 schema 钩子（`enableDtSchema` / 可注入 `schemaRunner`）。 |
-| `DTS_DT_SCHEMA_MODE` | `warn` | schema 工具缺失 / 失败策略 | `warn`：缺工具只记 warning，不硬失败；`block`：在外层校验模式非 `warn` 时把不可用抬升为硬错误。 |
 | `PARAMETER_IDENTITY_MAINTENANCE_TOKEN` | 未设置 | `parameter-identities:migrate --apply` | 语义身份维护窗口与 `--maintenance-token` 对齐的共享密钥。dry-run 不需要。切勿提交真实 token。 |
 | `WISEEFF_SEED_LEGACY_FLAT_IDENTITY` | 未设置（`0`） | 已弃用，仅用于 API 启动兼容 | M1 忽略此旧 seed 开关：`db:seed:m1` / `db:seed:all` 为 canonical-only，没有 legacy flat 选项，也不运行旧语义身份迁移。`1` 仍为 legacy operator 工作流关闭 API 启动期本地 post-cutover；不会种 legacy 数据，也不等于完成 cutover。显式启动控制优先使用 `WISEEFF_LOCAL_POST_CUTOVER`。 |
 | `WISEEFF_LOCAL_POST_CUTOVER` | 未设置（development 下等同开启） | `dev:api` 启动，legacy cohorts | 干净且所有来源 pin 完整的 canonical 安装跳过 legacy finalize，不运行旧语义身份迁移；全新 canonical 种子不需要 cutover。legacy cohorts 可设为 `0`/`false`/`off` 跳过 listen 前本地 post-cutover。production 永不执行。test 仅显式开启（`1`/`true`/`on`）时执行。 |

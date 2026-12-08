@@ -11,10 +11,14 @@ import {
 import { seedCoreGraph } from "../../testing/fixtures";
 import { addConfigSetFile, createConfigSet } from "./configSetService";
 import { createStubDtcValidator } from "./dtcValidator";
+import { createDtsToolchainRunner, probeDtsToolchain } from "./dtsToolchain";
+import { createBaseline, releaseBaseline } from "./baselineService";
+import { evaluateReleaseReadiness } from "./releaseReadinessService";
 import { uploadProjectParameterFile } from "./service";
 import { runValidationGate } from "./validationGate";
 
 const databaseAvailable = await isTestDatabaseAvailable();
+const nativeTools = await probeDtsToolchain(undefined, { includeSchema: false });
 
 const boardSource = "/dts-v1/;\n/ {\n\tboard_id = <0>;\n};\n";
 
@@ -183,6 +187,20 @@ describe.skipIf(!databaseAvailable)("runValidationGate", () => {
     });
   });
 
+  it.skipIf(!nativeTools.dtc.path || !nativeTools.fdtoverlay.path)("releases a baseline with the native tools and no binding linter", async () => {
+    const { configSet } = await seedConfigSetWithBoard();
+    const auth = adminAuth();
+    const deps = { objectStore, toolchain: createDtsToolchainRunner({ probeTools: async () => nativeTools }) };
+    const input = { configSetId: configSet.id };
+    const ready = await evaluateReleaseReadiness(db, auth, input, deps);
+    expect(ready.warnings).toEqual([]);
+    const baseline = await createBaseline(db, auth, { ...input, name: "native", gateToken: ready.gateToken }, {}, deps);
+    const current = await evaluateReleaseReadiness(db, auth, input, deps);
+    const result = await releaseBaseline(db, auth, baseline.id, deps, {}, { gateToken: current.gateToken });
+    expect(result.baseline.status).toBe("released");
+    expect(result.gate).toMatchObject({ ok: true, requiresConfirmation: false, compiler: { dtschema: null } });
+  });
+
   it("returns requiresConfirmation false in off mode", async () => {
     const validator = createStubDtcValidator(() => ({
       ok: true,
@@ -323,7 +341,7 @@ describe.skipIf(!databaseAvailable)("runValidationGate", () => {
         return {
           ok: true,
           mode: "release" as const,
-          compiler: { dtc: "1.8.1", fdtoverlay: "1.8.1", dtschema: "2026.6" },
+          compiler: { dtc: "1.8.1", fdtoverlay: "1.8.1", dtschema: null },
           diagnostics: [],
           artifacts: {}
         };
@@ -332,17 +350,18 @@ describe.skipIf(!databaseAvailable)("runValidationGate", () => {
         return {
           dtc: { path: "/usr/bin/dtc", version: "1.8.1" },
           fdtoverlay: { path: "/usr/bin/fdtoverlay", version: "1.8.1" },
-          dtschema: { path: "/usr/bin/dt-validate", version: "2026.6" }
+          dtschema: { path: null, version: null }
         };
       }
     };
 
-    await runValidationGate(
+    const gate = await runValidationGate(
       db,
       adminAuth(),
       { configSetId: configSet.id, mode: "block", forRelease: true },
       { objectStore, toolchain }
     );
+    expect(gate.requiresConfirmation).toBe(false);
 
     // The functional-role file must be applied as an overlay just like the real
     // config-revision assembly (OVERLAY_ROLES); otherwise its DTS is never dtc-compiled.

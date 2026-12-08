@@ -1,3 +1,4 @@
+/// <reference path="../src/js-yaml.d.ts" />
 /**
  * Real dtc + dt-validate positive/negative fixtures for generated linux-bindings.
  * Skips only when toolchain binaries are missing (reported, not counted as pass).

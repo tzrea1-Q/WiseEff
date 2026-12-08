@@ -58,6 +58,8 @@ export type ConfigSetSnapshotSkipped = {
 };
 
 export type ConfigSetSnapshot = {
+  /** Exact saved manifest used for these member versions, when available. */
+  configRevisionId?: string;
   includeResolutions?: import("../contracts/dtoSchemas/canonicalMemberAddition").ProjectIncludeResolution[];
   platformVersionId?: string;
   platformPackageMounts?: PlatformIncludeMounts;
@@ -81,7 +83,7 @@ export type ConfigSetSnapshot = {
   /** DTS members as validator input. */
   dtsFiles: Array<{ name: string; content: string }>;
   /** DTS members keyed by file name, the shape the DTS toolchain consumes. */
-  toolchainFiles: Map<string, { content: string }>;
+  toolchainFiles: Map<string, { content: string; fileVersionId: string }>;
 };
 
 /**
@@ -171,7 +173,7 @@ export async function loadConfigSetSnapshot(
     ...(exactManifest?.platform_version_id ? { platformVersionId: exactManifest.platform_version_id,
       platformPackageMounts: await loadDtsPlatformMounts(db, exactManifest.organization_id, exactManifest.platform_version_id, exactManifest.id) } : {}),
     ...(exactManifest?.include_resolutions && { includeResolutions: exactManifest.include_resolutions }),
-    ...(exactManifest ? { sourceMembers: exactManifest.members } : {}),
+    ...(exactManifest ? { configRevisionId: exactManifest.id, sourceMembers: exactManifest.members } : {}),
     ...(exactManifest?.preprocessing ? { preprocessing: exactManifest.preprocessing } : {}),
     ...(exactManifest ? { declaredBuildInputs: exactManifest.declared_build_inputs } : {}),
     configSetId,
@@ -182,6 +184,6 @@ export async function loadConfigSetSnapshot(
     overlayOrder,
     formerRootOverlayFiles: exactManifest ? await loadFormerRootOverlayFiles(db, configSetId, exactManifest.members, overlayOrder) : [],
     dtsFiles: dts.map((member) => ({ name: member.fileName, content: member.content })),
-    toolchainFiles: new Map(dts.map((member) => [sourceName(member.fileId,member.fileName), { content: member.content }]))
+    toolchainFiles: new Map(dts.map((member) => [sourceName(member.fileId,member.fileName), { content: member.content, fileVersionId: member.versionId }]))
   };
 }

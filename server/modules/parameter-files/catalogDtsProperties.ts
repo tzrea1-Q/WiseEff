@@ -1,10 +1,13 @@
-import type { Queryable } from "../../shared/database/client";
+import type { Database, Queryable } from "../../shared/database/client";
 import { ApiError } from "../../shared/http/errors";
 import { PropertyKey, type CatalogSnapshot, type DefinitionRevisionSnapshot } from "../catalog-kernel/interface";
 import type { DtsEffectiveConfigSet } from "../dts";
+import { indexSourceLines } from "../dts/offsetToLineColumn";
+import { loadOrganizationCatalogSnapshot } from "../parameter-modules/recognitionSettings";
 import { readSourceRegistrationAgreement } from "../parameter-bindings/binding";
 import {
-  nearestAncestorCompatibles, parseCompatibles, rawTextToPayload, resolveObservedSubject,
+  loadActiveOrganizationSourceRegistrations, loadCatalogForDtsValidation, nearestAncestorCompatibles,
+  parseCompatibles, rawTextToPayload, resolveObservedSubject,
 } from "../parameter-bindings/catalogProjectValueSync";
 import { assertCanonicalValueConstraints } from "../parameter-bindings/values/service";
 import { CatalogSubjectId } from "../parameter-catalog-contract";
@@ -16,7 +19,7 @@ export async function* registeredDtsProperties(
 ) {
   const registrations = new Map<string, { readonly id: string } | null>();
   for (const node of effective.nodesByLocator.values()) {
-    if (node.deleted) continue;
+    if (node.deleted || node.isLabelStub) continue;
     const compatible = node.properties.get("compatible");
     const subject = resolveObservedSubject(snapshot, {
       compatibles: parseCompatibles(compatible && !compatible.deleted ? compatible.rawText : null),
@@ -58,4 +61,38 @@ export function checkDtsPropertyValue(name: string, rawText: string, definition:
     }
     throw error;
   }
+}
+
+
+/** Unregistered projects and catalogs with no active organization subjects need no semantic pass. */
+export async function loadRegisteredDtsCatalog(db: Database, organizationId: string) {
+  if (!(await loadActiveOrganizationSourceRegistrations(db, { organizationId })).length) return null;
+  const catalog = await loadCatalogForDtsValidation(db);
+  return catalog && loadOrganizationCatalogSnapshot(db, organizationId, catalog);
+}
+
+export async function registeredDtsValueDiagnostics(
+  db: Queryable, organizationId: string, catalog: CatalogSnapshot, effective: DtsEffectiveConfigSet,
+  files: ReadonlyMap<string, { content: string }>,
+) {
+  const errors: Array<{ code: string; severity: "error"; message: string; file: string; line?: number }> = [];
+  const indexes = new Map<string, ReturnType<typeof indexSourceLines>>();
+  for await (const { node, name, property, definition } of registeredDtsProperties(db, organizationId, catalog, effective)) {
+    const result = checkDtsPropertyValue(name, property.rawText, definition.selectedRevision);
+    if (result.ok) continue;
+    const source = property.sourceChain.at(-1);
+    const fileName = source?.fileName ?? "<config-set>";
+    const file = files.get(fileName);
+    let line: number | undefined;
+    if (source?.origin && file) {
+      let lines = indexes.get(fileName);
+      if (!lines) {
+        lines = indexSourceLines(file.content);
+        indexes.set(fileName, lines);
+      }
+      line = lines.lineAt(source.origin.start);
+    }
+    errors.push({ severity: "error", code: result.code, message: `${node.nodeLocator} — ${result.message}`, file: fileName, line });
+  }
+  return errors;
 }

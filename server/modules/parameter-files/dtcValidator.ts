@@ -30,21 +30,7 @@ export interface DtcValidatorFile {
 export interface DtcValidateOptions {
   mode?: ValidationMode;
   timeoutMs?: number;
-  /** Optional dt-schema binding validation. Defaults from `DTS_ENABLE_DT_SCHEMA`. */
-  enableDtSchema?: boolean;
 }
-
-export type DtSchemaMode = "warn" | "block";
-
-export type DtSchemaRunnerResult = {
-  available: boolean;
-  diagnostics: DtcDiagnostic[];
-};
-
-export type DtSchemaRunner = (
-  files: DtcValidatorFile[],
-  opts: { cwd: string; timeoutMs: number }
-) => Promise<DtSchemaRunnerResult>;
 
 export interface DtcValidator {
   validate(files: DtcValidatorFile[], opts?: DtcValidateOptions): Promise<DtcValidationResult>;
@@ -60,17 +46,6 @@ export function readDtsValidationMode(env: NodeJS.ProcessEnv = process.env): Val
     return raw;
   }
   return DEFAULT_MODE;
-}
-
-/** Opt-in dt-schema binding checks. Default off; set `DTS_ENABLE_DT_SCHEMA=1|true|on`. */
-export function readDtsEnableDtSchema(env: NodeJS.ProcessEnv = process.env): boolean {
-  const raw = env.DTS_ENABLE_DT_SCHEMA?.trim().toLowerCase();
-  return raw === "1" || raw === "true" || raw === "on" || raw === "yes";
-}
-
-/** Schema failure severity policy. Default `warn`; set `DTS_DT_SCHEMA_MODE=block` to hard-fail. */
-export function readDtsDtSchemaMode(env: NodeJS.ProcessEnv = process.env): DtSchemaMode {
-  return env.DTS_DT_SCHEMA_MODE?.trim().toLowerCase() === "block" ? "block" : "warn";
 }
 
 export function createStubDtcValidator(
@@ -117,13 +92,11 @@ function isOverlayFile(file: DtcValidatorFile): boolean {
   return file.name.endsWith(".dtso") || file.content.includes("/plugin/");
 }
 
-/** User-profile keys macOS Python (`dt-validate`) needs; never secrets or agent sockets. */
 const MINIMAL_ENV_KEYS = ["PATH", "HOME", "USER", "LOGNAME"] as const;
 
 /**
  * Restricted subprocess env. Copies PATH plus present user-profile identity vars
- * so macOS Python lookups do not stall when HOME is stripped (issue #430).
- * Omits unset keys rather than inventing values. Secrets stay out.
+ * supported by the toolchain. Unset keys and secrets stay out.
  */
 function minimalEnv(sourceEnv: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
@@ -196,8 +169,6 @@ export interface CreateSubprocessDtcValidatorDeps {
   spawnFn?: SpawnFn;
   whichDtc?: () => Promise<string | null>;
   tmpDirFactory?: () => string;
-  /** Optional dt-schema runner; when omitted and schema is enabled, reports unavailable. */
-  schemaRunner?: DtSchemaRunner;
 }
 
 /**
@@ -207,23 +178,16 @@ export interface CreateSubprocessDtcValidatorDeps {
  *
  * Security posture is unchanged: isolated tmpdir, minimal env, hard timeout,
  * best-effort cleanup. mode=off never invokes whichDtc/spawn.
- *
- * Optional dt-schema: when `enableDtSchema` / `DTS_ENABLE_DT_SCHEMA` is on,
- * merges diagnostics from `schemaRunner`. Unavailable tools degrade to warning
- * unless `DTS_DT_SCHEMA_MODE=block`.
  */
 export function createSubprocessDtcValidator(deps: CreateSubprocessDtcValidatorDeps = {}): DtcValidator {
   const spawnFn = deps.spawnFn ?? nodeSpawn;
   const whichDtc = deps.whichDtc ?? createDefaultWhichDtc(spawnFn);
   const tmpDirFactory = deps.tmpDirFactory ?? (() => mkdtempSync(join(tmpdir(), "dtc-validate-")));
-  const schemaRunner = deps.schemaRunner;
 
   return {
     async validate(files, opts = {}) {
       const mode = opts.mode ?? readDtsValidationMode(process.env);
       const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-      const enableDtSchema = opts.enableDtSchema ?? readDtsEnableDtSchema(process.env);
-      const schemaMode = readDtsDtSchemaMode(process.env);
 
       if (mode === "off") {
         return {
@@ -292,27 +256,6 @@ export function createSubprocessDtcValidator(deps: CreateSubprocessDtcValidatorD
               severity: "error",
               message: result.stderr.trim() || `dtc exited with code ${result.code}.`
             });
-          }
-        }
-
-        if (enableDtSchema) {
-          if (!schemaRunner) {
-            diagnostics.push({
-              file: SKIPPED_FILE_LABEL,
-              severity: schemaMode === "block" ? "error" : "warning",
-              message: "dt-schema tool is unavailable; binding validation was skipped."
-            });
-          } else {
-            const schemaResult = await schemaRunner([...inputs.files].map(([name,file]) => ({name,content:file.content})), { cwd: tmpDir, timeoutMs });
-            if (!schemaResult.available) {
-              diagnostics.push({
-                file: SKIPPED_FILE_LABEL,
-                severity: schemaMode === "block" ? "error" : "warning",
-                message: "dt-schema tool is unavailable; binding validation was skipped."
-              });
-            } else {
-              diagnostics.push(...schemaResult.diagnostics);
-            }
           }
         }
       } finally {

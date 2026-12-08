@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { spawn as nodeSpawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, normalize, posix, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -109,7 +110,7 @@ type ProcessResult = {
 
 export type CreateDtsToolchainRunnerDeps = {
   spawnFn?: SpawnFn;
-  probeTools?: () => Promise<DtsToolchainProbe>;
+  probeTools?: (includeSchema?: boolean) => Promise<DtsToolchainProbe>;
   tmpDirFactory?: () => string;
   pinnedVersions?: PinnedDtsToolchainVersions;
 };
@@ -714,7 +715,7 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
             stage: "toolchain",
             message:
               `${pinCheck.reason} ` +
-              `Pinned: dtc ${pinned.dtc.version} @ ${pinned.dtc.commit}, dtschema ${pinned.dtschema}.`
+              `Pinned: dtc ${pinned.dtc.version} @ ${pinned.dtc.commit}${lintBindings ? `, dtschema ${pinned.dtschema}` : ""}.`
           }
         ];
         if (mode === "release") {
@@ -924,7 +925,7 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
 
         const effectiveDtb = join(tmpDir, "effective.dtb");
         if (dtboPaths.length === 0) {
-          writeFileSync(effectiveDtb, readFileSync(baseDtb, "latin1"), "latin1");
+          copyFileSync(baseDtb, effectiveDtb);
         } else {
           const overlayApply = await runProcess(
             spawnFn,
@@ -960,18 +961,23 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
           }
         }
 
-        const bytes = Buffer.from(readFileSync(effectiveDtb, "latin1"), "latin1");
+        const bytes = await readFile(effectiveDtb);
         artifacts.effectiveDtbSha256 = createHash("sha256").update(bytes).digest("hex");
         if (dtboPaths.length) {
           // Overlay application can create structural errors absent from either input.
-          // Native warnings were already collected with their original source locations.
-          const merged = await runProcess(spawnFn, probe.dtc.path!, ["-q", "-I", "dtb", "-O", "null", effectiveDtb],
-            { cwd: tmpDir, env: minimalEnv() }, timeoutMs);
+          // Keep compile warnings at their source locations. Check the final binary for fatal errors.
+          const merged = await runProcess(
+            spawnFn, probe.dtc.path!, ["-q", "-I", "dtb", "-O", "null", effectiveDtb],
+            { cwd: tmpDir, env: minimalEnv() }, timeoutMs
+          );
           if (merged.timedOut || merged.spawnError || merged.code !== 0) {
             const code = merged.timedOut ? "timeout" : "compile-failed";
             const detail = merged.stderr.trim().replaceAll(effectiveDtb, "effective.dtb");
-            diagnostics.push({ file: "effective.dtb", severity: "error", stage: "dtc", code,
-              message: merged.timedOut ? "dtc merged-tree validation timed out." : detail || "dtc could not validate the merged device tree." });
+            diagnostics.push({
+              file: "effective.dtb", severity: "error", stage: "dtc", code,
+              message: merged.timedOut ? "dtc merged-tree validation timed out."
+                : detail || "dtc could not validate the merged device tree."
+            });
             const result = failed(mode, code, versions, diagnostics, artifacts);
             return mode === "warn" ? { ...result, ok: true } : result;
           }
