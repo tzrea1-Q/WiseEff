@@ -239,7 +239,9 @@ For boards that build a platform `config.dts` and a separate `/plugin/;` product
 
 Preview and confirmation resolve the driver or owned child node in the merged tree. WiseEff looks up each managed property by subject and property name. Two drivers can use the same name with different types. For example, `temp_para = <1 2>;` can match an integer array on one driver and `temp_para = "low", "high";` a string list on another. If the subject has no definition for a property, WiseEff preserves the declaration and its compiled bytes and skips parameter validation for that property. Existing parameter bindings use their pinned definition revisions.
 
-The association preview groups the parameter errors it can check in one run alongside native toolchain diagnostics. Each parameter error identifies the source, property, value and failed constraint. For example, `weak_source_sleep_enabled;` supplies the boolean value `true`. If the diagnostic expects an integer, check that subject’s definition. The native compiler can report a bus address-width warning for `reg = /bits/ 16 <0x04>;`. The declaration still encodes the two bytes `00 04`. A failure to compile the sources or apply an overlay blocks association.
+The top of the preview shows the number of blocking errors and warnings from this check. Repeated warnings from the same rule and source file appear in a collapsed group. Expand it to inspect every occurrence and its reported location. Individual warnings and all blocking errors are visible immediately. If a successful preview contains only warnings, review the impact, enter a reason and confirm. If it reports blocking errors, correct them at the indicated locations and preview again.
+
+Each parameter error identifies the source, property, value and failed constraint. For example, `weak_source_sleep_enabled;` supplies the boolean value `true`. If the diagnostic expects an integer, check that subject’s definition. The native compiler can report a bus address-width warning for `reg = /bits/ 16 <0x04>;`. The declaration still encodes the two bytes `00 04`. A failure to compile the sources or apply an overlay blocks association.
 
 To review an earlier result, open **Configuration versions → Configuration revision**, select the revision and choose **View revision include sources**. The table uses the file versions frozen with that revision. Older revisions can display whether this record is available.
 
@@ -247,7 +249,7 @@ Choose **Download project sources** for a ZIP of the project files, their roles 
 
 The ZIP upload accepts up to 17 MiB of compressed data. Original source files have a separate 128 MiB combined limit. If a private-source ZIP exceeds the compressed limit, extract it and choose its root directory. Keep `wiseeff-project-sources.json` with the files to restore the overlay role, required paths and suggested platform version. A full v3 export separates originals into `project/`, `platform/` and `shared/<published-version-ID>/` so files that have the same logical path remain distinguishable.
 
-[Project source editor](images/project-private-sources.png) · [Resolved include sources in the platform preview](images/project-include-origins.png)
+[Project source editor](images/project-private-sources.png) · [Platform preview with 21 grouped warnings](images/platform-preview-diagnostics.png) · [Resolved include sources in the platform preview](images/project-include-origins.png)
 
 Projects with a resolved standalone configuration can also adopt a platform. In the source pane, select a project-owned product overlay that declares `/plugin/;`, choose **Associate platform baseline**, review the impact, then choose **Confirm platform association**. The association creates a new revision, and the original revision remains available in history.
 

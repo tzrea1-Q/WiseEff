@@ -10,12 +10,88 @@ import { resolveParameterIdentityMode } from "../../server/modules/parameter-ker
 import { createPostgresDatabase } from "../../server/shared/database/client";
 import { makeTestAuthContext } from "../../server/testing/authContext";
 import { ACCEPTANCE_ORGANIZATION, acceptanceCast } from "./helpers/cast";
+import { installBrowserDiagnostics } from "./helpers/browserDiagnostics";
 import { assertNoPageOverflow, catalogAuthHeaders, catalogJson, dismissXiaozeHint, signInCatalogActor } from "./helpers/catalogBrowser";
 import { apiRoute } from "./helpers/runtime";
 import { test } from "./helpers/catalogFixtureRuntime";
 import { selectControlOption } from "./helpers/selectControl";
 
 test.use({ catalogRuntimeScope: import.meta.url, catalogRuntimeDatabaseUrl: process.env.TEST_DATABASE_URL });
+
+test("keeps a compiler error visible alongside grouped platform warnings and confirms after correcting the overlay", async ({ page, catalogAcceptanceRuntime }, testInfo) => {
+  void catalogAcceptanceRuntime;
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const config = await catalogJson(page.request, "POST", "/api/v1/projects/aurora/config-sets", { data: { name: "板级寄存器预览" } });
+  expect(config.status, JSON.stringify(config.body)).toBe(201);
+  const set = (config.body as { item: { id: string } }).item.id;
+  const diagnostics = installBrowserDiagnostics(page, testInfo, { expectedApiFailures: [
+    { method: "POST", path: `/api/v1/projects/aurora/config-sets/${set}/member-addition/preview`, status: 400, exact: true },
+  ] });
+  const sensors = Array.from({ length: 21 }, (_, i) => `    sensor@${i.toString(16)} { reg = /bits/ 16 <${i}>; };`);
+  const platform = await catalogJson(page.request, "POST", "/api/v2/dts-platform-versions", { data: {
+    name: "Atlas 参考平台", pins: [], configSource: [
+      "/dts-v1/;", '/ { model = "Atlas"; compatible = "example,atlas";',
+      "  board: board { #address-cells = <1>; #size-cells = <0>;", ...sensors, "  };", "};",
+    ].join("\n"),
+  } });
+  expect(platform.status, JSON.stringify(platform.body)).toBe(201);
+  const platformId = (platform.body as { item: { id: string } }).item.id;
+  await signInCatalogActor(page, "org-admin", `/parameter-admin/projects/aurora/configuration?configSet=${set}&tab=source`);
+  await dismissXiaozeHint(page);
+  await page.getByRole("button", { name: "项目源码", exact: true }).click();
+  const draft = page.getByRole("dialog", { name: "项目源码", exact: true });
+  const association = page.getByRole("dialog", { name: "关联平台基线" });
+  const overlay = "/dts-v1/;\n/plugin/;\n&board {\n  phandle = <1 2>;\n};\n";
+  await draft.getByLabel("选择项目源码文件").setInputFiles({ name: "overlay.dts", mimeType: "text/plain", buffer: Buffer.from(overlay) });
+  async function previewDraft() {
+    await draft.getByRole("button", { name: "保存草稿", exact: true }).click();
+    await draft.getByRole("button", { name: "前往平台预览" }).click();
+    await selectControlOption(association.getByRole("combobox", { name: "已发布平台版本" }), platformId);
+    const response = page.waitForResponse(item => item.url().endsWith("/member-addition/preview"));
+    await association.getByRole("button", { name: "预览平台关联" }).click();
+    return response;
+  }
+  expect((await previewDraft()).status()).toBe(400);
+  await expect(association.getByText("阻断错误 1 项", { exact: true })).toBeVisible();
+  const error = association.getByText(/bad length \(8\) phandle property/);
+  await expect(error).toBeInViewport();
+  await expect(association.getByText("overlay.dts:4", { exact: true })).toBeVisible();
+  const summary = association.locator("summary").filter({ hasText: "config.dts" });
+  const warning = association.getByText(/\/board\/sensor@0:reg: property has invalid length/);
+  await expect(summary).toContainText("21 项");
+  await expect(warning).toBeHidden();
+  await page.screenshot({ path: testInfo.outputPath("platform-blocking-error-1440.png") });
+  await summary.focus();
+  await page.keyboard.press("Enter");
+  await expect(warning).toBeVisible();
+  await expect(association.getByText("config.dts:24", { exact: true })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("platform-warning-details-1440.png") });
+  await page.keyboard.press("Space");
+  await expect(warning).toBeHidden();
+
+  await association.getByRole("button", { name: "管理项目源码" }).click();
+  await draft.getByRole("textbox", { name: "源码", exact: true }).fill(overlay.replace("phandle = <1 2>", "sampling = <42>"));
+  expect((await previewDraft()).status()).toBe(200);
+  await expect(association.getByText("阻断错误 0 项", { exact: true })).toBeVisible();
+  await expect(association.getByText("告警 21 项", { exact: true })).toBeVisible();
+  await expect(warning).toBeHidden();
+  const reason = association.getByRole("textbox", { name: "变更原因" });
+  const confirm = association.getByRole("button", { name: "确认建立首条修订" });
+  await expect(confirm).toBeDisabled();
+  await reason.fill("核对板级寄存器位置与平台设置");
+  await reason.press("Tab");
+  await page.keyboard.press("Tab");
+  await expect(confirm).toBeFocused();
+  await expect(confirm).toBeInViewport();
+  await assertNoPageOverflow(page);
+  await page.screenshot({ path: testInfo.outputPath("platform-warnings-confirm-1440.png") });
+  const commit = page.waitForResponse(item => item.url().endsWith("/member-addition/apply"));
+  await page.keyboard.press("Enter");
+  const applied = await commit;
+  expect(applied.status(), await applied.text()).toBe(200);
+  await expect(association).toBeHidden();
+  diagnostics.assertNoBrowserDiagnosticsFailures();
+});
 
 test("stages a project's private source directory, supplements a missing file and freezes the product include origins", async ({page, catalogAcceptanceRuntime}, testInfo) => {
   void catalogAcceptanceRuntime;
