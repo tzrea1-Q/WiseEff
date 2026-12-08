@@ -307,7 +307,8 @@ describe("published catalog project values", () => {
       query: pool.query.bind(pool),
       connect: async () => { throw new Error("cannot load the published projection"); },
     } as unknown as pg.Pool;
-    await expect(loadPublishedCatalog(unavailable)).rejects.toMatchObject({
+    await expect(loadPublishedCatalog(unavailable)).resolves.toBeNull();
+    await expect(loadPublishedCatalog(unavailable, { requireValidRelease: true })).rejects.toMatchObject({
       code: "CONFLICT", details: { reason: "storage-failure" },
     });
   });

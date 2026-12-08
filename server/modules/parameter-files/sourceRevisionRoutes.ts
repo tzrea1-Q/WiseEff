@@ -313,7 +313,7 @@ export function registerSourceRevisionRoutes(router: WiseEffRouter, options: {
       await authorizeReview(db);
       const pool = getRootPostgresPool(db);
       if (!pool || !options.objectStore) throw new ApiError("INTERNAL_ERROR", "Source approval requires root Catalog access and source storage.");
-      const snapshot = await loadPublishedCatalog(pool);
+      const snapshot = await loadPublishedCatalog(pool, { requireValidRelease: true });
       return { snapshot, snapshots: await loadSourceRevisionCatalogSnapshots(db, params.projectId, parameterOrganizationId(auth), snapshot) };
     })() : null;
     const item = await db.transaction(async (tx) => {
