@@ -10,6 +10,7 @@ import { createPostgresDatabase } from "../../shared/database/client";
 import { requestJson } from "../../test/testClient";
 import { makeTestAuthContext } from "../../testing/authContext";
 import { captureConfigurationSourceState } from "../../testing/parameterCatalog/configurationSource";
+import { captureDtsReviewEvidenceStateFixture } from "../../testing/parameterCatalog/dtsObservationSource";
 import { installDriverSourceFixture } from "../../testing/parameterCatalog/driverSource";
 import { createEphemeralTestDatabase } from "../../testing/testDatabase";
 import { loadDtsPlatformMounts } from "../parameter-topology/platformComposition";
@@ -202,6 +203,58 @@ describe("platform baselines and product overlays through the project workbench"
       [second.body.item.configRevisionId,source.id])).rowCount).toBe(1);
     expect((await db.query(`select parameter_catalog.valid_source_revision_absence_pin(id) as valid from parameter_catalog.project_value_source_pins
       where config_revision_id=$1 and file_id=$2 and value_state='deleted'`,[final.body.item.configRevisionId,source.id])).rows).toEqual([{valid:true}]);
+  },120_000);
+
+  it("applies the first platform revision and retains review evidence for every one of 205 eligible nodes", async () => {
+    const project = "platform-evidence-board";
+    await db.query("insert into projects(id,organization_id,name,code,status) values ($1,$2,$1,$1,'initialized')", [project,org]);
+    const set = await createConfigSet(db, home, {projectId:project, name:"Example sensor board"});
+    const prefix = `/api/v1/projects/${project}/config-sets/${set.id}`;
+    const platform = await call<{item:Version}>(registry, "POST", {name:"Example sensor bus", pins:[],
+      configSource:'/dts-v1/; / { sensors: sensors {}; };'});
+    expect(platform.status,platform.bodyText).toBe(201);
+    const draft = await call<{item:ProjectSourceDraft}>(`${prefix}/project-sources`);
+    expect(draft.status,draft.bodyText).toBe(200);
+    const compatibles = Array.from({length:205}, (_, index) => `example,fixture-sensor-${index}`);
+    const nodes = compatibles.map((compatible, index) => `  sensor-${index} { compatible = "${compatible}"; };`);
+    const staged = await call<{item:ProjectSourceDraft}>(`${prefix}/project-sources`, "PUT", {
+      baseDigest:draft.body.item.digest, requiredPrivatePaths:[], members:[{sourceName:"overlay.dts", role:"overlay",
+        content:["/dts-v1/;", "/plugin/;", "&sensors {", ...nodes, "};"].join("\n")}],
+    });
+    expect(staged.status,staged.bodyText).toBe(200);
+    const selection = {fileId:staged.body.item.members[0]!.id, role:"overlay", sortOrder:0,
+      platformBaselineVersionId:platform.body.item.id, projectSourceDraftDigest:staged.body.item.digest};
+    const evidenceState = () => captureDtsReviewEvidenceStateFixture(db, {organizationId:org, projectId:project});
+    const revisions = async () => (await db.query(
+      "select id,revision_number,platform_version_id from public.dts_config_revisions where config_set_id=$1", [set.id])).rows;
+    const before = await evidenceState();
+    expect(before.observations).toEqual([]);
+    const preview = await call<{item:Preview}>(`${prefix}/member-addition/preview`, "POST", selection);
+    expect(preview.status,preview.bodyText).toBe(200);
+    expect(await evidenceState()).toEqual(before);
+    expect(await revisions()).toEqual([]);
+
+    const confirmation = {...selection, proofToken:preview.body.item.proofToken, clientMutationId:randomUUID(), reason:"Review the sensor board"};
+    const apply = () => call<{item:{configRevisionId:string}}>(`${prefix}/member-addition/apply`, "POST", confirmation);
+    const applied = await apply();
+    expect(applied.status,applied.bodyText).toBe(200);
+    const after = await evidenceState();
+    const observations = new Set(after.observations.map(row => row.id));
+    const evidence = after.evidence.filter(row => row.observationId && observations.has(row.observationId));
+    expect(observations.size).toBe(compatibles.length);
+    expect(after.evidence.length - before.evidence.length).toBe(compatibles.length);
+    expect(evidence).toHaveLength(compatibles.length);
+    expect(new Set(evidence.map(row => row.observationId))).toEqual(observations);
+    expect(new Set(evidence.map(row => row.evidence?.payload.compatible))).toEqual(new Set(compatibles));
+    expect(after.items.length - before.items.length).toBe(compatibles.length);
+    const firstRevision = [{id:applied.body.item.configRevisionId, revision_number:1, platform_version_id:platform.body.item.id}];
+    expect(await revisions()).toEqual(firstRevision);
+
+    const replay = await apply();
+    expect(replay.status,replay.bodyText).toBe(200);
+    expect(replay.body).toEqual(applied.body);
+    expect(await revisions()).toEqual(firstRevision);
+    expect(await evidenceState()).toEqual(after);
   },120_000);
 
   it("reports all catalog mismatches and independent compiler errors in a platform preview", async () => {

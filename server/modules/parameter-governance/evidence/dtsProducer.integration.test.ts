@@ -299,6 +299,38 @@ describe("#897 production DTS observation and Review Item association", () => {
       .toMatchObject({kind:"review-required",reviewItemIds:[expect.any(String)]});
   });
 
+  it("rolls back the batch when the last of 201 compatible occurrences disagrees with its source bytes", async () => {
+    const projectId = "project-c1-producer-last-proof";
+    await db.query("insert into projects(id,organization_id,name,code,status) values ($1,$2,$1,'C1B','initialized')", [projectId,ORG]);
+    const set = await createConfigSet(db,auth,{projectId,name:"Late proof failure"});
+    const nodes = Array.from({length:201}, (_, index) => `sensor-${index} { compatible = "example,sensor-${index}"; };`);
+    const input = {projectId,fileName:"sensors.dts",bytes:Buffer.from(`/dts-v1/; / {\n${nodes.join("\n")}\n};`)};
+    const first = await uploadProjectParameterFile(db,storage,auth,input);
+    await addConfigSetFile(db,auth,{configSetId:set.id,fileId:first.file.id,role:"base",sortOrder:0});
+    await uploadProjectParameterFile(db,storage,auth,input);
+    const revisions = (await db.query<{id:string}>("select id from dts_config_revisions where config_set_id=$1", [set.id])).rows;
+    expect(revisions).toHaveLength(1);
+    const revisionId = revisions[0]!.id;
+    const before = await databaseState(projectId);
+    expect(before.observations).toEqual([]);
+    await expect(db.transaction(async tx => {
+      const changed = await tx.query(`update dts_property_occurrences set start_offset=start_offset+1 where id=(
+        select effect.property_occurrence_id from dts_occurrence_effects effect
+        join dts_logical_node_revisions logical on logical.id=effect.logical_node_revision_id
+        where effect.config_revision_id=$1 and effect.property_name='compatible'
+        order by logical.logical_node_id offset 200 limit 1)`, [revisionId]);
+      expect(changed.rowCount).toBe(1);
+      await produceDtsReviewEvidenceInTransaction(tx,db,storage,auth,revisionId);
+    })).rejects.toThrow(/source-proof-invalid|disagrees with source bytes/);
+    expect(await databaseState(projectId)).toEqual(before);
+
+    await db.transaction(tx => produceDtsReviewEvidenceInTransaction(tx,db,storage,auth,revisionId));
+    const recovered = await databaseState(projectId);
+    expect(recovered.observations).toHaveLength(nodes.length);
+    expect(recovered.evidence).toHaveLength(before.evidence.length + nodes.length);
+    expect(recovered.reviewItems).toHaveLength(before.reviewItems.length + nodes.length);
+  },120_000);
+
   it("cleans only a new upload object after a post-producer audit failure", async () => {
     const projectId = "project-c1-producer-late";
     await db.query("insert into projects(id,organization_id,name,code,status) values ($1,$2,$1,'C1L','initialized')",

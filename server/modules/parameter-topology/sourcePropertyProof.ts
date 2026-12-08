@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import type { Queryable } from "../../shared/database/client";
+import { isRootDatabase, type Queryable } from "../../shared/database/client";
 import { ApiError } from "../../shared/http/errors";
 import type { ObjectStore } from "../logs/objectStore";
-import { loadExactSourceRevisionForProof, type ExactSourceRevisionIdentity } from "../parameter-files/sourceVersion";
+import { loadExactSourceRevisionForProof, lockExactSourceRevisionsForProof, type ExactSourceRevisionIdentity } from "../parameter-files/sourceVersion";
 import { parseDts, parseDtsValue, resolveDtsConfigSetAsync, type DtsNodeCst, type DtsValue } from "../dts";
+import { indexSourceLines } from "../dts/offsetToLineColumn";
 import { normalizePersistedManifest } from "./configRevisionManifest";
 import { loadDtsPlatformMounts } from "./platformComposition";
 import type { ConfigRevisionMemberRole } from "./types";
@@ -28,16 +29,12 @@ type Effect = {
 function refuse(message: string): never { throw new ApiError("CONFLICT", message, { reason: "source-proof-invalid" }); }
 const digest = (value: unknown) => `sha256:${createHash("sha256").update(JSON.stringify(value)).digest("hex")}`;
 
-/** The caller already holds source-prefix and Binding/workflow locks in its owned transaction. */
-export async function proveExactDtsProperty(tx: Queryable, objectStore: ObjectStore, input: ExactDtsSourceIdentity,
-  options?: { purpose: "review-evidence" }): Promise<ExactDtsSourceProof> {
+async function readProofRevision(tx: Queryable, objectStore: ObjectStore, input: ExactSourceRevisionIdentity, reviewEvidence: boolean) {
   const source = await loadExactSourceRevisionForProof(tx, objectStore, input);
   if (!["resolved", "validated", "compiled", "pending_approval"].includes(source.revision.status)
-    && !(options?.purpose === "review-evidence" && source.revision.status === "needs_mapping")) {
+    && !(reviewEvidence && source.revision.status === "needs_mapping")) {
     refuse("DTS source revision has not completed resolution.");
   }
-  const selected = source.members.find((member) => member.fileId === input.fileId && member.fileVersionId === input.fileVersionId)!;
-  if (selected.format !== "dts") refuse("A DTS source property is required.");
   const dtsMembers = source.members.filter((member) => member.format === "dts");
   if (!source.revision.entryFile || !Array.isArray(source.revision.includeSearchPaths) || !Array.isArray(source.revision.overlayOrder)
     || !source.revision.includeSearchPaths.every((path) => typeof path === "string")
@@ -47,13 +44,6 @@ export async function proveExactDtsProperty(tx: Queryable, objectStore: ObjectSt
     members: dtsMembers.map((member) => ({ ...member, fileName: member.sourceName, role: member.role as ConfigRevisionMemberRole })),
   });
   if (!normalized.ok) refuse("DTS source manifest is not resolvable.");
-  const logical = (await tx.query<{ id: string; nodeLocator: string }>(
-    `select revision.id,revision.node_locator as "nodeLocator" from dts_logical_node_revisions revision
-     join dts_logical_nodes node on node.id=revision.logical_node_id
-     where revision.config_revision_id=$1 and node.id=$2 and node.organization_id=$3 and node.project_id=$4 and node.config_set_id=$5`,
-    [input.configRevisionId,input.logicalNodeId,input.organizationId,input.projectId,input.configSetId],
-  )).rows;
-  if (logical.length !== 1) refuse("Logical source ownership is missing or ambiguous.");
   const resolved = await resolveDtsConfigSetAsync({
     ...normalized.manifest,
     platformPackageMounts: await loadDtsPlatformMounts(tx, input.organizationId, source.revision.platformVersionId, input.configRevisionId),
@@ -71,6 +61,77 @@ export async function proveExactDtsProperty(tx: Queryable, objectStore: ObjectSt
     !(diagnostic.severity === "warning" && diagnostic.code === "dangling-reference"))) {
     refuse("DTS source has unresolved or ambiguous provenance.");
   }
+  const owners = new Map<string, Map<string, DtsNodeCst | null>>();
+  const activeSources = source.revision.platformVersionId ? new Set(resolved.sourceFiles) : undefined;
+  for (const member of dtsMembers) {
+    if (activeSources && !activeSources.has(member.sourceName)) continue;
+    if (resolved.preprocessing && /\.(h|hpp)$/u.test(member.sourceName)) continue;
+    const spans = new Map<string, DtsNodeCst | null>();
+    const visit = (node: DtsNodeCst) => {
+      const key = `${node.span.start}:${node.span.end}`;
+      spans.set(key, spans.has(key) ? null : node);
+      for (const child of node.children) if (child.kind === "node") visit(child);
+    };
+    try {
+      const document = resolved.preprocessing?.originalDocuments.get(member.sourceName) ?? parseDts(member.content);
+      document.topLevel.forEach(visit);
+    } catch { refuse("DTS source member cannot be parsed exactly."); }
+    owners.set(member.fileVersionId, spans);
+  }
+  const revisionDigest = digest({ revision: source.revision, members: source.members.map(({ bytes: _bytes, content: _content, ...metadata }) => metadata) });
+  const linesByVersion = new Map<string, ReturnType<typeof indexSourceLines>>();
+  function sourceLineAt(member: typeof dtsMembers[number], offset: number) {
+    let lines = linesByVersion.get(member.fileVersionId);
+    if (!lines) {
+      lines = indexSourceLines(member.content);
+      linesByVersion.set(member.fileVersionId, lines);
+    }
+    return lines.lineAt(offset);
+  }
+  return { source, resolved, owners, revisionDigest, sourceLineAt, filesById: new Map(source.members.map(member => [member.fileId, member])),
+    dtsByName: new Map(dtsMembers.map(member => [member.sourceName, member])) };
+}
+
+const verifiedRevision = Symbol("verified DTS review revision");
+type ProofRevision = Awaited<ReturnType<typeof readProofRevision>>;
+export type PreparedDtsReviewProof = {
+  readonly [verifiedRevision]: { tx: Queryable; store: ObjectStore; scope: ExactSourceRevisionIdentity; revision: ProofRevision };
+};
+
+export function readPreparedDtsReviewProof(prepared: PreparedDtsReviewProof, tx: Queryable, store: ObjectStore, input: ExactSourceRevisionIdentity) {
+  const binding = prepared[verifiedRevision];
+  if (!binding || binding.tx !== tx || binding.store !== store || input.organizationId !== binding.scope.organizationId
+    || input.projectId !== binding.scope.projectId || input.configSetId !== binding.scope.configSetId
+    || input.configRevisionId !== binding.scope.configRevisionId
+    || !input.fileVersionId || binding.revision.filesById.get(input.fileId)?.fileVersionId !== input.fileVersionId) {
+    refuse("DTS review proof does not belong to this transaction and source revision member.");
+  }
+  return binding.revision;
+}
+
+/** Prepare once inside the producer transaction, after admission, while all exact source rows are locked. */
+export async function prepareDtsReviewProof(tx: Queryable, store: ObjectStore, input: ExactSourceRevisionIdentity): Promise<PreparedDtsReviewProof> {
+  if (isRootDatabase(tx)) refuse("A locked DTS review proof requires an open transaction.");
+  await lockExactSourceRevisionsForProof(tx, [input]);
+  const revision = await readProofRevision(tx, store, input, true);
+  return { [verifiedRevision]: { tx, store, scope: { ...input }, revision } };
+}
+
+/** The caller already holds source-prefix and Binding/workflow locks in its owned transaction. */
+export async function proveExactDtsProperty(tx: Queryable, objectStore: ObjectStore, input: ExactDtsSourceIdentity,
+  options?: { purpose: "review-evidence"; prepared?: PreparedDtsReviewProof }): Promise<ExactDtsSourceProof> {
+  const { source, resolved, owners, revisionDigest, filesById, dtsByName } = options?.purpose === "review-evidence" && options.prepared
+    ? readPreparedDtsReviewProof(options.prepared, tx, objectStore, input)
+    : await readProofRevision(tx, objectStore, input, options?.purpose === "review-evidence");
+  const selected = filesById.get(input.fileId)!;
+  if (selected.format !== "dts") refuse("A DTS source property is required.");
+  const logical = (await tx.query<{ id: string; nodeLocator: string }>(
+    `select revision.id,revision.node_locator as "nodeLocator" from dts_logical_node_revisions revision
+     join dts_logical_nodes node on node.id=revision.logical_node_id
+     where revision.config_revision_id=$1 and node.id=$2 and node.organization_id=$3 and node.project_id=$4 and node.config_set_id=$5`,
+    [input.configRevisionId,input.logicalNodeId,input.organizationId,input.projectId,input.configSetId],
+  )).rows;
+  if (logical.length !== 1) refuse("Logical source ownership is missing or ambiguous.");
   const node = resolved.effective.nodesByLocator.get(logical[0]!.nodeLocator);
   const property = node?.properties.get(input.propertyName);
   if (!node || node.deleted || !property || property.deleted || !property.sourceChain.length) refuse("DTS property is not a final active source value.");
@@ -90,33 +151,17 @@ export async function proveExactDtsProperty(tx: Queryable, objectStore: ObjectSt
      order by effect.source_order,effect.id`, [input.configRevisionId,logical[0]!.id,input.propertyName],
   )).rows;
   if (effects.length !== property.sourceChain.length) refuse("Stored DTS effect chain does not match the exact source.");
-  const parsed = new Map<string, ReturnType<typeof parseDts>>();
-  const activeSources = source.revision.platformVersionId ? new Set(resolved.sourceFiles) : undefined;
-  for (const member of dtsMembers) {
-    if (activeSources && !activeSources.has(member.sourceName)) continue;
-    if (resolved.preprocessing && /\.(h|hpp)$/u.test(member.sourceName)) continue;
-    try { parsed.set(member.fileVersionId, resolved.preprocessing?.originalDocuments.get(member.sourceName) ?? parseDts(member.content)); }
-    catch { refuse("DTS source member cannot be parsed exactly."); }
-  }
   let targetValue: DtsValue | undefined;
   for (let index = 0; index < effects.length; index += 1) {
     const effect = effects[index]!;
     const originEntry = property.sourceChain[index]!;
     const origin = originEntry.origin;
-    const member = dtsMembers.find((candidate) => candidate.sourceName === originEntry.fileName);
+    const member = dtsByName.get(originEntry.fileName);
     if (!origin || !member || member.fileVersionId !== origin.fileVersionId || effect.kind !== originEntry.effect
       || (index > 0 && effects[index - 1]!.sourceOrder >= effect.sourceOrder)
       || !effect.nodeId || effect.fileVersionId !== member.fileVersionId) refuse("DTS effect has an ambiguous or changed original source.");
-    const matchingNodes: DtsNodeCst[] = [];
-    const visit = (nodes: DtsNodeCst[]) => {
-      for (const candidate of nodes) {
-        if (candidate.span.start === effect.nodeStart && candidate.span.end === effect.nodeEnd) matchingNodes.push(candidate);
-        visit(candidate.children.filter((child): child is DtsNodeCst => child.kind === "node"));
-      }
-    };
-    visit(parsed.get(member!.fileVersionId)!.topLevel);
-    const owner = matchingNodes[0];
-    if (matchingNodes.length !== 1 || !owner || effect.nodeName !== (owner.isOverlayRoot ? "/" : owner.refTarget ?? owner.name)
+    const owner = owners.get(member.fileVersionId)?.get(`${effect.nodeStart}:${effect.nodeEnd}`);
+    if (!owner || effect.nodeName !== (owner.isOverlayRoot ? "/" : owner.refTarget ?? owner.name)
       || (effect.refTarget ?? null) !== (owner.refTarget ?? null) || (effect.unitAddress ?? null) !== (owner.unitAddress ?? null)) refuse("DTS node occurrence disagrees with its exact CST.");
     const target = owner!.children.filter((child) => child.kind !== "node"
       && child.span.start === origin!.start && child.span.end === origin!.end && child.name === input.propertyName);
@@ -154,7 +199,7 @@ export async function proveExactDtsProperty(tx: Queryable, objectStore: ObjectSt
   return {
     value: targetValue!, sourceName: selected.sourceName, nodeLocator: logical[0]!.nodeLocator,
     sourceDigest: `sha256:${selected.checksum.replace(/^sha256:/, "")}`,
-    revisionDigest: digest({ revision: source.revision, members: source.members.map(({ bytes: _bytes, content: _content, ...metadata }) => metadata) }),
+    revisionDigest,
     fileId: input.fileId, fileVersionId: input.fileVersionId, configRevisionId: input.configRevisionId,
     propertyOccurrenceId: input.propertyOccurrenceId, nodeOccurrenceId: input.nodeOccurrenceId,
     logicalNodeId: input.logicalNodeId, propertyName: input.propertyName,

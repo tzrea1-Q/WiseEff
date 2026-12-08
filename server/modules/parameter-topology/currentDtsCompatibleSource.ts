@@ -3,13 +3,12 @@ import { parameterOrganizationId } from "../parameters/operatingScope";
 import type { Database } from "../../shared/database/client";
 import { ApiError } from "../../shared/http/errors";
 import type { AuthContext } from "../auth/types";
-import { offsetToLineColumn } from "../dts";
 import type { ObjectStore } from "../logs/objectStore";
 import { parseCanonicalCompatibleSelector } from "../parameter-catalog-contract";
 import { canonicalSourceConfigSetRole } from "../parameter-files/canonicalSource";
-import { loadExactSourceRevisionForProof, lockExactSourceRevisionsForProof } from "../parameter-files/sourceVersion";
+import { loadExactSourceRevisionForProof } from "../parameter-files/sourceVersion";
 import { requireCanViewProject } from "./service";
-import { proveExactDtsProperty, type ExactDtsSourceProof } from "./sourcePropertyProof";
+import { prepareDtsReviewProof, proveExactDtsProperty, readPreparedDtsReviewProof, type ExactDtsSourceProof, type PreparedDtsReviewProof } from "./sourcePropertyProof";
 
 export type DtsObservationLocator = {
   kind: "dts-property"; fileVersionId: string; nodeOccurrenceId: string;
@@ -50,6 +49,7 @@ const boundedId = (value: unknown) => typeof value === "string" && value.length 
 /** Source-owned read proof. The Catalog owner binds observationId to the supplied provenance first. */
 export async function readCurrentDtsCompatibleSource(
   db: Database, objectStore: ObjectStore, auth: AuthContext, input: CurrentDtsCompatibleSourceInput,
+  getPrepared?: () => Promise<PreparedDtsReviewProof>,
 ): Promise<CurrentDtsCompatibleSourceResult> {
   if (parameterOrganizationId(auth) !== input.organizationId) throw new ApiError("NOT_FOUND", "DTS source observation is not available.");
   requireCanViewProject(auth, input.projectId);
@@ -67,12 +67,14 @@ export async function readCurrentDtsCompatibleSource(
       const identity = { organizationId: input.organizationId, projectId: input.projectId,
         configSetId: input.configSetId, configRevisionId: input.configRevisionId,
         fileId: input.fileId, fileVersionId: locator.fileVersionId };
-      await lockExactSourceRevisionsForProof(tx, [identity]);
-      const source = await loadExactSourceRevisionForProof(tx, objectStore, identity);
-      const observationProof = await proveExactDtsProperty(tx, objectStore, {
+      // The savepoint and the producer's locked transaction share the same PostgreSQL session.
+      const proofTx = getPrepared ? db : tx;
+      const review = getPrepared ? await getPrepared() : await prepareDtsReviewProof(tx, objectStore, identity);
+      const { source, sourceLineAt } = readPreparedDtsReviewProof(review, proofTx, objectStore, identity);
+      const observationProof = await proveExactDtsProperty(proofTx, objectStore, {
         ...identity, logicalNodeId: input.logicalNodeId, nodeOccurrenceId: locator.nodeOccurrenceId,
         propertyOccurrenceId: locator.propertyOccurrenceId, propertyName: locator.propertyName,
-      }, { purpose: "review-evidence" });
+      }, { purpose: "review-evidence", prepared: review });
       const effects = (await tx.query<CompatibleEffect>(
         `select effect.id,effect.source_order as "sourceOrder",effect.effect_kind as kind,
           effect.property_occurrence_id as "propertyOccurrenceId",effect.node_occurrence_id as "nodeOccurrenceId",
@@ -95,11 +97,11 @@ export async function readCurrentDtsCompatibleSource(
       const compatibleMember = source.members.find((member) => member.fileVersionId === final.fileVersionId);
       if (!compatibleMember || compatibleMember.format !== "dts") return unavailable("compatible-source-ambiguous");
       const compatibleProof = locator.propertyName==="compatible" && locator.propertyOccurrenceId===final.propertyOccurrenceId
-        && locator.nodeOccurrenceId===final.nodeOccurrenceId && locator.fileVersionId===final.fileVersionId ? observationProof : await proveExactDtsProperty(tx, objectStore, {
+        && locator.nodeOccurrenceId===final.nodeOccurrenceId && locator.fileVersionId===final.fileVersionId ? observationProof : await proveExactDtsProperty(proofTx, objectStore, {
         ...identity, fileId: compatibleMember.fileId, fileVersionId: final.fileVersionId,
         logicalNodeId: input.logicalNodeId, propertyName: "compatible",
         propertyOccurrenceId: final.propertyOccurrenceId, nodeOccurrenceId: final.nodeOccurrenceId,
-      }, { purpose: "review-evidence" });
+      }, { purpose: "review-evidence", prepared: review });
       const parsed = compatibleProof.value;
       if (parsed.kind !== "strings" || !parsed.values.length
         || parsed.values.some((value) => !parseCanonicalCompatibleSelector(value).ok)) {
@@ -110,8 +112,9 @@ export async function readCurrentDtsCompatibleSource(
          from project_parameter_files where organization_id=$1 and project_id=$2 and config_set_id=$3 order by id`,
         [input.organizationId,input.projectId,input.configSetId],
       )).rows;
+      const currentById = new Map(current.map(file => [file.id, file]));
       if (current.length !== source.members.length || source.members.some((member) => {
-        const file = current.find((candidate) => candidate.id === member.fileId);
+        const file = currentById.get(member.fileId);
         return !file || file.config_set_role !== canonicalSourceConfigSetRole(member.role)
           || file.config_set_sort_order !== member.sortOrder || file.format !== member.format;
       })) return unavailable("source-membership-drift");
@@ -186,7 +189,7 @@ export async function readCurrentDtsCompatibleSource(
         members: source.members.map(({ fileId,fileVersionId,sourceName,format,role,sortOrder,checksum,sizeBytes }) =>
           ({ fileId,fileVersionId,sourceName,format,role,sortOrder,checksum,sizeBytes })),
         compatibles: parsed.values, observationProof, compatibleProof,
-        compatibleLine:offsetToLineColumn(source.members.find(member=>member.fileId===compatibleProof.fileId)!.content,compatibleProof.sourceSpan.start).line,
+        compatibleLine: sourceLineAt(compatibleMember, compatibleProof.sourceSpan.start),
       };
     });
   } catch (error) {
