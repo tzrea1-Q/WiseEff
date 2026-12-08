@@ -702,9 +702,10 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
     const sourceProblems: SharedSwitchConflict[] = [];
     for (const { severity, code, message, fileName, offset } of resolved.diagnostics) {
       const source = switchSource(message, fileName, offset);
-      diagnostics.push({ ...source, severity, code, ...(code === "dangling-reference" && { rawMessage: message }),
+      const blocksPreview = severity === "error" || /dangling|unresolved/.test(code);
+      diagnostics.push({ ...source, severity: blocksPreview ? "error" : severity, code, ...(code === "dangling-reference" && { rawMessage: message }),
         message: platform ? message : rootDiagnosticMessage(code, message, input.setAsRoot || removing ? fileName : undefined).replace(/^配置：/, "") });
-      if (severity === "error" || /dangling|unresolved/.test(code)) {
+      if (blocksPreview) {
         const copy = !platform && (removing || code === "preprocess-include-ambiguous")
           ? rootDiagnosticMessage(code, message).replace(/^配置：/, "") : message;
         sourceProblems.push({ ...source, message: copy });
@@ -859,16 +860,14 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
       const sourceName=source?row.file:"配置";
       const message=platform ? row.message : rootDiagnosticMessage(row.code??"toolchain","",input.setAsRoot&&source?`${sourceName}${row.line?`，第 ${row.line} 行`:""}`:undefined).replace(/^配置：/,"");
       return { ...switchSource(message,sourceName,offset),severity: row.severity, code: row.code ?? "toolchain",message };});
+    const toolchainFailed = !validated.ok || validated.mode !== "release";
+    if (toolchainFailed && !toolchainDiagnostics.some(row => row.severity === "error")) {
+      toolchainDiagnostics.push({ ...switchSource("DTS 工具链未通过发布校验。", entryFile), severity: "error", code: "toolchain" });
+    }
     const firstProblem = propertyProblems[0];
     if (firstProblem) {
       const { code, definitionId, definitionRevisionId, bindingId } = firstProblem;
-      const blockingTools = toolchainDiagnostics.filter(row => row.severity === "error");
-      if ((!validated.ok || validated.mode !== "release") && !blockingTools.length) {
-        const failed = { ...switchSource("DTS 工具链未通过发布校验。", entryFile), severity: "error" as const, code: "toolchain" };
-        toolchainDiagnostics.push(failed);
-        blockingTools.push(failed);
-      }
-      const problems = [...propertyProblems, ...blockingTools];
+      const problems = [...propertyProblems, ...toolchainDiagnostics.filter(row => row.severity === "error")];
       const error = new ApiError(code === "shared-version-identity" || code === "shared-version-conflict" ? "CONFLICT" : "VALIDATION_FAILED",
         `配置预览发现 ${problems.length} 项错误，请核对下列源码和参数定义。`,
         { reason: code, ...(definitionId && {definitionId, definitionRevisionId}), ...(bindingId && {bindingId}),
@@ -876,8 +875,8 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
       refuseSwitch(error, problems);
     }
     diagnostics.push(...toolchainDiagnostics);
-    if (!validated.ok || validated.mode !== "release") refuseSwitch(new ApiError("VALIDATION_FAILED", "DTS 工具链未通过，当前组成未改变。", { diagnostics }),
-      toolchainDiagnostics);
+    if (toolchainFailed) refuseSwitch(new ApiError("VALIDATION_FAILED", "DTS 工具链未通过，当前组成未改变。", { diagnostics }),
+      toolchainDiagnostics.filter(row => row.severity === "error"));
   }
   const restorations = await prepareSourceRestorations(tx, restorationScope, newProperties, anchors, snapshots);
   for (const restored of restorations) {

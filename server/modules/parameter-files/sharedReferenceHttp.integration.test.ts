@@ -119,7 +119,7 @@ describe("fixed shared references through the real API role", () => {
     const version=await post<{item:{id:string}}>(`/api/v2/shared-dtsi/${resourceId}/publications`,{previewId:preview.body.item.id,idempotencyKey:"unresolved-addition-location"});expect(version.status,version.bodyText).toBe(201);
     const result=await post<{error:{details:{diagnostics:Array<{message:string;sourceName?:string;resourceId?:string;versionId?:string;line?:number}>}}}>(`/api/v1/projects/${A}/config-sets/${sets[A]}/member-addition/preview`,{sharedReference:{resourceId,versionId:version.body.item.id},role:"misc",sortOrder:1});
     expect(result.status,result.bodyText).toBe(400);
-    expect(result.body.error.details.diagnostics).toEqual(expect.arrayContaining([expect.objectContaining({sourceName:"external.dtsi",resourceId,versionId:version.body.item.id,line:1,message:"找不到覆盖目标节点（&not_in_project）。",rawMessage:expect.stringContaining("Overlay target")})]));
+    expect(result.body.error.details.diagnostics).toEqual(expect.arrayContaining([expect.objectContaining({severity:"error",code:"dangling-reference",sourceName:"external.dtsi",resourceId,versionId:version.body.item.id,line:1,message:"找不到覆盖目标节点（&not_in_project）。",rawMessage:expect.stringContaining("Overlay target")})]));
     for(const [index,content] of ['&{/missing} { flag = <1>; };','/ { clocks = <&{/missing}>; };'].entries()){
       const pathDraft=await post<{item:{resourceId:string}}>("/api/v2/shared-dtsi",{name:`Missing path ${index}`,sourceName:`missing-${index}.dtsi`,content,changeDescription:"Missing path"});expect(pathDraft.status,pathDraft.bodyText).toBe(201);
       const pathId=pathDraft.body.item.resourceId,pathPreview=await post<{item:{id:string}}>(`/api/v2/shared-dtsi/${pathId}/publication-preview`,{expectedRevision:1});expect(pathPreview.status,pathPreview.bodyText).toBe(201);
@@ -160,12 +160,23 @@ describe("fixed shared references through the real API role", () => {
       {severity:"error",code:"same",message:"Same diagnostic",file:"shared.dtsi",line:1},
       {severity:"error",code:"compile-failed",message:"spawn failed at /Users/private/secret/tool",file:"/Users/private/secret/board.dts",line:1}]})};
     const security={invocation:createUserInvocation(admin),requestId:"root-diagnostic",refusalSink:createTrustedRefusalAuditSink(db)};
-    const failure=await previewCanonicalMemberAddition(api,storage,admin,{projectId:project,configSetId,sharedReference:{resourceId,versionId:version.body.item.id},role:"misc",sortOrder:1},security,{toolchain}).catch(error=>error);
+    const addition = { projectId: project, configSetId, sharedReference: { resourceId, versionId: version.body.item.id }, role: "misc" as const, sortOrder: 1 };
+    const failure=await previewCanonicalMemberAddition(api,storage,admin,addition,security,{toolchain}).catch(error=>error);
     const errors=failure.details.diagnostics as Array<{sourceName:string;fileId?:string;resourceId?:string;line?:number}>;
     expect(errors).toHaveLength(5);expect(errors[0]).toMatchObject({sourceName:"board.dts",fileId:rootFile.file.id,line:1,message:"节点标签重复。"});
     expect(errors[1]).toMatchObject({sourceName:"board.dts"});expect(errors[1]!.fileId).toBeUndefined();expect(errors[1]!.line).toBeUndefined();
     expect(errors[2]).toMatchObject({sourceName:"board.dts",fileId:rootFile.file.id,line:3});expect(errors[3]).toMatchObject({sourceName:"shared.dtsi",resourceId,line:1});
     expect(JSON.stringify(failure.details)).not.toContain("/Users/private/secret");expect(errors[4]).toMatchObject({sourceName:"配置"});expect(errors[4]!.line).toBeUndefined();
+    const warningOnly: DtsToolchainRunner = { ...toolchain, validate: async () => ({
+      ok: false, mode: "release", compiler: { dtc: null, fdtoverlay: null, dtschema: null }, artifacts: {},
+      diagnostics: [{ severity: "warning", file: "shared.dtsi", code: "dtc-reg-format", message: "invalid register length" }],
+    }) };
+    await expect(previewCanonicalMemberAddition(api,storage,admin,addition,security,{toolchain:warningOnly})).rejects.toMatchObject({
+      details: { diagnostics: [
+        { severity: "warning", code: "dtc-reg-format", sourceName: "shared.dtsi" },
+        { severity: "error", code: "toolchain", sourceName: "board.dts" },
+      ] },
+    });
   });
 
   it("reports the original root line when a shared overlay invalidates a later project overlay",async()=>{

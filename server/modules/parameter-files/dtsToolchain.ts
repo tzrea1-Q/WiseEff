@@ -124,8 +124,18 @@ const DEFAULT_TIMEOUT_MS = 30_000;
 const SKIPPED_FILE_LABEL = "<toolchain>";
 
 const DIAGNOSTIC_LINE =
-  /^(.+?):(\d+)(?:\.\d+(?:-\d+)?)?:\s*(fatal error|error|warning)\b[^:]*:\s*(.+)$/i;
-const PREFIXED_DIAGNOSTIC_LINE = /^(fatal error|error|warning):\s*(.+?):(\d+)(?:\.\d+(?:-\d+(?:\.\d+)?)?)?\s+(.+)$/i;
+  /^(?<file>.+?):(?<line>\d+)(?:\.\d+(?:-\d+(?:\.\d+)?)?)?:\s*(?<severity>fatal error|error|warning)\b(?:\s*\((?<check>[a-z0-9_-]+)\))?[^:]*:\s*(?<message>.+)$/i;
+const PREFIXED_DIAGNOSTIC_LINE =
+  /^(?<severity>fatal error|error|warning):\s*(?<file>.+?):(?<line>\d+)(?:\.\d+(?:-\d+(?:\.\d+)?)?)?\s+(?<message>.+)$/i;
+
+// Published codes whose names differ from the native dtc check.
+const DTC_CHECK_ALIASES = new Map([
+  ["duplicate_node_names", "dtc-duplicate-node"],
+  ["duplicate_property_names", "dtc-duplicate-property"],
+  ["unit_address_vs_reg", "dtc-unit-address"],
+  ["phandle_references", "dtc-reference"],
+  ["path_references", "dtc-reference"],
+]);
 
 function repoRootFromModule(): string {
   return resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -443,21 +453,22 @@ function parseDtcStderr(stderr: string,root:string,original:DtsToolchainConfigSe
   for (const rawLine of stderr.split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line) continue;
-    const match = DIAGNOSTIC_LINE.exec(line),prefixed=PREFIXED_DIAGNOSTIC_LINE.exec(line);
-    if (!match&&!prefixed) continue;
-    const [,file,lineNumber,severityRaw,message]=match??["",prefixed![2],prefixed![3],prefixed![1],prefixed![4]];
+    const located = DIAGNOSTIC_LINE.exec(line)?.groups;
+    const fields = located ?? PREFIXED_DIAGNOSTIC_LINE.exec(line)?.groups;
+    if (!fields) continue;
+    const { file, line: lineNumber, severity, check: nativeCheck, message } = fields;
     const candidate=resolve(root,file.trim()),logical=relative(root,candidate).replace(/\\/g,"/");
     const name = stagedSourceNames?.get(logical) ?? logical;
     const source=assertWithinRoot(root,candidate)&&original.files.has(name)?name:SKIPPED_FILE_LABEL;
     const exact=source!==SKIPPED_FILE_LABEL && (originalLines || original.files.get(source)?.content===compiled.files.get(logical)?.content);
-    const check=line.match(/\b(?:fatal error|error|warning)\s*\(([a-z0-9_]+)\):/i)?.[1]?.toLowerCase();
-    const codes:Record<string,string>={duplicate_label:"dtc-duplicate-label",duplicate_node_names:"dtc-duplicate-node",duplicate_property_names:"dtc-duplicate-property",unit_address_vs_reg:"dtc-unit-address",reg_format:"dtc-reg-format",ranges_format:"dtc-ranges-format",phandle_references:"dtc-reference",path_references:"dtc-reference"};
-    const code=check?codes[check]:prefixed&&/^syntax error\b/i.test(message)?"dtc-syntax":undefined;
+    const check = nativeCheck?.toLowerCase();
+    const code = check ? DTC_CHECK_ALIASES.get(check) ?? `dtc-${check.replaceAll("_", "-")}`
+      : !located && /^syntax error\b/i.test(message) ? "dtc-syntax" : undefined;
     diagnostics.push({
       file: source,
       ...(exact?{line:Number(lineNumber)}:{}),
       ...(code?{code}:{}),
-      severity: severityRaw.toLowerCase() === "warning" ? "warning" : "error",
+      severity: severity.toLowerCase() === "warning" ? "warning" : "error",
       message: message.trim(),
       stage: "dtc"
     });
@@ -860,7 +871,10 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
         }
         if (baseCompile.spawnError || baseCompile.code !== 0) {
           diagnostics.push(...parseDtcStderr(baseCompile.stderr,tmpDir,configSet,compileConfigSet,stagedSourceNames,originalLines));
-          if (diagnostics.length === 0) {
+          if (!diagnostics.some(row => row.severity === "error")) {
+            const failureText = diagnostics.length
+              ? baseCompile.stderr.split(/\r?\n/).find(line => /^fatal error:/i.test(line))
+              : baseCompile.stderr.trim();
             diagnostics.push({
               file: configSet.entryFile,
               severity: "error",
@@ -868,7 +882,7 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
               stage: "dtc",
               message:
                 baseCompile.spawnError?.message ??
-                (baseCompile.stderr.trim() || "dtc failed to compile base.")
+                (failureText?.replaceAll(tmpDir + sep, "") || "dtc failed to compile base.")
             });
           }
           const result = failed(mode, "compile-failed", versions, diagnostics, artifacts);

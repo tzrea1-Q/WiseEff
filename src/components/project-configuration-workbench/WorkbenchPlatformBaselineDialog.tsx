@@ -1,6 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { DtsPlatformVersionSummary } from "@wiseeff/dto-schemas";
-import { z } from "zod";
 import type { DtsConfigSetMemberFile } from "@/application/ports/DtsStructuredRepository";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { SelectControl } from "@/components/common/SelectControl";
@@ -15,48 +14,7 @@ import { presentError } from "@/infrastructure/http/presentError";
 import { PinLabel } from "./WorkbenchInitialPinsDialog";
 import type { createProjectSourceDraftClient, ProjectSourceDraft } from "@/infrastructure/http/projectSourceDraftClient";
 import { WorkbenchIncludeResolutions } from "./WorkbenchIncludeResolutions";
-
-const diagnosticSchema = z.object({
-  message: z.string().min(1), rawMessage: z.string().optional(), sourceName: z.string().optional(),
-  line: z.number().int().positive().optional(), column: z.number().int().positive().optional(),
-  node: z.string().optional(), property: z.string().optional(),
-  path: z.union([z.string(), z.array(z.union([z.string(), z.number()]))]).optional(),
-});
-type Diagnostic = z.infer<typeof diagnosticSchema>;
-function Diagnostics({items}: {items: Diagnostic[]}) {
-  return items.length ? <ul aria-label="平台关联检查结果">{items.map((item,index) => {
-    const location = item.sourceName ? [item.sourceName, item.line, item.line && item.column].filter(Boolean).join(":")
-      : Array.isArray(item.path) ? item.path.join(".") : item.path;
-    return <li key={index}>
-      {location && <code>{location}</code>}
-      <p>{item.message}</p>
-      {item.rawMessage && item.rawMessage !== item.message && <details><summary>查看原始诊断</summary><pre>{item.rawMessage}</pre></details>}
-    </li>;
-  })}</ul> : null;
-}
-function collectDiagnostics(cause: unknown): Diagnostic[] {
-  if (!(cause instanceof WiseEffApiError)) return [];
-  const diagnostics: Diagnostic[] = [];
-  const seen = new Set<string>();
-  for (const input of [cause.details.diagnostics,cause.details.switchConflicts,cause.details.issues]) {
-    if (!Array.isArray(input)) continue;
-    const keys = new Set<string>();
-    for (const item of input) {
-      const result = diagnosticSchema.safeParse(item);
-      if (!result.success) continue;
-      const row = result.data;
-      const key = (...messages: string[]) => JSON.stringify([row.sourceName, row.line, row.column, row.node, row.property, row.path, ...messages]);
-      const detailKey = row.rawMessage && row.rawMessage !== row.message ? key(row.message, row.rawMessage) : key(row.message);
-      if (!seen.has(detailKey)) diagnostics.push(row);
-      keys.add(detailKey);
-      keys.add(key(row.message));
-      if (row.rawMessage) keys.add(key(row.rawMessage));
-    }
-    // Several occurrences can share a line. Only suppress copies from another error collection.
-    for (const key of keys) seen.add(key);
-  }
-  return diagnostics;
-}
+import { collectPlatformDiagnostics, WorkbenchPlatformDiagnostics, type PlatformDiagnostic } from "./WorkbenchPlatformDiagnostics";
 
 type Props = {
   projectId: string; configSetId: string; organizationId?: string;
@@ -78,7 +36,7 @@ export function WorkbenchPlatformBaselineDialog({ projectId, configSetId, organi
   const [draft, setDraft] = useState<ProjectSourceDraft | null>(savedDraft ?? null);
   const [sourceFailure, setSourceFailure] = useState(""), [sourceReload, setSourceReload] = useState(0);
   const [suggestionFailure, setSuggestionFailure] = useState("");
-  const [diagnostics, setDiagnostics] = useState<Diagnostic[]>([]);
+  const [diagnostics, setDiagnostics] = useState<PlatformDiagnostic[]>([]);
   const [listFailed, setListFailed] = useState(false);
   const [preview, setPreview] = useState<MemberAdditionPreview | null>(null), [reason, setReason] = useState("");
   const [error, setError] = useState(""), [busy, setBusy] = useState(false);
@@ -126,10 +84,10 @@ export function WorkbenchPlatformBaselineDialog({ projectId, configSetId, organi
     setPreview(null); setError(""); setDiagnostics([]); mutation.current = null;
   }
   function fail(cause: unknown, fallback: string) {
-    const items = collectDiagnostics(cause);
+    const items = collectPlatformDiagnostics(cause);
     const title = presentError(cause, fallback);
     setDiagnostics(items);
-    setError(items.some(item=>item.message===title) ? `本次检查发现 ${items.length} 项问题。` : title);
+    setError(items.some(item => item.message === title) ? "" : title);
   }
   async function check() {
     if (!body || pending.current) return;
@@ -168,7 +126,9 @@ export function WorkbenchPlatformBaselineDialog({ projectId, configSetId, organi
       <h2 id={titleId}>{currentVersionId ? "切换平台基线" : "关联平台基线"}</h2>
       <p id={descriptionId}>所选平台版本提供 config.dts 和固定的 DTSI 资源包。选择项目的产品 overlay 后预览生效配置。</p>
     </header><div className="workbench-source-save-dialog__body">
-      {error && <div role="alert"><p>{error}</p><Diagnostics items={diagnostics}/></div>}
+      {error && <p role="alert">{error}</p>}
+      {diagnostics.length > 0 ? <WorkbenchPlatformDiagnostics items={diagnostics} />
+        : preview && <WorkbenchPlatformDiagnostics items={preview.diagnostics} />}
         {suggestionFailure && <p role="status">{suggestionFailure}</p>}
         {loading ? <p role="status">正在读取平台基线…</p> : <>
           {options.length ? <div><label htmlFor={formId+"-platform"}>已发布平台版本</label><SelectControl id={formId+"-platform"} ariaLabel="已发布平台版本" placeholder="选择平台版本" value={selection?.id ?? ""} disabled={blocked}
@@ -208,7 +168,6 @@ export function WorkbenchPlatformBaselineDialog({ projectId, configSetId, organi
             {preview.sharedSwitch.effective.map(item=><p key={JSON.stringify([item.node,item.property])}>{item.node} · {item.property}：{item.before ?? "无"} → {item.after ?? "无"}</p>)}
             {preview.sharedSwitch.sources.map(item=><p key={item.sourceName}>{item.sourceName} · {item.before===item.after ? "保留原文" : "源码变化"}</p>)}
           </details>}
-          <Diagnostics items={preview.diagnostics}/>
           {preview.includeResolutions && <WorkbenchIncludeResolutions items={preview.includeResolutions} organizationId={organizationId} />}
           {preview.platformBaseline.replacedInitialPins && <details>
             <summary>查看将被替换的项目暂存依赖</summary>

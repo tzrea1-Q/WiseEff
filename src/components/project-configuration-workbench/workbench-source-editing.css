@@ -190,3 +190,25 @@
 .workbench-platform-dialog ol { list-style: decimal; padding-inline-start: var(--space-5); }
 .workbench-platform-dialog ol, .workbench-platform-dialog ul { overflow-wrap: anywhere; }
 .workbench-platform-dialog pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.workbench-platform-diagnostics {
+  min-width: 0;
+  border: var(--stroke-hairline) solid var(--border);
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
+}
+.workbench-platform-diagnostics__counts { display: flex; flex-wrap: wrap; gap: var(--space-4); }
+.workbench-platform-diagnostics__counts [data-blocking="true"] { color: var(--danger); }
+.workbench-platform-diagnostics ul {
+  display: grid;
+  gap: var(--space-2);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: var(--text-sm);
+}
+.workbench-platform-diagnostics > ul {
+  border-top: var(--stroke-hairline) solid var(--border);
+  padding-block-start: var(--space-2);
+}
+.workbench-platform-diagnostics details > ul { margin: var(--space-2) 0 0 var(--space-4); }
+.workbench-platform-diagnostics code { color: var(--text-muted); }

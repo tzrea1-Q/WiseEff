@@ -607,6 +607,57 @@ describe("createDtsToolchainRunner", () => {
       diagnostics: [expect.objectContaining({file: "effective.dtb", stage: "dtc", message: "Malformed merged DTB"})]});
   });
 
+  it("preserves native check identities, source lines, and warnings without a rule", async () => {
+    const stderr = [
+      "board.dts:2.3-3.6: Warning (unique_unit_address): /foo@2: duplicate unit-address",
+      "board.dts:4.9-22: Warning (reg_format): /foo@2:reg: invalid length",
+      "board.dts:5.4: Warning (unit_address_vs_reg): /bar@2: node has no reg",
+      "board.dts:6.2: Warning (device_type_is_string): /foo@2:device_type: property is not a string",
+      "board.dts:7.2: Warning (device_type_is_string): /bar@2:device_type: property is not a string",
+      "board.dts:8: Warning (future_native_check): compiler diagnostic",
+      "board.dts:9: Warning: message mentions Error (reg_format): extra detail",
+    ].join("\n");
+    const runner = createDtsToolchainRunner({
+      probeTools: async () => pinnedProbe(),
+      tmpDirFactory: trackingTmpDirFactory,
+      spawnFn: fakeSpawnScript((command, args) => {
+        expect(command).toBe("dtc");
+        writeFileSync(args[args.indexOf("-o") + 1]!, Buffer.from("dtb"));
+        return { code: 0, stderr };
+      }),
+    });
+    const result = await runner.validate(happyConfigSet({ overlayOrder: [] }));
+    expect(result.ok).toBe(true);
+    expect(result.diagnostics.map(row => [row.file, row.line, row.code])).toEqual([
+      ["board.dts", 2, "dtc-unique-unit-address"],
+      ["board.dts", 4, "dtc-reg-format"],
+      ["board.dts", 5, "dtc-unit-address"],
+      ["board.dts", 6, "dtc-device-type-is-string"],
+      ["board.dts", 7, "dtc-device-type-is-string"],
+      ["board.dts", 8, "dtc-future-native-check"],
+      ["board.dts", 9, undefined],
+    ]);
+    expect(result.diagnostics.at(-1)).toMatchObject({
+      severity: "warning", stage: "dtc", message: "message mentions Error (reg_format): extra detail",
+    });
+  });
+
+  it("reports a blocking base compilation failure alongside located warnings", async () => {
+    const runner = createDtsToolchainRunner({
+      probeTools: async () => pinnedProbe(),
+      tmpDirFactory: trackingTmpDirFactory,
+      spawnFn: fakeSpawnScript(() => ({ code: 2, stderr: [
+        "board.dts:2.1: Warning (reg_format): invalid register length",
+        "FATAL ERROR: Unable to write output blob",
+      ].join("\n") })),
+    });
+    const result = await runner.validate(happyConfigSet({ overlayOrder: [] }));
+    expect(result).toMatchObject({ ok: false, failureCode: "compile-failed", diagnostics: [
+      { severity: "warning", code: "dtc-reg-format", file: "board.dts", line: 2 },
+      { severity: "error", code: "compile-failed", file: "board.dts", message: "FATAL ERROR: Unable to write output blob" },
+    ] });
+  });
+
   it("keeps warning-policy soft under warn mode while release still fails on schema errors", async () => {
     const spawnFn = fakeSpawnScript((command, args) => {
       if (command === "dtc" && args.includes("null")) return {code: 0};
