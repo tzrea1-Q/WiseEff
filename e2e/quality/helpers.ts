@@ -286,6 +286,73 @@ export async function waitForFontsAndNextPaint(page: Page) {
   });
 }
 
+async function settleProjectConfiguration(page: Page, timeout: number) {
+  // Legacy paths redirect with their file, inspector or task intent in the query.
+  await expect(page).toHaveURL(url => url.pathname.replace(/\/$/, "") === "/parameter-admin/projects/aurora/configuration", { timeout });
+  const query = new URL(page.url()).searchParams;
+  const inspector = query.get("inspector");
+  if (inspector === "config-set") {
+    const files = page.getByRole("dialog", { name: "配置组成", exact: true });
+    const contents = files.locator('[aria-busy="false"]');
+    await expect(contents.getByRole("table", { name: "配置文件", exact: true }).getByRole("cell").first()).toBeVisible({ timeout });
+    await expect(files.getByRole("alert")).toHaveCount(0, { timeout });
+    return;
+  }
+
+  const workbench = page.getByRole("region", { name: "项目配置工作台", exact: true });
+  const tabs = workbench.getByRole("tablist", { name: "项目配置内容", exact: true });
+  const tab = query.get("tab");
+  if (tab === "conflicts" || (!tab && (query.get("tasks") === "conflicts" || query.get("dock") === "conflicts"))) {
+    await expect(tabs.getByRole("tab", { name: /^冲突/, selected: true })).toBeVisible({ timeout });
+    await expect(workbench.getByRole("region", { name: "冲突仲裁", exact: true })
+      .or(workbench.getByText("当前没有待处理同步冲突。来源冲突请在候选记录中查看。", { exact: true }))).toBeVisible({ timeout });
+    return;
+  }
+
+  const mode = query.get("sourceMode");
+  if (tab === "source" || tab === "structure" || (!tab && (mode || query.has("file") || ["file", "versions", "candidates"].includes(inspector ?? "")))) {
+    await expect(tabs.getByRole("tab", { name: "源码", exact: true, selected: true })).toBeVisible({ timeout });
+    const canvas = workbench.getByRole("main", { name: /(?:DTS|JSON) 源码$/ });
+    const contentName = /^(?:DTS|JSON) 源码$/;
+    let ready = canvas.getByRole("region", { name: contentName }).or(canvas.getByRole("textbox", { name: contentName }))
+      .filter({ hasText: /\S/ });
+    if (mode === "history" && !query.has("version")) ready = ready.or(canvas.getByText("暂无历史版本", { exact: true }));
+    if (mode === "candidate") {
+      ready = ready.or(canvas.getByRole("region", { name: "来源更新差异", exact: true }));
+      if (!query.has("candidate")) ready = ready.or(canvas.getByText("尚未选择来源更新", { exact: true }));
+    }
+    if (mode === "unified-diff" || mode === "side-by-side") {
+      ready = ready.or(canvas.getByRole("region", { name: "统一差异对比", exact: true }))
+        .or(canvas.getByText("两个版本没有差异", { exact: true }));
+      if (!query.has("version")) ready = ready.or(canvas.getByText("选择要对比的版本", { exact: true }));
+    }
+    await expect(ready).toBeVisible({ timeout });
+    const version = query.get("version");
+    if (mode === "history" && version) await expect(canvas.getByTitle(version, { exact: true })).toContainText("历史版本", { timeout });
+    return;
+  }
+
+  await expect(tabs.getByRole("tab", { name: "生效配置", exact: true, selected: true })).toBeVisible({ timeout });
+  const node = query.get("node");
+  const scope = query.get("treeScope");
+  // Older node links may resolve in either tree after the managed lookup.
+  if (scope || !node) await expect(workbench.getByRole("radio", { name: scope === "full" ? "完整设备树" : "本项目纳管参数", exact: true })).toBeChecked({ timeout });
+  if (node) {
+    const detail = workbench.getByRole("main", { name: "生效配置", exact: true });
+    await expect(detail.getByRole("heading", { name: node, exact: true })).toBeVisible({ timeout });
+    const property = query.get("property");
+    if (property) await expect(detail.getByLabel(`${property} 最终值`, { exact: true })).toBeVisible({ timeout });
+    return;
+  }
+  const empty = scope === "full" ? workbench.getByText("当前配置修订没有生效设备树节点。", { exact: true })
+    : workbench.getByText("此修订没有已纳管的设备树参数", { exact: true });
+  const tree = workbench.getByRole("tree", { name: "生效设备树", exact: true });
+  await expect(tree.getByRole("treeitem", { name: /^节点 / }).first().or(empty)).toBeVisible({ timeout });
+  const selection = scope === "full" ? workbench.getByRole("main", { name: "生效配置", exact: true }).getByRole("heading")
+    : workbench.getByText("选择设备树节点以查看最终值和来源。", { exact: true });
+  await expect(selection.or(empty)).toBeVisible({ timeout });
+}
+
 /**
  * Route-specific readiness waits for the quality routes added by FA-25. These
  * pages stream API data after first paint (dashboard sections, the bridge
@@ -346,7 +413,7 @@ export async function settleQualityRoute(page: Page, routePath: string, options:
     return;
   }
 
-  if (routePath === "/parameter-admin/projects/aurora/review-roles") {
+  if (routePath.split("?")[0] === "/parameter-admin/projects/aurora/review-roles") {
     const form = page.getByRole("form", { name: "项目审核角色设置", exact: true });
     await expect(form).toHaveAttribute("aria-busy", "false", { timeout });
     await expect(form.getByRole("heading", { name: / 项目审核角色配置$/ })).toBeVisible({ timeout });
@@ -356,10 +423,8 @@ export async function settleQualityRoute(page: Page, routePath: string, options:
     return;
   }
 
-  if (routePath === "/parameter-admin/projects/aurora" || routePath.startsWith("/parameter-admin/projects/aurora/")) {
-    // The deep link resolves the seeded config set + file, then renders the
-    // source canvas with the seeded aurora DTS baseline.
-    await expect(page.getByText("aurora-board.dts").first()).toBeVisible({ timeout });
+  if (/^\/parameter-admin\/projects\/aurora(?:\/(?:configuration|files|config-sets|structure|conflicts))?\/?$/.test(routePath.split("?")[0])) {
+    await settleProjectConfiguration(page, timeout);
     return;
   }
 

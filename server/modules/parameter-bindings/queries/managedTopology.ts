@@ -23,12 +23,14 @@ export async function readManagedTopologyProperties(db: Queryable, input: {
   organizationId: string; projectId: string; configSetId: string; revisionId: string;
   current: boolean; logicalNodeId?: string; proveAncestor?: boolean;
 }): Promise<ManagedTopologyProperty[]> {
+  // Resolve governance once per request, then verify each distinct binding's
+  // nominated pin. Inlining these sets can repeat the same governance joins for every pin.
   const result = await db.query<ManagedTopologyProperty>(`
     with scope as (
       select $5::boolean and not exists (
         select 1 from parameter_catalog.dts_managed_scope_closures closure where closure.config_revision_id=$4 and closure.superseded
       ) as live
-    ), selected_pins as (
+    ), selected_pins as materialized (
       select pin.id
         from parameter_catalog.current_project_parameter_bindings binding
         join parameter_catalog.project_value_source_pins pin on pin.project_value_id=binding.current_value_id
@@ -45,7 +47,7 @@ export async function readManagedTopologyProperties(db: Queryable, input: {
       union all
       select receipt.source_pin_id from parameter_catalog.dts_managed_scope_carried_pins receipt
        where not (select live from scope) and receipt.config_revision_id=$4
-    ), candidates as (
+    ), candidates as materialized (
       select distinct on (binding.id) binding.id, occurrence.logical_node_id, pin.id as pin_id, pin.project_value_id, pin.config_revision_id,
              pin.locator->>'propertyName' as property_name, pin.value_state
         from selected_pins selected

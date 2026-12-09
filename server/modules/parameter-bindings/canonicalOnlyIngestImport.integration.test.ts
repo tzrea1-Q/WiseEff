@@ -110,10 +110,34 @@ describe("#1089 canonical-only assembled upload and import", () => {
       where binding.project_id=$1 and pin.project_value_id=binding.current_value_id`, [projectId])).rows).toEqual([
       expect.objectContaining({ config_revision_id: latest.id, definition_id: "pdef_acme_power_iin_max" }),
     ]);
-    expect((await db.query("select count(*)::int as count from parameter_catalog.parameter_observations where project_id=$1 and config_revision_id=$2 and source_occurrence_id is not null", [projectId, latest.id])).rows[0]!.count).toBeGreaterThan(0);
-    expect((await db.query(`select count(*)::int as count from parameter_catalog.parameter_review_evidence evidence
+    const observations = async () => (await db.query(`
+      select node.node_locator, property.ast_json->'values' as compatibles
+      from parameter_catalog.parameter_observations observation
+      join public.dts_logical_node_revisions node on node.logical_node_id=observation.logical_node_id
+        and node.config_revision_id=observation.config_revision_id
+      join public.dts_property_occurrences property on property.id=observation.source_locator->>'propertyOccurrenceId'
+        and property.config_revision_id=node.config_revision_id and property.property_name='compatible'
+      where observation.project_id=$1 and observation.config_revision_id=$2 and observation.source_occurrence_id is not null
+      order by node.node_locator`, [projectId, latest.id])).rows;
+    const reviews = async () => (await db.query(`
+      select evidence.reason,evidence.evidence->'payload'->>'compatible' as compatible, node.node_locator
+      from parameter_catalog.parameter_review_evidence evidence
       join parameter_catalog.parameter_observations observation on observation.id=evidence.observation_id
-      where observation.project_id=$1 and observation.config_revision_id=$2`, [projectId, latest.id])).rows[0]!.count).toBeGreaterThan(0);
+      join public.dts_logical_node_revisions node on node.logical_node_id=observation.logical_node_id
+        and node.config_revision_id=observation.config_revision_id
+      where observation.project_id=$1 and observation.config_revision_id=$2`, [projectId, latest.id])).rows;
+    const known = {node_locator:"/device@0", compatibles:["acme,power"]};
+    expect(await observations()).toEqual([known]);
+    expect(await reviews()).toEqual([]);
+
+    const scan = await post<{item:{revisionId:string; candidateCount:number; newEvidenceCount:number}}>(
+      `/api/v2/projects/${projectId}/config-sets/${configSetId}/revisions/${latest.id}/driver-discovery`, {});
+    expect(scan.status,scan.bodyText).toBe(200);
+    expect(scan.body.item).toMatchObject({revisionId:latest.id, candidateCount:1, newEvidenceCount:1});
+    expect(await observations()).toEqual([known,{node_locator:"/sc8562@6e", compatibles:["sc,sc8562"]}]);
+    expect(await reviews()).toEqual([{reason:"unknown",compatible:"sc,sc8562",node_locator:"/sc8562@6e"}]);
+    expect(await snapshot()).toEqual(before);
+    if (fenced) expect((await db.query("select is_called from upload_legacy_attempts")).rows).toEqual([{ is_called: false }]);
   });
 
   async function preview(id?: string) {

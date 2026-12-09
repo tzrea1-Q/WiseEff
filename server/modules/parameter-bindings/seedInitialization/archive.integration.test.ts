@@ -788,6 +788,9 @@ describe("legacy parameter plane archive", () => {
     expect(references.rows).toEqual([
       { child: "parameter_catalog.definition_replacement_projects", parent: "parameter_catalog.project_parameter_bindings", delete_action: "RESTRICT", constraint_count: "3" },
       { child: "parameter_catalog.definition_replacement_projects", parent: "parameter_catalog.project_parameter_values", delete_action: "RESTRICT", constraint_count: "2" },
+      { child: "parameter_catalog.dts_managed_scope_carried_pins", parent: "parameter_catalog.project_value_source_pins", delete_action: "CASCADE", constraint_count: "1" },
+      { child: "parameter_catalog.dts_managed_scope_closures", parent: "public.dts_config_revisions", delete_action: "CASCADE", constraint_count: "1" },
+      { child: "parameter_catalog.dts_occurrence_sources", parent: "public.project_parameter_file_versions", delete_action: "CASCADE", constraint_count: "1" },
       { child: "parameter_catalog.json_instance_corrections", parent: "parameter_catalog.project_parameter_source_occurrences", delete_action: "CASCADE", constraint_count: "2" },
       { child: "parameter_catalog.parameter_observation_matches", parent: "parameter_catalog.project_parameter_bindings", delete_action: "RESTRICT", constraint_count: "2" },
       { child: "parameter_catalog.parameter_observations", parent: "parameter_catalog.project_parameter_source_occurrences", delete_action: "RESTRICT", constraint_count: "1" },
@@ -861,6 +864,8 @@ describe("legacy parameter plane archive", () => {
       { relation: "public.dts_config_revision_members", trigger_name: "project_shared_manifest_immutable", function_name: "public.guard_project_shared_dtsi_identity" },
       { relation: "public.dts_config_revision_members", trigger_name: "project_shared_manifest_provenance", function_name: "public.freeze_project_shared_dtsi_member" },
       { relation: "public.dts_config_revision_members", trigger_name: "project_shared_manifest_retained", function_name: "public.guard_project_shared_dtsi_identity" },
+      { relation: "public.dts_config_revisions", trigger_name: "capture_ready_dts_revision_scope", function_name: "parameter_catalog.capture_ready_dts_revision_scope" },
+      { relation: "public.dts_config_revisions", trigger_name: "close_managed_dts_revision_scope", function_name: "parameter_catalog.close_managed_dts_revision_scope" },
       { relation: "public.dts_config_revisions", trigger_name: "dts_config_revisions_execution_identity_default_user", function_name: "public.parameter_execution_identity_default_user" },
       { relation: "public.dts_config_revisions", trigger_name: "dts_config_revisions_pinned_provenance_immutable", function_name: "parameter_catalog.protect_pinned_source_provenance" },
       { relation: "public.dts_config_revisions", trigger_name: "immutable_revision_include_resolutions", function_name: "public.guard_shared_dtsi_revision" },

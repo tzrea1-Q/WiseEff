@@ -49,6 +49,8 @@ Compare node counts, property counts and serialized response bytes for complete 
 
 Sizes are uncompressed HTTP JSON bodies for the same revision. Two successive publications of the Aurora seed each kept 59 source nodes, 220 property occurrences and 220 effects. They shared 10,330 bytes of original source and one semantic index. The old representation repeated 24,478 bytes of node source substrings per revision. New revisions reconstruct those strings from indexed ranges. Actual database footprint also includes the index, revision records, TOAST compression and historical data.
 
+Two versions of the managed reads were compared on the same PostgreSQL database using the standard Atlas seed with 120 parameter bindings. The initial implementation repeatedly scanned the revision when proving each source. The summary took 23.94–26.20 seconds and the revision-scoped parameter list took 23.82–25.79 seconds. Migration 0394 looks up the exact source pin by its primary key before checking its file version, node and winning property. The same requests took 54–95 ms and 196–242 ms respectively. The two implementations returned identical pins, values, nodes and winning effects for all 120 bindings in both Atlas and Aurora.
+
 A controlled storage comparison counted the node heap and TOAST, the new foreign-key index and the full one-time cost of the reusable file indexes. At 2 revisions the old layout used 128 KiB and the new layout 288 KiB. The figures were 488 and 480 KiB at 10 revisions, and 1,328 and 960 KiB at 30 revisions. This comparison covers the changed storage subset. For a new project with a single publication, reduced reads and review work are the immediate gains.
 
 ## Upgrade and verification

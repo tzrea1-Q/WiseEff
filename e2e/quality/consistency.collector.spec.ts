@@ -245,6 +245,90 @@ test("settles project review roles on its loaded governance content, not a DTS f
   await expect(page.getByText("aurora-board.dts")).toHaveCount(0);
 });
 
+for (const empty of [false, true]) {
+  test(`settles the configuration workbench after the managed topology arrives (${empty ? "empty" : "populated"})`, async ({ page }) => {
+    const path = "/parameter-admin/projects/aurora/configuration";
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const scopes: (string | null)[] = [];
+    const sourceRequests: string[] = [];
+    page.on("request", request => {
+      const url = new URL(request.url());
+      if (url.pathname.endsWith("/topology")) scopes.push(url.searchParams.get("scope"));
+      if (/\/parameter-files\/[^/]+\/versions\/[^/]+\/(content|structure)$/.test(url.pathname)) sourceRequests.push(url.pathname);
+    });
+    await page.route(url => url.pathname.endsWith("/topology") && url.searchParams.get("scope") === "managed", async route => {
+      const upstream = await route.fetch();
+      expect(upstream.status()).toBe(200);
+      const body = await upstream.json();
+      expect(body.item.scope).toBe("managed");
+      expect(body.item.nodes.length).toBeGreaterThan(0);
+      await held;
+      await route.fulfill(empty ? { response: upstream, json: { ...body, item: { ...body.item, nodes: [] } } } : { response: upstream });
+    });
+    await page.goto(path);
+    const workbench = page.getByRole("region", { name: "项目配置工作台", exact: true });
+    let settled = false;
+    const settling = settleQualityRoute(page, path, { readOnly: true }).then(() => { settled = true; });
+    try {
+      await expect.poll(() => scopes.length).toBeGreaterThan(0);
+      await expect(workbench.getByRole("radio", { name: "本项目纳管参数", exact: true })).toBeChecked();
+      await expect(workbench.getByRole("status", { name: "正在加载生效配置…", exact: true })).toBeVisible();
+      expect(settled).toBe(false);
+    } finally {
+      release();
+      await settling;
+    }
+    if (empty) {
+      await expect(workbench.getByRole("button", { name: "查看完整设备树", exact: true })).toBeVisible();
+      await expect(workbench.getByRole("tree", { name: "生效设备树", exact: true })).toHaveCount(0);
+    } else {
+      await expect(workbench.getByRole("treeitem", { name: /^节点 .*battery_cccv/ }).first()).toBeVisible();
+    }
+    expect(new Set(scopes)).toEqual(new Set(["managed"]));
+    expect(sourceRequests).toEqual([]);
+    if (!empty) {
+      const deepLink = `${path}?tab=effective&treeScope=full&node=%2Famba`;
+      await page.goto(deepLink);
+      await settleQualityRoute(page, deepLink, { readOnly: true });
+      const detail = workbench.getByRole("main", { name: "生效配置", exact: true });
+      await expect(detail.getByRole("heading", { name: "/amba", exact: true })).toBeVisible();
+      const source = detail.getByRole("link", { name: /^aurora-board\.dts:\d+$/ }).first();
+      await expect(source).toBeVisible();
+      expect(scopes.at(-1)).toBe("full");
+      await source.click();
+      await expect(page).toHaveURL(url => url.searchParams.get("sourceMode") === "history" && Boolean(url.searchParams.get("version")));
+      await settleQualityRoute(page, path, { readOnly: true });
+      await expect(workbench.getByRole("main", { name: /DTS 源码$/ }).getByRole("heading", { name: "aurora-board.dts", exact: true })).toBeVisible();
+    }
+  });
+}
+
+test("settles the legacy structure link only after the source body is readable", async ({ page }) => {
+  const path = "/parameter-admin/projects/aurora/structure";
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route(url => /\/parameter-files\/[^/]+\/versions\/[^/]+\/content$/.test(url.pathname), async route => {
+    const upstream = await route.fetch();
+    expect(upstream.status()).toBe(200);
+    await held;
+    await route.fulfill({ response: upstream });
+  });
+  await page.goto(path);
+  const canvas = page.getByRole("main", { name: /DTS 源码$/ });
+  let settled = false;
+  const settling = settleQualityRoute(page, path, { readOnly: true }).then(() => { settled = true; });
+  try {
+    await expect(canvas.getByRole("heading", { name: "aurora-board.dts", exact: true })).toBeVisible();
+    await expect(canvas.getByText("正在加载活跃源码…", { exact: true })).toBeVisible();
+    expect(settled).toBe(false);
+  } finally {
+    release();
+    await settling;
+  }
+  await expect(canvas.getByLabel("DTS 源码", { exact: true })).toContainText("/dts-v1/;");
+});
+
 for (const [path, queue, width] of [["/parameter-changes?scope=review", "审阅队列", 1280], ["/parameter-changes?scope=mine", "我的提交", 1280], ["/parameter-changes?scope=review", "审阅队列", 1440]] as const) {
   test(`settles ${path} after its actual review API response, including an empty queue at ${width}`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: width === 1280 ? 800 : 900 });

@@ -447,6 +447,7 @@ describe("published catalog project values", () => {
     expect(listed[0]?.propertyKey).toBe("iin_max");
     expect(listed[0]?.rawValue).toBe("<1000>");
     expect(listed[0]?.parameterSpecId).toBe("pdef_acme_power_iin_max");
+    expect(listed[0]?.sourceNodePath).toBe("/charger");
     const singleReader = createPostgresDatabase(database.url);
     const singleReaderPool = getRootPostgresPool(singleReader)!;
     singleReaderPool.options.max = 1;
@@ -725,31 +726,33 @@ describe("published catalog project values", () => {
     },auth);
     await expect(syncPublishedCatalogProjectValues(pool, { organizationId: ORG,projectId: PROJECT,configSetId: CONFIG_SET,configRevisionId: newer.id }))
       .rejects.toThrow("reviewed source change");
-    const concurrentReads = [undefined, 10].flatMap((limit) =>
-      (["read committed", "repeatable read"] as const).map((isolation) => ({
-        isolation,
-        read: pausedBindingRead(database.url, auth, { projectId: PROJECT, revisionId: baseRevisionId, limit }, isolation),
-      })),
+    const concurrentReads = [undefined, baseRevisionId].flatMap((revisionId) =>
+      [undefined, 10].flatMap((limit) =>
+        (["read committed", "repeatable read"] as const).map((isolation) => ({
+          revisionId, isolation,
+          read: pausedBindingRead(database.url, auth, { projectId: PROJECT, revisionId, limit }, isolation),
+        }))),
     );
     try {
       await Promise.all(concurrentReads.map(({ read }) => read.ready));
       for (const { read, isolation } of concurrentReads) {
         expect(read.transaction()).toMatchObject({ isolation, read_only: "on" });
       }
-      expect(new Set(concurrentReads.map(({ read }) => read.transaction()?.backend_pid)).size).toBe(4);
+      expect(new Set(concurrentReads.map(({ read }) => read.transaction()?.backend_pid)).size).toBe(concurrentReads.length);
       const applied = await root.transaction((tx) => commitCanonicalSourceRevision(tx,objectStore,reviewer,snapshot, {
         projectId: PROJECT,requestId,invocation: createUserInvocation(reviewer),traceId: "t11-dts-apply",refusalSink,
       }));
       expect(applied.status).toBe("approved");
       for (const { read } of concurrentReads) read.resume();
-      for (const { read, isolation } of concurrentReads) {
+      for (const { read, isolation, revisionId } of concurrentReads) {
         const result = await read.outcome;
-        if (isolation === "read committed") {
+        if (isolation === "read committed" && revisionId === undefined) {
           expect(result).toMatchObject({ ok: false, error: { code: "CONFLICT", message: "Canonical read requires an exact owned source pin." } });
         } else {
           expect(result.ok).toBe(true);
           if (result.ok) expect(result.value).toEqual([expect.objectContaining({
             id: binding.id, currentValueId: binding.currentValueId, rawValue: "<1000>",
+            sourceFileId: binding.sourceFileId, sourceNodePath: binding.sourceNodePath,
           })]);
         }
       }

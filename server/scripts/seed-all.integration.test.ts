@@ -4,7 +4,9 @@ import path from "node:path";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { runAllSeedScripts } from "../../scripts/seed-all";
 import { createWiseEffServer } from "../app";
-import { createPostgresDatabase, getRootPostgresPool, type RootDatabase } from "../shared/database/client";
+import { createPostgresDatabase, getRootPostgresPool, type Queryable, type RootDatabase } from "../shared/database/client";
+import { readManagedTopologyProperties } from "../modules/parameter-bindings/queries/managedTopology";
+import { getManagedTopologyRevision } from "../modules/parameter-topology/repository";
 import { requestJson } from "../test/testClient";
 import { createEphemeralTestDatabase, type EphemeralTestDatabase } from "../testing/testDatabase";
 import { maybeEnsureLocalPostCutoverOnApiBoot } from "../modules/parameter-topology/localPostCutover";
@@ -38,6 +40,35 @@ afterAll(async () => {
   await database?.drop();
   rmSync(storage, { recursive: true, force: true });
 });
+
+it("proves seeded managed properties with bounded database work for each project", async () => {
+  await db.transaction(async tx => {
+    await tx.query("set local jit=off");
+    for (const projectId of ["atlas", "aurora"]) {
+      const scope = { organizationId: "org-chargelab", projectId, configSetId: `dcs-default-${projectId}` };
+      const revision = await getManagedTopologyRevision(tx, { ...scope, revisionId: null });
+      expect(revision).not.toBeNull();
+      const measured: Queryable = {
+        async query<Row>(sql: string, values?: unknown[]) {
+          const plan = await tx.query<{ "QUERY PLAN": Array<{ Plan: {
+            "Actual Rows": number; "Shared Hit Blocks": number; "Shared Read Blocks": number;
+          } }> }>(`explain (analyze,buffers,timing off,format json) ${sql}`, values);
+          const root = plan.rows[0]!["QUERY PLAN"][0]!.Plan;
+          expect(root["Actual Rows"]).toBeGreaterThan(100);
+          // Counting page accesses exercises the database work even with warm caches.
+          // Joining whole revisions for each pin previously took over 200,000 pages/pin.
+          expect(root["Shared Hit Blocks"] + root["Shared Read Blocks"])
+            .toBeLessThan(1_000 * root["Actual Rows"]);
+          return tx.query<Row>(sql, values);
+        },
+      };
+      const properties = await readManagedTopologyProperties(measured, {
+        ...scope, revisionId: revision!.id, current: revision!.current,
+      });
+      expect(new Set(properties.map(item => item.pinId)).size).toBe(properties.length);
+    }
+  });
+}, 120_000);
 
 it("seeds twice through canonical owners without legacy rows and serves seeded history", async () => {
   const counts = async () => (await db.query<Record<string, number>>(`select

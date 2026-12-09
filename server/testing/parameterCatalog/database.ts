@@ -301,7 +301,9 @@ export const S2_SCH_0391_FINGERPRINT = "2761b036520b30cdd3f472b213065905dcf7e1c3
 export const S2_SCH_0392_FINGERPRINT = "256e722d2623673346cd1ccb931a37eaa4e7cd607763c4914dc23f760ff2193b";
 /** 0393 proves carried pins against their winners and records their historical scope. */
 export const S2_SCH_0393_FINGERPRINT = "fe6173001718f463f606620afcfc07d8239dc8aa241eecd9db239af69dd3ef95";
-export const S2_SCH_LIVE_FINGERPRINT = S2_SCH_0393_FINGERPRINT;
+/** 0394 starts each managed DTS source proof at its immutable value pin. */
+export const S2_SCH_0394_FINGERPRINT = "5d568517fa81aba442e048d394ebc4b670e25de6abf4da2e37b5162b93de86fc";
+export const S2_SCH_LIVE_FINGERPRINT = S2_SCH_0394_FINGERPRINT;
 
 const CATALOG_DATABASE_PREFIX = "wiseeff_pcat_";
 const FAKE_ENGINE_PATTERN = /pglite|postgres-js|pg-mem|sqlite|:memory:|memory:\/\//i;

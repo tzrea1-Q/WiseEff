@@ -1266,8 +1266,9 @@ async function listCatalogBindingRowsInSnapshot(
     ? await createCatalogKernel(pool).loadCurrentCatalog(pinOf(pointer.current.id, pointer.current.digest))
     : null;
   const currentCatalog = current?.ok ? current.value : null;
-  // The selected IDs already passed the current-binding view in this
-  // transaction. Rejoining that view would re-run its visibility predicates.
+  // Each selected value already passed admission in this transaction. Live reads
+  // must still agree with the binding's current pointers. A historical read
+  // follows the selected immutable pin even after a later value is approved.
   const locator = await pool.query<{
       binding_id: string;
       node_locator: string | null;
@@ -1312,6 +1313,8 @@ async function listCatalogBindingRowsInSnapshot(
       join unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[])
         selected(binding_id, current_value_id, effective_revision_id, catalog_release_id, config_revision_id)
         on b.id = selected.binding_id
+       and ($9::text is not null or (b.current_value_id = selected.current_value_id
+            and b.effective_revision_id = selected.effective_revision_id and b.catalog_release_id = selected.catalog_release_id))
       left join parameter_catalog.project_value_source_pins source_pin
         on source_pin.project_value_id = selected.current_value_id
        and source_pin.binding_id = b.id
@@ -1330,7 +1333,7 @@ async function listCatalogBindingRowsInSnapshot(
         on source_property.id = source_pin.property_occurrence_id
        and source_property.file_version_id = source_pin.file_version_id
       left join public.dts_node_occurrences source_node
-        on $9::text is not null and source_node.id=source_property.node_occurrence_id
+        on source_node.id=source_property.node_occurrence_id and source_node.file_version_id=source_pin.file_version_id
        and source_node.config_revision_id=source_pin.config_revision_id
       left join dts_logical_node_revisions lnr
         on lnr.logical_node_id = b.logical_node_id
@@ -1339,14 +1342,16 @@ async function listCatalogBindingRowsInSnapshot(
       where b.organization_id = $6 and b.project_id = $7
       ), structured as materialized (
         select node.file_version_id, property.name, property.start_offset, property.end_offset, node.node_path
-        from (select distinct file_version_id from locator where $9::text is null and property_name is not null) files
-        join dts_nodes node on node.file_version_id = files.file_version_id
-        join dts_properties property on property.node_id = node.id
+        from (select distinct file_version_id, property_name, start_offset, end_offset
+              from locator where property_name is not null) wanted
+        join dts_nodes node on node.file_version_id = wanted.file_version_id
+        join dts_properties property on property.node_id = node.id and property.name = wanted.property_name
+         and property.start_offset = wanted.start_offset and property.end_offset = wanted.end_offset
       )
       select distinct on (b.id)
         b.id as binding_id, b.node_locator, b.instance_name, b.module_id, b.module_name,
         b.source_format, b.source_raw_text, b.source_file_id, b.source_occurrence_id,
-        coalesce(b.occurrence_path, structured.node_path, b.root_pointer) as source_node_path
+        coalesce(structured.node_path, b.occurrence_path, b.root_pointer) as source_node_path
       from locator b
       left join structured on structured.file_version_id = b.file_version_id
        and structured.name = b.property_name

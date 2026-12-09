@@ -249,10 +249,13 @@ describe.skipIf(!databaseAvailable)("dts-reload service", () => {
         displayName: "active_perf_limit",
         nodePath: "/hisi_vbat_drop_protect_v2/middle_cpu",
         valueShape: { kind: "u32-array" },
-        baselineValue: null,
+        baselineValue: "<>",
         constraints: {},
         description: null
       });
+      expect((await listReloadCandidates(db, auth(), "project-1")).items).toEqual([
+        expect.objectContaining({ bindingId: "binding-stale", debuggable: false, blockReason: "unsupported-value-shape" })
+      ]);
       await seedCandidate({
         bindingId: "binding-ok",
         propertyKey: "active_perf_limit",

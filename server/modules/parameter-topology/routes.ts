@@ -106,12 +106,15 @@ export function registerParameterTopologyRoutes(
 
   router.post("/api/v2/projects/:projectId/config-sets/:configSetId/revisions/:revisionId/driver-discovery", async request => {
     const db = requireDb(options.db);
-    const auth = await parameterRequestAccess(db, createUserInvocation(await options.getCurrentAuthContext(request)), request);
+    const invocation = createUserInvocation(await options.getCurrentAuthContext(request));
+    const auth = await parameterRequestAccess(db, invocation, request);
     requireCanAdmin(auth);
     const params = parseWithSchema(topologyParamsSchema, request.params);
     parseWithSchema(dtsDriverDiscoveryRequestSchema, request.body ?? {});
     if (!options.objectStore) throw new ApiError("INTERNAL_ERROR", "DTS source storage is unavailable.");
-    const item = await discoverDtsDrivers(db, options.objectStore, auth, params, request.requestId);
+    const item = await discoverDtsDrivers(db, options.objectStore, auth, params, {
+      invocation: parameterInvocation(auth) ?? invocation, requestId: request.requestId,
+    });
     return { status: 200, body: { item } };
   });
 

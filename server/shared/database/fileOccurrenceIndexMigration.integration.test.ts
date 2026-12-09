@@ -5,7 +5,7 @@ import { applyMigrations, migrationsDir, withTempDatabase } from "../../testing/
 import { isTestDatabaseAvailable } from "../../testing/testDatabase";
 import {
   readCanonicalSchemaFingerprint, S2_SCH_0390_FINGERPRINT,
-  S2_SCH_0391_FINGERPRINT, S2_SCH_0392_FINGERPRINT, S2_SCH_0393_FINGERPRINT,
+  S2_SCH_0391_FINGERPRINT, S2_SCH_0392_FINGERPRINT, S2_SCH_0393_FINGERPRINT, S2_SCH_0394_FINGERPRINT,
 } from "../../testing/parameterCatalog/database";
 import { indexFileOccurrences } from "../../modules/parameter-topology/fileOccurrenceIndex";
 import { createPostgresDatabase, type Queryable } from "./client";
@@ -21,6 +21,7 @@ it.skipIf(!available)("recognizes each managed DTS migration when upgrading a 03
       [migration, S2_SCH_0391_FINGERPRINT],
       ["0392_managed_dts_topology_read.sql", S2_SCH_0392_FINGERPRINT],
       ["0393_managed_dts_revision_scope.sql", S2_SCH_0393_FINGERPRINT],
+      ["0394_managed_dts_pin_lookup.sql", S2_SCH_0394_FINGERPRINT],
     ] as const;
     for (const [name, fingerprint] of stages) {
       expect(await applyMigrations(db, migrationsDir, { through: name })).toEqual([name]);
