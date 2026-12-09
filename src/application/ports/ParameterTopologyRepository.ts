@@ -32,6 +32,11 @@ export type {
   ValidationRun,
 };
 
+export type TopologyReadOptions = {
+  scope?: "managed" | "full";
+  logicalNodeId?: string;
+};
+
 export type CreateBindingDraftInput = {
   baseRevisionId: string;
   targetValue?: DtsValue;
@@ -168,6 +173,7 @@ export interface ParameterTopologyRepository {
     configSetId: string,
     revisionId: string,
     view: TopologyView,
+    options?: TopologyReadOptions,
   ): Promise<TopologyTree>;
   listMappingTasks(projectId?: string): Promise<IdentityMappingTask[]>;
   validateRevision(

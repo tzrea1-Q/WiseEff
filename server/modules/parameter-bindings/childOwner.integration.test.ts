@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createEphemeralTestDatabase, type EphemeralTestDatabase } from "../../testing/testDatabase";
 import { createPostgresDatabase, createSavepointDatabase, getRootPostgresPool, type Database, type RootDatabase } from "../../shared/database/client";
 import { makeTestAuthContext } from "../../testing/authContext";
+import { readManagedTopologyProperties } from "./queries/managedTopology";
 import { createMemoryObjectStore } from "../../testing/objectStore";
 import { CatalogSubjectId, jsonCatalogReleaseSource } from "../catalog-kernel/interface";
 import { CatalogReleaseDigest } from "../parameter-catalog-contract";
@@ -182,6 +183,30 @@ describe("driver-scoped child ownership", () => {
       where binding.organization_id=$1 and binding.subject_id='owner-claim-bad'`, [ORG2]);
   }, 180_000);
   let source: { configSetId: string; configRevisionId: string };
+  it("does not carry an owned battery child's pin into a different nearest driver", async () => {
+    const rollback = new Error("rollback isolated owner change");
+    await expect(root.transaction(async tx => {
+      const members = await tx.query<{ fileId: string; fileVersionId: string; fileName: string }>(`
+        select file_id as "fileId",file_version_id as "fileVersionId",source_name as "fileName"
+        from public.dts_config_revision_members where config_revision_id=$1`, [source.configRevisionId]);
+      const next = await ingestConfigRevision(tx, { organizationId: ORG, projectId: PROJECT,
+        configSetId: source.configSetId, entryFile: "owner.dts", includeSearchPaths: ["."], overlayOrder: [],
+        members: members.rows.map(member => ({ ...member, role: "base", sortOrder: 0, content: dts })) },
+      auth, { continuityBaseConfigRevisionId: source.configRevisionId });
+      const logical = (await tx.query<{ id: string }>(`
+        select logical_node_id as id from public.dts_logical_node_revisions
+        where config_revision_id=$1 and node_locator='/first/battery1'`, [next.id])).rows[0]!;
+      const scope = { organizationId: ORG, projectId: PROJECT, configSetId: source.configSetId,
+        revisionId: next.id, current: true, logicalNodeId: logical.id };
+      expect(await readManagedTopologyProperties(tx, scope)).toMatchObject([{ propertyName: "weight" }]);
+      // Preserve the child's file/version, span, name and logical ID. Only the
+      // resolved owner selector changes, as it can after source composition.
+      await tx.query(`update public.dts_logical_node_revisions set compatible='"vendor,other"'
+        where config_revision_id=$1 and node_locator='/first'`, [next.id]);
+      expect(await readManagedTopologyProperties(tx, scope)).toEqual([]);
+      throw rollback;
+    })).rejects.toBe(rollback);
+  });
   afterAll(async () => { await root?.close(); await database?.drop(); if (tempRoot) await rm(tempRoot, { recursive: true, force: true }); });
 
   it("refuses demo initialization and demo-only claims on populated databases without changing owners", async () => {
@@ -668,15 +693,18 @@ describe("driver-scoped child ownership", () => {
     ]);
   });
 
-  it("records one unknown review item for an owned name without its driver and replays idempotently", async () => {
-    const produce = () => root.transaction((tx) => produceDtsReviewEvidenceInTransaction(tx, root, store, auth, source.configRevisionId));
-    await produce();
+  it("defers unknown owned-name review until explicit discovery and replays idempotently", async () => {
+    const produce = (mode: "managed" | "discover") => root.transaction(tx =>
+      produceDtsReviewEvidenceInTransaction(tx, root, store, auth, source.configRevisionId, mode));
     const read = () => pool.query(`select observation.id, observation.source_locator, evidence.reason
       from parameter_catalog.parameter_observations observation
       join parameter_catalog.parameter_review_evidence evidence on evidence.observation_id=observation.id
       join public.dts_logical_node_revisions node on node.logical_node_id=observation.logical_node_id
         and node.config_revision_id=observation.config_revision_id
       where observation.organization_id=$1 and node.node_locator='/battery1'`, [ORG]);
+    await produce("managed");
+    expect((await read()).rows).toEqual([]);
+    expect(await produce("discover")).toMatchObject({candidateCount:1, newEvidenceCount:1});
     const first = await read();
     expect(first.rows).toHaveLength(1);
     expect(first.rows[0]).toMatchObject({ reason: "unknown", source_locator: { kind: "dts-property", propertyName: "weight" } });
@@ -685,7 +713,7 @@ describe("driver-scoped child ownership", () => {
     expect((await items()).rows).toHaveLength(1);
     await syncPublishedCatalogProjectValues(pool, { organizationId: ORG, projectId: PROJECT,
       configSetId: source.configSetId, configRevisionId: source.configRevisionId });
-    await produce();
+    expect(await produce("discover")).toMatchObject({candidateCount:1, newEvidenceCount:0});
     expect((await read()).rows).toEqual(first.rows);
     expect((await items()).rows).toHaveLength(1);
     expect((await pool.query(`select binding.id from parameter_catalog.project_parameter_bindings binding

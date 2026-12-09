@@ -472,8 +472,7 @@
       "legacy-parameter-spec-identifier": 2
     },
     "server/modules/parameter-topology/routes.ts": {
-      "legacy-catalog-route": 3,
-      "legacy-effective-governance-contract": 1
+      "legacy-catalog-route": 3
     },
     "server/modules/parameter-topology/schemaMigration.test.ts": {
       "legacy-catalog-sql-write": 6,
@@ -482,7 +481,6 @@
       "unresolved-boundary-expression": 3
     },
     "server/modules/parameter-topology/schemas.ts": {
-      "legacy-effective-governance-contract": 1,
       "legacy-parameter-spec-identifier": 2
     },
     "server/modules/parameter-topology/semanticFixtureCleanup.isolation.test.ts": {
@@ -494,7 +492,7 @@
     "server/modules/parameter-topology/service.ts": {
       "legacy-catalog-module-import": 2,
       "legacy-catalog-raw-read": 1,
-      "legacy-effective-governance-contract": 6,
+      "legacy-effective-governance-contract": 5,
       "legacy-parameter-spec-identifier": 4
     },
     "server/modules/parameter-topology/validateConfigRevision.test.ts": {

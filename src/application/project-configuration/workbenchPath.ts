@@ -36,10 +36,19 @@ export function formatWorkbenchPath(projectId: string, search: string, patch: Wo
   const configurationChanged = params.has("configSet") && params.get("configSet") !== patch.configSet;
   const fileChanged = patch.file !== undefined && params.has("file") && params.get("file") !== patch.file;
   const versionChanged = patch.version !== undefined && (patch.version === null || params.get("version") !== patch.version);
+  const node = patch.node === "" ? "/" : patch.node;
+  const nodeChanged = node !== undefined && node !== params.get("node");
+  const propertyChanged = patch.property !== undefined && patch.property !== params.get("property");
   // Explicit context switches invalidate frozen locations; adding a default file to a deep link does not.
   if (configurationChanged || fileChanged || versionChanged) {
     params.delete("revision");
+  }
+  if (configurationChanged || fileChanged || versionChanged || nodeChanged || propertyChanged) {
     params.delete("line");
+    params.delete("column");
+  }
+  if (configurationChanged || fileChanged || versionChanged || nodeChanged) {
+    params.delete("effectiveNode");
   }
   params.set("configSet", patch.configSet);
   const setOrDelete = (key: string, value: string | null | undefined) => {
@@ -48,7 +57,7 @@ export function formatWorkbenchPath(projectId: string, search: string, patch: Wo
     else params.delete(key);
   };
   setOrDelete("file", patch.file);
-  setOrDelete("node", patch.node);
+  setOrDelete("node", node);
   setOrDelete("property", patch.property);
   setOrDelete("sourceMode", patch.sourceMode);
   setOrDelete("version", patch.version);

@@ -17,12 +17,11 @@ import type {
   ConfigRevisionStatus,
   DtsConfigRevisionDto,
   PersistedLogicalNodeRevision,
-  PersistedNodeOccurrence,
   PersistedOccurrenceEffect,
-  PersistedPropertyOccurrence,
   PersistedValidationDiagnostic,
 } from "./types";
 import type { EffectiveTopologyEffect, TopologyNodeEnablement } from "../../../src/domain/parameter-topology/types";
+import type { ManagedTopologyProperty } from "../parameter-bindings/queries/managedTopology";
 
 type RevisionRow = TrustedInvocationDomainAttributionRow & {
   id: string;
@@ -221,144 +220,49 @@ export async function insertConfigRevisionMembers(
   }
 }
 
-export async function insertLogicalNode(
+export async function insertLogicalNodes(
   db: Queryable,
-  input: { id: string; organizationId: string; projectId: string; configSetId: string },
+  nodes: Array<{ id: string; organizationId: string; projectId: string; configSetId: string }>,
 ): Promise<void> {
-  await db.query(
-    `
+  if (!nodes.length) return;
+  await db.query(`
     insert into dts_logical_nodes (id, organization_id, project_id, config_set_id)
-    values ($1, $2, $3, $4)
-    `,
-    [input.id, input.organizationId, input.projectId, input.configSetId],
-  );
+    select id, "organizationId", "projectId", "configSetId" from jsonb_to_recordset($1::jsonb)
+      as n(id text, "organizationId" text, "projectId" text, "configSetId" text)
+  `, [JSON.stringify(nodes)]);
 }
 
-export async function insertLogicalNodeRevision(
-  db: Queryable,
-  configRevisionId: string,
-  revision: PersistedLogicalNodeRevision,
+export async function insertLogicalNodeRevisions(
+  db: Queryable, configRevisionId: string, revisions: PersistedLogicalNodeRevision[],
 ): Promise<void> {
-  await db.query(
-    `
+  if (!revisions.length) return;
+  await db.query(`
     insert into dts_logical_node_revisions (
       id, logical_node_id, config_revision_id, node_locator, name, unit_address,
-      compatible, driver_schema_version_id, parent_logical_node_id
-    ) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-    `,
-    [
-      revision.id,
-      revision.logicalNodeId,
-      configRevisionId,
-      revision.nodeLocator,
-      revision.name,
-      revision.unitAddress ?? null,
-      revision.compatible ?? null,
-      revision.driverSchemaVersionId ?? null,
-      revision.parentLogicalNodeId,
-    ],
-  );
+      compatible, driver_schema_version_id, parent_logical_node_id)
+    select id, "logicalNodeId", $1, "nodeLocator", name, "unitAddress", compatible,
+      "driverSchemaVersionId", "parentLogicalNodeId" from jsonb_to_recordset($2::jsonb)
+      as n(id text, "logicalNodeId" text, "nodeLocator" text, name text, "unitAddress" text,
+        compatible text, "driverSchemaVersionId" text, "parentLogicalNodeId" text)
+  `, [configRevisionId, JSON.stringify(revisions)]);
 }
 
-export async function insertNodeOccurrence(
-  db: Queryable,
-  configRevisionId: string,
-  occurrence: PersistedNodeOccurrence,
+export async function insertOccurrenceEffects(
+  db: Queryable, configRevisionId: string, effects: PersistedOccurrenceEffect[],
 ): Promise<void> {
-  await db.query(
-    `
-    insert into dts_node_occurrences (
-      id, config_revision_id, file_version_id, parent_occurrence_id, name, unit_address,
-      labels, ref_target, is_overlay_root, node_path, start_offset, end_offset,
-      start_line, start_column, end_line, end_column, raw_text, ast_json, source_order, content_hash
-    ) values (
-      $1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18::jsonb, $19, $20
-    )
-    `,
-    [
-      occurrence.id,
-      configRevisionId,
-      occurrence.fileVersionId,
-      occurrence.parentOccurrenceId,
-      occurrence.name,
-      occurrence.unitAddress ?? null,
-      JSON.stringify(occurrence.labels),
-      occurrence.refTarget ?? null,
-      occurrence.isOverlayRoot,
-      occurrence.nodePath,
-      occurrence.startOffset,
-      occurrence.endOffset,
-      occurrence.startLine,
-      occurrence.startColumn,
-      occurrence.endLine,
-      occurrence.endColumn,
-      occurrence.rawText,
-      JSON.stringify(occurrence.astJson),
-      occurrence.sourceOrder,
-      occurrence.contentHash,
-    ],
-  );
-}
-
-export async function insertPropertyOccurrence(
-  db: Queryable,
-  configRevisionId: string,
-  occurrence: PersistedPropertyOccurrence,
-): Promise<void> {
-  await db.query(
-    `
-    insert into dts_property_occurrences (
-      id, config_revision_id, node_occurrence_id, file_version_id, property_name,
-      start_offset, end_offset, start_line, start_column, end_line, end_column,
-      raw_text, ast_json, source_order, content_hash
-    ) values (
-      $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, $14, $15
-    )
-    `,
-    [
-      occurrence.id,
-      configRevisionId,
-      occurrence.nodeOccurrenceId,
-      occurrence.fileVersionId,
-      occurrence.propertyName,
-      occurrence.startOffset,
-      occurrence.endOffset,
-      occurrence.startLine,
-      occurrence.startColumn,
-      occurrence.endLine,
-      occurrence.endColumn,
-      occurrence.rawText,
-      JSON.stringify(occurrence.astJson),
-      occurrence.sourceOrder,
-      occurrence.contentHash,
-    ],
-  );
-}
-
-export async function insertOccurrenceEffect(
-  db: Queryable,
-  configRevisionId: string,
-  effect: PersistedOccurrenceEffect,
-): Promise<void> {
-  await db.query(
-    `
-    insert into dts_occurrence_effects (
-      id, config_revision_id, logical_node_revision_id, property_name, effect_kind,
-      node_occurrence_id, property_occurrence_id, source_order, source_directive
-    ) values ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb)
-    `,
-    [
-      effect.id,
-      configRevisionId,
-      effect.logicalNodeRevisionId,
-      effect.propertyName,
-      effect.effectKind,
-      effect.nodeOccurrenceId,
-      effect.propertyOccurrenceId,
-      effect.sourceOrder,
-      effect.sourceDirective ? JSON.stringify(effect.sourceDirective) : null,
-    ],
-  );
+  if (!effects.length) return;
+  // Bound each JSON parameter even for large kernel trees and macro expansions.
+  for (let start = 0; start < effects.length; start += 1000) {
+    await db.query(`
+      insert into dts_occurrence_effects (
+        id, config_revision_id, logical_node_revision_id, property_name, effect_kind,
+        node_occurrence_id, property_occurrence_id, source_order, source_directive)
+      select id, $1, "logicalNodeRevisionId", "propertyName", "effectKind", "nodeOccurrenceId",
+        "propertyOccurrenceId", "sourceOrder", "sourceDirective" from jsonb_to_recordset($2::jsonb)
+        as e(id text, "logicalNodeRevisionId" text, "propertyName" text, "effectKind" text,
+          "nodeOccurrenceId" text, "propertyOccurrenceId" text, "sourceOrder" integer, "sourceDirective" jsonb)
+    `, [configRevisionId, JSON.stringify(effects.slice(start, start + 1000))]);
+  }
 }
 
 export async function insertValidationRun(
@@ -758,6 +662,7 @@ type EffectiveNodeRow = {
 };
 
 type EffectRow = {
+  node_path?: string | null;
   source_directive: PersistedOccurrenceEffect["sourceDirective"] | null;
   id: string;
   logical_node_revision_id: string;
@@ -786,6 +691,30 @@ type StatusEffectRow = {
   source_order: number | string;
 };
 
+function readEffectiveEffects(db: Queryable, revisionId: string,
+  winners: string[] | null = null, detail: { nodeRevisionId: string; propertyNames: string[] } | null = null,
+) {
+  return db.query<EffectRow>(`
+    select e.id,e.logical_node_revision_id,e.property_name,e.effect_kind,e.node_occurrence_id,e.property_occurrence_id,e.source_order,
+           coalesce(e.source_directive->>'rawText',p.raw_text) as raw_text,p.ast_json,
+           m.file_id,m.file_version_id,m.source_name,m.shared_reference,
+           coalesce((e.source_directive->>'startLine')::int,p.start_line) as start_line,
+           coalesce((e.source_directive->>'startColumn')::int,p.start_column) as start_column,
+           coalesce((e.source_directive->>'endLine')::int,p.end_line) as end_line,
+           coalesce((e.source_directive->>'endColumn')::int,p.end_column) as end_column,e.source_directive,
+           case when ($2::text[] is not null or $3::text is not null) and e.source_directive is null
+                  and n.file_version_id=m.file_version_id then n.node_path end as node_path
+    from dts_occurrence_effects e
+    left join dts_property_occurrences p on p.id=e.property_occurrence_id and p.config_revision_id=e.config_revision_id
+    left join dts_node_occurrences n on n.id=e.node_occurrence_id and n.config_revision_id=e.config_revision_id
+    left join dts_config_revision_members m on m.file_version_id=coalesce(e.source_directive->>'fileVersionId',p.file_version_id,n.file_version_id)
+     and m.config_revision_id=e.config_revision_id
+    where e.config_revision_id=$1 and ($2::text[] is null or e.id=any($2))
+      and ($3::text is null or (e.logical_node_revision_id=$3 and e.property_name=any($4::text[])))
+    order by e.source_order,e.id
+  `, [revisionId, winners, detail?.nodeRevisionId ?? null, detail?.propertyNames ?? null]);
+}
+
 export async function listEffectiveTopology(
   db: Queryable,
   configRevisionId: string,
@@ -812,26 +741,7 @@ export async function listEffectiveTopology(
       `,
       [configRevisionId],
     ),
-    db.query<EffectRow>(
-      `
-      select e.id, e.logical_node_revision_id, e.property_name, e.effect_kind,
-             e.node_occurrence_id, e.property_occurrence_id, e.source_order,
-             coalesce(e.source_directive->>'rawText',p.raw_text) as raw_text, p.ast_json,
-             m.file_id, m.file_version_id, m.source_name, m.shared_reference,
-             coalesce((e.source_directive->>'startLine')::int,p.start_line) as start_line,
-             coalesce((e.source_directive->>'startColumn')::int,p.start_column) as start_column,
-             coalesce((e.source_directive->>'endLine')::int,p.end_line) as end_line,
-             coalesce((e.source_directive->>'endColumn')::int,p.end_column) as end_column,
-             e.source_directive
-      from dts_occurrence_effects e
-      left join dts_property_occurrences p on p.id = e.property_occurrence_id and p.config_revision_id = e.config_revision_id
-      left join dts_node_occurrences n on n.id = e.node_occurrence_id and n.config_revision_id = e.config_revision_id
-      left join dts_config_revision_members m on m.file_version_id = coalesce(e.source_directive->>'fileVersionId',p.file_version_id, n.file_version_id) and m.config_revision_id = e.config_revision_id
-      where e.config_revision_id = $1
-      order by e.source_order asc, e.id asc
-      `,
-      [configRevisionId],
-    ),
+    readEffectiveEffects(db, configRevisionId),
     db.query<StatusEffectRow>(
       `
       select oe.logical_node_revision_id, oe.effect_kind, po.raw_text, po.ast_json, oe.source_order
@@ -845,15 +755,19 @@ export async function listEffectiveTopology(
     ),
   ]);
 
+  return mapEffectiveTopology(nodesResult.rows, effectsResult.rows, statusResult.rows);
+}
+
+function mapEffectiveTopology(nodes: EffectiveNodeRow[], effects: EffectRow[], statuses: StatusEffectRow[]) {
   const effectsByNode = new Map<string, EffectRow[]>();
-  for (const effect of effectsResult.rows) {
+  for (const effect of effects) {
     const list = effectsByNode.get(effect.logical_node_revision_id) ?? [];
     list.push(effect);
     effectsByNode.set(effect.logical_node_revision_id, list);
   }
 
   const rawStatusByNode = new Map<string, string | null>();
-  for (const row of statusResult.rows) {
+  for (const row of statuses) {
     // Last effect wins (ordered ascending by source_order).
     if (row.effect_kind === "delete") {
       rawStatusByNode.set(row.logical_node_revision_id, null);
@@ -862,7 +776,7 @@ export async function listEffectiveTopology(
     }
   }
 
-  const mapped = nodesResult.rows.map((node) => ({
+  const mapped = nodes.map((node) => ({
     id: node.id,
     logicalNodeId: node.logical_node_id,
     locator: node.node_locator,
@@ -885,6 +799,7 @@ export async function listEffectiveTopology(
         ? { value: effect.ast_json, valueText: renderDtsValue(effect.ast_json) } : {}),
       ...(effect.file_id && effect.file_version_id && effect.source_name ? { source: {
         fileId: effect.file_id, fileVersionId: effect.file_version_id, sourceName: effect.source_name,
+        ...(effect.node_path != null ? { nodePath: effect.node_path } : {}),
         ...(effect.start_line != null ? { startLine: Number(effect.start_line), startColumn: Number(effect.start_column),
           endLine: Number(effect.end_line), endColumn: Number(effect.end_column) } : {}),
         ...(effect.shared_reference ? { sharedReference: effect.shared_reference } : {})
@@ -902,6 +817,82 @@ export const CONTINUITY_BASELINE_STATUSES = [
   "compiled",
   "pending_approval",
 ] as const;
+
+/** Fetch only the revision header. Even a very large preprocessed manifest stays in storage. */
+export async function getManagedTopologyRevision(db: Queryable, input: {
+  organizationId: string; projectId: string; configSetId: string; revisionId: string | null;
+}) {
+  const result = await db.query<{
+    id: string; status: ConfigRevisionStatus; current: boolean; incompleteBase: boolean;
+  }>(`
+    with scoped as not materialized (
+      select id, status, revision_number from public.dts_config_revisions
+      where organization_id = $1 and project_id = $2 and config_set_id = $3
+    ), latest as (
+      select id from scoped where status <> 'resolving' order by revision_number desc limit 1
+    ), effective as (
+      select id from scoped where status in ('resolved','validated','compiled','pending_approval') order by revision_number desc limit 1
+    )
+    select r.id, r.status, (r.id in (select id from latest union all select id from effective)) as current,
+           not exists (select 1 from public.dts_config_revision_members m
+                       where m.config_revision_id = r.id and m.role = 'base') as "incompleteBase"
+    from scoped r where r.id = coalesce($4, (select id from latest))
+  `, [input.organizationId, input.projectId, input.configSetId, input.revisionId]);
+  return result.rows[0] ?? null;
+}
+
+/** Only selected nodes and their ancestors contribute to reachability. */
+export async function listManagedTopologyNodes(db: Queryable, revisionId: string, logicalNodeIds: string[]) {
+  const result = await db.query<EffectiveNodeRow & {
+    effect_kind: StatusEffectRow["effect_kind"] | null;
+    raw_text: string | null; ast_json: StatusEffectRow["ast_json"]; source_order: number | null;
+  }>(`
+    with recursive path as (
+      select logical_node_id, parent_logical_node_id from public.dts_logical_node_revisions
+      where config_revision_id = $1 and logical_node_id = any($2::text[])
+      union
+      select parent.logical_node_id, parent.parent_logical_node_id
+      from public.dts_logical_node_revisions parent
+      join path child on child.parent_logical_node_id = parent.logical_node_id
+      where parent.config_revision_id = $1
+    )
+    select n.id, n.logical_node_id, n.node_locator, n.name, n.unit_address, n.compatible, n.parent_logical_node_id,
+           status.effect_kind, property.raw_text, property.ast_json, status.source_order
+    from path join public.dts_logical_node_revisions n using (logical_node_id)
+    left join lateral (
+      select effect_kind, property_occurrence_id, source_order from public.dts_occurrence_effects
+      where config_revision_id = $1 and logical_node_revision_id = n.id and property_name = 'status'
+      order by source_order desc, id desc limit 1
+    ) status on true
+    left join public.dts_property_occurrences property on property.id = status.property_occurrence_id and property.config_revision_id = $1
+    where n.config_revision_id = $1 order by n.node_locator, n.id
+  `, [revisionId, logicalNodeIds]);
+  return result.rows;
+}
+
+export async function buildManagedTopology(db: Queryable, revisionId: string,
+  nodes: Awaited<ReturnType<typeof listManagedTopologyNodes>>,
+  properties: ManagedTopologyProperty[], detailNodeId?: string,
+) {
+  const selected = detailNodeId ? properties.filter(property => property.logicalNodeId === detailNodeId) : properties;
+  let effects: EffectRow[] = [];
+  if (selected.length) {
+    // Winners already passed canonical source proof. Detail expands only the admitted
+    // node/property pairs; structural and unregistered properties cannot enter either read.
+    const result = detailNodeId
+      ? await readEffectiveEffects(db, revisionId, null, {
+          nodeRevisionId: selected[0]!.nodeRevisionId, propertyNames: selected.map(property => property.propertyName)
+        })
+      : await readEffectiveEffects(db, revisionId, selected.map(property => property.effectId));
+    effects = result.rows;
+  }
+  const statuses = nodes.flatMap(node => node.effect_kind ? [{
+    logical_node_revision_id: node.id, effect_kind: node.effect_kind,
+    raw_text: node.raw_text, ast_json: node.ast_json, source_order: node.source_order!
+  }] : []);
+  const mapped = mapEffectiveTopology(nodes, effects, statuses);
+  return detailNodeId ? mapped.nodes.filter(node => node.logicalNodeId === detailNodeId) : mapped.nodes;
+}
 
 export type PreviousLogicalNodeRow = {
   logicalNodeId: string;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ParameterTopologyRepository } from "@/application/ports/ParameterTopologyRepository";
+import { EFFECTIVE_TOPOLOGY_VIEW } from "@/domain/parameter-topology/types";
 import { WiseEffApiError } from "@/infrastructure/http/apiClient";
 import { createMockParameterTopologyRepository } from "./mockParameterTopologyRepository";
 
@@ -42,6 +43,24 @@ describe("createMockParameterTopologyRepository (ParameterTopologyRepository con
     expect(effective.nodes.some((node) => "logicalNodeId" in node && node.logicalNodeId === "logical-sc8562")).toBe(
       true
     );
+  });
+
+  it("returns only revision-bound nodes plus ancestors, final origins and exact managed detail", async () => {
+    const repo = createRepo();
+    const summary = await repo.getTopology(PROJECT_ID, CONFIG_SET_ID, "current", EFFECTIVE_TOPOLOGY_VIEW, { scope: "managed" });
+    if (summary.view !== EFFECTIVE_TOPOLOGY_VIEW) throw new Error("Expected effective tree");
+    expect(summary.scope).toBe("managed");
+    const leaf = summary.nodes.find(node => node.logicalNodeId === "logical-sc8562");
+    expect(leaf?.effects).toEqual([expect.objectContaining({ rawText: "<&gpio13 29 0>",
+      source: { fileId: "file-teaching-dts", fileVersionId: "fv-overlay", sourceName: "power.dtso", nodePath: leaf?.locator, startLine: 48 } })]);
+    expect(summary.nodes.find(node => node.logicalNodeId === "logical-i2c")?.effects).toEqual([]);
+    const detail = await repo.getTopology(PROJECT_ID, CONFIG_SET_ID, REVISION_ID, EFFECTIVE_TOPOLOGY_VIEW, { scope: "managed", logicalNodeId: "logical-sc8562" });
+    expect(detail.nodes).toEqual([expect.objectContaining({ logicalNodeId: "logical-sc8562",
+      effects: [expect.objectContaining({ source: expect.objectContaining({ endLine: 48, endColumn: 30 }) })] })]);
+    await expect(repo.getTopology(PROJECT_ID, CONFIG_SET_ID, REVISION_ID, EFFECTIVE_TOPOLOGY_VIEW, { scope: "managed", logicalNodeId: "absent" }))
+      .rejects.toMatchObject({ code: "NOT_FOUND" });
+    const empty = await repo.getTopology("empty-project", "other-config", "current", EFFECTIVE_TOPOLOGY_VIEW, { scope: "managed" });
+    expect(empty.nodes).toEqual([]);
   });
 
   it("listMappingTasks never fabricates legacy identity mapping tasks in mock mode", async () => {

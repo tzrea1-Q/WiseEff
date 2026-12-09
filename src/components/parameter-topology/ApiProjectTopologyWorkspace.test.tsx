@@ -129,13 +129,13 @@ function createRepository(
 ): ParameterTopologyRepository {
   return createTestParameterTopologyRepository({
     listBindings: vi.fn().mockResolvedValue(TOPOLOGY_TEACHING_BINDINGS),
-    getTopology: vi.fn(async (_projectId, _configSetId, revisionId, view) => {
+    getTopology: vi.fn<ParameterTopologyRepository["getTopology"]>(async (projectId, configSetId, revisionId, view, options) => {
       if (view === "source") {
         return {
           view: "source" as const,
           revisionId: revisionId === "current" ? "rev-real-1" : revisionId,
-          configSetId: "dcs-default-aurora",
-          projectId: "aurora",
+          configSetId,
+          projectId,
           status: "resolved",
           incompleteBase: false,
           diagnostics: [],
@@ -145,12 +145,20 @@ function createRepository(
       return {
         view: "effective" as const,
         revisionId: revisionId === "current" ? "rev-real-1" : revisionId,
-        configSetId: "dcs-default-aurora",
-        projectId: "aurora",
+        configSetId,
+        projectId,
         status: "resolved",
         incompleteBase: false,
         diagnostics: [],
         nodes: TOPOLOGY_TEACHING_EFFECTIVE_NODES
+          .filter(node => !options?.logicalNodeId || node.logicalNodeId === options.logicalNodeId)
+          .map(node => ({ ...node, effects: node.effects.map(effect => {
+            const occurrence = TOPOLOGY_TEACHING_SOURCE_NODES.find(source => source.id === effect.nodeOccurrenceId);
+            if (!occurrence?.fileName) return effect;
+            const property = occurrence.properties.find(row => row.id === effect.propertyOccurrenceId);
+            return { ...effect, source: { fileId: "overlay", fileVersionId: occurrence.fileVersionId,
+              sourceName: occurrence.fileName, startLine: property?.startLine, nodePath: occurrence.nodePath } };
+          }) }))
       };
     }),
     listMappingTasks: vi.fn().mockResolvedValue([]),
@@ -224,7 +232,7 @@ describe("ApiProjectTopologyWorkspace", () => {
       topologyRepository={repository} listConfigSets={async () => [{ id: "default", name: "default" }, { id: "nondefault", name: "other" }]}
       canonicalRepository={protectedRepository(vi.fn().mockResolvedValue({ items: [binding] }))} />);
     await screen.findByRole("dialog");
-    await waitFor(() => expect(repository.getTopology).toHaveBeenCalledWith("aurora", "nondefault", "current", "effective"));
+    await waitFor(() => expect(repository.getTopology).toHaveBeenCalledWith("aurora", "nondefault", "current", "effective", { scope: "managed" }));
   });
   it("keeps topology loading in the shared task region", () => {
     render(<ApiProjectTopologyWorkspace projectId="aurora" topologyRepository={createRepository()}
@@ -605,8 +613,70 @@ describe("ApiProjectTopologyWorkspace", () => {
     expect(workspace.getAttribute("data-revision-id")).not.toMatch(/-head$/);
 
     expect(listConfigSets).toHaveBeenCalledWith("aurora");
-    expect(repository.getTopology).toHaveBeenCalledWith("aurora", "dcs-default-aurora", "current", "effective");
+    expect(repository.getTopology).toHaveBeenCalledTimes(1);
+    expect(repository.getTopology).toHaveBeenCalledWith("aurora", "dcs-default-aurora", "current", "effective", { scope: "managed" });
+    expect(repository.listBindings).toHaveBeenCalledWith("aurora", "rev-real-1");
     expect(within(workspace).getByRole("treeitem", { name: /未分类 · sc8562/ })).toBeVisible();
+  });
+
+  it("loads only the selected instance's ordered effects, rejects mismatched details and retries at the pinned revision", async () => {
+    const repository = createRepository();
+    const read = repository.getTopology;
+    const stale = createDeferred<Awaited<ReturnType<typeof read>>>();
+    let wrongRevision = true;
+    repository.getTopology = vi.fn<typeof read>(async (...args) => {
+      const target = args[4]?.logicalNodeId;
+      if (target === "logical-sc8562") return stale.promise;
+      const tree = await read(...args);
+      if (!target || tree.view !== "effective") return tree;
+      if (wrongRevision) { wrongRevision = false; return { ...tree, revisionId: "outdated" }; }
+      const node = tree.nodes[0];
+      const effect = node.effects[0];
+      return { ...tree, nodes: [{ ...node, effects: [
+        { ...effect, id: "winner", effectKind: "override", sourceOrder: 2, rawText: "GPIO_WINNER" },
+        { ...effect, id: "other", propertyName: "other_prop", rawText: "OTHER_PROPERTY" },
+        { ...effect, id: "first", sourceOrder: 1, rawText: "GPIO_BASE" }
+      ] }] };
+    });
+    render(<StrictMode><ApiProjectTopologyWorkspace projectId="aurora" topologyRepository={repository}
+      listConfigSets={async () => [{ id: "set", name: "default" }]} /></StrictMode>);
+    fireEvent.click(await screen.findByRole("button", { name: /参数详情 gpio_int（未分类 · sc8562/ }));
+    expect(repository.getTopology).toHaveBeenCalledWith("aurora", "set", "rev-real-1", "effective", { scope: "managed", logicalNodeId: "logical-sc8562" });
+    fireEvent.click(screen.getByRole("button", { name: "关闭参数详情" }));
+    fireEvent.click(screen.getByRole("button", { name: /参数详情 gpio_int（未分类 · mt5788/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "配置来源" }));
+    fireEvent.click(await screen.findByRole("button", { name: "重试配置来源" }));
+    const chain = await screen.findByRole("list", { name: "配置生效顺序" });
+    const steps = within(chain).getAllByRole("listitem");
+    expect(steps).toHaveLength(2);
+    expect(steps[0]).toHaveTextContent("GPIO_BASE");
+    expect(steps[1]).toHaveTextContent("GPIO_WINNER");
+    expect(screen.queryByText("OTHER_PROPERTY")).not.toBeInTheDocument();
+    await act(async () => stale.reject(new Error("旧节点请求失败")));
+    expect(screen.queryByText("旧节点请求失败")).not.toBeInTheDocument();
+    expect(vi.mocked(repository.getTopology).mock.calls.map(args => args[4]?.logicalNodeId))
+      .toEqual([undefined, "logical-sc8562", "logical-mt5788", "logical-mt5788"]);
+  });
+
+  it("clears a pending node detail when switching configuration sets within one project", async () => {
+    const repository = createRepository();
+    const read = repository.getTopology;
+    const stale = createDeferred<Awaited<ReturnType<typeof read>>>();
+    const nextSet = createDeferred<Array<{ id: string; name: string }>>();
+    const listConfigSets = vi.fn().mockResolvedValueOnce([{ id: "old", name: "old" }]).mockReturnValue(nextSet.promise);
+    repository.getTopology = vi.fn<typeof read>((...args) =>
+      args[1] === "old" && args[4]?.logicalNodeId ? stale.promise : read(...args));
+    const props = { projectId: "aurora", topologyRepository: repository, listConfigSets };
+    const rendered = render(<ApiProjectTopologyWorkspace {...props} requestedConfigSetId="old" requestedBindingId="binding-sc8562-gpio-int" />);
+    await screen.findByRole("button", { name: "关闭参数详情" });
+    expect(repository.getTopology).toHaveBeenCalledWith("aurora", "old", "rev-real-1", "effective", { scope: "managed", logicalNodeId: "logical-sc8562" });
+    rendered.rerender(<ApiProjectTopologyWorkspace {...props} requestedConfigSetId="new" />);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await act(async () => { stale.reject(new Error("旧配置集")); nextSet.resolve([{ id: "new", name: "new" }]); });
+    const workspace = await screen.findByRole("region", { name: "DTS 参数工作台" });
+    expect(workspace).toHaveAttribute("data-config-set-id", "new");
+    expect(screen.queryByText("旧配置集")).not.toBeInTheDocument();
+    expect(vi.mocked(repository.getTopology).mock.calls.at(-1)).toEqual(["aurora", "new", "current", "effective", { scope: "managed" }]);
   });
 
   it("opens the requested Binding in the loaded project without a legacy parameter id", async () => {
@@ -1182,7 +1252,7 @@ describe("ApiProjectTopologyWorkspace", () => {
         "aurora",
         "dcs-default-aurora",
         "rev-candidate-2",
-        "effective"
+        "effective", { scope: "managed" }
       );
     });
   });
@@ -1577,7 +1647,7 @@ describe("ApiProjectTopologyWorkspace", () => {
         "aurora",
         "dcs-default-aurora",
         "rev-candidate-2",
-        "effective"
+        "effective", { scope: "managed" }
       );
     });
 
@@ -1595,7 +1665,7 @@ describe("ApiProjectTopologyWorkspace", () => {
         "nebula",
         "dcs-default-nebula",
         "current",
-        "effective"
+        "effective", { scope: "managed" }
       );
     });
     await waitFor(() => {
@@ -1609,7 +1679,7 @@ describe("ApiProjectTopologyWorkspace", () => {
       "nebula",
       "dcs-default-nebula",
       "rev-candidate-2",
-      "effective"
+      "effective", { scope: "managed" }
     );
   });
 
@@ -1688,7 +1758,7 @@ describe("ApiProjectTopologyWorkspace", () => {
       "nebula",
       "dcs-default-nebula",
       "rev-aurora-late",
-      "effective"
+      "effective", { scope: "managed" }
     );
   });
 
@@ -1750,7 +1820,9 @@ describe("ApiProjectTopologyWorkspace", () => {
         "dcs-default-aurora"
       );
     });
-    const auroraTopologyCalls = vi.mocked(repository.getTopology).mock.calls.filter(([requestProjectId]) => requestProjectId === "aurora").length;
+    const auroraSummaryCalls = () => vi.mocked(repository.getTopology).mock.calls
+      .filter(([requestProjectId, , , , options]) => requestProjectId === "aurora" && !options?.logicalNodeId).length;
+    const initialSummaries = auroraSummaryCalls();
 
     await act(async () => {
       draftRequest.resolve({
@@ -1775,12 +1847,12 @@ describe("ApiProjectTopologyWorkspace", () => {
     });
     await waitFor(() => expect(createBindingDraft).toHaveBeenCalledTimes(2));
     expect(screen.queryByRole("region", { name: "参数修改提交" })).not.toBeInTheDocument();
-    expect(vi.mocked(repository.getTopology).mock.calls.filter(([requestProjectId]) => requestProjectId === "aurora").length).toBe(auroraTopologyCalls);
+    expect(auroraSummaryCalls()).toBe(initialSummaries);
     expect(repository.getTopology).not.toHaveBeenCalledWith(
       "aurora",
       "dcs-default-aurora",
       "rev-aurora-stale",
-      "effective"
+      "effective", { scope: "managed" }
     );
 
     await act(async () => {
@@ -2672,14 +2744,15 @@ describe("ApiProjectTopologyWorkspace", () => {
     expect(within(screen.getByRole("tabpanel", { name: "DTS 源码" })).getByLabelText("DTS 源码")).toBeInTheDocument();
   });
 
-  it.each([true, false])("locates the exact DTS overlay member without substituting the primary file (present: %s)", async (present) => {
+  it.each([true, false])("locates the pinned DTS overlay version even when the file head has changed (present: %s)", async (present) => {
     const primary = { id: "board", projectId: "aurora", fileName: "aurora-board.dts", format: "dts" as const,
       enabled: true, currentVersionId: "board-version", currentVersionNumber: 2, updatedAt: "2026-10-16T00:00:00Z" };
     const overlay = { ...primary, id: "overlay", fileName: "power.dtso", currentVersionId: "overlay-version" };
     const parameterFileRepository = createTestParameterFileRepository({
       listFiles: vi.fn().mockResolvedValue(present ? [primary, overlay] : [primary]),
-      downloadVersion: vi.fn().mockResolvedValue({ fileName: "power.dtso", contentType: "text/plain",
-        bytes: new TextEncoder().encode("/ { gpio_int = <31>; };\n") })
+      downloadVersion: present
+        ? vi.fn().mockResolvedValue({ fileName: "power.dtso", contentType: "text/plain", bytes: new TextEncoder().encode("/ { gpio_int = <31>; };\n") })
+        : vi.fn().mockRejectedValue(new Error("冻结的文件版本不可用"))
     });
     render(<ApiProjectTopologyWorkspace projectId="aurora" canEdit topologyRepository={createRepository()}
       listConfigSets={async () => [{ id: "dcs-default-aurora", name: "default" }]}
@@ -2689,12 +2762,10 @@ describe("ApiProjectTopologyWorkspace", () => {
     const detail = screen.getByRole("dialog", { name: /参数详情/ });
     fireEvent.mouseDown(within(detail).getByRole("tab", { name: "配置来源" }));
     fireEvent.click(within(detail).getByRole("button", { name: "在源码中定位" }));
-    if (present) {
-      await waitFor(() => expect(parameterFileRepository.downloadVersion).toHaveBeenCalledWith("aurora", "overlay", "overlay-version"));
-    } else {
-      expect(await screen.findByText("无法加载 DTS 源码。")).toBeVisible();
-      expect(parameterFileRepository.downloadVersion).not.toHaveBeenCalled();
-    }
+    await waitFor(() => expect(parameterFileRepository.downloadVersion).toHaveBeenCalledWith("aurora", "overlay", "fv-overlay"));
+    if (!present) expect(await screen.findByText("无法加载 DTS 源码。")).toBeVisible();
+    expect(parameterFileRepository.listFiles).not.toHaveBeenCalled();
+    expect(parameterFileRepository.downloadVersion).not.toHaveBeenCalledWith("aurora", "overlay", "overlay-version");
     expect(parameterFileRepository.downloadVersion).not.toHaveBeenCalledWith("aurora", "board", "board-version");
   });
 

@@ -46,7 +46,8 @@ export function WorkbenchStructureTree({
   includeRoot = false,
   emptyMessage = "没有可展示的结构节点。"
 }: WorkbenchStructureTreeProps) {
-  const roots = useMemo(() => buildWorkbenchStructureTree(nodes, includeRoot), [nodes, includeRoot]);
+  const showRoot = includeRoot || selectedNodePath === "" || selectedNodePath === "/";
+  const roots = useMemo(() => buildWorkbenchStructureTree(nodes, showRoot), [nodes, showRoot]);
   const { byId } = useMemo(() => workbenchStructureTreeIndex(roots), [roots]);
   const treeRef = useRef<HTMLUListElement>(null);
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
@@ -79,7 +80,7 @@ export function WorkbenchStructureTree({
   const collectVisible = (branch: WorkbenchStructureTreeNode[]) => {
     for (const item of branch) {
       const key = `node:${item.id}`;
-      visibleItems.push({ key, nodePath: item.id, parentKey: item.parentId ? `node:${item.parentId}` : null });
+      visibleItems.push({ key, nodePath: item.id, parentKey: item.parentId !== null ? `node:${item.parentId}` : null });
       if (!expandedIds.has(item.id)) continue;
       collectVisible(item.children);
       for (const property of item.node.properties) {
@@ -89,7 +90,7 @@ export function WorkbenchStructureTree({
     }
   };
   collectVisible(roots);
-  const selectedKey = selectedPropertyName && selectedNodePath
+  const selectedKey = selectedPropertyName && selectedNodePath !== null
     ? `property:${propertyIdentity(selectedNodePath, selectedPropertyName)}` : `node:${selectedNodePath}`;
   const tabStopKey = [focusedKey, selectedKey, visibleItems[0]?.key]
     .find((key) => visibleItems.some((item) => item.key === key));

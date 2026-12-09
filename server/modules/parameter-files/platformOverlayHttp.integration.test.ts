@@ -16,6 +16,7 @@ import { createEphemeralTestDatabase } from "../../testing/testDatabase";
 import { loadDtsPlatformMounts } from "../parameter-topology/platformComposition";
 import { createTrustedRefusalAuditSink } from "../audit/trustedRefusalSink";
 import type { DtsPlatformDraft, DtsPlatformDraftRef, DtsPlatformSummary } from "../contracts/dtoSchemas/dtsPlatformVersions";
+import { parameterTopologyResponseSchema } from "../contracts/dtoSchemas/dtsStructure";
 import type { ProjectIncludeResolution } from "../contracts/dtoSchemas/canonicalMemberAddition";
 import type { ProjectSourceArchivePreview, ProjectSourceDraft, ProjectSourceDraftSave } from "../contracts/dtoSchemas/projectSourceDraft";
 import { configSetPackageManifestName } from "../contracts/dtoSchemas/configSetPackage";
@@ -205,7 +206,7 @@ describe("platform baselines and product overlays through the project workbench"
       where config_revision_id=$1 and file_id=$2 and value_state='deleted'`,[final.body.item.configRevisionId,source.id])).rows).toEqual([{valid:true}]);
   },120_000);
 
-  it("applies the first platform revision and retains review evidence for every one of 205 eligible nodes", async () => {
+  it("keeps 205 unknown nodes out of the first platform revision queue until explicitly discovered", async () => {
     const project = "platform-evidence-board";
     await db.query("insert into projects(id,organization_id,name,code,status) values ($1,$2,$1,$1,'initialized')", [project,org]);
     const set = await createConfigSet(db, home, {projectId:project, name:"Example sensor board"});
@@ -238,6 +239,11 @@ describe("platform baselines and product overlays through the project workbench"
     const apply = () => call<{item:{configRevisionId:string}}>(`${prefix}/member-addition/apply`, "POST", confirmation);
     const applied = await apply();
     expect(applied.status,applied.bodyText).toBe(200);
+    expect(await evidenceState()).toEqual(before);
+    const scan = await call<{item:{candidateCount:number;newEvidenceCount:number}}>(
+      `/api/v2/projects/${project}/config-sets/${set.id}/revisions/${applied.body.item.configRevisionId}/driver-discovery`, "POST", {});
+    expect(scan.status,scan.bodyText).toBe(200);
+    expect(scan.body.item).toMatchObject({candidateCount:205,newEvidenceCount:205});
     const after = await evidenceState();
     const observations = new Set(after.observations.map(row => row.id));
     const evidence = after.evidence.filter(row => row.observationId && observations.has(row.observationId));
@@ -298,6 +304,13 @@ describe("platform baselines and product overlays through the project workbench"
     const bindings = await call<{items:Array<{definitionId:string; rawValue:string; locator:string}>}>(`/api/v2/projects/${project}/parameter-bindings`);
     expect(bindings.status,bindings.bodyText).toBe(200);
     expect(bindings.body.items).toMatchObject([{definitionId:"pdef_acme_power_iin_max", rawValue:"<36>", locator:"/devices/mixed"}]);
+    const activated = await captureDtsReviewEvidenceStateFixture(db, {organizationId:org, projectId:project});
+    expect(activated.observations).toHaveLength(1);
+    expect(activated.evidence.filter(row => activated.observations.some(observation => observation.id===row.observationId))).toEqual([]);
+    const scan = await call<{item:{newEvidenceCount:number}}>(
+      `/api/v2/projects/${project}/config-sets/${set.id}/revisions/${applied.body.item.configRevisionId}/driver-discovery`, "POST", {});
+    expect(scan.status,scan.bodyText).toBe(200);
+    expect(scan.body.item.newEvidenceCount).toBe(1);
     const state = await captureDtsReviewEvidenceStateFixture(db, {organizationId:org, projectId:project});
     const observations = new Set(state.observations.map(row => row.id));
     const evidence = state.evidence.filter(row => row.observationId && observations.has(row.observationId));
@@ -412,7 +425,7 @@ describe("platform baselines and product overlays through the project workbench"
     ]);
   },120_000);
 
-  it("checks homonymous vendor properties on their own registered subjects and keeps other properties unmanaged", async () => {
+  it("checks homonymous vendor properties on their own registered subjects and keeps other properties unmanaged", async ({ annotate }) => {
     const scopedProjectId = "platform-subject-scoped";
     await db.query("insert into projects(id,organization_id,name,code,status) values ($1,$2,$1,$1,'initialized')", [scopedProjectId,org]);
     const set = await createConfigSet(db, home, {projectId:scopedProjectId, name:"Subject-scoped platform"});
@@ -459,7 +472,7 @@ describe("platform baselines and product overlays through the project workbench"
     const preview = await call<{item:Preview & {diagnostics:Issue[]}}>(`${prefix}/member-addition/preview`, "POST", input);
     expect(preview.status,preview.bodyText).toBe(200);
     expect(preview.body.item.diagnostics.some(issue => /temp_para|unmanaged_calibration/.test(issue.message))).toBe(false);
-    const applied = await call(`${prefix}/member-addition/apply`, "POST", {...input,
+    const applied = await call<{item: {configRevisionId: string}}>(`${prefix}/member-addition/apply`, "POST", {...input,
       proofToken:preview.body.item.proofToken, clientMutationId:randomUUID(), reason:"Review each driver's own temperature table"});
     expect(applied.status,applied.bodyText).toBe(200);
     const saved = await call<{item:ProjectSourceDraft}>(`${prefix}/project-sources`);
@@ -475,6 +488,25 @@ describe("platform baselines and product overlays through the project workbench"
       expect.objectContaining({definitionId:"pdef_csub_temperature_strings_temp_para",
         effectiveValue:expect.objectContaining({kind:"strings", values:["007","5000"]})}),
     ]));
+
+    type EffectiveTree = Extract<TopologyTree, {view: "effective"}>;
+    const topology = `/api/v2/projects/${scopedProjectId}/config-sets/${set.id}/revisions/${applied.body.item.configRevisionId}/topology`;
+    const [full, managed] = await Promise.all([
+      call<{item: EffectiveTree}>(topology),
+      call<{item: EffectiveTree}>(`${topology}?scope=managed`),
+    ]);
+    expect(full.status, full.bodyText).toBe(200);
+    expect(managed.status, managed.bodyText).toBe(200);
+    expect(parameterTopologyResponseSchema.parse(managed.body)).toEqual(managed.body);
+    expect(parameterTopologyResponseSchema.parse(full.body)).toEqual(full.body);
+    expect(full.body.item.nodes).toHaveLength(6);
+    expect(full.body.item.nodes.flatMap(node => node.effects)).toHaveLength(9);
+    expect(managed.body.item.nodes.map(node => node.locator).sort()).toEqual(["/", "/cell-table", "/text-table"]);
+    expect(managed.body.item.nodes.flatMap(node => node.effects.map(effect => effect.propertyName))).toEqual(["temp_para", "temp_para"]);
+    const fullBytes = Buffer.byteLength(full.bodyText);
+    const managedBytes = Buffer.byteLength(managed.bodyText);
+    expect(managedBytes).toBeLessThan(fullBytes);
+    await annotate(`Full topology ${fullBytes} bytes, managed topology ${managedBytes} bytes, ${bindings.body.items.length} bindings.`);
   },120_000);
 
   it("creates a second private source revision after validating its platform predecessor", async () => {

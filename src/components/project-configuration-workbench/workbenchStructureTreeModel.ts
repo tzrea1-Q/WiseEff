@@ -129,13 +129,13 @@ export function workbenchExpansionPath(
 ): string[] {
   const expanded: string[] = [];
   const seen = new Set<string>();
-  let current = selectedNodePath ? byId.get(selectedNodePath) : undefined;
+  let current = selectedNodePath !== null ? byId.get(selectedNodePath) : undefined;
   while (current && !seen.has(current.id)) {
     seen.add(current.id);
     if (current.children.length > 0 || current.node.properties.length > 0) {
       expanded.push(current.id);
     }
-    current = current.parentId ? byId.get(current.parentId) : undefined;
+    current = current.parentId !== null ? byId.get(current.parentId) : undefined;
   }
   return expanded;
 }

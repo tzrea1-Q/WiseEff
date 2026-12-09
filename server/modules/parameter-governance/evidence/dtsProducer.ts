@@ -95,10 +95,11 @@ async function* readEvidenceProperties(tx: Database, configRevisionId: string, o
   await tx.query("close dts_review_properties");
 }
 
-/** File-activation producer. The caller's source revision and these writes commit or roll back together. */
+/** Activation keeps managed and continuity evidence. An administrator can explicitly collect unknown selectors. */
 export async function produceDtsReviewEvidenceInTransaction(
   tx: Database, root: Database, objectStore: ObjectStore, auth: AuthContext, configRevisionId: string,
-): Promise<void> {
+  mode: "managed" | "discover" = "managed",
+) {
   if (!canAdminParameters(auth)) throw new Error("DTS evidence producer requires parameter administration");
   await lockOrganizationModuleRecognition(tx, parameterOrganizationId(auth));
   const revision = (await tx.query<{ projectId: string; configSetId: string }>(
@@ -116,10 +117,10 @@ export async function produceDtsReviewEvidenceInTransaction(
   const loaded = await createPinCapturingCatalogRuntime(pool, createCatalogKernel(pool)).loadCurrentCatalog(pin);
   if (!loaded.ok) throw new Error(`Current Catalog snapshot unavailable: ${loaded.error.kind}`);
   const snapshot = await loadOrganizationCatalogSnapshot(tx, parameterOrganizationId(auth), loaded.value);
-  const listed = snapshot.listSubjects({ selection: { kind: "all" }, kinds: ["node-type"], lifecycles: [],
-    search: { kind: "absent" }, page: { limit: CatalogPageLimit(Number.MAX_SAFE_INTEGER), after: { kind: "absent" } } });
-  if (listed.status !== "found") throw new Error("DTS owned node subjects unavailable");
-  const ownedNames: string[] = [...new Set(listed.page.items.flatMap((item) => {
+  const listed = mode === "discover" ? snapshot.listSubjects({ selection: { kind: "all" }, kinds: ["node-type"], lifecycles: [],
+    search: { kind: "absent" }, page: { limit: CatalogPageLimit(Number.MAX_SAFE_INTEGER), after: { kind: "absent" } } }) : undefined;
+  if (listed && listed.status !== "found") throw new Error("DTS owned node subjects unavailable");
+  const ownedNames: string[] = [...new Set((listed?.page.items ?? []).flatMap((item) => {
     const detail = snapshot.getSubject(item.id);
     if ((detail.status !== "found" && detail.status !== "retired") || !detail.subject.owner) return [];
     const selector = detail.subject.membership.selector;
@@ -160,16 +161,28 @@ export async function produceDtsReviewEvidenceInTransaction(
   function prepare(identity: ExactSourceRevisionIdentity) {
     return preparation ??= prepareDtsReviewProof(tx, objectStore, identity);
   }
-  const observationIds: string[] = [];
+  let candidateCount = 0;
+  let newEvidenceCount = 0;
+  const observationsWithReview = new Set<string>();
   const reviewEvidenceIds: string[] = [];
   for await (const property of readEvidenceProperties(tx, configRevisionId, parameterOrganizationId(auth), [...unanchoredCandidates], ownedNames)) {
     const compatibleProperty = property.propertyName === "compatible";
     const relations = continuityByCandidate.get(property.logicalNodeId);
-    const unknownOwned = !relations && isUnknownOwned(property);
+    const unknownOwned = isUnknownOwned(property);
     if (!compatibleProperty && !relations && !unknownOwned) continue;
     unanchoredCandidates.delete(property.logicalNodeId);
     const parsed = property.semanticValue ?? parseDtsValue(property.propertyName,property.rawText).value;
     const selectors = compatibleProperty && parsed.kind === "strings" ? catalogCompatibleSelectors(parsed.values).map(DriverCompatible) : [];
+    const matches = new Map(selectors.map((compatible) => [compatible,
+      snapshot.resolveSubject({driverCompatibles:[compatible],
+        nodeTypeFallback:{kind:"absent"}})]));
+    const statuses = [...matches.values()].map((match) => match.status === "matched" && match.subject.kind !== "driver"
+      ? "unknown" : match.status);
+    const hasRegisteredSelector = statuses.some(status => status !== "unknown");
+    if (mode === "managed" && !relations && !hasRegisteredSelector) continue;
+    if (mode === "discover" && compatibleProperty && selectors.length && !statuses.includes("unknown")) continue;
+    const completeMatch = snapshot.resolveSubject({driverCompatibles:selectors,
+      nodeTypeFallback:{kind:"absent"}});
     const identity = {
       organizationId: parameterOrganizationId(auth), projectId: property.projectId, configSetId: property.configSetId,
       configRevisionId, fileId: property.fileId, fileVersionId: property.fileVersionId,
@@ -182,14 +195,7 @@ export async function produceDtsReviewEvidenceInTransaction(
       verifyCompatibleValue(parsed, propertyProof.value);
       if (!relations) continue;
     }
-    const matches = new Map(selectors.map((compatible) => [compatible,
-      snapshot.resolveSubject({driverCompatibles:[compatible],
-        nodeTypeFallback:{kind:"absent"}})]));
-    const completeMatch = snapshot.resolveSubject({driverCompatibles:selectors,
-      nodeTypeFallback:{kind:"absent"}});
-    const statuses = [...matches.values()].map((match) => match.status === "matched" && match.subject.kind !== "driver"
-      ? "unknown" : match.status);
-    const observationStatus = unknownOwned ? "unknown" : relations || completeMatch.status === "ambiguous" ? "ambiguous"
+    const observationStatus = relations || completeMatch.status === "ambiguous" ? "ambiguous" : unknownOwned ? "unknown"
       : statuses.every((status) => status === "matched") ? "matched"
       : statuses.includes("unknown") ? "unknown"
       : statuses.includes("ambiguous") ? "ambiguous"
@@ -206,15 +212,26 @@ export async function produceDtsReviewEvidenceInTransaction(
     )).rows[0];
     await tx.query("reset role");
     if (!occurrence) throw new Error("DTS compatible source occurrence is unavailable");
-    const sourceIdentity = `dts-${compatibleProperty ? "compatible" : unknownOwned ? "owned-node" : "continuity"}-property:${configRevisionId}:${property.propertyOccurrenceId}`;
-    const observed = await ingestSourceBoundEvidenceInTransaction(tx,{
-      organizationId:parameterOrganizationId(auth),sourceIdentity,catalogReleaseId:pin.id,
-      matcherRevision:subjectMatcherRevision,matcherOutput:{status:observationStatus},
-      provenance:{projectId:property.projectId,logicalNodeId:property.logicalNodeId,
-        configRevisionId,sourceOccurrenceId:occurrence.id,sourceLocator:locator},
-    },{kind:"observation"});
-    if (observed.kind !== "observation") throw new Error("DTS source observation was not written");
-    observationIds.push(observed.id);
+    const sourceIdentity = `dts-${compatibleProperty ? "compatible" : relations ? "continuity" : "owned-node"}-property:${configRevisionId}:${property.propertyOccurrenceId}`;
+    // A recognition override can change within the same published release. Reuse an exact immutable source
+    // observation when an operator discovers a newly unregistered selector on that same revision.
+    let observationId = mode === "discover" ? (await tx.query<{ id: string }>(
+      `select id from parameter_catalog.parameter_observations where organization_id=$1 and project_id=$2
+         and logical_node_id=$3 and config_revision_id=$4 and source_occurrence_id=$5 and source_identity=$6
+         and catalog_release_id=$7 and matcher_revision=$8 and source_locator=$9::jsonb`,
+      [parameterOrganizationId(auth),property.projectId,property.logicalNodeId,configRevisionId,occurrence.id,
+        sourceIdentity,pin.id,subjectMatcherRevision,JSON.stringify(locator)],
+    )).rows[0]?.id : undefined;
+    if (!observationId) {
+      const observed = await ingestSourceBoundEvidenceInTransaction(tx,{
+        organizationId:parameterOrganizationId(auth),sourceIdentity,catalogReleaseId:pin.id,
+        matcherRevision:subjectMatcherRevision,matcherOutput:{status:observationStatus},
+        provenance:{projectId:property.projectId,logicalNodeId:property.logicalNodeId,
+          configRevisionId,sourceOccurrenceId:occurrence.id,sourceLocator:locator},
+      },{kind:"observation"});
+      if (observed.kind !== "observation") throw new Error("DTS source observation was not written");
+      observationId = observed.id;
+    }
 
     // Re-read the persisted association. No client or caller-supplied provenance reaches the proof reader.
     const bound = (await tx.query<{ projectId: string; configSetId: string; fileId: string;
@@ -229,11 +246,11 @@ export async function produceDtsReviewEvidenceInTransaction(
          on occurrence.id=observation.source_occurrence_id and occurrence.organization_id=observation.organization_id
          and occurrence.project_id=observation.project_id and occurrence.logical_node_id=observation.logical_node_id
        where observation.id=$1 and observation.organization_id=$2 and observation.project_id=$3`,
-      [observed.id,parameterOrganizationId(auth),property.projectId],
+      [observationId,parameterOrganizationId(auth),property.projectId],
     )).rows;
     if (bound.length !== 1) throw new Error("DTS observation provenance is unavailable");
     const input: CurrentDtsCompatibleSourceInput = {organizationId:parameterOrganizationId(auth),
-      observationId:observed.id,...bound[0]!};
+      observationId,...bound[0]!};
     let proof: ExactDtsSourceProof;
     if (propertyProof) {
       proof = propertyProof;
@@ -244,13 +261,16 @@ export async function produceDtsReviewEvidenceInTransaction(
       proof = source.observationProof;
     }
     if (unknownOwned) {
-      await ingestSourceBoundEvidenceInTransaction(tx, {
-        organizationId: parameterOrganizationId(auth), sourceIdentity: `dts-owned-node:${observed.id}:${property.nodeName}`,
+      const evidence = await ingestSourceBoundEvidenceInTransaction(tx, {
+        organizationId: parameterOrganizationId(auth), sourceIdentity: `dts-owned-node:${observationId}:${property.nodeName}`,
         catalogReleaseId: pin.id, matcherRevision: subjectMatcherRevision, matcherOutput: { status: "unknown" },
         evidence: { nodeType: property.nodeName, sourceProof: JSON.parse(JSON.stringify(proof)) },
-      }, { kind: "review", observationId: observed.id, projectId: property.projectId, configRevisionId });
+      }, { kind: "review", observationId, projectId: property.projectId, configRevisionId });
+      observationsWithReview.add(observationId);
+      candidateCount++;
+      if (evidence.status === "ingested") newEvidenceCount++;
     }
-    if (relations) {
+    if (relations && mode === "managed") {
       await ingestSourceBoundEvidenceInTransaction(tx,{
         organizationId:parameterOrganizationId(auth),
         sourceIdentity:`dts-continuity:${configRevisionId}:${property.logicalNodeId}`,
@@ -258,23 +278,32 @@ export async function produceDtsReviewEvidenceInTransaction(
         matcherOutput:{status:"ambiguous"},
         evidence:{kind:"logical-continuity-decision-needed",priorNodeEquivalent:false,
           relations:JSON.parse(JSON.stringify(relations)),sourceProof:JSON.parse(JSON.stringify(proof))},
-      },{kind:"review",observationId:observed.id,projectId:property.projectId,configRevisionId});
+      },{kind:"review",observationId,projectId:property.projectId,configRevisionId});
+      observationsWithReview.add(observationId);
     }
     for (const compatible of selectors) {
       const matched = matches.get(compatible)!;
       if (completeMatch.status !== "ambiguous" && matched.status === "matched" && matched.subject.kind === "driver") continue;
+      const unregistered = matched.status === "unknown" || (matched.status === "matched" && matched.subject.kind !== "driver");
+      if (mode === "managed" && unregistered) continue;
+      if (mode === "discover" && !unregistered) continue;
       const status = completeMatch.status === "ambiguous" || matched.status === "ambiguous" ? "ambiguous"
         : matched.status === "retired" ? "retired-registration-observed" : "unknown";
-      await ingestSourceBoundEvidenceInTransaction(tx,{
+      const evidence = await ingestSourceBoundEvidenceInTransaction(tx,{
         organizationId:parameterOrganizationId(auth),
-        sourceIdentity:`dts-compatible:${observed.id}:${compatible}`,
+        sourceIdentity:`dts-compatible:${observationId}:${compatible}`,
         catalogReleaseId:pin.id,matcherRevision:subjectMatcherRevision,
         matcherOutput:{status},evidence:{compatible},
-      },{kind:"review",observationId:observed.id,
+      },{kind:"review",observationId,
         projectId:property.projectId,configRevisionId});
+      observationsWithReview.add(observationId);
+      if (mode === "discover") {
+        candidateCount++;
+        if (evidence.status === "ingested") newEvidenceCount++;
+      }
     }
   }
-  if (unanchoredCandidates.size) {
+  if (mode === "managed" && unanchoredCandidates.size) {
     const propertylessCandidates = [...unanchoredCandidates];
     const member = (await tx.query<{ fileId: string; fileVersionId: string }>(
       `select file_id as "fileId",file_version_id as "fileVersionId" from dts_config_revision_members
@@ -316,8 +345,9 @@ export async function produceDtsReviewEvidenceInTransaction(
   if (!finalPin || finalPin.id !== pin.id || finalPin.digest !== pin.digest) {
     throw new Error("Catalog release changed during DTS evidence production");
   }
-  if (observationIds.length || reviewEvidenceIds.length) {
-    const materialized = await materializeReviewItemsInTransaction(tx,parameterOrganizationId(auth),pin,observationIds,reviewEvidenceIds);
+  if (observationsWithReview.size || reviewEvidenceIds.length) {
+    const materialized = await materializeReviewItemsInTransaction(tx,parameterOrganizationId(auth),pin,[...observationsWithReview],reviewEvidenceIds);
     if (!materialized.ok) throw new Error(`Review evidence grouping failed: ${materialized.error.kind}`);
   }
+  return { revisionId: configRevisionId, catalogReleaseId: pin.id, candidateCount, newEvidenceCount };
 }

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { EFFECTIVE_TOPOLOGY_VIEW } from "../../../src/domain/parameter-topology/types";
 
 import type { AuthContext } from "../auth/types";
 import type { Database } from "../../shared/database/client";
@@ -211,6 +212,18 @@ describe("parameter semantic v2 routes", () => {
         view: "effective"
       })
     );
+  });
+
+  it("routes managed effective node detail and rejects incompatible topology options", async () => {
+    const path = "/api/v2/projects/project-1/config-sets/cs-1/revisions/rev-1/topology";
+    for (const query of ["view=source&scope=managed", "scope=full&logicalNodeId=node-1", "logicalNodeId=node-1", "scope=other"]) {
+      expect((await requestJson(makeServer({ db: makeDb() }), `${path}?${query}`)).status).toBe(400);
+    }
+    expect(topologyService.getTopology).not.toHaveBeenCalled();
+    const detail = await requestJson(makeServer({ db: makeDb() }), `${path}?scope=managed&logicalNodeId=node-1`);
+    expect(detail.status).toBe(200);
+    expect(topologyService.getTopology).toHaveBeenCalledWith(expect.anything(), expect.anything(),
+      { projectId: "project-1", configSetId: "cs-1", revisionId: "rev-1", view: EFFECTIVE_TOPOLOGY_VIEW, scope: "managed", logicalNodeId: "node-1" });
   });
 
   it("GET config-set revisions lists real revision ids for viewers", async () => {

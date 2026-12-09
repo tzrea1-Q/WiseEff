@@ -59,7 +59,7 @@ test("imports a raw project source directory with an explicit entry and frozen b
     const exported=await catalogJson(page.request,"GET",`/api/v1/projects/${project}/config-sets/${result.configSetId}/export`);expect(exported.status).toBe(200);const actual=exported.body as ExportConfigSetResult;
     expect(actual.files.map(({name,content})=>({name,content})).sort((a,b)=>a.name.localeCompare(b.name))).toEqual(originals.map(file=>({...file,name:`${root}/${file.name}`})).sort((a,b)=>a.name.localeCompare(b.name)));
     expect(actual.manifest.sourcePackage?.preprocessing?.schemaVersion).toBe("dts-cpp/v1");expect(actual.manifest.sourcePackage?.sharedClosure).toEqual([]);
-    await page.getByRole("tab",{name:"生效配置",exact:true}).click();await page.getByRole("treeitem",{name:"节点 /raw",exact:true}).click();await expect(page.getByLabel("limit 最终值",{exact:true})).toHaveText("<23>");
+    await page.getByRole("tab",{name:"生效配置",exact:true}).click();await page.getByRole("radio",{name:"完整设备树",exact:true}).click();await page.getByRole("treeitem",{name:"节点 /raw",exact:true}).click();await expect(page.getByLabel("limit 最终值",{exact:true})).toHaveText("<23>");
     await page.screenshot({path:testInfo.outputPath("raw-project-effective-1280.png")});expect(failures).toEqual([]);
   }finally{await rm(directory,{recursive:true,force:true});}
 });
@@ -167,7 +167,7 @@ test("#1427 exports original complete sources and imports them into a normally a
   const actualResponse=await catalogJson(page.request,"GET",`/api/v1/projects/${target}/config-sets/${receipt.configSetId}/export`);expect(actualResponse.status).toBe(200);
   const actual=actualResponse.body as ExportConfigSetResult;expect(actual.files).toEqual(expected.files);expect(actual.manifest.sourcePackage).toEqual(expected.manifest.sourcePackage);
   expect(actual.manifest.projectId).toBe(target);expect(actual.manifest.members.map(row=>row.fileId)).not.toEqual(expected.manifest.members.map(row=>row.fileId));
-  await page.getByRole("tab",{name:"生效配置",exact:true}).click();await page.getByRole("treeitem",{name:"节点 /battery",exact:true}).click();
+  await page.getByRole("tab",{name:"生效配置",exact:true}).click();await page.getByRole("radio",{name:"完整设备树",exact:true}).click();await page.getByRole("treeitem",{name:"节点 /battery",exact:true}).click();
   await expect(page.getByLabel("limit 最终值",{exact:true})).toHaveText("<31>");await expect(page.getByText("节点未启用（disabled） · 不可达",{exact:true})).toBeVisible();
   await page.screenshot({path:testInfo.outputPath("package-effective-dark-1280.png")});
   const shared=actual.manifest.members.find(row=>row.sharedReference)!;

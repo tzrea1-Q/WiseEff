@@ -10860,7 +10860,110 @@
     "/api/v2/projects/{projectId}/config-sets/{configSetId}/revisions/{revisionId}/topology": {
       "get": {
         "operationId": "parameterTopology.getTopology",
-        "summary": "Get source or effective DTS topology for a config revision",
+        "summary": "Read the full device tree, the managed effective tree summary, or one managed node and its ordered sources",
+        "tags": [
+          "parameters"
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "configSetId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "revisionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "description": "Defaults to effective.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "source",
+                "effective"
+              ]
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "description": "Defaults to full. Managed scope requires the effective view.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "full",
+                "managed"
+              ]
+            }
+          },
+          {
+            "name": "logicalNodeId",
+            "in": "query",
+            "required": false,
+            "description": "In managed scope, return the selected instance with the ordered sources of its managed properties.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "organizationId",
+            "in": "query",
+            "required": false,
+            "description": "Explicit operating Organization; cross-Organization access requires a platform super administrator. Omitting it preserves the endpoint's existing scope.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParameterTopologyResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "500": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      }
+    },
+    "/api/v2/projects/{projectId}/config-sets/{configSetId}/revisions/{revisionId}/driver-discovery": {
+      "post": {
+        "operationId": "parameterTopology.discoverDtsDrivers",
+        "summary": "Discover unregistered DTS candidates for the exact current revision as a parameter administrator",
         "tags": [
           "parameters"
         ],
@@ -10899,13 +11002,23 @@
             }
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DtsDriverDiscoveryRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful response.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ParameterTopologyResponse"
+                  "$ref": "#/components/schemas/DtsDriverDiscoveryResponse"
                 }
               }
             }
@@ -10917,6 +11030,9 @@
             "$ref": "#/components/responses/ErrorResponse"
           },
           "404": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "409": {
             "$ref": "#/components/responses/ErrorResponse"
           },
           "500": {
@@ -46411,7 +46527,639 @@
       },
       "ParameterTopologyResponse": {
         "type": "object",
+        "properties": {
+          "item": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "projectId": {
+                    "type": "string"
+                  },
+                  "configSetId": {
+                    "type": "string"
+                  },
+                  "revisionId": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string"
+                  },
+                  "incompleteBase": {
+                    "type": "boolean"
+                  },
+                  "diagnostics": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "severity": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "path": {
+                          "type": "string"
+                        },
+                        "startLine": {
+                          "type": "number"
+                        },
+                        "startColumn": {
+                          "type": "number"
+                        },
+                        "guidance": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "severity",
+                        "code",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "view": {
+                    "type": "string",
+                    "enum": [
+                      "source"
+                    ]
+                  },
+                  "nodes": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "contentHash": {
+                          "type": "string"
+                        },
+                        "sourceOrder": {
+                          "type": "number"
+                        },
+                        "startLine": {
+                          "type": "number"
+                        },
+                        "startColumn": {
+                          "type": "number"
+                        },
+                        "endLine": {
+                          "type": "number"
+                        },
+                        "endColumn": {
+                          "type": "number"
+                        },
+                        "fileVersionId": {
+                          "type": "string"
+                        },
+                        "fileName": {
+                          "type": "string"
+                        },
+                        "parentOccurrenceId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "unitAddress": {
+                          "type": "string"
+                        },
+                        "labels": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "refTarget": {
+                          "type": "string"
+                        },
+                        "isOverlayRoot": {
+                          "type": "boolean"
+                        },
+                        "nodePath": {
+                          "type": "string"
+                        },
+                        "enablement": {
+                          "type": "object",
+                          "properties": {
+                            "selfEnabled": {
+                              "type": "boolean"
+                            },
+                            "reachable": {
+                              "type": "boolean"
+                            },
+                            "override": {
+                              "type": "string",
+                              "enum": [
+                                "unstated",
+                                "force-enabled",
+                                "force-disabled",
+                                "nonstandard"
+                              ]
+                            },
+                            "rawStatus": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "rawToken": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "blockingAncestorId": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "blockingAncestorLabel": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "selfEnabled",
+                            "reachable",
+                            "override",
+                            "rawStatus",
+                            "rawToken",
+                            "blockingAncestorId",
+                            "blockingAncestorLabel"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "properties": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "contentHash": {
+                                "type": "string"
+                              },
+                              "sourceOrder": {
+                                "type": "number"
+                              },
+                              "startLine": {
+                                "type": "number"
+                              },
+                              "startColumn": {
+                                "type": "number"
+                              },
+                              "endLine": {
+                                "type": "number"
+                              },
+                              "endColumn": {
+                                "type": "number"
+                              },
+                              "propertyName": {
+                                "type": "string"
+                              },
+                              "rawText": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "contentHash",
+                              "sourceOrder",
+                              "startLine",
+                              "startColumn",
+                              "endLine",
+                              "endColumn",
+                              "propertyName"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "contentHash",
+                        "sourceOrder",
+                        "startLine",
+                        "startColumn",
+                        "endLine",
+                        "endColumn",
+                        "fileVersionId",
+                        "parentOccurrenceId",
+                        "name",
+                        "labels",
+                        "isOverlayRoot",
+                        "nodePath",
+                        "properties"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "projectId",
+                  "configSetId",
+                  "revisionId",
+                  "status",
+                  "incompleteBase",
+                  "diagnostics",
+                  "view",
+                  "nodes"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "projectId": {
+                    "type": "string"
+                  },
+                  "configSetId": {
+                    "type": "string"
+                  },
+                  "revisionId": {
+                    "type": "string"
+                  },
+                  "status": {
+                    "type": "string"
+                  },
+                  "incompleteBase": {
+                    "type": "boolean"
+                  },
+                  "diagnostics": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "severity": {
+                          "type": "string"
+                        },
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "path": {
+                          "type": "string"
+                        },
+                        "startLine": {
+                          "type": "number"
+                        },
+                        "startColumn": {
+                          "type": "number"
+                        },
+                        "guidance": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "severity",
+                        "code",
+                        "message"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "view": {
+                    "type": "string",
+                    "enum": [
+                      "effective"
+                    ]
+                  },
+                  "scope": {
+                    "type": "string",
+                    "enum": [
+                      "managed"
+                    ]
+                  },
+                  "nodes": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "logicalNodeId": {
+                          "type": "string"
+                        },
+                        "locator": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "unitAddress": {
+                          "type": "string"
+                        },
+                        "compatible": {
+                          "type": "string"
+                        },
+                        "parentLogicalNodeId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "enablement": {
+                          "type": "object",
+                          "properties": {
+                            "selfEnabled": {
+                              "type": "boolean"
+                            },
+                            "reachable": {
+                              "type": "boolean"
+                            },
+                            "override": {
+                              "type": "string",
+                              "enum": [
+                                "unstated",
+                                "force-enabled",
+                                "force-disabled",
+                                "nonstandard"
+                              ]
+                            },
+                            "rawStatus": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "rawToken": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "blockingAncestorId": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "blockingAncestorLabel": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "selfEnabled",
+                            "reachable",
+                            "override",
+                            "rawStatus",
+                            "rawToken",
+                            "blockingAncestorId",
+                            "blockingAncestorLabel"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "effects": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "propertyName": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "effectKind": {
+                                "type": "string",
+                                "enum": [
+                                  "set",
+                                  "override",
+                                  "delete"
+                                ]
+                              },
+                              "nodeOccurrenceId": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "propertyOccurrenceId": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "sourceOrder": {
+                                "type": "number"
+                              },
+                              "directive": {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "delete-property",
+                                      "delete-node"
+                                    ]
+                                  },
+                                  "targetNodeLocator": {
+                                    "type": "string"
+                                  },
+                                  "redeclared": {
+                                    "type": "boolean",
+                                    "enum": [
+                                      true
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "targetNodeLocator"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "rawText": {
+                                "type": "string"
+                              },
+                              "valueText": {
+                                "type": "string"
+                              },
+                              "value": {
+                                "type": "object"
+                              },
+                              "source": {
+                                "type": "object",
+                                "properties": {
+                                  "startLine": {
+                                    "type": "number"
+                                  },
+                                  "startColumn": {
+                                    "type": "number"
+                                  },
+                                  "endLine": {
+                                    "type": "number"
+                                  },
+                                  "endColumn": {
+                                    "type": "number"
+                                  },
+                                  "fileId": {
+                                    "type": "string"
+                                  },
+                                  "fileVersionId": {
+                                    "type": "string"
+                                  },
+                                  "sourceName": {
+                                    "type": "string"
+                                  },
+                                  "nodePath": {
+                                    "type": "string"
+                                  },
+                                  "sharedReference": {
+                                    "type": "object",
+                                    "properties": {
+                                      "referenceId": {
+                                        "type": "string"
+                                      },
+                                      "resourceId": {
+                                        "type": "string"
+                                      },
+                                      "versionId": {
+                                        "type": "string"
+                                      },
+                                      "version": {
+                                        "type": "number"
+                                      },
+                                      "memberId": {
+                                        "type": "string"
+                                      },
+                                      "digest": {
+                                        "type": "string"
+                                      },
+                                      "readOnly": {
+                                        "type": "boolean",
+                                        "enum": [
+                                          true
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "referenceId",
+                                      "resourceId",
+                                      "versionId",
+                                      "version",
+                                      "memberId",
+                                      "digest",
+                                      "readOnly"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "required": [
+                                  "fileId",
+                                  "fileVersionId",
+                                  "sourceName"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "propertyName",
+                              "effectKind",
+                              "nodeOccurrenceId",
+                              "propertyOccurrenceId",
+                              "sourceOrder"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "logicalNodeId",
+                        "locator",
+                        "name",
+                        "parentLogicalNodeId",
+                        "effects"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "projectId",
+                  "configSetId",
+                  "revisionId",
+                  "status",
+                  "incompleteBase",
+                  "diagnostics",
+                  "view",
+                  "nodes"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "additionalProperties": false,
         "x-wiseeff-schema": "ParameterTopologyResponse"
+      },
+      "DtsDriverDiscoveryRequest": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-wiseeff-schema": "DtsDriverDiscoveryRequest"
+      },
+      "DtsDriverDiscoveryResponse": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "object",
+            "properties": {
+              "revisionId": {
+                "type": "string"
+              },
+              "catalogReleaseId": {
+                "type": "string"
+              },
+              "candidateCount": {
+                "type": "number"
+              },
+              "newEvidenceCount": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "revisionId",
+              "catalogReleaseId",
+              "candidateCount",
+              "newEvidenceCount"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "additionalProperties": false,
+        "x-wiseeff-schema": "DtsDriverDiscoveryResponse"
       },
       "ProjectParameterBindingListResponse": {
         "type": "object",

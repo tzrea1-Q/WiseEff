@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DtsStructuredRepository, DtsStructureResult } from "@/application/ports/DtsStructuredRepository";
 import type { ParameterFileRepository } from "@/application/ports/ParameterFileRepository";
 import type { ParameterTopologyRepository } from "@/application/ports/ParameterTopologyRepository";
+import type { EffectiveTopologyNode, TopologyTree } from "@/domain/parameter-topology/types";
 import { ToastProvider } from "@/components/common/toast/ToastProvider";
 import { WiseEffApiError,createApiClient } from "@/infrastructure/http/apiClient";
 import * as memberAdditionClient from "@/infrastructure/http/canonicalMemberAdditionClient";
@@ -769,7 +770,7 @@ describe("ProjectConfigurationWorkbench", () => {
     renderWorkbench({ apiMode: true, search: "?configSet=cs-default&tab=effective&revision=historical-revision",
       dtsRepository: createDtsRepository({ listConfigSetFiles: vi.fn(async () => []) }), topologyRepository: createTopologyRepository({ getTopology }) });
     expect(await screen.findByRole("treeitem", { name: "节点 /historical" })).toBeVisible();
-    expect(getTopology).toHaveBeenCalledWith(PROJECT.id, "cs-default", "historical-revision", "effective");
+    expect(getTopology).toHaveBeenCalledWith(PROJECT.id, "cs-default", "historical-revision", "effective", { scope: "managed" });
   });
   it("loads the latest failed revision and surfaces metadata failures with a scoped retry", async () => {
     const listConfigRevisions = vi.fn<ParameterTopologyRepository["listConfigRevisions"]>()
@@ -782,28 +783,95 @@ describe("ProjectConfigurationWorkbench", () => {
     expect(await screen.findByText("修订读取失败")).toBeVisible();
     expect(getTopology).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: /^重试$/ }));
-    expect(await screen.findByText("当前配置修订没有生效设备树节点。")).toBeVisible();
+    expect(await screen.findByText("此修订没有已纳管的设备树参数")).toBeVisible();
     expect(listConfigRevisions).toHaveBeenLastCalledWith(PROJECT.id, "cs-default");
-    expect(getTopology).toHaveBeenCalledWith(PROJECT.id, "cs-default", "current", "effective");
+    expect(getTopology).toHaveBeenCalledWith(PROJECT.id, "cs-default", "failed-revision", "effective", { scope: "managed" });
   });
-  it("defaults to the complete effective tree, keeps compatible instances separate, and retries a failed read", async () => {
+  const node = (id: string, rawText: string): EffectiveTopologyNode => ({
+    id, logicalNodeId: id, locator: `/${id}`, name: id, compatible: "same,device", parentLogicalNodeId: null,
+    effects: [{ id: `effect-${id}`, propertyName: "limit", effectKind: "set", nodeOccurrenceId: id, propertyOccurrenceId: id, sourceOrder: 0, rawText }]
+  });
+  const tree = (nodes: EffectiveTopologyNode[]): TopologyTree => ({
+    view: "effective", projectId: PROJECT.id, configSetId: "cs-default", revisionId: "rev-cs-listed", nodes
+  });
+
+  it("reads only managed final values until selection, retries details and drops a late response from another node", async () => {
+    const first = node("one", "<1>"), second = node("two", "<2>");
+    let completeFirst!: (response: TopologyTree) => void;
     const getTopology = vi.fn<ParameterTopologyRepository["getTopology"]>()
       .mockRejectedValueOnce(new Error("读取失败"))
-      .mockResolvedValue({ view: "effective", projectId: PROJECT.id, configSetId: "cs-default", revisionId: "fixed-revision", nodes: [
-        { id: "one", logicalNodeId: "one", locator: "/first@1", name: "first", unitAddress: "1", compatible: "same,device", parentLogicalNodeId: null,
-          effects: [{ id: "e1", propertyName: "limit", effectKind: "set", nodeOccurrenceId: "o1", propertyOccurrenceId: "p1", sourceOrder: 0, rawText: "<1>" }] },
-        { id: "two", logicalNodeId: "two", locator: "/second@2", name: "second", unitAddress: "2", compatible: "same,device", parentLogicalNodeId: null,
-          effects: [{ id: "e2", propertyName: "limit", effectKind: "set", nodeOccurrenceId: "o2", propertyOccurrenceId: "p2", sourceOrder: 0, rawText: "<2>" }] }
-      ] });
-    renderWorkbench({ apiMode: true, topologyRepository: createTopologyRepository({ getTopology }), syncSearch: true });
-    await screen.findByRole("button", { name: "重试" });
-    fireEvent.click(screen.getByRole("button", { name: "重试" }));
-    await screen.findByRole("treeitem", { name: "节点 /first@1" });
-    expect(screen.getByLabelText("limit 最终值")).toHaveTextContent("<1>");
-    fireEvent.click(screen.getByRole("treeitem", { name: "节点 /second@2" }));
+      .mockResolvedValueOnce(tree([first, second]))
+      .mockImplementationOnce(() => new Promise(resolve => { completeFirst = resolve; }))
+      .mockRejectedValueOnce(new Error("详情读取失败"))
+      .mockResolvedValueOnce(tree([second]));
+    const fileRepository = createFileRepository(), dtsRepository = createDtsRepository();
+    renderWorkbench({ apiMode: true, fileRepository, dtsRepository, topologyRepository: createTopologyRepository({ getTopology }), syncSearch: true });
+    await userEvent.click(await screen.findByRole("button", { name: "重试" }));
+    await screen.findByRole("treeitem", { name: "节点 /one" });
+    expect(screen.getByRole("radio", { name: "本项目纳管参数" })).toBeChecked();
+    expect(screen.getByText("选择设备树节点以查看最终值和来源。")).toBeVisible();
+    expect(getTopology.mock.calls.map(call => call[4])).toEqual([{ scope: "managed" }, { scope: "managed" }]);
+    await userEvent.click(screen.getByRole("treeitem", { name: "节点 /one" }));
+    expect(screen.getByRole("status", { name: "正在加载节点详情…" })).toBeVisible();
+    await userEvent.click(screen.getByRole("treeitem", { name: "节点 /two" }));
+    expect(await screen.findByText("详情读取失败")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "重试" }));
+    expect(await screen.findByLabelText("limit 最终值")).toHaveTextContent("<2>");
+    await act(async () => completeFirst(tree([first])));
     expect(screen.getByLabelText("limit 最终值")).toHaveTextContent("<2>");
-    expect(screen.getByRole("tab", { name: "生效配置" })).toHaveAttribute("aria-selected", "true");
+    expect(fileRepository.downloadVersion).not.toHaveBeenCalled();
+    expect(dtsRepository.getStructure).not.toHaveBeenCalled();
+    expect(getTopology.mock.calls.slice(2).map(call => call[4])).toEqual([
+      { scope: "managed", logicalNodeId: "one" }, { scope: "managed", logicalNodeId: "two" }, { scope: "managed", logicalNodeId: "two" }
+    ]);
     expect(screen.queryByRole("complementary", { name: "检查器" })).not.toBeInTheDocument();
+  });
+
+  it("keeps an empty managed tree until the user opens the complete tree and restores the empty state on return", async () => {
+    const raw = node("raw", "<23>");
+    const getTopology = vi.fn<ParameterTopologyRepository["getTopology"]>(async (_project, _config, _revision, _view, options) =>
+      tree(options?.scope === "full" ? [raw] : []));
+    renderWorkbench({ apiMode: true, topologyRepository: createTopologyRepository({ getTopology }), syncSearch: true });
+    expect(await screen.findByText("此修订没有已纳管的设备树参数")).toBeVisible();
+    expect(getTopology.mock.calls.map(call => call[4])).toEqual([{ scope: "managed" }]);
+    const action = screen.getByRole("button", { name: "查看完整设备树" });
+    await userEvent.click(action);
+    expect(await screen.findByLabelText("limit 最终值")).toHaveTextContent("<23>");
+    expect(screen.getByRole("radio", { name: "完整设备树" })).toBeChecked();
+    await userEvent.click(screen.getByRole("radio", { name: "本项目纳管参数" }));
+    expect(await screen.findByText("此修订没有已纳管的设备树参数")).toBeVisible();
+    expect(screen.queryByRole("treeitem", { name: "节点 /raw" })).not.toBeInTheDocument();
+    expect(getTopology.mock.calls.map(call => call[4])).toEqual([{ scope: "managed" }, { scope: "full" }, { scope: "managed" }]);
+  });
+
+  it.each([
+    ["?configSet=cs-default&tab=effective&node=/raw", true],
+    ["?configSet=cs-default&tab=effective&treeScope=managed&node=/raw", false]
+  ])("preserves unscoped historical node links and honors explicit scope for %s", async (search, legacy) => {
+    const getTopology = vi.fn<ParameterTopologyRepository["getTopology"]>(async (_p, _c, _r, _v, options) =>
+      tree(options?.scope === "full" ? [node("raw", "<23>")] : [node("known", "<1>")]));
+    renderWorkbench({ apiMode: true, search, topologyRepository: createTopologyRepository({ getTopology }), syncSearch: true });
+    if (legacy) {
+      expect(await screen.findByLabelText("limit 最终值")).toHaveTextContent("<23>");
+      expect(screen.getByRole("radio", { name: "完整设备树" })).toBeChecked();
+    } else {
+      expect(await screen.findByText("所选节点不在当前设备树范围内。")).toBeVisible();
+    }
+    expect(getTopology.mock.calls.map(call => call[4]?.scope)).toEqual(legacy ? ["managed", "full"] : ["managed"]);
+  });
+  it("retains a selected property across explicit scopes without reading unadmitted details", async () => {
+    const known = node("known", "<1>");
+    const raw = { ...known, effects: [...known.effects, { ...known.effects[0]!, id: "unknown", propertyName: "unknown", rawText: "<2>" }] };
+    const getTopology = vi.fn<ParameterTopologyRepository["getTopology"]>(async (_p, _s, _r, _v, options) =>
+      tree(options?.scope === "full" ? [raw] : [known]));
+    renderWorkbench({ apiMode: true, search: "?configSet=cs-default&tab=effective&treeScope=managed&node=/known&property=unknown",
+      topologyRepository: createTopologyRepository({ getTopology }), syncSearch: true });
+    expect(await screen.findByText("所选属性不在本项目纳管范围内。")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "查看完整设备树" }));
+    expect(await screen.findByLabelText("unknown 最终值")).toHaveTextContent("<2>");
+    await userEvent.click(screen.getByRole("radio", { name: "本项目纳管参数" }));
+    expect(await screen.findByText("所选属性不在本项目纳管范围内。")).toBeVisible();
+    expect(getTopology.mock.calls.map(call => call[4])).toEqual([{ scope: "managed" }, { scope: "full" }, { scope: "managed" }]);
   });
   it("follows source scrolling in the tree without replacing the explicit source focus", async () => {
     renderSourceWorkbench({ search: "?configSet=cs-default&file=file-board&node=regulator", syncSearch: true });
@@ -2302,6 +2370,25 @@ describe("ProjectConfigurationWorkbench", () => {
     const inspector = screen.getByRole("complementary", { name: "配置检查器" });
     expect(inspector).toHaveTextContent("model");
     expect(inspector).toHaveTextContent("字符串列表");
+  });
+
+  it.each([true, false])("shows the pinned version and root path for a historical property (version listed: %s)", async (listed) => {
+    const version = { id: "version-board-11", fileId: "file-board", versionNumber: 11, checksum: "old",
+      sizeBytes: 82, parsedIndex: {}, origin: "upload" as const, createdAt: "2026-08-06T08:00:00.000Z" };
+    renderWorkbench({
+      search: "?configSet=cs-default&file=file-board&sourceMode=history&version=version-board-11&tab=source&node=%2F&property=model&line=2&column=3",
+      fileRepository: createFileRepository({ listVersions: vi.fn(async () => listed ? [version] : []) }),
+      dtsRepository: createDtsRepository({ getStructure: vi.fn(async () => ({
+        nodes: [{ ...BOARD_STRUCTURE.nodes[0]!, nodePath: "", name: "/" }]
+      })) })
+    });
+    await waitFor(() => expect(screen.getByRole("treeitem", { name: "属性 /model" })).toHaveAttribute("aria-selected", "true"));
+    await ensureInspectorOpen();
+    fireEvent.click(await screen.findByText("属性与来源详情"));
+    const inspector = screen.getByRole("complementary", { name: "配置检查器" });
+    expect(within(inspector).getByText("节点路径").nextElementSibling).toHaveTextContent("/");
+    await waitFor(() => expect(within(inspector).getByText("源版本").nextElementSibling)
+      .toHaveTextContent(listed ? "v11" : version.id));
   });
 
   it("retries only the structure tree when structure loading fails", async () => {

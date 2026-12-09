@@ -23,6 +23,7 @@ import type { DtsWorkbenchTreeNode } from "@/application/parameters/buildDtsTopo
 import type {
   BindingHistoryEntry,
   CanonicalDtsDefinitionDetail,
+  EffectiveTopologyEffect,
   EffectiveTopologyNode,
   ParameterSpecDetail,
   SourceTopologyNode
@@ -51,7 +52,7 @@ type WorkbenchResultsMode = "parameters" | "dtsSource";
 
 type PrimaryDtsSource = {
   fileName: string;
-  versionNumber: number;
+  versionNumber?: number;
   text: string;
 };
 
@@ -67,10 +68,10 @@ export type DtsParameterWorkbenchProps = {
   revisionId?: string;
   layoutMode?: "desktop" | "tablet" | "mobile";
   /** Kept for API compatibility; browse UI is effective-only and surfaces source via provenance. */
-  sourceRows: DtsParameterWorkbenchRow[];
+  sourceRows?: DtsParameterWorkbenchRow[];
   effectiveRows: DtsParameterWorkbenchRow[];
   /** Kept for API compatibility; parent workspace may still pass topology nodes. */
-  sourceNodes: SourceTopologyNode[];
+  sourceNodes?: SourceTopologyNode[];
   effectiveNodes: EffectiveTopologyNode[];
   /** Admin module registry — used to nest the module navigator by parentId. */
   moduleRegistry?: ParameterModuleRegistry;
@@ -92,6 +93,7 @@ export type DtsParameterWorkbenchProps = {
   onEditNodeEnablement?: (logicalNodeId: string) => void;
   /** Loads per-binding revision history when a detail dialog opens. */
   loadBindingHistory?: (bindingId: string) => Promise<BindingHistoryEntry[]>;
+  loadNodeEffects?: (logicalNodeId: string) => Promise<EffectiveTopologyEffect[]>;
   /** Loads cross-project compare peers when a detail dialog opens. */
   loadBindingCompare?: (bindingId: string) => Promise<BindingCompareEntry[]>;
   /** Loads parameter-spec meaning/example fields when a detail dialog opens. */
@@ -121,7 +123,7 @@ export type DtsParameterWorkbenchProps = {
   /** Called when the user asks to export the currently visible rows (semantic export). */
   onExportRows?: (rows: DtsParameterWorkbenchRow[]) => void;
   /** Loads the project's primary DTS source when entering tech view. */
-  loadPrimaryDtsSource?: (sourceFileName?: string) => Promise<PrimaryDtsSource>;
+  loadPrimaryDtsSource?: (sourceFileName?: string, source?: EffectiveTopologyEffect["source"]) => Promise<PrimaryDtsSource>;
 };
 
 function selectedSubtreeBindingIds(
@@ -210,6 +212,7 @@ export function DtsParameterWorkbench({
   onCreateDraft,
   onEditNodeEnablement,
   loadBindingHistory,
+  loadNodeEffects,
   loadBindingCompare,
   loadParameterSpec,
   loadLatestParameterSpec,
@@ -303,10 +306,14 @@ export function DtsParameterWorkbench({
   }, [currentRows, editRequestToken, projectId, requestedEditBindingId, setSelectedNodeId]);
 
   const [dtsSourceStatus, setDtsSourceStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
-  const [dtsSource, setDtsSource] = useState<PrimaryDtsSource | null>(null);
-  const [sourceFocusLine, setSourceFocusLine] = useState<number | null>(null);
-  const [sourceFileName, setSourceFileName] = useState<string | undefined>();
-  useEffect(() => { setSourceFocusLine(null); }, [effectiveSelectedNodeId]);
+  const [loadedSource, setLoadedSource] = useState<{ revisionId?: string; source: PrimaryDtsSource } | null>(null);
+  const dtsSource = loadedSource?.revisionId === revisionId ? loadedSource?.source ?? null : null;
+  const [focusBindingSource, setFocusBindingSource] = useState(false);
+  const [sourceBindingId, setSourceBindingId] = useState<string | null>(null);
+  const sourceRow = sourceBindingId ? currentRows.find(row => row.bindingId === sourceBindingId) : undefined;
+  const sourceLocation = sourceRow?.effects.at(-1)?.source;
+  const sourceName = sourceRow?.sourceFileName ?? undefined;
+  useEffect(() => { setFocusBindingSource(false); }, [effectiveSelectedNodeId]);
   const [dtsSourceErrorMessage, setDtsSourceErrorMessage] = useState<string | null>(null);
   const [dtsSourceLoadToken, setDtsSourceLoadToken] = useState(0);
   const [findNextToken, setFindNextToken] = useState(0);
@@ -320,7 +327,7 @@ export function DtsParameterWorkbench({
   const loadDtsSource = useCallback(() => {
     if (!loadPrimaryDtsSource) {
       setDtsSourceStatus("error");
-      setDtsSource(null);
+      setLoadedSource(null);
       setDtsSourceErrorMessage(null);
       return;
     }
@@ -334,17 +341,27 @@ export function DtsParameterWorkbench({
       return undefined;
     }
     let cancelled = false;
-    void loadPrimaryDtsSource(sourceFileName)
+    setDtsSourceStatus("loading");
+    setLoadedSource(null);
+    if (sourceBindingId && (!sourceName || (loadNodeEffects && !sourceLocation))) {
+      setDtsSourceStatus("error");
+      setDtsSourceErrorMessage("当前配置修订没有此参数的已核实来源文件。");
+      return;
+    }
+    const request = sourceLocation
+      ? loadPrimaryDtsSource(sourceName, sourceLocation)
+      : loadPrimaryDtsSource(sourceName);
+    void request
       .then((source) => {
         if (!cancelled) {
-          setDtsSource(source);
+          setLoadedSource({ revisionId, source });
           setDtsSourceStatus("ready");
           setDtsSourceErrorMessage(null);
         }
       })
       .catch((error: unknown) => {
         if (!cancelled) {
-          setDtsSource(null);
+          setLoadedSource(null);
           setDtsSourceStatus("error");
           setDtsSourceErrorMessage(presentError(error, "无法加载 DTS 源码，请稍后重试。"));
         }
@@ -352,7 +369,7 @@ export function DtsParameterWorkbench({
     return () => {
       cancelled = true;
     };
-  }, [dtsSourceLoadToken, loadPrimaryDtsSource, resultsMode, sourceFileName]);
+  }, [dtsSourceLoadToken, loadPrimaryDtsSource, loadNodeEffects, resultsMode, sourceBindingId, sourceName, sourceLocation, revisionId]);
 
   const enterDtsSourceMode = () => {
     setResultsMode("dtsSource");
@@ -824,7 +841,7 @@ export function DtsParameterWorkbench({
             labelKind="text"
             emptyMessage="暂无模块分组"
             ariaLabel="业务模块树"
-            onSelectNode={(nodeId) => { setSourceFocusLine(null); setSelectedNodeId((current) => current === nodeId ? null : nodeId); }}
+            onSelectNode={(nodeId) => { setFocusBindingSource(false); setSelectedNodeId((current) => current === nodeId ? null : nodeId); }}
           />
         </>}
       >
@@ -867,7 +884,7 @@ export function DtsParameterWorkbench({
               fileName={dtsSource.fileName}
               versionNumber={dtsSource.versionNumber}
               text={dtsSource.text}
-              focusLine={sourceFocusLine ?? moduleFocusLine}
+              focusLine={focusBindingSource ? sourceRow?.sourceLine : moduleFocusLine}
               findQuery={dtsFindQuery}
               findNextToken={findNextToken}
               onFindStatusChange={onFindStatusChange}
@@ -883,6 +900,7 @@ export function DtsParameterWorkbench({
         <DtsBindingDetailDialog
           key={selectedRow.bindingId}
           row={selectedRow}
+          loadNodeEffects={loadNodeEffects}
           organizationId={organizationId}
           canEdit={canEdit && Boolean(onCreateDraft)}
           historyEntries={historyEntries}
@@ -919,8 +937,8 @@ export function DtsParameterWorkbench({
           onUseCompareAsDraft={onCreateDraft ? useCompareAsDraft : undefined}
           onStartDtsReload={onStartDtsReload ? () => onStartDtsReload(selectedRow.bindingId) : undefined}
           onOpenSource={loadPrimaryDtsSource && selectedRow.sourceFileName ? () => {
-            setSourceFileName(selectedRow.sourceFileName!);
-            setSourceFocusLine(selectedRow.sourceLine);
+            setSourceBindingId(selectedRow.bindingId);
+            setFocusBindingSource(true);
             closeDetail();
             setResultsMode("dtsSource");
             loadDtsSource();

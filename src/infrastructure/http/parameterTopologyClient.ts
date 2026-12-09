@@ -5,6 +5,7 @@ import type {
   NodeEnablementDraftResult,
   NodeEnablementDraft,
   ParameterTopologyRepository,
+  TopologyReadOptions,
 } from "@/application/ports/ParameterTopologyRepository";
 import type {
   BindingCompareEntry,
@@ -20,6 +21,7 @@ import type {
   TopologyTree,
   ValidationRun,
 } from "@/domain/parameter-topology/types";
+import { EFFECTIVE_TOPOLOGY_VIEW } from "@/domain/parameter-topology/types";
 import { createApiClient, WiseEffApiError } from "./apiClient";
 import { createDefaultApiClient } from "./defaultApiClient";
 import { presentError } from "./presentError";
@@ -161,8 +163,11 @@ function buildTopologyPath(
   configSetId: string,
   revisionId: string,
   view: "source" | "effective",
+  options?: TopologyReadOptions,
 ) {
   const params = new URLSearchParams({ view });
+  if (options?.scope) params.set("scope", options.scope);
+  if (options?.logicalNodeId) params.set("logicalNodeId", options.logicalNodeId);
   return appendQuery(
     `/api/v2/projects/${encodeURIComponent(projectId)}/config-sets/${encodeURIComponent(configSetId)}/revisions/${encodeURIComponent(revisionId)}/topology`,
     params,
@@ -522,10 +527,13 @@ export function createHttpParameterTopologyRepository(
       >(buildConfigRevisionsPath(projectId, configSetId));
       return response.items.map(configRevisionFromDto);
     },
-    async getTopology(projectId, configSetId, revisionId, view) {
+    async getTopology(projectId, configSetId, revisionId, view, options) {
       const response = await apiClient.get<ItemEnvelope<TopologyTree>>(
-        buildTopologyPath(projectId, configSetId, revisionId, view),
+        buildTopologyPath(projectId, configSetId, revisionId, view, options),
       );
+      if (options?.scope === "managed" && (response.item?.view !== EFFECTIVE_TOPOLOGY_VIEW || response.item.scope !== "managed")) {
+        throw new Error("服务端未返回本项目纳管范围，请确认服务端版本并重试。");
+      }
       return response.item;
     },
     async listMappingTasks(projectId) {

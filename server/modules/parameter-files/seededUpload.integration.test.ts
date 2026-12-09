@@ -35,6 +35,7 @@ import { createLocalObjectStore } from "../logs/objectStore";
 import { resolveParameterIdentityMode } from "../parameter-kernel/parameterIdentityMode";
 import { ensureCanonicalCatalogAfterLegacySeed } from "../parameter-bindings/seedInitialization/seedCanonicalAfterLegacy";
 import { registerParameterFileRoutes } from "./routes";
+import { registerParameterTopologyRoutes } from "../parameter-topology/routes";
 
 const organizationId = "org-chargelab";
 const auth = makeTestAuthContext({
@@ -216,6 +217,7 @@ describe("seeded post-cutover DTS upload with a published Catalog", () => {
     const options = { db, objectStore, getCurrentAuthContext: () => auth };
     registerCatalogProjectValueConsumerRoutes(router, options);
     registerParameterFileRoutes(router, options);
+    registerParameterTopologyRoutes(router, options);
     registerParameterCatalogApi(router, { db, objectStore, resolveAuth: () => auth });
     const errors: unknown[] = [];
     const server = createHttpServer({
@@ -288,6 +290,14 @@ describe("seeded post-cutover DTS upload with a published Catalog", () => {
     expect(second.item.id).toBe(first.item.id);
     expect(second.item.currentVersionId).toBe(second.version.id);
     expect(second.version.versionNumber).toBe(2);
+    const { server } = makeServer();
+    const revisions = await requestJson<{items:Array<{id:string}>}>(server,
+      `/api/v2/projects/aurora/config-sets/${configSet.item.id}/revisions`);
+    expect(revisions.status,revisions.bodyText).toBe(200);
+    const scan = await requestJson(server,
+      `/api/v2/projects/aurora/config-sets/${configSet.item.id}/revisions/${revisions.body.items[0]!.id}/driver-discovery`,
+      {method:"POST", body:"{}"});
+    expect(scan.status,scan.bodyText).toBe(200);
     const discovery = await discover("aurora");
     const observed = discovery.items.find((item) => item.source.status === "current"
       && item.source.fileVersionId === second.version.id);

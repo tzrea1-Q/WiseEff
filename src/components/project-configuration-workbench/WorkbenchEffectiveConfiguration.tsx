@@ -13,6 +13,13 @@ import { presentError } from "@/infrastructure/http/presentError";
 const finalValue = (effect: EffectiveTopologyEffect) => formatDtsValueForUi(effect.valueText ?? effect.rawText, effect.value,
   effect.effectKind === "delete" ? "deleted" : "present");
 
+function setSourcePosition(params: URLSearchParams, source: NonNullable<EffectiveTopologyEffect["source"]>) {
+  if (source.startLine) params.set("line", String(source.startLine));
+  else params.delete("line");
+  if (source.startLine && source.startColumn) params.set("column", String(source.startColumn));
+  else params.delete("column");
+}
+
 export function effectivePropertyChains(node: EffectiveTopologyNode) {
   const chains = new Map<string, EffectiveTopologyEffect[]>();
   for (const effect of [...node.effects].sort((a, b) => a.sourceOrder - b.sourceOrder)) {
@@ -24,7 +31,7 @@ export function effectivePropertyChains(node: EffectiveTopologyNode) {
   return chains;
 }
 
-/** Complete logical instances, independently of organization business navigation. */
+/** Render the logical instances and property values supplied for the selected scope. */
 export function effectiveStructureNodes(nodes: EffectiveTopologyNode[]): DtsStructuralNode[] {
   return nodes.map(node => ({ nodePath: node.locator, name: node.name, unitAddress: node.unitAddress,
     labels: [], compatible: node.compatible, status: node.enablement?.rawToken ?? undefined, phandleRefs: [],
@@ -42,12 +49,13 @@ type Props = {
   revisionId: string;
   search: string;
   blockingAncestorPath?: string;
+  scope?: "managed" | "full";
   onNavigate?: (path: string) => void;
   overrideTargets?: Array<{ fileId: string; fileName: string }>;
   onPrepareOverride?: (input: ProjectLocalOverrideInput) => Promise<void>;
 };
 
-export function WorkbenchEffectiveConfiguration({ node, projectId, configSetId, revisionId, search, blockingAncestorPath, onNavigate, overrideTargets = [], onPrepareOverride }: Props) {
+export function WorkbenchEffectiveConfiguration({ node, projectId, configSetId, revisionId, search, blockingAncestorPath, scope = "full", onNavigate, overrideTargets = [], onPrepareOverride }: Props) {
   const [editing, setEditing] = useState<string | null>(null);
   const [rawText, setRawText] = useState("");
   const [targetFileId, setTargetFileId] = useState("");
@@ -69,8 +77,11 @@ export function WorkbenchEffectiveConfiguration({ node, projectId, configSetId, 
     params.set("configSet", configSetId); params.set("revision", revisionId); params.set("tab", "source");
     params.set("file", effect.source!.fileId); params.set("version", effect.source!.fileVersionId);
     params.set("sourceMode", "history");
-    if (effect.source!.startLine) params.set("line", String(effect.source!.startLine)); else params.delete("line");
-    params.set("node", node.locator); params.set("property", effect.propertyName ?? "");
+    setSourcePosition(params, effect.source!);
+    params.set("treeScope", scope);
+    params.set("node", (effect.source!.nodePath ?? node.locator) || "/");
+    if (params.get("node") !== node.locator) params.set("effectiveNode", node.locator); else params.delete("effectiveNode");
+    params.set("property", effect.propertyName ?? "");
     params.delete("inspector"); params.delete("candidate"); params.delete("baseline");
     return `/parameter-admin/projects/${encodeURIComponent(projectId)}/configuration?${params}`;
   };
@@ -88,7 +99,7 @@ export function WorkbenchEffectiveConfiguration({ node, projectId, configSetId, 
     const params = new URLSearchParams(search);
     params.set("resource", shared.resourceId); params.set("version", shared.versionId);
     params.set("member", shared.memberId);
-    if (effect.source!.startLine) params.set("line", String(effect.source!.startLine)); else params.delete("line");
+    setSourcePosition(params, effect.source!);
     params.set("tab", "source");
     params.set("projectContext", sourcePath(effect));
     return <a href={`/parameter-admin/sources?${params}`} onClick={follow}>共享资源 v{shared.version}</a>;
@@ -117,7 +128,7 @@ export function WorkbenchEffectiveConfiguration({ node, projectId, configSetId, 
     {node.effects.filter(effect => effect.directive?.kind === "delete-node").map(effect => <p key={effect.id}>
       {effect.directive!.redeclared ? "节点曾显式删除，后续已重新声明" : "已显式删除节点"} <code>{effect.directive!.targetNodeLocator}</code> · {sourceLink(effect)}
     </p>)}
-    {chains.size === 0 ? <SectionEmpty message="此节点没有参数属性。" /> : <dl className="configuration-workbench__effective-properties">
+    {chains.size === 0 ? <SectionEmpty message={scope === "managed" ? "此节点用于定位下级纳管参数。" : "此节点没有参数属性。"} /> : <dl className="configuration-workbench__effective-properties">
       {[...chains].filter(([name]) => !editing || name === editing).map(([name, chain]) => {
         const final = chain.at(-1)!;
         return <div key={name} data-effective-property={name}>

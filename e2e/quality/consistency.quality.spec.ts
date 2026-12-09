@@ -644,6 +644,12 @@ for (const route of consistencyReadOnlyRoutes) {
         if (/^\/parameter-admin\/projects\/[^/]+\/(?:configuration|files|config-sets|structure|conflicts)$/.test(routePath)) {
           const workbench = page.getByRole("region", { name: "项目配置工作台", exact: true });
           const files = page.getByRole("dialog", { name: "配置组成", exact: true });
+          if (route.path === "/parameter-admin/projects/aurora/configuration") {
+            await expect(workbench.getByRole("tab", { name: "生效配置", exact: true, selected: true })).toBeVisible();
+            await expect(workbench.getByRole("radio", { name: "本项目纳管参数", exact: true })).toBeChecked();
+            await expect(workbench.getByRole("treeitem", { name: /^节点 .*battery_cccv/ }).first()).toBeVisible();
+            await expect(workbench.getByRole("main", { name: /(?:DTS|JSON) 源码$/ })).toHaveCount(0);
+          }
           const requestedInspector = new URLSearchParams(route.path.split("?")[1]).get("inspector")
             ?? (routePath.endsWith("/config-sets") ? "config-set" : routePath.endsWith("/files") ? "file" : null);
           if (requestedInspector === "config-set") {
@@ -694,7 +700,7 @@ for (const route of consistencyReadOnlyRoutes) {
           const legacyConflictsUrl = new URL(page.url());
           legacyConflictsUrl.searchParams.set("tab", "conflicts");
           await page.goto(legacyConflictsUrl.toString());
-          await settleQualityRoute(page, legacyConflictsUrl.pathname, { readOnly: true });
+          await settleQualityRoute(page, legacyConflictsUrl.pathname + legacyConflictsUrl.search, { readOnly: true });
           await page.evaluate((dark) => document.documentElement.classList.toggle("dark", dark), theme === "dark");
           await waitForFontsAndNextPaint(page);
           const contentTabs = workbench.getByRole("tablist", { name: "项目配置内容", exact: true });
@@ -716,6 +722,7 @@ for (const route of consistencyReadOnlyRoutes) {
           const conflictMeasurements = await page.evaluate(collectConsistencyMeasurements);
           requireViewSwitchStyles(conflictMeasurements, "/parameter-admin/projects/aurora/configuration?tab=conflicts");
           await contentTabs.getByRole("tab", { name: "源码", exact: true }).click();
+          await settleQualityRoute(page, routePath, { readOnly: true });
           await expect(workbench.getByRole("region", { name: "配置内容", exact: true })).toBeVisible();
           await expect(workbench.getByRole("heading", { name: "冲突处理", exact: true })).toHaveCount(0);
           if (conflictCount === 0) {
@@ -749,7 +756,7 @@ for (const route of consistencyReadOnlyRoutes) {
           await expect(page.getByRole("navigation", { name: "参数管理后台导航", exact: true })).toHaveCount(0);
           if (new URLSearchParams(route.path.split("?")[1]).get("tab") === "conflicts") {
             await page.goto(legacyConflictsUrl.toString());
-            await settleQualityRoute(page, legacyConflictsUrl.pathname, { readOnly: true });
+            await settleQualityRoute(page, legacyConflictsUrl.pathname + legacyConflictsUrl.search, { readOnly: true });
             await page.evaluate((dark) => document.documentElement.classList.toggle("dark", dark), theme === "dark");
             await expect(contentTabs.getByRole("tab", { name: /^冲突/ })).toHaveAttribute("aria-selected", "true");
             await waitForFontsAndNextPaint(page);

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import type { DtsStructuralNode } from "@/application/ports/DtsStructuredRepository";
 import { createWorkbenchNavigationSession } from "./workbenchNavigationSession";
 
 const configSets = [
@@ -166,6 +167,40 @@ describe("WorkbenchNavigationSession", () => {
     expect(session.selectedPropertyName).toBe("status");
   });
 
+  it("round-trips the source root and resolves physical paths without merging siblings", () => {
+    const session = createWorkbenchNavigationSession();
+    const nodes: DtsStructuralNode[] = ["", "bus/device@1", "bus/device@2", "/legacy"].map((nodePath) => ({
+      nodePath, name: nodePath, labels: [], phandleRefs: [],
+      properties: [{ name: "limit", valueType: "u32-array", rawText: "<1>", normalizedValue: "1" }]
+    }));
+    const path = session.selectStructureTarget("proj", "", { configSetId: "cs", fileId: "f",
+      nodePath: "", propertyName: "limit", sourceMode: "history", versionId: "v" });
+    expect(new URL(path, "https://wiseeff.test").searchParams.get("node")).toBe("/");
+    for (const [requested, physical] of [["/", ""], ["/bus/device@2", "bus/device@2"], ["/legacy", "/legacy"]]) {
+      session.applyNodePropertyFromUrl({ search: new URLSearchParams({ node: requested!, property: "limit" }).toString(),
+        structureNodes: nodes, structureLoading: false, structureError: "" });
+      expect(session.sourceFocusTarget).toEqual({ nodePath: physical, propertyName: "limit" });
+    }
+  });
+
+  it("locates merged label declarations only at unambiguous coordinates of the pinned file", () => {
+    const session = createWorkbenchNavigationSession();
+    const nodes: DtsStructuralNode[] = ["bus/device@1", "bus/device@2", "&label"].map((nodePath, index) => ({
+      nodePath, name: nodePath, labels: [], phandleRefs: [],
+      properties: [{ name: "limit", valueType: "u32-array", rawText: "<1>", normalizedValue: "1",
+        source: { startLine: 8, startColumn: 1 + index * 8, endLine: 8, endColumn: 7 + index * 8, startOffset: index * 8, endOffset: index * 8 + 6 } }]
+    }));
+    const select = (search: string) => {
+      session.applyNodePropertyFromUrl({ search, structureNodes: nodes, structureLoading: false, structureError: "" });
+      return session.sourceFocusTarget;
+    };
+    const pinned = "?sourceMode=history&version=v&file=f&line=8&property=limit";
+    expect(select(`${pinned}&node=%2F%26label&column=9`)).toEqual({ nodePath: "bus/device@2", propertyName: "limit" });
+    expect(select(`${pinned}&node=%2Funknown`)).toBeNull();
+    expect(select(`${pinned}&node=%2F%26label&column=35`)).toBeNull();
+    expect(select("?sourceMode=working&file=f&node=%2Funknown&line=8&column=9&property=limit")).toBeNull();
+  });
+
   it("runs search and builds selectSearchHit path with pending focus line", async () => {
     const session = createWorkbenchNavigationSession();
     session.setSearchDraft("status");
@@ -235,16 +270,18 @@ describe("WorkbenchNavigationSession", () => {
       selectedConfigSet: { ...configSets[0]!, id: "cs-a" }, selectedMemberFileId: "f1", selectedMembers: [], projectFiles: [] })!, "https://wiseeff.test");
     expect(normalized.searchParams.get("revision")).toBe("rev-a");
     expect(normalized.searchParams.get("line")).toBe("12");
-    const historical = "?configSet=cs-a&file=f1&sourceMode=history&version=v9&revision=rev-a&line=12";
+    const historical = "?configSet=cs-a&file=f1&sourceMode=history&version=v9&revision=rev-a&line=12&column=7";
     const preserved = new URL(session.selectMember("proj", historical, { configSetId: "cs-a", fileId: "f1", currentFileId: "f1",
       sourceMode: "history", versionId: "v9", workingMode: false }), "https://wiseeff.test");
     expect(preserved.searchParams.get("revision")).toBe("rev-a");
     expect(preserved.searchParams.get("line")).toBe("12");
+    expect(preserved.searchParams.get("column")).toBe("7");
     for (const workingMode of [true, false]) {
       const changed = new URL(session.selectMember("proj", historical, { configSetId: "cs-a", fileId: "f1", currentFileId: "f1",
         sourceMode: workingMode ? null : "history", versionId: workingMode ? "v9" : "v10", workingMode }), "https://wiseeff.test");
       expect(changed.searchParams.has("revision")).toBe(false);
       expect(changed.searchParams.has("line")).toBe(false);
+      expect(changed.searchParams.has("column")).toBe(false);
     }
   });
 });

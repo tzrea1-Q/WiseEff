@@ -10,6 +10,8 @@ import { requestJson } from "../../../test/testClient";
 import { createEphemeralTestDatabase } from "../../../testing/testDatabase";
 import { captureConfigurationSourceState } from "../../../testing/parameterCatalog/configurationSource";
 import { makeTestAuthContext } from "../../../testing/authContext";
+import { createUserInvocation } from "../../auth/trustedInvocation";
+import { readRegistrationRecognitionSettings, registrationRecognitionEtag, resetRegistrationRecognitionSettingsInTransaction, updateRegistrationRecognitionSettings } from "../../parameter-modules/recognitionSettings";
 import { getAuthContextForExternalIdentity } from "../../auth/repository";
 import { installDriverSourceFixture } from "../../../testing/parameterCatalog/driverSource";
 import { createLocalObjectStore } from "../../logs/objectStore";
@@ -63,6 +65,12 @@ describe("#897 production DTS observation and Review Item association", () => {
   const objects = async () => Promise.all((await readdir(join(directory,ORG))).sort().map(async (name) => ({
     key:`${ORG}/${name}`,sha256:createHash("sha256").update(await readFile(join(directory,ORG,name))).digest("hex"),
   })));
+  const discover = (projectId: string, configSetId: string, revisionId: string, role = "admin") =>
+    requestJson<{item: {candidateCount: number; newEvidenceCount: number}}>(app(storage),
+      `/api/v2/projects/${projectId}/config-sets/${configSetId}/revisions/${revisionId}/driver-discovery`,
+      {method:"POST", headers:{authorization:`Bearer ${role}`}, body:"{}"});
+  const currentRevision = async (setId: string) => (await db.query<{id:string}>(
+    "select id from dts_config_revisions where config_set_id=$1 order by revision_number desc limit 1", [setId])).rows[0]!.id;
   const databaseState = async (projectId: string) => ({
     source:await captureConfigurationSourceState(db,{organizationId:ORG,projectId}),
     occurrences:(await db.query(`select id from parameter_catalog.project_parameter_source_occurrences where project_id=$1 order by id`,[projectId])).rows,
@@ -118,7 +126,7 @@ describe("#897 production DTS observation and Review Item association", () => {
   afterAll(async () => { await api?.close();if(roleToken && lane) await dropLabRuntimeLogins(lane.url,roleToken);
     await db?.close();await lane?.drop();if(directory) await rm(directory,{recursive:true,force:true}); });
 
-  it("creates source-bound observation and current Review Item through file activation", async () => {
+  it("keeps managed observations on activation and creates unknown Review Items only on explicit current-revision discovery", async () => {
     const uploaded = await uploadProjectParameterFile(db,storage,auth,{projectId:PROJECT,
       fileName:"board.dts",bytes:Buffer.from(source)});
     const configSet = await createConfigSet(db,auth,{projectId:PROJECT,name:"C1 source"});
@@ -130,6 +138,26 @@ describe("#897 production DTS observation and Review Item association", () => {
         body:JSON.stringify({fileName:"board.dts",contentBase64:Buffer.from(source).toString("base64")})});
     expect(uploadedThroughApp.status,uploadedThroughApp.bodyText).toBe(201);
 
+    const head = await currentRevision(configSet.id);
+    const managed = await databaseState(PROJECT);
+    expect(managed.observations).toHaveLength(2);
+    expect(managed.evidence).toEqual([]);
+    expect(managed.reviewItems).toEqual([]);
+    const automaticallyRecognized = await listDriverCompatibleDiscovery({db:api,objectStore:storage,auth:appAuth,projectId:PROJECT});
+    expect(automaticallyRecognized.status === "ready" && automaticallyRecognized.items.flatMap(item => item.compatibles)
+      .filter(entry => entry.candidate.kind === "recognized")).toHaveLength(2);
+    expect((await discover(PROJECT, configSet.id, head, "limited")).status).toBe(403);
+    expect((await discover(PROJECT, configSet.id, head, "foreign")).status).toBe(404);
+    expect((await discover(OTHER_PROJECT, configSet.id, head)).status).toBe(404);
+    expect(await databaseState(PROJECT)).toEqual(managed);
+    const scans = await Promise.all([discover(PROJECT, configSet.id, head), discover(PROJECT, configSet.id, head)]);
+    for (const scan of scans) {
+      expect(scan.status, scan.bodyText).toBe(200);
+      expect(scan.body.item.candidateCount).toBe(2);
+    }
+    expect(scans.map(scan => scan.body.item.newEvidenceCount).sort()).toEqual([0,2]);
+    expect((await db.query(`select metadata from audit_events where action='dts-driver-discovery' and target_id=$1`,[head])).rows)
+      .toEqual([{metadata:expect.objectContaining({configSetId:configSet.id,candidateCount:2,newEvidenceCount:2})}]);
     const beforeRead = await databaseState(PROJECT);
     const beforeReadObjects = await objects();
     const page = await listDriverCompatibleDiscovery({db:api,objectStore:storage,auth:appAuth,projectId:PROJECT});
@@ -201,8 +229,8 @@ describe("#897 production DTS observation and Review Item association", () => {
     expect(firstItem).toBeTruthy();
     const reviewCount = evidence.length;
     await db.transaction(async (tx) => {
-      await produceDtsReviewEvidenceInTransaction(tx,db,storage,auth,charger.configRevisionId);
-      await produceDtsReviewEvidenceInTransaction(tx,db,storage,auth,charger.configRevisionId);
+      await produceDtsReviewEvidenceInTransaction(tx,db,storage,auth,charger.configRevisionId,"discover");
+      await produceDtsReviewEvidenceInTransaction(tx,db,storage,auth,charger.configRevisionId,"discover");
     });
     expect((await db.query(`select id from parameter_catalog.parameter_review_evidence where organization_id=$1`,[ORG])).rows)
       .toHaveLength(reviewCount);
@@ -223,6 +251,7 @@ describe("#897 production DTS observation and Review Item association", () => {
       reviewItemId:firstItem.id,expectedRelease:pin,etag:firstItem.etag,
       idempotencyKey:"c1-producer-ignore",context,reason:firstItem.reason,outOfScopeReason:"Not relevant"});
     expect(resolved.ok).toBe(true);
+    expect((await discover(PROJECT, configSet.id, head)).body.item.newEvidenceCount).toBe(0);
     const after = await listDriverCompatibleDiscovery({db,objectStore:storage,auth,projectId:PROJECT});
     expect(after.status).toBe("ready");
     if (after.status !== "ready") return;
@@ -290,6 +319,7 @@ describe("#897 production DTS observation and Review Item association", () => {
     const recoveredObjects = await objects();
     expect(recoveredObjects).toHaveLength(beforeObjects.length+1);
     expect(recoveredObjects.filter((item) => item.sha256 === newHash)).toHaveLength(1);
+    expect((await discover(nextProject, nextSet.id, await currentRevision(nextSet.id))).status).toBe(200);
     const recoveredPage = await listDriverCompatibleDiscovery({db:api,objectStore:storage,auth,
       projectId:nextProject});
     expect(recoveredPage.status).toBe("ready");
@@ -297,6 +327,30 @@ describe("#897 production DTS observation and Review Item association", () => {
       item.compatibles.some((entry) => entry.compatible === "vendor,device"))
       ?.compatibles.find((entry) => entry.compatible === "vendor,device")?.candidate)
       .toMatchObject({kind:"review-required",reviewItemIds:[expect.any(String)]});
+    const registration = known.compatibles[0]!.candidate;
+    if (registration.kind !== "recognized" || !registration.registrationId) throw new Error("Expected a registered driver");
+    const scope = {organizationId:ORG, registrationId:registration.registrationId, catalogReleaseId:pin.id};
+    const settings = await readRegistrationRecognitionSettings(api, ORG, registration.registrationId);
+    if (!settings) throw new Error("Missing driver recognition settings");
+    const updated = await updateRegistrationRecognitionSettings(api, {...scope, ifMatch:registrationRecognitionEtag(settings),
+      invocation:createUserInvocation(appAuth), requestId:"discover-change-recognition", idempotencyKey:"discover-change-recognition",
+      body:{compatibles:["vendor,renamed-power"]}});
+    if (!updated) throw new Error("Failed to change driver recognition settings");
+    try {
+      const rescan = await discover(PROJECT, configSet.id, head);
+      expect(rescan.status, rescan.bodyText).toBe(200);
+      expect(rescan.body.item).toMatchObject({candidateCount:4,newEvidenceCount:2});
+      expect((await databaseState(PROJECT)).observations).toEqual(beforeRead.observations);
+    } finally {
+      await api.transaction(tx => resetRegistrationRecognitionSettingsInTransaction(tx, {...scope, ifMatch:registrationRecognitionEtag(updated)}));
+    }
+    await db.query(`insert into dts_config_revisions (id,organization_id,project_id,config_set_id,revision_number,status)
+      select 'advanced-discovery-head',organization_id,project_id,config_set_id,revision_number+1,'invalid'
+      from dts_config_revisions where id=$1`, [head]);
+    const afterAdvance = await databaseState(PROJECT);
+    expect((await discover(PROJECT, configSet.id, head)).status).toBe(409);
+    expect(await databaseState(PROJECT)).toEqual(afterAdvance);
+
   });
 
   it("rolls back the batch when the last of 201 compatible occurrences disagrees with its source bytes", async () => {
@@ -320,11 +374,11 @@ describe("#897 production DTS observation and Review Item association", () => {
         where effect.config_revision_id=$1 and effect.property_name='compatible'
         order by logical.logical_node_id offset 200 limit 1)`, [revisionId]);
       expect(changed.rowCount).toBe(1);
-      await produceDtsReviewEvidenceInTransaction(tx,db,storage,auth,revisionId);
+      await produceDtsReviewEvidenceInTransaction(tx,db,storage,auth,revisionId,"discover");
     })).rejects.toThrow(/source-proof-invalid|disagrees with source bytes/);
     expect(await databaseState(projectId)).toEqual(before);
 
-    await db.transaction(tx => produceDtsReviewEvidenceInTransaction(tx,db,storage,auth,revisionId));
+    await db.transaction(tx => produceDtsReviewEvidenceInTransaction(tx,db,storage,auth,revisionId,"discover"));
     const recovered = await databaseState(projectId);
     expect(recovered.observations).toHaveLength(nodes.length);
     expect(recovered.evidence).toHaveLength(before.evidence.length + nodes.length);
@@ -351,7 +405,7 @@ describe("#897 production DTS observation and Review Item association", () => {
           : await tx.query(`update dts_property_occurrences set start_offset=start_offset+1
               where config_revision_id=$1 and ast_json->'values'->>0='example,*'`, [revision.id]);
         expect(change.rowCount).toBe(1);
-        await produceDtsReviewEvidenceInTransaction(tx,db,storage,auth,revision.id);
+        await produceDtsReviewEvidenceInTransaction(tx,db,storage,auth,revision.id,"discover");
       })).rejects.toMatchObject({code:"CONFLICT",details:{reason:"source-proof-invalid"}});
       expect(await databaseState(projectId)).toEqual(before);
     }
@@ -360,7 +414,7 @@ describe("#897 production DTS observation and Review Item association", () => {
       const legacy = await tx.query(`update dts_property_occurrences set ast_json=ast_json-'items'
         where config_revision_id=$1 and property_name='compatible'`, [revision.id]);
       expect(legacy.rowCount).toBe(2);
-      await produceDtsReviewEvidenceInTransaction(tx,db,storage,auth,revision.id);
+      await produceDtsReviewEvidenceInTransaction(tx,db,storage,auth,revision.id,"discover");
     });
     const state = await captureDtsReviewEvidenceStateFixture(db,{organizationId:ORG,projectId});
     expect(state.observations).toHaveLength(1);
@@ -405,6 +459,7 @@ describe("#897 production DTS observation and Review Item association", () => {
     const recovered = await upload();
     expect(recovered.status,recovered.bodyText).toBe(201);
     expect((await objects()).length).toBe(beforeObjects.length+1);
+    expect((await discover(projectId, set.id, await currentRevision(set.id))).status).toBe(200);
     const page = await listDriverCompatibleDiscovery({db:api,objectStore:storage,auth,projectId});
     expect(page.status).toBe("ready");
     if (page.status === "ready") expect(page.items.find((item) =>
@@ -444,6 +499,7 @@ describe("#897 production DTS observation and Review Item association", () => {
     const succeeded = await activate(storage);
     expect(succeeded.status,succeeded.bodyText).toBe(200);
     expect(await objects()).toEqual(beforeObjects);
+    expect((await discover(projectId, set.id, await currentRevision(set.id))).status).toBe(200);
     const page = await listDriverCompatibleDiscovery({db:api,objectStore:storage,auth,projectId});
     expect(page.status).toBe("ready");
     if (page.status === "ready") {

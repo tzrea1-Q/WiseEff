@@ -57,6 +57,10 @@ it.each([false, true])("assembled workbench API preserves exact source identity 
     }
     const binding = before.body.items.find((item) => item.sourceNodePath === "device@1")!;
     const revision = (await db.query<{ id: string }>("select id from dts_config_revisions where project_id='t1062-project' order by created_at desc limit 1")).rows[0]!;
+    const scoped = await requestJson<{ items: ProjectParameterBinding[] }>(server,
+      `/api/v2/projects/t1062-project/parameter-bindings?revisionId=${revision.id}`, { headers });
+    expect(scoped.status).toBe(200);
+    expect(scoped.body.items).toEqual(before.body.items);
     const staged = await requestJson<{ item: unknown }>(server,
       `/api/v2/projects/t1062-project/parameter-bindings/${binding.id}/drafts`, { method: "POST", headers,
         body: JSON.stringify({ baseRevisionId: revision.id, reason: "Stage second occurrence", action: "set",

@@ -18,6 +18,8 @@ WiseEff is PC-first. The [UI quality checklist](developer/ui-quality-checklist.m
 
 ## Current Active Plan
 
+- [Project-managed device trees](exec-plans/active/2026-12-09-project-managed-dts.md) covers scoped reads, source reuse across revisions and administrator-initiated driver discovery.
+
 - [Catalog import and activation cost](exec-plans/active/2026-11-25-catalog-publication-cost.md) tracks small imports on large release histories, compiler checkpoints, and target-host acceptance.
 
 - [Template-based bulk user creation](exec-plans/active/2026-11-07-user-bulk-import.md): complete plan confirmed through Q17 on 2026-11-07; [specification #1530](https://github.com/tzrea1-Q/WiseEff/issues/1530) and approved child tickets #1531–#1534 published as `ready-for-agent`, with native dependencies #1531 → #1532 → (#1533, #1534). One-Organization XLSX import of up to 500 local accounts with supplied passwords, multiple roles, preflight, atomic confirmation and safe retry. The subsequent `implement-spec` request authorized full implementation on `codex/user-bulk-import`, superseding the planning-stage hold; implementation and verification are in progress.

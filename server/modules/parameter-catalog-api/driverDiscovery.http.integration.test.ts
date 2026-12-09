@@ -27,8 +27,8 @@ import type { ConfigRevisionManifest } from "../parameter-topology/types";
 import { catalogDriverCompatibleDiscoveryResponseSchema } from "../contracts/dtoSchemas/parameterCatalog";
 
 const ORG = "org-c2-discovery", PROJECT = "project-c2-discovery", EMPTY = "project-c2-empty";
-const FOREIGN = "org-c2-foreign";
-const ADMIN = "c2-admin", MEMBER = "c2-member", FOREIGN_USER = "c2-foreign";
+const CPP_PROJECT = "project-c2-cpp", FOREIGN = "org-c2-foreign";
+const ADMIN = "c2-admin", MEMBER = "c2-member", FOREIGN_USER = "c2-foreign", PLATFORM_USER = "c2-platform";
 const source = `/dts-v1/;\n/ { charger { compatible = "vendor,device", "acme,power"; limit = <10>; }; peer { compatible = "vendor,device"; }; };\n`;
 
 describe("#897 C2 production Driver compatible discovery HTTP", () => {
@@ -40,18 +40,40 @@ describe("#897 C2 production Driver compatible discovery HTTP", () => {
   let roleToken: string;
   let configSetId: string;
   let fileId: string;
+  let sourceRevisionId: string;
   const auth = makeTestAuthContext({ organizationId: ORG, userId: ADMIN,
     roles: [{ roleId: "admin", projectId: null }] });
   const app = (objectStore = storage) => createWiseEffServer({ db: api, objectStore,
     auth: { mode: "production", verifier: { verify: async (authorization) => {
       const identity = authorization === "Bearer admin" ? { organizationId: ORG, userId: ADMIN }
         : authorization === "Bearer member" ? { organizationId: ORG, userId: MEMBER }
-        : authorization === "Bearer foreign" ? { organizationId: FOREIGN, userId: FOREIGN_USER } : null;
+        : authorization === "Bearer foreign" ? { organizationId: FOREIGN, userId: FOREIGN_USER }
+        : authorization === "Bearer platform" ? { organizationId: FOREIGN, userId: PLATFORM_USER } : null;
       if (!identity) throw new Error("Invalid test token");
       return makeTestAuthContext({ ...identity, roles: [{ roleId: "software-user", projectId: EMPTY }] });
     } } } });
   const get = (path: string, actor = "admin", headers: Record<string,string> = {}) =>
     requestJson(app(), path, {headers: {authorization: `Bearer ${actor}`, ...headers}});
+  const scan = (projectId: string, setId: string, revisionId: string, actor = "admin", operatingOrganization?: string) =>
+    requestJson<{item:{revisionId:string;catalogReleaseId:string;candidateCount:number;newEvidenceCount:number}}>(
+      app(), `/api/v2/projects/${projectId}/config-sets/${setId}/revisions/${revisionId}/driver-discovery`
+        + (operatingOrganization ? `?organizationId=${encodeURIComponent(operatingOrganization)}` : ""),
+      {method:"POST", headers:{authorization:`Bearer ${actor}`}, body:"{}"});
+  async function activateSource(projectId: string) {
+    const initial = await uploadProjectParameterFile(db,storage,auth,{projectId,
+      fileName:"board.dts",bytes:Buffer.from(source)});
+    const set = await createConfigSet(db,auth,{projectId,name:"C2 source"});
+    await addConfigSetFile(db,auth,{configSetId:set.id,fileId:initial.file.id,role:"base",sortOrder:0});
+    const upload = await requestJson<{version:{id:string}}>(app(),`/api/v1/projects/${projectId}/parameter-files`,
+      {method:"POST",headers:{authorization:"Bearer admin"},
+        body:JSON.stringify({fileName:"board.dts",contentBase64:Buffer.from(source).toString("base64")})});
+    expect(upload.status,upload.bodyText).toBe(201);
+    const revisions = await requestJson<{items:Array<{id:string}>}>(app(),
+      `/api/v2/projects/${projectId}/config-sets/${set.id}/revisions`, {headers:{authorization:"Bearer admin"}});
+    expect(revisions.status,revisions.bodyText).toBe(200);
+    expect(revisions.body.items).toHaveLength(1);
+    return {fileId:initial.file.id, fileVersionId:upload.body.version.id, configSetId:set.id, revisionId:revisions.body.items[0]!.id};
+  }
   const path = (query = "") => `/api/v2/organizations/${ORG}/driver-compatible-discovery${query}`;
   const snapshot = async () => ({
     source: await captureConfigurationSourceState(db,{organizationId:ORG,projectId:PROJECT}),
@@ -71,12 +93,12 @@ describe("#897 C2 production Driver compatible discovery HTTP", () => {
     storage = createLocalObjectStore(directory);
     await db.query("insert into organizations(id,name) values ($1,'C2 discovery'),($2,'C2 foreign')", [ORG,FOREIGN]);
     for (const [id,org,role,project] of [[ADMIN,ORG,"admin",null],[MEMBER,ORG,"software-user",EMPTY],
-      [FOREIGN_USER,FOREIGN,"admin",null]] as const) {
+      [FOREIGN_USER,FOREIGN,"admin",null],[PLATFORM_USER,FOREIGN,"platform-admin",null]] as const) {
       await db.query("insert into users(id,organization_id,name,title,is_active) values ($1,$2,$1,'User',true)",[id,org]);
       await db.query("insert into user_role_bindings(id,user_id,organization_id,project_id,role_id) values ($1,$2,$3,$4,$5)",
         [`binding-${id}`,id,org,project,role]);
     }
-    for (const project of [PROJECT,EMPTY]) await db.query(
+    for (const project of [PROJECT,EMPTY,CPP_PROJECT]) await db.query(
       "insert into projects(id,organization_id,name,code,status) values ($1,$2,$1,$1,'initialized')",[project,ORG]);
     await installDriverSourceFixture(db,auth,{subjectId:"csub_acme_power",compatible:"acme,power",
       businessName:"C2 business",driverName:"C2 driver",idempotencyKey:"c2-driver",reason:"C2 read"});
@@ -85,12 +107,10 @@ describe("#897 C2 production Driver compatible discovery HTTP", () => {
     api = createPostgresDatabase(runtime.apiUrl);
     expect((await api.query<{superuser:boolean}>("select rolsuper as superuser from pg_roles where rolname=current_user"))
       .rows[0]?.superuser).toBe(false);
-    const initial = await uploadProjectParameterFile(db,storage,auth,{projectId:PROJECT,
-      fileName:"board.dts",bytes:Buffer.from(source)});
-    const set = await createConfigSet(db,auth,{projectId:PROJECT,name:"C2 source"});
-    fileId = initial.file.id;
-    configSetId = set.id;
-    await addConfigSetFile(db,auth,{configSetId:set.id,fileId:initial.file.id,role:"base",sortOrder:0});
+    const activated = await activateSource(PROJECT);
+    fileId = activated.fileId;
+    configSetId = activated.configSetId;
+    sourceRevisionId = activated.revisionId;
   },120_000);
 
   afterAll(async () => {
@@ -101,10 +121,26 @@ describe("#897 C2 production Driver compatible discovery HTTP", () => {
   });
 
   it("reads producer evidence, exact nullable identities, pagination and hidden scope without writes", async () => {
-    const upload = await requestJson(app(),`/api/v1/projects/${PROJECT}/parameter-files`,
-      {method:"POST",headers:{authorization:"Bearer admin"},
-        body:JSON.stringify({fileName:"board.dts",contentBase64:Buffer.from(source).toString("base64")})});
-    expect(upload.status,upload.bodyText).toBe(201);
+    const managed = await snapshot();
+    const automatic = await get(path(`?projectId=${PROJECT}`));
+    expect(automatic.status,automatic.bodyText).toBe(200);
+    const initialPage = catalogDriverCompatibleDiscoveryResponseSchema.parse(automatic.body);
+    if (initialPage.status !== "ready") throw new Error("Discovery unavailable");
+    expect(initialPage.items).toHaveLength(1);
+    const charger = initialPage.items[0]!;
+    expect(charger).toMatchObject({configRevisionId:sourceRevisionId,source:{status:"current",location:{fileId,nodeLocator:"/charger",line:2}}});
+    expect(charger.compatibles).toContainEqual({compatible:"acme,power",candidate:{kind:"recognized",subjectId:"csub_acme_power",registrationId:expect.any(String)}});
+    expect(managed.rows).toMatchObject({observations:"1",evidence:"0",review_items:"0"});
+    expect((await scan(PROJECT,configSetId,sourceRevisionId,"member")).status).toBe(403);
+    expect((await scan(PROJECT,configSetId,sourceRevisionId,"foreign")).status).toBe(404);
+    expect(await snapshot()).toEqual(managed);
+    const requested = await scan(PROJECT,configSetId,sourceRevisionId,"platform",ORG);
+    expect(requested.status,requested.bodyText).toBe(200);
+    expect(requested.body.item).toMatchObject({revisionId:sourceRevisionId,catalogReleaseId:initialPage.catalogRelease.id,candidateCount:2,newEvidenceCount:2});
+    const audited = await db.query(`select organization_id,actor_user_id,metadata from public.audit_events
+      where action='dts-driver-discovery' and target_id=$1`, [sourceRevisionId]);
+    expect(audited.rows).toEqual([{organization_id:ORG,actor_user_id:PLATFORM_USER,
+      metadata:expect.objectContaining({actorHomeOrganizationId:FOREIGN,operatingOrganizationId:ORG,revisionId:sourceRevisionId})}]);
     const before = await snapshot();
     const first = await get(path(`?projectId=${PROJECT}&limit=1`));
     expect(first.status,first.bodyText).toBe(200);
@@ -128,6 +164,7 @@ describe("#897 C2 production Driver compatible discovery HTTP", () => {
     expect(allPage.status).toBe("ready");
     if (allPage.status !== "ready") throw new Error("Discovery unavailable");
     expect(allPage.items).toHaveLength(2);
+    expect(allPage.items.map(item => item.observationId)).toContain(charger.observationId);
     expect(allPage.items.every((item) => item.source.status === "current")).toBe(true);
     expect(allPage.items.map(item=>item.source)).toEqual(expect.arrayContaining([
       expect.objectContaining({location:expect.objectContaining({fileId,nodeLocator:"/charger",line:2})}),
@@ -163,28 +200,47 @@ describe("#897 C2 production Driver compatible discovery HTTP", () => {
 
   it("recognizes original CPP compatible invocations through the real project source and discovery APIs",async()=>{
     const macroSource=source.replaceAll('"vendor,device"',"DEVICE_ID").replace("/dts-v1/;",'/dts-v1/;\n#define DEVICE_ID "vendor,device"');
-    const currentVersion=(await db.query<{id:string}>("select current_version_id as id from project_parameter_files where id=$1",[fileId])).rows[0]!.id;
-    const revision=await ingestConfigRevision(db,{organizationId:ORG,projectId:PROJECT,configSetId,entryFile:"board.dts",includeSearchPaths:["."],overlayOrder:[],members:[{fileId,fileVersionId:currentVersion,fileName:"board.dts",sourceName:"board.dts",role:"base",sortOrder:0,content:source}]},auth);
+    const board = await activateSource(CPP_PROJECT);
+    const fileId = board.fileId, currentVersion = board.fileVersionId;
     const post=<T>(url:string,body:unknown)=>requestJson<T>(app(),url,{method:"POST",headers:{authorization:"Bearer admin"},body:JSON.stringify(body)});
-    const candidate=await post<{item:{id:string}}>(`/api/v1/projects/${PROJECT}/parameter-file-candidates`,{fileId,fileName:"board.dts",contentBase64:Buffer.from(macroSource).toString("base64"),intent:"source_revision",expectedCurrentVersionId:currentVersion,expectedConfigRevisionId:revision.id,clientMutationId:"t21-project-cpp-source"});
+    const candidate=await post<{item:{id:string}}>(`/api/v1/projects/${CPP_PROJECT}/parameter-file-candidates`,{fileId,fileName:"board.dts",contentBase64:Buffer.from(macroSource).toString("base64"),intent:"source_revision",expectedCurrentVersionId:currentVersion,expectedConfigRevisionId:board.revisionId,clientMutationId:"t21-project-cpp-source"});
     expect(candidate.status,candidate.bodyText).toBe(201);
-    const target=`/api/v1/projects/${PROJECT}/parameter-file-candidates/${candidate.body.item.id}`;
+    const target=`/api/v1/projects/${CPP_PROJECT}/parameter-file-candidates/${candidate.body.item.id}`;
     const preview=await get(`${target}/source-preview`);
     expect(preview.status,preview.bodyText).toBe(200);
     const proof=preview.body as {item:{proofToken:string}};
-    const applied=await post(`${target}/source-apply`,{expectedCurrentVersionId:currentVersion,expectedProofToken:proof.item.proofToken,clientMutationId:"t21-project-cpp-apply",reason:"Verify exact original macro recognition"});
+    const applied=await post<{item:{appliedSourceResult:{configRevisionId:string;fileVersionId:string}}}>(`${target}/source-apply`,{expectedCurrentVersionId:currentVersion,expectedProofToken:proof.item.proofToken,clientMutationId:"t21-project-cpp-apply",reason:"Verify exact original macro recognition"});
     expect(applied.status,applied.bodyText).toBe(200);
-    const discovery=await get(path(`?projectId=${PROJECT}`));
+    const receipt = applied.body.item.appliedSourceResult;
+    expect(receipt.configRevisionId).not.toBe(board.revisionId);
+    const requested = await scan(CPP_PROJECT,board.configSetId,receipt.configRevisionId);
+    expect(requested.status,requested.bodyText).toBe(200);
+    expect(requested.body.item).toMatchObject({revisionId:receipt.configRevisionId,candidateCount:2,newEvidenceCount:2});
+    const discovery=await get(path(`?projectId=${CPP_PROJECT}`));
     expect(discovery.status,discovery.bodyText).toBe(200);
     const page=catalogDriverCompatibleDiscoveryResponseSchema.parse(discovery.body);
     if(page.status!=="ready")throw new Error("CPP discovery unavailable");
     const current=page.items.filter(item=>item.source.status==="current");
     expect(current).toHaveLength(2);
-    expect(current.flatMap(item=>item.compatibles)).toContainEqual(expect.objectContaining({compatible:"vendor,device",candidate:expect.objectContaining({kind:"review-required",reason:"unknown"})}));
-    expect(current.map(item=>item.source)).toContainEqual(expect.objectContaining({location:{fileId,nodeLocator:"/charger",line:3}}));
+    expect(current.every(item => item.configRevisionId === receipt.configRevisionId
+      && item.source.status === "current" && item.source.fileVersionId === receipt.fileVersionId)).toBe(true);
+    const selectorReviewIds = current.map(item => {
+      const candidate = item.compatibles.find(entry => entry.compatible === "vendor,device")?.candidate;
+      expect(candidate).toMatchObject({kind:"review-required", reason:"unknown", reviewItemIds:[expect.any(String)]});
+      if (candidate?.kind !== "review-required") throw new Error("Missing source-bound CPP selector review");
+      return candidate.reviewItemIds![0]!;
+    });
+    expect(new Set(selectorReviewIds).size).toBe(2);
+    expect(current.map(item=>item.source)).toEqual(expect.arrayContaining([
+      expect.objectContaining({location:{fileId,nodeLocator:"/charger",line:3}}),
+      expect.objectContaining({location:{fileId,nodeLocator:"/peer",line:3}}),
+    ]));
   });
 
   it("keeps null association and registration distinct, then shows ignored, historical and unavailable sources", async () => {
+    const requested = await scan(PROJECT,configSetId,sourceRevisionId);
+    expect(requested.status,requested.bodyText).toBe(200);
+    expect(requested.body.item).toMatchObject({revisionId:sourceRevisionId,candidateCount:2});
     await db.query("update user_role_bindings set project_id=$2 where user_id=$1",[MEMBER,PROJECT]);
     const current = await get(path(`?projectId=${PROJECT}`));
     expect(current.status).toBe(200);

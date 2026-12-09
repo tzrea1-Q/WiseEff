@@ -1,5 +1,7 @@
 import { parameterInvocation, parameterRequestAccess } from "../parameters/operatingScope";
 import { z } from "zod";
+import { EFFECTIVE_TOPOLOGY_VIEW } from "../../../src/domain/parameter-topology/types";
+import { discoverDtsDrivers } from "../parameter-catalog-api/productionEvidence";
 import { historicalTaskReadWindow } from "../parameter-catalog-api/taskReadWindow";
 import { catalogLegacyGoneResult, legacyRouteSuccessor, LEGACY_WRITE_GONE_MESSAGE } from "../parameter-catalog-api/legacy/gone";
 
@@ -18,6 +20,7 @@ import type { RouteRequest, WiseEffRouter } from "../../shared/http/router";
 import {
   bindingCompareParamsSchema,
   bindingHistoryParamsSchema,
+  dtsDriverDiscoveryRequestSchema,
   createNodeEnablementDraftBodySchema,
   createNodeEnablementDraftParamsSchema,
   listIdentityMappingTasksQuerySchema,
@@ -101,6 +104,20 @@ export function registerParameterTopologyRoutes(
     }
   );
 
+  router.post("/api/v2/projects/:projectId/config-sets/:configSetId/revisions/:revisionId/driver-discovery", async request => {
+    const db = requireDb(options.db);
+    const invocation = createUserInvocation(await options.getCurrentAuthContext(request));
+    const auth = await parameterRequestAccess(db, invocation, request);
+    requireCanAdmin(auth);
+    const params = parseWithSchema(topologyParamsSchema, request.params);
+    parseWithSchema(dtsDriverDiscoveryRequestSchema, request.body ?? {});
+    if (!options.objectStore) throw new ApiError("INTERNAL_ERROR", "DTS source storage is unavailable.");
+    const item = await discoverDtsDrivers(db, options.objectStore, auth, params, {
+      invocation: parameterInvocation(auth) ?? invocation, requestId: request.requestId,
+    });
+    return { status: 200, body: { item } };
+  });
+
   router.get("/api/v2/projects/:projectId/config-sets/:configSetId/revisions/:revisionId/include-resolutions", async request => {
     const db = requireDb(options.db);
     const auth = await parameterRequestAccess(db, createUserInvocation(await options.getCurrentAuthContext(request)), request);
@@ -119,7 +136,8 @@ export function registerParameterTopologyRoutes(
       const query = parseWithSchema(topologyQuerySchema, flattenQuery(request.query));
       const item = await getTopology(db, auth, {
         ...params,
-        view: query.view ?? "effective"
+        ...query,
+        view: query.view ?? EFFECTIVE_TOPOLOGY_VIEW
       });
       return { status: 200, body: { item } };
     }

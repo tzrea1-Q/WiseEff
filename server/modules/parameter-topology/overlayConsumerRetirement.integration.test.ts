@@ -175,6 +175,10 @@ describe("assembled coverage and ingest ignore historical overlays on PostgreSQL
       { node_locator: "/historical", driver_schema_version_id: null },
       { node_locator: "/pinned", driver_schema_version_id: null },
     ]);
+    const scan = await requestJson(harness.server,
+      `/api/v2/projects/${projectId}/config-sets/${configSetId}/revisions/${revision.id}/driver-discovery`,
+      { method:"POST", headers: { "X-WiseEff-User": userId }, body:"{}" });
+    expect(scan.status, scan.bodyText).toBe(200);
     const discovery = await requestJson(harness.server,
       `/api/v2/organizations/${organizationId}/driver-compatible-discovery?projectId=${projectId}`,
       { headers: { "X-WiseEff-User": userId } });

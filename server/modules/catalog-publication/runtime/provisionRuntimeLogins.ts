@@ -528,6 +528,14 @@ export async function provisionPublicationRuntimeLogins(
       await convergeCatalogWriteGrants(admin, names.api);
       await convergeCatalogWriteGrants(admin, names.worker);
       await convergeCatalogWriteGrants(admin, names.manager);
+      if ((await admin.query("select to_regclass('parameter_catalog.dts_file_occurrence_indexes') is not null as present")).rows[0].present) {
+        await admin.query(`grant select, insert on parameter_catalog.dts_occurrence_sources, parameter_catalog.dts_file_occurrence_indexes to ${quoteIdent(names.api)}`);
+      }
+      if ((await admin.query("select to_regclass('parameter_catalog.dts_managed_scope_carried_pins') is not null as present")).rows[0].present) {
+        await admin.query(`grant select on parameter_catalog.dts_managed_scope_closures,parameter_catalog.dts_managed_scope_carried_pins to ${quoteIdent(names.api)}`);
+        await admin.query(`grant execute on function parameter_catalog.managed_dts_owner_compatible(text,text) to ${quoteIdent(names.api)}`);
+        await admin.query(`grant execute on function parameter_catalog.managed_dts_pin_effect(text,text) to ${quoteIdent(names.api)}`);
+      }
       for (const table of GOVERNANCE_RELATIONS) {
         // 0324 grants this relation to already provisioned logins during upgrade.
         if (table === "module_structure_migration_map" && !(await admin.query<{ exists: boolean }>(

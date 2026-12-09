@@ -140,12 +140,18 @@ describe("#1068 assembled seeded PostgreSQL identity task production retirement"
     expect(await legacyTasks(seeded.projectId)).toEqual([]);
   });
 
-  it("assembled singleton ingest keeps its refusal and sends unknown DTS evidence only to the canonical Queue", async () => {
+  it("keeps the singleton refusal on activation and discovers unknown DTS evidence on request", async () => {
     const seeded = await fixture();
     const before = await reviewQueue();
     await upload(seeded.projectId, seeded.content);
     expect((await latestRevision(seeded.projectId, seeded.configSetId)).status).toBe("needs_mapping");
     expect(await legacyTasks(seeded.projectId)).toEqual([]);
+    expect(await reviewQueue()).toEqual(before);
+    const revision = await latestRevision(seeded.projectId, seeded.configSetId);
+    const scan = await requestJson(harness.server,
+      `/api/v2/projects/${seeded.projectId}/config-sets/${seeded.configSetId}/revisions/${revision.id}/driver-discovery`,
+      {method:"POST", headers, body:"{}"});
+    expect(scan.status,scan.bodyText).toBe(200);
     const after = await reviewQueue();
     expect(after.items.filter((item) => !before.items.some((existing) => existing.id === item.id)))
       .toContainEqual(expect.objectContaining({ reason: "unknown", status: "open" }));

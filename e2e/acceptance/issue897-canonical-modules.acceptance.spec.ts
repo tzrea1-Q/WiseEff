@@ -2,7 +2,7 @@ import { selectControlOption } from "./helpers/selectControl";
 import "./helpers/loadAcceptanceEnvironment";
 import { writeFile } from "node:fs/promises";
 import pg from "pg";
-import { expect, test } from "playwright/test";
+import { expect, test, type APIRequestContext } from "playwright/test";
 import { compileCatalogRelease } from "../../server/modules/catalog-kernel/compiler";
 import { refreshAuthoritativeSource } from "../../server/modules/catalog-kernel/compiler/__fixtures__/catalogReleaseBundle";
 import { installPublishedRelease } from "../../server/modules/catalog-kernel/install/installer";
@@ -23,6 +23,16 @@ const expectedApiFailures: ExpectedApiFailure[] = [];
 useBrowserDiagnostics(test, { expectedApiFailures });
 const organizationId = "org-chargelab";
 const projectId = "issue897-project";
+
+async function discoverCurrentDrivers(request: APIRequestContext, configSetId: string) {
+  const path = `/api/v2/projects/${projectId}/config-sets/${configSetId}/revisions`;
+  const headers = authHeadersForRole("admin");
+  const revisions = await request.get(apiRoute(path), {headers});
+  expect(revisions.ok(), await revisions.text()).toBe(true);
+  const head = (await revisions.json()).items[0].id;
+  const scan = await request.post(apiRoute(`${path}/${head}/driver-discovery`), {headers, data:{}});
+  expect(scan.ok(), await scan.text()).toBe(true);
+}
 
 for (const [legacyTab, label] of [["queue", "来源识别"], ["registry", "历史注册表"]]) {
   test(`Issue 1133: ${legacyTab} bookmarks select the workbench tab and survive browser Back`, async ({ page }) => {
@@ -264,6 +274,7 @@ test.describe("Issue 897 canonical module ownership", () => {
     expect(member.ok(), await member.text()).toBe(true);
     const parsed = await upload();
     expect(parsed.status(), await parsed.text()).toBe(201);
+    await discoverCurrentDrivers(request, configSetId);
     const bindings = await request.get(apiRoute(`/api/v2/projects/${projectId}/parameter-bindings`), { headers });
     const rows = (await bindings.json()).items;
     expect(rows).toHaveLength(1);
@@ -818,6 +829,7 @@ test.describe("Issue 897 canonical module ownership", () => {
     expect(member.ok(), await member.text()).toBe(true);
     const parsed = await upload();
     expect(parsed.status(), await parsed.text()).toBe(201);
+    await discoverCurrentDrivers(request, configSetId);
     const discoveryPath = `/api/v2/organizations/${organizationId}/driver-compatible-discovery?projectId=${projectId}`;
     const before = await request.get(apiRoute(discoveryPath), { headers });
     expect(before.status(), await before.text()).toBe(200);

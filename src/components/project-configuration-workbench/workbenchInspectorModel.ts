@@ -51,8 +51,7 @@ export function resolveInspectorLevel(input: {
   nodePath: string | null | undefined;
   propertyName: string | null | undefined;
 }): InspectorLevel {
-  if (input.propertyName && input.nodePath) return "property";
-  if (input.nodePath) return "node";
+  if (input.nodePath != null) return input.propertyName ? "property" : "node";
   if (input.fileSelected) return "file";
   return "config-set";
 }

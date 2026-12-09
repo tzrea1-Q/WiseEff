@@ -26,7 +26,7 @@ export type BuildDtsWorkbenchRowsInput = {
   configRevisionId: string;
   view: TopologyView;
   bindings: ProjectParameterBinding[];
-  sourceNodes: SourceTopologyNode[];
+  sourceNodes?: SourceTopologyNode[];
   effectiveNodes: EffectiveTopologyNode[];
   mappingTasks: IdentityMappingTask[];
   /** Admin-maintained module registry; falls back to driver grouping when absent. */
@@ -211,7 +211,7 @@ export function buildDtsWorkbenchRows({
   configRevisionId,
   view,
   bindings,
-  sourceNodes,
+  sourceNodes = [],
   effectiveNodes,
   mappingTasks,
   moduleRegistry = EMPTY_PARAMETER_MODULE_REGISTRY,
@@ -231,14 +231,18 @@ export function buildDtsWorkbenchRows({
       ? propertyEffectsByLogicalId.get(binding.logicalNodeId)?.get(binding.propertyKey) ?? []
       : [];
     const source = latestSource(binding, effects, sourceById, sourcePropertiesByNodeId);
-    const sourcePath = buildParentPath(source.node, (node) => node.parentOccurrenceId, sourceById);
+    const finalEffect = effects.at(-1);
+    const sourcePath = finalEffect?.source?.nodePath ?? buildParentPath(source.node, (node) => node.parentOccurrenceId, sourceById);
+    const sourceFileName = finalEffect?.source?.sourceName ?? source.node?.fileName ?? null;
+    const sourceLine = finalEffect?.source?.startLine ?? source.line;
+    const sourceOccurrenceId = finalEffect?.nodeOccurrenceId ?? source.node?.id ?? null;
     const effectivePath = buildParentPath(
       effectiveNode,
       (node) => node.parentLogicalNodeId,
       effectiveByLogicalId
     );
     const topologyPath = view === "source" ? sourcePath : effectivePath;
-    const topologyNodeId = view === "source" ? source.node?.id ?? null : effectiveNode?.id ?? null;
+    const topologyNodeId = view === "source" ? sourceOccurrenceId : effectiveNode?.id ?? null;
     const unitAddress =
       (view === "source" ? source.node?.unitAddress : effectiveNode?.unitAddress) ??
       effectiveNode?.unitAddress ??
@@ -300,10 +304,10 @@ export function buildDtsWorkbenchRows({
       unitAddress,
       topologyPath,
       topologyNodeId,
-      sourceOccurrenceId: source.node?.id ?? null,
-      sourceFileName: source.node?.fileName ?? null,
+      sourceOccurrenceId,
+      sourceFileName,
       sourceNodePath: sourcePath,
-      sourceLine: source.line,
+      sourceLine,
       rawValue: binding.rawValue,
       effectiveValue: binding.effectiveValue,
       valueShapeSummary,
@@ -326,8 +330,8 @@ export function buildDtsWorkbenchRows({
         unitAddress,
         topologyPath,
         sourcePath,
-        source.node?.fileName,
-        source.line,
+        sourceFileName,
+        sourceLine,
         binding.rawValue,
         valueShapeSummary,
         binding.schemaState,

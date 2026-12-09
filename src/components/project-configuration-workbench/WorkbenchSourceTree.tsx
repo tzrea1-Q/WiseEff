@@ -137,7 +137,7 @@ export function WorkbenchSourceTree({
   const navigationError = organizationNavigation && structureNavigation?.status !== "ready"
     ? structureNavigationError || "模块分类导航暂时不可用，请重试。" : "";
   const targetOutsideNavigation = organizationNavigation && structureNavigation?.status === "ready"
-    && Boolean(selectedNodePath) && structureNodes.some((node) => node.nodePath === selectedNodePath)
+    && selectedNodePath !== null && structureNodes.some((node) => node.nodePath === selectedNodePath)
     && !navigationNodes.some((node) => node.nodePath === selectedNodePath
       && (!selectedPropertyName || node.properties.some((property) => property.name === selectedPropertyName)));
   const sourceSetMutationBlocked =

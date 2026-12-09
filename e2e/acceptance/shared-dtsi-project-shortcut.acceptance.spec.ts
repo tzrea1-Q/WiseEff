@@ -48,6 +48,10 @@ test("references exact published versions from the resource list and historical 
   await page.getByRole("row").filter({hasText:name}).getByRole("link",{name:"查看生效配置",exact:true}).click();
   expect(new URL(page.url()).searchParams.get("configSet")).toBe(config.configSetId);
   await expect(page.getByRole("tab",{name:"生效配置",exact:true})).toHaveAttribute("aria-selected","true");
+  await expect(page.getByRole("radio",{name:"本项目纳管参数",exact:true})).toBeChecked();
+  await expect(page.getByText("此修订没有已纳管的设备树参数",{exact:true})).toBeVisible();
+  await expect(page.getByRole("treeitem",{name:"节点 /shortcut_common",exact:true})).toHaveCount(0);
+  await page.getByRole("button",{name:"查看完整设备树",exact:true}).click();
   await page.getByRole("treeitem",{name:"节点 /shortcut_common",exact:true}).click();
   await expect(page.getByLabel("acceptance_limit 最终值",{exact:true})).toHaveText("<1>");
   const unresolved=await post("/api/v2/shared-dtsi",{name:"缺少外部标签的资源",sourceName:"external.dtsi",content:'&not_in_project { acceptance = <1>; };',changeDescription:"Needs project label"});

@@ -12,7 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { formatModulePathLabel } from "@/domain/modules/moduleTree";
 import { formatDtsRawValueForUi, formatDtsValueForUi, isDtsEmptyValueAllowed } from "@/domain/parameter-topology/formatDtsRawValueForUi";
 import { parseDtsValue } from "@/domain/parameter-topology/parseDtsValue";
-import type { BindingCompareEntry, BindingHistoryEntry, CanonicalDtsDefinitionDetail, ParameterSpecDetail } from "@/domain/parameter-topology/types";
+import type { BindingCompareEntry, BindingHistoryEntry, CanonicalDtsDefinitionDetail, EffectiveTopologyEffect, ParameterSpecDetail } from "@/domain/parameter-topology/types";
 import type { DtsParameterWorkbenchRow } from "@/domain/parameter-topology/workbenchTypes";
 import { presentError } from "@/infrastructure/http/presentError";
 import { withOrganizationScope } from "@/infrastructure/http/organizationScope";
@@ -39,6 +39,7 @@ export type DtsBindingDetailDialogProps = {
   onSaveDraft?: (input: DtsParameterEdit & { bindingId: string }) => Promise<BindingEditValidation>;
   onStartDtsReload?: () => void;
   onOpenSource?: () => void;
+  loadNodeEffects?: (logicalNodeId: string) => Promise<EffectiveTopologyEffect[]>;
   onUseCompareAsDraft?: (input: { rawValue: string; reason: string }) => void;
   historyEntries?: BindingHistoryEntry[];
   compareEntries?: BindingCompareEntry[];
@@ -65,7 +66,7 @@ function Field({ label, value }: { label: string; value: string | null | undefin
 
 export function DtsBindingDetailDialog({
   row, organizationId, canEdit, onClose, draft, hasLocalChanges = false, hasSavedDraft = false,
-  onDraftChange, onResetDraft, onSaveDraft, onStartDtsReload, onOpenSource,
+  onDraftChange, onResetDraft, onSaveDraft, onStartDtsReload, onOpenSource, loadNodeEffects,
   onUseCompareAsDraft, historyEntries = [], compareEntries = [], baseProjectId = "current",
   baseProjectName = "当前项目", specDetail = null, latestDefinition = null, latestStatus = "idle", specDetailStatus = "idle", specDetailErrorMessage,
   historyStatus = "idle", historyErrorMessage, compareStatus = "idle", compareErrorMessage,
@@ -77,6 +78,32 @@ export function DtsBindingDetailDialog({
   const [compareReplacement, setCompareReplacement] = useState<{ rawValue: string; reason: string } | null>(null);
   const mounted = useRef(true);
   const id = useId();
+  const [provenanceRetry, setProvenanceRetry] = useState(0);
+  const [provenance, setProvenance] = useState<{
+    loader: typeof loadNodeEffects;
+    logicalNodeId: string;
+    attempt: number;
+    effects?: EffectiveTopologyEffect[];
+    error?: string;
+  }>();
+  const logicalNodeId = row.logicalNodeId;
+  useEffect(() => {
+    if (!loadNodeEffects || !logicalNodeId) return;
+    let cancelled = false;
+    const identity = { loader: loadNodeEffects, logicalNodeId, attempt: provenanceRetry };
+    void loadNodeEffects(logicalNodeId).then((effects) => {
+      if (!cancelled) setProvenance({ ...identity, effects });
+    }, (error: unknown) => {
+      if (!cancelled) setProvenance({ ...identity, error: presentError(error, "配置来源加载失败，请重试。") });
+    });
+    return () => { cancelled = true; };
+  }, [loadNodeEffects, logicalNodeId, provenanceRetry]);
+  const proof = provenance?.loader === loadNodeEffects && provenance?.logicalNodeId === logicalNodeId &&
+    provenance?.attempt === provenanceRetry ? provenance : undefined;
+  const loadingProof = Boolean(loadNodeEffects && logicalNodeId && !proof?.error && !proof?.effects);
+  const effects = (loadNodeEffects ? proof?.effects ?? [] : row.effects)
+    .filter(effect => effect.propertyName === row.propertyKey)
+    .sort((left, right) => left.sourceOrder - right.sourceOrder);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const value = draft ?? { rawValue: formatDtsRawValueForUi(row.rawValue), reason: "", action: "set" as const };
   const isDelete = value.action === "delete";
@@ -178,6 +205,13 @@ export function DtsBindingDetailDialog({
           <TabPanel id={`${id}-source-panel`} aria-labelledby={`${id}-source-tab`} hidden={tab !== "source"}>
             <h3>配置来源</h3><dl><Field label="来源文件" value={row.sourceFileName || "未提供"} /><Field label="节点路径" value={row.sourceNodePath || row.topologyPath || "未提供"} /><Field label="源码行" value={row.sourceLine ? String(row.sourceLine) : null} /><Field label="器件 / 驱动" value={[row.instanceName, row.driverModule, row.compatible].filter(Boolean).join(" · ")} /></dl>
             <h4>当前参数配置片段</h4><pre><code>{`${row.propertyKey}${row.rawValue.trim() ? ` = ${formatDtsRawValueForUi(row.rawValue)}` : ""};`}</code></pre>
+            <h4>配置生效顺序</h4>
+            {loadingProof ? <p role="status">正在加载配置来源…</p> : proof?.error ? <div role="alert"><p>{proof.error}</p><Button variant="outline" onClick={() => setProvenanceRetry(token => token + 1)}>重试配置来源</Button></div>
+              : effects.length ? <ol aria-label="配置生效顺序">{effects.map(effect => <li key={effect.id}>
+                <span>{{ set: "设置", override: "覆盖", delete: "删除" }[effect.effectKind]}</span>{" "}
+                {effect.source ? <span>{effect.source.sourceName}{effect.source.startLine != null ? `:${effect.source.startLine}` : ""}</span> : null}{" "}
+                {effect.effectKind !== "delete" && (effect.rawText ?? effect.valueText) != null ? <code>{formatDtsRawValueForUi((effect.rawText ?? effect.valueText)!)}</code> : null}
+              </li>)}</ol> : <p>当前修订未记录此属性的配置来源。</p>}
             <div className="parameter-inspector__value-actions">{onOpenSource ? <Button variant="outline" disabled={pending} onClick={onOpenSource}>在源码中定位</Button> : null}{onStartDtsReload ? <Button variant="outline" disabled={pending} onClick={onStartDtsReload}><FlaskConical size={16} aria-hidden="true" />带入 DTS 调试</Button> : null}</div>
             <details className="parameter-inspector__technical"><summary>技术详情</summary><dl><Field label="绑定标识" value={row.bindingId} /><Field label="定义标识" value={row.definitionId || row.parameterSpecId} /><Field label="固定修订" value={row.effectiveRevisionId || row.parameterSpecVersionId} /><Field label="来源实例" value={row.sourceOccurrenceId} /></dl></details>
           </TabPanel>
