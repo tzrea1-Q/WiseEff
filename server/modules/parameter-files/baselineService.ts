@@ -29,8 +29,8 @@ import { assertLegacySourceMutationAllowed, getFileVersionById, getProjectParame
 import { isDtsStructuralIngestEnabled } from "./structuralFlag";
 import { ingestDtsFileVersion } from "./structuralIngest";
 import type { BaselineErratum, ReleaseBaselineDto, ReleaseBaselineMemberDto } from "./types";
-import { runValidationGate, type ValidationGateDeps, type ValidationGateResult } from "./validationGate";
-import { assertReleaseGateAllows, assertReleaseGatePendingWorkUnchanged, type EvaluateReleaseReadinessDeps } from "./releaseReadinessService";
+import type { ValidationGateDeps, ValidationGateResult } from "./validationGate";
+import { assertReleaseGateAllows, assertReleaseGatePendingWorkUnchanged, checkReleaseValidation, type EvaluateReleaseReadinessDeps } from "./releaseReadinessService";
 
 export type BaselineServiceContext = AuditCorrelationContext;
 
@@ -135,6 +135,7 @@ export async function createBaseline(
     configSetId: input.configSetId,
     gateToken: input.gateToken,
     acknowledgedWarningIds: input.acknowledgedWarningIds,
+    requestId: context.requestId,
     action: "create" as const
   };
   const confirmed = await assertReleaseGateAllows(db, auth, gateInput, readinessDeps);
@@ -766,18 +767,20 @@ export async function releaseBaseline(
     configSetId: baseline.configSetId,
     gateToken: gateInput.gateToken,
     acknowledgedWarningIds: gateInput.acknowledgedWarningIds,
+    requestId: context.requestId,
     action: "release" as const
   };
   const readinessDeps = { objectStore: deps.objectStore, validator: deps.validator, toolchain: deps.toolchain };
   const confirmed = await assertReleaseGateAllows(db, auth, readinessInput, readinessDeps);
 
-  const gate = await runValidationGate(
-    db,
-    auth,
-    { configSetId: baseline.configSetId, forRelease: true },
-    deps,
-    context
-  );
+  const validation = await checkReleaseValidation(db, auth,
+    { configSetId: baseline.configSetId, forRelease: true, requestId: context.requestId }, deps);
+  if ("issue" in validation) {
+    throw new ApiError("INTERNAL_ERROR", `${validation.issue.message} ${validation.issue.remediation.label}`, {
+      code: "config-set-gate-unavailable", reference: validation.reference, stage: validation.stage
+    });
+  }
+  const gate = validation.gate;
 
   return db.transaction(async (tx) => {
     await tx.query(`select id from dts_config_set where organization_id=$1 and id=$2 for update`,

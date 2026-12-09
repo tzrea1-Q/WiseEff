@@ -150,6 +150,21 @@ describe("WorkbenchReleaseReadiness", () => {
     expect(screen.queryByText(/Fix or restore/)).not.toBeInTheDocument();
   });
 
+  it("rechecks transient failures while keeping file navigation and other blockers visible", () => {
+    const onRetry = vi.fn(), onSelect = vi.fn();
+    render(<WorkbenchReleaseReadinessIssues readiness={readiness({level:"blocked",blockers:[
+      {id:"source",severity:"blocker",code:"config-set-source-read-failed",message:"无法读取配置文件「board.dts」的第 1 版源码。",
+        target:{fileId:"f1",fileName:"board.dts"},remediation:{kind:"retry-evaluation",label:"请检查源码存储。"}},
+      {id:"missing",severity:"blocker",code:"missing-member-version",message:"另一个成员文件尚无当前版本。",
+        remediation:{kind:"assign-member-version",label:"请指定文件版本。"}}
+    ]})} acknowledgedWarningIds={new Set()} onAcknowledgeWarning={vi.fn()} onSelectIssue={onSelect} onRetry={onRetry} />);
+    expect(screen.getByText("另一个成员文件尚无当前版本。")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", {name:/无法读取配置文件/}));
+    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({id:"source"}));
+    fireEvent.click(screen.getByRole("button", {name:"重新检查"}));
+    expect(onRetry).toHaveBeenCalledOnce();
+  });
+
   it("shows a warning as text when no location or review destination exists", () => {
     const onAck = vi.fn();
     render(<WorkbenchReleaseReadinessIssues readiness={readiness({ warnings: [{ id: "warning", severity: "warning",

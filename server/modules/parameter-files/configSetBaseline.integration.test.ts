@@ -376,6 +376,27 @@ describe.skipIf(!databaseAvailable)("DTS config set / baseline / gate integratio
     );
     expect(passGate.canRelease).toBe(true);
 
+    const validation = vi.fn()
+      .mockResolvedValueOnce({ ok: true, mode: "block", compiler: "dtc", diagnostics: [] })
+      .mockRejectedValueOnce(new TypeError("private strict validator detail"));
+    const strictRequest = "cc2cd563-a2b4-464e-b993-3b29aef50621";
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await expect(releaseBaseline(db!, auth, baseline.id, { objectStore, validator: { validate: validation } },
+        { requestId: strictRequest }, { gateToken: passGate.gateToken })).rejects.toMatchObject({
+        code: "INTERNAL_ERROR", message: expect.stringContaining(strictRequest),
+        details: { code: "config-set-gate-unavailable", reference: strictRequest, stage: "toolchain" }
+      });
+      expect(validation).toHaveBeenCalledTimes(2);
+      const record = log.mock.calls.find(([tag]) => tag === "[release-readiness]")![1];
+      expect(JSON.parse(record)).toMatchObject({ reference: strictRequest, stage: "toolchain", reason: "TypeError" });
+      expect(record).not.toContain("private strict validator detail");
+      const draft = await db!.query("select status from dts_release_baseline where id=$1", [baseline.id]);
+      expect(draft.rows).toEqual([{ status: "draft" }]);
+    } finally {
+      log.mockRestore();
+    }
+
     const released = await releaseBaseline(
       db!,
       auth,

@@ -802,7 +802,7 @@ export function registerParameterFileRoutes(
     const item = await evaluateReleaseReadiness(
       db,
       auth,
-      { configSetId: params.configSetId, acknowledgedWarningIds },
+      { configSetId: params.configSetId, acknowledgedWarningIds, requestId: request.requestId },
       validationDeps()
     );
     return { status: 200, body: { item } };

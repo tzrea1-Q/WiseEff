@@ -39,6 +39,40 @@ describe("loadConfigSetSnapshot", () => {
       .rejects.toMatchObject({details: {reason: "platform-source-stale"}});
   });
 
+  it.each([
+    { change: "version", update: { versionId: "v-next" }, platform: null },
+    { change: "platform version member", update: { versionId: "v-next" }, platform: "platform-1" },
+    { change: "membership", update: { fileId: "next-file" }, platform: null },
+    { change: "role", update: { role: "overlay" }, platform: null },
+    { change: "order", update: { sortOrder: 2 }, platform: null }
+  ])("rejects a successor that changes $change while reading the original source", async ({ update, platform }) => {
+    let current = { fileId: "file-base", sourceName: "base.dts", role: "base", sortOrder: 0, versionId: "v-base" };
+    const db = makeDb([]);
+    db.query.mockResolvedValueOnce({ rows: [memberRow()], rowCount: 1 })
+      .mockImplementationOnce(async () => ({
+        rows: [{ id: "next-revision", exact: true, platform_version_id: platform, members: [current] }], rowCount: 1
+      }));
+    const store = makeObjectStore({});
+    store.get = async () => {
+      current = { ...current, ...update };
+      return Buffer.from("original file bytes");
+    };
+    await expect(loadConfigSetSnapshot(db as never, store, "cs-1")).rejects.toMatchObject({
+      code: "CONFLICT", details: { reason: platform ? "platform-source-stale" : "config-set-source-stale" }
+    });
+  });
+
+  it("accepts the captured include role and exposes the established source member shape", async () => {
+    const source = { fileId: "file-base", sourceName: "includes/pins.dtsi", role: "include" };
+    const db = makeDb([]);
+    db.query.mockResolvedValueOnce({ rows: [memberRow({ config_set_role: "misc" })], rowCount: 1 })
+      .mockResolvedValueOnce({ rows: [{ id: "revision", exact: true, members: [{ ...source, versionId: "v-base", sortOrder: 0 }],
+        entry_file: null, overlay_order: [], include_search_paths: [] }], rowCount: 1 });
+    const snapshot = await loadConfigSetSnapshot(db as never, makeObjectStore({ "key-base": "pins" }), "cs-1");
+    expect(snapshot.sourceMembers).toEqual([source]);
+    expect(snapshot.toolchainFiles.get(source.sourceName)).toEqual({ content: "pins", fileVersionId: "v-base" });
+  });
+
   it("identifies only historical roots that are explicitly present in the overlay manifest", async () => {
     const db = makeDb([{ file_id: "old-root" }, { file_id: "current-root" }]);
     expect(await loadFormerRootOverlayFiles(db as never, "cs-1", [
@@ -121,6 +155,55 @@ describe("loadConfigSetSnapshot", () => {
     expect(snapshot.skipped).toEqual([
       { fileId: "file-pending", fileName: "pending.dts", reason: "no-current-version" }
     ]);
+  });
+
+  it("reads every file and version in manifest order with bounded parallelism", async () => {
+    const rows = Array.from({length: 129}, (_, index) => memberRow({
+      file_id: `f${index}`, current_version_id: `v${index}`, storage_key: String(index), file_name: `${index}.dtsi`
+    }));
+    let active = 0, peak = 0;
+    const store = makeObjectStore({});
+    store.get = async key => {
+      peak = Math.max(peak, ++active);
+      try {
+        if (active > 32) throw Object.assign(new Error("too many open files"), {code: "EMFILE"});
+        await new Promise(resolve => setTimeout(resolve, Number(key) % 3));
+        return Buffer.from(`content-${key}`);
+      } finally {
+        active--;
+      }
+    };
+    const snapshot = await loadConfigSetSnapshot(makeDb(rows) as never, store, "cs-1");
+    expect(peak).toBeGreaterThan(1);
+    expect(snapshot.members.map(row => [row.fileId, row.versionId, row.content]))
+      .toEqual(rows.map((_, i) => [`f${i}`, `v${i}`, `content-${i}`]));
+  });
+
+  it("drains outstanding reads on failure, stops new batches, and can retry the entire snapshot", async () => {
+    const rows = Array.from({length: 50}, (_, i) => memberRow({file_id: `f${i}`, storage_key: String(i)}));
+    let failed = false, active = 0, started = 0;
+    const store = makeObjectStore({});
+    store.get = async key => {
+      started++;
+      active++;
+      try {
+        if (key === "1" && !failed) {
+          failed = true;
+          throw Object.assign(new Error("private provider message"), {code:"ECONNRESET"});
+        }
+        await new Promise(resolve => setImmediate(resolve));
+        return Buffer.from(key);
+      } finally {
+        active--;
+      }
+    };
+    const db = makeDb(rows);
+    await expect(loadConfigSetSnapshot(db as never, store, "cs-1")).rejects.toMatchObject({
+      details: {reason:"config-set-source-read-failed", fileId:"f1", versionNumber:3, storageFailure:"ECONNRESET"}
+    });
+    expect(active).toBe(0);
+    expect(started).toBeLessThan(rows.length);
+    expect((await loadConfigSetSnapshot(db as never, store, "cs-1")).members).toHaveLength(rows.length);
   });
 
   it("falls back to the first DTS member as entry when no base role is annotated", async () => {

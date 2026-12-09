@@ -1,6 +1,7 @@
 import type { Queryable } from "../../shared/database/client";
 import { ApiError } from "../../shared/http/errors";
 import type { ObjectStore } from "../logs/objectStore";
+import { objectStoreFailureLabel } from "../logs/objectStoreFailure";
 import { listConfigSetMemberFiles } from "./baselineRepository";
 import { loadDtsPlatformMounts } from "../parameter-topology/platformComposition";
 import type { PlatformIncludeMounts } from "../dts/includeTarget";
@@ -8,6 +9,17 @@ import type { ConfigSetRole, ParameterFileFormat, ConfigSetMemberFileDto } from 
 
 /** Roles applied over the base when assembling/compiling a config set. */
 const OVERLAY_ROLES = new Set<ConfigSetRole>(["overlay", "charging", "thermal", "misc"]);
+const SOURCE_READ_BATCH_SIZE = 16;
+
+export class ConfigSetSourceReadError extends ApiError {
+  constructor(readonly fileId: string, readonly fileName: string, versionNumber: number | undefined, error: unknown) {
+    const failure = objectStoreFailureLabel(error);
+    const version = versionNumber === undefined ? "" : `第 ${versionNumber} 版`;
+    super("INTERNAL_ERROR", `无法读取配置文件「${fileName}」的${version}源码${failure ? `（${failure}）` : ""}。`, {
+      reason: "config-set-source-read-failed", fileId, fileName, versionNumber, storageFailure: failure
+    });
+  }
+}
 
 /** Retain actual prior roots and complete-source overlay inputs validated on package import. */
 export async function loadFormerRootOverlayFiles(db: Queryable, configSetId: string,
@@ -91,7 +103,7 @@ export type ConfigSetSnapshot = {
  *
  * Members arrive from a single query that already joins the current version
  * (name, format, role, sortOrder, version, storage key); contents are fetched
- * from the object store in parallel. Callers previously re-implemented this as
+ * from the object store in bounded batches. Callers previously re-implemented this as
  * a serial loop with three redundant per-member lookups (file for the format,
  * membership for the role, version for the storage key) — all of it data the
  * member row already carried.
@@ -112,9 +124,19 @@ export async function loadConfigSetSnapshot(
     return false;
   });
 
-  const contents = await Promise.all(
-    loadable.map(async (row) => (await objectStore.get(row.currentVersionStorageKey!)).toString("utf8"))
-  );
+  const contents: string[] = [];
+  for (let start = 0; start < loadable.length; start += SOURCE_READ_BATCH_SIZE) {
+    const batch = loadable.slice(start, start + SOURCE_READ_BATCH_SIZE);
+    const results = await Promise.allSettled(batch.map(async row =>
+      (await objectStore.get(row.currentVersionStorageKey!)).toString("utf8")));
+    for (const [index, result] of results.entries()) {
+      if (result.status === "rejected") {
+        const member = batch[index]!;
+        throw new ConfigSetSourceReadError(member.fileId, member.fileName, member.currentVersionNumber, result.reason);
+      }
+      contents.push(result.value);
+    }
+  }
 
   const members: ConfigSetSnapshotMember[] = loadable.map((row, index) => ({
     ...(row.sharedReference ? { sharedReference: row.sharedReference } : {}),
@@ -150,10 +172,11 @@ export async function loadConfigSetSnapshot(
   const manifest = (await db.query<{ include_resolutions: ConfigSetSnapshot["includeResolutions"] | null; id:string; entry_file: string | null; include_search_paths: string[]; overlay_order: string[]; organization_id: string; platform_version_id: string | null; exact: boolean;
     preprocessing: import("../dts/cppSources").DtsPreprocessingReceipt | null;
     declared_build_inputs: import("../contracts/dtoSchemas/dtsPreprocessing").DtsBuildInputs;
-    members: Array<{ fileId: string; sourceName: string; role: import("../parameter-topology/types").ConfigRevisionMemberRole }> }>(`select revision.id,revision.include_resolutions,revision.entry_file,revision.include_search_paths,revision.overlay_order,revision.preprocessing,revision.declared_build_inputs,revision.organization_id,revision.platform_version_id,
+    members: Array<NonNullable<ConfigSetSnapshot["sourceMembers"]>[number] & { versionId: string; sortOrder: number }> }>(`select revision.id,revision.include_resolutions,revision.entry_file,revision.include_search_paths,revision.overlay_order,revision.preprocessing,revision.declared_build_inputs,revision.organization_id,revision.platform_version_id,
       inventory.members,inventory.exact
     from dts_config_revisions revision cross join lateral (
-      select jsonb_agg(jsonb_build_object('fileId',member.file_id,'sourceName',member.source_name,'role',member.role)) as members,
+      select jsonb_agg(jsonb_build_object('fileId',member.file_id,'sourceName',member.source_name,'role',member.role,
+        'versionId',member.file_version_id,'sortOrder',member.sort_order)) as members,
         count(*)=$2 and bool_and(file.id is not null and file.current_version_id is not distinct from member.file_version_id
           and file.config_set_role is not distinct from case when member.role='include' then 'misc' else member.role end
           and file.config_set_sort_order is not distinct from member.sort_order) as exact
@@ -162,18 +185,29 @@ export async function loadConfigSetSnapshot(
     ) inventory where revision.config_set_id=$1 and revision.status in ('resolved','validated','compiled','pending_approval')
       and (inventory.exact or revision.platform_version_id is not null)
     order by revision.revision_number desc limit 1`,[configSetId,members.length])).rows[0];
-  if (manifest?.platform_version_id && (!manifest.exact || skipped.length)) {
+  const exactManifest = manifest && Array.isArray(manifest.members) ? manifest : null;
+  const manifestByFile = new Map(exactManifest?.members.map(member => [member.fileId, member]));
+  // The SQL match sees the current pointers. An upload during object reads may
+  // already have advanced them to a successor with the same number of members.
+  const changedDuringRead = exactManifest && (manifestByFile.size !== members.length || members.some(member => {
+    const pinned = manifestByFile.get(member.fileId);
+    return !pinned || pinned.versionId !== member.versionId || pinned.sortOrder !== member.sortOrder
+      || (pinned.role === "include" ? "misc" : pinned.role) !== member.role;
+  }));
+  if (manifest?.platform_version_id && (!manifest.exact || skipped.length || changedDuringRead)) {
     throw new ApiError("CONFLICT", "平台配置的文件或版本与当前修订不一致，请刷新工作台并核对配置组成。", { reason: "platform-source-stale" });
   }
-  const exactManifest = manifest && Array.isArray(manifest.members) ? manifest : null;
-  const sourceName = (fileId: string,fileName: string) => exactManifest?.members.find((row) => row.fileId===fileId)?.sourceName ?? fileName;
+  if (changedDuringRead) {
+    throw new ApiError("CONFLICT", "读取源码期间配置组成已变化，请刷新工作台并重新检查。", { reason: "config-set-source-stale" });
+  }
   const overlayOrder = exactManifest?.overlay_order ?? overlays.map((overlay) => overlay.name);
 
   return {
     ...(exactManifest?.platform_version_id ? { platformVersionId: exactManifest.platform_version_id,
       platformPackageMounts: await loadDtsPlatformMounts(db, exactManifest.organization_id, exactManifest.platform_version_id, exactManifest.id) } : {}),
     ...(exactManifest?.include_resolutions && { includeResolutions: exactManifest.include_resolutions }),
-    ...(exactManifest ? { configRevisionId: exactManifest.id, sourceMembers: exactManifest.members } : {}),
+    ...(exactManifest ? { configRevisionId: exactManifest.id,
+      sourceMembers: exactManifest.members.map(({ fileId, sourceName, role }) => ({ fileId, sourceName, role })) } : {}),
     ...(exactManifest?.preprocessing ? { preprocessing: exactManifest.preprocessing } : {}),
     ...(exactManifest ? { declaredBuildInputs: exactManifest.declared_build_inputs } : {}),
     configSetId,
@@ -184,6 +218,6 @@ export async function loadConfigSetSnapshot(
     overlayOrder,
     formerRootOverlayFiles: exactManifest ? await loadFormerRootOverlayFiles(db, configSetId, exactManifest.members, overlayOrder) : [],
     dtsFiles: dts.map((member) => ({ name: member.fileName, content: member.content })),
-    toolchainFiles: new Map(dts.map((member) => [sourceName(member.fileId,member.fileName), { content: member.content, fileVersionId: member.versionId }]))
+    toolchainFiles: new Map(dts.map((member) => [manifestByFile.get(member.fileId)?.sourceName ?? member.fileName, { content: member.content, fileVersionId: member.versionId }]))
   };
 }
