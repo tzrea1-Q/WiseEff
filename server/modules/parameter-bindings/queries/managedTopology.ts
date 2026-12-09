@@ -13,6 +13,31 @@ export type ManagedTopologyProperty = {
   effectId: string;
 };
 
+// A status edit can replace the only source file, shifting every later byte offset.
+// Start from an already-proven canonical declaration. Return the actual candidate
+// winner only when the same node, source file, declaration and value survived.
+const enablementPropertyProof = `(
+  select node.logical_node_id,node.id as node_revision_id,winner.property_name,winner.id as effect_id
+    from parameter_catalog.managed_dts_pin_effect(candidate.pin_id,$9) base
+    join public.dts_occurrence_effects original on original.id=base.effect_id
+    join public.dts_property_occurrences before on before.id=original.property_occurrence_id and before.config_revision_id=$9
+    join public.dts_node_occurrences declaration on declaration.id=before.node_occurrence_id
+    join public.dts_config_revision_members source on source.config_revision_id=$9 and source.file_version_id=before.file_version_id
+    join public.dts_config_revision_members member on member.config_revision_id=$4 and member.file_id=source.file_id
+    join public.dts_logical_node_revisions origin on origin.id=base.node_revision_id
+    join public.dts_logical_node_revisions node on node.config_revision_id=$4 and node.logical_node_id=base.logical_node_id
+      and (node.node_locator,node.compatible,node.parent_logical_node_id) is not distinct from
+          (origin.node_locator,origin.compatible,origin.parent_logical_node_id)
+    join lateral (select e.* from public.dts_occurrence_effects e where e.config_revision_id=$4
+      and e.logical_node_revision_id=node.id and e.property_name=base.property_name
+      order by e.source_order desc,e.id desc limit 1) winner on winner.effect_kind in ('set','override')
+    join public.dts_property_occurrences after on after.id=winner.property_occurrence_id and after.config_revision_id=$4
+      and after.node_occurrence_id=winner.node_occurrence_id and after.file_version_id=member.file_version_id
+      and (after.property_name,after.raw_text,after.ast_json) is not distinct from (before.property_name,before.raw_text,before.ast_json)
+    join public.dts_node_occurrences target on target.id=after.node_occurrence_id
+      and (target.node_path,target.ref_target) is not distinct from (declaration.node_path,declaration.ref_target)
+)`;
+
 /**
  * A current read uses the same project binding and admission rules as Project parameters.
  * Historical reads use the retained value/source pins of that exact revision. A current
@@ -21,8 +46,10 @@ export type ManagedTopologyProperty = {
  */
 export async function readManagedTopologyProperties(db: Queryable, input: {
   organizationId: string; projectId: string; configSetId: string; revisionId: string;
-  current: boolean; logicalNodeId?: string; proveAncestor?: boolean;
+  current: boolean; enablementSourceBase?: string | null; logicalNodeId?: string; proveAncestor?: boolean;
 }): Promise<ManagedTopologyProperty[]> {
+  const enablementBase = input.current ? input.enablementSourceBase : null;
+  const proof = enablementBase ? enablementPropertyProof : "parameter_catalog.managed_dts_pin_effect(candidate.pin_id,$4)";
   // Resolve governance once per request, then verify each distinct binding's
   // nominated pin. Inlining these sets can repeat the same governance joins for every pin.
   const result = await db.query<ManagedTopologyProperty>(`
@@ -68,7 +95,7 @@ export async function readManagedTopologyProperties(db: Queryable, input: {
            candidate.config_revision_id as "pinnedRevisionId", proof.logical_node_id as "logicalNodeId",
            proof.node_revision_id as "nodeRevisionId",proof.property_name as "propertyName",proof.effect_id as "effectId"
       from candidates candidate
-      cross join lateral parameter_catalog.managed_dts_pin_effect(candidate.pin_id,$4) proof
+      cross join lateral ${proof} proof
      where candidate.value_state='present' and lower(candidate.property_name)<>all($7::text[])
        and left(candidate.property_name,1)<>'#'
        and (not $8 or exists (
@@ -81,6 +108,6 @@ export async function readManagedTopologyProperties(db: Queryable, input: {
        ))
      limit case when $8 then 1 end
   `, [input.organizationId, input.projectId, input.configSetId, input.revisionId, input.current,
-    input.logicalNodeId ?? null, listStructuralPropertyKeys(), input.proveAncestor === true]);
+    input.logicalNodeId ?? null, listStructuralPropertyKeys(), input.proveAncestor === true, ...(enablementBase ? [enablementBase] : [])]);
   return result.rows;
 }

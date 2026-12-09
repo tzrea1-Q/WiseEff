@@ -818,6 +818,57 @@ export const CONTINUITY_BASELINE_STATUSES = [
   "pending_approval",
 ] as const;
 
+/** Recover the effective source of an open status edit. Older audits only prove the draft's direct write lock. */
+export async function readEnablementSourceBase(db: Queryable, input: {
+  organizationId: string; projectId: string; configSetId: string; revisionId: string;
+}): Promise<string | null> {
+  const result = await db.query<{ id: string }>(`
+    select source.id
+    from public.dts_config_revisions tip
+    join public.parameter_drafts draft on draft.candidate_config_revision_id=tip.id
+      and draft.organization_id=tip.organization_id and draft.project_id=tip.project_id
+      and draft.edit_subject_kind='node-enablement'
+    join public.audit_events event on event.organization_id=tip.organization_id and event.project_id=tip.project_id
+      and event.kind='parameter-topology-governance' and event.action='enablement-changed'
+      and event.target_type='dts-logical-node' and event.target_id=draft.logical_node_id
+      and event.metadata->>'candidateRevisionId'=tip.id and event.metadata->>'draftId'=draft.id
+    join public.dts_config_revisions base on base.id=draft.base_config_revision_id and base.config_set_id=tip.config_set_id
+      and base.project_id=tip.project_id and base.organization_id=tip.organization_id and base.revision_number<tip.revision_number
+      and (tip.entry_file,tip.include_search_paths,tip.overlay_order,tip.platform_version_id,tip.project_source_layers,tip.declared_build_inputs)
+        is not distinct from (base.entry_file,base.include_search_paths,base.overlay_order,base.platform_version_id,base.project_source_layers,base.declared_build_inputs)
+    join public.dts_config_revisions source on source.id=coalesce(event.metadata->>'parameterSourceRevisionId',base.id)
+      and source.config_set_id=base.config_set_id and source.organization_id=base.organization_id
+      and source.project_id=base.project_id and source.revision_number<=base.revision_number
+    join public.dts_config_revision_members locked on locked.config_revision_id=base.id and locked.file_version_id=draft.source_file_version_id
+    join public.project_parameter_file_versions original on original.id=locked.file_version_id and original.file_id=locked.file_id
+      and original.checksum=draft.expected_checksum
+    join public.dts_config_revision_members edited on edited.config_revision_id=tip.id and edited.file_id=locked.file_id
+      and edited.role=locked.role and edited.sort_order=locked.sort_order and edited.file_version_id<>locked.file_version_id
+    join public.project_parameter_file_versions written on written.id=edited.file_version_id
+      and written.file_id=edited.file_id and written.origin='writeback'
+    where tip.organization_id=$1 and tip.project_id=$2 and tip.config_set_id=$3 and tip.id=$4 and tip.status='draft'
+      and (not (event.metadata ?| array['baseRevisionId','candidateFileVersionId','parameterSourceRevisionId']) or
+        (event.metadata->>'baseRevisionId'=base.id and event.metadata->>'candidateFileVersionId'=written.id
+         and event.metadata->>'parameterSourceRevisionId'=source.id))
+      and source.id=(select r.id from public.dts_config_revisions r
+        where r.organization_id=$1 and r.project_id=$2 and r.config_set_id=$3 and r.status=any($5::text[])
+        order by r.revision_number desc limit 1)
+      and not exists (select 1 from public.parameter_drafts other where other.candidate_config_revision_id=tip.id
+        and other.edit_subject_kind is distinct from 'node-enablement')
+      and not exists (select 1 from parameter_catalog.project_value_source_pins p where p.config_revision_id=tip.id)
+      and not exists (select 1 from parameter_catalog.dts_managed_scope_closures c where c.config_revision_id=tip.id and c.superseded)
+      and not exists (
+        select 1 from (select * from public.dts_config_revision_members where config_revision_id=base.id) b
+        full join (select * from public.dts_config_revision_members where config_revision_id=tip.id) t using(file_id)
+        where (b.file_id,b.source_name,b.role,b.sort_order,b.shared_reference) is distinct from
+              (t.file_id,t.source_name,t.role,t.sort_order,t.shared_reference)
+          or (b.file_id<>locked.file_id and b.file_version_id is distinct from t.file_version_id)
+      )
+    limit 1
+  `, [input.organizationId, input.projectId, input.configSetId, input.revisionId, [...CONTINUITY_BASELINE_STATUSES]]);
+  return result.rows[0]?.id ?? null;
+}
+
 /** Fetch only the revision header. Even a very large preprocessed manifest stays in storage. */
 export async function getManagedTopologyRevision(db: Queryable, input: {
   organizationId: string; projectId: string; configSetId: string; revisionId: string | null;
@@ -831,14 +882,19 @@ export async function getManagedTopologyRevision(db: Queryable, input: {
     ), latest as (
       select id from scoped where status <> 'resolving' order by revision_number desc limit 1
     ), effective as (
-      select id from scoped where status in ('resolved','validated','compiled','pending_approval') order by revision_number desc limit 1
+      select id from scoped where status=any($5::text[]) order by revision_number desc limit 1
     )
     select r.id, r.status, (r.id in (select id from latest union all select id from effective)) as current,
            not exists (select 1 from public.dts_config_revision_members m
                        where m.config_revision_id = r.id and m.role = 'base') as "incompleteBase"
     from scoped r where r.id = coalesce($4, (select id from latest))
-  `, [input.organizationId, input.projectId, input.configSetId, input.revisionId]);
-  return result.rows[0] ?? null;
+  `, [input.organizationId, input.projectId, input.configSetId, input.revisionId, [...CONTINUITY_BASELINE_STATUSES]]);
+  const revision = result.rows[0];
+  if (!revision) return null;
+  const enablementSourceBase = revision.current && revision.status === "draft"
+    ? await readEnablementSourceBase(db, { ...input, revisionId: revision.id })
+    : null;
+  return { ...revision, enablementSourceBase };
 }
 
 /** Only selected nodes and their ancestors contribute to reachability. */

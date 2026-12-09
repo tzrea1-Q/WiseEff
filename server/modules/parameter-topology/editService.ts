@@ -40,6 +40,7 @@ import { normalizePersistedManifest } from "./configRevisionManifest";
 import { ingestConfigRevisionInTransaction } from "./ingestService";
 import {
   getConfigRevisionById,
+  readEnablementSourceBase,
   insertValidationDiagnostics,
   insertValidationRun,
   updateConfigRevisionStatus,
@@ -545,10 +546,14 @@ async function createNodeEnablementDraftInTransaction(
     members: candidateMembers,
   };
 
+  // A second status edit may build on the first working copy of the very same file.
+  const parameterSourceRevisionId = revision.status === "draft"
+    ? await readEnablementSourceBase(db, { ...manifest, revisionId: revision.id }) ?? revision.id
+    : revision.id;
   const ingested = await ingestConfigRevisionInTransaction(db, manifest, auth, {
     createdByUserId: attribution.userId ?? undefined,
     domain: attribution,
-  }, { continuityBaseConfigRevisionId: revision.id });
+  }, { continuityBaseConfigRevisionId: parameterSourceRevisionId });
   const candidateRevisionId = ingested.id;
 
   await carryForwardBindingRevisions(db, {
@@ -698,6 +703,9 @@ async function createNodeEnablementDraftInTransaction(
         metadata: {
           draftId: persistedDraft.id,
           candidateRevisionId,
+          baseRevisionId: revision.id,
+          candidateFileVersionId: candidateOverlayVersionId,
+          parameterSourceRevisionId,
           previousRaw: nodeContext.currentRaw,
           nextRaw: writePlan.rawText,
           target: input.target,

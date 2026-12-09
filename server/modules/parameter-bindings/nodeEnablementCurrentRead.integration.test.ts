@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import type { EffectiveTopologyNode } from "../../../src/domain/parameter-topology/types";
 import { createWiseEffServer } from "../../app";
 import { createPostgresDatabase, getRootPostgresPool, type RootDatabase } from "../../shared/database/client";
 import { requestJson } from "../../test/testClient";
@@ -14,6 +15,7 @@ import { createLocalObjectStore } from "../logs/objectStore";
 import { addConfigSetFile, createConfigSet } from "../parameter-files/configSetService";
 import { uploadProjectParameterFile } from "../parameter-files/service";
 import { ingestConfigRevision } from "../parameter-topology/ingestService";
+import type { ConfigRevisionManifest } from "../parameter-topology/types";
 import { asValueClient, loadPublishedCatalog, syncPublishedCatalogProjectValuesInTransaction } from "./catalogProjectValueSync";
 import type { ChangeRequestDto, ParameterSubmissionRoundDto } from "../parameters/types";
 import { setParameterIdentityMode } from "../parameter-kernel/parameterIdentityMode";
@@ -38,7 +40,9 @@ describe.each([
   let server: ReturnType<typeof createWiseEffServer>;
   let configSetId: string;
   let revisionId: string;
+  let siblingSetId: string;
   let siblingRevisionId: string;
+  let siblingWorkingBaseId: string;
 
   beforeAll(async () => {
     lane = await createEphemeralTestDatabase("node-enablement-current-read");
@@ -93,19 +97,22 @@ describe.each([
           parameterSpecVersionId: "historical-iin-version-1076", rawValue: "<1000>" }] }]
     });
     const siblingSet = await createConfigSet(db, admin, { projectId, name: "sibling" });
-    const siblingSource = '/dts-v1/;\n/ { sibling: sibling { compatible = "acme,power"; iin_max = <2000>; }; };\n';
+    siblingSetId = siblingSet.id;
+    const siblingSource = '/dts-v1/;\n/ { sibling: sibling { compatible = "acme,power"; status = "okay"; iin_max = <2000>; }; };\n';
     const siblingFile = await uploadProjectParameterFile(db, storage, admin, {
       projectId, fileName: "sibling.dts", bytes: Buffer.from(siblingSource)
     });
     await addConfigSetFile(db, admin, { configSetId: siblingSet.id, fileId: siblingFile.file.id, role: "base", sortOrder: 0 });
-    const siblingRevision = await ingestConfigRevision(db, {
+    const siblingManifest: ConfigRevisionManifest = {
       organizationId, projectId, configSetId: siblingSet.id, entryFile: "sibling.dts", includeSearchPaths: ["."], overlayOrder: [],
       members: [{ fileId: siblingFile.file.id, fileVersionId: siblingFile.version.id, fileName: "sibling.dts", sourceName: "sibling.dts", role: "base", sortOrder: 0, content: siblingSource }]
-    }, admin);
+    };
+    const siblingRevision = await ingestConfigRevision(db, siblingManifest, admin);
     siblingRevisionId = siblingRevision.id;
     await db.transaction((tx) => syncPublishedCatalogProjectValuesInTransaction(asValueClient(tx), catalog, {
       organizationId, projectId, configSetId: siblingSet.id, configRevisionId: siblingRevisionId
     }));
+    siblingWorkingBaseId = (await ingestConfigRevision(db, siblingManifest, admin, { continuityBaseConfigRevisionId: siblingRevisionId })).id;
     server = createWiseEffServer({ db, objectStore: storage });
     await db.query("alter table parameter_change_requests drop column parameter_definition_id, drop column project_parameter_value_id");
     await db.query("alter table parameter_history_entries drop column parameter_definition_id, drop column project_parameter_value_id");
@@ -119,6 +126,78 @@ describe.each([
   });
 
   const read = <Body>(path: string, userId = authorId) => requestJson<Body>(server, path, { headers: { "X-WiseEff-User": userId } });
+
+  it("keeps managed bindings and candidate topology across status edits in the sole base file", async () => {
+    const bindings = async (revision: string) => {
+      const list = await read<{ items: Array<{ id: string; logicalNodeId: string; propertyKey: string; currentValueId: string }> }>(
+        `/api/v2/projects/${projectId}/parameter-bindings?revisionId=${revision}`);
+      expect(list.status, list.bodyText).toBe(200);
+      return list.body.items;
+    };
+    const before = await bindings(siblingWorkingBaseId);
+    expect(before.map(binding => binding.propertyKey)).toEqual(["iin_max"]);
+    const logicalNodeId = before[0]!.logicalNodeId;
+    const pins = async () => (await db.query<{ id: string; project_value_id: string; file_version_id: string; config_revision_id: string }>(
+      `select id,project_value_id,file_version_id,config_revision_id from parameter_catalog.project_value_source_pins
+        where binding_id=$1 order by id`, [before[0]!.id])).rows;
+    const originalPins = await pins();
+    expect(originalPins).toEqual([expect.objectContaining({ config_revision_id: siblingRevisionId, project_value_id: before[0]!.currentValueId })]);
+    let parent = siblingWorkingBaseId;
+    let firstCandidateRevisionId = "";
+    let draftId = "";
+    let occurrenceId = "";
+    try {
+      for (const target of ["force-disabled", "force-enabled", "force-disabled"] as const) {
+        const edited = await requestJson<{ item: { draftId: string; candidateRevisionId: string; writeTarget: { role: string } } }>(
+          server, `/api/v2/projects/${projectId}/node-enablement-drafts`, {
+            method: "POST", headers: { "X-WiseEff-User": authorId },
+            body: JSON.stringify({ logicalNodeId, baseRevisionId: parent, target, reason: "Toggle on the only DTS source" }),
+          });
+        expect(edited.status, edited.bodyText).toBe(201);
+        expect(edited.body.item.writeTarget.role).toBe("base");
+        draftId = edited.body.item.draftId;
+        parent = edited.body.item.candidateRevisionId;
+        firstCandidateRevisionId ||= parent;
+        expect(await bindings(parent), target).toEqual(before);
+        const tree = await read<{ item: { nodes: EffectiveTopologyNode[] } }>(
+          `/api/v2/projects/${projectId}/config-sets/${siblingSetId}/revisions/${parent}/topology?view=effective&scope=managed`);
+        expect(tree.status, tree.bodyText).toBe(200);
+        const node = tree.body.item.nodes.find(row => row.logicalNodeId === logicalNodeId)!;
+        expect(node.enablement?.selfEnabled).toBe(target === "force-enabled");
+        const member = (await db.query<{ file_version_id: string }>(
+          "select file_version_id from public.dts_config_revision_members where config_revision_id=$1 and role='base'", [parent])).rows[0]!;
+        expect(member.file_version_id).not.toBe(originalPins[0]!.file_version_id);
+        expect(node.effects).toEqual([expect.objectContaining({ propertyName: "iin_max", rawText: "<2000>",
+          source: expect.objectContaining({ fileVersionId: member.file_version_id, sourceName: "sibling.dts", startLine: 2 }) })]);
+        occurrenceId = node.effects[0]!.propertyOccurrenceId!;
+      }
+      expect(await pins()).toEqual(originalPins);
+      // A value rewritten in the same file cannot inherit the original source pin.
+      await db.query("update public.dts_property_occurrences set raw_text='<4000>' where id=$1", [occurrenceId]);
+      expect(await bindings(parent)).toEqual([]);
+      await db.query("update public.dts_property_occurrences set raw_text='<2000>' where id=$1", [occurrenceId]);
+      expect(await bindings(parent)).toEqual(before);
+      // The open tip remains the newest draft throughout; its source must still be the effective head.
+      await db.query("update public.dts_config_revisions set status='validation_failed' where id=$1", [siblingWorkingBaseId]);
+      expect(await bindings(parent)).toEqual([]);
+      await db.query("update public.dts_config_revisions set status='resolved' where id=$1", [siblingWorkingBaseId]);
+      await db.query("update public.dts_config_revisions set status='resolved' where id=$1", [firstCandidateRevisionId]);
+      expect(await bindings(parent)).toEqual([]);
+      await db.query("update public.dts_config_revisions set status='draft' where id=$1", [firstCandidateRevisionId]);
+      expect(await bindings(parent)).toEqual(before);
+      // A draft's mutable write lock must not grant inheritance from another set.
+      await db.query("update public.parameter_drafts set base_config_revision_id=$2 where id=$1", [draftId, revisionId]);
+      expect(await bindings(parent)).toEqual([]);
+    } finally {
+      if (draftId) {
+        const removed = await requestJson(server, `/api/v1/parameter-drafts/${draftId}`, {
+          method: "DELETE", headers: { "X-WiseEff-User": authorId },
+        });
+        expect(removed.status, removed.bodyText).toBe(200);
+      }
+    }
+    expect(await bindings(parent)).toEqual([]);
+  });
 
   it("keeps current Bindings and immutable pins while a separate structural draft is staged", async () => {
     const path = `/api/v2/projects/${projectId}/parameter-bindings`;

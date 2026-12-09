@@ -1007,6 +1007,7 @@ test.describe("Issue 897 canonical module ownership", () => {
     expect(member.ok(), await member.text()).toBe(true);
     const parsed = await upload();
     expect(parsed.status(), await parsed.text()).toBe(201);
+    await discoverCurrentDrivers(request, configSetId);
     const unknownObservationId = await withPgClient(async client => {
       const observations = await client.query<{ id: string }>(`select observation.id
         from parameter_catalog.parameter_observations observation
