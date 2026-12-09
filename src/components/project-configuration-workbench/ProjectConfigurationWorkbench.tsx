@@ -2035,6 +2035,7 @@ export function ProjectConfigurationWorkbench({
               sourceWorkflowSetCanonical={sourceWorkflowSetCanonical}
               onRetrySourceWorkflow={() => setSourceWorkflowReloadToken((value) => value + 1)}
               fileVersions={fileVersions}
+              historyVersionId={historyVersionId}
               versionsLoading={versionsLoading}
               versionsError={versionsError}
               onEnterCanvasMode={enterCanvasMode}

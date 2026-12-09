@@ -2372,6 +2372,25 @@ describe("ProjectConfigurationWorkbench", () => {
     expect(inspector).toHaveTextContent("字符串列表");
   });
 
+  it.each([true, false])("shows the pinned version and root path for a historical property (version listed: %s)", async (listed) => {
+    const version = { id: "version-board-11", fileId: "file-board", versionNumber: 11, checksum: "old",
+      sizeBytes: 82, parsedIndex: {}, origin: "upload" as const, createdAt: "2026-08-06T08:00:00.000Z" };
+    renderWorkbench({
+      search: "?configSet=cs-default&file=file-board&sourceMode=history&version=version-board-11&tab=source&node=%2F&property=model&line=2&column=3",
+      fileRepository: createFileRepository({ listVersions: vi.fn(async () => listed ? [version] : []) }),
+      dtsRepository: createDtsRepository({ getStructure: vi.fn(async () => ({
+        nodes: [{ ...BOARD_STRUCTURE.nodes[0]!, nodePath: "", name: "/" }]
+      })) })
+    });
+    await waitFor(() => expect(screen.getByRole("treeitem", { name: "属性 /model" })).toHaveAttribute("aria-selected", "true"));
+    await ensureInspectorOpen();
+    fireEvent.click(await screen.findByText("属性与来源详情"));
+    const inspector = screen.getByRole("complementary", { name: "配置检查器" });
+    expect(within(inspector).getByText("节点路径").nextElementSibling).toHaveTextContent("/");
+    await waitFor(() => expect(within(inspector).getByText("源版本").nextElementSibling)
+      .toHaveTextContent(listed ? "v11" : version.id));
+  });
+
   it("retries only the structure tree when structure loading fails", async () => {
     const getStructure = vi
       .fn()

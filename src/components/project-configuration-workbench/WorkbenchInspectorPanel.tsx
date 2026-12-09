@@ -78,6 +78,7 @@ export type WorkbenchInspectorPanelProps = {
   onOpenCreateBaseline: () => void;
   releaseIssues: ReactNode;
   canvasMode: WorkbenchCanvasMode;
+  historyVersionId: string | null;
   onSelectBaseline: (baselineId: string) => void;
   onBaselinesRetry: () => void;
   onCompareBaseline: (against: "working" | "released") => void;
@@ -168,6 +169,7 @@ export function WorkbenchInspectorPanel({
   onOpenCreateBaseline,
   releaseIssues,
   canvasMode,
+  historyVersionId,
   onSelectBaseline,
   onBaselinesRetry,
   onCompareBaseline,
@@ -228,6 +230,12 @@ export function WorkbenchInspectorPanel({
   batchReviewInline = false,
   onRetryVersions
 }: WorkbenchInspectorPanelProps) {
+  const historicalSource = canvasMode === "history" && historyVersionId !== null;
+  const displayedVersionId = historicalSource ? historyVersionId : selectedMember?.currentVersionId;
+  const displayedVersionNumber = historicalSource && displayedVersionId !== selectedMember?.currentVersionId
+    ? fileVersions.find((version) => version.fileId === selectedMember?.fileId && version.id === displayedVersionId)?.versionNumber
+    : selectedMember?.currentVersionNumber;
+  const displayedVersion = displayedVersionNumber != null ? `v${displayedVersionNumber}` : displayedVersionId || "未提供";
   const closeVersionsRef = useRef<HTMLButtonElement>(null);
   const editorIdentity = JSON.stringify([selectedMember?.fileId, selectedStructureNode?.nodePath, selectedStructureProperty?.name]);
   const [showPropertyErrors, setShowPropertyErrors] = useState(false);
@@ -260,7 +268,7 @@ export function WorkbenchInspectorPanel({
         {activePropertyDraft && onOpenDrafts ? <Button variant="ghost" size="sm" onClick={onOpenDrafts}>查看本轮更改</Button> : null}
       </div>
     </div>
-    <details className="configuration-workbench__property-baseline"><summary>查看原值与差异 · v{selectedMember?.currentVersionNumber ?? "—"}</summary>
+    <details className="configuration-workbench__property-baseline"><summary>查看原值与差异 · {displayedVersion}</summary>
       <p>当前文件值</p><pre className="parameter-value-content" aria-label="当前属性完整值" tabIndex={0 /* eslint-disable-line jsx-a11y/no-noninteractive-tabindex -- Complete property values support keyboard scrolling. */}>{selectedStructureProperty.rawText || "空值"}</pre>
       {activePropertyDraft ? <><p>本地修改{activePropertyDraft.present === false ? " · 将删除属性" : ""}</p><pre className="parameter-value-content" aria-label="本地属性完整值" tabIndex={0 /* eslint-disable-line jsx-a11y/no-noninteractive-tabindex -- Complete draft values support keyboard scrolling. */}>{activePropertyDraft.rawText || "空值"}</pre></> : null}
     </details>
@@ -552,8 +560,8 @@ export function WorkbenchInspectorPanel({
               </div> : null}
               <div>
                 <dt>来源</dt>
-                <dd title={selectedMember?.currentVersionId ?? undefined}>
-                  工作配置 · 文件版本 {selectedMember?.currentVersionNumber ? `v${selectedMember.currentVersionNumber}` : "未知"}
+                <dd title={displayedVersionId ?? undefined}>
+                  {historicalSource ? "历史配置" : "工作配置"} · 文件版本 {displayedVersion}
                 </dd>
               </div>
             </dl>
@@ -562,10 +570,10 @@ export function WorkbenchInspectorPanel({
             <details className="configuration-workbench__property-technical">
               <summary>属性与来源详情</summary>
               <dl>
-                <div><dt>节点路径</dt><dd><code>{selectedStructureNode.nodePath}</code></dd></div>
+                <div><dt>节点路径</dt><dd><code>{selectedStructureNode.nodePath || "/"}</code></dd></div>
                 <div><dt>属性类型</dt><dd>{dtsValueTypeLabel(selectedStructureProperty.valueType)}</dd></div>
                 <div><dt>源码位置</dt><dd>{formatSourceSpan(selectedStructureProperty.source ?? selectedStructureNode.source)}</dd></div>
-                <div><dt>源版本</dt><dd>{selectedMember?.currentVersionNumber ? `v${selectedMember.currentVersionNumber}` : "未提供"}</dd></div>
+                <div><dt>源版本</dt><dd title={displayedVersionId ?? undefined}>{displayedVersion}</dd></div>
               </dl>
             </details>
           ) : null}
