@@ -321,7 +321,7 @@ export function WorkbenchInspectorPanel({
               : inspectorLevel === "versions" ? "版本历史"
               : inspectorLevel === "candidates" ? "来源更新"
               : inspectorLevel === "property" ? selectedPropertyName
-              : inspectorLevel === "node" ? selectedNodePath
+              : inspectorLevel === "node" ? selectedNodePath || "/"
               : "配置文件"}
           </strong>
         </div>

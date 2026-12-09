@@ -13,6 +13,13 @@ import { presentError } from "@/infrastructure/http/presentError";
 const finalValue = (effect: EffectiveTopologyEffect) => formatDtsValueForUi(effect.valueText ?? effect.rawText, effect.value,
   effect.effectKind === "delete" ? "deleted" : "present");
 
+function setSourcePosition(params: URLSearchParams, source: NonNullable<EffectiveTopologyEffect["source"]>) {
+  if (source.startLine) params.set("line", String(source.startLine));
+  else params.delete("line");
+  if (source.startLine && source.startColumn) params.set("column", String(source.startColumn));
+  else params.delete("column");
+}
+
 export function effectivePropertyChains(node: EffectiveTopologyNode) {
   const chains = new Map<string, EffectiveTopologyEffect[]>();
   for (const effect of [...node.effects].sort((a, b) => a.sourceOrder - b.sourceOrder)) {
@@ -70,9 +77,9 @@ export function WorkbenchEffectiveConfiguration({ node, projectId, configSetId, 
     params.set("configSet", configSetId); params.set("revision", revisionId); params.set("tab", "source");
     params.set("file", effect.source!.fileId); params.set("version", effect.source!.fileVersionId);
     params.set("sourceMode", "history");
-    if (effect.source!.startLine) params.set("line", String(effect.source!.startLine)); else params.delete("line");
+    setSourcePosition(params, effect.source!);
     params.set("treeScope", scope);
-    params.set("node", effect.source!.nodePath ?? node.locator);
+    params.set("node", (effect.source!.nodePath ?? node.locator) || "/");
     if (params.get("node") !== node.locator) params.set("effectiveNode", node.locator); else params.delete("effectiveNode");
     params.set("property", effect.propertyName ?? "");
     params.delete("inspector"); params.delete("candidate"); params.delete("baseline");
@@ -92,7 +99,7 @@ export function WorkbenchEffectiveConfiguration({ node, projectId, configSetId, 
     const params = new URLSearchParams(search);
     params.set("resource", shared.resourceId); params.set("version", shared.versionId);
     params.set("member", shared.memberId);
-    if (effect.source!.startLine) params.set("line", String(effect.source!.startLine)); else params.delete("line");
+    setSourcePosition(params, effect.source!);
     params.set("tab", "source");
     params.set("projectContext", sourcePath(effect));
     return <a href={`/parameter-admin/sources?${params}`} onClick={follow}>共享资源 v{shared.version}</a>;

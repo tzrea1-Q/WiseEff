@@ -9,6 +9,17 @@ const nodes: DtsStructuralNode[] = ["board", "board/core", "usb"].map((nodePath)
 }));
 
 describe("WorkbenchStructureTree", () => {
+  it("reveals and focuses a pinned root property even when root nodes are normally hidden", () => {
+    render(<WorkbenchStructureTree nodes={[{ ...nodes[0]!, nodePath: "", name: "/" }, ...nodes]}
+      fileId="file" selectedNodePath="" selectedPropertyName="status" defaultExpandDepth={1}
+      sessionDrafts={{}} onSelectNode={vi.fn()} onSelectProperty={vi.fn()} ariaLabel="结构" />);
+    const rootProperty = screen.getByRole("treeitem", { name: "属性 /status", selected: true });
+    expect(rootProperty).toHaveAttribute("tabindex", "0");
+    rootProperty.focus();
+    fireEvent.keyDown(rootProperty, { key: "ArrowLeft" });
+    expect(screen.getByRole("treeitem", { name: "节点 /" })).toHaveFocus();
+  });
+
   it("selects only the property at the selected path and shows draft values when requested", () => {
     render(<WorkbenchStructureTree nodes={nodes} fileId="file" selectedNodePath="board/core"
       selectedPropertyName="status" sessionDrafts={{ "file::board/core::status": {

@@ -39,6 +39,8 @@ describe("workbenchInspectorModel", () => {
     expect(resolveInspectorLevel({ fileSelected: true, nodePath: null, propertyName: null })).toBe("file");
     expect(resolveInspectorLevel({ fileSelected: true, nodePath: "board", propertyName: null })).toBe("node");
     expect(resolveInspectorLevel({ fileSelected: true, nodePath: "board", propertyName: "model" })).toBe("property");
+    expect(resolveInspectorLevel({ fileSelected: true, nodePath: "", propertyName: null })).toBe("node");
+    expect(resolveInspectorLevel({ fileSelected: true, nodePath: "", propertyName: "board_id" })).toBe("property");
     expect(inspectorBackTarget("activity")).toMatchObject({
       clearActivity: true,
       clearFile: false,

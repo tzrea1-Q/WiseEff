@@ -59,14 +59,14 @@ describe("effective project configuration", () => {
     const final = screen.getAllByRole("link", { name: "board.dts:12" })[0]!;
     const params = new URL(final.getAttribute("href")!, "http://localhost").searchParams;
     expect(Object.fromEntries(params)).toMatchObject({ organization: "org", tab: "source", configSet: "config", revision: "revision-v2",
-      file: "private-file", version: "private-v2", sourceMode: "history", line: "12", node: "&device", effectiveNode: "/bus/device@1", treeScope: "managed", property: "limit" });
+      file: "private-file", version: "private-v2", sourceMode: "history", line: "12", column: "2", node: "&device", effectiveNode: "/bus/device@1", treeScope: "managed", property: "limit" });
     await userEvent.click(screen.getByText("继承与覆盖（2）"));
     const chain = screen.getByRole("list", { name: "limit 来源链" });
     expect(within(chain).getAllByRole("listitem").map(item => item.textContent)).toEqual([
       expect.stringContaining("<42>"), expect.stringContaining("<36>")
     ]);
     const sharedParams = new URL(within(chain).getByRole("link", { name: "共享资源 v1" }).getAttribute("href")!, "http://localhost").searchParams;
-    expect(Object.fromEntries(sharedParams)).toMatchObject({ resource: "resource", version: "published-v1", member: "member", line: "7" });
+    expect(Object.fromEntries(sharedParams)).toMatchObject({ resource: "resource", version: "published-v1", member: "member", line: "7", column: "2" });
     expect(sharedParams.get("projectContext")).toContain("revision=revision-v2");
     expect(screen.queryByRole("button", { name: "编辑" })).not.toBeInTheDocument();
   });

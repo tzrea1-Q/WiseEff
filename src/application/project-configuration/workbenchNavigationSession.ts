@@ -134,6 +134,35 @@ function emptySnapshot(): WorkbenchNavigationSnapshot {
   };
 }
 
+function findSourceNode(
+  nodes: DtsStructuralNode[],
+  nodePath: string,
+  propertyName: string | null,
+  search: string
+): DtsStructuralNode | undefined {
+  const exact = nodes.find((node) => node.nodePath === nodePath);
+  // Occurrence paths start at "/", while a file's structural index can start at "".
+  const alternatePath = nodePath.startsWith("/") ? nodePath.slice(1) : `/${nodePath}`;
+  const byPath = exact ?? nodes.find((node) => node.nodePath === alternatePath);
+
+  // A file can fold an &label override into its target. Use the declaration's
+  // location only in the pinned file version that produced those coordinates.
+  const params = new URLSearchParams(search);
+  if (!propertyName || params.get("sourceMode") !== "history" || !params.get("version") || !params.get("file")) return byPath;
+  const line = Number(params.get("line"));
+  if (!Number.isSafeInteger(line) || line < 1) return byPath;
+  const column = params.has("column") ? Number(params.get("column")) : undefined;
+  const matchesLocation = (node: DtsStructuralNode) => node.properties.some((property) =>
+    property.name === propertyName && property.source?.startLine === line &&
+    (column === undefined || property.source.startColumn === column)
+  );
+  if (byPath && matchesLocation(byPath)) return byPath;
+  const matches = nodes.filter(matchesLocation);
+  if (matches.length > 0) return matches.length === 1 ? matches[0] : undefined;
+  // Older indexes can identify the node without storing property coordinates.
+  return byPath?.properties.some((property) => property.name === propertyName && property.source) ? undefined : byPath;
+}
+
 export function createWorkbenchNavigationSession(): WorkbenchNavigationSession {
   const listeners = new Set<() => void>();
   let selectedNodePath: string | null = null;
@@ -253,7 +282,7 @@ export function createWorkbenchNavigationSession(): WorkbenchNavigationSession {
       };
       const requestedNode = queryValue(search, "node");
       const requestedProperty = queryValue(search, "property");
-      if (!requestedNode) {
+      if (requestedNode === null) {
         select(null, null);
         return;
       }
@@ -261,18 +290,9 @@ export function createWorkbenchNavigationSession(): WorkbenchNavigationSession {
         select(requestedNode, requestedProperty);
         return;
       }
-      const exists = structureNodes.some((node) => node.nodePath === requestedNode);
-      if (!exists) {
-        select(null, null);
-        return;
-      }
-      let propertyName: string | null = null;
-      if (requestedProperty) {
-        const node = structureNodes.find((item) => item.nodePath === requestedNode);
-        const propertyExists = node?.properties.some((property) => property.name === requestedProperty);
-        propertyName = propertyExists ? requestedProperty : null;
-      }
-      select(requestedNode, propertyName);
+      const node = findSourceNode(structureNodes, requestedNode, requestedProperty, search);
+      const property = node?.properties.some((item) => item.name === requestedProperty) ? requestedProperty : null;
+      select(node?.nodePath ?? null, property);
     },
     resolveSelectedConfigSet({ search, configSets }) {
       const requested = queryValue(search, "configSet");

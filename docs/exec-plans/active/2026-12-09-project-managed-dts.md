@@ -53,6 +53,8 @@ Two versions of the managed reads were compared on the same PostgreSQL database 
 
 A controlled storage comparison counted the node heap and TOAST, the new foreign-key index and the full one-time cost of the reusable file indexes. At 2 revisions the old layout used 128 KiB and the new layout 288 KiB. The figures were 488 and 480 KiB at 10 revisions, and 1,328 and 960 KiB at 30 revisions. This comparison covers the changed storage subset. For a new project with a single publication, reduced reads and review work are the immediate gains.
 
+All 240 historical source links in the two projects selected the matching property in its pinned file version. A browser check covered `vth_correct_para` in Atlas v1 at line 149 and the root property `board_id` in Aurora v2 at line 5. When the file index folds an `&label` override into its target, the property name, line and column identify the declaration. If an older link supplies only a line and multiple declarations match there, the viewer shows that source line and leaves the property selection empty.
+
 ## Upgrade and verification
 
 Deploy schema changes before the compatible readers, writers and UI. Verify a historical exact source, the first new revision, reuse on a second revision and explicit complete-tree access. The existing self-hosted backup covers the database and object store together. If a deployment must be restored, use a compatible application or restore the matching pre-upgrade database and object backup.
