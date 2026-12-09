@@ -71,24 +71,26 @@ export function useWorkbenchBaselineOrchestration(params: UseWorkbenchBaselineOr
   const [workingReturnPath, setWorkingReturnPath] = useState<string | null>(null);
   const [baselinesRetry, setBaselinesRetry] = useState(0);
   const [readinessRetry, setReadinessRetry] = useState(0);
+  const selectedConfigSetId = selectedConfigSet?.id ?? null;
 
   useEffect(() => {
-    const refresh = () => setReadinessRetry((value) => value + 1);
     const onRequestChanged = (event: Event) => {
-      if ((event as CustomEvent<{ projectId: string }>).detail?.projectId === projectId) refresh();
+      if ((event as CustomEvent<{ projectId: string }>).detail?.projectId === projectId) setReadinessRetry(value => value + 1);
     };
-    const onVisibilityChanged = () => {
-      if (document.visibilityState === "visible") refresh();
+    const onResume = () => {
+      if (canAdmin && selectedConfigSetId && document.visibilityState === "visible") {
+        void releaseBaselineSession.refreshReadiness(projectId, selectedConfigSetId, { canAdmin, background: true }, dtsRepository);
+      }
     };
     window.addEventListener("wiseeff:canonical-requests-changed", onRequestChanged);
-    window.addEventListener("focus", refresh);
-    document.addEventListener("visibilitychange", onVisibilityChanged);
+    window.addEventListener("focus", onResume);
+    document.addEventListener("visibilitychange", onResume);
     return () => {
       window.removeEventListener("wiseeff:canonical-requests-changed", onRequestChanged);
-      window.removeEventListener("focus", refresh);
-      document.removeEventListener("visibilitychange", onVisibilityChanged);
+      window.removeEventListener("focus", onResume);
+      document.removeEventListener("visibilitychange", onResume);
     };
-  }, [projectId]);
+  }, [canAdmin, dtsRepository, projectId, releaseBaselineSession, selectedConfigSetId]);
 
   useEffect(() => {
     void releaseBaselineSession.loadBaselines(
@@ -101,7 +103,7 @@ export function useWorkbenchBaselineOrchestration(params: UseWorkbenchBaselineOr
   useEffect(() => {
     void releaseBaselineSession.refreshReadiness(
       projectId,
-      selectedConfigSet?.id ?? null,
+      selectedConfigSetId,
       { canAdmin },
       dtsRepository
     );
@@ -112,7 +114,7 @@ export function useWorkbenchBaselineOrchestration(params: UseWorkbenchBaselineOr
     projectId,
     readinessRetry,
     releaseBaselineSession,
-    selectedConfigSet
+    selectedConfigSetId
   ]);
 
   useEffect(() => {

@@ -80,7 +80,7 @@ export type ReleaseBaselineSession = ReleaseBaselineSessionSnapshot & {
   refreshReadiness(
     projectId: string,
     configSetId: string | null,
-    opts: { canAdmin: boolean },
+    opts: { canAdmin: boolean; background?: boolean },
     repo: Pick<DtsStructuredRepository, "getReleaseReadiness">
   ): Promise<void>;
   acknowledgeWarning(issueId: string): void;
@@ -160,6 +160,7 @@ export function createReleaseBaselineSession(): ReleaseBaselineSession {
   let readinessLoading = false;
   let readinessError = "";
   let acknowledgedWarningIds = new Set<string>();
+  let warningScope: { projectId: string; configSetId: string } | null = null;
   let selectedBaselineId: string | null = null;
   let pinnedMembers: ReleaseBaselineSessionSnapshot["pinnedMembers"] = [];
   let pinnedMembersLoading = false;
@@ -172,6 +173,13 @@ export function createReleaseBaselineSession(): ReleaseBaselineSession {
   let restorePreviewGeneration = 0;
   let actionError = "";
   let readinessGeneration = 0;
+  let pendingReadiness: {
+    projectId: string;
+    configSetId: string;
+    warnings: ReadonlySet<string>;
+    reader: DtsStructuredRepository["getReleaseReadiness"];
+    result: Promise<DtsReleaseReadiness>;
+  } | null = null;
   let baselinesGeneration = 0;
   let emitScheduled = false;
   let cached = emptySnapshot();
@@ -206,6 +214,54 @@ export function createReleaseBaselineSession(): ReleaseBaselineSession {
       cached = rebuild();
       for (const listener of listeners) listener();
     });
+  }
+
+  function warningsForScope(projectId: string, configSetId: string): ReadonlySet<string> {
+    if (warningScope && (warningScope.projectId !== projectId || warningScope.configSetId !== configSetId) && acknowledgedWarningIds.size) {
+      acknowledgedWarningIds = new Set();
+    }
+    warningScope = { projectId, configSetId };
+    return acknowledgedWarningIds;
+  }
+
+  function checkReadiness(
+    projectId: string,
+    configSetId: string,
+    repo: Pick<DtsStructuredRepository, "getReleaseReadiness">,
+    warnings: ReadonlySet<string>,
+    background = false
+  ): Promise<DtsReleaseReadiness> {
+    if (background && pendingReadiness?.projectId === projectId && pendingReadiness.configSetId === configSetId
+      && pendingReadiness.warnings === warnings && pendingReadiness.reader === repo.getReleaseReadiness) {
+      return pendingReadiness.result;
+    }
+    const generation = ++readinessGeneration;
+    if (readiness?.projectId !== projectId || readiness.configSetId !== configSetId) readiness = null;
+    readinessLoading = !background || !readiness;
+    readinessError = "";
+    const result = Promise.resolve().then(async () => {
+      try {
+        const item = await repo.getReleaseReadiness(projectId, configSetId, { acknowledgedWarningIds: [...warnings] });
+        if (generation !== readinessGeneration || warnings !== acknowledgedWarningIds) throw new Error("配置或检查状态已变化，请重新确认。");
+        readiness = item;
+        return item;
+      } catch (error) {
+        if (generation === readinessGeneration) {
+          readiness = null;
+          readinessError = presentError(error, "版本检查失败。");
+        }
+        throw error;
+      } finally {
+        if (generation === readinessGeneration) {
+          pendingReadiness = null;
+          readinessLoading = false;
+          emit();
+        }
+      }
+    });
+    pendingReadiness = { projectId, configSetId, warnings, reader: repo.getReleaseReadiness, result };
+    emit();
+    return result;
   }
 
   const session: ReleaseBaselineSession = {
@@ -307,32 +363,21 @@ export function createReleaseBaselineSession(): ReleaseBaselineSession {
     },
 
     async refreshReadiness(projectId, configSetId, opts, repo) {
-      const generation = ++readinessGeneration;
       if (!configSetId || !opts.canAdmin) {
+        ++readinessGeneration;
+        pendingReadiness = null;
+        warningScope = null;
+        if (acknowledgedWarningIds.size) acknowledgedWarningIds = new Set();
         readiness = null;
         readinessError = "";
         readinessLoading = false;
         emit();
         return;
       }
-      readinessLoading = true;
-      readinessError = "";
-      emit();
       try {
-        const item = await repo.getReleaseReadiness(projectId, configSetId, {
-          acknowledgedWarningIds: [...acknowledgedWarningIds]
-        });
-        if (generation !== readinessGeneration) return;
-        readiness = item;
-      } catch (err: unknown) {
-        if (generation !== readinessGeneration) return;
-        readiness = null;
-        readinessError = presentError(err, "版本检查失败。");
-      } finally {
-        if (generation === readinessGeneration) {
-          readinessLoading = false;
-          emit();
-        }
+        await checkReadiness(projectId, configSetId, repo, warningsForScope(projectId, configSetId), opts.background);
+      } catch {
+        // The check publishes the error to the workbench. Commands propagate it to their confirmation dialog.
       }
     },
 
@@ -396,11 +441,8 @@ export function createReleaseBaselineSession(): ReleaseBaselineSession {
       actionError = "";
       emit();
       try {
-        const nextReadiness = await repo.getReleaseReadiness(projectId, configSetId, {
-          acknowledgedWarningIds: [...acknowledgedWarningIds]
-        });
-        readiness = nextReadiness;
-        emit();
+        const warnings = warningsForScope(projectId, configSetId);
+        const nextReadiness = await checkReadiness(projectId, configSetId, repo, warnings);
         if (!releaseReadinessAllowsCreate(nextReadiness, input.localSessionDirty)) {
           actionError = input.localSessionDirty
             ? "还有未保存的本机会话变更，不能保存版本快照。"
@@ -411,7 +453,7 @@ export function createReleaseBaselineSession(): ReleaseBaselineSession {
         const created = await repo.createBaseline(projectId, configSetId, {
           name,
           gateToken: nextReadiness.gateToken,
-          acknowledgedWarningIds: [...acknowledgedWarningIds]
+          acknowledgedWarningIds: [...warnings]
         });
         baselines = [created, ...baselines.filter((item) => item.id !== created.id)];
         actionError = "";
@@ -467,7 +509,8 @@ export function createReleaseBaselineSession(): ReleaseBaselineSession {
     },
 
     async release(projectId, configSetId, input, repo) {
-      if (!selectedBaselineId) {
+      const baselineId = selectedBaselineId;
+      if (!baselineId) {
         actionError = "请先选择版本。";
         emit();
         throw new Error(actionError);
@@ -475,11 +518,9 @@ export function createReleaseBaselineSession(): ReleaseBaselineSession {
       actionError = "";
       emit();
       try {
-        const nextReadiness = await repo.getReleaseReadiness(projectId, configSetId, {
-          acknowledgedWarningIds: [...acknowledgedWarningIds]
-        });
-        readiness = nextReadiness;
-        emit();
+        const warnings = warningsForScope(projectId, configSetId);
+        const nextReadiness = await checkReadiness(projectId, configSetId, repo, warnings);
+        if (selectedBaselineId !== baselineId) throw new Error("版本选择已变化，请重新确认要设为正式版本的快照。");
         if (!releaseReadinessAllowsRelease(nextReadiness, input.localSessionDirty)) {
           actionError = input.localSessionDirty
             ? "还有未保存的本机会话变更，不能设为正式版本。"
@@ -488,16 +529,16 @@ export function createReleaseBaselineSession(): ReleaseBaselineSession {
           throw new Error(actionError);
         }
         const unacked = nextReadiness.warnings.filter(
-          (item) => item.acknowledgementRequired && !acknowledgedWarningIds.has(item.id)
+          (item) => item.acknowledgementRequired && !warnings.has(item.id)
         );
         if (unacked.length > 0) {
           actionError = "请先确认策略允许的警告，再设为正式版本。";
           emit();
           throw new Error(actionError);
         }
-        const result = await repo.releaseBaseline(projectId, selectedBaselineId, {
+        const result = await repo.releaseBaseline(projectId, baselineId, {
           gateToken: nextReadiness.gateToken,
-          acknowledgedWarningIds: [...acknowledgedWarningIds]
+          acknowledgedWarningIds: [...warnings]
         });
         baselines = baselines.map((item) => {
           if (item.id === result.item.id) return result.item;

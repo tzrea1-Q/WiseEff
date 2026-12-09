@@ -346,6 +346,46 @@ describe("createReleaseBaselineSession", () => {
     });
   });
 
+  it("requires a new confirmation if the selected snapshot changes during its release check", async () => {
+    const session = createReleaseBaselineSession();
+    session.selectBaseline("first");
+    let finish!: (value: DtsReleaseReadiness) => void;
+    const check = new Promise<DtsReleaseReadiness>(resolve => { finish = resolve; });
+    const releaseBaseline = vi.fn<DtsStructuredRepository["releaseBaseline"]>();
+    const saving = session.release("proj-1", "cs-1", { localSessionDirty: false }, { getReleaseReadiness: () => check, releaseBaseline });
+    session.selectBaseline("second");
+    finish(readiness());
+    await expect(saving).rejects.toThrow("版本选择已变化");
+    expect(releaseBaseline).not.toHaveBeenCalled();
+  });
+
+  it("clears the previous result on scope changes, access loss and a failed background check", async () => {
+    const session = createReleaseBaselineSession();
+    const repo = { getReleaseReadiness: vi.fn<DtsStructuredRepository["getReleaseReadiness"]>().mockResolvedValue(readiness()) };
+    const background = { canAdmin: true, background: true };
+    await session.refreshReadiness("proj-1", "cs-1", { canAdmin: true }, repo);
+    session.acknowledgeWarning("toolchain-warning:board.dts:shared");
+    let finish!: (value: DtsReleaseReadiness) => void;
+    const delayed = new Promise<DtsReleaseReadiness>(resolve => { finish = resolve; });
+    repo.getReleaseReadiness.mockReturnValueOnce(delayed);
+    const switched = session.refreshReadiness("proj-2", "cs-2", background, repo);
+    expect(session.readiness).toBeNull();
+    expect(session.readinessLoading).toBe(true);
+    expect(session.acknowledgedWarningIds.size).toBe(0);
+    session.acknowledgeWarning("warn-in-second-config");
+    await session.refreshReadiness("proj-2", "cs-2", { canAdmin: false }, repo);
+    expect(session.acknowledgedWarningIds.size).toBe(0);
+    finish(readiness({ projectId: "proj-2", configSetId: "cs-2" }));
+    await switched;
+    expect(session.readiness).toBeNull();
+    expect(session.readinessLoading).toBe(false);
+    await session.refreshReadiness("proj-1", "cs-1", { canAdmin: true }, repo);
+    repo.getReleaseReadiness.mockRejectedValueOnce(new Error("offline"));
+    await session.refreshReadiness("proj-1", "cs-1", background, repo);
+    expect(session.readiness).toBeNull();
+    expect(session.readinessError).toBeTruthy();
+  });
+
   it("writes actionError when the create repository call itself rejects", async () => {
     const getReleaseReadiness = vi.fn(async () => readiness());
     const createBaseline = vi.fn().mockRejectedValue(new Error("network unreachable"));

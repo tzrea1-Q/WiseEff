@@ -1397,6 +1397,44 @@ describe("ProjectConfigurationWorkbench", () => {
     }
   });
 
+  it("opens the snapshot name form while a focus recheck is pending and rechecks before saving", async () => {
+    const ready = await createDtsRepository().getReleaseReadiness(PROJECT.id, "cs-default");
+    let finishBackground!: (value: typeof ready) => void;
+    const background = new Promise<typeof ready>(resolve => { finishBackground = resolve; });
+    const getReleaseReadiness = vi.fn<DtsStructuredRepository["getReleaseReadiness"]>().mockResolvedValue(ready);
+    const createBaseline = vi.fn<DtsStructuredRepository["createBaseline"]>();
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    renderWorkbench({ dtsRepository: createDtsRepository({ getReleaseReadiness, createBaseline }) });
+    const summary = await screen.findByRole("status", { name: "配置版本状态" });
+    await waitFor(() => expect(summary).toHaveAttribute("data-can-create", "true"));
+    await openWorkbenchReleaseDetails();
+    const versions = screen.getByRole("dialog", { name: "配置版本" });
+    const open = within(versions).getByRole("button", { name: "保存版本快照" });
+    await waitFor(() => expect(open).toBeEnabled());
+    const initialCalls = getReleaseReadiness.mock.calls.length;
+    getReleaseReadiness.mockReturnValueOnce(background);
+    fireEvent.mouseDown(open);
+    act(() => window.dispatchEvent(new Event("focus")));
+    await waitFor(() => expect(getReleaseReadiness).toHaveBeenCalledTimes(initialCalls + 1));
+    act(() => document.dispatchEvent(new Event("visibilitychange")));
+    expect(open).toBeEnabled();
+    fireEvent.mouseUp(open);
+    fireEvent.click(open);
+    const form = await screen.findByRole("dialog", { name: "保存版本快照" });
+    const name = within(form).getByRole("textbox", { name: "版本名称" });
+    fireEvent.change(name, { target: { value: "Release A" } });
+    expect(createBaseline).not.toHaveBeenCalled();
+    const blocked = { ...ready, level: "blocked" as const, canCreateBaseline: false, canRelease: false };
+    getReleaseReadiness.mockResolvedValueOnce(blocked);
+    fireEvent.click(within(form).getByRole("button", { name: "保存版本快照" }));
+    await within(form).findByRole("alert");
+    expect(name).toHaveValue("Release A");
+    expect(createBaseline).not.toHaveBeenCalled();
+    await act(async () => { finishBackground(ready); await background; });
+    expect(open).toBeDisabled();
+    expect(getReleaseReadiness).toHaveBeenCalledTimes(initialCalls + 2);
+  });
+
   it("navigates pending readiness remediation to the canonical request review surface", async () => {
     const ready = await createDtsRepository().getReleaseReadiness(PROJECT.id, "cs-default");
     const href = "/parameter-changes?scope=review&project=project-1&request=request-pending";
