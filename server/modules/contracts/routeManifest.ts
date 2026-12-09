@@ -606,6 +606,13 @@ export const routeManifest = [
     stability: "mvp"
   },
   {
+    id: "parameterTopology.discoverDtsDrivers",
+    method: "POST",
+    path: "/api/v2/projects/:projectId/config-sets/:configSetId/revisions/:revisionId/driver-discovery",
+    module: "parameters",
+    stability: "mvp"
+  },
+  {
     id: "parameterTopology.listBindings",
     method: "GET",
     path: "/api/v2/projects/:projectId/parameter-bindings",

@@ -9,6 +9,7 @@ import type {
   BindingCompareEntry,
   BindingHistoryEntry,
   ConfigRevisionSummary,
+  EffectiveTopologyNode,
   ProjectParameterBinding,
   TopologyTree,
   ValidationRun
@@ -40,6 +41,7 @@ function seedBindings(): ProjectParameterBinding[] {
   return [
     {
       id: "binding-sc8562-gpio-int",
+      sourceFileId: "file-teaching-dts",
       parameterSpecId: "spec-sc8562-gpio-int",
       parameterSpecVersionId: "specver-sc8562-gpio-int-3",
       propertyKey: "gpio_int",
@@ -422,6 +424,46 @@ function resolveListedRevisionId(
   return resolvedId;
 }
 
+function managedNodes(store: Store, tree: Extract<TopologyTree, { view: "effective" }>, bindings: ProjectParameterBinding[], selectedId?: string) {
+  const nodesById = new Map(tree.nodes.map(node => [node.logicalNodeId, node]));
+  const properties = new Map<string, Map<string, ProjectParameterBinding>>();
+  const visible = new Set<string>();
+  for (const binding of bindings) {
+    if (!binding.logicalNodeId || binding.effectiveValue.kind === "json") continue;
+    const keys = properties.get(binding.logicalNodeId) ?? new Map<string, ProjectParameterBinding>();
+    keys.set(binding.propertyKey, binding);
+    properties.set(binding.logicalNodeId, keys);
+    let node = nodesById.get(binding.logicalNodeId);
+    while (node && !visible.has(node.logicalNodeId)) {
+      visible.add(node.logicalNodeId);
+      node = node.parentLogicalNodeId ? nodesById.get(node.parentLogicalNodeId) : undefined;
+    }
+  }
+  if (selectedId && !visible.has(selectedId)) throw mockApiError("NOT_FOUND", "Managed device tree node was not found.");
+  const occurrences = new Map(store.sourceTopology.view === "source" ? store.sourceTopology.nodes.map(node => [node.id, node]) : []);
+  return tree.nodes.filter(node => visible.has(node.logicalNodeId) && (!selectedId || selectedId === node.logicalNodeId)).map(node => {
+    const admitted = properties.get(node.logicalNodeId);
+    const effects: EffectiveTopologyNode["effects"] = [];
+    for (const [key, binding] of admitted ?? []) {
+      const chain = node.effects.filter(effect => effect.propertyName === key).sort((a, b) => a.sourceOrder - b.sourceOrder);
+      const final = chain.at(-1);
+      if (!final || final.effectKind === "delete") continue;
+      for (const effect of selectedId ? chain : [final]) {
+        const occurrence = effect.nodeOccurrenceId ? occurrences.get(effect.nodeOccurrenceId) : undefined;
+        const property = occurrence?.properties.find(item => item.id === effect.propertyOccurrenceId);
+        const source = effect.source ?? (occurrence && property && binding.sourceFileId ? {
+          fileId: binding.sourceFileId, fileVersionId: occurrence.fileVersionId, sourceName: occurrence.fileName ?? occurrence.fileVersionId,
+          nodePath: occurrence.nodePath, startLine: property.startLine,
+          ...(selectedId ? { startColumn: property.startColumn, endLine: property.endLine, endColumn: property.endColumn } : {}),
+        } : undefined);
+        effects.push({ ...effect, source, ...(effect === final && binding.effectiveValue.kind !== "json"
+          ? { rawText: effect.rawText ?? binding.rawValue, value: effect.value ?? binding.effectiveValue } : {}) });
+      }
+    }
+    return { ...node, effects };
+  });
+}
+
 /**
  * In-memory ParameterTopologyRepository for mock runtime demos and component tests.
  * Fixtures retain bindings, structural topology, node enablement, revisions and validation.
@@ -455,9 +497,17 @@ export function createMockParameterTopologyRepository(): ParameterTopologyReposi
       return ensureListedRevisions(store, projectId, configSetId).map(cloneRevision);
     },
 
-    async getTopology(projectId, configSetId, revisionId, view) {
+    async getTopology(projectId, configSetId, revisionId, view, options) {
       const resolvedRevisionId = resolveListedRevisionId(store, projectId, configSetId, revisionId);
       const base = view === "source" ? store.sourceTopology : store.effectiveTopology;
+      if ((view === "source" && options?.scope === "managed") || (options?.logicalNodeId && options.scope !== "managed")) {
+        throw mockApiError("VALIDATION_FAILED", "A managed effective view is required for managed node details.");
+      }
+      if (base.view === "effective" && options?.scope === "managed") {
+        const bindings = store.bindingsByRevision.get(`${projectId}:${resolvedRevisionId}`) ?? [];
+        return { ...base, scope: "managed", projectId, configSetId, revisionId: resolvedRevisionId,
+          nodes: managedNodes(store, base, bindings, options.logicalNodeId) };
+      }
       if (base.view === "source") {
         return {
           ...base,

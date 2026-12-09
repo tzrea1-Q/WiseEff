@@ -3671,7 +3671,7 @@ test.describe("project configuration workbench post-cutover semantic identity", 
       ...addition, proofToken: (await additionPreview.json()).item.proofToken, reason: "#1420 shared node fixture", clientMutationId: `node-${randomUUID()}`
     } });
     expect(added.status(), await added.text()).toBe(200);
-    const route = `/parameter-admin/projects/${projectId}/configuration?${new URLSearchParams({ organization: organizationId, configSet: binding.configSetId, tab: "effective", node: "/bus/inherited" })}`;
+    const route = `/parameter-admin/projects/${projectId}/configuration?${new URLSearchParams({ organization: organizationId, configSet: binding.configSetId, tab: "effective", treeScope: "full", node: "/bus/inherited" })}`;
     await signInBrowserAsRole(page, "hardware-user", disposablePageUrl(disposableRuntime, route)); await dismissXiaozeHint(page);
     const property = page.locator('[data-effective-property="rx_fod_cond"]');
     await expect(property.getByLabel("rx_fod_cond 最终值", { exact: true })).toContainText(longValue);
@@ -4019,14 +4019,29 @@ test.describe("project configuration workbench post-cutover semantic identity", 
     const nextPreview = await request.post(apiRoute(`/api/v2/shared-dtsi/${resourceId}/publication-preview`), { headers: adminHeaders(), data: { expectedRevision: (await nextSave.json()).item.revision } });
     const nextPublication = await request.post(apiRoute(`/api/v2/shared-dtsi/${resourceId}/publications`), { headers: adminHeaders(), data: { previewId: (await nextPreview.json()).item.id, idempotencyKey: `next-${randomUUID()}` } });
     expect(nextPublication.status(), await nextPublication.text()).toBe(201);
+    const reads: URL[] = [], sourceReads: URL[] = [];
+    page.on("request", request => {
+      const url = new URL(request.url());
+      if (url.pathname.includes(`/projects/${projectId}/`) && /\/(?:content|structure)$/.test(url.pathname)) sourceReads.push(url);
+      if (url.pathname.endsWith(`/config-sets/${binding.configSetId}/revisions/${revisionId}/topology`)) reads.push(url);
+    });
     const route = `/parameter-admin/projects/${projectId}/configuration?${new URLSearchParams({ organization: organizationId,
-      configSet: binding.configSetId, revision: revisionId, tab: "effective", node: "/board" })}`;
+      configSet: binding.configSetId, revision: revisionId, tab: "effective" })}`;
     await signInBrowserAsRole(page, "admin", disposablePageUrl(disposableRuntime, route)); await dismissXiaozeHint(page);
-    await expect(page.getByLabel("rx_fod_cond 最终值", { exact: true })).toHaveText('"ProjectFinal", "keep"');
+    await expect(page.getByRole("radio", { name: "本项目纳管参数", exact: true })).toBeChecked();
     await expect(page.getByRole("treeitem", { name: "节点 /", exact: true })).toBeVisible();
-    await expect(page.getByRole("treeitem", { name: "节点 /second", exact: true })).toBeVisible();
+    await expect(page.getByRole("treeitem", { name: "节点 /bus/leaf", exact: true })).toHaveCount(0);
+    expect(reads.length).toBeGreaterThan(0);
+    expect(reads.every(url => url.searchParams.get("scope") === "managed" && !url.searchParams.has("logicalNodeId"))).toBe(true);
+    await page.getByRole("treeitem", { name: "节点 /board", exact: true }).click();
+    await expect(page.getByLabel("rx_fod_cond 最终值", { exact: true })).toHaveText('"ProjectFinal", "keep"');
+    await expect(page.getByText("继承与覆盖（2）", { exact: true })).toBeVisible();
+    expect(reads.at(-1)!.searchParams.get("logicalNodeId")).toBe(topology.nodes.find(node => node.locator === "/board")!.logicalNodeId);
     await page.getByRole("treeitem", { name: "节点 /second", exact: true }).click();
     await expect(page.getByLabel("rx_fod_cond 最终值", { exact: true })).toHaveText('"SecondInstance", "keep"');
+    expect(reads.every(url => url.searchParams.get("scope") === "managed")).toBe(true);
+    expect(sourceReads).toEqual([]);
+    await page.getByRole("radio", { name: "完整设备树", exact: true }).click();
     await page.getByRole("treeitem", { name: "节点 /bus/leaf", exact: true }).click();
     await expect(page.getByText("节点已启用 · 祖先 /bus 阻断", { exact: true })).toBeVisible();
     await page.getByRole("treeitem", { name: "节点 /board", exact: true }).click();

@@ -15,14 +15,12 @@ import type { PreparedDtsSources } from "../dts/cppSources";
 import type { AuthContext } from "../auth/types";
 import type { TrustedInvocationDomainAttribution } from "../auth/trustedInvocation";
 import {
-  parseDts,
   resolveDtsConfigSetAsync,
   type DtsConfigSetFile,
   type DtsEffectiveNode,
-  type DtsNodeCst,
-  type DtsPropertyCst,
 } from "../dts";
-import { offsetToLineColumn } from "../dts/offsetToLineColumn";
+import { indexFileOccurrences, originKey, type SourceOccurrence } from "./fileOccurrenceIndex";
+import { indexSourceLines, offsetToLineColumn } from "../dts/offsetToLineColumn";
 import type {
   LogicalNodeCandidate,
   LogicalNodeSnapshot,
@@ -61,11 +59,9 @@ import { normalizeIncludeSearchPaths, normalizeManifestLogicalPath, normalizePer
 import {
   insertConfigRevision,
   insertConfigRevisionMembers,
-  insertLogicalNode,
-  insertLogicalNodeRevision,
-  insertNodeOccurrence,
-  insertOccurrenceEffect,
-  insertPropertyOccurrence,
+  insertLogicalNodes,
+  insertLogicalNodeRevisions,
+  insertOccurrenceEffects,
   insertValidationDiagnostics,
   insertValidationRun,
   listPreviousLogicalNodeSnapshots,
@@ -75,10 +71,8 @@ import {
 import type {
   ConfigRevisionManifest,
   DtsConfigRevisionDto,
-  LineColumn,
   PersistedLogicalNodeRevision,
-  PersistedNodeOccurrence,
-  PersistedPropertyOccurrence,
+  PersistedOccurrenceEffect,
 } from "./types";
 
 export { offsetToLineColumn };
@@ -109,33 +103,6 @@ const schemasRoot = join(
 
 function contentHash(text: string): string {
   return createHash("sha256").update(text, "utf8").digest("hex");
-}
-
-/** Locator with leading slash (`/` for root), matching `resolveDtsConfigSet` display paths. */
-function displayLocator(locator: string): string {
-  return locator === ""
-    ? "/"
-    : locator.startsWith("/")
-      ? locator
-      : `/${locator}`;
-}
-
-function segmentFor(
-  node: Pick<
-    DtsNodeCst,
-    "name" | "unitAddress" | "refTarget" | "isOverlayRoot"
-  >,
-): string {
-  if (node.isOverlayRoot) return "";
-  if (node.refTarget) return node.refTarget;
-  if (node.unitAddress !== undefined) return `${node.name}@${node.unitAddress}`;
-  return node.name;
-}
-
-function joinLocator(parent: string, segment: string): string {
-  if (!segment) return parent;
-  if (!parent) return segment;
-  return `${parent}/${segment}`;
 }
 
 function parentLocator(locator: string): string | null {
@@ -233,119 +200,6 @@ function toPreviousSnapshot(row: {
     reg: row.reg,
     uniqueKeys: uniqueKeysFromReg(row.reg),
     topologyRelation: topologyRelationFor(row.nodeLocator),
-  };
-}
-
-type SourceOccurrence = { nodeOccurrenceId: string; propertyOccurrenceId: string | null };
-const originKey = (fileVersionId: string, span: { start: number; end: number }, name: string) =>
-  JSON.stringify([fileVersionId, span.start, span.end, name]);
-
-type CollectedOccurrences = {
-  nodes: PersistedNodeOccurrence[];
-  properties: PersistedPropertyOccurrence[];
-  byOrigin: Map<string, SourceOccurrence>;
-};
-
-function collectFileOccurrences(
-  fileVersionId: string,
-  content: string,
-  preparedDocument?: ReturnType<typeof parseDts>,
-): CollectedOccurrences {
-  const doc = preparedDocument ?? parseDts(content);
-  const nodes: PersistedNodeOccurrence[] = [];
-  const properties: PersistedPropertyOccurrence[] = [];
-  const byOrigin = new Map<string, SourceOccurrence>();
-  let nodeOrder = 0;
-  let propertyOrder = 0;
-
-  const walk = (
-    cst: DtsNodeCst,
-    parentLocatorNoSlash: string,
-    parentOccurrenceId: string | null,
-  ) => {
-    const locatorNoSlash = cst.refTarget
-      ? joinLocator(parentLocatorNoSlash, cst.refTarget)
-      : joinLocator(parentLocatorNoSlash, segmentFor(cst));
-    const nodePath = displayLocator(locatorNoSlash);
-    const start = offsetToLineColumn(content, cst.span.start);
-    const end = offsetToLineColumn(content, cst.span.end);
-    const rawText = content.slice(cst.span.start, cst.span.end);
-    const id = randomUUID();
-
-    nodes.push({
-      id,
-      fileVersionId,
-      parentOccurrenceId,
-      name: cst.isOverlayRoot ? "/" : cst.refTarget ? cst.refTarget : cst.name,
-      unitAddress: cst.unitAddress,
-      labels: [...cst.labels],
-      refTarget: cst.refTarget,
-      isOverlayRoot: cst.isOverlayRoot,
-      nodePath,
-      startOffset: cst.span.start,
-      endOffset: cst.span.end,
-      startLine: start.line,
-      startColumn: start.column,
-      endLine: end.line,
-      endColumn: end.column,
-      rawText,
-      astJson: {
-        kind: "node",
-        labels: cst.labels,
-        refTarget: cst.refTarget,
-        isOverlayRoot: cst.isOverlayRoot,
-      },
-      sourceOrder: nodeOrder,
-      contentHash: contentHash(rawText),
-    });
-    nodeOrder += 1;
-
-    for (const child of cst.children) {
-      if (child.kind === "property") {
-        collectProperty(child, id);
-      } else if (child.kind === "delete-property") {
-        byOrigin.set(originKey(fileVersionId, child.span, child.name), { nodeOccurrenceId: id, propertyOccurrenceId: null });
-      } else if (child.kind === "node") {
-        walk(child, locatorNoSlash, id);
-      }
-    }
-  };
-
-  function collectProperty(
-    prop: DtsPropertyCst,
-    nodeOccurrenceId: string,
-  ) {
-    const propStart = offsetToLineColumn(content, prop.span.start);
-    const propEnd = offsetToLineColumn(content, prop.span.end);
-    const propId = randomUUID();
-    properties.push({
-      id: propId,
-      nodeOccurrenceId,
-      fileVersionId,
-      propertyName: prop.name,
-      startOffset: prop.span.start,
-      endOffset: prop.span.end,
-      startLine: propStart.line,
-      startColumn: propStart.column,
-      endLine: propEnd.line,
-      endColumn: propEnd.column,
-      rawText: prop.rawText,
-      astJson: prop.value ?? { kind: "raw", valueType: prop.valueType },
-      sourceOrder: propertyOrder,
-      contentHash: contentHash(prop.rawText),
-    });
-    propertyOrder += 1;
-    byOrigin.set(originKey(fileVersionId, prop.span, prop.name), { nodeOccurrenceId, propertyOccurrenceId: propId });
-  }
-
-  for (const top of doc.topLevel) {
-    walk(top, "", null);
-  }
-
-  return {
-    nodes,
-    properties,
-    byOrigin,
   };
 }
 
@@ -467,17 +321,18 @@ async function buildLogicalRevisionsWithContinuity(
       throw new ApiError("CONFLICT", "配置已有修订，请重新预览。");
     }
     const frozen = input.reviewedSource.nodes;
+    const frozenByLocator = new Map(frozen.map(row => [row.nodeLocator, row]));
     const previousIds = new Set(previousRows.map((row) => row.logicalNodeId));
     if (frozen.length !== sorted.length || new Set(frozen.map((row) => row.logicalNodeId)).size !== frozen.length) {
       throw new ApiError("CONFLICT", "Reviewed DTS continuity has a different node cohort.");
     }
     const revisions = sorted.map((node) => {
-      const row = frozen.find((entry) => entry.nodeLocator === node.nodeLocator);
+      const row = frozenByLocator.get(node.nodeLocator);
       const compatibleProperty = node.properties.get("compatible");
       const compatible = compatibleProperty && !compatibleProperty.deleted
         ? compatibleProperty.normalizedValue || compatibleProperty.rawText : undefined;
       const parent = parentLocator(node.nodeLocator);
-      const parentId = parent ? frozen.find((entry) => entry.nodeLocator === parent)?.logicalNodeId : null;
+      const parentId = parent ? frozenByLocator.get(parent)?.logicalNodeId : null;
       if (!row || row.name !== node.name || row.unitAddress !== node.unitAddress || row.compatible !== compatible
         || row.parentLogicalNodeId !== parentId || row.isNew === previousIds.has(row.logicalNodeId)) {
         throw new ApiError("CONFLICT", "Reviewed DTS continuity no longer matches the source.");
@@ -728,8 +583,9 @@ export async function prepareReviewedSourceContinuity(tx: Queryable, input: {
     reason: "logical-continuity-decision-needed", nodes: prepared.ambiguous.map((row) => row.previous.nodeLocator),
     candidates: prepared.ambiguous.flatMap(row=>row.continuity.candidates.map(candidate=>candidate.nodeLocator))
   });
+  const preparedById = new Map(prepared.revisions.map(row => [row.logicalNodeId, row]));
   const newIds = new Map(prepared.logicalNodesToInsert.map((row) => {
-    const node = prepared.revisions.find((entry) => entry.logicalNodeId === row.id)!;
+    const node = preparedById.get(row.id)!;
     return [row.id, `srnode_${contentHash(`${input.configSetId}:${input.baseConfigRevisionId}:${input.sourceDigest}:${node.nodeLocator}`)}`];
   }));
   return { baseConfigRevisionId: input.baseConfigRevisionId,
@@ -1013,18 +869,9 @@ async function ingestConfigRevisionTx(
   for (const member of dtsMembers) {
     if (activePlatformSources && !activePlatformSources.has(member.fileName)) continue;
     if (resolved.preprocessing && /\.(h|hpp)$/u.test(member.fileName)) continue;
-    const collected = collectFileOccurrences(
-      member.fileVersionId,
-      member.content,
-      resolved.preprocessing?.originalDocuments.get(member.fileName),
-    );
-    for (const node of collected.nodes) {
-      await insertNodeOccurrence(tx, revision.id, node);
-    }
-    for (const property of collected.properties) {
-      await insertPropertyOccurrence(tx, revision.id, property);
-    }
-    for (const [key, occurrence] of collected.byOrigin) {
+    const origins = await indexFileOccurrences(tx, revision.id, member.fileVersionId,
+      member.content, resolved.preprocessing?.originalDocuments.get(member.fileName));
+    for (const [key, occurrence] of origins) {
       occurrencesByOrigin.set(key, occurrencesByOrigin.has(key) ? null : occurrence);
     }
   }
@@ -1066,25 +913,31 @@ async function ingestConfigRevisionTx(
     })));
   }
 
-  for (const logical of continuity.logicalNodesToInsert) {
-    if (options?.sourceCommit) throw new ApiError("CONFLICT", "Prepared source change cannot allocate a new DTS logical identity.");
-    await insertLogicalNode(tx, logical);
+  if (options?.sourceCommit && continuity.logicalNodesToInsert.length) {
+    throw new ApiError("CONFLICT", "Prepared source change cannot allocate a new DTS logical identity.");
   }
-  for (const logicalRevision of continuity.revisions) {
-    await insertLogicalNodeRevision(tx, revision.id, logicalRevision);
-  }
+  await insertLogicalNodes(tx, continuity.logicalNodesToInsert);
+  await insertLogicalNodeRevisions(tx, revision.id, continuity.revisions);
 
-  let effectOrder = 0;
+  const effects: PersistedOccurrenceEffect[] = [];
+  const filesByVersion = new Map(dtsMembers.map(member => [member.fileVersionId, member]));
+  const directiveLines = new Map<string, ReturnType<typeof indexSourceLines>>();
   const sourceDirective = (kind: "delete-property" | "delete-node", targetNodeLocator: string,
     origin: { fileVersionId: string; start: number; end: number } | null | undefined) => {
     if (!origin) return undefined;
-    const member = dtsMembers.find(row => row.fileVersionId === origin.fileVersionId);
+    const member = filesByVersion.get(origin.fileVersionId);
     if (!member || origin.start < 0 || origin.end > member.content.length || origin.end <= origin.start) return undefined;
     const rawText = member.content.slice(origin.start, origin.end);
     if (!rawText.startsWith(`/${kind}/`)) return undefined;
-    const start = offsetToLineColumn(member.content, origin.start), end = offsetToLineColumn(member.content, origin.end);
+    let lines = directiveLines.get(origin.fileVersionId);
+    if (!lines) {
+      lines = indexSourceLines(member.content);
+      directiveLines.set(origin.fileVersionId, lines);
+    }
+    const startLine = lines.lineAt(origin.start), endLine = lines.lineAt(origin.end);
     return { kind, targetNodeLocator, fileVersionId: origin.fileVersionId, rawText,
-      startOffset: origin.start, endOffset: origin.end, startLine: start.line, startColumn: start.column, endLine: end.line, endColumn: end.column };
+      startOffset: origin.start, endOffset: origin.end, startLine,
+      startColumn: origin.start - lines.startOf(startLine)! + 1, endLine, endColumn: origin.end - lines.startOf(endLine)! + 1 };
   };
   for (const node of resolved.effective.nodesByLocator.values()) {
     const lastCreation = node.sourceChain.map(entry => entry.effect).lastIndexOf("create");
@@ -1093,9 +946,9 @@ async function ingestConfigRevisionTx(
       if (deletion.effect === "delete" && deletion.deletedNodeLocator === node.nodeLocator) {
         const parent = continuity.revisionByLocator.get(parentLocator(node.nodeLocator) ?? "/");
         const directive = sourceDirective("delete-node", node.nodeLocator, deletion.origin);
-        if (parent && directive) await insertOccurrenceEffect(tx, revision.id, { id: randomUUID(), logicalNodeRevisionId: parent.id,
+        if (parent && directive) effects.push({ id: randomUUID(), logicalNodeRevisionId: parent.id,
           propertyName: null, effectKind: "delete", nodeOccurrenceId: null, propertyOccurrenceId: null,
-          sourceOrder: effectOrder++, sourceDirective: { ...directive, ...(index < lastCreation ? { redeclared: true as const } : {}) } });
+          sourceOrder: effects.length, sourceDirective: { ...directive, ...(index < lastCreation ? { redeclared: true as const } : {}) } });
       }
     }
     if (node.deleted) continue;
@@ -1111,20 +964,21 @@ async function ingestConfigRevisionTx(
         const propertyOccurrenceId = occurrence?.propertyOccurrenceId ?? null;
         const nodeOccurrenceId = occurrence?.nodeOccurrenceId ?? null;
 
-        await insertOccurrenceEffect(tx, revision.id, {
+        effects.push({
           id: randomUUID(),
           logicalNodeRevisionId: logicalRevision.id,
           propertyName: entry.propertyName,
           effectKind: entry.effect,
           nodeOccurrenceId,
           propertyOccurrenceId,
-          sourceOrder: effectOrder,
+          sourceOrder: effects.length,
           ...(entry.effect === "delete" ? { sourceDirective: sourceDirective("delete-property", node.nodeLocator, entry.origin) } : {}),
         });
-        effectOrder += 1;
       }
     }
   }
+
+  await insertOccurrenceEffects(tx, revision.id, effects);
 
   if (!options?.sourceCommit && !options?.reviewedSource) {
     await discoverAttributionModules(tx, {

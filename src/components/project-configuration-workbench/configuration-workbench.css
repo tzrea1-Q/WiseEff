@@ -2006,9 +2006,8 @@
   overflow: auto;
 }
 .configuration-workbench__effective header h2 { overflow-wrap: anywhere; }
-.configuration-workbench__effective header small,
-.configuration-workbench__effective-tree-note { color: var(--text-muted); }
-.configuration-workbench__effective-tree-note { padding: var(--space-3); font-size: var(--text-sm); }
+.configuration-workbench__effective header small { color: var(--text-muted); }
+.configuration-workbench__effective-scope { padding: var(--space-3); }
 .configuration-workbench__effective-properties { margin-top: var(--space-5); }
 .configuration-workbench__effective-properties > div { padding-block: var(--space-4); border-top: 1px solid var(--border-subtle); }
 .configuration-workbench__effective-properties dt { font-weight: 600; }

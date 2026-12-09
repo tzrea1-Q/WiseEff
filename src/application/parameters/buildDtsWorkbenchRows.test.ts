@@ -7,9 +7,18 @@ import type {
   SourceTopologyNode
 } from "@/domain/parameter-topology/types";
 import type { DtsParameterWorkbenchRow } from "@/domain/parameter-topology/workbenchTypes";
-import { driverFallbackModuleId, type ParameterModuleRegistry } from "@/domain/parameter-topology/moduleRegistry";
+import { driverFallbackModuleId, type ParameterModule, type ParameterModuleRegistry } from "@/domain/parameter-topology/moduleRegistry";
 
 import { buildDtsWorkbenchRows } from "./buildDtsWorkbenchRows";
+
+function registryModule(
+  module: Pick<ParameterModule, "id" | "name" | "parentId" | "sortOrder" | "importance"> & Partial<Pick<ParameterModule, "kind" | "origin">>
+): ParameterModule {
+  return {
+    description: "", scope: "org", kind: "business", origin: "curated", sourceKey: null,
+    effectiveImportance: module.importance, parameterCount: 0, definitionCount: 0, ...module
+  };
+}
 
 const sourceNodes: SourceTopologyNode[] = [
   {
@@ -326,6 +335,19 @@ describe("buildDtsWorkbenchRows", () => {
     expect(sourceRow.topologyPath).toBe("/amba/i2c@FDF5E000/sc8562@6E");
   });
 
+  it("searches the final occurrence's pinned file and literal source path using the managed summary alone", () => {
+    const managedNodes = effectiveNodes.map(node => ({ ...node, effects: node.effects
+      .filter(effect => effect.id === "effect-gpio-latest")
+      .map(effect => ({ ...effect, source: { fileId: "file", fileVersionId: "version",
+        sourceName: "overlays/product.dtso", startLine: 47, nodePath: "/&charge" } })) }));
+    const [row] = buildDtsWorkbenchRows({ projectId: "project-aurora", configRevisionId: "revision-1",
+      view: "effective", bindings: [binding], effectiveNodes: managedNodes, mappingTasks: [] });
+    expect(row).toMatchObject({ sourceFileName: "overlays/product.dtso", sourceLine: 47, sourceNodePath: "/&charge",
+      sourceOccurrenceId: "occ-sc8562", topologyPath: "/amba/i2c@FDF5E000/sc8562@6E" });
+    expect(row.searchText).toContain("overlays/product.dtso");
+    expect(row.searchText).toContain("/&charge");
+  });
+
   it("projects pinned spec presentation copy into the row and semantic search text", () => {
     const describedBinding = {
       ...binding,
@@ -369,13 +391,13 @@ describe("buildDtsWorkbenchRows", () => {
   it("uses the persisted binding.moduleId with registry lookup for name/importance/sortOrder (phase 2 browse source of truth)", () => {
     const registry: ParameterModuleRegistry = {
       modules: [
-        { id: "mod-charging", name: "充电策略", parentId: null, sortOrder: 3, importance: "high" },
-        { id: "mod-safety", name: "电池安全", parentId: null, sortOrder: 1, importance: "medium" }
+        registryModule({ id: "mod-charging", name: "充电策略", parentId: null, sortOrder: 3, importance: "high" }),
+        registryModule({ id: "mod-safety", name: "电池安全", parentId: null, sortOrder: 1, importance: "medium" })
       ],
       mappings: [
         // Would resolve to mod-safety via priority-derived lookup — the persisted
         // binding.moduleId (mod-charging) must win; no read-time override.
-        { id: "map-instance", moduleId: "mod-safety", matchKind: "instance", matchValue: "sc8562@6E", priority: 0 }
+        { id: "map-compatible", moduleId: "mod-safety", matchKind: "compatible", matchValue: "vendor,sc8562-v2", priority: 0 }
       ]
     };
 
@@ -402,9 +424,9 @@ describe("buildDtsWorkbenchRows", () => {
   it("resolves root→leaf modulePath from registry parentId for nested business modules", () => {
     const registry: ParameterModuleRegistry = {
       modules: [
-        { id: "mod-power", name: "电源", parentId: null, sortOrder: 0, importance: "medium" },
-        { id: "mod-battery", name: "电池", parentId: "mod-power", sortOrder: 1, importance: "medium" },
-        { id: "mod-batt", name: "batt", parentId: "mod-battery", sortOrder: 2, importance: "medium" }
+        registryModule({ id: "mod-power", name: "电源", parentId: null, sortOrder: 0, importance: "medium" }),
+        registryModule({ id: "mod-battery", name: "电池", parentId: "mod-power", sortOrder: 1, importance: "medium" }),
+        registryModule({ id: "mod-batt", name: "batt", parentId: "mod-battery", sortOrder: 2, importance: "medium" })
       ],
       mappings: []
     };
@@ -707,34 +729,37 @@ describe("buildDtsWorkbenchRows", () => {
     };
     const registry: ParameterModuleRegistry = {
       modules: [
-        {
+        registryModule({
           id: "pmod-slash",
           parentId: "pmod-unclassified",
           name: "/",
+          kind: "node-type", origin: "auto",
           sortOrder: 1,
           importance: "low"
-        },
-        {
+        }),
+        registryModule({
           id: "pmod-unclassified",
           parentId: null,
           name: "未分类",
+          kind: "unclassified",
           sortOrder: 999,
           importance: "low"
-        },
-        {
+        }),
+        registryModule({
           id: "pmod-board",
           parentId: "pmod-board-identity",
           name: "board",
+          kind: "node-type", origin: "auto",
           sortOrder: 1,
           importance: "low"
-        },
-        {
+        }),
+        registryModule({
           id: "pmod-board-identity",
           parentId: null,
           name: "Board Identity",
           sortOrder: 10,
           importance: "low"
-        }
+        })
       ],
       mappings: []
     };

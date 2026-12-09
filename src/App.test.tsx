@@ -49,6 +49,7 @@ import {
   renderApp
 } from "./test/harness";
 import { createApiClient, WiseEffApiError } from "@/infrastructure/http/apiClient";
+import type { ParameterTopologyRepository } from "@/application/ports/ParameterTopologyRepository";
 import { clearLocalAuthToken, createAuthClient, readLocalAuthToken, writeLocalAuthToken } from "@/infrastructure/http/authClient";
 import { createDebuggingAdminClient } from "@/infrastructure/http/debuggingAdminClient";
 import { SettingsFormPage } from "@/components/layout/SettingsFormPage";
@@ -452,6 +453,22 @@ const apiDebugParameter = {
   name: "api_debug_runtime_parameter",
   projectId: initialState.activeProjectId
 };
+
+/** Mount the one seeded DTS fixture on the app project under test. */
+function createManagedProjectTopology(projectId: string): ParameterTopologyRepository {
+  const fixture = createTestParameterTopologyRepository();
+  return createTestParameterTopologyRepository({
+    getTopology: vi.fn<ParameterTopologyRepository["getTopology"]>(async (requestedProject, configSetId, revision, view, options) => {
+      const owner = requestedProject === projectId ? "project-teaching" : requestedProject;
+      const tree = await fixture.getTopology(owner, configSetId, revision, view, options);
+      return { ...tree, projectId: requestedProject };
+    }),
+    listBindings: vi.fn<ParameterTopologyRepository["listBindings"]>(async (requestedProject, revision) => {
+      if (requestedProject !== projectId || revision !== "revision-teaching-1") return [];
+      return fixture.listBindings("project-teaching", revision);
+    })
+  });
+}
 
 function createAppDebuggingGateway(
   overrides: Parameters<typeof createTestDebuggingGateway>[0] = {}
@@ -1318,7 +1335,7 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
         }
       ])
     });
-    const parameterTopologyRepository = createTestParameterTopologyRepository();
+    const parameterTopologyRepository = createManagedProjectTopology(initialState.activeProjectId);
     const listParameterConfigSets = createTestConfigSetList();
 
     render(
@@ -1355,7 +1372,8 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
       initialState.activeProjectId,
       "config-set-teaching",
       "current",
-      "effective"
+      "effective",
+      { scope: "managed" }
     );
     expect(listParameterConfigSets).toHaveBeenCalledWith(initialState.activeProjectId);
     expect(userGovernanceActions.listUsers).not.toHaveBeenCalled();
@@ -1401,7 +1419,7 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
     const secondId = initialState.configDraft.projects.find((project) => project.id !== firstId)!.id;
     window.history.replaceState(null, "", `/parameters?project=${firstId}`);
     const parameterRepository = createTestParameterRepository();
-    const parameterTopologyRepository = createTestParameterTopologyRepository();
+    const parameterTopologyRepository = createManagedProjectTopology(firstId);
     const parameterCatalogRepository = createTestAppPorts().parameterCatalogRepository;
     const listParameterConfigSets = createTestConfigSetList();
 
@@ -1439,18 +1457,24 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
     expect(parameterRepository.listParameters).not.toHaveBeenCalled();
     expect(parameterCatalogRepository.listProtectedProjectBindings).not.toHaveBeenCalled();
     expect(parameterTopologyRepository.listBindings).toHaveBeenCalledTimes(1);
-    expect(parameterTopologyRepository.listBindings).toHaveBeenCalledWith(firstId, expect.any(String));
+    expect(parameterTopologyRepository.listBindings).toHaveBeenCalledWith(firstId, "revision-teaching-1");
     // Legacy history is no longer prefetched organization-wide; consumers load it through scoped calls.
     expect(parameterRepository.listChangeRequests).not.toHaveBeenCalled();
     expect(parameterRepository.listSubmissionRounds).not.toHaveBeenCalled();
     expect(parameterRepository.listDrafts).toHaveBeenCalledExactlyOnceWith(firstId);
-    expect(parameterTopologyRepository.getTopology).toHaveBeenCalled();
+    expect(parameterTopologyRepository.getTopology).toHaveBeenCalledExactlyOnceWith(
+      firstId, "config-set-teaching", "current", "effective", { scope: "managed" }
+    );
     expect(listParameterConfigSets).toHaveBeenCalledWith(initialState.activeProjectId);
 
     await changeSelectValue(screen.getByRole("combobox", { name: "项目" }), secondId);
     await waitFor(() => expect(listParameterConfigSets).toHaveBeenCalledWith(secondId));
+    // The second project has no managed DTS data, so it loads its own JSON workspace.
+    await waitFor(() => expect(parameterCatalogRepository.listProtectedProjectBindings).toHaveBeenCalledExactlyOnceWith(secondId));
+    expect(screen.queryByText("gpio_int")).not.toBeInTheDocument();
     await changeSelectValue(screen.getByRole("combobox", { name: "项目" }), firstId);
-    expect(parameterCatalogRepository.listProtectedProjectBindings).not.toHaveBeenCalled();
+    expect(await screen.findAllByText("gpio_int")).not.toHaveLength(0);
+    expect(parameterCatalogRepository.listProtectedProjectBindings).toHaveBeenCalledExactlyOnceWith(secondId);
     expect(vi.mocked(parameterRepository.listDrafts).mock.calls).toEqual([[firstId], [secondId]]);
 
     const replacementRepository = createTestParameterRepository();

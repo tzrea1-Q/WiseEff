@@ -322,7 +322,8 @@ export type BindingCompareEntry = {
   driverModule?: string | null;
 };
 
-export type TopologyView = "source" | "effective";
+export const EFFECTIVE_TOPOLOGY_VIEW = "effective" as const;
+export type TopologyView = "source" | typeof EFFECTIVE_TOPOLOGY_VIEW;
 
 export type SourceTopologyProperty = {
   id: string;
@@ -354,6 +355,8 @@ export type EffectiveTopologyEffect = {
     fileId: string;
     fileVersionId: string;
     sourceName: string;
+    /** Node path as written in this source file, including overlay references. */
+    nodePath?: string;
     /** Missing for legacy deletion effects that retained only their owning node. */
     startLine?: number;
     startColumn?: number;
@@ -426,6 +429,7 @@ export type TopologyTree =
     }
   | {
       view: "effective";
+      scope?: "managed" | "full";
       revisionId: string;
       configSetId: string;
       projectId: string;

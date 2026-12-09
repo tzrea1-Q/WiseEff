@@ -1,4 +1,5 @@
 import { parameterOrganizationId, parameterInvocation } from "../parameters/operatingScope";
+import { EFFECTIVE_TOPOLOGY_VIEW } from "../../../src/domain/parameter-topology/types";
 import { randomUUID } from "node:crypto";
 
 import { createUserInvocation } from "../auth/trustedInvocation";
@@ -26,6 +27,7 @@ import { getRootPostgresPool, type Database, type Queryable } from "../../shared
 import { ApiError, pinnedSourceGraphConflict } from "../../shared/http/errors";
 import { readCanonicalBindingChangeHistory } from "../parameter-bindings/catalogProjectValueSync";
 import { disableBindingReadJit } from "../parameter-bindings/readTransaction";
+import { readManagedTopologyProperties } from "../parameter-bindings/queries/managedTopology";
 import {
   countBlockingIdentityMappingTasksForRevision,
   listCanonicalBindingCompareRows,
@@ -53,6 +55,7 @@ import {
 } from "./configRevisionManifest";
 import {
   getConfigRevisionById,
+  getManagedTopologyRevision,
   getLatestConfigRevision,
   isConfigRevisionSourcePinned,
   insertValidationDiagnostics,
@@ -60,6 +63,8 @@ import {
   listConfigRevisionMembers,
   listConfigRevisions as listConfigRevisionRows,
   listEffectiveTopology,
+  listManagedTopologyNodes,
+  buildManagedTopology,
   listRevisionDiagnostics,
   listSourceTopology,
   updateConfigRevisionStatus,
@@ -134,12 +139,55 @@ function toPolicyState(value: string | null | undefined): ProjectBindingDto["pol
 
 const CURRENT_REVISION_ALIASES = new Set(["current", "latest", "head"]);
 
+type TopologyInput = {
+  projectId: string; configSetId: string; revisionId: string; view: TopologyView;
+  scope?: "full" | "managed"; logicalNodeId?: string;
+};
+
+const topologyDiagnostics = (rows: Awaited<ReturnType<typeof listRevisionDiagnostics>>) => rows.map(item => ({
+  severity: item.severity,
+  code: item.code,
+  message: item.message,
+  ...(item.path ? { path: item.path } : {}),
+  ...(item.startLine !== undefined ? { startLine: item.startLine } : {}),
+  ...(item.startColumn !== undefined ? { startColumn: item.startColumn } : {}),
+  ...(item.guidance ? { guidance: item.guidance } : {})
+}));
+
+async function getManagedTopology(db: Database, organizationId: string, input: TopologyInput) {
+  return db.transaction(async tx => {
+    await tx.query("set transaction isolation level repeatable read read only");
+    await disableBindingReadJit(tx);
+    const revision = await getManagedTopologyRevision(tx, { ...input, organizationId,
+      revisionId: CURRENT_REVISION_ALIASES.has(input.revisionId) ? null : input.revisionId });
+    if (!revision) throw new ApiError("NOT_FOUND", "Config revision was not found.");
+    const scope = { organizationId, projectId: input.projectId, configSetId: input.configSetId,
+      revisionId: revision.id, current: revision.current };
+    const properties = await readManagedTopologyProperties(tx, { ...scope, logicalNodeId: input.logicalNodeId });
+    const logicalNodeIds = input.logicalNodeId ? [input.logicalNodeId] : [...new Set(properties.map(property => property.logicalNodeId))];
+    const nodeRows = logicalNodeIds.length ? await listManagedTopologyNodes(tx, revision.id, logicalNodeIds) : [];
+    if (input.logicalNodeId && !properties.length) {
+      // One proven descendant admits its structural ancestor. An unknown ID
+      // never loads other instances or their property/source/status payloads.
+      if (!nodeRows.length || !(await readManagedTopologyProperties(tx, {
+        ...scope, logicalNodeId: input.logicalNodeId, proveAncestor: true
+      })).length) throw new ApiError("NOT_FOUND", "Node was not found in the managed device tree.");
+    }
+    const nodes = await buildManagedTopology(tx, revision.id, nodeRows, properties, input.logicalNodeId);
+    const diagnostics = input.logicalNodeId ? [] : topologyDiagnostics(await listRevisionDiagnostics(tx, revision.id));
+    return { view: EFFECTIVE_TOPOLOGY_VIEW, scope: "managed" as const, revisionId: revision.id,
+      configSetId: input.configSetId, projectId: input.projectId, status: revision.status,
+      incompleteBase: revision.incompleteBase, diagnostics, nodes };
+  });
+}
+
 export async function getTopology(
   db: Database,
   auth: AuthContext,
-  input: { projectId: string; configSetId: string; revisionId: string; view: TopologyView }
+  input: TopologyInput
 ) {
   requireCanView(auth);
+  if (input.scope === "managed") return getManagedTopology(db, parameterOrganizationId(auth), input);
   const revision = CURRENT_REVISION_ALIASES.has(input.revisionId)
     ? await getLatestConfigRevision(db, {
         organizationId: parameterOrganizationId(auth),
@@ -162,15 +210,7 @@ export async function getTopology(
 
   const members = await listConfigRevisionMembers(db, revision.id);
   const incompleteBase = !members.some((member) => member.role === "base");
-  const diagnostics = (await listRevisionDiagnostics(db, revision.id)).map((item) => ({
-    severity: item.severity,
-    code: item.code,
-    message: item.message,
-    ...(item.path ? { path: item.path } : {}),
-    ...(item.startLine !== undefined ? { startLine: item.startLine } : {}),
-    ...(item.startColumn !== undefined ? { startColumn: item.startColumn } : {}),
-    ...(item.guidance ? { guidance: item.guidance } : {})
-  }));
+  const diagnostics = topologyDiagnostics(await listRevisionDiagnostics(db, revision.id));
 
   if (input.view === "source") {
     const source = await listSourceTopology(db, revision.id);
@@ -188,7 +228,7 @@ export async function getTopology(
 
   const effective = await listEffectiveTopology(db, revision.id);
   return {
-    view: "effective" as const,
+    view: EFFECTIVE_TOPOLOGY_VIEW,
     revisionId: revision.id,
     configSetId: revision.configSetId,
     projectId: revision.projectId,

@@ -25,10 +25,10 @@ import {
 } from "@/domain/parameter-topology/moduleRegistry";
 import { createHttpParameterModuleRegistryRepository } from "@/infrastructure/http/parameterModuleRegistryClient";
 import type {
+  EffectiveTopologyEffect,
   EffectiveTopologyNode,
   IdentityMappingTask,
   ProjectParameterBinding,
-  SourceTopologyNode,
   TopologyDiagnostic
 } from "@/domain/parameter-topology/types";
 import { parseDtsValue } from "@/domain/parameter-topology/parseDtsValue";
@@ -118,7 +118,6 @@ type LoadState =
       revisionId: string;
       status?: string;
       incompleteBase: boolean;
-      sourceNodes: SourceTopologyNode[];
       effectiveNodes: EffectiveTopologyNode[];
       bindings: ProjectParameterBinding[];
       mappingTasks: IdentityMappingTask[];
@@ -274,7 +273,7 @@ async function loadWorkspace(
   const revisionKey = preferredRevisionId ?? "current";
   let effectiveTree;
   try {
-    effectiveTree = await topology.getTopology(projectId, configSet.id, revisionKey, "effective");
+    effectiveTree = await topology.getTopology(projectId, configSet.id, revisionKey, "effective", { scope: "managed" });
   } catch (error) {
     const mapped = mapParameterTopologyError(error, "加载拓扑失败，请稍后重试。");
     if (mapped.kind === "api" && mapped.code === "NOT_FOUND") {
@@ -290,18 +289,19 @@ async function loadWorkspace(
     };
   }
 
+  if (effectiveTree.view !== "effective" || effectiveTree.projectId !== projectId ||
+    effectiveTree.configSetId !== configSet.id || !effectiveTree.revisionId ||
+    (revisionKey !== "current" && effectiveTree.revisionId !== revisionKey)) {
+    throw new Error("返回的设备树与当前项目配置修订不一致，请重试。");
+  }
   const revisionId = effectiveTree.revisionId;
-  const [sourceTree, bindings, mappingTasks] = await Promise.all([
-    topology.getTopology(projectId, configSet.id, revisionId, "source"),
+  const [bindings, mappingTasks] = await Promise.all([
     topology.listBindings(projectId, revisionId),
     topology.listMappingTasks(projectId)
   ]);
 
   const revisionMappings = mappingTasks.filter((task) => task.configRevisionId === revisionId);
-  const diagnostics = [
-    ...(effectiveTree.diagnostics ?? []),
-    ...(sourceTree.diagnostics ?? [])
-  ];
+  const diagnostics = effectiveTree.diagnostics ?? [];
   // Deduplicate by code+message
   const seen = new Set<string>();
   const uniqueDiagnostics = filterProductWorkbenchDiagnostics(
@@ -319,8 +319,7 @@ async function loadWorkspace(
     revisionId,
     status: effectiveTree.status,
     incompleteBase: Boolean(effectiveTree.incompleteBase),
-    sourceNodes: sourceTree.view === "source" ? sourceTree.nodes : [],
-    effectiveNodes: effectiveTree.view === "effective" ? effectiveTree.nodes : [],
+    effectiveNodes: effectiveTree.nodes,
     bindings,
     mappingTasks: revisionMappings,
     diagnostics: uniqueDiagnostics
@@ -331,7 +330,11 @@ async function loadWorkspace(
  * API-mode topology workspace: loads real config set / revision / trees / bindings.
  * Never falls back to teaching fixtures.
  */
-export function ApiProjectTopologyWorkspace({
+export function ApiProjectTopologyWorkspace(props: ApiProjectTopologyWorkspaceProps) {
+  return <ProjectWorkspaceForConfigSet key={props.requestedConfigSetId ?? ""} {...props} />;
+}
+
+function ProjectWorkspaceForConfigSet({
   projectId,
   organizationId,
   projectName,
@@ -381,6 +384,7 @@ export function ApiProjectTopologyWorkspace({
   canonicalRepositoryRef.current = canonicalRepository;
   const activeProjectIdRef = useRef(projectId);
   const projectGenerationRef = useRef(0);
+  useEffect(() => () => { projectGenerationRef.current += 1; }, []);
   const lastProjectIdRef = useRef(projectId);
   if (lastProjectIdRef.current !== projectId) {
     lastProjectIdRef.current = projectId;
@@ -1214,20 +1218,6 @@ export function ApiProjectTopologyWorkspace({
       }
     : undefined;
 
-  const sourceRows = useMemo(() => {
-    if (loadState.kind !== "ready") return [];
-    return buildDtsWorkbenchRows({
-      projectId,
-      configRevisionId: loadState.revisionId,
-      view: "source",
-      bindings: loadState.bindings,
-      sourceNodes: loadState.sourceNodes,
-      effectiveNodes: loadState.effectiveNodes,
-      mappingTasks: loadState.mappingTasks,
-      moduleRegistry
-    });
-  }, [loadState, projectId, moduleRegistry]);
-
   const effectiveRows = useMemo(() => {
     if (loadState.kind !== "ready") return [];
     return buildDtsWorkbenchRows({
@@ -1235,17 +1225,35 @@ export function ApiProjectTopologyWorkspace({
       configRevisionId: loadState.revisionId,
       view: "effective",
       bindings: loadState.bindings,
-      sourceNodes: loadState.sourceNodes,
       effectiveNodes: loadState.effectiveNodes,
       mappingTasks: loadState.mappingTasks,
       moduleRegistry
-    });
+    }).filter(row => row.effects.length > 0);
   }, [loadState, projectId, moduleRegistry]);
 
   // Selection is owned by the semantic workbench. These stable seams allow the
   // API coordinator to add side effects later without changing row identity.
   const handleSelectBinding = useCallback((_bindingId: string) => undefined, []);
   const handleEditBinding = useCallback((_bindingId: string) => undefined, []);
+
+  const configSetId = loadState.kind === "ready" ? loadState.configSetId : undefined;
+  const revisionId = loadState.kind === "ready" ? loadState.revisionId : undefined;
+  const loadNodeEffects = useMemo(() => {
+    let pending: { logicalNodeId: string; request: Promise<EffectiveTopologyEffect[]> } | undefined;
+    return (logicalNodeId: string) => {
+      if (!repository || !configSetId || !revisionId) return Promise.reject(new Error("尚未加载设备树修订。"));
+      if (pending?.logicalNodeId === logicalNodeId) return pending.request;
+      const request: Promise<EffectiveTopologyEffect[]> = repository.getTopology(projectId, configSetId, revisionId, "effective", { scope: "managed", logicalNodeId }).then(tree => {
+        if (tree.view !== "effective" || tree.projectId !== projectId || tree.configSetId !== configSetId ||
+          tree.revisionId !== revisionId || tree.nodes.length !== 1 || tree.nodes[0].logicalNodeId !== logicalNodeId) {
+          throw new Error("配置来源与当前节点或修订不一致，请重试。");
+        }
+        return tree.nodes[0].effects;
+      }).finally(() => { if (pending?.request === request) pending = undefined; });
+      pending = { logicalNodeId, request };
+      return request;
+    };
+  }, [repository, projectId, configSetId, revisionId]);
 
   const loadBindingHistory = useCallback(
     (bindingId: string) => {
@@ -1286,7 +1294,11 @@ export function ApiProjectTopologyWorkspace({
     return loadCurrentCanonicalDtsDefinitionDetail(canonicalRepository, { definitionId, propertyKey });
   }, [canonicalRepository]);
 
-  const loadPrimaryDtsSource = useCallback(async (sourceFileName?: string) => {
+  const loadPrimaryDtsSource = useCallback(async (sourceFileName?: string, source?: EffectiveTopologyEffect["source"]) => {
+    if (source) {
+      const downloaded = await parameterFileRepo.downloadVersion(projectId, source.fileId, source.fileVersionId);
+      return { fileName: source.sourceName, text: new TextDecoder().decode(downloaded.bytes) };
+    }
     const files = await parameterFileRepo.listFiles(projectId);
     const projectFiles = files.filter((file) => file.projectId === projectId && file.enabled && file.format === "dts");
     const file = sourceFileName
@@ -1596,9 +1608,7 @@ export function ApiProjectTopologyWorkspace({
             configSetId={loadState.configSetId}
             revisionId={loadState.revisionId}
             layoutMode={layoutMode}
-            sourceNodes={loadState.sourceNodes}
             effectiveNodes={loadState.effectiveNodes}
-            sourceRows={sourceRows}
             effectiveRows={effectiveRows}
             moduleRegistry={moduleRegistry}
             draftBindingIds={draftBindingIds}
@@ -1611,6 +1621,7 @@ export function ApiProjectTopologyWorkspace({
             onCreateDraft={handleValidateEdit}
             onEditNodeEnablement={canEditSemantic ? handleOpenNodeEnablement : undefined}
             loadBindingHistory={loadBindingHistory}
+            loadNodeEffects={loadNodeEffects}
             loadBindingCompare={loadBindingCompare}
             loadParameterSpec={loadParameterSpec}
             loadLatestParameterSpec={loadLatestParameterSpec}

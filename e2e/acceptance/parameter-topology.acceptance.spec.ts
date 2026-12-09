@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { expect, test, type APIRequestContext, type Dialog, type Locator, type Page, type Request, type Response } from "playwright/test";
 import { seedSemanticBindingCatalog } from "../../server/testing/parameterCatalog/semanticBinding";
+import { EFFECTIVE_TOPOLOGY_VIEW } from "../../src/domain/parameter-topology/types";
 import { catalogReviewItemListResponseSchema } from "../../server/modules/contracts/dtoSchemas/parameterCatalog";
 
 import {
@@ -430,7 +431,10 @@ async function legacyIdentityRows() {
   )).rows);
 }
 
-async function canonicalIdentityEvidence(request: APIRequestContext, revisionId: string) {
+async function canonicalIdentityEvidence(request: APIRequestContext, configSetId: string, revisionId: string) {
+  const scan = await request.post(apiRoute(`/api/v2/projects/${projectId}/config-sets/${configSetId}/revisions/${revisionId}/driver-discovery`),
+    {headers:adminHeaders(), data:{}});
+  expect(scan.ok(), await scan.text()).toBe(true);
   const response = await request.get(apiRoute(`/api/v2/organizations/${organizationId}/parameter-review-items?limit=100`), {
     headers: adminHeaders()
   });
@@ -646,6 +650,10 @@ test.describe("Parameter topology / schema browser acceptance", () => {
       reason: `${descriptionPrefix} canonical known and unknown source fixture`
     });
     const reviewRevision = { id: reviewBinding.revisionId };
+    const discovery = await request.post(apiRoute(
+      `/api/v2/projects/${projectId}/config-sets/${encodeURIComponent(reviewBinding.configSetId)}/revisions/${encodeURIComponent(reviewRevision.id)}/driver-discovery`
+    ), { headers: adminHeaders(), data: {} });
+    expect(discovery.status(), await discovery.text()).toBe(200);
 
     const mysteryProp = `acceptance_mystery_${reviewSuffix}`;
     const openReviews = await request.get(
@@ -747,6 +755,12 @@ test.describe("Parameter topology / schema browser acceptance", () => {
     });
 
     // Browse real topology (API must be 200 — never [200,404]).
+    const topologyReads: URL[] = [];
+    const captureTopologyRead = (request: Request) => {
+      const url = new URL(request.url());
+      if (request.method() === "GET" && url.pathname.endsWith("/topology")) topologyReads.push(url);
+    };
+    page.on("request", captureTopologyRead);
     await signInBrowserAsRole(
       page,
       "admin",
@@ -777,9 +791,25 @@ test.describe("Parameter topology / schema browser acceptance", () => {
     await expect(workspace.getByRole("region", { name: "DTS 参数列表" })).toBeVisible({
       timeout: 20_000
     });
+    expect(topologyReads.length).toBeGreaterThan(0);
+    for (const url of topologyReads) {
+      expect(url.searchParams.get("view")).toBe(EFFECTIVE_TOPOLOGY_VIEW);
+      expect(url.searchParams.get("scope")).toBe("managed");
+      expect(url.searchParams.has("logicalNodeId")).toBe(false);
+    }
+    const selectedNodeRead = page.waitForResponse(response => {
+      const url = new URL(response.url());
+      return url.pathname.endsWith(`/revisions/${encodeURIComponent(revisionId)}/topology`) &&
+        url.searchParams.get("scope") === "managed" && Boolean(url.searchParams.get("logicalNodeId"));
+    });
     await workspace.getByRole("button", { name: /参数详情 gpio_int/ }).first().click({
       timeout: 20_000
     });
+    const nodeResponse = await selectedNodeRead;
+    expect(nodeResponse.status()).toBe(200);
+    const nodeBody = (await nodeResponse.json()) as { item: { nodes: Array<{ logicalNodeId: string }> } };
+    expect(nodeBody.item.nodes.map(node => node.logicalNodeId)).toEqual([new URL(nodeResponse.url()).searchParams.get("logicalNodeId")]);
+    page.off("request", captureTopologyRead);
     const provenanceDetail = page.getByRole("dialog", { name: /参数详情$/ });
     await expect(provenanceDetail.getByRole("heading", { name: "参数定义" })).toBeVisible();
     await expect(provenanceDetail.getByText("来源链")).toHaveCount(0);
@@ -788,6 +818,8 @@ test.describe("Parameter topology / schema browser acceptance", () => {
     const historyRegion = provenanceDetail.getByRole("tabpanel", { name: "变更历史" });
     await expect(historyRegion).toBeVisible();
     await expect(historyRegion.getByText(/阶段一占位/)).toHaveCount(0);
+    await provenanceDetail.getByRole("tab", { name: "配置来源", exact: true }).click();
+    await expect(provenanceDetail.getByRole("list", { name: "配置生效顺序" })).toBeVisible();
     await provenanceDetail.getByRole("tab", { name: "跨项目对比", exact: true }).click();
     await expect(provenanceDetail.getByRole("tabpanel", { name: "跨项目对比" })).toBeVisible();
     await provenanceDetail.getByRole("button", { name: "关闭参数详情" }).click();
@@ -1512,7 +1544,7 @@ test.describe("Parameter topology / schema browser acceptance", () => {
     const blockedBody = (await blockedValidate.json()) as { item: { status: string; failureCode?: string | null } };
     expect(blockedBody.item.status).toBe("failed");
     expect(blockedBody.item.failureCode).toBe("open-mapping");
-    const canonical = await canonicalIdentityEvidence(request, seededMap.ambiguousRevisionId);
+    const canonical = await canonicalIdentityEvidence(request, seededMap.configSetId, seededMap.ambiguousRevisionId);
     const refused = await refuseLegacyTaskWrite(request, seededMap.ambiguousRevisionId, "resolve");
     expect(await legacyIdentityRows(), "validation and retired resolution must leave legacy rows unchanged").toEqual(legacyRowsBefore);
     await signInBrowserAsRole(page, "admin", `${disposableRuntime.frontendUrl}/parameter-admin/specs/identity-mapping`);
@@ -1859,7 +1891,7 @@ test.describe("Parameter topology / schema browser acceptance", () => {
       const validationBody = (await validation.json()) as { item: { status: string; failureCode: string } };
       expect(validationBody.item).toMatchObject({ status: "failed", failureCode: "open-mapping" });
       expect(await legacyIdentityRows(), "validation must not create legacy identity tasks").toEqual(legacyRowsBefore);
-      const canonical = await canonicalIdentityEvidence(request, seeded.ambiguousRevisionId);
+      const canonical = await canonicalIdentityEvidence(request, seeded.configSetId, seeded.ambiguousRevisionId);
       await signInBrowserAsRole(page, "admin", `${disposableRuntime.frontendUrl}/parameter-admin/specs/identity-mapping`);
       await dismissXiaozeHint(page);
       await expect(page).toHaveURL((url) => url.pathname === "/parameter-admin/specs"

@@ -306,7 +306,15 @@ const API_SENTINEL_EFFECTIVE_NODES: EffectiveTopologyNode[] = [
         effectKind: "set",
         nodeOccurrenceId: "source-node-api-boundary-sentinel-7ad0",
         propertyOccurrenceId: "source-property-api-boundary-sentinel-7ad0",
-        sourceOrder: 1
+        sourceOrder: 1,
+        rawText: API_SENTINEL_RAW_VALUE,
+        source: {
+          fileId: "file-api-boundary-sentinel-7ad0",
+          fileVersionId: API_SENTINEL_SOURCE_NODES[0].fileVersionId,
+          sourceName: "api-boundary-sentinel.dtso",
+          nodePath: API_SENTINEL_SOURCE_NODES[0].nodePath,
+          startLine: API_SENTINEL_SOURCE_NODES[0].properties[0].startLine
+        }
       }
     ]
   }
@@ -352,7 +360,8 @@ function createApiBoundaryRepository(
       projectId,
       configSetId,
       revisionId,
-      view
+      view,
+      options
     ) => {
       const resolvedRevisionId = revisionId === "current" ? API_SENTINEL_REVISION_ID : revisionId;
       if (view === "source") {
@@ -367,15 +376,22 @@ function createApiBoundaryRepository(
           nodes: API_SENTINEL_SOURCE_NODES
         };
       }
+      const nodes = options?.logicalNodeId
+        ? API_SENTINEL_EFFECTIVE_NODES.filter(node => node.logicalNodeId === options.logicalNodeId)
+        : API_SENTINEL_EFFECTIVE_NODES;
+      if (options?.logicalNodeId && !nodes.length) {
+        throw new WiseEffApiError("NOT_FOUND", "Managed node not found", {}, "sentinel-topology", 404);
+      }
       return {
         view,
+        scope: options?.scope,
         projectId,
         configSetId,
         revisionId: resolvedRevisionId,
         status: "resolved",
         incompleteBase: false,
         diagnostics: [],
-        nodes: API_SENTINEL_EFFECTIVE_NODES
+        nodes
       };
     }),
     listMappingTasks: vi
@@ -1731,7 +1747,10 @@ describe("ParametersPage API topology workspace", () => {
       search={`?project=aurora&binding=${API_SENTINEL_BINDING.id}&returnTo=${encodeURIComponent(returnPath)}`} runtimeMode="api" canEdit={false}
       topologyRepository={topologyRepository} canonicalRepository={canonicalRepository}
       listConfigSets={async () => [{ id: API_SENTINEL_CONFIG_SET_ID, name: "default" }, { id: "other-set", name: "other" }]} /></TopBarActionsHarness>);
-    await waitFor(() => expect(topologyRepository.getTopology).toHaveBeenCalledWith("aurora", "other-set", "current", "effective"));
+    await waitFor(() => expect(topologyRepository.getTopology).toHaveBeenCalledWith("aurora", "other-set", "current", "effective", { scope: "managed" }));
+    await waitFor(() => expect(topologyRepository.getTopology).toHaveBeenCalledWith(
+      "aurora", "other-set", API_SENTINEL_REVISION_ID, "effective", { scope: "managed", logicalNodeId: API_SENTINEL_BINDING.logicalNodeId }
+    ));
     expect(getProjectConfigurations).toHaveBeenCalledWith("definition", { selectedBindingId: API_SENTINEL_BINDING.id, hintProjectId: "aurora" });
     const detailClose = await screen.findByRole("button", { name: "关闭参数详情" });
     fireEvent.click(detailClose);
@@ -1794,11 +1813,12 @@ describe("ParametersPage API topology workspace", () => {
     const semanticRow = await within(workspace).findByRole("row", { name: new RegExp(API_SENTINEL_PROPERTY) });
     expect(within(semanticRow).getByRole("cell", { name: API_SENTINEL_PROPERTY })).toBeInTheDocument();
     expect(within(semanticRow).getByRole("cell", { name: API_SENTINEL_RAW_VALUE })).toBeInTheDocument();
-    expect(topologyRepository.getTopology).toHaveBeenCalledWith(
+    expect(topologyRepository.getTopology).toHaveBeenCalledExactlyOnceWith(
       "aurora",
       API_SENTINEL_CONFIG_SET_ID,
       "current",
-      "effective"
+      "effective",
+      { scope: "managed" }
     );
     expect(topologyRepository.listBindings).toHaveBeenCalledWith("aurora", API_SENTINEL_REVISION_ID);
     expect(screen.queryByRole("button", { name: "导出 Excel" })).not.toBeInTheDocument();

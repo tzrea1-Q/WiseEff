@@ -41,6 +41,9 @@ export function formatWorkbenchPath(projectId: string, search: string, patch: Wo
     params.delete("revision");
     params.delete("line");
   }
+  if (configurationChanged || fileChanged || versionChanged || (patch.node !== undefined && patch.node !== params.get("node"))) {
+    params.delete("effectiveNode");
+  }
   params.set("configSet", patch.configSet);
   const setOrDelete = (key: string, value: string | null | undefined) => {
     if (value === undefined) return;

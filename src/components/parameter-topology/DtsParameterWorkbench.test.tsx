@@ -372,6 +372,21 @@ describe("DtsParameterWorkbench", () => {
     expect(screen.getByRole("button", { name: "保存草稿" })).toBeDisabled();
   });
 
+  it("keeps an open source location tied to its binding when the selected revision changes", async () => {
+    const loadPrimaryDtsSource = vi.fn(async (fileName?: string) => ({ fileName: fileName!, text: fileName! }));
+    const { props, rerender } = renderWorkbench({ revisionId: "first", loadPrimaryDtsSource });
+    fireEvent.click(screen.getByRole("button", { name: /参数详情 gpio_int/ }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "配置来源" }));
+    fireEvent.click(screen.getByRole("button", { name: "在源码中定位" }));
+    await waitFor(() => expect(loadPrimaryDtsSource).toHaveBeenCalledWith("board.dts"));
+    const nextRows = props.effectiveRows.map(row => ({ ...row, sourceFileName: "overlays/new.dtso" }));
+    rerender(<DtsParameterWorkbench {...props} revisionId="second" effectiveRows={nextRows} />);
+    await waitFor(() => expect(loadPrimaryDtsSource).toHaveBeenCalledWith("overlays/new.dtso"));
+    rerender(<DtsParameterWorkbench {...props} revisionId="third" effectiveRows={[]} />);
+    expect(await screen.findByText("当前配置修订没有此参数的已核实来源文件。")).toBeVisible();
+    expect(loadPrimaryDtsSource).toHaveBeenCalledTimes(2);
+  });
+
   it("preserves a real local edit across close, another parameter, and detail tabs", () => {
     resetUnsavedParameterWork();
     renderWorkbench();

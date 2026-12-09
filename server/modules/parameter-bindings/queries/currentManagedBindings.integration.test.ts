@@ -14,6 +14,7 @@ import { readOwnedCurrentBinding } from "../values";
 import { readCanonicalCompareRows } from "./dts";
 import { expectEligibleBindingsToMatch } from "./currentManagedBindings.testHelpers";
 import { readCurrentManagedSourceBindingIds } from "./currentManagedBindings";
+import { casEffectiveRevision } from "../binding/repositories";
 import { createRouter } from "../../../shared/http/router";
 import { createHttpServer } from "../../../shared/http/server";
 import { requestJson } from "../../../test/testClient";
@@ -91,8 +92,16 @@ describe("current managed source reads (PostgreSQL API role)", () => {
       entryFile: "board.dts", includeSearchPaths: ["."], overlayOrder: [],
       members: [{ fileId: f.fileId, fileVersionId: pin.file_version_id, fileName: "board.dts",
         sourceName: "board.dts", role: "base", sortOrder: 0, content: sourceAdminText }],
-    }, f.auth);
+    }, f.auth, { continuityBaseConfigRevisionId: pin.config_revision_id });
     expect(newer.id).not.toBe(pin.config_revision_id);
+    const router = createRouter();
+    registerCatalogProjectValueConsumerRoutes(router, { db: f.api, objectStore: f.storage, getCurrentAuthContext: () => f.auth });
+    const server = createHttpServer(router);
+    const readRevision = (revisionId: string) => requestJson<{ items: Array<{ id: string; currentValueId: string; rawValue: string }> }>(
+      server, `/api/v2/projects/${f.projectId}/parameter-bindings?revisionId=${encodeURIComponent(revisionId)}`);
+    expect(await readRevision(newer.id)).toMatchObject({ status: 200, body: { items: [{ id: bindingId, currentValueId: valueId, rawValue: "<36>" }] } });
+    expect(await readRevision(pin.config_revision_id)).toMatchObject({ status: 200, body: { items: [{ id: bindingId, currentValueId: valueId }] } });
+    expect(await readRevision("another-project-revision")).toMatchObject({ status: 200, body: { items: [] } });
     for (const limit of [undefined, 1]) {
       expect(await listCatalogBindingRowsForProject(f.api, f.auth, { projectId: f.projectId, limit }))
         .toMatchObject([{ id: bindingId, currentValueId: valueId, rawValue: "<36>" }]);
@@ -185,6 +194,16 @@ describe("deprecated current definitions", () => {
   it("keeps the bound exact revision visible after a deprecated head is published", async () => {
     const before = await listCatalogBindingRowsForProject(f.api, f.auth, { projectId: f.projectId });
     expect(before).toHaveLength(1);
+    const original = before[0];
+    const source = (await f.api.query<{ config_revision_id: string; file_version_id: string }>(
+      "select config_revision_id,file_version_id from parameter_catalog.project_value_source_pins where binding_id=$1 and project_value_id=$2",
+      [original.id, original.currentValueId])).rows[0];
+    await ingestConfigRevision(f.db, {
+      organizationId: f.organizationId, projectId: f.projectId, configSetId: f.configSetId,
+      entryFile: "board.dts", includeSearchPaths: ["."], overlayOrder: [],
+      members: [{ fileId: f.fileId, fileVersionId: source.file_version_id, fileName: "board.dts", sourceName: "board.dts",
+        role: "base", sortOrder: 0, content: sourceAdminText }],
+    }, f.auth, { continuityBaseConfigRevisionId: source.config_revision_id });
     const current = await loadPublishedCatalog(getRootPostgresPool(f.db)!);
     if (!current) throw new Error("Current Catalog unavailable");
     await publishSourceRevisionLifecycleFixture(f.db, current.release, { target: "definition", lifecycle: "deprecated" });
@@ -192,5 +211,24 @@ describe("deprecated current definitions", () => {
     const after = await listCatalogBindingRowsForProject(f.api, f.auth, { projectId: f.projectId });
     expect(after).toMatchObject([{ id: before[0]!.id, currentValueId: before[0]!.currentValueId, rawValue: "<36>" }]);
     expect((await countSourceBackedBindingsByProject(f.api, f.organizationId)).get(f.projectId)).toBe(1);
+    const published = await loadPublishedCatalog(getRootPostgresPool(f.db)!);
+    if (!published) throw new Error("Missing successor Catalog");
+    const successor = (await f.api.query<{ revision_id: string }>(
+      "select revision_id from parameter_catalog.catalog_release_definition_heads where release_id=$1 and definition_id=$2",
+      [published.release.id, original.definitionId])).rows[0];
+    expect(successor.revision_id).not.toBe(original.effectiveRevisionId);
+    expect(await casEffectiveRevision(getRootPostgresPool(f.db)!, { id: original.id, expectedEffectiveRevisionId: original.effectiveRevisionId,
+      nextEffectiveRevisionId: successor.revision_id, nextCatalogReleaseId: published.release.id })).toBe(true);
+    // The Catalog contract advanced; the same project value is still at the tip.
+    await f.db.query(`insert into parameter_catalog.binding_history_events
+      (id,binding_id,old_effective_revision_id,new_effective_revision_id,old_current_value_id,new_current_value_id,reason,success_audit_ref,catalog_release_id)
+      values('schema-only-advance',$1,$2,$3,$4,$4,'Schema advance','schema-only-advance',$5)`,
+      [original.id, original.effectiveRevisionId, successor.revision_id, original.currentValueId, published.release.id]);
+    expect(await listCatalogBindingRowsForProject(f.api, f.auth, { projectId: f.projectId, revisionId: source.config_revision_id }))
+      .toMatchObject([{ id: original.id, currentValueId: original.currentValueId, effectiveRevisionId: original.effectiveRevisionId, rawValue: "<36>" }]);
+    expect(await exportCanonicalBindingSource(f.api, f.storage, f.auth, {
+      projectId: f.projectId, bindingId: original.id, projectValueId: original.currentValueId,
+    })).toMatchObject({ currentValueId: original.currentValueId, definitionRevisionId: original.effectiveRevisionId,
+      catalogReleaseId: current.release.id, configRevisionId: source.config_revision_id });
   }, 120_000);
 });

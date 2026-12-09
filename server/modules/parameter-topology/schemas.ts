@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { EFFECTIVE_TOPOLOGY_VIEW } from "../../../src/domain/parameter-topology/types";
 import { isDtsReferenceTarget } from "../../../src/domain/dts/reference";
 import { formatDtsSourceReference } from "../dts/valueAst";
 import type { ContractJsonValue } from "../parameter-catalog-contract";
@@ -86,7 +87,17 @@ export const projectBindingDtoSchema = z.object({
   documentation: z.string().nullable()
 });
 
-export const topologyViewSchema = z.enum(["source", "effective"]);
+export const topologyViewSchema = z.enum(["source", EFFECTIVE_TOPOLOGY_VIEW]);
+
+export const dtsDriverDiscoveryRequestSchema = z.object({}).strict();
+export const dtsDriverDiscoveryResponseSchema = z.object({
+  item: z.object({
+    revisionId: nonEmptyString,
+    catalogReleaseId: nonEmptyString,
+    candidateCount: z.number().int().nonnegative(),
+    newEvidenceCount: z.number().int().nonnegative()
+  }).strict()
+}).strict();
 
 export const topologyParamsSchema = z.object({
   projectId: nonEmptyString,
@@ -95,7 +106,13 @@ export const topologyParamsSchema = z.object({
 });
 
 export const topologyQuerySchema = z.object({
-  view: topologyViewSchema.default("effective")
+  view: topologyViewSchema.default(EFFECTIVE_TOPOLOGY_VIEW),
+  scope: z.enum(["full", "managed"]).optional(),
+  logicalNodeId: nonEmptyString.optional()
+}).refine(query => query.scope !== "managed" || query.view === EFFECTIVE_TOPOLOGY_VIEW, {
+  message: "Managed scope requires the effective view.", path: ["scope"]
+}).refine(query => !query.logicalNodeId || query.scope === "managed", {
+  message: "A logical node detail requires managed scope.", path: ["logicalNodeId"]
 });
 
 export const listConfigRevisionsParamsSchema = z.object({

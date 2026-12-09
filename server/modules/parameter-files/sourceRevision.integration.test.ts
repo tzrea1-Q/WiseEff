@@ -199,11 +199,17 @@ describe("whole DTS source revisions (native PostgreSQL and toolchain)", { timeo
   });
 
   it("reviews bound values, unregistered properties and added nodes in one exact source revision", async () => {
+    const [before] = await listCatalogBindingRowsForProject(db, editor, { projectId: PROJECT });
+    const pinned = (await db.query<{ config_revision_id: string }>(
+      "select config_revision_id from parameter_catalog.project_value_source_pins where binding_id=$1 and project_value_id=$2",
+      [before.id, before.currentValueId])).rows[0];
     const text = base.replace("<36>", "<42>").replace("\n};", '\n unregistered { list = "", "same", "same"; };\n extra: charger2 { compatible = "acme,power"; iin_max = <40>; };\n};');
     const { request, preview } = await submit(text, "structure-and-values");
     expect(preview.impact).toMatchObject({ parameterChanges: 2, nodeAdditions: 2 });
     await approve(request.requestId);
     const bindings = await listCatalogBindingRowsForProject(db, editor, { projectId: PROJECT });
+    expect(await listCatalogBindingRowsForProject(db, editor, { projectId: PROJECT, revisionId: pinned.config_revision_id }))
+      .toMatchObject([{ id: before.id, currentValueId: before.currentValueId, rawValue: "<36>" }]);
     expect(bindings).toHaveLength(2);
     expect(bindings.find((row) => row.id === bindingId)?.rawValue).toBe("<42>");
     expect(bindings.some((row) => row.rawValue === "<40>")).toBe(true);

@@ -851,10 +851,23 @@ export const schemaRegistry: Record<string, ContractSchemaRef> = {
     additionalResponses: { "403": "ErrorResponse", "404": "ErrorResponse" }
   },
   "parameterTopology.getTopology": {
-    summary: "Get source or effective DTS topology for a config revision",
+    summary: "Read the full device tree, the managed effective tree summary, or one managed node and its ordered sources",
     tags: ["parameters"],
     responseBody: "ParameterTopologyResponse",
-    additionalResponses: { "403": "ErrorResponse", "404": "ErrorResponse" }
+    requestParameters: [
+      { name: "view", in: "query", schema: { type: "string", enum: ["source", "effective"] }, description: "Defaults to effective." },
+      { name: "scope", in: "query", schema: { type: "string", enum: ["full", "managed"] }, description: "Defaults to full. Managed scope requires the effective view." },
+      { name: "logicalNodeId", in: "query", description: "In managed scope, return the selected instance with the ordered sources of its managed properties." }
+    ],
+    additionalResponses: { "400": "ErrorResponse", "403": "ErrorResponse", "404": "ErrorResponse" }
+  },
+  "parameterTopology.discoverDtsDrivers": {
+    summary: "Discover unregistered DTS candidates for the exact current revision as a parameter administrator",
+    tags: ["parameters"],
+    requestBody: "DtsDriverDiscoveryRequest",
+    requestBodyRequired: false,
+    responseBody: "DtsDriverDiscoveryResponse",
+    additionalResponses: { "400": "ErrorResponse", "403": "ErrorResponse", "404": "ErrorResponse", "409": "ErrorResponse" }
   },
   "parameterTopology.listBindings": {
     summary: "List semantic project parameter bindings",

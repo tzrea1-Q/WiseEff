@@ -25,10 +25,11 @@ import {
   parameterCatalogDtoSchemaCatalog
 } from "./parameterCatalog";
 import { canonicalConflictDtoSchemaCatalog } from "./canonicalConflict";
+import { dtsDriverDiscoveryRequestSchema, dtsDriverDiscoveryResponseSchema } from "../../parameter-topology/schemas";
 import { canonicalBatchRollbackDtoSchemaCatalog } from "./canonicalBatchRollback";
 import { canonicalManualSyncDtoSchemaCatalog } from "./canonicalManualSync";
 import { productFeedbackCoveredRouteIds, productFeedbackDtoSchemaCatalog } from "./productFeedback";
-import { structuralReadResponseSchema, dtsSearchResponseSchema, dtsConfigRevisionListSchema, revisionIncludeSourcesSchema } from "./dtsStructure";
+import { structuralReadResponseSchema, dtsSearchResponseSchema, dtsConfigRevisionListSchema, revisionIncludeSourcesSchema, parameterTopologyResponseSchema } from "./dtsStructure";
 export { dtsConfigRevisionSchema, dtsConfigRevisionListSchema, revisionIncludeSourcesSchema } from "./dtsStructure";
 import { sourceRevisionCoveredRouteIds, sourceRevisionDtoSchemaCatalog } from "./sourceRevision";
 import { parameterDefinitionDeletionDtoSchemaCatalog, parameterDefinitionDeletionCoveredRouteIds } from "./parameterDefinitionDeletion";
@@ -43,6 +44,9 @@ export { workflowPublicationAdminStateSchema, workflowPublicationStateSchema } f
 export const dtoSchemaCatalog: Record<string, ZodTypeAny> = {
   ConfigRevisionListResponse: dtsConfigRevisionListSchema,
   RevisionIncludeSources: revisionIncludeSourcesSchema,
+  ParameterTopologyResponse: parameterTopologyResponseSchema,
+  DtsDriverDiscoveryRequest: dtsDriverDiscoveryRequestSchema,
+  DtsDriverDiscoveryResponse: dtsDriverDiscoveryResponseSchema,
   ...sharedDtsiDtoSchemaCatalog,
   ...dtsPlatformSchemas,
   ...organizationDeletionDtoSchemaCatalog,
@@ -76,6 +80,8 @@ export const dtoSchemaCoveredRouteIds = [
   ...dtsPlatformRoutes.map(route => route.id),
   "parameterTopology.listConfigRevisions",
   "parameterTopology.getRevisionIncludeSources",
+  "parameterTopology.getTopology",
+  "parameterTopology.discoverDtsDrivers",
   ...organizationDeletionRoutes.map(route => route.id),
   ...accountTransferRoutes.map(route => route.id),
   ...assetHandoverRoutes.map(route => route.id),

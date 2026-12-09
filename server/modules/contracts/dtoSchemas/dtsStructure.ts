@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { dtsValueSchema } from "../../parameter-topology/schemas";
 import { projectIncludeResolutionSchema } from "./canonicalMemberAddition";
 import { dtsBuildInputsSchema, dtsPreprocessingReceiptSchema } from "./dtsPreprocessing";
 
@@ -7,6 +8,56 @@ export const revisionIncludeSourcesSchema = z.object({item: z.object({
 }).strict()}).strict();
 
 const nonEmptyString = z.string().min(1);
+
+const location = {
+  startLine: z.number().int(), startColumn: z.number().int(),
+  endLine: z.number().int(), endColumn: z.number().int()
+};
+const occurrence = { id: nonEmptyString, contentHash: z.string(), sourceOrder: z.number().int(), ...location };
+const enablement = z.object({
+  selfEnabled: z.boolean(), reachable: z.boolean(),
+  override: z.enum(["unstated", "force-enabled", "force-disabled", "nonstandard"]),
+  rawStatus: z.string().nullable(), rawToken: z.string().nullable(),
+  blockingAncestorId: z.string().nullable(), blockingAncestorLabel: z.string().nullable()
+});
+const sourceNode = z.object({
+  ...occurrence, fileVersionId: nonEmptyString, fileName: z.string().optional(),
+  parentOccurrenceId: z.string().nullable(), name: z.string(), unitAddress: z.string().optional(),
+  labels: z.array(z.string()), refTarget: z.string().optional(), isOverlayRoot: z.boolean(),
+  nodePath: z.string(), enablement: enablement.optional(),
+  properties: z.array(z.object({ ...occurrence, propertyName: nonEmptyString, rawText: z.string().optional() }))
+});
+const effectSource = z.object(location).partial().extend({
+  fileId: nonEmptyString, fileVersionId: nonEmptyString, sourceName: z.string(),
+  nodePath: z.string().optional(), sharedReference: z.object({
+    referenceId: nonEmptyString, resourceId: nonEmptyString, versionId: nonEmptyString,
+    version: z.number().int(), memberId: nonEmptyString, digest: z.string(), readOnly: z.literal(true)
+  }).optional()
+});
+const effectiveNode = z.object({
+  id: nonEmptyString, logicalNodeId: nonEmptyString, locator: z.string(), name: z.string(),
+  unitAddress: z.string().optional(), compatible: z.string().optional(),
+  parentLogicalNodeId: z.string().nullable(), enablement: enablement.optional(),
+  effects: z.array(z.object({
+    id: nonEmptyString, propertyName: z.string().nullable(), effectKind: z.enum(["set", "override", "delete"]),
+    nodeOccurrenceId: z.string().nullable(), propertyOccurrenceId: z.string().nullable(), sourceOrder: z.number().int(),
+    directive: z.object({ kind: z.enum(["delete-property", "delete-node"]), targetNodeLocator: z.string(), redeclared: z.literal(true).optional() }).optional(),
+    rawText: z.string().optional(), valueText: z.string().optional(), value: dtsValueSchema.optional(), source: effectSource.optional()
+  }))
+});
+const topologyRevision = {
+  projectId: nonEmptyString, configSetId: nonEmptyString, revisionId: nonEmptyString, status: z.string(),
+  incompleteBase: z.boolean(), diagnostics: z.array(z.object({
+    severity: z.string(), code: z.string(), message: z.string(), path: z.string().optional(),
+    startLine: z.number().int().optional(), startColumn: z.number().int().optional(), guidance: z.string().optional()
+  }))
+};
+export const parameterTopologyResponseSchema = z.object({
+  item: z.union([
+    z.object({ ...topologyRevision, view: z.literal("source"), nodes: z.array(sourceNode) }),
+    z.object({ ...topologyRevision, view: z.literal("effective"), scope: z.literal("managed").optional(), nodes: z.array(effectiveNode) })
+  ])
+});
 
 export const dtsConfigRevisionSchema = z.object({
   id:nonEmptyString, organizationId:nonEmptyString, projectId:nonEmptyString, configSetId:nonEmptyString,

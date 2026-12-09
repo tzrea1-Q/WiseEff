@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { EFFECTIVE_TOPOLOGY_VIEW } from "@/domain/parameter-topology/types";
 import { catalogReviewItem } from "@/application/parameter-catalog/fixtures";
 import { WiseEffApiError, createApiClient } from "./apiClient";
 import {
@@ -20,7 +21,7 @@ function response(body: unknown, status = 200) {
 }
 
 function fetchQueue(...bodies: unknown[]) {
-  return vi.fn(async () => response(bodies.shift()));
+  return vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => response(bodies.shift()));
 }
 
 const bindingDto: ProjectBindingDto = {
@@ -64,6 +65,7 @@ const specDetailDto: ParameterSpecDetailDto = {
   lifecycle: "active",
   currentVersionId: "spec-ver-1",
   currentVersion: 1,
+  attributionModules: [],
   displayName: "GPIO interrupt",
   description: "Interrupt pin",
   valueShape: { kind: "cells" },
@@ -213,7 +215,7 @@ describe("createHttpParameterTopologyRepository", () => {
       createApiClient({ baseUrl: "http://api.test", fetchImpl: fetchMock })
     );
 
-    const items = await repository.listBindingHistory("project-1", "binding-1");
+    const items = await repository.listBindingHistory?.("project-1", "binding-1");
 
     expect(fetchMock).toHaveBeenCalledWith(
       "http://api.test/api/v2/projects/project-1/bindings/binding-1/history",
@@ -232,7 +234,7 @@ describe("createHttpParameterTopologyRepository", () => {
       createApiClient({ baseUrl: "http://api.test", fetchImpl: fetchMock })
     );
 
-    const items = await repository.listBindingCompare("project-1", "binding-1");
+    const items = await repository.listBindingCompare?.("project-1", "binding-1");
 
     expect(fetchMock).toHaveBeenCalledWith(
       "http://api.test/api/v2/projects/project-1/bindings/binding-1/compare",
@@ -272,7 +274,27 @@ describe("createHttpParameterTopologyRepository", () => {
       expect.objectContaining({ method: "GET" })
     );
     expect(result.view).toBe("effective");
-    expect(result.nodes[0]?.locator).toBe("/amba/i2c@FDF5E000/sc8562@6E");
+    expect(result.nodes[0]).toMatchObject({ locator: "/amba/i2c@FDF5E000/sc8562@6E" });
+  });
+
+  it("requests managed summaries, exact node details and full trees with explicit scope", async () => {
+    const item = { projectId: "p", configSetId: "set", revisionId: "r", view: EFFECTIVE_TOPOLOGY_VIEW, nodes: [] };
+    const managed = { ...item, scope: "managed" };
+    const fetchMock = fetchQueue({ item: managed }, { item: managed }, { item });
+    const repository = createHttpParameterTopologyRepository(createApiClient({ baseUrl: "http://api.test", fetchImpl: fetchMock }));
+    for (const options of [{ scope: "managed" }, { scope: "managed", logicalNodeId: "node/#1" }, { scope: "full" }] as const) {
+      await repository.getTopology("p", "set", "r", EFFECTIVE_TOPOLOGY_VIEW, options);
+    }
+    const queries = fetchMock.mock.calls.map(([url]) => Object.fromEntries(new URL(String(url)).searchParams));
+    expect(queries).toEqual([{ view: EFFECTIVE_TOPOLOGY_VIEW, scope: "managed" },
+      { view: EFFECTIVE_TOPOLOGY_VIEW, scope: "managed", logicalNodeId: "node/#1" }, { view: EFFECTIVE_TOPOLOGY_VIEW, scope: "full" }]);
+  });
+
+  it.each([{}, { scope: "full" }])("rejects unrestricted responses to a managed request", async reportedScope => {
+    const item = { projectId: "p", configSetId: "s", revisionId: "r", view: EFFECTIVE_TOPOLOGY_VIEW, nodes: [], ...reportedScope };
+    const repository = createHttpParameterTopologyRepository(createApiClient({ baseUrl: "http://api.test", fetchImpl: fetchQueue({ item }) }));
+    await expect(repository.getTopology("p", "s", "r", EFFECTIVE_TOPOLOGY_VIEW, { scope: "managed" }))
+      .rejects.toThrow("服务端未返回本项目纳管范围");
   });
 
   it("lists only historical identity evidence from the split envelope and preserves its decision flags", async () => {

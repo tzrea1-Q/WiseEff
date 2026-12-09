@@ -295,7 +295,13 @@ export const S2_SCH_0388_FINGERPRINT = "a72442147bbfd3c964fff3c0dcd14bbee70050af
 export const S2_SCH_0389_FINGERPRINT = "84abc94aa9fd15d17c03aaa10bcba32d485db2ffbd00e43ea49b2d2ec30ace13";
 /** 0390 verifies the platform receipt's predecessor after validation, compilation or submission for approval. */
 export const S2_SCH_0390_FINGERPRINT = "a763c227d2fa2b86f2c1e18a609668c8a6f51c8714f268fe7641ede86e51f285";
-export const S2_SCH_LIVE_FINGERPRINT = S2_SCH_0390_FINGERPRINT;
+/** 0391 persists shared original bytes and immutable file occurrence indexes. */
+export const S2_SCH_0391_FINGERPRINT = "2761b036520b30cdd3f472b213065905dcf7e1c35d3fb3472d51cc02991743ac";
+/** 0392 indexes the scoped DTS effect, value pin and revision head reads. */
+export const S2_SCH_0392_FINGERPRINT = "256e722d2623673346cd1ccb931a37eaa4e7cd607763c4914dc23f760ff2193b";
+/** 0393 proves carried pins against their winners and records their historical scope. */
+export const S2_SCH_0393_FINGERPRINT = "fe6173001718f463f606620afcfc07d8239dc8aa241eecd9db239af69dd3ef95";
+export const S2_SCH_LIVE_FINGERPRINT = S2_SCH_0393_FINGERPRINT;
 
 const CATALOG_DATABASE_PREFIX = "wiseeff_pcat_";
 const FAKE_ENGINE_PATTERN = /pglite|postgres-js|pg-mem|sqlite|:memory:|memory:\/\//i;

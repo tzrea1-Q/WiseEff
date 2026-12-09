@@ -9,6 +9,9 @@ import type { InMemoryTestDatabase } from "../../testing/testDatabase";
 import { createInMemoryTestDatabase, isTestDatabaseAvailable } from "../../testing/testDatabase";
 import { makeTestAuthContext } from "../../testing/authContext";
 import { ingestConfigRevision } from "./ingestService";
+import { indexFileOccurrences } from "./fileOccurrenceIndex";
+import { insertConfigRevision, insertConfigRevisionMembers } from "./repository";
+import { parseDts, parseDtsValue } from "../dts";
 import type { ConfigRevisionManifest } from "./types";
 import { setParameterIdentityMode } from "../parameter-kernel/parameterIdentityMode";
 
@@ -404,7 +407,7 @@ describe.skipIf(!databaseAvailable)("ingestConfigRevision", () => {
       const secondGpio = await bindingForNodeProperty(db!, second.id, SC8562_LOCATOR, "gpio_int");
       const mt5788First = await bindingForNodeProperty(db!, first.id, MT5788_LOCATOR, "gpio_int");
       expect([firstGpio, secondGpio, mt5788First]).toEqual([null, null, null]);
-      const nodes = async (revisionId: string) => (await db!.query(
+      const nodes = async (revisionId: string) => (await db!.query<{logical_node_id: string; node_locator: string}>(
         `select logical_node_id,node_locator from dts_logical_node_revisions
          where config_revision_id=$1 and node_locator=any($2::text[]) order by node_locator`,
         [revisionId, [SC8562_LOCATOR, MT5788_LOCATOR]],
@@ -537,6 +540,104 @@ describe.skipIf(!databaseAvailable)("ingestConfigRevision", () => {
       { name: "ov-a.dts", role: "overlay", sort: 2 },
       { name: "ov-b.dts", role: "overlay", sort: 3 },
     ]);
+  });
+
+  it("reuses unchanged file indexes and reconstructs exact Unicode source across publish, edit and restore", async () => {
+    const shared = '/ { /* 原始🚀 */ bus { sensor { label = "电源🌱"; reg = <1>; }; }; };';
+    const board = '/dts-v1/;\r\n/include/ "shared.dtsi"\r\n/ { board { limit = <4>; }; };';
+    const members: ConfigRevisionManifest["members"] = [
+      { fileId: "index-board", fileVersionId: "index-board-1", fileName: "board.dts", role: "base", sortOrder: 0, content: board },
+      { fileId: "index-shared", fileVersionId: "index-shared-1", fileName: "shared.dtsi", role: "include", sortOrder: 1, content: shared },
+    ];
+    for (const member of members) {
+      await insertPinnedMember(db!, { fileId: member.fileId, versionId: member.fileVersionId, fileName: member.fileName,
+        content: member.content, role: member.role === "base" ? "base" : "overlay", sortOrder: member.sortOrder });
+    }
+    const manifest: ConfigRevisionManifest = { organizationId: ORG_ID, projectId: PROJECT_ID, configSetId: CONFIG_SET_ID,
+      entryFile: "board.dts", includeSearchPaths: ["."], overlayOrder: [], members };
+    const publish = (selection: ConfigRevisionManifest["members"]) => ingestConfigRevision(db!, { ...manifest, members: selection }, auth);
+    const old = await publish(members), unchanged = await publish(members);
+    const edited = board.replace("<4>", "<9>");
+    const checksum = createHash("sha256").update(edited).digest("hex");
+    await db!.query(`insert into project_parameter_file_versions
+      (id,file_id,version_number,storage_key,checksum,size_bytes,parsed_index,origin,created_by_user_id)
+      values ('index-board-2','index-board',2,$1,$2,$3,'{}','upload',$4)`,
+    [ORG_ID + "/" + checksum + "-board.dts", checksum, Buffer.byteLength(edited), USER_ID]);
+    const updated = await publish([{ ...members[0]!, fileVersionId: "index-board-2", content: edited }, members[1]!]);
+    const restored = await publish(members);
+    const versions = [old, unchanged, updated, restored];
+    expect(versions.map(row => row.status)).toEqual(Array(4).fill("resolved"));
+    const expectedSources = new Map([["index-board-1", board], ["index-board-2", edited], ["index-shared-1", shared]]);
+    const raw = await db!.query<{ file_version_id: string; source_index_id: string; start_offset: number; end_offset: number;
+      actual: string; raw_text: string | null; content_hash: string; id: string }>(
+      `select n.id,n.file_version_id,n.source_index_id,n.start_offset,n.end_offset,n.raw_text,n.content_hash,
+        public.dts_node_occurrence_source_text(n) as actual from dts_node_occurrences n
+       where config_revision_id=any($1::text[])`, [versions.map(row => row.id)]);
+    expect(raw.rows.length).toBe(20);
+    expect(new Set(raw.rows.map(row => row.id)).size).toBe(20);
+    expect(new Set(raw.rows.map(row => row.source_index_id)).size).toBe(3);
+    for (const node of raw.rows) {
+      const original = expectedSources.get(node.file_version_id)!.slice(node.start_offset, node.end_offset);
+      expect(node.raw_text).toBeNull();
+      expect(node.actual).toBe(original);
+      expect(node.content_hash).toBe(createHash("sha256").update(original).digest("hex"));
+    }
+    const physical = (await db!.query<{ sources: number; variants: number; bytes: number }>(
+      `select count(*)::int as sources, sum(octet_length(source_bytes))::int as bytes,
+        (select count(*)::int from parameter_catalog.dts_file_occurrence_indexes where file_version_id=any($1::text[])) as variants
+        from parameter_catalog.dts_occurrence_sources where file_version_id=any($1::text[])`, [[...expectedSources.keys()]])).rows[0]!;
+    expect(physical).toEqual({ sources: 3, variants: 3, bytes: [...expectedSources.values()].reduce((n, s) => n + Buffer.byteLength(s), 0) });
+    expect(raw.rows.reduce((n, row) => n + Buffer.byteLength(row.actual), 0)).toBeGreaterThan(2 * physical.bytes);
+    const proof = await db!.query<{ config_revision_id: string; raw_text: string; id: string }>(
+      `select e.config_revision_id,p.raw_text,p.id from dts_occurrence_effects e
+       join dts_property_occurrences p on p.id=e.property_occurrence_id and p.config_revision_id=e.config_revision_id
+       join dts_node_occurrences n on n.id=e.node_occurrence_id and n.id=p.node_occurrence_id and n.config_revision_id=e.config_revision_id
+       where e.property_name='limit' and e.config_revision_id=any($1::text[])`, [versions.map(row => row.id)]);
+    expect(new Set(proof.rows.map(row => row.id)).size).toBe(4);
+    expect(versions.map(v => proof.rows.find(row => row.config_revision_id === v.id)?.raw_text)).toEqual(["<4>", "<4>", "<9>", "<4>"]);
+  });
+
+  it("separates macro values and active branches of one file version while retaining original text and old inline nodes", async () => {
+    const content = "/ { node {\n  limit = <TOKEN>;\n  other = <2>;\n}; };";
+    const member = { fileId: "index-macro", fileVersionId: "index-macro-1", fileName: "macro.dts", role: "base" as const, sortOrder: 0, content };
+    await insertPinnedMember(db!, { ...member, versionId: member.fileVersionId });
+    const buildVariant = (value: number, otherActive: boolean) => {
+      // Prepared CPP input retains original spans/raw tokens alongside the expanded typed AST.
+      const document = parseDts(otherActive ? content : content.replace("other = <2>;", "            "));
+      const owner = document.topLevel[0]!.children[0]!;
+      if (owner.kind !== "node") throw new Error("expected source owner");
+      const property = owner.children[0]!;
+      if (property.kind !== "property") throw new Error("expected original property");
+      property.value = parseDtsValue("limit", `<${value}>`).value;
+      return document;
+    };
+    const filters = [[1, true], [3, true], [3, false], [1, true]] as const;
+    const revisions: string[] = [];
+    for (const [i, [value, otherActive]] of filters.entries()) {
+      const revision = await insertConfigRevision(db!, { id: randomUUID(), organizationId: ORG_ID, projectId: PROJECT_ID,
+        configSetId: CONFIG_SET_ID, revisionNumber: i + 1, status: "resolved", entryFile: member.fileName, createdByUserId: USER_ID });
+      await insertConfigRevisionMembers(db!, revision.id, [member]);
+      await indexFileOccurrences(db!, revision.id, member.fileVersionId, content, buildVariant(value, otherActive));
+      revisions.push(revision.id);
+    }
+    const templates = await db!.query<{ id: string }>(`select i.id from parameter_catalog.dts_file_occurrence_indexes i
+      where file_version_id=$1`, [member.fileVersionId]);
+    expect(templates.rows).toHaveLength(3);
+    expect((await db!.query("select id from dts_node_occurrences where file_version_id=$1", [member.fileVersionId])).rows).toHaveLength(8);
+    expect((await db!.query("select file_version_id from parameter_catalog.dts_occurrence_sources where file_version_id=$1", [member.fileVersionId])).rows).toHaveLength(1);
+    for (const [i, [value, otherActive]] of filters.entries()) {
+      const props = (await db!.query<{ property_name: string; raw_text: string; ast_json: unknown }>(`
+        select property_name,raw_text,ast_json from dts_property_occurrences where config_revision_id=$1 order by source_order`, [revisions[i]])).rows;
+      expect(props[0]).toEqual({ property_name: "limit", raw_text: "<TOKEN>", ast_json: parseDtsValue("limit", `<${value}>`).value });
+      expect(props.length).toBe(otherActive ? 2 : 1);
+    }
+    await expect(db!.transaction(tx => tx.query("update parameter_catalog.dts_file_occurrence_indexes set nodes='[]' where id=$1", [templates.rows[0]!.id])))
+      .rejects.toThrow("immutable");
+    await db!.query(`insert into dts_node_occurrences(id,config_revision_id,file_version_id,name,node_path,
+      start_offset,end_offset,start_line,start_column,end_line,end_column,raw_text)
+      values ('pre-index-row',$1,$2,'old','/old',0,7,1,1,1,8,'old {};')`, [revisions[0], member.fileVersionId]);
+    expect((await db!.query("select public.dts_node_occurrence_source_text(n) as source from dts_node_occurrences n where id='pre-index-row'")).rows)
+      .toEqual([{ source: "old {};" }]);
   });
 
   it("fail-closes ingest when role=base is missing", async () => {

@@ -64,6 +64,8 @@ import type { ObjectStore } from "../logs/objectStore";
 import { loadOrganizationCatalogSnapshot, lockOrganizationModuleRecognition } from "../parameter-modules/recognitionSettings";
 import { lockOrganizationSubjectRegistration } from "../parameter-modules/recognitionLock";
 import { currentManagedSourceBindingPredicate } from "./queries/currentManagedBindings";
+import { readManagedTopologyProperties } from "./queries/managedTopology";
+import { getManagedTopologyRevision } from "../parameter-topology/repository";
 
 export type CatalogBindingView = {
   id: string;
@@ -1084,6 +1086,104 @@ type CatalogBindingListInput = {
   q?: string;
 };
 
+async function hydrateCatalogBindingRows(
+  pool: CatalogReadTransaction,
+  candidates: CatalogBindingRow[],
+  snapshots: Map<string, CatalogSnapshot>,
+  term?: string,
+): Promise<ProjectProtectedParameter[]> {
+  const kernel = createCatalogKernel(pool);
+  const items: ProjectProtectedParameter[] = [];
+  const currentValues = await readListedCurrentValues(pool, candidates.map(row => row.current_value_id));
+  for (const row of candidates) {
+    let snapshot = snapshots.get(row.catalog_release_id);
+    if (!snapshot) {
+      const pin = await kernel.resolveCatalogReleasePin(CatalogReleaseId(row.catalog_release_id));
+      if (!pin.ok) throw new ApiError("CONFLICT", "Configured Catalog release is unavailable.", { reason: pin.error.kind });
+      const loaded = await kernel.loadPinnedCatalog(pin.value);
+      if (!loaded.ok) throw new ApiError("CONFLICT", "Configured Catalog snapshot is unavailable.", { reason: loaded.error.kind });
+      snapshot = loaded.value;
+      snapshots.set(row.catalog_release_id, snapshot);
+    }
+    const binding = toBinding(row, snapshot);
+    const definition = snapshot.getDefinitionById(binding.definitionId);
+    const revision = snapshot.getDefinitionRevision({ definitionId: binding.definitionId, revisionId: binding.effectiveRevisionId });
+    if ((definition.status !== "found" && definition.status !== "retired") || revision.status !== "found") {
+      throw new ApiError("CONFLICT", "Configured Definition revision is unavailable.", { reason: "revision-disagreement" });
+    }
+    const content = revision.revision.content;
+    if (term && ![definition.definition.propertyKey, content.displayName,
+      content.description.kind === "present" ? content.description.value : null,
+      content.documentation.kind === "present" ? content.documentation.value : null,
+    ].some((text) => text?.toLowerCase().includes(term))) continue;
+    const read = readListedProtectedReference({ snapshot, binding, definitionRevisionId: binding.effectiveRevisionId }, currentValues);
+    if (!read.ok) throw new ApiError("CONFLICT", "Configured parameter cannot be read at its exact pin.", { reason: read.error.reason });
+    items.push({ pin: read.value, propertyKey: definition.definition.propertyKey, revision: revision.revision });
+  }
+  return items;
+}
+
+// The value owner may later advance the binding contract while retaining the same
+// value ID. Only the event that assigned this value proves its Catalog release.
+const assignedValueReleaseIds = `array(select distinct event.catalog_release_id
+  from parameter_catalog.binding_history_events event where event.binding_id=value.binding_id
+    and event.new_current_value_id=value.id and event.old_current_value_id is distinct from value.id
+    and event.new_effective_revision_id=value.definition_revision_id)`;
+
+async function readRevisionCatalogParameters(
+  pool: CatalogReadTransaction, auth: AuthContext, input: CatalogBindingListInput & { revisionId: string },
+): Promise<ProjectProtectedParameter[]> {
+  if (!auth.user.isActive || !canViewParameters(auth)) throw new ApiError("FORBIDDEN", "Project parameter scope is required.");
+  const organizationId = parameterOrganizationId(auth);
+  const selected = (await pool.query<{ config_set_id: string }>(
+    "select config_set_id from public.dts_config_revisions where organization_id=$1 and project_id=$2 and id=$3",
+    [organizationId, input.projectId, input.revisionId],
+  )).rows[0];
+  if (!selected) return [];
+  const scope = { organizationId, projectId: input.projectId, configSetId: selected.config_set_id, revisionId: input.revisionId };
+  const revision = await getManagedTopologyRevision(pool, scope);
+  if (!revision) return [];
+  const properties = await readManagedTopologyProperties(pool, { ...scope, current: revision.current });
+  // DTS IDs are already proven at their winning declarations. JSON uses its separate
+  // current, same-set value policy, including the unmaterialized draft fallback.
+  const candidates = await pool.query<CatalogBindingRow & { release_ids: string[] }>(`
+    with selected_pins as (
+      select id from parameter_catalog.project_value_source_pins where id=any($4::text[])
+      union all
+      select pin.id from parameter_catalog.project_value_source_pins pin
+        join parameter_catalog.current_project_parameter_bindings b on b.id=pin.binding_id and b.current_value_id=pin.project_value_id
+        join public.dts_config_revisions pinned on pinned.id=pin.config_revision_id and pinned.config_set_id=$5
+        where pin.organization_id=$1 and pin.project_id=$2 and pin.format='json'
+          and ${currentManagedSourceBindingPredicate("b", 1)}
+          and (pin.config_revision_id=$3 or ($6::boolean and not exists (
+            select 1 from parameter_catalog.project_value_source_pins other where other.config_revision_id=$3)))
+    )
+    select b.id,b.organization_id,b.project_id,b.logical_node_id,b.registration_id,b.subject_id,b.definition_id,
+           value.definition_revision_id as effective_revision_id,value.id as current_value_id,
+           case when ($10::boolean or pin.format='json') and value.id=b.current_value_id
+                     and value.definition_revision_id=b.effective_revision_id then array[b.catalog_release_id] else
+             ${assignedValueReleaseIds} end as release_ids
+      from selected_pins selected
+      join parameter_catalog.project_value_source_pins pin on pin.id=selected.id and pin.organization_id=$1 and pin.project_id=$2
+      join parameter_catalog.project_parameter_bindings b on b.id=pin.binding_id and b.definition_id=pin.definition_id
+        and b.organization_id=pin.organization_id and b.project_id=pin.project_id and b.source_occurrence_id=pin.source_occurrence_id
+      join parameter_catalog.project_parameter_values value on value.id=pin.project_value_id and value.binding_id=b.id
+        and value.definition_id=b.definition_id and value.config_revision_id=pin.config_revision_id and value.value_state='present'
+      left join parameter_catalog.registration_effective_module placement on placement.organization_id=b.organization_id and placement.registration_id=b.registration_id
+      left join public.parameter_modules module on module.organization_id=b.organization_id and module.id=placement.module_id
+      where value.source_ref <> 'canonical-binding-identity' and ($7::text is null or b.id=$7)
+        and ($8::text[] is null or placement.module_id=any($8::text[])) and ($9::text is null or module.name=$9)
+      order by b.id`, [organizationId, input.projectId, input.revisionId, properties.map(property => property.pinId),
+        selected.config_set_id, revision.status === "draft", input.bindingId ?? null, input.moduleIds ?? null, input.module ?? null,
+        revision.current]);
+  const bindings = candidates.rows.map(row => {
+    if (row.release_ids.length !== 1) throw new ApiError("CONFLICT", "Selected value has no unambiguous historical Catalog release.");
+    return { ...row, catalog_release_id: row.release_ids[0] };
+  });
+  const rows = await hydrateCatalogBindingRows(pool, bindings, new Map(), input.q?.toLowerCase());
+  return input.limit === undefined ? rows : rows.slice(0, input.limit);
+}
+
 async function readBoundedCatalogParameters(
   pool: CatalogReadTransaction,
   auth: AuthContext,
@@ -1097,7 +1197,6 @@ async function readBoundedCatalogParameters(
   ]);
   if (project.rowCount !== 1) throw new ApiError("NOT_FOUND", "Project was not found.");
   if (input.moduleIds?.length === 0) return [];
-  const kernel = createCatalogKernel(pool);
   const snapshots = new Map<string, CatalogSnapshot>();
   const items: ProjectProtectedParameter[] = [];
   const term = input.q?.toLowerCase();
@@ -1121,33 +1220,8 @@ async function readBoundedCatalogParameters(
       [parameterOrganizationId(auth), input.projectId, afterId, input.limit - items.length, input.moduleIds ?? null, input.module ?? null, input.bindingId ?? null],
     );
     if (candidates.rows.length === 0) break;
-    const currentValues = await readListedCurrentValues(pool, candidates.rows.map((row) => row.current_value_id));
-    for (const row of candidates.rows) {
-      afterId = row.id;
-      let snapshot = snapshots.get(row.catalog_release_id);
-      if (!snapshot) {
-        const pin = await kernel.resolveCatalogReleasePin(CatalogReleaseId(row.catalog_release_id));
-        if (!pin.ok) throw new ApiError("CONFLICT", "Configured Catalog release is unavailable.", { reason: pin.error.kind });
-        const loaded = await kernel.loadPinnedCatalog(pin.value);
-        if (!loaded.ok) throw new ApiError("CONFLICT", "Configured Catalog snapshot is unavailable.", { reason: loaded.error.kind });
-        snapshot = loaded.value;
-        snapshots.set(row.catalog_release_id, snapshot);
-      }
-      const binding = toBinding(row, snapshot);
-      const definition = snapshot.getDefinitionById(binding.definitionId);
-      const revision = snapshot.getDefinitionRevision({ definitionId: binding.definitionId, revisionId: binding.effectiveRevisionId });
-      if ((definition.status !== "found" && definition.status !== "retired") || revision.status !== "found") {
-        throw new ApiError("CONFLICT", "Configured Definition revision is unavailable.", { reason: "revision-disagreement" });
-      }
-      const content = revision.revision.content;
-      if (term && ![definition.definition.propertyKey, content.displayName,
-        content.description.kind === "present" ? content.description.value : null,
-        content.documentation.kind === "present" ? content.documentation.value : null,
-      ].some((text) => text?.toLowerCase().includes(term))) continue;
-      const read = readListedProtectedReference({ snapshot, binding, definitionRevisionId: binding.effectiveRevisionId }, currentValues);
-      if (!read.ok) throw new ApiError("CONFLICT", "Configured parameter cannot be read at its exact pin.", { reason: read.error.reason });
-      items.push({ pin: read.value, propertyKey: definition.definition.propertyKey, revision: revision.revision });
-    }
+    afterId = candidates.rows[candidates.rows.length - 1].id;
+    items.push(...await hydrateCatalogBindingRows(pool, candidates.rows, snapshots, term));
   }
   return items;
 }
@@ -1180,33 +1254,12 @@ async function listCatalogBindingRowsInSnapshot(
   auth: AuthContext,
   input: CatalogBindingListInput,
 ): Promise<CatalogBindingView[]> {
-  const protectedRows = input.limit === undefined
-    ? await readProjectProtectedParameters(pool, { invocation: parameterInvocation(auth) ?? createUserInvocation(auth), projectId: input.projectId })
-    : await readBoundedCatalogParameters(pool, auth, { ...input, limit: input.limit });
-  const currentRevisions = input.revisionId
-    ? await pool.query<{ config_revision_id: string }>(
-      `select distinct pin.config_revision_id
-       from dts_config_revisions candidate
-       join parameter_catalog.project_value_source_pins pin
-         on pin.organization_id = candidate.organization_id
-        and pin.project_id = candidate.project_id
-       join dts_config_revisions pinned_revision
-         on pinned_revision.id = pin.config_revision_id
-        and pinned_revision.config_set_id = candidate.config_set_id
-       join parameter_catalog.current_project_parameter_bindings binding
-         on binding.id = pin.binding_id and binding.current_value_id = pin.project_value_id
-       where candidate.id = $1 and candidate.organization_id = $2 and candidate.project_id = $3
-         and candidate.status = 'draft'
-         and not exists (
-           select 1 from parameter_catalog.project_value_source_pins materialized
-           where materialized.config_revision_id = candidate.id
-         )`,
-      [input.revisionId, parameterOrganizationId(auth), input.projectId]
-    )
-    : null;
-  const revisionIds = new Set([input.revisionId, ...(currentRevisions?.rows.map((row) => row.config_revision_id) ?? [])]);
-  const rows = protectedRows.filter((row) => row.pin.source.sourceRef !== "canonical-binding-identity" &&
-    (!input.revisionId || revisionIds.has(row.pin.source.configRevisionId)));
+  const protectedRows = input.revisionId
+    ? await readRevisionCatalogParameters(pool, auth, { ...input, revisionId: input.revisionId })
+    : input.limit === undefined
+      ? await readProjectProtectedParameters(pool, { invocation: parameterInvocation(auth) ?? createUserInvocation(auth), projectId: input.projectId })
+      : await readBoundedCatalogParameters(pool, auth, { ...input, limit: input.limit });
+  const rows = protectedRows.filter(row => row.pin.source.sourceRef !== "canonical-binding-identity");
   if (rows.length === 0) return [];
   const pointer = await readCurrentCatalogPointer(pool);
   const current = pointer.kind === "installed"
@@ -1246,6 +1299,7 @@ async function listCatalogBindingRowsInSnapshot(
         placement.module_name,
         source_pin.format as source_format,
         source_property.raw_text as source_raw_text,
+        source_node.node_path as occurrence_path,
         source_pin.file_id as source_file_id,
         source_occurrence.root_pointer,
         source_pin.file_version_id,
@@ -1257,10 +1311,9 @@ async function listCatalogBindingRowsInSnapshot(
       from parameter_catalog.project_parameter_bindings b
       join unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[])
         selected(binding_id, current_value_id, effective_revision_id, catalog_release_id, config_revision_id)
-        on b.id = selected.binding_id and b.current_value_id = selected.current_value_id
-       and b.effective_revision_id = selected.effective_revision_id and b.catalog_release_id = selected.catalog_release_id
+        on b.id = selected.binding_id
       left join parameter_catalog.project_value_source_pins source_pin
-        on source_pin.project_value_id = b.current_value_id
+        on source_pin.project_value_id = selected.current_value_id
        and source_pin.binding_id = b.id
        and source_pin.definition_id = b.definition_id
        and source_pin.organization_id = b.organization_id
@@ -1276,21 +1329,24 @@ async function listCatalogBindingRowsInSnapshot(
       left join dts_property_occurrences source_property
         on source_property.id = source_pin.property_occurrence_id
        and source_property.file_version_id = source_pin.file_version_id
+      left join public.dts_node_occurrences source_node
+        on $9::text is not null and source_node.id=source_property.node_occurrence_id
+       and source_node.config_revision_id=source_pin.config_revision_id
       left join dts_logical_node_revisions lnr
         on lnr.logical_node_id = b.logical_node_id
-       and lnr.config_revision_id = source_pin.config_revision_id
+       and lnr.config_revision_id = coalesce($9::text, source_pin.config_revision_id)
       left join module_placement placement on placement.registration_id = b.registration_id
       where b.organization_id = $6 and b.project_id = $7
       ), structured as materialized (
         select node.file_version_id, property.name, property.start_offset, property.end_offset, node.node_path
-        from (select distinct file_version_id from locator where property_name is not null) files
+        from (select distinct file_version_id from locator where $9::text is null and property_name is not null) files
         join dts_nodes node on node.file_version_id = files.file_version_id
         join dts_properties property on property.node_id = node.id
       )
       select distinct on (b.id)
         b.id as binding_id, b.node_locator, b.instance_name, b.module_id, b.module_name,
         b.source_format, b.source_raw_text, b.source_file_id, b.source_occurrence_id,
-        coalesce(structured.node_path, b.root_pointer) as source_node_path
+        coalesce(b.occurrence_path, structured.node_path, b.root_pointer) as source_node_path
       from locator b
       left join structured on structured.file_version_id = b.file_version_id
        and structured.name = b.property_name
@@ -1301,7 +1357,7 @@ async function listCatalogBindingRowsInSnapshot(
       [rows.map((row) => row.pin.bindingId), rows.map((row) => row.pin.currentValueId),
         rows.map((row) => row.pin.definitionRevisionId), rows.map((row) => row.pin.catalogRelease.id),
         rows.map((row) => row.pin.source.configRevisionId),
-        parameterOrganizationId(auth), input.projectId, [...new Set(rows.map((row) => row.pin.registrationId))]],
+        parameterOrganizationId(auth), input.projectId, [...new Set(rows.map((row) => row.pin.registrationId))], input.revisionId ?? null],
     );
   const locators = new Map(locator.rows.map((row) => [row.binding_id, row]));
   const items: CatalogBindingView[] = [];
@@ -1705,8 +1761,7 @@ export async function exportCanonicalBindingSource(
   const current = await db.query<{ source_ref: string; config_revision_id: string; definition_id: string; definition_revision_id: string; value_state: "present" | "deleted"; release_ids: string[] }>(
     `
     select value.source_ref,value.config_revision_id,value.definition_id,value.definition_revision_id,value.value_state,
-      array(select distinct history.catalog_release_id from parameter_catalog.binding_history_events history
-        where history.binding_id=value.binding_id and history.new_current_value_id=value.id) as release_ids
+      ${assignedValueReleaseIds} as release_ids
       from parameter_catalog.project_parameter_values value
      where value.id=$1 and value.binding_id=$2
     `,
