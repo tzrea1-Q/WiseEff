@@ -368,10 +368,14 @@
   list-style: none;
 }
 
-.configuration-workbench__readiness-issue {
+.configuration-workbench__readiness-issue-list .configuration-workbench__readiness-issue {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-1);
+  justify-items: start;
   text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
   width: 100%;
 }
 
