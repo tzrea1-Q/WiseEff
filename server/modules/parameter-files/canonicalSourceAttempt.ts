@@ -2,29 +2,10 @@ import { randomUUID } from "node:crypto";
 
 import { ApiError } from "../../shared/http/errors";
 import type { ObjectStore } from "../logs/objectStore";
+import { objectStoreFailureLabel } from "../logs/objectStoreFailure";
 
 const DELETE_BATCH_SIZE = 8;
 const MAX_FAILURE_SAMPLES = 3;
-// Provider error messages can include the signed request or the object key.
-// Only known S3, filesystem and transport codes enter the server log.
-const CLEANUP_ERROR_CODES = new Set([
-  "AccessDenied", "InvalidAccessKeyId", "SignatureDoesNotMatch", "ExpiredToken", "InvalidToken",
-  "NoSuchBucket", "NoSuchKey", "SlowDown", "ServiceUnavailable", "InternalError", "RequestTimeout",
-  "EACCES", "EPERM", "EROFS", "EBUSY", "EMFILE", "ENFILE", "ENOENT", "EISDIR", "EIO",
-  "ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "EHOSTUNREACH", "ENOTFOUND", "EAI_AGAIN",
-  "EPIPE", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_SOCKET",
-]);
-
-function cleanupFailureLabel(reason: unknown): string | undefined {
-  if (!reason || typeof reason !== "object") return undefined;
-  const status = "status" in reason ? reason.status : undefined;
-  const cause = "cause" in reason ? reason.cause : undefined;
-  const code = "code" in reason ? reason.code : cause && typeof cause === "object" && "code" in cause ? cause.code : undefined;
-  return [
-    typeof status === "number" && Number.isInteger(status) && status >= 300 && status <= 599 ? `HTTP ${status}` : "",
-    typeof code === "string" && CLEANUP_ERROR_CODES.has(code) ? code : "",
-  ].filter(Boolean).join(" ") || undefined;
-}
 
 export class CanonicalSourceCleanupError extends ApiError {
   readonly logSummary: string;
@@ -103,7 +84,7 @@ export function createCanonicalSourceAttempt(
           if (result.status === "rejected") {
             failed++;
             if (samples.size < MAX_FAILURE_SAMPLES) {
-              const label = cleanupFailureLabel(result.reason);
+              const label = objectStoreFailureLabel(result.reason);
               if (label) samples.add(label);
             }
           }

@@ -1,7 +1,7 @@
 import { readSelectControlOptions, selectControlOption } from "./helpers/selectControl";
 import "./helpers/loadAcceptanceEnvironment";
 import pg from "pg";
-import { expect, test } from "playwright/test";
+import { expect, test, type Response } from "playwright/test";
 import { compileCatalogRelease } from "../../server/modules/catalog-kernel/compiler/index";
 import { installPublishedRelease } from "../../server/modules/catalog-kernel/install/installer";
 import { jsonCatalogReleaseSource } from "../../server/modules/catalog-kernel/interface";
@@ -29,6 +29,8 @@ test.describe("Issue 899 canonical-only DTS queries", () => {
   const projectId = "issue899-project-a";
   let runtime: DisposablePostCutoverRuntime;
   let bindingId: string;
+  let projectConfigSetId: string;
+  let logicalNodeId: string;
   let otherProjectBindingId: string;
   let definitionId: string;
   let effectiveRevisionId: string;
@@ -110,6 +112,9 @@ test.describe("Issue 899 canonical-only DTS queries", () => {
       if (id === projectId) {
         const current = rows.find((row: { rawValue: string }) => row.rawValue.includes("1000"));
         bindingId = current.id;
+        projectConfigSetId = configSetId;
+        logicalNodeId = current.logicalNodeId;
+        expect(logicalNodeId).toBeTruthy();
         definitionId = current.definitionId;
         effectiveRevisionId = current.effectiveRevisionId;
         initialCurrentValueId = current.currentValueId;
@@ -351,18 +356,30 @@ test.describe("Issue 899 canonical-only DTS queries", () => {
       await signInBrowserAsRole(page, "software-user", `${runtime.frontendUrl}/parameters?project=${projectId}`);
       const dismiss = page.getByRole("button", { name: "不再提示" });
       if (await dismiss.isVisible()) await dismiss.click();
-      const view = page.locator(`[data-binding-id="${bindingId}"]`).getByRole("button", { name: /^参数详情 / });
+      const workspace = page.locator(`section.dts-parameter-workbench[data-project-id="${projectId}"][data-config-set-id="${projectConfigSetId}"]`);
+      const view = workspace.locator(`[data-binding-id="${bindingId}"]`).getByRole("button", { name: /^参数详情 / });
       await expect(view).toBeVisible();
+      const revisionId = await workspace.getAttribute("data-revision-id");
+      expect(revisionId).toBeTruthy();
+      const sourcePath = `/api/v2/projects/${projectId}/config-sets/${projectConfigSetId}/revisions/${revisionId}/topology`;
+      const sourceQuery = { view: "effective", scope: "managed", logicalNodeId };
+      const isSourceRead = (response: Response) => response.request().method() === "GET" && new URL(response.url()).pathname === sourcePath;
+      const deniedSourceQueries: Record<string, string>[] = [];
+      const recordSourceDenial = (response: Response) => {
+        if (isSourceRead(response) && response.status() === 403) deniedSourceQueries.push(Object.fromEntries(new URL(response.url()).searchParams));
+      };
       await withPgClient(async client => {
         expect((await client.query(`update users set is_active=false where id=$1 returning id`, [acceptanceCast.liuMin.userId])).rowCount).toBe(1);
       });
       const latestDefinitionPath = `/api/v2/catalog/definitions/${definitionId}`;
-      const latestDefinitionFailure = { method: "GET", path: latestDefinitionPath, status: 403, exact: true };
+      const firstExpectedDenial = expectedApiFailures.length;
       try {
-        for (const query of ["history", "compare"]) expectedApiFailures.push({ method: "GET", path: `/api/v2/projects/${projectId}/bindings/${bindingId}/${query}`, status: 403 });
         const definitionPath = `/api/v2/catalog/definitions/${definitionId}/revisions/${effectiveRevisionId}`;
-        expectedApiFailures.push({ method: "GET", path: definitionPath, status: 403 });
-        expectedApiFailures.push(latestDefinitionFailure);
+        for (const path of [`/api/v2/projects/${projectId}/bindings/${bindingId}/history`,
+          `/api/v2/projects/${projectId}/bindings/${bindingId}/compare`, definitionPath, latestDefinitionPath, sourcePath]) {
+          expectedApiFailures.push({ method: "GET", path, status: 403, exact: true });
+        }
+        page.on("response", recordSourceDenial);
         const deniedDefinition = page.waitForResponse(response => response.request().method() === "GET"
           && new URL(response.url()).pathname === definitionPath);
         const deniedLatestDefinition = page.waitForResponse(response => response.request().method() === "GET"
@@ -371,7 +388,7 @@ test.describe("Issue 899 canonical-only DTS queries", () => {
         expect((await deniedDefinition).status()).toBe(403);
         expect((await deniedLatestDefinition).status()).toBe(403);
         const detail = page.getByRole("dialog", { name: /参数详情/ });
-        for (const name of ["变更历史", "跨项目对比"]) {
+        for (const name of ["变更历史", "跨项目对比", "配置来源"]) {
           await detail.getByRole("tab", { name, exact: true }).click();
           const alert = detail.getByRole("tabpanel", { name, exact: true }).getByRole("alert");
           await expect(alert).toHaveCount(1);
@@ -379,13 +396,21 @@ test.describe("Issue 899 canonical-only DTS queries", () => {
         }
         await page.screenshot({ path: info.outputPath("query-forbidden.png"), animations: "disabled" });
       } finally {
+        page.off("response", recordSourceDenial);
+        expectedApiFailures.splice(firstExpectedDenial);
         await withPgClient(client => client.query("update users set is_active=true where id=$1", [acceptanceCast.liuMin.userId]));
-        const failureIndex = expectedApiFailures.indexOf(latestDefinitionFailure);
-        if (failureIndex >= 0) expectedApiFailures.splice(failureIndex, 1);
       }
+      expect(deniedSourceQueries).toEqual([sourceQuery]);
       const recoveredDefinition = await request.get(apiRoute(latestDefinitionPath), { headers: authHeadersForRole("software-user") });
       expect(recoveredDefinition.status(), await recoveredDefinition.text()).toBe(200);
       const recoveredDetail = page.getByRole("dialog", { name: /参数详情/ });
+      const recoveredSource = page.waitForResponse(isSourceRead);
+      await recoveredDetail.getByRole("button", { name: "重试配置来源", exact: true }).click();
+      const source = await recoveredSource;
+      expect(source.status(), await source.text()).toBe(200);
+      expect(Object.fromEntries(new URL(source.url()).searchParams)).toEqual(sourceQuery);
+      expect((await source.json()).item).toMatchObject({ projectId, configSetId: projectConfigSetId, revisionId, nodes: [{ logicalNodeId }] });
+      await expect(recoveredDetail.getByRole("tabpanel", { name: "配置来源", exact: true }).getByRole("alert")).toHaveCount(0);
       for (const [name, retry] of [["变更历史", "重试历史"], ["跨项目对比", "重试对比"]]) {
         await recoveredDetail.getByRole("tab", { name, exact: true }).click();
         await recoveredDetail.getByRole("button", { name: retry, exact: true }).click();

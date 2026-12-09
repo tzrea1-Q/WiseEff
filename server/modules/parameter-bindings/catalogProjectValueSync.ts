@@ -1143,7 +1143,7 @@ async function readRevisionCatalogParameters(
   const scope = { organizationId, projectId: input.projectId, configSetId: selected.config_set_id, revisionId: input.revisionId };
   const revision = await getManagedTopologyRevision(pool, scope);
   if (!revision) return [];
-  const properties = await readManagedTopologyProperties(pool, { ...scope, current: revision.current });
+  const properties = await readManagedTopologyProperties(pool, { ...scope, current: revision.current, enablementSourceBase: revision.enablementSourceBase });
   // DTS IDs are already proven at their winning declarations. JSON uses its separate
   // current, same-set value policy, including the unmaterialized draft fallback.
   const candidates = await pool.query<CatalogBindingRow & { release_ids: string[] }>(`

@@ -319,7 +319,7 @@ describe("config set and baseline routes", () => {
     expect(releaseReadinessService.evaluateReleaseReadiness).toHaveBeenCalledWith(
       db,
       expect.objectContaining({ organization: expect.objectContaining({ id: "org-1" }) }),
-      { configSetId: "cs-1", acknowledgedWarningIds: undefined },
+      { configSetId: "cs-1", acknowledgedWarningIds: undefined, requestId: "test-request" },
       expect.objectContaining({ objectStore: expect.anything() })
     );
   });

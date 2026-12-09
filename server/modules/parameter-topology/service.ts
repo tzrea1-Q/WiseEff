@@ -162,7 +162,7 @@ async function getManagedTopology(db: Database, organizationId: string, input: T
       revisionId: CURRENT_REVISION_ALIASES.has(input.revisionId) ? null : input.revisionId });
     if (!revision) throw new ApiError("NOT_FOUND", "Config revision was not found.");
     const scope = { organizationId, projectId: input.projectId, configSetId: input.configSetId,
-      revisionId: revision.id, current: revision.current };
+      revisionId: revision.id, current: revision.current, enablementSourceBase: revision.enablementSourceBase };
     const properties = await readManagedTopologyProperties(tx, { ...scope, logicalNodeId: input.logicalNodeId });
     const logicalNodeIds = input.logicalNodeId ? [input.logicalNodeId] : [...new Set(properties.map(property => property.logicalNodeId))];
     const nodeRows = logicalNodeIds.length ? await listManagedTopologyNodes(tx, revision.id, logicalNodeIds) : [];

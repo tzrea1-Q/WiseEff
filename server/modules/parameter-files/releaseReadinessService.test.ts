@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { randomUUID } from "node:crypto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AuthContext } from "../auth/types";
 import { makeTestAuthContext } from "../../testing/authContext";
@@ -318,6 +319,90 @@ describe.skipIf(!databaseAvailable)("evaluateReleaseReadiness", () => {
       message: "DTS 校验工具不可用，请联系管理员。",
       remediation: { label: "请修复配置校验问题。" }
     });
+  });
+
+  it("locates an unreadable source version alongside other blockers before invoking the compiler", async () => {
+    const reason = Object.assign(new Error("https://private.example/signed-object?signature=secret"), {
+      status: 404, code: "NoSuchKey"
+    });
+    const validate = vi.fn();
+    const result = await evaluateReleaseReadiness(db, adminAuth(), {configSetId:"cs-1"}, {
+      objectStore: {get: vi.fn().mockRejectedValue(reason), put: vi.fn()}, validator: {validate}, pendingChangeCount: 1
+    });
+    expect(validate).not.toHaveBeenCalled();
+    expect(result).toMatchObject({level:"blocked", canCreateBaseline:false, canRelease:false});
+    expect(result.blockers).toEqual(expect.arrayContaining([
+      expect.objectContaining({code:"pending-change"}),
+      expect.objectContaining({code:"config-set-source-read-failed", target:{fileId:"file-base", fileName:"board.dts"},
+        message:"无法读取配置文件「board.dts」的第 1 版源码（HTTP 404 NoSuchKey）。",
+        remediation:expect.objectContaining({kind:"retry-evaluation"})})
+    ]));
+    expect(JSON.stringify(result)).not.toMatch(/signed-object|signature|org-1\/files|校验工具/);
+  });
+
+  it("correlates an unexpected gate exception with its stage and keeps release blocked", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const result = await evaluateReleaseReadiness(db, adminAuth(), {configSetId:"cs-1", requestId:"private-request-header"}, {
+        objectStore: {get: async () => Buffer.from('/dts-v1/; / {};'), put: vi.fn()},
+        validator: {validate: vi.fn().mockRejectedValue(new Error("private-provider-detail"))}
+      });
+      expect(result).toMatchObject({level:"blocked", canCreateBaseline:false, canRelease:false});
+      const report = JSON.parse(log.mock.calls.find(([tag]) => tag === "[release-readiness]")![1]);
+      expect(report).toMatchObject({reference:expect.any(String),configSetId:"cs-1",stage:"toolchain",reason:"unexpected-error"});
+      expect(result.blockers).toContainEqual(expect.objectContaining({
+        code:"readiness-unavailable", message:"定版检查在“执行 DTS 校验”阶段中断。",
+        remediation:{kind:"retry-evaluation",label:expect.stringContaining(report.reference)}
+      }));
+      expect(JSON.stringify([result,report])).not.toMatch(/private-provider-detail|private-request-header|校验工具/);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it("allows compiler warnings and identifies a failed audit from the same readiness request", async () => {
+    const deps = {
+      objectStore: { get: async () => Buffer.from("/dts-v1/; / {};"), put: vi.fn() },
+      validator: { validate: vi.fn().mockResolvedValue({
+        ok: true, mode: "block", compiler: "dtc",
+        diagnostics: Array.from({ length: 828 }, (_, i) => ({
+          file: "board.dts", severity: "warning", message: `board warning ${i}`
+        }))
+      }) }
+    };
+    const auth = adminAuth();
+    const requestId = randomUUID();
+    const result = await evaluateReleaseReadiness(db, auth, { configSetId: "cs-1", requestId }, deps);
+    expect(result).toMatchObject({ level: "ready", blockers: [], warnings: [], canCreateBaseline: true, canRelease: true });
+    const audit = await db.query<{ metadata: Record<string, unknown> }>(
+      "select metadata from public.audit_events where trace_id=$1 and kind='validation.gate'", [requestId]
+    );
+    expect(audit.rows).toHaveLength(1);
+    expect(audit.rows[0]!.metadata).toMatchObject({ ok: true, diagnosticCount: 828, errorCount: 0 });
+
+    // The FK rejects the actual audit INSERT after this request's compiler succeeds.
+    const failedRequestId = randomUUID();
+    const missingActor = { ...auth, user: { ...auth.user, id: "missing-audit-actor" } };
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const blocked = await evaluateReleaseReadiness(db, missingActor, { configSetId: "cs-1", requestId: failedRequestId }, deps);
+      expect(deps.validator.validate).toHaveBeenCalledTimes(2);
+      expect(blocked).toMatchObject({ level: "blocked", warnings: [], canCreateBaseline: false, canRelease: false,
+        blockers: [{ code: "readiness-unavailable", message: "定版检查在“记录校验审计”阶段中断。",
+          remediation: { label: expect.stringContaining(failedRequestId) } }] });
+      const record = log.mock.calls.find(([tag]) => tag === "[release-readiness]")![1];
+      expect(record).not.toMatch(/\n|missing-audit-actor|board warning/);
+      expect(JSON.parse(record)).toMatchObject({ reference: failedRequestId, stage: "audit", reason: "PostgreSQL 23503" });
+      const failedAudit = await db.query("select id from public.audit_events where trace_id=$1", [failedRequestId]);
+      expect(failedAudit.rows).toHaveLength(0);
+      const saveRequestId = randomUUID();
+      await expect(assertReleaseGateAllows(db, missingActor, {
+        configSetId: "cs-1", requestId: saveRequestId, action: "create", gateToken: result.gateToken
+      }, deps)).rejects.toMatchObject({ code: "CONFLICT", message: expect.stringContaining(saveRequestId),
+        details: { code: "config-set-gate-unavailable" } });
+    } finally {
+      log.mockRestore();
+    }
   });
 
   it("surfaces policy warnings with acknowledgement state and blocks release until acknowledged", async () => {

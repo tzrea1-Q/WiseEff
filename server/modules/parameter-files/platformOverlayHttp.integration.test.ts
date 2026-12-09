@@ -752,7 +752,7 @@ describe("platform baselines and product overlays through the project workbench"
     expect(owned.body.item).toMatchObject({configSource:configSource + "// first\n", pins});
   }, 120_000);
 
-  it("publishes and binds two 512-file packages with six private includes and reopens the 1032-member revision", async () => {
+  it("publishes and binds two 512-file packages with six private includes, reopens the revision and releases all 1032 members", async () => {
     const members = (first: string) => Array.from({length:512}, (_, i) => ({
       sourceName:`part-${i}.dtsi`, content:i === 0 ? first : "/ {};",
     }));
@@ -785,9 +785,35 @@ describe("platform baselines and product overlays through the project workbench"
     const tree: TopologyTree = history.body.item;
     if (tree.view !== "effective") throw new Error("Expected the frozen effective board topology");
     expect(tree.nodes.map(node => node.locator)).toContain("/device");
-    const manifest = await db.query("select source_name from dts_config_revision_members where config_revision_id=$1", [revision]);
+    const manifest = await db.query<{source_name:string; file_id:string; file_version_id:string}>(
+      "select source_name,file_id,file_version_id from dts_config_revision_members where config_revision_id=$1", [revision]);
     expect(manifest.rows).toHaveLength(1032);
-    expect(manifest.rows).toEqual(expect.arrayContaining(names.map(source_name => ({source_name}))));
+    expect(manifest.rows.map(row => row.source_name)).toEqual(expect.arrayContaining(names));
+
+    const config = `/api/v1/projects/${projectId}/config-sets/${set.id}`;
+    const readiness = () => call<{item:{gateToken:string;canCreateBaseline:boolean;canRelease:boolean;level:string}}>(`${config}/release-readiness`);
+    const initial = await readiness();
+    expect(initial.status, initial.bodyText).toBe(200);
+    expect(initial.body.item.canCreateBaseline, initial.bodyText).toBe(true);
+    const draft = await call<{item:{id:string;status:string}}>(`${config}/baselines`, "POST", {
+      name:"Full board configuration", gateToken:initial.body.item.gateToken
+    });
+    expect(draft.status, draft.bodyText).toBe(201);
+    expect(draft.body.item.status).toBe("draft");
+    const baselinePath = `/api/v1/projects/${projectId}/baselines/${draft.body.item.id}`;
+    const ready = await readiness();
+    expect(ready.body.item.canRelease, ready.bodyText).toBe(true);
+    const released = await call<{item:{status:string};gate:{ok:boolean}}>(`${baselinePath}/release`, "POST", {
+      gateToken:ready.body.item.gateToken
+    });
+    expect(released.status, released.bodyText).toBe(200);
+    expect(released.body).toMatchObject({item:{status:"released"}, gate:{ok:true}});
+    const saved = await call<{item:{status:string};members:Array<{fileId:string;fileVersionId:string}>}>(baselinePath);
+    expect(saved.status, saved.bodyText).toBe(200);
+    expect(saved.body.item.status).toBe("released");
+    expect(saved.body.members.map(row => [row.fileId,row.fileVersionId]).sort())
+      .toEqual(manifest.rows.map(row => [row.file_id,row.file_version_id]).sort());
+    expect((await readiness()).body.item.level).toBe("in-sync");
   }, 180_000);
 
   it("checks reachable include origins, distinct flat package priorities, and declared project inputs", async () => {

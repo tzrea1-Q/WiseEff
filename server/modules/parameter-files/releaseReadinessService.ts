@@ -1,23 +1,31 @@
 import { changeCenterHref } from "../../../src/domain/parameters/changeCenterUrl";
 import { parameterOrganizationId } from "../parameters/operatingScope";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import pg from "pg";
 
 import type { AuthContext } from "../auth/types";
 import type { ObjectStore } from "../logs/objectStore";
+import { objectStoreFailureLabel } from "../logs/objectStoreFailure";
 import { canAdminParameters } from "../parameter-kernel/policy";
 import { listOpenConflicts } from "../parameters/fileSyncConflictRepository";
 import type { Database, Queryable } from "../../shared/database/client";
 import { ApiError } from "../../shared/http/errors";
 import { listConfigSetMemberFiles, listReleaseBaselineMembers, listReleaseBaselinesByConfigSet } from "./baselineRepository";
 import { getConfigSetById } from "./configSetRepository";
+import { ConfigSetSourceReadError } from "./configSetSnapshot";
 import { getFileVersionById } from "./repository";
 import { countBlockingIdentityMappingTasksForRevision } from "../parameter-topology/bindingService";
 import { listPendingCanonicalValueChangeRequestIds } from "../parameter-bindings/drafts/changeRepository";
 import { getLatestConfigRevision } from "../parameter-topology/repository";
-import { runValidationGate, type ValidationGateDeps, type ValidationGateResult } from "./validationGate";
+import { runValidationGate, type ValidationGateDeps, type ValidationGateResult, type ValidationGateStage } from "./validationGate";
 import type { DtsSourceLocatorDto } from "./structuralReadRepository";
 
 export type ReleaseReadinessLevel = "blocked" | "warning" | "ready" | "in-sync";
+
+const gateStageLabels: Record<ValidationGateStage, string> = {
+  configuration: "读取配置组成", identity: "确认校验操作人", sources: "读取修订源码", json: "解析 JSON 文件", catalog: "读取参数目录",
+  resolve: "解析设备树", values: "校验已登记参数", toolchain: "执行 DTS 校验", audit: "记录校验审计"
+};
 
 export type ReleaseReadinessSeverity = "blocker" | "warning";
 
@@ -74,6 +82,7 @@ export type ReleaseReadinessResult = {
 export type EvaluateReleaseReadinessInput = {
   configSetId: string;
   acknowledgedWarningIds?: string[];
+  requestId?: string;
 };
 
 export type EvaluateReleaseReadinessDeps = Partial<ValidationGateDeps> & {
@@ -94,6 +103,61 @@ function requireParameterFileAdmin(auth: AuthContext) {
 
 function issueId(code: string, targetKey: string) {
   return `${code}:${targetKey}`;
+}
+
+// The HTTP server normally supplies a UUID. Custom request headers can contain
+// arbitrary text, so generate a fresh public diagnostic reference in that case.
+function gateReference(requestId?: string) {
+  return requestId && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(requestId) ? requestId : randomUUID();
+}
+
+function logGateFailure(reference: string, configSetId: string, stage: ValidationGateStage, error: unknown) {
+  const source = error instanceof ConfigSetSourceReadError ? error : undefined;
+  const database = error instanceof pg.DatabaseError ? error : undefined;
+  const reason = source ? "config-set-source-read-failed"
+    : database && /^[0-9A-Z]{5}$/.test(database.code ?? "") ? `PostgreSQL ${database.code}`
+    : error instanceof ApiError ? error.code
+    : error instanceof TypeError ? "TypeError" : error instanceof RangeError ? "RangeError"
+    : error instanceof SyntaxError ? "SyntaxError" : "unexpected-error";
+  // Keep the application frame, without the exception text, signed URL or absolute path.
+  const frame = error instanceof Error ? error.stack?.slice(Error.prototype.toString.call(error).length)
+    .match(/^\s*at [^\r\n]*?\/(server\/(?:[\w-]+\/)*[\w.-]+\.[cm]?[jt]s:\d+:\d+)\)?$/m)?.[1] : undefined;
+  const systemCode = source ? source.details.storageFailure : database || error instanceof ApiError ? undefined : objectStoreFailureLabel(error);
+  console.error("[release-readiness]", JSON.stringify({ reference, configSetId, stage, reason, frame, systemCode, fileId: source?.fileId }));
+}
+
+export async function checkReleaseValidation(
+  db: Database,
+  auth: AuthContext,
+  input: { configSetId: string; forRelease: boolean; requestId?: string },
+  deps: ValidationGateDeps
+): Promise<{ gate: ValidationGateResult } | { issue: ReleaseReadinessIssue; reference: string; stage: ValidationGateStage }> {
+  const reference = gateReference(input.requestId);
+  let stage: ValidationGateStage = "configuration";
+  try {
+    const gate = await runValidationGate(db, auth, { configSetId: input.configSetId, forRelease: input.forRelease }, deps,
+      { requestId: reference, onStage: current => { stage = current; } });
+    return { gate };
+  } catch (error) {
+    // Keep DTS diagnostics and the strict release path's existing domain errors.
+    if (error instanceof ApiError && (error.code === "CONFLICT" || (input.forRelease && error.code !== "INTERNAL_ERROR"))) throw error;
+    logGateFailure(reference, input.configSetId, stage, error);
+    const issue: ReleaseReadinessIssue = error instanceof ConfigSetSourceReadError ? {
+      id: issueId("config-set-source-read-failed", error.fileId),
+      severity: "blocker",
+      code: "config-set-source-read-failed",
+      message: error.message,
+      target: { fileId: error.fileId, fileName: error.fileName },
+      remediation: { kind: "retry-evaluation", label: `请检查源码存储及该版本的读取权限，然后重新检查。诊断编号 ${reference}。` }
+    } : {
+      id: issueId("readiness-unavailable", input.configSetId),
+      severity: "blocker",
+      code: "readiness-unavailable",
+      message: `定版检查在“${gateStageLabels[stage]}”阶段中断。`,
+      remediation: { kind: "retry-evaluation", label: `请重新检查。若仍然失败，请将诊断编号 ${reference} 提供给管理员查询 API 日志。` }
+    };
+    return { issue, reference, stage };
+  }
 }
 
 function fingerprintPayload(parts: Record<string, unknown>) {
@@ -390,12 +454,10 @@ export async function evaluateReleaseReadiness(
       gate = null;
     } else {
       try {
-        gate = await runValidationGate(
-          db,
-          auth,
-          { configSetId: input.configSetId, forRelease: false },
-          { objectStore: deps.objectStore, validator: deps.validator, toolchain: deps.toolchain }
-        );
+        const validation = await checkReleaseValidation(db, auth, { configSetId: input.configSetId, forRelease: false, requestId: input.requestId },
+          { objectStore: deps.objectStore, validator: deps.validator, toolchain: deps.toolchain });
+        if ("gate" in validation) gate = validation.gate;
+        else blockers.push(validation.issue);
       } catch (error) {
         if (error instanceof ApiError && error.code === "CONFLICT") {
           const diagnostics = (error.details as { diagnostics?: Array<{ file?: string; message?: string; severity?: string }> } | undefined)
@@ -422,17 +484,7 @@ export async function evaluateReleaseReadiness(
               });
             }
           }
-          gate = null;
-        } else {
-          blockers.push({
-            id: issueId("hard-validation-error", input.configSetId),
-            severity: "blocker",
-            code: "hard-validation-error",
-            message: "服务暂时不可用，请稍后重试。",
-            remediation: { kind: "fix-validation", label: "请联系管理员检查 DTS 校验工具。" }
-          });
-          gate = null;
-        }
+        } else throw error;
       }
     }
   }
@@ -535,6 +587,7 @@ export async function assertReleaseGateAllows(
     configSetId: string;
     gateToken?: string;
     acknowledgedWarningIds?: string[];
+    requestId?: string;
     action: "create" | "release";
   },
   deps: EvaluateReleaseReadinessDeps = {}
@@ -549,7 +602,7 @@ export async function assertReleaseGateAllows(
   const readiness = await evaluateReleaseReadiness(
     db,
     auth,
-    { configSetId: input.configSetId, acknowledgedWarningIds: input.acknowledgedWarningIds },
+    { configSetId: input.configSetId, acknowledgedWarningIds: input.acknowledgedWarningIds, requestId: input.requestId },
     deps
   );
 
@@ -558,6 +611,13 @@ export async function assertReleaseGateAllows(
       code: "readiness-unavailable",
       configSetId: input.configSetId,
       gateToken: readiness.gateToken
+    });
+  }
+
+  const interrupted = readiness.blockers.find(issue => issue.remediation.kind === "retry-evaluation");
+  if (interrupted) {
+    throw new ApiError("CONFLICT", `${interrupted.message} ${interrupted.remediation.label}`, {
+      code: "config-set-gate-unavailable", configSetId: input.configSetId, blockers: readiness.blockers
     });
   }
 

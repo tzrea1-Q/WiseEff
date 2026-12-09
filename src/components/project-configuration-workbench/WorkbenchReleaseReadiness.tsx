@@ -144,6 +144,9 @@ export function WorkbenchReleaseReadinessIssues({
           );
         })}
       </ul>
+      {issues.some(issue => issue.remediation.kind === "retry-evaluation") && (
+        <button className="button subtle" type="button" onClick={onRetry}>重新检查</button>
+      )}
     </div>
   );
 }

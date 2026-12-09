@@ -44,6 +44,12 @@ export type ValidationGateInput = {
   forRelease?: boolean;
 };
 
+export type ValidationGateStage = "configuration" | "identity" | "sources" | "json" | "catalog" | "resolve" | "values" | "toolchain" | "audit";
+
+type ValidationGateContext = AuditCorrelationContext & {
+  onStage?: (stage: ValidationGateStage) => void;
+};
+
 export type ValidationGateDeps = {
   objectStore: ObjectStore;
   /** Legacy file-by-file stub/injector retained for unit tests. */
@@ -92,8 +98,9 @@ async function writeValidationGateAudit(
     diagnostics: DtcDiagnostic[];
     requiresConfirmation: boolean;
   },
-  context: AuditCorrelationContext = {}
+  context: ValidationGateContext = {}
 ) {
+  context.onStage?.("audit");
   const errorCount = countErrors(input.diagnostics);
   // A gate run has no domain write; the audit event is the only persistent effect,
   // so it gets an audited write of its own (ADR-0027) — deliberately independent of
@@ -137,18 +144,22 @@ function compilerSummary(result: DtsToolchainResult): ValidationGateResult["comp
   return result.compiler;
 }
 
-async function validateGateProperties(db: Database, organizationId: string, snapshot: ConfigSetSnapshot, mode: ValidationMode) {
+async function validateGateProperties(db: Database, organizationId: string, snapshot: ConfigSetSnapshot, mode: ValidationMode,
+  context: ValidationGateContext) {
+  context.onStage?.("catalog");
   if (mode === "off" || !snapshot.entryFile || !snapshot.toolchainFiles.size
     || (snapshot.configRevisionId && await isConfigRevisionSourcePinned(db, snapshot.configRevisionId))) return { diagnostics: [] };
   const catalog = await loadRegisteredDtsCatalog(db, organizationId);
   if (!catalog) return { diagnostics: [] };
   const files = snapshot.toolchainFiles;
+  context.onStage?.("resolve");
   const resolved = await resolveDtsConfigSetAsync({ files, entryFile: snapshot.entryFile, overlayOrder: snapshot.overlayOrder,
     includeSearchPaths: snapshot.includeSearchPaths, platformPackageMounts: snapshot.platformPackageMounts,
     defines: snapshot.preprocessing?.defines, preprocessing: snapshot.preprocessing });
   // File-only legacy imports can be fragments of an external graph. Check only subjects established by these inputs.
   const diagnostics: DtcDiagnostic[] = snapshot.configRevisionId ? resolved.diagnostics.filter(row => row.severity === "error")
     .map(row => ({ file: row.fileName, line: row.line, message: row.message, severity: row.severity })) : [];
+  context.onStage?.("values");
   diagnostics.push(...await registeredDtsValueDiagnostics(db, organizationId, catalog, resolved.effective, files));
   return { diagnostics, preparedSources: resolved.preprocessing };
 }
@@ -158,8 +169,9 @@ export async function runValidationGate(
   auth: AuthContext,
   input: ValidationGateInput,
   deps: ValidationGateDeps,
-  context: AuditCorrelationContext = {}
+  context: ValidationGateContext = {}
 ): Promise<ValidationGateResult> {
+  context.onStage?.("configuration");
   const configSet = await getConfigSetById(db, {
     organizationId: parameterOrganizationId(auth),
     configSetId: input.configSetId
@@ -178,8 +190,11 @@ export async function runValidationGate(
     );
   }
 
-  const snapshot = await loadConfigSetSnapshot(db, deps.objectStore, input.configSetId);
+  context.onStage?.("identity");
   const invocation = parameterInvocation(auth) ?? createUserInvocation(auth);
+  context.onStage?.("sources");
+  const snapshot = await loadConfigSetSnapshot(db, deps.objectStore, input.configSetId);
+  context.onStage?.("json");
   for (const member of snapshot.members.filter((row) => row.format === "json")) parseJsonSource(member.content);
   if (snapshot.members.length > 0 && snapshot.skipped.length === 0 && snapshot.members.every((row) => row.format === "json")) {
     const result: ValidationGateResult = { ok: true, mode, requiresConfirmation: false, diagnostics: [], compiler: "unavailable" };
@@ -188,7 +203,8 @@ export async function runValidationGate(
     return result;
   }
 
-  const values = await validateGateProperties(db, configSet.organizationId, snapshot, mode);
+  const values = await validateGateProperties(db, configSet.organizationId, snapshot, mode, context);
+  context.onStage?.("toolchain");
   // Prefer injected legacy validator for focused unit tests.
   if (deps.validator) {
     const validator = deps.validator;
