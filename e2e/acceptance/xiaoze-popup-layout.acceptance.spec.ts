@@ -146,7 +146,11 @@ test.describe("Xiaoze modeless popup layout", () => {
     await expect(pageSearch).toHaveValue("gpio");
     await expect(layer).toBeVisible();
 
-    await page.getByRole("button", { name: "新建项目" }).click();
+    await expect(page.getByRole("button", { name: "新建项目", exact: true })).toHaveCount(0);
+    await page.getByRole("navigation", { name: "主导航" }).getByRole("link", { name: "我的工作台" }).click();
+    await expect(page).toHaveURL(/\/parameter-home$/u);
+    await expect(layer).toBeVisible();
+    await page.getByRole("button", { name: /打开 新建项目/ }).click();
     const businessDialog = page.getByRole("dialog", { name: /项目初始化|新项目参数初始化/ });
     await expect(businessDialog).toBeVisible();
     const layerZ = await layer.evaluate((element) => Number.parseInt(getComputedStyle(element).zIndex, 10));
@@ -156,7 +160,6 @@ test.describe("Xiaoze modeless popup layout", () => {
     expect(businessModalZ).toBeGreaterThan(layerZ);
     await businessDialog.getByRole("button", { name: "取消" }).click();
 
-    await page.getByRole("navigation", { name: "主导航" }).getByRole("link", { name: "我的工作台" }).click();
     await expect(page).toHaveURL(/\/parameter-home$/u);
     await expect(layer).toBeVisible();
     await expect(popup).toHaveAttribute("role", "dialog");

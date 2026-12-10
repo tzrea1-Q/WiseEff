@@ -105,10 +105,10 @@ test.describe("issue902 canonical-only JSON project initialization", () => {
   test("inherits a pinned JSON source through the wizard and reads the approved target", async ({ page, request }, info) => {
     test.setTimeout(180_000);
     const headers = authHeadersForRole("admin");
-    await signInBrowserAsRole(page, "admin", `${runtime.frontendUrl}/parameters?project=${sourceProjectId}`);
+    await signInBrowserAsRole(page, "admin", `${runtime.frontendUrl}/parameter-home`);
     const dismiss = page.getByRole("button", { name: "不再提示" });
     if (await dismiss.isVisible().catch(() => false)) await dismiss.click();
-    await page.getByRole("button", { name: "新建项目", exact: true }).click();
+    await page.getByRole("button", { name: /打开 新建项目/ }).click();
     const wizard = page.getByRole("dialog", { name: "新项目参数初始化" });
     await expect(wizard).toBeVisible();
     await wizard.getByLabel("项目名称", { exact: true }).fill(targetProjectName);

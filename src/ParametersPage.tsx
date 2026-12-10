@@ -1061,6 +1061,7 @@ export function ParametersPage({
             notice={workbenchNotice || currentHandoff?.error ? <>{workbenchNotice}{currentHandoff?.error ? <p role="status">关联参数在当前项目中不可用。</p> : null}</> : undefined}
             requestedBindingId={!currentHandoff?.error && contextQuery.projectId === resolvedProjectId ? contextQuery.bindingId : ""}
             requestedConfigSetId={currentHandoff?.setId}
+            requestedFormat={handoffParams.get("format") === "json" ? "json" : handoffParams.get("format") === "dts" ? "dts" : undefined}
             canEdit={effectiveCanEdit}
             layoutMode={topologyLayoutMode}
             runtimeMode="api"

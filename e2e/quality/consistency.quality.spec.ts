@@ -61,7 +61,7 @@ for (const theme of ["light", "dark"] as const) {
 {
   const fixtureId = "aligns parameter toolbar actions across DTS and JSON views";
   if (shouldRegisterConsistencyFixture(qualityLane, fixtureId)) test(fixtureId, async ({ context, page }, testInfo) => {
-    testInfo.annotations.push({ type: "setup", description: "A read-only JSON Binding fixture extends the real API response to expose both format tabs. Identity, DTS topology and source reads use the real API; no project data is changed." });
+    testInfo.annotations.push({ type: "setup", description: "A read-only JSON Binding fixture extends the real API response to exercise both formats through direct links. Identity, DTS topology and source reads use the real API; no project data is changed." });
     const blockedRequests = await installConsistencyReadGuard(context);
     await context.route("**/api/v2/projects/aurora/parameter-bindings", async (route) => {
       const response = await route.fetch();
@@ -80,14 +80,19 @@ for (const theme of ["light", "dark"] as const) {
     for (const width of [1440, 1280]) {
       await page.setViewportSize({ width, height: width === 1440 ? 900 : 800 });
       for (const format of ["DTS", "JSON"] as const) {
-        await page.getByRole("tab", { name: format === "DTS" ? /^DTS 设备树参数/ : /^JSON 参数/ }).click();
+        await page.goto(`/parameters?project=aurora&format=${format.toLowerCase()}`);
+        await expectUsablePage(page);
+        await settleQualityRoute(page, "/parameters", { readOnly: true });
+        await settleXiaozePopupClosed(page);
+        await expect(page.getByRole("tab", { name: /JSON 参数/ })).toHaveCount(0);
+        await expect(page.getByRole("button", { name: "新建项目", exact: true })).toHaveCount(0);
         await page.getByRole("tab", { name: "参数列表", exact: true }).click();
         for (const source of [false, true]) {
           if (source) await page.getByRole("tab", { name: `${format} 源码`, exact: true }).click();
           const toolbar = page.getByRole("group", { name: "工作台操作", exact: true });
           const controls = [
             toolbar.getByRole("tablist", { name: "结果模式" }),
-            toolbar.getByRole("tablist", { name: "参数配置格式" }),
+            format === "DTS" ? toolbar.getByRole("tablist", { name: "参数配置格式" }) : toolbar.getByRole("button", { name: /^DTS 设备树参数/ }),
             toolbar.getByRole("button", { name: source ? `下载 ${format}` : "导出当前结果", exact: true })
           ];
           const boxes = await Promise.all(controls.map(async (control) => {

@@ -1,6 +1,6 @@
 import { changeCenterHref } from "@/domain/parameters/changeCenterUrl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FileJson, SlidersHorizontal } from "lucide-react";
+import { SlidersHorizontal } from "lucide-react";
 import { NavigatorWorkbench } from "@/components/layout/NavigatorWorkbench";
 import { SectionEmpty } from "@/components/common/SectionState";
 import "@/components/ui/view-switch.css";
@@ -79,6 +79,8 @@ export type ApiProjectTopologyWorkspaceProps = {
   projectName?: string;
   requestedBindingId?: string;
   requestedConfigSetId?: string;
+  /** Optional explicit format for direct links; exact binding links still take precedence. */
+  requestedFormat?: "dts" | "json";
   notice?: React.ReactNode;
   canEdit?: boolean;
   layoutMode?: TopologyLayoutMode;
@@ -342,6 +344,7 @@ function ProjectWorkspaceForConfigSet({
   projectName,
   requestedBindingId,
   requestedConfigSetId,
+  requestedFormat,
   notice,
   canEdit = true,
   layoutMode = "desktop",
@@ -440,7 +443,7 @@ function ProjectWorkspaceForConfigSet({
     }
   };
   const [selectedDraftBindingIds, setSelectedDraftBindingIds] = useState<Set<string>>(new Set());
-  const [activeFormatTab, setActiveFormatTab] = useState<"dts" | "json">("dts");
+  const [activeFormatTab, setActiveFormatTab] = useState<"dts" | "json">(requestedFormat ?? "dts");
   const [editRequest, setEditRequest] = useState<{ bindingId: string; token: number } | null>(null);
   const pendingFormatFocus = useRef<"dts" | "json" | null>(null);
   useEffect(() => {
@@ -500,9 +503,12 @@ function ProjectWorkspaceForConfigSet({
     setEnablementDialogError(null);
     setWorkflowCandidates(null);
     setWorkflowCandidatesError(null);
-    setActiveFormatTab("dts");
     setEditRequest(null);
   }, [projectId]);
+
+  useEffect(() => {
+    setActiveFormatTab(requestedFormat ?? "dts");
+  }, [projectId, requestedFormat]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1455,18 +1461,22 @@ function ProjectWorkspaceForConfigSet({
 
   const jsonBindingCount = jsonBindings.length;
   useEffect(() => {
-    if (!requestedBindingId && (loadState.kind === "ready" || loadState.kind === "empty") && dtsBindingCount === 0 && jsonBindingCount > 0) {
+    if (requestedFormat !== "dts" && !requestedBindingId && (loadState.kind === "ready" || loadState.kind === "empty") && dtsBindingCount === 0 && jsonBindingCount > 0) {
       setActiveFormatTab("json");
     }
-  }, [projectId, dtsBindingCount, jsonBindingCount, loadState.kind, requestedBindingId]);
+  }, [projectId, dtsBindingCount, jsonBindingCount, loadState.kind, requestedBindingId, requestedFormat]);
 
-  const formatSwitcher = jsonBindingCount > 0 || Boolean(canonicalRepository) ? (
-    <div className="view-switch view-switch--tabs" role="tablist" aria-label="参数配置格式">
+  // The project parameters page no longer advertises a JSON format tab.
+  // Keep the DTS entry and allow existing JSON deep links to return to DTS.
+  const formatSwitcher = jsonBindingCount > 0 || Boolean(canonicalRepository) || activeFormatTab === "json" ? (
+    <div className="view-switch view-switch--tabs"
+      role={activeFormatTab === "dts" ? "tablist" : undefined}
+      aria-label={activeFormatTab === "dts" ? "参数配置格式" : undefined}>
       <button
         type="button"
-        role="tab"
+        role={activeFormatTab === "dts" ? "tab" : undefined}
         id="format-tab-dts"
-        aria-selected={activeFormatTab === "dts"}
+        aria-selected={activeFormatTab === "dts" ? true : undefined}
         aria-controls="format-panel-dts"
         className="view-switch__item"
         onClick={() => { pendingFormatFocus.current = activeFormatTab === "dts" ? null : "dts"; setActiveFormatTab("dts"); }}
@@ -1474,20 +1484,6 @@ function ProjectWorkspaceForConfigSet({
         <SlidersHorizontal size={14} aria-hidden="true" />
         <span>DTS 设备树参数</span>
         <span className="parameter-workspace-format-switch__badge">{dtsBindingCount}</span>
-      </button>
-      <button
-        type="button"
-        role="tab"
-        id="format-tab-json"
-        aria-selected={activeFormatTab === "json"}
-        aria-controls="format-panel-json"
-        className="view-switch__item"
-        onClick={() => { pendingFormatFocus.current = activeFormatTab === "json" ? null : "json"; setActiveFormatTab("json"); }}
-      >
-        <FileJson size={14} aria-hidden="true" />
-        <span>JSON 参数</span>
-        {jsonState?.state === "ready" || !canonicalRepository
-          ? <span className="parameter-workspace-format-switch__badge">{jsonBindingCount}</span> : null}
       </button>
     </div>
   ) : null;
@@ -1527,9 +1523,7 @@ function ProjectWorkspaceForConfigSet({
   const unavailableBinding = requestedBindingId && !requestedBinding && jsonState?.state === "ready" && loadState.kind !== "loading" && !refreshingWorkspace
     ? <p role="status">关联参数在当前项目中不可用。</p> : null;
   const jsonFormatPanel = jsonBindingCount > 0 || (loadState.kind === "ready" && activeFormatTab === "json") ? (
-    <div key="json" id="format-panel-json" role="tabpanel"
-      aria-labelledby={loadState.kind === "ready" ? "format-tab-json" : undefined}
-      aria-label={loadState.kind === "ready" ? undefined : "JSON 参数"}
+    <div key="json" id="format-panel-json"
       hidden={loadState.kind === "ready" && activeFormatTab !== "json"}>
       {activeFormatTab === "json" && jsonBindingCount === 0 ? formatSwitcher : null}
       {jsonContent}
@@ -1581,7 +1575,8 @@ function ProjectWorkspaceForConfigSet({
         <button type="button" className="button subtle" onClick={retryWorkspace}>重试 JSON 参数</button>
       </div> : null}
       {jsonFormatPanel}
-        <div id="format-panel-dts" role="tabpanel" aria-labelledby="format-tab-dts" hidden={activeFormatTab === "json"}>
+        <div id="format-panel-dts" role={activeFormatTab === "dts" && formatSwitcher ? "tabpanel" : undefined}
+          aria-labelledby={activeFormatTab === "dts" && formatSwitcher ? "format-tab-dts" : undefined} hidden={activeFormatTab === "json"}>
           <DtsParameterWorkbench
             key={projectId}
             projectId={projectId}

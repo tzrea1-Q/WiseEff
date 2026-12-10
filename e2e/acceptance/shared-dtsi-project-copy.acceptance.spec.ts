@@ -78,8 +78,8 @@ test.afterAll(async ({}, info) => { test.setTimeout(60_000); try { await runtime
 
 test("chooses the source project, previews a private full copy, submits for independent approval and reads actual target sources", async ({ page, request }, info) => {
   test.setTimeout(180_000); const headers = authHeadersForRole("admin");
-  await signInBrowserAsRole(page, "admin", `${runtime.frontendUrl}/parameters?project=${SOURCE}`); await dismissXiaozeHint(page);
-  await page.getByRole("button", { name: "新建项目", exact: true }).click();
+  await signInBrowserAsRole(page, "admin", `${runtime.frontendUrl}/parameter-home`); await dismissXiaozeHint(page);
+  await page.getByRole("button", { name: /打开 新建项目/ }).click();
   const wizard = page.getByRole("dialog", { name: "新项目参数初始化", exact: true });
   await wizard.getByLabel("项目名称", { exact: true }).fill(TARGET_NAME); await wizard.getByLabel("项目代号", { exact: true }).fill(TARGET.toUpperCase());
   await wizard.getByRole("button", { name: "下一步", exact: true }).click();

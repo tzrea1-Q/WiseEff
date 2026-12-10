@@ -1,7 +1,6 @@
 import {
   AlertTriangle,
   ChevronDown,
-  FileText,
   Grid2X2,
   LoaderCircle,
   Menu,
@@ -1332,8 +1331,6 @@ function AppShell({
             onNavigate={navigate}
             pageActions={topBarActions}
             pageLeadingActions={topBarLeadingActions}
-            onNewProject={() => setProjectInitOpen(true)}
-            canCreateProject={runtimeMode === "api" ? apiAuthPermissions.includes("admin:access") : undefined}
             projectsLoading={pageRuntimeDomain === "parameters" && pageRuntimeState === "loading"}
             onLogout={handleLogout}
             onUpdateCurrentUserProfile={handleUpdateCurrentUserProfile}
@@ -1688,8 +1685,6 @@ function TopBar({
   onNavigate,
   pageActions,
   pageLeadingActions,
-  onNewProject,
-  canCreateProject: canCreateProjectOverride,
   projectsLoading = false,
   onLogout,
   onUpdateCurrentUserProfile,
@@ -1706,8 +1701,6 @@ function TopBar({
   onNavigate: (path: string) => void;
   pageActions?: ReactNode;
   pageLeadingActions?: ReactNode;
-  onNewProject: () => void;
-  canCreateProject?: boolean;
   projectsLoading?: boolean;
   onLogout?: () => Promise<void> | void;
   onUpdateCurrentUserProfile?: (input: UpdateCurrentUserProfileInput) => Promise<void>;
@@ -1724,8 +1717,6 @@ function TopBar({
     unsavedCount: number;
   } | null>(null);
   const currentRoleId = migrateLegacyRoleId(state.activeRoleId);
-  const canCreateProject = canCreateProjectOverride ?? canPerform(currentRoleId, "parameter.edit");
-  const showProjectInitAction = page.path === "/parameters" && canCreateProject;
   const showProjectSelector = pageUsesProjectScope(page.key) && page.key !== "parameter-home" && page.path !== "/parameters/definitions";
   const Title = page.key === "user-permissions" || page.key === "platform-organizations" ? "h1" : "div";
   const workspaceOwnsHeader = /^\/log-admin\/skills\/[^/]+\/?$/.test(page.path);
@@ -1785,14 +1776,8 @@ function TopBar({
         {!workspaceOwnsHeader && page.subtitle ? <div className="topbar-subtitle">{page.subtitle}</div> : null}
       </div>
       <div className="topbar-actions">
-        {showProjectInitAction || pageActions ? (
+        {pageActions ? (
           <div className="topbar-page-actions" role="toolbar" aria-label={`${page.title}页面操作`}>
-            {showProjectInitAction ? (
-              <button className="button subtle" type="button" onClick={onNewProject}>
-                <FileText size={16} />
-                新建项目
-              </button>
-            ) : null}
             {pageActions}
           </div>
         ) : null}
