@@ -572,8 +572,10 @@ it("tracks an automatic retry and a transient status-read failure through termin
   expect(status).toHaveTextContent("第 4 次尝试：目录激活超时，正在等待发布管理器自动重试");
   expect(screen.getByRole("button", { name: "发布到目录" })).toBeDisabled();
   await screen.findByText(/暂时无法读取发布状态/, {}, { timeout: 3000 });
-  await waitFor(() => expect(status).toHaveTextContent("已尝试 5 次，自动重试已结束"), { timeout: 3000 });
-  expect(status).toHaveFocus();
+  await waitFor(() => {
+    expect(status).toHaveTextContent("已尝试 5 次，自动重试已结束");
+    expect(status).toHaveFocus();
+  }, { timeout: 3000 });
   expect(screen.queryByText(/暂时无法读取发布状态/)).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "刷新处理状态" })).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "重新预览" })).toBeEnabled();

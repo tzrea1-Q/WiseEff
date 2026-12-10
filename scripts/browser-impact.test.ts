@@ -100,6 +100,7 @@ describe("browser impact selection", () => {
       "e2e/acceptance/experience-registration.acceptance.spec.ts",
       "e2e/acceptance/issue897-canonical-modules.acceptance.spec.ts",
       "e2e/acceptance/issue899-canonical-query.acceptance.spec.ts",
+      "e2e/acceptance/issue902-canonical-initialization.acceptance.spec.ts",
       "e2e/acceptance/organization-administrator-succession.acceptance.spec.ts",
       "e2e/acceptance/organization-overview.acceptance.spec.ts",
       "e2e/acceptance/parameter-admin-projects.acceptance.spec.ts",
@@ -110,6 +111,7 @@ describe("browser impact selection", () => {
       "e2e/acceptance/permissions-matrix.acceptance.spec.ts",
       "e2e/acceptance/platform-organizations.acceptance.spec.ts",
       "e2e/acceptance/project-configuration-workbench.acceptance.spec.ts",
+      "e2e/acceptance/shared-dtsi-project-copy.acceptance.spec.ts",
       "e2e/acceptance/shell-navigation.acceptance.spec.ts",
       "e2e/acceptance/xiaoze-popup-layout.acceptance.spec.ts",
     ]);

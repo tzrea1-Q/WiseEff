@@ -2418,7 +2418,7 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
     renderAppForCurrentPath();
 
     expect(screen.getByRole("region", { name: "项目参数" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "新建项目", exact: true })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^新建项目$/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "新项目参数初始化" })).not.toBeInTheDocument();
   });
 

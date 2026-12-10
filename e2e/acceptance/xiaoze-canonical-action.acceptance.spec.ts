@@ -324,7 +324,7 @@ test("canonical JSON Agent search, edited approval, refresh, product review and 
   const refreshedBindings = page.waitForResponse((response) => new URL(response.url()).pathname === `/api/v2/projects/${fixture.projectId}/parameter-bindings` && response.status() === 200);
   await page.reload();
   await refreshedBindings;
-  await jsonTab.click();
+  await expect(page.getByRole("tab", { name: /JSON 参数/ })).toHaveCount(0);
   await expect(jsonRow.getByRole("cell", { name: "5", exact: true })).toBeVisible();
   expect((await requestRows()).length).toBe(1);
   expect(await currentValueId()).toBe(before);
@@ -351,7 +351,7 @@ test("canonical JSON Agent search, edited approval, refresh, product review and 
   expect(await legacySemanticCounts()).toEqual({ parameter_drafts: 0, parameter_submission_rounds: 0,
     parameter_submission_items: 0, parameter_change_requests: 0, parameter_specs: 0, dts_property_specs: 0 });
   await page.reload();
-  await jsonTab.click();
+  await expect(page.getByRole("tab", { name: /JSON 参数/ })).toHaveCount(0);
   await expect(jsonRow.getByRole("cell", { name: "10.25", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "打开小泽" }).click();
   await expect(popup).toBeVisible();
