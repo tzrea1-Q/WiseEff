@@ -145,6 +145,7 @@ function createRepository(
       return {
         view: "effective" as const,
         revisionId: revisionId === "current" ? "rev-real-1" : revisionId,
+        primaryDtsSource: { fileId: "product", fileVersionId: "frozen-overlay", sourceName: "overlay.dts", versionNumber: 2 },
         configSetId,
         projectId,
         status: "resolved",
@@ -2694,26 +2695,16 @@ describe("ApiProjectTopologyWorkspace", () => {
     });
   });
 
-  it("loads project-primary DTS in tech view via parameter file repository", async () => {
+  it("opens and downloads only the product overlay pinned by the displayed configuration revision", async () => {
     const repository = createRepository();
+    const overlayBytes = new TextEncoder().encode('\uFEFF/dts-v1/;\r\n/plugin/;\r\n&board { board_id = <24501>; };');
     const listConfigSets = vi.fn().mockResolvedValue([{ id: "dcs-default-aurora", name: "default" }]);
     const parameterFileRepository = createTestParameterFileRepository({
-      listFiles: vi.fn().mockResolvedValue([
-        {
-          id: "file-board",
-          projectId: "aurora",
-          fileName: "aurora-board.dts",
-          format: "dts",
-          enabled: true,
-          currentVersionId: "ver-1",
-          currentVersionNumber: 2,
-          updatedAt: "2026-01-01T00:00:00.000Z"
-        }
-      ]),
+      listFiles: vi.fn(),
       downloadVersion: vi.fn().mockResolvedValue({
         contentType: "text/plain",
-        fileName: "aurora-board.dts",
-        bytes: new TextEncoder().encode('/ {\n  board_id = "aurora";\n};')
+        fileName: "internal-storage-name.dts",
+        bytes: overlayBytes
       })
     });
     const { fireEvent } = await import("@testing-library/react");
@@ -2734,14 +2725,34 @@ describe("ApiProjectTopologyWorkspace", () => {
 
     fireEvent.mouseDown(screen.getByRole("tab", { name: "DTS 源码" }));
 
-    await waitFor(() => expect(parameterFileRepository.listFiles).toHaveBeenCalledWith("aurora"));
     await waitFor(() =>
-      expect(parameterFileRepository.downloadVersion).toHaveBeenCalledWith("aurora", "file-board", "ver-1")
+      expect(parameterFileRepository.downloadVersion).toHaveBeenCalledExactlyOnceWith("aurora", "product", "frozen-overlay")
     );
     expect(screen.getByRole("tree", { name: "业务模块树" })).toBeInTheDocument();
     expect(screen.queryByRole("tree", { name: "生效 DTS 拓扑" })).not.toBeInTheDocument();
-    expect(screen.queryByText(/aurora-board\.dts · v2/)).not.toBeInTheDocument();
-    expect(within(screen.getByRole("tabpanel", { name: "DTS 源码" })).getByLabelText("DTS 源码")).toBeInTheDocument();
+    const panel = within(screen.getByRole("tabpanel", { name: "DTS 源码" }));
+    expect(panel.getByText("overlay.dts")).toBeVisible();
+    expect(panel.getByLabelText("DTS 源码")).toHaveTextContent("board_id = <24501>");
+    let downloadName: string | undefined;
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      downloadName = this.download;
+    });
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "下载 DTS" }));
+      expect(downloadName).toBe("overlay.dts");
+      const [blob] = vi.mocked(URL.createObjectURL).mock.lastCall ?? [];
+      if (!(blob instanceof Blob)) throw new Error("Expected a downloadable overlay file");
+      const bytes = await new Promise<ArrayBuffer>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as ArrayBuffer);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsArrayBuffer(blob);
+      });
+      expect(Array.from(new Uint8Array(bytes))).toEqual(Array.from(overlayBytes));
+    } finally {
+      click.mockRestore();
+    }
+    expect(parameterFileRepository.listFiles).not.toHaveBeenCalled();
   });
 
   it.each([true, false])("locates the pinned DTS overlay version even when the file head has changed (present: %s)", async (present) => {
@@ -2767,6 +2778,9 @@ describe("ApiProjectTopologyWorkspace", () => {
     expect(parameterFileRepository.listFiles).not.toHaveBeenCalled();
     expect(parameterFileRepository.downloadVersion).not.toHaveBeenCalledWith("aurora", "overlay", "overlay-version");
     expect(parameterFileRepository.downloadVersion).not.toHaveBeenCalledWith("aurora", "board", "board-version");
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "参数列表" }));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "DTS 源码" }));
+    await waitFor(() => expect(parameterFileRepository.downloadVersion).toHaveBeenLastCalledWith("aurora", "product", "frozen-overlay"));
   });
 
   it("opens JSON-only projects on JSON and preserves a later manual DTS selection across equivalent reads", async () => {

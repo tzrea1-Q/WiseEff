@@ -619,7 +619,10 @@ describe("platform baselines and product overlays through the project workbench"
 
   it("preflights two projects against the same frozen platform and each product's six private sources", async () => {
     const common = await publish("Private fixture common", [{sourceName:"pin.dtsi",content:"/ { common-pin {}; };"}], "");
-    const chip = await publish("Private fixture chip", [{sourceName:"pin.dtsi",content:"/ { platform-pin {}; };"}], "");
+    const chip = await publish("Private fixture chip", [
+      {sourceName:"pin.dtsi",content:"/ { platform-pin {}; };"},
+      {sourceName:"overlay.dts",content:"/ { unused-platform-file {}; };"}
+    ], "");
     const baseline = await call<{item:Version}>(registry,"POST",{name:"Six board sources platform",pins:[common,chip],
       configSource:'/dts-v1/;\n/include/ "pin.dtsi"\n/ { model="Board"; compatible="test,cmm"; soc { rootparam: power { compatible="acme,power"; }; }; };'});
     expect(baseline.status,baseline.bodyText).toBe(201);
@@ -653,6 +656,8 @@ describe("platform baselines and product overlays through the project workbench"
         proofToken:preview.body.item.proofToken,clientMutationId:randomUUID(),reason:"Verify per-project parameter provenance"});
       expect(applied.status,applied.bodyText).toBe(200);
       const revisionId = applied.body.item.configRevisionId;
+      const summary = await call(`/api/v2/projects/${project}/config-sets/${set.id}/revisions/${revisionId}/topology?scope=managed`);
+      expect(summary.body).toMatchObject({item:{primaryDtsSource:{fileId:input.fileId,sourceName:"overlay.dts"}}});
       const graph = await call<{item:TopologyTree}>(`/api/v2/projects/${project}/config-sets/${set.id}/revisions/${revisionId}/topology`);
       expect(graph.status,graph.bodyText).toBe(200);
       const tree: TopologyTree = graph.body.item;
@@ -691,7 +696,7 @@ describe("platform baselines and product overlays through the project workbench"
         name:"complete.zip",contentBase64:await archive.generateAsync({type:"base64"})}});
       expect(inspected.status,inspected.bodyText).toBe(200);
       expect(inspected.body.platformVersionId).toBe(baseline.body.item.id);
-      expect(inspected.body.ignored).toHaveLength(3);
+      expect(inspected.body.ignored).toHaveLength(4);
       const empty = await call<{item:ProjectSourceDraft}>(restore);
       const saved = await call<{item:ProjectSourceDraft}>(restore,"PUT",{baseDigest:empty.body.item.digest,
         members:inspected.body.members,requiredPrivatePaths:inspected.body.requiredPrivatePaths});
@@ -704,7 +709,7 @@ describe("platform baselines and product overlays through the project workbench"
         const snapshots = () => db.query(`select s.file_id,s.file_version_id,s.reference_id from project_shared_dtsi_snapshots s
           join project_shared_dtsi_references r on r.id=s.reference_id where r.config_set_id=$1 order by s.file_id`, [set.id]);
         const before = (await snapshots()).rows;
-        expect(before).toHaveLength(2);
+        expect(before).toHaveLength(3);
         const current = (await call<{item:ProjectSourceDraft}>(`${prefix}/project-sources`)).body.item;
         const missing = await call<{item:ProjectSourceDraft}>(`${prefix}/project-sources`,"PUT",{baseDigest:current.digest,
           members:current.members.filter(file=>file.id!==productPin.id),requiredPrivatePaths:names});
@@ -811,6 +816,10 @@ describe("platform baselines and product overlays through the project workbench"
     const saved = await call<{item:{status:string};members:Array<{fileId:string;fileVersionId:string}>}>(baselinePath);
     expect(saved.status, saved.bodyText).toBe(200);
     expect(saved.body.item.status).toBe("released");
+    const primary = await call(`/api/v2/projects/${projectId}/config-sets/${set.id}/revisions/current/topology?scope=managed`);
+    expect(primary.body).toMatchObject({item:{revisionId:revision,primaryDtsSource:{
+      fileId:overlay.file.id,fileVersionId:overlay.version.id,sourceName:overlay.file.fileName
+    }}});
     expect(saved.body.members.map(row => [row.fileId,row.fileVersionId]).sort())
       .toEqual(manifest.rows.map(row => [row.file_id,row.file_version_id]).sort());
     expect((await readiness()).body.item.level).toBe("in-sync");
@@ -1275,6 +1284,16 @@ describe("platform baselines and product overlays through the project workbench"
     expect(revisions.rows.map(row => row.platform_version_id)).toEqual([platform.body.item.id, platform.body.item.id]);
     expect((await content(revision.fileVersionId)).bodyText).toBe(changed);
     expect((await content(saved.body.item.fileVersionId)).bodyText).toBe(board);
+    for (const [revisionId, expectedVersion] of [
+      [applied.body.item.configRevisionId, saved.body.item.fileVersionId],
+      [revision.configRevisionId, revision.fileVersionId]
+    ]) {
+      const summary = await call(`/api/v2/projects/${projectId}/config-sets/${set.id}/revisions/${revisionId}/topology?scope=managed`);
+      expect(summary.status, summary.bodyText).toBe(200);
+      expect(parameterTopologyResponseSchema.parse(summary.body).item).toMatchObject({
+        revisionId, primaryDtsSource: { fileId: file.file.id, fileVersionId: expectedVersion, sourceName: "cmm-overlay.dts" }
+      });
+    }
 
     const exported = await call<ExportConfigSetResult>(`${base}/export`);
     expect(exported.status, exported.bodyText).toBe(200);

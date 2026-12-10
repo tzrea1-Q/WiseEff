@@ -39,6 +39,7 @@ describe("managed DTS topology (PostgreSQL API role)", () => {
 
   it("projects both instances, ancestor status and winners, then reads only selected property chains", async () => {
     const summary = await read("current");
+    expect(summary).toMatchObject({ primaryDtsSource: { sourceName: "board.dts", versionNumber: 1 } });
     expect(summary.nodes.map(node => node.locator), JSON.stringify(summary.diagnostics)).toEqual(["/", "/backup", "/bus", "/bus/primary"]);
     const primary = summary.nodes.find(node => node.locator === "/bus/primary")!;
     const bus = summary.nodes.find(node => node.locator === "/bus")!;

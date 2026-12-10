@@ -11,7 +11,6 @@ import type {
 import { resolveDtsStructuredRepository } from "@/application/parameters/dtsStructuredRuntime";
 import type { ParameterRuntimeActions } from "@/application/parameters/parameterRuntime";
 import { resolveParameterFileRepository } from "@/application/parameters/parameterFileRuntime";
-import { selectPrimaryProjectDtsFile } from "@/application/parameters/selectPrimaryProjectDtsFile";
 import { selectPrimaryProjectJsonFile } from "@/application/parameters/selectPrimaryProjectJsonFile";
 import type { ParameterFileRepository } from "@/application/ports/ParameterFileRepository";
 import type { ParameterTopologyRepository } from "@/application/ports/ParameterTopologyRepository";
@@ -29,6 +28,7 @@ import type {
   EffectiveTopologyNode,
   IdentityMappingTask,
   ProjectParameterBinding,
+  RevisionDtsSource,
   TopologyDiagnostic
 } from "@/domain/parameter-topology/types";
 import { parseDtsValue } from "@/domain/parameter-topology/parseDtsValue";
@@ -116,6 +116,7 @@ type LoadState =
       kind: "ready";
       configSetId: string;
       revisionId: string;
+      primaryDtsSource?: RevisionDtsSource;
       status?: string;
       incompleteBase: boolean;
       effectiveNodes: EffectiveTopologyNode[];
@@ -317,6 +318,7 @@ async function loadWorkspace(
     kind: "ready",
     configSetId: configSet.id,
     revisionId,
+    primaryDtsSource: effectiveTree.primaryDtsSource,
     status: effectiveTree.status,
     incompleteBase: Boolean(effectiveTree.incompleteBase),
     effectiveNodes: effectiveTree.nodes,
@@ -1294,31 +1296,20 @@ function ProjectWorkspaceForConfigSet({
     return loadCurrentCanonicalDtsDefinitionDetail(canonicalRepository, { definitionId, propertyKey });
   }, [canonicalRepository]);
 
+  const primaryDtsSource = loadState.kind === "ready" ? loadState.primaryDtsSource : undefined;
   const loadPrimaryDtsSource = useCallback(async (sourceFileName?: string, source?: EffectiveTopologyEffect["source"]) => {
-    if (source) {
-      const downloaded = await parameterFileRepo.downloadVersion(projectId, source.fileId, source.fileVersionId);
-      return { fileName: source.sourceName, text: new TextDecoder().decode(downloaded.bytes) };
+    const target = sourceFileName ? source : primaryDtsSource;
+    if (!target) {
+      throw new Error(sourceFileName ? "当前配置修订没有此参数的已核实来源文件。" : "当前配置修订未记录唯一可读取的项目 DTS 入口。");
     }
-    const files = await parameterFileRepo.listFiles(projectId);
-    const projectFiles = files.filter((file) => file.projectId === projectId && file.enabled && file.format === "dts");
-    const file = sourceFileName
-      ? projectFiles.find((item) => item.fileName === sourceFileName)
-      : selectPrimaryProjectDtsFile(projectId, projectFiles);
-    if (!file?.currentVersionId || file.currentVersionNumber == null) {
-      throw new Error(sourceFileName ? `未找到参数对应的 DTS 源文件（${sourceFileName}）。` : "未找到可用的项目主 DTS 文件");
-    }
-    const downloaded = await parameterFileRepo.downloadVersion(
-      projectId,
-      file.id,
-      file.currentVersionId
-    );
-    const text = new TextDecoder().decode(downloaded.bytes);
+    const downloaded = await parameterFileRepo.downloadVersion(projectId, target.fileId, target.fileVersionId);
     return {
-      fileName: downloaded.fileName ?? file.fileName,
-      versionNumber: file.currentVersionNumber,
-      text
+      fileName: target.sourceName,
+      versionNumber: sourceFileName ? undefined : primaryDtsSource?.versionNumber,
+      text: new TextDecoder().decode(downloaded.bytes),
+      originalFile: new Blob([new Uint8Array(downloaded.bytes)], { type: downloaded.contentType })
     };
-  }, [parameterFileRepo, projectId]);
+  }, [parameterFileRepo, projectId, primaryDtsSource]);
 
   const loadPrimaryJsonSource = useCallback(async (): Promise<PrimaryJsonSource> => {
     const files = await parameterFileRepo.listFiles(projectId);

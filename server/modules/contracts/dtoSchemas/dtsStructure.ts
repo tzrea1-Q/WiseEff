@@ -55,7 +55,10 @@ const topologyRevision = {
 export const parameterTopologyResponseSchema = z.object({
   item: z.union([
     z.object({ ...topologyRevision, view: z.literal("source"), nodes: z.array(sourceNode) }),
-    z.object({ ...topologyRevision, view: z.literal("effective"), scope: z.literal("managed").optional(), nodes: z.array(effectiveNode) })
+    z.object({ ...topologyRevision, view: z.literal("effective"), scope: z.literal("managed").optional(),
+      primaryDtsSource: effectSource.pick({ fileId: true, fileVersionId: true, sourceName: true })
+        .extend({ versionNumber: z.number().int().positive() }).optional(),
+      nodes: z.array(effectiveNode) })
   ])
 });
 
