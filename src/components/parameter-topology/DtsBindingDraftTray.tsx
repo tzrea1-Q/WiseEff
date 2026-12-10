@@ -185,11 +185,11 @@ function toSubmitItem(draft: PendingTopologyDraft) {
   };
 }
 
-const ROLE_LABELS: Record<string, string> = {
-  "hardware-committer": "硬件 MDE",
-  "software-committer": "软件 MDE",
-  "software-user": "软件开发"
-};
+const workflowAssignees = [
+  { role: "hardware-committer", pool: "hardwareCommitters", label: "硬件审核人" },
+  { role: "software-committer", pool: "softwareCommitters", label: "软件审核人" },
+  { role: "software-user", pool: "softwareUsers", label: "软件合入人" }
+] as const;
 
 export function DtsBindingDraftTray({
   projectId,
@@ -294,32 +294,14 @@ export function DtsBindingDraftTray({
         ? "尚未勾选任何草稿；请先勾选要提交的草稿。"
         : "当前勾选的草稿不在本轮修改中，请重新选择后再提交。"
       : null;
-  const missingRoleNames = useMemo(() => {
-    if (!displayedCandidates) return null;
-    const requiredRoles = useCanonical
-      ? ["software-committer"]
-      : ["hardware-committer", "software-committer", "software-user"];
-    if (displayedCandidates.missingRoles && displayedCandidates.missingRoles.length > 0) {
-      const missing = displayedCandidates.missingRoles.filter((role) => requiredRoles.includes(role));
-      if (missing.length > 0) return missing.map((r) => ROLE_LABELS[r] ?? r).join("、");
-    }
-    const missing: string[] = [];
-    if (!useCanonical && displayedCandidates.hardwareCommitters && displayedCandidates.hardwareCommitters.length === 0) {
-      missing.push(ROLE_LABELS["hardware-committer"]);
-    }
-    if (displayedCandidates.softwareCommitters && displayedCandidates.softwareCommitters.length === 0) {
-      missing.push(ROLE_LABELS["software-committer"]);
-    }
-    if (!useCanonical && displayedCandidates.softwareUsers && displayedCandidates.softwareUsers.length === 0) {
-      missing.push(ROLE_LABELS["software-user"]);
-    }
-    return missing.length > 0 ? missing.join("、") : null;
-  }, [displayedCandidates, useCanonical]);
-
-  const roleError = missingRoleNames
-    ? `当前项目缺少以下审核角色：${missingRoleNames}，已阻止提交。`
+  const missingAssignees = displayedCandidates ? workflowAssignees.filter(({ role, pool }) =>
+    (!useCanonical || role === "software-committer")
+    && (displayedCandidates.missingRoles?.includes(role) || displayedCandidates[pool].length === 0)
+  ) : [];
+  const roleError = missingAssignees.length
+    ? `当前项目尚无可用的${missingAssignees.map(({ label }) => label).join("、")}，暂时无法提交。`
     : !useCanonical && displayedCandidates && !(hardwareCommitterId && softwareCommitterId && softwareUserId)
-    ? "项目缺少完整的硬件 MDE、软件 MDE 或软件开发候选人，已阻止提交。"
+    ? "请选择本次提交的硬件审核人、软件审核人和软件合入人。"
     : null;
   const submissionEntryError = (useCanonical ? onSubmitCanonical : onSubmit)
     ? null
@@ -490,21 +472,21 @@ export function DtsBindingDraftTray({
       {blocker ? (
         <div role="alert">
           <p className="form-error">{blocker}</p>
-          {blocker === roleError ? (
-            canManageRoles ? (
-              <button
-                type="button"
-                className="button subtle"
-                style={{ marginTop: "6px" }}
-                onClick={() => onNavigate(`/parameter-admin/projects/${encodeURIComponent(projectId)}/review-roles`)}
-              >
-                配置项目审核角色
-              </button>
-            ) : (
-              <p className="form-help" style={{ marginTop: "4px", fontSize: "13px" }}>
-                请联系管理员配置项目审核角色。
+          {blocker === roleError && missingAssignees.length > 0 ? (
+            <>
+              <p className="form-help">
+                {canManageRoles ? "请" : "请联系管理员"}在本项目的「审核角色配置」中为已启用成员分配{missingAssignees.length === 1 && missingAssignees[0].role === "software-committer" ? "「软件审核与合入」" : "相应的审核或合入"}职责。
               </p>
-            )
+              {canManageRoles && (
+                <button
+                  type="button"
+                  className="button subtle"
+                  onClick={() => onNavigate(`/parameter-admin/projects/${encodeURIComponent(projectId)}/review-roles`)}
+                >
+                  配置项目审核角色
+                </button>
+              )}
+            </>
           ) : null}
         </div>
       ) : null}
