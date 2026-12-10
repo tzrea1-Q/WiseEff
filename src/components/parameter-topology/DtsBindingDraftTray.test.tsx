@@ -111,8 +111,8 @@ describe("DtsBindingDraftTray", () => {
     );
 
     const tray = screen.getByRole("region", { name: "参数修改提交" });
-    expect(within(tray).getByLabelText("软件 MDE")).toBeInTheDocument();
-    await selectControlOption(within(tray).getByLabelText("软件 MDE"), "u-sw");
+    expect(within(tray).getByLabelText("软件审核人")).toBeInTheDocument();
+    await selectControlOption(within(tray).getByLabelText("软件审核人"), "u-sw");
     const submit = within(tray).getByRole("button", { name: /^提交审核/ });
     expect(submit).toBeEnabled();
     fireEvent.click(submit);
@@ -174,7 +174,7 @@ describe("DtsBindingDraftTray", () => {
     );
 
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "当前项目缺少以下审核角色：软件 MDE，已阻止提交。"
+      "当前项目尚无可用的软件审核人，暂时无法提交。"
     );
     expect(screen.getByRole("button", { name: /^提交审核/ })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "配置项目审核角色" }));
@@ -500,9 +500,9 @@ describe("DtsBindingDraftTray", () => {
 
     expect(screen.getByRole("button", { name: "提交中…" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "移出本轮修改" })).toBeDisabled();
-    expect(screen.getByLabelText("硬件 MDE")).toBeDisabled();
-    expect(screen.getByLabelText("软件 MDE")).toBeDisabled();
-    expect(screen.getByLabelText("软件开发")).toBeDisabled();
+    expect(screen.getByLabelText("硬件审核人")).toBeDisabled();
+    expect(screen.getByLabelText("软件审核人")).toBeDisabled();
+    expect(screen.getByLabelText("软件合入人")).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "移出本轮修改" }));
     fireEvent.click(screen.getByRole("button", { name: "提交中…" }));
     expect(onSubmit).toHaveBeenCalledTimes(1);
@@ -621,19 +621,19 @@ describe("DtsBindingDraftTray", () => {
       />
     );
 
-    expect(screen.getByLabelText("硬件 MDE")).toHaveAttribute("data-value", "u-hw");
-    expect(screen.getByLabelText("软件 MDE")).toHaveAttribute("data-value", "u-sw");
-    expect(screen.getByLabelText("软件开发")).toHaveAttribute("data-value", "u-user");
-    expect(screen.getByLabelText("硬件 MDE")).toBeDisabled();
+    expect(screen.getByLabelText("硬件审核人")).toHaveAttribute("data-value", "u-hw");
+    expect(screen.getByLabelText("软件审核人")).toHaveAttribute("data-value", "u-sw");
+    expect(screen.getByLabelText("软件合入人")).toHaveAttribute("data-value", "u-user");
+    expect(screen.getByLabelText("硬件审核人")).toBeDisabled();
 
     await act(async () => {
       resolveSubmit();
       await pendingSubmit;
     });
     expect(await screen.findByText(/已提交正式审核/)).toBeVisible();
-    expect(screen.getByLabelText("硬件 MDE")).toHaveAttribute("data-value", "u-hw");
-    expect(screen.getByLabelText("软件 MDE")).toHaveAttribute("data-value", "u-sw");
-    expect(screen.getByLabelText("软件开发")).toHaveAttribute("data-value", "u-user");
+    expect(screen.getByLabelText("硬件审核人")).toHaveAttribute("data-value", "u-hw");
+    expect(screen.getByLabelText("软件审核人")).toHaveAttribute("data-value", "u-sw");
+    expect(screen.getByLabelText("软件合入人")).toHaveAttribute("data-value", "u-user");
   });
 
   it("fails closed when an external project mutation blocks formal submission", () => {
@@ -854,7 +854,7 @@ describe("DtsBindingDraftTray", () => {
     );
 
     const alert = screen.getByRole("alert");
-    expect(alert).toHaveTextContent("当前项目缺少以下审核角色：硬件 MDE、软件开发，已阻止提交。");
+    expect(alert).toHaveTextContent("当前项目尚无可用的硬件审核人、软件合入人，暂时无法提交。");
     const submitBtn = screen.getByRole("button", { name: /^提交审核/ });
     expect(submitBtn).toBeDisabled();
 
@@ -872,9 +872,7 @@ describe("DtsBindingDraftTray", () => {
         candidates={{
           hardwareCommitters: [{ id: "u-hw", name: "Hardware Reviewer" }],
           softwareCommitters: [],
-          softwareUsers: [{ id: "u-user", name: "Software Merger" }],
-          ready: false,
-          missingRoles: ["software-committer"]
+          softwareUsers: [{ id: "u-user", name: "Software Merger" }]
         }}
         canManageRoles={false}
         onRemove={vi.fn()}
@@ -884,8 +882,8 @@ describe("DtsBindingDraftTray", () => {
     );
 
     const alert = screen.getByRole("alert");
-    expect(alert).toHaveTextContent("当前项目缺少以下审核角色：软件 MDE，已阻止提交。");
-    expect(alert).toHaveTextContent("请联系管理员配置项目审核角色。");
+    expect(alert).toHaveTextContent("当前项目尚无可用的软件审核人，暂时无法提交。");
+    expect(alert).toHaveTextContent("请联系管理员在本项目的「审核角色配置」中为已启用成员分配「软件审核与合入」职责。");
     expect(screen.queryByRole("button", { name: "配置项目审核角色" })).not.toBeInTheDocument();
     const submitBtn = screen.getByRole("button", { name: /^提交审核/ });
     expect(submitBtn).toBeDisabled();

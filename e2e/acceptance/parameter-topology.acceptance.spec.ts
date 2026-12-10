@@ -1217,9 +1217,9 @@ test.describe("Parameter topology / schema browser acceptance", () => {
     // committer; hardware and software-developer stages no longer exist.
     const submissionPanel = page.getByRole("region", { name: "参数修改提交" });
     await expect(submissionPanel).toBeVisible({ timeout: 20_000 });
-    const softwareCommitterAssignee = submissionPanel.getByLabel("软件 MDE", { exact: true });
-    await expect(submissionPanel.getByLabel("硬件 MDE", { exact: true })).toHaveCount(0);
-    await expect(submissionPanel.getByLabel("软件开发", { exact: true })).toHaveCount(0);
+    const softwareCommitterAssignee = submissionPanel.getByLabel("软件审核人", { exact: true });
+    await expect(submissionPanel.getByLabel("硬件审核人", { exact: true })).toHaveCount(0);
+    await expect(submissionPanel.getByLabel("软件合入人", { exact: true })).toHaveCount(0);
     const optionTexts = async (select: typeof softwareCommitterAssignee) =>
       (await readSelectControlOptions(select)).map((option) => option.label).sort();
     await expect(softwareCommitterAssignee).not.toHaveAttribute("data-value", "");
@@ -2628,9 +2628,9 @@ test.describe("Parameter topology / schema browser acceptance", () => {
       await page.goto(`${disposableRuntime.frontendUrl}/parameters?project=${projectId}`);
       const nodeTray = page.getByRole("region", { name: "参数修改提交" });
       await nodeTray.getByRole("article").filter({ hasText: "gpio_int" }).getByRole("button", { name: "移出本轮修改" }).click();
-      await selectControlOption(nodeTray.getByLabel("硬件 MDE", { exact: true }), "u-wang-jie");
-      await selectControlOption(nodeTray.getByLabel("软件 MDE", { exact: true }), "u-sun-mei");
-      await selectControlOption(nodeTray.getByLabel("软件开发", { exact: true }), "u-liu-min");
+      await selectControlOption(nodeTray.getByLabel("硬件审核人", { exact: true }), "u-wang-jie");
+      await selectControlOption(nodeTray.getByLabel("软件审核人", { exact: true }), "u-sun-mei");
+      await selectControlOption(nodeTray.getByLabel("软件合入人", { exact: true }), "u-liu-min");
       const nodeSubmitPromise = page.waitForResponse((response) => response.request().method() === "POST"
         && response.url().endsWith("/parameter-submission-rounds"));
       await nodeTray.getByRole("button", { name: "提交审核（1 项）" }).click();

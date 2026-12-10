@@ -1,17 +1,194 @@
-.project-review-roles-panel { display: grid; gap: var(--space-4); min-width: 0; }
-.project-review-roles__header { display: flex; justify-content: space-between; gap: var(--space-3); }
-.project-review-roles__pools { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); }
-.project-review-roles__pool { padding: var(--space-3); border: var(--stroke-hairline) solid var(--border); border-radius: var(--radius-sm); }
-.project-review-roles__pool > strong { margin-right: var(--space-3); }
-.project-review-roles__pool p { margin: var(--space-2) 0 0; color: var(--text-muted); }
-.project-review-roles__warning { color: var(--warning); background: var(--warning-soft); padding: var(--space-3); border-radius: var(--radius-sm); }
-.project-review-roles__warning p { margin: var(--space-2) 0 0; }
-.project-review-roles__success { color: var(--success); }
-.project-review-roles__table-scroll { overflow-x: auto; min-width: 0; }
-.project-review-roles__table { width: 100%; border-collapse: collapse; }
-.project-review-roles__table th, .project-review-roles__table td { padding: var(--space-3); text-align: left; border-bottom: var(--stroke-hairline) solid var(--border); }
-.project-review-roles__table th { color: var(--text-muted); white-space: nowrap; }
-.project-review-roles__table small { display: block; color: var(--text-muted); font-size: var(--text-sm); line-height: var(--leading-sm); }
+.project-review-roles-panel {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+  width: 100%;
+  max-width: var(--settings-form-max-width);
+  min-width: 0;
+  margin-inline: auto;
+  container-type: inline-size;
+}
+
+.project-review-roles-panel .settings-form-page,
+.project-review-roles-panel .settings-form-page__section { gap: var(--space-3); }
+.project-review-roles-panel .settings-form-page__section { padding: var(--space-4); }
+
+.project-review-roles-panel .settings-form-page__section h2,
+.project-review-roles__single legend,
+.project-review-roles__confirmation {
+  overflow-wrap: anywhere;
+}
+
+.project-review-roles__header,
+.project-review-roles__tools,
+.project-review-roles__pool-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.project-review-roles__pools {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: var(--space-3);
+}
+
+.project-review-roles__pool {
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border: var(--stroke-hairline) solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+}
+
+.project-review-roles__pool h3 {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
+}
+
+.project-review-roles__pool p,
+.project-review-roles__notice p {
+  margin: var(--space-1) 0 0;
+  color: var(--text-secondary);
+  line-height: var(--leading-base);
+}
+
+.project-review-roles__pool [data-ready] {
+  color: var(--warning);
+  background: var(--warning-soft);
+  border-color: transparent;
+}
+
+.project-review-roles__pool [data-ready="true"] {
+  color: var(--success);
+  background: var(--success-soft);
+}
+
+.project-review-roles__names {
+  margin-top: var(--space-1);
+  overflow-wrap: anywhere;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.project-review-roles__names summary { cursor: pointer; }
+
+.project-review-roles__notice,
+.project-review-roles__ready {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  overflow-wrap: anywhere;
+}
+
+.project-review-roles__notice { background: var(--warning-soft); color: var(--warning); }
+.project-review-roles__ready {
+  align-items: center;
+  justify-self: start;
+  width: fit-content;
+  padding: var(--space-1) var(--space-2);
+  background: var(--success-soft);
+  color: var(--success);
+  font-size: var(--text-sm);
+}
+.project-review-roles__notice svg,
+.project-review-roles__ready svg { flex: none; }
+
+@container (min-width: 42rem) {
+  .project-review-roles-panel .settings-form-page__section:has(> .project-review-roles__pools),
+  .project-review-roles-panel .settings-form-page__section:has(> .project-review-roles__tools) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .project-review-roles-panel .settings-form-page__section > header { grid-column: 1; }
+  .project-review-roles__pools,
+  .project-review-roles__notice,
+  .project-review-roles__table-scroll { grid-column: 1 / -1; }
+  .settings-form-page__section:has(> .project-review-roles__pools) > .project-review-roles__ready,
+  .project-review-roles__tools { grid-column: 2; grid-row: 1; }
+  .settings-form-page__section:has(> .project-review-roles__tools) > .project-review-roles__ready { grid-column: 1 / -1; }
+}
+
+.project-review-roles__tools .search-field { flex: 1 1 16rem; max-width: 24rem; }
+.project-review-roles__tools > span,
+.project-review-roles__table small,
+.project-review-roles__single small {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.project-review-roles__tools strong { color: var(--text); }
+
+.project-review-roles__table-scroll {
+  overflow: auto;
+  min-width: 0;
+  max-height: min(52vh, 36rem);
+  border: var(--stroke-hairline) solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.project-review-roles__table {
+  width: 100%;
+  min-width: 36rem;
+  border-spacing: 0;
+  text-align: left;
+  font-size: var(--text-base);
+  line-height: var(--leading-base);
+}
+
+.project-review-roles__table :is(th, td) {
+  padding: var(--space-2) var(--space-3);
+  vertical-align: middle;
+  border-bottom: var(--stroke-hairline) solid var(--border);
+}
+
+.project-review-roles__table th {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-content-sticky);
+  background: var(--surface-sunken);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+.project-review-roles__table td { overflow-wrap: anywhere; }
+.project-review-roles__table tbody tr:last-child td { border-bottom: 0; }
 .project-review-roles__table tr[data-modified="true"] { background: var(--accent-soft); }
-.project-review-roles__single fieldset { display: grid; gap: var(--space-3); border: 0; padding: 0; margin: 0; }
-.project-review-roles__single label { display: flex; align-items: center; gap: var(--space-2); }
+.project-review-roles__table small,
+.project-review-roles__single small { display: block; }
+.project-review-roles__identity { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.project-review-roles__duty,
+.project-review-roles__empty { text-align: center; }
+.project-review-roles__duty label { display: inline-grid; place-items: center; width: var(--space-8); height: var(--space-8); }
+.project-review-roles-panel input[type="checkbox"] { width: var(--space-4); height: var(--space-4); margin: 0; accent-color: var(--accent); }
+
+.project-review-roles__single fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.project-review-roles__single legend { margin-bottom: var(--space-2); font-weight: 600; }
+.project-review-roles__single label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  border-bottom: var(--stroke-hairline) solid var(--border);
+}
+
+.project-review-roles__single label:last-child { border: 0; }
+.project-review-roles__confirmation ul { display: grid; gap: var(--space-3); padding: 0; list-style: none; }
+.project-review-roles__confirmation li { padding: var(--space-3); border: var(--stroke-hairline) solid var(--border); border-radius: var(--radius-md); }
+.project-review-roles__confirmation dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-1) var(--space-3);
+  margin: var(--space-2) 0 0;
+}
+.project-review-roles__confirmation dt { color: var(--text-muted); }
+.project-review-roles__confirmation dd { margin: 0; overflow-wrap: anywhere; }

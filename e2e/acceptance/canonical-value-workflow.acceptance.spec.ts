@@ -249,9 +249,9 @@ test.describe("canonical value workflow on real sources", () => {
     };
     const submit = async (expectedValueId = initialValueId) => {
       const panel = page.getByRole("region", { name: "参数修改提交" });
-      await expect(panel.getByLabel("硬件 MDE", { exact: true })).toHaveCount(0);
-      await expect(panel.getByLabel("软件开发", { exact: true })).toHaveCount(0);
-      await selectControlOption(panel.getByLabel("软件 MDE", { exact: true }), acceptanceCast.sunMei.userId);
+      await expect(panel.getByLabel("硬件审核人", { exact: true })).toHaveCount(0);
+      await expect(panel.getByLabel("软件合入人", { exact: true })).toHaveCount(0);
+      await selectControlOption(panel.getByLabel("软件审核人", { exact: true }), acceptanceCast.sunMei.userId);
       const submitted = page.waitForResponse(r => r.request().method() === "POST" && /parameter-value-drafts\/[^/]+\/submit$/.test(r.url()));
       await panel.getByRole("button", { name: /提交/ }).click();
       const response = await submitted;
@@ -720,7 +720,7 @@ test.describe("canonical JSON deletion on a real source", () => {
     await page.reload();
     const submission = page.getByRole("region", { name: "参数修改提交" });
     await expect(submission).toContainText("删除属性");
-    await selectControlOption(submission.getByLabel("软件 MDE", { exact: true }), acceptanceCast.sunMei.userId);
+    await selectControlOption(submission.getByLabel("软件审核人", { exact: true }), acceptanceCast.sunMei.userId);
     const submitted = page.waitForResponse(r => r.request().method() === "POST" && /parameter-value-drafts\/[^/]+\/submit$/.test(r.url()));
     await submission.getByRole("button", { name: /提交/ }).click();
     const submissionResponse = await submitted;

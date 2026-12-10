@@ -1506,7 +1506,7 @@ describe("ApiProjectTopologyWorkspace", () => {
     );
 
     const tray = await screen.findByRole("region", { name: "参数修改提交" });
-    const softwareReviewer = await within(tray).findByRole("combobox", { name: "软件 MDE" });
+    const softwareReviewer = await within(tray).findByRole("combobox", { name: "软件审核人" });
     fireEvent.change(softwareReviewer, {
       target: { value: "u-sw" }
     });
@@ -2118,9 +2118,9 @@ describe("ApiProjectTopologyWorkspace", () => {
     const submission = await screen.findByRole("region", { name: "参数修改提交" });
     expect(within(submission).getByRole("heading", { name: "本轮已修改" })).toBeVisible();
     await waitFor(() => expect(listWorkflowAssignees).toHaveBeenCalledWith("aurora"));
-    expect(await within(submission).findByLabelText("硬件 MDE")).toHaveAttribute("data-value", "u-hw");
-    expect(within(submission).getByLabelText("软件 MDE")).toHaveAttribute("data-value", "u-sw");
-    expect(within(submission).getByLabelText("软件开发")).toHaveAttribute("data-value", "u-user");
+    expect(await within(submission).findByLabelText("硬件审核人")).toHaveAttribute("data-value", "u-hw");
+    expect(within(submission).getByLabelText("软件审核人")).toHaveAttribute("data-value", "u-sw");
+    expect(within(submission).getByLabelText("软件合入人")).toHaveAttribute("data-value", "u-user");
     const submitButton = within(submission).getByRole("button", { name: /^提交审核/ });
     await waitFor(() => expect(submitButton).toBeEnabled());
     fireEvent.click(submitButton);
@@ -2278,7 +2278,7 @@ describe("ApiProjectTopologyWorkspace", () => {
     fireEvent.click(submit);
     expect(submitBindingChanges).toHaveBeenCalledTimes(1);
     expect(within(tray).getByRole("button", { name: "移出本轮修改" })).toBeDisabled();
-    expect(within(tray).getByLabelText("硬件 MDE")).toBeDisabled();
+    expect(within(tray).getByLabelText("硬件审核人")).toBeDisabled();
 
     workspace = screen.getByRole("region", { name: "DTS 参数工作台" });
     fireEvent.click(within(workspace).getByRole("treeitem", { name: /未分类 · sc8562/ }));

@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, RefreshCw } from "lucide-react";
+import { ArrowLeft, CircleAlert, CircleCheck, RefreshCw } from "lucide-react";
 import type { PrototypeState } from "@/domain/prototype/types";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { SectionError, SectionSkeleton } from "@/components/common/SectionState";
+import { SearchField } from "@/components/common/SearchField";
 import { SettingsFormPage, SettingsFormSection, useDirtyState } from "@/components/layout/SettingsFormPage";
 import { requestSettingsLeave } from "@/application/settingsFormNavigation";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import {
   createUserGovernanceClient,
@@ -28,6 +28,11 @@ export type ProjectReviewRolesPanelProps = {
 };
 
 const ALL_WORKFLOW_ROLES: ProjectWorkflowRoleId[] = ["hardware-committer", "software-committer", "software-user"];
+const DUTY_HELP: Record<ProjectWorkflowRoleId, string> = {
+  "hardware-committer": "审核需要硬件检视的变更。",
+  "software-committer": "审核参数变更，并可执行软件合入。",
+  "software-user": "执行已通过审核的变更合入。"
+};
 const defaultUserGovernanceClient = createUserGovernanceClient();
 
 type RoleChange = { user: UserAccount; currentRoles: ProjectWorkflowRoleId[]; nextRoles: ProjectWorkflowRoleId[] };
@@ -74,13 +79,15 @@ export function ProjectReviewRolesPanel({ projectId, projectName = projectId, us
   }]);
   const filteredUsers = users.filter((user) => (!userId || user.id === userId) && [user.name, user.username, user.email, user.title]
     .some((value) => value?.toLowerCase().includes(searchQuery.trim().toLowerCase())));
+  const changedIds = new Set(changes.map((change) => change.user.id));
   const activeBindings = bindingsDto?.bindings.filter((binding) => binding.isActive) ?? [];
+  const softwareReviewers = activeBindings.filter((binding) => binding.roles.includes("software-committer"));
   const pools = [
-    { title: "硬件审核池", help: "负责第 1 阶段硬件检视", members: activeBindings.filter((binding) => binding.roles.includes("hardware-committer")) },
-    { title: "软件审核池", help: "负责第 2 阶段软件检视", members: activeBindings.filter((binding) => binding.roles.includes("software-committer")) },
-    { title: "软件合入池", help: "负责第 3 阶段合入", members: activeBindings.filter((binding) => binding.roles.includes("software-user") || binding.roles.includes("software-committer")) }
+    { title: "硬件审核池", members: activeBindings.filter((binding) => binding.roles.includes("hardware-committer")) },
+    { title: "软件审核池", members: softwareReviewers },
+    { title: "软件合入池", members: activeBindings.filter((binding) => binding.roles.includes("software-user") || binding.roles.includes("software-committer")) }
   ];
-  const missingRoles = ALL_WORKFLOW_ROLES.filter((_role, index) => pools[index].members.length === 0);
+  const missingPools = pools.filter((pool) => !pool.members.length);
 
   const toggleUserRole = (userId: string, roleId: ProjectWorkflowRoleId) => {
     const current = draftRoles[userId] ?? currentRolesMap.get(userId) ?? [];
@@ -138,55 +145,75 @@ export function ProjectReviewRolesPanel({ projectId, projectName = projectId, us
       onSave={() => setConfirmDialog(changes)} onDiscard={() => {
         setDraftRoles(Object.fromEntries(currentRolesMap)); setError(null); setFailedUserId(null); setSaveSuccessMessage(null);
       }}>
-      {!userId ? <SettingsFormSection title={`${projectName} 项目审核角色配置`} help="配置参数检视流程中的硬件审核、软件审核与合入职责。">
-        {missingRoles.length ? <div className="project-review-roles__warning" role="alert"><strong>审核职责未就绪</strong>
-          <p>当前项目缺失以下审核角色：<strong>{missingRoles.map((role) => ROLE_LABELS[role]).join("、")}</strong>。在补齐全部三类角色前，普通参数变更提交将被门禁拦截。</p>
-        </div> : <p className="project-review-roles__success" role="status">审核职责已就绪</p>}
-        <div className="project-review-roles__pools" role="group" aria-label="审核职责候选池">{pools.map((pool) => <article className="project-review-roles__pool" key={pool.title}>
-          <strong>{pool.title}</strong><Badge variant={pool.members.length ? "secondary" : "outline"}>{pool.members.length ? `${pool.members.length} 人就绪` : "缺失"}</Badge>
-          <p>{pool.help}</p><p>{pool.members.length ? pool.members.map((member) => member.name).join("、") : "暂无配置可用成员"}</p>
-        </article>)}</div>
-        {saveSuccessMessage ? <p className="project-review-roles__success" role="status">{saveSuccessMessage}</p> : null}
+      {!userId ? <SettingsFormSection title={`${projectName} 项目审核角色配置`} help="候选池显示已保存职责且账号已启用的成员。">
+        {!missingPools.length && <div className="project-review-roles__ready" role="status"><CircleCheck size={16} aria-hidden="true" />审核职责已就绪</div>}
+        <div className="project-review-roles__pools" role="group" aria-label="审核职责候选池">
+          {pools.map((pool) => <article className="project-review-roles__pool" key={pool.title} aria-label={pool.title}>
+            <div className="project-review-roles__pool-title">
+              <h3>{pool.title}</h3>
+              <Badge variant="outline" data-ready={pool.members.length > 0}>
+                {pool.members.length ? `${pool.members.length} 人就绪` : "待配置"}
+              </Badge>
+            </div>
+            {pool.members.length > 3 ? <details className="project-review-roles__names">
+              <summary>{pool.members.slice(0, 2).map((member) => member.name).join("、")} 等 {pool.members.length} 人</summary>
+              <p>{pool.members.map((member) => member.name).join("、")}</p>
+            </details> : <div className="project-review-roles__names">{pool.members.map((member) => member.name).join("、") || "暂无可用成员"}</div>}
+          </article>)}
+        </div>
+        {missingPools.length ? <div className="project-review-roles__notice" role="alert">
+          <CircleAlert size={18} aria-hidden="true" />
+          <div><strong>审核职责未就绪</strong><p>{softwareReviewers.length > 0
+            ? `${missingPools.map((pool) => pool.title).join("、")}暂无可用成员。当前参数值草稿已有软件审核人。`
+            : "参数值草稿需要至少一名软件审核人。请为下方一名已启用成员勾选「软件审核与合入」并保存。"}
+          </p></div>
+        </div> : null}
       </SettingsFormSection> : null}
-      <SettingsFormSection title={userId ? `${projectName} · 审核职责` : "组织成员职责授权"} help="勾选项目职责后保存；已停用成员只能移除现有角色。">
-        {userId && saveSuccessMessage ? <p className="project-review-roles__success" role="status">{saveSuccessMessage}</p> : null}
-        {!userId ? <Input type="search" aria-label="搜索成员" placeholder="搜索姓名、用户名、邮箱或职务" value={searchQuery} disabled={busy} onChange={(event) => setSearchQuery(event.target.value)} /> : null}
+      <SettingsFormSection title={userId ? `${projectName} · 审核职责` : "组织成员职责授权"} help="项目编辑角色另在「项目参与」中配置。">
+        {saveSuccessMessage ? <div className="project-review-roles__ready" role="status"><CircleCheck size={16} aria-hidden="true" />{saveSuccessMessage}</div> : null}
+        {!userId ? <div className="project-review-roles__tools">
+          <SearchField ariaLabel="搜索成员" placeholder="搜索姓名、用户名、邮箱或职务" value={searchQuery} disabled={busy} onValueChange={setSearchQuery} />
+          <span>{searchQuery.trim() ? `匹配 ${filteredUsers.length} 人 / 共 ${users.length} 人` : `共 ${users.length} 位成员`}
+            {changes.length > 0 && <strong> · {changes.length} 人待保存</strong>}
+          </span>
+        </div> : null}
         {userId ? <div className="project-review-roles__single">{filteredUsers.length ? filteredUsers.map(user => {
           const current = currentRolesMap.get(user.id) ?? [], draft = draftRoles[user.id] ?? current;
           return <fieldset key={user.id} disabled={busy}><legend>{user.name}</legend>
             {!user.isActive ? <p>成员已停用，仅可移除现有职责。</p> : null}
             {ALL_WORKFLOW_ROLES.map(role => <label key={role}><input type="checkbox" checked={draft.includes(role)}
               disabled={!user.isActive && !current.includes(role) && !draft.includes(role)}
-              onChange={() => toggleUserRole(user.id, role)} aria-label={`为 ${user.name} 配置 ${ROLE_LABELS[role]}`} />{ROLE_LABELS[role]}</label>)}
+              onChange={() => toggleUserRole(user.id, role)} aria-label={`为 ${user.name} 配置 ${ROLE_LABELS[role]}`} /><span><strong>{ROLE_LABELS[role]}</strong><small>{DUTY_HELP[role]}</small></span></label>)}
           </fieldset>;
         }) : <p>该成员已不在当前组织。</p>}</div> : <div className="project-review-roles__table-scroll">
           <table className="project-review-roles__table" aria-label="组织成员职责授权">
-            <thead><tr><th scope="col">成员</th><th scope="col">职务</th><th scope="col">状态</th>{ALL_WORKFLOW_ROLES.map((role) => <th scope="col" key={role}>{ROLE_LABELS[role]}</th>)}</tr></thead>
+            <thead><tr><th scope="col">成员</th><th scope="col">职务</th><th scope="col">账号状态</th>{ALL_WORKFLOW_ROLES.map((role) => <th scope="col" key={role} className="project-review-roles__duty">{ROLE_LABELS[role]}</th>)}</tr></thead>
             <tbody>{filteredUsers.length ? filteredUsers.map((user) => {
               const current = currentRolesMap.get(user.id) ?? [];
               const draft = draftRoles[user.id] ?? current;
-              return <tr key={user.id} data-modified={changes.some((change) => change.user.id === user.id)}>
-                <td><strong>{user.name}</strong><small>{user.username ?? user.email ?? user.id}</small>
+              return <tr key={user.id} data-modified={changedIds.has(user.id)}>
+                <td><div className="project-review-roles__identity"><strong>{user.name}</strong>
+                  {changedIds.has(user.id) && <Badge variant="secondary">待保存</Badge>}</div><small>{user.username ?? user.email ?? user.id}</small>
                   {failedUserId === user.id && error ? <p id={`review-role-error-${user.id}`} className="settings-form-page__error">{error}</p> : null}
-                </td><td>{user.title}</td><td><Badge variant="outline">{user.isActive ? "正常" : "已停用"}</Badge></td>
-                {ALL_WORKFLOW_ROLES.map((role) => <td key={role}><input type="checkbox" checked={draft.includes(role)}
+                </td><td>{user.title || "—"}</td><td><Badge variant={user.isActive ? "secondary" : "outline"}>{user.isActive ? "已启用" : "已停用"}</Badge></td>
+                {ALL_WORKFLOW_ROLES.map((role) => <td key={role} className="project-review-roles__duty"><label><input type="checkbox" checked={draft.includes(role)}
                   disabled={busy || (!user.isActive && !current.includes(role) && !draft.includes(role))}
                   onChange={() => toggleUserRole(user.id, role)} aria-label={`为 ${user.name} 配置 ${ROLE_LABELS[role]}`}
                   aria-invalid={failedUserId === user.id && error ? true : undefined}
                   aria-describedby={failedUserId === user.id && error ? `review-role-error-${user.id}` : undefined}
-                  title={!user.isActive ? "已停用成员不可新增角色，仅可移除现有角色" : `${user.name} - ${ROLE_LABELS[role]}`} /></td>)}
+                  title={!user.isActive ? "已停用成员仅可移除现有职责" : DUTY_HELP[role]} /></label></td>)}
               </tr>;
-            }) : <tr><td colSpan={6}>暂无匹配成员</td></tr>}</tbody>
+            }) : <tr><td className="project-review-roles__empty" colSpan={6}>{searchQuery.trim() ? "暂无匹配成员" : "当前组织暂无成员"}</td></tr>}</tbody>
           </table>
         </div>}
       </SettingsFormSection>
     </SettingsFormPage>
     {confirmDialog ? <ConfirmDialog open title="确认更新项目审核角色" tone="primary" confirmLabel="确认保存" cancelLabel="取消"
       pending={busy} onCancel={() => setConfirmDialog(null)} onConfirm={() => void handleConfirmSave()}
-      description={<div><p>确认更新项目 <strong>{projectName}</strong> 的以下成员审核角色？</p>
-        {confirmDialog.map((change) => <div key={change.user.id}><strong>{change.user.name}</strong>
-          <p>变更前：{change.currentRoles.length ? change.currentRoles.map((role) => ROLE_LABELS[role]).join("、") : "（无）"}</p>
-          <p>变更后：{change.nextRoles.length ? change.nextRoles.map((role) => ROLE_LABELS[role]).join("、") : "（清空所有项目角色）"}</p>
-        </div>)}<p>本次更新仅影响这些成员在本项目中的审核角色，其组织角色及其他项目绑定保持不变。</p></div>} /> : null}
+      description={<div className="project-review-roles__confirmation"><p>将更新项目 <strong>{projectName}</strong> 中 {confirmDialog.length} 位成员的审核职责。</p>
+        <ul>{confirmDialog.map((change) => <li key={change.user.id}><strong>{change.user.name}</strong>
+          <dl><dt>变更前</dt><dd>{change.currentRoles.map((role) => ROLE_LABELS[role]).join("、") || "未配置"}</dd>
+            <dt>变更后</dt><dd>{change.nextRoles.map((role) => ROLE_LABELS[role]).join("、") || "移除本项目全部审核职责"}</dd></dl>
+        </li>)}</ul></div>} /> : null}
   </div>;
 }

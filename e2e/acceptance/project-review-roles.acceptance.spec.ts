@@ -257,8 +257,8 @@ test.describe("project review role readiness on a canonical Catalog fixture", ()
     await dismissXiaozeHint(page);
     const softwareTray = page.getByRole("region", { name: "参数修改提交" });
     await expect(softwareTray).toBeVisible({ timeout: 30_000 });
-    await expect(softwareTray.getByRole("alert")).toContainText("当前项目缺少以下审核角色");
-    await expect(softwareTray.getByText("请联系管理员配置项目审核角色。")).toBeVisible();
+    await expect(softwareTray.getByRole("alert")).toContainText("当前项目尚无可用的软件审核人，暂时无法提交。");
+    await expect(softwareTray.getByText("请联系管理员在本项目的「审核角色配置」中为已启用成员分配「软件审核与合入」职责。")).toBeVisible();
     await expect(softwareTray.getByRole("button", { name: "配置项目审核角色" })).toHaveCount(0);
     await expect(softwareTray.getByRole("button", { name: /^提交审核/ })).toBeDisabled();
     await expect(softwareTray.getByText(`readiness software-user ${suffix}`)).toBeVisible();
@@ -271,12 +271,16 @@ test.describe("project review role readiness on a canonical Catalog fixture", ()
     await dismissXiaozeHint(page);
     const adminTray = page.getByRole("region", { name: "参数修改提交" });
     await expect(adminTray).toBeVisible({ timeout: 30_000 });
-    await expect(adminTray.getByRole("alert")).toContainText("当前项目缺少以下审核角色");
+    await expect(adminTray.getByRole("alert")).toContainText("当前项目尚无可用的软件审核人，暂时无法提交。");
     await expect(adminTray.getByText(`readiness admin ${suffix}`)).toBeVisible();
     await expect(adminTray.getByRole("button", { name: /^提交审核/ })).toBeDisabled();
     await adminTray.getByRole("button", { name: "配置项目审核角色" }).click();
     await expect(page).toHaveURL(new RegExp(`/parameter-admin/projects/${projectId}/review-roles`));
     await expect(page.getByRole("heading", { name: `${projectName} 项目审核角色配置`, exact: true })).toBeVisible();
+    await page.getByRole("checkbox", { name: `为 ${acceptanceCast.sunMei.name} 配置 软件审核与合入` }).check();
+    await page.getByRole("button", { name: "保存", exact: true }).click();
+    await page.getByRole("button", { name: "确认保存", exact: true }).click();
+    await expect(page.getByRole("article", { name: "软件审核池" })).toContainText(acceptanceCast.sunMei.name);
 
     await page.goto(disposablePageUrl(runtime, `/parameters?project=${encodeURIComponent(projectId)}`));
     await dismissXiaozeHint(page);
@@ -284,6 +288,7 @@ test.describe("project review role readiness on a canonical Catalog fixture", ()
       `readiness admin ${suffix}`,
       { timeout: 30_000 }
     );
+    await expect(adminTray.getByRole("button", { name: /^提交审核/ })).toBeEnabled();
 
     await recordOperationEvidence({
       operationId: "PROJ-REVIEW-READINESS-001",

@@ -17,6 +17,7 @@ function setup(mode: "normal" | "retry" = "normal", holdWrite?: () => Promise<vo
     expect(url.searchParams.get("organizationId")).toBe("target");
     let body: unknown;
     if (url.pathname.endsWith("project-candidates")) body = { items: [{ id: "project", name: "Target project" }] };
+    else if (url.pathname.endsWith("/workflow-role-bindings")) body = { projectId: "project", bindings: [] };
     else if (url.pathname.endsWith("/teams")) body = { items: [{ id: "team", organizationId: "target", name: "Engineering", memberIds: ["Alice", "Bob", "Inactive", "Gone"] }] };
     else if (url.pathname.endsWith("/users")) body = { items: [person("Alice"), person("Bob"), person("Inactive", false)] };
     else if (init?.method === "PUT") {

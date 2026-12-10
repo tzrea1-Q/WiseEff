@@ -129,16 +129,21 @@ describe("organization workspace target ownership", () => {
         { userId: "inactive", name: "Inactive editor", username: null, title: "Engineer", isActive: false, roles: ["software-user"] }
       ] });
       if (url.pathname === "/api/v1/projects/project-empty/members") return response({ projectId: "project-empty", members: [] });
+      if (url.pathname.endsWith("/workflow-role-bindings")) return response({
+        bindings: url.pathname.includes("/project-one/") ? [{ userId: "inactive", userName: "Inactive editor", isActive: false, roles: ["software-committer"] }] : []
+      });
       throw new Error(`Unexpected request ${url.pathname}`);
     }));
     render(<OrganizationWorkspace state={state} dispatch={vi.fn()} onNavigate={vi.fn()} search="?organizationId=target" area="projects" workspaceClient={createOrganizationWorkspaceClient()} />);
     const table = await screen.findByRole("table", { name: "项目参与名单" });
     const editor = within(table).getByRole("row", { name: /Existing editor/ });
     expect(within(editor).getByText("硬件开发、软件MDE")).toBeInTheDocument();
+    expect(await within(editor).findByText("未配置审核职责")).toBeInTheDocument();
     expect(within(editor).getByText("已启用")).toBeInTheDocument();
     expect(within(editor).getByRole("button", { name: "修改 Existing editor 的项目编辑角色" })).toBeEnabled();
     const inactive = within(table).getByRole("row", { name: /Inactive editor/ });
     expect(within(inactive).getByText("软件开发")).toBeInTheDocument();
+    expect(within(inactive).getByText("软件审核与合入")).toBeInTheDocument();
     expect(within(inactive).getByText("已停用")).toBeInTheDocument();
     expect(within(inactive).getByRole("button", { name: "修改 Inactive editor 的项目编辑角色" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "批量授予项目角色" })).toBeInTheDocument();

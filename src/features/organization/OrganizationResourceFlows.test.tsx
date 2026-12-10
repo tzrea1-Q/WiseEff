@@ -18,6 +18,7 @@ const authentication = { provider: "local" as const, selfRegisterEnabled: false,
 const person = { id: "alice", name: "Alice", title: "工程师", roleId: "software-user" as const, roles: [], isActive: true, createdAt: "2026-10-01", lastActive: "never" };
 function projectClient(): ProjectMembershipClient {
   return { listProjectCandidates: vi.fn().mockResolvedValue([{ id: "alpha", name: "Alpha" }, { id: "beta", name: "Beta" }]), getProjectMembers: vi.fn().mockResolvedValue({ projectId: "beta", members: [] }),
+    getProjectWorkflowRoleBindings: vi.fn().mockResolvedValue({ bindings: [] }),
     listUsers: vi.fn().mockResolvedValue([person]), listTeams: vi.fn().mockResolvedValue([]), updateProjectMember: vi.fn().mockResolvedValue({ projectId: "beta", members: [] }) };
 }
 
@@ -27,6 +28,8 @@ it("restores the URL project, preserves the organization and supports browser hi
   await waitFor(() => expect(client.getProjectMembers).toHaveBeenLastCalledWith("beta"));
   expect(client.getProjectMembers).toHaveBeenCalledTimes(1);
   expect(screen.getByRole("combobox", { name: "选择项目" })).toHaveTextContent("Beta");
+  await userEvent.click(screen.getByRole("button", { name: "配置项目审核职责" }));
+  expect(onNavigate).toHaveBeenCalledWith("/parameter-admin/projects/beta/review-roles?from=project-participation&organizationId=target");
   await userEvent.click(screen.getByRole("combobox", { name: "选择项目" }));
   await userEvent.click(screen.getByRole("option", { name: "Alpha" }));
   expect(onNavigate).toHaveBeenCalledWith("/organization/projects?organizationId=target&projectId=alpha&keep=yes");
@@ -56,10 +59,27 @@ it("shows the project, participant label and fixed creation action before a draf
 
 it("shows project participation without write controls in read-only mode", async () => {
   const client = projectClient();
-  render(<OrganizationProjectsPanel client={client} readOnly />);
+  render(<OrganizationProjectsPanel client={client} onNavigate={vi.fn()} readOnly />);
   await screen.findByText("暂无项目参与者");
   expect(screen.queryByRole("button", { name: "添加参与者" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "批量授予项目角色" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "配置项目审核职责" })).not.toBeInTheDocument();
+});
+
+it("keeps editing available and distinguishes an unread review roster from an unassigned duty", async () => {
+  const client = projectClient();
+  vi.mocked(client.getProjectMembers).mockResolvedValue({ projectId: "alpha", members: [{
+    userId: "alice", name: "Alice", username: "alice", title: "工程师", isActive: true, roles: ["software-committer"]
+  }] });
+  vi.mocked(client.getProjectWorkflowRoleBindings).mockRejectedValueOnce(new Error("暂时无法读取审核职责"));
+  render(<OrganizationProjectsPanel client={client} />);
+  const row = await screen.findByRole("row", { name: /Alice/ });
+  expect(within(row).getByText("软件MDE")).toBeVisible();
+  expect(within(row).getByText("暂不可用")).toBeVisible();
+  expect(within(row).getByRole("button", { name: "修改 Alice 的项目编辑角色" })).toBeEnabled();
+  await userEvent.click(within(screen.getByRole("alert")).getByRole("button", { name: "重试" }));
+  expect(await within(row).findByText("未配置审核职责")).toBeVisible();
+  expect(client.getProjectMembers).toHaveBeenCalledTimes(1);
 });
 
 it("allows direct member selection when no teams exist", async () => {
