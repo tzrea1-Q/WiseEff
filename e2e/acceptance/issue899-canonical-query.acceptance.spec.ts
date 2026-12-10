@@ -470,7 +470,6 @@ test.describe("Issue 899 JSON query regression", () => {
     await signInBrowserAsRole(page, "software-user", `${runtime.frontendUrl}/parameters?project=${projectId}`);
     const dismiss = page.getByRole("button", { name: "不再提示" });
     if (await dismiss.isVisible()) await dismiss.click();
-    await page.getByRole("tab", { name: /JSON 参数/ }).click();
     const table = page.getByRole("table", { name: "JSON 参数列表" });
     await expect(table).toContainText("36.5");
     await withPgClient(async client => {
@@ -504,7 +503,6 @@ test.describe("Issue 899 JSON query regression", () => {
     await expect(detail.getByRole("alert")).toHaveCount(0);
     await page.screenshot({ path: info.outputPath("json-query-regression.png"), animations: "disabled" });
     await page.reload();
-    await page.getByRole("tab", { name: /JSON 参数/ }).click();
     await expect(table).toContainText("36.5");
   });
 });

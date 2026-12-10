@@ -2412,15 +2412,14 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
     expect(screen.getByRole("region", { name: "项目参数" })).toBeInTheDocument();
   });
 
-  it("opens the project initialization wizard from the parameter workspace topbar", () => {
+  it("does not offer project creation on the project parameters page", () => {
     window.history.replaceState(null, "", "/parameters");
 
     renderAppForCurrentPath();
 
-    fireEvent.click(screen.getByRole("button", { name: "新建项目" }));
-
-    expect(screen.getByRole("dialog", { name: "新项目参数初始化" })).toBeInTheDocument();
-    expect(screen.getByLabelText("项目信息")).toHaveClass("project-init-form-card");
+    expect(screen.getByRole("region", { name: "项目参数" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "新建项目", exact: true })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "新项目参数初始化" })).not.toBeInTheDocument();
   });
 
   it("does not show project initialization on the parameter review page", () => {

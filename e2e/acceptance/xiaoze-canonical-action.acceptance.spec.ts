@@ -234,11 +234,10 @@ test("canonical JSON Agent search, edited approval, refresh, product review and 
   await page.goto(`${frontendUrl}/favicon.svg`);
   await page.evaluate((token) => localStorage.setItem("wiseeff.localAuthToken", token), editorToken);
   const threadsLoaded = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/agent/xiaoze/threads" && response.status() === 200);
-  await page.goto(`${frontendUrl}/parameters?project=${fixture.projectId}`);
+  await page.goto(`${frontendUrl}/parameters?project=${fixture.projectId}&format=json`);
   await threadsLoaded;
   expect(fixture.sourceFormat).toBe("json");
-  const jsonTab = page.getByRole("tab", { name: /JSON 参数/ });
-  await jsonTab.click();
+  await expect(page.getByRole("tab", { name: /JSON 参数/ })).toHaveCount(0);
   const jsonTable = page.getByRole("table", { name: "JSON 参数列表" });
   const jsonRow = jsonTable.getByRole("row").filter({
     has: page.getByRole("button", { name: "参数详情 iin_max", exact: true })

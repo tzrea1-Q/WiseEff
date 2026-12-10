@@ -666,7 +666,6 @@ test.describe("canonical JSON deletion on a real source", () => {
     await signInBrowserAsRole(page, "software-user", `${runtime.frontendUrl}/parameters?project=${jsonProjectId}`);
     const dismiss = page.getByRole("button", { name: "不再提示" });
     if (await dismiss.isVisible().catch(() => false)) await dismiss.click();
-    await page.getByRole("tab", { name: /JSON 参数/ }).click();
     const panel = page.getByRole("region", { name: "JSON 参数", exact: true });
     await expect(panel).toBeVisible();
     await panel.getByRole("button", { name: "参数详情 iin_max" }).click();

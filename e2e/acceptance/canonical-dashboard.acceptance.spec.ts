@@ -204,8 +204,8 @@ test.describe("canonical dashboard lifecycle on a real API", () => {
     await page.screenshot({ path: info.outputPath("canonical-dashboard-draft.png"), animations: "disabled" });
     await page.getByRole("button", { name: /继续未提交的参数草稿/ }).click();
     await expect(page).toHaveURL(new RegExp(`/parameters\\?project=${projectId}$`));
-    await page.getByRole("tab", { name: /JSON 参数/ }).click();
     await expect(page.getByRole("region", { name: "JSON 参数", exact: true })).toBeVisible();
+    await expect(page.getByRole("tab", { name: /JSON 参数/ })).toHaveCount(0);
     const firstRequest = await submit(request, draftId, "dashboard-submit-first");
     await assertCounts(request, 1, 0, 1);
     await openHome("software-committer");
@@ -270,8 +270,8 @@ test.describe("canonical dashboard lifecycle on a real API", () => {
     await page.goBack();
     await page.getByRole("button", { name: /查看热区所在项目：DHLOCAL/ }).click();
     await expect(page).toHaveURL(new RegExp(`/parameters\\?project=${projectId}$`));
-    await page.getByRole("tab", { name: /JSON 参数/ }).click();
     await expect(page.getByRole("region", { name: "JSON 参数", exact: true })).toBeVisible();
+    await expect(page.getByRole("tab", { name: /JSON 参数/ })).toHaveCount(0);
     await page.goBack();
     await page.getByRole("radio", { name: "热榜", exact: true }).click();
     await page.getByRole("button", { name: "展开热区 #1 DHLOCAL", exact: true }).click();
