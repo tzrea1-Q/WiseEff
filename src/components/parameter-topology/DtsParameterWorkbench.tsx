@@ -54,6 +54,7 @@ type PrimaryDtsSource = {
   fileName: string;
   versionNumber?: number;
   text: string;
+  originalFile?: Blob;
 };
 
 export type DtsParameterWorkbenchProps = {
@@ -372,8 +373,10 @@ export function DtsParameterWorkbench({
   }, [dtsSourceLoadToken, loadPrimaryDtsSource, loadNodeEffects, resultsMode, sourceBindingId, sourceName, sourceLocation, revisionId]);
 
   const enterDtsSourceMode = () => {
+    setSourceBindingId(null);
+    setFocusBindingSource(false);
     setResultsMode("dtsSource");
-    if (dtsSourceStatus !== "ready" || !dtsSource) {
+    if (sourceBindingId || dtsSourceStatus !== "ready" || !dtsSource) {
       loadDtsSource();
     }
   };
@@ -715,7 +718,7 @@ export function DtsParameterWorkbench({
 
   const downloadDtsSource = () => {
     if (!dtsSource) return;
-    const blob = new Blob([dtsSource.text], { type: "text/plain;charset=utf-8" });
+    const blob = dtsSource.originalFile ?? new Blob([dtsSource.text], { type: "text/plain;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;

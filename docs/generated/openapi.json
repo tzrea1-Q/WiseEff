@@ -46846,6 +46846,30 @@
                       "managed"
                     ]
                   },
+                  "primaryDtsSource": {
+                    "type": "object",
+                    "properties": {
+                      "fileId": {
+                        "type": "string"
+                      },
+                      "fileVersionId": {
+                        "type": "string"
+                      },
+                      "sourceName": {
+                        "type": "string"
+                      },
+                      "versionNumber": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "fileId",
+                      "fileVersionId",
+                      "sourceName",
+                      "versionNumber"
+                    ],
+                    "additionalProperties": false
+                  },
                   "nodes": {
                     "type": "array",
                     "items": {

@@ -20,7 +20,7 @@ import type {
   PersistedOccurrenceEffect,
   PersistedValidationDiagnostic,
 } from "./types";
-import type { EffectiveTopologyEffect, TopologyNodeEnablement } from "../../../src/domain/parameter-topology/types";
+import type { EffectiveTopologyEffect, RevisionDtsSource, TopologyNodeEnablement } from "../../../src/domain/parameter-topology/types";
 import type { ManagedTopologyProperty } from "../parameter-bindings/queries/managedTopology";
 
 type RevisionRow = TrustedInvocationDomainAttributionRow & {
@@ -895,6 +895,29 @@ export async function getManagedTopologyRevision(db: Queryable, input: {
     ? await readEnablementSourceBase(db, { ...input, revisionId: revision.id })
     : null;
   return { ...revision, enablementSourceBase };
+}
+
+/** Resolve the project-authored entry against frozen members, including its original name after a platform path collision. */
+export async function getRevisionPrimaryDtsSource(db: Queryable, revisionId: string) {
+  const result = await db.query<RevisionDtsSource>(`
+    select m.file_id as "fileId", v.id as "fileVersionId", v.version_number as "versionNumber",
+           coalesce(case when m.source_name like '.wiseeff/project/%' then
+             (select key from jsonb_each_text(r.project_source_layers->'files') where value = m.source_name)
+           end, m.source_name, f.file_name) as "sourceName"
+    from public.dts_config_revisions r
+    join public.dts_config_revision_members m on m.config_revision_id = r.id
+    join public.project_parameter_files f on f.id = m.file_id
+      and f.project_id = r.project_id and f.organization_id = r.organization_id and f.format = 'dts'
+    join public.project_parameter_file_versions v on v.id = m.file_version_id and v.file_id = f.id
+    where r.id = $1 and m.shared_reference is null
+      and coalesce(m.source_name, f.file_name) ~* '[.]dts(o)?$'
+      and ((r.platform_version_id is not null and m.role = 'overlay'
+            and r.overlay_order ? coalesce(m.source_name, f.file_name))
+        or (r.platform_version_id is null and m.role = 'base'
+            and (r.entry_file is null or r.entry_file = coalesce(m.source_name, f.file_name))))
+    limit 2
+  `, [revisionId]);
+  return result.rows.length === 1 ? result.rows[0] : undefined;
 }
 
 /** Only selected nodes and their ancestors contribute to reachability. */

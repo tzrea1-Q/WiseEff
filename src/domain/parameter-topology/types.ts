@@ -416,6 +416,13 @@ export type EffectiveTopologyNode = {
   enablement?: TopologyNodeEnablement;
 };
 
+export type RevisionDtsSource = {
+  fileId: string;
+  fileVersionId: string;
+  sourceName: string;
+  versionNumber: number;
+};
+
 export type TopologyTree =
   | {
       view: "source";
@@ -430,6 +437,7 @@ export type TopologyTree =
   | {
       view: "effective";
       scope?: "managed" | "full";
+      primaryDtsSource?: RevisionDtsSource;
       revisionId: string;
       configSetId: string;
       projectId: string;

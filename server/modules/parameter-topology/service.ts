@@ -56,6 +56,7 @@ import {
 import {
   getConfigRevisionById,
   getManagedTopologyRevision,
+  getRevisionPrimaryDtsSource,
   getLatestConfigRevision,
   isConfigRevisionSourcePinned,
   insertValidationDiagnostics,
@@ -175,9 +176,10 @@ async function getManagedTopology(db: Database, organizationId: string, input: T
     }
     const nodes = await buildManagedTopology(tx, revision.id, nodeRows, properties, input.logicalNodeId);
     const diagnostics = input.logicalNodeId ? [] : topologyDiagnostics(await listRevisionDiagnostics(tx, revision.id));
+    const primaryDtsSource = input.logicalNodeId ? undefined : await getRevisionPrimaryDtsSource(tx, revision.id);
     return { view: EFFECTIVE_TOPOLOGY_VIEW, scope: "managed" as const, revisionId: revision.id,
       configSetId: input.configSetId, projectId: input.projectId, status: revision.status,
-      incompleteBase: revision.incompleteBase, diagnostics, nodes };
+      incompleteBase: revision.incompleteBase, diagnostics, nodes, ...(primaryDtsSource && { primaryDtsSource }) };
   });
 }
 
