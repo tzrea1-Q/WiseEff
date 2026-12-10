@@ -6,7 +6,12 @@
   max-width: var(--settings-form-max-width);
   min-width: 0;
   margin-inline: auto;
+  container-type: inline-size;
 }
+
+.project-review-roles-panel .settings-form-page,
+.project-review-roles-panel .settings-form-page__section { gap: var(--space-3); }
+.project-review-roles-panel .settings-form-page__section { padding: var(--space-4); }
 
 .project-review-roles-panel .settings-form-page__section h2,
 .project-review-roles__single legend,
@@ -32,7 +37,7 @@
 
 .project-review-roles__pool {
   min-width: 0;
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-2) var(--space-3);
   border: var(--stroke-hairline) solid var(--border);
   border-radius: var(--radius-md);
   background: var(--surface-sunken);
@@ -64,9 +69,7 @@
 }
 
 .project-review-roles__names {
-  margin-top: var(--space-3);
-  padding-top: var(--space-2);
-  border-top: var(--stroke-hairline) solid var(--border);
+  margin-top: var(--space-1);
   overflow-wrap: anywhere;
   font-size: var(--text-sm);
   color: var(--text-secondary);
@@ -85,9 +88,33 @@
 }
 
 .project-review-roles__notice { background: var(--warning-soft); color: var(--warning); }
-.project-review-roles__ready { background: var(--success-soft); color: var(--success); }
+.project-review-roles__ready {
+  align-items: center;
+  justify-self: start;
+  width: fit-content;
+  padding: var(--space-1) var(--space-2);
+  background: var(--success-soft);
+  color: var(--success);
+  font-size: var(--text-sm);
+}
 .project-review-roles__notice svg,
-.project-review-roles__ready svg { flex: none; align-self: baseline; }
+.project-review-roles__ready svg { flex: none; }
+
+@container (min-width: 42rem) {
+  .project-review-roles-panel .settings-form-page__section:has(> .project-review-roles__pools),
+  .project-review-roles-panel .settings-form-page__section:has(> .project-review-roles__tools) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .project-review-roles-panel .settings-form-page__section > header { grid-column: 1; }
+  .project-review-roles__pools,
+  .project-review-roles__notice,
+  .project-review-roles__table-scroll { grid-column: 1 / -1; }
+  .settings-form-page__section:has(> .project-review-roles__pools) > .project-review-roles__ready,
+  .project-review-roles__tools { grid-column: 2; grid-row: 1; }
+  .settings-form-page__section:has(> .project-review-roles__tools) > .project-review-roles__ready { grid-column: 1 / -1; }
+}
 
 .project-review-roles__tools .search-field { flex: 1 1 16rem; max-width: 24rem; }
 .project-review-roles__tools > span,

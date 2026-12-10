@@ -83,9 +83,9 @@ export function ProjectReviewRolesPanel({ projectId, projectName = projectId, us
   const activeBindings = bindingsDto?.bindings.filter((binding) => binding.isActive) ?? [];
   const softwareReviewers = activeBindings.filter((binding) => binding.roles.includes("software-committer"));
   const pools = [
-    { title: "硬件审核池", help: "处理硬件检视", members: activeBindings.filter((binding) => binding.roles.includes("hardware-committer")) },
-    { title: "软件审核池", help: "处理参数变更的软件审核", members: softwareReviewers },
-    { title: "软件合入池", help: "合入通过审核的变更", members: activeBindings.filter((binding) => binding.roles.includes("software-user") || binding.roles.includes("software-committer")) }
+    { title: "硬件审核池", members: activeBindings.filter((binding) => binding.roles.includes("hardware-committer")) },
+    { title: "软件审核池", members: softwareReviewers },
+    { title: "软件合入池", members: activeBindings.filter((binding) => binding.roles.includes("software-user") || binding.roles.includes("software-committer")) }
   ];
   const missingPools = pools.filter((pool) => !pool.members.length);
 
@@ -146,6 +146,7 @@ export function ProjectReviewRolesPanel({ projectId, projectName = projectId, us
         setDraftRoles(Object.fromEntries(currentRolesMap)); setError(null); setFailedUserId(null); setSaveSuccessMessage(null);
       }}>
       {!userId ? <SettingsFormSection title={`${projectName} 项目审核角色配置`} help="候选池显示已保存职责且账号已启用的成员。">
+        {!missingPools.length && <div className="project-review-roles__ready" role="status"><CircleCheck size={16} aria-hidden="true" />审核职责已就绪</div>}
         <div className="project-review-roles__pools" role="group" aria-label="审核职责候选池">
           {pools.map((pool) => <article className="project-review-roles__pool" key={pool.title} aria-label={pool.title}>
             <div className="project-review-roles__pool-title">
@@ -154,7 +155,6 @@ export function ProjectReviewRolesPanel({ projectId, projectName = projectId, us
                 {pool.members.length ? `${pool.members.length} 人就绪` : "待配置"}
               </Badge>
             </div>
-            <p>{pool.help}</p>
             {pool.members.length > 3 ? <details className="project-review-roles__names">
               <summary>{pool.members.slice(0, 2).map((member) => member.name).join("、")} 等 {pool.members.length} 人</summary>
               <p>{pool.members.map((member) => member.name).join("、")}</p>
@@ -167,9 +167,9 @@ export function ProjectReviewRolesPanel({ projectId, projectName = projectId, us
             ? `${missingPools.map((pool) => pool.title).join("、")}暂无可用成员。当前参数值草稿已有软件审核人。`
             : "参数值草稿需要至少一名软件审核人。请为下方一名已启用成员勾选「软件审核与合入」并保存。"}
           </p></div>
-        </div> : <div className="project-review-roles__ready" role="status"><CircleCheck size={16} aria-hidden="true" />审核职责已就绪</div>}
+        </div> : null}
       </SettingsFormSection> : null}
-      <SettingsFormSection title={userId ? `${projectName} · 审核职责` : "组织成员职责授权"} help="在此授予本项目的审核与合入职责。项目编辑角色在「项目参与」中配置。">
+      <SettingsFormSection title={userId ? `${projectName} · 审核职责` : "组织成员职责授权"} help="项目编辑角色另在「项目参与」中配置。">
         {saveSuccessMessage ? <div className="project-review-roles__ready" role="status"><CircleCheck size={16} aria-hidden="true" />{saveSuccessMessage}</div> : null}
         {!userId ? <div className="project-review-roles__tools">
           <SearchField ariaLabel="搜索成员" placeholder="搜索姓名、用户名、邮箱或职务" value={searchQuery} disabled={busy} onValueChange={setSearchQuery} />
