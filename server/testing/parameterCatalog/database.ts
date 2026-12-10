@@ -303,7 +303,9 @@ export const S2_SCH_0392_FINGERPRINT = "256e722d2623673346cd1ccb931a37eaa4e7cd60
 export const S2_SCH_0393_FINGERPRINT = "fe6173001718f463f606620afcfc07d8239dc8aa241eecd9db239af69dd3ef95";
 /** 0394 starts each managed DTS source proof at its immutable value pin. */
 export const S2_SCH_0394_FINGERPRINT = "5d568517fa81aba442e048d394ebc4b670e25de6abf4da2e37b5162b93de86fc";
-export const S2_SCH_LIVE_FINGERPRINT = S2_SCH_0394_FINGERPRINT;
+/** 0395 recognizes reviewed parameter transfers into a private DTS overlay. */
+export const S2_SCH_0395_FINGERPRINT = "cd0a3266aac64b386f513c29dd0c533cabf7e995fb4b514ddb2cdf8200744703";
+export const S2_SCH_LIVE_FINGERPRINT = S2_SCH_0395_FINGERPRINT;
 
 const CATALOG_DATABASE_PREFIX = "wiseeff_pcat_";
 const FAKE_ENGINE_PATTERN = /pglite|postgres-js|pg-mem|sqlite|:memory:|memory:\/\//i;

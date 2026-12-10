@@ -49,6 +49,8 @@ The former "Comparison analysis" page (`/parameter-comparison`) is unavailable. 
 
 ## Prepare and keep a draft
 
+In **Project parameters**, edit the value and choose **Save draft**. If a DTS parameter inherits its value from a shared DTSI, the draft adds an override for that node to the project's DTS overlay. Review shows the overlay diff. After approval, **Configuration source** shows the shared declaration followed by the project override. Later edits update the existing project declaration. The shared package remains pinned at its published version. This workflow requires a writable project overlay in the configuration's overlay order.
+
 In the current API workbench on "Parameter changes" (`/parameters`), open "Edit", enter the target value and a reason, then choose "Validate and add to this round". After validation succeeds, the draft is saved on the server and appears in the "Modified this round" tray. Saving a draft does not change the current value or source file. Resolve any validation diagnostics; the editor text counts as saved only after validation succeeds.
 
 Closing the editor keeps its unvalidated text while the workbench remains mounted. Choose "Continue editing" to reopen it. This text has not been saved on the server and may be lost if you reload the page or leave the workbench. Successfully created server drafts can be loaded again. Removing a saved draft from the tray deletes it, rather than just hiding the row.

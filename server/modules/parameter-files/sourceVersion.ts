@@ -30,7 +30,7 @@ const capacityColumns = `(count(*) over manifest)::float8 as "fileCount",
 const MAX_PROOF_ROWS = 100_000;
 const MAX_MANIFEST_METADATA_BYTES = 8 * 1024 * 1024;
 const REVISION_MEMBER_ROLES = new Set(["base", "overlay", "charging", "thermal", "misc", "include"]);
-const DTS_OVERLAY_ROLES = new Set(["overlay", "charging", "thermal", "misc"]);
+export const DTS_OVERLAY_ROLES: ReadonlySet<string> = new Set(["overlay", "charging", "thermal", "misc"]);
 
 function conflict(message: string): never { throw new ApiError("CONFLICT", message, { reason: "source-proof-invalid" }); }
 function limit(message = "Exact source proof exceeds its bounded capacity."): never {

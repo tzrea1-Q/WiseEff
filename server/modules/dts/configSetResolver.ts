@@ -32,6 +32,8 @@ export type DtsConfigSetInput = {
   /** Platform library locations in increasing override priority. Absent on legacy configurations. */
   platformPackageMounts?: PlatformIncludeMounts;
   onInclude?: (edge: DtsIncludeResolution) => void;
+  /** Expanded overlay roots, including native includes and active preprocessor branches. */
+  onExplicitOverlay?: (fileName: string, roots: readonly DtsNodeCst[]) => void;
   /** Preview may recover syntax for diagnostics only. An invalid source set has no effective tree. */
   collectSourceDiagnostics?: boolean;
   defines?: Readonly<Record<string, string>>;
@@ -662,6 +664,7 @@ function ingestDocument(
   };
   const explicitFragments = fileName !== input.entryFile && topLevel.some(root => root.isOverlayRoot &&
     root.children.some(fragment => fragment.kind === "node" && fragment.children.some(isOverlayPayload)));
+  if (explicitFragments) input.onExplicitOverlay?.(fileName, topLevel);
   for (const node of topLevel) {
     if ((ctx.productOverlay || explicitFragments) && node.isOverlayRoot) walkOverlayFragments(ctx, node);
     else walkNode(ctx, node, "");

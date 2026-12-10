@@ -35,7 +35,7 @@ import { DefinitionRevisionId, ParameterDefinitionId, ProjectValueId, type Contr
 import { assertTrustedSensitiveNodeWriteAllowed } from "../parameter-kernel/sensitiveNode";
 import { ingestConfigRevisionInTransaction, prepareReviewedSourceContinuity, type ReviewedSourceContinuity } from "../parameter-topology/ingestService";
 import { produceDtsReviewEvidenceInTransaction } from "../parameter-catalog-api/productionEvidence";
-import { normalizeManifestLogicalPath } from "../parameter-topology/configRevisionManifest";
+import { normalizeIncludeSearchPaths, normalizeManifestLogicalPath } from "../parameter-topology/configRevisionManifest";
 import { checkDtsPropertyValue, registeredDtsProperties } from "./catalogDtsProperties";
 import { loadOrganizationCatalogSnapshot, lockOrganizationModuleRecognition } from "../parameter-modules/recognitionSettings";
 import { CONTINUITY_BASELINE_STATUSES, insertConfigRevision, insertConfigRevisionMembers, nextConfigRevisionNumber } from "../parameter-topology/repository";
@@ -562,7 +562,14 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
   }
   const previousEntry = platform ? "config.dts" : input.setAsRoot ? target.sourceName : revision.entry_file ?? afterMembers.find((row) => row.format === "dts" && row.role === "base")?.sourceName ?? null;
   const declaredBuildInputs = platform?.buildInputs ?? revision.declared_build_inputs;
-  const {includeSearchPaths,defines} = composeDtsBuildInputs(declaredBuildInputs,completeResources);
+  const effectiveInputs = composeDtsBuildInputs(declaredBuildInputs, completeResources);
+  const includeSearchPaths = afterMembers.some(member => member.format === "dts")
+    ? normalizeIncludeSearchPaths(effectiveInputs.includeSearchPaths)
+    : effectiveInputs.includeSearchPaths;
+  if (!Array.isArray(includeSearchPaths)) {
+    throw new ApiError("VALIDATION_FAILED", includeSearchPaths.message, { reason: includeSearchPaths.code });
+  }
+  const { defines } = effectiveInputs;
   const overlayNames = afterMembers
     .filter(row => row.format === "dts" && (previous ? row.role === "overlay" : OVERLAY_ROLES.has(row.role as ConfigSetRole)))
     .map(row => row.sourceName);

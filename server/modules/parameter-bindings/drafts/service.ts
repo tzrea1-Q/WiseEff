@@ -103,6 +103,7 @@ export type CreateCanonicalValueDraftInput = {
 
 export type CanonicalValueDraftOptions = {
   objectStore?: ObjectStore;
+  projectParameterEdit?: boolean;
   invocation?: TrustedInvocationContext;
   requestId?: string;
   refusalSink?: TrustedRefusalAuditSink;
@@ -260,6 +261,7 @@ export async function createCanonicalValueDraft(
       projectId: input.projectId,
       bindingId: input.bindingId,
       expectedValueId: pins.currentValueId,
+      projectParameterEdit: options.projectParameterEdit,
       target: sourceTarget,
       action,
       invocation: options.invocation!,

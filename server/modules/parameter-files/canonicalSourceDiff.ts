@@ -8,6 +8,7 @@ import { canViewParameters } from "../parameter-kernel/policy";
 import { getCanonicalValueChangeRequest } from "../parameter-bindings/drafts/changeRepository";
 import { serializeContract, type ContractJsonValue } from "../parameter-catalog-contract";
 import { loadCanonicalSourceSnapshot, loadPinnedDtsProperty, readPinnedDtsSourceBatchChanges } from "./canonicalSource";
+import { canonicalDraftMembers, frozenProjectParameterOverlay } from "./canonicalProjectOverlay";
 import { MAX_PARAMETER_SOURCE_BYTES, proveJsonSourceMemberAbsent, readJsonSourceText } from "./jsonSource";
 
 const digest = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
@@ -27,15 +28,16 @@ export async function readCanonicalSourceDiff(
     organizationId: parameterOrganizationId(auth),projectId: input.projectId,bindingId: request.binding_id,projectValueId: request.base_current_value_id,
   });
   const manifest = base.manifest;
-  const members = manifest.members.map((member) => ({ ...member,configSetId: manifest.configSetId,isCandidateFile: member.fileId === manifest.fileId }))
-    .sort((left,right) => left.fileId < right.fileId ? -1 : left.fileId > right.fileId ? 1 : 0);
+  const overlay = frozenProjectParameterOverlay(manifest, request.candidate_member_manifest);
+  const writeTarget = overlay ?? manifest;
+  const members = canonicalDraftMembers(manifest, overlay);
   const candidate = (await db.query<{
     file_id: string; base_version_id: string; format: string; storage_key: string; checksum: string; size_bytes: number;
     base_digest: string; proposed_digest: string; diff_digest: string; frozen_member_manifest: unknown; frozen_binding_manifest: unknown;
   }>(`select *,size_bytes::float8 as size_bytes from project_parameter_file_candidates
     where id=$1 and organization_id=$2 and project_id=$3`, [request.candidate_id,parameterOrganizationId(auth),input.projectId])).rows[0];
   if (!candidate || request.source_pin_id !== manifest.sourcePinId || request.config_revision_id !== manifest.configRevisionId
-    || candidate.file_id !== manifest.fileId || candidate.base_version_id !== manifest.fileVersionId || candidate.format !== manifest.format
+    || candidate.file_id !== writeTarget.fileId || candidate.base_version_id !== writeTarget.fileVersionId || candidate.format !== manifest.format
     || candidate.base_digest !== request.candidate_base_digest || candidate.proposed_digest !== request.candidate_proposed_digest
     || candidate.diff_digest !== request.candidate_diff_digest || !same(request.candidate_member_manifest,members)
     || !same(candidate.frozen_member_manifest,members) || !same(candidate.frozen_binding_manifest,request.candidate_binding_manifest)) {
@@ -52,7 +54,7 @@ export async function readCanonicalSourceDiff(
   } catch {
     throw new ApiError("CONFLICT", "Submitted source object is missing or unreadable.");
   }
-  const source = base.files[manifest.members.findIndex((member) => member.fileId === manifest.fileId)]!;
+  const source = base.files[manifest.members.findIndex((member) => member.fileId === writeTarget.fileId && member.fileVersionId === writeTarget.fileVersionId)]!;
   const before = source.content;
   const bindings = request.candidate_binding_manifest;
   if (bytes.length !== candidate.size_bytes || digest(bytes) !== candidate.checksum.replace(/^sha256:/,"")

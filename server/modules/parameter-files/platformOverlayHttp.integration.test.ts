@@ -14,6 +14,7 @@ import { captureDtsReviewEvidenceStateFixture } from "../../testing/parameterCat
 import { installDriverSourceFixture } from "../../testing/parameterCatalog/driverSource";
 import { createEphemeralTestDatabase } from "../../testing/testDatabase";
 import { loadDtsPlatformMounts } from "../parameter-topology/platformComposition";
+import { parseDtsValue } from "../dts";
 import { createTrustedRefusalAuditSink } from "../audit/trustedRefusalSink";
 import type { DtsPlatformDraft, DtsPlatformDraftRef, DtsPlatformSummary } from "../contracts/dtoSchemas/dtsPlatformVersions";
 import { parameterTopologyResponseSchema } from "../contracts/dtoSchemas/dtsStructure";
@@ -126,6 +127,119 @@ describe("platform baselines and product overlays through the project workbench"
     await db?.close();
     await lane?.drop();
     if (directory) await rm(directory, {recursive:true, force:true});
+  }, 120_000);
+
+  it.each(["native", "cpp"] as const)("saves inherited parameter drafts into the product overlay and reviews subsequent edits against the same binding (%s)", async mode => {
+    const sharedSource = [
+      "/ {",
+      '  wireless_charger: wireless_charger { compatible = "acme,power"; iin_max = <36>; };',
+      '  secondary { compatible = "acme,power"; iin_max = <27>; };',
+      "};",
+    ].join("\n");
+    const shared = await publish(`Inherited charger settings ${mode}`, [{ sourceName: "huawei_charger.dtsi", content: sharedSource }], "");
+    const platform = await call<{ item: Version }>(registry, "POST", { name: `Inherited charger platform ${mode}`, pins: [shared],
+      configSource: '/dts-v1/;\n/include/ "huawei_charger.dtsi"\n/ { model = "Board"; compatible = "test,cmm"; };' });
+    expect(platform.status, platform.bodyText).toBe(201);
+    const boardValue = mode === "cpp" ? "BOARD_ONLY" : "9";
+    const macro = mode === "cpp" ? "#define BOARD_ONLY 9\n" : "";
+    const boardDeclaration = `board-only = <${boardValue}>;`;
+    const overlaySource = `/dts-v1/;\n/plugin/;\n${macro}&wireless_charger { ${boardDeclaration} };\n`;
+    async function initialize(product: string) {
+      await db.query("insert into projects(id,organization_id,name,code,status) values ($1,$2,$1,$1,'initialized')", [product, org]);
+      const set = await createConfigSet(db, home, { projectId: product, name: "Product overlay" });
+      const prefix = `/api/v1/projects/${product}/config-sets/${set.id}`;
+      const draft = await call<{ item: ProjectSourceDraft }>(`${prefix}/project-sources`);
+      const staged = await call<{ item: ProjectSourceDraft }>(`${prefix}/project-sources`, "PUT", { baseDigest: draft.body.item.digest,
+        requiredPrivatePaths: [], members: [{ sourceName: "overlay.dts", content: overlaySource, role: "overlay" }] });
+      expect(staged.status, staged.bodyText).toBe(200);
+      const input = { fileId: staged.body.item.members[0]!.id, role: "overlay", sortOrder: 0,
+        projectSourceDraftDigest: staged.body.item.digest, platformBaselineVersionId: platform.body.item.id };
+      const preview = await call<{ item: Preview }>(`${prefix}/member-addition/preview`, "POST", input);
+      expect(preview.status, preview.bodyText).toBe(200);
+      const applied = await call<{ item: { configRevisionId: string } }>(`${prefix}/member-addition/apply`, "POST",
+        { ...input, proofToken: preview.body.item.proofToken, reason: "Use shared charger defaults", clientMutationId: randomUUID() });
+      expect(applied.status, applied.bodyText).toBe(200);
+      const readSources = async () => {
+        const exported = await call<ExportConfigSetResult>(`${prefix}/export`);
+        expect(exported.status, exported.bodyText).toBe(200);
+        return exported.body;
+      };
+      return { product, setId: set.id, overlayId: input.fileId, revisionId: applied.body.item.configRevisionId, readSources };
+    }
+    const boardA = await initialize(`inherited-board-a-${mode}`);
+    const boardB = await initialize(`inherited-board-b-${mode}`);
+    const editor = `inherited-parameter-editor-${mode}`, reviewer = `inherited-parameter-reviewer-${mode}`;
+    for (const [id, role] of [[editor, "hardware-user"], [reviewer, "software-committer"]]) {
+      await db.query("insert into users(id,organization_id,name,title,is_active) values ($1,$2,$1,'Engineer',true)", [id, org]);
+      await db.query("insert into user_role_bindings(id,user_id,organization_id,project_id,role_id) values ($1,$1,$2,$3,$4)", [id, org, boardA.product, role]);
+      await db.query("insert into project_members(organization_id,project_id,user_id,roles) values ($1,$2,$3,array[$4]::text[])", [org, boardA.product, id, role]);
+    }
+    const first = await boardA.readSources(), other = await boardB.readSources();
+    const prefix = `/api/v2/projects/${boardA.product}`;
+    const readBindings = async (revisionId: string) => {
+      const listed = await call<{ items: { id: string; logicalNodeId: string; rawValue: string; sourceFileId: string; sourceOccurrenceId: string }[] }>(
+        `${prefix}/parameter-bindings?revisionId=${revisionId}`, "GET", undefined, editor);
+      expect(listed.status, listed.bodyText).toBe(200);
+      return listed.body.items;
+    };
+    const bindings = await readBindings(boardA.revisionId);
+    const inherited = bindings.find(row => row.rawValue === "<36>")!, sibling = bindings.find(row => row.rawValue === "<27>")!;
+    const sharedMember = first.manifest.members.find(member => member.sharedReference?.resourceId === shared.resourceId)!;
+    expect(inherited).toMatchObject({ sourceFileId: sharedMember.fileId });
+    expect(sibling).toMatchObject({ sourceFileId: sharedMember.fileId });
+    const overlayOrigin = async () => (await api.query<{ inherited: boolean; sibling: boolean }>(
+      `select parameter_catalog.source_origin_matches($1,$2,$3) as inherited,
+              parameter_catalog.source_origin_matches($1,$4,$3) as sibling`,
+      [inherited.id, inherited.sourceOccurrenceId, boardA.overlayId, sibling.sourceOccurrenceId])).rows[0];
+    let currentRevision = boardA.revisionId, currentOverlay = overlaySource, currentValue = "<36>";
+    const bindingPath = `${prefix}/parameter-bindings/${inherited.id}`;
+    for (const desired of ["<41>", "<48>"]) {
+      const draft = await call<{ item: { draftId: string } }>(`${bindingPath}/drafts`, "POST",
+        { baseRevisionId: currentRevision, reason: "Adjust project charger limit", targetValue: parseDtsValue("iin_max", desired).value }, editor);
+      expect(draft.status, draft.bodyText).toBe(201);
+      const saved = await call(`${prefix}/parameter-value-drafts`, "GET", undefined, editor);
+      expect(saved.body).toMatchObject({ items: [expect.objectContaining({ id: draft.body.item.draftId, bindingId: inherited.id, targetValue: desired })] });
+      const submitted = await call<{ item: { id: string } }>(`${prefix}/parameter-value-drafts/${draft.body.item.draftId}/submit`,
+        "POST", { assignedToUserId: reviewer }, editor);
+      expect(submitted.status, submitted.bodyText).toBe(201);
+      const change = `${prefix}/parameter-value-change-requests/${submitted.body.item.id}`;
+      const diff = await call<{ item: { sourceName: string; before: string; after: string } }>(`${change}/source-diff`, "GET", undefined, reviewer);
+      expect(diff.status, diff.bodyText).toBe(200);
+      expect(diff.body.item).toMatchObject({ sourceName: "overlay.dts", before: currentOverlay, targetIdentity: { beforeText: currentValue } });
+      expect(diff.body.item.after).toContain(boardDeclaration);
+      if (mode === "cpp") expect(diff.body.item.after).toContain(macro);
+      expect(diff.body.item.after.match(/\biin_max\s*=/g)).toHaveLength(1);
+      expect(diff.body.item.after).toContain(desired);
+      expect((await boardA.readSources()).files.find(file => file.name === "project/overlay.dts")?.content).toBe(currentOverlay);
+      expect(await overlayOrigin()).toEqual({ inherited: currentRevision !== boardA.revisionId, sibling: false });
+      const approved = await call(`${change}/review`, "POST", { decision: "approve" }, reviewer);
+      expect(approved.status, approved.bodyText).toBe(200);
+      expect(await overlayOrigin()).toEqual({ inherited: true, sibling: false });
+      const historicalDiff = await call(`${change}/source-diff`, "GET", undefined, reviewer);
+      expect(historicalDiff.status, historicalDiff.bodyText).toBe(200);
+      expect(historicalDiff.body).toEqual(diff.body);
+      currentRevision = (await db.query<{ id: string }>("select id from dts_config_revisions where config_set_id=$1 order by revision_number desc limit 1", [boardA.setId])).rows[0]!.id;
+      currentOverlay = diff.body.item.after;
+      currentValue = desired;
+      const current = await boardA.readSources();
+      expect(current.files.find(file => file.name === "project/overlay.dts")?.content).toBe(currentOverlay);
+      expect(current.manifest.sourcePackage).toMatchObject({ schemaVersion: "wiseeff-config-set/v3", platformVersionId: platform.body.item.id });
+      expect(current.manifest.members.filter(member => member.fileId !== boardA.overlayId)).toEqual(first.manifest.members.filter(member => member.fileId !== boardA.overlayId));
+      expect(current.files.filter(file => file.name !== "project/overlay.dts")).toEqual(first.files.filter(file => file.name !== "project/overlay.dts"));
+      expect(await readBindings(currentRevision)).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: inherited.id, logicalNodeId: inherited.logicalNodeId, rawValue: desired, sourceFileId: boardA.overlayId }),
+        expect.objectContaining({ id: sibling.id, logicalNodeId: sibling.logicalNodeId, rawValue: "<27>", sourceFileId: sharedMember.fileId }),
+      ]));
+      const reload = await call<{ items: ReloadCandidateDto[] }>(`/api/v1/dts-reload/projects/${boardA.product}/candidates`);
+      expect(reload.status, reload.bodyText).toBe(200);
+      expect(reload.body.items.find(row => row.bindingId === inherited.id)).toMatchObject({
+        nodePath: "/wireless_charger", compatible: "acme,power", baselineValue: desired,
+      });
+    }
+    expect(await readBindings(boardA.revisionId)).toEqual(bindings);
+    const untouched = await boardB.readSources();
+    expect(untouched.files).toEqual(other.files);
+    expect(untouched.manifest.members).toEqual(other.manifest.members);
   }, 120_000);
 
   it("saves incomplete board sources then atomically applies, renames and removes exact private versions", async () => {

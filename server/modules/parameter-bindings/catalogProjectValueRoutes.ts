@@ -502,7 +502,8 @@ export function registerCatalogProjectValueConsumerRoutes(
          and pin.source_occurrence_id = binding.source_occurrence_id
          left join parameter_catalog.project_parameter_source_occurrences occurrence
            on occurrence.id=pin.source_occurrence_id and occurrence.organization_id=pin.organization_id
-          and occurrence.project_id=pin.project_id and occurrence.file_id=pin.file_id
+          and occurrence.project_id=pin.project_id and (occurrence.file_id=pin.file_id
+            or parameter_catalog.source_origin_matches(pin.binding_id,pin.source_occurrence_id,pin.file_id))
          left join dts_logical_node_revisions logical
            on logical.logical_node_id=occurrence.logical_node_id and logical.config_revision_id=pin.config_revision_id
          left join dts_property_occurrences property
@@ -574,6 +575,7 @@ export function registerCatalogProjectValueConsumerRoutes(
           reason: body.reason,
           baseRevisionId: body.baseRevisionId
         }, {
+          projectParameterEdit: true,
           objectStore: attempt.objectStore,
           invocation: parameterInvocation(auth) ?? createUserInvocation(auth),
           requestId: request.requestId,
@@ -1192,7 +1194,8 @@ export function registerCatalogProjectValueConsumerRoutes(
               and pin.binding_id = change_request.binding_id
              left join parameter_catalog.project_parameter_source_occurrences occurrence
                on occurrence.id=pin.source_occurrence_id and occurrence.organization_id=pin.organization_id
-              and occurrence.project_id=pin.project_id and occurrence.file_id=pin.file_id
+              and occurrence.project_id=pin.project_id and (occurrence.file_id=pin.file_id
+                or parameter_catalog.source_origin_matches(pin.binding_id,pin.source_occurrence_id,pin.file_id))
              left join dts_logical_node_revisions logical
                on logical.logical_node_id=occurrence.logical_node_id and logical.config_revision_id=pin.config_revision_id
              left join dts_property_occurrences property

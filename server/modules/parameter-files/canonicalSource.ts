@@ -32,6 +32,7 @@ import { discoverCurrentSourceRevisionPins, discoverDeletedSourceRevisionPins, l
   type CanonicalValueSourcePin, type CanonicalSourceBindingPin } from "../parameter-bindings/values";
 import type { ConfigSetRole } from "./types";
 import { filterPreviouslySuspendedSourceBindings } from "./sourceManagedScope";
+import { canonicalDraftMembers, projectParameterOverlay, renderProjectParameterOverlay } from "./canonicalProjectOverlay";
 export type { CanonicalSourceBindingPin } from "../parameter-bindings/values";
 
 export type CanonicalSourceManifest = CanonicalValueSourcePin & {
@@ -277,8 +278,9 @@ async function assertPreparedDeletedAnchorsRemainAbsent(
 }
 
 export async function loadPinnedDtsProperty(db: Queryable, manifest: CanonicalSourceManifest) {
-  const property = await db.query<{ start_offset: number; end_offset: number; raw_text: string; property_name: string; node_locator: string; compatible: string | null }>(
-    `select property.start_offset,property.end_offset,property.raw_text,property.property_name,coalesce(nullif(node.ref_target,''),node.node_path) as node_locator,logical.compatible
+  const property = await db.query<{ start_offset: number; end_offset: number; raw_text: string; property_name: string; node_locator: string; logical_node_locator: string; compatible: string | null }>(
+    `select property.start_offset,property.end_offset,property.raw_text,property.property_name,coalesce(nullif(node.ref_target,''),node.node_path) as node_locator,
+       logical.node_locator as logical_node_locator,logical.compatible
      from dts_property_occurrences property join dts_node_occurrences node on node.id=property.node_occurrence_id
      join dts_occurrence_effects effect on effect.property_occurrence_id=property.id
        and effect.node_occurrence_id=node.id and effect.config_revision_id=property.config_revision_id
@@ -306,31 +308,25 @@ export async function assertPinnedCanonicalSensitiveNodeWriteAllowed(
 ) {
   if (manifest.format !== "dts") return;
   const row = await loadPinnedDtsProperty(db, manifest);
-  try {
-    await assertTrustedSensitiveNodeWriteAllowed(db, auth, {
-      organizationId: manifest.organizationId,
-      projectId: manifest.projectId,
-      nodePath: row.node_locator,
-      sourcePath: { kind: "node-locator", value: row.node_locator },
-      compatible: canonicalizeLogicalNodeCompatible(row.compatible),
-      compatibleIsAuthoritative: true,
-      authorization,
-      invocation: context.invocation,
-      requestId: context.requestId,
-      refusalSink: context.refusalSink
-    });
-  } catch (error) {
-    if (error instanceof ApiError && error.code === "FORBIDDEN" && context.invocation.initiator === "user") {
-      await recordCanonicalPermissionRefusal(context, {
-        projectId: manifest.projectId,
-        operation: "parameter-sensitive-node-write",
-        targetType: "sensitive-node",
-        targetId: manifest.sourcePinId,
-        details: { ...error.details, nodePath: row.node_locator }
+  for (const nodePath of new Set([row.node_locator, row.logical_node_locator])) {
+    try {
+      await assertTrustedSensitiveNodeWriteAllowed(db, auth, {
+        organizationId: manifest.organizationId, projectId: manifest.projectId, nodePath,
+        sourcePath: { kind: "node-locator", value: nodePath },
+        compatible: canonicalizeLogicalNodeCompatible(row.compatible), compatibleIsAuthoritative: true,
+        authorization, invocation: context.invocation, requestId: context.requestId, refusalSink: context.refusalSink
       });
+    } catch (error) {
+      if (error instanceof ApiError && error.code === "FORBIDDEN" && context.invocation.initiator === "user") {
+        await recordCanonicalPermissionRefusal(context, {
+          projectId: manifest.projectId, operation: "parameter-sensitive-node-write",
+          targetType: "sensitive-node", targetId: manifest.sourcePinId, details: { ...error.details, nodePath }
+        });
+      }
+      throw error;
     }
-    throw error;
   }
+  return row;
 }
 
 /** Return the exact target token after proving every non-target DTS semantic is unchanged. */
@@ -648,6 +644,7 @@ export async function preparePinnedSourceChange(
     projectId: string; bindingId: string; expectedValueId: string;
     target: { format: "dts" | "json"; sourceText: string };
     action?: "set" | "delete";
+    projectParameterEdit?: boolean;
     invocation: TrustedInvocationContext; requestId: string; refusalSink: TrustedRefusalAuditSink;
   },
 ) {
@@ -738,7 +735,7 @@ export async function preparePinnedSourceChange(
     || approvedAgent.pins.sourceFormat !== manifest.format)) {
     throw new ApiError("CONFLICT", "Approved Agent source manifest is stale or inconsistent.", { reason: "approved-source-pin-mismatch" });
   }
-  await assertPinnedCanonicalSensitiveNodeWriteAllowed(db, auth, manifest, security);
+  const pinnedProperty = await assertPinnedCanonicalSensitiveNodeWriteAllowed(db, auth, manifest, security);
   const currentMembers = await db.query<CanonicalSourceCurrentMember>(
     `select id,current_version_id,config_set_role,config_set_sort_order,format from project_parameter_files where config_set_id=$1 order by id for update nowait`, [manifest.configSetId],
   );
@@ -757,12 +754,21 @@ export async function preparePinnedSourceChange(
       || targetBinding.configSetId !== manifest.configSetId))) {
     throw new ApiError("CONFLICT", "Source cohort changed during preparation.");
   }
-  const sourceIndex = manifest.members.findIndex((member) => member.fileId === manifest.fileId && member.fileVersionId === manifest.fileVersionId);
-  await assertProjectSourceWritable(db, manifest.fileId);
+  const overlay = input.projectParameterEdit && invocation.initiator === "user" && action === "set"
+    ? projectParameterOverlay(manifest) : undefined;
+  const writeFileId = overlay?.fileId ?? manifest.fileId;
+  const writeVersionId = overlay?.fileVersionId ?? manifest.fileVersionId;
+  const sourceIndex = manifest.members.findIndex(member => member.fileId === writeFileId && member.fileVersionId === writeVersionId);
+  await assertProjectSourceWritable(db, writeFileId);
   const source = files[sourceIndex]!;
   const base = Buffer.from(source.content);
   let patched: Buffer;
-  if (manifest.format === "json") {
+  let overlayPatch: Awaited<ReturnType<typeof renderProjectParameterOverlay>> | undefined;
+  if (overlay) {
+    if (!pinnedProperty) throw new ApiError("CONFLICT", "项目覆盖缺少已核实的参数来源。");
+    overlayPatch = await renderProjectParameterOverlay(db, manifest, files, overlay, input.target.sourceText, pinnedProperty);
+    patched = Buffer.from(overlayPatch.after);
+  } else if (manifest.format === "json") {
     if (manifest.locator.kind !== "json-pointer" || typeof manifest.locator.pointer !== "string" || manifest.rootPointer === null) {
       throw new ApiError("CONFLICT", "JSON source locator is invalid.");
     }
@@ -786,11 +792,12 @@ export async function preparePinnedSourceChange(
   await assertPreparedDeletedAnchorsRemainAbsent(db, {
     manifest,
     files,
-    candidateFileId: manifest.fileId,
+    candidateFileId: writeFileId,
     candidateAfter: patched.toString(),
   });
   if (patched.length > MAX_PARAMETER_SOURCE_BYTES) throw new ApiError("VALIDATION_FAILED", "Patched source exceeds the size limit.");
-  const parsedIndex = manifest.format === "json" ? buildJsonParsedIndex(patched) : buildDtsParsedIndex(patched.toString());
+  const parsedIndex = manifest.format === "json" ? buildJsonParsedIndex(patched)
+    : buildDtsParsedIndex(patched.toString(), overlayPatch?.document, overlayPatch?.nodePaths);
   const baseDigest = createHash("sha256").update(base).digest("hex");
   const proposedDigest = createHash("sha256").update(patched).digest("hex");
   const diff = { before: source.content, after: patched.toString(), sourcePinId: manifest.sourcePinId, bindings };
@@ -799,12 +806,11 @@ export async function preparePinnedSourceChange(
   if (stored.checksumSha256 !== proposedDigest || stored.fileSizeBytes !== patched.length) throw new ApiError("CONFLICT", "Prepared object metadata disagrees with the source.");
   const candidate = await insertParameterFileCandidate(db, {
     id: randomUUID(), organizationId: parameterOrganizationId(auth), projectId: input.projectId,
-    fileId: manifest.fileId, fileName: source.name, format: manifest.format, status: "ready",
-    baseVersionId: manifest.fileVersionId, storageKey: stored.storageKey, checksum: proposedDigest,
+    fileId: writeFileId, fileName: source.name, format: manifest.format, status: "ready",
+    baseVersionId: writeVersionId, storageKey: stored.storageKey, checksum: proposedDigest,
     sizeBytes: patched.length, parsedIndex, attribution: trustedDomainAttribution(invocation),
   });
-  const members = manifest.members.map((member) => ({ ...member, configSetId: manifest.configSetId,isCandidateFile: member.fileId === manifest.fileId }))
-    .sort((left,right) => left.fileId < right.fileId ? -1 : left.fileId > right.fileId ? 1 : 0);
+  const members = canonicalDraftMembers(manifest, overlay);
   await db.query(`update project_parameter_file_candidates set base_digest=$2,proposed_digest=$3,diff_digest=$4,frozen_member_manifest=$5::jsonb,frozen_binding_manifest=$6::jsonb where id=$1`,
     [candidate.id, baseDigest, proposedDigest, diffDigest, JSON.stringify(members), JSON.stringify(bindings)]);
   await writeTrustedAuditEventInTx(asAuditTx(db), {
