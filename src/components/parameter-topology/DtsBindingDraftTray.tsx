@@ -435,8 +435,8 @@ export function DtsBindingDraftTray({
       {useCanonical && displayedCandidates ? (
         <div className="submission-assignee-grid" aria-label="软件审核处理人">
           <label>
-            软件 MDE
-            <SelectControl ariaLabel="软件 MDE" value={softwareCommitterId} disabled={!canEdit || submitting || submitted} onValueChange={setSoftwareCommitterId} options={[
+            软件审核人
+            <SelectControl ariaLabel="软件审核人" value={softwareCommitterId} disabled={!canEdit || submitting || submitted} onValueChange={setSoftwareCommitterId} options={[
               { value: "", label: "软件审核池（未指定）" },
               ...displayedCandidates.softwareCommitters.map((candidate) => ({ value: candidate.id, label: candidate.name }))
             ]} />
@@ -446,22 +446,22 @@ export function DtsBindingDraftTray({
       {!useCanonical && displayedCandidates ? (
         <div className="submission-assignee-grid" aria-label="后续流程处理人">
           <label>
-            硬件 MDE
-            <SelectControl ariaLabel="硬件 MDE" value={hardwareCommitterId} disabled={!canEdit || submitting || submitted} onValueChange={setHardwareCommitterId} options={[
+            硬件审核人
+            <SelectControl ariaLabel="硬件审核人" value={hardwareCommitterId} disabled={!canEdit || submitting || submitted} onValueChange={setHardwareCommitterId} options={[
               ...(displayedCandidates.hardwareCommitters.length === 0 ? [{ value: "", label: "无可用候选人" }] : []),
               ...displayedCandidates.hardwareCommitters.map((candidate) => ({ value: candidate.id, label: candidate.name }))
             ]} />
           </label>
           <label>
-            软件 MDE
-            <SelectControl ariaLabel="软件 MDE" value={softwareCommitterId} disabled={!canEdit || submitting || submitted} onValueChange={setSoftwareCommitterId} options={[
+            软件审核人
+            <SelectControl ariaLabel="软件审核人" value={softwareCommitterId} disabled={!canEdit || submitting || submitted} onValueChange={setSoftwareCommitterId} options={[
               ...(displayedCandidates.softwareCommitters.length === 0 ? [{ value: "", label: "无可用候选人" }] : []),
               ...displayedCandidates.softwareCommitters.map((candidate) => ({ value: candidate.id, label: candidate.name }))
             ]} />
           </label>
           <label>
-            软件开发
-            <SelectControl ariaLabel="软件开发" value={softwareUserId} disabled={!canEdit || submitting || submitted} onValueChange={setSoftwareUserId} options={[
+            软件合入人
+            <SelectControl ariaLabel="软件合入人" value={softwareUserId} disabled={!canEdit || submitting || submitted} onValueChange={setSoftwareUserId} options={[
               ...(displayedCandidates.softwareUsers.length === 0 ? [{ value: "", label: "无可用候选人" }] : []),
               ...displayedCandidates.softwareUsers.map((candidate) => ({ value: candidate.id, label: candidate.name }))
             ]} />

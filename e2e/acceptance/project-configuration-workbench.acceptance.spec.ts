@@ -2177,7 +2177,7 @@ test.describe("project configuration workbench read-only browser acceptance", ()
       await expect(dialog.getByText("草稿已保存，待提交审核。", { exact: true })).toBeVisible();
       await dialog.getByRole("button", { name: "关闭参数详情" }).click();
       const submission = page.getByRole("region", { name: "参数修改提交" });
-      await selectControlOption(submission.getByLabel("软件 MDE", { exact: true }), acceptanceCast.sunMei.userId);
+      await selectControlOption(submission.getByLabel("软件审核人", { exact: true }), acceptanceCast.sunMei.userId);
       const submitted = page.waitForResponse((response) => response.request().method() === "POST"
         && response.url().endsWith(`/parameter-value-drafts/${draftId}/submit`));
       await submission.getByRole("button", { name: /提交/ }).click();
