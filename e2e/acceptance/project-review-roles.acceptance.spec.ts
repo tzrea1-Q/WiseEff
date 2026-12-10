@@ -277,6 +277,10 @@ test.describe("project review role readiness on a canonical Catalog fixture", ()
     await adminTray.getByRole("button", { name: "配置项目审核角色" }).click();
     await expect(page).toHaveURL(new RegExp(`/parameter-admin/projects/${projectId}/review-roles`));
     await expect(page.getByRole("heading", { name: `${projectName} 项目审核角色配置`, exact: true })).toBeVisible();
+    await page.getByRole("checkbox", { name: `为 ${acceptanceCast.sunMei.name} 配置 软件审核与合入` }).check();
+    await page.getByRole("button", { name: "保存", exact: true }).click();
+    await page.getByRole("button", { name: "确认保存", exact: true }).click();
+    await expect(page.getByRole("article", { name: "软件审核池" })).toContainText(acceptanceCast.sunMei.name);
 
     await page.goto(disposablePageUrl(runtime, `/parameters?project=${encodeURIComponent(projectId)}`));
     await dismissXiaozeHint(page);
@@ -284,6 +288,7 @@ test.describe("project review role readiness on a canonical Catalog fixture", ()
       `readiness admin ${suffix}`,
       { timeout: 30_000 }
     );
+    await expect(adminTray.getByRole("button", { name: /^提交审核/ })).toBeEnabled();
 
     await recordOperationEvidence({
       operationId: "PROJ-REVIEW-READINESS-001",

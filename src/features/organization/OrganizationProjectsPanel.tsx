@@ -6,6 +6,8 @@ import { SearchField } from "@/components/common/SearchField";
 import { SectionEmpty, SectionError, SectionSkeleton } from "@/components/common/SectionState";
 import { Badge } from "@/components/ui/badge";
 import { roleLabels } from "@/UserPermissionsPage";
+import { projectWorkflowRoleLabels } from "@/domain/users/types";
+import { withOrganizationScope } from "@/infrastructure/http/organizationScope";
 import { presentError } from "@/infrastructure/http/presentError";
 import type { createUserGovernanceClient, ProjectMember } from "@/infrastructure/http/userGovernanceClient";
 import type { ProjectMemberRoleId } from "@/infrastructure/http/userGovernanceClient";
@@ -16,7 +18,7 @@ import { SettingsLeaveGuard } from "@/components/layout/SettingsFormPage";
 import { requestSettingsLeave } from "@/application/settingsFormNavigation";
 import { OrganizationProjectBulkGrants } from "./OrganizationProjectBulkGrants";
 
-export type ProjectMembershipClient = Pick<ReturnType<typeof createUserGovernanceClient>, "listProjectCandidates" | "getProjectMembers" | "listUsers" | "updateProjectMember" | "listTeams">;
+export type ProjectMembershipClient = Pick<ReturnType<typeof createUserGovernanceClient>, "listProjectCandidates" | "getProjectMembers" | "getProjectWorkflowRoleBindings" | "listUsers" | "updateProjectMember" | "listTeams">;
 
 export function OrganizationProjectsPanel({ client, search = "", onNavigate, organizationId, readOnly = false }: {
   client?: ProjectMembershipClient; search?: string; onNavigate?: (path: string) => void; organizationId?: string; readOnly?: boolean;
@@ -43,7 +45,11 @@ export function OrganizationProjectsPanel({ client, search = "", onNavigate, org
   if (error) return <SectionError message={error} onRetry={() => setAttempt((value) => value + 1)} />;
   if (!projects) return <SectionSkeleton label="正在加载组织项目" />;
   if (!projects.length) return <SectionEmpty title="暂无项目" message="创建项目后可在此管理项目编辑角色。" actionLabel={!readOnly && onNavigate ? "前往项目管理" : undefined} onAction={() => onNavigate?.(`/parameter-admin/projects${organizationId ? `?organizationId=${encodeURIComponent(organizationId)}` : ""}`)} />;
-  return <ProjectRoster key={selectedId} client={client} projectId={selectedId} readOnly={readOnly} projectName={projects.find((project) => project.id === selectedId)?.name ?? selectedId} projectSelector={
+  return <ProjectRoster key={selectedId} client={client} projectId={selectedId} readOnly={readOnly}
+    onConfigureReviewRoles={onNavigate && (() => onNavigate(withOrganizationScope(
+      `/parameter-admin/projects/${encodeURIComponent(selectedId)}/review-roles?from=project-participation`, organizationId
+    )))}
+    projectName={projects.find((project) => project.id === selectedId)?.name ?? selectedId} projectSelector={
     <SearchableSelectControl id="organization-project-selector" ariaLabel="选择项目" value={selectedId} options={projects.map((project) => ({ value: project.id, label: project.name }))} onValueChange={id => {
       setSelectedId(id);
       const params = new URLSearchParams(search); params.set("projectId", id);
@@ -53,9 +59,14 @@ export function OrganizationProjectsPanel({ client, search = "", onNavigate, org
   } />;
 }
 
-function ProjectRoster({ client, projectId, projectName, projectSelector, readOnly }: { client: ProjectMembershipClient; projectId: string; projectName: string; projectSelector: ReactNode; readOnly: boolean }) {
+function ProjectRoster({ client, projectId, projectName, projectSelector, readOnly, onConfigureReviewRoles }: {
+  client: ProjectMembershipClient; projectId: string; projectName: string; projectSelector: ReactNode;
+  readOnly: boolean; onConfigureReviewRoles?: () => void;
+}) {
   const [members, setMembers] = useState<ProjectMember[] | null>(null), [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
+  const [reviewDuties, setReviewDuties] = useState<Map<string, string> | null>(null);
+  const [reviewError, setReviewError] = useState(""), [reviewAttempt, setReviewAttempt] = useState(0);
   const [editing, setEditing] = useState(false), [userId, setUserId] = useState("");
   const [roles, setRoles] = useState<ProjectMemberRoleId[]>([]), [expectedRoles, setExpectedRoles] = useState<ProjectMemberRoleId[]>([]);
   const [users, setUsers] = useState<Awaited<ReturnType<ProjectMembershipClient["listUsers"]>>>([]);
@@ -71,6 +82,19 @@ function ProjectRoster({ client, projectId, projectName, projectSelector, readOn
       .catch((failure: unknown) => { if (!cancelled) setError(presentError(failure, "无法加载项目参与名单，请重试。")); });
     return () => { cancelled = true; };
   }, [client, projectId, attempt]);
+  useEffect(() => {
+    let cancelled = false;
+    setReviewDuties(null);
+    setReviewError("");
+    void client.getProjectWorkflowRoleBindings(projectId).then(({ bindings }) => {
+      if (!cancelled) setReviewDuties(new Map(bindings.map(({ userId, roles }) => [
+        userId, roles.map(role => projectWorkflowRoleLabels[role]).join("、")
+      ])));
+    }).catch((failure: unknown) => {
+      if (!cancelled) setReviewError(presentError(failure, "无法加载项目审核职责，请重试。"));
+    });
+    return () => { cancelled = true; };
+  }, [client, projectId, reviewAttempt]);
   async function edit(member?: ProjectMember) {
     if (readOnly) return;
     setUserId(member?.userId ?? ""); setRoles(member?.roles ?? []); setExpectedRoles(member?.roles ?? []); setSaveError(""); setEditing(true);
@@ -88,16 +112,23 @@ function ProjectRoster({ client, projectId, projectName, projectSelector, readOn
   const roleOptions = (["hardware-user", "software-user", "hardware-committer", "software-committer"] as const).map((value) => ({ value, label: roleLabels[value] }));
   const adding = expectedRoles.length === 0;
   const dirty = JSON.stringify([...roles].sort()) !== JSON.stringify([...expectedRoles].sort()) || adding && Boolean(userId);
-  return <><AdminListPage label="项目参与" headerActions={readOnly ? null : <><Button variant="outline" disabled={members === null || Boolean(error)} onClick={() => setBulk(true)}>批量授予项目角色</Button><Button disabled={members === null || Boolean(error)} onClick={() => void edit()}>添加参与者</Button></>} headerContent="项目参与名单" filterBar={<div className="flex flex-wrap items-end gap-3">{projectSelector}
+  const reviewPlaceholder = reviewDuties ? "未配置审核职责" : reviewError ? "暂不可用" : "加载中…";
+  return <><AdminListPage label="项目参与" headerActions={readOnly ? null : <>
+    {onConfigureReviewRoles && <Button variant="outline" onClick={onConfigureReviewRoles}>配置项目审核职责</Button>}
+    <Button variant="outline" disabled={members === null || Boolean(error)} onClick={() => setBulk(true)}>批量授予项目角色</Button><Button disabled={members === null || Boolean(error)} onClick={() => void edit()}>添加参与者</Button></>} headerContent="项目参与名单" filterBar={<div className="flex flex-wrap items-end gap-3">{projectSelector}
     <SearchField ariaLabel="搜索项目参与者" placeholder="搜索姓名、用户名或职务" value={query} onValueChange={setQuery} />
     <SelectControl ariaLabel="筛选参与者账号状态" value={statusFilter} onValueChange={setStatusFilter} options={[{ value: "all", label: "全部账号" }, { value: "active", label: "已启用" }, { value: "inactive", label: "已停用" }]} /></div>}
-    notice={<p>{readOnly ? "当前组织仅可查看。" : "项目编辑角色控制参数修改；审核与合入职责单独配置。"}</p>}
+    notice={<><p>{readOnly ? "当前组织仅可查看。" : "项目编辑角色控制参数修改，审核和合入单独授权。"}</p>
+      {reviewError && <SectionError message={reviewError} onRetry={() => setReviewAttempt(value => value + 1)} />}</>}
     tableState={error ? <SectionError message={error} onRetry={() => setAttempt((value) => value + 1)} /> : members === null ? <SectionSkeleton label="正在加载项目参与名单" /> : undefined}
     table={{ fluid: true, rows: (members ?? []).filter(member => `${member.name} ${member.username ?? ""} ${member.title}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()) && (statusFilter === "all" || member.isActive === (statusFilter === "active"))), rowKey: (member) => member.userId, ariaLabel: "项目参与名单", columns: [
       { key: "name", header: "成员", render: (member) => <span className="whitespace-normal [overflow-wrap:anywhere]">{member.name}</span> },
       { key: "username", header: "用户名", render: (member) => <span className="whitespace-normal [overflow-wrap:anywhere]">{member.username ?? "未设置"}</span> },
       { key: "title", header: "职务", render: (member) => <span className="whitespace-normal [overflow-wrap:anywhere]">{member.title || "未设置"}</span> },
       { key: "roles", header: "项目编辑角色", render: (member) => <span className="whitespace-normal">{member.roles.map((role) => roleLabels[role]).join("、")}</span> },
+      { key: "reviewRoles", header: "项目审核职责", render: (member) => <span className="whitespace-normal">
+        {reviewDuties?.get(member.userId) || reviewPlaceholder}
+      </span> },
       { key: "status", header: "账号状态", render: (member) => <Badge variant={member.isActive ? "secondary" : "outline"}>{member.isActive ? "已启用" : "已停用"}</Badge> }
     ] }} emptyState={{ title: query || statusFilter !== "all" ? "没有匹配的参与者" : "暂无项目参与者", message: query || statusFilter !== "all" ? "请调整搜索或账号状态。" : "组织成员仍可查看项目，管理员可直接管理。" }}
     rowActions={readOnly ? undefined : (member) => ({ label: `${member.name} 项目参与操作`, primaryAction: { id: "edit", label: "修改", ariaLabel: `修改 ${member.name} 的项目编辑角色`, onSelect: () => void edit(member) }, items: [] })} />

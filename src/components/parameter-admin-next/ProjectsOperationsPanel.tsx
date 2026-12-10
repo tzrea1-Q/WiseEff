@@ -19,6 +19,7 @@ import { ProjectReviewRolesPanel } from "./ProjectReviewRolesPanel";
 import type { ApiClient } from "@/infrastructure/http/apiClient";
 import type { AuthContextDto } from "@/infrastructure/http/authClient";
 import { createUserGovernanceClient } from "@/infrastructure/http/userGovernanceClient";
+import { withOrganizationScope } from "@/infrastructure/http/organizationScope";
 import { createAuditClient } from "@/infrastructure/http/auditClient";
 import { migrateLegacyRoleId } from "@/domain/users/types";
 import type { WiseEffRuntimeMode } from "@/infrastructure/http/runtimeMode";
@@ -163,6 +164,10 @@ export function ProjectsOperationsPanel({
   const [cleanupError, setCleanupError] = useState("");
   const listSearch = useMemo(() => parseParamAdminProjectsSearch(search), [search]);
   const listReturnPath = resolveParamAdminProjectsReturnPath(search);
+  const routeQuery = new URLSearchParams(search);
+  const participationReturnPath = projectId && routeView === "review-roles" && routeQuery.get("from") === "project-participation"
+    ? withOrganizationScope(`/organization/projects?projectId=${encodeURIComponent(projectId)}`, routeQuery.get("organizationId") ?? undefined)
+    : null;
   const enterProject = (id: string, nextView: "configuration" | "review-roles") => {
     const listPath = buildParamAdminProjectsPath(listSearch);
     onNavigate(`/parameter-admin/projects/${encodeURIComponent(id)}/${nextView}${listPath === "/parameter-admin/projects" ? "" : `?returnTo=${encodeURIComponent(listPath)}`}`);
@@ -393,10 +398,12 @@ export function ProjectsOperationsPanel({
 
       {reviewRolesOpen && !projectMissing && selectedProject && projectId ? (
         <ProjectReviewRolesPanel
+          key={projectId}
           userGovernanceClient={governanceClient}
           projectId={projectId}
           projectName={selectedProject.name}
-          onBack={() => onNavigate(listReturnPath)}
+          backLabel={participationReturnPath ? "返回项目参与" : undefined}
+          onBack={() => onNavigate(participationReturnPath ?? listReturnPath)}
           state={state}
         />
       ) : null}

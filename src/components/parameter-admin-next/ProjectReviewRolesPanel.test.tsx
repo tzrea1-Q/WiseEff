@@ -66,6 +66,20 @@ function createMockClient(overrides: Partial<any> = {}) {
 }
 
 describe("ProjectReviewRolesPanel", () => {
+  it("distinguishes missing hardware coverage from the software reviewer required for value drafts", async () => {
+    const client = createMockClient({
+      getProjectWorkflowRoleBindings: vi.fn(async () => ({
+        ...mockBindings, missingRoles: ["hardware-committer"],
+        bindings: [{ ...mockBindings.bindings[0], roles: ["software-committer"] }]
+      }))
+    });
+    render(<ProjectReviewRolesPanel projectId="aurora" onBack={vi.fn()} userGovernanceClient={client as any} />);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("硬件审核池暂无可用成员");
+    expect(alert).toHaveTextContent("当前参数值草稿已有软件审核人");
+    expect(within(screen.getByRole("article", { name: "软件审核池" })).getByText("User One")).toBeVisible();
+  });
+
   it("scopes member editing by userId and preserves every other member binding", async () => {
     let bindings: ProjectWorkflowRoleBindingsDto = {
       ...mockBindings,
@@ -324,7 +338,8 @@ describe("ProjectReviewRolesPanel", () => {
     });
 
     expect(screen.getByRole("alert")).toHaveTextContent("审核职责未就绪");
-    expect(screen.getByRole("alert")).toHaveTextContent("当前项目缺失以下审核角色");
+    expect(screen.getByRole("alert")).toHaveTextContent("参数值草稿需要至少一名软件审核人");
+    expect(screen.getByRole("alert")).toHaveTextContent("勾选「软件审核与合入」并保存");
 
     // Check candidate pool cards
     const pools = screen.getByRole("group", { name: "审核职责候选池" });
@@ -382,6 +397,8 @@ describe("ProjectReviewRolesPanel", () => {
     // Check software committer role
     await userEvent.click(swCheckbox);
     expect(swCheckbox).toBeChecked();
+    expect(within(user1Row).getByText("待保存")).toBeVisible();
+    expect(within(screen.getByRole("article", { name: "软件审核池" })).getByText("暂无可用成员")).toBeVisible();
 
     // Save button enabled
     const saveButton = screen.getByRole("button", { name: "保存" });
@@ -391,8 +408,8 @@ describe("ProjectReviewRolesPanel", () => {
     // Confirm dialog appears with diff
     const dialog = screen.getByRole("dialog");
     expect(dialog).toBeInTheDocument();
-    expect(within(dialog).getByText(/变更前：/)).toBeInTheDocument();
-    expect(within(dialog).getByText(/变更后：/)).toBeInTheDocument();
+    expect(within(dialog).getByText("变更前")).toBeInTheDocument();
+    expect(within(dialog).getByText("变更后")).toBeInTheDocument();
 
     // Confirm save
     await userEvent.click(within(dialog).getByRole("button", { name: "确认保存" }));

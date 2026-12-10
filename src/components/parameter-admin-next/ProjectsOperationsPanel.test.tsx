@@ -11,8 +11,8 @@ vi.mock("@/components/project-configuration-workbench/ProjectConfigurationWorkbe
   ProjectConfigurationWorkbench: () => <p>配置内容已加载</p>
 }));
 vi.mock("./ProjectReviewRolesPanel", () => ({
-  ProjectReviewRolesPanel: ({ projectName, onBack }: { projectName: string; onBack: () => void }) => <>
-    <h2>{projectName} 项目审核角色配置</h2><button onClick={onBack}>返回项目列表</button>
+  ProjectReviewRolesPanel: ({ projectName, backLabel = "返回项目列表", onBack }: { projectName: string; backLabel?: string; onBack: () => void }) => <>
+    <h2>{projectName} 项目审核角色配置</h2><button onClick={onBack}>{backLabel}</button>
   </>
 }));
 vi.mock("./useRefreshParameterAdminRecentAudits", () => ({ useRefreshParameterAdminRecentAudits: () => vi.fn().mockResolvedValue(undefined) }));
@@ -106,5 +106,11 @@ describe("project operations recovery and navigation", () => {
     await screen.findByRole("heading", { name: `${item.name} 项目审核角色配置` });
     fireEvent.click(screen.getByRole("button", { name: "返回项目列表" }));
     await waitFor(() => expect(onNavigate).toHaveBeenCalledWith(returnTo));
+  });
+
+  it("returns from review configuration to the exact participation project in the operating organization", async () => {
+    const { onNavigate } = setup("/parameter-admin/projects/aurora/review-roles?organizationId=target&from=project-participation");
+    await userEvent.click(await screen.findByRole("button", { name: "返回项目参与" }));
+    expect(onNavigate).toHaveBeenCalledWith("/organization/projects?projectId=aurora&organizationId=target");
   });
 });

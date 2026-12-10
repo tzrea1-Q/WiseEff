@@ -35,6 +35,8 @@ test.describe("explicit project participation roster", () => {
       await db.query(`insert into project_members(organization_id,project_id,user_id,roles) values
         ('roster-ui-target','roster-ui-one','roster-ui-editor',array['hardware-user','software-committer']),
         ('roster-ui-target','roster-ui-one','roster-ui-inactive',array['software-user']) on conflict do nothing`);
+      await db.query(`insert into user_role_bindings(id,organization_id,project_id,user_id,role_id)
+        values('roster-ui-inactive-review','roster-ui-target','roster-ui-one','roster-ui-inactive','software-committer') on conflict do nothing`);
     });
   });
 
@@ -51,9 +53,17 @@ test.describe("explicit project participation roster", () => {
     await expect(table).toContainText("存量项目编辑者");
     await expect(table).toContainText("停用项目编辑者");
     await expect(table).toContainText("硬件开发、软件MDE");
+    await expect(table.getByRole("row").filter({ hasText: "存量项目编辑者" })).toContainText("未配置审核职责");
+    await expect(table.getByRole("row").filter({ hasText: "停用项目编辑者" })).toContainText("软件审核与合入");
     await expect(table.getByRole("row").filter({ hasText: "停用项目编辑者" })).toContainText("已停用");
     await expect(table.getByRole("button", { name: "修改 存量项目编辑者 的项目编辑角色", exact: true })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("project-members-1440.png"), animations: "disabled" });
+    await page.getByRole("button", { name: "配置项目审核职责" }).click();
+    await expect(page.getByRole("heading", { name: "A 已有参与项目 项目审核角色配置", exact: true })).toBeVisible();
+    await expect(page).toHaveURL(/\/parameter-admin\/projects\/roster-ui-one\/review-roles\?.*organizationId=roster-ui-target/);
+    await page.getByRole("button", { name: "返回项目参与" }).click();
+    await expect(page.getByRole("combobox", { name: "选择项目" })).toContainText("A 已有参与项目");
+    await expect(page.getByRole("region", { name: "当前操作组织" })).toContainText("项目参与目标组织");
 
     const home = await page.context().newPage();
     const homeDiagnostics = installBrowserDiagnostics(home, testInfo);
