@@ -167,6 +167,7 @@ describe("fresh database fixture policy", () => {
       "server/shared/database/fileOccurrenceIndexMigration.integration.test.ts": ["file_occurrence_upgrade:false", "managed_dts_schema:false"],
       // Exercise the already provisioned API LOGIN and immutable platform history before adding their drafts.
       "server/shared/database/platformDraftMigration.integration.test.ts": ["platform_draft_upgrade:false", "platform_receipt_upgrade:false"],
+      "server/shared/database/projectDefinitionAdoptionMigration.integration.test.ts": ["dts_adoption_upgrade:false"],
       // Replay 0335, verify compatible comma-spaces in 0336, then restore the old Catalog predicate.
       "server/testing/parameterCatalog/compatibleCommaSpacesMigration.integration.test.ts": ["compatible_spaces:false"],
       // Compare exact Catalog changes and restore the historical projection around 0335.
