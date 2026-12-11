@@ -5,9 +5,9 @@ import { compileOrThrow, firstReleaseBundle, installPublishedReleaseA, X_DEFINIT
 import { createCatalogInstaller } from "../../modules/catalog-kernel/install/installer";
 import { jsonCatalogReleaseSource } from "../../modules/catalog-kernel/interface";
 
-export function reloadDefinitionFixtureBundle(): CatalogReleaseBundle {
+export function reloadDefinitionFixtureBundle(enabled = true): CatalogReleaseBundle {
   const bundle = firstReleaseBundle();
-  enableFixtureDtsHotReload(bundle.releases[0]!, X_DEFINITION_ID);
+  if (enabled) enableFixtureDtsHotReload(bundle.releases[0]!, X_DEFINITION_ID);
   return bundle;
 }
 

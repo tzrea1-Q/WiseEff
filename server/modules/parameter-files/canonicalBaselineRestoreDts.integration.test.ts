@@ -10,7 +10,8 @@ import { makeTestAuthContext } from "../../testing/authContext";
 import { createEphemeralTestDatabase } from "../../testing/testDatabase";
 import { installDriverSourceFixture } from "../../testing/parameterCatalog/driverSource";
 import { captureConfigurationSourceState } from "../../testing/parameterCatalog/configurationSource";
-import { advanceSourceRevisionCatalogFixture } from "../../testing/parameterCatalog/sourceRevision";
+import { publishReloadDefinitionSuccessor, reloadDefinitionFixtureBundle } from "../../testing/parameterCatalog/reloadDefinition";
+import { adoptProjectDtsDefinitionRevisions } from "../catalog-publication/jobs/projectRevisionAdoption";
 import { createTrustedRefusalAuditSink } from "../audit/trustedRefusalSink";
 import { provisionPublicationRuntimeLogins, dropLabRuntimeLogins } from "../catalog-publication/runtime/provisionRuntimeLogins";
 import { createLocalObjectStore } from "../logs/objectStore";
@@ -38,7 +39,13 @@ describe("complete root/include/overlay snapshot restore",{ timeout: 120_000 },(
   const route = () => { const router = createRouter(); registerParameterFileRoutes(router,{ db: api,objectStore: storage,getCurrentAuthContext: () => auth,
     refusalAuditSink: createTrustedRefusalAuditSink(db) }); return createHttpServer(router); };
   const post = <T,>(path: string,body: unknown) => requestJson<T>(route(),path,{ method: "POST",body: JSON.stringify(body) });
-  const baselinePath = (operation: string) => `/api/v1/projects/${PROJECT}/baselines/${baselineId}/${operation}`;
+  const baselinePath = (operation: string, id = baselineId) => `/api/v1/projects/${PROJECT}/baselines/${id}/${operation}`;
+  async function captureBaseline(client: typeof db, name: string) {
+    const gate = await evaluateReleaseReadiness(client,auth,{ configSetId },{ objectStore: storage });
+    expect(gate.canCreateBaseline,JSON.stringify(gate)).toBe(true);
+    return createBaseline(client,auth,{ configSetId,name,gateToken: gate.gateToken,
+      acknowledgedWarningIds: gate.warnings.filter((row) => row.acknowledgementRequired).map((row) => row.id) },{},{ objectStore: storage });
+  }
   async function editDts(text: string,key: string) {
     const binding = (await listCatalogBindingRowsForProject(api,auth,{ projectId: PROJECT }))[0]!;
     const pin = await loadOwnedProjectValueSourcePin(api,{ organizationId: ORG,projectId: PROJECT,bindingId,projectValueId: binding.currentValueId });
@@ -74,10 +81,7 @@ describe("complete root/include/overlay snapshot restore",{ timeout: 120_000 },(
     expect(revision.status).toBe("resolved");
     const catalog = await loadPublishedCatalog(getRootPostgresPool(db)!);
     await db.transaction((tx) => syncPublishedCatalogProjectValuesInTransaction(asValueClient(tx),catalog!,{ organizationId: ORG,projectId: PROJECT,configSetId,configRevisionId: revision.id }));
-    const gate = await evaluateReleaseReadiness(db,auth,{ configSetId },{ objectStore: storage });
-    expect(gate.canCreateBaseline,JSON.stringify(gate)).toBe(true);
-    baselineId = (await createBaseline(db,auth,{ configSetId,name: "Complete source snapshot",gateToken: gate.gateToken,
-      acknowledgedWarningIds: gate.warnings.filter((row) => row.acknowledgementRequired).map((row) => row.id) },{},{ objectStore: storage })).id;
+    baselineId = (await captureBaseline(db,"Complete source snapshot")).id;
     bindingId = (await listCatalogBindingRowsForProject(db,auth,{ projectId: PROJECT }))[0]!.id;
     const logins = await provisionPublicationRuntimeLogins(lane.url,{ mode: "lab",runToken: token }); api = createPostgresDatabase(logins.apiUrl);
   },120_000);
@@ -150,16 +154,41 @@ describe("complete root/include/overlay snapshot restore",{ timeout: 120_000 },(
     expect(restored.status,restored.bodyText).toBe(200);
     expect((await listCatalogBindingRowsForProject(api,auth,{ projectId: PROJECT }))[0]).toMatchObject({ id: bindingId,rawValue: "<48>" });
   });
-  it("refuses an actual Catalog advance after preview and leaves source, values and history unchanged",async () => {
-    const preview = await requestJson<{ item: RestorePreviewResult }>(route(),baselinePath("restore-preview"));
+  it("refuses a stale Catalog preview and restores a pre-adoption baseline after capturing the same sources with new value pins",async () => {
+    const baseline = await captureBaseline(api,"Before automatic adoption");
+    const [original] = await listCatalogBindingRowsForProject(api,auth,{ projectId: PROJECT });
+    const scope = { organizationId: ORG,projectId: PROJECT,bindingId };
+    const pin = await loadOwnedProjectValueSourcePin(api,{ ...scope,projectValueId: original!.currentValueId });
+    const preview = await requestJson<{ item: RestorePreviewResult }>(route(),baselinePath("restore-preview",baseline.id));
     expect(preview.status,preview.bodyText).toBe(200);
-    const catalog = await loadPublishedCatalog(getRootPostgresPool(db)!);
-    expect(await advanceSourceRevisionCatalogFixture(db,catalog!.release)).toEqual({ ok: true });
+    const published = await publishReloadDefinitionSuccessor(getRootPostgresPool(db)!, reloadDefinitionFixtureBundle(false), { supportsDtsHotReload: true });
     const before = await captureConfigurationSourceState(db,{ organizationId: ORG,projectId: PROJECT });
-    const refused = await post(baselinePath("rollback"),{ proofToken: preview.body.item.canonical!.proofToken,
+    const refused = await post(baselinePath("rollback",baseline.id),{ proofToken: preview.body.item.canonical!.proofToken,
       sourceConfigRevisionId: preview.body.item.canonical!.sourceConfigRevisionId,confirmCompositionChanges: false,
       reason: "Stale Catalog preview",clientMutationId: "restore-dts-catalog-stale" });
     expect(refused.status,refused.bodyText).toBe(409);
     expect(await captureConfigurationSourceState(db,{ organizationId: ORG,projectId: PROJECT })).toEqual(before);
+
+    expect(await adoptProjectDtsDefinitionRevisions(db,scope)).toBe(1);
+    const adopted = (await listCatalogBindingRowsForProject(api,auth,{ projectId: PROJECT }))[0]!;
+    expect(adopted.effectiveRevisionId).toBe(published.revisionId);
+    expect(adopted.currentValueId).not.toBe(original!.currentValueId);
+    expect(await loadOwnedProjectValueSourcePin(api,{ ...scope,projectValueId: adopted.currentValueId }))
+      .toMatchObject({ configRevisionId: pin!.configRevisionId,fileVersionId: pin!.fileVersionId });
+    const later = await captureBaseline(api,"After automatic adoption");
+    const snapshots = await db.query(`select source_snapshot from public.dts_release_baseline where id=any($1::text[])`,[[baseline.id,later.id]]);
+    expect(snapshots.rows).toEqual(Array(2).fill({ source_snapshot: { configRevisionId: pin!.configRevisionId,sourcePinCount: 1 } }));
+
+    await editDts(overlayText.replace("<48>","<60>"),"edit-after-adoption");
+    const refreshed = await requestJson<{ item: RestorePreviewResult }>(route(),baselinePath("restore-preview",baseline.id));
+    expect(refreshed.status,refreshed.bodyText).toBe(200);
+    expect(refreshed.body.item.canonical).toMatchObject({ canRestore: true,impact: { parameterChanges: 1 } });
+    const restored = await post(baselinePath("rollback",baseline.id),{ proofToken: refreshed.body.item.canonical!.proofToken,
+      sourceConfigRevisionId: pin!.configRevisionId,confirmCompositionChanges: false,
+      reason: "Restore snapshot captured before adoption",clientMutationId: "restore-before-adoption" });
+    expect(restored.status,restored.bodyText).toBe(200);
+    expect(await listCatalogBindingRowsForProject(api,auth,{ projectId: PROJECT })).toMatchObject([
+      { id: bindingId,rawValue: "<48>",effectiveRevisionId: published.revisionId }
+    ]);
   });
 });

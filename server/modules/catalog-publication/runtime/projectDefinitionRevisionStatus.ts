@@ -10,7 +10,7 @@ type RevisionDifference = {
   catalogEnabled: boolean;
   bindingCount: number;
   automaticallyAdopted: number;
-  reason: "current" | "flag-only" | "other-definition-changes" | "no-newer-catalog-head";
+  reason: "current" | "same-effective-content" | "flag-only" | "other-definition-changes" | "no-newer-catalog-head";
   changedFields: string[];
 };
 
@@ -51,19 +51,26 @@ export function readProjectDefinitionRevisionStatus(db: Database, projectId: str
              case when old.id = head.id then 'current'
                   when head.id is null or head.revision_number <= old.revision_number then 'no-newer-catalog-head'
                   when parameter_catalog.is_dts_reload_only_revision(old.content, head.content) then 'flag-only'
+                  when cardinality(diff.fields) = 0 then 'same-effective-content'
                   else 'other-definition-changes' end as reason,
-             array(select field from jsonb_object_keys(old.content || head.content) field
-                    where old.id <> head.id and field not in ('id', 'number', 'contentDigest')
-                      and old.content -> field is distinct from head.content -> field order by field) as "changedFields"
+             diff.fields as "changedFields"
         from bindings b
         join parameter_catalog.parameter_definitions def on def.id = b.definition_id
         join parameter_catalog.definition_revisions old on old.definition_id = def.id and old.id = b.effective_revision_id
         left join parameter_catalog.catalog_release_definition_heads selected on selected.definition_id = def.id and selected.release_id = $3
         left join parameter_catalog.definition_revisions head on head.definition_id = def.id and head.id = selected.revision_id
+        cross join lateral (select array(
+          select field from jsonb_object_keys(old.content || head.content) field
+           where old.id <> head.id and field not in ('id', 'number', 'contentDigest')
+             and case when field = 'supportsDtsHotReload'
+                   then (old.content @> '{"supportsDtsHotReload":true}'::jsonb) <> (head.content @> '{"supportsDtsHotReload":true}'::jsonb)
+                   else old.content -> field is distinct from head.content -> field end
+           order by field
+        ) as fields) diff
        order by def.subject_id, def.property_key, old.revision_number`,
     [project.organizationId, projectId, project.catalogReleaseId])).rows;
 
-    const summary = { totalBindings: 0, atPublishedRevision: 0, automaticallyAdoptedAtHead: 0,
+    const summary = { totalBindings: 0, atPublishedRevision: 0, automaticallyAdoptedAtHead: 0, sameEffectiveContent: 0,
       flagOnlyPending: 0, heldForOtherChanges: 0, noNewerCatalogHead: 0, projectEnabled: 0, catalogEnabled: 0 };
     for (const row of rows) {
       summary.totalBindings += row.bindingCount;
@@ -74,6 +81,7 @@ export function readProjectDefinitionRevisionStatus(db: Database, projectId: str
           summary.atPublishedRevision += row.bindingCount;
           summary.automaticallyAdoptedAtHead += row.automaticallyAdopted;
           break;
+        case "same-effective-content": summary.sameEffectiveContent += row.bindingCount; break;
         case "flag-only": summary.flagOnlyPending += row.bindingCount; break;
         case "other-definition-changes": summary.heldForOtherChanges += row.bindingCount; break;
         case "no-newer-catalog-head": summary.noNewerCatalogHead += row.bindingCount; break;

@@ -361,7 +361,18 @@ describe("canonical-only DTS reload HTTP acceptance (#898)", () => {
     expect(stale.status, JSON.stringify(stale.body)).toBe(409);
     expect(bridge.calls).toHaveLength(callsBeforeDeploy);
 
-    const enabled = await publishReloadDefinitionSuccessor(pool, disabled.bundle, { supportsDtsHotReload: true });
+    // The manager may miss a complete on/off cycle. Explicit false and the
+    // pinned legacy omission describe the same capability and require no adoption.
+    const disabledTip = await currentValueId();
+    const temporary = await publishReloadDefinitionSuccessor(pool, disabled.bundle, { supportsDtsHotReload: true });
+    const backToDisabled = await publishReloadDefinitionSuccessor(pool, temporary.bundle, { supportsDtsHotReload: false });
+    expect(await status()).toMatchObject({ summary: {
+      sameEffectiveContent: 1, atPublishedRevision: 0, flagOnlyPending: 0, heldForOtherChanges: 0
+    }, held: [] });
+    expect(await adoptProjectDtsDefinitionRevisions(db, project)).toBe(0);
+    expect(await currentValueId()).toBe(disabledTip);
+
+    const enabled = await publishReloadDefinitionSuccessor(pool, backToDisabled.bundle, { supportsDtsHotReload: true });
     expect(await adoptProjectDtsDefinitionRevisions(db, project)).toBe(1);
     const [current] = await list();
     expect(current).toMatchObject({
