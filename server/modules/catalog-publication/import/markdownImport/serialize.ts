@@ -31,6 +31,9 @@ function serialize(snapshot: CatalogReleaseNode, definitionIds: readonly string[
       const type = formatValueType(schema);
       const rows: [string, string][] = [[F.operation, "修订"], [F.type, documentationOnly ? "string" : type]];
       if (!documentationOnly) {
+        if (subject.content.kind !== "configuration-schema") {
+          rows.push([F.supportsDtsHotReload, revision.supportsDtsHotReload ? "是" : "否"]);
+        }
         if (item.description !== undefined) rows.push([F.typeDescription, String(item.description)]);
         for (const [label, value] of [[F.unit, revision.unit], [F.minimum, item.minimum], [F.maximum, item.maximum],
           [F.minItems, schema.minItems], [F.maxItems, schema.maxItems]] as const) {

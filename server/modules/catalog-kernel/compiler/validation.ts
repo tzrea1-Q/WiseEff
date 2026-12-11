@@ -516,6 +516,7 @@ const revisionContentModel = (
     const value = pointerValue(revision, pointer);
     if (value !== undefined) content[pointer] = value as ContractJsonValue;
   }
+  if (revision.supportsDtsHotReload !== undefined) content["/supportsDtsHotReload"] = revision.supportsDtsHotReload;
   if (revision.dtsExamples !== undefined) content["/dtsExamples"] = revision.dtsExamples as ContractJsonValue;
   return content;
 };
@@ -688,6 +689,11 @@ const validateDefinitionSemantics = (
 
   for (const definition of definitions.values()) {
     const location = `release:${releaseId}/definition:${definition.content.id}`;
+    if (definition.content.revision.supportsDtsHotReload === true &&
+        definition.content.revision.matching.selectorKind === "configuration-schema-id") {
+      violations.push(violation({ code: "definition-snapshot-incomplete", location,
+        subjectId: definition.content.subjectId, detail: "dts-hot-reload-requires-dts-subject" }));
+    }
     const schemaOutcome = inspectValueSchema(
       definition.content.revision.valueSchema,
       rules.valueSchemaRules,

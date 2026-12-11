@@ -1023,6 +1023,7 @@ export function CatalogPage({
             <section className="parameter-library-detail__facts"><h2>类型与约束</h2>
               <dl className="parameter-catalog__dl"><dt>类型</dt><dd>{catalogValueShapeLabel(revision.valueShape.schema as { type?: unknown })}</dd>
                 <dt>单位</dt><dd>{revision.unit?.symbol ?? "未说明"}</dd>
+                <dt>支持 DTS 热重载</dt><dd>{revision.supportsDtsHotReload ? "是" : "否"}</dd>
                 <dt>约束</dt><dd>{constraints.length ? <ul>{constraints.map(([key, value]) => <li key={key}>{constraintLabels[key]}：{JSON.stringify(value)}</li>)}</ul> : "未说明"}</dd></dl>
             </section>
             </div>
@@ -1456,6 +1457,7 @@ function CatalogDetailBody({
         <dd>{catalogValueShapeLabel(schema)}</dd>
         <dt>单位</dt>
         <dd>{revision.unit?.symbol ?? "未设置"}</dd>
+        <dt>支持 DTS 热重载</dt><dd>{revision.supportsDtsHotReload ? "是" : "否"}</dd>
         <dt>说明</dt>
         <dd><DefinitionDocumentation documentation={revision.documentation} empty="无" /></dd>
         {revision.dtsExamples?.length || revision.examples?.length ? <>
@@ -1569,6 +1571,7 @@ function revisionFields(revision: RevisionItem): [string, string][] {
     ["显示名", revision.displayName || "未设置"],
     ["说明", revision.documentation ?? ""],
     ["单位", revision.unit?.symbol ?? "未设置"],
+    ["支持 DTS 热重载", revision.supportsDtsHotReload ? "是" : "否"],
     ["取值约束", JSON.stringify(revision.valueShape.schema, null, 2)]
   ];
 }

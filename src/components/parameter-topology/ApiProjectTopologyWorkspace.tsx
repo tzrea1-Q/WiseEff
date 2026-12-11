@@ -14,6 +14,8 @@ import { resolveParameterFileRepository } from "@/application/parameters/paramet
 import { selectPrimaryProjectJsonFile } from "@/application/parameters/selectPrimaryProjectJsonFile";
 import type { ParameterFileRepository } from "@/application/ports/ParameterFileRepository";
 import type { ParameterTopologyRepository } from "@/application/ports/ParameterTopologyRepository";
+import type { DtsReloadRepository } from "@/application/ports/DtsReloadRepository";
+import { watchReloadCandidateChanges } from "@/application/dts-reload/watchReloadCandidateChanges";
 import type { ParameterCatalogRepository } from "@/application/ports/ParameterCatalogRepository";
 import type { ParameterModuleRegistryRepository } from "@/application/ports/ParameterModuleRegistryRepository";
 import { nodeTypeKeyForNode } from "@/domain/parameter-topology/modulePlacement";
@@ -87,6 +89,7 @@ export type ApiProjectTopologyWorkspaceProps = {
   runtimeMode?: WiseEffRuntimeMode;
   /** Test seam — inject repositories instead of constructing HTTP clients. */
   topologyRepository?: ParameterTopologyRepository;
+  reloadRepository?: Pick<DtsReloadRepository, "listCandidates">;
   /** Test seam — inject the admin-maintained module registry repository. */
   moduleRegistryRepository?: ParameterModuleRegistryRepository;
   /** Test seam — inject parameter file repository instead of resolving from runtime mode. */
@@ -350,6 +353,7 @@ function ProjectWorkspaceForConfigSet({
   layoutMode = "desktop",
   runtimeMode = "api",
   topologyRepository,
+  reloadRepository,
   moduleRegistryRepository,
   parameterFileRepository,
   canonicalRepository,
@@ -407,6 +411,40 @@ function ProjectWorkspaceForConfigSet({
   } | null>(null);
   const loadState: LoadState = loadedWorkspace?.projectId === projectId
     ? loadedWorkspace.state : { kind: "loading" };
+  const [reloadToken, setReloadToken] = useState(0);
+  const [reloadEligibility, setReloadEligibility] = useState<{
+    workspace: NonNullable<typeof loadedWorkspace>;
+    repository: NonNullable<typeof reloadRepository>;
+    revisions: Map<string, string>;
+  } | null>(null);
+  useEffect(() => {
+    if (!reloadRepository || loadedWorkspace?.projectId !== projectId || loadedWorkspace.state.kind !== "ready") return;
+    const bindings = loadedWorkspace.state.bindings;
+    let generation = 0;
+    const refresh = async (checkWorkspace: boolean) => {
+      const request = ++generation;
+      setReloadEligibility(null);
+      try {
+        const { items } = await reloadRepository.listCandidates(projectId);
+        if (request !== generation) return;
+        const revisions = new Map<string, string>();
+        for (const candidate of items) {
+          const revision = candidate.protectedReferencePin?.definitionRevisionId;
+          if (candidate.projectId === projectId && candidate.debuggable && revision) revisions.set(candidate.bindingId, revision);
+        }
+        setReloadEligibility({ workspace: loadedWorkspace, repository: reloadRepository, revisions });
+        if (checkWorkspace && bindings.some((binding) => revisions.has(binding.id) &&
+          revisions.get(binding.id) !== (binding.effectiveRevisionId ?? binding.definitionRevisionId ?? binding.parameterSpecVersionId))) {
+          setReloadToken((token) => token + 1);
+        }
+      } catch {
+        // Candidate permission or network failures leave ordinary project browsing available.
+      }
+    };
+    void refresh(false);
+    const stop = watchReloadCandidateChanges(projectId, () => { void refresh(true); });
+    return () => { generation += 1; stop(); };
+  }, [projectId, loadedWorkspace, reloadRepository]);
   const [protectedJson, setProtectedJson] = useState<{
     projectId: string;
     state: "loading" | "ready" | "error";
@@ -414,7 +452,6 @@ function ProjectWorkspaceForConfigSet({
     message?: string;
     refreshing?: boolean;
   } | null>(null);
-  const [reloadToken, setReloadToken] = useState(0);
   const [draftsReloadToken, setDraftsReloadToken] = useState(0);
   const [preferredRevision, setPreferredRevision] = useState<{
     projectId: string;
@@ -1604,6 +1641,8 @@ function ProjectWorkspaceForConfigSet({
             onSelectBinding={handleSelectBinding}
             onEditBinding={handleEditBinding}
             onStartDtsReload={(bindingId) => onNavigate(buildDtsReloadHandoffPath({ projectId, bindingIds: [bindingId] }))}
+            reloadableRevisions={reloadEligibility && reloadEligibility.workspace === loadedWorkspace && reloadEligibility.repository === reloadRepository
+              ? reloadEligibility.revisions : undefined}
             onCreateDraft={handleValidateEdit}
             onEditNodeEnablement={canEditSemantic ? handleOpenNodeEnablement : undefined}
             loadBindingHistory={loadBindingHistory}

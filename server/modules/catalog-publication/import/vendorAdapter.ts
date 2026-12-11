@@ -87,6 +87,7 @@ const DOCUMENT_FIELD_KEYS = new Set([
   "childNodes",
 ]);
 const PROPERTY_FIELD_KEYS = new Set([
+  "supportsDtsHotReload",
   "displayName",
   "valueShape",
   "units",
@@ -233,6 +234,7 @@ const contentFingerprint = (content: SupportedDefinitionContent): string =>
     "/documentation": content.documentation,
     "/unit": content.unit ?? null,
     "/valueSchema": content.valueSchema,
+    "/supportsDtsHotReload": content.supportsDtsHotReload === true,
     ...(content.examples !== undefined ? { "/examples": content.examples } : {}),
     ...(content.dtsExamples !== undefined ? { "/dtsExamples": content.dtsExamples } : {}),
   } as unknown as ContractJsonValue);
@@ -247,6 +249,7 @@ const predecessorContent = (
       ...(revision.unit !== undefined ? { unit: revision.unit } : {}),
       valueSchema: revision.valueSchema,
       ...(revision.examples !== undefined ? { examples: revision.examples } : {}),
+      ...(revision.supportsDtsHotReload !== undefined ? { supportsDtsHotReload: revision.supportsDtsHotReload } : {}),
       ...(revision.dtsExamples !== undefined ? { dtsExamples: revision.dtsExamples } : {}),
     },
     "predecessor.content",
@@ -990,6 +993,7 @@ export async function importVendorCatalog(
         documentation,
         ...(property.units !== undefined ? { unit: property.units } : {}),
         valueSchema: withConstraints.value,
+        ...(property.supportsDtsHotReload !== undefined ? { supportsDtsHotReload: property.supportsDtsHotReload } : {}),
       };
       const validated = validateSupportedDefinitionContent(contentInput, `${propertyPath}.content`);
       if (!validated.ok) {
@@ -1050,7 +1054,8 @@ export async function importVendorCatalog(
         const previousFingerprint = previous
           ? contentFingerprint(previous)
           : canonicalDigest(revisionContentModel(existingDefinition.content.revision));
-        const nextFingerprint = contentFingerprint(content);
+        const effectiveHotReload = content.supportsDtsHotReload ?? previous?.supportsDtsHotReload ?? false;
+        const nextFingerprint = contentFingerprint({ ...content, supportsDtsHotReload: effectiveHotReload });
         if (previous && previousFingerprint === nextFingerprint) {
           dispositions.push(
             disposition(propertyPath, "unchanged", "published definition retained", [
@@ -1072,11 +1077,13 @@ export async function importVendorCatalog(
           ? serializeContract({
               "/unit": previous.unit ?? null,
               "/valueSchema": previous.valueSchema,
+              "/supportsDtsHotReload": previous.supportsDtsHotReload === true,
             } as unknown as ContractJsonValue)
           : "";
         const nextSemantic = serializeContract({
           "/unit": content.unit ?? null,
           "/valueSchema": content.valueSchema,
+          "/supportsDtsHotReload": effectiveHotReload,
         } as unknown as ContractJsonValue);
         const reviseClass = previousSemantic === nextSemantic ? "documentation" : "semantic";
         const revisionId = allocate("drev");

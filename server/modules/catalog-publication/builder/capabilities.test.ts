@@ -16,6 +16,8 @@ describe("catalog publication capability allow-list", () => {
     const content = { displayName: "Limit", documentation: "", valueSchema: { type: "integer" } };
     const validate = (extra: object) => validateSupportedDefinitionContent({ ...content, ...extra }, "content");
     expect(validate({})).toEqual({ ok: true, value: content });
+    expect(validate({ supportsDtsHotReload: false })).toEqual({ ok: true, value: { ...content, supportsDtsHotReload: false } });
+    expect(validate({ supportsDtsHotReload: "true" })).toMatchObject({ ok: false, error: { detail: "invalid-dts-hot-reload", path: "content.supportsDtsHotReload" } });
     expect(validate({ dtsExamples: null })).toMatchObject({ ok: true, value: { dtsExamples: null } });
     expect(validate({ dtsExamples: ["\r\n\tlimit =\r\n\t\t<0x3>; // value  \r\n \r\n"] })).toMatchObject({
       ok: true, value: { dtsExamples: ["\tlimit =\n\t\t<0x3>; // value  "] },

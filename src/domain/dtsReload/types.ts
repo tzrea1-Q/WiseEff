@@ -3,6 +3,7 @@ import type { ReloadValueShape } from "./valueShape";
 export type { ReloadValueShape } from "./valueShape";
 
 export type DtsReloadCandidateBlockReason =
+  | "definition-does-not-support-reload"
   | "no-node-path"
   | "unsupported-value-shape"
   | "no-baseline-value";
@@ -266,6 +267,7 @@ export type ReloadConfigurationAdminView = {
 };
 
 export const dtsReloadBlockReasonLabels: Record<DtsReloadCandidateBlockReason, string> = {
+  "definition-does-not-support-reload": "项目采用的参数定义未声明支持 DTS 热重载",
   "no-node-path": "缺少绝对节点路径，无法作为 target-path",
   "unsupported-value-shape": "当前仅支持 u32/u8/u16 cell 数组（含 /bits/ 8）、单字符串、字符串列表、GPIO 风格 phandle 数组、裸 phandle 列表、布尔、空属性、mixed 与 /delete-property/",
   "no-baseline-value": "缺少库基线值，无法对比调试值"

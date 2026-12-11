@@ -155,7 +155,9 @@ export function impactSummaryFromReport(impact: CatalogImpactReport): {
 }
 
 const capabilityContract = (changeSet: readonly CatalogChange[], documents: readonly CatalogReleaseDocument[], hasSubjectRules: boolean, hasDtsExamples: boolean, installChain: boolean): CapabilityContract => {
-  const identity = CATALOG_CAPABILITY_ALLOW_LIST;
+  const { dtsHotReload, ...legacyIdentity } = CATALOG_CAPABILITY_ALLOW_LIST;
+  const identity = documents.some(doc => doc.kind === "definition" && doc.content.revision.supportsDtsHotReload !== undefined)
+    ? { ...legacyIdentity, dtsHotReload } : legacyIdentity;
   const { maxDtsExamples, maxDtsExampleChars, ...legacyBudgets } = identity.budgets;
   const budgets = hasDtsExamples ? { ...legacyBudgets, maxDtsExamples, maxDtsExampleChars } : legacyBudgets;
   const revision = installChain ? CATALOG_INSTALL_CHAIN_CAPABILITY_REVISION : hasSubjectRules
@@ -280,6 +282,7 @@ export const contentClassOf = (
 ): "documentation" | "semantic" => {
   const previousSemantic = serializeContract({
     "/unit": previous.unit ?? null,
+    "/supportsDtsHotReload": previous.supportsDtsHotReload === true,
     "/valueSchema": previous.valueSchema,
     "/matching": previous.matching,
     "/lifecycle": previous.lifecycle,
@@ -287,6 +290,7 @@ export const contentClassOf = (
   });
   const nextSemantic = serializeContract({
     "/unit": next.unit ?? null,
+    "/supportsDtsHotReload": next.supportsDtsHotReload === true,
     "/valueSchema": next.valueSchema,
     "/matching": next.matching,
     "/lifecycle": next.lifecycle,
@@ -490,6 +494,7 @@ const buildDefinitionDocument = (
       selectorKind: subject.content.selector.kind,
     },
     ...(content.examples != null ? { examples: content.examples } : {}),
+    ...(content.supportsDtsHotReload ? { supportsDtsHotReload: true } : {}),
     ...(content.dtsExamples != null ? { dtsExamples: content.dtsExamples } : {}),
     contentDigest: "sha256:" + "0".repeat(64),
   };
@@ -551,6 +556,9 @@ const applyCreateDefinition = (
   if (subject.content.lifecycle !== "active") {
     return { kind: "subject-not-active", subjectId: change.subjectId };
   }
+  if (content.value.supportsDtsHotReload && subject.content.kind === "configuration-schema") {
+    return { kind: "unsupported-catalog-capability", path: `${path}.content.supportsDtsHotReload`, detail: "dts-hot-reload-requires-dts-subject" };
+  }
   const dtsExamples = validateDtsExamples(content.value.dtsExamples, `${path}.content.dtsExamples`, CATALOG_CAPABILITY_ALLOW_LIST, {
     propertyKey: parsed.value, subjectKind: subject.content.kind, schema: content.value.valueSchema,
   });
@@ -576,13 +584,18 @@ export const revisedDefinitionContent = (
   current: CatalogReleaseDefinitionDocument["content"]["revision"],
   content: SupportedDefinitionContent,
 ) => {
-  const { description: oldDescription, unit: oldUnit, examples: oldExamples, dtsExamples: oldDtsExamples, ...retained } = current;
+  const { description: oldDescription, unit: oldUnit, examples: oldExamples, dtsExamples: oldDtsExamples,
+    supportsDtsHotReload: previousHotReload, ...retained } = current;
   const description = content.description === undefined ? oldDescription : content.description;
   const unit = content.unit === undefined ? oldUnit : content.unit;
   const examples = content.examples === undefined ? oldExamples : content.examples;
   const dtsExamples = content.dtsExamples === undefined ? oldDtsExamples : content.dtsExamples;
+  // Preserve the original representation when an old omitted flag is explicitly re-saved as false.
+  const supportsDtsHotReload = previousHotReload === undefined && content.supportsDtsHotReload === false
+    ? undefined : content.supportsDtsHotReload ?? previousHotReload;
   return {
     ...retained,
+    ...(supportsDtsHotReload !== undefined ? { supportsDtsHotReload } : {}),
     displayName: content.displayName,
     documentation: content.documentation,
     valueSchema: content.valueSchema,
@@ -593,11 +606,15 @@ export const revisedDefinitionContent = (
   };
 };
 
-function validateRevisedDtsExamples(
+function validateRevisedDtsContent(
   current: CatalogReleaseDefinitionDocument, content: SupportedDefinitionContent, path: string,
 ) {
   const { propertyKey, revision } = current.content;
   const { selectorKind } = revision.matching;
+  if (content.supportsDtsHotReload && selectorKind === "configuration-schema-id") {
+    return { ok: false, error: { kind: "unsupported-catalog-capability", path: `${path}.content.supportsDtsHotReload`,
+      detail: "dts-hot-reload-requires-dts-subject" } } as const;
+  }
   return validateDtsExamples(
     content.dtsExamples === undefined ? revision.dtsExamples : content.dtsExamples,
     `${path}.content.dtsExamples`, CATALOG_CAPABILITY_ALLOW_LIST,
@@ -640,8 +657,8 @@ const applyDefinitionLifecycleChange = (
   if (!current) {
     return { kind: "invalid-input", reason: `definition not found:${change.definitionId}` };
   }
-  const dtsExamples = validateRevisedDtsExamples(current, content.value, path);
-  if (!dtsExamples.ok) return dtsExamples.error;
+  const validated = validateRevisedDtsContent(current, content.value, path);
+  if (!validated.ok) return validated.error;
   if (current.content.revision.lifecycle === targetLifecycle) {
     return { kind: "noop", document: current };
   }
@@ -703,8 +720,8 @@ const applyReviseDefinition = (
     return { kind: "invalid-input", reason: `definition not found:${change.definitionId}` };
   }
   if (content?.ok) {
-    const dtsExamples = validateRevisedDtsExamples(current, content.value, path);
-    if (!dtsExamples.ok) return dtsExamples.error;
+    const validated = validateRevisedDtsContent(current, content.value, path);
+    if (!validated.ok) return validated.error;
   }
   const revisionContent = current.content.revision;
   if (change.successorDefinitionId === change.definitionId) {

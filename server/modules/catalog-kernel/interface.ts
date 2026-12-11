@@ -219,6 +219,7 @@ export interface DefinitionContent {
   readonly schemaDefault: OptionalValue<ParameterValue>;
   readonly examples: readonly ParameterValue[];
   readonly dtsExamples?: readonly string[];
+  readonly supportsDtsHotReload?: boolean;
   readonly matching: DefinitionMatchingMetadata;
 }
 

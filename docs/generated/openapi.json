@@ -44996,6 +44996,9 @@
                             "type": "string"
                           }
                         },
+                        "supportsDtsHotReload": {
+                          "type": "boolean"
+                        },
                         "publishedInCatalogReleaseId": {
                           "type": "string"
                         }
@@ -45346,6 +45349,9 @@
                             "items": {
                               "type": "string"
                             }
+                          },
+                          "supportsDtsHotReload": {
+                            "type": "boolean"
                           },
                           "publishedInCatalogReleaseId": {
                             "type": "string"
@@ -45729,6 +45735,9 @@
                               "type": "string"
                             }
                           },
+                          "supportsDtsHotReload": {
+                            "type": "boolean"
+                          },
                           "publishedInCatalogReleaseId": {
                             "type": "string"
                           }
@@ -46079,6 +46088,9 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "supportsDtsHotReload": {
+                              "type": "boolean"
                             },
                             "publishedInCatalogReleaseId": {
                               "type": "string"
@@ -93984,6 +93996,9 @@
               "type": "string"
             }
           },
+          "supportsDtsHotReload": {
+            "type": "boolean"
+          },
           "projectIds": {
             "type": "array",
             "items": {
@@ -95769,6 +95784,9 @@
                         "type": "string"
                       }
                     },
+                    "supportsDtsHotReload": {
+                      "type": "boolean"
+                    },
                     "publishedInCatalogReleaseId": {
                       "type": "string"
                     }
@@ -96139,6 +96157,9 @@
                     "items": {
                       "type": "string"
                     }
+                  },
+                  "supportsDtsHotReload": {
+                    "type": "boolean"
                   },
                   "publishedInCatalogReleaseId": {
                     "type": "string"
@@ -97249,6 +97270,9 @@
                     "type": "string"
                   }
                 },
+                "supportsDtsHotReload": {
+                  "type": "boolean"
+                },
                 "publishedInCatalogReleaseId": {
                   "type": "string"
                 }
@@ -97404,6 +97428,9 @@
                 "items": {
                   "type": "string"
                 }
+              },
+              "supportsDtsHotReload": {
+                "type": "boolean"
               },
               "publishedInCatalogReleaseId": {
                 "type": "string"
@@ -104433,6 +104460,9 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "supportsDtsHotReload": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -104556,6 +104586,9 @@
                                     "items": {
                                       "type": "string"
                                     }
+                                  },
+                                  "supportsDtsHotReload": {
+                                    "type": "boolean"
                                   }
                                 },
                                 "required": [
@@ -104643,6 +104676,9 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "supportsDtsHotReload": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -104732,6 +104768,9 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "supportsDtsHotReload": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -104812,6 +104851,9 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "supportsDtsHotReload": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -104952,6 +104994,26 @@
                   "impactSummary": {
                     "type": "object",
                     "properties": {
+                      "definitionDtsHotReloadChange": {
+                        "type": "object",
+                        "properties": {
+                          "definitionId": {
+                            "type": "string"
+                          },
+                          "before": {
+                            "type": "boolean"
+                          },
+                          "after": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "definitionId",
+                          "before",
+                          "after"
+                        ],
+                        "additionalProperties": false
+                      },
                       "addedDefinitionCount": {
                         "type": "number"
                       },
@@ -105600,6 +105662,26 @@
                       "impactSummary": {
                         "type": "object",
                         "properties": {
+                          "definitionDtsHotReloadChange": {
+                            "type": "object",
+                            "properties": {
+                              "definitionId": {
+                                "type": "string"
+                              },
+                              "before": {
+                                "type": "boolean"
+                              },
+                              "after": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "definitionId",
+                              "before",
+                              "after"
+                            ],
+                            "additionalProperties": false
+                          },
                           "addedDefinitionCount": {
                             "type": "number"
                           },
@@ -106545,6 +106627,26 @@
                       "impactSummary": {
                         "type": "object",
                         "properties": {
+                          "definitionDtsHotReloadChange": {
+                            "type": "object",
+                            "properties": {
+                              "definitionId": {
+                                "type": "string"
+                              },
+                              "before": {
+                                "type": "boolean"
+                              },
+                              "after": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "definitionId",
+                              "before",
+                              "after"
+                            ],
+                            "additionalProperties": false
+                          },
                           "addedDefinitionCount": {
                             "type": "number"
                           },
@@ -107206,6 +107308,26 @@
                   "impactSummary": {
                     "type": "object",
                     "properties": {
+                      "definitionDtsHotReloadChange": {
+                        "type": "object",
+                        "properties": {
+                          "definitionId": {
+                            "type": "string"
+                          },
+                          "before": {
+                            "type": "boolean"
+                          },
+                          "after": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "definitionId",
+                          "before",
+                          "after"
+                        ],
+                        "additionalProperties": false
+                      },
                       "addedDefinitionCount": {
                         "type": "number"
                       },
@@ -108146,6 +108268,26 @@
               "impactSummary": {
                 "type": "object",
                 "properties": {
+                  "definitionDtsHotReloadChange": {
+                    "type": "object",
+                    "properties": {
+                      "definitionId": {
+                        "type": "string"
+                      },
+                      "before": {
+                        "type": "boolean"
+                      },
+                      "after": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "definitionId",
+                      "before",
+                      "after"
+                    ],
+                    "additionalProperties": false
+                  },
                   "addedDefinitionCount": {
                     "type": "number"
                   },

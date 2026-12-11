@@ -74,6 +74,7 @@ const revisionModel = (
   if (revision.unit !== undefined) model["/unit"] = revision.unit;
   if (revision.examples !== undefined) model["/examples"] = revision.examples;
   if (revision.dtsExamples !== undefined) model["/dtsExamples"] = revision.dtsExamples;
+  if (revision.supportsDtsHotReload !== undefined) model["/supportsDtsHotReload"] = revision.supportsDtsHotReload;
   return model;
 };
 
@@ -241,6 +242,15 @@ export const refreshAuthoritativeSource = (
     normalizedDigest: document.normalizedDigest,
   }));
   refreshReleaseAggregateDigest(release);
+};
+
+/** Opt one synthetic driver parameter into live reload before installing this test release. */
+export const enableFixtureDtsHotReload = (release: CatalogReleaseNode, definitionId: string): void => {
+  const draft = mutable(release);
+  const definition = draft.documents.find((document) => document.kind === "definition" && document.content.id === definitionId);
+  if (!definition || definition.kind !== "definition") throw new Error(`Unknown reload fixture definition: ${definitionId}`);
+  definition.content.revision.supportsDtsHotReload = true;
+  refreshAuthoritativeSource(draft);
 };
 
 const refreshDocumentAndReleaseDigests = (

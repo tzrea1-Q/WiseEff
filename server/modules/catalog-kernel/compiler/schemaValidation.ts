@@ -7,6 +7,7 @@ import {
   catalogManifestSchema,
   catalogOwnerReleaseSchema,
   definitionDtsExamplesSchema,
+  definitionDtsHotReloadSchema,
 } from "./contractArtifacts";
 
 interface ValidateFunction {
@@ -60,6 +61,7 @@ function bundleSchemaForValidation() {
   bytes.format = paddedBase64Format;
   // Add authoring support without changing the frozen schema bytes for old bundles.
   schema.$defs.definitionRevision.properties.dtsExamples = definitionDtsExamplesSchema;
+  schema.$defs.definitionRevision.properties.supportsDtsHotReload = definitionDtsHotReloadSchema;
   return schema;
 }
 

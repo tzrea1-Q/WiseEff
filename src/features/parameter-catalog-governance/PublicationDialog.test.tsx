@@ -130,6 +130,9 @@ it("saves and previews multiline DTS examples through the create form", async ()
   await user.type(screen.getByLabelText("属性键"), "trx_plim");
   await selectControlOption(screen.getByLabelText(publicationCopy.valueType), "string-list");
   const examples = screen.getByLabelText(publicationCopy.examples);
+  const reload = screen.getByRole("checkbox", { name: "支持 DTS 热重载" });
+  expect(reload).not.toBeChecked();
+  await user.click(reload);
   expect(examples.tagName).toBe("TEXTAREA");
   fireEvent.change(examples, { target: { value: 'other = "5017";' } });
   await user.click(screen.getByRole("button", { name: "保存草稿" }));
@@ -139,12 +142,12 @@ it("saves and previews multiline DTS examples through the create form", async ()
   fireEvent.change(examples, { target: { value: 'trx_plim =\n "5017", "-1", "6|9|10", "3|4";' } });
   await user.click(screen.getByRole("button", { name: "保存草稿" }));
   await waitFor(() => expect(createProposal).toHaveBeenCalledWith(expect.objectContaining({
-    requestedChange: expect.objectContaining({ content: expect.objectContaining({ examples: [["5017", "-1", "6|9|10", "3|4"]] }) })
+    requestedChange: expect.objectContaining({ content: expect.objectContaining({ supportsDtsHotReload: true, examples: [["5017", "-1", "6|9|10", "3|4"]] }) })
   }), expect.anything()));
   await user.click(screen.getByRole("button", { name: "预览发布" }));
   await confirm("确认预览");
   await waitFor(() => expect(createCandidate).toHaveBeenCalledWith({ changeSet: [expect.objectContaining({
-    content: expect.objectContaining({ examples: [["5017", "-1", "6|9|10", "3|4"]] })
+    content: expect.objectContaining({ supportsDtsHotReload: true, examples: [["5017", "-1", "6|9|10", "3|4"]] })
   })] }, expect.anything()));
 });
 

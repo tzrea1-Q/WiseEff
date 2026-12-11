@@ -560,9 +560,9 @@ export const installPublishedCatalogMatchChain = async (
 
 export const installPublishedReleaseA = async (
   pool: pg.Pool,
+  aBundle: CatalogReleaseBundle = firstReleaseBundle(),
 ): Promise<{ compiledA: CompiledCatalogRelease; pinA: CatalogReleasePin }> => {
   const installer = createCatalogInstaller(pool);
-  const aBundle = firstReleaseBundle();
   const compiledA = compileOrThrow(aBundle);
   await installOrThrow(
     installer,

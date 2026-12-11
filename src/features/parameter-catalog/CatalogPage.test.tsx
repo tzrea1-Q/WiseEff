@@ -864,7 +864,8 @@ describe("CatalogPage", { timeout: 15_000 }, () => {
     const user = userEvent.setup();
     const ports = createMockCatalogPorts({ scenario: "ready" });
     const base = await ports.catalog.getDefinition(CATALOG_DEFINITION_ID);
-    const previous = { ...base.item.currentRevision, id: "revision-old", revisionNumber: 1, displayName: "原显示名称", documentation: "- **原说明**" };
+    const previous = { ...base.item.currentRevision, id: "revision-old", revisionNumber: 1, displayName: "原显示名称",
+      documentation: "- **原说明**", supportsDtsHotReload: true };
     const revisions = vi.spyOn(ports.catalog, "listDefinitionRevisions").mockImplementation(async (_id, query) => ({
       catalogReleaseId: CATALOG_RELEASE_ID, totalCount: 2,
       items: [query?.cursor ? previous : base.item.currentRevision],
@@ -879,6 +880,9 @@ describe("CatalogPage", { timeout: 15_000 }, () => {
     expect(compare).toHaveTextContent("原显示名称");
     expect(compare).toHaveTextContent(base.item.currentRevision.displayName);
     expect(within(compare).getByText("原显示名称").closest("tr")).toHaveAttribute("data-changed", "true");
+    const reloadRow = within(compare).getByRole("rowheader", { name: "支持 DTS 热重载" }).closest("tr")!;
+    expect(reloadRow).toHaveAttribute("data-changed", "true");
+    expect(within(reloadRow).getAllByRole("cell").map(cell => cell.textContent)).toEqual(["是", "否"]);
     const documentationRow = within(compare).getByRole("rowheader", { name: "说明" }).closest("tr")!;
     expect(documentationRow).toHaveAttribute("data-changed", "true");
     expect(within(documentationRow).getByRole("listitem").querySelector("strong")).toHaveTextContent("原说明");

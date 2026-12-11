@@ -83,7 +83,7 @@ function startRestoreBaselineRun(
   return startRestoreBaselineRunService(db, objectStore, principal, input, context);
 }
 
-function candidateRow() {
+function candidateRow(supportsDtsHotReload: boolean) {
   return {
     binding_id: "binding-1",
     project_id: "project-1",
@@ -98,7 +98,7 @@ function candidateRow() {
     source_locator: { nodePath: "/amba/i2c@1/dev@6E", propertyKey: "watchdog_time" },
     value_kind: "number",
     value_payload: 6000,
-    definition_content: { unit: "ms" },
+    definition_content: { unit: "ms", supportsDtsHotReload },
     value_schema: { type: "number" },
     property_key: "watchdog_time",
     display_name: "Watchdog",
@@ -115,7 +115,7 @@ function candidateRow() {
   };
 }
 
-function createRestoreDb(options: { residue: Record<string, unknown> | null }) {
+function createRestoreDb(options: { residue: Record<string, unknown> | null; supportsDtsHotReload?: boolean }) {
   const calls: QueryCall[] = [];
   const inserts: Array<{ purpose: unknown; status: unknown }> = [];
 
@@ -131,7 +131,7 @@ function createRestoreDb(options: { residue: Record<string, unknown> | null }) {
     }
 
     if (normalized.includes("from project_parameter_bindings") || normalized.includes("as binding_id")) {
-      return { rows: [candidateRow()] as Row[], rowCount: 1 };
+      return { rows: [candidateRow(options.supportsDtsHotReload ?? true)] as Row[], rowCount: 1 };
     }
 
     if (normalized.includes("md5(string_agg") || normalized.includes("from parameter_drafts") || normalized.includes("from dts_release_baseline") || normalized.includes("from project_parameter_files")) {
@@ -305,6 +305,23 @@ describe("startRestoreBaselineRun", () => {
     expect(auditKinds).toContain("dts-reload-restore-started");
     expect(auditKinds).toContain("dts-reload-restore-validated");
     expect(auditKinds).not.toContain("dts-reload-run-start");
+  });
+
+  it("retains residue when its current effective definition disallows a compensating reload", async () => {
+    const { db, calls, inserts } = createRestoreDb({
+      supportsDtsHotReload: false,
+      residue: {
+        organization_id: "org-1", device_id: "bridge:lab-1", project_id: "project-1",
+        source_run_id: "run-residue", recorded_at: "2026-08-10T00:00:00.000Z",
+        parameters: [{ bindingId: "binding-1", propertyKey: "watchdog_time",
+          nodePath: "/amba/i2c@1/dev@6E", baselineValue: "<6000>", debugValue: "<7000>" }]
+      }
+    });
+    await expect(startRestoreBaselineRun(db, objectStore(), auth(), {
+      projectId: "project-1", deviceId: "bridge:lab-1"
+    })).rejects.toMatchObject({ details: { bindingId: "binding-1", blockReason: "definition-does-not-support-reload" } });
+    expect(inserts).toEqual([]);
+    expect(calls.some(({ text }) => /delete from dts_reload_device_residue/i.test(text))).toBe(false);
   });
 
   it("rejects residue from another project", async () => {

@@ -1232,34 +1232,40 @@ describe("DtsReloadPage", () => {
     await waitFor(() => expect(nextTrigger).toHaveFocus());
   });
 
-  it("keeps blocked candidates read-only while allowing their full details to be inspected", async () => {
-    const user = userEvent.setup({ delay: null });
+  it("hides a blocked binding from the table and the module tree even with a stale client response", async () => {
     const repository = createRepository({
       listCandidates: vi.fn(async () => ({
-        items: [
-          candidate({
-            bindingId: "binding-blocked",
-            displayName: "Blocked",
-            debuggable: false,
-            blockReason: "unsupported-value-shape"
-          })
-        ]
+        items: [candidate(), candidate({
+          bindingId: "blocked", module: "启动配置", displayName: "Boot-only",
+          debuggable: false, blockReason: "definition-does-not-support-reload"
+        })]
       }))
     });
-
     renderPage(repository);
+    expect(await screen.findByRole("checkbox", { name: "选择 Watchdog" })).toBeInTheDocument();
+    expect(screen.queryByText("Boot-only")).not.toBeInTheDocument();
+    expect(screen.queryByText("启动配置")).not.toBeInTheDocument();
+    expect(screen.getByText("显示 1 / 1 项")).toBeInTheDocument();
+  });
 
-    expect(await screen.findByText("Blocked")).toBeInTheDocument();
-    const edit = screen.getByRole("button", { name: /查看 Blocked/ });
-    expect(edit).toBeEnabled();
-    const operations = edit.closest("td")!;
-    expect(within(operations).getByText("仅查看")).toHaveAttribute("title", expect.stringContaining("u32/u8/u16 cell 数组"));
-    await user.click(edit);
-    const details = screen.getByRole("dialog", { name: "Blocked" });
-    expect(within(details).getByText(/GPIO 风格 phandle 数组/)).toBeInTheDocument();
-    expect(within(details).getByRole("textbox")).toHaveAttribute("readonly");
-    expect(within(details).queryByRole("button", { name: "加入本轮重载" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "本轮重载" })).not.toBeInTheDocument();
+  it("rechecks eligibility on return and discards an open editor value authored for an older pin", async () => {
+    const pinned = (revision: string) => candidate({ protectedReferencePin: {
+      kind: "canonical-pin", bindingId: "binding-1", definitionRevisionId: revision
+    } });
+    const listCandidates = vi.fn().mockResolvedValueOnce({ items: [pinned("one")] })
+      .mockResolvedValueOnce({ items: [pinned("two")] }).mockResolvedValue({ items: [] });
+    renderPage(createRepository({ listCandidates }));
+    const user = userEvent.setup({ delay: null });
+    await user.click(await screen.findByRole("button", { name: "编辑 Watchdog" }));
+    const input = screen.getByRole("textbox", { name: "Watchdog 调试值" });
+    await user.clear(input);
+    await user.paste("<7000>");
+    act(() => window.dispatchEvent(new Event("focus")));
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Watchdog 调试值" })).toHaveValue("<6000>"));
+    expect(screen.getByRole("button", { name: "加入本轮重载" })).toBeDisabled();
+    act(() => window.dispatchEvent(new CustomEvent("wiseeff:canonical-requests-changed", { detail: { projectId: "project-1" } })));
+    await screen.findByText("当前项目暂无支持 DTS 热重载并满足调试条件的参数。");
+    expect(screen.queryByRole("dialog", { name: "Watchdog" })).not.toBeInTheDocument();
   });
 
   it("filters the candidate table to workbench hand-off ids and does not auto-fill the tray", async () => {
@@ -1467,7 +1473,7 @@ describe("DtsReloadPage", () => {
     renderPage(repository);
 
     expect((await screen.findAllByText("Watchdog")).length).toBeGreaterThan(0);
-    expect(screen.getByText("仅查看")).toHaveAttribute("title", expect.stringContaining("缺少库基线值"));
+    expect(screen.queryByText("Blocked")).not.toBeInTheDocument();
 
     const moduleTree = screen.getByRole("tree", { name: "业务模块树" });
     const uartModule = within(moduleTree).getByRole("treeitem", {
@@ -1543,32 +1549,15 @@ describe("DtsReloadPage", () => {
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:overlay");
   });
 
-  it("does not allow selecting a not-debuggable parameter", async () => {
+  it("keeps a fully excluded handoff empty until the user explicitly clears it", async () => {
     const user = userEvent.setup({ delay: null });
-    const repository = createRepository({
-      listCandidates: vi.fn(async () => ({
-        items: [
-          candidate({
-            bindingId: "binding-blocked",
-            displayName: "Blocked",
-            debuggable: false,
-            blockReason: "unsupported-value-shape"
-          })
-        ]
-      }))
-    });
-
-    renderPage(repository);
-
-    expect(await screen.findByText("Blocked")).toBeInTheDocument();
-    const checkbox = screen.getByLabelText("选择 Blocked");
-    expect(checkbox).toBeDisabled();
-    await user.click(screen.getByText("Blocked"));
-    expect(screen.queryByRole("region", { name: "本轮重载" })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "查看 Blocked" }));
-    const details = screen.getByRole("dialog", { name: "Blocked" });
-    expect(within(details).getByText(/u32\/u8\/u16 cell 数组/)).toBeInTheDocument();
-    expect(within(details).getByText(/GPIO 风格 phandle 数组/)).toBeInTheDocument();
+    renderPage(createRepository(), { initialBindingIds: ["stale-id"] });
+    const handoff = await screen.findByRole("status", { name: "工作台带入的参数" });
+    expect(handoff).toHaveTextContent("已从参数工作台带入 0 个参数，另有 1 个当前不符合热重载条件或已不存在");
+    expect(screen.queryByRole("checkbox", { name: "选择 Watchdog" })).not.toBeInTheDocument();
+    expect(screen.getByText("显示 0 / 0 项")).toBeInTheDocument();
+    await user.click(within(handoff).getByRole("button", { name: "显示全部" }));
+    expect(screen.getByRole("checkbox", { name: "选择 Watchdog" })).toBeInTheDocument();
   });
 
   it("marks sensitive candidates before start and requires critical confirmation token", async () => {

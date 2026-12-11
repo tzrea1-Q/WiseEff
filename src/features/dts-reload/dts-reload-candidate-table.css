@@ -66,10 +66,6 @@
   min-width: 0;
 }
 
-.dts-reload-candidate-table__identity.is-blocked {
-  opacity: 0.8;
-}
-
 .dts-reload-candidate-table__identity strong {
   display: block;
   overflow: hidden;
@@ -156,14 +152,6 @@
 .dts-reload-candidate-table .dts-reload-candidate-table__edit:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--dts-workbench-blue, var(--primary)) 45%, transparent);
   outline-offset: 2px;
-}
-
-.dts-reload-candidate-table td:last-child .dts-reload-status-text {
-  display: inline-block;
-  max-width: 100%;
-  overflow-wrap: anywhere;
-  white-space: normal;
-  text-align: center;
 }
 
 .dts-reload-active-filters {

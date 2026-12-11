@@ -59,6 +59,8 @@ To restore a node, use **Rollback snapshot** in Node debugging (`/node-debugging
 
 ## Pre-flight and deploy a DTS reload
 
+The candidate list includes project bindings whose effective definition revision declares DTS hot-reload support and whose DTS source, node path, value shape and required baseline are usable. The module navigator and filters show only drivers and modules with eligible descendants. If no candidates are available, check the declaration in definition management and confirm the project has adopted that revision. Verify the running driver's behavior after deployment.
+
 In Parameter debugging (`/dts-reload`):
 
 1. Select the project and candidates, compare each library baseline with its debug value, and explicitly add edits to the reload batch. Expand the batch summary above the candidates to review or edit selected values. Closing an unsaved editor offers continuing or discarding it. The platform generates the overlay, so you do not need to write it manually. Debug values apply only to this run and do not update the parameter library, drafts, or release baseline.

@@ -464,9 +464,14 @@ export function createMockCatalogPorts(options: CatalogMockOptions = {}): {
         if (JSON.stringify(currentSchema) !== JSON.stringify(nextSchema)) {
           return true;
         }
-        return change.content.unit !== undefined && change.content.unit !== (current.unit?.symbol ?? null);
+        return (change.content.unit !== undefined && change.content.unit !== (current.unit?.symbol ?? null)) ||
+          (change.content.supportsDtsHotReload !== undefined && change.content.supportsDtsHotReload !== (current.supportsDtsHotReload === true));
       });
       const [revision] = revised;
+      const reloadChange = parsed.changeSet.length === 1 && revision?.content?.supportsDtsHotReload !== undefined &&
+        revision.content.supportsDtsHotReload !== (store.definition.currentRevision.supportsDtsHotReload === true)
+        ? { definitionId: revision.definitionId, before: store.definition.currentRevision.supportsDtsHotReload === true,
+          after: revision.content.supportsDtsHotReload } : undefined;
       const lifecycleOnly = parsed.changeSet.length === 1 && revision?.op === "revise-definition" &&
         revision.content === undefined && revision.successorDefinitionId !== undefined;
       const candidate = {
@@ -476,6 +481,7 @@ export function createMockCatalogPorts(options: CatalogMockOptions = {}): {
         riskClass:
           addedSubjects.length > 0 || semantic || fakeDocumentation ? ("high" as const) : ("low" as const),
         impactSummary: {
+          ...(reloadChange ? { definitionDtsHotReloadChange: reloadChange } : {}),
           addedDefinitionCount: parsed.changeSet.filter((change) => change.op === "create-definition").length
             + addedSubjects.reduce(
               (count, change) =>

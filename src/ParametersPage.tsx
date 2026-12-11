@@ -22,6 +22,7 @@ import { ParameterDraftDialog } from "./components/ParameterDraftDialog";
 import { shouldSummarizeComplexParameter } from "./parameterValueKind";
 import { useTopBarActions } from "./components/layout";
 import type { ParameterPageActions } from "./app/routes";
+import type { DtsReloadRepository } from "@/application/ports/DtsReloadRepository";
 import type { ProjectInitializationStatus } from "./domain/parameters/types";
 import { archivedParameterLinkNotice, type ArchivedParameterLinkNotice } from "./domain/parameters/archivedLink";
 import {
@@ -82,6 +83,7 @@ type ParametersPageProps = {
   organizationId?: string;
   parameterActions?: ParameterPageActions;
   topologyRepository?: ParameterTopologyRepository;
+  reloadRepository?: Pick<DtsReloadRepository, "listCandidates">;
   canonicalRepository?: ParameterCatalogRepository;
   parameterRepository?: Pick<import("@/application/ports/ParameterRepository").ParameterRepository, "getParameter">;
   listConfigSets?: (projectId: string) => Promise<Array<{ id: string; name: string }>>;
@@ -102,6 +104,7 @@ export function ParametersPage({
   organizationId,
   parameterActions,
   topologyRepository,
+  reloadRepository,
   canonicalRepository,
   parameterRepository,
   parameterFileRepository,
@@ -1066,6 +1069,7 @@ export function ParametersPage({
             layoutMode={topologyLayoutMode}
             runtimeMode="api"
             topologyRepository={topologyRepository}
+            reloadRepository={reloadRepository}
             canonicalRepository={canonicalRepository}
             parameterFileRepository={parameterFileRepository}
             listConfigSets={listConfigSets}

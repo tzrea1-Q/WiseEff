@@ -33,6 +33,12 @@ import {
 const ready = deriveCatalogDomainState({ document: readyCatalogDocument });
 
 describe("publication operator state", () => {
+  it("includes explicit DTS capability only for DTS subjects and invalidates that preview on edits", () => {
+    const draft = { ...emptyPublicationDraft(), supportsDtsHotReload: true };
+    expect(buildCreateDefinitionChangeSet({ ...draft, subjectKind: "node-type" })).toMatchObject([{ content: { supportsDtsHotReload: true } }]);
+    expect(buildCreateDefinitionChangeSet({ ...draft, subjectKind: "configuration-schema" })?.[0]).not.toHaveProperty("content.supportsDtsHotReload");
+    expect(fingerprintPublicationDraft(draft)).not.toBe(fingerprintPublicationDraft({ ...draft, supportsDtsHotReload: false }));
+  });
   it("preserves DTS source in create/revise payloads and clears only an explicitly emptied list", () => {
     const draft = { ...emptyPublicationDraft(), propertyKey: "limit", displayName: "Limit", examples: "[3]" };
     const text = "\tlimit =\n\t\t<0x3>; // retain spaces  ";

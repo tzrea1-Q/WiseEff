@@ -111,6 +111,8 @@ export type SupportedDefinitionContent = {
   readonly valueSchema: SupportedValueSchema;
   readonly examples?: readonly ContractJsonValue[] | null;
   readonly dtsExamples?: readonly string[] | null;
+  /** Omission preserves an existing declaration. A new definition defaults to false. */
+  readonly supportsDtsHotReload?: boolean;
   /**
    * Lifecycle the revision is minted with. Absent means `active` for a new
    * definition; the reversible lifecycle operations set it explicitly.
@@ -302,6 +304,7 @@ export type BuildCompleteSuccessorInput = {
 };
 
 export type CapabilityAllowListIdentity = {
+  readonly dtsHotReload?: true;
   readonly revision: CatalogCapabilityAllowListRevision;
   readonly id: typeof CATALOG_CAPABILITY_ALLOW_LIST_ID;
   readonly valueTypes: readonly M1ValueSchemaType[];

@@ -428,6 +428,17 @@
   width: auto;
 }
 
+.definition-editor__checkbox {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.definition-editor__checkbox input[type="checkbox"] {
+  width: auto;
+  min-height: auto;
+}
+
 .parameter-catalog__history-body td > pre,
 .definition-editor__readonly pre:not(.definition-documentation > pre) {
   margin: 0;

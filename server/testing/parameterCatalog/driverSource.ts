@@ -7,7 +7,7 @@ import type { Database } from "../../shared/database/client";
 import { randomUUID } from "node:crypto";
 import type { AuthContext } from "../../modules/auth/types";
 import { getRootPostgresPool } from "../../shared/database/client";
-import { refreshAuthoritativeSource, validCatalogReleaseBundle } from "../../modules/catalog-kernel/compiler/__fixtures__/catalogReleaseBundle";
+import { enableFixtureDtsHotReload, refreshAuthoritativeSource, validCatalogReleaseBundle } from "../../modules/catalog-kernel/compiler/__fixtures__/catalogReleaseBundle";
 import { compileCatalogRelease } from "../../modules/catalog-kernel/compiler";
 import { jsonCatalogReleaseSource } from "../../modules/catalog-kernel/interface";
 import { installPublishedRelease } from "../../modules/catalog-kernel/install/installer";
@@ -76,10 +76,11 @@ export async function installDriverSourceFixture(
     idempotencyKey: string;
     reason: string;
     legacyPlacement?: boolean;
+    reloadDefinitionId?: string;
     additionalDrivers?: {
       subjectId: string;
       compatible: string;
-      definition?: { propertyKey: string; itemType: "integer" | "string" };
+      definition?: { propertyKey: string; itemType: "integer" | "string"; supportsDtsHotReload?: boolean };
     }[];
   },
 ): Promise<{ release: { id: string; digest: string }; driverModuleId: string }> {
@@ -109,11 +110,13 @@ export async function installDriverSourceFixture(
         delete sibling.content.revision.unit;
         sibling.content.revision.matching.sourceProperty = propertyKey;
         sibling.content.revision.valueSchema = {type: "array", items: {type: itemType}};
+        if (driver.definition.supportsDtsHotReload) sibling.content.revision.supportsDtsHotReload = true;
         first.documents.push(sibling);
       }
     }
     refreshAuthoritativeSource(first);
   }
+  if (input.reloadDefinitionId) enableFixtureDtsHotReload(first, input.reloadDefinitionId);
   const bundle = {
     schemaVersion: full.schemaVersion,
     targetReleaseId: first.manifest.release.id,

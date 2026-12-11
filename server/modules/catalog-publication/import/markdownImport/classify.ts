@@ -17,6 +17,7 @@ const comparableContent = (
   description: content.description ?? null, unit: content.unit ?? null,
   valueSchema: content.valueSchema, examples: content.examples ?? null,
   dtsExamples: content.dtsExamples ?? null,
+  supportsDtsHotReload: content.supportsDtsHotReload ?? false,
 });
 
 /** Classification owns existing and duplicate keys, so later outcome policy has one seam. */
@@ -65,6 +66,7 @@ export function classifyEntry(input: {
         const { item } = unwrapArraySchema(schema);
         return { "显示名": value.displayName, [F.documentation]: value.documentation, [F.description]: value.description ?? null,
           [F.unit]: value.unit ?? null, [F.type]: formatValueType(schema),
+          [F.supportsDtsHotReload]: value.supportsDtsHotReload ? "是" : "否",
           [F.typeDescription]: item.description ?? null, [F.minimum]: item.minimum ?? null, [F.maximum]: item.maximum ?? null,
           [F.minItems]: schema.minItems ?? null, [F.maxItems]: schema.maxItems ?? null,
           ...(replaceSchema ? { [F.typeConstraints]: schema } : {}), [F.example]: value.examples ?? null,

@@ -8,6 +8,7 @@ import { collectionPaths, consistencyReadOnlyRoutes } from "./consistency-routes
 import { compactQualityRoutes } from "./compact-routes";
 import { parseQualityLane, shouldRegisterConsistencyFixture } from "./quality-partition";
 import { installConsistencyReadGuard } from "./consistency";
+import { consistencyWorkbenchTest } from "./consistencyWorkbenchTest";
 import { AUDIT_KIND_LABELS } from "../../src/domain/audit/auditSlugLabels";
 import { detectBrowserBridgeTarget } from "../../src/infrastructure/http/bridgeReleaseSelection";
 import { parseParameterAdminModulesSubView } from "../../src/application/parameters/parameterAdminOrganizationPath";
@@ -118,7 +119,8 @@ for (const path of ["/node-debugging", "/dts-reload"]) {
   for (const readiness of ["returning", "first-time", "pairing", "connected"] as const) {
     const fixtureId = `Bridge readiness on ${path}: ${readiness} (${theme})`;
     if (!shouldRegisterConsistencyFixture(qualityLane, fixtureId)) continue;
-    test(fixtureId, async ({ context, page }, testInfo) => {
+    const workbenchTest = consistencyWorkbenchTest(path);
+    workbenchTest(fixtureId, async ({ context, page, openWorkbench }, testInfo) => {
       testInfo.annotations.push({ type: "setup", description: "Read-only UI fixtures replace Bridge listing, local health and target detection; the workbench and identity use the real API. This does not prove hardware pairing or device writes." });
       const blockedRequests = await installConsistencyReadGuard(context);
       const hostTarget = detectBrowserBridgeTarget(await page.evaluate(() => navigator.userAgent));
@@ -142,7 +144,7 @@ for (const path of ["/node-debugging", "/dts-reload"]) {
       await context.route("**/api/v1/debugging/targets/detect", async (request) => request.fulfill({ json: { items: [] } }));
       const [identity] = await Promise.all([
         page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/me"),
-        test.step("quality:navigation", () => page.goto(path))
+        test.step("quality:navigation", () => openWorkbench(path))
       ]);
       expect(identity.ok()).toBe(true);
       await test.step("quality:readiness", () => expectUsablePage(page));
@@ -481,7 +483,8 @@ for (const route of consistencyReadOnlyRoutes) {
   for (const theme of ["light", "dark"] as const) {
     const fixtureId = `asserts read-only UI consistency for ${route.path} (${theme})`;
     if (!shouldRegisterConsistencyFixture(qualityLane, fixtureId)) continue;
-    test(fixtureId, async ({ context, page }, testInfo) => {
+    const workbenchTest = consistencyWorkbenchTest(route.path);
+    workbenchTest(fixtureId, async ({ context, page, openWorkbench }, testInfo) => {
       testInfo.annotations.push({ type: "setup", description: "Bridge pairing-code POSTs use a synthetic response; no server pairing code is issued." });
       const blockedRequests = await installConsistencyReadGuard(context);
       let measurements: ConsistencyMeasurements | null = null;
@@ -490,7 +493,7 @@ for (const route of consistencyReadOnlyRoutes) {
         const routePath = route.path.split("?")[0];
         const [authResponse] = await Promise.all([
           page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/me" && response.request().method() === "GET"),
-          test.step("quality:navigation", () => page.goto(route.path))
+          test.step("quality:navigation", () => openWorkbench(route.path))
         ]);
         expect(authResponse.ok(), "consistency measurements require the real API runtime").toBe(true);
         await test.step("quality:readiness", () => expectUsablePage(page));

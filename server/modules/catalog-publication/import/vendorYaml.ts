@@ -26,6 +26,7 @@ export type VendorPropertyYaml = {
   readonly displayName?: string;
   readonly valueShape?: string | { readonly kind?: string };
   readonly units?: string;
+  readonly supportsDtsHotReload?: boolean;
   readonly documentation?: string;
   readonly constraints?: unknown;
   readonly exampleValue?: unknown;

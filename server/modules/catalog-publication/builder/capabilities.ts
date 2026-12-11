@@ -66,7 +66,7 @@ export const CATALOG_CAPABILITY_V3_ALLOW_LIST: CapabilityAllowListIdentity = {
   budgets: { ...SHARED_BUDGETS },
 };
 
-export const CATALOG_CAPABILITY_ALLOW_LIST: CapabilityAllowListIdentity = {
+const legacyCatalogCapabilityAllowList: CapabilityAllowListIdentity = {
   revision: CATALOG_CAPABILITY_CONTRACT_REVISION,
   id: CATALOG_CAPABILITY_ALLOW_LIST_ID,
   valueTypes: M1_VALUE_SCHEMA_TYPES,
@@ -86,19 +86,25 @@ export const CATALOG_CAPABILITY_ALLOW_LIST: CapabilityAllowListIdentity = {
   },
 };
 
+export const CATALOG_CAPABILITY_ALLOW_LIST: CapabilityAllowListIdentity = {
+  ...legacyCatalogCapabilityAllowList, dtsHotReload: true,
+};
+
 /** Bump the algorithm revision for changes to admission logic outside the frozen contracts. */
-const activationCheckpointVersion = (algorithm: string) => hashContractJson({
+const activationCheckpointVersion = (algorithm: string, hotReload = false) => hashContractJson({
   algorithm,
   compiler: INSTALL_CHAIN_COMPILER,
   sourceFormat: INSTALL_CHAIN_SOURCE_FORMAT,
   sourceContracts: [catalogCompilerContractFingerprint, catalogCompilerOwnerContractFingerprint,
-    catalogCompilerDtsContract(false).compilerFingerprint, catalogCompilerDtsContract(true).compilerFingerprint],
-  allowList: CATALOG_CAPABILITY_ALLOW_LIST,
+    catalogCompilerDtsContract(false).compilerFingerprint, catalogCompilerDtsContract(true).compilerFingerprint,
+    ...(hotReload ? [catalogCompilerDtsContract(false, true).compilerFingerprint, catalogCompilerDtsContract(true, true).compilerFingerprint] : [])],
+  allowList: hotReload ? CATALOG_CAPABILITY_ALLOW_LIST : legacyCatalogCapabilityAllowList,
 } as unknown as ContractJsonValue);
 export const LEGACY_ACTIVATION_CHECKPOINT_VERSION = activationCheckpointVersion("catalog-activation-checkpoint/v1");
 export const DRIVER_ACTIVATION_CHECKPOINT_VERSION = activationCheckpointVersion("catalog-activation-checkpoint/v2");
-export const ACTIVATION_CHECKPOINT_VERSION = activationCheckpointVersion("catalog-activation-checkpoint/v3");
-export const activationCheckpointVersions = [ACTIVATION_CHECKPOINT_VERSION, DRIVER_ACTIVATION_CHECKPOINT_VERSION,
+const spellingCheckpointVersion = activationCheckpointVersion("catalog-activation-checkpoint/v3");
+export const ACTIVATION_CHECKPOINT_VERSION = activationCheckpointVersion("catalog-activation-checkpoint/v4", true);
+export const activationCheckpointVersions = [ACTIVATION_CHECKPOINT_VERSION, spellingCheckpointVersion, DRIVER_ACTIVATION_CHECKPOINT_VERSION,
   LEGACY_ACTIVATION_CHECKPOINT_VERSION] as const;
 
 const CONTENT_KEYS = new Set([
@@ -109,6 +115,7 @@ const CONTENT_KEYS = new Set([
   "valueSchema",
   "examples",
   "dtsExamples",
+  "supportsDtsHotReload",
 ]);
 const MIXED_SCHEMA_KEYS = new Set(["description"]);
 const DOCUMENTATION_FORBIDDEN = /[\u0000\u007F-\u009F]/u;
@@ -480,6 +487,12 @@ export const validateSupportedDefinitionContentAt = (
     }
     examples = content.examples as readonly ContractJsonValue[];
   }
+  if (content.supportsDtsHotReload !== undefined && !allowList.dtsHotReload) {
+    return capabilityFail("unknown-field", `${path}.supportsDtsHotReload`);
+  }
+  if (content.supportsDtsHotReload !== undefined && typeof content.supportsDtsHotReload !== "boolean") {
+    return capabilityFail("invalid-dts-hot-reload", `${path}.supportsDtsHotReload`);
+  }
   const dtsExamples = validateDtsExamples(content.dtsExamples, `${path}.dtsExamples`, allowList);
   if (!dtsExamples.ok) return dtsExamples;
   return ok({
@@ -489,6 +502,7 @@ export const validateSupportedDefinitionContentAt = (
     ...(unit !== undefined ? { unit } : {}),
     valueSchema: schema.value,
     ...(examples !== undefined ? { examples } : {}),
+    ...(content.supportsDtsHotReload !== undefined ? { supportsDtsHotReload: content.supportsDtsHotReload } : {}),
     ...(dtsExamples.value !== undefined ? { dtsExamples: dtsExamples.value } : {}),
   });
 };
@@ -516,6 +530,9 @@ export const admitCompiledReleaseSchemas = (
             ? `${result.error.detail}:${result.error.path}`
             : result.error.kind;
         return { ok: false, error: { detail } };
+      }
+      if (document.content.revision.supportsDtsHotReload !== undefined && !allowList.dtsHotReload) {
+        return { ok: false, error: { detail: `unknown-field:definition:${document.content.id}.supportsDtsHotReload` } };
       }
       const examples = document.content.revision.dtsExamples;
       if (examples !== undefined) {

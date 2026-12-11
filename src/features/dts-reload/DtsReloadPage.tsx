@@ -12,6 +12,8 @@ import type { KnowledgeCapability } from "@/domain/knowledge/rules";
 import { isReloadRunDistillable } from "@/domain/knowledge/distillReload";
 import { isReloadRunPromotable } from "@/domain/dtsReload/promote";
 import type { DtsReloadCandidate } from "@/domain/dtsReload/types";
+import { reloadCandidateEditKey } from "@/domain/dtsReload/debugValue";
+import { watchReloadCandidateChanges } from "@/application/dts-reload/watchReloadCandidateChanges";
 import type { SettingsLeaveRequest } from "@/application/settingsFormNavigation";
 import { useDtsReloadRunSession } from "@/application/dts-reload/useDtsReloadRunSession";
 import type { DtsReloadDeployProtocol } from "@/application/dts-reload/dtsReloadRunSession";
@@ -398,19 +400,7 @@ export function DtsReloadPage({
     );
   }, [activeModuleColumnFilter, moduleFilterNodes, scopedCandidates]);
 
-  const handoffSummary = useMemo(() => {
-    if (!handoffBindingIds || handoffBindingIds.length === 0) return null;
-    const foundIds = new Set(candidates.map((candidate) => candidate.bindingId));
-    const missingCount = handoffBindingIds.filter((id) => !foundIds.has(id)).length;
-    const blockedCount = candidates.filter(
-      (candidate) => handoffBindingIds.includes(candidate.bindingId) && !candidate.debuggable
-    ).length;
-    return {
-      requested: handoffBindingIds.length,
-      missingCount,
-      blockedCount
-    };
-  }, [candidates, handoffBindingIds]);
+  const excludedHandoffCount = handoffBindingIds ? handoffBindingIds.length - handoffFilteredCandidates.length : 0;
 
   const clearHandoffFilter = () => {
     session.clearHandoff();
@@ -433,8 +423,9 @@ export function DtsReloadPage({
   useEffect(() => {
     if (editingBindingId && !editingCandidate) {
       setEditingBindingId(null);
+      handleEditorDirtyChange(false);
     }
-  }, [editingBindingId, editingCandidate]);
+  }, [editingBindingId, editingCandidate, handleEditorDirtyChange]);
 
   const bridgesOverride = useMemo(
     () => (bridgesProp ? asDeviceBridgeRecords(bridgesProp) : undefined),
@@ -621,7 +612,9 @@ export function DtsReloadPage({
   }, [repository, session, projectId, protocol, targetRef, historyFilterDevice, historyFilterDevice ? deviceId : ""]);
 
   useEffect(() => {
-    void session.loadCandidates(repository);
+    const refresh = () => { void session.loadCandidates(repository); };
+    refresh();
+    if (projectId) return watchReloadCandidateChanges(projectId, refresh);
   }, [repository, session, projectId]);
 
   const openCandidateEditor = (candidate: DtsReloadCandidate) => {
@@ -767,19 +760,16 @@ export function DtsReloadPage({
         ) : null}
         {statusMessage ? <p role="status" className="dts-reload-info">{statusMessage}</p> : null}
 
-        {handoffSummary ? (
+        {handoffBindingIds?.length && !loading && !errorMessage ? (
           <div
             className="dts-reload-residue-banner dts-reload-handoff-banner"
             role="status"
             aria-label="工作台带入的参数"
           >
             <span>
-              已从参数工作台带入 {handoffSummary.requested} 个参数
-              {handoffSummary.missingCount > 0
-                ? `，其中 ${handoffSummary.missingCount} 个未在本项目候选中找到`
-                : ""}
-              {handoffSummary.blockedCount > 0
-                ? `，其中 ${handoffSummary.blockedCount} 个当前不可调试`
+              已从参数工作台带入 {handoffFilteredCandidates.length} 个参数
+              {excludedHandoffCount > 0
+                ? `，另有 ${excludedHandoffCount} 个当前不符合热重载条件或已不存在`
                 : ""}
               。本轮托盘未自动勾选，以免带入未改动的基线值。
             </span>
@@ -1081,7 +1071,7 @@ export function DtsReloadPage({
                   selectedModuleNode ? `模块范围：${selectedModuleNode.label}` : "",
                   activeModuleColumnFilter.length ? `模块筛选：${activeModuleColumnFilter.length} 项` : "",
                   nameQuery.trim() ? `搜索：${nameQuery.trim()}` : "",
-                  handoffBindingIds?.length ? `工作台带入：${handoffBindingIds.length} 项` : ""
+                  handoffBindingIds?.length ? `工作台带入：${handoffFilteredCandidates.length} 项` : ""
                 ].filter(Boolean).join(" · ")}
                 onClearFilters={() => {
                   setNameQuery(""); setModuleColumnFilter([]); setSelectedModuleNodeId(null); clearHandoffFilter();
@@ -1180,9 +1170,9 @@ export function DtsReloadPage({
 
         {editingCandidate ? (
           <DtsReloadCandidateEditDialog
-            key={editingCandidate.bindingId}
+            key={reloadCandidateEditKey(editingCandidate)}
             candidate={editingCandidate}
-            canEdit={canStartRun && !starting && !deploying && !restoring && !historyRunLoading}
+            canEdit={canStartRun && !loading && !starting && !deploying && !restoring && !historyRunLoading}
             initialDebugValue={
               debugValues[editingCandidate.bindingId] ?? editingCandidate.baselineValue ?? ""
             }

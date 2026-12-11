@@ -669,8 +669,11 @@ const previewValidatorVersion = (proof: string) => [
 ].join("/");
 // Existing readers recognize only the stronger certificate. Writing a separate
 // version prevents them from using a definitions-only target for a rename.
-const spellingProof = previewValidatorVersion("catalog-subject-rename/v1");
-const definitionProof = previewValidatorVersion("catalog-definition-edits/v1");
+const legacySpellingProof = previewValidatorVersion("catalog-subject-rename/v1");
+const legacyDefinitionProof = previewValidatorVersion("catalog-definition-edits/v1");
+const reloadContracts = [catalogCompilerDtsContract(false, true).compilerFingerprint, catalogCompilerDtsContract(true, true).compilerFingerprint].join("/");
+const spellingProof = `${legacySpellingProof}/${reloadContracts}`;
+const definitionProof = `${legacyDefinitionProof}/${reloadContracts}`;
 
 export async function getValidatedPreviewSnapshot(
   db: Queryable, digest: string, scope: "definitions" | "spellings" = "definitions",
@@ -686,12 +689,13 @@ export async function getValidatedPreviewSnapshot(
            from catalog_publication.preview_snapshots s
            join catalog_publication.release_artifacts a on a.id = s.artifact_id
            where a.artifact_digest = $1 and a.target_release_digest = $1
-             and s.bytes_checksum = a.bytes_checksum and s.validator_version in ($2, $3)
-           order by (s.validator_version = $2) desc limit 1
+             and s.bytes_checksum = a.bytes_checksum and s.validator_version in ($2, $3, $4, $5)
+           order by (s.validator_version in ($2, $4)) desc, (s.validator_version = $2) desc limit 1
          ) artifact
          ${artifactByteChunkJoin}
          order by chunk.byte_start`,
-      [digest, spellingProof, scope === "definitions" ? definitionProof : null],
+      [digest, spellingProof, scope === "definitions" ? definitionProof : null,
+        legacySpellingProof, scope === "definitions" ? legacyDefinitionProof : null],
     ), read => ({ byteCount: read.rows[0]?.artifact_byte_length ?? 0 }));
     const row = result.rows[0];
     if (!row) return fail({ kind: "not-found", entity: "artifact" });
@@ -704,7 +708,7 @@ export async function getValidatedPreviewSnapshot(
           !node || node.manifest?.release?.digest !== digest || node.manifest.release.id !== row.target_release_id) {
         return fail({ kind: "invalid-input", reason: "invalid-preview-snapshot" });
       }
-      return ok({ target: node, coversSubjectSpellings: row.validator_version === spellingProof,
+      return ok({ target: node, coversSubjectSpellings: row.validator_version === spellingProof || row.validator_version === legacySpellingProof,
         hasSubjectRules: row.has_subject_rules, hasDtsExamples: row.has_dts_examples });
     });
   } catch (error) {

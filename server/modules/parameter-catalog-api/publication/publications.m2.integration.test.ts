@@ -270,6 +270,25 @@ describe("CP-10 M2 publication HTTP", () => {
     expect((fake.body as { item: { riskClass: string } }).item.riskClass).toBe("high");
   });
 
+  it("preserves the reload capability delta when another reviewer reads the candidate", async () => {
+    authenticateAs(scopeFor(AUTHOR, [...authorPermissions]));
+    const definitionId = "pdef_acme_power_iin_max";
+    const candidate = await request("POST", "/api/v2/catalog/publication-candidates", {
+      headers: { [CATALOG_RELEASE_HEADER]: pinId },
+      body: { changeSet: [{ op: "revise-definition", definitionId, class: "documentation",
+        content: { displayName: "Input current limit", documentation: "Maximum accepted input current.",
+          unit: "mA", valueSchema: { type: "integer", minimum: 0 }, supportsDtsHotReload: true } }] },
+    });
+    expect(candidate.status).toBe(201);
+    const expected = { riskClass: "high", impactSummary: { definitionDtsHotReloadChange: { definitionId, before: false, after: true } } };
+    expect(candidate.body).toMatchObject({ item: expected });
+    authenticateAs(scopeFor(PUBLISHER, [...reviewerPermissions]));
+    const id = (candidate.body as { item: { id: string } }).item.id;
+    const reviewed = await request("GET", `/api/v2/catalog/publication-candidates/${id}`);
+    expect(reviewed.status).toBe(200);
+    expect(reviewed.body).toMatchObject({ item: expected });
+  });
+
   it("rejects nested published subjectId and treats new subject as high risk", async () => {
     authenticateAs(scopeFor(AUTHOR, [...authorPermissions]));
     const nested = await request("POST", "/api/v2/catalog/publication-candidates", {

@@ -25,7 +25,7 @@ import {
   type DebugConnectionProtocol
 } from "@/application/bridge/bridgeTargetSession";
 import type { DtsReloadRepository } from "@/application/ports/DtsReloadRepository";
-import { hasMeaningfulDebugChange, validateDebugValue } from "@/domain/dtsReload/debugValue";
+import { hasMeaningfulDebugChange, reloadCandidateEditKey, validateDebugValue } from "@/domain/dtsReload/debugValue";
 import {
   DTS_RELOAD_CONFIRMATION_TOKEN,
   SENSITIVE_RELOAD_CONFIRMATION_TOKEN
@@ -261,6 +261,26 @@ export function createDtsReloadRunSession(
     statusMessage = "";
   }
 
+  function updateCandidates(items: DtsReloadCandidate[]) {
+    const eligible = items.filter((candidate) => candidate.debuggable === true);
+    const byBinding = new Map(eligible.map((candidate) => [candidate.bindingId, candidate]));
+    // A staged value belongs to the exact input the user inspected. Discard it
+    // when the binding vanishes or a refresh observes another definition/value.
+    const previous = new Map(candidates.map((item) => [item.bindingId, item]));
+    debugValues = Object.fromEntries(Object.entries(debugValues).filter(([id]) => {
+      const before = previous.get(id);
+      const after = byBinding.get(id);
+      return before && after && reloadCandidateEditKey(before) === reloadCandidateEditKey(after);
+    }));
+    if (selectedBindingIds.some((id) => !Object.hasOwn(debugValues, id) ||
+      previous.get(id)?.sensitiveMatch?.ruleId !== byBinding.get(id)?.sensitiveMatch?.ruleId ||
+      previous.get(id)?.sensitiveMatch?.riskTier !== byBinding.get(id)?.sensitiveMatch?.riskTier)) {
+      criticalConfirmed = false;
+    }
+    selectedBindingIds = selectedBindingIds.filter((id) => Object.hasOwn(debugValues, id));
+    candidates = eligible;
+  }
+
   async function refreshAfterRun(repository: RunRefreshRepository, generation: number) {
     const requestedProjectId = projectId;
     const refreshGeneration = ++runRefreshGeneration;
@@ -272,13 +292,7 @@ export function createDtsReloadRunSession(
       repository.listCandidates
         ? repository.listCandidates(requestedProjectId).then((result) => {
             if (generation !== contextGeneration || requestedProjectId !== projectId || refreshGeneration !== runRefreshGeneration || candidateGeneration !== candidatesGeneration) return;
-            const latest = new Map(result.items.map((candidate) => [candidate.bindingId, candidate]));
-            candidates = candidates.map((candidate) => ({
-              ...candidate,
-              lastReload: latest.has(candidate.bindingId)
-                ? latest.get(candidate.bindingId)!.lastReload
-                : candidate.lastReload
-            }));
+            updateCandidates(result.items);
             emit();
           }).catch(() => {
             if (generation !== contextGeneration || refreshGeneration !== runRefreshGeneration) return;
@@ -464,9 +478,7 @@ export function createDtsReloadRunSession(
       try {
         const result = await repository.listCandidates(requestedProjectId);
         if (generation !== candidatesGeneration) return;
-        candidates = result.items;
-        const candidateIds = new Set(candidates.map((candidate) => candidate.bindingId));
-        selectedBindingIds = selectedBindingIds.filter((id) => candidateIds.has(id));
+        updateCandidates(result.items);
         const existingRunId = readRunId();
         if (existingRunId && !run && !historyRunLoading) {
           try {

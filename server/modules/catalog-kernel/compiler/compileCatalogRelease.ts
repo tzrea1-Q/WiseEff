@@ -208,7 +208,9 @@ export const compileCatalogRelease = (
     document.kind === "subject" && document.content.ownerSubjectId !== undefined));
   const hasDtsExamples = releases.some((release) => release.documents.some((document) =>
     document.kind === "definition" && document.content.revision.dtsExamples !== undefined));
-  const { compilerFingerprint, schemaDigest } = sourceCompilerContract(owned, hasDtsExamples);
+  const hasDtsHotReload = releases.some(release => release.documents.some(document =>
+    document.kind === "definition" && document.content.revision.supportsDtsHotReload !== undefined));
+  const { compilerFingerprint, schemaDigest } = sourceCompilerContract(owned, hasDtsExamples, hasDtsHotReload);
   const chain = isInstallChainToolchain(target.toolchain) ? replayInstallChain(releases) : undefined;
   const modelReceipt = chain && installChainReceipt(chain, target);
   const toolchainDigest = modelReceipt?.toolchainDigest ?? hashContractJson({

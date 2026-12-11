@@ -11,6 +11,7 @@ describe("classifyReloadCandidate", () => {
     displayName: "Watchdog",
     module: "charger",
     baselineValue: "<6000>",
+    supportsDtsHotReload: true,
     valueShape: { kind: "cells" as const, bits: 32, cellsPerGroup: 1, groups: 1 },
     valueShapeKind: "cells",
     unit: "ms",
@@ -20,6 +21,12 @@ describe("classifyReloadCandidate", () => {
 
   it("marks a supported absolute-path binding as debuggable", () => {
     expect(classifyReloadCandidate(base).debuggable).toBe(true);
+  });
+
+  it("requires the effective definition to declare reload support even for a supported shape", () => {
+    expect(classifyReloadCandidate({ ...base, supportsDtsHotReload: false })).toMatchObject({
+      debuggable: false, blockReason: "definition-does-not-support-reload"
+    });
   });
 
   it("carries parameter meaning onto the candidate DTO", () => {
@@ -206,6 +213,7 @@ describe("normalizeReloadCandidates", () => {
       baselineValue: "<1 2 3>",
       description: null,
       valueShapeKind: "u32-array",
+      resolvedValueShape: { kind: "cells", bits: 32, cellsPerGroup: 3, groups: 1 },
       unit: null,
       constraints: {},
       debuggable: false,

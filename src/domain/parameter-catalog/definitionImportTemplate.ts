@@ -13,6 +13,7 @@ export const DEFINITION_IMPORT_GUIDE = `# WiseEff 定义导入填写说明
 - 主体种类、准确标识及是否已存在。Driver 用驱动的 compatible 标识（如 example,charger）；NodeType 用不含 @地址 的节点类型名（如 battery）；ConfigurationSchema 用已约定的配置规范标识（如 example/charging-policy），不是文件名、文件路径或项目名称。已有标识从目录复制，不能凭名称猜测。
 - 主体标题可使用当前规范标识或已启用的正式目录别名。只在当前组织的 compatible 规则中有效的驱动短名，需要人在预览中选择并确认实际主体；组织展示别名不能匹配。
 - 每个参数的真实属性键、显示名，以及有来源依据的类型、单位、约束和说明。修订还需要当前定义内容（优先由用户导出修订文档），并明确哪些字段要改。
+- 对每个驱动或所属子节点分别核对运行时解析代码。只有驱动能在运行中重新读取并应用该属性时，才将“支持 DTS 热重载”填为“是”。同名属性、启动时读取或可编译的 DTS 示例都不能作为依据。
 - 新建 Driver 还需确认性质和实例基数。physical-device 表示物理设备，logical-service 表示逻辑服务；multiple 表示项目中可有多个实例，singleton-per-project 表示每项目最多一个实例。已有 Driver 可省略这行；填写时必须与目录一致。其他主体不填这行。
 - 所属驱动的子节点在 NodeType 标题下填写 \`parent: 驱动的 compatible\`，该 Driver 必须已在当前 Catalog 中生效；同一文件中新建的 Driver 不能立即作为 parent，应先发布驱动，再导入子节点。只有 Catalog 中的独立 NodeType 才省略 parent。
 - parent 指定 Catalog 的固定所属驱动，与节点名一起定位主体。修订时从最新导出保留 parent；省略或换成别的驱动会指向不同主体，不能用来移动现有节点。本组织的所属驱动可以在“模块管理 → 编辑节点 → 归属”中调整，这不会改变 Catalog parent、定义或参数值。
@@ -34,6 +35,7 @@ export const DEFINITION_IMPORT_GUIDE = `# WiseEff 定义导入填写说明
 | 操作 | 新建或修订；省略默认新建。修订必须显式填写，目标必须是现行定义；不会自动恢复退役定义。 |
 | 类型 | 新建必填；integer、number、string、boolean、null、mixed 或 \`array<上述类型>\`（如 \`array<integer>\`、\`array<array<integer>>\`），数组最多嵌套 4 层。integer 是整数，number 允许小数。 |
 | 类型约束 | 仅修订时可填替换。填写后必须指定新类型，类型约束按本次填写的字段重新构建。 |
+| 支持 DTS 热重载 | 填“是”或“否”。新建时省略表示否，修订时省略保留原值。填“否”可关闭已启用的能力。ConfigurationSchema 仅可省略或填“否”。 |
 | 类型说明 | 仅 mixed（含数组最内层 mixed）填写，且必须有明确说明；解释值的真实结构/含义，不要只重复 mixed。文字说明不会增加结构校验。 |
 | 单位 | 可选，1 至 32 字符；按来源填写，如 uA、V、%。与数值采用同一量纲。 |
 | 最小值、最大值 | 可选，仅数值类型或数组最内层数值类型使用；填写数值，下界不得高于上界。 |
@@ -141,6 +143,7 @@ nature: physical-device · cardinality: multiple
 | 单位 | uA |
 | 最小值 | 0 |
 | 最大值 | 5000000 |
+| 支持 DTS 热重载 | 是 |
 | 示例 | 3000000 |
 | 简述 | 电流限制 |
 

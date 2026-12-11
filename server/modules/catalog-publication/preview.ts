@@ -97,6 +97,11 @@ export type PreviewPublicationValue = {
     readonly ownerDeclarations?: readonly OwnerDeclaration[];
     readonly ownerPublicationOnly?: boolean;
     readonly subjectIdentity?: SubjectIdentityImpact;
+    readonly definitionDtsHotReloadChange?: {
+      readonly definitionId: string;
+      readonly before: boolean;
+      readonly after: boolean;
+    };
     readonly definitionSuccessorChange?: {
       readonly definitionId: string;
       readonly successorDefinitionId: string | null;
@@ -649,6 +654,12 @@ async function prepare(input: PreviewInput & { readonly moduleDriverImport?: tru
       ownerName: owner?.kind === "subject" ? owner.content.selector.value : change.ownerSubjectId }];
   });
   const [change] = input.changeSet;
+  const reloadChange = singleRevision && typeof first.content?.supportsDtsHotReload === "boolean"
+    ? { definitionId: first.definitionId, after: first.content.supportsDtsHotReload } : undefined;
+  const previousReloadDefinition = reloadChange && predecessorTarget.documents.find(document =>
+    document.kind === "definition" && document.content.id === reloadChange.definitionId);
+  const previousReloadSupport = previousReloadDefinition?.kind === "definition" &&
+    previousReloadDefinition.content.revision.supportsDtsHotReload === true;
   const successorChange = input.changeSet.length === 1 && change?.op === "revise-definition" &&
     change.content === undefined && change.successorDefinitionId !== undefined ? change : null;
   const successor = successorChange && predecessorTarget.documents.find(document =>
@@ -670,6 +681,8 @@ async function prepare(input: PreviewInput & { readonly moduleDriverImport?: tru
           definitionCount: predecessorTarget.documents.filter(item => item.kind === "definition" && item.content.subjectId === document.content.id).length }]
       : []) } : undefined;
   const impactSummary = { ...impactSummaryFromReport(built.value.impact),
+    ...(reloadChange && previousReloadSupport !== reloadChange.after
+      ? { definitionDtsHotReloadChange: { ...reloadChange, before: previousReloadSupport } } : {}),
     ...(subjectIdentity ? { subjectIdentity } : {}),
     ...(ownerDeclarations.length ? { ownerDeclarations,
       ownerPublicationOnly: ownerDeclarations.length === input.changeSet.length } : {}),

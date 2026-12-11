@@ -2,9 +2,10 @@ import pg from "pg";
 import { expect, type APIRequestContext } from "playwright/test";
 
 import { compileCatalogRelease } from "../../../server/modules/catalog-kernel/compiler/index";
+import { enableFixtureDtsHotReload } from "../../../server/modules/catalog-kernel/compiler/__fixtures__/catalogReleaseBundle";
+import { firstReleaseBundle, X_DEFINITION_ID } from "../../../server/modules/catalog-kernel/runtime/catalogChain.fixture";
 import { installPublishedRelease } from "../../../server/modules/catalog-kernel/install/installer";
 import { jsonCatalogReleaseSource } from "../../../server/modules/catalog-kernel/interface";
-import { firstReleaseBundle } from "../../../server/testing/parameterCatalog/cutoverPopulatedFixture";
 import { authHeadersForRole } from "./bearerAuth";
 import { withPgClient } from "./database";
 import {
@@ -80,6 +81,7 @@ export async function startCanonicalReloadRuntime(
     );
   });
   const bundle = firstReleaseBundle();
+  enableFixtureDtsHotReload(bundle.releases[0]!, X_DEFINITION_ID);
   const compiled = compileCatalogRelease(bundle);
   if (!compiled.ok) throw new Error("Reviewed first-release fixture did not compile");
   const pool = new pg.Pool({ connectionString: runtime.databaseUrl });

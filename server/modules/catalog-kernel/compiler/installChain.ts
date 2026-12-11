@@ -16,6 +16,8 @@ interface ChainState {
   readonly toolchainChainDigest: string;
   readonly hasOwners: boolean;
   readonly hasDtsExamples: boolean;
+  /** Absent on historical proofs whose bundles predate the declaration. */
+  readonly hasDtsHotReload?: true;
   readonly versionedSubjectIds: readonly string[];
   /** Absent in older installation proofs. Both selector and canonical key are permanent. */
   readonly driverSpellings?: readonly string[];
@@ -35,8 +37,8 @@ export interface CatalogInstallProof extends ChainState {
   readonly materializationFingerprint: string;
 }
 
-export const sourceCompilerContract = (hasOwners: boolean, hasDtsExamples: boolean) =>
-  hasDtsExamples ? catalogCompilerDtsContract(hasOwners) : {
+export const sourceCompilerContract = (hasOwners: boolean, hasDtsExamples: boolean, hasDtsHotReload = false) =>
+  hasDtsExamples || hasDtsHotReload ? catalogCompilerDtsContract(hasOwners, hasDtsHotReload) : {
     compilerFingerprint: hasOwners ? catalogCompilerOwnerContractFingerprint : catalogCompilerContractFingerprint,
     schemaDigest: hasOwners ? ownerBundleContractArtifactDigest : s1BundleContractArtifactDigest,
   };
@@ -65,12 +67,14 @@ export function extendInstallChain(previous: ChainState | undefined, node: Norma
   const subjects = new Set(previous?.versionedSubjectIds);
   let hasOwners = previous?.hasOwners ?? false;
   let hasDtsExamples = previous?.hasDtsExamples ?? false;
+  let hasDtsHotReload = previous?.hasDtsHotReload === true;
   const documents = node.documents.map(document => {
     if (document.kind === "subject") {
       hasOwners ||= document.content.ownerSubjectId !== undefined;
       if (subjectRulesProvenance(document)) subjects.add(document.content.id);
     } else if (document.kind === "definition") {
       hasDtsExamples ||= document.content.revision.dtsExamples !== undefined;
+      hasDtsHotReload ||= document.content.revision.supportsDtsHotReload !== undefined;
     }
     return [document.kind, document.content.id, document.normalizedDigest];
   });
@@ -86,6 +90,7 @@ export function extendInstallChain(previous: ChainState | undefined, node: Norma
   } as unknown as ContractJsonValue);
   return {
     releaseCount: (previous?.releaseCount ?? 0) + 1,
+    ...(hasDtsHotReload ? { hasDtsHotReload: true } : {}),
     modelChainDigest, toolchainChainDigest, hasOwners, hasDtsExamples, versionedSubjectIds: [...subjects].sort(),
     ...(!previous || previous.driverSpellings ? { driverSpellings: collectDriverSpellings(node.documents, previous?.driverSpellings) } : {}),
     ...(!previous || previous.divergentNonDriverKeys
@@ -104,7 +109,7 @@ export function replayInstallChain(releases: readonly NormalizedRelease[]): Chai
 }
 
 export function installChainReceipt(state: ChainState, target: NormalizedRelease): CatalogModelReceipt {
-  const sourceCompilerFingerprint = sourceCompilerContract(state.hasOwners, state.hasDtsExamples).compilerFingerprint;
+  const sourceCompilerFingerprint = sourceCompilerContract(state.hasOwners, state.hasDtsExamples, state.hasDtsHotReload).compilerFingerprint;
   const compilerContractFingerprint = hashContractJson({
     contract: INSTALL_CHAIN_COMPILER, sourceFormat: INSTALL_CHAIN_SOURCE_FORMAT, sourceCompilerFingerprint,
   });
@@ -130,7 +135,8 @@ export function isCatalogInstallProof(value: unknown): value is CatalogInstallPr
     Number.isSafeInteger(proof.sequence) && proof.sequence! >= 0 &&
     Number.isSafeInteger(proof.releaseCount) && proof.releaseCount! >= 1 &&
     typeof proof.hasOwners === "boolean" && typeof proof.hasDtsExamples === "boolean" &&
-    proof.sourceCompilerFingerprint === sourceCompilerContract(proof.hasOwners, proof.hasDtsExamples).compilerFingerprint &&
+    (proof.hasDtsHotReload === undefined || proof.hasDtsHotReload === true) &&
+    proof.sourceCompilerFingerprint === sourceCompilerContract(proof.hasOwners, proof.hasDtsExamples, proof.hasDtsHotReload).compilerFingerprint &&
     digest(proof.releaseDigest) && digest(proof.compiledReleaseDigest) && digest(proof.toolchainDigest) &&
     digest(proof.materializationFingerprint) && digest(proof.modelChainDigest) && digest(proof.toolchainChainDigest) &&
     optionalSortedStrings(proof.driverSpellings) && optionalSortedStrings(proof.divergentNonDriverKeys) &&
@@ -145,10 +151,11 @@ export function proofForInstall(state: ChainState, target: NormalizedRelease, pi
     version: INSTALL_CHAIN_COMPILER,
     // Copy only the chain state. A previous proof also has the previous install's pins.
     releaseCount: state.releaseCount, modelChainDigest: state.modelChainDigest, toolchainChainDigest: state.toolchainChainDigest,
+    ...(state.hasDtsHotReload ? { hasDtsHotReload: true } : {}),
     hasOwners: state.hasOwners, hasDtsExamples: state.hasDtsExamples, versionedSubjectIds: state.versionedSubjectIds,
     ...(state.driverSpellings && { driverSpellings: state.driverSpellings }),
     ...(state.divergentNonDriverKeys && { divergentNonDriverKeys: state.divergentNonDriverKeys }),
-    sourceCompilerFingerprint: sourceCompilerContract(state.hasOwners, state.hasDtsExamples).compilerFingerprint,
+    sourceCompilerFingerprint: sourceCompilerContract(state.hasOwners, state.hasDtsExamples, state.hasDtsHotReload).compilerFingerprint,
     releaseId: target.release.id, releaseDigest: target.release.digest, sequence: target.release.sequence,
     compiledReleaseDigest: pins.compiledReleaseDigest, toolchainDigest: pins.toolchainDigest,
     materializationFingerprint: pins.materializationFingerprint,

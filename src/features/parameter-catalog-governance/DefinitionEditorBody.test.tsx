@@ -268,6 +268,25 @@ describe("DefinitionEditorBody", () => {
     expect(preview).not.toHaveBeenCalled();
   });
 
+  it.each([false, true])("saves a change to only DTS hot reload, originally %s", async (before) => {
+    const { catalog } = createMockCatalogPorts();
+    const candidate = vi.spyOn(catalog, "createPublicationCandidate");
+    render(<DefinitionEditorBody authoringAllowed publishingAllowed history={null} actor="org-admin"
+      sessionPermissions={["catalog:author", "catalog:publish"]} domainState={ready} catalog={catalog}
+      catalogReleaseId={CATALOG_RELEASE_ID} definition={{ ...activeDefinition, currentRevision: {
+        ...activeDefinition.currentRevision, supportsDtsHotReload: before || undefined,
+      } }} subjects={[registeredSubject]} />);
+    const toggle = screen.getByRole("checkbox", { name: "支持 DTS 热重载" });
+    expect((toggle as HTMLInputElement).checked).toBe(before);
+    fireEvent.click(toggle);
+    fireEvent.change(screen.getByLabelText("修改原因"), { target: { value: "核对运行时解析能力" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存内容修订" }));
+    expect(candidate).toHaveBeenCalledWith({ changeSet: [expect.objectContaining({
+      op: "revise-definition", class: "semantic", content: expect.objectContaining({ supportsDtsHotReload: !before }),
+    })] }, expect.anything());
+    expect(await screen.findByRole("region", { name: "定义发布候选" })).toBeVisible();
+  });
+
   it.each(["preview", "publish"] as const)("retains the draft after %s drift and waits for a reviewed, fresh baseline", async (stage) => {
     const { catalog } = createMockCatalogPorts({ scenario: "ready" });
     const latestId = "crel_latest";
@@ -293,6 +312,7 @@ describe("DefinitionEditorBody", () => {
     const save = () => screen.getByRole("button", { name: "保存内容修订" });
     const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
     change("显示名", "我的显示名");
+    fireEvent.click(screen.getByRole("checkbox", { name: "支持 DTS 热重载" }));
     change("单位", "");
     change("修改原因", "修正参数名称和单位");
     fireEvent.click(save());
@@ -319,6 +339,7 @@ describe("DefinitionEditorBody", () => {
     fireEvent.click(confirm);
     const chosen = stage === "preview" ? "我的显示名" : "线上显示名";
     expect(screen.getByLabelText("显示名")).toHaveValue(chosen);
+    expect(screen.getByRole("checkbox", { name: "支持 DTS 热重载" })).toBeChecked();
     expect(screen.getByLabelText("说明")).toHaveValue("线上新说明");
     expect(screen.getByLabelText("单位")).toHaveValue("");
     expect(screen.getByLabelText("修改原因")).toHaveValue("修正参数名称和单位");
@@ -329,7 +350,7 @@ describe("DefinitionEditorBody", () => {
       { idempotencyKey: "reviewed-attempt" }, { catalogReleaseId: latestId }));
     expect(candidate).toHaveBeenLastCalledWith({ changeSet: [expect.objectContaining({
       definitionId: activeDefinition.id, reason: "修正参数名称和单位",
-      content: expect.objectContaining({ displayName: chosen, documentation: "线上新说明", unit: null }),
+      content: expect.objectContaining({ displayName: chosen, documentation: "线上新说明", unit: null, supportsDtsHotReload: true }),
     })] }, { catalogReleaseId: latestId });
   });
 
@@ -560,6 +581,25 @@ describe("DefinitionEditorBody", () => {
     await waitFor(() => expect(publicationPreview).toHaveBeenCalledWith({ changeSet: [expect.objectContaining({
       op: "revise-definition", definitionId: activeDefinition.id, content: expect.objectContaining({ displayName: "共享定义名称" })
     })] }, expect.anything()));
+  });
+
+  it("loads a saved hot-reload candidate and confirms its recorded direction for the matching definition", async () => {
+    const { catalog } = renderDialog(undefined, undefined, {
+      actor: "platform-admin", sessionPermissions: ["catalog:author", "catalog:review-high-risk"], reviewHighRiskAllowed: true,
+    });
+    const item = { id: "ccand_review_reload", expectedBaseReleaseId: CATALOG_RELEASE_ID, expectedBaseReleaseDigest: "sha256:base",
+      riskClass: "high" as const, capabilityContract: { revision: "test", allowListId: "test" },
+      impactSummary: { addedDefinitionCount: 0, changedDefinitionCount: 1, addedSubjectCount: 0,
+        definitionDtsHotReloadChange: { definitionId: activeDefinition.id, before: true, after: false } } };
+    vi.spyOn(catalog, "getPublicationCandidate").mockResolvedValue({ item });
+    const publish = vi.spyOn(catalog, "publishPublicationCandidate").mockResolvedValue({ item: catalogPublicationJob });
+    fireEvent.click(screen.getByText("复核定义发布候选"));
+    fireEvent.change(screen.getByLabelText("候选编号"), { target: { value: item.id } });
+    fireEvent.click(screen.getByRole("button", { name: "读取候选" }));
+    const review = await screen.findByRole("region", { name: "定义发布候选" });
+    expect(review).toHaveTextContent("是 → 否");
+    fireEvent.click(within(review).getByRole("button", { name: "确认发布定义候选" }));
+    await waitFor(() => expect(publish).toHaveBeenCalledWith(item.id, expect.anything(), { catalogReleaseId: CATALOG_RELEASE_ID }));
   });
 
   it.each([true, false])("previews deprecation withdrawal with high-risk review permission=%s", async (canReview) => {

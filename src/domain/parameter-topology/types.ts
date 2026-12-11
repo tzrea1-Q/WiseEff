@@ -148,6 +148,7 @@ export type CanonicalDtsDefinitionDetail = {
   unit: string | null;
   examples?: readonly unknown[];
   dtsExamples?: readonly string[];
+  supportsDtsHotReload?: boolean;
   recommendedDefinition?: { id: string; propertyKey: string; displayName: string };
   catalogReleaseId: string;
 };

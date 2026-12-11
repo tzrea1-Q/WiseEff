@@ -42,6 +42,30 @@ function refreshCorrection(node: MutableNode) {
 }
 
 describe("versioned installation chain", () => {
+  it("retains the reload compiler contract across historical checkpoints and withdrawal", () => {
+    const first = copy(validCatalogReleaseBundle().releases[0]!);
+    const history = [first];
+    let proof = buildCatalogInstallProof(compile(history));
+    expect(proof.hasDtsHotReload).toBeUndefined();
+    for (const enabled of [true, false]) {
+      const base = history.at(-1)!;
+      const next = successor(base);
+      const revision = next.documents.find(doc => doc.kind === "definition")!.content.revision;
+      revision.number++;
+      revision.id = `drev_reload_${revision.number}`;
+      if (enabled) revision.supportsDtsHotReload = true;
+      else delete revision.supportsDtsHotReload;
+      refreshAuthoritativeSource(next);
+      const append = compileCatalogInstallAppend(proof, base, next);
+      if (!append) throw new Error("install append rejected reload declaration");
+      history.push(next);
+      proof = buildCatalogInstallProof(compile(history));
+      expect(append.proof).toEqual(proof);
+      expect(proof.hasDtsHotReload).toBe(true);
+      expect(isCatalogInstallProof(proof)).toBe(true);
+    }
+  });
+
   it("matches a full install for added drivers and remembers both spellings of a historical identity", () => {
     const first = copy(validCatalogReleaseBundle().releases[0]!);
     const original = first.documents.find(doc => doc.kind === "subject")!;

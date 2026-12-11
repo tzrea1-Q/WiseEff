@@ -17,6 +17,7 @@ describe("driver revision documents", () => {
     const retired = exportDriverDocument({ ...first, documents: [driver, definition] }, driver.content.id, scope)!;
     expect(retired.skipped).toEqual([{ id: definition.content.id, reason: "retired" }]);
     expect(retired.document).toContain(definition.content.revision.documentation);
+    expect(retired.document).toContain('"supportsDtsHotReload": false');
     expect(retired.document).not.toMatch(/^##? /mu);
     const empty = exportDriverDocument({ ...first, documents: [driver] }, driver.content.id, scope)!;
     expect(empty.skipped).toEqual([]);
@@ -27,6 +28,30 @@ describe("driver revision documents", () => {
       { fileName: "retired.md", selector: driver.content.selector.value, outcome: "skip" },
       { fileName: "empty.md", selector: driver.content.selector.value, outcome: "skip" },
     ] });
+  });
+
+  it("exports each parameter's reload declaration under its own driver or child node", () => {
+    const { first } = firstAcmePredecessor();
+    const driver = first.documents.find((item) => item.kind === "subject")!;
+    const definition = first.documents.find((item) => item.kind === "definition")!;
+    const child = { ...driver, content: { ...driver.content, id: "csub_acme_battery",
+      kind: "node-type" as const, canonicalKey: "node-type:battery", ownerSubjectId: driver.content.id,
+      selector: { ...driver.content.selector, kind: "node-type-name" as const, value: "battery" }, subtype: {} } };
+    const childDefinition = { ...definition, content: { ...definition.content, id: "pdef_acme_battery_iin",
+      subjectId: child.content.id, revision: { ...definition.content.revision, supportsDtsHotReload: true } } };
+    const source = { ...first, documents: [...first.documents, child, childDefinition] };
+    const scope = { subjects: { kind: "all" }, definitions: { kind: "all" } } as const;
+    const { document, skipped } = exportDriverDocument(source, driver.content.id, scope)!;
+    expect(skipped).toEqual([]);
+    const [driverBody, childBody] = document.split("\n# NodeType `battery`");
+    expect(driverBody).toMatch(/^\| 支持 DTS 热重载 \| 否 \|$/mu);
+    expect(childBody).toContain("parent: acme,power");
+    expect(childBody).toMatch(/^\| 支持 DTS 热重载 \| 是 \|$/mu);
+    expect(planMarkdownImport(document, "acme,power.md", source).noChange).toBe(true);
+    const edited = document.replace(/^\| 支持 DTS 热重载 \| 是 \|$/mu, "| 支持 DTS 热重载 | 否 |");
+    expect(planMarkdownImport(edited, "acme,power.md", source).changeSet).toMatchObject([
+      { op: "revise-definition", definitionId: childDefinition.content.id, class: "semantic", content: { supportsDtsHotReload: false } },
+    ]);
   });
 
   it("reimports an existing reference-only arm,amba-bus export alongside an editable driver", () => {
