@@ -1,20 +1,22 @@
-import { test, type BrowserContext, type Page, type TestInfo } from "playwright/test";
+import { test } from "playwright/test";
 import { signInBrowserAsRole } from "../acceptance/helpers/bearerAuth";
 import { startCanonicalReloadRuntime } from "../acceptance/helpers/canonicalReloadRuntime";
 
-type OpenWorkbench = (page: Page) => Promise<void>;
+type OpenWorkbench = (path: string) => Promise<unknown>;
+const workbenchTest = test.extend<{ openWorkbench: OpenWorkbench }>({
+  openWorkbench: async ({ page }, use) => use((path) => page.goto(path))
+});
 
 // Geometry and navigation require a populated workbench even when the vendor
 // demo catalog declares no reloadable properties. Use a real isolated Catalog,
 // binding, source and API for the synthetic ACME driver once per quality worker.
-const reloadTest = test.extend<object, { openReloadWorkbench: OpenWorkbench }>({
-  openReloadWorkbench: [async ({ playwright }, use) => {
+const reloadTest = workbenchTest.extend<object, { reloadProjectUrl: string }>({
+  reloadProjectUrl: [async ({ playwright }, use) => {
     const request = await playwright.request.newContext();
     try {
       const fixture = await startCanonicalReloadRuntime(request, "quality_dts_reload");
       try {
-        await use((page) => signInBrowserAsRole(page, "admin",
-          `${fixture.runtime.frontendUrl}/dts-reload?project=${fixture.projectId}`));
+        await use(`${fixture.runtime.frontendUrl}/dts-reload?project=${fixture.projectId}`);
       } finally {
         try {
           await fixture.runtime.dispose();
@@ -25,19 +27,10 @@ const reloadTest = test.extend<object, { openReloadWorkbench: OpenWorkbench }>({
     } finally {
       await request.dispose();
     }
-  }, { scope: "worker", timeout: 180_000 }]
+  }, { scope: "worker", timeout: 180_000 }],
+  openWorkbench: async ({ page, reloadProjectUrl }, use) => use(() => signInBrowserAsRole(page, "admin", reloadProjectUrl))
 });
 
-export function consistencyWorkbenchTest(
-  path: string,
-  title: string,
-  body: (input: { page: Page; context: BrowserContext; openRoute: () => Promise<unknown> }, info: TestInfo) => Promise<void>
-) {
-  if (path === "/dts-reload") {
-    reloadTest(title, ({ page, context, openReloadWorkbench }, info) =>
-      body({ page, context, openRoute: () => openReloadWorkbench(page) }, info));
-  } else {
-    test(title, ({ page, context }, info) =>
-      body({ page, context, openRoute: () => page.goto(path) }, info));
-  }
+export function consistencyWorkbenchTest(path: string) {
+  return path === "/dts-reload" ? reloadTest : workbenchTest;
 }

@@ -12,6 +12,7 @@ import type { KnowledgeCapability } from "@/domain/knowledge/rules";
 import { isReloadRunDistillable } from "@/domain/knowledge/distillReload";
 import { isReloadRunPromotable } from "@/domain/dtsReload/promote";
 import type { DtsReloadCandidate } from "@/domain/dtsReload/types";
+import { reloadCandidateEditKey } from "@/domain/dtsReload/debugValue";
 import { watchReloadCandidateChanges } from "@/application/dts-reload/watchReloadCandidateChanges";
 import type { SettingsLeaveRequest } from "@/application/settingsFormNavigation";
 import { useDtsReloadRunSession } from "@/application/dts-reload/useDtsReloadRunSession";
@@ -422,8 +423,9 @@ export function DtsReloadPage({
   useEffect(() => {
     if (editingBindingId && !editingCandidate) {
       setEditingBindingId(null);
+      handleEditorDirtyChange(false);
     }
-  }, [editingBindingId, editingCandidate]);
+  }, [editingBindingId, editingCandidate, handleEditorDirtyChange]);
 
   const bridgesOverride = useMemo(
     () => (bridgesProp ? asDeviceBridgeRecords(bridgesProp) : undefined),
@@ -1168,9 +1170,9 @@ export function DtsReloadPage({
 
         {editingCandidate ? (
           <DtsReloadCandidateEditDialog
-            key={editingCandidate.bindingId}
+            key={reloadCandidateEditKey(editingCandidate)}
             candidate={editingCandidate}
-            canEdit={canStartRun && !starting && !deploying && !restoring && !historyRunLoading}
+            canEdit={canStartRun && !loading && !starting && !deploying && !restoring && !historyRunLoading}
             initialDebugValue={
               debugValues[editingCandidate.bindingId] ?? editingCandidate.baselineValue ?? ""
             }

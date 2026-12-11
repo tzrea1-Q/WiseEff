@@ -16,6 +16,9 @@ import { seedCanonicalParameterFixture } from "./testing/canonicalReloadFixture"
 import { createControlledReloadBridge } from "./testing/controlledReloadBridge";
 import type { ReloadCandidateDto, ReloadRunDto } from "./types";
 import type { PromoteReloadRunToDraftsResult } from "./promote";
+import { publishReloadDisabledSuccessor } from "../../testing/parameterCatalog/reloadDefinition";
+import { loadPublishedCatalog } from "../parameter-bindings/catalogProjectValueSync";
+import { stabilizeCanonicalBinding } from "../parameter-bindings/binding";
 
 // Real HTTP/auth, Catalog, source graph and canonical writers. Device adaptation
 // is introduced explicitly by individual tests, never by replacing a writer.
@@ -295,5 +298,34 @@ describe("canonical-only DTS reload HTTP acceptance (#898)", () => {
     expect(residue.body).toMatchObject({ item: null });
     const historical = await json<{ item: ReloadRunDto }>("GET", `/api/v1/dts-reload/runs/${started.body.item.id}`);
     expect(historical.body.item.targets[0]).toMatchObject({ canonicalBindingId: fixture.bindingId, canonicalCurrentValueId: current, baselineValue: "<6>", debugValue: "<7>" });
+  });
+  it("keeps a pinned project's declared capability until adoption and refuses its pending deployment after adoption", async () => {
+    const route = `/api/v1/dts-reload/projects/${fixture.projectId}`;
+    const listCandidates = () => json<{ items: ReloadCandidateDto[] }>("GET", `${route}/candidates`);
+    const [target] = (await listCandidates()).body.items;
+    const start = await json<{ item: ReloadRunDto }>("POST", `${route}/runs`, { targets: [{
+      ...target!.protectedReferencePin, ...target!.writebackSourcePin, bindingId: fixture.bindingId, debugValue: "<8>"
+    }] });
+    expect(start.body.item.status).toBe("validated");
+
+    const pool = getRootPostgresPool(db)!;
+    const effectiveRevisionId = await publishReloadDisabledSuccessor(pool, fixture.binding.catalogRelease);
+    expect((await listCandidates()).body.items.map((item) => item.bindingId)).toEqual([fixture.bindingId]);
+
+    const snapshot = await loadPublishedCatalog(pool);
+    const adopted = await stabilizeCanonicalBinding(pool, {
+      ...fixture.binding, snapshot: snapshot!, sourceOccurrenceId: target!.protectedReferencePin!.sourceOccurrenceId,
+      expectedEffectiveRevisionId: fixture.binding.effectiveRevisionId, effectiveRevisionId
+    });
+    expect(adopted.ok, JSON.stringify(adopted)).toBe(true);
+    expect((await listCandidates()).body.items).toEqual([]);
+    const callsBeforeDeploy = bridge.calls.length;
+    const deployed = await json("POST", `/api/v1/dts-reload/runs/${start.body.item.id}/deploy`, {
+      deviceId: bridge.deviceId, bridgeId: bridge.bridgeId, targetRef: bridge.targetRef,
+      protocol: "hdc", confirmationTokens: ["confirm-dts-reload"]
+    });
+    expect(deployed.status, JSON.stringify(deployed.body)).toBe(409);
+    expect(bridge.calls).toHaveLength(callsBeforeDeploy);
+    expect((await json("GET", `/api/v1/dts-reload/runs/${start.body.item.id}`)).status).toBe(200);
   });
 });

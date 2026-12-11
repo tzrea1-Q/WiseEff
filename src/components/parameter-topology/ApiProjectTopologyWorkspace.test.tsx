@@ -246,6 +246,15 @@ describe("ApiProjectTopologyWorkspace", () => {
     await openDetail("mt5788");
     expect(screen.queryByRole("button", { name: "带入 DTS 调试" })).not.toBeInTheDocument();
     expect(listCandidates).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "关闭参数详情" }));
+    await openDetail("sc8562");
+
+    listCandidates.mockResolvedValueOnce({ items: [] });
+    act(() => window.dispatchEvent(new Event("focus")));
+    await waitFor(() => expect(listCandidates).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole("button", { name: "带入 DTS 调试" })).not.toBeInTheDocument();
+    act(() => window.dispatchEvent(new CustomEvent("wiseeff:canonical-requests-changed", { detail: { projectId: "aurora" } })));
+    expect(await screen.findByRole("button", { name: "带入 DTS 调试" })).toBeInTheDocument();
 
     const changed = vi.fn().mockResolvedValue({ items: [{ ...reloadItem, protectedReferencePin: {
       ...reloadItem.protectedReferencePin, definitionRevisionId: "another-revision" } }] });

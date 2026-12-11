@@ -57,6 +57,8 @@ Every persisted content change to one formal definition mints a new immutable **
 
 Driver and NodeType revisions may include optional `dtsExamples` containing source-form property examples. They are stored separately from JSON `examples`, are validated against the property key and value schema, and contribute to the revision digest only when present. A change confined to `dtsExamples` is a documentation-only revision.
 
+The optional boolean `supportsDtsHotReload` records whether the driver can reload this specific property at runtime. Driver and NodeType definitions may opt in. An absent declaration is read as false and contributes no bytes to historical revision digests. Enabling or withdrawing support is a semantic revision. Device debugging reads the declaration from the project binding’s effective definition revision.
+
 The stable definition identity remains typed formal subject plus permanent property key, with the opaque IDs and relational current-head constraints fixed by [ADR-0040](0040-canonical-parameter-catalog-relational-model.md). Catalog Release and DefinitionRevision are different clocks, but the release is the only source from which the synchronizer may mint a revision.
 
 ### 3. Aliases are selector aliases, not alternate identities

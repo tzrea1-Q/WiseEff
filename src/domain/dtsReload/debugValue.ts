@@ -25,6 +25,13 @@ export type DtsReloadDebugValueTarget = Pick<
   "resolvedValueShape" | "constraints"
 >;
 
+/** Identity of the exact source, value and definition for which an input was authored. */
+export function reloadCandidateEditKey(candidate: DtsReloadCandidate): string {
+  const pin = candidate.protectedReferencePin;
+  return JSON.stringify([candidate.bindingId, pin?.definitionRevisionId, pin?.currentValueId,
+    pin?.catalogReleaseId, pin?.configRevisionId, pin?.sourcePinId, pin?.sourceOccurrenceId]);
+}
+
 /** True when the draft debug value differs from the library baseline under the resolved shape. */
 export function hasMeaningfulDebugChange(
   debugValue: string,

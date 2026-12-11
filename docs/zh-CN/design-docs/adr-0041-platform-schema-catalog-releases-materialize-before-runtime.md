@@ -57,6 +57,8 @@ bundle 的任何变化都要发布新的不可变 Catalog Release，包括 defin
 
 Driver 和 NodeType 修订可用可选字段 `dtsExamples` 保存属性示例的 DTS 原文。该字段与 JSON `examples` 分开保存，按属性键和取值 schema 校验，仅在存在时参与修订摘要计算。仅修改 `dtsExamples` 属于文档修订。
 
+可选布尔字段 `supportsDtsHotReload` 表示驱动能在运行时重新读取并应用这一个属性。Driver 和 NodeType 参数可声明支持。缺少该字段按否读取，并保留历史修订摘要。开启和关闭支持都属于语义修订，设备调试按项目绑定的有效定义修订判定。
+
 definition 的稳定身份仍是 typed formal subject 加永久 property key；opaque ID 与 relational current-head constraint 由 [ADR-0040](../../adr/0040-canonical-parameter-catalog-relational-model.md) 确定。Catalog Release 与 DefinitionRevision 使用不同版本时钟，但 release 是 synchronizer 铸造 revision 的唯一来源。
 
 ### 3. Alias 是 selector alias，不是另一个身份

@@ -591,8 +591,8 @@ export const revisedDefinitionContent = (
   const examples = content.examples === undefined ? oldExamples : content.examples;
   const dtsExamples = content.dtsExamples === undefined ? oldDtsExamples : content.dtsExamples;
   // Preserve the original representation when an old omitted flag is explicitly re-saved as false.
-  const supportsDtsHotReload = content.supportsDtsHotReload === (previousHotReload === true)
-    ? previousHotReload : content.supportsDtsHotReload ?? previousHotReload;
+  const supportsDtsHotReload = previousHotReload === undefined && content.supportsDtsHotReload === false
+    ? undefined : content.supportsDtsHotReload ?? previousHotReload;
   return {
     ...retained,
     ...(supportsDtsHotReload !== undefined ? { supportsDtsHotReload } : {}),

@@ -80,7 +80,7 @@ export async function installDriverSourceFixture(
     additionalDrivers?: {
       subjectId: string;
       compatible: string;
-      definition?: { propertyKey: string; itemType: "integer" | "string" };
+      definition?: { propertyKey: string; itemType: "integer" | "string"; supportsDtsHotReload?: boolean };
     }[];
   },
 ): Promise<{ release: { id: string; digest: string }; driverModuleId: string }> {
@@ -110,6 +110,7 @@ export async function installDriverSourceFixture(
         delete sibling.content.revision.unit;
         sibling.content.revision.matching.sourceProperty = propertyKey;
         sibling.content.revision.valueSchema = {type: "array", items: {type: itemType}};
+        if (driver.definition.supportsDtsHotReload) sibling.content.revision.supportsDtsHotReload = true;
         first.documents.push(sibling);
       }
     }

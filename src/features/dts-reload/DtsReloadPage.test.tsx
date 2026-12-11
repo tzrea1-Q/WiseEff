@@ -1248,6 +1248,26 @@ describe("DtsReloadPage", () => {
     expect(screen.getByText("显示 1 / 1 项")).toBeInTheDocument();
   });
 
+  it("rechecks eligibility on return and discards an open editor value authored for an older pin", async () => {
+    const pinned = (revision: string) => candidate({ protectedReferencePin: {
+      kind: "canonical-pin", bindingId: "binding-1", definitionRevisionId: revision
+    } });
+    const listCandidates = vi.fn().mockResolvedValueOnce({ items: [pinned("one")] })
+      .mockResolvedValueOnce({ items: [pinned("two")] }).mockResolvedValue({ items: [] });
+    renderPage(createRepository({ listCandidates }));
+    const user = userEvent.setup({ delay: null });
+    await user.click(await screen.findByRole("button", { name: "编辑 Watchdog" }));
+    const input = screen.getByRole("textbox", { name: "Watchdog 调试值" });
+    await user.clear(input);
+    await user.paste("<7000>");
+    act(() => window.dispatchEvent(new Event("focus")));
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Watchdog 调试值" })).toHaveValue("<6000>"));
+    expect(screen.getByRole("button", { name: "加入本轮重载" })).toBeDisabled();
+    act(() => window.dispatchEvent(new CustomEvent("wiseeff:canonical-requests-changed", { detail: { projectId: "project-1" } })));
+    await screen.findByText("当前项目暂无支持 DTS 热重载并满足调试条件的参数。");
+    expect(screen.queryByRole("dialog", { name: "Watchdog" })).not.toBeInTheDocument();
+  });
+
   it("filters the candidate table to workbench hand-off ids and does not auto-fill the tray", async () => {
     const user = userEvent.setup({ delay: null });
     const repository = createRepository({

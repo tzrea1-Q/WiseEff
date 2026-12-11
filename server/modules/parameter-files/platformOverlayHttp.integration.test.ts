@@ -23,6 +23,8 @@ import type { ProjectSourceArchivePreview, ProjectSourceDraft, ProjectSourceDraf
 import { configSetPackageManifestName } from "../contracts/dtoSchemas/configSetPackage";
 import { dropLabRuntimeLogins, provisionPublicationRuntimeLogins } from "../catalog-publication/runtime/provisionRuntimeLogins";
 import type { ReloadCandidateDto, ReloadRunDto } from "../dts-reload/types";
+import { getReloadCandidateRow } from "../dts-reload/repository";
+import { rowToCandidate } from "../dts-reload/service";
 import { createLocalObjectStore } from "../logs/objectStore";
 import type { ExportConfigSetResult } from "./exportService";
 import { addConfigSetFile, createConfigSet } from "./configSetService";
@@ -100,7 +102,7 @@ describe("platform baselines and product overlays through the project workbench"
       reloadDefinitionId:"pdef_acme_power_iin_max",
       businessName:"Board power", driverName:"Charging", idempotencyKey:"platform-anchors-driver", reason:"Verify the product board override",
       additionalDrivers: [
-        {subjectId:"csub_temperature_cells", compatible:"example,temperature-cells", definition:{propertyKey:"temp_para", itemType:"integer"}},
+        {subjectId:"csub_temperature_cells", compatible:"example,temperature-cells", definition:{propertyKey:"temp_para", itemType:"integer", supportsDtsHotReload:true}},
         {subjectId:"csub_temperature_strings", compatible:"example,temperature-strings", definition:{propertyKey:"temp_para", itemType:"string"}},
         {subjectId:"csub_temperature_spare", compatible:"example,temperature-spare"},
       ]});
@@ -593,7 +595,7 @@ describe("platform baselines and product overlays through the project workbench"
     const saved = await call<{item:ProjectSourceDraft}>(`${prefix}/project-sources`);
     expect(saved.body.item.members[0]?.content).toContain("&spare { temp_para = [ff 00 81]; };");
     expect(saved.body.item.members[0]?.content).toContain("reg = /bits/ 16 <4>;");
-    const bindings = await call<{items:Array<{definitionId:string; effectiveValue:unknown}>}>(
+    const bindings = await call<{items:Array<{id:string; definitionId:string; effectiveValue:unknown}>}>(
       `/api/v2/projects/${scopedProjectId}/parameter-bindings`);
     expect(bindings.status,bindings.bodyText).toBe(200);
     expect(bindings.body.items).toHaveLength(2);
@@ -603,6 +605,24 @@ describe("platform baselines and product overlays through the project workbench"
       expect.objectContaining({definitionId:"pdef_csub_temperature_strings_temp_para",
         effectiveValue:expect.objectContaining({kind:"strings", values:["007","5000"]})}),
     ]));
+
+    const reload = `/api/v1/dts-reload/projects/${scopedProjectId}`;
+    const candidates = await call<{items:ReloadCandidateDto[]}>(`${reload}/candidates`);
+    expect(candidates.status, candidates.bodyText).toBe(200);
+    expect(candidates.body.items).toEqual([expect.objectContaining({
+      propertyKey:"temp_para", nodePath:"/cell-table", debuggable:true,
+      bindingId:bindings.body.items.find(row => row.definitionId === "pdef_csub_temperature_cells_temp_para")!.id,
+    })]);
+    const stringBinding = bindings.body.items.find(row => row.definitionId === "pdef_csub_temperature_strings_temp_para")!;
+    const row = await getReloadCandidateRow(db, {organizationId:org, projectId:scopedProjectId, bindingId:stringBinding.id});
+    const {candidate} = rowToCandidate(row!);
+    const denied = await call(`${reload}/runs`, "POST", { targets:[{
+      ...candidate.protectedReferencePin, ...candidate.writebackSourcePin,
+      bindingId:stringBinding.id, debugValue:'"100", "200"',
+    }] });
+    expect(denied.status, denied.bodyText).toBe(400);
+    expect(denied.body).toMatchObject({error:{code:"VALIDATION_FAILED",
+      details:{bindingId:stringBinding.id, blockReason:"definition-does-not-support-reload"}}});
 
     type EffectiveTree = Extract<TopologyTree, {view: "effective"}>;
     const topology = `/api/v2/projects/${scopedProjectId}/config-sets/${set.id}/revisions/${applied.body.item.configRevisionId}/topology`;
