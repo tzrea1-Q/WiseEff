@@ -263,6 +263,7 @@ export function ParameterAdminNextPage({
               dtsStructuredRepository={dtsRepository}
               configurationWorkbenchEnabled={configurationWorkbenchEnabled}
               sessionPermissions={sessionPermissions}
+              sessionRoles={sessionRoles}
               projectMemberships={projectMemberships}
             />
           ) : (

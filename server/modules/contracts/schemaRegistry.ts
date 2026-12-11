@@ -5,6 +5,7 @@ import { organizationDeletionSchemaRegistry } from "./dtoSchemas/organizationDel
 import { accountTransferSchemaRegistry } from "./dtoSchemas/accountTransfer";
 import { parameterCatalogSchemaRegistry } from "./dtoSchemas/parameterCatalog";
 import { parameterDefinitionDeletionSchemaRegistry } from "./dtoSchemas/parameterDefinitionDeletion";
+import { projectRevisionAdoptionSchemaRegistry } from "./dtoSchemas/projectRevisionAdoption";
 import { workflowPublicationSchemaRegistry } from "./dtoSchemas/workflowPublication";
 import { platformOrganizationSchemaRegistry } from "./dtoSchemas/platformOrganizations";
 import { organizationTeamSchemaRegistry } from "./dtoSchemas/organizationTeams";
@@ -76,6 +77,7 @@ export const schemaRegistry: Record<string, ContractSchemaRef> = {
   ...organizationInvitationSchemaRegistry,
   ...workflowPublicationSchemaRegistry,
   ...parameterDefinitionDeletionSchemaRegistry,
+  ...projectRevisionAdoptionSchemaRegistry,
   "auth.localConfig": {
     summary: "Get public local-account auth configuration",
     tags: ["auth"],

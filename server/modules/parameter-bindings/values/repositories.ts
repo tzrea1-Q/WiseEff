@@ -259,7 +259,7 @@ export async function loadConfigurationRestoreCohort(tx: Queryable, input: {
     pin.locator,value.value_kind as "valueKind",value.value_digest as "valueDigest",occurrence.config_set_id as "configSetId",
     case when $5 and pin.config_revision_id=historical.config_revision_id
            and pin.property_occurrence_id=historical.property_occurrence_id
-           and parameter_catalog.is_automatic_definition_adoption_value(binding.id,value.id)
+           and parameter_catalog.is_definition_adoption_value(binding.id,value.id)
          then value.id else historical.project_value_id end as "snapshotValueId",active.id is not null as active
     from parameter_catalog.project_parameter_bindings binding
     join parameter_catalog.project_parameter_source_occurrences occurrence on occurrence.id=binding.source_occurrence_id
@@ -269,7 +269,7 @@ export async function loadConfigurationRestoreCohort(tx: Queryable, input: {
     left join parameter_catalog.current_project_parameter_bindings active on active.id=binding.id
     left join parameter_catalog.project_value_source_pins historical on historical.binding_id=binding.id
       and historical.config_revision_id=$4 and historical.value_state='present'
-      and not parameter_catalog.is_automatic_definition_adoption_value(historical.binding_id,historical.project_value_id)
+      and not parameter_catalog.is_definition_adoption_value(historical.binding_id,historical.project_value_id)
     where binding.organization_id=$1 and binding.project_id=$2 and occurrence.config_set_id=$3
       and (active.id is not null or historical.id is not null)
       and not parameter_catalog.is_replaced_current_binding(binding.id)

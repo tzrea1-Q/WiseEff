@@ -33,6 +33,7 @@ import { structuralReadResponseSchema, dtsSearchResponseSchema, dtsConfigRevisio
 export { dtsConfigRevisionSchema, dtsConfigRevisionListSchema, revisionIncludeSourcesSchema } from "./dtsStructure";
 import { sourceRevisionCoveredRouteIds, sourceRevisionDtoSchemaCatalog } from "./sourceRevision";
 import { parameterDefinitionDeletionDtoSchemaCatalog, parameterDefinitionDeletionCoveredRouteIds } from "./parameterDefinitionDeletion";
+import { projectRevisionAdoptionDtoSchemaCatalog, projectRevisionAdoptionRoutes } from "./projectRevisionAdoption";
 import { workflowPublicationDtoSchemaCatalog, workflowPublicationCoveredRouteIds } from "./workflowPublication";
 import { sharedDtsiDtoSchemaCatalog, sharedDtsiRoutes } from "./sharedDtsi";
 import { dtsPlatformSchemas, dtsPlatformRoutes } from "./dtsPlatformVersions";
@@ -67,6 +68,7 @@ export const dtoSchemaCatalog: Record<string, ZodTypeAny> = {
   ...productFeedbackDtoSchemaCatalog,
   ...sourceRevisionDtoSchemaCatalog,
   ...parameterDefinitionDeletionDtoSchemaCatalog,
+  ...projectRevisionAdoptionDtoSchemaCatalog,
   StructuralReadResponse: structuralReadResponseSchema,
   DtsSearchResponse: dtsSearchResponseSchema,
   PreviewProjectInitializationSnapshotRequest: previewInitializationSnapshotBodySchema,
@@ -96,7 +98,8 @@ export const dtoSchemaCoveredRouteIds = [
   ...parameterCatalogCoveredRouteIds,
   ...productFeedbackCoveredRouteIds,
   ...sourceRevisionCoveredRouteIds,
-  ...parameterDefinitionDeletionCoveredRouteIds
+  ...parameterDefinitionDeletionCoveredRouteIds,
+  ...projectRevisionAdoptionRoutes.map(route => route.id)
 ] as const;
 
 export type DtoSchemaCoveredRouteId = (typeof dtoSchemaCoveredRouteIds)[number];
@@ -125,6 +128,7 @@ export * from "./initialConfiguration";
 export * from "./configSetPackage";
 export * from "./configurationCorrection";
 export * from "./parameterDefinitionDeletion";
+export * from "./projectRevisionAdoption";
 export { projectBindingDtoSchema } from "../../parameter-topology/schemas";
 export { logSkillSpecSchema } from "../../logs/skillSpec";
 export { listSignalFields, type SignalField } from "../../logs/parsing/signalFields";

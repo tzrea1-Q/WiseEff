@@ -403,7 +403,7 @@ const hasArrayConstraints = (schema: SupportedValueSchema): boolean =>
         && (schema.items.minimum !== undefined || schema.items.maximum !== undefined)))));
 
 export const assertCanonicalValueConstraints = (
-  revision: DefinitionRevisionSnapshot,
+  revision: Pick<DefinitionRevisionSnapshot, "definitionId" | "id" | "content">,
   payload: ProjectValuePayload,
   fullSchema = false,
 ): void => {

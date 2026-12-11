@@ -6,7 +6,8 @@ import { seedCanonicalParameterFixture } from "../../modules/dts-reload/testing/
 import { dropLabRuntimeLogins, provisionPublicationRuntimeLogins } from "../../testing/labRuntimeLogins";
 import { createMemoryObjectStore } from "../../testing/objectStore";
 import {
-  readCanonicalSchemaFingerprint, S2_SCH_0395_FINGERPRINT, S2_SCH_0396_FINGERPRINT, S2_SCH_0397_FINGERPRINT,
+  readCanonicalSchemaFingerprint, S2_SCH_0395_FINGERPRINT, S2_SCH_0396_FINGERPRINT,
+  S2_SCH_0397_FINGERPRINT, S2_SCH_0398_FINGERPRINT,
 } from "../../testing/parameterCatalog/database";
 import { publishReloadDefinitionSuccessor } from "../../testing/parameterCatalog/reloadDefinition";
 import { applyMigrations, migrationsDir, withTempDatabase } from "../../testing/tempDatabase";
@@ -15,6 +16,7 @@ import { createPostgresDatabase, getRootPostgresPool } from "./client";
 
 const adoptionMigration = "0396_project_dts_definition_adoption.sql";
 const historyMigration = "0397_historical_definition_adoption_pins.sql";
+const reviewedAdoptionMigration = "0398_reviewed_project_definition_adoption.sql";
 
 it.skipIf(!(await isTestDatabaseAvailable()))("catches up a populated 0395 project using its existing publication manager", async () => {
   await withTempDatabase({ prefix: "dts_adoption_upgrade", migrate: false }, async ({ db, connectionString }) => {
@@ -37,6 +39,7 @@ it.skipIf(!(await isTestDatabaseAvailable()))("catches up a populated 0395 proje
 
       for (const [name, fingerprint] of [
         [adoptionMigration, S2_SCH_0396_FINGERPRINT], [historyMigration, S2_SCH_0397_FINGERPRINT],
+        [reviewedAdoptionMigration, S2_SCH_0398_FINGERPRINT],
       ] as const) {
         expect(await applyMigrations(db, migrationsDir, { through: name })).toEqual([name]);
         expect(await readCanonicalSchemaFingerprint(connectionString), name).toBe(fingerprint);
@@ -50,7 +53,7 @@ it.skipIf(!(await isTestDatabaseAvailable()))("catches up a populated 0395 proje
       const result = await db.query(`select previous.value = adopted.value as same_value,
                original.file_version_id = copied.file_version_id as same_file_version,
                original.property_occurrence_id = copied.property_occurrence_id as same_dts_property,
-               parameter_catalog.is_automatic_definition_adoption_value(event.binding_id, adopted.id) as audited
+               parameter_catalog.is_definition_adoption_value(event.binding_id, adopted.id) as audited
           from parameter_catalog.binding_history_events event
           join parameter_catalog.project_parameter_values previous on previous.id=event.old_current_value_id
           join parameter_catalog.project_parameter_values adopted on adopted.id=event.new_current_value_id

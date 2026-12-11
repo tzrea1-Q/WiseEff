@@ -17619,6 +17619,159 @@
         }
       }
     },
+    "/api/v2/projects/{projectId}/definition-revision-adoptions/preview": {
+      "get": {
+        "operationId": "catalog.previewProjectRevisionAdoption",
+        "summary": "Preview project DTS definition revisions requiring administrator review",
+        "tags": [
+          "catalog"
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "organizationId",
+            "in": "query",
+            "required": false,
+            "description": "Authorized operating organization",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectRevisionAdoptionPreviewResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "409": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "500": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      }
+    },
+    "/api/v2/projects/{projectId}/definition-revision-adoptions/apply": {
+      "post": {
+        "operationId": "catalog.applyProjectRevisionAdoption",
+        "summary": "Adopt an exact reviewed selection of compatible project definition revisions",
+        "tags": [
+          "catalog"
+        ],
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "organizationId",
+            "in": "query",
+            "required": false,
+            "description": "Authorized operating organization",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectRevisionAdoptionApplyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectRevisionAdoptionApplyResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "409": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "500": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      }
+    },
     "/api/v1/log-files": {
       "post": {
         "operationId": "logs.uploadFile",
@@ -39017,6 +39170,231 @@
         ],
         "additionalProperties": false,
         "x-wiseeff-schema": "CatalogDeleteDefinitionRequest"
+      },
+      "ProjectRevisionAdoptionPreviewResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "bindingId": {
+                  "type": "string"
+                },
+                "definitionId": {
+                  "type": "string"
+                },
+                "fromRevisionId": {
+                  "type": "string"
+                },
+                "toRevisionId": {
+                  "type": "string"
+                },
+                "currentValueId": {
+                  "type": "string"
+                },
+                "sourcePinId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "subjectName": {
+                  "type": "string"
+                },
+                "propertyKey": {
+                  "type": "string"
+                },
+                "fromRevisionNumber": {
+                  "type": "number"
+                },
+                "toRevisionNumber": {
+                  "type": "number"
+                },
+                "currentValue": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "nodePath": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "unitBefore": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "unitAfter": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "blockReason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "changedFields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "changes": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "field": {
+                        "type": "string"
+                      },
+                      "before": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "after": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "field",
+                      "before",
+                      "after"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "bindingId",
+                "definitionId",
+                "fromRevisionId",
+                "toRevisionId",
+                "currentValueId",
+                "sourcePinId",
+                "subjectName",
+                "propertyKey",
+                "fromRevisionNumber",
+                "toRevisionNumber",
+                "currentValue",
+                "nodePath",
+                "unitBefore",
+                "unitAfter",
+                "blockReason",
+                "changedFields",
+                "changes"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "catalogReleaseId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor",
+          "catalogReleaseId"
+        ],
+        "additionalProperties": false,
+        "x-wiseeff-schema": "ProjectRevisionAdoptionPreviewResponse"
+      },
+      "ProjectRevisionAdoptionApplyRequest": {
+        "type": "object",
+        "properties": {
+          "catalogReleaseId": {
+            "type": "string"
+          },
+          "targets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "bindingId": {
+                  "type": "string"
+                },
+                "definitionId": {
+                  "type": "string"
+                },
+                "fromRevisionId": {
+                  "type": "string"
+                },
+                "toRevisionId": {
+                  "type": "string"
+                },
+                "currentValueId": {
+                  "type": "string"
+                },
+                "sourcePinId": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "bindingId",
+                "definitionId",
+                "fromRevisionId",
+                "toRevisionId",
+                "currentValueId",
+                "sourcePinId"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "catalogReleaseId",
+          "targets"
+        ],
+        "additionalProperties": false,
+        "x-wiseeff-schema": "ProjectRevisionAdoptionApplyRequest"
+      },
+      "ProjectRevisionAdoptionApplyResponse": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "object",
+            "properties": {
+              "adopted": {
+                "type": "number"
+              },
+              "replayed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "adopted",
+              "replayed"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "additionalProperties": false,
+        "x-wiseeff-schema": "ProjectRevisionAdoptionApplyResponse"
       },
       "LocalAuthPublicConfigResponse": {
         "type": "object",

@@ -3,6 +3,7 @@ import { organizationDeletionRoutes } from "./dtoSchemas/organizationDeletion";
 import { accountTransferRoutes } from "./dtoSchemas/accountTransfer";
 import { parameterCatalogCanonicalRoutes } from "./dtoSchemas/parameterCatalog";
 import { parameterDefinitionDeletionRoutes } from "./dtoSchemas/parameterDefinitionDeletion";
+import { projectRevisionAdoptionRoutes } from "./dtoSchemas/projectRevisionAdoption";
 import { workflowPublicationRoutes } from "./dtoSchemas/workflowPublication";
 import { platformOrganizationRoutes } from "./dtoSchemas/platformOrganizations";
 import { organizationInvitationRoutes } from "./dtoSchemas/organizationInvitations";
@@ -804,6 +805,7 @@ export const routeManifest = [
 
   ...parameterCatalogCanonicalRoutes,
   ...parameterDefinitionDeletionRoutes,
+  ...projectRevisionAdoptionRoutes,
 
   { id: "logs.uploadFile", method: "POST", path: "/api/v1/log-files", module: "logs", stability: "mvp" },
   { id: "logs.listIntegrationCredentials", method: "GET", path: "/api/v1/log-integration-credentials", module: "logs", stability: "mvp" },

@@ -8,6 +8,8 @@ Store `supportsDtsHotReload` on an immutable definition revision. A Driver or No
 
 The publication manager compares each project's live DTS bindings against the current published heads on startup and periodically thereafter. It advances a binding when the flag changed and all other definition content matches across the two revisions. This covers existing installations and both directions of a switch. Other content differences keep the project on its previous revision. Each project batch commits the binding, a current value with the same payload, its exact DTS provenance, binding history, and a system audit event together. Historical configuration reads and restores use the pins belonging to the original source revision.
 
+When other definition content has changed, an organization or platform administrator can preview the revisions from the project list. Each entry shows the definition differences, DTS source, current project value and its validation against the target definition. Apply revalidates the values and checks the catalog release, definitions, revisions, values and sources. All selected bindings commit together with an audit identifying the administrator. A change in units preserves the numeric value. The same administrator can retry a successful selection and receive its original result.
+
 ## Delivery plan
 
 | Stage | Implementation | Acceptance |

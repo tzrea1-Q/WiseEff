@@ -1166,6 +1166,28 @@ describe("canonical Catalog roles, grants, and guard reachability", () => {
     );
   });
 
+  it("separates reviewed project adoption from the automatic worker and keeps the shared writer private", async () => {
+    const { rows } = await client.query<{ name: string; owner: string; grantees: string[] }>(`
+      select routine.proname as name, pg_get_userbyid(routine.proowner) as owner,
+        array(select case when acl.grantee=0 then 'public' else pg_get_userbyid(acl.grantee)::text end
+              from aclexplode(coalesce(routine.proacl,acldefault('f',routine.proowner))) acl
+              where acl.grantee<>routine.proowner and acl.privilege_type='EXECUTE' order by 1) as grantees
+        from pg_proc routine where routine.pronamespace='parameter_catalog'::regnamespace
+        and routine.proname=any($1::text[]) order by routine.proname`, [[
+      "adopt_reviewed_project_definition_revisions", "apply_project_definition_adoption",
+      "preview_reviewed_project_definition_revisions", "project_definition_adoption_options",
+      "reviewed_definition_adoption_audit_id", "reviewed_definition_adoption_receipt"
+    ]]);
+    expect(rows).toEqual([
+      ["adopt_reviewed_project_definition_revisions", [PARAMETER_GOVERNANCE_WRITER_ROLE]],
+      ["apply_project_definition_adoption", []],
+      ["preview_reviewed_project_definition_revisions", [PARAMETER_GOVERNANCE_WRITER_ROLE]],
+      ["project_definition_adoption_options", []],
+      ["reviewed_definition_adoption_audit_id", []],
+      ["reviewed_definition_adoption_receipt", [PARAMETER_GOVERNANCE_WRITER_ROLE]]
+    ].map(([name, grantees]) => ({ name, owner: CATALOG_MIGRATION_OWNER, grantees })));
+  });
+
   it("keeps placement and observation-match guards SECURITY DEFINER without writer execute", async () => {
     const rows = await client.query<{
       identity: string;

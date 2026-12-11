@@ -18,7 +18,7 @@ export async function installReloadDefinitionFixture(pool: pg.Pool, bundle = rel
 export async function publishReloadDefinitionSuccessor(
   pool: pg.Pool,
   previous: CatalogReleaseBundle,
-  change: { supportsDtsHotReload?: boolean; unit?: string }
+  change: { supportsDtsHotReload?: boolean; unit?: string; valueSchema?: { type: string; minimum?: number } }
 ) {
   const predecessor = previous.releases.at(-1)!;
   const next = structuredClone(predecessor) as Parameters<typeof refreshAuthoritativeSource>[0];
@@ -38,6 +38,7 @@ export async function publishReloadDefinitionSuccessor(
   if (change.supportsDtsHotReload === undefined) delete revision.supportsDtsHotReload;
   else revision.supportsDtsHotReload = change.supportsDtsHotReload;
   if (change.unit !== undefined) revision.unit = change.unit;
+  if (change.valueSchema !== undefined) revision.valueSchema = change.valueSchema;
   refreshAuthoritativeSource(next);
   const bundle = { ...previous, targetReleaseId: next.manifest.release.id, releases: [...previous.releases, next] };
   const installed = await createCatalogInstaller(pool).installPublishedRelease({
