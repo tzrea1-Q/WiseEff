@@ -145,7 +145,13 @@ Markdown authors Catalog definitions. To edit module hierarchy, root subject pla
 
 ### Batch revision of definitions
 
-Enable **Supports DTS hot reload** on a Driver or NodeType parameter once you have confirmed the running driver re-reads and applies that property. Review each definition separately, including properties on owned child nodes. New unchecked definitions and older revisions that omit the field default to false. Changing support creates a semantic revision. An existing project sees the change after it adopts that revision.
+Enable **Supports DTS hot reload** on a Driver or NodeType parameter once you have confirmed the running driver re-reads and applies that property. Review each definition separately, including properties on owned child nodes. New unchecked definitions and older revisions that omit the field default to false. After publication the background manager adopts flag-only changes across existing projects, including revisions published before the upgrade. Each project keeps its existing revision when the published definition also differs in other content, such as its type, unit or constraints.
+
+For a self-hosted deployment, run the following read-only command from `ops/self-hosted`, replacing `cmm` with the project ID. It shows pending flag changes and identifies the fields that differ for held definitions.
+
+```bash
+./scripts/compose --env-file .env exec -T api npx tsx scripts/catalog-publication-ops.ts project-revision-status --project-id cmm
+```
 
 Revision Markdown and driver-directory ZIP exports use the hot-reload support field and the yes/no literals in the downloadable template. Omitting the row defaults to false on creation and preserves the existing value during revision. To annotate existing definitions, export the driver, check its runtime parsing code, edit the relevant properties and review the batch import preview.
 

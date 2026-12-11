@@ -88,6 +88,11 @@ describe("publication runtime logins", () => {
     const apiClient = new pg.Client({ connectionString: provisioned.apiUrl });
     await apiClient.connect();
     try {
+      const reportAccess = await apiClient.query(`select
+        parameter_catalog.is_dts_reload_only_revision('{}', '{"supportsDtsHotReload":true}') as comparable,
+        has_function_privilege(current_user, 'parameter_catalog.adopt_project_dts_definition_revisions(text,text,integer)',
+          'EXECUTE') as writable`);
+      expect(reportAccess.rows).toEqual([{ comparable: true, writable: false }]);
       await apiClient.query(`set role ${quoteIdent(CATALOG_PUBLICATION_COORDINATOR_ROLE)}`);
       const denied = await captureDatabaseError(
         apiClient.query(`set role ${quoteIdent(CATALOG_SYNCHRONIZER_ROLE)}`),

@@ -11,14 +11,17 @@ import { createManagedInstanceTestDatabase, type EphemeralTestDatabase } from ".
 import { createLocalObjectStore } from "../logs/objectStore";
 import { createLocalAuthService } from "../auth/localAuth";
 import { createDebugDeviceGatewayRegistry } from "../debugging/gatewayRegistry";
-import { readOwnedCurrentBinding } from "../parameter-bindings/values";
+import { loadConfigurationRestoreCohort, readOwnedCurrentBinding } from "../parameter-bindings/values";
+import { readManagedTopologyProperties } from "../parameter-bindings/queries/managedTopology";
 import { seedCanonicalParameterFixture } from "./testing/canonicalReloadFixture";
 import { createControlledReloadBridge } from "./testing/controlledReloadBridge";
 import type { ReloadCandidateDto, ReloadRunDto } from "./types";
 import type { PromoteReloadRunToDraftsResult } from "./promote";
-import { publishReloadDisabledSuccessor } from "../../testing/parameterCatalog/reloadDefinition";
-import { loadPublishedCatalog } from "../parameter-bindings/catalogProjectValueSync";
-import { stabilizeCanonicalBinding } from "../parameter-bindings/binding";
+import { publishReloadDefinitionSuccessor, reloadDefinitionFixtureBundle } from "../../testing/parameterCatalog/reloadDefinition";
+import { createUserInvocation } from "../auth/trustedInvocation";
+import { readProjectProtectedParameters } from "../parameter-bindings/adapters";
+import { adoptProjectDtsDefinitionRevisions } from "../catalog-publication/jobs/projectRevisionAdoption";
+import { readProjectDefinitionRevisionStatus } from "../catalog-publication/runtime/projectDefinitionRevisionStatus";
 
 // Real HTTP/auth, Catalog, source graph and canonical writers. Device adaptation
 // is introduced explicitly by individual tests, never by replacing a writer.
@@ -299,33 +302,93 @@ describe("canonical-only DTS reload HTTP acceptance (#898)", () => {
     const historical = await json<{ item: ReloadRunDto }>("GET", `/api/v1/dts-reload/runs/${started.body.item.id}`);
     expect(historical.body.item.targets[0]).toMatchObject({ canonicalBindingId: fixture.bindingId, canonicalCurrentValueId: current, baselineValue: "<6>", debugValue: "<7>" });
   });
-  it("keeps a pinned project's declared capability until adoption and refuses its pending deployment after adoption", async () => {
-    const route = `/api/v1/dts-reload/projects/${fixture.projectId}`;
-    const listCandidates = () => json<{ items: ReloadCandidateDto[] }>("GET", `${route}/candidates`);
-    const [target] = (await listCandidates()).body.items;
-    const start = await json<{ item: ReloadRunDto }>("POST", `${route}/runs`, { targets: [{
-      ...target!.protectedReferencePin, ...target!.writebackSourcePin, bindingId: fixture.bindingId, debugValue: "<8>"
-    }] });
-    expect(start.body.item.status).toBe("validated");
-
+  it("adopts flag-only revisions in the background with usable current pins and intact run history", async () => {
     const pool = getRootPostgresPool(db)!;
-    const effectiveRevisionId = await publishReloadDisabledSuccessor(pool, fixture.binding.catalogRelease);
-    expect((await listCandidates()).body.items.map((item) => item.bindingId)).toEqual([fixture.bindingId]);
-
-    const snapshot = await loadPublishedCatalog(pool);
-    const adopted = await stabilizeCanonicalBinding(pool, {
-      ...fixture.binding, snapshot: snapshot!, sourceOccurrenceId: target!.protectedReferencePin!.sourceOccurrenceId,
-      expectedEffectiveRevisionId: fixture.binding.effectiveRevisionId, effectiveRevisionId
-    });
-    expect(adopted.ok, JSON.stringify(adopted)).toBe(true);
-    expect((await listCandidates()).body.items).toEqual([]);
-    const callsBeforeDeploy = bridge.calls.length;
-    const deployed = await json("POST", `/api/v1/dts-reload/runs/${start.body.item.id}/deploy`, {
+    const project = { organizationId: fixture.organizationId, projectId: fixture.projectId };
+    const route = `/api/v1/dts-reload/projects/${fixture.projectId}`;
+    const list = async () => {
+      const response = await json<{ items: ReloadCandidateDto[] }>("GET", `${route}/candidates`);
+      expect(response.status, JSON.stringify(response.body)).toBe(200);
+      return response.body.items;
+    };
+    const preflight = async (candidate: ReloadCandidateDto) => {
+      const response = await json<{ item: ReloadRunDto }>("POST", `${route}/runs`, { targets: [{
+        ...candidate.protectedReferencePin, ...candidate.writebackSourcePin, bindingId: fixture.bindingId, debugValue: "<8>"
+      }] });
+      expect(response.status, JSON.stringify(response.body)).toBe(201);
+      expect(response.body.item.status).toBe("validated");
+      return response.body.item;
+    };
+    const deploy = (run: ReloadRunDto) => json<{ item: ReloadRunDto }>("POST", `/api/v1/dts-reload/runs/${run.id}/deploy`, {
       deviceId: bridge.deviceId, bridgeId: bridge.bridgeId, targetRef: bridge.targetRef,
       protocol: "hdc", confirmationTokens: ["confirm-dts-reload"]
     });
-    expect(deployed.status, JSON.stringify(deployed.body)).toBe(409);
+    const readProject = () => readProjectProtectedParameters(pool, {
+      invocation: createUserInvocation(fixture.editorAuth), projectId: fixture.projectId
+    });
+    const [original] = await list();
+    const oldPin = original!.protectedReferencePin!;
+    const pending = await preflight(original!);
+
+    const disabled = await publishReloadDefinitionSuccessor(pool, reloadDefinitionFixtureBundle(), {});
+    const status = () => readProjectDefinitionRevisionStatus(db, fixture.projectId);
+    expect(await status()).toMatchObject({ summary: { flagOnlyPending: 1 } });
+    expect(await adoptProjectDtsDefinitionRevisions(db, { ...project, organizationId: fixture.otherOrganizationId })).toBe(0);
+    expect(await adoptProjectDtsDefinitionRevisions(db, { ...project, projectId: fixture.otherProjectId })).toBe(0);
+    await lease.query("begin");
+    try {
+      await lease.query("select id from dts_config_set where id=$1 for update", [fixture.configSetId]);
+      expect(await adoptProjectDtsDefinitionRevisions(db, project)).toBe(0);
+    } finally {
+      await lease.query("rollback");
+    }
+    expect(await adoptProjectDtsDefinitionRevisions(db, project)).toBe(1);
+    expect(await adoptProjectDtsDefinitionRevisions(db, project)).toBe(0);
+    expect(await list()).toEqual([]);
+    expect(await status()).toMatchObject({ summary: { flagOnlyPending: 0, automaticallyAdoptedAtHead: 1 } });
+    expect(await readProject()).toMatchObject([{ pin: { bindingId: fixture.bindingId, definitionRevisionId: disabled.revisionId } }]);
+    const callsBeforeDeploy = bridge.calls.length;
+    const stale = await deploy(pending);
+    expect(stale.status, JSON.stringify(stale.body)).toBe(409);
     expect(bridge.calls).toHaveLength(callsBeforeDeploy);
-    expect((await json("GET", `/api/v1/dts-reload/runs/${start.body.item.id}`)).status).toBe(200);
+
+    const enabled = await publishReloadDefinitionSuccessor(pool, disabled.bundle, { supportsDtsHotReload: true });
+    expect(await adoptProjectDtsDefinitionRevisions(db, project)).toBe(1);
+    const [current] = await list();
+    expect(current).toMatchObject({
+      baselineValue: original!.baselineValue, bindingId: fixture.bindingId,
+      protectedReferencePin: { definitionRevisionId: enabled.revisionId, configRevisionId: oldPin.configRevisionId,
+        sourceOccurrenceId: oldPin.sourceOccurrenceId, sourceLocator: oldPin.sourceLocator }
+    });
+    const newPin = current!.protectedReferencePin!;
+    expect(newPin.currentValueId).not.toBe(oldPin.currentValueId);
+    expect(newPin.sourcePinId).not.toBe(oldPin.sourcePinId);
+    expect(await readProject()).toMatchObject([{ pin: { definitionRevisionId: enabled.revisionId, currentValueId: newPin.currentValueId } }]);
+    const scope = { ...project, configSetId: fixture.configSetId };
+    for (const live of [false, true]) {
+      const expected = live ? newPin : oldPin;
+      const [topology, cohort] = await Promise.all([
+        readManagedTopologyProperties(db, { ...scope, current: live, revisionId: oldPin.configRevisionId! }),
+        loadConfigurationRestoreCohort(db, { ...scope, snapshotRevisionId: oldPin.configRevisionId!, captureCurrent: live })
+      ]);
+      expect(topology).toMatchObject([{ bindingId: fixture.bindingId, pinId: expected.sourcePinId, projectValueId: expected.currentValueId }]);
+      expect(cohort).toMatchObject([{ bindingId: fixture.bindingId, snapshotValueId: expected.currentValueId }]);
+    }
+    const fresh = await preflight(current!);
+    bridge.setNextOverlayValue("8");
+    const verified = await deploy(fresh);
+    expect(verified.status, JSON.stringify(verified.body)).toBe(200);
+    expect(verified.body.item.status, JSON.stringify(verified.body.item.reloadSnapshot)).toBe("verified");
+
+    await publishReloadDefinitionSuccessor(pool, enabled.bundle, { supportsDtsHotReload: false, unit: "A" });
+    expect(await adoptProjectDtsDefinitionRevisions(db, project)).toBe(0);
+    expect(await status()).toMatchObject({ summary: { heldForOtherChanges: 1 }, held: [{
+      definitionId: fixture.definitionId, reason: "other-definition-changes", changedFields: ["supportsDtsHotReload", "unit"]
+    }] });
+    expect(await readProject()).toMatchObject([{ pin: { definitionRevisionId: enabled.revisionId, currentValueId: newPin.currentValueId } }]);
+    const historical = await json<{ item: ReloadRunDto }>("GET", `/api/v1/dts-reload/runs/${pending.id}`);
+    expect(historical.status).toBe(200);
+    expect(historical.body.item.targets[0]).toMatchObject({ canonicalDefinitionRevisionId: oldPin.definitionRevisionId,
+      canonicalCurrentValueId: oldPin.currentValueId, canonicalSourcePinId: oldPin.sourcePinId });
   });
 });

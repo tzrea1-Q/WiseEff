@@ -100,7 +100,7 @@ export async function captureBaselineSourceSnapshot(tx: Queryable, auth: AuthCon
   }
   const scope = { organizationId: parameterOrganizationId(auth), projectId, configSetId };
   const cohort = await filterPreviouslySuspendedSourceBindings(tx, { ...scope, baseConfigRevisionId: revision.id },
-    await loadConfigurationRestoreCohort(tx,{ ...scope,snapshotRevisionId: revision.id }));
+    await loadConfigurationRestoreCohort(tx,{ ...scope,snapshotRevisionId: revision.id,captureCurrent: true }));
   if (cohort.some((row) => !row.active || !row.snapshotValueId || row.snapshotValueId !== row.oldValueId)) conflict("当前参数与完整来源修订不一致，请先完成来源同步后保存快照。");
   return { configRevisionId: revision.id,sourcePinCount: cohort.length };
 }

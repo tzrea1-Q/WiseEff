@@ -24,6 +24,7 @@ export const EXCLUSIVE_LOCK_FUNCTION_IDENTITY =
 
 export const SYNCHRONIZER_EXECUTE_FUNCTION_NAMES = [
   "acquire_current_pointer_lock_exclusive",
+  "adopt_project_dts_definition_revisions",
   "claim_catalog_subject_owner",
   "is_canonical_compatible_selector",
   "is_canonical_node_type_name",

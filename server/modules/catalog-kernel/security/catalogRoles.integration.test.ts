@@ -1141,7 +1141,7 @@ describe("canonical Catalog roles, grants, and guard reachability", () => {
     expect(lockExecute.rows).toEqual([{ allowed: false }]);
   });
 
-  it("grants the synchronizer only CHECK predicates and the exclusive lock", async () => {
+  it("grants the synchronizer only its catalog predicates, locks, owner and adoption operations", async () => {
     const granted = await client.query<{
       proname: string;
       public_execute: boolean;

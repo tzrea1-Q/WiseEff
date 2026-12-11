@@ -63,6 +63,7 @@ export type CanonicalParameterFixture = {
   readonly definitionId: string;
   readonly definitionRevisionId: string;
   readonly catalogReleaseId: string;
+  readonly configSetId: string;
   readonly configRevisionId: string;
   readonly currentValueId: string;
   readonly editorAuth: AuthContext;
@@ -444,6 +445,7 @@ export async function seedCanonicalParameterFixture(
     definitionId: X_DEFINITION_ID,
     definitionRevisionId: X_REVISION_1,
     catalogReleaseId: installed.pinA.id,
+    configSetId,
     configRevisionId,
     currentValueId: binding.currentValueId,
     editorAuth,

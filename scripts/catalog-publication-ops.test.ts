@@ -3,6 +3,15 @@ import { describe, expect, it } from "vitest";
 import { parseCatalogPublicationOpsArgv, resolvePolicyStatusDatabaseUrl } from "./catalog-publication-ops";
 
 describe("catalog-publication-ops argv", () => {
+  it("requires one explicit project for revision adoption status", () => {
+    expect(parseCatalogPublicationOpsArgv(["project-revision-status", "--project-id", "cmm"])).toEqual({
+      ok: true, command: { name: "project-revision-status", projectId: "cmm" },
+    });
+    for (const args of [[], ["--project-id"], ["--project-id", " "], ["--project-id", "cmm", "--execute"]]) {
+      expect(parseCatalogPublicationOpsArgv(["project-revision-status", ...args]).ok).toBe(false);
+    }
+  });
+
   it("accepts a prewarm only for the installed current release", () => {
     expect(parseCatalogPublicationOpsArgv(["prewarm-checkpoint"])).toEqual({ ok: true, command: { name: "prewarm-checkpoint" } });
     expect(parseCatalogPublicationOpsArgv(["prewarm-checkpoint", "--release", "other"]).ok).toBe(false);

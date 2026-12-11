@@ -36,6 +36,7 @@ export const CANONICAL_SOURCE_LOCK_RELATIONS = [
 ] as const;
 
 const CANONICAL_SOURCE_READ_FUNCTIONS = [
+  "parameter_catalog.is_dts_reload_only_revision(jsonb,jsonb)",
   "parameter_catalog.module_deletion_references(text,text[])",
   "public.derive_shared_dtsi_switch_version(text,text,text,text)",
   "public.apply_shared_dtsi_switch(text,jsonb)",
@@ -46,6 +47,7 @@ const CANONICAL_SOURCE_READ_FUNCTIONS = [
   "parameter_catalog.find_source_binding_suspension(text,text,text,text,jsonb)",
   "parameter_catalog.current_source_binding_is_suspended(text,text,text)",
   "parameter_catalog.current_source_binding_suspensions(text)",
+  "parameter_catalog.is_automatic_definition_adoption_value(text,text)",
   "parameter_catalog.source_member_is_restored(text, text)",
   "parameter_catalog.is_replaced_current_binding(text)",
   "parameter_catalog.resolve_current_binding_by_source_occurrence(text, text, text)",
