@@ -1452,6 +1452,7 @@ describe("canonical Catalog roles, grants, and guard reachability", () => {
     // These exact maintenance RPCs and read-only source proof predicates are
     // deliberate; none grants a legacy structural INSERT or the private row marker.
     expect(writerDefiners.rows).toEqual([
+      { proname: "adopt_reviewed_project_definition_revisions" },
       { proname: "assert_catalog_subject_active" },
       { proname: "definition_erasure_object_is_referenced" },
       { proname: "ensure_dts_observation_source_occurrence" },
@@ -1473,6 +1474,7 @@ describe("canonical Catalog roles, grants, and guard reachability", () => {
       { proname: "organization_parameter_archives" },
       { proname: "organization_parameter_pending_objects" },
       { proname: "preview_parameter_definition_purge" },
+      { proname: "preview_reviewed_project_definition_revisions" },
       { proname: "purge_log" },
       { proname: "purge_organization_parameter_assets" },
       { proname: "purge_parameter_definition" },
@@ -1481,6 +1483,7 @@ describe("canonical Catalog roles, grants, and guard reachability", () => {
       { proname: "read_parameter_definition_erasure" },
       { proname: "read_project_erasure" },
       { proname: "reserve_parameter_object_write" },
+      { proname: "reviewed_definition_adoption_receipt" },
       { proname: "source_anchor_restoration_matches" },
     ]);
 

@@ -64,6 +64,8 @@ const allowedCatalogIdentifiers = new Set([
   // #1305: read-only exact logical-anchor/effective-property agreement.
   "source_origin_matches",
   "source_anchor_restoration_matches",
+  // An adopted value retains its source pin without adding a historical DTS member.
+  "is_definition_adoption_value",
   // #1581 restore can read supersession receipts but cannot change them.
   "json_instance_corrections",
   // Scoped owner lookup; private suspension receipts remain inaccessible.
