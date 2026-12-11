@@ -145,6 +145,10 @@ Markdown authors Catalog definitions. To edit module hierarchy, root subject pla
 
 ### Batch revision of definitions
 
+Enable **Supports DTS hot reload** on a Driver or NodeType parameter once you have confirmed the running driver re-reads and applies that property. Review each definition separately, including properties on owned child nodes. New unchecked definitions and older revisions that omit the field default to false. Changing support creates a semantic revision. An existing project sees the change after it adopts that revision.
+
+Revision Markdown and driver-directory ZIP exports use the field `支持 DTS 热重载`. Write `是` to enable or `否` to disable. Omitting the row defaults to false on creation and preserves the existing value during revision. To annotate existing definitions, export the driver, check its runtime parsing code, edit the relevant properties and review the batch import preview.
+
 In API mode, choose **Export drivers from the entire catalog** in **Parameter definition management** to download a ZIP archive. To export one business module and its descendants, select the module in the navigator and choose **Export drivers from this directory**. The export includes every visible driver in scope, including drivers with no parameters, regardless of the current search, page, row selection or lifecycle filter.
 
 Extract the ZIP to find one Markdown file per canonical driver, with parameters from the driver and its canonical child nodes. Editable definitions appear in the body. Retired, deprecated and other definitions that cannot round-trip appear as read-only reference material at the start. Edit the body and upload the changed `.md` files through **Batch import definitions**. You can include driver files that contain only read-only parameters or have no visible parameters. The preview marks those files as skipped and processes revisions in the other files. Each import batch allows 20 files, 1 MiB and 1024 definitions. If one driver exceeds a limit, split the file at definition boundaries and retain the relevant subject headers in each part.
