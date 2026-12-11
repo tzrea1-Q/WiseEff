@@ -213,6 +213,7 @@ describe("normalizeReloadCandidates", () => {
       baselineValue: "<1 2 3>",
       description: null,
       valueShapeKind: "u32-array",
+      resolvedValueShape: { kind: "cells", bits: 32, cellsPerGroup: 3, groups: 1 },
       unit: null,
       constraints: {},
       debuggable: false,
