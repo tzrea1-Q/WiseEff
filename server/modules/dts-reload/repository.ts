@@ -386,7 +386,9 @@ export async function listReloadCandidateRows(
   input: { organizationId: string; projectId: string }
 ): Promise<ReloadCandidateRow[]> {
   const result = await db.query<ReloadCandidateRow>(
-    canonicalReloadCandidateSelect + "\norder by coalesce(node_path, ''), property_key",
+    canonicalReloadCandidateSelect + `
+      and revision.content @> '{"supportsDtsHotReload":true}'::jsonb
+      order by coalesce(node_path, ''), property_key`,
     [input.organizationId, input.projectId]
   );
 

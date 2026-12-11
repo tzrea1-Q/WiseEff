@@ -108,6 +108,7 @@ export interface CatalogReleaseDefinitionDocument {
       };
       readonly examples?: readonly ContractJsonValue[];
       readonly dtsExamples?: readonly string[];
+      readonly supportsDtsHotReload?: boolean;
     };
   };
 }

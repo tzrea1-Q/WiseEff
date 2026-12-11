@@ -4,7 +4,6 @@ import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { DtsReloadCandidate } from "@/domain/dtsReload/types";
-import { dtsReloadBlockReasonLabels } from "@/domain/dtsReload/types";
 import {
   DtsReloadCandidateTable,
   DTS_RELOAD_CANDIDATE_PAGE_SIZE
@@ -64,18 +63,12 @@ function renderTable(
 }
 
 describe("DtsReloadCandidateTable", () => {
-  it("keeps blocked candidates inspectable without enabling batch selection", async () => {
+  it("lets an observer inspect an eligible parameter without adding it to a batch", async () => {
     const onEdit = vi.fn();
-    renderTable({ rows: [candidate(), candidate({ bindingId: "blocked", displayName: "Blocked", debuggable: false, blockReason: "unsupported-value-shape" })], onEdit });
-    const editable = screen.getByRole("button", { name: "编辑 Watchdog" });
-    const blocked = screen.getByRole("button", { name: "查看 Blocked" });
-    expect(editable.closest("tr")?.querySelector("[data-row-status]")).toBeNull();
-    expect(blocked.closest("tr")?.querySelector("[data-row-status]"))
-      .toHaveAttribute("title", dtsReloadBlockReasonLabels["unsupported-value-shape"]);
-    expect(blocked).toBeEnabled();
-    expect(screen.getByRole("checkbox", { name: "选择 Blocked" })).toBeDisabled();
-    await userEvent.setup().click(blocked);
-    expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ bindingId: "blocked" }));
+    renderTable({ canSelect: false, onEdit });
+    expect(screen.getByRole("checkbox", { name: "选择 Watchdog" })).toBeDisabled();
+    await userEvent.setup().click(screen.getByRole("button", { name: "编辑 Watchdog" }));
+    expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ bindingId: "binding-1" }));
   });
 
   it("shows baseline and changed debug values in the selected row", () => {
@@ -92,7 +85,7 @@ describe("DtsReloadCandidateTable", () => {
     await userEvent.setup().click(screen.getByRole("button", { name: "清除全部筛选" }));
     expect(onClearFilters).toHaveBeenCalledOnce();
     rerender(<DtsReloadCandidateTable rows={[]} selectedBindingIds={[]} nameQuery="" onNameQueryChange={vi.fn()} listedCount={0} totalCount={0} onClearModuleFilter={vi.fn()} onToggle={vi.fn()} onEdit={vi.fn()} />);
-    expect(screen.getByText("当前项目暂无可列出的参数。")).toBeInTheDocument();
+    expect(screen.getByText("当前项目暂无支持 DTS 热重载并满足调试条件的参数。")).toBeInTheDocument();
   });
 
   it("renders the DataTable shell with sort, filter, and actions", () => {

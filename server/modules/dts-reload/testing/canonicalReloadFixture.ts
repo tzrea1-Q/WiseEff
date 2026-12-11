@@ -8,7 +8,9 @@ import type { AuthContext } from "../../auth/types";
 import { createUserInvocation } from "../../auth/trustedInvocation";
 import { makeTestAuthContext } from "../../../testing/authContext";
 import { createCatalogKernel } from "../../catalog-kernel/interface";
+import { enableFixtureDtsHotReload } from "../../catalog-kernel/compiler/__fixtures__/catalogReleaseBundle";
 import {
+  firstReleaseBundle,
   installPublishedReleaseA,
   SUBJECT_ID,
   X_DEFINITION_ID,
@@ -240,7 +242,9 @@ export async function seedCanonicalParameterFixture(
     throw new Error("Issue 898 fixture requires a root PostgreSQL database.");
   const fixture = CANONICAL_PARAMETER_FIXTURE;
   await insertUsersAndRoles(root);
-  const installed = await installPublishedReleaseA(pool);
+  const bundle = firstReleaseBundle();
+  enableFixtureDtsHotReload(bundle.releases[0]!, X_DEFINITION_ID);
+  const installed = await installPublishedReleaseA(pool, bundle);
   const registrationId = await seedCatalogRegistration(root, installed.pinA);
   const loaded = await createCatalogKernel(pool).loadPinnedCatalog(
     installed.pinA,

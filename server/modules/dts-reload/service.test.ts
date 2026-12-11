@@ -21,6 +21,7 @@ vi.mock("../audit/repository", () => ({
 import { createAuditEvent } from "../audit/repository";
 import { getReloadCandidateRow, insertReloadRun, insertReloadRunTarget, readLibraryFingerprint } from "./repository";
 import {
+  deployReloadRun,
   getReloadRun,
   listReloadCandidates,
   rowToCandidate,
@@ -138,6 +139,7 @@ describe.skipIf(!databaseAvailable)("dts-reload service", () => {
 
   async function seedCandidate(input: {
     bindingId: string;
+    supportsDtsHotReload?: boolean | null;
     propertyKey?: string;
     displayName?: string;
     nodePath?: string | null;
@@ -242,7 +244,7 @@ describe.skipIf(!databaseAvailable)("dts-reload service", () => {
       expect(result.items.find((item) => item.bindingId === "binding-2")).toBeUndefined();
     });
 
-    it("collapses duplicate overlay identities and prefers the debuggable row", async () => {
+    it("omits technically blocked rows and only returns the debuggable overlay target", async () => {
       await seedCandidate({
         bindingId: "binding-stale",
         propertyKey: "active_perf_limit",
@@ -253,9 +255,7 @@ describe.skipIf(!databaseAvailable)("dts-reload service", () => {
         constraints: {},
         description: null
       });
-      expect((await listReloadCandidates(db, auth(), "project-1")).items).toEqual([
-        expect.objectContaining({ bindingId: "binding-stale", debuggable: false, blockReason: "unsupported-value-shape" })
-      ]);
+      expect((await listReloadCandidates(db, auth(), "project-1")).items).toEqual([]);
       await seedCandidate({
         bindingId: "binding-ok",
         propertyKey: "active_perf_limit",
@@ -278,14 +278,12 @@ describe.skipIf(!databaseAvailable)("dts-reload service", () => {
       });
 
       const result = await listReloadCandidates(db, auth(), "project-1");
-      expect(result.items).toHaveLength(2);
-      const withPath = result.items.find((item) => item.nodePath);
-      expect(withPath).toMatchObject({
+      expect(result.items).toHaveLength(1);
+      expect(result.items[0]).toMatchObject({
         bindingId: "binding-ok",
         debuggable: true,
         propertyKey: "active_perf_limit"
       });
-      expect(result.items.find((item) => item.nodePath == null)?.bindingId).toBe("binding-null-path");
     });
 
     it("marks incomplete u32-array catalog shapes debuggable when baseline width is regular", async () => {
@@ -365,6 +363,19 @@ describe.skipIf(!databaseAvailable)("dts-reload service", () => {
   });
 
   describe("startReloadRun", () => {
+    it.each([false, null])("omits an unsupported declaration (%s) and rejects an exact direct pin", async (supportsDtsHotReload) => {
+      await seedCandidate({ bindingId: "binding-off", supportsDtsHotReload });
+      const { objectStore, put } = makeObjectStore();
+      expect((await listReloadCandidates(db, auth(), "project-1")).items).toEqual([]);
+      await expect(startReloadRun(db, objectStore, auth(), {
+        projectId: "project-1", targets: [{ bindingId: "binding-off", debugValue: "<7000>" }]
+      })).rejects.toMatchObject({
+        code: "VALIDATION_FAILED",
+        details: { bindingId: "binding-off", blockReason: "definition-does-not-support-reload" }
+      });
+      expect(put).not.toHaveBeenCalled();
+    });
+
     it("refuses a debug value outside declared constraints before involving the toolchain", async () => {
       await seedCandidate({ bindingId: "binding-1" });
       const { objectStore, put } = makeObjectStore();
@@ -1135,12 +1146,12 @@ describe.skipIf(!databaseAvailable)("dts-reload service", () => {
   });
 
   describe("getReloadRun", () => {
-    it("reads overlay source back from the object store after refresh", async () => {
+    it("reads legacy run evidence after refresh but refuses deployment under an undeclared definition", async () => {
       const overlay = '/dts-v1/;\n/plugin/;\n';
       const { objectStore } = makeObjectStore({
         "org-1/overlay.dts": Buffer.from(overlay, "utf8")
       });
-      await seedCandidate({ bindingId: "binding-1", nodePath: "/amba/i2c@1/dev@6E" });
+      await seedCandidate({ bindingId: "binding-1", nodePath: "/amba/i2c@1/dev@6E", supportsDtsHotReload: null });
       await insertReloadRun(db, {
         id: "run-1",
         organizationId: "org-1",
@@ -1185,6 +1196,15 @@ describe.skipIf(!databaseAvailable)("dts-reload service", () => {
       const result = await getReloadRun(db, objectStore, auth(), "run-1");
       expect(result.overlaySource).toBe(overlay);
       expect(result.artifact?.sha256).toBe("sha-art");
+      const call = vi.fn();
+      await expect(deployReloadRun(db, objectStore, auth(), {
+        runId: result.id, deviceId: "device-1", bridgeId: "br-1", targetRef: "device-1",
+        protocol: "hdc", confirmationTokens: ["confirm-dts-reload"]
+      }, { bridgeRpcClient: { call }, bridgeConnectionPool: { isConnected: () => true } },
+      userContext(auth(), "req-legacy-deploy"))).rejects.toMatchObject({
+        details: { bindingId: "binding-1", blockReason: "definition-does-not-support-reload" }
+      });
+      expect(call).not.toHaveBeenCalled();
     });
   });
 });

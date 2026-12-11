@@ -1,5 +1,5 @@
 import { timeCatalogStage } from "../../../observability/catalogPublicationStages";
-import { catalogApiFailureReasonSchema, catalogDefinitionReplacementSummarySchema, catalogDefinitionSuccessorChangeSummarySchema, catalogOwnerDeclarationSchema } from "../../contracts/dtoSchemas/parameterCatalog";
+import { catalogApiFailureReasonSchema, catalogDefinitionDtsHotReloadChangeSummarySchema, catalogDefinitionReplacementSummarySchema, catalogDefinitionSuccessorChangeSummarySchema, catalogOwnerDeclarationSchema } from "../../contracts/dtoSchemas/parameterCatalog";
 import { isSubjectIdentityOp, subjectIdentityImpactSchema } from "../../contracts/dtoSchemas/catalogSubjectIdentity";
 import { planClaimedOwners } from "../../catalog-publication/claimedOwners";
 import {
@@ -122,6 +122,7 @@ const impactSummaryOf = (
   const owners = catalogOwnerDeclarationSchema.array().safeParse(record?.ownerDeclarations);
   const identity = subjectIdentityImpactSchema.safeParse(record?.subjectIdentity);
   const successorChange = catalogDefinitionSuccessorChangeSummarySchema.safeParse(record?.definitionSuccessorChange);
+  const reloadChange = catalogDefinitionDtsHotReloadChangeSummarySchema.safeParse(record?.definitionDtsHotReloadChange);
   const replacement = catalogDefinitionReplacementSummarySchema.safeParse(record?.definitionReplacement);
   return {
     addedDefinitionCount,
@@ -132,6 +133,7 @@ const impactSummaryOf = (
     ...(identity.success ? { subjectIdentity: identity.data } : {}),
     ...(typeof record?.ownerPublicationOnly === "boolean" ? { ownerPublicationOnly: record.ownerPublicationOnly } : {}),
     ...(successorChange.success ? { definitionSuccessorChange: successorChange.data } : {}),
+    ...(reloadChange.success ? { definitionDtsHotReloadChange: reloadChange.data } : {}),
     ...(replacement.success ? { definitionReplacement: replacement.data } : {}),
   };
 };
@@ -257,6 +259,9 @@ const mapPreviewError = (kind: string, detail?: string): CatalogPublicationFailu
     return { kind: "reason", reason: "predecessor-incomplete" };
   }
   if (kind === "unsupported-catalog-capability") {
+    if (detail === "dts-hot-reload-requires-dts-subject" || detail === "invalid-dts-hot-reload") {
+      return { kind: "validation", field: "supportsDtsHotReload", reason: detail };
+    }
     if (detail && Object.hasOwn(dtsExampleMessages, detail)) return { kind: "validation", field: "dtsExamples", reason: detail };
     return { kind: "reason", reason: "unsupported-catalog-capability" };
   }

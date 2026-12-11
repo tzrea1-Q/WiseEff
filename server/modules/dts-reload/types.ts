@@ -1,11 +1,9 @@
 import type { PreflightDiagnostic, PreflightStep } from "./preflight";
 import type { ReloadValueShape } from "./valueShape";
 
-/**
- * Why a listed parameter cannot carry a debug value yet. The full user-facing classification of
- * not-debuggable parameters is a later ticket; these are the cases this surface must refuse.
- */
+/** Why a Binding cannot be offered or used for a new device operation. */
 export type ReloadCandidateBlockReason =
+  | "definition-does-not-support-reload"
   | "no-node-path"
   | "unsupported-value-shape"
   | "no-baseline-value";

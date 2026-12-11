@@ -33,6 +33,49 @@ describe("Definition import planner", () => {
   const dtsSection = (body: string) => `\n\n### DTS 示例\n${body}`;
   const dtsFence = (source: string, fence = "```") => `${fence}dts\n${source}\n${fence}`;
 
+  it("round trips the DTS reload declaration and plans only explicit capability changes", () => {
+    const legacy = firstAcmePredecessor().first;
+    const definition = legacy.documents.find((item) => item.kind === "definition")!;
+    const enabled = { ...legacy, documents: legacy.documents.map((item) => item === definition
+      ? { ...definition, content: { ...definition.content, revision: { ...definition.content.revision, supportsDtsHotReload: true } } }
+      : item) };
+    const check = (snapshot: typeof legacy, expected: string, changed: string) => {
+      const exported = serializeMarkdownRevision(snapshot, [definition.content.id]);
+      expect(exported.skipped).toEqual([]);
+      const row = `| 支持 DTS 热重载 | ${expected} |`;
+      expect(exported.document.split("\n")).toContain(row);
+      const plan = (markdown: string) => planMarkdownImport(markdown, "revision.md", snapshot);
+      expect(plan(exported.document).noChange).toBe(true);
+      expect(plan(exported.document.replace(row + "\n", "")).noChange).toBe(true);
+      const revised = plan(exported.document.replace(row, `| 支持 DTS 热重载 | ${changed} |`));
+      expect(revised.entries[0]).toMatchObject({ outcome: "revise", revisionClass: "semantic",
+        diffs: [{ field: "支持 DTS 热重载", oldValue: expected, newValue: changed }] });
+      expect(revised.changeSet).toMatchObject([{ op: "revise-definition", content: { supportsDtsHotReload: changed === "是" } }]);
+    };
+    check(legacy, "否", "是");
+    check(enabled, "是", "否");
+  });
+
+  it.each(["", "-", "true", "启用"])("locates an invalid reload declaration %j in its source file", (value) => {
+    const invalid = dtsDocument + `\n| 支持 DTS 热重载 | ${value} |\n| 支持 DTS 热重载 | 是 |`;
+    const plan = planMarkdownImport(document, "valid.md", firstAcmePredecessor().first, [{ fileName: "invalid.md", document: invalid }]);
+    expect(plan.changeSet).toBeNull();
+    expect(plan.entries.at(-1)).toMatchObject({ fileName: "invalid.md", propertyKey: "matrix", outcome: "error", diagnostics: [
+      { field: "支持 DTS 热重载", line: 7, message: expect.stringContaining("请填写") },
+      { field: "支持 DTS 热重载", line: 8, message: "字段不可重复。" },
+    ] });
+  });
+
+  it("limits enabled reload declarations to DTS subject kinds", () => {
+    const snapshot = firstAcmePredecessor().first;
+    const schema = dtsDocument.replace("# Driver `acme,power`", "# ConfigurationSchema `acme/policy`");
+    const plan = (value: string) => planMarkdownImport(schema + `\n| 支持 DTS 热重载 | ${value} |`, "schema.md", snapshot);
+    expect(plan("是").entries[0]).toMatchObject({ fileName: "schema.md", propertyKey: "matrix", outcome: "error", diagnostics: [
+      { field: "支持 DTS 热重载", line: 7, message: expect.stringContaining("Driver 和 NodeType") },
+    ] });
+    expect(plan("否").entries[0]?.outcome).toBe("create");
+  });
+
   it("keeps DTS bytes through revision export and supports omitted, cleared and replaced sections", async () => {
     const predecessor = firstAcmePredecessor();
     const source = "\tmatrix = <0x1 0x2>,\n\t\t/* Keep the groups\n```\n### Keep this comment too\n*/\n\t\t<0x3 0x4>;  ";
@@ -683,7 +726,7 @@ describe("Definition import planner", () => {
     expect(plan.entries).toHaveLength(7);
     expect(plan.entries.every((entry) => entry.outcome === "create")).toBe(true);
     expect(plan.changeSet).toMatchObject([{ op: "create-subject-with-definitions", definitions: [
-      { content: { valueSchema: { type: "integer" }, examples: [3000000], dtsExamples: ["current-limit =\n    <0x2dc6c0>; /* 3000000 uA */"] } },
+      { content: { supportsDtsHotReload: true, valueSchema: { type: "integer" }, examples: [3000000], dtsExamples: ["current-limit =\n    <0x2dc6c0>; /* 3000000 uA */"] } },
       { content: { valueSchema: { type: "number" } } },
       { content: { valueSchema: { type: "string" } } },
       { content: { valueSchema: { type: "boolean" } } },

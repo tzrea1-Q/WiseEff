@@ -527,7 +527,7 @@ export function PublicationDialog({
                         value={draft.subjectId}
                         ariaInvalid={fieldError?.input === "subjectId"}
                         ariaDescribedBy={fieldError?.input === "subjectId" ? fieldMessageId : describedById}
-                        onValueChange={(value) => patchDraft({ subjectId: value })}
+                        onValueChange={(value) => patchDraft({ subjectId: value, supportsDtsHotReload: undefined })}
                         options={[{ value: "", label: "选择主体" },
                           ...(draft.subjectId && !publishedSubjectIds.has(draft.subjectId) ? [{ value: draft.subjectId, label: `${selectedSubject?.canonicalName || "原主体"}（当前不可编写）`, disabled: true }] : []),
                           ...publishedSubjects.map((item) => ({ value: item.id, label: `${catalogSubjectTypeLabel(item.type)} · ${item.canonicalName}` }))]}
@@ -624,9 +624,15 @@ export function PublicationDialog({
                         onChange={(event) => patchDraft({ examples: event.target.value })}
                       />
                     </label>
-                    {selectedSubjectKind === "driver" || selectedSubjectKind === "node-type" ?
+                    {selectedSubjectKind === "driver" || selectedSubjectKind === "node-type" ? <>
+                      <label>
+                        <input type="checkbox" checked={draft.supportsDtsHotReload === true}
+                          onChange={event => patchDraft({ supportsDtsHotReload: event.target.checked || undefined })} />
+                        {publicationCopy.supportsDtsHotReload}
+                      </label>
                       <DtsExamplesEditor examples={draft.dtsExamples} propertyKey={draft.propertyKey} schema={valueSchemaOf(draft)}
-                        onChange={(dtsExamples) => patchDraft({ dtsExamples })} /> : null}
+                        onChange={(dtsExamples) => patchDraft({ dtsExamples })} />
+                    </> : null}
                     </> : null}
                     <label>
                       {publicationCopy.reason}
@@ -658,6 +664,10 @@ export function PublicationDialog({
                       <dt>{publicationCopy.changed}</dt>
                       <dd>{candidate.impactSummary.changedDefinitionCount}</dd>
                     </div>
+                    {draft.mode === "create-definition" && (selectedSubjectKind === "driver" || selectedSubjectKind === "node-type") ? <div>
+                      <dt>{publicationCopy.supportsDtsHotReload}</dt>
+                      <dd>{draft.supportsDtsHotReload ? "是" : "否"}</dd>
+                    </div> : null}
                     <div>
                       <dt>{publicationCopy.addedSubjects}</dt>
                       <dd>{candidate.impactSummary.addedSubjectCount}</dd>

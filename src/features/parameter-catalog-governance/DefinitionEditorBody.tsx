@@ -96,7 +96,7 @@ export type DefinitionEditorBodyProps = {
 
 const fingerprintContent = (draft: ContentDraft): string =>
   [draft.displayName, draft.documentation, draft.unit, JSON.stringify(draft.schema), draft.examples,
-    JSON.stringify(draft.dtsExamples ?? [])].join(
+    JSON.stringify(draft.dtsExamples ?? []), draft.supportsDtsHotReload === true].join(
     "\u0000"
   );
 
@@ -231,7 +231,7 @@ export function DefinitionEditorBody({
     setPropertyKey(propertyKey);
     setDeprecated(lifecycle.deprecated);
     setSuccessor(lifecycle.successor);
-    setContent(fields);
+    setContent({ ...fields, supportsDtsHotReload: fields.supportsDtsHotReload ?? base.currentRevision.supportsDtsHotReload === true });
     setEditingDefinition(base);
   };
 
@@ -323,6 +323,7 @@ export function DefinitionEditorBody({
     currentContent.dtsExamples?.length && !content.dtsExamples?.length ? "DTS 示例" : null
   ].filter(Boolean);
   const schemaChanged = JSON.stringify(content.schema) !== JSON.stringify(currentContent.schema);
+  const reloadSupportChanged = content.supportsDtsHotReload !== currentContent.supportsDtsHotReload;
   let valueSchema = definition.currentRevision.valueShape.schema as PublicationValueSchema;
   let schemaError = "";
   if (schemaChanged) {
@@ -503,10 +504,11 @@ export function DefinitionEditorBody({
       ...emptyPublicationDraft(),
       mode: "revise-definition",
       definitionId: definition.id,
-      reviseClass: schemaChanged ? "semantic" : "documentation",
+      reviseClass: schemaChanged || reloadSupportChanged ? "semantic" : "documentation",
       propertyKey: key.trim(),
       subjectKind: targetSubjectKind ?? "driver",
       ...fields,
+      supportsDtsHotReload: identityChanged || reloadSupportChanged ? fields.supportsDtsHotReload : undefined,
       valueType,
       reason: reason.trim()
     };
@@ -564,7 +566,7 @@ export function DefinitionEditorBody({
           successorDefinitionId: deprecated ? successor : null, reason: reason.trim() }] : buildPublicationChangeSet(contentDraft(), valueSchema) as never },
         { catalogReleaseId }
       );
-      if (deprecationChanged || (candidate.item.riskClass === "high" && !canReviewRevision)) {
+      if (deprecationChanged || (candidate.item.riskClass === "high" && (!canReviewRevision || reloadSupportChanged))) {
         setRevisionCandidate({ ...candidate.item, draftFingerprint: reviewFingerprint() });
         setReviewing(canReviewRevision);
         return;
@@ -616,9 +618,10 @@ export function DefinitionEditorBody({
     setRevisionCandidate(null);
     try {
       const result = await catalog.getPublicationCandidate(reviewId.trim());
-      const change = result.item.impactSummary.definitionSuccessorChange ?? result.item.impactSummary.definitionReplacement;
+      const { definitionSuccessorChange, definitionDtsHotReloadChange, definitionReplacement } = result.item.impactSummary;
+      const change = definitionSuccessorChange ?? definitionDtsHotReloadChange ?? definitionReplacement;
       if (change?.definitionId !== definition.id) {
-        setError("此候选不属于当前定义的弃用修订或身份纠错。");
+        setError("此候选不属于当前定义的弃用修订、热重载能力修订或身份纠错。");
         return;
       }
       setRevisionCandidate(result.item);
@@ -810,6 +813,13 @@ export function DefinitionEditorBody({
                 </label>
                 <DefinitionValueSchemaFields draft={content.schema} disabled={pending || phase !== "compose"}
                   onChange={schema => { if (schema) setContent({ ...content, schema }); }} />
+                {targetSubjectKind === "driver" || targetSubjectKind === "node-type" ? (
+                  <label className="definition-editor__checkbox definition-editor__field--full">
+                    <input type="checkbox" checked={content.supportsDtsHotReload === true}
+                      onChange={event => setContent({ ...content, supportsDtsHotReload: event.target.checked })} />
+                    {publicationCopy.supportsDtsHotReload}
+                  </label>
+                ) : null}
                 {schemaError ? <p className="definition-editor__field--full definition-editor__error" role="alert">{schemaError}</p> : null}
                 <label className="definition-editor__field definition-editor__field--full">
                   <span className="definition-editor__field-label">{publicationCopy.examples}</span>
@@ -919,6 +929,8 @@ export function DefinitionEditorBody({
                   <dd>{catalogValueShapeLabel(definition.currentRevision.valueShape.schema as never)}</dd>
                   <dt>单位</dt>
                   <dd>{definition.currentRevision.unit?.symbol ?? "未设置"}</dd>
+                  <dt>{publicationCopy.supportsDtsHotReload}</dt>
+                  <dd>{definition.currentRevision.supportsDtsHotReload ? "是" : "否"}</dd>
                   <dt>说明</dt>
                   <dd aria-label="已发布参数说明"><DefinitionDocumentation documentation={definition.currentRevision.documentation} empty="无" /></dd>
                   {definition.currentRevision.dtsExamples?.length || definition.currentRevision.examples?.length ? <>
@@ -989,6 +1001,8 @@ export function DefinitionEditorBody({
                   <p className="parameter-catalog__muted" data-definition-editor-hint="true">
                     {needsReview ? "请先核对最新修订，再保存当前输入。" : identityChanged
                       ? "保存会发布替代身份，并把选定项目的当前引用迁移过去；旧身份与历史保持不变。"
+                      : reloadSupportChanged
+                        ? `支持 DTS 热重载：${currentContent.supportsDtsHotReload ? "是 → 否" : "否 → 是"}。项目采用新修订后生效。${removedOptionalContent.length ? `本次将移除：${removedOptionalContent.join("、")}。` : ""}`
                       : contentChanged
                         ? `内容修订只发布新修订，不迁移项目引用。${removedOptionalContent.length ? `本次将移除：${removedOptionalContent.join("、")}。` : ""}`
                         : "未做任何修改。"}
@@ -1050,6 +1064,8 @@ export function DefinitionEditorBody({
               <dd>{catalogValueShapeLabel(definition.currentRevision.valueShape.schema as never)}</dd>
               <dt>单位</dt>
               <dd>{definition.currentRevision.unit?.symbol ?? "未设置"}</dd>
+              <dt>{publicationCopy.supportsDtsHotReload}</dt>
+              <dd>{definition.currentRevision.supportsDtsHotReload ? "是" : "否"}</dd>
               <dt>登记</dt>
               <dd>{catalogRegistrationLabel(definition.registration.status)}</dd>
               <dt>所属模块</dt>
@@ -1382,6 +1398,10 @@ export function DefinitionEditorBody({
           <p>{canReviewRevision && reviewing ? "核对共享定义的变更后确认发布。" : "请由具备高风险复核权限的人员核对候选并确认发布。"}</p>
           <dl className="parameter-catalog__dl">
             <dt>候选编号</dt><dd><code>{revisionCandidate.id}</code></dd>
+            {revisionCandidate.impactSummary.definitionDtsHotReloadChange ? <>
+              <dt>{publicationCopy.supportsDtsHotReload}</dt>
+              <dd>{revisionCandidate.impactSummary.definitionDtsHotReloadChange.before ? "是" : "否"} → {revisionCandidate.impactSummary.definitionDtsHotReloadChange.after ? "是" : "否"}</dd>
+            </> : null}
             {revisionCandidate.impactSummary.definitionSuccessorChange ? <>
               <dt>后继定义</dt><dd>{revisionCandidate.impactSummary.definitionSuccessorChange.successorLabel ??
                 (revisionCandidate.impactSummary.definitionSuccessorChange.successorDefinitionId || "撤销弃用")}</dd>
@@ -1450,8 +1470,10 @@ export function DefinitionEditorBody({
 }
 
 function failureText(error: unknown): string {
-  const dtsError = publicationFieldError(error);
-  if (dtsError?.input === "dtsExamples") return `${dtsError.message}当前输入已保留。`;
+  const fieldError = publicationFieldError(error);
+  if (fieldError?.input === "dtsExamples" || fieldError?.input === "supportsDtsHotReload") {
+    return `${fieldError.message}当前输入已保留。`;
+  }
   if (error instanceof WiseEffApiError) {
     if (error.details.reason === "release-drift") return "目录版本已变化。当前输入已保留。";
     switch (error.details.field) {

@@ -174,6 +174,7 @@ const mapContent = (raw: Record<string, unknown>): DefinitionContent => {
     unit: unit ? present({ kind: "symbol", symbol: unit }) : absent,
     schemaDefault: absent,
     examples,
+    supportsDtsHotReload: raw.supportsDtsHotReload === true,
     ...(Array.isArray(raw.dtsExamples) ? { dtsExamples: structuredClone(raw.dtsExamples) as string[] } : {}),
     matching: {
       sourceProperty: matching.sourceProperty ?? "",
@@ -254,6 +255,7 @@ const classifyPublicationChanges = (
     changes.push("documentation");
   }
   if (
+    (previous.supportsDtsHotReload === true) !== (current.supportsDtsHotReload === true) ||
     previous.displayName !== current.displayName ||
     JSON.stringify(previous.valueShape) !== JSON.stringify(current.valueShape) ||
     JSON.stringify(previous.constraints) !== JSON.stringify(current.constraints) ||

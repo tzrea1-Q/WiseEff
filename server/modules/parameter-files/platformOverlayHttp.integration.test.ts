@@ -97,6 +97,7 @@ describe("platform baselines and product overlays through the project workbench"
     }
     await db.query("insert into projects(id,organization_id,name,code,status) values ($1,$2,$1,$1,'initialized')", [projectId, org]);
     await installDriverSourceFixture(db, home, {subjectId:"csub_acme_power", compatible:"acme,power",
+      reloadDefinitionId:"pdef_acme_power_iin_max",
       businessName:"Board power", driverName:"Charging", idempotencyKey:"platform-anchors-driver", reason:"Verify the product board override",
       additionalDrivers: [
         {subjectId:"csub_temperature_cells", compatible:"example,temperature-cells", definition:{propertyKey:"temp_para", itemType:"integer"}},

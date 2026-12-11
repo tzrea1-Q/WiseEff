@@ -9,6 +9,7 @@ import { formatValueType, unwrapArraySchema } from "./schema";
 export const IMPORT_FIELDS = {
   operation: "操作", type: "类型", typeConstraints: "类型约束", typeDescription: "类型说明", unit: "单位", minimum: "最小值", maximum: "最大值",
   minItems: "最少项数", maxItems: "最多项数", example: "示例", description: "简述", documentation: "说明",
+  supportsDtsHotReload: "支持 DTS 热重载",
 } as const;
 const ALLOWED_FIELDS = new Set<string>(Object.values(IMPORT_FIELDS));
 
@@ -40,6 +41,14 @@ export function buildContent(section: Subject, definition: Definition, current?:
   const clears = (field: Field | undefined) => field?.value === "-" && !field.literalDash;
   const operation = first("操作");
   if (operation && operation.value !== "新建" && operation.value !== "修订") problem("操作", "操作须为新建或修订。", operation.line);
+  const reloadField = first(IMPORT_FIELDS.supportsDtsHotReload);
+  if (reloadField) {
+    if (reloadField.value !== "是" && reloadField.value !== "否") {
+      problem(reloadField.name, "请填写“是”或“否”。", reloadField.line);
+    } else if (reloadField.value === "是" && section.kind === "configuration-schema") {
+      problem(reloadField.name, "仅 Driver 和 NodeType 参数可声明支持 DTS 热重载。", reloadField.line);
+    }
+  }
   if (first("说明") && definition.documentationLine !== undefined) {
     problem("说明", "说明字段与正文不能同时填写。", first("说明")!.line);
   }
@@ -141,6 +150,7 @@ export function buildContent(section: Subject, definition: Definition, current?:
     ...((clears(first("简述")) && current) ? { description: null } : (first("简述") || current?.description != null) ? { description: first("简述")?.value ?? current?.description } : {}),
     ...((clears(first("单位")) && current) ? { unit: null } : (first("单位") || current?.unit != null) ? { unit: first("单位")?.value ?? current?.unit } : {}),
     valueSchema: valueSchema as SupportedValueSchema,
+    ...(reloadField ? { supportsDtsHotReload: reloadField.value === "是" } : {}),
     ...(examples.length ? { examples } : current && fields.has("示例") ? { examples: null } : current?.examples != null ? { examples: current.examples } : {}),
     ...(dtsExamples !== undefined ? { dtsExamples } : {}),
   };

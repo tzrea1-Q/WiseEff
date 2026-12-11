@@ -1423,6 +1423,7 @@ function supportedContentFromPreview(
     valueSchema: unknown;
     examples?: unknown[];
     dtsExamples?: string[];
+    supportsDtsHotReload?: boolean;
   },
 ): SupportedDefinitionContent {
   return {
@@ -1434,6 +1435,7 @@ function supportedContentFromPreview(
     ...(parsed.examples === undefined
       ? {}
       : { examples: parsed.examples as SupportedDefinitionContent["examples"] }),
+    ...(parsed.supportsDtsHotReload === undefined ? {} : { supportsDtsHotReload: parsed.supportsDtsHotReload }),
     ...(parsed.dtsExamples === undefined ? {} : { dtsExamples: parsed.dtsExamples }),
   };
 }

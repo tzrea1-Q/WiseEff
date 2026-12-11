@@ -17,6 +17,8 @@ import { seedCurrentDemoCatalog } from "../testing/parameterCatalog/seedCurrentD
 import { claimCatalogChildOwners } from "../../scripts/catalog-claim-child-owners";
 import { VENDOR_OWNED_RELEASE_ID } from "../../scripts/compile-owned-vendor-catalog-release";
 import { resolveDebugNodeBindingForReloadTarget } from "../modules/dts-reload/behaviouralVerify";
+import { getReloadCandidateRow } from "../modules/dts-reload/repository";
+import { rowToCandidate } from "../modules/dts-reload/service";
 import type { ReloadCandidateDto } from "../modules/dts-reload/types";
 import { createDebugDeviceGatewayRegistry } from "../modules/debugging/gatewayRegistry";
 
@@ -227,7 +229,7 @@ it("organizes battery authentication as one driver and one owned checker with tw
     impact: { bindingCount: 12, projectCount: 3 } });
 });
 
-it("lists owned demo reload candidates and resolves exact readback pins across reused definition revisions", async () => {
+it("omits undeclared demo bindings from reload and still resolves historical readback pins across reused revisions", async () => {
   const server = createWiseEffServer({ db, debugGatewayRegistry: createDebugDeviceGatewayRegistry({}) });
   const headers = { "X-WiseEff-User": "u-xu-yun" };
   let target: ReloadCandidateDto | undefined;
@@ -235,6 +237,7 @@ it("lists owned demo reload candidates and resolves exact readback pins across r
     const response = await requestJson<{ items: ReloadCandidateDto[] }>(server,
       `/api/v1/dts-reload/projects/${projectId}/candidates`, { headers });
     expect(response.status, response.bodyText).toBe(200);
+    expect(response.body.items).toEqual([]);
     const current = await db.query<{ id: string; subject_id: string; definition_release_id: string }>(`select binding.id, binding.subject_id,
       revision.catalog_release_id as definition_release_id
       from parameter_catalog.current_project_parameter_bindings binding
@@ -242,11 +245,15 @@ it("lists owned demo reload candidates and resolves exact readback pins across r
       where binding.organization_id = 'org-chargelab' and binding.project_id = $1`, [projectId]);
     expect(current.rows.length).toBeGreaterThan(0);
     expect(current.rows.every((row) => row.definition_release_id !== VENDOR_OWNED_RELEASE_ID)).toBe(true);
-    expect(response.body.items.map((row) => row.bindingId).sort()).toEqual(current.rows.map((row) => row.id).sort());
-    const batteryIds = new Set(current.rows.filter((row) =>
-      row.subject_id === "csub_drv_huawei_batt_info" || row.subject_id === "csub_nt_battery_checker").map((row) => row.id));
-    const battery = response.body.items.filter((row) => batteryIds.has(row.bindingId));
+    const batteryBindings = current.rows.filter((row) =>
+      row.subject_id === "csub_drv_huawei_batt_info" || row.subject_id === "csub_nt_battery_checker");
+    const battery = await Promise.all(batteryBindings.map(async ({ id }) => {
+      const row = await getReloadCandidateRow(db, { organizationId: "org-chargelab", projectId, bindingId: id });
+      if (!row) throw new Error(`Missing historical DTS binding: ${id}`);
+      return rowToCandidate(row).candidate;
+    }));
     expect(battery).toHaveLength(5);
+    expect(battery.every((row) => !row.debuggable)).toBe(true);
     expect(battery.every((row) => row.module === "Battery Authentication")).toBe(true);
     expect(new Set(battery.map((row) => row.moduleId)).size).toBe(1);
     for (const propertyKey of ["matchable", "spare-cycles"]) {

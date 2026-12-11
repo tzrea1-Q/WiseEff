@@ -388,6 +388,23 @@ describe("importVendorCatalog", () => {
     expect(compiled.ok).toBe(true);
   });
 
+  it("imports explicit driver reload declarations, retains omissions and treats withdrawal as semantic", async () => {
+    const base = firstAcmePredecessor();
+    const directory = (flag?: boolean) => writeTree({
+      "charger.yaml": flag === undefined ? chargerYaml : chargerYaml.replace("    units: mA", `    supportsDtsHotReload: ${flag}\n    units: mA`),
+    }, ["vendor/wiseeff/charger.yaml"]);
+    const first = await importVendorCatalog({ predecessorArtifact: { digest: base.digest, bytes: base.bytes },
+      schemasRoot: directory(true), ...importOpts("reload") });
+    if (!first.ok || first.value.kind !== "successor" || first.value.built.kind !== "successor") throw new Error(JSON.stringify(first));
+    const { artifact } = first.value.built;
+    const predecessorArtifact = { digest: artifact.artifactDigest, bytes: artifact.artifactBytes };
+    expect(await importVendorCatalog({ predecessorArtifact, schemasRoot: directory(), ...importOpts("omit", "1.3.0") }))
+      .toMatchObject({ ok: true, value: { kind: "unchanged" } });
+    expect(await importVendorCatalog({ predecessorArtifact, schemasRoot: directory(false), ...importOpts("withdraw", "1.3.0") }))
+      .toMatchObject({ ok: true, value: { kind: "successor", changeSet: [{ op: "revise-definition", class: "semantic",
+        content: { supportsDtsHotReload: false } }] } });
+  });
+
   it("reuses published opaque IDs and does not emit a successor when vendor YAML is unchanged", async () => {
     const predecessor = firstAcmePredecessor();
     const schemasRoot = writeTree({ "charger.yaml": chargerYaml }, ["vendor/wiseeff/charger.yaml"]);

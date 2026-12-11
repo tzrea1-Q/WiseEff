@@ -6,7 +6,7 @@ import type { PublicationDraft, PublicationValueSchema } from "./publicationStat
 
 export type ReviewDefinition = Pick<CatalogDefinitionResponse["item"], "id" | "subject" | "propertyKey" | "lifecycle" | "currentRevision">;
 export type ContentDraft = Pick<PublicationDraft,
-  "displayName" | "documentation" | "description" | "unit" | "examples" | "dtsExamples"
+  "displayName" | "documentation" | "description" | "unit" | "examples" | "dtsExamples" | "supportsDtsHotReload"
 > & { schema: ReturnType<typeof definitionSchemaDraftOf> };
 
 export function contentDraftOf(definition: ReviewDefinition): ContentDraft {
@@ -18,6 +18,7 @@ export function contentDraftOf(definition: ReviewDefinition): ContentDraft {
     unit: revision.unit?.symbol ?? "",
     examples: revision.examples?.length ? JSON.stringify(revision.examples) : "",
     dtsExamples: revision.dtsExamples,
+    supportsDtsHotReload: revision.supportsDtsHotReload === true,
     schema: definitionSchemaDraftOf(revision.valueShape.schema as PublicationValueSchema),
   };
 }
@@ -25,6 +26,7 @@ export function contentDraftOf(definition: ReviewDefinition): ContentDraft {
 const labels = {
   displayName: "显示名", unit: "单位", documentation: "说明", schema: "取值类型与约束",
   examples: "示例", dtsExamples: "DTS 示例", subjectId: "主体", propertyKey: "属性键", lifecycle: "弃用状态与后继定义",
+  supportsDtsHotReload: "支持 DTS 热重载",
 };
 type Field = keyof typeof labels;
 export type ReviewDraft = ContentDraft & {
@@ -39,6 +41,7 @@ export const reviewDraftOf = (item: ReviewDefinition): ReviewDraft => ({
 function display(value: unknown): string {
   if (value == null || value === "" || (Array.isArray(value) && !value.length)) return "（未设置）";
   if (typeof value === "string") return value;
+  if (typeof value === "boolean") return value ? "是" : "否";
   if (Array.isArray(value) && value.every(item => typeof item === "string")) return value.join("\n");
   if (typeof value === "object" && "deprecated" in value && "successor" in value) {
     return value.deprecated ? `已弃用，后继定义 ${value.successor || "（未设置）"}` : "现行";

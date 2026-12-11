@@ -369,6 +369,7 @@ function RoutedPage({
           organizationId={runtime?.operatingOrganizationId ?? organizationId}
           parameterActions={parameterActions}
           topologyRepository={parameterTopologyRepository}
+          reloadRepository={canStartDtsReload ? dtsReloadRepository : undefined}
           canonicalRepository={runtime?.parameterCatalogRepository}
           parameterRepository={runtime?.parameterRepository}
           parameterFileRepository={runtime?.parameterFileRepository}

@@ -48,6 +48,8 @@ const DRIVER_ATTRIBUTION_ID = "attr-dts-reload-service";
 type CandidateInput = {
   bindingId: string;
   propertyKey?: string;
+  /** null retains the legacy revision format, which lacks the declaration. */
+  supportsDtsHotReload?: boolean | null;
   displayName?: string;
   nodePath?: string | null;
   compatible?: string | null;
@@ -69,6 +71,7 @@ type MutableDefinition = {
       number: number;
       contentDigest: string;
       lifecycle: "active";
+      supportsDtsHotReload?: boolean;
       displayName: string;
       documentation: string;
       valueSchema: Record<string, unknown>;
@@ -212,6 +215,8 @@ function makeCatalogBundle(input: CandidateInput): CatalogReleaseBundle {
     definition.content.id = `pdef_dts_reload_service_${safePart(key)}`;
     definition.content.propertyKey = key;
     definition.content.revision.id = `drev_dts_reload_service_${safePart(key)}_1`;
+    const supportsReload = key === propertyKey ? input.supportsDtsHotReload : true;
+    if (supportsReload !== null) definition.content.revision.supportsDtsHotReload = supportsReload ?? true;
     definition.content.revision.displayName =
       key === propertyKey ? (input.displayName ?? "Watchdog") : key;
     definition.content.revision.documentation =

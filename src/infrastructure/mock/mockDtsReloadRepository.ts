@@ -93,7 +93,7 @@ export function createMockDtsReloadBridgeSeams() {
 }
 
 /** Candidates spanning every supported reload value shape plus honest blocked rows. */
-function createCandidateFixtures(): DtsReloadCandidate[] {
+function createCandidateFixtures(): Array<Omit<DtsReloadCandidate, "debuggable"> & { supportsDtsHotReload?: boolean }> {
   return [
     {
       bindingId: "mock-binding-watchdog",
@@ -110,7 +110,7 @@ function createCandidateFixtures(): DtsReloadCandidate[] {
       resolvedValueShape: { kind: "cells", bits: 32, cellsPerGroup: 1, groups: 1 },
       unit: "ms",
       constraints: { min: 0, max: 20000, cells: 1 },
-      debuggable: true,
+      supportsDtsHotReload: true,
       sensitiveMatch: null,
       lastReload: {
         runId: SEED_RESIDUE_RUN_ID,
@@ -135,7 +135,7 @@ function createCandidateFixtures(): DtsReloadCandidate[] {
       resolvedValueShape: { kind: "cells", bits: 32, cellsPerGroup: 1, groups: 1 },
       unit: "mA",
       constraints: { min: 100, max: 12000, cells: 1 },
-      debuggable: true,
+      supportsDtsHotReload: true,
       sensitiveMatch: {
         riskTier: "critical",
         requiredCapability: "parameter:edit-critical",
@@ -161,7 +161,7 @@ function createCandidateFixtures(): DtsReloadCandidate[] {
       resolvedValueShape: { kind: "cells", bits: 32, cellsPerGroup: 3, groups: 1 },
       unit: "°C",
       constraints: { min: 40, max: 125, cells: 3 },
-      debuggable: true,
+      supportsDtsHotReload: true,
       sensitiveMatch: null
     },
     {
@@ -179,7 +179,7 @@ function createCandidateFixtures(): DtsReloadCandidate[] {
       resolvedValueShape: { kind: "cells", bits: 8, cellsPerGroup: 4, groups: 1 },
       unit: null,
       constraints: { cells: 4 },
-      debuggable: true,
+      supportsDtsHotReload: true,
       sensitiveMatch: null
     },
     {
@@ -197,7 +197,7 @@ function createCandidateFixtures(): DtsReloadCandidate[] {
       resolvedValueShape: { kind: "cells", bits: 16, cellsPerGroup: 2, groups: 1 },
       unit: null,
       constraints: { cells: 2 },
-      debuggable: true,
+      supportsDtsHotReload: true,
       sensitiveMatch: {
         riskTier: "high",
         requiredCapability: "parameter:edit-critical",
@@ -223,7 +223,7 @@ function createCandidateFixtures(): DtsReloadCandidate[] {
       resolvedValueShape: { kind: "string" },
       unit: null,
       constraints: {},
-      debuggable: true,
+      supportsDtsHotReload: true,
       sensitiveMatch: null
     },
     {
@@ -241,7 +241,7 @@ function createCandidateFixtures(): DtsReloadCandidate[] {
       resolvedValueShape: { kind: "string-list" },
       unit: null,
       constraints: {},
-      debuggable: true,
+      supportsDtsHotReload: true,
       sensitiveMatch: null
     },
     {
@@ -259,7 +259,7 @@ function createCandidateFixtures(): DtsReloadCandidate[] {
       resolvedValueShape: { kind: "phandle-cells", bits: 32, cellsPerGroup: 3, groups: 1 },
       unit: null,
       constraints: { cells: 3 },
-      debuggable: true,
+      supportsDtsHotReload: true,
       sensitiveMatch: null
     },
     {
@@ -277,7 +277,7 @@ function createCandidateFixtures(): DtsReloadCandidate[] {
       resolvedValueShape: { kind: "boolean" },
       unit: null,
       constraints: {},
-      debuggable: true,
+      supportsDtsHotReload: true,
       sensitiveMatch: null
     },
     {
@@ -295,7 +295,7 @@ function createCandidateFixtures(): DtsReloadCandidate[] {
       resolvedValueShape: { kind: "empty" },
       unit: null,
       constraints: {},
-      debuggable: true,
+      supportsDtsHotReload: true,
       sensitiveMatch: null
     },
     {
@@ -313,7 +313,7 @@ function createCandidateFixtures(): DtsReloadCandidate[] {
       resolvedValueShape: { kind: "phandle-list", bits: 32, cellsPerGroup: 1, groups: 1 },
       unit: null,
       constraints: {},
-      debuggable: true,
+      supportsDtsHotReload: true,
       sensitiveMatch: null
     },
     {
@@ -331,8 +331,23 @@ function createCandidateFixtures(): DtsReloadCandidate[] {
       resolvedValueShape: { kind: "mixed" },
       unit: null,
       constraints: {},
-      debuggable: true,
+      supportsDtsHotReload: true,
       sensitiveMatch: null
+    },
+    {
+      bindingId: "mock-binding-boot-only",
+      projectId: MOCK_PROJECT_ID,
+      propertyKey: "board_profile",
+      displayName: "启动配置",
+      module: "系统",
+      nodePath: "/chosen",
+      baselineValue: '"normal"',
+      description: "示例驱动仅在启动时读取此属性。",
+      valueShapeKind: "string",
+      resolvedValueShape: { kind: "string" },
+      unit: null,
+      constraints: {},
+      supportsDtsHotReload: false
     },
     {
       bindingId: "mock-binding-blocked-shape",
@@ -349,7 +364,7 @@ function createCandidateFixtures(): DtsReloadCandidate[] {
       resolvedValueShape: null,
       unit: null,
       constraints: {},
-      debuggable: false,
+      supportsDtsHotReload: true,
       blockReason: "unsupported-value-shape",
       sensitiveMatch: null
     },
@@ -368,7 +383,7 @@ function createCandidateFixtures(): DtsReloadCandidate[] {
       resolvedValueShape: { kind: "cells", bits: 32, cellsPerGroup: 1, groups: 1 },
       unit: "mV",
       constraints: { cells: 1 },
-      debuggable: false,
+      supportsDtsHotReload: true,
       blockReason: "no-baseline-value",
       sensitiveMatch: null
     }
@@ -430,7 +445,9 @@ const PREFLIGHT_STEPS = ["compile-base", "compile-overlay", "dry-run-merge", "as
 const DEPLOY_STEPS = [...PREFLIGHT_STEPS, "mount-target", "transfer-artifact", "trigger-reload"];
 
 export function createMockDtsReloadRepository(): DtsReloadRepository {
-  const candidates = createCandidateFixtures();
+  const candidates: DtsReloadCandidate[] = createCandidateFixtures()
+    .filter((candidate) => candidate.supportsDtsHotReload === true && !candidate.blockReason)
+    .map(({ supportsDtsHotReload: _support, ...candidate }) => ({ ...candidate, debuggable: true }));
   const watchdog = candidates[0]!;
   const runs = new Map<string, DtsReloadRun>();
   const residueByDevice = new Map<string, DtsReloadResidue>();
@@ -455,8 +472,10 @@ export function createMockDtsReloadRepository(): DtsReloadRepository {
     return new Date(MOCK_CLOCK_BASE_MS + clockCounter * 1000).toISOString();
   }
 
-  function candidateByBindingId(bindingId: string): DtsReloadCandidate | undefined {
-    return candidates.find((candidate) => candidate.bindingId === bindingId);
+  function requireReloadCandidate(bindingId: string): DtsReloadCandidate {
+    const candidate = candidates.find((item) => item.bindingId === bindingId);
+    if (!candidate) throw mockApiError("VALIDATION_FAILED", `参数不可调试：${bindingId}`, { bindingId });
+    return candidate;
   }
 
   function reloadSnapshotFor(run: DtsReloadRun): NonNullable<DtsReloadRun["reloadSnapshot"]> {
@@ -670,8 +689,8 @@ export function createMockDtsReloadRepository(): DtsReloadRepository {
 
   return {
     /** Single fixture dataset for any project id, like the structured DTS mock. */
-    async listCandidates(_projectId: string) {
-      return { items: candidates.map((candidate) => ({ ...candidate })) };
+    async listCandidates(projectId: string) {
+      return { items: candidates.map((candidate) => ({ ...candidate, projectId })) };
     },
 
     async listRuns(input: ListDtsReloadRunsInput) {
@@ -717,13 +736,7 @@ export function createMockDtsReloadRepository(): DtsReloadRepository {
       if (input.targets.length === 0) {
         throw mockApiError("VALIDATION_FAILED", "至少需要一个参数目标。");
       }
-      const matched = input.targets.map((target) => {
-        const candidate = candidateByBindingId(target.bindingId);
-        if (!candidate || !candidate.debuggable || !candidate.nodePath) {
-          throw mockApiError("INTERNAL_ERROR", `参数不可调试：${target.bindingId}`, { bindingId: target.bindingId });
-        }
-        return candidate;
-      });
+      const matched = input.targets.map((target) => requireReloadCandidate(target.bindingId));
       assertSensitiveToken(matched, input.confirmationToken);
       runCounter += 1;
       const targets = input.targets.map((target, index) => ({
@@ -767,9 +780,7 @@ export function createMockDtsReloadRepository(): DtsReloadRepository {
       if (!residue) {
         throw mockApiError("INTERNAL_ERROR", "该设备没有可恢复的调试残留记录。");
       }
-      const matched = residue.parameters
-        .map((parameter) => candidateByBindingId(parameter.bindingId))
-        .filter((candidate): candidate is DtsReloadCandidate => Boolean(candidate));
+      const matched = residue.parameters.map((parameter) => requireReloadCandidate(parameter.bindingId));
       assertSensitiveToken(matched, input.confirmationToken);
       runCounter += 1;
       const targets = residue.parameters.map((parameter) => ({
@@ -821,6 +832,7 @@ export function createMockDtsReloadRepository(): DtsReloadRepository {
       if (run.status !== "validated" && run.status !== "failed") {
         throw mockApiError("INTERNAL_ERROR", "该运行不可部署：仅预检通过或部署失败的运行可以（重试）部署。");
       }
+      for (const target of run.targets) requireReloadCandidate(target.bindingId);
       const deployed: DtsReloadRun = {
         ...run,
         status: "verified",

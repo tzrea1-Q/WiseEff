@@ -207,6 +207,14 @@ describe("dtsReloadRunSession", () => {
       expect(session.getSnapshot().hasUnsavedBatch).toBe(true);
     });
 
+    it("drops a now-ineligible selection and its draft on post-preflight refresh", async () => {
+      const session = await createReadySession();
+      session.setDebugValue("binding-1", "<7500>");
+      await session.start({ startRun: async () => run(), listCandidates: async () => ({ items: [] }) });
+      expect(session.getSnapshot()).toMatchObject({ candidates: [], selectedBindingIds: [], debugValues: {}, hasUnsavedBatch: false });
+      expect(session.getSnapshot().run?.id).toBe("run-1");
+    });
+
     it("keeps the latest selected history run when older details return later", async () => {
       const session = await createReadySession();
       const first = deferred<DtsReloadRun>();
@@ -298,7 +306,7 @@ describe("dtsReloadRunSession", () => {
 
       const snapshot = session.getSnapshot();
       expect(listCandidates).toHaveBeenCalledWith("project-1");
-      expect(snapshot.candidates).toHaveLength(2);
+      expect(snapshot.candidates.map((item) => item.bindingId)).toEqual(["binding-2"]);
       expect(snapshot.selectedBindingIds).toEqual([]);
       expect(snapshot.debugValues).toEqual({});
       expect(snapshot.run).toBeNull();

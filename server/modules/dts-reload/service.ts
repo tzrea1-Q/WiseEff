@@ -173,6 +173,7 @@ type ResolvedReloadTarget = {
 };
 
 const BLOCK_REASON_MESSAGES: Record<NonNullable<ReloadCandidateDto["blockReason"]>, string> = {
+  "definition-does-not-support-reload": "the project's effective parameter definition does not declare DTS hot reload support",
   "no-node-path": "parameter has no absolute device-tree node path",
   "unsupported-value-shape":
     "parameter value shape is outside the supported set (u32/u8/u16 cell arrays, single strings, string lists, GPIO-style phandle arrays, bare phandle lists, booleans, empty properties, mixed values, and /delete-property/)",
@@ -273,6 +274,7 @@ export function rowToCandidate(row: ReloadCandidateRow): {
     displayName: row.display_name,
     module: row.module_name,
     nodePath: row.node_path,
+    supportsDtsHotReload: contentRecord.supportsDtsHotReload === true,
     baselineValue,
     description,
     valueShape,
@@ -546,6 +548,17 @@ async function assertReloadRunCanonicalPinsCurrent(
         }
       );
     }
+    assertCandidateDebuggable(rowToCandidate(current).candidate);
+  }
+}
+
+function assertCandidateDebuggable(candidate: ReloadCandidateDto): asserts candidate is ReloadCandidateDto & { nodePath: string } {
+  if (!candidate.debuggable || !candidate.nodePath) {
+    const detail = candidate.blockReason ? BLOCK_REASON_MESSAGES[candidate.blockReason] : "parameter is not debuggable";
+    throw new ApiError("VALIDATION_FAILED", `Parameter is not debuggable: ${detail}.`, {
+      bindingId: candidate.bindingId,
+      blockReason: candidate.blockReason
+    });
   }
 }
 
@@ -647,29 +660,26 @@ export async function listReloadCandidates(
     organizationId: auth.organization.id,
     projectId
   });
-  const mapped = rows.map(rowToCandidate);
-  const baseItems = mapped.map((entry) => entry.candidate);
+  const candidates = normalizeReloadCandidates(
+    rows.map((row) => rowToCandidate(row).candidate).filter((candidate) => candidate.debuggable)
+  );
+  if (!candidates.length) return { items: [] };
   const matches = await matchReloadCandidatesSensitive(db, {
     organizationId: auth.organization.id,
     projectId,
-    candidates: rows.map((row) => ({
-      nodePath: row.node_path,
-      compatible: row.compatible
-    }))
+    candidates
   });
   const lastReloadByBinding = await listLastReloadByBindingIds(db, {
     organizationId: auth.organization.id,
     projectId,
-    bindingIds: rows.map((row) => row.binding_id)
+    bindingIds: candidates.map((candidate) => candidate.bindingId)
   });
-  const enriched = baseItems.map((item, index) => ({
+  const enriched = candidates.map((item, index) => ({
     ...item,
     sensitiveMatch: matches[index] ?? null,
     lastReload: lastReloadByBinding.get(item.bindingId) ?? null
   }));
-  return {
-    items: normalizeReloadCandidates(enriched)
-  };
+  return { items: enriched };
 }
 
 export type ListReloadRunsInput = {
@@ -873,15 +883,7 @@ async function resolveStartTargets(
         }
       );
     }
-    if (!candidate.debuggable || !candidate.nodePath) {
-      const detail = candidate.blockReason
-        ? BLOCK_REASON_MESSAGES[candidate.blockReason]
-        : "parameter is not debuggable";
-      throw new ApiError("VALIDATION_FAILED", `Parameter is not debuggable: ${detail}.`, {
-        bindingId: candidate.bindingId,
-        blockReason: candidate.blockReason
-      });
-    }
+    assertCandidateDebuggable(candidate);
 
     const overlayIdentity = `${candidate.propertyKey}\0${candidate.nodePath}`;
     if (seenOverlayIdentity.has(overlayIdentity)) {

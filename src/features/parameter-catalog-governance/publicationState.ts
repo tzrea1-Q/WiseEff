@@ -83,6 +83,7 @@ export type PublicationDraft = {
   unit: string;
   examples: string;
   dtsExamples?: readonly string[];
+  supportsDtsHotReload?: boolean;
   reason: string;
 };
 
@@ -164,6 +165,7 @@ export const publicationCopy = {
   unitNone: "无单位",
   examples: "示例（DTS 或 JSON）",
   dtsExamples: "DTS 原文示例",
+  supportsDtsHotReload: "支持 DTS 热重载",
   examplesPlaceholder: '可粘贴完整属性语句，如 trx_plim = "5017", "6|9|10";，也可填写 DTS 取值或 JSON 示例数组',
   invalidExamples: "示例格式无效，请填写 DTS 属性语句、DTS 取值或 JSON 示例数组。",
   reason: "变更说明",
@@ -229,6 +231,7 @@ export function fingerprintPublicationDraft(draft: PublicationDraft): string {
     maximum: draft.maximum.trim(),
     unit: draft.unit,
     examples: draft.examples.trim(),
+    supportsDtsHotReload: draft.supportsDtsHotReload === true,
     ...(draft.dtsExamples?.length ? { dtsExamples: draft.dtsExamples } : {})
   });
 }
@@ -459,6 +462,8 @@ export function definitionContentOf(draft: PublicationDraft, revisionSchema?: Pu
     ...(description ? { description } : {}),
     ...(unit ? { unit } : {}),
     valueSchema,
+    ...(draft.subjectKind !== "configuration-schema" && draft.supportsDtsHotReload !== undefined
+      ? { supportsDtsHotReload: draft.supportsDtsHotReload } : {}),
     ...(examples ? { examples } : {}),
     ...(dtsExamples ? { dtsExamples } : {})
   };
@@ -645,6 +650,7 @@ const FIELD_COPY: Record<string, { input: keyof PublicationDraft; message: strin
   valueSchema: { input: "valueType", message: "取值类型或约束不受支持。" },
   examples: { input: "examples", message: "示例格式无效。" },
   dtsExamples: { input: "dtsExamples", message: dtsExampleMessages["invalid-dts-example"] },
+  supportsDtsHotReload: { input: "supportsDtsHotReload", message: "热重载能力必须为是或否。" },
   subjectId: { input: "subjectId", message: "请选择已发布主体。" },
   changeSet: { input: "propertyKey", message: "变更内容不被接受，请检查属性键、类型与约束。" }
 };
@@ -656,6 +662,9 @@ export function publicationFieldError(error: unknown): { input: keyof Publicatio
   const field = error.details.field;
   if (typeof field !== "string" || !field.trim()) {
     return null;
+  }
+  if (field === "supportsDtsHotReload" && error.details.reason === "dts-hot-reload-requires-dts-subject") {
+    return { input: field, message: "只有驱动或节点类型的参数可以声明支持 DTS 热重载。" };
   }
   const reason = field === "dtsExamples" ? error.details.reason : field;
   if (typeof reason === "string" && Object.hasOwn(dtsExampleMessages, reason)) {

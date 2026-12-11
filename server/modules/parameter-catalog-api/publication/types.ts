@@ -61,6 +61,7 @@ export type PublicationCandidateView = {
     readonly ownerDeclarations?: readonly OwnerDeclaration[];
     readonly ownerPublicationOnly?: boolean;
     readonly subjectIdentity?: SubjectIdentityImpact;
+    readonly definitionDtsHotReloadChange?: PreviewPublicationValue["impactSummary"]["definitionDtsHotReloadChange"];
     readonly definitionSuccessorChange?: PreviewPublicationValue["impactSummary"]["definitionSuccessorChange"];
     readonly definitionReplacement?: PreviewPublicationValue["impactSummary"]["definitionReplacement"];
   };

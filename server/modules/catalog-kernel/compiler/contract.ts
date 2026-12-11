@@ -6,7 +6,7 @@ import {
   type ContractJsonValue,
 } from "../../parameter-catalog-contract/index";
 
-import { dtsExamplesBundleContractArtifactDigest, ownerBundleContractArtifactDigest, s1BundleContractArtifactDigest } from "./contractArtifacts";
+import { dtsBundleContractArtifactDigest, ownerBundleContractArtifactDigest, s1BundleContractArtifactDigest } from "./contractArtifacts";
 
 /** Both declarations enter the release aggregate; the source format also gates legacy validators. */
 export const INSTALL_CHAIN_COMPILER = "wiseeff-catalog-install-chain/v2";
@@ -56,13 +56,14 @@ export const catalogCompilerOwnerContractFingerprint = `sha256:${createHash("sha
       subjectOwnership: "driver-scoped-v1" } } as unknown as ContractJsonValue))
   .digest("hex")}`;
 
-export const catalogCompilerDtsContract = (owned: boolean) => {
-  const schemaDigest = dtsExamplesBundleContractArtifactDigest(owned);
+export const catalogCompilerDtsContract = (owned: boolean, hotReload = false) => {
+  const schemaDigest = dtsBundleContractArtifactDigest(owned, hotReload);
   const contract = {
     ...catalogCompilerContract,
-    contractVersion: "1.2.0",
+    contractVersion: hotReload ? "1.3.0" : "1.2.0",
     input: { ...catalogCompilerContract.input, s1BundleContractArtifactDigest: schemaDigest,
-      ...(owned ? { subjectOwnership: "driver-scoped-v1" } : {}), definitionDtsExamples: "verbatim-v1" },
+      ...(owned ? { subjectOwnership: "driver-scoped-v1" } : {}), definitionDtsExamples: "verbatim-v1",
+      ...(hotReload ? { definitionDtsHotReload: "opt-in-v1" } : {}) },
   };
   return { schemaDigest, compilerFingerprint: `sha256:${createHash("sha256")
     .update(serializeContract(contract as unknown as ContractJsonValue)).digest("hex")}` };

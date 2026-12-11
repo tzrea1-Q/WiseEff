@@ -7,7 +7,7 @@ import type { Database } from "../../shared/database/client";
 import { randomUUID } from "node:crypto";
 import type { AuthContext } from "../../modules/auth/types";
 import { getRootPostgresPool } from "../../shared/database/client";
-import { refreshAuthoritativeSource, validCatalogReleaseBundle } from "../../modules/catalog-kernel/compiler/__fixtures__/catalogReleaseBundle";
+import { enableFixtureDtsHotReload, refreshAuthoritativeSource, validCatalogReleaseBundle } from "../../modules/catalog-kernel/compiler/__fixtures__/catalogReleaseBundle";
 import { compileCatalogRelease } from "../../modules/catalog-kernel/compiler";
 import { jsonCatalogReleaseSource } from "../../modules/catalog-kernel/interface";
 import { installPublishedRelease } from "../../modules/catalog-kernel/install/installer";
@@ -76,6 +76,7 @@ export async function installDriverSourceFixture(
     idempotencyKey: string;
     reason: string;
     legacyPlacement?: boolean;
+    reloadDefinitionId?: string;
     additionalDrivers?: {
       subjectId: string;
       compatible: string;
@@ -114,6 +115,7 @@ export async function installDriverSourceFixture(
     }
     refreshAuthoritativeSource(first);
   }
+  if (input.reloadDefinitionId) enableFixtureDtsHotReload(first, input.reloadDefinitionId);
   const bundle = {
     schemaVersion: full.schemaVersion,
     targetReleaseId: first.manifest.release.id,

@@ -32,6 +32,7 @@ const recordSchema = z.object({
   draft: z.object({
     subjectId: z.string(), propertyKey: z.string(), displayName: z.string(), documentation: z.string(),
     description: z.string(), unit: z.string(), examples: z.string(), dtsExamples: z.array(z.string()).optional(),
+    supportsDtsHotReload: z.boolean().optional(),
     schema: schemaDraft, lifecycle: z.object({ deprecated: z.boolean(), successor: z.string() }),
   }),
   reason: z.string(),

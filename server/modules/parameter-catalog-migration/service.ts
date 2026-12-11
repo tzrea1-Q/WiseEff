@@ -830,7 +830,8 @@ export function createParameterCatalogMigrationService(
           case "subject-not-found":
             return fail({ kind: "preview-unavailable", reason: "subject-not-found" });
           case "unsupported-catalog-capability":
-            if (Object.hasOwn(dtsExampleMessages, built.error.detail)) {
+            if (Object.hasOwn(dtsExampleMessages, built.error.detail) || built.error.detail === "dts-hot-reload-requires-dts-subject" ||
+                built.error.detail === "invalid-dts-hot-reload") {
               return fail({ kind: "invalid-command", reason: built.error.detail });
             }
             return fail({

@@ -147,7 +147,7 @@ Markdown authors Catalog definitions. To edit module hierarchy, root subject pla
 
 Enable **Supports DTS hot reload** on a Driver or NodeType parameter once you have confirmed the running driver re-reads and applies that property. Review each definition separately, including properties on owned child nodes. New unchecked definitions and older revisions that omit the field default to false. Changing support creates a semantic revision. An existing project sees the change after it adopts that revision.
 
-Revision Markdown and driver-directory ZIP exports use the field `支持 DTS 热重载`. Write `是` to enable or `否` to disable. Omitting the row defaults to false on creation and preserves the existing value during revision. To annotate existing definitions, export the driver, check its runtime parsing code, edit the relevant properties and review the batch import preview.
+Revision Markdown and driver-directory ZIP exports use the hot-reload support field and the yes/no literals in the downloadable template. Omitting the row defaults to false on creation and preserves the existing value during revision. To annotate existing definitions, export the driver, check its runtime parsing code, edit the relevant properties and review the batch import preview.
 
 In API mode, choose **Export drivers from the entire catalog** in **Parameter definition management** to download a ZIP archive. To export one business module and its descendants, select the module in the navigator and choose **Export drivers from this directory**. The export includes every visible driver in scope, including drivers with no parameters, regardless of the current search, page, row selection or lifecycle filter.
 

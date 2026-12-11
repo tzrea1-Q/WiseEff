@@ -28,6 +28,7 @@ export async function loadCanonicalDtsDefinitionDetail(
     constraints: revision.constraints,
     documentation: revision.documentation,
     unit: revision.unit?.symbol ?? null,
+    supportsDtsHotReload: revision.supportsDtsHotReload === true,
     examples: revision.examples,
     ...(revision.dtsExamples !== undefined ? { dtsExamples: revision.dtsExamples } : {}),
     catalogReleaseId: revision.publishedInCatalogReleaseId
@@ -58,6 +59,7 @@ export async function loadCurrentCanonicalDtsDefinitionDetail(
     constraints: revision.constraints,
     documentation: revision.documentation,
     unit: revision.unit?.symbol ?? null,
+    supportsDtsHotReload: revision.supportsDtsHotReload === true,
     examples: revision.examples,
     ...(revision.dtsExamples !== undefined ? { dtsExamples: revision.dtsExamples } : {}),
     catalogReleaseId: revision.publishedInCatalogReleaseId

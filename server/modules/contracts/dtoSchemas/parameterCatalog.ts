@@ -377,6 +377,7 @@ export const catalogDefinitionRevisionDtoSchema = catalogObject({
   /** Published examples, available for lossless content editing. */
   examples: z.array(z.lazy(() => catalogJsonValueSchema)).optional(),
   dtsExamples: z.array(z.string()).optional(),
+  supportsDtsHotReload: z.boolean().optional(),
   publishedInCatalogReleaseId: z.string()
 });
 
@@ -845,7 +846,8 @@ export const catalogSupportedDefinitionContentSchema = catalogObject({
   unit: z.string().min(1).max(32).nullable().optional(),
   valueSchema: catalogSupportedValueSchemaSchema,
   examples: z.array(catalogJsonValueSchema).nullable().optional(),
-  dtsExamples: z.array(z.string()).nullable().optional()
+  dtsExamples: z.array(z.string()).nullable().optional(),
+  supportsDtsHotReload: z.boolean().optional()
 });
 
 export const catalogNestedDefinitionDraftSchema = catalogObject({
@@ -975,7 +977,12 @@ export const catalogDefinitionReplacementSummarySchema = catalogObject({
   subjectId: z.string()
 });
 
+export const catalogDefinitionDtsHotReloadChangeSummarySchema = catalogObject({
+  definitionId: z.string(), before: z.boolean(), after: z.boolean()
+});
+
 export const catalogPublicationImpactSummaryDtoSchema = catalogObject({
+  definitionDtsHotReloadChange: catalogDefinitionDtsHotReloadChangeSummarySchema.optional(),
   addedDefinitionCount: z.number().int().nonnegative(),
   changedDefinitionCount: z.number().int().nonnegative(),
   addedSubjectCount: z.number().int().nonnegative(),
@@ -1765,6 +1772,7 @@ export const catalogReplacementPreviewRequestSchema = catalogObject({
   valueSchema: catalogSupportedValueSchemaSchema,
   examples: z.array(catalogJsonValueSchema).optional(),
   dtsExamples: z.array(z.string()).optional(),
+  supportsDtsHotReload: z.boolean().optional(),
   projectIds: z.array(z.string()).max(200),
   mergeIntoDefinitionId: z.string().min(1).optional(),
   mergeChoices: z.record(z.string(), z.enum(["source", "target"])).optional(),

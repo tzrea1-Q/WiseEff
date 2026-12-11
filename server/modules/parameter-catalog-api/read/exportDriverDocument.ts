@@ -53,7 +53,8 @@ export function exportDriverDocument(source: CatalogReleaseNode, driverId: strin
     const { displayName, lifecycle, valueSchema, unit, description, documentation, examples, dtsExamples } = revision;
     if (!reason && !needsSchemaReference(valueSchema)) continue;
     const label = reason ? `仅供查阅，${referenceReasons[reason]}` : "完整类型约束，仅供查阅；可在下方正文中修订参数";
-    const fields = reason ? { displayName, lifecycle, valueSchema, unit, description, documentation, examples, dtsExamples } : { valueSchema };
+    const fields = reason ? { displayName, lifecycle, valueSchema, unit, description, documentation, examples, dtsExamples,
+      supportsDtsHotReload: revision.supportsDtsHotReload ?? false } : { valueSchema };
     notes.push(`**${bySubject.get(subjectId)!.selector.value} / \`${propertyKey}\`**（${label}）`,
       "```json\n" + JSON.stringify(fields, null, 2) + "\n```");
   }

@@ -226,6 +226,36 @@ async function expectGpioEditorPermission(workspace: HTMLElement, enabled: boole
 }
 
 describe("ApiProjectTopologyWorkspace", () => {
+  it("offers the handoff only for the eligible binding and its effective revision", async () => {
+    const binding = TOPOLOGY_TEACHING_BINDINGS[0]!;
+    const reloadItem = { bindingId: binding.id, projectId: "aurora", debuggable: true,
+      protectedReferencePin: { kind: "canonical-pin", bindingId: binding.id, definitionRevisionId: binding.parameterSpecVersionId } };
+    const listCandidates = vi.fn().mockResolvedValue({ items: [reloadItem] });
+    const onNavigate = vi.fn();
+    const props = { projectId: "aurora", topologyRepository: createRepository(),
+      listConfigSets: async () => [{ id: "config-1", name: "configuration" }], onNavigate };
+    const view = render(<ApiProjectTopologyWorkspace {...props} reloadRepository={{ listCandidates }} />);
+    const openDetail = async (name: string) => {
+      fireEvent.click(await screen.findByRole("button", { name: new RegExp(`参数详情 gpio_int（未分类 · ${name}`) }));
+      fireEvent.mouseDown(screen.getByRole("tab", { name: "配置来源" }));
+    };
+    await openDetail("sc8562");
+    fireEvent.click(await screen.findByRole("button", { name: "带入 DTS 调试" }));
+    expect(onNavigate).toHaveBeenCalledWith(`/dts-reload?project=aurora&bindingIds=${binding.id}`);
+    fireEvent.click(screen.getByRole("button", { name: "关闭参数详情" }));
+    await openDetail("mt5788");
+    expect(screen.queryByRole("button", { name: "带入 DTS 调试" })).not.toBeInTheDocument();
+    expect(listCandidates).toHaveBeenCalledTimes(1);
+
+    const changed = vi.fn().mockResolvedValue({ items: [{ ...reloadItem, protectedReferencePin: {
+      ...reloadItem.protectedReferencePin, definitionRevisionId: "another-revision" } }] });
+    view.rerender(<ApiProjectTopologyWorkspace {...props} reloadRepository={{ listCandidates: changed }} />);
+    await waitFor(() => expect(changed).toHaveBeenCalledWith("aurora"));
+    fireEvent.click(screen.getByRole("button", { name: "关闭参数详情" }));
+    await openDetail("sc8562");
+    expect(screen.queryByRole("button", { name: "带入 DTS 调试" })).not.toBeInTheDocument();
+  });
+
   it("loads the resolved configuration set before opening its exact Binding", async () => {
     const binding = protectedJsonBinding();
     const repository = createRepository({ listBindings: vi.fn().mockResolvedValue([binding]) });

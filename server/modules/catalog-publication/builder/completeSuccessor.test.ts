@@ -90,6 +90,65 @@ describe("buildCompleteSuccessor", () => {
     expect(compact.value.artifact.bundle.releases).toEqual(full.value.artifact.bundle.releases.slice(-1));
   });
 
+  it("publishes a driver hot-reload declaration as a semantic change and retains it across omitted edits", async () => {
+    const predecessor = firstAcmePredecessor();
+    const definitionId = "pdef_acme_power_iin_max";
+    const content = integerContent("Input current limit", "Maximum accepted input current.");
+    const input = {
+      predecessorArtifact: { digest: predecessor.digest, bytes: predecessor.bytes },
+      productPath: "m2-core" as const, frozenIdentity: frozenPageIdentity([allocationForRevision("iin_max", 2)]),
+    };
+    const revise = (supportsDtsHotReload: boolean) => ({
+      op: "revise-definition" as const, definitionId, class: "documentation" as const,
+      content: { ...content, supportsDtsHotReload },
+    });
+    expect(await buildCompleteSuccessor({ ...input, changeSet: [revise(false)] })).toMatchObject({
+      ok: true, value: { kind: "noop-revise" },
+    });
+    const enabled = await buildCompleteSuccessor({ ...input, changeSet: [revise(true)] });
+    if (!enabled.ok || enabled.value.kind !== "successor") throw new Error(JSON.stringify(enabled));
+    const { artifact, impact } = enabled.value;
+    expect(impact.definitions.changed).toMatchObject([{ contentClass: "semantic" }]);
+    const current = artifact.bundle.releases.at(-1)!;
+    expect(current.documents.find(doc => doc.content.id === definitionId)).toMatchObject({
+      content: { revision: { supportsDtsHotReload: true, number: 2 } },
+    });
+    const nextInput = {
+      ...input,
+      predecessorArtifact: { digest: current.manifest.release.digest, bytes: artifact.artifactBytes },
+      frozenIdentity: frozenPageIdentity([allocationForRevision("iin_max", 3)], "next", "1.2.0"),
+    };
+    expect(await buildCompleteSuccessor({ ...nextInput, changeSet: [{ ...revise(false), content }] })).toMatchObject({
+      ok: true, value: { kind: "noop-revise" },
+    });
+    const disabled = await buildCompleteSuccessor({ ...nextInput, changeSet: [revise(false)] });
+    if (!disabled.ok || disabled.value.kind !== "successor") throw new Error(JSON.stringify(disabled));
+    expect(disabled.value.impact.definitions.changed).toMatchObject([{ contentClass: "semantic" }]);
+    expect(disabled.value.artifact.bundle.releases.at(-1)?.documents.find(doc => doc.content.id === definitionId)).toMatchObject({
+      content: { revision: { supportsDtsHotReload: false, number: 3 } },
+    });
+    expect(compileCatalogRelease(disabled.value.artifact.bundle).ok).toBe(true);
+  });
+
+  it("refuses opt-in on a JSON configuration-model definition", async () => {
+    const predecessor = firstAcmePredecessor();
+    const key = "voltage";
+    const subjectId = "csub_json_config";
+    const result = await buildCompleteSuccessor({
+      productPath: "m2-core", predecessorArtifact: { digest: predecessor.digest, bytes: predecessor.bytes },
+      changeSet: [{
+        op: "create-subject-with-definitions", kind: "configuration-schema", canonicalKey: "example/policy",
+        selector: { kind: "configuration-schema-id", value: "example/policy" },
+        definitions: [{ propertyKey: key, content: { ...integerContent("Voltage", "Limit"), supportsDtsHotReload: true } }],
+      }],
+      frozenIdentity: {
+        ...frozenPageIdentity([{ ...allocationFor(key), subjectId }]),
+        subjects: [{ canonicalKey: "example/policy", subjectId }],
+      },
+    });
+    expect(result).toMatchObject({ ok: false, error: { detail: "dts-hot-reload-requires-dts-subject" } });
+  });
+
   it("keeps legacy compiled bytes and bundle digests while adding a verbatim DTS revision", async () => {
     const historical = compileCatalogRelease(validCatalogReleaseBundle());
     expect(historical).toMatchObject({ ok: true, value: {

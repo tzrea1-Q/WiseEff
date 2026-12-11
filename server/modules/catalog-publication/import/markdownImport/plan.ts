@@ -139,8 +139,12 @@ export function planMarkdownImport(document: string, fileName: string, snapshot:
       entries.push(documentError({ subjectHeading: "", definitionHeading: "", field: "文档",
         message: "文档中没有有效的定义标题。", line: 1 }));
     }
+    for (const entry of entries.slice(entryStart)) {
+      if (additionalDocuments.length || entry.outcome === "error" || entry.outcome === "conflict") {
+        entry.fileName = documents[fileIndex]!.fileName;
+      }
+    }
     if (additionalDocuments.length) {
-      for (const entry of entries.slice(entryStart)) entry.fileName = documents[fileIndex]!.fileName;
       for (const hint of placementHints.slice(hintStart)) hint.fileName = documents[fileIndex]!.fileName;
     }
   }

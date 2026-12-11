@@ -261,6 +261,22 @@ export function createDtsReloadRunSession(
     statusMessage = "";
   }
 
+  function updateCandidates(items: DtsReloadCandidate[]) {
+    const eligible = items.filter((candidate) => candidate.debuggable === true);
+    const byBinding = new Map(eligible.map((candidate) => [candidate.bindingId, candidate]));
+    // A staged value belongs to the exact input the user inspected. Discard it
+    // when the binding vanishes or a refresh observes another definition/value.
+    const retained = new Set(candidates.filter((previous) => {
+      const current = byBinding.get(previous.bindingId);
+      return current && previous.protectedReferencePin?.definitionRevisionId === current.protectedReferencePin?.definitionRevisionId
+        && previous.protectedReferencePin?.currentValueId === current.protectedReferencePin?.currentValueId
+        && previous.protectedReferencePin?.sourcePinId === current.protectedReferencePin?.sourcePinId;
+    }).map((candidate) => candidate.bindingId));
+    selectedBindingIds = selectedBindingIds.filter((id) => retained.has(id));
+    debugValues = Object.fromEntries(Object.entries(debugValues).filter(([id]) => retained.has(id)));
+    candidates = eligible;
+  }
+
   async function refreshAfterRun(repository: RunRefreshRepository, generation: number) {
     const requestedProjectId = projectId;
     const refreshGeneration = ++runRefreshGeneration;
@@ -272,13 +288,7 @@ export function createDtsReloadRunSession(
       repository.listCandidates
         ? repository.listCandidates(requestedProjectId).then((result) => {
             if (generation !== contextGeneration || requestedProjectId !== projectId || refreshGeneration !== runRefreshGeneration || candidateGeneration !== candidatesGeneration) return;
-            const latest = new Map(result.items.map((candidate) => [candidate.bindingId, candidate]));
-            candidates = candidates.map((candidate) => ({
-              ...candidate,
-              lastReload: latest.has(candidate.bindingId)
-                ? latest.get(candidate.bindingId)!.lastReload
-                : candidate.lastReload
-            }));
+            updateCandidates(result.items);
             emit();
           }).catch(() => {
             if (generation !== contextGeneration || refreshGeneration !== runRefreshGeneration) return;
@@ -464,9 +474,7 @@ export function createDtsReloadRunSession(
       try {
         const result = await repository.listCandidates(requestedProjectId);
         if (generation !== candidatesGeneration) return;
-        candidates = result.items;
-        const candidateIds = new Set(candidates.map((candidate) => candidate.bindingId));
-        selectedBindingIds = selectedBindingIds.filter((id) => candidateIds.has(id));
+        updateCandidates(result.items);
         const existingRunId = readRunId();
         if (existingRunId && !run && !historyRunLoading) {
           try {

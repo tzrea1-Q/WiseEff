@@ -14,6 +14,7 @@ import { resolveParameterFileRepository } from "@/application/parameters/paramet
 import { selectPrimaryProjectJsonFile } from "@/application/parameters/selectPrimaryProjectJsonFile";
 import type { ParameterFileRepository } from "@/application/ports/ParameterFileRepository";
 import type { ParameterTopologyRepository } from "@/application/ports/ParameterTopologyRepository";
+import type { DtsReloadRepository } from "@/application/ports/DtsReloadRepository";
 import type { ParameterCatalogRepository } from "@/application/ports/ParameterCatalogRepository";
 import type { ParameterModuleRegistryRepository } from "@/application/ports/ParameterModuleRegistryRepository";
 import { nodeTypeKeyForNode } from "@/domain/parameter-topology/modulePlacement";
@@ -87,6 +88,7 @@ export type ApiProjectTopologyWorkspaceProps = {
   runtimeMode?: WiseEffRuntimeMode;
   /** Test seam — inject repositories instead of constructing HTTP clients. */
   topologyRepository?: ParameterTopologyRepository;
+  reloadRepository?: Pick<DtsReloadRepository, "listCandidates">;
   /** Test seam — inject the admin-maintained module registry repository. */
   moduleRegistryRepository?: ParameterModuleRegistryRepository;
   /** Test seam — inject parameter file repository instead of resolving from runtime mode. */
@@ -350,6 +352,7 @@ function ProjectWorkspaceForConfigSet({
   layoutMode = "desktop",
   runtimeMode = "api",
   topologyRepository,
+  reloadRepository,
   moduleRegistryRepository,
   parameterFileRepository,
   canonicalRepository,
@@ -407,6 +410,27 @@ function ProjectWorkspaceForConfigSet({
   } | null>(null);
   const loadState: LoadState = loadedWorkspace?.projectId === projectId
     ? loadedWorkspace.state : { kind: "loading" };
+  const [reloadEligibility, setReloadEligibility] = useState<{
+    workspace: NonNullable<typeof loadedWorkspace>;
+    repository: NonNullable<typeof reloadRepository>;
+    revisions: Map<string, string>;
+  } | null>(null);
+  useEffect(() => {
+    if (!reloadRepository || loadedWorkspace?.projectId !== projectId || loadedWorkspace.state.kind !== "ready") return;
+    let active = true;
+    void reloadRepository.listCandidates(projectId).then(({ items }) => {
+      if (!active) return;
+      const revisions = new Map<string, string>();
+      for (const candidate of items) {
+        const revision = candidate.protectedReferencePin?.definitionRevisionId;
+        if (candidate.projectId === projectId && candidate.debuggable && revision) revisions.set(candidate.bindingId, revision);
+      }
+      setReloadEligibility({ workspace: loadedWorkspace, repository: reloadRepository, revisions });
+    }).catch(() => {
+      if (active) setReloadEligibility(null);
+    });
+    return () => { active = false; };
+  }, [projectId, loadedWorkspace, reloadRepository]);
   const [protectedJson, setProtectedJson] = useState<{
     projectId: string;
     state: "loading" | "ready" | "error";
@@ -1604,6 +1628,8 @@ function ProjectWorkspaceForConfigSet({
             onSelectBinding={handleSelectBinding}
             onEditBinding={handleEditBinding}
             onStartDtsReload={(bindingId) => onNavigate(buildDtsReloadHandoffPath({ projectId, bindingIds: [bindingId] }))}
+            reloadableRevisions={reloadEligibility && reloadEligibility.workspace === loadedWorkspace && reloadEligibility.repository === reloadRepository
+              ? reloadEligibility.revisions : undefined}
             onCreateDraft={handleValidateEdit}
             onEditNodeEnablement={canEditSemantic ? handleOpenNodeEnablement : undefined}
             loadBindingHistory={loadBindingHistory}

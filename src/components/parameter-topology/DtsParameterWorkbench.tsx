@@ -84,6 +84,7 @@ export type DtsParameterWorkbenchProps = {
   onSelectBinding: (bindingId: string) => void;
   onEditBinding?: (bindingId: string) => void;
   onStartDtsReload?: (bindingId: string) => void;
+  reloadableRevisions?: ReadonlyMap<string, string>;
   onCreateDraft?: (input: {
     bindingId: string;
     rawValue: string;
@@ -210,6 +211,7 @@ export function DtsParameterWorkbench({
   canEdit,
   onSelectBinding,
   onStartDtsReload,
+  reloadableRevisions,
   onCreateDraft,
   onEditNodeEnablement,
   loadBindingHistory,
@@ -938,7 +940,9 @@ export function DtsParameterWorkbench({
             return result;
           } : undefined}
           onUseCompareAsDraft={onCreateDraft ? useCompareAsDraft : undefined}
-          onStartDtsReload={onStartDtsReload ? () => onStartDtsReload(selectedRow.bindingId) : undefined}
+          onStartDtsReload={onStartDtsReload && selectedRow.effectiveRevisionId &&
+            reloadableRevisions?.get(selectedRow.bindingId) === selectedRow.effectiveRevisionId
+            ? () => onStartDtsReload(selectedRow.bindingId) : undefined}
           onOpenSource={loadPrimaryDtsSource && selectedRow.sourceFileName ? () => {
             setSourceBindingId(selectedRow.bindingId);
             setFocusBindingSource(true);

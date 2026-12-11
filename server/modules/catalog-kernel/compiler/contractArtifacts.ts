@@ -35,6 +35,7 @@ const catalogOwnerRelease = readArtifact("catalog-release-owner-v6.schema.json")
 const manifest = readArtifact("manifest.schema.json");
 const stableRules = readArtifact("stable-id-rules.json");
 const dtsExamples = readArtifact("definition-dts-examples.schema.json");
+const dtsHotReload = readArtifact("definition-dts-hot-reload.schema.json");
 
 export const freezeCatalogJson = <Value>(value: Value): Value => {
   if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
@@ -48,6 +49,7 @@ export const catalogReleaseSchema = catalogRelease.json;
 export const catalogOwnerReleaseSchema = catalogOwnerRelease.json;
 export const catalogManifestSchema = manifest.json;
 export const definitionDtsExamplesSchema = dtsExamples.json;
+export const definitionDtsHotReloadSchema = dtsHotReload.json;
 export const stableCatalogRules = freezeCatalogJson(
   parseStableCatalogRules(stableRules.json),
 );
@@ -81,5 +83,6 @@ export const ownerBundleContractArtifactDigest = fingerprintContractArtifacts([
   stableRules,
 ]);
 
-export const dtsExamplesBundleContractArtifactDigest = (owned: boolean): string =>
-  fingerprintContractArtifacts([owned ? catalogOwnerRelease : catalogRelease, manifest, stableRules, dtsExamples]);
+export const dtsBundleContractArtifactDigest = (owned: boolean, hotReload: boolean): string =>
+  fingerprintContractArtifacts([owned ? catalogOwnerRelease : catalogRelease, manifest, stableRules, dtsExamples,
+    ...(hotReload ? [dtsHotReload] : [])]);

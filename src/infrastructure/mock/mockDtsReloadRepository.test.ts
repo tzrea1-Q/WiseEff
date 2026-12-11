@@ -59,9 +59,12 @@ describe("createMockDtsReloadRepository (DtsReloadRepository contract)", () => {
       });
     }
 
-    // Honest blocked rows and both sensitive tiers are represented.
-    expect(items.some((item) => item.blockReason === "unsupported-value-shape")).toBe(true);
-    expect(items.some((item) => item.blockReason === "no-baseline-value")).toBe(true);
+    expect(items.every((item) => item.debuggable && !item.blockReason)).toBe(true);
+    for (const bindingId of ["mock-binding-boot-only", "mock-binding-blocked-shape", "mock-binding-blocked-baseline"]) {
+      expect(items.some((item) => item.bindingId === bindingId)).toBe(false);
+      await expect(repo.startRun({ projectId: PROJECT_ID, targets: [{ bindingId, debugValue: "<1>" }] }))
+        .rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+    }
     expect(items.some((item) => item.sensitiveMatch?.riskTier === "critical")).toBe(true);
     expect(items.some((item) => item.sensitiveMatch?.riskTier === "high")).toBe(true);
 

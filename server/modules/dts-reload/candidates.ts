@@ -16,6 +16,7 @@ export type CandidateClassificationInput = {
   module: string;
   moduleId?: string | null;
   nodePath: string | null;
+  supportsDtsHotReload: boolean;
   baselineValue: string | null;
   description?: string | null;
   valueShape: CandidateValueShape;
@@ -59,6 +60,9 @@ function classifyBlockReason(
   input: CandidateClassificationInput,
   resolvedShape: ReloadValueShape
 ): ReloadCandidateBlockReason | undefined {
+  if (!input.supportsDtsHotReload) {
+    return "definition-does-not-support-reload";
+  }
   if (!input.nodePath || input.nodePath.trim().length === 0) {
     return "no-node-path";
   }
