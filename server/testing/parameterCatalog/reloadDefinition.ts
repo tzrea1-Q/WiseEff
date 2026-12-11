@@ -11,8 +11,8 @@ export function reloadDefinitionFixtureBundle(): CatalogReleaseBundle {
   return bundle;
 }
 
-export async function installReloadDefinitionFixture(pool: pg.Pool) {
-  return installPublishedReleaseA(pool, reloadDefinitionFixtureBundle());
+export async function installReloadDefinitionFixture(pool: pg.Pool, bundle = reloadDefinitionFixtureBundle()) {
+  return installPublishedReleaseA(pool, bundle);
 }
 
 export async function publishReloadDefinitionSuccessor(

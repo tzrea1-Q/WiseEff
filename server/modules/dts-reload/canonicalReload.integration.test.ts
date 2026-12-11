@@ -22,6 +22,7 @@ import { createUserInvocation } from "../auth/trustedInvocation";
 import { readProjectProtectedParameters } from "../parameter-bindings/adapters";
 import { adoptProjectDtsDefinitionRevisions } from "../catalog-publication/jobs/projectRevisionAdoption";
 import { readProjectDefinitionRevisionStatus } from "../catalog-publication/runtime/projectDefinitionRevisionStatus";
+import { parseDtsValue } from "../dts";
 
 // Real HTTP/auth, Catalog, source graph and canonical writers. Device adaptation
 // is introduced explicitly by individual tests, never by replacing a writer.
@@ -329,10 +330,18 @@ describe("canonical-only DTS reload HTTP acceptance (#898)", () => {
     const [original] = await list();
     const oldPin = original!.protectedReferencePin!;
     const pending = await preflight(original!);
+    const projectApi = `/api/v2/projects/${fixture.projectId}`;
+    const draft = await json<{ item: { draftId: string } }>("POST", `${projectApi}/parameter-bindings/${fixture.bindingId}/drafts`, {
+      baseRevisionId: oldPin.configRevisionId, baseCurrentValueId: oldPin.currentValueId,
+      targetValue: parseDtsValue(original!.propertyKey, "<42>").value, reason: "Unsubmitted source edit"
+    });
+    expect(draft.status, JSON.stringify(draft.body)).toBe(201);
 
     const disabled = await publishReloadDefinitionSuccessor(pool, reloadDefinitionFixtureBundle(), {});
     const status = () => readProjectDefinitionRevisionStatus(db, fixture.projectId);
     expect(await status()).toMatchObject({ summary: { flagOnlyPending: 1 } });
+    expect(await adoptProjectDtsDefinitionRevisions(db, project)).toBe(0);
+    expect((await json("DELETE", `${projectApi}/parameter-value-drafts/${draft.body.item.draftId}`)).status).toBe(200);
     expect(await adoptProjectDtsDefinitionRevisions(db, { ...project, organizationId: fixture.otherOrganizationId })).toBe(0);
     expect(await adoptProjectDtsDefinitionRevisions(db, { ...project, projectId: fixture.otherProjectId })).toBe(0);
     await lease.query("begin");
