@@ -240,7 +240,7 @@ export async function listConfigSetMemberFiles(
       order by revision.revision_number desc limit 1
     ) origin on true
     where pf.config_set_id = $1
-    order by pf.config_set_sort_order asc, file_name asc
+    order by pf.config_set_sort_order asc, file_name asc, pf.id asc
     `,
     [configSetId]
   );

@@ -201,14 +201,19 @@ export async function loadConfigSetSnapshot(
   if (changedDuringRead) {
     throw new ApiError("CONFLICT", "读取源码期间配置组成已变化，请刷新工作台并重新检查。", { reason: "config-set-source-stale" });
   }
+  // PostgreSQL can aggregate identical pins in a different order on the
+  // export recheck. Use the verified file inventory order for both projections.
+  const sourceMembers = exactManifest ? members.map(({ fileId }) => {
+    const { sourceName, role } = manifestByFile.get(fileId)!;
+    return { fileId, sourceName, role };
+  }) : undefined;
   const overlayOrder = exactManifest?.overlay_order ?? overlays.map((overlay) => overlay.name);
 
   return {
     ...(exactManifest?.platform_version_id ? { platformVersionId: exactManifest.platform_version_id,
       platformPackageMounts: await loadDtsPlatformMounts(db, exactManifest.organization_id, exactManifest.platform_version_id, exactManifest.id) } : {}),
     ...(exactManifest?.include_resolutions && { includeResolutions: exactManifest.include_resolutions }),
-    ...(exactManifest ? { configRevisionId: exactManifest.id,
-      sourceMembers: exactManifest.members.map(({ fileId, sourceName, role }) => ({ fileId, sourceName, role })) } : {}),
+    ...(exactManifest && sourceMembers ? { configRevisionId: exactManifest.id, sourceMembers } : {}),
     ...(exactManifest?.preprocessing ? { preprocessing: exactManifest.preprocessing } : {}),
     ...(exactManifest ? { declaredBuildInputs: exactManifest.declared_build_inputs } : {}),
     configSetId,
@@ -217,7 +222,7 @@ export async function loadConfigSetSnapshot(
     entryFile: exactManifest ? exactManifest.entry_file : entryFile,
     includeSearchPaths: exactManifest?.include_search_paths ?? [],
     overlayOrder,
-    formerRootOverlayFiles: exactManifest ? await loadFormerRootOverlayFiles(db, configSetId, exactManifest.members, overlayOrder) : [],
+    formerRootOverlayFiles: sourceMembers ? await loadFormerRootOverlayFiles(db, configSetId, sourceMembers, overlayOrder) : [],
     dtsFiles: dts.map((member) => ({ name: member.fileName, content: member.content })),
     toolchainFiles: new Map(dts.map((member) => [manifestByFile.get(member.fileId)?.sourceName ?? member.fileName, { content: member.content, fileVersionId: member.versionId }]))
   };
