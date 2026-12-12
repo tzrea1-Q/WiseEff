@@ -4,9 +4,6 @@ import { useMemo, useState, type ComponentProps, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { DtsReloadRepository } from "@/application/ports/DtsReloadRepository";
-import type { KnowledgeRepository } from "@/application/ports/KnowledgeRepository";
-import type { KnowledgeCapability } from "@/domain/knowledge/rules";
-import type { KnowledgeEntry } from "@/domain/knowledge/types";
 import type { DtsReloadCandidate, DtsReloadRun } from "@/domain/dtsReload/types";
 import { DTS_RELOAD_CONFIRMATION_TOKEN } from "@/domain/dtsReload/types";
 import { DtsReloadPage, type DtsReloadReachableTarget } from "./DtsReloadPage";
@@ -435,73 +432,33 @@ describe("DtsReloadPage", () => {
     await waitFor(() => expect(detectTargets).toHaveBeenCalled());
   });
 
-  it.each(["沉淀为知识", "晋升为草稿"])("asks only once before %s navigates with an unchanged batch", async (actionLabel) => {
+  it("keeps selection, edits and filters while switching tabs and reading a run", async () => {
     const user = userEvent.setup({ delay: null });
-    let leaveDecision: boolean | Promise<boolean> = false;
-    const onNavigate = vi.fn(() => { leaveDecision = requestSettingsLeave(); });
-    const repository = createRepository({ getRun: vi.fn(async () => run({ id: "run-verified", status: "verified" })) });
-    const knowledgeRepository = { distillFromReloadRun: vi.fn(async () => ({ id: "kb-draft" })) } as unknown as KnowledgeRepository;
-    renderPage(repository, {
-      initialRunId: "run-verified", canPromoteToDrafts: true, onNavigate,
-      knowledgeRepository,
-      knowledgeCapability: { userId: "u-1", canView: true, canEdit: true, canManage: false }
-    });
-    await screen.findByRole("button", { name: actionLabel });
-    await setWatchdogDebugValue(user);
-    await user.click(screen.getByRole("button", { name: actionLabel }));
-    await user.click(screen.getByRole("button", { name: "放弃修改" }));
-    await waitFor(() => expect(onNavigate).toHaveBeenCalled());
-    expect(leaveDecision).toBe(true);
-    expect(screen.queryByRole("dialog", { name: "放弃未保存的修改？" })).not.toBeInTheDocument();
-  });
-
-  it.each([
-    ["沉淀为知识", "edit"], ["晋升为草稿", "edit"],
-    ["沉淀为知识", "project"], ["晋升为草稿", "project"]
-  ] as const)("preserves a newer batch after pending %s when the user changes %s", async (actionLabel, change) => {
-    const user = userEvent.setup({ delay: null });
-    let complete!: () => void;
-    const pending = new Promise<void>((resolve) => { complete = resolve; });
+    const stored = run({ id: "history-run", status: "verified" });
     const repository = createRepository({
-      getRun: vi.fn(async () => run({ id: "run-verified", status: "verified" })),
-      listCandidates: vi.fn(async (projectId) => ({ items: [candidate({ projectId })] })),
-      promoteToDrafts: vi.fn(async () => {
-        await pending;
-        return { runId: "run-verified", status: "verified" as const, drafts: [], workbenchHref: "/parameters?project=project-1" };
-      })
+      listRuns: vi.fn(async () => ({ items: [{ ...stored, deviceId: null, targetCount: 1, propertyKeys: ["watchdog_time"], integrityCheck: null }], nextCursor: null })),
+      getRun: vi.fn(async () => stored)
     });
-    const knowledgeRepository = {
-      distillFromReloadRun: vi.fn(async () => { await pending; return { id: "kb-draft" }; })
-    } as unknown as KnowledgeRepository;
-    let leaveDecision: boolean | Promise<boolean> = false;
-    const onNavigate = vi.fn(() => { leaveDecision = requestSettingsLeave(); });
-    renderPage(repository, {
-      projects: [{ id: "project-1", name: "Demo" }, { id: "project-2", name: "Other" }],
-      initialRunId: "run-verified", canPromoteToDrafts: true, onNavigate,
-      knowledgeRepository,
-      knowledgeCapability: { userId: "u-1", canView: true, canEdit: true, canManage: false }
-    });
-    await screen.findByRole("button", { name: actionLabel });
+    renderPage(repository);
+    const search = await screen.findByRole("searchbox", { name: "按名称搜索参数" });
+    await user.type(search, "Watch");
     await setWatchdogDebugValue(user);
-    await user.click(screen.getByRole("button", { name: actionLabel }));
-    await user.click(screen.getByRole("button", { name: "放弃修改" }));
-    await waitFor(() => expect(actionLabel === "沉淀为知识" ? knowledgeRepository.distillFromReloadRun : repository.promoteToDrafts).toHaveBeenCalledTimes(1));
-    if (change === "project") {
-      await user.click(screen.getByRole("combobox", { name: "选择项目" }));
-      await user.click(screen.getByRole("option", { name: "Other" }));
-      await user.click(screen.getByRole("button", { name: "放弃修改" }));
-      await waitFor(() => expect(repository.listCandidates).toHaveBeenCalledWith("project-2"));
-    }
-    const nextValue = change === "project" ? "<7000>" : "<7500>";
-    await setWatchdogDebugValue(user, nextValue);
-    await act(async () => { complete(); await pending; });
-    await waitFor(() => expect(onNavigate).toHaveBeenCalledTimes(1));
-    expect(leaveDecision).toBeInstanceOf(Promise);
-    expect(screen.getByLabelText("Watchdog 值变更")).toHaveTextContent(nextValue);
-    await user.click(within(await screen.findByRole("dialog", { name: "放弃未保存的修改？" })).getByRole("button", { name: "继续编辑" }));
-    expect(await leaveDecision).toBe(false);
-    expect(screen.getByLabelText("Watchdog 值变更")).toHaveTextContent(nextValue);
-    expect(screen.getByRole("combobox", { name: "选择项目" })).toHaveTextContent(change === "project" ? "Other" : "Demo");
+    expect(screen.getByRole("tabpanel", { name: "本轮变更" })).toBeVisible();
+    expect(screen.queryByRole("table", { name: "可调试参数" })).toBeNull();
+    await user.click(screen.getByRole("tab", { name: "运行历史" }));
+    await user.click(await screen.findByRole("button", { name: /行为已验证/ }));
+    expect(await screen.findByRole("tabpanel", { name: "运行结果" })).toBeVisible();
+    expect(screen.getAllByRole("tabpanel")).toHaveLength(1);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await user.click(screen.getByRole("tab", { name: "本轮变更" }));
+    expect(screen.getByLabelText("Watchdog 值变更")).toHaveTextContent("<7000>");
+    expect(screen.queryByRole("region", { name: "本次参数变更" })).toBeNull();
+    await user.click(screen.getByRole("tab", { name: "参数目录" }));
+    expect(search).toBeVisible();
+    expect(search).toHaveValue("Watch");
+    expect(screen.getByRole("checkbox", { name: "选择 Watchdog" })).toBeChecked();
+    expect(repository.startRun).not.toHaveBeenCalled();
+    expect(repository.deployRun).not.toHaveBeenCalled();
   });
 
   it.each(["success", "failure"])("discards an in-flight device detection %s when opening history", async (outcome) => {
@@ -520,8 +477,8 @@ describe("DtsReloadPage", () => {
     });
     renderPage(repository, { detectTargets });
     await waitFor(() => expect(detectTargets.mock.calls.map(([protocol]) => protocol)).toEqual([undefined]));
-    await user.click(screen.getByText("运行历史", { exact: true }));
-    await user.click(within(screen.getByLabelText("运行历史")).getByRole("button", { name: /预检通过/ }));
+    await user.click(screen.getByRole("tab", { name: "运行历史" }));
+    await user.click(within(screen.getByRole("tabpanel", { name: "运行历史" })).getByRole("button", { name: /预检通过/ }));
     await waitFor(() => expect(repository.getRun).toHaveBeenCalledWith("history-late"));
     await act(async () => {
       if (outcome === "success") finishDetection([{ bridgeId: "bridge-1", targetRef: "late-device" }]);
@@ -775,7 +732,8 @@ describe("DtsReloadPage", () => {
     renderPage(repository);
     expect(await screen.findByRole("region", { name: "可调试参数" })).toBeInTheDocument();
     expect(screen.queryByRole("tablist", { name: "连接协议" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("tabpanel")).not.toBeInTheDocument();
+    expect(screen.getByRole("tabpanel", { name: "参数目录" })).toBeVisible();
+    expect(within(screen.getByRole("tablist", { name: "调试区段" })).getAllByRole("tab")).toHaveLength(4);
     expect(screen.getByRole("region", { name: "本地设备连接" })).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "部署目标" })).not.toBeInTheDocument();
     expect(screen.getByRole("region", { name: "模块导航" })).toBeInTheDocument();
@@ -788,12 +746,15 @@ describe("DtsReloadPage", () => {
     expect(screen.getByRole("button", { name: /启动预检/ })).toBeDisabled();
     expect(screen.queryByLabelText("DTS 重载启动操作栏")).not.toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "已选调试值" })).not.toBeInTheDocument();
-    const history = screen.getByLabelText("运行历史");
-    expect(history.tagName.toLowerCase()).toBe("details");
-    expect(history).not.toHaveAttribute("open");
+    expect(screen.queryByRole("region", { name: "历史记录" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("tab", { name: "本轮变更" }));
+    expect(screen.getByRole("button", { name: "前往参数目录" })).toBeVisible();
+    await userEvent.click(screen.getByRole("tab", { name: "运行结果" }));
+    fireEvent.click(screen.getByRole("button", { name: "查看运行历史" }));
+    expect(screen.getByRole("region", { name: "历史记录" })).toBeVisible();
   });
 
-  it("puts the collapsible reload tray before candidates and remembers module navigation collapse", async () => {
+  it("keeps the catalogue open for multi-selection and remembers module navigation collapse", async () => {
     const repository = createRepository();
     const first = renderPage(repository);
     await screen.findByRole("button", { name: /编辑 Watchdog/ });
@@ -804,14 +765,18 @@ describe("DtsReloadPage", () => {
     expect(within(toolbar).getByRole("combobox", { name: "选择项目" })).toBeInTheDocument();
     expect(within(toolbar).getByRole("button", { name: "启动预检（0）" })).toBeDisabled();
     fireEvent.click(within(table).getByRole("checkbox", { name: "选择 Watchdog" }));
+    expect(table).toBeVisible();
+    await userEvent.click(screen.getByRole("tab", { name: "本轮变更" }));
     const tray = await screen.findByRole("region", { name: "本轮重载" });
     expect(task).toContainElement(tray);
-    expect(tray.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(table).not.toBeVisible();
     expect(within(toolbar).getByRole("button", { name: /启动预检/ })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "收起模块导航" }));
     expect(screen.queryByRole("tree", { name: "业务模块树" })).not.toBeInTheDocument();
-    expect(table).toBeVisible();
     expect(tray).toBeVisible();
+    await userEvent.click(screen.getByRole("tab", { name: "参数目录" }));
+    expect(table).toBeVisible();
+    expect(tray).not.toBeVisible();
 
     first.unmount();
     renderPage(repository);
@@ -1214,19 +1179,20 @@ describe("DtsReloadPage", () => {
     renderPage(repository);
 
     await user.click(await screen.findByRole("checkbox", { name: "选择 Watchdog" }));
+    await user.click(screen.getByRole("tab", { name: "本轮变更" }));
     expect(await screen.findByRole("region", { name: "本轮重载" })).toBeInTheDocument();
     expect(screen.getByText("本轮重载 · 1 项")).toBeInTheDocument();
-    expect(screen.getByText("本轮重载 · 1 项").closest("summary")).toHaveTextContent("修改调试值后启动预检");
     const watchdogDiff = screen.getByLabelText("Watchdog 值变更");
     expect(watchdogDiff).toHaveTextContent("<6000>");
     expect(watchdogDiff.querySelector("[data-kind='remove']")).toBeNull();
     expect(watchdogDiff.querySelector("[data-kind='add']")).toBeNull();
 
+    await user.click(screen.getByRole("tab", { name: "参数目录" }));
     await user.click(screen.getByRole("checkbox", { name: "选择 Compatible" }));
+    await user.click(screen.getByRole("tab", { name: "本轮变更" }));
     expect(screen.getByText("本轮重载 · 2 项")).toBeInTheDocument();
 
     await setDebugValueInTray(user, "Compatible 调试值", '"debug"');
-    expect(screen.getByText("本轮重载 · 2 项").closest("summary")).toHaveTextContent("核对调试值后启动预检");
     const compatibleDiff = screen.getByLabelText("Compatible 值变更");
     expect(compatibleDiff.querySelector(".submission-preview-diff--scalar")).toHaveAttribute("data-kind", "changed");
     expect(compatibleDiff.querySelector(".submission-preview-diff-row[data-kind='remove'] code")).toHaveTextContent('"sc8562"');
@@ -1249,10 +1215,12 @@ describe("DtsReloadPage", () => {
     renderPage(createRepository());
     const checkbox = await screen.findByRole("checkbox", { name: "选择 Watchdog" });
     await user.click(checkbox);
+    await user.click(screen.getByRole("tab", { name: "本轮变更" }));
     await user.click(await screen.findByRole("button", { name: "移出本轮重载 Watchdog" }));
     await waitFor(() => expect(checkbox).toHaveFocus());
     expect(screen.queryByRole("region", { name: "本轮重载" })).not.toBeInTheDocument();
     await user.click(checkbox);
+    await user.click(screen.getByRole("tab", { name: "本轮变更" }));
     await user.click(await screen.findByRole("button", { name: "清空本轮" }));
     await waitFor(() => expect(screen.getByRole("searchbox", { name: "按名称搜索参数" })).toHaveFocus());
     expect(screen.queryByRole("region", { name: "本轮重载" })).not.toBeInTheDocument();
@@ -1464,6 +1432,7 @@ describe("DtsReloadPage", () => {
     expect(screen.queryByRole("region", { name: "本轮重载" })).not.toBeInTheDocument();
 
     await user.click(within(row).getByRole("checkbox", { name: "选择 参数 11" }));
+    await userEvent.click(screen.getByRole("tab", { name: "本轮变更" }));
     expect(screen.getByRole("region", { name: "本轮重载" })).toBeInTheDocument();
     expect(screen.getByText("本轮重载 · 1 项")).toBeInTheDocument();
   });
@@ -1534,6 +1503,7 @@ describe("DtsReloadPage", () => {
 
     await user.click(screen.getByLabelText("选择 Watchdog"));
     await user.click(screen.getByLabelText("选择 Compatible"));
+    await user.click(screen.getByRole("tab", { name: "本轮变更" }));
     expect(screen.getByText("本轮重载 · 2 项")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "编辑本轮 Watchdog" }));
@@ -1990,10 +1960,11 @@ describe("DtsReloadPage", () => {
     expect(within(dialog).getByRole("button", { name: "查看该次运行详情" })).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "关闭" }));
 
+    await user.click(screen.getByRole("tab", { name: "运行历史" }));
     expect(screen.getAllByText(/恢复基线/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/已阻断|部署失败/).length).toBeGreaterThan(0);
 
-    const historyRegion = screen.getByLabelText("运行历史");
+    const historyRegion = screen.getByRole("tabpanel", { name: "运行历史" });
     const deviceFilter = within(historyRegion).getByRole("checkbox", { name: /仅显示当前设备的运行/ });
     await waitFor(() => expect(deviceFilter).toBeEnabled());
     expect(within(historyRegion).getByText(/仅当前设备（bridge:bridge-1）/)).toBeInTheDocument();
@@ -2018,8 +1989,8 @@ describe("DtsReloadPage", () => {
       listRuns: vi.fn(async () => ({ items: [], nextCursor: null }))
     });
     renderPage(repository, { bridges: [], canStartRun: true });
-    await screen.findByText("运行历史");
-    const historyRegion = screen.getByLabelText("运行历史");
+    await userEvent.click(await screen.findByRole("tab", { name: "运行历史" }));
+    const historyRegion = screen.getByRole("tabpanel", { name: "运行历史" });
     expect(within(historyRegion).getByRole("checkbox", { name: /仅显示当前设备的运行/ })).toBeDisabled();
     expect(within(historyRegion).getByText(/先连接并选择设备/)).toBeInTheDocument();
   });
@@ -2120,79 +2091,22 @@ describe("DtsReloadPage", () => {
     }));
   });
 
-  it.each(["沉淀为知识", "晋升为草稿"])("protects unsaved editing before %s creates a draft and navigates", async (actionLabel) => {
-    const user = userEvent.setup({ delay: null });
-    const repository = createRepository({ getRun: vi.fn(async () => run({ id: "run-terminal", status: "verified" })) });
-    const knowledgeRepository = { distillFromReloadRun: vi.fn(async () => ({ id: "kb-draft" })) } as unknown as KnowledgeRepository;
-    const onNavigate = vi.fn();
-    renderPage(repository, {
-      knowledgeRepository,
-      knowledgeCapability: { userId: "u-1", canView: true, canEdit: true, canManage: false },
-      canPromoteToDrafts: true,
-      onNavigate,
-      initialRunId: "run-terminal"
-    });
-    const actionButton = await screen.findByRole("button", { name: actionLabel });
-    await user.click(await screen.findByRole("button", { name: "编辑 Watchdog" }));
-    const input = within(screen.getByRole("dialog", { name: "Watchdog" })).getByLabelText("Watchdog 调试值");
-    await user.clear(input);
-    await user.paste("<7400>");
-    await user.click(actionButton);
-    await user.click(within(await screen.findByRole("dialog", { name: "放弃未保存的修改？" })).getByRole("button", { name: "继续编辑" }));
-    expect(input).toHaveValue("<7400>");
-    expect(repository.promoteToDrafts).not.toHaveBeenCalled();
-    expect(knowledgeRepository.distillFromReloadRun).not.toHaveBeenCalled();
-    expect(onNavigate).not.toHaveBeenCalled();
-    await user.click(actionButton);
-    await user.click(within(screen.getByRole("dialog", { name: "放弃未保存的修改？" })).getByRole("button", { name: "放弃修改" }));
-    await waitFor(() => expect(onNavigate).toHaveBeenCalledTimes(1));
-    if (actionLabel === "沉淀为知识") expect(knowledgeRepository.distillFromReloadRun).toHaveBeenCalledWith("run-terminal");
-    else expect(repository.promoteToDrafts).toHaveBeenCalledWith({ runId: "run-terminal", bindingIds: ["binding-1"] });
-  });
-
-  it("offers 沉淀为知识 on a terminal history run for knowledge editors and hands off to /knowledge", async () => {
-    const user = userEvent.setup({ delay: null });
-    const terminalRun = run({
-      id: "run-terminal",
-      status: "unverifiable",
-      deviceId: "bridge:bridge-1",
-      targetRef: "device-serial-1"
-    });
-    const repository = createRepository({
-      getRun: vi.fn(async () => terminalRun)
-    });
-    const draftEntry = { id: "kb-entry-1" } as KnowledgeEntry;
-    const knowledgeRepository = {
-      distillFromReloadRun: vi.fn(async () => draftEntry)
-    } as unknown as KnowledgeRepository;
-    const capability: KnowledgeCapability = { userId: "u-1", canView: true, canEdit: true, canManage: false };
-    const onNavigate = vi.fn();
-
-    renderPage(repository, {
-      knowledgeRepository,
-      knowledgeCapability: capability,
-      onNavigate,
-      initialRunId: "run-terminal"
-    });
-
-    // The deep link opens the run detail, where the terminal run offers the affordance.
-    await waitFor(() => expect(repository.getRun).toHaveBeenCalledWith("run-terminal"));
-    const distilButton = await screen.findByRole("button", { name: "沉淀为知识" });
-    await user.click(distilButton);
-
-    await waitFor(() => expect(knowledgeRepository.distillFromReloadRun).toHaveBeenCalledWith("run-terminal"));
-    expect(onNavigate).toHaveBeenCalledWith("/knowledge?entryId=kb-entry-1");
-  });
+  it.each(["verified", "unverifiable", "contradicted", "failed", "validated"] as const)(
+    "opens a %s result without draft or knowledge creation actions", async (status) => {
+      const repository = createRepository({ getRun: vi.fn(async () => run({ id: "run-terminal", status })) });
+      renderPage(repository, { initialRunId: "run-terminal" });
+      await screen.findByRole("region", { name: "本次参数变更" });
+      expect(screen.getByRole("tab", { name: "运行结果", selected: true })).toBeVisible();
+      expect(screen.queryByRole("button", { name: "沉淀为知识" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "晋升为草稿" })).toBeNull();
+      expect(repository.promoteToDrafts).not.toHaveBeenCalled();
+    }
+  );
 
   it("keeps terminal-run knowledge references readable without distillation when knowledge is unpublished", async () => {
     const terminalRun = run({ id: "run-terminal", status: "failed", failureCode: "transfer-failed" });
     terminalRun.targets[0].canonicalDefinitionId = "definition-run";
-    const knowledgeRepository = { distillFromReloadRun: vi.fn() } as unknown as KnowledgeRepository;
     renderPage(createRepository({ getRun: vi.fn(async () => terminalRun) }), {
-      knowledgeRepository,
-      knowledgeCapability: { userId: "u-1", canView: true, canEdit: true, canManage: false },
-      canOpenKnowledge: false,
-      onNavigate: vi.fn(),
       initialRunId: "run-terminal",
       relatedKnowledge: { load: async () => [{ entryId: "entry-1", title: "重载排查参考", excerpt: "传输失败时检查设备连接。", updatedAt: "2026-10-23T00:00:00Z" }] }
     });
@@ -2200,228 +2114,6 @@ describe("DtsReloadPage", () => {
     expect(screen.getByText("传输失败时检查设备连接。")).toBeVisible();
     expect(screen.queryByRole("button", { name: /重载排查参考/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "沉淀为知识" })).not.toBeInTheDocument();
-    expect(knowledgeRepository.distillFromReloadRun).not.toHaveBeenCalled();
-  });
-
-  it("hides 沉淀为知识 for non-terminal runs and for users without knowledge:edit", async () => {
-    const user = userEvent.setup({ delay: null });
-    const knowledgeRepository = {
-      distillFromReloadRun: vi.fn()
-    } as unknown as KnowledgeRepository;
-    const editorCapability: KnowledgeCapability = { userId: "u-1", canView: true, canEdit: true, canManage: false };
-    const viewerCapability: KnowledgeCapability = { userId: "u-2", canView: true, canEdit: false, canManage: false };
-
-    // Non-terminal (validated) run: no affordance even for editors.
-    const { unmount } = renderPage(createRepository(), {
-      knowledgeRepository,
-      knowledgeCapability: editorCapability,
-      onNavigate: vi.fn()
-    });
-    await screen.findAllByText("Watchdog");
-    await setWatchdogDebugValue(user);
-    await user.click(screen.getByRole("button", { name: /启动预检/ }));
-    const dialog = await screen.findByRole("dialog");
-    await user.click(within(dialog).getByRole("button", { name: "取消" }));
-    await screen.findByLabelText("产物与操作");
-    expect(screen.queryByRole("button", { name: "沉淀为知识" })).not.toBeInTheDocument();
-    unmount();
-
-    // Terminal run but without knowledge:edit: no affordance.
-    const terminalRepo = createRepository({
-      getRun: vi.fn(async () => run({ id: "run-terminal", status: "failed", failureCode: "transfer-failed" }))
-    });
-    renderPage(terminalRepo, {
-      knowledgeRepository,
-      knowledgeCapability: viewerCapability,
-      onNavigate: vi.fn(),
-      initialRunId: "run-terminal"
-    });
-    await waitFor(() => expect(terminalRepo.getRun).toHaveBeenCalledWith("run-terminal"));
-    await screen.findByLabelText("运行摘要");
-    expect(screen.queryByRole("button", { name: "沉淀为知识" })).not.toBeInTheDocument();
-  });
-
-  it("hides promotion when parameter management is unpublished while preserving the run result", async () => {
-    const repository = createRepository({ getRun: vi.fn(async () => run({ id: "run-verified", status: "verified" })) });
-    renderPage(repository, {
-      canPromoteToDrafts: true,
-      canOpenParameters: false,
-      onNavigate: vi.fn(),
-      initialRunId: "run-verified"
-    });
-    expect(await screen.findByRole("heading", { name: "本次参数变更 · 1 项" })).toBeVisible();
-    expect(screen.queryByRole("button", { name: "晋升为草稿" })).not.toBeInTheDocument();
-    expect(repository.promoteToDrafts).not.toHaveBeenCalled();
-  });
-
-  it("offers 晋升为草稿 on a verified ordinary run and hands off to the workbench", async () => {
-    const user = userEvent.setup({ delay: null });
-    const verifiedRun = run({
-      id: "run-verified",
-      status: "verified",
-      deviceId: "bridge:bridge-1",
-      targetRef: "device-serial-1"
-    });
-    const repository = createRepository({
-      getRun: vi.fn(async () => verifiedRun),
-      promoteToDrafts: vi.fn(async () => ({
-        runId: "run-verified",
-        status: "verified" as const,
-        drafts: [{ bindingId: "binding-1", draftId: "draft-1", outcome: "created" as const }],
-        workbenchHref: "/parameters?project=project-1"
-      }))
-    });
-    const onNavigate = vi.fn();
-
-    renderPage(repository, {
-      canPromoteToDrafts: true,
-      onNavigate,
-      initialRunId: "run-verified"
-    });
-
-    await waitFor(() => expect(repository.getRun).toHaveBeenCalledWith("run-verified"));
-    await user.click(await screen.findByRole("button", { name: "晋升为草稿" }));
-
-    await waitFor(() =>
-      expect(repository.promoteToDrafts).toHaveBeenCalledWith({
-        runId: "run-verified",
-        bindingIds: ["binding-1"]
-      })
-    );
-    expect(onNavigate).toHaveBeenCalledWith("/parameters?project=project-1");
-  });
-
-  it("asks for acknowledgement before promoting an unverifiable run", async () => {
-    const user = userEvent.setup({ delay: null });
-    const unverifiableRun = run({
-      id: "run-unverifiable",
-      status: "unverifiable"
-    });
-    const repository = createRepository({
-      getRun: vi.fn(async () => unverifiableRun),
-      promoteToDrafts: vi.fn(async () => ({
-        runId: "run-unverifiable",
-        status: "unverifiable" as const,
-        drafts: [{ bindingId: "binding-1", draftId: "draft-1", outcome: "created" as const }],
-        workbenchHref: "/parameters?project=project-1"
-      }))
-    });
-    const onNavigate = vi.fn();
-
-    renderPage(repository, {
-      canPromoteToDrafts: true,
-      onNavigate,
-      initialRunId: "run-unverifiable"
-    });
-
-    await user.click(await screen.findByRole("button", { name: "晋升为草稿" }));
-    const dialog = await screen.findByRole("dialog");
-    expect(repository.promoteToDrafts).not.toHaveBeenCalled();
-    const confirm = within(dialog).getByRole("button", { name: "晋升为草稿" });
-    expect(confirm).toBeDisabled();
-    await user.click(within(dialog).getByRole("checkbox"));
-    await user.click(confirm);
-
-    await waitFor(() =>
-      expect(repository.promoteToDrafts).toHaveBeenCalledWith({
-        runId: "run-unverifiable",
-        bindingIds: ["binding-1"],
-        unverifiableAcknowledged: true
-      })
-    );
-    expect(onNavigate).toHaveBeenCalledWith("/parameters?project=project-1");
-  });
-
-  it("hides 晋升为草稿 for contradicted, failed, restore-baseline, and users without promote permission", async () => {
-    const onNavigate = vi.fn();
-
-    const { unmount } = renderPage(
-      createRepository({
-        getRun: vi.fn(async () => run({ id: "run-contradicted", status: "contradicted" }))
-      }),
-      { canPromoteToDrafts: true, onNavigate, initialRunId: "run-contradicted" }
-    );
-    await waitFor(() => expect(screen.getByRole("region", { name: "本次参数变更" })).toBeInTheDocument());
-    expect(screen.queryByRole("button", { name: "晋升为草稿" })).not.toBeInTheDocument();
-    unmount();
-
-    const failedRepo = createRepository({
-      getRun: vi.fn(async () => run({ id: "run-failed", status: "failed", failureCode: "transfer-failed" }))
-    });
-    const failedView = renderPage(failedRepo, {
-      canPromoteToDrafts: true,
-      onNavigate,
-      initialRunId: "run-failed"
-    });
-    await waitFor(() => expect(failedRepo.getRun).toHaveBeenCalledWith("run-failed"));
-    expect(screen.queryByRole("button", { name: "晋升为草稿" })).not.toBeInTheDocument();
-    failedView.unmount();
-
-    const restoreRepo = createRepository({
-      getRun: vi.fn(async () =>
-        run({ id: "run-restore", status: "verified", purpose: "restore-baseline" })
-      )
-    });
-    const restoreView = renderPage(restoreRepo, {
-      canPromoteToDrafts: true,
-      onNavigate,
-      initialRunId: "run-restore"
-    });
-    await waitFor(() => expect(restoreRepo.getRun).toHaveBeenCalledWith("run-restore"));
-    expect(screen.queryByRole("button", { name: "晋升为草稿" })).not.toBeInTheDocument();
-    restoreView.unmount();
-
-    const verifiedRepo = createRepository({
-      getRun: vi.fn(async () => run({ id: "run-verified", status: "verified" }))
-    });
-    renderPage(verifiedRepo, { canPromoteToDrafts: false, onNavigate, initialRunId: "run-verified" });
-    await waitFor(() => expect(verifiedRepo.getRun).toHaveBeenCalledWith("run-verified"));
-    expect(screen.queryByRole("button", { name: "晋升为草稿" })).not.toBeInTheDocument();
-  });
-
-  it("surfaces a promotion failure without navigating away", async () => {
-    const user = userEvent.setup({ delay: null });
-    const repository = createRepository({
-      getRun: vi.fn(async () => run({ id: "run-verified", status: "verified" })),
-      promoteToDrafts: vi.fn(async () => {
-        throw new Error("该参数已有未提交草稿");
-      })
-    });
-    const onNavigate = vi.fn();
-
-    renderPage(repository, {
-      canPromoteToDrafts: true,
-      onNavigate,
-      initialRunId: "run-verified"
-    });
-
-    await user.click(await screen.findByRole("button", { name: "晋升为草稿" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/晋升为草稿失败:该参数已有未提交草稿/);
-    expect(onNavigate).not.toHaveBeenCalled();
-  });
-
-  it("surfaces a distillation failure without navigating away", async () => {
-    const user = userEvent.setup({ delay: null });
-    const repository = createRepository({
-      getRun: vi.fn(async () => run({ id: "run-terminal", status: "contradicted" }))
-    });
-    const knowledgeRepository = {
-      distillFromReloadRun: vi.fn(async () => {
-        throw new Error("重载运行不可读");
-      })
-    } as unknown as KnowledgeRepository;
-    const onNavigate = vi.fn();
-
-    renderPage(repository, {
-      knowledgeRepository,
-      knowledgeCapability: { userId: "u-1", canView: true, canEdit: true, canManage: false },
-      onNavigate,
-      initialRunId: "run-terminal"
-    });
-
-    await user.click(await screen.findByRole("button", { name: "沉淀为知识" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/沉淀为知识失败:重载运行不可读/);
-    expect(onNavigate).not.toHaveBeenCalled();
   });
 
   it("renders a navigable upgrade control when deploy fails with bridge-upgrade-required", async () => {

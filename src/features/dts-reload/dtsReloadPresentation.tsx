@@ -25,7 +25,6 @@ import type { DtsWorkbenchTreeNode } from "@/application/parameters/buildDtsTopo
 import { SpecRelatedKnowledgeSection, type SpecRelatedKnowledgeSource } from "@/components/parameter-topology/ParameterSpecDetail";
 import type { DeviceBridgeRecord, LocalBridgeHealthState } from "@/infrastructure/http/deviceBridgeClient";
 import type { LocalBridgeProbeResult } from "@/infrastructure/http/bridgeConnectLauncher";
-import { BookPlus, FilePlus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ParameterValueDiff } from "@/components/ParameterValueDiff";
 import { formatAuditAbsoluteTime } from "@/domain/audit/formatAuditTime";
@@ -432,10 +431,6 @@ export function RunResultSection({
   deploying,
   onDownload,
   onDeploy,
-  onDistil,
-  distilPending = false,
-  onPromote,
-  promotePending = false,
   candidates = []
 }: {
   run: DtsReloadRun;
@@ -448,12 +443,6 @@ export function RunResultSection({
   deploying: boolean;
   onDownload: () => void;
   onDeploy: () => void;
-  /** Distil-to-knowledge handoff; the page gates it to terminal runs + knowledge:edit. */
-  onDistil?: () => void;
-  distilPending?: boolean;
-  /** Promote stored debug values into parameter drafts; stops before submit/CR. */
-  onPromote?: () => void;
-  promotePending?: boolean;
   candidates?: readonly DtsReloadCandidate[];
 }) {
   const nextStep: Record<DtsReloadRun["status"], string> = {
@@ -462,7 +451,7 @@ export function RunResultSection({
     validated: deployReady ? "预检已通过。核对下方参数差异后，点击部署到设备并人工确认。" : "预检已通过。请先连接调试主机并选择调试目标，再确认部署。",
     deploying: "正在部署到设备，请等待部署与验证结果。",
     unverifiable: "部署已完成，但行为尚未验证。请查看重载证据，在设备上核对实际效果。",
-    verified: "设备读回与调试值一致。可结合实际设备表现继续调试，或将结果沉淀为知识。",
+    verified: "设备读回与调试值一致。可结合重载证据和设备实际表现继续调试。",
     contradicted: "设备读回与调试值不一致。请查看重载证据与日志，核对节点和实际设备状态。",
     failed: "部署失败。请查看诊断与执行详情，排除原因后重试。"
   };
@@ -571,7 +560,7 @@ export function RunResultSection({
           </details>
         ) : null}
 
-        {run.artifact || (canRetryDeploy && canStartRun) || onDistil || onPromote ? (
+        {run.artifact || (canRetryDeploy && canStartRun) ? (
           <section className="dts-reload-run-slice dts-reload-run-slice--actions" aria-label="产物与操作">
             <h3 className="dts-reload-run-slice__title">产物与操作</h3>
             {run.artifact ? (
@@ -589,30 +578,6 @@ export function RunResultSection({
                 </button>
                 <details className="dts-reload-result-details"><summary>产物信息与校验摘要</summary><p className="font-mono">{run.artifact.fileName}</p><p className="font-mono">SHA256 {run.artifact.sha256}</p></details>
               </div>
-            ) : null}
-            {onDistil ? (
-              <button
-                type="button"
-                className="button subtle"
-                disabled={distilPending}
-                aria-busy={distilPending || undefined}
-                onClick={onDistil}
-              >
-                <BookPlus size={16} strokeWidth={1.9} aria-hidden="true" />
-                沉淀为知识
-              </button>
-            ) : null}
-            {onPromote ? (
-              <button
-                type="button"
-                className="button subtle"
-                disabled={promotePending}
-                aria-busy={promotePending || undefined}
-                onClick={onPromote}
-              >
-                <FilePlus size={16} strokeWidth={1.9} aria-hidden="true" />
-                晋升为草稿
-              </button>
             ) : null}
             {canRetryDeploy && canStartRun ? (
               <button
@@ -664,21 +629,15 @@ export function RunHistorySection({
   candidates?: readonly DtsReloadCandidate[];
 }) {
   return (
-    <details className="operation-history-panel dts-reload-history" aria-label="运行历史">
-      <summary id="dts-reload-history-title">
-        <strong>运行历史</strong>
-        <span>
-          {historyLoading
-            ? "加载中…"
-            : historyItems.length > 0
-              ? `${historyItems.length} 条`
-              : "暂无记录"}
-        </span>
-      </summary>
+    <section className="debug-table dts-reload-history" aria-label="历史记录">
+      <div className="panel-header">
+        <strong>历史记录</strong>
+        <span>{historyLoading ? "加载中…" : `已加载 ${historyItems.length} 条`}</span>
+      </div>
       <div className="dts-reload-history__body" aria-busy={historyRunLoading || historyLoading}>
         {historyRunLoading ? <p role="status">正在加载运行详情…</p> : null}
         <p className="dts-reload-history__hint">
-          按项目列出（可选设备过滤），含已阻断与失败运行；恢复基线运行单独标注。
+          选择记录可查看运行结果和重载证据。
         </p>
         <label className="dts-reload-history__filter">
           <input
@@ -743,7 +702,7 @@ export function RunHistorySection({
           </button>
         ) : null}
       </div>
-    </details>
+    </section>
   );
 }
 

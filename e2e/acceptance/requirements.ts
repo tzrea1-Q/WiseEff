@@ -205,7 +205,7 @@ export const acceptanceRequirements: AcceptanceRequirement[] = [
     id: "KB-DISTILL-002",
     workflow: "J",
     title:
-      "Editor distils a terminal DTS reload run (behaviourally verified / unverifiable / contradicted / failed) into a pre-filled knowledge draft from the /dts-reload run history/detail surface with the run outcome stated honestly, lands in the /knowledge draft editor via the entry deep link, and publishes the reviewed draft with reload-run source linkage and audit evidence.",
+      "Editor distils a terminal DTS reload run (behaviourally verified / unverifiable / contradicted / failed) into a pre-filled knowledge draft via the API after checking that the run result has no draft actions with the run outcome stated honestly, lands in the /knowledge draft editor via the entry deep link, and publishes the reviewed draft with reload-run source linkage and audit evidence.",
     required: true
   },
   {
@@ -667,7 +667,7 @@ export const acceptanceRequirements: AcceptanceRequirement[] = [
   {
     id: "DTS-RELOAD-PROMOTE-001",
     workflow: "E",
-    title: "A verified or acknowledged-unverifiable ordinary reload run can promote selected stored debug values into parameter drafts without creating a change request.",
+    title: "The API for a verified or acknowledged-unverifiable ordinary reload run can promote selected stored debug values into parameter drafts without creating a change request.",
     required: false
   },
   {

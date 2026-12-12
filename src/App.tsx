@@ -510,11 +510,6 @@ function AppShell({
   // Mock mode is a data-source substitution (ADR-0002): the demo account may start runs.
   const canStartDtsReload =
     runtimeMode === "api" ? apiAuthPermissions.includes("debugging:dts-reload") : true;
-  const canPromoteDtsReloadDrafts =
-    runtimeMode === "api"
-      ? apiAuthPermissions.includes("parameter:edit") &&
-        (apiAuthPermissions.includes("debugging:dts-reload") || apiAuthPermissions.includes("admin:access"))
-      : true;
   const parameterAccessKey = JSON.stringify([apiAuthStatus, organizationId, apiAuthRoles, apiAuthPermissions, apiProjectMemberships,
     state.users.find((user) => user.id === state.currentUserId)?.isActive]);
   const parameterScope = useMemo(() => ({ scopeGeneration, parameterAccessKey, parameterRepositoryClient,
@@ -1361,7 +1356,6 @@ function AppShell({
                 runtime={appRuntime}
                 knowledgeCapability={knowledgeCapability}
                 canStartDtsReload={canStartDtsReload}
-                canPromoteDtsReloadDrafts={canPromoteDtsReloadDrafts}
                 runtimeMode={runtimeMode}
                 search={search}
                 onSearchChange={setSearch}
@@ -1417,7 +1411,6 @@ function AppShell({
                   runtime={appRuntime}
                   knowledgeCapability={knowledgeCapability}
                   canStartDtsReload={canStartDtsReload}
-                  canPromoteDtsReloadDrafts={canPromoteDtsReloadDrafts}
                   runtimeMode={runtimeMode}
                   search={search}
                   onSearchChange={setSearch}

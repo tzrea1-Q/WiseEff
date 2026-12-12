@@ -76,7 +76,7 @@
 - `DTS-RELOAD-DEPLOY-001` / `KERNEL-001` / `VERIFY-001` / `RESIDUE-001`：假桥自动化验收（见英文操作矩阵）；浏览器证据 `work/ui-checks/285-*`–`288-*`。
 - `DTS-RELOAD-DEPLOY-HW-001`：真实 HDC 条件覆盖（非阻塞）。
 - `DTS-RELOAD-HANDOFF-001`：工作台 → `/dts-reload` 深链交接（automated；`required: false`）。
-- `DTS-RELOAD-PROMOTE-001`：成功普通运行晋升为参数草稿（automated；`required: false`；不建 CR）。
+- `DTS-RELOAD-PROMOTE-001`：通过 API 将成功的普通运行晋升为参数草稿（automated；`required: false`；不建 CR）。
 
 ## 当前操作重点
 
@@ -92,7 +92,7 @@
 - `DTS-RELOAD-RESIDUE-001`：残留记账与恢复基线；`coverage: automated`。验收 spec 只覆盖残留已记录可读，补偿运行与清除规则由 `residue.test.ts` / `restoreBaseline.test.ts` 断言。
 - `DTS-RELOAD-DEPLOY-HW-001`：真实 HDC 目标条件部署；`coverage: conditional`。
 - `DTS-RELOAD-HANDOFF-001`：深链 `/dts-reload?project=` 与 `?bindingIds=` 过滤候选且不填入本轮托盘；`coverage: automated`。
-- `DTS-RELOAD-PROMOTE-001`：从成功普通重载运行把已存调试值写成参数草稿后停止（不建 CR、不自动提交）；`coverage: automated`。
+- `DTS-RELOAD-PROMOTE-001`：通过 API 从成功普通重载运行把已存调试值写成参数草稿后停止（不建 CR、不自动提交）；`coverage: automated`。
 - `PARAM-ADMIN-003`：PC 1440×900 下，Admin 在 `/parameter-admin/projects` 的 DataTable 经 URL `q`/`status`/`sort` 搜索、筛选、排序与分页；刷新、`popstate`、后退与前进都恢复状态；键盘进入行且编辑/删除隔离不冒泡，页面不横向溢出。`coverage: automated`，见 `e2e/acceptance/parameter-admin-projects.acceptance.spec.ts`。
 - `PARAM-INIT-WIZARD-001`：创建者完成项目参数初始化（选源 + 勾选）并进入待审阅；单测/服务端已覆盖；playwright-cli 证据见 `work/ui-checks/param-init/`；完整浏览器 e2e 待语义 binding 选择器落地后补。
 - `PARAM-INIT-EMPTY-001`：显式空库初始化可批准为 `initialized` 且零 binding（mock Port + 服务端）；专用 e2e 待补。
@@ -141,7 +141,7 @@
 - `KB-ASK-001`：Hardware User 在 `/knowledge`（仅 API 模式）打开问知识库入口进入小泽，并以确定性 SSE 运行证明 `knowledge.search` 落地与引用深链，断言覆盖 UI、API（`e2e/acceptance/knowledge.acceptance.spec.ts`）。
 - `KB-INDEX-001`：Admin 在 `/knowledge-admin` 查看逐条目索引健康与检索模式横幅，执行单条重试与全量重建，断言覆盖 UI、API、DB（`e2e/acceptance/knowledge.acceptance.spec.ts`）。
 - `KB-DISTILL-001`：Hardware User 在 `/logs` 把已完成的日志分析结论沉淀为预填知识草稿，经深链交接到 `/knowledge` 草稿编辑器并发布，断言覆盖 UI、API、DB、审计（`e2e/acceptance/knowledge.acceptance.spec.ts`）。
-- `KB-DISTILL-002`：Hardware Committer 在 `/dts-reload` 把终态重载运行（已验证 / 不可验证 / 矛盾 / 失败）沉淀为带诚实结局措辞的预填知识草稿，经深链交接到 `/knowledge` 草稿编辑器并发布（条目保存 `source_reload_run_id`），断言覆盖 UI、API、DB、审计（`e2e/acceptance/knowledge.acceptance.spec.ts`）。
+- `KB-DISTILL-002`：Hardware Committer 确认 `/dts-reload` 运行结果没有草稿操作后，通过 API 把终态重载运行（已验证 / 不可验证 / 矛盾 / 失败）沉淀为带诚实结局措辞的预填知识草稿，经深链交接到 `/knowledge` 草稿编辑器并发布（条目保存 `source_reload_run_id`），断言覆盖 UI、API、DB、审计（`e2e/acceptance/knowledge.acceptance.spec.ts`）。
 - `KB-ADMIN-001`：Admin 经确定性小泽审批流创建 Agent 知识草稿后，在 `/knowledge-admin` 的 Agent 草稿发布队列审阅（创建人、会话来源、来源分析链接）、发布其一并归档拒绝其一，断言覆盖 UI、API、DB、审计（`e2e/acceptance/knowledge.acceptance.spec.ts`）。
 - `KB-REC-001`：Hardware User 在 `/logs` 查看已完成分析的「相关知识」区块（仅已发布条目、引用深链进入 `/knowledge`、草稿与归档永不出现），断言覆盖 UI、API、DB（`e2e/acceptance/knowledge.acceptance.spec.ts`）。
 - `KB-XREF-001`：Hardware User 在 `/knowledge` 分页搜索并管理精确 Definition 引用，增删幂等且有审计；Software User 在 1440x900 通过 Knowledge 引用只读浏览 Definition，保留截图证据；Admin 在现有参数页面按精确身份反查并返回知识条目，草稿与已归档条目永不出现；同一 Definition 合法转为 deprecated 后引用与「已废弃」徽章存续。旧 Spec 历史保持独立、可读及可授权移除，新引用返回拒绝。断言覆盖 UI、API、DB、审计；使用Software User 在 1440x900 通过 Knowledge 引用打开只读 Definition 页面，管理员导航仍有效，并保留截图证据。非超级用户 API LOGIN，生命周期 producer 为专用 pre-regime 安装，未证明线上激活或已部署 deprecated 作者入口（`e2e/acceptance/knowledge-canonical-definition.acceptance.spec.ts`）。
