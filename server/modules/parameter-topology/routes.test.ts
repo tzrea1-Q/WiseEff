@@ -304,8 +304,10 @@ describe("parameter semantic v2 routes", () => {
       ]
     });
 
-    const response = await requestJson(makeServer({ db: makeDb() }), "/api/v2/identity-mapping-tasks?projectId=project-1");
+    const response = await requestJson(makeServer({ db: makeDb() }), "/api/v2/identity-mapping-tasks?projectId=project-1&configRevisionId=rev-1");
     expect(response.status).toBe(200);
+    expect(topologyService.listIdentityMappingTasks).toHaveBeenCalledWith(expect.anything(), expect.anything(),
+      { projectId: "project-1", configRevisionId: "rev-1" });
   });
 
   it("POST /api/v2/identity-mapping-tasks/:taskId/resolve is retired for viewers", async () => {

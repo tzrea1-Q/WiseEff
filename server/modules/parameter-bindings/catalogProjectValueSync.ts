@@ -1164,10 +1164,14 @@ async function readRevisionCatalogParameters(
   // DTS IDs are already proven at their winning declarations. JSON uses its separate
   // current, same-set value policy, including the unmaterialized draft fallback.
   const candidates = await pool.query<CatalogBindingRow & { release_ids: string[] }>(`
-    with selected_pins as (
-      select id from parameter_catalog.project_value_source_pins where id=any($4::text[])
+    with selected_pins as materialized (
+      select format,binding_id,definition_id,organization_id,project_id,source_occurrence_id,project_value_id,config_revision_id
+        from parameter_catalog.project_value_source_pins
+       where organization_id=$1 and project_id=$2 and id=any($4::text[])
       union all
-      select pin.id from parameter_catalog.project_value_source_pins pin
+      select pin.format,pin.binding_id,pin.definition_id,pin.organization_id,pin.project_id,
+             pin.source_occurrence_id,pin.project_value_id,pin.config_revision_id
+        from parameter_catalog.project_value_source_pins pin
         join parameter_catalog.current_project_parameter_bindings b on b.id=pin.binding_id and b.current_value_id=pin.project_value_id
         join public.dts_config_revisions pinned on pinned.id=pin.config_revision_id and pinned.config_set_id=$5
         where pin.organization_id=$1 and pin.project_id=$2 and pin.format='json'
@@ -1180,8 +1184,7 @@ async function readRevisionCatalogParameters(
            case when ($10::boolean or pin.format='json') and value.id=b.current_value_id
                      and value.definition_revision_id=b.effective_revision_id then array[b.catalog_release_id] else
              ${assignedValueReleaseIds} end as release_ids
-      from selected_pins selected
-      join parameter_catalog.project_value_source_pins pin on pin.id=selected.id and pin.organization_id=$1 and pin.project_id=$2
+      from selected_pins pin
       join parameter_catalog.project_parameter_bindings b on b.id=pin.binding_id and b.definition_id=pin.definition_id
         and b.organization_id=pin.organization_id and b.project_id=pin.project_id and b.source_occurrence_id=pin.source_occurrence_id
       join parameter_catalog.project_parameter_values value on value.id=pin.project_value_id and value.binding_id=b.id

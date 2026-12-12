@@ -920,7 +920,7 @@ describe("DtsParameterWorkbench", () => {
     expect(within(dialog).queryByText("技术身份")).not.toBeInTheDocument();
   });
 
-  it("loads and renders cross-project compare peers when the detail dialog opens", async () => {
+  it("loads peers only on the first visit to the comparison tab", async () => {
     const loadBindingCompare = vi.fn().mockResolvedValue([
       {
         projectId: "project-aurora",
@@ -936,10 +936,14 @@ describe("DtsParameterWorkbench", () => {
       name: "参数详情 gpio_int（未分类 · sc8562 · sc8562@6E · sc8562）"
     }));
 
-    await waitFor(() => expect(loadBindingCompare).toHaveBeenCalledWith("binding-gpio-int"));
+    expect(loadBindingCompare).not.toHaveBeenCalled();
     const dialog = screen.getByRole("dialog", { name: "gpio_int · 参数详情" });
     fireEvent.mouseDown(within(dialog).getByRole("tab", { name: "跨项目对比" }));
     expect(await within(dialog).findByRole("combobox", { name: "对比目标配置实例" })).toBeInTheDocument();
+    expect(loadBindingCompare).toHaveBeenCalledWith("binding-gpio-int");
+    fireEvent.mouseDown(within(dialog).getByRole("tab", { name: "配置" }));
+    fireEvent.mouseDown(within(dialog).getByRole("tab", { name: "跨项目对比" }));
+    expect(loadBindingCompare).toHaveBeenCalledOnce();
     expect(within(dialog).getByText("项目概览")).toBeInTheDocument();
   });
 
@@ -1045,6 +1049,7 @@ describe("DtsParameterWorkbench", () => {
     }));
 
     const detail = await screen.findByRole("dialog", { name: "gpio_int · 参数详情" });
+    expect(loadBindingHistory).not.toHaveBeenCalled();
     await user.click(within(detail).getByRole("tab", { name: "变更历史" }));
     await waitFor(() => expect(within(detail).getByRole("alert", { name: "历史加载失败" })).toBeInTheDocument());
     await user.click(within(detail).getByRole("button", { name: "重试历史" }));
@@ -1075,10 +1080,9 @@ describe("DtsParameterWorkbench", () => {
     await user.click(screen.getByRole("button", {
       name: "参数详情 gpio_int（未分类 · sc8562 · sc8562@6E · sc8562）"
     }));
-    await waitFor(() => expect(loadBindingCompare).toHaveBeenCalled());
-
     await user.click(screen.getByRole("tab", { name: "跨项目对比" }));
-    await user.click(screen.getByRole("button", { name: "使用该项目配置加入草稿" }));
+    await waitFor(() => expect(loadBindingCompare).toHaveBeenCalled());
+    await user.click(await screen.findByRole("button", { name: "使用该项目配置加入草稿" }));
 
     const draftDialog = screen.getByRole("dialog", { name: "gpio_int · 参数详情" });
     expect(within(draftDialog).getByRole("textbox", { name: "目标值" })).toHaveValue("<99>");

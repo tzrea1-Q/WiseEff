@@ -327,7 +327,7 @@ describe("createHttpParameterTopologyRepository", () => {
       createApiClient({ baseUrl: "http://api.test", fetchImpl: fetchMock })
     );
 
-    const tasks = await repository.listMappingTasks("project-1");
+    const tasks = await repository.listMappingTasks("project-1", "rev-1");
     expect(tasks).toHaveLength(1);
     expect(tasks[0]?.id).toBe("map-1");
     expect(tasks[0]?.taskKind).toBe("identity-ambiguity");
@@ -336,7 +336,7 @@ describe("createHttpParameterTopologyRepository", () => {
       needsCanonicalDecision: true,
       successor: "/api/v2/organizations/org-1/parameter-review-items"
     });
-    expect(fetchMock.mock.calls[0]?.[0]).toContain("/api/v2/identity-mapping-tasks?projectId=project-1");
+    expect(fetchMock.mock.calls[0]?.[0]).toContain("/api/v2/identity-mapping-tasks?projectId=project-1&configRevisionId=rev-1");
   });
 
   it.each([

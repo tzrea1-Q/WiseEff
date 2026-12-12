@@ -1,6 +1,7 @@
 import type { Queryable } from "../../../shared/database/client";
 import { currentManagedSourceBindingPredicate } from "./currentManagedBindings";
-import { assertCurrentInstancesValid, currentInstancesCte } from "./currentInstances";
+import { currentInstancesCte } from "./currentInstances";
+import { ApiError } from "../../../shared/http/errors";
 import type { ProjectValuePayload } from "../values";
 
 export type CanonicalValueRow = {
@@ -114,19 +115,29 @@ export async function readCanonicalCompareRows(
   const sourceRow = source.rows[0];
   if (!sourceRow) return null;
 
-  await assertCurrentInstancesValid(db, input.organizationId, [sourceRow.definition_id]);
-  const presentSource = await db.query(`${currentInstancesCte} select 1 from candidates
-    where binding_id = $3 and value_state = 'present' and source_ref <> 'canonical-binding-identity'`,
-  [input.organizationId, [sourceRow.definition_id], input.bindingId]);
-  if (!presentSource.rows.length) return null;
-  const result = await db.query<CanonicalCompareQueryRow>(
-    `${currentInstancesCte}
-    select * from candidates
-     where binding_id <> $3
-       and ($4::text[] is null or project_id = any($4::text[]))
-       and value_state = 'present' and source_ref <> 'canonical-binding-identity'
-     order by project_name, project_id, binding_id`,
-    [input.organizationId, [sourceRow.definition_id], input.bindingId, input.visibleProjectIds ?? null],
+  // Validate the full definition scope, even when only some peers are visible.
+  // The left join preserves the distinction between a missing source and no
+  // peers. All checks share a single materialized candidate set and snapshot.
+  const result = await db.query<CanonicalCompareQueryRow & {
+    failure: string | null; source_present: boolean;
+  }>(
+    `${currentInstancesCte}, checks as (
+       select (select case when id is null then 'missing-current-value' else 'invalid-source-pin' end
+                 from candidates where not coalesce(valid, false) limit 1) as failure,
+              exists(select 1 from candidates where binding_id=$3 and project_id=$5
+                and value_state='present' and source_ref <> 'canonical-binding-identity') as source_present
+     )
+     select checks.*, peer.* from checks
+       left join candidates peer on checks.failure is null and checks.source_present
+         and peer.binding_id <> $3
+         and ($4::text[] is null or peer.project_id = any($4::text[]))
+         and peer.value_state = 'present' and peer.source_ref <> 'canonical-binding-identity'
+     order by peer.project_name, peer.project_id, peer.binding_id`,
+    [input.organizationId, [sourceRow.definition_id], input.bindingId, input.visibleProjectIds ?? null, input.projectId],
   );
-  return result.rows;
+  const first = result.rows[0]!;
+  if (first.failure) throw new ApiError("CONFLICT", "Current configuration evidence is unavailable.", { reason: first.failure });
+  if (!first.source_present) return null;
+  if (!first.binding_id) return [];
+  return result.rows.map(({ failure: _failure, source_present: _present, ...peer }) => peer);
 }

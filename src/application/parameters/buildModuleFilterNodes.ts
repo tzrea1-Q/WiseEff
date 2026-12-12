@@ -45,12 +45,12 @@ export function buildParameterModuleFilterNodes(
 ): TreeFilterNode[] {
   const registryById = new Map(modules.map((module) => [module.id, module]));
   const rowInfoById = new Map<string, ModuleFilterNodeInfo>();
-  const idsInScope = new Set<string>();
+  const directCounts = new Map<string, number>();
 
   for (const row of rows) {
     const id = normalizedId(row.moduleId);
     if (!id) continue;
-    idsInScope.add(id);
+    directCounts.set(id, (directCounts.get(id) ?? 0) + 1);
     if (!rowInfoById.has(id)) {
       rowInfoById.set(id, {
         moduleId: id,
@@ -60,14 +60,16 @@ export function buildParameterModuleFilterNodes(
     }
   }
 
-  const optionIds = new Set(idsInScope);
-  for (const id of idsInScope) {
-    const visited = new Set<string>();
+  const optionIds = new Set(directCounts.keys());
+  const counts = new Map(directCounts);
+  for (const [id, count] of directCounts) {
+    const visited = new Set([id]);
     let current = registryById.get(id);
-    while (current?.parentId && !visited.has(current.id)) {
-      visited.add(current.id);
+    while (current?.parentId && !visited.has(current.parentId)) {
       const parent = registryById.get(current.parentId);
       if (!parent) break;
+      visited.add(parent.id);
+      counts.set(parent.id, (counts.get(parent.id) ?? 0) + count);
       optionIds.add(parent.id);
       current = parent;
     }
@@ -98,28 +100,12 @@ export function buildParameterModuleFilterNodes(
           ? registryModule.parentId
           : null,
       path,
+      count: counts.get(id) ?? 0,
       sortOrder: registryModule?.sortOrder ?? Number.MAX_SAFE_INTEGER
     };
   });
 
-  const rawById = new Map(rawNodes.map((node) => [node.id, node]));
-  const isInSubtree = (candidateId: string, ancestorId: string): boolean => {
-    let current = rawById.get(candidateId);
-    const visited = new Set<string>();
-    while (current && !visited.has(current.id)) {
-      if (current.id === ancestorId) return true;
-      visited.add(current.id);
-      current = current.parentId ? rawById.get(current.parentId) : undefined;
-    }
-    return false;
-  };
-
-  const tree = buildTreeFilterTree(
-    rawNodes.map((node) => ({
-      ...node,
-      count: rows.filter((row) => isInSubtree(normalizedId(row.moduleId), node.id)).length
-    }))
-  );
+  const tree = buildTreeFilterTree(rawNodes);
   return flattenTreeFilterTree(tree).map(({ children: _children, ...node }) => node);
 }
 

@@ -397,6 +397,7 @@ describe("ApiProjectTopologyWorkspace", () => {
     expect(within(dialog).getAllByText(/321/).length).toBeGreaterThan(0);
     expect(within(dialog).getByRole("textbox", { name: "目标值" })).toBeDisabled();
     expect(repository.listBindings).toHaveBeenCalledWith("aurora", "rev-real-1");
+    expect(repository.listMappingTasks).toHaveBeenCalledWith("aurora", "rev-real-1");
     expect(repository.createBindingDraft).not.toHaveBeenCalled();
   });
 
@@ -684,6 +685,8 @@ describe("ApiProjectTopologyWorkspace", () => {
     render(<StrictMode><ApiProjectTopologyWorkspace projectId="aurora" topologyRepository={repository}
       listConfigSets={async () => [{ id: "set", name: "default" }]} /></StrictMode>);
     fireEvent.click(await screen.findByRole("button", { name: /参数详情 gpio_int（未分类 · sc8562/ }));
+    expect(repository.getTopology).toHaveBeenCalledTimes(1);
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "配置来源" }));
     expect(repository.getTopology).toHaveBeenCalledWith("aurora", "set", "rev-real-1", "effective", { scope: "managed", logicalNodeId: "logical-sc8562" });
     fireEvent.click(screen.getByRole("button", { name: "关闭参数详情" }));
     fireEvent.click(screen.getByRole("button", { name: /参数详情 gpio_int（未分类 · mt5788/ }));
@@ -712,6 +715,7 @@ describe("ApiProjectTopologyWorkspace", () => {
     const props = { projectId: "aurora", topologyRepository: repository, listConfigSets };
     const rendered = render(<ApiProjectTopologyWorkspace {...props} requestedConfigSetId="old" requestedBindingId="binding-sc8562-gpio-int" />);
     await screen.findByRole("button", { name: "关闭参数详情" });
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "配置来源" }));
     expect(repository.getTopology).toHaveBeenCalledWith("aurora", "old", "rev-real-1", "effective", { scope: "managed", logicalNodeId: "logical-sc8562" });
     rendered.rerender(<ApiProjectTopologyWorkspace {...props} requestedConfigSetId="new" />);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

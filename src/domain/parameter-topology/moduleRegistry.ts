@@ -120,10 +120,12 @@ function candidateValue(kind: ModuleMatchKind, input: ModuleAssignmentInput): st
 export function describeModuleAssignment(
   moduleId: string,
   input: ModuleAssignmentInput,
-  registry: ParameterModuleRegistry
+  registry: ParameterModuleRegistry,
+  index?: ReturnType<typeof indexModuleRegistry>
 ): ModuleAssignment {
-  const module = registry.modules.find((candidate) => candidate.id === moduleId);
-  const mapped = registry.mappings.some((mapping) => {
+  const module = index ? index.byId.get(moduleId) : registry.modules.find((candidate) => candidate.id === moduleId);
+  const mappings = index ? index.mappings.get(moduleId) ?? [] : registry.mappings;
+  const mapped = mappings.some((mapping) => {
     if (mapping.moduleId !== moduleId) return false;
     const value = candidateValue(mapping.matchKind, input);
     return value !== null && value === normalize(mapping.matchValue);
@@ -149,6 +151,18 @@ export function describeModuleAssignment(
   };
 }
 
+/** Local to one row build so replacement or edits to the registry never reuse stale entries. */
+export function indexModuleRegistry(registry: ParameterModuleRegistry) {
+  const byId = new Map(registry.modules.map(module => [module.id, module]));
+  const mappings = new Map<string, ParameterModuleMapping[]>();
+  for (const rule of registry.mappings) {
+    const group = mappings.get(rule.moduleId);
+    if (group) group.push(rule);
+    else mappings.set(rule.moduleId, [rule]);
+  }
+  return { byId, mappings };
+}
+
 /**
  * Root→leaf display names for the assigned module, walking registry `parentId`.
  * When the module is missing (driver fallback / registry still loading), returns `[moduleName]`.
@@ -156,9 +170,9 @@ export function describeModuleAssignment(
 export function resolveModulePathNames(
   moduleId: string,
   moduleName: string,
-  registry: ParameterModuleRegistry
+  registry: ParameterModuleRegistry,
+  byId = new Map(registry.modules.map((module) => [module.id, module]))
 ): string[] {
-  const byId = new Map(registry.modules.map((module) => [module.id, module]));
   const leaf = byId.get(moduleId);
   if (!leaf) return [moduleName];
 

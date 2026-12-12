@@ -22,6 +22,20 @@ function moduleNode(id: string, name: string, parentId: string | null, sortOrder
 }
 
 describe("buildParameterModuleFilterNodes", () => {
+  it("counts direct and descendant rows without rescanning the result for each module", () => {
+    let reads = 0;
+    const rows = Array.from({ length: 1000 }, (_, index) => ({
+      get moduleId() { reads++; return index % 2 ? " parent " : "leaf"; },
+      moduleName: "Module"
+    }));
+    const nodes = buildParameterModuleFilterNodes(rows, [
+      moduleNode("parent", "Parent", null, 0),
+      moduleNode("leaf", "Leaf", "parent", 1)
+    ]);
+    expect(nodes.map(node => node.count)).toEqual([1000, 500]);
+    expect(reads).toBe(rows.length);
+  });
+
   it("includes connected registry ancestors and counts only rows in scope", () => {
     const nodes = buildParameterModuleFilterNodes(
       [

@@ -303,7 +303,7 @@ async function loadWorkspace(
   const revisionId = effectiveTree.revisionId;
   const [bindings, mappingTasks] = await Promise.all([
     topology.listBindings(projectId, revisionId),
-    topology.listMappingTasks(projectId)
+    topology.listMappingTasks(projectId, revisionId)
   ]);
 
   const revisionMappings = mappingTasks.filter((task) => task.configRevisionId === revisionId);
