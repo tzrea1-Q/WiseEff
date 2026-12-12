@@ -6,6 +6,7 @@ import pg from "pg";
 
 import { runInspectCatalogPublicationBaseline } from "./inspect-catalog-publication-baseline";
 import { prewarmCatalogCheckpoint } from "../server/modules/catalog-publication/runtime/prewarmCheckpoint";
+import { readProjectDefinitionRevisionStatus } from "../server/modules/catalog-publication/runtime/projectDefinitionRevisionStatus";
 import { withCatalogStageLogging } from "../server/observability/catalogPublicationStages";
 import {
   adoptPreexistingCatalog,
@@ -51,6 +52,7 @@ const CATALOG_CAPABILITIES = [
 export type CatalogPublicationOpsCommand =
   | { readonly name: "inspect" }
   | { readonly name: "prewarm-checkpoint" }
+  | { readonly name: "project-revision-status"; readonly projectId: string }
   | {
       readonly name: "adopt";
       readonly mode: "check" | "execute";
@@ -100,6 +102,7 @@ export type CatalogPublicationOpsCommand =
 const usage = `Usage:
   npx tsx scripts/catalog-publication-ops.ts inspect
   npx tsx scripts/catalog-publication-ops.ts prewarm-checkpoint
+  npx tsx scripts/catalog-publication-ops.ts project-revision-status --project-id <id>
   npx tsx scripts/catalog-publication-ops.ts adopt --check|--execute --expected-id <id> --expected-digest sha256:... --bundle <file> --actor <userId> --verification-digest sha256:... --data-mode fresh|populated|restored [--evidence-kind synthetic-fixture]
   npx tsx scripts/catalog-publication-ops.ts capabilities grant|revoke|status --user-id <id> --organization-id <id> --capability catalog:author|catalog:publish|catalog:review-high-risk
   npx tsx scripts/catalog-publication-ops.ts policy status
@@ -111,6 +114,7 @@ const usage = `Usage:
   npx tsx scripts/catalog-publication-ops.ts inspect-login api|worker|manager
 
 inspect reads CATALOG_BASELINE_READONLY_DATABASE_URL only.
+project-revision-status reads one project's revision differences through DATABASE_URL.
 policy status reads DATABASE_URL (API LOGIN SELECT on catalog_state). Do not use the NOINHERIT manager LOGIN for status.
 adopt/freeze use the manager LOGIN. capabilities grant/revoke/status write public.roles via bootstrap.
 policy revise uses bootstrap. Manager commands refuse DATABASE_URL reuse.
@@ -157,6 +161,12 @@ export const parseCatalogPublicationOpsArgv = (
   }
   if (command === "prewarm-checkpoint" && argv.length === 1) {
     return { ok: true, command: { name: "prewarm-checkpoint" } };
+  }
+  if (command === "project-revision-status") {
+    const projectId = argv[2]?.trim();
+    return argv.length === 3 && sub === "--project-id" && projectId && !projectId.startsWith("--")
+      ? { ok: true, command: { name: "project-revision-status", projectId } }
+      : { ok: false, message: usage };
   }
   if (command === "adopt") {
     const mode = has(argv, "--execute") ? "execute" : has(argv, "--check") ? "check" : undefined;
@@ -358,6 +368,17 @@ export const runCatalogPublicationOps = async (
       return { exitCode: result.status === "current-pins-changed" ? 1 : 0, payload: result };
     } finally {
       await pool.end();
+    }
+  }
+  if (command.name === "project-revision-status") {
+    const url = process.env.DATABASE_URL?.trim();
+    if (!url) return { exitCode: 2, payload: { message: "DATABASE_URL is required for project-revision-status" } };
+    const db = createPostgresDatabase(url);
+    try {
+      const report = await readProjectDefinitionRevisionStatus(db, command.projectId);
+      return report ? { exitCode: 0, payload: report } : { exitCode: 1, payload: { message: "Project not found" } };
+    } finally {
+      await db.close();
     }
   }
   if (command.name === "adopt") {

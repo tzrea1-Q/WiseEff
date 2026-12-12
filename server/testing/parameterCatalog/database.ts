@@ -305,7 +305,13 @@ export const S2_SCH_0393_FINGERPRINT = "fe6173001718f463f606620afcfc07d8239dc8aa
 export const S2_SCH_0394_FINGERPRINT = "5d568517fa81aba442e048d394ebc4b670e25de6abf4da2e37b5162b93de86fc";
 /** 0395 recognizes reviewed parameter transfers into a private DTS overlay. */
 export const S2_SCH_0395_FINGERPRINT = "cd0a3266aac64b386f513c29dd0c533cabf7e995fb4b514ddb2cdf8200744703";
-export const S2_SCH_LIVE_FINGERPRINT = S2_SCH_0395_FINGERPRINT;
+/** 0396 adds project-scoped adoption of DTS flag-only definition revisions. */
+export const S2_SCH_0396_FINGERPRINT = "fbea9240fd6fe40792b0fca632104c184cdf233998437142b0be2ab6a77407ca";
+/** 0397 distinguishes derived adoption values from historical DTS sources. */
+export const S2_SCH_0397_FINGERPRINT = "2fcbdb969c25c10c33faf5957e4e150d31fca16bb11f2a0814ddd0a524b29bfa";
+/** 0398 adds reviewed adoption and one source-history predicate shared with the background worker. */
+export const S2_SCH_0398_FINGERPRINT = "76ce3bd7447ad866219f44dc0badb9bb0e0ccfce337260f188f36f5a54737255";
+export const S2_SCH_LIVE_FINGERPRINT = S2_SCH_0398_FINGERPRINT;
 
 const CATALOG_DATABASE_PREFIX = "wiseeff_pcat_";
 const FAKE_ENGINE_PATTERN = /pglite|postgres-js|pg-mem|sqlite|:memory:|memory:\/\//i;

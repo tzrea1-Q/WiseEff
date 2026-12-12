@@ -6,6 +6,7 @@ import { createCatalogInstaller } from "../../catalog-kernel/install/installer";
 import { createPostgresDatabase, getRootPostgresPool } from "../../../shared/database/client";
 import { ApiError } from "../../../shared/http/errors";
 import { resolvePublicationManagerDatabaseUrl } from "../runtime/managerDatabaseUrl";
+import { startProjectRevisionAdoptionLoop } from "./projectRevisionAdoption";
 import {
   assertPublicationManagerEntry,
   resolvePublicationManagerOptions,
@@ -91,6 +92,7 @@ if (!resolvedUrl.ok) {
     ...resolved,
     log,
   });
+  const stopAdoption = startProjectRevisionAdoptionLoop(db, log);
 
   const server = createServer(async (request, response) => {
     if (request.method === "GET" && request.url === "/health/live") {
@@ -116,6 +118,7 @@ if (!resolvedUrl.ok) {
   server.listen(healthPort, "127.0.0.1");
 
   const shutdown = () => {
+    stopAdoption();
     stop();
     server.close();
     void db.close();

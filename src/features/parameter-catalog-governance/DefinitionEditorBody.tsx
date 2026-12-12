@@ -1002,9 +1002,11 @@ export function DefinitionEditorBody({
                     {needsReview ? "请先核对最新修订，再保存当前输入。" : identityChanged
                       ? "保存会发布替代身份，并把选定项目的当前引用迁移过去；旧身份与历史保持不变。"
                       : reloadSupportChanged
-                        ? `支持 DTS 热重载：${currentContent.supportsDtsHotReload ? "是 → 否" : "否 → 是"}。项目采用新修订后生效。${removedOptionalContent.length ? `本次将移除：${removedOptionalContent.join("、")}。` : ""}`
+                        ? `支持 DTS 热重载：${currentContent.supportsDtsHotReload ? "是 → 否" : "否 → 是"}。发布后，若与项目当前修订仅有开关差异，后台会自动采用。其他差异可在项目清单中预览并采用。${removedOptionalContent.length ? `本次将移除：${removedOptionalContent.join("、")}。` : ""}`
                       : contentChanged
-                        ? `内容修订只发布新修订，不迁移项目引用。${removedOptionalContent.length ? `本次将移除：${removedOptionalContent.join("、")}。` : ""}`
+                        ? `${targetSubjectKind === "driver" || targetSubjectKind === "node-type"
+                          ? "发布后，管理员可在项目清单中预览受影响的 DTS 参数，并批量采用新修订。"
+                          : "发布后，项目继续使用当前定义修订。"}${removedOptionalContent.length ? `本次将移除：${removedOptionalContent.join("、")}。` : ""}`
                         : "未做任何修改。"}
                   </p>
                 </div>

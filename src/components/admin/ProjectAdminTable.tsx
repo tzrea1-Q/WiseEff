@@ -19,6 +19,7 @@ type ProjectAdminTableProps = {
   onDeleteProject: (projectId: string) => void | Promise<void>;
   onManageFiles: (projectId: string) => void;
   onConfigureReviewRoles?: (projectId: string) => void;
+  onAdoptDefinitions?: (projectId: string) => void;
   onArchiveProject?: (projectId: string, archive: boolean) => void;
   onPreviewDeletion?: (projectId: string) => void;
   primaryActionLabel?: string;
@@ -75,6 +76,7 @@ export function ProjectAdminTable({
   onDeleteProject,
   onManageFiles,
   onConfigureReviewRoles,
+  onAdoptDefinitions,
   onArchiveProject,
   onPreviewDeletion,
   primaryActionLabel = "管理文件",
@@ -233,6 +235,8 @@ export function ProjectAdminTable({
         label: `${row.name}操作`,
         primaryAction: { id: "configure", label: primaryActionLabel, ariaLabel: `${primaryActionLabel} ${row.name}`, onSelect: () => onManageFiles(row.id) },
         items: [
+          ...(onAdoptDefinitions && row.status !== "archived" ? [{ id: "adopt-definitions", label: "采用定义修订",
+            ariaLabel: `采用定义修订 ${row.name}`, onSelect: () => onAdoptDefinitions(row.id) }] : []),
           ...(onConfigureReviewRoles ? [{ id: "review-roles", label: "审核角色", ariaLabel: `审核角色 ${row.name}`, onSelect: () => onConfigureReviewRoles(row.id) }] : []),
           { id: "edit", label: "编辑", ariaLabel: `编辑 ${row.name}`, onSelect: () => onEditProject(row.id) },
           ...(onPreviewDeletion ? [{ id: "deletion-preview", label: "彻底删除…", ariaLabel: `彻底删除… ${row.name}`,

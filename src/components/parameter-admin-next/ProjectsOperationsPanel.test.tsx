@@ -21,12 +21,13 @@ afterEach(() => vi.restoreAllMocks());
 const item = { id: "aurora", name: "Aurora 旗舰项目", code: "AUR", status: "initialized", initializationStatus: "initialized",
   moduleCount: 0, parameterCount: 0, openConflictCount: 0, releasedBaselineCount: 0, updatedAt: "2026-10-15T00:00:00Z" };
 
-function setup(path: string, listProjects = vi.fn().mockResolvedValue([item]), updateProject = vi.fn().mockResolvedValue(item), client: Partial<adminClient.ParameterAdminClient> = {}) {
+function setup(path: string, listProjects = vi.fn().mockResolvedValue([item]), updateProject = vi.fn().mockResolvedValue(item), client: Partial<adminClient.ParameterAdminClient> = {},
+  sessionRoles?: Array<{ roleId: string; projectId: string | null }>) {
   vi.spyOn(adminClient, "createParameterAdminClient").mockReturnValue({ listProjects, updateProject, ...client } as unknown as adminClient.ParameterAdminClient);
   const onNavigate = vi.fn();
   const url = new URL(path, "http://localhost");
   render(<ParameterAdminNextPage area="projects" pathname={url.pathname} search={url.search}
-    onNavigate={onNavigate} runtimeMode="api" state={initialState} dispatch={vi.fn()}
+    onNavigate={onNavigate} runtimeMode="api" state={initialState} dispatch={vi.fn()} sessionRoles={sessionRoles}
     parameterTopologyRepository={createTestParameterTopologyRepository()}
     parameterModuleRegistryRepository={createMockParameterModuleRegistryRepository()} />);
   return { onNavigate };
@@ -98,6 +99,21 @@ describe("project operations recovery and navigation", () => {
     await screen.findByText(item.name);
     await userEvent.click(screen.getByRole("button", { name: `配置工作台 ${item.name}` }));
     expect(onNavigate).toHaveBeenCalledWith(`/parameter-admin/projects/aurora/configuration?returnTo=${encodeURIComponent(returnTo)}`);
+  });
+
+  it("opens definition revision adoption for the selected project and organization", async () => {
+    const { onNavigate } = setup("/parameter-admin/projects?organizationId=org-cmm", undefined, undefined, {},
+      [{ roleId: "admin", projectId: null }]);
+    await userEvent.click(await screen.findByRole("button", { name: `${item.name}操作：更多` }));
+    await userEvent.click(screen.getByRole("menuitem", { name: `采用定义修订 ${item.name}` }));
+    expect(onNavigate).toHaveBeenCalledWith("/parameter-admin/projects/aurora/definition-revisions?organizationId=org-cmm");
+  });
+
+  it("rejects direct adoption navigation for a project-scoped role", async () => {
+    setup("/parameter-admin/projects/aurora/definition-revisions", undefined, undefined, {},
+      [{ roleId: "admin", projectId: "aurora" }]);
+    expect(await screen.findByText("采用定义修订需要使用管理员账号进入项目后台。")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "刷新预览" })).not.toBeInTheDocument();
   });
 
   it("shows the project name in review roles and returns to the originating list", async () => {

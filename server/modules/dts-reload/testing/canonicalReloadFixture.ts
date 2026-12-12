@@ -8,7 +8,7 @@ import type { AuthContext } from "../../auth/types";
 import { createUserInvocation } from "../../auth/trustedInvocation";
 import { makeTestAuthContext } from "../../../testing/authContext";
 import { createCatalogKernel } from "../../catalog-kernel/interface";
-import { installReloadDefinitionFixture } from "../../../testing/parameterCatalog/reloadDefinition";
+import { installReloadDefinitionFixture, reloadDefinitionFixtureBundle } from "../../../testing/parameterCatalog/reloadDefinition";
 import {
   SUBJECT_ID,
   X_DEFINITION_ID,
@@ -63,6 +63,7 @@ export type CanonicalParameterFixture = {
   readonly definitionId: string;
   readonly definitionRevisionId: string;
   readonly catalogReleaseId: string;
+  readonly configSetId: string;
   readonly configRevisionId: string;
   readonly currentValueId: string;
   readonly editorAuth: AuthContext;
@@ -234,13 +235,14 @@ async function seedCatalogRegistration(
 export async function seedCanonicalParameterFixture(
   root: RootDatabase,
   objectStore: ObjectStore,
+  initialCatalog = reloadDefinitionFixtureBundle(),
 ): Promise<CanonicalParameterFixture> {
   const pool = getRootPostgresPool(root);
   if (!pool)
     throw new Error("Issue 898 fixture requires a root PostgreSQL database.");
   const fixture = CANONICAL_PARAMETER_FIXTURE;
   await insertUsersAndRoles(root);
-  const installed = await installReloadDefinitionFixture(pool);
+  const installed = await installReloadDefinitionFixture(pool, initialCatalog);
   const registrationId = await seedCatalogRegistration(root, installed.pinA);
   const loaded = await createCatalogKernel(pool).loadPinnedCatalog(
     installed.pinA,
@@ -444,6 +446,7 @@ export async function seedCanonicalParameterFixture(
     definitionId: X_DEFINITION_ID,
     definitionRevisionId: X_REVISION_1,
     catalogReleaseId: installed.pinA.id,
+    configSetId,
     configRevisionId,
     currentValueId: binding.currentValueId,
     editorAuth,

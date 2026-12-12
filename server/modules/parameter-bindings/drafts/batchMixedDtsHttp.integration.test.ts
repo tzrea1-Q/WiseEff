@@ -5,6 +5,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { createEphemeralTestDatabase } from "../../../testing/testDatabase";
 import { installDriverSourceFixture } from "../../../testing/parameterCatalog/driverSource";
+import { publishReloadDefinitionSuccessor } from "../../../testing/parameterCatalog/reloadDefinition";
+import { firstReleaseBundle } from "../../catalog-kernel/runtime/catalogChain.fixture";
+import { adoptProjectDtsDefinitionRevisions } from "../../catalog-publication/jobs/projectRevisionAdoption";
 import { captureConfigurationSourceState } from "../../../testing/parameterCatalog/configurationSource";
 import { makeTestAuthContext } from "../../../testing/authContext";
 import { createPostgresDatabase, getRootPostgresPool } from "../../../shared/database/client";
@@ -191,6 +194,24 @@ describe("#906 C mixed DTS batch over production HTTP", () => {
   const approval = (item: { batchProofDigest: string; draftImpactDigest: string; decisionProofDigest: string }) => ({
     decision: "approve", batchProofDigest: item.batchProofDigest,
     draftImpactDigest: item.draftImpactDigest, decisionProofDigest: item.decisionProofDigest
+  });
+
+  it("preserves every frozen source pin of a prepared draft until the project can adopt revisions", async () => {
+    const project = { organizationId: ORG, projectId: PROJECT };
+    const bindings = await listCatalogBindingRowsForProject(db, admin, { projectId: PROJECT });
+    expect(bindings).toHaveLength(3);
+    const pending = await draft(bindings[0]!.id);
+    const frozen = await db.query<{ siblings: string[] }>(`select array(
+      select element->>'bindingId' from jsonb_array_elements(candidate_binding_manifest) element
+    ) as siblings from public.project_parameter_value_drafts where id=$1`, [pending.id]);
+    expect(frozen.rows[0]!.siblings.sort()).toEqual(bindings.map(item => item.id).sort());
+
+    await publishReloadDefinitionSuccessor(getRootPostgresPool(db)!, firstReleaseBundle(), { supportsDtsHotReload: true });
+    expect(await adoptProjectDtsDefinitionRevisions(db, project)).toBe(0);
+    await removeCanonicalValueDraft(db, author, { projectId: PROJECT, draftId: pending.id });
+    expect(await adoptProjectDtsDefinitionRevisions(db, project, 2)).toBe(2);
+    expect(await adoptProjectDtsDefinitionRevisions(db, project, 2)).toBe(1);
+    expect(await adoptProjectDtsDefinitionRevisions(db, project, 2)).toBe(0);
   });
 
   it.each(["single-before-batch", "single-after-batch"])(

@@ -143,7 +143,7 @@ const optionalText = (
 
 const catalogDefinitionRelation = `parameter_catalog.${["parameter", "definitions"].join("_")}`;
 
-const mapContent = (raw: Record<string, unknown>): DefinitionContent => {
+export const readDefinitionContent = (raw: Record<string, unknown>): DefinitionContent => {
   const matching = (raw.matching ?? {}) as {
     sourceProperty?: string;
     selectorKind?:
@@ -1075,7 +1075,7 @@ const buildProjection = async (
         version: CatalogReleaseVersion(revision.release_version),
         digest: CatalogReleaseDigest(revision.release_digest),
       },
-      content: mapContent(revision.content),
+      content: readDefinitionContent(revision.content),
     }),
   );
 

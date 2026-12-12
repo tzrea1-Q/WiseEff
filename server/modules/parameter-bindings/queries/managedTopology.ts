@@ -71,6 +71,7 @@ export async function readManagedTopologyProperties(db: Queryable, input: {
       union all
       select pin.id from parameter_catalog.project_value_source_pins pin
        where not (select live from scope) and pin.organization_id=$1 and pin.project_id=$2 and pin.config_revision_id=$4 and pin.format='dts'
+         and not parameter_catalog.is_definition_adoption_value(pin.binding_id,pin.project_value_id)
       union all
       select receipt.source_pin_id from parameter_catalog.dts_managed_scope_carried_pins receipt
        where not (select live from scope) and receipt.config_revision_id=$4

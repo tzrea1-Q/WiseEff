@@ -65,6 +65,7 @@ import { applyModuleStructure } from "../parameter-governance/moduleStructure/ap
 import { publishModuleStructureDrivers } from "../parameter-governance/moduleStructure/publishDrivers";
 import { registerCatalogDriverCompatibleDiscoveryRoute } from "./driverDiscoveryRoute";
 import { registerDefinitionDeletionRoutes } from "./definitionDeletion/routes";
+import { registerProjectRevisionAdoptionRoutes } from "./projectRevisionAdoption/routes";
 import type { DefinitionArchiveStores } from "./definitionDeletion/archives";
 import { readReviewItemDetailsFromPool } from "./productionReviewDetails";
 import { createParameterCatalogMigrationService } from "../parameter-catalog-migration/service";
@@ -1044,6 +1045,7 @@ export const registerParameterCatalogApi = (
     },
   });
   registerDefinitionDeletionRoutes(router, options);
+  registerProjectRevisionAdoptionRoutes(router, options);
   registerCatalogDefinitionReplacementRoutes(
     router,
     governancePorts,
