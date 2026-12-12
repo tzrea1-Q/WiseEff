@@ -798,10 +798,13 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
       suspendedProperties.add(JSON.stringify([pin.logicalNodeId, pin.locator.propertyName]));
     }
   }
+  const currentMemberVersions = new Map(members.map(row => [row.fileId,row.fileVersionId]));
+  const logicalById = new Map(continuity?.nodes.map(row => [row.logicalNodeId,row]));
+  const membersBySource = new Map(afterMembers.map(row => [row.sourceName,row]));
   for (const entry of currentCohort) {
     if (entry.sourceOccurrenceId === jsonCorrection?.previousOccurrenceId) continue;
     const pin = await loadOwnedProjectValueSourcePin(tx, { organizationId: parameterOrganizationId(auth), projectId: input.projectId, bindingId: entry.bindingId, projectValueId: entry.oldValueId });
-    if (!pin || pin.configRevisionId !== revision.id || pin.valueState !== "present" || !members.some((row) => row.fileId === pin.fileId && row.fileVersionId === pin.fileVersionId)) conflict("参数来源已变化，请重新预览。");
+    if (!pin || pin.configRevisionId !== revision.id || pin.valueState !== "present" || currentMemberVersions.get(pin.fileId) !== pin.fileVersionId) conflict("参数来源已变化，请重新预览。");
     const old = await readOwnedProjectValueIdentity(tx, { organizationId: parameterOrganizationId(auth), projectId: input.projectId, bindingId: entry.bindingId, projectValueId: entry.oldValueId });
     const current = await readOwnedCurrentBinding(tx, { organizationId: parameterOrganizationId(auth), projectId: input.projectId, bindingId: entry.bindingId });
     const pinned = snapshots.get(entry.catalogReleaseId);
@@ -815,10 +818,11 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
     if (typeof pin.locator.pointer !== "string" || !sameSourceRevision(readJsonSourceValue(contents.get(pin.fileId)!, pin.locator.pointer, pin.rootPointer ?? ""), old.value.payload.value)) conflict("JSON 参数与其当前文件不一致。");
       continue;
     }
-    const logical = continuity?.nodes.find((row) => row.logicalNodeId === pin.logicalNodeId);
+    const logical = pin.logicalNodeId ? logicalById.get(pin.logicalNodeId) : undefined;
     const node = logical && resolved?.effective.nodesByLocator.get(logical.nodeLocator);
     const property = node?.properties.get(propertyName);
-    const origin = afterMembers.find((row) => row.sourceName === property?.sourceChain.at(-1)?.fileName);
+    const originName = property?.sourceChain.at(-1)?.fileName;
+    const origin = originName ? membersBySource.get(originName) : undefined;
     if (node && !node.deleted && snapshot && resolveObservedSubject(snapshot, {
       compatibles: parseCompatibles(node.properties.get("compatible")?.rawText ?? null), nodeName: node.name,
       ownerCompatibles: nearestAncestorCompatibles(resolved!.effective.nodesByLocator, node.nodeLocator)
@@ -851,7 +855,6 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
   if (snapshot && resolved && continuity && !adjusting) {
     reportDtsStage("parameters", { nodes: continuity.nodes.length });
     const logicalByPath = new Map(continuity.nodes.map(row => [row.nodeLocator, row]));
-    const membersBySource = new Map(afterMembers.map(row => [row.sourceName, row]));
     const existingProperties = new Set(cohort.map(entry => JSON.stringify([entry.logicalNodeId, entry.propertyName])));
     for await (const { node, name, property, subject, registration, definition } of
       registeredDtsProperties(tx, parameterOrganizationId(auth), snapshot, resolved.effective)) {
@@ -1250,11 +1253,16 @@ export async function applyCanonicalMemberAddition(db: Database, storage: Object
     }
     reportDtsStage("bindings", { retained: proof.cohort.length, total: proof.newProperties.length });
     const observed = proof.cohort.length ? await listObservedProperties(asValueClient(tx), revisionId) : [];
+    // Preserve first-match lookup order for the exact observed source.
+    const bySource = new Map(observed.map(row => [JSON.stringify([row.fileId,row.logicalNodeId,row.propertyKey]),row] as const).reverse());
+    const restorationsByBinding = new Map(proof.restorations?.map(row => [row.bindingId,row] as const).reverse());
+    const targetsByBinding = new Map(proof.targets.map(row => [row.bindingId,row] as const).reverse());
+    const proposedVersions = new Map(proof.members.map(row => [row.fileId,row.fileVersionId]));
     const auditRef = randomUUID(), results = [];
     for (const entry of proof.cohort) {
-      const restoration = proof.restorations?.find((row) => row.bindingId === entry.bindingId);
+      const restoration = restorationsByBinding.get(entry.bindingId);
       if (restoration) {
-        const property = observed.find((row) => row.fileId === restoration.fileId && row.logicalNodeId === restoration.logicalNodeId && row.propertyKey === restoration.propertyName);
+        const property = bySource.get(JSON.stringify([restoration.fileId,restoration.logicalNodeId,restoration.propertyName]));
         const pinned = snapshots.get(restoration.catalogReleaseId);
         if (!property || !pinned) conflict("恢复参数缺少实际来源或固定定义，所有变更已回滚。");
         const restored = await applySourceRestoration(tx, { organizationId: parameterOrganizationId(auth), projectId: input.projectId, configSetId: input.configSetId }, restoration,
@@ -1269,11 +1277,11 @@ export async function applyCanonicalMemberAddition(db: Database, storage: Object
       const old = await readOwnedProjectValueIdentity(tx, { organizationId: parameterOrganizationId(auth), projectId: input.projectId, bindingId: entry.bindingId, projectValueId: entry.oldValueId });
       const pinned = snapshots.get(entry.catalogReleaseId);
       if (!old || currentBinding.status !== "current" || currentBinding.binding.currentValueId !== entry.oldValueId || !pinned) conflict("参数当前值已变化，所有变更已回滚。");
-      const change = proof.targets.find((row) => row.bindingId === entry.bindingId), deleted = change?.action === "delete";
+      const change = targetsByBinding.get(entry.bindingId), deleted = change?.action === "delete";
       const afterFileId = change?.afterFileId ?? entry.fileId;
-      const afterFileVersionId = versionIds.get(afterFileId) ?? proof.members.find((member) => member.fileId === afterFileId)?.fileVersionId ?? (deleted&&(proof.sharedRemoval||proof.platformBaseline)?entry.fileVersionId:undefined);
+      const afterFileVersionId = versionIds.get(afterFileId) ?? proposedVersions.get(afterFileId) ?? (deleted&&(proof.sharedRemoval||proof.platformBaseline)?entry.fileVersionId:undefined);
       if(!afterFileVersionId)conflict("参数来源缺少精确的文件版本，所有变更已回滚。");
-      const property = entry.format === "dts" && !deleted ? observed.find((row) => row.fileId === afterFileId && row.logicalNodeId === entry.logicalNodeId && row.propertyKey === entry.propertyName) : null;
+      const property = entry.format === "dts" && !deleted ? bySource.get(JSON.stringify([afterFileId,entry.logicalNodeId,entry.propertyName])) : null;
       if (entry.format === "dts" && !deleted && !property) conflict("参数来源未完整生成，所有变更已回滚。");
       const payload = change?.payload ?? old.value.payload;
       const appended = await appendProjectValue(asValueClient(tx), { snapshot: pinned, binding: { ...currentBinding.binding, catalogRelease: pinned.release },

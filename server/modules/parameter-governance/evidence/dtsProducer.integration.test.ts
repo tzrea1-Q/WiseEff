@@ -353,6 +353,35 @@ describe("#897 production DTS observation and Review Item association", () => {
 
   });
 
+  it("batches managed compatible observations across pages, replays and rejects a forged non-leading chain", async () => {
+    const projectId = "project-c1-managed-batch";
+    await db.query("insert into projects(id,organization_id,name,code,status) values ($1,$2,$1,'C1MB','initialized')",[projectId,ORG]);
+    const set = await createConfigSet(db,auth,{projectId,name:"Managed batch"});
+    const nodes = Array.from({length:203}, (_, index) => `sensor-${index} { compatible = "acme,power"; };`);
+    const input = {projectId,fileName:"sensors.dts",bytes:Buffer.from(`/dts-v1/; / {\n${nodes.join("\n")}\n};`)};
+    const first = await uploadProjectParameterFile(db,storage,auth,input);
+    await addConfigSetFile(db,auth,{configSetId:set.id,fileId:first.file.id,role:"base",sortOrder:0});
+    await uploadProjectParameterFile(api,storage,auth,input);
+    const revisionId = await currentRevision(set.id);
+    const before = await databaseState(projectId);
+    expect(before.observations).toHaveLength(0);
+    await expect(db.transaction(async tx => {
+      const changed = await tx.query(`update dts_property_occurrences set start_offset=start_offset+1 where id=(
+        select effect.property_occurrence_id from dts_occurrence_effects effect
+        join dts_logical_node_revisions logical on logical.id=effect.logical_node_revision_id
+        where effect.config_revision_id=$1 and effect.property_name='compatible'
+        order by logical.logical_node_id offset 202 limit 1)`, [revisionId]);
+      expect(changed.rowCount).toBe(1);
+      await produceDtsReviewEvidenceInTransaction(tx,db,storage,auth,revisionId);
+    })).rejects.toMatchObject({code:"CONFLICT",details:{reason:"source-proof-invalid"}});
+    expect(await databaseState(projectId)).toEqual(before);
+    await api.transaction(tx => produceDtsReviewEvidenceInTransaction(tx,api,storage,auth,revisionId));
+    const produced = await databaseState(projectId);
+    expect(produced.observations).toHaveLength(nodes.length);
+    await api.transaction(tx => produceDtsReviewEvidenceInTransaction(tx,api,storage,auth,revisionId));
+    expect(await databaseState(projectId)).toEqual(produced);
+  },120_000);
+
   it("rolls back the batch when the last of 201 compatible occurrences disagrees with its source bytes", async () => {
     const projectId = "project-c1-producer-last-proof";
     await db.query("insert into projects(id,organization_id,name,code,status) values ($1,$2,$1,'C1B','initialized')", [projectId,ORG]);

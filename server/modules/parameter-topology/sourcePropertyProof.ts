@@ -120,23 +120,35 @@ export async function prepareDtsReviewProof(tx: Queryable, store: ObjectStore, i
 /** The caller already holds source-prefix and Binding/workflow locks in its owned transaction. */
 export async function proveExactDtsProperty(tx: Queryable, objectStore: ObjectStore, input: ExactDtsSourceIdentity,
   options?: { purpose: "review-evidence"; prepared?: PreparedDtsReviewProof }): Promise<ExactDtsSourceProof> {
-  const { source, resolved, owners, revisionDigest, filesById, dtsByName } = options?.purpose === "review-evidence" && options.prepared
+  const revision = options?.purpose === "review-evidence" && options.prepared
     ? readPreparedDtsReviewProof(options.prepared, tx, objectStore, input)
     : await readProofRevision(tx, objectStore, input, options?.purpose === "review-evidence");
-  const selected = filesById.get(input.fileId)!;
-  if (selected.format !== "dts") refuse("A DTS source property is required.");
-  const logical = (await tx.query<{ id: string; nodeLocator: string }>(
-    `select revision.id,revision.node_locator as "nodeLocator" from dts_logical_node_revisions revision
+  return (await proveProperties(tx, revision, [input]))[0]!;
+}
+
+/** Only compatible observations of one locked revision. Each member and effect chain still needs its own proof. */
+export async function proveReviewCompatibles(tx: Queryable, store: ObjectStore, prepared: PreparedDtsReviewProof,
+  inputs: readonly ExactDtsSourceIdentity[]): Promise<ExactDtsSourceProof[]> {
+  if (!inputs.length) return [];
+  for (const input of inputs) {
+    if (input.propertyName !== "compatible") refuse("A compatible property is required.");
+    readPreparedDtsReviewProof(prepared, tx, store, input);
+  }
+  return proveProperties(tx, prepared[verifiedRevision].revision, inputs);
+}
+
+async function proveProperties(tx: Queryable, revision: ProofRevision, inputs: readonly ExactDtsSourceIdentity[]) {
+  const scope = inputs[0]!;
+  const logical = (await tx.query<{ id: string; logicalNodeId: string; nodeLocator: string }>(
+    `select revision.id,node.id as "logicalNodeId",revision.node_locator as "nodeLocator" from dts_logical_node_revisions revision
      join dts_logical_nodes node on node.id=revision.logical_node_id
-     where revision.config_revision_id=$1 and node.id=$2 and node.organization_id=$3 and node.project_id=$4 and node.config_set_id=$5`,
-    [input.configRevisionId,input.logicalNodeId,input.organizationId,input.projectId,input.configSetId],
+     where revision.config_revision_id=$1 and node.id=any($2::text[]) and node.organization_id=$3 and node.project_id=$4 and node.config_set_id=$5`,
+    [scope.configRevisionId,inputs.map(item => item.logicalNodeId),scope.organizationId,scope.projectId,scope.configSetId],
   )).rows;
-  if (logical.length !== 1) refuse("Logical source ownership is missing or ambiguous.");
-  const node = resolved.effective.nodesByLocator.get(logical[0]!.nodeLocator);
-  const property = node?.properties.get(input.propertyName);
-  if (!node || node.deleted || !property || property.deleted || !property.sourceChain.length) refuse("DTS property is not a final active source value.");
-  const effects = (await tx.query<Effect>(
-    `select effect.id,effect.source_order as "sourceOrder",effect.effect_kind as kind,
+  const byNode = new Map(logical.map(item => [item.logicalNodeId,item]));
+  if (logical.length !== byNode.size || inputs.some(item => !byNode.has(item.logicalNodeId))) refuse("Logical source ownership is missing or ambiguous.");
+  const rows = (await tx.query<Effect & { logicalRevisionId: string }>(
+    `select effect.logical_node_revision_id as "logicalRevisionId",effect.id,effect.source_order as "sourceOrder",effect.effect_kind as kind,
       effect.property_occurrence_id as "propertyId",effect.node_occurrence_id as "nodeId",
       node.file_version_id as "fileVersionId",property.file_version_id as "propertyFileVersionId",
       property.node_occurrence_id as "propertyNodeId",property.property_name as "propertyName",
@@ -147,9 +159,28 @@ export async function proveExactDtsProperty(tx: Queryable, objectStore: ObjectSt
      from dts_occurrence_effects effect
      left join dts_node_occurrences node on node.id=effect.node_occurrence_id and node.config_revision_id=effect.config_revision_id
      left join dts_property_occurrences property on property.id=effect.property_occurrence_id and property.config_revision_id=effect.config_revision_id
-     where effect.config_revision_id=$1 and effect.logical_node_revision_id=$2 and effect.property_name=$3
-     order by effect.source_order,effect.id`, [input.configRevisionId,logical[0]!.id,input.propertyName],
+     where effect.config_revision_id=$1 and effect.logical_node_revision_id=any($2::text[]) and effect.property_name=$3
+     order by effect.logical_node_revision_id,effect.source_order,effect.id`, [scope.configRevisionId,logical.map(row => row.id),scope.propertyName],
   )).rows;
+  const chains = new Map<string,Effect[]>();
+  for (const row of rows) {
+    const chain = chains.get(row.logicalRevisionId) ?? [];
+    chain.push(row);
+    chains.set(row.logicalRevisionId,chain);
+  }
+  return inputs.map(input => {
+    const owner = byNode.get(input.logicalNodeId)!;
+    return verifyProperty(revision,input,owner.nodeLocator,chains.get(owner.id) ?? []);
+  });
+}
+
+function verifyProperty(revision: ProofRevision, input: ExactDtsSourceIdentity, nodeLocator: string, effects: Effect[]): ExactDtsSourceProof {
+  const { source, resolved, owners, revisionDigest, filesById, dtsByName } = revision;
+  const selected = filesById.get(input.fileId)!;
+  if (selected.format !== "dts") refuse("A DTS source property is required.");
+  const node = resolved.effective.nodesByLocator.get(nodeLocator);
+  const property = node?.properties.get(input.propertyName);
+  if (!node || node.deleted || !property || property.deleted || !property.sourceChain.length) refuse("DTS property is not a final active source value.");
   if (effects.length !== property.sourceChain.length) refuse("Stored DTS effect chain does not match the exact source.");
   let targetValue: DtsValue | undefined;
   for (let index = 0; index < effects.length; index += 1) {
@@ -197,7 +228,7 @@ export async function proveExactDtsProperty(tx: Queryable, objectStore: ObjectSt
   if (!targetValue) refuse("DTS source has no proven final value.");
   const final = property.sourceChain.at(-1)!.origin!;
   return {
-    value: targetValue!, sourceName: selected.sourceName, nodeLocator: logical[0]!.nodeLocator,
+    value: targetValue!, sourceName: selected.sourceName, nodeLocator,
     sourceDigest: `sha256:${selected.checksum.replace(/^sha256:/, "")}`,
     revisionDigest,
     fileId: input.fileId, fileVersionId: input.fileVersionId, configRevisionId: input.configRevisionId,

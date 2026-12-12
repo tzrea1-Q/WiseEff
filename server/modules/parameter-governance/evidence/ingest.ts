@@ -712,3 +712,64 @@ export async function ingestSourceBoundEvidenceInTransaction(
 export const createEvidenceIngest = (pool: pg.Pool): EvidenceIngest => ({
   ingest: (command) => ingestEvidence(pool, command),
 });
+/** Fresh managed observations can share round trips. Any replay, legacy row or
+ * review collision goes through the original conflict/idempotency checks. */
+export async function ingestManagedObservations(tx: Queryable, commands: readonly IngestEvidenceCommand[]) {
+  if (!commands.length) return [];
+  const organizationId = commands[0]!.organizationId;
+  const rows = commands.map(command => {
+    const result = planEvidenceIngest(command, { sourceObservation: true });
+    if (command.organizationId !== organizationId || !result.ok || result.value.kind !== "observation") {
+      throw new Error("Trusted DTS observation batch is invalid");
+    }
+    const planned = result.value;
+    return {
+      id: `pobs_${randomUUID()}`, key: observationReplayKey(command, planned), fingerprint: planned.fingerprint,
+      project: planned.provenance.projectId, logical: planned.provenance.logicalNodeId,
+      revision: planned.provenance.configRevisionId, identity: command.sourceIdentity,
+      locator: planned.provenance.sourceLocator, release: command.catalogReleaseId, matcher: command.matcherRevision,
+      occurrence: planned.provenance.sourceOccurrenceId, digest: planned.parameterLocatorDigest,
+    };
+  });
+  const args = [organizationId, evidenceIngestCommandFamily, JSON.stringify(rows)];
+  const inserted = await tx.query(
+    `insert into parameter_catalog.governance_command_idempotency
+       (organization_id,command_family,idempotency_key,request_fingerprint,state)
+     select $1,$2,b.key,b.fingerprint,'pending'
+       from jsonb_to_recordset($3::jsonb) b(key text,fingerprint text)
+     on conflict (organization_id,command_family,idempotency_key) do nothing`, args);
+  if (inserted.rowCount !== rows.length || (await tx.query(
+    `select 1 from parameter_catalog.parameter_review_evidence
+       where organization_id=$1 and evidence->>'sourceIdentity'=any($2::text[])
+     union all
+     select 1 from jsonb_to_recordset($3::jsonb) b(project text,occurrence text,revision text,digest text,release text,matcher text)
+       join parameter_catalog.parameter_observations o on o.organization_id=$1 and o.project_id=b.project
+       and o.source_occurrence_id=b.occurrence and o.config_revision_id=b.revision
+       and o.parameter_locator_digest=b.digest and o.catalog_release_id=b.release and o.matcher_revision=b.matcher
+     limit 1`, [organizationId,rows.map(row => row.identity),args[2]])).rows.length) {
+    const ids: string[] = [];
+    for (const command of commands) {
+      const result = await ingestSourceBoundEvidenceInTransaction(tx, command, { kind: "observation" });
+      if (result.kind !== "observation") throw new Error("DTS source observation was not written");
+      ids.push(result.id);
+    }
+    return ids;
+  }
+  const saved = await tx.query(
+    `insert into parameter_catalog.parameter_observations (
+       id, organization_id, project_id, logical_node_id, config_revision_id,
+       source_identity, source_locator, catalog_release_id, matcher_revision,
+       evidence_fingerprint, source_occurrence_id, parameter_locator_digest)
+     select b.id,$1,b.project,b.logical,b.revision,b.identity,b.locator,b.release,b.matcher,
+       b.fingerprint,b.occurrence,b.digest from jsonb_to_recordset($2::jsonb)
+       b(id text,project text,logical text,revision text,identity text,locator jsonb,release text,
+         matcher text,fingerprint text,occurrence text,digest text)`, [organizationId,args[2]]);
+  const committed = await tx.query(
+    `update parameter_catalog.governance_command_idempotency i set state='committed',
+       result_kind='observation',result_ref=b.id,committed_at=now()
+     from jsonb_to_recordset($3::jsonb) b(key text,id text,fingerprint text)
+     where i.organization_id=$1 and i.command_family=$2 and i.idempotency_key=b.key
+       and i.request_fingerprint=b.fingerprint and i.state='pending'`, args);
+  if (saved.rowCount !== rows.length || committed.rowCount !== rows.length) throw new Error("Incomplete observation batch");
+  return rows.map(row => row.id);
+}
