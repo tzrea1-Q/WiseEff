@@ -68,16 +68,8 @@
   min-width: 0;
 }
 
-.navigator-workbench__body:has(> .navigator-workbench__inspector:not([data-overlay="true"]):not([hidden])) {
-  grid-template-columns: min(var(--navigator-workbench-navigator-width), var(--navigator-workbench-navigator-cap)) minmax(0, 1fr) var(--navigator-workbench-inspector-width);
-}
-
 .navigator-workbench[data-navigator-collapsed="true"] > .navigator-workbench__body {
   grid-template-columns: var(--navigator-workbench-collapsed-width) minmax(0, 1fr);
-}
-
-.navigator-workbench[data-navigator-collapsed="true"] > .navigator-workbench__body:has(> .navigator-workbench__inspector:not([data-overlay="true"]):not([hidden])) {
-  grid-template-columns: var(--navigator-workbench-collapsed-width) minmax(0, 1fr) var(--navigator-workbench-inspector-width);
 }
 
 .navigator-workbench__navigator,
@@ -258,6 +250,22 @@
   }
 }
 
+@media (width > 820px) {
+  .navigator-workbench__body[data-inspector-position="side"] {
+    grid-template-columns: min(var(--navigator-workbench-navigator-width), var(--navigator-workbench-navigator-cap)) minmax(0, 1fr) var(--navigator-workbench-inspector-width);
+  }
+
+  .navigator-workbench[data-navigator-collapsed="true"] > .navigator-workbench__body[data-inspector-position="side"] {
+    grid-template-columns: var(--navigator-workbench-collapsed-width) minmax(0, 1fr) var(--navigator-workbench-inspector-width);
+  }
+
+  .navigator-workbench__body[data-inspector-position="below"] > .navigator-workbench__inspector {
+    grid-area: 2 / 2;
+    /* Keep its measured width stable while the grid reflows. */
+    width: var(--navigator-workbench-inspector-width);
+  }
+}
+
 @media (max-width: 820px) {
   .navigator-workbench__resize {
     display: none;
@@ -268,9 +276,7 @@
     grid-template-rows: auto;
   }
   .navigator-workbench__body,
-  .navigator-workbench__body:has(> .navigator-workbench__inspector:not([data-overlay="true"])),
-  .navigator-workbench[data-navigator-collapsed="true"] > .navigator-workbench__body,
-  .navigator-workbench[data-navigator-collapsed="true"] > .navigator-workbench__body:has(> .navigator-workbench__inspector:not([data-overlay="true"])) {
+  .navigator-workbench[data-navigator-collapsed="true"] > .navigator-workbench__body {
     grid-template-columns: minmax(0, 1fr);
   }
 

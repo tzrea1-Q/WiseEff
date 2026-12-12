@@ -53,12 +53,71 @@ describe("NavigatorWorkbench", () => {
     expect(separator.getAttribute("aria-valuenow")).toBe(separator.getAttribute("aria-valuemax"));
   });
 
-  it("keeps resizing opt-in and ignores invalid stored widths", () => {
+  it("enables resizing by default, ignores invalid preferences and allows an explicit opt-out", () => {
     localStorage.setItem("wiseeff.navigator-workbench.width:parameters", "NaN");
     const view = render(<NavigatorWorkbench {...slots} />);
-    expect(screen.queryByRole("separator")).not.toBeInTheDocument();
-    view.rerender(<NavigatorWorkbench {...slots} resizableNavigator />);
     expect(screen.getByRole("separator")).toHaveAttribute("aria-valuenow", "288");
+    view.rerender(<NavigatorWorkbench {...slots} resizableNavigator={false} />);
+    expect(screen.queryByRole("separator")).not.toBeInTheDocument();
+  });
+
+  it("reserves both gaps and only a docked inspector, then restores the preferred width", () => {
+    const key = "wiseeff.navigator-workbench.width:parameters";
+    localStorage.setItem(key, "400");
+    const view = render(<NavigatorWorkbench {...slots} />);
+    const separator = screen.getByRole("separator");
+    const body = separator.parentElement!;
+    const inspector = screen.getByRole("region", { name: "参数检查器" });
+    body.style.columnGap = "16px";
+    vi.spyOn(body, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 1000, 600));
+    vi.spyOn(inspector, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 340, 600));
+    fireEvent(window, new Event("resize"));
+    expect(separator).toHaveAttribute("aria-valuemax", "308");
+    expect(separator).toHaveAttribute("aria-valuenow", "308");
+    vi.mocked(body.getBoundingClientRect).mockReturnValue(new DOMRect(0, 0, 700, 600));
+    fireEvent(window, new Event("resize"));
+    expect(body).toHaveAttribute("data-inspector-position", "below");
+    expect(separator).toHaveAttribute("aria-valuenow", "364");
+    vi.mocked(body.getBoundingClientRect).mockReturnValue(new DOMRect(0, 0, 1000, 600));
+    fireEvent(window, new Event("resize"));
+    expect(body).toHaveAttribute("data-inspector-position", "side");
+    expect(separator).toHaveAttribute("aria-valuenow", "308");
+    view.rerender(<NavigatorWorkbench {...slots} inspectorHidden />);
+    expect(separator).toHaveAttribute("aria-valuenow", "400");
+    view.rerender(<NavigatorWorkbench {...slots} />);
+    expect(separator).toHaveAttribute("aria-valuenow", "308");
+    view.rerender(<NavigatorWorkbench {...slots} inspectorOverlay />);
+    expect(separator).toHaveAttribute("aria-valuenow", "400");
+    view.rerender(<NavigatorWorkbench {...slots} inspector={null} />);
+    expect(separator).toHaveAttribute("aria-valuenow", "400");
+    expect(localStorage.getItem(key)).toBe("400");
+  });
+
+  it("keeps page widths independent and resets only the current page on double click", () => {
+    const view = render(<NavigatorWorkbench {...slots} pageKey="node-debugging" />);
+    const divider = () => screen.getByRole("separator");
+    fireEvent.keyDown(divider(), { key: "ArrowRight", shiftKey: true });
+    view.rerender(<NavigatorWorkbench {...slots} pageKey="dts-reload" />);
+    expect(divider()).toHaveAttribute("aria-valuenow", "288");
+    fireEvent.keyDown(divider(), { key: "ArrowLeft" });
+    view.rerender(<NavigatorWorkbench {...slots} pageKey="node-debugging" />);
+    expect(divider()).toHaveAttribute("aria-valuenow", "320");
+    fireEvent.doubleClick(divider());
+    expect(divider()).toHaveAttribute("aria-valuenow", "288");
+    expect(localStorage.getItem("wiseeff.navigator-workbench.width:dts-reload")).toBe("280");
+  });
+
+  it("synchronizes committed widths between mounted DTS and JSON panels", () => {
+    render(<>
+      <NavigatorWorkbench {...slots} navigatorLabel="DTS" />
+      <NavigatorWorkbench {...slots} navigatorLabel="JSON" />
+    </>);
+    const dts = screen.getByRole("separator", { name: "调整DTS宽度" });
+    const json = screen.getByRole("separator", { name: "调整JSON宽度" });
+    fireEvent.keyDown(json, { key: "ArrowRight" });
+    expect(dts).toHaveAttribute("aria-valuenow", "296");
+    fireEvent.keyDown(dts, { key: "Home" });
+    expect(json).toHaveAttribute("aria-valuenow", "288");
   });
 
   it("hides its inspector without unmounting it", () => {

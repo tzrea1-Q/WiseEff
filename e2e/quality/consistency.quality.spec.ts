@@ -1103,7 +1103,16 @@ for (const route of consistencyReadOnlyRoutes) {
             });
           }
           const navigatorLabel = routePath.startsWith("/parameter-admin/projects/aurora") ? "配置导航" : routePath === "/logs" ? "日志记录" : "模块导航";
+          const divider = page.getByRole("separator", { name: `调整${navigatorLabel}宽度`, exact: true });
+          const navigation = page.getByRole("region", { name: navigatorLabel, exact: true });
+          await expect(divider).toBeVisible();
+          const initialWidth = await navigation.evaluate((pane) => pane.getBoundingClientRect().width);
+          await divider.press("ArrowLeft");
+          await expect.poll(() => navigation.evaluate((pane) => pane.getBoundingClientRect().width)).toBe(initialWidth - 8);
+          await divider.press("Home");
+          await expect.poll(() => navigation.evaluate((pane) => pane.getBoundingClientRect().width)).toBe(initialWidth);
           await page.getByRole("button", { name: `收起${navigatorLabel}`, exact: true }).click();
+          await expect(divider).toBeHidden();
           await test.step("quality:readiness", () => waitForFontsAndNextPaint(page));
           const collapsed = await test.step("quality:capture", () => page.evaluate(collectConsistencyMeasurements));
           requireNavigatorWorkbenchGeometry(collapsed.navigatorWorkbenches, geometryPath);

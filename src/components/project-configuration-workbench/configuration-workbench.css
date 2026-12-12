@@ -1699,6 +1699,26 @@
   }
 }
 
+@media (width > 820px) {
+  .configuration-workbench .navigator-workbench__body[data-inspector-position="below"] {
+    overflow-y: auto;
+    grid-auto-rows: max(20rem, 100%);
+  }
+}
+
+@media (max-width: 820px) {
+  /* Let stacked panes scroll instead of splitting one fixed-height row. */
+  .configuration-workbench .navigator-workbench__body {
+    overflow-y: auto;
+    grid-template-rows: min(30vh, var(--navigator-workbench-pane-height));
+    grid-auto-rows: max(20rem, 50vh);
+  }
+
+  .configuration-workbench [data-navigator-collapsed="true"] > .navigator-workbench__body {
+    grid-template-rows: var(--navigator-workbench-collapsed-width);
+  }
+}
+
 @media (max-width: 768px) {
   .configuration-workbench__command {
     padding: var(--space-2);
