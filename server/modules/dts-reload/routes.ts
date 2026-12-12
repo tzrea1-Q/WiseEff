@@ -31,6 +31,7 @@ import {
   listReloadRunsQuerySchema,
   projectIdParamsSchema,
   promoteReloadRunToDraftsBodySchema,
+  rebootReloadTargetBodySchema,
   residueQuerySchema,
   restoreBaselineBodySchema,
   runIdParamsSchema,
@@ -228,11 +229,7 @@ export function registerDtsReloadRoutes(
   router.post("/api/v1/dts-reload/runs/:runId/reboot", async (request) => {
     const auth = await options.getCurrentAuthContext(request);
     const { runId } = parseWithSchema(runIdParamsSchema, request.params);
-    const body = parseWithSchema(z.object({
-      bridgeId: z.string().trim().min(1),
-      targetRef: z.string().trim().min(1),
-      confirmationToken: z.literal("confirm-hdc-reboot")
-    }).strict(), request.body);
+    const body = parseWithSchema(rebootReloadTargetBodySchema, request.body);
     if (!options.bridgeRpcClient || !options.bridgeConnectionPool) {
       throw new ApiError("DEVICE_UNAVAILABLE", "请先连接调试主机。");
     }

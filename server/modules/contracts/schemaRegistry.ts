@@ -1718,6 +1718,14 @@ export const schemaRegistry: Record<string, ContractSchemaRef> = {
     responseBody: "DtsReloadResidueResponse",
     additionalResponses: { "400": "ErrorResponse", "403": "ErrorResponse" }
   },
+  "dtsReload.rebootTarget": {
+    summary: "Request a reboot of the connected HDC target matching the current reload residue",
+    tags: ["dts-reload"],
+    requestBody: "RebootDtsReloadTargetRequest",
+    responseBody: "RebootDtsReloadTargetResponse",
+    successStatus: 200,
+    additionalResponses: { "400": "ErrorResponse", "403": "ErrorResponse", "404": "ErrorResponse", "409": "ErrorResponse" }
+  },
   "dtsReload.deployRun": {
     summary: "Deploy a validated reload overlay to a device through the local device bridge",
     tags: ["dts-reload"],

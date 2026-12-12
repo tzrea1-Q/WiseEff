@@ -28,6 +28,12 @@ export const startReloadRunBodySchema = z.object({
   confirmationToken: z.string().min(1).optional()
 });
 
+export const rebootReloadTargetBodySchema = z.object({
+  bridgeId: z.string().trim().min(1),
+  targetRef: z.string().trim().min(1),
+  confirmationToken: z.literal("confirm-hdc-reboot")
+}).strict();
+
 export const deployReloadRunBodySchema = z.object({
   deviceId: z.string().min(1),
   bridgeId: z.string().min(1),

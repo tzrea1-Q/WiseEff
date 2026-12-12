@@ -25802,6 +25802,62 @@
         }
       }
     },
+    "/api/v1/dts-reload/runs/{runId}/reboot": {
+      "post": {
+        "operationId": "dtsReload.rebootTarget",
+        "summary": "Request a reboot of the connected HDC target matching the current reload residue",
+        "tags": [
+          "dts-reload"
+        ],
+        "parameters": [
+          {
+            "name": "runId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RebootDtsReloadTargetRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RebootDtsReloadTargetResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "409": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "500": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      }
+    },
     "/api/v1/dts-reload/runs/{runId}/deploy": {
       "post": {
         "operationId": "dtsReload.deployRun",
@@ -84618,6 +84674,55 @@
       "DtsReloadResidueResponse": {
         "type": "object",
         "x-wiseeff-schema": "DtsReloadResidueResponse"
+      },
+      "RebootDtsReloadTargetRequest": {
+        "type": "object",
+        "properties": {
+          "bridgeId": {
+            "type": "string"
+          },
+          "targetRef": {
+            "type": "string"
+          },
+          "confirmationToken": {
+            "type": "string",
+            "enum": [
+              "confirm-hdc-reboot"
+            ]
+          }
+        },
+        "required": [
+          "bridgeId",
+          "targetRef",
+          "confirmationToken"
+        ],
+        "additionalProperties": false,
+        "x-wiseeff-schema": "RebootDtsReloadTargetRequest"
+      },
+      "RebootDtsReloadTargetResponse": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "object",
+            "properties": {
+              "sent": {
+                "type": "boolean",
+                "enum": [
+                  true
+                ]
+              }
+            },
+            "required": [
+              "sent"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "additionalProperties": false,
+        "x-wiseeff-schema": "RebootDtsReloadTargetResponse"
       },
       "DeployDtsReloadRunRequest": {
         "type": "object",
