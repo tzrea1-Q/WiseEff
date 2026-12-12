@@ -25,11 +25,13 @@ import {
   startRestoreBaselineRun
 } from "./service";
 import { promoteReloadRunToDrafts } from "./promote";
+import { rebootReloadTarget } from "./reboot";
 import {
   deployReloadRunBodySchema,
   listReloadRunsQuerySchema,
   projectIdParamsSchema,
   promoteReloadRunToDraftsBodySchema,
+  rebootReloadTargetBodySchema,
   residueQuerySchema,
   restoreBaselineBodySchema,
   runIdParamsSchema,
@@ -221,6 +223,22 @@ export function registerDtsReloadRoutes(
     const auth = await options.getCurrentAuthContext(request);
     const query = parseWithSchema(residueQuerySchema, request.query);
     const item = await getReloadResidue(db, auth, query.deviceId);
+    return { status: 200, body: { item } };
+  });
+
+  router.post("/api/v1/dts-reload/runs/:runId/reboot", async (request) => {
+    const auth = await options.getCurrentAuthContext(request);
+    const { runId } = parseWithSchema(runIdParamsSchema, request.params);
+    const body = parseWithSchema(rebootReloadTargetBodySchema, request.body);
+    if (!options.bridgeRpcClient || !options.bridgeConnectionPool) {
+      throw new ApiError("DEVICE_UNAVAILABLE", "请先连接调试主机。");
+    }
+    const item = await rebootReloadTarget(requireDb(options.db), auth, { ...body, runId }, {
+      bridgeRpcClient: options.bridgeRpcClient, bridgeConnectionPool: options.bridgeConnectionPool
+    }, {
+      invocation: createUserInvocation(auth), requestId: request.requestId,
+      refusalSink: requireRefusalAuditSink(refusalAuditSink)
+    });
     return { status: 200, body: { item } };
   });
 

@@ -160,7 +160,19 @@ test("workbench handoff reaches canonical target, promotion survives re-entry an
       expect((await deployed.json()).item.status).toBe("unverifiable");
       await active("运行结果");
       await expect(page.getByRole("tabpanel").getByText("不可验证的重载", { exact: true })).toBeVisible();
-      await expect(page.getByRole("button", { name: "恢复基线（补偿性重载）" })).toBeInViewport({ ratio: 1 });
+      const reboot = page.getByRole("button", { name: "一键重启", exact: true });
+      await expect(reboot).toBeInViewport({ ratio: 1 });
+      const rebootPath = `/api/v1/dts-reload/runs/${run.id}/reboot`;
+      const rebootInput = { bridgeId: bridge.bridgeId, targetRef: bridge.targetRef, confirmationToken: "confirm-hdc-reboot" };
+      const attempt = async (body: unknown, credential = token) => (await fetch(apiUrl + rebootPath, {
+        method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${credential}` },
+        body: JSON.stringify(body)
+      })).status;
+      expect(await attempt({ ...rebootInput, confirmationToken: "" })).toBe(400);
+      expect(await attempt({ ...rebootInput, command: "extra" })).toBe(400);
+      expect(await attempt({ ...rebootInput, targetRef: "other-device" })).toBe(409);
+      expect([403, 404]).toContain(await attempt(rebootInput, reviewerToken));
+      expect(bridge.calls.some((call) => call.method === "debug.rebootHdcTarget")).toBe(false);
       await page.screenshot({ path: testInfo.outputPath("reload-result.png"), animations: "disabled" });
       await tabs.getByRole("tab", { name: "运行历史" }).click();
       await active("运行历史");
@@ -168,6 +180,11 @@ test("workbench handoff reaches canonical target, promotion survives re-entry an
       await expect(row).toBeVisible();
       await page.setViewportSize({ width: 1280, height: 800 });
       await page.screenshot({ path: testInfo.outputPath("reload-history.png"), animations: "disabled" });
+      await reboot.click();
+      await expect(page.getByText("已发送重启指令。设备启动后请重新检测。")).toBeVisible();
+      await expect(reboot).toHaveCount(0);
+      expect(await attempt(rebootInput)).toBe(409);
+      expect(bridge.calls.filter((call) => call.method === "debug.rebootHdcTarget")).toHaveLength(1);
       await row.click();
       await active("运行结果");
       await tabs.getByRole("tab", { name: "本轮变更" }).click();

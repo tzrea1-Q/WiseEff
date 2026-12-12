@@ -6,6 +6,7 @@
 export const BRIDGE_RPC_METHODS = [
   "bridge.getCapabilities",
   "debug.detectTargets",
+  "debug.rebootHdcTarget",
   "debug.readNode",
   "debug.writeNode",
   "debug.mountTarget",

@@ -26,6 +26,8 @@ export type ResidueParameterRecord = {
 };
 
 type ResidueRow = {
+  target_ref?: string | null;
+  protocol?: string | null;
   organization_id: string;
   device_id: string;
   project_id: string;
@@ -54,6 +56,7 @@ function asParameters(value: unknown): ResidueParameterRecord[] {
 
 export function toResidueDto(row: ResidueRow): ReloadResidueDto {
   return {
+    ...(row.target_ref && row.protocol ? { targetRef: row.target_ref, protocol: row.protocol } : {}),
     deviceId: row.device_id,
     projectId: row.project_id,
     sourceRunId: row.source_run_id,
@@ -105,9 +108,12 @@ export async function getDeviceResidue(
 ): Promise<ReloadResidueDto | null> {
   const result = await db.query<ResidueRow>(
     `
-    select organization_id, device_id, project_id, source_run_id, parameters, recorded_at
-    from dts_reload_device_residue
-    where organization_id = $1 and device_id = $2
+    select d.*, r.target_ref, r.protocol
+    from dts_reload_device_residue d
+    left join dts_reload_runs r on r.organization_id = d.organization_id and r.id = d.source_run_id
+      and r.device_id = d.device_id and r.project_id = d.project_id
+      and d.device_id = 'bridge:' || r.bridge_id
+    where d.organization_id = $1 and d.device_id = $2
     limit 1
     `,
     [input.organizationId, input.deviceId]

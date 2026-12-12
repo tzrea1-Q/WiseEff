@@ -7,7 +7,7 @@ import { ApiError } from "../../shared/http/errors";
 export const DTS_RELOAD_AGENT_REFUSED_CODE = "dts-reload-agent-refused";
 export const DTS_RELOAD_SYSTEM_REFUSED_CODE = "dts-reload-system-refused";
 
-export type DtsReloadMutatingAction = "start" | "deploy" | "restore" | "configure" | "promote";
+export type DtsReloadMutatingAction = "start" | "deploy" | "restore" | "configure" | "promote" | "reboot";
 
 export type DtsReloadInvocationContext = {
   invocation: TrustedInvocationContext;

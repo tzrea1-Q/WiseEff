@@ -145,6 +145,7 @@ function createRepository(overrides: Partial<DtsReloadRepository> = {}): DtsRelo
       })
     ),
     getResidue: vi.fn(async () => null),
+    rebootTarget: vi.fn(async () => ({ sent: true })),
     deployRun: vi.fn(async () =>
       run({
         status: "unverifiable",
@@ -496,11 +497,12 @@ describe("DtsReloadPage", () => {
     const user = userEvent.setup({ delay: null });
     const getResidue = vi.fn().mockRejectedValue(new Error("查询失败"));
     renderPage(createRepository({ getResidue }));
-    expect(await screen.findByText(/残留状态未知/)).toHaveTextContent("查询失败");
-    expect(screen.queryByRole("button", { name: /恢复基线（补偿性重载）/ })).not.toBeInTheDocument();
+    const warning = await screen.findByText(/暂时无法获取设备调试状态/);
+    expect(warning).toBeVisible();
+    expect(screen.queryByRole("button", { name: "一键重启" })).not.toBeInTheDocument();
     getResidue.mockResolvedValue(null);
-    await user.click(screen.getByRole("button", { name: "重试查询残留" }));
-    await waitFor(() => expect(screen.queryByText(/残留状态未知/)).not.toBeInTheDocument());
+    await user.click(within(warning).getByRole("button", { name: "重试" }));
+    await waitFor(() => expect(warning).not.toBeInTheDocument());
   });
 
   it("restores a selected module after candidates reload and clears it on reselect", async () => {
@@ -1822,50 +1824,54 @@ describe("DtsReloadPage", () => {
     expect(screen.getByText("不可验证的重载")).toBeInTheDocument();
   });
 
-  it("shows residue bookkeeping copy and opens compensating restore confirmation", async () => {
-    const user = userEvent.setup({ delay: null });
-    const residue = {
-      deviceId: "bridge:bridge-1",
-      projectId: "project-1",
-      sourceRunId: "run-residue",
-      parameters: [
-        {
-          bindingId: "binding-1",
-          propertyKey: "watchdog_time",
-          nodePath: "/amba/i2c@1/dev@6E",
-          baselineValue: "<6000>",
-          debugValue: "<7000>"
-        }
-      ],
-      recordedAt: "2026-08-10T00:00:00.000Z"
-    };
-    const repository = createRepository({
-      getResidue: vi.fn(async () => residue)
-    });
+  const residue = {
+    deviceId: "bridge:bridge-1", projectId: "project-1", sourceRunId: "run-residue",
+    targetRef: "device-serial-1", protocol: "hdc", parameters: [], recordedAt: "2026-08-10T00:00:00.000Z"
+  };
 
+  it("shows one short hint and sends a single targeted reboot only on click", async () => {
+    let finish!: () => void;
+    const pending = new Promise<{ sent: boolean }>((resolve) => { finish = () => resolve({ sent: true }); });
+    const repository = createRepository({ getResidue: async () => residue, rebootTarget: vi.fn(() => pending) });
     renderPage(repository);
-    await screen.findByLabelText("重载残留指示");
-    expect(screen.getByLabelText("重载残留指示")).toHaveTextContent(/平台根据运行历史做的记账/);
-    expect(screen.getByLabelText("重载残留指示")).toHaveTextContent(/无法从设备侧确认/);
-    expect(screen.getByLabelText("重载残留指示")).toHaveTextContent(/重启、重新刷机/);
-    expect(screen.getByLabelText("重载残留指示")).toHaveTextContent(/run-residue/);
-    expect(screen.getByLabelText("重载残留指示")).toHaveTextContent(/watchdog_time/);
+    const button = await screen.findByRole("button", { name: "一键重启" });
+    const banner = screen.getByRole("region", { name: "调试值恢复" });
+    expect(banner).toHaveTextContent("重启设备即可清除临时调试值，恢复开机配置。");
+    expect(banner).not.toHaveTextContent(/平台记账|bridge:|run-residue|补偿性重载/);
+    expect(repository.rebootTarget).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    expect(repository.rebootTarget).toHaveBeenCalledTimes(1);
+    expect(repository.rebootTarget).toHaveBeenCalledWith({
+      runId: "run-residue", bridgeId: "bridge-1", targetRef: "device-serial-1", confirmationToken: "confirm-hdc-reboot"
+    });
+    await act(async () => { finish(); await pending; });
+    expect(screen.getByText(/已发送重启指令/)).toBeVisible();
+    expect(banner).not.toBeInTheDocument();
+    expect(repository.restoreBaseline).not.toHaveBeenCalled();
+  });
 
-    await user.click(screen.getByRole("button", { name: /恢复基线（补偿性重载）/ }));
-    const dialog = await screen.findByRole("dialog");
-    expect(dialog).toHaveTextContent(/补偿性重载/);
-    expect(dialog).toHaveTextContent(/不是撤销/);
-    expect(dialog).toHaveTextContent(/无法卸载/);
+  it("retains the prompt on ambiguous failure without retrying the reboot", async () => {
+    const repository = createRepository({
+      getResidue: async () => residue, rebootTarget: vi.fn(async () => { throw new Error("timeout"); })
+    });
+    renderPage(repository);
+    fireEvent.click(await screen.findByRole("button", { name: "一键重启" }));
+    expect(await screen.findByText(/未确认重启指令/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "一键重启" })).toBeEnabled();
+    expect(repository.rebootTarget).toHaveBeenCalledTimes(1);
+  });
 
-    await user.click(within(dialog).getByRole("button", { name: "启动补偿性恢复" }));
-    await waitFor(() => expect(repository.restoreBaseline).toHaveBeenCalledWith({
-      projectId: "project-1",
-      deviceId: "bridge:bridge-1"
-    }));
-    const deployDialog = await screen.findByRole("dialog");
-    expect(deployDialog).toHaveTextContent(/补偿性恢复基线部署|补偿性重载/);
-    expect(deployDialog).toHaveTextContent(/不是撤销/);
-    expect(deployDialog).toHaveTextContent(/平台根据运行历史做的记账/);
+  it("does not offer a reboot to viewers or for a different target on the same bridge", async () => {
+    const view = renderPage(createRepository({ getResidue: async () => residue }), { canStartRun: false });
+    expect(await screen.findByRole("region", { name: "调试值恢复" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "一键重启" })).toBeNull();
+    view.unmount();
+    const getResidue = vi.fn(async () => ({ ...residue, targetRef: "different" }));
+    renderPage(createRepository({ getResidue }));
+    await waitFor(() => expect(getResidue).toHaveBeenCalledWith(residue.deviceId));
+    expect(screen.queryByRole("region", { name: "调试值恢复" })).toBeNull();
   });
 
   it("shows run history and last-reload state; view-only users can open details but not start", async () => {

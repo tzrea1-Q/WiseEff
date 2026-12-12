@@ -106,6 +106,12 @@ export interface DtsReloadRepository {
   startRun(input: StartDtsReloadRunInput): Promise<DtsReloadRun>;
   restoreBaseline(input: RestoreDtsReloadBaselineInput): Promise<DtsReloadRun>;
   getResidue(deviceId: string): Promise<DtsReloadResidue | null>;
+  rebootTarget(input: {
+    runId: string;
+    bridgeId: string;
+    targetRef: string;
+    confirmationToken: "confirm-hdc-reboot";
+  }): Promise<{ sent: boolean }>;
   deployRun(input: DeployDtsReloadRunInput): Promise<DtsReloadRun>;
   getRun(runId: string): Promise<DtsReloadRun>;
   downloadArtifact(runId: string): Promise<Blob>;

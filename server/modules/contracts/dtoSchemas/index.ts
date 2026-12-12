@@ -1,4 +1,5 @@
 import { z, type ZodTypeAny } from "zod";
+import { rebootReloadTargetBodySchema } from "../../dts-reload/schemas";
 import { initializationConfigSnapshotSchema, initializationSnapshotItemSchema, previewInitializationSnapshotBodySchema, upsertInitializationDraftBodySchema } from "../../parameters/schemas";
 import { organizationDeletionDtoSchemaCatalog, organizationDeletionRoutes } from "./organizationDeletion";
 export * from "./organizationDeletion";
@@ -43,6 +44,8 @@ export * from "./dtsPreprocessing";
 export { workflowPublicationAdminStateSchema, workflowPublicationStateSchema } from "./workflowPublication";
 
 export const dtoSchemaCatalog: Record<string, ZodTypeAny> = {
+  RebootDtsReloadTargetRequest: rebootReloadTargetBodySchema,
+  RebootDtsReloadTargetResponse: z.object({ item: z.object({ sent: z.literal(true) }) }),
   ConfigRevisionListResponse: dtsConfigRevisionListSchema,
   RevisionIncludeSources: revisionIncludeSourcesSchema,
   ParameterTopologyResponse: parameterTopologyResponseSchema,
@@ -77,6 +80,7 @@ export const dtoSchemaCatalog: Record<string, ZodTypeAny> = {
 };
 
 export const dtoSchemaCoveredRouteIds = [
+  "dtsReload.rebootTarget",
   "parameters.initialization.completeCopyPreview",
   ...sharedDtsiRoutes.map(route => route.id),
   ...dtsPlatformRoutes.map(route => route.id),

@@ -82,7 +82,9 @@ OIDC token 必须包含身份和组织声明。只有当 token 包含 `email_ver
 
 **DTS 重载快照（#285 / ADR-0021）：** 对本设备写路径，平台的 snapshot 不可协商项由**重载快照**满足：各目标参数的库基线值、已对设备侧副本校验的制品摘要（并记录实际达到的完整性强度——`sha256` / `md5` / `byte-length`），以及之后能拿到的内核侧信号。它不声称设备树生效值，也不写入 `debugging_snapshots`（该表语义假定可把旧值写回）。
 
-**DTS 重载残留与恢复基线（#288）：** 普通重载运行到达设备写后终端（`unverifiable` / `verified` / `contradicted`）后，平台在 `dts_reload_device_residue` 按组织+设备记录**重载残留**（源运行 + 参数）。残留是运行历史的平台记账，不是设备事实，展示时必须说明此限制（重启 / 重刷 / 平台外改动会使记账失效）。恢复基线启动新运行（`purpose: restore-baseline`），调试值为残留参数集的当前库基线；复用同一 start + deploy 路径（需要时 start 收 `confirm-sensitive-reload`，deploy 收 `confirm-dts-reload`），审计种类为独立的 `dts-reload-restore-*`。恢复运行成功到达设备写后终端则清除残留；失败则保留。
+**DTS 重载残留与恢复基线（#288）：** 普通重载运行到达设备写后终端（`unverifiable` / `verified` / `contradicted`）后，平台在 `dts_reload_device_residue` 按组织+设备记录**重载残留**（源运行 + 参数）。平台的运行记录在重启、重刷或外部变更后可能失效。界面只提示如何恢复开机配置，不断言设备当前取值。恢复基线启动新运行（`purpose: restore-baseline`），调试值为残留参数集的当前库基线；复用同一 start + deploy 路径（需要时 start 收 `confirm-sensitive-reload`，deploy 收 `confirm-dts-reload`），审计种类为独立的 `dts-reload-restore-*`。恢复运行成功到达设备写后终端则清除残留，失败则保留。
+
+**HDC 重启。** 用户主动点击后，客户端携带 `confirm-hdc-reboot` 调用一次 `POST /api/v1/dts-reload/runs/:runId/reboot`。服务端核对用户调用、项目权限、组织生命周期、在线主机归属、来源运行和目标，并持有设备租约。Bridge 0.1.2 及以上版本核对实时目标列表，仅执行 `hdc -t <目标> shell reboot`。收到成功回执后只清除对应运行的提醒，失败或超时保留。审计记录指令发送结果，无法证明设备已经完成重启。
 
 **DTS 重载运行历史（#289）：** 列表与详情（及候选参数的上次重载投影）走 `debugging:view`（或 `debugging:dts-reload`）。启动 / 部署 / 恢复 / 配置仍按既有权限。编译 overlay 对象按 `RELOAD_ARTIFACT_RETENTION_DAYS`（90）自运行 `completed_at`（否则 `created_at`）保留；过期后元数据与摘要仍可读，产物下载返回 `410` 且 `details.code: "reload-artifact-expired"`。
 

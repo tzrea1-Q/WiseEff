@@ -23,9 +23,11 @@ describe("bridge release manifest", () => {
     expect(portable?.artifactKind).toBe("portable");
   });
 
-  it("publishes the current graphical installer for every supported platform", async () => {
+  it("keeps every graphical installer available alongside the HDC reboot portable update", async () => {
     const manifest = await loadLatestBridgeReleaseManifest("ops/self-hosted/bridge-artifacts");
-    expect(manifest.recommendedVersion).toBe("0.1.1");
+    expect(manifest.recommendedVersion).toBe("0.1.2");
+    expect(manifest.items.filter((item) => item.artifactKind === "portable").map((item) => item.version))
+      .toEqual(["0.1.2", "0.1.2", "0.1.2"]);
     expect(
       manifest.items.find((item) => item.platform === "windows" && item.artifactKind === "installer")?.downloadUrl
     ).toBe("/downloads/device-bridge/0.1.1/windows/amd64/WiseEffBridgeSetup_0.1.1.exe");
@@ -33,7 +35,7 @@ describe("bridge release manifest", () => {
       .toEqual(["0.1.1", "0.1.1", "0.1.1"]);
     expect(
       manifest.items.find((item) => item.platform === "windows" && item.artifactKind === "portable")?.downloadUrl
-    ).toBe("/downloads/device-bridge/0.1.1/windows/amd64/wiseeff-bridge_0.1.1_windows_amd64.zip");
+    ).toBe("/downloads/device-bridge/0.1.2/windows/amd64/wiseeff-bridge_0.1.2_windows_amd64.zip");
     expect(
       manifest.items.find((item) => item.platform === "darwin" && item.arch === "arm64" && item.artifactKind === "installer")
         ?.version

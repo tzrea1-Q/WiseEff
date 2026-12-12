@@ -23,7 +23,7 @@ describe("bridge package consistency", () => {
     const result = await checkBridgePackageConsistency(process.cwd());
     expect(result.failures.map((failure) => `${failure.code}: ${failure.message}`)).toEqual([]);
     expect(result.ok).toBe(true);
-    expect(result.recommendedVersion).toBe("0.1.1");
+    expect(result.recommendedVersion).toBe("0.1.2");
   });
 
   it("requires the rebind restart markers", () => {

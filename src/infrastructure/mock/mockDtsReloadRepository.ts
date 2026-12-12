@@ -655,6 +655,8 @@ export function createMockDtsReloadRepository(): DtsReloadRepository {
     deviceId: MOCK_DTS_RELOAD_DEVICE_ID,
     projectId: MOCK_PROJECT_ID,
     sourceRunId: SEED_RESIDUE_RUN_ID,
+    protocol: "hdc",
+    targetRef: MOCK_DTS_RELOAD_TARGET_REF,
     parameters: [
       {
         bindingId: watchdog.bindingId,
@@ -819,6 +821,17 @@ export function createMockDtsReloadRepository(): DtsReloadRepository {
       return { ...run };
     },
 
+    async rebootTarget(input) {
+      const deviceId = `bridge:${input.bridgeId}`;
+      const residue = residueByDevice.get(deviceId);
+      if (!residue || residue.sourceRunId !== input.runId || residue.protocol !== "hdc" ||
+          residue.targetRef !== input.targetRef || input.confirmationToken !== "confirm-hdc-reboot") {
+        throw new Error("请重新检测调试目标。");
+      }
+      residueByDevice.delete(deviceId);
+      return { sent: true };
+    },
+
     async getResidue(deviceId: string) {
       const residue = residueByDevice.get(deviceId);
       return residue ? { ...residue, parameters: residue.parameters.map((p) => ({ ...p })) } : null;
@@ -854,6 +867,8 @@ export function createMockDtsReloadRepository(): DtsReloadRepository {
           deviceId: input.deviceId,
           projectId: deployed.projectId,
           sourceRunId: deployed.id,
+          targetRef: input.targetRef,
+          protocol: input.protocol,
           parameters: deployed.targets.map((target) => ({
             bindingId: target.bindingId,
             propertyKey: target.propertyKey,

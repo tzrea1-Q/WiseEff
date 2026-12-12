@@ -15,7 +15,7 @@ export async function createControlledReloadBridge(
 ) {
   const bridgeId = `bridge-898-${randomUUID()}`;
   const targetRef = "issue898-controlled-target";
-  const methods = ["bridge.getCapabilities", "debug.detectTargets", "debug.readNode", ...DTS_RELOAD_BRIDGE_RPC_METHODS];
+  const methods = ["bridge.getCapabilities", "debug.detectTargets", "debug.readNode", "debug.rebootHdcTarget", ...DTS_RELOAD_BRIDGE_RPC_METHODS];
   await createBridge(db, {
     id: bridgeId, organizationId: input.organizationId, userId: input.userId,
     machineLabel: "Issue 898 controlled device adapter", platform: "linux", arch: "arm64",
@@ -37,6 +37,9 @@ export async function createControlledReloadBridge(
       let result: Record<string, unknown>;
       switch (request.method) {
         case "bridge.getCapabilities": result = { methods }; break;
+        case "debug.rebootHdcTarget":
+          result = { ok: request.params.targetRef === targetRef && Object.keys(request.params).length === 1 };
+          break;
         case "debug.detectTargets":
           result = { ok: true, targets: [{ targetRef, label: "Controlled fixture device", online: true }] };
           break;

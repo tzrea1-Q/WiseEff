@@ -33,6 +33,7 @@ function createRepository(overrides: Partial<DtsReloadRepository> = {}): DtsRelo
     startRun: vi.fn(),
     restoreBaseline: vi.fn(),
     getResidue: vi.fn(async () => null),
+    rebootTarget: vi.fn(),
     deployRun: vi.fn(),
     getRun: vi.fn(),
     downloadArtifact: vi.fn(),

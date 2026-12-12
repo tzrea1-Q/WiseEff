@@ -1119,6 +1119,13 @@ export const routeManifest = [
     stability: "mvp"
   },
   {
+    id: "dtsReload.rebootTarget",
+    method: "POST",
+    path: "/api/v1/dts-reload/runs/:runId/reboot",
+    module: "dts-reload",
+    stability: "mvp"
+  },
+  {
     id: "dtsReload.deployRun",
     method: "POST",
     path: "/api/v1/dts-reload/runs/:runId/deploy",
