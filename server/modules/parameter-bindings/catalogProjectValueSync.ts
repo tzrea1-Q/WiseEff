@@ -1300,6 +1300,10 @@ async function listCatalogBindingRowsInSnapshot(
       source_file_id: string | null;
       source_node_path: string | null;
       source_occurrence_id: string | null;
+      file_version_id: string | null;
+      property_name: string | null;
+      start_offset: number | null;
+      end_offset: number | null;
     }>(
       `
       with module_placement as materialized (
@@ -1360,23 +1364,13 @@ async function listCatalogBindingRowsInSnapshot(
        and lnr.config_revision_id = coalesce($9::text, source_pin.config_revision_id)
       left join module_placement placement on placement.registration_id = b.registration_id
       where b.organization_id = $6 and b.project_id = $7
-      ), structured as materialized (
-        select node.file_version_id, property.name, property.start_offset, property.end_offset, node.node_path
-        from (select distinct file_version_id, property_name, start_offset, end_offset
-              from locator where property_name is not null) wanted
-        join dts_nodes node on node.file_version_id = wanted.file_version_id
-        join dts_properties property on property.node_id = node.id and property.name = wanted.property_name
-         and property.start_offset = wanted.start_offset and property.end_offset = wanted.end_offset
       )
       select distinct on (b.id)
         b.id as binding_id, b.node_locator, b.instance_name, b.module_id, b.module_name,
         b.source_format, b.source_raw_text, b.source_file_id, b.source_occurrence_id,
-        coalesce(structured.node_path, b.occurrence_path, b.root_pointer) as source_node_path
+        b.file_version_id, b.property_name, b.start_offset, b.end_offset,
+        coalesce(b.occurrence_path, b.root_pointer) as source_node_path
       from locator b
-      left join structured on structured.file_version_id = b.file_version_id
-       and structured.name = b.property_name
-       and structured.start_offset = b.start_offset
-       and structured.end_offset = b.end_offset
       order by b.id, b.config_revision_id desc nulls last
       `,
       [rows.map((row) => row.pin.bindingId), rows.map((row) => row.pin.currentValueId),
@@ -1385,6 +1379,31 @@ async function listCatalogBindingRowsInSnapshot(
         parameterOrganizationId(auth), input.projectId, [...new Set(rows.map((row) => row.pin.registrationId))], input.revisionId ?? null],
     );
   const locators = new Map(locator.rows.map((row) => [row.binding_id, row]));
+  // Keep the same repeatable-read snapshot. A fresh import can lack planner
+  // statistics. Scan each selected file's structure once, not once per binding.
+  const spans = new Map<string, string[]>();
+  const versions = new Set<string>();
+  for (const loc of locators.values()) {
+    if (!loc.file_version_id || loc.property_name === null || loc.start_offset === null || loc.end_offset === null) continue;
+    versions.add(loc.file_version_id);
+    const key = JSON.stringify([loc.file_version_id, loc.property_name, loc.start_offset, loc.end_offset]);
+    const ids = spans.get(key);
+    if (ids) ids.push(loc.binding_id);
+    else spans.set(key, [loc.binding_id]);
+  }
+  if (versions.size) {
+    const paths = await pool.query<{
+      file_version_id: string; name: string; start_offset: number; end_offset: number; node_path: string;
+    }>(`select node.file_version_id, property.name, property.start_offset, property.end_offset, node.node_path
+        from public.dts_nodes node join public.dts_properties property on property.node_id = node.id
+        where node.file_version_id = any($1::text[]) and property.start_offset is not null and property.end_offset is not null
+          and property.name = any($2::text[])`,
+      [[...versions], [...new Set(locator.rows.map(row => row.property_name).filter(name => name !== null))]]);
+    for (const path of paths.rows) {
+      const key = JSON.stringify([path.file_version_id, path.name, path.start_offset, path.end_offset]);
+      for (const id of spans.get(key) ?? []) locators.get(id)!.source_node_path = path.node_path;
+    }
+  }
   const items: CatalogBindingView[] = [];
   for (const row of rows) {
     const loc = locators.get(row.pin.bindingId);
