@@ -11,6 +11,7 @@ import {
   dtsReloadVerificationOutcomeLabels,
   isStreamingKernelLogCommand
 } from "@/domain/dtsReload/types";
+import { formatDtsRawValueForUi } from "@/domain/parameter-topology/formatDtsRawValueForUi";
 import type {
   DtsReloadCandidate,
   DtsReloadIntegrityCheck,
@@ -388,11 +389,11 @@ export function DeployConfirmBody({
                 <div className="font-mono text-muted-foreground">{target.nodePath}</div>
                 {!isRestore ? <div>
                   <p>库基线</p>
-                  <pre className="parameter-value-content" role="region" aria-label={`${target.propertyKey} 库基线`} tabIndex={0 /* eslint-disable-line jsx-a11y/no-noninteractive-tabindex -- This overflowing value scrollport must support keyboard scrolling. */}>{target.baselineValue ?? "—"}</pre>
+                  <pre className="parameter-value-content" role="region" aria-label={`${target.propertyKey} 库基线`} tabIndex={0 /* eslint-disable-line jsx-a11y/no-noninteractive-tabindex -- This overflowing value scrollport must support keyboard scrolling. */}>{target.baselineValue == null ? "—" : formatDtsRawValueForUi(target.baselineValue)}</pre>
                 </div> : null}
                 <div>
                   <p>{isRestore ? "将部署的基线值" : "调试值"}</p>
-                  <pre className="parameter-value-content" role="region" aria-label={`${target.propertyKey} ${isRestore ? "将部署的基线值" : "调试值"}`} tabIndex={0 /* eslint-disable-line jsx-a11y/no-noninteractive-tabindex -- This overflowing value scrollport must support keyboard scrolling. */}>{target.debugValue}</pre>
+                  <pre className="parameter-value-content" role="region" aria-label={`${target.propertyKey} ${isRestore ? "将部署的基线值" : "调试值"}`} tabIndex={0 /* eslint-disable-line jsx-a11y/no-noninteractive-tabindex -- This overflowing value scrollport must support keyboard scrolling. */}>{formatDtsRawValueForUi(target.debugValue)}</pre>
                 </div>
               </li>
             ))}
@@ -477,7 +478,7 @@ export function RunResultSection({
               return <li key={target.bindingId}>
                 <strong>{candidate?.displayName || target.propertyKey}</strong>
                 <small>{target.propertyKey} · {target.nodePath}</small>
-                <ParameterValueDiff baseValue={target.baselineValue ?? ""} targetValue={target.debugValue} />
+                <ParameterValueDiff baseValue={formatDtsRawValueForUi(target.baselineValue)} targetValue={formatDtsRawValueForUi(target.debugValue)} />
                 {target.canonicalDefinitionId && relatedKnowledge ? (
                   <SpecRelatedKnowledgeSection key={target.canonicalDefinitionId} specId={target.canonicalDefinitionId} source={relatedKnowledge} />
                 ) : null}

@@ -7,6 +7,8 @@ import { TabPanel } from "@/components/ui/tab-panel";
 import { Textarea } from "@/components/ui/textarea";
 import { ViewSwitch } from "@/components/ui/view-switch";
 import { complexEditorRows } from "@/parameterValueKind";
+import { dtsValuesEquivalent } from "@/domain/parameter-topology/dtsValueEquality";
+import { formatDtsRawValueForUi } from "@/domain/parameter-topology/formatDtsRawValueForUi";
 import { hasMeaningfulDebugChange, validateDebugValue } from "@/domain/dtsReload/debugValue";
 import {
   dtsReloadBlockReasonLabels,
@@ -80,7 +82,10 @@ export function DtsReloadCandidateEditDialog({
         : null;
   const editable = canEdit && candidate.debuggable;
   const validationError = editable && debugValue !== initialDebugValue ? validateDebugValue(debugValue, candidate) : null;
-  const canSubmit = editable && hasMeaningfulDebugChange(debugValue, candidate.baselineValue, candidate.resolvedValueShape);
+  const baseline = candidate.baselineValue ?? "";
+  const changed = hasMeaningfulDebugChange(debugValue, baseline, candidate.resolvedValueShape);
+  const canSubmit = editable && changed;
+  const previewValue = !changed && debugValue.trim() && !validationError ? baseline : formatDtsRawValueForUi(debugValue);
   const submitLabel = alreadyInBatch ? "更新本轮" : "加入本轮重载";
   const example = candidate.baselineValue?.trim() || describeReloadValueShapeAuthoring(candidate.resolvedValueShape).placeholder;
 
@@ -101,7 +106,9 @@ export function DtsReloadCandidateEditDialog({
   };
 
   const error = errorMessage || validationError;
-  const status = !editable ? "仅查看" : debugValue !== initialDebugValue ? "尚未加入本轮" : alreadyInBatch ? "已加入本轮" : "库基线";
+  const status = !editable ? "仅查看"
+    : debugValue !== initialDebugValue && dtsValuesEquivalent(debugValue, initialDebugValue) ? "取值未变"
+    : debugValue !== initialDebugValue ? "尚未加入本轮" : alreadyInBatch ? "已加入本轮" : "库基线";
   return (
     <ParameterInspectorDialog
       title={title}
@@ -154,13 +161,13 @@ export function DtsReloadCandidateEditDialog({
               onChange={(event) => {
                 setDebugValue(event.target.value);
                 setErrorMessage("");
-                onDirtyChange(event.target.value !== initialDebugValue);
+                onDirtyChange(!dtsValuesEquivalent(event.target.value, initialDebugValue));
               }}
             />
             {error ? <p id={`${fieldId}-error`} role="alert" className="parameter-inspector__error">{error}</p> : null}
             <div className="parameter-inspector__preview">
               <h4>库基线 → 调试值</h4>
-              <ParameterValueDiff baseValue={candidate.baselineValue ?? ""} targetValue={debugValue} />
+              <ParameterValueDiff baseValue={baseline} targetValue={previewValue} />
             </div>
             <div id={`${fieldId}-format`} className="parameter-inspector__hint">
               {example ? <>
@@ -184,7 +191,7 @@ export function DtsReloadCandidateEditDialog({
         <section aria-labelledby={`${fieldId}-history`}>
           <h3 id={`${fieldId}-history`}>上次重载</h3>
           <dl>
-            <div><dt>调试值</dt><dd><pre className="parameter-value-content" role="region" aria-label="上次重载调试值" tabIndex={0 /* eslint-disable-line jsx-a11y/no-noninteractive-tabindex -- Long DTS values scroll by keyboard. */}>{lastReload.debugValue}</pre></dd></div>
+            <div><dt>调试值</dt><dd><pre className="parameter-value-content" role="region" aria-label="上次重载调试值" tabIndex={0 /* eslint-disable-line jsx-a11y/no-noninteractive-tabindex -- Long DTS values scroll by keyboard. */}>{formatDtsRawValueForUi(lastReload.debugValue)}</pre></dd></div>
             <div><dt>结果</dt><dd>{dtsReloadStatusLabels[lastReload.outcome]}
               {lastReload.purpose === "restore-baseline" ? ` · ${dtsReloadPurposeLabels["restore-baseline"]}` : ""}
             </dd></div>

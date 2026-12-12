@@ -222,6 +222,58 @@ describe.skipIf(!databaseAvailable)("dts-reload service", () => {
   });
 
   describe("listReloadCandidates", () => {
+    it("preserves the pinned 22-row fod_status_new layout through listing and preflight", async () => {
+      const source = `"0", "5",  "2",   "0x2240",
+"1", "5",  "3",   "0x1025",
+"2", "5",  "4",   "0x2240",
+"3", "5",  "5",   "0x2240",
+"4", "5",  "6",   "0x2240",
+"5", "5",  "7",   "0x2240",
+"6", "5",  "8",   "0x2240",
+"7", "5",  "9",   "0x2240",
+"8", "5",  "10",  "0x2240",
+"9", "5",  "11",  "0x2240",
+"10","5",  "12",  "0x2240",
+"11","5",  "255", "0x2240",
+"12","5",  "-1",  "0x6135",
+"14","-1", "4",   "0x2235",
+"15","-1", "5",   "0x2235",
+"16","-1", "6",   "0x2435",
+"17","-1", "7",   "0x2435",
+"18","-1", "8",   "0x2435",
+"19","-1", "9",   "0x2435",
+"20","-1", "10",  "0x2435",
+"21","-1", "255", "0x2435",
+"22","-1", "-1",  "0x2240"`.replaceAll("\n", "\n\t\t");
+      const bindingId = "binding-fod";
+      await seedCandidate({
+        bindingId, propertyKey: "fod_status_new", nodePath: "/charger",
+        valueShape: { kind: "string-list" }, baselineValue: source, constraints: {}, unit: null
+      });
+      const { items } = await listReloadCandidates(db, auth(), "project-1");
+      expect(items[0]).toMatchObject({ bindingId, baselineValue: source, resolvedValueShape: { kind: "string-list" } });
+      const row = (await getReloadCandidateRow(db, { organizationId: "org-1", projectId: "project-1", bindingId }))!;
+      expect(row.value_payload).toHaveLength(88);
+      expect(rowToCandidate(row).candidate.baselineValue).toBe(source);
+      const compact = source.replace(/,\s*/g, ", ");
+      for (const source_raw_text of [null, "FOO_TABLE", '"obsolete", "source"']) {
+        expect(rowToCandidate({ ...row, source_raw_text }).candidate.baselineValue).toBe(compact);
+      }
+      const { objectStore } = makeObjectStore({
+        "org-1/board.dts": Buffer.from(`/dts-v1/;\n/ { charger { fod_status_new = ${source}; }; };`)
+      });
+      await seedBaseDtsFile();
+      await expect(startReloadRun(db, objectStore, auth(), {
+        projectId: "project-1", targets: [{ bindingId, debugValue: compact }]
+      })).rejects.toMatchObject({ details: { code: "reload-no-value-change" } });
+      const debugValue = source.replace("0x6135", "0x6136");
+      const started = await startReloadRun(db, objectStore, auth(), {
+        projectId: "project-1", targets: [{ bindingId, debugValue }]
+      });
+      expect(started.status).toBe("validated");
+      expect(started.targets[0]).toMatchObject({ baselineValue: source, debugValue });
+    }, 60_000);
+
     it("uses the published name while retaining the candidate's pinned baseline and constraints", async () => {
       await seedCandidate({ bindingId: "binding-1", displayName: "看门狗超时" });
       const rows = await reloadRepository.listReloadCandidateRows(db, { organizationId: "org-1", projectId: "project-1" });

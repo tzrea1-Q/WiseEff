@@ -28,6 +28,25 @@ type Case = {
   expected: null | string | RegExp;
 };
 
+describe("DTS reload value comparisons", () => {
+  it("ignores layout and comments without losing string contents, order, or cell groups", () => {
+    const baseline = '"a  b",  "x,y",\n\t"0x10", "4"';
+    expect(hasMeaningfulDebugChange('"a  b", "x,y", /* note */ "0x10","4"', baseline, { kind: "string-list" })).toBe(false);
+    expect(hasMeaningfulDebugChange(baseline.replace("a  b", "a b"), baseline)).toBe(true);
+    expect(hasMeaningfulDebugChange(baseline.replace("0x10", "16"), baseline)).toBe(true);
+    expect(hasMeaningfulDebugChange('"a","b"', '"b","a"')).toBe(true);
+    expect(hasMeaningfulDebugChange("<16 2>", "<0x10\n  2 /* second */>")).toBe(false);
+    expect(hasMeaningfulDebugChange("<1 2>", "<1>, <2>")).toBe(true);
+    expect(hasMeaningfulDebugChange("/delete-property/", baseline)).toBe(true);
+  });
+
+  it("validates annotated source values while preserving quoted comment delimiters", () => {
+    expect(validateDebugValue("<10 /* first */\n 20>", u32({ cells: 2 }))).toBeNull();
+    expect(validateDebugValue('"a // b" /* "note" */', singleString())).toBeNull();
+    expect(validateDebugValue("<10 /* first */\n 21>", u32({ max: 20 }))).toMatch(/最大值/);
+  });
+});
+
 describe("validateDebugValue", () => {
   describe("u32 cell arrays", () => {
     const cases: Case[] = [
