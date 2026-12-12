@@ -74,6 +74,14 @@ describe("NavigatorWorkbench", () => {
     fireEvent(window, new Event("resize"));
     expect(separator).toHaveAttribute("aria-valuemax", "308");
     expect(separator).toHaveAttribute("aria-valuenow", "308");
+    vi.mocked(body.getBoundingClientRect).mockReturnValue(new DOMRect(0, 0, 700, 600));
+    fireEvent(window, new Event("resize"));
+    expect(body).toHaveAttribute("data-inspector-position", "below");
+    expect(separator).toHaveAttribute("aria-valuenow", "364");
+    vi.mocked(body.getBoundingClientRect).mockReturnValue(new DOMRect(0, 0, 1000, 600));
+    fireEvent(window, new Event("resize"));
+    expect(body).toHaveAttribute("data-inspector-position", "side");
+    expect(separator).toHaveAttribute("aria-valuenow", "308");
     view.rerender(<NavigatorWorkbench {...slots} inspectorHidden />);
     expect(separator).toHaveAttribute("aria-valuenow", "400");
     view.rerender(<NavigatorWorkbench {...slots} />);

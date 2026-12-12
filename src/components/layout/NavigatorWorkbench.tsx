@@ -47,6 +47,7 @@ function WorkbenchSlots({ pageKey, toolbar, primaryAction, context, notice, navi
   const drag = useRef<{ pointerId: number; x: number; width: number; next?: number } | null>(null);
   const widthKey = `wiseeff.navigator-workbench.width:${pageKey}`;
   const [maximumWidth, setMaximumWidth] = useState(widthLimit);
+  const [inspectorBelow, setInspectorBelow] = useState(false);
   const [preferredWidth, setPreferredWidth] = useState<number | null>(() => {
     try {
       const width = Number(localStorage.getItem(widthKey));
@@ -69,9 +70,13 @@ function WorkbenchSlots({ pageKey, toolbar, primaryAction, context, notice, navi
       const available = body.getBoundingClientRect().width;
       if (!available) return;
       const gap = Number.parseFloat(getComputedStyle(body).columnGap) || 0;
-      const reserved = minimumTaskWidth + gap + (sidePanel ? sidePanel.getBoundingClientRect().width + gap : 0);
+      const room = available - minimumTaskWidth - gap;
+      const panelSpace = sidePanel ? sidePanel.getBoundingClientRect().width + gap : 0;
+      const below = Boolean(sidePanel) && room - panelSpace < minimumWidth;
+      setInspectorBelow(below);
       // A temporary constraint must never overwrite the user's saved preference.
-      setMaximumWidth(Math.max(minimumWidth, Math.floor(Math.min(widthLimit, window.innerWidth * 0.42, available - reserved))));
+      const limit = Math.min(widthLimit, window.innerWidth * 0.42, below ? room : room - panelSpace);
+      setMaximumWidth(Math.max(minimumWidth, Math.floor(limit)));
     };
     const observer = new ResizeObserver(measure);
     observer.observe(body);
@@ -123,6 +128,7 @@ function WorkbenchSlots({ pageKey, toolbar, primaryAction, context, notice, navi
       {context ? <div className="navigator-workbench__context">{context}</div> : null}
       {notice ? <div className="navigator-workbench__notice">{notice}</div> : null}
       <TabPanel className="navigator-workbench__body" id={panelId} aria-labelledby={tabId}
+        data-inspector-position={docked ? (resizableNavigator && inspectorBelow ? "below" : "side") : undefined}
         role={panelId ? "tabpanel" : undefined}>
         <section ref={navigatorRef} className="navigator-workbench__navigator" aria-label={navigatorLabel}>
           <div className="navigator-workbench__navigator-header">
@@ -168,7 +174,8 @@ function WorkbenchSlots({ pageKey, toolbar, primaryAction, context, notice, navi
             : taskState?.kind === "error" ? <SectionError message={taskState.message} detail={taskState.detail} onRetry={taskState.onRetry} />
             : children}
         </TabPanel>
-        {inspector ? <section ref={inspectorRef} className="navigator-workbench__inspector" hidden={inspectorHidden} data-overlay={inspectorOverlay} aria-label={inspectorLabel}>{inspector}</section> : null}
+        {inspector ? <section ref={inspectorRef} className="navigator-workbench__inspector" hidden={inspectorHidden}
+          data-overlay={inspectorOverlay} aria-label={inspectorLabel}>{inspector}</section> : null}
       </TabPanel>
     </div>
   );
