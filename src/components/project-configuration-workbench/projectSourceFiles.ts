@@ -62,7 +62,7 @@ export function draftInputError(files: EditableProjectSource[], required: string
 }
 
 export async function readProjectSourceSelection(files: File[], directory: boolean): Promise<{
-  members: ImportedProjectSource[]; ignored: number; platformVersionId?: string; requiredPrivatePaths?: string[];
+  members: ImportedProjectSource[]; ignored: number; directoryName?: string; platformVersionId?: string; requiredPrivatePaths?: string[];
 }> {
   const supported = files.filter(file => projectSourceExtension.test(file.name));
   const ignored = files.length - supported.length;
@@ -109,5 +109,7 @@ export async function readProjectSourceSelection(files: File[], directory: boole
     });
     return {members:restored, ignored:ignored - 1, requiredPrivatePaths:parsed.data.requiredPrivatePaths, platformVersionId:parsed.data.platformVersionId};
   }
-  return {members, ignored};
+  // A loose directory belongs to the project path. Only a restored manifest owns its root.
+  if (directory && !root) throw new Error("未能读取所选目录名，请重新选择目录。");
+  return {members, ignored, directoryName: root};
 }

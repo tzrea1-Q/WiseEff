@@ -496,7 +496,75 @@ describe("createDtsToolchainRunner", () => {
     const result = await runner.validate(happyConfigSet(), { mode: "release", timeoutMs: 50 });
     expect(result.ok).toBe(false);
     expect(result.failureCode).toBe("timeout");
-    expect(result.diagnostics.some((d) => /timed out/i.test(d.message))).toBe(true);
+    expect(result.diagnostics).toContainEqual(expect.objectContaining({
+      code: "timeout", stage: "dtc", message: "基础设备树编译超时（dtc，限时 0.05 秒）。后续校验未执行。"
+    }));
+  });
+
+  it("measures each stage without logging paths, compiler output or source text", async () => {
+    const events: Record<string, unknown>[] = [];
+    const runner = createDtsToolchainRunner({
+      logStage: row => events.push(row),
+      probeTools: async () => pinnedProbe(),
+      spawnFn: fakeSpawnScript((command, args) => {
+        if (args.includes("-o")) writeFileSync(args[args.indexOf("-o") + 1], command === "dtc" ? "blob" : "merged");
+        return { code: 0, stdout: "private-output" };
+      })
+    });
+    for (const stage of ["BASE", "OVERLAY", "MERGE", "STRUCTURE"]) vi.stubEnv(`WISEEFF_DTS_${stage}_TIMEOUT_MS`, undefined);
+    try {
+      expect((await runner.validate(happyConfigSet(), { lintLinuxBindings: true })).ok).toBe(true);
+      expect(events).toMatchObject([
+        { stage: "base", timeoutMs: 120000, outputBytes: 4 },
+        { stage: "overlay", timeoutMs: 120000, outputBytes: 4, overlayIndex: 0 },
+        { stage: "merge", timeoutMs: 300000, outputBytes: 6 },
+        { stage: "structure", timeoutMs: 120000 },
+        { stage: "schema", timeoutMs: 30000 },
+      ]);
+      for (const event of events) expect(event).toMatchObject({
+        event: "dts-toolchain-stage", runId: events[0].runId, status: "passed", elapsedMs: expect.any(Number),
+        exitCode: 0, overlayCount: 1, dtc: "1.8.1", fdtoverlay: "1.8.1"
+      });
+      expect(JSON.stringify(events)).not.toMatch(/private-output|board\.dts|power\.dtso|wiseeff,test|toolchain-fixture/);
+
+      vi.stubEnv("WISEEFF_DTS_BASE_TIMEOUT_MS", "900000");
+      vi.stubEnv("WISEEFF_DTS_OVERLAY_TIMEOUT_MS", "0");
+      vi.stubEnv("WISEEFF_DTS_MERGE_TIMEOUT_MS", "900001");
+      vi.stubEnv("WISEEFF_DTS_STRUCTURE_TIMEOUT_MS", "75s");
+      events.length = 0;
+      expect((await runner.validate(happyConfigSet())).ok).toBe(true);
+      expect(events.map(row => row.timeoutMs)).toEqual([900000, 120000, 300000, 120000]);
+      events.length = 0;
+      expect((await runner.validate(happyConfigSet(), {timeoutMs: 2000})).ok).toBe(true);
+      expect(events.map(row => row.timeoutMs)).toEqual([2000, 2000, 2000, 2000]);
+    } finally { vi.unstubAllEnvs(); }
+  });
+
+  it("stops a hung merge at its own deadline, preserving warnings and skipping structural validation", async () => {
+    const events: Record<string, unknown>[] = [];
+    const runner = createDtsToolchainRunner({
+      logStage: row => events.push(row),
+      probeTools: async () => pinnedProbe(),
+      spawnFn: fakeSpawnScript((command, args) => {
+        if (command === "fdtoverlay") return { hang: true };
+        writeFileSync(args[args.indexOf("-o") + 1], "blob");
+        return { code: 0, stderr: `${args.at(-1)}:2.1-2: Warning (test): example\n` };
+      })
+    });
+    vi.stubEnv("WISEEFF_DTS_MERGE_TIMEOUT_MS", "1000");
+    try {
+      const result = await runner.validate(happyConfigSet(), { mode: "release" });
+      expect(result).toMatchObject({ok: false, failureCode: "timeout"});
+      expect(result.diagnostics).toMatchObject([
+        {severity: "warning"}, {severity: "warning"},
+        {severity: "error", code: "timeout", stage: "fdtoverlay",
+          message: "设备树合并超时（fdtoverlay，限时 1 秒）。基础设备树和 1 个 Overlay 均已编译成功，未执行合并后的结构校验。"}
+      ]);
+      expect(events).toMatchObject([
+        {stage: "base"}, {stage: "overlay"}, {stage: "merge", status: "timeout", exitCode: null, timeoutMs: 1000}
+      ]);
+      expect(result.artifacts.effectiveDtbSha256).toBeUndefined();
+    } finally { vi.unstubAllEnvs(); }
   });
 
   it("rejects path escape in logical file names", async () => {

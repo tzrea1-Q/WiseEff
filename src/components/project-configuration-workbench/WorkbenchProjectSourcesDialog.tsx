@@ -20,6 +20,7 @@ import {
   type EditableProjectSource, type ImportedProjectSource,
 } from "./projectSourceFiles";
 import "./workbench-project-sources.css";
+import { ProjectSourcePathsDialog, type DirectorySelection } from "./ProjectSourcePathsDialog";
 import { downloadProjectSourceArchive } from "./workbenchShellHelpers";
 
 const pageSize = 30;
@@ -34,6 +35,7 @@ export function WorkbenchProjectSourcesDialog({projectId, configSetId, configNam
   const [files, setFiles] = useState<EditableProjectSource[]>([]);
   const [requiredText, setRequiredText] = useState("");
   const [selectedKey, setSelectedKey] = useState("");
+  const [paths, setPaths] = useState<DirectorySelection | "prefix" | null>(null);
   const [filter, setFilter] = useState(""), [page, setPage] = useState(0);
   const [dirty, setDirty] = useState(false), [stale, setStale] = useState(false);
   const [pending, setPending] = useState<"load" | "read" | "save" | "discard" | "download" | null>("load");
@@ -78,6 +80,12 @@ export function WorkbenchProjectSourcesDialog({projectId, configSetId, configNam
     change(); setFiles(items => items.map(file => file.key === selectedKey ? {...file, ...update} : file));
   }
 
+  function addSources(incoming: ImportedProjectSource[], ignored: number) {
+    const merged = mergeProjectSources(files, incoming);
+    setFiles(merged.members); setSelectedKey(merged.firstKey); setPage(0); setFilter(""); setDirty(true);
+    setNotice("已读取 " + incoming.length + " 个源码文件，其中替换 " + merged.replaced + " 个同路径文件。" + (ignored ? " 已忽略 " + ignored + " 项。" : ""));
+  }
+
   async function importFiles(picked: File[], kind: "files" | "directory" | "zip") {
     if (!picked.length || working.current) return;
     working.current = true; setPending("read"); setError(""); setNotice("");
@@ -92,16 +100,18 @@ export function WorkbenchProjectSourcesDialog({projectId, configSetId, configNam
         archiveRequired = result.requiredPrivatePaths; platform = result.platformVersionId;
       } else {
         const result = await readProjectSourceSelection(picked, kind === "directory");
+        if (result.directoryName && result.members.length) {
+          if (active.current) setPaths({name:result.directoryName, members:result.members, ignored:result.ignored});
+          return;
+        }
         incoming = result.members; ignored = result.ignored;
         archiveRequired = result.requiredPrivatePaths; platform = result.platformVersionId;
       }
       if (!active.current) return;
       if (!incoming.length) {setNotice("所选内容中没有可导入的项目源码，已忽略 " + ignored + " 项。"); return;}
-      const merged = mergeProjectSources(files, incoming);
-      setFiles(merged.members); setSelectedKey(merged.firstKey); setPage(0); setFilter(""); setDirty(true);
+      addSources(incoming, ignored);
       if (archiveRequired) setRequiredText([...new Set([...required, ...archiveRequired])].join("\n"));
       if (platform) setSuggestedPlatform(platform);
-      setNotice("已读取 " + incoming.length + " 个源码文件，其中替换 " + merged.replaced + " 个同路径文件。" + (ignored ? " 已忽略 " + ignored + " 项。" : ""));
     } catch (cause) {
       if (active.current) setError(presentError(cause, "读取项目源码失败。"));
     } finally {working.current = false; if (active.current) setPending(null);}
@@ -175,6 +185,7 @@ export function WorkbenchProjectSourcesDialog({projectId, configSetId, configNam
                 setFiles(items => [...items, {key, sourceName: "", content: "", role: "include"}]);
                 setPage(Math.floor(files.length / pageSize));
               }}><FilePlus2 />新建文件</Button>
+              <Button size="sm" variant="ghost" disabled={locked || !files.length} onClick={() => setPaths("prefix")}>批量添加前缀</Button>
               <Button size="sm" variant="ghost" disabled={locked || !files.length || Boolean(inputError)} onClick={() => void download()}>
                 <Download />{pending === "download" ? "正在打包…" : "下载项目源码"}
               </Button>
@@ -230,6 +241,14 @@ export function WorkbenchProjectSourcesDialog({projectId, configSetId, configNam
         </footer>
       </>}
     </ModalDialog>
+    {paths && <ProjectSourcePathsDialog selection={paths} files={files} required={required}
+      onCancel={() => setPaths(null)}
+      onImport={(members, ignored) => {addSources(members, ignored); setPaths(null);}}
+      onRename={(members, nextRequired, first, count) => {
+        change(); setFiles(members); setRequiredText(nextRequired.join("\n")); setSelectedKey(first.key);
+        setFilter(""); setPage(Math.floor(members.indexOf(first) / pageSize)); setPaths(null);
+        setNotice("已为 " + count + " 个文件添加目录前缀。请核对源码中的 include 路径。");
+      }} />}
     <SettingsLeaveGuard dirty={dirty} saving={pending === "save"} description="离开将放弃尚未保存的项目源码修改。" />
     <ConfirmDialog open={confirmation !== null} title={confirmation === "discard" ? "丢弃已保存的项目源码草稿？" : "放弃未保存的修改？"}
       description={confirmation === "discard" ? "将移除此配置的源码草稿。已生效的配置和历史修订保持原样。" : "当前窗口中尚未保存的源码和路径修改将丢失。"}
