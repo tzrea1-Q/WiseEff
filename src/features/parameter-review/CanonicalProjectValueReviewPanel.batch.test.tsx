@@ -72,6 +72,37 @@ function repository(source: SourceFixture = diff) {
 }
 
 describe("canonical batch reviewer", () => {
+  it("opens a typed batch without requiring the single-request list", async () => {
+    const repo = repository();
+    vi.mocked(repo.listProjectValueChangeRequests!).mockRejectedValue(new Error("503 singles unavailable"));
+    vi.mocked(repo.listProjectValueBatchChangeRequests!).mockResolvedValue({ items: [batch] } as never);
+    render(<CanonicalProjectValueReviewPanel projectId="project-1" repository={repo} currentUserId="reviewer-1"
+      detailOnly requestKind="batch" initialRequestId={batch.id} />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "批准全部 2 项" })).toBeEnabled());
+    expect(repo.listProjectValueChangeRequests).not.toHaveBeenCalled();
+    expect(repo.getProjectValueBatchChangeRequest).toHaveBeenCalledWith("project-1", batch.id);
+    expect(repo.reviewProjectValueChangeRequest).not.toHaveBeenCalled();
+  });
+
+  it("blocks a typed batch without falling back to a single or a detail read after losing batch permission", async () => {
+    const repo = repository();
+    render(<CanonicalProjectValueReviewPanel projectId="project-1" repository={repo} currentUserId="reviewer-1"
+      detailOnly requestKind="batch" initialRequestId={batch.id} allowBatchList={false} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("新版参数请求暂不可用");
+    expect(repo.listProjectValueChangeRequests).not.toHaveBeenCalled();
+    expect(repo.listProjectValueBatchChangeRequests).not.toHaveBeenCalled();
+    expect(repo.getProjectValueBatchChangeRequest).not.toHaveBeenCalled();
+  });
+
+  it("keeps ordinary value requests readable when the separate batch list is unavailable", async () => {
+    const repo = repository();
+    render(<CanonicalProjectValueReviewPanel projectId="project-1" repository={repo} currentUserId="author-1"
+      mineOnly allowBatchList={false} />);
+    await waitFor(() => expect(repo.listProjectValueChangeRequests).toHaveBeenCalledWith("project-1", { mine: true, status: "pending" }));
+    expect(repo.listProjectValueBatchChangeRequests).not.toHaveBeenCalled();
+    expect(repo.reviewProjectValueChangeRequest).not.toHaveBeenCalled();
+  });
+
   it("refreshes the same batch without losing a cancelled rejection or submitting a decision", async () => {
     const repo = repository();
     const panel = (refreshVersion: number) => <CanonicalProjectValueReviewPanel projectId="project-1"

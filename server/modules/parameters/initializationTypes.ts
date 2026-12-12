@@ -1,16 +1,9 @@
-export type ProjectInitializationStatus =
-  | "not_initialized"
-  | "initialization_draft"
-  | "initialization_pending_review"
-  | "initialization_rejected"
-  | "initialized";
-
 export type InitializationRiskLevel = "High" | "Medium" | "Low";
 export type { InitializationConfigSnapshot } from "../../../src/domain/parameters/initializationTypes";
 import type { InitializationConfigSnapshot } from "../../../src/domain/parameters/initializationTypes";
 
 export type InitializationSnapshotItemDto = {
-  /** Stable id within the draft (not the target binding id). */
+  /** Stable id within the preview (not the target binding id). */
   id: string;
   sourceProjectId: string;
   sourceProjectParameterBindingId: string;
@@ -40,46 +33,8 @@ export type InitializationSnapshotItemDto = {
   notes?: string;
 };
 
-export type InitializationDraftDto = {
+export type ProjectSeed = {
   sourceConfigSnapshots?: InitializationConfigSnapshot[];
-  id: string;
-  organizationId: string;
-  projectId: string;
-  projectName: string;
-  projectCode: string;
-  ownerUserId: string | null;
-  sourceProjectIds: string[];
-  primarySourceProjectId: string | null;
-  supplementSourceProjectIds: string[];
-  selectedModuleIds: string[];
-  selectedRisks: InitializationRiskLevel[];
-  selectedSourceBindingIds: string[];
-  bindingSnapshots: InitializationSnapshotItemDto[];
-  emptyLibrary: boolean;
-  notes: string;
-  createdByUserId: string | null;
-  createdAt: string;
-  updatedAt: string;
-};
-
-export type InitializationReviewDto = {
-  id: string;
-  draftId: string;
-  organizationId: string;
-  projectId: string;
-  status: "pending" | "approved" | "rejected";
-  submittedByUserId: string | null;
-  submittedByName?: string | null;
-  submittedAt: string;
-  reviewedByUserId?: string | null;
-  reviewedByName?: string | null;
-  reviewedAt?: string;
-  rejectionReason?: string;
-};
-
-export type UpsertInitializationDraftInput = {
-  sourceConfigSnapshots?: InitializationConfigSnapshot[];
-  projectId: string;
   projectName: string;
   projectCode: string;
   ownerUserId: string;

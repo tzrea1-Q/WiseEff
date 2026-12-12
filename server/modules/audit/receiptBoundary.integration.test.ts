@@ -61,6 +61,7 @@ describe("client audit events cannot mint configuration commit receipts", () => 
 
   it.each([
     { app: "client-application", kind: "config-set", action: "imported", targetType: "dts-config-set" },
+    { app: "parameter-admin", kind: "project-source-copied", action: "copy", targetType: "project" },
     { app: "parameter-admin", kind: "project-initialization-approved", action: "approve", targetType: "project-parameter-initialization-review" }
   ])("refuses client-supplied $kind source admission receipts", async (event) => {
     const response = await post("/api/v1/audit-events", { ...event, severity: "Medium", projectId, targetId: "not-a-server-commit",

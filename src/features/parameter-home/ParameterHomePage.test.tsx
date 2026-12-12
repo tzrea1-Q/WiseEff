@@ -151,15 +151,26 @@ describe("ParameterHomePage", () => {
     expect(destination.searchParams.get("organizationId")).toBe(operatingOrganizationId ?? null);
   });
 
-  it("requires a project choice before opening an aggregate review queue", () => {
+  it.each([
+    ["software-committer", /处理待审阅参数变更/, "review"],
+    ["hardware-user", /补充被退回的参数修改/, "mine"]
+  ] as const)("opens %s aggregate changes without forcing a project choice", (roleId, action, scope) => {
     const onNavigate = vi.fn();
-    renderPage({ roleId: "software-committer", onNavigate });
-    fireEvent.click(screen.getByRole("button", { name: /处理待审阅参数变更/ }));
+    renderPage({ roleId, onNavigate });
+    fireEvent.click(screen.getByRole("button", { name: action }));
+    expect(screen.queryByRole("dialog", { name: "选择要查看的项目" })).not.toBeInTheDocument();
+    expect(onNavigate).toHaveBeenCalledWith(`/parameter-changes?scope=${scope}`);
+  });
+
+  it("still requires a project choice before editing aggregate drafts", () => {
+    const onNavigate = vi.fn();
+    renderPage({ roleId: "hardware-user", onNavigate });
+    fireEvent.click(screen.getByRole("button", { name: /继续未提交的参数草稿/ }));
     expect(onNavigate).not.toHaveBeenCalled();
     const dialog = screen.getByRole("dialog", { name: "选择要查看的项目" });
     const project = initialState.configDraft.projects[0];
     fireEvent.click(within(dialog).getByRole("button", { name: project.name }));
-    expect(onNavigate).toHaveBeenCalledWith(`/parameter-changes?scope=review&project=${project.id}`);
+    expect(onNavigate).toHaveBeenCalledWith(`/parameters?project=${project.id}`);
   });
   it("defaults to the overview workbench page", () => {
     renderPage({ roleId: "hardware-user" });

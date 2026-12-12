@@ -744,21 +744,9 @@ GET   /api/v1/product-feedback/:id/attachments/:attachmentId/content
 
 ## 项目参数初始化
 
-新建项目的一次性语义 binding 库初始化（`projects.initialization_status`）。创建者草稿/提交；Admin 批准/驳回。审计 kind：`project-initialization-submitted` / `approved` / `rejected`。
+管理员通过 `POST /api/v1/parameters/admin/projects` 创建项目。省略 `seed` 即创建空项目。指定来源时，服务端在创建事务内复核来源并建立所选绑定或独立配置副本。来源预览沿用 `POST /api/v1/parameters/projects/:projectId/initialization/preview` 与 `POST /api/v1/parameters/projects/:projectId/initialization/copy-preview`。
 
-| Method | Path | Purpose |
-| --- | --- | --- |
-| `GET` | `/api/v1/parameters/projects/:projectId/initialization` | 状态 + 可选草稿 |
-| `PUT` | `/api/v1/parameters/projects/:projectId/initialization/draft` | 写入草稿（语义快照或 `emptyLibrary`） |
-| `POST` | `/api/v1/parameters/projects/:projectId/initialization/preview` | 服务端主源/补充源合并预览 |
-| `POST` | `/api/v1/parameters/projects/:projectId/initialization/submit` | 提交待审阅 |
-| `GET` | `/api/v1/parameters/admin/initialization-reviews` | 待审列表（Admin） |
-| `POST` | `/api/v1/parameters/admin/initialization-reviews/:reviewId/approve` | 批准并物化 binding |
-| `POST` | `/api/v1/parameters/admin/initialization-reviews/:reviewId/reject` | 带原因驳回 |
-
-当 `initialization_status` ≠ `initialized` 时，`POST /api/v1/parameter-submission-rounds` 失败关闭。
-
-Admin 项目摘要（`GET/POST /api/v1/parameters/admin/projects`）同时返回运维态 `status`（`initialized` | `maintenance`）与 `initializationStatus`（`projects.initialization_status`）。项目清单状态列在 init 未完成时优先展示 init 状态。
+项目生命周期只使用 `status`（在研、维护、已归档）。初始化草稿、提交、状态及审批接口已退役。迁移 0399 将待审记录标为 `retired`，保留既往决策，不改动既有项目参数。普通参数修改继续执行权限校验和审阅。
 
 ## 项目参数文件
 

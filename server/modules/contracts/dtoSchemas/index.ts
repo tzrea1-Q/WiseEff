@@ -1,6 +1,6 @@
 import { z, type ZodTypeAny } from "zod";
 import { rebootReloadTargetBodySchema } from "../../dts-reload/schemas";
-import { initializationConfigSnapshotSchema, initializationSnapshotItemSchema, previewInitializationSnapshotBodySchema, upsertInitializationDraftBodySchema } from "../../parameters/schemas";
+import { initializationConfigSnapshotSchema, initializationSnapshotItemSchema, previewInitializationSnapshotBodySchema, createProjectBodySchema } from "../../parameters/schemas";
 import { organizationDeletionDtoSchemaCatalog, organizationDeletionRoutes } from "./organizationDeletion";
 export * from "./organizationDeletion";
 import { accountTransferDtoSchemaCatalog, accountTransferRoutes } from "./accountTransfer";
@@ -75,12 +75,15 @@ export const dtoSchemaCatalog: Record<string, ZodTypeAny> = {
   StructuralReadResponse: structuralReadResponseSchema,
   DtsSearchResponse: dtsSearchResponseSchema,
   PreviewProjectInitializationSnapshotRequest: previewInitializationSnapshotBodySchema,
-  UpsertProjectInitializationDraftRequest: upsertInitializationDraftBodySchema,
+  CreateProjectRequest: createProjectBodySchema,
+  ProjectInitializationSnapshotPreviewResponse: z.object({ items: z.array(initializationSnapshotItemSchema) }),
   ProjectInitializationCompleteCopyPreviewResponse: z.object({ items: z.array(initializationSnapshotItemSchema), configSnapshots: z.array(initializationConfigSnapshotSchema) })
 };
 
 export const dtoSchemaCoveredRouteIds = [
   "dtsReload.rebootTarget",
+  "parameters.admin.createProject",
+  "parameters.initialization.preview",
   "parameters.initialization.completeCopyPreview",
   ...sharedDtsiRoutes.map(route => route.id),
   ...dtsPlatformRoutes.map(route => route.id),

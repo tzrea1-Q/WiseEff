@@ -1,8 +1,7 @@
 import { canPerform, projectReviewRoles } from "@/app/permissions";
-import { InitializationCopySummary } from "@/components/InitializationCopySummary";
+import { mapChangeProjects } from "./changeCenterProjects";
 import { resolveParameterFileRepository } from "@/application/parameters/parameterFileRuntime";
 import { type PageProps } from "@/app/routes";
-import { toLegacyInitializationReview } from "@/application/parameters/initializationUiMappers";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { Button } from "@/components/ui/button";
@@ -13,14 +12,12 @@ import { isValidMergeLink } from "@/domain/parameters/mergeLink";
 import { isActiveSubmissionRound } from "@/domain/parameters/submissionRound";
 import { presentError } from "@/infrastructure/http/presentError";
 import { canActOnReviewRequest, isReviewHistoryForRole, splitChangeRequestsForReviewQueue } from "@/domain/parameters/reviewQueue";
-import { type ProjectParameterInitializationDraft, type ProjectParameterInitializationReview } from "@/domain/parameters/types";
 import { type ChangeRequest, type ParameterSubmissionRound } from "@/domain/prototype/types";
-import { migrateLegacyRoleId } from "@/domain/users/types";
+import { migrateLegacyRoleId, type PlatformRoleId } from "@/domain/users/types";
 import {
   VerticalTimeline,
   findRetainedSubmissionRound,
   formatWorkflowDisplayText,
-  getParameterInitializationReviewStatusLabel,
   type VerticalTimelineItem
 } from "@/features/parameter-review/reviewUi";
 import {
@@ -31,7 +28,7 @@ import {
   shouldShowSubmissionRoundSummary
 } from "@/features/parameter-review/submissionHistoryDiff";
 import { shouldSummarizeReviewChange } from "@/parameterValueKind";
-import { EmptyState, SectionLabel, WorkbenchLayout, getContextQuery, riskLabels } from "@/workbenchUi";
+import { EmptyState, SectionLabel, WorkbenchLayout, getContextQuery } from "@/workbenchUi";
 import { CheckCircle2, CircleOff, FileText, Link2 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import "./parameter-review.css";
@@ -41,14 +38,6 @@ import { StatusBadge } from "./reviewUi";
 import { ReviewImpactList } from "@/components/parameters/ReviewImpactList";
 
 type ParameterReviewMode = "pending" | "history";
-type ParameterInitializationReviewRow = {
-  kind: "initialization";
-  review: ProjectParameterInitializationReview;
-  draft: ProjectParameterInitializationDraft;
-};
-type ParameterReviewRow =
-  | ParameterInitializationReviewRow
-  | { kind: "change"; request: ChangeRequest };
 
 function resolveRetainedUserName(
   users: ReadonlyArray<{ id: string; name: string }>,
@@ -62,7 +51,7 @@ function resolveRetainedUserName(
 }
 
 export function ParameterReviewPage({
-  state,
+  state: initialState,
   dispatch,
   onNavigate,
   search,
@@ -72,17 +61,21 @@ export function ParameterReviewPage({
   sessionPermissions,
   sessionRoles,
   onBusyChange,
-  scopeToProject = false
-}: PageProps) {
+  projectIds,
+  reviewRoles
+}: PageProps & {
+  projectIds?: readonly string[];
+  reviewRoles?: ReadonlyMap<string, readonly PlatformRoleId[]>;
+}) {
   const sourceRepository = useMemo(() => runtimeMode === "api" ? runtime?.parameterFileRepository ?? resolveParameterFileRepository("api") : undefined, [runtimeMode, runtime?.parameterFileRepository]);
-  const reviewProjectId = getContextQuery(search).projectId || state.activeProjectId;
+  const canonicalProjectId = getContextQuery(search).projectId || (projectIds ? "" : initialState.activeProjectId);
+  const queryProjects = useMemo(() => projectIds ?? [canonicalProjectId], [projectIds, canonicalProjectId]);
   const parameterRepository = runtime?.parameterRepository;
-  const parameterInitializationRepository = runtime?.parameterInitializationRepository;
-  const currentUser = state.users.find((user) => user.id === state.currentUserId);
+  const currentUser = initialState.users.find((user) => user.id === initialState.currentUserId);
   const permissionKey = JSON.stringify([currentUser?.isActive, currentUser?.roles, sessionPermissions]);
-  const reviewScope = useMemo(() => ({ parameterRepository, parameterInitializationRepository, runtimeMode,
-    userId: state.currentUserId, projectId: reviewProjectId, activeRoleId: state.activeRoleId, permissionKey }),
-  [parameterRepository, parameterInitializationRepository, runtimeMode, state.currentUserId, reviewProjectId, state.activeRoleId, permissionKey]);
+  const reviewScope = useMemo(() => ({ parameterRepository, queryProjects, runtimeMode,
+    userId: initialState.currentUserId, activeRoleId: initialState.activeRoleId, permissionKey }),
+  [parameterRepository, queryProjects, runtimeMode, initialState.currentUserId, initialState.activeRoleId, permissionKey]);
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [reviewProjection, setReviewProjection] = useState<{
     scope: typeof reviewScope;
@@ -91,67 +84,53 @@ export function ParameterReviewPage({
     error: string | null;
   } | null>(null);
   useEffect(() => {
-    if (runtimeMode !== "api" || !parameterRepository || !reviewProjectId) return;
+    if (runtimeMode !== "api" || !parameterRepository) return;
     let cancelled = false;
     setReviewProjection(null);
-    void Promise.all([
-      parameterRepository.listChangeRequests({ projectId: reviewProjectId }),
-      parameterRepository.listSubmissionRounds({ projectId: reviewProjectId })
-    ]).then(([requests, rounds]) => {
-      if (!cancelled) setReviewProjection({ scope: reviewScope, requests, rounds, error: null });
-    }).catch((error) => {
-      if (!cancelled) {
-        setReviewProjection({ scope: reviewScope, requests: [], rounds: [],
-          error: presentError(error, "审阅记录加载失败，请稍后重试。") });
-        dispatch({ type: "ADD_NOTIFICATION", message: presentError(error, "审阅记录加载失败，请稍后重试。") });
-      }
+    void mapChangeProjects(queryProjects, async (projectId) => {
+      const [requests, rounds] = await Promise.all([
+        parameterRepository.listChangeRequests({ projectId }),
+        parameterRepository.listSubmissionRounds({ projectId })
+      ]);
+      if (!projectIds) return { requests, rounds };
+      // Older DTOs may omit the project. Bind those rows to the server query,
+      // never to the shell's last active project or an unrelated parameter.
+      return {
+        requests: requests.filter((item) => !item.projectId || item.projectId === projectId)
+          .map((item) => item.projectId ? item : { ...item, projectId }),
+        rounds: rounds.filter((round) => round.projectId === projectId)
+      };
+    }, () => cancelled).then(({ results, errors }) => {
+      if (cancelled) return;
+      const error = errors.length ? presentError(errors[0], "审阅记录加载失败，请稍后重试。") : null;
+      setReviewProjection({ scope: reviewScope, requests: results.flatMap((item) => item.requests),
+        rounds: results.flatMap((item) => item.rounds), error });
+      if (error) dispatch({ type: "ADD_NOTIFICATION", message: error });
     });
     return () => { cancelled = true; };
-  }, [dispatch, reviewScope, refreshVersion, runtimeMode, parameterRepository, reviewProjectId]);
+  }, [dispatch, reviewScope, refreshVersion, runtimeMode, parameterRepository, projectIds, queryProjects]);
   const currentReviewProjection = reviewProjection?.scope === reviewScope ? reviewProjection : null;
-  if (runtimeMode === "api" && parameterRepository) {
-    state = {
-      ...state,
-      changeRequests: currentReviewProjection?.requests ?? [],
-      parameterSubmissionRounds: currentReviewProjection?.rounds ?? []
-    };
-  }
+  const state = runtimeMode === "api" && parameterRepository ? {
+    ...initialState,
+    changeRequests: currentReviewProjection?.requests ?? [],
+    parameterSubmissionRounds: currentReviewProjection?.rounds ?? []
+  } : initialState;
   const searchParams = new URLSearchParams(search);
   const requestedUrlRequestId = searchParams.get("request") ?? "";
   const requestedLegacyQueryId = searchParams.get("legacyRequest") ?? "";
-  const reviewerRoleId = migrateLegacyRoleId(state.activeRoleId);
-  const requestedLegacyStateId = requestedLegacyQueryId || (
-    requestedUrlRequestId && (
-      state.changeRequests.some((item) => item.id === requestedUrlRequestId)
-      || state.parameterInitializationReviews.some((item) => item.id === requestedUrlRequestId)
-    )
-      ? requestedUrlRequestId
-      : ""
-  );
-  const requestedLegacyRequest = state.changeRequests.find((request) => request.id === requestedLegacyStateId);
-  const requestedLegacyInitialization = state.parameterInitializationReviews.find(
-    (review) => review.id === requestedLegacyStateId
-  );
-  const requestedLegacyIsHistory = Boolean(
-    (requestedLegacyRequest && (
-      requestedLegacyRequest.status === "已合入"
-      || requestedLegacyRequest.status === "已打回"
-      || isReviewHistoryForRole(reviewerRoleId, requestedLegacyRequest)
-    ))
-    || Boolean(requestedLegacyInitialization && requestedLegacyInitialization.status !== "pending")
-  );
-  const [selectedId, setSelectedId] = useState(() => {
-    // Legacy queue records use an explicit namespace in API mode. A retained
-    // terminal request in the old state queue must never be offered to the
-    // canonical panel as its initial request.
-    const requested = requestedLegacyStateId || requestedUrlRequestId;
-    if (requested && (state.changeRequests.some((item) => item.id === requested) || state.parameterInitializationReviews.some((item) => item.id === requested))) {
-      return requested;
-    }
-    return state.parameterInitializationReviews[0]?.id ?? state.changeRequests[0]?.id ?? "";
-  });
+  const reviewerFor = useCallback((request: ChangeRequest) => {
+    if (!reviewRoles) return migrateLegacyRoleId(state.activeRoleId);
+    const roles = reviewRoles.get(request.projectId ?? "") ?? [];
+    return roles.find((role) => role === "admin")
+      ?? roles.find((role) => canActOnReviewRequest(role, request))
+      ?? roles.find((role) => isReviewHistoryForRole(role, request))
+      ?? roles[0] ?? "guest";
+  }, [reviewRoles, state.activeRoleId]);
+  const requestedLegacyRequest = state.changeRequests.find((request) => request.id === (requestedLegacyQueryId || requestedUrlRequestId));
+  const requestedLegacyIsHistory = requestedLegacyRequest && isReviewHistoryForRole(reviewerFor(requestedLegacyRequest), requestedLegacyRequest);
+  const [selectedId, setSelectedId] = useState(() => requestedLegacyRequest?.id ?? state.changeRequests[0]?.id ?? "");
   const [rejectOpen, setRejectOpen] = useState(false);
-  const [actionTarget, setActionTarget] = useState<ParameterReviewRow | null>(null);
+  const [actionTarget, setActionTarget] = useState<ChangeRequest | null>(null);
   const [advanceConfirmOpen, setAdvanceConfirmOpen] = useState(false);
   const [actionPending, setActionPending] = useState(false);
   const [actionError, setActionError] = useState("");
@@ -167,9 +146,7 @@ export function ParameterReviewPage({
   const [batchProgress, setBatchProgress] = useState<{ done: number; total: number } | null>(null);
   const [batchFailures, setBatchFailures] = useState<Array<{ requestId: string; title: string; notification: string }>>([]);
   const [reviewMode, setReviewMode] = useState<ParameterReviewMode>(requestedLegacyIsHistory ? "history" : "pending");
-  const contextQuery = useMemo(() => getContextQuery(search), [search]);
   const reviewProjectionPending = runtimeMode === "api" && parameterRepository && !currentReviewProjection;
-  const canonicalProjectId = contextQuery.projectId || state.activeProjectId;
   const currentActionScopeKey = reviewScope;
   const mergeLinkTargetRef = useRef({ scopeKey: currentActionScopeKey, requestId: selectedId });
   const mergeLink = mergeLinkTargetRef.current.scopeKey === currentActionScopeKey
@@ -190,101 +167,40 @@ export function ParameterReviewPage({
     setActionMergeLink("");
     setDetailOpenScope(null);
   }, [currentActionScopeKey]);
-  const canReviewCanonical = Boolean(currentUser?.isActive && (!sessionPermissions || sessionPermissions.includes("parameter:review"))
-    && projectReviewRoles(currentUser.roles ?? [], canonicalProjectId).some((role) => role.roleId === "software-committer" || role.roleId === "admin"));
-  const canReviewInitialization = runtimeMode === "api"
-    ? Boolean(currentUser?.isActive && sessionPermissions?.includes("admin:access"))
-    : canPerform(reviewerRoleId, "parameter.review");
-  const projectRequests = useMemo(() => scopeToProject ? state.changeRequests.filter((request) => {
-    const requestProjectId = request.projectId
-      ?? findRetainedSubmissionRound(state.parameterSubmissionRounds, request)?.projectId
-      ?? state.parameters.find((parameter) => parameter.id === request.parameterId)?.projectId;
-    return requestProjectId ? requestProjectId === canonicalProjectId : runtimeMode === "api";
-  }) : state.changeRequests, [scopeToProject, state.changeRequests, state.parameterSubmissionRounds, state.parameters, canonicalProjectId, runtimeMode]);
+  // The canonical API accepts only an organization administrator or a
+  // software committer bound to this project. Scoped admin is insufficient.
+  const canReviewProjectIds = useMemo(() => {
+    if (!currentUser?.isActive || (sessionPermissions && !sessionPermissions.includes("parameter:review"))) return [];
+    const roles = sessionRoles ?? currentUser.roles ?? [];
+    return queryProjects.filter((id) => projectReviewRoles(roles, id).some((role) =>
+      (role.roleId === "admin" && role.projectId === null) || role.roleId === "software-committer"));
+  }, [currentUser?.isActive, currentUser?.roles, queryProjects, sessionPermissions, sessionRoles]);
   const { pending: pendingRequests, history: historyRequests } = useMemo(() => {
-    // API mode's canonical panel owns project-value requests. Keeping the
-    // legacy semantic queue here would duplicate pending work and expose its
-    // old actions beside the canonical workflow. Initialization reviews have
-    // a separate contract and remain visible below.
-    if (runtimeMode === "api") {
-      const nodes = projectRequests.filter((request) => request.editSubjectKind === "node-enablement"
-        && (request.assignedTo === state.currentUserId || reviewerRoleId === "admin"));
-      return {
-        pending: splitChangeRequestsForReviewQueue(reviewerRoleId, nodes).pending,
-        history: splitChangeRequestsForReviewQueue(reviewerRoleId, projectRequests).history
-      };
+    const pending: ChangeRequest[] = [];
+    const history: ChangeRequest[] = [];
+    const allowed = new Set(queryProjects);
+    for (const item of state.changeRequests) {
+      const projectId = item.projectId
+        ?? findRetainedSubmissionRound(state.parameterSubmissionRounds, item)?.projectId
+        ?? state.parameters.find((parameter) => parameter.id === item.parameterId)?.projectId;
+      if (projectIds && (!projectId || !allowed.has(projectId))) continue;
+      const request = item.projectId || !projectId ? item : { ...item, projectId };
+      const role = reviewerFor(request);
+      const split = splitChangeRequestsForReviewQueue(role, [request]);
+      if (split.history.length) history.push(request);
+      // Canonical value changes have their own workflow. Only assigned nodes
+      // (and administrators' nodes) can still be advanced on this surface.
+      if (split.pending.length && (runtimeMode !== "api" || (request.editSubjectKind === "node-enablement"
+        && (request.assignedTo === state.currentUserId || role === "admin")))) pending.push(request);
     }
-    return splitChangeRequestsForReviewQueue(reviewerRoleId, projectRequests);
-  }, [reviewerRoleId, runtimeMode, projectRequests, state.currentUserId]);
-  const pendingInitializationRows = useMemo(
-    () =>
-      canReviewInitialization
-        ? state.parameterInitializationReviews
-            .filter((review) => review.projectId === canonicalProjectId && review.status === "pending")
-            .flatMap((review): ParameterInitializationReviewRow[] => {
-              const draft = state.parameterInitializationDrafts.find((item) => item.id === review.draftId);
-              return draft ? [{ kind: "initialization", review, draft }] : [];
-            })
-        : [],
-    [canReviewInitialization, canonicalProjectId, state.parameterInitializationDrafts, state.parameterInitializationReviews]
-  );
-  const historyInitializationRows = useMemo(
-    () =>
-      canReviewInitialization
-        ? state.parameterInitializationReviews
-            .filter((review) => review.projectId === canonicalProjectId && review.status !== "pending")
-            .flatMap((review): ParameterInitializationReviewRow[] => {
-              const draft = state.parameterInitializationDrafts.find((item) => item.id === review.draftId);
-              return draft ? [{ kind: "initialization", review, draft }] : [];
-            })
-        : [],
-    [canReviewInitialization, canonicalProjectId, state.parameterInitializationDrafts, state.parameterInitializationReviews]
-  );
+    return { pending, history };
+  }, [reviewerFor, runtimeMode, projectIds, queryProjects, state.changeRequests, state.currentUserId, state.parameterSubmissionRounds, state.parameters]);
   const visibleRequests = reviewMode === "history" ? historyRequests : pendingRequests;
-  const visibleInitializationRows = reviewMode === "history" ? historyInitializationRows : pendingInitializationRows;
-
-  const unfilteredReviewRows = useMemo<ParameterReviewRow[]>(
-    () => [...visibleInitializationRows, ...visibleRequests.map((request) => ({ kind: "change" as const, request }))],
-    [visibleInitializationRows, visibleRequests]
-  );
-  const getReviewRowField = useCallback((row: ParameterReviewRow, field: "id" | "projectId" | "project" | "module" | "submitter" | "change" | "status") => {
-    if (row.kind === "initialization") {
-      const submitter = resolveRetainedUserName(state.users, row.review.submittedBy, row.review.submittedByName);
-      const modules = [...new Set(row.draft.parameterSnapshots.map((snapshot) => snapshot.module))];
-      const primaryModule = modules[0] ?? "参数初始化";
-      const moduleText = modules.length > 1 ? `${primaryModule} 等 ${modules.length} 个模块` : primaryModule;
-      const values = {
-        id: row.review.id,
-        projectId: row.draft.projectId,
-        project: row.draft.projectName,
-        module: moduleText,
-        submitter,
-        change: `${row.draft.projectName} → ${row.draft.parameterSnapshots.length} 项参数`,
-        status: getParameterInitializationReviewStatusLabel(row.review.status)
-      };
-      return values[field];
-    }
-
-    const { request } = row;
-    const parameter = state.parameters.find((item) => item.id === request.parameterId);
-    const round = findRetainedSubmissionRound(state.parameterSubmissionRounds, request);
-    const projectId = request.projectId ?? round?.projectId ?? parameter?.projectId;
-    const project = state.configDraft.projects.find((item) => item.id === projectId);
-    const values = {
-      id: request.id,
-      projectId: projectId ?? "",
-      project: project?.name ?? round?.projectName ?? projectId ?? "未关联项目",
-      module: request.module,
-      submitter: request.submitter,
-        change: `${request.currentValue} → ${request.targetValue}`,
-        status: formatWorkflowDisplayText(request.status)
-    };
-    return values[field];
-  }, [state.configDraft.projects, state.parameters, state.parameterSubmissionRounds, state.users]);
-  const reviewRows = unfilteredReviewRows;
-  const selectedRow = reviewRows.find((row) => (row.kind === "initialization" ? row.review.id : row.request.id) === selectedId) ?? reviewRows[0] ?? null;
-  const selected = selectedRow?.kind === "change" ? selectedRow.request : null;
-  const selectedInitialization = selectedRow?.kind === "initialization" ? selectedRow : null;
+  const projectNames = useMemo(() => new Map(state.configDraft.projects.map((project) => [project.id, project.name])), [state.configDraft.projects]);
+  const projectLabel = useCallback((request: ChangeRequest) =>
+    projectNames.get(request.projectId ?? "") ?? findRetainedSubmissionRound(state.parameterSubmissionRounds, request)?.projectName
+      ?? request.projectId ?? "未关联项目", [projectNames, state.parameterSubmissionRounds]);
+  const selected = visibleRequests.find((request) => request.id === selectedId) ?? visibleRequests[0] ?? null;
   const selectedCreatedAt = selected?.createdAtTs || selected?.createdAt || "";
 
   const selectedRound = useMemo(() => {
@@ -295,13 +211,12 @@ export function ParameterReviewPage({
     if (!selected) return null;
     if (selectedRound) return selectedRound;
 
-    const parameter = state.parameters.find((item) => item.id === selected.parameterId);
-    const row = { kind: "change" as const, request: selected };
+    const parameter = state.parameters.find((item) => item.id === selected.parameterId && (!selected.projectId || item.projectId === selected.projectId));
 
     return {
       id: selected.submissionRoundId ?? selected.id,
-      projectId: getReviewRowField(row, "projectId") || "unknown",
-      projectName: getReviewRowField(row, "project"),
+      projectId: selected.projectId || "unknown",
+      projectName: projectLabel(selected),
       submitter: selected.submitter,
       createdAt: selected.createdAt,
       status: selected.status,
@@ -325,12 +240,12 @@ export function ParameterReviewPage({
         }
       ]
     };
-  }, [getReviewRowField, selected, selectedRound, state.parameters]);
+  }, [projectLabel, selected, selectedRound, state.parameters]);
   const selectedDetailItem = selectedDetailRound?.items.find((item) => selected && item.requestId === selected.id && item.parameterId === selected.parameterId);
   const otherRoundItems = selectedDetailRound?.items.filter((item) => item !== selectedDetailItem) ?? [];
   const canExpandSubmission = otherRoundItems.length > 0 || Boolean(selectedDetailItem && isComplexSubmissionHistoryItem(selectedDetailItem));
   const selectedReviewParameter = useMemo(
-    () => (selected ? state.parameters.find((item) => item.id === selected.parameterId) : undefined),
+    () => (selected ? state.parameters.find((item) => item.id === selected.parameterId && (!selected.projectId || item.projectId === selected.projectId)) : undefined),
     [selected, state.parameters]
   );
   const historicalMetadataNotice = reviewMode === "history" && selected && selected.editSubjectKind !== "node-enablement" && !selectedReviewParameter && !selectedRound
@@ -341,17 +256,6 @@ export function ParameterReviewPage({
     selected?.parameterDescription?.trim() ||
     selectedReviewParameter?.description?.trim() ||
     "";
-  const selectedInitializationSubmitter = selectedInitialization
-    ? resolveRetainedUserName(state.users, selectedInitialization.review.submittedBy, selectedInitialization.review.submittedByName)
-    : "";
-  const selectedInitializationPrimarySource = selectedInitialization
-    ? state.configDraft.projects.find((project) => project.id === selectedInitialization.draft.primarySourceProjectId)
-    : null;
-  const selectedInitializationSupplementCount =
-    selectedInitialization?.draft.parameterSnapshots.filter((snapshot) => snapshot.sourceRole === "supplement").length ?? 0;
-  const selectedInitializationConfirmationCount =
-    selectedInitialization?.draft.parameterSnapshots.filter((snapshot) => snapshot.needsRecommendedValueConfirmation).length ?? 0;
-
   useEffect(() => {
     const previous = mergeLinkTargetRef.current;
     // A refresh briefly clears selection; only a real target or scope change discards the draft.
@@ -378,30 +282,7 @@ export function ParameterReviewPage({
     setActionPending(true);
     setActionError("");
     try {
-      if (actionTarget.kind === "initialization") {
-        if (!canReviewInitialization) return;
-        if (runtimeMode === "api" && parameterInitializationRepository) {
-          const review = await parameterInitializationRepository.reject(
-            actionTarget.review.id,
-            reason
-          );
-          if (actionScopeRef.current !== actionScopeKey) return;
-          dispatch({
-            type: "HYDRATE_PARAMETER_INITIALIZATION",
-            reviews: state.parameterInitializationReviews.map((item) =>
-              item.id === review.id ? toLegacyInitializationReview(review) : item
-            ),
-            statuses: { [review.projectId]: "initialization_rejected" }
-          });
-          dispatch({ type: "ADD_NOTIFICATION", message: `参数初始化已驳回：${reason}` });
-        } else {
-          dispatch({ type: "REJECT_PARAMETER_INITIALIZATION", reviewId: actionTarget.review.id, reason });
-        }
-        setRejectOpen(false);
-        setActionTarget(null);
-        return;
-      }
-      const selected = actionTarget.request;
+      const selected = actionTarget;
       const result = parameterActions
         ? await parameterActions.reviewChange({ requestId: selected.id, decision: "reject", note: reason })
         : await Promise.resolve(dispatch({ type: "REJECT_REVIEW", requestId: selected.id, reason }));
@@ -423,20 +304,7 @@ export function ParameterReviewPage({
     setActionPending(true);
     setActionError("");
     try {
-      if (actionTarget.kind === "initialization") {
-        if (!canReviewInitialization) return;
-        if (runtimeMode === "api" && parameterInitializationRepository) {
-          const review = await parameterInitializationRepository.approve(actionTarget.review.id);
-          if (actionScopeRef.current !== actionScopeKey) return;
-          dispatch({ type: "APPROVE_PARAMETER_INITIALIZATION", reviewId: review.id });
-          dispatch({ type: "HYDRATE_PROJECT_INITIALIZATION_STATUS", projectId: review.projectId, status: "initialized" });
-        } else {
-          dispatch({ type: "APPROVE_PARAMETER_INITIALIZATION", reviewId: actionTarget.review.id });
-        }
-        setAdvanceConfirmOpen(false);
-        return;
-      }
-      const selected = actionTarget.request;
+      const selected = actionTarget;
       const requiresMergeLink = selected.status === "软件User合入";
       const trimmedMergeLink = actionMergeLink.trim();
       if (requiresMergeLink && !isValidMergeLink(trimmedMergeLink)) return;
@@ -463,7 +331,7 @@ export function ParameterReviewPage({
     }
   };
   const openDecision = (decision: "advance" | "reject") => {
-    setActionTarget(selectedRow);
+    setActionTarget(selected);
     setActionScopeKey(currentActionScopeKey);
     setActionMergeLink(mergeLink);
     setActionError("");
@@ -476,20 +344,12 @@ export function ParameterReviewPage({
   };
   // Batch advance targets review stages only: the merge stage (软件User合入)
   // requires a per-request merge link and stays single-item.
-  const batchableRequests = useMemo(
-    () =>
-      reviewMode === "pending"
-        ? reviewRows.flatMap((row) =>
-            row.kind === "change" &&
-            (visibleLegacyIds === null || visibleLegacyIds.includes(row.request.id)) &&
-            row.request.status !== "软件User合入" &&
-            canActOnReviewRequest(reviewerRoleId, row.request)
-              ? [row.request]
-              : []
-          )
-        : [],
-    [reviewMode, reviewRows, reviewerRoleId, visibleLegacyIds]
-  );
+  const batchableRequests = useMemo(() => {
+    if (reviewMode !== "pending") return [];
+    const visible = visibleLegacyIds === null ? null : new Set(visibleLegacyIds);
+    return visibleRequests.filter((request) => (!visible || visible.has(request.id))
+      && request.status !== "软件User合入" && canActOnReviewRequest(reviewerFor(request), request));
+  }, [reviewMode, visibleRequests, reviewerFor, visibleLegacyIds]);
   const batchableIds = useMemo(() => new Set(batchableRequests.map((request) => request.id)), [batchableRequests]);
   const selectedBatchRequests = batchableRequests.filter((request) => batchSelectedIds.has(request.id));
   const toggleBatchId = (requestId: string) => {
@@ -562,34 +422,31 @@ export function ParameterReviewPage({
     const failedIds = new Set(failures.map((failure) => failure.requestId));
     setBatchSelectedIds(new Set(targets.filter((request) => failedIds.has(request.id)).map((request) => request.id)));
   };
-  const canActOnSelectedReview = selected ? canActOnReviewRequest(reviewerRoleId, selected) : false;
-  const canRejectSelectedReview = canPerform(reviewerRoleId, "parameter.review");
+  const canActOnSelectedReview = selected ? canActOnReviewRequest(reviewerFor(selected), selected) : false;
+  const canRejectSelectedReview = selected && canPerform(reviewerFor(selected), "parameter.review");
   const reviewPageTitle = "变更审阅";
   const selectLegacyRequest = useCallback((id: string | null, view: ParameterReviewMode) => {
     setSelectedId(id ?? "");
     setReviewMode(view);
   }, []);
   const inboxLegacyRows: ReviewInboxRow[] = [
-    ...pendingInitializationRows.map((row) => ({ row, view: "pending" as const })),
-    ...historyInitializationRows.map((row) => ({ row, view: "history" as const })),
-    ...pendingRequests.map((request) => ({ row: { kind: "change" as const, request }, view: "pending" as const })),
-    ...historyRequests.map((request) => ({ row: { kind: "change" as const, request }, view: "history" as const }))
-  ].map(({ row, view }) => ({ id: getReviewRowField(row, "id"), kind: "legacy", view,
-    parameterId: row.kind === "change" ? row.request.parameterId : undefined,
-    typeLabel: row.kind === "initialization" ? "参数初始化" : row.request.editSubjectKind === "node-enablement" ? "节点状态" : runtimeMode === "api" ? "历史参数" : "参数变更",
-    projectId: getReviewRowField(row, "projectId"), project: getReviewRowField(row, "project"),
-    module: getReviewRowField(row, "module"), title: row.kind === "change" ? row.request.title : `${row.draft.projectName} 初始化`,
-    submitter: getReviewRowField(row, "submitter"), status: getReviewRowField(row, "status"),
-    createdAt: row.kind === "change" ? row.request.createdAtTs || row.request.createdAt : row.review.submittedAt,
-    handledAt: view === "history" ? row.kind === "change" ? row.request.updatedAt : row.review.reviewedAt : undefined,
-    assignedToId: row.kind === "change" ? row.request.assignedTo : undefined,
-    handledBy: view === "history" ? row.kind === "initialization"
-      ? resolveRetainedUserName(state.users, row.review.reviewedBy, row.review.reviewedByName)
-      : (() => {
-        const decision = state.parameterReviewDecisions.filter((item) => item.requestId === row.request.id).sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0];
-        return decision ? resolveRetainedUserName(state.users, decision.reviewerUserId, decision.reviewerName) : undefined;
-      })() : undefined,
-    assignedTo: row.kind === "change" ? resolveRetainedUserName(state.users, row.request.assignedTo) : view === "pending" ? "参数管理员" : resolveRetainedUserName(state.users, row.review.reviewedBy, row.review.reviewedByName)
+    ...pendingRequests.map((request) => ({ request, view: "pending" as const })),
+    ...historyRequests.map((request) => ({ request, view: "history" as const }))
+  ].map(({ request, view }) => ({
+    id: request.id, kind: "legacy", view,
+    parameterId: request.parameterId,
+    typeLabel: request.editSubjectKind === "node-enablement" ? "节点状态" : runtimeMode === "api" ? "历史参数" : "参数变更",
+    projectId: request.projectId ?? "", project: projectLabel(request),
+    module: request.module, title: request.title,
+    submitter: request.submitter, status: formatWorkflowDisplayText(request.status),
+    createdAt: request.createdAtTs || request.createdAt,
+    handledAt: view === "history" ? request.updatedAt : undefined,
+    assignedToId: request.assignedTo,
+    handledBy: view === "history" ? (() => {
+      const decision = state.parameterReviewDecisions.filter((item) => item.requestId === request.id).sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0];
+      return decision ? resolveRetainedUserName(state.users, decision.reviewerUserId, decision.reviewerName) : undefined;
+    })() : undefined,
+    assignedTo: resolveRetainedUserName(state.users, request.assignedTo)
   }));
   const mergeUrl =
     selected?.status === "已合入" && selected.reviewerNote && isValidMergeLink(selected.reviewerNote)
@@ -616,9 +473,10 @@ export function ParameterReviewPage({
 
   return (
     <WorkbenchLayout title={reviewPageTitle}>
-      <ReviewInbox projectId={canonicalProjectId} repository={runtimeMode === "api" ? runtime?.parameterCatalogRepository : undefined}
+      <ReviewInbox projectId={canonicalProjectId} projectIds={projectIds} canReviewProjectIds={canReviewProjectIds}
+        repository={runtimeMode === "api" ? runtime?.parameterCatalogRepository : undefined}
         sourceRepository={sourceRepository}
-        state={state} search={search} runtimeMode={runtimeMode} sessionPermissions={sessionPermissions} sessionRoles={sessionRoles} parameterActions={parameterActions} canReview={canReviewCanonical} legacyRows={inboxLegacyRows}
+        state={state} search={search} runtimeMode={runtimeMode} sessionPermissions={sessionPermissions} sessionRoles={sessionRoles} parameterActions={parameterActions} legacyRows={inboxLegacyRows}
         onNavigate={onNavigate}
         busy={actionPending || batchProgress !== null}
         onBusyChange={onBusyChange}
@@ -629,7 +487,7 @@ export function ParameterReviewPage({
           if (row.kind !== "legacy") return row.title;
           const request = state.changeRequests.find((item) => item.id === row.id);
           if (!request) return row.title;
-          const parameter = state.parameters.find((item) => item.id === request.parameterId);
+          const parameter = state.parameters.find((item) => item.id === request.parameterId && (!request.projectId || item.projectId === request.projectId));
           return <ReviewChangeValueSummary parameter={parameter} request={request} />;
         }}
         onLegacySelect={selectLegacyRequest}
@@ -661,8 +519,8 @@ export function ParameterReviewPage({
             title="确认批量通过"
             description={
               <p>
-                将通过选中的 {batchTargets.length} 项当前检视，失败项会保留在列表并分别说明原因；
-                合入阶段的请求不在批量范围内。
+                将通过选中的 {batchTargets.length} 项当前检视，失败项会保留在列表。合入阶段的请求不在批量范围内。
+                {projectIds && projectIds.length > 1 ? <>涉及项目为 {[...new Set(batchTargets.map(projectLabel))].join("、")}。</> : null}
               </p>
             }
             confirmLabel={`通过 ${batchTargets.length} 项`}
@@ -681,99 +539,8 @@ export function ParameterReviewPage({
           aria-label={`选择 ${row.title} 加入批量通过`} checked={batchSelectedIds.has(row.id)}
           disabled={actionPending || batchProgress !== null}
           onClick={(event) => event.stopPropagation()} onChange={() => toggleBatchId(row.id)} /> : null : undefined}
-        renderLegacyDetail={() => <>
-        {selectedInitialization ? (
-          <>
-            <div className="detail-card review-detail-hero">
-              <h3>{selectedInitialization.draft.projectName} 初始化</h3>
-              <StatusBadge status={getParameterInitializationReviewStatusLabel(selectedInitialization.review.status)} />
-              <p className="review-detail-hero__meta">
-                提交人 {selectedInitializationSubmitter} · 提交时间 <time dateTime={selectedInitialization.review.submittedAt}
-                  title={formatAbsolute(selectedInitialization.review.submittedAt)}>{formatRelativeOrAbsolute(selectedInitialization.review.submittedAt)}</time>
-              </p>
-              {selectedInitialization.draft.notes.trim() ? <p>{selectedInitialization.draft.notes}</p> : null}
-            </div>
-            {selectedInitialization.draft.sourceConfigSnapshots ? <InitializationCopySummary snapshots={selectedInitialization.draft.sourceConfigSnapshots} projects={state.configDraft.projects} /> : null}
-            <section className="review-legacy-section" aria-label="将建立的参数">
-              <h3>将建立的参数（{selectedInitialization.draft.parameterSnapshots.length} 项）</h3>
-              <p>主来源 {selectedInitializationPrimarySource?.name || "来源名称未记录"}
-                {selectedInitializationSupplementCount > 0 ? `；其中 ${selectedInitializationSupplementCount} 项来自补充来源` : ""}。
-                {selectedInitializationConfirmationCount > 0 ? <a href="#initialization-snapshots">{selectedInitializationConfirmationCount} 项推荐值需核对</a> : null}
-              </p>
-              <ol className="review-initialization-list" id="initialization-snapshots">{[...selectedInitialization.draft.parameterSnapshots]
-                .sort((left, right) => Number(right.needsRecommendedValueConfirmation) - Number(left.needsRecommendedValueConfirmation)).map((snapshot) => <li className="review-initialization-list__item" key={snapshot.parameterId}>
-                <strong>{snapshot.displayName || (runtimeMode !== "api" && state.parameters.find((parameter) => parameter.id === snapshot.parameterId)?.name) || "参数名称未记录"}</strong>
-                <p className="review-initialization-list__meta">{snapshot.module} · {riskLabels[snapshot.risk]}风险 · {snapshot.sourceRole === "primary" ? "主来源" : "补充来源"}：{state.configDraft.projects.find((project) => project.id === snapshot.sourceProjectId)?.name || "来源名称未记录"}</p>
-                {snapshot.needsRecommendedValueConfirmation ? <p className="review-initialization-list__attention">需核对推荐值</p> : null}
-                {shouldSummarizeReviewChange({ currentValue: "", targetValue: snapshot.recommendedValue }) ? <details open={snapshot.needsRecommendedValueConfirmation}>
-                  <summary>查看完整推荐值</summary><pre aria-label="冻结推荐值"
-                    tabIndex={0 /* eslint-disable-line jsx-a11y/no-noninteractive-tabindex -- Long frozen recommendations support keyboard scrolling. */}><code>{snapshot.recommendedValue}</code></pre>
-                </details> : <pre aria-label="冻结推荐值"><code>{snapshot.recommendedValue}</code></pre>}
-                {snapshot.notes?.trim() ? <p>{snapshot.notes}</p> : null}
-                <details><summary>参数与来源信息</summary>
-                  <dl><dt>参数 ID</dt><dd><code>{snapshot.parameterId}</code></dd>
-                    <dt>来源项目 ID</dt><dd><code>{snapshot.sourceProjectId}</code></dd>
-                    {snapshot.alternativeSourceProjectIds.length > 0 ? <><dt>备选来源项目</dt><dd>{snapshot.alternativeSourceProjectIds.map((id) => <p key={id}>{state.configDraft.projects.find((project) => project.id === id)?.name || "名称未记录"} · <code>{id}</code></p>)}</dd></> : null}
-                  </dl>
-                </details>
-              </li>)}</ol>
-            </section>
-            {selectedInitialization.review.status === "rejected" ? (
-              <div className="rejection-reason-card">
-                <SectionLabel icon={<CircleOff size={16} />} label="驳回原因" />
-                <p>{selectedInitialization.review.rejectionReason || "未记录驳回原因"}</p>
-              </div>
-            ) : null}
-            <details className="review-workflow-records">
-              <summary>处理记录</summary>
-              <VerticalTimeline
-                items={[
-                  {
-                    time: selectedInitialization.review.status === "pending" ? "当前" : selectedInitialization.review.reviewedAt ? formatRelativeOrAbsolute(selectedInitialization.review.reviewedAt) : "处理时间未记录",
-                    titleHint: selectedInitialization.review.reviewedAt ? formatAbsolute(selectedInitialization.review.reviewedAt) : undefined,
-                    title: getParameterInitializationReviewStatusLabel(selectedInitialization.review.status),
-                    body: selectedInitialization.review.status === "pending" ? "等待初始化审核。" : `${resolveRetainedUserName(state.users, selectedInitialization.review.reviewedBy, selectedInitialization.review.reviewedByName)}。${selectedInitialization.review.status === "approved" ? "初始化参数已建立。" : "本次初始化未通过。"}`,
-                    isCurrent: selectedInitialization.review.status === "pending",
-                    marker: selectedInitialization.review.status === "pending" ? "当前流程" : undefined
-                  },
-                  {
-                    time: "已提交",
-                    title: formatRelativeOrAbsolute(selectedInitialization.review.submittedAt),
-                    titleHint: formatAbsolute(selectedInitialization.review.submittedAt),
-                    body: `提交人：${selectedInitializationSubmitter}`
-                  }
-                ]}
-              />
-            </details>
-            {selectedInitialization.review.status === "pending" ? (
-              <div className="action-panel review-detail-actions">
-                <p className="review-action-description">通过后完成该项目的参数初始化。</p>
-                <Button
-                  type="button"
-                  disabled={actionPending || Boolean(selectedInitialization.draft.sourceConfigSnapshots && selectedInitialization.review.submittedBy === state.currentUserId)}
-                  onClick={() => openDecision("advance")}
-                >
-                  <CheckCircle2 size={17} />
-                  通过初始化
-                </Button>
-                {selectedInitialization.draft.sourceConfigSnapshots && selectedInitialization.review.submittedBy === state.currentUserId ? <p>完整配置复制须由另一位管理员审阅。</p> : null}
-                <Button type="button" variant="destructive" disabled={actionPending} onClick={() => openDecision("reject")}>
-                  <CircleOff size={17} />
-                  驳回初始化
-                </Button>
-              </div>
-            ) : null}
-            <ReviewProvenance key={selectedInitialization.review.id} entries={[
-              { label: "请求 ID", value: selectedInitialization.review.id },
-              { label: "草稿 ID", value: selectedInitialization.draft.id },
-              { label: "项目 ID", value: selectedInitialization.draft.projectId },
-              { label: "提交人 ID", value: selectedInitialization.review.submittedBy },
-              { label: "主来源项目 ID", value: selectedInitialization.draft.primarySourceProjectId },
-              { label: "补充来源项目 ID", value: selectedInitialization.draft.supplementSourceProjectIds },
-              { label: "提交时间", value: selectedInitialization.review.submittedAt }
-            ]} />
-          </>
-        ) : selected ? (
+        renderLegacyDetail={(row) => row.id === selected?.id && row.projectId === (selected.projectId ?? "") ? <>
+        {selected ? (
           <>
             <div className="ai-summary-card review-detail-hero">
               <div className="review-detail-hero__header">
@@ -881,7 +648,7 @@ export function ParameterReviewPage({
               { label: "请求 ID", value: selected.id },
               { label: "参数 ID", value: selected.editSubjectKind !== "node-enablement" ? selected.parameterId : undefined },
               { label: "逻辑节点 ID", value: selected.logicalNodeId },
-              { label: "项目 ID", value: getReviewRowField({ kind: "change", request: selected }, "projectId") },
+              { label: "项目 ID", value: selected.projectId },
               { label: "提交轮次 ID", value: selected.submissionRoundId },
               { label: "当前处理人 ID", value: selected.assignedTo },
               { label: "基线版本", value: selected.baseVersion },
@@ -891,13 +658,12 @@ export function ParameterReviewPage({
         ) : (
           <EmptyState text={reviewMode === "history" ? "当前没有历史审阅。" : "当前没有待审阅请求。"} />
         )}
-        </>} />
+        </> : null} />
       {actionTarget && actionScopeKey === currentActionScopeKey ? (
         <RejectReviewDialog
-          key={`${actionTarget.kind}:${actionTarget.kind === "change" ? actionTarget.request.id : actionTarget.review.id}`}
+          key={actionTarget.id}
           open={rejectOpen}
-          initialization={actionTarget.kind === "initialization"}
-          targetTitle={actionTarget.kind === "change" ? actionTarget.request.title : `${actionTarget.draft.projectName} · 参数初始化`}
+          targetTitle={actionTarget.title}
           pending={actionPending}
           error={actionError}
           onCancel={() => setRejectOpen(false)}
@@ -906,13 +672,11 @@ export function ParameterReviewPage({
       ) : null}
       <ConfirmDialog
         open={advanceConfirmOpen && actionTarget !== null && actionScopeKey === currentActionScopeKey}
-        title={actionTarget?.kind === "initialization" ? "确认通过初始化" : actionTarget?.kind === "change" && actionTarget.request.status === "软件User合入" ? "确认合入" : "确认通过检视"}
-        description={actionTarget?.kind === "initialization"
-          ? <p>将为 {actionTarget.draft.projectName} {actionTarget.draft.sourceConfigSnapshots ? `复制 ${actionTarget.draft.sourceConfigSnapshots.length} 个完整配置，所有共享来源转为固定私有副本，并建立 ${actionTarget.draft.parameterSnapshots.length} 项初始化参数` : `建立 ${actionTarget.draft.parameterSnapshots.length} 项初始化参数`}，并完成项目初始化。请确认参数和来源快照无误。</p>
-          : <><p>仅处理“{actionTarget?.request.title}”这一条变更（{actionTarget?.kind === "change" ? formatWorkflowDisplayText(actionTarget.request.status) : ""}）。</p>
-            {actionTarget?.kind === "change" && !shouldSummarizeReviewChange(actionTarget.request) ? <p><code>{actionTarget.request.currentValue}</code> → <code>{actionTarget.request.targetValue}</code></p> : null}
-            <p>{actionTarget?.kind === "change" && actionTarget.request.status === "软件User合入" ? `将记为已合入，合入链接：${actionMergeLink}` : "通过当前检视后，请求交给下一阶段处理。"}</p></>}
-        confirmLabel={actionTarget?.kind === "initialization" ? "确认通过" : actionTarget?.kind === "change" && actionTarget.request.status === "软件User合入" ? "确认合入" : "确认通过"}
+        title={actionTarget?.status === "软件User合入" ? "确认合入" : "确认通过检视"}
+        description={<><p>仅处理“{actionTarget?.title}”这一条变更（{actionTarget ? formatWorkflowDisplayText(actionTarget.status) : ""}）。</p>
+            {actionTarget && !shouldSummarizeReviewChange(actionTarget) ? <p><code>{actionTarget.currentValue}</code> → <code>{actionTarget.targetValue}</code></p> : null}
+            <p>{actionTarget?.status === "软件User合入" ? `将记为已合入，合入链接：${actionMergeLink}` : "通过当前检视后，请求交给下一阶段处理。"}</p></>}
+        confirmLabel={actionTarget?.status === "软件User合入" ? "确认合入" : "确认通过"}
         pending={actionPending} pendingLabel="处理中…" error={actionError}
         onCancel={() => setAdvanceConfirmOpen(false)} onConfirm={() => void advanceSelected()}
       />
@@ -955,7 +719,6 @@ export function ParameterReviewPage({
 
 function RejectReviewDialog({
   open,
-  initialization,
   targetTitle,
   pending,
   error,
@@ -963,7 +726,6 @@ function RejectReviewDialog({
   onSubmit
 }: {
   open: boolean;
-  initialization: boolean;
   targetTitle: string;
   pending: boolean;
   error: string;
@@ -979,12 +741,12 @@ function RejectReviewDialog({
   };
 
   return (
-    <ConfirmDialog open={open} title={initialization ? "驳回初始化" : "打回修改"} className="rejection-dialog"
-      description={<p>将“{targetTitle}”退回提交人，本次{initialization ? "初始化" : "变更"}不会继续应用。</p>}
+    <ConfirmDialog open={open} title="打回修改" className="rejection-dialog"
+      description={<p>将“{targetTitle}”退回提交人，本次变更不会继续应用。</p>}
       confirmLabel="提交打回" tone="danger" pending={pending} pendingLabel="提交中…"
       confirmDisabled={!trimmedReason} error={error} onConfirm={submitRejection} onCancel={onCancel}
       extra={<div className="review-rejection-field">
-        <Label htmlFor="reject-reason">{initialization ? "驳回原因" : "打回原因"}</Label>
+        <Label htmlFor="reject-reason">打回原因</Label>
         <Textarea
           id="reject-reason"
           value={reason}

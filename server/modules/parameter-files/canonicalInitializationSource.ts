@@ -84,7 +84,7 @@ function roleForRevision(role: string): ConfigRevisionMemberRole {
   return roleForMembership(role);
 }
 
-/** Delete only objects confirmed as created by this approval attempt. */
+/** Delete only objects confirmed as created by this copy attempt. */
 export async function cleanupCanonicalInitializationObjects(
   objectStore: ObjectStore,
   storageKeys: readonly string[],
@@ -483,9 +483,9 @@ export async function cloneCanonicalInitializationSource(
   if (input.snapshots.length === 0 && !input.sourceConfigSnapshots) return { configSetIds: [], configRevisionIds: [], bindingCount: 0 };
   const operation = {
     projectId: input.targetProjectId,
-    operation: "canonical initialization approval",
-    targetType: "project-parameter-initialization-review",
-    targetId: context.requestId,
+    operation: "project source copy",
+    targetType: "project",
+    targetId: input.targetProjectId,
   };
   if (!canAdminParameters(auth)) {
     await recordCanonicalPermissionRefusal(context, operation);
@@ -502,7 +502,7 @@ export async function cloneCanonicalInitializationSource(
   }
   await requireCanonicalUserInvocation(auth, context, operation);
   if (!objectStore.delete) {
-    throw new ApiError("INTERNAL_ERROR", "Initialization approval requires an object store with rollback cleanup.");
+    throw new ApiError("INTERNAL_ERROR", "Project creation requires an object store with rollback cleanup.");
   }
   const createdStorageKeys = context.createdStorageKeys ?? [];
   const ownsCleanup = context.createdStorageKeys === undefined;
@@ -536,7 +536,7 @@ export async function cloneCanonicalInitializationSource(
       const complete = await loadInitializationCopySources(db, objectStore, parameterOrganizationId(auth),
         input.sourceProjectIds ?? [], String(context.catalogSnapshot.release.id));
       if (!isDeepStrictEqual(complete.snapshots, input.sourceConfigSnapshots)) {
-        throw new ApiError("CONFLICT", "完整配置来源或登记已变化，请打回后由创建人重新预览并提交。");
+        throw new ApiError("CONFLICT", "完整配置来源或登记已变化，请重新预览后创建项目。");
       }
       groups = complete.groups.map(group => ({ ...group, sources: sources.filter(source =>
         source.item.sourceProjectId === group.sourceProjectId && source.item.sourceConfigSetId === group.sourceConfigSetId) }));
@@ -546,6 +546,12 @@ export async function cloneCanonicalInitializationSource(
       primaryGroup = groups.find(group => group.sourceProjectId === primaryId && group.name === "default")
         ?? ordered.map(set => groups.find(group => group.sourceConfigSetId === set.id)).find(group => group !== undefined);
       if (!primaryGroup) throw new ApiError("CONFLICT", "主来源项目没有可复制的完整配置，请选择其他主来源。");
+    } else if (input.primarySourceProjectId) {
+      // The workbench opens the default set. A selected-source copy should not
+      // leave a second, empty default beside its first populated configuration.
+      primaryGroup = groups.find(group => group.sourceProjectId === input.primarySourceProjectId) ?? groups[0];
+    }
+    if (primaryGroup) {
       targetDefaultId = (await ensureDefaultConfigSetInTx(asAuditTx(db), auth, input.targetProjectId, context)).id;
       await db.query("select id from public.dts_config_set where id=$1 for update nowait", [targetDefaultId]);
       if ((await db.query("select id from public.project_parameter_files where config_set_id=$1 limit 1", [targetDefaultId])).rows.length)

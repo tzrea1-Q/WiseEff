@@ -40,9 +40,6 @@ async function readWork(db: Queryable, organizationId: string, id?: string): Pro
         and not exists(select 1 from project_parameter_value_change_requests r where r.organization_id=d.organization_id and r.project_id=d.project_id and r.candidate_id=d.id)
         and not exists(select 1 from project_parameter_value_drafts v where v.organization_id=d.organization_id and v.project_id=d.project_id and v.candidate_id=d.id)
     union all
-    select d.id,'initialization-draft',d.project_id,'项目初始化草稿',d.owner_user_id,d.updated_at::text,d.historical_attribution,null,null,null from project_parameter_initialization_drafts d join projects p on p.id=d.project_id and p.organization_id=d.organization_id
-      where d.organization_id=$1 and p.initialization_status in ('initialization_draft','initialization_pending_review','initialization_rejected')
-    union all
     select r.id,stage.kind,r.project_id,'参数变更 · ' || left(r.target_value,80),stage.owner,r.updated_at::text,r.historical_attribution,r.submitter_user_id,null,null
       from parameter_change_requests r cross join lateral (values
         ('hardware-review',coalesce(r.workflow_hardware_committer_user_id,case when r.status in ('submitted','hardware_review') then r.assigned_to_user_id end),r.status in ('submitted','hardware_review')),
@@ -89,7 +86,6 @@ async function lockWork(db: Queryable, kind: Kind, id: string, organizationId: s
   if (kind === "parameter-draft") return db.query("select id from parameter_drafts where id=$1 and organization_id=$2 for update", args);
   if (kind === "value-draft") return db.query("select id from project_parameter_value_drafts where id=$1 and organization_id=$2 for update", args);
   if (kind === "source-draft") return db.query("select id from project_parameter_file_candidates where id=$1 and organization_id=$2 for update", args);
-  if (kind === "initialization-draft") return db.query("select id from project_parameter_initialization_drafts where id=$1 and organization_id=$2 for update", args);
   if (kind === "value-review") return db.query("select id from project_parameter_value_change_requests where id=$1 and organization_id=$2 for update", args);
   return db.query("select id from parameter_change_requests where id=$1 and organization_id=$2 for update", args);
 }
@@ -99,7 +95,6 @@ async function updateOwner(db: Queryable, item: Work, organizationId: string, su
     initiator_type=case when $3::text is null then 'legacy' else 'user' end,initiator_session_id=null,initiator_tool_call_id=null,initiator_approval_id=null,initiator_system_kind=null,initiator_system_name=null where id=$1 and organization_id=$2`, args);
   if (item.kind === "value-draft") return db.query("update project_parameter_value_drafts set user_id=$3,updated_at=clock_timestamp() where id=$1 and organization_id=$2", args);
   if (item.kind === "source-draft") return db.query("update project_parameter_file_candidates set responsible_user_id=$3,updated_at=clock_timestamp() where id=$1 and organization_id=$2", args);
-  if (item.kind === "initialization-draft") return db.query("update project_parameter_initialization_drafts set owner_user_id=$3,updated_at=clock_timestamp() where id=$1 and organization_id=$2", args);
   if (item.kind === "value-review") return db.query("update project_parameter_value_change_requests set assigned_to_user_id=$3,updated_at=clock_timestamp() where id=$1 and organization_id=$2 and status='pending'", args);
   if (item.kind === "hardware-review") return db.query("update parameter_change_requests set workflow_hardware_committer_user_id=$3,assigned_to_user_id=case when status in ('submitted','hardware_review') then $3 else assigned_to_user_id end,updated_at=clock_timestamp() where id=$1 and organization_id=$2", args);
   if (item.kind === "software-review") return db.query("update parameter_change_requests set workflow_software_committer_user_id=$3,assigned_to_user_id=case when status='software_review' then $3 else assigned_to_user_id end,updated_at=clock_timestamp() where id=$1 and organization_id=$2", args);

@@ -73,6 +73,28 @@ describe("loadConfigSetSnapshot", () => {
     expect(snapshot.toolchainFiles.get(source.sourceName)).toEqual({ content: "pins", fileVersionId: "v-base" });
   });
 
+  it("keeps exports stable when the same revision is aggregated in a different row order", async () => {
+    const files = [memberRow(), memberRow({
+      file_id: "file-overlay", file_name: "overlay.dts", config_set_role: "overlay",
+      config_set_sort_order: 1, current_version_id: "v-overlay", storage_key: "key-overlay"
+    })];
+    const pins = files.map(file => ({
+      fileId: file.file_id, sourceName: file.file_name, role: file.config_set_role,
+      versionId: file.current_version_id, sortOrder: file.config_set_sort_order
+    }));
+    const read = (members: typeof pins) => {
+      const db = makeDb([{ file_id: "file-overlay" }]);
+      db.query.mockResolvedValueOnce({ rows: files, rowCount: files.length })
+        .mockResolvedValueOnce({ rows: [{ id: "rev-1", exact: true, members, entry_file: "base.dts",
+          overlay_order: ["overlay.dts"], include_search_paths: [] }], rowCount: 1 });
+      return loadConfigSetSnapshot(db as never, makeObjectStore({ "key-base": "base", "key-overlay": "overlay" }), "cs-1");
+    };
+    const first = await read(pins);
+    expect(first.sourceMembers?.map(member => member.fileId)).toEqual(["file-base", "file-overlay"]);
+    expect(first.formerRootOverlayFiles).toEqual(["overlay.dts"]);
+    expect(await read([...pins].reverse())).toStrictEqual(first);
+  });
+
   it("identifies only historical roots that are explicitly present in the overlay manifest", async () => {
     const db = makeDb([{ file_id: "old-root" }, { file_id: "current-root" }]);
     expect(await loadFormerRootOverlayFiles(db as never, "cs-1", [

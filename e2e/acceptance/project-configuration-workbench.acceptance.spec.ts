@@ -3222,11 +3222,8 @@ test.describe("project configuration workbench post-cutover semantic identity", 
     const prefix=`parent-${randomUUID()}`,a=`${prefix}-a`,b=`${prefix}-b`,target=`${prefix}-import`;
     const sets:Record<string,string>={};
     async function createEmptyProject(id:string,code:string) {
-      await call("POST","/api/v1/parameters/admin/projects",{id,name:code,code});
-      await call("PUT",`/api/v1/parameters/projects/${id}/initialization/draft`,{projectName:code,projectCode:code,ownerUserId:acceptanceCast.xuYun.userId,
-        sourceProjectIds:[],primarySourceProjectId:null,supplementSourceProjectIds:[],selectedModuleIds:[],selectedRisks:[],selectedSourceBindingIds:[],bindingSnapshots:[],emptyLibrary:true,notes:"#1410 approved empty project"});
-      const review=await call<{item:{id:string}}>("POST",`/api/v1/parameters/projects/${id}/initialization/submit`,{});
-      await call("POST",`/api/v1/parameters/admin/initialization-reviews/${review.item.id}/approve`,{});
+      const created=await call<{item:{status:string}}>("POST","/api/v1/parameters/admin/projects",{id,name:code,code});
+      expect(created.item.status).toBe("initialized");
     }
     const originalRoot='/dts-v1/;\r\n// Original private project entry\r\n/ { };\r\n',rootName="boards/product/board.dts";
     const privateJson='{\r\n  "projectOwned": true\r\n}\r\n',jsonName="software/private.json";

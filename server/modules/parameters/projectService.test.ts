@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { AuthContext } from "../auth/types";
+import { asAuditTx } from "../audit/auditedWrite";
 import { ApiError } from "../../shared/http/errors";
 import { makeTestAuthContext } from "../../testing/authContext";
 import {
@@ -93,7 +94,7 @@ describe.skipIf(!databaseAvailable)("createProjectForAuth", () => {
 
     // Re-running the ensure step (as project creation does internally) must neither
     // duplicate the default config set nor emit a second audit event.
-    await db.transaction((tx) => ensureDefaultConfigSetInTx(tx, adminAuth(), "nova", {}));
+    await db.transaction((tx) => ensureDefaultConfigSetInTx(asAuditTx(tx), adminAuth(), "nova", {}));
 
     const state = await readState();
     expect(state.config_sets).toBe("1");
@@ -117,7 +118,7 @@ describe.skipIf(!databaseAvailable)("createProjectForAuth", () => {
     expect(state.project_created_audits).toBe("0");
   });
 
-  it("inserts new projects with initialization_status not_initialized", async () => {
+  it("inserts new projects with initialization_status initialized", async () => {
     await createProjectForAuth(
       db,
       adminAuth(),
@@ -129,10 +130,10 @@ describe.skipIf(!databaseAvailable)("createProjectForAuth", () => {
       "select initialization_status from projects where organization_id = $1 and id = $2",
       ["org-1", "nova"]
     );
-    expect(stored.rows).toEqual([{ initialization_status: "not_initialized" }]);
+    expect(stored.rows).toEqual([{ initialization_status: "initialized" }]);
   });
 
-  it("returns initializationStatus not_initialized on create even when ops status is initialized", async () => {
+  it("returns only lifecycle status on creation", async () => {
     const item = await createProjectForAuth(
       db,
       adminAuth(),
@@ -140,10 +141,7 @@ describe.skipIf(!databaseAvailable)("createProjectForAuth", () => {
       { requestId: "req-create" }
     );
 
-    expect(item).toMatchObject({
-      id: "nova",
-      status: "initialized",
-      initializationStatus: "not_initialized"
-    });
+    expect(item).toMatchObject({ id: "nova", status: "initialized" });
+    expect(item).not.toHaveProperty("initializationStatus");
   });
 });

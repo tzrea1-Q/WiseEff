@@ -48,7 +48,7 @@ export async function createProjectForAuth(
   db: Database,
   auth: AuthContext,
   input: CreateProjectForAuthInput,
-  context: ProjectServiceContext
+  context: ProjectServiceContext & { creationDetails?: { ownerUserId: string; notes: string } }
 ): Promise<ProjectAdminSummaryDto> {
   requireCanAdmin(auth);
 
@@ -76,7 +76,8 @@ export async function createProjectForAuth(
         metadata: {
           name: item.name,
           code: item.code,
-          status: item.status
+          status: item.status,
+          ...context.creationDetails
         }
       }
     };

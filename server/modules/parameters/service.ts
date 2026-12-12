@@ -53,7 +53,6 @@ import {
   verifyBindingWriteLock,
   verifyEnablementWriteLock
 } from "../parameter-topology/writeLock";
-import { assertProjectAllowsParameterSubmit } from "./initializationService";
 import { canAdminParameters, canEditParameters, canMergeParameters, canReviewParameterStage, canViewParameters } from "../parameter-kernel/policy";
 import { isValidMergeLink } from "./mergeLink";
 import {
@@ -935,7 +934,8 @@ export async function submitParameterChanges(
   } as const;
 
   return db.transaction(async (tx) => {
-    await assertProjectAllowsParameterSubmit(tx, parameterOrganizationId(auth), input.projectId);
+    const project = await getProjectById(tx, { organizationId: parameterOrganizationId(auth), projectId: input.projectId });
+    if (!project) throw new ApiError("NOT_FOUND", "Project was not found.", { projectId: input.projectId });
 
     const useSemanticIdentity = parameterIdentityMode() === "semantic";
     if (useSemanticIdentity && input.items.some((item) => !("draftId" in item))) {
@@ -1469,10 +1469,6 @@ export async function submitParameterChanges(
     });
 
     if (workflowAssignees?.hardwareCommitterId) {
-      const project = await getProjectById(tx, {
-        organizationId: parameterOrganizationId(auth),
-        projectId: input.projectId
-      });
       await notifyParameterReviewSubmitted(tx, {
         organizationId: parameterOrganizationId(auth),
         projectId: input.projectId,

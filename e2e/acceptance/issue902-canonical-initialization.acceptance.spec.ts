@@ -102,7 +102,7 @@ test.describe("issue902 canonical-only JSON project initialization", () => {
     finally { restoreProcessEnvFromDisposableRuntime(environment); }
   });
 
-  test("inherits a pinned JSON source through the wizard and reads the approved target", async ({ page, request }, info) => {
+  test("inherits a pinned JSON source through the wizard and reads the immediately available target", async ({ page, request }, info) => {
     test.setTimeout(180_000);
     const headers = authHeadersForRole("admin");
     await signInBrowserAsRole(page, "admin", `${runtime.frontendUrl}/parameter-home`);
@@ -136,58 +136,52 @@ test.describe("issue902 canonical-only JSON project initialization", () => {
     await expect(selection).toContainText("36.5");
     await wizard.getByRole("button", { name: "下一步", exact: true }).click();
     await expect(wizard.getByRole("region", { name: "初始化快照预览" })).toContainText(/参数数量\s*1/);
-    const created = page.waitForResponse(response => response.request().method() === "POST"
-      && response.url().endsWith("/api/v1/parameters/admin/projects"));
-    const submitted = page.waitForResponse(response => response.request().method() === "POST"
-      && response.url().endsWith(`/api/v1/parameters/projects/${targetProjectId}/initialization/submit`));
-    await wizard.getByRole("button", { name: "提交初始化审阅", exact: true }).click();
+    const createPath = "/api/v1/parameters/admin/projects";
+    const confirm = wizard.getByRole("button", { name: "确认创建项目", exact: true });
+    const waitForCreation = () => page.waitForResponse(response => response.request().method() === "POST"
+      && new URL(response.url()).pathname === createPath);
+    // Change only the preview pin in flight. The real endpoint must reject it and roll
+    // back the new project, including its audit, before the same code can be retried.
+    expectedApiFailures.push({ method: "POST", path: createPath, status: 409, exact: true });
+    await page.route(`**${createPath}`, async route => {
+      const payload = route.request().postDataJSON();
+      payload.seed.bindingSnapshots[0].sourceProjectValueId = "stale-preview-pin";
+      await route.continue({ postData: JSON.stringify(payload) });
+    }, { times: 1 });
+    const refused = waitForCreation();
+    await confirm.click();
+    expect((await refused).status()).toBe(409);
+    await expect(confirm).toBeEnabled();
+    await expect(wizard.getByRole("table", { name: "所选参数快照" })).toContainText("36.5");
+    await withPgClient(async client => {
+      expect((await client.query("select id from projects where organization_id=$1 and id=$2",
+        [organizationId, targetProjectId])).rows).toEqual([]);
+      expect((await client.query("select id from audit_events where organization_id=$1 and project_id=$2 and kind='project-created'",
+        [organizationId, targetProjectId])).rows).toEqual([]);
+    });
+    const created = waitForCreation();
+    await confirm.click();
     const creation = await created;
     expect(creation.status(), await creation.text()).toBe(201);
-    expect((await creation.json()).item).toMatchObject({ id: targetProjectId, code: targetProjectCode });
-    const submission = await submitted;
-    expect(submission.ok(), await submission.text()).toBe(true);
-    const review = (await submission.json()).item;
-    expect(review).toMatchObject({ projectId: targetProjectId, status: "pending" });
-    expect(review.id).toBeTruthy();
+    expect((await creation.json()).item).toMatchObject({ id: targetProjectId, code: targetProjectCode, status: "initialized" });
     await expect(wizard).not.toBeVisible();
-
-    const pending = await request.get(apiRoute(`/api/v1/parameters/projects/${targetProjectId}/initialization`), { headers });
-    expect(pending.status(), await pending.text()).toBe(200);
-    const pendingState = await pending.json();
-    expect(pendingState.status).toBe("initialization_pending_review");
-    expect(pendingState.draft.bindingSnapshots).toHaveLength(1);
-    expect(pendingState.draft.bindingSnapshots[0]).toMatchObject({
+    const { seed } = creation.request().postDataJSON();
+    expect(seed.bindingSnapshots).toHaveLength(1);
+    expect(seed.bindingSnapshots[0]).toMatchObject({
       sourceProjectId, sourceProjectParameterBindingId: sourceBindingId, sourceProjectValueId: sourceValueId,
       sourceFormat: "json", propertyKey: "iin_max", rawValue: "36.5\n"
     });
     for (const field of ["sourceConfigSetId", "sourceConfigRevisionId", "sourceOccurrenceId", "sourceName", "sourceLocatorLabel"]) {
-      expect(pendingState.draft.bindingSnapshots[0][field], field).toBeTruthy();
+      expect(seed.bindingSnapshots[0][field], field).toBeTruthy();
     }
-    const beforeApproval = await request.get(apiRoute(`/api/v2/projects/${targetProjectId}/parameter-bindings`), { headers });
-    expect(beforeApproval.status(), await beforeApproval.text()).toBe(200);
-    expect((await beforeApproval.json()).items).toEqual([]);
-
-    await signInBrowserAsRole(page, "admin", `${runtime.frontendUrl}/parameter-review?project=${targetProjectId}`);
-    await expect(page).toHaveURL((url) => url.pathname === "/parameter-changes"
-      && url.searchParams.get("scope") === "review" && url.searchParams.get("project") === targetProjectId);
-    const reviewRow = page.getByRole("table", { name: "审阅队列" })
-      .locator(`[data-review-row-id="${review.id}"]`);
-    await reviewRow.getByRole("button", { name: /提交详情$/ }).click();
-    const detail = page.getByRole("complementary", { name: "审阅详情" });
-    await expect(detail).toContainText(targetProjectName);
-    const approved = page.waitForResponse(response => response.request().method() === "POST"
-      && response.url().endsWith(`/api/v1/parameters/admin/initialization-reviews/${review.id}/approve`));
-    await detail.getByRole("button", { name: "通过初始化", exact: true }).click();
-    const confirmation = page.getByRole("dialog", { name: "确认通过初始化", exact: true });
-    await expect(confirmation).toContainText(targetProjectName);
-    await expect(confirmation).toContainText("1 项初始化参数");
-    await confirmation.getByRole("button", { name: "确认通过", exact: true }).click();
-    const approval = await approved;
-    expect(approval.ok(), await approval.text()).toBe(true);
-    expect((await approval.json()).item).toMatchObject({ id: review.id, projectId: targetProjectId, status: "approved" });
-    const initialized = await request.get(apiRoute(`/api/v1/parameters/projects/${targetProjectId}/initialization`), { headers });
-    expect(initialized.status(), await initialized.text()).toBe(200);
-    expect((await initialized.json()).status).toBe("initialized");
+    await withPgClient(async client => {
+      const reviews = await client.query("select id from project_parameter_initialization_reviews where organization_id=$1 and project_id=$2",
+        [organizationId, targetProjectId]);
+      expect(reviews.rows).toEqual([]);
+      const creationAudit = await client.query("select kind from audit_events where organization_id=$1 and project_id=$2 and kind in ('project-created','project-source-copied') order by kind",
+        [organizationId, targetProjectId]);
+      expect(creationAudit.rows).toEqual([{ kind: "project-created" }, { kind: "project-source-copied" }]);
+    });
     const target = await request.get(apiRoute(`/api/v2/projects/${targetProjectId}/parameter-bindings`), { headers });
     expect(target.status(), await target.text()).toBe(200);
     const targetBindings = (await target.json()).items;
@@ -228,7 +222,7 @@ test.describe("issue902 canonical-only JSON project initialization", () => {
     await expect(row).toHaveCount(1);
     await expect(row).toBeVisible();
     await expect(row).toContainText("36.5");
-    await info.attach("issue902-approved-canonical-json-target", {
+    await info.attach("issue902-created-canonical-json-target", {
       body: await page.screenshot({ fullPage: true }), contentType: "image/png"
     });
   });

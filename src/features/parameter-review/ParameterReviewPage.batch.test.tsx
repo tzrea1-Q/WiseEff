@@ -77,7 +77,9 @@ describe("ParameterReviewPage deep link", () => {
     { roleProject: "nebula", roleId: "software-committer" as const, allowed: false },
     { roleProject: "aurora", roleId: "software-committer" as const, allowed: true },
     { roleProject: null, roleId: "admin" as const, allowed: true },
-    { roleProject: "aurora", roleId: "admin" as const, allowed: true }
+    { roleProject: "aurora", roleId: "admin" as const, allowed: false },
+    { roleProject: "nebula", roleId: "admin" as const, allowed: false },
+    { roleProject: null, roleId: "software-committer" as const, allowed: false }
   ])("scopes canonical review actions to $roleId in $roleProject", async ({ roleProject, roleId, allowed }) => {
     const runtime = { parameterCatalogRepository: {
       listProjectValueChangeRequests: vi.fn().mockResolvedValue({ items: [{
@@ -191,7 +193,7 @@ describe("ParameterReviewPage batch advance", () => {
     const dispatch = vi.fn();
     const page = (userId: string) => <TopBarActionsContext.Provider value={{ setActions: () => {}, setLeadingActions: () => {} }}>
       <ParameterReviewPage state={{ ...initialState, activeRoleId: "admin", currentUserId: userId, changeRequests: requests,
-        parameterSubmissionRounds: [], parameterInitializationReviews: [] }} dispatch={dispatch} onNavigate={() => {}}
+        parameterSubmissionRounds: [] }} dispatch={dispatch} onNavigate={() => {}}
         parameterActions={{ reviewChange } as never} search="?project=aurora" runtimeMode="mock" />
     </TopBarActionsContext.Provider>;
     const { rerender } = render(page("u-xu-yun"));

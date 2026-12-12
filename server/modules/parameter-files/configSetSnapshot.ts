@@ -36,8 +36,9 @@ export async function loadFormerRootOverlayFiles(db: Queryable, configSetId: str
         and configuration.organization_id=event.organization_id and configuration.project_id=event.project_id
       join public.project_parameter_files source on source.id=admission.file_id and source.config_set_id=configuration.id
         and source.organization_id=configuration.organization_id and source.project_id=configuration.project_id
-      where configuration.id=$1 and event.app='parameter-admin' and event.kind='project-initialization-approved'
-        and event.action='approve' and event.target_type='project-parameter-initialization-review'
+      where configuration.id=$1 and event.app='parameter-admin'
+        and ((event.kind='project-initialization-approved' and event.action='approve' and event.target_type='project-parameter-initialization-review')
+          or (event.kind='project-source-copied' and event.action='copy' and event.target_type='project' and event.target_id=event.project_id))
         and source.id=any($2::text[])
     union select admission.file_id from public.audit_events event
       join public.dts_config_set configuration on configuration.id=event.target_id
@@ -200,14 +201,19 @@ export async function loadConfigSetSnapshot(
   if (changedDuringRead) {
     throw new ApiError("CONFLICT", "读取源码期间配置组成已变化，请刷新工作台并重新检查。", { reason: "config-set-source-stale" });
   }
+  // PostgreSQL can aggregate identical pins in a different order on the
+  // export recheck. Use the verified file inventory order for both projections.
+  const sourceMembers = exactManifest ? members.map(({ fileId }) => {
+    const { sourceName, role } = manifestByFile.get(fileId)!;
+    return { fileId, sourceName, role };
+  }) : undefined;
   const overlayOrder = exactManifest?.overlay_order ?? overlays.map((overlay) => overlay.name);
 
   return {
     ...(exactManifest?.platform_version_id ? { platformVersionId: exactManifest.platform_version_id,
       platformPackageMounts: await loadDtsPlatformMounts(db, exactManifest.organization_id, exactManifest.platform_version_id, exactManifest.id) } : {}),
     ...(exactManifest?.include_resolutions && { includeResolutions: exactManifest.include_resolutions }),
-    ...(exactManifest ? { configRevisionId: exactManifest.id,
-      sourceMembers: exactManifest.members.map(({ fileId, sourceName, role }) => ({ fileId, sourceName, role })) } : {}),
+    ...(exactManifest && sourceMembers ? { configRevisionId: exactManifest.id, sourceMembers } : {}),
     ...(exactManifest?.preprocessing ? { preprocessing: exactManifest.preprocessing } : {}),
     ...(exactManifest ? { declaredBuildInputs: exactManifest.declared_build_inputs } : {}),
     configSetId,
@@ -216,7 +222,7 @@ export async function loadConfigSetSnapshot(
     entryFile: exactManifest ? exactManifest.entry_file : entryFile,
     includeSearchPaths: exactManifest?.include_search_paths ?? [],
     overlayOrder,
-    formerRootOverlayFiles: exactManifest ? await loadFormerRootOverlayFiles(db, configSetId, exactManifest.members, overlayOrder) : [],
+    formerRootOverlayFiles: sourceMembers ? await loadFormerRootOverlayFiles(db, configSetId, sourceMembers, overlayOrder) : [],
     dtsFiles: dts.map((member) => ({ name: member.fileName, content: member.content })),
     toolchainFiles: new Map(dts.map((member) => [manifestByFile.get(member.fileId)?.sourceName ?? member.fileName, { content: member.content, fileVersionId: member.versionId }]))
   };

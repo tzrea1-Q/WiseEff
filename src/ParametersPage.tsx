@@ -23,7 +23,6 @@ import { shouldSummarizeComplexParameter } from "./parameterValueKind";
 import { useTopBarActions } from "./components/layout";
 import type { ParameterPageActions } from "./app/routes";
 import type { DtsReloadRepository } from "@/application/ports/DtsReloadRepository";
-import type { ProjectInitializationStatus } from "./domain/parameters/types";
 import { archivedParameterLinkNotice, type ArchivedParameterLinkNotice } from "./domain/parameters/archivedLink";
 import {
   findOpenChangeRequestForParameter,
@@ -91,7 +90,6 @@ type ParametersPageProps = {
   topBarProjectId?: string;
   canEdit?: boolean;
   canManageRoles?: boolean;
-  initializationStatus?: ProjectInitializationStatus;
   /** API mode mounts the topology workspace; mock keeps the flat table workflow. */
   runtimeMode?: WiseEffRuntimeMode;
 };
@@ -113,7 +111,6 @@ export function ParametersPage({
   topBarProjectId,
   canEdit = true,
   canManageRoles,
-  initializationStatus = "initialized",
   runtimeMode = "mock"
 }: ParametersPageProps) {
   const effectiveCanManageRoles =
@@ -121,8 +118,6 @@ export function ParametersPage({
     (state.activeRoleId === "admin" ||
       state.activeRoleId === "platform-admin" ||
       state.users.find((u) => u.id === state.currentUserId)?.roleId === "admin");
-  const initializationLocked = initializationStatus !== "initialized" && initializationStatus !== "maintenance";
-  const effectiveCanEdit = canEdit && !initializationLocked;
   const isApiMode = runtimeMode === "api";
   const topologyLayoutMode = useTopologyLayoutMode();
   // Issue #849 B5: the tray reads and removes canonical pending drafts. The legacy
@@ -335,18 +330,9 @@ export function ParametersPage({
   );
   const workflowCandidates = mockWorkflowCandidates;
   const contextQuery = useMemo(() => getContextQuery(search), [search]);
-  const activeInitializationDraft = state.parameterInitializationDrafts.find(
-    (draft) => draft.projectId === resolvedProjectId
-  );
   const runtimeProjects = state.configDraft.projects;
   const activeProject = runtimeProjects.find((project) => project.id === topBarResolvedProjectId) ??
-    (activeInitializationDraft
-      ? {
-          id: activeInitializationDraft.projectId,
-          name: activeInitializationDraft.projectName,
-          code: activeInitializationDraft.projectCode
-        }
-      : runtimeProjects[0]);
+    runtimeProjects[0];
   const pendingSubmissionItems = useMemo(
     () =>
       Array.from(selectedIds)
@@ -455,11 +441,7 @@ export function ParametersPage({
   }, [contextQuery.module, contextQuery.projectId, resolvedProjectId]);
 
   useEffect(() => {
-    const isKnownProject =
-      runtimeProjects.some((project) => project.id === contextQuery.projectId) ||
-      Boolean(state.projectInitializationStatuses[contextQuery.projectId]) ||
-      state.parameterInitializationDrafts.some((draft) => draft.projectId === contextQuery.projectId) ||
-      state.parameterInitializationReviews.some((review) => review.projectId === contextQuery.projectId);
+    const isKnownProject = runtimeProjects.some((project) => project.id === contextQuery.projectId);
 
     if (contextQuery.projectId && isKnownProject && contextQuery.projectId !== resolvedProjectId) {
       dispatch({ type: "SET_PROJECT", projectId: contextQuery.projectId });
@@ -468,10 +450,7 @@ export function ParametersPage({
     contextQuery.projectId,
     dispatch,
     resolvedProjectId,
-    runtimeProjects,
-    state.parameterInitializationDrafts,
-    state.parameterInitializationReviews,
-    state.projectInitializationStatuses
+    runtimeProjects
   ]);
 
   useEffect(() => {
@@ -560,7 +539,7 @@ export function ParametersPage({
   ]);
 
   useEffect(() => {
-    if (!effectiveCanEdit || !contextQuery.logId || contextQuery.bindingId) {
+    if (!canEdit || !contextQuery.logId || contextQuery.bindingId) {
       return;
     }
 
@@ -594,7 +573,7 @@ export function ParametersPage({
 
       return nextDrafts;
     });
-  }, [activeParameterById, effectiveCanEdit, contextQuery.bindingId, contextQuery.logId, contextQuery.parameterId, projectParameters, resolvedProjectId, selected, state.logs]);
+  }, [activeParameterById, canEdit, contextQuery.bindingId, contextQuery.logId, contextQuery.parameterId, projectParameters, resolvedProjectId, selected, state.logs]);
 
   useEffect(() => {
     if (previousUserIdRef.current === state.currentUserId) {
@@ -612,7 +591,7 @@ export function ParametersPage({
   }, [state.currentUserId]);
 
   useEffect(() => {
-    if (effectiveCanEdit) {
+    if (canEdit) {
       return;
     }
     setSelectedIds(new Set());
@@ -620,10 +599,10 @@ export function ParametersPage({
     setStagingDrafts({});
     setSheetOpen(false);
     setConfirmOpen(false);
-  }, [effectiveCanEdit]);
+  }, [canEdit]);
 
   useEffect(() => {
-    if (!effectiveCanEdit) {
+    if (!canEdit) {
       return;
     }
     const restoredIds = Object.keys(restoredDrafts);
@@ -650,7 +629,7 @@ export function ParametersPage({
       restoredIds.forEach((parameterId) => nextIds.add(parameterId));
       return nextIds.size === ids.size ? ids : nextIds;
     });
-  }, [effectiveCanEdit, restoredDrafts]);
+  }, [canEdit, restoredDrafts]);
 
   useEffect(() => {
     if (!selected || activeParameterById.has(contextQuery.parameterId)) {
@@ -689,7 +668,7 @@ export function ParametersPage({
   };
 
   const handleEditRow = (id: string, draftPatch?: { targetValue: string; reason: string }) => {
-    if (!effectiveCanEdit) {
+    if (!canEdit) {
       return;
     }
     const parameter = activeParameterById.get(id);
@@ -711,7 +690,7 @@ export function ParametersPage({
   };
 
   const handleSelectedIdsChange = (next: Set<string>) => {
-    if (!effectiveCanEdit) {
+    if (!canEdit) {
       return;
     }
     const addedIds = Array.from(next).filter((id) => !selectedIds.has(id));
@@ -751,7 +730,7 @@ export function ParametersPage({
   };
 
   const saveDraft = (parameterId?: string) => {
-    if (!effectiveCanEdit) {
+    if (!canEdit) {
       return;
     }
     if (parameterId) {
@@ -841,7 +820,7 @@ export function ParametersPage({
   };
 
   const openSubmitPreview = () => {
-    if (!effectiveCanEdit) {
+    if (!canEdit) {
       return;
     }
     if (!allSelectedDraftsAreSubmittable) {
@@ -854,7 +833,7 @@ export function ParametersPage({
   };
 
   const submitParameterToModifiedTable = () => {
-    if (!effectiveCanEdit) {
+    if (!canEdit) {
       return;
     }
     const mergedDrafts = { ...drafts };
@@ -880,7 +859,7 @@ export function ParametersPage({
   };
 
   const submitRound = async (assignees: { hardwareCommitterId: string; softwareCommitterId: string; softwareUserId: string }) => {
-    if (!effectiveCanEdit) {
+    if (!canEdit) {
       return;
     }
     if (submittingRound) {
@@ -924,7 +903,7 @@ export function ParametersPage({
     }
   };
   const stashRound = async () => {
-    if (!effectiveCanEdit) {
+    if (!canEdit) {
       return;
     }
     if (stashingRound) {
@@ -959,10 +938,10 @@ export function ParametersPage({
   const roundActions =
     modifiedParameters.length > 0 ? (
       <div className="parameters-bottom-actions">
-        <button className="button subtle" type="button" disabled={!effectiveCanEdit || pendingSubmissionItems.length === 0 || stashingRound} onClick={stashRound}>
+        <button className="button subtle" type="button" disabled={!canEdit || pendingSubmissionItems.length === 0 || stashingRound} onClick={stashRound}>
           暂存本轮{pendingSubmissionItems.length > 0 ? ` (${pendingSubmissionItems.length} 项)` : ""}
         </button>
-        <button className="button primary" type="button" disabled={!effectiveCanEdit || !allSelectedDraftsAreSubmittable} onClick={openSubmitPreview}>
+        <button className="button primary" type="button" disabled={!canEdit || !allSelectedDraftsAreSubmittable} onClick={openSubmitPreview}>
           {submitButtonText}
         </button>
       </div>
@@ -995,7 +974,7 @@ export function ParametersPage({
           导出 Excel
         </button>
       ) : null}
-      {effectiveCanEdit ? (
+      {canEdit ? (
         <button
           className="button subtle"
           type="button"
@@ -1005,17 +984,11 @@ export function ParametersPage({
         </button>
       ) : null}
     </>,
-    [activeProject?.code, effectiveCanEdit, filteredParameters, isApiMode, onNavigate, resolvedProjectId]
+    [activeProject?.code, canEdit, filteredParameters, isApiMode, onNavigate, resolvedProjectId]
   );
 
-  const workbenchNotice = initializationLocked || archivedLinkNotice || historicalLinkNotice ? (
+  const workbenchNotice = archivedLinkNotice || historicalLinkNotice ? (
     <>
-        {initializationLocked ? (
-          <div className="permission-inline-note" role="status">
-            <strong>初始化待审阅</strong>
-            <span>该项目可查看，初始化通过前暂不可提交普通参数变更。</span>
-          </div>
-        ) : null}
         {archivedLinkNotice ? (
           <div className="parameter-archived-link-banner" role="status" aria-live="polite">
             <div className="parameter-archived-link-banner__body">
@@ -1065,7 +1038,7 @@ export function ParametersPage({
             requestedBindingId={!currentHandoff?.error && contextQuery.projectId === resolvedProjectId ? contextQuery.bindingId : ""}
             requestedConfigSetId={currentHandoff?.setId}
             requestedFormat={handoffParams.get("format") === "json" ? "json" : handoffParams.get("format") === "dts" ? "dts" : undefined}
-            canEdit={effectiveCanEdit}
+            canEdit={canEdit}
             layoutMode={topologyLayoutMode}
             runtimeMode="api"
             topologyRepository={topologyRepository}
@@ -1105,7 +1078,7 @@ export function ParametersPage({
                   modifiedIds={modifiedIds}
                   onEditRow={handleEditRow}
                   stashedIds={stashedIds}
-                  canEdit={effectiveCanEdit}
+                  canEdit={canEdit}
                 />
                 {roundActions}
               </section>
@@ -1172,18 +1145,18 @@ export function ParametersPage({
               modifiedIds={modifiedIds}
               onEditRow={handleEditRow}
               stashedIds={stashedIds}
-              canEdit={effectiveCanEdit}
+              canEdit={canEdit}
             />
           </section>
         </div>
-          {effectiveCanEdit && draftDialogItems.length > 0 && sheetOpen ? (
+          {canEdit && draftDialogItems.length > 0 && sheetOpen ? (
           <ParameterDraftDialog
             open
             title="修改草稿"
             description="保存草稿后才会加入本轮草稿，提交参数后才会进入上方的本轮已修改参数表。"
             drafts={draftDialogItems}
             focusedParameterId={focusedId}
-            canEdit={effectiveCanEdit}
+            canEdit={canEdit}
             savedParameterIds={savedParameterIds}
             onClose={handleCloseDraftDialog}
             onClearAll={clearAllDrafts}

@@ -125,11 +125,11 @@
 - `PARAM-ADMIN-003`：PC 1440×900 下，Admin 项目 DataTable 在 URL 的 `q`/`status`/`sort` 经刷新、`popstate`、后退与前进后保持，支持搜索/筛选/排序、分页、键盘进入行及隔离的编辑/删除操作，页面不横向溢出。自动化见 `e2e/acceptance/parameter-admin-projects.acceptance.spec.ts`。
 - `PROJ-REVIEW-ROLES-001`：Admin 在 `/parameter-admin/projects/:projectId/review-roles` 配置项目审核工作流角色（`hardware-committer`、`software-committer`、`software-user`），支持深链访问、搜索与确认保存。自动化见 `e2e/acceptance/project-review-roles.acceptance.spec.ts`。
 - `PROJ-REVIEW-READINESS-001`：参数工作台检测三个角色池完备性；角色缺失时精准阻止提交并保留草稿，为 Admin 显示配置入口，非 Admin 提示联系管理员。自动化见 `e2e/acceptance/project-review-roles.acceptance.spec.ts`。
-- `PARAM-INIT-WIZARD-001`：创建者完成项目参数初始化（选源 + 勾选）并进入待审阅（单测 wizard/reducer；服务端 `initializationService`；playwright-cli 见 `work/ui-checks/param-init/`）。
-- `PARAM-INIT-EMPTY-001`：显式空库初始化可批准为 `initialized` 且零 binding（mock Port + 服务端单测）。
-- `PARAM-INIT-REVIEW-001`：Admin 批准初始化后解锁项目并按快照物化 binding（服务端物化/审计；App Port 接线；playwright-cli 审阅页见 `work/ui-checks/param-init/review-*`）。
-- `PARAM-INIT-REJECT-001`：Admin 带原因驳回后创建者可修订再提交（reducer + 服务端）。
-- `PARAM-INIT-LOCK-001`：未 `initialized` 的项目不能提交常规 typed binding 变更轮次。自动化见 `e2e/acceptance/parameter-initialization-lock.acceptance.spec.ts`（`ParametersPage` 锁 + `assertProjectAllowsParameterSubmit`）。
+- `PARAM-INIT-WIZARD-001` 选择来源和参数，确认后在同一事务中完成创建与复制。见 `e2e/acceptance/issue902-canonical-initialization.acceptance.spec.ts`。
+- `PARAM-INIT-EMPTY-001` 创建空项目，验证项目直接在研、没有绑定和初始化审批。见 `e2e/acceptance/organization-project-scope.acceptance.spec.ts`。
+- `PARAM-INIT-REVIEW-001` 创建独立配置副本并确认可立即使用。见 `e2e/acceptance/shared-dtsi-project-copy.acceptance.spec.ts`。
+- `PARAM-INIT-REJECT-001` 来源过期时创建回滚，重新预览后可重试。见 `e2e/acceptance/shared-dtsi-project-copy.acceptance.spec.ts`。
+- `PARAM-INIT-LOCK-001` 普通参数变更直接进入业务校验，旧审批接口已退役。见 `e2e/acceptance/parameter-initialization-lock.acceptance.spec.ts`。
 - `PROJ-OPS-001`：已被 `PROJ-CONFIG-CUTOVER-001` 取代——PC 1440×900 下旧深链重定向到等价配置工作台上下文；未知项目 ID 仍显示 not-found（`e2e/acceptance/project-configuration-workbench.acceptance.spec.ts`；页面/cutover 单测）。
 - `PROJ-CONFIG-PRIVATE-SHARED-001`：Admin 独立发布私有源码，再显式预览、取消、确认精确共享引用转换；当前资源停用会拒绝应用并保留输入，转换保留文件版本及 Binding 身份，并在 1440×900、1280×800 检查只读共享来源。见 `e2e/acceptance/project-configuration-workbench.acceptance.spec.ts` 与 `sharedConversionHttp.integration.test.ts`。
 - `PROJ-OPS-002`：已被 `PROJ-CONFIG-READ-001` / `PROJ-CONFIG-CUTOVER-001` 取代——PC 1440×900 工作台布局无截断、无页面级横向溢出。

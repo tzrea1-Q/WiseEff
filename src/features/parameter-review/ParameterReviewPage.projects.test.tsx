@@ -39,7 +39,6 @@ function archiveState(): PrototypeState {
     parameters: [canonicalParameter],
     changeRequests: [],
     parameterSubmissionRounds: [],
-    parameterInitializationReviews: [],
     configDraft: {
       ...initialState.configDraft,
       projects: [
@@ -123,7 +122,7 @@ describe("ParameterReviewPage archive project identity", () => {
       roles: [{ projectId: "aurora", roleId: "hardware-committer" as const }] };
     render(<TopBarActionsContext.Provider value={{ setActions: () => {}, setLeadingActions: () => {} }}>
       <ParameterReviewPage state={{ ...initialState, currentUserId: user.id, users: [user], activeRoleId: "hardware-committer",
-        changeRequests: [], parameterSubmissionRounds: [], parameterInitializationReviews: [] }} dispatch={vi.fn()}
+        changeRequests: [], parameterSubmissionRounds: [] }} dispatch={vi.fn()}
         onNavigate={() => {}} search="?project=aurora" runtime={runtime} runtimeMode="api" parameterActions={{ reviewChange } as never} />
     </TopBarActionsContext.Provider>);
     const queue = await screen.findByRole("table", { name: "审阅队列" });

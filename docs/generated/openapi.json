@@ -8265,7 +8265,7 @@
       },
       "post": {
         "operationId": "parameters.admin.createProject",
-        "summary": "Create project",
+        "summary": "Create a ready project, optionally copying selected parameters or complete configurations atomically",
         "tags": [
           "parameters"
         ],
@@ -8481,120 +8481,6 @@
         }
       }
     },
-    "/api/v1/parameters/projects/{projectId}/initialization": {
-      "get": {
-        "operationId": "parameters.initialization.get",
-        "summary": "Get project parameter initialization status and draft",
-        "tags": [
-          "parameters"
-        ],
-        "parameters": [
-          {
-            "name": "projectId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "organizationId",
-            "in": "query",
-            "required": false,
-            "description": "Explicit operating Organization; cross-Organization access requires a platform super administrator. Omitting it preserves the endpoint's existing scope.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProjectInitializationStatusResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/ErrorResponse"
-          },
-          "403": {
-            "$ref": "#/components/responses/ErrorResponse"
-          },
-          "404": {
-            "$ref": "#/components/responses/ErrorResponse"
-          },
-          "500": {
-            "$ref": "#/components/responses/ErrorResponse"
-          }
-        }
-      }
-    },
-    "/api/v1/parameters/projects/{projectId}/initialization/draft": {
-      "put": {
-        "operationId": "parameters.initialization.upsertDraft",
-        "summary": "Upsert project parameter initialization draft",
-        "tags": [
-          "parameters"
-        ],
-        "parameters": [
-          {
-            "name": "projectId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "organizationId",
-            "in": "query",
-            "required": false,
-            "description": "Explicit operating Organization; cross-Organization access requires a platform super administrator. Omitting it preserves the endpoint's existing scope.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UpsertProjectInitializationDraftRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful response.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProjectInitializationDraftResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/ErrorResponse"
-          },
-          "403": {
-            "$ref": "#/components/responses/ErrorResponse"
-          },
-          "404": {
-            "$ref": "#/components/responses/ErrorResponse"
-          },
-          "500": {
-            "$ref": "#/components/responses/ErrorResponse"
-          }
-        }
-      }
-    },
     "/api/v1/parameters/projects/{projectId}/initialization/preview": {
       "post": {
         "operationId": "parameters.initialization.preview",
@@ -8700,216 +8586,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProjectInitializationCompleteCopyPreviewResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/ErrorResponse"
-          },
-          "403": {
-            "$ref": "#/components/responses/ErrorResponse"
-          },
-          "404": {
-            "$ref": "#/components/responses/ErrorResponse"
-          },
-          "500": {
-            "$ref": "#/components/responses/ErrorResponse"
-          }
-        }
-      }
-    },
-    "/api/v1/parameters/projects/{projectId}/initialization/submit": {
-      "post": {
-        "operationId": "parameters.initialization.submit",
-        "summary": "Submit project parameter initialization for review",
-        "tags": [
-          "parameters"
-        ],
-        "parameters": [
-          {
-            "name": "projectId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "organizationId",
-            "in": "query",
-            "required": false,
-            "description": "Explicit operating Organization; cross-Organization access requires a platform super administrator. Omitting it preserves the endpoint's existing scope.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "description": "Successful response.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProjectInitializationReviewResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/ErrorResponse"
-          },
-          "403": {
-            "$ref": "#/components/responses/ErrorResponse"
-          },
-          "404": {
-            "$ref": "#/components/responses/ErrorResponse"
-          },
-          "500": {
-            "$ref": "#/components/responses/ErrorResponse"
-          }
-        }
-      }
-    },
-    "/api/v1/parameters/admin/initialization-reviews": {
-      "get": {
-        "operationId": "parameters.admin.listInitializationReviews",
-        "summary": "List pending project parameter initialization reviews",
-        "tags": [
-          "parameters"
-        ],
-        "parameters": [
-          {
-            "name": "organizationId",
-            "in": "query",
-            "required": false,
-            "description": "Explicit operating Organization; cross-Organization access requires a platform super administrator. Omitting it preserves the endpoint's existing scope.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProjectInitializationReviewListResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/ErrorResponse"
-          },
-          "403": {
-            "$ref": "#/components/responses/ErrorResponse"
-          },
-          "404": {
-            "$ref": "#/components/responses/ErrorResponse"
-          },
-          "500": {
-            "$ref": "#/components/responses/ErrorResponse"
-          }
-        }
-      }
-    },
-    "/api/v1/parameters/admin/initialization-reviews/{reviewId}/approve": {
-      "post": {
-        "operationId": "parameters.admin.approveInitializationReview",
-        "summary": "Approve project parameter initialization review",
-        "tags": [
-          "parameters"
-        ],
-        "parameters": [
-          {
-            "name": "reviewId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "organizationId",
-            "in": "query",
-            "required": false,
-            "description": "Explicit operating Organization; cross-Organization access requires a platform super administrator. Omitting it preserves the endpoint's existing scope.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful response.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProjectInitializationReviewResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/ErrorResponse"
-          },
-          "403": {
-            "$ref": "#/components/responses/ErrorResponse"
-          },
-          "404": {
-            "$ref": "#/components/responses/ErrorResponse"
-          },
-          "500": {
-            "$ref": "#/components/responses/ErrorResponse"
-          }
-        }
-      }
-    },
-    "/api/v1/parameters/admin/initialization-reviews/{reviewId}/reject": {
-      "post": {
-        "operationId": "parameters.admin.rejectInitializationReview",
-        "summary": "Reject project parameter initialization review",
-        "tags": [
-          "parameters"
-        ],
-        "parameters": [
-          {
-            "name": "reviewId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "organizationId",
-            "in": "query",
-            "required": false,
-            "description": "Explicit operating Organization; cross-Organization access requires a platform super administrator. Omitting it preserves the endpoint's existing scope.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RejectProjectInitializationReviewRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful response.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProjectInitializationReviewResponse"
                 }
               }
             }
@@ -37239,7 +36915,6 @@
                     "parameter-draft",
                     "value-draft",
                     "source-draft",
-                    "initialization-draft",
                     "hardware-review",
                     "software-review",
                     "software-merge",
@@ -42389,9 +42064,6 @@
                 "status": {
                   "type": "string"
                 },
-                "initializationStatus": {
-                  "type": "string"
-                },
                 "moduleCount": {
                   "type": "number"
                 },
@@ -42416,7 +42088,6 @@
                 "name",
                 "code",
                 "status",
-                "initializationStatus",
                 "moduleCount",
                 "parameterCount",
                 "openConflictCount",
@@ -42450,9 +42121,6 @@
                 "type": "string"
               },
               "status": {
-                "type": "string"
-              },
-              "initializationStatus": {
                 "type": "string"
               },
               "moduleCount": {
@@ -42524,7 +42192,6 @@
               "name",
               "code",
               "status",
-              "initializationStatus",
               "moduleCount",
               "parameterCount",
               "openConflictCount",
@@ -42544,6 +42211,307 @@
       },
       "CreateProjectRequest": {
         "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "seed": {
+            "type": "object",
+            "properties": {
+              "sourceConfigSnapshots": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "sourceProjectId": {
+                      "type": "string"
+                    },
+                    "sourceConfigSetId": {
+                      "type": "string"
+                    },
+                    "sourceConfigRevisionId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "ownership": {
+                      "type": "string",
+                      "enum": [
+                        "private"
+                      ]
+                    },
+                    "digest": {
+                      "type": "string"
+                    },
+                    "catalogReleaseId": {
+                      "type": "string"
+                    },
+                    "members": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "fileId": {
+                            "type": "string"
+                          },
+                          "fileVersionId": {
+                            "type": "string"
+                          },
+                          "checksum": {
+                            "type": "string"
+                          },
+                          "sourceName": {
+                            "type": "string"
+                          },
+                          "format": {
+                            "type": "string",
+                            "enum": [
+                              "dts",
+                              "json"
+                            ]
+                          },
+                          "sharedVersion": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "fileId",
+                          "fileVersionId",
+                          "checksum",
+                          "sourceName",
+                          "format",
+                          "sharedVersion"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "sourceProjectId",
+                    "sourceConfigSetId",
+                    "sourceConfigRevisionId",
+                    "name",
+                    "ownership",
+                    "digest",
+                    "catalogReleaseId",
+                    "members"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "projectName": {
+                "type": "string"
+              },
+              "projectCode": {
+                "type": "string"
+              },
+              "ownerUserId": {
+                "type": "string"
+              },
+              "sourceProjectIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "primarySourceProjectId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "supplementSourceProjectIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "selectedModuleIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "selectedRisks": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "High",
+                    "Medium",
+                    "Low"
+                  ]
+                }
+              },
+              "selectedSourceBindingIds": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "bindingSnapshots": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "sourceProjectId": {
+                      "type": "string"
+                    },
+                    "sourceProjectParameterBindingId": {
+                      "type": "string"
+                    },
+                    "sourceProjectValueId": {
+                      "type": "string"
+                    },
+                    "sourceRole": {
+                      "type": "string",
+                      "enum": [
+                        "primary",
+                        "supplement"
+                      ]
+                    },
+                    "parameterSpecId": {
+                      "type": "string"
+                    },
+                    "parameterSpecVersionId": {
+                      "type": "string"
+                    },
+                    "propertyKey": {
+                      "type": "string"
+                    },
+                    "displayName": {
+                      "type": "string"
+                    },
+                    "moduleId": {
+                      "type": "string"
+                    },
+                    "risk": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "enum": [
+                        "High",
+                        "Medium",
+                        "Low"
+                      ]
+                    },
+                    "effectiveValue": {},
+                    "rawValue": {
+                      "type": "string"
+                    },
+                    "currentValueState": {
+                      "type": "string",
+                      "enum": [
+                        "pending_project_confirmation"
+                      ]
+                    },
+                    "alternativeSourceBindingIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "alternativeSourceValueIds": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "sourceConfigSetId": {
+                      "type": "string"
+                    },
+                    "sourceConfigRevisionId": {
+                      "type": "string"
+                    },
+                    "sourceOccurrenceId": {
+                      "type": "string"
+                    },
+                    "sourceFormat": {
+                      "type": "string",
+                      "enum": [
+                        "dts",
+                        "json"
+                      ]
+                    },
+                    "sourceName": {
+                      "type": "string"
+                    },
+                    "sourceLocatorLabel": {
+                      "type": "string"
+                    },
+                    "needsEffectiveValueConfirmation": {
+                      "type": "boolean"
+                    },
+                    "notes": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "sourceProjectId",
+                    "sourceProjectParameterBindingId",
+                    "sourceProjectValueId",
+                    "sourceRole",
+                    "parameterSpecId",
+                    "parameterSpecVersionId",
+                    "propertyKey",
+                    "moduleId",
+                    "risk",
+                    "effectiveValue",
+                    "rawValue",
+                    "currentValueState",
+                    "alternativeSourceBindingIds",
+                    "needsEffectiveValueConfirmation"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "emptyLibrary": {
+                "type": "boolean"
+              },
+              "notes": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "projectName",
+              "projectCode",
+              "ownerUserId",
+              "sourceProjectIds",
+              "primarySourceProjectId",
+              "supplementSourceProjectIds",
+              "selectedModuleIds",
+              "selectedRisks",
+              "selectedSourceBindingIds",
+              "bindingSnapshots",
+              "emptyLibrary",
+              "notes"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "name",
+          "code"
+        ],
+        "additionalProperties": false,
         "x-wiseeff-schema": "CreateProjectRequest"
       },
       "ProjectAdminSummaryResponse": {
@@ -42562,9 +42530,6 @@
                 "type": "string"
               },
               "status": {
-                "type": "string"
-              },
-              "initializationStatus": {
                 "type": "string"
               },
               "moduleCount": {
@@ -42591,7 +42556,6 @@
               "name",
               "code",
               "status",
-              "initializationStatus",
               "moduleCount",
               "parameterCount",
               "openConflictCount",
@@ -42612,116 +42576,9 @@
         "type": "object",
         "x-wiseeff-schema": "UpdateProjectRequest"
       },
-      "ProjectInitializationStatusResponse": {
-        "type": "object",
-        "x-wiseeff-schema": "ProjectInitializationStatusResponse"
-      },
-      "UpsertProjectInitializationDraftRequest": {
+      "PreviewProjectInitializationSnapshotRequest": {
         "type": "object",
         "properties": {
-          "sourceConfigSnapshots": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "sourceProjectId": {
-                  "type": "string"
-                },
-                "sourceConfigSetId": {
-                  "type": "string"
-                },
-                "sourceConfigRevisionId": {
-                  "type": [
-                    "string",
-                    "null"
-                  ]
-                },
-                "name": {
-                  "type": "string"
-                },
-                "ownership": {
-                  "type": "string",
-                  "enum": [
-                    "private"
-                  ]
-                },
-                "digest": {
-                  "type": "string"
-                },
-                "catalogReleaseId": {
-                  "type": "string"
-                },
-                "members": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "fileId": {
-                        "type": "string"
-                      },
-                      "fileVersionId": {
-                        "type": "string"
-                      },
-                      "checksum": {
-                        "type": "string"
-                      },
-                      "sourceName": {
-                        "type": "string"
-                      },
-                      "format": {
-                        "type": "string",
-                        "enum": [
-                          "dts",
-                          "json"
-                        ]
-                      },
-                      "sharedVersion": {
-                        "type": [
-                          "string",
-                          "null"
-                        ]
-                      }
-                    },
-                    "required": [
-                      "fileId",
-                      "fileVersionId",
-                      "checksum",
-                      "sourceName",
-                      "format",
-                      "sharedVersion"
-                    ],
-                    "additionalProperties": false
-                  }
-                }
-              },
-              "required": [
-                "sourceProjectId",
-                "sourceConfigSetId",
-                "sourceConfigRevisionId",
-                "name",
-                "ownership",
-                "digest",
-                "catalogReleaseId",
-                "members"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "projectName": {
-            "type": "string"
-          },
-          "projectCode": {
-            "type": "string"
-          },
-          "ownerUserId": {
-            "type": "string"
-          },
-          "sourceProjectIds": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
           "primarySourceProjectId": {
             "type": [
               "string",
@@ -42729,6 +42586,12 @@
             ]
           },
           "supplementSourceProjectIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "selectedSourceBindingIds": {
             "type": "array",
             "items": {
               "type": "string"
@@ -42750,14 +42613,18 @@
                 "Low"
               ]
             }
-          },
-          "selectedSourceBindingIds": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "bindingSnapshots": {
+          }
+        },
+        "required": [
+          "primarySourceProjectId"
+        ],
+        "additionalProperties": false,
+        "x-wiseeff-schema": "PreviewProjectInitializationSnapshotRequest"
+      },
+      "ProjectInitializationSnapshotPreviewResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
             "type": "array",
             "items": {
               "type": "object",
@@ -42877,82 +42744,12 @@
               ],
               "additionalProperties": false
             }
-          },
-          "emptyLibrary": {
-            "type": "boolean"
-          },
-          "notes": {
-            "type": "string"
           }
         },
         "required": [
-          "projectName",
-          "projectCode",
-          "ownerUserId",
-          "sourceProjectIds",
-          "primarySourceProjectId",
-          "supplementSourceProjectIds",
-          "selectedModuleIds",
-          "selectedRisks",
-          "selectedSourceBindingIds",
-          "bindingSnapshots",
-          "emptyLibrary",
-          "notes"
+          "items"
         ],
         "additionalProperties": false,
-        "x-wiseeff-schema": "UpsertProjectInitializationDraftRequest"
-      },
-      "ProjectInitializationDraftResponse": {
-        "type": "object",
-        "x-wiseeff-schema": "ProjectInitializationDraftResponse"
-      },
-      "PreviewProjectInitializationSnapshotRequest": {
-        "type": "object",
-        "properties": {
-          "primarySourceProjectId": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "supplementSourceProjectIds": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "selectedSourceBindingIds": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "selectedModuleIds": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "selectedRisks": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "enum": [
-                "High",
-                "Medium",
-                "Low"
-              ]
-            }
-          }
-        },
-        "required": [
-          "primarySourceProjectId"
-        ],
-        "additionalProperties": false,
-        "x-wiseeff-schema": "PreviewProjectInitializationSnapshotRequest"
-      },
-      "ProjectInitializationSnapshotPreviewResponse": {
-        "type": "object",
         "x-wiseeff-schema": "ProjectInitializationSnapshotPreviewResponse"
       },
       "ProjectInitializationCompleteCopyPreviewResponse": {
@@ -43174,18 +42971,6 @@
         ],
         "additionalProperties": false,
         "x-wiseeff-schema": "ProjectInitializationCompleteCopyPreviewResponse"
-      },
-      "ProjectInitializationReviewResponse": {
-        "type": "object",
-        "x-wiseeff-schema": "ProjectInitializationReviewResponse"
-      },
-      "ProjectInitializationReviewListResponse": {
-        "type": "object",
-        "x-wiseeff-schema": "ProjectInitializationReviewListResponse"
-      },
-      "RejectProjectInitializationReviewRequest": {
-        "type": "object",
-        "x-wiseeff-schema": "RejectProjectInitializationReviewRequest"
       },
       "ParameterListResponse": {
         "type": "object",

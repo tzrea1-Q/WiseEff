@@ -849,7 +849,6 @@ describe("parameter routes", () => {
       name: "Aurora",
       code: "AUR",
       status: "initialized",
-      initializationStatus: "initialized",
       canonicalOwned: false,
       moduleCount: 3,
       parameterCount: 12,
@@ -876,7 +875,6 @@ describe("parameter routes", () => {
       name: "Nova",
       code: "NOVA",
       status: "initialized",
-      initializationStatus: "not_initialized",
       canonicalOwned: false,
       moduleCount: 0,
       parameterCount: 0,
@@ -909,6 +907,14 @@ describe("parameter routes", () => {
     );
   });
 
+  it("rejects an initialization state sent as the project lifecycle", async () => {
+    const response = await requestJson(makeServer({ db: makeDb(), auth: makeAuth({ permissions: ["admin:access"] }) }),
+      "/api/v1/parameters/admin/projects/nova",
+      { method: "PATCH", body: JSON.stringify({ status: "initialization_pending_review" }) });
+    expect(response.status).toBe(400);
+    expect(projectService.updateProjectForAuth).not.toHaveBeenCalled();
+  });
+
   it("DELETE /api/v1/parameters/admin/projects/:projectId deletes an empty project", async () => {
     const db = makeDb();
     vi.mocked(projectRepository.getProjectAdminDetail).mockResolvedValue({
@@ -916,7 +922,6 @@ describe("parameter routes", () => {
       name: "Nova",
       code: "NOVA",
       status: "initialized",
-      initializationStatus: "not_initialized",
       canonicalOwned: false,
       modules: [],
       moduleCount: 0,

@@ -581,7 +581,7 @@ export const schemaRegistry: Record<string, ContractSchemaRef> = {
     responseBody: "ProjectAdminDetailResponse"
   },
   "parameters.admin.createProject": {
-    summary: "Create project",
+    summary: "Create a ready project, optionally copying selected parameters or complete configurations atomically",
     tags: ["parameters"],
     requestBody: "CreateProjectRequest",
     responseBody: "ProjectAdminSummaryResponse",
@@ -592,17 +592,6 @@ export const schemaRegistry: Record<string, ContractSchemaRef> = {
     tags: ["parameters"],
     requestBody: "UpdateProjectRequest",
     responseBody: "ProjectAdminDetailResponse"
-  },
-  "parameters.initialization.get": {
-    summary: "Get project parameter initialization status and draft",
-    tags: ["parameters"],
-    responseBody: "ProjectInitializationStatusResponse"
-  },
-  "parameters.initialization.upsertDraft": {
-    summary: "Upsert project parameter initialization draft",
-    tags: ["parameters"],
-    requestBody: "UpsertProjectInitializationDraftRequest",
-    responseBody: "ProjectInitializationDraftResponse"
   },
   "parameters.initialization.preview": {
     summary: "Preview merged initialization binding snapshots",
@@ -615,28 +604,6 @@ export const schemaRegistry: Record<string, ContractSchemaRef> = {
     tags: ["parameters"],
     requestBody: "PreviewProjectInitializationSnapshotRequest",
     responseBody: "ProjectInitializationCompleteCopyPreviewResponse"
-  },
-  "parameters.initialization.submit": {
-    summary: "Submit project parameter initialization for review",
-    tags: ["parameters"],
-    responseBody: "ProjectInitializationReviewResponse",
-    successStatus: 201
-  },
-  "parameters.admin.listInitializationReviews": {
-    summary: "List pending project parameter initialization reviews",
-    tags: ["parameters"],
-    responseBody: "ProjectInitializationReviewListResponse"
-  },
-  "parameters.admin.approveInitializationReview": {
-    summary: "Approve project parameter initialization review",
-    tags: ["parameters"],
-    responseBody: "ProjectInitializationReviewResponse"
-  },
-  "parameters.admin.rejectInitializationReview": {
-    summary: "Reject project parameter initialization review",
-    tags: ["parameters"],
-    requestBody: "RejectProjectInitializationReviewRequest",
-    responseBody: "ProjectInitializationReviewResponse"
   },
   "parameters.list": { summary: "List parameters", tags: ["parameters"], responseBody: "ParameterListResponse" },
   "parameters.get": {

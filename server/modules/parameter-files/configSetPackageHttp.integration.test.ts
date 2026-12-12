@@ -57,9 +57,6 @@ describe("complete configuration package through the actual API role",()=>{
     for(const file of value.files)zip.file(file.name,file.content,{createFolders:false});return {name:"complete-export.zip",contentBase64:await zip.generateAsync({type:"base64"})};}
   async function createEmptyProject(id:string,code:string) {
     const created=await post("/api/v1/parameters/admin/projects",{id,name:code,code});expect(created.status,created.bodyText).toBe(201);
-    const draft=await requestJson(server(),`/api/v1/parameters/projects/${id}/initialization/draft`,{method:"PUT",body:JSON.stringify({projectName:code,projectCode:code,ownerUserId:ADMIN,sourceProjectIds:[],primarySourceProjectId:null,supplementSourceProjectIds:[],selectedModuleIds:[],selectedRisks:[],selectedSourceBindingIds:[],bindingSnapshots:[],emptyLibrary:true,notes:"Normal initialization before public source import"})});expect(draft.status,draft.bodyText).toBe(200);
-    const submitted=await post<{item:{id:string}}>(`/api/v1/parameters/projects/${id}/initialization/submit`,{});expect(submitted.status,submitted.bodyText).toBe(201);
-    const approved=await post(`/api/v1/parameters/admin/initialization-reviews/${submitted.body.item.id}/approve`,{});expect(approved.status,approved.bodyText).toBe(200);
   }
   beforeAll(async()=>{
     lane=await createEphemeralTestDatabase("config-package");db=createPostgresDatabase(lane.url);
@@ -85,13 +82,7 @@ describe("complete configuration package through the actual API role",()=>{
     api=createPostgresDatabase((await provisionPublicationRuntimeLogins(lane.url,{mode:"lab",runToken:token})).apiUrl);
     expect((await api.query("select rolsuper,rolinherit from pg_roles where rolname=current_user")).rows).toEqual([{rolsuper:false,rolinherit:false}]);
     const created=await post("/api/v1/parameters/admin/projects",{id:TARGET,name:"New reimport project",code:"T16NEW"});expect(created.status,created.bodyText).toBe(201);
-    const uninitialized=await post(`${importPath(TARGET)}/preview`,{name:"Must await review",ownership:"reuse",archive:{name:"empty.zip",contentBase64:"UEsDBA=="}});
-    expect(uninitialized.status,uninitialized.bodyText).toBe(409);expect(uninitialized.bodyText).toContain("初始化审核");
-    const draft=await requestJson(server(),`/api/v1/parameters/projects/${TARGET}/initialization/draft`,{method:"PUT",body:JSON.stringify({
-      projectName:"New reimport project",projectCode:"T16NEW",ownerUserId:ADMIN,sourceProjectIds:[],primarySourceProjectId:null,
-      supplementSourceProjectIds:[],selectedModuleIds:[],selectedRisks:[],selectedSourceBindingIds:[],bindingSnapshots:[],emptyLibrary:true,notes:"Reimport original package after normal initialization approval"})});expect(draft.status,draft.bodyText).toBe(200);
-    const submitted=await post<{item:{id:string}}>(`/api/v1/parameters/projects/${TARGET}/initialization/submit`,{});expect(submitted.status,submitted.bodyText).toBe(201);
-    const approved=await post(`/api/v1/parameters/admin/initialization-reviews/${submitted.body.item.id}/approve`,{});expect(approved.status,approved.bodyText).toBe(200);
+    expect((await db.query("select id from project_parameter_initialization_reviews where project_id=$1",[TARGET])).rows).toEqual([]);
   },120_000);
   afterAll(async()=>{await api?.close();if(lane)await dropLabRuntimeLogins(lane.url,token);await db?.close();await lane?.drop();if(directory)await rm(directory,{recursive:true,force:true});},120_000);
 

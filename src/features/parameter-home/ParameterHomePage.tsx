@@ -157,7 +157,7 @@ export function ParameterHomePage({
       onSummaryRetry={reloadSummary}
       onNavigate={(path) => {
         const [pathname, query = ""] = path.split("?", 2);
-        if (["/parameters", "/parameter-changes"].includes(pathname)
+        if (pathname === "/parameters"
           && !new URLSearchParams(query).get("project")) {
           setProjectDestination(path);
         } else {
@@ -188,7 +188,7 @@ export function ParameterHomePage({
         {({ titleId, descriptionId }) => (
           <>
             <h2 id={titleId}>选择要查看的项目</h2>
-            <p id={descriptionId}>当前卡片汇总全部授权项目。选择项目后查看该项目的参数或待办。</p>
+            <p id={descriptionId}>当前卡片汇总全部授权项目。请选择要查看参数的项目。</p>
             <div className="flex flex-wrap gap-2">
             {projectOptions.map((project) => (
               <Button key={project.value} type="button" variant="outline" onClick={() => {

@@ -120,7 +120,6 @@ export type PageProps = {
   sessionRoles?: readonly AuthContextDto["roles"][number][] | null;
   projectMemberships?: AuthContextDto["projectMemberships"];
   onBusyChange?: (busy: boolean) => void;
-  scopeToProject?: boolean;
 };
 
 /**
@@ -213,12 +212,9 @@ function RoutedPage({
   const params = new URLSearchParams(search);
   const searchProjectId = params.get("project") || params.get("projectId") || "";
   const effectiveParametersProjectId = searchProjectId || state.activeProjectId;
-  const activeProjectInitializationStatus =
-    state.projectInitializationStatuses[effectiveParametersProjectId] ?? "initialized";
   const canEditParameters =
-    (runtimeMode === "api" ? Boolean(sessionRoles?.some((role) => role.projectId === null && (role.roleId === "admin" || role.roleId === "platform-admin")) ||
-      projectMemberships?.some((member) => member.projectId === effectiveParametersProjectId && member.roles.length > 0)) : canPerform(currentRoleId, "parameter.edit")) &&
-    (activeProjectInitializationStatus === "initialized" || activeProjectInitializationStatus === "maintenance");
+    runtimeMode === "api" ? Boolean(sessionRoles?.some((role) => role.projectId === null && (role.roleId === "admin" || role.roleId === "platform-admin")) ||
+      projectMemberships?.some((member) => member.projectId === effectiveParametersProjectId && member.roles.length > 0)) : canPerform(currentRoleId, "parameter.edit");
 
   // Definition detail 相关知识: published entries referencing the open spec.
   // Absent without knowledge:view — the section stays hidden entirely.
@@ -375,7 +371,6 @@ function RoutedPage({
           effectiveProjectId={effectiveParametersProjectId}
           canEdit={canEditParameters}
           canManageRoles={canPerform(currentRoleId, "admin.access") || sessionPermissions?.includes("users:manage")}
-          initializationStatus={activeProjectInitializationStatus}
           topBarProjectId={TopBarProjectId ?? effectiveParametersProjectId}
           runtimeMode={runtimeMode}
         />

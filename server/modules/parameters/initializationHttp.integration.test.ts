@@ -21,7 +21,7 @@ import { registerCanonicalJsonSource } from "../parameter-files/canonicalJsonSou
 import { loadPublishedCatalog } from "../parameter-bindings/catalogProjectValueSync";
 import { catalogBindingExportResponseSchema } from "../contracts/dtoSchemas/parameterCatalog";
 import type { InitializationSnapshotItemDto } from "./initializationTypes";
-import { approveReview } from "./initializationService";
+import { createProjectWithSeed } from "./initializationService";
 import { provisionPublicationRuntimeLogins, dropLabRuntimeLogins } from "../catalog-publication/runtime/provisionRuntimeLogins";
 
 const ORG = "org-init-http";
@@ -115,39 +115,34 @@ beforeAll(async () => {
   }
 }, 60_000);
 
-async function pendingInitialization(projectId: string) {
+const projectPath = "/api/v1/parameters/admin/projects";
+async function prepareCopy(projectId: string) {
   const code = projectId.replace("target-init-", "").toUpperCase();
-  const created = await api(0, "/api/v1/parameters/admin/projects", { id: projectId, name: projectId, code });
-  expect(created.status, JSON.stringify(created.body)).toBe(201);
   const path = `/api/v1/parameters/projects/${projectId}/initialization`;
   const preview = await api<{ items: InitializationSnapshotItemDto[] }>(0, `${path}/preview`, {
     primarySourceProjectId: SOURCE, supplementSourceProjectIds: []
   });
   expect(preview.status).toBe(200);
-  const saved = await api(0, `${path}/draft`, {
+  const seed = {
     projectName: projectId, projectCode: code, ownerUserId: AUTHOR,
     sourceProjectIds: [SOURCE], primarySourceProjectId: SOURCE, supplementSourceProjectIds: [],
     selectedModuleIds: [], selectedRisks: [], selectedSourceBindingIds: [sourceBindingId],
     bindingSnapshots: preview.body.items, emptyLibrary: false, notes: "Failure boundary"
-  }, "PUT");
-  expect(saved.status, JSON.stringify(saved.body)).toBe(200);
-  const submitted = await api<{ item: { id: string } }>(0, `${path}/submit`, {});
-  expect(submitted.status, JSON.stringify(submitted.body)).toBe(201);
-  const initialSets = (await db.query("select id from dts_config_set where organization_id=$1 and project_id=$2 order by id", [ORG, projectId])).rows;
-  return { reviewId: submitted.body.item.id, initialSets, approvePath: `/api/v1/parameters/admin/initialization-reviews/${submitted.body.item.id}/approve` };
+  };
+  return { id: projectId, name: projectId, code, seed };
 }
 
-async function expectNoMaterializedTarget(projectId: string, pending: Awaited<ReturnType<typeof pendingInitialization>>, queryable: Pick<typeof db, "query"> = db) {
+async function expectNoMaterializedTarget(projectId: string, queryable: Pick<typeof db, "query"> = db) {
   const counts = await queryable.query(`select
     (select count(*)::int from parameter_catalog.current_project_parameter_bindings where organization_id=$1 and project_id=$2) as bindings,
     (select count(*)::int from project_parameter_files where organization_id=$1 and project_id=$2) as files,
-    (select status from project_parameter_initialization_reviews where id=$3) as review,
-    (select initialization_status from projects where id=$2 and organization_id=$1) as project`, [ORG, projectId, pending.reviewId]);
-  expect(counts.rows[0]).toEqual({ bindings: 0, files: 0, review: "pending", project: "initialization_pending_review" });
-  expect((await queryable.query("select id from dts_config_set where organization_id=$1 and project_id=$2 order by id", [ORG, projectId])).rows).toEqual(pending.initialSets);
+    (select count(*)::int from project_parameter_initialization_reviews where organization_id=$1 and project_id=$2) as reviews,
+    (select count(*)::int from dts_config_set where organization_id=$1 and project_id=$2) as sets,
+    (select count(*)::int from projects where id=$2 and organization_id=$1) as projects`, [ORG, projectId]);
+  expect(counts.rows[0]).toEqual({ bindings: 0, files: 0, reviews: 0, projects: 0, sets: 0 });
 }
 
-it("previews and independently approves a complete private configuration copy without requiring a Binding", async () => {
+it("previews and creates a complete private configuration copy without requiring a Binding", async () => {
   const sourceId = "source-init-zero-binding";
   const targetId = "target-init-full-copy";
   const auth = makeTestAuthContext({ userId: AUTHOR, organizationId: ORG, roles: [{ roleId: "admin", projectId: null }] });
@@ -160,16 +155,11 @@ it("previews and independently approves a complete private configuration copy wi
   expect(preview.status, JSON.stringify(preview.body)).toBe(200);
   expect(preview.body.items).toEqual([]);
   expect(preview.body.configSnapshots).toEqual([expect.objectContaining({ sourceConfigSetId: config.id, digest: expect.any(String) })]);
-  expect((await api(0, "/api/v1/parameters/admin/projects", { id: targetId, name: targetId, code: "FULLCOPY" })).status).toBe(201);
-  const path = `/api/v1/parameters/projects/${targetId}/initialization`;
-  expect((await api(0, `${path}/draft`, { projectName: targetId, projectCode: "FULLCOPY", ownerUserId: AUTHOR,
+  const created = await api(0, projectPath, { id: targetId, name: targetId, code: "FULLCOPY", seed: {
+    projectName: targetId, projectCode: "FULLCOPY", ownerUserId: AUTHOR,
     sourceProjectIds: [sourceId], primarySourceProjectId: sourceId, supplementSourceProjectIds: [], selectedModuleIds: [], selectedRisks: [], selectedSourceBindingIds: [],
-    bindingSnapshots: [], sourceConfigSnapshots: preview.body.configSnapshots, emptyLibrary: false, notes: "Complete independent copy" }, "PUT")).status).toBe(200);
-  const submitted = await api<{ item: { id: string } }>(0, `${path}/submit`, {});
-  expect(submitted.status, JSON.stringify(submitted.body)).toBe(201);
-  const approve = `/api/v1/parameters/admin/initialization-reviews/${submitted.body.item.id}/approve`;
-  expect((await api(0, approve, {})).status).toBe(403);
-  expect((await api(1, approve, {})).status).toBe(200);
+    bindingSnapshots: [], sourceConfigSnapshots: preview.body.configSnapshots, emptyLibrary: false, notes: "Complete independent copy" } });
+  expect(created.status, created.bodyText).toBe(201);
   const files = await api<{ items: Array<{ id: string; currentVersionId: string }> }>(0, `/api/v1/projects/${targetId}/parameter-files`);
   expect(files.status, JSON.stringify(files.body)).toBe(200);
   expect(files.body.items).toHaveLength(1);
@@ -185,14 +175,12 @@ it("copies a complete governed JSON configuration with a new exact source occurr
   const preview = await api<{ items: InitializationSnapshotItemDto[]; configSnapshots: unknown[] }>(0, `${path}/copy-preview`, {
     primarySourceProjectId: SOURCE, supplementSourceProjectIds: [] });
   expect(preview.status, preview.bodyText).toBe(200); expect(preview.body.items).toHaveLength(1);
-  expect((await api(0, "/api/v1/parameters/admin/projects", { id: projectId, name: projectId, code: "FULLJSON" })).status).toBe(201);
-  const saved = await api(0, `${path}/draft`, { projectName: projectId, projectCode: "FULLJSON", ownerUserId: AUTHOR,
+  const created = await api(0, projectPath, { id: projectId, name: projectId, code: "FULLJSON", seed: {
+    projectName: projectId, projectCode: "FULLJSON", ownerUserId: AUTHOR,
     sourceProjectIds: [SOURCE], primarySourceProjectId: SOURCE, supplementSourceProjectIds: [], selectedModuleIds: [], selectedRisks: [],
     selectedSourceBindingIds: [sourceBindingId], bindingSnapshots: preview.body.items, sourceConfigSnapshots: preview.body.configSnapshots,
-    emptyLibrary: false, notes: "Complete governed JSON" }, "PUT"); expect(saved.status, saved.bodyText).toBe(200);
-  const submitted = await api<{ item: { id: string } }>(0, `${path}/submit`, {}); expect(submitted.status).toBe(201);
-  const approved = await api(1, `/api/v1/parameters/admin/initialization-reviews/${submitted.body.item.id}/approve`, {});
-  expect(approved.status, approved.bodyText).toBe(200);
+    emptyLibrary: false, notes: "Complete governed JSON" } });
+  expect(created.status, created.bodyText).toBe(201);
   const values = await api<{ items: Array<{ id: string }> }>(0, `/api/v2/projects/${projectId}/parameter-bindings`);
   expect(values.status).toBe(200); expect(values.body.items).toHaveLength(1); expect(values.body.items[0]!.id).not.toBe(sourceBindingId);
   const copied = await exportBinding(projectId, values.body.items[0]!.id);
@@ -210,11 +198,9 @@ it("requires a new whole-source preview when current registration admission chan
   await addConfigSetFile(db, auth, { configSetId: config.id, fileId: source.file.id, role: "base", sortOrder: 0 });
   const preview = await api<{ items: InitializationSnapshotItemDto[]; configSnapshots: Array<{ catalogReleaseId: string }> }>(0, `${path}/copy-preview`, { primarySourceProjectId: sourceId, supplementSourceProjectIds: [] });
   expect(preview.status, preview.bodyText).toBe(200); expect(preview.body.items).toEqual([]);
-  expect((await api(0, "/api/v1/parameters/admin/projects", { id: projectId, name: projectId, code: "ADMISSION" })).status).toBe(201);
-  const saved = await api(0, `${path}/draft`, { projectName: projectId, projectCode: "ADMISSION", ownerUserId: AUTHOR,
+  const seed = { projectName: projectId, projectCode: "ADMISSION", ownerUserId: AUTHOR,
     sourceProjectIds: [sourceId], primarySourceProjectId: sourceId, supplementSourceProjectIds: [], selectedModuleIds: [], selectedRisks: [], selectedSourceBindingIds: [],
-    bindingSnapshots: [], sourceConfigSnapshots: preview.body.configSnapshots, emptyLibrary: false, notes: "Current admission proof" }, "PUT"); expect(saved.status, saved.bodyText).toBe(200);
-  const submitted = await api<{ item: { id: string } }>(0, `${path}/submit`, {}); expect(submitted.status).toBe(201);
+    bindingSnapshots: [], sourceConfigSnapshots: preview.body.configSnapshots, emptyLibrary: false, notes: "Current admission proof" };
   const registrations = await api<{ items: Array<{ id: string }> }>(0, `/api/v2/organizations/${ORG}/subject-registrations`);
   expect(registrations.status, registrations.bodyText).toBe(200); const registrationPath = `/api/v2/organizations/${ORG}/subject-registrations/${registrations.body.items[0]!.id}`;
   const registration = await api(0, registrationPath);
@@ -222,9 +208,9 @@ it("requires a new whole-source preview when current registration admission chan
     "X-WiseEff-Catalog-Release": preview.body.configSnapshots[0]!.catalogReleaseId, "If-Match": registration.headers.get("ETag")!, "Idempotency-Key": "initialization-admission-retire" }, body: JSON.stringify({ reason: "Revalidate current source admission" }) });
   expect(changed.status, changed.bodyText).toBe(200);
   try {
-    const approved = await api(1, `/api/v1/parameters/admin/initialization-reviews/${submitted.body.item.id}/approve`, {});
-    expect(approved.status, approved.bodyText).toBe(409);
-    const files = await api<{ items: unknown[] }>(0, `/api/v1/projects/${projectId}/parameter-files`); expect(files.body.items).toEqual([]);
+    const created = await api(0, projectPath, { id: projectId, name: projectId, code: "ADMISSION", seed });
+    expect(created.status, created.bodyText).toBe(409);
+    await expectNoMaterializedTarget(projectId);
   } finally {
     const restored = await requestJson(server, `${registrationPath}/restore`, { method: "POST", headers: { Authorization: `Bearer ${tokens[0]}`,
       "X-WiseEff-Catalog-Release": preview.body.configSnapshots[0]!.catalogReleaseId, "If-Match": changed.headers.get("ETag")!, "Idempotency-Key": "initialization-admission-restore" }, body: JSON.stringify({ reason: "Restore fixture admission" }) });
@@ -232,32 +218,31 @@ it("requires a new whole-source preview when current registration admission chan
   }
 });
 
-it("rolls back a failed source copy and retries the same approved initialization exactly once", async () => {
+it("rolls back a failed source copy and retries the same copy exactly once", async () => {
   const projectId = "target-init-retry";
-  const pending = await pendingInitialization(projectId);
+  const pending = await prepareCopy(projectId);
   const sourceBefore = await exportBinding(SOURCE, sourceBindingId);
   const put = vi.spyOn(storage, "put").mockRejectedValueOnce(new Error("injected local object store failure"));
   try {
-    expect((await api(1, pending.approvePath, {})).status).toBe(500);
+    expect((await api(0, projectPath, pending)).status).toBe(500);
     expect(put).toHaveBeenCalledTimes(1);
-    await expectNoMaterializedTarget(projectId, pending);
+    await expectNoMaterializedTarget(projectId);
     expect(await exportBinding(SOURCE, sourceBindingId)).toEqual(sourceBefore);
   } finally {
     put.mockRestore();
   }
-  const results = [await api(1, pending.approvePath, {}), await api(1, pending.approvePath, {})];
-  expect(results.map((result) => result.status)).toEqual([200, 200]);
-  expect(results[0]!.body).toEqual(results[1]!.body);
+  const results = [await api(0, projectPath, pending), await api(0, projectPath, pending)];
+  expect(results.map((result) => result.status)).toEqual([201, 409]);
   expect((await db.query<{ count: number }>("select count(*)::int as count from parameter_catalog.current_project_parameter_bindings where organization_id=$1 and project_id=$2", [ORG, projectId])).rows[0]!.count).toBe(1);
 }, 60_000);
 
-it("refuses source drift after submission without materializing any target state", async () => {
+it("refuses source drift after preview without materializing any target state", async () => {
   const projectId = "target-init-drift";
-  const pending = await pendingInitialization(projectId);
+  const pending = await prepareCopy(projectId);
   await changeValue(SOURCE, sourceBindingId, "73");
-  const refused = await api(1, pending.approvePath, {});
+  const refused = await api(0, projectPath, pending);
   expect(refused.status, JSON.stringify(refused.body)).toBe(409);
-  await expectNoMaterializedTarget(projectId, pending);
+  await expectNoMaterializedTarget(projectId);
 }, 60_000);
 
 it("preserves primary and supplement selections with same-name Definitions and repeated Definition instances", async () => {
@@ -299,8 +284,6 @@ it("preserves primary and supplement selections with same-name Definitions and r
     sources.push({ projectId: sourceProjectId, bindingId: registered.bindings[0]!.id, definitionId, value });
   }
   expect(await countLegacyProjectBindings(db, { organizationId: ORG, projectIds: [primary, secondary] })).toBe(0);
-  expect((await api(0, "/api/v1/parameters/admin/projects", { id: projectId, name: projectId, code: "MULTIPLE" })).status).toBe(201);
-  await db.query("insert into user_role_bindings(id,user_id,organization_id,project_id,role_id) values ('init-http-multiple-reviewer',$1,$2,$3,'software-committer')", [REVIEWER, ORG, projectId]);
   const path = `/api/v1/parameters/projects/${projectId}/initialization`;
   const selectedSourceBindingIds = sources.map((source) => source.bindingId);
   const preview = await api<{ items: InitializationSnapshotItemDto[] }>(0, `${path}/preview`, {
@@ -320,20 +303,18 @@ it("preserves primary and supplement selections with same-name Definitions and r
       sourceRole: source.projectId === primary ? "primary" : "supplement"
     });
   }
-  const saved = await api<{ item: { bindingSnapshots: InitializationSnapshotItemDto[]; selectedSourceBindingIds: string[] } }>(0, `${path}/draft`, {
+  const created = await api(0, projectPath, { id: projectId, name: projectId, code: "MULTIPLE", seed: {
     projectName: projectId, projectCode: "MULTIPLE", ownerUserId: AUTHOR,
     sourceProjectIds: [primary, secondary], primarySourceProjectId: primary, supplementSourceProjectIds: [secondary],
     selectedModuleIds: [], selectedRisks: [], selectedSourceBindingIds,
     bindingSnapshots: preview.body.items, emptyLibrary: false, notes: "Preserve canonical source instances"
-  }, "PUT");
-  expect(saved.status, JSON.stringify(saved.body)).toBe(200);
-  expect(saved.body.item.selectedSourceBindingIds.sort()).toEqual([...selectedSourceBindingIds].sort());
-  expect(saved.body.item.bindingSnapshots).toHaveLength(4);
-  expect(saved.body.item.bindingSnapshots.map((item) => item.sourceProjectValueId).sort()).toEqual(sourceExports.map((item) => item.currentValueId).sort());
-  const submitted = await api<{ item: { id: string } }>(0, `${path}/submit`, {});
-  expect(submitted.status, JSON.stringify(submitted.body)).toBe(201);
-  const approved = await api(1, `/api/v1/parameters/admin/initialization-reviews/${submitted.body.item.id}/approve`, {});
-  expect(approved.status, JSON.stringify(approved.body)).toBe(200);
+  } });
+  expect(created.status, created.bodyText).toBe(201);
+  const audit = (await db.query<{ metadata: { sourceBindingIds: string[]; sourceValueIds: string[] } }>(
+    "select metadata from audit_events where project_id=$1 and kind='project-source-copied'", [projectId])).rows[0]!.metadata;
+  expect(audit.sourceBindingIds.sort()).toEqual([...selectedSourceBindingIds].sort());
+  expect(audit.sourceValueIds.sort()).toEqual(sourceExports.map(item => item.currentValueId).sort());
+  await db.query("insert into user_role_bindings(id,user_id,organization_id,project_id,role_id) values ('init-http-multiple-reviewer',$1,$2,$3,'software-committer')", [REVIEWER, ORG, projectId]);
   const targets = (await db.query<{ id: string; definition_id: string; logical_node_id: string | null; source_occurrence_id: string; current_value_id: string }>(
     "select id,definition_id,logical_node_id,source_occurrence_id,current_value_id from parameter_catalog.current_project_parameter_bindings where organization_id=$1 and project_id=$2", [ORG, projectId]
   )).rows;
@@ -378,9 +359,9 @@ it("preserves primary and supplement selections with same-name Definitions and r
   expect(await countLegacyProjectBindings(db, { organizationId: ORG, projectIds: [primary, secondary, projectId] })).toBe(0);
 }, 60_000);
 
-it.each(["missing-value", "missing-pin"] as const)("refuses approval when the selected source Binding has a %s in PostgreSQL", async (name) => {
+it.each(["missing-value", "missing-pin"] as const)("refuses creation when the selected source Binding has a %s in PostgreSQL", async (name) => {
   const projectId = `target-init-${name}`;
-  const pending = await pendingInitialization(projectId);
+  const pending = await prepareCopy(projectId);
   const sourceBefore = await captureConfigurationSourceState(db, { organizationId: ORG, projectId: SOURCE });
   const auth = makeTestAuthContext({ userId: REVIEWER, organizationId: ORG, roles: [{ roleId: "admin", projectId: null }] });
   const catalogSnapshot = await loadPublishedCatalog(getRootPostgresPool(db)!);
@@ -396,25 +377,21 @@ it.each(["missing-value", "missing-pin"] as const)("refuses approval when the se
       if (name === "missing-pin") expect(probe.inserted).toEqual([{ id: valueId }]);
       expect(probe.updated).toEqual([{ id: sourceBindingId }]);
       expect(probe.current).toEqual([{ current_value_id: valueId, value_id: name === "missing-pin" ? valueId : null, pin_id: null }]);
-      if (name === "missing-pin") {
-        await tx.query(`update project_parameter_initialization_drafts
-          set binding_snapshots=jsonb_set(binding_snapshots,'{0,sourceProjectValueId}',to_jsonb($3::text))
-          where organization_id=$1 and project_id=$2`, [ORG, projectId, valueId]);
-      }
-      await expect(approveReview(tx, auth, { reviewId: pending.reviewId }, {
+      if (name === "missing-pin") pending.seed.bindingSnapshots[0]!.sourceProjectValueId = valueId;
+      await expect(createProjectWithSeed(tx, auth, pending, {
         requestId: `init-http-refuse-${name}`, invocation: createUserInvocation(auth),
         refusalSink: createTrustedRefusalAuditSink(db), objectStore: storage, catalogSnapshot
       })).rejects.toMatchObject({
         code: "CONFLICT",
-        ...(name === "missing-pin" ? { message: "Initialization source value has no exact owned source pin." } : {})
+        message: "A selected source Binding has no current canonical value and exact source pin."
       });
       expect(put).not.toHaveBeenCalled();
-      await expectNoMaterializedTarget(projectId, pending, tx);
+      await expectNoMaterializedTarget(projectId, tx);
       const target = await captureConfigurationSourceState(tx, { organizationId: ORG, projectId });
       expect(target).toMatchObject({ bindings: [], values: [], pins: [], files: [], versions: [], revisions: [], members: [] });
       throw rollback;
     })).rejects.toBe(rollback);
-    await expectNoMaterializedTarget(projectId, pending);
+    await expectNoMaterializedTarget(projectId);
     expect(await captureConfigurationSourceState(db, { organizationId: ORG, projectId: SOURCE })).toEqual(sourceBefore);
   } finally {
     put.mockRestore();
@@ -438,9 +415,6 @@ it("keeps canonical source pins inaccessible to the governance runtime role", as
 
 it("initializes from canonical-only JSON over authenticated HTTP, then independently reviews both sources", async () => {
   expect((await db.query<{ count: number }>("select count(*)::int as count from public.project_parameter_bindings where organization_id=$1", [ORG])).rows[0]!.count).toBe(0);
-  const created = await api(0, "/api/v1/parameters/admin/projects", { id: TARGET, name: "Independent target", code: "TARGET" });
-  expect(created.status, JSON.stringify(created.body)).toBe(201);
-  await db.query("insert into user_role_bindings(id,user_id,organization_id,project_id,role_id) values ('init-http-target-reviewer',$1,$2,$3,'software-committer')", [REVIEWER, ORG, TARGET]);
   const initPath = `/api/v1/parameters/projects/${TARGET}/initialization`;
   expect((await api(0, `${initPath}/preview`, { primarySourceProjectId: "source-init-foreign", supplementSourceProjectIds: [] })).status).toBe(403);
   const preview = await api<{ items: InitializationSnapshotItemDto[] }>(0, `${initPath}/preview`, { primarySourceProjectId: SOURCE, supplementSourceProjectIds: [] });
@@ -459,25 +433,17 @@ it("initializes from canonical-only JSON over authenticated HTTP, then independe
     bindingSnapshots: preview.body.items, emptyLibrary: false, notes: "Canonical-only inheritance"
   };
   const missingPin = { ...input, bindingSnapshots: input.bindingSnapshots.map(({ sourceProjectValueId: _pin, ...rest }) => rest) };
-  expect((await api(0, `${initPath}/draft`, missingPin, "PUT")).status).toBe(400);
-  const saved = await api<{ item: { bindingSnapshots: InitializationSnapshotItemDto[] } }>(0, `${initPath}/draft`, {
-    ...input, bindingSnapshots: input.bindingSnapshots.map((item) => ({ ...item, rawValue: "999", effectiveValue: 999 }))
-  }, "PUT");
-  expect(saved.status, JSON.stringify(saved.body)).toBe(200);
-  expect(saved.body.item.bindingSnapshots[0]!.rawValue).toBe(preview.body.items[0]!.rawValue);
-  expect(saved.body.item.bindingSnapshots[0]!.effectiveValue).toEqual(preview.body.items[0]!.effectiveValue);
-  expect(saved.body.item.bindingSnapshots[0]!.displayName).toBe("Input current limit");
-  const submitted = await api<{ item: { id: string } }>(0, `${initPath}/submit`, {});
-  expect(submitted.status, JSON.stringify(submitted.body)).toBe(201);
-  const approvePath = `/api/v1/parameters/admin/initialization-reviews/${submitted.body.item.id}/approve`;
-  expect((await api(2, approvePath, {})).status).toBe(403);
-  expect((await db.query<{ count: number }>("select count(*)::int as count from parameter_catalog.current_project_parameter_bindings where organization_id=$1 and project_id=$2", [ORG, TARGET])).rows[0]!.count).toBe(0);
-  const approved = await api<{ item: { status: string } }>(1, approvePath, {});
-  expect(approved.status, JSON.stringify(approved.body)).toBe(200);
-  expect(approved.body.item.status).toBe("approved");
-  const replay = await api(1, approvePath, {});
-  expect(replay.status).toBe(200);
-  expect(replay.body).toEqual(approved.body);
+  const create = (actor: number, seed: unknown) => api(actor, projectPath, { id: TARGET, name: "Independent target", code: "TARGET", seed });
+  expect((await create(0, missingPin)).status).toBe(400);
+  expect((await create(2, input)).status).toBe(403);
+  await expectNoMaterializedTarget(TARGET);
+  const created = await create(0, { ...input,
+    bindingSnapshots: input.bindingSnapshots.map((item) => ({ ...item, rawValue: "999", effectiveValue: 999 }))
+  });
+  expect(created.status, created.bodyText).toBe(201);
+  expect(created.body).toMatchObject({ item: { id: TARGET, status: "initialized" } });
+  expect((await create(0, input)).status).toBe(409);
+  await db.query("insert into user_role_bindings(id,user_id,organization_id,project_id,role_id) values ('init-http-target-reviewer',$1,$2,$3,'software-committer')", [REVIEWER, ORG, TARGET]);
   const targets = (await db.query<{ id: string }>("select id from parameter_catalog.current_project_parameter_bindings where organization_id=$1 and project_id=$2", [ORG, TARGET])).rows;
   expect(targets).toHaveLength(1);
   const targetId = targets[0]!.id;

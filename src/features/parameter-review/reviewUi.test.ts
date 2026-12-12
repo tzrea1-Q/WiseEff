@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findRetainedSubmissionRound, formatWorkflowDisplayText, getParameterInitializationReviewStatusLabel } from "./reviewUi";
+import { findRetainedSubmissionRound, formatWorkflowDisplayText } from "./reviewUi";
 import { initialState } from "@/mockData";
 
 describe("retained submission identity", () => {
@@ -39,11 +39,8 @@ describe("review workflow copy", () => {
     expect(formatWorkflowDisplayText("软件User合入")).not.toMatch(/Committer|User/);
   });
 
-  it("keeps already-localized labels and initialization statuses in Chinese", () => {
+  it("keeps already-localized labels in Chinese", () => {
     expect(formatWorkflowDisplayText("已合入")).toBe("已合入");
     expect(formatWorkflowDisplayText("已打回")).toBe("已打回");
-    expect(getParameterInitializationReviewStatusLabel("pending")).toBe("待审阅");
-    expect(getParameterInitializationReviewStatusLabel("approved")).toBe("已通过");
-    expect(getParameterInitializationReviewStatusLabel("rejected")).toBe("已驳回");
   });
 });
