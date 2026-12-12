@@ -63,6 +63,15 @@ function renderTable(
 }
 
 describe("DtsReloadCandidateTable", () => {
+  it("pairs the parameter display name with its property key, never the driver path", () => {
+    renderTable({ rows: [candidate({ displayName: " 看门狗超时 " }), { ...compatible, displayName: "compatible" }] });
+    const row = screen.getByRole("row", { name: /看门狗超时/ });
+    expect(within(row).getByText("看门狗超时")).toBeVisible();
+    expect(within(row).getByText("watchdog_time")).toBeVisible();
+    expect(screen.queryByText(/\/amba\//)).not.toBeInTheDocument();
+    expect(screen.getAllByText("compatible")).toHaveLength(1);
+  });
+
   it("lets an observer inspect an eligible parameter without adding it to a batch", async () => {
     const onEdit = vi.fn();
     renderTable({ canSelect: false, onEdit });

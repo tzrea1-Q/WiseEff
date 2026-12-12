@@ -38,7 +38,7 @@ export type DtsReloadCandidateTableProps = {
 };
 
 function candidateName(candidate: DtsReloadCandidate) {
-  return candidate.displayName || candidate.propertyKey;
+  return candidate.displayName.trim() || candidate.propertyKey;
 }
 
 export function DtsReloadCandidateTable({
@@ -91,7 +91,9 @@ export function DtsReloadCandidateTable({
       render: (candidate) => (
         <div className="dts-reload-candidate-table__identity">
           <strong title={candidateName(candidate)}>{candidateName(candidate)}</strong>
-          <small title={candidate.nodePath ?? "无路径"}>{candidate.nodePath ?? "无路径"}</small>
+          {candidateName(candidate) !== candidate.propertyKey ? (
+            <small title={candidate.propertyKey}>{candidate.propertyKey}</small>
+          ) : null}
         </div>
       )
     },

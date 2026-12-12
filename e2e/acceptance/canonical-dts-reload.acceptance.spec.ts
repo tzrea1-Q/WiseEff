@@ -113,9 +113,24 @@ test("workbench handoff reaches canonical target, promotion survives re-entry an
       // Assert the real target row, not merely the handoff toast or URL.
       const candidates = page.getByRole("table", { name: "可调试参数" });
       await expect(candidates.getByText(targetName, { exact: true })).toBeVisible();
+      await expect(candidates.getByText(target.propertyKey, { exact: true })).toBeVisible();
+      await expect(candidates.getByText(target.nodePath, { exact: true })).toHaveCount(0);
       await candidates.getByRole("button", { name: `编辑 ${targetName}`, exact: true }).click();
       const editor = page.getByRole("dialog");
-      await editor.getByRole("textbox", { name: `${targetName} 调试值`, exact: true }).fill("<6>");
+      await expect(editor).toHaveClass(/parameter-inspector/);
+      await expect(editor.getByLabel("修改原因")).toHaveCount(0);
+      const debugValue = editor.getByRole("textbox", { name: `${targetName} 调试值`, exact: true });
+      await debugValue.fill("<");
+      await expect(editor.getByRole("alert")).toBeVisible();
+      await debugValue.fill("<6>");
+      await debugValue.press("Escape");
+      await page.getByRole("button", { name: "继续编辑" }).click();
+      await expect(debugValue).toHaveValue("<6>");
+      await page.screenshot({ path: testInfo.outputPath("debug-dialog-1440x900.png") });
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await expect(editor.getByRole("button", { name: "加入本轮重载" })).toBeInViewport();
+      await page.screenshot({ path: testInfo.outputPath("debug-dialog-1280x800.png") });
+      await page.setViewportSize({ width: 1440, height: 900 });
       await editor.getByRole("button", { name: "加入本轮重载" }).click();
       await expect(page.getByRole("button", { name: `编辑本轮 ${targetName}`, exact: true })).toBeVisible();
       await expect(page.getByLabel("本轮重载", { exact: true }).getByText("<6>", { exact: true })).toBeVisible();

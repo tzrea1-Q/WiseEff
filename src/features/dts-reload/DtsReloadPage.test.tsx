@@ -1061,26 +1061,32 @@ describe("DtsReloadPage", () => {
     expect(topbarActions).not.toHaveTextContent("bridge-1");
   });
 
-  it("opens a side sheet to edit a debuggable candidate into the reload batch", async () => {
+  it("uses the project parameter inspector to edit a candidate into the reload batch", async () => {
     const user = userEvent.setup({ delay: null });
     const repository = createRepository();
     renderPage(repository);
 
     await user.click(await screen.findByRole("button", { name: /编辑 Watchdog/ }));
-    const sheet = await screen.findByRole("dialog", { name: "Watchdog" });
-    await user.click(within(sheet).getByText("技术信息"));
-    expect(within(sheet).getByRole("heading", { name: "参数含义" })).toBeInTheDocument();
-    expect(within(sheet).getByText("Watchdog timeout for charger safety.")).toBeInTheDocument();
-    expect(within(sheet).queryByText("暂无上次重载记录。")).not.toBeInTheDocument();
-    expect(within(sheet).getByLabelText("Watchdog 调试值")).toHaveValue("<6000>");
-    expect(within(sheet).getByRole("button", { name: "加入本轮重载" })).toBeDisabled();
+    const dialog = await screen.findByRole("dialog", { name: "Watchdog" });
+    expect(dialog).toHaveClass("parameter-inspector");
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+    expect(within(dialog).queryByLabelText("修改原因")).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("heading", { name: "参数含义" })).toBeInTheDocument();
+    expect(within(dialog).getByText("Watchdog timeout for charger safety.")).toBeInTheDocument();
+    expect(within(dialog).queryByText("暂无上次重载记录。")).not.toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Watchdog 调试值")).toHaveValue("<6000>");
+    expect(within(dialog).getByRole("button", { name: "加入本轮重载" })).toBeDisabled();
 
-    const valueInput = within(sheet).getByLabelText("Watchdog 调试值");
+    const valueInput = within(dialog).getByLabelText("Watchdog 调试值");
     await user.clear(valueInput);
-    expect(within(sheet).getByRole("button", { name: "加入本轮重载" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "加入本轮重载" })).toBeDisabled();
     await user.paste("<7000>");
-    expect(within(sheet).getByRole("button", { name: "加入本轮重载" })).toBeEnabled();
-    await user.click(within(sheet).getByRole("button", { name: "加入本轮重载" }));
+    await user.click(within(dialog).getByRole("tab", { name: "技术信息" }));
+    expect(within(dialog).getByText("/amba/i2c@1/dev@6E")).toBeVisible();
+    await user.click(within(dialog).getByRole("tab", { name: "参数调试" }));
+    expect(valueInput).toHaveValue("<7000>");
+    expect(within(dialog).getByRole("button", { name: "加入本轮重载" })).toBeEnabled();
+    await user.click(within(dialog).getByRole("button", { name: "加入本轮重载" }));
 
     expect(screen.queryByRole("dialog", { name: "Watchdog" })).not.toBeInTheDocument();
     expect(screen.getByRole("region", { name: "本轮重载" })).toBeInTheDocument();
@@ -1098,28 +1104,28 @@ describe("DtsReloadPage", () => {
     const user = userEvent.setup({ delay: null });
     renderPage(createRepository());
     await user.click(await screen.findByRole("button", { name: "编辑 Watchdog" }));
-    const sheet = await screen.findByRole("dialog", { name: "Watchdog" });
-    const input = within(sheet).getByLabelText("Watchdog 调试值");
+    const dialog = await screen.findByRole("dialog", { name: "Watchdog" });
+    const input = within(dialog).getByLabelText("Watchdog 调试值");
     await user.clear(input);
     await user.paste("<7100>");
     await user.keyboard("{Escape}");
     expect(await screen.findByRole("dialog", { name: "放弃未保存的修改？" })).toBeInTheDocument();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog", { name: "放弃未保存的修改？" })).not.toBeInTheDocument();
-    expect(sheet).toBeInTheDocument();
-    await user.click(within(sheet).getByRole("button", { name: "关闭参数编辑" }));
+    expect(dialog).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "关闭参数编辑" }));
     const confirm = await screen.findByRole("dialog", { name: "放弃未保存的修改？" });
     await user.click(within(confirm).getByRole("button", { name: "继续编辑" }));
     expect(input).toHaveValue("<7100>");
     expect(screen.queryByRole("region", { name: "本轮重载" })).not.toBeInTheDocument();
-    await user.click(within(sheet).getByRole("button", { name: "取消" }));
+    await user.click(within(dialog).getByRole("button", { name: "取消" }));
     await user.click(within(screen.getByRole("dialog", { name: "放弃未保存的修改？" })).getByRole("button", { name: "放弃修改" }));
     expect(screen.queryByRole("dialog", { name: "Watchdog" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "编辑 Watchdog" }));
     expect(within(screen.getByRole("dialog", { name: "Watchdog" })).getByLabelText("Watchdog 调试值")).toHaveValue("<6000>");
   });
 
-  it("protects unsaved values when switching candidates or projects from behind the sheet", async () => {
+  it("protects unsaved values when switching candidates or projects from behind the dialog", async () => {
     const user = userEvent.setup({ delay: null });
     const repository = createRepository({
       listCandidates: vi.fn(async () => ({ items: [candidate(), candidate({ bindingId: "binding-2", displayName: "Second parameter" })] }))
@@ -1219,7 +1225,7 @@ describe("DtsReloadPage", () => {
     expect(screen.queryByRole("region", { name: "本轮重载" })).not.toBeInTheDocument();
   });
 
-  it("restores focus to the latest candidate trigger after switching sheets", async () => {
+  it("restores focus to the latest candidate trigger after switching dialogs", async () => {
     const user = userEvent.setup({ delay: null });
     renderPage(createRepository({
       listCandidates: vi.fn(async () => ({ items: [candidate(), candidate({ bindingId: "binding-2", displayName: "Second parameter" })] }))
@@ -1227,8 +1233,8 @@ describe("DtsReloadPage", () => {
     await user.click(await screen.findByRole("button", { name: "编辑 Watchdog" }));
     const nextTrigger = screen.getByRole("button", { name: "编辑 Second parameter" });
     await user.click(nextTrigger);
-    const sheet = await screen.findByRole("dialog", { name: "Second parameter" });
-    await user.click(within(sheet).getByRole("button", { name: "关闭参数编辑" }));
+    const dialog = await screen.findByRole("dialog", { name: "Second parameter" });
+    await user.click(within(dialog).getByRole("button", { name: "关闭参数编辑" }));
     await waitFor(() => expect(nextTrigger).toHaveFocus());
   });
 
@@ -1940,12 +1946,12 @@ describe("DtsReloadPage", () => {
     expect(screen.queryByRole("columnheader", { name: "上次重载" })).not.toBeInTheDocument();
 
     await user.click(await screen.findByRole("button", { name: /编辑 Watchdog/ }));
-    const sheet = await screen.findByRole("dialog", { name: "Watchdog" });
-    await user.click(within(sheet).getByText(/^上次重载 ·/));
-    expect(within(sheet).getByRole("heading", { name: "上次重载" })).toBeInTheDocument();
-    expect(within(sheet).getByRole("region", { name: "上次重载" })).toHaveTextContent("<7000>");
-    expect(within(sheet).getByRole("button", { name: "查看该次运行详情" })).toBeInTheDocument();
-    await user.click(within(sheet).getByRole("button", { name: "关闭" }));
+    const dialog = await screen.findByRole("dialog", { name: "Watchdog" });
+    await user.click(within(dialog).getByText(/^上次重载 ·/));
+    expect(within(dialog).getByRole("heading", { name: "上次重载" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("region", { name: "上次重载" })).toHaveTextContent("<7000>");
+    expect(within(dialog).getByRole("button", { name: "查看该次运行详情" })).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "关闭" }));
 
     expect(screen.getAllByText(/恢复基线/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/已阻断|部署失败/).length).toBeGreaterThan(0);
