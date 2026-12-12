@@ -764,6 +764,7 @@ describe("skill workspace", () => {
     const { repository } = setup({ section: "parsing" });
     const sample = await screen.findByRole("region", { name: "样例内容" });
     expect(sample).toHaveAttribute("data-sample-scroll");
+    expect(screen.getByRole("separator", { name: "调整技能分区宽度" })).toBeVisible();
     sample.scrollTop = 120;
     await userEvent.click(screen.getByRole("button", { name: "版本" }));
     expect(screen.queryByRole("region", { name: "样例日志" })).not.toBeInTheDocument();

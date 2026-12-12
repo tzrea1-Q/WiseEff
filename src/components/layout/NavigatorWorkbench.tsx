@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { SectionEmpty, SectionError, SectionSkeleton } from "@/components/common/SectionState";
 import { TabPanel } from "@/components/ui/tab-panel";
@@ -33,44 +33,65 @@ export function NavigatorWorkbench(props: NavigatorWorkbenchProps) {
   return <WorkbenchSlots key={props.pageKey} {...props} />;
 }
 
-function WorkbenchSlots({ pageKey, toolbar, primaryAction, context, notice, navigator, navigatorLabel, resizableNavigator = false,
+const defaultWidth = 288;
+const minimumWidth = 240;
+const widthLimit = 520;
+const minimumTaskWidth = 320;
+
+function WorkbenchSlots({ pageKey, toolbar, primaryAction, context, notice, navigator, navigatorLabel, resizableNavigator = true,
   taskLabel, taskClassName = "", taskState, panelId, tabId, inspector, inspectorHidden = false, inspectorOverlay = false, inspectorLabel = "检查器", children }: NavigatorWorkbenchProps) {
   const navigationId = useId();
   const navigatorRef = useRef<HTMLElement>(null);
-  const drag = useRef<{ pointerId: number; x: number; width: number; next: number } | null>(null);
+  const inspectorRef = useRef<HTMLElement>(null);
+  const docked = Boolean(inspector) && !inspectorHidden && !inspectorOverlay;
+  const drag = useRef<{ pointerId: number; x: number; width: number; next?: number } | null>(null);
   const widthKey = `wiseeff.navigator-workbench.width:${pageKey}`;
-  const [maximumWidth, setMaximumWidth] = useState(520);
+  const [maximumWidth, setMaximumWidth] = useState(widthLimit);
   const [preferredWidth, setPreferredWidth] = useState<number | null>(() => {
     try {
       const width = Number(localStorage.getItem(widthKey));
-      return Number.isFinite(width) && width >= 240 && width <= 520 ? width : null;
+      return Number.isFinite(width) && width >= minimumWidth && width <= widthLimit ? width : null;
     } catch { return null; }
   });
-  const width = Math.min(preferredWidth ?? 288, maximumWidth);
+  const width = Math.min(preferredWidth ?? defaultWidth, maximumWidth);
+  // DTS and JSON can stay mounted together under the same page key.
   useEffect(() => {
+    const syncWidth = (event: Event) => setPreferredWidth((event as CustomEvent<number>).detail);
+    window.addEventListener(widthKey, syncWidth);
+    return () => window.removeEventListener(widthKey, syncWidth);
+  }, [widthKey]);
+  useLayoutEffect(() => {
     if (!resizableNavigator) return;
     const body = navigatorRef.current?.parentElement;
+    if (!body) return;
+    const sidePanel = docked ? inspectorRef.current : null;
     const measure = () => {
-      const available = body?.getBoundingClientRect().width;
-      if (available) setMaximumWidth(Math.max(240, Math.floor(Math.min(520, window.innerWidth * 0.42, available - 332))));
+      const available = body.getBoundingClientRect().width;
+      if (!available) return;
+      const gap = Number.parseFloat(getComputedStyle(body).columnGap) || 0;
+      const reserved = minimumTaskWidth + gap + (sidePanel ? sidePanel.getBoundingClientRect().width + gap : 0);
+      // A temporary constraint must never overwrite the user's saved preference.
+      setMaximumWidth(Math.max(minimumWidth, Math.floor(Math.min(widthLimit, window.innerWidth * 0.42, available - reserved))));
     };
     const observer = new ResizeObserver(measure);
-    if (body) observer.observe(body);
+    observer.observe(body);
+    if (sidePanel) observer.observe(sidePanel);
     window.addEventListener("resize", measure);
     measure();
     return () => { observer.disconnect(); window.removeEventListener("resize", measure); };
-  }, [resizableNavigator]);
+  }, [resizableNavigator, docked]);
   const updateWidth = (next: number, persist = true) => {
-    const bounded = Math.max(240, Math.min(maximumWidth, Math.round(next)));
+    const bounded = Math.max(minimumWidth, Math.min(maximumWidth, Math.round(next)));
     setPreferredWidth(bounded);
     if (persist) {
       try { localStorage.setItem(widthKey, String(bounded)); } catch { /* Browser storage is optional. */ }
+      window.dispatchEvent(new CustomEvent(widthKey, { detail: bounded }));
     }
     return bounded;
   };
   const finishResize = (event: PointerEvent<HTMLDivElement>) => {
     if (drag.current?.pointerId !== event.pointerId) return;
-    updateWidth(drag.current.next);
+    if (drag.current.next !== undefined) updateWidth(drag.current.next);
     drag.current = null;
     if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
   };
@@ -119,7 +140,7 @@ function WorkbenchSlots({ pageKey, toolbar, primaryAction, context, notice, navi
           // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/no-noninteractive-tabindex
           <div className="navigator-workbench__resize" role="separator" tabIndex={0}
           aria-label={`调整${navigatorLabel}宽度`} aria-orientation="vertical" aria-controls={navigationId}
-          aria-valuemin={240} aria-valuemax={maximumWidth} aria-valuenow={width}
+          aria-valuemin={minimumWidth} aria-valuemax={maximumWidth} aria-valuenow={width}
           title="拖动调整宽度；方向键微调，Home 恢复默认宽度"
           onPointerDown={(event) => {
             if (event.button !== 0) return;
@@ -127,19 +148,19 @@ function WorkbenchSlots({ pageKey, toolbar, primaryAction, context, notice, navi
             event.currentTarget.focus();
             event.currentTarget.setPointerCapture(event.pointerId);
             const currentWidth = navigatorRef.current?.getBoundingClientRect().width || width;
-            drag.current = { pointerId: event.pointerId, x: event.clientX, width: currentWidth, next: currentWidth };
+            drag.current = { pointerId: event.pointerId, x: event.clientX, width: currentWidth };
           }}
           onPointerMove={(event) => {
             if (drag.current?.pointerId !== event.pointerId) return;
             drag.current.next = updateWidth(drag.current.width + event.clientX - drag.current.x, false);
           }}
           onPointerUp={finishResize} onPointerCancel={finishResize} onLostPointerCapture={finishResize}
-          onDoubleClick={() => updateWidth(288)}
+          onDoubleClick={() => updateWidth(defaultWidth)}
           onKeyDown={(event) => {
             if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
             event.preventDefault();
             const step = event.shiftKey ? 32 : 8;
-            updateWidth(event.key === "Home" ? 288 : event.key === "End" ? maximumWidth : width + (event.key === "ArrowRight" ? step : -step));
+            updateWidth(event.key === "Home" ? defaultWidth : event.key === "End" ? maximumWidth : width + (event.key === "ArrowRight" ? step : -step));
           }} />) : null}
         <TabPanel role="region" className={`navigator-workbench__task ${taskClassName}`} aria-label={taskLabel}>
           {taskState?.kind === "loading" ? <SectionSkeleton label={taskState.message} />
@@ -147,7 +168,7 @@ function WorkbenchSlots({ pageKey, toolbar, primaryAction, context, notice, navi
             : taskState?.kind === "error" ? <SectionError message={taskState.message} detail={taskState.detail} onRetry={taskState.onRetry} />
             : children}
         </TabPanel>
-        {inspector ? <section className="navigator-workbench__inspector" hidden={inspectorHidden} data-overlay={inspectorOverlay} aria-label={inspectorLabel}>{inspector}</section> : null}
+        {inspector ? <section ref={inspectorRef} className="navigator-workbench__inspector" hidden={inspectorHidden} data-overlay={inspectorOverlay} aria-label={inspectorLabel}>{inspector}</section> : null}
       </TabPanel>
     </div>
   );

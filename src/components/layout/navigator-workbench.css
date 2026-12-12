@@ -268,9 +268,9 @@
     grid-template-rows: auto;
   }
   .navigator-workbench__body,
-  .navigator-workbench__body:has(> .navigator-workbench__inspector:not([data-overlay="true"])),
+  .navigator-workbench__body:has(> .navigator-workbench__inspector:not([data-overlay="true"]):not([hidden])),
   .navigator-workbench[data-navigator-collapsed="true"] > .navigator-workbench__body,
-  .navigator-workbench[data-navigator-collapsed="true"] > .navigator-workbench__body:has(> .navigator-workbench__inspector:not([data-overlay="true"])) {
+  .navigator-workbench[data-navigator-collapsed="true"] > .navigator-workbench__body:has(> .navigator-workbench__inspector:not([data-overlay="true"]):not([hidden])) {
     grid-template-columns: minmax(0, 1fr);
   }
 

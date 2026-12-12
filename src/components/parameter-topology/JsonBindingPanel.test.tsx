@@ -297,6 +297,7 @@ describe("JsonBindingPanel", () => {
     );
 
     expect(screen.getByRole("region", { name: "模块导航" })).toBeInTheDocument();
+    expect(screen.getByRole("separator", { name: "调整模块导航宽度" })).toBeVisible();
     expect(screen.getByRole("region", { name: "JSON 参数列表" })).toBeInTheDocument();
 
     const table = screen.getByRole("table", { name: "JSON 参数列表" });
