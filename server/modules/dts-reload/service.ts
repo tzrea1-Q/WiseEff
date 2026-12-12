@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
+import { hasMeaningfulDebugChange } from "../../../src/domain/dtsReload/debugValue";
 
 import {
   asAuditTx,
@@ -258,7 +259,8 @@ export function rowToCandidate(row: ReloadCandidateRow): {
   } as ProjectValuePayload;
   const view = payloadToBindingView(
     payload,
-    row.source_format
+    row.source_format,
+    row.source_raw_text
   );
   const baselineValue = view.rawValue;
   const inferredValueShape = view.typedValue.kind === "json" ? null : inferReloadValueShape(view.typedValue);
@@ -995,6 +997,14 @@ export async function startReloadRun(
     requestId: trustedContext.requestId,
     refusalSink: trustedContext.refusalSink
   });
+  // Restores intentionally replay the baseline. Ordinary batches need at least one changed value.
+  if (purpose === "ordinary" && !resolved.some(({ candidate, debugValue }) =>
+    hasMeaningfulDebugChange(debugValue, candidate.baselineValue, candidate.resolvedValueShape)
+  )) {
+    throw new ApiError("VALIDATION_FAILED", "本轮调试值均与库基线相同，请先修改参数值。", {
+      code: "reload-no-value-change"
+    });
+  }
   const hasCriticalSensitive = sensitiveHits.some((hit) => hit.rule.riskTier === "critical");
   const sensitiveSummary = sensitiveAuditSummary(sensitiveHits);
 

@@ -1061,6 +1061,39 @@ describe("DtsReloadPage", () => {
     expect(topbarActions).not.toHaveTextContent("bridge-1");
   });
 
+  it("preserves string-list rows and alignment across the editor, preview and batch", async () => {
+    const user = userEvent.setup({ delay: null });
+    const source = '"0", "5",  "2",   "0x2240",\r\n\t\t"1", "5",  "3",   "0x1025"';
+    const baseline = source.replace("\r\n\t\t", "\n");
+    const item = candidate({
+      propertyKey: "fod_status_new", displayName: "异物检测状态", baselineValue: source,
+      resolvedValueShape: { kind: "string-list" }, valueShapeKind: "string-list", constraints: {}, unit: null
+    });
+    const repository = createRepository({ listCandidates: vi.fn(async () => ({ items: [item] })) });
+    renderPage(repository);
+    await user.click(await screen.findByRole("button", { name: "编辑 异物检测状态" }));
+    const dialog = within(screen.getByRole("dialog", { name: "异物检测状态" }));
+    const input = dialog.getByRole("textbox", { name: "异物检测状态 调试值" });
+    expect(input).toHaveValue(baseline);
+    for (const name of ["库基线", "语法参照"]) {
+      expect(dialog.getByRole("region", { name }).textContent).toBe(baseline);
+    }
+    expect(dialog.getByRole("list", { name: "值未改变" }).textContent).toBe(baseline);
+    const add = dialog.getByRole("button", { name: "加入本轮重载" });
+    fireEvent.change(input, { target: { value: baseline.replace(/,\s*/g, ", ") } });
+    expect(add).toBeDisabled();
+    expect(dialog.getByText("取值未变")).toBeVisible();
+    expect(dialog.getByRole("list", { name: "值未改变" }).textContent).toBe(baseline);
+    const changed = baseline.replace("0x1025", "0x1026");
+    fireEvent.change(input, { target: { value: changed } });
+    expect(add).toBeEnabled();
+    await user.click(add);
+    expect(screen.getByLabelText("异物检测状态 值变更").textContent).toContain(changed.split("\n")[1]);
+    await user.click(screen.getByRole("button", { name: "编辑本轮 异物检测状态" }));
+    expect(screen.getByLabelText("异物检测状态 调试值")).toHaveValue(changed);
+    expect(repository.startRun).not.toHaveBeenCalled();
+  });
+
   it("uses the project parameter inspector to edit a candidate into the reload batch", async () => {
     const user = userEvent.setup({ delay: null });
     const repository = createRepository();

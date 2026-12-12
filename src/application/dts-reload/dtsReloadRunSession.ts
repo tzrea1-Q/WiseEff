@@ -26,6 +26,7 @@ import {
 } from "@/application/bridge/bridgeTargetSession";
 import type { DtsReloadRepository } from "@/application/ports/DtsReloadRepository";
 import { hasMeaningfulDebugChange, reloadCandidateEditKey, validateDebugValue } from "@/domain/dtsReload/debugValue";
+import { formatDtsRawValueForUi } from "@/domain/parameter-topology/formatDtsRawValueForUi";
 import {
   DTS_RELOAD_CONFIRMATION_TOKEN,
   SENSITIVE_RELOAD_CONFIRMATION_TOKEN
@@ -262,7 +263,10 @@ export function createDtsReloadRunSession(
   }
 
   function updateCandidates(items: DtsReloadCandidate[]) {
-    const eligible = items.filter((candidate) => candidate.debuggable === true);
+    const eligible = items.filter((candidate) => candidate.debuggable === true).map((candidate) => {
+      const baselineValue = candidate.baselineValue === null ? null : formatDtsRawValueForUi(candidate.baselineValue);
+      return baselineValue === candidate.baselineValue ? candidate : { ...candidate, baselineValue };
+    });
     const byBinding = new Map(eligible.map((candidate) => [candidate.bindingId, candidate]));
     // A staged value belongs to the exact input the user inspected. Discard it
     // when the binding vanishes or a refresh observes another definition/value.

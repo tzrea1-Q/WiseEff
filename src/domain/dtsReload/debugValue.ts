@@ -10,6 +10,8 @@
  * integer overflow); this is a best-effort structural mirror for immediate feedback.
  */
 
+import { stripDtsComments } from "../dts/comments";
+import { dtsValuesEquivalent } from "../parameter-topology/dtsValueEquality";
 import type { DtsReloadCandidate } from "./types";
 import type { ReloadValueShape } from "./valueShape";
 import {
@@ -46,7 +48,7 @@ export function hasMeaningfulDebugChange(
     return debugPresent !== baselinePresent;
   }
   if (!trimmed) return false;
-  return trimmed !== (baselineValue ?? "").trim();
+  return !dtsValuesEquivalent(trimmed, (baselineValue ?? "").trim());
 }
 
 function parseCellIntegers(raw: string): number[] | null {
@@ -142,7 +144,8 @@ export function validateDebugValue(
   raw: string,
   candidate: DtsReloadDebugValueTarget
 ): string | null {
-  const trimmed = raw.trim();
+  // Pinned DTS text can include comments between cells or strings.
+  const trimmed = stripDtsComments(raw).trim();
   const shape = candidate.resolvedValueShape;
   const example = describeReloadValueShapeAuthoring(shape).placeholder;
 

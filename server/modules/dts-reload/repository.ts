@@ -30,6 +30,7 @@ export type ReloadCandidateRow = {
   source_pin_id: string;
   source_occurrence_id: string;
   source_format: "dts" | "json";
+  source_raw_text: string | null;
   source_ref: string;
   source_locator: unknown;
   value_kind: "string" | "number" | "boolean" | "string-array" | "number-array" | "json";
@@ -322,6 +323,7 @@ const canonicalReloadCandidateSelect = [
   "  pin.id as source_pin_id,",
   "  pin.source_occurrence_id as source_occurrence_id,",
   "  pin.format as source_format,",
+  "  property.raw_text as source_raw_text,",
   "  pin.locator as source_locator,",
   "  coalesce(revision.content -> 'valueShape', 'null'::jsonb) as value_shape,",
   "  coalesce(revision.content -> 'constraints', '{}'::jsonb) as constraints,",
