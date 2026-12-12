@@ -19,6 +19,7 @@ import {
   deriveBindingId,
   derivePlaceholderValueId,
   insertBinding,
+  insertInitialDtsBindings,
   insertIdentityPlaceholderValue,
   loadBindingByComposite,
   loadProjectOwner,
@@ -27,6 +28,7 @@ import {
   loadSourceRegistrationAgreement,
   type BindingRow,
   type BindingWriterClient,
+  type RegistrationAgreementRow,
 } from "./repositories";
 import type {
   Binding,
@@ -419,6 +421,90 @@ export const stabilizeCanonicalBinding = (
   session: pg.Pool | BindingWriterClient,
   command: StabilizeBindingCommand,
 ): Promise<Result<BindingResult, BindingConflict>> => writeCanonicalBinding(session, command);
+
+/** Only initialize a fresh group. An existing source (including a replaced
+ * binding) returns null before any writes so the regular replay path owns it. */
+export async function initializeDtsBindings(
+  client: BindingWriterClient, commands: readonly StabilizeBindingCommand[],
+): Promise<Result<Binding[], BindingConflict> | null> {
+  const first = commands[0];
+  if (!first) return { ok: true, value: [] };
+  const { organizationId, projectId } = first;
+  for (const command of commands) {
+    const checked = validateBindingCommand(command);
+    if (!checked.ok) return checked;
+    if (command.organizationId !== organizationId || command.projectId !== projectId || command.snapshot !== first.snapshot
+      || command.expectedEffectiveRevisionId !== null || !command.logicalNodeId || !command.sourceOccurrenceId
+      || !controlFree(command.sourceOccurrenceId)) return fail({ kind: "invalid-command", reason: "initial-dts-scope" });
+  }
+  const tx = client as unknown as Queryable;
+  await lockOrganizationModuleRecognition(tx, organizationId);
+  await lockOrganizationSubjectRegistration(tx, organizationId);
+  if (!await loadProjectOwner(client, projectId, organizationId)) {
+    return fail({ kind: "agreement-conflict", reason: "project-owner-mismatch" });
+  }
+  const prior = await client.query(
+    `select 1 from parameter_catalog.project_parameter_bindings
+      where project_id=$1 and source_occurrence_id=any($2::text[]) limit 1`,
+    [projectId, commands.map(command => command.sourceOccurrenceId)],
+  );
+  if (prior.rows.length) return null;
+  const registrations = await client.query<RegistrationAgreementRow>(
+    `select id, organization_id, subject_id, status from parameter_catalog.organization_subject_registrations
+      where organization_id=$1 and id=any($2::text[]) order by id for update`,
+    [organizationId, [...new Set(commands.map(command => command.registrationId))]],
+  );
+  const byId = new Map(registrations.rows.map(row => [row.id, row]));
+  const subjects = [...new Set(registrations.rows.map(row => row.subject_id))];
+  for (const subjectId of subjects) {
+    if (!await activeOwnerRegistered(client, organizationId, subjectId)) {
+      return fail({ kind: "agreement-conflict", reason: "registration-inactive" });
+    }
+  }
+  const rules = await loadOrganizationRecognitionRules(tx, organizationId);
+  const defaults = await readModuleRecognitionSubjectDefaults(tx, subjects, null);
+  const singletons = new Map<string, string | null>();
+  const singletonSubjects = subjects.filter(id => {
+    const override = rules.find(rule => rule.canonical_subject_id === id);
+    return (override ? override.instance_cardinality : defaults.find(row => row.subject_id === id)?.cardinality) === "singleton-per-project";
+  });
+  const singletonConflict = () => fail({ kind: "agreement-conflict", reason: "singleton-cardinality" });
+  if (singletonSubjects.length) {
+    const existing = await client.query<{ subject_id: string; logical_node_id: string | null }>(
+      `select distinct subject_id,logical_node_id from parameter_catalog.current_project_parameter_bindings
+        where organization_id=$1 and project_id=$2 and subject_id=any($3::text[])`,
+      [organizationId, projectId, singletonSubjects],
+    );
+    for (const row of existing.rows) {
+      if (singletons.has(row.subject_id)) return singletonConflict();
+      singletons.set(row.subject_id, row.logical_node_id);
+    }
+  }
+  const rows: BindingRow[] = [];
+  for (const command of commands) {
+    const registration = byId.get(command.registrationId);
+    if (!registration) return fail({ kind: "agreement-conflict", reason: "registration-not-found" });
+    const agreed = agreeBindingIdentity(command, registration);
+    if (!agreed.ok) return agreed;
+    const { subjectId } = agreed.value;
+    if (singletonSubjects.includes(subjectId)) {
+      if (singletons.has(subjectId) && singletons.get(subjectId) !== command.logicalNodeId) return singletonConflict();
+      singletons.set(subjectId, command.logicalNodeId);
+    }
+    const id = deriveBindingId({ ...command, subjectId });
+    rows.push({ id, organization_id: organizationId, project_id: projectId, logical_node_id: command.logicalNodeId,
+      catalog_release_id: command.snapshot.release.id, source_occurrence_id: command.sourceOccurrenceId!,
+      registration_id: command.registrationId, subject_id: subjectId, definition_id: command.definitionId,
+      effective_revision_id: command.effectiveRevisionId, current_value_id: derivePlaceholderValueId(id) });
+  }
+  if (new Set(rows.map(row => row.id)).size !== rows.length) return null;
+  return withBindingUnitOfWork<Binding[]>(client, async txClient => {
+    const stored = await insertInitialDtsBindings(txClient, rows);
+    if (!stored) return fail({ kind: "invalid-command", reason: "sourceOccurrenceId" });
+    const inserted = new Map(stored.map(row => [row.id, row]));
+    return { ok: true, value: rows.map((row, index) => toBinding(inserted.get(row.id)!, commands[index]!)) };
+  });
+}
 
 export const createBindingService = (pool: pg.Pool): BindingService => ({
   stabilize: (command) => stabilizeCanonicalBinding(pool, command),

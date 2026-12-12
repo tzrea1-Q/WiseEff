@@ -7,12 +7,17 @@ import { dirname, join, normalize, posix, relative, resolve, sep } from "node:pa
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 
+import { ApiError } from "../../shared/http/errors";
+import { reportDtsStage } from "./dtsProgress";
+import { DtsCacheMiss, DtsValidationCache } from "./dtsValidationCache";
 import { withEphemeralDanglingAnchorStub } from "../dts/danglingAnchorStub";
 import { lexDts } from "../dts/lexer";
 import { includeMountsForDigest, type PlatformIncludeMounts } from "../dts/includeTarget";
 import { stripDtsComments } from "../dts/preprocess";
 import { nativeDtcInputs } from "./nativeDtcInputs";
 import { DtsPreprocessingError, dtsPreprocessingInputDigest, pinnedDtsPreprocessor, prepareDtsSources, type DtsPreprocessingReceipt, type PreparedDtsSources } from "../dts/cppSources";
+
+export { DtsCacheMiss };
 
 export type DtsToolchainMode = "release" | "warn" | "off";
 
@@ -89,8 +94,17 @@ export type DtsToolchainConfigSet = {
 export type DtsToolchainValidateOptions = {
   mode?: DtsToolchainMode;
   timeoutMs?: number;
+  /** Server-selected identity, never taken from a request body. */
+  cacheScope?: DtsValidationScope;
   /** Offline lint of Linux bindings. Project parameter types come from the subject's Catalog definition. */
   lintLinuxBindings?: boolean;
+};
+
+export type DtsValidationScope = {
+  organizationId: string;
+  projectId: string;
+  configSetId: string;
+  platformVersionId?: string | null;
 };
 
 export type PinnedDtsToolchainVersions = {
@@ -527,10 +541,9 @@ function sha256Hex(bytes: Buffer | string): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-function inputManifestHash(configSet: DtsToolchainConfigSet): string {
-  const entries = [...configSet.files.entries()]
-    .map(([name, file]) => `${name}\0${sha256Hex(file.content)}`)
-    .sort();
+type Manifest = Omit<DtsToolchainConfigSet, "files" | "preparedSources">;
+
+function inputManifestHash(configSet: Manifest, entries: string[]): string {
   return sha256Hex(
     JSON.stringify({
       entryFile: configSet.entryFile,
@@ -539,9 +552,88 @@ function inputManifestHash(configSet: DtsToolchainConfigSet): string {
       ...(configSet.platformPackageMounts !== undefined && { platformPackageMounts: includeMountsForDigest(configSet.platformPackageMounts) }),
       ...(configSet.defines && Object.keys(configSet.defines).length ? { defines: Object.fromEntries(Object.entries(configSet.defines).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) } : {}),
       ...(configSet.formerRootOverlayFiles?.length ? { formerRootOverlayFiles: [...configSet.formerRootOverlayFiles].sort() } : {}),
-      files: entries
+      files: entries.sort()
     })
   );
+}
+
+function sourceHash(configSet: DtsToolchainConfigSet) {
+  return inputManifestHash(configSet, [...configSet.files].map(([name, file]) => `${name}\0${sha256Hex(file.content)}`));
+}
+
+// The persisted manifest stores projectLayers.packageMounts. A caller that
+// overrides the lookup view must not reuse the canonical compiler result.
+function reuseHash(manifest: string, mounts?: PlatformIncludeMounts) {
+  if (!mounts || !("projectLayers" in mounts)
+    || (!mounts.product && isDeepStrictEqual(mounts.packages, mounts.projectLayers.packageMounts))) return manifest;
+  return sha256Hex(JSON.stringify([manifest, mounts.product, mounts.packages]));
+}
+
+function receiptIdentity(receipt?: DtsPreprocessingReceipt | null) {
+  if (!receipt) return null;
+  // PostgreSQL jsonb may reorder keys. Include even optional receipt fields.
+  return Object.entries(receipt).sort(([a], [b]) => a.localeCompare(b)).map(([key, value]) =>
+    [key, key === "defines" && value ? Object.entries(value).sort() : value]);
+}
+
+function cacheIdentity(scope: DtsValidationScope, manifest: string, receipt: DtsPreprocessingReceipt | null | undefined,
+  probe: DtsToolchainProbe, pinned: PinnedDtsToolchainVersions, limits: ReturnType<typeof stageTimeouts>) {
+  return sha256Hex(JSON.stringify([
+    scope.organizationId, scope.projectId, scope.configSetId, scope.platformVersionId,
+    manifest, receiptIdentity(receipt), pinnedDtsPreprocessor(), probe.dtc, probe.fdtoverlay, pinned, limits,
+    process.env.PATH
+  ]));
+}
+
+const projectValidations = new DtsValidationCache();
+
+/** Read only the evidence for a verified immutable DTS-only manifest. This
+ * cannot populate the cache and is never used for a create/release command. */
+export async function lookupDtsValidation(scope: DtsValidationScope, manifest: Manifest, checksums: Map<string,string>) {
+  const probe = await probeDtsToolchain(undefined, { includeSchema: false });
+  const pinned = loadPinnedToolchainVersions();
+  if (!probe.dtc.path || !probe.fdtoverlay.path || !checkPinnedToolchainVersions(versionsFromProbe(probe), pinned, false).ok)
+    throw new DtsCacheMiss();
+  const hash = inputManifestHash(manifest, [...checksums].map(([name, checksum]) => `${name}\0${checksum}`));
+  return projectValidations.run(cacheIdentity(scope, reuseHash(hash, manifest.platformPackageMounts),
+    manifest.frozenPreprocessing, probe, pinned, stageTimeouts()));
+}
+
+function preparedOutputHash(prepared: PreparedDtsSources) {
+  return "sha256:" + sha256Hex(JSON.stringify([...prepared.documents].map(([entry, document]) => [entry, document.text])));
+}
+
+/** The writer owns a single preflight result independently of TTL/eviction.
+ * A change while acquiring locks must cause a conflict, never a locked cold compile. */
+export function createDtsValidationPin(runner: DtsToolchainRunner = createDtsToolchainRunner()) {
+  let evidence: { key: string; result: DtsToolchainResult } | undefined;
+  const key = (config: DtsToolchainConfigSet, options: DtsToolchainValidateOptions = {}) => sha256Hex(JSON.stringify([
+    reuseHash(sourceHash(config), config.platformPackageMounts), options, stageTimeouts(options.timeoutMs),
+    resolveDtsToolchainCommands(), process.env.PATH, loadPinnedToolchainVersions(),
+    pinnedDtsPreprocessor(), config.frozenPreprocessing !== undefined, receiptIdentity(config.frozenPreprocessing),
+    receiptIdentity(config.preparedSources?.receipt), config.preparedSources && preparedOutputHash(config.preparedSources)
+  ]));
+  const capture: DtsToolchainRunner = {
+    probe: () => runner.probe(),
+    async validate(config, options) {
+      evidence = undefined;
+      const identity = key(config, options);
+      const result = await runner.validate(config, options);
+      if (result.ok && result.mode === "release" && !result.failureCode && !result.diagnostics.some(row => row.severity === "error"))
+        evidence = { key: identity, result: structuredClone(result) };
+      return result;
+    }
+  };
+  const replay: DtsToolchainRunner = {
+    probe: () => runner.probe(),
+    async validate(config, options) {
+      if (!evidence || evidence.key !== key(config, options))
+        throw new ApiError("CONFLICT", "设备树校验输入已变化，请重新预览。", { reason: "configuration-addition-stale" });
+      reportDtsStage("cache", { pinned: 1 });
+      return structuredClone(evidence.result);
+    }
+  };
+  return { capture, replay };
 }
 
 function writeLogicalTree(rootDir: string, configSet: DtsToolchainConfigSet): DtsToolchainDiagnostic[] {
@@ -687,6 +779,9 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
   const probeTools = deps.probeTools ?? ((includeSchema = true) => probeDtsToolchain(spawnFn, { includeSchema }));
   const tmpDirFactory = deps.tmpDirFactory ?? (() => mkdtempSync(join(tmpdir(), "dts-toolchain-")));
   const pinned = deps.pinnedVersions ?? loadPinnedToolchainVersions();
+  // Injected compilers (including fixtures) must never seed production results.
+  const cache = deps.spawnFn || deps.probeTools || deps.pinnedVersions || deps.tmpDirFactory
+    ? new DtsValidationCache() : projectValidations;
 
   const pipeline = {
     async probe() {
@@ -697,9 +792,8 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
       const mode = configSet.platformPackageMounts !== undefined ? "release" : opts.mode ?? "release";
       const limits = stageTimeouts(opts.timeoutMs);
       const lintBindings = opts.lintLinuxBindings === true;
-      const artifacts: DtsToolchainArtifacts = {
-        inputManifestSha256: inputManifestHash(configSet)
-      };
+      const manifestHash = sourceHash(configSet);
+      const artifacts: DtsToolchainArtifacts = { inputManifestSha256: manifestHash };
 
       if (mode === "off") {
         return {
@@ -822,11 +916,10 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
         );
       }
 
-      const tmpDir = tmpDirFactory();
-      const diagnostics: DtsToolchainDiagnostic[] = [];
-      let compileConfigSet: DtsToolchainConfigSet;
-      let stagedSourceNames: ReadonlyMap<string, string> | undefined;
-      let originalLines = false;
+      const scope = !compileOnly && !lintBindings && mode === "release" && opts.cacheScope?.organizationId
+        && opts.cacheScope.projectId && opts.cacheScope.configSetId ? opts.cacheScope : undefined;
+      const keyHash = reuseHash(manifestHash, configSet.platformPackageMounts);
+      let prepared: PreparedDtsSources | null;
       try {
         const sourceInput = { ...configSet, includeSearchPaths: configSet.includeSearchPaths ?? [],
           files: new Map([...configSet.files].map(([name, file]) => [name, { ...file, fileVersionId: name }])) };
@@ -834,14 +927,43 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
         if (supplied) {
           const pin = pinnedDtsPreprocessor();
           if (supplied.receipt.inputDigest !== dtsPreprocessingInputDigest(sourceInput)
+            || supplied.receipt.outputDigest !== preparedOutputHash(supplied)
             || supplied.receipt.image !== pin.image || supplied.receipt.platform !== pin.platform || supplied.receipt.compilerVersion !== pin.version) {
             throw new DtsPreprocessingError("preprocess-stale", "预处理证明不属于当前冻结输入或固定工具链，请重新预览。", configSet.entryFile);
           }
         }
-        const prepared = supplied ?? await prepareDtsSources(sourceInput);
+        const prepare = () => prepareDtsSources(sourceInput);
+        prepared = supplied ?? await (scope ? cache.prepare(cacheIdentity(scope, keyHash, null, probe, pinned, limits), prepare) : prepare());
         if (configSet.frozenPreprocessing !== undefined && !isDeepStrictEqual(configSet.frozenPreprocessing, prepared?.receipt ?? null))
           throw new DtsPreprocessingError("preprocess-stale", "当前预处理结果与固化修订不一致。", configSet.entryFile);
         if (prepared) artifacts.preprocessing = prepared.receipt;
+      } catch (error) {
+        if (!(error instanceof DtsPreprocessingError)) throw error;
+        return failed(mode, "compile-failed", versions, [{ file: error.fileName, severity: "error", code: error.code, message: error.message, stage: "toolchain" }], artifacts);
+      }
+
+      // Every explicit request still probes its tools and verifies any supplied
+      // or frozen CPP proof before it can join a native compilation.
+      const compile = () => pipeline.compile(configSet, { prepared, versions, probe, mode, limits, artifacts, lintBindings, compileOnly });
+      if (scope) {
+        const key = cacheIdentity(scope, keyHash, prepared?.receipt, probe, pinned, limits);
+        return cache.run(key, compile);
+      }
+      return compile();
+    },
+
+    async compile(configSet: DtsToolchainConfigSet, plan: {
+      prepared: PreparedDtsSources | null; versions: DtsToolchainVersions; probe: DtsToolchainProbe;
+      mode: DtsToolchainMode; limits: ReturnType<typeof stageTimeouts>; artifacts: DtsToolchainArtifacts;
+      lintBindings: boolean; compileOnly: boolean;
+    }): Promise<DtsCompilationResult> {
+      const { prepared, versions, probe, mode, limits, artifacts, lintBindings, compileOnly } = plan;
+      const tmpDir = tmpDirFactory();
+      const diagnostics: DtsToolchainDiagnostic[] = [];
+      let compileConfigSet: DtsToolchainConfigSet;
+      let stagedSourceNames: ReadonlyMap<string, string> | undefined;
+      let originalLines = false;
+      try {
         const semanticConfigSet = prepared ? { ...configSet, files: new Map([...configSet.files].map(([name, file]) =>
           [name, { content: prepared.documents.get(name)?.text ?? file.content }])) } : configSet;
         const inputs = nativeDtcInputs(semanticConfigSet.files, [configSet.entryFile, ...configSet.overlayOrder], configSet.includeSearchPaths ?? [], configSet.platformPackageMounts);
@@ -876,6 +998,7 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
           stage: keyof typeof limits, command: string, args: string[], output?: string, overlayIndex?: number
         ) => {
           const timeoutMs = limits[stage];
+          reportDtsStage(stage, { overlayCount, ...(overlayIndex !== undefined && { overlayIndex }) });
           const start = performance.now();
           const result = await runProcess(spawnFn, command, args, { cwd: tmpDir, env: minimalEnv() }, timeoutMs);
           // Only report pinned version tokens and numeric metadata. Never log

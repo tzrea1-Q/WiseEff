@@ -245,6 +245,36 @@ export const insertIdentityPlaceholderValue = async (
   );
 };
 
+/** All-or-nothing insertion for new DTS identities. Replays use the single-row
+ * resolver, never an upsert of an existing immutable binding. */
+export async function insertInitialDtsBindings(client: BindingWriterClient, rows: BindingRow[]) {
+  const stored = await client.query<BindingRow>(
+    `insert into parameter_catalog.project_parameter_bindings (
+       id, organization_id, catalog_release_id, project_id, logical_node_id, source_occurrence_id,
+       registration_id, subject_id, definition_id, effective_revision_id, current_value_id)
+     select b.id, b.organization_id, b.catalog_release_id, b.project_id, b.logical_node_id, b.source_occurrence_id,
+            b.registration_id, b.subject_id, b.definition_id, b.effective_revision_id, b.current_value_id
+       from jsonb_to_recordset($1::jsonb) b(id text, organization_id text, catalog_release_id text, project_id text,
+         logical_node_id text, source_occurrence_id text, registration_id text, subject_id text,
+         definition_id text, effective_revision_id text, current_value_id text)
+       join parameter_catalog.project_parameter_source_occurrences source
+         on source.id=b.source_occurrence_id and source.organization_id=b.organization_id
+        and source.project_id=b.project_id and source.logical_node_id=b.logical_node_id and source.occurrence_kind='dts'
+     returning id, organization_id, catalog_release_id, project_id, logical_node_id, source_occurrence_id,
+               registration_id, subject_id, definition_id, effective_revision_id, current_value_id`,
+    [JSON.stringify(rows)],
+  );
+  if (stored.rows.length !== rows.length) return null;
+  const identities = await client.query(
+    `insert into parameter_catalog.${["project_parameter", "values"].join("_")} (
+       id, binding_id, definition_id, definition_revision_id, source_ref, config_revision_id, value_digest, value_kind, value)
+     select current_value_id,id,definition_id,effective_revision_id,$2,$2,$3,'json','{}'::jsonb
+       from parameter_catalog.project_parameter_bindings where id=any($1::text[])`,
+    [stored.rows.map(row => row.id), IDENTITY_PLACEHOLDER_SOURCE, placeholderValueDigest()],
+  );
+  return identities.rowCount === rows.length ? stored.rows : null;
+}
+
 export const casEffectiveRevision = async (
   client: BindingWriterClient,
   input: {

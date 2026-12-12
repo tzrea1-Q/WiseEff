@@ -11,6 +11,7 @@ import { ApiError } from "../../shared/http/errors";
 import { loadConfigSetSnapshot, type ConfigSetSnapshot } from "./configSetSnapshot";
 import { loadRegisteredDtsCatalog, registeredDtsValueDiagnostics } from "./catalogDtsProperties";
 import { resolveDtsConfigSetAsync } from "../dts";
+import { withProjectLayers, type ProjectSourceLayers } from "../dts/includeTarget";
 import { isConfigRevisionSourcePinned } from "../parameter-topology/repository";
 import { getConfigSetById } from "./configSetRepository";
 import { parseJsonSource } from "./jsonSource";
@@ -22,6 +23,8 @@ import {
 } from "./dtcValidator";
 import {
   createDtsToolchainRunner,
+  DtsCacheMiss,
+  lookupDtsValidation,
   toToolchainMode,
   type DtsToolchainRunner,
   type DtsToolchainResult
@@ -52,11 +55,49 @@ type ValidationGateContext = AuditCorrelationContext & {
 
 export type ValidationGateDeps = {
   objectStore: ObjectStore;
+  /** Automatic workbench refresh only. Release actions always reread the current bytes. */
+  cachedOnly?: boolean;
   /** Legacy file-by-file stub/injector retained for unit tests. */
   validator?: DtcValidator;
   /** Preferred complete config-set toolchain runner. */
   toolchain?: DtsToolchainRunner;
 };
+
+// A source-pinned platform revision already owns immutable parameter evidence.
+// Only for that case can a background refresh use stored SHA-256s in place of
+// object reads. Other cases need the regular JSON / Catalog / source checks.
+async function cachedPlatformGate(db: Database, organizationId: string, projectId: string, configSetId: string) {
+  const current = (await db.query<{
+    id: string; platform_version_id: string; entry_file: string; include_search_paths: string[]; overlay_order: string[];
+    project_source_layers: ProjectSourceLayers; preprocessing: ConfigSetSnapshot["preprocessing"] | null;
+    files: Array<[string, string]>;
+  }>(`with latest as (
+      select id, platform_version_id, entry_file, include_search_paths, overlay_order, project_source_layers, preprocessing
+      from dts_config_revisions where organization_id=$1 and project_id=$2 and config_set_id=$3
+      order by revision_number desc limit 1
+    ) select latest.*, inventory.files from latest cross join lateral (
+      select jsonb_agg(jsonb_build_array(m.source_name, v.checksum)) as files
+      from dts_config_revision_members m
+      join project_parameter_files f on f.id=m.file_id and f.current_version_id=m.file_version_id
+        and f.organization_id=$1 and f.project_id=$2 and f.config_set_id=$3 and f.format='dts'
+        and f.config_set_role=case when m.role='include' then 'misc' else m.role end
+        and f.config_set_sort_order=m.sort_order
+      join project_parameter_file_versions v on v.id=m.file_version_id and v.file_id=f.id
+      where m.config_revision_id=latest.id
+      having count(*)>0 and count(*)=(select count(*) from project_parameter_files where config_set_id=$3)
+        and count(*)=(select count(*) from dts_config_revision_members where config_revision_id=latest.id)
+    ) inventory where latest.platform_version_id is not null and latest.project_source_layers is not null
+      and latest.entry_file is not null and exists (select 1 from dts_config_revisions r where r.id=latest.id
+        and r.status in ('resolved','validated','compiled','pending_approval'))`, [organizationId, projectId, configSetId])).rows[0];
+  if (!current || !(await isConfigRevisionSourcePinned(db, current.id))) throw new DtsCacheMiss();
+  const checksums = new Map(current.files.map(([name, sum]) => [name, sum.replace(/^sha256:/, "")]));
+  if (checksums.size !== current.files.length) throw new DtsCacheMiss();
+  return lookupDtsValidation({ organizationId, projectId, configSetId, platformVersionId: current.platform_version_id }, {
+    entryFile: current.entry_file, includeSearchPaths: current.include_search_paths, overlayOrder: current.overlay_order,
+    platformPackageMounts: withProjectLayers(current.project_source_layers.packageMounts, current.project_source_layers),
+    defines: current.preprocessing?.defines, frozenPreprocessing: current.preprocessing
+  }, checksums);
+}
 
 function countErrors(diagnostics: DtcDiagnostic[]) {
   return diagnostics.filter((diagnostic) => diagnostic.severity === "error").length;
@@ -192,6 +233,14 @@ export async function runValidationGate(
 
   context.onStage?.("identity");
   const invocation = parameterInvocation(auth) ?? createUserInvocation(auth);
+  if (deps.cachedOnly) {
+    if (input.forRelease || mode !== "block" || deps.validator || deps.toolchain) throw new DtsCacheMiss();
+    const cached = await cachedPlatformGate(db, configSet.organizationId, configSet.projectId, input.configSetId);
+    const result: ValidationGateResult = { ok: true, mode, diagnostics: toGateDiagnostics(cached),
+      compiler: compilerSummary(cached), artifacts: cached.artifacts, requiresConfirmation: false };
+    await writeValidationGateAudit(db, invocation, { configSetId: input.configSetId, projectId: configSet.projectId, ...result }, context);
+    return result;
+  }
   context.onStage?.("sources");
   const snapshot = await loadConfigSetSnapshot(db, deps.objectStore, input.configSetId);
   context.onStage?.("json");
@@ -319,7 +368,8 @@ export async function runValidationGate(
       formerRootOverlayFiles: snapshot.formerRootOverlayFiles,
       files
     },
-    { mode: toolchainMode }
+    { mode: toolchainMode, cacheScope: { organizationId: configSet.organizationId, projectId: configSet.projectId,
+      configSetId: input.configSetId, platformVersionId: snapshot.platformVersionId } }
   );
 
   const diagnostics = [...toGateDiagnostics(toolchainResult), ...values.diagnostics];

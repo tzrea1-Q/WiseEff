@@ -9,7 +9,8 @@ import { createGovernanceIdempotencyKey } from "@/features/parameter-catalog-gov
 import type { createCanonicalMemberAdditionClient, MemberAdditionPreview } from "@/infrastructure/http/canonicalMemberAdditionClient";
 import type { createDtsPlatformVersionClient } from "@/infrastructure/http/dtsPlatformVersionClient";
 import type { createSharedDtsiClient } from "@/infrastructure/http/sharedDtsiClient";
-import { WiseEffApiError } from "@/infrastructure/http/apiClient";
+import { WiseEffApiError, type ApiClient } from "@/infrastructure/http/apiClient";
+import { WorkbenchDtsProgress } from "./WorkbenchDtsProgress";
 import { presentError } from "@/infrastructure/http/presentError";
 import { PinLabel } from "./WorkbenchInitialPinsDialog";
 import type { createProjectSourceDraftClient, ProjectSourceDraft } from "@/infrastructure/http/projectSourceDraftClient";
@@ -18,6 +19,7 @@ import { collectPlatformDiagnostics, WorkbenchPlatformDiagnostics, type Platform
 
 type Props = {
   projectId: string; configSetId: string; organizationId?: string;
+  apiClient?: ApiClient;
   files: DtsConfigSetMemberFile[]; selectedFileId?: string; currentVersionId?: string | null;
   registry: ReturnType<typeof createDtsPlatformVersionClient>;
   addition: ReturnType<typeof createCanonicalMemberAdditionClient>; shared: ReturnType<typeof createSharedDtsiClient>;
@@ -26,7 +28,7 @@ type Props = {
   onDismiss: () => void; onApplied: () => void;
 };
 
-export function WorkbenchPlatformBaselineDialog({ projectId, configSetId, organizationId, files, selectedFileId, currentVersionId,
+export function WorkbenchPlatformBaselineDialog({ projectId, configSetId, organizationId, apiClient, files, selectedFileId, currentVersionId,
   registry, addition, shared, drafts, savedDraft, suggestedPlatformId, onProjectSources, onDismiss, onApplied }: Props) {
   const formId = useId();
   const [versions, setVersions] = useState<DtsPlatformVersionSummary[]>([]), [total, setTotal] = useState(0);
@@ -39,7 +41,9 @@ export function WorkbenchPlatformBaselineDialog({ projectId, configSetId, organi
   const [diagnostics, setDiagnostics] = useState<PlatformDiagnostic[]>([]);
   const [listFailed, setListFailed] = useState(false);
   const [preview, setPreview] = useState<MemberAdditionPreview | null>(null), [reason, setReason] = useState("");
-  const [error, setError] = useState(""), [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [progressId, setProgressId] = useState<string | null>(null);
+  const busy = progressId !== null;
   const mutation = useRef<{ proofToken: string; reason: string; clientMutationId: string } | null>(null);
   const pending = useRef(false), mounted = useRef(false);
   const [uncertainApply, setUncertainApply] = useState(false);
@@ -91,9 +95,11 @@ export function WorkbenchPlatformBaselineDialog({ projectId, configSetId, organi
   }
   async function check() {
     if (!body || pending.current) return;
-    pending.current = true; setBusy(true); invalidate();
+    pending.current = true; invalidate();
     try {
-      const result = await addition.preview(projectId, configSetId, body);
+      const id = createGovernanceIdempotencyKey();
+      setProgressId(id);
+      const result = await addition.preview(projectId, configSetId, body, id);
       if (result.platformBaseline?.versionId !== body.platformBaselineVersionId || result.platformBaseline.overlayFileId !== body.fileId) {
         throw new Error("预览返回的平台或产品文件已变化，请重新选择。");
       }
@@ -102,23 +108,25 @@ export function WorkbenchPlatformBaselineDialog({ projectId, configSetId, organi
       if (cause instanceof WiseEffApiError && cause.code === "CONFLICT" && cause.details.reason === "project-source-draft-stale") refreshSources();
       fail(cause, "无法预览平台与产品 overlay。");
     } }
-    finally { pending.current = false; if (mounted.current) setBusy(false); }
+    finally { pending.current = false; if (mounted.current) setProgressId(null); }
   }
   async function apply() {
     if (!body || !preview || !reason.trim() || pending.current) return;
-    pending.current = true; setBusy(true); setError("");
-    mutation.current ??= {proofToken:preview.proofToken,reason:reason.trim(),clientMutationId:createGovernanceIdempotencyKey()};
+    pending.current = true; setError("");
     try {
-      await addition.apply(projectId, configSetId, {...body,...mutation.current});
+      const id = createGovernanceIdempotencyKey();
+      setProgressId(id);
+      mutation.current ??= {proofToken:preview.proofToken,reason:reason.trim(),clientMutationId:createGovernanceIdempotencyKey()};
+      await addition.apply(projectId, configSetId, {...body,...mutation.current}, id);
       if (mounted.current) onApplied();
     } catch (cause) {
       if (!mounted.current) return;
       if (cause instanceof WiseEffApiError && ["CONFLICT","VALIDATION_FAILED","FORBIDDEN","NOT_FOUND"].includes(cause.code)) {
         setUncertainApply(false); setPreview(null); mutation.current = null;
         if (cause.code === "CONFLICT") refreshSources();
-      } else setUncertainApply(true);
+      } else if (mutation.current) setUncertainApply(true);
       fail(cause, "配置修订的提交结果未确认，可以重试同一操作。");
-    } finally { pending.current = false; if (mounted.current) setBusy(false); }
+    } finally { pending.current = false; if (mounted.current) setProgressId(null); }
   }
   const options = selection && !versions.some(version => version.id === selection.id) ? [selection, ...versions] : versions;
   return <ModalDialog open describedBy onDismiss={busy ? undefined : onDismiss} className="workbench-source-save-dialog workbench-source-save-dialog--save workbench-platform-dialog" backdropClassName="param-admin-modal-backdrop">
@@ -178,6 +186,8 @@ export function WorkbenchPlatformBaselineDialog({ projectId, configSetId, organi
           <label>变更原因<Input maxLength={2000} value={reason} disabled={blocked} onChange={event=>setReason(event.target.value)} /></label>
         </section>}
     </div><footer className="workbench-source-save-dialog__footer">
+      {apiClient && progressId && <WorkbenchDtsProgress key={progressId} client={apiClient}
+        projectId={projectId} configSetId={configSetId} progressId={progressId} label={preview ? "提交配置修订" : "预览平台关联"} />}
       <Button variant="outline" disabled={busy} onClick={onDismiss}>关闭</Button>
       {preview ? <Button disabled={busy || !reason.trim()} onClick={()=>void apply()}>{uncertainApply?"重试同一操作":revisingSources?"确认项目源码修订":currentVersionId?"确认切换平台":preview.sharedSwitch?"确认关联平台":"确认建立首条修订"}</Button>
         : <Button disabled={busy || !body || (selection?.id===currentVersionId && !revisingSources)} onClick={()=>void check()}>预览平台关联</Button>}

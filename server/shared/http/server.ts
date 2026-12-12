@@ -8,7 +8,7 @@ import type { HttpMethod, RouteRequest, RouteResponse } from "./router";
 const allowedCorsOrigins = new Set(["http://127.0.0.1:5173", "http://localhost:5173"]);
 const allowedLocalFrontendPorts = { min: 5173, max: 5199 };
 const corsMethods = "GET,POST,PUT,PATCH,DELETE,OPTIONS";
-const defaultCorsHeaders = "accept,content-type,x-request-id,x-wiseeff-user";
+const defaultCorsHeaders = "accept,content-type,x-request-id,x-wiseeff-user,x-wiseeff-cached-only";
 
 export type RawBody = {
   kind: "raw";
@@ -325,6 +325,10 @@ export function createHttpServer(
         requestId
       };
       const handleRequest = async () => {
+        const disconnected = new AbortController();
+        response.once("close", () => {
+          if (!response.writableEnded) disconnected.abort();
+        });
         try {
           const routeResponse = await router.handle({
             method: request.method as HttpMethod,
@@ -333,6 +337,7 @@ export function createHttpServer(
             query: parseQuery(url.searchParams),
             headers: request.headers,
             requestId,
+            signal: disconnected.signal,
             clientIp: clientIpFromRequest(request),
             body: await readBody(request, maxBodyBytes)
           });
@@ -349,6 +354,11 @@ export function createHttpServer(
         : await handleRequest();
 
       response.setHeader("X-Request-Id", requestId);
+      if ("headers" in routeResponse && routeResponse.headers) {
+        for (const [name, value] of Object.entries(routeResponse.headers)) {
+          if (name.toLowerCase() !== "content-type") response.setHeader(name, value);
+        }
+      }
       if ("sse" in routeResponse) {
         await sendSse(response, routeResponse.sse);
       } else if ("bytes" in routeResponse) {
@@ -361,14 +371,6 @@ export function createHttpServer(
       } else if ("text" in routeResponse) {
         sendText(response, routeResponse.status, routeResponse.contentType, routeResponse.text);
       } else {
-        if (routeResponse.headers) {
-          for (const [name, value] of Object.entries(routeResponse.headers)) {
-            if (name.toLowerCase() === "content-type") {
-              continue;
-            }
-            response.setHeader(name, value);
-          }
-        }
         sendJson(response, routeResponse.status, routeResponse.body);
       }
       options.metrics?.recordHttpRequest({

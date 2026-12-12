@@ -13,6 +13,8 @@ import { ApiError } from "../../shared/http/errors";
 import { listConfigSetMemberFiles, listReleaseBaselineMembers, listReleaseBaselinesByConfigSet } from "./baselineRepository";
 import { getConfigSetById } from "./configSetRepository";
 import { ConfigSetSourceReadError } from "./configSetSnapshot";
+import { DtsCacheMiss } from "./dtsToolchain";
+import { reportDtsStage } from "./dtsProgress";
 import { getFileVersionById } from "./repository";
 import { countBlockingIdentityMappingTasksForRevision } from "../parameter-topology/bindingService";
 import { listPendingCanonicalValueChangeRequestIds } from "../parameter-bindings/drafts/changeRepository";
@@ -136,9 +138,16 @@ export async function checkReleaseValidation(
   let stage: ValidationGateStage = "configuration";
   try {
     const gate = await runValidationGate(db, auth, { configSetId: input.configSetId, forRelease: input.forRelease }, deps,
-      { requestId: reference, onStage: current => { stage = current; } });
+      { requestId: reference, onStage: current => {
+        stage = current;
+        if (current === "sources") reportDtsStage("files");
+        if (current === "resolve") reportDtsStage("resolve");
+        if (current === "values") reportDtsStage("parameters");
+        if (current === "audit") reportDtsStage("checks");
+      } });
     return { gate };
   } catch (error) {
+    if (deps.cachedOnly && error instanceof DtsCacheMiss) throw error;
     // Keep DTS diagnostics and the strict release path's existing domain errors.
     if (error instanceof ApiError && (error.code === "CONFLICT" || (input.forRelease && error.code !== "INTERNAL_ERROR"))) throw error;
     logGateFailure(reference, input.configSetId, stage, error);
@@ -455,7 +464,7 @@ export async function evaluateReleaseReadiness(
     } else {
       try {
         const validation = await checkReleaseValidation(db, auth, { configSetId: input.configSetId, forRelease: false, requestId: input.requestId },
-          { objectStore: deps.objectStore, validator: deps.validator, toolchain: deps.toolchain });
+          { objectStore: deps.objectStore, validator: deps.validator, toolchain: deps.toolchain, cachedOnly: deps.cachedOnly });
         if ("gate" in validation) gate = validation.gate;
         else blockers.push(validation.issue);
       } catch (error) {

@@ -194,6 +194,10 @@ export const dtoSchemaCatalog: Record<string, ZodTypeAny> = {
   ConfigSetImportPreviewResponse: configSetImportPreviewResponseSchema,
   ConfigSetImportApplyResponse: configSetImportApplyResponseSchema,
   CanonicalMemberAdditionApplyRequest: memberAdditionApplyBodySchema,
+  MemberAdditionProgressResponse: z.object({ item: z.object({
+    stage: z.string(), elapsedMs: z.number().int().nonnegative(), stageElapsedMs: z.number().int().nonnegative(),
+    completed: z.number().int().nonnegative().optional(), total: z.number().int().nonnegative().optional(),
+  }).nullable() }),
   CanonicalMemberAdditionPreviewResponse: memberAdditionPreviewResponseSchema,
   CanonicalMemberAdditionApplyResponse: memberAdditionApplyResponseSchema,
   MemberAdditionIntentRegisterRequest: memberAdditionIntentRegisterSchema,
@@ -341,6 +345,7 @@ export const dtoSchemaCoveredRouteIds = [
   "logs.retrySourceSnapshot",
   "parameters.previewRestoreReleaseBaseline", "parameters.rollbackReleaseBaseline",
   "logs.listSkillDeletions", "logs.previewSkillDeletion", "logs.getSkillDeletionStatus", "logs.purgeSkill",
+  "parameterFiles.memberAdditionProgress",
   "parameterFiles.previewCanonicalMemberAddition", "parameterFiles.applyCanonicalMemberAddition",
   "parameterFiles.readProjectSourceDraft", "parameterFiles.saveProjectSourceDraft", "parameterFiles.discardProjectSourceDraft", "parameterFiles.previewProjectSourceArchive",
   "parameterFiles.getInitialConfigurationPins", "parameterFiles.replaceInitialConfigurationPins",

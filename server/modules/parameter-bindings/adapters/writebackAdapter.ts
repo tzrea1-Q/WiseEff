@@ -1,7 +1,7 @@
 import type pg from "pg";
 
 import type { ProjectValueConflict } from "../values";
-import { appendProjectValue, isReplacedCurrentBinding } from "../values";
+import { appendProjectValue, initializeDtsValues, isReplacedCurrentBinding } from "../values";
 
 import {
   blocked,
@@ -56,6 +56,19 @@ type ValueSession = pg.Pool | {
     ): Promise<pg.QueryResult<Row>>;
   };
 };
+
+export async function initializeProtectedDtsReferences(
+  session: Exclude<ValueSession, pg.Pool>, commands: readonly ProtectedWritebackCommand[],
+) {
+  const validated = [];
+  for (const command of commands) {
+    const binding = requireBinding(command);
+    if (!binding.ok) return binding;
+    validated.push({ ...command, binding: binding.value });
+  }
+  const written = await initializeDtsValues(session, validated);
+  return written.ok ? written : blocked(mapWriteConflict(written.error));
+}
 
 export const writebackProtectedReference = async (
   session: ValueSession,

@@ -32,6 +32,7 @@ import { createMetricsRegistry } from "./observability/metrics";
 import { defaultTracingBoundary } from "./observability/tracing";
 import { createObjectStoreFromEnv } from "./objectStoreFactory";
 import { createPostgresDatabase } from "./shared/database/client";
+import { createDtsProcess } from "./shared/http/dtsProcess";
 import {
   maybeEnsureLocalPostCutoverOnApiBoot,
   shouldEnsureLocalPostCutoverOnApiBoot
@@ -181,7 +182,10 @@ if (db) {
   });
 }
 
+const dtsProcess = process.env.WISEEFF_API_PROCESS === "1" && env.AUTH_MODE === "production" && db
+  ? createDtsProcess() : undefined;
 const server = createWiseEffServerFromEnv({
+  dtsProcess,
   db,
   objectStore,
   objectStoreHealth: objectStore,
@@ -225,7 +229,8 @@ async function shutdown() {
     })
   ]);
 
-  server.close(() => {
+  server.close(async () => {
+    await dtsProcess?.close();
     process.exit(0);
   });
 }

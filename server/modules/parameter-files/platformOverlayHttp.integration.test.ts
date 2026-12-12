@@ -592,6 +592,22 @@ describe("platform baselines and product overlays through the project workbench"
     const applied = await call<{item: {configRevisionId: string}}>(`${prefix}/member-addition/apply`, "POST", {...input,
       proofToken:preview.body.item.proofToken, clientMutationId:randomUUID(), reason:"Review each driver's own temperature table"});
     expect(applied.status,applied.bodyText).toBe(200);
+    // A focus refresh can reuse the exact preview even after provisional IDs
+    // have become persisted members. It must not re-read individual objects.
+    const getSource = vi.spyOn(store, "get");
+    try {
+      const background = await requestJson<{ item: { gateToken: string } | null }>(
+        createWiseEffServer({ db: api, objectStore: store }), `${prefix}/release-readiness`, {
+          method: "GET", headers: { "x-wiseeff-user": home.user.id, "x-wiseeff-cached-only": "1" }
+        });
+      expect(background.status, background.bodyText).toBe(200);
+      expect(background.body.item?.gateToken, background.bodyText).toBeTruthy();
+      expect(getSource).not.toHaveBeenCalled();
+      const explicit = await call<{item:{gateToken:string}}>(`${prefix}/release-readiness`);
+      expect(explicit.status, explicit.bodyText).toBe(200);
+      expect(explicit.body.item.gateToken).toEqual(background.body.item?.gateToken);
+      expect(getSource).toHaveBeenCalled();
+    } finally { getSource.mockRestore(); }
     const saved = await call<{item:ProjectSourceDraft}>(`${prefix}/project-sources`);
     expect(saved.body.item.members[0]?.content).toContain("&spare { temp_para = [ff 00 81]; };");
     expect(saved.body.item.members[0]?.content).toContain("reg = /bits/ 16 <4>;");

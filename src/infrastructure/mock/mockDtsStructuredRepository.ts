@@ -471,7 +471,7 @@ export function createMockDtsStructuredRepository(
       return { item: { ...baseline }, members };
     },
 
-    async getReleaseReadiness(_requestedProjectId, configSetId, options) {
+    async getReleaseReadiness(requestedProjectId, configSetId, options) {
       requireConfigSet(configSetId);
       const members = state.memberships.filter((item) => item.configSetId === configSetId);
       const blockers = members.length === 0
@@ -510,7 +510,7 @@ export function createMockDtsStructuredRepository(
         gateToken: `mock-gate:${configSetId}:${blockers.length}:${warnings.map((item) => item.id).join(",")}`,
         evaluatedAt: MOCK_NOW,
         configSetId,
-        projectId: DEFAULT_PROJECT_ID,
+        projectId: requestedProjectId,
         canCreateBaseline: blockers.length === 0,
         canRelease: blockers.length === 0
       };

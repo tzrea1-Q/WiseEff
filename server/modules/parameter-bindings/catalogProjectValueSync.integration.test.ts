@@ -645,6 +645,72 @@ describe("published catalog project values", () => {
     expect(pins.rows).toEqual([{ property_occurrence_id: selected.propertyOccurrenceId }]);
   }, 60_000);
 
+  it("pins only the selected initial values in batches, with atomic audit/history and replay", async () => {
+    const projectId = `project-batch-${randomUUID()}`;
+    await pool.query(
+      `insert into projects(id,organization_id,name,code,status,initialization_status)
+       values ($1,$2,'Batch source',$3,'active','initialized')`,
+      [projectId, ORG, `BATCH-${randomUUID().slice(0, 8)}`],
+    );
+    const configSetId = (await createConfigSet(root, auth, { projectId, name: "batch" })).id;
+    const count = 257;
+    const nodes = Array.from({ length: count + 1 }, (_, index) =>
+      `charger@${index} { compatible = "acme,power"; iin_max = <${1000 + index}>; };`);
+    const content = `/dts-v1/;\n/ {\n${nodes.join("\n")}\n};\n`;
+    const fileName = "batch.dts";
+    const file = await uploadProjectParameterFile(root, objectStore, auth, { projectId, fileName, bytes: Buffer.from(content) });
+    await addConfigSetFile(root, auth, { configSetId, fileId: file.file.id, role: "base", sortOrder: 0 });
+    const revision = await ingestConfigRevision(root, {
+      organizationId: ORG, projectId, configSetId, entryFile: fileName, includeSearchPaths: ["."], overlayOrder: [],
+      members: [{ fileId: file.file.id, fileVersionId: file.version.id, fileName, role: "base", sortOrder: 0, content }],
+    }, auth);
+    const snapshot = (await loadPublishedCatalog(pool))!;
+    const scope = { organizationId: ORG, projectId, configSetId, configRevisionId: revision.id };
+    let selected: string[] = [];
+    const statements: string[] = [];
+    const progress: number[][] = [];
+    const materialize = () => root.transaction(tx => {
+      const client = asValueClient(tx);
+      const query = client.query;
+      client.query = (sql, args) => { statements.push(sql); return query(sql, args); };
+      return syncPublishedCatalogProjectValuesInTransaction(client, snapshot, {
+        ...scope, onBatch: (completed, total) => progress.push([completed, total]),
+        selectPropertyOccurrenceIds: rows => {
+          selected = rows.filter(row => row.propertyKey === "iin_max" && row.locator !== "/charger@0")
+            .map(row => row.propertyOccurrenceId);
+          return selected;
+        },
+      });
+    });
+    const readReceipts = async () => (await pool.query(
+      `select pin.property_occurrence_id, b.current_value_id, v.value, a.id as audit, h.id as history
+         from parameter_catalog.project_parameter_bindings b
+         join parameter_catalog.project_value_source_pins pin on pin.binding_id=b.id and pin.project_value_id=b.current_value_id
+         join parameter_catalog.project_parameter_values v on v.id=b.current_value_id and v.binding_id=b.id
+         join parameter_catalog.binding_history_events h on h.binding_id=b.id and h.new_current_value_id=v.id
+         join audit_events a on a.id=h.success_audit_ref and a.target_id=v.id
+         where b.organization_id=$1 and b.project_id=$2 and pin.config_revision_id=$3 order by v.id`,
+      [ORG, projectId, revision.id])).rows;
+    await expect(root.transaction(tx => syncPublishedCatalogProjectValuesInTransaction(asValueClient(tx), snapshot, {
+      ...scope, projectId: PROJECT, selectPropertyOccurrenceIds: () => [],
+    }))).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(root.transaction(tx => syncPublishedCatalogProjectValuesInTransaction(asValueClient(tx), snapshot, {
+      ...scope, selectPropertyOccurrenceIds: () => ["missing-observation"],
+    }))).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(await materialize()).toBe(count);
+    expect(progress).toEqual([[256, count], [count, count]]);
+    expect(statements.filter(sql => sql.includes("savepoint wiseeff_canonical_binding") && !sql.includes("release"))).toHaveLength(2);
+    expect(statements.filter(sql => sql.includes("savepoint wiseeff_project_value") && !sql.includes("release"))).toHaveLength(2);
+    expect(statements.filter(sql => sql.includes("insert into parameter_catalog.project_value_source_pins"))).toHaveLength(2);
+    const receipts = await readReceipts();
+    expect(receipts).toHaveLength(count);
+    expect(receipts.map(row => row.property_occurrence_id).sort()).toEqual([...selected].sort());
+    expect(receipts.map(row => row.value).sort()).toEqual(Array.from({ length: count }, (_, i) => i + 1001));
+    // Replay one selected pin via the established-binding path.
+    expect(await syncPublishedCatalogProjectValues(pool, { ...scope, propertyOccurrenceIds: selected.slice(0, 1) })).toBe(1);
+    expect(await readReceipts()).toEqual(receipts);
+  }, 60_000);
+
   it("prepares a server-owned exact DTS candidate without advancing source or value tips", async () => {
     const binding = (await listCatalogBindingRowsForProject(root, auth, { projectId: PROJECT }))[0]!;
     const before = (await pool.query(`select current_version_id from project_parameter_files where project_id=$1 and file_name='charger.dts'`, [PROJECT])).rows[0]!;

@@ -278,7 +278,7 @@ export async function insertFileVersion(
 /** Fence legacy source or membership changes against canonical initialization/apply. */
 export async function assertLegacySourceMutationAllowed(db: Queryable, fileId: string | string[], destinationConfigSetId?: string): Promise<void> {
   const fileIds = [...new Set(typeof fileId === "string" ? [fileId] : fileId)].sort();
-  for (const id of fileIds) await assertProjectSourceWritable(db, id);
+  await assertProjectSourcesWritable(db, fileIds);
   const before = await db.query<{ id: string; config_set_id: string | null }>(`select id,config_set_id from project_parameter_files where id=any($1::text[]) order by id`, [fileIds]);
   const setIds = [...new Set([...before.rows.map((row) => row.config_set_id),destinationConfigSetId].filter((id): id is string => Boolean(id)))].sort();
   await db.query(`select id from dts_config_set where id=any($1::text[]) order by id for update`, [setIds]);
@@ -297,13 +297,26 @@ export async function assertLegacySourceMutationAllowed(db: Queryable, fileId: s
 
 /** Shared snapshot bytes and identity can only be derived by an explicit reference operation. */
 export async function assertProjectSourceWritable(db: Queryable, fileId: string): Promise<void> {
-  const result = await db.query<{ platform: boolean }>(`select true as platform where exists (
-    select 1 from public.dts_config_revision_members m join public.dts_config_revisions r on r.id=m.config_revision_id
-    where m.file_id=$1 and r.platform_version_id is not null and m.role='base' and m.source_name=r.entry_file)
-    union all select false where not public.shared_dtsi_private_source_is_restored($1) and (
-    exists(select 1 from public.project_shared_dtsi_snapshots where file_id=$1)
-    or exists(select 1 from public.dts_config_revision_members where file_id=$1 and shared_reference is not null))`, [fileId]);
-  if (result.rows.some(row => row.platform)) {
+  return assertProjectSourcesWritable(db, [fileId]);
+}
+
+async function assertProjectSourcesWritable(db: Queryable, fileIds: readonly string[]): Promise<void> {
+  if (!fileIds.length) return;
+  // Only a file with shared provenance needs the historical private-restore proof.
+  // Keep the same first-failure order as the sorted, per-file checks.
+  const result = await db.query<{ platform: boolean }>(`
+    with shared as materialized (
+      select file_id from public.project_shared_dtsi_snapshots where file_id=any($1::text[])
+      union select file_id from public.dts_config_revision_members
+        where file_id=any($1::text[]) and shared_reference is not null
+    ), blocked as (
+      select m.file_id, true as platform from public.dts_config_revision_members m
+        join public.dts_config_revisions r on r.id=m.config_revision_id
+        where m.file_id=any($1::text[]) and r.platform_version_id is not null and m.role='base' and m.source_name=r.entry_file
+      union all select file_id, false from shared where not public.shared_dtsi_private_source_is_restored(file_id)
+    )
+    select platform from blocked order by array_position($1::text[],file_id),platform desc limit 1`, [fileIds]);
+  if (result.rows[0]?.platform) {
     throw new ApiError("CONFLICT", "config.dts 属于固定平台基线。请编辑项目 overlay，或发布并切换平台版本。", { reason: "platform-config-readonly" });
   }
   if (result.rows.length) {

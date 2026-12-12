@@ -1340,6 +1340,7 @@ export const routeManifest = [
     stability: "mvp"
   },
   { id: "parameterFiles.listConfigSets", method: "GET", path: "/api/v1/projects/:projectId/config-sets", module: "parameter-files", stability: "mvp" },
+  { id: "parameterFiles.memberAdditionProgress", method: "GET", path: "/api/v1/projects/:projectId/config-sets/:configSetId/member-addition/progress", module: "parameter-files", stability: "mvp" },
   { id: "parameterFiles.previewCanonicalMemberAddition", method: "POST", path: "/api/v1/projects/:projectId/config-sets/:configSetId/member-addition/preview", module: "parameter-files", stability: "mvp" },
   { id: "parameterFiles.readProjectSourceDraft", method: "GET", path: "/api/v1/projects/:projectId/config-sets/:configSetId/project-sources", module: "parameter-files", stability: "mvp" },
   { id: "parameterFiles.saveProjectSourceDraft", method: "PUT", path: "/api/v1/projects/:projectId/config-sets/:configSetId/project-sources", module: "parameter-files", stability: "mvp" },

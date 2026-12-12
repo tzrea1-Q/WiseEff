@@ -18,6 +18,7 @@ import { SharedMemberPendingOperations } from "./SharedMemberPendingOperations";
 import { createMemberAdditionIntentClient, type MemberAdditionIntent } from "@/infrastructure/http/memberAdditionIntentClient";
 import { useInitialConfigurationDialogs } from "./useInitialConfigurationDialogs";
 import { WorkbenchPlatformBaselineDialog } from "./WorkbenchPlatformBaselineDialog";
+import { WorkbenchDtsProgress } from "./WorkbenchDtsProgress";
 import { WorkbenchProjectSourcesDialog } from "./WorkbenchProjectSourcesDialog";
 import { createProjectSourceDraftClient, type ProjectSourceDraft } from "@/infrastructure/http/projectSourceDraftClient";
 import { createDtsPlatformVersionClient } from "@/infrastructure/http/dtsPlatformVersionClient";
@@ -259,6 +260,7 @@ export function ProjectConfigurationWorkbench({
     baselinesError,
     readiness: releaseReadiness,
     readinessLoading,
+    readinessProgressId,
     readinessError,
     acknowledgedWarningIds,
     selectedBaselineId,
@@ -1330,6 +1332,8 @@ export function ProjectConfigurationWorkbench({
     setRestoreBaselineOpen,
     setBaselinesRetry,
     setReadinessRetry,
+    refreshComposition,
+    acknowledgeWarning,
     handleOpenCreateBaseline,
     createWorkbenchBaseline,
     selectWorkbenchBaseline,
@@ -1352,7 +1356,7 @@ export function ProjectConfigurationWorkbench({
     selectedMemberFileId,
     selectedBaselineId,
     baselines: configBaselines,
-    acknowledgedWarningIds,
+    platformBacked: Boolean(platformVersionId || selectedMembers.some(member => member.platformVersionId)),
     canvasMode,
     historyVersionId,
     candidateId,
@@ -1982,11 +1986,14 @@ export function ProjectConfigurationWorkbench({
               readinessLoading={readinessLoading}
               onOpenCreateBaseline={handleOpenCreateBaseline}
               onCorrectBaseline={correctionClient ? item => setCorrection({ kind: "baseline", item }) : undefined}
-              releaseIssues={readinessLoading ? <SectionSkeleton label="正在检查配置版本…" />
+              releaseIssues={readinessLoading ? (apiClient && readinessProgressId && selectedConfigSet
+                ? <WorkbenchDtsProgress key={readinessProgressId} client={apiClient} projectId={project.id} configSetId={selectedConfigSet.id}
+                  progressId={readinessProgressId} label="正在检查配置版本" />
+                : <SectionSkeleton label="正在检查配置版本…" />)
                 : readinessError ? <SectionError message={readinessError} onRetry={() => setReadinessRetry((value) => value + 1)} />
                 : <WorkbenchReleaseReadinessIssues readiness={releaseReadiness}
                 acknowledgedWarningIds={acknowledgedWarningIds}
-                onAcknowledgeWarning={(issueId) => releaseBaselineSession.acknowledgeWarning(issueId)}
+                onAcknowledgeWarning={acknowledgeWarning}
                 onSelectIssue={handleSelectReadinessIssue} onRetry={() => setReadinessRetry((value) => value + 1)} />}
               canvasMode={canvasMode}
               onSelectBaseline={selectWorkbenchBaseline}
@@ -2421,6 +2428,7 @@ export function ProjectConfigurationWorkbench({
         initialConfigSetId={selectedConfigSet.id} availableFiles={ungroupedFiles} onDismiss={()=>{if(activeSwitchTask?.operation==="remove"){workspaceLoadSession.retryFiles();workspaceLoadSession.retryMembers();}dismissSwitchTask();}}
         onApplied={(configSetId, fileId) => {
           if(currentMemberAdditionScope.current!==switchTaskKey)return;
+          if (configSetId === selectedConfigSet.id) refreshComposition();
           dismissSwitchTask(); setInspectorOpen(false); workspaceLoadSession.retryFiles(); workspaceLoadSession.retryMembers();
           workspaceLoadSession.retrySource(); workspaceLoadSession.retryStructure(); setSourceWorkflowReloadToken((value) => value + 1);
           setVersionsReloadToken((value) => value + 1);
@@ -2523,11 +2531,11 @@ export function ProjectConfigurationWorkbench({
         key={platformScope + (platformVersionId ?? "")} projectId={project.id} configSetId={selectedConfigSet.id} files={platformFiles}
         organizationId={resolvedOrganizationId ?? undefined}
         selectedFileId={platformFiles.find(member=>member.fileId===platformDialog.fileId)?.fileId}
-        currentVersionId={platformVersionId} registry={platformRegistry} shared={sharedDtsiClient} addition={additionClient}
+        currentVersionId={platformVersionId} registry={platformRegistry} shared={sharedDtsiClient} addition={additionClient} apiClient={apiClient}
         drafts={projectSourceClient} savedDraft={platformDialog.draft} suggestedPlatformId={platformDialog.suggestedPlatformId}
         onProjectSources={openProjectSources}
         onDismiss={()=>setPlatformDialog(null)}
-        onApplied={()=>{setPlatformDialog(null);workspaceLoadSession.retryMembers();workspaceLoadSession.retryFiles();workspaceLoadSession.retrySource();
+        onApplied={()=>{setPlatformDialog(null);refreshComposition();workspaceLoadSession.retryMembers();workspaceLoadSession.retryFiles();workspaceLoadSession.retrySource();
           workspaceLoadSession.retryStructure();setSourceWorkflowReloadToken(value=>value+1);setVersionsReloadToken(value=>value+1);loadRevisions();}} /> : null}
       {setRootTarget && selectedConfigSet && !platformVersionId && setRootTarget.member.configSetId === selectedConfigSet.id ? <WorkbenchSetRootDialog projectId={project.id} configSetId={selectedConfigSet.id}
         initialize={setRootTarget.initialize}
@@ -2540,7 +2548,7 @@ export function ProjectConfigurationWorkbench({
         client={additionClient}
         fileId={setRootTarget.member.fileId} fileName={setRootTarget.member.fileName} onDismiss={() => setSetRootTarget(null)}
         onApplied={() => {
-          setSetRootTarget(null); workspaceLoadSession.retryMembers(); workspaceLoadSession.retryFiles();
+          setSetRootTarget(null); refreshComposition(); workspaceLoadSession.retryMembers(); workspaceLoadSession.retryFiles();
           workspaceLoadSession.retrySource(); workspaceLoadSession.retryStructure();
           setSourceWorkflowReloadToken((value) => value + 1); setVersionsReloadToken((value) => value + 1);
           if (topologyRepository) void revisionGate.session.load(project.id, selectedConfigSet.id, topologyRepository);
@@ -2554,6 +2562,7 @@ export function ProjectConfigurationWorkbench({
         onDismiss={() => setMemberRemovalTarget(null)}
         onApplied={() => {
           setMemberRemovalTarget(null);
+          refreshComposition();
           workspaceLoadSession.retryMembers();
           workspaceLoadSession.retryFiles();
           setSourceWorkflowReloadToken((value) => value + 1);

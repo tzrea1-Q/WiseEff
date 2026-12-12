@@ -11,7 +11,7 @@ import type {
 
 export { readProtectedReference } from "./readAdapter";
 export { readProjectProtectedParameters, type ProjectProtectedParameter } from "./projectReadAdapter";
-export { writebackProtectedReference } from "./writebackAdapter";
+export { initializeProtectedDtsReferences, writebackProtectedReference } from "./writebackAdapter";
 export { THREAT_MATRIX } from "./threatMatrix";
 export type { ThreatMatrixRow } from "./threatMatrix";
 export type {

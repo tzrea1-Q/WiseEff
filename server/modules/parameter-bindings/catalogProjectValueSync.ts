@@ -40,8 +40,9 @@ import {
   type CatalogReleasePin,
   type ContractJsonValue,
 } from "../parameter-catalog-contract/index";
-import { stabilizeCanonicalBinding, type Binding } from "../parameter-bindings/binding";
+import { initializeDtsBindings, stabilizeCanonicalBinding, type Binding, type StabilizeBindingCommand } from "../parameter-bindings/binding";
 import {
+  initializeProtectedDtsReferences,
   readProjectProtectedParameters,
   type ProjectProtectedParameter,
   writebackProtectedReference,
@@ -433,8 +434,27 @@ export async function listObservedProperties(
   session: ValueClient,
   configRevisionId: string,
 ): Promise<ObservedProperty[]> {
+  // Resolve ancestry once per logical node, not once per property. Include
+  // deletes in the winner calculation so an earlier set cannot reappear.
   const result = await session.query<ObservedProperty & { expanded: boolean; expandedValue: unknown }>(
     `
+    with recursive nodes as materialized (
+      select id, logical_node_id, parent_logical_node_id, node_locator, name, compatible
+      from dts_logical_node_revisions where config_revision_id=$1
+    ), ancestors as (
+      select child.id, parent.parent_logical_node_id, parent.compatible,
+             array[child.logical_node_id, parent.logical_node_id] as visited
+      from nodes child join nodes parent on parent.logical_node_id=child.parent_logical_node_id
+      union all
+      select ancestors.id, parent.parent_logical_node_id, parent.compatible,
+             ancestors.visited || parent.logical_node_id
+      from ancestors join nodes parent on parent.logical_node_id=ancestors.parent_logical_node_id
+      where ancestors.compatible is null and not parent.logical_node_id=any(ancestors.visited)
+    ), effects as (
+      select logical_node_revision_id, property_occurrence_id, property_name, source_order, effect_kind,
+             max(source_order) over (partition by logical_node_revision_id,property_name) as last_order
+      from dts_occurrence_effects where config_revision_id=$1
+    )
     select
       lnr.logical_node_id as "logicalNodeId",
       lnr.node_locator as locator,
@@ -449,41 +469,17 @@ export async function listObservedProperties(
       po.id as "propertyOccurrenceId", po.node_occurrence_id as "nodeOccurrenceId",
       file.organization_id as "organizationId", file.project_id as "projectId",
       file.config_set_id as "configSetId", file.current_version_id as "currentFileVersionId"
-    from dts_occurrence_effects oe
-    inner join dts_config_revisions revision on revision.id=oe.config_revision_id
-    inner join dts_logical_node_revisions lnr on lnr.id = oe.logical_node_revision_id
-    left join lateral (
-      with recursive ancestors as (
-        select parent.logical_node_id, parent.parent_logical_node_id, parent.compatible,
-               1 as depth, array[lnr.logical_node_id, parent.logical_node_id] as visited
-        from dts_logical_node_revisions parent
-        where parent.config_revision_id = lnr.config_revision_id
-          and parent.logical_node_id = lnr.parent_logical_node_id
-        union all
-        select parent.logical_node_id, parent.parent_logical_node_id, parent.compatible,
-               ancestors.depth + 1, ancestors.visited || parent.logical_node_id
-        from ancestors
-        join dts_logical_node_revisions parent
-          on parent.config_revision_id = lnr.config_revision_id
-         and parent.logical_node_id = ancestors.parent_logical_node_id
-        where not parent.logical_node_id = any(ancestors.visited)
-      )
-      select compatible from ancestors where compatible is not null order by depth limit 1
-    ) owner on true
-    inner join dts_property_occurrences po on po.id = oe.property_occurrence_id
+    from effects oe
+    inner join dts_config_revisions revision on revision.id=$1
+    inner join nodes lnr on lnr.id = oe.logical_node_revision_id
+    left join ancestors owner on owner.id=lnr.id and owner.compatible is not null
+    inner join dts_property_occurrences po on po.id = oe.property_occurrence_id and po.config_revision_id=$1
     inner join project_parameter_file_versions version on version.id = po.file_version_id
     inner join project_parameter_files file on file.id = version.file_id
     inner join dts_config_revision_members member
-      on member.config_revision_id = oe.config_revision_id
+      on member.config_revision_id = $1
      and member.file_id = file.id and member.file_version_id = version.id
-    where oe.config_revision_id = $1
-      and oe.effect_kind in ('set', 'override')
-      and not exists (
-        select 1 from dts_occurrence_effects later
-        where later.config_revision_id=oe.config_revision_id
-          and later.logical_node_revision_id=oe.logical_node_revision_id
-          and later.property_name=oe.property_name and later.source_order>oe.source_order
-      )
+    where oe.source_order=oe.last_order and oe.effect_kind in ('set', 'override')
     `,
     [configRevisionId],
   );
@@ -495,26 +491,6 @@ export async function listObservedProperties(
   });
 }
 
-async function activeRegistrationId(
-  session: ValueClient,
-  organizationId: string,
-  subjectId: string,
-): Promise<string | null> {
-  const result = await session.query<{ id: string }>(
-    `
-    select id
-      from parameter_catalog.organization_subject_registrations
-     where organization_id = $1
-       and subject_id = $2
-       and status = 'active'
-     order by id
-     limit 1
-    `,
-    [organizationId, subjectId],
-  );
-  return result.rows[0]?.id ?? null;
-}
-
 type CatalogProjectValueSyncInput = {
   organizationId: string;
   projectId: string;
@@ -523,6 +499,110 @@ type CatalogProjectValueSyncInput = {
   /** Optional approval-frozen property set; omitted keeps legacy full-sync behavior. */
   propertyOccurrenceIds?: readonly string[];
 };
+
+type DtsAddition = {
+  row: ObservedProperty;
+  registrationId: SubjectRegistrationId;
+  definitionId: StabilizeBindingCommand["definitionId"];
+  effectiveRevisionId: StabilizeBindingCommand["effectiveRevisionId"];
+};
+
+async function ensureSourceOccurrences(write: ValueClient, scope: CatalogProjectValueSyncInput, batch: readonly DtsAddition[]) {
+  const key = (row: Pick<ObservedProperty, "fileId" | "logicalNodeId">) => JSON.stringify([row.fileId, row.logicalNodeId]);
+  const unique = new Map(batch.map(({ row }) => [key(row), row]));
+  const inputs = [...unique.values()].map(row => ({ id: randomUUID(), file_id: row.fileId, logical_node_id: row.logicalNodeId }));
+  const params = [scope.organizationId, scope.projectId, scope.configSetId, JSON.stringify(inputs)];
+  await write.query(
+    `insert into parameter_catalog.project_parameter_source_occurrences
+      (id,organization_id,project_id,config_set_id,file_id,occurrence_kind,logical_node_id)
+     select id,$1,$2,$3,file_id,'dts',logical_node_id
+       from jsonb_to_recordset($4::jsonb) item(id text,file_id text,logical_node_id text)
+     on conflict do nothing`, params,
+  );
+  const stored = await write.query<{ id: string; fileId: string; logicalNodeId: string }>(
+    `select o.id, o.file_id as "fileId", o.logical_node_id as "logicalNodeId"
+       from parameter_catalog.project_parameter_source_occurrences o
+       join jsonb_to_recordset($4::jsonb) item(file_id text,logical_node_id text)
+         on item.file_id=o.file_id and item.logical_node_id=o.logical_node_id
+      where o.organization_id=$1 and o.project_id=$2 and o.config_set_id=$3 and o.occurrence_kind='dts'`, params,
+  );
+  const ids = new Map(stored.rows.map(row => [key(row), row.id]));
+  if (ids.size !== unique.size || ids.size !== stored.rows.length) throw new ApiError("CONFLICT", "Source occurrence is ambiguous.");
+  return batch.map(({ row }) => ids.get(key(row))!);
+}
+
+async function writeDtsAdditions(
+  write: ValueClient, snapshot: CatalogSnapshot, input: CatalogProjectValueSyncInput, batch: readonly DtsAddition[],
+) {
+  const ids = await ensureSourceOccurrences(write, input, batch);
+  const commands = batch.map(({ row, registrationId, definitionId, effectiveRevisionId }, index) => ({
+    snapshot, organizationId: input.organizationId, projectId: input.projectId, logicalNodeId: row.logicalNodeId,
+    sourceOccurrenceId: ids[index]!, registrationId, definitionId, effectiveRevisionId, expectedEffectiveRevisionId: null,
+  }));
+  const source = (row: ObservedProperty) => ({
+    sourceRef: row.fileName?.endsWith(".dts") ? deriveDtsSourceRef({ fileName: row.fileName, nodeLocator: row.locator })
+      : `config-set:${input.configSetId}`,
+    configRevisionId: input.configRevisionId,
+  });
+  const values = batch.map(({ row, effectiveRevisionId }) => ({
+    snapshot, definitionRevisionId: effectiveRevisionId, source: source(row), payload: rawTextToPayload(row.propertyKey, row.rawText),
+  }));
+  const bindings = await initializeDtsBindings(write, commands);
+  if (bindings && !bindings.ok) {
+    throw new ApiError("CONFLICT", "Published definitions could not be bound for this project.", {
+      reason: bindings.error.kind === "cas-mismatch" ? "definition-revision-migration-required" : bindings.error.kind === "owner-conflict" ? "owner-conflict" : bindings.error.reason,
+    });
+  }
+  const receipts: { binding: Binding; valueId: string }[] = [];
+  if (bindings) {
+    const result = await initializeProtectedDtsReferences(write, bindings.value.map((binding, index) => ({
+      ...values[index]!, binding, expectedTip: binding.currentValueId,
+    })));
+    if (!result.ok) throw new ApiError("CONFLICT", "Published definition values could not be saved.", { reason: result.error.reason });
+    bindings.value.forEach((binding, index) => receipts.push({ binding, valueId: result.value[index]! }));
+  } else {
+    // Replacements, replays and ambiguous groups need the full sequential
+    // identity resolution. Never batch an update to an established value.
+    for (const [index, command] of commands.entries()) {
+      const { row } = batch[index]!;
+      const result = await stabilizeCanonicalBinding(write, command);
+      if (!result.ok) throw new ApiError("CONFLICT", "Published definition could not be bound for this project.", {
+        reason: result.error.kind === "cas-mismatch" ? "definition-revision-migration-required"
+          : result.error.kind === "owner-conflict" ? "owner-conflict" : result.error.reason,
+        propertyKey: row.propertyKey, logicalNodeId: row.logicalNodeId,
+        ...(result.error.kind === "cas-mismatch" ? {
+          definitionId: command.definitionId, currentRevisionId: result.error.actualEffectiveRevisionId,
+          requestedRevisionId: command.effectiveRevisionId,
+        } : {}),
+      });
+      const binding = result.value.binding;
+      const written = await writebackProtectedReference(write, { ...values[index]!, binding, expectedTip: binding.currentValueId });
+      if (!written.ok) throw new ApiError("CONFLICT", "Published definition value could not be saved.", {
+        reason: written.error.reason, propertyKey: row.propertyKey, logicalNodeId: row.logicalNodeId,
+      });
+      receipts.push({ binding, valueId: written.value.value.id });
+    }
+  }
+  const pins = receipts.map(({ binding, valueId }, index) => {
+    const { row } = batch[index]!;
+    const locator = { kind: "dts-property", propertyOccurrenceId: row.propertyOccurrenceId, nodeOccurrenceId: row.nodeOccurrenceId,
+      fileVersionId: row.fileVersionId, propertyName: row.propertyKey };
+    return { id: randomUUID(), project_value_id: valueId, binding_id: binding.id, definition_id: binding.definitionId,
+      source_occurrence_id: ids[index], file_id: row.fileId, file_version_id: row.fileVersionId, property_occurrence_id: row.propertyOccurrenceId,
+      locator, locator_digest: `sha256:${createHash("sha256").update(serializeContract(locator)).digest("hex")}` };
+  });
+  await write.query(
+    `insert into parameter_catalog.project_value_source_pins
+       (id,project_value_id,binding_id,definition_id,organization_id,project_id,source_occurrence_id,config_revision_id,
+        file_id,file_version_id,format,property_occurrence_id,locator,locator_digest)
+     select id,project_value_id,binding_id,definition_id,$1,$2,source_occurrence_id,$3,
+            file_id,file_version_id,'dts',property_occurrence_id,locator,locator_digest
+       from jsonb_to_recordset($4::jsonb) pin(id text,project_value_id text,binding_id text,definition_id text,source_occurrence_id text,
+         file_id text,file_version_id text,property_occurrence_id text,locator jsonb,locator_digest text)
+     on conflict (project_value_id) do nothing`,
+    [input.organizationId, input.projectId, input.configRevisionId, JSON.stringify(pins)],
+  );
+}
 
 /** Prepare the immutable Catalog snapshot before owning a write connection. */
 export async function syncPublishedCatalogProjectValues(pool: pg.Pool,input: CatalogProjectValueSyncInput): Promise<number> {
@@ -544,7 +624,11 @@ export async function syncPublishedCatalogProjectValues(pool: pg.Pool,input: Cat
 
 /** Caller owns the transaction and audit; this operation never acquires another connection. */
 export async function syncPublishedCatalogProjectValuesInTransaction(
-  write: ValueClient,snapshot: CatalogSnapshot,input: CatalogProjectValueSyncInput,
+  write: ValueClient,snapshot: CatalogSnapshot,input: CatalogProjectValueSyncInput & {
+    /** Match approved additions against the locked revision, never a caller-provided row set. */
+    selectPropertyOccurrenceIds?: (rows: readonly Readonly<ObservedProperty>[]) => readonly string[];
+    onBatch?: (completed: number, total: number) => void;
+  },
 ): Promise<number> {
   try {
   await write.query("select pg_catalog.pg_advisory_xact_lock_shared($1::bigint)", [CURRENT_POINTER_LOCK_KEY]);
@@ -560,9 +644,10 @@ export async function syncPublishedCatalogProjectValuesInTransaction(
   if (!sourceMembers.rows.length) throw new ApiError("CONFLICT", "Source revision has no exact members.");
   await lockExactSourceRevisionsForProof(write as unknown as Queryable,sourceMembers.rows.map((member) => ({ ...input,...member })));
   const observed = await listObservedProperties(write, input.configRevisionId);
-  const selectedPropertyOccurrenceIds = input.propertyOccurrenceIds === undefined
-    ? null
-    : new Set(input.propertyOccurrenceIds);
+  if (input.propertyOccurrenceIds && input.selectPropertyOccurrenceIds) throw new ApiError("CONFLICT", "Ambiguous property selection.");
+  const selectedIds = input.selectPropertyOccurrenceIds ? input.selectPropertyOccurrenceIds(observed) : input.propertyOccurrenceIds;
+  if (input.selectPropertyOccurrenceIds && !Array.isArray(selectedIds)) throw new ApiError("CONFLICT", "Missing approved properties.");
+  const selectedPropertyOccurrenceIds = selectedIds === undefined ? null : new Set(selectedIds);
   // Reviewed discovery may materialize only its frozen new properties. Retained
   // values elsewhere in the source must not block that work or become eligible
   // for unreviewed re-materialization. Match logical identity and key even when
@@ -570,55 +655,50 @@ export async function syncPublishedCatalogProjectValuesInTransaction(
   const selectedIdentities = selectedPropertyOccurrenceIds === null ? null : observed
     .filter(row => selectedPropertyOccurrenceIds.has(row.propertyOccurrenceId))
     .map(row => ({ logicalNodeId: row.logicalNodeId, propertyKey: row.propertyKey }));
-  const established = await write.query(`select binding.id from parameter_catalog.current_project_parameter_bindings binding
+  const established = await write.query(`with selected as materialized (
+      select * from jsonb_to_recordset($5::jsonb) as item("logicalNodeId" text, "propertyKey" text)
+    ) select binding.id from parameter_catalog.current_project_parameter_bindings binding
     join parameter_catalog.project_parameter_source_occurrences occurrence on occurrence.id=binding.source_occurrence_id
     join parameter_catalog.parameter_definitions definition on definition.id=binding.definition_id
     left join parameter_catalog.project_value_source_pins pin on pin.project_value_id=binding.current_value_id and pin.binding_id=binding.id
     where binding.organization_id=$1 and binding.project_id=$2 and occurrence.config_set_id=$3
       and (pin.id is null or pin.config_revision_id<>$4)
-      and ($5::jsonb is null or exists (select 1 from jsonb_array_elements($5::jsonb) selected
-        where selected->>'logicalNodeId'=binding.logical_node_id and selected->>'propertyKey'=definition.property_key))`,
+      and ($5::jsonb is null or (binding.logical_node_id,definition.property_key)
+        in (select "logicalNodeId","propertyKey" from selected)) limit 1`,
   [input.organizationId,input.projectId,input.configSetId,input.configRevisionId,
     selectedIdentities === null ? null : JSON.stringify(selectedIdentities)]);
   if (established.rows.length) throw new ApiError("CONFLICT", "Existing source values require a reviewed source change, not re-materialization.");
   const ownerOccurrences = new Map<string, string[]>();
+  const nodeSubjects = new Map<string, ReturnType<typeof resolveObservedSubject>>();
   for (const row of observed) {
     if (isStructuralPropertyKey(row.propertyKey)) continue;
-    const subject = resolveObservedSubject(snapshot, { compatibles: parseCompatibles(row.compatible), nodeName: row.name,
-      ownerCompatibles: parseCompatibles(row.ownerCompatible) });
+    if (!nodeSubjects.has(row.logicalNodeId)) {
+      nodeSubjects.set(row.logicalNodeId, resolveObservedSubject(snapshot, { compatibles: parseCompatibles(row.compatible),
+        nodeName: row.name, ownerCompatibles: parseCompatibles(row.ownerCompatible) }));
+    }
+    const subject = nodeSubjects.get(row.logicalNodeId);
     if (!subject?.ownerSubjectId || !row.ownerCompatible) continue;
     const occurrences = ownerOccurrences.get(subject.subjectId) ?? [];
     occurrences.push(row.propertyOccurrenceId);
     ownerOccurrences.set(subject.subjectId, occurrences);
   }
   for (const occurrences of ownerOccurrences.values()) occurrences.sort();
-  // The config-set ref is the write the operator approved; the real `.dts`
-  // source location is the file the occurrence came from.  Recording the file
-  // keeps the value's provenance usable by identity correction and property-key
-  // cutover, which only rewrite `.dts` sources.
-  const configSetSourceRef = `config-set:${input.configSetId}`;
-  const sourceRefFor = (row: ObservedProperty): string =>
-    row.fileName && row.fileName.endsWith(".dts")
-      ? deriveDtsSourceRef({ fileName: row.fileName, nodeLocator: row.locator })
-      : configSetSourceRef;
-  let written = 0;
+  // The registration fence is held until commit. An automatic registration
+  // may also activate its owner, so refresh after that rare mutation.
+  const registrations = async () => new Map((await loadActiveOrganizationSourceRegistrations(write as unknown as Queryable, input))
+    .map(row => [row.subjectId, row.id]));
+  let active = await registrations();
+  const additions: DtsAddition[] = [];
   for (const row of observed) {
     if (selectedPropertyOccurrenceIds && !selectedPropertyOccurrenceIds.has(row.propertyOccurrenceId)) continue;
     if (isStructuralPropertyKey(row.propertyKey)) continue;
-    const compatibles = parseCompatibles(row.compatible);
-    let driverCompatibles: ReturnType<typeof DriverCompatible>[];
     let key: ReturnType<typeof PropertyKey>;
     try {
-      driverCompatibles = compatibles.map((value) => DriverCompatible(value));
       key = PropertyKey(row.propertyKey);
     } catch {
       continue;
     }
-    const subject = resolveObservedSubject(snapshot, {
-      compatibles,
-      nodeName: row.name,
-      ownerCompatibles: parseCompatibles(row.ownerCompatible),
-    });
+    const subject = nodeSubjects.get(row.logicalNodeId);
     if (!subject) continue;
     const definition = snapshot.getDefinition({
       subjectId: CatalogSubjectId(subject.subjectId),
@@ -631,13 +711,9 @@ export async function syncPublishedCatalogProjectValuesInTransaction(
     if (row.organizationId !== input.organizationId || row.projectId !== input.projectId || row.configSetId !== input.configSetId) {
       throw new ApiError("CONFLICT", "Observed source does not belong to the requested configuration set.");
     }
-    let registrationId = await activeRegistrationId(
-      write,
-      input.organizationId,
-      subject.subjectId,
-    );
+    let registrationId = active.get(subject.subjectId) ?? null;
     const ownerRegistrationId = subject.ownerSubjectId && row.ownerCompatible
-      ? await activeRegistrationId(write, input.organizationId, subject.ownerSubjectId) : null;
+      ? active.get(subject.ownerSubjectId) : null;
     if (subject.ownerSubjectId && row.ownerCompatible && (!registrationId || !ownerRegistrationId)) {
       const destination = await write.query<{ id: string }>(`select id from public.parameter_modules
         where organization_id=$1 and (kind='business' or (kind='unclassified' and parent_id is null))
@@ -657,6 +733,7 @@ export async function syncPublishedCatalogProjectValuesInTransaction(
         const registered = await writeGuardedRegistration(write as unknown as RegistrationWriterClient, command);
         if (registered.ok) {
           await auditRegistration(write as unknown as pg.PoolClient, command, registered.value);
+          active = await registrations();
           registrationId = registered.value.registrationId;
         }
         else if (registered.error.kind === "auto-restore-forbidden") {
@@ -670,79 +747,19 @@ export async function syncPublishedCatalogProjectValuesInTransaction(
       }
     }
     if (!registrationId) continue;
-    await write.query(
-      `insert into parameter_catalog.project_parameter_source_occurrences
-         (id, organization_id, project_id, config_set_id, file_id, occurrence_kind, logical_node_id)
-       values ($1,$2,$3,$4,$5,'dts',$6) on conflict do nothing`,
-      [randomUUID(), input.organizationId, input.projectId, input.configSetId, row.fileId, row.logicalNodeId],
-    );
-    const occurrence = await write.query<{ id: string }>(
-      `select id from parameter_catalog.project_parameter_source_occurrences
-       where organization_id=$1 and project_id=$2 and config_set_id=$3 and file_id=$4
-         and occurrence_kind='dts' and logical_node_id=$5`,
-      [input.organizationId, input.projectId, input.configSetId, row.fileId, row.logicalNodeId],
-    );
-    if (occurrence.rows.length !== 1) throw new ApiError("CONFLICT", "Source occurrence is ambiguous.");
-    const sourceOccurrenceId = occurrence.rows[0]!.id;
-    const stabilized = await stabilizeCanonicalBinding(write, {
-      snapshot,
-      organizationId: input.organizationId,
-      projectId: input.projectId,
-      logicalNodeId: row.logicalNodeId,
-      sourceOccurrenceId,
-      registrationId: SubjectRegistrationId(registrationId),
-      definitionId: definition.definition.id,
-      effectiveRevisionId: definition.definition.selectedRevision.id,
-      expectedEffectiveRevisionId: null,
-    });
-    if (!stabilized.ok) {
-      throw new ApiError("CONFLICT", "Published definition could not be bound for this project.", {
-        reason: stabilized.error.kind === "cas-mismatch" ? "definition-revision-migration-required" : stabilized.error.kind,
-        propertyKey: row.propertyKey,
-        logicalNodeId: row.logicalNodeId,
-        ...(stabilized.error.kind === "cas-mismatch" ? {
-          definitionId: definition.definition.id,
-          currentRevisionId: stabilized.error.actualEffectiveRevisionId,
-          requestedRevisionId: definition.definition.selectedRevision.id,
-        } : {}),
-      });
-    }
-    const payload = rawTextToPayload(row.propertyKey, row.rawText);
-    const writtenBack = await writebackProtectedReference(write, {
-      snapshot,
-      binding: stabilized.value.binding,
-      definitionRevisionId: definition.definition.selectedRevision.id,
-      source: { sourceRef: sourceRefFor(row), configRevisionId: input.configRevisionId },
-      payload,
-      expectedTip: stabilized.value.binding.currentValueId,
-    });
-    if (!writtenBack.ok) {
-      throw new ApiError("CONFLICT", "Published definition value could not be saved.", {
-        reason: writtenBack.error.reason,
-        propertyKey: row.propertyKey,
-        logicalNodeId: row.logicalNodeId,
-      });
-    }
-    const locator = {
-      kind: "dts-property", propertyOccurrenceId: row.propertyOccurrenceId,
-      nodeOccurrenceId: row.nodeOccurrenceId, fileVersionId: row.fileVersionId,
-      propertyName: row.propertyKey,
-    };
-    await write.query(
-      `insert into parameter_catalog.project_value_source_pins
-        (id, project_value_id, binding_id, definition_id, organization_id, project_id,
-         source_occurrence_id, config_revision_id, file_id, file_version_id,
-         format, property_occurrence_id, locator, locator_digest)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'dts',$11,$12::jsonb,$13)
-       on conflict (project_value_id) do nothing`,
-      [randomUUID(), writtenBack.value.value.id, stabilized.value.binding.id,
-        definition.definition.id, input.organizationId, input.projectId, sourceOccurrenceId,
-        input.configRevisionId, row.fileId, row.fileVersionId, row.propertyOccurrenceId,
-        JSON.stringify(locator), `sha256:${createHash("sha256").update(serializeContract(locator)).digest("hex")}`],
-    );
-    written += 1;
+    additions.push({ row, registrationId: SubjectRegistrationId(registrationId),
+      definitionId: definition.definition.id, effectiveRevisionId: definition.definition.selectedRevision.id });
   }
-  return written;
+  if (input.selectPropertyOccurrenceIds && (additions.length !== selectedIds?.length ||
+    selectedPropertyOccurrenceIds?.size !== additions.length)) {
+    throw new ApiError("CONFLICT", "The locked source no longer matches the approved additions.");
+  }
+  const batchSize = 256;
+  for (let index = 0; index < additions.length; index += batchSize) {
+    await writeDtsAdditions(write, snapshot, input, additions.slice(index, index + batchSize));
+    input.onBatch?.(Math.min(index + batchSize, additions.length), additions.length);
+  }
+  return additions.length;
   } catch (error) { rethrowSourceTransactionError(error); }
 }
 
