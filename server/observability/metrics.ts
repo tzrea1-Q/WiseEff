@@ -36,7 +36,9 @@ export type ParameterIdentityCutoverStatus = "not_started" | "in_progress" | "co
 
 const dynamicSegmentPattern =
   /\/(?:[a-z]+-)?[0-9a-f]{6,}(?=\/|$)|\/(?:request|session|operation|job|log|audit|approval|snapshot|target|run|op)-[^/]+/gi;
-const httpDurationBucketsSeconds = [0.05, 0.1, 0.25, 0.5, 0.8, 1, 2.5, 5, Number.POSITIVE_INFINITY] as const;
+const httpDurationBucketsSeconds = [
+  0.05, 0.1, 0.25, 0.3, 0.5, 0.8, 1, 2.5, 5, 10, 30, 60, 120, 300, 900, Number.POSITIVE_INFINITY
+] as const;
 const dependencyMetricNames: Record<string, string> = {
   database: "wiseeff_database_ready",
   objectStore: "wiseeff_object_store_ready",
