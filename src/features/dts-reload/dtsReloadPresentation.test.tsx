@@ -14,13 +14,35 @@ const run: DtsReloadRun = {
 };
 
 describe("DTS reload result presentation", () => {
+  it("shows one changed pair and all unchanged rows, and only the deployment value on restore", () => {
+    const rows = Array.from({ length: 22 }, (_, i) => `"${i}", "5",  "2",   "0x2240"`);
+    const baselineValue = rows.join(",\r\n\t\t");
+    const debugValue = rows.join(",\n").replace("0x2240", "0x2245");
+    const target = { ...run.targets[0], propertyKey: "fod_status_new", nodePath: "/wireless_charger", baselineValue, debugValue };
+    const props = { deviceId: "device-1", targetRef: "target-1", bridgeMachineLabel: "Lab PC", residue: null };
+    const view = render(<DeployConfirmBody {...props} run={{ ...run, targets: [target] }} />);
+    const diff = screen.getByRole("region", { name: "fod_status_new 值变更" });
+    expect(within(diff).getAllByRole("listitem")).toHaveLength(23);
+    expect(diff.querySelectorAll('[data-kind="equal"]')).toHaveLength(21);
+    expect(diff.querySelector('[data-kind="remove"] code')?.textContent).toBe(rows[0] + ",");
+    expect(diff.querySelector('[data-kind="add"] code')?.textContent).toBe(debugValue.split("\n")[0]);
+    expect(diff.querySelector("div:last-child > code")?.textContent).toBe(rows.at(-1));
+    view.rerender(<DeployConfirmBody {...props} run={{ ...run, purpose: "restore-baseline", targets: [{ ...target, debugValue: baselineValue }] }} />);
+    expect(screen.queryByRole("region", { name: "参数变更" })).toBeNull();
+    expect(screen.getByLabelText("fod_status_new 将部署的基线值").textContent).toBe(rows.join(",\n"));
+    expect(screen.getByText("补偿性重载")).toBeVisible();
+  });
+
   it("preserves complete multiline values in deployment confirmation and device verification", () => {
     const baselineValue = `first ${"a".repeat(300)}\nsecond baseline\nthird baseline`;
     const debugValue = `first ${"b".repeat(300)}\nsecond target\nthird target`;
     const target = { ...run.targets[0], baselineValue, debugValue };
     const view = render(<DeployConfirmBody run={{ ...run, targets: [target] }} deviceId="device-1" targetRef="target-1" bridgeMachineLabel="Lab PC" residue={null} />);
-    expect(screen.getByRole("region", { name: "fcp_support 库基线" }).textContent).toBe(baselineValue);
-    expect(screen.getByRole("region", { name: "fcp_support 调试值" }).textContent).toBe(debugValue);
+    const diff = screen.getByRole("region", { name: "fcp_support 值变更" });
+    for (const [kind, expectedText] of [["remove", baselineValue], ["add", debugValue]]) {
+      const lines = diff.querySelectorAll(`[data-kind="${kind}"] code`);
+      expect(Array.from(lines, (line) => line.textContent).join("\n")).toBe(expectedText);
+    }
     view.rerender(<ReloadSnapshotSummary snapshot={{ libraryBaselines: [], artifactDigest: null, kernelSignal: null,
       behaviouralVerification: { outcomes: [{ bindingId: target.bindingId, propertyKey: target.propertyKey, outcome: "contradicted", debugNodeId: "node-1", nodePath: "/charger", expectedValue: debugValue, readValue: baselineValue, reason: null }] } }} />);
     const readback = screen.getByRole("region", { name: "fcp_support 读回值" });
@@ -33,7 +55,7 @@ describe("DTS reload result presentation", () => {
 
   it("leads with actionable status and parameter changes while keeping technical evidence folded", () => {
     render(<RunResultSection run={run} candidates={candidates} deviceId="" targetRef="" canStartRun canRetryDeploy deployReady={false} deploying={false} onDownload={vi.fn()} onDeploy={vi.fn()} />);
-    expect(screen.getByRole("status")).toHaveTextContent("预检已通过。请先连接 Bridge");
+    expect(screen.getByRole("status")).toHaveTextContent("预检已通过。请先连接调试主机并选择调试目标");
     expect(within(screen.getByRole("region", { name: "本次参数变更" })).getByText("FCP 支持")).toBeVisible();
     expect(screen.getByText("Overlay 源码").closest("details")).not.toHaveAttribute("open");
     expect(screen.getByText("full-hash", { exact: false }).closest("details")).not.toHaveAttribute("open");

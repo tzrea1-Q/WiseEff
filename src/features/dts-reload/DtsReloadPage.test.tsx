@@ -1691,6 +1691,10 @@ describe("DtsReloadPage", () => {
 
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("确认部署到设备")).toBeInTheDocument();
+    expect(within(dialog).getByText("调试主机")).toBeVisible();
+    expect(within(dialog).getByText("调试目标")).toBeVisible();
+    expect(within(dialog).getByRole("region", { name: "参数变更" })).toBeVisible();
+    expect(within(dialog).getByLabelText("部署确认 Overlay 源码")).toHaveAttribute("wrap", "off");
     expect(within(dialog).getByText(/Lab Mac/)).toBeInTheDocument();
     expect(within(dialog).getByText(/bridge:bridge-1/)).toBeInTheDocument();
     expect(within(dialog).getByText(/device-serial-1/)).toBeInTheDocument();

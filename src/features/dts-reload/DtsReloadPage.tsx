@@ -928,7 +928,7 @@ export function DtsReloadPage({
             <summary className="dts-reload-run-tray__summary"><strong>本轮重载 · {selectedCandidates.length} 项</strong><span>{selectedHasMeaningfulDebugChange ? "核对调试值后启动预检" : "修改调试值后启动预检"}</span></summary>
             {selectedHasSensitive ? (
               <div role="status" className="dts-reload-sensitive-banner">
-                本轮包含敏感参数，请核对目标设备和参数范围。
+                本轮包含敏感参数，请核对调试目标和参数范围。
                 {selectedHasCriticalSensitive ? "关键风险参数还需额外授权，并在本轮明确确认。" : "这些参数需要额外授权。"}
                 部署到设备前仍需人工确认。
                 <details><summary>权限说明</summary>
@@ -1230,11 +1230,13 @@ export function DtsReloadPage({
 
         <ConfirmDialog
           open={deployConfirmOpen}
+          className="reload-deploy"
           title={confirmRun?.purpose === "restore-baseline" ? "确认补偿性恢复基线部署" : "确认部署到设备"}
           description={
             confirmRun ? (
               <DeployConfirmBody
                 run={confirmRun}
+                candidates={candidates}
                 deviceId={deployDeviceId}
                 targetRef={targetRef.trim()}
                 bridgeMachineLabel={selectedBridge?.machineLabel ?? confirmRun.bridgeMachineLabel ?? "—"}
