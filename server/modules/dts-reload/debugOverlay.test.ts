@@ -107,6 +107,23 @@ describe("generateDebugOverlay", () => {
     expect(overlay).toBe(expected);
   });
 
+  it("aligns continuation rows under the first value without changing column spacing or quoted whitespace", () => {
+    const first = '"0", "5",  "2",   "0x2245",';
+    const next = '"1", "5",  "3",   "0x1025",';
+    const last = '"22","-1", "-1",  "0x2240"';
+    const value = strings(`${first}\r\n${next}\n\t\t${last}`);
+    const overlay = generateDebugOverlay([{
+      nodePath: "/wireless_charger",
+      properties: [
+        { name: "fod_status_new", value },
+        { name: "label", value: strings('"a,  b", /* " */\n    "two\n lines"') }
+      ]
+    }]);
+    const indent = "\t\t\t" + " ".repeat("fod_status_new = ".length);
+    expect(overlay).toContain(`\t\t\tfod_status_new = ${first}\n${indent}${next}\n${indent}${last};`);
+    expect(overlay).toContain('\t\t\tlabel = "a,  b", /* " */\n\t\t\t        "two\n lines";');
+  });
+
   it("renders a boolean as a present-only property, not an empty assignment", async () => {
     const expected = await readFile(join(fixtureDir, "boolean.overlay.dts"), "utf8");
     const overlay = generateDebugOverlay([

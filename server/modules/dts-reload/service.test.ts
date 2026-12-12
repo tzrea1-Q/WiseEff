@@ -272,6 +272,8 @@ describe.skipIf(!databaseAvailable)("dts-reload service", () => {
       });
       expect(started.status).toBe("validated");
       expect(started.targets[0]).toMatchObject({ baselineValue: source, debugValue });
+      const indent = "\t\t\t" + " ".repeat("fod_status_new = ".length);
+      expect(started.overlaySource).toContain(`\t\t\tfod_status_new = ${debugValue.replaceAll("\n\t\t", "\n" + indent)};`);
     }, 60_000);
 
     it("uses the published name while retaining the candidate's pinned baseline and constraints", async () => {

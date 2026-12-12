@@ -342,12 +342,14 @@ export function RunStepsList({ steps }: { steps: DtsReloadRun["steps"] }) {
 
 export function DeployConfirmBody({
   run,
+  candidates = [],
   deviceId,
   targetRef,
   bridgeMachineLabel,
   residue
 }: {
   run: DtsReloadRun;
+  candidates?: DtsReloadCandidate[];
   deviceId: string;
   targetRef: string;
   bridgeMachineLabel: string;
@@ -355,7 +357,7 @@ export function DeployConfirmBody({
 }) {
   const isRestore = run.purpose === "restore-baseline";
   return (
-    <div className="flex flex-col gap-3 text-sm">
+    <div className="reload-deploy__body">
       {isRestore ? (
         <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950">
           这是一次<strong>补偿性重载</strong>，不是撤销。已应用的调试 overlay
@@ -363,54 +365,58 @@ export function DeployConfirmBody({
         </p>
       ) : null}
       {residue ? <ResidueIndicator residue={residue} deviceId={deviceId} /> : null}
-      <dl className="grid gap-1 text-xs">
+      <dl className="reload-deploy__summary">
         <div>
-          <dt className="font-medium">目标设备</dt>
-          <dd className="font-mono text-muted-foreground">
-            {deviceId} · {targetRef}
-          </dd>
-        </div>
-        <div>
-          <dt className="font-medium">Bridge 机器</dt>
+          <dt>调试主机</dt>
           <dd>{bridgeMachineLabel}</dd>
         </div>
         <div>
-          <dt className="font-medium">参数数量</dt>
-          <dd>{run.targets.length}</dd>
+          <dt>调试目标</dt>
+          <dd><code>{targetRef}</code> · <code>{deviceId}</code></dd>
+        </div>
+        <div>
+          <dt>参数数量</dt>
+          <dd>{run.targets.length} 项</dd>
         </div>
       </dl>
-      {run.targets.length > 0 ? (
-        <div>
-          <p className="mb-1 text-xs font-medium">{isRestore ? "将部署的基线值" : "参数变更"}</p>
-          <ul className="max-h-40 space-y-2 overflow-y-auto rounded-md border p-2 text-xs">
-            {run.targets.map((target) => (
-              <li key={target.bindingId}>
-                <div className="font-medium">{target.propertyKey}</div>
-                <div className="font-mono text-muted-foreground">{target.nodePath}</div>
-                {!isRestore ? <div>
-                  <p>库基线</p>
-                  <pre className="parameter-value-content" role="region" aria-label={`${target.propertyKey} 库基线`} tabIndex={0 /* eslint-disable-line jsx-a11y/no-noninteractive-tabindex -- This overflowing value scrollport must support keyboard scrolling. */}>{target.baselineValue == null ? "—" : formatDtsRawValueForUi(target.baselineValue)}</pre>
-                </div> : null}
-                <div>
-                  <p>{isRestore ? "将部署的基线值" : "调试值"}</p>
-                  <pre className="parameter-value-content" role="region" aria-label={`${target.propertyKey} ${isRestore ? "将部署的基线值" : "调试值"}`} tabIndex={0 /* eslint-disable-line jsx-a11y/no-noninteractive-tabindex -- This overflowing value scrollport must support keyboard scrolling. */}>{formatDtsRawValueForUi(target.debugValue)}</pre>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
-      {run.overlaySource ? (
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="text-xs font-medium">Overlay 源码</span>
-          <textarea
-            aria-label="部署确认 Overlay 源码"
-            className="min-h-[180px] rounded-md border bg-muted/20 p-2 font-mono text-xs"
-            readOnly
-            value={run.overlaySource}
-          />
-        </label>
-      ) : null}
+      <div className="reload-deploy__review">
+        {run.targets.length > 0 ? (
+          <section className="reload-deploy__panel" aria-label={isRestore ? "将部署的基线值" : "参数变更"}>
+            <h3>
+              {isRestore ? "将部署的基线值" : "参数变更"}
+              {!isRestore ? <span className="reload-deploy__legend"><span>− 库基线</span><span>+ 调试值</span></span> : null}
+            </h3>
+            <ul className="reload-deploy__changes" tabIndex={0 /* eslint-disable-line jsx-a11y/no-noninteractive-tabindex -- The list scrolls both axes for large DTS values. */}>
+              {run.targets.map((target) => {
+                const candidate = candidates.find((item) => item.bindingId === target.bindingId);
+                const value = formatDtsRawValueForUi(target.debugValue);
+                return (
+                  <li key={target.bindingId}>
+                    <div className="reload-deploy__property">
+                      {candidate?.displayName && candidate.displayName !== target.propertyKey ? <strong>{candidate.displayName}</strong> : null}
+                      <code>{target.propertyKey}</code>
+                      <small>{target.nodePath}</small>
+                    </div>
+                    {isRestore ? (
+                      <pre role="region" aria-label={`${target.propertyKey} 将部署的基线值`}>{value}</pre>
+                    ) : (
+                      <div role="region" aria-label={`${target.propertyKey} 值变更`}>
+                        <ParameterValueDiff baseValue={formatDtsRawValueForUi(target.baselineValue)} targetValue={value} />
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        ) : null}
+        {run.overlaySource ? (
+          <section className="reload-deploy__panel" aria-label="Overlay 源码">
+            <h3>Overlay 源码</h3>
+            <textarea aria-label="部署确认 Overlay 源码" wrap="off" readOnly value={run.overlaySource} />
+          </section>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -453,7 +459,7 @@ export function RunResultSection({
   const nextStep: Record<DtsReloadRun["status"], string> = {
     pending: "正在检查参数与编译产物，请等待预检完成。",
     blocked: "预检已阻断。请根据诊断修正参数或配置，再重新预检。",
-    validated: deployReady ? "预检已通过。核对下方参数差异后，点击部署到设备并人工确认。" : "预检已通过。请先连接 Bridge 并选择目标设备，再确认部署。",
+    validated: deployReady ? "预检已通过。核对下方参数差异后，点击部署到设备并人工确认。" : "预检已通过。请先连接调试主机并选择调试目标，再确认部署。",
     deploying: "正在部署到设备，请等待部署与验证结果。",
     unverifiable: "部署已完成，但行为尚未验证。请查看重载证据，在设备上核对实际效果。",
     verified: "设备读回与调试值一致。可结合实际设备表现继续调试，或将结果沉淀为知识。",
@@ -511,7 +517,7 @@ export function RunResultSection({
               ) : null}
               {run.bridgeMachineLabel || run.targetRef ? (
                 <div className="dts-reload-run-summary__row">
-                  <dt>目标设备</dt>
+                  <dt>调试目标</dt>
                   <dd>
                     <span className="font-mono">
                       {run.deviceId ?? deviceId} · {run.targetRef ?? targetRef}
@@ -560,7 +566,7 @@ export function RunResultSection({
           <details className="dts-reload-run-slice dts-reload-result-details">
             <summary>Overlay 源码</summary>
             <div className="dts-reload-overlay-source">
-              <textarea aria-label="Overlay 源码" readOnly value={run.overlaySource} />
+              <textarea aria-label="Overlay 源码" wrap="off" readOnly value={run.overlaySource} />
             </div>
           </details>
         ) : null}

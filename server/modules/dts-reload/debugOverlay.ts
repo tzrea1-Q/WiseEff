@@ -57,6 +57,7 @@ export function groupDebugOverlayTargets(
   return targets;
 }
 
+const PROPERTY_INDENT = "\t\t\t";
 const HEADER = [
   "/dts-v1/;",
   "/plugin/;",
@@ -91,7 +92,7 @@ export function generateDebugOverlay(targets: readonly DebugOverlayTarget[]): st
     }
 
     const properties = target.properties
-      .map((property) => `\t\t\t${renderOverlayProperty(property)}`)
+      .map((property) => PROPERTY_INDENT + renderOverlayProperty(property))
       .join("\n");
 
     return [
@@ -119,7 +120,18 @@ function renderOverlayProperty(property: {
   if (property.value.kind === "boolean" || property.value.kind === "empty") {
     return `${property.name};`;
   }
-  return `${property.name} = ${renderDtsValue(property.value)};`;
+  const prefix = `${property.name} = `;
+  const indent = PROPERTY_INDENT + " ".repeat(prefix.length);
+  // Match whole literals and comments first. Only re-indent whitespace between
+  // tokens, keeping the value aligned for any tab width and property name.
+  const value = renderDtsValue(property.value).replace(
+    /"(?:\\[\s\S]|[^"\\])*"|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*|(\r\n?|\n)[ \t]*/g,
+    (part, newline, offset, text) => {
+      if (!newline) return part;
+      return /[\r\n]/.test(text[offset + part.length]) ? "\n" : "\n" + indent;
+    }
+  );
+  return `${prefix}${value};`;
 }
 
 /** A real device-tree path starts at the root and carries no empty segments. */
