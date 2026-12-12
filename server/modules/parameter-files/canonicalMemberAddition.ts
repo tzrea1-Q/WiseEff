@@ -47,7 +47,7 @@ import { requireCanonicalUserInvocation, type CanonicalSourceSecurityContext } f
 import { canonicalMemberMutationId, lockMemberAdditionOperation } from "./canonicalMemberAdditionIntents";
 import { createDtsValidationPin, type DtsToolchainRunner, createDtsToolchainRunner } from "./dtsToolchain";
 import { reportDtsStage } from "./dtsProgress";
-import { attachConfigurationMembers, insertInitialFileVersions, insertProjectParameterFiles, insertSharedDtsiSnapshots } from "./initialSourceBatch";
+import { attachConfigurationMembers, insertInitialFileVersions, insertProjectParameterFiles, insertSharedDtsiSnapshots, prepareSharedSourceBatch } from "./initialSourceBatch";
 import { storeSharedSources } from "./storeSharedSources";
 import { loadFormerRootOverlayFiles } from "./configSetSnapshot";
 import { MAX_PARAMETER_SOURCE_BYTES, parseJsonSource, readJsonSourceValue } from "./jsonSource";
@@ -1083,13 +1083,7 @@ export async function applyCanonicalMemberAddition(db: Database, storage: Object
     const byFile = new Map(proof.members.map(member => [member.fileId, member]));
     const derived = proof.sharedComposition?.flatMap(resource => resource.sources.map(source => byFile.get(source.fileId)!)) ?? [];
     reportDtsStage("files", { total: derived.length, completed: 0 });
-    if (derived.length) {
-      // Each derived version rechecks the frozen provenance in row triggers. These indexed
-      // point lookups use the declared join order without repeatedly compiling native plans.
-      await tx.query("set local jit = off");
-      await tx.query("set local join_collapse_limit = 1");
-      await tx.query("set local from_collapse_limit = 1");
-    }
+    if (derived.length) await prepareSharedSourceBatch(tx);
     if (candidate || proof.sharedReference && !proof.sharedConversion || (proof.initializeRoot || proof.platformBaseline) && derived.length) {
       const existing = new Set(proof.sharedSwitch?.beforeFiles.map(row => row.fileId));
       await insertProjectParameterFiles(tx, scope, (derived.length ? derived : [target])

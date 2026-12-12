@@ -6,7 +6,7 @@ import { createUserInvocation, trustedDomainAttribution } from "../auth/trustedI
 import { insertConfigSet } from "./configSetRepository";
 import { assertLegacySourceMutationAllowed } from "./repository";
 import {
-  attachConfigurationMembers, insertInitialFileVersions, insertProjectParameterFiles, insertSharedDtsiSnapshots,
+  attachConfigurationMembers, insertInitialFileVersions, insertProjectParameterFiles, insertSharedDtsiSnapshots, prepareSharedSourceBatch,
 } from "./initialSourceBatch";
 
 const scope = { organizationId: "org-1", projectId: "project-1", configSetId: "set-1" };
@@ -40,6 +40,7 @@ describe.skipIf(!(await isTestDatabaseAvailable()))("initial project source batc
     const { files, versions, members } = composition(512);
     const queries = vi.spyOn(db, "query");
     try {
+      await prepareSharedSourceBatch(db);
       await insertProjectParameterFiles(db, scope, files);
       await insertInitialFileVersions(db, scope, attribution, versions);
       await attachConfigurationMembers(db, scope, members);

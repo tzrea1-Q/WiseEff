@@ -15,6 +15,14 @@ function assertComplete(expected: number, result: { rowCount: number | null }) {
   if (result.rowCount !== expected) throw new ApiError("CONFLICT", "配置成员已变化，整批写入已回滚。请重新预览。");
 }
 
+// The provenance triggers perform indexed point lookups for every version.
+// Avoid per-row native compilation on PostgreSQL builds with LLVM support.
+// Keep the settings local to the caller's transaction, including on rollback.
+export async function prepareSharedSourceBatch(tx: Queryable) {
+  await tx.query(`select set_config('jit', 'off', true),
+    set_config('join_collapse_limit', '1', true), set_config('from_collapse_limit', '1', true)`);
+}
+
 // All four operations run inside the source owner's transaction. The input is
 // bounded by the composition limit. Keep ordinary DML and all row-level guards.
 export async function insertProjectParameterFiles(tx: Queryable, scope: Scope, files: readonly NewFile[]) {
