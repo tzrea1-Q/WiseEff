@@ -107,8 +107,9 @@ test.describe("DTS reload promote-to-drafts", () => {
       `${canonical.runtime.frontendUrl}/dts-reload?runId=${encodeURIComponent(runId)}`
     );
     await dismissXiaozeHint(page);
-    await expect(page.getByRole("tabpanel", { name: "运行结果" })).toBeVisible();
-    await expect(page.getByLabel("运行摘要")).toBeVisible();
+    const result = page.getByRole("tabpanel", { name: "运行结果" });
+    await expect(result.getByText("行为已验证", { exact: true })).toBeVisible();
+    await expect(result.getByRole("region", { name: "本次参数变更" })).toContainText(debugValue);
     await expect(page.getByRole("button", { name: /晋升为草稿|沉淀为知识/ })).toHaveCount(0);
     const promoteResponse = await request.post(apiRoute(`/api/v1/dts-reload/runs/${runId}/promote-to-drafts`), {
       headers: authHeadersForRole("admin"), data: { bindingIds: [binding.bindingId] }
@@ -170,7 +171,9 @@ test.describe("DTS reload promote-to-drafts", () => {
       `${canonical.runtime.frontendUrl}/dts-reload?runId=${encodeURIComponent(runId)}`
     );
     await dismissXiaozeHint(page);
-    await expect(page.getByLabel("运行摘要")).toBeVisible();
+    const result = page.getByRole("tabpanel", { name: "运行结果" });
+    await expect(result.getByText("不可验证的重载", { exact: true })).toBeVisible();
+    await expect(result.getByRole("region", { name: "本次参数变更" })).toContainText(debugValue);
     await expect(page.getByRole("button", { name: /晋升为草稿|沉淀为知识/ })).toHaveCount(0);
     const url = apiRoute(`/api/v1/dts-reload/runs/${runId}/promote-to-drafts`);
     const headers = authHeadersForRole("admin");
