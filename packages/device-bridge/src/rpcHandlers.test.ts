@@ -23,6 +23,26 @@ function makeRunner(
 }
 
 describe("device bridge rpc handlers", () => {
+  it("reboots only the explicitly selected, freshly detected HDC target", async () => {
+    const success = { code: 0, stdout: "", stderr: "", durationMs: 1 };
+    const hdc = makeRunner([{ ...success, stdout: "other\nchosen\n" }, success]);
+    const rpc = createRpcHandlers({ hdcRunner: hdc.runner });
+    expect(await rpc.handle("debug.rebootHdcTarget", { targetRef: "chosen" })).toEqual({ ok: true });
+    expect(hdc.calls).toEqual([["list", "targets"], ["-t", "chosen", "shell", "reboot"]]);
+  });
+
+  it("rejects extra arguments, a missing target and a failed reboot without retrying", async () => {
+    const list = { code: 0, stdout: "other\n", stderr: "", durationMs: 1 };
+    const hdc = makeRunner([list, list, { ...list, code: 1 }]);
+    const rpc = createRpcHandlers({ hdcRunner: hdc.runner });
+    for (const params of [{}, { targetRef: "-t" }, { targetRef: "other", command: "extra" }]) {
+      await expect(rpc.handle("debug.rebootHdcTarget", params)).rejects.toBeInstanceOf(RpcRequestError);
+    }
+    expect(await rpc.handle("debug.rebootHdcTarget", { targetRef: "absent" })).toMatchObject({ ok: false });
+    expect(await rpc.handle("debug.rebootHdcTarget", { targetRef: "other" })).toMatchObject({ ok: false });
+    expect(hdc.calls).toEqual([["list", "targets"], ["list", "targets"], ["-t", "other", "shell", "reboot"]]);
+  });
+
   it("reports adb and hdc availability from version probes", async () => {
     const adb = makeRunner([
       { code: 0, stdout: "Android Debug Bridge version 1.0.41\n", stderr: "", durationMs: 5 },

@@ -315,6 +315,8 @@ export const RELOAD_ARTIFACT_RETENTION_DAYS = 90;
  * reflash, or any out-of-band change made outside the platform.
  */
 export interface ReloadResidueDto {
+  targetRef?: string;
+  protocol?: string;
   deviceId: string;
   projectId: string;
   sourceRunId: string;

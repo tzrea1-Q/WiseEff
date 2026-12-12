@@ -363,7 +363,7 @@ export function DeployConfirmBody({
           无法卸载；本次会以库基线值作为调试值重新部署一层。
         </p>
       ) : null}
-      {residue ? <ResidueIndicator residue={residue} deviceId={deviceId} /> : null}
+      {residue ? <ResidueIndicator /> : null}
       <dl className="reload-deploy__summary">
         <div>
           <dt>调试主机</dt>
@@ -706,87 +706,6 @@ export function RunHistorySection({
   );
 }
 
-export function RestoreConfirmBody({
-  residue,
-  deviceId,
-  restoreHasSensitive,
-  restoreHasCriticalSensitive,
-  restoreCriticalConfirmed,
-  residueSensitiveCandidates,
-  onRestoreCriticalConfirmedChange
-}: {
-  residue: DtsReloadResidue;
-  deviceId: string;
-  restoreHasSensitive: boolean;
-  restoreHasCriticalSensitive: boolean;
-  restoreCriticalConfirmed: boolean;
-  residueSensitiveCandidates: DtsReloadCandidate[];
-  onRestoreCriticalConfirmedChange: (value: boolean) => void;
-}) {
-  return (
-    <div className="flex flex-col gap-3 text-sm">
-      <p className="text-xs leading-relaxed">
-        将使用产生残留的那次运行记录中的<strong>库基线值</strong>，启动一次<strong>新的重载运行</strong>。
-        这是<strong>补偿性重载</strong>，不是撤销；已应用的 Overlay 无法卸载。
-      </p>
-      <ResidueIndicator residue={residue} deviceId={deviceId} />
-      <p className="text-xs text-muted-foreground">
-        恢复基线会先预检；预检通过后，请核对设备并单独确认部署。
-      </p>
-      {restoreHasSensitive ? (
-        <div className="text-xs text-amber-950">
-          残留包含敏感参数，恢复基线仍需相应授权。
-          <details><summary>权限说明</summary>
-          {Array.from(
-            new Set(
-              residueSensitiveCandidates
-                .map((candidate) => candidate.sensitiveMatch?.requiredCapability)
-                .filter((value): value is string => Boolean(value))
-            )
-          ).join(" / ") || "parameter:edit-critical"}
-          </details>
-        </div>
-      ) : null}
-      {restoreHasCriticalSensitive ? (
-        <label className="flex items-start gap-2 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-950">
-          <input
-            type="checkbox"
-            className="mt-1"
-            checked={restoreCriticalConfirmed}
-            onChange={(event) => onRestoreCriticalConfirmedChange(event.target.checked)}
-            aria-label="确认关键风险参数恢复基线"
-          />
-          <span>
-            我确认要以库基线值对关键风险参数启动补偿性恢复；设备部署仍需单独确认。
-          </span>
-        </label>
-      ) : null}
-    </div>
-  );
-}
-
-export function ResidueIndicator({
-  residue,
-  deviceId
-}: {
-  residue: DtsReloadResidue;
-  deviceId: string;
-}) {
-  const parameterNames = residue.parameters.map((entry) => entry.propertyKey).join("、") || "（无参数）";
-  return (
-    <aside
-      className="rounded-md border border-amber-300 bg-amber-50 px-3 py-3 text-sm text-amber-950"
-      aria-label="重载残留指示"
-      data-testid="reload-residue-indicator"
-    >
-      <p className="font-semibold">设备可能携带调试残留</p>
-      <p className="mt-1 text-xs">
-        设备 <span className="font-mono">{deviceId || residue.deviceId}</span> 的平台记账显示，运行{" "}
-        <span className="font-mono">{residue.sourceRunId}</span> 曾部署调试值（参数：{parameterNames}）。
-      </p>
-      <p className="mt-2 text-xs leading-relaxed">
-        这是<strong>平台根据运行历史做的记账</strong>，无法从设备侧确认。重启、重新刷机，或在平台之外做的任何改动，都会使该指示失效。
-      </p>
-    </aside>
-  );
+export function ResidueIndicator() {
+  return <span data-testid="reload-residue-indicator">重启设备即可清除临时调试值，恢复开机配置。</span>;
 }

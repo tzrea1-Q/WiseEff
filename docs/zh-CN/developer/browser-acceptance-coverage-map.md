@@ -115,7 +115,7 @@
 - `DTS-RELOAD-DEPLOY-001`：经假本地设备桥部署已校验的重载 overlay（mount / pushFile / trigger）至 `unverifiable`；浏览器证据 `work/ui-checks/285-*`。
 - `DTS-RELOAD-KERNEL-001`：触发后内核日志采集保持为未判定证据；浏览器证据 `work/ui-checks/286-*`。
 - `DTS-RELOAD-VERIFY-001`：触发成功后经 `debug.readNode` 核对绑定参数，升级为 verified/contradicted 或保持 unverifiable。验收 spec 仅断言无绑定路径（不调用 `debug.readNode`、保持 unverifiable）；升级判定由服务端测试断言。人工浏览器证据 `work/ui-checks/287-*`。
-- `DTS-RELOAD-RESIDUE-001`：设备写后终端记录残留。验收 spec 断言残留已记录且可读；补偿性恢复运行与"仅成功时清除"规则由服务端测试断言。人工浏览器证据 `work/ui-checks/288-*`。
+- `DTS-RELOAD-RESIDUE-001`：设备写后终端记录残留。验收 spec 断言残留已记录且可读；补偿性恢复运行与"仅成功时清除"规则由服务端测试断言。`e2e/acceptance/canonical-dts-reload.acceptance.spec.ts` 验证一键重启仅作用于匹配的 HDC 目标，并拦截目标不符及重复请求。
 - `DTS-RELOAD-DEPLOY-HW-001`：真实 HDC 目标经已配对本地桥部署重载 overlay（条件覆盖，非阻塞）。
 - `DTS-RELOAD-HANDOFF-001`：参数工作台把已选 binding 集带到 `/dts-reload?project=&bindingIds=`，工程师不必重搜；重载页过滤候选且不自动填入本轮托盘。自动化见 `e2e/acceptance/dts-reload-handoff.acceptance.spec.ts`。
 - `DTS-RELOAD-PROMOTE-001`：对已验证或经确认的不可验证普通重载运行，通过 API 把所选已存调试值写成 `parameter_drafts` 后停止；不创建变更请求。自动化见 `e2e/acceptance/dts-reload-promote.acceptance.spec.ts`。

@@ -459,6 +459,21 @@ export function createRpcHandlers(options: {
           }));
           return { targets, ok: true, durationMs: result.durationMs };
         }
+        case "debug.rebootHdcTarget": {
+          // This is a fixed, targeted operation. Never accept a command or implicit default device.
+          const target = readRequiredString(params.targetRef, "targetRef");
+          if (Object.keys(params).some((key) => key !== "targetRef") ||
+              target !== params.targetRef || /^-|[\s\x00-\x1f]/u.test(target)) {
+            throw new RpcRequestError("BAD_REQUEST", "Expected only an HDC target.");
+          }
+          const list = await hdcRunner(["list", "targets"], { timeoutMs: 5_000 });
+          if (list.code !== 0 || list.timedOut ||
+              !parseHdcTargets(list.stdout).some((item) => item.online && item.targetRef === target)) {
+            return { ok: false, reason: "target-unavailable" };
+          }
+          const result = await hdcRunner(["-t", target, "shell", "reboot"], { timeoutMs: 10_000 });
+          return { ok: evaluateRemoteCommand("hdc", result).ok };
+        }
         case "debug.readNode":
           return readNode(params);
         case "debug.writeNode": {
@@ -496,8 +511,8 @@ export function createRpcHandlers(options: {
             verified: false,
             writeOutcome: "executed",
             readbackOutcome: readPayload.ok === true ? "observed" : "failed",
-            value: readPayload.value,
-            error: readPayload.ok === true ? undefined : readPayload.error,
+            value: "value" in readPayload ? readPayload.value : undefined,
+            error: "error" in readPayload ? readPayload.error : undefined,
             writeResult: writePayload,
             readResult: readPayload
           };

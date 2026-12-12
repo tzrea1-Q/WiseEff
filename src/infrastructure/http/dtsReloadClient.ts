@@ -111,6 +111,11 @@ export function createHttpDtsReloadRepository(options: HttpDtsReloadRepositoryOp
       return response.item;
     },
 
+    async rebootTarget({ runId, ...body }) {
+      const response = await apiClient.post<ItemEnvelope<{ sent: boolean }>>(`${runPath(runId)}/reboot`, body);
+      return response.item;
+    },
+
     async deployRun(input: DeployDtsReloadRunInput) {
       const response = await apiClient.post<ItemEnvelope<DtsReloadRun>>(deployPath(input.runId), {
         deviceId: input.deviceId,

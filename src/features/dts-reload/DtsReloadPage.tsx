@@ -34,7 +34,6 @@ import {
   DeployConfirmBody,
   findWorkbenchTreeNode,
   ResidueIndicator,
-  RestoreConfirmBody,
   RunHistorySection,
   RunResultSection,
   sensitiveBadgeLabel
@@ -157,10 +156,9 @@ export function DtsReloadPage({
     deployUpgradeReleasesPath,
     residue,
     residueLoading,
-    restoreConfirmOpen,
+    rebootSent,
+    rebootError,
     restoring,
-    restoreError,
-    restoreCriticalConfirmed,
     historyItems,
     historyNextCursor,
     historyLoading,
@@ -173,9 +171,6 @@ export function DtsReloadPage({
     selectedHasMeaningfulDebugChange,
     deployReady,
     deployDeviceId,
-    residueSensitiveCandidates,
-    restoreHasSensitive,
-    restoreHasCriticalSensitive,
     canRetryDeploy,
     handoffBindingIds
   } = useDtsReloadRunSession({
@@ -571,6 +566,8 @@ export function DtsReloadPage({
   }, [connectedBridgeId, detectTargets, historyRunLoading, runDetectTargets]);
 
   const connectedTargetRef = connectedBridgeId ? targetRef.trim() : "";
+  const currentResidue = residue?.projectId === projectId && residue.deviceId === deviceId &&
+    residue.targetRef === connectedTargetRef && residue.protocol === protocol ? residue : null;
   const connectedTargetLabel =
     targetsForSelectedBridge.find((target) => target.targetRef === connectedTargetRef)?.label?.trim()
     || connectedTargetRef;
@@ -788,20 +785,24 @@ export function DtsReloadPage({
         ) : null}
 
         {residueError ? <p role="alert" className="dts-reload-info dts-reload-info--error">
-          残留状态未知：{residueError}
-          <button type="button" className="button subtle" onClick={() => void session.loadResidue(repository)}>重试查询残留</button>
+          暂时无法获取设备调试状态。
+          <button type="button" className="button subtle" onClick={() => void session.loadResidue(repository)}>重试</button>
         </p> : null}
-        {residue && !residueLoading && !residueError ? (
-          <div className="dts-reload-residue-banner" role="region" aria-label="重载残留">
-            <ResidueIndicator residue={residue} deviceId={deviceId.trim()} />
-            <button
-              type="button"
-              className="button subtle"
-              disabled={!canStartRun || restoring || !deviceId.trim()}
-              onClick={() => session.openRestoreConfirm()}
-            >
-              恢复基线（补偿性重载）
-            </button>
+        {rebootSent ? <p role="status" className="dts-reload-info">已发送重启指令。设备启动后请重新检测。</p> : null}
+        {currentResidue && !residueLoading && !residueError ? (
+          <div className="dts-reload-info" role="region" aria-label="调试值恢复">
+            <ResidueIndicator />
+            {protocol === "hdc" && canStartRun && connectedBridgeId === bridgeId ? (
+              <Button
+                variant="outline"
+                title={`立即重启 ${connectedTargetLabel}，设备将暂时断开`}
+                disabled={restoring || starting || deploying || historyRunLoading || detectingTargets}
+                onClick={() => void session.rebootTarget(repository)}
+              >
+                {restoring ? "正在发送…" : "一键重启"}
+              </Button>
+            ) : null}
+            {rebootError ? <span role="alert">{rebootError}</span> : null}
           </div>
         ) : null}
 
@@ -1137,7 +1138,7 @@ export function DtsReloadPage({
                 deviceId={deployDeviceId}
                 targetRef={targetRef.trim()}
                 bridgeMachineLabel={selectedBridge?.machineLabel ?? confirmRun.bridgeMachineLabel ?? "—"}
-                residue={residue}
+                residue={currentResidue}
               />
             ) : null
           }
@@ -1166,34 +1167,6 @@ export function DtsReloadPage({
           onCancel={() => session.closeDeployConfirm()}
           onConfirm={() => void session.confirmDeploy(repository)}
         />
-
-        <ConfirmDialog
-          open={restoreConfirmOpen}
-          title="确认恢复基线（补偿性重载）"
-          description={
-            residue ? (
-              <RestoreConfirmBody
-                residue={residue}
-                deviceId={deviceId.trim()}
-                restoreHasSensitive={restoreHasSensitive}
-                restoreHasCriticalSensitive={restoreHasCriticalSensitive}
-                restoreCriticalConfirmed={restoreCriticalConfirmed}
-                residueSensitiveCandidates={residueSensitiveCandidates}
-                onRestoreCriticalConfirmedChange={(value) =>
-                  session.setRestoreCriticalConfirmed(value)
-                }
-              />
-            ) : null
-          }
-          confirmLabel="启动补偿性恢复"
-          tone="danger"
-          pending={restoring}
-          pendingLabel="启动中…"
-          error={restoreError}
-          onCancel={() => session.closeRestoreConfirm()}
-          onConfirm={() => void session.confirmRestore(repository)}
-        />
-
       </div>
     </div>
   );

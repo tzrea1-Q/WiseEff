@@ -72,6 +72,8 @@ export type DtsReloadRunSessionSnapshot = {
   residueError: string;
   restoreConfirmOpen: boolean;
   restoring: boolean;
+  rebootSent: boolean;
+  rebootError: string;
   restoreError: string;
   restoreCriticalConfirmed: boolean;
   historyItems: DtsReloadRunListItem[];
@@ -138,6 +140,7 @@ export type DtsReloadRunSession = {
   setRestoreCriticalConfirmed(value: boolean): void;
   confirmRestore(repository: Pick<DtsReloadRepository, "restoreBaseline"> & RunRefreshRepository): Promise<void>;
   loadResidue(repository: Pick<DtsReloadRepository, "getResidue">): Promise<void>;
+  rebootTarget(repository: Pick<DtsReloadRepository, "rebootTarget">): Promise<void>;
   refreshHistory(repository: Pick<DtsReloadRepository, "listRuns">): Promise<void>;
   loadMoreHistory(repository: Pick<DtsReloadRepository, "listRuns">): Promise<void>;
   setHistoryFilterDevice(value: boolean): void;
@@ -214,6 +217,8 @@ export function createDtsReloadRunSession(
   let residueError = "";
   let restoreConfirmOpen = false;
   let restoring = false;
+  let rebootSent = false;
+  let rebootError = "";
   let restoreError = "";
   let restoreCriticalConfirmed = false;
   let historyItems: DtsReloadRunListItem[] = [];
@@ -253,6 +258,8 @@ export function createDtsReloadRunSession(
     starting = false;
     deploying = false;
     restoring = false;
+    rebootSent = false;
+    rebootError = "";
     deployConfirmOpen = false;
     pendingDeployRun = null;
     restoreConfirmOpen = false;
@@ -372,6 +379,8 @@ export function createDtsReloadRunSession(
       residueError,
       restoreConfirmOpen,
       restoring,
+      rebootSent,
+      rebootError,
       restoreError,
       restoreCriticalConfirmed,
       historyItems,
@@ -800,6 +809,36 @@ export function createDtsReloadRunSession(
       }
     },
 
+    async rebootTarget(repository) {
+      if (starting || deploying || restoring || historyRunLoading || residueLoading || !residue ||
+          protocol !== "hdc" || residue.protocol !== protocol || !targetRef || residue.targetRef !== targetRef ||
+          residue.deviceId !== defaultDeviceId(bridgeId) || residue.projectId !== projectId ||
+          !bridgeHealth?.connected || bridgeHealth.bridgeId !== bridgeId) return;
+      const generation = contextGeneration;
+      const runId = residue.sourceRunId;
+      restoring = true;
+      rebootError = "";
+      rebootSent = false;
+      emit();
+      try {
+        const result = await repository.rebootTarget({ runId, bridgeId, targetRef, confirmationToken: "confirm-hdc-reboot" });
+        if (generation !== contextGeneration || residue?.sourceRunId !== runId) return;
+        if (!result.sent) throw new Error("未确认重启指令，请先查看设备状态。");
+        residue = null;
+        rebootSent = true;
+      } catch (error) {
+        if (generation !== contextGeneration || residue?.sourceRunId !== runId) return;
+        rebootError = error instanceof WiseEffApiError && error.details?.code === "bridge-upgrade-required"
+          ? "请将调试主机上的 Bridge 升级到 0.1.2 或更高版本，或手动重启设备。"
+          : "未确认重启指令，请查看设备状态并重新检测。";
+      } finally {
+        if (generation === contextGeneration) {
+          restoring = false;
+          emit();
+        }
+      }
+    },
+
     async loadResidue(repository) {
       const generation = ++residueGeneration;
       const requestContext = contextGeneration;
@@ -818,6 +857,8 @@ export function createDtsReloadRunSession(
         const item = await repository.getResidue(requestedDeviceId);
         if (generation !== residueGeneration || requestContext !== contextGeneration || requestedDeviceId !== deviceId.trim()) return;
         residue = item;
+        rebootError = "";
+        if (item) rebootSent = false;
         emit();
       } catch (error) {
         if (generation !== residueGeneration || requestContext !== contextGeneration) return;

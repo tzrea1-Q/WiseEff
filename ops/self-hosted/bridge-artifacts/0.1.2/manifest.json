@@ -1,0 +1,31 @@
+{
+  "recommendedVersion": "0.1.2",
+  "minCompatibleVersion": "0.1.0",
+  "sourceFingerprint": "1a7146a16fefee0f57c62c3ef56ad9ebc461cfc6e677705f213ceabc121be201",
+  "items": [
+    {
+      "platform": "windows",
+      "arch": "amd64",
+      "version": "0.1.2",
+      "artifact": "wiseeff-bridge_0.1.2_windows_amd64.zip",
+      "sha256": "4a506a20c93ae399b2600d4243852ad0fc7f94f99453b767bb95a951d4b34b45",
+      "artifactKind": "portable"
+    },
+    {
+      "platform": "darwin",
+      "arch": "arm64",
+      "version": "0.1.2",
+      "artifact": "wiseeff-bridge_0.1.2_darwin_arm64.tar.gz",
+      "sha256": "0d4cdf132652feb277be8cec9c1c6aa33d90b68c375c0630f779d08f1a0eaa57",
+      "artifactKind": "portable"
+    },
+    {
+      "platform": "darwin",
+      "arch": "amd64",
+      "version": "0.1.2",
+      "artifact": "wiseeff-bridge_0.1.2_darwin_amd64.tar.gz",
+      "sha256": "0d4cdf132652feb277be8cec9c1c6aa33d90b68c375c0630f779d08f1a0eaa57",
+      "artifactKind": "portable"
+    }
+  ]
+}

@@ -234,6 +234,8 @@ export type DtsReloadRunListResult = {
  * Not confirmed from the device; invalidated by reboot / reflash / out-of-band changes.
  */
 export type DtsReloadResidue = {
+  targetRef?: string;
+  protocol?: string;
   deviceId: string;
   projectId: string;
   sourceRunId: string;
