@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { CircleX, FlaskConical } from "lucide-react";
-import { ModalDialog } from "@/components/common/ModalDialog";
+import { FlaskConical } from "lucide-react";
+import { ParameterInspectorDialog } from "@/components/parameters/ParameterInspectorDialog";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { ParameterValueDiff } from "@/components/ParameterValueDiff";
 import { DefinitionDocumentation } from "@/components/parameters/DefinitionDocumentation";
@@ -21,7 +21,6 @@ import type { BindingEditValidation } from "./BindingDetailPanel";
 import { DtsBindingCompareDialog } from "./DtsBindingCompareDialog";
 import { DtsBindingHistoryDiffDialog } from "./DtsBindingHistoryDiffDialog";
 import { DefinitionExamples } from "./DefinitionExamples";
-import "./parameter-inspector.css";
 
 export type { BindingCompareEntry, BindingHistoryEntry } from "@/domain/parameter-topology/types";
 export type BindingComparePeerEntry = BindingCompareEntry;
@@ -153,16 +152,23 @@ export function DtsBindingDetailDialog({
   };
   const tabs = [["configuration", "配置"], ["history", "变更历史"], ["compare", "跨项目对比"], ["source", "配置来源"]];
   return <>
-    <ModalDialog open onDismiss={pending ? undefined : onClose} className="dts-binding-detail-dialog parameter-inspector" backdropClassName="dts-binding-detail-dialog__overlay" describedBy>
-      {({ titleId, descriptionId }) => <>
-        <header className="parameter-inspector__header">
-          <div><h2 id={titleId}>{name} · 参数详情</h2><p id={descriptionId}><code>{row.propertyKey}</code><span>{baseProjectName} · {row.instanceName || row.driverModule || "项目配置"}</span></p></div>
-          <Button variant="ghost" size="icon-sm" aria-label="关闭参数详情" disabled={pending} onClick={onClose}><CircleX size={20} aria-hidden="true" /></Button>
-        </header>
-        <div className="parameter-inspector__context"><span>{formatModulePathLabel(row.modulePath, row.moduleName)}</span><span role="status">{hasLocalChanges ? "有未保存修改" : hasSavedDraft || feedback && !feedback.error ? "已保存草稿 · 待提交" : "当前生效配置"}</span></div>
-        {row.nodeEnablementNotice ? <p className="parameter-inspector__notice">{row.nodeEnablementNotice}</p> : null}
-        <ViewSwitch variant="tabs" ariaLabel="参数详情内容" value={tab} onValueChange={setTab} items={tabs.map(([key, label]) => ({ value: key, label, id: `${id}-${key}-tab`, panelId: `${id}-${key}-panel` }))} />
-        <div className="parameter-inspector__content dts-binding-detail-dialog__content">
+    <ParameterInspectorDialog
+      title={`${name} · 参数详情`} propertyKey={row.propertyKey}
+      subtitle={`${baseProjectName} · ${row.instanceName || row.driverModule || "项目配置"}`}
+      closeLabel="关闭参数详情" pending={pending} onClose={onClose}
+      context={formatModulePathLabel(row.modulePath, row.moduleName)}
+      status={hasLocalChanges ? "有未保存修改" : hasSavedDraft || feedback && !feedback.error ? "已保存草稿 · 待提交" : "当前生效配置"}
+      notice={row.nodeEnablementNotice}
+      tabs={<ViewSwitch variant="tabs" ariaLabel="参数详情内容" value={tab} onValueChange={setTab} items={tabs.map(([key, label]) => ({ value: key, label, id: `${id}-${key}-tab`, panelId: `${id}-${key}-panel` }))} />}
+      feedback={feedback ? <p role={feedback.error ? "alert" : "status"} className={feedback.error ? "parameter-inspector__error" : "parameter-inspector__success"}>{feedback.message}</p> : <p>关闭会保留本次输入；草稿不会直接改变生效配置。</p>}
+      actions={<>
+        <Button variant="outline" onClick={onClose} disabled={pending}>关闭</Button>
+        {writable ? <>
+          <Button variant="ghost" onClick={() => { onResetDraft?.(); setFeedback(null); }} disabled={locked || !hasLocalChanges}>放弃本地修改</Button>
+          <Button disabled={locked || !hasLocalChanges || Boolean(syntaxError) || !value.reason.trim()} onClick={() => void save()}>{pending ? "保存中…" : "保存草稿"}</Button>
+        </> : null}
+      </>}
+    >
           <TabPanel id={`${id}-configuration-panel`} aria-labelledby={`${id}-configuration-tab`} hidden={tab !== "configuration"}>
             <div className="parameter-inspector__configuration">
               <section className="parameter-inspector__definition"><h3>参数定义</h3>
@@ -215,10 +221,7 @@ export function DtsBindingDetailDialog({
             <div className="parameter-inspector__value-actions">{onOpenSource ? <Button variant="outline" disabled={pending} onClick={onOpenSource}>在源码中定位</Button> : null}{onStartDtsReload ? <Button variant="outline" disabled={pending} onClick={onStartDtsReload}><FlaskConical size={16} aria-hidden="true" />带入 DTS 调试</Button> : null}</div>
             <details className="parameter-inspector__technical"><summary>技术详情</summary><dl><Field label="绑定标识" value={row.bindingId} /><Field label="定义标识" value={row.definitionId || row.parameterSpecId} /><Field label="固定修订" value={row.effectiveRevisionId || row.parameterSpecVersionId} /><Field label="来源实例" value={row.sourceOccurrenceId} /></dl></details>
           </TabPanel>
-        </div>
-        <footer className="parameter-inspector__footer"><div aria-live="polite">{feedback ? <p role={feedback.error ? "alert" : "status"} className={feedback.error ? "parameter-inspector__error" : "parameter-inspector__success"}>{feedback.message}</p> : <p>关闭会保留本次输入；草稿不会直接改变生效配置。</p>}</div><div className="parameter-inspector__value-actions"><Button variant="outline" onClick={onClose} disabled={pending}>关闭</Button>{writable ? <><Button variant="ghost" onClick={() => { onResetDraft?.(); setFeedback(null); }} disabled={locked || !hasLocalChanges}>放弃本地修改</Button><Button disabled={locked || !hasLocalChanges || Boolean(syntaxError) || !value.reason.trim()} onClick={() => void save()}>{pending ? "保存中…" : "保存草稿"}</Button></> : null}</div></footer>
-      </>}
-    </ModalDialog>
+    </ParameterInspectorDialog>
     <ConfirmDialog open={Boolean(compareReplacement)} title="替换未保存的修改？" description="引用的项目配置将替换当前目标值和修改原因，其他参数的输入不受影响。" confirmLabel="引用并替换" cancelLabel="继续编辑" onCancel={() => setCompareReplacement(null)} onConfirm={() => { if (compareReplacement) onUseCompareAsDraft?.(compareReplacement); setCompareReplacement(null); setTab("configuration"); setFeedback(null); }} />
   </>;
 }

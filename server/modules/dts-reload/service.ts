@@ -11,6 +11,8 @@ import { assertTrustedInvocationMatchesScope, type UserInvocationContext, type A
 import type { DtsValue } from "../dts";
 import type { ObjectStore } from "../logs/objectStore";
 import {
+  getRootPostgresPool,
+  isRootDatabase,
   type Database,
   type Queryable
 } from "../../shared/database/client";
@@ -19,8 +21,10 @@ import { reloadCompletionDatabase, requireCurrentReloadLifecycle } from "./lifec
 import { loadReloadBaseInput } from "./baseSource";
 import { classifyReloadCandidate, normalizeReloadCandidates } from "./candidates";
 import {
+  loadPublishedCatalog,
   payloadToBindingView
 } from "../parameter-bindings/catalogProjectValueSync";
+import { ParameterDefinitionId } from "../parameter-catalog-contract";
 import { loadSourceBindingCohort } from "../parameter-bindings/values/repositories";
 import type { ProjectValuePayload } from "../parameter-bindings/values";
 import {
@@ -674,11 +678,21 @@ export async function listReloadCandidates(
     projectId,
     bindingIds: candidates.map((candidate) => candidate.bindingId)
   });
-  const enriched = candidates.map((item, index) => ({
-    ...item,
-    sensitiveMatch: matches[index] ?? null,
-    lastReload: lastReloadByBinding.get(item.bindingId) ?? null
-  }));
+  // Only the label follows the current catalog. Eligibility, risk and values use the project pin.
+  const pool = isRootDatabase(db) ? getRootPostgresPool(db) : undefined;
+  const catalog = pool ? await loadPublishedCatalog(pool) : null;
+  const enriched = candidates.map((item, index) => {
+    const definitionId = item.protectedReferencePin?.definitionId;
+    const current = definitionId ? catalog?.getDefinitionById(ParameterDefinitionId(definitionId)) : null;
+    const name = current?.status === "found" || current?.status === "retired"
+      ? current.definition.selectedRevision.content.displayName.trim() : "";
+    return {
+      ...item,
+      displayName: name || item.displayName.trim() || item.propertyKey,
+      sensitiveMatch: matches[index] ?? null,
+      lastReload: lastReloadByBinding.get(item.bindingId) ?? null
+    };
+  });
   return { items: enriched };
 }
 

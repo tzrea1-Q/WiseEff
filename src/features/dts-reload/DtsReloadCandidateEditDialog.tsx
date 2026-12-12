@@ -1,7 +1,12 @@
 import { useEffect, useId, useState } from "react";
 
 import { ParameterValueDiff } from "@/components/ParameterValueDiff";
-import { WorkbenchSheet } from "@/components/WorkbenchSheet";
+import { ParameterInspectorDialog } from "@/components/parameters/ParameterInspectorDialog";
+import { Button } from "@/components/ui/button";
+import { TabPanel } from "@/components/ui/tab-panel";
+import { Textarea } from "@/components/ui/textarea";
+import { ViewSwitch } from "@/components/ui/view-switch";
+import { complexEditorRows } from "@/parameterValueKind";
 import { hasMeaningfulDebugChange, validateDebugValue } from "@/domain/dtsReload/debugValue";
 import {
   dtsReloadBlockReasonLabels,
@@ -15,13 +20,14 @@ import { formatAttemptedAt } from "@/features/dts-reload/dtsReloadPresentation";
 
 export type DtsReloadCandidateEditDialogProps = {
   candidate: DtsReloadCandidate;
+  projectName?: string;
   /** Current draft debug value (from the reload batch when already selected). */
   initialDebugValue: string;
   alreadyInBatch: boolean;
   canEdit?: boolean;
   onClose: () => void;
   onDirtyChange: (dirty: boolean) => void;
-  /** Persist debug value into the reload batch; return an error message to keep the sheet open. */
+  /** Persist debug value into the reload batch; return an error message to keep the dialog open. */
   onConfirm: (debugValue: string) => string | null;
   /** Open a past reload run from the candidate's last-reload projection. */
   onOpenHistoryRun?: (runId: string) => void;
@@ -41,6 +47,7 @@ function constraintSummary(constraints: Record<string, unknown>): string {
 
 export function DtsReloadCandidateEditDialog({
   candidate,
+  projectName,
   initialDebugValue,
   alreadyInBatch,
   canEdit = true,
@@ -50,19 +57,21 @@ export function DtsReloadCandidateEditDialog({
   onOpenHistoryRun
 }: DtsReloadCandidateEditDialogProps) {
   const fieldId = useId();
+  const [tab, setTab] = useState("debug");
   const [debugValue, setDebugValue] = useState(initialDebugValue);
   const [errorMessage, setErrorMessage] = useState("");
 
   useEffect(() => {
+    setTab("debug");
     setDebugValue(initialDebugValue);
     setErrorMessage("");
     onDirtyChange(false);
   }, [candidate.bindingId, initialDebugValue, onDirtyChange]);
 
-  const title = candidate.displayName || candidate.propertyKey;
-  const description = [candidate.module.trim() || "未分类", candidate.nodePath ?? "无路径"]
-    .filter(Boolean)
-    .join(" · ");
+  const title = candidate.displayName.trim() || candidate.propertyKey;
+  const { lastReload } = candidate;
+  const tabs = [["debug", "参数调试"], ["technical", "技术信息"]];
+  if (lastReload) tabs.push(["history", `上次重载 · ${dtsReloadStatusLabels[lastReload.outcome]}`]);
   const sensitive =
     candidate.sensitiveMatch?.riskTier === "critical"
       ? "敏感 · 关键风险"
@@ -84,142 +93,106 @@ export function DtsReloadCandidateEditDialog({
     }
     const error = onConfirm(debugValue);
     if (error) {
+      setTab("debug");
       setErrorMessage(error);
       return;
     }
     onClose();
   };
 
+  const error = errorMessage || validationError;
+  const status = !editable ? "仅查看" : debugValue !== initialDebugValue ? "尚未加入本轮" : alreadyInBatch ? "已加入本轮" : "库基线";
   return (
-    <WorkbenchSheet
-      open
+    <ParameterInspectorDialog
+      title={title}
+      propertyKey={candidate.propertyKey}
+      subtitle={projectName ?? candidate.projectId}
+      context={candidate.module.trim() || "未分类"}
+      status={status}
       onClose={onClose}
       closeLabel={editable ? "关闭参数编辑" : "关闭参数详情"}
-      title={title}
-      description={description}
-      footer={
-        <div className="draft-sheet-footer">
-          <span>{editable ? "加入本轮后保留修改；启动预检后，还需确认部署到设备。" : "参数详情仅供查看。"}</span>
-          <div className="draft-sheet-footer-actions">
-            <button type="button" className="button subtle" onClick={onClose}>
-              {editable ? "取消" : "关闭"}
-            </button>
-            {editable ? <button
-              type="button"
-              className="button primary"
-              onClick={submit}
-              disabled={!canSubmit}
-              aria-disabled={!canSubmit}
-              title={
-                !debugValue.trim()
-                  ? "请先输入调试值"
-                  : !canSubmit
-                    ? "调试值与库基线相同，无需加入本轮"
-                    : undefined
-              }
-            >
-              {submitLabel}
-            </button> : null}
-          </div>
-        </div>
-      }
+      notice={sensitive ? `${sensitive} · 部署前请核对设备与节点` : null}
+      tabs={<ViewSwitch variant="tabs" ariaLabel="参数调试内容" value={tab} onValueChange={setTab}
+        items={tabs.map(([key, label]) => ({
+          value: key, label, id: `${fieldId}-${key}-tab`, panelId: `${fieldId}-${key}-panel`
+        }))} />}
+      feedback={<p>{editable ? "调试值仅用于本轮重载。预检通过后，仍需确认部署到设备。" : "参数详情仅供查看。"}</p>}
+      actions={<>
+        <Button variant="outline" onClick={onClose}>{editable ? "取消" : "关闭"}</Button>
+        {editable ? <Button onClick={submit} disabled={!canSubmit || Boolean(validationError)}
+          title={!debugValue.trim() ? "请先输入调试值" : !canSubmit ? "调试值与库基线相同，无需加入本轮" : undefined}>
+          {submitLabel}
+        </Button> : null}
+      </>}
     >
-      <div className="draft-sheet-stack dts-reload-candidate-edit">
-        <DtsReloadCandidateMeaning meaning={candidate.description} headingId={`${fieldId}-meaning`} />
-        <div className="debug-detail-fields">
-          <div className="debug-detail-row"><span>单位</span><strong>{candidate.unit || "未声明"}</strong></div>
-          <div className="debug-detail-row"><span>约束</span><strong>{constraintSummary(candidate.constraints)}</strong></div>
-        </div>
-        {!editable ? <p role="status" className="text-sm text-muted-foreground">
-          {candidate.debuggable ? "当前状态下仅可查看参数详情。" : dtsReloadBlockReasonLabels[candidate.blockReason ?? "unsupported-value-shape"]}
-        </p> : null}
-        <div className="dts-reload-candidate-edit__value">
-          {sensitive ? <p className="dts-reload-sensitive-badge">{sensitive} · 部署前请核对设备与节点</p> : null}
-          <span className="field-label">库基线 → 调试值</span>
-          <ParameterValueDiff baseValue={candidate.baselineValue ?? ""} targetValue={debugValue} />
-          <label className="field-label" htmlFor={fieldId}>
-            调试值{candidate.unit ? `（${candidate.unit}）` : ""}
-            {debugValue !== initialDebugValue ? <small role="status"> · 尚未加入本轮</small> : null}
-          </label>
-          <textarea
-            id={fieldId}
-            aria-label={`${title} 调试值`}
-            aria-describedby={`${fieldId}-format${errorMessage || validationError ? ` ${fieldId}-error` : ""}`}
-            rows={2}
-            value={debugValue}
-            readOnly={!editable}
-            aria-invalid={Boolean(errorMessage || validationError)}
-            placeholder={example}
-            onChange={(event) => {
-              setDebugValue(event.target.value);
-              setErrorMessage("");
-              onDirtyChange(event.target.value !== initialDebugValue);
-            }}
-          />
-          <div id={`${fieldId}-format`} className="dts-reload-run-tray__meta">
-            {example ? <><p>语法参照（仅供格式参考，不是业务取值建议）</p><pre className="parameter-value-content" role="region" aria-label="语法参照" tabIndex={0 /* eslint-disable-line jsx-a11y/no-noninteractive-tabindex -- This overflowing value scrollport must support keyboard scrolling. */}>{example}</pre></> : "空属性不需要赋值；可输入 /delete-property/ 删除该属性。"}
-          </div>
-          {errorMessage || validationError ? <p id={`${fieldId}-error`} role="alert" className="node-row-error">{errorMessage || validationError}</p> : null}
-        </div>
-        <details className="dts-reload-candidate-edit__details">
-        <summary>技术信息</summary>
-        <div className="debug-detail-card">
-          <div className="debug-detail-fields">
-            <div className="debug-detail-row"><span>属性</span><code>{candidate.propertyKey}</code></div>
-            <div className="debug-detail-row">
-              <span>模块</span>
-              <strong>{candidate.module.trim() || "未分类"}</strong>
+      <TabPanel id={`${fieldId}-debug-panel`} aria-labelledby={`${fieldId}-debug-tab`} hidden={tab !== "debug"}>
+        <div className="parameter-inspector__configuration">
+          <section className="parameter-inspector__definition">
+            <DtsReloadCandidateMeaning meaning={candidate.description} headingId={`${fieldId}-meaning`} />
+            <dl>
+              <div><dt>库基线</dt><dd><pre className="parameter-value-content" role="region" aria-label="库基线" tabIndex={0 /* eslint-disable-line jsx-a11y/no-noninteractive-tabindex -- Long DTS values scroll by keyboard. */}>{candidate.baselineValue || "（空属性）"}</pre></dd></div>
+              <div><dt>单位</dt><dd>{candidate.unit || "未声明"}</dd></div>
+              <div><dt>约束</dt><dd>{constraintSummary(candidate.constraints)}</dd></div>
+            </dl>
+          </section>
+          <section className="parameter-inspector__editor" aria-label="本轮参数调试">
+            <h3>本轮调试</h3>
+            {!editable ? <p role="status" className="parameter-inspector__hint">
+              {candidate.debuggable ? "当前状态下仅可查看参数详情。" : dtsReloadBlockReasonLabels[candidate.blockReason ?? "unsupported-value-shape"]}
+            </p> : null}
+            <label htmlFor={fieldId}>调试值{candidate.unit ? ` · ${candidate.unit}` : ""}</label>
+            <Textarea
+              id={fieldId}
+              aria-label={`${title} 调试值`}
+              aria-describedby={`${fieldId}-format${error ? ` ${fieldId}-error` : ""}`}
+              rows={complexEditorRows(debugValue, 2)}
+              spellCheck={false}
+              value={debugValue}
+              readOnly={!editable}
+              aria-invalid={Boolean(error)}
+              placeholder={example}
+              onChange={(event) => {
+                setDebugValue(event.target.value);
+                setErrorMessage("");
+                onDirtyChange(event.target.value !== initialDebugValue);
+              }}
+            />
+            {error ? <p id={`${fieldId}-error`} role="alert" className="parameter-inspector__error">{error}</p> : null}
+            <div className="parameter-inspector__preview">
+              <h4>库基线 → 调试值</h4>
+              <ParameterValueDiff baseValue={candidate.baselineValue ?? ""} targetValue={debugValue} />
             </div>
-            <div className="debug-detail-row">
-              <span>节点路径</span>
-              <strong className="mono">{candidate.nodePath ?? "无路径"}</strong>
+            <div id={`${fieldId}-format`} className="parameter-inspector__hint">
+              {example ? <>
+                <p>语法参照（仅供格式参考，不是业务取值建议）</p>
+                <pre className="parameter-value-content" role="region" aria-label="语法参照" tabIndex={0 /* eslint-disable-line jsx-a11y/no-noninteractive-tabindex -- Long DTS values scroll by keyboard. */}>{example}</pre>
+              </> : "空属性不需要赋值，可输入 /delete-property/ 删除该属性。"}
             </div>
-            <div className="debug-detail-row">
-              <span>值形态</span>
-              <strong>{candidate.valueShapeKind ?? "—"}</strong>
-            </div>
-          </div>
+          </section>
         </div>
-
-        </details>
-
-        {candidate.lastReload ? <details className="dts-reload-candidate-edit__details">
-        <summary>上次重载 · {dtsReloadStatusLabels[candidate.lastReload.outcome]}</summary>
-        <section className="dts-reload-candidate-edit__history" aria-labelledby={`${fieldId}-history`}>
+      </TabPanel>
+      <TabPanel id={`${fieldId}-technical-panel`} aria-labelledby={`${fieldId}-technical-tab`} hidden={tab !== "technical"}>
+        <h3>配置来源</h3>
+        <dl>
+          <div><dt>属性</dt><dd><code>{candidate.propertyKey}</code></dd></div>
+          <div><dt>模块</dt><dd>{candidate.module.trim() || "未分类"}</dd></div>
+          <div><dt>节点路径</dt><dd><code>{candidate.nodePath ?? "无路径"}</code></dd></div>
+          <div><dt>值形态</dt><dd>{candidate.valueShapeKind ?? "—"}</dd></div>
+        </dl>
+      </TabPanel>
+      {lastReload ? <TabPanel id={`${fieldId}-history-panel`} aria-labelledby={`${fieldId}-history-tab`} hidden={tab !== "history"}>
+        <section aria-labelledby={`${fieldId}-history`}>
           <h3 id={`${fieldId}-history`}>上次重载</h3>
-              <div className="debug-detail-fields">
-                <div>
-                  <span className="field-label">调试值</span>
-                  <pre className="parameter-value-content" role="region" aria-label="上次重载调试值" tabIndex={0 /* eslint-disable-line jsx-a11y/no-noninteractive-tabindex -- This overflowing value scrollport must support keyboard scrolling. */}>{candidate.lastReload.debugValue}</pre>
-                </div>
-                <div className="debug-detail-row">
-                  <span>结果</span>
-                  <strong>
-                    {dtsReloadStatusLabels[candidate.lastReload.outcome]}
-                    {candidate.lastReload.purpose === "restore-baseline"
-                      ? ` · ${dtsReloadPurposeLabels["restore-baseline"]}`
-                      : ""}
-                  </strong>
-                </div>
-                <div className="debug-detail-row">
-                  <span>时间</span>
-                  <strong>{formatAttemptedAt(candidate.lastReload.attemptedAt)}</strong>
-                </div>
-              </div>
-              {onOpenHistoryRun ? (
-                <button
-                  type="button"
-                  className="button subtle dts-reload-candidate-edit__history-open"
-                  onClick={() => {
-                    onOpenHistoryRun(candidate.lastReload!.runId);
-                  }}
-                >
-                  查看该次运行详情
-                </button>
-              ) : null}
+          <dl>
+            <div><dt>调试值</dt><dd><pre className="parameter-value-content" role="region" aria-label="上次重载调试值" tabIndex={0 /* eslint-disable-line jsx-a11y/no-noninteractive-tabindex -- Long DTS values scroll by keyboard. */}>{lastReload.debugValue}</pre></dd></div>
+            <div><dt>结果</dt><dd>{dtsReloadStatusLabels[lastReload.outcome]}
+              {lastReload.purpose === "restore-baseline" ? ` · ${dtsReloadPurposeLabels["restore-baseline"]}` : ""}
+            </dd></div>
+            <div><dt>时间</dt><dd>{formatAttemptedAt(lastReload.attemptedAt)}</dd></div>
+          </dl>
+          {onOpenHistoryRun ? <Button variant="outline" onClick={() => onOpenHistoryRun(lastReload.runId)}>查看该次运行详情</Button> : null}
         </section>
-        </details> : null}
-      </div>
-    </WorkbenchSheet>
+      </TabPanel> : null}
+    </ParameterInspectorDialog>
   );
 }

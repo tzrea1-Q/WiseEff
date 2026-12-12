@@ -19,6 +19,7 @@ vi.mock("../audit/repository", () => ({
 }));
 
 import { createAuditEvent } from "../audit/repository";
+import * as reloadRepository from "./repository";
 import { getReloadCandidateRow, insertReloadRun, insertReloadRunTarget, readLibraryFingerprint } from "./repository";
 import {
   deployReloadRun,
@@ -221,6 +222,24 @@ describe.skipIf(!databaseAvailable)("dts-reload service", () => {
   });
 
   describe("listReloadCandidates", () => {
+    it("uses the published name while retaining the candidate's pinned baseline and constraints", async () => {
+      await seedCandidate({ bindingId: "binding-1", displayName: "看门狗超时" });
+      const rows = await reloadRepository.listReloadCandidateRows(db, { organizationId: "org-1", projectId: "project-1" });
+      const pinned = rows.find(row => row.binding_id === "binding-1")!;
+      const read = vi.spyOn(reloadRepository, "listReloadCandidateRows").mockResolvedValueOnce([
+        { ...pinned, display_name: "旧名称" }
+      ]);
+      try {
+        const { items } = await listReloadCandidates(db, auth(), "project-1");
+        expect(items[0]).toMatchObject({
+          displayName: "看门狗超时", baselineValue: "<6000>", constraints: { min: 0, max: 20000 },
+          protectedReferencePin: { definitionRevisionId: pinned.definition_revision_id, currentValueId: pinned.current_value_id }
+        });
+      } finally {
+        read.mockRestore();
+      }
+    });
+
     it("returns library baseline values and constraints with debuggable classification", async () => {
       await seedCandidate({ bindingId: "binding-1" });
       await seedCandidate({

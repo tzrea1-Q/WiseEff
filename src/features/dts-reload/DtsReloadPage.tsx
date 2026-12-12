@@ -287,7 +287,16 @@ export function DtsReloadPage({
   const detectRequestSeqRef = useRef(0);
   const previousConnectedBridgeIdRef = useRef("");
   const candidateTableRef = useRef<HTMLElement>(null);
+  const editorTriggerRef = useRef<HTMLElement | null>(null);
   const pendingBatchFocusRef = useRef<string | null>(null);
+
+  // A binding change can remount the dialog before the previous one restores focus.
+  useEffect(() => {
+    if (editingBindingId !== null) return;
+    const trigger = editorTriggerRef.current;
+    editorTriggerRef.current = null;
+    if (trigger?.isConnected) trigger.focus();
+  }, [editingBindingId]);
 
   useEffect(() => {
     const bindingId = pendingBatchFocusRef.current;
@@ -619,7 +628,11 @@ export function DtsReloadPage({
 
   const openCandidateEditor = (candidate: DtsReloadCandidate) => {
     if (candidate.bindingId === editingBindingId) return;
-    guardEditorChange(() => setEditingBindingId(candidate.bindingId));
+    const trigger = document.activeElement;
+    guardEditorChange(() => {
+      editorTriggerRef.current = trigger instanceof HTMLElement ? trigger : null;
+      setEditingBindingId(candidate.bindingId);
+    });
   };
 
   const onStart = () => {
@@ -1172,6 +1185,7 @@ export function DtsReloadPage({
           <DtsReloadCandidateEditDialog
             key={reloadCandidateEditKey(editingCandidate)}
             candidate={editingCandidate}
+            projectName={projectName}
             canEdit={canStartRun && !loading && !starting && !deploying && !restoring && !historyRunLoading}
             initialDebugValue={
               debugValues[editingCandidate.bindingId] ?? editingCandidate.baselineValue ?? ""
