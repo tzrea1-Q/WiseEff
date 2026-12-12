@@ -18,7 +18,7 @@ vi.mock("./ProjectReviewRolesPanel", () => ({
 vi.mock("./useRefreshParameterAdminRecentAudits", () => ({ useRefreshParameterAdminRecentAudits: () => vi.fn().mockResolvedValue(undefined) }));
 
 afterEach(() => vi.restoreAllMocks());
-const item = { id: "aurora", name: "Aurora 旗舰项目", code: "AUR", status: "initialized", initializationStatus: "initialized",
+const item = { id: "aurora", name: "Aurora 旗舰项目", code: "AUR", status: "initialized",
   moduleCount: 0, parameterCount: 0, openConflictCount: 0, releasedBaselineCount: 0, updatedAt: "2026-10-15T00:00:00Z" };
 
 function setup(path: string, listProjects = vi.fn().mockResolvedValue([item]), updateProject = vi.fn().mockResolvedValue(item), client: Partial<adminClient.ParameterAdminClient> = {},

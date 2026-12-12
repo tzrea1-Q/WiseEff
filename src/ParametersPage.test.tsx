@@ -569,7 +569,7 @@ describe("ParametersPage mock detail boundary", () => {
     expect(screen.queryByRole("button", { name: /提交本轮/ })).not.toBeInTheDocument();
   });
 
-  it("keeps the initialization lock notice without mock detail or edit controls", () => {
+  it("never overrides read-only permissions when project initialization review is retired", () => {
     render(
       <TopBarActionsHarness>
         <ParametersPage
@@ -578,14 +578,13 @@ describe("ParametersPage mock detail boundary", () => {
           onNavigate={vi.fn()}
           search=""
           canEdit={false}
-          initializationStatus="initialization_pending_review"
         />
       </TopBarActionsHarness>
     );
 
     expect(screen.queryByRole("button", { name: /查看 fast_charge_current_limit_ma/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /编辑 fast_charge_current_limit_ma/ })).not.toBeInTheDocument();
-    expect(screen.getByText("该项目可查看，初始化通过前暂不可提交普通参数变更。")).toBeInTheDocument();
+    expect(screen.queryByText("初始化待审阅")).not.toBeInTheDocument();
     expect(screen.queryByText("需要 User 角色才能编辑、暂存或提交参数变更。")).not.toBeInTheDocument();
   });
 

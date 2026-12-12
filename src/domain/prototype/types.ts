@@ -11,9 +11,7 @@ import type {
   ParameterValueKind
 } from "@/powerManagementConfig";
 import type {
-  ProjectInitializationStatus,
-  ProjectParameterInitializationDraft,
-  ProjectParameterInitializationReview,
+  ProjectLifecycleStatus,
   ParameterWorkflowAssignees
 } from "@/domain/parameters/types";
 import type { ParameterDraftDto } from "@/application/ports/ParameterRepository";
@@ -358,9 +356,7 @@ export type PrototypeState = {
   parameterDrafts: ParameterDraftDto[];
   parameterSubmissionRounds: ParameterSubmissionRound[];
   parameterReviewDecisions: ParameterReviewDecisionRecord[];
-  parameterInitializationDrafts: ProjectParameterInitializationDraft[];
-  parameterInitializationReviews: ProjectParameterInitializationReview[];
-  projectInitializationStatuses: Record<string, ProjectInitializationStatus>;
+  projectLifecycleStatuses: Record<string, ProjectLifecycleStatus>;
   logs: LogRecord[];
   archivedLogIds: string[];
   devices: Device[];

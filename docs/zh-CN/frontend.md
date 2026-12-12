@@ -256,13 +256,11 @@ Provenance、绑定详情与映射/审核队列必须来自 API 响应（`source
 
 ### 项目参数初始化
 
-新建项目默认 `initialization_status = not_initialized`。创建者通过 `ProjectParameterInitializationWizard` 做一次性**语义 binding** 快照（或显式空库），提交初始化审阅；Admin 在 `/parameter-review` 的统一队列中选择初始化请求并批准/驳回。
+管理员确认后直接创建项目，空项目默认在研。复制时在同一事务中校验来源并创建项目。项目清单只展示生命周期状态。迁移关闭待审请求并保留历史，不应用旧快照。
 
-向导保持项目信息、来源项目、参数范围和提交审阅四步。参数范围支持搜索可读名称、技术键、模块、值及精确来源实例，显示结果/已选数量并可统一清除筛选。API 名称来自来源 Binding 固定的有效 Definition 修订（`displayName`，缺失时显示属性键），技术键作为辅助信息。未知风险显示**未评估**，不视为低风险。类型明确的 DTS 布尔存在/空属性没有字面值也有效，未知空值仍显示需确认。参数详情在表格旁打开并获得焦点，关闭返回行按钮；提交前逐项核对所选参数的来源实例和复制值。处理中、错误、取消及未保存保护沿用既有审核边界。
+向导收集项目信息和来源项目，空项目跳过选参，最后确认创建。参数范围支持搜索可读名称、技术键、模块、值及精确来源实例，显示结果/已选数量并可统一清除筛选。API 名称来自来源 Binding 固定的有效 Definition 修订（`displayName`，缺失时显示属性键），技术键作为辅助信息。未知风险显示**未评估**，不视为低风险。类型明确的 DTS 布尔存在/空属性没有字面值也有效，未知空值仍显示需确认。参数详情在表格旁打开并获得焦点，关闭返回行按钮；提交前逐项核对所选参数的来源实例和复制值。处理中、错误、取消及未保存保护覆盖最终确认步骤。
 
-- Port：`ParameterInitializationRepository`；API 模式走 HTTP + 项目切换 hydrate；mock 实现同一 Port。
-- 未 `initialized` 时 `ParametersPage` 锁定常规编辑；服务端 `submitParameterChanges` 经 `assertProjectAllowsParameterSubmit` 失败关闭。
-- 设计见 `docs/zh-CN/design-docs/2026-05-20-project-parameter-initialization-design.md`；验收 ID：`PARAM-INIT-*`。
+- `ParameterInitializationRepository` 负责预览。创建时向管理接口提交可选的 `seed`。普通参数修改仍按编辑权限和审核角色执行。
 
 ## 多层级模块树
 
@@ -281,9 +279,9 @@ Provenance、绑定详情与映射/审核队列必须来自 API 响应（`source
 API mode 从 `/api/v1/parameter-modules` 与 `/api/v1/debugging/admin/modules` 加载；mock mode 由 `src/config/power-management.json` 的 `parent`/`path` 经 `buildPowerManagementModuleTree()` 派生。
 
 mock mode 保留 12 个兼容参数。API mode 使用已提交的 Aurora/Nebula/Atlas 主 DTS，每项目包含 120 个业务属性 occurrence、113 个不同的 board definition；加上 4 个当前范围兼容输入，对账计划为每项目 124 个绑定，当前运行时种子实际生成每项目 120 个 canonical 绑定。演示主 DTS 在文件内完整定义节点和标签引用；seed 完整性检查拒绝未定义引用，`npm run dtc:seed:compile` 直接编译真实源码，不添加合成辅助节点。`npm run dts:seed:generate` 从手工维护的 `aurora-board.dts` 派生项目版本，会覆盖项目特有编辑，因此有独立差异时应直接修改各项目文件。修改后运行 `npm run seed:reconcile`、`npm run seed:reconcile:check` 和种子编译检查。GPIO 与中断提供者属于演示结构，不代表已验证的设备固件。普通用户上传的不完整 overlay 仍保留诊断和临时编译辅助机制。
-主导航的 `/parameter-changes` 根据 `scope=mine|review` 挂载既有个人提交或审阅页面。当前项目有审阅入口权限的用户默认进入审阅队列并可切换；其他获准用户只看到个人提交。API 项目成员仍享有个人提交访问例外，但不会因此获得审阅权限。旧 `/parameter-review` 与 `/parameter-submissions` 路由继续可用。三个入口共用 `ReviewInbox`：待处理/已处理 `ViewSwitch`、紧凑变更类型筛选，以及待处理按提交时间升序排列的统一列表。软件配置、JSON 成员删除和仍可处理的旧流程合并展示；API 旧 binding 归档保持只读历史。详情先展示人员、状态和可读时间，依次展示变更摘要、完整冻结前后对比和影响范围；吸附操作区保留原有确认与证明门槛。ID、来源 pin、摘要和 ISO 时间归入默认折叠、可复制的溯源信息。`view`、`type` 与 `request` 或 `legacyRequest` 选中项保存在 URL（兼容 `memberRequest`），支持后退/前进。待处理空队列只显示一个空态及历史入口；筛选空态指明筛选条件并可清除。
+主导航的 `/parameter-changes` 根据 `scope=mine|review` 挂载既有个人提交或审阅页面。默认汇总当前组织内有权访问的全部项目。页面内的项目筛选使用 `project`，兼容 `projectId`，不改变其他页面的项目选择。有审阅权限时可切换视图，每条记录按所属项目判断操作权限；其他获准用户只看到个人提交。API 项目成员仍享有个人提交访问例外，但不会因此获得审阅权限。旧 `/parameter-review` 与 `/parameter-submissions` 路由继续可用。三个入口共用 `ReviewInbox`：待处理/已处理 `ViewSwitch`、紧凑变更类型筛选，以及待处理按提交时间升序排列的统一列表。软件配置、JSON 成员删除和仍可处理的旧流程合并展示；API 旧 binding 归档保持只读历史。详情先展示人员、状态和可读时间，依次展示变更摘要、完整冻结前后对比和影响范围；吸附操作区保留原有确认与证明门槛。ID、来源 pin、摘要和 ISO 时间归入默认折叠、可复制的溯源信息。`view`、`type` 与 `request` 或 `legacyRequest` 选中项保存在 URL（兼容 `memberRequest`），支持后退/前进。待处理空队列只显示一个空态及历史入口；筛选空态指明筛选条件并可清除。
 
-没有选中详情时，列表使用完整工作区宽度；选中请求后才显示详情分栏。个人追踪使用**我的提交**、**审核中 / 已结束**状态标签、进度导向的空态/加载文案和当前项目范围，省略重复的项目/提交人列；审核队列保留审核者措辞，并采用共享的紧凑摘要/时间/状态布局。个人历史与审核操作权限仍分别授权。
+没有选中详情时，列表使用完整工作区宽度；选中请求后才显示详情分栏。个人追踪使用**我的提交**、**审核中 / 已结束**状态标签、进度导向的空态/加载文案和可选的项目筛选，省略重复的项目/提交人列；审核队列保留审核者措辞，并采用共享的紧凑摘要/时间/状态布局。个人历史与审核操作权限仍分别授权。
 
 API 模式的 `/parameter-submissions` 与 `/parameter-review` 复用 canonical 请求 owner 及 pending、approved、rejected、withdrawn 状态。个人追踪的 `mine=true` 由服务端绑定认证提交人 ID，审核可见性与固定来源差异读取保持项目和租户授权。面板展示固定来源、审核决定和应用结果，不生成旧提交轮次；撤回只使用现有 pending 请求 owner。
 

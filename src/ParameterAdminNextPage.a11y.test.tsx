@@ -43,7 +43,7 @@ describe("ParameterAdminNextPage · a11y", () => {
               parameters: [],
               activeProjectId: "aurora",
               activeRoleId: "admin",
-              projectInitializationStatuses: { aurora: "initialized" }
+              projectLifecycleStatuses: { aurora: "initialized" }
             } as never
           }
         />

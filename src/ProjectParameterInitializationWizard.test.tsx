@@ -30,7 +30,7 @@ describe("ProjectParameterInitializationWizard", () => {
     expect(screen.queryByText("rev-a", { exact: true })).not.toBeInTheDocument();
     expect(screen.getByText("（共享来源 → 项目私有）", { exact: true })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "下一步" }));
-    fireEvent.click(screen.getByRole("button", { name: "提交初始化审阅" }));
+    fireEvent.click(screen.getByRole("button", { name: "确认创建项目" }));
     await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.anything(), [], configSnapshots));
     } finally { window.history.replaceState(null, "", previousLocation); }
   });
@@ -145,18 +145,18 @@ describe("ProjectParameterInitializationWizard", () => {
 
     fillProjectInfoAndContinue();
 
-    expect(screen.getByText("当前平台尚无已有项目，可直接进入下一步创建空项目。")).toBeInTheDocument();
+    expect(screen.getByText("当前平台还没有项目，可直接创建空项目。")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "下一步" }));
 
     expect(screen.getByRole("table", { name: "参数库选择表" })).toBeInTheDocument();
     expect(screen.getByText(/个参数库条目可选/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "下一步" }));
-    fireEvent.click(screen.getByRole("button", { name: "提交初始化审阅" }));
+    fireEvent.click(screen.getByRole("button", { name: "确认创建项目" }));
 
     expect(dispatch).toHaveBeenCalledWith(
       expect.objectContaining({
-        type: "SUBMIT_PARAMETER_INITIALIZATION",
+        type: "CREATE_PROJECT_FROM_SELECTION",
         draft: expect.objectContaining({
           projectName: "Zephyr",
           projectCode: "ZEP",
@@ -176,11 +176,11 @@ describe("ProjectParameterInitializationWizard", () => {
     fireEvent.click(screen.getByLabelText(/^从零开始/));
     fireEvent.click(screen.getByRole("button", { name: "下一步" }));
     fireEvent.click(screen.getByRole("button", { name: "下一步" }));
-    fireEvent.click(screen.getByRole("button", { name: "提交初始化审阅" }));
+    fireEvent.click(screen.getByRole("button", { name: "确认创建项目" }));
 
     expect(dispatch).toHaveBeenCalledWith(
       expect.objectContaining({
-        type: "SUBMIT_PARAMETER_INITIALIZATION",
+        type: "CREATE_PROJECT_FROM_SELECTION",
         draft: expect.objectContaining({
           projectName: "Zephyr",
           projectCode: "ZEP",
@@ -259,12 +259,12 @@ describe("ProjectParameterInitializationWizard", () => {
 
     fireEvent.click(screen.getByLabelText("选择 battery_temp_target_c"));
     fireEvent.click(screen.getByRole("button", { name: "下一步" }));
-    fireEvent.click(screen.getByRole("button", { name: "提交初始化审阅" }));
+    fireEvent.click(screen.getByRole("button", { name: "确认创建项目" }));
 
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
     expect(onSubmit).toHaveBeenCalledWith(
       expect.objectContaining({
-        type: "SUBMIT_PARAMETER_INITIALIZATION",
+        type: "CREATE_PROJECT_FROM_SELECTION",
         draft: expect.objectContaining({
           projectCode: "ZEP",
           selectedParameterIds: ["binding-aurora-temperature"]
@@ -470,7 +470,7 @@ describe("ProjectParameterInitializationWizard", () => {
     });
   });
 
-  it("previews an empty project with no snapshots and submits an empty selection", async () => {
+  it("creates an empty project without loading source snapshots or requesting review", async () => {
     const emptyProjectState = {
       ...initialState,
       configDraft: {
@@ -495,19 +495,42 @@ describe("ProjectParameterInitializationWizard", () => {
     fillProjectInfoAndContinue();
     fireEvent.click(screen.getByRole("button", { name: "下一步" }));
 
-    await waitFor(() => {
-      expect(onPreview).toHaveBeenCalledWith({
-        projectId: "zep",
-        primarySourceProjectId: null,
-        supplementSourceProjectIds: []
-      });
-    });
-    expect(screen.getByText("当前来源没有可用的来源参数。")).toBeInTheDocument();
+    expect(onPreview).not.toHaveBeenCalled();
+    expect(screen.getByText("第 3 步 / 共 3 步")).toBeInTheDocument();
+    expect(screen.queryByRole("table", { name: "来源参数选择表" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "上一步" }));
+    expect(screen.getByText("当前平台还没有项目，可直接创建空项目。")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "下一步" }));
-    fireEvent.click(screen.getByRole("button", { name: "提交初始化审阅" }));
+    fireEvent.click(screen.getByRole("button", { name: "确认创建项目" }));
 
-    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.anything(), []));
+    expect(screen.queryByText(/提交审阅|审核通过/)).not.toBeInTheDocument();
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
+      type: "CREATE_PROJECT_FROM_SELECTION", draft: expect.objectContaining({ sourceProjectIds: [], selectedParameterIds: [] })
+    }), []));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("retains the confirmed selection and notes on failure without silently creating an empty project", async () => {
+    const onSubmit = vi.fn().mockRejectedValueOnce(new Error("来源配置已更新，请重新预览。")).mockResolvedValue(undefined);
+    const onClose = vi.fn(), dispatch = vi.fn();
+    const snapshot = canonicalSnapshot();
+    render(<ProjectParameterInitializationWizard state={initialState} dispatch={dispatch} onClose={onClose}
+      onPreview={vi.fn().mockResolvedValue([snapshot])} onSubmit={onSubmit} />);
+    fillProjectInfoAndContinue();
+    selectAuroraSourceAndContinue();
+    fireEvent.click(await screen.findByLabelText("选择 battery_temp_target_c"));
+    fireEvent.click(screen.getByRole("button", { name: "下一步" }));
+    fireEvent.change(screen.getByLabelText("备注"), { target: { value: "source audit" } });
+    fireEvent.click(screen.getByRole("button", { name: "确认创建项目" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("来源配置已更新，请重新预览。");
+    expect(screen.getByLabelText("备注")).toHaveValue("source audit");
+    expect(onClose).not.toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
+      draft: expect.objectContaining({ notes: "source audit", sourceProjectIds: ["aurora"] })
+    }), [snapshot]);
+    fireEvent.click(screen.getByRole("button", { name: "上一步" }));
+    expect(screen.getByLabelText("选择 battery_temp_target_c")).toBeChecked();
   });
 
   it("keeps the wizard open and disables controls while API submit is pending", async () => {
@@ -535,16 +558,16 @@ describe("ProjectParameterInitializationWizard", () => {
     await waitFor(() => expect(screen.getByLabelText("选择 battery_temp_target_c")).toBeInTheDocument());
     fireEvent.click(screen.getByLabelText("选择 battery_temp_target_c"));
     fireEvent.click(screen.getByRole("button", { name: "下一步" }));
-    fireEvent.click(screen.getByRole("button", { name: "提交初始化审阅" }));
+    fireEvent.click(screen.getByRole("button", { name: "确认创建项目" }));
 
-    expect(screen.getByRole("button", { name: "提交中…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "创建中…" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "上一步" })).toBeDisabled();
     expect(onClose).not.toHaveBeenCalled();
     resolveSubmit?.();
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   });
 
-  it("submits selected parameters for initialization review", () => {
+  it("creates a project with the selected parameters", () => {
     const dispatch = vi.fn();
     render(<ProjectParameterInitializationWizard state={initialState} dispatch={dispatch} onClose={() => {}} />);
 
@@ -559,11 +582,11 @@ describe("ProjectParameterInitializationWizard", () => {
 
     fireEvent.click(screen.getByLabelText("选择 battery_temp_target_c"));
     fireEvent.click(screen.getByRole("button", { name: "下一步" }));
-    fireEvent.click(screen.getByRole("button", { name: "提交初始化审阅" }));
+    fireEvent.click(screen.getByRole("button", { name: "确认创建项目" }));
 
     expect(dispatch).toHaveBeenCalledWith(
       expect.objectContaining({
-        type: "SUBMIT_PARAMETER_INITIALIZATION",
+        type: "CREATE_PROJECT_FROM_SELECTION",
         draft: expect.objectContaining({
           projectName: "Zephyr",
           projectCode: "ZEP",
@@ -587,11 +610,11 @@ describe("ProjectParameterInitializationWizard", () => {
     fireEvent.click(screen.getByRole("button", { name: "筛选模块" }));
     fireEvent.click(within(screen.getByRole("group", { name: "模块筛选" })).getByLabelText(/Charging Policy/));
     fireEvent.click(screen.getByRole("button", { name: "下一步" }));
-    fireEvent.click(screen.getByRole("button", { name: "提交初始化审阅" }));
+    fireEvent.click(screen.getByRole("button", { name: "确认创建项目" }));
 
     expect(dispatch).toHaveBeenCalledWith(
       expect.objectContaining({
-        type: "SUBMIT_PARAMETER_INITIALIZATION",
+        type: "CREATE_PROJECT_FROM_SELECTION",
         draft: expect.objectContaining({
           selectedParameterIds: expect.arrayContaining(["battery-temp-target"])
         })
@@ -815,11 +838,11 @@ describe("ProjectParameterInitializationWizard", () => {
     expect(screen.getByText(/个参数库条目可选/)).toBeInTheDocument();
     fireEvent.click(screen.getByLabelText("选择 battery_temp_target_c"));
     fireEvent.click(screen.getByRole("button", { name: "下一步" }));
-    fireEvent.click(screen.getByRole("button", { name: "提交初始化审阅" }));
+    fireEvent.click(screen.getByRole("button", { name: "确认创建项目" }));
 
     expect(dispatch).toHaveBeenCalledWith(
       expect.objectContaining({
-        type: "SUBMIT_PARAMETER_INITIALIZATION",
+        type: "CREATE_PROJECT_FROM_SELECTION",
         draft: expect.objectContaining({
           sourceProjectIds: [],
           selectedParameterIds: expect.arrayContaining(["battery-temp-target"])

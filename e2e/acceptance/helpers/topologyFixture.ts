@@ -83,8 +83,7 @@ export async function ensureDedicatedProjectTopology(
   request: APIRequestContext,
   input: { projectId: string; name: string; code: string; source: string }
 ): Promise<SemanticTopologyContext> {
-  // Fixture-only setup in the disposable database, like the canonical specs: an
-  // already initialized project, so ordinary edits are not blocked by initialization.
+  // Keep fixture setup isolated from shared project history in the disposable database.
   await withPgClient(async (client) => {
     await client.query(
       `insert into projects(id, organization_id, name, code, status, initialization_status)

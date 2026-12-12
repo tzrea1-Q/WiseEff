@@ -8,6 +8,8 @@ import { recordOperationEvidence, summarizeApiResponse } from "./helpers/operati
 import { seedAcceptanceRoleMatrix } from "./helpers/roleFixtures";
 import { apiRoute } from "./helpers/runtime";
 import { defaultWorkflowAssignees } from "./helpers/semanticBindingFixture";
+import { withPgClient } from "./helpers/database";
+import { acceptanceCast } from "./helpers/cast";
 
 useBrowserDiagnostics(test, {
   expectedApiFailures: [{ method: "GET", path: "/api/v2/projects", status: 404 }]
@@ -23,12 +25,12 @@ async function dismissXiaozeHint(page: Page) {
   }
 }
 
-test.describe("project parameter initialization lock", () => {
+test.describe("project creation without initialization approval", () => {
   test.beforeAll(async () => {
     await seedAcceptanceRoleMatrix();
   });
 
-  test("PARAM-INIT-LOCK-001: non-initialized projects cannot submit ordinary change rounds", async ({
+  test("PARAM-INIT-LOCK-001: new projects reach ordinary draft validation immediately", async ({
     page,
     request
   }, testInfo) => {
@@ -46,7 +48,19 @@ test.describe("project parameter initialization lock", () => {
       }
     });
     expect(created.status(), await created.text()).toBe(201);
-
+    expect((await created.json()).item).toMatchObject({ id: projectId, status: "initialized", parameterCount: 0 });
+    const participation = await request.put(apiRoute(`/api/v1/projects/${projectId}/members/${acceptanceCast.liuMin.userId}`), {
+      headers: adminHeaders(), data: { roles: ["software-user"], expectedRoles: [] }
+    });
+    expect(participation.status(), await participation.text()).toBe(200);
+    await withPgClient(async client => {
+      const result = await client.query(`select
+        (select count(*)::int from project_parameter_initialization_drafts where project_id=$1) drafts,
+        (select count(*)::int from project_parameter_initialization_reviews where project_id=$1) reviews,
+        (select count(*)::int from audit_events where project_id=$1 and kind='project-created') creations,
+        (select count(*)::int from audit_events where project_id=$1 and kind like 'project-initialization-%') decisions`, [projectId]);
+      expect(result.rows[0]).toEqual({ drafts: 0, reviews: 0, creations: 1, decisions: 0 });
+    });
     const submitted = await request.post(apiRoute("/api/v1/parameter-submission-rounds"), {
       headers: adminHeaders(),
       data: {
@@ -65,34 +79,42 @@ test.describe("project parameter initialization lock", () => {
         assignees: defaultWorkflowAssignees
       }
     });
-    expect(submitted.status(), await submitted.text()).toBe(409);
-    expect(await submitted.text()).toMatch(/initialization/i);
+    // An exact draft is still required. No initialization gate should run first.
+    expect(submitted.status(), await submitted.text()).toBe(404);
+    expect((await submitted.json()).error).toMatchObject({ code: "NOT_FOUND", details: { draftId: `lock-draft-${suffix}` } });
 
-    const initialization = await request.get(
-      apiRoute(`/api/v1/parameters/projects/${projectId}/initialization`),
-      { headers: adminHeaders() }
-    );
-    expect(initialization.ok(), await initialization.text()).toBe(true);
-    expect(((await initialization.json()) as { status?: string }).status).toBe("not_initialized");
+    const retired = `/api/v1/parameters/projects/${projectId}/initialization`;
+    for (const [method, path] of [
+      ["GET", retired], ["PUT", `${retired}/draft`], ["POST", `${retired}/submit`],
+      ["GET", "/api/v1/parameters/admin/initialization-reviews"],
+      ["POST", "/api/v1/parameters/admin/initialization-reviews/retired/approve"],
+      ["POST", "/api/v1/parameters/admin/initialization-reviews/retired/reject"]
+    ]) {
+      const response = await request.fetch(apiRoute(path), { method, headers: adminHeaders(), ...(method === "GET" ? {} : { data: {} }) });
+      expect(response.status(), `${method} ${path}`).toBe(404);
+    }
 
-    await page.setViewportSize({ width: 1440, height: 900 });
+    const retiredCalls: string[] = [];
+    page.on("request", req => {
+      if (/\/initialization(?:-reviews|\/|\?|$)/u.test(req.url())) retiredCalls.push(req.url());
+    });
+    await signInBrowserAsRole(page, "admin", `/parameter-admin/projects?q=${suffix}`);
+    await dismissXiaozeHint(page);
+    const row = page.getByRole("row").filter({ hasText: `Lock ${suffix}` });
+    await expect(row).toContainText("在研");
+    await expect(row).not.toContainText("待审阅");
     for (const role of ["admin", "software-user"] as const) {
-      const initializationLoaded = page.waitForResponse(
-        (response) =>
-          response.request().method() === "GET" &&
-          response.url().includes(`/api/v1/parameters/projects/${projectId}/initialization`)
-      );
       await signInBrowserAsRole(page, role, `/parameters?project=${encodeURIComponent(projectId)}`);
       await dismissXiaozeHint(page);
-      await initializationLoaded.catch(() => undefined);
-      await expect(page.getByText("初始化待审阅")).toBeVisible({ timeout: 30_000 });
-      await expect(page.getByText("该项目可查看，初始化通过前暂不可提交普通参数变更。")).toBeVisible();
-      await expect(page.getByRole("button", { name: /^提交审核/ })).toHaveCount(0);
+      await expect(page.getByRole("combobox", { name: "项目", exact: true })).toHaveAttribute("data-value", projectId);
+      await expect(page.getByText("初始化待审阅")).toHaveCount(0);
+      await expect(page.getByText(/初始化通过前/)).toHaveCount(0);
     }
+    expect(retiredCalls).toEqual([]);
 
     await recordOperationEvidence({
       operationId: "PARAM-INIT-LOCK-001",
-      title: "Non-initialized projects show the init lock and refuse ordinary submission rounds",
+      title: "New projects reach normal submission validation without creating an initialization review",
       status: "passed",
       role: "Software User, Admin",
       route: `/parameters?project=${projectId}`,
@@ -106,7 +128,7 @@ test.describe("project parameter initialization lock", () => {
         summarizeApiResponse(submitted, {
           method: "POST",
           path: "/api/v1/parameter-submission-rounds",
-          responseSummary: "409 initialization lock"
+          responseSummary: "404 exact draft missing"
         })
       ]
     });

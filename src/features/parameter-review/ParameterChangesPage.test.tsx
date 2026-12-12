@@ -121,7 +121,7 @@ it.each(["project", "identity", "view"])("stops the remaining batch after %s unm
   const reviewChange = vi.fn().mockReturnValueOnce(pending).mockResolvedValue(undefined);
   const renderPage = (changed: boolean) => <TopBarActionsContext.Provider value={{ setActions: () => {}, setLeadingActions: () => {} }}>
     <ParameterChangesPage state={{ ...initialState, activeRoleId: "admin", currentUserId: changed && change === "identity" ? "u-wang-jie" : "u-xu-yun",
-      changeRequests: requests, parameterSubmissionRounds: [], parameterInitializationReviews: [] }}
+      changeRequests: requests, parameterSubmissionRounds: [] }}
       dispatch={vi.fn()} onNavigate={vi.fn()} parameterActions={{ reviewChange } as never} runtimeMode="mock"
       search={`?project=${changed && change === "project" ? "nebula" : "aurora"}&scope=${changed && change === "view" ? "mine" : "review"}`} />
   </TopBarActionsContext.Provider>;
@@ -156,7 +156,7 @@ it.each([
   ["hardware-committer", null, false], ["hardware-committer", "aurora", true],
   ["software-committer", null, false], ["software-committer", "aurora", true],
   ["software-user", null, false], ["software-user", "aurora", true],
-  ["admin", null, true], ["admin", "nebula", true]
+  ["admin", null, true], ["admin", "aurora", true], ["admin", "nebula", false]
 ])("uses the project duty of API role %s at %s for review access", async (roleId, roleProject, allowed) => {
   const listChangeRequests = vi.fn().mockResolvedValue([]);
   const runtime = { parameterRepository: { listChangeRequests, listSubmissionRounds: vi.fn().mockResolvedValue([]) },
@@ -228,7 +228,7 @@ it("keeps merge actions when a project user also holds a same-rank hardware role
   expect(await screen.findByLabelText("合入链接")).toBeInTheDocument();
 });
 
-it("keeps cached initialization and mock requests inside the current project", () => {
+it("filters mock requests by project and ignores stale initialization queues", () => {
   const request = { ...initialState.changeRequests[0], id: "aurora-request", projectId: "aurora", title: "当前项目变更",
     status: "硬件Committer检视" as const, submissionRoundId: undefined };
   const draft = { id: "aurora-draft", projectId: "aurora", projectName: "Aurora", projectCode: "AUR",
@@ -238,14 +238,15 @@ it("keeps cached initialization and mock requests inside the current project", (
   const review = { id: "aurora-init", draftId: draft.id, projectId: "aurora", status: "pending" as const,
     submittedBy: null, submittedAt: draft.createdAt };
   window.history.replaceState(null, "", "/parameter-changes?project=aurora&scope=review");
-  render(<ParameterChangesPage state={{ ...initialState, activeRoleId: "admin", changeRequests: [request,
+  const stale = { ...initialState, activeRoleId: "admin" as const, changeRequests: [request,
     { ...request, id: "other-request", projectId: "nebula", title: "其他项目变更" }], parameterSubmissionRounds: [],
     parameterInitializationDrafts: [draft, { ...draft, id: "nebula-draft", projectId: "nebula", projectName: "Nebula" }],
-    parameterInitializationReviews: [review, { ...review, id: "nebula-init", draftId: "nebula-draft", projectId: "nebula" }] }}
-    dispatch={vi.fn()} onNavigate={vi.fn()} search={window.location.search} runtimeMode="mock" />);
+    parameterInitializationReviews: [review, { ...review, id: "nebula-init", draftId: "nebula-draft", projectId: "nebula" }] };
+  render(<ParameterChangesPage state={stale} dispatch={vi.fn()} onNavigate={vi.fn()} search={window.location.search} runtimeMode="mock" />);
   const table = screen.getByRole("table", { name: "审阅队列" });
   expect(table).toHaveTextContent("当前项目变更");
-  expect(table).toHaveTextContent("Aurora 初始化");
+  expect(table).not.toHaveTextContent("Aurora 初始化");
+  expect(screen.queryByRole("button", { name: "通过初始化" })).not.toBeInTheDocument();
   expect(table).not.toHaveTextContent("其他项目变更");
   expect(table).not.toHaveTextContent("Nebula 初始化");
 });
@@ -261,7 +262,7 @@ it("restores scope and status on browser navigation without retaining an old con
       return () => window.removeEventListener("popstate", restore);
     }, []);
     return <ParameterChangesPage state={{ ...initialState, activeRoleId: "admin", changeRequests: [request],
-      parameterSubmissionRounds: [], parameterInitializationReviews: [] }} dispatch={vi.fn()} search={search} runtimeMode="mock"
+      parameterSubmissionRounds: [] }} dispatch={vi.fn()} search={search} runtimeMode="mock"
       onNavigate={(url) => { window.history.pushState(null, "", url); setSearch(window.location.search); }} />;
   }
   render(<TopBarActionsContext.Provider value={{ setActions: () => {}, setLeadingActions: () => {} }}><Page /></TopBarActionsContext.Provider>);
@@ -275,4 +276,95 @@ it("restores scope and status on browser navigation without retaining an old con
   await waitFor(() => expect(screen.getByRole("radio", { name: "审阅队列" })).toHaveAttribute("aria-checked", "true"));
   expect(screen.queryByRole("dialog", { name: "打回修改" })).not.toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "待处理请求" })).toBeInTheDocument();
+});
+
+it("opens all review projects with their own duties, excludes other projects and refreshes only that scope", async () => {
+  const projects = ["aurora", "nebula", "unrelated"].map((id) => ({ id, name: id, code: id }));
+  const state = { ...initialState, activeProjectId: "unrelated", configDraft: { ...initialState.configDraft, projects } };
+  const listChangeRequests = vi.fn(async ({ projectId }: { projectId: string }) =>
+    ["硬件Committer检视", "软件Committer检视"].map((status, index) => ({
+      ...initialState.changeRequests[0], projectId, id: projectId + index, title: `节点 ${projectId} ${index}`, status,
+      editSubjectKind: "node-enablement", assignedTo: state.currentUserId, submissionRoundId: undefined
+    })));
+  const listSubmissionRounds = vi.fn().mockResolvedValue([]);
+  const listProjectValueBatchChangeRequests = vi.fn().mockResolvedValue({ items: [] });
+  const runtime = { parameterRepository: { listChangeRequests, listSubmissionRounds }, parameterCatalogRepository: {
+    listProjectValueBatchChangeRequests, listProjectValueChangeRequests: vi.fn().mockResolvedValue({ items: [] }),
+    listMemberRemovalRequests: vi.fn().mockResolvedValue({ items: [] })
+  } } as unknown as AppRuntime;
+  const reviewChange = vi.fn().mockResolvedValue(undefined);
+  window.history.replaceState(null, "", "/parameter-changes");
+  render(<ParameterChangesPage state={state} dispatch={vi.fn()} onNavigate={vi.fn()} search=""
+    runtime={runtime} runtimeMode="api" parameterActions={{ reviewChange } as never}
+    sessionPermissions={["parameter:review", "parameter:view"]}
+    sessionRoles={[{ projectId: "aurora", roleId: "hardware-committer" }, { projectId: "nebula", roleId: "software-committer" }]} />);
+  expect(screen.getByRole("combobox", { name: "项目" })).toHaveTextContent("全部项目");
+  const table = await screen.findByRole("table", { name: "审阅队列" });
+  await within(table).findByText("节点 nebula 1");
+  expect(table).toHaveTextContent("节点 aurora 0");
+  expect(table).not.toHaveTextContent("节点 nebula 0");
+  expect(table).not.toHaveTextContent("节点 aurora 1");
+  expect(listChangeRequests).toHaveBeenCalledTimes(2);
+  expect(listChangeRequests).not.toHaveBeenCalledWith({ projectId: "unrelated" });
+  expect(listProjectValueBatchChangeRequests).toHaveBeenCalledExactlyOnceWith("nebula", undefined);
+  fireEvent.click(screen.getByRole("checkbox", { name: "全选可批量通过的变更" }));
+  fireEvent.click(screen.getByRole("button", { name: "批量通过（2 项）" }));
+  const confirm = screen.getByRole("dialog", { name: "确认批量通过" });
+  expect(confirm).toHaveTextContent("aurora、nebula");
+  fireEvent.click(within(confirm).getByRole("button", { name: "通过 2 项" }));
+  await waitFor(() => expect(listChangeRequests).toHaveBeenCalledTimes(4));
+  expect(reviewChange.mock.calls.map(([input]) => input.requestId)).toEqual(["aurora0", "nebula1"]);
+});
+
+it("requests the exact-owner archive globally and filters by project without changing the shell project", async () => {
+  const listSubmissionRounds = vi.fn(async () => ["aurora", "nebula", "other"].map((id) => ({
+    ...initialState.parameterSubmissionRounds[0], id, projectId: id, projectName: id, status: "硬件Committer检视",
+    items: [{ ...initialState.parameterSubmissionRounds[0].items[0], name: "变更 " + id, editSubjectKind: "node-enablement" }], summary: ""
+  })));
+  const listProjectValueChangeRequests = vi.fn().mockResolvedValue({ items: [] });
+  const runtime = { parameterRepository: { listSubmissionRounds }, parameterCatalogRepository: {
+    listProjectValueChangeRequests, listMemberRemovalRequests: vi.fn().mockResolvedValue({ items: [] })
+  } } as unknown as AppRuntime;
+  const projects = ["aurora", "nebula"].map((id) => ({ id, name: id, code: id }));
+  const state = { ...initialState, configDraft: { ...initialState.configDraft, projects } };
+  const dispatch = vi.fn();
+  window.history.replaceState(null, "", "/parameter-changes?scope=mine&organizationId=org");
+  function Page() {
+    const [search, setSearch] = useState(window.location.search);
+    return <ParameterChangesPage state={state} dispatch={dispatch} search={search} runtimeMode="api" runtime={runtime}
+      onNavigate={(path) => { window.history.pushState(null, "", path); setSearch(window.location.search); }} />;
+  }
+  render(<TopBarActionsContext.Provider value={{ setActions: () => {}, setLeadingActions: () => {} }}><Page /></TopBarActionsContext.Provider>);
+  const table = await screen.findByRole("table", { name: "我的提交" });
+  expect(table).toHaveTextContent("变更 aurora");
+  expect(table).toHaveTextContent("变更 nebula");
+  expect(table).not.toHaveTextContent("变更 other");
+  expect(listSubmissionRounds).toHaveBeenCalledExactlyOnceWith({ mine: true });
+  expect(listProjectValueChangeRequests).toHaveBeenCalledWith("nebula", { mine: true });
+  fireEvent.click(screen.getByRole("combobox", { name: "项目" }));
+  fireEvent.click(await screen.findByRole("option", { name: "nebula" }));
+  await waitFor(() => expect(listSubmissionRounds).toHaveBeenCalledWith({ projectId: "nebula", mine: true }));
+  expect(await screen.findByRole("table", { name: "我的提交" })).not.toHaveTextContent("变更 aurora");
+  expect(window.location.search).toContain("organizationId=org");
+  expect(dispatch).not.toHaveBeenCalledWith(expect.objectContaining({ type: "SET_PROJECT" }));
+  fireEvent.click(screen.getByRole("combobox", { name: "项目" }));
+  fireEvent.click(await screen.findByRole("option", { name: "全部项目" }));
+  await waitFor(() => expect(screen.getByRole("table", { name: "我的提交" })).toHaveTextContent("变更 aurora"));
+  expect(new URLSearchParams(window.location.search).has("project")).toBe(false);
+});
+
+
+it("does not propagate a project administrator duty to other projects or software batch listings", async () => {
+  const listChangeRequests = vi.fn().mockResolvedValue([]);
+  const listProjectValueBatchChangeRequests = vi.fn().mockResolvedValue({ items: [] });
+  const runtime = { parameterRepository: { listChangeRequests, listSubmissionRounds: vi.fn().mockResolvedValue([]) },
+    parameterCatalogRepository: { listProjectValueBatchChangeRequests, listProjectValueChangeRequests: vi.fn().mockResolvedValue({ items: [] }),
+      listMemberRemovalRequests: vi.fn().mockResolvedValue({ items: [] }) } } as unknown as AppRuntime;
+  render(<ParameterChangesPage state={{ ...initialState, activeProjectId: "nebula", activeRoleId: "admin" }}
+    dispatch={vi.fn()} onNavigate={vi.fn()} search="" runtimeMode="api" runtime={runtime}
+    sessionPermissions={["parameter:review", "parameter:view", "admin:access"]}
+    sessionRoles={[{ projectId: "aurora", roleId: "admin" }]} />);
+  await screen.findByText("暂无待审核请求");
+  expect(listChangeRequests).toHaveBeenCalledExactlyOnceWith({ projectId: "aurora" });
+  expect(listProjectValueBatchChangeRequests).not.toHaveBeenCalled();
 });

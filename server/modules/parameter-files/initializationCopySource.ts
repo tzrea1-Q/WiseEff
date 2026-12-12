@@ -27,10 +27,9 @@ export async function loadInitializationCopySources(db: Queryable, storage: Obje
   organizationId: string, projectIds: string[], catalogReleaseId: string) {
   try {
   if (projectIds.length > 32) conflict("完整复制最多支持 32 个来源项目。");
-  const projects = (await db.query<{ initialization_status: string }>(`select initialization_status from public.projects
+  const projects = (await db.query<{ id: string }>(`select id from public.projects
     where organization_id=$1 and id=any($2::text[]) order by id for update nowait`, [organizationId, projectIds])).rows;
   if (projects.length !== new Set(projectIds).size) throw new ApiError("FORBIDDEN", "Every initialization source project must belong to the current organization.");
-  if (projects.some(row => row.initialization_status !== "initialized")) conflict("请先完成来源项目的初始化，再复制其完整配置。");
   const sets = (await db.query<{ id: string; projectId: string; name: string }>(
     `select id,project_id as "projectId",name from public.dts_config_set
      where organization_id=$1 and project_id=any($2::text[]) order by id for update nowait`, [organizationId, projectIds])).rows;

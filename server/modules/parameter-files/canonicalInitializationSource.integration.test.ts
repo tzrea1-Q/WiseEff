@@ -28,10 +28,8 @@ import {
 import { createCanonicalValueDraft } from "../parameter-bindings/drafts/service";
 import { reviewCanonicalValueChange, submitCanonicalValueChange } from "../parameter-bindings/drafts/changeService";
 import {
-  approveReview,
+  createProjectWithSeed,
   previewSnapshot,
-  submitDraft,
-  upsertDraft,
 } from "../parameters/initializationService";
 import { listSourceBindingCandidates } from "../parameters/initializationRepository";
 import { cloneCanonicalInitializationSource } from "./canonicalInitializationSource";
@@ -95,8 +93,8 @@ describe("canonical DTS initialization source", () => {
       [`role-${USER}`, USER, ORG],
     );
     await db.query(
-      "insert into projects(id,organization_id,name,code,status,initialization_status) values ($1,$2,'DTS source','DTS-S','initialized','initialized'),($3,$2,'DTS target','DTS-T','initialized','not_initialized'),($4,$2,'DTS failure target','DTS-F','initialized','not_initialized'),($5,$2,'DTS drift target','DTS-R','initialized','not_initialized')",
-      [SOURCE, ORG, TARGET, FAILURE_TARGET, DRIFT_TARGET],
+      "insert into projects(id,organization_id,name,code,status) values ($1,$2,'DTS source','DTS-S','initialized'),($3,$2,'DTS target','DTS-T','initialized')",
+      [SOURCE, ORG, TARGET],
     );
     await db.query(
       "insert into user_role_bindings(id,user_id,organization_id,project_id,role_id) values ($1,$2,$3,$4,'software-committer')",
@@ -355,7 +353,7 @@ describe("canonical DTS initialization source", () => {
     expect(await Promise.all(targetFilesBefore.rows.map((file) => storage.get(file.storage_key)))).toEqual(targetBytesBefore);
   }, 60_000);
 
-  async function createPendingReview(projectId: string, requestId: string) {
+  async function prepareProjectCopy(projectId: string) {
     const candidates = await listSourceBindingCandidates(db, {
       organizationId: ORG,
       projectIds: [SOURCE],
@@ -369,8 +367,7 @@ describe("canonical DTS initialization source", () => {
       selectedModuleIds: [],
       selectedRisks: [],
     });
-    const draft = await upsertDraft(db, auth, {
-      projectId,
+    const seed = {
       projectName: projectId,
       projectCode: projectId.toUpperCase(),
       ownerUserId: USER,
@@ -383,12 +380,11 @@ describe("canonical DTS initialization source", () => {
       bindingSnapshots: snapshots,
       emptyLibrary: false,
       notes: "canonical initialization boundary",
-    }, { requestId: `${requestId}:draft` });
-    const review = await submitDraft(db, auth, { projectId }, { requestId: `${requestId}:submit` });
-    return { selected, snapshots, draft, review };
+    };
+    return { selected, input: { id: projectId, name: projectId, code: seed.projectCode, seed } };
   }
 
-  async function approvalContext(requestId: string, objectStore: ObjectStore) {
+  async function copyContext(requestId: string, objectStore: ObjectStore) {
     const catalogSnapshot = await loadPublishedCatalog(getRootPostgresPool(db)!);
     if (!catalogSnapshot) throw new Error("Published Catalog fixture is unavailable");
     return {
@@ -401,11 +397,7 @@ describe("canonical DTS initialization source", () => {
   }
 
   it("cleans uploaded target objects after a deferred constraint rejects COMMIT", async () => {
-    await db.query(
-      "insert into projects(id,organization_id,name,code,status,initialization_status) values ($1,$2,'Commit target','DTS-C','initialized','not_initialized')",
-      [COMMIT_TARGET, ORG],
-    );
-    const pending = await createPendingReview(COMMIT_TARGET, "init902-dts-commit-failure");
+    const pending = await prepareProjectCopy(COMMIT_TARGET);
     const sourceBefore = await exportCanonicalBindingSource(db, storage, auth, {
       projectId: SOURCE,
       bindingId: pending.selected.sourceBindingId,
@@ -425,13 +417,13 @@ describe("canonical DTS initialization source", () => {
         raise exception 'injected initialization COMMIT failure' using errcode='23514';
       end $$;
       create constraint trigger init902_reject_commit
-      after update on projects deferrable initially deferred for each row
+      after insert on projects deferrable initially deferred for each row
       when (new.id='${COMMIT_TARGET}' and new.initialization_status='initialized')
       execute function init902_reject_commit();
     `);
     try {
-      await expect(approveReview(db, auth, { reviewId: pending.review.id },
-        await approvalContext("init902-dts-commit-attempt", trackedStore),
+      await expect(createProjectWithSeed(db, auth, pending.input,
+        await copyContext("init902-dts-commit-attempt", trackedStore),
       )).rejects.toMatchObject({ code: "23514" });
       expect(storageKeys).toHaveLength(2);
       for (const storageKey of storageKeys) await expect(storage.get(storageKey)).rejects.toThrow();
@@ -442,20 +434,20 @@ describe("canonical DTS initialization source", () => {
         (select count(*)::int from project_parameter_files where project_id=$1) as files,
         (select initialization_status from projects where id=$1) as status`,
       [COMMIT_TARGET])).rows[0];
-      expect({ ...counts, bindings: targetState.bindings.length, values: targetState.values.length }).toEqual({ config_sets: 0, files: 0, bindings: 0, values: 0, status: "initialization_pending_review" });
+      expect({ ...counts, bindings: targetState.bindings.length, values: targetState.values.length }).toEqual({ config_sets: 0, files: 0, bindings: 0, values: 0, status: null });
       expect(await exportCanonicalBindingSource(db, storage, auth, {
         projectId: SOURCE, bindingId: pending.selected.sourceBindingId,
       })).toEqual(sourceBefore);
     } finally {
       await db.query("drop trigger init902_reject_commit on projects; drop function init902_reject_commit()");
     }
-    expect((await approveReview(db, auth, { reviewId: pending.review.id },
-      await approvalContext("init902-dts-commit-retry", storage),
-    )).status).toBe("approved");
+    expect((await createProjectWithSeed(db, auth, pending.input,
+      await copyContext("init902-dts-commit-retry", storage),
+    )).status).toBe("initialized");
   }, 60_000);
 
   it("cleans objects and rolls back the target when a later source object write fails", async () => {
-    const pending = await createPendingReview(FAILURE_TARGET, "init902-dts-object-failure");
+    const pending = await prepareProjectCopy(FAILURE_TARGET);
     const createdStorageKeys: string[] = [];
     let putCount = 0;
     const failingStore: ObjectStore = {
@@ -469,11 +461,11 @@ describe("canonical DTS initialization source", () => {
       },
     };
 
-    await expect(approveReview(
+    await expect(createProjectWithSeed(
       db,
       auth,
-      { reviewId: pending.review.id },
-      await approvalContext("init902-dts-object-failure-attempt", failingStore),
+      pending.input,
+      await copyContext("init902-dts-object-failure-attempt", failingStore),
     )).rejects.toThrow("injected second initialization object failure");
     expect(putCount).toBe(2);
     expect(createdStorageKeys).toHaveLength(1);
@@ -487,13 +479,13 @@ describe("canonical DTS initialization source", () => {
     );
     expect(afterFailure.rows[0]).toEqual({ config_sets: 0, files: 0, bindings: 0 });
 
-    const approved = await approveReview(
+    const approved = await createProjectWithSeed(
       db,
       auth,
-      { reviewId: pending.review.id },
-      await approvalContext("init902-dts-object-failure-retry", storage),
+      pending.input,
+      await copyContext("init902-dts-object-failure-retry", storage),
     );
-    expect(approved.status).toBe("approved");
+    expect(approved.status).toBe("initialized");
     const afterRetry = await db.query<{ config_sets: number; files: number; bindings: number }>(
       `select
          (select count(*)::int from dts_config_set where organization_id=$1 and project_id=$2) as config_sets,
@@ -505,7 +497,7 @@ describe("canonical DTS initialization source", () => {
   }, 60_000);
 
   it("rejects current source file and membership drift while the canonical Binding pin is unchanged", async () => {
-    const pending = await createPendingReview(DRIFT_TARGET, "init902-dts-source-drift");
+    const pending = await prepareProjectCopy(DRIFT_TARGET);
     const sourceValueBefore = (await db.query<{ current_value_id: string }>(
       `select current_value_id
          from parameter_catalog.current_project_parameter_bindings
@@ -546,11 +538,11 @@ describe("canonical DTS initialization source", () => {
       [ORG, sourceFile.id],
     );
 
-    await expect(approveReview(
+    await expect(createProjectWithSeed(
       db,
       auth,
-      { reviewId: pending.review.id },
-      await approvalContext("init902-dts-source-tip-drift", storage),
+      pending.input,
+      await copyContext("init902-dts-source-tip-drift", storage),
     )).rejects.toMatchObject({ code: "CONFLICT" });
     expect((await db.query<{ count: number }>(
       `select count(*)::int as count from project_parameter_files where organization_id=$1 and project_id=$2`,
@@ -558,7 +550,7 @@ describe("canonical DTS initialization source", () => {
     )).rows[0]!.count).toBe(0);
 
     // Restore the pinned file tip, then exercise the separate phantom-member
-    // branch against the same still-pending review.
+    // branch against the same captured preview.
     await db.query(
       `update project_parameter_files set current_version_id=$1 where organization_id=$2 and id=$3`,
       [sourceFile.current_version_id, ORG, sourceFile.id],
@@ -578,11 +570,11 @@ describe("canonical DTS initialization source", () => {
       [pending.selected.sourceConfigSetId, ORG, phantom.id],
     );
 
-    await expect(approveReview(
+    await expect(createProjectWithSeed(
       db,
       auth,
-      { reviewId: pending.review.id },
-      await approvalContext("init902-dts-source-drift-approve", storage),
+      pending.input,
+      await copyContext("init902-dts-source-drift-copy", storage),
     )).rejects.toMatchObject({ code: "CONFLICT" });
     const afterRefusal = await db.query<{ config_sets: number; files: number; bindings: number; current_value_id: string }>(
       `select

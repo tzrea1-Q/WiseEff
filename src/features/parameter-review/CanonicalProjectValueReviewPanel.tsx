@@ -30,6 +30,8 @@ type CanonicalProjectValueReviewPanelProps = {
   projectId: string;
   repository?: ParameterCatalogRepository;
   canReview?: boolean;
+  /** Batch listings have a stricter access check than individual value changes. */
+  allowBatchList?: boolean;
   currentUserId?: string;
   /** Canonical request id from ?request=. A stale id must not select row 1. */
   initialRequestId?: string;
@@ -38,6 +40,8 @@ type CanonicalProjectValueReviewPanelProps = {
   /** Personal tracking view asks the server for the authenticated user's rows. */
   mineOnly?: boolean;
   detailOnly?: boolean;
+  /** Set by the unified queue. Untyped historical links still resolve both kinds. */
+  requestKind?: "single" | "batch";
   externalView?: "pending" | "history";
   refreshVersion?: number;
   onRequestsChanged?: () => void;
@@ -173,11 +177,13 @@ export function CanonicalProjectValueReviewPanel({
   projectId,
   repository,
   canReview = true,
+  allowBatchList = true,
   currentUserId,
   initialRequestId,
   onSelectRequest,
   mineOnly = false,
   detailOnly = false,
+  requestKind,
   externalView,
   refreshVersion = 0,
   onRequestsChanged,
@@ -186,6 +192,11 @@ export function CanonicalProjectValueReviewPanel({
   parameters = []
 }: CanonicalProjectValueReviewPanelProps) {
   const canonicalRepository = repository;
+  const detailKind = detailOnly ? requestKind : undefined;
+  const canListBatches = detailKind !== "single" && allowBatchList && (mineOnly || canReview);
+  const listAvailable = detailKind === "batch"
+    ? canListBatches && Boolean(canonicalRepository?.listProjectValueBatchChangeRequests)
+    : Boolean(canonicalRepository?.listProjectValueChangeRequests);
   const tabsId = useId();
   const [view, setView] = useState<ReviewView>(externalView ?? "pending");
   const [requests, setRequests] = useState<readonly CanonicalRequest[]>([]);
@@ -268,10 +279,10 @@ export function CanonicalProjectValueReviewPanel({
     deepLinkRequestRef.current = initialRequestId ?? null;
     setStaleRequestId(null);
     setSelectedId(null);
-  }, [initialRequestId, projectId]);
+  }, [initialRequestId, projectId, detailKind]);
 
   useEffect(() => {
-    if (!canonicalRepository?.listProjectValueChangeRequests) return;
+    if (!canonicalRepository || !listAvailable) return;
     let cancelled = false;
     setLoading(true);
     setError(null);
@@ -290,17 +301,16 @@ export function CanonicalProjectValueReviewPanel({
       ...(deepLinkRequestId || view !== "pending" ? {} : { status: "pending" as const }),
       ...(mineOnly ? { mine: true } : {})
     };
-    void canonicalRepository.listProjectValueChangeRequests(
-      projectId,
-      // A deep link is loaded without a status filter so a terminal request can
-      // open directly in the history view. Normal queue loads remain bounded.
-      Object.keys(query).length > 0 ? query : undefined
-    )
+    // Explicit detail knows its request family. A failed sibling endpoint
+    // must not hide an otherwise readable request or change the target.
+    const filter = Object.keys(query).length > 0 ? query : undefined;
+    const singles = detailKind === "batch" ? Promise.resolve({ items: [] })
+      : canonicalRepository.listProjectValueChangeRequests!(projectId, filter);
+    void singles
       .then(async (response) => {
         if (cancelled) return;
-        const batchResponse = canonicalRepository.listProjectValueBatchChangeRequests && (mineOnly || canReview)
-          ? await canonicalRepository.listProjectValueBatchChangeRequests(projectId,
-            Object.keys(query).length > 0 ? query : undefined)
+        const batchResponse = canListBatches && canonicalRepository.listProjectValueBatchChangeRequests
+          ? await canonicalRepository.listProjectValueBatchChangeRequests(projectId, filter)
           : { items: [] as BatchRequest[] };
         if (cancelled) return;
         const nextBatches = batchResponse.items.filter((request) =>
@@ -333,7 +343,7 @@ export function CanonicalProjectValueReviewPanel({
             deepLinkRequestRef.current = null;
             return;
           }
-          if (!mineOnly && canonicalRepository.getProjectValueBatchChangeRequest) {
+          if (detailKind !== "single" && !mineOnly && canonicalRepository.getProjectValueBatchChangeRequest) {
             try {
               const batch = (await canonicalRepository.getProjectValueBatchChangeRequest(projectId, deepLinkRequestId)).item;
               if (cancelled) return;
@@ -396,7 +406,7 @@ export function CanonicalProjectValueReviewPanel({
     return () => {
       cancelled = true;
     };
-  }, [batchRefresh, canReview, canonicalRepository, currentUserId, detailOnly, initialRequestId, mineOnly, projectId, refreshVersion, view]);
+  }, [batchRefresh, canListBatches, canonicalRepository, currentUserId, detailKind, detailOnly, initialRequestId, listAvailable, mineOnly, projectId, refreshVersion, view]);
 
   useEffect(() => {
     if (!batchSelected || !batchRequest || batchDetailLoadedId === batchRequest.id) return;
@@ -478,7 +488,7 @@ export function CanonicalProjectValueReviewPanel({
     return () => { cancelled = true; };
   }, [canonicalRepository, projectId, selectedRequestId]);
 
-  if (!canonicalRepository?.listProjectValueChangeRequests || (!mineOnly && !canonicalRepository.reviewProjectValueChangeRequest)) {
+  if (!canonicalRepository || !listAvailable || (!mineOnly && !canonicalRepository.reviewProjectValueChangeRequest)) {
     return (
       <section className="canonical-project-value-review" aria-label={mineOnly ? "我的参数提交" : "软件配置审核"}>
         <p role="alert">新版参数请求暂不可用，请稍后重试。</p>

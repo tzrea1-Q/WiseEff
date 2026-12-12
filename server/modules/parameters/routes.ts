@@ -16,17 +16,7 @@ import { listCatalogBindingRowsForProject, loadPublishedCatalog, readCanonicalBi
 import { catalogLegacyGoneResult, LEGACY_WRITE_GONE_MESSAGE } from "../parameter-catalog-api/legacy/gone";
 import { ApiError } from "../../shared/http/errors";
 import type { RouteRequest, WiseEffRouter } from "../../shared/http/router";
-import {
-  approveReview,
-  getProjectInitializationStatus,
-  listPendingReviews,
-  previewSnapshot,
-  previewCompleteProjectCopy,
-  rejectReview,
-  submitDraft,
-  upsertDraft
-} from "./initializationService";
-import { getDraftByProject } from "./initializationRepository";
+import { createProjectWithSeed, previewSnapshot, previewCompleteProjectCopy } from "./initializationService";
 import {
   createProjectForAuth,
   deleteProjectForAuth,
@@ -66,14 +56,11 @@ import {
   listParametersQuerySchema,
   moveParameterModuleBodySchema,
   parameterModuleParamsSchema,
-  paramsWithInitializationReviewIdSchema,
   paramsWithRoundIdSchema,
   parseDtsImportBodySchema,
   previewInitializationSnapshotBodySchema,
-  rejectInitializationReviewBodySchema,
   reviewChangeBodySchema,
   saveDraftBodySchema,
-  upsertInitializationDraftBodySchema,
   submitRoundBodySchema,
   updateParameterModuleBodySchema,
   updateProjectBodySchema
@@ -326,16 +313,18 @@ export function registerParameterRoutes(
     const body = parseWithSchema(createProjectBodySchema, request.body, "Invalid project create payload.");
     const scope = { invocation: parameterInvocation(auth) };
     const projectId = await resolveProjectCreateId(db, auth, body.id?.trim() || slugifyProjectId(body.code), Boolean(body.id?.trim()), scope);
-    const item = await createProjectForAuth(
-      db,
-      auth,
-      {
-        id: projectId,
-        name: body.name.trim(),
-        code: body.code.trim().toUpperCase()
-      },
-      { requestId: request.requestId, ...scope }
-    );
+    const project = { id: projectId, name: body.name.trim(), code: body.code.trim().toUpperCase() };
+    const pool = body.seed && !body.seed.emptyLibrary ? getRootPostgresPool(db) : null;
+    const item = body.seed
+      ? await createProjectWithSeed(db, auth, { ...project, seed: {
+          ...body.seed,
+          bindingSnapshots: body.seed.bindingSnapshots.map(snapshot => ({ ...snapshot, effectiveValue: snapshot.effectiveValue }))
+        } }, {
+          requestId: request.requestId, invocation: scope.invocation ?? createUserInvocation(auth),
+          refusalSink: refusalAuditSink, objectStore: options.objectStore,
+          catalogSnapshot: pool ? await loadPublishedCatalog(pool) ?? undefined : undefined
+        })
+      : await createProjectForAuth(db, auth, project, { requestId: request.requestId, ...scope });
 
     return { status: 201, body: { item } };
   });
@@ -731,43 +720,6 @@ export function registerParameterRoutes(
     return { status: 200, body: result };
   });
 
-  router.get("/api/v1/parameters/projects/:projectId/initialization", async (request) => {
-    const db = requireDb(options.db);
-    const auth = await parameterRequestAccess(options.db, createUserInvocation(await options.getCurrentAuthContext(request)), request);
-    const params = parseWithSchema(paramsWithProjectIdSchema, request.params);
-    const status = await getProjectInitializationStatus(db, auth, params.projectId);
-    const draft = await getDraftByProject(db, {
-      organizationId: parameterOrganizationId(auth),
-      projectId: params.projectId
-    });
-    return { status: 200, body: { status, draft } };
-  });
-
-  router.put("/api/v1/parameters/projects/:projectId/initialization/draft", async (request) => {
-    const db = requireDb(options.db);
-    const auth = await parameterRequestAccess(options.db, createUserInvocation(await options.getCurrentAuthContext(request)), request);
-    const params = parseWithSchema(paramsWithProjectIdSchema, request.params);
-    const body = parseWithSchema(
-      upsertInitializationDraftBodySchema,
-      request.body,
-      "Invalid initialization draft payload."
-    );
-    const item = await upsertDraft(
-      db,
-      auth,
-      {
-        projectId: params.projectId,
-        ...body,
-        bindingSnapshots: body.bindingSnapshots.map((snapshot) => ({
-          ...snapshot,
-          effectiveValue: snapshot.effectiveValue as unknown
-        }))
-      },
-      { requestId: request.requestId, objectStore: options.objectStore }
-    );
-    return { status: 200, body: { item } };
-  });
-
   router.post("/api/v1/parameters/projects/:projectId/initialization/preview", async (request) => {
     const db = requireDb(options.db);
     const auth = await parameterRequestAccess(options.db, createUserInvocation(await options.getCurrentAuthContext(request)), request);
@@ -796,54 +748,5 @@ export function registerParameterRoutes(
     if (!options.objectStore) throw new ApiError("CONFLICT", "Source storage is unavailable.");
     return { status: 200, body: await previewCompleteProjectCopy(db, options.objectStore, auth, {
       projectId: params.projectId, ...body, supplementSourceProjectIds: body.supplementSourceProjectIds ?? [] }) };
-  });
-
-  router.post("/api/v1/parameters/projects/:projectId/initialization/submit", async (request) => {
-    const db = requireDb(options.db);
-    const auth = await parameterRequestAccess(options.db, createUserInvocation(await options.getCurrentAuthContext(request)), request);
-    const params = parseWithSchema(paramsWithProjectIdSchema, request.params);
-    const item = await submitDraft(db, auth, { projectId: params.projectId }, { requestId: request.requestId });
-    return { status: 201, body: { item } };
-  });
-
-  router.get("/api/v1/parameters/admin/initialization-reviews", async (request) => {
-    const db = requireDb(options.db);
-    const auth = await parameterRequestAccess(options.db, createUserInvocation(await options.getCurrentAuthContext(request)), request);
-    const items = await listPendingReviews(db, auth);
-    return { status: 200, body: { items } };
-  });
-
-  router.post("/api/v1/parameters/admin/initialization-reviews/:reviewId/approve", async (request) => {
-    const db = requireDb(options.db);
-    const auth = await parameterRequestAccess(options.db, createUserInvocation(await options.getCurrentAuthContext(request)), request);
-    const params = parseWithSchema(paramsWithInitializationReviewIdSchema, request.params);
-    const pool = getRootPostgresPool(db);
-    const catalogSnapshot = pool ? await loadPublishedCatalog(pool) : null;
-    const item = await approveReview(db, auth, { reviewId: params.reviewId }, {
-      requestId: request.requestId,
-      invocation: parameterInvocation(auth) ?? createUserInvocation(auth),
-      refusalSink: refusalAuditSink,
-      objectStore: options.objectStore,
-      catalogSnapshot: catalogSnapshot ?? undefined
-    });
-    return { status: 200, body: { item } };
-  });
-
-  router.post("/api/v1/parameters/admin/initialization-reviews/:reviewId/reject", async (request) => {
-    const db = requireDb(options.db);
-    const auth = await parameterRequestAccess(options.db, createUserInvocation(await options.getCurrentAuthContext(request)), request);
-    const params = parseWithSchema(paramsWithInitializationReviewIdSchema, request.params);
-    const body = parseWithSchema(
-      rejectInitializationReviewBodySchema,
-      request.body,
-      "Invalid initialization reject payload."
-    );
-    const item = await rejectReview(
-      db,
-      auth,
-      { reviewId: params.reviewId, reason: body.reason },
-      { requestId: request.requestId }
-    );
-    return { status: 200, body: { item } };
   });
 }

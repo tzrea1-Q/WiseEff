@@ -215,11 +215,16 @@ test.describe("canonical dashboard lifecycle on a real API", () => {
     await page.getByRole("option", { name: "全部项目", exact: true }).click();
     await expect(page.locator('[data-kpi="openItemCount"] dd')).toHaveText("1");
     await page.getByRole("button", { name: /处理待审阅参数变更/ }).click();
-    const projectChoice = page.getByRole("dialog", { name: "选择要查看的项目" });
-    await expect(projectChoice).toBeVisible();
-    await expect(projectChoice.getByRole("button", { name: "Private dashboard project", exact: true })).toHaveCount(0);
+    await expect(page).toHaveURL((url) => url.pathname === "/parameter-changes" && url.searchParams.get("scope") === "review"
+      && !url.searchParams.has("project") && !url.searchParams.has("projectId"));
+    await expect(page.getByRole("dialog", { name: "选择要查看的项目" })).toHaveCount(0);
+    const projectChoice = page.getByRole("combobox", { name: "项目", exact: true });
+    await expect(projectChoice).toHaveText("全部项目");
+    await expect(page.getByRole("table", { name: "审阅队列" })).toContainText("Canonical dashboard local");
+    await projectChoice.click();
+    await expect(page.getByRole("option", { name: "Private dashboard project", exact: true })).toHaveCount(0);
     await page.screenshot({ path: info.outputPath("canonical-dashboard-project-choice.png"), animations: "disabled" });
-    const chosenProject = projectChoice.getByRole("button", { name: "Canonical dashboard local", exact: true });
+    const chosenProject = page.getByRole("option", { name: "Canonical dashboard local", exact: true });
     await chosenProject.focus();
     await chosenProject.press("Enter");
     await expect(page).toHaveURL((url) => url.pathname === "/parameter-changes" && url.searchParams.get("scope") === "review"

@@ -326,31 +326,31 @@ export const acceptanceRequirements: AcceptanceRequirement[] = [
   {
     id: "PARAM-INIT-WIZARD-001",
     workflow: "C",
-    title: "Creator completes project parameter initialization with sources and selection and reaches pending review.",
+    title: "A creator selects source parameters and confirms an atomic project copy.",
     required: false
   },
   {
     id: "PARAM-INIT-EMPTY-001",
     workflow: "C",
-    title: "Explicit empty-library initialization can be approved to initialized with zero bindings.",
+    title: "An empty project starts in development with zero bindings and no approval request.",
     required: false
   },
   {
     id: "PARAM-INIT-REVIEW-001",
     workflow: "C",
-    title: "Admin approves an initialization review; the project unlocks and bindings match the snapshot.",
+    title: "Creation materializes the confirmed source snapshot without a pending initialization review.",
     required: false
   },
   {
     id: "PARAM-INIT-REJECT-001",
     workflow: "C",
-    title: "Admin rejects initialization with a reason; the creator can revise and resubmit.",
+    title: "A failed source preview keeps the selection for correction and retry without creating a project.",
     required: false
   },
   {
     id: "PARAM-INIT-LOCK-001",
     workflow: "C",
-    title: "Non-initialized projects cannot submit normal typed binding change rounds.",
+    title: "New projects reach ordinary draft validation without a separate initialization lock.",
     required: false
   },
   {

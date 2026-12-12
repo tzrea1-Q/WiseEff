@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { resolveParamAdminProjectsReturnPath, resolveSharedDtsiUsageReturnPath } from "./useParamAdminProjectsSearch";
+import { parseParamAdminProjectsSearch, resolveParamAdminProjectsReturnPath, resolveSharedDtsiUsageReturnPath } from "./useParamAdminProjectsSearch";
 
 describe("project list return context", () => {
+  it("removes retired approval filters from bookmarked project lists", () => {
+    expect(parseParamAdminProjectsSearch("?status=initialization_pending_review").statuses).toEqual([]);
+    expect(parseParamAdminProjectsSearch("?status=archived,initialization_rejected,maintenance").statuses)
+      .toEqual(["archived", "maintenance"]);
+  });
+
   it("restores supported list filters and paging from a nested project route", () => {
     const returnTo = "/parameter-admin/projects?q=Aurora&status=maintenance&sort=updated-desc&page=2";
     expect(resolveParamAdminProjectsReturnPath(`?returnTo=${encodeURIComponent(returnTo)}`)).toBe(returnTo);

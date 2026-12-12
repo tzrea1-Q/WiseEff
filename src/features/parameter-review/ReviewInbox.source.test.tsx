@@ -61,3 +61,36 @@ describe("whole-source requests in the shared inbox", () => {
     expect(screen.queryByRole("complementary", { name: "审阅详情" })).not.toBeInTheDocument();
   });
 });
+
+describe("global change center", () => {
+  it("binds details to the row project, navigates the filtered order and checks the role again", async () => {
+    const f = setup();
+    const second = { ...request, id: "other-source", projectId: "nebula", reason: "另一项目修改", createdAt: "2026-10-20T00:00:00Z" };
+    f.list.mockResolvedValueOnce([request]).mockResolvedValueOnce([second]);
+    f.get.mockResolvedValueOnce(request).mockResolvedValueOnce(second);
+    render(<ReviewInbox projectId="" projectIds={["aurora", "nebula"]} canReviewProjectIds={["aurora"]}
+      repository={{} as ParameterCatalogRepository} sourceRepository={f.source}
+      state={{ ...initialState, currentUserId: "reviewer" }} search="" legacyRows={[]} renderLegacyDetail={() => null} />);
+    expect(await screen.findByRole("button", { name: "批准并应用 DTS" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "上一条变更" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "下一条变更" }));
+    await waitFor(() => expect(f.get).toHaveBeenLastCalledWith("nebula", "other-source"));
+    expect(screen.getByRole("button", { name: "下一条变更" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "批准并应用 DTS" })).not.toBeInTheDocument();
+    expect(new URLSearchParams(window.location.search).get("project")).toBeNull();
+  });
+
+  it("keeps successful request types visible and limits personal batch reads to authorized projects", async () => {
+    const f = setup();
+    f.list.mockResolvedValueOnce([request]).mockResolvedValueOnce([]);
+    const batch = vi.fn().mockRejectedValue(new Error("offline"));
+    const repository = { listProjectValueBatchChangeRequests: batch } as unknown as ParameterCatalogRepository;
+    render(<ReviewInbox projectId="" projectIds={["aurora", "nebula"]} mineOnly
+      sessionRoles={[{ projectId: "aurora", roleId: "software-user" }]} repository={repository} sourceRepository={f.source}
+      state={{ ...initialState, currentUserId: "author" }} search="" legacyRows={[]} renderLegacyDetail={() => null} />);
+    expect(await screen.findByRole("table", { name: "我的提交" })).toHaveTextContent("整文件注释修改");
+    expect(screen.getByText(/部分请求未能加载/)).toBeVisible();
+    expect(batch).toHaveBeenCalledExactlyOnceWith("aurora", { mine: true });
+    expect(f.list).toHaveBeenCalledWith("nebula", { mine: true });
+  });
+});

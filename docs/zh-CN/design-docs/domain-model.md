@@ -58,19 +58,19 @@
 
 `ParameterModule` 是组织的业务分类树。业务模块可以容纳多个根主体；所属子 NodeType 继承驱动的放置位置，保留的未分类根是明确的回退目标。主体登记与识别独立于模块身份，展示别名不改变 Catalog 身份（ADR-0053）。已有 `driver-group`、`node-type` 模块及其来源键保留为历史证据，当前写入不能创建、移动或选择它们。旧 Binding 保留历史引用；规范 Binding 从登记 placement 推导有效业务模块。注册表中的定义数与实测处数仍是不同事实。组织驱动 schema overlay 仍是独立解析证据（ADR-0008）。
 | `ProjectMember` | 预留通用项目成员与项目可见性 ACL（TD-121）。项目审核工作流角色（`hardware-committer`、`software-committer`、`software-user`）已通过项目审核角色治理交付，由项目管理入口独立配置，不折入组织管理（ADR-0037） |
-| `ProjectInitializationDraft` | 项目参数初始化草稿 |
-| `ProjectInitializationReview` | 初始化审阅记录 |
+| `ProjectInitializationDraft` | 历史项目初始化草稿 |
+| `ProjectInitializationReview` | 历史初始化审阅记录 |
 
 关键规则：
 
 - 项目状态影响参数是否可编辑。
-- 未初始化项目只能进入初始化流程，不允许普通参数变更。
+- 创建时可选择复制来源。0399 关闭历史待审请求，保留旧记录和现有生命周期，不应用待审快照。普通参数变更独立授权和审核。
 
 ### 2.3 参数管理
 
 | 实体 | 说明 |
 | --- | --- |
-| `ProjectParameterInitializationDraft` / `Review` | Durable one-time semantic binding snapshot + admin review (`initialization_status` on `projects`; migration `0091`) |
+| `ProjectParameterInitializationDraft` / `Review` | 历史复制快照和审阅记录，0399 后不再接受新审批 |
 | `ParameterDefinition` | 参数定义，包含名称、说明、格式、模块、默认范围和风险；通过 `parameter_module_id` 挂到组织级 `parameter_modules` 树 |
 | `ProjectParameterValue` | 某项目下某参数的当前值、推荐值、范围和单位 |
 | `ParameterHistoryEntry` | 参数值历史版本 |

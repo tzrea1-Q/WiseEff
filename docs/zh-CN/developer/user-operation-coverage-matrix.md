@@ -94,11 +94,11 @@
 - `DTS-RELOAD-HANDOFF-001`：深链 `/dts-reload?project=` 与 `?bindingIds=` 过滤候选且不填入本轮托盘；`coverage: automated`。
 - `DTS-RELOAD-PROMOTE-001`：通过 API 从成功普通重载运行把已存调试值写成参数草稿后停止（不建 CR、不自动提交）；`coverage: automated`。
 - `PARAM-ADMIN-003`：PC 1440×900 下，Admin 在 `/parameter-admin/projects` 的 DataTable 经 URL `q`/`status`/`sort` 搜索、筛选、排序与分页；刷新、`popstate`、后退与前进都恢复状态；键盘进入行且编辑/删除隔离不冒泡，页面不横向溢出。`coverage: automated`，见 `e2e/acceptance/parameter-admin-projects.acceptance.spec.ts`。
-- `PARAM-INIT-WIZARD-001`：创建者完成项目参数初始化（选源 + 勾选）并进入待审阅；单测/服务端已覆盖；playwright-cli 证据见 `work/ui-checks/param-init/`；完整浏览器 e2e 待语义 binding 选择器落地后补。
-- `PARAM-INIT-EMPTY-001`：显式空库初始化可批准为 `initialized` 且零 binding（mock Port + 服务端）；专用 e2e 待补。
-- `PARAM-INIT-REVIEW-001`：Admin 在 `/parameter-review` 批准初始化后解锁并物化 binding；服务端 + App Port；playwright-cli 审阅页证据见 `work/ui-checks/param-init/review-*`。
-- `PARAM-INIT-REJECT-001`：Admin 带原因驳回后创建者可修订再提交（reducer + 服务端）；专用浏览器 e2e 待补。
-- `PARAM-INIT-LOCK-001`：未 `initialized` 项目不能提交常规 typed binding 变更轮次；`coverage: automated`，见 `e2e/acceptance/parameter-initialization-lock.acceptance.spec.ts`。
+- `PARAM-INIT-WIZARD-001` 选择来源和参数，确认后在同一事务中完成创建与复制。见 `e2e/acceptance/issue902-canonical-initialization.acceptance.spec.ts`。
+- `PARAM-INIT-EMPTY-001` 创建空项目，验证项目直接在研、没有绑定和初始化审批。见 `e2e/acceptance/organization-project-scope.acceptance.spec.ts`。
+- `PARAM-INIT-REVIEW-001` 创建独立配置副本并确认可立即使用。见 `e2e/acceptance/shared-dtsi-project-copy.acceptance.spec.ts`。
+- `PARAM-INIT-REJECT-001` 来源过期时创建回滚，重新预览后可重试。见 `e2e/acceptance/shared-dtsi-project-copy.acceptance.spec.ts`。
+- `PARAM-INIT-LOCK-001` 普通参数变更直接进入业务校验，旧审批接口已退役。见 `e2e/acceptance/parameter-initialization-lock.acceptance.spec.ts`。
 - `PROJ-OPS-001`：已被 `PROJ-CONFIG-CUTOVER-001` 取代：PC 1440×900 下旧深链重定向到配置工作台等价上下文；未知项目 ID 仍显示 not-found；自动化归属 `e2e/acceptance/project-configuration-workbench.acceptance.spec.ts`。
 - `PROJ-CONFIG-PRIVATE-SHARED-001`：Admin 在项目配置工作台独立发布私有源码，显式预览、取消、确认精确共享闭包转换；当前资源停用失败后保留输入并可重试，文件版本和参数关联保持身份，转换来源只读。`coverage: automated`；断言 `ui, api, screenshot`；见 `e2e/acceptance/project-configuration-workbench.acceptance.spec.ts`。
 - `PROJ-OPS-002`：已被 `PROJ-CONFIG-READ-001` / `PROJ-CONFIG-CUTOVER-001` 取代：PC 1440×900 工作台布局证据，无截断或页面级横向溢出。

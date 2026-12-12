@@ -26,7 +26,12 @@ describe("organization workspace summary through HTTP and PostgreSQL", () => {
       ('summary-request','summary-target','summary-member','hardware-user','hardware-committer','pending'),
       ('summary-decided','summary-target','summary-admin','software-user','software-committer','approved'),
       ('summary-other','summary-home','summary-platform','software-user','software-committer','pending')`);
-    await db.query("update projects set initialization_status='initialization_draft' where id='summary-project-1'");
+    await db.query(`insert into parameter_definitions(id,organization_id,name,description,explanation,config_format,module,default_range,unit,risk)
+      values('summary-definition','summary-target','Parameter','','','dts','Module','','','Low')`);
+    await db.query(`insert into project_parameter_values(id,organization_id,project_id,parameter_definition_id,current_value,recommended_value)
+      values('summary-value','summary-target','summary-project-1','summary-definition','0','1')`);
+    await db.query(`insert into parameter_drafts(id,organization_id,project_id,project_parameter_value_id,user_id,target_value,reason)
+      values('summary-current','summary-target','summary-project-1','summary-value',null,'1','Retained work')`);
     await db.query(`insert into project_parameter_initialization_drafts(id,organization_id,project_id,project_name,project_code,owner_user_id,created_by_user_id)
       values('summary-handover','summary-target','summary-project-1','Retained draft','SUMMARY',null,'summary-admin')`);
   });
@@ -54,7 +59,7 @@ describe("organization workspace summary through HTTP and PostgreSQL", () => {
     expect((await request(`${path}?organizationId=summary-home`, "summary-member")).status).toBe(403);
   });
   it("counts unowned knowledge and feedback work with the same eligibility and organization scope as the handover lists", async () => {
-    await db.query("delete from project_parameter_initialization_drafts where id='summary-handover'");
+    await db.query("delete from parameter_drafts where id='summary-current'");
     const knowledgeIds = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
     await db.query(`insert into knowledge_entries(id,organization_id,title,content_form,status,created_by_user_id,responsible_user_id) values
       ($1,'summary-target','Unowned draft','markdown','draft','summary-admin','summary-admin'),

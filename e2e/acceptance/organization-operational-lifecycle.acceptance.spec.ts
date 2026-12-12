@@ -139,10 +139,12 @@ test("operates one Organization from invitation and handover through transfer, s
   await call("PUT", scope(`/api/v1/organization/teams/${team}/members`), { userIds: [successor.auth.user.id, people.observer.auth.user.id] }, admin);
   const candidateRoute = `/api/v1/projects/${project}/parameter-file-candidates`;
   const candidateInput = { fileName: "pending.json", contentBase64: Buffer.from('{"limit":42}').toString("base64") };
-  const participationRoute = `/api/v1/parameters/projects/${project}/initialization/draft`;
-  const initialization = { projectName: "闭环项目", projectCode: `OP${suffix}`, ownerUserId: people.observer.auth.user.id, sourceProjectIds: [], primarySourceProjectId: null,
-    supplementSourceProjectIds: [], selectedModuleIds: [], selectedRisks: [], selectedSourceBindingIds: [], bindingSnapshots: [], emptyLibrary: true, notes: "明确参与后才可写入的草稿" };
-  expect((await page.request.put(apiRoute(participationRoute), { headers: { Authorization: `Bearer ${people.observer.token}` }, data: initialization })).status()).toBe(403);
+  // Check the same project edit gate used for real submissions, with an absent draft
+  // so that this authorization probe never creates a change or a review assignment.
+  const submitDraft = (session: Session) => page.request.post(apiRoute(`/api/v2/projects/${project}/parameter-value-drafts/${suffix}-missing/submit`), {
+    headers: { Authorization: `Bearer ${session.token}` }, data: {}
+  });
+  expect((await submitDraft(people.observer)).status()).toBe(403);
   await page.goto(`/organization/projects?organizationId=${org}`); await prepareInteractionSurface(page);
   await page.getByRole("button", { name: "批量授予项目角色", exact: true }).click();
   const grants = page.getByRole("dialog", { name: "批量授予项目角色", exact: true });
@@ -154,10 +156,12 @@ test("operates one Organization from invitation and handover through transfer, s
   await grants.getByRole("button", { name: /确认授予/ }).click();
   await expect(grants.getByRole("status")).toContainText("已生效 2 人");
   await grants.getByRole("button", { name: "关闭", exact: true }).click();
-  await call("PUT", participationRoute, initialization, people.observer);
+  const permitted = await submitDraft(people.observer);
+  expect(permitted.status(), await permitted.text()).toBe(404);
+  expect((await permitted.json()).error.code).toBe("NOT_FOUND");
   await call("PUT", scope(`/api/v1/organization/teams/${team}/members`), { userIds: [people.transfer.auth.user.id] }, admin);
   expect((await login(`operations.transfer.${suffix}`)).auth.projectMemberships).toEqual([]);
-  expect((await page.request.put(apiRoute(participationRoute), { headers: { Authorization: `Bearer ${people.transfer.token}` }, data: initialization })).status()).toBe(403);
+  expect((await submitDraft(people.transfer)).status()).toBe(403);
   expect((await login(`operations.observer.${suffix}`)).auth.projectMemberships).toEqual([{ projectId: project, roles: ["software-user"] }]);
   const candidate = (await call<{ item: { id: string } }>("POST", candidateRoute, candidateInput, people.departing, 201)).item;
   const draft = (await call<{ item: { id: string; historicalAttribution: unknown } }>("POST", "/api/v1/knowledge/entries", { contentForm: "markdown", title: "闭环原始知识草稿", tags: [], contentMarkdown: "离职前的原始内容" }, people.departing, 201)).item;

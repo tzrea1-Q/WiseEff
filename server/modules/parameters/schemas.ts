@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { dtsSourceCapacity } from "../../../src/domain/dts/sourceCapacity";
 
 import { parameterReviewDecisions, parameterRiskLevels } from "./status";
 
@@ -235,17 +236,11 @@ export const paramsWithRoundIdSchema = z.object({
   roundId: nonEmptyString
 });
 
-export const createProjectBodySchema = z.object({
-  name: nonEmptyString,
-  code: nonEmptyString.max(16),
-  id: nonEmptyString.optional()
-});
-
 export const updateProjectBodySchema = z
   .object({
     name: nonEmptyString.optional(),
     code: nonEmptyString.max(16).optional(),
-    status: nonEmptyString.optional()
+    status: z.enum(["initialized", "maintenance", "archived"]).optional()
   })
   .refine((body) => Object.values(body).some((value) => value !== undefined), {
     message: "At least one field is required."
@@ -263,7 +258,7 @@ export const initializationSnapshotItemSchema = z.object({
   parameterSpecVersionId: nonEmptyString,
   propertyKey: z.string(),
   displayName: z.string().optional(),
-  moduleId: nonEmptyString,
+  moduleId: z.string(), // A Binding without a module is represented by the empty string.
   risk: initializationRiskSchema.nullable(),
   effectiveValue: z.unknown(),
   rawValue: z.string(),
@@ -284,10 +279,10 @@ export const initializationConfigSnapshotSchema = z.object({
   sourceProjectId: nonEmptyString, sourceConfigSetId: nonEmptyString, sourceConfigRevisionId: nonEmptyString.nullable(),
   name: nonEmptyString, ownership: z.literal("private"), digest: z.string().regex(/^[a-f0-9]{64}$/), catalogReleaseId: nonEmptyString,
   members: z.array(z.object({ fileId: nonEmptyString, fileVersionId: nonEmptyString, checksum: nonEmptyString,
-    sourceName: nonEmptyString, format: z.enum(["dts", "json"]), sharedVersion: z.string().nullable() })).max(128)
+    sourceName: nonEmptyString, format: z.enum(["dts", "json"]), sharedVersion: z.string().nullable() })).max(dtsSourceCapacity.maxFiles)
 });
 
-export const upsertInitializationDraftBodySchema = z.object({
+const projectSeedSchema = z.object({
   sourceConfigSnapshots: z.array(initializationConfigSnapshotSchema).min(1).max(32).optional(),
   projectName: nonEmptyString,
   projectCode: nonEmptyString.max(16),
@@ -303,6 +298,13 @@ export const upsertInitializationDraftBodySchema = z.object({
   notes: z.string()
 });
 
+export const createProjectBodySchema = z.object({
+  name: nonEmptyString,
+  code: nonEmptyString.max(16),
+  id: nonEmptyString.optional(),
+  seed: projectSeedSchema.optional()
+});
+
 export const previewInitializationSnapshotBodySchema = z.object({
   primarySourceProjectId: nonEmptyString.nullable(),
   supplementSourceProjectIds: z.array(nonEmptyString).default([]),
@@ -311,17 +313,7 @@ export const previewInitializationSnapshotBodySchema = z.object({
   selectedRisks: z.array(initializationRiskSchema).optional()
 });
 
-export const rejectInitializationReviewBodySchema = z.object({
-  reason: nonEmptyString
-});
-
-export const paramsWithInitializationReviewIdSchema = z.object({
-  reviewId: nonEmptyString
-});
-
-export type UpsertInitializationDraftBody = z.infer<typeof upsertInitializationDraftBodySchema>;
 export type PreviewInitializationSnapshotBody = z.infer<typeof previewInitializationSnapshotBodySchema>;
-export type RejectInitializationReviewBody = z.infer<typeof rejectInitializationReviewBodySchema>;
 
 export type ListParametersQuery = {
   projectId?: string;

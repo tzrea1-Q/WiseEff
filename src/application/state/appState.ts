@@ -18,9 +18,7 @@ import {
 } from "@/domain/parameters/initialization";
 import { requestStatusToBackend } from "@/domain/parameters/submissionWorkflowTrail";
 import type {
-  ProjectInitializationStatus,
-  ProjectParameterInitializationDraft,
-  ProjectParameterInitializationReview,
+  ProjectLifecycleStatus,
   RiskLevel
 } from "@/domain/parameters/types";
 import type {
@@ -94,21 +92,19 @@ export type ApiRuntimeDataDomain = "parameters" | "logs" | "debugging";
 
 export type AppAction =
   | { type: "SET_PROJECT"; projectId: string }
-  | { type: "UPDATE_PROJECT"; projectId: string; patch: { name?: string; code?: string; status?: ProjectInitializationStatus } }
+  | { type: "UPDATE_PROJECT"; projectId: string; patch: { name?: string; code?: string; status?: ProjectLifecycleStatus } }
   | { type: "ADD_PARAMETER_ADMIN_PROJECT"; project: { id: string; name: string; code: string } }
   | { type: "DELETE_PARAMETER_ADMIN_PROJECT"; projectId: string }
   | {
       type: "HYDRATE_AUTH_CONTEXT";
       user: User;
       roleId: string;
-      canReadParameterInitialization?: boolean;
-      clearParameterInitialization?: boolean;
     }
   | HydrateParameterRuntimeAction
   | ProjectParameterRuntimeAction
   | HydrateLogRuntimeAction
   | {
-      type: "SUBMIT_PARAMETER_INITIALIZATION";
+      type: "CREATE_PROJECT_FROM_SELECTION";
       draft: {
         projectName: string;
         projectCode: string;
@@ -121,20 +117,6 @@ export type AppAction =
         selectedParameterIds: string[];
         notes: string;
       };
-    }
-  | { type: "APPROVE_PARAMETER_INITIALIZATION"; reviewId: string }
-  | { type: "REJECT_PARAMETER_INITIALIZATION"; reviewId: string; reason: string }
-  | { type: "CLEAR_PARAMETER_INITIALIZATION" }
-  | {
-      type: "HYDRATE_PROJECT_INITIALIZATION_STATUS";
-      projectId: string;
-      status: ProjectInitializationStatus;
-    }
-  | {
-      type: "HYDRATE_PARAMETER_INITIALIZATION";
-      drafts?: ProjectParameterInitializationDraft[];
-      reviews?: ProjectParameterInitializationReview[];
-      statuses?: Record<string, ProjectInitializationStatus>;
     }
   | { type: "ADD_CHANGE_REQUEST"; parameterId: string; targetValue: string; reason: string }
   | {
@@ -315,14 +297,6 @@ function wouldHaveActiveAdmin(_state: PrototypeState, nextUsers: User[]) {
   return nextUsers.some((user) => user.isActive && isAdminCapabilityRole(migrateLegacyRoleId(user.roleId)));
 }
 
-export function isEditableProjectLifecycleStatus(status: ProjectInitializationStatus) {
-  return status === "initialized" || status === "maintenance";
-}
-
-function canSubmitParameterChangesForProject(state: PrototypeState, projectId: string) {
-  return isEditableProjectLifecycleStatus(state.projectInitializationStatuses[projectId] ?? "initialized");
-}
-
 export function reducer(state: PrototypeState, action: AppAction): PrototypeState {
   const currentUser = state.users.find((user) => user.id === state.currentUserId);
   const auditActor = currentUser?.name ?? "system";
@@ -345,14 +319,14 @@ export function reducer(state: PrototypeState, action: AppAction): PrototypeStat
             : project
         )
       };
-      const projectInitializationStatuses =
+      const projectLifecycleStatuses =
         action.patch.status !== undefined
-          ? { ...state.projectInitializationStatuses, [action.projectId]: action.patch.status }
-          : state.projectInitializationStatuses;
+          ? { ...state.projectLifecycleStatuses, [action.projectId]: action.patch.status }
+          : state.projectLifecycleStatuses;
       return {
         ...state,
         configDraft,
-        projectInitializationStatuses,
+        projectLifecycleStatuses,
         ...derivePowerManagementRuntimeState(configDraft)
       };
     }
@@ -383,20 +357,13 @@ export function reducer(state: PrototypeState, action: AppAction): PrototypeStat
         state.activeProjectId === action.projectId
           ? configDraft.projects[0]?.id ?? state.activeProjectId
           : state.activeProjectId;
-      const { [action.projectId]: _removedStatus, ...projectInitializationStatuses } = state.projectInitializationStatuses;
+      const { [action.projectId]: _removedStatus, ...projectLifecycleStatuses } = state.projectLifecycleStatuses;
 
       return {
         ...state,
         activeProjectId: nextActiveProjectId,
         configDraft,
-        projectInitializationStatuses,
-        parameterInitializationDrafts: state.parameterInitializationDrafts.filter(
-          (draft) => draft.projectId !== action.projectId
-        ),
-        parameterInitializationReviews: state.parameterInitializationReviews.filter((review) => {
-          const draft = state.parameterInitializationDrafts.find((item) => item.id === review.draftId);
-          return draft?.projectId !== action.projectId;
-        }),
+        projectLifecycleStatuses,
         changeRequests: state.changeRequests.filter((request) => request.projectId !== action.projectId),
         parameterSubmissionRounds: state.parameterSubmissionRounds.filter((round) => round.projectId !== action.projectId),
         parameterDrafts: state.parameterDrafts.filter((draft) => draft.projectId !== action.projectId),
@@ -406,15 +373,11 @@ export function reducer(state: PrototypeState, action: AppAction): PrototypeStat
     case "HYDRATE_AUTH_CONTEXT": {
       const existingUsers = state.users.filter((user) => user.id !== action.user.id);
       const isDifferentUser = action.user.id !== state.currentUserId;
-      const clearInitialization = isDifferentUser || action.canReadParameterInitialization === false || action.clearParameterInitialization === true;
       return {
         ...state,
         users: [action.user, ...existingUsers],
         currentUserId: action.user.id,
         activeRoleId: action.roleId,
-        parameterInitializationDrafts: clearInitialization ? [] : state.parameterInitializationDrafts,
-        parameterInitializationReviews: clearInitialization ? [] : state.parameterInitializationReviews,
-        projectInitializationStatuses: clearInitialization ? {} : state.projectInitializationStatuses,
         parameterDrafts: isDifferentUser ? [] : state.parameterDrafts,
         parameterSubmissionRounds: isDifferentUser
           ? state.parameterSubmissionRounds.filter((round) => round.status !== "已暂存")
@@ -524,7 +487,7 @@ export function reducer(state: PrototypeState, action: AppAction): PrototypeStat
         }
       };
     }
-    case "SUBMIT_PARAMETER_INITIALIZATION": {
+    case "CREATE_PROJECT_FROM_SELECTION": {
       if (!canPerform(activeRoleId, "admin.access")) return state;
       const projectCode = action.draft.projectCode.trim().toUpperCase();
       const projectId = action.draft.projectCode
@@ -532,19 +495,9 @@ export function reducer(state: PrototypeState, action: AppAction): PrototypeStat
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, "-")
         .replace(/^-|-$/g, "");
-      const hasActiveInitialization =
-        state.parameterInitializationReviews.some(
-          (review) => review.projectId === projectId && review.status === "pending"
-        ) ||
-        state.parameterInitializationReviews.some(
-          (review) => review.projectId === projectId && review.status === "approved"
-        ) ||
-        state.projectInitializationStatuses[projectId] === "initialized" ||
-        state.configDraft.projects.some(
-          (project) =>
-            project.id === projectId || project.code.trim().toUpperCase() === projectCode
-        );
-      const duplicateProjectId = hasActiveInitialization;
+      const duplicateProjectId = state.configDraft.projects.some(
+        (project) => project.id === projectId || project.code.trim().toUpperCase() === projectCode
+      );
       if (!projectId || duplicateProjectId) {
         return state;
       }
@@ -553,7 +506,7 @@ export function reducer(state: PrototypeState, action: AppAction): PrototypeStat
         ...action.draft,
         selectedModules: [],
         selectedRisks: [],
-        id: `init-${state.parameterInitializationDrafts.length + 1}`,
+        id: `init-${projectId}`,
         projectId,
         projectName: action.draft.projectName.trim(),
         projectCode,
@@ -565,120 +518,20 @@ export function reducer(state: PrototypeState, action: AppAction): PrototypeStat
       if (!validation.ok) {
         return state;
       }
-      const review = {
-        id: `PIR-${2401 + state.parameterInitializationReviews.length}`,
-        draftId: draft.id,
-        projectId: draft.projectId,
-        status: "pending" as const,
-        submittedBy: state.currentUserId,
-        submittedAt: now
-      };
-
-      return {
-        ...state,
-        parameterInitializationDrafts: [draft, ...state.parameterInitializationDrafts],
-        parameterInitializationReviews: [review, ...state.parameterInitializationReviews],
-        projectInitializationStatuses: {
-          ...state.projectInitializationStatuses,
-          [draft.projectId]: "initialization_pending_review"
-        },
-        notifications: [`${draft.projectName} 参数初始化已提交审阅。`, ...state.notifications]
-      };
-    }
-    case "APPROVE_PARAMETER_INITIALIZATION": {
-      if (!canPerform(activeRoleId, "parameter.review")) return state;
-      const review = state.parameterInitializationReviews.find((item) => item.id === action.reviewId);
-      if (!review || review.status !== "pending") {
-        return state;
-      }
-      const draft = state.parameterInitializationDrafts.find((item) => item.id === review.draftId);
-      if (!draft) {
-        return state;
-      }
-      const now = new Date().toISOString();
       const configDraft = applyInitializationDraftToConfig(state.configDraft, draft);
 
       return {
         ...state,
         configDraft,
         ...derivePowerManagementRuntimeState(configDraft),
-        parameterInitializationReviews: state.parameterInitializationReviews.map((item) =>
-          item.id === review.id
-            ? { ...item, status: "approved", reviewedBy: state.currentUserId, reviewedAt: now }
-            : item
-        ),
-        projectInitializationStatuses: {
-          ...state.projectInitializationStatuses,
-          [draft.projectId]: "initialized"
-        },
-        notifications: [`${draft.projectName} 参数初始化已通过。`, ...state.notifications]
-      };
-    }
-    case "REJECT_PARAMETER_INITIALIZATION": {
-      if (!canPerform(activeRoleId, "parameter.review")) return state;
-      const reason = action.reason.trim();
-      if (!reason) {
-        return state;
-      }
-      const review = state.parameterInitializationReviews.find((item) => item.id === action.reviewId);
-      if (!review || review.status !== "pending") {
-        return state;
-      }
-      const now = new Date().toISOString();
-
-      return {
-        ...state,
-        parameterInitializationReviews: state.parameterInitializationReviews.map((item) =>
-          item.id === review.id
-            ? {
-                ...item,
-                status: "rejected",
-                reviewedBy: state.currentUserId,
-                reviewedAt: now,
-                rejectionReason: reason
-              }
-            : item
-        ),
-        projectInitializationStatuses: {
-          ...state.projectInitializationStatuses,
-          [review.projectId]: "initialization_rejected"
-        },
-        notifications: [`参数初始化已驳回：${reason}`, ...state.notifications]
-      };
-    }
-    case "HYDRATE_PROJECT_INITIALIZATION_STATUS": {
-      return {
-        ...state,
-        projectInitializationStatuses: {
-          ...state.projectInitializationStatuses,
-          [action.projectId]: action.status
-        }
-      };
-    }
-    case "CLEAR_PARAMETER_INITIALIZATION":
-      return { ...state, parameterInitializationDrafts: [], parameterInitializationReviews: [], projectInitializationStatuses: {} };
-    case "HYDRATE_PARAMETER_INITIALIZATION": {
-      return {
-        ...state,
-        ...(action.drafts ? { parameterInitializationDrafts: action.drafts } : {}),
-        ...(action.reviews ? { parameterInitializationReviews: action.reviews } : {}),
-        ...(action.statuses
-          ? {
-              projectInitializationStatuses: {
-                ...state.projectInitializationStatuses,
-                ...action.statuses
-              }
-            }
-          : {})
+        projectLifecycleStatuses: { ...state.projectLifecycleStatuses, [draft.projectId]: "initialized" },
+        notifications: [`${draft.projectName} 已创建。`, ...state.notifications]
       };
     }
     case "ADD_CHANGE_REQUEST": {
       if (!canPerform(activeRoleId, "parameter.edit")) return state;
       const parameter = state.parameters.find((item) => item.id === action.parameterId);
       if (!parameter) {
-        return state;
-      }
-      if (!canSubmitParameterChangesForProject(state, parameter.projectId)) {
         return state;
       }
       const project = state.configDraft.projects.find((item) => item.id === parameter.projectId);
@@ -748,7 +601,7 @@ export function reducer(state: PrototypeState, action: AppAction): PrototypeStat
           .map((item) => state.parameters.find((parameter) => parameter.id === item.parameterId)?.projectId)
           .filter((projectId): projectId is string => Boolean(projectId))
       );
-      if (targetProjectIds.size !== 1 || Array.from(targetProjectIds).some((projectId) => !canSubmitParameterChangesForProject(state, projectId))) {
+      if (targetProjectIds.size !== 1) {
         return state;
       }
       return submitParameterRound(state, {
@@ -779,7 +632,7 @@ export function reducer(state: PrototypeState, action: AppAction): PrototypeStat
         return state;
       }
       const targetProjectIds = new Set(draftItems.map(({ parameter }) => parameter.projectId));
-      if (targetProjectIds.size !== 1 || Array.from(targetProjectIds).some((projectId) => !canSubmitParameterChangesForProject(state, projectId))) {
+      if (targetProjectIds.size !== 1) {
         return state;
       }
 

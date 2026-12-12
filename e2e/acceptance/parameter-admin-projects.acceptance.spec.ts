@@ -248,8 +248,10 @@ test.describe("parameter-admin project list", () => {
       await expect(page.getByText("第 1 / 2 页 · 共 12 条")).toBeVisible();
 
       await page.getByRole("button", { name: "筛选状态" }).click();
-      await page.getByRole("checkbox", { name: "未初始化" }).check();
-      await expect(page).toHaveURL(/status=not_initialized/);
+      await expect(page.getByRole("checkbox", { name: "未初始化" })).toHaveCount(0);
+      await expect(page.getByRole("checkbox", { name: "待审阅" })).toHaveCount(0);
+      await page.getByRole("checkbox", { name: "在研" }).check();
+      await expect(page).toHaveURL(/status=initialized/);
       await page.getByRole("button", { name: "筛选状态" }).click();
 
       const nameHeader = page.getByRole("columnheader", { name: /项目名称/ });
@@ -264,8 +266,8 @@ test.describe("parameter-admin project list", () => {
       await expect(nameHeader).toHaveAttribute("aria-sort", "descending");
 
       await page.getByRole("button", { name: "筛选状态" }).click();
-      await page.getByRole("checkbox", { name: "未初始化" }).uncheck();
-      await expect(page).not.toHaveURL(/status=not_initialized/);
+      await page.getByRole("checkbox", { name: "在研" }).uncheck();
+      await expect(page).not.toHaveURL(/status=initialized/);
       await page.getByRole("button", { name: "筛选状态" }).click();
       await page.goBack();
       await expect(page.getByRole("button", { name: "筛选状态" })).toContainText("1");
@@ -274,7 +276,7 @@ test.describe("parameter-admin project list", () => {
       await expect(page.getByRole("button", { name: "筛选状态" })).not.toContainText("1");
 
       await page.evaluate(([q]) => {
-        window.history.replaceState(null, "", `/parameter-admin/projects?q=${encodeURIComponent(q)}&status=not_initialized&sort=name-asc`);
+        window.history.replaceState(null, "", `/parameter-admin/projects?q=${encodeURIComponent(q)}&status=initialized&sort=name-asc`);
         window.dispatchEvent(new PopStateEvent("popstate"));
       }, [queryLabel] as const);
       await expect(search).toHaveValue(queryLabel);

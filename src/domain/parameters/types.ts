@@ -187,13 +187,7 @@ export type ParameterSubmissionRound = {
   items: ParameterSubmissionItem[];
 };
 
-export type ProjectInitializationStatus =
-  | "not_initialized"
-  | "initialization_draft"
-  | "initialization_pending_review"
-  | "initialization_rejected"
-  | "initialized"
-  | "maintenance";
+export type ProjectLifecycleStatus = "initialized" | "maintenance";
 
 export type ParameterInitializationSourceRole = "primary" | "supplement" | "library";
 
@@ -215,12 +209,7 @@ export type ProjectParameterInitializationSnapshotItem = {
   notes?: string;
 };
 
-export type {
-  SemanticInitializationSnapshotItem,
-  InitializationDraftDto,
-  InitializationReviewDto,
-  ProjectInitializationStateDto
-} from "./initializationTypes";
+export type { SemanticInitializationSnapshotItem } from "./initializationTypes";
 
 export type ProjectParameterInitializationDraft = {
   sourceConfigSnapshots?: import("./initializationTypes").InitializationConfigSnapshot[];
@@ -240,18 +229,4 @@ export type ProjectParameterInitializationDraft = {
   createdBy: string | null;
   createdAt: string;
   updatedAt: string;
-};
-
-export type ProjectParameterInitializationReview = {
-  id: string;
-  draftId: string;
-  projectId: string;
-  status: "pending" | "approved" | "rejected";
-  submittedBy: string | null;
-  submittedByName?: string | null;
-  submittedAt: string;
-  reviewedBy?: string | null;
-  reviewedByName?: string | null;
-  reviewedAt?: string;
-  rejectionReason?: string;
 };

@@ -486,7 +486,7 @@ export function ProjectsOperationsPanel({
         title={`${archiveTarget.archive ? "归档项目" : "恢复项目"}「${archiveTarget.name}」`}
         description={archiveTarget.archive
           ? "归档后从默认清单收起，可在“已归档”筛选中查看或恢复。规范历史保留，归档不会锁定已有读写权限。"
-          : "恢复后项目重新出现在默认清单中，继续显示其原有初始化进度。规范历史和现有访问权限保持不变。"}
+          : "恢复后项目以在研状态重新出现在默认清单中。规范历史和现有访问权限保持不变。"}
         confirmLabel={archiveTarget.archive ? "确认归档" : "恢复项目"}
         onConfirm={() => void archiveProject()} onCancel={() => setArchiveTarget(null)} /> : null}
     </section>

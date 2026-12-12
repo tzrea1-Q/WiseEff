@@ -1,4 +1,4 @@
-import type { ProjectInitializationStatus } from "@/domain/parameters/types";
+import type { ProjectLifecycleStatus } from "@/domain/parameters/types";
 import type { ProjectAdminSummaryDto } from "@/infrastructure/http/parameterAdminClient";
 import type { Project, PrototypeState } from "@/domain/prototype/types";
 
@@ -6,7 +6,7 @@ export type ParameterAdminProjectRow = {
   id: string;
   name: string;
   code: string;
-  status: ProjectInitializationStatus | "archived";
+  status: ProjectLifecycleStatus | "archived";
   statusLabel: string;
   moduleCount: number;
   parameterCount: number;
@@ -25,11 +25,7 @@ function baselineLabelFor(releasedBaselineCount: number) {
 const statusLabels: Record<string, string> = {
   initialized: "在研",
   maintenance: "维护",
-  archived: "已归档",
-  initialization_pending_review: "待审阅",
-  initialization_rejected: "已驳回",
-  initialization_draft: "草稿",
-  not_initialized: "未初始化"
+  archived: "已归档"
 };
 
 export const PROJECT_ADMIN_STATUS_LABELS = statusLabels;
@@ -41,13 +37,6 @@ export type EditableProjectStatus = (typeof EDITABLE_PROJECT_STATUSES)[number];
 
 export function isEditableProjectStatus(status: string): status is EditableProjectStatus {
   return (EDITABLE_PROJECT_STATUSES as readonly string[]).includes(status);
-}
-
-function resolveProjectStatus(
-  projectId: string,
-  initializationStatuses: PrototypeState["projectInitializationStatuses"]
-): ProjectInitializationStatus | "initialized" {
-  return initializationStatuses[projectId] ?? "initialized";
 }
 
 function formatUpdatedAt(value: string) {
@@ -75,7 +64,7 @@ export function buildParameterAdminProjectsFromState(state: PrototypeState): Par
   }
 
   return state.configDraft.projects.map((project) => {
-    const status = resolveProjectStatus(project.id, state.projectInitializationStatuses);
+    const status = state.projectLifecycleStatuses[project.id] ?? "initialized";
     const updatedAt = findLatestProjectActivity(state, project.id);
     const openConflictCount = 0;
     const releasedBaselineCount = 0;
@@ -99,16 +88,12 @@ export function buildParameterAdminProjectsFromState(state: PrototypeState): Par
 export function mapProjectAdminSummaryDto(item: ProjectAdminSummaryDto): ParameterAdminProjectRow {
   const openConflictCount = item.openConflictCount ?? 0;
   const releasedBaselineCount = item.releasedBaselineCount ?? 0;
-  const initializationStatus = item.initializationStatus ?? "initialized";
-  // Admin table status column merges init workflow + ops lifecycle: unfinished init wins.
-  const status = (
-    item.status === "archived" ? "archived" : initializationStatus !== "initialized" ? initializationStatus : item.status
-  ) as ParameterAdminProjectRow["status"];
+  const status = (item.status ?? "initialized") as ParameterAdminProjectRow["status"];
   return {
     id: item.id,
     name: item.name,
     code: item.code,
-    status: status ?? "initialized",
+    status,
     statusLabel: statusLabels[status] ?? status,
     moduleCount: item.moduleCount,
     parameterCount: item.parameterCount,
@@ -135,7 +120,6 @@ export function summarizeParameterAdminProjects(rows: ParameterAdminProjectRow[]
   return {
     total: rows.length,
     initialized: rows.filter((row) => row.status === "initialized").length,
-    pendingReview: rows.filter((row) => row.status === "initialization_pending_review").length,
     openConflicts: rows.reduce((sum, row) => sum + row.openConflictCount, 0),
     withoutReleasedBaseline: rows.filter((row) => row.releasedBaselineCount === 0).length,
     moduleTotal: rows.reduce((sum, row) => sum + row.moduleCount, 0)

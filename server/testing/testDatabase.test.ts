@@ -149,6 +149,7 @@ describe("fresh database fixture policy", () => {
       "server/modules/parameter-topology/declaredBuildInputsUpgrade.integration.test.ts": ["cppinputupgrade:false"],
       "server/modules/parameter-topology/migration.test.ts": ["mig14-provenance-matrix:false", "mig14-red-constraints:false", "mig14-upgrade:false"],
       "server/modules/parameter-topology/schemaMigration.test.ts": ["schema_mig:false"],
+      "server/modules/parameters/initializationService.test.ts": ["initretire:false"],
       "server/modules/parameters/moduleParentRepairMigration.test.ts": ["mig0109:false"],
       // Replay populated project memberships and the pre-cutover edit policy.
       "server/modules/projects/members.authorization.integration.test.ts": ["membercutover:false"],

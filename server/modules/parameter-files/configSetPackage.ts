@@ -118,9 +118,8 @@ export async function readConfigSetPackage(input: ConfigSetImportBody["archive"]
 async function inspect(tx: Database, auth: AuthContext, projectId: string, input: ConfigSetImportBody, catalog:CatalogSnapshot|null) {
   const organizationId = parameterOrganizationId(auth);
   if (input.ownership === "reuse") await lockSharedDtsiReferences(tx,auth);
-  const project = (await tx.query<{ status: string; initialization_status:string }>("select status,initialization_status from projects where id=$1 and organization_id=$2 for update nowait", [projectId, organizationId])).rows[0];
+  const project = (await tx.query<{ status: string }>("select status from projects where id=$1 and organization_id=$2 for update nowait", [projectId, organizationId])).rows[0];
   if (!project) throw new ApiError("NOT_FOUND", "目标项目不存在。");
-  if (project.initialization_status !== "initialized") conflict("请先通过现有项目初始化审核，再导入完整配置包。");
   if (project.status === "archived") conflict("请先恢复目标项目，再导入完整配置。");
   const { manifest, contents, raw, needsSelection } = await readConfigSetPackage(input.archive,input.sourceConfiguration);
   if ((await tx.query("select id from project_parameter_files where project_id=$1 and organization_id=$2 limit 1", [projectId, organizationId])).rows.length)

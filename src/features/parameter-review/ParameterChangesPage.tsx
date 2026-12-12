@@ -1,48 +1,84 @@
 import { canAccessParameterReviewPage, projectReviewRoles } from "@/app/permissions";
 import type { PageProps } from "@/app/routes";
+import { SelectControl } from "@/components/common/SelectControl";
 import { ViewSwitch } from "@/components/ui/view-switch";
-import { migrateLegacyRoleId, pickPrimaryPlatformRoleId } from "@/domain/users/types";
+import { migrateLegacyRoleId, type PlatformRoleId } from "@/domain/users/types";
 import { useCallback, useMemo, useState } from "react";
 import { ParameterReviewPage } from "./ParameterReviewPage";
 import { ParameterSubmissionsPage } from "./ParameterSubmissionsPage";
 
 export function ParameterChangesPage(props: PageProps) {
-  const { state, search, runtimeMode, sessionRoles, projectMemberships, onNavigate } = props;
+  const { state, search, runtimeMode, sessionRoles, sessionPermissions, projectMemberships, onNavigate } = props;
   const params = new URLSearchParams(search);
-  const projectId = params.get("project") ?? params.get("projectId") ?? state.activeProjectId;
+  const projectId = params.get("project") ?? params.get("projectId");
   const currentUser = state.users.find((user) => user.id === state.currentUserId);
-  const projectRoles = useMemo(() => projectReviewRoles(sessionRoles ?? [], projectId), [sessionRoles, projectId]);
-  const canReview = runtimeMode === "api"
-    ? Boolean(currentUser?.isActive && projectRoles.some((role) => canAccessParameterReviewPage(role.roleId)
-      && (!props.sessionPermissions || props.sessionPermissions.includes("parameter:review")
-        || (migrateLegacyRoleId(role.roleId) === "software-user" && props.sessionPermissions.includes("parameter:edit")))))
-    : canAccessParameterReviewPage(state.activeRoleId);
-  const requestedScope = params.get("scope");
-  const scope = canReview && requestedScope !== "mine" ? "review" : "mine";
-  const scopeKey = JSON.stringify([scope, projectId, state.currentUserId, state.activeRoleId, currentUser?.isActive,
-    currentUser?.roles, sessionRoles, projectMemberships, props.sessionPermissions]);
+  const projects = state.configDraft.projects;
+  const reviewRoles = useMemo(() => {
+    const result = new Map<string, PlatformRoleId[]>();
+    for (const project of projects) {
+      const roles = runtimeMode === "api"
+        ? currentUser?.isActive ? projectReviewRoles(sessionRoles ?? [], project.id)
+          .map((role) => migrateLegacyRoleId(role.roleId))
+          .filter((role) => !sessionPermissions || sessionPermissions.includes("parameter:review")
+            || (role === "software-user" && sessionPermissions.includes("parameter:edit"))) : []
+        : [migrateLegacyRoleId(state.activeRoleId)];
+      const duties = roles.filter(canAccessParameterReviewPage);
+      if (duties.length) result.set(project.id, duties);
+    }
+    return result;
+  }, [projects, currentUser?.isActive, runtimeMode, sessionPermissions, sessionRoles, state.activeRoleId]);
+  const canReview = projectId === null ? reviewRoles.size > 0 : reviewRoles.has(projectId);
+  const scope = canReview && params.get("scope") !== "mine" ? "review" : "mine";
+  const availableProjects = useMemo(() => scope === "mine" ? projects : projects.filter(({ id }) => reviewRoles.has(id)),
+    [projects, reviewRoles, scope]);
+  const projectIds = useMemo(() => projectId === null ? availableProjects.map(({ id }) => id) : [projectId], [availableProjects, projectId]);
+  const scopeKey = JSON.stringify([scope, projectId, projectIds, props.runtime?.operatingOrganizationId, params.get("organizationId"),
+    state.currentUserId, state.activeRoleId, currentUser?.isActive, currentUser?.roles, sessionRoles, projectMemberships, sessionPermissions]);
   const [busyState, setBusyState] = useState({ scopeKey, busy: false });
   const busy = busyState.scopeKey === scopeKey && busyState.busy;
   const onBusyChange = useCallback((next: boolean) => setBusyState((current) =>
     current.scopeKey === scopeKey && current.busy === next ? current : { scopeKey, busy: next }), [scopeKey]);
-  const reviewState = useMemo(() => runtimeMode === "api" ? { ...state,
-    activeRoleId: pickPrimaryPlatformRoleId(projectRoles.map((role) => role.roleId).filter(canAccessParameterReviewPage)),
-    users: state.users.map((user) => user.id === state.currentUserId ? { ...user,
-      roles: (sessionRoles ?? []).map((role) => ({ ...role, roleId: migrateLegacyRoleId(role.roleId) })) } : user)
-  } : state, [runtimeMode, state, projectRoles, sessionRoles]);
 
-  if (!state.configDraft.projects.some((project) => project.id === projectId)) {
-    return <div className="review-state"><p role="alert">项目链接无效，未加载其他项目的变更。</p></div>;
+  const changeFilter = (key: "scope" | "project", value: string) => {
+    if (busy) return;
+    const next = new URLSearchParams(window.location.search);
+    next.delete("request"); next.delete("legacyRequest"); next.delete("memberRequest");
+    if (key === "project") {
+      next.delete("projectId"); next.delete("module"); next.delete("parameter");
+      next.set("scope", scope);
+    }
+    if (value) next.set(key, value);
+    else next.delete(key);
+    onNavigate(`/parameter-changes?${next.toString()}${window.location.hash}`);
+  };
+
+  if (projectId !== null && !projects.some((project) => project.id === projectId)) {
+    return <div className="review-state"><p role="alert">项目链接无效，未加载其他项目的变更。</p>
+      <button type="button" className="button subtle" onClick={() => changeFilter("project", "")}>返回全部项目</button>
+    </div>;
   }
 
+  const names = new Set<string>();
+  const repeatedNames = new Set<string>();
+  for (const { name } of availableProjects) {
+    if (names.has(name)) repeatedNames.add(name);
+    names.add(name);
+  }
   return <div className="parameter-changes-page">
-    {canReview ? <div className="parameter-changes-page__scope"><ViewSwitch variant="toggle-outline" ariaLabel="变更中心视图" value={scope} onValueChange={(value) => {
-      const params = new URLSearchParams(window.location.search);
-      params.set("scope", value);
-      params.delete("request"); params.delete("legacyRequest"); params.delete("memberRequest");
-      onNavigate(`/parameter-changes?${params.toString()}${window.location.hash}`);
-    }} items={[{ value: "mine", label: "我的提交", disabled: busy }, { value: "review", label: "审阅队列", disabled: busy }]} /></div> : null}
-    {scope === "review" ? <ParameterReviewPage key={scopeKey} {...props} state={reviewState} onBusyChange={onBusyChange} scopeToProject />
-      : <ParameterSubmissionsPage key={scopeKey} {...props} onBusyChange={onBusyChange} />}
+    <div className="parameter-changes-page__scope">
+      {canReview ? <ViewSwitch variant="toggle-outline" ariaLabel="变更中心视图" value={scope}
+        onValueChange={(value) => changeFilter("scope", value)}
+        items={[{ value: "mine", label: "我的提交", disabled: busy }, { value: "review", label: "审阅队列", disabled: busy }]} />
+        : <span>我的提交</span>}
+      <div className="parameter-changes-page__project">
+        <SelectControl ariaLabel="项目" size="filter" value={projectId ?? ""} disabled={busy}
+          onValueChange={(value) => changeFilter("project", value)}
+          options={[{ value: "", label: "全部项目" }, ...availableProjects.map(({ id, name }) => ({
+            value: id, label: repeatedNames.has(name) ? `${name}（${id}）` : name
+          }))]} />
+      </div>
+    </div>
+    {scope === "review" ? <ParameterReviewPage key={scopeKey} {...props} projectIds={projectIds} reviewRoles={reviewRoles} onBusyChange={onBusyChange} />
+      : <ParameterSubmissionsPage key={scopeKey} {...props} projectIds={projectIds} onBusyChange={onBusyChange} />}
   </div>;
 }

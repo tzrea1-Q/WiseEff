@@ -395,9 +395,7 @@ export function createPrototypeState(configDraft: PowerManagementConfig = cloneP
     parameters: runtime.parameters,
     changeRequests: buildReviewMockRequests(),
     parameterDrafts: [],
-    parameterInitializationDrafts: [],
-    parameterInitializationReviews: [],
-    projectInitializationStatuses: Object.fromEntries(
+    projectLifecycleStatuses: Object.fromEntries(
       configDraft.projects.map((project) => [project.id, "initialized" as const])
     ),
     parameterReviewDecisions: [],

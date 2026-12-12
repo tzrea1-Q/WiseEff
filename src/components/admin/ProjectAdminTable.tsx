@@ -3,7 +3,7 @@ import { SearchField } from "@/components/common/SearchField";
 import { filterItems } from "@/lib/search";
 import { projectAdminSearchProfile } from "@/lib/search/profiles";
 import type { ParamAdminProjectsSearch } from "@/hooks/useParamAdminProjectsSearch";
-import type { ParameterAdminProjectRow } from "@/parameterAdminProjects";
+import { PROJECT_ADMIN_STATUS_LABELS, type ParameterAdminProjectRow } from "@/parameterAdminProjects";
 import { AdminListPage } from "@/components/layout/AdminListPage";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -26,19 +26,11 @@ type ProjectAdminTableProps = {
   detailDrawer?: ReactNode;
 };
 
-const STATUS_FILTER_OPTIONS = [
-  { value: "initialized", label: "在研" },
-  { value: "maintenance", label: "维护" },
-  { value: "initialization_pending_review", label: "待审阅" },
-  { value: "initialization_rejected", label: "已驳回" },
-  { value: "not_initialized", label: "未初始化" },
-  { value: "archived", label: "已归档" }
-] as const;
+const statusValues = Object.keys(PROJECT_ADMIN_STATUS_LABELS);
 
 const statusClasses: Record<string, string> = {
   initialized: "bg-[var(--success-soft)] text-[var(--success)]",
-  maintenance: "bg-[var(--info-soft)] text-[var(--info)]",
-  initialization_pending_review: "bg-[var(--warning-soft)] text-[var(--warning)]"
+  maintenance: "bg-[var(--info-soft)] text-[var(--info)]"
 };
 
 function tableSortFromSearch(sort: string): DataTableSort {
@@ -92,11 +84,6 @@ export function ProjectAdminTable({
   );
   const filtersActive = search.q.trim().length > 0 || selectedStatuses.length > 0;
   const tableSort = tableSortFromSearch(search.sort);
-  const statusValues = STATUS_FILTER_OPTIONS.map((option) => option.value);
-  const statusLabelByValue = Object.fromEntries(
-    STATUS_FILTER_OPTIONS.map((option) => [option.value, option.label])
-  ) as Record<string, string>;
-
   const toggleStatus = (value: string) => {
     const next = selectedStatuses.includes(value)
       ? selectedStatuses.filter((item) => item !== value)
@@ -126,12 +113,12 @@ export function ProjectAdminTable({
         values: statusValues,
         selectedValues: selectedStatuses,
         getValue: (row) => row.status,
-        renderLabel: (value) => statusLabelByValue[value] ?? value,
+        renderLabel: (value) => PROJECT_ADMIN_STATUS_LABELS[value] ?? value,
         onToggle: toggleStatus,
         onClear: () => onUpdateSearch({ statuses: [] })
       },
       render: (row) => (
-        <Badge variant={row.status === "initialization_rejected" ? "destructive" : "secondary"} className={statusClasses[row.status]}>{row.statusLabel}</Badge>
+        <Badge variant="secondary" className={statusClasses[row.status]}>{row.statusLabel}</Badge>
       )
     },
     {
@@ -195,7 +182,7 @@ export function ProjectAdminTable({
       detailDrawer={detailDrawer}
       headerActions={<Button type="button" onClick={onCreateProject}>新建项目</Button>}
       headerContent={<>
-        <p>维护项目基础信息与初始化状态；冲突与基线列标出需要治理关注的项目。</p>
+        <p>管理项目名称、代号和状态，查看冲突与基线发布情况。</p>
         {rows.some((row) => row.canonicalOwned) ?
           <p id="canonical-project-retention-policy">{onPreviewDeletion ? "彻底删除前请打开删除影响预览，核对范围与保留资源。" : "项目需保留规范历史，不能删除；可归档后从默认清单收起。"}</p> : null}
       </>}

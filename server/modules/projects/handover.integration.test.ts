@@ -147,25 +147,20 @@ describe("project business handover (real HTTP/PostgreSQL)", () => {
     }, "successor");
     expect(approved.status, approved.bodyText).toBe(200);
   });
-  it("keeps Agent-origin pending work and initializes a project after its original creator is deleted", async () => {
+  it("keeps Agent-origin pending work without re-opening historical snapshots after creator deletion", async () => {
     await legacyDraft();
     await db.query("insert into parameter_drafts(id,organization_id,project_id,project_parameter_value_id,user_id,target_value,reason,initiator_type,initiator_session_id,initiator_tool_call_id,initiator_approval_id) values('agent-draft','handover-org','handover-project','handover-value','handover-editor','2','Approved Agent draft','agent','original-session','original-tool','original-approval')");
-    await db.query("update projects set initialization_status='not_initialized' where id='handover-project'");
-    const draftBody = { projectName: "Handover project", projectCode: "HANDOVER", ownerUserId: "handover-author", sourceProjectIds: [], primarySourceProjectId: null, supplementSourceProjectIds: [], selectedModuleIds: [], selectedRisks: [], selectedSourceBindingIds: [], bindingSnapshots: [], emptyLibrary: true, notes: "Unfinished initialization" };
-    const opened = await api<{ item: { id: string } }>("parameters/projects/handover-project/initialization/draft", "PUT", draftBody, "author");
-    expect(opened.status, opened.bodyText).toBe(200);
+    await db.query(`insert into project_parameter_initialization_drafts(id,organization_id,project_id,project_name,project_code,owner_user_id,created_by_user_id)
+      values ('retired-draft','handover-org','handover-project','Handover project','HANDOVER','handover-author','handover-author')`);
     expect((await api("users/handover-author", "DELETE")).status).toBe(204);
     expect((await api("users/handover-editor", "DELETE")).status).toBe(204);
     const list = (await api<{ items: Item[] }>("organization/project-handovers")).body.items;
     expect(list.find(item => item.id === "agent-draft")).toMatchObject({ pending: true, historicalAttribution: { actors: { user_id: { id: "handover-editor" } } } });
     expect((await db.query<{ historical_attribution: unknown }>("select historical_attribution from parameter_drafts where id='agent-draft'")).rows[0].historical_attribution).toMatchObject({ execution: { initiatorType: "agent", approvalId: "original-approval" } });
-    const initialization = list.find(item => item.kind === "initialization-draft")!;
-    expect(initialization).toMatchObject({ pending: true, responsibleUserId: null });
-    expect((await api(`organization/project-handovers/initialization-draft/${initialization.id}`, "PATCH", { responsibleUserId: "handover-admin", expectedVersion: initialization.version })).status).toBe(200);
-    const updated = await api("parameters/projects/handover-project/initialization/draft", "PUT", { ...draftBody, ownerUserId: "handover-admin", notes: "Administrator completed initialization" }, "admin");
-    expect(updated.status, updated.bodyText).toBe(200);
-    const submitted = await api("parameters/projects/handover-project/initialization/submit", "POST", {}, "admin");
-    expect(submitted.status, submitted.bodyText).toBe(201);
+    expect(list.some(item => item.id === "retired-draft")).toBe(false);
+    expect((await api("organization/project-handovers/initialization-draft/retired-draft", "PATCH",
+      { responsibleUserId: "handover-admin", expectedVersion: "a".repeat(64) })).status).toBe(400);
+    expect((await db.query("select owner_user_id from project_parameter_initialization_drafts where id='retired-draft'")).rows).toEqual([{ owner_user_id: null }]);
   });
   it("reassigns current and future review duties independently, leaves unassigned stages visible and preserves actual review signatures", async () => {
     await legacyDraft();

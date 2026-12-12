@@ -4,13 +4,6 @@
  * Legacy flat-library wizard shapes stay in `./types.ts`.
  */
 
-export type ProjectInitializationStatus =
-  | "not_initialized"
-  | "initialization_draft"
-  | "initialization_pending_review"
-  | "initialization_rejected"
-  | "initialized";
-
 export type InitializationRiskLevel = "High" | "Medium" | "Low";
 
 /** Server-derived, immutable preview of an independent private source copy. No source permissions or approvals. */
@@ -60,46 +53,8 @@ export type SemanticInitializationSnapshotItem = {
 /** @deprecated Prefer SemanticInitializationSnapshotItem — alias for server DTO name. */
 export type InitializationSnapshotItemDto = SemanticInitializationSnapshotItem;
 
-export type InitializationDraftDto = {
+export type ProjectSeedInput = {
   sourceConfigSnapshots?: InitializationConfigSnapshot[];
-  id: string;
-  organizationId: string;
-  projectId: string;
-  projectName: string;
-  projectCode: string;
-  ownerUserId: string | null;
-  sourceProjectIds: string[];
-  primarySourceProjectId: string | null;
-  supplementSourceProjectIds: string[];
-  selectedModuleIds: string[];
-  selectedRisks: InitializationRiskLevel[];
-  selectedSourceBindingIds: string[];
-  bindingSnapshots: SemanticInitializationSnapshotItem[];
-  emptyLibrary: boolean;
-  notes: string;
-  createdByUserId: string | null;
-  createdAt: string;
-  updatedAt: string;
-};
-
-export type InitializationReviewDto = {
-  id: string;
-  draftId: string;
-  organizationId: string;
-  projectId: string;
-  status: "pending" | "approved" | "rejected";
-  submittedByUserId: string | null;
-  submittedByName?: string | null;
-  submittedAt: string;
-  reviewedByUserId?: string | null;
-  reviewedByName?: string | null;
-  reviewedAt?: string;
-  rejectionReason?: string;
-};
-
-export type UpsertInitializationDraftInput = {
-  sourceConfigSnapshots?: InitializationConfigSnapshot[];
-  projectId: string;
   projectName: string;
   projectCode: string;
   ownerUserId: string;
@@ -121,9 +76,4 @@ export type PreviewInitializationSnapshotInput = {
   selectedSourceBindingIds?: string[];
   selectedModuleIds?: string[];
   selectedRisks?: InitializationRiskLevel[];
-};
-
-export type ProjectInitializationStateDto = {
-  status: ProjectInitializationStatus;
-  draft: InitializationDraftDto | null;
 };

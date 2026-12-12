@@ -34,7 +34,7 @@ it("loads names for a review project's requests without refetching the queue whe
 
   function Review() {
     const [state, dispatch] = useReducer(appReducer, { ...initialState, parameters: [], parameterDrafts: [],
-      projectParameterStatuses: {}, parameterInitializationReviews: [], activeRoleId: "admin" });
+      projectParameterStatuses: {}, activeRoleId: "admin" });
     const actions = useMemo(() => createParameterRuntimeActions({
       runtimeMode: "api", dispatch, repository, canonicalRepository
     }), [dispatch]);
@@ -63,7 +63,7 @@ it("keeps an unsubmitted merge link through a same-request API refresh and clear
     parameterCatalogRepository: { listProjectValueChangeRequests: vi.fn().mockResolvedValue({ items: [] }),
       listMemberRemovalRequests: vi.fn().mockResolvedValue({ items: [] }) } } as unknown as AppRuntime;
   render(<ParameterReviewPage state={{ ...initialState, activeRoleId: "admin", changeRequests: [],
-    parameterSubmissionRounds: [], parameterInitializationReviews: [] }} dispatch={vi.fn()} onNavigate={vi.fn()}
+    parameterSubmissionRounds: [] }} dispatch={vi.fn()} onNavigate={vi.fn()}
     runtime={runtime} runtimeMode="api" search="?project=aurora&legacyRequest=merge-refresh-first" />);
   fireEvent.change(await screen.findByLabelText("合入链接"), { target: { value: "https://example.com/merge/keep-this-draft" } });
   fireEvent.click(screen.getByRole("button", { name: "刷新队列" }));
@@ -102,7 +102,7 @@ it.each(["user", "project", "repository", "role", "runtime"])("clears drafts and
   const page = (userId: string, projectId: string, changed = false) => <>
     <ParameterReviewPage
       state={{ ...initialState, activeRoleId: changed && scope === "role" ? "software-user" : "admin", currentUserId: userId,
-        changeRequests: [{ ...request, projectId }], parameterSubmissionRounds: [], parameterInitializationReviews: [] }}
+        changeRequests: [{ ...request, projectId }], parameterSubmissionRounds: [] }}
       dispatch={vi.fn()} onNavigate={vi.fn()} runtime={changed && scope === "repository" ? nextRuntime : runtime}
       runtimeMode={changed && scope === "runtime" ? "mock" : "api"}
       search={`?project=${projectId}&legacyRequest=${request.id}`} />
@@ -122,8 +122,7 @@ it.each(["user", "project", "repository", "role", "runtime"])("clears drafts and
 });
 
 it("offers one review context and one empty message rather than per-type queues", () => {
-  render(<ParameterReviewPage state={{ ...initialState, changeRequests: [], parameterSubmissionRounds: [],
-    parameterInitializationReviews: [] }} dispatch={vi.fn()} onNavigate={vi.fn()} search="" runtimeMode="mock" />);
+  render(<ParameterReviewPage state={{ ...initialState, changeRequests: [], parameterSubmissionRounds: [] }} dispatch={vi.fn()} onNavigate={vi.fn()} search="" runtimeMode="mock" />);
   expect(screen.getAllByRole("tablist")).toHaveLength(1);
   expect(screen.getByRole("tab", { name: "待处理" })).toBeInTheDocument();
   expect(screen.queryByRole("combobox", { name: "变更类型" })).not.toBeInTheDocument();
@@ -136,7 +135,7 @@ it("leads legacy details with the change and full comparison before collapsed pr
   const request = { ...initialState.changeRequests[0], id: "legacy-summary", title: "电池电压", status: "硬件Committer检视" as const,
     currentValue: "4500", targetValue: "4600", submissionRoundId: undefined };
   render(<ParameterReviewPage state={{ ...initialState, activeRoleId: "hardware-committer", changeRequests: [request],
-    parameterSubmissionRounds: [], parameterInitializationReviews: [] }} dispatch={vi.fn()} onNavigate={vi.fn()} search="" runtimeMode="mock" />);
+    parameterSubmissionRounds: [] }} dispatch={vi.fn()} onNavigate={vi.fn()} search="" runtimeMode="mock" />);
   const detail = screen.getByRole("complementary", { name: "审阅详情" });
   const comparison = within(detail).getByText("前后对比");
   const impact = within(detail).getByLabelText("影响范围");
@@ -154,7 +153,7 @@ it.each(["second", "missing"])("retains an open rejection and its original targe
   window.history.replaceState(null, "", "/parameter-review?legacyRequest=first");
   const dispatch = vi.fn();
   render(<ParameterReviewPage state={{ ...initialState, activeRoleId: "admin", changeRequests: [first, second],
-    parameterSubmissionRounds: [], parameterInitializationReviews: [] }} dispatch={dispatch} onNavigate={vi.fn()}
+    parameterSubmissionRounds: [] }} dispatch={dispatch} onNavigate={vi.fn()}
     search="?legacyRequest=first" runtimeMode="mock" />);
   fireEvent.click(screen.getByRole("button", { name: "打回修改" }));
   const dialog = screen.getByRole("dialog", { name: "打回修改" });
@@ -173,7 +172,7 @@ it("retains rejection input on failure and blocks duplicate requests while pendi
   let failReview!: (value: { notification: string }) => void;
   const reviewChange = vi.fn().mockImplementationOnce(() => new Promise((resolve) => { failReview = resolve; })).mockResolvedValueOnce(undefined);
   render(<ParameterReviewPage state={{ ...initialState, activeRoleId: "admin", changeRequests: [request],
-    parameterSubmissionRounds: [], parameterInitializationReviews: [] }} dispatch={vi.fn()} onNavigate={vi.fn()}
+    parameterSubmissionRounds: [] }} dispatch={vi.fn()} onNavigate={vi.fn()}
     parameterActions={{ reviewChange } as never} search="" runtimeMode="mock" />);
   fireEvent.click(screen.getByRole("button", { name: "打回修改" }));
   const dialog = screen.getByRole("dialog", { name: "打回修改" });
@@ -188,30 +187,4 @@ it("retains rejection input on failure and blocks duplicate requests while pendi
   fireEvent.click(within(dialog).getByRole("button", { name: "提交打回" }));
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "打回修改" })).not.toBeInTheDocument());
   expect(reviewChange).toHaveBeenCalledTimes(2);
-});
-
-it("confirms the initialization scope and keeps a failed approval open for retry", async () => {
-  const project = initialState.configDraft.projects[0];
-  const draft = { id: "init-draft", projectId: project.id, projectName: project.name, projectCode: project.code,
-    ownerUserId: null, sourceProjectIds: [], primarySourceProjectId: "", supplementSourceProjectIds: [], selectedModules: [],
-    selectedRisks: [], selectedParameterIds: [], parameterSnapshots: [], notes: "", createdBy: null,
-    createdAt: "2026-08-28T00:00:00.000Z", updatedAt: "2026-08-28T00:00:00.000Z" };
-  const approve = vi.fn().mockRejectedValueOnce(new Error("服务暂不可用"))
-    .mockResolvedValueOnce({ id: "init-review", projectId: project.id });
-  render(<ParameterReviewPage state={{ ...initialState, activeRoleId: "admin", changeRequests: [], parameterSubmissionRounds: [],
-    parameterInitializationDrafts: [draft], parameterInitializationReviews: [{ id: "init-review", draftId: draft.id,
-      projectId: project.id, status: "pending", submittedBy: null, submittedAt: draft.createdAt }] }}
-    runtime={{ parameterInitializationRepository: { approve } } as never} runtimeMode="api" sessionPermissions={["admin:access", "parameter:review"]}
-    dispatch={vi.fn()} onNavigate={vi.fn()} search={`?project=${project.id}&legacyRequest=init-review`} />);
-  fireEvent.click(screen.getByRole("button", { name: "通过初始化" }));
-  expect(approve).not.toHaveBeenCalled();
-  const dialog = screen.getByRole("dialog", { name: "确认通过初始化" });
-  expect(dialog).toHaveTextContent(project.name);
-  expect(dialog).toHaveTextContent("0 项初始化参数");
-  fireEvent.click(within(dialog).getByRole("button", { name: "确认通过" }));
-  await within(dialog).findByRole("alert");
-  expect(screen.getByRole("dialog", { name: "确认通过初始化" })).toBeInTheDocument();
-  fireEvent.click(within(dialog).getByRole("button", { name: "确认通过" }));
-  await waitFor(() => expect(screen.queryByRole("dialog", { name: "确认通过初始化" })).not.toBeInTheDocument());
-  expect(approve).toHaveBeenCalledTimes(2);
 });

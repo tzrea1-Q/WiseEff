@@ -11,21 +11,17 @@ import { prepareInteractionSurface } from "./helpers/interactionSurface";
 test.use({ viewport: { width: 1440, height: 900 } });
 useBrowserDiagnostics(test, { expectedApiFailures: [{ method: "GET", path: "/api/v1/organization/project-handovers", status: 503 }] });
 
-test("hands over retained project work and resumes initialization and source inspection under the actual administrator", async ({ page }, testInfo) => {
+test("hands over retained project work and resumes source inspection under the actual administrator", async ({ page }, testInfo) => {
   await seedAcceptanceRoleMatrix();
   const suffix = randomUUID().slice(0, 8), org = `project-handover-${suffix}`, author = `handover-author-${suffix}`, successor = `handover-successor-${suffix}`;
-  const project = `handover-init-${suffix}`, sourceProject = `handover-source-${suffix}`, successorName = `接任管理员-${suffix}`;
+  const sourceProject = `handover-source-${suffix}`, successorName = `接任管理员-${suffix}`;
   await withPgClient(async client => {
     await client.query("insert into organizations(id,name) values($1,'项目交接验收组织')", [org]);
     await client.query("insert into users(id,organization_id,name,title,is_active) values($1,$3,'离职创建人','管理员',true),($2,$3,$4,'管理员',true)", [author, successor, org, successorName]);
     for (const userId of [author, successor]) await client.query("insert into user_role_bindings(id,user_id,organization_id,role_id) values($1,$2,$3,'admin')", [`${userId}-role`, userId, org]);
-    await client.query("insert into projects(id,organization_id,name,code,status,initialization_status) values($1,$3,'待交接初始化项目','HANDOVER','initialized','not_initialized'),($2,$3,'待交接源码项目','SOURCE','initialized','initialized')", [project, sourceProject, org]);
+    await client.query("insert into projects(id,organization_id,name,code,status) values($1,$2,'待交接源码项目','SOURCE','initialized')", [sourceProject, org]);
   });
   const platformHeaders = authHeadersForRole("platform-admin"), authorHeaders = authHeadersForUser(author, `${author}@example.test`, "离职创建人", org);
-  const body = { projectName: "待交接初始化项目", projectCode: "HANDOVER", ownerUserId: author, sourceProjectIds: [], primarySourceProjectId: null, supplementSourceProjectIds: [], selectedModuleIds: [], selectedRisks: [], selectedSourceBindingIds: [], bindingSnapshots: [], emptyLibrary: true, notes: "离职前未完成的初始化" };
-  const opened = await page.request.put(apiRoute(`/api/v1/parameters/projects/${project}/initialization/draft?organizationId=${org}`), { headers: authorHeaders, data: body });
-  expect(opened.status(), await opened.text()).toBe(200);
-  const draftId = (await opened.json() as { item: { id: string } }).item.id;
   const config = await page.request.post(apiRoute(`/api/v1/projects/${sourceProject}/config-sets?organizationId=${org}`), { headers: authorHeaders, data: { name: "交接配置" } });
   expect(config.status(), await config.text()).toBe(201);
   const configId = (await config.json() as { item: { id: string } }).item.id;
@@ -44,7 +40,9 @@ test("hands over retained project work and resumes initialization and source ins
   await expect(page.getByText("项目交接暂不可用", { exact: true })).toBeVisible(); failList = false;
   await page.getByRole("button", { name: "重试", exact: true }).click();
   const table = page.getByRole("table", { name: "项目业务交接", exact: true });
-  let row = table.getByRole("row").filter({ hasText: "待交接初始化项目" });
+  const row = table.getByRole("row").filter({ hasText: "待交接源码项目" });
+  await expect(row).toContainText("配置源码草稿");
+  await expect(row).toContainText("离职创建人");
   await expect(row).toContainText("待交接");
   await page.screenshot({ path: testInfo.outputPath("project-handover-pending-1440.png"), animations: "disabled" });
   await row.getByRole("button", { name: /更多$/ }).click(); await page.getByRole("menuitem", { name: "指定接任者", exact: true }).click();
@@ -52,27 +50,19 @@ test("hands over retained project work and resumes initialization and source ins
   await assignment.getByRole("combobox", { name: "项目接任者", exact: true }).click(); await page.getByRole("option", { name: successorName, exact: true }).click();
   await assignment.getByRole("button", { name: "保存项目交接", exact: true }).press("Enter"); await expect(assignment).toHaveCount(0); await expect(row).toHaveCount(0);
   await page.getByRole("checkbox", { name: "仅显示待交接", exact: true }).uncheck();
-  row = table.getByRole("row").filter({ hasText: "待交接初始化项目" }); await expect(row).toContainText(successorName);
+  await expect(row).toContainText(successorName);
   await row.getByRole("button", { name: "接管并继续", exact: true }).click();
   assignment = page.getByRole("dialog", { name: "接管项目草稿", exact: true });
   await page.screenshot({ path: testInfo.outputPath("project-handover-claim-1440.png"), animations: "disabled" });
   await assignment.getByRole("button", { name: "确认接管并继续", exact: true }).press("Enter");
-  const continuation = page.getByRole("dialog", { name: "继续项目初始化", exact: true });
-  await expect(continuation).toBeVisible();
-  await continuation.getByRole("textbox", { name: "初始化说明", exact: true }).fill("平台管理员接管后继续完成初始化");
-  await continuation.getByRole("button", { name: "保存初始化草稿", exact: true }).click();
-  await continuation.getByRole("button", { name: "提交初始化审核", exact: true }).click(); await expect(continuation).toHaveCount(0);
-  const sourceRow = table.getByRole("row").filter({ hasText: "待交接源码项目" });
-  await sourceRow.getByRole("button", { name: "接管并继续", exact: true }).click();
-  await page.getByRole("dialog", { name: "接管项目草稿", exact: true }).getByRole("button", { name: "确认接管并继续", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/parameter-admin/projects/${sourceProject}/configuration\\?.*candidate=${candidateId}.*organizationId=${org}`));
   await expect(page.locator(".configuration-workbench")).toBeVisible();
   await prepareInteractionSurface(page);
   await expect(page.getByText("正在加载结构树…", { exact: true })).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath("project-handover-source-continuation-1440.png"), animations: "disabled" });
   await withPgClient(async client => {
-    expect((await client.query("select owner_user_id,created_by_user_id,notes,historical_attribution from project_parameter_initialization_drafts where id=$1", [draftId])).rows[0]).toMatchObject({ created_by_user_id: null, notes: "平台管理员接管后继续完成初始化", historical_attribution: { actors: { created_by_user_id: { id: author, name: "离职创建人" } } } });
-    const responsible = (await client.query("select responsible_user_id,created_by_user_id from project_parameter_file_candidates where id=$1", [candidateId])).rows[0];
+    const responsible = (await client.query("select responsible_user_id,created_by_user_id,historical_attribution from project_parameter_file_candidates where id=$1", [candidateId])).rows[0];
+    expect(responsible.historical_attribution).toMatchObject({ actors: { created_by_user_id: { id: author, name: "离职创建人" } } });
     expect(responsible.created_by_user_id).toBeNull(); expect(responsible.responsible_user_id).toBeTruthy();
     expect((await client.query("select organization_id,actor_user_id from audit_events where kind='project-handover' and target_id=$1 order by created_at desc limit 1", [candidateId])).rows[0]).toEqual({ organization_id: org, actor_user_id: responsible.responsible_user_id });
   });

@@ -1,5 +1,6 @@
 import { createApiClient } from "./apiClient";
 import { createDefaultApiClient } from "./defaultApiClient";
+import type { ProjectSeedInput } from "@/domain/parameters/initializationTypes";
 import type { FlatModuleNode } from "@/domain/modules/moduleTree";
 import { createParameterCatalogClient } from "./parameterCatalogClient";
 import type { CatalogListQuery } from "./parameterCatalogDtos";
@@ -13,8 +14,6 @@ export type ProjectAdminSummaryDto = {
   code: string;
   /** Ops lifecycle: typically `initialized` | `maintenance`. */
   status: string;
-  /** Init workflow status from `projects.initialization_status`. */
-  initializationStatus?: string;
   moduleCount: number;
   parameterCount: number;
   openConflictCount: number;
@@ -38,6 +37,7 @@ export type CreateProjectAdminInput = {
   name: string;
   code: string;
   id?: string;
+  seed?: ProjectSeedInput;
 };
 
 export type UpdateProjectAdminInput = {

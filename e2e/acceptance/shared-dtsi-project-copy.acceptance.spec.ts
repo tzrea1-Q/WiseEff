@@ -4,7 +4,7 @@ import { createPostgresDatabase } from "../../server/shared/database/client";
 import { makeTestAuthContext } from "../../server/testing/authContext";
 import { installDriverSourceFixture } from "../../server/testing/parameterCatalog/driverSource";
 import { ingestConfigRevision } from "../../server/modules/parameter-topology/ingestService";
-import { authHeadersForRole, signInBrowserAsRole, signInBrowserAsUser } from "./helpers/bearerAuth";
+import { authHeadersForRole, signInBrowserAsRole } from "./helpers/bearerAuth";
 import { acceptanceCast } from "./helpers/cast";
 import { seedAcceptanceRoleMatrix } from "./helpers/roleFixtures";
 import { apiRoute } from "./helpers/runtime";
@@ -36,13 +36,7 @@ test.beforeAll(async ({ request }) => {
       driverName: "Copy current defaults", idempotencyKey: "project-copy-catalog", reason: "#1430 complete independent copy" });
     const created = await request.post(apiRoute("/api/v1/parameters/admin/projects"), { headers, data: { id: SOURCE, name: SOURCE_NAME, code: "COPY-SOURCE" } });
     expect(created.status(), await created.text()).toBe(201);
-    const path = `/api/v1/parameters/projects/${SOURCE}/initialization`;
-    const saved = await request.put(apiRoute(`${path}/draft`), { headers, data: { projectName: SOURCE_NAME, projectCode: "COPY-SOURCE", ownerUserId: auth.user.id,
-      sourceProjectIds: [], primarySourceProjectId: null, supplementSourceProjectIds: [], selectedModuleIds: [], selectedRisks: [], selectedSourceBindingIds: [], bindingSnapshots: [], emptyLibrary: true, notes: "Normal empty initialization" } });
-    expect(saved.status(), await saved.text()).toBe(200);
-    const submitted = await request.post(apiRoute(`${path}/submit`), { headers, data: {} }); expect(submitted.status(), await submitted.text()).toBe(201);
-    const approved = await request.post(apiRoute(`/api/v1/parameters/admin/initialization-reviews/${(await submitted.json()).item.id}/approve`), { headers, data: {} });
-    expect(approved.status(), await approved.text()).toBe(200);
+    expect((await created.json()).item).toMatchObject({ id: SOURCE, status: "initialized" });
     const config = await request.get(apiRoute(`/api/v1/projects/${SOURCE}/config-sets`), { headers });
     expect(config.status(), await config.text()).toBe(200); configSetId = (await config.json()).items.find((row: { name: string }) => row.name === "default").id;
     const members = [];
@@ -76,7 +70,7 @@ test.beforeAll(async ({ request }) => {
 });
 test.afterAll(async ({}, info) => { test.setTimeout(60_000); try { await runtime?.dispose(disposableRuntimeOutcomeFromTestInfo(info)); } finally { restoreProcessEnvFromDisposableRuntime(environment); } });
 
-test("chooses the source project, previews a private full copy, submits for independent approval and reads actual target sources", async ({ page, request }, info) => {
+test("chooses the source project, previews a private full copy, creates the project directly and reads actual target sources", async ({ page, request }, info) => {
   test.setTimeout(180_000); const headers = authHeadersForRole("admin");
   await signInBrowserAsRole(page, "admin", `${runtime.frontendUrl}/parameter-home`); await dismissXiaozeHint(page);
   await page.getByRole("button", { name: /打开 新建项目/ }).click();
@@ -119,35 +113,21 @@ test("chooses the source project, previews a private full copy, submits for inde
     await page.screenshot({ path: info.outputPath(`copy-preview-${viewport.width}.png`), fullPage: true });
   }
   await wizard.getByRole("button", { name: "下一步", exact: true }).focus(); await page.keyboard.press("Enter");
-  const submitted = page.waitForResponse(response => response.url().endsWith(`/api/v1/parameters/projects/${TARGET}/initialization/submit`));
-  await wizard.getByRole("button", { name: "提交初始化审阅", exact: true }).focus(); await page.keyboard.press("Enter");
-  const submission = await submitted; expect(submission.status(), await submission.text()).toBe(201); const reviewId = (await submission.json()).item.id;
+  const review = wizard.getByRole("region", { name: "初始化快照预览" });
+  await expect(review).toContainText("固定私有副本");
+  const reviewMember = review.getByRole("table", { name: "完整配置复制预览", exact: true }).getByRole("link", { name: "mixed.json", exact: true });
+  await reviewMember.evaluate(member => member.scrollIntoView({ block: "center", behavior: "instant" }));
+  await reviewMember.click({ trial: true }); await expect(reviewMember).toBeInViewport();
+  const confirm = wizard.getByRole("button", { name: "确认创建项目", exact: true });
+  await expect(confirm).toBeInViewport();
+  await page.screenshot({ path: info.outputPath("copy-confirm-1280.png"), fullPage: true });
+  const creation = page.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/api/v1/parameters/admin/projects"));
+  await confirm.press("Enter");
+  const created = await creation;
+  expect(created.status(), await created.text()).toBe(201);
+  expect((await created.json()).item).toMatchObject({ id: TARGET, status: "initialized" });
+  expect(created.request().postDataJSON().seed.sourceConfigSnapshots).toEqual(snapshot.configSnapshots);
   await expect(wizard).not.toBeVisible();
-  await signInBrowserAsRole(page, "admin", `${runtime.frontendUrl}/parameter-review?project=${TARGET}`);
-  await page.locator(`[data-review-row-id="${reviewId}"]`).getByRole("button", { name: /提交详情$/ }).click();
-  let detail = page.getByRole("complementary", { name: "审阅详情", exact: true });
-  await expect(detail.getByRole("button", { name: "通过初始化", exact: true })).toBeDisabled();
-  await expect(detail).toContainText("另一位管理员");
-  let reviewMember = detail.getByRole("table", { name: "完整配置复制预览", exact: true }).getByRole("link", { name: "mixed.json", exact: true });
-  await reviewMember.evaluate(member => member.scrollIntoView({ block: "center", behavior: "instant" }));
-  await reviewMember.click({ trial: true }); await expect(reviewMember).toBeInViewport();
-  await expect(detail.getByRole("button", { name: "通过初始化", exact: true })).toBeInViewport();
-  await page.screenshot({ path: info.outputPath("copy-review-self-readonly-1280.png"), fullPage: true });
-  const reviewer = acceptanceCast.acceptanceAdmin;
-  await signInBrowserAsUser(page, reviewer.userId, reviewer.email, reviewer.name, `${runtime.frontendUrl}/parameter-review?project=${TARGET}`);
-  await page.locator(`[data-review-row-id="${reviewId}"]`).getByRole("button", { name: /提交详情$/ }).click();
-  detail = page.getByRole("complementary", { name: "审阅详情", exact: true });
-  await expect(detail.getByRole("table", { name: "完整配置复制预览", exact: true })).toContainText("mixed.json");
-  reviewMember = detail.getByRole("table", { name: "完整配置复制预览", exact: true }).getByRole("link", { name: "mixed.json", exact: true });
-  await reviewMember.evaluate(member => member.scrollIntoView({ block: "center", behavior: "instant" }));
-  await reviewMember.click({ trial: true }); await expect(reviewMember).toBeInViewport();
-  await expect(detail.getByRole("button", { name: "通过初始化", exact: true })).toBeInViewport();
-  await page.screenshot({ path: info.outputPath("copy-review-independent-1280.png"), fullPage: true });
-  await detail.getByRole("button", { name: "通过初始化", exact: true }).focus(); await page.keyboard.press("Enter");
-  const confirmation = page.getByRole("dialog", { name: "确认通过初始化", exact: true }); await expect(confirmation).toContainText("固定私有副本");
-  const approval = page.waitForResponse(response => response.url().endsWith(`/initialization-reviews/${reviewId}/approve`));
-  await confirmation.getByRole("button", { name: "确认通过", exact: true }).focus(); await page.keyboard.press("Enter");
-  const approved = await approval; expect(approved.status(), await approved.text()).toBe(200);
   const targetValues = await request.get(apiRoute(`/api/v2/projects/${TARGET}/parameter-bindings`), { headers }); expect(targetValues.status()).toBe(200);
   const targetBinding = (await targetValues.json()).items.find((row: Binding) => row.rawValue === "<42>"); expect(targetBinding.id).not.toBe(sourceBindingId);
   const exported = await request.get(apiRoute(`/api/v2/projects/${TARGET}/parameter-bindings/${targetBinding.id}/export`), { headers }); expect(exported.status(), await exported.text()).toBe(200);

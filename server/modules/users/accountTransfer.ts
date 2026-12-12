@@ -36,7 +36,6 @@ async function transferSnapshot(db: Queryable, sourceId: string, userId: string,
     ((select count(*) from parameter_drafts where organization_id=$1 and user_id=$2)
       +(select count(*) from project_parameter_value_drafts where organization_id=$1 and user_id=$2)
       +(select count(*) from project_parameter_file_candidates where organization_id=$1 and responsible_user_id=$2 and activated_at is null and abandoned_at is null)
-      +(select count(*) from project_parameter_initialization_drafts d join projects p on p.id=d.project_id and p.organization_id=d.organization_id where d.organization_id=$1 and d.owner_user_id=$2 and p.initialization_status in ('initialization_draft','initialization_pending_review','initialization_rejected'))
       +(select count(*) from parameter_change_requests where organization_id=$1 and status in ('submitted','hardware_review','software_review','software_merge') and $2 in (assigned_to_user_id,workflow_hardware_committer_user_id,workflow_software_committer_user_id,workflow_software_user_id))
       +(select count(*) from project_parameter_value_change_requests where organization_id=$1 and status='pending' and assigned_to_user_id=$2))::int as project,
     ((select count(*) from knowledge_entries where organization_id=$1 and responsible_user_id=$2 and status='draft')

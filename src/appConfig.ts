@@ -340,7 +340,6 @@ export function getPageByPath(path: string): PageConfig {
 export function pageUsesProjectScope(pageKey: PageKey): boolean {
   switch (pageKey) {
     case "parameters":
-    case "parameter-changes":
     case "parameter-submissions":
     case "parameter-review":
     case "parameter-home":

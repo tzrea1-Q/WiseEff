@@ -3,7 +3,7 @@ import { knowledgeHandoverBodySchema } from "../../knowledge/schemas";
 import { feedbackHandoverBodySchema } from "../../product-feedback/schemas";
 import { okEnvelopeSchema } from "./envelopes";
 
-export const projectHandoverKinds = ["parameter-draft", "value-draft", "source-draft", "initialization-draft", "hardware-review", "software-review", "software-merge", "value-review"] as const;
+export const projectHandoverKinds = ["parameter-draft", "value-draft", "source-draft", "hardware-review", "software-review", "software-merge", "value-review"] as const;
 export const projectHandoverParamsSchema = z.object({ kind: z.enum(projectHandoverKinds), id: z.string().min(1) });
 export const projectHandoverBodySchema = z.object({ responsibleUserId: z.string().min(1).nullable(), expectedVersion: z.string().regex(/^[a-f0-9]{64}$/) }).strict();
 

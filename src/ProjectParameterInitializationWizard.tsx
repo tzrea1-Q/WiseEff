@@ -1,3 +1,4 @@
+import { presentError } from "@/infrastructure/http/presentError";
 import { SelectControl } from "@/components/common/SelectControl";
 import { Eye, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -34,7 +35,7 @@ type Props = {
   onCompletePreview?: ParameterInitializationRepository["previewCompleteCopy"];
   ensureProjectParameters?: ParameterRuntimeActions["ensureProjectParameters"];
   onSubmit?: (
-    action: Extract<AppAction, { type: "SUBMIT_PARAMETER_INITIALIZATION" }>,
+    action: Extract<AppAction, { type: "CREATE_PROJECT_FROM_SELECTION" }>,
     snapshots: SemanticInitializationSnapshotItem[],
     configSnapshots?: InitializationConfigSnapshot[]
   ) => Promise<void>;
@@ -71,9 +72,9 @@ const wizardSteps = [
     description: "浏览全局参数库并勾选纳入本项目的参数；若已选来源项目，对应条目会标注继承来源与推荐值。"
   },
   {
-    label: "提交审阅",
+    label: "确认创建",
     title: "预览初始化快照",
-    description: "检查快照摘要，补充说明后提交审阅。"
+    description: "核对项目信息和复制范围，确认后即可使用。"
   }
 ] as const;
 
@@ -121,7 +122,10 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
   );
   const hasAvailableSourceProjects = projects.length > 0;
   const isEmptyInitialization = startFromEmpty || !hasAvailableSourceProjects;
-  const isReviewStep = currentStepIndex === wizardSteps.length - 1;
+  const isConfirmationStep = currentStepIndex === wizardSteps.length - 1;
+  const skipSelection = isApiMode && isEmptyInitialization;
+  const visibleSteps = skipSelection ? wizardSteps.filter((_, index) => index !== 2) : wizardSteps;
+  const visibleIndex = visibleSteps.indexOf(activeStep);
   const ownerName = state.users.find((user) => user.id === ownerUserId)?.name ?? ownerUserId;
   const projectNameById = useMemo(
     () => new Map(projects.map((project) => [project.id, project.name])),
@@ -281,6 +285,17 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
       return false;
     }
 
+    const prospectiveId = normalizeProspectiveProjectId();
+    if (!prospectiveId || projects.some((project) =>
+      project.id === prospectiveId || project.code.trim().toUpperCase() === projectCode.trim().toUpperCase()
+    )) {
+      setError(prospectiveId ? "项目代号已存在，请使用其他代号。" : "项目代号无法生成有效项目标识，请使用字母或数字。");
+      return false;
+    }
+    if (projectCode.trim().length > 16) {
+      setError("项目代号不能超过 16 个字符。");
+      return false;
+    }
     return true;
   }
 
@@ -383,15 +398,18 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
     setError("");
     if (currentStepIndex === 1 && isApiMode && onPreview) {
       const prospectiveProjectId = normalizeProspectiveProjectId();
-      if (!prospectiveProjectId) {
-        setError("项目代号无法生成有效项目标识，请使用字母或数字。");
+      if (isEmptyInitialization) {
+        setConfigSnapshots([]);
+        setCanonicalSnapshots([]);
+        setSelectedParameterIds([]);
+        setCurrentStepIndex(wizardSteps.length - 1);
         return;
       }
       setPreviewingCanonicalSnapshots(true);
       setCanonicalSnapshots([]);
       setSelectedParameterIds([]);
       try {
-        if (completeCopy && !isEmptyInitialization && onCompletePreview) {
+        if (completeCopy && onCompletePreview) {
           setConfigSnapshots([]);
           const result = await onCompletePreview({ projectId: prospectiveProjectId,
             primarySourceProjectId, supplementSourceProjectIds });
@@ -403,13 +421,13 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
         }
         const snapshots = validateCanonicalSnapshots(await onPreview({
           projectId: prospectiveProjectId,
-          primarySourceProjectId: isEmptyInitialization ? null : primarySourceProjectId,
-          supplementSourceProjectIds: isEmptyInitialization ? [] : supplementSourceProjectIds
+          primarySourceProjectId,
+          supplementSourceProjectIds
         }));
         setCanonicalSnapshots(snapshots);
         setCurrentStepIndex(2);
       } catch (previewError: unknown) {
-        setError(previewError instanceof Error ? previewError.message : "来源候选加载失败。");
+        setError(presentError(previewError, "来源候选加载失败，请重新选择来源项目。"));
       } finally {
         setPreviewingCanonicalSnapshots(false);
       }
@@ -425,10 +443,10 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
     }
 
     setError("");
-    setCurrentStepIndex((stepIndex) => Math.max(stepIndex - 1, 0));
+    setCurrentStepIndex(isConfirmationStep && skipSelection ? 1 : currentStepIndex - 1);
   }
 
-  async function submitReview() {
+  async function createProject() {
     if (!validateProjectStep()) {
       setCurrentStepIndex(0);
       return;
@@ -442,8 +460,8 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
       return;
     }
 
-    const action: Extract<AppAction, { type: "SUBMIT_PARAMETER_INITIALIZATION" }> = {
-      type: "SUBMIT_PARAMETER_INITIALIZATION",
+    const action: Extract<AppAction, { type: "CREATE_PROJECT_FROM_SELECTION" }> = {
+      type: "CREATE_PROJECT_FROM_SELECTION",
       draft: {
         projectName,
         projectCode,
@@ -451,8 +469,8 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
         sourceProjectIds,
         primarySourceProjectId,
         supplementSourceProjectIds,
-        selectedModules,
-        selectedRisks,
+        selectedModules: completeCopy || isEmptyInitialization ? [] : selectedModules,
+        selectedRisks: completeCopy || isEmptyInitialization ? [] : selectedRisks,
         selectedParameterIds: selectedAvailableParameterIds,
         notes
       }
@@ -469,7 +487,7 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
         else await onSubmit(action, selectedSnapshots);
         onClose();
       } catch (submitError: unknown) {
-        setError(submitError instanceof Error ? submitError.message : "参数初始化提交失败，请稍后重试。");
+        setError(presentError(submitError, "项目创建失败，请稍后重试。"));
       } finally {
         setSubmittingApiInitialization(false);
       }
@@ -522,8 +540,8 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
     return (
       <section className="project-init-source-step" aria-label="来源项目">
         {!hasAvailableSourceProjects ? (
-          <p className="project-init-empty-hint" role="status">
-            当前平台尚无已有项目，可直接进入下一步创建空项目。
+          <p className="project-init-empty-hint" id="project-init-step-title" role="status">
+            当前平台还没有项目，可直接创建空项目。
           </p>
         ) : (
           <div className="project-init-source-card">
@@ -1020,14 +1038,14 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
     );
   }
 
-  function renderReviewStep() {
+  function renderConfirmationStep() {
     return (
       <section className="project-init-review" aria-label="初始化快照预览">
         <div className="project-init-review-card">
           <div>
             <span className="eyebrow">快照摘要</span>
             <strong>{projectName || "未命名项目"}</strong>
-            <p>将以一次性快照复制方式提交初始化审阅。</p>
+            <p>项目创建后即为在研状态。</p>
           </div>
           <dl>
             <div>
@@ -1065,7 +1083,7 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
               </tr>)}</tbody>
             </table>
           </HorizontalDragScroll>
-        </div> : !completeCopy || isEmptyInitialization ? <p className="project-init-empty-hint">将创建空项目，审核通过后再导入配置来源。</p> : null}
+        </div> : !completeCopy || isEmptyInitialization ? <p className="project-init-empty-hint">将创建空项目，创建后可在配置工作台导入源码。</p> : null}
         <label className="project-init-notes">
           <span>备注</span>
           <textarea
@@ -1106,7 +1124,7 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
       return renderParameterStep();
     }
 
-    return renderReviewStep();
+    return renderConfirmationStep();
   }
 
   return (
@@ -1118,7 +1136,7 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
           <div>
             <span className="eyebrow">项目初始化</span>
             <h2 id={titleId}>新项目参数初始化</h2>
-            <p>{isApiMode ? "选择来源项目和复制范围，预览固定来源后提交初始化审阅。" : "从参数库选择纳入本项目的参数，生成初始化快照并提交审阅。"}</p>
+            <p>{isApiMode ? "可从零开始，也可预览并复制已有项目的配置。" : "选择要复制的参数，核对来源后创建项目。"}</p>
           </div>
           <button
             className="button subtle"
@@ -1132,14 +1150,14 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
         </header>
 
         <div className="project-init-steps" aria-label="初始化步骤">
-          {wizardSteps.map((step, index) => (
+          {visibleSteps.map((step, index) => (
             <span
-              aria-current={index === currentStepIndex ? "step" : undefined}
-              className={index === currentStepIndex ? "active" : index < currentStepIndex ? "complete" : undefined}
+              aria-current={index === visibleIndex ? "step" : undefined}
+              className={index === visibleIndex ? "active" : index < visibleIndex ? "complete" : undefined}
               key={step.label}
             >
               <small>{index + 1}</small>
-              {index === 2 && completeCopy ? "配置范围" : step.label}
+              {step === wizardSteps[2] && completeCopy ? "配置范围" : step.label}
             </span>
           ))}
         </div>
@@ -1151,7 +1169,7 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
           >
             {currentStepIndex !== 1 && currentStepIndex !== 2 ? (
               <div className="project-init-step-copy">
-                <span className="eyebrow">第 {currentStepIndex + 1} 步</span>
+                <span className="eyebrow">第 {visibleIndex + 1} 步</span>
                 <h3 id="project-init-step-title">{activeStep.title}</h3>
                 <p>{activeStep.description}</p>
               </div>
@@ -1160,11 +1178,11 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
           </section>
         </div>
 
-        {error ? <div className="field-warning">{error}</div> : null}
+        {error ? <div role="alert" className="field-warning">{error}</div> : null}
 
         <footer className="project-init-footer">
           <span className="project-init-footer-progress">
-            第 {currentStepIndex + 1} 步 / 共 {wizardSteps.length} 步
+            第 {visibleIndex + 1} 步 / 共 {visibleSteps.length} 步
           </span>
           <div className="project-init-footer-actions">
             <button
@@ -1179,9 +1197,9 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
               className="button primary"
               type="button"
               disabled={previewingCanonicalSnapshots || submittingApiInitialization}
-              onClick={isReviewStep ? submitReview : goToNextStep}
+              onClick={isConfirmationStep ? createProject : goToNextStep}
             >
-              {previewingCanonicalSnapshots ? "加载中…" : submittingApiInitialization ? "提交中…" : isReviewStep ? "提交初始化审阅" : "下一步"}
+              {previewingCanonicalSnapshots ? "加载中…" : submittingApiInitialization ? "创建中…" : isConfirmationStep ? "确认创建项目" : "下一步"}
             </button>
           </div>
         </footer>

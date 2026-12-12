@@ -23,7 +23,7 @@ export type WorkbenchAction = {
   description: string;
   meta: string;
   path: string;
-  source: "submission" | "review" | "initialization" | "admin" | "hotspot" | "readonly";
+  source: "submission" | "review" | "admin" | "hotspot" | "readonly";
   visualKey?: string;
 };
 
@@ -316,7 +316,7 @@ function buildScenarioEntries(
       ? [
           entry("admin", "管理后台", "维护参数定义库、驱动归属、批量导入与项目运营。", "/parameter-admin", "parameter-admin", "导入批次", input.signals.unappliedImportBatches),
           {
-            ...entry("new-project", "新建项目", "启动项目参数初始化流程。", "/parameter-home", "parameter-home", "项目", input.projects.length),
+            ...entry("new-project", "新建项目", "创建空项目，或从已有项目复制配置。", "/parameter-home", "parameter-home", "项目", input.projects.length),
             action: "new-project" as const
           },
           entry("users", "组织管理", "维护本组织档案、成员和角色权限。", "/organization", "user-permissions", "账号", input.signals.inactiveAccounts)

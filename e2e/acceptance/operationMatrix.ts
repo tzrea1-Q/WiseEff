@@ -680,64 +680,59 @@ export const acceptanceOperations: AcceptanceOperation[] = [
     id: "PARAM-INIT-WIZARD-001",
     priority: "P1",
     area: "parameters",
-    route: "/parameter-admin",
+    route: "/parameter-home",
     roles: ["Admin"],
-    action: "Complete the project parameter initialization wizard with sources and selection into pending review.",
+    action: "Select source parameters and confirm an atomic project copy.",
     coverage: "future",
     acceptanceIds: ["PARAM-INIT-WIZARD-001"],
     specFiles: [
-      "src/ProjectParameterInitializationWizard.test.tsx",
-      "src/appReducer.parameterAdmin.test.ts",
-      "server/modules/parameters/initializationService.test.ts"
+      "e2e/acceptance/issue902-canonical-initialization.acceptance.spec.ts",
+      "src/ProjectParameterInitializationWizard.test.tsx"
     ],
     assertions: ["ui", "api", "audit", "screenshot"],
-    deferralReason:
-      "Unit/reducer/server cover submit→pending; playwright-cli evidence under work/ui-checks/param-init/; full browser e2e follows after semantic wizard binding picker lands."
+    deferralReason: "The JSON wizard case covers source selection. A dedicated operation receipt for multi-source selection remains pending."
   },
   {
     id: "PARAM-INIT-EMPTY-001",
     priority: "P1",
     area: "parameters",
-    route: "/api/v1/parameters/projects/:projectId/initialization",
+    route: "/api/v1/parameters/admin/projects",
     roles: ["Admin"],
-    action: "Submit and approve an explicit empty-library initialization to initialized with zero bindings.",
+    action: "Create a project with zero bindings, no approval request and a single creation audit.",
     coverage: "future",
     acceptanceIds: ["PARAM-INIT-EMPTY-001"],
     specFiles: [
-      "src/infrastructure/mock/mockParameterInitializationRepository.test.ts",
-      "server/modules/parameters/initializationService.test.ts"
+      "e2e/acceptance/organization-project-scope.acceptance.spec.ts",
+      "e2e/acceptance/parameter-initialization-lock.acceptance.spec.ts"
     ],
     assertions: ["api", "db", "audit"],
-    deferralReason:
-      "Server and mock Port tests cover empty approve; dedicated e2e API+UI path follows with wizard empty-mode CTA."
+    deferralReason: "Project creation and audit checks run under the lock retirement case. A dedicated empty-wizard operation receipt remains pending."
   },
   {
     id: "PARAM-INIT-REVIEW-001",
     priority: "P1",
     area: "parameters",
-    route: "/parameter-review",
+    route: "/parameter-home",
     roles: ["Admin"],
-    action: "Approve a pending initialization review and unlock the project with materialized bindings.",
+    action: "Create an independent copy of the confirmed source snapshot and verify the new project is immediately usable.",
     coverage: "future",
     acceptanceIds: ["PARAM-INIT-REVIEW-001"],
-    specFiles: ["src/App.tsx", "server/modules/parameters/initializationService.test.ts"],
+    specFiles: ["e2e/acceptance/shared-dtsi-project-copy.acceptance.spec.ts", "e2e/acceptance/issue902-canonical-initialization.acceptance.spec.ts"],
     assertions: ["ui", "api", "db", "audit"],
-    deferralReason:
-      "API-mode App handlers call Port approve; server materialize + audit covered in initializationService tests; full browser evidence follows."
+    deferralReason: "The complete-copy case checks source isolation. A dedicated receipt combining source audit and browser checks remains pending."
   },
   {
     id: "PARAM-INIT-REJECT-001",
     priority: "P1",
     area: "parameters",
-    route: "/parameter-review",
+    route: "/parameter-home",
     roles: ["Admin"],
-    action: "Reject initialization with a required reason and allow creator revision.",
+    action: "Retain a failed source selection for correction and retry without creating a project.",
     coverage: "future",
     acceptanceIds: ["PARAM-INIT-REJECT-001"],
-    specFiles: ["src/appReducer.parameterAdmin.test.ts", "server/modules/parameters/initializationService.test.ts"],
+    specFiles: ["e2e/acceptance/shared-dtsi-project-copy.acceptance.spec.ts", "server/modules/parameters/initializationHttp.integration.test.ts"],
     assertions: ["ui", "api", "audit"],
-    deferralReason:
-      "Reducer and server reject paths covered; dedicated browser reject/resubmit e2e follows."
+    deferralReason: "The browser case retries a refused preview. A dedicated operation receipt for a stale snapshot at creation remains pending."
   },
   {
     id: "PARAM-INIT-LOCK-001",
@@ -745,7 +740,7 @@ export const acceptanceOperations: AcceptanceOperation[] = [
     area: "parameters",
     route: "/parameters",
     roles: ["Software User", "Admin"],
-    action: "Confirm non-initialized projects cannot submit normal typed binding change rounds.",
+    action: "Confirm immediate access to ordinary draft validation with the initialization review endpoints retired.",
     coverage: "automated",
     acceptanceIds: ["PARAM-INIT-LOCK-001"],
     specFiles: [
@@ -1640,7 +1635,7 @@ export const acceptanceOperations: AcceptanceOperation[] = [
     area: "permissions",
     route: "/organization/members → /knowledge-admin → /parameter-review",
     roles: ["Admin"],
-    action: "Admin can create, update, or permanently delete a non-self user through backend governance APIs; deletion removes account-owned data, nulls retained-history user references, renders deleted attribution on knowledge and initialization-review surfaces, and denies non-Admin access.",
+    action: "Admin can create, update, or permanently delete a non-self user through backend governance APIs; deletion removes account-owned data, nulls retained-history user references, retains knowledge and historical initialization attribution while keeping retired records out of the queue, and denies non-Admin access.",
     coverage: "automated",
     acceptanceIds: ["PERM-USER-MGMT-001"],
     specFiles: ["e2e/acceptance/permissions.acceptance.spec.ts"],
