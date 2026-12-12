@@ -51,6 +51,7 @@ import {
 import { createApiClient, WiseEffApiError } from "@/infrastructure/http/apiClient";
 import type { ParameterTopologyRepository } from "@/application/ports/ParameterTopologyRepository";
 import { clearLocalAuthToken, createAuthClient, readLocalAuthToken, writeLocalAuthToken } from "@/infrastructure/http/authClient";
+import * as projectAdminClient from "@/infrastructure/http/parameterAdminClient";
 import { createDebuggingAdminClient } from "@/infrastructure/http/debuggingAdminClient";
 import { SettingsFormPage } from "@/components/layout/SettingsFormPage";
 
@@ -266,6 +267,56 @@ it("loads live projects without querying project initialization state", async ()
   });
   await waitFor(() => expect(screen.getByRole("combobox", { name: "项目" })).toBeInTheDocument());
   expect(previewSnapshot).not.toHaveBeenCalled();
+});
+
+it.each(["available", "refresh-failed", "not-visible"])("resyncs authorized projects after creation in the same session (%s)", async (outcome) => {
+  const created = { id: "nova", name: "Nova", code: "NOVA" };
+  const existing = { id: "aurora", name: "Aurora", code: "AUR" };
+  const projects = [existing];
+  const createProject = vi.fn(async () => {
+    if (outcome === "available") projects.push(created);
+    return created;
+  });
+  const listProjects = vi.fn(async () => {
+    if (createProject.mock.calls.length && outcome === "refresh-failed") throw new Error("offline");
+    return [...projects];
+  });
+  const parameterRepository = createTestParameterRepository({ listProjects, listDrafts: vi.fn().mockResolvedValue([]) });
+  const parameterCatalogRepository = createTestAppPorts().parameterCatalogRepository;
+  const adminClient = vi.spyOn(projectAdminClient, "createParameterAdminClient").mockReturnValue({
+    createProject, listProjects: vi.fn(async () => projects.map(project => ({ ...project, status: "initialized" })))
+  } as unknown as projectAdminClient.ParameterAdminClient);
+  try {
+    renderApp({ path: "/parameter-admin/projects", runtimeMode: "api", initialAppState: adminState,
+      ports: { authClient: createTestAuthClient("admin"), parameterRepository, parameterCatalogRepository,
+        parameterTopologyRepository: createManagedProjectTopology("aurora") } });
+    const actions = await screen.findByRole("group", { name: "项目清单操作" });
+    fireEvent.click(within(actions).getByRole("button", { name: "新建项目" }));
+    const form = within(await screen.findByRole("dialog", { name: "新项目参数初始化" }));
+    fireEvent.change(form.getByLabelText("项目名称"), { target: { value: "Nova" } });
+    fireEvent.change(form.getByLabelText("项目代号"), { target: { value: "NOVA" } });
+    fireEvent.click(form.getByRole("button", { name: "下一步" }));
+    fireEvent.click(form.getByLabelText(/^从零开始/));
+    fireEvent.click(form.getByRole("button", { name: "下一步" }));
+    const before = listProjects.mock.calls.length;
+    fireEvent.click(form.getByRole("button", { name: "确认创建项目" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "新项目参数初始化" })).not.toBeInTheDocument());
+    expect(createProject).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      ...created, seed: expect.objectContaining({ emptyLibrary: true, bindingSnapshots: [] })
+    }));
+    expect(listProjects.mock.calls.length).toBeGreaterThan(before);
+    if (outcome !== "available") {
+      expect(await screen.findByText("Nova 已创建，项目列表尚未同步。请刷新页面，无需重复创建。")).toBeInTheDocument();
+      expect(parameterRepository.listDrafts).not.toHaveBeenCalledWith("nova");
+      return;
+    }
+    fireEvent.click(within(screen.getByRole("navigation", { name: "主导航" })).getByRole("link", { name: "项目参数" }));
+    await changeSelectValue(await screen.findByRole("combobox", { name: "项目" }), "Nova");
+    await waitFor(() => expect(parameterRepository.listDrafts).toHaveBeenCalledWith("nova"));
+    await waitFor(() => expect(parameterCatalogRepository.listProtectedProjectBindings).toHaveBeenCalledWith("nova"));
+  } finally {
+    adminClient.mockRestore();
+  }
 });
 
 it("does not request source previews on login or logout", async () => {

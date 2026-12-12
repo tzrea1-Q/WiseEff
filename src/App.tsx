@@ -563,7 +563,7 @@ function AppShell({
       const projectName = draft.projectName.trim();
       const emptyLibrary = !draft.sourceProjectIds.length;
       // The project and the exact selection confirmed in the wizard must commit together.
-      const { id, name, code } = await adminClient.createProject({
+      const { id, name } = await adminClient.createProject({
         id: projectId, name: projectName, code: projectCode,
         seed: {
           projectName, projectCode, ownerUserId: draft.ownerUserId,
@@ -580,10 +580,16 @@ function AppShell({
         }
       });
       if (parameterScopeRef.current !== parameterScope) return;
-      dispatch({ type: "ADD_PARAMETER_ADMIN_PROJECT", project: { id, name, code } });
-      dispatch({ type: "ADD_NOTIFICATION", message: `${name} 已创建。` });
+      // Refresh the authorized runtime scope before offering the new project in selectors.
+      // A failed read after the commit must not offer to submit the creation again.
+      const refreshed = await parameterActions.refresh({ notifyOnFailure: false });
+      if (parameterScopeRef.current !== parameterScope) return;
+      const visible = refreshed && "projects" in refreshed && refreshed.projects.some((project) => project.id === id);
+      dispatch({ type: "ADD_NOTIFICATION", message: visible
+        ? `${name} 已创建。`
+        : `${name} 已创建，项目列表尚未同步。请刷新页面，无需重复创建。` });
     },
-    [appRuntime.parameterAdminClient, parameterScope]
+    [appRuntime.parameterAdminClient, parameterActions, parameterScope]
   );
 
   const hydrateAuthContext = useCallback((context: AuthContextDto) => {

@@ -14,8 +14,6 @@ export type ProjectAdminSummaryDto = {
   code: string;
   /** Ops lifecycle: typically `initialized` | `maintenance`. */
   status: string;
-  /** Legacy API field. Lifecycle is controlled solely by status. */
-  initializationStatus?: string;
   moduleCount: number;
   parameterCount: number;
   openConflictCount: number;

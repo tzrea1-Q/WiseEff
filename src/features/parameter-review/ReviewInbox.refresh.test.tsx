@@ -51,6 +51,16 @@ function setup(kind: "single" | "batch" | "member") {
 }
 
 describe("review inbox refresh with real detail panels", () => {
+  it.each(["single", "batch"] as const)("opens a %s change even when the other value list is unavailable", async (kind) => {
+    const subject = setup(kind);
+    const unavailable = kind === "single" ? subject.batches : subject.values;
+    unavailable.mockRejectedValue(new Error("offline"));
+    render(subject.element());
+    expect(await screen.findByRole("button", { name: kind === "batch" ? "驳回全部 1 项" : "驳回" })).toBeVisible();
+    expect(screen.getByText(/部分请求未能加载/)).toBeVisible();
+    expect(unavailable).toHaveBeenCalledTimes(1);
+  });
+
   it.each(["single", "batch", "member"] as const)("preserves a cancelled %s reason through refresh and failed refresh without writing", async (kind) => {
     const subject = setup(kind);
     render(subject.element());

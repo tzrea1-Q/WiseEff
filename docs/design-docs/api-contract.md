@@ -24,7 +24,7 @@ Rules:
 
 - Auth and users: `/me`, home organization `GET`/`PATCH /api/v1/organization`, user listing, user creation, permanent non-self deletion (`DELETE /api/v1/users/:userId`), activation, role replacement. Deletion returns `204`, removes account-owned rows, and leaves durable history with nullable user references.
 - Projects and modules: project metadata and module lookup.
-- Parameters: parameter listing, detail, history, drafts, submission rounds, change requests, imports, dashboard aggregation (`/parameters/dashboard/summary`, `/parameters/dashboard/hotspots`), org module tree CRUD (`/parameter-modules`), **project parameter initialization** (`/parameters/projects/:projectId/initialization*`, `/parameters/admin/initialization-reviews*`), per-project parameter file hosting with sync, conflict resolution, and staged candidates (`/projects/:projectId/parameter-files*`, `/projects/:projectId/parameter-file-candidates*`), structured DTS read/search (`.../structure`, `/projects/:projectId/dts-search`), and per-project DTS config sets, release baselines, validation gate, and lossless export (`/projects/:projectId/config-sets*`, `/projects/:projectId/baselines/:baselineId/*`).
+- Parameters: parameter listing, detail, history, drafts, submission rounds, change requests, imports, dashboard aggregation (`/parameters/dashboard/summary`, `/parameters/dashboard/hotspots`), org module tree CRUD (`/parameter-modules`), project creation and source preview, per-project parameter file hosting with sync, conflict resolution, and staged candidates (`/projects/:projectId/parameter-files*`, `/projects/:projectId/parameter-file-candidates*`), structured DTS read/search (`.../structure`, `/projects/:projectId/dts-search`), and per-project DTS config sets, release baselines, validation gate, and lossless export (`/projects/:projectId/config-sets*`, `/projects/:projectId/baselines/:baselineId/*`).
 - Semantic parameter topology (v2): parameter specs, spec review tasks, source/effective topology, project bindings, identity mapping tasks, and fail-closed config-revision validate under `/api/v2/*` (see below). Legacy flat parameter IDs are retired at cutover with `410 legacy-parameter-id-retired`.
 - Canonical parameter catalog (v2): `/api/v2/catalog/*` plus organization registration/review routes. S8-CON freezes the OpenAPI, DTO, route, error, and typed client contract for PCAT-API-01 through PCAT-API-12. At source baseline `67d4a77325b6009b77c2373bd788298a6d022bcf`, `server/app.ts` registers the read, governance and legacy handlers through `server/modules/parameter-catalog-api/productionWire.ts`. Runtime readiness still depends on the installed release and required database/internal capabilities. See [parameter-catalog-api-transition.md](parameter-catalog-api-transition.md).
 - Logs: upload/file records (plain files and multi-file `.tar` / `.tar.gz` / `.tgz` / `.zip` / `.gz` bundles validated at intake), analysis records, runs, rerun, archive, feedback, feedback-quality insights (`/logs/feedback-insights`), and org-scoped log-domain governance (`/log-domains`).
@@ -542,21 +542,9 @@ Entry payloads carry `parameterReferences` with distinct `kind` identities: curr
 
 ## Project Parameter Initialization
 
-One-time semantic binding library initialization for new projects (`projects.initialization_status`). Creator draft/submit; Admin approve/reject. Audit kinds: `project-initialization-submitted` / `approved` / `rejected`.
+Administrators create projects with `POST /api/v1/parameters/admin/projects`. Omit `seed` for an empty project. With a seed, the service revalidates sources and creates the selected bindings or independent configuration copies in the creation transaction. Source previews use `POST /api/v1/parameters/projects/:projectId/initialization/preview` or `POST /api/v1/parameters/projects/:projectId/initialization/copy-preview`.
 
-| Method | Path | Purpose |
-| --- | --- | --- |
-| `GET` | `/api/v1/parameters/projects/:projectId/initialization` | Status + optional draft. |
-| `PUT` | `/api/v1/parameters/projects/:projectId/initialization/draft` | Upsert draft (semantic snapshots or `emptyLibrary`). |
-| `POST` | `/api/v1/parameters/projects/:projectId/initialization/preview` | Server-side primary/supplement merge preview. |
-| `POST` | `/api/v1/parameters/projects/:projectId/initialization/submit` | Submit pending review. |
-| `GET` | `/api/v1/parameters/admin/initialization-reviews` | List pending reviews (Admin). |
-| `POST` | `/api/v1/parameters/admin/initialization-reviews/:reviewId/approve` | Approve + materialize bindings. |
-| `POST` | `/api/v1/parameters/admin/initialization-reviews/:reviewId/reject` | Reject with required reason. |
-
-While `initialization_status` ≠ `initialized`, `POST /api/v1/parameter-submission-rounds` fail-closes.
-
-Admin project summaries (`GET/POST /api/v1/parameters/admin/projects`) return both ops `status` (`initialized` | `maintenance`) and `initializationStatus` (`projects.initialization_status`). The Admin projects table prefers a non-`initialized` init status for its status column.
+The project lifecycle is `status` (initialized, maintenance or archived). The draft, submit, status and review endpoints are retired. Migration 0399 ends pending requests as `retired`, preserves past decisions and leaves existing project values unchanged. Parameter changes still require their own permissions and review.
 
 ## Project Parameter Files
 

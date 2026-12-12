@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { AuthContext } from "../auth/types";
+import { asAuditTx } from "../audit/auditedWrite";
 import { ApiError } from "../../shared/http/errors";
 import { makeTestAuthContext } from "../../testing/authContext";
 import {
@@ -93,7 +94,7 @@ describe.skipIf(!databaseAvailable)("createProjectForAuth", () => {
 
     // Re-running the ensure step (as project creation does internally) must neither
     // duplicate the default config set nor emit a second audit event.
-    await db.transaction((tx) => ensureDefaultConfigSetInTx(tx, adminAuth(), "nova", {}));
+    await db.transaction((tx) => ensureDefaultConfigSetInTx(asAuditTx(tx), adminAuth(), "nova", {}));
 
     const state = await readState();
     expect(state.config_sets).toBe("1");

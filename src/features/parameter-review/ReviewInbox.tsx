@@ -30,6 +30,7 @@ import { SourceRevisionReviewPanel } from "./SourceRevisionReviewPanel";
 export type ReviewInboxRow = {
   id: string;
   kind: "legacy" | "value" | "member" | "source";
+  requestKind?: "single" | "batch";
   typeLabel?: string;
   projectId: string;
   project: string;
@@ -179,6 +180,7 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
           status: request.cancellation ? "已取消" : canonicalStatusLabels[request.status], view: request.status === "pending" ? "pending" : "history" })),
         ...[...values, ...batches].map((request): ReviewInboxRow => {
           return { id: request.id, kind: "value", projectId, project,
+            requestKind: "targets" in request ? "batch" : "single",
             parameterId: "bindingId" in request ? request.bindingId : undefined,
             module: "软件配置",
             objectLabel: "targets" in request ? `${request.targets.length} 项来源变更` : "参数变更",
@@ -238,9 +240,16 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
       .map((row) => row.projectId || projectId))]
       .filter((id) => state.configDraft.projects.some((project) => project.id === id));
   }, [ensureProjectParameters, canonicalRows, legacyRows, view, type, assignedOnly, state.currentUserId, state.configDraft.projects, projectId]);
+  // Cache writes replace state.parameters and the row objects. Do not restart
+  // the worker pool on every individual project's completion.
+  const metadataScope = JSON.stringify(metadataProjectIds);
   useEffect(() => {
-    void ensureProjectParameters?.(metadataProjectIds);
-  }, [ensureProjectParameters, metadataProjectIds]);
+    if (!ensureProjectParameters) return;
+    let cancelled = false;
+    const ids: string[] = JSON.parse(metadataScope);
+    void mapChangeProjects(ids, (id) => ensureProjectParameters([id]), () => cancelled);
+    return () => { cancelled = true; };
+  }, [ensureProjectParameters, metadataScope]);
   const metadataStatuses = metadataProjectIds.map((id) => state.projectParameterStatuses?.[id] ?? "idle");
   const metadataLoading = Boolean(ensureProjectParameters && metadataStatuses.some((status) => status === "idle" || status === "loading"));
   const failedMetadataProjects = metadataProjectIds.filter((id) => state.projectParameterStatuses?.[id] === "error");
@@ -325,7 +334,11 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
     setDetailRefresh((version) => version + 1);
     onRequestsChanged?.();
   };
-  const refreshMetadata = () => void ensureProjectParameters?.(failedMetadataProjects, { force: true });
+  const refreshMetadata = () => {
+    if (ensureProjectParameters) {
+      void mapChangeProjects(failedMetadataProjects, (id) => ensureProjectParameters([id], { force: true }), () => false);
+    }
+  };
   const changedCanonicalProject = () => {
     changed();
     void ensureProjectParameters?.([detailProject], { force: true });
@@ -476,7 +489,8 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
         canViewOrganization={canManageOrganization} refreshVersion={detailRefresh} onRequestsChanged={changedCanonicalProject} onBusyChange={setDetailBusy} />
       : selected.kind === "legacy" ? renderLegacyDetail(selected) : selected.kind === "value" ? <CanonicalProjectValueReviewPanel
         key={JSON.stringify([detailProject, state.currentUserId, state.activeRoleId, mineOnly, detailCanReview, selected.kind, selected.id])} refreshVersion={detailRefresh} projectId={detailProject} repository={repository} currentUserId={state.currentUserId} canReview={detailCanReview}
-        mineOnly={mineOnly} allowBatchList={batchProjects.has(detailProject)} initialRequestId={selected.id} detailOnly externalView={view} users={state.users} parameters={detailParameters}
+        mineOnly={mineOnly} requestKind={selected.requestKind} allowBatchList={batchProjects.has(detailProject)}
+        initialRequestId={selected.id} detailOnly externalView={view} users={state.users} parameters={detailParameters}
         onRequestsChanged={changedCanonicalProject} onBusyChange={setDetailBusy}
         onSelectRequest={(id) => { if (id) select(id); }} /> : <CanonicalMemberRemovalReviewPanel key={JSON.stringify([detailProject, state.currentUserId, state.activeRoleId, mineOnly, detailCanReview, selected.kind, selected.id])} refreshVersion={detailRefresh}
           projectId={detailProject} repository={repository} currentUserId={state.currentUserId} canReview={detailCanReview} mineOnly={mineOnly}

@@ -35,6 +35,27 @@ const request = {
 };
 
 describe("CanonicalProjectValueReviewPanel", () => {
+  it("keeps an explicit single review usable when batch reads fail and never falls back to a different request family", async () => {
+    const repository = {
+      listProjectValueChangeRequests: vi.fn().mockResolvedValueOnce({ items: [request] }).mockResolvedValue({ items: [] }),
+      listProjectValueBatchChangeRequests: vi.fn().mockRejectedValue(new Error("503 batch unavailable")),
+      getProjectValueBatchChangeRequest: vi.fn().mockRejectedValue(new Error("unrelated request")),
+      getProjectValueChangeSourceDiff: vi.fn().mockResolvedValue({ item: { requestId: request.id,
+        format: "json", sourceName: "config.json", before: "old", after: "new", bindings: [] } }),
+      getProjectValueConflictDecision: vi.fn().mockResolvedValue({ item: null }),
+      reviewProjectValueChangeRequest: vi.fn()
+    } as unknown as ParameterCatalogRepository;
+    const panel = (refreshVersion: number) => <CanonicalProjectValueReviewPanel projectId="project-1" repository={repository}
+      detailOnly requestKind="single" initialRequestId={request.id} currentUserId="reviewer" refreshVersion={refreshVersion} />;
+    const { rerender } = render(panel(0));
+    await waitFor(() => expect(screen.getByRole("button", { name: "批准软件配置" })).toBeEnabled());
+    rerender(panel(1));
+    expect(await screen.findByRole("alert")).toHaveTextContent("未自动切换到其他请求");
+    expect(repository.listProjectValueBatchChangeRequests).not.toHaveBeenCalled();
+    expect(repository.getProjectValueBatchChangeRequest).not.toHaveBeenCalled();
+    expect(repository.reviewProjectValueChangeRequest).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["409", new WiseEffApiError("CONFLICT", "source changed", {}, "trace"), false],
     ["unknown result", new Error("connection lost"), false],

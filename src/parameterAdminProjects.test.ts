@@ -8,9 +8,10 @@ import { initialState } from "./mockData";
 
 describe("parameterAdminProjects", () => {
   it("keeps archived lifecycle visible even when initialization is incomplete", () => {
-    expect(mapProjectAdminSummaryDto({ id: "archived", name: "Archived", code: "ARC", status: "archived",
+    const legacy = { id: "archived", name: "Archived", code: "ARC", status: "archived",
       initializationStatus: "not_initialized", moduleCount: 0, parameterCount: 0, openConflictCount: 0,
-      releasedBaselineCount: 1, updatedAt: "2026-10-15T00:00:00Z" })).toMatchObject({ status: "archived", statusLabel: "已归档" });
+      releasedBaselineCount: 1, updatedAt: "2026-10-15T00:00:00Z" };
+    expect(mapProjectAdminSummaryDto(legacy)).toMatchObject({ status: "archived", statusLabel: "已归档" });
   });
   it("builds project rows from mock state", () => {
     const rows = buildParameterAdminProjectsFromState(initialState);
@@ -37,7 +38,7 @@ describe("parameterAdminProjects", () => {
   });
 
   it("ignores retired pending reviews for published projects", () => {
-    const row = mapProjectAdminSummaryDto({
+    const legacy = {
       id: "c1-init",
       name: "C1 Init Verify",
       code: "C1-INIT",
@@ -48,12 +49,13 @@ describe("parameterAdminProjects", () => {
       openConflictCount: 0,
       releasedBaselineCount: 1,
       updatedAt: "2026-08-05T12:00:00.000Z"
-    });
+    };
+    const row = mapProjectAdminSummaryDto(legacy);
     expect(row).toMatchObject({ status: "initialized", statusLabel: "在研", baselineLabel: "已发布" });
   });
 
   it("preserves maintenance status despite obsolete rejections", () => {
-    const row = mapProjectAdminSummaryDto({
+    const legacy = {
       id: "aurora",
       name: "Aurora",
       code: "AUR",
@@ -64,7 +66,8 @@ describe("parameterAdminProjects", () => {
       openConflictCount: 0,
       releasedBaselineCount: 1,
       updatedAt: "2026-08-05T12:00:00.000Z"
-    });
+    };
+    const row = mapProjectAdminSummaryDto(legacy);
     expect(row.status).toBe("maintenance");
     expect(row.statusLabel).toBe("维护");
   });
