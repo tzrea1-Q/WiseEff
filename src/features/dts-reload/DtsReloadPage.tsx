@@ -825,7 +825,7 @@ export function DtsReloadPage({
             <ViewSwitch variant="tabs" ariaLabel="调试区段" value={activeTab} onValueChange={setActiveTab}
               items={[
                 { value: "candidates", label: "参数目录" },
-                { value: "batch", label: <>本轮变更 <span aria-hidden="true">{selectedCandidates.length}</span></> },
+                { value: "batch", label: <>本轮变更 <span className="dts-reload-batch-count" aria-hidden="true">{selectedCandidates.length}</span></> },
                 { value: "result", label: "运行结果" },
                 { value: "history", label: "运行历史" }
               ].map((item) => ({ ...item, id: `reload-${item.value}-tab`, panelId: `reload-${item.value}` }))} />

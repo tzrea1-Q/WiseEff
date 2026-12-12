@@ -58,12 +58,7 @@
   background: var(--surface);
 }
 
-.dts-reload-tabs .view-switch__item[aria-selected="true"] {
-  color: var(--accent);
-  font-weight: 600;
-}
-
-.dts-reload-tabs .view-switch__item span {
+.dts-reload-batch-count {
   min-width: var(--space-5);
   padding-inline: var(--space-1);
   border-radius: var(--radius-full);
