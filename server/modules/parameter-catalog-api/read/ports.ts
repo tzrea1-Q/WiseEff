@@ -243,19 +243,21 @@ export function createUsageProjectionFromQueries(queries: UsageQueries, includeC
     const projectScope: UsageProjectScope = scope.kind === "all" ? { kind: "all" } : { kind: "only", ids: [...new Set(scope.ids)] };
     const definitionIds = [...new Set(input.definitionIds)];
     if (definitionIds.length === 0) return new Map();
+    const loadConfiguration = includeConfiguration &&
+      !(input.configurationAlreadySelected && input.configurationProjectId && scope.kind === "all");
     const result = await queries.summarize({
       organizationId: input.organizationId,
       definitionIds,
       projectScope,
       authScope: { organizationId: input.organizationId, principalId },
-      ...(includeConfiguration ? { configurationProjectId: input.configurationProjectId ?? null } : {}),
+      ...(loadConfiguration ? { configurationProjectId: input.configurationProjectId ?? null } : {}),
     });
     if (!result.ok) throw new CatalogProjectionError(result.error);
     const summaries = new Map(result.value.summaries.map((summary) => [summary.definitionId, {
       policyCount: summary.policyCount,
       projectCount: summary.projectCount,
       currentValueCount: summary.currentValueCount,
-      ...(includeConfiguration ? { configurationSummary: summary.configurationSummary ?? null } : {}),
+      ...(loadConfiguration ? { configurationSummary: summary.configurationSummary ?? null } : {}),
     }]));
     if (definitionIds.some((id) => !summaries.has(id))) {
       throw new CatalogProjectionError({ kind: "query-unavailable", operation: "summarizeUsage" });
