@@ -8,7 +8,7 @@ import type { AuthContext } from "../auth/types";
 import type { ObjectStore } from "../logs/objectStore";
 import type { Database, Queryable } from "../../shared/database/client";
 import { ApiError } from "../../shared/http/errors";
-import { loadConfigSetSnapshot, type ConfigSetSnapshot } from "./configSetSnapshot";
+import { loadConfigSetSnapshot, type BaselineSourceRead, type ConfigSetSnapshot } from "./configSetSnapshot";
 import { loadRegisteredDtsCatalog, registeredDtsValueDiagnostics } from "./catalogDtsProperties";
 import { resolveDtsConfigSetAsync } from "../dts";
 import { withProjectLayers, type ProjectSourceLayers } from "../dts/includeTarget";
@@ -55,6 +55,7 @@ type ValidationGateContext = AuditCorrelationContext & {
 
 export type ValidationGateDeps = {
   objectStore: ObjectStore;
+  sourceRead?: BaselineSourceRead;
   /** Automatic workbench refresh only. Release actions always reread the current bytes. */
   cachedOnly?: boolean;
   /** Legacy file-by-file stub/injector retained for unit tests. */
@@ -242,7 +243,7 @@ export async function runValidationGate(
     return result;
   }
   context.onStage?.("sources");
-  const snapshot = await loadConfigSetSnapshot(db, deps.objectStore, input.configSetId);
+  const snapshot = await loadConfigSetSnapshot(db, deps.objectStore, input.configSetId, deps.sourceRead);
   context.onStage?.("json");
   for (const member of snapshot.members.filter((row) => row.format === "json")) parseJsonSource(member.content);
   if (snapshot.members.length > 0 && snapshot.skipped.length === 0 && snapshot.members.every((row) => row.format === "json")) {

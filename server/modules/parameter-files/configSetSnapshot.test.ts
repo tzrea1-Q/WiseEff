@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { loadConfigSetSnapshot, loadFormerRootOverlayFiles } from "./configSetSnapshot";
+import { BaselineSourceRead, loadConfigSetSnapshot, loadFormerRootOverlayFiles } from "./configSetSnapshot";
 import type { ObjectStore } from "../logs/objectStore";
 
 function makeDb(rows: Array<Record<string, unknown>>) {
@@ -31,6 +31,23 @@ function makeObjectStore(contents: Record<string, string>): ObjectStore {
 }
 
 describe("loadConfigSetSnapshot", () => {
+  it("reuses only immutable text within a single write and rejects a changed source before reuse", async () => {
+    const scope = new BaselineSourceRead();
+    const store = makeObjectStore({ "key-base": "/dts-v1/;" });
+    const read = (request: BaselineSourceRead, row = memberRow()) =>
+      loadConfigSetSnapshot(makeDb([row]) as never, store, "cs-1", request);
+    const first = await read(scope);
+    first.toolchainFiles.clear();
+    expect((await read(scope)).toolchainFiles.size).toBe(1);
+    expect(store.get).toHaveBeenCalledTimes(1);
+    await expect(read(scope, memberRow({ current_version_id: "v-next" })))
+      .rejects.toMatchObject({ code: "CONFLICT", details: { code: "readiness-gate-stale" } });
+    scope.checkRevision(undefined);
+    expect(() => scope.checkRevision("revision")).toThrow();
+    await read(new BaselineSourceRead());
+    expect(store.get).toHaveBeenCalledTimes(2);
+  });
+
   it("refuses a stale platform inventory instead of treating the mounted sources as legacy overlays", async () => {
     const db = makeDb([memberRow()]);
     db.query.mockResolvedValueOnce({rows: [memberRow()], rowCount: 1})

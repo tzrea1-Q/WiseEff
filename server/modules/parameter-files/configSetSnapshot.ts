@@ -99,6 +99,36 @@ export type ConfigSetSnapshot = {
   toolchainFiles: Map<string, { content: string; fileVersionId: string }>;
 };
 
+/** Construct once per baseline write. Never share source bytes or approval across requests. */
+export class BaselineSourceRead {
+  private members?: string;
+  private revision?: string | null;
+  private readonly contents = new Map<string, Promise<string>>();
+
+  checkMembers(rows: readonly ConfigSetMemberFileDto[]) {
+    const identity = JSON.stringify(rows);
+    this.members ??= identity;
+    if (this.members !== identity) this.stale();
+  }
+
+  checkRevision(id: string | undefined) {
+    if (this.revision === undefined) this.revision = id ?? null;
+    if (this.revision !== (id ?? null)) this.stale();
+  }
+
+  private stale(): never {
+    throw new ApiError("CONFLICT", "配置组成已变化，请刷新后重新检查。", { code: "readiness-gate-stale" });
+  }
+
+  read(store: ObjectStore, key: string): Promise<string> {
+    const cached = this.contents.get(key);
+    if (cached) return cached;
+    const content = store.get(key).then(bytes => bytes.toString("utf8"));
+    this.contents.set(key, content);
+    return content;
+  }
+}
+
 /**
  * One loader for "the current content of a config set."
  *
@@ -112,9 +142,11 @@ export type ConfigSetSnapshot = {
 export async function loadConfigSetSnapshot(
   db: Queryable,
   objectStore: ObjectStore,
-  configSetId: string
+  configSetId: string,
+  sourceRead?: BaselineSourceRead
 ): Promise<ConfigSetSnapshot> {
   const rows = await listConfigSetMemberFiles(db, configSetId);
+  sourceRead?.checkMembers(rows);
 
   const skipped: ConfigSetSnapshotSkipped[] = [];
   const loadable = rows.filter((row) => {
@@ -128,8 +160,10 @@ export async function loadConfigSetSnapshot(
   const contents: string[] = [];
   for (let start = 0; start < loadable.length; start += SOURCE_READ_BATCH_SIZE) {
     const batch = loadable.slice(start, start + SOURCE_READ_BATCH_SIZE);
-    const results = await Promise.allSettled(batch.map(async row =>
-      (await objectStore.get(row.currentVersionStorageKey!)).toString("utf8")));
+    const results = await Promise.allSettled(batch.map(async row => {
+      const key = row.currentVersionStorageKey!;
+      return sourceRead ? sourceRead.read(objectStore, key) : (await objectStore.get(key)).toString("utf8");
+    }));
     for (const [index, result] of results.entries()) {
       if (result.status === "rejected") {
         const member = batch[index]!;
