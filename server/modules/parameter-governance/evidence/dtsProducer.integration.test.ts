@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { createWiseEffServer } from "../../../app";
 import { createPostgresDatabase, getRootPostgresPool } from "../../../shared/database/client";
@@ -375,7 +375,14 @@ describe("#897 production DTS observation and Review Item association", () => {
       await produceDtsReviewEvidenceInTransaction(tx,db,storage,auth,revisionId);
     })).rejects.toMatchObject({code:"CONFLICT",details:{reason:"source-proof-invalid"}});
     expect(await databaseState(projectId)).toEqual(before);
-    await api.transaction(tx => produceDtsReviewEvidenceInTransaction(tx,api,storage,auth,revisionId));
+    await api.transaction(async tx => {
+      const calls = vi.spyOn(tx,"query");
+      try {
+        await produceDtsReviewEvidenceInTransaction(tx,api,storage,auth,revisionId);
+        expect(calls.mock.calls.filter(([sql]) => sql.includes("ensure_dts_observation_source_occurrence"))).toHaveLength(2);
+        expect(calls.mock.calls.filter(([sql]) => sql.includes("insert into parameter_catalog.parameter_observations"))).toHaveLength(2);
+      } finally { calls.mockRestore(); }
+    });
     const produced = await databaseState(projectId);
     expect(produced.observations).toHaveLength(nodes.length);
     await api.transaction(tx => produceDtsReviewEvidenceInTransaction(tx,api,storage,auth,revisionId));
