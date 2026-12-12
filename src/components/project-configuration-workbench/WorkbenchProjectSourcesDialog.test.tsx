@@ -147,6 +147,24 @@ describe("project source drafts", () => {
     ]);
   });
 
+  it("blocks using a file as a parent directory during import and batch moves", async () => {
+    const client = api({...base, members:[
+      {id:"pin", sourceName:"pin.dtsi", role:"include", content:"original"},
+      {id:"header", sourceName:"panel.h", role:"include", content:"header"},
+    ]});
+    setup(client);
+    fireEvent.change(await screen.findByLabelText("选择项目源码目录"), {target:{files:[file("pin.dtsi/new.h","new")]}});
+    expect(await screen.findByRole("alert")).toHaveTextContent("pin.dtsi 同时被用作文件和目录");
+    expect(screen.getByText("确认导入")).toBeDisabled();
+    fireEvent.click(screen.getByText("取消"));
+    fireEvent.click(screen.getByText("批量添加前缀"));
+    fireEvent.click(screen.getByLabelText("panel.h"));
+    fireEvent.change(screen.getByLabelText("目录前缀"), {target:{value:"pin.dtsi"}});
+    expect(screen.getByText("应用前缀")).toBeDisabled();
+    expect(screen.getByRole("alert")).toHaveTextContent("pin.dtsi 同时被用作文件和目录");
+    expect(client.save).not.toHaveBeenCalled();
+  });
+
   it("moves only the selected paths and required entries, rejecting collisions and traversal atomically", async () => {
     const client = api({...base, requiredPrivatePaths:["sky/a.dtsi","pin.dtsi"], members:[
       {id:"entry", sourceName:"overlay.dts", role:"overlay", content:overlay},

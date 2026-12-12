@@ -3,8 +3,7 @@ import { ModalDialog } from "@/components/common/ModalDialog";
 import { SearchField } from "@/components/common/SearchField";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { isProjectSourcePath } from "@/domain/dts/projectSourcePath";
-import { draftInputError, type EditableProjectSource, type ImportedProjectSource } from "./projectSourceFiles";
+import { directoryImportError, draftInputError, type EditableProjectSource, type ImportedProjectSource } from "./projectSourceFiles";
 
 export type DirectorySelection = {name: string; members: ImportedProjectSource[]; ignored: number};
 type Props = {
@@ -35,16 +34,11 @@ function DirectoryForm({selection, files, onCancel, onImport}: Props & {selectio
   const [keep, setKeep] = useState(true);
   const incoming = keep ? selection.members.map(file => ({...file, sourceName:selection.name + "/" + file.sourceName})) : selection.members;
   const existing = new Set(files.map(file => file.sourceName.normalize("NFC")));
-  const seen = new Set<string>();
   const replacements: string[] = [], additions: string[] = [];
-  let problem = "";
+  const problem = directoryImportError(files, incoming);
   for (const {sourceName} of incoming) {
-    if (!isProjectSourcePath(sourceName)) problem ||= "无效的项目路径：" + sourceName;
-    if (seen.has(sourceName)) problem ||= "目录中存在重复路径：" + sourceName;
-    seen.add(sourceName);
     (existing.has(sourceName) ? replacements : additions).push(sourceName);
   }
-  if (existing.size !== files.length) problem ||= "请先处理草稿中的重复路径。";
   return <>
     <div className="workbench-project-sources__body">
       <div className="workbench-project-sources__tools">

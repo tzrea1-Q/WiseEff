@@ -129,7 +129,8 @@ test("stages a project's private source directory, supplements a missing file an
   await paths.getByRole("button",{name:"确认导入"}).click();
   await draft.getByLabel("选择项目源码目录").setInputFiles(join(selectedDirectory, "lcdkit3.0"));
   await expect(paths.getByText("lcdkit3.0/default/devkit_lcd_kit.dtsi")).toBeVisible();
-  await page.screenshot({path:testInfo.outputPath("directory-preview-1440.png")});
+  await expect(paths.getByRole("button",{name:"确认导入并覆盖 2 个文件"})).toBeEnabled();
+  await page.screenshot({path:testInfo.outputPath("directory-preview-1440.png"), animations:"disabled"});
   await paths.getByRole("button",{name:"确认导入并覆盖 2 个文件"}).click();
   await draft.getByRole("button",{name:"批量添加前缀"}).click();
   const prefix = page.getByRole("dialog",{name:"批量添加前缀"});
