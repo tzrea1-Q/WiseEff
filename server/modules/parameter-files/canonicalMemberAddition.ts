@@ -867,8 +867,8 @@ async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, in
         registrationId: registration.id, subjectId: subject.subjectId, payload });
     }
   }
-  // Capture only frozen inputs here. Never wait for native compilation while holding the
-  // user, shared-resource, catalog or configuration locks. Replays compare the exact inputs.
+  // Defer native validation so preview and unreserved apply can release their locks.
+  // An explicit reservation keeps the operation lock until the stop race is settled.
   let validate: ((runner: DtsToolchainRunner) => Promise<void>) | undefined;
   if (dts.length && entryFile) {
     const entry = entryFile;

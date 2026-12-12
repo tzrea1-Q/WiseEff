@@ -6,7 +6,7 @@ const stageLabels = new Map([
   ["prepare", "准备配置来源"], ["resolve", "解析设备树"], ["permissions", "核对节点权限"],
   ["parameters", "校验参数"], ["base", "编译基础设备树"], ["overlay", "编译产品覆盖层"],
   ["merge", "合并设备树"], ["structure", "校验合并后的结构"], ["cache", "复用校验结果"],
-  ["files", "保存源码文件"], ["nodes", "建立节点索引"], ["evidence", "生成审核依据"],
+  ["sources", "读取源码文件"], ["files", "保存源码文件"], ["nodes", "建立节点索引"], ["evidence", "生成审核依据"],
   ["bindings", "绑定项目参数"], ["commit", "提交配置修订"], ["checks", "核对定版条件"]
 ]);
 

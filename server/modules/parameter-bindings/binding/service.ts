@@ -422,7 +422,7 @@ export const stabilizeCanonicalBinding = (
   command: StabilizeBindingCommand,
 ): Promise<Result<BindingResult, BindingConflict>> => writeCanonicalBinding(session, command);
 
-/** Only initialize a fresh group. An existing source (including a replaced
+/** Only initialize a fresh group. An existing source/definition (including a replaced
  * binding) returns null before any writes so the regular replay path owns it. */
 export async function initializeDtsBindings(
   client: BindingWriterClient, commands: readonly StabilizeBindingCommand[],
@@ -444,9 +444,11 @@ export async function initializeDtsBindings(
     return fail({ kind: "agreement-conflict", reason: "project-owner-mismatch" });
   }
   const prior = await client.query(
-    `select 1 from parameter_catalog.project_parameter_bindings
-      where project_id=$1 and source_occurrence_id=any($2::text[]) limit 1`,
-    [projectId, commands.map(command => command.sourceOccurrenceId)],
+    `select 1 from parameter_catalog.project_parameter_bindings b
+       join unnest($2::text[], $3::text[]) as c(source_occurrence_id, definition_id)
+         on c.source_occurrence_id=b.source_occurrence_id and c.definition_id=b.definition_id
+      where b.project_id=$1 limit 1`,
+    [projectId, commands.map(command => command.sourceOccurrenceId), commands.map(command => command.definitionId)],
   );
   if (prior.rows.length) return null;
   const registrations = await client.query<RegistrationAgreementRow>(

@@ -40,6 +40,10 @@
 
 单个 Overlay 默认允许原生工具累计运行 660 秒，每新增一个 Overlay 增加 120 秒。若自定义了代理响应超时或 PostgreSQL 的 `idle_in_transaction_session_timeout`、`transaction_timeout`，请核对这些限制能否覆盖相关阶段，并为预处理和业务逻辑预留时间。设备调试预检等调用方显式设置的超时时间优先生效。离线绑定校验仍默认限制为 30 秒。
 
+生产 API（`WISEEFF_API_PROCESS=1`、生产认证和 PostgreSQL）首次收到相关请求时，会在同一容器启动一个 DTS 子进程。它使用独立的数据库连接池（最多 6 个连接，应用名 `wiseeff-dts`）。预览、确认、完整的定版检查、创建快照及定版共用 2 个执行名额和 6 个排队名额。队列满时返回 429。进度和只读缓存查询有独立名额。若进程中断，刷新核对修订后再决定是否重试。
+
+按 `requestId` 汇总 API 日志中的 `dts-operation-stage`，可区分预览、确认和定版检查各阶段耗时（`stageElapsedMs`）与累计耗时（`elapsedMs`）。`cache` 阶段的 `hit` 表示命中缓存，`joined` 表示等待相同输入的编译，`pinned` 表示提交时复核同一次操作的编译结果。仅成功的严格编译结果进入进程内缓存，最多 64 条、16 MiB、30 分钟。重启后首次校验可能需要重新合并。
+
 在 API 日志中筛选 `dts-toolchain-stage`，按 `runId` 汇总同一轮的记录。可查看实际耗时 `elapsedMs`、时限 `timeoutMs`、状态 `status`、退出码 `exitCode` 和工具版本。基础编译、Overlay 编译和合并成功时，`outputBytes` 分别记录对应二进制产物的字节数。Overlay 序号从 0 开始。没有 Overlay 时直接使用基础 DTB，跳过合并及合并后结构校验。
 
 ## 图形化监控

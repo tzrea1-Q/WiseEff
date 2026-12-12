@@ -7,7 +7,7 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { compileCatalogRelease } from "../catalog-kernel/compiler/index";
-import { validCatalogReleaseBundle } from "../catalog-kernel/compiler/__fixtures__/catalogReleaseBundle";
+import { refreshAuthoritativeSource, validCatalogReleaseBundle } from "../catalog-kernel/compiler/__fixtures__/catalogReleaseBundle";
 import type { CatalogReleaseBundle } from "../catalog-kernel/compiler/types";
 import { jsonCatalogReleaseSource } from "../catalog-kernel/interface";
 import { installPublishedRelease } from "../catalog-kernel/install/installer";
@@ -107,7 +107,14 @@ const DTS = `/dts-v1/;
 
 const firstReleaseBundle = (): CatalogReleaseBundle => {
   const full = validCatalogReleaseBundle();
-  const first = structuredClone(full.releases[0]!);
+  const first = structuredClone(full.releases[0]!) as Parameters<typeof refreshAuthoritativeSource>[0];
+  const minimum = structuredClone(first.documents.find(doc => doc.kind === "definition")!);
+  minimum.content.id = "pdef_acme_power_iin_min";
+  minimum.content.propertyKey = minimum.content.revision.matching.sourceProperty = "iin_min";
+  minimum.content.revision.id = "drev_acme_power_iin_min_1";
+  minimum.content.revision.displayName = "Minimum input current";
+  first.documents.push(minimum);
+  refreshAuthoritativeSource(first);
   return {
     schemaVersion: full.schemaVersion,
     targetReleaseId: first.manifest.release.id,
@@ -655,7 +662,7 @@ describe("published catalog project values", () => {
     const configSetId = (await createConfigSet(root, auth, { projectId, name: "batch" })).id;
     const count = 257;
     const nodes = Array.from({ length: count + 1 }, (_, index) =>
-      `charger@${index} { compatible = "acme,power"; iin_max = <${1000 + index}>; };`);
+      `charger@${index} { compatible = "acme,power"; iin_max = <${1000 + index}>; iin_min = <${index}>; };`);
     const content = `/dts-v1/;\n/ {\n${nodes.join("\n")}\n};\n`;
     const fileName = "batch.dts";
     const file = await uploadProjectParameterFile(root, objectStore, auth, { projectId, fileName, bytes: Buffer.from(content) });
@@ -669,14 +676,14 @@ describe("published catalog project values", () => {
     let selected: string[] = [];
     const statements: string[] = [];
     const progress: number[][] = [];
-    const materialize = () => root.transaction(tx => {
+    const materialize = (propertyKey: string) => root.transaction(tx => {
       const client = asValueClient(tx);
       const query = client.query;
       client.query = (sql, args) => { statements.push(sql); return query(sql, args); };
       return syncPublishedCatalogProjectValuesInTransaction(client, snapshot, {
         ...scope, onBatch: (completed, total) => progress.push([completed, total]),
         selectPropertyOccurrenceIds: rows => {
-          selected = rows.filter(row => row.propertyKey === "iin_max" && row.locator !== "/charger@0")
+          selected = rows.filter(row => row.propertyKey === propertyKey && row.locator !== "/charger@0")
             .map(row => row.propertyOccurrenceId);
           return selected;
         },
@@ -697,7 +704,7 @@ describe("published catalog project values", () => {
     await expect(root.transaction(tx => syncPublishedCatalogProjectValuesInTransaction(asValueClient(tx), snapshot, {
       ...scope, selectPropertyOccurrenceIds: () => ["missing-observation"],
     }))).rejects.toMatchObject({ code: "CONFLICT" });
-    expect(await materialize()).toBe(count);
+    expect(await materialize("iin_max")).toBe(count);
     expect(progress).toEqual([[256, count], [count, count]]);
     expect(statements.filter(sql => sql.includes("savepoint wiseeff_canonical_binding") && !sql.includes("release"))).toHaveLength(2);
     expect(statements.filter(sql => sql.includes("savepoint wiseeff_project_value") && !sql.includes("release"))).toHaveLength(2);
@@ -709,6 +716,12 @@ describe("published catalog project values", () => {
     // Replay one selected pin via the established-binding path.
     expect(await syncPublishedCatalogProjectValues(pool, { ...scope, propertyOccurrenceIds: selected.slice(0, 1) })).toBe(1);
     expect(await readReceipts()).toEqual(receipts);
+    // A second definition on the same nodes in later batches must not trigger scalar replay.
+    statements.length = 0;
+    expect(await materialize("iin_min")).toBe(count);
+    expect(statements.filter(sql => sql.includes("savepoint wiseeff_canonical_binding") && !sql.includes("release"))).toHaveLength(2);
+    expect(statements.filter(sql => sql.includes("savepoint wiseeff_project_value") && !sql.includes("release"))).toHaveLength(2);
+    expect(await readReceipts()).toHaveLength(2 * count);
   }, 60_000);
 
   it("prepares a server-owned exact DTS candidate without advancing source or value tips", async () => {

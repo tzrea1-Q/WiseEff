@@ -19,7 +19,8 @@ import { ingestConfigRevision } from "../parameter-topology/ingestService";
 import { addConfigSetFile, createConfigSet } from "./configSetService";
 import { registerParameterFileRoutes } from "./routes";
 import { uploadProjectParameterFile } from "./service";
-import type { MemberAdditionPreview } from "./canonicalMemberAddition";
+import { applyCanonicalMemberAddition, previewCanonicalMemberAddition, type MemberAdditionPreview } from "./canonicalMemberAddition";
+import { createDtsToolchainRunner, type DtsToolchainRunner } from "./dtsToolchain";
 import type { SourceRevisionPreview } from "./sourceRevisionService";
 import { createUserInvocation } from "../auth/trustedInvocation";
 import { registerCanonicalJsonSource } from "./canonicalJsonSource";
@@ -93,6 +94,37 @@ describe("Canonical member addition through the real API role", () => {
       state: () => captureConfigurationSourceState(db, { organizationId: ORG, projectId })
     };
   }
+
+  it("releases the configuration and actor before native validation and rechecks access before writing", async () => {
+    const projectId = "initial-dts-locks";
+    const f = await activateInitialOverlay(projectId);
+    const before = await f.state();
+    const input = { ...f.setRoot, projectId, configSetId: f.configSetId, role: "base" as const };
+    const security = { invocation: createUserInvocation(admin), requestId: "initial-locks", refusalSink: createTrustedRefusalAuditSink(db) };
+    const native = createDtsToolchainRunner();
+    let calls = 0;
+    const toolchain: DtsToolchainRunner = {
+      probe: () => native.probe(),
+      async validate(config, options) {
+        await db.transaction(async tx => {
+          await tx.query("select id from public.users where id=$1 for update nowait", [ADMIN]);
+          await tx.query("select id from public.dts_config_set where id=$1 for update nowait", [f.configSetId]);
+          if (++calls === 2) await tx.query("update public.users set is_active=false where id=$1", [ADMIN]);
+        });
+        return native.validate(config, options);
+      }
+    };
+    try {
+      const preview = await previewCanonicalMemberAddition(api, storage, admin, input, security, { toolchain });
+      await expect(applyCanonicalMemberAddition(api, storage, admin, {
+        ...input, proofToken: preview.proofToken, reason: "Recheck access after compilation", clientMutationId: "initial-locks"
+      }, security, { toolchain })).rejects.toMatchObject({ code: "FORBIDDEN" });
+      expect(calls).toBe(2);
+      expect(await f.state()).toEqual(before);
+    } finally {
+      await db.query("update public.users set is_active=true where id=$1", [ADMIN]);
+    }
+  });
 
   it("makes a lone activated overlay editable by creating revision one from its existing version", async () => {
     const projectId = "initial-dts-recovery";

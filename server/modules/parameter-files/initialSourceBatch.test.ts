@@ -1,5 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { Queryable } from "../../shared/database/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeTestAuthContext } from "../../testing/authContext";
 import { seedCoreGraph } from "../../testing/fixtures";
 import { createInMemoryTestDatabase, isTestDatabaseAvailable, type InMemoryTestDatabase } from "../../testing/testDatabase";
@@ -39,12 +38,15 @@ describe.skipIf(!(await isTestDatabaseAvailable()))("initial project source batc
 
   it("uses bounded SQL round trips while preserving immutable versions, pointers, order and user attribution", async () => {
     const { files, versions, members } = composition(512);
-    let queries = 0;
-    const counted: Queryable = { query(sql, params) { queries++; return db.query(sql, params); } };
-    await insertProjectParameterFiles(counted, scope, files);
-    await insertInitialFileVersions(counted, scope, attribution, versions);
-    await attachConfigurationMembers(counted, scope, members);
-    expect(queries).toBeLessThanOrEqual(10);
+    const queries = vi.spyOn(db, "query");
+    try {
+      await insertProjectParameterFiles(db, scope, files);
+      await insertInitialFileVersions(db, scope, attribution, versions);
+      await attachConfigurationMembers(db, scope, members);
+      expect(queries.mock.calls.length).toBeLessThanOrEqual(10);
+    } finally {
+      queries.mockRestore();
+    }
     const persisted = await db.query(`
       select f.id, f.file_name, v.id as version, v.storage_key, v.checksum
       from project_parameter_files f join project_parameter_file_versions v on v.file_id=f.id and v.id=f.current_version_id

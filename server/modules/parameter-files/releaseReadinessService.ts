@@ -140,7 +140,7 @@ export async function checkReleaseValidation(
     const gate = await runValidationGate(db, auth, { configSetId: input.configSetId, forRelease: input.forRelease }, deps,
       { requestId: reference, onStage: current => {
         stage = current;
-        if (current === "sources") reportDtsStage("files");
+        if (current === "sources") reportDtsStage("sources");
         if (current === "resolve") reportDtsStage("resolve");
         if (current === "values") reportDtsStage("parameters");
         if (current === "audit") reportDtsStage("checks");
