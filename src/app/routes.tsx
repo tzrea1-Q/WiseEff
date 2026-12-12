@@ -105,7 +105,6 @@ export type PageProps = {
   canOpenKnowledge?: boolean;
   canOpenParameters?: boolean;
   canStartDtsReload?: boolean;
-  canPromoteDtsReloadDrafts?: boolean;
   runtimeMode?: WiseEffRuntimeMode;
   dashboardState?: DashboardState;
   dashboardRuntime?: ReturnType<typeof createParameterDashboardRuntime>;
@@ -176,7 +175,6 @@ function RoutedPage({
   runtime,
   knowledgeCapability,
   canStartDtsReload = false,
-  canPromoteDtsReloadDrafts = false,
   runtimeMode,
   dashboardState,
   dashboardRuntime,
@@ -548,12 +546,6 @@ function RoutedPage({
           initialProjectId={handoff.projectId ?? state.activeProjectId}
           repository={dtsReloadRepository ?? resolveDtsReloadRepository(runtimeMode)}
           canStartRun={canStartDtsReload}
-          canPromoteToDrafts={canPromoteDtsReloadDrafts}
-          canOpenKnowledge={canOpenKnowledge}
-          canOpenParameters={canOpenParameters}
-          knowledgeRepository={knowledgeRepository}
-          knowledgeCapability={knowledgeCapability}
-          onNavigate={onNavigate}
           initialRunId={searchParams.get("runId")}
           initialBindingIds={handoff.bindingIds.length > 0 ? handoff.bindingIds : null}
           bridges={mockSeams?.bridges}

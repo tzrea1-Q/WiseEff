@@ -1239,16 +1239,17 @@ test.describe("Knowledge base browser acceptance", () => {
     );
     const runResult = page.getByLabel("运行摘要");
     await expect(runResult).toBeVisible();
-    // The status pill also appears in the collapsed history list, so scope to the first (run result header).
-    await expect(page.getByText("不可验证的重载").first()).toBeVisible();
+    await expect(page.getByRole("tabpanel", { name: "运行结果" }).getByText("不可验证的重载", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: /沉淀为知识|晋升为草稿/ })).toHaveCount(0);
 
-    // Distil the terminal run into a knowledge draft and hand off to /knowledge.
-    const distilButton = page.getByRole("button", { name: "沉淀为知识" });
-    await expect(distilButton).toBeVisible();
-    await distilButton.click();
-    await page.waitForURL(/\/knowledge\?entryId=/);
-    const entryId = new URL(page.url()).searchParams.get("entryId")!;
+    // The API still supports draft creation independently of the debugging UI.
+    const distillation = await page.request.post(apiRoute("/api/v1/knowledge/distill-from-reload-run"), {
+      headers: committerHeaders, data: { runId: seeded.runId }
+    });
+    expect(distillation.ok(), await distillation.text()).toBe(true);
+    const entryId = (await distillation.json()).item.id as string;
     expect(entryId).toBeTruthy();
+    await page.goto(`/knowledge?entryId=${encodeURIComponent(entryId)}`);
 
     // The deep link opens the pre-filled draft: title from purpose + device
     // context, seeded tags, and the honest terminal-state wording.
@@ -1331,6 +1332,7 @@ test.describe("Knowledge base browser acceptance", () => {
       page,
       testInfo,
       api: [
+        summarizeApiResponse(distillation, { method: "POST", path: "/api/v1/knowledge/distill-from-reload-run" }),
         summarizeApiResponse(entryResponse, {
           method: "GET",
           path: "/api/v1/knowledge/entries/:entryId",

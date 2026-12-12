@@ -107,16 +107,16 @@ test.describe("DTS reload promote-to-drafts", () => {
       `${canonical.runtime.frontendUrl}/dts-reload?runId=${encodeURIComponent(runId)}`
     );
     await dismissXiaozeHint(page);
-    const promote = page.getByRole("button", { name: "晋升为草稿" });
-    await expect(promote).toBeVisible({ timeout: 30_000 });
-    const promoted = page.waitForResponse(
-      (response) =>
-        response.request().method() === "POST" &&
-        response.url().includes(`/api/v1/dts-reload/runs/${runId}/promote-to-drafts`)
-    );
-    await promote.click();
-    const promoteResponse = await promoted;
+    const result = page.getByRole("tabpanel", { name: "运行结果" });
+    await expect(result.getByText("行为已验证", { exact: true })).toBeVisible();
+    await expect(result.getByRole("region", { name: "本次参数变更" })).toContainText(debugValue);
+    await expect(page.getByRole("button", { name: /晋升为草稿|沉淀为知识/ })).toHaveCount(0);
+    const promoteResponse = await request.post(apiRoute(`/api/v1/dts-reload/runs/${runId}/promote-to-drafts`), {
+      headers: authHeadersForRole("admin"), data: { bindingIds: [binding.bindingId] }
+    });
     expect(promoteResponse.ok(), await promoteResponse.text()).toBe(true);
+    expect((await promoteResponse.json()).item.workbenchHref).toBe(`/parameters?project=${binding.projectId}`);
+    await page.goto(`${canonical.runtime.frontendUrl}/parameters?project=${binding.projectId}`);
     await expect(page).toHaveURL(new RegExp(`/parameters\\?project=${binding.projectId}`), {
       timeout: 30_000
     });
@@ -171,20 +171,20 @@ test.describe("DTS reload promote-to-drafts", () => {
       `${canonical.runtime.frontendUrl}/dts-reload?runId=${encodeURIComponent(runId)}`
     );
     await dismissXiaozeHint(page);
-    await page.getByRole("button", { name: "晋升为草稿" }).click();
-    const dialog = page.getByRole("dialog", { name: "确认晋升不可验证的运行" });
-    await expect(dialog).toBeVisible();
-    const confirm = dialog.getByRole("button", { name: "晋升为草稿" });
-    await expect(confirm).toBeDisabled();
-    await dialog.getByRole("checkbox").check();
-    const promoted = page.waitForResponse(
-      (response) =>
-        response.request().method() === "POST" &&
-        response.url().includes(`/api/v1/dts-reload/runs/${runId}/promote-to-drafts`)
-    );
-    await confirm.click();
-    const promoteResponse = await promoted;
+    const result = page.getByRole("tabpanel", { name: "运行结果" });
+    await expect(result.getByText("不可验证的重载", { exact: true })).toBeVisible();
+    await expect(result.getByRole("region", { name: "本次参数变更" })).toContainText(debugValue);
+    await expect(page.getByRole("button", { name: /晋升为草稿|沉淀为知识/ })).toHaveCount(0);
+    const url = apiRoute(`/api/v1/dts-reload/runs/${runId}/promote-to-drafts`);
+    const headers = authHeadersForRole("admin");
+    const bindingIds = [binding.bindingId];
+    const blocked = await request.post(url, { headers, data: { bindingIds } });
+    expect(blocked.status()).toBe(409);
+    expect(await blocked.text()).toContain("reload-promote-unverifiable-ack-required");
+    const promoteResponse = await request.post(url, { headers, data: { bindingIds, unverifiableAcknowledged: true } });
     expect(promoteResponse.ok(), await promoteResponse.text()).toBe(true);
+    expect((await promoteResponse.json()).item.workbenchHref).toBe(`/parameters?project=${binding.projectId}`);
+    await page.goto(`${canonical.runtime.frontendUrl}/parameters?project=${binding.projectId}`);
     await expect(page).toHaveURL(new RegExp(`/parameters\\?project=${binding.projectId}`), {
       timeout: 30_000
     });

@@ -435,7 +435,7 @@ export const acceptanceOperations: AcceptanceOperation[] = [
     route: "/dts-reload",
     roles: ["Hardware Committer"],
     action:
-      "Distil a terminal DTS reload run (verified / unverifiable / contradicted / failed) into a pre-filled knowledge draft from the reload run history/detail surface — parameter set with baseline → debug values, per-parameter verification outcomes, the terminal state stated honestly, artifact digest, and a kernel-log excerpt reference — hand off into the /knowledge draft editor via the entry deep link, and publish the reviewed draft with reload-run source linkage stored on the entry.",
+      "Distil a terminal DTS reload run (verified / unverifiable / contradicted / failed) into a pre-filled knowledge draft via the API after checking that the run result has no draft actions — parameter set with baseline → debug values, per-parameter verification outcomes, the terminal state stated honestly, artifact digest, and a kernel-log excerpt reference — hand off into the /knowledge draft editor via the entry deep link, and publish the reviewed draft with reload-run source linkage stored on the entry.",
     coverage: "automated",
     acceptanceIds: ["KB-DISTILL-002"],
     specFiles: ["e2e/acceptance/knowledge.acceptance.spec.ts"],
@@ -1402,7 +1402,7 @@ export const acceptanceOperations: AcceptanceOperation[] = [
     area: "debugging",
     route: "/dts-reload",
     roles: ["Hardware Committer", "Admin"],
-    action: "Promote selected stored debug values from a successful ordinary reload run into parameter drafts, then stop (no change request, no auto-submit).",
+    action: "Use the API to promote selected stored debug values from a successful ordinary reload run into parameter drafts, then stop (no change request, no auto-submit).",
     coverage: "automated",
     acceptanceIds: ["DTS-RELOAD-PROMOTE-001"],
     specFiles: [

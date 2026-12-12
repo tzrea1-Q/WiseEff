@@ -63,11 +63,10 @@ test("workbench handoff reaches canonical target, promotion survives re-entry an
         deviceBridge: { connectionPool: bridge.connectionPool, rpcClient: bridge.rpcClient, artifactRoot: storageRoot } });
       await new Promise<void>((resolve) => api!.listen(Number(process.env.WISEEFF_ACCEPTANCE_NESTED_API_PORT ?? 0), "127.0.0.1", resolve));
       const apiUrl = `http://127.0.0.1:${(api.address() as AddressInfo).port}`;
-      // Local health is also a controlled-device endpoint. It deliberately
-      // reports disconnected, leaving deployment to the explicit HTTP step.
+      // The browser discovers only the controlled bridge and target.
       localBridge = createServer((_request, response) => {
         response.writeHead(200, { "content-type": "application/json" });
-        response.end(JSON.stringify({ ok: true, paired: true, connected: false,
+        response.end(JSON.stringify({ ok: true, paired: true, connected: true,
           bridgeId: bridge!.bridgeId, serverUrl: apiUrl, updatedAt: new Date().toISOString() }));
       });
       await new Promise<void>((resolve) => localBridge!.listen(0, "127.0.0.1", resolve));
@@ -115,6 +114,14 @@ test("workbench handoff reaches canonical target, promotion survives re-entry an
       await expect(candidates.getByText(targetName, { exact: true })).toBeVisible();
       await expect(candidates.getByText(target.propertyKey, { exact: true })).toBeVisible();
       await expect(candidates.getByText(target.nodePath, { exact: true })).toHaveCount(0);
+      const tabs = page.getByRole("tablist", { name: "调试区段" });
+      const active = async (name: string) => {
+        await expect(tabs.getByRole("tab", { name, selected: true })).toBeVisible();
+        await expect(page.getByRole("tabpanel")).toHaveCount(1);
+        await expect(page.getByRole("tabpanel", { name })).toBeVisible();
+      };
+      await active("参数目录");
+      await page.screenshot({ path: testInfo.outputPath("reload-catalog.png"), animations: "disabled" });
       await candidates.getByRole("button", { name: `编辑 ${targetName}`, exact: true }).click();
       const editor = page.getByRole("dialog");
       await expect(editor).toHaveClass(/parameter-inspector/);
@@ -132,6 +139,8 @@ test("workbench handoff reaches canonical target, promotion survives re-entry an
       await page.screenshot({ path: testInfo.outputPath("debug-dialog-1280x800.png") });
       await page.setViewportSize({ width: 1440, height: 900 });
       await editor.getByRole("button", { name: "加入本轮重载" }).click();
+      await active("本轮变更");
+      await expect(candidates).toBeHidden();
       await expect(page.getByRole("button", { name: `编辑本轮 ${targetName}`, exact: true })).toBeVisible();
       await expect(page.getByLabel("本轮重载", { exact: true }).getByText("<6>", { exact: true })).toBeVisible();
       await page.screenshot({ path: testInfo.outputPath("canonical-handoff-1440x900.png") });
@@ -143,23 +152,40 @@ test("workbench handoff reaches canonical target, promotion survives re-entry an
       const { item: run } = await startResponse.json();
       expect(run.status).toBe("validated");
       expect(run.targets[0].bindingId).toBe(fixture.bindingId);
-      // The controlled device uses the real deploy endpoint/RPC path; local
-      // hardware pairing is outside this browser scenario's evidence.
-      const deployed = await json("POST", `/api/v1/dts-reload/runs/${run.id}/deploy`, {
-        deviceId: bridge.deviceId, bridgeId: bridge.bridgeId, targetRef: bridge.targetRef,
-        protocol: "hdc", confirmationTokens: ["confirm-dts-reload"]
-      }, token);
-      expect(deployed.item.status).toBe("unverifiable");
+      const deployment = page.waitForResponse(response => response.request().method() === "POST" &&
+        new URL(response.url()).pathname === `/api/v1/dts-reload/runs/${run.id}/deploy`);
+      await page.getByRole("dialog", { name: "确认部署到设备" }).getByRole("button", { name: "确认部署", exact: true }).click();
+      const deployed = await deployment;
+      expect(deployed.ok()).toBe(true);
+      expect((await deployed.json()).item.status).toBe("unverifiable");
+      await active("运行结果");
+      await expect(page.getByRole("tabpanel").getByText("不可验证的重载", { exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "恢复基线（补偿性重载）" })).toBeInViewport({ ratio: 1 });
+      await page.screenshot({ path: testInfo.outputPath("reload-result.png"), animations: "disabled" });
+      await tabs.getByRole("tab", { name: "运行历史" }).click();
+      await active("运行历史");
+      const row = page.getByRole("tabpanel").getByRole("button", { name: /不可验证的重载/ });
+      await expect(row).toBeVisible();
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.screenshot({ path: testInfo.outputPath("reload-history.png"), animations: "disabled" });
+      await row.click();
+      await active("运行结果");
+      await tabs.getByRole("tab", { name: "本轮变更" }).click();
+      await active("本轮变更");
+      await expect(page.getByLabel("本轮重载", { exact: true })).toContainText("<6>");
+      await page.setViewportSize({ width: 1440, height: 900 });
       await page.getByRole("button", { name: "清空本轮", exact: true }).click();
       await page.getByRole("dialog", { name: "放弃未保存的修改？" }).getByRole("button", { name: "放弃修改", exact: true }).click();
       await page.goto(`${frontendUrl}/dts-reload?runId=${run.id}`);
       await page.reload();
-      await page.getByRole("button", { name: "晋升为草稿", exact: true }).click();
-      const confirmation = page.getByRole("dialog", { name: "确认晋升不可验证的运行" });
-      await expect(confirmation.getByRole("button", { name: "晋升为草稿" })).toBeDisabled();
-      await confirmation.getByRole("checkbox").check();
-      await page.screenshot({ path: testInfo.outputPath("canonical-promotion-confirmation-1440x900.png") });
-      await confirmation.getByRole("button", { name: "晋升为草稿" }).click();
+      await active("运行结果");
+      await expect(page.getByLabel("运行摘要")).toBeVisible();
+      await expect(page.getByRole("button", { name: /晋升为草稿|沉淀为知识/ })).toHaveCount(0);
+      // Keep the API and review round trip covered after retiring the result actions.
+      const promoted = await json("POST", `/api/v1/dts-reload/runs/${run.id}/promote-to-drafts`, {
+        bindingIds: [fixture.bindingId], unverifiableAcknowledged: true
+      }, token);
+      await page.goto(frontendUrl + promoted.item.workbenchHref);
       await expect(page).toHaveURL(new RegExp(`/parameters\\?project=${fixture.projectId}`));
       const promotedRow = page.getByRole("row").filter({ has: page.getByTestId(`draft-${fixture.bindingId}`) });
       await expect(promotedRow.getByText("iin_max", { exact: true })).toBeVisible();

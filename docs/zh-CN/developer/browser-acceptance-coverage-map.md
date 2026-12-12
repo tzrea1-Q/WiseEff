@@ -102,7 +102,7 @@
 - `KB-ASK-001`：组织成员在 `/knowledge`（仅 API 模式）使用问知识库入口打开小泽；确定性小泽运行经 `knowledge.search` 落地回答并携带指向已发布条目的引用深链。浏览器部分覆盖入口与引用深链；确定性落地循环在 SSE API 层断言（与 `XIAOZE-PERCEPTION-001` 同模式），并由 `knowledge-grounding` eval 场景兜底——当前小泽完整浏览器循环尚无确定性浏览器验收（`e2e/acceptance/knowledge.acceptance.spec.ts`；`server/modules/agent/xiaoze/eval/scenarios.ts`）。
 - `KB-INDEX-001`：知识管理员在 `/knowledge-admin` 查看逐条目检索索引健康（状态、失败原因、已索引修订）与诚实的检索模式横幅（语义 vs 仅全文），可单条重试或全量重建（`e2e/acceptance/knowledge.acceptance.spec.ts`）。
 - `KB-DISTILL-001`：编辑者在日志分析结果页把已完成的分析结论一键沉淀为预填知识草稿（标题取自结论；正文由结论、影响、严重度、证据行引用与建议处置组装；条目上保存来源关联），经条目深链交接到 `/knowledge` 草稿编辑器审阅后发布（`e2e/acceptance/knowledge.acceptance.spec.ts`）。
-- `KB-DISTILL-002`：编辑者在 `/dts-reload` 运行历史/详情面把终态 DTS 重载运行（行为已验证 / 不可验证 / 行为矛盾 / 部署失败）一键沉淀为预填知识草稿（标题取运行目的 + 设备上下文；正文组装参数集基线 → 调试值、每参数验证结局、诚实陈述的运行终态、产物摘要与以运行为证据主体的内核日志摘录引用；条目上保存 `source_reload_run_id` 来源关联），经条目深链交接到 `/knowledge` 草稿编辑器审阅后发布（`e2e/acceptance/knowledge.acceptance.spec.ts`）。
+- `KB-DISTILL-002`：编辑者确认 `/dts-reload` 运行结果没有草稿操作后，通过 API 把终态 DTS 重载运行（行为已验证 / 不可验证 / 行为矛盾 / 部署失败）沉淀为预填知识草稿（标题取运行目的 + 设备上下文；正文组装参数集基线 → 调试值、每参数验证结局、诚实陈述的运行终态、产物摘要与以运行为证据主体的内核日志摘录引用；条目上保存 `source_reload_run_id` 来源关联），经条目深链交接到 `/knowledge` 草稿编辑器审阅后发布（`e2e/acceptance/knowledge.acceptance.spec.ts`）。
 - `KB-ADMIN-001`：经审批门控工具 `action.createKnowledgeDraft` 创建的 Agent 知识草稿（确定性小泽先中断、后批准——同 `XIAOZE-ACTION-APPROVE-001` 在 SSE API 层断言，另有 `knowledge-agent-draft` eval 场景兜底）进入 `/knowledge-admin` 的 Agent 草稿发布队列（含创建人、会话来源、来源分析链接）；审阅者发布其一、归档拒绝其一，Agent 草稿在发布前不进入检索（`e2e/acceptance/knowledge.acceptance.spec.ts`；`server/modules/agent/xiaoze/eval/scenarios.ts`）。
 - `KB-REC-001`：已完成的日志分析记录展示由存储的结论/影响文本推导的「相关知识」区块：相关已发布条目带 `/knowledge?entryId=…` 引用深链出现，草稿与归档条目永不出现，区块诚实标注实际运行的检索模式，无相关条目时展示诚实空态（`e2e/acceptance/knowledge.acceptance.spec.ts`）。
 - `KB-XREF-001`：通过分页搜索关联精确 Catalog Definition；添加/移除幂等且有审计，草稿与已归档条目对任何调用者都不进入相关知识，双向导航保留精确身份；同一 Definition 合法转为 deprecated 后引用与「已废弃」徽章存续。保留独立的旧 Spec 历史及授权移除，拒绝新建旧引用。Software User 在 1440x900 通过 Knowledge 引用打开只读 Definition 页面，管理员导航仍有效，并保留截图证据。非超级用户 API LOGIN 承载真实 Hardware User 编辑与 Admin 参数页面读取；生命周期 producer 使用专用 pre-regime 测试安装，不代表线上激活或已部署的 deprecated 作者入口（`e2e/acceptance/knowledge-canonical-definition.acceptance.spec.ts`）。
@@ -118,7 +118,7 @@
 - `DTS-RELOAD-RESIDUE-001`：设备写后终端记录残留。验收 spec 断言残留已记录且可读；补偿性恢复运行与"仅成功时清除"规则由服务端测试断言。人工浏览器证据 `work/ui-checks/288-*`。
 - `DTS-RELOAD-DEPLOY-HW-001`：真实 HDC 目标经已配对本地桥部署重载 overlay（条件覆盖，非阻塞）。
 - `DTS-RELOAD-HANDOFF-001`：参数工作台把已选 binding 集带到 `/dts-reload?project=&bindingIds=`，工程师不必重搜；重载页过滤候选且不自动填入本轮托盘。自动化见 `e2e/acceptance/dts-reload-handoff.acceptance.spec.ts`。
-- `DTS-RELOAD-PROMOTE-001`：已验证或经确认的不可验证普通重载运行，把所选已存调试值写成 `parameter_drafts` 后停止；不创建变更请求。自动化见 `e2e/acceptance/dts-reload-promote.acceptance.spec.ts`。
+- `DTS-RELOAD-PROMOTE-001`：对已验证或经确认的不可验证普通重载运行，通过 API 把所选已存调试值写成 `parameter_drafts` 后停止；不创建变更请求。自动化见 `e2e/acceptance/dts-reload-promote.acceptance.spec.ts`。
 - `BRIDGE-WIN-001`：`/node-debugging` 的 Windows 优先本地 Bridge 面板可覆盖缺失安装、未配对、未启动、在线无设备与在线目标状态，并展示同源 Windows 下载入口。
 - `BRIDGE-TOOLS-001`：Bridge 已连接但 `tools.adb.available: false` 时，Step ③ 显示缺少 ADB 与 **安装调试工具** CTA（非「Bridge 未安装」）。覆盖：`src/NodeDebuggingPage.test.tsx`。
 - `PARAM-HOME-001`：PC 1440×900 下，`/parameter-home` 通过 `ParameterDashboardRepository` 加载 summary/hotspots API 数据，支持页面内时间窗口与热榜维度切换，并保持现有 Xiaoze 悬浮球不遮挡 dashboard 内容（`e2e/acceptance/parameter-home.acceptance.spec.ts`）。

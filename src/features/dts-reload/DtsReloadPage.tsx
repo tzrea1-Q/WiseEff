@@ -1,16 +1,13 @@
-import { knowledgeEntryHref } from "@/domain/knowledge/citations";
 import { SelectControl } from "@/components/common/SelectControl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { detectDeviceTargets } from "@/application/bridge/detectDeviceTargets";
 import { NavigatorWorkbench } from "@/components/layout/NavigatorWorkbench";
+import { TabPanel } from "@/components/ui/tab-panel";
+import { ViewSwitch } from "@/components/ui/view-switch";
 import { Button } from "@/components/ui/button";
 
 import type { DtsReloadRepository } from "@/application/ports/DtsReloadRepository";
-import type { KnowledgeRepository } from "@/application/ports/KnowledgeRepository";
-import type { KnowledgeCapability } from "@/domain/knowledge/rules";
-import { isReloadRunDistillable } from "@/domain/knowledge/distillReload";
-import { isReloadRunPromotable } from "@/domain/dtsReload/promote";
 import type { DtsReloadCandidate } from "@/domain/dtsReload/types";
 import { reloadCandidateEditKey } from "@/domain/dtsReload/debugValue";
 import { watchReloadCandidateChanges } from "@/application/dts-reload/watchReloadCandidateChanges";
@@ -93,8 +90,6 @@ export type DtsReloadPageProps = {
   /** Resolved per runtime mode by the composition root (ADR-0002); never null. */
   repository: DtsReloadRepository;
   canStartRun: boolean;
-  /** Reload write or Admin plus parameter:edit; UI gate only. */
-  canPromoteToDrafts?: boolean;
   bridges?: DtsReloadBridgeOption[];
   listBridges?: () => Promise<DtsReloadBridgeOption[]>;
   /** Optional local health probe — defaults to deviceBridgeClient.probeLocalBridgeHealth. */
@@ -110,17 +105,8 @@ export type DtsReloadPageProps = {
   initialTargetRef?: string;
   /** Optional module registry for navigator nesting (defaults to runtime resolve). */
   moduleRegistryRepository?: ParameterModuleRegistryRepository | null;
-  /** Knowledge port for distil-to-knowledge; absent hides the affordance. */
-  knowledgeRepository?: KnowledgeRepository | null;
-  /** knowledge:edit gates the distil affordance (deferred roadmap item 3). */
-  knowledgeCapability?: KnowledgeCapability;
-  /** Publication controls entry and creation, while permitted references stay readable. */
-  canOpenKnowledge?: boolean;
-  canOpenParameters?: boolean;
   /** Published definition references; absent without knowledge:view. */
   relatedKnowledge?: SpecRelatedKnowledgeSource;
-  /** Router navigation for the /knowledge draft-editor handoff. */
-  onNavigate?: (path: string) => void;
   /** Deep link (`/dts-reload?runId=…`): opens this history run on mount. */
   initialRunId?: string | null;
   /** Workbench hand-off (`/dts-reload?bindingIds=`). */
@@ -132,7 +118,6 @@ export function DtsReloadPage({
   initialProjectId,
   repository,
   canStartRun,
-  canPromoteToDrafts = false,
   bridges: bridgesProp,
   listBridges,
   probeBridgeHealth,
@@ -140,12 +125,7 @@ export function DtsReloadPage({
   detectTargets,
   initialTargetRef,
   moduleRegistryRepository,
-  knowledgeRepository,
-  knowledgeCapability,
-  canOpenKnowledge = true,
-  canOpenParameters = true,
   relatedKnowledge,
-  onNavigate,
   initialRunId,
   initialBindingIds
 }: DtsReloadPageProps) {
@@ -220,7 +200,16 @@ export function DtsReloadPage({
   );
   const [nameQuery, setNameQuery] = useState("");
   const [moduleColumnFilter, setModuleColumnFilter] = useState<string[]>([]);
-  const [trayOpen, setTrayOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState(initialRunId ? "result" : "candidates");
+  const tabStartRef = useRef<HTMLDivElement>(null);
+  // React only to an accepted run, not background candidate or history refreshes.
+  useEffect(() => {
+    if (run) setActiveTab("result");
+  }, [run]);
+  useEffect(() => {
+    const start = tabStartRef.current?.parentElement;
+    if (start && start.getBoundingClientRect().top < 0) start.scrollIntoView?.({ block: "start" });
+  }, [activeTab]);
   const [editingBindingId, setEditingBindingId] = useState<string | null>(null);
   const editorDirtyRef = useRef(false);
   const [editorDirty, setEditorDirty] = useState(false);
@@ -273,16 +262,9 @@ export function DtsReloadPage({
     };
   }, [editorDirty, hasUnsavedBatch, starting, deploying, restoring, session]);
   useEffect(() => () => leaveDecisionRef.current?.(false), []);
-  const resultRef = useRef<HTMLDivElement>(null);
-  const historyRef = useRef<HTMLDivElement>(null);
   const [reachableTargets, setReachableTargets] = useState<DtsReloadReachableTarget[]>([]);
   const [detectingTargets, setDetectingTargets] = useState(false);
   const [targetDetectionError, setTargetDetectionError] = useState("");
-  const [distilPending, setDistilPending] = useState(false);
-  const [distilError, setDistilError] = useState("");
-  const [promotePending, setPromotePending] = useState(false);
-  const [promoteError, setPromoteError] = useState("");
-  const [promoteConfirmOpen, setPromoteConfirmOpen] = useState(false);
   const openedInitialRunRef = useRef(false);
   const detectRequestSeqRef = useRef(0);
   const previousConnectedBridgeIdRef = useRef("");
@@ -295,7 +277,8 @@ export function DtsReloadPage({
     if (editingBindingId !== null) return;
     const trigger = editorTriggerRef.current;
     editorTriggerRef.current = null;
-    if (trigger?.isConnected) trigger.focus();
+    if (trigger?.isConnected && !trigger.closest("[hidden]")) trigger.focus();
+    else if (trigger) tabStartRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
   }, [editingBindingId]);
 
   useEffect(() => {
@@ -639,7 +622,7 @@ export function DtsReloadPage({
     if (!canStartRun) return;
     guardEditorChange(() => {
       setEditingBindingId(null);
-      void session.start(repository).then(() => resultRef.current?.scrollIntoView?.({ block: "start" }));
+      void session.start(repository);
     });
   };
 
@@ -655,10 +638,12 @@ export function DtsReloadPage({
   };
 
   const onOpenHistoryRun = (runId: string) => {
-    guardBatchChange(() => {
+    // History and last-reload links belong to this project. Keep the batch intact.
+    guardEditorChange(() => {
       setEditingBindingId(null);
-      session.clearBatch();
-      void session.openHistoryRun(repository, runId).then(() => resultRef.current?.scrollIntoView?.({ block: "start" }));
+      void session.openHistoryRun(repository, runId).then(() => {
+        if (session.getSnapshot().run?.id === runId) setActiveTab("result");
+      });
     });
   };
 
@@ -671,85 +656,6 @@ export function DtsReloadPage({
     openedInitialRunRef.current = true;
     void session.openHistoryRun(repository, initialRunId);
   }, [initialRunId, repository, session]);
-
-  // Distil-to-knowledge (design deferred roadmap item 3): pre-fills a draft
-  // from the terminal run and hands off into the /knowledge draft editor,
-  // exactly like the logs page pattern. Server-side gates stay authoritative.
-  const canDistilRun = Boolean(
-    canOpenKnowledge && knowledgeRepository && knowledgeCapability?.canEdit && onNavigate && run && isReloadRunDistillable(run.status)
-  );
-  const onDistil = useCallback(async () => {
-    if (!canDistilRun || !knowledgeRepository || !onNavigate || !run || distilPending) {
-      return;
-    }
-    setDistilPending(true);
-    setDistilError("");
-    const batch = session.getSnapshot();
-    const batchSnapshot = JSON.stringify([batch.projectId, batch.selectedBindingIds, batch.debugValues]);
-    try {
-      const draft = await knowledgeRepository.distillFromReloadRun(run.id);
-      const currentBatch = session.getSnapshot();
-      if (batchSnapshot === JSON.stringify([currentBatch.projectId, currentBatch.selectedBindingIds, currentBatch.debugValues])) {
-        session.clearBatch();
-      }
-      onNavigate(knowledgeEntryHref({ entryId: draft.id }));
-    } catch (error) {
-      setDistilError(
-        error instanceof Error && error.message ? `沉淀为知识失败:${error.message}` : "沉淀为知识失败,请稍后重试"
-      );
-    } finally {
-      setDistilPending(false);
-    }
-  }, [canDistilRun, distilPending, knowledgeRepository, onNavigate, run, session]);
-
-  const canPromoteRun = Boolean(canOpenParameters && canPromoteToDrafts && onNavigate && run && isReloadRunPromotable(run));
-  const executePromote = useCallback(
-    async (unverifiableAcknowledged?: boolean) => {
-      if (!canPromoteRun || !onNavigate || !run || promotePending) {
-        return;
-      }
-      setPromotePending(true);
-      setPromoteError("");
-      const batch = session.getSnapshot();
-      const batchSnapshot = JSON.stringify([batch.projectId, batch.selectedBindingIds, batch.debugValues]);
-      try {
-        const result = await repository.promoteToDrafts({
-          runId: run.id,
-          bindingIds: run.targets.map((target) => target.bindingId),
-          ...(unverifiableAcknowledged ? { unverifiableAcknowledged: true } : {})
-        });
-        setPromoteConfirmOpen(false);
-        const currentBatch = session.getSnapshot();
-        if (batchSnapshot === JSON.stringify([currentBatch.projectId, currentBatch.selectedBindingIds, currentBatch.debugValues])) {
-          session.clearBatch();
-        }
-        onNavigate(result.workbenchHref);
-      } catch (error) {
-        setPromoteError(
-          error instanceof Error && error.message ? `晋升为草稿失败:${error.message}` : "晋升为草稿失败,请稍后重试"
-        );
-      } finally {
-        setPromotePending(false);
-      }
-    },
-    [canPromoteRun, onNavigate, promotePending, repository, run, session]
-  );
-  const onPromote = useCallback(() => {
-    if (!run || !canPromoteRun) {
-      return;
-    }
-    if (run.status === "unverifiable") {
-      setPromoteConfirmOpen(true);
-      return;
-    }
-    void executePromote();
-  }, [canPromoteRun, executePromote, run]);
-
-  useEffect(() => {
-    setDistilError("");
-    setPromoteError("");
-    setPromoteConfirmOpen(false);
-  }, [run?.id]);
 
   const confirmRun = pendingDeployRun ?? run;
   const visiblePageError = errorMessage.startsWith(DEVICE_UNAVAILABLE_MESSAGE) ? "" : errorMessage;
@@ -771,9 +677,9 @@ export function DtsReloadPage({
             {candidates.length === 0 ? <button type="button" className="button subtle" disabled={loading} onClick={() => void session.loadCandidates(repository)}>重新加载参数</button> : null}
           </p>
         ) : null}
-        {statusMessage ? <p role="status" className="dts-reload-info">{statusMessage}</p> : null}
+        {statusMessage && activeTab === "result" ? <p role="status" className="dts-reload-info">{statusMessage}</p> : null}
 
-        {handoffBindingIds?.length && !loading && !errorMessage ? (
+        {activeTab === "candidates" && handoffBindingIds?.length && !loading && !errorMessage ? (
           <div
             className="dts-reload-residue-banner dts-reload-handoff-banner"
             role="status"
@@ -805,6 +711,7 @@ export function DtsReloadPage({
                     setNameQuery("");
                     setModuleColumnFilter([]);
                     setSelectedModuleNodeId(null);
+                    setActiveTab("candidates");
                     session.selectProject(value);
                   });
                 }}
@@ -908,278 +815,268 @@ export function DtsReloadPage({
                 labelKind="text"
                 emptyMessage="暂无模块分组"
                 ariaLabel="业务模块树"
-                onSelectNode={(nodeId) =>
-                  setSelectedModuleNodeId((current) => (current === nodeId ? null : nodeId))
-                }
+                onSelectNode={(nodeId) => {
+                  setSelectedModuleNodeId((current) => (current === nodeId ? null : nodeId));
+                  setActiveTab("candidates");
+                }}
               />}
         >
-        <nav className="dts-reload-section-nav" aria-label="调试区段">
-          <a href="#reload-candidates">参数目录</a>
-          {selectedCandidates.length > 0 ? <a href="#reload-batch">本轮变更 · {selectedCandidates.length}</a> : null}
-          {run ? <a href="#reload-result">运行结果</a> : null}
-          <button type="button" onClick={() => {
-            const details = historyRef.current?.querySelector("details");
-            if (details) details.open = true;
-            historyRef.current?.scrollIntoView?.({ block: "start" });
-          }}>运行历史 · {historyItems.length}</button>
-        </nav>
-        {selectedCandidates.length > 0 ? (
-          <details id="reload-batch" className="dts-parameter-workbench__current-edits dts-draft-tray dts-reload-run-tray-slot" open={trayOpen} onToggle={(event) => setTrayOpen(event.currentTarget.open)}>
-            <summary className="dts-reload-run-tray__summary"><strong>本轮重载 · {selectedCandidates.length} 项</strong><span>{selectedHasMeaningfulDebugChange ? "核对调试值后启动预检" : "修改调试值后启动预检"}</span></summary>
-            {selectedHasSensitive ? (
-              <div role="status" className="dts-reload-sensitive-banner">
-                本轮包含敏感参数，请核对调试目标和参数范围。
-                {selectedHasCriticalSensitive ? "关键风险参数还需额外授权，并在本轮明确确认。" : "这些参数需要额外授权。"}
-                部署到设备前仍需人工确认。
-                <details><summary>权限说明</summary>
-                {Array.from(
-                  new Set(
-                    selectedCandidates
-                      .map((candidate) => candidate.sensitiveMatch?.requiredCapability)
-                      .filter((value): value is string => Boolean(value))
-                  )
-                ).join(" / ") || "parameter:edit-critical"}
-                </details>
-              </div>
-            ) : null}
+          <div ref={tabStartRef} className="dts-reload-tabs">
+            <ViewSwitch variant="tabs" ariaLabel="调试区段" value={activeTab} onValueChange={setActiveTab}
+              items={[
+                { value: "candidates", label: "参数目录" },
+                { value: "batch", label: <>本轮变更 <span className="dts-reload-batch-count" aria-hidden="true">{selectedCandidates.length}</span></> },
+                { value: "result", label: "运行结果" },
+                { value: "history", label: "运行历史" }
+              ].map((item) => ({ ...item, id: `reload-${item.value}-tab`, panelId: `reload-${item.value}` }))} />
+          </div>
+          <TabPanel id="reload-batch" aria-labelledby="reload-batch-tab" hidden={activeTab !== "batch"}>
+            {selectedCandidates.length > 0 ? (
+              <div className="dts-reload-run-tray-slot">
+                {selectedHasSensitive ? (
+                  <div role="status" className="dts-reload-sensitive-banner">
+                    本轮包含敏感参数，请核对调试目标和参数范围。
+                    {selectedHasCriticalSensitive ? "关键风险参数还需额外授权，并在本轮明确确认。" : "这些参数需要额外授权。"}
+                    部署到设备前仍需人工确认。
+                    <details><summary>权限说明</summary>
+                    {Array.from(
+                      new Set(
+                        selectedCandidates
+                          .map((candidate) => candidate.sensitiveMatch?.requiredCapability)
+                          .filter((value): value is string => Boolean(value))
+                      )
+                    ).join(" / ") || "parameter:edit-critical"}
+                    </details>
+                  </div>
+                ) : null}
 
-            <section
-              className="dts-reload-run-tray dts-binding-draft-tray dts-draft-tray"
-              aria-label="本轮重载"
-            >
-              <header>
-                <div>
-                  <h3>本轮重载</h3>
-                  <p>
-                    {deployReady
-                      ? "核对基线 → 调试值后启动预检；通过后需再确认部署到设备。调试值不会写回参数库。"
-                      : "可先编辑调试值并启动预检；部署需先完成 Bridge 连接与目标检测。"}
-                  </p>
-                </div>
-              </header>
-
-              <div className="dts-binding-draft-tray__items dts-reload-run-tray__items">
-                {selectedCandidates.map((candidate) => {
-                  const sensitiveLabel = sensitiveBadgeLabel(candidate);
-                  const debugValue = debugValues[candidate.bindingId] ?? "";
-                  const baselineValue = candidate.baselineValue ?? "—";
-                  return (
-                    <article className="dts-binding-draft-tray__item" key={candidate.bindingId}>
-                      <div className="dts-binding-draft-tray__item-heading">
-                        <div>
-                          <strong>{candidate.displayName || candidate.propertyKey}</strong>
-                          <span>{candidateModuleLabel(candidate)}</span>
-                          {sensitiveLabel ? (
-                            <span
-                              className={cn(
-                                "dts-reload-sensitive-badge",
-                                candidate.sensitiveMatch?.riskTier === "critical" && "is-critical"
-                              )}
-                            >
-                              {sensitiveLabel}
-                            </span>
-                          ) : null}
-                        </div>
-                        <button
-                          type="button"
-                          className="button subtle"
-                          aria-label={`移出本轮重载 ${candidate.displayName || candidate.propertyKey}`}
-                          disabled={starting || !canStartRun}
-                          onClick={() => {
-                            const remove = () => {
-                              pendingBatchFocusRef.current = candidate.bindingId;
-                              session.removeFromBatch(candidate.bindingId);
-                            };
-                            if (candidate.bindingId === editingBindingId) guardEditorChange(() => {
-                              setEditingBindingId(null);
-                              remove();
-                            });
-                            else remove();
-                          }}
-                        >
-                          <X size={15} strokeWidth={1.9} aria-hidden="true" />
-                          移除
-                        </button>
-                      </div>
-                      <div
-                        className="dts-binding-draft-tray__diff"
-                        aria-label={`${candidate.displayName || candidate.propertyKey} 值变更`}
-                      >
-                        <ParameterValueDiff baseValue={baselineValue} targetValue={debugValue || "—"} />
-                      </div>
-                      <p className="dts-reload-run-tray__meta">
-                        {candidate.nodePath ?? "无路径"}
+                <section
+                  className="dts-reload-run-tray dts-binding-draft-tray dts-draft-tray"
+                  aria-label="本轮重载"
+                >
+                  <header>
+                    <div>
+                      <h3>本轮重载 · {selectedCandidates.length} 项</h3>
+                      <p>
+                        {deployReady
+                          ? "核对基线 → 调试值后启动预检；通过后需再确认部署到设备。调试值不会写回参数库。"
+                          : "可先编辑调试值并启动预检；部署需先完成 Bridge 连接与目标检测。"}
                       </p>
-                      {candidate.sensitiveMatch ? (
-                        <p className="dts-reload-run-tray__meta">
-                          此参数需要额外授权{candidate.sensitiveMatch.requiresConfirmation ? "，并需明确确认" : ""}。
-                        </p>
-                      ) : null}
-                      <button type="button" className="button subtle" disabled={starting || !canStartRun}
-                        aria-label={`编辑本轮 ${candidate.displayName || candidate.propertyKey}`}
-                        onClick={() => openCandidateEditor(candidate)}>编辑调试值</button>
-                    </article>
-                  );
-                })}
+                    </div>
+                  </header>
+
+                  <div className="dts-binding-draft-tray__items dts-reload-run-tray__items">
+                    {selectedCandidates.map((candidate) => {
+                      const sensitiveLabel = sensitiveBadgeLabel(candidate);
+                      const debugValue = debugValues[candidate.bindingId] ?? "";
+                      const baselineValue = candidate.baselineValue ?? "—";
+                      return (
+                        <article className="dts-binding-draft-tray__item" key={candidate.bindingId}>
+                          <div className="dts-binding-draft-tray__item-heading">
+                            <div>
+                              <strong>{candidate.displayName || candidate.propertyKey}</strong>
+                              <span>{candidateModuleLabel(candidate)}</span>
+                              {sensitiveLabel ? (
+                                <span
+                                  className={cn(
+                                    "dts-reload-sensitive-badge",
+                                    candidate.sensitiveMatch?.riskTier === "critical" && "is-critical"
+                                  )}
+                                >
+                                  {sensitiveLabel}
+                                </span>
+                              ) : null}
+                            </div>
+                            <button
+                              type="button"
+                              className="button subtle"
+                              aria-label={`移出本轮重载 ${candidate.displayName || candidate.propertyKey}`}
+                              disabled={starting || !canStartRun}
+                              onClick={() => {
+                                const remove = () => {
+                                  if (selectedCandidates.length === 1) {
+                                    pendingBatchFocusRef.current = candidate.bindingId;
+                                    setActiveTab("candidates");
+                                  }
+                                  session.removeFromBatch(candidate.bindingId);
+                                };
+                                if (candidate.bindingId === editingBindingId) guardEditorChange(() => {
+                                  setEditingBindingId(null);
+                                  remove();
+                                });
+                                else remove();
+                              }}
+                            >
+                              <X size={15} strokeWidth={1.9} aria-hidden="true" />
+                              移除
+                            </button>
+                          </div>
+                          <div
+                            className="dts-binding-draft-tray__diff"
+                            aria-label={`${candidate.displayName || candidate.propertyKey} 值变更`}
+                          >
+                            <ParameterValueDiff baseValue={baselineValue} targetValue={debugValue || "—"} />
+                          </div>
+                          <p className="dts-reload-run-tray__meta">
+                            {candidate.nodePath ?? "无路径"}
+                          </p>
+                          {candidate.sensitiveMatch ? (
+                            <p className="dts-reload-run-tray__meta">
+                              此参数需要额外授权{candidate.sensitiveMatch.requiresConfirmation ? "，并需明确确认" : ""}。
+                            </p>
+                          ) : null}
+                          <button type="button" className="button subtle" disabled={starting || !canStartRun}
+                            aria-label={`编辑本轮 ${candidate.displayName || candidate.propertyKey}`}
+                            onClick={() => openCandidateEditor(candidate)}>编辑调试值</button>
+                        </article>
+                      );
+                    })}
+                  </div>
+
+                  {selectedHasCriticalSensitive ? (
+                    <label className="dts-reload-critical-confirm">
+                      <input
+                        type="checkbox"
+                        checked={criticalConfirmed}
+                        onChange={(event) => session.setCriticalConfirmed(event.target.checked)}
+                        aria-label="确认关键风险参数重载"
+                      />
+                      <span>
+                        我确认本轮包含关键风险参数。调试值不会写回参数库；设备部署仍需单独确认。
+                      </span>
+                    </label>
+                  ) : null}
+
+                  <div className="binding-draft-submission__actions dts-reload-run-tray__actions">
+                    <button
+                      type="button"
+                      className="button subtle"
+                      disabled={starting}
+                      onClick={() => guardBatchChange(() => {
+                        setEditingBindingId(null);
+                        session.resetBatchToBaseline();
+                      })}
+                    >
+                      重置为基线
+                    </button>
+                    <button
+                      type="button"
+                      className="button subtle"
+                      disabled={starting}
+                      onClick={() => guardBatchChange(() => {
+                        setEditingBindingId(null);
+                        pendingBatchFocusRef.current = "";
+                        setActiveTab("candidates");
+                        session.clearBatch();
+                      })}
+                    >
+                      清空本轮
+                    </button>
+                  </div>
+                </section>
+              </div>
+            ) : (
+              <div className="dts-reload-tab-empty">
+                <p>本轮还没有参数。请在参数目录中选择或编辑参数。</p>
+                <Button variant="outline" onClick={() => setActiveTab("candidates")}>前往参数目录</Button>
+              </div>
+            )}
+          </TabPanel>
+
+          <TabPanel id="reload-candidates" aria-labelledby="reload-candidates-tab" hidden={activeTab !== "candidates"}>
+            <section ref={candidateTableRef} className="debug-table dts-reload-candidates">
+              <div className="panel-header">
+                <strong>可调试参数</strong>
+                <span>
+                  {projectName}
+                </span>
               </div>
 
-              {selectedHasCriticalSensitive ? (
-                <label className="dts-reload-critical-confirm">
-                  <input
-                    type="checkbox"
-                    checked={criticalConfirmed}
-                    onChange={(event) => session.setCriticalConfirmed(event.target.checked)}
-                    aria-label="确认关键风险参数重载"
-                  />
-                  <span>
-                    我确认本轮包含关键风险参数。调试值不会写回参数库；设备部署仍需单独确认。
-                  </span>
-                </label>
-              ) : null}
-
-              <div className="binding-draft-submission__actions dts-reload-run-tray__actions">
-                <button
-                  type="button"
-                  className="button subtle"
-                  disabled={starting}
-                  onClick={() => guardBatchChange(() => {
-                    setEditingBindingId(null);
-                    session.resetBatchToBaseline();
-                  })}
-                >
-                  重置为基线
-                </button>
-                <button
-                  type="button"
-                  className="button subtle"
-                  disabled={starting}
-                  onClick={() => guardBatchChange(() => {
-                    setEditingBindingId(null);
-                    pendingBatchFocusRef.current = "";
-                    session.clearBatch();
-                  })}
-                >
-                  清空本轮
-                </button>
-              </div>
+                <DtsReloadCandidateTable
+                  rows={filtered}
+                  selectedBindingIds={selectedBindingIds}
+                  canSelect={canStartRun && !starting && !deploying && !restoring && !historyRunLoading}
+                  debugValues={debugValues}
+                  hasActiveFilters={Boolean(nameQuery.trim() || selectedModuleNode || activeModuleColumnFilter.length || handoffBindingIds?.length)}
+                  filterSummary={[
+                    selectedModuleNode ? `模块范围：${selectedModuleNode.label}` : "",
+                    activeModuleColumnFilter.length ? `模块筛选：${activeModuleColumnFilter.length} 项` : "",
+                    nameQuery.trim() ? `搜索：${nameQuery.trim()}` : "",
+                    handoffBindingIds?.length ? `工作台带入：${handoffFilteredCandidates.length} 项` : ""
+                  ].filter(Boolean).join(" · ")}
+                  onClearFilters={() => {
+                    setNameQuery(""); setModuleColumnFilter([]); setSelectedModuleNodeId(null); clearHandoffFilter();
+                  }}
+                  loading={loading}
+                  nameQuery={nameQuery}
+                  onNameQueryChange={setNameQuery}
+                  listedCount={filtered.length}
+                  totalCount={handoffFilteredCandidates.length}
+                  moduleFilterNodes={moduleFilterNodes}
+                  selectedModuleFilterIds={activeModuleColumnFilter}
+                  onChangeModuleFilter={setModuleColumnFilter}
+                  onToggleModuleFilter={(value) =>
+                    setModuleColumnFilter((current) =>
+                      current.includes(value)
+                        ? current.filter((item) => item !== value)
+                        : [...current, value]
+                    )
+                  }
+                  onClearModuleFilter={() => setModuleColumnFilter([])}
+                  onToggle={(bindingId) => {
+                    const toggle = () => session.toggleCandidate(bindingId);
+                    if (bindingId === editingBindingId) guardEditorChange(() => {
+                      setEditingBindingId(null);
+                      toggle();
+                    });
+                    else toggle();
+                  }}
+                  onEdit={openCandidateEditor}
+                />
             </section>
-          </details>
-        ) : null}
-
-        <section id="reload-candidates" ref={candidateTableRef} className="debug-table dts-reload-candidates">
-          <div className="panel-header">
-            <strong>可调试参数</strong>
-            <span>
-              {projectName}
-            </span>
-          </div>
-
-              <DtsReloadCandidateTable
-                rows={filtered}
-                selectedBindingIds={selectedBindingIds}
-                canSelect={canStartRun && !starting && !deploying && !restoring && !historyRunLoading}
-                debugValues={debugValues}
-                hasActiveFilters={Boolean(nameQuery.trim() || selectedModuleNode || activeModuleColumnFilter.length || handoffBindingIds?.length)}
-                filterSummary={[
-                  selectedModuleNode ? `模块范围：${selectedModuleNode.label}` : "",
-                  activeModuleColumnFilter.length ? `模块筛选：${activeModuleColumnFilter.length} 项` : "",
-                  nameQuery.trim() ? `搜索：${nameQuery.trim()}` : "",
-                  handoffBindingIds?.length ? `工作台带入：${handoffFilteredCandidates.length} 项` : ""
-                ].filter(Boolean).join(" · ")}
-                onClearFilters={() => {
-                  setNameQuery(""); setModuleColumnFilter([]); setSelectedModuleNodeId(null); clearHandoffFilter();
-                }}
-                loading={loading}
-                nameQuery={nameQuery}
-                onNameQueryChange={setNameQuery}
-                listedCount={filtered.length}
-                totalCount={handoffFilteredCandidates.length}
-                moduleFilterNodes={moduleFilterNodes}
-                selectedModuleFilterIds={activeModuleColumnFilter}
-                onChangeModuleFilter={setModuleColumnFilter}
-                onToggleModuleFilter={(value) =>
-                  setModuleColumnFilter((current) =>
-                    current.includes(value)
-                      ? current.filter((item) => item !== value)
-                      : [...current, value]
-                  )
-                }
-                onClearModuleFilter={() => setModuleColumnFilter([])}
-                onToggle={(bindingId) => {
-                  const toggle = () => {
-                    session.toggleCandidate(bindingId);
-                    setTrayOpen(true);
-                  };
-                  if (bindingId === editingBindingId) guardEditorChange(() => {
-                    setEditingBindingId(null);
-                    toggle();
-                  });
-                  else toggle();
-                }}
-                onEdit={openCandidateEditor}
+          </TabPanel>
+          <TabPanel id="reload-result" aria-labelledby="reload-result-tab" hidden={activeTab !== "result"} aria-busy={historyRunLoading}>
+            {historyRunLoading ? <p role="status" className="dts-reload-info">正在加载运行详情…</p> : run ? (
+              <RunResultSection
+                run={run}
+                relatedKnowledge={relatedKnowledge}
+                candidates={candidates}
+                deviceId={deviceId}
+                targetRef={targetRef}
+                canStartRun={canStartRun}
+                canRetryDeploy={canRetryDeploy}
+                deployReady={deployReady}
+                deploying={deploying}
+                onDownload={() => void onDownload()}
+                onDeploy={() => session.openDeployConfirm(run)}
               />
-        </section>
-        {historyRunLoading ? <p role="status" className="dts-reload-info">正在加载运行详情…</p> : null}
-        {run ? (
-          <div id="reload-result" ref={resultRef} className="dts-reload-result-anchor" aria-busy={historyRunLoading}>
-            {distilError ? (
-              <p role="alert" className="rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-950">
-                {distilError}
-              </p>
-            ) : null}
-            {promoteError ? (
-              <p role="alert" className="rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-950">
-                {promoteError}
-              </p>
-            ) : null}
-            <RunResultSection
-              run={run}
-              relatedKnowledge={relatedKnowledge}
+            ) : (
+              <div className="dts-reload-tab-empty">
+                <p>暂无运行结果。启动预检后可在这里查看结果，也可以从运行历史中选择记录。</p>
+                <Button variant="outline" onClick={() => setActiveTab("history")}>查看运行历史</Button>
+              </div>
+            )}
+          </TabPanel>
+
+          <TabPanel id="reload-history" aria-labelledby="reload-history-tab" hidden={activeTab !== "history"}>
+            <RunHistorySection
               candidates={candidates}
+              historyRunLoading={historyRunLoading}
+              historyItems={historyItems}
+              historyLoading={historyLoading}
+              historyLoadingMore={historyLoadingMore}
+              historyError={historyError}
+              historyNextCursor={historyNextCursor}
+              historyFilterDevice={historyFilterDevice}
               deviceId={deviceId}
-              targetRef={targetRef}
-              canStartRun={canStartRun}
-              canRetryDeploy={canRetryDeploy}
-              deployReady={deployReady}
-              deploying={deploying}
-              onDownload={() => void onDownload()}
-              onDeploy={() => session.openDeployConfirm(run)}
-              onDistil={canDistilRun ? () => guardBatchChange(() => {
-                setEditingBindingId(null);
-                void onDistil();
-              }) : undefined}
-              distilPending={distilPending}
-              onPromote={canPromoteRun ? () => guardBatchChange(() => {
-                setEditingBindingId(null);
-                onPromote();
-              }) : undefined}
-              promotePending={promotePending}
+              activeRunId={run?.id ?? null}
+              onFilterDeviceChange={(value) => session.setHistoryFilterDevice(value)}
+              onOpenRun={onOpenHistoryRun}
+              onLoadMore={() => void session.loadMoreHistory(repository)}
+              onRetry={() => void session.refreshHistory(repository)}
             />
-          </div>
-        ) : null}
-
-        <div ref={historyRef} className="dts-reload-history-anchor">
-        <RunHistorySection
-          candidates={candidates}
-          historyRunLoading={historyRunLoading}
-          historyItems={historyItems}
-          historyLoading={historyLoading}
-          historyLoadingMore={historyLoadingMore}
-          historyError={historyError}
-          historyNextCursor={historyNextCursor}
-          historyFilterDevice={historyFilterDevice}
-          deviceId={deviceId}
-          activeRunId={run?.id ?? null}
-          onFilterDeviceChange={(value) => session.setHistoryFilterDevice(value)}
-          onOpenRun={onOpenHistoryRun}
-          onLoadMore={() => void session.loadMoreHistory(repository)}
-          onRetry={() => void session.refreshHistory(repository)}
-        />
-        </div>
-
+          </TabPanel>
         </NavigatorWorkbench>
-        <div role="tabpanel" id={`dts-reload-${protocol === "hdc" ? "adb" : "hdc"}-panel`}
-          aria-labelledby={`dts-reload-${protocol === "hdc" ? "adb" : "hdc"}-tab`} hidden />
 
         {editingCandidate ? (
           <DtsReloadCandidateEditDialog
@@ -1198,7 +1095,7 @@ export function DtsReloadPage({
               if (!error) {
                 editorDirtyRef.current = false;
                 setEditorDirty(false);
-                setTrayOpen(true);
+                setActiveTab("batch");
               }
               return error;
             }}
@@ -1297,18 +1194,6 @@ export function DtsReloadPage({
           onConfirm={() => void session.confirmRestore(repository)}
         />
 
-        <ConfirmDialog
-          open={promoteConfirmOpen}
-          title="确认晋升不可验证的运行"
-          description="平台未能确认驱动观察到这些调试值。晋升只会创建参数草稿，不会提交变更请求，也不会改写库中的当前值。"
-          confirmLabel="晋升为草稿"
-          acknowledgement="我理解本次运行不可验证，仍要将调试值写成草稿"
-          pending={promotePending}
-          pendingLabel="晋升中…"
-          error={promoteError}
-          onCancel={() => setPromoteConfirmOpen(false)}
-          onConfirm={() => void executePromote(true)}
-        />
       </div>
     </div>
   );
