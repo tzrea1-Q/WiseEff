@@ -1164,10 +1164,14 @@ async function readRevisionCatalogParameters(
   // DTS IDs are already proven at their winning declarations. JSON uses its separate
   // current, same-set value policy, including the unmaterialized draft fallback.
   const candidates = await pool.query<CatalogBindingRow & { release_ids: string[] }>(`
-    with selected_pins as (
-      select id from parameter_catalog.project_value_source_pins where id=any($4::text[])
+    with selected_pins as materialized (
+      select format,binding_id,definition_id,organization_id,project_id,source_occurrence_id,project_value_id,config_revision_id
+        from parameter_catalog.project_value_source_pins
+       where organization_id=$1 and project_id=$2 and id=any($4::text[])
       union all
-      select pin.id from parameter_catalog.project_value_source_pins pin
+      select pin.format,pin.binding_id,pin.definition_id,pin.organization_id,pin.project_id,
+             pin.source_occurrence_id,pin.project_value_id,pin.config_revision_id
+        from parameter_catalog.project_value_source_pins pin
         join parameter_catalog.current_project_parameter_bindings b on b.id=pin.binding_id and b.current_value_id=pin.project_value_id
         join public.dts_config_revisions pinned on pinned.id=pin.config_revision_id and pinned.config_set_id=$5
         where pin.organization_id=$1 and pin.project_id=$2 and pin.format='json'
@@ -1180,8 +1184,7 @@ async function readRevisionCatalogParameters(
            case when ($10::boolean or pin.format='json') and value.id=b.current_value_id
                      and value.definition_revision_id=b.effective_revision_id then array[b.catalog_release_id] else
              ${assignedValueReleaseIds} end as release_ids
-      from selected_pins selected
-      join parameter_catalog.project_value_source_pins pin on pin.id=selected.id and pin.organization_id=$1 and pin.project_id=$2
+      from selected_pins pin
       join parameter_catalog.project_parameter_bindings b on b.id=pin.binding_id and b.definition_id=pin.definition_id
         and b.organization_id=pin.organization_id and b.project_id=pin.project_id and b.source_occurrence_id=pin.source_occurrence_id
       join parameter_catalog.project_parameter_values value on value.id=pin.project_value_id and value.binding_id=b.id
@@ -1297,6 +1300,10 @@ async function listCatalogBindingRowsInSnapshot(
       source_file_id: string | null;
       source_node_path: string | null;
       source_occurrence_id: string | null;
+      file_version_id: string | null;
+      property_name: string | null;
+      start_offset: number | null;
+      end_offset: number | null;
     }>(
       `
       with module_placement as materialized (
@@ -1357,23 +1364,13 @@ async function listCatalogBindingRowsInSnapshot(
        and lnr.config_revision_id = coalesce($9::text, source_pin.config_revision_id)
       left join module_placement placement on placement.registration_id = b.registration_id
       where b.organization_id = $6 and b.project_id = $7
-      ), structured as materialized (
-        select node.file_version_id, property.name, property.start_offset, property.end_offset, node.node_path
-        from (select distinct file_version_id, property_name, start_offset, end_offset
-              from locator where property_name is not null) wanted
-        join dts_nodes node on node.file_version_id = wanted.file_version_id
-        join dts_properties property on property.node_id = node.id and property.name = wanted.property_name
-         and property.start_offset = wanted.start_offset and property.end_offset = wanted.end_offset
       )
       select distinct on (b.id)
         b.id as binding_id, b.node_locator, b.instance_name, b.module_id, b.module_name,
         b.source_format, b.source_raw_text, b.source_file_id, b.source_occurrence_id,
-        coalesce(structured.node_path, b.occurrence_path, b.root_pointer) as source_node_path
+        b.file_version_id, b.property_name, b.start_offset, b.end_offset,
+        coalesce(b.occurrence_path, b.root_pointer) as source_node_path
       from locator b
-      left join structured on structured.file_version_id = b.file_version_id
-       and structured.name = b.property_name
-       and structured.start_offset = b.start_offset
-       and structured.end_offset = b.end_offset
       order by b.id, b.config_revision_id desc nulls last
       `,
       [rows.map((row) => row.pin.bindingId), rows.map((row) => row.pin.currentValueId),
@@ -1382,6 +1379,31 @@ async function listCatalogBindingRowsInSnapshot(
         parameterOrganizationId(auth), input.projectId, [...new Set(rows.map((row) => row.pin.registrationId))], input.revisionId ?? null],
     );
   const locators = new Map(locator.rows.map((row) => [row.binding_id, row]));
+  // Keep the same repeatable-read snapshot. A fresh import can lack planner
+  // statistics. Scan each selected file's structure once, not once per binding.
+  const spans = new Map<string, string[]>();
+  const versions = new Set<string>();
+  for (const loc of locators.values()) {
+    if (!loc.file_version_id || loc.property_name === null || loc.start_offset === null || loc.end_offset === null) continue;
+    versions.add(loc.file_version_id);
+    const key = JSON.stringify([loc.file_version_id, loc.property_name, loc.start_offset, loc.end_offset]);
+    const ids = spans.get(key);
+    if (ids) ids.push(loc.binding_id);
+    else spans.set(key, [loc.binding_id]);
+  }
+  if (versions.size) {
+    const paths = await pool.query<{
+      file_version_id: string; name: string; start_offset: number; end_offset: number; node_path: string;
+    }>(`select node.file_version_id, property.name, property.start_offset, property.end_offset, node.node_path
+        from public.dts_nodes node join public.dts_properties property on property.node_id = node.id
+        where node.file_version_id = any($1::text[]) and property.start_offset is not null and property.end_offset is not null
+          and property.name = any($2::text[])`,
+      [[...versions], [...new Set(locator.rows.map(row => row.property_name).filter(name => name !== null))]]);
+    for (const path of paths.rows) {
+      const key = JSON.stringify([path.file_version_id, path.name, path.start_offset, path.end_offset]);
+      for (const id of spans.get(key) ?? []) locators.get(id)!.source_node_path = path.node_path;
+    }
+  }
   const items: CatalogBindingView[] = [];
   for (const row of rows) {
     const loc = locators.get(row.pin.bindingId);

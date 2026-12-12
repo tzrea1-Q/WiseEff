@@ -51,7 +51,7 @@ export function isRootDatabase(value: unknown): value is RootDatabase {
 
 type DatabaseOptions = {
   tracing?: Pick<TracingBoundary, "withSpan">;
-  pool?: Pick<pg.PoolConfig, "connectionTimeoutMillis" | "statement_timeout" | "max" | "application_name">;
+  pool?: Pick<pg.PoolConfig, "connectionTimeoutMillis" | "statement_timeout" | "lock_timeout" | "max" | "application_name">;
 };
 
 /**

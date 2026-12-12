@@ -99,10 +99,13 @@ export async function captureBaselineSourceSnapshot(tx: Queryable, auth: AuthCon
     conflict("当前文件与完整来源修订不一致，请先在配置编辑器重新构建后保存快照。");
   }
   const scope = { organizationId: parameterOrganizationId(auth), projectId, configSetId };
-  const cohort = await filterPreviouslySuspendedSourceBindings(tx, { ...scope, baseConfigRevisionId: revision.id },
-    await loadConfigurationRestoreCohort(tx,{ ...scope,snapshotRevisionId: revision.id,captureCurrent: true }));
-  if (cohort.some((row) => !row.active || !row.snapshotValueId || row.snapshotValueId !== row.oldValueId)) conflict("当前参数与完整来源修订不一致，请先完成来源同步后保存快照。");
-  return { configRevisionId: revision.id,sourcePinCount: cohort.length };
+  const cohort = await loadConfigurationRestoreCohort(tx,{ ...scope,snapshotRevisionId: revision.id,captureCurrent: true });
+  // The cohort join already proves matching current values belong to this revision
+  // (including the same-property adoption case). Only drift can need a suspension receipt.
+  const drift = cohort.filter(row => !row.active || !row.snapshotValueId || row.snapshotValueId !== row.oldValueId);
+  const unexplained = await filterPreviouslySuspendedSourceBindings(tx, { ...scope, baseConfigRevisionId: revision.id }, drift);
+  if (unexplained.length) conflict("当前参数与完整来源修订不一致，请先完成来源同步后保存快照。");
+  return { configRevisionId: revision.id,sourcePinCount: cohort.length - drift.length };
 }
 
 async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, input: {

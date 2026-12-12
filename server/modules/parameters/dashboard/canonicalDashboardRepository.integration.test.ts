@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { createPostgresDatabase, getRootPostgresPool } from "../../../shared/database/client";
 import { createHttpServer } from "../../../shared/http/server";
@@ -30,6 +30,7 @@ import {
 } from "./hotspotRepository";
 import { aggregatePersonalTrend, aggregateRiskDistribution, aggregateTrend, aggregateWorkbenchSignals, countKpis } from "./repository";
 import { registerParameterDashboardRoutes } from "./routes";
+import { getDashboardSummary } from "./service";
 import { readBindingDashboardKpis } from "../../parameter-bindings/dashboardRead";
 import {
   aggregateBindingDashboardHotspots as aggregateLegacyHotspots,
@@ -141,6 +142,21 @@ describe("canonical dashboard repository", () => {
     await db?.close();
     await database?.drop();
     if (storageDirectory) await rm(storageDirectory, { recursive: true, force: true });
+  });
+
+  it("reads all review roles in one statement without waiting for a user writer", async () => {
+    const reader = createPostgresDatabase(database.url, { pool: { lock_timeout: 500 } });
+    try {
+      await db.transaction(async tx => {
+        await tx.query("select id from users where id=$1 for no key update", [USER_ID]);
+        const queries = vi.spyOn(getRootPostgresPool(reader)!, "query");
+        await getDashboardSummary(reader, { auth, window: "30d" });
+        expect(queries.mock.calls.filter(([sql]) => String(sql).includes("user_role_bindings")
+          && String(sql).includes("software-committer"))).toHaveLength(1);
+      });
+    } finally {
+      await reader.close();
+    }
   });
 
   it("counts source-backed Bindings separately from distinct Definitions", async () => {

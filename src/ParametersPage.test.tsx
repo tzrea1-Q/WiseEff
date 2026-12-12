@@ -1747,6 +1747,11 @@ describe("ParametersPage API topology workspace", () => {
       topologyRepository={topologyRepository} canonicalRepository={canonicalRepository}
       listConfigSets={async () => [{ id: API_SENTINEL_CONFIG_SET_ID, name: "default" }, { id: "other-set", name: "other" }]} /></TopBarActionsHarness>);
     await waitFor(() => expect(topologyRepository.getTopology).toHaveBeenCalledWith("aurora", "other-set", "current", "effective", { scope: "managed" }));
+    const sourceTab = await screen.findByRole("tab", { name: "配置来源" });
+    expect(topologyRepository.getTopology).not.toHaveBeenCalledWith(
+      "aurora", "other-set", API_SENTINEL_REVISION_ID, "effective", { scope: "managed", logicalNodeId: API_SENTINEL_BINDING.logicalNodeId }
+    );
+    fireEvent.mouseDown(sourceTab);
     await waitFor(() => expect(topologyRepository.getTopology).toHaveBeenCalledWith(
       "aurora", "other-set", API_SENTINEL_REVISION_ID, "effective", { scope: "managed", logicalNodeId: API_SENTINEL_BINDING.logicalNodeId }
     ));

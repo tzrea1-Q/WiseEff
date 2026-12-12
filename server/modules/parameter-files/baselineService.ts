@@ -17,13 +17,15 @@ import {
   getReleaseBaselineByConfigSetAndName,
   getReleaseBaselineById,
   insertReleaseBaseline,
-  insertReleaseBaselineMember,
+  insertReleaseBaselineMembers,
   listConfigSetMemberFiles,
   listReleaseBaselineMembers,
   listReleaseBaselinesByConfigSet,
   updateBaselineStatus
 } from "./baselineRepository";
 import { getConfigSetById } from "./configSetRepository";
+import { BaselineSourceRead } from "./configSetSnapshot";
+import { getLatestConfigRevision } from "../parameter-topology/repository";
 import { captureBaselineSourceSnapshot, type CanonicalRestorePreview } from "./canonicalBaselineRestore";
 import { assertLegacySourceMutationAllowed, getFileVersionById, getProjectParameterFileById, insertFileVersion, setCurrentVersion } from "./repository";
 import { isDtsStructuralIngestEnabled } from "./structuralFlag";
@@ -138,7 +140,8 @@ export async function createBaseline(
     requestId: context.requestId,
     action: "create" as const
   };
-  const confirmed = await assertReleaseGateAllows(db, auth, gateInput, readinessDeps);
+  const sourceRead = new BaselineSourceRead();
+  const confirmed = await assertReleaseGateAllows(db, auth, gateInput, { ...readinessDeps, sourceRead, cachedOnly: false });
 
   return db.transaction(async (tx) => {
     await tx.query(`select id from dts_config_set where organization_id=$1 and id=$2 for update`,
@@ -164,6 +167,9 @@ export async function createBaseline(
     }
 
     const members = await listConfigSetMemberFiles(tx, input.configSetId);
+    sourceRead.checkMembers(members);
+    sourceRead.checkRevision((await getLatestConfigRevision(tx, { organizationId: parameterOrganizationId(auth),
+      projectId: configSet.projectId, configSetId: input.configSetId }))?.id);
     const incompleteMember = members.find((member) => !member.currentVersionId);
     if (incompleteMember) {
       throw new ApiError(
@@ -183,15 +189,13 @@ export async function createBaseline(
       sourceSnapshot: await captureBaselineSourceSnapshot(tx,auth,configSet.projectId,input.configSetId)
     });
 
-    for (const member of members) {
-      await insertReleaseBaselineMember(tx, {
-        id: randomUUID(),
-        baselineId: baseline.id,
-        fileId: member.fileId,
-        fileVersionId: member.currentVersionId as string,
-        versionNumber: member.currentVersionNumber as number
-      });
-    }
+    await insertReleaseBaselineMembers(tx, members.map(member => ({
+      id: randomUUID(),
+      baselineId: baseline.id,
+      fileId: member.fileId,
+      fileVersionId: member.currentVersionId as string,
+      versionNumber: member.currentVersionNumber as number
+    })));
 
     await writeBaselineAudit(
       asAuditTx(tx),
@@ -770,11 +774,12 @@ export async function releaseBaseline(
     requestId: context.requestId,
     action: "release" as const
   };
-  const readinessDeps = { objectStore: deps.objectStore, validator: deps.validator, toolchain: deps.toolchain };
+  const sourceRead = new BaselineSourceRead();
+  const readinessDeps = { objectStore: deps.objectStore, validator: deps.validator, toolchain: deps.toolchain, sourceRead };
   const confirmed = await assertReleaseGateAllows(db, auth, readinessInput, readinessDeps);
 
   const validation = await checkReleaseValidation(db, auth,
-    { configSetId: baseline.configSetId, forRelease: true, requestId: context.requestId }, deps);
+    { configSetId: baseline.configSetId, forRelease: true, requestId: context.requestId }, readinessDeps);
   if ("issue" in validation) {
     throw new ApiError("INTERNAL_ERROR", `${validation.issue.message} ${validation.issue.remediation.label}`, {
       code: "config-set-gate-unavailable", reference: validation.reference, stage: validation.stage
@@ -791,6 +796,9 @@ export async function releaseBaseline(
     });
     await assertReleaseGatePendingWorkUnchanged(tx, auth, confirmed);
 
+    sourceRead.checkMembers(await listConfigSetMemberFiles(tx, baseline.configSetId));
+    sourceRead.checkRevision((await getLatestConfigRevision(tx, { organizationId: parameterOrganizationId(auth),
+      projectId: confirmed.projectId, configSetId: baseline.configSetId }))?.id);
     await demoteReleasedBaselinesExcept(tx, {
       configSetId: baseline.configSetId,
       keepBaselineId: baselineId

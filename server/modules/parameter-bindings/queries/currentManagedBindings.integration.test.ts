@@ -56,6 +56,19 @@ describe("current managed source reads (PostgreSQL API role)", () => {
     expect(await readCurrentManagedSourceBindingIds(f.api, { ...scope(), bindingIds: [bindingId], organizationId: "other-org" })).toEqual(new Set());
   });
 
+  it("checks comparison evidence once per request and rejects a different source project", async () => {
+    const queries: string[] = [];
+    const db = {
+      query<Row>(sql: string, values?: unknown[]) {
+        queries.push(sql);
+        return f.api.query<Row>(sql, values);
+      }
+    };
+    expect(await readCanonicalCompareRows(db, { ...scope(), visibleProjectIds: [] })).toEqual([]);
+    expect(queries.filter(sql => sql.includes("current_instance_bindings"))).toHaveLength(1);
+    expect(await readCanonicalCompareRows(db, { ...scope(), projectId: "other-project" })).toBeNull();
+  });
+
   it("hides retired values from every current surface while retaining exact owner and history reads", async () => {
     const pool = getRootPostgresPool(f.api)!;
     const history = await readCanonicalBindingChangeHistory(pool, scope());

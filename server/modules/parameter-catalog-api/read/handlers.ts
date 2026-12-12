@@ -235,7 +235,8 @@ function catalogDefinitionIndex(
 }
 
 /** Restrict the business library before the kernel counts or pages results. */
-async function currentLibraryScope(snapshot: CatalogSnapshot, ports: CatalogReadPorts, scope: TrustedCatalogScope): Promise<TrustedCatalogScope> {
+async function currentLibraryScope(snapshot: CatalogSnapshot, ports: CatalogReadPorts, scope: TrustedCatalogScope,
+  route: CatalogReadRouteId): Promise<TrustedCatalogScope> {
   const subjects = snapshot.listSubjects({ selection: { kind: "all" }, kinds: [], lifecycles: ["active"],
     search: absent, page: { limit: CatalogPageLimit(Number.MAX_SAFE_INTEGER), after: absent } });
   if (subjects.status !== "found" || subjects.page.next.kind !== "absent" || subjects.page.pageInfo.hasMore)
@@ -243,6 +244,12 @@ async function currentLibraryScope(snapshot: CatalogSnapshot, ports: CatalogRead
   const eligible = await ports.registration.selectSubjectIds({ organizationId: scope.organizationId,
     principalId: scope.principalId, registration: "not-retired", catalogSubjectIds: subjects.page.items.map((item) => item.id) });
   const subjectIds = currentLibrarySubjectIds(subjects.page.items, eligible, scope.subjects);
+  const visibleSubjects = { kind: "only" as const, ids: subjectIds, fingerprint: fingerprintIdSelection(subjectIds) };
+  // Navigation only reads subject projections. Grant no definition IDs here,
+  // so each cursor page can avoid enumerating and hashing the entire catalog.
+  if (route === "catalog.listSubjects" || route === "catalog.getSubject") {
+    return { ...scope, subjects: visibleSubjects, definitions: { kind: "only", ids: [], fingerprint: fingerprintIdSelection([]) } };
+  }
   const definitions = snapshot.listDefinitions({ selection: scope.definitions, scope: { kind: "all" },
     lifecycles: ["active", "deprecated"], propertyKey: absent, search: absent,
     page: { limit: CatalogPageLimit(Number.MAX_SAFE_INTEGER), after: absent } });
@@ -251,7 +258,7 @@ async function currentLibraryScope(snapshot: CatalogSnapshot, ports: CatalogRead
     throw new CatalogProjectionError({ kind: "query-unavailable", operation: "currentLibraryDefinitions" });
   const definitionIds = currentLibraryDefinitionIds(definitions.page.items, subjectIds);
   return { ...scope,
-    subjects: { kind: "only", ids: subjectIds, fingerprint: fingerprintIdSelection(subjectIds) },
+    subjects: visibleSubjects,
     definitions: { kind: "only", ids: definitionIds, fingerprint: fingerprintIdSelection(definitionIds) } };
 }
 
@@ -573,33 +580,48 @@ async function handleListDefinitions(
     definitionScope = { kind: "subjects", subjectIds: parsed.query.subjectIds };
   }
 
+  // The complete index can be needed by three filters in the same request.
+  let index: ReturnType<typeof catalogDefinitionIndex> | undefined;
+  const definitionIndex = () => index ??= catalogDefinitionIndex(snapshot);
+  const visibleSubjects = scope.subjects.kind === "only" ? new Set(scope.subjects.ids) : null;
   const registrationSelection = await ports.registration.selectDefinitionIds({
     organizationId: scope.organizationId,
     principalId: scope.principalId,
     registration: parsed.query.registration,
-    catalogDefinitions: parsed.query.registration ? catalogDefinitionIndex(snapshot) : undefined,
+    catalogDefinitions: parsed.query.registration ? definitionIndex() : undefined,
   });
   let selection = mergeIdSelection(scope.definitions, registrationSelection);
   let configuredSummaries: Awaited<ReturnType<NonNullable<CatalogReadPorts["selectConfiguredDefinitions"]>>> | undefined;
   if (parsed.query.usageProjectId) {
     if (scope.projectScope.kind !== "all" || !ports.selectConfiguredDefinitions) return catalogNotReady(request.requestId);
-    configuredSummaries = await ports.selectConfiguredDefinitions(scope.organizationId, catalogDefinitionIndex(snapshot)
-      .filter((item) => !hiddenId(selection, item.id) && !hiddenId(scope.subjects, item.subjectId)).map((item) => item.id), parsed.query.usageProjectId);
+    const visibleDefinitions = selection.kind === "only" ? new Set(selection.ids) : null;
+    configuredSummaries = await ports.selectConfiguredDefinitions(scope.organizationId, definitionIndex()
+      .filter((item) => (!visibleDefinitions || visibleDefinitions.has(item.id))
+        && (!visibleSubjects || visibleSubjects.has(item.subjectId))).map((item) => item.id), parsed.query.usageProjectId);
     const matches = [...configuredSummaries.keys()].map((id) => ParameterDefinitionId(id));
     const filtered = mergeIdSelection(selection, { kind: "only", ids: matches, fingerprint: fingerprintIdSelection(matches) });
     // Keep the fixed legacy slot so existing project-usage cursors remain valid.
     selection = { kind: "only", ids: filtered.kind === "only" ? filtered.ids : matches,
       fingerprint: fingerprintIdSelection(["configured=false", `project=${parsed.query.usageProjectId}`, filtered.kind === "only" ? filtered.fingerprint : "all"]) };
   }
-  if (parsed.query.subjectLifecycle || parsed.query.type) {
+  // The normal library landing query already selected precisely these active
+  // owners in currentLibraryScope. Preserve the existing cursor fingerprint.
+  if (parsed.query.view === "library" && parsed.query.subjectLifecycle === "active" &&
+      !parsed.query.type && !parsed.query.subjectId && !parsed.query.subjectIds &&
+      placementSelection.selection.kind === "all" && selection === scope.definitions && selection.kind === "only") {
+    selection = { ...selection, fingerprint: fingerprintIdSelection([
+      "subjectLifecycle=active", "type=undefined", selection.fingerprint,
+    ]) };
+  } else if (parsed.query.subjectLifecycle || parsed.query.type) {
     const allowedSubjects = new Set(catalogSubjectUniverse(snapshot,
       parsed.query.subjectLifecycle ? [parsed.query.subjectLifecycle] : undefined, subjectKinds(parsed.query.type)));
     const explicitSubjects = parsed.query.subjectIds ? new Set(parsed.query.subjectIds) : null;
-    const definitionIds = catalogDefinitionIndex(snapshot)
+    const placed = placementSelection.selection.kind === "only" ? new Set(placementSelection.selection.ids) : null;
+    const definitionIds = definitionIndex()
       .filter(({ subjectId }) =>
         allowedSubjects.has(subjectId) &&
-        !hiddenId(scope.subjects, subjectId) &&
-        !hiddenId(placementSelection.selection, subjectId) &&
+        (!visibleSubjects || visibleSubjects.has(subjectId)) &&
+        (!placed || placed.has(subjectId)) &&
         (!parsed.query.subjectId || parsed.query.subjectId === subjectId) &&
         (!explicitSubjects || explicitSubjects.has(subjectId)),
       )
@@ -651,6 +673,7 @@ async function handleListDefinitions(
     projectScope: scope.projectScope,
     definitionIds: [...new Set(page.items.map((definition) => definition.id))],
     configurationProjectId: parsed.query.usageProjectId,
+    configurationAlreadySelected: configuredSummaries !== undefined,
   });
   const items = [];
   for (const definition of page.items) {
@@ -661,7 +684,9 @@ async function handleListDefinitions(
     if (!mapped) {
       return catalogNotReady(request.requestId);
     }
-    items.push(usage.configurationSummary !== undefined ? { ...mapped, configurationSummary: configuredSummaries?.get(definition.id) ?? usage.configurationSummary } : mapped);
+    const configurationSummary = configuredSummaries?.get(definition.id) ?? usage.configurationSummary;
+    if (configuredSummaries && !configurationSummary) return catalogNotReady(request.requestId);
+    items.push(configurationSummary !== undefined ? { ...mapped, configurationSummary } : mapped);
   }
   const filtered = Boolean(
     parsed.query.lifecycle ||
@@ -898,7 +923,7 @@ export async function handleCatalogRead(
       ? await ports.projectOrganizationRecognition(auth.scope.organizationId, loaded.snapshot)
       : loaded.snapshot;
     const scope = libraryView && matched.id !== "catalog.get"
-      ? await currentLibraryScope(snapshot, ports, auth.scope) : auth.scope;
+      ? await currentLibraryScope(snapshot, ports, auth.scope, matched.id) : auth.scope;
     // Await inside this boundary so asynchronous projection failures use the Catalog contract.
     switch (matched.id) {
       case "catalog.get":

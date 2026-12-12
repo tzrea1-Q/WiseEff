@@ -111,6 +111,7 @@ type DeviceBridgeEnv = Pick<
 >;
 
 export type WiseEffServerOptions = {
+  sessionProbeDb?: Database;
   dtsProcess?: ReturnType<typeof createDtsProcess>;
   agentCheckpointer?: XiaozeCheckpointer;
   db?: Database;
@@ -205,6 +206,13 @@ export function buildWiseEffRouter(options: WiseEffServerOptions = {}) {
   registerAuthRoutes(router, {
     db: options.db,
     getCurrentAuthContext: authResolver,
+    getSessionProbeContext: options.sessionProbeDb && options.auth?.mode === "production" && !options.localAuthService
+      ? createAuthContextResolver({
+          mode: "production",
+          verifier: options.auth.verifier,
+          db: options.sessionProbeDb,
+          localAuthResolver: createEnvLocalAuthService(options.sessionProbeDb, options.env)?.resolveSession
+        }) : authResolver,
     localAuthService,
     localUserImportEnabled: Boolean(options.db) && authenticationProvider === "local",
     authPublicConfig: localAuthService
@@ -421,11 +429,31 @@ export function buildWiseEffRouter(options: WiseEffServerOptions = {}) {
   return { router, metrics, tracing };
 }
 
+const sourceImportRoutes = new Set([
+  "POST /api/v1/projects/:projectId/config-set-import/preview",
+  "POST /api/v1/projects/:projectId/config-set-import/apply",
+  "PUT /api/v1/projects/:projectId/config-sets/:configSetId/project-sources",
+  "POST /api/v1/projects/:projectId/config-sets/:configSetId/project-sources/archive-preview",
+  "POST /api/v2/shared-dtsi",
+  "POST /api/v2/shared-dtsi/import-preview",
+  "PUT /api/v2/shared-dtsi/:resourceId/draft",
+  "POST /api/v2/shared-dtsi/:resourceId/draft",
+  "POST /api/v2/shared-dtsi/:resourceId/publications"
+]);
+
 export function createWiseEffServer(options: WiseEffServerOptions = {}) {
   const { router, metrics, tracing } = buildWiseEffRouter(options);
+  let imports = 0;
   return attachDeviceBridgeServer(
     createHttpServer(router, { metrics, tracing, maxBodyBytes: resolveRouteBodyLimit,
-      beforeBody: ({ method, routePattern, headers }) => requireIntegrationRouteAccess(method, routePattern, headers.authorization) }),
+      beforeBody: ({ method, routePattern, headers }) => {
+        requireIntegrationRouteAccess(method, routePattern, headers.authorization);
+        if (!sourceImportRoutes.has(`${method} ${routePattern}`)) return;
+        // Bound both upload buffers and the outer transaction plus object custody connections.
+        if (imports >= 2) throw new ApiError("RATE_LIMITED", "源码导入繁忙，请稍后重试。", { reason: "source-import-busy" });
+        imports++;
+        return () => { imports--; };
+      } }),
     options
   );
 }
@@ -684,6 +712,7 @@ function attachDeviceBridgeServer(
 export function createWiseEffServerFromEnv(
   options: {
     dtsProcess?: WiseEffServerOptions["dtsProcess"];
+    sessionProbeDb?: Database;
     db?: Database;
     objectStore?: ObjectStore;
     catalogArchiveStore?: ArchiveObjectStore;

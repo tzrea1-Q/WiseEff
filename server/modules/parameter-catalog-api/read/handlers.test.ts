@@ -174,8 +174,50 @@ describe("definition owner lifecycle filtering", () => {
     }), { snapshotKind: "current" as const, materializationFingerprint: fingerprint });
     const { ports } = createHarness({ scope: trustedScope });
     ports.runtime.loadCurrentCatalog = async () => ({ ok: true, value: snapshot });
-    return { ports, subjects, definitions };
+    return { ports, subjects, definitions, snapshot };
   }
+
+  it("reads library navigation without enumerating definitions and rechecks eligibility on the next read", async () => {
+    const { ports, subjects, snapshot } = lifecycleHarness();
+    const list = vi.spyOn(snapshot, "listDefinitions");
+    const query = { view: "library", subjectLifecycle: "active", limit: "1" };
+    const navigation = await handleCatalogRead(ports, get("/api/v2/catalog/subjects", { query: { view: "library" } }));
+    expect(navigation.body).toMatchObject({ totalCount: 2 });
+    expect(list).not.toHaveBeenCalled();
+    const landing = await handleCatalogRead(ports, get("/api/v2/catalog/definitions", { query }));
+    expect(landing.body).toMatchObject({ totalCount: 2, items: [{ subject: { id: subjects[1]!.id } }] });
+    expect(list).toHaveBeenCalledTimes(2);
+    const narrowed = { ...ports, registration: { ...ports.registration, selectSubjectIds: async () =>
+      ({ kind: "only" as const, ids: [subjects[2]!.id], fingerprint: "changed" }) } };
+    const next = await handleCatalogRead(narrowed, get("/api/v2/catalog/definitions", { query }));
+    expect(next.body).toMatchObject({ totalCount: 1, items: [{ subject: { id: subjects[2]!.id } }] });
+    const stale = await handleCatalogRead(narrowed, get("/api/v2/catalog/definitions", {
+      query: { ...query, cursor: (landing.body as { nextCursor: string }).nextCursor },
+    }));
+    expect(stale.status).toBe(400);
+  });
+
+  it("shares one request index across registration, owner and project filters and retains authorized counts", async () => {
+    const { ports, snapshot, definitions } = lifecycleHarness();
+    const list = vi.spyOn(snapshot, "listDefinitions");
+    const summary = { configuredProjectCount: 1, configuredInstanceCount: 3 };
+    const configured = vi.fn(async () => new Map([[definitions[2]!.id, summary]]));
+    const queries = createUsageQueries({ query: vi.fn(async () => { throw new Error("unexpected SQL"); }) });
+    const summarize = vi.spyOn(queries, "summarize").mockResolvedValue({ ok: true, value: {
+      semantics: USAGE_CURRENT_PROJECTION_SEMANTICS,
+      summaries: [{ definitionId: definitions[2]!.id, policyCount: null, projectCount: 1, currentValueCount: 3 }],
+    } });
+    const usage = createUsageProjectionFromQueries(queries, true);
+    const query = { view: "library", subjectLifecycle: "active", usageProjectId: "project-a", registration: "not-retired" };
+    const result = await handleCatalogRead({ ...ports, usage, selectConfiguredDefinitions: configured },
+      get("/api/v2/catalog/definitions", { query }));
+    expect(result.body).toMatchObject({ totalCount: 1, items: [{ configurationSummary: summary }] });
+    expect(configured).toHaveBeenCalledWith(scope.organizationId, definitions.slice(1).map(row => row.id), "project-a");
+    expect(list).toHaveBeenCalledTimes(3);
+    expect(summarize.mock.calls[0]![0]).not.toHaveProperty("configurationProjectId");
+    await usage.summarizeMany({ ...scope, definitionIds: [definitions[2]!.id] });
+    expect(summarize.mock.calls[1]![0]).toHaveProperty("configurationProjectId", null);
+  });
 
   it.each(["subjects", "definitions"])("rejects an incomplete %s snapshot before paging the library", async (kind) => {
     const { ports } = lifecycleHarness();

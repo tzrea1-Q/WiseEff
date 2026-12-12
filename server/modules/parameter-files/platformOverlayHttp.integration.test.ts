@@ -912,7 +912,11 @@ describe("platform baselines and product overlays through the project workbench"
     const members = (first: string) => Array.from({length:512}, (_, i) => ({
       sourceName:`part-${i}.dtsi`, content:i === 0 ? first : "/ {};",
     }));
-    const shared = await publish("Capacity common", members("/ { board: device {}; };"), "common");
+    const instances = Number(process.env.WISEEFF_CAPACITY_INSTANCES ?? 0);
+    expect([0, 128, 1024, 3072]).toContain(instances);
+    const sensors = Array.from({length:instances}, (_, i) =>
+      `battery-sensor-${i} { compatible="example,temperature-cells"; temp_para=<0 100 5000 ${i}>; };`).join(" ");
+    const shared = await publish("Capacity common", members(`/ { board: device {}; ${sensors}};`), "common");
     const chip = await publish("Capacity nanchang", members("&board { platform-property; };"), "nanchang");
     const baseline = await call<{item:Version}>(registry, "POST", {name:"Capacity baseline", pins:[shared, chip],
       configSource:'/dts-v1/;\n/include/ "common/part-0.dtsi"\n/include/ "nanchang/part-0.dtsi"\n/ { compatible="test,capacity"; };'});
@@ -931,11 +935,13 @@ describe("platform baselines and product overlays through the project workbench"
     const preview = await call<{item:Preview & {members:unknown[]}}>(`${base}/preview`, "POST", input);
     expect(preview.status, preview.bodyText).toBe(200);
     expect(preview.body.item.members).toHaveLength(1032);
+    const start = performance.now();
     const applied = await call<{item:{configRevisionId:string}}>(`${base}/apply`, "POST", {
       ...input, proofToken:preview.body.item.proofToken, reason:"Freeze all platform and board sources", clientMutationId:randomUUID(),
     });
     expect(applied.status, applied.bodyText).toBe(200);
     const revision = applied.body.item.configRevisionId;
+    const applyMs = Math.round(performance.now() - start);
     const history = await call<{item:TopologyTree}>(`/api/v2/projects/${projectId}/config-sets/${set.id}/revisions/${revision}/topology`);
     expect(history.status, history.bodyText).toBe(200);
     const tree: TopologyTree = history.body.item;
@@ -959,9 +965,14 @@ describe("platform baselines and product overlays through the project workbench"
     const baselinePath = `/api/v1/projects/${projectId}/baselines/${draft.body.item.id}`;
     const ready = await readiness();
     expect(ready.body.item.canRelease, ready.bodyText).toBe(true);
+    const reads = vi.spyOn(store, "get");
     const released = await call<{item:{status:string};gate:{ok:boolean}}>(`${baselinePath}/release`, "POST", {
       gateToken:ready.body.item.gateToken
     });
+    const keys = reads.mock.calls.map(([key]) => key);
+    reads.mockRestore();
+    expect(keys).toHaveLength(1032);
+    expect(new Set(keys).size).toBe(keys.length);
     expect(released.status, released.bodyText).toBe(200);
     expect(released.body).toMatchObject({item:{status:"released"}, gate:{ok:true}});
     const saved = await call<{item:{status:string};members:Array<{fileId:string;fileVersionId:string}>}>(baselinePath);
@@ -974,6 +985,17 @@ describe("platform baselines and product overlays through the project workbench"
     expect(saved.body.members.map(row => [row.fileId,row.fileVersionId]).sort())
       .toEqual(manifest.rows.map(row => [row.file_id,row.file_version_id]).sort());
     expect((await readiness()).body.item.level).toBe("in-sync");
+    if (instances) {
+      const readsMs: number[] = [];
+      for (let round = 0; round < 3; round++) {
+        const begin = performance.now();
+        const bindings = await call<{items:unknown[]}>(`/api/v2/projects/${projectId}/parameter-bindings?revisionId=${revision}`);
+        readsMs.push(Math.round(performance.now() - begin));
+        expect(bindings.status).toBe(200);
+        expect(bindings.body.items).toHaveLength(instances);
+      }
+      console.info(JSON.stringify({event:"capacity-sample",instances,applyMs,readsMs,releaseReads:keys.length}));
+    }
   }, 180_000);
 
   it("checks reachable include origins, distinct flat package priorities, and declared project inputs", async () => {

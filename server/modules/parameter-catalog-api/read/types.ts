@@ -158,6 +158,8 @@ export type UsageProjectionPort = {
     readonly principalId?: string;
     readonly projectScope: UsageProjectScope;
     readonly configurationProjectId?: string;
+    /** Server-side project filter already verified the complete candidate set. */
+    readonly configurationAlreadySelected?: boolean;
   }): Promise<ReadonlyMap<ParameterDefinitionId, CatalogUsageSummary>>;
   summarize(input: {
     readonly organizationId: string;

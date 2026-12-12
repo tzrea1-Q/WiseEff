@@ -45,6 +45,16 @@ const unavailable = (reason: string): CurrentDtsCompatibleSourceResult => ({ sta
 const boundedId = (value: unknown) => typeof value === "string" && value.length > 0 && value.length <= 256
   && !/[\u0000-\u001f\u007f]/.test(value);
 
+export function validDtsObservationInput(input: CurrentDtsCompatibleSourceInput) {
+  const locator = input.locator;
+  return [input.organizationId,input.projectId,input.observationId,input.catalogReleaseId,
+    input.matcherRevision,input.configSetId,input.fileId,
+    input.configRevisionId,input.logicalNodeId,
+    locator?.fileVersionId,locator?.nodeOccurrenceId,locator?.propertyOccurrenceId,locator?.propertyName].every(boundedId)
+    && locator.kind === "dts-property"
+    && Object.keys(locator).sort().join(",") === "fileVersionId,kind,nodeOccurrenceId,propertyName,propertyOccurrenceId";
+}
+
 /** Source-owned read proof. The Catalog owner binds observationId to the supplied provenance first. */
 export async function readCurrentDtsCompatibleSource(
   db: Database, objectStore: ObjectStore, auth: AuthContext, input: CurrentDtsCompatibleSourceInput,
@@ -53,14 +63,7 @@ export async function readCurrentDtsCompatibleSource(
   if (parameterOrganizationId(auth) !== input.organizationId) throw new ApiError("NOT_FOUND", "DTS source observation is not available.");
   requireCanViewProject(auth, input.projectId);
   const locator = input.locator;
-  if (![input.organizationId,input.projectId,input.observationId,input.catalogReleaseId,
-    input.matcherRevision,input.configSetId,input.fileId,
-    input.configRevisionId,input.logicalNodeId,
-    locator?.fileVersionId,locator?.nodeOccurrenceId,locator?.propertyOccurrenceId,locator?.propertyName].every(boundedId)
-    || locator.kind !== "dts-property"
-    || Object.keys(locator).sort().join(",") !== "fileVersionId,kind,nodeOccurrenceId,propertyName,propertyOccurrenceId") {
-    return unavailable("invalid-input");
-  }
+  if (!validDtsObservationInput(input)) return unavailable("invalid-input");
   try {
     return await db.transaction(async (tx) => {
       const identity = { organizationId: input.organizationId, projectId: input.projectId,

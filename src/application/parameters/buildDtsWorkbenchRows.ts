@@ -16,6 +16,7 @@ import { nodeTypeKeyForNode, isProvisionalScaffoldingUnclassifiedModuleName, isS
 import {
   describeModuleAssignment,
   EMPTY_PARAMETER_MODULE_REGISTRY,
+  indexModuleRegistry,
   resolveModulePathNames,
   type ParameterModuleRegistry
 } from "@/domain/parameter-topology/moduleRegistry";
@@ -222,6 +223,7 @@ export function buildDtsWorkbenchRows({
   const sourcePropertiesByNodeId = indexSourceProperties(sourceNodes);
   const propertyEffectsByLogicalId = indexPropertyEffects(effectiveNodes);
   const openMappingLogicalIds = indexOpenMappingLogicalIds(projectId, configRevisionId, mappingTasks);
+  const moduleIndex = indexModuleRegistry(moduleRegistry);
 
   const rows = bindings.filter(isDtsBinding).map((binding) => {
     const effectiveNode = binding.logicalNodeId
@@ -260,12 +262,14 @@ export function buildDtsWorkbenchRows({
         compatible: effectiveNode?.compatible ?? null,
         nodeType: binding.instanceName ? nodeTypeKeyForNode({ name: binding.instanceName }) : null
       },
-      moduleRegistry
+      moduleRegistry,
+      moduleIndex
     );
     const modulePath = resolveModulePathNames(
       moduleAssignment.moduleId,
       moduleAssignment.moduleName,
-      moduleRegistry
+      moduleRegistry,
+      moduleIndex.byId
     );
 
     const nodeEnablement = effectiveNode?.enablement ?? null;

@@ -29,6 +29,17 @@ function createDbAuthContext(overrides: Partial<typeof developmentAuthContext.us
 }
 
 describe("auth context factory", () => {
+  it("does not invalidate a verified identity on a failed database lookup", async () => {
+    const db = createDbAuthContext();
+    db.query = async () => { throw new Error("private database context"); };
+    const resolve = createAuthContextResolver({
+      mode: "production", db, verifier: { verify: async () => developmentAuthContext }
+    });
+    await expect(resolve({ headers: {} })).rejects.toMatchObject({
+      status: 503, code: "SERVICE_UNAVAILABLE", message: "Session lookup is temporarily unavailable."
+    });
+  });
+
   it("keeps development auth outside production", async () => {
     const resolve = createAuthContextResolver({ mode: "development", developmentAuthContext });
 

@@ -16,12 +16,12 @@ import { parseCompatibles } from "../../dts/compatible";
 import type { ExactSourceRevisionIdentity } from "../../parameter-files/sourceVersion";
 import { canAdminParameters } from "../../parameter-kernel/policy";
 import type { ObjectStore } from "../../logs/objectStore";
-import { readCurrentDtsCompatibleSource, type CurrentDtsCompatibleSourceInput,
+import { readCurrentDtsCompatibleSource, validDtsObservationInput, type CurrentDtsCompatibleSourceInput,
   type DtsObservationLocator } from "../../parameter-topology/currentDtsCompatibleSource";
-import { ingestSourceBoundEvidenceInTransaction } from "./ingest";
+import { ingestManagedObservations, ingestSourceBoundEvidenceInTransaction } from "./ingest";
 import { materializeReviewItemsInTransaction } from "../review/query";
 import { listRevisionDiagnostics } from "../../parameter-topology/repository";
-import { prepareDtsReviewProof, proveExactDtsProperty, readPreparedDtsReviewProof, type ExactDtsSourceProof } from "../../parameter-topology/sourcePropertyProof";
+import { proveReviewCompatibles, prepareDtsReviewProof, proveExactDtsProperty, readPreparedDtsReviewProof, type ExactDtsSourceProof } from "../../parameter-topology/sourcePropertyProof";
 import type { ContinuityAmbiguous } from "../../parameter-topology/bindingService";
 import type { LogicalNodeSnapshot } from "../../dts/identity";
 
@@ -161,6 +161,63 @@ export async function produceDtsReviewEvidenceInTransaction(
   function prepare(identity: ExactSourceRevisionIdentity) {
     return preparation ??= prepareDtsReviewProof(tx, objectStore, identity);
   }
+  // Ordinary registered drivers produce observations only. Keep discovery,
+  // continuity and review-generating cases on the full individual path.
+  const pending: Array<{ property: Property; parsed: DtsValue; locator: DtsObservationLocator }> = [];
+  const flushManaged = async () => {
+    if (!pending.length) return;
+    const organizationId = parameterOrganizationId(auth);
+    const { projectId, configSetId } = revision[0]!;
+    await tx.query(`set local role ${quoteIdent(PARAMETER_GOVERNANCE_WRITER_ROLE)}`);
+    const occurrences = await tx.query<{ logical: string; id: string }>(
+      `select b.logical, parameter_catalog.ensure_dts_observation_source_occurrence(
+         b.id,$1,$2,$3,b.file,b.logical,$4,b.version) as id
+       from jsonb_to_recordset($5::jsonb) b(id text,file text,logical text,version text)`,
+      [organizationId,projectId,configSetId,configRevisionId,JSON.stringify(pending.map(({property}) => ({
+        id: randomUUID(), file: property.fileId, logical: property.logicalNodeId, version: property.fileVersionId,
+      })))]);
+    await tx.query("reset role");
+    const byNode = new Map(occurrences.rows.map(row => [row.logical,row.id]));
+    const ids = await ingestManagedObservations(tx, pending.map(({property,locator}) => ({
+      organizationId,sourceIdentity:`dts-compatible-property:${configRevisionId}:${property.propertyOccurrenceId}`,
+      catalogReleaseId:pin.id,matcherRevision:subjectMatcherRevision,matcherOutput:{status:"matched"},
+      provenance:{projectId,logicalNodeId:property.logicalNodeId,configRevisionId,
+        sourceOccurrenceId:byNode.get(property.logicalNodeId)!,sourceLocator:locator},
+    })));
+    const bound = await tx.query<CurrentDtsCompatibleSourceInput>(
+      `select o.id as "observationId",o.organization_id as "organizationId",o.project_id as "projectId",
+         p.config_set_id as "configSetId",p.file_id as "fileId",o.config_revision_id as "configRevisionId",
+         o.logical_node_id as "logicalNodeId",o.catalog_release_id as "catalogReleaseId",
+         o.matcher_revision as "matcherRevision",o.source_locator as locator
+       from parameter_catalog.parameter_observations o
+       join parameter_catalog.project_parameter_source_occurrences p
+         on p.id=o.source_occurrence_id and p.organization_id=o.organization_id
+         and p.project_id=o.project_id and p.logical_node_id=o.logical_node_id
+       where o.id=any($1::text[]) and o.organization_id=$2 and o.project_id=$3
+         and o.config_revision_id=$4 and p.config_set_id=$5 and o.catalog_release_id=$6 and o.matcher_revision=$7`,
+      [ids,organizationId,projectId,configRevisionId,configSetId,pin.id,subjectMatcherRevision]);
+    const byId = new Map(bound.rows.map(row => [row.observationId,row]));
+    const inputs = pending.map(({property,locator},index) => {
+      const input = byId.get(ids[index]!);
+      if (!input || input.logicalNodeId !== property.logicalNodeId || input.fileId !== property.fileId
+        || !validDtsObservationInput(input) || !isDeepStrictEqual(input.locator,locator)) {
+        throw new Error("DTS observation provenance is unavailable");
+      }
+      return input;
+    });
+    const identities = inputs.map(({fileId,logicalNodeId,locator}) => ({
+      organizationId,projectId,configSetId,configRevisionId,fileId,logicalNodeId,...locator,
+    }));
+    // Membership, current revision and project authorization are shared. The
+    // locked proof still verifies every node's complete chain and exact CST.
+    const prepared = await prepare(identities[0]!);
+    const first = await readCurrentDtsCompatibleSource(tx,objectStore,auth,inputs[0]!,async () => prepared);
+    if (first.status !== "current") throw new Error(`DTS evidence source is ${first.status}${first.status==="unavailable"?`: ${first.reason}`:""}`);
+    verifyCompatibleValue(pending[0]!.parsed,first.compatibleProof.value);
+    const proofs = await proveReviewCompatibles(tx,objectStore,prepared,identities.slice(1));
+    proofs.forEach((proof,index) => verifyCompatibleValue(pending[index+1]!.parsed,proof.value));
+    pending.length = 0;
+  };
   let candidateCount = 0;
   let newEvidenceCount = 0;
   const observationsWithReview = new Set<string>();
@@ -203,6 +260,11 @@ export async function produceDtsReviewEvidenceInTransaction(
     const locator: DtsObservationLocator = { kind: "dts-property",fileVersionId: property.fileVersionId,
       nodeOccurrenceId: property.nodeOccurrenceId,propertyOccurrenceId: property.propertyOccurrenceId,
       propertyName: property.propertyName };
+    if (mode === "managed" && compatibleProperty && observationStatus === "matched" && selectors.length) {
+      pending.push({property,parsed,locator});
+      if (pending.length === evidenceFetchSize) await flushManaged();
+      continue;
+    }
     await tx.query(`set local role ${quoteIdent(PARAMETER_GOVERNANCE_WRITER_ROLE)}`);
     const occurrence = (await tx.query<{ id: string }>(
       `select parameter_catalog.ensure_dts_observation_source_occurrence(
@@ -303,6 +365,7 @@ export async function produceDtsReviewEvidenceInTransaction(
       }
     }
   }
+  await flushManaged();
   if (mode === "managed" && unanchoredCandidates.size) {
     const propertylessCandidates = [...unanchoredCandidates];
     const member = (await tx.query<{ fileId: string; fileVersionId: string }>(

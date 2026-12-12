@@ -335,7 +335,7 @@ export async function listProjectBindings(
 export async function listIdentityMappingTasks(
   db: Database,
   auth: AuthContext,
-  input: { projectId?: string; status?: "open" | "resolved" | "dismissed" | "new_identity" } = {}
+  input: { projectId?: string; configRevisionId?: string; status?: "open" | "resolved" | "dismissed" | "new_identity" } = {}
 ) {
   requireCanView(auth);
   if (input.projectId) {
@@ -352,6 +352,7 @@ export async function listIdentityMappingTasks(
   const items = await listIdentityMappingTaskRows(db, {
     organizationId: parameterOrganizationId(auth),
     projectId: input.projectId,
+    configRevisionId: input.configRevisionId,
     status: input.status
   });
   return {

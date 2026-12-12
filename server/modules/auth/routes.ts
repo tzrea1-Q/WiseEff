@@ -108,6 +108,7 @@ export function registerAuthRoutes(
   options: {
     db?: Database;
     getCurrentAuthContext: AuthContextResolver;
+    getSessionProbeContext?: AuthContextResolver;
     localAuthService?: LocalAuthService;
     authPublicConfig?: () => Promise<AuthPublicConfig> | AuthPublicConfig;
     localUserImportEnabled?: boolean;
@@ -191,7 +192,7 @@ export function registerAuthRoutes(
   router.get("/api/v1/me", async (request) => {
     return {
       status: 200,
-      body: await options.getCurrentAuthContext(request)
+      body: await (options.getSessionProbeContext ?? options.getCurrentAuthContext)(request)
     };
   });
 

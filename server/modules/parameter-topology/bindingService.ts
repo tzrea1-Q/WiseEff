@@ -428,6 +428,7 @@ export async function listIdentityMappingTaskRows(
   input: {
     organizationId: string;
     projectId?: string;
+    configRevisionId?: string;
     status?: "open" | "resolved" | "dismissed" | "new_identity";
   },
 ): Promise<IdentityMappingTask[]> {
@@ -440,6 +441,10 @@ export async function listIdentityMappingTaskRows(
   if (input.status) {
     values.push(input.status);
     conditions.push(`status = $${values.length}`);
+  }
+  if (input.configRevisionId) {
+    values.push(input.configRevisionId);
+    conditions.push(`config_revision_id = $${values.length}`);
   }
   const result = await db.query<IdentityMappingTaskRow>(
     `

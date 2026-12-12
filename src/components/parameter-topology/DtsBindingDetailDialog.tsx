@@ -42,6 +42,8 @@ export type DtsBindingDetailDialogProps = {
   onUseCompareAsDraft?: (input: { rawValue: string; reason: string }) => void;
   historyEntries?: BindingHistoryEntry[];
   compareEntries?: BindingCompareEntry[];
+  loadBindingHistory?: (bindingId: string) => Promise<BindingHistoryEntry[]>;
+  loadBindingCompare?: (bindingId: string) => Promise<BindingCompareEntry[]>;
   baseProjectId?: string;
   baseProjectName?: string;
   specDetail?: ParameterSpecDetail | CanonicalDtsDefinitionDetail | null;
@@ -59,6 +61,38 @@ export type DtsBindingDetailDialogProps = {
 };
 
 
+// One fetch per visited tab in this dialog. A changed loader (e.g. a revision
+// change) invalidates the result even if the binding identity is unchanged.
+function useDetailEntries<T>(bindingId: string, loader: ((id: string) => Promise<T[]>) | undefined,
+  fallback: string) {
+  const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState<{
+    bindingId: string;
+    loader: typeof loader;
+    attempt: number;
+    entries?: T[];
+    error?: string;
+  }>();
+  useEffect(() => {
+    if (!loader) return;
+    let cancelled = false;
+    const identity = { bindingId, loader, attempt };
+    void loader(bindingId).then(entries => {
+      if (!cancelled) setResult({ ...identity, entries });
+    }, error => {
+      if (!cancelled) setResult({ ...identity, error: presentError(error, fallback) });
+    });
+    return () => { cancelled = true; };
+  }, [bindingId, loader, fallback, attempt]);
+  const current = result?.bindingId === bindingId && result.loader === loader && result.attempt === attempt ? result : undefined;
+  return {
+    entries: current?.entries ?? [],
+    status: !loader ? "idle" : !current ? "loading" : current.error ? "error" : "ready",
+    error: current?.error,
+    retry: () => setAttempt(value => value + 1)
+  };
+}
+
 function Field({ label, value }: { label: string; value: string | null | undefined }) {
   return value ? <div><dt>{label}</dt><dd>{value}</dd></div> : null;
 }
@@ -66,12 +100,21 @@ function Field({ label, value }: { label: string; value: string | null | undefin
 export function DtsBindingDetailDialog({
   row, organizationId, canEdit, onClose, draft, hasLocalChanges = false, hasSavedDraft = false,
   onDraftChange, onResetDraft, onSaveDraft, onStartDtsReload, onOpenSource, loadNodeEffects,
-  onUseCompareAsDraft, historyEntries = [], compareEntries = [], baseProjectId = "current",
+  onUseCompareAsDraft, loadBindingHistory, loadBindingCompare, baseProjectId = "current",
   baseProjectName = "当前项目", specDetail = null, latestDefinition = null, latestStatus = "idle", specDetailStatus = "idle", specDetailErrorMessage,
-  historyStatus = "idle", historyErrorMessage, compareStatus = "idle", compareErrorMessage,
-  onRetrySpecDetail, onRetryHistory, onRetryCompare
+  onRetrySpecDetail, ...provided
 }: DtsBindingDetailDialogProps) {
   const [tab, setTab] = useState("configuration");
+  const [visited, setVisited] = useState<ReadonlySet<string>>(new Set());
+  function selectTab(next: string) {
+    setTab(next);
+    setVisited(previous => previous.has(next) ? previous : new Set(previous).add(next));
+  }
+  const history = useDetailEntries(row.bindingId, visited.has("history") ? loadBindingHistory : undefined, "历史加载失败，请稍后重试。");
+  const compare = useDetailEntries(row.bindingId, visited.has("compare") ? loadBindingCompare : undefined, "对比加载失败，请稍后重试。");
+  const { historyEntries = history.entries, historyStatus = history.status, historyErrorMessage = history.error,
+    onRetryHistory = history.retry, compareEntries = compare.entries, compareStatus = compare.status,
+    compareErrorMessage = compare.error, onRetryCompare = compare.retry } = provided;
   const [pending, setPending] = useState(false);
   const [feedback, setFeedback] = useState<{ error: boolean; message: string } | null>(null);
   const [compareReplacement, setCompareReplacement] = useState<{ rawValue: string; reason: string } | null>(null);
@@ -86,8 +129,9 @@ export function DtsBindingDetailDialog({
     error?: string;
   }>();
   const logicalNodeId = row.logicalNodeId;
+  const sourceRequested = visited.has("source");
   useEffect(() => {
-    if (!loadNodeEffects || !logicalNodeId) return;
+    if (!sourceRequested || !loadNodeEffects || !logicalNodeId) return;
     let cancelled = false;
     const identity = { loader: loadNodeEffects, logicalNodeId, attempt: provenanceRetry };
     void loadNodeEffects(logicalNodeId).then((effects) => {
@@ -96,7 +140,7 @@ export function DtsBindingDetailDialog({
       if (!cancelled) setProvenance({ ...identity, error: presentError(error, "配置来源加载失败，请重试。") });
     });
     return () => { cancelled = true; };
-  }, [loadNodeEffects, logicalNodeId, provenanceRetry]);
+  }, [loadNodeEffects, logicalNodeId, provenanceRetry, sourceRequested]);
   const proof = provenance?.loader === loadNodeEffects && provenance?.logicalNodeId === logicalNodeId &&
     provenance?.attempt === provenanceRetry ? provenance : undefined;
   const loadingProof = Boolean(loadNodeEffects && logicalNodeId && !proof?.error && !proof?.effects);
@@ -159,7 +203,7 @@ export function DtsBindingDetailDialog({
       context={formatModulePathLabel(row.modulePath, row.moduleName)}
       status={hasLocalChanges ? "有未保存修改" : hasSavedDraft || feedback && !feedback.error ? "已保存草稿 · 待提交" : "当前生效配置"}
       notice={row.nodeEnablementNotice}
-      tabs={<ViewSwitch variant="tabs" ariaLabel="参数详情内容" value={tab} onValueChange={setTab} items={tabs.map(([key, label]) => ({ value: key, label, id: `${id}-${key}-tab`, panelId: `${id}-${key}-panel` }))} />}
+      tabs={<ViewSwitch variant="tabs" ariaLabel="参数详情内容" value={tab} onValueChange={selectTab} items={tabs.map(([key, label]) => ({ value: key, label, id: `${id}-${key}-tab`, panelId: `${id}-${key}-panel` }))} />}
       feedback={feedback ? <p role={feedback.error ? "alert" : "status"} className={feedback.error ? "parameter-inspector__error" : "parameter-inspector__success"}>{feedback.message}</p> : <p>关闭会保留本次输入；草稿不会直接改变生效配置。</p>}
       actions={<>
         <Button variant="outline" onClick={onClose} disabled={pending}>关闭</Button>

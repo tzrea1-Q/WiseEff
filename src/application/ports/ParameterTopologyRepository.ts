@@ -175,7 +175,7 @@ export interface ParameterTopologyRepository {
     view: TopologyView,
     options?: TopologyReadOptions,
   ): Promise<TopologyTree>;
-  listMappingTasks(projectId?: string): Promise<IdentityMappingTask[]>;
+  listMappingTasks(projectId?: string, configRevisionId?: string): Promise<IdentityMappingTask[]>;
   validateRevision(
     projectId: string,
     revisionId: string,

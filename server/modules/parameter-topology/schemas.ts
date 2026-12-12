@@ -130,6 +130,7 @@ export const projectBindingsQuerySchema = z.object({
 
 export const listIdentityMappingTasksQuerySchema = z.object({
   projectId: nonEmptyString.optional(),
+  configRevisionId: nonEmptyString.optional(),
   status: z.enum(["open", "resolved", "dismissed", "new_identity"]).optional()
 });
 

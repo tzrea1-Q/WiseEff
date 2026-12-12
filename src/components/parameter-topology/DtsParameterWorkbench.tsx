@@ -93,10 +93,10 @@ export type DtsParameterWorkbenchProps = {
   }) => Promise<BindingEditValidation>;
   /** Opens node enablement edit for the given logical node id. */
   onEditNodeEnablement?: (logicalNodeId: string) => void;
-  /** Loads per-binding revision history when a detail dialog opens. */
+  /** Loads revision history on first visit to the history tab. */
   loadBindingHistory?: (bindingId: string) => Promise<BindingHistoryEntry[]>;
   loadNodeEffects?: (logicalNodeId: string) => Promise<EffectiveTopologyEffect[]>;
-  /** Loads cross-project compare peers when a detail dialog opens. */
+  /** Loads peers on first visit to the comparison tab. */
   loadBindingCompare?: (bindingId: string) => Promise<BindingCompareEntry[]>;
   /** Loads parameter-spec meaning/example fields when a detail dialog opens. */
   loadParameterSpec?: (
@@ -571,14 +571,6 @@ export function DtsParameterWorkbench({
     ? currentRows.find((row) => row.bindingId === selectedBindingId) ?? null
     : null;
 
-  const [historyEntries, setHistoryEntries] = useState<BindingHistoryEntry[]>([]);
-  const [compareEntries, setCompareEntries] = useState<BindingCompareEntry[]>([]);
-  const [historyStatus, setHistoryStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
-  const [compareStatus, setCompareStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
-  const [historyErrorMessage, setHistoryErrorMessage] = useState<string | null>(null);
-  const [compareErrorMessage, setCompareErrorMessage] = useState<string | null>(null);
-  const [historyRetryToken, setHistoryRetryToken] = useState(0);
-  const [compareRetryToken, setCompareRetryToken] = useState(0);
   const [specDetail, setSpecDetail] = useState<ParameterSpecDetail | CanonicalDtsDefinitionDetail | null>(null);
   const [specDetailStatus, setSpecDetailStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [specDetailErrorMessage, setSpecDetailErrorMessage] = useState<string | null>(null);
@@ -586,67 +578,6 @@ export function DtsParameterWorkbench({
   const [latestDefinition, setLatestDefinition] = useState<CanonicalDtsDefinitionDetail | null>(null);
   const [latestStatus, setLatestStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
 
-  useEffect(() => {
-    if (!selectedBindingId || !loadBindingHistory) {
-      setHistoryEntries([]);
-      setHistoryStatus("idle");
-      setHistoryErrorMessage(null);
-      return undefined;
-    }
-    let cancelled = false;
-    const requestBindingId = selectedBindingId;
-    setHistoryEntries([]);
-    setHistoryStatus("loading");
-    setHistoryErrorMessage(null);
-    loadBindingHistory(requestBindingId)
-      .then((entries) => {
-        if (!cancelled) {
-          setHistoryEntries(entries);
-          setHistoryStatus("ready");
-        }
-      })
-      .catch((error: unknown) => {
-        if (!cancelled) {
-          setHistoryEntries([]);
-          setHistoryStatus("error");
-          setHistoryErrorMessage(presentError(error, "历史加载失败，请稍后重试。"));
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedBindingId, loadBindingHistory, historyRetryToken]);
-
-  useEffect(() => {
-    if (!selectedBindingId || !loadBindingCompare) {
-      setCompareEntries([]);
-      setCompareStatus("idle");
-      setCompareErrorMessage(null);
-      return undefined;
-    }
-    let cancelled = false;
-    const requestBindingId = selectedBindingId;
-    setCompareEntries([]);
-    setCompareStatus("loading");
-    setCompareErrorMessage(null);
-    loadBindingCompare(requestBindingId)
-      .then((entries) => {
-        if (!cancelled) {
-          setCompareEntries(entries);
-          setCompareStatus("ready");
-        }
-      })
-      .catch((error: unknown) => {
-        if (!cancelled) {
-          setCompareEntries([]);
-          setCompareStatus("error");
-          setCompareErrorMessage(presentError(error, "对比加载失败，请稍后重试。"));
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedBindingId, loadBindingCompare, compareRetryToken]);
 
   useEffect(() => {
     if (!selectedRow?.definitionId || !loadLatestParameterSpec) {
@@ -908,14 +839,8 @@ export function DtsParameterWorkbench({
           loadNodeEffects={loadNodeEffects}
           organizationId={organizationId}
           canEdit={canEdit && Boolean(onCreateDraft)}
-          historyEntries={historyEntries}
-          compareEntries={compareEntries}
-          historyStatus={historyStatus}
-          historyErrorMessage={historyErrorMessage}
-          compareStatus={compareStatus}
-          compareErrorMessage={compareErrorMessage}
-          onRetryHistory={() => setHistoryRetryToken((token) => token + 1)}
-          onRetryCompare={() => setCompareRetryToken((token) => token + 1)}
+          loadBindingHistory={loadBindingHistory}
+          loadBindingCompare={loadBindingCompare}
           baseProjectId={projectId ?? "current"}
           baseProjectName={projectName || projectId || "当前项目"}
           specDetail={specDetail}

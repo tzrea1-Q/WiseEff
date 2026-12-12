@@ -299,6 +299,9 @@ export class CapturedCatalogSnapshot implements CatalogSnapshot {
   readonly databaseFingerprint: CatalogMaterializationFingerprint;
   private readonly subjects: readonly CatalogSubjectDetailSnapshot[];
   private readonly definitions: readonly ParameterDefinitionSnapshot[];
+  // Only the immutable, release-local ordering is shared. Visibility, filters
+  // and cursor fingerprints are recomputed for each caller.
+  #orderedDefinitions?: readonly ParameterDefinitionSnapshot[];
   readonly #subjectsById: ReadonlyMap<CatalogSubjectId, CatalogSubjectDetailSnapshot>;
   readonly #definitionsById: ReadonlyMap<ParameterDefinitionId, ParameterDefinitionSnapshot>;
   readonly #definitionsBySubject: ReadonlyMap<CatalogSubjectId, ReadonlyMap<PropertyKey, ParameterDefinitionSnapshot>>;
@@ -430,8 +433,11 @@ export class CapturedCatalogSnapshot implements CatalogSnapshot {
     if (query.scope.kind === "subject" && !this.#subjectsById.has(query.scope.subjectId)) {
       return { status: "unknown", target: "subject" };
     }
+    const scoped = query.scope.kind !== "all";
+    const order = (definition: ParameterDefinitionSnapshot) =>
+      definitionOrder(definition, this.#subjectsById.get(definition.subjectId)!, scoped);
     const definitions = query.scope.kind === "all"
-      ? this.definitions
+      ? (this.#orderedDefinitions ??= [...this.definitions].sort((a, b) => compareOrderTuples(order(a), order(b))))
       : query.scope.kind === "subject"
         ? [...(this.#definitionsBySubject.get(query.scope.subjectId)?.values() ?? [])]
         : [...new Set(query.scope.subjectIds)].flatMap((id) =>
@@ -446,7 +452,6 @@ export class CapturedCatalogSnapshot implements CatalogSnapshot {
         search: query.search,
       }),
     );
-    const scoped = query.scope.kind !== "all";
     const filtered = definitions.filter((definition) => {
       if (selectedIds && !selectedIds.has(definition.id)) {
         return false;
@@ -473,12 +478,10 @@ export class CapturedCatalogSnapshot implements CatalogSnapshot {
     });
     const paged = this.pageItems(
       filtered,
-      (definition) => {
-        const subject = this.#subjectsById.get(definition.subjectId)!;
-        return definitionOrder(definition, subject, scoped);
-      },
+      order,
       fingerprint,
       query.page,
+      !scoped,
     );
     if (paged.status === "invalid-page") {
       return paged;

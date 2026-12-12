@@ -17,6 +17,7 @@ import {
 } from "./baselineRepository";
 import { insertFileVersion, insertProjectParameterFile, setCurrentVersion } from "./repository";
 import type { ValidationGateResult } from "./validationGate";
+import { BaselineSourceRead } from "./configSetSnapshot";
 import { assertReleaseGateAllows, evaluateReleaseReadiness } from "./releaseReadinessService";
 
 const databaseAvailable = await isTestDatabaseAvailable();
@@ -171,6 +172,18 @@ describe.skipIf(!databaseAvailable)("evaluateReleaseReadiness", () => {
       validationGate: { ...gate, diagnostics: [diagnostic, distinct] }
     });
     expect(result.gateToken).toBe(unique.gateToken);
+  });
+
+  it("matches a restored version sharing the released object's storage key", async () => {
+    await seedReleasedBaseline("ver-1");
+    await insertFileVersion(db, {
+      id: "ver-restored", fileId: "file-base", versionNumber: 2,
+      storageKey: "org-1/files/board-v1.dts", checksum: "checksum-1", sizeBytes: 100,
+      parsedIndex: {}, origin: "upload", createdByUserId: "user-1"
+    });
+    await setCurrentVersion(db, { fileId: "file-base", versionId: "ver-restored" });
+    const result = await evaluateReleaseReadiness(db, adminAuth(), { configSetId: "cs-1" }, { validationGate: gateOk() });
+    expect(result.level).toBe("in-sync");
   });
 
   it("stays ready (not in-sync) when a released tip exists but working has drifted", async () => {
@@ -358,6 +371,18 @@ describe.skipIf(!databaseAvailable)("evaluateReleaseReadiness", () => {
     } finally {
       log.mockRestore();
     }
+  });
+
+  it("preserves the stale-gate conflict when members drift before validation", async () => {
+    const sourceRead = new BaselineSourceRead();
+    const original = sourceRead.checkMembers.bind(sourceRead);
+    vi.spyOn(sourceRead, "checkMembers").mockImplementationOnce(rows =>
+      original(rows.map(row => ({ ...row, currentVersionId: "previous" }))));
+    const get = vi.fn();
+    await expect(evaluateReleaseReadiness(db, adminAuth(), { configSetId: "cs-1" },
+      { sourceRead, objectStore: { get, put: vi.fn() } }))
+      .rejects.toMatchObject({ code: "CONFLICT", details: { code: "readiness-gate-stale" } });
+    expect(get).not.toHaveBeenCalled();
   });
 
   it("allows compiler warnings and identifies a failed audit from the same readiness request", async () => {

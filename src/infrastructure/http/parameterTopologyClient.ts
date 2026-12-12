@@ -174,9 +174,10 @@ function buildTopologyPath(
   );
 }
 
-function buildMappingTasksPath(projectId?: string) {
+function buildMappingTasksPath(projectId?: string, configRevisionId?: string) {
   const params = new URLSearchParams();
   if (projectId) params.set("projectId", projectId);
+  if (configRevisionId) params.set("configRevisionId", configRevisionId);
   return appendQuery("/api/v2/identity-mapping-tasks", params);
 }
 
@@ -536,9 +537,9 @@ export function createHttpParameterTopologyRepository(
       }
       return response.item;
     },
-    async listMappingTasks(projectId) {
+    async listMappingTasks(projectId, configRevisionId) {
       const response = await apiClient.get<{ historicalItems?: IdentityMappingTask[] }>(
-        buildMappingTasksPath(projectId),
+        buildMappingTasksPath(projectId, configRevisionId),
       );
       return (response.historicalItems ?? []).map(mappingTaskFromDto);
     },

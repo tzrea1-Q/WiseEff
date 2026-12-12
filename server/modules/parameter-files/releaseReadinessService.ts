@@ -10,12 +10,11 @@ import { canAdminParameters } from "../parameter-kernel/policy";
 import { listOpenConflicts } from "../parameters/fileSyncConflictRepository";
 import type { Database, Queryable } from "../../shared/database/client";
 import { ApiError } from "../../shared/http/errors";
-import { listConfigSetMemberFiles, listReleaseBaselineMembers, listReleaseBaselinesByConfigSet } from "./baselineRepository";
+import { listConfigSetMemberFiles } from "./baselineRepository";
 import { getConfigSetById } from "./configSetRepository";
 import { ConfigSetSourceReadError } from "./configSetSnapshot";
 import { DtsCacheMiss } from "./dtsToolchain";
 import { reportDtsStage } from "./dtsProgress";
-import { getFileVersionById } from "./repository";
 import { countBlockingIdentityMappingTasksForRevision } from "../parameter-topology/bindingService";
 import { listPendingCanonicalValueChangeRequestIds } from "../parameter-bindings/drafts/changeRepository";
 import { getLatestConfigRevision } from "../parameter-topology/repository";
@@ -202,41 +201,23 @@ function sortIssues(issues: ReleaseReadinessIssue[]) {
 async function workingMatchesReleasedTip(
   db: Queryable,
   input: {
-    configSetId: string;
     members: Awaited<ReturnType<typeof listConfigSetMemberFiles>>;
     releasedBaselineId: string;
   }
 ): Promise<boolean> {
-  const tipMembers = await listReleaseBaselineMembers(db, { baselineId: input.releasedBaselineId });
-  const tipByFile = new Map(tipMembers.map((member) => [member.fileId, member]));
+  // Compare version identities and immutable object keys without loading source names,
+  // full version DTOs, or historical baseline metadata.
+  const { rows } = await db.query<{ fileId: string; fileVersionId: string; storageKey: string }>(`
+    select member.file_id as "fileId", member.file_version_id as "fileVersionId", version.storage_key as "storageKey"
+    from dts_release_baseline_members member
+    left join project_parameter_file_versions version on version.id=member.file_version_id and version.file_id=member.file_id
+    where member.baseline_id=$1`, [input.releasedBaselineId]);
   const workingByFile = new Map(input.members.map((member) => [member.fileId, member]));
-
-  if (tipByFile.size !== workingByFile.size) {
-    return false;
-  }
-
-  for (const [fileId, tipMember] of tipByFile) {
-    const working = workingByFile.get(fileId);
-    if (!working?.currentVersionId) {
-      return false;
-    }
-    if (working.currentVersionId === tipMember.fileVersionId) {
-      continue;
-    }
-    const tipVersion = await getFileVersionById(db, { versionId: tipMember.fileVersionId });
-    const workingVersion = await getFileVersionById(db, { versionId: working.currentVersionId });
-    if (!tipVersion || !workingVersion || tipVersion.storageKey !== workingVersion.storageKey) {
-      return false;
-    }
-  }
-
-  for (const fileId of workingByFile.keys()) {
-    if (!tipByFile.has(fileId)) {
-      return false;
-    }
-  }
-
-  return true;
+  return rows.length === workingByFile.size && rows.every(tip => {
+    const working = workingByFile.get(tip.fileId);
+    return !!tip.storageKey && !!working?.currentVersionId && (working.currentVersionId === tip.fileVersionId ||
+      (!!working.currentVersionStorageKey && working.currentVersionStorageKey === tip.storageKey));
+  });
 }
 
 function deriveLevel(input: {
@@ -313,6 +294,7 @@ export async function evaluateReleaseReadiness(
     return unavailable("Release readiness could not load config set members.");
   }
 
+  deps.sourceRead?.checkMembers(members);
   const blockers: ReleaseReadinessIssue[] = [];
   const warnings: ReleaseReadinessIssue[] = [];
 
@@ -455,6 +437,7 @@ export async function evaluateReleaseReadiness(
     });
   }
 
+  deps.sourceRead?.checkRevision(configRevisionId);
   let gate: ValidationGateResult | null = deps.validationGate ?? null;
   if (deps.validationGate === undefined) {
     if (!deps.objectStore) {
@@ -464,11 +447,13 @@ export async function evaluateReleaseReadiness(
     } else {
       try {
         const validation = await checkReleaseValidation(db, auth, { configSetId: input.configSetId, forRelease: false, requestId: input.requestId },
-          { objectStore: deps.objectStore, validator: deps.validator, toolchain: deps.toolchain, cachedOnly: deps.cachedOnly });
+          { objectStore: deps.objectStore, validator: deps.validator, toolchain: deps.toolchain,
+            cachedOnly: deps.cachedOnly, sourceRead: deps.sourceRead });
         if ("gate" in validation) gate = validation.gate;
         else blockers.push(validation.issue);
       } catch (error) {
         if (error instanceof ApiError && error.code === "CONFLICT") {
+          if (error.details.code === "readiness-gate-stale") throw error;
           const diagnostics = (error.details as { diagnostics?: Array<{ file?: string; message?: string; severity?: string }> } | undefined)
             ?.diagnostics;
           const hard = (diagnostics ?? []).filter((item) => item.severity === "error");
@@ -539,11 +524,11 @@ export async function evaluateReleaseReadiness(
   let releasedBaselineId: string | undefined;
   let inSync = false;
   try {
-    const baselines = await listReleaseBaselinesByConfigSet(db, { configSetId: input.configSetId });
-    releasedBaselineId = baselines.find((item) => item.status === "released")?.id;
+    releasedBaselineId = (await db.query<{ id: string }>(`
+      select id from dts_release_baseline where config_set_id=$1 and status='released'
+      order by created_at desc, id desc limit 1`, [input.configSetId])).rows[0]?.id;
     if (releasedBaselineId && sortedBlockers.length === 0) {
       inSync = await workingMatchesReleasedTip(db, {
-        configSetId: input.configSetId,
         members,
         releasedBaselineId
       });

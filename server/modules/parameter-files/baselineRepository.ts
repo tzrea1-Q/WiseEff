@@ -163,6 +163,16 @@ export async function listReleaseBaselinesByConfigSet(
   return result.rows.map(toReleaseBaselineDto);
 }
 
+export async function insertReleaseBaselineMembers(db: Queryable, members: readonly InsertReleaseBaselineMemberInput[]) {
+  if (!members.length) return;
+  const result = await db.query(`
+    insert into dts_release_baseline_members (id, baseline_id, file_id, file_version_id, version_number)
+    select * from unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::integer[])
+  `, [members.map(m => m.id), members.map(m => m.baselineId), members.map(m => m.fileId),
+    members.map(m => m.fileVersionId), members.map(m => m.versionNumber)]);
+  if (result.rowCount !== members.length) throw new Error("Incomplete baseline member write.");
+}
+
 export async function insertReleaseBaselineMember(
   db: Queryable,
   input: InsertReleaseBaselineMemberInput

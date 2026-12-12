@@ -698,6 +698,20 @@ describe.skipIf(!databaseAvailable)("baseline service", () => {
   });
 
   describe("releaseBaseline", () => {
+    it("refuses a pointer change during strict validation before marking the baseline released", async () => {
+      await seedMemberFile({ fileId: "file-1", fileName: "base.dts",
+        versions: [{ id: "fv-1", storageKey: "sk-1" }, { id: "fv-2", storageKey: "sk-2" }] });
+      const baseline = await createBaseline(db, adminAuth(), { configSetId: "dcs-1", name: "release-race" });
+      const validator = createStubDtcValidator(async () => {
+        await setCurrentVersion(db, { fileId: "file-1", versionId: "fv-1" });
+        return { ok: true, mode: "block", compiler: "dtc", diagnostics: [] };
+      });
+      await expect(releaseBaseline(db, adminAuth(), baseline.id, {
+        objectStore: fakeObjectStore({ "sk-2": "/dts-v1/; / { };" }), validator
+      })).rejects.toMatchObject({ code: "CONFLICT", details: { code: "readiness-gate-stale" } });
+      expect((await getBaseline(db, adminAuth(), baseline.id)).baseline.status).toBe("draft");
+    });
+
     it("rejects non-admin auth with 403", async () => {
       await expect(
         releaseBaseline(db, viewerAuth(), "baseline-1", { objectStore: fakeObjectStore({}) })

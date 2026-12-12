@@ -2,6 +2,16 @@ import { describe, expect, it } from "vitest";
 import { createMetricsRegistry } from "./metrics";
 
 describe("Prometheus metrics registry", () => {
+  it("distinguishes a minute-long check from a twelve-minute write", () => {
+    const registry = createMetricsRegistry({ serviceName: "wiseeff-api" });
+    for (const durationMs of [60_000, 712_264]) {
+      registry.recordHttpRequest({ method: "POST", route: "/work", status: 200, durationMs });
+    }
+    const text = registry.renderPrometheus();
+    expect(text).toMatch(/duration_seconds_bucket\{[^}]*le="60"[^}]*\} 1\n/);
+    expect(text).toMatch(/duration_seconds_bucket\{[^}]*le="900"[^}]*\} 2\n/);
+  });
+
   it("records HTTP, dependency, queue, agent, and device metrics without exposing secrets", () => {
     const registry = createMetricsRegistry({ serviceName: "wiseeff-api" });
 
