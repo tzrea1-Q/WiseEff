@@ -559,9 +559,14 @@ styleTest("history and review diff surfaces bound long code without moving inspe
   await expectFits(page.locator(".review-table-wrap"));
   await expect(page.locator(".review-inbox__summary")).toHaveCSS("white-space", "normal");
   await expectFits(page.locator(".review-inbox__summary"));
-  for (const index of [1, 2]) {
-    expect((await bounds(page.locator(".review-inbox th").nth(index))).width).toBeCloseTo(72, 0);
+  // Leave room for a date and multi-stage review labels without squeezing the change summary.
+  const headers = page.locator(".review-inbox th");
+  for (const [index, width] of [[1, 88], [2, 128]] as const) {
+    const header = headers.nth(index);
+    expect((await bounds(header)).width).toBeCloseTo(width, 0);
+    await expectFits(header);
   }
+  expect((await bounds(headers.first())).width).toBeGreaterThan((await bounds(headers.nth(2))).width);
   const actionPanel = page.locator("main > .action-panel");
   expect((await bounds(actionPanel.getByRole("button"))).y).toBeGreaterThanOrEqual((await bounds(actionPanel.locator("label"))).bottom);
   const actions = page.locator(".review-inspector__actions");

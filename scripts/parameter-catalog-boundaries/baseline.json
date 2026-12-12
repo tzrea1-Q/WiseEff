@@ -535,9 +535,6 @@
     "server/modules/parameters/initializationRepository.ts": {
       "legacy-parameter-spec-identifier": 2
     },
-    "server/modules/parameters/initializationService.test.ts": {
-      "legacy-catalog-raw-read": 1
-    },
     "server/modules/parameters/initializationService.ts": {
       "legacy-parameter-spec-identifier": 6
     },
