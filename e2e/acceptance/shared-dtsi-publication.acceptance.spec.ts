@@ -4,7 +4,6 @@ import JSZip from "jszip";
 import { test, catalogAppUrl } from "./helpers/catalogFixtureRuntime";
 import { createPostgresDatabase } from "../../server/shared/database/client";
 import { catalogJson, catalogScreenshot, dismissXiaozeHint, signInCatalogActor } from "./helpers/catalogBrowser";
-import { acceptanceCast } from "./helpers/cast";
 
 test.use({catalogRuntimeScope:import.meta.url,catalogRuntimeDatabaseUrl:process.env.TEST_DATABASE_URL});
 
@@ -196,9 +195,7 @@ test("publishes a source-only shared version and retains its history after disca
   const versionId=metadata.currentVersion.id;
   const post=async(path:string,data:unknown)=>{const result=await catalogJson(page.request,"POST",path,{data});expect(result.status,JSON.stringify(result.body)).toBeGreaterThanOrEqual(200);expect(result.status,JSON.stringify(result.body)).toBeLessThan(300);return result.body as {item:Record<string,string>};};
   const project=`pending-pin-${Date.now().toString(36)}`,code="PENDINGPIN";
-  await post("/api/v1/parameters/admin/projects",{id:project,name:code,code});
-  expect((await catalogJson(page.request,"PUT",`/api/v1/parameters/projects/${project}/initialization/draft`,{data:{projectName:code,projectCode:code,ownerUserId:acceptanceCast.acceptanceAdmin.userId,sourceProjectIds:[],primarySourceProjectId:null,supplementSourceProjectIds:[],selectedModuleIds:[],selectedRisks:[],selectedSourceBindingIds:[],bindingSnapshots:[],emptyLibrary:true,notes:"Publication never upgrades a project implicitly"}})).status).toBe(200);
-  const review=await post(`/api/v1/parameters/projects/${project}/initialization/submit`,{});await post(`/api/v1/parameters/admin/initialization-reviews/${review.item.id}/approve`,{});
+  expect((await post("/api/v1/parameters/admin/projects",{id:project,name:code,code})).item.status).toBe("initialized");
   const zip=new JSZip();zip.file("board.dts",'/dts-v1/; / { model = "Pinned project"; compatible = "unknown,pending"; };');
   const input={name:"Pinned project",ownership:"private",archive:{name:"project.zip",contentBase64:await zip.generateAsync({type:"base64"})},sourceConfiguration:{entryFile:"board.dts",overlayOrder:[],buildInputs:{includeSearchPaths:[],defines:{}}}};
   const checked=await post(`/api/v1/projects/${project}/config-set-import/preview`,input);const config=await post(`/api/v1/projects/${project}/config-set-import/apply`,{...input,proofToken:checked.item.proofToken,reason:"Pin before successor publication",clientMutationId:"pending-initial"});

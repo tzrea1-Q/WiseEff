@@ -90,7 +90,7 @@ describe("ParameterReviewPage landmarks and keyboard", () => {
 
   it("opens complex evidence explicitly and returns focus to its trigger on Escape", async () => {
     const user = userEvent.setup();
-    renderReview({ ...hardwareCommitterState(), activeRoleId: "admin", parameterSubmissionRounds: [], parameterInitializationReviews: [],
+    renderReview({ ...hardwareCommitterState(), activeRoleId: "admin", parameterSubmissionRounds: [],
       changeRequests: [{ ...initialState.changeRequests[0], valueKind: "complex", currentValue: "mode = 1;\nlimit = 3850;", targetValue: "mode = 1;\nlimit = 3200;" }] });
     const trigger = screen.getByRole("button", { name: "展开完整对比" });
     await user.click(trigger);
@@ -122,40 +122,9 @@ describe("ParameterReviewPage landmarks and keyboard", () => {
     expect(within(menu).getByRole("treeitem", { name: "Charging" })).toHaveAttribute("aria-checked", "true");
   });
 
-  it("labels a retained initialization review whose submitter account was deleted", () => {
+  it("labels a request whose assigned account is unavailable", () => {
     const state = hardwareCommitterState();
-    const project = state.configDraft.projects[0];
-    const draft = {
-      id: "init-deleted-user",
-      projectId: project.id,
-      projectName: project.name,
-      projectCode: project.code,
-      ownerUserId: null,
-      sourceProjectIds: [],
-      primarySourceProjectId: "",
-      supplementSourceProjectIds: [],
-      selectedModules: [],
-      selectedRisks: [],
-      selectedParameterIds: [],
-      parameterSnapshots: [],
-      notes: "",
-      createdBy: null,
-      createdAt: "2026-08-28T00:00:00.000Z",
-      updatedAt: "2026-08-28T00:00:00.000Z"
-    };
-    renderReview({
-      ...state,
-      parameterInitializationDrafts: [draft],
-      parameterInitializationReviews: [{
-        id: "review-deleted-user",
-        draftId: draft.id,
-        projectId: draft.projectId,
-        status: "pending",
-        submittedBy: null,
-        submittedAt: "2026-08-28T00:00:00.000Z"
-      }]
-    });
-
-    expect(screen.getAllByText(/已注销用户/).length).toBeGreaterThan(0);
+    renderReview({ ...state, changeRequests: [{ ...state.changeRequests[0], status: "硬件Committer检视", assignedTo: "missing-reviewer" }] });
+    expect(screen.getByRole("complementary", { name: "审阅详情" })).toHaveTextContent("成员姓名暂不可用");
   });
 });

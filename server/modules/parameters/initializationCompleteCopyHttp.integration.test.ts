@@ -37,8 +37,7 @@ async function objects() {
   return (await Promise.all((await readdir(directory, { recursive: true })).map(async path =>
     (await stat(join(directory, path))).isFile() ? path : null))).filter(path => path !== null).sort();
 }
-async function pending(targetId: string, sourceProjectId = SOURCE, supplements: string[] = []) {
-  expect((await api(0, "/api/v1/parameters/admin/projects", { id: targetId, name: targetId, code: targetId.slice(-16).toUpperCase() })).status).toBe(201);
+async function prepareCopy(targetId: string, sourceProjectId = SOURCE, supplements: string[] = []) {
   const path = `/api/v1/parameters/projects/${targetId}/initialization`;
   const preview = await api<Preview>(0, `${path}/copy-preview`, { primarySourceProjectId: sourceProjectId, supplementSourceProjectIds: supplements });
   expect(preview.status, preview.bodyText).toBe(200);
@@ -46,18 +45,17 @@ async function pending(targetId: string, sourceProjectId = SOURCE, supplements: 
     sourceProjectIds: [sourceProjectId, ...supplements], primarySourceProjectId: sourceProjectId, supplementSourceProjectIds: supplements, selectedModuleIds: [], selectedRisks: [],
     selectedSourceBindingIds: preview.body.items.map(row => row.sourceProjectParameterBindingId), bindingSnapshots: preview.body.items,
     sourceConfigSnapshots: preview.body.configSnapshots, emptyLibrary: false, notes: "Private fixed whole-source copy" };
-  const saved = await api(0, `${path}/draft`, input, "PUT"); expect(saved.status, saved.bodyText).toBe(200);
-  const submitted = await api<{ item: { id: string } }>(0, `${path}/submit`, {}); expect(submitted.status, submitted.bodyText).toBe(201);
-  return { path, input, preview: preview.body, reviewId: submitted.body.item.id,
-    approve: `/api/v1/parameters/admin/initialization-reviews/${submitted.body.item.id}/approve` };
+  return { path, input, preview: preview.body, create: (actor = 0, seed = input) =>
+    api(actor, "/api/v1/parameters/admin/projects", { id: targetId, name: targetId, code: input.projectCode, seed }) };
 }
 async function bindings(projectId: string) {
   const result = await api<{ items: Array<{ id: string; currentValueId: string; configSetId: string; rawValue: string }> }>(0, `/api/v2/projects/${projectId}/parameter-bindings`);
   expect(result.status, result.bodyText).toBe(200); return result.body.items;
 }
 async function expectEmpty(targetId: string) {
-  const files = await api<{ items: unknown[] }>(0, `/api/v1/projects/${targetId}/parameter-files`);
-  expect(files.status, files.bodyText).toBe(200); expect(files.body.items).toEqual([]); expect(await bindings(targetId)).toEqual([]);
+  expect((await db.query("select id from projects where id=$1", [targetId])).rows).toEqual([]);
+  expect((await db.query("select id from project_parameter_files where project_id=$1", [targetId])).rows).toEqual([]);
+  expect((await db.query("select id from dts_config_set where project_id=$1", [targetId])).rows).toEqual([]);
 }
 
 beforeAll(async () => {
@@ -119,12 +117,13 @@ it("copies an exact frozen shared CPP closure and all private/mixed originals wi
     reason: "Complete source copy", clientMutationId: "complete-source-pin" }); expect(applied.status, applied.bodyText).toBe(200);
   const sourceBindings = await bindings(SOURCE); expect(sourceBindings.map(row => row.rawValue)).toContain("<28>");
   const sourceExport = await api<Export>(0, `${sourcePath()}/export`); expect(sourceExport.status, sourceExport.bodyText).toBe(200);
-  const targetId = "init-complete-target", copy = await pending(targetId);
+  const targetId = "init-complete-target", copy = await prepareCopy(targetId);
   expect(copy.preview.configSnapshots[0]!.members.map(row => row.sourceName)).toEqual(expect.arrayContaining(["board.dts", "private.dtsi", "mixed.json", "vendor/defaults/inc/limit.h", "vendor/defaults/leaf.dtsi"]));
   expect(copy.preview.configSnapshots[0]!.ownership).toBe("private");
   // Reading retained immutable bytes to create a private copy remains valid after retirement.
   expect((await api(0, `/api/v2/shared-dtsi/${leaf.resourceId}/lifecycle`, { state: "retired", expectedLifecycleRevision: 1, idempotencyKey: "complete-leaf-retire" })).status).toBe(200);
-  expect((await api(1, copy.approve, {})).status).toBe(200);
+  const created = await copy.create();
+  expect(created.status, created.bodyText).toBe(201);
   const targetBindings = await bindings(targetId); expect(targetBindings.map(row => row.rawValue)).toContain("<28>");
   expect(targetBindings[0]!.id).not.toBe(sourceBindings[0]!.id); expect(targetBindings[0]!.currentValueId).not.toBe(sourceBindings[0]!.currentValueId);
   const targetExport = await api<{ item: { manifest: { configSetId: string; fileId: string; fileVersionId: string; sourceOccurrenceId: string }; files: unknown[] } }>(0,
@@ -140,7 +139,7 @@ it("copies an exact frozen shared CPP closure and all private/mixed originals wi
   expect(targetFiles.status, targetFiles.bodyText).toBe(200); expect(targetFiles.body.items.every(row => !row.sharedReference)).toBe(true);
   const sourceIds = (await api<{ items: Array<{ fileId: string }> }>(0, `${sourcePath()}/files`)).body.items.map(row => row.fileId);
   expect(targetFiles.body.items.every(row => !sourceIds.includes(row.fileId))).toBe(true);
-  expect((await api(1, copy.approve, {})).status).toBe(200);
+  expect((await copy.create()).status).toBe(409);
   const usage = await api<{ items: Array<{ projectId: string }> }>(0, `/api/v2/shared-dtsi/${shared.resourceId}/usages`);
   expect(usage.body.items.some(row => row.projectId === targetId)).toBe(false);
   expect((await api<Export>(0, `${sourcePath()}/export`)).body.files).toEqual(sourceExport.body.files);
@@ -166,44 +165,43 @@ it("copies an exact frozen shared CPP closure and all private/mixed originals wi
   expect((await api<Export>(0, `/api/v1/projects/${targetId}/config-sets/${targetSet}/export`)).body.files).toEqual(exported.body.files);
 }, 120_000);
 
-it("rolls back source objects and the transaction, then retries concurrent approval exactly once", async () => {
-  const targetId = "init-atomic-target", copy = await pending(targetId), beforeObjects = await objects();
+it("rolls back source objects and the transaction, then concurrent retries create the destination exactly once", async () => {
+  const targetId = "init-atomic-target", copy = await prepareCopy(targetId), beforeObjects = await objects();
   const failed = vi.spyOn(storage, "put").mockRejectedValueOnce(new Error("Test source storage failure"));
-  try { expect((await api(1, copy.approve, {})).status).toBe(500); } finally { failed.mockRestore(); }
+  try { expect((await copy.create(1)).status).toBe(500); } finally { failed.mockRestore(); }
   await expectEmpty(targetId); expect(await objects()).toEqual(beforeObjects);
   await db.query(`create function fail_complete_copy_audit() returns trigger language plpgsql as $$begin
-    if new.kind='project-initialization-approved' then raise exception 'Test transaction failure'; end if; return new; end $$`);
+    if new.kind='project-source-copied' then raise exception 'Test transaction failure'; end if; return new; end $$`);
   await db.query("create trigger fail_complete_copy_audit before insert on public.audit_events for each row execute function fail_complete_copy_audit()");
-  try { expect((await api(1, copy.approve, {})).status).toBe(500); }
+  try { expect((await copy.create(1)).status).toBe(500); }
   finally { await db.query("drop trigger fail_complete_copy_audit on public.audit_events"); await db.query("drop function fail_complete_copy_audit()"); }
   await expectEmpty(targetId);
   expect(await objects()).toEqual(beforeObjects);
-  const approvals = await Promise.all([api(1, copy.approve, {}), api(1, copy.approve, {})]);
-  expect(approvals.map(row => row.status)).toEqual([200, 200]); expect(approvals[0]!.body).toEqual(approvals[1]!.body);
+  const results = await Promise.all([copy.create(), copy.create()]);
+  expect(results.map(row => row.status).sort()).toEqual([201, 409]);
+  expect((await db.query("select id from audit_events where project_id=$1 and kind='project-source-copied'", [targetId])).rows).toHaveLength(1);
 }, 120_000);
 
 it("refuses foreign sources, forged previews, current permission revocation and source drift with a recoverable new preview", async () => {
-  const targetId = "init-stale-target", copy = await pending(targetId);
+  const targetId = "init-stale-target", copy = await prepareCopy(targetId);
   const foreign = await api(0, `${copy.path}/copy-preview`, { primarySourceProjectId: "foreign-project", supplementSourceProjectIds: [] });
   expect(foreign.status).toBe(403); expect(foreign.bodyText).not.toContain("Frozen CPP source");
   await db.query("delete from public.user_role_bindings where id=$1", [REVIEWER]);
-  try { expect((await api(1, copy.approve, {})).status).toBe(403); } finally {
+  try { expect((await copy.create(1)).status).toBe(403); } finally {
     await db.query("insert into public.user_role_bindings(id,user_id,organization_id,role_id) values ($1,$1,$2,'admin')", [REVIEWER, ORG]);
   }
   await expectEmpty(targetId);
   const extraSet = await createConfigSet(db, makeTestAuthContext({ userId: AUTHOR, organizationId: ORG, roles: [{ roleId: "admin", projectId: null }] }), { projectId: SOURCE, name: "New source configuration" });
-  // Even a new empty configuration changes the approved whole-project inventory.
+  // Even a new empty configuration changes the previewed whole-project inventory.
   expect(extraSet.id).toBeTruthy();
-  const stale = await api(1, copy.approve, {}); expect(stale.status, stale.bodyText).toBe(409); await expectEmpty(targetId);
-  expect((await api(1, `/api/v1/parameters/admin/initialization-reviews/${copy.reviewId}/reject`, { reason: "Refresh complete source preview" })).status).toBe(200);
+  const stale = await copy.create(1); expect(stale.status, stale.bodyText).toBe(409); await expectEmpty(targetId);
   const refreshed = await api<Preview>(0, `${copy.path}/copy-preview`, { primarySourceProjectId: SOURCE, supplementSourceProjectIds: [] });
   expect(refreshed.status, refreshed.bodyText).toBe(200);
-  const forged = await api(0, `${copy.path}/draft`, { ...copy.input, sourceConfigSnapshots: refreshed.body.configSnapshots.map(row => ({ ...row, digest: "0".repeat(64) })) }, "PUT");
-  expect(forged.status).toBe(409);
-  const saved = await api(0, `${copy.path}/draft`, { ...copy.input, bindingSnapshots: refreshed.body.items, sourceConfigSnapshots: refreshed.body.configSnapshots }, "PUT");
-  expect(saved.status, saved.bodyText).toBe(200);
-  const submitted = await api<{ item: { id: string } }>(0, `${copy.path}/submit`, {}); expect(submitted.status).toBe(201);
-  expect((await api(1, `/api/v1/parameters/admin/initialization-reviews/${submitted.body.item.id}/approve`, {})).status).toBe(200);
+  const forged = await copy.create(0, { ...copy.input, sourceConfigSnapshots: refreshed.body.configSnapshots.map(row => ({ ...row, digest: "0".repeat(64) })) });
+  expect(forged.status, forged.bodyText).toBe(409);
+  await expectEmpty(targetId);
+  const created = await copy.create(0, { ...copy.input, bindingSnapshots: refreshed.body.items, sourceConfigSnapshots: refreshed.body.configSnapshots });
+  expect(created.status, created.bodyText).toBe(201);
 }, 120_000);
 
 it("retains genuine former-root overlay admission with fresh file identities through repeated zero-Binding project copies", async () => {
@@ -226,8 +224,8 @@ it("retains genuine former-root overlay admission with fresh file identities thr
   expect(revision.status).toBe("resolved");
   let previousIds = [original.file.id, current.file.id];
   for (const targetId of ["init-overlay-a", "init-overlay-b"]) {
-    const copy = await pending(targetId, sourceId); expect(copy.preview.items).toEqual([]);
-    const approved = await api(1, copy.approve, {}); expect(approved.status, approved.bodyText).toBe(200);
+    const copy = await prepareCopy(targetId, sourceId); expect(copy.preview.items).toEqual([]);
+    const created = await copy.create(); expect(created.status, created.bodyText).toBe(201);
     const sets = await api<{ items: Array<{ id: string; name: string }> }>(0, `/api/v1/projects/${targetId}/config-sets`);
     expect(sets.status, sets.bodyText).toBe(200); const copiedSet = sets.body.items.find(row => row.name === "default")!;
     const exported = await api<{ manifest: { validation: { ok: boolean }; sourcePackage: { formerRootOverlayFiles: string[] } }; files: unknown[] }>(0, `/api/v1/projects/${targetId}/config-sets/${copiedSet.id}/export`);
@@ -250,8 +248,8 @@ it("opens the primary copied configuration through the target project's actual d
   await addConfigSetFile(db, auth, { configSetId: config.id, fileId: file.file.id, role: "base", sortOrder: 0 });
   await ingestConfigRevision(db, { organizationId: ORG, projectId: sourceId, configSetId: config.id, entryFile: "primary.dts", includeSearchPaths: [], overlayOrder: [],
     members: [{ fileId: file.file.id, fileVersionId: file.version.id, fileName: "primary.dts", content, role: "base", sortOrder: 0 }] }, auth);
-  const copy = await pending(targetId, sourceId); expect(copy.preview.items).toEqual([]);
-  const approved = await api(1, copy.approve, {}); expect(approved.status, approved.bodyText).toBe(200);
+  const copy = await prepareCopy(targetId, sourceId); expect(copy.preview.items).toEqual([]);
+  const created = await copy.create(); expect(created.status, created.bodyText).toBe(201);
   const configurations = await api<{ items: Array<{ id: string; name: string }> }>(0, `/api/v1/projects/${targetId}/config-sets`);
   const targetDefault = configurations.body.items.find(row => row.name === "default")!; expect(targetDefault.id).not.toBe(config.id);
   const topology = await api(0, `/api/v2/projects/${targetId}/config-sets/${targetDefault.id}/revisions/current/topology`);
@@ -272,8 +270,8 @@ it("copies repeated namespaced and literal-underscore aliases from two source pr
     }
     await ingestConfigRevision(db, { organizationId: ORG, projectId, configSetId: config.id, entryFile: "board.dts", includeSearchPaths: [], overlayOrder: [], members }, auth);
   }
-  const targetId = "init-paths-target", copy = await pending(targetId, sourceIds[0]!, [sourceIds[1]!]);
-  const approved = await api(1, copy.approve, {}); expect(approved.status, approved.bodyText).toBe(200);
+  const targetId = "init-paths-target", copy = await prepareCopy(targetId, sourceIds[0]!, [sourceIds[1]!]);
+  const created = await copy.create(); expect(created.status, created.bodyText).toBe(201);
   const files = await api<{ items: Array<{ id: string; fileName: string }> }>(0, `/api/v1/projects/${targetId}/parameter-files`);
   expect(files.body.items).toHaveLength(6); expect(new Set(files.body.items.map(row => row.id)).size).toBe(6);
   expect(files.body.items.map(row=>row.fileName).sort()).toEqual(["a/b.dtsi","a/b.dtsi","a__b.dtsi","a__b.dtsi","board.dts","board.dts"]);

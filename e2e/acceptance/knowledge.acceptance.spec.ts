@@ -503,8 +503,7 @@ test.describe("Knowledge base browser acceptance", () => {
     test.setTimeout(420_000);
     runNpmScript("db:migrate");
     runNpmScript("db:seed:m0");
-    // The app shell loads the active project's initialization status, so the
-    // acceptance database needs the M1 project seed like other browser specs.
+    // Seed the project catalog used by the parameter definition links.
     runNpmScript("db:seed:m1");
     await seedKnowledgeAcceptanceUser();
     await cleanupKnowledgeAcceptanceRows();

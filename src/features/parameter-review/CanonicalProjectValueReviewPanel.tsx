@@ -30,6 +30,8 @@ type CanonicalProjectValueReviewPanelProps = {
   projectId: string;
   repository?: ParameterCatalogRepository;
   canReview?: boolean;
+  /** Batch listings have a stricter access check than individual value changes. */
+  allowBatchList?: boolean;
   currentUserId?: string;
   /** Canonical request id from ?request=. A stale id must not select row 1. */
   initialRequestId?: string;
@@ -173,6 +175,7 @@ export function CanonicalProjectValueReviewPanel({
   projectId,
   repository,
   canReview = true,
+  allowBatchList = true,
   currentUserId,
   initialRequestId,
   onSelectRequest,
@@ -298,7 +301,7 @@ export function CanonicalProjectValueReviewPanel({
     )
       .then(async (response) => {
         if (cancelled) return;
-        const batchResponse = canonicalRepository.listProjectValueBatchChangeRequests && (mineOnly || canReview)
+        const batchResponse = allowBatchList && canonicalRepository.listProjectValueBatchChangeRequests && (mineOnly || canReview)
           ? await canonicalRepository.listProjectValueBatchChangeRequests(projectId,
             Object.keys(query).length > 0 ? query : undefined)
           : { items: [] as BatchRequest[] };
@@ -396,7 +399,7 @@ export function CanonicalProjectValueReviewPanel({
     return () => {
       cancelled = true;
     };
-  }, [batchRefresh, canReview, canonicalRepository, currentUserId, detailOnly, initialRequestId, mineOnly, projectId, refreshVersion, view]);
+  }, [allowBatchList, batchRefresh, canReview, canonicalRepository, currentUserId, detailOnly, initialRequestId, mineOnly, projectId, refreshVersion, view]);
 
   useEffect(() => {
     if (!batchSelected || !batchRequest || batchDetailLoadedId === batchRequest.id) return;

@@ -53,8 +53,8 @@ const inventoryQueries: readonly InventoryQuery[] = [
   ["submission-items", "提交轮次成员", "delete", `select * from parameter_submission_items where organization_id=$1 and submission_round_id in (select id from parameter_submission_rounds where ${projectScope})`],
   ["conflicts", "文件同步冲突", "delete", `select * from parameter_file_sync_conflicts where ${projectScope}`],
   ["imports", "导入历史", "delete", `select * from parameter_import_batches where ${projectScope}`],
-  ["initialization-drafts", "项目初始化草稿", "delete", `select * from project_parameter_initialization_drafts where ${projectScope}`],
-  ["initialization-reviews", "项目初始化审核", "delete", `select * from project_parameter_initialization_reviews where ${projectScope}`],
+  ["initialization-drafts", "历史项目初始化快照", "delete", `select * from project_parameter_initialization_drafts where ${projectScope}`],
+  ["initialization-reviews", "历史项目初始化审核", "delete", `select * from project_parameter_initialization_reviews where ${projectScope}`],
   ["mapping-tasks", "身份映射任务", "delete", `select * from identity_mapping_tasks where ${projectScope}`],
   ["spec-review-tasks", "规范识别审核任务", "delete", `select * from parameter_spec_review_tasks where ${projectScope}`],
   ["spec-decisions", "属性识别决定", "delete", `select * from dts_property_occurrence_spec_decisions where ${projectScope}`],
@@ -164,7 +164,6 @@ export async function readProjectDeletionPreview(tx: Queryable, organizationId: 
       ["pending-review", "有待处理的值、源码或成员审核。", "在配置工作台处理或取消待审请求后刷新。", `select * from project_parameter_value_change_requests where ${projectScope} and status='pending'`],
       ["structural-review", "有待处理的结构变更。", "在审核收件箱处理或撤回变更后刷新。", `select * from parameter_change_requests where ${projectScope} and status in ('submitted','hardware_review','software_review','software_merge')`],
       ["configuration-resolving", "配置正在解析。", "等待解析完成或处理解析失败后刷新。", `select * from dts_config_revisions where ${projectScope} and status='resolving'`],
-      ["initialization-review", "项目初始化仍待审核。", "处理或撤回初始化申请后刷新。", `select * from project_parameter_initialization_reviews where ${projectScope} and status='pending'`],
       ["agent-write", "项目有未结束的 Agent 审批或工具调用。", "处理审批并等待工具执行结束后刷新；预览不会批准或取消设备写入。", `select id from agent_tool_calls where ${projectScope} and status in ('requested','running','pending_approval') union all select id from agent_approvals where ${projectScope} and status='pending'`],
       ["spec-migration", "项目有关联的待执行规范迁移。", "完成或按规范迁移流程处置后刷新。", `select id from parameter_spec_version_cutover_items where project_id=$2 and status in ('pending','ready') union all select id from parameter_spec_property_key_cutover_items where project_id=$2 and status in ('pending','ready')`]
     ] as const;

@@ -50,7 +50,6 @@ export const projectDeletionStatusListResponseSchema = itemsEnvelopeSchema(proje
 
 export const projectAdminSummaryDtoSchema = projectDtoSchema.extend({
   status: z.string(),
-  initializationStatus: z.string(),
   moduleCount: z.number(),
   parameterCount: z.number(),
   openConflictCount: z.number(),

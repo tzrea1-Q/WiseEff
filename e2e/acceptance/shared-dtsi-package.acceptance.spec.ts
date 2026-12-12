@@ -7,7 +7,6 @@ import JSZip from "jszip";
 import { expect } from "playwright/test";
 import { test, catalogAppUrl } from "./helpers/catalogFixtureRuntime";
 import { catalogJson, signInCatalogActor, dismissXiaozeHint, assertNoPageOverflow } from "./helpers/catalogBrowser";
-import { acceptanceCast } from "./helpers/cast";
 import { selectControlOption } from "./helpers/selectControl";
 import { configSetPackageManifestName, type ConfigSetImportResult } from "../../server/modules/contracts/dtoSchemas/configSetPackage";
 import type { ExportConfigSetResult } from "../../server/modules/parameter-files/exportService";
@@ -22,9 +21,7 @@ test("imports a raw project source directory with an explicit entry and frozen b
   await signInCatalogActor(page,"org-admin","/parameter-admin/sources");await dismissXiaozeHint(page);
   const post=async(path:string,data:unknown)=>{const response=await catalogJson(page.request,"POST",path,{data});expect(response.status,JSON.stringify(response.body)).toBeGreaterThanOrEqual(200);expect(response.status,JSON.stringify(response.body)).toBeLessThan(300);return response.body as {item:Record<string,string>};};
   const project=`raw-browser-${Date.now().toString(36)}`,code="RAWINTAKE";
-  await post("/api/v1/parameters/admin/projects",{id:project,name:code,code});
-  expect((await catalogJson(page.request,"PUT",`/api/v1/parameters/projects/${project}/initialization/draft`,{data:{projectName:code,projectCode:code,ownerUserId:acceptanceCast.acceptanceAdmin.userId,sourceProjectIds:[],primarySourceProjectId:null,supplementSourceProjectIds:[],selectedModuleIds:[],selectedRisks:[],selectedSourceBindingIds:[],bindingSnapshots:[],emptyLibrary:true,notes:"Raw source intake after normal initialization"}})).status).toBe(200);
-  const submitted=await post(`/api/v1/parameters/projects/${project}/initialization/submit`,{});await post(`/api/v1/parameters/admin/initialization-reviews/${submitted.item.id}/approve`,{});
+  expect((await post("/api/v1/parameters/admin/projects",{id:project,name:code,code})).item.status).toBe("initialized");
   const directory=await mkdtemp(join(tmpdir(),"wiseeff-raw-project-")),root=basename(directory);
   const originals=[{name:"boards/board.dts",content:'\uFEFF/dts-v1/;\r\n#include <limits.h>\r\n#include "../common/devices.dtsi"\r\n/ { model = "Raw project"; compatible = "unknown,raw-board"; };\r\n'},
     {name:"include/limits.h",content:"#define LIMIT 12\n"},{name:"common/devices.dtsi",content:'/ { raw: raw { compatible = "unknown,raw-driver"; limit = <LIMIT>; status = "disabled"; }; };\n'},
@@ -64,7 +61,7 @@ test("imports a raw project source directory with an explicit entry and frozen b
   }finally{await rm(directory,{recursive:true,force:true});}
 });
 
-test("#1427 exports original complete sources and imports them into a normally approved empty project",async({page,catalogAcceptanceRuntime},testInfo)=>{
+test("#1427 exports original complete sources and imports them into a newly created empty project",async({page,catalogAcceptanceRuntime},testInfo)=>{
   test.setTimeout(180_000);void catalogAcceptanceRuntime;
   const errors:string[]=[],serverErrors:string[]=[];page.on("pageerror",error=>errors.push(error.message));
   page.on("response",response=>{if(response.status()>=500)serverErrors.push(`${response.status()} ${new URL(response.url()).pathname}`);});
@@ -73,12 +70,7 @@ test("#1427 exports original complete sources and imports them into a normally a
   const json='{\r\n  "feature": true, "nested": {"mode":"production"}\r\n}\r\n';
   const post=async(path:string,data:unknown)=>{const response=await catalogJson(page.request,"POST",path,{data});expect(response.status,JSON.stringify(response.body)).toBeGreaterThanOrEqual(200);expect(response.status,JSON.stringify(response.body)).toBeLessThan(300);return response.body as {item:Record<string,string>};};
   async function createProject(id:string,code:string) {
-    await post("/api/v1/parameters/admin/projects",{id,name:code,code});
-    const draft=await catalogJson(page.request,"PUT",`/api/v1/parameters/projects/${id}/initialization/draft`,{data:{projectName:code,projectCode:code,
-      ownerUserId:acceptanceCast.acceptanceAdmin.userId,sourceProjectIds:[],primarySourceProjectId:null,supplementSourceProjectIds:[],selectedModuleIds:[],selectedRisks:[],
-      selectedSourceBindingIds:[],bindingSnapshots:[],emptyLibrary:true,notes:"Normal empty project approval before original source package import"}});expect(draft.status,JSON.stringify(draft.body)).toBe(200);
-    const review=await post(`/api/v1/parameters/projects/${id}/initialization/submit`,{});
-    await post(`/api/v1/parameters/admin/initialization-reviews/${review.item.id}/approve`,{});
+    expect((await post("/api/v1/parameters/admin/projects",{id,name:code,code})).item.status).toBe("initialized");
   }
   const initial=new JSZip();initial.file(sourceName,source,{createFolders:false});initial.file("private/settings.json",json,{createFolders:false});
   initial.file(configSetPackageManifestName,JSON.stringify({projectId:"untrusted-original-project",sourcePackage:{schemaVersion:"wiseeff-config-set/v1",entryFile:sourceName,

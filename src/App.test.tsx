@@ -53,7 +53,6 @@ import type { ParameterTopologyRepository } from "@/application/ports/ParameterT
 import { clearLocalAuthToken, createAuthClient, readLocalAuthToken, writeLocalAuthToken } from "@/infrastructure/http/authClient";
 import { createDebuggingAdminClient } from "@/infrastructure/http/debuggingAdminClient";
 import { SettingsFormPage } from "@/components/layout/SettingsFormPage";
-import type { InitializationReviewDto, ProjectInitializationStateDto } from "@/domain/parameters/initializationTypes";
 
 const userState = { ...initialState, activeRoleId: "user", changeRequests: [] };
 const committerState = { ...initialState, activeRoleId: "committer" };
@@ -248,51 +247,43 @@ it("restores browser history when a settings form rejects back navigation", asyn
   }
 });
 
-it("waits for live projects before reading their initialization state", async () => {
+it("loads live projects without querying project initialization state", async () => {
   window.history.replaceState(null, "", "/parameters");
   let resolveProjects!: (projects: typeof initialState.configDraft.projects) => void;
   const projects = new Promise<typeof initialState.configDraft.projects>((resolve) => { resolveProjects = resolve; });
   const repository = createTestParameterRepository({ listProjects: vi.fn(() => projects) });
-  const getInitialization = vi.fn().mockResolvedValue({ status: "not_initialized" });
+  const previewSnapshot = vi.fn();
   render(<App runtimeMode="api" initialAppState={userState}
     authClient={createTestAuthClient("user")} parameterRepository={repository}
     parameterCatalogRepository={createTestAppPorts().parameterCatalogRepository}
     logAnalysisRepository={createTestLogAnalysisRepository()}
-    parameterInitializationRepository={{ getInitialization, listPendingReviews: vi.fn().mockResolvedValue([]),
-      upsertDraft: vi.fn(), previewSnapshot: vi.fn(), submit: vi.fn(), approve: vi.fn(), reject: vi.fn() }} />);
+    parameterInitializationRepository={{ previewSnapshot }} />);
   await waitFor(() => expect(repository.listProjects).toHaveBeenCalled());
-  expect(getInitialization).not.toHaveBeenCalled();
+  expect(previewSnapshot).not.toHaveBeenCalled();
   await act(async () => {
     resolveProjects([{ ...initialState.configDraft.projects[0], id: "live-only-project" }]);
     await projects;
   });
-  await waitFor(() => expect(getInitialization).toHaveBeenCalledWith("live-only-project"));
-  expect(getInitialization.mock.calls.every(([id]) => id === "live-only-project")).toBe(true);
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "项目" })).toBeInTheDocument());
+  expect(previewSnapshot).not.toHaveBeenCalled();
 });
 
-it("does not request project initialization after logout completes", async () => {
+it("does not request source previews on login or logout", async () => {
   window.history.replaceState(null, "", "/parameters");
-  let loggedOut = false;
-  const requestsAfterLogout: string[] = [];
-  const getInitialization = vi.fn(async (projectId: string) => {
-    if (loggedOut) requestsAfterLogout.push(projectId);
-    return { status: "initialized" as const, draft: null };
-  });
+  const previewSnapshot = vi.fn();
   const authClient = { getCurrentAuthContext: vi.fn(async () => ({
     user: { id: "u-xu-yun", organizationId: "org-chargelab", name: "Xu Yun", title: "Owner", isActive: true },
     organization: { id: "org-chargelab", name: "ChargeLab" }, roles: [{ projectId: null, roleId: "admin" }],
     permissions: ["admin:access", "parameter:view", "parameter:review"]
-  })), logout: vi.fn(async () => { loggedOut = true; }) };
+  })), logout: vi.fn(async () => {}) };
   render(<App runtimeMode="api" initialAppState={adminState} authClient={authClient}
     parameterRepository={createTestParameterRepository()} parameterCatalogRepository={createTestAppPorts().parameterCatalogRepository}
     logAnalysisRepository={createTestLogAnalysisRepository()}
-    parameterInitializationRepository={{ getInitialization, listPendingReviews: vi.fn().mockResolvedValue([]),
-      upsertDraft: vi.fn(), previewSnapshot: vi.fn(), submit: vi.fn(), approve: vi.fn(), reject: vi.fn() }} />);
-  await waitFor(() => expect(getInitialization).toHaveBeenCalled());
-  fireEvent.click(screen.getByRole("button", { name: /打开用户菜单$/ }));
+    parameterInitializationRepository={{ previewSnapshot }} />);
+  fireEvent.click(await screen.findByRole("button", { name: /打开用户菜单$/ }));
   fireEvent.click(screen.getByRole("button", { name: "退出登录" }));
   expect(await screen.findByRole("heading", { name: "登录雷泽" })).toBeInTheDocument();
-  expect(requestsAfterLogout).toEqual([]);
+  expect(previewSnapshot).not.toHaveBeenCalled();
 });
 
 it("checks the new session when an older logout finishes after a new login", async () => {
@@ -315,109 +306,6 @@ it("checks the new session when an older logout finishes after a new login", asy
     finishLogout();
     clearLocalAuthToken();
   }
-});
-
-it.each(["identity", "permission", "partial permission", "organization"])("discards an in-flight initialization list after %s changes", async (change) => {
-  window.history.replaceState(null, "", "/parameter-changes?project=aurora&scope=review");
-  let finish!: (reviews: InitializationReviewDto[]) => void;
-  const pending = new Promise<InitializationReviewDto[]>((resolve) => { finish = resolve; });
-  const listPendingReviews = vi.fn().mockReturnValueOnce(pending).mockResolvedValue([]);
-  const getInitialization = vi.fn().mockResolvedValue({ status: "initialized" });
-  const auth = { user: { id: "u-xu-yun", organizationId: "org-chargelab", name: "Xu Yun", title: "Owner", isActive: true },
-    organization: { id: "org-chargelab", name: "ChargeLab" }, roles: [{ projectId: null, roleId: "admin" }],
-    permissions: ["admin:access", "parameter:view", "parameter:review", "users:manage"] };
-  const authClient = { getCurrentAuthContext: vi.fn(async () => auth), updateCurrentUserProfile: vi.fn(async () => ({
-    ...auth, user: { ...auth.user, id: change === "identity" ? "other-admin" : auth.user.id, name: "Updated",
-      organizationId: change === "organization" ? "other-org" : auth.user.organizationId },
-    organization: change === "organization" ? { id: "other-org", name: "Other" } : auth.organization,
-    permissions: change === "permission" ? ["parameter:view", "parameter:review"]
-      : change === "partial permission" ? ["admin:access", "parameter:view"] : auth.permissions
-  })) };
-  render(<App runtimeMode="api" initialAppState={adminState} authClient={authClient}
-    parameterRepository={createTestParameterRepository()} parameterCatalogRepository={createTestAppPorts().parameterCatalogRepository}
-    logAnalysisRepository={createTestLogAnalysisRepository()}
-    parameterInitializationRepository={{ getInitialization, listPendingReviews, upsertDraft: vi.fn(), previewSnapshot: vi.fn(),
-      submit: vi.fn(), approve: vi.fn(), reject: vi.fn() }} />);
-  await waitFor(() => expect(listPendingReviews).toHaveBeenCalled());
-  fireEvent.click(await screen.findByRole("button", { name: /打开用户菜单$/ }));
-  fireEvent.click(screen.getByRole("button", { name: "个人资料" }));
-  fireEvent.change(screen.getByLabelText("姓名"), { target: { value: "Updated" } });
-  fireEvent.click(screen.getByRole("button", { name: "保存" }));
-  await waitFor(() => expect(authClient.updateCurrentUserProfile).toHaveBeenCalled());
-  await screen.findByRole("button", { name: "Updated，打开用户菜单" });
-  await act(async () => {
-    finish([{ id: "old-review", draftId: "old-draft", organizationId: "org-chargelab", projectId: "stale-project",
-      status: "pending", submittedByUserId: "u-xu-yun", submittedAt: "2026-01-01T00:00:00Z" }]);
-    await pending;
-  });
-  expect(getInitialization).not.toHaveBeenCalledWith("stale-project");
-  expect(screen.queryByText("old-review")).not.toBeInTheDocument();
-});
-
-it("does not restore initialization details from a previous administrator", async () => {
-  window.history.replaceState(null, "", "/parameter-changes?project=aurora&scope=review");
-  let finish!: (state: ProjectInitializationStateDto) => void;
-  const pending = new Promise<ProjectInitializationStateDto>((resolve) => { finish = resolve; });
-  let previousSession = true;
-  const getInitialization = vi.fn(() => previousSession ? pending : Promise.resolve({ status: "initialized" as const, draft: null }));
-  const listPendingReviews = vi.fn().mockResolvedValueOnce([{ id: "old-review", draftId: "old-draft", organizationId: "org-chargelab",
-    projectId: "aurora", status: "pending", submittedByUserId: "u-xu-yun", submittedAt: "2026-01-01T00:00:00Z" }]).mockResolvedValue([]);
-  const auth = { user: { id: "u-xu-yun", organizationId: "org-chargelab", name: "Xu Yun", title: "Owner", isActive: true },
-    organization: { id: "org-chargelab", name: "ChargeLab" }, roles: [{ projectId: null, roleId: "admin" }],
-    permissions: ["admin:access", "parameter:view", "parameter:review", "users:manage"] };
-  const authClient = { getCurrentAuthContext: vi.fn(async () => auth), updateCurrentUserProfile: vi.fn(async () => {
-    previousSession = false;
-    return { ...auth, user: { ...auth.user, id: "other-admin", name: "Updated" } };
-  }) };
-  render(<App runtimeMode="api" initialAppState={adminState} authClient={authClient}
-    parameterRepository={createTestParameterRepository()} parameterCatalogRepository={createTestAppPorts().parameterCatalogRepository}
-    logAnalysisRepository={createTestLogAnalysisRepository()}
-    parameterInitializationRepository={{ getInitialization, listPendingReviews, upsertDraft: vi.fn(), previewSnapshot: vi.fn(),
-      submit: vi.fn(), approve: vi.fn(), reject: vi.fn() }} />);
-  await waitFor(() => expect(getInitialization).toHaveBeenCalledWith("aurora"));
-  fireEvent.click(await screen.findByRole("button", { name: /打开用户菜单$/ }));
-  fireEvent.click(screen.getByRole("button", { name: "个人资料" }));
-  fireEvent.change(screen.getByLabelText("姓名"), { target: { value: "Updated" } });
-  fireEvent.click(screen.getByRole("button", { name: "保存" }));
-  await screen.findByRole("button", { name: "Updated，打开用户菜单" });
-  await act(async () => {
-    finish({ status: "initialization_pending_review", draft: { id: "old-draft", organizationId: "org-chargelab", projectId: "aurora",
-      projectName: "Previous-session project", projectCode: "OLD", ownerUserId: null, sourceProjectIds: [], primarySourceProjectId: null,
-      supplementSourceProjectIds: [], selectedModuleIds: [], selectedRisks: [], selectedSourceBindingIds: [], bindingSnapshots: [],
-      emptyLibrary: true, notes: "", createdByUserId: "u-xu-yun", createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z" } });
-    await pending;
-  });
-  expect(screen.queryByText("Previous-session project 初始化")).not.toBeInTheDocument();
-});
-
-it("clears cached initialization when permissions change even if administrator access remains", async () => {
-  window.history.replaceState(null, "", "/parameter-changes?project=aurora&scope=review");
-  let changed = false;
-  const draft: ProjectInitializationStateDto = { status: "initialization_pending_review", draft: { id: "old-draft", organizationId: "org-chargelab",
-    projectId: "aurora", projectName: "Cached project", projectCode: "OLD", ownerUserId: null, sourceProjectIds: [], primarySourceProjectId: null,
-    supplementSourceProjectIds: [], selectedModuleIds: [], selectedRisks: [], selectedSourceBindingIds: [], bindingSnapshots: [],
-    emptyLibrary: true, notes: "", createdByUserId: "u-xu-yun", createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z" } };
-  const listPendingReviews = vi.fn().mockResolvedValueOnce([{ id: "old-review", draftId: "old-draft", organizationId: "org-chargelab",
-    projectId: "aurora", status: "pending", submittedByUserId: "u-xu-yun", submittedAt: "2026-01-01T00:00:00Z" }]).mockResolvedValue([]);
-  const auth = { user: { id: "u-xu-yun", organizationId: "org-chargelab", name: "Xu Yun", title: "Owner", isActive: true },
-    organization: { id: "org-chargelab", name: "ChargeLab" }, roles: [{ projectId: null, roleId: "admin" }],
-    permissions: ["admin:access", "parameter:view", "parameter:review", "users:manage"] };
-  const authClient = { getCurrentAuthContext: vi.fn(async () => auth), updateCurrentUserProfile: vi.fn(async () => {
-    changed = true;
-    return { ...auth, user: { ...auth.user, name: "Updated" }, permissions: [...auth.permissions, "parameter:edit"] };
-  }) };
-  render(<App runtimeMode="api" initialAppState={adminState} authClient={authClient}
-    parameterRepository={createTestParameterRepository()} parameterCatalogRepository={createTestAppPorts().parameterCatalogRepository}
-    logAnalysisRepository={createTestLogAnalysisRepository()}
-    parameterInitializationRepository={{ getInitialization: vi.fn(async () => changed ? { status: "initialized" as const, draft: null } : draft),
-      listPendingReviews, upsertDraft: vi.fn(), previewSnapshot: vi.fn(), submit: vi.fn(), approve: vi.fn(), reject: vi.fn() }} />);
-  expect((await screen.findAllByText("Cached project 初始化")).length).toBeGreaterThan(0);
-  fireEvent.click(screen.getByRole("button", { name: /打开用户菜单$/ }));
-  fireEvent.click(screen.getByRole("button", { name: "个人资料" }));
-  fireEvent.change(screen.getByLabelText("姓名"), { target: { value: "Updated" } });
-  fireEvent.click(screen.getByRole("button", { name: "保存" }));
-  await screen.findByRole("button", { name: "Updated，打开用户菜单" });
-  expect(screen.queryByText("Cached project 初始化")).not.toBeInTheDocument();
 });
 
 function parameterAdminNavGroup(sidebar: HTMLElement): HTMLElement {
@@ -2507,7 +2395,7 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
     if (activeRoleId === "hardware-user") expect(within(nav).queryByRole("link", { name: "变更审阅" })).not.toBeInTheDocument();
   });
 
-  it.each(["project", "projectId"])("preserves an explicit %s scope across parameter sidebar tasks", (key) => {
+  it.each(["project", "projectId"])("keeps the %s link to project parameters but opens the change center across all projects", (key) => {
     const project = initialState.configDraft.projects.find((item) => item.id !== initialState.activeProjectId)!;
     window.history.replaceState(null, "", `/parameter-review?${key}=${encodeURIComponent(project.id)}`);
     renderApp({ initialAppState: adminState });
@@ -2517,7 +2405,7 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
     expect(within(nav).getByRole("link", { name: "我的工作台" })).toHaveAttribute("href", "/parameter-home");
     fireEvent.click(parameters);
     expect(new URLSearchParams(window.location.search).get("project")).toBe(project.id);
-    expect(within(nav).getByRole("link", { name: "变更中心" })).toHaveAttribute("href", `/parameter-changes?project=${encodeURIComponent(project.id)}`);
+    expect(within(nav).getByRole("link", { name: "变更中心" })).toHaveAttribute("href", "/parameter-changes");
   });
 
   it("keeps the operating Organization in native sidebar links and SPA navigation", () => {
@@ -3197,77 +3085,20 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
     expect(screen.getByRole("complementary", { name: "审阅详情" })).toHaveTextContent("热测试数据缺少高温工况说明，需要补充后再提交。");
   });
 
-  it("shows parameter initialization reviews and approves them after confirming the scope", async () => {
-    window.history.replaceState(null, "", "/parameter-review");
-    const state = appReducer(initialState, {
-      type: "SUBMIT_PARAMETER_INITIALIZATION",
-      draft: {
-        projectName: "Zephyr",
-        projectCode: "ZEP",
-        ownerUserId: "u-xu-yun",
-        sourceProjectIds: ["aurora", "nebula"],
-        primarySourceProjectId: "aurora",
-        supplementSourceProjectIds: ["nebula"],
-        selectedModules: ["Battery Safety"],
-        selectedRisks: ["Medium"],
-        selectedParameterIds: ["battery-temp-target"],
-        notes: "Initialize from Aurora"
-      }
-    });
-
-    window.history.replaceState(null, "", `/parameter-review?project=${state.parameterInitializationReviews[0].projectId}`);
-    render(<App initialAppState={{ ...state, activeRoleId: "admin", configDraft: { ...state.configDraft,
-      projects: [...state.configDraft.projects, { id: state.parameterInitializationReviews[0].projectId, name: "Zephyr", code: "ZEP" }] } }} />);
-
-    const reviewTable = screen.getByRole("table");
-    expect(within(reviewTable).getByRole("button", { name: "查看 Zephyr 初始化 提交详情" })).toBeInTheDocument();
-    expect(reviewTable).toHaveTextContent("Zephyr 初始化");
-
-    fireEvent.click(screen.getByRole("button", { name: "查看 Zephyr 初始化 提交详情" }));
-    fireEvent.click(screen.getByRole("button", { name: "通过初始化" }));
-    const confirmation = screen.getByRole("dialog", { name: "确认通过初始化" });
-    expect(confirmation).toHaveTextContent("Zephyr");
-    fireEvent.click(within(confirmation).getByRole("button", { name: "确认通过" }));
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "确认通过初始化" })).not.toBeInTheDocument());
-
-    fireEvent.click(screen.getByRole("tab", { name: "已处理" }));
-
-    const approvedReviewTable = screen.getByRole("table");
-    expect(within(approvedReviewTable).getByRole("button", { name: "查看 Zephyr 初始化 提交详情" })).toBeInTheDocument();
-    expect(within(approvedReviewTable).getByText("已通过")).toBeInTheDocument();
+  it("does not restore legacy pending initialization entries or actions in the review queue", async () => {
+    const legacy = { ...adminState,
+      parameterInitializationReviews: [{ id: "retired", projectId: "aurora", status: "pending", draftId: "old" }],
+      parameterInitializationDrafts: [{ id: "old", projectId: "aurora", projectName: "Zephyr", parameterSnapshots: [] }]
+    };
+    renderApp({ path: "/parameter-changes?scope=review&project=aurora", initialAppState: legacy });
+    await screen.findByRole("tab", { name: /待处理/ });
+    expect(screen.queryByText("Zephyr 初始化")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "通过初始化" })).not.toBeInTheDocument();
   });
 
-  it("prevents ordinary parameter submissions while initialization is pending review", () => {
-    const pendingState = appReducer(initialState, {
-      type: "SUBMIT_PARAMETER_INITIALIZATION",
-      draft: {
-        projectName: "Zephyr",
-        projectCode: "ZEP",
-        ownerUserId: "u-xu-yun",
-        sourceProjectIds: ["aurora", "nebula"],
-        primarySourceProjectId: "aurora",
-        supplementSourceProjectIds: ["nebula"],
-        selectedModules: ["Battery Safety"],
-        selectedRisks: ["Medium"],
-        selectedParameterIds: ["battery-temp-target"],
-        notes: "Initialize from Aurora"
-      }
-    });
-    const pendingProjectId = pendingState.parameterInitializationReviews[0].projectId;
-
-    window.history.replaceState(null, "", `/parameters?project=${pendingProjectId}`);
-
-    render(<App initialAppState={{ ...pendingState, activeProjectId: "aurora", activeRoleId: "user" }} />);
-
-    expect(screen.getByText("初始化待审阅")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /提交本轮|鎻愴氦鏈疆/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("region", { name: /检索参数表|妫€绱㈠弬鏁拌〃/ })).toBeInTheDocument();
-    expect(screen.queryByText("fast_charge_current_limit_ma")).not.toBeInTheDocument();
-  });
-
-  it("shows an approved initialization project in the parameters project selector", async () => {
+  it("shows a newly created project in the parameters selector immediately", async () => {
     const submittedState = appReducer({ ...initialState, activeRoleId: "admin" }, {
-      type: "SUBMIT_PARAMETER_INITIALIZATION",
+      type: "CREATE_PROJECT_FROM_SELECTION",
       draft: {
         projectName: "Zephyr",
         projectCode: "ZEP",
@@ -3280,15 +3111,11 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
         selectedParameterIds: ["battery-temp-target"],
         notes: "Initialize from Aurora"
       }
-    });
-    const approvedState = appReducer(submittedState, {
-      type: "APPROVE_PARAMETER_INITIALIZATION",
-      reviewId: submittedState.parameterInitializationReviews[0].id
     });
 
     window.history.replaceState(null, "", "/parameters");
 
-    render(<App initialAppState={{ ...approvedState, activeRoleId: "user" }} />);
+    render(<App initialAppState={{ ...submittedState, activeRoleId: "user" }} />);
 
     const projectSelect = screen.getByRole("combobox", { name: "项目" });
     await changeSelectValue(projectSelect, "Zephyr");
@@ -3299,9 +3126,9 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
     expect(within(screen.getByRole("table")).getByText("待项目确认")).toBeInTheDocument();
   });
 
-  it("keeps approved runtime project queries on the retired comparison no-entry route", () => {
+  it("keeps newly created project queries on the retired comparison no-entry route", () => {
     const submittedState = appReducer({ ...initialState, activeRoleId: "admin" }, {
-      type: "SUBMIT_PARAMETER_INITIALIZATION",
+      type: "CREATE_PROJECT_FROM_SELECTION",
       draft: {
         projectName: "Zephyr",
         projectCode: "ZEP",
@@ -3315,18 +3142,14 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
         notes: "Initialize from Aurora"
       }
     });
-    const approvedState = appReducer(submittedState, {
-      type: "APPROVE_PARAMETER_INITIALIZATION",
-      reviewId: submittedState.parameterInitializationReviews[0].id
-    });
-    const approvedProjectId = approvedState.parameterInitializationReviews[0].projectId;
+    const createdProjectId = submittedState.configDraft.projects.find((project) => project.code === "ZEP")!.id;
 
-    window.history.replaceState(null, "", `/parameter-comparison?project=${approvedProjectId}`);
+    window.history.replaceState(null, "", `/parameter-comparison?project=${createdProjectId}`);
 
-    render(<App initialAppState={{ ...approvedState, activeRoleId: "user" }} />);
+    render(<App initialAppState={{ ...submittedState, activeRoleId: "user" }} />);
 
     expect(window.location.pathname).toBe("/parameter-comparison");
-    expect(window.location.search).toContain(`project=${approvedProjectId}`);
+    expect(window.location.search).toContain(`project=${createdProjectId}`);
     expect(screen.getByRole("region", { name: "页面不可用" })).toBeInTheDocument();
   });
 
@@ -3391,7 +3214,7 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
 
     expect(reviewDetail).toHaveTextContent("Charging Policy");
     const oldestMatchingRequest = initialState.changeRequests
-      .filter((request) => request.projectId === initialState.activeProjectId && request.module === "Charging Policy" && request.status === "硬件Committer检视")
+      .filter((request) => request.module === "Charging Policy" && request.status === "硬件Committer检视")
       .sort((left, right) => Date.parse(left.createdAtTs) - Date.parse(right.createdAtTs))[0];
     expect(reviewDetail).toHaveTextContent(oldestMatchingRequest.title);
     expect(reviewDetail).not.toHaveTextContent(/PRQ-\d+/);
@@ -3532,7 +3355,8 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
     const changeCell = screen.getByRole("table").querySelector<HTMLTableCellElement>("td.change-cell");
 
     expect(changeCell).toBeInTheDocument();
-    expect(changeCell?.firstElementChild).toHaveClass("review-inbox__summary");
+    expect(changeCell?.firstElementChild).toHaveClass("review-inbox__project");
+    expect(changeCell?.firstElementChild?.nextElementSibling).toHaveClass("review-inbox__summary");
     expect(within(changeCell!).getByRole("button")).toHaveAttribute("data-size", "sm");
   });
 
@@ -4053,18 +3877,18 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
     expect(window.location.pathname).toBe("/node-debugging");
   });
 
-  it("shows the project selector only on parameter-management routes", () => {
-    ["/parameters", "/parameter-review"].forEach((path) => {
-      cleanup();
-      window.history.replaceState(null, "", path);
-      renderAppForCurrentPath();
+  it("uses the shell project selector for parameters and local filtering for the change center", () => {
+    window.history.replaceState(null, "", "/parameters");
+    renderAppForCurrentPath();
+    const topbar = document.querySelector<HTMLElement>(".topbar");
+    expect(topbar).not.toBeNull();
+    expect(within(topbar as HTMLElement).getByRole("combobox", { name: "项目" })).toHaveClass("topbar-project-select");
 
-      const topbar = document.querySelector<HTMLElement>(".topbar");
-      expect(topbar).not.toBeNull();
-      expect(within(topbar as HTMLElement).getByRole("combobox", { name: "项目" })).toHaveClass(
-        "topbar-project-select"
-      );
-    });
+    cleanup();
+    window.history.replaceState(null, "", "/parameter-review");
+    renderAppForCurrentPath();
+    expect(screen.getByRole("combobox", { name: "项目" })).toHaveTextContent("全部项目");
+    expect(document.querySelector(".topbar-project-select")).not.toBeInTheDocument();
 
     ["/parameter-home", "/parameter-admin", "/parameter-admin/projects", "/logs", "/log-admin", "/node-debugging", "/debugging-admin", "/debugging-admin/nodes"].forEach((path) => {
       cleanup();

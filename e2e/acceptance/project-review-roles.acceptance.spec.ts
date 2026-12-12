@@ -186,7 +186,7 @@ test.describe("project review role readiness on a canonical Catalog fixture", ()
       }
     });
     expect(created.status(), await created.text()).toBe(201);
-    await markProjectInitialized(projectId);
+    expect((await created.json()).item).toMatchObject({ id: projectId, status: "initialized" });
     const participation = await request.put(apiRoute(`/api/v1/projects/${projectId}/members/${acceptanceCast.liuMin.userId}`), {
       headers: adminHeaders(), data: { roles: ["software-user"], expectedRoles: [] }
     });
@@ -307,17 +307,3 @@ test.describe("project review role readiness on a canonical Catalog fixture", ()
     });
   });
 });
-
-async function markProjectInitialized(projectId: string) {
-  await withPgClient(async (client) => {
-    const updated = await client.query(
-      `
-      update projects
-      set initialization_status = 'initialized'
-      where id = $1
-      `,
-      [projectId]
-    );
-    expect(updated.rowCount, `project ${projectId} must exist to mark initialized`).toBe(1);
-  });
-}

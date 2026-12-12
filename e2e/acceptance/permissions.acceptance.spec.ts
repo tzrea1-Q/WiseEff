@@ -14,7 +14,6 @@ useBrowserDiagnostics(test, {
   expectedApiFailures: [
     { method: "GET", path: "/api/v1/users", status: 403 },
     { method: "DELETE", path: "/api/v1/users/", status: 403 },
-    { method: "GET", path: "/api/v1/parameters/projects/aurora/initialization", status: 404 },
     { method: "PATCH", path: "/api/v1/organization", status: 403 },
     { method: "PUT", path: "/api/v1/users/", status: 409 }
   ]
@@ -230,10 +229,10 @@ async function seedDeletedUserHistory(userId: string) {
         id, organization_id, project_id, draft_id, status, submitted_by_user_id, reviewed_by_user_id
       ) values (
         'acceptance-delete-init-review', 'org-chargelab', 'acceptance-delete-project',
-        'acceptance-delete-init-draft', 'pending', $1, $1
+        'acceptance-delete-init-draft', 'retired', $1, $1
       )
       on conflict (id) do update set
-        status = 'pending',
+        status = 'retired',
         submitted_by_user_id = excluded.submitted_by_user_id,
         reviewed_by_user_id = excluded.reviewed_by_user_id
       `,
@@ -574,9 +573,10 @@ test.describe("M5.4 manual flow H - permissions and user governance", () => {
     });
 
     await page.goto("/parameter-changes?scope=review&project=acceptance-delete-project&legacyRequest=acceptance-delete-init-review");
-    const retainedInitializationRow = page.getByRole("row").filter({ hasText: "Deleted user initialization" });
-    await expect(retainedInitializationRow).toContainText(createdUser!.name);
-    await testInfo.attach("deleted-user-initialization-attribution-1440", {
+    await expect(page.getByRole("alert").filter({ hasText: "无法打开该请求" })).toBeVisible();
+    await expect(page.locator('[data-review-row-id="acceptance-delete-init-review"]')).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "通过初始化" })).toHaveCount(0);
+    await testInfo.attach("deleted-user-retired-review-unavailable-1440", {
       body: await page.screenshot({ fullPage: true, animations: "disabled" }), contentType: "image/png"
     });
 
@@ -669,7 +669,7 @@ test.describe("M5.4 manual flow H - permissions and user governance", () => {
         })
       ],
       notes:
-        "Admin changed a non-self user's role, created a backend-governed user, and permanently deleted that user through the UI. The user and role rows were removed and live historical user associations detached; /knowledge-admin and /parameter-review retained the original creator and submitter names; and a non-Admin DELETE was denied with 403."
+        "Admin changed a non-self role, created and deleted a user. Knowledge retained the creator name. Archived initialization records retained the original submitter in storage and stayed out of the queue. Non-admin deletion returned 403."
     });
   });
 

@@ -191,14 +191,14 @@ export function canSubmitInitializationDraft(draft: ProjectParameterInitializati
   if (draft.parameterSnapshots.length === 0 && !isEmptyInitialization) {
     return {
       ok: false as const,
-      reason: "请至少选择一个参数后再提交初始化审阅。"
+      reason: "请至少选择一个参数后再创建项目。"
     };
   }
 
   if (!draft.primarySourceProjectId && draft.sourceProjectIds.length > 0) {
     return {
       ok: false as const,
-      reason: "请先选择主来源项目后再提交初始化审阅。"
+      reason: "请先选择主来源项目后再创建项目。"
     };
   }
 

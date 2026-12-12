@@ -2,9 +2,28 @@ import { describe, expect, it } from "vitest";
 
 import { patchXiaozeThreadBodySchema } from "../agent/xiaoze/threadSchemas";
 import { createLogFileBodySchema } from "../logs/schemas";
-import { saveDraftBodySchema } from "../parameters/schemas";
+import { createProjectBodySchema, saveDraftBodySchema } from "../parameters/schemas";
 
 describe("frontend request payloads against backend request schemas", () => {
+  it("accepts a project copy preview containing unassigned parameters and more than 128 members", () => {
+    const members = Array.from({ length: 129 }, (_, index) => ({
+      fileId: `file-${index}`, fileVersionId: `version-${index}`, checksum: "checksum",
+      sourceName: `driver-${index}.dtsi`, format: "dts", sharedVersion: null
+    }));
+    const request = { name: "Target", code: "NEW", seed: {
+      projectName: "Target", projectCode: "NEW", ownerUserId: "owner", sourceProjectIds: ["source"],
+      primarySourceProjectId: "source", supplementSourceProjectIds: [], selectedModuleIds: [], selectedRisks: [],
+      selectedSourceBindingIds: ["binding"], emptyLibrary: false, notes: "",
+      bindingSnapshots: [{ id: "preview", sourceProjectId: "source", sourceRole: "primary", moduleId: "",
+        sourceProjectParameterBindingId: "binding", sourceProjectValueId: "value", parameterSpecId: "spec",
+        parameterSpecVersionId: "version", propertyKey: "limit", risk: null, effectiveValue: 1, rawValue: "<1>",
+        currentValueState: "pending_project_confirmation", alternativeSourceBindingIds: [], needsEffectiveValueConfirmation: false }],
+      sourceConfigSnapshots: [{ sourceProjectId: "source", sourceConfigSetId: "set", sourceConfigRevisionId: "revision",
+        name: "default", ownership: "private", digest: "a".repeat(64), catalogReleaseId: "release", members }]
+    } };
+    expect(createProjectBodySchema.parse(request)).toEqual(request);
+  });
+
   it("accepts the log-file upload body the HTTP client sends", () => {
     expect(
       createLogFileBodySchema.parse({

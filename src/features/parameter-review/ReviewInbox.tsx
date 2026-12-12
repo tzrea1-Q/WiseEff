@@ -1,6 +1,6 @@
 import { SelectControl } from "@/components/common/SelectControl";
 import { SearchField } from "@/components/common/SearchField";
-import { RefreshCw, ArrowRight, SlidersHorizontal, X } from "lucide-react";
+import { RefreshCw, ArrowRight, SlidersHorizontal, X, ChevronUp, ChevronDown, FolderKanban, Inbox, History, SearchX } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import type { PageProps } from "@/app/routes";
 import { canAccessPage } from "@/app/permissions";
@@ -22,6 +22,7 @@ import { presentError } from "@/infrastructure/http/presentError";
 import { matchesProfile, type SearchProfile } from "@/lib/search";
 import { CanonicalMemberRemovalReviewPanel } from "./CanonicalMemberRemovalReviewPanel";
 import { CanonicalProjectValueReviewPanel } from "./CanonicalProjectValueReviewPanel";
+import { mapChangeProjects } from "./changeCenterProjects";
 import { canonicalStatusLabels } from "./canonicalSubmissionTracking";
 import { useReviewQueueKeyboard } from "./useReviewQueueKeyboard";
 import { SourceRevisionReviewPanel } from "./SourceRevisionReviewPanel";
@@ -50,6 +51,8 @@ export type ReviewInboxRow = {
 
 type Props = Pick<PageProps, "runtimeMode" | "sessionPermissions" | "sessionRoles" | "parameterActions"> & {
   projectId: string;
+  projectIds?: readonly string[];
+  canReviewProjectIds?: readonly string[];
   repository?: ParameterCatalogRepository;
   sourceRepository?: ParameterFileRepository;
   state: PageProps["state"];
@@ -78,23 +81,30 @@ const searchProfile: SearchProfile<ReviewInboxRow> = { fields: [
   { name: "context", weight: 2, getValues: (row) => [row.project, row.module, row.submitter, row.assignedTo, row.status] }
 ] };
 
-export function ReviewInbox({ projectId, repository, sourceRepository, state, search, runtimeMode, sessionPermissions, sessionRoles, parameterActions, mineOnly = false, canReview = false,
+export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, repository, sourceRepository, state, search, runtimeMode, sessionPermissions, sessionRoles, parameterActions, mineOnly = false, canReview = false,
   legacyRows, renderLegacyDetail, onLegacySelect, renderRowSelection, renderRowTitle, selectAll, queueActions,
   onRequestsChanged, loading: legacyLoading = false, error: legacyError, onVisibleLegacyIds, onNavigate, busy = false, onBusyChange }: Props) {
   const [query, setQuery] = useState(search);
   const canManageOrganization = canAccessPage(state.activeRoleId, "user-permissions", { path: "/organization",
     runtimeMode: runtimeMode ?? "mock", permissions: sessionPermissions, roles: sessionRoles });
   const [refresh, setRefresh] = useState(0);
-  const identityScope = useMemo(() => ({ repository, sourceRepository, projectId, mineOnly, canReview, userId: state.currentUserId, roleId: state.activeRoleId }),
-    [repository, sourceRepository, projectId, mineOnly, canReview, state.currentUserId, state.activeRoleId]);
+  const scopeIds = useMemo(() => projectIds ?? (projectId ? [projectId] : []), [projectId, projectIds]);
+  // Personal single, source and removal archives bind ownership on the server.
+  // Batch reads additionally require an organization or same-project role.
+  const batchProjects = useMemo(() => new Set(scopeIds.filter((id) => mineOnly
+    ? !sessionRoles || sessionRoles.some((role) => role.projectId === null || role.projectId === id)
+    : canReviewProjectIds?.includes(id) ?? canReview)), [scopeIds, mineOnly, sessionRoles, canReviewProjectIds, canReview]);
+  const identityScope = useMemo(() => ({ repository, sourceRepository, projectId, scopeIds, batchProjects, canReviewProjectIds,
+    mineOnly, canReview, userId: state.currentUserId, roleId: state.activeRoleId }),
+    [repository, sourceRepository, projectId, scopeIds, batchProjects, canReviewProjectIds, mineOnly, canReview, state.currentUserId, state.activeRoleId]);
   const loadScope = useMemo(() => ({ ...identityScope, identity: identityScope,
     projects: state.configDraft.projects, users: state.users, refresh
   }), [identityScope, state.configDraft.projects, state.users, refresh]);
   const [canonicalProjection, setCanonicalProjection] = useState<{
-    scope: typeof loadScope; rows: ReviewInboxRow[]; error: string | null;
+    scope: typeof loadScope; retained: boolean; rows: ReviewInboxRow[]; error: string | null;
   } | null>(null);
   const currentProjection = canonicalProjection?.scope.identity === identityScope ? canonicalProjection : null;
-  const loading = Boolean(repository && projectId && currentProjection?.scope !== loadScope);
+  const loading = Boolean(repository && scopeIds.length && currentProjection?.scope !== loadScope);
   const error = currentProjection?.error ?? null;
   const [filters, setFilters] = useState<Record<string, string[]>>({});
   const [searchText, setSearchText] = useState("");
@@ -127,20 +137,36 @@ export function ReviewInbox({ projectId, repository, sourceRepository, state, se
   }, []);
 
   useEffect(() => {
-    const { repository, projectId, mineOnly, canReview, projects, users } = loadScope;
-    if (!repository || !projectId) return;
+    const { repository, sourceRepository, scopeIds, batchProjects, mineOnly, projects, users } = loadScope;
+    if (!repository || !scopeIds.length) return;
     let cancelled = false;
     const scope = mineOnly ? { mine: true } : undefined;
-    void Promise.all([
-      repository.listProjectValueChangeRequests?.(projectId, scope).then((response) => response.items) ?? [],
-      (mineOnly || canReview) ? repository.listProjectValueBatchChangeRequests?.(projectId, scope).then((response) => response.items) ?? [] : [],
-      repository.listMemberRemovalRequests?.(projectId, scope).then((response) => response.items) ?? [],
-      sourceRepository?.listSourceRevisionRequests?.(projectId, scope) ?? []
-    ]).then(([values, batches, members, sources]) => {
-      if (cancelled) return;
+    const partialErrors: unknown[] = [];
+    const readProject = async (projectId: string): Promise<ReviewInboxRow[]> => {
+      const [singleResult, batchResult, memberResult, sourceResult] = await Promise.allSettled([
+        repository.listProjectValueChangeRequests?.(projectId, scope).then((response) => response.items) ?? [],
+        batchProjects.has(projectId) ? repository.listProjectValueBatchChangeRequests?.(projectId, scope).then((response) => response.items) ?? [] : [],
+        repository.listMemberRemovalRequests?.(projectId, scope).then((response) => response.items) ?? [],
+        sourceRepository?.listSourceRevisionRequests?.(projectId, scope) ?? []
+      ]);
+      const readRows = <T extends { projectId?: string },>(result: PromiseSettledResult<T[]>): T[] => {
+        if (result.status === "rejected") {
+          partialErrors.push(result.reason);
+          return [];
+        }
+        if (result.value.some((item) => item.projectId && item.projectId !== projectId)) {
+          partialErrors.push(new Error("请求与所属项目不一致，请刷新队列。"));
+          return [];
+        }
+        return result.value;
+      };
+      const values = readRows(singleResult);
+      const batches = readRows(batchResult);
+      const members = readRows(memberResult);
+      const sources = readRows(sourceResult);
       const project = projects.find((item) => item.id === projectId)?.name ?? projectId;
       const userName = (id: string | null) => id === null ? "已注销用户" : users.find((user) => user.id === id)?.name ?? "项目成员";
-      setCanonicalProjection({ scope: loadScope, error: null, rows: [
+      return [
         ...sources.map((request): ReviewInboxRow => ({ id: request.id, kind: "source", projectId, project,
           module: "配置文件", objectLabel: request.fileName, changeSummary: `${request.impact.parameterChanges} 项参数变化 · DTS 来源修改`,
           title: request.reason, submitter: request.submitterName ?? userName(request.submitterUserId),
@@ -177,22 +203,29 @@ export function ReviewInbox({ projectId, repository, sourceRepository, state, se
           handledBy: request.status === "withdrawn" ? request.submitterName ?? userName(request.submitterUserId)
             : request.reviewerName ?? (request.reviewerUserId ? userName(request.reviewerUserId) : undefined),
           createdAt: request.createdAt, status: canonicalStatusLabels[request.status], view: request.status === "pending" ? "pending" : "history" }))
-      ] });
-    }).catch((failure) => {
-      if (!cancelled) setCanonicalProjection((previous) => ({ scope: loadScope,
-        rows: previous?.scope.identity === identityScope ? previous.rows : [],
-        error: presentError(failure, "审核队列加载失败，请重试。") }));
+      ];
+    };
+    void mapChangeProjects(scopeIds, readProject, () => cancelled).then(({ results, errors }) => {
+      if (cancelled) return;
+      const failures = [...errors, ...partialErrors];
+      const error = failures.length ? presentError(failures[0], "审核队列加载失败，请重试。") : null;
+      const rows = results.flat();
+      setCanonicalProjection((previous) => {
+        const retained = Boolean(error && !rows.length && previous?.scope.identity === identityScope);
+        return { scope: loadScope, rows: retained && previous ? previous.rows : rows, error, retained };
+      });
     });
     return () => { cancelled = true; };
   }, [loadScope, identityScope]);
 
   const ensureProjectParameters = runtimeMode === "api" ? parameterActions?.ensureProjectParameters : undefined;
   const projectParameters = useMemo(() => runtimeMode === "api"
-    ? state.parameters.filter((parameter) => parameter.projectId === projectId)
-    : state.parameters, [runtimeMode, state.parameters, projectId]);
-  const parameterById = useMemo(() => new Map(projectParameters.map((parameter) => [parameter.id, parameter])), [projectParameters]);
+    ? state.parameters.filter((parameter) => scopeIds.includes(parameter.projectId))
+    : state.parameters, [runtimeMode, state.parameters, scopeIds]);
+  const parameterById = useMemo(() => new Map(projectParameters.map((parameter) =>
+    [JSON.stringify([parameter.projectId, parameter.id]), parameter])), [projectParameters]);
   const canonicalRows = useMemo(() => (currentProjection?.rows ?? []).map((row) => {
-    const parameter = row.parameterId ? parameterById.get(row.parameterId) : undefined;
+    const parameter = row.parameterId ? parameterById.get(JSON.stringify([row.projectId, row.parameterId])) : undefined;
     return parameter ? { ...row, module: parameter.module || row.module, objectLabel: parameter.name || row.objectLabel,
       changeSummary: row.targetValue !== undefined && parameter.unit ? `${row.changeSummary} ${parameter.unit}` : row.changeSummary } : row;
   }), [currentProjection, parameterById]);
@@ -214,7 +247,7 @@ export function ReviewInbox({ projectId, repository, sourceRepository, state, se
   const moduleRegistry = buildPowerManagementModuleTree(state.configDraft.parameterModules, scopedRows.map((row) => row.module));
   const moduleIdsByName = new Map(moduleRegistry.map((node) => [node.name, node.id]));
   const moduleNodes = buildParameterModuleFilterNodes(scopedRows.map((row) => {
-    const parameter = row.parameterId ? parameterById.get(row.parameterId) : projectParameters.find((item) => item.module === row.module);
+    const parameter = row.parameterId ? parameterById.get(JSON.stringify([row.projectId, row.parameterId])) : projectParameters.find((item) => item.projectId === row.projectId && item.module === row.module);
     return { moduleId: moduleIdsByName.get(row.module) ?? parameter?.moduleId ?? legacyModuleIdFromName(row.module),
       moduleName: row.module, modulePath: parameter?.modulePath };
   }), moduleRegistry);
@@ -246,6 +279,11 @@ export function ReviewInbox({ projectId, repository, sourceRepository, state, se
   const contextModule = params.get("module");
   const selected = requestedId ? visibleRows.find((row) => row.id === requestedId && (!requestedKind || row.kind === requestedKind))
     : visibleRows.find((row) => (!contextProject || row.projectId === contextProject) && (!contextModule || row.module === contextModule)) ?? visibleRows[0];
+  const detailProject = selected?.projectId ?? projectId;
+  const detailCanReview = !mineOnly && (canReviewProjectIds?.includes(detailProject) ?? canReview);
+  const detailParameters = useMemo(() => projectParameters.filter((item) => item.projectId === detailProject),
+    [projectParameters, detailProject]);
+  const selectedIndex = selected ? visibleRows.indexOf(selected) : -1;
   const selectedId = selected?.id;
   const selectedKind = selected?.kind;
   const selectedView = selected?.view;
@@ -290,7 +328,7 @@ export function ReviewInbox({ projectId, repository, sourceRepository, state, se
   const refreshMetadata = () => void ensureProjectParameters?.(failedMetadataProjects, { force: true });
   const changedCanonicalProject = () => {
     changed();
-    void ensureProjectParameters?.([projectId], { force: true });
+    void ensureProjectParameters?.([detailProject], { force: true });
   };
   useReviewQueueKeyboard({ enabled: !interactionBusy, rowIds: visibleRows.map((row) => row.id), selectedId: selected?.id ?? "", onSelect: select,
     onOpenSelected: () => detailRef.current?.focus(), queueRef, detailRef });
@@ -321,7 +359,7 @@ export function ReviewInbox({ projectId, repository, sourceRepository, state, se
         { value: "history", label: <>{mineOnly ? "已结束" : "已处理"}<span aria-hidden="true">{reading ? "…" : incomplete ? "—" : historyCount}</span></>, id: `${tabsId}-history-tab`, panelId: `${tabsId}-history-panel`, disabled: interactionBusy }
       ]} />
       {hasRecords || filtered ? <div className="review-inbox__filters">
-        <SearchField value={searchText} onValueChange={setSearchText} disabled={interactionBusy} ariaLabel="搜索审阅请求" placeholder="搜索变更、原因或提交人" />
+        <SearchField value={searchText} onValueChange={setSearchText} disabled={interactionBusy} ariaLabel="搜索审阅请求" placeholder="搜索项目、变更或提交人" />
         {!mineOnly && view === "pending" ? <label className="review-inbox__assigned"><input type="checkbox" disabled={interactionBusy} checked={assignedOnly}
           onChange={(event) => setAssignedOnly(event.target.checked)} />待我处理</label> : null}
         <Button type="button" variant="ghost" size="sm" aria-expanded={filtersOpen} aria-controls={`${tabsId}-filters`} disabled={interactionBusy} onClick={() => setFiltersOpen((open) => !open)}>
@@ -332,7 +370,7 @@ export function ReviewInbox({ projectId, repository, sourceRepository, state, se
           <legend className="sr-only">按字段筛选</legend>
           <label>类型<SelectControl size="filter" disabled={interactionBusy} ariaLabel="变更类型" value={type} onValueChange={(value) => changeContext("type", value)}
             options={Object.entries(typeLabels).map(([value, label]) => ({ value, label }))} /></label>
-          {scopedRows.some((row) => row.projectId !== projectId) ? <div><span>项目</span><ColumnFilter label="项目" groupLabel="项目筛选"
+          {!projectIds && scopedRows.some((row) => row.projectId !== projectId) ? <div><span>项目</span><ColumnFilter label="项目" groupLabel="项目筛选"
             values={uniqueFilterValues(scopedRows, (row) => row.projectId)} selectedValues={filters.projectId ?? []}
             renderLabel={(id) => {
               const name = allRows.find((row) => row.projectId === id)?.project ?? id;
@@ -366,7 +404,7 @@ export function ReviewInbox({ projectId, repository, sourceRepository, state, se
     <section className="review-queue" ref={queueRef} tabIndex={-1} aria-labelledby={`${tabsId}-queue-heading`}>
       <h2 id={`${tabsId}-queue-heading`} className="sr-only">{queueLabel}</h2>
       <TabPanel id={`${tabsId}-${view}-panel`} aria-labelledby={`${tabsId}-${view}-tab`}>
-        {incomplete ? <SectionError message={`${canonicalRows.length && error ? "队列未能更新，以下为上次读取的结果。" : hasRecords ? "部分请求未能加载，以下结果不完整。" : ""}${error ?? legacyError ?? ""}`} onRetry={changed} /> : null}
+        {incomplete ? <SectionError message={`${canonicalRows.length && currentProjection?.retained ? "队列未能更新，以下为上次读取的结果。" : hasRecords ? "部分请求未能加载，以下结果不完整。" : ""}${error ?? legacyError ?? ""}`} onRetry={changed} /> : null}
         {loading || legacyLoading ? <SectionSkeleton label={mineOnly ? "正在加载我的提交…" : "正在加载审核队列…"} /> : null}
         {metadataLoading ? <SectionSkeleton label="正在加载请求关联的项目参数…" /> : null}
         {failedMetadataProjects.length > 0 ? <SectionError message="部分请求的关联参数加载失败。" onRetry={refreshMetadata} /> : null}
@@ -389,7 +427,9 @@ export function ReviewInbox({ projectId, repository, sourceRepository, state, se
             }
           }}>
           {renderRowSelection ? <TableCell>{renderRowSelection(row)}</TableCell> : null}
-          <TableCell className="change-cell"><span className="review-inbox__summary"><Button type="button" variant="link" size="sm" disabled={interactionBusy} className="review-inbox__detail-button" title={row.title} aria-label={`${row.objectLabel ? `${row.objectLabel}，` : ""}查看 ${row.title} 提交详情`} onClick={(event) => {
+          <TableCell className="change-cell">
+            {row.projectId !== projectId ? <span className="review-inbox__project" title={row.project}><FolderKanban size={13} aria-hidden="true" />{row.project}</span> : null}
+            <span className="review-inbox__summary"><Button type="button" variant="link" size="sm" disabled={interactionBusy} className="review-inbox__detail-button" title={row.title} aria-label={`${row.objectLabel ? `${row.objectLabel}，` : ""}查看 ${row.title} 提交详情`} onClick={(event) => {
             event.stopPropagation(); select(row.id); detailRef.current?.focus();
           }}><span className="review-inbox__detail-label">{row.title || row.objectLabel}</span></Button>
             {row.title && row.objectLabel ? <span className="review-inbox__reason">{row.objectLabel}</span> : null}
@@ -397,7 +437,6 @@ export function ReviewInbox({ projectId, repository, sourceRepository, state, se
             {row.changeSummary ? <span className="review-inbox__value" title={row.changeSummary}>{row.changeSummary}</span> : null}
             <span className="review-inbox__row-meta"><span className="review-inbox__chip">{row.typeLabel ?? (row.kind === "legacy" ? "参数变更" : typeLabels[row.kind])}</span>
               {row.module && row.module !== typeLabels[row.kind === "legacy" ? "legacy" : row.kind] ? <span title={row.module}>{row.module}</span> : null}
-              {row.projectId !== projectId ? <span title={row.project}>{row.project}</span> : null}
             </span>
             <span className="review-inbox__people" title={`提交人：${row.submitter}${row.view === "pending" && row.assignedTo ? `；指派给：${row.assignedTo}` : row.handledBy ? `；实际处理人：${row.handledBy}` : ""}`}>
               {mineOnly ? "我" : row.submitter}{row.view === "pending" && row.assignedTo ? <> <ArrowRight size={12} aria-hidden="true" /> {row.assignedTo}</> : row.handledBy ? <> · {row.handledBy} 处理</> : null}
@@ -406,15 +445,16 @@ export function ReviewInbox({ projectId, repository, sourceRepository, state, se
           <TableCell>{(view === "history" ? row.handledAt : row.createdAt) ? <time dateTime={view === "history" ? row.handledAt : row.createdAt}
             title={formatAbsolute((view === "history" ? row.handledAt : row.createdAt)!)}>{formatRelativeOrAbsolute((view === "history" ? row.handledAt : row.createdAt)!)}</time>
             : view === "history" ? "未记录" : "提交时间未记录"}</TableCell>
-          <TableCell><span className="review-inbox__status" data-pending={row.view === "pending"}>{row.status}</span></TableCell>
+          <TableCell><span className="review-inbox__status" data-tone={row.view === "pending" ? "pending" : /驳回|打回|拒绝/.test(row.status) ? "danger" : /通过|批准|合入/.test(row.status) ? "success" : "neutral"}>{row.status}</span></TableCell>
         </TableRow>)}</TableBody></Table></div> : null}
         {!visibleRows.length && !loading && !legacyLoading && !error && !legacyError ? <div className="review-inbox__empty-table"><Table aria-label={queueLabel} id="review-queue-table"><TableBody><TableRow><TableCell>
-          <SectionEmpty message={filtered ? "没有符合当前筛选条件的请求" : view === "pending" ? mineOnly ? "暂无审核中的提交" : "暂无待审核请求" : mineOnly ? "暂无已处理提交" : "暂无已处理记录"}
+          <SectionEmpty icon={filtered ? <SearchX aria-hidden="true" /> : view === "pending" ? <Inbox aria-hidden="true" /> : <History aria-hidden="true" />}
+            message={filtered ? "没有符合当前筛选条件的请求" : view === "pending" ? mineOnly ? "暂无审核中的提交" : "暂无待审核请求" : mineOnly ? "暂无已处理提交" : "暂无已处理记录"}
             actionLabel={filtered ? "清除筛选" : view === "pending" && historyCount > 0 ? mineOnly ? "查看已处理提交" : "查看已处理记录" : undefined}
             onAction={filtered ? clearFilters : () => changeContext("view", "history")} />
           {filtered || mineOnly || view === "history" ? <p className="review-inbox__empty-description">{filtered ? "调整或清除筛选条件可查看其他请求。" : mineOnly ? view === "pending" ? "在项目参数工作台保存草稿并提交审核后，可在这里跟踪进度。" : "审核通过、被驳回或已撤回的提交会保留在这里。"
             : "已批准、驳回或撤回的请求会保留在这里。"}</p> : null}
-          {mineOnly && onNavigate ? <Button type="button" size="sm" onClick={() => onNavigate(`/parameters?project=${encodeURIComponent(projectId)}`)}>前往参数修改</Button> : null}
+          {mineOnly && onNavigate ? <Button type="button" size="sm" onClick={() => onNavigate(projectId ? `/parameters?project=${encodeURIComponent(projectId)}` : "/parameters")}>前往参数修改</Button> : null}
         </TableCell></TableRow></TableBody></Table></div> : null}
       </TabPanel>
       <div role="tabpanel" id={`${tabsId}-${view === "pending" ? "history" : "pending"}-panel`}
@@ -422,16 +462,24 @@ export function ReviewInbox({ projectId, repository, sourceRepository, state, se
     </section>
     {selected ? <aside className="review-detail" ref={detailRef} tabIndex={-1} aria-labelledby={`${tabsId}-detail-heading`}>
       <h2 id={`${tabsId}-detail-heading`} className="sr-only">{mineOnly ? "提交详情" : "审阅详情"}</h2>
-      <p className="review-inbox__detail-context sr-only">{selected.project} · {selected.typeLabel ?? typeLabels[selected.kind]}</p>
-      {selected.kind === "source" && sourceRepository ? <SourceRevisionReviewPanel key={JSON.stringify([projectId, state.currentUserId, state.activeRoleId, mineOnly, canReview, selected.id])}
-        projectId={projectId} requestId={selected.id} repository={sourceRepository} currentUserId={state.currentUserId} canReview={canReview}
+      <div className="review-inbox__detail-bar">
+        <FolderKanban size={16} aria-hidden="true" />
+        <p className="review-inbox__detail-context" title={selected.project}>{selected.project} · {selected.typeLabel ?? typeLabels[selected.kind]}</p>
+        <span className="review-inbox__position">{selectedIndex + 1} / {visibleRows.length}</span>
+        <Button type="button" variant="ghost" size="sm" aria-label="上一条变更" title="上一条变更" disabled={interactionBusy || selectedIndex <= 0}
+          onClick={() => select(visibleRows[selectedIndex - 1].id)}><ChevronUp size={16} aria-hidden="true" /></Button>
+        <Button type="button" variant="ghost" size="sm" aria-label="下一条变更" title="下一条变更" disabled={interactionBusy || selectedIndex + 1 >= visibleRows.length}
+          onClick={() => select(visibleRows[selectedIndex + 1].id)}><ChevronDown size={16} aria-hidden="true" /></Button>
+      </div>
+      {selected.kind === "source" && sourceRepository ? <SourceRevisionReviewPanel key={JSON.stringify([detailProject, state.currentUserId, state.activeRoleId, mineOnly, detailCanReview, selected.id])}
+        projectId={detailProject} requestId={selected.id} repository={sourceRepository} currentUserId={state.currentUserId} canReview={detailCanReview}
         canViewOrganization={canManageOrganization} refreshVersion={detailRefresh} onRequestsChanged={changedCanonicalProject} onBusyChange={setDetailBusy} />
       : selected.kind === "legacy" ? renderLegacyDetail(selected) : selected.kind === "value" ? <CanonicalProjectValueReviewPanel
-        key={JSON.stringify([projectId, state.currentUserId, state.activeRoleId, mineOnly, canReview, selected.kind, selected.id])} refreshVersion={detailRefresh} projectId={projectId} repository={repository} currentUserId={state.currentUserId} canReview={canReview}
-        mineOnly={mineOnly} initialRequestId={selected.id} detailOnly externalView={view} users={state.users} parameters={projectParameters}
+        key={JSON.stringify([detailProject, state.currentUserId, state.activeRoleId, mineOnly, detailCanReview, selected.kind, selected.id])} refreshVersion={detailRefresh} projectId={detailProject} repository={repository} currentUserId={state.currentUserId} canReview={detailCanReview}
+        mineOnly={mineOnly} allowBatchList={batchProjects.has(detailProject)} initialRequestId={selected.id} detailOnly externalView={view} users={state.users} parameters={detailParameters}
         onRequestsChanged={changedCanonicalProject} onBusyChange={setDetailBusy}
-        onSelectRequest={(id) => { if (id) select(id); }} /> : <CanonicalMemberRemovalReviewPanel key={JSON.stringify([projectId, state.currentUserId, state.activeRoleId, mineOnly, canReview, selected.kind, selected.id])} refreshVersion={detailRefresh}
-          projectId={projectId} repository={repository} currentUserId={state.currentUserId} canReview={canReview} mineOnly={mineOnly}
+        onSelectRequest={(id) => { if (id) select(id); }} /> : <CanonicalMemberRemovalReviewPanel key={JSON.stringify([detailProject, state.currentUserId, state.activeRoleId, mineOnly, detailCanReview, selected.kind, selected.id])} refreshVersion={detailRefresh}
+          projectId={detailProject} repository={repository} currentUserId={state.currentUserId} canReview={detailCanReview} mineOnly={mineOnly}
           initialRequestId={selected.id} detailOnly externalView={view} users={state.users} onRequestsChanged={changedCanonicalProject} onSelectRequest={select} onBusyChange={setDetailBusy} />}
     </aside> : requestedId && !loading && !legacyLoading && !error && !legacyError ? <aside className="review-detail review-inbox__unselected">
       {hiddenSelection ? <><p role="status">当前请求被筛选条件隐藏，清除筛选后可继续查看。</p><Button type="button" variant="outline" onClick={clearFilters}>显示当前请求</Button></>

@@ -22,6 +22,12 @@ describe("parameter-admin project list URL state", () => {
     expect(window.location.search).toBe("?status=maintenance");
     expect(view.result.current.search.page).toBe(1);
   });
+  it("removes retired approval filters from bookmarked project lists", () => {
+    expect(parseParamAdminProjectsSearch("?status=initialization_pending_review").statuses).toEqual([]);
+    expect(parseParamAdminProjectsSearch("?status=archived,initialization_rejected,maintenance").statuses)
+      .toEqual(["archived", "maintenance"]);
+  });
+
   it("parses and serializes the public q, status, and sort keys", () => {
     expect(
       parseParamAdminProjectsSearch("?q=aurora&status=maintenance,initialized&sort=updated-desc")

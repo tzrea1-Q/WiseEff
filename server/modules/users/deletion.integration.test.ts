@@ -10,7 +10,6 @@ import { createDatabase, type Database, type Queryable } from "../../shared/data
 import type { AuthContext } from "../auth/types";
 import { getEntryById, listRevisions } from "../knowledge/repository";
 import { listFileVersions } from "../parameter-files/repository";
-import { getDraftByProject, listPendingReviews } from "../parameters/initializationRepository";
 import { listParameterHistory } from "../parameters/repository";
 import { deleteUser, replaceUserRoles } from "./service";
 
@@ -248,7 +247,7 @@ async function insertDeletionFixture(db: Queryable) {
        id, organization_id, project_id, draft_id, status, submitted_by_user_id, reviewed_by_user_id
      ) values (
        'initialization-review-target', 'org-chargelab', 'project-delete', 'initialization-target',
-       'pending', 'u-target', 'u-target'
+       'retired', 'u-target', 'u-target'
      )`
   );
   await db.query(
@@ -372,14 +371,12 @@ describe.skipIf(!databaseAvailable)("user account deletion PostgreSQL contract",
       listRevisions(db, adminAuth, "00000000-0000-4000-8000-000000000011")
     ).resolves.toMatchObject([{ authorUserId: null }]);
 
-    const retainedInitialization = await getDraftByProject(db, {
-      organizationId: "org-chargelab",
-      projectId: "project-delete"
-    });
-    expect(retainedInitialization).toMatchObject({ ownerUserId: null, createdByUserId: null });
-    await expect(listPendingReviews(db, { organizationId: "org-chargelab" })).resolves.toMatchObject([
-      { submittedByUserId: null, reviewedByUserId: null }
-    ]);
+    const retainedInitialization = await db.query(`select owner_user_id, created_by_user_id from project_parameter_initialization_drafts
+      where organization_id='org-chargelab' and project_id='project-delete'`);
+    expect(retainedInitialization.rows).toEqual([{ owner_user_id: null, created_by_user_id: null }]);
+    expect((await db.query(`select submitted_by_user_id, reviewed_by_user_id from project_parameter_initialization_reviews
+      where organization_id='org-chargelab' and project_id='project-delete'`)).rows)
+      .toEqual([{ submitted_by_user_id: null, reviewed_by_user_id: null }]);
 
     await expect(
       listParameterHistory(db, {

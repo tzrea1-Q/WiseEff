@@ -72,6 +72,15 @@ function repository(source: SourceFixture = diff) {
 }
 
 describe("canonical batch reviewer", () => {
+  it("keeps ordinary value requests readable when the separate batch list is unavailable", async () => {
+    const repo = repository();
+    render(<CanonicalProjectValueReviewPanel projectId="project-1" repository={repo} currentUserId="author-1"
+      mineOnly allowBatchList={false} />);
+    await waitFor(() => expect(repo.listProjectValueChangeRequests).toHaveBeenCalledWith("project-1", { mine: true, status: "pending" }));
+    expect(repo.listProjectValueBatchChangeRequests).not.toHaveBeenCalled();
+    expect(repo.reviewProjectValueChangeRequest).not.toHaveBeenCalled();
+  });
+
   it("refreshes the same batch without losing a cancelled rejection or submitting a decision", async () => {
     const repo = repository();
     const panel = (refreshVersion: number) => <CanonicalProjectValueReviewPanel projectId="project-1"

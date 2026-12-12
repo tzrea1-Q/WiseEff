@@ -51,16 +51,19 @@ export function ParameterSubmissionsPage({
   runtimeMode,
   sessionPermissions,
   sessionRoles,
-  onBusyChange
-}: PageProps) {
+  onBusyChange,
+  projectIds
+}: PageProps & { projectIds?: readonly string[] }) {
   const isApiMode = runtimeMode === "api";
   const sourceRepository = useMemo(() => isApiMode ? runtime?.parameterFileRepository ?? resolveParameterFileRepository("api") : undefined, [isApiMode, runtime?.parameterFileRepository]);
   const canonicalRepository = runtime?.parameterCatalogRepository;
   const contextProjectId = getContextQuery(search).projectId;
-  const canonicalProjectId = contextProjectId || state.activeProjectId;
+  const canonicalProjectId = contextProjectId || (projectIds ? "" : state.activeProjectId);
   const canonicalProject = state.configDraft.projects.find((project) => project.id === canonicalProjectId);
+  const allowedProjects = useMemo(() => new Set(projectIds ?? (canonicalProject ? [canonicalProject.id] : [])), [projectIds, canonicalProject]);
+  const validProject = Boolean(canonicalProject || (projectIds && !canonicalProjectId));
   const currentUser = state.users.find((user) => user.id === state.currentUserId);
-  const projectionScopeKey = JSON.stringify([state.currentUserId, canonicalProjectId]);
+  const projectionScopeKey = JSON.stringify([state.currentUserId, canonicalProjectId, projectIds, runtime?.operatingOrganizationId]);
   const [submissionProjection, setSubmissionProjection] = useState<SubmissionProjectionState>({ scopeKey: projectionScopeKey, status: "idle", rounds: [], error: null });
   const projectionMatchesScope = submissionProjection.scopeKey === projectionScopeKey;
   const [refreshVersion, setRefreshVersion] = useState(0);
@@ -68,12 +71,12 @@ export function ParameterSubmissionsPage({
   // reducer's legacy rounds never decide personal ownership by display name.
   const myRounds = useMemo(() => {
     if (isApiMode) return projectionMatchesScope
-      ? submissionProjection.rounds.filter((round) => round.projectId === canonicalProjectId) : [];
+      ? submissionProjection.rounds.filter((round) => allowedProjects.has(round.projectId)) : [];
     const submitterAliases = new Set(
       currentUser ? getUserDisplayAliases(currentUser) : [activeRoleLabel(state.activeRoleId), "平台用户"]
     );
-    return state.parameterSubmissionRounds.filter((round) => round.projectId === canonicalProjectId && submitterAliases.has(round.submitter));
-  }, [canonicalProjectId, currentUser, isApiMode, projectionMatchesScope, state.activeRoleId, state.parameterSubmissionRounds, submissionProjection.rounds]);
+    return state.parameterSubmissionRounds.filter((round) => allowedProjects.has(round.projectId) && submitterAliases.has(round.submitter));
+  }, [allowedProjects, currentUser, isApiMode, projectionMatchesScope, state.activeRoleId, state.parameterSubmissionRounds, submissionProjection.rounds]);
   const [withdrawTarget, setWithdrawTarget] = useState<LegacySubmissionRound | null>(null);
   const [locationSearch, setLocationSearch] = useState(search);
   const [withdrawingRound, setWithdrawingRound] = useState(false);
@@ -139,7 +142,7 @@ export function ParameterSubmissionsPage({
       setSubmissionProjection({ scopeKey: projectionScopeKey, status: "error", rounds: [], error: "提交记录接口未配置，暂时无法加载。" });
       return;
     }
-    if (!canonicalProject) {
+    if (!validProject || !allowedProjects.size) {
       setSubmissionProjection({ scopeKey: projectionScopeKey, status: "idle", rounds: [], error: null });
       return;
     }
@@ -151,7 +154,7 @@ export function ParameterSubmissionsPage({
     const listSubmissionRounds = parameterRepository.listSubmissionRounds as (
       query: Parameters<SubmissionRoundListMethod>[0] & { mine: true }
     ) => ReturnType<SubmissionRoundListMethod>;
-    void listSubmissionRounds({ projectId: canonicalProject.id, mine: true })
+    void listSubmissionRounds({ ...(canonicalProjectId ? { projectId: canonicalProjectId } : {}), mine: true })
       .then((rounds) => {
         if (cancelled) return;
         setSubmissionProjection({
@@ -171,7 +174,7 @@ export function ParameterSubmissionsPage({
     return () => {
       cancelled = true;
     };
-  }, [canonicalProject, isApiMode, projectionScopeKey, runtime?.parameterRepository, refreshVersion]);
+  }, [canonicalProjectId, validProject, allowedProjects.size, isApiMode, projectionScopeKey, runtime?.parameterRepository, refreshVersion]);
 
   useTopBarActions(
     myRounds.length > 0 ? <Button
@@ -217,7 +220,7 @@ export function ParameterSubmissionsPage({
   };
 
   const renderLegacyDetail = (row: ReviewInboxRow) => {
-    const round = myRounds.find((candidate) => candidate.id === row.id);
+    const round = myRounds.find((candidate) => candidate.id === row.id && candidate.projectId === row.projectId);
     if (!round) return null;
     const readonly = isApiMode && !round.items.some((item) => item.editSubjectKind === "node-enablement");
     const timelineView = deriveSubmissionTimeline(round);
@@ -291,8 +294,8 @@ export function ParameterSubmissionsPage({
 
   return (
     <div className="submission-history-page">
-      {canonicalProject ? <ReviewInbox
-        projectId={canonicalProject.id}
+      {validProject ? <ReviewInbox
+        projectId={canonicalProjectId} projectIds={projectIds}
         repository={isApiMode ? canonicalRepository : undefined}
         sourceRepository={sourceRepository}
         state={state}

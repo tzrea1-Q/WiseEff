@@ -36,8 +36,9 @@ export async function loadFormerRootOverlayFiles(db: Queryable, configSetId: str
         and configuration.organization_id=event.organization_id and configuration.project_id=event.project_id
       join public.project_parameter_files source on source.id=admission.file_id and source.config_set_id=configuration.id
         and source.organization_id=configuration.organization_id and source.project_id=configuration.project_id
-      where configuration.id=$1 and event.app='parameter-admin' and event.kind='project-initialization-approved'
-        and event.action='approve' and event.target_type='project-parameter-initialization-review'
+      where configuration.id=$1 and event.app='parameter-admin'
+        and ((event.kind='project-initialization-approved' and event.action='approve' and event.target_type='project-parameter-initialization-review')
+          or (event.kind='project-source-copied' and event.action='copy' and event.target_type='project' and event.target_id=event.project_id))
         and source.id=any($2::text[])
     union select admission.file_id from public.audit_events event
       join public.dts_config_set configuration on configuration.id=event.target_id

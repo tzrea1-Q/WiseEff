@@ -160,7 +160,7 @@ describe("project parameter initialization", () => {
 
     expect(canSubmitInitializationDraft(draft)).toEqual({
       ok: false,
-      reason: "请至少选择一个参数后再提交初始化审阅。"
+      reason: "请至少选择一个参数后再创建项目。"
     });
   });
 

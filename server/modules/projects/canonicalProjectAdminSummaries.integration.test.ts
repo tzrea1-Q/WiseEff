@@ -281,13 +281,13 @@ describe("canonical project admin summaries", () => {
     const summaries = await listProjectAdminSummaries(db, { organizationId: ORG });
     expect(summaries.map((row) => row.id)).toEqual(PROJECTS);
     for (const projectId of PROJECTS) {
-      const expected = { id: projectId, parameterCount: 1, moduleCount: 0, initializationStatus: "not_initialized" };
+      const expected = { id: projectId, parameterCount: 1, moduleCount: 0, status: "initialized" };
       expect(summaries.find((row) => row.id === projectId)).toMatchObject(expected);
       expect(await getProjectAdminDetail(db, { organizationId: ORG, projectId })).toMatchObject({ ...expected, modules: [] });
     }
     expect(await getProjectAdminDetail(db, { organizationId: ORG, projectId: FOREIGN_PROJECT })).toBeNull();
     expect(await listProjectAdminSummaries(db, { organizationId: FOREIGN_ORG })).toEqual([
-      expect.objectContaining({ id: FOREIGN_PROJECT, parameterCount: 0, moduleCount: 0, initializationStatus: "not_initialized" })
+      expect.objectContaining({ id: FOREIGN_PROJECT, parameterCount: 0, moduleCount: 0, status: "initialized" })
     ]);
   });
 
@@ -313,7 +313,7 @@ describe("canonical project admin summaries", () => {
       expect((await client.query("select source_ref from parameter_catalog.project_parameter_values where id=$1", [binding.currentValueId])).rows)
         .toEqual([{ source_ref: "canonical-binding-identity" }]);
       expect(await getProjectAdminDetail(client, { organizationId: ORG, projectId: PROJECTS[0] }))
-        .toMatchObject({ parameterCount: 1, moduleCount: 0, initializationStatus: "not_initialized" });
+        .toMatchObject({ parameterCount: 1, moduleCount: 0, status: "initialized" });
       const revision = await client.query<{ id: string }>("select id from dts_config_revisions where project_id=$1 and entry_file like 's6-%'", [PROJECTS[0]]);
       const appended = await appendProjectValue({ query: client.query.bind(client) }, {
         snapshot, binding, definitionRevisionId: binding.effectiveRevisionId,
@@ -323,7 +323,7 @@ describe("canonical project admin summaries", () => {
       if (!appended.ok) throw new Error(JSON.stringify(appended.error));
       expect((await client.query("select id from parameter_catalog.project_value_source_pins where project_value_id=$1", [appended.value.currentTip])).rows).toEqual([]);
       expect(await getProjectAdminDetail(client, { organizationId: ORG, projectId: PROJECTS[0] }))
-        .toMatchObject({ parameterCount: 1, moduleCount: 0, initializationStatus: "not_initialized" });
+        .toMatchObject({ parameterCount: 1, moduleCount: 0, status: "initialized" });
       // This owner state is reachable inside its transaction only: the deferred
       // source constraint forbids committing the real current value without a pin.
     } finally {
@@ -346,10 +346,10 @@ describe("canonical project admin summaries", () => {
       values ('count-residual-first',$1,$2,null,'count-residual-spec',$3),('count-residual-second',$1,$2,null,'count-residual-other',$3)`, [ORG, PROJECTS[0], module.rows[0].id]);
     setParameterIdentityMode("legacy");
     expect((await listProjectAdminSummaries(db, { organizationId: ORG })).map((row) => row.parameterCount)).toEqual([2, 1]);
-    expect(await getProjectAdminDetail(db, { organizationId: ORG, projectId: PROJECTS[0] })).toMatchObject({ parameterCount: 2, moduleCount: 0, initializationStatus: "not_initialized" });
+    expect(await getProjectAdminDetail(db, { organizationId: ORG, projectId: PROJECTS[0] })).toMatchObject({ parameterCount: 2, moduleCount: 0, status: "initialized" });
     setParameterIdentityMode("semantic");
     expect((await listProjectAdminSummaries(db, { organizationId: ORG })).map((row) => row.parameterCount)).toEqual([1, 1]);
-    expect(await getProjectAdminDetail(db, { organizationId: ORG, projectId: PROJECTS[0] })).toMatchObject({ parameterCount: 1, moduleCount: 0, initializationStatus: "not_initialized" });
+    expect(await getProjectAdminDetail(db, { organizationId: ORG, projectId: PROJECTS[0] })).toMatchObject({ parameterCount: 1, moduleCount: 0, status: "initialized" });
   });
 
   it("rechecks canonical ownership after waiting for a concurrent source registration", async () => {

@@ -191,7 +191,7 @@ describe("ParameterReviewPage batch advance", () => {
     const dispatch = vi.fn();
     const page = (userId: string) => <TopBarActionsContext.Provider value={{ setActions: () => {}, setLeadingActions: () => {} }}>
       <ParameterReviewPage state={{ ...initialState, activeRoleId: "admin", currentUserId: userId, changeRequests: requests,
-        parameterSubmissionRounds: [], parameterInitializationReviews: [] }} dispatch={dispatch} onNavigate={() => {}}
+        parameterSubmissionRounds: [] }} dispatch={dispatch} onNavigate={() => {}}
         parameterActions={{ reviewChange } as never} search="?project=aurora" runtimeMode="mock" />
     </TopBarActionsContext.Provider>;
     const { rerender } = render(page("u-xu-yun"));

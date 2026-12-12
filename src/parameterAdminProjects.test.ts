@@ -36,30 +36,29 @@ describe("parameterAdminProjects", () => {
     expect(summary.withoutReleasedBaseline).toBeGreaterThanOrEqual(0);
   });
 
-  it("maps API summaries so non-initialized init status wins over ops status", () => {
+  it("ignores retired pending reviews for published projects", () => {
     const row = mapProjectAdminSummaryDto({
       id: "c1-init",
       name: "C1 Init Verify",
       code: "C1-INIT",
       status: "initialized",
-      initializationStatus: "not_initialized",
+      initializationStatus: "initialization_pending_review",
       moduleCount: 0,
       parameterCount: 0,
       openConflictCount: 0,
-      releasedBaselineCount: 0,
+      releasedBaselineCount: 1,
       updatedAt: "2026-08-05T12:00:00.000Z"
     });
-    expect(row.status).toBe("not_initialized");
-    expect(row.statusLabel).toBe("未初始化");
+    expect(row).toMatchObject({ status: "initialized", statusLabel: "在研", baselineLabel: "已发布" });
   });
 
-  it("maps API summaries to ops status once initialization is complete", () => {
+  it("preserves maintenance status despite obsolete rejections", () => {
     const row = mapProjectAdminSummaryDto({
       id: "aurora",
       name: "Aurora",
       code: "AUR",
       status: "maintenance",
-      initializationStatus: "initialized",
+      initializationStatus: "initialization_rejected",
       moduleCount: 1,
       parameterCount: 2,
       openConflictCount: 0,

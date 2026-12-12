@@ -3,7 +3,6 @@ import { expect } from "playwright/test";
 import JSZip from "jszip";
 import { test, catalogAppUrl } from "./helpers/catalogFixtureRuntime";
 import { catalogJson, signInCatalogActor } from "./helpers/catalogBrowser";
-import { acceptanceCast } from "./helpers/cast";
 
 test.use({catalogRuntimeScope:import.meta.url,catalogRuntimeDatabaseUrl:process.env.TEST_DATABASE_URL});
 
@@ -12,9 +11,6 @@ test("references exact published versions from the resource list and historical 
   const post=async(path:string,data:unknown)=>{const response=await catalogJson(page.request,"POST",path,{data});expect(response.status,JSON.stringify(response.body)).toBeGreaterThanOrEqual(200);expect(response.status,JSON.stringify(response.body)).toBeLessThan(300);return (response.body as {item:{id:string;resourceId:string;revision:number;proofToken:string;configSetId:string;members:Array<{id:string;sourceName:string;content:string}>}}).item;};
   const id=`shortcut-${Date.now().toString(36)}`,name="快捷引用验收项目";
   await post("/api/v1/parameters/admin/projects",{id,name,code:"SHORTCUT"});
-  const initialization={projectName:name,projectCode:"SHORTCUT",ownerUserId:acceptanceCast.acceptanceAdmin.userId,sourceProjectIds:[],primarySourceProjectId:null,supplementSourceProjectIds:[],selectedModuleIds:[],selectedRisks:[],selectedSourceBindingIds:[],bindingSnapshots:[],emptyLibrary:true,notes:"Shortcut acceptance"};
-  const draftInit=await catalogJson(page.request,"PUT",`/api/v1/parameters/projects/${id}/initialization/draft`,{data:initialization});expect(draftInit.status).toBe(200);
-  const review=await post(`/api/v1/parameters/projects/${id}/initialization/submit`,{});await post(`/api/v1/parameters/admin/initialization-reviews/${review.id}/approve`,{});
   const zip=new JSZip();zip.file("board.dts",'/dts-v1/; / { model = "Shortcut board"; compatible = "test,shortcut"; };');
   const input={name:"Shortcut board",ownership:"private",archive:{name:"project.zip",contentBase64:await zip.generateAsync({type:"base64"})},sourceConfiguration:{entryFile:"board.dts",overlayOrder:[],buildInputs:{includeSearchPaths:[],defines:{}}}};
   const checked=await post(`/api/v1/projects/${id}/config-set-import/preview`,input);const config=await post(`/api/v1/projects/${id}/config-set-import/apply`,{...input,proofToken:checked.proofToken,reason:"Prepare project",clientMutationId:"shortcut-init"});

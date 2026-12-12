@@ -77,7 +77,8 @@ export function canAccessParameterReviewPage(roleId: string): boolean {
 }
 
 export function projectReviewRoles<T extends { projectId: string | null; roleId: string }>(roles: readonly T[], projectId: string): T[] {
-  return roles.filter((role) => migrateLegacyRoleId(role.roleId) === "admin" || role.projectId === projectId);
+  return roles.filter((role) => (role.projectId === null && migrateLegacyRoleId(role.roleId) === "admin")
+    || role.projectId === projectId);
 }
 
 export function canAccessPage(roleId: string, pageKey: PageKey, scope?: { path: string; runtimeMode: string;

@@ -52,16 +52,7 @@ import { normalizeLegacyChangeHref } from "@/domain/parameters/changeCenterUrl";
 import type { ParameterRepository } from "@/application/ports/ParameterRepository";
 import type { ParameterTopologyRepository } from "@/application/ports/ParameterTopologyRepository";
 import type { ParameterInitializationRepository } from "@/application/ports/ParameterInitializationRepository";
-import {
-  toLegacyInitializationDraft,
-  toLegacyInitializationReview
-} from "@/application/parameters/initializationUiMappers";
-import { createParameterAdminClient } from "@/infrastructure/http/parameterAdminClient";
 import { canAccessPage, canPerform, getRequiredRoleLabel } from "@/app/permissions";
-import type {
-  ProjectInitializationStatus,
-  ProjectParameterInitializationDraft
-} from "@/domain/parameters/types";
 import {
   migrateLegacyRoleId,
   pickPrimaryPlatformRoleId,
@@ -330,14 +321,6 @@ function AppShell({
   const [apiAuthPermissions, setApiAuthPermissions] = useState<string[]>([]);
   const [apiAuthRoles, setApiAuthRoles] = useState<AuthContextDto["roles"] | null>(null);
   const [apiProjectMemberships, setApiProjectMemberships] = useState<AuthContextDto["projectMemberships"]>([]);
-  const initializationKey = JSON.stringify([scopeKey, organizationId, apiAuthStatus, apiAuthPermissions, apiAuthRoles,
-    state.users.find((user) => user.id === state.currentUserId)?.isActive]);
-  const initializationScope = useRef({ key: initializationKey, generation: 0 });
-  const initializationAuth = useRef<string | null>(null);
-  if (initializationScope.current.key !== initializationKey) {
-    initializationScope.current = { key: initializationKey, generation: initializationScope.current.generation + 1 };
-  }
-  const initializationGeneration = initializationScope.current.generation;
   const [homeOrganizationSuspended, setHomeOrganizationSuspended] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsedPreference);
   // Below 768px the sidebar becomes an overlay drawer (ui-design-system §Layout);
@@ -361,9 +344,7 @@ function AppShell({
   const showsApplicationFooter = !isProjectConfigurationWorkbenchPath(path)
     && page.key !== "parameter-review" && page.key !== "parameter-submissions" && page.key !== "parameter-changes";
   const usesProjectScope = page.path !== "/parameters/definitions" && pageUsesProjectScope(page.key);
-  const pageProjectId = page.key === "parameter-changes"
-    ? new URLSearchParams(search).get("project") ?? new URLSearchParams(search).get("projectId") ?? state.activeProjectId
-    : (page.path !== "/parameters/definitions" && (page.key === "parameters" || page.key === "parameter-review" || page.key === "parameter-submissions")
+  const pageProjectId = (page.path !== "/parameters/definitions" && (page.key === "parameters" || page.key === "parameter-review" || page.key === "parameter-submissions")
     ? new URLSearchParams(search).get("project") || new URLSearchParams(search).get("projectId") : null) || state.activeProjectId;
   const xiaozePageContext = useMemo(
     () => ({
@@ -563,181 +544,49 @@ function AppShell({
     ),
     [apiAuthPermissions, appRuntime.parameterCatalogRepository, debuggingAdminCatalogClient, dtsReloadRepositoryClient, parameterRepositoryClient, runtimeMode]
   );
-  const refreshParameterInitializationFromApi = useCallback(async () => {
-    if (runtimeMode !== "api" || pageKeyRef.current === "home") {
-      return;
-    }
-    // Admin-only endpoint; non-admins must not probe it (browser diagnostics treat 403 as failure).
-    const canListInitReviews = apiAuthPermissions.includes("admin:access")
-      && stateRef.current.users.some((user) => user.id === stateRef.current.currentUserId && user.isActive);
-    if (!canListInitReviews) {
-      return;
-    }
-    try {
-      const pending = await parameterInitializationRepositoryClient.listPendingReviews();
-      if (initializationScope.current.generation !== initializationGeneration) return;
-      const drafts: ProjectParameterInitializationDraft[] = [];
-      const statuses: Record<string, ProjectInitializationStatus> = {};
-      for (const review of pending) {
-        const stateDto = await parameterInitializationRepositoryClient.getInitialization(review.projectId);
-        if (initializationScope.current.generation !== initializationGeneration) return;
-        statuses[review.projectId] = stateDto.status;
-        if (stateDto.draft) {
-          drafts.push(toLegacyInitializationDraft(stateDto.draft));
-        }
-      }
-      const existingDrafts = stateRef.current.parameterInitializationDrafts.filter(
-        (draft) => !drafts.some((item) => item.id === draft.id)
-      );
-      const existingReviews = stateRef.current.parameterInitializationReviews.filter(
-        (review) => !pending.some((item) => item.id === review.id)
-      );
-      dispatch({
-        type: "HYDRATE_PARAMETER_INITIALIZATION",
-        drafts: [...drafts, ...existingDrafts],
-        reviews: [...pending.map(toLegacyInitializationReview), ...existingReviews],
-        statuses
-      });
-    } catch {
-      // Background hydrate must not toast — API-mode unit tests and non-review
-      // pages would otherwise accumulate spurious "无法刷新…" notifications.
-    }
-  }, [apiAuthPermissions, initializationGeneration, parameterInitializationRepositoryClient, runtimeMode]);
-
-  const hydratedParameterScope = useRef<number | null>(null);
-  const hydrateActiveProjectInitialization = useCallback(
-    async (projectId: string) => {
-      if (runtimeMode !== "api" || !projectId || hydratedParameterScope.current !== scopeRef.current.generation) {
-        return;
-      }
-      try {
-        const stateDto = await parameterInitializationRepositoryClient.getInitialization(projectId);
-        if (initializationScope.current.generation !== initializationGeneration) return;
-        dispatch({
-          type: "HYDRATE_PROJECT_INITIALIZATION_STATUS",
-          projectId,
-          status: stateDto.status
-        });
-        if (stateDto.draft && apiAuthPermissions.includes("admin:access")) {
-          const legacyDraft = toLegacyInitializationDraft(stateDto.draft);
-          const without = stateRef.current.parameterInitializationDrafts.filter(
-            (draft) => draft.projectId !== projectId
-          );
-          dispatch({
-            type: "HYDRATE_PARAMETER_INITIALIZATION",
-            drafts: [legacyDraft, ...without]
-          });
-        }
-      } catch {
-        // Keep local status when the project is unavailable or unauthorized.
-      }
-    },
-    [apiAuthPermissions, initializationGeneration, parameterInitializationRepositoryClient, runtimeMode]
-  );
-
-  const initializationCreatedProjectIds = useRef(new Set<string>());
   const previewParameterInitializationViaApi = useCallback<ParameterInitializationRepository["previewSnapshot"]>(
     (input) => parameterInitializationRepositoryClient.previewSnapshot(input),
     [parameterInitializationRepositoryClient]
   );
-  const submitParameterInitializationViaApi = useCallback(
+  const createProjectViaApi = useCallback(
     async (
-      action: Extract<AppAction, { type: "SUBMIT_PARAMETER_INITIALIZATION" }>,
-      expectedSnapshots?: Awaited<ReturnType<ParameterInitializationRepository["previewSnapshot"]>>,
+      { draft }: Extract<AppAction, { type: "CREATE_PROJECT_FROM_SELECTION" }>,
+      bindingSnapshots: Awaited<ReturnType<ParameterInitializationRepository["previewSnapshot"]>>,
       sourceConfigSnapshots?: import("@/domain/parameters/initializationTypes").InitializationConfigSnapshot[]
     ) => {
-      const projectCode = action.draft.projectCode.trim().toUpperCase();
-      const projectId = action.draft.projectCode
-        .trim()
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-|-$/g, "");
-      if (!projectId) {
-        return;
+      const adminClient = appRuntime.parameterAdminClient;
+      if (!adminClient || parameterScopeRef.current !== parameterScope) {
+        throw new Error("当前会话已变化，请重新打开新建项目。");
       }
-      try {
-        const adminClient = appRuntime.parameterAdminClient ?? createParameterAdminClient();
-        if (!initializationCreatedProjectIds.current.has(projectId)) {
-          try {
-            await adminClient.createProject({ id: projectId, name: action.draft.projectName.trim(), code: projectCode });
-          } catch (creationError) {
-            if (!sourceConfigSnapshots || (creationError as { code?: string }).code !== "CONFLICT") throw creationError;
-            const existing = await parameterInitializationRepositoryClient.getInitialization(projectId);
-            if (!existing.draft || !["initialization_draft", "initialization_rejected"].includes(existing.status)
-              || existing.draft.createdByUserId !== stateRef.current.currentUserId
-              || existing.draft.projectName !== action.draft.projectName.trim() || existing.draft.projectCode !== projectCode) throw creationError;
-          }
-          initializationCreatedProjectIds.current.add(projectId);
-        }
-        const emptyLibrary =
-          !action.draft.primarySourceProjectId || action.draft.sourceProjectIds.length === 0;
-        let bindingSnapshots = [] as Awaited<
-          ReturnType<ParameterInitializationRepository["previewSnapshot"]>
-        >;
-        if (!emptyLibrary) {
-          bindingSnapshots = expectedSnapshots ?? await parameterInitializationRepositoryClient.previewSnapshot({
-            projectId,
-            primarySourceProjectId: action.draft.primarySourceProjectId,
-            supplementSourceProjectIds: action.draft.supplementSourceProjectIds,
-            selectedSourceBindingIds: action.draft.selectedParameterIds,
-            selectedModuleIds: action.draft.selectedModules,
-            selectedRisks: action.draft.selectedRisks
-          });
-        }
-        const draft = await parameterInitializationRepositoryClient.upsertDraft({
-          projectId,
-          projectName: action.draft.projectName.trim(),
-          projectCode,
-          ownerUserId: action.draft.ownerUserId,
-          sourceProjectIds: emptyLibrary ? [] : action.draft.sourceProjectIds,
-          primarySourceProjectId: emptyLibrary ? null : action.draft.primarySourceProjectId,
-          supplementSourceProjectIds: emptyLibrary ? [] : action.draft.supplementSourceProjectIds,
-          selectedModuleIds: action.draft.selectedModules,
-          selectedRisks: action.draft.selectedRisks,
+      const projectCode = draft.projectCode.trim().toUpperCase();
+      const projectId = projectCode.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+      const projectName = draft.projectName.trim();
+      const emptyLibrary = !draft.sourceProjectIds.length;
+      // The project and the exact selection confirmed in the wizard must commit together.
+      const { id, name, code } = await adminClient.createProject({
+        id: projectId, name: projectName, code: projectCode,
+        seed: {
+          projectName, projectCode, ownerUserId: draft.ownerUserId,
+          sourceProjectIds: draft.sourceProjectIds,
+          primarySourceProjectId: draft.primarySourceProjectId || null,
+          supplementSourceProjectIds: draft.supplementSourceProjectIds,
+          // Filters only affect visible candidates. Hidden selections remain part of the confirmed copy.
+          selectedModuleIds: [], selectedRisks: [],
           selectedSourceBindingIds: bindingSnapshots.map((item) => item.sourceProjectParameterBindingId),
           bindingSnapshots,
           ...(sourceConfigSnapshots ? { sourceConfigSnapshots } : {}),
           emptyLibrary,
-          notes: action.draft.notes
-        });
-        const review = await parameterInitializationRepositoryClient.submit(projectId);
-        dispatch({
-          type: "HYDRATE_PARAMETER_INITIALIZATION",
-          drafts: [toLegacyInitializationDraft(draft), ...stateRef.current.parameterInitializationDrafts],
-          reviews: [toLegacyInitializationReview(review), ...stateRef.current.parameterInitializationReviews],
-          statuses: { [projectId]: "initialization_pending_review" }
-        });
-        dispatch({
-          type: "ADD_PARAMETER_ADMIN_PROJECT",
-          project: { id: projectId, name: action.draft.projectName.trim(), code: projectCode }
-        });
-        dispatch({ type: "ADD_NOTIFICATION", message: `${draft.projectName} 参数初始化已提交审阅。` });
-        setProjectInitOpen(false);
-      } catch (error) {
-        dispatch({ type: "ADD_NOTIFICATION", message: presentError(error, "参数初始化提交失败，请稍后重试。") });
-        if (expectedSnapshots !== undefined) throw error;
-      }
+          notes: draft.notes
+        }
+      });
+      if (parameterScopeRef.current !== parameterScope) return;
+      dispatch({ type: "ADD_PARAMETER_ADMIN_PROJECT", project: { id, name, code } });
+      dispatch({ type: "ADD_NOTIFICATION", message: `${name} 已创建。` });
     },
-    [parameterInitializationRepositoryClient, appRuntime.parameterAdminClient]
-  );
-
-  const handleInitializationWizardDispatch = useCallback(
-    (action: AppAction) => {
-      if (runtimeMode === "api" && action.type === "SUBMIT_PARAMETER_INITIALIZATION") {
-        void submitParameterInitializationViaApi(action);
-        return;
-      }
-      dispatch(action);
-    },
-    [runtimeMode, submitParameterInitializationViaApi]
+    [appRuntime.parameterAdminClient, parameterScope]
   );
 
   const hydrateAuthContext = useCallback((context: AuthContextDto) => {
-    initializationScope.current.generation += 1;
-    const authKey = JSON.stringify([context.user.id, context.user.isActive, context.organization.id, context.roles, context.permissions]);
-    const clearInitialization = initializationAuth.current !== authKey;
-    initializationAuth.current = authKey;
-    if (clearInitialization) initializationCreatedProjectIds.current.clear();
     const primaryRole = pickPrimaryPlatformRoleId(context.roles.map((role) => role.roleId));
     setApiAuthPermissions(context.permissions);
     setApiAuthRoles(context.roles);
@@ -747,8 +596,6 @@ function AppShell({
     dispatch({
       type: "HYDRATE_AUTH_CONTEXT",
       roleId: primaryRole,
-      canReadParameterInitialization: context.user.isActive && context.permissions.includes("admin:access"),
-      clearParameterInitialization: clearInitialization,
       user: {
         id: context.user.id,
         name: context.user.name,
@@ -767,7 +614,6 @@ function AppShell({
   const [apiRuntimeFailures, setApiRuntimeFailures] = useState<ReadonlySet<ApiRuntimeDataDomain>>(
     () => new Set()
   );
-  const [apiRuntimeSynced, setApiRuntimeSynced] = useState(runtimeMode !== "api");
   const [apiRuntimePending, setApiRuntimePending] = useState<ReadonlySet<ApiRuntimeDataDomain>>(
     () => new Set(runtimeMode === "api" ? ["parameters", "logs", "debugging"] : [])
   );
@@ -781,14 +627,12 @@ function AppShell({
     if (previous === null || previous === parameterScope) return;
     domainDataHydratedRef.current = false;
     apiRuntimeGeneration.current += 1;
-    hydratedParameterScope.current = null;
+    setProjectInitOpen(false);
     dispatch({ type: "CLEAR_API_RUNTIME_DOMAIN", domain: "parameters" });
     if (previous.scopeGeneration === scopeGeneration) return;
     dashboardDispatch({ type: "DASHBOARD_SUMMARY_LOADING" });
     dashboardDispatch({ type: "DASHBOARD_HOTSPOTS_LOADING" });
     dispatch({ type: "HYDRATE_LOG_RUNTIME", logs: [] });
-    dispatch({ type: "CLEAR_PARAMETER_INITIALIZATION" });
-    initializationCreatedProjectIds.current.clear();
   }, [runtimeMode, apiAuthStatus, scopeGeneration, parameterScope]);
 
   const refreshApiRuntimeData = useCallback(
@@ -824,10 +668,6 @@ function AppShell({
           next.delete(domain);
           return next;
         });
-        if (domain === "parameters") {
-          hydratedParameterScope.current = failed ? null : scopeRef.current.generation;
-          setApiRuntimeSynced(true);
-        }
       };
       await Promise.all([
         settleDomain("parameters", parameterActions.refresh({ notifyOnFailure: false })),
@@ -852,38 +692,6 @@ function AppShell({
   useEffect(() => {
     stateRef.current = state;
   }, [state]);
-
-  useEffect(() => {
-    if ((runtimeMode === "api" && apiAuthStatus !== "authenticated") || !businessScopeReady || !apiRuntimeSynced || apiRuntimeFailures.has("parameters") || page.key === "home") {
-      return;
-    }
-    const params = new URLSearchParams(search);
-    const urlProjectId = page.key === "parameters" || page.key === "parameter-review" || page.key === "parameter-submissions" || page.key === "parameter-changes"
-      ? params.get("project") ?? params.get("projectId") : null;
-    const projectId = page.key === "parameter-changes" ? urlProjectId ?? state.activeProjectId : urlProjectId || state.activeProjectId;
-    if (!projectId || (page.key === "parameter-changes" && !state.configDraft.projects.some((project) => project.id === projectId))) {
-      return;
-    }
-    void hydrateActiveProjectInitialization(projectId);
-  }, [
-    apiRuntimeSynced,
-    apiAuthStatus,
-    businessScopeReady,
-    apiRuntimeFailures,
-    hydrateActiveProjectInitialization,
-    page.key,
-    runtimeMode,
-    search,
-    state.configDraft.projects,
-    state.activeProjectId
-  ]);
-
-  useEffect(() => {
-    if (runtimeMode !== "api" || apiAuthStatus !== "authenticated" || !businessScopeReady || page.key === "home") {
-      return;
-    }
-    void refreshParameterInitializationFromApi();
-  }, [apiAuthStatus, businessScopeReady, page.key, refreshParameterInitializationFromApi, runtimeMode]);
 
   useEffect(() => {
     pageKeyRef.current = page.key;
@@ -924,9 +732,6 @@ function AppShell({
         hydrateAuthContext(context);
         setApiAuthStatus("authenticated");
         setApiAuthError("");
-        if (pageKeyRef.current === "home") {
-          setApiRuntimeSynced(true);
-        }
       })
       .catch((error) => {
         if (cancelledRef.current) return;
@@ -1134,9 +939,6 @@ function AppShell({
       hydrateAuthContext(session.auth);
       setApiAuthStatus("authenticated");
       setApiAuthError("");
-      if (pageKeyRef.current === "home") {
-        setApiRuntimeSynced(true);
-      }
       dispatch({ type: "ADD_NOTIFICATION", message: "已登录雷泽账号" });
     },
     [hydrateAuthContext]
@@ -1161,10 +963,7 @@ function AppShell({
       setAuthProbeAttempt(attempt => attempt + 1);
       return;
     }
-    initializationScope.current.generation += 1;
-    initializationAuth.current = null;
-    initializationCreatedProjectIds.current.clear();
-    dispatch({ type: "CLEAR_PARAMETER_INITIALIZATION" });
+    setProjectInitOpen(false);
     if (runtimeMode === "api") dispatch({ type: "CLEAR_API_RUNTIME_DOMAIN", domain: "parameters" });
     clearLocalAuthToken();
     setApiAuthRoles(null);
@@ -1172,7 +971,7 @@ function AppShell({
     setApiAuthStatus("unauthenticated");
     setApiAuthError("");
     dispatch({ type: "ADD_NOTIFICATION", message: "已退出登录" });
-  }, [appRuntime.authClient, runtimeMode]);
+  }, [appRuntime.authClient, runtimeMode, setProjectInitOpen]);
 
   const handleUpdateCurrentUserProfile = useCallback(
     async (input: UpdateCurrentUserProfileInput) => {
@@ -1460,12 +1259,12 @@ function AppShell({
         {projectInitOpen ? (
           <ProjectParameterInitializationWizard
             state={state}
-            dispatch={handleInitializationWizardDispatch}
-            onClose={() => setProjectInitOpen(false)}
+            dispatch={dispatch}
+            onClose={() => { if (parameterScopeRef.current === parameterScope) setProjectInitOpen(false); }}
             onPreview={runtimeMode === "api" ? previewParameterInitializationViaApi : undefined}
             onCompletePreview={runtimeMode === "api" ? parameterInitializationRepositoryClient.previewCompleteCopy : undefined}
             ensureProjectParameters={runtimeMode === "api" ? parameterActions.ensureProjectParameters : undefined}
-            onSubmit={runtimeMode === "api" ? submitParameterInitializationViaApi : undefined}
+            onSubmit={runtimeMode === "api" ? createProjectViaApi : undefined}
           />
         ) : null}
       <FeedbackDialog
@@ -1612,7 +1411,7 @@ function Sidebar({
                 const Icon = item.icon;
                 const isActive = (item.key === activePageKey && (item.key !== "parameters" || item.path === activePath))
                   || (item.key === "parameter-changes" && (activePageKey === "parameter-review" || activePageKey === "parameter-submissions"));
-                const href = withBusinessOrganizationScope(projectId && projectRoutes.includes(item.path) ? `${item.path}?project=${encodeURIComponent(projectId)}` : item.path, operatingOrganizationId);
+                const href = withBusinessOrganizationScope(projectId && item.key !== "parameter-changes" && projectRoutes.includes(item.path) ? `${item.path}?project=${encodeURIComponent(projectId)}` : item.path, operatingOrganizationId);
                 return (
                   <Tooltip key={item.path}>
                     <TooltipTrigger asChild>
@@ -1717,18 +1516,12 @@ function TopBar({
   const visibleUserName = currentUser?.name ?? "账户信息暂不可用";
   const projectOptions = state.configDraft.projects.map((project) => ({ value: project.id, label: project.name }));
   const selectedProjectId =
-    page.key === "parameter-changes" ? new URLSearchParams(search).get("project") ?? new URLSearchParams(search).get("projectId") ?? state.activeProjectId
-      : page.key === "parameters" || page.key === "parameter-review" || page.key === "parameter-submissions"
+    page.key === "parameters" || page.key === "parameter-review" || page.key === "parameter-submissions"
       ? new URLSearchParams(search).get("project") || new URLSearchParams(search).get("projectId") || state.activeProjectId : state.activeProjectId;
   const commitProjectChange = (projectId: string) => {
     dispatch({ type: "SET_PROJECT", projectId });
 
-    if (page.key === "parameter-changes") {
-      const params = new URLSearchParams(window.location.search);
-      params.set("project", projectId);
-      params.delete("projectId"); params.delete("request"); params.delete("legacyRequest"); params.delete("memberRequest");
-      onNavigate(`/parameter-changes?${params.toString()}`);
-    } else if (page.key === "parameters" || page.key === "parameter-review" || page.key === "parameter-submissions") {
+    if (page.key === "parameters" || page.key === "parameter-review" || page.key === "parameter-submissions") {
       onNavigate(`/${page.key}?project=${encodeURIComponent(projectId)}`);
     }
   };

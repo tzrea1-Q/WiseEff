@@ -117,7 +117,7 @@ describe.skipIf(!databaseAvailable)("createProjectForAuth", () => {
     expect(state.project_created_audits).toBe("0");
   });
 
-  it("inserts new projects with initialization_status not_initialized", async () => {
+  it("inserts new projects with initialization_status initialized", async () => {
     await createProjectForAuth(
       db,
       adminAuth(),
@@ -129,10 +129,10 @@ describe.skipIf(!databaseAvailable)("createProjectForAuth", () => {
       "select initialization_status from projects where organization_id = $1 and id = $2",
       ["org-1", "nova"]
     );
-    expect(stored.rows).toEqual([{ initialization_status: "not_initialized" }]);
+    expect(stored.rows).toEqual([{ initialization_status: "initialized" }]);
   });
 
-  it("returns initializationStatus not_initialized on create even when ops status is initialized", async () => {
+  it("returns only lifecycle status on creation", async () => {
     const item = await createProjectForAuth(
       db,
       adminAuth(),
@@ -140,10 +140,7 @@ describe.skipIf(!databaseAvailable)("createProjectForAuth", () => {
       { requestId: "req-create" }
     );
 
-    expect(item).toMatchObject({
-      id: "nova",
-      status: "initialized",
-      initializationStatus: "not_initialized"
-    });
+    expect(item).toMatchObject({ id: "nova", status: "initialized" });
+    expect(item).not.toHaveProperty("initializationStatus");
   });
 });

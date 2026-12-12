@@ -1,6 +1,5 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { appReducer } from "@/application/state/appState";
 import { TopBarActionsContext } from "@/components/layout";
 import { initialState } from "@/mockData";
 import type { PrototypeState } from "@/domain/prototype/types";
@@ -38,7 +37,7 @@ function actionSnapshot(button: HTMLElement) {
 }
 
 describe("parameter action panels", () => {
-  it("keeps the five meaningful review and submission actions styled without a duplicate scalar modal", () => {
+  it("keeps the three meaningful review and submission actions styled without a duplicate scalar modal", () => {
     renderReview({ ...initialState, activeRoleId: "admin" });
     fireEvent.click(screen.getByRole("button", { name: `查看 ${initialState.changeRequests[0].title} 提交详情` }));
 
@@ -48,31 +47,6 @@ describe("parameter action panels", () => {
     const reviewActionPanel = advanceAction.closest(".action-panel");
     expect(reviewActionPanel).not.toBeNull();
     const reviewActions = within(reviewActionPanel as HTMLElement).getAllByRole("button");
-
-    cleanup();
-    const initializationState = appReducer(initialState, {
-      type: "SUBMIT_PARAMETER_INITIALIZATION",
-      draft: {
-        projectName: "Zephyr",
-        projectCode: "ZEP",
-        ownerUserId: "u-xu-yun",
-        sourceProjectIds: ["aurora", "nebula"],
-        primarySourceProjectId: "aurora",
-        supplementSourceProjectIds: ["nebula"],
-        selectedModules: ["Battery Safety"],
-        selectedRisks: ["Medium"],
-        selectedParameterIds: ["battery-temp-target"],
-        notes: "Initialize from Aurora"
-      }
-    });
-    renderReview({ ...initializationState, activeRoleId: "admin" }, `?project=${initializationState.parameterInitializationReviews[0].projectId}`);
-    fireEvent.click(screen.getByRole("button", { name: "查看 Zephyr 初始化 提交详情" }));
-
-    const initializationDetail = screen.getByRole("complementary", { name: "审阅详情" });
-    const approveInitialization = within(initializationDetail).getByRole("button", { name: "通过初始化" });
-    const initializationActionPanel = approveInitialization.closest(".action-panel");
-    expect(initializationActionPanel).not.toBeNull();
-    const initializationActions = within(initializationActionPanel as HTMLElement).getAllByRole("button");
 
     cleanup();
     const submissionRound = {
@@ -92,13 +66,10 @@ describe("parameter action panels", () => {
 
     expect([
       ...reviewActions.map(actionSnapshot),
-      ...initializationActions.map(actionSnapshot),
       actionSnapshot(withdrawAction)
     ]).toEqual([
       { name: "通过检视", variant: "default", hasFullClass: false },
       { name: "打回修改", variant: "destructive", hasFullClass: false },
-      { name: "通过初始化", variant: "default", hasFullClass: false },
-      { name: "驳回初始化", variant: "destructive", hasFullClass: false },
       { name: "撤回本轮提交", variant: "destructive", hasFullClass: false }
     ]);
   });

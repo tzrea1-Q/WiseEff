@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { PROJECT_ADMIN_STATUS_LABELS } from "@/parameterAdminProjects";
 import {
   formatCsvQueryParam,
   parseCsvQueryParam
@@ -24,7 +25,7 @@ export function parseParamAdminProjectsSearch(search: string): ParamAdminProject
   const page = Number(params.get("page"));
   return {
     q: params.get("q") ?? "",
-    statuses: parseCsvQueryParam(params.get("status")),
+    statuses: parseCsvQueryParam(params.get("status")).filter((status) => Object.hasOwn(PROJECT_ADMIN_STATUS_LABELS, status)),
     sort: params.get("sort") ?? "name-asc",
     page: Number.isSafeInteger(page) && page > 0 ? page : 1
   };
