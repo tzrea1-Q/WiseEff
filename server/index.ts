@@ -45,7 +45,17 @@ for (const diagnostic of env.XIAOZE_LLM_CONFIG.diagnostics) {
     `[xiaoze-llm-config] ${diagnostic.code}: ${diagnostic.key} -> ${diagnostic.canonicalKey}`
   );
 }
-const db = env.DATABASE_URL ? createPostgresDatabase(env.DATABASE_URL, { tracing: defaultTracingBoundary }) : undefined;
+const db = env.DATABASE_URL ? createPostgresDatabase(env.DATABASE_URL, {
+  tracing: defaultTracingBoundary, pool: { connectionTimeoutMillis: 10_000 }
+}) : undefined;
+// Only the session probe may use these connections. Ordinary requests still
+// authenticate against the business pool and cannot consume this reserve.
+const sessionProbeDb = env.AUTH_MODE === "production" && env.DATABASE_URL
+  ? createPostgresDatabase(env.DATABASE_URL, {
+      tracing: defaultTracingBoundary,
+      pool: { application_name: "wiseeff-session-probe", max: 2, connectionTimeoutMillis: 1_000,
+        lock_timeout: 500, statement_timeout: 2_000 }
+    }) : undefined;
 if (db) await ensureLogWebhookSecretsEncrypted(db);
 const objectStore = db ? createObjectStoreFromEnv(env, { tracing: defaultTracingBoundary }) : undefined;
 const metrics = createMetricsRegistry({ serviceName: "wiseeff-api" });
@@ -186,6 +196,7 @@ const dtsProcess = process.env.WISEEFF_API_PROCESS === "1" && env.AUTH_MODE === 
   ? createDtsProcess() : undefined;
 const server = createWiseEffServerFromEnv({
   dtsProcess,
+  sessionProbeDb,
   db,
   objectStore,
   objectStoreHealth: objectStore,
@@ -231,6 +242,7 @@ async function shutdown() {
 
   server.close(async () => {
     await dtsProcess?.close();
+    await sessionProbeDb?.close();
     process.exit(0);
   });
 }

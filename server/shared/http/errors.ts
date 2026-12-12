@@ -18,6 +18,7 @@ export type ApiErrorCode =
   | "PAYLOAD_TOO_LARGE"
   | "GONE"
   | "RATE_LIMITED"
+  | "SERVICE_UNAVAILABLE"
   | "INTERNAL_ERROR";
 
 /**
@@ -43,6 +44,7 @@ export const API_ERROR_STATUS: Record<ApiErrorCode, number> = {
   PAYLOAD_TOO_LARGE: 413,
   GONE: 410,
   RATE_LIMITED: 429,
+  SERVICE_UNAVAILABLE: 503,
   INTERNAL_ERROR: 500
 };
 

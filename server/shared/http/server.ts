@@ -295,7 +295,7 @@ export function createHttpServer(
     metrics?: MetricsRegistry;
     tracing?: Pick<TracingBoundary, "withSpan">;
     /** Reject forbidden routes before content-type validation or request-body collection. */
-    beforeBody?: (request: { method: HttpMethod; routePattern: string | undefined; headers: RouteRequest["headers"] }) => void;
+    beforeBody?: (request: { method: HttpMethod; routePattern: string | undefined; headers: RouteRequest["headers"] }) => void | (() => void);
     /** Per-request body collection bound; returns the default when the route has no declared limit. */
     maxBodyBytes?: (request: { method: string; path: string; contentType?: string }) => number;
   } = {}
@@ -312,12 +312,13 @@ export function createHttpServer(
       return;
     }
 
+    let release: void | (() => void) = undefined;
     try {
       const url = new URL(request.url ?? "/", "http://localhost");
       const method = request.method as HttpMethod;
       const routePattern = router.matchRoutePattern?.(method, url.pathname);
       const route = routePattern ?? url.pathname;
-      options.beforeBody?.({ method, routePattern, headers: request.headers });
+      release = options.beforeBody?.({ method, routePattern, headers: request.headers });
       const maxBodyBytes = options.maxBodyBytes?.({ method, path: url.pathname, contentType: getContentType(request) }) ?? DEFAULT_MAX_REQUEST_BODY_BYTES;
       const spanAttributes: Record<string, string | number | boolean> = {
         method: request.method ?? "GET",
@@ -407,6 +408,10 @@ export function createHttpServer(
           durationMs: Date.now() - startedAt
         });
       }
+    } finally {
+      // A disconnected client may still own an in-flight write transaction.
+      // Release only after the handler settles, including body parse failures.
+      release?.();
     }
   });
   // Node defaults keepAliveTimeout to 5s. Playwright's APIRequestContext

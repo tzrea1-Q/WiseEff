@@ -40,7 +40,7 @@ function createUserAuthContextResolver(options: AuthContextResolverOptions): Aut
           if (error instanceof ApiError) {
             throw error;
           }
-          throw new ApiError("UNAUTHENTICATED", error instanceof Error ? error.message : "Authentication failed.");
+          throw new ApiError("SERVICE_UNAVAILABLE", "Session lookup is temporarily unavailable.");
         }
       };
     }
@@ -50,8 +50,14 @@ function createUserAuthContextResolver(options: AuthContextResolverOptions): Aut
     }
 
     return async (request) => {
+      let verifiedContext: Awaited<ReturnType<TokenVerifier["verify"]>>;
       try {
-        const verifiedContext = await options.verifier!.verify(request.headers.authorization);
+        verifiedContext = await options.verifier!.verify(request.headers.authorization);
+      } catch (error) {
+        if (error instanceof ApiError) throw error;
+        throw new ApiError("UNAUTHENTICATED", error instanceof Error ? error.message : "Authentication failed.");
+      }
+      try {
         if (!options.db) {
           throw new ApiError("INTERNAL_ERROR", "Database-backed auth context is required when AUTH_MODE=production.");
         }
@@ -69,7 +75,7 @@ function createUserAuthContextResolver(options: AuthContextResolverOptions): Aut
         if (error instanceof ApiError) {
           throw error;
         }
-        throw new ApiError("UNAUTHENTICATED", error instanceof Error ? error.message : "Authentication failed.");
+        throw new ApiError("SERVICE_UNAVAILABLE", "Session lookup is temporarily unavailable.");
       }
     };
   }

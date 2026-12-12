@@ -13,7 +13,6 @@ import type {
 } from "../../../../src/domain/parameters/dashboardTypes";
 import { getPlatformRole, migrateLegacyRoleId } from "../../../../src/domain/users/types";
 import { canReviewParameterStage, canReviewParameters } from "../../parameter-kernel/policy";
-import { hasCurrentCanonicalReviewRole } from "../reviewWorkflowRepository";
 import {
   aggregatePersonalTrend,
   aggregateRiskDistribution,
@@ -124,27 +123,25 @@ async function resolveReviewableProjectIds(
   if (!canReviewParameters(input.auth)) return [];
   const projects = await db.query<{ id: string }>(
     `
-      select id
-        from public.projects
-       where organization_id = $1
-         and ($2::text is null or id = $2)
-         and ($3::text[] is null or id = any($3::text[]))
-       order by id asc
+      select p.id
+        from public.projects p
+       where p.organization_id = $1
+         and ($2::text is null or p.id = $2)
+         and ($3::text[] is null or p.id = any($3::text[]))
+         and exists (
+           select 1 from public.users u
+           join public.user_role_bindings r on r.organization_id = u.organization_id and r.user_id = u.id
+           where u.organization_id = p.organization_id and u.id = $4 and u.is_active
+             and ((r.role_id = 'admin' and r.project_id is null)
+               or (r.role_id = 'software-committer' and r.project_id = p.id))
+         )
+       order by p.id
     `,
-    [parameterOrganizationId(input.auth), input.projectId ?? null, authorizedProjectIds]
+    [parameterOrganizationId(input.auth), input.projectId ?? null, authorizedProjectIds, input.auth.user.id]
   );
-  const reviewable: string[] = [];
-  for (const project of projects.rows) {
-    if (!canReviewParameterStage(input.auth, project.id, "software_review")) continue;
-    if (await hasCurrentCanonicalReviewRole(db, {
-      organizationId: parameterOrganizationId(input.auth),
-      projectId: project.id,
-      userId: input.auth.user.id
-    })) {
-      reviewable.push(project.id);
-    }
-  }
-  return reviewable;
+  // This projection never authorizes a write. Review mutations recheck under lock.
+  return projects.rows.filter(({ id }) => canReviewParameterStage(input.auth, id, "software_review"))
+    .map(({ id }) => id);
 }
 
 function buildHotspotPath(
