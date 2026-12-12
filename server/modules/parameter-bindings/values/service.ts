@@ -30,6 +30,8 @@ import {
   insertBindingHistoryEvent,
   insertProjectValue,
   insertSuccessAudit,
+  insertInitialDtsValues,
+  lockInitialDtsTips,
   loadBindingById,
   loadRestorableSourceBinding,
   loadBindingReplacementState,
@@ -754,6 +756,45 @@ const writeAppend = async (
     },
   };
 };
+
+/** Initialization only. Even a single disagreement rolls the entire group
+ * back to the savepoint. The transaction owner adds the exact source pins. */
+export async function initializeDtsValues(client: ValueClient, commands: readonly AppendProjectValueCommand[]) {
+  return withValueUnitOfWork<string[]>(client, async tx => {
+    const first = commands[0];
+    if (!first) return { ok: true, value: [] };
+    const ids = commands.map(command => command.binding.id);
+    const tips = await lockInitialDtsTips(tx, ids, first.binding.organizationId, first.binding.projectId);
+    if (tips.size !== commands.length) return fail({ kind: "agreement-conflict", reason: "binding-not-found" });
+    const rows = [];
+    for (const command of commands) {
+      const validated = validateAppendCommand(command);
+      if (!validated.ok) return validated;
+      const bindingId = command.binding.id;
+      const stored = tips.get(bindingId)!;
+      if (command.sourceCommit || !command.binding.sourceOccurrenceId || command.snapshot !== first.snapshot
+        || command.source.configRevisionId !== first.source.configRevisionId || stored.current_value_id !== command.expectedTip
+        || stored.catalog_release_id !== command.snapshot.release.id || command.binding.currentValueId !== command.expectedTip) {
+        return fail({ kind: "invalid-command", reason: "initial-dts-scope" });
+      }
+      const agreed = agreeStoredBinding(stored, command.binding);
+      if (!agreed.ok) return agreed;
+      const revision = agreeRevision(command, stored);
+      if (!revision.ok) return revision;
+      const valueDigest = digestProjectValuePayload(command.payload);
+      const id = deriveProjectValueId({ bindingId, definitionRevisionId: command.definitionRevisionId,
+        ...command.source, valueKind: command.payload.kind, valueDigest, expectedTip: command.expectedTip });
+      rows.push({ id, binding_id: bindingId, definition_id: stored.definition_id,
+        definition_revision_id: command.definitionRevisionId, expected_tip: command.expectedTip,
+        source_ref: command.source.sourceRef, config_revision_id: command.source.configRevisionId,
+        value_digest: valueDigest, value_kind: command.payload.kind, value: command.payload.value,
+        history_id: deriveHistoryEventId({ bindingId, oldCurrentValueId: command.expectedTip, newCurrentValueId: id }),
+        audit_id: deriveSuccessAuditId({ bindingId, newCurrentValueId: id }) });
+    }
+    if (!await insertInitialDtsValues(tx, rows)) return fail({ kind: "invalid-command", reason: "initial-dts-write" });
+    return { ok: true, value: rows.map(row => row.id) };
+  });
+}
 
 export const appendProjectValue = async (
   session: pg.Pool | ValueClient,

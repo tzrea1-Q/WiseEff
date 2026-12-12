@@ -573,6 +573,8 @@ describe("ProjectConfigurationWorkbench", () => {
     const published = {id:platformId, name:"CMM", version:1, pins:[], buildInputs:{includeSearchPaths:["headers"],defines:{FEATURE:"1"}}, createdAt:"today"};
     const body = {fileId:"file-board", role:"overlay", sortOrder:0, platformBaselineVersionId:platformId};
     let previewCalls = 0, applied = false;
+    const dtsRepository = createDtsRepository();
+    const requests: Array<string | null> = [];
     const forbiddenRequests: string[] = [];
     const apiClient = createApiClient({baseUrl:"", fetchImpl: async (input, init)=>{
       const path = String(input), data = init?.body ? JSON.parse(String(init.body)) : undefined;
@@ -581,6 +583,7 @@ describe("ProjectConfigurationWorkbench", () => {
         hasChanges:false,requiredPrivatePaths:[],members:[{id:"file-board",sourceName:"aurora-board.dts",role:"overlay",content:plugin}]}});
       if (path.includes("/dts-platform-versions?")) return Response.json({items:[published],total:1});
       if (path.endsWith("/member-addition/preview")) {
+        requests.push(new Headers(init?.headers).get("X-Request-Id"));
         expect(data).toEqual(body); previewCalls++;
         if (previewCalls === 1) return Response.json({error:{code:"VALIDATION_FAILED",message:"配置引用不完整。",details:{
           diagnostics:[{message:"缺少目标节点。",sourceName:"aurora-board.dts",line:2,column:1,rawMessage:"Original unresolved target"},{message:"缺少输入文件。"}]}}},{status:400});
@@ -592,12 +595,13 @@ describe("ProjectConfigurationWorkbench", () => {
           impact:{parameterChanges:1,nodeAdditions:1,nodeRemovals:0,retainedBindings:0,sourceReplacements:0}}});
       }
       if (path.endsWith("/member-addition/apply")) {
+        requests.push(new Headers(init?.headers).get("X-Request-Id"));
         expect(data).toEqual({...body,proofToken:"b".repeat(64),reason:"固定产品平台",clientMutationId:expect.any(String)});
         applied = true; return Response.json({item:{requestId:"request",fileId:"file-board",fileVersionId:"version-board-12",configRevisionId:"first"}});
       }
       throw new Error("Unexpected path " + path);
     }});
-    renderSourceWorkbench({apiClient,
+    renderSourceWorkbench({apiClient, dtsRepository,
       search:`?tab=source&organization=org-1&configSet=cs-default&initialSharedTarget=cs-default&initialSharedResource=${oldPin.resourceId}&initialSharedVersion=${oldPin.versionId}`,
       fileRepository:createFileRepository({downloadVersion:vi.fn(async()=>({fileName:"aurora-board.dts",
       contentType:"text/plain",bytes:new TextEncoder().encode(plugin)}))}), topologyRepository:createTopologyRepository({
@@ -626,9 +630,22 @@ describe("ProjectConfigurationWorkbench", () => {
     fireEvent.click(dialog.getByText("查看将被替换的项目暂存依赖"));
     expect(dialog.getByText(/· legacy/)).toBeVisible();
     expect(apply).toBeDisabled(); expect(applied).toBe(false);
+    const checksBeforeApply = vi.mocked(dtsRepository.getReleaseReadiness).mock.calls.length;
     fireEvent.change(dialog.getByLabelText("变更原因"),{target:{value:"固定产品平台"}}); fireEvent.click(apply);
     await waitFor(()=>expect(applied).toBe(true));
     expect(await screen.findByRole("button",{name:"切换平台基线"})).toBeVisible();
+    expect(new Set(requests).size).toBe(3);
+    expect(requests).not.toContain(null);
+    await waitFor(() => expect(dtsRepository.getReleaseReadiness).toHaveBeenCalledTimes(checksBeforeApply + 1));
+    expect(dtsRepository.getReleaseReadiness).toHaveBeenLastCalledWith(PROJECT.id, "cs-default",
+      expect.objectContaining({ progressId: expect.any(String) }));
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await waitFor(() => expect(dtsRepository.getReleaseReadiness).toHaveBeenCalledTimes(checksBeforeApply + 2));
+    expect(dtsRepository.getReleaseReadiness).toHaveBeenLastCalledWith(PROJECT.id, "cs-default",
+      expect.objectContaining({ cachedOnly: true }));
     expect(forbiddenRequests).toEqual([]);
   });
 

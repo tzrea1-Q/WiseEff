@@ -326,6 +326,34 @@ describe("createReleaseBaselineSession", () => {
     expect(session.restorePreview).toBeNull();
   });
 
+  it("joins repeated loads and resume checks but discards the previous composition after an apply", async () => {
+    const session = createReleaseBaselineSession();
+    let finish!: (item: DtsReleaseReadiness) => void;
+    const pending = new Promise<DtsReleaseReadiness>(resolve => { finish = resolve; });
+    const getReleaseReadiness = vi.fn<DtsStructuredRepository["getReleaseReadiness"]>()
+      .mockReturnValueOnce(pending).mockResolvedValueOnce(readiness({ gateToken: "new" }));
+    const repo = { getReleaseReadiness };
+    const opts = { canAdmin: true, refreshKey: 0, progressId: "first" };
+    session.acknowledgeWarning("old-warning");
+    const checks = [
+      session.refreshReadiness("proj-1", "cs-1", opts, repo),
+      session.refreshReadiness("proj-1", "cs-1", { ...opts, progressId: "second" }, repo),
+      session.refreshReadiness("proj-1", "cs-1", { canAdmin: true, background: true, cachedOnly: true }, repo)
+    ];
+    await Promise.resolve();
+    expect(getReleaseReadiness).toHaveBeenCalledTimes(1);
+    expect(session.readinessProgressId).toBe("first");
+    session.invalidateComposition();
+    expect(session.readinessProgressId).toBeNull();
+    await session.refreshReadiness("proj-1", "cs-1", { ...opts, refreshKey: 1, progressId: "new" }, repo);
+    expect(getReleaseReadiness).toHaveBeenLastCalledWith("proj-1", "cs-1", { acknowledgedWarningIds: [], progressId: "new" });
+    finish(readiness({ gateToken: "stale" }));
+    await Promise.all(checks);
+    expect(session.readiness?.gateToken).toBe("new");
+    expect(session.readinessProgressId).toBeNull();
+    expect(session.readinessError).toBe("");
+  });
+
   it("refreshReadiness skips when not admin; acknowledge toggles ids for next refresh", async () => {
     const getReleaseReadiness = vi.fn(async () => readiness());
     const session = createReleaseBaselineSession();

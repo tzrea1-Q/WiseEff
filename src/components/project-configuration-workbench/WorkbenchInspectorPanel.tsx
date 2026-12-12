@@ -301,7 +301,7 @@ export function WorkbenchInspectorPanel({
             comparing={pendingAction === "compare-baseline"}
             onSelectBaseline={onSelectBaseline} onRetry={onBaselinesRetry} onCompare={onCompareBaseline}
             onOpenRelease={onOpenRelease} onOpenRestore={onOpenRestoreBaseline} onCorrectBaseline={onCorrectBaseline} onSelectCompareMember={onSelectBaselineCompareMember} />
-          {canAdmin ? <details className="configuration-versions-dialog__checks" open={!readinessLoading && (!releaseReadiness?.available || issues.length > 0)}>
+          {canAdmin ? <details className="configuration-versions-dialog__checks" open={readinessLoading || !releaseReadiness?.available || issues.length > 0}>
             <summary>定版检查<span>{checkStatus}</span></summary>{releaseIssues}
           </details> : null}
           {revisionGate ? <details className="configuration-versions-dialog__checks"><summary>高级校验</summary>{revisionGate}</details> : null}

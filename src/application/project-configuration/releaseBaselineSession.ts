@@ -56,6 +56,7 @@ export type ReleaseBaselineSessionSnapshot = {
   baselinesError: string;
   readiness: DtsReleaseReadiness | null;
   readinessLoading: boolean;
+  readinessProgressId: string | null;
   readinessError: string;
   acknowledgedWarningIds: ReadonlySet<string>;
   selectedBaselineId: string | null;
@@ -69,6 +70,14 @@ export type ReleaseBaselineSessionSnapshot = {
   releasedTip: DtsReleaseBaseline | null;
 };
 
+type ReadinessRefresh = {
+  canAdmin: boolean;
+  background?: boolean;
+  cachedOnly?: boolean;
+  progressId?: string;
+  refreshKey?: number;
+};
+
 export type ReleaseBaselineSession = ReleaseBaselineSessionSnapshot & {
   subscribe(listener: () => void): () => void;
   getSnapshot(): ReleaseBaselineSessionSnapshot;
@@ -80,10 +89,11 @@ export type ReleaseBaselineSession = ReleaseBaselineSessionSnapshot & {
   refreshReadiness(
     projectId: string,
     configSetId: string | null,
-    opts: { canAdmin: boolean; background?: boolean },
+    opts: ReadinessRefresh,
     repo: Pick<DtsStructuredRepository, "getReleaseReadiness">
   ): Promise<void>;
   acknowledgeWarning(issueId: string): void;
+  invalidateComposition(): void;
   selectBaseline(baselineId: string | null): void;
   loadPinnedMembers(
     projectId: string,
@@ -129,6 +139,7 @@ function emptySnapshot(): ReleaseBaselineSessionSnapshot {
     baselinesError: "",
     readiness: null,
     readinessLoading: false,
+    readinessProgressId: null,
     readinessError: "",
     acknowledgedWarningIds: new Set(),
     selectedBaselineId: null,
@@ -178,6 +189,7 @@ export function createReleaseBaselineSession(): ReleaseBaselineSession {
     configSetId: string;
     warnings: ReadonlySet<string>;
     reader: DtsStructuredRepository["getReleaseReadiness"];
+    refresh?: ReadinessRefresh;
     result: Promise<DtsReleaseReadiness>;
   } | null = null;
   let baselinesGeneration = 0;
@@ -191,6 +203,7 @@ export function createReleaseBaselineSession(): ReleaseBaselineSession {
       baselinesError,
       readiness,
       readinessLoading,
+      readinessProgressId: pendingReadiness?.refresh?.progressId ?? null,
       readinessError,
       acknowledgedWarningIds,
       selectedBaselineId,
@@ -229,20 +242,29 @@ export function createReleaseBaselineSession(): ReleaseBaselineSession {
     configSetId: string,
     repo: Pick<DtsStructuredRepository, "getReleaseReadiness">,
     warnings: ReadonlySet<string>,
-    background = false
+    refresh?: ReadinessRefresh
   ): Promise<DtsReleaseReadiness> {
-    if (background && pendingReadiness?.projectId === projectId && pendingReadiness.configSetId === configSetId
-      && pendingReadiness.warnings === warnings && pendingReadiness.reader === repo.getReleaseReadiness) {
+    // A passive refresh can join a foreground request. A new command must
+    // always read its own current gate token, even during a background check.
+    if (refresh && pendingReadiness?.projectId === projectId && pendingReadiness.configSetId === configSetId
+      && pendingReadiness.warnings === warnings && pendingReadiness.reader === repo.getReleaseReadiness
+      && (refresh.background || (pendingReadiness.refresh && !pendingReadiness.refresh.background
+        && pendingReadiness.refresh.refreshKey === refresh.refreshKey && pendingReadiness.refresh.cachedOnly === refresh.cachedOnly))) {
       return pendingReadiness.result;
     }
     const generation = ++readinessGeneration;
     if (readiness?.projectId !== projectId || readiness.configSetId !== configSetId) readiness = null;
-    readinessLoading = !background || !readiness;
+    readinessLoading = !refresh?.background || !readiness;
     readinessError = "";
     const result = Promise.resolve().then(async () => {
       try {
-        const item = await repo.getReleaseReadiness(projectId, configSetId, { acknowledgedWarningIds: [...warnings] });
-        if (generation !== readinessGeneration || warnings !== acknowledgedWarningIds) throw new Error("配置或检查状态已变化，请重新确认。");
+        const item = await repo.getReleaseReadiness(projectId, configSetId, {
+          acknowledgedWarningIds: [...warnings],
+          ...(refresh?.progressId && { progressId: refresh.progressId }),
+          ...(refresh?.cachedOnly && { cachedOnly: true })
+        });
+        if (generation !== readinessGeneration || warnings !== acknowledgedWarningIds
+          || item.projectId !== projectId || item.configSetId !== configSetId) throw new Error("配置或检查状态已变化，请重新确认。");
         readiness = item;
         return item;
       } catch (error) {
@@ -259,7 +281,7 @@ export function createReleaseBaselineSession(): ReleaseBaselineSession {
         }
       }
     });
-    pendingReadiness = { projectId, configSetId, warnings, reader: repo.getReleaseReadiness, result };
+    pendingReadiness = { projectId, configSetId, warnings, reader: repo.getReleaseReadiness, result, refresh };
     emit();
     return result;
   }
@@ -279,6 +301,9 @@ export function createReleaseBaselineSession(): ReleaseBaselineSession {
     },
     get readinessLoading() {
       return cached.readinessLoading;
+    },
+    get readinessProgressId() {
+      return cached.readinessProgressId;
     },
     get readinessError() {
       return cached.readinessError;
@@ -362,20 +387,24 @@ export function createReleaseBaselineSession(): ReleaseBaselineSession {
       }
     },
 
+    invalidateComposition() {
+      ++readinessGeneration;
+      pendingReadiness = null;
+      warningScope = null;
+      if (acknowledgedWarningIds.size) acknowledgedWarningIds = new Set();
+      readiness = null;
+      readinessError = "";
+      readinessLoading = false;
+      emit();
+    },
+
     async refreshReadiness(projectId, configSetId, opts, repo) {
       if (!configSetId || !opts.canAdmin) {
-        ++readinessGeneration;
-        pendingReadiness = null;
-        warningScope = null;
-        if (acknowledgedWarningIds.size) acknowledgedWarningIds = new Set();
-        readiness = null;
-        readinessError = "";
-        readinessLoading = false;
-        emit();
+        session.invalidateComposition();
         return;
       }
       try {
-        await checkReadiness(projectId, configSetId, repo, warningsForScope(projectId, configSetId), opts.background);
+        await checkReadiness(projectId, configSetId, repo, warningsForScope(projectId, configSetId), opts);
       } catch {
         // The check publishes the error to the workbench. Commands propagate it to their confirmation dialog.
       }

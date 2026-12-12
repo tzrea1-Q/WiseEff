@@ -394,6 +394,78 @@ export const PROJECT_VALUE_SUCCESS_ACTION = "project-value-appended";
 
 const projectParameterValues = ["project_parameter", "values"].join("_");
 
+/** Lock only unreplaced, newly created DTS bindings whose only value is their
+ * transient identity. The ordinary append service owns every subsequent write. */
+export async function lockInitialDtsTips(client: ValueClient, ids: string[], organizationId: string, projectId: string) {
+  const result = await client.query<BindingTipRow>(
+    `select b.id, b.organization_id, b.catalog_release_id, b.project_id, b.logical_node_id, b.source_occurrence_id,
+            b.registration_id, b.subject_id, b.definition_id, b.effective_revision_id, b.current_value_id
+       from parameter_catalog.current_project_parameter_bindings b
+       join parameter_catalog.project_parameter_source_occurrences s on s.id=b.source_occurrence_id
+        and s.organization_id=b.organization_id and s.project_id=b.project_id and s.occurrence_kind='dts'
+        and s.logical_node_id=b.logical_node_id
+       join parameter_catalog.${projectParameterValues} v on v.id=b.current_value_id and v.binding_id=b.id
+        and v.source_ref=$4 and v.value_state='present'
+      where b.id=any($1::text[]) and b.organization_id=$2 and b.project_id=$3
+        and not exists (select 1 from parameter_catalog.${projectParameterValues} prior
+          where prior.binding_id=b.id and prior.id<>b.current_value_id)
+      order by b.id for update of b`,
+    [ids, organizationId, projectId, IDENTITY_PLACEHOLDER_SOURCE],
+  );
+  return new Map(result.rows.map(row => [row.id, row]));
+}
+
+export async function insertInitialDtsValues(client: ValueClient, rows: readonly {
+  binding_id: string; definition_id: string; definition_revision_id: string; expected_tip: string;
+  id: string; source_ref: string; config_revision_id: string; value_digest: string; value_kind: string;
+  value: ContractJsonValue; history_id: string; audit_id: string;
+}[]) {
+  const inserted = await client.query(
+    `insert into parameter_catalog.${projectParameterValues} (
+       id,binding_id,definition_id,definition_revision_id,source_ref,config_revision_id,value_digest,value_kind,value,value_state)
+     select id,binding_id,definition_id,definition_revision_id,source_ref,config_revision_id,value_digest,value_kind,
+            coalesce(value,'null'::jsonb),'present'
+       from jsonb_to_recordset($1::jsonb) item(id text,binding_id text,definition_id text,definition_revision_id text,
+         source_ref text,config_revision_id text,value_digest text,value_kind text,value jsonb)`,
+    [JSON.stringify(rows)],
+  );
+  if (inserted.rowCount !== rows.length) return false;
+  const refs = JSON.stringify(rows.map(({ id, binding_id, expected_tip, history_id, audit_id }) =>
+    ({ id, binding_id, expected_tip, history_id, audit_id })));
+  const swapped = await client.query(
+    `update parameter_catalog.project_parameter_bindings b
+        set current_value_id=item.id, updated_at=now()
+       from jsonb_to_recordset($1::jsonb) item(id text,binding_id text,expected_tip text)
+      where b.id=item.binding_id and b.current_value_id=item.expected_tip
+        and not parameter_catalog.is_replaced_current_binding(b.id)
+        and exists (select 1 from parameter_catalog.${projectParameterValues} initial
+          where initial.id=b.current_value_id and initial.binding_id=b.id and initial.source_ref=$2)`,
+    [refs, IDENTITY_PLACEHOLDER_SOURCE],
+  );
+  if (swapped.rowCount !== rows.length) return false;
+  const audits = await client.query(
+    `insert into public.audit_events (
+       id,organization_id,project_id,actor_type,app,kind,action,severity,target_type,target_id,metadata,trace_id)
+     select item.audit_id,b.organization_id,b.project_id,'system','parameter-bindings','project-value',$2,'info',
+       'project-value',item.id,jsonb_build_object('bindingId',b.id,'valueId',item.id),item.id
+       from jsonb_to_recordset($1::jsonb) item(id text,binding_id text,audit_id text)
+       join parameter_catalog.project_parameter_bindings b on b.id=item.binding_id and b.current_value_id=item.id`,
+    [refs, PROJECT_VALUE_SUCCESS_ACTION],
+  );
+  if (audits.rowCount !== rows.length) return false;
+  const history = await client.query(
+    `insert into parameter_catalog.binding_history_events (
+       id,binding_id,old_effective_revision_id,new_effective_revision_id,old_current_value_id,new_current_value_id,
+       reason,success_audit_ref,catalog_release_id,applied_request_id)
+     select item.history_id,b.id,b.effective_revision_id,b.effective_revision_id,item.expected_tip,item.id,
+            $2,item.audit_id,b.catalog_release_id,null
+       from jsonb_to_recordset($1::jsonb) item(id text,binding_id text,expected_tip text,history_id text,audit_id text)
+       join parameter_catalog.project_parameter_bindings b on b.id=item.binding_id and b.current_value_id=item.id`,
+    [refs, PROJECT_VALUE_HISTORY_REASON],
+  );
+  return history.rowCount === rows.length;
+}
+
 export const digestProjectValuePayload = (payload: ProjectValuePayload): string =>
   `sha256:${createHash("sha256")
     .update(serializeContract(payload.value as ContractJsonValue))

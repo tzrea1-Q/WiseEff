@@ -1,5 +1,6 @@
 export {
   appendProjectValue,
+  initializeDtsValues,
   createProjectValueService,
   isReplacedCurrentBinding,
   mutateExistingProjectValue,

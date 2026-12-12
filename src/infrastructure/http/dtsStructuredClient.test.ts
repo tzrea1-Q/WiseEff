@@ -3,6 +3,17 @@ import { describe, expect, it, vi } from "vitest";
 import { createDtsStructuredClient } from "./dtsStructuredClient";
 
 describe("createDtsStructuredClient", () => {
+  it("does not silently start a full check when a background readiness check misses the cache", async () => {
+    const get = vi.fn().mockResolvedValue({ item: null });
+    const client = createDtsStructuredClient({ get } as never);
+    await expect(client.getReleaseReadiness("proj", "set", {
+      acknowledgedWarningIds: ["warning"], cachedOnly: true, progressId: "check"
+    })).rejects.toThrow(/请重新检查/);
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(get).toHaveBeenCalledWith("/api/v1/projects/proj/config-sets/set/release-readiness?acknowledgedWarningIds=warning",
+      { headers: { "X-WiseEff-Cached-Only": "1", "X-Request-Id": "check" } });
+  });
+
   it("encodes organization scope on structure and search and preserves navigation metadata", async () => {
     const navigation = { status: "ready", catalogReleaseId: "release-1", managedNodePaths: ["soc/charger"] };
     const get = vi.fn().mockResolvedValueOnce({ nodes: [], navigation }).mockResolvedValueOnce({ hits: [] });

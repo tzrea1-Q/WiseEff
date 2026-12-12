@@ -70,6 +70,10 @@ Platform preview, apply and revision validation use per-process limits. Existing
 
 One overlay allows up to 660 seconds of native tool execution by default. Each additional overlay adds 120 seconds. Allow for preprocessing and application work when checking custom proxy response deadlines and PostgreSQL `idle_in_transaction_session_timeout` or `transaction_timeout` where configured. Explicit caller limits such as device preflight take precedence. Offline binding lint retains its 30-second default.
 
+In production with `WISEEFF_API_PROCESS=1`, production authentication and PostgreSQL, the API starts a DTS child in the same container on demand. It uses a separate database pool of up to six connections named `wiseeff-dts`. Preview, apply, full readiness, snapshot creation and release share two active slots and six queued slots. A full queue returns HTTP 429. Progress and cache-only probes have separate slots. After an interruption, refresh the revision before retrying a write.
+
+Group API `dts-operation-stage` events by `requestId` to compare stage duration (`stageElapsedMs`) and cumulative time (`elapsedMs`) for preview, apply and readiness. A `cache` stage records `hit` for a cached result, `joined` for an identical compile in flight, or `pinned` for the commit check against this operation’s preflight. The process retains only successful strict compiler results for up to 30 minutes, 64 entries and 16 MiB. The first check after a restart may merge again.
+
 Filter API logs for `dts-toolchain-stage` and group by `runId`. Compare `elapsedMs`, `timeoutMs`, `status`, `exitCode` and tool versions. Each successful base, overlay or merge event reports its binary size in `outputBytes`. Overlay indexes start at zero. With no overlays, the base DTB is the effective DTB and no merge or merged-tree check runs.
 
 ## Graphical Monitoring

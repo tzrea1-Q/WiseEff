@@ -12,6 +12,7 @@ import {
   type WorkbenchCanvasMode
 } from "@/components/project-configuration-workbench/workbenchInspectorModel";
 import { formatWorkbenchPath } from "@/components/project-configuration-workbench/workbenchShellHelpers";
+import { createGovernanceIdempotencyKey } from "@/features/parameter-catalog-governance/governanceState";
 
 export type UseWorkbenchBaselineOrchestrationParams = {
   projectId: string;
@@ -26,7 +27,7 @@ export type UseWorkbenchBaselineOrchestrationParams = {
   selectedMemberFileId: string | null;
   selectedBaselineId: string | null;
   baselines: Array<{ id: string; name: string }>;
-  acknowledgedWarningIds: ReadonlySet<string>;
+  platformBacked: boolean;
   canvasMode: WorkbenchCanvasMode;
   historyVersionId: string | null;
   candidateId: string | null;
@@ -52,7 +53,7 @@ export function useWorkbenchBaselineOrchestration(params: UseWorkbenchBaselineOr
     selectedMemberFileId,
     selectedBaselineId,
     baselines,
-    acknowledgedWarningIds,
+    platformBacked,
     canvasMode,
     historyVersionId,
     candidateId,
@@ -79,7 +80,10 @@ export function useWorkbenchBaselineOrchestration(params: UseWorkbenchBaselineOr
     };
     const onResume = () => {
       if (canAdmin && selectedConfigSetId && document.visibilityState === "visible") {
-        void releaseBaselineSession.refreshReadiness(projectId, selectedConfigSetId, { canAdmin, background: true }, dtsRepository);
+        // Refresh pending reviews on return without starting a platform compile.
+        void releaseBaselineSession.refreshReadiness(projectId, selectedConfigSetId, {
+          canAdmin, background: true, cachedOnly: platformBacked
+        }, dtsRepository);
       }
     };
     window.addEventListener("wiseeff:canonical-requests-changed", onRequestChanged);
@@ -90,7 +94,7 @@ export function useWorkbenchBaselineOrchestration(params: UseWorkbenchBaselineOr
       window.removeEventListener("focus", onResume);
       document.removeEventListener("visibilitychange", onResume);
     };
-  }, [canAdmin, dtsRepository, projectId, releaseBaselineSession, selectedConfigSetId]);
+  }, [canAdmin, dtsRepository, platformBacked, projectId, releaseBaselineSession, selectedConfigSetId]);
 
   useEffect(() => {
     void releaseBaselineSession.loadBaselines(
@@ -104,11 +108,13 @@ export function useWorkbenchBaselineOrchestration(params: UseWorkbenchBaselineOr
     void releaseBaselineSession.refreshReadiness(
       projectId,
       selectedConfigSetId,
-      { canAdmin },
+      { canAdmin, refreshKey: readinessRetry,
+        progressId: canAdmin && selectedConfigSetId && apiMode && typeof globalThis.crypto?.getRandomValues === "function"
+          ? createGovernanceIdempotencyKey() : undefined },
       dtsRepository
     );
   }, [
-    acknowledgedWarningIds,
+    apiMode,
     canAdmin,
     dtsRepository,
     projectId,
@@ -116,6 +122,19 @@ export function useWorkbenchBaselineOrchestration(params: UseWorkbenchBaselineOr
     releaseBaselineSession,
     selectedConfigSetId
   ]);
+
+  function acknowledgeWarning(issueId: string) {
+    releaseBaselineSession.acknowledgeWarning(issueId);
+    // The server owns release permission. Re-evaluate acknowledgements against
+    // cached validation only. Save and release still do fresh authoritative checks.
+    void releaseBaselineSession.refreshReadiness(projectId, selectedConfigSetId,
+      { canAdmin, cachedOnly: platformBacked }, dtsRepository);
+  }
+
+  function refreshComposition() {
+    releaseBaselineSession.invalidateComposition();
+    setReadinessRetry(value => value + 1);
+  }
 
   useEffect(() => {
     const requested = queryValue(search, "baseline");
@@ -430,6 +449,8 @@ export function useWorkbenchBaselineOrchestration(params: UseWorkbenchBaselineOr
     setBaselinesRetry,
     readinessRetry,
     setReadinessRetry,
+    refreshComposition,
+    acknowledgeWarning,
     handleOpenCreateBaseline,
     createWorkbenchBaseline,
     selectWorkbenchBaseline,

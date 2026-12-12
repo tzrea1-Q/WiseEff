@@ -14,6 +14,7 @@ export class WiseEffApiError extends Error {
 }
 
 type Authorization = string | { value: string; readSignal: AbortSignal } | undefined;
+type RequestOptions = { signal?: AbortSignal; headers?: Record<string, string> };
 
 type ApiClientOptions = {
   baseUrl: string;
@@ -83,17 +84,17 @@ export function createApiClient({ baseUrl, authorization, getAuthorization, onAu
   }
 
   return {
-    get: <T>(path: string, options?: { signal?: AbortSignal }) =>
+    get: <T>(path: string, options?: RequestOptions) =>
       request<T>(path, {
         method: "GET",
         ...options,
-        headers: { Accept: "application/json" }
+        headers: { ...options?.headers, Accept: "application/json" }
       }),
-    post: <T>(path: string, body: unknown, options?: { signal?: AbortSignal }) =>
+    post: <T>(path: string, body: unknown, options?: RequestOptions) =>
       request<T>(path, {
         method: "POST",
         ...options,
-        headers: { Accept: "application/json", "Content-Type": "application/json" },
+        headers: { ...options?.headers, Accept: "application/json", "Content-Type": "application/json" },
         body: JSON.stringify(body)
       }),
     put: <T>(path: string, body: unknown) =>

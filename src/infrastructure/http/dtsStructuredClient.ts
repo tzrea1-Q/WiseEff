@@ -143,9 +143,14 @@ export function createDtsStructuredClient(client: ApiClient = createDefaultApiCl
         query.set("acknowledgedWarningIds", options.acknowledgedWarningIds.join(","));
       }
       const suffix = query.toString() ? `?${query.toString()}` : "";
-      const response = await client.get<ItemEnvelope<DtsReleaseReadiness>>(
-        `${routeReleaseReadiness(projectId, configSetId)}${suffix}`
-      );
+      const path = `${routeReleaseReadiness(projectId, configSetId)}${suffix}`;
+      const headers: Record<string, string> = {};
+      if (options?.progressId) headers["X-Request-Id"] = options.progressId;
+      if (options?.cachedOnly) headers["X-WiseEff-Cached-Only"] = "1";
+      const response = Object.keys(headers).length
+        ? await client.get<ItemEnvelope<DtsReleaseReadiness | null>>(path, { headers })
+        : await client.get<ItemEnvelope<DtsReleaseReadiness>>(path);
+      if (!response.item) throw new Error("当前配置没有可复用的校验结果，请重新检查。");
       return response.item;
     },
     async createBaseline(projectId, configSetId, input: CreateBaselineInput) {

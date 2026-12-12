@@ -9,6 +9,8 @@ export type RouteRequest = {
   query: Record<string, string | string[]>;
   headers: Record<string, string | string[] | undefined>;
   requestId: string;
+  /** Queued work can be withdrawn until dispatch. Dispatched writes own their transaction. */
+  signal?: AbortSignal;
   clientIp?: string;
   body: unknown;
 };
@@ -21,6 +23,7 @@ export type RouteResponse = {
   status: number;
   text: string;
   contentType: string;
+  headers?: Record<string, string>;
 } | {
   status: number;
   bytes: Buffer;

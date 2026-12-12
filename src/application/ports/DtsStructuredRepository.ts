@@ -376,7 +376,7 @@ export interface DtsStructuredRepository {
   getReleaseReadiness(
     projectId: string,
     configSetId: string,
-    options?: { acknowledgedWarningIds?: string[] }
+    options?: { acknowledgedWarningIds?: string[]; progressId?: string; cachedOnly?: boolean }
   ): Promise<DtsReleaseReadiness>;
   createBaseline(projectId: string, configSetId: string, input: CreateBaselineInput): Promise<DtsReleaseBaseline>;
   compareBaseline(

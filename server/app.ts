@@ -61,6 +61,7 @@ import { registerUserRoutes } from "./modules/users/routes";
 import { registerWorkflowPublicationRoutes } from "./modules/workflow-publication/routes";
 import { registerParameterCatalogApi } from "./modules/parameter-catalog-api/productionWire";
 import { createHttpServer, DEFAULT_MAX_REQUEST_BODY_BYTES } from "./shared/http/server";
+import { dtsProcessLane, type createDtsProcess } from "./shared/http/dtsProcess";
 import { DEBUG_CATALOG_MAX_DOCUMENT_BYTES } from "./modules/debugging/schemas";
 import { createRouter, type HttpMethod, type RouteRequest } from "./shared/http/router";
 import { isRootDatabase, type Database } from "./shared/database/client";
@@ -110,6 +111,7 @@ type DeviceBridgeEnv = Pick<
 >;
 
 export type WiseEffServerOptions = {
+  dtsProcess?: ReturnType<typeof createDtsProcess>;
   agentCheckpointer?: XiaozeCheckpointer;
   db?: Database;
   /** Optional server-owned DTS refusal writer when the supplied DB is not the pool root. */
@@ -147,6 +149,13 @@ export function buildWiseEffRouter(options: WiseEffServerOptions = {}) {
   router.handle = async (request) => {
     const pattern = router.matchRoutePattern(request.method, request.path);
     requireIntegrationRouteAccess(request.method, pattern, request.headers.authorization);
+    const lane = options.dtsProcess && dtsProcessLane(request.method, pattern, request.headers["x-wiseeff-cached-only"]);
+    if (lane && options.dtsProcess) {
+      // Authenticate before admission. The worker runs this same router without
+      // delegation, revalidating the credential and organization after queueing.
+      await authResolver(request);
+      return options.dtsProcess.run(lane, request);
+    }
     if (options.db && pattern && request.method !== "GET" && !isIntegrationAuthorization(request.headers.authorization)
       && !isRetiredCatalogWriteRoute(request.method, pattern)
       && !pattern.startsWith("/api/v1/auth/") && !pattern.startsWith("/api/v1/me/") && pattern !== "/api/v1/me"
@@ -674,6 +683,7 @@ function attachDeviceBridgeServer(
 
 export function createWiseEffServerFromEnv(
   options: {
+    dtsProcess?: WiseEffServerOptions["dtsProcess"];
     db?: Database;
     objectStore?: ObjectStore;
     catalogArchiveStore?: ArchiveObjectStore;
@@ -692,18 +702,20 @@ export function createWiseEffServerFromEnv(
     logWebhooks?: LogWebhookRouteContext;
   }
 ) {
-  const verifier =
-    options.env.AUTH_MODE === "production" && options.env.AUTH_PROVIDER !== "local"
-      ? options.authVerifierFactory?.(options.env) ?? createVerifierFromEnv(options.env)
-      : undefined;
   return createWiseEffServer({
     ...options,
     catalogArchiveStore: options.catalogArchiveStore ?? (options.env.WISEEFF_CATALOG_ARCHIVE_ROOT
       ? createLocalArchiveObjectStore(options.env.WISEEFF_CATALOG_ARCHIVE_ROOT) : undefined),
     catalogArchiveKey: options.catalogArchiveKey ?? (options.env.WISEEFF_CATALOG_ARCHIVE_KEY_HEX
       ? Buffer.from(options.env.WISEEFF_CATALOG_ARCHIVE_KEY_HEX, "hex") : undefined),
-    auth: { mode: options.env.AUTH_MODE, verifier }
+    auth: serverAuthFromEnv(options.env, options.authVerifierFactory)
   });
+}
+
+export function serverAuthFromEnv(env: ServerEnv, factory?: (env: ServerEnv) => TokenVerifier) {
+  const verifier = env.AUTH_MODE === "production" && env.AUTH_PROVIDER !== "local"
+    ? factory?.(env) ?? createVerifierFromEnv(env) : undefined;
+  return { mode: env.AUTH_MODE, verifier };
 }
 
 function createVerifierFromEnv(env: ServerEnv): TokenVerifier {

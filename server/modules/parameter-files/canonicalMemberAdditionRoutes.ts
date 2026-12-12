@@ -8,6 +8,8 @@ import { createUserInvocation } from "../auth/trustedInvocation";
 import type { AuthContext } from "../auth/types";
 import type { ObjectStore } from "../logs/objectStore";
 import { applyCanonicalMemberAddition, previewCanonicalMemberAddition } from "./canonicalMemberAddition";
+import { readDtsProgress, trackDtsOperation } from "./dtsProgress";
+import { canAdminParameters } from "../parameter-kernel/policy";
 import { memberAdditionBodySchema, memberAdditionApplyBodySchema, memberAdditionIntentActionSchema, memberAdditionIntentRegisterSchema } from "../contracts/dtoSchemas/canonicalMemberAddition";
 import { listMemberAdditionIntents, reserveMemberAddition, resolveMemberAdditionIntent } from "./canonicalMemberAdditionIntents";
 import { readCurrentJsonInstances, readJsonCorrectionSchemas } from "./canonicalJsonSource";
@@ -33,12 +35,24 @@ export function registerCanonicalMemberAdditionRoutes(router: WiseEffRouter, opt
     if (operation === "preview") {
       const body = memberAdditionBodySchema.safeParse(request.body);
       if (!body.success) throw new ApiError("VALIDATION_FAILED", "文件、用途、顺序或 JSON 映射不完整。", { issues: body.error.issues });
-      return { status: 200, body: { item: await previewCanonicalMemberAddition(options.db, options.objectStore, auth, { ...params.data, ...body.data }, security) } };
+      const item = await trackDtsOperation(auth, params.data, request.requestId, operation,
+        () => previewCanonicalMemberAddition(options.db!, options.objectStore!, auth, { ...params.data, ...body.data }, security));
+      return { status: 200, body: { item } };
     }
     const body = memberAdditionApplyBodySchema.safeParse(request.body);
     if (!body.success) throw new ApiError("VALIDATION_FAILED", "确认预览、原因或操作编号不完整。", { issues: body.error.issues });
-    return { status: 200, body: { item: await applyCanonicalMemberAddition(options.db, options.objectStore, auth, { ...params.data, ...body.data }, security) } };
+    const item = await trackDtsOperation(auth, params.data, request.requestId, operation,
+      () => applyCanonicalMemberAddition(options.db!, options.objectStore!, auth, { ...params.data, ...body.data }, security));
+    return { status: 200, body: { item } };
   }
+  router.get("/api/v1/projects/:projectId/config-sets/:configSetId/member-addition/progress", async request => {
+    const auth = await parameterRequestAccess(options.db, createUserInvocation(await options.getCurrentAuthContext(request)), request);
+    if (!canAdminParameters(auth)) throw new ApiError("FORBIDDEN", "需要配置管理权限。");
+    const id = z.string().uuid().safeParse(request.query.progressId);
+    if (!id.success) throw new ApiError("VALIDATION_FAILED", "无效的进度编号。");
+    const scope = { projectId: request.params.projectId!, configSetId: request.params.configSetId! };
+    return { status: 200, headers: { "Cache-Control": "no-store" }, body: { item: readDtsProgress(auth, scope, id.data) } };
+  });
   router.post("/api/v1/projects/:projectId/config-sets/:configSetId/member-addition/preview", (request) => handle(request, "preview"));
   router.post("/api/v1/projects/:projectId/config-sets/:configSetId/member-addition/apply", (request) => handle(request, "apply"));
   async function correctPath(request: RouteRequest, operation: "preview" | "apply") {

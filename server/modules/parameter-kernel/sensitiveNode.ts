@@ -331,7 +331,8 @@ async function resolveTrustedSensitiveNodeMatch(
     compatible?: string | null;
     /** True when compatible (including null) came from an exact server-owned logical-node revision. */
     compatibleIsAuthoritative?: boolean;
-  }
+  },
+  policies?: SensitiveNodeRule[]
 ) {
   const nodePath = input.nodePath.trim();
   if (!nodePath) return null;
@@ -373,7 +374,7 @@ async function resolveTrustedSensitiveNodeMatch(
       sourceFileVersionId
     });
   }
-  const rules = await listSensitiveNodeRules(db, {
+  const rules = policies ?? await listSensitiveNodeRules(db, {
     organizationId: input.organizationId,
     projectId: input.projectId
   });
@@ -402,11 +403,7 @@ export function assertTrustedSensitiveNodeWriteContext<T extends TrustedSensitiv
   return { ...context, invocation, requestId: context.requestId.trim() };
 }
 
-/** Shared trusted-provenance guard for parameter-sensitive production writes. */
-export async function assertTrustedSensitiveNodeWriteAllowed(
-  db: Queryable,
-  auth: AuthContext,
-  input: {
+type TrustedNodeWrite = {
     organizationId: string;
     projectId: string;
     nodePath: string;
@@ -419,8 +416,32 @@ export async function assertTrustedSensitiveNodeWriteAllowed(
     invocation: TrustedInvocationContext;
     requestId: string;
     refusalSink: TrustedRefusalAuditSink;
+};
+
+/** One policy snapshot for a complete server-resolved configuration. The caller
+ * cannot supply rules or bypass the normal invocation and refusal-audit checks. */
+export async function assertTrustedRevisionNodesAllowed(db: Queryable, auth: AuthContext,
+  scope: TrustedSensitiveNodeWriteContext & { organizationId: string; projectId: string },
+  nodes: readonly { nodeLocator: string; compatible?: string | null }[]) {
+  if (!nodes.length) return;
+  assertTrustedSensitiveNodeWriteContext(auth, scope, "parameter sensitive-node write");
+  if (scope.organizationId !== parameterOrganizationId(auth)) {
+    throw new TrustedInvocationContextError("Sensitive-node policy scope mismatch");
   }
-) {
+  const rules = await listSensitiveNodeRules(db, scope);
+  for (const node of nodes) {
+    await checkTrustedNode(db, auth, { ...scope, nodePath: node.nodeLocator,
+      sourcePath: { kind: "node-locator", value: node.nodeLocator }, compatible: node.compatible ?? null,
+      compatibleIsAuthoritative: true }, rules);
+  }
+}
+
+/** Shared trusted-provenance guard for parameter-sensitive production writes. */
+export async function assertTrustedSensitiveNodeWriteAllowed(db: Queryable, auth: AuthContext, input: TrustedNodeWrite) {
+  return checkTrustedNode(db, auth, input);
+}
+
+async function checkTrustedNode(db: Queryable, auth: AuthContext, input: TrustedNodeWrite, rules?: SensitiveNodeRule[]) {
   const trustedContext = assertTrustedSensitiveNodeWriteContext(auth, input, "parameter sensitive-node write");
   if (input.organizationId.trim() !== parameterOrganizationId(auth)) {
     throw new TrustedInvocationContextError(
@@ -428,7 +449,7 @@ export async function assertTrustedSensitiveNodeWriteAllowed(
     );
   }
   const invocation = trustedContext.invocation;
-  const resolved = await resolveTrustedSensitiveNodeMatch(db, input);
+  const resolved = await resolveTrustedSensitiveNodeMatch(db, input, rules);
   if (!resolved) return;
   const { matched, nodePath } = resolved;
 

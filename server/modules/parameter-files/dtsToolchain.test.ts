@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   checkPinnedToolchainVersions,
   createDtsToolchainRunner,
+  createDtsValidationPin,
   extractSemverLike,
   loadPinnedToolchainVersions,
   probeDtsToolchain,
@@ -21,6 +22,7 @@ import {
   type DtsToolchainConfigSet,
   type DtsToolchainProbe
 } from "./dtsToolchain";
+import { DtsCacheMiss, DtsValidationCache } from "./dtsValidationCache";
 import { missingReferencedLabels } from "../dts/danglingAnchorStub";
 import { resolveDtsConfigSet } from "../dts/configSetResolver";
 import { prepareDtsSources } from "../dts/cppSources";
@@ -275,6 +277,84 @@ describe("checkPinnedToolchainVersions", () => {
       pinned
     );
     expect(result).toMatchObject({ ok: false, tool: "dtschema", reason: expect.stringMatching(/Unparseable/i) });
+  });
+});
+
+describe("project DTS validation reuse", () => {
+  const scope = { organizationId: "org", projectId: "p", configSetId: "config", platformVersionId: "platform" };
+  const options = { mode: "release" as const, cacheScope: scope };
+  function fixture() {
+    const probeTools = vi.fn(async () => pinnedProbe());
+    const compile = vi.fn((_command: string, args: string[]) => {
+      if (args.includes("-o")) writeFileSync(args[args.indexOf("-o") + 1], Buffer.from("output"));
+      return { code: 0 };
+    });
+    const runner = createDtsToolchainRunner({ probeTools, spawnFn: fakeSpawnScript(compile), logStage: () => {} });
+    return { runner, probeTools, compile };
+  }
+  it("joins native work once, copies results and rechecks live tools on every hit", async () => {
+    const { runner, compile, probeTools } = fixture();
+    const [first, second] = await Promise.all([runner.validate(happyConfigSet(), options), runner.validate(happyConfigSet(), options)]);
+    expect(first.ok).toBe(true);
+    first.artifacts.effectiveDtbSha256 = "mutated";
+    expect(second.artifacts.effectiveDtbSha256).not.toBe("mutated");
+    expect(await runner.validate(happyConfigSet({ frozenPreprocessing: null }), options)).toEqual(second);
+    expect(compile).toHaveBeenCalledTimes(4);
+    expect(probeTools).toHaveBeenCalledTimes(3);
+    probeTools.mockResolvedValueOnce(pinnedProbe({ fdtoverlay: { path: null, version: null } }));
+    expect((await runner.validate(happyConfigSet(), options)).failureCode).toBe("toolchain-unavailable");
+    probeTools.mockResolvedValueOnce(pinnedProbe({ dtc: { path: "dtc", version: "1.7.0" } }));
+    expect((await runner.validate(happyConfigSet(), options)).failureCode).toBe("version-mismatch");
+  });
+
+  it("separates tenants, projects, platform pins, contents, build policy and unscoped calls", async () => {
+    const { runner, compile } = fixture();
+    const config = happyConfigSet();
+    for (const cacheScope of [scope, { ...scope, organizationId: "other" }, { ...scope, projectId: "other" },
+      { ...scope, configSetId: "other" }, { ...scope, platformVersionId: "other" }, undefined, undefined])
+      await runner.validate(config, { cacheScope });
+    expect(compile).toHaveBeenCalledTimes(28);
+    await runner.validate(happyConfigSet({ files: new Map(config.files).set("board.dts", { content: BASE_DTS + "\n" }) }), options);
+    await runner.validate(happyConfigSet({ includeSearchPaths: ["new"] }), options);
+    await runner.validate(happyConfigSet({ platformPackageMounts: ["", "new"] }), options);
+    await runner.validate(config, { ...options, mode: "warn" });
+    await runner.validate(config, { ...options, timeoutMs: 2500 });
+    expect(compile).toHaveBeenCalledTimes(48);
+    await runner.validate(happyConfigSet({ overlayOrder: [] }), options);
+    expect(compile).toHaveBeenCalledTimes(49);
+  });
+
+  it("never retains failures, including exceptions, and rejects changed locked inputs without compiling", async () => {
+    const { runner, compile } = fixture();
+    const config = happyConfigSet();
+    compile.mockReturnValueOnce({ code: 2 });
+    expect((await runner.validate(config, options)).ok).toBe(false);
+    compile.mockImplementationOnce(() => { throw new Error("execution interrupted"); });
+    await expect(runner.validate(config, options)).rejects.toThrow("execution interrupted");
+    const { capture, replay } = createDtsValidationPin(runner);
+    await expect(replay.validate(config, options)).rejects.toMatchObject({code:"CONFLICT"});
+    const valid = await capture.validate(config, options);
+    expect(valid.ok).toBe(true);
+    await expect(replay.validate(config, options)).resolves.toEqual(valid);
+    await expect(replay.validate(happyConfigSet({overlayOrder:[]}), options)).rejects.toMatchObject({code:"CONFLICT"});
+    await expect(replay.validate(config, {...options, cacheScope:{...scope, organizationId:"other"}})).rejects.toMatchObject({code:"CONFLICT"});
+    expect(compile).toHaveBeenCalledTimes(6);
+  });
+
+  it("evicts old, oversized and expired evidence, and never waits on an in-flight background lookup", async () => {
+    const { runner } = fixture();
+    const valid = await runner.validate(happyConfigSet());
+    const cache = new DtsValidationCache(1);
+    const first = cache.run("a", async () => valid);
+    await expect(cache.run("a")).rejects.toBeInstanceOf(DtsCacheMiss);
+    await first;
+    await expect(cache.run("a")).resolves.toEqual(valid);
+    await cache.run("b", async () => valid);
+    await expect(cache.run("a")).rejects.toBeInstanceOf(DtsCacheMiss);
+    for (const limited of [new DtsValidationCache(1, 1), new DtsValidationCache(1, 65536, 0)]) {
+      await limited.run("a", async () => valid);
+      await expect(limited.run("a")).rejects.toBeInstanceOf(DtsCacheMiss);
+    }
   });
 });
 

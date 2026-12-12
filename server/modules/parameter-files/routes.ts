@@ -82,6 +82,8 @@ import {
 import { searchProjectDts } from "./dtsSearchService";
 import { registerSourceRevisionRoutes } from "./sourceRevisionRoutes";
 import { registerCanonicalMemberAdditionRoutes } from "./canonicalMemberAdditionRoutes";
+import { trackDtsOperation } from "./dtsProgress";
+import { DtsCacheMiss } from "./dtsToolchain";
 import { registerConfigSetPackageRoutes } from "./configSetPackageRoutes";
 import { registerMemberRemovalRoutes } from "./memberRemovalRoutes";
 import { previewSourceRevisionCandidate, submitSourceRevisionCandidate } from "./sourceRevisionService";
@@ -799,13 +801,18 @@ export function registerParameterFileRoutes(
     const acknowledgedWarningIds = acknowledgedRaw
       ? acknowledgedRaw.split(",").map((item) => item.trim()).filter(Boolean)
       : undefined;
-    const item = await evaluateReleaseReadiness(
-      db,
-      auth,
-      { configSetId: params.configSetId, acknowledgedWarningIds, requestId: request.requestId },
-      validationDeps()
-    );
-    return { status: 200, body: { item } };
+    const cachedOnly = request.headers["x-wiseeff-cached-only"] === "1";
+    const item = await trackDtsOperation(auth, params, request.requestId, "readiness", async () => {
+      try {
+        return await evaluateReleaseReadiness(db, auth,
+          { configSetId: params.configSetId, acknowledgedWarningIds, requestId: request.requestId },
+          { ...validationDeps(), cachedOnly });
+      } catch (error) {
+        if (cachedOnly && error instanceof DtsCacheMiss) return null;
+        throw error;
+      }
+    });
+    return { status: 200, headers: { "Cache-Control": "no-store" }, body: { item } };
   });
 
   router.post("/api/v1/projects/:projectId/config-sets/:configSetId/baselines", async (request) => {

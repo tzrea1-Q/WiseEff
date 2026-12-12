@@ -2195,6 +2195,12 @@ export const schemaRegistry: Record<string, ContractSchemaRef> = {
     requestBody: "ProjectSourceDraftDiscard", responseBody: "ProjectSourceDraftResponse", additionalResponses: { "403": "ErrorResponse", "404": "ErrorResponse", "409": "ErrorResponse" } },
   "parameterFiles.previewProjectSourceArchive": { summary: "Inspect paths and private source bytes before staging a ZIP", tags: ["parameter-files"],
     requestBody: "ProjectSourceArchiveInput", responseBody: "ProjectSourceArchivePreview", additionalResponses: { "400": "ErrorResponse", "403": "ErrorResponse", "404": "ErrorResponse" } },
+  "parameterFiles.memberAdditionProgress": {
+    summary: "Read active validation or composition progress for this actor and configuration",
+    tags: ["parameter-files"], responseBody: "MemberAdditionProgressResponse",
+    requestParameters: [{ name: "progressId", in: "query", required: true, schema: { type: "string", format: "uuid" } }],
+    additionalResponses: { "400": "ErrorResponse", "403": "ErrorResponse" }
+  },
   "parameterFiles.previewCanonicalMemberAddition": {
     summary: "Preview a staged or existing member against the complete Canonical configuration",
     tags: ["parameter-files"], requestBody: "CanonicalMemberAdditionPreviewRequest",
