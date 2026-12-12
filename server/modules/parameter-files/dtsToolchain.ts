@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { spawn as nodeSpawn } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, normalize, posix, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -110,6 +110,7 @@ type ProcessResult = {
 
 export type CreateDtsToolchainRunnerDeps = {
   spawnFn?: SpawnFn;
+  logStage?: (fields: Record<string, unknown>) => void;
   probeTools?: (includeSchema?: boolean) => Promise<DtsToolchainProbe>;
   tmpDirFactory?: () => string;
   pinnedVersions?: PinnedDtsToolchainVersions;
@@ -120,7 +121,28 @@ export interface DtsToolchainRunner {
   probe(): Promise<DtsToolchainProbe>;
 }
 
-const DEFAULT_TIMEOUT_MS = 30_000;
+// One limit per invocation, including each overlay. Keep explicit callers (e.g.
+// device preflight) and the separate offline binding lint on their own budgets.
+function stageTimeouts(override?: number) {
+  function limit(value: string | undefined, fallback: number) {
+    if (override !== undefined) return override;
+    const ms = value && /^\d+$/.test(value.trim()) ? Number(value) : 0;
+    return ms >= 1_000 && ms <= 900_000 ? ms : fallback;
+  }
+  return {
+    base: limit(process.env.WISEEFF_DTS_BASE_TIMEOUT_MS, 120_000),
+    overlay: limit(process.env.WISEEFF_DTS_OVERLAY_TIMEOUT_MS, 120_000),
+    merge: limit(process.env.WISEEFF_DTS_MERGE_TIMEOUT_MS, 300_000),
+    structure: limit(process.env.WISEEFF_DTS_STRUCTURE_TIMEOUT_MS, 120_000),
+    schema: override ?? 30_000,
+  };
+}
+
+function logStage(fields: Record<string, unknown>) {
+  // Keep stdout free for JSON returned by CLI consumers.
+  process.stderr.write(JSON.stringify(fields) + "\n");
+}
+
 const SKIPPED_FILE_LABEL = "<toolchain>";
 
 const DIAGNOSTIC_LINE =
@@ -673,7 +695,7 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
 
     async run(configSet: DtsToolchainConfigSet, opts: DtsToolchainValidateOptions = {}, compileOnly = false): Promise<DtsCompilationResult> {
       const mode = configSet.platformPackageMounts !== undefined ? "release" : opts.mode ?? "release";
-      const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+      const limits = stageTimeouts(opts.timeoutMs);
       const lintBindings = opts.lintLinuxBindings === true;
       const artifacts: DtsToolchainArtifacts = {
         inputManifestSha256: inputManifestHash(configSet)
@@ -848,14 +870,37 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
           return mode === "warn" ? { ...result, ok: true } : result;
         }
 
+        const runId = randomUUID();
+        const overlayCount = configSet.overlayOrder.length;
+        const runStage = async (
+          stage: keyof typeof limits, command: string, args: string[], output?: string, overlayIndex?: number
+        ) => {
+          const timeoutMs = limits[stage];
+          const start = performance.now();
+          const result = await runProcess(spawnFn, command, args, { cwd: tmpDir, env: minimalEnv() }, timeoutMs);
+          // Only report pinned version tokens and numeric metadata. Never log
+          // the command, arguments, source names or tool output.
+          try {
+            const elapsedMs = Math.round(performance.now() - start);
+            const status = result.timedOut ? "timeout" : result.spawnError ? "spawn-error"
+              : result.code === 0 ? "passed" : "failed";
+            const outputBytes = output && status === "passed" ? (await stat(output).catch(() => null))?.size : undefined;
+            (deps.logStage ?? logStage)({
+              event: "dts-toolchain-stage", runId, stage, status, elapsedMs, timeoutMs,
+              exitCode: result.code, overlayCount, overlayIndex, outputBytes,
+              dtc: extractSemverLike(versions.dtc), fdtoverlay: extractSemverLike(versions.fdtoverlay),
+              dtschema: extractSemverLike(versions.dtschema),
+            });
+          } catch {
+            // A diagnostic sink must not change validation or publication.
+          }
+          return result;
+        };
+
         const baseSrc = join(tmpDir, compileConfigSet.entryFile);
         const baseDtb = join(tmpDir, "base.dtb");
-        const baseCompile = await runProcess(
-          spawnFn,
-          probe.dtc.path!,
-          ["-I", "dts", "-O", "dtb", "-o", baseDtb, "-@", baseSrc],
-          { cwd: tmpDir, env: minimalEnv() },
-          timeoutMs
+        const baseCompile = await runStage(
+          "base", probe.dtc.path!, ["-I", "dts", "-O", "dtb", "-o", baseDtb, "-@", baseSrc], baseDtb
         );
 
         if (baseCompile.timedOut) {
@@ -864,7 +909,7 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
             severity: "error",
             code: "timeout",
             stage: "dtc",
-            message: "dtc validation timed out."
+            message: `基础设备树编译超时（dtc，限时 ${limits.base / 1000} 秒）。后续校验未执行。`
           });
           const result = failed(mode, "timeout", versions, diagnostics, artifacts);
           return mode === "warn" ? { ...result, ok: true } : result;
@@ -898,12 +943,8 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
         for (const [index, overlayName] of configSet.overlayOrder.entries()) {
           const overlaySrc = join(tmpDir, compileConfigSet.overlayOrder[index]!);
           const dtboPath = join(tmpDir, `overlay-${index}.dtbo`);
-          const overlayCompile = await runProcess(
-            spawnFn,
-            probe.dtc.path!,
-            ["-I", "dts", "-O", "dtb", "-o", dtboPath, "-@", overlaySrc],
-            { cwd: tmpDir, env: minimalEnv() },
-            timeoutMs
+          const overlayCompile = await runStage(
+            "overlay", probe.dtc.path!, ["-I", "dts", "-O", "dtb", "-o", dtboPath, "-@", overlaySrc], dtboPath, index
           );
 
           if (overlayCompile.timedOut) {
@@ -912,7 +953,7 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
               severity: "error",
               code: "timeout",
               stage: "dtc",
-              message: "dtc overlay compile timed out."
+              message: `基础设备树已编译。第 ${index + 1}/${overlayCount} 个 Overlay 编译超时（dtc，限时 ${limits.overlay / 1000} 秒）。未执行合并和结构校验。`
             });
             const result = failed(mode, "timeout", versions, diagnostics, artifacts);
             return mode === "warn" ? { ...result, ok: true } : result;
@@ -941,12 +982,8 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
         if (dtboPaths.length === 0) {
           copyFileSync(baseDtb, effectiveDtb);
         } else {
-          const overlayApply = await runProcess(
-            spawnFn,
-            probe.fdtoverlay.path!,
-            ["-i", baseDtb, "-o", effectiveDtb, ...dtboPaths],
-            { cwd: tmpDir, env: minimalEnv() },
-            timeoutMs
+          const overlayApply = await runStage(
+            "merge", probe.fdtoverlay.path!, ["-i", baseDtb, "-o", effectiveDtb, ...dtboPaths], effectiveDtb
           );
 
           if (overlayApply.timedOut) {
@@ -955,7 +992,7 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
               severity: "error",
               code: "timeout",
               stage: "fdtoverlay",
-              message: "fdtoverlay timed out."
+              message: `设备树合并超时（fdtoverlay，限时 ${limits.merge / 1000} 秒）。基础设备树和 ${overlayCount} 个 Overlay 均已编译成功，未执行合并后的结构校验。`
             });
             const result = failed(mode, "timeout", versions, diagnostics, artifacts);
             return mode === "warn" ? { ...result, ok: true } : result;
@@ -980,16 +1017,15 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
         if (dtboPaths.length) {
           // Overlay application can create structural errors absent from either input.
           // Keep compile warnings at their source locations. Check the final binary for fatal errors.
-          const merged = await runProcess(
-            spawnFn, probe.dtc.path!, ["-q", "-I", "dtb", "-O", "null", effectiveDtb],
-            { cwd: tmpDir, env: minimalEnv() }, timeoutMs
+          const merged = await runStage(
+            "structure", probe.dtc.path!, ["-q", "-I", "dtb", "-O", "null", effectiveDtb]
           );
           if (merged.timedOut || merged.spawnError || merged.code !== 0) {
             const code = merged.timedOut ? "timeout" : "compile-failed";
             const detail = merged.stderr.trim().replaceAll(effectiveDtb, "effective.dtb");
             diagnostics.push({
               file: "effective.dtb", severity: "error", stage: "dtc", code,
-              message: merged.timedOut ? "dtc merged-tree validation timed out."
+              message: merged.timedOut ? `设备树已编译并合并。合并后的结构校验超时（dtc，限时 ${limits.structure / 1000} 秒）。`
                 : detail || "dtc could not validate the merged device tree."
             });
             const result = failed(mode, code, versions, diagnostics, artifacts);
@@ -1008,13 +1044,7 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
         const schemaArgs = schemaDir
           ? ["-s", schemaDir, "-c", effectiveDtb]
           : [effectiveDtb];
-        const schema = await runProcess(
-          spawnFn,
-          probe.dtschema.path!,
-          schemaArgs,
-          { cwd: tmpDir, env: minimalEnv() },
-          timeoutMs
-        );
+        const schema = await runStage("schema", probe.dtschema.path!, schemaArgs);
 
         if (schema.timedOut) {
           diagnostics.push({
@@ -1022,7 +1052,7 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
             severity: "error",
             code: "timeout",
             stage: "dt-validate",
-            message: "dt-validate timed out."
+            message: `离线绑定校验超时（dt-validate，限时 ${limits.schema / 1000} 秒）。`
           });
           const result = failed(mode, "timeout", versions, diagnostics, artifacts);
           return mode === "warn" ? { ...result, ok: true } : result;

@@ -1,4 +1,20 @@
 .workbench-project-sources.workbench-source-save-dialog--save { width: min(calc(100vw - var(--space-8)), 62rem); }
+.project-source-paths.workbench-source-save-dialog--save { width: min(calc(100vw - var(--space-8)), 42rem); }
+.project-source-paths .workbench-project-sources__body { grid-template-columns: minmax(0, 1fr); font-size: var(--text-sm); }
+.project-source-paths ul { max-height: 38vh; overflow: auto; padding: 0; margin: 0; border: 1px solid var(--border); border-radius: var(--radius-md); }
+.project-source-paths li,
+.project-source-paths label:has(input[type="checkbox"]),
+.project-source-paths label:has(input[type="radio"]) { display: flex; align-items: center; gap: var(--space-2); }
+.project-source-paths label:has(input[type="checkbox"]),
+.project-source-paths label:has(input[type="radio"]) { cursor: pointer; }
+.project-source-paths li { padding: var(--space-2) var(--space-3); }
+.project-source-paths li + li { border-top: 1px solid var(--border); }
+.project-source-paths li:has(input:checked) { background: var(--surface-sunken); }
+.project-source-paths li > :is(strong, span) { flex-shrink: 0; }
+.project-source-paths li strong { color: var(--danger); }
+.project-source-paths code { white-space: normal; overflow-wrap: anywhere; }
+.project-source-paths code b { color: var(--accent); }
+.project-source-paths .workbench-source-save-dialog__footer { justify-content: flex-end; }
 .workbench-project-sources__body { display: grid; gap: var(--space-3); min-height: 0; overflow: auto; padding: var(--space-4) var(--space-5); }
 .workbench-project-sources__body label { min-width: 0; font-size: var(--text-sm); }
 .workbench-project-sources__tools,

@@ -45,7 +45,17 @@ export function mergeProjectSources(current: EditableProjectSource[], incoming: 
   return {members: result, firstKey, replaced};
 }
 
-export function draftInputError(files: EditableProjectSource[], required: string[]) {
+function pathConflict(paths: Set<string>) {
+  for (const path of paths) {
+    for (let i = path.indexOf("/"); i !== -1; i = path.indexOf("/", i + 1)) {
+      const parent = path.slice(0, i);
+      if (paths.has(parent)) return parent + " 同时被用作文件和目录。";
+    }
+  }
+  return "";
+}
+
+export function draftInputError(files: ImportedProjectSource[], required: string[]) {
   if (files.length > dtsSourceCapacity.maxFiles) return "本配置有 " + files.length + " 个项目源码文件，上限为 " + dtsSourceCapacity.maxFiles + " 个。";
   const seen = new Set<string>();
   for (const file of files) {
@@ -57,12 +67,24 @@ export function draftInputError(files: EditableProjectSource[], required: string
   }
   if (files.filter(file => file.role === "overlay").length > 1) return "请为本配置选择一个产品入口。";
   if (required.some(path => !isProjectSourcePath(path))) return "请检查项目必备文件的相对路径。";
-  if (new Set(required.map(path => path.normalize("NFC"))).size !== required.length) return "项目必备文件清单含有重复路径。";
-  return "";
+  const requiredPaths = new Set(required);
+  if (requiredPaths.size !== required.length) return "项目必备文件清单含有重复路径。";
+  return pathConflict(seen) || pathConflict(requiredPaths);
+}
+
+export function directoryImportError(files: EditableProjectSource[], incoming: ImportedProjectSource[]) {
+  const paths = new Set(incoming.map(file => file.sourceName));
+  if (new Set(files.map(file => file.sourceName.normalize("NFC"))).size !== files.length) return "请先处理草稿中的重复路径。";
+  const combined = [...files.filter(file => !paths.has(file.sourceName)), ...incoming];
+  const problem = draftInputError(combined, []);
+  if (problem) return problem;
+  const encoder = new TextEncoder();
+  const bytes = combined.reduce((sum, file) => sum + encoder.encode(file.content).byteLength, 0);
+  return dtsSourceCapacityProblem("项目私有源码", combined.length, bytes);
 }
 
 export async function readProjectSourceSelection(files: File[], directory: boolean): Promise<{
-  members: ImportedProjectSource[]; ignored: number; platformVersionId?: string; requiredPrivatePaths?: string[];
+  members: ImportedProjectSource[]; ignored: number; directoryName?: string; platformVersionId?: string; requiredPrivatePaths?: string[];
 }> {
   const supported = files.filter(file => projectSourceExtension.test(file.name));
   const ignored = files.length - supported.length;
@@ -109,5 +131,7 @@ export async function readProjectSourceSelection(files: File[], directory: boole
     });
     return {members:restored, ignored:ignored - 1, requiredPrivatePaths:parsed.data.requiredPrivatePaths, platformVersionId:parsed.data.platformVersionId};
   }
-  return {members, ignored};
+  // A loose directory belongs to the project path. Only a restored manifest owns its root.
+  if (directory && !root) throw new Error("未能读取所选目录名，请重新选择目录。");
+  return {members, ignored, directoryName: root};
 }

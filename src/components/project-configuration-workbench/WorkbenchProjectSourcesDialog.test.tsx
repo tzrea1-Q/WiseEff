@@ -44,6 +44,8 @@ describe("project source drafts", () => {
       file("CMM/lcdkit3.0/cmm/devkit_lcd_kit.dtsi", "\uFEFF/ { value = <2>; };\r\n"), file("CMM/readme.txt", "ignore"),
     ];
     fireEvent.change(await screen.findByLabelText("选择项目源码目录"), {target:{files:inputs}});
+    fireEvent.click(await screen.findByLabelText("仅导入目录内容"));
+    fireEvent.click(screen.getByRole("button",{name:"确认导入"}));
     expect(await screen.findByText(/已忽略 1 项/)).toBeVisible();
     expect(screen.getByRole("combobox", {name:"产品入口"})).toHaveTextContent("overlay.dts");
     fireEvent.click(screen.getByText(/由本项目提供的必备文件/));
@@ -117,6 +119,77 @@ describe("project source drafts", () => {
     expect(client.inspectArchive).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button",{name:"前往平台预览"}));
     expect(onReview).toHaveBeenCalledWith(expect.objectContaining({requiredPrivatePaths:["pin.dtsi"]}), "original-platform");
+  });
+
+  it("previews the retained directory, cancels safely, then replaces only exact paths", async () => {
+    const path = "lcdkit3.0/sky/sky_310_h03_v4_6p54.dtsi";
+    const client = api({...base, members:[{id:"panel", sourceName:path, role:"include", content:"before"}]});
+    setup(client);
+    const picker = await screen.findByLabelText("选择项目源码目录");
+    const inputs = [file(path, "after"), file("lcdkit3.0/default/panel.dtsi", "other")];
+    fireEvent.change(picker,{target:{files:inputs}});
+    const preview = within(await screen.findByRole("dialog",{name:"预览目录导入"}));
+    expect(preview.getByLabelText("保留所选目录")).toBeChecked();
+    expect(preview.getByRole("status")).toHaveTextContent("新增 1 个，覆盖 1 个");
+    expect(preview.getByText(path)).toBeVisible();
+    fireEvent.click(preview.getByLabelText("仅导入目录内容"));
+    expect(preview.getByRole("status")).toHaveTextContent("新增 2 个，覆盖 0 个");
+    fireEvent.click(preview.getByText("取消"));
+    expect(screen.getByLabelText("源码")).toHaveValue("before");
+    expect(screen.getByText("保存草稿")).toBeDisabled();
+    fireEvent.change(picker,{target:{files:inputs}});
+    fireEvent.click(await screen.findByText("确认导入并覆盖 1 个文件"));
+    fireEvent.click(screen.getByText("保存草稿"));
+    await screen.findByText("项目源码草稿已保存。");
+    expect(client.save.mock.calls[0]![2].members).toEqual([
+      {id:"panel", sourceName:path, role:"include", content:"after"},
+      {sourceName:"lcdkit3.0/default/panel.dtsi", role:"include", content:"other"},
+    ]);
+  });
+
+  it("blocks using a file as a parent directory during import and batch moves", async () => {
+    const client = api({...base, members:[
+      {id:"pin", sourceName:"pin.dtsi", role:"include", content:"original"},
+      {id:"header", sourceName:"panel.h", role:"include", content:"header"},
+    ]});
+    setup(client);
+    fireEvent.change(await screen.findByLabelText("选择项目源码目录"), {target:{files:[file("pin.dtsi/new.h","new")]}});
+    expect(await screen.findByRole("alert")).toHaveTextContent("pin.dtsi 同时被用作文件和目录");
+    expect(screen.getByText("确认导入")).toBeDisabled();
+    fireEvent.click(screen.getByText("取消"));
+    fireEvent.click(screen.getByText("批量添加前缀"));
+    fireEvent.click(screen.getByLabelText("panel.h"));
+    fireEvent.change(screen.getByLabelText("目录前缀"), {target:{value:"pin.dtsi"}});
+    expect(screen.getByText("应用前缀")).toBeDisabled();
+    expect(screen.getByRole("alert")).toHaveTextContent("pin.dtsi 同时被用作文件和目录");
+    expect(client.save).not.toHaveBeenCalled();
+  });
+
+  it("moves only the selected paths and required entries, rejecting collisions and traversal atomically", async () => {
+    const client = api({...base, requiredPrivatePaths:["sky/a.dtsi","pin.dtsi"], members:[
+      {id:"entry", sourceName:"overlay.dts", role:"overlay", content:overlay},
+      ...["sky/a.dtsi","sky/b.dtsi","other/sky/b.dtsi"].map(sourceName => ({id:sourceName, sourceName, role:"include" as const, content:"text"})),
+    ]});
+    setup(client);
+    fireEvent.click(await screen.findByText("批量添加前缀"));
+    const prefix = screen.getByLabelText("目录前缀");
+    fireEvent.click(screen.getByLabelText("sky/a.dtsi"));
+    fireEvent.click(screen.getByLabelText("sky/b.dtsi"));
+    fireEvent.change(prefix, {target:{value:"../bad"}});
+    expect(screen.getByText("应用前缀")).toBeDisabled();
+    fireEvent.change(prefix, {target:{value:"other"}});
+    expect(screen.getByRole("alert")).toHaveTextContent("other/sky/b.dtsi");
+    expect(screen.getByText("应用前缀")).toBeDisabled();
+    fireEvent.change(prefix, {target:{value:"lcdkit3.0/"}});
+    fireEvent.click(screen.getByText("应用前缀"));
+    fireEvent.click(screen.getByText("保存草稿"));
+    await screen.findByText("项目源码草稿已保存。");
+    expect(client.save.mock.calls[0]![2]).toMatchObject({
+      requiredPrivatePaths:["lcdkit3.0/sky/a.dtsi","pin.dtsi"],
+      members:[{sourceName:"overlay.dts",role:"overlay",content:overlay},
+        {id:"sky/a.dtsi",sourceName:"lcdkit3.0/sky/a.dtsi"},{id:"sky/b.dtsi",sourceName:"lcdkit3.0/sky/b.dtsi"},
+        {sourceName:"other/sky/b.dtsi"}],
+    });
   });
 
   it("restores roles, required paths and the suggested platform from an extracted private ZIP and downloads the edited files", async () => {

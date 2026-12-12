@@ -46,7 +46,7 @@ The upgrade entry recreates all of these services while preserving the existing 
 
 Server prerequisites: Docker Engine 20.10+ and Docker Compose v2. Build-secret support makes standalone Compose v1 unsupported. Node.js is not required on the server; the stack runs inside containers.
 
-The runtime image installs Alpine's `dtc` package and runs `dtc --version` during image build. This makes DTS validation and `db:seed:m1` independent of host packages. `npm run selfhost:check` verifies both the image dependency and the repository dtc commands.
+The runtime image builds pinned `dtc` and `fdtoverlay` binaries and checks their versions. DTS validation and `db:seed:m1` run independently of host packages.
 
 ```bash
 cp .env.example .env
@@ -56,6 +56,21 @@ chmod 600 .env
 ```
 
 The `./scripts/compose` wrapper requires Docker Compose v2 for this self-hosted stack and rejects standalone Compose v1 before mutation. The stock topology has exactly one API replica: for `up --scale api=...`, `up --scale=api=...`, and standalone `scale api=...`, only exact `api=1` is accepted; every other `api=*` value is rejected before Docker runs. Other services' scale values pass through unchanged. Scale syntax is inspected only when the top-level command is `up` or `scale`: `exec`, `run`, and every other command pass their arguments unchanged without requiring a literal `--`. For `up`, `--` ends option inspection; for `scale`, it ends options but API operands after it remain validated. Calling Compose directly bypasses the guard but does not create a supported multi-API topology.
+
+## DTS validation deadlines
+
+Platform preview, apply and revision validation use per-process limits. Existing deployments inherit these defaults. Set overrides in the API service's `.env` and recreate the service to apply changes. Values must be whole milliseconds from 1,000 through 900,000. Invalid values fall back to the default for that stage.
+
+| Variable | Default (ms) | Stage |
+| --- | ---: | --- |
+| `WISEEFF_DTS_BASE_TIMEOUT_MS` | 120000 | Compile the base tree |
+| `WISEEFF_DTS_OVERLAY_TIMEOUT_MS` | 120000 | Compile each overlay |
+| `WISEEFF_DTS_MERGE_TIMEOUT_MS` | 300000 | Apply all overlays with fdtoverlay |
+| `WISEEFF_DTS_STRUCTURE_TIMEOUT_MS` | 120000 | Validate the merged tree |
+
+One overlay allows up to 660 seconds of native tool execution by default. Each additional overlay adds 120 seconds. Allow for preprocessing and application work when checking custom proxy response deadlines and PostgreSQL `idle_in_transaction_session_timeout` or `transaction_timeout` where configured. Explicit caller limits such as device preflight take precedence. Offline binding lint retains its 30-second default.
+
+Filter API logs for `dts-toolchain-stage` and group by `runId`. Compare `elapsedMs`, `timeoutMs`, `status`, `exitCode` and tool versions. Each successful base, overlay or merge event reports its binary size in `outputBytes`. Overlay indexes start at zero. With no overlays, the base DTB is the effective DTB and no merge or merged-tree check runs.
 
 ## Graphical Monitoring
 
