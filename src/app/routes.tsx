@@ -83,6 +83,7 @@ export type ParameterPageActions = {
   applyImportBatch(input: ApplyParameterImportBatchInput): Promise<ParameterImportBatchDto | ParameterRuntimeVoidResult>;
   parseDtsImport(input: ParseDtsImportInput): Promise<DtsImportParseResult>;
   refresh(options?: ParameterRuntimeRefreshOptions): Promise<ParameterRuntimeRefreshResult>;
+  refreshProjectPlatforms?: ParameterRuntimeActions["refreshProjectPlatforms"];
   loadProjectParameters?: ParameterRuntimeActions["loadProjectParameters"];
   ensureProjectParameters?: ParameterRuntimeActions["ensureProjectParameters"];
 };
@@ -537,7 +538,7 @@ function RoutedPage({
       return (
         <DtsReloadPage
           relatedKnowledge={definitionRelatedKnowledge}
-          projects={state.configDraft.projects.map((project) => ({ id: project.id, name: project.name }))}
+          projects={state.configDraft.projects}
           initialProjectId={handoff.projectId ?? state.activeProjectId}
           repository={dtsReloadRepository ?? resolveDtsReloadRepository(runtimeMode)}
           canStartRun={canStartDtsReload}

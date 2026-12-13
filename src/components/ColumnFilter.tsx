@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 
 import { TreeFilterOptions } from "@/components/common/TreeFilterOptions";
+import { ProjectTree } from "@/components/common/ProjectTree";
 import { canonicalizeTreeFilterSelection, type TreeFilterNode } from "@/domain/tree-filter/treeFilter";
 
 /**
@@ -20,6 +21,7 @@ type ColumnFilterCommonProps = {
 
 export type ColumnFilterFlatProps = ColumnFilterCommonProps & {
   mode?: "flat";
+  groupByPlatform?: boolean;
   values: string[];
   selectedValues: string[];
   renderLabel?: (value: string) => string;
@@ -131,6 +133,16 @@ export function ColumnFilter(props: ColumnFilterProps) {
     };
   }, [open]);
 
+  const renderOption = (value: string) => {
+    if (props.mode === "tree") return null;
+    const optionLabel = props.renderLabel?.(value) ?? value;
+    return <label key={value}>
+      <input type="checkbox" aria-label={optionLabel} checked={props.selectedValues.includes(value)}
+        onChange={() => props.onToggle(value)} />
+      <span>{optionLabel}</span>
+    </label>;
+  };
+
   return (
     <div className={`parameters-column-filter parameters-column-filter--${align}`} ref={rootRef}>
       <button
@@ -182,20 +194,9 @@ export function ColumnFilter(props: ColumnFilterProps) {
                 focusOnOpen={props.treeSearchable ? "search" : "tree"}
               />
             ) : props.values.length > 0 ? (
-              props.values.map((value) => {
-                const optionLabel = props.renderLabel?.(value) ?? value;
-                return (
-                  <label key={value}>
-                    <input
-                      type="checkbox"
-                      aria-label={optionLabel}
-                      checked={props.selectedValues.includes(value)}
-                      onChange={() => props.onToggle(value)}
-                    />
-                    <span>{optionLabel}</span>
-                  </label>
-                );
-              })
+              props.groupByPlatform
+                ? <ProjectTree items={props.values} projectId={value => value}>{renderOption}</ProjectTree>
+                : props.values.map(renderOption)
             ) : (
               <span className="parameters-column-filter__empty">暂无选项</span>
             )}

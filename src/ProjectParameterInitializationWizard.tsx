@@ -9,6 +9,7 @@ import type { ParameterInitializationRepository } from "@/application/ports/Para
 import { toInitializationUiCandidate, type InitializationUiCandidate } from "@/application/parameters/initializationUiMappers";
 import { HorizontalDragScroll } from "@/components/HorizontalDragScroll";
 import { ModalDialog } from "@/components/common/ModalDialog";
+import { ProjectTree, useProjectPath } from "@/components/common/ProjectTree";
 import { SearchField } from "@/components/common/SearchField";
 import { SectionError, SectionSkeleton } from "@/components/common/SectionState";
 import { DefinitionDocumentation } from "@/components/parameters/DefinitionDocumentation";
@@ -127,9 +128,10 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
   const visibleSteps = skipSelection ? wizardSteps.filter((_, index) => index !== 2) : wizardSteps;
   const visibleIndex = visibleSteps.indexOf(activeStep);
   const ownerName = state.users.find((user) => user.id === ownerUserId)?.name ?? ownerUserId;
+  const projectPath = useProjectPath();
   const projectNameById = useMemo(
-    () => new Map(projects.map((project) => [project.id, project.name])),
-    [projects]
+    () => new Map(projects.map((project) => [project.id, projectPath(project.id, project.name, project.platformNames)])),
+    [projects, projectPath]
   );
   const parameterNameById = useMemo(
     () => new Map(initializationConfig.parameterLibrary.map((parameter) => [parameter.id, parameter.name])),
@@ -580,7 +582,7 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
                 className="project-init-source-search"
                 value={sourceProjectSearchQuery}
                 disabled={startFromEmpty || previewingCanonicalSnapshots || submittingApiInitialization}
-                placeholder="搜索项目名称或代号"
+                placeholder="搜索平台、项目名称或代号"
                 ariaLabel="搜索来源项目"
                 onValueChange={(value) => {
                   if (previewingCanonicalSnapshots || submittingApiInitialization) {
@@ -608,7 +610,9 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
                 </thead>
                 <tbody>
                   {filteredSourceProjects.length > 0 ? (
-                    filteredSourceProjects.map((project) => {
+                    <ProjectTree items={filteredSourceProjects} projectId={project => project.id}
+                      platformNames={project => project.platformNames} tableColumns={4}
+                      query={sourceProjectSearchQuery} selectedId={primarySourceProjectId ?? undefined}>{project => {
                       const checked = sourceProjectIds.includes(project.id);
                       const isPrimary = primarySourceProjectId === project.id;
 
@@ -656,7 +660,7 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
                           </td>
                         </tr>
                       );
-                    })
+                    }}</ProjectTree>
                   ) : (
                     <tr>
                       <td colSpan={4}>没有匹配的项目，请调整搜索关键词。</td>

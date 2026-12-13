@@ -36927,6 +36927,12 @@
                 "projectName": {
                   "type": "string"
                 },
+                "platformNames": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
                 "updatedAt": {
                   "type": "string"
                 },
@@ -39695,6 +39701,12 @@
                 },
                 "name": {
                   "type": "string"
+                },
+                "platformNames": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
                 }
               },
               "required": [
@@ -40787,6 +40799,12 @@
                 },
                 "code": {
                   "type": "string"
+                },
+                "platformNames": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
                 }
               },
               "required": [
@@ -42061,6 +42079,12 @@
                 "code": {
                   "type": "string"
                 },
+                "platformNames": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
                 "status": {
                   "type": "string"
                 },
@@ -42119,6 +42143,12 @@
               },
               "code": {
                 "type": "string"
+              },
+              "platformNames": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
               },
               "status": {
                 "type": "string"
@@ -42528,6 +42558,12 @@
               },
               "code": {
                 "type": "string"
+              },
+              "platformNames": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
               },
               "status": {
                 "type": "string"
@@ -96969,6 +97005,12 @@
                 },
                 "name": {
                   "type": "string"
+                },
+                "platformNames": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
                 }
               },
               "required": [

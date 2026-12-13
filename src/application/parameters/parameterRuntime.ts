@@ -92,6 +92,7 @@ export type ProjectParameterStatus = "idle" | "loading" | "ready" | "error";
 
 export type ProjectParameterRuntimeAction =
   | { type: "HYDRATE_PARAMETER_PROJECTS"; projects: ProjectSummary[] }
+  | { type: "UPDATE_PROJECT_PLATFORMS"; projects: ProjectSummary[] }
   | {
       type: "UPDATE_PROJECT_PARAMETER_CACHE";
       projectId: string;
@@ -143,6 +144,7 @@ export type ParameterRuntimeActions = {
   applyImportBatch(input: ApplyParameterImportBatchInput): Promise<ParameterImportBatchDto | ParameterRuntimeVoidResult>;
   parseDtsImport(input: ParseDtsImportInput): Promise<DtsImportParseResult>;
   refresh(options?: ParameterRuntimeRefreshOptions): Promise<ParameterRuntimeRefreshResult>;
+  refreshProjectPlatforms(): Promise<ProjectSummary[] | undefined>;
   loadProjectParameters(projectId: string, options?: { force?: boolean }): ProjectParameterRead;
   ensureProjectParameters(projectIds: readonly string[], options?: ProjectParameterLoadOptions): Promise<ParameterRuntimeVoidResult>;
 };
@@ -189,7 +191,9 @@ export function createParameterRuntimeActions({
   canonicalRepository,
   getParameterProjectId
 }: ParameterRuntimeOptions): ParameterRuntimeActions {
-  let refreshGeneration = 0;
+  type ProjectRefresh = { newerPlatforms?: Map<string, ProjectSummary["platformNames"]> };
+  let pendingRefresh: ProjectRefresh | undefined;
+  let platformGeneration = 0;
   // Entry identity is the generation for both reads. A forced load supersedes
   // in-flight work for this project alone.
   const projectReads = new Map<string, ProjectParameterRead>();
@@ -277,11 +281,17 @@ export function createParameterRuntimeActions({
     if (runtimeMode !== "api") {
       return undefined;
     }
-    const generation = ++refreshGeneration;
+    const request: ProjectRefresh = {};
+    pendingRefresh = request;
+    ++platformGeneration;
 
     try {
-      const projects = await requireRepository(repository).listProjects();
-      if (generation !== refreshGeneration) return undefined;
+      const listed = await requireRepository(repository).listProjects();
+      if (request !== pendingRefresh) return undefined;
+      // A later platform switch may finish first. Only the full list decides membership.
+      const newer = request.newerPlatforms;
+      const projects = newer ? listed.map(project => newer.has(project.id)
+        ? { ...project, platformNames: newer.get(project.id) } : project) : listed;
       visibleProjectIds = new Set(projects.map((project) => project.id));
       for (const projectId of projectReads.keys()) {
         if (!visibleProjectIds.has(projectId)) projectReads.delete(projectId);
@@ -289,11 +299,13 @@ export function createParameterRuntimeActions({
       dispatch({ type: "HYDRATE_PARAMETER_PROJECTS", projects });
       return { projects };
     } catch (error) {
-      if (generation !== refreshGeneration) return undefined;
+      if (request !== pendingRefresh) return undefined;
       projectReads.clear();
       visibleProjectIds = new Set();
       dispatch({ type: "CLEAR_API_RUNTIME_DOMAIN", domain: "parameters" });
       return notifyFailure(dispatch, options, formatParameterRuntimeError(error));
+    } finally {
+      if (request === pendingRefresh) pendingRefresh = undefined;
     }
   };
 
@@ -480,6 +492,23 @@ export function createParameterRuntimeActions({
       return requireRepository(repository).parseDtsImport(input);
     },
     refresh,
+    async refreshProjectPlatforms() {
+      if (runtimeMode !== "api") return;
+      const generation = ++platformGeneration;
+      try {
+        const projects = await requireRepository(repository).listProjects();
+        if (generation !== platformGeneration) return;
+        if (pendingRefresh) pendingRefresh.newerPlatforms = new Map(projects.map(project => [project.id, project.platformNames]));
+        dispatch({ type: "UPDATE_PROJECT_PLATFORMS", projects });
+        return projects;
+      } catch {
+        // A committed platform switch only invalidates the directory's grouping.
+        // Retain open drafts and the active workbench even if this follow-up fails.
+        if (generation === platformGeneration) {
+          notifyFailure(dispatch, {}, "平台已关联，项目分组刷新失败，请稍后刷新页面。");
+        }
+      }
+    },
     loadProjectParameters,
     ensureProjectParameters
   };

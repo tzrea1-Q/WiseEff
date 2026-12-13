@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useProjectPath } from "@/components/common/ProjectTree";
 import type { ProjectRiskBucket } from "@/domain/parameters/dashboardTypes";
 
 type ProjectRiskBarChartProps = {
@@ -16,6 +17,7 @@ type TooltipState = {
 };
 
 export function ProjectRiskBarChart({ buckets, onNavigate }: ProjectRiskBarChartProps) {
+  const projectPath = useProjectPath();
   const [tooltip, setTooltip] = useState<TooltipState | null>(null);
 
   if (buckets.length === 0) {
@@ -36,7 +38,7 @@ export function ProjectRiskBarChart({ buckets, onNavigate }: ProjectRiskBarChart
           const lowRatio = bucket.low / heightDenominator;
           const nextTooltip = {
             projectId: bucket.projectId,
-            label: bucket.projectCode,
+            label: projectPath(bucket.projectId, bucket.projectCode),
             high: bucket.high,
             medium: bucket.medium,
             low: bucket.low,
@@ -54,7 +56,7 @@ export function ProjectRiskBarChart({ buckets, onNavigate }: ProjectRiskBarChart
               onMouseLeave={() => setTooltip(null)}
               onFocus={() => setTooltip(nextTooltip)}
               onBlur={() => setTooltip(null)}
-              aria-label={`${bucket.projectCode} 高 ${bucket.high} 中 ${bucket.medium} 低 ${bucket.low}`}
+              aria-label={`${nextTooltip.label} 高 ${bucket.high} 中 ${bucket.medium} 低 ${bucket.low}`}
             >
               <span className="project-risk-row-bar">
                 {bucket.high > 0 && (

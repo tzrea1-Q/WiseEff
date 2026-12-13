@@ -38,6 +38,24 @@ it("restores the URL project, preserves the organization and supports browser hi
   expect(screen.getByRole("combobox", { name: "选择项目" })).toHaveTextContent("Beta");
 });
 
+it("filters project participation by platform without changing the active project until a leaf is chosen", async () => {
+  const client = projectClient(), onNavigate = vi.fn();
+  vi.mocked(client.listProjectCandidates).mockResolvedValue([
+    { id: "alpha", name: "Alpha", platformNames: ["芯片甲"] },
+    { id: "beta", name: "Beta", platformNames: ["芯片乙"] }
+  ]);
+  render(<OrganizationProjectsPanel client={client} search="?projectId=alpha" onNavigate={onNavigate} />);
+  const trigger = await screen.findByRole("combobox", { name: "选择项目" });
+  await userEvent.type(screen.getByRole("searchbox", { name: "搜索选择项目" }), "芯片乙");
+  expect(trigger).toHaveTextContent("芯片甲 / Alpha");
+  await userEvent.click(trigger);
+  expect(screen.queryByRole("option", { name: "Alpha" })).not.toBeInTheDocument();
+  expect(onNavigate).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole("option", { name: "Beta" }));
+  expect(onNavigate).toHaveBeenCalledWith("/organization/projects?projectId=beta");
+  expect(client.getProjectMembers).toHaveBeenLastCalledWith("beta");
+});
+
 it("shows the project, participant label and fixed creation action before a draft exists", async () => {
   const client = projectClient();
   render(<OrganizationProjectsPanel client={client} search="?projectId=beta" />);

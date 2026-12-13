@@ -1,7 +1,7 @@
 import type { PlatformRoleId } from "@/domain/users/types";
 import { createApiClient } from "./apiClient";
 import { resolveWiseEffApiBaseUrl } from "./runtimeMode";
-import type { ProjectMemberRoleId } from "./userGovernanceClient";
+import type { OrganizationProjectCandidate, ProjectMemberRoleId } from "./userGovernanceClient";
 
 export type InvitationProjectPreset = { projectId: string; roles: ProjectMemberRoleId[] };
 export type OrganizationInvitationDto = { id: string; organizationId: string; label: string; roles: PlatformRoleId[]; status: "pending" | "expired" | "revoked" | "accepted"; expiresAt: string; createdAt: string; acceptedUserId: string | null;
@@ -11,7 +11,7 @@ export type OrganizationInvitationsClient = {
   getAuthenticationConfig(): Promise<{ provider: string }>;
   listInvitations(): Promise<OrganizationInvitationDto[]>;
   listTeams(): Promise<Array<{ id: string; name: string }>>;
-  listProjectCandidates(): Promise<Array<{ id: string; name: string }>>;
+  listProjectCandidates(): Promise<OrganizationProjectCandidate[]>;
   issueInvitation(input: InvitationInput, id?: string): Promise<{ item: OrganizationInvitationDto; token: string }>;
   revokeInvitation(id: string): Promise<OrganizationInvitationDto>;
 };

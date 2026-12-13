@@ -36,6 +36,9 @@ export type DataTableSort = {
 
 export type DataTableProps<TData> = {
   rows: TData[];
+  /** Partition sorted rows into disjoint groups. Page size counts data rows only. */
+  groupRows?: (sorted: TData[]) => Array<{ key: string; label: string; items: TData[] }>;
+  groupResetKey?: string;
   rowKey: (row: TData) => string;
   columns: Array<Column<TData> | DataTableColumn<TData>>;
   onRowClick?: (row: TData) => void;
@@ -81,8 +84,43 @@ function getColumnAccessor<TData>(column: Column<TData> | DataTableColumn<TData>
   return undefined;
 }
 
+function TableSection({ label, count, start, end, firstPage, currentPage, changePage, columnCount, children }: {
+  label?: string; count: number; start: number; end: number; firstPage: number;
+  currentPage: number; changePage: (page: number) => void; columnCount: number; children: ReactNode;
+}) {
+  const [collapsedPage, setCollapsedPage] = useState<number>();
+  if (label === undefined) return <tbody>{children}</tbody>;
+  const expanded = start < end && collapsedPage !== currentPage;
+  return (
+    <tbody>
+      <tr className="border-y border-border bg-muted/40">
+        <th colSpan={columnCount} scope="rowgroup" className="text-left">
+          <button
+            type="button"
+            aria-expanded={expanded}
+            className="flex w-full items-center gap-2 rounded-md text-left text-foreground hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={() => {
+              setCollapsedPage(expanded ? currentPage : undefined);
+              if (start >= end) changePage(firstPage);
+            }}
+          >
+            {expanded ? <ChevronDown aria-hidden className="size-4 shrink-0" /> : <ChevronRight aria-hidden className="size-4 shrink-0" />}
+            <span className="whitespace-normal break-all font-semibold">{label}</span>
+            <span className="shrink-0 text-xs font-normal tabular-nums text-muted-foreground">
+              {expanded && end - start < count ? `${start + 1}–${end} / ` : ""}{count} 项
+            </span>
+          </button>
+        </th>
+      </tr>
+      {expanded ? children : null}
+    </tbody>
+  );
+}
+
 export function DataTable<TData>({
   rows,
+  groupRows,
+  groupResetKey,
   rowKey,
   columns,
   onRowClick,
@@ -163,10 +201,22 @@ export function DataTable<TData>({
     if (onPageChange) onPageChange(nextPage);
     else setPage(nextPage);
   };
-  const pageRows = useMemo(
-    () => sortedRows.slice((currentPage - 1) * pageSize, currentPage * pageSize),
-    [currentPage, pageSize, sortedRows]
-  );
+  const sections = useMemo(() => {
+    const groups = groupRows && sortedRows.length
+      ? groupRows(sortedRows)
+      : [{ key: "", label: undefined, items: sortedRows }];
+    // Keep every group reachable, even if a single large group spans several pages.
+    let offset = 0;
+    const result = [];
+    for (const { key, label, items } of groups) {
+      const firstPage = Math.floor(offset / pageSize) + 1;
+      const start = Math.max(0, (currentPage - 1) * pageSize - offset);
+      const end = Math.max(0, Math.min(items.length, currentPage * pageSize - offset));
+      offset += items.length;
+      result.push({ key, label, count: items.length, firstPage, start, end, pageRows: items.slice(start, end) });
+    }
+    return result;
+  }, [currentPage, groupRows, pageSize, sortedRows]);
 
   const handleSort = (column: Column<TData> | DataTableColumn<TData>) => {
     const accessor = getColumnAccessor(column);
@@ -297,9 +347,11 @@ export function DataTable<TData>({
               ) : null}
             </tr>
           </thead>
-          <tbody>
-            {pageRows.length > 0 ? (
-              pageRows.map((row) => {
+          {sections.map(({ key, pageRows, ...section }) => (
+            <TableSection key={JSON.stringify([groupResetKey, key])} {...section}
+              currentPage={currentPage} changePage={changePage} columnCount={columnCount}>
+              {section.count > 0 ? (
+                pageRows.map((row) => {
                   const key = rowKey(row);
                   const selected = selectedRowKeys ? selectedRowKeys.includes(key) : selectedRowKey === key;
                   const clickable = Boolean(onRowClick);
@@ -352,14 +404,15 @@ export function DataTable<TData>({
                     </tr>
                   );
                 })
-            ) : (
-              <tr>
-                <td colSpan={columnCount} className="p-8 text-center">
-                  {emptyState ?? <SectionEmpty message={emptyMessage} />}
-                </td>
-              </tr>
-            )}
-          </tbody>
+              ) : (
+                <tr>
+                  <td colSpan={columnCount} className="p-8 text-center">
+                    {emptyState ?? <SectionEmpty message={emptyMessage} />}
+                  </td>
+                </tr>
+              )}
+            </TableSection>
+          ))}
         </table>
       </HorizontalDragScroll>
       {totalPages > 1 ? (

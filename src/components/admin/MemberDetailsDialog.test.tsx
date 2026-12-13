@@ -28,6 +28,23 @@ function renderMember(updateUserProfile: NonNullable<UserGovernanceActions["upda
 }
 
 describe("MemberDetailsDialog", () => {
+  it("finds a member's project duties by platform and keeps the project controls scoped to matching leaves", async () => {
+    const state = createPrototypeState();
+    const user = state.users.find(item => item.id === "u-liu-min")!;
+    render(<MemberDetailsDialog user={user} state={state} actions={createTestUserGovernanceActions()} roleEditor={null}
+      onUpdated={vi.fn()} onClose={vi.fn()} projects={[
+        { id: "one", name: "项目一", platformNames: ["平台甲"] },
+        { id: "two", name: "项目二", platformNames: ["平台乙"] }
+      ]} />);
+    await userEvent.click(screen.getByRole("tab", { name: "项目职责" }));
+    await userEvent.type(screen.getByRole("searchbox", { name: "搜索平台或项目" }), "平台甲");
+    const branch = screen.getByRole("group", { name: "平台甲" });
+    expect(within(branch).getByRole("button", { name: /配置 .* 在 项目一 的职责/ })).toBeEnabled();
+    expect(screen.queryByText("项目二")).not.toBeInTheDocument();
+    await userEvent.click(within(branch).getByRole("button", { name: /平台甲/ }));
+    expect(screen.queryByText("项目一")).not.toBeInTheDocument();
+  });
+
   it("validates profile email and uses the existing profile save for a corrected address", async () => {
     const update = vi.fn<NonNullable<UserGovernanceActions["updateUserProfile"]>>();
     const { user } = renderMember(update);

@@ -1,3 +1,4 @@
+import { useProjectPath } from "@/components/common/ProjectTree";
 import { CircleX } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type Dispatch } from "react";
 import type { AppAction } from "@/application/state/appState";
@@ -146,6 +147,7 @@ export function ParameterImportWizard({
   const isApiMode = runtimeMode === "api";
   const adminClient = useMemo(() => createParameterAdminClient(apiClient), [apiClient]);
   const [step, setStep] = useState<ParameterImportWizardStep>(1);
+  const projectPath = useProjectPath();
   const [targetProjectId, setTargetProjectId] = useState(activeProjectId);
   const [sourceName, setSourceName] = useState("");
   const [sourceText, setSourceText] = useState("");
@@ -410,7 +412,7 @@ export function ParameterImportWizard({
               <div className="parameter-import-wizard-project-readonly" aria-label="目标项目">
                 <span className="parameter-import-wizard-project-readonly__label">目标项目</span>
                 <strong>
-                  {targetProject.name}（{targetProject.code}）
+                  {projectPath(targetProject.id, targetProject.name, targetProject.platformNames)}（{targetProject.code}）
                 </strong>
               </div>
             </div>

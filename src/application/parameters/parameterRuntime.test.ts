@@ -78,6 +78,54 @@ function createRepository(overrides: Partial<ParameterRepository> = {}): Paramet
 }
 
 describe("createParameterRuntimeActions", () => {
+  it("updates only platform names for already visible projects after a switch, keeping drafts on refresh failures", async () => {
+    const before = { ...initialState, parameterDrafts: [apiDraft],
+      configDraft: { ...initialState.configDraft, projects: apiProjects } };
+    let state: typeof initialState = before;
+    const listProjects = vi.fn().mockResolvedValueOnce([
+      { ...apiProjects[0], name: "renamed", platformNames: ["nanchang"] },
+      { id: "outside", name: "outside", code: "X", platformNames: ["other"] }
+    ]).mockRejectedValueOnce(new Error("offline"));
+    const actions = createParameterRuntimeActions({ runtimeMode: "api", repository: createRepository({ listProjects }),
+      dispatch: action => { state = appReducer(state, action); } });
+    await actions.refreshProjectPlatforms();
+    expect(state.configDraft.projects).toEqual([{ ...apiProjects[0], platformNames: ["nanchang"] }]);
+    expect(state.parameterDrafts).toBe(before.parameterDrafts);
+    expect(state.activeProjectId).toBe(before.activeProjectId);
+    await actions.refreshProjectPlatforms();
+    expect(state.configDraft.projects).toEqual([{ ...apiProjects[0], platformNames: ["nanchang"] }]);
+    expect(state.parameterDrafts).toBe(before.parameterDrafts);
+  });
+
+  it("does not publish stale platform metadata after a newer project list refresh", async () => {
+    let resolve!: (projects: typeof apiProjects) => void;
+    const pending = new Promise<typeof apiProjects>(done => { resolve = done; });
+    const dispatch = vi.fn();
+    const actions = createParameterRuntimeActions({ runtimeMode: "api", dispatch,
+      repository: createRepository({ listProjects: vi.fn().mockReturnValueOnce(pending).mockResolvedValueOnce([]) }) });
+    const old = actions.refreshProjectPlatforms();
+    await actions.refresh();
+    resolve(apiProjects);
+    await expect(old).resolves.toBeUndefined();
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith({ type: "HYDRATE_PARAMETER_PROJECTS", projects: [] });
+  });
+
+  it("retains newer platform names when an older full list finishes later, without extending project visibility", async () => {
+    let resolve!: (projects: typeof apiProjects) => void;
+    const pending = new Promise<typeof apiProjects>(done => { resolve = done; });
+    const updated = { ...apiProjects[0], platformNames: ["nanchang"] };
+    const dispatch = vi.fn();
+    const actions = createParameterRuntimeActions({ runtimeMode: "api", dispatch,
+      repository: createRepository({ listProjects: vi.fn().mockReturnValueOnce(pending).mockResolvedValueOnce([
+        updated, { ...updated, id: "outside" }
+      ]) }) });
+    const full = actions.refresh();
+    await actions.refreshProjectPlatforms();
+    resolve(apiProjects);
+    await expect(full).resolves.toEqual({ projects: [updated] });
+    expect(dispatch).toHaveBeenLastCalledWith({ type: "HYDRATE_PARAMETER_PROJECTS", projects: [updated] });
+  });
+
   it.each([{ projects: apiProjects }, { projects: [] }])("drops an archived active project after refresh: $projects", async ({ projects }) => {
     let state = { ...initialState, activeProjectId: "archived-project" };
     const actions = createParameterRuntimeActions({ runtimeMode: "api",

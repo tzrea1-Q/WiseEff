@@ -1,5 +1,5 @@
-import { SelectControl } from "@/components/common/SelectControl";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ProjectSelectControl, useProjectPath } from "@/components/common/ProjectTree";
+import { useCallback, useEffect, useMemo, useId, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { detectDeviceTargets } from "@/application/bridge/detectDeviceTargets";
 import { NavigatorWorkbench } from "@/components/layout/NavigatorWorkbench";
@@ -84,7 +84,7 @@ export type DtsReloadReachableTarget = {
 };
 
 export type DtsReloadPageProps = {
-  projects: Array<{ id: string; name: string }>;
+  projects: Array<{ id: string; name: string; platformNames?: string[] }>;
   initialProjectId?: string;
   /** Resolved per runtime mode by the composition root (ADR-0002); never null. */
   repository: DtsReloadRepository;
@@ -193,6 +193,8 @@ export function DtsReloadPage({
   const [moduleRegistry, setModuleRegistry] = useState<ParameterModuleRegistry>(
     EMPTY_PARAMETER_MODULE_REGISTRY
   );
+  const projectPath = useProjectPath();
+  const projectControlId = useId();
   const [nameQuery, setNameQuery] = useState("");
   const [moduleColumnFilter, setModuleColumnFilter] = useState<string[]>([]);
   const [activeTab, setActiveTab] = useState(initialRunId ? "result" : "candidates");
@@ -657,7 +659,7 @@ export function DtsReloadPage({
   const confirmRun = pendingDeployRun ?? run;
   const visiblePageError = errorMessage.startsWith(DEVICE_UNAVAILABLE_MESSAGE) ? "" : errorMessage;
 
-  const projectName = projects.find((project) => project.id === projectId)?.name ?? projectId;
+  const projectName = projectPath(projectId, projects.find(project => project.id === projectId)?.name ?? projectId);
 
   return (
     <div className="workbench-page dts-reload-page">
@@ -697,9 +699,9 @@ export function DtsReloadPage({
 
         <NavigatorWorkbench pageKey="dts-reload"
           toolbar={(primaryAction) => <div className="dts-reload-taskbar">
-            <label className="dts-reload-project-select">
+            <label htmlFor={projectControlId} className="dts-reload-project-select">
               <span>项目</span>
-              <SelectControl size="filter" ariaLabel="选择项目" value={projectId}
+              <ProjectSelectControl id={projectControlId} size="filter" ariaLabel="选择项目" value={projectId}
                 disabled={starting || deploying || restoring || historyRunLoading}
                 onValueChange={(value) => {
                   if (value === projectId) return;
@@ -712,7 +714,7 @@ export function DtsReloadPage({
                     session.selectProject(value);
                   });
                 }}
-                options={projects.map((project) => ({ value: project.id, label: project.name }))} />
+                options={projects.map((project) => ({ value: project.id, platformNames: project.platformNames, label: project.name }))} />
             </label>
             <span className="dts-reload-selection-count">已选 {selectedCandidates.length} 项</span>
             {primaryAction}

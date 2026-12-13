@@ -1,4 +1,5 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { ProjectPlatformProvider } from "@/components/common/ProjectTree";
 import { expect, it, vi } from "vitest";
 import { createMockParameterCatalogRepository } from "@/application/parameter-catalog/mockAdapter";
 import type { CatalogProjectConfigurationsResponse } from "@/infrastructure/http/parameterCatalogDtos";
@@ -19,6 +20,35 @@ function response(projectName: string, value: string): CatalogProjectConfigurati
       currentValueId: "value", definitionRevisionId: "revision", definitionRevisionNumber: "1", effectiveRevisionId: "revision",
       unit: null, definitionLifecycle: "active", valueState: "present", valueKind: "number", valuePreview: value, valuePreviewTruncated: false }] };
 }
+
+it("groups only the current page and preserves continuation and instance handoff when folding platforms", async () => {
+  const data = response("甲", "42");
+  data.items.push(...response("乙", "43").items, ...response("丙", "44").items);
+  data.projects = [{ id: "甲", name: "甲", platformNames: ["南昌"] }, { id: "乙", name: "乙", platformNames: [] }, { id: "丙", name: "丙" }];
+  data.continuedProjectId = "甲";
+  data.nextCursor = "next";
+  data.totalCount = 4;
+  data.summary = { configuredProjectCount: 4, configuredInstanceCount: 4 };
+  const repository = { ...createMockParameterCatalogRepository(), getProjectConfigurations: vi.fn().mockResolvedValue(data) };
+  const onOpenProject = vi.fn();
+  render(<ProjectPlatformProvider projects={[
+    { id: "乙", platformNames: ["旧平台"] },
+    { id: "丙", platformNames: ["南昌"] }, { id: "丁", platformNames: ["其他平台"] }
+  ]}>
+    <ProjectConfigurations repository={repository} definitionId="definition" onChange={() => {}} onOpenProject={onOpenProject} />
+  </ProjectPlatformProvider>);
+  const group = await screen.findByRole("group", { name: "南昌" });
+  expect(within(group).getByRole("heading", { name: "甲（续）" })).toBeVisible();
+  expect(within(group).getByRole("heading", { name: "丙" })).toBeVisible();
+  expect(screen.queryByText("其他平台")).not.toBeInTheDocument();
+  expect(screen.queryByText("旧平台")).not.toBeInTheDocument();
+  fireEvent.click(within(group).getByRole("button", { name: /南昌/ }));
+  expect(screen.queryByText("甲（续）")).not.toBeInTheDocument();
+  const unbound = screen.getByRole("group", { name: "未绑定平台" });
+  fireEvent.click(within(unbound).getByRole("button", { name: /在项目中打开/ }));
+  expect(onOpenProject).toHaveBeenCalledWith(expect.objectContaining({ projectId: "乙", bindingId: "乙" }));
+  expect(repository.getProjectConfigurations).toHaveBeenCalledOnce();
+});
 
 it("clears the prior Organization and ignores its delayed response after switching", async () => {
   const previous = deferred<CatalogProjectConfigurationsResponse>();

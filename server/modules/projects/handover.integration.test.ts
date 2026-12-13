@@ -90,7 +90,7 @@ describe("project business handover (real HTTP/PostgreSQL)", () => {
     const draft = await canonicalDraft();
     await api("users/handover-author", "DELETE");
     const item = (await api<{ items: Item[] }>("organization/project-handovers")).body.items.find(item => item.id === draft.id)!;
-    expect(item).toMatchObject({ kind: "value-draft", responsibleUserId: null, pending: true });
+    expect(item).toMatchObject({ kind: "value-draft", responsibleUserId: null, pending: true, platformNames: [] });
     const assigned = await api(`organization/project-handovers/value-draft/${draft.id}`, "PATCH", { responsibleUserId: "handover-editor", expectedVersion: item.version });
     expect(assigned.status, assigned.bodyText).toBe(200);
     const mine = await api<{ items: Array<{ id: string; targetValue: string }> }>("/api/v2/projects/handover-project/parameter-value-drafts", "GET", undefined, "editor");

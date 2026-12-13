@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Copy, ExternalLink } from "lucide-react";
 import { SelectControl } from "@/components/common/SelectControl";
+import { ProjectSelectControl } from "@/components/common/ProjectTree";
 import { SectionEmpty, SectionError, SectionSkeleton } from "@/components/common/SectionState";
 import type { ParameterCatalogRepository } from "@/application/ports/ParameterCatalogRepository";
 import type { CatalogProjectConfigurationsResponse } from "@/infrastructure/http/parameterCatalogDtos";
@@ -8,6 +9,7 @@ import { WiseEffApiError } from "@/infrastructure/http/apiClient";
 import { diffLines } from "@/application/project-configuration/sourceTextMerge";
 import { formatAbsolute } from "@/domain/format/formatDateTime";
 import { dtsValuesEquivalent } from "@/domain/parameter-topology/dtsValueEquality";
+import { configurationPlatforms } from "./projectConfigurationPlatforms";
 
 type Instance = NonNullable<CatalogProjectConfigurationsResponse["baseline"]>;
 type SideLine = { text: string; number: number; changed: boolean };
@@ -51,7 +53,7 @@ export function ProjectComparison({ repository, organizationId, definitionId, ba
 }) {
   const context = JSON.stringify([organizationId, definitionId]);
   const [retry, setRetry] = useState(0);
-  const [inventory, setInventory] = useState<{ context: string; repository: ParameterCatalogRepository; items: Instance[]; cursor: string | null; seen: string[]; loading: boolean; finding?: boolean; findError?: boolean; error?: unknown } | null>(null);
+  const [inventory, setInventory] = useState<{ context: string; repository: ParameterCatalogRepository; items: Instance[]; platforms: ReadonlyMap<string, readonly string[]>; cursor: string | null; seen: string[]; loading: boolean; finding?: boolean; findError?: boolean; error?: unknown } | null>(null);
   const [inventoryError, setInventoryError] = useState<unknown>(null);
   const generation = useRef({ active: false });
   const linkedPair = useRef(false);
@@ -70,13 +72,15 @@ export function ProjectComparison({ repository, organizationId, definitionId, ba
       const items = page.items.filter((item): item is Instance => item.kind === "instance" && item.valueState === "present");
       const projects = new Set(items.map(item => item.projectId));
       const finding = !linkedPair.current && projects.size < 2 && page.summary.configuredProjectCount > projects.size;
-      setInventory({ context, repository, items, cursor: page.nextCursor, seen: page.nextCursor ? [page.nextCursor] : [], loading: false, finding });
+      setInventory({ context, repository, items, platforms: configurationPlatforms(page.projects),
+        cursor: page.nextCursor, seen: page.nextCursor ? [page.nextCursor] : [], loading: false, finding });
       if (!finding) return;
       try {
         const found = await repository.getProjectConfigurations(definitionId, { valueState: "present", limit: 1, ...(items[0] ? { excludeProjectId: items[0].projectId } : {}) });
         if (!active) return;
         const item = found.items.find((candidate): candidate is Instance => candidate.kind === "instance" && candidate.valueState === "present");
         if (item) setInventory(current => current?.context === context && current.repository === repository ? { ...current,
+          platforms: configurationPlatforms(found.projects, current.platforms),
           items: [...new Map([...current.items, item].map(value => [value.bindingId, value])).values()] } : current);
         if (active) setInventory(current => current?.context === context && current.repository === repository ? { ...current, finding: false } : current);
       } catch {
@@ -118,6 +122,7 @@ export function ProjectComparison({ repository, organizationId, definitionId, ba
       if (!token.active) return;
       if (!restarting && page.nextCursor && seen.includes(page.nextCursor)) throw new Error("Repeated configuration cursor");
       setInventory(current => current?.context === context && current.repository === repository ? { ...current,
+        platforms: configurationPlatforms(page.projects, current.platforms),
         items: [...new Map([...current.items, ...page.items.filter((item): item is Instance => item.kind === "instance" && item.valueState === "present")].map(item => [item.bindingId, item])).values()],
         cursor: page.nextCursor, seen: page.nextCursor ? [...(restarting ? [] : seen), page.nextCursor] : [], loading: false, findError: false } : current);
     }).catch((error: unknown) => {
@@ -140,7 +145,10 @@ export function ProjectComparison({ repository, organizationId, definitionId, ba
   const reason = failure instanceof WiseEffApiError ? failure.details.reason : undefined;
   const unavailable = reason === "baseline-unavailable" || reason === "target-unavailable";
   const choices = [...new Map([...(items ?? []), ...[left, right].filter(item => item != null)].map(item => [item.bindingId, item])).values()];
-  const projects = [...new Map([...choices, ...[left, right].filter(item => item != null)].map(item => [item.projectId, { value: item.projectId, label: item.projectName }])).values()];
+  const platforms = configurationPlatforms(result?.projects, currentInventory?.platforms);
+  const projects = [...new Map([...choices, ...[left, right].filter(item => item != null)].map(item => [item.projectId, {
+    value: item.projectId, label: item.projectName, platformNames: platforms.get(item.projectId)
+  }])).values()];
   const copy = async (item: Instance, label: string) => {
     if (item.rawValue === undefined) return;
     try {
@@ -167,7 +175,7 @@ export function ProjectComparison({ repository, organizationId, definitionId, ba
               {detail ? <div className="parameter-library-compare__actions"><button className="button subtle sm" type="button" disabled={detail.rawValue === undefined} onClick={() => void copy(detail, label)} aria-label={`复制配置：${label}完整原值`}><Copy size={14} aria-hidden="true" />复制配置</button>
                 {onOpenProject ? <button className="button subtle sm" type="button" onClick={() => onOpenProject(detail)} aria-label={`在项目中打开 ${label}`}><ExternalLink size={14} aria-hidden="true" />打开项目</button> : null}</div> : null}
             </div>
-            <SelectControl ariaLabel={`${sideLabel}项目`} placeholder={projects.length ? "选择项目" : "暂无已配置项目"} disabled={!projects.length}
+            <ProjectSelectControl ariaLabel={`${sideLabel}项目`} placeholder={projects.length ? "选择项目" : "暂无已配置项目"} disabled={!projects.length}
               value={item?.projectId ?? ""} options={projects} onValueChange={value => select(choices.find(candidate => candidate.projectId === value)!.bindingId)} />
             {options.length > 1 ? <SelectControl ariaLabel={`${sideLabel}配置实例`} value={id ?? ""} options={options.map(option => ({ value: option.bindingId,
               label: `${option.configSetName} · ${option.fileName} · ${option.sourceLocation}` }))} onValueChange={select} /> : null}

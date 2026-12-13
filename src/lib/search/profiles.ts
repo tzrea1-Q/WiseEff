@@ -145,10 +145,12 @@ export const specReviewLibraryItemSearchProfile: SearchProfile<{
   ]
 };
 
-export const projectAdminSearchProfile: SearchProfile<Pick<ParameterAdminProjectRow, "id" | "name" | "code">> = {
+export const projectAdminSearchProfile: SearchProfile<Pick<ParameterAdminProjectRow, "id" | "name" | "code" | "platformNames">> = {
   fields: [
     { name: "name", weight: FIELD_WEIGHT.identity, getValues: (item) => [item.name] },
-    { name: "key", weight: FIELD_WEIGHT.identity, getValues: (item) => [item.code, item.id] }
+    { name: "key", weight: FIELD_WEIGHT.identity, getValues: (item) => [item.code, item.id] },
+    { name: "platform", weight: FIELD_WEIGHT.attribution, getValues: (item) =>
+      !item.platformNames ? ["平台信息不可用"] : item.platformNames.length ? item.platformNames : ["未绑定平台"] }
   ]
 };
 

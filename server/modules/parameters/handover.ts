@@ -14,12 +14,13 @@ import { notifyUsers } from "../notifications/service";
 import { isSourceRevisionReviewer } from "../parameter-files/sourceRevisionService";
 import { writeTrustedGovernanceAudit } from "../parameter-topology/governanceAudit";
 import { canOperateInOrganization } from "../auth/policy";
+import { listProjectCandidates } from "../projects/platforms";
 import { projectHandoverKinds, projectHandoverBodySchema } from "../contracts/dtoSchemas/organizationAssetHandover";
 export { projectHandoverParamsSchema, projectHandoverBodySchema } from "../contracts/dtoSchemas/organizationAssetHandover";
 
 type Kind = typeof projectHandoverKinds[number];
 type Work = { id: string; kind: Kind; projectId: string; projectName: string; title: string; responsibleUserId: string | null; responsibleUserName: string | null; updatedAt: string; historicalAttribution: unknown; submitterUserId: string | null; requestKind: string | null; proofDigest: string | null };
-export type ProjectHandoverItem = Work & { version: string; responsibleUserName: string | null; pending: boolean; candidates: Array<{ id: string; name: string }> };
+export type ProjectHandoverItem = Work & { platformNames: string[]; version: string; responsibleUserName: string | null; pending: boolean; candidates: Array<{ id: string; name: string }> };
 
 function requireAdministrator(auth: AuthContext) {
   if (!canAdminParameters(auth) || !auth.permissions.includes("users:manage") || !auth.roles.some(role => role.projectId === null && ["admin", "platform-admin"].includes(role.roleId))) {
@@ -55,6 +56,8 @@ async function readWork(db: Queryable, organizationId: string, id?: string): Pro
 export async function listProjectHandovers(db: Database, auth: AuthContext) {
   requireAdministrator(auth); const organizationId = parameterOrganizationId(auth);
   const work = await readWork(db, organizationId);
+  const projects = work.length ? await listProjectCandidates(db, organizationId) : [];
+  const platformNames = new Map(projects.map(project => [project.id, project.platformNames]));
   const users = (await db.query<{ id: string }>("select id from users where (organization_id=$1 or id=any($2::text[])) and is_active order by name,id", [organizationId, work.flatMap(item => item.responsibleUserId ? [item.responsibleUserId] : [])])).rows;
   const contexts = (await Promise.all(users.map(user => activeContext(db, user.id)))).filter((context): context is AuthContext => context !== null);
   if (!contexts.some(context => context.user.id === auth.user.id)) contexts.push(auth);
@@ -62,7 +65,7 @@ export async function listProjectHandovers(db: Database, auth: AuthContext) {
     const eligible = await Promise.all(contexts.map(candidate => qualifies(db, candidate, item, organizationId)));
     const candidates = contexts.filter((candidate, index) => eligible[index] && (candidate.organization.id === organizationId || candidate.user.id === auth.user.id)).map(candidate => ({ id: candidate.user.id, name: candidate.user.name }));
     const responsible = contexts.find((candidate, index) => candidate.user.id === item.responsibleUserId && eligible[index]);
-    return { ...item, version: version(item), candidates, pending: !responsible };
+    return { ...item, platformNames: platformNames.get(item.projectId) ?? [], version: version(item), candidates, pending: !responsible };
   }));
   return { items };
 }

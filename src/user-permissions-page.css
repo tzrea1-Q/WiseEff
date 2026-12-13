@@ -42,7 +42,7 @@
 .member-details__hint { margin: 0; color: var(--text-muted); font-size: var(--text-sm); line-height: var(--leading-sm); }
 .member-details__projects { display: grid; gap: var(--space-2); }
 .member-details__project { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); padding: var(--space-3); border: var(--stroke-hairline) solid var(--border); border-radius: var(--radius-md); }
-.member-details__project > div { display: grid; gap: var(--space-1); }
+.member-details__project > div { display: grid; gap: var(--space-1); min-width: 0; overflow-wrap: anywhere; }
 .member-details__actions { display: flex; justify-content: flex-end; align-items: center; gap: var(--space-2); }
 .member-details .user-permissions-role-control { width: 100%; }
 .member-details .user-permissions-role-select { width: 100%; }

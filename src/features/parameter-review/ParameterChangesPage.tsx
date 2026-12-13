@@ -1,6 +1,6 @@
 import { canAccessParameterReviewPage, projectReviewRoles } from "@/app/permissions";
 import type { PageProps } from "@/app/routes";
-import { SelectControl } from "@/components/common/SelectControl";
+import { ProjectSelectControl } from "@/components/common/ProjectTree";
 import { ViewSwitch } from "@/components/ui/view-switch";
 import { migrateLegacyRoleId, type PlatformRoleId } from "@/domain/users/types";
 import { useCallback, useMemo, useState } from "react";
@@ -71,10 +71,10 @@ export function ParameterChangesPage(props: PageProps) {
         items={[{ value: "mine", label: "我的提交", disabled: busy }, { value: "review", label: "审阅队列", disabled: busy }]} />
         : <span>我的提交</span>}
       <div className="parameter-changes-page__project">
-        <SelectControl ariaLabel="项目" size="filter" value={projectId ?? ""} disabled={busy}
+        <ProjectSelectControl ariaLabel="项目" size="filter" value={projectId ?? ""} disabled={busy}
           onValueChange={(value) => changeFilter("project", value)}
-          options={[{ value: "", label: "全部项目" }, ...availableProjects.map(({ id, name }) => ({
-            value: id, label: repeatedNames.has(name) ? `${name}（${id}）` : name
+          options={[{ value: "", label: "全部项目" }, ...availableProjects.map(({ id, name, platformNames, code }) => ({
+            value: id, platformNames, code, label: repeatedNames.has(name) ? `${name}（${id}）` : name
           }))]} />
       </div>
     </div>

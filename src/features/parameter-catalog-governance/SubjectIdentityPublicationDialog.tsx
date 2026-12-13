@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { ParameterCatalogRepository } from "@/application/ports/ParameterCatalogRepository";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { SelectControl } from "@/components/common/SelectControl";
+import { ProjectTree, useProjectPath, useProjectPlatforms } from "@/components/common/ProjectTree";
 import { Input } from "@/components/ui/input";
 import { withOrganizationScope } from "@/infrastructure/http/organizationScope";
 import type { CatalogSubjectResponse } from "@/infrastructure/http/parameterCatalogDtos";
@@ -41,6 +42,10 @@ const resolution: Record<SubjectRulesImpact["conflicts"][number]["reason"], stri
 };
 
 function SubjectRulesPreview({ rules, organizationId }: { rules: SubjectRulesImpact; organizationId: string }) {
+  const projectPath = useProjectPath();
+  // A shared-subject preview can cover other organizations. Only resolve
+  // platform names from the project directory of the active organization.
+  const platforms = useProjectPlatforms();
   const describe = (state: SubjectRulesImpact["after"]) => [
     kinds.find(item => item.value === state.kind)?.label,
     state.lifecycle === "active" ? "生效" : "退役",
@@ -48,8 +53,8 @@ function SubjectRulesPreview({ rules, organizationId }: { rules: SubjectRulesImp
     natures.find(item => item.value === state.defaults?.nature)?.label,
     cardinalities.find(item => item.value === state.defaults?.cardinality)?.label,
   ].filter(Boolean).join(" · ");
-  const projectLink = (projectId: string, owner: string) => <a href={withOrganizationScope(`/parameter-admin/projects/${encodeURIComponent(projectId)}/configuration`, owner)}
-    target="_blank" rel="noreferrer">{projectId}</a>;
+  const projectLink = (projectId: string, owner: string, label = projectId) => <a href={withOrganizationScope(`/parameter-admin/projects/${encodeURIComponent(projectId)}/configuration`, owner)}
+    target="_blank" rel="noreferrer">{label}</a>;
   const subjectLink = (subjectId: string, owner: string) => <a href={withOrganizationScope(
     `/parameter-admin/modules?${new URLSearchParams({ selectedSubject: subjectId })}`, owner)} target="_blank" rel="noreferrer">{subjectId}</a>;
   const counts = rules.registrationCounts;
@@ -76,15 +81,19 @@ function SubjectRulesPreview({ rules, organizationId }: { rules: SubjectRulesImp
         {row.cardinalityOverride ? ` · 组织${cardinalities.find(item => item.value === row.cardinalityOverride)?.label}` : ""}</li>)}
     </ul></details> : null}
     {rules.projects.length ? <details><summary>可查看的项目引用</summary>
-      <ul>{rules.projects.map(project => <li key={`${project.organizationId}:${project.id}`}>组织 {project.organizationId ?? organizationId} ·
-        项目 {projectLink(project.id, project.organizationId ?? organizationId)} · {project.instanceCount} 个实例 · {project.bindingCount} 项绑定</li>)}</ul>
+      <ProjectTree items={rules.projects} projectId={project => project.id} itemKey={project => JSON.stringify([project.organizationId ?? organizationId, project.id])}
+        platformNames={project => (project.organizationId ?? organizationId) === organizationId ? platforms(project.id) : undefined}>
+        {project => <div>组织 {project.organizationId ?? organizationId} ·
+          项目 {projectLink(project.id, project.organizationId ?? organizationId)} · {project.instanceCount} 个实例 · {project.bindingCount} 项绑定</div>}
+      </ProjectTree>
     </details> : null}
     {rules.conflictCounts.length ? <div role="alert">
       <p>解决以下冲突后可重新预览。</p>
       <ul>{rules.conflictCounts.map(({ reason, count }) => <li key={reason}>{count} 项。{resolution[reason]}
         <ul>{rules.conflicts.filter(row => row.reason === reason).map((conflict, index) => <li key={index}>
           组织 {conflict.organizationId ?? organizationId} · {conflict.projectId ? <>
-            项目 {projectLink(conflict.projectId, conflict.organizationId ?? organizationId)} · {conflict.instanceCount} 个实例
+            项目 {projectLink(conflict.projectId, conflict.organizationId ?? organizationId,
+              (conflict.organizationId ?? organizationId) === organizationId ? projectPath(conflict.projectId, conflict.projectId) : conflict.projectId)} · {conflict.instanceCount} 个实例
           </> : <>主体 {conflict.subjectId && subjectLink(conflict.subjectId, conflict.organizationId ?? organizationId)}</>}
         </li>)}</ul>
       </li>)}</ul>

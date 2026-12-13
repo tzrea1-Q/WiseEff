@@ -9,6 +9,8 @@ import { MultiSelectDropdown } from "@/components/MultiSelectDropdown";
 import { Button } from "@/components/ui/button";
 import { SearchField } from "@/components/common/SearchField";
 import { SelectControl } from "@/components/common/SelectControl";
+import { ProjectTree } from "@/components/common/ProjectTree";
+import type { OrganizationProjectCandidate } from "@/infrastructure/http/userGovernanceClient";
 import { roleLabels } from "@/UserPermissionsPage";
 import { platformRoles, type PlatformRoleId } from "@/domain/users/types";
 import { formatAbsolute } from "@/domain/format/formatDateTime";
@@ -19,7 +21,7 @@ const statusNames = { pending: "待接受", expired: "已过期", revoked: "已�
 export function OrganizationInvitationsPage({ client, canGrantPlatformAdmin, onBack, onViewMember, readOnly = false, search = "" }: { client?: OrganizationInvitationsClient; canGrantPlatformAdmin: boolean; onBack(): void; onViewMember?: (userId: string) => void; readOnly?: boolean; search?: string }) {
   const [invitations, setInvitations] = useState<OrganizationInvitationDto[]>([]), [status, setStatus] = useState<"loading" | "ready" | "error" | "external">("loading"), [attempt, setAttempt] = useState(0), [loadError, setLoadError] = useState("");
   const [editing, setEditing] = useState<{ item?: OrganizationInvitationDto } | null>(null), [label, setLabel] = useState(""), [roles, setRoles] = useState<PlatformRoleId[]>(["hardware-user"]), [daysInput, setDaysInput] = useState("7");
-  const [teams, setTeams] = useState<Array<{ id: string; name: string }>>([]), [projectChoices, setProjectChoices] = useState<Array<{ id: string; name: string }>>([]);
+  const [teams, setTeams] = useState<Array<{ id: string; name: string }>>([]), [projectChoices, setProjectChoices] = useState<OrganizationProjectCandidate[]>([]);
   const [teamIds, setTeamIds] = useState<string[]>([]), [projects, setProjects] = useState<InvitationProjectPreset[]>([]);
   const [pending, setPending] = useState(false), [error, setError] = useState(""), [revoking, setRevoking] = useState<OrganizationInvitationDto | null>(null), [link, setLink] = useState(""), [copied, setCopied] = useState(false);
   const [query, setQuery] = useState(""), [statusFilter, setStatusFilter] = useState(() => new URLSearchParams(search).get("status") ?? "all");
@@ -49,7 +51,9 @@ export function OrganizationInvitationsPage({ client, canGrantPlatformAdmin, onB
   const dirty = Boolean(editing && (label !== (editing.item?.label ?? "") || roles.join() !== (editing.item?.roles ?? ["hardware-user"]).join() || days !== 7 ||
     [...teamIds].sort().join() !== (editing.item?.teams.map((team) => team.id).sort() ?? []).join() ||
     JSON.stringify(projects) !== JSON.stringify(editing.item?.projects.map(({ projectId, roles: projectRoles }) => ({ projectId, roles: projectRoles })) ?? [])));
-  const projectName = (id: string) => projectChoices.find((item) => item.id === id)?.name ?? editing?.item?.projects.find((item) => item.projectId === id)?.name ?? id;
+  const candidates = new Map(projectChoices.map(project => [project.id, project]));
+  const projectName = (id: string) => candidates.get(id)?.name ?? editing?.item?.projects.find(item => item.projectId === id)?.name ?? id;
+  const platformNames = (project: InvitationProjectPreset) => candidates.get(project.projectId)?.platformNames;
   async function save() {
     if (!client || !editing || pending || readOnly) return;
     if (!label.trim() || !roles.length || !validDays) { setError("请填写邀请备注、至少一个角色及 1–30 天有效期。"); return; }
@@ -73,17 +77,24 @@ export function OrganizationInvitationsPage({ client, canGrantPlatformAdmin, onB
   const valid = Boolean(label.trim() && roles.length && validDays && projects.every((project) => project.roles.length > 0));
   const needle = query.trim().toLocaleLowerCase();
   const visibleInvitations = invitations.filter((item) => (statusFilter === "all" || item.status === statusFilter) &&
-    [item.label, ...item.teams.map((team) => team.name), ...item.projects.map((project) => project.name)].some((value) => value.toLocaleLowerCase().includes(needle)));
+    [item.label, ...item.teams.map(team => team.name), ...item.projects.flatMap(project => [project.name, ...(platformNames(project) ?? [])])]
+      .some(value => value.toLocaleLowerCase().includes(needle)));
   return <section className="user-permissions-page" aria-label="邀请管理">
     <AdminListPage label="成员邀请" headerContent={false} headerActions={<><Button variant="outline" disabled={pending || status === "loading"} onClick={() => setAttempt((value) => value + 1)}>刷新</Button>{!readOnly && invitations.length > 0 ? <Button disabled={status !== "ready"} onClick={() => start()}>创建邀请</Button> : null}</>} filterBar={invitations.length > 0 ? <>
-      <SearchField value={query} onValueChange={setQuery} ariaLabel="搜索邀请" placeholder="搜索备注、团队或项目" />
+      <SearchField value={query} onValueChange={setQuery} ariaLabel="搜索邀请" placeholder="搜索备注、团队、平台或项目" />
       <SelectControl ariaLabel="邀请状态" value={statusFilter} onValueChange={setStatusFilter} options={[{ value: "all", label: "全部状态" }, ...Object.entries(statusNames).map(([value, label]) => ({ value, label }))]} />
     </> : null}
       notice={<p className="member-details__hint">受邀人通过一次性链接加入，接受后预设权限立即生效。</p>}
       tableState={status === "loading" ? <SectionSkeleton label="正在加载邀请" /> : status === "error" ? <SectionError message={loadError} onRetry={() => setAttempt((value) => value + 1)} /> : undefined}
       table={{ ariaLabel: "成员邀请", rows: visibleInvitations, rowKey: (item) => item.id, columns: [
         { key: "label", header: "备注", render: (item) => <strong>{item.label}</strong> },
-        { key: "roles", header: "预设权限与分组", render: (item) => <><div>组织角色：{item.roles.map((role) => roleLabels[role]).join("、")}</div>{item.teams.length ? <div className="member-list-meta">团队：{item.teams.map((team) => team.name).join("、")}</div> : null}{item.projects.map((project) => <div className="member-list-meta" key={project.projectId}>{project.name} · 编辑角色：{project.roles.map((role) => roleLabels[role]).join("、")}</div>)}</> },
+        { key: "roles", header: "预设权限与分组", render: (item) => <>
+          <div>组织角色：{item.roles.map(role => roleLabels[role]).join("、")}</div>
+          {item.teams.length ? <div className="member-list-meta">团队：{item.teams.map(team => team.name).join("、")}</div> : null}
+          <ProjectTree items={item.projects} projectId={project => project.projectId} platformNames={platformNames} query={query}>
+            {project => <div className="text-sm text-muted-foreground">{project.name} · 编辑角色：{project.roles.map(role => roleLabels[role]).join("、")}</div>}
+          </ProjectTree>
+        </> },
         { key: "status", header: "状态", render: (item) => statusNames[item.status] },
         { key: "expires", header: "有效期至", render: (item) => formatAbsolute(item.expiresAt) }
       ] }} emptyState={{ message: invitations.length ? "没有匹配的邀请。" : "暂无邀请。", actionLabel: invitations.length ? "清除筛选" : readOnly ? undefined : "创建邀请", onAction: invitations.length ? () => { setQuery(""); setStatusFilter("all"); } : readOnly ? undefined : () => start() }}
@@ -95,8 +106,24 @@ export function OrganizationInvitationsPage({ client, canGrantPlatformAdmin, onB
         <label className="user-permissions-modal-field"><span>邀请备注</span><input className="user-permissions-modal-control" required maxLength={120} value={label} disabled={pending} onChange={(event) => setLabel(event.target.value)} /></label>
         <MultiSelectDropdown label="组织角色" value={roles} disabled={pending || readOnly} options={platformRoles.filter((role) => canGrantPlatformAdmin || role.id !== "platform-admin").map((role) => ({ value: role.id, label: roleLabels[role.id] }))} onChange={(values) => setRoles(values as PlatformRoleId[])} />
         <MultiSelectDropdown label="预设团队" value={teamIds} disabled={pending || readOnly} searchable options={[...teams.map((team) => ({ value: team.id, label: team.name })), ...(editing?.item?.teams ?? []).filter((team) => !teams.some((choice) => choice.id === team.id)).map((team) => ({ value: team.id, label: `${team.name}（已不可用，请移除）` }))]} onChange={setTeamIds} />
-        <MultiSelectDropdown label="预设项目" value={projects.map((project) => project.projectId)} disabled={pending || readOnly} searchable options={[...projectChoices.map((project) => ({ value: project.id, label: project.name })), ...projects.filter((project) => !projectChoices.some((choice) => choice.id === project.projectId)).map((project) => ({ value: project.projectId, label: `${projectName(project.projectId)}（已不可用，请移除）` }))]} onChange={(ids) => setProjects(ids.map((projectId) => projects.find((project) => project.projectId === projectId) ?? { projectId, roles: ["software-user"] }))} />
-        {projects.map((project) => <div className="member-details__section" key={project.projectId}><MultiSelectDropdown label={`${projectName(project.projectId)} 的项目编辑角色`} value={project.roles} disabled={pending || readOnly} options={platformRoles.filter((role) => role.level === "user" || role.level === "committer").map((role) => ({ value: role.id, label: roleLabels[role.id] }))} onChange={(values) => setProjects((current) => current.map((item) => item.projectId === project.projectId ? { ...item, roles: values as InvitationProjectPreset["roles"] } : item))} /></div>)}
+        <MultiSelectDropdown label="预设项目" value={projects.map(project => project.projectId)} disabled={pending || readOnly} searchable
+          options={[
+            ...projectChoices.map(project => ({ value: project.id, label: project.name, keywords: project.platformNames })),
+            ...projects.filter(project => !candidates.has(project.projectId))
+              .map(project => ({ value: project.projectId, label: `${projectName(project.projectId)}（已不可用，请移除）` }))
+          ]}
+          renderOptions={(options, renderOption, search) => <ProjectTree items={options} projectId={option => option.value}
+            platformNames={option => candidates.get(option.value)?.platformNames} query={search} selectedId={projects.at(-1)?.projectId}>
+            {renderOption}
+          </ProjectTree>}
+          onChange={ids => setProjects(ids.map(projectId => projects.find(project => project.projectId === projectId) ?? { projectId, roles: ["software-user"] }))} />
+        <ProjectTree items={projects} projectId={project => project.projectId} platformNames={platformNames} selectedId={projects.at(-1)?.projectId}>
+          {project => <div className="member-details__section">
+            <MultiSelectDropdown label={`${projectName(project.projectId)} 的项目编辑角色`} value={project.roles} disabled={pending || readOnly}
+              options={platformRoles.filter(role => role.level === "user" || role.level === "committer").map(role => ({ value: role.id, label: roleLabels[role.id] }))}
+              onChange={values => setProjects(current => current.map(item => item.projectId === project.projectId ? { ...item, roles: values as InvitationProjectPreset["roles"] } : item))} />
+          </div>}
+        </ProjectTree>
         <p className="member-details__hint">团队仅用于分组；项目参与角色单独授予，不包含审核或合入职责。预设目标失效时须修正并重新生成邀请。</p>
         <Button variant="ghost" type="button" disabled={pending || status === "loading"} onClick={() => setAttempt((value) => value + 1)}>刷新可选团队和项目</Button>
         <div className="grid gap-2">

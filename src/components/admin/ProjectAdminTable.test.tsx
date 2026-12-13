@@ -74,6 +74,56 @@ function renderTable(overrides: {
 }
 
 describe("ProjectAdminTable", () => {
+  it("keeps platform headers separate from actionable projects and expands keyboard toggles", async () => {
+    const { onManageFiles } = renderTable({ rows: [
+      mapProjectAdminSummaryDto({ ...rows[0], platformNames: ["nanchang"] }),
+      mapProjectAdminSummaryDto({ ...rows[1], platformNames: [] })
+    ] });
+    const platform = screen.getByRole("button", { name: /nanchang.*1 项/ });
+    expect(platform).toHaveAttribute("aria-expanded", "true");
+    platform.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(platform).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("Beta")).not.toBeInTheDocument();
+    expect(screen.getByText("Alpha")).toBeVisible();
+    expect(onManageFiles).not.toHaveBeenCalled();
+    await userEvent.keyboard(" ");
+    await userEvent.click(screen.getByText("Beta"));
+    expect(onManageFiles).toHaveBeenCalledWith("project-beta");
+  });
+
+  it("filters by platform together with project name and lifecycle", () => {
+    renderTable({ rows: [
+      { ...rows[0], platformNames: ["nanchang"] },
+      { ...rows[1], platformNames: ["nanchang"] }
+    ], search: { ...defaultSearch, q: "nanchang beta", statuses: ["maintenance"] } });
+    expect(screen.getByRole("button", { name: /nanchang.*1 项/ })).toBeVisible();
+    expect(screen.getByText("Beta")).toBeVisible();
+    expect(screen.queryByText("Alpha")).not.toBeInTheDocument();
+  });
+
+  it.each([["未绑定平台", "Beta", "Alpha"], ["平台信息不可用", "Alpha", "Beta"]])(
+    "distinguishes explicit no binding from missing metadata in %s search", (q, visible, hidden) => {
+      renderTable({ rows: [{ ...rows[0], platformNames: [] }, rows[1]], search: { ...defaultSearch, q } });
+      expect(screen.getByText(q)).toBeVisible();
+      expect(screen.getByText(visible)).toBeVisible();
+      expect(screen.queryByText(hidden)).not.toBeInTheDocument();
+    }
+  );
+
+  it("keeps other platforms reachable when one platform fills a page", async () => {
+    const manyRows = Array.from({ length: 11 }, (_, index) => ({
+      ...rows[0], id: `project-${index}`, name: `B${index}`, platformNames: ["alpha-platform"]
+    }));
+    const { onUpdateSearch } = renderTable({ rows: [...manyRows, { ...rows[1], platformNames: ["zeta-platform"] }] });
+    expect(screen.getByRole("button", { name: /alpha-platform.*1–10 \/ 11 项/ })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.queryByText("Alpha")).not.toBeInTheDocument();
+    const other = screen.getByRole("button", { name: /zeta-platform/ });
+    expect(other).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(other);
+    expect(onUpdateSearch).toHaveBeenCalledWith({ page: 2 });
+  });
+
   it("opens the deletion preview from the permanent-delete row action", async () => {
     const onPreviewDeletion = vi.fn();
     render(<ProjectAdminTable rows={rows} search={defaultSearch} onUpdateSearch={vi.fn()}
@@ -139,7 +189,7 @@ describe("ProjectAdminTable", () => {
     const nameHeader = within(table).getByRole("columnheader", { name: /项目名称/ });
 
     expect(nameHeader).toHaveAttribute("aria-sort", "ascending");
-    expect(within(table).getAllByRole("row")[1]).toHaveTextContent("Alpha");
+    expect(within(table).getAllByRole("cell")[0]).toHaveTextContent("Alpha");
 
     await userEvent.click(within(nameHeader).getByRole("button", { name: /项目名称/ }));
 

@@ -6,6 +6,7 @@ export type ParameterAdminProjectRow = {
   id: string;
   name: string;
   code: string;
+  platformNames?: string[];
   status: ProjectLifecycleStatus | "archived";
   statusLabel: string;
   moduleCount: number;
@@ -72,6 +73,7 @@ export function buildParameterAdminProjectsFromState(state: PrototypeState): Par
       id: project.id,
       name: project.name,
       code: project.code,
+      platformNames: project.platformNames,
       status,
       statusLabel: statusLabels[status] ?? status,
       moduleCount: moduleCountByProject.get(project.id)?.size ?? 0,
@@ -93,6 +95,7 @@ export function mapProjectAdminSummaryDto(item: ProjectAdminSummaryDto): Paramet
     id: item.id,
     name: item.name,
     code: item.code,
+    platformNames: item.platformNames,
     status,
     statusLabel: statusLabels[status] ?? status,
     moduleCount: item.moduleCount,

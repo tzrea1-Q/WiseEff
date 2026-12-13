@@ -5,6 +5,7 @@ import { ArrowLeft } from "lucide-react";
 import type { SharedDtsiDraft, SharedDtsiDraftInput, SharedDtsiPlatformInclude, SharedDtsiResourceSummary, SharedDtsiResourceDetail,
   SharedDtsiVersion, SharedDtsiVersionSummary, SharedDtsiPublicationPreview, SharedDtsiUsages } from "@wiseeff/dto-schemas";
 import { AdminListPage } from "@/components/layout/AdminListPage";
+import { groupProjects, useProjectPlatforms } from "@/components/common/ProjectTree";
 import { DataTable } from "@/components/admin/DataTable";
 import { SettingsLeaveGuard } from "@/components/layout/SettingsFormPage";
 import { SectionEmpty, SectionError, SectionSkeleton } from "@/components/common/SectionState";
@@ -115,6 +116,7 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
   const [historyPage, setHistoryPage] = useState(1);
   const [chosenVersions,setChosenVersions]=useState<SharedDtsiVersionSummary[]>([]);
   const [comparing,setComparing]=useState(false);
+  const platforms = useProjectPlatforms();
   const [usages,setUsages]=useState<SharedDtsiUsages|null>(null),[usagePage,setUsagePage]=useState(1);
   useEffect(()=>{setHistoryPage(1);setUsagePage(1);setChosenVersions([]);setComparing(false);},[selected,organizationId,client,canWrite]);
   const [preview, setPreview] = useState<{ scope: Scope; data: SharedDtsiPublicationPreview; key: string } | null>(null);
@@ -749,7 +751,8 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
     <TabPanel id="shared-usages-panel" aria-labelledby="shared-usages-tab" hidden={tab!=="usages"}>
       {tab==="usages" && !error && usages ? <>
         <p>{usages.visibility==="authorized-projects"?"仅显示当前有权访问的项目配置。":"当前可查看范围内的项目配置。"} 共 {usages.total} 个授权使用。</p>
-        <DataTable rows={usages.items} rowKey={row=>`${row.projectId}/${row.configSetId}`} fluid pageSize={20} columns={[
+        <DataTable rows={usages.items} groupRows={rows=>groupProjects(rows, row=>platforms(row.projectId))}
+          groupResetKey={JSON.stringify([selected,usagePage])} rowKey={row=>`${row.projectId}/${row.configSetId}`} fluid pageSize={20} columns={[
           {key:"project",header:"项目 / 配置",render:row=>{const params=new URLSearchParams({...(organizationId?{organization:organizationId}:{}),configSet:row.configSetId,tab:"effective"});
             const target=`/parameter-admin/projects/${encodeURIComponent(row.projectId)}/configuration?${params}`;
             return <a href={target} onClick={event=>{if(!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey){event.preventDefault();onNavigate(target);}}}>{row.projectName} / {row.configSetName}</a>;}},

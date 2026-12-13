@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useId, useRef, useState } from "react";
+import { ProjectTree } from "@/components/common/ProjectTree";
 import { FileDropZone } from "@/components/common/FileDropZone";
 import { ImportDialog } from "@/components/common/ImportDialog";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
@@ -334,14 +335,15 @@ export function ModuleStructureImport({ apiClient, organizationId, organizationN
                 <h3>受影响项目</h3>
                 <table aria-label="受影响项目" className="import-dialog__table">
                   <thead><tr><th scope="col">项目</th><th scope="col">主体</th><th scope="col">绑定数</th><th scope="col">定义数</th></tr></thead>
-                  <tbody>{preview.impact.map(item => <tr key={`${item.subjectId}:${item.projectId}`}>
+                  <tbody><ProjectTree items={preview.impact} projectId={item => item.projectId} tableColumns={4}
+                    itemKey={item => JSON.stringify([item.subjectId, item.projectId])}>{item => <tr key={`${item.subjectId}:${item.projectId}`}>
                     <td>{projects.find(project => project.id === item.projectId)?.name || item.projectId}</td>
                     <td>{moduleLabel(`subject:${item.subjectId}`)}</td>
                     <td>{item.bindingCount}</td>
                     <td>{item.definitions.length ? <details><summary>{item.definitions.length}<span className="sr-only"> 条定义</span></summary>
                       <ul className="import-dialog__secondary">{item.definitions.map(id => <li key={id}><code>{id}</code></li>)}</ul>
                     </details> : 0}</td>
-                  </tr>)}</tbody>
+                  </tr>}</ProjectTree></tbody>
                 </table>
               </section> : null}
               {preview.conflicts.length ? <h3>待解决冲突（{preview.conflicts.length}）</h3> : null}

@@ -1,3 +1,4 @@
+import { useProjectPath } from "@/components/common/ProjectTree";
 import { SelectControl } from "@/components/common/SelectControl";
 import { SearchField } from "@/components/common/SearchField";
 import { RefreshCw, ArrowRight, SlidersHorizontal, X, ChevronUp, ChevronDown, FolderKanban, Inbox, History, SearchX } from "lucide-react";
@@ -85,6 +86,7 @@ const searchProfile: SearchProfile<ReviewInboxRow> = { fields: [
 export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, repository, sourceRepository, state, search, runtimeMode, sessionPermissions, sessionRoles, parameterActions, mineOnly = false, canReview = false,
   legacyRows, renderLegacyDetail, onLegacySelect, renderRowSelection, renderRowTitle, selectAll, queueActions,
   onRequestsChanged, loading: legacyLoading = false, error: legacyError, onVisibleLegacyIds, onNavigate, busy = false, onBusyChange }: Props) {
+  const projectPath = useProjectPath();
   const [query, setQuery] = useState(search);
   const canManageOrganization = canAccessPage(state.activeRoleId, "user-permissions", { path: "/organization",
     runtimeMode: runtimeMode ?? "mock", permissions: sessionPermissions, roles: sessionRoles });
@@ -362,7 +364,7 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
     status: uniqueFilterValues(scopedRows, (row) => row.status)
   };
   const appliedFilters = Object.entries(filters).flatMap(([field, values]) => values.map((value) => ({ field, value,
-    label: field === "projectId" ? allRows.find((row) => row.projectId === value)?.project ?? value
+    label: field === "projectId" ? projectPath(value, allRows.find((row) => row.projectId === value)?.project ?? value)
       : field === "module" ? moduleRegistry.find((node) => node.id === value)?.name ?? value : value })));
   const queueLabel = mineOnly ? "我的提交" : "审阅队列";
   return <div className={`review-inbox${selected || requestedId ? "" : " review-inbox--empty review-inbox--list-only"}${mineOnly ? " review-inbox--personal" : ""}`}>
@@ -383,7 +385,7 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
           <legend className="sr-only">按字段筛选</legend>
           <label>类型<SelectControl size="filter" disabled={interactionBusy} ariaLabel="变更类型" value={type} onValueChange={(value) => changeContext("type", value)}
             options={Object.entries(typeLabels).map(([value, label]) => ({ value, label }))} /></label>
-          {!projectIds && scopedRows.some((row) => row.projectId !== projectId) ? <div><span>项目</span><ColumnFilter label="项目" groupLabel="项目筛选"
+          {!projectIds && scopedRows.some((row) => row.projectId !== projectId) ? <div><span>项目</span><ColumnFilter label="项目" groupLabel="项目筛选" groupByPlatform
             values={uniqueFilterValues(scopedRows, (row) => row.projectId)} selectedValues={filters.projectId ?? []}
             renderLabel={(id) => {
               const name = allRows.find((row) => row.projectId === id)?.project ?? id;
@@ -441,7 +443,7 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
           }}>
           {renderRowSelection ? <TableCell>{renderRowSelection(row)}</TableCell> : null}
           <TableCell className="change-cell">
-            {row.projectId !== projectId ? <span className="review-inbox__project" title={row.project}><FolderKanban size={13} aria-hidden="true" />{row.project}</span> : null}
+            {row.projectId !== projectId ? <span className="review-inbox__project" title={projectPath(row.projectId, row.project)}><FolderKanban size={13} aria-hidden="true" />{projectPath(row.projectId, row.project)}</span> : null}
             <span className="review-inbox__summary"><Button type="button" variant="link" size="sm" disabled={interactionBusy} className="review-inbox__detail-button" title={row.title} aria-label={`${row.objectLabel ? `${row.objectLabel}，` : ""}查看 ${row.title} 提交详情`} onClick={(event) => {
             event.stopPropagation(); select(row.id); detailRef.current?.focus();
           }}><span className="review-inbox__detail-label">{row.title || row.objectLabel}</span></Button>
@@ -477,7 +479,7 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
       <h2 id={`${tabsId}-detail-heading`} className="sr-only">{mineOnly ? "提交详情" : "审阅详情"}</h2>
       <div className="review-inbox__detail-bar">
         <FolderKanban size={16} aria-hidden="true" />
-        <p className="review-inbox__detail-context" title={selected.project}>{selected.project} · {selected.typeLabel ?? typeLabels[selected.kind]}</p>
+        <p className="review-inbox__detail-context" title={projectPath(selected.projectId, selected.project)}>{projectPath(selected.projectId, selected.project)} · {selected.typeLabel ?? typeLabels[selected.kind]}</p>
         <span className="review-inbox__position">{selectedIndex + 1} / {visibleRows.length}</span>
         <Button type="button" variant="ghost" size="sm" aria-label="上一条变更" title="上一条变更" disabled={interactionBusy || selectedIndex <= 0}
           onClick={() => select(visibleRows[selectedIndex - 1].id)}><ChevronUp size={16} aria-hidden="true" /></Button>

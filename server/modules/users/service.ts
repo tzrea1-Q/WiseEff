@@ -50,6 +50,7 @@ import type {
 } from "./types";
 import { organizationNameMaxLength } from "./schemas";
 import { listProjectMembers, type ProjectMemberRoleId } from "../projects/members";
+import { listProjectCandidates } from "../projects/platforms";
 import { setOidcIdentity } from "../auth/oidcIdentity";
 import { assertAdministratorContinuity, hasOrganizationRole, lockAdministratorMutation, type AdministratorMutationContext } from "./administratorContinuity";
 import { getAuthContext } from "../auth/repository";
@@ -263,7 +264,7 @@ export async function listGovernedUsers(db: Queryable, caller: GovernanceCaller)
 export async function listGovernedProjectCandidates(db: Queryable, caller: GovernanceCaller) {
   const { auth, organizationId } = governanceScope(caller);
   requireOrgAdmin(auth);
-  return (await db.query<{ id: string; name: string }>("select id, name from projects where organization_id=$1 order by name,id", [organizationId])).rows;
+  return listProjectCandidates(db, organizationId);
 }
 
 export async function getGovernedProjectMembers(db: Queryable, caller: GovernanceCaller, projectId: string) {

@@ -4,6 +4,7 @@ import { catalogStateFromFailure, deriveCatalogDomainState } from "@/application
 import type { ParameterCatalogGovernanceRepository } from "@/application/ports/ParameterCatalogGovernanceRepository";
 import type { ParameterCatalogRepository } from "@/application/ports/ParameterCatalogRepository";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
+import { ProjectTree } from "@/components/common/ProjectTree";
 import { Textarea } from "@/components/ui/textarea";
 import type { ParameterModule } from "@/domain/parameter-topology/moduleRegistry";
 import type { CatalogResponseWithEtag } from "@/infrastructure/http/parameterCatalogClient";
@@ -143,9 +144,11 @@ export function RegistrationLifecycleDialog({ intent, subject, registrationId, a
         <p>当前归属：{currentModule?.name ?? "unset（未分配模块）"}。{evidence.subject.definitionCounts.active} 个有效定义，{impact.bindingCount} 个参数绑定，涉及 {impact.projectCount} 个项目。</p>
         {removing ? <p>移除后，本组织登记将停用并从默认有效列表隐藏。新绑定及相关项目参数的部分编辑、提交将被阻止。定义、项目参数值和历史记录保留，可在“已停用”中恢复。</p>
           : <p>恢复后沿用原登记和归属。{currentModule ? "相关参数可继续使用。" : evidence.subject.ownerSubjectId ? "业务归属继承所属驱动，请在所属驱动中设置模块归属。" : "原模块已删除或归属未设置，恢复后请调整归属。"}</p>}
-        {impact.projects?.length ? <details><summary>查看受影响项目</summary><ul>{impact.projects.map(project => <li key={project.id}>
+        {impact.projects?.length ? <details><summary>查看受影响项目</summary>
+          <ProjectTree items={impact.projects} projectId={project => project.id}>{project => <div>
           <a href={`/parameters?project=${encodeURIComponent(project.id)}`} target="_blank" rel="noreferrer">{project.name}</a> · {project.bindingCount} 个参数绑定
-        </li>)}</ul></details> : null}
+          </div>}</ProjectTree>
+        </details> : null}
         {impact.projects && impact.projectCount > impact.projects.length ? <p>仅列出前 {impact.projects.length} 个项目，共 {impact.projectCount} 个项目。</p> : null}
       </> : null}
     </>}

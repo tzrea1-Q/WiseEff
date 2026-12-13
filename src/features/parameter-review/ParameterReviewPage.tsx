@@ -2,6 +2,7 @@ import { canPerform, projectReviewRoles } from "@/app/permissions";
 import { mapChangeProjects } from "./changeCenterProjects";
 import { resolveParameterFileRepository } from "@/application/parameters/parameterFileRuntime";
 import { type PageProps } from "@/app/routes";
+import { useProjectPath } from "@/components/common/ProjectTree";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { Button } from "@/components/ui/button";
@@ -196,6 +197,7 @@ export function ParameterReviewPage({
     return { pending, history };
   }, [reviewerFor, runtimeMode, projectIds, queryProjects, state.changeRequests, state.currentUserId, state.parameterSubmissionRounds, state.parameters]);
   const visibleRequests = reviewMode === "history" ? historyRequests : pendingRequests;
+  const projectPath = useProjectPath();
   const projectNames = useMemo(() => new Map(state.configDraft.projects.map((project) => [project.id, project.name])), [state.configDraft.projects]);
   const projectLabel = useCallback((request: ChangeRequest) =>
     projectNames.get(request.projectId ?? "") ?? findRetainedSubmissionRound(state.parameterSubmissionRounds, request)?.projectName
@@ -520,7 +522,7 @@ export function ParameterReviewPage({
             description={
               <p>
                 将通过选中的 {batchTargets.length} 项当前检视，失败项会保留在列表。合入阶段的请求不在批量范围内。
-                {projectIds && projectIds.length > 1 ? <>涉及项目为 {[...new Set(batchTargets.map(projectLabel))].join("、")}。</> : null}
+                {projectIds && projectIds.length > 1 ? <>涉及项目为 {[...new Set(batchTargets.map(request => projectPath(request.projectId ?? "", projectLabel(request))))].join("、")}。</> : null}
               </p>
             }
             confirmLabel={`通过 ${batchTargets.length} 项`}

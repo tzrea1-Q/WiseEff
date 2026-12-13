@@ -1,4 +1,5 @@
 import { SelectControl } from "@/components/common/SelectControl";
+import { ProjectPlatformProvider, ProjectSelectControl } from "@/components/common/ProjectTree";
 import { withOrganizationScope } from "@/infrastructure/http/organizationScope";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, CircleX } from "lucide-react";
@@ -59,7 +60,7 @@ import { DefinitionTable } from "./DefinitionTable";
 import { DefinitionBatchBar } from "./DefinitionBatchBar";
 import { ProjectConfigurations } from "./ProjectConfigurations";
 import { ProjectComparison } from "./ProjectComparison";
-import type { ParameterRepository } from "@/application/ports/ParameterRepository";
+import type { ParameterRepository, ProjectSummary } from "@/application/ports/ParameterRepository";
 import type { CatalogNavigatorNode } from "./catalogModuleScope";
 import {
   buildCatalogModuleTree,
@@ -313,7 +314,8 @@ export function CatalogPage({
     () => search ?? (typeof window === "undefined" ? "" : window.location.search)
   );
   const resolvedSearch = search ?? internalSearch;
-  const [projectOptions, setProjectOptions] = useState<{ organizationId?: string; items: { id: string; name: string }[] } | null>(null);
+  const [projectOptions, setProjectOptions] = useState<{ organizationId?: string; items: ProjectSummary[] } | null>(null);
+  const visibleProjects = projectOptions && projectOptions.organizationId === organizationId ? projectOptions.items : [];
   const [projectOptionsError, setProjectOptionsError] = useState(false);
   const [projectOptionsRetry, setProjectOptionsRetry] = useState(0);
   useEffect(() => {
@@ -983,7 +985,7 @@ export function CatalogPage({
             </div>
             {(["configurations", "compare"] as const).map((tab) => <TabPanel key={tab} className="parameter-library-detail__panel" hidden={activeTab !== tab}
               id={`library-panel-${tab}`} aria-labelledby={`library-tab-${tab}`}>
-            {activeTab === tab ? <>
+            {activeTab === tab ? <ProjectPlatformProvider projects={visibleProjects}>
               <div className="parameter-library-detail__section-heading">
                 <h2>{tab === "compare" ? "跨项目对比" : "当前项目配置"}</h2>
                 <span className="parameter-catalog__muted">{`最新定义修订 #${revision.revisionNumber}`}</span>
@@ -1004,7 +1006,7 @@ export function CatalogPage({
                   onOpenProject(`/parameters?${params}`);
                 } : undefined}
                 onChange={(update) => commitAnchor({ ...anchor, ...update }, "push")} />}
-            </> : null}</TabPanel>)}
+            </ProjectPlatformProvider> : null}</TabPanel>)}
             <TabPanel className="parameter-library-detail__panel" hidden={activeTab !== "definition"} id="library-panel-definition" aria-labelledby="library-tab-definition">
             {activeTab === "definition" ? <>
             <div className="parameter-library-detail__definition">
@@ -1202,8 +1204,8 @@ export function CatalogPage({
               {listPending && definitionList ? <span className="parameter-catalog__muted">{catalogLoadingLabel}</span> : null}
             </header>
             {libraryMode ? <div className="parameter-library-filters">
-              <div className="parameter-library-filter"><span>项目使用</span><SelectControl ariaLabel="项目使用" size="filter" value={anchor.usageProjectId ?? ""} disabled={!projectOptions || projectOptions.organizationId !== organizationId} onValueChange={(value) => commitAnchor({ ...anchor, usageProjectId: value || null, cursor: null, cursorTrail: null }, "push")}
-                options={[{ value: "", label: "全部项目" }, ...(projectOptions && projectOptions.organizationId === organizationId ? projectOptions.items.map((project) => ({ value: project.id, label: project.name })) : [])]} /></div>
+              <div className="parameter-library-filter"><span>项目使用</span><ProjectSelectControl ariaLabel="项目使用" size="filter" value={anchor.usageProjectId ?? ""} disabled={!projectOptions || projectOptions.organizationId !== organizationId} onValueChange={(value) => commitAnchor({ ...anchor, usageProjectId: value || null, cursor: null, cursorTrail: null }, "push")}
+                options={[{ value: "", label: "全部项目" }, ...visibleProjects.map((project) => ({ value: project.id, label: project.name, platformNames: project.platformNames }))]} /></div>
               {projectOptionsError ? <button type="button" className="button subtle sm" onClick={() => setProjectOptionsRetry((value) => value + 1)}>项目读取失败，重试</button> : null}
               {anchor.usageProjectId ? <button type="button" className="button subtle sm" onClick={() => commitAnchor({ ...anchor, usageProjectId: null, cursor: null, cursorTrail: null }, "push")}>重置使用筛选</button> : null}
               <span className="parameter-catalog__muted">数量为{anchor.usageProjectId ? "所选项目" : "当前可查看范围"}已配置数量</span>

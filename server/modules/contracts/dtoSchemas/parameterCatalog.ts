@@ -429,7 +429,7 @@ export const catalogProjectConfigurationsResponseSchema = catalogObject({
     kind: z.literal("project-status"), projectId: z.string(), projectName: z.string(), status: z.literal("unconfigured")
   })])),
   summary: catalogObject({ configuredProjectCount: z.number().int().nonnegative(), configuredInstanceCount: z.number().int().nonnegative() }),
-  projects: z.array(catalogObject({ id: z.string(), name: z.string() })).optional(),
+  projects: z.array(catalogObject({ id: z.string(), name: z.string(), platformNames: z.array(z.string()).optional() })).optional(),
   configSets: z.array(catalogObject({ id: z.string(), name: z.string(), projectId: z.string() })).optional(),
   totalCount: z.number().int().nonnegative(), readAt: z.string(),
   nextCursor: z.string().nullable(), continuedProjectId: z.string().nullable(), selected: catalogProjectConfigurationInstanceSchema.nullable(),

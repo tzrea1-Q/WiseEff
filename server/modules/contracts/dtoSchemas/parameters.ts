@@ -25,7 +25,8 @@ export const parameterImportClassificationSchema = z.enum(["added", "updated", "
 export const projectDtoSchema = z.object({
   id: z.string(),
   name: z.string(),
-  code: z.string()
+  code: z.string(),
+  platformNames: z.array(z.string()).optional()
 });
 
 export const projectDeletionPreviewResponseSchema = itemEnvelopeSchema(z.object({

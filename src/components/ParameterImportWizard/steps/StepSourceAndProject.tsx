@@ -3,11 +3,11 @@ import {
   shouldUseServerDtsParse
 } from "@/application/parameters/import/buildImportReviewMetadata";
 import { ClipboardPaste, Upload } from "lucide-react";
-import { useRef, useState, type DragEvent } from "react";
+import { useId, useRef, useState, type DragEvent } from "react";
 import type { Project } from "@/domain/prototype/types";
 import { cn } from "@/lib/utils";
 import { PasteImportContentDialog } from "./PasteImportContentDialog";
-import { SelectControl } from "@/components/common/SelectControl";
+import { ProjectSelectControl } from "@/components/common/ProjectTree";
 
 export const IMPORT_SOURCE_FILE_ACCEPT = ".xlsx,.csv,.json,.dts,.dtsi,.txt";
 
@@ -47,6 +47,8 @@ export function StepSourceAndProject({
   onNext,
   pending = false
 }: StepSourceAndProjectProps) {
+  const projectControlId = useId();
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [dragging, setDragging] = useState(false);
   const [pasteDialogOpen, setPasteDialogOpen] = useState(false);
@@ -111,11 +113,11 @@ export function StepSourceAndProject({
   return (
     <section className="parameter-import-wizard-step" aria-label="选择来源与目标项目">
       <div className="parameter-import-wizard-grid">
-        <label>
+        <label htmlFor={projectControlId}>
           <span>目标项目</span>
-          <SelectControl ariaLabel="目标项目" value={targetProjectId} onValueChange={onTargetProjectChange} options={[
+          <ProjectSelectControl id={projectControlId} ariaLabel="目标项目" value={targetProjectId} onValueChange={onTargetProjectChange} options={[
             { value: "", label: "请选择目标项目", disabled: true },
-            ...projects.map((project) => ({ value: project.id, label: `${project.name}（${project.code}）` }))
+            ...projects.map((project) => ({ value: project.id, platformNames: project.platformNames, label: `${project.name}（${project.code}）` }))
           ]} />
         </label>
         <div className="parameter-import-wizard-new-project">

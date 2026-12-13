@@ -12,6 +12,7 @@ export type ProjectAdminSummaryDto = {
   id: string;
   name: string;
   code: string;
+  platformNames?: string[];
   /** Ops lifecycle: typically `initialized` | `maintenance`. */
   status: string;
   moduleCount: number;

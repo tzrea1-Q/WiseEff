@@ -45,6 +45,7 @@ import { useParameterAdmin } from "./ParameterAdminProvider";
 import { PARAMETER_ADMIN_UI } from "@/application/parameters/parameterAdminUiCopy";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
+import { useProjectPath } from "@/components/common/ProjectTree";
 import { useRefreshParameterAdminRecentAudits } from "./useRefreshParameterAdminRecentAudits";
 import {
   buildCanonicalConfigurationPath,
@@ -190,6 +191,8 @@ export function ProjectsOperationsPanel({
   const projectIds = JSON.stringify(state.configDraft.projects.map((project) => project.id));
   const editingProject = rows.find((row) => row.id === editingProjectId) ?? null;
   const selectedProject = projectId ? rows.find((row) => row.id === projectId) ?? null : null;
+  const projectPath = useProjectPath();
+  const selectedPath = selectedProject ? projectPath(selectedProject.id, selectedProject.name, selectedProject.platformNames) : "";
 
   const loadProjects = useCallback(async () => {
     if (!isApiMode || !canAdmin) {
@@ -378,7 +381,7 @@ export function ProjectsOperationsPanel({
             onPreviewDeletion={isApiMode && canAdmin ? setDeletionPreviewProjectId : undefined}
             onArchiveProject={isApiMode ? (id, archive) => {
               const row = rows.find((item) => item.id === id);
-              if (row) { setArchiveError(""); setArchiveTarget({ id, name: row.name, archive }); }
+              if (row) { setArchiveError(""); setArchiveTarget({ id, name: projectPath(id, row.name, row.platformNames), archive }); }
             } : undefined}
             onConfigureReviewRoles={(id) => enterProject(id, "review-roles")}
             onAdoptDefinitions={canAdopt ? id => enterProject(id, "definition-revisions") : undefined}
@@ -407,7 +410,7 @@ export function ProjectsOperationsPanel({
 
       {adoptionOpen && !projectMissing && selectedProject && projectId ? canAdopt ? (
         <ProjectDefinitionRevisionsPanel key={`${routeQuery.get("organizationId") ?? ""}/${projectId}`}
-          projectId={projectId} projectName={selectedProject.name} client={adoptionClient}
+          projectId={projectId} projectName={selectedPath} client={adoptionClient}
           onBack={() => onNavigate(withOrganizationScope(listReturnPath, routeQuery.get("organizationId") ?? undefined))} />
       ) : <p role="alert">采用定义修订需要使用管理员账号进入项目后台。</p> : null}
       {reviewRolesOpen && !projectMissing && selectedProject && projectId ? (
@@ -415,7 +418,7 @@ export function ProjectsOperationsPanel({
           key={projectId}
           userGovernanceClient={governanceClient}
           projectId={projectId}
-          projectName={selectedProject.name}
+          projectName={selectedPath}
           backLabel={participationReturnPath ? "返回项目参与" : undefined}
           onBack={() => onNavigate(participationReturnPath ?? listReturnPath)}
           state={state}
@@ -425,9 +428,16 @@ export function ProjectsOperationsPanel({
       {configurationOpen && !projectMissing && selectedProject && projectId ? (
         <ProjectConfigurationWorkbench
           apiClient={apiClient}
+          onPlatformApplied={() => {
+            void parameterActions?.refreshProjectPlatforms?.().then(projects => {
+              const updated = projects?.find(project => project.id === selectedProject.id);
+              if (updated) setApiRows(current => current.map(row => row === selectedProject
+                ? { ...row, platformNames: updated.platformNames } : row));
+            });
+          }}
           project={{
             id: selectedProject.id,
-            name: selectedProject.name,
+            name: selectedPath,
             code: selectedProject.code,
             statusLabel: selectedProject.statusLabel
           }}
