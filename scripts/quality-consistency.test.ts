@@ -99,6 +99,18 @@ describe("admin list template contract", () => {
     expect(measured.adminLists[0].rows).toHaveLength(2);
     expect(measured.adminLists[0].rows[1].actions).toEqual([{ height: 32, overflow: false, destructive: true }]);
   });
+  it("skips platform toggle headers but still measures project rows without menus", () => {
+    const measured = collectMarkup(`<section class="admin-list-page"><table><tbody>
+      <tr><th scope="rowgroup" colspan="2"><button aria-expanded="true">平台 A</button></th></tr>
+      <tr><td>项目 A</td><td data-label="操作"></td></tr>
+      <tr><th scope="rowgroup" colspan="1"><button aria-expanded="true">项目 B</button></th><td data-label="操作"></td></tr>
+    </tbody><tbody>
+      <tr><th scope="rowgroup" colspan="2"><button aria-expanded="false">平台 B</button></th></tr>
+    </tbody></table></section>`);
+    const { rows } = measured.adminLists[0];
+    expect(rows).toEqual([{ actions: [] }, { actions: [] }]);
+    expect(() => requireAdminListGeometry([{ ...list, rows }], "/parameter-admin/projects")).toThrow(/overflow/);
+  });
   it("does not mistake a project name for a destructive action", () => {
     const measured = collectMarkup(`<section class="admin-list-page"><table><tbody><tr><td data-label="操作">
       <div class="row-action-menu"><button aria-label="配置工作台 删除 演练">配置工作台</button>

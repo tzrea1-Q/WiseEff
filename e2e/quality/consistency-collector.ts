@@ -309,7 +309,10 @@ export function collectConsistencyMeasurements() {
     };
     const primaryAction = header?.querySelector('[data-primary-action="true"],[data-slot="button"][data-variant="default"],.button.primary')
       ?? header?.querySelector('.admin-list-page__header-actions [data-slot="button"]');
-    const rows = [...list.querySelectorAll("tbody tr")].filter((row) => visible(row) && !row.querySelector("td[colspan]"));
+    const rows = [...list.querySelectorAll("tbody tr")].filter((row) =>
+      visible(row) && !row.querySelector("td[colspan]") &&
+      !row.querySelector(':scope > th[scope="rowgroup"][colspan]:only-child > button[aria-expanded]')
+    );
     return {
       root: bounds(list), header: header && visible(header) ? bounds(header) : null,
       primaryAction: primaryAction && visible(primaryAction) ? bounds(primaryAction) : null,
