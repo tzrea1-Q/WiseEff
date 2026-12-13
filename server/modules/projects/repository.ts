@@ -11,11 +11,13 @@ import { LEGACY_IDENTITY_SQL } from "../parameter-kernel/legacyParameterIdentity
 import { deletePreCutoverProjectParameterValues } from "../parameter-kernel/legacyParameterIdentityAdapter";
 import { countSourceBackedBindingsByProject } from "../parameter-bindings/dashboardRead";
 import { dateTimeToIso } from "../../shared/database/sqlUtil";
+import { projectPlatformJoin } from "./platforms";
 
 type ProjectRow = {
   id: string;
   name: string;
   code: string;
+  platform_names?: string[];
   status?: string;
   updated_at?: string | Date;
   module_count?: number | string;
@@ -50,15 +52,14 @@ function toProjectDto(row: ProjectRow): ProjectDto {
   return {
     id: row.id,
     name: row.name,
-    code: row.code
+    code: row.code,
+    ...(row.platform_names && { platformNames: row.platform_names })
   };
 }
 
 function toProjectAdminSummaryDto(row: ProjectRow): ProjectAdminSummaryDto {
   return {
-    id: row.id,
-    name: row.name,
-    code: row.code,
+    ...toProjectDto(row),
     status: row.status ?? "initialized",
     moduleCount: Number(row.module_count ?? 0),
     parameterCount: Number(row.parameter_count ?? 0),
@@ -85,11 +86,12 @@ function toProjectModuleDto(row: ProjectModuleRow): ProjectModuleDto {
 export async function listProjects(db: Queryable, query: { organizationId: string }) {
   const result = await db.query<ProjectRow>(
     `
-    select id, name, code
-    from projects
-    where organization_id = $1
-      and status <> 'archived'
-    order by name asc
+    select p.id, p.name, p.code, coalesce(platforms.names, '{}'::text[]) as platform_names
+    from projects p
+    ${projectPlatformJoin}
+    where p.organization_id = $1
+      and p.status <> 'archived'
+    order by p.name asc
     `,
     [query.organizationId]
   );
@@ -134,6 +136,7 @@ export async function listProjectAdminSummaries(db: Queryable, query: { organiza
       p.id,
       p.name,
       p.code,
+      coalesce(platforms.names, '{}'::text[]) as platform_names,
       p.status,
       p.updated_at,
       coalesce(module_counts.module_count, 0) as module_count,
@@ -142,6 +145,7 @@ export async function listProjectAdminSummaries(db: Queryable, query: { organiza
       coalesce(baseline_counts.released_baseline_count, 0) as released_baseline_count,
       (${canonicalOwnershipSql}) as canonical_owned
     from projects p
+    ${projectPlatformJoin}
     left join (
       select project_id, count(*)::int as module_count
       from project_modules

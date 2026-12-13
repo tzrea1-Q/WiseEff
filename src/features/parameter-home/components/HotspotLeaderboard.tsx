@@ -3,6 +3,7 @@ import { useRef } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import type { DashboardHotspot } from "@/domain/parameters/dashboardTypes";
 import type { PrototypeState } from "@/domain/prototype/types";
+import { useProjectPath } from "@/components/common/ProjectTree";
 import { computeEyebrow } from "@/hotspotPresentation";
 import { cn } from "@/lib/utils";
 import { HotspotScorePanel } from "./HotspotScorePanel";
@@ -175,6 +176,8 @@ function HotspotRow({
   onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
   children?: ReactNode;
 }) {
+  const projectPath = useProjectPath();
+  const title = hotspot.kind === "project" ? projectPath(hotspot.projectId ?? hotspot.id.slice("project:".length), hotspot.title) : hotspot.title;
   return (
     <li className="parameter-home__hotspot-row" data-selected={expanded ? "true" : "false"} data-rank={rank}>
       <button
@@ -186,8 +189,8 @@ function HotspotRow({
         aria-expanded={isAccordionMode ? expanded : undefined}
         aria-label={
           isAccordionMode
-            ? `${expanded ? "收起" : "展开"}热区 #${rank} ${hotspot.title}`
-            : `选择热区 #${rank} ${hotspot.title}`
+            ? `${expanded ? "收起" : "展开"}热区 #${rank} ${title}`
+            : `选择热区 #${rank} ${title}`
         }
         tabIndex={tabIndex}
         onClick={onSelect}
@@ -195,7 +198,7 @@ function HotspotRow({
       >
         <RankCell rank={rank} />
         <span className="parameter-home__hotspot-col-identity">
-          <span className="parameter-home__hotspot-title">{hotspot.title}</span>
+          <span className="parameter-home__hotspot-title" title={title}>{title}</span>
           <span className="parameter-home__hotspot-eyebrow">{eyebrow}</span>
         </span>
         <span className="parameter-home__hotspot-col-status">

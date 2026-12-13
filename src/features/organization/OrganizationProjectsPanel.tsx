@@ -2,6 +2,7 @@ import { useEffect, useId, useState, type ReactNode } from "react";
 import { AdminListPage } from "@/components/layout/AdminListPage";
 import { SelectControl } from "@/components/common/SelectControl";
 import { SearchableSelectControl } from "@/components/common/SearchableSelectControl";
+import { ProjectSelectControl, useProjectPath } from "@/components/common/ProjectTree";
 import { SearchField } from "@/components/common/SearchField";
 import { SectionEmpty, SectionError, SectionSkeleton } from "@/components/common/SectionState";
 import { Badge } from "@/components/ui/badge";
@@ -9,7 +10,7 @@ import { roleLabels } from "@/UserPermissionsPage";
 import { projectWorkflowRoleLabels } from "@/domain/users/types";
 import { withOrganizationScope } from "@/infrastructure/http/organizationScope";
 import { presentError } from "@/infrastructure/http/presentError";
-import type { createUserGovernanceClient, ProjectMember } from "@/infrastructure/http/userGovernanceClient";
+import type { createUserGovernanceClient, OrganizationProjectCandidate, ProjectMember } from "@/infrastructure/http/userGovernanceClient";
 import type { ProjectMemberRoleId } from "@/infrastructure/http/userGovernanceClient";
 import { Button } from "@/components/ui/button";
 import { ModalDialog } from "@/components/common/ModalDialog";
@@ -23,7 +24,8 @@ export type ProjectMembershipClient = Pick<ReturnType<typeof createUserGovernanc
 export function OrganizationProjectsPanel({ client, search = "", onNavigate, organizationId, readOnly = false }: {
   client?: ProjectMembershipClient; search?: string; onNavigate?: (path: string) => void; organizationId?: string; readOnly?: boolean;
 }) {
-  const [projects, setProjects] = useState<Array<{ id: string; name: string }> | null>(null);
+  const [projects, setProjects] = useState<OrganizationProjectCandidate[] | null>(null);
+  const projectPath = useProjectPath();
   const [selectedId, setSelectedId] = useState(() => new URLSearchParams(search).get("projectId") ?? "");
   const [error, setError] = useState(""), [attempt, setAttempt] = useState(0);
   const requestedId = new URLSearchParams(search).get("projectId");
@@ -45,12 +47,14 @@ export function OrganizationProjectsPanel({ client, search = "", onNavigate, org
   if (error) return <SectionError message={error} onRetry={() => setAttempt((value) => value + 1)} />;
   if (!projects) return <SectionSkeleton label="正在加载组织项目" />;
   if (!projects.length) return <SectionEmpty title="暂无项目" message="创建项目后可在此管理项目编辑角色。" actionLabel={!readOnly && onNavigate ? "前往项目管理" : undefined} onAction={() => onNavigate?.(`/parameter-admin/projects${organizationId ? `?organizationId=${encodeURIComponent(organizationId)}` : ""}`)} />;
+  const selected = projects.find(project => project.id === selectedId);
   return <ProjectRoster key={selectedId} client={client} projectId={selectedId} readOnly={readOnly}
     onConfigureReviewRoles={onNavigate && (() => onNavigate(withOrganizationScope(
       `/parameter-admin/projects/${encodeURIComponent(selectedId)}/review-roles?from=project-participation`, organizationId
     )))}
-    projectName={projects.find((project) => project.id === selectedId)?.name ?? selectedId} projectSelector={
-    <SearchableSelectControl id="organization-project-selector" ariaLabel="选择项目" value={selectedId} options={projects.map((project) => ({ value: project.id, label: project.name }))} onValueChange={id => {
+    projectName={selected?.platformNames ? projectPath(selected.id, selected.name, selected.platformNames) : selected?.name ?? selectedId} projectSelector={
+    <ProjectSelectControl searchable id="organization-project-selector" ariaLabel="选择项目" value={selectedId}
+      options={projects.map(project => ({ value: project.id, label: project.name, platformNames: project.platformNames }))} onValueChange={id => {
       setSelectedId(id);
       const params = new URLSearchParams(search); params.set("projectId", id);
       if (organizationId) params.set("organizationId", organizationId);

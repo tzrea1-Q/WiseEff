@@ -3,6 +3,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { DtsBindingCompareDialog } from "./DtsBindingCompareDialog";
+import { ProjectPlatformProvider } from "@/components/common/ProjectTree";
 import type { BindingComparePeer } from "@/domain/parameter-topology/bindingProjectComparison";
 
 const peers: BindingComparePeer[] = [
@@ -40,6 +41,28 @@ function renderCompare(
 }
 
 describe("DtsBindingCompareDialog", () => {
+  it("keeps each binding selectable when siblings share a project and platform", async () => {
+    const onUseCompareAsDraft = vi.fn();
+    render(<ProjectPlatformProvider projects={[{ id: "peer", platformNames: ["南昌"] }]}>
+      <DtsBindingCompareDialog embedded propertyKey="gpio_int" baseProjectId="base" baseProjectName="当前项目"
+        baseRawValue="<2500>" canEdit onClose={vi.fn()} onUseCompareAsDraft={onUseCompareAsDraft}
+        peers={[
+          { projectId: "peer", projectName: "参考项目", bindingId: "first", fileName: "one.dts", rawValue: "<2800>" },
+          { projectId: "peer", projectName: "参考项目", bindingId: "second", fileName: "two.dts", rawValue: "<3200>" }
+        ]} />
+    </ProjectPlatformProvider>);
+    const overview = screen.getByRole("list", { name: "跨项目对比" });
+    const platform = within(overview).getByRole("group", { name: "南昌" });
+    expect(within(platform).getAllByRole("button", { name: /参考项目/ })).toHaveLength(2);
+    const trigger = screen.getByRole("combobox", { name: "对比目标配置实例" });
+    fireEvent.click(trigger);
+    const choices = await screen.findByRole("listbox", { name: "南昌" });
+    fireEvent.click(within(choices).getByRole("option", { name: /two.dts/ }));
+    expect(trigger).toHaveAttribute("data-value", "second");
+    fireEvent.click(screen.getByRole("button", { name: "使用该项目配置加入草稿" }));
+    expect(onUseCompareAsDraft).toHaveBeenCalledWith(expect.objectContaining({ rawValue: "<3200>" }));
+  });
+
   it("shows a single selection prompt in embedded details before offering a draft action", () => {
     renderCompare({ embedded: true });
     expect(screen.getByRole("combobox", { name: "对比目标配置实例" })).toBeInTheDocument();

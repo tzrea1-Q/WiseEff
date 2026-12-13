@@ -1,0 +1,105 @@
+.project-tree {
+  min-width: 0;
+  width: 100%;
+}
+
+.project-tree__branch {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--space-8);
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  background: var(--surface-muted);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.project-tree__branch span,
+.project-tree__option span {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.project-tree__branch svg,
+.project-tree__option svg {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.project-tree__branch small,
+.project-tree__option svg {
+  margin-inline-start: auto;
+  color: var(--text-muted);
+}
+
+.project-tree__children {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  margin: var(--space-1) 0 var(--space-1) var(--space-4);
+  padding-inline-start: var(--space-2);
+  border-inline-start: var(--stroke-hairline) solid var(--border);
+}
+
+.project-tree__branch:hover,
+.project-tree__option:hover {
+  background: var(--accent-soft);
+}
+
+.project-tree__branch:focus-visible,
+.project-tree__option:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+.project-tree__menu {
+  z-index: var(--z-dropdown);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  width: min(max(19rem, var(--radix-popover-trigger-width)), var(--radix-popover-content-available-width));
+  max-height: min(26rem, var(--radix-popover-content-available-height));
+}
+
+.project-tree__menu .search-field {
+  flex: none;
+  width: 100%;
+}
+
+.project-tree__options {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.project-tree__option {
+  border: 0;
+  padding-inline-end: var(--space-2);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  font: inherit;
+}
+
+.project-tree__value {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  gap: var(--space-1);
+}
+
+.project-tree__value span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.project-tree__value span:first-child:not(:last-child) {
+  max-width: 45%;
+  color: var(--text-muted);
+}

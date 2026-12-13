@@ -13,6 +13,7 @@ import type { CatalogSubjectListResponse } from "@/infrastructure/http/parameter
 import { Button } from "@/components/ui/button";
 import { SearchField } from "@/components/common/SearchField";
 import { SelectControl } from "@/components/common/SelectControl";
+import { ProjectSelectControl, useProjectPath } from "@/components/common/ProjectTree";
 import { withOrganizationScope } from "@/infrastructure/http/organizationScope";
 import "./review-queue.css";
 import {
@@ -75,6 +76,9 @@ export function ReviewQueue({
   onLeaveGuardChange,
   onCountChange
 }: ReviewQueueProps) {
+  const projectPath = useProjectPath();
+  const sourceProjectLabel = (source: ReturnType<typeof sourcesOf>[number]) => source.projectId
+    ? projectPath(source.projectId, source.projectName ?? source.projectId) : source.projectName;
   const [items, setItems] = useState<ReviewItem[]>([]);
   const [emptyReason, setEmptyReason] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -89,7 +93,7 @@ export function ReviewQueue({
   const [query, setQuery] = useState("");
   const [showOutOfScope, setShowOutOfScope] = useState(false);
   const [reasonFilter, setReasonFilter] = useState("all");
-  const [projectFilter, setProjectFilter] = useState("all");
+  const [projectFilter, setProjectFilter] = useState("");
   const selectedCache = useRef(new Map<string, ReviewItem>());
   const countCallback = useRef(onCountChange);
   useEffect(() => { countCallback.current = onCountChange; }, [onCountChange]);
@@ -128,7 +132,7 @@ export function ReviewQueue({
     setSelected(null);
     setQuery("");
     setReasonFilter("all");
-    setProjectFilter("all");
+    setProjectFilter("");
     void load();
     return () => { generation.current += 1; };
   }, [load]);
@@ -192,9 +196,9 @@ export function ReviewQueue({
     ? [[source.projectId, source.projectName ?? source.projectId] as const] : []))).entries()];
   const visibleItems = items.filter((item) => {
     if (reasonFilter !== "all" && item.reason !== reasonFilter) return false;
-    if (projectFilter !== "all" && !sourcesOf(item).some((source) => source.projectId === projectFilter)) return false;
+    if (projectFilter && !sourcesOf(item).some((source) => source.projectId === projectFilter)) return false;
     return [item.id, item.observation?.propertyKey, ...sourcesOf(item).flatMap((source) => [source.compatible,
-      source.projectName, source.fileName, source.nodeLocator]), ...item.candidates.map((candidate) => candidate.canonicalName)]
+      sourceProjectLabel(source), source.fileName, source.nodeLocator]), ...item.candidates.map((candidate) => candidate.canonicalName)]
       .join(" ").toLowerCase().includes(query.trim().toLowerCase());
   });
 
@@ -240,7 +244,7 @@ export function ReviewQueue({
         <details><summary>来源详情</summary><dl>
           <dt>审核编号</dt><dd><code title={row.id}>{row.id}</code></dd>
           {sourcesOf(row).map((source, index) => <div key={`${source.projectId}:${source.fileId}:${source.nodeLocator}:${index}`}>
-            <dt>来源 {index + 1}</dt><dd>{[source.projectName, source.fileName, source.nodeLocator, source.compatible].filter(Boolean).join(" · ") || "来源信息不可用"}</dd>
+            <dt>来源 {index + 1}</dt><dd>{[sourceProjectLabel(source), source.fileName, source.nodeLocator, source.compatible].filter(Boolean).join(" · ") || "来源信息不可用"}</dd>
           </div>)}
           <dt>证据</dt><dd>{row.sourceSummary?.evidenceCount ?? row.candidates.flatMap((candidate) => candidate.evidence).length} 条</dd>
         </dl></details>
@@ -251,9 +255,10 @@ export function ReviewQueue({
       header: "来源",
       render: (row) => {
         const sources = sourcesOf(row);
-        const projects = [...new Set(sources.map((source) => source.projectName ?? source.projectId).filter(Boolean))];
+        const projects = new Map(sources.map(source => [source.projectId ?? source.projectName, sourceProjectLabel(source)] as const));
+        projects.delete(undefined);
         const files = [...new Set(sources.map((source) => source.fileName).filter(Boolean))];
-        return <div className="review-queue__object"><span>{projects.length > 1 ? `${projects.length} 个项目` : projects[0] ?? "来源待核对"}</span>
+        return <div className="review-queue__object"><span>{projects.size > 1 ? `${projects.size} 个项目` : projects.values().next().value ?? "来源待核对"}</span>
           <span>{files.length > 1 ? `${files.length} 个来源文件` : files[0] ?? "未提供文件信息"}</span></div>;
       }
     },
@@ -297,8 +302,8 @@ export function ReviewQueue({
           <SearchField value={query} onValueChange={setQuery} ariaLabel={showOutOfScope ? "搜索范围外记录" : "搜索待审核事项"} placeholder="搜索兼容标识、属性或来源" />
           <SelectControl ariaLabel="筛选审核原因" value={reasonFilter} onValueChange={setReasonFilter} size="filter"
             options={[{ value: "all", label: "全部原因" }, ...Object.entries(reviewReasonLabels).map(([value, label]) => ({ value, label }))]} />
-          {projectOptions.length > 0 ? <SelectControl ariaLabel="筛选来源项目" value={projectFilter} onValueChange={setProjectFilter} size="filter"
-            options={[{ value: "all", label: "全部项目" }, ...projectOptions.map(([value, label]) => ({ value, label }))]} /> : null}
+          {projectOptions.length > 0 ? <ProjectSelectControl ariaLabel="筛选来源项目" value={projectFilter} onValueChange={setProjectFilter} size="filter"
+            options={[{ value: "", label: "全部项目" }, ...projectOptions.map(([value, label]) => ({ value, label }))]} /> : null}
         </div>
         <p className="review-queue__count">已加载 {items.length} 条审核项，当前匹配 {visibleItems.length} 条{nextCursor ? "（仅筛选已加载记录，可继续加载）" : ""}。</p>
       </> : null}
@@ -308,7 +313,7 @@ export function ReviewQueue({
           rowKey={(row) => row.id}
           columns={columns}
           ariaLabel={governanceCopy.reviewQueue}
-          emptyState={<SectionEmpty message="没有匹配的审核项。" actionLabel="清除筛选" onAction={() => { setQuery(""); setReasonFilter("all"); setProjectFilter("all"); }} />}
+          emptyState={<SectionEmpty message="没有匹配的审核项。" actionLabel="清除筛选" onAction={() => { setQuery(""); setReasonFilter("all"); setProjectFilter(""); }} />}
           renderRowActions={(row) => {
             if (row.status === "open" && !canResolve) {
               return null;

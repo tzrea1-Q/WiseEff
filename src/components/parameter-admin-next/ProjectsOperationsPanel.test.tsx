@@ -124,6 +124,11 @@ describe("project operations recovery and navigation", () => {
     await waitFor(() => expect(onNavigate).toHaveBeenCalledWith(returnTo));
   });
 
+  it("shows the platform path on a direct project review link", async () => {
+    setup("/parameter-admin/projects/aurora/review-roles", vi.fn().mockResolvedValue([{ ...item, platformNames: ["nanchang"] }]));
+    expect(await screen.findByRole("heading", { name: `nanchang / ${item.name} 项目审核角色配置` })).toBeVisible();
+  });
+
   it("returns from review configuration to the exact participation project in the operating organization", async () => {
     const { onNavigate } = setup("/parameter-admin/projects/aurora/review-roles?organizationId=target&from=project-participation");
     await userEvent.click(await screen.findByRole("button", { name: "返回项目参与" }));

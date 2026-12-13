@@ -5,6 +5,7 @@ import { ModalDialog } from "@/components/common/ModalDialog";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { SearchField } from "@/components/common/SearchField";
 import { useDirtyState } from "@/components/layout/SettingsFormPage";
+import { ProjectSelectControl } from "@/components/common/ProjectTree";
 import { DebugAdminSelectControl } from "@/components/admin/DebugAdminSelectControl";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -341,7 +342,7 @@ export function DebugNodeEditorDialog({
                 <div className="debug-node-editor-fields">
                 <div className="debug-admin-field">
                   <label htmlFor="debug-node-associated-project" className="debug-admin-field-label">关联项目</label>
-                  <DebugAdminSelectControl id="debug-node-associated-project" ariaLabel="关联项目" ariaDescribedBy="debug-node-association-help" value={projectId} disabled={fieldsDisabled || associationLoading} onValueChange={(nextProjectId) => {
+                  <ProjectSelectControl id="debug-node-associated-project" ariaLabel="关联项目" ariaDescribedBy="debug-node-association-help" value={projectId} disabled={fieldsDisabled || associationLoading} onValueChange={(nextProjectId) => {
                     setProjectId(nextProjectId);
                     setParameterSearch("");
                     setParameters([]);
@@ -349,7 +350,7 @@ export function DebugNodeEditorDialog({
                   }} options={[
                     { value: "", label: "不关联项目参数" },
                     ...(projectId && !projects.some((project) => project.id === projectId) ? [{ value: projectId, label: "当前关联项目" }] : []),
-                    ...projects.map((project) => ({ value: project.id, label: project.name }))
+                    ...projects.map((project) => ({ value: project.id, platformNames: project.platformNames, label: project.name }))
                   ]} />
                 </div>
                 {projectId ? (

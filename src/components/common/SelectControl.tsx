@@ -9,7 +9,7 @@ export type SelectOption<Value extends string = string> = {
   hidden?: boolean;
 };
 
-type SelectControlProps<Value extends string> = {
+export type SelectControlProps<Value extends string> = {
   value: Value;
   onValueChange: (value: Value) => void;
   options: ReadonlyArray<SelectOption<Value>>;

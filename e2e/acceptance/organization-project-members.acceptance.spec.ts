@@ -59,7 +59,7 @@ test.describe("explicit project participation roster", () => {
     await expect(table.getByRole("button", { name: "修改 存量项目编辑者 的项目编辑角色", exact: true })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("project-members-1440.png"), animations: "disabled" });
     await page.getByRole("button", { name: "配置项目审核职责" }).click();
-    await expect(page.getByRole("heading", { name: "A 已有参与项目 项目审核角色配置", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "未绑定平台 / A 已有参与项目 项目审核角色配置", exact: true })).toBeVisible();
     await expect(page).toHaveURL(/\/parameter-admin\/projects\/roster-ui-one\/review-roles\?.*organizationId=roster-ui-target/);
     await page.getByRole("button", { name: "返回项目参与" }).click();
     await expect(page.getByRole("combobox", { name: "选择项目" })).toContainText("A 已有参与项目");
@@ -155,7 +155,8 @@ test.describe("explicit project participation roster", () => {
     const table = page.getByRole("table", { name: "项目参与名单", exact: true });
     await expect(table).toContainText("软件MDE");
     await page.reload(); await prepareInteractionSurface(page);
-    await expect(page.getByRole("combobox", { name: "选择项目" })).toHaveText("B 无参与项目");
+    await expect(page.getByRole("combobox", { name: "选择项目" })).toHaveText("未绑定平台 / B 无参与项目");
+    await expect(page.getByRole("combobox", { name: "选择项目" })).toHaveAttribute("data-value", "roster-ui-empty");
     await expect(page).toHaveURL(/projectId=roster-ui-empty/);
     await page.getByRole("button", { name: "修改 存量项目编辑者 的项目编辑角色", exact: true }).click();
     await dialog.getByRole("button", { name: "移除项目编辑角色", exact: true }).click();

@@ -74,6 +74,7 @@ export type PowerManagementDebugParameter = {
 };
 
 export type PowerManagementProject = {
+  platformNames?: string[];
   id: PowerManagementProjectId;
   name: string;
   code: string;

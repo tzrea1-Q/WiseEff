@@ -1,5 +1,6 @@
 import { ChevronDown, UserRound } from "lucide-react";
 import { useState } from "react";
+import { useProjectPath } from "@/components/common/ProjectTree";
 import { presentAuditEvent } from "@/domain/audit/presentAuditEvent";
 import type { AuditEventView, AuditValueState } from "@/domain/audit/types";
 import { getAuditSeverityLabel, type AuditSeverity } from "@/domain/audit/types";
@@ -34,6 +35,7 @@ function EvidenceValue({ value, state, otherState }: { value: string; state?: Au
 
 export function AuditEventDetailPanel({ event, className }: AuditEventDetailPanelProps) {
   const [technicalOpen, setTechnicalOpen] = useState(false);
+  const projectPath = useProjectPath();
   const presentation = presentAuditEvent(event);
 
   return (
@@ -52,7 +54,7 @@ export function AuditEventDetailPanel({ event, className }: AuditEventDetailPane
 
       <dl className="audit-event-context">
         <div><dt>{event.targetName ? "当前对象名称" : "操作对象"}</dt><dd>{presentation.targetLabel}</dd></div>
-        <div><dt>{event.projectName || event.projectCode ? "当前所属项目" : "所属范围"}</dt><dd>{presentation.projectLabel}</dd></div>
+        <div><dt>{event.projectName || event.projectCode ? "当前所属项目" : "所属范围"}</dt><dd>{event.projectId ? projectPath(event.projectId, presentation.projectLabel) : presentation.projectLabel}</dd></div>
         {event.historicalAttribution && event.organizationId !== null ? <div><dt>发生组织</dt><dd>{historicalIdentityLabel(event.historicalAttribution.organization)}</dd></div> : null}
         <div><dt>操作人</dt><dd>{presentation.actor.name}{presentation.actor.name !== presentation.actor.typeLabel ? <span>{presentation.actor.typeLabel}</span> : null}</dd></div>
         <div><dt>发生时间</dt><dd><time dateTime={event.createdAt}>{presentation.timestamp.absolute}</time><span>{presentation.timestamp.relative}</span></dd></div>

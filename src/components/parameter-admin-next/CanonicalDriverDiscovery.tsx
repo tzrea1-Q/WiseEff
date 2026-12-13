@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { buildCatalogHref, EMPTY_CATALOG_URL_ANCHOR } from "@/application/parameter-catalog/urlAnchor";
 import type { ParameterCatalogGovernanceRepository } from "@/application/ports/ParameterCatalogGovernanceRepository";
 import type { ParameterCatalogRepository } from "@/application/ports/ParameterCatalogRepository";
 import type { CatalogDriverCompatibleDiscoveryResponse } from "@/infrastructure/http/parameterCatalogDtos";
 import { WiseEffApiError } from "@/infrastructure/http/apiClient";
 import { presentError } from "@/infrastructure/http/presentError";
+import { ProjectSelectControl, useProjectPath } from "@/components/common/ProjectTree";
 import { SelectControl } from "@/components/common/SelectControl";
 import { Button } from "@/components/ui/button";
 import { FileSearch } from "lucide-react";
@@ -43,6 +44,8 @@ export function CanonicalDriverDiscovery({ governance, catalog, projects = [], o
   const [refresh, setRefresh] = useState(0);
   const [search, setSearch] = useState("");
   const [sourceFilter, setSourceFilter] = useState("all");
+  const projectControlId = useId();
+  const projectPath = useProjectPath();
   const [projectId, setProjectId] = useState("");
   const [subjectNames, setSubjectNames] = useState<Record<string, string>>({});
   const nameCache = useRef<{ pin: string; names: Record<string, string> }>({ pin: "", names: {} });
@@ -166,7 +169,7 @@ export function CanonicalDriverDiscovery({ governance, catalog, projects = [], o
     <p className="muted">需要复核的记录可打开对应待处理项；已识别的记录可查看主体下的定义。{" "}
       <a href={`${buildCatalogHref(EMPTY_CATALOG_URL_ANCHOR)}?review=open`}>打开待审核事项</a>
     </p>
-    <label>项目范围<SelectControl ariaLabel="发现项目范围" value={projectId} onValueChange={setProjectId} size="filter"
+    <label htmlFor={projectControlId}>项目范围<ProjectSelectControl id={projectControlId} ariaLabel="发现项目范围" value={projectId} onValueChange={setProjectId} size="filter"
       options={[{ value: "", label: "全部可访问项目" }, ...projects.map((project) => ({ value: project.id, label: project.name }))]} /></label>
     {error ? <p role="alert" className="parameter-module-mapping-panel__error">{error}</p> : null}
     {loading && !page ? <p role="status">正在读取发现结果…</p> : null}
@@ -187,7 +190,7 @@ export function CanonicalDriverDiscovery({ governance, catalog, projects = [], o
       </div> : null}
       <ul className="canonical-driver-discovery__list">
         {visibleItems.map((item) => <li key={item.observationId} className="canonical-driver-discovery__item">
-          <p><strong>{projects.find((project) => project.id === item.projectId)?.name ?? item.projectId}</strong> · 节点 <code>{item.source.status==="current"&&item.source.location?item.source.location.nodeLocator:item.logicalNodeId}</code></p>
+          <p><strong>{projectPath(item.projectId, projects.find((project) => project.id === item.projectId)?.name ?? item.projectId)}</strong> · 节点 <code>{item.source.status==="current"&&item.source.location?item.source.location.nodeLocator:item.logicalNodeId}</code></p>
           {sourcePath(item) ? <a href={sourcePath(item)!}>查看固定项目来源</a>:null}
           {item.source.status === "current" ? <p><strong>当前来源：{item.source.sourceName}</strong></p>
             : item.source.status === "historical" ? <p>历史来源。历史 compatible 标识：{item.source.historicalCompatibles.join("；") || "无"}。不可按当前发现操作。</p>

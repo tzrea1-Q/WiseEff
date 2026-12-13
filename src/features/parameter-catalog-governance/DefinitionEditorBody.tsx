@@ -1,4 +1,5 @@
 import { SelectControl } from "@/components/common/SelectControl";
+import { ProjectTree, useProjectPath, useProjectPlatforms } from "@/components/common/ProjectTree";
 import { DefinitionDocumentation } from "@/components/parameters/DefinitionDocumentation";
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
@@ -73,7 +74,7 @@ export type DefinitionEditorBodyProps = {
    * administrator names the projects to migrate and the server rejects any
    * project that is not in the caller's organization.
    */
-  projects?: readonly { id: string; name: string }[];
+  projects?: readonly { id: string; name: string; platformNames?: readonly string[] }[];
   onEditorStateChange?: (state: { dirty: boolean; pending: boolean }) => void;
   createIdempotencyKey?: () => string;
   onCompleted?: () => void;
@@ -168,6 +169,9 @@ export function DefinitionEditorBody({
   publishingAllowed = false,
   reviewHighRiskAllowed = false
 }: DefinitionEditorBodyProps) {
+  const projectPath = useProjectPath();
+  const platforms = useProjectPlatforms();
+  const migrationPlatforms = useMemo(() => new Map(projects.map(project => [project.id, project.platformNames ?? platforms(project.id)])), [projects, platforms]);
   const [phase, setPhase] = useState<Phase>("compose");
   const [historyOpen, setHistoryOpen] = useState(false);
   const [subjectId, setSubjectId] = useState(definition.subject.id);
@@ -888,14 +892,15 @@ export function DefinitionEditorBody({
                     : "仅迁移明确选中的项目，预演会核对其引用与兼容性。"}</p>
                   {projects.length === 0 ? <p role="status">{actor === "platform-admin"
                     ? "无需创建或选择无关项目。"
-                    : "当前没有可选择的项目。请确认项目访问权限后重试。"}</p> : projects.map((project) => (
-                    <label key={project.id}>
-                      <input type="checkbox" checked={selectedProjects.includes(project.id)}
-                        onChange={(event) => setSelectedProjects((current) => event.target.checked
-                          ? [...current, project.id] : current.filter((id) => id !== project.id))} />
-                      {project.name}
-                    </label>
-                  ))}
+                    : "当前没有可选择的项目。请确认项目访问权限后重试。"}</p> :
+                    <ProjectTree items={projects} projectId={project => project.id} platformNames={project => migrationPlatforms.get(project.id)}>
+                      {project => <label>
+                        <input type="checkbox" checked={selectedProjects.includes(project.id)}
+                          onChange={(event) => setSelectedProjects((current) => event.target.checked
+                            ? [...current, project.id] : current.filter((id) => id !== project.id))} />
+                        {project.name}
+                      </label>}
+                    </ProjectTree>}
                 </fieldset> : null}
                 <label className="definition-editor__field definition-editor__field--full">
                   <span className="definition-editor__field-label">
@@ -1161,7 +1166,9 @@ export function DefinitionEditorBody({
               <dt>新主体需要登记</dt>
               <dd>{preview.impact.targetRegistrationRequired ? "是" : "否"}</dd>
             </dl>
-            {preview.remainingProjects?.length ? <p>本组织剩余项目 {preview.remainingProjects.map(project => project.name).join("、")}</p> : null}
+            {preview.remainingProjects?.length ? <div>本组织剩余项目
+              <ProjectTree items={preview.remainingProjects} projectId={project => project.id}>{project => <div>{project.name}</div>}</ProjectTree>
+            </div> : null}
             {preview.merge ? <dl className="parameter-catalog__dl">
               <dt>来源定义</dt><dd>{preview.oldIdentity.propertyKey} · {preview.merge.source.valueType ?? "未知类型"} · {preview.merge.source.unit ?? "无单位"} · <code>{preview.oldIdentity.revisionId}</code></dd>
               <dt>已有目标</dt><dd>{preview.newIdentity.propertyKey} · {preview.merge.target.valueType ?? "未知类型"} · {preview.merge.target.unit ?? "无单位"} · <code>{preview.newIdentity.revisionId}</code></dd>
@@ -1184,21 +1191,24 @@ export function DefinitionEditorBody({
                   </tr>
                 </thead>
                 <tbody>
-                  {preview.projects.map((project) => (
-                    <tr key={project.projectId}>
+                  <ProjectTree items={preview.projects} projectId={project => project.projectId} tableColumns={4}
+                    platformNames={project => migrationPlatforms.get(project.projectId) ?? platforms(project.projectId)}>
+                  {project => (
+                    <tr>
                       <td>{project.projectName}</td>
                       <td>{projectStatusLabel[project.status]}</td>
                       <td>{project.compatible ? "兼容" : "不兼容"}</td>
                       <td>{replacementBlockerLabel(project.blockerReason)}</td>
                     </tr>
-                  ))}
+                  )}
+                  </ProjectTree>
                 </tbody>
               </table>
             </div> : null}
             {preview.projects.filter(project => project.mergeConflict).map(project => {
               const conflict = project.mergeConflict!;
               return <fieldset key={project.projectId} className="definition-editor__projects" disabled={pending}>
-                <legend>{project.projectName}的值冲突</legend>
+                <legend>{projectPath(project.projectId, project.projectName, migrationPlatforms.get(project.projectId))}的值冲突</legend>
                 <p>来源 <code>{JSON.stringify(conflict.sourceValue)}</code> · <code>{project.oldBindingId}</code> · 修订 <code>{conflict.sourceRevisionId}</code></p>
                 <p>目标 <code>{JSON.stringify(conflict.targetValue)}</code> · <code>{conflict.targetBindingId}</code> · 修订 <code>{conflict.targetRevisionId}</code></p>
                 <SelectControl ariaLabel={`${project.projectName}保留的值`}
@@ -1262,10 +1272,12 @@ export function DefinitionEditorBody({
                   </tr>
                 </thead>
                 <tbody>
-                  {replacement.projects.map((project) => {
+                  <ProjectTree items={replacement.projects} projectId={project => project.projectId} tableColumns={3}
+                    platformNames={project => migrationPlatforms.get(project.projectId) ?? platforms(project.projectId)}>
+                  {project => {
                     const conflict = project.mergeConflict;
                     const changeTarget = project.blockerReason === "merge-target-value-required";
-                    return <tr key={project.projectId}>
+                    return <tr>
                       <td>{project.projectName}</td>
                       <td>{projectStatusLabel[project.status]}</td>
                       <td>
@@ -1283,7 +1295,8 @@ export function DefinitionEditorBody({
                         </p> : null}
                       </td>
                     </tr>;
-                  })}
+                  }}
+                  </ProjectTree>
                 </tbody>
               </table>
             </div></>}

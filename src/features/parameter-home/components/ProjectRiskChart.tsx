@@ -7,6 +7,7 @@ import {
   chartTooltipItemStyle,
   chartTooltipLabelStyle
 } from "@/domain/format/chartTheme";
+import { useProjectPath } from "@/components/common/ProjectTree";
 import type { DashboardRiskBucket } from "@/domain/parameters/dashboardTypes";
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
@@ -15,6 +16,7 @@ type ProjectRiskChartProps = {
 };
 
 export function ProjectRiskChart({ buckets }: ProjectRiskChartProps) {
+  const projectPath = useProjectPath();
   const riskUnavailable = buckets.some(
     (bucket) =>
       bucket.riskAvailability === "unavailable" ||
@@ -38,7 +40,7 @@ export function ProjectRiskChart({ buckets }: ProjectRiskChartProps) {
           <tbody>
             {buckets.map((bucket) => (
               <tr key={bucket.projectId}>
-                <td>{bucket.projectCode}</td>
+                <td>{projectPath(bucket.projectId, bucket.projectCode)}</td>
                 <td>不可用</td>
               </tr>
             ))}
@@ -49,7 +51,7 @@ export function ProjectRiskChart({ buckets }: ProjectRiskChartProps) {
   }
 
   const data = buckets.map((bucket) => ({
-    label: bucket.projectCode,
+    label: projectPath(bucket.projectId, bucket.projectCode),
     high: bucket.high,
     medium: bucket.medium,
     low: bucket.low
@@ -88,7 +90,7 @@ export function ProjectRiskChart({ buckets }: ProjectRiskChartProps) {
         <tbody>
           {buckets.map((bucket) => (
             <tr key={bucket.projectId}>
-              <td>{bucket.projectCode}</td>
+              <td>{projectPath(bucket.projectId, bucket.projectCode)}</td>
               <td>{bucket.high}</td>
               <td>{bucket.medium}</td>
               <td>{bucket.low}</td>

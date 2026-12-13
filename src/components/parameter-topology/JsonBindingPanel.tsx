@@ -27,6 +27,7 @@ import { buildModuleTree } from "@/application/parameters/buildModuleTree";
 import { DtsTopologyNavigator } from "./DtsTopologyNavigator";
 import { useModuleNodeSelection } from "@/hooks/useModuleNodeSelection";
 import { ProjectPrimaryDtsViewer } from "./ProjectPrimaryDtsViewer";
+import { useProjectPath } from "@/components/common/ProjectTree";
 import { downloadJsonWorkbenchCsv } from "@/application/parameters/exportJsonWorkbenchRows";
 import type { DtsWorkbenchTreeNode } from "@/application/parameters/buildDtsTopologyTree";
 
@@ -193,6 +194,7 @@ export function JsonBindingPanel({
   onExportRows,
   projectName
 }: JsonBindingPanelProps) {
+  const projectPath = useProjectPath();
   const canEditBinding = (bindingId: string) => canEdit &&
     (editableBindingIds === undefined || editableBindingIds.has(bindingId));
   const jsonBindings = useMemo(
@@ -757,7 +759,7 @@ export function JsonBindingPanel({
             <header className="json-binding-detail__head">
               <div>
                 <h2 id={titleId}>{visibleLatestDefinition?.displayName || activeViewBinding.currentDisplayName || activeViewBinding.displayName || activeViewBinding.propertyKey} 参数详情</h2>
-                <p id={descriptionId}>{projectName ? `${projectName} · ` : ""}{moduleLabel(activeViewBinding)} · {activeViewBinding.instanceName || "固定配置"}</p>
+                <p id={descriptionId}>{projectName ? `${projectPath(activeViewBinding.projectId ?? "", projectName)} · ` : ""}{moduleLabel(activeViewBinding)} · {activeViewBinding.instanceName || "固定配置"}</p>
                 <code>{activeViewBinding.propertyKey}</code>
               </div>
               <button type="button" className="button ghost" aria-label="关闭参数详情" disabled={validating} onClick={closeDialogs}>

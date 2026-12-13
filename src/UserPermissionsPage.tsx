@@ -7,6 +7,7 @@ import { canPerform } from "@/app/permissions";
 import type { AppAction } from "@/application/state/appState";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { SearchField } from "@/components/common/SearchField";
+import { useProjectPath } from "@/components/common/ProjectTree";
 import { filterItems } from "@/lib/search";
 import { userAccountSearchProfile } from "@/lib/search/profiles";
 import type { Column } from "@/components/admin";
@@ -36,7 +37,7 @@ import { requestSettingsLeave } from "@/application/settingsFormNavigation";
 import { withOrganizationScope } from "@/infrastructure/http/organizationScope";
 import { isProjectWorkflowRoleId, migrateLegacyRoleId, organizationRoleIds, pickPrimaryPlatformRoleId, platformRoles, projectWorkflowRoleLabels, type PlatformRoleId } from "@/domain/users/types";
 import type { CreateGovernedUserInput, UpdateOrganizationRolesInput, OrganizationTeamsClient, OrganizationTeamDto } from "@/infrastructure/http/userGovernanceClient";
-import type { UserImportPreview, UserImportReceipt } from "@/infrastructure/http/userGovernanceClient";
+import type { OrganizationProjectCandidate, UserImportPreview, UserImportReceipt } from "@/infrastructure/http/userGovernanceClient";
 import type { UserImportRow } from "@/application/userImportWorkbook";
 import type { LocalAuthPublicConfigDto } from "@/infrastructure/http/authClient";
 import type { PrototypeState, User } from "@/domain/prototype/types";
@@ -57,7 +58,7 @@ export type UserPermissionsPageProps = {
   accountTransferClient?: AccountTransferClient;
   /** Directory state belongs to this explicit organization, never to the shell identity. */
   directoryScope?: string;
-  projectCandidates?: Array<{ id: string; name: string }>;
+  projectCandidates?: OrganizationProjectCandidate[];
   reviewRolesClient?: import("@/components/parameter-admin-next/ProjectReviewRolesPanel").ProjectReviewRolesPanelProps["userGovernanceClient"];
   /** API-mode user-directory hydration lifecycle; mock mode stays "ready". */
   userDirectoryStatus?: UserDirectoryStatus;
@@ -254,6 +255,10 @@ export function UserPermissionsPage({
   const [transferResult, setTransferResult] = useState<{ name: string; userId: string; target: { id: string; name: string } } | null>(null);
   const users = directoryScope ? scopedUsers : state.users;
   const projects = projectCandidates ?? state.configDraft.projects;
+  const projectPath = useProjectPath();
+  const projectLabels = useMemo(() => new Map(projects.map(project => [
+    project.id, projectPath(project.id, project.name, project.platformNames)
+  ])), [projects, projectPath]);
   // Governed rows hydrate when the page mounts (the governance client only
   // exists in api mode, so its presence doubles as the mode guard); the page
   // owns the loading/error lifecycle, with the props kept as test overrides.
@@ -722,7 +727,7 @@ export function UserPermissionsPage({
         const projectBindings = (user.roles ?? []).flatMap(({ projectId, roleId }) =>
           projectId !== null && isProjectWorkflowRoleId(roleId) ? [{ projectId, label: projectWorkflowRoleLabels[roleId] }] : []);
         return (
-          <span title={projectBindings.map((binding) => `${projects.find((project) => project.id === binding.projectId)?.name ?? binding.projectId}：${binding.label}`).join("；")}>
+          <span title={projectBindings.map(binding => `${projectLabels.get(binding.projectId) ?? binding.projectId}：${binding.label}`).join("；")}>
             {projectBindings.length ? `${new Set(projectBindings.map((binding) => binding.projectId)).size} 个项目` : "未分配"}
           </span>
         );

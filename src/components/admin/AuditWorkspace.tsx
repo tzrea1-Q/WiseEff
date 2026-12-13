@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Download, RefreshCw, SlidersHorizontal, X } from "lucide-react";
 import { AuditEventDetailDialog } from "./AuditEventDetailDialog";
 import { AdminListPage } from "@/components/layout/AdminListPage";
@@ -15,6 +15,7 @@ import type { AuditEvent } from "@/domain/prototype/types";
 import { presentError } from "@/infrastructure/http/presentError";
 import { ColumnFilter } from "@/components/ColumnFilter";
 import { SearchField } from "@/components/common/SearchField";
+import { ProjectSelectControl, useProjectPath } from "@/components/common/ProjectTree";
 import { SelectControl } from "@/components/common/SelectControl";
 import "./audit-workspace.css";
 
@@ -58,6 +59,8 @@ function AuditKindField({ initialKind = "" }: { initialKind?: string }) {
 }
 
 export function AuditWorkspace({ mockEvents, isApiMode, query, onQueryChange, projects = [] }: AuditWorkspaceProps) {
+  const projectPath = useProjectPath();
+  const projectControlId = useId();
   const [localSearch, setLocalSearch] = useState(query.search);
   const [detailEventId, setDetailEventId] = useState<string | null>(query.eventId ?? null);
   const [selectedEvent, setSelectedEvent] = useState<AuditEventView>();
@@ -191,8 +194,8 @@ export function AuditWorkspace({ mockEvents, isApiMode, query, onQueryChange, pr
                 onValueChange={(value) => changeQuery({ appGroup: value as AuditQueryState["appGroup"], search: localSearch.trim() })}
                 options={auditAppGroups.map((group) => ({ value: group.id, label: group.label }))} />
             </label>
-            <label className="audit-workspace-select-wrap"><span>项目</span>
-              <SelectControl size="filter" value={query.projectId ?? ""} ariaLabel="项目筛选"
+            <label htmlFor={projectControlId} className="audit-workspace-select-wrap"><span>项目</span>
+              <ProjectSelectControl id={projectControlId} size="filter" value={query.projectId ?? ""} ariaLabel="项目筛选"
                 onValueChange={(value) => changeQuery({ projectId: value || undefined, search: localSearch.trim() })}
                 options={[{ value: "", label: "全部项目" }, ...projects.map((project) => ({ value: project.id, label: project.code ?? project.name }))]} />
             </label>
@@ -255,7 +258,10 @@ export function AuditWorkspace({ mockEvents, isApiMode, query, onQueryChange, pr
               <small title={getAuditAppLabel(event.app) + " · " + presentAuditKind(event.kind).label}>{getAuditAppLabel(event.app)} · {presentAuditKind(event.kind).label}</small></div> },
             { key: "target", header: "对象与项目", className: "audit-workspace-target-cell", render: (event) => <div className="audit-workspace-cell">
               <span title={targetName(event)}>{targetName(event)}</span>
-              <small title={event.projectName ?? event.projectId ?? undefined}>{event.projectCode ?? event.projectName ?? (event.projectId ? "项目 " + event.projectId : event.organizationId === null ? "平台范围" : "组织范围")}</small></div> },
+              <small title={event.projectId ? projectPath(event.projectId, event.projectName ?? event.projectId) : undefined}>
+                {event.projectId ? projectPath(event.projectId, event.projectCode ?? event.projectName ?? "项目 " + event.projectId)
+                  : event.projectCode ?? event.projectName ?? (event.organizationId === null ? "平台范围" : "组织范围")}
+              </small></div> },
             { key: "actor", header: "操作人", className: "audit-workspace-actor-cell", render: (event) => <span title={event.actor}>{event.actor}</span> },
             { key: "severity", header: "严重度", className: "audit-workspace-severity-cell",
               headerFilter: <ColumnFilter compact label="严重度" groupLabel="严重度筛选" align="right"

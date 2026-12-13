@@ -6,6 +6,8 @@ import type { CatalogProjectConfigurationsResponse } from "@/infrastructure/http
 import { WiseEffApiError } from "@/infrastructure/http/apiClient";
 import { formatAbsolute } from "@/domain/format/formatDateTime";
 import { SelectControl } from "@/components/common/SelectControl";
+import { ProjectSelectControl, ProjectTree, useProjectPath, useProjectPlatforms } from "@/components/common/ProjectTree";
+import { configurationPlatforms } from "./projectConfigurationPlatforms";
 import { SearchField } from "@/components/common/SearchField";
 
 export function ProjectConfigurations({ repository, organizationId, definitionId, cursor, selectedId, projectId, configSetId, search, includeUnconfigured, onChange, onOpenProject }: {
@@ -15,6 +17,8 @@ export function ProjectConfigurations({ repository, organizationId, definitionId
   onOpenProject?: (row: { bindingId: string; projectId: string; configSetId: string }) => void;
   onChange: (update: { instance?: string | null; instanceCursor?: string | null; configProjectId?: string | null; configSetId?: string | null; configSearch?: string | null; includeUnconfigured?: string | null }) => void;
 }) {
+  const projectPath = useProjectPath();
+  const directoryPlatforms = useProjectPlatforms();
   const readContext = JSON.stringify([organizationId, definitionId, cursor, selectedId, projectId, configSetId, search, includeUnconfigured]);
   const [loaded, setLoaded] = useState<{ repository: ParameterCatalogRepository; context: string; data: CatalogProjectConfigurationsResponse } | null>(null);
   const [state, setState] = useState<"loading" | "error" | "forbidden" | "stale" | "missing" | "invalid-filter" | "ready">("loading");
@@ -65,6 +69,7 @@ export function ProjectConfigurations({ repository, organizationId, definitionId
     {selectedId ? <button type="button" className="button subtle sm" onClick={() => onChange({ instance: null })}>返回实例列表</button> : null}
   </>;
   const groups = new Map<string, typeof result.items>();
+  const platforms = configurationPlatforms(result.projects);
   const copyValue = async (raw: string) => {
     try { await navigator.clipboard.writeText(raw); setCopyState("success"); }
     catch { setCopyState("error"); }
@@ -80,17 +85,17 @@ export function ProjectConfigurations({ repository, organizationId, definitionId
     {copyState === "success" ? <p role="status">已复制本次读取的完整原值；来源专属引用未必适用于其他项目。</p> : null}
     {copyState === "error" ? <p role="alert">复制失败，请检查剪贴板权限后重试；选择仍保留。</p> : null}
     <form className="parameter-library-filters" onSubmit={(event) => { event.preventDefault(); onChange({ configSearch: searchInput.trim() || null, instanceCursor: null }); }}>
-      <div className="parameter-library-filter"><span>项目</span><SelectControl ref={projectControl} ariaLabel="项目" size="filter" value={projectId ?? ""} onValueChange={(value) => { restoreFocus.current = "project"; onChange({ configProjectId: value || null, configSetId: null, instanceCursor: null }); }}
-        options={[{ value: "", label: "全部项目" }, ...(result.projects ?? []).map((project) => ({ value: project.id, label: project.name }))]} /></div>
+      <div className="parameter-library-filter"><span>项目</span><ProjectSelectControl ref={projectControl} ariaLabel="项目" size="filter" value={projectId ?? ""} onValueChange={(value) => { restoreFocus.current = "project"; onChange({ configProjectId: value || null, configSetId: null, instanceCursor: null }); }}
+        options={[{ value: "", label: "全部项目" }, ...(result.projects ?? []).map((project) => ({ value: project.id, label: project.name, platformNames: project.platformNames }))]} /></div>
       <div className="parameter-library-filter"><span>配置集</span><SelectControl ref={configSetControl} ariaLabel="配置集" size="filter" value={configSetId ?? ""} disabled={!projectId && !configSetId} onValueChange={(value) => { restoreFocus.current = "configSet"; onChange({ configSetId: value || null, instanceCursor: null }); }}
-        options={[{ value: "", label: projectId ? "全部配置集" : "先选择项目" }, ...(result.configSets ?? []).map((set) => ({ value: set.id, label: `${!projectId ? `${result.projects?.find((project) => project.id === set.projectId)?.name ?? set.projectId} / ` : ""}${set.name}` }))]} /></div>
+        options={[{ value: "", label: projectId ? "全部配置集" : "先选择项目" }, ...(result.configSets ?? []).map((set) => ({ value: set.id, label: `${!projectId ? `${projectPath(set.projectId, result.projects?.find((project) => project.id === set.projectId)?.name ?? set.projectId, platforms.get(set.projectId))} / ` : ""}${set.name}` }))]} /></div>
       <div className="parameter-library-filter"><span>实例 / 来源</span><SearchField ariaLabel="实例 / 来源" value={searchInput} onValueChange={setSearchInput} /></div>
       <button type="submit" className="button subtle sm">筛选</button>
       <label><input type="checkbox" checked={Boolean(includeUnconfigured)} onChange={(event) => onChange({ includeUnconfigured: event.target.checked ? "true" : null, instanceCursor: null })} /> 显示无当前配置项目</label>
       <button type="button" className="button subtle sm" onClick={() => { setSearchInput(""); onChange({ configProjectId: null, configSetId: null, configSearch: null, includeUnconfigured: null, instanceCursor: null }); }}>重置筛选</button>
     </form>
     {result.selected ? <section className="parameter-library-configurations__value" aria-label="选中的完整值">
-      <div className="parameter-library-detail__section-heading"><h3>完整值 · {result.selected.projectName} / {result.selected.fileName}</h3>
+      <div className="parameter-library-detail__section-heading"><h3>完整值 · {projectPath(result.selected.projectId, result.selected.projectName, platforms.get(result.selected.projectId))} / {result.selected.fileName}</h3>
         <div className="parameter-catalog__actions"><button type="button" className="button subtle sm" disabled={result.selected.rawValue === undefined} onClick={() => { if (result.selected?.rawValue !== undefined) void copyValue(result.selected.rawValue); }}>复制完整原值</button>
         <button type="button" className="button subtle sm" onClick={() => onChange({ instance: null })}>关闭完整值</button></div>
       </div>
@@ -99,7 +104,11 @@ export function ProjectConfigurations({ repository, organizationId, definitionId
         <pre>{result.selected.rawValue ?? "（完整原值不可用）"}</pre>
       </div>
     </section> : null}
-    {result.items.length === 0 ? <SectionEmpty message={projectId || configSetId || search || includeUnconfigured ? "没有匹配的项目配置，请调整或重置筛选。" : "当前没有可显示的项目配置。"} /> : [...groups.entries()].map(([projectId, items]) => <section key={projectId} className={items[0]?.kind === "project-status" ? "parameter-library-project-status" : "parameter-library-configurations__project"}>
+    {result.items.length === 0 ? <SectionEmpty message={projectId || configSetId || search || includeUnconfigured ? "没有匹配的项目配置，请调整或重置筛选。" : "当前没有可显示的项目配置。"} /> :
+      <ProjectTree items={[...groups.entries()]} projectId={([id]) => id} query={search ?? undefined}
+        platformNames={([id]) => platforms.get(id) ?? directoryPlatforms(id)}
+        selectedId={result.selected?.projectId ?? projectId ?? result.continuedProjectId ?? undefined}>
+      {([projectId, items]) => <section className={items[0]?.kind === "project-status" ? "parameter-library-project-status" : "parameter-library-configurations__project"}>
       <div className="parameter-library-configurations__project-heading"><h3>{items[0]!.projectName}{result.continuedProjectId === projectId ? "（续）" : ""}</h3>
         {items[0]?.kind !== "project-status" ? <span className="parameter-catalog__muted">本页 {items.length} 个实例</span> : null}</div>
       {items[0]?.kind === "project-status" ? <p>无当前配置</p> : <DataTable rows={items.filter((row) => row.kind === "instance")} rowKey={(row) => row.bindingId} aria-label={`${items[0]!.projectName} 的当前配置`} pageSize={items.length} tableClassName="parameter-library-instances-table"
@@ -112,7 +121,8 @@ export function ProjectConfigurations({ repository, organizationId, definitionId
           disabled={row.valueState === "unset"} onClick={() => onChange({ instance: row.bindingId })}>查看完整值</button>
           {onOpenProject ? <button type="button" className="button subtle sm" disabled={row.valueState === "unset"} aria-label={`在项目中打开 ${row.fileName} ${row.sourceLocation}`}
             onClick={() => onOpenProject(row)}>在项目中打开</button> : null}</div>} />}
-    </section>)}
+    </section>}
+    </ProjectTree>}
     {cursor ? <button type="button" className="button subtle sm" onClick={() => onChange({ instanceCursor: null, instance: null })}>返回第一页</button> : null}
     {result.nextCursor ? <button type="button" className="button subtle sm" onClick={() => onChange({ instanceCursor: result.nextCursor, instance: null })}>下一页</button> : null}
   </div>;

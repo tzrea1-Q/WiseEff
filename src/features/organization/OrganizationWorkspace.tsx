@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { OrganizationPage, type OrganizationPageProps } from "@/OrganizationPage";
 import { SectionEmpty, SectionError, SectionSkeleton } from "@/components/common/SectionState";
+import { ProjectPlatformProvider } from "@/components/common/ProjectTree";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import type { OrganizationWorkspaceClient } from "@/infrastructure/http/userGovernanceClient";
+import type { OrganizationProjectCandidate, OrganizationWorkspaceClient } from "@/infrastructure/http/userGovernanceClient";
 import type { AuthContextDto } from "@/infrastructure/http/authClient";
 import { presentError } from "@/infrastructure/http/presentError";
 import { listOrganizationBridges, renameOrganizationBridge, revokeOrganizationBridge } from "@/infrastructure/http/deviceBridgeClient";
@@ -23,7 +24,7 @@ function ResolvedOrganizationWorkspace({ requestedId, workspaceClient, onAuthori
   const [entryOrganizationId] = useState(requestedId);
   const [scope, setScope] = useState<Awaited<ReturnType<typeof workspaceClient.enterOperatingContext>> | null>(null);
   const [error, setError] = useState(""), [attempt, setAttempt] = useState(0);
-  const [projects, setProjects] = useState<Array<{ id: string; name: string }> | null>(null), [projectError, setProjectError] = useState("");
+  const [projects, setProjects] = useState<OrganizationProjectCandidate[] | null>(null), [projectError, setProjectError] = useState("");
   const operatingId = scope?.organization.id;
   const platform = scope?.actor.roles.some((role) => role.projectId === null && role.roleId === "platform-admin");
   const client = useMemo(() => operatingId ? workspaceClient.forOrganization(operatingId) : null, [operatingId, workspaceClient]);
@@ -69,6 +70,7 @@ function ResolvedOrganizationWorkspace({ requestedId, workspaceClient, onAuthori
         {foreign ? <Button variant="outline" onClick={() => props.onNavigate("/organization")}>返回所属组织</Button> : null}</div> : null}
     </section>
     {scope.organization.status === "suspended" ? <p role="status">组织已停用，业务数据仅可查看。{platform ? "可继续办理交接，或返回组织目录恢复组织。" : "请联系平台管理员恢复组织。"}</p> : null}
+    <ProjectPlatformProvider projects={projects ?? []}>
     <OrganizationPage key={scope.organization.id} {...props} apiMode readOnly={scope.organization.status === "suspended" || !administrator} directoryScope={scope.organization.id}
             allowHandoverMaintenance={platform && scope.actor.user.isActive && scope.actor.user.organizationId === scope.actor.organization.id && scope.actor.permissions.includes("platform:access")}
             membersState={administrator && (projectError ? <SectionError message={projectError} onRetry={() => setAttempt((value) => value + 1)} />
@@ -78,5 +80,6 @@ function ResolvedOrganizationWorkspace({ requestedId, workspaceClient, onAuthori
               setScope((current) => current ? { ...current, organization: { ...current.organization, id: organization.id, name: organization.name } } : current);
               if (organization.id === scope.actor.organization.id) await props.onOrganizationUpdated?.(organization);
             }} />
+    </ProjectPlatformProvider>
   </div>;
 }

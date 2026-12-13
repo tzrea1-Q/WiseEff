@@ -6,6 +6,7 @@ import { AdminListPage } from "@/components/layout/AdminListPage";
 import { SectionError, SectionSkeleton } from "@/components/common/SectionState";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { SelectControl } from "@/components/common/SelectControl";
+import { useProjectPath } from "@/components/common/ProjectTree";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { SettingsLeaveGuard } from "@/components/layout/SettingsFormPage";
@@ -15,7 +16,7 @@ import { historicalIdentityLabel, type HistoricalAttribution } from "@/domain/id
 
 const labels = { "parameter-draft": "参数与节点草稿", "value-draft": "参数值草稿", "source-draft": "配置源码草稿", "hardware-review": "硬件审核职责", "software-review": "软件审核职责", "software-merge": "软件合入职责", "value-review": "配置审核待办" };
 type Kind = keyof typeof labels;
-type Work = { id: string; kind: Kind; projectId: string; projectName: string; title: string; responsibleUserId: string | null; responsibleUserName: string | null; pending: boolean; version: string; historicalAttribution: HistoricalAttribution; candidates: Array<{ id: string; name: string }> };
+type Work = { id: string; kind: Kind; projectId: string; projectName: string; platformNames?: string[]; title: string; responsibleUserId: string | null; responsibleUserName: string | null; pending: boolean; version: string; historicalAttribution: HistoricalAttribution; candidates: Array<{ id: string; name: string }> };
 const originalAuthor = (item: Work) => historicalIdentityLabel(item.historicalAttribution.actors[item.kind === "source-draft" ? "created_by_user_id" : item.kind.endsWith("draft") ? "user_id" : "submitter_user_id"]);
 
 export function OrganizationProjectHandoverPanel({ organizationId, currentUserId, pendingOnly, onNavigate, refreshSignal, hideEmpty = false, onVisibleCountChange, readOnly = false, allowAssignment = !readOnly }: {
@@ -23,6 +24,8 @@ export function OrganizationProjectHandoverPanel({ organizationId, currentUserId
   hideEmpty?: boolean; onVisibleCountChange?: (count: number | null) => void; readOnly?: boolean; allowAssignment?: boolean;
 }) {
   const client = useMemo(() => createDefaultApiClient({ organizationId }), [organizationId]);
+  const projectPath = useProjectPath();
+  const projectLabel = (work: Work) => projectPath(work.projectId, work.projectName, work.platformNames);
   const [items, setItems] = useState<Work[] | null>(null), [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [attempt, setAttempt] = useState(0), [assignment, setAssignment] = useState<Work | null>(null), [successor, setSuccessor] = useState("");
@@ -74,7 +77,7 @@ export function OrganizationProjectHandoverPanel({ organizationId, currentUserId
     {error ? <SectionError message={error} onRetry={reload} /> : null}
     <AdminListPage label="项目业务交接" headerContent="项目业务交接" headerActions={null} filterBar={null}
       table={{ fluid: true, ariaLabel: "项目业务交接", rows: visibleItems ?? [], rowKey: item => `${item.kind}:${item.id}`, columns: [
-        { key: "project", header: "项目", render: item => <span className="whitespace-normal [overflow-wrap:anywhere]">{item.projectName}</span> },
+        { key: "project", header: "项目", render: item => <span className="whitespace-normal [overflow-wrap:anywhere]">{projectLabel(item)}</span> },
         { key: "work", header: "待办与职责", render: item => <div className="whitespace-normal [overflow-wrap:anywhere]"><p className="font-medium">{item.title}</p><p className="text-xs text-muted-foreground">{labels[item.kind]} · 原作者：{originalAuthor(item)}</p></div> },
         { key: "responsible", header: "当前责任人", render: item => <span className="whitespace-normal [overflow-wrap:anywhere]">{item.responsibleUserName ?? "未指定"}</span> },
         { key: "pending", header: "交接状态", render: item => <Badge variant={item.pending ? "outline" : "secondary"}>{item.pending ? "待交接" : "已分配"}</Badge> }
@@ -90,7 +93,7 @@ export function OrganizationProjectHandoverPanel({ organizationId, currentUserId
       emptyState={{ title: "暂无待交接项目业务", message: pendingOnly ? "取消待交接筛选，可查看已分配的草稿及审核、合入职责。" : "当前没有未完成的项目业务。" }} />
     <SettingsLeaveGuard dirty={allowAssignment && assignmentChanged} saving={saving} />
     <ModalDialog open={allowAssignment && Boolean(assignment)} onDismiss={async () => { if (!saving && await requestSettingsLeave()) setAssignment(null); }} describedBy className="submission-dialog modal-card--sm flex flex-col gap-4">
-      {({ titleId, descriptionId }) => <><h2 id={titleId}>{continueAfter ? "接管项目草稿" : "指定项目接任者"}</h2><p id={descriptionId} className="text-sm text-muted-foreground">{assignment?.projectName} · {assignment?.title}。原始作者和历史署名保留；已有同一参数草稿时不会覆盖。</p>
+      {({ titleId, descriptionId }) => <><h2 id={titleId}>{continueAfter ? "接管项目草稿" : "指定项目接任者"}</h2><p id={descriptionId} className="text-sm text-muted-foreground">{assignment && projectLabel(assignment)} · {assignment?.title}。原始作者和历史署名保留；已有同一参数草稿时不会覆盖。</p>
         <SelectControl ariaLabel="项目接任者" value={successor} onValueChange={setSuccessor} disabled={saving || continueAfter} options={[
           { value: "", label: "待交接" },
           ...(assignment?.responsibleUserId && !assignment.candidates.some(candidate => candidate.id === assignment.responsibleUserId) ? [{ value: assignment.responsibleUserId, label: `${assignment.responsibleUserName ?? "当前责任人"}（不可接任）`, hidden: true }] : []),

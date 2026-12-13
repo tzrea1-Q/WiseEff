@@ -1,5 +1,6 @@
 import { useMemo, type ReactNode } from "react";
 import { SearchField } from "@/components/common/SearchField";
+import { groupProjects } from "@/components/common/ProjectTree";
 import { filterItems } from "@/lib/search";
 import { projectAdminSearchProfile } from "@/lib/search/profiles";
 import type { ParamAdminProjectsSearch } from "@/hooks/useParamAdminProjectsSearch";
@@ -27,6 +28,10 @@ type ProjectAdminTableProps = {
 };
 
 const statusValues = Object.keys(PROJECT_ADMIN_STATUS_LABELS);
+
+function groupByPlatform(rows: ParameterAdminProjectRow[]) {
+  return groupProjects(rows, row => row.platformNames);
+}
 
 const statusClasses: Record<string, string> = {
   initialized: "bg-[var(--success-soft)] text-[var(--success)]",
@@ -96,7 +101,7 @@ export function ProjectAdminTable({
       key: "name",
       header: "项目名称",
       sortAccessor: (row) => row.name,
-      render: (row) => <strong title={row.name}>{row.name}</strong>
+      render: (row) => <strong className="pl-5" title={row.name}>{row.name}</strong>
     },
     {
       key: "code",
@@ -182,12 +187,13 @@ export function ProjectAdminTable({
       detailDrawer={detailDrawer}
       headerActions={<Button type="button" onClick={onCreateProject}>新建项目</Button>}
       headerContent={<>
-        <p>管理项目名称、代号和状态，查看冲突与基线发布情况。</p>
+        <p>展开平台查看项目，按项目名称、参数数量或更新时间在平台内排序。</p>
         {rows.some((row) => row.canonicalOwned) ?
           <p id="canonical-project-retention-policy">{onPreviewDeletion ? "彻底删除前请打开删除影响预览，核对范围与保留资源。" : "项目需保留规范历史，不能删除；可归档后从默认清单收起。"}</p> : null}
       </>}
       table={{
         ariaLabel: "项目管理列表", rows: filteredRows, rowKey: (row) => row.id, columns, pageSize: 10,
+        groupRows: groupByPlatform, groupResetKey: JSON.stringify([search.q, selectedStatuses]),
         page: search.page ?? 1, onPageChange: (page) => onUpdateSearch({ page }), sort: tableSort,
         onSort: (key) => onUpdateSearch({ sort: nextSearchSort(key, tableSort) }),
         onRowClick: (row) => onManageFiles(row.id)
@@ -197,7 +203,7 @@ export function ProjectAdminTable({
             <SearchField
               value={search.q}
               onValueChange={(value) => onUpdateSearch({ q: value })}
-              placeholder="搜索项目名称、代号或 ID"
+              placeholder="搜索平台、项目名称、代号或 ID"
               ariaLabel="搜索项目"
             />
               {filtersActive ? (

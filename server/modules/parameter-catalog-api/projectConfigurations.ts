@@ -9,6 +9,7 @@ import type { ObjectStore } from "../logs/objectStore";
 import type { ProjectValuePayload } from "../parameter-bindings/values";
 import type { CatalogReadPorts } from "./read/types";
 import { contentClassOf } from "../catalog-publication/builder/completeSuccessor";
+import { listProjectCandidates } from "../projects/platforms";
 
 type Instance = {
   binding_id: string; project_id: string; project_name: string; definition_id: string;
@@ -179,10 +180,10 @@ export function registerProjectConfigurations(router: WiseEffRouter, db: Databas
       const target = targetBindingId ? targetBindingId === baselineBindingId ? baseline : await selectedInstance(targetBindingId, "target-unavailable") : null;
       const items = page.rows.slice(0, limit).map((row) => row.row_data ? { ...present(row.row_data), ...(baseline ? { comparison: compare(baseline.row, { ...row.row_data, value_equals: row.value_equals }) } : {}) } :
         { kind: "project-status" as const, projectId: row.project_id, projectName: row.project_name, status: "unconfigured" as const });
-      const projects = await tx.query<{ id: string; name: string }>("select id,name from public.projects where organization_id=$1 order by name,id", [organizationId]);
+      const projects = await listProjectCandidates(tx, organizationId);
       const sets = await tx.query<{ id: string; name: string; project_id: string }>("select id,name,project_id from public.dts_config_set where organization_id=$1 and (project_id=$2 or id=$3) order by name,id", [organizationId, projectId ?? null, configSetId ?? null]);
       return { items, summary: { configuredProjectCount: Number(summary.rows[0]?.projects), configuredInstanceCount: Number(summary.rows[0]?.instances) },
-        projects: projects.rows, configSets: sets.rows.map((set) => ({ id: set.id, name: set.name, projectId: set.project_id })),
+        projects, configSets: sets.rows.map((set) => ({ id: set.id, name: set.name, projectId: set.project_id })),
         totalCount: Number(summary.rows[0]!.total_rows), readAt: new Date(summary.rows[0]!.read_at).toISOString(),
         nextCursor: page.rows.length > limit && items.length ? Buffer.from(JSON.stringify({ organizationId, definitionId, fingerprint, rowKey: page.rows[limit - 1]!.row_key })).toString("base64url") : null,
         continuedProjectId: items[0]?.projectId === previousProjectId ? previousProjectId : null, selected,

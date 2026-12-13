@@ -17,6 +17,8 @@ export type UserImportReceipt = { importId: string; organizationId: string; coun
 
 type ApiClient = ReturnType<typeof createApiClient>;
 
+export type OrganizationProjectCandidate = { id: string; name: string; platformNames?: string[] };
+
 type RoleBindingDto = {
   projectId: string | null;
   roleId: PlatformRoleId;
@@ -172,7 +174,7 @@ export function createUserGovernanceClient(
     },
     enterOperatingContext: () => apiClient.post<{ actor: AuthContextDto; organization: AuthContextDto["organization"] }>("/api/v1/organization/operating-scope", { organizationId }),
     async listProjectCandidates() {
-      return (await apiClient.get<ItemsEnvelope<{ id: string; name: string }>>(scoped("/api/v1/organization/project-candidates"))).items;
+      return (await apiClient.get<ItemsEnvelope<OrganizationProjectCandidate>>(scoped("/api/v1/organization/project-candidates"))).items;
     },
     getProjectMembers: (projectId: string) => apiClient.get<ProjectMembers>(scoped(`/api/v1/projects/${encodeURIComponent(projectId)}/members`)),
     updateProjectMember: (projectId: string, userId: string, input: { roles: ProjectMemberRoleId[]; expectedRoles: ProjectMemberRoleId[] }) =>

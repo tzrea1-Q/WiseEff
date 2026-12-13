@@ -6,6 +6,7 @@ import { createMockParameterCatalogRepository } from "@/application/parameter-ca
 import type { CatalogProjectConfigurationsResponse } from "@/infrastructure/http/parameterCatalogDtos";
 import { WiseEffApiError } from "@/infrastructure/http/apiClient";
 import { ProjectComparison, comparisonLines } from "./ProjectComparison";
+import { ProjectPlatformProvider } from "@/components/common/ProjectTree";
 
 type Instance = NonNullable<CatalogProjectConfigurationsResponse["baseline"]>;
 const instance = (id: string, projectId: string, rawValue = `<${id}>`): Instance => ({ kind: "instance", bindingId: id, projectId, projectName: projectId,
@@ -51,6 +52,21 @@ it("defaults to two distinct configured projects across pages and changes each e
   await selectControlOption(screen.getByRole("combobox", { name: "右侧项目" }), "A");
   await waitFor(() => expect(repository.getProjectConfigurations).toHaveBeenLastCalledWith("definition", { baselineBindingId: "a2", targetBindingId: "a1" }));
   expect(screen.getByRole("combobox", { name: "右侧项目" })).toHaveFocus();
+});
+
+it("retains archived platform metadata across pages and prioritizes the selected instance response", async () => {
+  const items = [instance("a1", "A"), instance("b1", "B")];
+  const repository = repositoryWith(items);
+  const read = repository.getProjectConfigurations.getMockImplementation()!;
+  repository.getProjectConfigurations.mockImplementation(async (id, query) => {
+    if (query?.baselineBindingId) return { ...await read(id, query), projects: [{ id: "A", name: "A", platformNames: [] }] };
+    if (query?.excludeProjectId) return { ...response([items[1]]), projects: [{ id: "B", name: "B", platformNames: ["归档平台"] }] };
+    return { ...response(items), items: [items[0]], nextCursor: "next", projects: [{ id: "A", name: "A", platformNames: ["旧平台"] }] };
+  });
+  render(<ProjectPlatformProvider projects={[{ id: "A", platformNames: ["目录平台"] }]}><Harness repository={repository} /></ProjectPlatformProvider>);
+  expect(await screen.findByText("<b1>")).toBeVisible();
+  expect(screen.getByRole("combobox", { name: "左侧项目" })).toHaveTextContent("未绑定平台");
+  expect(screen.getByRole("combobox", { name: "右侧项目" })).toHaveTextContent("归档平台");
 });
 
 it("shows the first value while looking up another project and preserves the first page cursor", async () => {

@@ -90,6 +90,7 @@ export const SEVERITY_LABELS: Record<LogSeverity, string> = {
 };
 
 export type Project = {
+  platformNames?: string[];
   id: PowerManagementProjectId;
   name: string;
   code: string;

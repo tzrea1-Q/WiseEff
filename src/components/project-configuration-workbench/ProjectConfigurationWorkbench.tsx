@@ -137,6 +137,7 @@ export type ProjectConfigurationWorkbenchProject = {
 
 export type ProjectConfigurationWorkbenchProps = {
   apiClient?: ApiClient;
+  onPlatformApplied?: () => void;
   project: ProjectConfigurationWorkbenchProject;
   search: string;
   onNavigate: (path: string) => void;
@@ -171,6 +172,7 @@ export type ProjectConfigurationWorkbenchProps = {
 
 export function ProjectConfigurationWorkbench({
   apiClient,
+  onPlatformApplied,
   project,
   search,
   onNavigate,
@@ -2535,7 +2537,7 @@ export function ProjectConfigurationWorkbench({
         drafts={projectSourceClient} savedDraft={platformDialog.draft} suggestedPlatformId={platformDialog.suggestedPlatformId}
         onProjectSources={openProjectSources}
         onDismiss={()=>setPlatformDialog(null)}
-        onApplied={()=>{setPlatformDialog(null);refreshComposition();workspaceLoadSession.retryMembers();workspaceLoadSession.retryFiles();workspaceLoadSession.retrySource();
+        onApplied={()=>{setPlatformDialog(null);onPlatformApplied?.();refreshComposition();workspaceLoadSession.retryMembers();workspaceLoadSession.retryFiles();workspaceLoadSession.retrySource();
           workspaceLoadSession.retryStructure();setSourceWorkflowReloadToken(value=>value+1);setVersionsReloadToken(value=>value+1);loadRevisions();}} /> : null}
       {setRootTarget && selectedConfigSet && !platformVersionId && setRootTarget.member.configSetId === selectedConfigSet.id ? <WorkbenchSetRootDialog projectId={project.id} configSetId={selectedConfigSet.id}
         initialize={setRootTarget.initialize}

@@ -130,8 +130,8 @@ describe("#1075 canonical shell source on the assembled API server", () => {
     };
     const projects = await options.fetchImpl(`${baseUrl}/api/v1/projects`);
     expect(projects.status).toBe(200);
-    expect(projectListResponseSchema.parse(await projects.json()).items).toEqual([{ id: projectId, name: "Canonical-only shell project", code: "SHELL1075" },
-      { id: hiddenProjectId, name: "Hidden shell project", code: "HIDDEN1070CI" }]);
+    expect(projectListResponseSchema.parse(await projects.json()).items).toEqual([{ id: projectId, name: "Canonical-only shell project", code: "SHELL1075", platformNames: [] },
+      { id: hiddenProjectId, name: "Hidden shell project", code: "HIDDEN1070CI", platformNames: [] }]);
     const dispatch = vi.fn();
     const runtime = createParameterRuntimeActions({
       runtimeMode: "api", dispatch,

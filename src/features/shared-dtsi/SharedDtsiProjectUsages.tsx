@@ -1,4 +1,5 @@
 import { createGovernanceIdempotencyKey as createUuid } from "@/features/parameter-catalog-governance/governanceState";
+import { groupProjects, useProjectPlatforms, useProjectPath } from "@/components/common/ProjectTree";
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { sharedDtsiProjectUsagesSchema, type SharedDtsiProjectUsages } from "@wiseeff/dto-schemas";
 import { AdminListPage } from "@/components/layout/AdminListPage";
@@ -29,6 +30,8 @@ export function SharedDtsiProjectUsages({apiClient,organizationId,currentUserId,
   const params=new URLSearchParams(search),query=params.get("usageQuery")??"",requestedStatus=params.get("usageStatus"),
     status=requestedStatus==="referenced"||requestedStatus==="unreferenced"?requestedStatus:"all";
   const pageValue=Number(params.get("usagePage")??"1"),page=Number.isSafeInteger(pageValue)&&pageValue>0&&pageValue<=5001?pageValue:1;
+  const platforms = useProjectPlatforms();
+  const displayProject = useProjectPath();
   const [reload,setReload]=useState(0);
   const [selected,setSelected]=useState<{row:Row;adding:boolean;scope:string;client:ApiClient;canWrite:boolean;instance:string;organizationId?:string;currentUserId?:string;action?:Action;additionDraft?:{reason:string;mountPath:string}}|null>(null);
   const [appliedNotice,setAppliedNotice]=useState("");
@@ -221,7 +224,7 @@ export function SharedDtsiProjectUsages({apiClient,organizationId,currentUserId,
     notice={referenceMode||current?.result?.visibility==="authorized-projects"?<>{referenceMode?(source?<p>资源包：{source.name} · v{source.version}</p>:<p role="status">{!referenceResource||!referenceVersion?"资源版本不完整，请返回并重新选择。":referenceState?.key===referenceKey?referenceState.error??"正在读取资源版本…":"正在读取资源版本…"}</p>):null}{current?.result?.visibility==="authorized-projects"?<p>仅显示当前有权访问的项目配置。</p>:null}</>:undefined}
     emptyState={{title:"没有匹配的项目配置",message:"请调整搜索或筛选条件。"}}
     tableState={!current?<SectionSkeleton label="正在加载项目使用情况" />:current.error?<SectionError message={appliedNotice?`${appliedNotice}但列表刷新失败，请重试。`:uncertainNotice?"应用结果尚未确认，列表刷新失败，请重试。":current.error} onRetry={()=>setReload(value=>value+1)} />:undefined}
-    table={{rows:current?.result?.items??[],rowKey:row=>`${row.projectId}/${row.configSetId??""}`,pageSize:20,page:1,fluid:true,ariaLabel:"项目使用",tableClassName:"shared-dtsi-usage-table",
+    table={{rows:current?.result?.items??[],groupRows:rows=>groupProjects(rows,row=>platforms(row.projectId)), groupResetKey:search, rowKey:row=>`${row.projectId}/${row.configSetId??""}`,pageSize:20,page:1,fluid:true,ariaLabel:"项目使用",tableClassName:"shared-dtsi-usage-table",
       columns:[
         {key:"project",header:"项目",render:row=><span className="shared-dtsi-usage-name">{row.projectName}</span>},
         {key:"configuration",header:"配置",render:row=>row.configSetName===null?"暂无配置":row.configSetName==="default"?"默认配置":row.configSetName},
@@ -247,7 +250,7 @@ export function SharedDtsiProjectUsages({apiClient,organizationId,currentUserId,
     {appliedNotice?<p role="status">{appliedNotice}</p>:uncertainNotice?<p role="status">应用结果尚未确认，请核对项目配置后再操作。</p>:null}
     {recheckError?<p role="alert">{recheckError}</p>:null}
     {selection&&!selection.adding?<ModalDialog open className="workbench-member-addition-dialog" backdropClassName="param-admin-modal-backdrop" onDismiss={close}>
-      {({titleId})=><><header><div><h2 id={titleId}>配置资源包</h2><p>{selection.row.projectName} · {selection.row.configSetName==="default"?"默认配置":selection.row.configSetName}</p></div>
+      {({titleId})=><><header><div><h2 id={titleId}>配置资源包</h2><p>{displayProject(selection.row.projectId, selection.row.projectName)} · {selection.row.configSetName==="default"?"默认配置":selection.row.configSetName}</p></div>
         <Button variant="outline" onClick={close}>关闭</Button></header>
         <div className="workbench-member-addition-dialog__body"><h3>已引用资源包</h3>
           {selection.row.references.some(ref=>ref.direct)?<ul className="shared-dtsi-config-resources">{selection.row.references.filter(ref=>ref.direct).map(ref=><li key={ref.resourceId}>

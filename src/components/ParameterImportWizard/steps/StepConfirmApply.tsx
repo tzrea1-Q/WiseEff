@@ -5,6 +5,7 @@ import type { ParameterImportBatchDto } from "@/application/ports/ParameterRepos
 import type { Project } from "@/domain/prototype/types";
 import { buildImportReviewMetadata } from "@/application/parameters/import/buildImportReviewMetadata";
 import type { ReviewedImportRow } from "@/application/parameters/import/types";
+import { useProjectPath } from "@/components/common/ProjectTree";
 import { Button } from "@/components/ui/button";
 
 export type StepConfirmApplyProps = {
@@ -37,6 +38,7 @@ export function StepConfirmApply({
   onNavigate,
   onPendingChange
 }: StepConfirmApplyProps) {
+  const projectPath = useProjectPath();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [receipt, setReceipt] = useState<ParameterImportBatchDto | null>(null);
@@ -102,7 +104,7 @@ export function StepConfirmApply({
       <dl className="parameter-import-wizard-summary">
         <div className="parameter-import-wizard-summary-item">
           <dt>目标项目</dt>
-          <dd>{project ? `${project.name}（${project.code}）` : "—"}</dd>
+          <dd>{project ? `${projectPath(project.id, project.name, project.platformNames)}（${project.code}）` : "—"}</dd>
         </div>
         <div className="parameter-import-wizard-summary-item">
           <dt>导入来源</dt>

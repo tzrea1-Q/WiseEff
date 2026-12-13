@@ -2,6 +2,7 @@ import type { ChangeRequest, ParameterHistoryEntry, ParameterRecord, ParameterSu
 import type { FlatModuleNode } from "@/domain/modules/moduleTree";
 
 export type ProjectSummary = {
+  platformNames?: string[];
   id: string;
   name: string;
   code: string;

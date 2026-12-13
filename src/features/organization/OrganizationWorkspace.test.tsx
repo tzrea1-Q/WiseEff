@@ -2,6 +2,7 @@ import { act, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 import { OrganizationWorkspace } from "./OrganizationWorkspace";
+import { ProjectPlatformProvider } from "@/components/common/ProjectTree";
 import { createPrototypeState } from "@/infrastructure/mock/prototypeState";
 import type { AuthContextDto } from "@/infrastructure/http/authClient";
 import { createOrganizationWorkspaceClient } from "@/infrastructure/http/userGovernanceClient";
@@ -30,13 +31,14 @@ describe("organization workspace target ownership", () => {
       });
       if (url.pathname.endsWith("/product-feedback/handovers")) return response({ items: [], candidates: [] });
       if (url.pathname.endsWith("/project-handovers")) return response({
-        items: [{ ...work, id: "review", kind: "hardware-review", projectId: "beta", projectName: "Beta", title: "审核任务", version: "1", historicalAttribution: { actors: {} }, candidates: [] }]
+        items: [{ ...work, id: "review", kind: "hardware-review", projectId: "beta", projectName: "Beta", platformNames: ["平台甲"], title: "审核任务", version: "1", historicalAttribution: { actors: {} }, candidates: [] }]
       });
       throw new Error(`Unexpected request ${url.pathname}`);
     }));
     render(<OrganizationWorkspace state={{ ...state, activeRoleId: role }} dispatch={vi.fn()} onNavigate={onNavigate} area="handovers" search="?organizationId=home" workspaceClient={createOrganizationWorkspaceClient()} />);
     const knowledge = within(await screen.findByRole("table", { name: "知识业务交接" }));
     const project = within(await screen.findByRole("table", { name: "项目业务交接" }));
+    expect(project.getByText("平台甲 / Beta")).toBeInTheDocument();
     if (status === "suspended") {
       await userEvent.click(knowledge.getByRole("button", { name: "查看详情" }));
       expect(onNavigate).toHaveBeenCalledWith("/knowledge?entryId=draft&organizationId=home");
@@ -134,7 +136,9 @@ describe("organization workspace target ownership", () => {
       });
       throw new Error(`Unexpected request ${url.pathname}`);
     }));
-    render(<OrganizationWorkspace state={state} dispatch={vi.fn()} onNavigate={vi.fn()} search="?organizationId=target" area="projects" workspaceClient={createOrganizationWorkspaceClient()} />);
+    render(<ProjectPlatformProvider projects={[{ id: "project-one", name: "Home project", platformNames: ["Home platform"] }]}>
+      <OrganizationWorkspace state={state} dispatch={vi.fn()} onNavigate={vi.fn()} search="?organizationId=target" area="projects" workspaceClient={createOrganizationWorkspaceClient()} />
+    </ProjectPlatformProvider>);
     const table = await screen.findByRole("table", { name: "项目参与名单" });
     const editor = within(table).getByRole("row", { name: /Existing editor/ });
     expect(within(editor).getByText("硬件开发、软件MDE")).toBeInTheDocument();
@@ -148,6 +152,8 @@ describe("organization workspace target ownership", () => {
     expect(within(inactive).getByRole("button", { name: "修改 Inactive editor 的项目编辑角色" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "批量授予项目角色" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("combobox", { name: "选择项目" }));
+    expect(screen.queryByText(/Home platform/)).not.toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "平台信息不可用" })).toHaveTextContent("Target project");
     await userEvent.click(await screen.findByRole("option", { name: "Empty project" }));
     expect(await screen.findByText("暂无项目参与者")).toBeInTheDocument();
     expect(screen.queryByText("Existing editor")).not.toBeInTheDocument();

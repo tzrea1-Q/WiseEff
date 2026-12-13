@@ -394,6 +394,13 @@ export function reducer(state: PrototypeState, action: AppAction): PrototypeStat
         users: nextUsers
       };
     }
+    case "UPDATE_PROJECT_PLATFORMS": {
+      const byId = new Map(action.projects.map(project => [project.id, project.platformNames]));
+      const projects = state.configDraft.projects.map(project => byId.has(project.id)
+        ? { ...project, platformNames: byId.get(project.id) }
+        : project);
+      return { ...state, configDraft: { ...state.configDraft, projects } };
+    }
     case "HYDRATE_PARAMETER_PROJECTS": {
       const { projects } = action;
       const projectIds = new Set(projects.map((project) => project.id));

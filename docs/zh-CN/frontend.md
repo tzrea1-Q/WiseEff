@@ -439,6 +439,8 @@ Xiaoze（小泽，唯一 Agent）：
 
 ### 共享选择控件
 
+项目单选使用 `ProjectSelectControl`，项目集合使用 `ProjectTree` 或 `DataTable.groupRows` 配合 `groupProjects`。先按权限筛选项目，当前组织的项目目录只提供展示信息。平台行用于展开和收起，选择项目才会改变项目 ID。平台名称取自每个配置集的最新有效 DTS 修订。同平台的各版本共用一个分组，跨平台项目只在组合分组中出现一次。`platformNames` 为空数组表示未绑定平台，字段缺失表示平台信息不可用。排行榜和按时间排序的记录保留原顺序，同时显示平台和项目。
+
 单选使用 `SelectControl`，列表头多值筛选使用 `ColumnFilter`，模块树选择使用 `ModuleTreeSelect`。`npm run ui:check` 会拒绝 `src/**/*.tsx` 中的原生 JSX `<select>`，给出 `native-select` 诊断、源码位置和共享控件指引。检查使用 TypeScript 语法树，能够区分真实元素与注释、字符串、JSX 属性及组件名；仍然允许原生按钮。
 
 零基线必须保持为零。必要的原生平台例外需要证明共享控件无法满足的约束，在检查器的 `nativeSelectExceptions` 中增加一个带审查理由的精确路径，并提供有针对性的回归验证；不支持目录、通配符或行内绕过。目前唯一例外是 `src/test/compactControls.test.tsx` 中验证旧原生控件兼容性的夹具，其他规则仍然适用。此规则复用已有静态任务与 scripts 测试；层级、焦点、鼠标交互和布局继续由现有浏览器检查负责。

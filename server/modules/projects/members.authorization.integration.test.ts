@@ -48,7 +48,7 @@ describe("explicit project authorization cutover (real HTTP/PostgreSQL)", () => 
         const organizationProjects = await api("edit-roleless", "/api/v1/projects");
         expect(organizationProjects.status).toBe(200);
         expect(organizationProjects.body.items).toEqual([
-          { id: "edit-one", name: "One", code: "ONE" }, { id: "edit-two", name: "Two", code: "TWO" }
+          { id: "edit-one", name: "One", code: "ONE", platformNames: [] }, { id: "edit-two", name: "Two", code: "TWO", platformNames: [] }
         ]);
         expect((await api("edit-roleless", "/api/v2/projects/edit-foreign/parameter-bindings")).status).toBe(404);
         expect((await api("edit-reader", "/api/v1/projects")).status).toBe(200);

@@ -1096,6 +1096,25 @@ describe("DefinitionEditorBody", () => {
     expect(button).toBeEnabled();
   });
 
+  it("keeps only checked project IDs when a platform is collapsed before preview", async () => {
+    const user = userEvent.setup();
+    const { preview } = renderDialog(undefined, undefined, { projects: [
+      { id: "proj-a", name: "项目 A", platformNames: ["南昌"] },
+      { id: "proj-b", name: "项目 B", platformNames: [] }
+    ] });
+    await user.clear(screen.getByLabelText("属性键"));
+    await user.type(screen.getByLabelText("属性键"), "gpio-int-v2");
+    await user.click(screen.getByRole("checkbox", { name: "项目 A" }));
+    await user.click(screen.getByRole("button", { name: /南昌/ }));
+    expect(screen.queryByRole("checkbox", { name: "项目 A" })).not.toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "项目 B" })).not.toBeChecked();
+    await user.type(screen.getByLabelText("修改原因"), "修正属性键");
+    await user.click(screen.getByRole("button", { name: "预演影响" }));
+    await waitFor(() => expect(preview).toHaveBeenCalledOnce());
+    expect(preview.mock.calls[0]?.[0]).toMatchObject({ projectIds: ["proj-a"] });
+    expect(await screen.findByRole("button", { name: /南昌/ })).toBeVisible();
+  });
+
   it("previews the exact manifest, confirms once, and reports per-project outcomes with a continue path", async () => {
     const user = userEvent.setup();
     const { preview, execute, continueReplacement } = renderDialog();

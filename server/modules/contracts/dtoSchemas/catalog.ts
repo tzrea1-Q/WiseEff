@@ -140,7 +140,7 @@ export const dtoSchemaCatalog: Record<string, ZodTypeAny> = {
   CorrectLocalUsernameRequest: correctLocalUsernameBodySchema,
   UserGovernanceResponse: z.object({ item: userGovernanceDtoSchema }),
   UserGovernanceListResponse: z.object({ items: z.array(userGovernanceDtoSchema) }),
-  OrganizationProjectCandidatesResponse: z.object({ items: z.array(z.object({ id: z.string(), name: z.string() }).strict()) }).strict(),
+  OrganizationProjectCandidatesResponse: z.object({ items: z.array(z.object({ id: z.string(), name: z.string(), platformNames: z.array(z.string()).optional() }).strict()) }).strict(),
   LocalAuthPublicConfigResponse: z.object({
     provider: z.enum(["local", "oidc", "hmac", "development"]), selfRegisterEnabled: z.boolean(),
     hasLocalAdmin: z.boolean(), evaluationOrganizationName: z.string().nullable(), oidcIssuer: z.string().optional(),

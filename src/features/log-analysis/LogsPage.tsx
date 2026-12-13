@@ -1,5 +1,6 @@
 import { formatKnowledgePageLabel, knowledgeEntryHref } from "@/domain/knowledge/citations";
 import { SelectControl } from "@/components/common/SelectControl";
+import { ProjectSelectControl } from "@/components/common/ProjectTree";
 import { SearchableSelectControl } from "@/components/common/SearchableSelectControl";
 import { SectionEmpty } from "@/components/common/SectionState";
 import { TabPanel } from "@/components/ui/tab-panel";
@@ -956,9 +957,9 @@ function UploadLogDialog({
           <>
             <div className="upload-question-field">
               <label htmlFor="upload-parameter-project">关联参数的项目（可选）</label>
-              <SearchableSelectControl id="upload-parameter-project" ariaLabel="关联参数的项目（可选）" value={projectId} disabled={uploading}
+              <ProjectSelectControl searchable id="upload-parameter-project" ariaLabel="关联参数的项目（可选）" value={projectId} disabled={uploading}
                 onValueChange={setProjectId}
-                options={[{ value: "", label: "不关联参数" }, ...projects.map((project) => ({ value: project.id, label: `${project.code} · ${project.name}` }))]} />
+                options={[{ value: "", label: "不关联参数" }, ...projects.map((project) => ({ value: project.id, platformNames: project.platformNames, label: `${project.code} · ${project.name}` }))]} />
             </div>
             {projectId ? (
               <div className="upload-question-field">

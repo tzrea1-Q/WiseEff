@@ -388,6 +388,7 @@ async function openLocalChanges() {
 
 function renderWorkbench(options: {
   search?: string;
+  onPlatformApplied?: () => void;
   onNavigate?: (path: string) => void;
   dtsRepository?: DtsStructuredRepository;
   fileRepository?: ParameterFileRepository;
@@ -407,6 +408,7 @@ function renderWorkbench(options: {
   const onNavigate = vi.fn(options.onNavigate ?? (() => undefined));
   const sharedProps = {
     project: PROJECT,
+    onPlatformApplied: options.onPlatformApplied,
     dtsRepository: options.dtsRepository ?? createDtsRepository(),
     fileRepository: options.fileRepository ?? createFileRepository(),
     listAuditEvents:
@@ -601,7 +603,8 @@ describe("ProjectConfigurationWorkbench", () => {
       }
       throw new Error("Unexpected path " + path);
     }});
-    renderSourceWorkbench({apiClient, dtsRepository,
+    const onPlatformApplied = vi.fn();
+    renderSourceWorkbench({apiClient, dtsRepository, onPlatformApplied,
       search:`?tab=source&organization=org-1&configSet=cs-default&initialSharedTarget=cs-default&initialSharedResource=${oldPin.resourceId}&initialSharedVersion=${oldPin.versionId}`,
       fileRepository:createFileRepository({downloadVersion:vi.fn(async()=>({fileName:"aurora-board.dts",
       contentType:"text/plain",bytes:new TextEncoder().encode(plugin)}))}), topologyRepository:createTopologyRepository({
@@ -630,10 +633,12 @@ describe("ProjectConfigurationWorkbench", () => {
     fireEvent.click(dialog.getByText("查看将被替换的项目暂存依赖"));
     expect(dialog.getByText(/· legacy/)).toBeVisible();
     expect(apply).toBeDisabled(); expect(applied).toBe(false);
+    expect(onPlatformApplied).not.toHaveBeenCalled();
     const checksBeforeApply = vi.mocked(dtsRepository.getReleaseReadiness).mock.calls.length;
     fireEvent.change(dialog.getByLabelText("变更原因"),{target:{value:"固定产品平台"}}); fireEvent.click(apply);
     await waitFor(()=>expect(applied).toBe(true));
     expect(await screen.findByRole("button",{name:"切换平台基线"})).toBeVisible();
+    expect(onPlatformApplied).toHaveBeenCalledTimes(1);
     expect(new Set(requests).size).toBe(3);
     expect(requests).not.toContain(null);
     await waitFor(() => expect(dtsRepository.getReleaseReadiness).toHaveBeenCalledTimes(checksBeforeApply + 1));

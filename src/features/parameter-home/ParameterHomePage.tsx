@@ -5,6 +5,7 @@ import type { DashboardWindow, HotspotDimension, OverviewScope, WorkbenchSignals
 import type { PrototypeState } from "@/domain/prototype/types";
 import { migrateLegacyRoleId } from "@/domain/users/types";
 import { useTopBarLeadingActions } from "@/components/layout";
+import { ProjectTree } from "@/components/common/ProjectTree";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { Button } from "@/components/ui/button";
 import { AnalysisContextControls } from "./components/AnalysisContextControls";
@@ -93,7 +94,7 @@ export function ParameterHomePage({
       .filter((project) => currentUser?.isActive && (currentUser.roles === undefined || currentUser.roles.some(
         (role) => role.projectId === null || role.projectId === project.id
       )))
-      .map((project) => ({ value: project.id, label: project.name })),
+      .map((project) => ({ value: project.id, label: project.name, platformNames: project.platformNames, code: project.code })),
     [currentUser, state.configDraft.projects]
   );
   const summary = dashboardState.summary.data;
@@ -189,8 +190,8 @@ export function ParameterHomePage({
           <>
             <h2 id={titleId}>选择要查看的项目</h2>
             <p id={descriptionId}>当前卡片汇总全部授权项目。请选择要查看参数的项目。</p>
-            <div className="flex flex-wrap gap-2">
-            {projectOptions.map((project) => (
+            <div className="max-h-80 overflow-auto">
+            <ProjectTree items={projectOptions} projectId={project => project.value} platformNames={project => project.platformNames}>{project => (
               <Button key={project.value} type="button" variant="outline" onClick={() => {
                 if (!projectDestination) return;
                 const [pathname, query = ""] = projectDestination.split("?", 2);
@@ -200,7 +201,7 @@ export function ParameterHomePage({
                 onDashboardProjectChange(project.value);
                 onNavigate(`${pathname}?${params.toString()}`);
               }}>{project.label}</Button>
-            ))}
+            )}</ProjectTree>
             </div>
             {projectOptions.length === 0 ? <p>当前没有可查看的项目。</p> : null}
             <Button type="button" variant="outline" onClick={() => setProjectDestination(null)}>取消</Button>

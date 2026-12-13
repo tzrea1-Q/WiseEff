@@ -66,7 +66,7 @@ describe("fixed-target organization workspace through HTTP and PostgreSQL", () =
   it("lists target project candidates and changes review duties without borrowing the actor's home projects", async () => {
     const candidates = await request<{ items: Array<{ id: string; name: string }> }>(scoped("/api/v1/organization/project-candidates"));
     expect(candidates.status).toBe(200);
-    expect(candidates.body.items).toEqual([{ id: "workspace-target-project", name: "Target project" }]);
+    expect(candidates.body.items).toEqual([{ id: "workspace-target-project", name: "Target project", platformNames: [] }]);
     const path = "/api/v1/projects/workspace-target-project/workflow-role-bindings";
     expect((await request(scoped(`${path}/workspace-target-admin`), "PUT", { roles: ["software-committer"], expectedRoles: [] })).status).toBe(200);
     expect((await request<{ bindings: Array<{ userId: string; roles: string[] }> }>(scoped(path))).body.bindings).toEqual([expect.objectContaining({ userId: "workspace-target-admin", roles: ["software-committer"] })]);

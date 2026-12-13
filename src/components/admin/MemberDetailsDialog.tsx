@@ -13,6 +13,9 @@ import { MemberOidcIdentityPanel } from "./MemberOidcIdentityPanel";
 import { isProjectWorkflowRoleId, organizationRoleIds, projectWorkflowRoleLabels } from "@/domain/users/types";
 import { ViewSwitch } from "@/components/ui/view-switch";
 import { SectionEmpty } from "@/components/common/SectionState";
+import { ProjectTree, useProjectPath } from "@/components/common/ProjectTree";
+import { SearchField } from "@/components/common/SearchField";
+import type { OrganizationProjectCandidate } from "@/infrastructure/http/userGovernanceClient";
 
 type Props = {
   user: User;
@@ -23,7 +26,7 @@ type Props = {
   onUpdated: (user: User) => void;
   onClose: () => void;
   oidcIssuer?: string;
-  projects?: Array<{ id: string; name: string }>;
+  projects?: OrganizationProjectCandidate[];
   reviewRolesClient?: ProjectReviewRolesPanelProps["userGovernanceClient"];
   readOnly?: boolean;
   onManageTeams?: () => void;
@@ -39,6 +42,12 @@ export function MemberDetailsDialog({ user, state, actions, roleEditor, teamMemb
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
   const [projectId, setProjectId] = useState<string | null>(null);
+  const [projectQuery, setProjectQuery] = useState("");
+  const projectPath = useProjectPath();
+  const selectedProject = projects.find(project => project.id === projectId);
+  const needle = projectQuery.trim().toLocaleLowerCase();
+  const visibleProjects = projects.filter(project => !needle ||
+    projectPath(project.id, project.name, project.platformNames).toLocaleLowerCase().includes(needle));
   const [area, setArea] = useState("profile");
   const emailChanged = email.trim() !== (user.email ?? "");
   const dirty = name !== user.name || title !== user.title || emailChanged;
@@ -82,7 +91,7 @@ export function MemberDetailsDialog({ user, state, actions, roleEditor, teamMemb
       {({ titleId }) => <>
         <h2 id={titleId}>{user.name} · 成员资料</h2>
         <div className="member-details modal-body">
-          {projectId ? <ProjectReviewRolesPanel projectId={projectId} projectName={projects.find((project) => project.id === projectId)?.name} userId={user.id} backLabel="返回成员资料" userGovernanceClient={reviewRolesClient}
+          {projectId ? <ProjectReviewRolesPanel projectId={projectId} projectName={selectedProject && projectPath(projectId, selectedProject.name, selectedProject.platformNames)} userId={user.id} backLabel="返回成员资料" userGovernanceClient={reviewRolesClient}
             onBack={() => { void (async () => { if (await requestSettingsLeave()) {
               setProjectId(null);
               try { const updated = (await actions?.listUsers())?.find((item) => item.id === user.id); if (updated) onUpdated(updated); }
@@ -128,7 +137,10 @@ export function MemberDetailsDialog({ user, state, actions, roleEditor, teamMemb
             {projects.length ?
             <div className="member-details__section">
               <p className="member-details__hint">审核与合入职责按项目配置，独立于组织工具权限及项目编辑角色。</p>
-              <div className="member-details__projects">{projects.map((project) => {
+              <SearchField ariaLabel="搜索平台或项目" placeholder="搜索平台或项目" value={projectQuery} onValueChange={setProjectQuery} />
+              {!visibleProjects.length && <p role="status">没有匹配的项目。</p>}
+              <div className="member-details__projects"><ProjectTree items={visibleProjects} projectId={project => project.id}
+                platformNames={project => project.platformNames} query={projectQuery}>{project => {
                 const duties = (user.roles ?? []).flatMap(({ projectId, roleId }) =>
                   projectId === project.id && isProjectWorkflowRoleId(roleId) ? [projectWorkflowRoleLabels[roleId]] : []);
                 return <div className="member-details__project" key={project.id}><div><strong>{project.name}</strong>
@@ -136,7 +148,7 @@ export function MemberDetailsDialog({ user, state, actions, roleEditor, teamMemb
                   {actions && !readOnly ? <Button type="button" variant="outline" size="sm" aria-label={`配置 ${user.name} 在 ${project.name} 的职责`}
                     onClick={() => { void (async () => { if (await requestSettingsLeave()) { setName(user.name); setTitle(user.title); setEmail(user.email ?? ""); setError(""); setProjectId(project.id); } })(); }}>配置</Button> : null}
                 </div>;
-              })}</div>
+              }}</ProjectTree></div>
             </div> : <SectionEmpty message="本组织暂无可配置的项目。" />}
             </div>
           </>}

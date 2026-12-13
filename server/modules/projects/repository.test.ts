@@ -12,6 +12,7 @@ import {
 } from "../../testing/testDatabase";
 import { seedCoreGraph } from "../../testing/fixtures";
 import { deleteProject, getProjectById, listProjectAdminSummaries, listProjects } from "./repository";
+import { listProjectCandidates } from "./platforms";
 
 const databaseAvailable = await isTestDatabaseAvailable();
 
@@ -42,15 +43,44 @@ describe.skipIf(!databaseAvailable)("project repository", () => {
     const rows = await listProjects(db, { organizationId: "org-chargelab" });
 
     expect(rows).toEqual([
-      { id: "aurora", name: "Aurora", code: "AUR" },
-      { id: "zephyr", name: "Zephyr", code: "ZEP" }
+      { id: "aurora", name: "Aurora", code: "AUR", platformNames: [] },
+      { id: "zephyr", name: "Zephyr", code: "ZEP", platformNames: [] }
     ]);
+  });
+
+  it("groups all project lists by the latest effective platform of each configuration within the organization", async () => {
+    const organizationId = "org-chargelab";
+    await db.query(`
+      insert into dts_platform_versions (id,organization_id,name,version,config_source,pins,build_inputs,created_by_user_id)
+      values ('a1',$1,'Alpha',1,'/ {};','[]','{}','user-1'), ('a2',$1,'Alpha',2,'/ {};','[]','{}','user-1'),
+             ('b1',$1,'Beta',1,'/ {};','[]','{}','user-1'), ('old',$1,'Old',1,'/ {};','[]','{}','user-1'),
+             ('other','org-foreign','Foreign',1,'/ {};','[]','{}','user-1')
+    `, [organizationId]);
+    await db.query(`
+      insert into dts_config_set (id,organization_id,project_id,name)
+      values ('one',$1,'aurora','one'),('two',$1,'aurora','two'),('three',$1,'aurora','three'),
+             ('removed',$1,'zephyr','removed'),('foreign','org-foreign','foreign-project','one')
+    `, [organizationId]);
+    await db.query(`
+      insert into dts_config_revisions (id,organization_id,project_id,config_set_id,revision_number,status,platform_version_id)
+      values ('previous',$1,'aurora','one',1,'resolved','old'), ('current',$1,'aurora','one',2,'validated','b1'),
+             ('draft',$1,'aurora','one',3,'draft','old'), ('failed',$1,'aurora','one',4,'invalid','old'),
+             ('version-1',$1,'aurora','two',1,'compiled','a1'), ('version-2',$1,'aurora','three',1,'resolved','a2'),
+             ('before',$1,'zephyr','removed',1,'resolved','old'), ('after',$1,'zephyr','removed',2,'resolved',null),
+             ('foreign','org-foreign','foreign-project','foreign',1,'resolved','other')
+    `, [organizationId]);
+
+    const expected = [{ id: "aurora", platformNames: ["Alpha", "Beta"] }, { id: "zephyr", platformNames: [] }];
+    expect(await listProjects(db, { organizationId })).toMatchObject(expected);
+    expect(await listProjectAdminSummaries(db, { organizationId })).toMatchObject(expected);
+    expect(await listProjectCandidates(db, organizationId)).toMatchObject(expected);
+    expect(await listProjectCandidates(db, "org-foreign")).toMatchObject([{ id: "foreign-project", platformNames: ["Foreign"] }]);
   });
 
   it("excludes archived projects from selection and makes restored projects available again", async () => {
     await db.query("update projects set status = 'archived' where id = 'zephyr'");
     expect(await listProjects(db, { organizationId: "org-chargelab" })).toEqual([
-      { id: "aurora", name: "Aurora", code: "AUR" }
+      { id: "aurora", name: "Aurora", code: "AUR", platformNames: [] }
     ]);
     await expect(getProjectById(db, { organizationId: "org-chargelab", projectId: "zephyr" })).resolves.toMatchObject({ id: "zephyr" });
     expect(await listProjectAdminSummaries(db, { organizationId: "org-chargelab" })).toContainEqual(

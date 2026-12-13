@@ -139,9 +139,10 @@ test.describe("PARAM-ADMIN-002 parameter import wizard browser acceptance", () =
     await selectControlOption(projectSelect, projectId);
     await expect(projectSelect).toBeFocused();
     await projectSelect.press("ArrowDown");
-    await expect(page.getByRole("listbox")).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "目标项目选项" })).toBeVisible();
+    await expect(page.getByRole("option", { name: "请选择目标项目" })).toBeDisabled();
     await page.keyboard.press("Escape");
-    await expect(page.getByRole("listbox")).toBeHidden();
+    await expect(page.getByRole("dialog", { name: "目标项目选项" })).toBeHidden();
     await expect(wizard).toBeVisible();
     await expect(projectSelect).toBeFocused();
     await wizard.getByRole("button", { name: "粘贴 JSON / CSV / DTS 内容" }).click();

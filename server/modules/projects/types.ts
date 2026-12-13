@@ -2,12 +2,10 @@ export type ProjectDto = {
   id: string;
   name: string;
   code: string;
+  platformNames?: string[];
 };
 
-export type ProjectAdminSummaryDto = {
-  id: string;
-  name: string;
-  code: string;
+export type ProjectAdminSummaryDto = ProjectDto & {
   /** Ops lifecycle: typically `initialized` | `maintenance`. */
   status: string;
   moduleCount: number;

@@ -15,6 +15,7 @@ type RuntimeReviewFields = Pick<
 export type BuildRuntimeReviewFields = (summary: string, module: string) => RuntimeReviewFields;
 
 type ProjectSummary = {
+  platformNames?: string[];
   id: string;
   name: string;
 };

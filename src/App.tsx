@@ -92,6 +92,7 @@ import {
 } from "@/domain/prototype/types";
 import { Button } from "@/components/ui/button";
 import { Popover } from "radix-ui";
+import { ProjectPlatformProvider, ProjectSelectControl } from "@/components/common/ProjectTree";
 import { SelectControl } from "@/components/common/SelectControl";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
@@ -1094,6 +1095,7 @@ function AppShell({
     ? <div className="api-runtime-sync-banner" role="status">管理员预览 · 此工作流尚未向用户开放</div> : null;
 
   const appShell = (
+    <ProjectPlatformProvider projects={state.configDraft.projects}>
     <div className={appShellClassName}>
         {!isPlatformHome ? <SkipLink /> : null}
         {!isPlatformHome ? (
@@ -1283,6 +1285,7 @@ function AppShell({
       />
       <AppToastLayer notifications={state.notifications} onDismiss={dismissNotification} />
       </div>
+    </ProjectPlatformProvider>
   );
 
   return runtimeMode === "api" ? (
@@ -1574,7 +1577,7 @@ function TopBar({
           </div>
         ) : null}
         {showProjectSelector ? (
-          <SelectControl
+          <ProjectSelectControl
             ariaLabel="项目"
             className="topbar-project-select"
             value={projectsLoading ? "" : selectedProjectId}

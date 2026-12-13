@@ -92,6 +92,33 @@ it("opens linked invitation creation with Chinese roles and freezes every preset
   expect(await screen.findByRole("dialog", { name: "邀请链接已生成" })).toBeInTheDocument();
 });
 
+it("groups invitation presets by platform and sends only selected project IDs and roles across searches", async () => {
+  const client = invitationsClient();
+  vi.mocked(client.listProjectCandidates).mockResolvedValue([
+    { id: "a", name: "同名项目", platformNames: ["平台甲"] },
+    { id: "b", name: "同名项目", platformNames: ["平台乙"] },
+    { id: "c", name: "独立项目", platformNames: [] }
+  ]);
+  render(<OrganizationInvitationsPage client={client} canGrantPlatformAdmin={false} onBack={vi.fn()} search="?create=1" />);
+  const dialog = await screen.findByRole("dialog", { name: "创建邀请" });
+  await userEvent.type(within(dialog).getByLabelText("邀请备注"), "项目授权");
+  await userEvent.click(within(dialog).getByRole("button", { name: "预设项目" }));
+  const options = within(screen.getByRole("dialog", { name: "预设项目选项" }));
+  const search = options.getByRole("searchbox");
+  await userEvent.click(within(options.getByRole("group", { name: "未绑定平台" })).getByRole("checkbox"));
+  await userEvent.type(search, "平台乙");
+  expect(options.queryByRole("group", { name: "平台甲" })).not.toBeInTheDocument();
+  await userEvent.click(options.getByRole("checkbox", { name: "同名项目" }));
+  await userEvent.keyboard("{Escape}");
+  expect(within(dialog).getByRole("group", { name: "平台乙" })).toHaveTextContent("同名项目");
+  expect(within(dialog).getByRole("group", { name: "未绑定平台" })).toHaveTextContent("独立项目");
+  await userEvent.click(within(dialog).getByRole("button", { name: "生成邀请链接" }));
+  expect(client.issueInvitation).toHaveBeenCalledWith(expect.objectContaining({
+    projects: [{ projectId: "c", roles: ["software-user"] }, { projectId: "b", roles: ["software-user"] }]
+  }), undefined);
+  await screen.findByRole("dialog", { name: "邀请链接已生成" });
+});
+
 it("filters invitations from the overview link and opens the accepted member", async () => {
   const client = invitationsClient(); const onViewMember = vi.fn();
   vi.mocked(client.listInvitations).mockResolvedValue([invitation, { ...invitation, id: "accepted", label: "已入组新人", status: "accepted", acceptedUserId: "person" }]);

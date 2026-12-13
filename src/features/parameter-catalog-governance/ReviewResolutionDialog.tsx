@@ -1,4 +1,5 @@
 import { SelectControl } from "@/components/common/SelectControl";
+import { useProjectPath } from "@/components/common/ProjectTree";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { catalogActionsForActor, type CatalogActorKind } from "@/application/parameter-catalog/authority";
@@ -103,6 +104,7 @@ export function ReviewResolutionDialog({
   onLeaveGuardChange
 }: ReviewResolutionDialogProps) {
   const generatedId = useId();
+  const projectPath = useProjectPath();
   const itemState = reviewItemGovernanceState(item, domainState);
   const stale = itemState.kind === "conflict" || item.catalogReleaseId !== catalogReleaseId;
   const canReopen = item.status === "out-of-scope" && item.allowedResolutions.includes("reopen-out-of-scope");
@@ -352,7 +354,9 @@ export function ReviewResolutionDialog({
   };
 
   const failureState = stale ? itemState : writeFailure;
-  const sources = item.sources?.length ? item.sources : item.sourceSummary ? [item.sourceSummary] : [];
+  const sources = (item.sources?.length ? item.sources : item.sourceSummary ? [item.sourceSummary] : [])
+    .map(entry => entry.projectId && entry.projectName
+      ? { ...entry, projectName: projectPath(entry.projectId, entry.projectName) } : entry);
   const source = sources[0];
   const sourceTitle = source?.compatible ?? source?.propertyKey ?? item.observation?.propertyKey ?? source?.fileName ?? reviewReasonLabels[item.reason];
   const hasAuthority = catalogActionsForActor(actor).includes("resolve-review-item");
