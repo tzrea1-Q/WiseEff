@@ -60,6 +60,19 @@ describe.skipIf(!(await isTestDatabaseAvailable()))("initial project source batc
     })));
   });
 
+  it("rechecks the owning organization's locked status on every insert, including indirect version ownership", async () => {
+    const { files, versions } = composition(2);
+    await insertProjectParameterFiles(db, scope, [files[0]!]);
+    await db.query("update organizations set status='suspended' where id=$1", [scope.organizationId]);
+    await expect(db.transaction(tx => insertProjectParameterFiles(tx, scope, [files[1]!])))
+      .rejects.toMatchObject({ code: "55000", message: "Organization is suspended" });
+    await expect(db.transaction(tx => insertInitialFileVersions(tx, scope, attribution, [versions[0]!])))
+      .rejects.toMatchObject({ code: "55000", message: "Organization is suspended" });
+    await db.query("update organizations set status='active' where id=$1", [scope.organizationId]);
+    await insertProjectParameterFiles(db, scope, [files[1]!]);
+    await insertInitialFileVersions(db, scope, attribution, versions);
+  });
+
   it("rolls back all rows if one project, version or membership no longer matches", async () => {
     const { files, versions, members } = composition(2);
     await insertProjectParameterFiles(db, scope, files);

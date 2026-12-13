@@ -126,6 +126,33 @@ describe("Canonical member addition through the real API role", () => {
     }
   });
 
+  it("rolls the first revision back if any planned source lacks an exact binding witness", async () => {
+    const projectId = "initial-dts-witness";
+    const f = await activateInitialOverlay(projectId);
+    const before = await f.state();
+    const input = { ...f.setRoot, projectId, configSetId: f.configSetId, role: "base" as const };
+    const security = { invocation: createUserInvocation(admin), requestId: projectId, refusalSink: createTrustedRefusalAuditSink(db) };
+    const preview = await previewCanonicalMemberAddition(api, storage, admin, input, security);
+    // Preserve the actual tuple and add another for the same definition and
+    // file. A count or definition-only check cannot prove the missing node.
+    await db.query(`create function public.inject_missing_witness() returns trigger language plpgsql as $$begin
+      new.source_revision_context := jsonb_insert(new.source_revision_context, '{newProperties,0}',
+        jsonb_set(new.source_revision_context #> '{newProperties,0}', '{logicalNodeId}', '"missing-node"'), true);
+      return new; end$$;
+      create trigger inject_missing_witness before insert on public.project_parameter_value_change_requests
+        for each row when (new.project_id='initial-dts-witness') execute function public.inject_missing_witness()`);
+    try {
+      await expect(applyCanonicalMemberAddition(api, storage, admin, {
+        ...input, proofToken: preview.proofToken, reason: "Verify source witnesses", clientMutationId: projectId,
+      }, security)).rejects.toMatchObject({
+        code: "23514", message: "Member addition did not materialize every new source parameter",
+      });
+      expect(await f.state()).toEqual(before);
+    } finally {
+      await db.query("drop trigger inject_missing_witness on public.project_parameter_value_change_requests; drop function public.inject_missing_witness()");
+    }
+  });
+
   it("makes a lone activated overlay editable by creating revision one from its existing version", async () => {
     const projectId = "initial-dts-recovery";
     const f = await activateInitialOverlay(projectId);
