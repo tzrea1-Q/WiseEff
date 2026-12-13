@@ -234,6 +234,26 @@ describe.skipIf(!databaseAvailable)("evaluateReleaseReadiness", () => {
     expect(JSON.stringify(result)).not.toContain("project_parameter_values");
   });
 
+  it("logs a correlated SQLSTATE without exposing the conflict query or bypassing the gate", async () => {
+    await db.query("alter table parameter_file_sync_conflicts drop column project_parameter_value_id");
+    const requestId = randomUUID();
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const result = await evaluateReleaseReadiness(db, adminAuth(), { configSetId: "cs-1", requestId });
+      expect(result).toMatchObject({ available: false, canCreateBaseline: false, canRelease: false,
+        blockers: [{ code: "readiness-unavailable", remediation: { kind: "retry-evaluation" } }] });
+      const records = log.mock.calls.filter(([tag]) => tag === "[release-readiness]");
+      expect(records).toHaveLength(1);
+      expect(JSON.parse(records[0]![1])).toMatchObject({
+        reference: requestId, configSetId: "cs-1", stage: "open-conflicts", reason: "PostgreSQL 42703"
+      });
+      expect(records[0]![1]).not.toMatch(/project_parameter_value_id|parameter_file_sync_conflicts|select |does not exist/i);
+      expect(JSON.stringify(result)).not.toMatch(/project_parameter_value_id|PostgreSQL|42703/);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
   it("orders blockers for missing member version, conflicts, pending changes, and governance", async () => {
     // Both members lose their current version (missing-primary + missing-member).
     await db.query(`update project_parameter_files set current_version_id = null where id = 'file-base'`);
