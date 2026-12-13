@@ -66,6 +66,28 @@ function createMockClient(overrides: Partial<any> = {}) {
 }
 
 describe("ProjectReviewRolesPanel", () => {
+  it("retains a keyboard edit through an empty search and keeps the accessible matrix unpaginated", async () => {
+    const user = userEvent.setup();
+    const members = Array.from({ length: 12 }, (_, index) => ({
+      ...mockUsers[0], id: `u-${index + 1}`, name: `成员${index + 1}`
+    }));
+    const client = createMockClient({ listUsers: vi.fn(async () => members) });
+    render(<ProjectReviewRolesPanel projectId="aurora" onBack={vi.fn()} userGovernanceClient={client as any} />);
+    const matrix = await screen.findByRole("table", { name: "组织成员职责授权" });
+    const role = { name: "为 成员12 配置 软件审核与合入" };
+    const checkbox = within(matrix).getByRole("checkbox", role);
+    checkbox.focus();
+    await user.keyboard("[Space]");
+    expect(checkbox).toBeChecked();
+    const search = screen.getByRole("searchbox", { name: "搜索成员" });
+    await user.type(search, "无匹配");
+    expect(screen.getByText("暂无匹配成员")).toBeVisible();
+    expect(screen.getByText(/1 人待保存/)).toBeVisible();
+    await user.clear(search);
+    expect(within(matrix).getByRole("checkbox", role)).toBeChecked();
+    expect(client.updateProjectWorkflowRoleBindings).not.toHaveBeenCalled();
+  });
+
   it("distinguishes missing hardware coverage from the software reviewer required for value drafts", async () => {
     const client = createMockClient({
       getProjectWorkflowRoleBindings: vi.fn(async () => ({
@@ -144,7 +166,10 @@ describe("ProjectReviewRolesPanel", () => {
       roles: ["hardware-committer"], expectedRoles: []
     });
     await userEvent.clear(search);
-    expect(screen.getByRole("checkbox", { name: "为 User Two 配置 硬件审核" })).toBeVisible();
+    const restored = screen.getByRole("checkbox", { name: "为 User Two 配置 硬件审核" });
+    expect(restored).toBeDisabled();
+    // Ant draws the checkbox on the holder around the transparent native input.
+    expect(restored.parentElement).toBeVisible();
   });
 
   it("keeps the unsaved leave guard active while refreshing a conflict", async () => {
@@ -180,6 +205,7 @@ describe("ProjectReviewRolesPanel", () => {
     await userEvent.click(screen.getByRole("button", { name: "保存" }));
     await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "确认保存" }));
     await screen.findByRole("alert", { name: "保存错误摘要" });
+    expect(screen.getByRole("checkbox", { name: "为 User Two 配置 硬件审核" })).toHaveAccessibleDescription(/网络中断/);
     expect(screen.getByRole("status")).toHaveTextContent("审核职责已就绪");
     expect(screen.queryByText("审核职责未就绪")).not.toBeInTheDocument();
     expect(within(screen.getByRole("group", { name: "审核职责候选池" })).getAllByText("1 人就绪")).toHaveLength(3);

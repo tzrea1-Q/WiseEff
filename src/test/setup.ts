@@ -10,6 +10,11 @@ class ResizeObserverMock {
 
 globalThis.ResizeObserver = globalThis.ResizeObserver ?? (ResizeObserverMock as typeof ResizeObserver);
 
+// jsdom has no media-query API. Preserve browser and test-specific implementations.
+window.matchMedia ??= (media: string): MediaQueryList => Object.assign(new EventTarget(), {
+  media, matches: false, onchange: null, addListener() {}, removeListener() {}
+});
+
 HTMLElement.prototype.hasPointerCapture = HTMLElement.prototype.hasPointerCapture ?? (() => false);
 HTMLElement.prototype.setPointerCapture = HTMLElement.prototype.setPointerCapture ?? (() => {});
 HTMLElement.prototype.releasePointerCapture = HTMLElement.prototype.releasePointerCapture ?? (() => {});

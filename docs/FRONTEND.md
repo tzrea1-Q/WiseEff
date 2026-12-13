@@ -681,3 +681,15 @@ Testing priorities:
 - Agent actions and confirmation behavior.
 - Runtime mode parsing and API error mapping.
 - Domain pure functions and DTO conversions.
+
+## Scoped Ant Design pilot
+
+Follow the [pilot plan](exec-plans/active/2026-12-13-antd-pilot.md). Keep the app shell and non-pilot routes on the existing component system. The five opted-in files are listed in `scripts/antd-pilot.ts`. Use named imports from antd inside PilotProvider, which reads the existing root theme and sets a local Chinese compact theme. No global reset or static modal/message APIs. Keep shared SelectControl, SearchField, ConfirmDialog and ColumnFilter behavior.
+
+| Pattern | Reference | Invariant |
+| --- | --- | --- |
+| Settings | ProjectReviewRolesPanel with SettingsFormPage | Controlled role matrix, search preserves drafts, one save and confirmation flow |
+| Editing | DefinitionEditorBody inside the existing dialog | Controlled fields read from the revision draft. Preserve conflict recovery and grouped project previews |
+| Workbench | DtsParameterWorkbench with NavigatorWorkbench | Main actions in toolbar, scope and reset in context, shared ParameterTablePager below results. Remote page changes use only page callbacks |
+
+Run ui:check before delivery. Check focus, disabled and error cases, both themes and narrow PC geometry. Extending the pilot requires an explicit scope change with tests and bundle review.

@@ -500,3 +500,15 @@ npm run test:e2e
 ```bash
 VITE_WISEEFF_RUNTIME_MODE=mock npm test
 ```
+
+## Ant Design 局部试点
+
+按[试点计划](exec-plans/active/2026-12-13-antd-pilot.md)推进。应用外壳和其余页面沿用原有组件体系。试点五个文件由 `scripts/antd-pilot.ts` 列出。在 PilotProvider 中按名引入 antd 组件，沿用根节点主题、中文和紧凑布局。禁止引入全局重置样式或使用静态弹窗和消息接口。继续复用 SelectControl、SearchField、ConfirmDialog 和 ColumnFilter。
+
+| 模式 | 参考实现 | 约束 |
+| --- | --- | --- |
+| 设置页 | ProjectReviewRolesPanel 与 SettingsFormPage | 职责矩阵受控，搜索保留草稿，使用同一保存与确认流程 |
+| 编辑器 | 现有弹窗中的 DefinitionEditorBody | 受控字段只读取修订草稿，保留冲突恢复与项目分组预览 |
+| 工作台 | DtsParameterWorkbench 与 NavigatorWorkbench | 主操作置于工具栏，范围与重置放在上下文区，结果下方复用 ParameterTablePager。远程翻页只调用分页回调 |
+
+交付前运行 ui:check。检查焦点、禁用与错误状态、双主题和紧凑窗口。扩大试点范围时同步修改清单、补充测试并检查包体。

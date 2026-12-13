@@ -57,17 +57,6 @@
   line-height: var(--leading-base);
 }
 
-.project-review-roles__pool [data-ready] {
-  color: var(--warning);
-  background: var(--warning-soft);
-  border-color: transparent;
-}
-
-.project-review-roles__pool [data-ready="true"] {
-  color: var(--success);
-  background: var(--success-soft);
-}
-
 .project-review-roles__names {
   margin-top: var(--space-1);
   overflow-wrap: anywhere;
@@ -135,41 +124,25 @@
   border-radius: var(--radius-md);
 }
 
-.project-review-roles__table {
-  width: 100%;
-  min-width: 36rem;
+.project-review-roles__table table {
+  min-width: 46rem;
+  border-collapse: separate;
   border-spacing: 0;
-  text-align: left;
-  font-size: var(--text-base);
-  line-height: var(--leading-base);
 }
 
-.project-review-roles__table :is(th, td) {
-  padding: var(--space-2) var(--space-3);
-  vertical-align: middle;
-  border-bottom: var(--stroke-hairline) solid var(--border);
-}
-
-.project-review-roles__table th {
+.project-review-roles__table thead {
   position: sticky;
   top: 0;
   z-index: var(--z-content-sticky);
-  background: var(--surface-sunken);
-  color: var(--text-secondary);
-  font-size: var(--text-sm);
-  white-space: nowrap;
 }
 
+.project-review-roles__table th { white-space: nowrap; letter-spacing: normal; }
 .project-review-roles__table td { overflow-wrap: anywhere; }
-.project-review-roles__table tbody tr:last-child td { border-bottom: 0; }
-.project-review-roles__table tr[data-modified="true"] { background: var(--accent-soft); }
+.project-review-roles__table .project-review-roles__modified > td { background: var(--accent-soft); }
 .project-review-roles__table small,
 .project-review-roles__single small { display: block; }
 .project-review-roles__identity { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.project-review-roles__duty,
-.project-review-roles__empty { text-align: center; }
-.project-review-roles__duty label { display: inline-grid; place-items: center; width: var(--space-8); height: var(--space-8); }
-.project-review-roles-panel input[type="checkbox"] { width: var(--space-4); height: var(--space-4); margin: 0; accent-color: var(--accent); }
+.project-review-roles__duty label { justify-content: center; min-width: var(--space-8); min-height: var(--space-8); }
 
 .project-review-roles__single fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .project-review-roles__single legend { margin-bottom: var(--space-2); font-weight: 600; }

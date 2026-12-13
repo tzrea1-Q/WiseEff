@@ -1,3 +1,5 @@
+import { Button } from "antd";
+import { PilotProvider } from "@/components/antd-pilot/PilotProvider";
 import { NavigatorWorkbench } from "@/components/layout/NavigatorWorkbench";
 import { SectionEmpty } from "@/components/common/SectionState";
 import { useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
@@ -682,6 +684,7 @@ export function DtsParameterWorkbench({
       data-revision-id={revisionId}
     >
       {/* The shell TopBar owns the page title; the workbench starts at the toolbar. */}
+      <PilotProvider>
       <NavigatorWorkbench pageKey="parameters" navigatorLabel={remotePage ? "本页模块" : "模块导航"} resizableNavigator
         taskLabel={resultsMode === "parameters" ? "DTS 参数列表" : "DTS 源码结果"}
         taskClassName="dts-workbench-list"
@@ -737,30 +740,32 @@ export function DtsParameterWorkbench({
         </div>
         </>}
         primaryAction={resultsMode === "dtsSource" ? (
-              <button
-                type="button"
-                className="button subtle"
+              <Button
                 disabled={dtsSourceStatus !== "ready" || !dtsSource}
                 onClick={downloadDtsSource}
               >
                 <Download size={15} strokeWidth={1.9} aria-hidden="true" />
                 下载 DTS
-              </button>
+              </Button>
             ) : onExportRows ? (
-              <button
-                type="button"
-                className="button subtle"
+              <Button
                 disabled={visibleRows.length === 0}
                 onClick={() => onExportRows(visibleRows)}
               >
                 <Download size={15} strokeWidth={1.9} aria-hidden="true" />
                 {remotePage ? "导出本页" : "导出当前结果"}
-              </button>
+              </Button>
             ) : null}
         context={<>
           <div className="parameter-workbench-context" aria-label="当前参数范围">
             <div><span title={scopeLabel}>{scopeLabel}</span><span role="status">{remotePage ? `本页 ${visibleRows.length} / 共 ${remotePage.total}` : `${visibleRows.length} / ${currentRows.length}`} 个参数</span>{activeModuleFilter.length ? <span>已筛选 {activeModuleFilter.length} 个模块</span> : null}</div>
-            <div>{remotePage ? <button className="button subtle" type="button" onClick={remotePage.onLoadAll}>加载全部参数</button> : null}{localChangeCount ? <button className="button subtle" type="button" onClick={resumeUnsavedDraft}>继续未保存修改（{localChangeCount}）</button> : null}{query || effectiveSelectedNodeId || activeModuleFilter.length ? <button className="button subtle" type="button" onClick={() => { setQuery(""); setModuleFilter([]); setSelectedNodeId(null); }}>清除筛选</button> : null}</div>
+            <div>
+              {remotePage ? <Button onClick={remotePage.onLoadAll}>加载全部参数</Button> : null}
+              {localChangeCount ? <Button onClick={resumeUnsavedDraft}>继续未保存修改（{localChangeCount}）</Button> : null}
+              {query || effectiveSelectedNodeId || activeModuleFilter.length ? (
+                <Button onClick={() => { setQuery(""); setModuleFilter([]); setSelectedNodeId(null); }}>清除筛选</Button>
+              ) : null}
+            </div>
           </div>
         {currentEdits ? <div
           className="dts-parameter-workbench__current-edits dts-draft-tray"
@@ -773,15 +778,14 @@ export function DtsParameterWorkbench({
         notice={notice || governanceContent ? <>{notice}{governanceContent}</> : undefined}
         navigator={<>
             {canEdit && onEditNodeEnablement && selectedEnablementNode ? (
-              <button
-                type="button"
-                className="button subtle dts-parameter-workbench__enablement-action"
+              <Button
+                className="dts-parameter-workbench__enablement-action"
                 aria-label={`节点启用：${selectedEnablementNode.locator}`}
                 onClick={() => onEditNodeEnablement(selectedEnablementNode.logicalNodeId)}
               >
                 {selectedEnablementNode.name}{selectedEnablementNode.unitAddress ? `@${selectedEnablementNode.unitAddress}` : ""} · 节点启用状态
                 <small>影响 {currentRows.filter(row => row.logicalNodeId === selectedEnablementNode.logicalNodeId).length} 个参数</small>
-              </button>
+              </Button>
             ) : null}
           <DtsTopologyNavigator
             view="effective"
@@ -845,6 +849,7 @@ export function DtsParameterWorkbench({
             />
           ) : null}
       </NavigatorWorkbench>
+      </PilotProvider>
       {footerContent ? (
         <div className="dts-parameter-workbench__footer">
           {footerContent}

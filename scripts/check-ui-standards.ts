@@ -2,6 +2,7 @@ import { readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import ts from "typescript";
+import { scanPilot } from "./antd-pilot";
 
 /*
  * UI standards ratchet gate (`npm run ui:check`).
@@ -33,7 +34,8 @@ export type UiRuleId =
   | "window-confirm"
   | "hand-rolled-backdrop"
   | "english-chrome"
-  | "native-select";
+  | "native-select"
+  | "antd-pilot";
 
 export const uiRuleIds: UiRuleId[] = [
   "raw-color",
@@ -46,7 +48,8 @@ export const uiRuleIds: UiRuleId[] = [
   "window-confirm",
   "hand-rolled-backdrop",
   "english-chrome",
-  "native-select"
+  "native-select",
+  "antd-pilot"
 ];
 
 export const ruleGuidance: Record<UiRuleId, string> = {
@@ -70,6 +73,7 @@ export const ruleGuidance: Record<UiRuleId, string> = {
     "All dialogs go through ModalDialog/ConfirmDialog; never hand-roll a modal-backdrop div. See docs/design-docs/ui-design-system.md §Component Standards / Dialogs.",
   "english-chrome":
     "UI copy is Chinese-first; table chrome and relative times go through shared formatters and product language. See docs/design-docs/ui-design-system.md §Content and Language.",
+  "antd-pilot": "Keep Ant Design scoped to pilot surfaces under PilotProvider. Use controlled Ant controls and no global reset.",
   "native-select":
     "Use SelectControl for single selection, ColumnFilter for multi-value column filters, or ModuleTreeSelect for module trees (src/components/common and src/components/ColumnFilter.tsx). Native platform exceptions need an exact path and reviewed reason in nativeSelectExceptions; never increase the zero baseline. See docs/FRONTEND.md §Shared selection controls."
 };
@@ -148,7 +152,7 @@ interface CssBlock {
  * declaration at a time (declarations may span lines). One pass per file.
  */
 export function scanCssContent(filePath: string, content: string): UiViolation[] {
-  const violations: UiViolation[] = [];
+  const violations = scanPilot(filePath, content);
   const blockStack: CssBlock[] = [];
   let inComment = false;
   let stringDelimiter: '"' | "'" | null = null;
@@ -395,7 +399,7 @@ export function extractTsxLineViews(content: string): TsxLineViews[] {
 }
 
 export function scanTsContent(filePath: string, content: string): UiViolation[] {
-  const violations: UiViolation[] = [];
+  const violations = scanPilot(filePath, content);
   const isTsx = filePath.endsWith(".tsx");
   const views = extractTsxLineViews(content);
 

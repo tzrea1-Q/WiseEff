@@ -69,6 +69,10 @@
     "native-select": {
       "count": 0,
       "note": "Native JSX select migration completed in #1186; exact reviewed exceptions live in the checker. Keep at zero."
+    },
+    "antd-pilot": {
+      "count": 0,
+      "note": "Keep Ant Design route-scoped. No global reset or competing primitives in migrated files."
     }
   }
 }
