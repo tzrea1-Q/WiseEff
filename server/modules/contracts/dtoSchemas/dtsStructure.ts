@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { dtsValueSchema } from "../../parameter-topology/schemas";
+import { dtsValueSchema, projectBindingDtoSchema } from "../../parameter-topology/schemas";
 import { projectIncludeResolutionSchema } from "./canonicalMemberAddition";
 import { dtsBuildInputsSchema, dtsPreprocessingReceiptSchema } from "./dtsPreprocessing";
 
@@ -52,13 +52,24 @@ const topologyRevision = {
     startLine: z.number().int().optional(), startColumn: z.number().int().optional(), guidance: z.string().optional()
   }))
 };
+const effectiveTopologySchema = z.object({
+  ...topologyRevision, view: z.literal("effective"), scope: z.literal("managed").optional(),
+  primaryDtsSource: effectSource.pick({ fileId: true, fileVersionId: true, sourceName: true })
+    .extend({ versionNumber: z.number().int().positive() }).optional(),
+  nodes: z.array(effectiveNode)
+});
+export const parameterManagedPageResponseSchema = z.object({
+  item: z.object({
+    tree: effectiveTopologySchema.extend({ scope: z.literal("managed") }),
+    bindings: z.array(projectBindingDtoSchema).max(100),
+    total: z.number().int().nonnegative(),
+    offset: z.number().int().nonnegative()
+  })
+});
 export const parameterTopologyResponseSchema = z.object({
   item: z.union([
     z.object({ ...topologyRevision, view: z.literal("source"), nodes: z.array(sourceNode) }),
-    z.object({ ...topologyRevision, view: z.literal("effective"), scope: z.literal("managed").optional(),
-      primaryDtsSource: effectSource.pick({ fileId: true, fileVersionId: true, sourceName: true })
-        .extend({ versionNumber: z.number().int().positive() }).optional(),
-      nodes: z.array(effectiveNode) })
+    effectiveTopologySchema
   ])
 });
 

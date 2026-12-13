@@ -25,6 +25,7 @@ import {
   createNodeEnablementDraftParamsSchema,
   listIdentityMappingTasksQuerySchema,
   topologyParamsSchema,
+  managedPageQuerySchema,
   topologyQuerySchema,
   listConfigRevisionsParamsSchema,
   validateConfigRevisionBodySchema,
@@ -36,6 +37,7 @@ import {
   getBindingHistory,
   getRevisionIncludeSources,
   getTopology,
+  getManagedPage,
   listConfigRevisions,
   listIdentityMappingTasks,
   validateConfigRevision
@@ -48,7 +50,7 @@ function requireDb(db: Database | undefined) {
   return db;
 }
 
-function parseWithSchema<T>(schema: z.ZodType<T>, value: unknown, message = "Invalid parameter topology route input.") {
+function parseWithSchema<T>(schema: z.ZodType<T, z.ZodTypeDef, unknown>, value: unknown, message = "Invalid parameter topology route input.") {
   const parsed = schema.safeParse(value);
   if (!parsed.success) {
     throw new ApiError("VALIDATION_FAILED", message, { issues: parsed.error.issues });
@@ -124,6 +126,16 @@ export function registerParameterTopologyRoutes(
     requireCanView(auth);
     const item = await getRevisionIncludeSources(db, auth, parseWithSchema(topologyParamsSchema, request.params));
     return {status: 200, body: {item}};
+  });
+
+  router.get("/api/v2/projects/:projectId/config-sets/:configSetId/revisions/:revisionId/managed-page", async request => {
+    const db = requireDb(options.db);
+    const auth = await parameterRequestAccess(db, createUserInvocation(await options.getCurrentAuthContext(request)), request);
+    requireCanView(auth);
+    const params = parseWithSchema(topologyParamsSchema, request.params);
+    const query = parseWithSchema(managedPageQuerySchema, request.query);
+    const item = await getManagedPage(db, auth, { ...params, offset: query.offset ?? 0, limit: query.limit ?? 100 });
+    return { status: 200, body: { item } };
   });
 
   router.get(

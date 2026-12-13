@@ -30,7 +30,7 @@ import { dtsDriverDiscoveryRequestSchema, dtsDriverDiscoveryResponseSchema } fro
 import { canonicalBatchRollbackDtoSchemaCatalog } from "./canonicalBatchRollback";
 import { canonicalManualSyncDtoSchemaCatalog } from "./canonicalManualSync";
 import { productFeedbackCoveredRouteIds, productFeedbackDtoSchemaCatalog } from "./productFeedback";
-import { structuralReadResponseSchema, dtsSearchResponseSchema, dtsConfigRevisionListSchema, revisionIncludeSourcesSchema, parameterTopologyResponseSchema } from "./dtsStructure";
+import { structuralReadResponseSchema, dtsSearchResponseSchema, dtsConfigRevisionListSchema, revisionIncludeSourcesSchema, parameterTopologyResponseSchema, parameterManagedPageResponseSchema } from "./dtsStructure";
 export { dtsConfigRevisionSchema, dtsConfigRevisionListSchema, revisionIncludeSourcesSchema } from "./dtsStructure";
 import { sourceRevisionCoveredRouteIds, sourceRevisionDtoSchemaCatalog } from "./sourceRevision";
 import { parameterDefinitionDeletionDtoSchemaCatalog, parameterDefinitionDeletionCoveredRouteIds } from "./parameterDefinitionDeletion";
@@ -48,6 +48,7 @@ export const dtoSchemaCatalog: Record<string, ZodTypeAny> = {
   RebootDtsReloadTargetResponse: z.object({ item: z.object({ sent: z.literal(true) }) }),
   ConfigRevisionListResponse: dtsConfigRevisionListSchema,
   RevisionIncludeSources: revisionIncludeSourcesSchema,
+  ParameterManagedPageResponse: parameterManagedPageResponseSchema,
   ParameterTopologyResponse: parameterTopologyResponseSchema,
   DtsDriverDiscoveryRequest: dtsDriverDiscoveryRequestSchema,
   DtsDriverDiscoveryResponse: dtsDriverDiscoveryResponseSchema,
@@ -89,6 +90,7 @@ export const dtoSchemaCoveredRouteIds = [
   ...dtsPlatformRoutes.map(route => route.id),
   "parameterTopology.listConfigRevisions",
   "parameterTopology.getRevisionIncludeSources",
+  "parameterTopology.getManagedPage",
   "parameterTopology.getTopology",
   "parameterTopology.discoverDtsDrivers",
   ...organizationDeletionRoutes.map(route => route.id),

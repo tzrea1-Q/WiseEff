@@ -22,6 +22,7 @@ vi.mock("../parameter-specs/service", () => ({
 
 vi.mock("./service", () => ({
   getTopology: vi.fn(),
+  getManagedPage: vi.fn(),
   getRevisionIncludeSources: vi.fn(),
   listConfigRevisions: vi.fn(),
   listIdentityMappingTasks: vi.fn(),
@@ -82,6 +83,18 @@ function makeServer(options: { db?: Database; auth?: AuthContext } = {}) {
 describe("parameter semantic v2 routes", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it("requires parameter view permission and bounds page sizes before any topology reads", async () => {
+    const path = "/api/v2/projects/project-1/config-sets/set/revisions/current/managed-page";
+    const forbidden = makeServer({ db: makeDb(), auth: makeAuth({ permissions: [] }) });
+    expect((await requestJson(forbidden, path)).status).toBe(403);
+    const server = makeServer({ db: makeDb(), auth: makeAuth() });
+    for (const query of ["limit=0", "limit=101", "limit=1&limit=2", "offset=-1", "offset=0.5", "limit=1&pinId=bad"]) {
+      expect((await requestJson(server, path + "?" + query)).status).toBe(400);
+    }
+    expect(topologyService.getManagedPage).not.toHaveBeenCalled();
+    expect(topologyService.getTopology).not.toHaveBeenCalled();
   });
 
   it("POST /api/v2/parameter-spec-review-tasks/:taskId/resolve is retired for viewers", async () => {

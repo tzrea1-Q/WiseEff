@@ -7,7 +7,7 @@ import { EFFECTIVE_TOPOLOGY_VIEW } from "../../../src/domain/parameter-topology/
 import { createUserInvocation } from "../auth/trustedInvocation";
 import { createSourceAdminFixture, sourceAdminText } from "../parameter-files/sourceAdministration.testHelpers";
 import { ingestConfigRevision } from "./ingestService";
-import { getTopology } from "./service";
+import { getManagedPage, getTopology } from "./service";
 import type { ConfigRevisionManifest } from "./types";
 
 const hardware = `
@@ -28,6 +28,13 @@ describe("managed DTS topology (PostgreSQL API role)", () => {
     const result = await getTopology(fixture.api, fixture.auth, { projectId: fixture.projectId,
       configSetId: fixture.configSetId, revisionId, view: EFFECTIVE_TOPOLOGY_VIEW, scope: "managed", logicalNodeId });
     if (result.view !== EFFECTIVE_TOPOLOGY_VIEW) throw new Error("Expected effective topology.");
+    if (!logicalNodeId) {
+      const page = await getManagedPage(fixture.api, fixture.auth, { projectId: fixture.projectId,
+        configSetId: fixture.configSetId, revisionId, offset: 0, limit: 100 });
+      expect(page.tree.nodes).toEqual(result.nodes);
+      expect(page.total).toBe(result.nodes.flatMap(node => node.effects).length);
+      expect(page.bindings).toHaveLength(page.total);
+    }
     return result;
   };
   beforeAll(async () => {
@@ -133,6 +140,10 @@ describe("managed DTS topology (PostgreSQL API role)", () => {
         const item = await getTopology(f.api, f.auth, { projectId: f.projectId, configSetId: f.configSetId,
           revisionId, view: EFFECTIVE_TOPOLOGY_VIEW, scope: "managed" });
         if (item.view !== EFFECTIVE_TOPOLOGY_VIEW) throw new Error("Expected effective configuration.");
+        const page = await getManagedPage(f.api, f.auth, { projectId: f.projectId, configSetId: f.configSetId,
+          revisionId, offset: 0, limit: 100 });
+        expect(page.tree.nodes).toEqual(item.nodes);
+        expect(page.bindings.map(binding => binding.rawValue)).toEqual(item.nodes.flatMap(node => node.effects.map(effect => effect.valueText)));
         return { id: item.revisionId, values: item.nodes.flatMap(node => node.effects.map(effect => effect.valueText)) };
       };
       const first = await values("current");
