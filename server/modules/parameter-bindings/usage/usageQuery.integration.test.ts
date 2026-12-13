@@ -241,7 +241,47 @@ describe("CATFIX-QUERY usage summaries", () => {
       }
     };
     await seed("logical-usage-1", PROJECT_A);
+    const input = {
+      organizationId: ORG, definitionIds: [DEFINITION_ID], configurationProjectId: null,
+      projectScope: { kind: "all" } as const,
+      authScope: { organizationId: ORG, principalId: "user-org-admin" },
+    };
+    const summarize = () => createUsageQueries(pool).summarize(input);
+    const first = await summarize();
+    expect(first).toMatchObject({ ok: true, value: { summaries: [{ projectCount: 1, currentValueCount: 1 }] } });
+    const checkRead = async (expected: string[][], users = 1) => {
+      const spy = vi.spyOn(pg.Client.prototype, "query");
+      try {
+        const results = await Promise.all(Array.from({ length: users }, (_, i) =>
+          createUsageQueries(pool).summarize({
+            ...input, authScope: { ...input.authScope, principalId: `admin-${i}` },
+          })));
+        const result = results[0]!;
+        for (const other of results) expect(other).toEqual(result);
+        const reads = (spy.mock.calls as unknown as [string, unknown[]][])
+          .filter(([text]) => text.includes("current_instance_bindings")).map(([, params]) => params[3]);
+        expect(reads).toEqual(expected);
+        return result;
+      } finally { spy.mockRestore(); }
+    };
+    expect(await checkRead([])).toEqual(first);
     await seed("logical-usage-2", PROJECT_B);
+    const incremental = await checkRead([[PROJECT_B]], 30);
+    expect(incremental).toMatchObject({ ok: true, value: { summaries: [{ projectCount: 2, currentValueCount: 2 }] } });
+    const direct = await pool.connect();
+    try {
+      expect(await createUsageQueries(direct).summarize(input)).toEqual(incremental);
+      await direct.query("begin");
+      await direct.query("update public.dts_config_set set project_id=project_id where project_id=$1", [PROJECT_A]);
+      expect(await checkRead([])).toEqual(incremental);
+    } finally {
+      try { await direct.query("rollback"); } finally { direct.release(); }
+    }
+    expect(await checkRead([])).toEqual(incremental);
+    const restricted = await createUsageQueries(pool).summarize({
+      ...input, projectScope: { kind: "only", ids: [PROJECT_B] }, configurationProjectId: PROJECT_B,
+    });
+    expect(restricted).toMatchObject({ ok: true, value: { summaries: [{ projectCount: 1, currentValueCount: 1 }] } });
 
     const oracle = await pool.query<{ project_count: string; current_value_count: string; history_count: string }>(
       `select

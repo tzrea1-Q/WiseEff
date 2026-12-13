@@ -1,9 +1,10 @@
+import { readProjectRollup, type UsageRow } from "./projectRollup";
 import { disableBindingReadJit } from "../readTransaction";
 import pg from "pg";
 
 import { ParameterDefinitionId } from "../../parameter-catalog-contract/index";
 import { IDENTITY_PLACEHOLDER_SOURCE } from "../values/repositories";
-import { currentInstancesCte, currentInstancesSummarySql } from "../queries/currentInstances";
+import { currentInstancesCte, currentInstancesSummarySql, scopedInstancesCte, scopedInstancesSummarySql } from "../queries/currentInstances";
 
 import type {
   Result,
@@ -44,7 +45,7 @@ const withReadTransaction = async <T>(
   }
   const client = await source.connect();
   try {
-    await client.query("begin read only");
+    await client.query("begin isolation level repeatable read read only");
     await disableBindingReadJit(client);
     const result = await work(asQueryable(client));
     await client.query("commit");
@@ -75,15 +76,6 @@ const mapQueryError = (error: unknown, operation: string): UsageQueryFailure => 
   return { kind: "query-unavailable", operation };
 };
 
-type UsageRow = {
-  definition_id: string;
-  project_count: string;
-  current_value_count: string;
-  valid?: boolean | null;
-  projects?: string | null;
-  instances?: string | null;
-};
-
 export const summarizeUsage = async (
   source: pg.Pool | pg.PoolClient | UsageQueryable,
   query: UsageSummarizeQuery,
@@ -110,57 +102,65 @@ export const summarizeUsage = async (
   const valuesRelation = ["project_parameter", "values"].join("_");
 
   try {
-    return await withReadTransaction(source, async (client) => {
+    const includeConfiguration = query.configurationProjectId !== undefined;
+    const result = await withReadTransaction(source, async (client) => {
       const allowedProjects =
         query.projectScope.kind === "only" ? [...query.projectScope.ids] : null;
-      const includeConfiguration = query.configurationProjectId !== undefined;
-      const result = await client.query<UsageRow>(
-        `${includeConfiguration ? `${currentInstancesCte}, usage as (` : ""}select
-           binding.definition_id,
-           count(distinct binding.project_id)::text as project_count,
-           count(*) filter (
-             where value.id is not null
-               and value.source_ref is distinct from $3
-           )::text as current_value_count
-         from ${includeConfiguration ? "current_instance_bindings" : "parameter_catalog.current_project_parameter_bindings"} binding
-         left join parameter_catalog.${valuesRelation} value
-           on value.id = binding.current_value_id
-        where binding.organization_id = $1
-          and binding.definition_id = any($2::text[])
-          and ($4::text[] is null or binding.project_id = any($4::text[]))
-        group by binding.definition_id${includeConfiguration ? `), configuration as (${currentInstancesSummarySql})
-        select coalesce(usage.definition_id, configuration.definition_id) as definition_id,
-          usage.project_count, usage.current_value_count, configuration.valid, configuration.projects, configuration.instances
-        from usage full join configuration on configuration.definition_id = usage.definition_id` : ""}`,
-        [
-          query.organizationId,
-          [...query.definitionIds],
-          IDENTITY_PLACEHOLDER_SOURCE,
-          allowedProjects,
-          ...(includeConfiguration ? [query.configurationProjectId] : []),
-        ],
-      );
-      const byDefinition = new Map(result.rows.map((row) => [row.definition_id, row]));
-      const summaries: UsageSummary[] = query.definitionIds.map((definitionId) => {
-        const row = byDefinition.get(definitionId);
-        return {
-          definitionId: ParameterDefinitionId(definitionId),
-          policyCount: null,
-          projectCount: Number(row?.project_count ?? 0),
-          currentValueCount: Number(row?.current_value_count ?? 0),
-          ...(includeConfiguration ? { configurationSummary: row?.valid === false ? null : {
-            configuredProjectCount: Number(row?.projects ?? 0), configuredInstanceCount: Number(row?.instances ?? 0),
-          } } : {}),
-        };
-      });
+      const read = async (projects: string[] | null, scoped = false) => {
+        const result = await client.query<UsageRow>(
+          `${includeConfiguration ? `${scoped ? scopedInstancesCte : currentInstancesCte}, usage as (` : ""}select
+             binding.definition_id, ${scoped ? "binding.project_id," : ""}
+             count(distinct binding.project_id)::text as project_count,
+             count(*) filter (
+               where value.id is not null
+                 and value.source_ref is distinct from $3
+             )::text as current_value_count
+           from ${includeConfiguration ? "current_instance_bindings" : "parameter_catalog.current_project_parameter_bindings"} binding
+           left join parameter_catalog.${valuesRelation} value
+             on value.id = binding.current_value_id
+          where binding.organization_id = $1
+            and binding.definition_id = any($2::text[])
+            and ($4::text[] is null or binding.project_id = any($4::text[]))
+          group by binding.definition_id${scoped ? ", binding.project_id" : ""}${includeConfiguration ? `), configuration as (${scoped ? scopedInstancesSummarySql : currentInstancesSummarySql})
+          select coalesce(usage.definition_id, configuration.definition_id) as definition_id,
+            ${scoped ? "usage.project_id," : ""} usage.project_count, usage.current_value_count, configuration.valid, configuration.projects, configuration.instances
+          from usage full join configuration on configuration.definition_id = usage.definition_id
+            ${scoped ? "and configuration.project_id = usage.project_id" : ""}` : ""}`,
+          [
+            query.organizationId,
+            [...query.definitionIds],
+            IDENTITY_PLACEHOLDER_SOURCE,
+            projects,
+            ...(includeConfiguration ? [query.configurationProjectId] : []),
+          ],
+        );
+        return result.rows;
+      };
+      return isPool(source) && allowedProjects === null && query.configurationProjectId == null
+        ? readProjectRollup(source, client, query, (projects) => read(projects, projects !== null))
+        : { rows: await read(allowedProjects) };
+    });
+    const rows = await result.rows;
+    const byDefinition = new Map(rows.map((row) => [row.definition_id, row]));
+    const summaries: UsageSummary[] = query.definitionIds.map((definitionId) => {
+      const row = byDefinition.get(definitionId);
       return {
-        ok: true as const,
-        value: {
-          semantics: USAGE_CURRENT_PROJECTION_SEMANTICS,
-          summaries,
-        },
+        definitionId: ParameterDefinitionId(definitionId),
+        policyCount: null,
+        projectCount: Number(row?.project_count ?? 0),
+        currentValueCount: Number(row?.current_value_count ?? 0),
+        ...(includeConfiguration ? { configurationSummary: row?.valid === false ? null : {
+          configuredProjectCount: Number(row?.projects ?? 0), configuredInstanceCount: Number(row?.instances ?? 0),
+        } } : {}),
       };
     });
+    return {
+      ok: true as const,
+      value: {
+        semantics: USAGE_CURRENT_PROJECTION_SEMANTICS,
+        summaries,
+      },
+    };
   } catch (error) {
     return fail(mapQueryError(error, "summarizeUsage"));
   }

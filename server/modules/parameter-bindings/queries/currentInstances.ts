@@ -30,9 +30,10 @@ export async function selectCurrentJsonInstancesForFile(
 
 // B is selected before its evidence is checked: broken current references must
 // never disappear through an inner join and become a successful zero count.
-export const currentInstancesCte = `with current_instance_bindings as materialized (
+const instancesCte = (scoped: boolean) => `with current_instance_bindings as materialized (
   select * from parameter_catalog.current_project_parameter_bindings
   where organization_id = $1 and definition_id = any($2::text[])
+    ${scoped ? 'and project_id = any($4::text[])' : ''}
 ), current_instance_placements as materialized (
   select registration_id, organization_id, module_id
   from parameter_catalog.registration_effective_module where organization_id = $1
@@ -141,6 +142,9 @@ export const currentInstancesCte = `with current_instance_bindings as materializ
      and ${currentManagedSourceBindingPredicate("b", 1)}
 )`;
 
+export const currentInstancesCte = instancesCte(false);
+export const scopedInstancesCte = instancesCte(true);
+
 export async function assertCurrentInstancesValid(db: Queryable, organizationId: string, definitionIds: readonly string[]): Promise<void> {
   const result = await db.query<{ binding_id: string; id: string | null }>(`${currentInstancesCte}
     select binding_id, id from candidates where not coalesce(valid, false) limit 1`, [organizationId, [...definitionIds]]);
@@ -149,10 +153,13 @@ export async function assertCurrentInstancesValid(db: Queryable, organizationId:
   });
 }
 
-export const currentInstancesSummarySql = `select definition_id, bool_and(coalesce(valid, false)) as valid,
+const summarySql = (scoped: boolean) => `select definition_id, ${scoped ? "project_id," : ""} bool_and(coalesce(valid, false)) as valid,
       count(distinct project_id) filter (where value_state = 'present' and source_ref <> 'canonical-binding-identity')::text as projects,
       count(distinct binding_id) filter (where value_state = 'present' and source_ref <> 'canonical-binding-identity')::text as instances
-    from candidates where ($5::text is null or project_id=$5) group by definition_id`;
+    from candidates where ($5::text is null or project_id=$5) group by definition_id${scoped ? ", project_id" : ""}`;
+
+export const currentInstancesSummarySql = summarySql(false);
+export const scopedInstancesSummarySql = summarySql(true);
 
 export async function selectConfiguredDefinitions(db: Queryable, organizationId: string, definitionIds: readonly string[], projectId?: string) {
   if (projectId && !(await db.query("select 1 from public.projects where organization_id=$1 and id=$2", [organizationId, projectId])).rows.length) {
