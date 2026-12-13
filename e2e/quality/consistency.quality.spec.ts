@@ -398,15 +398,17 @@ const moduleNavigationPaths = ["/parameters", "/node-debugging", "/dts-reload", 
     let candidateIds: string[] = [];
     // The list omits some Bindings (e.g. bus nodes) and API order is not stable, so every DTS
     // candidate gets the long value and the first one the list renders is inspected below.
-    await context.route(/\/api\/v2\/projects\/aurora\/parameter-bindings(?:\?.*)?$/, async (route) => {
+    await context.route(/\/api\/v2\/projects\/aurora\/config-sets\/[^/]+\/revisions\/[^/]+\/managed-page(?:\?.*)?$/, async (route) => {
       const response = await route.fetch();
       expect(response.ok()).toBe(true);
-      const body = await response.json() as { items: Array<Record<string, unknown>> };
-      candidateIds = body.items.filter((item) => typeof item.rawValue === "string" && item.rawValue.startsWith("<")).map((item) => item.id as string);
+      const body = await response.json() as { item: { bindings: Array<Record<string, unknown>> } };
+      const { bindings } = body.item;
+      candidateIds = bindings.filter((item) => typeof item.rawValue === "string" && item.rawValue.startsWith("<")).map((item) => item.id as string);
       expect(candidateIds.length, "a real DTS Binding must be available before replacing its value response").toBeGreaterThan(0);
       const candidates = new Set(candidateIds);
-      await route.fulfill({ response, json: { ...body, items: body.items.map((item) => candidates.has(item.id as string)
-        ? { ...item, rawValue, effectiveValue: { kind: "strings", values: [stringValue] } } : item) } });
+      const replaced = bindings.map((item) => candidates.has(item.id as string)
+        ? { ...item, rawValue, effectiveValue: { kind: "strings", values: [stringValue] } } : item);
+      await route.fulfill({ response, json: { ...body, item: { ...body.item, bindings: replaced } } });
     });
     await page.setViewportSize({ width: 1440, height: 900 });
     const [identity] = await Promise.all([
