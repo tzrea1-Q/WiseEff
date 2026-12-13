@@ -110,7 +110,11 @@ function managedPropertyQuery(input: ManagedLookup, paged = false) {
              pin.file_id, pin.file_version_id, pin.property_occurrence_id, pin.format,
              pin.locator->>'propertyName' as property_name, pin.value_state
         from selected_pins selected
-        join parameter_catalog.project_value_source_pins pin on pin.id=selected.id
+        -- Resolve each unique pin by primary key. Otherwise a low estimate for
+        -- candidates can cause a scan of all selected pins for every binding.
+        cross join lateral (
+          select * from parameter_catalog.project_value_source_pins where id=selected.id limit 1
+        ) pin
         join parameter_catalog.project_parameter_bindings binding on binding.id=pin.binding_id
          and binding.definition_id=pin.definition_id and binding.organization_id=pin.organization_id
          and binding.project_id=pin.project_id and binding.source_occurrence_id=pin.source_occurrence_id

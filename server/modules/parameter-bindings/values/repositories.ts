@@ -251,7 +251,15 @@ export async function loadConfigurationRestoreCohort(tx: Queryable, input: {
   organizationId: string; projectId: string; configSetId: string; snapshotRevisionId: string; captureCurrent?: boolean;
 }) {
   return (await tx.query<CanonicalSourceBindingPin & { subjectId: string; registrationId: string;
-    logicalNodeId: string | null; snapshotValueId: string | null; active: boolean }>(`select
+    logicalNodeId: string | null; snapshotValueId: string | null; active: boolean }>(`with historical_pins as materialized (
+      -- Collect the requested revision once. Looking up each binding separately
+      -- can rescan the cross-project pin index for every member of this cohort.
+      select binding_id,id,config_revision_id,property_occurrence_id,project_value_id
+      from parameter_catalog.project_value_source_pins
+      where config_revision_id=$4 and value_state='present'
+        and not parameter_catalog.is_definition_adoption_value(binding_id,project_value_id)
+    )
+    select
     binding.id as "bindingId",binding.current_value_id as "oldValueId",pin.id as "sourcePinId",
     binding.source_occurrence_id as "sourceOccurrenceId",binding.definition_id as "definitionId",
     binding.effective_revision_id as "effectiveRevisionId",binding.catalog_release_id as "catalogReleaseId",
@@ -267,9 +275,7 @@ export async function loadConfigurationRestoreCohort(tx: Queryable, input: {
     join parameter_catalog.${projectParameterValues} value on value.id=binding.current_value_id and value.binding_id=binding.id
     join parameter_catalog.project_value_source_pins pin on pin.project_value_id=value.id and pin.binding_id=binding.id
     left join parameter_catalog.current_project_parameter_bindings active on active.id=binding.id
-    left join parameter_catalog.project_value_source_pins historical on historical.binding_id=binding.id
-      and historical.config_revision_id=$4 and historical.value_state='present'
-      and not parameter_catalog.is_definition_adoption_value(historical.binding_id,historical.project_value_id)
+    left join historical_pins historical on historical.binding_id=binding.id
     where binding.organization_id=$1 and binding.project_id=$2 and occurrence.config_set_id=$3
       and (active.id is not null or historical.id is not null)
       and not parameter_catalog.is_replaced_current_binding(binding.id)
