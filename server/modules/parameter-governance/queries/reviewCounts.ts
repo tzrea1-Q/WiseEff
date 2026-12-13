@@ -80,21 +80,29 @@ export const loadReviewCountsBySubject = async (
     return counts;
   }
 
-  const evidenceResult = await client.query<EvidenceRow>(
-    `select id, organization_id, reason, candidate_safe_digest, r_class, source_graph_ref, evidence
+  // Read the two independent sets in one snapshot. Joining by fingerprint
+  // would multiply evidence and drop unresolved groups with no review item.
+  const result = await client.query<
+    (EvidenceRow & { kind: "evidence" }) | (ReviewItemRow & { kind: "item" })
+  >(
+    `select 'evidence' as kind, id, organization_id, reason, candidate_safe_digest, r_class,
+            source_graph_ref, evidence, null as evidence_fingerprint, null as status
        from parameter_catalog.parameter_review_evidence
-      where organization_id = $1`,
-    [organizationId],
-  );
-  const itemResult = await client.query<ReviewItemRow>(
-    `select id, evidence_fingerprint, status
+      where organization_id = $1
+      union all
+     select 'item', id, organization_id, null, null, null, null, null, evidence_fingerprint, status
        from parameter_catalog.parameter_review_items
       where organization_id = $1`,
     [organizationId],
   );
 
   const records: ReviewEvidenceRecord[] = [];
-  for (const row of evidenceResult.rows) {
+  const items: ReviewItemRow[] = [];
+  for (const row of result.rows) {
+    if (row.kind === "item") {
+      items.push(row);
+      continue;
+    }
     const evidence = parseStoredEvidence(row.evidence);
     if (!evidence) continue;
     records.push({
@@ -108,11 +116,11 @@ export const loadReviewCountsBySubject = async (
     });
   }
 
-  const existingOpen: ExistingOpenReviewItem[] = itemResult.rows
+  const existingOpen: ExistingOpenReviewItem[] = items
     .filter((row) => row.status === "open")
     .map((row) => ({ id: row.id, groupingFingerprint: row.evidence_fingerprint }));
   const statusByFingerprint = new Map<string, string[]>();
-  for (const row of itemResult.rows) {
+  for (const row of items) {
     const statuses = statusByFingerprint.get(row.evidence_fingerprint) ?? [];
     statuses.push(row.status);
     statusByFingerprint.set(row.evidence_fingerprint, statuses);

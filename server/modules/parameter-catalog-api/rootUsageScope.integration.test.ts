@@ -191,7 +191,7 @@ describe("R2-SCOPE actual role bindings → root HTTP → PostgreSQL usage", () 
     const refreshes = observedOrganizations.has(actor.organizationId) ? 0 : 1;
     observedOrganizations.add(actor.organizationId);
     expect(usageEpochOrganizations).toEqual([actor.organizationId]);
-    expect(businessSql).toHaveLength(4 + refreshes);
+    expect(businessSql).toHaveLength(3 + refreshes);
     expect(recognitionSql.map(query => query.operation).sort()).toEqual(["owners", "owners-schema", "rules", "rules-schema"]);
     for (const query of recognitionSql.filter(query => query.operation === "rules" || query.operation === "owners")) {
       expect(query.parameters).toEqual([actor.organizationId]);

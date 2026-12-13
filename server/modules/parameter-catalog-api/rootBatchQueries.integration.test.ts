@@ -63,7 +63,7 @@ const sqlClasses: readonly SqlClass[] = ["auth", "kernel", "business", "recognit
 function classify(sql: string): SqlClass {
   if (/^\s*(begin|commit|rollback|set\s|reset\s)/i.test(sql)) return "transaction";
   if (classifyOrganizationRecognitionQuery(sql)) return "recognition";
-  if (/parameter_catalog\.(organization_subject_registrations|subject_placements|parameter_review_evidence|parameter_review_items|current_project_parameter_bindings|project_parameter_bindings|project_parameter_values)\b/i.test(sql)) return "business";
+  if (/parameter_catalog\.(organization_subject_registrations|subject_placements|parameter_review_evidence|parameter_review_items|current_project_parameter_bindings|project_parameter_bindings|project_parameter_values|project_usage_epochs)\b/i.test(sql)) return "business";
   if (/parameter_catalog\.(catalog_state|catalog_releases|catalog_materializations|catalog_release_subjects|catalog_subjects|catalog_release_subject_aliases|catalog_subject_aliases|catalog_release_definition_heads|parameter_definitions|definition_revisions|catalog_activation_receipts)\b/i.test(sql)) return "kernel";
   if (/catalog_publication\.(publication_policies|release_artifacts)\b/i.test(sql)) return "kernel";
   if (/\b(users|user_role_bindings|role_permissions|roles|organizations|local_auth_sessions)\b/i.test(sql)) return "auth";
@@ -201,8 +201,8 @@ describe("R2-BATCH root HTTP SQL budget", () => {
     await database?.close();
   });
 
-  // Frozen before execution: 3 registration/review SELECTs plus 1 prefilter;
-  // definitions add one usage aggregate. Policy remains a separately blocked contract.
+  // Two registration/review SELECTs plus one prefilter. Definitions also
+  // check project stamps and refresh the affected projects on a cache miss.
   it.each([
     ["usage", "/definitions"],
     ["usage", "/subjects/csub_batch_000/definitions"],
@@ -254,7 +254,7 @@ describe("R2-BATCH root HTTP SQL budget", () => {
     expect(counts.other, "all actual SQL must be classified").toBe(0);
     expect(counts.auth).toBeGreaterThan(0);
     expect(counts.kernel).toBeGreaterThan(0);
-    expect(counts.business, "fixed page projection + prefilter budget").toBe(4);
+    expect(counts.business, "fixed page projection + prefilter budget").toBe(3);
     expectRecognitionBudget();
     expect(getRootPostgresPool(root)?.waitingCount).toBe(0);
   });
@@ -272,6 +272,11 @@ describe("R2-BATCH root HTTP SQL budget", () => {
   });
 
   it.each([1, 25, 100])("R2-BATCH-01/02 projects Definitions with the frozen five-query budget at limit %i", async (limit) => {
+    // Previous detail reads can prime the one-definition page. Advance the
+    // fixture's stamps so the cold path always has to fit the same budget.
+    await getRootPostgresPool(root)!.query(
+      "update public.dts_config_set set project_id=project_id where organization_id='batch-org'",
+    );
     statements = [];
     measuring = true;
     const started = performance.now();
@@ -291,7 +296,7 @@ describe("R2-BATCH root HTTP SQL budget", () => {
     expect(counts.other, "all actual SQL must be classified").toBe(0);
     expect(counts.auth).toBeGreaterThan(0);
     expect(counts.kernel).toBeGreaterThan(0);
-    expect(counts.business, "prefilter + three registration/review + one usage query, irrespective of rows").toBe(5);
+    expect(counts.business, "prefilter + registration + review + project stamps + usage refresh").toBe(5);
     expectRecognitionBudget();
     const projectedSubjects = statements.find((entry) => entry.batchIds && /organization_subject_registrations/.test(entry.sql));
     const projectedDefinitions = statements.find((entry) => entry.batchIds && /current_project_parameter_bindings/.test(entry.sql));
@@ -411,7 +416,7 @@ describe("R2-BATCH root HTTP SQL budget", () => {
             const endpoint = `/api/v2/catalog/${route}${scenario.detail ? `/${detailId}` : ""}?${query}`;
             const expectedRows = scenario.detail ? 1 : scenario.registered ? definition ? 2 : 1
               : Math.min(scenario.limit, subjectCount * (definition ? 2 : 1) - (scenario.after ? 1 : 0));
-            const businessBudget = (definition ? 5 : 4) - (scenario.detail ? 1 : 0);
+            const businessBudget = (definition ? 5 : 3) - (scenario.detail ? 1 : 0);
             const rounds: { phase: string; elapsedMs: number[]; counts: Record<string, number>; resources: ReturnType<typeof resources>; statements: typeof statements }[] = [];
             async function batch(phase: string) {
               statements = [];
@@ -452,7 +457,12 @@ describe("R2-BATCH root HTTP SQL budget", () => {
               await writeFile(path.join(evidenceDirectory!, filename), JSON.stringify({ ...partial, status: "running" }, null, 2));
               try {
                 if (failed.length > 0) throw new AggregateError(failed.map((attempt) => attempt.reason), "Capacity requests failed");
-                expect(counts.business).toBe(businessBudget * concurrency);
+                const refreshes = statements.filter(entry => entry.sql.includes("current_project_parameter_bindings")).length;
+                const stampReads = statements.filter(entry => entry.sql.includes("project_usage_epochs")).length;
+                expect(stampReads).toBe(definition ? concurrency : 0);
+                expect(refreshes).toBeLessThanOrEqual(definition ? 1 : 0);
+                expect(counts.business).toBe((businessBudget - (definition ? 1 : 0)) * concurrency + refreshes);
+                expect(counts.business).toBeLessThanOrEqual(businessBudget * concurrency);
                 expectRecognitionBudget(snapshot === "current" ? concurrency : 0);
                 expect(counts.other).toBe(0);
                 expect(state.pool.waiting).toBe(0);
