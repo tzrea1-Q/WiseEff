@@ -203,7 +203,7 @@ export function ProjectAdminTable({
             <SearchField
               value={search.q}
               onValueChange={(value) => onUpdateSearch({ q: value })}
-              placeholder="搜索平台、项目名称、代号或 ID"
+              placeholder="搜索平台、项目、代号或 ID"
               ariaLabel="搜索项目"
             />
               {filtersActive ? (
