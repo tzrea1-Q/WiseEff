@@ -311,7 +311,10 @@ export const S2_SCH_0396_FINGERPRINT = "fbea9240fd6fe40792b0fca632104c184cdf2339
 export const S2_SCH_0397_FINGERPRINT = "2fcbdb969c25c10c33faf5957e4e150d31fca16bb11f2a0814ddd0a524b29bfa";
 /** 0398 adds reviewed adoption and one source-history predicate shared with the background worker. */
 export const S2_SCH_0398_FINGERPRINT = "76ce3bd7447ad866219f44dc0badb9bb0e0ccfce337260f188f36f5a54737255";
-export const S2_SCH_LIVE_FINGERPRINT = S2_SCH_0398_FINGERPRINT;
+export const S2_SCH_0400_FINGERPRINT = "f0c65a76604023eeada122dedafb7661237b69a11bb4daa5e599bd5ad61b23ee";
+export const S2_SCH_0401_FINGERPRINT = "7709deabf2e4cf3d9f106575ff7669aa582b47b37d52123259689ebb8496ab14";
+export const S2_SCH_0402_FINGERPRINT = "e539f3bc326b3e584dac787c52629d8de73db86ef969c00d5345466919ec9142";
+export const S2_SCH_LIVE_FINGERPRINT = S2_SCH_0402_FINGERPRINT;
 
 const CATALOG_DATABASE_PREFIX = "wiseeff_pcat_";
 const FAKE_ENGINE_PATTERN = /pglite|postgres-js|pg-mem|sqlite|:memory:|memory:\/\//i;
