@@ -126,6 +126,7 @@ type LoadState =
       incompleteBase: boolean;
       effectiveNodes: EffectiveTopologyNode[];
       bindings: ProjectParameterBinding[];
+      page?: { offset: number; limit: number; total: number };
       mappingTasks: IdentityMappingTask[];
       diagnostics: TopologyDiagnostic[];
     };
@@ -268,7 +269,8 @@ async function loadWorkspace(
   topology: ParameterTopologyRepository,
   listConfigSets: (projectId: string) => Promise<Array<{ id: string; name: string }>>,
   preferredRevisionId?: string,
-  requestedConfigSetId?: string
+  requestedConfigSetId?: string,
+  page?: { offset: number; limit: number }
 ): Promise<LoadState> {
   const configSets = await listConfigSets(projectId);
   const configSet = requestedConfigSetId ? configSets.find((set) => set.id === requestedConfigSetId) : pickConfigSet(configSets);
@@ -278,8 +280,12 @@ async function loadWorkspace(
 
   const revisionKey = preferredRevisionId ?? "current";
   let effectiveTree;
+  let managed;
   try {
-    effectiveTree = await topology.getTopology(projectId, configSet.id, revisionKey, "effective", { scope: "managed" });
+    if (page && topology.getManagedPage) {
+      managed = await topology.getManagedPage(projectId, configSet.id, revisionKey, page.offset, page.limit);
+    }
+    effectiveTree = managed?.tree ?? await topology.getTopology(projectId, configSet.id, revisionKey, "effective", { scope: "managed" });
   } catch (error) {
     const mapped = mapParameterTopologyError(error, "加载拓扑失败，请稍后重试。");
     if (mapped.kind === "api" && mapped.code === "NOT_FOUND") {
@@ -302,7 +308,7 @@ async function loadWorkspace(
   }
   const revisionId = effectiveTree.revisionId;
   const [bindings, mappingTasks] = await Promise.all([
-    topology.listBindings(projectId, revisionId),
+    managed?.bindings ?? topology.listBindings(projectId, revisionId),
     topology.listMappingTasks(projectId, revisionId)
   ]);
 
@@ -326,6 +332,7 @@ async function loadWorkspace(
     primaryDtsSource: effectiveTree.primaryDtsSource,
     status: effectiveTree.status,
     incompleteBase: Boolean(effectiveTree.incompleteBase),
+    page: managed && page && managed.total > page.limit ? { ...page, total: managed.total } : undefined,
     effectiveNodes: effectiveTree.nodes,
     bindings,
     mappingTasks: revisionMappings,
@@ -411,6 +418,16 @@ function ProjectWorkspaceForConfigSet({
   } | null>(null);
   const loadState: LoadState = loadedWorkspace?.projectId === projectId
     ? loadedWorkspace.state : { kind: "loading" };
+  const [browse, setBrowse] = useState<{
+    projectId: string; configSetId: string; revisionId: string; offset: number; limit: number; full: boolean;
+  } | null>(null);
+  const currentBrowse = browse?.projectId === projectId ? browse : null;
+  const releaseBrowseRevision = (id: string) => {
+    // A global filter remains global after leaving a draft. Re-resolve the current revision.
+    setBrowse(current => current?.projectId !== id ? current :
+      current.full ? { ...current, revisionId: "current" } : null);
+  };
+  const [detailWorkspace, setDetailWorkspace] = useState<typeof loadedWorkspace>(null);
   const [reloadToken, setReloadToken] = useState(0);
   const [reloadEligibility, setReloadEligibility] = useState<{
     workspace: NonNullable<typeof loadedWorkspace>;
@@ -419,6 +436,7 @@ function ProjectWorkspaceForConfigSet({
   } | null>(null);
   useEffect(() => {
     if (!reloadRepository || loadedWorkspace?.projectId !== projectId || loadedWorkspace.state.kind !== "ready") return;
+    if (loadedWorkspace.state.page && detailWorkspace !== loadedWorkspace) return;
     const bindings = loadedWorkspace.state.bindings;
     let generation = 0;
     const refresh = async (checkWorkspace: boolean) => {
@@ -444,7 +462,7 @@ function ProjectWorkspaceForConfigSet({
     void refresh(false);
     const stop = watchReloadCandidateChanges(projectId, () => { void refresh(true); });
     return () => { generation += 1; stop(); };
-  }, [projectId, loadedWorkspace, reloadRepository]);
+  }, [projectId, loadedWorkspace, reloadRepository, detailWorkspace]);
   const [protectedJson, setProtectedJson] = useState<{
     projectId: string;
     state: "loading" | "ready" | "error";
@@ -532,6 +550,8 @@ function ProjectWorkspaceForConfigSet({
 
   useEffect(() => {
     setPreferredRevision(null);
+    setBrowse(null);
+    setDetailWorkspace(null);
     setPendingDrafts([]);
     setSelectedDraftBindingIds(new Set());
     setSubmitSuccessNotice(null);
@@ -575,7 +595,8 @@ function ProjectWorkspaceForConfigSet({
   }, [projectId, repository, runtimeMode, draftsReloadToken, enablementDraftRetryToken]);
 
   useEffect(() => {
-    if (!serverDrafts || loadState.kind !== "ready") return;
+    // Resolve shared draft tips against the entire revision, never just the visible bindings.
+    if (loadState.kind !== "ready" || loadState.page || !serverDrafts.length) return;
     const logicalNodeIds = new Set(loadState.effectiveNodes.map((node) => node.logicalNodeId));
     const bindingIds = new Set(loadState.bindings.map((binding) => binding.id));
     const bindingDrafts = serverDrafts.filter(
@@ -644,6 +665,9 @@ function ProjectWorkspaceForConfigSet({
     };
   }, [hasProjectDrafts, listWorkflowAssignees, projectId]);
 
+  const usePages = Boolean(repository?.getManagedPage && runtimeMode === "api" &&
+    !preferredRevisionId && !requestedBindingId && requestedFormat !== "json" && activeFormatTab !== "json" && !currentBrowse?.full);
+
   useEffect(() => {
     const setLoadState = (state: LoadState) => {
       const authorizationFailure = state.kind === "error" && (state.code === "FORBIDDEN" || state.code === "UNAUTHENTICATED");
@@ -669,7 +693,9 @@ function ProjectWorkspaceForConfigSet({
 
     // Strict Mode can dispose the first effect before the workspace starts.
     void Promise.resolve().then(() => cancelled ? undefined
-      : loadWorkspace(projectId, repository, resolveConfigSets, preferredRevisionId, requestedConfigSetId))
+      : loadWorkspace(projectId, repository, resolveConfigSets,
+        preferredRevisionId ?? currentBrowse?.revisionId, requestedConfigSetId ?? currentBrowse?.configSetId,
+        usePages ? { offset: currentBrowse?.offset ?? 0, limit: currentBrowse?.limit ?? 200 } : undefined))
       .then((next) => {
         if (!cancelled && next) setLoadState(next);
       })
@@ -686,12 +712,13 @@ function ProjectWorkspaceForConfigSet({
     return () => {
       cancelled = true;
     };
-  }, [projectId, preferredRevisionId, repository, runtimeMode, reloadToken, requestedConfigSetId]);
+  }, [projectId, preferredRevisionId, repository, runtimeMode, reloadToken, requestedConfigSetId, currentBrowse, usePages]);
 
-  const dtsBindingCount = loadState.kind === "ready" ? loadState.bindings.filter((b) => b.effectiveValue.kind !== "json").length : 0;
+  const dtsBindingCount = loadState.kind === "ready" ? loadState.page?.total ?? loadState.bindings.filter((b) => b.effectiveValue.kind !== "json").length : 0;
   const needsProjectJson = Boolean(requestedBindingId) || protectedJson?.projectId === projectId ||
     loadState.kind === "empty" ||
-    (loadState.kind === "error" && Boolean(loadProjectParameters || canonicalRepository?.listProtectedProjectBindings)) ||
+    (loadState.kind === "error" && loadState.code !== "FORBIDDEN" && loadState.code !== "UNAUTHENTICATED" &&
+      Boolean(loadProjectParameters || canonicalRepository?.listProtectedProjectBindings)) ||
     (loadState.kind === "ready" && (activeFormatTab === "json" || dtsBindingCount === 0));
 
   useEffect(() => {
@@ -729,7 +756,7 @@ function ProjectWorkspaceForConfigSet({
     void loadProjectParameters?.(id, { force: true }).settled;
   };
   const retryWorkspace = () => {
-    refreshProjectParameters(projectId);
+    if (!usePages || needsProjectJson) refreshProjectParameters(projectId);
     setReloadToken((token) => token + 1);
   };
 
@@ -1122,6 +1149,7 @@ function ProjectWorkspaceForConfigSet({
         });
       }
       if (!remaining.some((draft) => draft.projectId === requestProjectId)) {
+        releaseBrowseRevision(requestProjectId);
         setPreferredRevision((preferred) =>
           preferred?.projectId === requestProjectId ? null : preferred
         );
@@ -1169,6 +1197,7 @@ function ProjectWorkspaceForConfigSet({
               return next.size === selected.size ? selected : next;
             });
             if (!remaining.some((draft) => draft.projectId === submittingProjectId)) {
+              releaseBrowseRevision(submittingProjectId);
               setPreferredRevision((preferred) =>
                 preferred?.projectId === submittingProjectId ? null : preferred
               );
@@ -1278,7 +1307,9 @@ function ProjectWorkspaceForConfigSet({
 
   // Selection is owned by the semantic workbench. These stable seams allow the
   // API coordinator to add side effects later without changing row identity.
-  const handleSelectBinding = useCallback((_bindingId: string) => undefined, []);
+  const handleSelectBinding = useCallback(() => {
+    if (loadedWorkspace?.state.kind === "ready" && loadedWorkspace.state.page) setDetailWorkspace(loadedWorkspace);
+  }, [loadedWorkspace]);
   const handleEditBinding = useCallback((_bindingId: string) => undefined, []);
 
   const configSetId = loadState.kind === "ready" ? loadState.configSetId : undefined;
@@ -1418,7 +1449,16 @@ function ProjectWorkspaceForConfigSet({
 
   const refreshingWorkspace = workspaceRefresh?.projectId === projectId && workspaceRefresh.pending;
   const workspaceRefreshError = workspaceRefresh?.projectId === projectId ? workspaceRefresh.error : undefined;
-  const canEditSemantic = loadState.kind === "ready" && canEdit && !refreshingWorkspace && !workspaceRefreshError &&
+  const deferredDrafts = loadState.kind === "ready" && loadState.page
+    ? serverDrafts.filter(draft => draft.projectId === projectId).length : 0;
+  const loadFullWorkspace = () => {
+    if (loadState.kind !== "ready") return;
+    setBrowse(current => current?.full && current.projectId === projectId ? current : {
+      projectId, configSetId: loadState.configSetId, revisionId: loadState.revisionId,
+      offset: 0, limit: 200, full: true
+    });
+  };
+  const canEditSemantic = loadState.kind === "ready" && !deferredDrafts && canEdit && !refreshingWorkspace && !workspaceRefreshError &&
     !loadState.incompleteBase && loadState.status !== "invalid" &&
     loadState.status !== "needs_mapping" && !projectMutationKind;
   const editableJsonBindings = canEditSemantic && !jsonState?.refreshing && !jsonState?.message && loadState.kind === "ready" ? jsonBindings.filter((binding) =>
@@ -1490,8 +1530,11 @@ function ProjectWorkspaceForConfigSet({
       </div>
     </section>
   ) : null;
-  const currentEdits = currentDraftTray || partialSubmitError || valueDraftRead.kind !== "ready" || enablementDraftRead.kind !== "ready"
-    ? <>{draftReadNotices}{partialSubmitError ? <div role="alert" aria-label="部分草稿提交失败" className="project-topology-workspace__error">
+  const currentEdits = deferredDrafts || currentDraftTray || partialSubmitError || valueDraftRead.kind !== "ready" || enablementDraftRead.kind !== "ready"
+    ? <>{draftReadNotices}{deferredDrafts ? <div>
+      项目有 {deferredDrafts} 项草稿，编辑前请先加载全部参数。
+      <button type="button" className="button subtle" disabled={refreshingWorkspace} onClick={loadFullWorkspace}>恢复项目草稿</button>
+    </div> : null}{partialSubmitError ? <div role="alert" aria-label="部分草稿提交失败" className="project-topology-workspace__error">
       <p>{partialSubmitError}</p>
       <button type="button" className="button subtle" onClick={() => setPartialSubmitError(null)}>关闭提交错误提示</button>
     </div> : null}{currentDraftTray}</> : null;
@@ -1616,6 +1659,17 @@ function ProjectWorkspaceForConfigSet({
           aria-labelledby={activeFormatTab === "dts" && formatSwitcher ? "format-tab-dts" : undefined} hidden={activeFormatTab === "json"}>
           <DtsParameterWorkbench
             key={projectId}
+            remotePage={loadState.page ? {
+              ...loadState.page,
+              onChange: (offset, limit) => {
+                if (refreshingWorkspace || currentBrowse?.full) return;
+                setBrowse({
+                  projectId, configSetId: loadState.configSetId, revisionId: loadState.revisionId,
+                  offset, limit, full: false
+                });
+              },
+              onLoadAll: loadFullWorkspace
+            } : undefined}
             projectId={projectId}
             organizationId={organizationId}
             projectName={projectName}
@@ -1644,7 +1698,7 @@ function ProjectWorkspaceForConfigSet({
             reloadableRevisions={reloadEligibility && reloadEligibility.workspace === loadedWorkspace && reloadEligibility.repository === reloadRepository
               ? reloadEligibility.revisions : undefined}
             onCreateDraft={handleValidateEdit}
-            onEditNodeEnablement={canEditSemantic ? handleOpenNodeEnablement : undefined}
+            onEditNodeEnablement={canEditSemantic && !loadState.page ? handleOpenNodeEnablement : undefined}
             loadBindingHistory={loadBindingHistory}
             loadNodeEffects={loadNodeEffects}
             loadBindingCompare={loadBindingCompare}

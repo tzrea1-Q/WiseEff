@@ -711,6 +711,17 @@ describe("published catalog project values", () => {
     expect(statements.filter(sql => sql.includes("insert into parameter_catalog.project_value_source_pins"))).toHaveLength(2);
     const receipts = await readReceipts();
     expect(receipts).toHaveLength(count);
+    // The generic plan is reused across project imports. Even an unselected
+    // sibling is part of the pinned graph, and the member version stays frozen.
+    await expect(root.transaction(async tx => {
+      await tx.query("set local plan_cache_mode=force_generic_plan");
+      await tx.query(`delete from dts_occurrence_effects
+        where config_revision_id=$1 and property_name='iin_min'`, [revision.id]);
+    })).rejects.toMatchObject({ code: "55000", message: "Pinned source graph is immutable" });
+    await expect(root.transaction(async tx => {
+      await tx.query("set local plan_cache_mode=force_generic_plan");
+      await tx.query("update project_parameter_file_versions set checksum='changed' where id=$1", [file.version.id]);
+    })).rejects.toMatchObject({ code: "55000", message: "Pinned source file identity and version are immutable" });
     expect(receipts.map(row => row.property_occurrence_id).sort()).toEqual([...selected].sort());
     expect(receipts.map(row => row.value).sort()).toEqual(Array.from({ length: count }, (_, i) => i + 1001));
     // Replay one selected pin via the established-binding path.

@@ -859,6 +859,7 @@ describe("canonical Catalog roles, grants, and guard reachability", () => {
       "organization_log_erasure_objects",
       "organization_parameter_erasure_objects",
       "project_erasures",
+      "project_usage_epochs",
       "source_binding_suspension_receipts",
     ].sort());
     expect(new Set(tables.rows.map((row) => row.tableowner))).toEqual(

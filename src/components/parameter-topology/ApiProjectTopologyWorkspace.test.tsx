@@ -226,6 +226,78 @@ async function expectGpioEditorPermission(workspace: HTMLElement, enabled: boole
 }
 
 describe("ApiProjectTopologyWorkspace", () => {
+  it.each(["search", "resume"])("pages within one revision and defers global reads until %s", async (action) => {
+    const source = createRepository();
+    const getManagedPage = vi.fn<NonNullable<ParameterTopologyRepository["getManagedPage"]>>(
+      async (projectId, configSetId, revisionId, offset) => ({
+        tree: await source.getTopology(projectId, configSetId, revisionId, "effective"),
+        bindings: [TOPOLOGY_TEACHING_BINDINGS[offset ? 1 : 0]],
+        total: 201,
+        offset
+      })
+    );
+    const topologyRepository = createRepository({ getManagedPage });
+    const listCandidates = vi.fn().mockResolvedValue({ items: [] });
+    render(<ApiProjectTopologyWorkspace projectId="aurora" canEdit topologyRepository={topologyRepository}
+      listConfigSets={async () => [{ id: "config-1", name: "default" }]}
+      reloadRepository={{ listCandidates }} onNavigate={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "下一页" }));
+    await screen.findByText("第 2 / 2 页");
+    expect(getManagedPage.mock.calls).toEqual([
+      ["aurora", "config-1", "current", 0, 200],
+      ["aurora", "config-1", "rev-real-1", 200, 200]
+    ]);
+    expect(topologyRepository.getTopology).not.toHaveBeenCalled();
+    expect(topologyRepository.listBindings).not.toHaveBeenCalled();
+    expect(listCandidates).not.toHaveBeenCalled();
+    if (action === "search") {
+      fireEvent.change(screen.getByRole("searchbox", { name: "搜索 DTS 参数" }), { target: { value: "sc8562" } });
+    } else {
+      fireEvent.click(screen.getByRole("button", { name: /参数详情 gpio_int/ }));
+      fireEvent.change(screen.getByRole("textbox", { name: "修改原因" }), { target: { value: "Keep this edit" } });
+      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "关闭" }));
+      fireEvent.click(screen.getByRole("button", { name: "上一页" }));
+      await screen.findByText("第 1 / 2 页");
+      expect(topologyRepository.listBindings).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: /继续未保存修改/ }));
+    }
+    await waitFor(() => expect(topologyRepository.listBindings).toHaveBeenCalledWith("aurora", "rev-real-1"));
+    expect(topologyRepository.getTopology).toHaveBeenCalledWith("aurora", "config-1", "rev-real-1", "effective", { scope: "managed" });
+    await waitFor(() => expect(screen.queryByText("加载全部参数")).not.toBeInTheDocument());
+    if (action === "resume") {
+      expect(await screen.findByRole("textbox", { name: "修改原因" })).toHaveValue("Keep this edit");
+    } else {
+      expect(await screen.findByRole("button", { name: /参数详情 gpio_int（未分类 · sc8562/ })).toBeVisible();
+    }
+  });
+
+  it("defers restoration of drafts outside the first page until explicitly requested", async () => {
+    const source = createRepository();
+    const topologyRepository = createRepository({
+      getManagedPage: async (projectId, configSetId, revisionId, offset) => ({
+        tree: await source.getTopology(projectId, configSetId, revisionId, "effective"),
+        bindings: [TOPOLOGY_TEACHING_BINDINGS[1]],
+        total: 201,
+        offset
+      })
+    });
+    const value = {
+      id: "off-page", projectId: "aurora", projectParameterBindingId: "binding-sc8562-gpio-int",
+      candidateConfigRevisionId: "rev-persisted", targetValue: "<&gpio13 30 0>",
+      reason: "Cross page draft", updatedAt: "2026-10-09T08:00:00.000Z"
+    };
+    render(<ApiProjectTopologyWorkspace projectId="aurora" canEdit topologyRepository={topologyRepository}
+      listConfigSets={async () => [{ id: "config-1", name: "default" }]}
+      listDrafts={vi.fn().mockResolvedValue([value])} />);
+    const restore = await screen.findByRole("button", { name: "恢复项目草稿" });
+    expect(topologyRepository.listBindings).not.toHaveBeenCalled();
+    expect(topologyRepository.getTopology).not.toHaveBeenCalled();
+    fireEvent.click(restore);
+    const tray = await screen.findByRole("region", { name: "参数修改提交" });
+    expect(within(tray).getByText(value.reason)).toBeVisible();
+    expect(topologyRepository.listBindings).toHaveBeenCalledWith("aurora", "rev-persisted");
+  });
+
   it("offers the handoff only for the eligible binding and its effective revision", async () => {
     const binding = TOPOLOGY_TEACHING_BINDINGS[0]!;
     const reloadItem = { bindingId: binding.id, projectId: "aurora", debuggable: true,
@@ -349,8 +421,9 @@ describe("ApiProjectTopologyWorkspace", () => {
     expect(repository.createBindingDraft).not.toHaveBeenCalled();
   });
 
-  it("opens protected JSON parameters when the initial DTS read fails", async () => {
+  it.each([true, false])("opens protected JSON parameters when the initial DTS read fails (paged=%s)", async (paged) => {
     const repository = createRepository({
+      getManagedPage: paged ? vi.fn().mockRejectedValue(new TypeError("Failed to fetch")) : undefined,
       getTopology: vi.fn().mockRejectedValue(new TypeError("Failed to fetch"))
     });
     const readProjectBindings = vi.fn().mockResolvedValue({ items: [protectedJsonBinding()] });
@@ -359,6 +432,7 @@ describe("ApiProjectTopologyWorkspace", () => {
       canonicalRepository={protectedRepository(readProjectBindings)} />);
 
     expect(await screen.findByRole("table", { name: "JSON 参数列表" })).toBeInTheDocument();
+    if (paged) expect(repository.getTopology).not.toHaveBeenCalled();
     expect(readProjectBindings).toHaveBeenCalledExactlyOnceWith("aurora");
   });
 

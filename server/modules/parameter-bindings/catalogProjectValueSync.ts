@@ -65,7 +65,7 @@ import type { ObjectStore } from "../logs/objectStore";
 import { loadOrganizationCatalogSnapshot, lockOrganizationModuleRecognition } from "../parameter-modules/recognitionSettings";
 import { lockOrganizationSubjectRegistration } from "../parameter-modules/recognitionLock";
 import { currentManagedSourceBindingPredicate } from "./queries/currentManagedBindings";
-import { readManagedTopologyProperties } from "./queries/managedTopology";
+import { readManagedPropertyPage, readManagedTopologyProperties, type ManagedTopologyProperty } from "./queries/managedTopology";
 import { getManagedTopologyRevision } from "../parameter-topology/repository";
 
 export type CatalogBindingView = {
@@ -439,7 +439,7 @@ export async function listObservedProperties(
   const result = await session.query<ObservedProperty & { expanded: boolean; expandedValue: unknown }>(
     `
     with recursive nodes as materialized (
-      select id, logical_node_id, parent_logical_node_id, node_locator, name, compatible
+      select id, logical_node_id, parent_logical_node_id, compatible
       from dts_logical_node_revisions where config_revision_id=$1
     ), ancestors as (
       select child.id, parent.parent_logical_node_id, parent.compatible,
@@ -460,7 +460,10 @@ export async function listObservedProperties(
       lnr.node_locator as locator,
       lnr.name,
       lnr.compatible,
-      owner.compatible as "ownerCompatible",
+      -- Build one lookup per revision. A join against the recursive CTE can
+      -- rescan all ancestors for every effect on a fresh, unanalyzed import.
+      (select jsonb_object_agg(id, compatible) from ancestors where compatible is not null)
+        ->> lnr.id as "ownerCompatible",
       oe.property_name as "propertyKey",
       po.raw_text as "rawText",
       revision.preprocessing is not null as expanded, po.ast_json as "expandedValue",
@@ -471,8 +474,7 @@ export async function listObservedProperties(
       file.config_set_id as "configSetId", file.current_version_id as "currentFileVersionId"
     from effects oe
     inner join dts_config_revisions revision on revision.id=$1
-    inner join nodes lnr on lnr.id = oe.logical_node_revision_id
-    left join ancestors owner on owner.id=lnr.id and owner.compatible is not null
+    inner join dts_logical_node_revisions lnr on lnr.id = oe.logical_node_revision_id and lnr.config_revision_id=$1
     inner join dts_property_occurrences po on po.id = oe.property_occurrence_id and po.config_revision_id=$1
     inner join project_parameter_file_versions version on version.id = po.file_version_id
     inner join project_parameter_files file on file.id = version.file_id
@@ -1147,20 +1149,27 @@ const assignedValueReleaseIds = `array(select distinct event.catalog_release_id
     and event.new_current_value_id=value.id and event.old_current_value_id is distinct from value.id
     and event.new_effective_revision_id=value.definition_revision_id)`;
 
+type ManagedRevision = NonNullable<Awaited<ReturnType<typeof getManagedTopologyRevision>>>;
+type ManagedSelection = {
+  configSetId: string; revision: ManagedRevision; properties: ManagedTopologyProperty[];
+  currentCatalog: CatalogSnapshot | null;
+};
+
 async function readRevisionCatalogParameters(
   pool: CatalogReadTransaction, auth: AuthContext, input: CatalogBindingListInput & { revisionId: string },
+  page?: ManagedSelection,
 ): Promise<ProjectProtectedParameter[]> {
   if (!auth.user.isActive || !canViewParameters(auth)) throw new ApiError("FORBIDDEN", "Project parameter scope is required.");
   const organizationId = parameterOrganizationId(auth);
-  const selected = (await pool.query<{ config_set_id: string }>(
+  const configSetId = page?.configSetId ?? (await pool.query<{ config_set_id: string }>(
     "select config_set_id from public.dts_config_revisions where organization_id=$1 and project_id=$2 and id=$3",
     [organizationId, input.projectId, input.revisionId],
-  )).rows[0];
-  if (!selected) return [];
-  const scope = { organizationId, projectId: input.projectId, configSetId: selected.config_set_id, revisionId: input.revisionId };
-  const revision = await getManagedTopologyRevision(pool, scope);
+  )).rows[0]?.config_set_id;
+  if (!configSetId) return [];
+  const scope = { organizationId, projectId: input.projectId, configSetId, revisionId: input.revisionId };
+  const revision = page?.revision ?? await getManagedTopologyRevision(pool, scope);
   if (!revision) return [];
-  const properties = await readManagedTopologyProperties(pool, { ...scope, current: revision.current, enablementSourceBase: revision.enablementSourceBase });
+  const properties = page?.properties ?? await readManagedTopologyProperties(pool, { ...scope, current: revision.current, enablementSourceBase: revision.enablementSourceBase });
   // DTS IDs are already proven at their winning declarations. JSON uses its separate
   // current, same-set value policy, including the unmaterialized draft fallback.
   const candidates = await pool.query<CatalogBindingRow & { release_ids: string[] }>(`
@@ -1174,7 +1183,7 @@ async function readRevisionCatalogParameters(
         from parameter_catalog.project_value_source_pins pin
         join parameter_catalog.current_project_parameter_bindings b on b.id=pin.binding_id and b.current_value_id=pin.project_value_id
         join public.dts_config_revisions pinned on pinned.id=pin.config_revision_id and pinned.config_set_id=$5
-        where pin.organization_id=$1 and pin.project_id=$2 and pin.format='json'
+        where $11::boolean and pin.organization_id=$1 and pin.project_id=$2 and pin.format='json'
           and ${currentManagedSourceBindingPredicate("b", 1)}
           and (pin.config_revision_id=$3 or ($6::boolean and not exists (
             select 1 from parameter_catalog.project_value_source_pins other where other.config_revision_id=$3)))
@@ -1194,13 +1203,17 @@ async function readRevisionCatalogParameters(
       where value.source_ref <> 'canonical-binding-identity' and ($7::text is null or b.id=$7)
         and ($8::text[] is null or placement.module_id=any($8::text[])) and ($9::text is null or module.name=$9)
       order by b.id`, [organizationId, input.projectId, input.revisionId, properties.map(property => property.pinId),
-        selected.config_set_id, revision.status === "draft", input.bindingId ?? null, input.moduleIds ?? null, input.module ?? null,
-        revision.current]);
+        configSetId, revision.status === "draft", input.bindingId ?? null, input.moduleIds ?? null, input.module ?? null,
+        revision.current, page === undefined]);
   const bindings = candidates.rows.map(row => {
     if (row.release_ids.length !== 1) throw new ApiError("CONFLICT", "Selected value has no unambiguous historical Catalog release.");
     return { ...row, catalog_release_id: row.release_ids[0] };
   });
-  const rows = await hydrateCatalogBindingRows(pool, bindings, new Map(), input.q?.toLowerCase());
+  // The current projection includes the same immutable revision history as a
+  // pinned projection of that release. Older releases still use exact pins.
+  const snapshots = new Map<string, CatalogSnapshot>();
+  if (page?.currentCatalog) snapshots.set(page.currentCatalog.release.id, page.currentCatalog);
+  const rows = await hydrateCatalogBindingRows(pool, bindings, snapshots, input.q?.toLowerCase());
   return input.limit === undefined ? rows : rows.slice(0, input.limit);
 }
 
@@ -1253,12 +1266,16 @@ export async function listCatalogBindingRowsForProject(
 ): Promise<CatalogBindingView[]> {
   const pool = getRootPostgresPool(db);
   if (!pool) return [];
+  return withBindingSnapshot(pool, tx => listCatalogBindingRowsInSnapshot(tx, auth, input));
+}
+
+async function withBindingSnapshot<T>(pool: pg.Pool, read: (tx: CatalogReadTransaction) => Promise<T>): Promise<T> {
   const client = await pool.connect();
   let destroy = false;
   try {
     await client.query("begin isolation level repeatable read read only");
     await disableBindingReadJit(client);
-    const rows = await listCatalogBindingRowsInSnapshot(catalogReadTransaction(client, pool), auth, input);
+    const rows = await read(catalogReadTransaction(client, pool));
     await client.query("commit");
     return rows;
   } catch (error) {
@@ -1269,23 +1286,61 @@ export async function listCatalogBindingRowsForProject(
   }
 }
 
+/** Tree, admitted pins and values must be resolved in a single database snapshot. */
+export async function readManagedPage<T>(
+  db: Database,
+  auth: AuthContext,
+  input: { projectId: string; configSetId: string; revisionId: string | null; offset: number; limit: number },
+  project: (tx: Queryable, page: {
+    revision: ManagedRevision;
+    total: number; properties: ManagedTopologyProperty[]; bindings: CatalogBindingView[];
+  }) => Promise<T>,
+) {
+  if (!auth.user.isActive || !canViewParameters(auth)) throw new ApiError("FORBIDDEN", "Project parameter scope is required.");
+  const pool = getRootPostgresPool(db);
+  if (!pool) throw new ApiError("INTERNAL_ERROR", "A database pool is required for managed pages.");
+  // Only a pool-owned, committed read can populate the kernel's single-flight
+  // cache. Recheck the release, role and owner epoch in our own snapshot below.
+  await readBindingCatalog(pool);
+  return withBindingSnapshot(pool, async tx => {
+    const scope = { organizationId: parameterOrganizationId(auth), projectId: input.projectId, configSetId: input.configSetId };
+    const revision = await getManagedTopologyRevision(tx, { ...scope, revisionId: input.revisionId });
+    if (!revision) throw new ApiError("NOT_FOUND", "Config revision was not found.");
+    const { total, properties } = await readManagedPropertyPage(tx, {
+      ...scope, revisionId: revision.id, current: revision.current, enablementSourceBase: revision.enablementSourceBase,
+    }, input.limit, input.offset);
+    const bindings = properties.length ? await listCatalogBindingRowsInSnapshot(tx, auth, {
+      projectId: input.projectId, revisionId: revision.id,
+    }, { configSetId: input.configSetId, revision, properties, currentCatalog: await readBindingCatalog(tx) }) : [];
+    if (bindings.length !== properties.length || bindings.some((row, i) => row.id !== properties[i]?.bindingId)) {
+      throw new ApiError("CONFLICT", "The selected page does not match its managed sources.");
+    }
+    return project(tx, { revision, total, properties, bindings });
+  });
+}
+
+async function readBindingCatalog(pool: CatalogReadTransaction | pg.Pool) {
+  const pointer = await readCurrentCatalogPointer(pool);
+  const current = pointer.kind === "installed"
+    ? await createCatalogKernel(pool).loadCurrentCatalog(pinOf(pointer.current.id, pointer.current.digest))
+    : null;
+  return current?.ok ? current.value : null;
+}
+
 async function listCatalogBindingRowsInSnapshot(
   pool: CatalogReadTransaction,
   auth: AuthContext,
   input: CatalogBindingListInput,
+  page?: ManagedSelection,
 ): Promise<CatalogBindingView[]> {
   const protectedRows = input.revisionId
-    ? await readRevisionCatalogParameters(pool, auth, { ...input, revisionId: input.revisionId })
+    ? await readRevisionCatalogParameters(pool, auth, { ...input, revisionId: input.revisionId }, page)
     : input.limit === undefined
       ? await readProjectProtectedParameters(pool, { invocation: parameterInvocation(auth) ?? createUserInvocation(auth), projectId: input.projectId })
       : await readBoundedCatalogParameters(pool, auth, { ...input, limit: input.limit });
   const rows = protectedRows.filter(row => row.pin.source.sourceRef !== "canonical-binding-identity");
   if (rows.length === 0) return [];
-  const pointer = await readCurrentCatalogPointer(pool);
-  const current = pointer.kind === "installed"
-    ? await createCatalogKernel(pool).loadCurrentCatalog(pinOf(pointer.current.id, pointer.current.digest))
-    : null;
-  const currentCatalog = current?.ok ? current.value : null;
+  const currentCatalog = page ? page.currentCatalog : await readBindingCatalog(pool);
   // Each selected value already passed admission in this transaction. Live reads
   // must still agree with the binding's current pointers. A historical read
   // follows the selected immutable pin even after a later value is approved.
@@ -1397,8 +1452,10 @@ async function listCatalogBindingRowsInSnapshot(
     }>(`select node.file_version_id, property.name, property.start_offset, property.end_offset, node.node_path
         from public.dts_nodes node join public.dts_properties property on property.node_id = node.id
         where node.file_version_id = any($1::text[]) and property.start_offset is not null and property.end_offset is not null
-          and property.name = any($2::text[])`,
-      [[...versions], [...new Set(locator.rows.map(row => row.property_name).filter(name => name !== null))]]);
+          and property.name = any($2::text[])
+          and ($3::integer[] is null or property.start_offset = any($3::integer[]))`,
+      [[...versions], [...new Set(locator.rows.map(row => row.property_name).filter(name => name !== null))],
+        page ? locator.rows.map(row => row.start_offset) : null]);
     for (const path of paths.rows) {
       const key = JSON.stringify([path.file_version_id, path.name, path.start_offset, path.end_offset]);
       for (const id of spans.get(key) ?? []) locators.get(id)!.source_node_path = path.node_path;

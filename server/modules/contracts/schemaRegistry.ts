@@ -819,6 +819,16 @@ export const schemaRegistry: Record<string, ContractSchemaRef> = {
     tags: ["parameters"], responseBody: "RevisionIncludeSources",
     additionalResponses: { "403": "ErrorResponse", "404": "ErrorResponse" }
   },
+  "parameterTopology.getManagedPage": {
+    summary: "Read a revision-scoped page of managed DTS bindings and their effective nodes",
+    tags: ["parameters"],
+    responseBody: "ParameterManagedPageResponse",
+    requestParameters: [
+      { name: "limit", in: "query", schema: { type: "integer" }, description: "1–100; defaults to 100." },
+      { name: "offset", in: "query", schema: { type: "integer" }, description: "Number of bindings to skip, 0–2147483647. Defaults to 0." }
+    ],
+    additionalResponses: { "400": "ErrorResponse", "403": "ErrorResponse", "404": "ErrorResponse" }
+  },
   "parameterTopology.getTopology": {
     summary: "Read the full device tree, the managed effective tree summary, or one managed node and its ordered sources",
     tags: ["parameters"],

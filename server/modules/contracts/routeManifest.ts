@@ -558,6 +558,13 @@ export const routeManifest = [
     stability: "mvp"
   },
   {
+    id: "parameterTopology.getManagedPage",
+    method: "GET",
+    path: "/api/v2/projects/:projectId/config-sets/:configSetId/revisions/:revisionId/managed-page",
+    module: "parameters",
+    stability: "mvp"
+  },
+  {
     id: "parameterTopology.getTopology",
     method: "GET",
     path: "/api/v2/projects/:projectId/config-sets/:configSetId/revisions/:revisionId/topology",

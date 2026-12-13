@@ -25,7 +25,7 @@ import { canAdminParameters, canEditParameters, canViewParameters } from "../par
 import type { TrustedSensitiveNodeWriteContext } from "../parameter-kernel/sensitiveNode";
 import { getRootPostgresPool, type Database, type Queryable } from "../../shared/database/client";
 import { ApiError, pinnedSourceGraphConflict } from "../../shared/http/errors";
-import { readCanonicalBindingChangeHistory } from "../parameter-bindings/catalogProjectValueSync";
+import { readCanonicalBindingChangeHistory, readManagedPage } from "../parameter-bindings/catalogProjectValueSync";
 import { disableBindingReadJit } from "../parameter-bindings/readTransaction";
 import { readManagedTopologyProperties } from "../parameter-bindings/queries/managedTopology";
 import {
@@ -154,6 +154,30 @@ const topologyDiagnostics = (rows: Awaited<ReturnType<typeof listRevisionDiagnos
   ...(item.startColumn !== undefined ? { startColumn: item.startColumn } : {}),
   ...(item.guidance ? { guidance: item.guidance } : {})
 }));
+
+export async function getManagedPage(db: Database, auth: AuthContext, input: {
+  projectId: string; configSetId: string; revisionId: string; offset: number; limit: number;
+}) {
+  requireCanView(auth);
+  return readManagedPage(db, auth, {
+    ...input, revisionId: CURRENT_REVISION_ALIASES.has(input.revisionId) ? null : input.revisionId,
+  }, async (tx, { revision, properties, bindings, total }) => {
+    const ids = [...new Set(properties.map(property => property.logicalNodeId))];
+    const nodeRows = ids.length ? await listManagedTopologyNodes(tx, revision.id, ids) : [];
+    const nodes = await buildManagedTopology(tx, revision.id, nodeRows, properties);
+    const primaryDtsSource = await getRevisionPrimaryDtsSource(tx, revision.id);
+    const diagnostics = topologyDiagnostics(await listRevisionDiagnostics(tx, revision.id));
+    return {
+      offset: input.offset, total,
+      bindings: bindings.map(({ typedValue, ...row }) => projectBindingDtoSchema.parse({ ...row, effectiveValue: typedValue })),
+      tree: {
+        view: EFFECTIVE_TOPOLOGY_VIEW, scope: "managed" as const, revisionId: revision.id,
+        configSetId: input.configSetId, projectId: input.projectId, status: revision.status,
+        incompleteBase: revision.incompleteBase, diagnostics, nodes, ...(primaryDtsSource && { primaryDtsSource }),
+      },
+    };
+  });
+}
 
 async function getManagedTopology(db: Database, organizationId: string, input: TopologyInput) {
   return db.transaction(async tx => {

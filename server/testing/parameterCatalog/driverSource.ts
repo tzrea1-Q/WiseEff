@@ -77,6 +77,8 @@ export async function installDriverSourceFixture(
     reason: string;
     legacyPlacement?: boolean;
     reloadDefinitionId?: string;
+    /** Capacity fixture only. Each driver receives a disjoint block of numeric properties. */
+    capacityPropertiesPerDriver?: number;
     additionalDrivers?: {
       subjectId: string;
       compatible: string;
@@ -112,6 +114,23 @@ export async function installDriverSourceFixture(
         sibling.content.revision.valueSchema = {type: "array", items: {type: itemType}};
         if (driver.definition.supportsDtsHotReload) sibling.content.revision.supportsDtsHotReload = true;
         first.documents.push(sibling);
+      }
+    }
+    if (input.capacityPropertiesPerDriver) {
+      const drivers = [input.subjectId, ...input.additionalDrivers.map(row => row.subjectId)];
+      first.documents = first.documents.filter(doc => doc.kind !== "definition");
+      for (const subjectId of drivers) {
+        for (let index = 0; index < input.capacityPropertiesPerDriver; index++) {
+          const sibling = structuredClone(definition);
+          const key = `capacity_${index}`;
+          sibling.content.id = `pdef_${subjectId}_${index}`;
+          sibling.content.subjectId = subjectId;
+          sibling.content.propertyKey = key;
+          sibling.content.revision.id = `drev_${subjectId}_${index}_1`;
+          sibling.content.revision.matching.sourceProperty = key;
+          sibling.content.revision.displayName = key;
+          first.documents.push(sibling);
+        }
       }
     }
     refreshAuthoritativeSource(first);

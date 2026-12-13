@@ -43,7 +43,7 @@ import {
   type DtsParameterEdit
 } from "./DtsBindingDetailDialog";
 import type { PendingBindingDraft } from "./draftTrayTypes";
-import { DtsParameterWorkbenchTable } from "./DtsParameterWorkbenchTable";
+import { DtsParameterWorkbenchTable, type RemoteParameterPage } from "./DtsParameterWorkbenchTable";
 import { DtsTopologyNavigator } from "./DtsTopologyNavigator";
 import { useModuleNodeSelection } from "@/hooks/useModuleNodeSelection";
 import { ProjectPrimaryDtsViewer } from "./ProjectPrimaryDtsViewer";
@@ -58,6 +58,7 @@ type PrimaryDtsSource = {
 };
 
 export type DtsParameterWorkbenchProps = {
+  remotePage?: RemoteParameterPage;
   projectId?: string;
   organizationId?: string;
   projectName?: string;
@@ -190,6 +191,7 @@ function nodePath(roots: DtsWorkbenchTreeNode[], nodeId: string): string[] {
 }
 
 export function DtsParameterWorkbench({
+  remotePage,
   projectId,
   organizationId,
   projectName,
@@ -268,6 +270,10 @@ export function DtsParameterWorkbench({
   const detailOpenerRef = useRef<HTMLElement | null>(null);
   const pendingFocusRestoreRef = useRef<HTMLElement | null>(null);
   const listScrollXRef = useRef<HTMLDivElement | null>(null);
+  const listScrollYRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (listScrollYRef.current) listScrollYRef.current.scrollTop = 0;
+  }, [remotePage?.offset, remotePage?.limit]);
   const listScrollRailRef = useRef<HTMLDivElement | null>(null);
   const listScrollSyncing = useRef(false);
   useHorizontalDragScroll(listScrollXRef);
@@ -280,6 +286,10 @@ export function DtsParameterWorkbench({
   );
   const tree = moduleTree;
   const [selectedNodeId, setSelectedNodeId] = useModuleNodeSelection((nodeId) => treeContainsNode(tree, nodeId));
+  useEffect(() => {
+    // A URL module selection can include rows outside the visible server page.
+    if (selectedNodeId) remotePage?.onLoadAll();
+  }, [selectedNodeId, remotePage]);
   const selectedNodeExists = selectedNodeId ? treeContainsNode(tree, selectedNodeId) : true;
   const effectiveSelectedNodeId = selectedNodeExists ? selectedNodeId : null;
 
@@ -551,6 +561,7 @@ export function DtsParameterWorkbench({
     const bindingId = Object.entries(localDraftBag).find(([, draft]) => !draft.saved)?.[0];
     if (!bindingId) return;
     if (!visibleRows.some((row) => row.bindingId === bindingId)) {
+      remotePage?.onLoadAll();
       setQuery("");
       setModuleFilter([]);
       setSelectedNodeId(null);
@@ -671,7 +682,7 @@ export function DtsParameterWorkbench({
       data-revision-id={revisionId}
     >
       {/* The shell TopBar owns the page title; the workbench starts at the toolbar. */}
-      <NavigatorWorkbench pageKey="parameters" navigatorLabel="模块导航" resizableNavigator
+      <NavigatorWorkbench pageKey="parameters" navigatorLabel={remotePage ? "本页模块" : "模块导航"} resizableNavigator
         taskLabel={resultsMode === "parameters" ? "DTS 参数列表" : "DTS 源码结果"}
         taskClassName="dts-workbench-list"
         panelId={`${resultsId}-${resultsMode}-panel`} tabId={`${resultsId}-${resultsMode}-tab`}
@@ -684,7 +695,10 @@ export function DtsParameterWorkbench({
           <span>{resultsMode === "dtsSource" ? "查找源码" : "搜索参数"}</span>
           <SearchField
             value={query}
-            onValueChange={setQuery}
+            onValueChange={value => {
+              setQuery(value);
+              if (resultsMode === "parameters" && value.trim()) remotePage?.onLoadAll();
+            }}
             ariaLabel={resultsMode === "dtsSource" ? "在 DTS 源码中查找" : "搜索 DTS 参数"}
             placeholder={resultsMode === "dtsSource" ? "在 DTS 文本中查找" : "参数名、模块、器件、路径或值"}
             onKeyDown={(event) => {
@@ -740,13 +754,13 @@ export function DtsParameterWorkbench({
                 onClick={() => onExportRows(visibleRows)}
               >
                 <Download size={15} strokeWidth={1.9} aria-hidden="true" />
-                导出当前结果
+                {remotePage ? "导出本页" : "导出当前结果"}
               </button>
             ) : null}
         context={<>
           <div className="parameter-workbench-context" aria-label="当前参数范围">
-            <div><span title={scopeLabel}>{scopeLabel}</span><span role="status">{visibleRows.length} / {currentRows.length} 个参数</span>{activeModuleFilter.length ? <span>已筛选 {activeModuleFilter.length} 个模块</span> : null}</div>
-            <div>{localChangeCount ? <button className="button subtle" type="button" onClick={resumeUnsavedDraft}>继续未保存修改（{localChangeCount}）</button> : null}{query || effectiveSelectedNodeId || activeModuleFilter.length ? <button className="button subtle" type="button" onClick={() => { setQuery(""); setModuleFilter([]); setSelectedNodeId(null); }}>清除筛选</button> : null}</div>
+            <div><span title={scopeLabel}>{scopeLabel}</span><span role="status">{remotePage ? `本页 ${visibleRows.length} / 共 ${remotePage.total}` : `${visibleRows.length} / ${currentRows.length}`} 个参数</span>{activeModuleFilter.length ? <span>已筛选 {activeModuleFilter.length} 个模块</span> : null}</div>
+            <div>{remotePage ? <button className="button subtle" type="button" onClick={remotePage.onLoadAll}>加载全部参数</button> : null}{localChangeCount ? <button className="button subtle" type="button" onClick={resumeUnsavedDraft}>继续未保存修改（{localChangeCount}）</button> : null}{query || effectiveSelectedNodeId || activeModuleFilter.length ? <button className="button subtle" type="button" onClick={() => { setQuery(""); setModuleFilter([]); setSelectedNodeId(null); }}>清除筛选</button> : null}</div>
           </div>
         {currentEdits ? <div
           className="dts-parameter-workbench__current-edits dts-draft-tray"
@@ -787,13 +801,17 @@ export function DtsParameterWorkbench({
                 ref={listScrollXRef}
                 className="dts-workbench-list__scroll-x"
               >
-                <div className="dts-workbench-list__scroll-y">
+                <div ref={listScrollYRef} className="dts-workbench-list__scroll-y">
                   <DtsParameterWorkbenchTable
+                    remotePage={remotePage}
                     rows={visibleRows}
                     scopeKey={JSON.stringify([projectId, configSetId, deferredQuery, effectiveSelectedNodeId])}
                     moduleFilterSelected={activeModuleFilter}
                     moduleFilterNodes={moduleFilterNodes}
-                    onModuleFilterChange={setModuleFilter}
+                    onModuleFilterChange={selection => {
+                      remotePage?.onLoadAll();
+                      setModuleFilter(selection);
+                    }}
                     onModuleFilterClear={() => setModuleFilter([])}
                     selectedBindingId={selectedBindingId}
                     draftBindingIds={draftBindingIds}

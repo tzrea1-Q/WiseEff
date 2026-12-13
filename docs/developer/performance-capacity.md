@@ -14,3 +14,18 @@ Run each stage against the same fixtures before and after changes. Keep the auth
 6. Capacity. Combine 100 populated projects × 3,000 current instances with 10,000 definitions and historical revisions. Exercise 1, 10 and 30 readers with two writers on a staging replica. Record p50/p95/p99, failures, queue drain, memory, locks and object reads.
 
 Targets under mixed traffic are p95 below 300 ms for /me and one second for core first-page requests, fewer than 1 MiB of uncompressed first-page data and zero erroneous sign-outs. Track job acknowledgment separately from completion. Small fixture tests cannot establish production capacity.
+
+## Second iteration and acceptance
+
+1. First-page reads. Return at most 200 bindings with the nodes needed to display the page. Resolve current once and pin subsequent pages to that revision. Compare concatenated pages with the complete result. Cover revoked access, foreign scope, last page, deep links and drafts. Preserve global operations when they require complete data.
+2. Usage. Aggregate current bindings and values by organization, project and definition. Reconcile backfill against source rows. Test insert, value change, retirement, rollback, concurrency and restricted projects. Keep project evidence validation and visibility checks.
+3. Revision transactions. Time files, nodes, evidence, bindings and commit separately. Repeat the 1,032-file, 3,072-instance case. Verify source, history, rollback and replay. Keep authorization, version and validation checks under lock.
+4. Mixed load. Rehearse one project before building 100. Assert 3,000 current bindings per project and 10,000 definitions. Separate setup and workload timings. Only report percentiles and failure rates for actual runs. Keep the original targets for any unmet gates.
+
+### Reproduce the populated workload
+
+Use only an isolated PostgreSQL test cluster with the test extensions and lab role provisioning privileges. Set TEST_DATABASE_URL to its administrator URL and configure the test DTS tools. From the repository root run `node --import tsx scripts/benchmark-project-capacity.ts 1` for a rehearsal. Replace 1 with 100 for the combined run. The runner creates a disposable database and local object store. Allow time for 100 sequential revisions and multiple gigabytes of free space. Never target a deployment.
+
+Each project rotates through 30 of 100 drivers with 100 properties each. The harness submits preview and apply, verifies the stored counts and analyzes the database. With 100 projects each definition must have 30 projects and 30 current values on the sampled library page. At each level (1, 10, 30 distinct readers), up to two additional sessions perform readiness and baseline creation while readers alternate session checks, managed pages and library reads. The test fails on HTTP errors or incorrect sampled results. Compare the mixed-load records with the targets above, including unsuccessful calls. Mixed-stage records sample pool queues, process RSS and database lock waiters every 100 ms and count object reads. Client and server share a process. This short burst with synthetic integers does not measure browser rendering, sustained throughput, long histories or production storage latency.
+
+The usage cache retains eight pages per database pool, limited to 100 definitions per page and 15,000 project/definition pairs per page. Only organization-wide readers reuse summaries. Cold, restricted and oversized reads use the evidence query. Transactional project stamps invalidate affected projects, and catalog changes invalidate all pages. Monitor cold latency separately.

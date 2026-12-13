@@ -44,15 +44,45 @@ const enablementPropertyProof = `(
  * pin survives an unrelated ingest only when its immutable file version and source span
  * still win on the same logical instance. A pin can never prove a preceding revision.
  */
-export async function readManagedTopologyProperties(db: Queryable, input: {
+type ManagedScope = {
   organizationId: string; projectId: string; configSetId: string; revisionId: string;
-  current: boolean; enablementSourceBase?: string | null; logicalNodeId?: string; proveAncestor?: boolean;
-}): Promise<ManagedTopologyProperty[]> {
+  current: boolean; enablementSourceBase?: string | null;
+};
+
+type ManagedLookup = ManagedScope & { logicalNodeId?: string; proveAncestor?: boolean };
+
+// Same-revision specialization of managed_dts_pin_effect (0394). Scope, the
+// source occurrence and binding ownership were checked by candidates. Original
+// and requested nodes coincide, so there is no cross-revision span fallback.
+// Keep the full canonical proof for carried pins and enablement drafts.
+const pageProof = `(
+  select node.logical_node_id,node.id as node_revision_id,winner.property_name,winner.id as effect_id
+  from public.dts_logical_node_revisions node
+  join public.dts_config_revision_members member on member.config_revision_id=$4
+    and member.file_id=candidate.file_id and member.file_version_id=candidate.file_version_id
+  join lateral (
+    select e.id,e.effect_kind,e.property_name,e.property_occurrence_id,e.node_occurrence_id
+    from public.dts_occurrence_effects e
+    where e.config_revision_id=$4 and e.logical_node_revision_id=node.id and e.property_name=candidate.property_name
+    order by e.source_order desc,e.id desc limit 1
+  ) winner on winner.effect_kind in ('set','override') and winner.property_occurrence_id=candidate.property_occurrence_id
+  join public.dts_property_occurrences source
+    on source.id=winner.property_occurrence_id and source.node_occurrence_id=winner.node_occurrence_id
+    and source.config_revision_id=$4 and source.property_name=candidate.property_name
+    and source.file_version_id=candidate.file_version_id
+  where candidate.config_revision_id=$4 and candidate.format='dts'
+    and node.config_revision_id=$4 and node.logical_node_id=candidate.logical_node_id
+  union all
+  select * from parameter_catalog.managed_dts_pin_effect(candidate.pin_id,$4)
+  where candidate.config_revision_id<>$4
+)`;
+
+function managedPropertyQuery(input: ManagedLookup, paged = false) {
   const enablementBase = input.current ? input.enablementSourceBase : null;
-  const proof = enablementBase ? enablementPropertyProof : "parameter_catalog.managed_dts_pin_effect(candidate.pin_id,$4)";
+  const proof = enablementBase ? enablementPropertyProof : paged ? pageProof : "parameter_catalog.managed_dts_pin_effect(candidate.pin_id,$4)";
   // Resolve governance once per request, then verify each distinct binding's
   // nominated pin. Inlining these sets can repeat the same governance joins for every pin.
-  const result = await db.query<ManagedTopologyProperty>(`
+  const text = `
     with scope as (
       select $5::boolean and not exists (
         select 1 from parameter_catalog.dts_managed_scope_closures closure where closure.config_revision_id=$4 and closure.superseded
@@ -77,9 +107,14 @@ export async function readManagedTopologyProperties(db: Queryable, input: {
        where not (select live from scope) and receipt.config_revision_id=$4
     ), candidates as materialized (
       select distinct on (binding.id) binding.id, occurrence.logical_node_id, pin.id as pin_id, pin.project_value_id, pin.config_revision_id,
+             pin.file_id, pin.file_version_id, pin.property_occurrence_id, pin.format,
              pin.locator->>'propertyName' as property_name, pin.value_state
         from selected_pins selected
-        join parameter_catalog.project_value_source_pins pin on pin.id=selected.id
+        -- Resolve each unique pin by primary key. Otherwise a low estimate for
+        -- candidates can cause a scan of all selected pins for every binding.
+        cross join lateral (
+          select * from parameter_catalog.project_value_source_pins where id=selected.id limit 1
+        ) pin
         join parameter_catalog.project_parameter_bindings binding on binding.id=pin.binding_id
          and binding.definition_id=pin.definition_id and binding.organization_id=pin.organization_id
          and binding.project_id=pin.project_id and binding.source_occurrence_id=pin.source_occurrence_id
@@ -108,7 +143,28 @@ export async function readManagedTopologyProperties(db: Queryable, input: {
          ) select 1 from path where id=$6
        ))
      limit case when $8 then 1 end
-  `, [input.organizationId, input.projectId, input.configSetId, input.revisionId, input.current,
-    input.logicalNodeId ?? null, listStructuralPropertyKeys(), input.proveAncestor === true, ...(enablementBase ? [enablementBase] : [])]);
-  return result.rows;
+  `;
+  return { text, values: [input.organizationId, input.projectId, input.configSetId, input.revisionId, input.current,
+    input.logicalNodeId ?? null, listStructuralPropertyKeys(), input.proveAncestor === true, ...(enablementBase ? [enablementBase] : [])] };
+}
+
+export async function readManagedTopologyProperties(db: Queryable, input: ManagedLookup): Promise<ManagedTopologyProperty[]> {
+  const { text, values } = managedPropertyQuery(input);
+  return (await db.query<ManagedTopologyProperty>(text, values)).rows;
+}
+
+/** Count proven winners, never raw candidate pins. Keep the count even beyond the last page. */
+export async function readManagedPropertyPage(db: Queryable, scope: ManagedScope, limit: number, offset: number) {
+  const { text, values } = managedPropertyQuery(scope, true);
+  const result = await db.query<{
+    total: number; properties: ManagedTopologyProperty[];
+  }>(`
+    with admitted as materialized (${text}), page as (
+      select * from admitted order by "bindingId" limit $${values.length + 1} offset $${values.length + 2}
+    )
+    select (select count(*)::int from admitted) as total,
+           coalesce(json_agg(page order by page."bindingId"), '[]'::json) as properties
+      from page
+  `, [...values, limit, offset]);
+  return result.rows[0]!;
 }

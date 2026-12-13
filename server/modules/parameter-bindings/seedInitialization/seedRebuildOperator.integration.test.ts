@@ -363,6 +363,32 @@ describe("reviewed example rebuild preflight on an adopted populated instance", 
     await expect(verifySeedPreservation(db, store, org, baseline)).resolves.toBeUndefined();
   });
 
+  it("allows only catalog and reviewed project usage stamps to advance while retaining every old stripe", async () => {
+    await expect(db.transaction(async tx => {
+      await tx.query(`insert into parameter_catalog.project_usage_epochs (bucket, writer, epoch)
+        values (md5('atlas'), 0, '1'), (md5('custom-preserved'), 0, '1')
+        on conflict (bucket,writer) do update set epoch=excluded.epoch`);
+      const baseline = await captureSeedPreservation(tx, store, org);
+      await tx.query(`insert into parameter_catalog.project_usage_epochs (bucket, writer, epoch)
+        select bucket, slot, pg_current_xact_id() from (values ('*'), (md5('atlas'))) buckets(bucket)
+        cross join generate_series(0,63) slot
+        on conflict (bucket,writer) do update set epoch=excluded.epoch`);
+      await verifySeedPreservation(tx, store, org, baseline);
+      await tx.query(`update parameter_catalog.project_usage_epochs set epoch=pg_current_xact_id()
+        where bucket=md5('custom-preserved') and writer=0`);
+      await expect(verifySeedPreservation(tx, store, org, baseline)).rejects.toThrow("parameter_catalog.project_usage_epochs");
+      await tx.query("update parameter_catalog.project_usage_epochs set epoch='1' where bucket=md5('custom-preserved') and writer=0");
+      await tx.query(`insert into parameter_catalog.project_usage_epochs (bucket, writer, epoch)
+        values (md5('unreviewed-project'), 0, pg_current_xact_id())`);
+      await expect(verifySeedPreservation(tx, store, org, baseline)).rejects.toThrow("parameter_catalog.project_usage_epochs");
+      await tx.query("delete from parameter_catalog.project_usage_epochs where bucket=md5('unreviewed-project')");
+      await verifySeedPreservation(tx, store, org, baseline);
+      await tx.query("delete from parameter_catalog.project_usage_epochs where bucket=md5('atlas')");
+      await expect(verifySeedPreservation(tx, store, org, baseline)).rejects.toThrow("parameter_catalog.project_usage_epochs");
+      throw new Error("rollback usage stripe fixture");
+    })).rejects.toThrow("rollback usage stripe fixture");
+  });
+
   it("plans without writing and binds the real persisted actor and all reviewed identities", async () => {
     const before = await db.query("select count(*)::int as n from project_parameter_plane_archives");
     plan = await planSeedRebuild(ctx(), input);

@@ -245,6 +245,7 @@ describe("canonical parameter Catalog schema", () => {
       "project_parameter_source_occurrences",
       "project_parameter_values",
       "project_source_member_tombstones",
+      "project_usage_epochs",
       "project_value_source_pins",
       "source_binding_suspension_receipts",
       "subject_placements",

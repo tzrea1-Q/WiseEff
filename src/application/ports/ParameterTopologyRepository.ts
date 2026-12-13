@@ -150,6 +150,9 @@ export type ReattributeParameterSpecInput = {
 };
 
 export interface ParameterTopologyRepository {
+  getManagedPage?(
+    projectId: string, configSetId: string, revisionId: string, offset: number, limit: number
+  ): Promise<{ tree: TopologyTree; bindings: ProjectParameterBinding[]; total: number; offset: number }>;
   listBindings(
     projectId: string,
     revisionId: string,

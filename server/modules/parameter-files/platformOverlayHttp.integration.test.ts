@@ -17,7 +17,7 @@ import { loadDtsPlatformMounts } from "../parameter-topology/platformComposition
 import { parseDtsValue } from "../dts";
 import { createTrustedRefusalAuditSink } from "../audit/trustedRefusalSink";
 import type { DtsPlatformDraft, DtsPlatformDraftRef, DtsPlatformSummary } from "../contracts/dtoSchemas/dtsPlatformVersions";
-import { parameterTopologyResponseSchema } from "../contracts/dtoSchemas/dtsStructure";
+import { parameterManagedPageResponseSchema, parameterTopologyResponseSchema } from "../contracts/dtoSchemas/dtsStructure";
 import type { ProjectIncludeResolution } from "../contracts/dtoSchemas/canonicalMemberAddition";
 import type { ProjectSourceArchivePreview, ProjectSourceDraft, ProjectSourceDraftSave } from "../contracts/dtoSchemas/projectSourceDraft";
 import { configSetPackageManifestName } from "../contracts/dtoSchemas/configSetPackage";
@@ -654,6 +654,28 @@ describe("platform baselines and product overlays through the project workbench"
     expect(full.body.item.nodes.flatMap(node => node.effects)).toHaveLength(9);
     expect(managed.body.item.nodes.map(node => node.locator).sort()).toEqual(["/", "/cell-table", "/text-table"]);
     expect(managed.body.item.nodes.flatMap(node => node.effects.map(effect => effect.propertyName))).toEqual(["temp_para", "temp_para"]);
+    const pages = `/api/v2/projects/${scopedProjectId}/config-sets/${set.id}/revisions`;
+    const page = (id: string, offset: number) => call<{item: {
+      tree: EffectiveTree; total: number; offset: number; bindings: typeof bindings.body.items;
+    }}>(`${pages}/${id}/managed-page?offset=${offset}&limit=1&organizationId=${encodeURIComponent(org)}`);
+    const first = await page("current", 0);
+    expect(first.status, first.bodyText).toBe(200);
+    const pinned = first.body.item.tree.revisionId;
+    expect(pinned).toBe(applied.body.item.configRevisionId);
+    const second = await page(pinned, 1);
+    expect(second.status, second.bodyText).toBe(200);
+    for (const [offset, response] of [first, second].entries()) {
+      expect(parameterManagedPageResponseSchema.parse(response.body)).toEqual(response.body);
+      const item = response.body.item;
+      expect(item).toMatchObject({ offset, total: 2, tree: { revisionId: pinned, scope: "managed", projectId: scopedProjectId } });
+      expect(item.bindings).toHaveLength(1);
+      expect(item.tree.nodes).toHaveLength(2);
+      expect(item.tree.nodes.flatMap(node => node.effects)).toHaveLength(1);
+      expect(item.bindings[0]).toEqual([...bindings.body.items].sort((a,b) => a.id.localeCompare(b.id))[offset]);
+    }
+    expect((await page(pinned, 2)).body.item).toMatchObject({total:2, offset:2, bindings:[], tree:{nodes:[]}});
+    expect((await page("unknown-revision", 0)).status).toBe(404);
+    expect((await call(`${pages.replace(scopedProjectId, projectId)}/${pinned}/managed-page`)).status).toBe(404);
     const fullBytes = Buffer.byteLength(full.bodyText);
     const managedBytes = Buffer.byteLength(managed.bodyText);
     expect(managedBytes).toBeLessThan(fullBytes);
@@ -986,6 +1008,15 @@ describe("platform baselines and product overlays through the project workbench"
       .toEqual(manifest.rows.map(row => [row.file_id,row.file_version_id]).sort());
     expect((await readiness()).body.item.level).toBe("in-sync");
     if (instances) {
+      const pageStart = performance.now();
+      const first = await call(`/api/v2/projects/${projectId}/config-sets/${set.id}/revisions/current/managed-page`);
+      const pageMs = Math.round(performance.now() - pageStart);
+      expect(first.status, first.bodyText).toBe(200);
+      const page = parameterManagedPageResponseSchema.parse(first.body).item;
+      expect(page).toMatchObject({ total: instances, offset: 0, tree: { revisionId: revision } });
+      expect(page.bindings).toHaveLength(100);
+      expect(page.tree.nodes).toHaveLength(101);
+      expect(page.tree.nodes.flatMap(node => node.effects)).toHaveLength(100);
       const readsMs: number[] = [];
       for (let round = 0; round < 3; round++) {
         const begin = performance.now();
@@ -994,7 +1025,8 @@ describe("platform baselines and product overlays through the project workbench"
         expect(bindings.status).toBe(200);
         expect(bindings.body.items).toHaveLength(instances);
       }
-      console.info(JSON.stringify({event:"capacity-sample",instances,applyMs,readsMs,releaseReads:keys.length}));
+      console.info(JSON.stringify({event:"capacity-sample",instances,applyMs,pageMs,pageBytes:Buffer.byteLength(first.bodyText),
+        readsMs,releaseReads:keys.length}));
     }
   }, 180_000);
 
