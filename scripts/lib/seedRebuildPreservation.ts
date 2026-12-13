@@ -83,9 +83,11 @@ const PUBLICATION_APPEND_RELATIONS = new Set([
   "parameter_catalog.catalog_activation_receipts",
 ]);
 
+const USAGE_EPOCHS = "parameter_catalog.project_usage_epochs";
 const PUBLICATION_MUTABLE_RELATIONS = new Map<string, readonly string[]>([
   ["parameter_catalog.catalog_state", ["current_catalog_release_id"]],
   ["parameter_catalog.parameter_definitions", ["current_revision_id"]],
+  [USAGE_EPOCHS, ["epoch"]],
 ]);
 
 type PreservationMode =
@@ -127,6 +129,7 @@ type QuerySpec = {
   predicate: string;
   args: unknown[];
   ignoredColumns: readonly string[];
+  mutableScope?: string;
 };
 
 type Classification = {
@@ -329,8 +332,23 @@ function querySpec(
     return { ...target, ignoredColumns };
   }
   if (usesPrimaryKeys(mode)) {
+    const existing = `${keyExpression(row.primaryKeyColumns)} = any($1::text[])`;
+    if (row.relation === USAGE_EPOCHS) {
+      // 0400 upserts writer stripes during catalog publication and project
+      // replacement. Preserve every old key and every other project's full
+      // rows, including detection of unexpected new stripes outside scope.
+      const mutableScope = `(t.writer between 0 and 63 and (t.bucket='*' or t.bucket in (
+        select md5(p.id) from public.projects p where p.organization_id=$2 and p.id=any($3::text[])
+      )))`;
+      return {
+        predicate: `(${existing} or not ${mutableScope})`,
+        args: [ids ?? [], organizationId, TARGETS],
+        ignoredColumns,
+        mutableScope,
+      };
+    }
     return {
-      predicate: `${keyExpression(row.primaryKeyColumns)} = any($1::text[])`,
+      predicate: existing,
       args: [ids ?? []],
       ignoredColumns,
     };
@@ -350,8 +368,12 @@ async function captureKeyIds(db: Queryable, row: RelationInventory): Promise<str
 }
 
 async function hashRows(db: Queryable, row: RelationInventory, spec: QuerySpec) {
+  const projection = projectionExpression(spec.ignoredColumns);
+  const protectedRow = spec.mutableScope
+    ? `case when ${spec.mutableScope} then ${projection} else to_jsonb(t) end`
+    : projection;
   const result = await db.query<{ hash: string }>(
-    `select encode(sha256(convert_to((${projectionExpression(spec.ignoredColumns)})::text, 'UTF8')), 'hex') as hash
+    `select encode(sha256(convert_to((${protectedRow})::text, 'UTF8')), 'hex') as hash
      from ${sqlRelation(row.relation)} t
      where ${spec.predicate}
      order by 1

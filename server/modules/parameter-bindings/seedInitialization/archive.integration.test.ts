@@ -846,6 +846,15 @@ describe("legacy parameter plane archive", () => {
       [archivedRelations],
     );
     expect(triggers.rows).toEqual([
+      ...[
+        "parameter_catalog.binding_history_events", "parameter_catalog.project_parameter_bindings",
+        "parameter_catalog.project_parameter_source_occurrences", "parameter_catalog.project_parameter_values",
+        "parameter_catalog.project_value_source_pins", "public.dts_config_revision_members", "public.dts_config_revisions",
+        "public.dts_config_set", "public.dts_logical_node_revisions", "public.project_parameter_file_candidates",
+        "public.project_parameter_files", "public.project_parameter_value_change_requests",
+      ].flatMap(relation => [
+        "usage_insert", "usage_update_old", "usage_update_new", "usage_delete", "usage_truncate",
+      ].map(trigger_name => ({ relation, trigger_name, function_name: "parameter_catalog.invalidate_project_usage" }))),
       { relation: "parameter_catalog.binding_history_events", trigger_name: "binding_history_event_owner_fk", function_name: "parameter_catalog.assert_binding_history_event_owners" },
       { relation: "parameter_catalog.binding_history_events", trigger_name: "binding_history_events_immutable", function_name: "parameter_catalog.reject_immutable_catalog_change" },
       { relation: "parameter_catalog.project_parameter_bindings", trigger_name: "project_parameter_binding_current_source_pin_ck", function_name: "parameter_catalog.assert_binding_current_source_pin" },
