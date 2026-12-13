@@ -695,7 +695,7 @@ function ProjectWorkspaceForConfigSet({
     void Promise.resolve().then(() => cancelled ? undefined
       : loadWorkspace(projectId, repository, resolveConfigSets,
         preferredRevisionId ?? currentBrowse?.revisionId, requestedConfigSetId ?? currentBrowse?.configSetId,
-        usePages ? { offset: currentBrowse?.offset ?? 0, limit: currentBrowse?.limit ?? 100 } : undefined))
+        usePages ? { offset: currentBrowse?.offset ?? 0, limit: currentBrowse?.limit ?? 200 } : undefined))
       .then((next) => {
         if (!cancelled && next) setLoadState(next);
       })
@@ -1455,7 +1455,7 @@ function ProjectWorkspaceForConfigSet({
     if (loadState.kind !== "ready") return;
     setBrowse(current => current?.full && current.projectId === projectId ? current : {
       projectId, configSetId: loadState.configSetId, revisionId: loadState.revisionId,
-      offset: 0, limit: 100, full: true
+      offset: 0, limit: 200, full: true
     });
   };
   const canEditSemantic = loadState.kind === "ready" && !deferredDrafts && canEdit && !refreshingWorkspace && !workspaceRefreshError &&

@@ -97,7 +97,7 @@ export async function measureProjectCapacity(
     assert(address && typeof address !== "string");
     const base = "http://127.0.0.1:" + address.port;
     const page = (t: Target) =>
-      `/api/v2/projects/${t.projectId}/config-sets/${t.configSetId}/revisions/current/managed-page?limit=100`;
+      `/api/v2/projects/${t.projectId}/config-sets/${t.configSetId}/revisions/current/managed-page?limit=200`;
     for (const [stage, readers] of [1, 10, 30].entries()) {
       const samples = new Map<string, Sample[]>();
       const start = performance.now();
@@ -166,7 +166,7 @@ export async function measureProjectCapacity(
               call<Page>(index, "page", page(target), ({ item }) => {
                 assert.equal(item.tree.projectId, target.projectId);
                 assert.equal(item.total, 3000);
-                assert.equal(new Set(item.bindings.map((b) => b.id)).size, 100);
+                assert.equal(new Set(item.bindings.map((b) => b.id)).size, 200);
                 assert(item.tree.revisionId);
               }),
             () =>

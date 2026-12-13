@@ -90,7 +90,7 @@ describe("parameter semantic v2 routes", () => {
     const forbidden = makeServer({ db: makeDb(), auth: makeAuth({ permissions: [] }) });
     expect((await requestJson(forbidden, path)).status).toBe(403);
     const server = makeServer({ db: makeDb(), auth: makeAuth() });
-    for (const query of ["limit=0", "limit=101", "limit=1&limit=2", "offset=-1", "offset=0.5", "limit=1&pinId=bad"]) {
+    for (const query of ["limit=0", "limit=201", "limit=1&limit=2", "offset=-1", "offset=0.5", "limit=1&pinId=bad"]) {
       expect((await requestJson(server, path + "?" + query)).status).toBe(400);
     }
     expect(topologyService.getManagedPage).not.toHaveBeenCalled();

@@ -109,7 +109,7 @@ export const managedPageQuerySchema = z.object({
   // parameterRequestAccess validates and resolves this separately from pagination inputs.
   organizationId: z.string().optional(),
   offset: z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().min(0).max(2147483647)).optional(),
-  limit: z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().min(1).max(100)).optional(),
+  limit: z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().min(1).max(200)).optional(),
 }).strict();
 
 export const topologyQuerySchema = z.object({

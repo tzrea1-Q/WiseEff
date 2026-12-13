@@ -17,7 +17,7 @@ Targets under mixed traffic are p95 below 300 ms for /me and one second for core
 
 ## Second iteration and acceptance
 
-1. First-page reads. Return at most 100 bindings with the nodes needed to display the page. Resolve current once and pin subsequent pages to that revision. Compare concatenated pages with the complete result. Cover revoked access, foreign scope, last page, deep links and drafts. Preserve global operations when they require complete data.
+1. First-page reads. Return at most 200 bindings with the nodes needed to display the page. Resolve current once and pin subsequent pages to that revision. Compare concatenated pages with the complete result. Cover revoked access, foreign scope, last page, deep links and drafts. Preserve global operations when they require complete data.
 2. Usage. Aggregate current bindings and values by organization, project and definition. Reconcile backfill against source rows. Test insert, value change, retirement, rollback, concurrency and restricted projects. Keep project evidence validation and visibility checks.
 3. Revision transactions. Time files, nodes, evidence, bindings and commit separately. Repeat the 1,032-file, 3,072-instance case. Verify source, history, rollback and replay. Keep authorization, version and validation checks under lock.
 4. Mixed load. Rehearse one project before building 100. Assert 3,000 current bindings per project and 10,000 definitions. Separate setup and workload timings. Only report percentiles and failure rates for actual runs. Keep the original targets for any unmet gates.

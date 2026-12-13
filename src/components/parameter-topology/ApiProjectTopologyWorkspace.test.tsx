@@ -232,7 +232,7 @@ describe("ApiProjectTopologyWorkspace", () => {
       async (projectId, configSetId, revisionId, offset) => ({
         tree: await source.getTopology(projectId, configSetId, revisionId, "effective"),
         bindings: [TOPOLOGY_TEACHING_BINDINGS[offset ? 1 : 0]],
-        total: 101,
+        total: 201,
         offset
       })
     );
@@ -244,8 +244,8 @@ describe("ApiProjectTopologyWorkspace", () => {
     fireEvent.click(await screen.findByRole("button", { name: "下一页" }));
     await screen.findByText("第 2 / 2 页");
     expect(getManagedPage.mock.calls).toEqual([
-      ["aurora", "config-1", "current", 0, 100],
-      ["aurora", "config-1", "rev-real-1", 100, 100]
+      ["aurora", "config-1", "current", 0, 200],
+      ["aurora", "config-1", "rev-real-1", 200, 200]
     ]);
     expect(topologyRepository.getTopology).not.toHaveBeenCalled();
     expect(topologyRepository.listBindings).not.toHaveBeenCalled();
@@ -277,7 +277,7 @@ describe("ApiProjectTopologyWorkspace", () => {
       getManagedPage: async (projectId, configSetId, revisionId, offset) => ({
         tree: await source.getTopology(projectId, configSetId, revisionId, "effective"),
         bindings: [TOPOLOGY_TEACHING_BINDINGS[1]],
-        total: 101,
+        total: 201,
         offset
       })
     });

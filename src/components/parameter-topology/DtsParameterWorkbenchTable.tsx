@@ -367,7 +367,6 @@ export function DtsParameterWorkbenchTable({
         page={Math.floor(remotePage.offset / remotePage.limit) + 1}
         pageCount={Math.ceil(remotePage.total / remotePage.limit)}
         pageSize={remotePage.limit}
-        pageSizes={[50, 100]}
         onPageChange={page => remotePage.onChange((page - 1) * remotePage.limit, remotePage.limit)}
         onPageSizeChange={size => remotePage.onChange(0, size)}
       /> : sortedRows.length > 50 ? <ParameterTablePager {...pager} /> : null}

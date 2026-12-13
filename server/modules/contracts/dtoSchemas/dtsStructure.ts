@@ -61,7 +61,7 @@ const effectiveTopologySchema = z.object({
 export const parameterManagedPageResponseSchema = z.object({
   item: z.object({
     tree: effectiveTopologySchema.extend({ scope: z.literal("managed") }),
-    bindings: z.array(projectBindingDtoSchema).max(100),
+    bindings: z.array(projectBindingDtoSchema).max(200),
     total: z.number().int().nonnegative(),
     offset: z.number().int().nonnegative()
   })

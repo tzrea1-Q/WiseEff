@@ -759,7 +759,7 @@ test.describe("Parameter topology / schema browser acceptance", () => {
     const firstPage = page.waitForResponse(response => {
       const url = new URL(response.url());
       return url.pathname.endsWith(`/projects/${projectId}/config-sets/${encodeURIComponent(configSetId)}/revisions/current/managed-page`) &&
-        url.searchParams.get("offset") === "0" && url.searchParams.get("limit") === "100";
+        url.searchParams.get("offset") === "0" && url.searchParams.get("limit") === "200";
     });
     const captureTopologyRead = (request: Request) => {
       const url = new URL(request.url());
@@ -780,7 +780,7 @@ test.describe("Parameter topology / schema browser acceptance", () => {
     expect(pageResponse.status()).toBe(200);
     const { item } = await pageResponse.json();
     expect(item.tree).toMatchObject({ view: EFFECTIVE_TOPOLOGY_VIEW, scope: "managed", revisionId, configSetId, projectId });
-    expect(item.bindings.length).toBeLessThanOrEqual(100);
+    expect(item.bindings.length).toBeLessThanOrEqual(200);
     expect(topologyReads).toHaveLength(0);
     await expect(page.getByRole("region", { name: "检索参数表" })).toHaveCount(0);
     await expect(page.getByText("推荐值", { exact: false })).toHaveCount(0);
@@ -1172,7 +1172,7 @@ test.describe("Parameter topology / schema browser acceptance", () => {
     // A candidate from Aurora must never be requested under Nebula after the visible project switch.
     const nebulaCurrentResponse = page.waitForResponse((response) =>
       response.request().method() === "GET" &&
-      response.url().includes(`/api/v2/projects/nebula/config-sets/${encodeURIComponent(nebulaTopology.configSetId)}/revisions/current/managed-page?offset=0&limit=100`)
+      response.url().includes(`/api/v2/projects/nebula/config-sets/${encodeURIComponent(nebulaTopology.configSetId)}/revisions/current/managed-page?offset=0&limit=200`)
     );
     await switchProjectAcknowledgingDiscard(/Nebula 高频调试项目/);
     expect((await nebulaCurrentResponse).status()).toBe(200);
@@ -1183,7 +1183,7 @@ test.describe("Parameter topology / schema browser acceptance", () => {
 
     const auroraCurrentResponse = page.waitForResponse((response) =>
       response.request().method() === "GET" &&
-      response.url().includes(`/api/v2/projects/${projectId}/config-sets/${encodeURIComponent(configSetId)}/revisions/current/managed-page?offset=0&limit=100`)
+      response.url().includes(`/api/v2/projects/${projectId}/config-sets/${encodeURIComponent(configSetId)}/revisions/current/managed-page?offset=0&limit=200`)
     );
     // No drafts remain after the acknowledged discard, so no guard is expected here;
     // the helper tolerates its absence.
