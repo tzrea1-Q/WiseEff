@@ -45,6 +45,22 @@ function EditorDialog({ children }: PropsWithChildren) {
  * through preview -> confirm -> execute -> continue.
  */
 describe("DefinitionEditorBody", () => {
+  it("keeps the controlled editor labelled and supports keyboard toggling without losing typed values", async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    expect(screen.getByRole("textbox", { name: "属性键" })).toBeRequired();
+    const reason = screen.getByRole("textbox", { name: "修改原因" });
+    expect(reason).toBeRequired();
+    await user.type(reason, "核对热重载");
+    const toggle = screen.getByRole("checkbox", { name: "支持 DTS 热重载" });
+    const checked = (toggle as HTMLInputElement).checked;
+    toggle.focus();
+    await user.keyboard("[Space]");
+    expect((toggle as HTMLInputElement).checked).toBe(!checked);
+    expect(reason).toHaveValue("核对热重载");
+    expect(screen.getByRole("button", { name: "保存内容修订" })).toHaveAttribute("type", "button");
+  });
+
   it("links an existing governable draft without adding it to published related knowledge", async () => {
     const repository = createMockKnowledgeRepository({ userId: "k1333-owner", canManage: false });
     const entry = await repository.createMarkdown({ title: "待关联知识", tags: [], contentMarkdown: "说明" });
@@ -1150,6 +1166,8 @@ describe("DefinitionEditorBody", () => {
       expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
     }
     expect(screen.getByRole("checkbox", { name: "项目 A" })).toBeDisabled();
+    expect(screen.getByRole("checkbox", { name: "支持 DTS 热重载" })).toBeDisabled();
+    expect(screen.getByRole("textbox", { name: "修改原因" })).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "返回修改" }));
     expect(screen.getByLabelText("属性键")).toBeEnabled();
     expect(screen.queryByRole("button", { name: "确认并执行迁移" })).not.toBeInTheDocument();

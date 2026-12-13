@@ -1,3 +1,5 @@
+import { Button, Checkbox } from "antd";
+import { PilotProvider } from "@/components/antd-pilot/PilotProvider";
 import { ParameterTablePager } from "@/components/ParameterTablePager";
 import { useWorkbenchPagination } from "./useWorkbenchPagination";
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -153,15 +155,15 @@ function SortableHeader({
   const active = sort?.key === sortKey;
   const Icon = !active ? ArrowUpDown : sort.dir === "asc" ? ArrowUp : ArrowDown;
   return (
-    <button
-      type="button"
+    <Button
+      type="text" size="small"
       className={`dts-parameter-workbench-table__sort${active ? " is-active" : ""}`}
       aria-label={`按${label}排序`}
       onClick={() => onSort(sortKey)}
     >
       {label}
       <Icon size={12} strokeWidth={2} aria-hidden="true" />
-    </button>
+    </Button>
   );
 }
 
@@ -297,14 +299,14 @@ export function DtsParameterWorkbenchTable({
   }, []);
 
   return (
-    <>
+    <PilotProvider>
       <div role="table" aria-label="DTS 参数列表" className={`dts-parameter-workbench-table dts-parameter-workbench-table--surface-mvp${showDescription ? "" : " dts-parameter-workbench-table--without-description"}`}>
         <div role="rowgroup" className="dts-parameter-workbench-table__head">
           <div role="row" className="dts-parameter-workbench-table__header-row">
             {selectionEnabled ? (
               <span role="columnheader" className="dts-parameter-workbench-table__select">
-                <input
-                  type="checkbox"
+                <Checkbox
+                  indeterminate={!allDraftSelected && draftRows.some(row => selectedBindingIds?.has(row.bindingId))}
                   aria-label="全选已修改项"
                   checked={allDraftSelected}
                   disabled={draftRows.length === 0}
@@ -370,7 +372,7 @@ export function DtsParameterWorkbenchTable({
         onPageChange={page => remotePage.onChange((page - 1) * remotePage.limit, remotePage.limit)}
         onPageSizeChange={size => remotePage.onChange(0, size)}
       /> : sortedRows.length > 50 ? <ParameterTablePager {...pager} /> : null}
-    </>
+    </PilotProvider>
   );
 }
 
@@ -401,8 +403,7 @@ const WorkbenchRow = memo(function WorkbenchRow({
       {selectionEnabled ? (
         <span role="cell" data-label="选择" className="dts-parameter-workbench-table__select">
           {isDraft ? (
-            <input
-              type="checkbox"
+            <Checkbox
               aria-label={`选择 ${actionContext}`}
               checked={isChecked}
               onChange={() => toggleRow(row.bindingId)}
@@ -482,15 +483,13 @@ const WorkbenchRow = memo(function WorkbenchRow({
         data-label="操作"
         className="dts-parameter-workbench-table__actions dts-parameter-workbench-table__actions-col"
       >
-        <button
-          type="button"
-          className="button subtle dts-parameter-workbench-table__icon-action"
+        <Button
+          className="dts-parameter-workbench-table__icon-action"
+          icon={<ArrowUpRight size={16} strokeWidth={1.9} aria-hidden="true" />}
           aria-label={`参数详情 ${actionContext}`}
           title={isDraft ? "查看并继续编辑草稿" : "参数详情"}
           onClick={() => onSelectBinding(row.bindingId)}
-        >
-          <ArrowUpRight size={16} strokeWidth={1.9} aria-hidden="true" />
-        </button>
+        />
       </span>
     </div>
   );

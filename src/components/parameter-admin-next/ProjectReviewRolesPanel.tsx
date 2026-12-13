@@ -6,8 +6,8 @@ import { SectionError, SectionSkeleton } from "@/components/common/SectionState"
 import { SearchField } from "@/components/common/SearchField";
 import { SettingsFormPage, SettingsFormSection, useDirtyState } from "@/components/layout/SettingsFormPage";
 import { requestSettingsLeave } from "@/application/settingsFormNavigation";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { Button, Checkbox, Table, Tag, type TableColumnsType } from "antd";
+import { PilotProvider } from "@/components/antd-pilot/PilotProvider";
 import {
   createUserGovernanceClient,
   type ProjectWorkflowRoleId,
@@ -136,10 +136,50 @@ export function ProjectReviewRolesPanel({ projectId, projectName = projectId, us
   if (loading && !bindingsDto) return <SectionSkeleton label="正在加载项目审核角色配置…" />;
   if (error && !bindingsDto) return <SectionError message={error} onRetry={() => void loadData()} />;
 
-  return <div className="project-review-roles-panel">
+  const roleCheckbox = (user: UserAccount, role: ProjectWorkflowRoleId) => {
+    const current = currentRolesMap.get(user.id) ?? [];
+    const checked = (draftRoles[user.id] ?? current).includes(role);
+    const invalid = !userId && failedUserId === user.id && Boolean(error);
+    return <Checkbox
+      key={role}
+      checked={checked}
+      disabled={busy || (!user.isActive && !current.includes(role) && !checked)}
+      onChange={() => toggleUserRole(user.id, role)}
+      aria-label={`为 ${user.name} 配置 ${ROLE_LABELS[role]}`}
+      aria-invalid={invalid || undefined}
+      aria-describedby={invalid ? `review-role-error-${user.id}` : undefined}
+      title={user.isActive ? DUTY_HELP[role] : "已停用成员仅可移除现有职责"}
+    >
+      {userId ? <span><strong>{ROLE_LABELS[role]}</strong><small>{DUTY_HELP[role]}</small></span> : null}
+    </Checkbox>;
+  };
+  const columns: TableColumnsType<UserAccount> = [
+    {
+      key: "member", title: "成员", width: "24%",
+      render: (_, user) => <>
+        <div className="project-review-roles__identity">
+          <strong>{user.name}</strong>
+          {changedIds.has(user.id) && <Tag color="processing">待保存</Tag>}
+        </div>
+        <small>{user.username ?? user.email ?? user.id}</small>
+        {failedUserId === user.id && error ? <p id={`review-role-error-${user.id}`} className="settings-form-page__error">{error}</p> : null}
+      </>
+    },
+    { key: "title", title: "职务", width: "18%", render: (_, user) => user.title || "—" },
+    {
+      key: "status", title: "账号状态", width: "13%",
+      render: (_, user) => <Tag color={user.isActive ? "success" : "default"}>{user.isActive ? "已启用" : "已停用"}</Tag>
+    },
+    ...ALL_WORKFLOW_ROLES.map((role) => ({
+      key: role, title: ROLE_LABELS[role], align: "center" as const, className: "project-review-roles__duty",
+      render: (_: unknown, user: UserAccount) => roleCheckbox(user, role)
+    }))
+  ];
+
+  return <PilotProvider><div className="project-review-roles-panel">
     <div className="project-review-roles__header">
-      <Button type="button" variant="outline" onClick={onBack} disabled={busy}><ArrowLeft aria-hidden="true" />{backLabel}</Button>
-      <Button type="button" variant="outline" disabled={busy} onClick={async () => { if (await requestSettingsLeave()) void loadData(); }}><RefreshCw aria-hidden="true" />刷新</Button>
+      <Button icon={<ArrowLeft size={16} aria-hidden="true" />} onClick={onBack} disabled={busy}>{backLabel}</Button>
+      <Button icon={<RefreshCw size={16} aria-hidden="true" />} disabled={busy} onClick={async () => { if (await requestSettingsLeave()) void loadData(); }}>刷新</Button>
     </div>
     <SettingsFormPage label="项目审核角色设置" saveLabel={userId ? "保存审核职责" : "保存"} dirty={dirty} saving={busy} error={error ?? undefined}
       onSave={() => setConfirmDialog(changes)} onDiscard={() => {
@@ -151,9 +191,9 @@ export function ProjectReviewRolesPanel({ projectId, projectName = projectId, us
           {pools.map((pool) => <article className="project-review-roles__pool" key={pool.title} aria-label={pool.title}>
             <div className="project-review-roles__pool-title">
               <h3>{pool.title}</h3>
-              <Badge variant="outline" data-ready={pool.members.length > 0}>
+              <Tag variant="filled" color={pool.members.length ? "success" : "warning"}>
                 {pool.members.length ? `${pool.members.length} 人就绪` : "待配置"}
-              </Badge>
+              </Tag>
             </div>
             {pool.members.length > 3 ? <details className="project-review-roles__names">
               <summary>{pool.members.slice(0, 2).map((member) => member.name).join("、")} 等 {pool.members.length} 人</summary>
@@ -177,34 +217,26 @@ export function ProjectReviewRolesPanel({ projectId, projectName = projectId, us
             {changes.length > 0 && <strong> · {changes.length} 人待保存</strong>}
           </span>
         </div> : null}
-        {userId ? <div className="project-review-roles__single">{filteredUsers.length ? filteredUsers.map(user => {
-          const current = currentRolesMap.get(user.id) ?? [], draft = draftRoles[user.id] ?? current;
-          return <fieldset key={user.id} disabled={busy}><legend>{user.name}</legend>
-            {!user.isActive ? <p>成员已停用，仅可移除现有职责。</p> : null}
-            {ALL_WORKFLOW_ROLES.map(role => <label key={role}><input type="checkbox" checked={draft.includes(role)}
-              disabled={!user.isActive && !current.includes(role) && !draft.includes(role)}
-              onChange={() => toggleUserRole(user.id, role)} aria-label={`为 ${user.name} 配置 ${ROLE_LABELS[role]}`} /><span><strong>{ROLE_LABELS[role]}</strong><small>{DUTY_HELP[role]}</small></span></label>)}
-          </fieldset>;
-        }) : <p>该成员已不在当前组织。</p>}</div> : <div className="project-review-roles__table-scroll">
-          <table className="project-review-roles__table" aria-label="组织成员职责授权">
-            <thead><tr><th scope="col">成员</th><th scope="col">职务</th><th scope="col">账号状态</th>{ALL_WORKFLOW_ROLES.map((role) => <th scope="col" key={role} className="project-review-roles__duty">{ROLE_LABELS[role]}</th>)}</tr></thead>
-            <tbody>{filteredUsers.length ? filteredUsers.map((user) => {
-              const current = currentRolesMap.get(user.id) ?? [];
-              const draft = draftRoles[user.id] ?? current;
-              return <tr key={user.id} data-modified={changedIds.has(user.id)}>
-                <td><div className="project-review-roles__identity"><strong>{user.name}</strong>
-                  {changedIds.has(user.id) && <Badge variant="secondary">待保存</Badge>}</div><small>{user.username ?? user.email ?? user.id}</small>
-                  {failedUserId === user.id && error ? <p id={`review-role-error-${user.id}`} className="settings-form-page__error">{error}</p> : null}
-                </td><td>{user.title || "—"}</td><td><Badge variant={user.isActive ? "secondary" : "outline"}>{user.isActive ? "已启用" : "已停用"}</Badge></td>
-                {ALL_WORKFLOW_ROLES.map((role) => <td key={role} className="project-review-roles__duty"><label><input type="checkbox" checked={draft.includes(role)}
-                  disabled={busy || (!user.isActive && !current.includes(role) && !draft.includes(role))}
-                  onChange={() => toggleUserRole(user.id, role)} aria-label={`为 ${user.name} 配置 ${ROLE_LABELS[role]}`}
-                  aria-invalid={failedUserId === user.id && error ? true : undefined}
-                  aria-describedby={failedUserId === user.id && error ? `review-role-error-${user.id}` : undefined}
-                  title={!user.isActive ? "已停用成员仅可移除现有职责" : DUTY_HELP[role]} /></label></td>)}
-              </tr>;
-            }) : <tr><td className="project-review-roles__empty" colSpan={6}>{searchQuery.trim() ? "暂无匹配成员" : "当前组织暂无成员"}</td></tr>}</tbody>
-          </table>
+        {userId ? <div className="project-review-roles__single">
+          {filteredUsers.length ? filteredUsers.map(user => (
+            <fieldset key={user.id} disabled={busy}>
+              <legend>{user.name}</legend>
+              {!user.isActive ? <p>成员已停用，仅可移除现有职责。</p> : null}
+              {ALL_WORKFLOW_ROLES.map(role => roleCheckbox(user, role))}
+            </fieldset>
+          )) : <p>该成员已不在当前组织。</p>}
+        </div> : <div className="project-review-roles__table-scroll">
+          <Table<UserAccount>
+            className="project-review-roles__table"
+            aria-label="组织成员职责授权"
+            rowKey="id"
+            tableLayout="fixed"
+            pagination={false}
+            locale={{ emptyText: searchQuery.trim() ? "暂无匹配成员" : "当前组织暂无成员" }}
+            columns={columns}
+            dataSource={filteredUsers}
+            rowClassName={user => changedIds.has(user.id) ? "project-review-roles__modified" : ""}
+          />
         </div>}
       </SettingsFormSection>
     </SettingsFormPage>
@@ -215,5 +247,5 @@ export function ProjectReviewRolesPanel({ projectId, projectName = projectId, us
           <dl><dt>变更前</dt><dd>{change.currentRoles.map((role) => ROLE_LABELS[role]).join("、") || "未配置"}</dd>
             <dt>变更后</dt><dd>{change.nextRoles.map((role) => ROLE_LABELS[role]).join("、") || "移除本项目全部审核职责"}</dd></dl>
         </li>)}</ul></div>} /> : null}
-  </div>;
+  </div></PilotProvider>;
 }

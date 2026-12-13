@@ -268,6 +268,18 @@ function paginationRows(count: number) {
   }));
 }
 
+it("shows partial selection and lets the keyboard select only draft bindings", async () => {
+  const user = userEvent.setup();
+  const draftBindingIds = new Set(effectiveRows.slice(0, 2).map(row => row.bindingId));
+  const onSelectedBindingIdsChange = vi.fn();
+  renderWorkbench({ draftBindingIds, selectedBindingIds: new Set([effectiveRows[0]!.bindingId]), onSelectedBindingIdsChange });
+  const all = screen.getByRole("checkbox", { name: "全选已修改项" });
+  expect(all).toBePartiallyChecked();
+  all.focus();
+  await user.keyboard("[Space]");
+  expect(onSelectedBindingIdsChange).toHaveBeenCalledWith(draftBindingIds);
+});
+
 it("bounds the 4000-binding DTS fixture to 100 DOM rows", () => {
   const { container } = renderWorkbench({ effectiveRows: paginationRows(4000) });
   expect(container.querySelectorAll("[data-binding-id]")).toHaveLength(100);

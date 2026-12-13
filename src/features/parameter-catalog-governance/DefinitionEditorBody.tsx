@@ -1,3 +1,5 @@
+import { Button, Checkbox, Input } from "antd";
+import { PilotProvider } from "@/components/antd-pilot/PilotProvider";
 import { SelectControl } from "@/components/common/SelectControl";
 import { ProjectTree, useProjectPath, useProjectPlatforms } from "@/components/common/ProjectTree";
 import { DefinitionDocumentation } from "@/components/parameters/DefinitionDocumentation";
@@ -130,6 +132,35 @@ const projectStatusLabel = {
   failed: "失败",
   pending: "待处理"
 } as const;
+
+/** All edits remain controlled by the existing revision draft, including recovery and rebase. */
+function DefinitionTextField({ label, value, onChange, placeholder, rows, required, disabled }: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+  rows?: number;
+  required?: boolean;
+  disabled: boolean;
+}) {
+  const control = {
+    className: "definition-editor__text",
+    "aria-label": label,
+    "aria-required": required,
+    value,
+    disabled,
+    placeholder,
+    onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => onChange(event.target.value)
+  };
+  return (
+    <label className={rows ? "definition-editor__field definition-editor__field--full" : "definition-editor__field"}>
+      <span className="definition-editor__field-label">
+        {label}{required ? <span className="definition-editor__required" aria-hidden="true">*</span> : null}
+      </span>
+      {rows ? <Input.TextArea {...control} rows={rows} /> : <Input {...control} />}
+    </label>
+  );
+}
 
 /**
  * One dialog body for a definition: read it, then correct it (issue #847
@@ -747,8 +778,9 @@ export function DefinitionEditorBody({
 
   const canContinue = replacement?.projects.some(project => project.status === "blocked" || project.status === "pending");
 
+  const fieldsDisabled = pending || reviewReady || phase !== "compose";
   return (
-    <>
+    <PilotProvider>
       <section
         className="definition-editor"
         aria-label="定义详情"
@@ -765,7 +797,7 @@ export function DefinitionEditorBody({
 
         {editable ? (
           <div className="definition-editor__form">
-            <fieldset className="definition-editor__inputs" disabled={pending || reviewReady || phase !== "compose"}>
+            <fieldset className="definition-editor__inputs" disabled={fieldsDisabled}>
             <div className="definition-editor__card">
               <div className="definition-editor__card-header">
                 <span className="definition-editor__card-title">核心属性定义</span>
@@ -779,7 +811,7 @@ export function DefinitionEditorBody({
                   <SelectControl
                     value={subjectId}
                     ariaLabel="主体"
-                    disabled={pending || phase !== "compose"}
+                    disabled={fieldsDisabled}
                     onValueChange={(value) => setSubjectId(value)}
                     options={[
                       ...(!targetSubjectAllowed ? [{ value: subjectId, label: `${subjects.find((subject) => subject.id === subjectId)?.canonicalName || subjectId}（当前不可用）`, disabled: true }] : []),
@@ -787,67 +819,31 @@ export function DefinitionEditorBody({
                     ]}
                   />
                 </label>
-                <label className="definition-editor__field">
-                  <span className="definition-editor__field-label">
-                    属性键 <span className="definition-editor__required" aria-hidden="true">*</span>
-                  </span>
-                  <input
-                    value={propertyKey}
-                    aria-label="属性键"
-                    onChange={(event) => setPropertyKey(event.target.value)}
-                  />
-                </label>
-                <label className="definition-editor__field">
-                  <span className="definition-editor__field-label">显示名</span>
-                  <input
-                    value={content.displayName}
-                    aria-label="显示名"
-                    placeholder="输入参数显示名称"
-                    onChange={(event) => setContent({ ...content, displayName: event.target.value })}
-                  />
-                </label>
-                <label className="definition-editor__field">
-                  <span className="definition-editor__field-label">单位</span>
-                  <input
-                    value={content.unit}
-                    aria-label="单位"
-                    placeholder="例如 mA, us, ℃"
-                    onChange={(event) => setContent({ ...content, unit: event.target.value })}
-                  />
-                </label>
-                <DefinitionValueSchemaFields draft={content.schema} disabled={pending || phase !== "compose"}
+                <DefinitionTextField label="属性键" required disabled={fieldsDisabled}
+                  value={propertyKey} onChange={setPropertyKey} />
+                <DefinitionTextField label="显示名" disabled={fieldsDisabled} placeholder="输入参数显示名称"
+                  value={content.displayName} onChange={displayName => setContent({ ...content, displayName })} />
+                <DefinitionTextField label="单位" disabled={fieldsDisabled} placeholder="例如 mA, us, ℃"
+                  value={content.unit} onChange={unit => setContent({ ...content, unit })} />
+                <DefinitionValueSchemaFields draft={content.schema} disabled={fieldsDisabled}
                   onChange={schema => { if (schema) setContent({ ...content, schema }); }} />
                 {targetSubjectKind === "driver" || targetSubjectKind === "node-type" ? (
-                  <label className="definition-editor__checkbox definition-editor__field--full">
-                    <input type="checkbox" checked={content.supportsDtsHotReload === true}
-                      onChange={event => setContent({ ...content, supportsDtsHotReload: event.target.checked })} />
+                  <Checkbox className="definition-editor__field--full" disabled={fieldsDisabled}
+                    checked={content.supportsDtsHotReload === true}
+                    onChange={event => setContent({ ...content, supportsDtsHotReload: event.target.checked })}>
                     {publicationCopy.supportsDtsHotReload}
-                  </label>
+                  </Checkbox>
                 ) : null}
                 {schemaError ? <p className="definition-editor__field--full definition-editor__error" role="alert">{schemaError}</p> : null}
-                <label className="definition-editor__field definition-editor__field--full">
-                  <span className="definition-editor__field-label">{publicationCopy.examples}</span>
-                  <textarea
-                    value={content.examples}
-                    aria-label={publicationCopy.examples}
-                    rows={4}
-                    placeholder={publicationCopy.examplesPlaceholder}
-                    onChange={(event) => setContent({ ...content, examples: event.target.value })}
-                  />
-                </label>
+                <DefinitionTextField label={publicationCopy.examples} rows={4} disabled={fieldsDisabled}
+                  placeholder={publicationCopy.examplesPlaceholder} value={content.examples}
+                  onChange={examples => setContent({ ...content, examples })} />
                 {targetSubjectKind === "driver" || targetSubjectKind === "node-type" ?
                   <DtsExamplesEditor examples={content.dtsExamples} propertyKey={propertyKey} schema={schemaError ? undefined : valueSchema}
                     onChange={(dtsExamples) => setContent({ ...content, dtsExamples: dtsExamples.length || currentContent.dtsExamples?.length ? dtsExamples : undefined })} /> : null}
-                <label className="definition-editor__field definition-editor__field--full">
-                  <span className="definition-editor__field-label">说明</span>
-                  <textarea
-                    value={content.documentation}
-                    aria-label="说明"
-                    rows={2}
-                    placeholder="请详细描述该参数的工程含义、硬件接口与约束要求…"
-                    onChange={(event) => setContent({ ...content, documentation: event.target.value })}
-                  />
-                </label>
+                <DefinitionTextField label="说明" rows={2} disabled={fieldsDisabled}
+                  placeholder="请详细描述该参数的工程含义、硬件接口与约束要求…" value={content.documentation}
+                  onChange={documentation => setContent({ ...content, documentation })} />
               </div>
             </div>
 
@@ -869,11 +865,13 @@ export function DefinitionEditorBody({
                   <p role="status">当前组织的登记已停用。此处编辑共享目录定义，组织登记与识别规则继续生效。</p> : null}
                 {actor === "platform-admin" && !identityChanged ? <fieldset className="definition-editor__projects">
                   <legend>共享定义弃用</legend>
-                  <label><input type="checkbox" checked={deprecated} onChange={event => setDeprecated(event.target.checked)} />弃用此定义</label>
+                  <Checkbox disabled={fieldsDisabled} checked={deprecated}
+                    onChange={event => setDeprecated(event.target.checked)}>弃用此定义</Checkbox>
                   {deprecated ? <>
                     <p>现有项目继续显示固定版本的值。请选择推荐的后继定义。</p>
-                    <label>搜索后继定义<input value={successorSearch} onChange={event => setSuccessorSearch(event.target.value)} /></label>
-                    <button type="button" className="button subtle" onClick={() => void searchSuccessors()}>查找定义</button>
+                    <DefinitionTextField label="搜索后继定义" disabled={fieldsDisabled}
+                      value={successorSearch} onChange={setSuccessorSearch} />
+                    <Button htmlType="button" onClick={() => void searchSuccessors()}>查找定义</Button>
                     <label><span>后继定义</span><SelectControl ariaLabel="后继定义" value={successor} onValueChange={setSuccessor}
                       options={[
                         { value: "", label: "请选择后继定义" },
@@ -894,26 +892,16 @@ export function DefinitionEditorBody({
                     ? "无需创建或选择无关项目。"
                     : "当前没有可选择的项目。请确认项目访问权限后重试。"}</p> :
                     <ProjectTree items={projects} projectId={project => project.id} platformNames={project => migrationPlatforms.get(project.id)}>
-                      {project => <label>
-                        <input type="checkbox" checked={selectedProjects.includes(project.id)}
+                      {project => <Checkbox disabled={fieldsDisabled} checked={selectedProjects.includes(project.id)}
                           onChange={(event) => setSelectedProjects((current) => event.target.checked
-                            ? [...current, project.id] : current.filter((id) => id !== project.id))} />
+                            ? [...current, project.id] : current.filter((id) => id !== project.id))}>
                         {project.name}
-                      </label>}
+                      </Checkbox>}
                     </ProjectTree>}
                 </fieldset> : null}
-                <label className="definition-editor__field definition-editor__field--full">
-                  <span className="definition-editor__field-label">
-                    修改原因 <span className="definition-editor__required" aria-hidden="true">*</span>
-                  </span>
-                  <textarea
-                    value={reason}
-                    aria-label="修改原因"
-                    rows={2}
-                    placeholder="请填写详细的修改原因，该信息将写入不可变发布审计日志…"
-                    onChange={(event) => setReason(event.target.value)}
-                  />
-                </label>
+                <DefinitionTextField label="修改原因" rows={2} required disabled={fieldsDisabled}
+                  placeholder="请填写详细的修改原因，该信息将写入不可变发布审计日志…"
+                  value={reason} onChange={setReason} />
               </div>
             </div>
             </fieldset>
@@ -974,9 +962,8 @@ export function DefinitionEditorBody({
               <div className="definition-editor__history">
                 <div className="definition-editor__history-header">
                   <span className="definition-editor__history-title">定义时间线与变更历史</span>
-                  <button
-                    type="button"
-                    className="button subtle sm"
+                  <Button
+                    htmlType="button" size="small"
                     data-catalog-history-toggle="true"
                     aria-expanded={historyOpen}
                     onClick={() => {
@@ -986,7 +973,7 @@ export function DefinitionEditorBody({
                     }}
                   >
                     {historyOpen ? catalogHistoryCloseLabel : catalogHistoryOpenLabel}
-                  </button>
+                  </Button>
                 </div>
                 {historyOpen ? (
                   <section aria-label="定义时间线" data-catalog-history-region="true" className="definition-editor__history-body">
@@ -1017,19 +1004,17 @@ export function DefinitionEditorBody({
                 </div>
                 <div className="dialog-actions definition-editor__dialog-actions">
                   {onClose ? (
-                    <button
-                      type="button"
-                      className="button subtle"
+                    <Button
+                      htmlType="button"
                       disabled={pending}
                       onClick={onClose}
                     >
                       取消
-                    </button>
+                    </Button>
                   ) : null}
                   {identityChanged ? (
-                    <button
-                      type="button"
-                      className="button primary"
+                    <Button
+                      htmlType="button" type="primary"
                       data-correction-action="preview"
                       disabled={
                         !allowed ||
@@ -1044,11 +1029,10 @@ export function DefinitionEditorBody({
                       onClick={() => void runPreview()}
                     >
                       {pending ? "正在预演…" : "预演影响"}
-                    </button>
+                    </Button>
                   ) : (
-                    <button
-                      type="button"
-                      className="button primary"
+                    <Button
+                      htmlType="button" type="primary"
                       data-editor-action="save-content"
                       disabled={!canSaveContentRevision || pending || Boolean(schemaError) || (!contentChanged && !deprecationChanged) ||
                         (deprecationChanged && (contentChanged || (deprecated && !successor))) || !reason.trim()}
@@ -1056,7 +1040,7 @@ export function DefinitionEditorBody({
                       onClick={() => void saveContentRevision()}
                     >
                       {pending ? "正在处理…" : deprecationChanged ? "预览弃用修订" : "保存内容修订"}
-                    </button>
+                    </Button>
                   )}
                 </div>
               </div>
@@ -1112,9 +1096,8 @@ export function DefinitionEditorBody({
             <div className="definition-editor__history">
               <div className="definition-editor__history-header">
                 <span className="definition-editor__history-title">定义时间线与变更历史</span>
-                <button
-                  type="button"
-                  className="button subtle sm"
+                <Button
+                  htmlType="button" size="small"
                   data-catalog-history-toggle="true"
                   aria-expanded={historyOpen}
                   onClick={() => {
@@ -1124,7 +1107,7 @@ export function DefinitionEditorBody({
                   }}
                 >
                   {historyOpen ? catalogHistoryCloseLabel : catalogHistoryOpenLabel}
-                </button>
+                </Button>
               </div>
               {historyOpen ? (
                 <section
@@ -1220,27 +1203,25 @@ export function DefinitionEditorBody({
               </fieldset>;
             })}
             <div className="dialog-actions definition-editor__dialog-actions">
-              <button
-                type="button"
-                className="button ghost"
+              <Button
+                htmlType="button" type="text"
                 disabled={pending}
                 onClick={() => { setPhase("compose"); setPreview(null); setPreviewIdempotencyKey(null); setIdempotencyKey(null); setError(""); }}
               >
                 返回修改
-              </button>
-              {preview.merge && unresolvedMerge ? <button type="button" className="button subtle" disabled={pending ||
+              </Button>
+              {preview.merge && unresolvedMerge ? <Button htmlType="button" disabled={pending ||
                 preview.projects.some(project => project.mergeConflict && !(mergeChoices[project.projectId] ?? project.mergeConflict.choice))}
-                onClick={() => void runPreview(preview.newIdentity.definitionId)}>重新预演合并</button> : null}
-              <button
-                type="button"
-                className="button primary"
+                onClick={() => void runPreview(preview.newIdentity.definitionId)}>重新预演合并</Button> : null}
+              <Button
+                htmlType="button" type="primary"
                 data-correction-action="execute"
                 disabled={!canPublish || pending || unresolvedMerge || preview.blockers.includes("unbound-project") && preview.projects.length === 0}
                 title={canPublish ? undefined : publishDisabledReason}
                 onClick={() => setConfirmOpen(true)}
               >
                 {preview.merge ? "确认并执行合并" : preview.impact.selectedProjectCount === 0 ? "确认并执行纠错" : "确认并执行迁移"}
-              </button>
+              </Button>
             </div>
           </section>
         ) : null}
@@ -1304,25 +1285,24 @@ export function DefinitionEditorBody({
               {actor === "platform-admin" && onRetireDefinition && replacement.status === "completed" &&
                 replacement.retirementEvidence?.authoritative && replacement.retirementEvidence.scope === "platform" &&
                 replacement.retirementEvidence.remainingCurrentReferenceCount === 0 ? (
-                  <button type="button" className="button subtle" disabled={!canPublish || pending} onClick={() => void retireOldDefinition()}>
+                  <Button htmlType="button" disabled={!canPublish || pending} onClick={() => void retireOldDefinition()}>
                     单独退役旧定义
-                  </button>
+                  </Button>
                 ) : null}
               {onClose ? (
-                <button type="button" className="button subtle" onClick={onClose}>
+                <Button htmlType="button" onClick={onClose}>
                   关闭
-                </button>
+                </Button>
               ) : null}
               {canContinue ? (
-                <button
-                  type="button"
-                  className="button subtle"
+                <Button
+                  htmlType="button"
                   data-correction-continue="true"
                   disabled={!canPublish || pending}
                   onClick={() => void continueBlocked()}
                 >
                   {replacement.projects.some(project => isMergeSourcePending(project.blockerReason)) ? "核对来源变更并继续合并" : "继续处理被阻止的项目"}
-                </button>
+                </Button>
               ) : null}
             </div>
           </section>
@@ -1338,9 +1318,9 @@ export function DefinitionEditorBody({
                 <p role="status">{jobReadState === "missing"
                   ? "未找到原发布任务。请加载最新修订，核对已发布的值和本次输入后再决定是否保存。"
                   : "目录版本已变化，本次修订尚未生效。已保留提交的内容和修改原因，请加载最新修订并核对后再保存。"}</p>
-                {onSelectRelease ? <button type="button" className="button primary" disabled={pending}
-                  onClick={() => { beginRevisionReview(); void loadLatestRevision(); }}>加载最新修订</button> : null}
-                <button type="button" className="button subtle" onClick={() => setDiscardRecoveryOpen(true)}>放弃本次草稿</button>
+                {onSelectRelease ? <Button htmlType="button" type="primary" disabled={pending}
+                  onClick={() => { beginRevisionReview(); void loadLatestRevision(); }}>加载最新修订</Button> : null}
+                <Button htmlType="button" onClick={() => setDiscardRecoveryOpen(true)}>放弃本次草稿</Button>
               </> : <p role="status">{jobReadState === "missing" ? "未找到原发布任务，请检查已发布的修订。" :
                 "目录版本已变化，此候选未生效。请提交人基于最新修订创建新候选后重新复核。"}</p>
             ) : <p>{publicationStatusCopy(publicationJob).message}</p>}
@@ -1349,12 +1329,12 @@ export function DefinitionEditorBody({
                 发布任务仍在处理中，状态将自动更新。
               </p>
             ) : null}
-            {publicationJobIsPending(publicationJob) || jobReadState || error ? <button type="button" className="button subtle" onClick={() => void refreshPublication()}>刷新发布状态</button> : null}
+            {publicationJobIsPending(publicationJob) || jobReadState || error ? <Button htmlType="button" onClick={() => void refreshPublication()}>刷新发布状态</Button> : null}
             {onClose ? (
               <div className="dialog-actions definition-editor__dialog-actions">
-                <button type="button" className="button subtle" onClick={onClose}>
+                <Button htmlType="button" onClick={onClose}>
                   关闭
-                </button>
+                </Button>
               </div>
             ) : null}
           </section>
@@ -1385,29 +1365,30 @@ export function DefinitionEditorBody({
             <p role="alert">{recovery ? "目录版本已变化。当前输入和修改原因已保留。" : "当前定义已有新修订。当前输入和修改原因已保留。"}</p>
             {recovery?.target && (domainState.kind === "error" || domainState.kind === "conflict") ?
               <p>未能读取最新修订，请重新加载。</p> : null}
-            {onSelectRelease ? <button type="button" className="button subtle"
+            {onSelectRelease ? <Button htmlType="button"
               disabled={pending || Boolean(recovery?.target && domainState.kind === "loading")}
-              onClick={() => void loadLatestRevision()}>加载最新修订</button> : null}
+              onClick={() => void loadLatestRevision()}>加载最新修订</Button> : null}
           </div>}
         </> : null}
         {existingDefinition && phase === "compose" && identityChanged ? <div className="dialog-actions">
           <a target="_blank" rel="noreferrer" href={`?${new URLSearchParams({
             subjectId: existingDefinition.subjectId, definitionId: existingDefinition.definitionId })}`}>查看已有定义</a>
-          <button type="button" className="button subtle" disabled={pending || selectedProjects.length === 0}
-            onClick={() => void runPreview(existingDefinition.definitionId)}>预演合并到已有定义</button>
+          <Button htmlType="button" disabled={pending || selectedProjects.length === 0}
+            onClick={() => void runPreview(existingDefinition.definitionId)}>预演合并到已有定义</Button>
         </div> : null}
         {editable && phase === "compose" && (actor === "platform-admin" || actor === "org-admin") ? <details className="definition-editor__more">
           <summary>查看本组织迁移记录</summary>
-          <button type="button" className="button subtle" disabled={pending || dirty} onClick={() => void loadReplacements()}>读取迁移记录</button>
+          <Button htmlType="button" disabled={pending || dirty} onClick={() => void loadReplacements()}>读取迁移记录</Button>
           {replacementRecords?.length === 0 ? <p role="status">本组织暂无此定义的迁移记录。</p> : null}
-          {replacementRecords?.map(item => <p key={item.id}><button type="button" className="button subtle" disabled={pending || dirty}
+          {replacementRecords?.map(item => <p key={item.id}><Button htmlType="button" disabled={pending || dirty}
             onClick={() => { setReplacement(item); setPreview(null); setIdempotencyKey(null); setPhase("executed"); }}>
-            {item.newIdentity.propertyKey} · {item.createdAt} · {item.reason}</button></p>)}
+            {item.newIdentity.propertyKey} · {item.createdAt} · {item.reason}</Button></p>)}
         </details> : null}
         {canReviewRevision && phase === "compose" && !needsReview ? <details className="definition-editor__more">
           <summary>复核定义发布候选</summary>
-          <label>候选编号<input value={reviewId} disabled={pending} onChange={event => { setReviewId(event.target.value); setReviewing(false); }} /></label>
-          <button type="button" className="button subtle" disabled={pending || !reviewId.trim()} onClick={() => void loadRevisionCandidate()}>读取候选</button>
+          <DefinitionTextField label="候选编号" value={reviewId} disabled={pending}
+            onChange={id => { setReviewId(id); setReviewing(false); }} />
+          <Button htmlType="button" disabled={pending || !reviewId.trim()} onClick={() => void loadRevisionCandidate()}>读取候选</Button>
         </details> : null}
         {revisionCandidate && phase === "compose" && !needsReview ? <section aria-label="定义发布候选">
           <p>{canReviewRevision && reviewing ? "核对共享定义的变更后确认发布。" : "请由具备高风险复核权限的人员核对候选并确认发布。"}</p>
@@ -1429,8 +1410,8 @@ export function DefinitionEditorBody({
             </> : null}
           </dl>
           {reviewInputChanged ? <p role="status">输入已修改，请重新预览本次修订。</p> : null}
-          {canReviewRevision && reviewing ? <button type="button" className="button primary" disabled={pending || reviewInputChanged || revisionCandidate.expectedBaseReleaseId !== catalogReleaseId}
-            onClick={() => void publishReviewedRevision()}>确认发布定义候选</button> : null}
+          {canReviewRevision && reviewing ? <Button htmlType="button" type="primary" disabled={pending || reviewInputChanged || revisionCandidate.expectedBaseReleaseId !== catalogReleaseId}
+            onClick={() => void publishReviewedRevision()}>确认发布定义候选</Button> : null}
           {revisionCandidate.expectedBaseReleaseId !== catalogReleaseId ? <p role="alert">目录版本已变化，请重新预览。</p> : null}
         </section> : null}
         {relatedKnowledge ? (
@@ -1480,7 +1461,7 @@ export function DefinitionEditorBody({
         onConfirm={() => void execute()}
         onCancel={() => setConfirmOpen(false)}
       />
-    </>
+    </PilotProvider>
   );
 }
 
