@@ -455,10 +455,13 @@ describe("Ant Design pilot guard", () => {
     expect(scan('export { Button } from "antd";', "src/ui.ts")).toHaveLength(1);
     expect(scan('const x = import("antd");', "src/main.tsx")).toHaveLength(1);
     expect(scan('const x = <button />;', "src/features/legacy.tsx")).toEqual([]);
-    expect(scan('import "antd/dist/reset.css"; const x = <PilotProvider />;')).toHaveLength(1);
+    expect(scan('import "antd/dist/reset.css"; const x = <PilotProvider>content</PilotProvider>;')).toHaveLength(1);
     expect(scanCssContent("src/styles.css", '@import "antd/dist/reset.css";')).toHaveLength(1);
   });
   it("detects missing providers, mixed controls and direct native markup", () => {
+    expect(scan('import { message as notify } from "antd"; const x = <PilotProvider>content</PilotProvider>;')).toHaveLength(1);
+    expect(scan('import * as Ant from "antd"; const x = <PilotProvider>content</PilotProvider>;')).toHaveLength(1);
+    expect(scan('import { PilotProvider } from "./PilotProvider.tsx";', "src/App.tsx")).toHaveLength(1);
     expect(scan('const x = <Button />;')[0]?.detail).toMatch(/Missing/);
     expect(scan('import { Button } from "@/components/ui/button"; const x = <PilotProvider><input /><button/></PilotProvider>')).toHaveLength(3);
   });

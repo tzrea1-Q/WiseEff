@@ -71,7 +71,17 @@
 .parameter-workbench-context { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); min-width: 0; font-size: var(--text-sm); color: var(--text-secondary); }
 .parameter-workbench-context > div { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); min-width: 0; }
 .parameter-workbench-context > div:first-child > span:first-child { overflow-wrap: anywhere; }
-.dts-parameter-workbench__enablement-action { display: grid; text-align: left; width: 100%; white-space: normal; }
+.dts-parameter-workbench button.dts-parameter-workbench__enablement-action {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+  text-align: left;
+  width: 100%;
+  height: auto;
+  padding: var(--space-2);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .dts-parameter-workbench__enablement-action small { font-size: var(--text-sm); color: var(--text-secondary); font-weight: 400; }
 .dts-parameter-workbench-table__instance { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font-size: var(--text-sm); }
 .project-primary-dts-viewer__meta { display: flex; gap: var(--space-3); align-items: center; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border); font-size: var(--text-sm); color: var(--text-secondary); flex: none; }

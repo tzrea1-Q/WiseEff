@@ -24,3 +24,14 @@ Reduce design rework by reusing layout, actions and feedback across new requirem
 Start with these patterns. Derive list, import, review, debugging and source templates from real use. Specify headings, actions, filtering, scrolling, empty and error states and unsaved guards. Preserve specialist file, tree and code controls. Avoid wrapping every primitive. Keep existing baselines.
 
 Use impact selection. Check light and dark, keyboard, popups, focus, long content and overflow at 1440×900 and dense layouts at 1280×800. Record component, browser fixture, real API and remote CI evidence separately. Do not infer long-term savings without measurements. Only frontend guidance and this plan need bilingual updates. User flows and server contracts remain unchanged.
+
+## Documentation Impact Matrix
+
+| Audience | Files and impact |
+| --- | --- |
+| Developers | Update both frontend guides with pilot boundaries, template choices and checks. |
+| Users and operators | Same commands, workflows and data. No deployment step, API or schema change. |
+
+## Documentation Update Gate
+
+Keep scope and behavioral exceptions synchronized with the Chinese companion and both guides. Run documentation governance and schema checks whenever the pilot scope changes.

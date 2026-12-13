@@ -10,6 +10,8 @@ const surfaces = new Set([
   "src/components/ParameterTablePager.tsx"
 ]);
 
+const components = new Set(["Button", "Checkbox", "Input", "Table", "Tag"]);
+
 // Keep the experiment off the app entry and out of unrelated feature modules.
 // Disallow deep imports, global resets and a second primitive family on migrated surfaces.
 export function scanPilot(file: string, content: string): UiViolation[] {
@@ -35,15 +37,24 @@ export function scanPilot(file: string, content: string): UiViolation[] {
       const name = specifier.text;
       const pilotTest = file.startsWith("src/components/antd-pilot/") && file.endsWith(".test.tsx");
       if (/^antd(?:\/|$)/.test(name)) {
-        if (!((name === "antd" && (surface || file === provider || pilotTest)) ||
-            (name === "antd/locale/zh_CN" && file === provider))) report(specifier, "Out-of-scope import " + name);
+        if (surface && name === "antd" && ts.isImportDeclaration(node)) {
+          const clause = node.importClause;
+          const bindings = clause?.namedBindings;
+          if (clause?.name || !bindings || !ts.isNamedImports(bindings) ||
+              bindings.elements.some(item => !item.isTypeOnly && !components.has((item.propertyName ?? item.name).text))) {
+            report(specifier, "Use named pilot controls only");
+          }
+        } else if (!((name === "antd" && (file === provider || pilotTest)) ||
+            (name === "antd/locale/zh_CN" && file === provider))) {
+          report(specifier, "Out-of-scope import " + name);
+        }
       }
-      if (/\/PilotProvider$/.test(name) && !surface && !pilotTest) report(specifier, "Out-of-scope provider");
+      if (/\/PilotProvider(?:\.[jt]sx?)?$/.test(name) && !surface && !pilotTest) report(specifier, "Out-of-scope provider");
       if (surface && /\/ui\/(button|input|textarea|table)$/.test(name)) report(specifier, "Mixed controls " + name);
     }
     if (surface && (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node))) {
       const tag = node.tagName.getText(source);
-      if (tag === "PilotProvider") hasProvider = true;
+      if (tag === "PilotProvider" && ts.isJsxOpeningElement(node)) hasProvider = true;
       // Definition previews intentionally retain semantic tables with ProjectTree row groups.
       if (["button", "input", "textarea"].includes(tag) ||
           (tag === "table" && file.endsWith("/ProjectReviewRolesPanel.tsx"))) {

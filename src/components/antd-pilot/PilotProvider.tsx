@@ -24,17 +24,27 @@ function pilotTheme(dark: boolean): ThemeConfig {
     colorBorderSecondary: read("border"), colorError: read("danger"),
     colorSuccess: read("success"), colorWarning: read("warning"), fontFamily: read("font-sans")
   };
+  // The app already uses compact typography. Ant's compactAlgorithm would shrink it a second time.
+  const fontSize = parseInt(read("text-base"), 10) || 13;
+  const fontSizeSM = parseInt(read("text-sm"), 10) || 12;
+  const controlHeight = parseInt(read("space-8"), 10) || 32;
   return {
-    algorithm: dark ? [theme.darkAlgorithm, theme.compactAlgorithm] : theme.compactAlgorithm,
+    algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm,
     token: {
       ...Object.fromEntries(Object.entries(colors).filter(([, value]) => value)),
-      fontSize: parseInt(read("text-base"), 10) || 13,
+      fontSize, fontSizeSM, controlHeight,
+      controlHeightSM: controlHeight - (parseInt(read("space-1"), 10) || 4),
       borderRadius: parseInt(read("radius-md"), 10) || 8,
-      controlHeight: parseInt(read("space-8"), 10) || 32,
       motion: false
     },
     components: {
-      Button: { primaryColor: "var(--primary-foreground)", dangerColor: "var(--primary-foreground)" }
+      Checkbox: { colorBorder: "var(--text-muted)", borderRadiusSM: parseInt(read("space-1"), 10) || 4 },
+      Button: {
+        contentFontSize: fontSize,
+        contentFontSizeSM: fontSizeSM,
+        primaryColor: "var(--primary-foreground)",
+        dangerColor: "var(--primary-foreground)"
+      }
     }
   };
 }
