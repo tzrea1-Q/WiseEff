@@ -159,6 +159,20 @@ describe("parameterTopologyClient DTO mapping", () => {
 });
 
 describe("createHttpParameterTopologyRepository", () => {
+  it("reads a bounded managed page and rejects incomplete or mismatched responses", async () => {
+    const tree = { view: EFFECTIVE_TOPOLOGY_VIEW, scope: "managed", nodes: [] };
+    const item = { tree, bindings: [bindingDto], total: 101, offset: 100 };
+    const fetchImpl = fetchQueue({ item }, { item: { ...item, offset: 0 } }, { item: { ...item, bindings: [] } },
+      { item: { ...item, tree: { ...tree, scope: "all" } } });
+    const repository = createHttpParameterTopologyRepository(createApiClient({ baseUrl: "http://api.test", fetchImpl }));
+    const read = () => repository.getManagedPage!("project-1", "set/1", "rev/1", 100, 100);
+    expect(await read()).toEqual({ ...item, bindings: [bindingFromDto(bindingDto)] });
+    expect(String(fetchImpl.mock.calls[0][0])).toBe(
+      "http://api.test/api/v2/projects/project-1/config-sets/set%2F1/revisions/rev%2F1/managed-page?offset=100&limit=100"
+    );
+    for (let i = 0; i < 3; i++) await expect(read()).rejects.toThrow("纳管参数分页");
+  });
+
   it("does not expose retired spec minting or make a request", () => {
     const fetchMock = fetchQueue({ item: specDetailDto });
     const repository = createHttpParameterTopologyRepository(

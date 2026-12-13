@@ -23,7 +23,16 @@ export type DtsWorkbenchSort = {
   dir: "asc" | "desc";
 };
 
+export type RemoteParameterPage = {
+  offset: number;
+  limit: number;
+  total: number;
+  onChange: (offset: number, limit: number) => void;
+  onLoadAll: () => void;
+};
+
 export type DtsParameterWorkbenchTableProps = {
+  remotePage?: RemoteParameterPage;
   rows: DtsParameterWorkbenchRow[];
   scopeKey?: string;
   /** Legacy flat filter options for callers that have not migrated to tree mode. */
@@ -161,6 +170,7 @@ function SortableHeader({
  * Primary columns stay business-first; DTS path / type stay out of the main grid.
  */
 export function DtsParameterWorkbenchTable({
+  remotePage,
   rows,
   scopeKey,
   moduleFilterOptions,
@@ -175,7 +185,7 @@ export function DtsParameterWorkbenchTable({
   onSelectBinding,
   onSelectedBindingIdsChange
 }: DtsParameterWorkbenchTableProps) {
-  const [sort, setSort] = useState<DtsWorkbenchSort | null>({
+  const [sort, setSort] = useState<DtsWorkbenchSort | null>(remotePage ? null : {
     key: "importance",
     dir: "desc"
   });
@@ -225,6 +235,7 @@ export function DtsParameterWorkbenchTable({
   const showDescription = filteredRows.some((row) => Boolean(row.description?.trim()));
 
   const updateSort = (key: DtsWorkbenchSortKey) => {
+    remotePage?.onLoadAll();
     setSort((current) => {
       if (!current || current.key !== key) {
         return { key, dir: key === "importance" ? "desc" : "asc" };
@@ -344,7 +355,7 @@ export function DtsParameterWorkbenchTable({
           </div>
         </div>
         <div role="rowgroup" className="dts-parameter-workbench-table__body">
-          {sortedRows.slice(start, end).map((row) => (
+          {(remotePage ? sortedRows : sortedRows.slice(start, end)).map((row) => (
             <WorkbenchRow key={row.bindingId} row={row} isDraft={draftBindingIds.has(row.bindingId)}
               isSelected={selectedBindingId === row.bindingId} isChecked={selectedBindingIds?.has(row.bindingId) ?? false}
               selectionEnabled={selectionEnabled} showDescription={showDescription}
@@ -352,7 +363,14 @@ export function DtsParameterWorkbenchTable({
           ))}
         </div>
       </div>
-      {sortedRows.length > 50 ? <ParameterTablePager {...pager} /> : null}
+      {remotePage ? <ParameterTablePager
+        page={Math.floor(remotePage.offset / remotePage.limit) + 1}
+        pageCount={Math.ceil(remotePage.total / remotePage.limit)}
+        pageSize={remotePage.limit}
+        pageSizes={[50, 100]}
+        onPageChange={page => remotePage.onChange((page - 1) * remotePage.limit, remotePage.limit)}
+        onPageSizeChange={size => remotePage.onChange(0, size)}
+      /> : sortedRows.length > 50 ? <ParameterTablePager {...pager} /> : null}
     </>
   );
 }

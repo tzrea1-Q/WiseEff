@@ -504,6 +504,20 @@ export function createHttpParameterTopologyRepository(
   apiClient: ApiClient = createDefaultApiClient(),
 ): ParameterTopologyRepository {
   return {
+    async getManagedPage(projectId, configSetId, revisionId, offset, limit) {
+      const { item } = await apiClient.get<ItemEnvelope<{
+        tree: TopologyTree; bindings: ProjectBindingDto[]; total: number; offset: number;
+      }>>(
+        `${buildConfigRevisionsPath(projectId, configSetId)}/${encodeURIComponent(revisionId)}/managed-page?offset=${offset}&limit=${limit}`,
+      );
+      if (item?.tree?.view !== EFFECTIVE_TOPOLOGY_VIEW || item.tree.scope !== "managed" ||
+          item.offset !== offset || !Number.isSafeInteger(item.total) || item.total < offset ||
+          !Array.isArray(item.bindings) || item.bindings.length !== Math.min(limit, item.total - offset) ||
+          item.bindings.some(binding => binding.projectId !== projectId || binding.effectiveValue.kind === "json")) {
+        throw new Error("服务端返回的纳管参数分页与请求不一致，请重试。");
+      }
+      return { ...item, bindings: item.bindings.map(bindingFromDto) };
+    },
     async listBindings(projectId, revisionId) {
       const response = await apiClient.get<ItemsEnvelope<ProjectBindingDto>>(
         buildBindingsPath(projectId, revisionId),

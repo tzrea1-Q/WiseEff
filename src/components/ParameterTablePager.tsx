@@ -2,6 +2,7 @@ import { SelectControl } from "@/components/common/SelectControl";
 
 type ParameterTablePagerProps = {
   page: number;
+  pageSizes?: number[];
   pageCount: number;
   pageSize: number;
   onPageSizeChange: (size: number) => void;
@@ -9,7 +10,7 @@ type ParameterTablePagerProps = {
 };
 
 export function ParameterTablePager({
-  page, pageCount, pageSize, onPageSizeChange, onPageChange
+  page, pageCount, pageSize, pageSizes = [50, 100, 200], onPageSizeChange, onPageChange
 }: ParameterTablePagerProps) {
   return (
     <nav className="parameters-table-pagination" aria-label="参数分页">
@@ -21,7 +22,7 @@ export function ParameterTablePager({
           onValueChange={(value) => onPageSizeChange(Number(value))}
           size="filter"
           compactControl="pagination"
-          options={[50, 100, 200].map((size) => ({ value: String(size), label: size }))}
+          options={pageSizes.map((size) => ({ value: String(size), label: size }))}
         />
       </label>
       <span>第 {page} / {pageCount} 页</span>

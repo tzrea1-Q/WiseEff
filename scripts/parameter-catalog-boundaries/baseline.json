@@ -18,7 +18,7 @@
       "canonical-catalog-raw-access": 9,
       "legacy-catalog-raw-read": 6,
       "legacy-catalog-route": 8,
-      "legacy-effective-governance-contract": 6,
+      "legacy-effective-governance-contract": 4,
       "legacy-parameter-spec-identifier": 4
     },
     "server/modules/agent/tools/actionTools.integration.test.ts": {

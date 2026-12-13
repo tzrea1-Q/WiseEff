@@ -5,9 +5,9 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { expect, test, type APIRequestContext, type Dialog, type Locator, type Page, type Request, type Response } from "playwright/test";
 import { seedSemanticBindingCatalog } from "../../server/testing/parameterCatalog/semanticBinding";
-import { EFFECTIVE_TOPOLOGY_VIEW } from "../../src/domain/parameter-topology/types";
 import { catalogReviewItemListResponseSchema } from "../../server/modules/contracts/dtoSchemas/parameterCatalog";
 
+import { EFFECTIVE_TOPOLOGY_VIEW } from "../../src/domain/parameter-topology/types";
 import {
   pickReviewCandidate,
   requireMappingCandidate,
@@ -756,9 +756,15 @@ test.describe("Parameter topology / schema browser acceptance", () => {
 
     // Browse real topology (API must be 200 — never [200,404]).
     const topologyReads: URL[] = [];
+    const firstPage = page.waitForResponse(response => {
+      const url = new URL(response.url());
+      return url.pathname.endsWith(`/projects/${projectId}/config-sets/${encodeURIComponent(configSetId)}/revisions/current/managed-page`) &&
+        url.searchParams.get("offset") === "0" && url.searchParams.get("limit") === "100";
+    });
     const captureTopologyRead = (request: Request) => {
       const url = new URL(request.url());
-      if (request.method() === "GET" && url.pathname.endsWith("/topology")) topologyReads.push(url);
+      if (request.method() === "GET" && (url.pathname.endsWith("/topology") ||
+        url.pathname.endsWith("/parameter-bindings"))) topologyReads.push(url);
     };
     page.on("request", captureTopologyRead);
     await signInBrowserAsRole(
@@ -770,6 +776,12 @@ test.describe("Parameter topology / schema browser acceptance", () => {
     const workspace = page.getByRole("region", { name: "DTS 参数工作台" });
     await expect(workspace).toBeVisible({ timeout: 30_000 });
     await expect(workspace).toHaveAttribute("data-config-set-id", configSetId);
+    const pageResponse = await firstPage;
+    expect(pageResponse.status()).toBe(200);
+    const { item } = await pageResponse.json();
+    expect(item.tree).toMatchObject({ view: EFFECTIVE_TOPOLOGY_VIEW, scope: "managed", revisionId, configSetId, projectId });
+    expect(item.bindings.length).toBeLessThanOrEqual(100);
+    expect(topologyReads).toHaveLength(0);
     await expect(page.getByRole("region", { name: "检索参数表" })).toHaveCount(0);
     await expect(page.getByText("推荐值", { exact: false })).toHaveCount(0);
     await expect(workspace.getByRole("group", { name: "DTS 视图" })).toHaveCount(0);
@@ -791,12 +803,6 @@ test.describe("Parameter topology / schema browser acceptance", () => {
     await expect(workspace.getByRole("region", { name: "DTS 参数列表" })).toBeVisible({
       timeout: 20_000
     });
-    expect(topologyReads.length).toBeGreaterThan(0);
-    for (const url of topologyReads) {
-      expect(url.searchParams.get("view")).toBe(EFFECTIVE_TOPOLOGY_VIEW);
-      expect(url.searchParams.get("scope")).toBe("managed");
-      expect(url.searchParams.has("logicalNodeId")).toBe(false);
-    }
     const selectedNodeRead = page.waitForResponse(response => {
       const url = new URL(response.url());
       return url.pathname.endsWith(`/revisions/${encodeURIComponent(revisionId)}/topology`) &&
@@ -805,11 +811,6 @@ test.describe("Parameter topology / schema browser acceptance", () => {
     await workspace.getByRole("button", { name: /参数详情 gpio_int/ }).first().click({
       timeout: 20_000
     });
-    const nodeResponse = await selectedNodeRead;
-    expect(nodeResponse.status()).toBe(200);
-    const nodeBody = (await nodeResponse.json()) as { item: { nodes: Array<{ logicalNodeId: string }> } };
-    expect(nodeBody.item.nodes.map(node => node.logicalNodeId)).toEqual([new URL(nodeResponse.url()).searchParams.get("logicalNodeId")]);
-    page.off("request", captureTopologyRead);
     const provenanceDetail = page.getByRole("dialog", { name: /参数详情$/ });
     await expect(provenanceDetail.getByRole("heading", { name: "参数定义" })).toBeVisible();
     await expect(provenanceDetail.getByText("来源链")).toHaveCount(0);
@@ -819,6 +820,11 @@ test.describe("Parameter topology / schema browser acceptance", () => {
     await expect(historyRegion).toBeVisible();
     await expect(historyRegion.getByText(/阶段一占位/)).toHaveCount(0);
     await provenanceDetail.getByRole("tab", { name: "配置来源", exact: true }).click();
+    const nodeResponse = await selectedNodeRead;
+    expect(nodeResponse.status()).toBe(200);
+    const nodeBody = (await nodeResponse.json()) as { item: { nodes: Array<{ logicalNodeId: string }> } };
+    expect(nodeBody.item.nodes.map(node => node.logicalNodeId)).toEqual([new URL(nodeResponse.url()).searchParams.get("logicalNodeId")]);
+    page.off("request", captureTopologyRead);
     await expect(provenanceDetail.getByRole("list", { name: "配置生效顺序" })).toBeVisible();
     await provenanceDetail.getByRole("tab", { name: "跨项目对比", exact: true }).click();
     await expect(provenanceDetail.getByRole("tabpanel", { name: "跨项目对比" })).toBeVisible();
@@ -1166,8 +1172,7 @@ test.describe("Parameter topology / schema browser acceptance", () => {
     // A candidate from Aurora must never be requested under Nebula after the visible project switch.
     const nebulaCurrentResponse = page.waitForResponse((response) =>
       response.request().method() === "GET" &&
-      response.url().includes(`/api/v2/projects/nebula/config-sets/${encodeURIComponent(nebulaTopology.configSetId)}/revisions/current/topology`) &&
-      response.url().includes("view=effective")
+      response.url().includes(`/api/v2/projects/nebula/config-sets/${encodeURIComponent(nebulaTopology.configSetId)}/revisions/current/managed-page?offset=0&limit=100`)
     );
     await switchProjectAcknowledgingDiscard(/Nebula 高频调试项目/);
     expect((await nebulaCurrentResponse).status()).toBe(200);
@@ -1178,8 +1183,7 @@ test.describe("Parameter topology / schema browser acceptance", () => {
 
     const auroraCurrentResponse = page.waitForResponse((response) =>
       response.request().method() === "GET" &&
-      response.url().includes(`/api/v2/projects/${projectId}/config-sets/${encodeURIComponent(configSetId)}/revisions/current/topology`) &&
-      response.url().includes("view=effective")
+      response.url().includes(`/api/v2/projects/${projectId}/config-sets/${encodeURIComponent(configSetId)}/revisions/current/managed-page?offset=0&limit=100`)
     );
     // No drafts remain after the acknowledged discard, so no guard is expected here;
     // the helper tolerates its absence.
