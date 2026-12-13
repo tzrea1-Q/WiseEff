@@ -112,7 +112,9 @@ function gateReference(requestId?: string) {
   return requestId && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(requestId) ? requestId : randomUUID();
 }
 
-function logGateFailure(reference: string, configSetId: string, stage: ValidationGateStage, error: unknown) {
+type ReadinessLookupStage = "config-set-members" | "open-conflicts" | "pending-changes" | "canonical-pending-changes";
+
+function logGateFailure(reference: string, configSetId: string, stage: ValidationGateStage | ReadinessLookupStage, error: unknown) {
   const source = error instanceof ConfigSetSourceReadError ? error : undefined;
   const database = error instanceof pg.DatabaseError ? error : undefined;
   const reason = source ? "config-set-source-read-failed"
@@ -255,7 +257,8 @@ export async function evaluateReleaseReadiness(
     throw new ApiError("NOT_FOUND", "Config set not found.", { configSetId: input.configSetId });
   }
 
-  const unavailable = (reason: string): ReleaseReadinessResult => {
+  const unavailable = (stage: ReadinessLookupStage, error: unknown, reason: string): ReleaseReadinessResult => {
+    logGateFailure(gateReference(input.requestId), input.configSetId, stage, error);
     const blockers: ReleaseReadinessIssue[] = [
       {
         id: issueId("readiness-unavailable", input.configSetId),
@@ -290,8 +293,8 @@ export async function evaluateReleaseReadiness(
   let members;
   try {
     members = await listConfigSetMemberFiles(db, input.configSetId);
-  } catch {
-    return unavailable("Release readiness could not load config set members.");
+  } catch (error) {
+    return unavailable("config-set-members", error, "Release readiness could not load config set members.");
   }
 
   deps.sourceRead?.checkMembers(members);
@@ -339,9 +342,9 @@ export async function evaluateReleaseReadiness(
         organizationId: parameterOrganizationId(auth),
         projectId: configSet.projectId
       });
-    } catch {
+    } catch (error) {
       // Infrastructure faults must not masquerade as open conflicts (CW-B2).
-      return unavailable("Release readiness could not load open conflicts.");
+      return unavailable("open-conflicts", error, "Release readiness could not load open conflicts.");
     }
   }
 
@@ -373,8 +376,8 @@ export async function evaluateReleaseReadiness(
         organizationId: parameterOrganizationId(auth),
         projectId: configSet.projectId
       });
-    } catch {
-      return unavailable("Release readiness could not load pending change requests.");
+    } catch (error) {
+      return unavailable("pending-changes", error, "Release readiness could not load pending change requests.");
     }
   }
   let canonicalPendingRequestIds: string[];
@@ -384,8 +387,8 @@ export async function evaluateReleaseReadiness(
       projectId: configSet.projectId,
       configSetId: input.configSetId
     });
-  } catch {
-    return unavailable("Release readiness could not load pending change requests.");
+  } catch (error) {
+    return unavailable("canonical-pending-changes", error, "Release readiness could not load pending change requests.");
   }
   const totalPendingChangeCount = pendingChangeCount + canonicalPendingRequestIds.length;
   if (totalPendingChangeCount > 0) {
