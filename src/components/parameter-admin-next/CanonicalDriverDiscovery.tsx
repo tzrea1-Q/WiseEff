@@ -1,3 +1,6 @@
+import { Button, Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { useEffect, useId, useRef, useState } from "react";
 import { buildCatalogHref, EMPTY_CATALOG_URL_ANCHOR } from "@/application/parameter-catalog/urlAnchor";
 import type { ParameterCatalogGovernanceRepository } from "@/application/ports/ParameterCatalogGovernanceRepository";
@@ -7,7 +10,6 @@ import { WiseEffApiError } from "@/infrastructure/http/apiClient";
 import { presentError } from "@/infrastructure/http/presentError";
 import { ProjectSelectControl, useProjectPath } from "@/components/common/ProjectTree";
 import { SelectControl } from "@/components/common/SelectControl";
-import { Button } from "@/components/ui/button";
 import { FileSearch } from "lucide-react";
 
 type ReadyPage = Extract<CatalogDriverCompatibleDiscoveryResponse, { status: "ready" }>;
@@ -161,10 +163,10 @@ export function CanonicalDriverDiscovery({ governance, catalog, projects = [], o
       .join(" ").toLowerCase().includes(search.trim().toLowerCase());
   });
 
-  return <section className="canonical-driver-discovery" aria-label="来源识别结果">
+  return <DesignProvider><section className="canonical-driver-discovery" aria-label="来源识别结果">
     <div className="canonical-driver-discovery__head">
       <div><h4>来源识别</h4><p className="muted">按项目节点查看 compatible 标识及正式主体匹配。</p></div>
-      {!managedRefresh ? <button type="button" className="button subtle" disabled={loading} onClick={() => setRefresh((value) => value + 1)}>刷新发现</button> : null}
+      {!managedRefresh ? <Button {...actionStyle("outline")} htmlType="button" disabled={loading} onClick={() => setRefresh((value) => value + 1)}>刷新发现</Button> : null}
     </div>
     <p className="muted">需要复核的记录可打开对应待处理项；已识别的记录可查看主体下的定义。{" "}
       <a href={`${buildCatalogHref(EMPTY_CATALOG_URL_ANCHOR)}?review=open`}>打开待审核事项</a>
@@ -176,7 +178,7 @@ export function CanonicalDriverDiscovery({ governance, catalog, projects = [], o
     {loading && page ? <p role="status">正在读取下一页…</p> : null}
     {page ? <>
       {items.length > 0 || cursor ? <div className="parameter-module-mapping-panel__form">
-        <label>搜索发现记录（已加载范围）<input type="search" aria-label="搜索发现记录" placeholder="已加载的 compatible 标识、主体、来源或项目" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
+        <label>搜索发现记录（已加载范围）<Input type="search" aria-label="搜索发现记录" placeholder="已加载的 compatible 标识、主体、来源或项目" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
         <label>来源状态<SelectControl ariaLabel="筛选来源状态" value={sourceFilter} onValueChange={setSourceFilter} size="filter"
           options={[{ value: "all", label: "全部来源" }, { value: "current", label: "当前来源" }, { value: "historical", label: "历史来源" }, { value: "unavailable", label: "来源不可用" }]} /></label>
       </div> : null}
@@ -186,7 +188,7 @@ export function CanonicalDriverDiscovery({ governance, catalog, projects = [], o
         <h4>暂无发现记录</h4>
         <p role="status">{page.emptyReason === "no-observations" ? "当前范围没有来源观察记录。" : "当前范围没有兼容发现。"}</p>
         <p>先在项目配置工作台添加来源文件并完成解析，再返回这里刷新发现。项目范围由服务端筛选；关键词仅搜索已加载记录。</p>
-        <a className="button subtle" href={projectId ? `/parameter-admin/projects/${encodeURIComponent(projectId)}/configuration` : "/parameter-admin/projects"}>前往项目配置</a>
+        <Button {...actionStyle("outline")} htmlType="button" href={projectId ? `/parameter-admin/projects/${encodeURIComponent(projectId)}/configuration` : "/parameter-admin/projects"}>前往项目配置</Button>
       </div> : null}
       <ul className="canonical-driver-discovery__list">
         {visibleItems.map((item) => <li key={item.observationId} className="canonical-driver-discovery__item">
@@ -199,10 +201,10 @@ export function CanonicalDriverDiscovery({ governance, catalog, projects = [], o
             <code>{entry.compatible}</code>{" "}
             {entry.candidate.kind === "recognized" ? <>
               已识别主体：{subjectNames[entry.candidate.subjectId] ?? entry.candidate.subjectId} · {entry.candidate.registrationId === null ? "尚未登记" : "已登记"}
-              {onNavigate ? <button type="button" className="button subtle" onClick={() => navigate({ subjectId: entry.candidate.kind === "recognized" ? entry.candidate.subjectId : undefined },item)}>查看主体</button> : null}
+              {onNavigate ? <Button {...actionStyle("outline")} htmlType="button" onClick={() => navigate({ subjectId: entry.candidate.kind === "recognized" ? entry.candidate.subjectId : undefined },item)}>查看主体</Button> : null}
             </> : <>
               需要复核（{{ unknown: "尚未识别", ambiguous: "存在多个候选", retired: "主体已停用" }[entry.candidate.reason]}） · {entry.candidate.reviewItemIds === null ? "复核项关联不可查看" : entry.candidate.reviewItemIds.length === 0 ? "没有开放的复核项" : `${entry.candidate.reviewItemIds.length} 个复核项`}
-              {entry.candidate.reviewItemIds?.map((id, index) => onNavigate ? <button key={id} type="button" className="button subtle" onClick={() => navigate({ reviewItemId: id },item)}>查看复核项 {index + 1}</button> : null)}
+              {entry.candidate.reviewItemIds?.map((id, index) => onNavigate ? <Button {...actionStyle("outline")} htmlType="button" key={id} onClick={() => navigate({ reviewItemId: id },item)}>查看复核项 {index + 1}</Button> : null)}
             </>}
           </li>)}</ul> : null}
           <details><summary>记录详情</summary><dl><dt>观察记录</dt><dd>{item.observationId}</dd><dt>项目</dt><dd>{item.projectId}</dd><dt>节点</dt><dd>{item.logicalNodeId}</dd><dt>目录发布</dt><dd>{page.catalogRelease.id}</dd>
@@ -210,8 +212,8 @@ export function CanonicalDriverDiscovery({ governance, catalog, projects = [], o
         </li>)}
       </ul>
       {items.length > 0 && visibleItems.length === 0 ? <p role="status">已加载记录中没有匹配结果，请调整筛选{cursor ? "或加载下一页" : ""}。</p> : null}
-      {cursor ? <Button type="button" variant="outline" disabled={loading} onClick={() => void loadMore()}>{error ? "重试加载下一页" : "加载下一页"}</Button> : null}
+      {cursor ? <Button {...actionStyle("outline")} htmlType="button" disabled={loading} onClick={() => void loadMore()}>{error ? "重试加载下一页" : "加载下一页"}</Button> : null}
     </> : null}
-    {error && !cursor ? <Button type="button" variant="outline" disabled={loading} onClick={() => setRefresh((value) => value + 1)}>重新读取发现</Button> : null}
-  </section>;
+    {error && !cursor ? <Button {...actionStyle("outline")} htmlType="button" disabled={loading} onClick={() => setRefresh((value) => value + 1)}>重新读取发现</Button> : null}
+  </section></DesignProvider>;
 }

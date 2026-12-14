@@ -1,4 +1,15 @@
+.parameter-module-mapping-panel .module-attribution-tree__toggle[data-slot="button"] {
+  padding: 0;
+}
+
+.module-attribution-tree__more-menu .dropdown-item {
+  height: auto;
+  justify-content: flex-start;
+}
+
 .parameter-module-mapping-panel .module-attribution-tree__select {
+  display: block;
+  height: auto;
   appearance: none;
   border: 0;
   background: transparent;
@@ -145,7 +156,7 @@
 .module-governance-readonly,
 .module-governance-filter-scope { color: var(--text-muted); font-size: var(--text-xs); }
 
-.parameter-module-mapping-panel input[type="search"] {
+.parameter-module-mapping-panel input[type="search"]:not(.search-field__input) {
   height: var(--space-8);
   min-height: var(--space-8);
   padding: 0 var(--space-2);

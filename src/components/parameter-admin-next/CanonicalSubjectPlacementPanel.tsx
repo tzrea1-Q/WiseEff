@@ -1,4 +1,6 @@
-import { Badge } from "@/components/ui/badge";
+import { Button, Input, Tag, type InputRef } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { RowActionMenu, type RowActionMenuProps } from "@/components/common/RowActionMenu";
 import { SelectControl } from "@/components/common/SelectControl";
 import { ViewSwitch } from "@/components/ui/view-switch";
@@ -211,7 +213,8 @@ export function CanonicalSubjectPlacementPanel({
   const completedRead = useRef<{ scope: typeof readScope; releaseId: string } | null>(null);
   const placementGeneration = useRef(0);
   const requestedEditorFocus = useRef<"recognition" | "placement" | null>(null);
-  const editorTrigger = useRef<HTMLButtonElement | null>(null);
+  const editorTrigger = useRef<HTMLElement | null>(null);
+  const searchInput = useRef<InputRef>(null);
   const [openingSubjectId, setOpeningSubjectId] = useState<string | null>(null);
   const [lifecycleDialog, setLifecycleDialog] = useState<{ intent: "retire-registration" | "restore-registration"; subject: SubjectRow; registrationId?: string } | null>(null);
   const [ownerDialog, setOwnerDialog] = useState<{ subject: SubjectRow; registrationId: string } | null>(null);
@@ -680,7 +683,7 @@ export function CanonicalSubjectPlacementPanel({
   });
 
   return (
-    <section
+    <DesignProvider><section
       className="parameter-module-mapping-panel__grid parameter-canonical-subject-panel"
       aria-label="规范主体归属"
       data-canonical-subject-panel="true"
@@ -696,9 +699,7 @@ export function CanonicalSubjectPlacementPanel({
             </p>
           </div>
           <div className="parameter-module-mapping-panel__actions ml-auto">
-            <button
-              type="button"
-              className="button subtle"
+            <Button {...actionStyle("outline")} htmlType="button"
               onClick={() => {
                 if (pendingRead.current) return;
                 setPublicationRefresh(value => value + 1);
@@ -713,17 +714,17 @@ export function CanonicalSubjectPlacementPanel({
                 aria-hidden="true"
               />
               刷新规范数据
-            </button>
-            {canCreateSubject ? <button type="button" className="button primary"
+            </Button>
+            {canCreateSubject ? <Button {...actionStyle("primary")} htmlType="button"
               disabled={!publicationSurface?.authoringAllowed}
               title={publicationSurface?.authoringAllowed ? undefined : publicationError || "目录当前不可编写"}
-              onClick={() => setCreateSubjectOpen(true)}>新增主体</button> : null}
+              onClick={() => setCreateSubjectOpen(true)}>新增主体</Button> : null}
           </div>
         </header>
         {lifecycleNotice ? <p role="status">{lifecycleNotice}</p> : null}
         {publicationError ? <p role="alert">{publicationError}</p> : null}
         {canCreateSubject && publicationAdvisory ? <p role="status">{publicationAdvisory.message}
-          {onNavigate ? <button type="button" className="button ghost sm" onClick={() => onNavigate("/parameter-admin/specs")}>查看目录发布状态</button> : null}</p> : null}
+          {onNavigate ? <Button {...actionStyle("ghost", "sm")} htmlType="button" onClick={() => onNavigate("/parameter-admin/specs")}>查看目录发布状态</Button> : null}</p> : null}
 
         {loading ? (
           <p role="status">
@@ -738,7 +739,7 @@ export function CanonicalSubjectPlacementPanel({
         ) : null}
         {!loading && !inventoryComplete && domainState.kind !== "unpublished" ? <p role="status">
           已加载 {subjects.length} 个主体、{registrations.length} 条登记。{loadError ? "后续记录读取失败。" : "仍在读取后续记录。"}搜索与筛选仅覆盖已加载记录；完整读取前暂不能登记或调整归属。
-          {loadError ? <button type="button" className="button subtle sm" onClick={() => void loadCanonical()}>重新读取完整目录</button> : null}
+          {loadError ? <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => void loadCanonical()}>重新读取完整目录</Button> : null}
         </p> : null}
         {!loading && !loadError && (!canAdmin || !domainState.writesEnabled) ? <p className="parameter-module-mapping-panel__notice" role="status">
           {!canAdmin ? "此页仅可查看；登记主体和调整归属需要组织管理员权限。" : "当前目录状态暂不允许修改，请刷新规范数据后重试。"}
@@ -753,8 +754,8 @@ export function CanonicalSubjectPlacementPanel({
             <div className="parameter-module-mapping-panel__form canonical-subject-toolbar">
               <label>
                 筛选规范主体
-                <input
-                  type="search"
+                <Input
+                  ref={searchInput} type="search"
                   value={search}
                   onChange={(event) => {
                     updateQuery({ subjectQ: event.target.value, subjectPage: null });
@@ -782,8 +783,11 @@ export function CanonicalSubjectPlacementPanel({
               <label>定义数量<SelectControl ariaLabel="筛选有效定义" value={definitionsFilter} size="filter"
                 onValueChange={(value) => updateQuery({ subjectDefinitions: value, subjectPage: null })}
                 options={[{ value: "all", label: "全部定义数量" }, { value: "with", label: "有有效定义" }, { value: "without", label: "无有效定义" }]} /></label>
-              {search || typeFilter !== "all" || registrationFilter !== "all" || definitionsFilter !== "all" ? <button type="button" className="button subtle sm"
-                onClick={() => updateQuery({ subjectQ: null, subjectKind: null, subjectRegistration: null, subjectDefinitions: null, subjectPage: null })}>清除主体筛选</button> : null}
+              {search || typeFilter !== "all" || registrationFilter !== "all" || definitionsFilter !== "all" ? <Button {...actionStyle("outline", "sm")} htmlType="button"
+                onClick={() => {
+                  updateQuery({ subjectQ: null, subjectKind: null, subjectRegistration: null, subjectDefinitions: null, subjectPage: null });
+                  searchInput.current?.focus();
+                }}>清除主体筛选</Button> : null}
             </div>
             {filteredSubjects.length === 0 ? (
               <p className="muted" role="status">
@@ -881,26 +885,24 @@ export function CanonicalSubjectPlacementPanel({
                         {childCount && registrationStatus === "unregistered" ? <span>，将随驱动一同登记</span> : null}
                       </span>
                       <div className="canonical-subject-meta canonical-subject-placement">
-                        <Badge variant={registrationStatus === "active" ? "secondary" : "outline"}>
+                        <Tag color={registrationStatus === "active" ? "success" : undefined}>
                           {registrationStatus === "active" ? "已登记" : registrationStatus === "retired" ? "组织已停用" : "未登记"}
-                        </Badge>
-                        {subject.membership.status === "retired" ? <Badge variant="outline">共享已退役</Badge>
-                          : owner?.membership.status === "retired" ? <Badge variant="outline">所属驱动已退役</Badge> : null}
+                        </Tag>
+                        {subject.membership.status === "retired" ? <Tag>共享已退役</Tag>
+                          : owner?.membership.status === "retired" ? <Tag>所属驱动已退役</Tag> : null}
                         <span>归属：{placement?.moduleId ? moduleLabels.get(placement.moduleId) ?? placement.displayName
                           : registrationStatus === "unregistered" ? "—" : "未分配模块"}</span>
                       </div>
                       <div className="parameter-module-mapping-panel__actions canonical-subject-actions">
-                        {registrationId && (subject.type !== "configuration-schema" || placementAllowed) ? <button type="button" className="button subtle"
+                        {registrationId && (subject.type !== "configuration-schema" || placementAllowed) ? <Button {...actionStyle("outline")} htmlType="button"
                           aria-label={editorTitle(subject)} disabled={subject.type === "configuration-schema" && !inventoryReady}
                           onClick={event => {
                             editorTrigger.current = event.currentTarget;
                             closeEditor();
                             if (subject.type === "configuration-schema") void openPlacement(subject, registrationId);
                             else setRecognitionSubject({ registrationId, subject });
-                          }}>{canAdmin ? "编辑" : "查看"}{subject.ownerSubjectId ? "节点" : "主体"}</button> : null}
-                        {subject.definitionCounts.active > 0 ? <button
-                          type="button"
-                          className="button subtle"
+                          }}>{canAdmin ? "编辑" : "查看"}{subject.ownerSubjectId ? "节点" : "主体"}</Button> : null}
+                        {subject.definitionCounts.active > 0 ? <Button {...actionStyle("outline")} htmlType="button"
                           aria-expanded={expandedSubjectId === subject.id}
                           onClick={() => {
                             if (selectedSubjectId && !onNavigate) {
@@ -909,32 +911,30 @@ export function CanonicalSubjectPlacementPanel({
                           }}
                         >
                           {expandedSubjectId === subject.id ? "收起参数" : "查看参数"}
-                        </button> : null}
+                        </Button> : null}
                         {registrationAllowed && subject.registration.status === "unregistered" ? (
-                          <button
-                            type="button"
-                            className="button primary"
+                          <Button {...actionStyle("primary")} htmlType="button"
                             aria-label={`登记主体：${subject.canonicalName}`}
                             disabled={!inventoryReady}
                             onClick={() => openRegistration(subject)}
                           >
                             登记主体
-                          </button>
+                          </Button>
                         ) : null}
                         {canAdmin && !subject.ownerSubjectId &&
                         subject.registration.status === "unregistered" &&
                         modulesForSubject.length === 0 && newDestinationParents.length === 0 ? (
                           <span className="muted">请先新建业务分类，再创建目标模块并登记。
-                            {onCreateBusinessModule ? <button type="button" className="button subtle sm" onClick={onCreateBusinessModule}>新建业务分类</button> : null}
+                            {onCreateBusinessModule ? <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={onCreateBusinessModule}>新建业务分类</Button> : null}
                           </span>
                         ) : null}
-                        {lifecycleAllowed && registrationStatus === "retired" ? <button type="button" className="button subtle"
+                        {lifecycleAllowed && registrationStatus === "retired" ? <Button {...actionStyle("outline")} htmlType="button"
                           aria-label={`恢复${subjectLabel}：${subject.canonicalName}`}
                           disabled={!inventoryReady || Boolean(restoreBlockedReason)}
                           title={restoreBlockedReason}
                           onClick={() => setLifecycleDialog({ intent: lifecycleIntent, subject, registrationId })}>
                           恢复{subjectLabel}
-                        </button> : null}
+                        </Button> : null}
                         {more.length > 0 ? <RowActionMenu label={`主体操作：${subject.canonicalName}`} triggerLabel={`更多操作：${subject.canonicalName}`} items={more} /> : null}
                       </div>
                       {subject.ownerSubjectId ? <div className="canonical-subject-owner-guidance">
@@ -945,7 +945,7 @@ export function CanonicalSubjectPlacementPanel({
                         {restoreBlockedReason ? <span>{restoreBlockedReason}</span> : null}
                       </div> : null}
                       {rowErrors[subject.id] && recognitionSubject?.subject.id !== subject.id ? <div className="canonical-subject-row-error" role="alert">
-                        {rowErrors[subject.id]}<button type="button" className="button subtle sm" onClick={() => void openPlacement(subject, registrationId ?? "")}>重试读取归属</button>
+                        {rowErrors[subject.id]}<Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => void openPlacement(subject, registrationId ?? "")}>重试读取归属</Button>
                       </div> : null}
                       {expandedSubjectId === subject.id ? (
                         <div role="region" className="canonical-subject-definitions" aria-label={`${subject.canonicalName} 的有效参数`}>
@@ -953,7 +953,7 @@ export function CanonicalSubjectPlacementPanel({
                           {definitionState.status === "error" ? (
                             <p className="parameter-module-mapping-panel__error" role="alert">
                               {definitionState.message}
-                              <button type="button" className="button subtle sm" onClick={() => setDefinitionRefresh((value) => value + 1)}>重试读取参数</button>
+                              <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => setDefinitionRefresh((value) => value + 1)}>重试读取参数</Button>
                             </p>
                           ) : null}
                           {definitionState.status === "empty" ? (
@@ -982,23 +982,19 @@ export function CanonicalSubjectPlacementPanel({
             )}
             {filteredSubjects.length > SUBJECTS_PER_PAGE ? (
               <nav className="parameter-module-mapping-panel__actions" aria-label="规范主体分页">
-                <button
-                  type="button"
-                  className="button subtle"
+                <Button {...actionStyle("outline")} htmlType="button"
                   disabled={subjectPage === 0}
                   onClick={() => updateQuery({ subjectPage: subjectPage === 1 ? null : String(subjectPage) })}
                 >
                   上一页
-                </button>
+                </Button>
                 <span>第 {subjectPage + 1} / {subjectPageCount} 页 · {inventoryComplete ? "共" : "已加载匹配"} {filteredSubjects.length} 个主体</span>
-                <button
-                  type="button"
-                  className="button subtle"
+                <Button {...actionStyle("outline")} htmlType="button"
                   disabled={subjectPage + 1 >= subjectPageCount}
                   onClick={() => updateQuery({ subjectPage: String(subjectPage + 2) })}
                 >
                   下一页
-                </button>
+                </Button>
               </nav>
             ) : null}
           </>
@@ -1080,6 +1076,6 @@ export function CanonicalSubjectPlacementPanel({
           setLifecycleDialog(null);
           void handleCompleted();
         }} /> : null}
-    </section>
+    </section></DesignProvider>
   );
 }

@@ -6,8 +6,9 @@ import { catalogStateFromFailure, type CatalogDomainState } from "@/application/
 import type { ParameterCatalogGovernanceRepository } from "@/application/ports/ParameterCatalogGovernanceRepository";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { ModalDialog } from "@/components/common/ModalDialog";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
+import { Button, Checkbox, Input, Radio } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import type { SettingsLeaveRequest } from "@/application/settingsFormNavigation";
 import { presentError } from "@/infrastructure/http/presentError";
 import { usePlacementReplacementPreview, type PlacementOccupant, type PlacementReplacementEvidence } from "./usePlacementReplacementPreview";
@@ -341,7 +342,7 @@ export function RegistrationDialog({
   };
 
   return (
-    <>
+    <DesignProvider>
       <ModalDialog
         open={open}
         onDismiss={busy ? undefined : requestClose}
@@ -359,7 +360,7 @@ export function RegistrationDialog({
                   <fieldset className="registration-dialog-fields" disabled={inputDisabled}>
                     {displayAlias ? <label>
                       展示别名
-                      <Input aria-label="展示别名" aria-describedby={aliasHintId} aria-invalid={aliasChanged && !aliasValid}
+                      <Input data-slot="input" disabled={inputDisabled} aria-label="展示别名" aria-describedby={aliasHintId} status={aliasChanged && !aliasValid ? "error" : undefined} aria-invalid={aliasChanged && !aliasValid}
                         placeholder={subjectName} value={aliasValue} readOnly={!displayAlias.registrationEtag}
                         onChange={(event) => setAliasDraft(event.target.value)} />
                       <span id={aliasHintId} className="muted">{!displayAlias.registrationEtag ? "无法读取登记版本，请关闭编辑窗口后重试。" :
@@ -369,25 +370,11 @@ export function RegistrationDialog({
                     {!showModulePicker && !initializing ? (
                       <fieldset>
                         <legend>{governanceCopy.placementMode}</legend>
-                        <label>
-                          <input
-                            type="radio"
-                            name="catalog-placement-mode"
-                            checked={placementMode === "use-default"}
-                            onChange={() => setPlacementMode("use-default")}
-                          />
-                          {governanceCopy.useDefaultPlacement}
-                        </label>
+                        <Radio name="catalog-placement-mode" disabled={inputDisabled} checked={placementMode === "use-default"}
+                          onChange={() => setPlacementMode("use-default")}>{governanceCopy.useDefaultPlacement}</Radio>
                         {placementOptions.length > 0 ? (
-                          <label>
-                            <input
-                              type="radio"
-                              name="catalog-placement-mode"
-                              checked={placementMode === "choose-parent"}
-                              onChange={() => setPlacementMode("choose-parent")}
-                            />
-                            {governanceCopy.chooseParentPlacement}
-                          </label>
+                          <Radio name="catalog-placement-mode" disabled={inputDisabled} checked={placementMode === "choose-parent"}
+                            onChange={() => setPlacementMode("choose-parent")}>{governanceCopy.chooseParentPlacement}</Radio>
                         ) : null}
                       </fieldset>
                     ) : null}
@@ -412,7 +399,8 @@ export function RegistrationDialog({
                         </label>
                         <label>
                           {governanceCopy.placementDisplayName}
-                          <Input
+                          <Input data-slot="input"
+                            disabled={inputDisabled}
                             aria-label={governanceCopy.placementDisplayName}
                             value={displayName}
                             onChange={(event) => setDisplayName(event.target.value)}
@@ -445,7 +433,7 @@ export function RegistrationDialog({
                       <p>选择上级分类并命名，确认后将新建业务分类。</p>
                       <label>业务分类<SelectControl ariaLabel="新模块业务分类" value={newParentId} disabled={inputDisabled}
                         onValueChange={setNewParentId} options={[{ value: "", label: "请选择业务分类" }, ...newDestinationParents.map((option) => ({ value: option.id, label: option.displayName }))]} /></label>
-                      <label>模块名称<Input aria-label="新模块名称" value={newModuleName} maxLength={120} onChange={(event) => setNewModuleName(event.target.value)} /></label>
+                      <label>模块名称<Input data-slot="input" disabled={inputDisabled} aria-label="新模块名称" value={newModuleName} maxLength={120} onChange={(event) => setNewModuleName(event.target.value)} /></label>
                     </> : null}
                     {subjectImpact ? (
                       <section className="registration-dialog__summary" aria-label="当前主体与去向" role="status">
@@ -476,15 +464,16 @@ export function RegistrationDialog({
                       <p>替换后，原主体将置为“未分配模块”；当前主体原有模块（如有）将空出，不会自动互换。</p>
                       <p>双方的登记、参数值与历史均保留。</p>
                       {!sourceImpactReady ? <p role="alert">缺少当前主体的影响数据，请刷新双方归属后重试。</p> : null}
-                      {replacementPreview.state?.status === "error" ? <button type="button" className="button subtle sm" disabled={busy}
-                        onClick={() => setReplacementRefresh((value) => value + 1)}>重试读取替换影响</button> : null}
-                      <label className="governance-confirm-dialog__acknowledge"><input type="checkbox" checked={replacementAccepted} disabled={!replacementEvidence || busy || !sourceImpactReady}
-                        onChange={(event) => setAcceptedReplacement(event.target.checked ? replacementEvidence : null)} />替换目标模块原有归属，并将原主体置为未分配模块</label>
+                      {replacementPreview.state?.status === "error" ? <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={busy}
+                        onClick={() => setReplacementRefresh((value) => value + 1)}>重试读取替换影响</Button> : null}
+                      <Checkbox className="governance-confirm-dialog__acknowledge" checked={replacementAccepted} disabled={!replacementEvidence || busy || !sourceImpactReady}
+                        onChange={(event) => setAcceptedReplacement(event.target.checked ? replacementEvidence : null)}>替换目标模块原有归属，并将原主体置为未分配模块</Checkbox>
                     </section> : null}
                     {intent === "register-subject" || replacing ? (
                       <label>
                         {replacing ? "替换原因" : governanceCopy.reason}
-                        <Textarea
+                        <Input.TextArea data-slot="textarea"
+                          disabled={inputDisabled}
                           aria-label={replacing ? "替换原因" : governanceCopy.reason}
                           rows={3}
                           className="resize-y"
@@ -516,33 +505,30 @@ export function RegistrationDialog({
               </div>
             </div>
             <div className="dialog-actions">
-              <button
-                className="button subtle"
-                type="button"
+              <Button
+                {...actionStyle("outline")} htmlType="button"
                 disabled={busy}
                 onClick={requestClose}
               >
                 取消
-              </button>
+              </Button>
               {allowed ? (
-                <button
-                  className="button primary"
-                  type="button"
+                <Button
+                  {...actionStyle("primary")} htmlType="button"
                   disabled={busy || !readyToConfirm || writeFailure?.kind === "conflict"}
                   onClick={() => { setConfirmedReplacement(replacementEvidence); setConfirmOpen(true); }}
                 >
                   {governanceCopy.continueConfirm}
-                </button>
+                </Button>
               ) : null}
               {writeFailure && onRefreshEvidence ? (
-                <button
-                  className="button ghost"
-                  type="button"
+                <Button
+                  {...actionStyle("ghost")} htmlType="button"
                   disabled={busy}
                   onClick={() => void refreshEvidence()}
                 >
                   {governanceCopy.refreshEvidence}
-                </button>
+                </Button>
               ) : null}
             </div>
           </>
@@ -580,6 +566,6 @@ export function RegistrationDialog({
       />
       <ConfirmDialog open={leaveOpen} title="放弃未保存的归属修改？" description="关闭将丢失本次未保存的修改。"
         confirmLabel="放弃修改" cancelLabel="继续编辑" onConfirm={() => finishLeave(true)} onCancel={() => finishLeave(false)} />
-    </>
+    </DesignProvider>
   );
 }

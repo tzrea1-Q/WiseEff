@@ -156,7 +156,7 @@
   font-weight: 600;
 }
 
-.import-dialog__mode {
+.import-dialog__modes .import-dialog__mode {
   display: flex;
   align-items: flex-start;
   gap: var(--space-2);
@@ -166,12 +166,7 @@
   cursor: pointer;
 }
 
-.import-dialog__mode input {
-  margin-block-start: var(--space-1);
-  accent-color: var(--accent);
-}
-
-.import-dialog__mode:has(:checked) {
+.import-dialog__modes .import-dialog__mode:has(:checked) {
   border-color: var(--accent);
   background: var(--info-soft);
 }

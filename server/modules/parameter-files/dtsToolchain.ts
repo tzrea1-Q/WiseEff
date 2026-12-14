@@ -135,9 +135,8 @@ export interface DtsToolchainRunner {
   probe(): Promise<DtsToolchainProbe>;
 }
 
-// One limit per invocation, including each overlay. Keep explicit callers (e.g.
-// device preflight) and the separate offline binding lint on their own budgets.
-function stageTimeouts(override?: number) {
+// One limit per invocation, including each overlay and the debug dry run.
+export function stageTimeouts(override?: number) {
   function limit(value: string | undefined, fallback: number) {
     if (override !== undefined) return override;
     const ms = value && /^\d+$/.test(value.trim()) ? Number(value) : 0;
@@ -586,6 +585,8 @@ function cacheIdentity(scope: DtsValidationScope, manifest: string, receipt: Dts
 }
 
 const projectValidations = new DtsValidationCache();
+// Never serve a validation-only entry to a caller that requires the actual DTB.
+const reloadCompilations = new DtsValidationCache();
 
 /** Read only the evidence for a verified immutable DTS-only manifest. This
  * cannot populate the cache and is never used for a create/release command. */
@@ -769,26 +770,29 @@ export function withEphemeralOverlayFragmentWrap(configSet: DtsToolchainConfigSe
  * Offline binding lint can additionally run dt-validate.
  * Restricted subprocess: isolated tmpdir, minimal env, hard timeout, no network assumptions.
  */
-type DtsCompilationResult = DtsToolchainResult & { effectiveDtb?: Buffer };
+export type DtsCompilationResult = DtsToolchainResult & { effectiveDtb?: Buffer };
+export type ReloadCompilationScope = DtsValidationScope & { platformVersionId: string; configRevisionId: string };
 export type PlatformDtsCompilation = DtsToolchainConfigSet & { platformPackageMounts: PlatformIncludeMounts };
 
 export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}): DtsToolchainRunner & {
-  compileEffectiveDtb(configSet: PlatformDtsCompilation, timeoutMs?: number): Promise<DtsCompilationResult>;
+  compileEffectiveDtb(configSet: PlatformDtsCompilation, timeoutMs?: number, scope?: ReloadCompilationScope): Promise<DtsCompilationResult>;
 } {
   const spawnFn = deps.spawnFn ?? nodeSpawn;
   const probeTools = deps.probeTools ?? ((includeSchema = true) => probeDtsToolchain(spawnFn, { includeSchema }));
   const tmpDirFactory = deps.tmpDirFactory ?? (() => mkdtempSync(join(tmpdir(), "dts-toolchain-")));
   const pinned = deps.pinnedVersions ?? loadPinnedToolchainVersions();
   // Injected compilers (including fixtures) must never seed production results.
-  const cache = deps.spawnFn || deps.probeTools || deps.pinnedVersions || deps.tmpDirFactory
-    ? new DtsValidationCache() : projectValidations;
+  const isolated = deps.spawnFn || deps.probeTools || deps.pinnedVersions || deps.tmpDirFactory;
+  const validationCache = isolated ? new DtsValidationCache() : projectValidations;
+  const reloadCache = isolated ? new DtsValidationCache() : reloadCompilations;
 
   const pipeline = {
     async probe() {
       return probeTools();
     },
 
-    async run(configSet: DtsToolchainConfigSet, opts: DtsToolchainValidateOptions = {}, compileOnly = false): Promise<DtsCompilationResult> {
+    async run(configSet: DtsToolchainConfigSet, opts: DtsToolchainValidateOptions = {}, compileOnly = false,
+      reloadScope?: ReloadCompilationScope): Promise<DtsCompilationResult> {
       const mode = configSet.platformPackageMounts !== undefined ? "release" : opts.mode ?? "release";
       const limits = stageTimeouts(opts.timeoutMs);
       const lintBindings = opts.lintLinuxBindings === true;
@@ -916,9 +920,13 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
         );
       }
 
-      const scope = !compileOnly && !lintBindings && mode === "release" && opts.cacheScope?.organizationId
-        && opts.cacheScope.projectId && opts.cacheScope.configSetId ? opts.cacheScope : undefined;
-      const keyHash = reuseHash(manifestHash, configSet.platformPackageMounts);
+      const cache = compileOnly ? reloadCache : validationCache;
+      const candidate = compileOnly ? reloadScope : opts.cacheScope;
+      const frozen = reloadScope?.configRevisionId && reloadScope.platformVersionId && configSet.frozenPreprocessing !== undefined;
+      const scope = (!compileOnly || frozen) && !lintBindings && mode === "release" && candidate?.organizationId
+        && candidate.projectId && candidate.configSetId ? candidate : undefined;
+      const manifest = reuseHash(manifestHash, configSet.platformPackageMounts);
+      const keyHash = compileOnly ? sha256Hex(JSON.stringify([reloadScope?.configRevisionId, manifest])) : manifest;
       let prepared: PreparedDtsSources | null;
       try {
         const sourceInput = { ...configSet, includeSearchPaths: configSet.includeSearchPaths ?? [],
@@ -1232,7 +1240,8 @@ export function createDtsToolchainRunner(deps: CreateDtsToolchainRunnerDeps = {}
   const innerValidate = pipeline.run;
   const runner = { probe: pipeline.probe,
     validate: (configSet: DtsToolchainConfigSet, opts: DtsToolchainValidateOptions = {}) => innerValidate(configSet, opts),
-    compileEffectiveDtb: (configSet: PlatformDtsCompilation, timeoutMs?: number) => pipeline.run(configSet, {timeoutMs}, true) };
+    compileEffectiveDtb: (configSet: PlatformDtsCompilation, timeoutMs?: number, scope?: ReloadCompilationScope) =>
+      pipeline.run(configSet, {timeoutMs}, true, scope) };
   runner.validate = async (configSet, opts = {}) => {
     const startedAt = Date.now();
     const mode = configSet.platformPackageMounts !== undefined ? "release" : opts.mode ?? "release";

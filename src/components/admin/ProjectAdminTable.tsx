@@ -1,13 +1,14 @@
 import { useMemo, type ReactNode } from "react";
-import { SearchField } from "@/components/common/SearchField";
+import { Button, Tag } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { ListFilters } from "@/components/design-system/ListFilters";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { groupProjects } from "@/components/common/ProjectTree";
 import { filterItems } from "@/lib/search";
 import { projectAdminSearchProfile } from "@/lib/search/profiles";
 import type { ParamAdminProjectsSearch } from "@/hooks/useParamAdminProjectsSearch";
 import { PROJECT_ADMIN_STATUS_LABELS, type ParameterAdminProjectRow } from "@/parameterAdminProjects";
 import { AdminListPage } from "@/components/layout/AdminListPage";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { projectDeleteConfirmation } from "./DeleteProjectDialog";
 import type { Column, DataTableSort } from "./DataTable";
 
@@ -32,11 +33,6 @@ const statusValues = Object.keys(PROJECT_ADMIN_STATUS_LABELS);
 function groupByPlatform(rows: ParameterAdminProjectRow[]) {
   return groupProjects(rows, row => row.platformNames);
 }
-
-const statusClasses: Record<string, string> = {
-  initialized: "bg-[var(--success-soft)] text-[var(--success)]",
-  maintenance: "bg-[var(--info-soft)] text-[var(--info)]"
-};
 
 function tableSortFromSearch(sort: string): DataTableSort {
   switch (sort) {
@@ -88,6 +84,7 @@ export function ProjectAdminTable({
     [rows, search.q, selectedStatuses]
   );
   const filtersActive = search.q.trim().length > 0 || selectedStatuses.length > 0;
+  const resetFilters = () => onUpdateSearch({ q: "", statuses: [] });
   const tableSort = tableSortFromSearch(search.sort);
   const toggleStatus = (value: string) => {
     const next = selectedStatuses.includes(value)
@@ -123,7 +120,9 @@ export function ProjectAdminTable({
         onClear: () => onUpdateSearch({ statuses: [] })
       },
       render: (row) => (
-        <Badge variant="secondary" className={statusClasses[row.status]}>{row.statusLabel}</Badge>
+        <Tag color={row.status === "initialized" ? "success" : row.status === "maintenance" ? "processing" : "default"}>
+          {row.statusLabel}
+        </Tag>
       )
     },
     {
@@ -133,9 +132,7 @@ export function ProjectAdminTable({
       className: "tabular-nums",
       render: (row) =>
         row.openConflictCount > 0 ? (
-          <Badge variant="secondary" className="bg-[var(--warning-soft)] text-[var(--warning)]">
-            {row.openConflictCount}
-          </Badge>
+          <Tag color="warning">{row.openConflictCount}</Tag>
         ) : (
           <span className="text-muted-foreground">0</span>
         )
@@ -182,10 +179,10 @@ export function ProjectAdminTable({
   ];
 
   return (
-    <AdminListPage
+    <DesignProvider><AdminListPage
       label="项目清单"
       detailDrawer={detailDrawer}
-      headerActions={<Button type="button" onClick={onCreateProject}>新建项目</Button>}
+      headerActions={<Button {...actionStyle("primary")} htmlType="button" onClick={onCreateProject}>新建项目</Button>}
       headerContent={<>
         <p>展开平台查看项目，按项目名称、参数数量或更新时间在平台内排序。</p>
         {rows.some((row) => row.canonicalOwned) ?
@@ -198,32 +195,14 @@ export function ProjectAdminTable({
         onSort: (key) => onUpdateSearch({ sort: nextSearchSort(key, tableSort) }),
         onRowClick: (row) => onManageFiles(row.id)
       }}
-      filterBar={
-          <>
-            <SearchField
-              value={search.q}
-              onValueChange={(value) => onUpdateSearch({ q: value })}
-              placeholder="搜索平台、项目、代号或 ID"
-              ariaLabel="搜索项目"
-            />
-              {filtersActive ? (
-                <Button
-                  aria-label="清除筛选"
-                  variant="outline" size="sm"
-                  type="button"
-                  onClick={() => onUpdateSearch({ q: "", statuses: [] })}
-                >
-                  清除筛选
-                </Button>
-              ) : null}
-            <span className="ml-auto text-sm text-muted-foreground tabular-nums">
-              {filteredRows.length} / {rows.length} 项
-            </span>
-          </>
-        }
+      filterBar={<ListFilters
+        search={{ value: search.q, onValueChange: (value) => onUpdateSearch({ q: value }),
+          placeholder: "搜索平台、项目、代号或 ID", ariaLabel: "搜索项目" }}
+        active={filtersActive} onReset={resetFilters} matched={filteredRows.length} total={rows.length}
+      />}
       emptyState={{ message: filtersActive ? "没有匹配的项目。" : "暂无项目。",
         actionLabel: filtersActive ? "清除筛选条件" : "新建项目",
-        onAction: filtersActive ? () => onUpdateSearch({ q: "", statuses: [] }) : onCreateProject }}
+        onAction: filtersActive ? resetFilters : onCreateProject }}
       rowActions={(row) => ({
         label: `${row.name}操作`,
         primaryAction: { id: "configure", label: primaryActionLabel, ariaLabel: `${primaryActionLabel} ${row.name}`, onSelect: () => onManageFiles(row.id) },
@@ -242,6 +221,6 @@ export function ProjectAdminTable({
             destructive: true as const, confirmation: projectDeleteConfirmation(row), onSelect: () => onDeleteProject(row.id) }] : [])
         ]
       })}
-    />
+    /></DesignProvider>
   );
 }

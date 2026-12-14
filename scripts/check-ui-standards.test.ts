@@ -466,6 +466,19 @@ describe("Ant Design boundary", () => {
     expect(scan('const x = <Button />;')[0]?.detail).toMatch(/Missing/);
     expect(scan('import { Button } from "@/components/ui/button"; const x = <DesignProvider><input /><button/></DesignProvider>')).toHaveLength(3);
   });
+  it("protects parameter administration while keeping the shared debug form independent", () => {
+    const action = 'import { Button } from "antd"; const x = <DesignProvider><Button /></DesignProvider>';
+    for (const file of [
+      "src/features/parameter-catalog/CatalogPage.tsx",
+      "src/features/parameter-catalog-governance/BatchRegistrationTable.tsx",
+      "src/components/admin/ProjectAdminFormDialog.tsx",
+      "src/components/parameter-topology/ModuleMoveDialog.tsx"
+    ]) {
+      expect(scan(action, file)).toEqual([]);
+      expect(scan(action + "const y = <button />;", file)[0]?.detail).toMatch(/Native control/);
+    }
+    expect(scan(action, "src/components/admin/ModuleDefinitionForm.tsx").length).toBeGreaterThan(0);
+  });
   it("only permits one hidden OS file picker inside member import", () => {
     const file = "src/features/organization/UserImportDialog.tsx";
     const picker = '<input type="file" hidden />';

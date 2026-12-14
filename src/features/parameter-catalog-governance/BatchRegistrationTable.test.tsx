@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import { selectControlOption } from "@/test/selectControlOption";
@@ -31,28 +31,32 @@ it("edits selected rows together, switches business categories, and excludes and
   render(<BatchRegistrationTable repository={{ listUnregisteredSubjects: vi.fn().mockResolvedValue({ catalogReleaseId: "release-1", items, modules }), createBatchRegistration }} organizationId="org" catalogReleaseId="release-1" />);
   const user = userEvent.setup();
   await screen.findByRole("checkbox", { name: "选择 driver-a" });
-  expect(screen.getByRole("checkbox", { name: "全选" })).toBeChecked();
-  await user.click(screen.getByRole("checkbox", { name: "全选" }));
+  const selectAll = screen.getByRole("checkbox", { name: "全选" });
+  const driverB = within(screen.getByLabelText("选择 driver-b").closest("tr")!);
+  const nodeC = within(screen.getByLabelText("选择 node-c").closest("tr")!);
+  expect(selectAll).toBeChecked();
+  await user.click(selectAll);
   expect(screen.getByRole("button", { name: "继续确认（3）" })).toBeEnabled();
-  await user.click(screen.getByRole("checkbox", { name: "全选" }));
-  await user.click(screen.getByRole("checkbox", { name: "选择 node-c" }));
+  await user.click(selectAll);
+  await user.click(nodeC.getByRole("checkbox", { name: "选择 node-c" }));
   await selectControlOption(screen.getByRole("combobox", { name: "批量业务分类" }), "category:cat");
   await user.click(screen.getByRole("button", { name: "设置业务分类" }));
   expect(screen.getByRole("combobox", { name: "driver-a 的业务分类" })).toHaveAttribute("data-value", "cat");
-  expect(screen.getByRole("combobox", { name: "driver-b 的业务分类" })).toHaveAttribute("data-value", "cat");
-  expect(screen.getByRole("combobox", { name: "node-c 的业务分类" })).toHaveAttribute("data-value", "");
+  const target = driverB.getByRole("combobox", { name: "driver-b 的业务分类" });
+  expect(target).toHaveAttribute("data-value", "cat");
+  expect(nodeC.getByRole("combobox", { name: "node-c 的业务分类" })).toHaveAttribute("data-value", "");
   const name = screen.getByRole("textbox", { name: "driver-a 的展示别名" });
   await user.clear(name); await user.type(name, "新名称");
-  const target = screen.getByRole("combobox", { name: "driver-b 的业务分类" });
   await user.click(target);
   expect(screen.queryByRole("option", { name: /占用驱动/ })).not.toBeInTheDocument();
   await user.click(screen.getByRole("option", { name: /充电/ }));
-  await user.click(within(screen.getByRole("row", { name: /driver-b/ })).getByRole("button", { name: "移出本批" }));
-  await user.click(within(screen.getByRole("row", { name: /node-c/ })).getByRole("button", { name: "移出本批" }));
+  await user.click(driverB.getByRole("button", { name: "移出本批" }));
+  await user.click(nodeC.getByRole("button", { name: "移出本批" }));
   await user.click(screen.getByRole("button", { name: "继续确认（1）" }));
-  expect(within(screen.getByRole("dialog", { name: "确认批量登记" })).getByText("登记 1 个主体。")).toBeInTheDocument();
-  await user.click(within(screen.getByRole("dialog", { name: "确认批量登记" })).getByRole("button", { name: "取消" }));
-  await user.click(within(screen.getByRole("row", { name: /driver-b/ })).getByRole("button", { name: "加入本批" }));
+  const firstConfirm = within(screen.getByRole("dialog", { name: "确认批量登记" }));
+  expect(firstConfirm.getByText("登记 1 个主体。")).toBeInTheDocument();
+  await user.click(firstConfirm.getByRole("button", { name: "取消" }));
+  await user.click(driverB.getByRole("button", { name: "加入本批" }));
   await user.click(screen.getByRole("button", { name: "继续确认（2）" }));
   const dialog = screen.getByRole("dialog", { name: "确认批量登记" });
   expect(within(dialog).getByText("登记 2 个主体。")).toBeInTheDocument();
@@ -134,8 +138,10 @@ it.each([
     else if (method === "Escape") await user.keyboard("{Escape}");
     else {
       const backdrop = screen.getByRole("dialog", { name: "待登记主体" }).parentElement!;
-      fireEvent.pointerDown(backdrop);
-      fireEvent.pointerUp(backdrop);
+      await act(async () => {
+        fireEvent.pointerDown(backdrop);
+        fireEvent.pointerUp(backdrop);
+      });
     }
   };
   await dismiss();
@@ -465,4 +471,64 @@ it("shows the server row failure and requires fresh evidence before retry", asyn
   await user.click(screen.getByRole("button", { name: "重新读取" }));
   await screen.findByText("本组织发布引入的主体都已登记。可切换来源查看全部 Catalog 主体。");
   expect(screen.queryByRole("checkbox", { name: "选择 vendor,a" })).toBeNull();
+});
+
+function pagedRepository(count: number) {
+  const items = Array.from({ length: count }, (_, index) => ({
+    id: String(index + 1), kind: "driver", canonicalName: `driver-${index + 1}`, availableModuleIds: ["root"],
+  }));
+  return {
+    listUnregisteredSubjects: vi.fn().mockResolvedValue({ catalogReleaseId: "release-1", items, modules: [rootModule] }),
+    createBatchRegistration: vi.fn(),
+  };
+}
+
+it("limits mounted rows, selects across all pages and enforces the full batch limit", async () => {
+  const repository = pagedRepository(129);
+  render(<BatchRegistrationTable repository={repository} organizationId="org" catalogReleaseId="release-1" />);
+  const pager = await screen.findByRole("navigation", { name: "待登记主体分页" });
+  expect(screen.getByText(/全选作用于所有页/)).toBeVisible();
+  expect(screen.getAllByLabelText(/^选择 driver-/)).toHaveLength(20);
+  fireEvent.click(screen.getByLabelText("全选"));
+  fireEvent.click(within(pager).getByText("7"));
+  expect(screen.getByLabelText("选择 driver-129")).not.toBeChecked();
+  fireEvent.click(screen.getByLabelText("选择 driver-129"));
+  expect(screen.getByLabelText("全选")).toBePartiallyChecked();
+  expect(screen.getByText("已勾选 1 个用于批量编辑，本批登记 129 个。")).toBeVisible();
+  fireEvent.click(screen.getByText("继续确认（129）"));
+  expect(screen.getByText("每批最多登记 128 个主体。")).toBeVisible();
+  expect(repository.createBatchRegistration).not.toHaveBeenCalled();
+});
+
+it("reveals the first required category on a different page even when search hides it", async () => {
+  const repository = pagedRepository(21);
+  const hints = Object.fromEntries(Array.from({ length: 20 }, (_, index) => [String(index + 1), { categoryPath: "未分类" }]));
+  render(<BatchRegistrationTable repository={repository} organizationId="org" catalogReleaseId="release-1" initial={{ hints }} />);
+  const search = await screen.findByLabelText("搜索待登记主体");
+  fireEvent.change(search, { target: { value: "driver-10" } });
+  fireEvent.click(screen.getByText("继续确认（21）"));
+  expect(search).toHaveValue("");
+  expect(screen.getByLabelText("driver-21 的业务分类")).toHaveFocus();
+  expect(screen.getByLabelText("driver-21 的业务分类")).toHaveAccessibleDescription("请选择业务分类。");
+  expect(repository.createBatchRegistration).not.toHaveBeenCalled();
+});
+
+it("locates a rejected batch index by subject across filtered pages and preserves edits", async () => {
+  const repository = pagedRepository(21);
+  repository.createBatchRegistration.mockRejectedValue(new WiseEffApiError("CONFLICT", "登记失败",
+    { rows: [{ index: 0, code: "already-registered", field: "subject" }] }, "request"));
+  render(<BatchRegistrationTable repository={repository} organizationId="org" catalogReleaseId="release-1"
+    initial={{ subjectIds: ["21"], hints: { "21": { categoryPath: "未分类" } } }} />);
+  const search = await screen.findByLabelText("搜索待登记主体");
+  fireEvent.change(search, { target: { value: "driver-21" } });
+  fireEvent.change(screen.getByLabelText("driver-21 的展示别名"), { target: { value: "编辑内容" } });
+  fireEvent.change(search, { target: { value: "driver-10" } });
+  fireEvent.click(screen.getByText("继续确认（1）"));
+  fireEvent.click(screen.getByRole("button", { name: "确认登记" }));
+  const failure = await screen.findByText("主体已登记，请刷新。");
+  expect(failure.closest("tr")).toHaveTextContent("driver-21");
+  expect(failure).toHaveFocus();
+  expect(search).toHaveValue("");
+  expect(screen.getByLabelText("driver-21 的展示别名")).toHaveValue("编辑内容");
+  expect(screen.getByRole("button", { name: "继续确认（1）" })).toBeDisabled();
 });

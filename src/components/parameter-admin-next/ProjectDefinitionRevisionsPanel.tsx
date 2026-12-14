@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, RefreshCw } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { Button, Checkbox, Tag } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { DataTable } from "@/components/admin/DataTable";
 import { SearchField } from "@/components/common/SearchField";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
@@ -132,8 +133,9 @@ export function ProjectDefinitionRevisionsPanel({ projectId, projectName, client
     }
   };
   const unitChanges = confirm?.rows.filter(row => row.unitBefore !== row.unitAfter) ?? [];
-  return <section className="min-w-0 space-y-4" aria-label="项目定义修订">
-    <Button type="button" variant="ghost" size="sm" onClick={onBack} disabled={applying}><ArrowLeft aria-hidden="true" />返回项目列表</Button>
+  return <DesignProvider><section className="min-w-0 space-y-4" aria-label="项目定义修订">
+    <Button {...actionStyle("ghost", "sm")} htmlType="button" onClick={onBack} disabled={applying}
+      icon={<ArrowLeft size={16} aria-hidden="true" />}>返回项目列表</Button>
     <header className="space-y-1">
       <p className="m-0 text-sm text-muted-foreground">{projectName}</p>
       <h2 className="m-0 text-xl font-semibold">采用定义修订</h2>
@@ -143,16 +145,19 @@ export function ProjectDefinitionRevisionsPanel({ projectId, projectName, client
     <div className="min-w-0 space-y-3 rounded-lg border bg-card p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <form className="flex flex-wrap items-center gap-2" onSubmit={event => {
-          event.preventDefault(); setNotice(""); void load(search.trim(), [], true);
+          event.preventDefault();
+          if (applying) return;
+          setNotice(""); void load(search.trim(), [], true);
         }}>
           <SearchField value={search} onValueChange={setSearch} maxLength={120} ariaLabel="搜索待采用参数" placeholder="搜索驱动或属性键" />
-          <Button type="submit" variant="outline" size="sm" disabled={applying}>查询</Button>
+          <Button {...actionStyle("outline", "sm")} htmlType="submit" disabled={applying}>查询</Button>
         </form>
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" variant="outline" size="sm" disabled={applying || loading} onClick={() => {
+          <Button {...actionStyle("outline", "sm")} htmlType="button" icon={<RefreshCw size={16} aria-hidden="true" />}
+            disabled={applying || loading} onClick={() => {
             setNotice(""); void load(term, [], true);
-          }}><RefreshCw aria-hidden="true" />刷新预览</Button>
-          <Button type="button" size="sm" disabled={!selection.length || !page?.catalogReleaseId || loading || applying}
+          }}>刷新预览</Button>
+          <Button {...actionStyle("primary", "sm")} htmlType="button" disabled={!selection.length || !page?.catalogReleaseId || loading || applying}
             onClick={startConfirmation}>采用所选修订{selection.length ? `（${selection.length}）` : ""}</Button>
         </div>
       </div>
@@ -161,11 +166,12 @@ export function ProjectDefinitionRevisionsPanel({ projectId, projectName, client
           <SectionEmpty message={term ? "当前查询没有匹配的参数。" : "当前项目没有待人工采用的定义修订。"} /> :
           <DataTable ariaLabel="待人工采用的项目参数" fluid rows={items} pageSize={50} rowKey={row => row.bindingId}
             selectedRowKeys={[...selected]} columns={[
-              { key: "select", widthClass: "w-10", header: <input type="checkbox" aria-label="选择本页可采用项"
-                checked={allSelected} disabled={!selectable.length || (!allSelected && selection.length + addPage.length > MAX_SELECTION)}
+              { key: "select", widthClass: "w-10", header: <Checkbox aria-label="选择本页可采用项"
+                indeterminate={!allSelected && addPage.length < selectable.length}
+                checked={allSelected} disabled={applying || !selectable.length || (!allSelected && selection.length + addPage.length > MAX_SELECTION)}
                 onChange={() => setSelection(allSelected ? selection.filter(row => !selectable.some(item => item.bindingId === row.bindingId)) : [...selection, ...addPage])} />,
-                render: row => <input type="checkbox" aria-label={`选择 ${row.propertyKey} ${row.nodePath ?? row.bindingId}`}
-                  checked={selected.has(row.bindingId)} disabled={!canSelect(row) || (!selected.has(row.bindingId) && selection.length >= MAX_SELECTION)}
+                render: row => <Checkbox aria-label={`选择 ${row.propertyKey} ${row.nodePath ?? row.bindingId}`}
+                  checked={selected.has(row.bindingId)} disabled={applying || !canSelect(row) || (!selected.has(row.bindingId) && selection.length >= MAX_SELECTION)}
                   onChange={() => setSelection(selected.has(row.bindingId) ? selection.filter(item => item.bindingId !== row.bindingId) : [...selection, row])} /> },
               { key: "parameter", header: "项目参数", render: row => <div className="min-w-0 space-y-1">
                 <strong className="break-all">{row.propertyKey}</strong><div className="break-all text-xs text-muted-foreground">{row.subjectName}</div>
@@ -180,14 +186,14 @@ export function ProjectDefinitionRevisionsPanel({ projectId, projectName, client
                   <dd className="m-0 whitespace-pre-wrap break-all text-xs">原：{displayChangeValue(change.field, change.before)}<br />新：{displayChangeValue(change.field, change.after)}</dd>
                 </div>)}</dl></details></div> },
               { key: "value", header: "项目现有值", render: row => <code className="whitespace-pre-wrap break-all">{row.currentValue ?? "—"}</code> },
-              { key: "validation", header: "校验结果", render: row => canSelect(row) ? <Badge variant="secondary">校验通过</Badge> :
-                <div className="space-y-1"><Badge variant="outline">暂不可采用</Badge>
+              { key: "validation", header: "校验结果", render: row => canSelect(row) ? <Tag color="success">校验通过</Tag> :
+                <div className="space-y-1"><Tag color="warning">暂不可采用</Tag>
                   <p className="m-0 break-words text-xs">{row.blockReason || "缺少项目值的 DTS 来源。"}</p></div> }
             ]} />}
       {!loading && !loadError && (cursors.length || page?.nextCursor) ? <div className="flex items-center justify-end gap-2">
-        <Button type="button" size="sm" variant="outline" disabled={!cursors.length} onClick={() => void load(term, cursors.slice(0, -1), false)}>上一页</Button>
+        <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={applying || !cursors.length} onClick={() => void load(term, cursors.slice(0, -1), false)}>上一页</Button>
         <span className="text-sm tabular-nums">第 {cursors.length + 1} 页</span>
-        <Button type="button" size="sm" variant="outline" disabled={!page?.nextCursor} onClick={() => {
+        <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={applying || !page?.nextCursor} onClick={() => {
           if (page?.nextCursor) void load(term, [...cursors, page.nextCursor], false);
         }}>下一页</Button>
       </div> : null}
@@ -205,5 +211,5 @@ export function ProjectDefinitionRevisionsPanel({ projectId, projectName, client
         setConfirm(null);
         if (applyError) void load(term, [], true);
       }} /> : null}
-  </section>;
+  </section></DesignProvider>;
 }

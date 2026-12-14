@@ -193,6 +193,7 @@ describe("ReviewQueue", () => {
     await userEvent.type(screen.getByRole("searchbox", { name: "搜索待审核事项" }), "not-a-source");
     expect(await screen.findByText("没有匹配的审核项。")).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "清除筛选" }));
+    expect(screen.getByRole("searchbox", { name: "搜索待审核事项" })).toHaveFocus();
     expect(screen.getByText("vendor,charger")).toBeVisible();
   });
 

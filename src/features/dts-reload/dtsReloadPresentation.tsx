@@ -5,6 +5,7 @@
  * `src/application/dts-reload/dtsReloadRunSession.ts`.
  */
 
+import { useState } from "react";
 import {
   dtsReloadPurposeLabels,
   dtsReloadStatusLabels,
@@ -420,6 +421,34 @@ export function DeployConfirmBody({
   );
 }
 
+function RunDiagnostics({ diagnostics }: Pick<DtsReloadRun, "diagnostics">) {
+  const [showWarnings, setShowWarnings] = useState(false);
+  // Older runs have no severity. Never hide their failure messages.
+  const errors = diagnostics.filter(item => item.severity !== "warning");
+  const warnings = diagnostics.filter(item => item.severity === "warning");
+  return (
+    <section className="dts-reload-run-slice" aria-label="诊断信息">
+      {errors.length > 0 && <>
+        <h3 className="dts-reload-run-slice__title">阻断错误 {errors.length} 项</h3>
+        <ul className="dts-reload-diagnostics">
+          {errors.map((item, index) => <li key={index}>{item.message}</li>)}
+        </ul>
+      </>}
+      {warnings.length > 0 && (
+        <details className="dts-reload-result-details" onToggle={event => setShowWarnings(event.currentTarget.open)}>
+          <summary>查看 {warnings.length} 条编译告警</summary>
+          {showWarnings && (
+            <ol className="dts-reload-warnings" aria-label="编译告警" aria-live="off"
+              tabIndex={0 /* eslint-disable-line jsx-a11y/no-noninteractive-tabindex -- Long warning lists scroll by keyboard. */}>
+              {warnings.map((item, index) => <li key={index}>{item.message}</li>)}
+            </ol>
+          )}
+        </details>
+      )}
+    </section>
+  );
+}
+
 export function RunResultSection({
   run,
   relatedKnowledge,
@@ -447,7 +476,7 @@ export function RunResultSection({
 }) {
   const nextStep: Record<DtsReloadRun["status"], string> = {
     pending: "正在检查参数与编译产物，请等待预检完成。",
-    blocked: "预检已阻断。请根据诊断修正参数或配置，再重新预检。",
+    blocked: "预检未通过，本次变更未下发到设备。请查看下方错误，处理后重新预检。",
     validated: deployReady ? "预检已通过。核对下方参数差异后，点击部署到设备并人工确认。" : "预检已通过。请先连接调试主机并选择调试目标，再确认部署。",
     deploying: "正在部署到设备，请等待部署与验证结果。",
     unverifiable: "部署已完成，但行为尚未验证。请查看重载证据，在设备上核对实际效果。",
@@ -465,6 +494,7 @@ export function RunResultSection({
       </div>
       <div className="dts-reload-run-result__body">
         <p className="dts-reload-result-next" role="status">{nextStep[run.status]}</p>
+        {run.diagnostics.length > 0 && <RunDiagnostics key={run.id} diagnostics={run.diagnostics} />}
         {run.targets.length > 0 ? <section className="dts-reload-run-slice" aria-label="本次参数变更">
           <h3 className="dts-reload-run-slice__title">{run.purpose === "restore-baseline" ? "本次恢复值" : "本次参数变更"} · {run.targets.length} 项</h3>
           <ul className="dts-reload-result-changes">
@@ -523,17 +553,6 @@ export function RunResultSection({
                 </div>
               ) : null}
             </dl>
-          </section>
-        ) : null}
-
-        {run.diagnostics.length > 0 ? (
-          <section className="dts-reload-run-slice dts-reload-run-slice--danger" aria-label="诊断信息">
-            <h3 className="dts-reload-run-slice__title">诊断</h3>
-            <ul className="dts-reload-diagnostics">
-              {run.diagnostics.map((diagnostic, index) => (
-                <li key={`${diagnostic.code}-${index}`}>{diagnostic.message}</li>
-              ))}
-            </ul>
           </section>
         ) : null}
 

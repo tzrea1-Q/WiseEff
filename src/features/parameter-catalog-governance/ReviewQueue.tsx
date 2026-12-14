@@ -10,7 +10,9 @@ import { SectionEmpty, SectionError, SectionSkeleton } from "@/components/common
 import { ReviewResolutionDialog } from "./ReviewResolutionDialog";
 import type { PlacementOption, RegistrationModuleOption } from "./RegistrationDialog";
 import type { CatalogSubjectListResponse } from "@/infrastructure/http/parameterCatalogDtos";
-import { Button } from "@/components/ui/button";
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { SearchField } from "@/components/common/SearchField";
 import { SelectControl } from "@/components/common/SelectControl";
 import { ProjectSelectControl, useProjectPath } from "@/components/common/ProjectTree";
@@ -90,6 +92,7 @@ export function ReviewQueue({
   const [selectionError, setSelectionError] = useState<string | null>(null);
   const [selectionLoading, setSelectionLoading] = useState(false);
   const [selectionRetry, setSelectionRetry] = useState(0);
+  const searchRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [showOutOfScope, setShowOutOfScope] = useState(false);
   const [reasonFilter, setReasonFilter] = useState("all");
@@ -276,7 +279,7 @@ export function ReviewQueue({
     }
   ];
 
-  return (
+  return <DesignProvider>
     <section className="parameter-catalog__review review-queue" aria-label={governanceCopy.reviewQueue}>
       <div className="review-queue__toolbar">
         <p>核对来源与识别依据，再选择处理方式。</p>
@@ -284,22 +287,22 @@ export function ReviewQueue({
           <SelectControl ariaLabel="审核状态" value={showOutOfScope ? "out-of-scope" : "open"} size="filter"
             options={[{ value: "open", label: "待处理" }, { value: "out-of-scope", label: "范围外记录" }]}
             onValueChange={status => setShowOutOfScope(status === "out-of-scope")} />
-          <Button type="button" variant="outline" size="sm" disabled={loading} onClick={() => void load()}>刷新列表</Button>
-          {actor === "org-admin" || actor === "platform-admin" ? <Button asChild variant="outline" size="sm"><a href={withOrganizationScope("/audit?kind=parameter-catalog-governance", organizationId)}>处理记录</a></Button> : null}
+          <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={loading} onClick={() => void load()}>刷新列表</Button>
+          {actor === "org-admin" || actor === "platform-admin" ? <Button {...actionStyle("outline", "sm")} href={withOrganizationScope("/audit?kind=parameter-catalog-governance", organizationId)}>处理记录</Button> : null}
         </div>
       </div>
       {loading ? <SectionSkeleton label={governanceCopy.reviewLoading} /> : null}
       {error ? <SectionError message={error} onRetry={() => void load()} /> : null}
       {!loading && !error && emptyReason && showOutOfScope ? <SectionEmpty message="暂无范围外记录。" /> : null}
       {!loading && !error && emptyReason && !showOutOfScope ? (
-        <><SectionEmpty message={governanceCopy.reviewEmpty} /><p>需要核对来源识别结果时，可在「来源识别」查看当前项目的记录；这里仅显示已进入审核流程的事项。</p><Button asChild variant="outline" size="sm" className="self-start"><a href="/parameter-admin/modules/queue">查看来源识别</a></Button></>
+        <><SectionEmpty message={governanceCopy.reviewEmpty} /><p>需要核对来源识别结果时，可在「来源识别」查看当前项目的记录；这里仅显示已进入审核流程的事项。</p><Button {...actionStyle("outline", "sm")} className="self-start" href="/parameter-admin/modules/queue">查看来源识别</Button></>
       ) : null}
       {selectionLoading ? <SectionSkeleton label="正在读取链接中的审核项…" /> : null}
       {selectionError ? <SectionError message={selectionError} onRetry={() => setSelectionRetry((value) => value + 1)} /> : null}
       {pageError ? <p role="alert">{pageError}</p> : null}
       {!loading && !error && items.length > 0 ? <>
         <div className="review-queue__filters">
-          <SearchField value={query} onValueChange={setQuery} ariaLabel={showOutOfScope ? "搜索范围外记录" : "搜索待审核事项"} placeholder="搜索兼容标识、属性或来源" />
+          <SearchField ref={searchRef} value={query} onValueChange={setQuery} ariaLabel={showOutOfScope ? "搜索范围外记录" : "搜索待审核事项"} placeholder="搜索兼容标识、属性或来源" />
           <SelectControl ariaLabel="筛选审核原因" value={reasonFilter} onValueChange={setReasonFilter} size="filter"
             options={[{ value: "all", label: "全部原因" }, ...Object.entries(reviewReasonLabels).map(([value, label]) => ({ value, label }))]} />
           {projectOptions.length > 0 ? <ProjectSelectControl ariaLabel="筛选来源项目" value={projectFilter} onValueChange={setProjectFilter} size="filter"
@@ -313,16 +316,16 @@ export function ReviewQueue({
           rowKey={(row) => row.id}
           columns={columns}
           ariaLabel={governanceCopy.reviewQueue}
-          emptyState={<SectionEmpty message="没有匹配的审核项。" actionLabel="清除筛选" onAction={() => { setQuery(""); setReasonFilter("all"); setProjectFilter(""); }} />}
+          emptyState={<SectionEmpty message="没有匹配的审核项。" actionLabel="清除筛选" onAction={() => { setQuery(""); setReasonFilter("all"); setProjectFilter(""); searchRef.current?.focus(); }} />}
           renderRowActions={(row) => {
             if (row.status === "open" && !canResolve) {
               return null;
             }
             const stale = reviewItemGovernanceState(row, domainState).kind === "conflict";
             return (
-              <button
-                type="button"
-                className="button sm"
+              <Button
+                {...actionStyle("outline", "sm")}
+                htmlType="button"
                 disabled={row.status === "open" && stale}
                 title={row.status === "open" && stale ? governanceCopy.staleReview : undefined}
                 onClick={() => {
@@ -332,13 +335,13 @@ export function ReviewQueue({
                 }}
               >
                 {row.status === "open" ? governanceCopy.resolveTitle : row.allowedResolutions.includes("reopen-out-of-scope") && canResolve ? "重新提请复核" : "查看审核记录"}
-              </button>
+              </Button>
             );
           }}
         />
       ) : null}
-      {nextCursor ? <Button type="button" variant="outline" disabled={loadingMore} onClick={() => void loadMore()}>{pageError ? "重试加载审核项" : loadingMore ? "正在读取下一页…" : "加载更多审核项"}</Button> : pageError ? <Button type="button" variant="outline" onClick={() => void load()}>重新读取队列</Button> : null}
+      {nextCursor ? <Button {...actionStyle("outline")} htmlType="button" disabled={loadingMore} onClick={() => void loadMore()}>{pageError ? "重试加载审核项" : loadingMore ? "正在读取下一页…" : "加载更多审核项"}</Button> : pageError ? <Button {...actionStyle("outline")} htmlType="button" onClick={() => void load()}>重新读取队列</Button> : null}
       {editor}
     </section>
-  );
+  </DesignProvider>;
 }

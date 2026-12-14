@@ -1,3 +1,6 @@
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle } from "lucide-react";
 
@@ -31,11 +34,11 @@ import { ModuleStructureExport } from "@/components/parameter-admin-next/ModuleS
 import { ModuleStructureImport } from "@/components/parameter-admin-next/ModuleStructureImport";
 import { NavigatorWorkbench } from "@/components/layout/NavigatorWorkbench";
 import { ViewSwitch } from "@/components/ui/view-switch";
-import { Button } from "@/components/ui/button";
 import { SectionEmpty, SectionSkeleton } from "@/components/common/SectionState";
 import { AdminListPage } from "@/components/layout/AdminListPage";
 import { SelectControl } from "@/components/common/SelectControl";
-import { ModalDialog } from "@/components/common/ModalDialog";
+import { DetailDrawer } from "@/components/design-system/DetailDrawer";
+import { ListFilters } from "@/components/design-system/ListFilters";
 import type { Project } from "@/domain/prototype/types";
 import { formatDriverNatureLabel, formatInstanceCardinalityLabel } from "@/application/parameters/driverRegistrationLabels";
 import { collectSubtreeModuleIds } from "@/domain/modules/moduleTree";
@@ -411,12 +414,13 @@ export function ParameterModuleMappingPanel({
     { key: "count", header: "实测处", render: (row: DriverRegistryEntry) => row.parameterCount, sortAccessor: (row: DriverRegistryEntry) => row.parameterCount }
   ];
 
-  return <section className="parameter-module-mapping-panel" aria-label={PARAMETER_ADMIN_UI.moduleMapping}>
+  const clearHistoryFilters = () => updateHistorySearch({ historyQ: "", historyCategory: "", historyObserved: "" });
+  return <DesignProvider><section className="parameter-module-mapping-panel" aria-label={PARAMETER_ADMIN_UI.moduleMapping}>
     {activeSubView !== "tree" ? <div className="navigator-workbench__toolbar" role="group" aria-label="工作台操作"><div className="navigator-workbench__controls">{tabs}</div>{structureActions}</div> : null}
     {activeSubView === "tree" ? <NavigatorWorkbench pageKey="module-governance" navigatorLabel="模块导航" taskLabel={activeTab.label} resizableNavigator
       panelId={activeTab.panelId} tabId={activeTab.id} toolbar={tabs} primaryAction={<>
         {structureActions}
-        {canManageTaxonomy ? <Button type="button" size="sm" disabled={busy || !registryLoaded}
+        {canManageTaxonomy ? <Button {...actionStyle("primary", "sm")} htmlType="button" disabled={busy || !registryLoaded}
           onClick={() => setCreateRootRequest((value) => value + 1)}>新建模块</Button> : null}
       </>}
       context={selectedModule || visibleModuleIds ? <div className="module-governance-context">
@@ -427,7 +431,7 @@ export function ParameterModuleMappingPanel({
         {visibleModuleIds ? <span className="module-governance-filter-scope" role="status">列表已应用模块树筛选，包含匹配模块的子模块</span> : null}
       </div> : undefined}
       notice={error ? <div className="parameter-module-mapping-panel__error" role="alert"><AlertCircle size={15} aria-hidden="true" />{error}
-        <Button type="button" variant="outline" size="sm" disabled={loading || busy}
+        <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={loading || busy}
           onClick={() => setRegistryRefresh(value => value + 1)}>重试模块读取</Button></div> : undefined}
       navigator={!registryLoaded ? <SectionSkeleton label="正在加载模块注册表…" /> : moduleTree}
       taskState={!registryLoaded ? { kind: "loading", message: "正在加载模块注册表…" } : undefined}>
@@ -454,30 +458,32 @@ export function ParameterModuleMappingPanel({
       <div role="tabpanel" id={activeTab.panelId} aria-labelledby={activeTab.id}><AdminListPage label="历史注册表"
         headerActions={null}
         notice={<p>历史注册快照仅用于溯源，不代表当前主体身份或归属；此接口不提供历史时间线。当前登记请在模块页查阅。</p>}
-        filterBar={<><label className="admin-list-page__filter-field">搜索历史记录<input type="search" aria-label="搜索历史记录" placeholder="驱动组、兼容标识或业务分类"
-          value={historyQuery} onChange={(event) => updateHistorySearch({ historyQ: event.target.value })} /></label>
+        filterBar={<ListFilters
+          search={{ ariaLabel: "搜索历史记录", placeholder: "驱动组、兼容标识或业务分类", value: historyQuery,
+            onValueChange: (historyQ) => updateHistorySearch({ historyQ }) }}
+          matched={historicalRows.length} total={driverRegistry.length} loading={driverRegistryLoading}
+          active={Boolean(historyQuery || historyCategory !== "all" || historyObserved !== "all")} onReset={clearHistoryFilters}>
           <SelectControl ariaLabel="筛选历史业务分类" value={historyCategory} onValueChange={(value) => updateHistorySearch({ historyCategory: value })} size="filter"
             options={[{ value: "all", label: "全部业务分类" }, ...[...new Set(driverRegistry.map((row) => row.businessCategoryName || "未分类"))].sort().map((value) => ({ value, label: value }))]} />
           <SelectControl ariaLabel="筛选历史观察状态" value={historyObserved} onValueChange={(value) => updateHistorySearch({ historyObserved: value })} size="filter"
             options={[{ value: "all", label: "全部观察状态" }, { value: "observed", label: "已观察" }, { value: "unobserved", label: "未观察" }, { value: "not-yet", label: "尚未观察" }]} />
-          <Button type="button" variant="ghost" size="sm" onClick={() => updateHistorySearch({ historyQ: "", historyCategory: "", historyObserved: "" })}>清除筛选</Button>
-          <Button type="button" variant="outline" size="sm" disabled={driverRegistryLoading}
-            onClick={() => void refreshDriverRegistry()}>刷新历史注册表</Button></>}
+          <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={driverRegistryLoading}
+            onClick={() => void refreshDriverRegistry()}>刷新历史注册表</Button></ListFilters>}
         table={{ ariaLabel: "历史驱动注册表", rows: historicalRows, rowKey: (row) => row.moduleId, columns: historyColumns,
           page: historyPage, onPageChange: (page) => updateHistorySearch({ historyPage: String(page) }) }}
         rowActions={(row) => ({ label: `${row.name}操作`, primaryAction: { id: "detail", label: "查看", ariaLabel: `查看历史记录 ${row.name}`, onSelect: () => setHistoricalDetail(row) }, items: [] })}
-        emptyState={{ message: driverRegistry.length ? "没有匹配的历史记录。" : "暂无历史驱动注册记录。", actionLabel: "清除筛选", onAction: () => updateHistorySearch({ historyQ: "", historyCategory: "", historyObserved: "" }) }}
-        tableState={driverRegistryLoading ? <SectionSkeleton label="正在加载历史驱动注册表…" /> : driverRegistryError ? <div role="alert"><p>{driverRegistryError}</p><Button type="button" variant="outline" onClick={() => void refreshDriverRegistry()}>重试历史驱动注册表</Button></div> : undefined} /></div>
-      {historicalDetail ? <ModalDialog open onDismiss={() => setHistoricalDetail(null)} className="confirm-dialog module-history-detail" describedBy>
-        {({ titleId, descriptionId }) => <><h2 id={titleId}>{historicalDetail.name}</h2><p id={descriptionId}>历史注册资料，只读溯源。</p>
+        emptyState={{ message: driverRegistry.length ? "没有匹配的历史记录。" : "暂无历史驱动注册记录。", actionLabel: "清除筛选", onAction: clearHistoryFilters }}
+        tableState={driverRegistryLoading ? <SectionSkeleton label="正在加载历史驱动注册表…" /> : driverRegistryError ? <div role="alert"><p>{driverRegistryError}</p><Button {...actionStyle("outline")} htmlType="button" onClick={() => void refreshDriverRegistry()}>重试历史驱动注册表</Button></div> : undefined} /></div>
+      {historicalDetail ? <DetailDrawer title={historicalDetail.name} description="历史注册资料，只读溯源。" pending={false} onDismiss={() => setHistoricalDetail(null)}>
+        <div className="module-history-detail">
           <dl><dt>业务分类</dt><dd>{historicalDetail.businessCategoryName || "未分类"}</dd>
             <dt>驱动性质</dt><dd>{historicalDetail.driverNature ? formatDriverNatureLabel(historicalDetail.driverNature) : "未记录"}</dd>
             <dt>实例基数</dt><dd>{historicalDetail.instanceCardinality ? formatInstanceCardinalityLabel(historicalDetail.instanceCardinality) : "未记录"}</dd>
             <dt>兼容标识</dt><dd>{historicalDetail.compatibles.join("、") || "未记录"}</dd>
             <dt>解析覆盖</dt><dd>{historicalDetail.parseCoverages.length ? historicalDetail.parseCoverages.map((entry) => `${entry.compatible}：${entry.coverage.covered ? "已覆盖" : "未覆盖"}`).join("；") : "未记录"}</dd>
             <dt>实测处</dt><dd>{historicalDetail.parameterCount}</dd></dl>
-          <div className="dialog-actions"><Button variant="outline" onClick={() => setHistoricalDetail(null)}>关闭</Button></div></>}
-      </ModalDialog> : null}
+        </div>
+      </DetailDrawer> : null}
     </section>}
-  </section>;
+  </section></DesignProvider>;
 }

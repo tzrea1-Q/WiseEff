@@ -27,8 +27,9 @@ import {
   type GovernanceSubmitGate
 } from "./governanceState";
 import type { PlacementOption, RegistrationModuleOption } from "./RegistrationDialog";
-import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
+import { Button, Input, Radio } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import "./review-resolution.css";
 
 export type ReviewResolutionDialogProps = {
@@ -391,7 +392,7 @@ export function ReviewResolutionDialog({
             </dl>
             {sources.length > 1 ? <details><summary>本次处理覆盖 {sources.length} 个来源，展开核对全部范围</summary><ol className="review-resolution__all-sources">{sources.map((entry, index) => <li key={index}><dl className="review-resolution__facts"><div><dt>来源项目</dt><dd>{entry.projectName ?? "未提供项目名称"}</dd></div><div><dt>来源文件</dt><dd>{entry.fileName ?? "未提供文件名称"}</dd></div>{entry.nodeLocator ? <div><dt>节点位置</dt><dd>{entry.nodeLocator}</dd></div> : null}{entry.compatible ? <div><dt>兼容标识</dt><dd>{entry.compatible}</dd></div> : null}{entry.propertyKey ? <div><dt>属性键</dt><dd>{entry.propertyKey}</dd></div> : null}</dl>{entry.status === "unavailable" ? <p className="review-resolution__hint">此来源当前不可读取。</p> : null}</li>)}</ol></details> : null}
             {sources.some((entry) => entry.status === "unavailable") ? <p className="review-resolution__hint">部分来源当前不可读取。请先核对来源状态，勿仅凭历史识别结果登记。</p> : null}
-            <div className="review-resolution__source-actions"><Button asChild variant="outline" size="sm"><a href="/parameter-admin/modules/queue" target="_blank" rel="noreferrer">查看来源识别</a></Button><span className="review-resolution__hint">在新标签页核对，保留此处输入。</span></div>
+            <div className="review-resolution__source-actions"><Button {...actionStyle("outline", "sm")} href="/parameter-admin/modules/queue" target="_blank" rel="noreferrer">查看来源识别</Button><span className="review-resolution__hint">在新标签页核对，保留此处输入。</span></div>
             {item.candidates.length ? <details><summary>查看 {item.candidates.length} 个候选及识别依据</summary><ul className="review-resolution__evidence">{item.candidates.map((candidate, index) => <li key={candidate.subjectId}><strong>{subjects.find((entry) => entry.id === candidate.subjectId)?.canonicalName ?? candidate.canonicalName ?? `候选主体 ${index + 1}`}</strong><span>{candidate.evidence.length ? candidate.evidence.map((entry) => entry === "compatible" ? "兼容标识匹配" : entry).join("；") : "未提供额外匹配依据"}</span></li>)}</ul></details> : <p className="review-resolution__hint">尚无可验证的目录主体候选。可记录修订意向，或在确认无需纳管后标为范围外。</p>}
             <details className="review-resolution__technical"><summary>审核追溯信息</summary><dl className="review-resolution__facts"><div><dt>审核编号</dt><dd><code>{item.id}</code></dd></div>{item.observation?.id ? <div><dt>观测编号</dt><dd><code>{item.observation.id}</code></dd></div> : null}<div><dt>目录发布</dt><dd><code>{item.catalogReleaseId}</code></dd></div></dl></details>
           </section>
@@ -399,20 +400,20 @@ export function ReviewResolutionDialog({
             {item.decision ? <p>结论：{resolutionCopy[item.decision.type].label}{item.decision.reason ? ` · ${item.decision.reason}` : ""}</p> : null}
             {item.reopenedFrom ? <>
               <p>重新提请原因：{item.reopenedFrom.reason}</p>
-              {onSelectRelated ? <Button variant="outline" type="button" onClick={selectPrevious}>查看原审核事项</Button> : null}
+              {onSelectRelated ? <Button {...actionStyle("outline")} htmlType="button" onClick={selectPrevious}>查看原审核事项</Button> : null}
             </> : null}
-            {item.reopenedReviewItemId && !receipt && onSelectRelated ? <Button variant="outline" type="button" onClick={selectSuccessor}>查看关联复核事项</Button> : null}
+            {item.reopenedReviewItemId && !receipt && onSelectRelated ? <Button {...actionStyle("outline")} htmlType="button" onClick={selectSuccessor}>查看关联复核事项</Button> : null}
           </section> : null}
           {receipt ? <section className="review-resolution__receipt" aria-label="审核处理回执">
             <h3 role="status">{receipt.reopenedReviewItemId ? "已重新提请复核" : receipt.proposalId ? "定义修订意向已记录，尚未发布。" : resolutionType === "mark-out-of-scope" ? "已标为范围外" : resolutionType === "restore-registration" ? "登记已恢复" : "主体已登记"}</h3>
             <p>来源：{sourceTitle}{sources.length > 1 ? `（共 ${sources.length} 个来源）` : ""}</p><p>{impact}</p>
             {receipt.registration ? <p>主体：{affectedTarget}；目标模块：{targetModule?.displayName ?? receipt.registration.placement.displayName}。</p> : null}
             <p className="parameter-text-content">处理原因：{reason.trim()}</p><p>此次处理不更改项目参数值或源文件。可返回审核列表查看处理记录。</p>
-            <div><Button asChild variant="outline" size="sm"><a href={withOrganizationScope(`/audit?kind=parameter-catalog-governance&targetId=${encodeURIComponent(item.id)}`, organizationId)} target="_blank" rel="noreferrer">查看处理记录</a></Button></div>
-            {receipt.reopenedReviewItemId && onSelectRelated ? <Button variant="outline" type="button" onClick={selectSuccessor}>查看关联复核事项</Button> : null}
+            <div><Button {...actionStyle("outline", "sm")} href={withOrganizationScope(`/audit?kind=parameter-catalog-governance&targetId=${encodeURIComponent(item.id)}`, organizationId)} target="_blank" rel="noreferrer">查看处理记录</Button></div>
+            {receipt.reopenedReviewItemId && onSelectRelated ? <Button {...actionStyle("outline")} htmlType="button" onClick={selectSuccessor}>查看关联复核事项</Button> : null}
             {receipt.proposalId ? <>
               <p>{definitionSubjectId ? "本次处理没有修改当前定义。请在定义目录选择目标定义，通过编辑和发布流程继续。" : "尚无唯一匹配主体。请前往参数定义管理准备主体与定义，再按编写和发布流程继续。"}</p>
-              {onContinueDefinition ? <Button type="button" onClick={() => onContinueDefinition({ proposalId: receipt.proposalId!, propertyKey: item.observation?.propertyKey, subjectId: definitionSubjectId })}>{definitionSubjectId ? "前往定义目录继续编辑" : "前往参数定义管理"}</Button> : <Button asChild variant="outline"><a href="/parameter-admin/specs">{definitionSubjectId ? "前往定义目录继续编辑" : "前往参数定义管理"}</a></Button>}
+              {onContinueDefinition ? <Button {...actionStyle("primary")} htmlType="button" onClick={() => onContinueDefinition({ proposalId: receipt.proposalId!, propertyKey: item.observation?.propertyKey, subjectId: definitionSubjectId })}>{definitionSubjectId ? "前往定义目录继续编辑" : "前往参数定义管理"}</Button> : <Button {...actionStyle("outline")} href="/parameter-admin/specs">{definitionSubjectId ? "前往定义目录继续编辑" : "前往参数定义管理"}</Button>}
             </> : null}
           </section> : <>
             {stateNotice ? <p role="status" className="review-resolution__notice">{stateNotice}</p> : null}
@@ -421,23 +422,35 @@ export function ReviewResolutionDialog({
                 <legend>处理方式</legend>
                 {allowedResolutions.map((resolution) => {
                   const unavailable = actionUnavailable(resolution);
-                  return <label key={resolution} className="review-resolution__choice" data-selected={resolutionType === resolution} data-unavailable={Boolean(unavailable)}>
-                    <input type="radio" name={`${generatedId}-resolution`} aria-label={resolutionCopy[resolution].label} aria-describedby={`${generatedId}-${resolution}-help`} checked={resolutionType === resolution} disabled={Boolean(unavailable)} onChange={() => { setResolutionType(resolution); setDraftChanged(true); }} />
-                    <span><strong>{resolutionCopy[resolution].label}</strong><span id={`${generatedId}-${resolution}-help`}>{resolutionCopy[resolution].description}</span>{unavailable ? <span className="review-resolution__hint">{unavailable}</span> : null}</span>
-                  </label>;
+                  const helpId = `${generatedId}-${resolution}-help`;
+                  return <Radio
+                    key={resolution}
+                    className="review-resolution__choice"
+                    classNames={{ label: "review-resolution__choice-label" }}
+                    name={`${generatedId}-resolution`}
+                    aria-label={resolutionCopy[resolution].label}
+                    aria-describedby={unavailable ? `${helpId} ${helpId}-unavailable` : helpId}
+                    checked={resolutionType === resolution}
+                    disabled={busy || !allowed || Boolean(unavailable)}
+                    onChange={() => { setResolutionType(resolution); setDraftChanged(true); }}
+                  >
+                    <strong>{resolutionCopy[resolution].label}</strong>
+                    <span id={helpId}>{resolutionCopy[resolution].description}</span>
+                    {unavailable ? <span id={`${helpId}-unavailable`} className="review-resolution__hint">{unavailable}</span> : null}
+                  </Radio>;
                 })}
               </fieldset>
-              {allowedResolutions.includes("register-subject") && actionUnavailable("register-subject") ? <div><Button asChild variant="outline" size="sm"><a href="/parameter-admin/modules" target="_blank" rel="noreferrer">前往模块管理准备目标</a></Button><p className="review-resolution__hint">在新标签页准备主体与归属模块，返回后自动更新。</p></div> : null}
+              {allowedResolutions.includes("register-subject") && actionUnavailable("register-subject") ? <div><Button {...actionStyle("outline", "sm")} href="/parameter-admin/modules" target="_blank" rel="noreferrer">前往模块管理准备目标</Button><p className="review-resolution__hint">在新标签页准备主体与归属模块，返回后自动更新。</p></div> : null}
               {resolutionType === "register-subject" && allowedResolutions.includes(resolutionType) ? <section className="review-resolution__target" aria-label="登记目标与影响">
                 <h3>登记目标</h3>
                 {candidates.length > 1 ? <label className="review-resolution__field">选择候选主体 <span>必选</span><SelectControl ariaLabel="选择候选主体" ariaRequired value={subjectId} onValueChange={(value) => { setSubjectId(value); setDestinationModuleId(""); setDraftChanged(true); }} disabled={busy || !allowed} options={[{ value: "", label: "请选择候选主体" }, ...candidates.map((candidate, index) => ({ value: candidate.subjectId, label: subjects.find((entry) => entry.id === candidate.subjectId)?.canonicalName ?? candidate.canonicalName ?? `候选主体 ${index + 1}` }))]} /></label> : <p>主体：{subjectName}</p>}
                 <label className="review-resolution__field">目标模块 <span>必选</span><SelectControl ariaLabel="审核登记目标模块" ariaRequired ariaDescribedBy={`${generatedId}-target-help`} value={destinationModuleId} disabled={busy || !allowed || !selectedCandidate} onValueChange={(value) => { setDestinationModuleId(value); setDraftChanged(true); }} options={[{ value: "", label: "请选择目标模块" }, ...targetModules.map((module) => ({ value: module.id, label: module.displayName }))]} /></label>
                 <p id={`${generatedId}-target-help`} className="review-resolution__hint">{targetModule ? `${targetModule.displayName}。${targetModule.impactSummary ?? "将作为此主体的组织归属。"}` : selectedCandidate && !targetModules.length ? "当前没有可用的业务分类。请先准备目标分类，返回后自动更新；输入会保留。" : "请明确选择归属模块，不会自动使用首个模块。"}</p>
-                {selectedCandidate && !targetModules.length ? <Button asChild variant="outline" size="sm"><a href="/parameter-admin/modules" target="_blank" rel="noreferrer">前往模块管理准备目标</a></Button> : null}
+                {selectedCandidate && !targetModules.length ? <Button {...actionStyle("outline", "sm")} href="/parameter-admin/modules" target="_blank" rel="noreferrer">前往模块管理准备目标</Button> : null}
                 <p className="review-resolution__hint">{selectedSubject ? `将关联该主体的 ${selectedSubject.definitionCounts.active} 条当前有效定义。` : "将关联该主体的当前有效定义。"}项目参数值和源文件保持不变。</p>
               </section> : null}
               {resolutionType === "restore-registration" && allowedResolutions.includes(resolutionType) ? <section className="review-resolution__target" aria-label="恢复登记目标"><h3>待恢复登记</h3><label className="review-resolution__field">选择待恢复登记 <span>必选</span><SelectControl ariaLabel="选择待恢复登记" ariaRequired disabled={busy || !allowed} value={registrationId} onValueChange={(value) => { setRegistrationId(value); setDraftChanged(true); }} options={[{ value: "", label: "请选择待恢复登记" }, ...(item.restorableRegistrations ?? []).map((entry) => ({ value: entry.id, label: `${entry.canonicalName} · ${entry.placementDisplayName}` }))]} /></label><p className="review-resolution__hint">仅可恢复与本次来源证据匹配的登记，沿用其原有模块归属。</p></section> : null}
-              <label className="review-resolution__field" htmlFor={`${generatedId}-reason`}>处理原因 <span>必填</span><Textarea id={`${generatedId}-reason`} aria-label={governanceCopy.reason} aria-required required aria-describedby={`${generatedId}-reason-help`} rows={4} value={reason} disabled={busy || !allowed} placeholder="说明核对了哪些来源证据，以及选择此处理方式的原因。" onChange={(event) => setReason(event.target.value)} /><span id={`${generatedId}-reason-help`} className="review-resolution__hint">原因将随处理结果保存，便于后续审核和追溯。</span></label>
+              <label className="review-resolution__field" htmlFor={`${generatedId}-reason`}>处理原因 <span>必填</span><Input.TextArea id={`${generatedId}-reason`} aria-label={governanceCopy.reason} aria-required required aria-describedby={`${generatedId}-reason-help`} rows={4} value={reason} disabled={busy || !allowed} placeholder="说明核对了哪些来源证据，以及选择此处理方式的原因。" onChange={(event) => setReason(event.target.value)} /><span id={`${generatedId}-reason-help`} className="review-resolution__hint">原因将随处理结果保存，便于后续审核和追溯。</span></label>
               {blockingHint && allowed ? <p role="status" className="review-resolution__hint">{blockingHint}</p> : null}
             </> : null}
           </>}
@@ -447,17 +460,17 @@ export function ReviewResolutionDialog({
         </div>
       </div>
       <div className="review-resolution__footer">
-        {!receipt && refreshError && onRefreshEvidence ? <Button variant="outline" disabled={busy} onClick={() => void refreshEvidence()}>重试</Button> : <span />}
-        <div><Button variant="outline" type="button" disabled={busy} onClick={requestClose}>{embedded ? "返回待审核事项" : receipt ? "完成" : "取消"}</Button>{allowed && !receipt ? <Button type="button" disabled={!canContinue} onClick={() => void refreshEvidence(true)}>{governanceCopy.continueConfirm}</Button> : null}</div>
+        {!receipt && refreshError && onRefreshEvidence ? <Button {...actionStyle("outline")} htmlType="button" disabled={busy} onClick={() => void refreshEvidence()}>重试</Button> : <span />}
+        <div><Button {...actionStyle("outline")} htmlType="button" disabled={busy} onClick={requestClose}>{embedded ? "返回待审核事项" : receipt ? "完成" : "取消"}</Button>{allowed && !receipt ? <Button {...actionStyle("primary")} htmlType="button" disabled={!canContinue} onClick={() => void refreshEvidence(true)}>{governanceCopy.continueConfirm}</Button> : null}</div>
       </div>
     </section>
   );
 
-  return <>
+  return <DesignProvider>
     {embedded ? open ? renderContent({ titleId: `${generatedId}-title`, descriptionId: `${generatedId}-description` }) : null : <ModalDialog open={open} onDismiss={busy ? undefined : requestClose} className="confirm-dialog governance-confirm-dialog review-resolution-dialog" backdropClassName="param-admin-modal-backdrop" describedBy>{renderContent}</ModalDialog>}
     <ConfirmDialog open={open && confirmOpen && allowed && !refreshing && !refreshError && (!hasEvidenceRefresh || checkedEvidence === evidenceFingerprint)} title={governanceCopy.confirmResolveTitle}
       description={<><p><strong>{resolutionCopy[resolutionType].label}</strong></p><p>来源：{sourceTitle}{sources.length <= 1 && source?.projectName ? ` · ${source.projectName}` : ""}{sources.length <= 1 && source?.fileName ? ` · ${source.fileName}` : ""}</p>{sources.length > 1 ? <><p>此次处理覆盖以下全部 {sources.length} 个来源：</p><ul className="review-resolution__all-sources">{sources.map((entry, index) => <li key={index}>{entry.projectName ?? "未提供项目名称"} · {entry.fileName ?? "未提供文件名称"}{entry.nodeLocator ? ` · ${entry.nodeLocator}` : ""}{entry.compatible ? ` · ${entry.compatible}` : ""}{entry.propertyKey ? ` · ${entry.propertyKey}` : ""}{entry.status === "unavailable" ? "（来源当前不可读取）" : ""}</li>)}</ul></> : null}{resolutionType === "register-subject" ? <p>主体：{subjectName}；目标模块：{targetModule?.displayName}。</p> : resolutionType === "restore-registration" ? <p>主体：{restoreTarget?.canonicalName}；原归属：{restoreTarget?.placementDisplayName}。</p> : null}<p>{impact}项目参数值和源文件保持不变。</p><p className="parameter-text-content">原因：{reason.trim()}</p></>}
       confirmLabel={governanceCopy.confirmResolve} cancelLabel="返回修改" pending={pending} pendingLabel={governanceCopy.pending} acknowledgement="我已核对来源证据、处理对象和上述影响。" onConfirm={() => void submit()} onCancel={() => setConfirmOpen(false)} />
     <ConfirmDialog open={open && leaveOpen} title="放弃未保存的审核处理？" description="离开会丢弃当前处理方式、目标和原因。此事项仍会保持待处理。" confirmLabel="放弃修改" cancelLabel="继续编辑" onConfirm={() => finishLeave(true)} onCancel={() => finishLeave(false)} />
-  </>;
+  </DesignProvider>;
 }

@@ -1,4 +1,7 @@
-import { useState } from "react";
+import { Button, Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { useEffect, useId, useState } from "react";
 import { RiskPicker } from "@/components/RiskPicker";
 import { SelectControl } from "@/components/common/SelectControl";
 import type { ParsedImportRow, ReviewedImportRow } from "@/application/parameters/import/types";
@@ -7,6 +10,8 @@ import type { PowerManagementParameterTemplate } from "@/powerManagementConfig";
 
 export type ImportReviewCardProps = {
   row: ReviewedImportRow;
+  drafts?: Map<string, ReviewDraft>;
+  issueRef?: (node: HTMLElement | null) => void;
   projects: Project[];
   moduleNames: string[];
   libraryParameters: PowerManagementParameterTemplate[];
@@ -29,6 +34,13 @@ type EditableFields = Pick<
   | "explanation"
   | "configFormat"
 >;
+
+export type ReviewDraft = {
+  mode: "view" | "editing" | "skipping";
+  draft: EditableFields;
+  skipReason: string;
+  moduleInput: string;
+};
 
 type DiffField = {
   key: "currentValue" | "recommendedValue" | "range" | "unit" | "risk";
@@ -102,16 +114,28 @@ function toEditableFields(row: ReviewedImportRow): EditableFields {
 
 export function ImportReviewCard({
   row,
+  drafts,
+  issueRef,
   moduleNames,
   onApprove,
   onSkip,
   onUpdate
 }: ImportReviewCardProps) {
-  const [mode, setMode] = useState<"view" | "editing" | "skipping">("view");
-  const [draft, setDraft] = useState<EditableFields>(() => toEditableFields(row));
-  const [skipReason, setSkipReason] = useState(row.skipReason ?? "");
-  const [moduleInput, setModuleInput] = useState(row.module);
+  const fieldId = useId();
+  const [initial] = useState(() => drafts?.get(row.rowId));
+  const [mode, setMode] = useState<ReviewDraft["mode"]>(initial?.mode ?? "view");
+  const [draft, setDraft] = useState<EditableFields>(() => initial?.draft ?? toEditableFields(row));
+  const [skipReason, setSkipReason] = useState(initial?.skipReason ?? row.skipReason ?? "");
+  const [moduleInput, setModuleInput] = useState(initial?.moduleInput ?? row.module);
   const isUnmatched = row.status === "unmatched";
+
+  useEffect(() => {
+    if (mode === "view" && (row.status !== "needs-module" || moduleInput === row.module)) {
+      drafts?.delete(row.rowId);
+    } else {
+      drafts?.set(row.rowId, { mode, draft, skipReason, moduleInput });
+    }
+  }, [drafts, row.rowId, row.status, row.module, mode, draft, skipReason, moduleInput]);
 
   const startEdit = () => {
     setDraft(toEditableFields(row));
@@ -151,7 +175,7 @@ export function ImportReviewCard({
           <div className="parameter-import-wizard-grid">
             <label>
               <span>参数名</span>
-              <input aria-label="编辑参数名" value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
+              <Input aria-label="编辑参数名" value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
             </label>
             <ImportModuleSelect
               ariaLabel="编辑模块"
@@ -159,13 +183,13 @@ export function ImportReviewCard({
               moduleNames={moduleNames}
               onChange={(module) => setDraft({ ...draft, module })}
             />
-            <label>
+            <label htmlFor={`${fieldId}-current`}>
               <span>当前值</span>
-              <textarea aria-label="编辑当前值" rows={4} value={draft.currentValue ?? ""} onChange={(event) => setDraft({ ...draft, currentValue: event.target.value })} />
+              <Input.TextArea id={`${fieldId}-current`} aria-label="编辑当前值" rows={4} value={draft.currentValue ?? ""} onChange={(event) => setDraft({ ...draft, currentValue: event.target.value })} />
             </label>
-            <label>
+            <label htmlFor={`${fieldId}-recommended`}>
               <span>推荐值</span>
-              <textarea
+              <Input.TextArea id={`${fieldId}-recommended`}
                 aria-label="编辑推荐值"
                 rows={4}
                 value={draft.recommendedValue ?? ""}
@@ -174,11 +198,11 @@ export function ImportReviewCard({
             </label>
             <label>
               <span>范围</span>
-              <input aria-label="编辑范围" value={draft.range ?? ""} onChange={(event) => setDraft({ ...draft, range: event.target.value })} />
+              <Input aria-label="编辑范围" value={draft.range ?? ""} onChange={(event) => setDraft({ ...draft, range: event.target.value })} />
             </label>
             <label>
               <span>单位</span>
-              <input aria-label="编辑单位" value={draft.unit ?? ""} onChange={(event) => setDraft({ ...draft, unit: event.target.value })} />
+              <Input aria-label="编辑单位" value={draft.unit ?? ""} onChange={(event) => setDraft({ ...draft, unit: event.target.value })} />
             </label>
             <div className="parameter-import-wizard-field">
               <span>风险</span>
@@ -186,12 +210,12 @@ export function ImportReviewCard({
             </div>
           </div>
           <div className="dialog-actions">
-            <button type="button" className="button subtle" onClick={cancelEdit}>
+            <Button {...actionStyle("outline")} htmlType="button" onClick={cancelEdit}>
               取消
-            </button>
-            <button type="button" className="button primary" onClick={saveEdit}>
+            </Button>
+            <Button {...actionStyle("primary")} htmlType="button" onClick={saveEdit}>
               保存
-            </button>
+            </Button>
           </div>
         </div>
       );
@@ -200,17 +224,17 @@ export function ImportReviewCard({
     if (mode === "skipping") {
       return (
         <div className="import-review-skip-form">
-          <label>
+          <label htmlFor={`${fieldId}-skip`}>
             <span>跳过原因</span>
-            <textarea aria-label="跳过原因" rows={2} value={skipReason} onChange={(event) => setSkipReason(event.target.value)} />
+            <Input.TextArea id={`${fieldId}-skip`} aria-label="跳过原因" rows={2} value={skipReason} onChange={(event) => setSkipReason(event.target.value)} />
           </label>
           <div className="dialog-actions">
-            <button type="button" className="button subtle" onClick={cancelSkip}>
+            <Button {...actionStyle("outline")} htmlType="button" onClick={cancelSkip}>
               取消
-            </button>
-            <button type="button" className="button primary" onClick={confirmSkip}>
+            </Button>
+            <Button {...actionStyle("primary")} htmlType="button" onClick={confirmSkip}>
               确认跳过
-            </button>
+            </Button>
           </div>
         </div>
       );
@@ -230,12 +254,12 @@ export function ImportReviewCard({
               onChange={setModuleInput}
             />
             <div className="dialog-actions">
-              <button type="button" className="button subtle" onClick={startSkip}>
+              <Button {...actionStyle("outline")} htmlType="button" onClick={startSkip}>
                 跳过
-              </button>
-              <button type="button" className="button primary" disabled={!moduleInput.trim()} onClick={confirmModule}>
+              </Button>
+              <Button {...actionStyle("primary")} htmlType="button" disabled={!moduleInput.trim()} onClick={confirmModule}>
                 确认模块
-              </button>
+              </Button>
             </div>
           </div>
         );
@@ -246,12 +270,12 @@ export function ImportReviewCard({
               该行的参数名 + 模块组合与本批次其他行重复，请编辑修改后再通过，或选择跳过。
             </p>
             <div className="dialog-actions">
-              <button type="button" className="button subtle" onClick={startSkip}>
+              <Button {...actionStyle("outline")} htmlType="button" onClick={startSkip}>
                 跳过
-              </button>
-              <button type="button" className="button primary" onClick={startEdit}>
+              </Button>
+              <Button {...actionStyle("primary")} htmlType="button" onClick={startEdit}>
                 编辑
-              </button>
+              </Button>
             </div>
           </div>
         );
@@ -268,9 +292,9 @@ export function ImportReviewCard({
               该行未匹配到当前 Catalog 绑定，导入不会创建定义或当前值。请在参数工作台对已有绑定做类型化编辑，或在定义工作区走受治理的登记／编写。
             </p>
             <div className="dialog-actions">
-              <button type="button" className="button subtle" onClick={startSkip}>
+              <Button {...actionStyle("outline")} htmlType="button" onClick={startSkip}>
                 跳过
-              </button>
+              </Button>
             </div>
           </div>
         );
@@ -278,22 +302,22 @@ export function ImportReviewCard({
       default:
         return (
           <div className="dialog-actions">
-            <button type="button" className="button subtle" onClick={startSkip}>
+            <Button {...actionStyle("outline")} htmlType="button" onClick={startSkip}>
               跳过
-            </button>
-            <button type="button" className="button subtle" onClick={startEdit}>
+            </Button>
+            <Button {...actionStyle("outline")} htmlType="button" onClick={startEdit}>
               编辑
-            </button>
-            <button type="button" className="button primary" onClick={() => onApprove(row.rowId)}>
+            </Button>
+            <Button {...actionStyle("primary")} htmlType="button" onClick={() => onApprove(row.rowId)}>
               通过
-            </button>
+            </Button>
           </div>
         );
     }
   };
 
   return (
-    <section className="import-review-card" aria-label={`导入行 ${row.name || "未命名参数"}`}>
+    <DesignProvider><section className="import-review-card" ref={issueRef} tabIndex={issueRef ? -1 : undefined} aria-label={`导入行 ${row.name || "未命名参数"}`}>
       <header className="import-review-card-header">
         <div className="import-review-card-heading">
           <strong>{row.name || "（未命名）"}</strong>
@@ -332,6 +356,6 @@ export function ImportReviewCard({
       ) : null}
 
       {renderActions()}
-    </section>
+    </section></DesignProvider>
   );
 }

@@ -1,6 +1,7 @@
-import { useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
+import { Button, Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { useRef, useState, type ComponentRef } from "react";
 import { WiseEffApiError } from "@/infrastructure/http/apiClient";
 import { toUserErrorMessage } from "@/infrastructure/http/userErrorMessage";
 
@@ -101,7 +102,7 @@ export function ModuleStructureImportError({ diagnostic, context }: {
 }) {
   const [copyStatus, setCopyStatus] = useState("");
   const detailsRef = useRef<HTMLDetailsElement>(null);
-  const textRef = useRef<HTMLTextAreaElement>(null);
+  const textRef = useRef<ComponentRef<typeof Input.TextArea>>(null);
   const boundedContext = Object.fromEntries(Object.entries(context).map(([key, value]) => [key, typeof value === "string" ? boundedText(value) : value]));
   const report = JSON.stringify({ format: "wiseeff-module-structure-import-diagnostics", ...boundedContext, ...diagnostic }, null, 2);
   const copy = async () => {
@@ -111,12 +112,11 @@ export function ModuleStructureImportError({ diagnostic, context }: {
       setCopyStatus("诊断信息已复制，可粘贴给编码代理。");
     } catch {
       if (detailsRef.current) detailsRef.current.open = true;
-      textRef.current?.focus();
-      textRef.current?.select();
+      textRef.current?.focus({ cursor: "all" });
       setCopyStatus("自动复制不可用，已选中诊断信息，请按 Ctrl+C 或手动复制。");
     }
   };
-  return <section className="min-w-0 space-y-3" aria-label="导入错误诊断">
+  return <DesignProvider><section className="min-w-0 space-y-3" aria-label="导入错误诊断">
     <div role="alert" className="space-y-2 break-words">
       <p className="form-error">{diagnostic.summary}</p>
       {diagnostic.phase === "apply" && diagnostic.code === "CONFLICT" ? <p>请查看诊断详情，再重新预览后确认。</p> : null}
@@ -147,10 +147,10 @@ export function ModuleStructureImportError({ diagnostic, context }: {
       </ol> : null}
       {diagnostic.truncated ? <p>错误较多，当前仅显示前 {diagnostic.issues.length} 条。修复后重新预览以检查剩余问题。</p> : null}
       {diagnostic.requestId ? <p>请求 ID：<code>{diagnostic.requestId}</code></p> : null}
-      <Button type="button" variant="outline" onClick={() => void copy()}>复制诊断信息</Button>
+      <Button {...actionStyle("outline")} htmlType="button" onClick={() => void copy()}>复制诊断信息</Button>
       {copyStatus ? <p role="status">{copyStatus}</p> : null}
       <p>包含文件信息、错误原因和字段差异。请结合原始导出文件修复，再重新上传预览。</p>
-      <Textarea ref={textRef} aria-label="导入诊断信息" readOnly value={report} rows={12} className="field-sizing-fixed max-h-64 font-mono" onFocus={event => event.currentTarget.select()} />
+      <Input.TextArea ref={textRef} aria-label="导入诊断信息" readOnly value={report} rows={12} className="field-sizing-fixed max-h-64 font-mono" onFocus={event => event.currentTarget.select()} />
     </details>
-  </section>;
+  </section></DesignProvider>;
 }

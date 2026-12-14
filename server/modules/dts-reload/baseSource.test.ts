@@ -37,7 +37,9 @@ describe("loadReloadBaseInput", () => {
       configSource:content[0],buildInputs:{includeSearchPaths:[],defines:{}}}]});
     const getBounded = vi.fn(async (key: string) => Buffer.from(content[names.indexOf(key)]!));
     const base = await loadReloadBaseInput({query} as Queryable, {getBounded} as unknown as ObjectStore, "org", "project", ["rev"]);
-    expect(base).toMatchObject({platformConfig:{ entryFile:names[0],overlayOrder:[names[1]],includeSearchPaths:["headers"],
+    expect(base).toMatchObject({reloadScope: { organizationId:"org", projectId:"project", configSetId:"set",
+      platformVersionId:"platform-v1", configRevisionId:"rev" },
+      platformConfig:{ entryFile:names[0],overlayOrder:[names[1]],includeSearchPaths:["headers"],
       platformPackageMounts: layers ? { packages: packageMounts, projectLayers: layers } : packageMounts, frozenPreprocessing:null }});
     expect(base.platformConfig?.files.get("product.dts")?.content).toBe(content[1]);
     expect(query).toHaveBeenCalledWith(expect.stringContaining("project_source_layers"), ["org", "rev", "platform-v1"]);

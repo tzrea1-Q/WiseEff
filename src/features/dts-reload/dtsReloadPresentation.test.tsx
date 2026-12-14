@@ -1,4 +1,5 @@
 import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import type { DtsReloadCandidate, DtsReloadRun, DtsReloadRunListItem } from "@/domain/dtsReload/types";
@@ -14,6 +15,42 @@ const run: DtsReloadRun = {
 };
 
 describe("DTS reload result presentation", () => {
+  it("leads with all blocking errors and only renders the full warning list on demand", async () => {
+    const user = userEvent.setup();
+    const warnings = Array.from({ length: 722 }, (_, index) => ({
+      stage: "compile-base", code: "base-compile-failed", severity: "warning" as const, message: `overlay.dts 文件告警 ${index + 1}`
+    }));
+    const blocked: DtsReloadRun = {
+      ...run, status: "blocked", artifact: null, failureCode: "base-compile-failed",
+      diagnostics: [
+        ...warnings,
+        { stage: "compile-base", code: "base-compile-failed", severity: "error", message: "设备树合并超时" },
+        { stage: "compile-base", code: "base-compile-failed", message: "历史诊断\n完整信息" }
+      ]
+    };
+    const props = { candidates, deviceId: "", targetRef: "", canStartRun: true, canRetryDeploy: false,
+      deployReady: false, deploying: false, onDownload: vi.fn(), onDeploy: vi.fn() };
+    const view = render(<RunResultSection {...props} run={blocked} />);
+    expect(screen.getByRole("status")).toHaveTextContent("本次变更未下发到设备");
+    const diagnostics = screen.getByRole("region", { name: "诊断信息" });
+    expect(diagnostics).toAppearBefore(screen.getByRole("region", { name: "本次参数变更" }));
+    expect(within(diagnostics).getByText("阻断错误 2 项")).toBeVisible();
+    expect(within(diagnostics).getAllByRole("listitem").map(row => row.textContent)).toEqual(["设备树合并超时", "历史诊断\n完整信息"]);
+    const summary = within(diagnostics).getByText("查看 722 条编译告警");
+    expect(summary.closest("details")).not.toHaveAttribute("open");
+    expect(screen.queryByText("overlay.dts 文件告警 1")).toBeNull();
+    await user.click(summary);
+    const list = await screen.findByRole("list", { name: "编译告警" });
+    expect(list).toHaveAttribute("tabindex", "0");
+    expect(list.children).toHaveLength(722);
+    expect(list.lastElementChild).toHaveTextContent("overlay.dts 文件告警 722");
+    view.rerender(<RunResultSection {...props} run={{ ...run, id: "run-2", diagnostics: warnings }} />);
+    expect(screen.getByText("查看 722 条编译告警").closest("details")).not.toHaveAttribute("open");
+    expect(screen.queryByText(/阻断错误/)).toBeNull();
+    expect(screen.queryByText("overlay.dts 文件告警 1")).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent("预检已通过");
+  });
+
   it("shows one changed pair and all unchanged rows, and only the deployment value on restore", () => {
     const rows = Array.from({ length: 22 }, (_, i) => `"${i}", "5",  "2",   "0x2240"`);
     const baselineValue = rows.join(",\r\n\t\t");

@@ -196,7 +196,9 @@ describe("ModuleAttributionTree", () => {
     expect(screen.getByText("Power")).toBeInTheDocument();
     fireEvent.change(search, { target: { value: "no-such-module" } });
     expect(onVisibleModuleIdsChange).toHaveBeenLastCalledWith([]);
-    fireEvent.change(search, { target: { value: "" } });
+    await userEvent.click(screen.getByRole("button", { name: "清空输入" }));
+    expect(search).toHaveValue("");
+    expect(search).toHaveFocus();
     expect(onVisibleModuleIdsChange).toHaveBeenLastCalledWith(null);
   });
   it("reveals a selected deep module and searches names without losing ancestors", async () => {

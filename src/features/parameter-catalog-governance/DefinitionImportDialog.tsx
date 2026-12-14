@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { Button, Input, Tag } from "antd";
 
 import { mayRegisterInOrganization, type CatalogActorKind } from "@/application/parameter-catalog/authority";
 import { catalogStateFromFailure, deriveCatalogDomainState, type CatalogDomainState } from "@/application/parameter-catalog/states";
@@ -9,10 +10,9 @@ import type { ParameterModuleRegistryRepository } from "@/application/ports/Para
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { FileDropZone } from "@/components/common/FileDropZone";
 import { ImportDialog } from "@/components/common/ImportDialog";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { SelectControl } from "@/components/common/SelectControl";
-import { Textarea } from "@/components/ui/textarea";
 import { modulePathSegments } from "@/components/admin/moduleManagementTreeUtils";
 import { WiseEffApiError } from "@/infrastructure/http/apiClient";
 import { withOrganizationScope } from "@/infrastructure/http/organizationScope";
@@ -68,6 +68,7 @@ export function DefinitionImportDialog(props: DefinitionImportDialogProps) {
   const { open, actor, sessionPermissions, domainState, catalog, catalogReleaseId } = props;
   const flow = usePublicationFlow(props);
   const { candidate, job, pending, failure, confirm, setConfirm } = flow;
+  const documentId = useId();
   const [document, setDocument] = useState("");
   const [fileName, setFileName] = useState("粘贴.md");
   const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
@@ -334,23 +335,23 @@ export function DefinitionImportDialog(props: DefinitionImportDialogProps) {
     selector: hint.selector, fileName: hint.fileName, line: warning.line, warning: warning.message,
   }))) ?? [];
 
-  return <>
+  return <DesignProvider>
     <ImportDialog open={open} scope="参数定义" title="批量导入定义"
       description="粘贴或上传 .md 定义文件，解析预览全部通过后一次发布。"
       closeDisabled={pending || registrationPending} onClose={close}
       utilities={<>
         {canPreview && !succeeded ? <a className="link-button" download="定义导入模板.md"
           href={`data:text/markdown;charset=utf-8,${encodeURIComponent(DEFINITION_IMPORT_TEMPLATE)}`}>下载模板</a> : null}
-        {job && publicationJobIsPending(job) ? <Button type="button" variant="ghost"
+        {job && publicationJobIsPending(job) ? <Button {...actionStyle("ghost")} htmlType="button"
           onClick={() => void flow.pollJob(job.id)}>{publicationCopy.refreshJob}</Button> : null}
-        {canRefresh ? <Button type="button" variant="ghost" disabled={pending}
+        {canRefresh ? <Button {...actionStyle("ghost")} htmlType="button" disabled={pending}
           onClick={() => void refresh()}>更新发布状态</Button> : null}
       </>}
       actions={<>
-        {canPublish && candidate && !succeeded ? <Button type="button" variant={mustRePreview ? "outline" : "default"}
+        {canPublish && candidate && !succeeded ? <Button {...actionStyle(mustRePreview ? "outline" : "primary")} htmlType="button"
           disabled={inputDisabled || mustRePreview} onClick={() => setConfirm("publish")}>
           {pending ? publicationCopy.processing : publicationCopy.publish}</Button> : null}
-        {canPreview && !succeeded && (!candidate || mustRePreview) ? <Button type="button"
+        {canPreview && !succeeded && (!candidate || mustRePreview) ? <Button {...actionStyle("primary")} htmlType="button"
           disabled={inputDisabled || !hasContent || (parsedFingerprint === fingerprint && !mustRePreview)} onClick={() => void runPreview()}>
           {pending ? "正在解析并预览…" : mustRePreview ? publicationCopy.rebase : "解析并预览"}</Button> : null}
       </>}>
@@ -366,14 +367,14 @@ export function DefinitionImportDialog(props: DefinitionImportDialogProps) {
               ? `已发布 ${counts.create + counts.revise} 条定义，目录已生效。` : status.message}</p> : null}
           {failure ? <p role="alert" className="governance-confirm-dialog__error">{failure}</p> : null}
           {registrationSuccess ? <p role="status">子节点登记已更新。</p> : null}
-          {succeeded && subjectError ? <p role="alert">新主体的登记状态加载失败，发布仍已生效。<button type="button"
-            className="button subtle sm" onClick={() => setSubjectEpoch((value) => value + 1)}>重试加载</button></p> : null}
+          {succeeded && subjectError ? <p role="alert">新主体的登记状态加载失败，发布仍已生效。<Button {...actionStyle("outline", "sm")}
+            htmlType="button" onClick={() => setSubjectEpoch((value) => value + 1)}>重试加载</Button></p> : null}
           {succeeded && newSubjects.length > 0 ? <section aria-label="待登记的新主体">
             <p>以下新主体尚未在本组织登记。登记是独立操作，不影响已生效的发布。</p>
             <ul className="list-disc space-y-1 pl-4 text-sm">{newSubjects.map((subject) => <li key={subject.id}>{subject.canonicalName}</li>)}</ul>
             {registrationRoots.some(subject => subject.ownerSubjectId === undefined && subject.registration.status === "unregistered")
               && mayRegisterInOrganization(actor, sessionPermissions, domainState)
-              ? <button type="button" className="button subtle sm" disabled={registrationPending} onClick={() => {
+              ? <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={registrationPending} onClick={() => {
                 const roots = registrationRoots.filter(subject => subject.registration.status === "unregistered");
                 openBatchRegistration({ organizationId: props.organizationId, userId: props.currentPersonId,
                   subjectIds: roots.map((subject) => subject.id), hints: Object.fromEntries(roots.flatMap((subject) => {
@@ -381,12 +382,12 @@ export function DefinitionImportDialog(props: DefinitionImportDialogProps) {
                     return hint ? [[subject.id, { categoryPath: hint.categoryPath, displayAlias: hint.displayAlias }]] : [];
                   })) });
                 props.onOpenChange(false);
-              }}>前往批量登记</button> : null}
+              }}>前往批量登记</Button> : null}
             {newSubjects.some(subject => subject.ownerSubjectId) ? <p>子节点随所属驱动登记，并继承驱动的业务归属。</p> : null}
             {registrationRoots.filter(subject => subject.registration.status !== "unregistered").map(owner => <div key={owner.id}>
               {owner.registration.status === "active" && owner.membership.status === "active"
-                ? mayRegisterInOrganization(actor, sessionPermissions, domainState) ? <button type="button" className="button subtle sm"
-                  disabled={registrationPending} onClick={() => void prepareChildRegistration(owner.id)}>补登记子节点：{owner.canonicalName}</button> : null
+                ? mayRegisterInOrganization(actor, sessionPermissions, domainState) ? <Button {...actionStyle("outline", "sm")} htmlType="button"
+                  disabled={registrationPending} onClick={() => void prepareChildRegistration(owner.id)}>补登记子节点：{owner.canonicalName}</Button> : null
                 : <p>{owner.canonicalName}：请先恢复驱动，再处理子节点登记。</p>}
               <a className="link-button" target="_blank" rel="noopener noreferrer"
                 href={withOrganizationScope(`/parameter-admin/modules?selectedSubject=${encodeURIComponent(owner.id)}`, props.organizationId)}>前往模块管理（新标签页）</a>
@@ -394,8 +395,8 @@ export function DefinitionImportDialog(props: DefinitionImportDialogProps) {
             {registrationRoots.some(subject => subject.registration.status !== "unregistered")
               ? <p>在新标签页处理驱动后，返回此窗口刷新登记状态。</p> : null}
             {registrationError && !childRegistration ? <p role="alert">{registrationError}</p> : null}
-            <button type="button" className="button subtle sm" disabled={registrationPending}
-              onClick={() => setSubjectEpoch(value => value + 1)}>刷新登记状态</button>
+            <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={registrationPending}
+              onClick={() => setSubjectEpoch(value => value + 1)}>刷新登记状态</Button>
           </section> : null}
           {canPreview && !succeeded ? <details open={!entries || editorOpen}
             onToggle={event => { if (entries) setEditorOpen(event.currentTarget.open); }}>
@@ -421,14 +422,16 @@ export function DefinitionImportDialog(props: DefinitionImportDialogProps) {
               }} />
             {uploadedFileName ? <ul className="space-y-1" aria-label="已选择的文件">
               {documents.map((item, index) => <li key={index} className="flex items-center gap-2 break-all">
-                <button type="button" className="button subtle sm min-w-0" style={{ whiteSpace: "normal", overflowWrap: "anywhere", textAlign: "left" }} aria-pressed={activeFile === index}
-                  disabled={inputDisabled} onClick={() => setActiveFile(index)}>{item.fileName}</button>
-                <button type="button" className="button ghost sm" aria-label={`移除 ${item.fileName}`}
-                  disabled={inputDisabled} onClick={() => removeFile(index)}>移除</button>
+                <Button {...actionStyle(activeFile === index ? "secondary" : "outline", "sm")} htmlType="button" className="min-w-0"
+                  color={activeFile === index ? "primary" : "default"} variant={activeFile === index ? "filled" : "outlined"}
+                  style={{ height: "auto", whiteSpace: "normal", overflowWrap: "anywhere", textAlign: "left" }} aria-pressed={activeFile === index}
+                  disabled={inputDisabled} onClick={() => setActiveFile(index)}>{item.fileName}</Button>
+                <Button {...actionStyle("ghost", "sm")} htmlType="button" aria-label={`移除 ${item.fileName}`}
+                  disabled={inputDisabled} onClick={() => removeFile(index)}>移除</Button>
               </li>)}
             </ul> : null}
-            <label>Markdown 文档
-              <Textarea aria-label="Markdown 文档" className="field-sizing-fixed font-mono" rows={14}
+            <label htmlFor={documentId}>Markdown 文档
+              <Input.TextArea id={documentId} className="field-sizing-fixed font-mono" rows={14} spellCheck={false}
                 value={documents[activeFile]?.document ?? ""} disabled={inputDisabled}
                 onChange={(event) => {
                   if (activeFile === 0) updateDocument(event.target.value, fileName);
@@ -452,11 +455,12 @@ export function DefinitionImportDialog(props: DefinitionImportDialogProps) {
               <div className="parameter-catalog-import-dialog__summary">
                 <div className="import-dialog__badges">
                   {(Object.keys(outcomes) as (keyof typeof outcomes)[]).filter(outcome => counts[outcome] > 0).map(outcome =>
-                    <Badge key={outcome} variant="secondary" data-tone={outcomes[outcome].tone}>{outcomes[outcome].label} {counts[outcome]}</Badge>)}
+                    <Tag key={outcome} variant="filled" data-slot="badge" data-tone={outcomes[outcome].tone}>{outcomes[outcome].label} {counts[outcome]}</Tag>)}
                 </div>
                 {counts.error > 0 || counts.conflict > 0
-                  ? <button type="button" className="button subtle sm" aria-pressed={errorsOnly}
-                    onClick={() => setErrorsOnly((value) => !value)}>仅显示错误与冲突</button> : null}
+                  ? <Button {...actionStyle("outline", "sm")} htmlType="button" aria-pressed={errorsOnly}
+                    color={errorsOnly ? "primary" : "default"} variant={errorsOnly ? "filled" : "outlined"}
+                    onClick={() => setErrorsOnly((value) => !value)}>仅显示错误与冲突</Button> : null}
               </div>
               {noChange
                 ? <p role="status">没有需要发布的变更。</p> : null}
@@ -469,8 +473,8 @@ export function DefinitionImportDialog(props: DefinitionImportDialogProps) {
                     options={candidates.map(match => ({ value: match.subjectId, label: `${match.canonicalName} · ${match.subjectId}` }))}
                     placeholder="请选择主体" />
                 </label>)}
-                {organizationSubjectSelections.length > 0 && !succeeded ? <button type="button" className="button subtle sm"
-                  disabled={inputDisabled} onClick={() => { flow.reset(); setOrganizationSubjectSelections([]); }}>清除组织匹配选择</button> : null}
+                {organizationSubjectSelections.length > 0 && !succeeded ? <Button {...actionStyle("outline", "sm")} htmlType="button"
+                  disabled={inputDisabled} onClick={() => { flow.reset(); setOrganizationSubjectSelections([]); }}>清除组织匹配选择</Button> : null}
               </section> : null}
               <table className="import-dialog__table parameter-catalog-import-dialog__table">
                 <caption className="sr-only">导入结果</caption><thead><tr>
@@ -489,7 +493,7 @@ export function DefinitionImportDialog(props: DefinitionImportDialogProps) {
                   <tr key={index} data-tone={outcomes[entry.outcome].tone}>
                     <td><code>{entry.propertyKey || "—"}</code></td>
                     <td>{entry.displayName || "—"}</td>
-                    <td><Badge variant="secondary" data-tone={outcomes[entry.outcome].tone}>{outcomes[entry.outcome].label}</Badge>
+                    <td><Tag variant="filled" data-slot="badge" data-tone={outcomes[entry.outcome].tone}>{outcomes[entry.outcome].label}</Tag>
                       {entry.revisionClass ? <div>{entry.revisionClass === "semantic" ? "语义修订" : "说明修订"}</div> : null}
                       {entry.riskClass ? <div>{entry.riskClass === "high" ? "高风险" : "低风险"}</div> : null}</td>
                     <td>{entry.fileName ? <div className="import-dialog__secondary text-sm">{entry.fileName}</div> : null}
@@ -521,8 +525,8 @@ export function DefinitionImportDialog(props: DefinitionImportDialogProps) {
         <p>补齐该驱动当前全部尚未登记的有效子节点，沿用驱动的业务归属。已停用子节点保持停用。</p>
         <ul>{childRegistration.children.map(child => <li key={child.id}>{child.canonicalName}</li>)}</ul>
       </> : null}
-      extra={registrationStale && childRegistration ? <button type="button" className="button subtle sm"
-        onClick={() => void prepareChildRegistration(childRegistration.owner.id)}>重新读取登记信息</button> : null}
+      extra={registrationStale && childRegistration ? <Button {...actionStyle("outline", "sm")} htmlType="button"
+        onClick={() => void prepareChildRegistration(childRegistration.owner.id)}>重新读取登记信息</Button> : null}
       onConfirm={() => void registerChildren()} onCancel={() => { setChildRegistration(null); setRegistrationError(""); }} />
     <PublicationConfirmation confirm={confirm} allowed={confirm === "publish" ? canPublish : canPreview}
       risk={candidate?.riskClass ?? "high"} pending={pending}
@@ -531,5 +535,5 @@ export function DefinitionImportDialog(props: DefinitionImportDialogProps) {
       description={<p>当前正文尚未发布。离开将保留本机定位，但不把未保存内容当作已生效。</p>}
       confirmLabel="离开" cancelLabel="继续编写" onConfirm={() => { setLeaveConfirm(false); props.onOpenChange(false); }}
       onCancel={() => setLeaveConfirm(false)} />
-  </>;
+  </DesignProvider>;
 }

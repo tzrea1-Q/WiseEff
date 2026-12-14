@@ -1,4 +1,7 @@
 import { useState } from "react";
+import { Button, Radio } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { stableJson } from "@/domain/parameter-topology/specLifecycleGuard";
 import type { CatalogDefinitionResponse } from "@/infrastructure/http/parameterCatalogDtos";
 import { definitionSchemaDraftOf, definitionSchemaOf } from "./DefinitionValueSchemaFields";
@@ -75,7 +78,7 @@ export function DefinitionRevisionReview({ original, latest, draft, writable, on
     return [{ key, local, latest: to, conflict }];
   });
   const unresolved = changes.some(({ key, conflict }) => conflict && !choices[key]);
-  return <section className="definition-editor__phase-panel" aria-label="核对最新修订">
+  return <DesignProvider><section className="definition-editor__phase-panel" aria-label="核对最新修订">
     <h3 className="definition-editor__card-title">核对最新修订 #{latest.currentRevision.revisionNumber}</h3>
     <p role="status">{original.currentRevision.id === latest.currentRevision.id
       ? "这条参数的修订没有变化，当前输入已保留。"
@@ -86,15 +89,15 @@ export function DefinitionRevisionReview({ original, latest, draft, writable, on
         {conflict && <><dt>我的输入</dt><dd className="definition-editor__review-value">{display(local)}</dd></>}
         <dt>最新值</dt><dd className="definition-editor__review-value">{display(value)}</dd>
       </dl>
-      {conflict && (["local", "latest"] as const).map(choice => <label key={choice}>
-        <input type="radio" name={`revision-review-${key}`} checked={choices[key] === choice}
-          onChange={() => setChoices({ ...choices, [key]: choice })} />
-        {choice === "local" ? "使用我的输入" : "使用最新值"}
-      </label>)}
+      {conflict && <Radio.Group name={`revision-review-${key}`} aria-label={labels[key]}
+        value={choices[key]} onChange={event => setChoices({ ...choices, [key]: event.target.value })}>
+        <Radio value="local">使用我的输入</Radio>
+        <Radio value="latest">使用最新值</Radio>
+      </Radio.Group>}
     </fieldset>)}
-    {writable ? <button type="button" className="button primary" disabled={unresolved}
-      onClick={() => onConfirm(merged)}>确认并继续编辑</button>
+    {writable ? <Button {...actionStyle("primary")} htmlType="button" disabled={unresolved}
+      onClick={() => onConfirm(merged)}>确认并继续编辑</Button>
       : <><p role="status">当前修订暂不可编辑，草稿已保留。</p>
-        <button type="button" className="button subtle" onClick={onReload}>重新加载最新修订</button></>}
-  </section>;
+        <Button {...actionStyle("outline")} htmlType="button" onClick={onReload}>重新加载最新修订</Button></>}
+  </section></DesignProvider>;
 }

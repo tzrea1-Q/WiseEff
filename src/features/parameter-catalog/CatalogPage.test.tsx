@@ -50,6 +50,23 @@ it("keeps old retirement filters and release pins out of the current library", a
   expect(list.mock.lastCall?.[0]).not.toMatchObject({ catalogReleaseId: "crel_old" });
 });
 
+it("resets the project and definition filters together and returns keyboard focus to search", async () => {
+  const user = userEvent.setup();
+  const onHref = vi.fn();
+  render(<CatalogHarness libraryMode actor="user" repository={createMockParameterCatalogRepository()}
+    initialSearch="?q=battery&type=driver&usageProjectId=aurora" onHref={onHref} />);
+  const field = await screen.findByRole("searchbox", { name: "搜索参数定义" });
+  expect(field).toHaveValue("battery");
+  await user.type(field, "x");
+  screen.getByRole("button", { name: "重置筛选" }).focus();
+  await user.keyboard("{Enter}");
+  expect(field).toHaveFocus();
+  expect(field).toHaveValue("");
+  expect(parseCatalogUrlAnchor(onHref.mock.lastCall![0].split("?")[1] ?? "")).toMatchObject({
+    q: null, type: null, usageProjectId: null, cursor: null, cursorTrail: null
+  });
+});
+
 it("shows only an unavailable message and return action for a retired definition link", async () => {
   const repository = createMockParameterCatalogRepository();
   vi.spyOn(repository, "getDefinition").mockRejectedValue(catalogApiFailure("definition-not-found"));
@@ -307,6 +324,19 @@ function wrapAfterGate(repository: ParameterCatalogRepository, gate: Promise<voi
   };
 }
 
+// Resolve the accessible name in the relevant row instead of recomputing
+// names for all 200+ controls on every navigation and retry.
+function inventoryRow(label: string) {
+  const button = screen.getByText(label, { selector: "nav button span" }).closest("button")!;
+  return within(button.parentElement!);
+}
+
+function inventoryModule(index: number, count: number) {
+  return inventoryRow(`Inventory module ${index}`).getByRole("button", {
+    name: new RegExp(`^Inventory module ${index}\\s*${count}$`)
+  });
+}
+
 function CatalogHarness({
   initialSearch = "",
   onHref,
@@ -342,12 +372,14 @@ function CatalogHarness({
 
   return (
     <div>
-      <button type="button" onClick={() => setIndex((value) => Math.max(0, value - 1))}>
-        后退
-      </button>
-      <button type="button" onClick={() => setIndex((value) => Math.min(entries.length - 1, value + 1))}>
-        前进
-      </button>
+      <div role="group" aria-label="模拟浏览历史">
+        <button type="button" onClick={() => setIndex((value) => Math.max(0, value - 1))}>
+          后退
+        </button>
+        <button type="button" onClick={() => setIndex((value) => Math.min(entries.length - 1, value + 1))}>
+          前进
+        </button>
+      </div>
       <CatalogPage {...props} search={currentSearch} onAnchorChange={handleAnchorChange} />
     </div>
   );
@@ -505,7 +537,11 @@ describe("CatalogPage", { timeout: 15_000 }, () => {
       onBatchDefinitionCommand });
     await screen.findByRole("button", { name: "选中该主体下全部定义" });
     expect(screen.queryByRole("group", { name: "批量定义操作" })).not.toBeInTheDocument();
-    await user.click(await screen.findByRole("checkbox", { name: `选择 ${activeDefinition.propertyKey}` }));
+    const first = await screen.findByRole("checkbox", { name: `选择 ${activeDefinition.propertyKey}` });
+    first.focus();
+    await user.keyboard("[Space]");
+    expect(first).toBeChecked();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByText("已选 1 项")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "退役所选（1）" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "恢复所选（1）" })).toBeDisabled();
@@ -1098,11 +1134,11 @@ describe("CatalogPage", { timeout: 15_000 }, () => {
       ...inventory,
       search: `?catalogReleaseId=${CATALOG_RELEASE_ID}&moduleNodeId=${moduleNodeId}&lifecycle=active&pageSize=20&cursor=old-page`
     });
-    await screen.findByRole("button", { name: /^Inventory module 100\s*1$/ });
+    await waitFor(() => inventoryModule(100, 1));
     if (moduleNodeId !== "module_inventory_100") {
-      await user.click(screen.getByRole("button", { name: "展开 Inventory module 100" }));
+      await user.click(inventoryRow("Inventory module 100").getByRole("button", { name: "展开 Inventory module 100" }));
     }
-    await user.click(screen.getByRole("button", { name: "选择主体 inventory-subject-100" }));
+    await user.click(inventoryRow("inventory-subject-100").getByRole("button", { name: "选择主体 inventory-subject-100" }));
     await waitFor(() => expect(listSubjectDefinitions).toHaveBeenCalled());
     await waitFor(() => expect(screen.queryAllByText(catalogEmptyMessages["no-filter-match"])).toHaveLength(0));
     expect(within(screen.getByRole("table", { name: "参数定义列表" })).getByText("gpio-int")).toBeVisible();
@@ -1111,10 +1147,11 @@ describe("CatalogPage", { timeout: 15_000 }, () => {
     const query = listSubjectDefinitions.mock.calls.at(-1)![1];
     expect(query).not.toHaveProperty("placementModuleId");
     expect(query).not.toHaveProperty("cursor");
-    await user.click(screen.getByRole("button", { name: "后退" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: new RegExp(`^Inventory module ${moduleNodeId.split("_").at(-1)}\\s*1$`) })).toHaveAttribute("aria-pressed", "true"));
-    await user.click(screen.getByRole("button", { name: "前进" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "选择主体 inventory-subject-100" })).toHaveAttribute("aria-pressed", "true"));
+    const historyControls = screen.getByRole("group", { name: "模拟浏览历史" });
+    await user.click(within(historyControls).getByRole("button", { name: "后退" }));
+    await waitFor(() => expect(inventoryModule(Number(moduleNodeId.split("_").at(-1)), 1)).toHaveAttribute("aria-pressed", "true"));
+    await user.click(within(historyControls).getByRole("button", { name: "前进" }));
+    await waitFor(() => expect(inventoryRow("inventory-subject-100").getByRole("button", { name: "选择主体 inventory-subject-100" })).toHaveAttribute("aria-pressed", "true"));
     expect(within(screen.getByRole("table", { name: "参数定义列表" })).getByText("gpio-int")).toBeVisible();
   });
 
@@ -1123,17 +1160,17 @@ describe("CatalogPage", { timeout: 15_000 }, () => {
     const inventory = pagedInventory();
     const onHref = vi.fn();
     const first = renderCatalog({ ...inventory, onHref });
-    await user.click(await screen.findByRole("button", { name: /^Inventory module 0\s*101$/ }));
+    await user.click(await waitFor(() => inventoryModule(0, 101)));
     await waitFor(() => expect(screen.getByText("已选模块子树 · 101 个主体")).toBeVisible());
     await user.click(screen.getByRole("button", { name: "选择主体 inventory-subject-0" }));
-    await user.click(screen.getByRole("button", { name: /^Inventory module 0\s*101$/ }));
-    await waitFor(() => expect(screen.getByRole("button", { name: /^Inventory module 0\s*101$/ })).toHaveAttribute("aria-pressed", "true"));
+    await user.click(inventoryModule(0, 101));
+    await waitFor(() => expect(inventoryModule(0, 101)).toHaveAttribute("aria-pressed", "true"));
     const href = onHref.mock.calls.at(-1)![0] as string;
     expect(new URL(href, "http://localhost").searchParams.get("moduleNodeId")).toBe("module_inventory_0");
     first.unmount();
 
     renderCatalog({ ...inventory, search: href.slice(href.indexOf("?")), onHref });
-    const selected = await screen.findByRole("button", { name: /^Inventory module 0\s*101$/ });
+    const selected = await waitFor(() => inventoryModule(0, 101));
     expect(selected).toHaveAttribute("aria-pressed", "true");
     await user.click(selected);
     await waitFor(() => expect(selected).toHaveAttribute("aria-pressed", "false"));
@@ -1154,7 +1191,7 @@ describe("CatalogPage", { timeout: 15_000 }, () => {
     expect(screen.queryByRole("navigation", { name: "参数定义模块树" })).not.toBeInTheDocument();
     expect(inventory.listDefinitions).not.toHaveBeenCalled();
     gate.resolve(inventory.second);
-    expect(await screen.findByRole("button", { name: /^Inventory module 0\s*101$/ })).toBeVisible();
+    expect(await waitFor(() => inventoryModule(0, 101))).toBeVisible();
     expect(screen.getByText("已选模块子树 · 101 个主体")).toBeVisible();
     expect(within(await screen.findByRole("table", { name: "参数定义列表" })).getByText("gpio-int")).toBeVisible();
     expect(inventory.listSubjects.mock.calls.slice(0, 3)).toEqual([
@@ -1166,13 +1203,13 @@ describe("CatalogPage", { timeout: 15_000 }, () => {
       placementModuleId: "module_inventory_0", catalogReleaseId: CATALOG_RELEASE_ID
     }));
     expect(screen.queryByRole("button", { name: "全部定义" })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /^Inventory module 0\s*101$/ }));
+    await user.click(inventoryModule(0, 101));
     await waitFor(() => expect(screen.queryByText("已选模块子树 · 101 个主体")).not.toBeInTheDocument());
     expect(await within(await screen.findByRole("table", { name: "参数定义列表" })).findByText("gpio-int")).toBeVisible();
-    await user.click(screen.getByRole("button", { name: /^Inventory module 100\s*1$/ }));
+    await user.click(inventoryModule(100, 1));
     await waitFor(() => expect(screen.getByText("已选模块子树 · 1 个主体")).toBeVisible());
     expect(await within(await screen.findByRole("table", { name: "参数定义列表" })).findByText("gpio-int")).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "选择主体 inventory-subject-100" }));
+    await user.click(inventoryRow("inventory-subject-100").getByRole("button", { name: "选择主体 inventory-subject-100" }));
     await waitFor(() => expect(inventory.repository.listSubjectDefinitions).toHaveBeenCalledWith(
       inventory.last.id, expect.objectContaining({ catalogReleaseId: CATALOG_RELEASE_ID })
     ));

@@ -186,6 +186,7 @@ export type DtsReloadRun = {
     error?: string;
   }>;
   diagnostics: Array<{
+    severity?: "warning" | "error";
     stage: string;
     code: string;
     message: string;

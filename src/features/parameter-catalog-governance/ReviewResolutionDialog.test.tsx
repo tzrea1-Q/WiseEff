@@ -100,6 +100,21 @@ describe("ReviewResolutionDialog", () => {
     expect(screen.getByText("请填写处理原因后继续确认。")).toBeVisible();
   });
 
+  it("keeps the resolution descriptions and keyboard selection within one group", async () => {
+    const user = userEvent.setup();
+    renderDialog({ reviewItem: item({ candidates: [], allowedResolutions: ["register-subject", "open-definition-proposal", "mark-out-of-scope"] }) });
+    const proposal = screen.getByRole("radio", { name: "记录定义修订意向" });
+    const outside = screen.getByRole("radio", { name: "标为范围外" });
+    expect(screen.getByRole("radio", { name: "登记主体" })).toHaveAccessibleDescription(/未找到可登记的有效主体/);
+    expect(outside).toHaveAccessibleDescription(/移出待处理队列/);
+    proposal.focus();
+    await user.keyboard("{ArrowDown}");
+    expect(outside).toHaveFocus();
+    expect(outside).toBeChecked();
+    expect(proposal).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "继续确认" })).toBeDisabled();
+  });
+
   it("automatically checks evidence on open without a permanent refresh button", async () => {
     const refresh = vi.fn().mockResolvedValue(item());
     renderDialog({ reviewItem: item({ allowedResolutions: ["register-subject", "mark-out-of-scope"] }), props: { moduleOptions: [], onRefreshEvidence: refresh } });

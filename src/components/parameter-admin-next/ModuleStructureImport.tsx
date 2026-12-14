@@ -1,3 +1,6 @@
+import { Button, Input, Radio, Tag } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { Fragment, useCallback, useEffect, useId, useRef, useState } from "react";
 import { ProjectTree } from "@/components/common/ProjectTree";
 import { FileDropZone } from "@/components/common/FileDropZone";
@@ -5,9 +8,6 @@ import { ImportDialog } from "@/components/common/ImportDialog";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { SelectControl } from "@/components/common/SelectControl";
 import { SettingsLeaveGuard } from "@/components/layout/SettingsFormPage";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Textarea } from "@/components/ui/textarea";
 import type { Project } from "@/domain/prototype/types";
 import { createGovernanceIdempotencyKey } from "@/features/parameter-catalog-governance/governanceState";
 import { WiseEffApiError, type ApiClient } from "@/infrastructure/http/apiClient";
@@ -44,6 +44,7 @@ export function ModuleStructureImport({ apiClient, organizationId, organizationN
   const [file, setFile] = useState<File | null>(null);
   const fileName = file?.name ?? "";
   const modeId = useId();
+  const reasonId = useId();
   const [resolutions, setResolutions] = useState<Resolutions>({});
   const [mode, setMode] = useState<"update" | "copy">("update");
   const [mappings, setMappings] = useState<Record<string, string>>({});
@@ -226,8 +227,8 @@ export function ModuleStructureImport({ apiClient, organizationId, organizationN
     : needsPublication && !canPublish ? "当前会话没有发布新驱动的权限"
     : !reason.trim() ? "请填写变更原因" : "";
   const organizationLabel = (id: string) => organizationNames && Object.hasOwn(organizationNames, id) ? organizationNames[id] || id : id;
-  return <>
-    <Button type="button" size="sm" variant="outline" disabled={!canImport || !apiClient || !organizationId} onClick={() => setOpen(true)}>导入结构</Button>
+  return <DesignProvider>
+    <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={!canImport || !apiClient || !organizationId} onClick={() => setOpen(true)}>导入结构</Button>
     {open ? <>
       <SettingsLeaveGuard dirty={dirty} saving={busy} description={publicationStarted ? "已提交的发布会继续。返回后重新上传同一份 JSON 并预览，可继续登记。" : "离开将放弃上传文件和未提交的冲突选择。"} />
       <ImportDialog open={!discard && !confirmPublication} scope="模块" title="导入模块结构"
@@ -235,11 +236,11 @@ export function ModuleStructureImport({ apiClient, organizationId, organizationN
         closeDisabled={busy} onClose={requestClose}
         utilities={!receipt && disabledReason ? <span className="import-dialog__secondary" aria-live="polite">{disabledReason}</span> : null}
         actions={!receipt ? <>
-          <Button type="button" variant="outline" disabled={!document || sameOrganizationCopy || busy}
+          <Button {...actionStyle("outline")} htmlType="button" disabled={!document || sameOrganizationCopy || busy}
             onClick={() => void refresh(resolutions)}>{publishing ? "刷新发布进度" : "预览"}</Button>
-          {needsPublication ? <Button type="button" disabled={Boolean(disabledReason) || busy}
+          {needsPublication ? <Button {...actionStyle("primary")} htmlType="button" disabled={Boolean(disabledReason) || busy}
             onClick={() => setConfirmPublication(true)}>{creation?.phase === "blocked" ? "重新发布驱动" : "发布新驱动"}</Button>
-            : <Button type="button" disabled={Boolean(disabledReason) || !readyToApply || busy} onClick={() => void apply()}>确认提交</Button>}
+            : <Button {...actionStyle("primary")} htmlType="button" disabled={Boolean(disabledReason) || !readyToApply || busy} onClick={() => void apply()}>确认提交</Button>}
         </> : null}>
           <details className="import-dialog__rules">
             <summary>格式与限制</summary>
@@ -249,15 +250,15 @@ export function ModuleStructureImport({ apiClient, organizationId, organizationN
           {!receipt ? <>
             <fieldset className="import-dialog__modes" disabled={busy || publishing}>
               <legend>导入方式</legend>
-              {modeOptions.map(option => <label key={option.value} className="import-dialog__mode">
-                <input type="radio" name={modeId} checked={mode === option.value} aria-label={option.label}
-                  aria-describedby={`${modeId}-${option.value}`} onChange={() => {
-                    setMode(option.value); setMappings({}); setMappingCorrections({}); setResolutions({}); setPreview(null); clearError();
-                  }} />
+              {modeOptions.map(option => <Radio key={option.value} className="import-dialog__mode"
+                disabled={busy || publishing} name={modeId} checked={mode === option.value} aria-label={option.label}
+                aria-describedby={`${modeId}-${option.value}`} onChange={() => {
+                  setMode(option.value); setMappings({}); setMappingCorrections({}); setResolutions({}); setPreview(null); clearError();
+                }}>
                 <span><strong>{option.label}</strong>
                   <span id={`${modeId}-${option.value}`} className="import-dialog__secondary block text-sm">{option.description}</span>
                 </span>
-              </label>)}
+              </Radio>)}
             </fieldset>
             <FileDropZone label="选择 JSON 文件" accept="application/json,.json" disabled={busy || publishing}
               files={file ? [file] : []} onSelect={([next]) => void selectFile(next ?? null)} onRemove={() => void selectFile(null)}
@@ -271,9 +272,9 @@ export function ModuleStructureImport({ apiClient, organizationId, organizationN
             {preview && !receipt ? <>
               <div className="import-dialog__badges" aria-label="变更摘要" role="group">
                 {(Object.keys(changeKinds) as (keyof typeof changeKinds)[]).filter(kind => counts[kind] > 0).map(kind =>
-                  <Badge key={kind} variant="secondary" data-tone={changeKinds[kind].tone}>{changeKinds[kind].label} {counts[kind]}</Badge>)}
-                {creation?.drivers.length ? <Badge variant="secondary" data-tone="success">新驱动 {creation.drivers.length}</Badge> : null}
-                {preview.conflicts.length ? <Badge variant="secondary" data-tone="warning">冲突 {preview.conflicts.length}</Badge> : null}
+                  <Tag key={kind} data-slot="badge" data-tone={changeKinds[kind].tone}>{changeKinds[kind].label} {counts[kind]}</Tag>)}
+                {creation?.drivers.length ? <Tag data-slot="badge" data-tone="success">新驱动 {creation.drivers.length}</Tag> : null}
+                {preview.conflicts.length ? <Tag data-slot="badge" data-tone="warning">冲突 {preview.conflicts.length}</Tag> : null}
               </div>
               {creation ? <ModuleStructureDriverCreation creation={creation} displayPlacement={displayValue} canPublish={canPublish} /> : null}
               {mode === "copy" ? <><h3>模块映射</h3>{preview.mappings?.map(mapping => {
@@ -313,7 +314,7 @@ export function ModuleStructureImport({ apiClient, organizationId, organizationN
               <h3>变更（{preview.changes.length}）</h3>
               {groups.size ? [...groups].map(([id, changes]) => <section key={id} className="import-dialog__change">
                 <h4>{moduleLabel(id)} {kindsFor(changes).map(kind =>
-                  <Badge key={kind} variant="secondary" data-tone={changeKinds[kind].tone}>{changeKinds[kind].label}</Badge>)}</h4>
+                  <Tag key={kind} data-slot="badge" data-tone={changeKinds[kind].tone}>{changeKinds[kind].label}</Tag>)}</h4>
                 <table className="import-dialog__table import-dialog__diff">
                   <thead><tr><th scope="col">字段</th><th scope="col">原值</th><th scope="col">新值</th></tr></thead>
                   <tbody>{changes.map((change, index) => <Fragment key={index}>
@@ -362,8 +363,8 @@ export function ModuleStructureImport({ apiClient, organizationId, organizationN
                 <SelectControl ariaLabel={`${key} 的冲突选择`} value={choice} disabled={busy} options={[{ value: "current", label: "保留当前" }, { value: "file", label: "采用文件" }]} onValueChange={nextChoice => {
                   const next = { ...resolutions, [key]: nextChoice }; setResolutions(next); void refresh(next);
                 }} /></div>)}
-              <label className="block font-semibold">变更原因 <span aria-hidden="true" className="import-dialog__removed">*</span>
-                <Textarea aria-label="变更原因" required className="mt-1 font-normal" value={reason} disabled={busy || publishing}
+              <label htmlFor={reasonId} className="block font-semibold">变更原因 <span aria-hidden="true" className="import-dialog__removed">*</span>
+                <Input.TextArea id={reasonId} aria-label="变更原因" rows={3} required className="mt-1 font-normal" value={reason} disabled={busy || publishing}
                   onChange={event => setReason(event.target.value)} />
               </label>
             </> : null}
@@ -371,7 +372,7 @@ export function ModuleStructureImport({ apiClient, organizationId, organizationN
             {error ? <p className="form-error" role="alert">{error}</p> : null}
             {diagnostic ? <ModuleStructureImportError diagnostic={diagnostic} context={{ fileName, mode, targetOrganizationId: organizationId,
               sourceOrganizationId: typeof source === "string" ? source : undefined, exportId: typeof sourceInfo?.exportId === "string" ? sourceInfo.exportId : undefined }} /> : null}
-            {diagnostic && Object.keys(mappingCorrections).length ? <Button type="button" variant="outline" disabled={busy}
+            {diagnostic && Object.keys(mappingCorrections).length ? <Button {...actionStyle("outline")} htmlType="button" disabled={busy}
               onClick={() => { setMappingCorrections({}); setResolutions({}); void refresh({}, mappings, false, {}); }}>重新读取已保存映射</Button> : null}
       </ImportDialog>
       <ConfirmDialog open={discard} title="放弃导入？" description="上传文件和未提交的冲突选择将丢失。" confirmLabel="放弃修改" cancelLabel="继续编辑" onConfirm={() => { setDiscard(false); close(); }} onCancel={() => setDiscard(false)} />
@@ -379,5 +380,5 @@ export function ModuleStructureImport({ apiClient, organizationId, organizationN
         acknowledgement="我已核对影响并确认发布到共享目录" acknowledgementKey={preview?.token} confirmLabel="确认发布新驱动" pending={busy} confirmDisabled={!needsPublication || !canPublish}
         onConfirm={() => void publishDrivers()} onCancel={() => setConfirmPublication(false)} />
     </> : null}
-  </>;
+  </DesignProvider>;
 }

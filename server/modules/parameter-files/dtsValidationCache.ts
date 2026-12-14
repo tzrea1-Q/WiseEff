@@ -1,15 +1,21 @@
-import type { DtsToolchainResult } from "./dtsToolchain";
+import type { DtsCompilationResult } from "./dtsToolchain";
 import type { PreparedDtsSources } from "../dts/cppSources";
 import { reportDtsStage } from "./dtsProgress";
 
 export class DtsCacheMiss extends Error {}
 
+// structuredClone turns a Buffer into a Uint8Array. Never share writable
+// binary storage between the cache, simultaneous callers or later reads.
+function copyResult({ effectiveDtb, ...metadata }: DtsCompilationResult): DtsCompilationResult {
+  return { ...structuredClone(metadata), ...(effectiveDtb && { effectiveDtb: Buffer.from(effectiveDtb) }) };
+}
+
 /** Only native compiler evidence is reusable. Authorization, Catalog checks,
  * warning acknowledgement, release gates and audits remain request-owned. */
 export class DtsValidationCache {
   private readonly preparing = new Map<string, Promise<PreparedDtsSources | null>>();
-  private readonly running = new Map<string, Promise<DtsToolchainResult>>();
-  private readonly completed = new Map<string, { value: DtsToolchainResult; bytes: number; expires: number }>();
+  private readonly running = new Map<string, Promise<DtsCompilationResult>>();
+  private readonly completed = new Map<string, { value: DtsCompilationResult; bytes: number; expires: number }>();
   private bytes = 0;
 
   constructor(
@@ -37,24 +43,25 @@ export class DtsValidationCache {
     }
   }
 
-  private remember(key: string, value: DtsToolchainResult) {
+  private remember(key: string, value: DtsCompilationResult) {
     if (!value.ok || value.mode !== "release" || value.failureCode || !value.artifacts.effectiveDtbSha256
       || !value.artifacts.baseDtbSha256 || value.diagnostics.some(row => row.severity === "error")) return;
-    const bytes = Buffer.byteLength(JSON.stringify(value));
+    const { effectiveDtb, ...metadata } = value;
+    const bytes = Buffer.byteLength(JSON.stringify(metadata)) + (effectiveDtb?.byteLength ?? 0);
     if (bytes > this.maxBytes) return;
     while (this.completed.size && (this.completed.size >= this.maxEntries || this.bytes + bytes > this.maxBytes))
       this.drop(this.completed.keys().next().value!);
-    this.completed.set(key, { value: structuredClone(value), bytes, expires: performance.now() + this.ttlMs });
+    this.completed.set(key, { value: copyResult(value), bytes, expires: performance.now() + this.ttlMs });
     this.bytes += bytes;
   }
 
-  async run(key: string, compile?: () => Promise<DtsToolchainResult>): Promise<DtsToolchainResult> {
+  async run(key: string, compile?: () => Promise<DtsCompilationResult>): Promise<DtsCompilationResult> {
     const previous = this.completed.get(key);
     if (previous && previous.expires > performance.now()) {
       this.completed.delete(key);
       this.completed.set(key, previous);
       reportDtsStage("cache", { hit: 1 });
-      return structuredClone(previous.value);
+      return copyResult(previous.value);
     }
     this.drop(key);
     // Background reads must never wait behind a compiler or start one.
@@ -62,14 +69,14 @@ export class DtsValidationCache {
     const pending = this.running.get(key);
     if (pending) {
       reportDtsStage("cache", { joined: 1 });
-      return structuredClone(await pending);
+      return copyResult(await pending);
     }
     const result = Promise.resolve().then(compile);
     this.running.set(key, result);
     try {
       const value = await result;
       this.remember(key, value);
-      return structuredClone(value);
+      return copyResult(value);
     } finally {
       this.running.delete(key);
     }

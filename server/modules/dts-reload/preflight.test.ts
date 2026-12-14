@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import * as toolchain from "../parameter-files/dtsToolchain";
 
 import { generateDebugOverlay } from "./debugOverlay";
 import { runDebugOverlayPreflight } from "./preflight";
@@ -55,6 +56,56 @@ describe("runDebugOverlayPreflight", () => {
       "a-second.dts": '/dts-v1/; /plugin/; / { fragment@0 { target-path = "/soc/i2c@4000/sensor@35"; __overlay__ { value = <33>; }; }; };',
     }).map(([name,content]) => [name,{content}])),
   };
+  it("reuses the frozen project merge across runs, while verifying each new debug value with stage limits", async () => {
+    const reloadScope = { organizationId: "org", projectId: "project", configSetId: "set",
+      platformVersionId: "platform", configRevisionId: "debug-test" };
+    const log = vi.spyOn(process.stderr, "write");
+    const commands = vi.spyOn(toolchain, "runDtsToolchainCommand");
+    vi.stubEnv("WISEEFF_DTS_MERGE_TIMEOUT_MS", "310000");
+    vi.stubEnv("WISEEFF_DTS_STRUCTURE_TIMEOUT_MS", "115000");
+    vi.stubEnv("WISEEFF_DTS_OVERLAY_TIMEOUT_MS", "125000");
+    try {
+      for (const value of ["99", "101"]) {
+        const targets = [target("/soc/i2c@4000/sensor@35", "value", value)];
+        const result = await runDebugOverlayPreflight({ platformConfig, reloadScope, targets, overlaySource: generateDebugOverlay(targets) });
+        expect(result.observedValues).toMatchObject([{ before: "<33>", after: `<${value}>` }]);
+      }
+      const merges = log.mock.calls.map(([line]) => String(line)).filter(line => line.includes('"stage":"merge"'));
+      expect(merges).toHaveLength(1);
+      expect(JSON.parse(merges[0])).toMatchObject({status: "passed", timeoutMs: 310000});
+      expect(commands.mock.calls.map(([, , options]) => options.timeoutMs))
+        .toEqual([115000, 125000, 310000, 115000, 115000, 125000, 310000, 115000]);
+    } finally {
+      commands.mockRestore();
+      log.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("puts the blocking merge error before source warnings and skips the debug overlay", async () => {
+    const targets = [target("/soc/i2c@4000/sensor@35", "value", "99")];
+    const files = new Map(platformConfig.files);
+    files.set("z-first.dts", {content: "/dts-v1/; /plugin/; &missing { sensor@35 { value = <12>; }; };"});
+    const result = await runDebugOverlayPreflight({ platformConfig: { ...platformConfig, files }, targets, overlaySource: generateDebugOverlay(targets) });
+    expect(result.diagnostics[0]).toMatchObject({ severity: "error", stage: "compile-base", message: expect.stringContaining("FDT_ERR_NOTFOUND") });
+    expect(result.diagnostics.slice(1)).toContainEqual(expect.objectContaining({ severity: "warning", message: expect.stringContaining("z-first.dts:") }));
+    expect(result.steps.slice(1).map(step => step.outcome)).toEqual(["skipped", "skipped", "skipped"]);
+    expect(result.overlayBlob).toBeUndefined();
+  });
+
+  it("identifies a timed-out debug merge without misdiagnosing an invalid target", async () => {
+    const native = toolchain.runDtsToolchainCommand;
+    const commands = vi.spyOn(toolchain, "runDtsToolchainCommand");
+    const targets = [target(NODE_PATH, "watchdog_time", "6000")];
+    try {
+      commands.mockImplementation((command, args, options) => args.includes("-i")
+        ? Promise.resolve({ code: null, timedOut: true, stdout: "", stderr: "" })
+        : native(command, args, options));
+      const result = await runDebugOverlayPreflight({ baseSource: BASE_SOURCE, targets, timeoutMs: 5000, overlaySource: generateDebugOverlay(targets) });
+      expect(result.diagnostics[0]).toMatchObject({ stage: "dry-run-merge", message: expect.stringContaining("限时 5 秒") });
+      expect(result.overlayBlob).toBeUndefined();
+    } finally { commands.mockRestore(); }
+  });
   it("merges the debug DTBO onto the pinned platform and ordered product overlays at the actual bus address", async () => {
     const nodePath = "/soc/i2c@4000/sensor@35", targets = [target(nodePath, "value", "99")];
     const result = await runDebugOverlayPreflight({ platformConfig, targets, overlaySource: generateDebugOverlay(targets) });

@@ -3,7 +3,9 @@ import type { ParameterCatalogRepository } from "@/application/ports/ParameterCa
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { SelectControl } from "@/components/common/SelectControl";
 import { ProjectTree, useProjectPath, useProjectPlatforms } from "@/components/common/ProjectTree";
-import { Input } from "@/components/ui/input";
+import { Button, Checkbox, Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { withOrganizationScope } from "@/infrastructure/http/organizationScope";
 import type { CatalogSubjectResponse } from "@/infrastructure/http/parameterCatalogDtos";
 import type { SubjectIdentityChange, SubjectRulesImpact } from "../../../server/modules/contracts/dtoSchemas/catalogSubjectIdentity";
@@ -194,7 +196,7 @@ export function SubjectIdentityPublicationDialog(props: {
   };
   const setEdited = (edit: () => void) => { flow.reset(); edit(); };
 
-  return <>
+  return <DesignProvider>
     <ModalDialog open onDismiss={pending ? undefined : props.onClose} describedBy
       className="confirm-dialog governance-confirm-dialog modal-card--lg parameter-catalog-publication-dialog"
       backdropClassName="param-admin-modal-backdrop">
@@ -219,12 +221,12 @@ export function SubjectIdentityPublicationDialog(props: {
               placeholder="选择转出主体" options={subjectsWithAliases.map(other => ({ value: other.id, label: `${other.canonicalName} · ${other.id}` }))}
               onValueChange={next => setEdited(() => { setFrom(next); setSelector(""); })} /></label> : null}
             {action === "rename" || action === "add" ? <label className="field">{action === "rename" ? "新规范标识" : "正式别名"}
-              <Input value={selector} disabled={busy} onChange={event => setEdited(() => setSelector(event.target.value))} /></label>
+              <Input data-slot="input" value={selector} disabled={busy} onChange={event => setEdited(() => setSelector(event.target.value))} /></label>
               : identityActions.some(entry => entry.value === action) ? <label className="field">正式别名<SelectControl ariaLabel="正式别名" value={selector} disabled={busy || !offeredAliases.length}
                 placeholder={offeredAliases.length ? "选择正式别名" : "无可选别名"} options={offeredAliases.map(alias => ({ value: alias.selector, label: alias.selector }))}
                 onValueChange={next => setEdited(() => setSelector(next))} /></label> : null}
-            {action === "rename" ? <label><input type="checkbox" checked={keepOldAlias} disabled={busy}
-              onChange={event => setEdited(() => setKeepOldAlias(event.target.checked))} /> 保留旧名为正式目录别名</label> : null}
+            {action === "rename" ? <Checkbox checked={keepOldAlias} disabled={busy}
+              onChange={event => setEdited(() => setKeepOldAlias(event.target.checked))}>保留旧名为正式目录别名</Checkbox> : null}
             {action === "owner" ? <label className="field">规范所属驱动<SelectControl ariaLabel="规范所属驱动" value={from}
               disabled={busy} placeholder="选择归属" options={[{ value: ROOT, label: "独立节点" },
                 ...available.filter(other => (other.canonicalType ?? other.type) === "driver").map(subjectOption)]}
@@ -233,7 +235,7 @@ export function SubjectIdentityPublicationDialog(props: {
               <label className="field">承接主体类型<SelectControl ariaLabel="承接主体类型" value={nextKind}
                 options={kinds.filter(kind => kind.value !== canonicalType)} disabled={busy}
                 onValueChange={next => setEdited(() => { setNextKind(next); setSelector(""); })} /></label>
-              <label className="field">{nextKind === "driver" ? "承接驱动 compatible" : "承接主体规范标识"}<Input value={selector}
+              <label className="field">{nextKind === "driver" ? "承接驱动 compatible" : "承接主体规范标识"}<Input data-slot="input" value={selector}
                 disabled={busy} onChange={event => setEdited(() => setSelector(event.target.value))} /></label>
             </> : null}
             {needsDriverRules ? <>
@@ -248,8 +250,8 @@ export function SubjectIdentityPublicationDialog(props: {
               <label className="field">承接主体<SelectControl ariaLabel="承接主体" value={from || ROOT} disabled={busy}
                 options={[{ value: ROOT, label: "无承接主体" }, ...available.filter(other => (other.canonicalType ?? other.type) === canonicalType).map(subjectOption)]}
                 onValueChange={next => setEdited(() => { setFrom(next === ROOT ? "" : next); setInheritChildren(false); })} /></label>
-              {canonicalType === "driver" && from ? <label><input type="checkbox" checked={inheritChildren} disabled={busy}
-                onChange={event => setEdited(() => setInheritChildren(event.target.checked))} /> 由承接驱动继承有效子节点</label> : null}
+              {canonicalType === "driver" && from ? <Checkbox checked={inheritChildren} disabled={busy}
+                onChange={event => setEdited(() => setInheritChildren(event.target.checked))}>由承接驱动继承有效子节点</Checkbox> : null}
             </> : null}
           </div> : null}
           {impact && candidate ? <section aria-label={success ? "共享标识发布结果" : "共享标识发布预览"}>
@@ -266,19 +268,19 @@ export function SubjectIdentityPublicationDialog(props: {
             <p>候选编号 <code>{candidate.id}</code> · 基准版本 <code>{candidate.expectedBaseReleaseId}</code></p>
           </section> : null}
           {canReview && !success ? <details><summary>复核已有共享标识候选</summary>
-            <label className="field">候选编号<Input value={reviewId} onChange={event => setReviewId(event.target.value)} disabled={busy} /></label>
-            <button type="button" className="button subtle" disabled={busy || !reviewId.trim()} onClick={loadReview}>读取待审核候选</button>
+            <label className="field">候选编号<Input data-slot="input" value={reviewId} onChange={event => setReviewId(event.target.value)} disabled={busy} /></label>
+            <Button {...actionStyle("outline")} htmlType="button" disabled={busy || !reviewId.trim()} onClick={loadReview}>读取待审核候选</Button>
           </details> : null}
         </div></div>
         <div className="dialog-actions">
-          <button type="button" className="button subtle" disabled={pending} onClick={props.onClose}>关闭</button>
-          {stale || failure || job?.status === "needs-rebase" ? <button type="button" className="button subtle" disabled={pending || (inFlight && !flow.pollFailure)}
+          <Button {...actionStyle("outline")} htmlType="button" disabled={pending} onClick={props.onClose}>关闭</Button>
+          {stale || failure || job?.status === "needs-rebase" ? <Button {...actionStyle("outline")} htmlType="button" disabled={pending || (inFlight && !flow.pollFailure)}
             onClick={() => {
               if (job && flow.pollFailure) { void flow.pollJob(job.id); return; }
               void Promise.resolve().then(props.onRefreshEvidence).catch(flow.captureError);
-            }}>刷新目录状态</button> : null}
-          {surface?.authoringAllowed && !success ? <button type="button" className="button subtle" disabled={!canPreview} onClick={() => setConfirm("preview")}>生成发布预览</button> : null}
-          {canPublish ? <button type="button" className="button primary" onClick={() => setConfirm("publish")}>提交发布</button> : null}
+            }}>刷新目录状态</Button> : null}
+          {surface?.authoringAllowed && !success ? <Button {...actionStyle("outline")} htmlType="button" disabled={!canPreview} onClick={() => setConfirm("preview")}>生成发布预览</Button> : null}
+          {canPublish ? <Button {...actionStyle("primary")} htmlType="button" onClick={() => setConfirm("publish")}>提交发布</Button> : null}
         </div>
       </>}
     </ModalDialog>
@@ -286,5 +288,5 @@ export function SubjectIdentityPublicationDialog(props: {
       risk="high" pending={pending} onPreview={preview}
       onPublish={() => { if (canPublish) void flow.publish(emptyPublicationDraft(), false, flow.captureError); }}
       onCancel={() => setConfirm(null)} />
-  </>;
+  </DesignProvider>;
 }

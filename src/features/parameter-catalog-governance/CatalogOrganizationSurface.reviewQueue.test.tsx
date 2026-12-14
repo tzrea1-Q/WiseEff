@@ -94,7 +94,8 @@ describe("CatalogOrganizationSurface Organization Review Queue permission", () =
     const onAnchorChange = vi.fn();
     render(<CatalogOrganizationSurface {...ports} actor="org-admin" search="?review=open"
       organizationId={CATALOG_ORGANIZATION_ID} currentPersonId="admin" onAnchorChange={onAnchorChange} />);
-    await userEvent.click(await screen.findByRole("button", { name: "处理审核" }));
+    const queue = await screen.findByRole("dialog", { name: "待审核事项" });
+    await userEvent.click(await within(queue).findByRole("button", { name: "处理审核" }));
     await waitFor(() => expect(screen.getByRole("textbox", { name: "原因" })).toBeEnabled());
     await userEvent.type(screen.getByRole("textbox", { name: "原因" }), "按观察记录更新定义");
     await userEvent.click(screen.getByRole("button", { name: "继续确认" }));
@@ -123,9 +124,10 @@ describe("CatalogOrganizationSurface Organization Review Queue permission", () =
       expect(await screen.findByRole("button", { name: /待审核事项/ })).toBeVisible();
       expect(screen.queryByText(/Platform 权限不能代替组织审核权限/)).not.toBeInTheDocument();
       if (!search) await userEvent.setup().click(screen.getByRole("button", { name: /待审核事项/ }));
-      expect(await screen.findByRole("region", { name: "待审核事项" })).toBeVisible();
+      const queue = await screen.findByRole("region", { name: "待审核事项" });
+      expect(queue).toBeVisible();
       await waitFor(() => expect(listReviewItems).toHaveBeenCalledWith(CATALOG_ORGANIZATION_ID));
-      expect(await screen.findByRole("button", { name: "处理审核" })).toBeEnabled();
+      expect(await within(queue).findByRole("button", { name: "处理审核" })).toBeEnabled();
     }
   );
 

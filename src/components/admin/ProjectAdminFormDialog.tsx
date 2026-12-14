@@ -1,6 +1,7 @@
-import { CircleX } from "lucide-react";
+import { Input } from "antd";
 import { useEffect, useState } from "react";
-import { ModalDialog } from "@/components/common/ModalDialog";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { FormDialog } from "@/components/design-system/FormDialog";
 import { SelectControl } from "@/components/common/SelectControl";
 import {
   EDITABLE_PROJECT_STATUSES,
@@ -57,45 +58,36 @@ export function ProjectAdminFormDialog({
     name.trim() !== initialName.trim() ||
     code.trim().toUpperCase() !== initialCode.trim().toUpperCase() ||
     (statusEditable && status !== initialStatus);
-  const canSubmit = Boolean(name.trim() && code.trim()) && (mode === "create" || isDirty);
+  const canSubmit = Boolean(name.trim() && code.trim());
 
   return (
-    <ModalDialog
-      open={open}
-      onDismiss={loading ? undefined : onClose}
-      className="submission-dialog project-admin-form-dialog"
-      backdropClassName="param-admin-modal-backdrop"
-      describedBy
-    >
-      {({ titleId, descriptionId }) => (
-        <>
-        <div className="submission-dialog-head param-admin-editor-dialog-head">
-          <div className="param-admin-editor-dialog-head-text">
-            <span className="eyebrow">{mode === "create" ? "项目管理" : "项目详情"}</span>
-            <h2 id={titleId}>{title}</h2>
-            <p id={descriptionId}>{description}</p>
-          </div>
-          <button type="button" className="audit-dialog-close-icon" onClick={onClose} aria-label="关闭" disabled={loading}>
-            <CircleX size={22} strokeWidth={1.75} aria-hidden="true" />
-          </button>
-        </div>
-
-        <form
-          className="project-admin-form-body project-admin-form-grid"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!canSubmit) return;
-            void onSubmit({
+    <DesignProvider>
+      <FormDialog
+        open={open}
+        title={title}
+        description={description}
+        saving={loading}
+        dismissLabel="取消"
+        onDismiss={onClose}
+        submit={{
+          label: mode === "create" ? "创建项目" : isDirty ? "保存修改" : "完成",
+          pendingLabel: "保存中…",
+          disabled: isDirty && !canSubmit,
+          onSubmit: async () => {
+            if (!isDirty) { onClose(); return; }
+            await onSubmit({
               name: name.trim(),
               code: code.trim().toUpperCase(),
               status: statusEditable ? status : undefined
             });
-          }}
-        >
+          }
+        }}
+      >
+        <div className="project-admin-form-grid">
           {mode === "edit" && initialProjectId ? (
             <label>
               <span>项目 ID</span>
-              <input value={initialProjectId} readOnly aria-readonly="true" className="mono" />
+              <Input value={initialProjectId} readOnly aria-readonly="true" className="mono" />
             </label>
           ) : null}
           {statusEditable ? (
@@ -113,39 +105,24 @@ export function ProjectAdminFormDialog({
           ) : mode === "edit" && readOnlyStatusLabel ? (
             <label>
               <span>项目状态</span>
-              <input value={readOnlyStatusLabel} readOnly aria-readonly="true" />
+              <Input value={readOnlyStatusLabel} readOnly aria-readonly="true" />
             </label>
           ) : null}
           <label>
             <span>项目名称</span>
-            <input value={name} onChange={(event) => setName(event.target.value)} required maxLength={80} />
+            <Input value={name} onChange={(event) => setName(event.target.value)} required maxLength={80} disabled={loading} />
           </label>
           <label>
             <span>项目代号</span>
-            <input value={code} onChange={(event) => setCode(event.target.value.toUpperCase())} required maxLength={16} />
+            <Input value={code} onChange={(event) => setCode(event.target.value.toUpperCase())} required maxLength={16} disabled={loading} />
           </label>
           {error ? (
             <p className="project-admin-form-error" role="alert">
               {error}
             </p>
           ) : null}
-          <div className="dialog-actions">
-            <button className="button subtle" type="button" onClick={onClose} disabled={loading}>
-              取消
-            </button>
-            {mode === "edit" && !isDirty ? (
-              <button className="button primary" type="button" onClick={onClose} disabled={loading}>
-                完成
-              </button>
-            ) : (
-              <button className="button primary" type="submit" disabled={loading || !canSubmit}>
-                {loading ? "保存中…" : mode === "create" ? "创建项目" : "保存修改"}
-              </button>
-            )}
-          </div>
-        </form>
-        </>
-      )}
-    </ModalDialog>
+        </div>
+      </FormDialog>
+    </DesignProvider>
   );
 }

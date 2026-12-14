@@ -1,3 +1,6 @@
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { CircleX } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
 
@@ -53,7 +56,8 @@ export function ModuleMoveDialog({
   }, [module.id, module.parentId]);
 
   return (
-    <><ModalDialog
+    <DesignProvider>
+    <ModalDialog
       open={!confirmDiscard}
       onDismiss={busy ? undefined : requestClose}
       className="submission-dialog param-admin-module-edit-dialog module-move-dialog"
@@ -67,15 +71,15 @@ export function ModuleMoveDialog({
               <h2 id={titleId}>移动「{module.name}」</h2>
               <p>选择新的上级模块；选「根级」则放到组织树顶层。</p>
             </div>
-            <button
-              type="button"
+            <Button {...actionStyle("ghost")}
+              htmlType="button"
               className="audit-dialog-close-icon"
               onClick={requestClose}
               disabled={busy}
               aria-label="关闭"
             >
               <CircleX size={22} strokeWidth={1.75} aria-hidden="true" />
-            </button>
+            </Button>
           </div>
 
           <div className="param-admin-module-edit-body module-move-dialog__body">
@@ -103,23 +107,22 @@ export function ModuleMoveDialog({
             </p>
           ) : null}
           <div className="dialog-actions">
-            <button className="button subtle" type="button" disabled={busy} onClick={requestClose}>
+            <Button {...actionStyle("outline")} htmlType="button" disabled={busy} onClick={requestClose}>
               取消
-            </button>
-            <button
-              className="button primary"
-              type="button"
+            </Button>
+            <Button {...actionStyle("primary")}
+              htmlType="button"
               disabled={busy || !changed}
               onClick={() => { if (!busy && changed) onConfirm(parentId || null); }}
             >
               确认移动
-            </button>
+            </Button>
           </div>
         </>
       )}
     </ModalDialog>
     <ConfirmDialog open={confirmDiscard} title="放弃移动设置？" description="尚未提交的目标模块选择将丢失。"
       confirmLabel="放弃修改" cancelLabel="继续编辑" onConfirm={onCancel} onCancel={() => setConfirmDiscard(false)} />
-    </>
+    </DesignProvider>
   );
 }

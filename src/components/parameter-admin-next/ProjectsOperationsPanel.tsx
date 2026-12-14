@@ -14,7 +14,9 @@ import { ProjectAdminTable } from "@/components/admin/ProjectAdminTable";
 import { ProjectDeletionPreviewDialog } from "@/components/admin/ProjectDeletionPreviewDialog";
 import { isProjectDeletionRunning, projectDeletionStage, type ProjectDeletionStatus } from "@/domain/parameters/projectDeletionPreview";
 import { DataTable } from "@/components/admin/DataTable";
-import { Badge } from "@/components/ui/badge";
+import { Button, Tag } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { ProjectConfigurationWorkbench } from "@/components/project-configuration-workbench/ProjectConfigurationWorkbench";
 import { ProjectReviewRolesPanel } from "./ProjectReviewRolesPanel";
 import { ProjectDefinitionRevisionsPanel } from "./ProjectDefinitionRevisionsPanel";
@@ -44,7 +46,6 @@ import {
 } from "@/hooks/useParamAdminProjectsSearch";
 import { useParameterAdmin } from "./ParameterAdminProvider";
 import { PARAMETER_ADMIN_UI } from "@/application/parameters/parameterAdminUiCopy";
-import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { useProjectPath } from "@/components/common/ProjectTree";
 import { useRefreshParameterAdminRecentAudits } from "./useRefreshParameterAdminRecentAudits";
@@ -388,7 +389,7 @@ export function ProjectsOperationsPanel({
   const projectMissing = Boolean(projectId) && (configurationOpen || Boolean(legacyView) || reviewRolesOpen || adoptionOpen) && projectsReady && !error && !selectedProject;
 
   return (
-    <section
+    <DesignProvider><section
       className={
         configurationOpen
           ? "param-admin-main project-admin-layout project-admin-layout--configuration-workbench"
@@ -399,7 +400,7 @@ export function ProjectsOperationsPanel({
       {error ? (
         <div className="project-admin-error" role="alert">
           <p>{error}</p>
-          <Button type="button" variant="outline" disabled={loading} onClick={() => void loadProjects()}>重试项目列表</Button>
+          <Button {...actionStyle("outline")} htmlType="button" disabled={loading} onClick={() => void loadProjects()}>重试项目列表</Button>
         </div>
       ) : null}
 
@@ -409,13 +410,12 @@ export function ProjectsOperationsPanel({
           <p>
             项目 <code>{projectId}</code> 不存在，或者已经被删除。也可能是链接里的项目编号被改过。
           </p>
-          <button
-            type="button"
-            className="button primary"
+          <Button
+            {...actionStyle("primary")} htmlType="button"
             onClick={() => onNavigate("/parameter-admin/projects")}
           >
             返回项目清单
-          </button>
+          </Button>
         </section>
       ) : null}
 
@@ -520,7 +520,7 @@ export function ProjectsOperationsPanel({
           </div>
           {cleanupError ? <div className="flex flex-wrap items-center gap-3" role="alert">
             <p>{cleanupError}</p>
-            <Button type="button" variant="outline" disabled={loading} onClick={() => void loadProjects()}>重试清理记录</Button>
+            <Button {...actionStyle("outline")} htmlType="button" disabled={loading} onClick={() => void loadProjects()}>重试清理记录</Button>
           </div> : null}
           {deletions.length > 0 ? <DataTable
             ariaLabel="项目清理记录"
@@ -530,11 +530,12 @@ export function ProjectsOperationsPanel({
             tableClassName="table-fixed min-w-0"
             columns={[
               { key: "project", header: "项目 ID", widthClass: "w-1/3", render: (item) => <span className="break-all font-mono text-xs">{item.projectId}</span> },
-              { key: "phase", header: "任务状态", render: (item) => <Badge variant={item.phase === "failed" ? "destructive" : "secondary"}>{projectDeletionStage(item)}</Badge> },
-              { key: "database", header: "数据库", render: (item) => item.database === "deleted" ? "已清理" : "未完成" },
-              { key: "objects", header: "存储对象", render: (item) => item.database !== "deleted" ? "未开始" : item.objects === "complete" ? "清理完成" : `剩余 ${item.pendingObjects} 个` }
+              { key: "phase", header: "任务状态", render: (item) => <Tag color={item.phase === "failed" ? "error" : isProjectDeletionRunning(item) ? "processing" : "default"}>{projectDeletionStage(item)}</Tag> },
+              { key: "database", header: "数据库", render: (item) => item.database === "deleted" ? <Tag color="success">已清理</Tag> : <Tag>未完成</Tag> },
+              { key: "objects", header: "存储对象", render: (item) => item.database !== "deleted" ? <Tag>未开始</Tag> :
+                <Tag color={item.objects === "complete" ? "success" : "warning"}>{item.objects === "complete" ? "清理完成" : `待清理 ${item.pendingObjects} 个`}</Tag> }
             ]}
-            renderRowActions={(item) => <Button type="button" variant="outline" size="sm" onClick={() => setDeletionPreviewProjectId(item.projectId)}>查看详情</Button>}
+            renderRowActions={(item) => <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => setDeletionPreviewProjectId(item.projectId)}>查看详情</Button>}
           /> : null}
         </section>
       ) : null}
@@ -550,6 +551,6 @@ export function ProjectsOperationsPanel({
           : "恢复后项目以在研状态重新出现在默认清单中。规范历史和现有访问权限保持不变。"}
         confirmLabel={archiveTarget.archive ? "确认归档" : "恢复项目"}
         onConfirm={() => void archiveProject()} onCancel={() => setArchiveTarget(null)} /> : null}
-    </section>
+    </section></DesignProvider>
   );
 }
