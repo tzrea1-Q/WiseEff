@@ -8,6 +8,7 @@ import { dropLabRuntimeLogins, provisionPublicationRuntimeLogins } from "../../t
 import { createMemoryObjectStore } from "../../testing/objectStore";
 import {
   readCanonicalSchemaFingerprint, S2_SCH_0398_FINGERPRINT, S2_SCH_0400_FINGERPRINT, S2_SCH_0401_FINGERPRINT, S2_SCH_0402_FINGERPRINT,
+  S2_SCH_0403_FINGERPRINT,
 } from "../../testing/parameterCatalog/database";
 import { applyMigrations, migrationsDir, withTempDatabase } from "../../testing/tempDatabase";
 import { isTestDatabaseAvailable } from "../../testing/testDatabase";
@@ -40,6 +41,7 @@ it.skipIf(!(await isTestDatabaseAvailable()))("rebuilds existing usage on first 
       for (const [through, fingerprint] of [
         [migration, S2_SCH_0400_FINGERPRINT], ["0401_initial_revision_write.sql", S2_SCH_0401_FINGERPRINT],
         ["0402_pinned_revision_seek.sql", S2_SCH_0402_FINGERPRINT],
+        ["0403_platform_config_project_erasure.sql", S2_SCH_0403_FINGERPRINT],
       ] as const) {
         expect(await applyMigrations(db, migrationsDir, { through })).toEqual([through]);
         expect(await readCanonicalSchemaFingerprint(connectionString)).toBe(fingerprint);

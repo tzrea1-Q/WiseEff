@@ -907,6 +907,61 @@ describe("platform baselines and product overlays through the project workbench"
     expect(results[0]!.revisionId).not.toBe(results[1]!.revisionId);
   },120_000);
 
+  it("purges only the confirmed project's platform copy while preserving the shared baseline and sibling", async () => {
+    const pin = await publish("Purge fixture", [{sourceName:"board.dtsi", content:"/ { board: board {}; };"}], "");
+    const configSource = '/dts-v1/;\n/include/ "board.dtsi"\n/ { model = "Shared board"; };';
+    const platform = await call<{item:Version}>(registry, "POST", {name:"Purge baseline", pins:[pin], configSource});
+    expect(platform.status, platform.bodyText).toBe(201);
+    async function attach(project: string) {
+      await db.query("insert into projects(id,organization_id,name,code,status) values ($1,$2,$1,$1,'initialized')", [project,org]);
+      const set = await createConfigSet(db, home, {projectId:project, name:"Board"});
+      const overlay = await uploadProjectParameterFile(db, store, home, {projectId:project, fileName:"overlay.dts",
+        bytes:Buffer.from('/dts-v1/;\n/plugin/;\n&board { product = "' + project + '"; };')});
+      await addConfigSetFile(db, home, {configSetId:set.id, fileId:overlay.file.id, role:"overlay", sortOrder:0});
+      const path = `/api/v1/projects/${project}/config-sets/${set.id}`;
+      const input = {fileId:overlay.file.id, role:"overlay", sortOrder:0, platformBaselineVersionId:platform.body.item.id};
+      const preview = await call<{item:Preview}>(`${path}/member-addition/preview`, "POST", input);
+      expect(preview.status, preview.bodyText).toBe(200);
+      const applied = await call(`${path}/member-addition/apply`, "POST", {...input,
+        proofToken:preview.body.item.proofToken, clientMutationId:randomUUID(), reason:"Use the shared board"});
+      expect(applied.status, applied.bodyText).toBe(200);
+      return {path, fileId:preview.body.item.platformBaseline.configFileId};
+    }
+    const target = await attach("erase-board");
+    const sibling = await attach("keep-board");
+    const versions = async (file: string) => (await db.query(
+      "select id,checksum from project_parameter_file_versions where file_id=$1", [file])).rows;
+    const retained = await versions(sibling.fileId);
+    expect(retained).toHaveLength(1);
+    expect(await versions(target.fileId)).toHaveLength(1);
+    const root = "/api/v1/parameters/admin/projects/erase-board";
+    const preview = await call<{item:{stateDigest:string; blockers:unknown[]}}>(`${root}/deletion-preview`);
+    expect(preview.status, preview.bodyText).toBe(200);
+    expect(preview.body.item.blockers).toEqual([]);
+    const body = {stateDigest:preview.body.item.stateDigest};
+    expect((await call(`${root}/purge`, "POST", body, guest)).status).toBe(403);
+    expect((await call(`${root}/purge`, "POST", body, foreign)).status).toBe(404);
+    await expect(db.query("update project_parameter_files set enabled=false where id=$1", [target.fileId]))
+      .rejects.toMatchObject({code:"55000"});
+    await expect(db.query("delete from project_parameter_files where id=$1", [target.fileId]))
+      .rejects.toMatchObject({code:"55000", constraint:"platform_config_delete_protected"});
+    await expect(db.query("delete from project_parameter_file_versions where file_id=$1", [target.fileId]))
+      .rejects.toMatchObject({code:"55000", constraint:"platform_config_delete_protected"});
+    const erased = await call(`${root}/purge`, "POST", body);
+    expect(erased.status, erased.bodyText).toBe(200);
+    expect(erased.body).toMatchObject({item:{database:"deleted", objects:"complete"}});
+    expect((await call(`${root}/purge`, "POST", body)).body).toEqual(erased.body);
+    expect((await db.query("select id from project_parameter_files where project_id='erase-board'")).rows).toEqual([]);
+    expect(await versions(target.fileId)).toEqual([]);
+    expect(await versions(sibling.fileId)).toEqual(retained);
+    expect((await db.query("select config_source from dts_platform_versions where id=$1", [platform.body.item.id])).rows)
+      .toEqual([{config_source:configSource}]);
+    expect((await call(`/api/v2/shared-dtsi/${pin.resourceId}/versions/${pin.versionId}`)).status).toBe(200);
+    const exported = await call<ExportConfigSetResult>(`${sibling.path}/export`);
+    expect(exported.status, exported.bodyText).toBe(200);
+    expect(exported.body.manifest.sourcePackage?.platformVersionId).toBe(platform.body.item.id);
+  });
+
   it("publishes only authorized platform sources and gives concurrent versions distinct identities", async () => {
     const input = {name:"Platform publication concurrency", configSource, pins};
     const denied = await call(registry, "POST", input, guest);

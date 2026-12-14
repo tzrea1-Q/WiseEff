@@ -1629,7 +1629,24 @@ describe("canonical Catalog roles, grants, and guard reachability", () => {
     if tg_op='DELETE' then return old; end if; return new;
   end if;`)
         && branch.source.match(/definition_purge_allows_change/gi)?.length === 1;
-      expect(explicitOwner || privateInvoker || leasedPrivateProbe || privatePinOwner || intentInvoker || privateSuspensionOwner || platformSourceOwner, branch.identity).toBe(true);
+      const platformDeleteOwner = branch.identity === "parameter_catalog.guard_platform_config_delete()"
+        && branch.security_definer && branch.owner === CATALOG_MIGRATION_OWNER && !branch.runtime_execute
+        && branch.source.includes("if tg_op = 'DELETE' and tg_relid in (")
+        && branch.source.includes("if parameter_catalog.definition_purge_allows_change(tg_table_schema,tg_table_name,to_jsonb(old),'DELETE')")
+        && branch.source.includes("or parameter_catalog.plane_disposal_allows_delete(tg_table_schema,tg_table_name,old.id) then")
+        && branch.source.match(/definition_purge_allows_change/gi)?.length === 1;
+      expect(explicitOwner || privateInvoker || leasedPrivateProbe || privatePinOwner || intentInvoker || privateSuspensionOwner || platformSourceOwner || platformDeleteOwner, branch.identity).toBe(true);
+      if (platformDeleteOwner) {
+        expect(branch.settings).toEqual(["search_path=pg_catalog, parameter_catalog"]);
+        const attached = await client.query(`select tgrelid::regclass::text collate "C" as target, tgtype, tgenabled
+          from pg_trigger where tgfoid='parameter_catalog.guard_platform_config_delete()'::regprocedure
+          and not tgisinternal order by target`);
+        // ROW | BEFORE | DELETE only. INSERT/UPDATE must retain the invoker's identity.
+        expect(attached.rows).toEqual([
+          { target: "project_parameter_file_versions", tgtype: 11, tgenabled: "O" },
+          { target: "project_parameter_files", tgtype: 11, tgenabled: "O" },
+        ]);
+      }
       if (platformSourceOwner) {
         expect(branch.settings).toEqual(["search_path=pg_catalog, public, parameter_catalog"]);
         const attached = await client.query<{ target: string }>(`select t.tgrelid::regclass::text as target from pg_trigger t
