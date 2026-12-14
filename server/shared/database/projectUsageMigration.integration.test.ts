@@ -13,6 +13,7 @@ import {
   S2_SCH_0405_FINGERPRINT,
   S2_SCH_0406_FINGERPRINT,
   S2_SCH_0407_FINGERPRINT,
+  S2_SCH_0408_FINGERPRINT,
 } from "../../testing/parameterCatalog/database";
 import { applyMigrations, migrationsDir, withTempDatabase } from "../../testing/tempDatabase";
 import { isTestDatabaseAvailable } from "../../testing/testDatabase";
@@ -50,6 +51,7 @@ it.skipIf(!(await isTestDatabaseAvailable()))("rebuilds existing usage on first 
         ["0405_project_erasure_fences.sql", S2_SCH_0405_FINGERPRINT],
         ["0406_project_erasure_indexes.sql", S2_SCH_0406_FINGERPRINT],
         ["0407_project_erasure_tasks.sql", S2_SCH_0407_FINGERPRINT],
+        ["0408_project_purge_provenance.sql", S2_SCH_0408_FINGERPRINT],
       ] as const) {
         expect(await applyMigrations(db, migrationsDir, { through })).toEqual([through]);
         expect(await readCanonicalSchemaFingerprint(connectionString)).toBe(fingerprint);

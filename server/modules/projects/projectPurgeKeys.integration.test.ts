@@ -18,6 +18,27 @@ describe("project erasure primary key scope", () => {
   });
   afterEach(async () => { await db?.rollback(); });
 
+  it("matches C-collated trigger inputs only for the exact private transaction, relation, key and operation", async () => {
+    await db.query(`insert into parameter_catalog.definition_purge_rows(transaction_id,relation_name,row_key,operation) values
+      (txid_current(),'public.dts_property_occurrences','{"id":"p1"}','DELETE'),
+      (txid_current()-1,'public.dts_property_occurrences','{"id":"foreign"}','DELETE'),
+      (txid_current(),'public.project_members','{"organization_id":"org","project_id":"p1","user_id":"u1"}','UPDATE')`);
+    const allowed = async (table: string, row: object, operation = "DELETE") => (await db.query<{ ok: boolean }>(
+      `select parameter_catalog.definition_purge_allows_change('public' collate "C",$1::text collate "C",
+         $2::jsonb,$3::text collate "C") as ok`, [table, JSON.stringify(row), operation])).rows[0]?.ok;
+    const table = "dts_property_occurrences";
+    expect(await allowed(table, { id: "p1", raw_text: "value" })).toBe(true);
+    expect(await allowed(table, { id: "p2" })).toBe(false);
+    expect(await allowed(table, { id: "foreign" })).toBe(false);
+    expect(await allowed(table, { id: "p1" }, "UPDATE")).toBe(false);
+    expect(await allowed("dts_occurrence_effects", { id: "p1" })).toBe(false);
+    const member = { organization_id: "org", project_id: "p1", user_id: "u1" };
+    expect(await allowed("project_members", member, "UPDATE")).toBe(true);
+    expect(await allowed("project_members", { ...member, user_id: "u2" }, "UPDATE")).toBe(false);
+    expect(await allowed("project_members", { ...member, organization_id: "other" }, "UPDATE")).toBe(false);
+    expect(await allowed("project_members", member)).toBe(false);
+  });
+
   it("ignores caller-owned temporary tables and clears private marks before returning", async () => {
     await db.query(`
       set local role parameter_governance_writer_role;
