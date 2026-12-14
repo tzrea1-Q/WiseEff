@@ -3,7 +3,7 @@ import type { UiViolation } from "./check-ui-standards";
 import inventory from "./ui-legacy-usage.json" with { type: "json" };
 
 const limits: Record<string, Record<string, number>> = inventory;
-const layouts = new Set(["AdminListPage", "SettingsFormPage", "OverviewPage", "NavigatorWorkbench"]);
+const layouts = new Set(["AdminListPage", "SettingsFormPage", "OverviewPage", "NavigatorWorkbench", "AccountAccessPage"]);
 const native = new Set(["button", "input", "textarea", "table"]);
 
 // Count each control family independently. Moving a legacy control to another

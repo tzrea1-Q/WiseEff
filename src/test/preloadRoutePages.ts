@@ -6,6 +6,8 @@
 export async function preloadRoutePages() {
   await Promise.all([
     import("@/AuditCenterPage"),
+    import("@/features/account/ApiAuthPage"),
+    import("@/features/account/ProfileDialog"),
     import("@/linear-template/LinearTemplateHome"),
     import("@/features/log-analysis/LogsPage"),
     import("@/features/parameter-review/ParameterChangesPage"),

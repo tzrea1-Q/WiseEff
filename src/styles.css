@@ -1559,7 +1559,7 @@ body {
   -webkit-overflow-scrolling: touch;
   padding: 28px;
   background:
-    linear-gradient(180deg, rgba(248, 250, 252, 0.92), rgba(237, 242, 247, 0.95)),
+    linear-gradient(180deg, color-mix(in srgb, var(--bg) 92%, transparent), color-mix(in srgb, var(--surface-muted) 95%, transparent)),
     url("/wiseeff-icon.svg") center 12% / min(680px, 90vw) no-repeat;
 }
 
@@ -1583,7 +1583,7 @@ body {
 
 .auth-status-note {
   margin: 0;
-  color: #475569;
+  color: var(--text-secondary);
   font-size: var(--text-md);
   line-height: 1.6;
 }
@@ -1613,32 +1613,10 @@ body {
   line-height: 1.1;
 }
 
-.auth-mode-tabs {
+.auth-content {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
-  padding: var(--space-1);
-  background: #f1f5f9;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-}
-
-.auth-mode-tabs button {
-  min-height: 36px;
-  color: #475569;
-  background: transparent;
-  border: 0;
-  border-radius: var(--radius-sm);
-  font: inherit;
-  font-size: var(--text-base);
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.auth-mode-tabs button[aria-selected="true"] {
-  color: var(--text);
-  background: var(--surface);
-  box-shadow: 0 1px 5px color-mix(in srgb, var(--text) 8%, transparent);
+  gap: var(--space-4);
+  min-width: 0;
 }
 
 .auth-help,
@@ -1682,7 +1660,7 @@ body {
 .profile-dialog label {
   display: grid;
   gap: 6px;
-  color: #475569;
+  color: var(--text-secondary);
   font-size: var(--text-sm);
   font-weight: 700;
 }
@@ -1706,16 +1684,16 @@ body {
 .auth-form input:focus-visible,
 .profile-dialog input:focus-visible {
   border-color: var(--app-primary);
-  outline: 2px solid rgba(0, 93, 224, 0.16);
+  outline: 2px solid var(--ring);
   outline-offset: 1px;
 }
 
 .auth-error {
   margin: 0;
   padding: 10px var(--space-3);
-  color: #9f1239;
-  background: #fff1f2;
-  border: 1px solid #fecdd3;
+  color: var(--danger);
+  background: var(--danger-soft);
+  border: 1px solid color-mix(in srgb, var(--danger) 25%, var(--border));
   border-radius: var(--radius-md);
   font-size: var(--text-base);
   font-weight: 700;
@@ -1818,6 +1796,9 @@ body {
 
 .profile-dialog {
   width: min(100%, 420px);
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   display: grid;
   gap: 14px;
   padding: 22px;
@@ -1878,43 +1859,12 @@ body {
   margin-top: var(--space-1);
 }
 
-.profile-dialog footer .button {
+.profile-dialog footer .profile-dialog__button {
   min-width: 72px;
 }
 
-.profile-dialog footer .profile-dialog__button--secondary {
-  color: var(--text-secondary);
-  background: var(--surface);
-  border-color: var(--border-strong);
-}
-
-.profile-dialog footer .profile-dialog__button--secondary:hover:not(:disabled) {
-  color: var(--text);
-  background: #f8fafc;
-  border-color: #94a3b8;
-}
-
-.profile-dialog footer .profile-dialog__button--primary {
-  color: var(--primary-foreground);
-  background: var(--app-primary);
-  border-color: var(--app-primary);
-  box-shadow: 0 10px 22px color-mix(in srgb, var(--accent-pressed) 18%, transparent);
-}
-
-.profile-dialog footer .profile-dialog__button--primary:hover:not(:disabled) {
-  background: var(--accent);
-  border-color: var(--accent);
-}
-
-.profile-dialog__button:focus-visible {
-  outline: 3px solid rgba(0, 93, 224, 0.22);
-  outline-offset: 2px;
-}
-
-.profile-dialog__button:disabled {
-  opacity: 0.62;
-  cursor: not-allowed;
-  box-shadow: none;
+.profile-dialog p.auth-error {
+  color: var(--danger);
 }
 
 .main-content {

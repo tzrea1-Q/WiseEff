@@ -60,6 +60,25 @@ describe("unified review inbox", () => {
     expect(window.location.search).toContain("legacyRequest=older");
   });
 
+  it("keeps the entire filtered queue keyboard-reachable with a single active row", () => {
+    const rows = Array.from({ length: 12 }, (_, index) => ({ ...older, id: `entry-${index}`, title: `变更 ${index}` }));
+    inbox(rows, "?legacyRequest=entry-9");
+    const queue = screen.getByRole("table", { name: "审阅队列" });
+    expect(queue).toHaveAttribute("id", "review-queue-table");
+    expect(within(queue).getByRole("columnheader", { name: "提交时间" })).toHaveAttribute("scope", "col");
+    const dataRows = within(queue).getAllByRole("row").slice(1);
+    expect(dataRows).toHaveLength(12);
+    fireEvent.keyDown(window, { altKey: true, key: "1" });
+    expect(dataRows[9]).toHaveFocus();
+    fireEvent.keyDown(dataRows[9], { key: "ArrowDown" });
+    expect(dataRows[10]).toHaveFocus();
+    expect(dataRows.filter(row => row.tabIndex === 0)).toEqual([dataRows[10]]);
+    expect(dataRows[10]).toHaveAttribute("aria-selected", "true");
+    expect(window.location.search).toContain("legacyRequest=entry-10");
+    fireEvent.keyDown(dataRows[10], { key: "Enter" });
+    expect(screen.getByRole("complementary", { name: "审阅详情" })).toHaveFocus();
+  });
+
   it("keeps older project bookmarks compatible while preferring the canonical query", () => {
     expect(getContextQuery("?projectId=nebula").projectId).toBe("nebula");
     expect(getContextQuery("?project=aurora&projectId=nebula").projectId).toBe("aurora");
@@ -323,6 +342,10 @@ describe("unified review inbox", () => {
     expect(screen.getByRole("tab", { name: "已处理" })).toBeDisabled();
     expect(screen.getByRole("searchbox", { name: "搜索审阅请求" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "查看 调整电压 提交详情" })).toBeDisabled();
+    const row = screen.getByRole("row", { selected: true });
+    row.focus();
+    fireEvent.keyDown(row, { key: "Enter" });
+    expect(row).toHaveFocus();
   });
 
   it("hides the previous canonical queue while a replacement repository is loading", async () => {

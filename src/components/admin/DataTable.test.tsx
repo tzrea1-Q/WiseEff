@@ -191,6 +191,36 @@ const simpleColumns: Column<SimpleRow>[] = [
 ];
 
 describe("DataTable planned API", () => {
+  it("supports keyboard sorting, group expansion and pagination without submitting the containing form", async () => {
+    const user = userEvent.setup();
+    const submit = vi.fn();
+    render(<form onSubmit={submit}>
+      <DataTable compactControls rows={simpleRows} rowKey={row => row.id} columns={simpleColumns} pageSize={2}
+        groupRows={items => [{ key: "all", label: "项目", items }]} />
+    </form>);
+    const sort = screen.getByRole("button", { name: "Score" });
+    expect(sort).toHaveAttribute("data-compact-control", "sort");
+    sort.focus();
+    await user.keyboard("{Enter}");
+    expect(sort.closest("th")).toHaveAttribute("aria-sort", "ascending");
+    expect(screen.queryByText("Alpha")).not.toBeInTheDocument();
+    const group = screen.getByRole("button", { name: /项目/ });
+    group.focus();
+    await user.keyboard(" ");
+    expect(group).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("Bravo")).not.toBeInTheDocument();
+    await user.keyboard("{Enter}");
+    expect(screen.getByText("Bravo")).toBeVisible();
+    expect(screen.getByRole("button", { name: "上一页" })).toBeDisabled();
+    const next = screen.getByRole("button", { name: "下一页" });
+    expect(next).toHaveAttribute("data-compact-control", "pagination");
+    next.focus();
+    await user.keyboard("{Enter}");
+    expect(next).toBeDisabled();
+    expect(screen.getByText("Alpha")).toBeVisible();
+    expect(submit).not.toHaveBeenCalled();
+  });
+
   it("renders all rows with columns", () => {
     render(<DataTable aria-label="t" rows={simpleRows} rowKey={(row) => row.id} columns={simpleColumns} />);
 

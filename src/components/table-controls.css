@@ -1,0 +1,52 @@
+/* Header actions share the column label's baseline. Compact toolbars keep
+   their 32px controls while ordinary headers use the smaller funnel. */
+.data-table-scroll .we-ant-btn.data-table-sort {
+  gap: var(--space-1);
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+}
+
+.data-table-scroll .we-ant-btn.data-table-sort:not(.compact-filter-control) {
+  height: auto;
+  padding: 0;
+  border: 0;
+}
+
+.data-table-scroll .we-ant-btn.data-table-group {
+  width: 100%;
+  height: auto;
+  padding: 0;
+  border: 0;
+  justify-content: flex-start;
+  text-align: left;
+  gap: var(--space-2);
+}
+
+.parameters-column-filter .we-ant-btn.parameters-column-filter__trigger {
+  height: var(--space-6);
+  padding: 0 var(--space-1);
+  gap: var(--space-1);
+  color: var(--app-muted);
+  font-size: var(--text-xs);
+}
+
+.parameters-column-filter .we-ant-btn.parameters-column-filter__trigger.compact-filter-control {
+  height: var(--control-height-md);
+}
+
+.parameters-column-filter .we-ant-btn.parameters-column-filter__trigger:is(:hover, [aria-expanded="true"], .active) {
+  color: var(--primary);
+  background: var(--primary-soft);
+  border-color: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.parameters-column-filter__options label.we-ant-checkbox-wrapper {
+  gap: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.parameters-column-filter__options label.we-ant-checkbox-wrapper:hover {
+  background: var(--surface-sunken);
+}

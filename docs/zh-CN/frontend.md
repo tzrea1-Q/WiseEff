@@ -513,6 +513,12 @@ VITE_WISEEFF_RUNTIME_MODE=mock npm test
 | 对照和编辑 | NavigatorWorkbench | DtsParameterWorkbench 保留远端分页和可调导航。DefinitionEditorBody 只保留一份修订草稿。 |
 | 概览 | OverviewPage | 依次提供摘要、内容和快捷操作，区分无样本和零值。 |
 
+### 账号入口与公共表格
+
+登录、注册和接受邀请共用 AccountAccessPage。会话探测与连接失败提示保留在外壳中，账号控件和个人资料弹窗按需加载。提交时输入框转为只读，键盘焦点保留在表单内。提交失败保留输入，切换登录和注册时清空密码字段。
+
+DataTable 和 ColumnFilter 已引入 DesignProvider，仅在按需加载的功能中使用。普通表格复用排序、分组和翻页操作。审核队列通过一张语义表格与 HorizontalDragScroll 支持方向键连续遍历筛选结果，操作进行中禁止按 Enter 进入详情。
+
 ### 组织与成员管理
 
 成员资料和批量项目授权使用 DetailDrawer。任务打开时挂载，传入标题和可选的底部操作，对照多列数据时采用宽版。ModalDialog 负责焦点管理和 Esc。写入时传递 pending 并禁用自定义操作，关闭请求统一交给业务方检查未保存的改动。项目编辑授权与审核职责独立。批量操作逐人预览，写入时校验原角色，重试前重新核对失败项。

@@ -5,6 +5,7 @@ import "@/components/design-system/detail-drawer.css";
 import "@/components/common/select-control.css";
 import "@/components/common/project-tree.css";
 import "@/components/admin/audit-detail.css";
+import "@/components/table-controls.css";
 import "@/components/common/row-action-menu.css";
 import "@/components/layout/admin-list-page.css";
 import "@/components/admin/audit-workspace.css";

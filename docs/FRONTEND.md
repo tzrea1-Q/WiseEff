@@ -694,6 +694,12 @@ The [P2–P4 plan](exec-plans/active/2026-12-13-design-system.md) builds on the 
 | Inspect and edit | NavigatorWorkbench | DtsParameterWorkbench retains server paging and adjustable navigation. DefinitionEditorBody keeps a single revision draft. |
 | Summarize | OverviewPage | Supply the summary, content and quick actions. Distinguish missing data from zero. |
 
+### Account access and shared tables
+
+Use AccountAccessPage for sign-in, registration and accepting an invitation. Keep the session probe and connection error in the shell. Load account controls and the profile dialog on demand. While submitting, keep inputs read-only and keyboard focus within the form. Retain values after failure. Clear password fields when switching between sign-in and registration.
+
+DataTable and ColumnFilter now use DesignProvider. Keep them in lazy features. Use the shared sort, group and paging actions for ordinary tables. The review queue uses one semantic table and HorizontalDragScroll so Arrow keys can move through the entire filtered set. Block Enter while an operation is pending.
+
 ### Organization and membership patterns
 
 Use DetailDrawer for member details and bulk project grants. Mount it for the task lifetime, supply a title and optional footer actions, and select the wide layout for comparisons. ModalDialog owns focus and Escape. Pass pending during writes, disable supplied actions, and route dismissal through the owner's unsaved-change check. Keep project editing grants separate from review duties. Preview each bulk change, check expected roles on write and verify failures again before retry.
