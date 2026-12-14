@@ -292,6 +292,52 @@ describe("project DTS validation reuse", () => {
     const runner = createDtsToolchainRunner({ probeTools, spawnFn: fakeSpawnScript(compile), logStage: () => {} });
     return { runner, probeTools, compile };
   }
+  it("shares only verified DTBs for the same frozen reload and returns independent binary copies", async () => {
+    const { runner, compile, probeTools } = fixture();
+    const config = { ...happyConfigSet(), platformPackageMounts: [], frozenPreprocessing: null };
+    const revision = { ...scope, configRevisionId: "rev" };
+    const run = () => runner.compileEffectiveDtb(config, undefined, revision);
+    const [first, second] = await Promise.all([run(), run()]);
+    expect(Buffer.isBuffer(first.effectiveDtb)).toBe(true);
+    first.effectiveDtb!.fill(0);
+    expect(second.effectiveDtb?.toString()).toBe("output");
+    expect((await run()).effectiveDtb?.toString()).toBe("output");
+    expect(compile).toHaveBeenCalledTimes(4);
+    expect(probeTools).toHaveBeenCalledTimes(3);
+    probeTools.mockResolvedValueOnce(pinnedProbe({ dtc: { path: "dtc", version: "1.7.0" } }));
+    expect((await run()).failureCode).toBe("version-mismatch");
+    expect(await runner.validate(config, options)).not.toHaveProperty("effectiveDtb");
+    expect(compile).toHaveBeenCalledTimes(8);
+    for (const field of ["organizationId", "projectId", "configSetId", "platformVersionId", "configRevisionId"]) {
+      await runner.compileEffectiveDtb(config, undefined, { ...revision, [field]: "other" });
+    }
+    expect(compile).toHaveBeenCalledTimes(28);
+    await runner.compileEffectiveDtb({ ...config, files: new Map(config.files).set("board.dts", {content: BASE_DTS + "\n"}) }, undefined, revision);
+    await runner.compileEffectiveDtb({ ...config, includeSearchPaths: ["other"] }, undefined, revision);
+    await runner.compileEffectiveDtb({ ...config, platformPackageMounts: ["other"] }, undefined, revision);
+    await runner.compileEffectiveDtb(config, 2500, revision);
+    await runner.compileEffectiveDtb(config);
+    await runner.compileEffectiveDtb(config);
+    expect(compile).toHaveBeenCalledTimes(52);
+  });
+
+  it("retries failed reloads, bypasses unfrozen inputs and accounts for the binary byte budget", async () => {
+    const { runner, compile } = fixture();
+    const config = { ...happyConfigSet(), platformPackageMounts: [], frozenPreprocessing: null };
+    const revision = { ...scope, configRevisionId: "rev" };
+    compile.mockReturnValueOnce({ code: 2 });
+    expect((await runner.compileEffectiveDtb(config, undefined, revision)).ok).toBe(false);
+    const result = await runner.compileEffectiveDtb(config, undefined, revision);
+    expect(result.effectiveDtb?.toString()).toBe("output");
+    for (let i = 0; i < 2; i++) {
+      await runner.compileEffectiveDtb({ ...config, frozenPreprocessing: undefined }, undefined, revision);
+    }
+    expect(compile).toHaveBeenCalledTimes(13);
+    const limited = new DtsValidationCache(2, 4096);
+    await limited.run("binary", async () => ({ ...result, effectiveDtb: Buffer.alloc(4096) }));
+    await expect(limited.run("binary")).rejects.toBeInstanceOf(DtsCacheMiss);
+  });
+
   it("joins native work once, copies results and rechecks live tools on every hit", async () => {
     const { runner, compile, probeTools } = fixture();
     const [first, second] = await Promise.all([runner.validate(happyConfigSet(), options), runner.validate(happyConfigSet(), options)]);

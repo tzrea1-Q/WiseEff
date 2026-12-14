@@ -9,7 +9,9 @@ import {
   probeDtsToolchain,
   resolveDtsToolchainCommands,
   runDtsToolchainCommand,
-  type PlatformDtsCompilation
+  stageTimeouts,
+  type PlatformDtsCompilation,
+  type ReloadCompilationScope
 } from "../parameter-files/dtsToolchain";
 import type { DebugOverlayTarget } from "./debugOverlay";
 import { canonicalizeMixedAsDtbCells, canonicalizeReloadValue, decimalCellText } from "./valueShape";
@@ -26,6 +28,7 @@ export type PreflightFailureCode =
   | "property-value-mismatch";
 
 export interface PreflightDiagnostic {
+  severity?: "warning" | "error";
   stage: PreflightStepName;
   code: PreflightFailureCode;
   message: string;
@@ -57,14 +60,14 @@ export interface PreflightResult {
   toolVersions: { dtc: string | null; fdtoverlay: string | null };
 }
 
-export type ReloadBaseInput = { baseSource: string; platformConfig?: never } | { platformConfig: PlatformDtsCompilation; baseSource?: never };
+export type ReloadBaseInput =
+  | { baseSource: string; platformConfig?: never }
+  | { platformConfig: PlatformDtsCompilation; reloadScope?: ReloadCompilationScope; baseSource?: never };
 export type PreflightInput = ReloadBaseInput & {
   overlaySource: string;
   targets: readonly DebugOverlayTarget[];
   timeoutMs?: number;
 };
-
-const DEFAULT_TIMEOUT_MS = 20_000;
 
 /**
  * `fdtoverlay` appends this hint to unrelated failures, so it is never the cause of one.
@@ -81,12 +84,18 @@ const SYMBOLS_HINT = /^.*__symbols__.*$\n?/gm;
  * A run only produces a downloadable artifact when every step passes.
  */
 export async function runDebugOverlayPreflight(input: PreflightInput): Promise<PreflightResult> {
-  const timeoutMs = input.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const limits = stageTimeouts(input.timeoutMs);
   const commands = resolveDtsToolchainCommands();
-  const probe = await probeDtsToolchain();
-  const toolVersions = { dtc: probe.dtc.version, fdtoverlay: probe.fdtoverlay.version };
+  // The platform compiler always probes and checks its pins, even on cache hits.
+  const compiled = input.platformConfig
+    ? await createDtsToolchainRunner().compileEffectiveDtb(input.platformConfig, input.timeoutMs, input.reloadScope)
+    : undefined;
+  const probe = compiled ? undefined : await probeDtsToolchain(undefined, { includeSchema: false });
+  const versions = compiled?.compiler;
+  const toolVersions = { dtc: versions?.dtc ?? probe?.dtc.version ?? null,
+    fdtoverlay: versions?.fdtoverlay ?? probe?.fdtoverlay.version ?? null };
 
-  if (probe.dtc.path === null || probe.fdtoverlay.path === null) {
+  if (probe && (probe.dtc.path === null || probe.fdtoverlay.path === null)) {
     return {
       ok: false,
       steps: [
@@ -132,32 +141,43 @@ export async function runDebugOverlayPreflight(input: PreflightInput): Promise<P
     const mergedDtbPath = join(workDir, "merged.dtb");
 
     const files = new Map([["debug-overlay.dts", {content:input.overlaySource}]]);
-    if (input.platformConfig) {
-      const compiled = await createDtsToolchainRunner({ probeTools: async () => probe }).compileEffectiveDtb(input.platformConfig, timeoutMs);
-      if (!compiled.ok || !compiled.effectiveDtb) return fail("compile-base", {
-        stage: "compile-base", code: compiled.failureCode === "toolchain-unavailable" ? "toolchain-unavailable" : "base-compile-failed",
-        message: compiled.diagnostics.map(issue => `${issue.file}：${issue.message}`).join("\n"),
-      });
+    if (compiled) {
+      if (!compiled.ok || !compiled.effectiveDtb) {
+        const code = compiled.failureCode === "toolchain-unavailable" ? "toolchain-unavailable" : "base-compile-failed";
+        const issues = compiled.diagnostics.map<PreflightDiagnostic>(issue => ({
+          stage: "compile-base", code, severity: issue.severity,
+          message: issue.file === "<toolchain>" ? issue.message
+            : `${issue.file}${issue.line ? ":" + issue.line : ""}：${issue.message}`
+        }));
+        // The first diagnostic also supplies the persisted failure code.
+        const errors = issues.filter(issue => issue.severity === "error");
+        if (!errors.length) errors.push({ stage: "compile-base", code, severity: "error", message: "未生成可用于调试的项目设备树。" });
+        return fail("compile-base", [...errors, ...issues.filter(issue => issue.severity === "warning")]);
+      }
       await writeFile(baseDtbPath, compiled.effectiveDtb);
     } else {
-      files.set("base.dts", { content:input.baseSource });
+      files.set("base.dts", { content:input.baseSource! });
       const base = nativeDtcInputs(files, ["base.dts"]);
       if (base.issue) return fail("compile-base", {stage:"compile-base",code:"base-compile-failed",message:base.issue.message});
       for (const [name,file] of base.files) await writeFile(join(workDir,name), file.content, "utf8");
       const compileBase = await runDtsToolchainCommand(commands.dtc, ["-@", "-I", "dts", "-O", "dtb", "-o", baseDtbPath, baseDtsPath], {
-        cwd: workDir, timeoutMs
+        cwd: workDir, timeoutMs: limits.base
+      });
+      if (compileBase.timedOut) return fail("compile-base", {
+        stage: "compile-base", code: "base-compile-failed", message: `基础设备树编译超时（限时 ${limits.base / 1000} 秒）。`
       });
       if (compileBase.code !== 0) return fail("compile-base", {
         stage: "compile-base", code: "base-compile-failed", message: toolMessage(compileBase.stderr, compileBase.stdout)
       });
     }
 
-    const baseNodes = await decompileNodes(commands.dtc, baseDtbPath, workDir, timeoutMs);
-    if (!baseNodes) {
+    const baseNodes = await decompileNodes(commands.dtc, baseDtbPath, workDir, limits.structure);
+    if (!baseNodes || baseNodes === "timeout") {
       return fail("compile-base", {
         stage: "compile-base",
         code: "base-compile-failed",
-        message: "The compiled base device tree could not be read back for verification."
+        message: baseNodes === "timeout" ? `项目设备树回读超时（限时 ${limits.structure / 1000} 秒）。`
+          : "The compiled base device tree could not be read back for verification."
       });
     }
     steps.push({ step: "compile-base", outcome: "passed" });
@@ -168,8 +188,11 @@ export async function runDebugOverlayPreflight(input: PreflightInput): Promise<P
     const compileOverlay = await runDtsToolchainCommand(
       commands.dtc,
       ["-@", "-I", "dts", "-O", "dtb", "-o", overlayDtboPath, overlayDtsPath],
-      { cwd: workDir, timeoutMs }
+      { cwd: workDir, timeoutMs: limits.overlay }
     );
+    if (compileOverlay.timedOut) return fail("compile-overlay", {
+      stage: "compile-overlay", code: "overlay-compile-failed", message: `调试 Overlay 编译超时（限时 ${limits.overlay / 1000} 秒）。`
+    });
     if (compileOverlay.code !== 0) {
       return fail("compile-overlay", {
         stage: "compile-overlay",
@@ -182,18 +205,23 @@ export async function runDebugOverlayPreflight(input: PreflightInput): Promise<P
     const merge = await runDtsToolchainCommand(
       commands.fdtoverlay,
       ["-i", baseDtbPath, "-o", mergedDtbPath, overlayDtboPath],
-      { cwd: workDir, timeoutMs }
+      { cwd: workDir, timeoutMs: limits.merge }
     );
+    if (merge.timedOut) return fail("dry-run-merge", {
+      stage: "dry-run-merge", code: "overlay-not-applicable",
+      message: `调试 Overlay 试合并超时（fdtoverlay，限时 ${limits.merge / 1000} 秒）。未执行参数生效校验。`
+    });
     if (merge.code !== 0) {
       return fail("dry-run-merge", mergeDiagnostics(merge.stderr, merge.stdout, input.targets, baseNodes));
     }
 
-    const mergedNodes = await decompileNodes(commands.dtc, mergedDtbPath, workDir, timeoutMs);
-    if (!mergedNodes) {
+    const mergedNodes = await decompileNodes(commands.dtc, mergedDtbPath, workDir, limits.structure);
+    if (!mergedNodes || mergedNodes === "timeout") {
       return fail("dry-run-merge", {
         stage: "dry-run-merge",
         code: "overlay-not-applicable",
-        message: "The merged device tree could not be read back for verification."
+        message: mergedNodes === "timeout" ? `调试合并结果回读超时（限时 ${limits.structure / 1000} 秒）。`
+          : "The merged device tree could not be read back for verification."
       });
     }
     steps.push({ step: "dry-run-merge", outcome: "passed" });
@@ -355,11 +383,12 @@ async function decompileNodes(
   dtbPath: string,
   cwd: string,
   timeoutMs: number
-): Promise<Map<string, ResolvedNode> | null> {
+): Promise<Map<string, ResolvedNode> | "timeout" | null> {
   const decompiled = await runDtsToolchainCommand(dtc, ["-I", "dtb", "-O", "dts", dtbPath], {
     cwd,
     timeoutMs
   });
+  if (decompiled.timedOut) return "timeout";
   if (decompiled.code !== 0) {
     return null;
   }
