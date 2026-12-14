@@ -29,7 +29,7 @@ export function WorkbenchDriverDiscovery({ api, projectId, configSetId, revision
       setRunning(false);
     }
   }
-  return <DesignProvider><div className="configuration-workbench__viewbar">
+  return <DesignProvider><div className="configuration-workbench__discovery">
     <Button {...actionStyle("outline")} htmlType="button" disabled={running} onClick={() => void discover()}>
       {running ? "正在发现…" : "发现未登记驱动"}
     </Button>

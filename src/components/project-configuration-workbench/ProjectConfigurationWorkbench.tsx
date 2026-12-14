@@ -2107,17 +2107,18 @@ export function ProjectConfigurationWorkbench({
         onImportPackage={apiMode && !filesLoading && !filesError && !configSetsLoading && !configSetsError && !projectFiles.length ? () => setPackageImportOpen(true) : undefined}
         onCreateConfigSet={submitCreateConfigSet}
       />
-          {apiMode && apiClient && canAdmin && selectedConfigSet && latestRevision && currentEffective && !revisionsLoading && !revisionGate.error
-            && ["resolved", "needs_mapping", "validated", "validation_failed", "compiled", "pending_approval"].includes(latestRevision.status)
-            ? <WorkbenchDriverDiscovery key={JSON.stringify([resolvedOrganizationId, project.id, selectedConfigSet.id, latestRevision.id])}
-                api={apiClient} projectId={project.id} configSetId={selectedConfigSet.id} revisionId={latestRevision.id}
-                organizationId={resolvedOrganizationId ?? undefined} /> : null}
-          {showContentTabs ? <div className="configuration-workbench__viewbar"><ViewSwitch variant="tabs" ariaLabel="项目配置内容" value={contentTab}
-            onValueChange={selectContentTab}
-            items={[...(topologyRepository ? [{ value: "effective", label: "生效配置" }] : []), { value: "source", label: "源码" },
-              ...(contentTab === "conflicts" || syncConflicts.length || conflictsError ? [{ value: "conflicts", label: syncConflicts.length ? `冲突（${syncConflicts.length}）` : "冲突" }] : [])]
-              .map((item) => ({ ...item, id: `project-configuration-${item.value}-tab`, panelId: `project-configuration-${item.value}-panel` }))} />
-          </div> : null}
+          <div className="configuration-workbench__viewbar">
+            {showContentTabs ? <ViewSwitch variant="tabs" ariaLabel="项目配置内容" value={contentTab}
+              onValueChange={selectContentTab}
+              items={[...(topologyRepository ? [{ value: "effective", label: "生效配置" }] : []), { value: "source", label: "源码" },
+                ...(contentTab === "conflicts" || syncConflicts.length || conflictsError ? [{ value: "conflicts", label: syncConflicts.length ? `冲突（${syncConflicts.length}）` : "冲突" }] : [])]
+                .map((item) => ({ ...item, id: `project-configuration-${item.value}-tab`, panelId: `project-configuration-${item.value}-panel` }))} /> : null}
+            {apiMode && apiClient && canAdmin && selectedConfigSet && latestRevision && currentEffective && !revisionsLoading && !revisionGate.error
+              && ["resolved", "needs_mapping", "validated", "validation_failed", "compiled", "pending_approval"].includes(latestRevision.status)
+              ? <WorkbenchDriverDiscovery key={JSON.stringify([resolvedOrganizationId, project.id, selectedConfigSet.id, latestRevision.id])}
+                  api={apiClient} projectId={project.id} configSetId={selectedConfigSet.id} revisionId={latestRevision.id}
+                  organizationId={resolvedOrganizationId ?? undefined} /> : null}
+          </div>
         </div>}
         context={<>
           <WorkbenchShellChrome

@@ -205,7 +205,7 @@
   --configuration-workbench-panel-width: 360px;
   --configuration-workbench-readiness-width: min(var(--configuration-workbench-panel-width), 40vw);
   --configuration-workbench-identity-width: min(var(--configuration-workbench-panel-width), 70vw);
-  --configuration-workbench-project-width: 140px;
+  --configuration-workbench-project-width: min(var(--configuration-workbench-panel-width), 25vw);
   --configuration-workbench-config-select-width: 188px;
   --configuration-workbench-config-select-min-width: 130px;
   --configuration-workbench-identity-min-width: 220px;

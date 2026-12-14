@@ -233,11 +233,15 @@ async function expectGpioEditorPermission(workspace: HTMLElement, enabled: boole
 }
 
 async function waitForDtsWorkspace(attribute: "data-config-set-id" | "data-revision-id", expected: string) {
-  return waitFor(() => {
-    const workspace = screen.getByRole("region", { name: "DTS 参数工作台" });
-    expect(workspace).toHaveAttribute(attribute, expected);
-    return workspace;
+  const workspace = await waitFor(() => {
+    const current = screen.getByLabelText("DTS 参数工作台", { selector: `[${attribute}]` });
+    expect(current).toHaveAttribute(attribute, expected);
+    return current;
   });
+  expect(workspace).toHaveRole("region");
+  expect(workspace).toHaveAccessibleName("DTS 参数工作台");
+  expect(workspace).toBeVisible();
+  return workspace;
 }
 
 describe("ApiProjectTopologyWorkspace", () => {
@@ -2487,9 +2491,10 @@ describe("ApiProjectTopologyWorkspace", () => {
       />
     );
 
-    await screen.findByRole("treeitem", { name: /未分类 · sc8562/ });
+    const moduleItem = await screen.findByRole("treeitem", { name: /未分类 · sc8562/ });
     let workspace = screen.getByRole("region", { name: "DTS 参数工作台" });
-    fireEvent.click(within(workspace).getByRole("treeitem", { name: /未分类 · sc8562/ }));
+    expect(workspace).toContainElement(moduleItem);
+    fireEvent.click(moduleItem);
     await createGpioDraftFromWorkbench(workspace, fireEvent, { reason: "Create first draft", rawValue: "<&gpio13 30 0>" });
     workspace = await waitForDtsWorkspace("data-revision-id", "candidate-first");
     await screen.findByRole("region", { name: "参数修改提交" });
@@ -2553,12 +2558,7 @@ describe("ApiProjectTopologyWorkspace", () => {
       });
       await replacementRequest;
     });
-    await waitFor(() => {
-      expect(screen.getByRole("region", { name: "DTS 参数工作台" })).toHaveAttribute(
-        "data-revision-id",
-        "rev-real-1"
-      );
-    });
+    await waitForDtsWorkspace("data-revision-id", "rev-real-1");
     expect(screen.queryByRole("region", { name: "参数修改提交" })).not.toBeInTheDocument();
     expect(screen.queryByText("candidate-replacement")).not.toBeInTheDocument();
     expect(submitBindingChanges).not.toHaveBeenCalled();
