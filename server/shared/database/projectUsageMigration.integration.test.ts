@@ -58,6 +58,20 @@ it.skipIf(!(await isTestDatabaseAvailable()))("rebuilds existing usage on first 
       }
       await expect(pool.query("delete from parameter_catalog.project_usage_epochs")).rejects.toMatchObject({ code: "42501" });
       expect((await pool.query("select * from public.project_erasure_tasks")).rows).toEqual([]);
+      const checkProgressGrants = async () => {
+        for (const role of [runtime.workerRole, runtime.managerRole, "public"]) {
+          const acl = await db.query(`select has_any_column_privilege($1,'public.project_erasure_tasks','SELECT,INSERT,UPDATE,REFERENCES') as columns,
+            has_table_privilege($1,'public.project_erasure_tasks','DELETE,TRUNCATE,TRIGGER') as table_access`, [role]);
+          expect(acl.rows, role).toEqual([{ columns: false, table_access: false }]);
+        }
+        const acl = await pool.query(`select bool_and(has_table_privilege(current_user,'public.project_erasure_tasks',privilege)) as dml,
+          has_table_privilege(current_user,'public.project_erasure_tasks','TRUNCATE,TRIGGER,REFERENCES') as extra
+          from unnest(array['SELECT','INSERT','UPDATE','DELETE']) privilege`);
+        expect(acl.rows).toEqual([{ dml: true, extra: false }]);
+      };
+      await checkProgressGrants();
+      await provisionPublicationRuntimeLogins(connectionString, { mode: "lab", runToken: token });
+      await checkProgressGrants();
     } finally {
       await api.close();
       await root.close();
