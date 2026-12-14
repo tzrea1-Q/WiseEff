@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type Dispatch } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type Dispatch } from "react";
 import type { AppAction } from "@/application/state/appState";
 import { canPerform } from "@/app/permissions";
 import type { ParameterPageActions } from "@/app/routes";
@@ -12,6 +12,7 @@ import { presentError } from "@/infrastructure/http/presentError";
 import { ProjectAdminFormDialog } from "@/components/admin/ProjectAdminFormDialog";
 import { ProjectAdminTable } from "@/components/admin/ProjectAdminTable";
 import { ProjectDeletionPreviewDialog } from "@/components/admin/ProjectDeletionPreviewDialog";
+import { isProjectDeletionRunning, projectDeletionStage, type ProjectDeletionStatus } from "@/domain/parameters/projectDeletionPreview";
 import { DataTable } from "@/components/admin/DataTable";
 import { Badge } from "@/components/ui/badge";
 import { ProjectConfigurationWorkbench } from "@/components/project-configuration-workbench/ProjectConfigurationWorkbench";
@@ -168,7 +169,8 @@ export function ProjectsOperationsPanel({
   const [archivePending, setArchivePending] = useState(false);
   const [archiveError, setArchiveError] = useState("");
   const [deletionPreviewProjectId, setDeletionPreviewProjectId] = useState<string | null>(null);
-  const [deletions, setDeletions] = useState<import("@/domain/parameters/projectDeletionPreview").ProjectDeletionStatus[]>([]);
+  const [deletions, setDeletions] = useState<ProjectDeletionStatus[]>([]);
+  const deletionVersion = useRef(0);
   const [cleanupError, setCleanupError] = useState("");
   const listSearch = useMemo(() => parseParamAdminProjectsSearch(search), [search]);
   const listReturnPath = resolveParamAdminProjectsReturnPath(search);
@@ -205,8 +207,16 @@ export function ProjectsOperationsPanel({
       setApiRows(items.map(mapProjectAdminSummaryDto));
       setProjectsLoaded(true);
       if (canAdmin && adminClient.listProjectDeletions) {
-        try { setDeletions(await adminClient.listProjectDeletions()); setCleanupError(""); }
-        catch (cause) { setCleanupError(presentError(cause, "项目清理记录加载失败，请重试。")); }
+        const version = ++deletionVersion.current;
+        try {
+          const records = await adminClient.listProjectDeletions();
+          if (version === deletionVersion.current) {
+            setDeletions(records);
+            setCleanupError("");
+          }
+        } catch (cause) {
+          if (version === deletionVersion.current) setCleanupError(presentError(cause, "项目清理记录加载失败，请重试。"));
+        }
       }
     } catch (loadError) {
       setError(presentError(loadError, "项目列表加载失败，请稍后重试。"));
@@ -218,6 +228,45 @@ export function ProjectsOperationsPanel({
   useEffect(() => {
     void loadProjects();
   }, [loadProjects, projectIds]);
+
+  const updateDeletions = (records: ProjectDeletionStatus[]) => {
+    deletionVersion.current++;
+    setDeletions(records);
+    setCleanupError("");
+    const removed = new Set(records.filter(record => record.database === "deleted").map(record => record.projectId));
+    if (apiRows.some(row => removed.has(row.id))) {
+      setApiRows(current => current.filter(row => !removed.has(row.id)));
+      void Promise.all([parameterActions?.refresh(), refreshRecentAudits()]).catch(cause => {
+        setError(presentError(cause, "项目已清理，工作区数据刷新失败，请重新加载。"));
+      });
+    }
+  };
+  const applyProgress = useEffectEvent(updateDeletions);
+  const selectedDeletion = deletions.find(item => item.projectId === deletionPreviewProjectId);
+  useEffect(() => {
+    if (projectId || !canAdmin || !isApiMode || !deletions.some(isProjectDeletionRunning)) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    // Only one read in flight. Never repeat the destructive POST during recovery.
+    const poll = async () => {
+      const version = deletionVersion.current;
+      try {
+        let records: ProjectDeletionStatus[];
+        if (selectedDeletion && isProjectDeletionRunning(selectedDeletion)) {
+          const item = await adminClient.getProjectDeletionStatus(selectedDeletion.projectId);
+          records = deletions.map(record => record.projectId === item.projectId ? item : record);
+        } else {
+          records = await adminClient.listProjectDeletions();
+        }
+        if (!stopped && version === deletionVersion.current) applyProgress(records);
+      } catch (cause) {
+        if (!stopped && version === deletionVersion.current) setCleanupError(presentError(cause, "清理进度暂时无法更新，稍后自动重试。"));
+      }
+      if (!stopped) timer = setTimeout(poll, 3000);
+    };
+    timer = setTimeout(poll, selectedDeletion ? 1000 : 3000);
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [adminClient, canAdmin, deletions, isApiMode, projectId, selectedDeletion]);
 
   useEffect(() => {
     if (!projectId || !legacyView) {
@@ -462,7 +511,7 @@ export function ProjectsOperationsPanel({
         <section className="min-w-0 space-y-3" aria-label="项目清理记录">
           <div>
             <h3 className="m-0 text-base font-semibold">项目清理记录</h3>
-            <p className="mt-1 text-sm text-muted-foreground">已删除项目的数据库与存储对象清理结果，待清理对象可在详情中重试。</p>
+            <p className="mt-1 text-sm text-muted-foreground">后台任务自动更新。打开详情可查看失败原因或重试存储对象清理。</p>
           </div>
           {cleanupError ? <div className="flex flex-wrap items-center gap-3" role="alert">
             <p>{cleanupError}</p>
@@ -475,9 +524,10 @@ export function ProjectsOperationsPanel({
             fluid
             tableClassName="table-fixed min-w-0"
             columns={[
-              { key: "project", header: "项目 ID", widthClass: "w-1/2", render: (item) => <span className="break-all font-mono text-xs">{item.projectId}</span> },
-              { key: "database", header: "数据库", render: () => <Badge variant="secondary">已清理</Badge> },
-              { key: "objects", header: "存储对象", render: (item) => <Badge variant={item.objects === "complete" ? "secondary" : "outline"}>{item.objects === "complete" ? "清理完成" : `待清理 ${item.pendingObjects} 个`}</Badge> }
+              { key: "project", header: "项目 ID", widthClass: "w-1/3", render: (item) => <span className="break-all font-mono text-xs">{item.projectId}</span> },
+              { key: "phase", header: "任务状态", render: (item) => <Badge variant={item.phase === "failed" ? "destructive" : "secondary"}>{projectDeletionStage(item)}</Badge> },
+              { key: "database", header: "数据库", render: (item) => item.database === "deleted" ? "已清理" : "未完成" },
+              { key: "objects", header: "存储对象", render: (item) => item.database !== "deleted" ? "未开始" : item.objects === "complete" ? "清理完成" : `剩余 ${item.pendingObjects} 个` }
             ]}
             renderRowActions={(item) => <Button type="button" variant="outline" size="sm" onClick={() => setDeletionPreviewProjectId(item.projectId)}>查看详情</Button>}
           /> : null}
@@ -485,12 +535,8 @@ export function ProjectsOperationsPanel({
       ) : null}
       {deletionPreviewProjectId ? <ProjectDeletionPreviewDialog key={deletionPreviewProjectId} projectId={deletionPreviewProjectId}
         loadPreview={adminClient.previewProjectDeletion} purgeProject={adminClient.purgeProject}
-        initialStatus={deletions.find(item => item.projectId === deletionPreviewProjectId)} onDeleted={() => {
-          void loadProjects();
-          void Promise.all([parameterActions?.refresh(), refreshRecentAudits()]).catch(cause => {
-            setError(presentError(cause, "项目已清理，工作区数据刷新失败，请重新加载。"));
-          });
-        }}
+        initialStatus={selectedDeletion} progressError={cleanupError}
+        onStatusChange={item => updateDeletions([item, ...deletions.filter(record => record.projectId !== item.projectId)])}
         onClose={() => setDeletionPreviewProjectId(null)} /> : null}
       {archiveTarget ? <ConfirmDialog open tone="primary" pending={archivePending} error={archiveError}
         title={`${archiveTarget.archive ? "归档项目" : "恢复项目"}「${archiveTarget.name}」`}

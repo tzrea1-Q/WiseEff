@@ -17,6 +17,40 @@ const pending: ProjectDeletionStatus = { projectId: preview.projectId, stateDige
   database: "deleted", objects: "pending", pendingObjects: 1 };
 
 describe("project deletion confirmation", () => {
+  it("requires a fresh preview after a database failure and never reuses its confirmation", async () => {
+    const user = userEvent.setup();
+    const loadPreview = vi.fn().mockResolvedValue({ ...preview, stateDigest: "b".repeat(64) });
+    const purgeProject = vi.fn().mockResolvedValue({ ...pending, phase: "queued", database: "pending" });
+    const onClose = vi.fn();
+    render(<ProjectDeletionPreviewDialog projectId={preview.projectId}
+      initialStatus={{ ...pending, database: "pending", phase: "failed", message: "清理超时" }}
+      loadPreview={loadPreview} purgeProject={purgeProject} onClose={onClose} />);
+    expect(screen.getByRole("status")).toHaveTextContent("清理超时");
+    expect(screen.queryByRole("button", { name: "重试对象清理" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "彻底删除" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "重新预览" }));
+    expect(await screen.findByText("当前没有删除阻塞。")).toBeVisible();
+    expect(purgeProject).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "彻底删除" }));
+    expect(purgeProject).toHaveBeenCalledWith(preview.projectId, "b".repeat(64));
+    expect(screen.getByRole("status")).toHaveTextContent("等待执行");
+    expect(screen.getByRole("status")).not.toHaveTextContent("数据库清理：已完成");
+    await user.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("retries a failed object batch with the existing receipt and displays only confirmed progress", async () => {
+    const loadPreview = vi.fn();
+    const purgeProject = vi.fn().mockResolvedValue({ ...pending, phase: "objects", totalObjects: 10, pendingObjects: 3 });
+    render(<ProjectDeletionPreviewDialog projectId={preview.projectId} initialStatus={{ ...pending, phase: "failed" }}
+      loadPreview={loadPreview} purgeProject={purgeProject} onClose={() => {}} />);
+    await userEvent.click(screen.getByRole("button", { name: "重试对象清理" }));
+    expect(screen.getByRole("progressbar")).toHaveAttribute("value", "7");
+    expect(screen.getByRole("status")).toHaveTextContent("已处理 7 / 10 个存储对象");
+    expect(screen.queryByRole("button", { name: "重试对象清理" })).not.toBeInTheDocument();
+    expect(loadPreview).not.toHaveBeenCalled();
+  });
+
   it("confirms with the destructive button and retries object cleanup using the same confirmation", async () => {
     const user = userEvent.setup();
     const purgeProject = vi.fn().mockResolvedValueOnce(pending).mockResolvedValueOnce({ ...pending, objects: "complete", pendingObjects: 0 });

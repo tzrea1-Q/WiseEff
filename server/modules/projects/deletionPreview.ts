@@ -110,7 +110,8 @@ export async function previewProjectDeletion(db: Database, organizationId: strin
 }
 
 /** The executor holds the maintenance fence while reading this same inventory. */
-export async function readProjectDeletionPreview(tx: Queryable, organizationId: string, projectId: string, principalId: string): Promise<ProjectDeletionPreview> {
+export async function readProjectDeletionPreview(tx: Queryable, organizationId: string, projectId: string, principalId: string,
+  exclusiveDigests?: Set<string>): Promise<ProjectDeletionPreview> {
     const project = (await tx.query<{ name: string; state: string }>(
       "select name, to_jsonb(p)::text as state from projects p where organization_id=$1 and id=$2", [organizationId, projectId])).rows[0];
     if (!project) throw new ApiError("NOT_FOUND", "Project was not found.", { projectId });
@@ -155,6 +156,7 @@ export async function readProjectDeletionPreview(tx: Queryable, organizationId: 
       from objects o order by o.storage_key`, values)).rows;
     const storage = { exclusiveObjects: 0, sharedObjects: 0, totalBytes: 0 };
     for (const object of storageRows) {
+      if (!object.shared) exclusiveDigests?.add(object.digest);
       storage[object.shared ? "sharedObjects" : "exclusiveObjects"] += 1;
       storage.totalBytes += Number(object.size_bytes);
       state.update(object.digest).update(String(object.shared)).update(object.size_bytes);

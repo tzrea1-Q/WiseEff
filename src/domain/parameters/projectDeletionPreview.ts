@@ -15,7 +15,25 @@ export type ProjectDeletionPreview = {
 export type ProjectDeletionStatus = {
   projectId: string;
   stateDigest: string;
-  database: "deleted";
+  database: "pending" | "deleted";
   objects: "pending" | "complete";
   pendingObjects: number;
+  totalObjects?: number;
+  phase?: "queued" | "checking" | "deleting" | "objects" | "failed";
+  message?: string;
 };
+
+export function isProjectDeletionRunning(item: ProjectDeletionStatus) {
+  return item.phase !== undefined && item.phase !== "failed";
+}
+
+export function projectDeletionStage(item: ProjectDeletionStatus) {
+  switch (item.phase) {
+    case "queued": return "等待执行";
+    case "checking": return "核对删除范围";
+    case "deleting": return "清理项目数据";
+    case "objects": return "清理存储对象";
+    case "failed": return "清理失败";
+    default: return item.objects === "complete" ? "清理完成" : "待重试";
+  }
+}

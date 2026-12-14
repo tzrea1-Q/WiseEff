@@ -106,7 +106,7 @@ export function createParameterAdminClient(client: ApiClient = createDefaultApiC
     },
     async purgeProject(projectId: string, stateDigest: string) {
       const response = await client.post<ItemEnvelope<ProjectDeletionStatus>>(
-        `/api/v1/parameters/admin/projects/${encodeURIComponent(projectId)}/purge`, { stateDigest });
+        `/api/v1/parameters/admin/projects/${encodeURIComponent(projectId)}/purge`, { stateDigest, background: true });
       return response.item;
     },
     async getProjectDeletionStatus(projectId: string) {

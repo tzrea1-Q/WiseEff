@@ -9,6 +9,10 @@ import { createMemoryObjectStore } from "../../testing/objectStore";
 import {
   readCanonicalSchemaFingerprint, S2_SCH_0398_FINGERPRINT, S2_SCH_0400_FINGERPRINT, S2_SCH_0401_FINGERPRINT, S2_SCH_0402_FINGERPRINT,
   S2_SCH_0403_FINGERPRINT,
+  S2_SCH_0404_FINGERPRINT,
+  S2_SCH_0405_FINGERPRINT,
+  S2_SCH_0406_FINGERPRINT,
+  S2_SCH_0407_FINGERPRINT,
 } from "../../testing/parameterCatalog/database";
 import { applyMigrations, migrationsDir, withTempDatabase } from "../../testing/tempDatabase";
 import { isTestDatabaseAvailable } from "../../testing/testDatabase";
@@ -42,6 +46,10 @@ it.skipIf(!(await isTestDatabaseAvailable()))("rebuilds existing usage on first 
         [migration, S2_SCH_0400_FINGERPRINT], ["0401_initial_revision_write.sql", S2_SCH_0401_FINGERPRINT],
         ["0402_pinned_revision_seek.sql", S2_SCH_0402_FINGERPRINT],
         ["0403_platform_config_project_erasure.sql", S2_SCH_0403_FINGERPRINT],
+        ["0404_project_purge_keys.sql", S2_SCH_0404_FINGERPRINT],
+        ["0405_project_erasure_fences.sql", S2_SCH_0405_FINGERPRINT],
+        ["0406_project_erasure_indexes.sql", S2_SCH_0406_FINGERPRINT],
+        ["0407_project_erasure_tasks.sql", S2_SCH_0407_FINGERPRINT],
       ] as const) {
         expect(await applyMigrations(db, migrationsDir, { through })).toEqual([through]);
         expect(await readCanonicalSchemaFingerprint(connectionString)).toBe(fingerprint);
@@ -49,6 +57,7 @@ it.skipIf(!(await isTestDatabaseAvailable()))("rebuilds existing usage on first 
         expect(await createUsageQueries(pool).summarize(input)).toEqual(expected);
       }
       await expect(pool.query("delete from parameter_catalog.project_usage_epochs")).rejects.toMatchObject({ code: "42501" });
+      expect((await pool.query("select * from public.project_erasure_tasks")).rows).toEqual([]);
     } finally {
       await api.close();
       await root.close();

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { lockOrganizationModuleRecognition } from "./recognitionLock";
 import { assertRecognitionUpdate } from "./recognitionValidation";
-export { lockOrganizationModuleRecognition } from "./recognitionLock";
+export { lockOrganizationModuleRecognition, lockProjectModuleRecognition } from "./recognitionLock";
 import { getRootPostgresPool, type Database, type Queryable } from "../../shared/database/client";
 import { ApiError } from "../../shared/http/errors";
 import {

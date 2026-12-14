@@ -299,6 +299,7 @@ export function createHttpObjectStorageTransport(options: {
       const url = storageUrl(options.endpoint, input.bucket, input.key);
       const response = await fetchImpl(url, {
         method: "DELETE",
+        signal: AbortSignal.timeout(15_000),
         headers: signedHeaders({
           method: "DELETE",
           url,

@@ -38,7 +38,7 @@ import type {
   SchemaRegistry,
 } from "../parameter-specs/types";
 import { resolveAttributionModuleForBinding } from "../parameter-modules/ensureAttributionModuleForBinding";
-import { lockOrganizationModuleRecognition } from "../parameter-modules/recognitionSettings";
+import { lockProjectModuleRecognition } from "../parameter-modules/recognitionSettings";
 import {
   BOARD_INSTANCE_MODULE_NAME,
   isModuleScaffoldingNode,
@@ -716,7 +716,7 @@ async function ingestConfigRevisionTx(
     || !isDeepStrictEqual(effectiveInputs.defines,manifest.defines??manifest.preprocessing?.defines??{}))
     throw new ApiError("CONFLICT","完整构建输入与本地声明及固定共享版本不一致，请重新生成配置预览。",{reason:"shared-build-inputs-stale"});
 
-  await lockOrganizationModuleRecognition(tx, manifest.organizationId);
+  await lockProjectModuleRecognition(tx, manifest.organizationId);
   const revisionNumber = await nextConfigRevisionNumber(
     tx,
     manifest.configSetId,

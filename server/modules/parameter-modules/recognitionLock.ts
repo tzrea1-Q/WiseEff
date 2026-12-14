@@ -1,6 +1,13 @@
 import type { Queryable } from "../../shared/database/client";
 
 export async function lockOrganizationModuleRecognition(db: Queryable, organizationId: string) {
+  await lockProjectModuleRecognition(db, organizationId);
+  // A rule/structure change validates capacity across all projects. Ordinary
+  // project writers retain their original lock, but can overlap other purges.
+  await db.query("select pg_advisory_xact_lock(40504,hashtext($1))", [organizationId]);
+}
+
+export async function lockProjectModuleRecognition(db: Queryable, organizationId: string) {
   await db.query("select pg_catalog.pg_advisory_xact_lock_shared(688004000041::bigint)");
   await db.query("select pg_advisory_xact_lock(hashtextextended($1,0))", [`parameter-module-recognition:${organizationId}`]);
 }

@@ -94672,6 +94672,9 @@
         "properties": {
           "stateDigest": {
             "type": "string"
+          },
+          "background": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -94695,6 +94698,7 @@
               "database": {
                 "type": "string",
                 "enum": [
+                  "pending",
                   "deleted"
                 ]
               },
@@ -94707,6 +94711,22 @@
               },
               "pendingObjects": {
                 "type": "number"
+              },
+              "totalObjects": {
+                "type": "number"
+              },
+              "phase": {
+                "type": "string",
+                "enum": [
+                  "queued",
+                  "checking",
+                  "deleting",
+                  "objects",
+                  "failed"
+                ]
+              },
+              "message": {
+                "type": "string"
               }
             },
             "required": [
@@ -94742,6 +94762,7 @@
                 "database": {
                   "type": "string",
                   "enum": [
+                    "pending",
                     "deleted"
                   ]
                 },
@@ -94754,6 +94775,22 @@
                 },
                 "pendingObjects": {
                   "type": "number"
+                },
+                "totalObjects": {
+                  "type": "number"
+                },
+                "phase": {
+                  "type": "string",
+                  "enum": [
+                    "queued",
+                    "checking",
+                    "deleting",
+                    "objects",
+                    "failed"
+                  ]
+                },
+                "message": {
+                  "type": "string"
                 }
               },
               "required": [
