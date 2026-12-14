@@ -4,10 +4,11 @@ import type { ProductFeedbackAppendProgressInput, ProductFeedbackRepository, Pro
 import type { ProductFeedback, ProductFeedbackStatus, ProductFeedbackType } from "@/domain/productFeedback/types";
 import { productFeedbackStatuses, productFeedbackStatusLabels, productFeedbackTypeLabels, productFeedbackTypes } from "@/domain/productFeedback/types";
 import type { Column } from "@/components/admin";
-import { Button } from "@/components/ui/button";
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { ListFilters } from "@/components/design-system/ListFilters";
 import { AdminListPage } from "@/components/layout/AdminListPage";
 import { SectionSkeleton } from "@/components/common/SectionState";
-import { SearchField } from "@/components/common/SearchField";
 import { SelectControl } from "@/components/common/SelectControl";
 import { filterItems } from "@/lib/search";
 import { productFeedbackSearchProfile } from "@/lib/search/profiles";
@@ -232,30 +233,39 @@ export function FeedbackAdminPage({ productFeedbackRepository, search, onSearchC
     { key: "updatedAt", header: "最近更新", widthClass: "feedback-admin-date-column", render: (item) => <time className="text-xs text-muted-foreground" dateTime={item.updatedAt} title={formatAbsolute(item.updatedAt)}>{formatRelativeOrAbsolute(item.updatedAt)}</time>, sortAccessor: (item) => item.updatedAt }
   ];
 
-  return <div className="feedback-admin-page">
+  return <DesignProvider><div className="feedback-admin-page">
     <div ref={inboxRef} className="feedback-admin-inbox" hidden={Boolean(location.id)}>
-    <div className="feedback-admin-overview" role="group" aria-label="按反馈状态筛选"><button type="button" aria-label={`全部反馈 ${countsUnavailable ? "数量待加载" : counts.total}`} aria-pressed={location.status === "all"} onClick={() => changeLocation({ status: "all" })}><span>全部反馈</span><strong>{countsUnavailable ? "—" : counts.total}</strong></button>{productFeedbackStatuses.map((status) => <button key={status} type="button" aria-label={`${productFeedbackStatusLabels[status]} ${countsUnavailable ? "数量待加载" : statusCounts[status]}`} aria-pressed={location.status === status} onClick={() => changeLocation({ status })}><span>{productFeedbackStatusLabels[status]}</span><strong>{countsUnavailable ? "—" : statusCounts[status]}</strong></button>)}</div>
-    {statsError ? <p className="feedback-admin-load-hint" role="status">{statsError}<Button variant="ghost" size="sm" onClick={() => void refreshStats()}>重试统计</Button></p> : null}
+    <div className="feedback-admin-overview" role="group" aria-label="按反馈状态筛选">
+      {(["all", ...productFeedbackStatuses] as const).map((status) => {
+        const label = status === "all" ? "全部反馈" : productFeedbackStatusLabels[status];
+        const count = status === "all" ? counts.total : statusCounts[status];
+        return <Button key={status} htmlType="button" aria-label={`${label} ${countsUnavailable ? "数量待加载" : count}`}
+          aria-pressed={location.status === status} onClick={() => changeLocation({ status })}>
+          <span>{label}</span><strong>{countsUnavailable ? "—" : count}</strong>
+        </Button>;
+      })}
+    </div>
+    {statsError ? <p className="feedback-admin-load-hint" role="status">{statsError}<Button type="text" size="small" onClick={() => void refreshStats()}>重试统计</Button></p> : null}
     <AdminListPage label="产品反馈记录"
       headerContent={<div><p className="feedback-admin-list-title">反馈工作台</p><p>先查看问题与证据，再同步进展、结论和后续安排。</p></div>}
-      headerActions={<Button variant="outline" size="sm" onClick={() => void loadFeedback()} disabled={loading} aria-busy={loading || undefined}><RefreshCw data-icon="inline-start" />{loading ? "加载中…" : "刷新"}</Button>}
-      notice={errorMessage ? <p role="alert" className="text-destructive">{errorMessage}<Button variant="ghost" size="sm" onClick={() => void loadFeedback()} disabled={loading}>重新加载</Button></p> : undefined}
+      headerActions={<Button variant="outlined" data-variant="outline" size="small" onClick={() => void loadFeedback()} disabled={loading} aria-busy={loading || undefined} icon={<RefreshCw size={16} aria-hidden />}>{loading ? "加载中…" : "刷新"}</Button>}
+      notice={errorMessage ? <p role="alert" className="text-destructive">{errorMessage}<Button type="text" size="small" onClick={() => void loadFeedback()} disabled={loading}>重新加载</Button></p> : undefined}
       tableState={loading && rows.length === 0 ? <SectionSkeleton label="正在加载全部反馈" /> : undefined}
       table={{ ariaLabel: "产品反馈记录", rows: filteredRows, rowKey: (item) => item.id, columns, onRowClick: (item) => changeLocation({ id: item.id }), selectedRowKey: location.id ?? undefined, pageSize: 10 }}
       rowActions={(item) => ({ label: `反馈 ${item.id} 操作`, primaryAction: { id: "view", label: "查看", onSelect: () => changeLocation({ id: item.id }) }, items: [] })}
-      filterBar={<>
-        <SearchField className="feedback-admin-search" value={location.query} onValueChange={(query) => changeLocation({ query })} placeholder="搜索问题、页面或提交人" ariaLabel="搜索反馈" />
+      filterBar={<ListFilters
+        search={{ className: "feedback-admin-search", value: location.query, onValueChange: (query) => changeLocation({ query }), placeholder: "搜索问题、页面或提交人", ariaLabel: "搜索反馈" }}
+        active={hasActiveFilters} onReset={resetFilters} matched={filteredRows.length} total={rows.length} loading={loading}>
         <SelectControl<ProductFeedbackType | "all"> ariaLabel="处理分类筛选" value={location.type} onValueChange={(type) => changeLocation({ type })} size="filter" options={[{ value: "all", label: "全部处理分类" }, ...productFeedbackTypes.map((type) => ({
           value: type, label: `${productFeedbackTypeLabels[type]}${stats?.byType ? ` (${stats.byType[type]})` : ""}`
         }))]} />
         <SelectControl ariaLabel="优先级筛选" value={location.priority} onValueChange={(priority: typeof location.priority) => changeLocation({ priority })} size="filter" options={[{ value: "all", label: "全部优先级" }, { value: "low", label: "低优先级" }, { value: "normal", label: "普通优先级" }, { value: "high", label: "高优先级" }]} />
         <SelectControl ariaLabel="负责人筛选" value={location.assignee} onValueChange={(assignee) => changeLocation({ assignee })} size="filter" options={[{ value: "all", label: "全部负责人" }, { value: "unassigned", label: "未分配负责人" }, ...assigneeOptions.map(([value, label]) => ({ value, label })), ...(location.assignee !== "all" && location.assignee !== "unassigned" && !assigneeOptions.some(([id]) => id === location.assignee) ? [{ value: location.assignee, label: "所选负责人" }] : [])]} />
-        {hasActiveFilters ? <Button variant="ghost" size="sm" onClick={resetFilters}>重置</Button> : null}<span className="feedback-admin-filter-count" aria-live="polite">显示 {filteredRows.length} / {rows.length} 条{loading && rows.length ? " · 正在更新" : ""}</span>
-      </>}
+      </ListFilters>}
       emptyState={{ message: errorMessage ? "反馈列表暂不可用" : hasActiveFilters ? "没有符合筛选条件的反馈" : "暂无产品反馈", actionLabel: errorMessage ? "重试列表" : hasActiveFilters ? "重置筛选" : "刷新", onAction: errorMessage ? () => void loadFeedback() : hasActiveFilters ? resetFilters : () => void loadFeedback() }}
     />
     </div>
     <FeedbackAdminDrawer feedback={selectedFeedback} open={Boolean(location.id)} onClose={() => changeLocation({ id: null })} onUpdate={updateFeedback} onAppendProgress={appendFeedbackProgress} onRefresh={refreshDetail} loading={detailLoading} loadError={detailError} listAssignees={productFeedbackRepository.listAssignees} getAttachmentObjectUrl={productFeedbackRepository.getAttachmentObjectUrl}
       onDeleteAttachment={productFeedbackRepository.deleteAttachment ? async (feedbackId, attachmentId) => recordMutation(await productFeedbackRepository.deleteAttachment!(feedbackId, attachmentId)) : undefined} />
-  </div>;
+  </div></DesignProvider>;
 }

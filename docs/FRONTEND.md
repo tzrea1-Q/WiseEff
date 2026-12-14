@@ -682,14 +682,21 @@ Testing priorities:
 - Runtime mode parsing and API error mapping.
 - Domain pure functions and DTO conversions.
 
-## Scoped Ant Design pilot
+## Design system for new work
 
-Follow the [pilot plan](exec-plans/active/2026-12-13-antd-pilot.md). Keep the app shell and non-pilot routes on the existing component system. The five opted-in files are listed in `scripts/antd-pilot.ts`. Use named imports from antd inside PilotProvider, which reads the existing root theme and sets a local Chinese compact theme. No global reset or static modal/message APIs. Keep shared SelectControl, SearchField, ConfirmDialog and ColumnFilter behavior.
+The [P2/P3 plan](exec-plans/active/2026-12-13-design-system.md) builds on the [pilot](exec-plans/active/2026-12-13-antd-pilot.md). Use Ant Design 6 for ordinary controls on new lazy business surfaces. Keep the app shell independent. Port an existing surface as a unit, including disabled, pending, error and recovery behavior. Preserve domain editors, data ownership, routes and authorization.
 
-| Pattern | Reference | Invariant |
+| Choose by task | Reuse | Reference and invariant |
 | --- | --- | --- |
-| Settings | ProjectReviewRolesPanel with SettingsFormPage | Controlled role matrix, search preserves drafts, one save and confirmation flow |
-| Editing | DefinitionEditorBody inside the existing dialog | Controlled fields read from the revision draft. Preserve conflict recovery and grouped project previews |
-| Workbench | DtsParameterWorkbench with NavigatorWorkbench | Main actions in toolbar, scope and reset in context, shared ParameterTablePager below results. Remote page changes use only page callbacks |
+| Browse and filter | AdminListPage with ListFilters and DataTable | FeedbackAdminPage owns URL/search state. Return focus to search on reset. |
+| Change settings | SettingsFormPage | ProjectReviewRolesPanel keeps member edits through filtering and uses one leave decision. |
+| Edit in place | FormDialog with ModalDialog | ExperienceRegistrationSettings owns the draft and catches failed writes. Omit submit for read-only views. Keep pending writes non-dismissible. |
+| Inspect and edit | NavigatorWorkbench | DtsParameterWorkbench retains server paging and adjustable navigation. DefinitionEditorBody keeps a single revision draft. |
+| Summarize | OverviewPage | Supply the summary, content and quick actions. Distinguish missing data from zero. |
 
-Run ui:check before delivery. Check focus, disabled and error cases, both themes and narrow PC geometry. Extending the pilot requires an explicit scope change with tests and bundle review.
+### Adding a screen
+
+1. Select a layout from components/layout. Keep existing SearchField, SelectControl, ColumnFilter, tree pickers, ViewSwitch, ConfirmDialog and toast semantics. Use Ant Form for new controlled field groups without a second draft or a nested form. Use Ant Select for new selection needs outside the shared single-select contract. Keep raw Modal, Drawer, static messages, deep imports and global resets out of feature code.
+2. Register direct consumers in the surfaces set in scripts/design-system.ts and use named imports from antd inside DesignProvider. Import each template directly so the startup shell never pulls in Ant. The provider shares root tokens, Chinese locale and popup placement. Mark primary actions with data-primary-action="true". Only add a primitive when the existing choices have a demonstrated gap. Document its ownership, keyboard behavior and test coverage.
+3. Run npm run ui:check and npm run build. scripts/ui-legacy-usage.json caps direct production TS and TSX imports and JSX instances per file and family, new legacy primitive files and Page.tsx layout exceptions. Reduce counts during migration. Never transfer a removed allowance to a different control or file. File names and AST checks cannot validate runtime provider ancestry or interaction quality. Review both themes, keyboard, pending, empty and retry states in browser tests.
+4. The production build follows synchronous JS imports once per chunk. No antd or Ant icons in that graph. The initial ceiling is 860 KiB gzip level 9, based on approximately 829 KiB at fec080b plus build headroom. For route review use vite build --manifest and measure each route's synchronous imports excluding the entry set. Shared chunks overlap. Check real first visits separately before expanding adoption.

@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { createAuthClient } from "@/infrastructure/http/authClient";
@@ -251,4 +251,48 @@ it("saves experience registration only when changed and prevents choosing a susp
   expect(await screen.findByText("体验注册设置已保存。")).toBeInTheDocument();
   expect(client.updateExperienceRegistration).toHaveBeenCalledWith({ enabled: true, organizationId: "target" });
   expect(save).toBeDisabled();
+});
+
+it("keeps the registration draft after load and save retries, including a cancelled leave", async () => {
+  const settings = { enabled: false, available: false, organizationId: null, organizationName: null, source: "platform" };
+  const client = { ...createPlatformOrganizationsClient(), list: vi.fn().mockResolvedValue([organization]),
+    getExperienceRegistration: vi.fn().mockRejectedValueOnce(new Error("load")).mockResolvedValue(settings),
+    updateExperienceRegistration: vi.fn().mockRejectedValueOnce(new Error("save")).mockResolvedValue({
+      ...settings, enabled: true, available: true, organizationId: "target", organizationName: "目标组织"
+    }) };
+  const onClose = vi.fn();
+  render(<ExperienceRegistrationSettings client={client} local onClose={onClose} />);
+  await userEvent.click(await screen.findByRole("button", { name: "重试" }));
+  const checkbox = await screen.findByRole("checkbox", { name: "开启公开体验注册" });
+  await userEvent.click(checkbox);
+  const save = screen.getByRole("button", { name: "保存设置" });
+  expect(save).toBeDisabled();
+  fireEvent.submit(screen.getByRole("form", { name: "公开体验注册" }));
+  expect(client.updateExperienceRegistration).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole("combobox", { name: "体验目标组织" }));
+  await userEvent.click(screen.getByRole("option", { name: "目标组织" }));
+  await userEvent.click(save);
+  expect(await screen.findByRole("alert")).toHaveTextContent("体验注册设置保存失败，请重试。");
+  await userEvent.keyboard("{Escape}");
+  await userEvent.click(await screen.findByRole("button", { name: "继续编辑" }));
+  expect(onClose).not.toHaveBeenCalled();
+  expect(checkbox).toBeChecked();
+  await userEvent.click(save);
+  expect(await screen.findByText("体验注册设置已保存。")).toBeInTheDocument();
+  expect(client.updateExperienceRegistration).toHaveBeenCalledTimes(2);
+  expect(client.updateExperienceRegistration).toHaveBeenLastCalledWith({ enabled: true, organizationId: "target" });
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+});
+
+it("keeps non-local registration settings read-only even on an implicit submit", async () => {
+  const client = { ...createPlatformOrganizationsClient(), list: vi.fn().mockResolvedValue([]),
+    getExperienceRegistration: vi.fn().mockResolvedValue({ enabled: false, available: false, organizationId: null, source: "platform" }),
+    updateExperienceRegistration: vi.fn() };
+  render(<ExperienceRegistrationSettings client={client} local={false} onClose={vi.fn()} />);
+  expect(await screen.findByText(/当前认证方式不支持本地密码公开注册/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "保存设置" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  fireEvent.submit(screen.getByRole("form", { name: "公开体验注册" }));
+  expect(client.updateExperienceRegistration).not.toHaveBeenCalled();
 });

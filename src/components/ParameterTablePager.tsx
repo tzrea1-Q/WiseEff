@@ -1,5 +1,5 @@
 import { Button } from "antd";
-import { PilotProvider } from "@/components/antd-pilot/PilotProvider";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { SelectControl } from "@/components/common/SelectControl";
 
 type ParameterTablePagerProps = {
@@ -14,7 +14,7 @@ export function ParameterTablePager({
   page, pageCount, pageSize, onPageSizeChange, onPageChange
 }: ParameterTablePagerProps) {
   return (
-    <PilotProvider>
+    <DesignProvider>
       <nav className="parameters-table-pagination" aria-label="参数分页">
         <label>
           每页条数
@@ -35,6 +35,6 @@ export function ParameterTablePager({
             onClick={() => onPageChange(page + 1)}>下一页</Button>
         </div>
       </nav>
-    </PilotProvider>
+    </DesignProvider>
   );
 }

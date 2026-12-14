@@ -1,5 +1,5 @@
 import { Button, Checkbox, Input } from "antd";
-import { PilotProvider } from "@/components/antd-pilot/PilotProvider";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { SelectControl } from "@/components/common/SelectControl";
 import { ProjectTree, useProjectPath, useProjectPlatforms } from "@/components/common/ProjectTree";
 import { DefinitionDocumentation } from "@/components/parameters/DefinitionDocumentation";
@@ -780,7 +780,7 @@ export function DefinitionEditorBody({
 
   const fieldsDisabled = pending || reviewReady || phase !== "compose";
   return (
-    <PilotProvider>
+    <DesignProvider>
       <section
         className="definition-editor"
         aria-label="定义详情"
@@ -1461,7 +1461,7 @@ export function DefinitionEditorBody({
         onConfirm={() => void execute()}
         onCancel={() => setConfirmOpen(false)}
       />
-    </PilotProvider>
+    </DesignProvider>
   );
 }
 

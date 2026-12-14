@@ -6,7 +6,7 @@ WiseEff primarily serves PC users. This policy replaces the former repository-wi
 
 ## Build on the existing design system
 
-Read the relevant sections of `docs/design-docs/ui-design-system.md` and nearby component tests. Reuse `ModalDialog`/`ConfirmDialog`, `ColumnFilter`, `DataTable`, and `src/components/ui/` rather than creating parallel primitives.
+Select templates using the [frontend guide](../FRONTEND.md) and [design system](../design-docs/ui-design-system.md). Scope DesignProvider to lazy features. Reuse ModalDialog, ConfirmDialog, ColumnFilter and DataTable. Check ui:check legacy limits and production entry size.
 
 Preserve design tokens, Chinese-first copy, shared formatters, keyboard focus, accessible labels and errors, dialog focus handling, and reduced-motion support. Exercise loading, empty, error, disabled, and interaction states affected by the change, not every unrelated state on the page.
 

@@ -1,5 +1,5 @@
 import { Button, Checkbox } from "antd";
-import { PilotProvider } from "@/components/antd-pilot/PilotProvider";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { ParameterTablePager } from "@/components/ParameterTablePager";
 import { useWorkbenchPagination } from "./useWorkbenchPagination";
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -299,7 +299,7 @@ export function DtsParameterWorkbenchTable({
   }, []);
 
   return (
-    <PilotProvider>
+    <DesignProvider>
       <div role="table" aria-label="DTS 参数列表" className={`dts-parameter-workbench-table dts-parameter-workbench-table--surface-mvp${showDescription ? "" : " dts-parameter-workbench-table--without-description"}`}>
         <div role="rowgroup" className="dts-parameter-workbench-table__head">
           <div role="row" className="dts-parameter-workbench-table__header-row">
@@ -372,7 +372,7 @@ export function DtsParameterWorkbenchTable({
         onPageChange={page => remotePage.onChange((page - 1) * remotePage.limit, remotePage.limit)}
         onPageSizeChange={size => remotePage.onChange(0, size)}
       /> : sortedRows.length > 50 ? <ParameterTablePager {...pager} /> : null}
-    </PilotProvider>
+    </DesignProvider>
   );
 }
 

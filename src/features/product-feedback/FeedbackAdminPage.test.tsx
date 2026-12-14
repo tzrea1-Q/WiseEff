@@ -81,6 +81,21 @@ describe("FeedbackAdminPage", () => {
     expect(screen.getByText("显示 1 / 51 条")).toBeInTheDocument();
   });
 
+  it("resets a bookmarked empty result without losing unrelated URL state or reloading the inbox", async () => {
+    window.history.replaceState(null, "", "/feedback-admin?status=closed&q=abc&priority=high&type=data&assignee=unassigned&keep=1#inbox");
+    const repository = await renderPage();
+    const filters = within(screen.getByRole("group", { name: "产品反馈记录筛选" }));
+    expect(filters.getByRole("status")).toHaveTextContent("显示 0 / 1 条");
+    expect(screen.getByText("没有符合筛选条件的反馈")).toBeVisible();
+    fireEvent.click(filters.getByRole("button", { name: "重置" }));
+    expect(filters.getByRole("searchbox")).toHaveValue("");
+    expect(filters.getByRole("searchbox")).toHaveFocus();
+    expect(screen.getByRole("button", { name: "全部反馈 1" })).toHaveAttribute("aria-pressed", "true");
+    expect(filters.getByRole("status")).toHaveTextContent("显示 1 / 1 条");
+    expect(window.location.search + window.location.hash).toBe("?keep=1#inbox");
+    expect(repository.list).toHaveBeenCalledTimes(1);
+  });
+
   it("loads bookmarked details independently from the inbox and refreshes the detail", async () => {
     window.history.replaceState(null, "", "/feedback-admin?id=older&status=resolved");
     const repository = createRepository([], { get: vi.fn().mockResolvedValueOnce(feedback({ id: "older", description: "链接打开的问题" })).mockResolvedValueOnce(feedback({ id: "older", description: "链接打开的问题", latestPublicProgress: "已更新" })) });
