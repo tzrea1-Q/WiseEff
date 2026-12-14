@@ -6,6 +6,27 @@ import type { KnowledgeRevision } from "@/domain/knowledge/types";
 import { KnowledgeRevisionsDialog } from "./KnowledgeRevisionsDialog";
 
 describe("KnowledgeRevisionsDialog", () => {
+  it("preserves the revision page on return and clears previous content on a failed reload", async () => {
+    const fixtures = createMockKnowledgeFixtures();
+    const entry = fixtures.entries[0];
+    const revisions = Array.from({ length: 41 }, (_, index) => ({
+      ...fixtures.revisions[0], entryId: entry.id, id: String(index), revisionNumber: 41 - index
+    }));
+    const props = { open: true, entry, onViewFile: vi.fn(), onRestore: vi.fn(), canRestore: false, onClose: vi.fn() };
+    const { rerender } = render(<KnowledgeRevisionsDialog {...props} loadRevisions={async () => revisions} />);
+    const user = userEvent.setup();
+    await screen.findByRole("button", { name: "查看修订 #41" });
+    expect(screen.getAllByRole("listitem")).toHaveLength(20);
+    await user.click(screen.getByRole("button", { name: "下一页" }));
+    await user.click(screen.getByRole("button", { name: "下一页" }));
+    await user.click(screen.getByRole("button", { name: "查看修订 #1" }));
+    await user.click(screen.getByRole("button", { name: "返回修订列表" }));
+    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+    rerender(<KnowledgeRevisionsDialog {...props} entry={fixtures.entries[1]} loadRevisions={vi.fn().mockRejectedValue(new Error())} />);
+    await screen.findByText("修订历史加载失败，请稍后重试。");
+    expect(screen.queryByRole("button", { name: "查看修订 #1" })).not.toBeInTheDocument();
+  });
+
   it("shows the entire Markdown revision before offering restore", async () => {
     const entry = createMockKnowledgeFixtures().entries[0];
     const content = `${"完整正文\n".repeat(100)}末尾内容`;

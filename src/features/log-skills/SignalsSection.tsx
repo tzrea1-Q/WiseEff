@@ -1,11 +1,12 @@
+import { Button, Checkbox, Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, ChevronDown, ChevronUp, Trash2, X } from "lucide-react";
 import { listSignalFields, logSkillSpecSchema } from "@wiseeff/dto-schemas";
 import { SelectControl } from "@/components/common/SelectControl";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { SectionEmpty } from "@/components/common/SectionState";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import type { SignalPreview, SkillSpec, SkillSample, SkillWorkspaceRepository } from "./types";
 
 type RuleSet = NonNullable<SkillSpec["signalRules"]>;
@@ -152,8 +153,8 @@ export function SignalsSection({ skillId, spec, onChange, disabled, sample, repo
               : condition.operator === "range" ? <div className="skill-rule-range">{(["min", "max"] as const).map((key) => <Input key={key}
                 aria-label={`${label}${key === "min" ? "最小值" : "最大值"}`} placeholder={key === "min" ? "最小值" : "最大值"} type="number" disabled={disabled} value={Number.isNaN(condition[key]) ? "" : condition[key] ?? ""}
                 onChange={(event) => change({ ...condition, [key]: numberInput(event.target.value) })} />)}</div>
-              : field?.values?.length ? <div className="skill-rule-hits" role="group" aria-label={`${label}集合`}>{[...new Set([...field.values, ...values.map(String)])].map((value) => <label className="skill-enum-option" key={value}>
-                <input type="checkbox" disabled={disabled} checked={values.some((item) => String(item) === value)} onChange={(event) => change({ ...condition, values: event.target.checked ? [...values, value] : values.filter((item) => String(item) !== value) })} />{value}</label>)}</div>
+              : field?.values?.length ? <div className="skill-rule-hits" role="group" aria-label={`${label}集合`}>{[...new Set([...field.values, ...values.map(String)])].map((value) => <Checkbox className="skill-enum-option" key={value} disabled={disabled} checked={values.some((item) => String(item) === value)} onChange={(event) => change({ ...condition, values: event.target.checked ? [...values, value] : values.filter((item) => String(item) !== value) })}>
+                {value}</Checkbox>)}</div>
               : <SetInput label={`${label}集合`} disabled={disabled} values={condition.values} onChange={(values) => change({ ...condition, values })} />}</div>
           </> : condition.type === "window" ? <>
             <Input className="skill-condition-number" aria-label={`${label}匹配次数`} title="匹配次数" type="number" min={1} step={1} disabled={disabled} value={Number.isNaN(condition.count) ? "" : condition.count}
@@ -163,12 +164,12 @@ export function SignalsSection({ skillId, spec, onChange, disabled, sample, repo
             {conditionEditor(condition.condition, [...path, "condition"], (sub) => change({ ...condition, condition: sub as Extract<Condition, { type: "text" | "field" }> }), undefined, true)}
           </> : null}
         </>
-        {remove ? <Button className="skill-condition-remove" variant="ghost" size="icon-sm" disabled={disabled} aria-label={`删除${label}`} title="删除条件" onClick={remove}><X /></Button> : null}
+        {remove ? <Button {...actionStyle("ghost", "sm")} htmlType="button" icon={<X size={16} />} className="skill-condition-remove" disabled={disabled} aria-label={`删除${label}`} title="删除条件" onClick={remove} /> : null}
       </div>
       {fieldError(path)}
     </div>;
   };
-  return <section className="skill-section skill-signals-section" aria-label="信号规则"><h2>信号</h2><p>当条件满足时，产生指定名称和级别的信号。多个条件之间为“或”；规则按列表顺序运行。</p>
+  return <DesignProvider><section className="skill-section skill-signals-section" aria-label="信号规则"><h2>信号</h2><p>当条件满足时，产生指定名称和级别的信号。多个条件之间为“或”；规则按列表顺序运行。</p>
     {fieldsTruncated ? <p className="skill-signal-hint" role="status">字段较多，选择器仅显示部分路径；其余路径可在代码视图中配置，保存和预览仍会完整校验。</p> : null}
     {!sample ? <p className="skill-signal-hint">上传样例日志后显示命中次数</p> : <p className="skill-signal-hint">{pending ? "正在预览样例命中…" : `使用右侧样例日志：${sample.fileName}`}</p>}
     {error ? <p role="alert" className="skill-rule-error">{error}</p> : null}
@@ -189,32 +190,32 @@ export function SignalsSection({ skillId, spec, onChange, disabled, sample, repo
       const summary = `当 ${summarize(rule.anyOf)} 时，产生 ${ruleName} · ${severityLabels[severity]}${hitLabel}`;
       return <section className="skill-signal-rule" aria-label={`规则 ${index + 1}`} key={rule.id}>
         <header className="skill-rule-header"><span className="skill-rule-summary" title={summary}><span className="skill-rule-summary-condition">当 {conditions}</span>{" "}<span>时，产生</span>{" "}<span className="skill-rule-summary-name">{ruleName}</span>{" "}<span>· {severityLabels[severity]}{hitLabel}</span></span>
-          <div className="skill-rule-actions"><Button variant="ghost" size="icon-sm" disabled={disabled || index === 0} aria-label={`上移规则 ${index + 1}`} title="上移" onClick={() => { const next = [...rules]; [next[index - 1], next[index]] = [next[index], next[index - 1]]; update(next); }}><ArrowUp /></Button>
-            <Button variant="ghost" size="icon-sm" disabled={disabled || index === rules.length - 1} aria-label={`下移规则 ${index + 1}`} title="下移" onClick={() => { const next = [...rules]; [next[index + 1], next[index]] = [next[index], next[index + 1]]; update(next); }}><ArrowDown /></Button>
-            <Button variant="ghost" size="icon-sm" disabled={disabled} aria-label={`删除规则 ${index + 1}`} title="删除" onClick={() => setDeleting({ label: "删除规则", remove: () => update(rules.filter((_, i) => i !== index)) })}><Trash2 /></Button>
-            <Button variant="ghost" size="icon-sm" aria-label={`${open ? "收起" : "展开"}规则 ${index + 1}`} title={open ? "收起" : "展开"} aria-expanded={open} aria-controls={`signal-rule-${rule.id}`} disabled={invalid} onClick={() => setExpanded((value) => { const next = new Set(value); if (open) next.delete(rule.id); else next.add(rule.id); return next; })}>{open ? <ChevronUp /> : <ChevronDown />}</Button>
+          <div className="skill-rule-actions"><Button {...actionStyle("ghost", "sm")} htmlType="button" icon={<ArrowUp size={16} />} disabled={disabled || index === 0} aria-label={`上移规则 ${index + 1}`} title="上移" onClick={() => { const next = [...rules]; [next[index - 1], next[index]] = [next[index], next[index - 1]]; update(next); }} />
+            <Button {...actionStyle("ghost", "sm")} htmlType="button" icon={<ArrowDown size={16} />} disabled={disabled || index === rules.length - 1} aria-label={`下移规则 ${index + 1}`} title="下移" onClick={() => { const next = [...rules]; [next[index + 1], next[index]] = [next[index], next[index + 1]]; update(next); }} />
+            <Button {...actionStyle("ghost", "sm")} htmlType="button" icon={<Trash2 size={16} />} disabled={disabled} aria-label={`删除规则 ${index + 1}`} title="删除" onClick={() => setDeleting({ label: "删除规则", remove: () => update(rules.filter((_, i) => i !== index)) })} />
+            <Button {...actionStyle("ghost", "sm")} htmlType="button" icon={open ? <ChevronUp size={16} /> : <ChevronDown size={16} />} aria-label={`${open ? "收起" : "展开"}规则 ${index + 1}`} title={open ? "收起" : "展开"} aria-expanded={open} aria-controls={`signal-rule-${rule.id}`} disabled={invalid} onClick={() => setExpanded((value) => { const next = new Set(value); if (open) next.delete(rule.id); else next.add(rule.id); return next; })} />
           </div>
         </header>
         <div id={`signal-rule-${rule.id}`} hidden={!open}>{open ? <div className="skill-rule-body">
           {rule.anyOf.map((condition, conditionIndex) => <div key={conditionIndex}>{conditionEditor(condition, ["signalRules", "rules", index, "anyOf", conditionIndex],
             (next) => updateRule(index, { anyOf: rule.anyOf.map((value, i) => i === conditionIndex ? next : value) }), rule.anyOf.length > 1 ? () => updateRule(index, { anyOf: rule.anyOf.filter((_, i) => i !== conditionIndex) }) : undefined)}</div>)}
           {fieldError(["signalRules", "rules", index, "anyOf"], true)}
-          <Button className="skill-rule-add" variant="link" size="sm" disabled={disabled} onClick={() => updateRule(index, { anyOf: [...rule.anyOf, { type: "text", pattern: "" }] })}>添加或条件</Button>
+          <Button {...actionStyle("link", "sm")} htmlType="button" className="skill-rule-add" disabled={disabled} onClick={() => updateRule(index, { anyOf: [...rule.anyOf, { type: "text", pattern: "" }] })}>添加或条件</Button>
           <div className="skill-rule-output"><label>信号名称<Input aria-label={`规则 ${index + 1}名称`} value={ruleName} disabled={disabled} onChange={(event) => updateRule(index, { name: event.target.value,
             ...(rule.inference === rule.name || rule.inference === "Signal rule matched." ? { inference: event.target.value } : {}) })} />{fieldError(["signalRules", "rules", index, "name"])}</label>
             <label>级别<SelectControl ariaLabel={`规则 ${index + 1}级别`} value={severity} disabled={disabled}
               options={Object.entries(severityLabels).map(([value, label]) => ({ value, label }))} onValueChange={(severity) => updateRule(index, { severity: severity as Rule["severity"] })} /></label></div>
-          {hits?.length ? <div className="skill-rule-hits" aria-label={`${ruleName}命中行`}>{hits.map((hit) => <Button variant="outline" size="xs" key={hit.lineNumber} title={hit.excerpt} aria-label={`第 ${hit.lineNumber} 行：${hit.excerpt}`} onClick={() => onHit(hit.lineNumber)}>第 {hit.lineNumber} 行</Button>)}</div> : null}
+          {hits?.length ? <div className="skill-rule-hits" aria-label={`${ruleName}命中行`}>{hits.map((hit) => <Button {...actionStyle("outline", "sm")} htmlType="button" key={hit.lineNumber} title={hit.excerpt} aria-label={`第 ${hit.lineNumber} 行：${hit.excerpt}`} onClick={() => onHit(hit.lineNumber)}>第 {hit.lineNumber} 行</Button>)}</div> : null}
           {hits && !hits.length ? <p className="skill-signal-hint">样例中未命中此规则。</p> : null}
         </div> : null}</div>
       </section>;
     })}
-    <Button className="skill-rule-add" variant="outline" disabled={disabled} onClick={() => {
+    <Button {...actionStyle("outline")} htmlType="button" className="skill-rule-add" disabled={disabled} onClick={() => {
       const id = `signal-${crypto.randomUUID()}`; setExpanded((value) => new Set([...value, id]));
       update([...rules, { id, name: "新信号", severity: "Warning", anyOf: [{ type: "text", pattern: "" }], stageId: "pattern", inference: "新信号", suggestedAction: "Inspect matching lines and their context.", analysis: { suggestedActions: [] } }]);
     }}>添加信号规则</Button>
     {issues.length ? <p role="alert">请修正信号规则中的字段错误后保存或预览。</p> : null}
     <ConfirmDialog open={!!deleting} title={`${deleting?.label ?? "删除"}？`} description="此项内容将从当前草稿中移除。" tone="danger" confirmLabel={deleting?.label ?? "删除"}
       onCancel={() => setDeleting(null)} onConfirm={() => { deleting?.remove(); setDeleting(null); }} />
-  </section>;
+  </section></DesignProvider>;
 }

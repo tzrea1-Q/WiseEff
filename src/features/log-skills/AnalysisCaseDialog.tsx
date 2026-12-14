@@ -1,10 +1,10 @@
+import { Button, Checkbox, Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { useId, useState } from "react";
 import { FileDropZone } from "@/components/common/FileDropZone";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { SelectControl } from "@/components/common/SelectControl";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { ViewSwitch } from "@/components/ui/view-switch";
 import { formatBytes } from "@/domain/format/formatBytes";
 import { classifyAnalysisDegradation, logDegradedReasonLabels } from "@/domain/logs/analysisProvenance";
@@ -76,7 +76,7 @@ export function AnalysisCaseDialog({ initial, availableFiles = [], originalUploa
   const fieldProps = (field: string) => ({ "aria-invalid": Boolean(fieldErrors[field]), "aria-describedby": fieldErrors[field] ? `${formId}-${field}-error` : undefined });
   const fieldError = (field: string) => fieldErrors[field] ? <p className="text-destructive" id={`${formId}-${field}-error`}>{fieldErrors[field]}</p> : null;
   const updateEvidence = (index: number, change: Partial<EvidenceRow>) => setEvidence((rows) => rows.map((row, at) => at === index ? { ...row, ...change } : row));
-  return <ModalDialog open onDismiss={pending ? undefined : onClose} className="skill-authoring-dialog modal-card--lg">
+  return <DesignProvider><ModalDialog open onDismiss={pending ? undefined : onClose} className="skill-authoring-dialog modal-card--lg">
     {({ titleId }) => <form noValidate onSubmit={(event) => {
       event.preventDefault(); setError("");
       const errors: Record<string, string> = {};
@@ -144,7 +144,7 @@ export function AnalysisCaseDialog({ initial, availableFiles = [], originalUploa
         <p>原因：{logDegradedReasonLabels[sourceDegradation.reason]}。此次降级不会自动设为用例期望。</p></div> : null}
       <label>根因分类<SelectControl value={category} ariaLabel="根因分类" disabled={pending} onValueChange={(value) => setCategory(value as AnalysisCaseExpectations["rootCauseCategory"])}
         options={categories.map((value, index) => ({ value, label: categoryLabels[index] }))} /></label>
-      <label>期望根因或结论{!refusal ? "（必填）" : "（可选）"}<Textarea aria-label="期望根因或结论" required={!refusal} rows={3} maxLength={20000} disabled={pending} value={rootCause} {...fieldProps("rootCause")} onChange={(event) => setRootCause(event.target.value)} /></label>{fieldError("rootCause")}
+      <label>期望根因或结论{!refusal ? "（必填）" : "（可选）"}<Input.TextArea aria-label="期望根因或结论" required={!refusal} rows={3} maxLength={20000} disabled={pending} value={rootCause} {...fieldProps("rootCause")} onChange={(event) => setRootCause(event.target.value)} /></label>{fieldError("rootCause")}
       <fieldset className="skill-case-evidence" aria-label="关键证据" {...fieldProps("evidence")}><legend>关键证据{!refusal ? "（必填）" : "（可选）"}</legend>
         {files.some((file) => /\.(zip|gz|tgz|tar)$/i.test(file.name)) && !availableFiles.length ? <p>压缩包在保存时解包校验；请填写包内文件的相对路径，例如 logs/device.log，不要填写压缩包名称。</p> : null}
         {evidence.map((row, index) => <div className="skill-case-evidence-row" key={index}>
@@ -157,17 +157,17 @@ export function AnalysisCaseDialog({ initial, availableFiles = [], originalUploa
             items={[{ value: "line", label: "行号", disabled: pending }, { value: "pattern", label: "模式", disabled: pending }]} />
           <label>{row.mode === "line" ? "行号" : "匹配模式"}<Input aria-label={`证据 ${index + 1} ${row.mode === "line" ? "行号" : "匹配模式"}`} type={row.mode === "line" ? "number" : "text"}
             min={row.mode === "line" ? 1 : undefined} maxLength={row.mode === "pattern" ? 500 : undefined} disabled={pending} value={row.value} {...fieldProps(`value-${index}`)} onChange={(event) => updateEvidence(index, { value: event.target.value })} /></label>{fieldError(`value-${index}`)}
-          <Button type="button" size="sm" variant="outline" aria-label={`移除证据 ${index + 1}`} disabled={pending} onClick={() => setEvidence((rows) => rows.filter((_, at) => at !== index))}>移除</Button>
+          <Button {...actionStyle("outline", "sm")} htmlType="button" aria-label={`移除证据 ${index + 1}`} disabled={pending} onClick={() => setEvidence((rows) => rows.filter((_, at) => at !== index))}>移除</Button>
         </div>)}
-        {fieldError("evidence")}<Button type="button" size="sm" variant="outline" className="justify-self-start" disabled={pending || evidence.length >= 500} onClick={() => setEvidence((rows) => [...rows, { file: paths[0] ?? "", mode: "line", value: "" }])}>添加证据</Button>
+        {fieldError("evidence")}<Button {...actionStyle("outline", "sm")} htmlType="button" className="justify-self-start" disabled={pending || evidence.length >= 500} onClick={() => setEvidence((rows) => [...rows, { file: paths[0] ?? "", mode: "line", value: "" }])}>添加证据</Button>
       </fieldset>
-      <label>期望建议动作{!refusal ? "（必填）" : "（可选）"}<Textarea aria-label="期望建议动作" required={!refusal} rows={3} maxLength={20000} disabled={pending} value={actions} {...fieldProps("actions")} onChange={(event) => setActions(event.target.value)} /></label>{fieldError("actions")}
-      <label className="flex items-center gap-2"><input type="checkbox" disabled={pending} checked={refusal} onChange={(event) => setRefusal(event.target.checked)} />期望拒答或证据不足</label>
+      <label>期望建议动作{!refusal ? "（必填）" : "（可选）"}<Input.TextArea aria-label="期望建议动作" required={!refusal} rows={3} maxLength={20000} disabled={pending} value={actions} {...fieldProps("actions")} onChange={(event) => setActions(event.target.value)} /></label>{fieldError("actions")}
+      <Checkbox className="flex items-center gap-2" disabled={pending} checked={refusal} onChange={(event) => setRefusal(event.target.checked)}>期望拒答或证据不足</Checkbox>
       <label>期望降级原因（可选）<SelectControl ariaLabel="期望降级原因" disabled={pending} value={degraded} onValueChange={setDegraded}
         options={[{ value: "", label: "不限定" }, ...LOG_DEGRADED_REASONS.map((value) => ({ value, label: logDegradedReasonLabels[value] }))]} /></label>
       {error ? <p role="alert">{error}</p> : null}
-      <div className="dialog-actions"><Button type="button" variant="outline" disabled={pending} onClick={onClose}>取消</Button>
-        <Button type="submit" disabled={pending} aria-busy={pending}>{pending ? "保存中…" : "保存用例"}</Button></div>
+      <div className="dialog-actions"><Button {...actionStyle("outline")} htmlType="button" disabled={pending} onClick={onClose}>取消</Button>
+        <Button {...actionStyle("primary")} htmlType="submit" disabled={pending} aria-busy={pending}>{pending ? "保存中…" : "保存用例"}</Button></div>
     </form>}
-  </ModalDialog>;
+  </ModalDialog></DesignProvider>;
 }

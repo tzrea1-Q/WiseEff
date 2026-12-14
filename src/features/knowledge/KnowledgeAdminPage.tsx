@@ -1,3 +1,6 @@
+import { Button, Empty } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { knowledgeEntryHref } from "@/domain/knowledge/citations";
 import { historicalIdentityLabel } from "@/domain/identity/historicalAttribution";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -18,8 +21,6 @@ import { ViewSwitch } from "@/components/ui/view-switch";
 import { TabPanel } from "@/components/ui/tab-panel";
 import { useCollectionTab } from "@/hooks/useCollectionTab";
 import { PageInsightBar, type Column } from "@/components/admin";
-import { Empty, EmptyHeader, EmptyMedia, EmptyDescription, EmptyContent } from "@/components/ui/empty";
-import { Button } from "@/components/ui/button";
 import { presentError, presentErrorMessage } from "@/infrastructure/http/presentError";
 import { KnowledgeTagList, KnowledgeUnsearchableBadge } from "./badges";
 import { KnowledgeEntryEditorDialog, type KnowledgeParameterReferencePicker } from "./KnowledgeEntryEditorDialog";
@@ -134,7 +135,7 @@ export function KnowledgeAdminPage({ repository, capability, onNavigate, organiz
   }, [loadAgentDrafts, loadArchived, loadIndexHealth]);
 
   const archivedCount = useMemo(() => rows.length, [rows]);
-  const knowledgeNextStep = <EmptyContent><Button asChild variant="outline" size="sm"><a href={withOrganizationScope("/knowledge", organizationId)}>前往知识库</a></Button></EmptyContent>;
+  const knowledgeNextStep = <Button {...actionStyle("outline", "sm")} href={withOrganizationScope("/knowledge", organizationId)}>前往知识库</Button>;
 
   const publishAgentDraft = async (entry: KnowledgeEntry) => {
     setAgentActionPendingId(entry.id);
@@ -182,23 +183,19 @@ export function KnowledgeAdminPage({ repository, capability, onNavigate, organiz
       header: "来源分析",
       render: (entry) =>
         entry.sourceLogDeleted ? <span className="text-xs text-muted-foreground">来源已删除</span> : entry.sourceLogId ? (
-          <Button
-            variant="link"
-            size="sm"
+          <Button {...actionStyle("link", "sm")} htmlType="button"
             className="h-auto px-0 text-xs"
             onClick={() => onNavigate?.(`/logs?logId=${encodeURIComponent(entry.sourceLogId!)}`)}
           >
-            <ExternalLink data-icon="inline-start" />
+            <ExternalLink size={14} aria-hidden="true" />
             查看日志分析
           </Button>
         ) : entry.sourceReloadRunId ? (
-          <Button
-            variant="link"
-            size="sm"
+          <Button {...actionStyle("link", "sm")} htmlType="button"
             className="h-auto px-0 text-xs"
             onClick={() => onNavigate?.(`/dts-reload?runId=${encodeURIComponent(entry.sourceReloadRunId!)}`)}
           >
-            <ExternalLink data-icon="inline-start" />
+            <ExternalLink size={14} aria-hidden="true" />
             查看重载运行
           </Button>
         ) : (
@@ -285,10 +282,10 @@ export function KnowledgeAdminPage({ repository, capability, onNavigate, organiz
   };
 
   const indexStateTone: Record<KnowledgeIndexStatusItem["status"], string> = {
-    pending: "bg-amber-100 text-amber-800",
-    processing: "bg-sky-100 text-sky-800",
-    succeeded: "bg-emerald-100 text-emerald-800",
-    failed: "bg-red-100 text-red-800"
+    pending: "bg-[var(--warning-soft)] text-[var(--warning)]",
+    processing: "bg-[var(--info-soft)] text-[var(--info)]",
+    succeeded: "bg-[var(--success-soft)] text-[var(--success)]",
+    failed: "bg-[var(--danger-soft)] text-[var(--danger)]"
   };
 
   const indexColumns: Column<KnowledgeIndexStatusItem>[] = [
@@ -393,6 +390,7 @@ export function KnowledgeAdminPage({ repository, capability, onNavigate, organiz
   ];
 
   return (
+    <DesignProvider>
     <div className="knowledge-admin-page flex flex-col gap-5">
       <PageInsightBar
         variant={agentDrafts.length > 0 ? "warn" : "info"}
@@ -409,10 +407,10 @@ export function KnowledgeAdminPage({ repository, capability, onNavigate, organiz
       <TabPanel id={`knowledge-panel-${collection}`} aria-labelledby={`knowledge-tab-${collection}`}>
         {collection === "drafts" ? (
           <AdminListPage label="小泽草稿" headerContent={<></>}
-            headerActions={<Button size="sm" onClick={() => void loadAgentDrafts()} disabled={agentDraftsLoading} aria-busy={agentDraftsLoading || undefined}><RefreshCw data-icon="inline-start" />刷新</Button>}
+            headerActions={<Button {...actionStyle("primary", "sm")} htmlType="button" onClick={() => void loadAgentDrafts()} disabled={agentDraftsLoading} aria-busy={agentDraftsLoading || undefined}><RefreshCw size={14} aria-hidden="true" />刷新</Button>}
             filterBar={<p className="text-sm text-muted-foreground">知识编辑者可发布自己负责的草稿，知识管理员可发布任意草稿。拒绝后归档。</p>}
             notice={agentDraftError ? <p role="alert" className="text-destructive">{agentDraftError}</p> : null}
-            table={{ "aria-label": "小泽知识草稿", rows: agentDrafts, rowKey: (entry) => entry.id, columns: agentDraftColumns, pageSize: 10, emptyState: <Empty className="section-empty"><EmptyHeader><EmptyMedia variant="icon"><BookOpen /></EmptyMedia><EmptyDescription>{agentDraftsLoading ? "正在加载小泽草稿…" : "暂无待审阅的小泽知识草稿。"}</EmptyDescription></EmptyHeader>{knowledgeNextStep}</Empty> }}
+            table={{ "aria-label": "小泽知识草稿", rows: agentDrafts, rowKey: (entry) => entry.id, columns: agentDraftColumns, pageSize: 10, emptyState: <Empty className="section-empty" image={<BookOpen />} styles={{ image: { height: 24 } }} description={agentDraftsLoading ? "正在加载小泽草稿…" : "暂无待审阅的小泽知识草稿。"}>{knowledgeNextStep}</Empty> }}
             rowActions={(entry) => ({
               label: entry.title,
               primaryAction: { id: "review", label: "审阅", onSelect: () => onNavigate?.(knowledgeEntryHref({ entryId: entry.id })) },
@@ -432,24 +430,24 @@ export function KnowledgeAdminPage({ repository, capability, onNavigate, organiz
           !canManage ? <p className="rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground">索引健康与重建操作需要知识管理员权限。</p> :
           <AdminListPage label="检索索引健康" headerContent={<></>}
             headerActions={<>
-              <Button variant="outline" size="sm" onClick={() => void rescanReferenceSuggestions()} disabled={rescanPending || rebuildPending || indexLoading} aria-busy={rescanPending || undefined}><RefreshCw data-icon="inline-start" />重新检测建议关联</Button>
-              <Button variant="outline" size="sm" onClick={() => void rebuildIndex()} disabled={rescanPending || rebuildPending || indexLoading} aria-busy={rebuildPending || undefined}><DatabaseZap data-icon="inline-start" />全量重建索引</Button>
-              <Button size="sm" onClick={() => void loadIndexHealth()} disabled={indexLoading} aria-busy={indexLoading || undefined}><RefreshCw data-icon="inline-start" />刷新</Button>
+              <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => void rescanReferenceSuggestions()} disabled={rescanPending || rebuildPending || indexLoading} aria-busy={rescanPending || undefined}><RefreshCw size={14} aria-hidden="true" />重新检测建议关联</Button>
+              <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => void rebuildIndex()} disabled={rescanPending || rebuildPending || indexLoading} aria-busy={rebuildPending || undefined}><DatabaseZap size={14} aria-hidden="true" />全量重建索引</Button>
+              <Button {...actionStyle("primary", "sm")} htmlType="button" onClick={() => void loadIndexHealth()} disabled={indexLoading} aria-busy={indexLoading || undefined}><RefreshCw size={14} aria-hidden="true" />刷新</Button>
             </>}
             filterBar={indexHealth ? <p data-retrieval-mode={indexHealth.retrieval.mode} aria-label="检索模式" className="text-sm text-foreground">
               当前检索模式：<strong>{knowledgeRetrievalModeLabels[indexHealth.retrieval.mode]}</strong>
               <span className="ml-2 text-xs text-muted-foreground">pgvector {indexHealth.retrieval.vectorAvailable ? "可用" : "不可用"} · 嵌入端点{indexHealth.retrieval.embeddingConfigured ? "已配置" : "未配置"}{indexHealth.retrieval.mode === "fts_only" ? " —— 语义检索降级，知识库保持全文检索可用。" : ""}</span>
             </p> : <span className="text-sm text-muted-foreground">检索索引状态</span>}
             notice={<>{indexError ? <p role="alert" className="text-destructive">{indexError}</p> : null}{rebuildNotice ? <p role="status">{rebuildNotice}</p> : null}</>}
-            table={{ "aria-label": "知识索引状态", rows: indexHealth?.items ?? [], rowKey: (item) => item.entryId, columns: indexColumns, pageSize: 10, emptyState: <Empty className="section-empty"><EmptyHeader><EmptyMedia variant="icon"><BookOpen /></EmptyMedia><EmptyDescription>{indexLoading ? "正在加载索引状态…" : "暂无索引记录。"}</EmptyDescription></EmptyHeader>{knowledgeNextStep}</Empty> }}
+            table={{ "aria-label": "知识索引状态", rows: indexHealth?.items ?? [], rowKey: (item) => item.entryId, columns: indexColumns, pageSize: 10, emptyState: <Empty className="section-empty" image={<BookOpen />} styles={{ image: { height: 24 } }} description={indexLoading ? "正在加载索引状态…" : "暂无索引记录。"}>{knowledgeNextStep}</Empty> }}
             rowActions={(item) => ({ label: item.title, primaryAction: { id: "retry", label: "重试", disabled: indexActionPendingId !== null, onSelect: () => retryIndex(item) }, items: [] })}
             emptyState={{ message: indexLoading ? "正在加载索引状态…" : "还没有索引记录。发布知识条目后会自动进入索引队列。" }} />
         ) : (
           <AdminListPage label="已归档条目管理" headerContent={<></>}
-            headerActions={<Button size="sm" onClick={() => void loadArchived()} disabled={loading} aria-busy={loading || undefined}><RefreshCw data-icon="inline-start" />刷新</Button>}
+            headerActions={<Button {...actionStyle("primary", "sm")} htmlType="button" onClick={() => void loadArchived()} disabled={loading} aria-busy={loading || undefined}><RefreshCw size={14} aria-hidden="true" />刷新</Button>}
             filterBar={<span className="text-sm text-muted-foreground">已归档 {archivedCount} 条</span>}
             notice={<>{errorMessage ? <p role="alert" className="text-destructive">{errorMessage}</p> : null}{!canManage ? <p>当前账号没有知识治理权限；彻底删除等治理操作需要知识管理员执行。</p> : null}</>}
-            table={{ "aria-label": "已归档知识条目", rows, rowKey: (entry) => entry.id, columns, pageSize: 10, emptyState: <Empty className="section-empty"><EmptyHeader><EmptyMedia variant="icon"><BookOpen /></EmptyMedia><EmptyDescription>{loading ? "正在加载已归档条目…" : "暂无已归档条目。"}</EmptyDescription></EmptyHeader>{knowledgeNextStep}</Empty> }}
+            table={{ "aria-label": "已归档知识条目", rows, rowKey: (entry) => entry.id, columns, pageSize: 10, emptyState: <Empty className="section-empty" image={<BookOpen />} styles={{ image: { height: 24 } }} description={loading ? "正在加载已归档条目…" : "暂无已归档条目。"}>{knowledgeNextStep}</Empty> }}
             rowActions={(entry) => ({ label: entry.title,
               primaryAction: { id: "restore", label: "恢复", disabled: restorePendingId !== null, onSelect: () => restoreEntry(entry) },
               items: [
@@ -468,5 +466,6 @@ export function KnowledgeAdminPage({ repository, capability, onNavigate, organiz
       <KnowledgeFileUploadDialog open={editingEntry?.contentForm === "file"} entry={editingEntry}
         onSubmit={saveEntry} onClose={() => setEditingEntry(null)} />
     </div>
+    </DesignProvider>
   );
 }

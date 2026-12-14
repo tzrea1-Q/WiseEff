@@ -720,6 +720,14 @@ Use FilePicker for directory input. Keep the selected root in relative paths. In
 
 The node debugger defaults to 100 rows per page. Select-all applies to writable matches across pages. The configuration source tree and shared DTSI member list render 50 files per page. Paging must not switch the editor. Reveal the target page when a file or search result is selected.
 
+### Logs and knowledge
+
+Use DetailDrawer for log files, records and skill trial runs. Focus the first citation after the lines arrive. Log history displays 50 records per page and reveals a report opened by ID. Page knowledge batch previews, revisions and suggestions in groups of 20. Paging must preserve the complete operation scope.
+
+The browse button in FileDropZone owns keyboard focus while the hidden FilePicker invokes the OS. Use a labelled `<FilePicker visible />` for standalone fields. Keep the replacement field empty when editing an existing file so metadata changes preserve its contents.
+
+In jsdom behavioral tests, DesignProvider uses Ant Design’s zeroRuntime option to avoid repeatedly parsing injected stylesheets. Tests still mount the real components, with their theme tokens, focus, accessible names and events. Verify CSS, layout, contrast and light/dark rendering in the browser quality lanes with runtime styles enabled.
+
 ### Adding a screen
 
 1. Select a layout from components/layout. Keep existing SearchField, SelectControl, ColumnFilter, tree pickers, ViewSwitch, ConfirmDialog and toast semantics. Use Ant Form for new controlled field groups without a second draft or a nested form. Use Ant Select for new selection needs outside the shared single-select contract. Keep raw Modal, Drawer, static messages, deep imports and global resets out of feature code.

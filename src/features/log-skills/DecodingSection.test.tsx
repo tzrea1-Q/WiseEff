@@ -35,15 +35,15 @@ describe("register decoding workspace", () => {
   it("lists map, frame and extractor references before deleting a register", async () => {
     setup(undefined, false, { ...spec, frames: { packet: { fields: [{ name: "status", type: "register", register: "REG0C", length: 1 }] } },
       extractors: [{ id: "direct", pattern: "(?<v>.+)", fields: { v: { type: "uint", decode: { register: "REG0C" } } } }] });
-    await userEvent.click(screen.getByRole("button", { name: "删除寄存器" }));
+    fireEvent.click(screen.getByRole("button", { name: "删除寄存器" }));
     const dialog = screen.getByRole("dialog");
     expect(dialog).toHaveTextContent("映射 charger：0x0C");
     expect(dialog).toHaveTextContent("帧 packet：status");
     expect(dialog).toHaveTextContent("抽取字段 direct.v");
-    await userEvent.click(within(dialog).getByRole("button", { name: "取消" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "取消" }));
     expect(screen.getByRole("textbox", { name: "寄存器标识" })).toHaveValue("REG0C");
-    await userEvent.click(screen.getByRole("button", { name: "删除寄存器" }));
-    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "删除寄存器" }));
+    fireEvent.click(screen.getByRole("button", { name: "删除寄存器" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "删除寄存器" }));
     await userEvent.click(screen.getByRole("tab", { name: "代码视图" }));
     const saved = parse((screen.getByRole("textbox", { name: "代码视图 · YAML" }) as HTMLTextAreaElement).value);
     expect(saved.registers).toEqual({});
@@ -165,16 +165,16 @@ describe("register decoding workspace", () => {
     expect(screen.queryByText("CHRG_FAULT = 2 · thermal_shutdown")).not.toBeInTheDocument();
   });
   it("edits every field property and round trips the same form spec through YAML", async () => {
-    setup();
-    fireEvent.change(screen.getByRole("textbox", { name: "字段 1 位范围" }), { target: { value: "7:6" } });
-    fireEvent.blur(screen.getByRole("textbox", { name: "字段 1 位范围" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "字段 1 名称" }), { target: { value: "STATUS" } });
-    fireEvent.change(screen.getByRole("textbox", { name: "字段 1 枚举" }), { target: { value: '{"0":"normal"}' } });
-    fireEvent.change(screen.getByRole("spinbutton", { name: "字段 1 比例" }), { target: { value: "0.5" } });
-    fireEvent.change(screen.getByRole("spinbutton", { name: "字段 1 偏移" }), { target: { value: "-1" } });
-    fireEvent.change(screen.getByRole("textbox", { name: "字段 1 单位" }), { target: { value: "mV" } });
-    fireEvent.click(screen.getByRole("checkbox", { name: "字段 1 有符号" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "字段 1 说明" }), { target: { value: "Physical status" } });
+    setup(undefined, false, { ...spec, registers: { REG0C: { width: 8, fields: [{ bits: [7, 7], name: "WATCHDOG_FAULT" }] } } });
+    fireEvent.change(screen.getByLabelText("字段 1 位范围"), { target: { value: "7:6" } });
+    fireEvent.blur(screen.getByLabelText("字段 1 位范围"));
+    fireEvent.change(screen.getByLabelText("字段 1 名称"), { target: { value: "STATUS" } });
+    fireEvent.change(screen.getByLabelText("字段 1 枚举"), { target: { value: '{"0":"normal"}' } });
+    fireEvent.change(screen.getByLabelText("字段 1 比例"), { target: { value: "0.5" } });
+    fireEvent.change(screen.getByLabelText("字段 1 偏移"), { target: { value: "-1" } });
+    fireEvent.change(screen.getByLabelText("字段 1 单位"), { target: { value: "mV" } });
+    fireEvent.click(screen.getByLabelText("字段 1 有符号"));
+    fireEvent.change(screen.getByLabelText("字段 1 说明"), { target: { value: "Physical status" } });
     await userEvent.click(screen.getByRole("tab", { name: "代码视图" }));
     const editor = screen.getByRole("textbox", { name: "代码视图 · YAML" });
     const result = parse((editor as HTMLTextAreaElement).value);
@@ -182,12 +182,12 @@ describe("register decoding workspace", () => {
     expect(parsingSpecSchema.safeParse(result).success).toBe(true);
     fireEvent.change(editor, { target: { value: stringify(result) } });
     await userEvent.click(screen.getByRole("tab", { name: "表单" }));
-    expect(screen.getByRole("textbox", { name: "字段 1 名称" })).toHaveValue("STATUS");
-    expect(screen.getByRole("spinbutton", { name: "字段 1 比例" })).toHaveValue(0.5);
+    expect(screen.getByLabelText("字段 1 名称")).toHaveValue("STATUS");
+    expect(screen.getByLabelText("字段 1 比例")).toHaveValue(0.5);
   });
   it("previews paste errors per line and imports only valid rows", async () => {
     setup();
-    await userEvent.click(screen.getByRole("button", { name: "粘贴寄存器表" }));
+    fireEvent.click(screen.getByRole("button", { name: "粘贴寄存器表" }));
     const dialog = screen.getByRole("dialog", { name: "粘贴寄存器表" });
     fireEvent.change(within(dialog).getByRole("textbox", { name: "数据手册表格" }), { target: { value: "Bits,Name,Description\n7:5,FLAGS,Status\nbad,BROKEN,Bad range\n2:0,FAULT,Fault" } });
     const table = within(dialog).getByRole("table", { name: "寄存器表预览" });
@@ -200,11 +200,36 @@ describe("register decoding workspace", () => {
     expect(invalidRow.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
     expect(within(table).getByText(/FLAGS/).closest("tr")).toHaveAttribute("data-tone", "valid");
     expect(within(table).getByText("3")).toBeVisible();
-    await userEvent.click(within(dialog).getByRole("button", { name: "替换当前字段并导入（2）" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "替换当前字段并导入（2）" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "字段 1 名称" })).toHaveValue("FLAGS");
-    expect(screen.getByRole("textbox", { name: "字段 2 名称" })).toHaveValue("FAULT");
+    expect(screen.getByLabelText("字段 1 名称")).toHaveValue("FLAGS");
+    expect(screen.getByLabelText("字段 2 名称")).toHaveValue("FAULT");
     expect(screen.queryByRole("textbox", { name: "字段 3 名称" })).not.toBeInTheDocument();
+  });
+  it("imports valid fields across preview pages and edits the original row on the last field page", async () => {
+    setup(undefined, false, { ...spec, registers: { REG0C: { width: 32, fields: [] } } });
+    fireEvent.click(screen.getByRole("button", { name: "粘贴寄存器表" }));
+    const dialog = within(screen.getByRole("dialog", { name: "粘贴寄存器表" }));
+    const lines = Array.from({ length: 16 }, (_, index) => `${index},BIT_${index}`);
+    lines.push(...Array(34).fill("bad,BROKEN"), "16,LAST_FIELD");
+    fireEvent.change(dialog.getByLabelText("数据手册表格"), { target: { value: lines.join("\n") } });
+    const preview = () => within(dialog.getByRole("table", { name: "寄存器表预览" }));
+    await waitFor(() => expect(preview().getByText(/BIT_0/)).toBeVisible());
+    expect(preview().queryByText(/LAST_FIELD/)).toBeNull();
+    fireEvent.click(within(dialog.getByTitle("2")).getByRole("button"));
+    await waitFor(() => expect(preview().getByText(/LAST_FIELD/)).toBeVisible());
+    fireEvent.click(dialog.getByRole("button", { name: "替换当前字段并导入（17）" }));
+    expect(screen.getByLabelText("字段 1 名称")).toHaveValue("BIT_0");
+    expect(screen.queryByLabelText("字段 17 名称")).toBeNull();
+    fireEvent.click(within(screen.getByTitle("2")).getByRole("button"));
+    const last = screen.getByLabelText("字段 17 名称");
+    expect(last).toHaveValue("LAST_FIELD");
+    fireEvent.change(last, { target: { value: "UPDATED" } });
+    fireEvent.click(within(screen.getByTitle("1")).getByRole("button"));
+    expect(screen.getByLabelText("字段 1 名称")).toHaveValue("BIT_0");
+    fireEvent.click(screen.getByText("新增字段"));
+    expect(screen.getByLabelText("字段 17 名称")).toHaveValue("UPDATED");
+    expect(screen.getByLabelText("字段 18 名称")).toBeVisible();
   });
   it("rejects oversized or overlong pastes inline and recovers to an importable preview", async () => {
     setup();
@@ -255,11 +280,11 @@ describe("register decoding workspace", () => {
   });
   it("omits cleared optional field properties from YAML", async () => {
     setup();
-    fireEvent.change(screen.getByRole("textbox", { name: "字段 2 枚举" }), { target: { value: "" } });
-    fireEvent.change(screen.getByRole("spinbutton", { name: "字段 2 比例" }), { target: { value: "2" } });
-    fireEvent.change(screen.getByRole("spinbutton", { name: "字段 2 比例" }), { target: { value: "" } });
-    fireEvent.change(screen.getByRole("textbox", { name: "字段 2 单位" }), { target: { value: "V" } });
-    fireEvent.change(screen.getByRole("textbox", { name: "字段 2 单位" }), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("字段 2 枚举"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("字段 2 比例"), { target: { value: "2" } });
+    fireEvent.change(screen.getByLabelText("字段 2 比例"), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("字段 2 单位"), { target: { value: "V" } });
+    fireEvent.change(screen.getByLabelText("字段 2 单位"), { target: { value: "" } });
     await userEvent.click(screen.getByRole("tab", { name: "代码视图" }));
     const result = parse((screen.getByRole("textbox", { name: "代码视图 · YAML" }) as HTMLTextAreaElement).value);
     expect(result.registers.REG0C.fields[1]).toEqual({ bits: [5, 4], name: "CHRG_FAULT" });

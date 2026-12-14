@@ -1,6 +1,8 @@
 import { DataTable, type Column } from "@/components/admin/DataTable";
 import { SectionEmpty } from "@/components/common/SectionState";
-import { Badge } from "@/components/ui/badge";
+import { Button, Tag } from "antd";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { FileText } from "lucide-react";
 import type { LogLineTemplate, LogSignal, LogSignalAnchor, LogSignalSummary } from "@/domain/logs/types";
 import { SEVERITY_LABELS } from "@/domain/prototype/types";
@@ -41,21 +43,20 @@ export function SignalsTab({ summary, rawFilePath, rawLineCount, fileCount, allF
   const anchorChip = (anchor: LogSignalAnchor, templateLocation = false) => {
     const available = anchor.line > 0 && (allFilesAvailable || (anchor.file === rawFilePath && anchor.line <= rawLineCount));
     const label = templateLocation && fileCount === 1 ? `第 ${anchor.line} 行` : `${anchor.file}:${anchor.line}`;
-    return <Badge asChild variant="outline" key={`${anchor.file}:${anchor.line}`}
-      className={templateLocation ? "max-w-full gap-0 whitespace-nowrap" : "h-auto max-w-full whitespace-normal break-all text-left"}>
-      <button type="button" disabled={!available} onClick={() => onAnchor(anchor)}
+    return <Button {...actionStyle("outline", "sm")} key={`${anchor.file}:${anchor.line}`}
+      className={templateLocation ? "logs-template-location max-w-full gap-0 whitespace-nowrap" : "logs-signal-location h-auto max-w-full whitespace-normal break-all text-left"}
+      disabled={!available} onClick={() => onAnchor(anchor)}
         aria-label={label} title={`${anchor.file}:${anchor.line} · ${anchor.content}${available ? "" : " · 当前原始日志视图未包含此行"}`}>
         {templateLocation && fileCount !== 1 ? <>
           <span dir="rtl" className="min-w-0 truncate text-left"><bdi dir="ltr">{anchor.file}</bdi></span>
           <span className="shrink-0">:{anchor.line}</span>
         </> : label}
-      </button>
-    </Badge>;
+    </Button>;
   };
   const signalColumns: Column<LogSignal>[] = [
     { key: "title", header: "信号", widthClass: "w-1/4", render: (signal) => <span className="break-words">{signalTitle(signal)}</span> },
-    { key: "source", header: "来源", widthClass: "w-20", className: "whitespace-nowrap", render: (signal) => <Badge variant="secondary">{signal.source === "generic" ? "通用" : "技能"}</Badge> },
-    { key: "severity", header: "级别", widthClass: "w-20", className: "whitespace-nowrap", render: (signal) => <Badge variant={signal.severity === "Critical" ? "destructive" : "outline"}>{signalLevel(signal)}</Badge> },
+    { key: "source", header: "来源", widthClass: "w-20", className: "whitespace-nowrap", render: (signal) => <Tag>{signal.source === "generic" ? "通用" : "技能"}</Tag> },
+    { key: "severity", header: "级别", widthClass: "w-20", className: "whitespace-nowrap", render: (signal) => <Tag color={signal.severity === "Critical" ? "error" : undefined}>{signalLevel(signal)}</Tag> },
     { key: "count", header: "次数", widthClass: "w-24", className: "whitespace-nowrap", align: "right", sortAccessor: (signal) => signal.count, render: (signal) => signal.count },
     { key: "anchors", header: "日志位置", render: (signal) => <div className="flex flex-wrap gap-1">{signal.anchors.map((anchor) => anchorChip(anchor))}</div> }
   ];
@@ -73,7 +74,7 @@ export function SignalsTab({ summary, rawFilePath, rawLineCount, fileCount, allF
       key: kind, title: kindLabels[kind] ?? "其他信号", rows: genericSignals.filter((signal) => signal.kind === kind)
     }))
   ].filter((group) => group.rows.length);
-  return <section aria-label="日志信号" className="space-y-4 p-3">
+  return <DesignProvider><section aria-label="日志信号" className="space-y-4 p-3">
     {summary?.truncated || summary?.reason ? <p role="status" className="text-sm text-muted-foreground">
       {summary.reason ? truncationMessages[summary.reason] : "信号提取结果不完整，请结合原始日志核对。"}
     </p> : null}
@@ -89,5 +90,5 @@ export function SignalsTab({ summary, rawFilePath, rawLineCount, fileCount, allF
         emptyState={<SectionEmpty icon={<FileText aria-hidden size={20} />} message="暂无行模板。" />} />
       {summary?.truncatedTemplates ? <p className="text-sm text-muted-foreground">行模板已达上限，仅显示已保留的模板。</p> : null}
     </section>
-  </section>;
+  </section></DesignProvider>;
 }

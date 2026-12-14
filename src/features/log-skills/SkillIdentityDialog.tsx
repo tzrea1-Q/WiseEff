@@ -1,9 +1,9 @@
+import { Button, Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { useRef, useState } from "react";
 import { withOrganizationScope } from "@/infrastructure/http/organizationScope";
 import { ModalDialog } from "@/components/common/ModalDialog";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { WiseEffApiError } from "@/infrastructure/http/apiClient";
 import type { LogDomain } from "@/domain/logs/types";
 import type { LogDomainUpdateInput } from "@/application/ports/LogAnalysisRepository";
@@ -18,7 +18,7 @@ export function SkillIdentityDialog({ skill, restore, onSave, onSaved, onDismiss
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<{ message: string; conflict?: { id: string; name: string } }>();
   const nameRef = useRef<HTMLInputElement>(null);
-  return <ModalDialog open describedBy onDismiss={pending ? undefined : onDismiss} initialFocusRef={nameRef} className="skill-authoring-dialog modal-card--md">
+  return <DesignProvider><ModalDialog open describedBy onDismiss={pending ? undefined : onDismiss} initialFocusRef={nameRef} className="skill-authoring-dialog modal-card--md">
     {({ titleId, descriptionId }) => <form noValidate onSubmit={(event) => {
       event.preventDefault();
       if (pending) return;
@@ -34,15 +34,14 @@ export function SkillIdentityDialog({ skill, restore, onSave, onSaved, onDismiss
     }}>
       <h2 id={titleId}>{restore ? "恢复技能" : "修改技能名称"}</h2>
       <p id={descriptionId}>{restore ? "恢复同一技能及其版本、历史和链接；仅已发布版本可用于分析，已吊销的集成凭据不会重新启用。" : "修改名称会保留技能标识、版本、历史分析和既有链接。"}</p>
-      <div className="grid gap-2"><Label htmlFor="skill-identity-name">名称</Label>
-        <Input id="skill-identity-name" ref={nameRef} required maxLength={120} value={name} disabled={pending}
+      <div className="grid gap-2"><label data-slot="label" className="text-sm font-medium" htmlFor="skill-identity-name">名称</label>
+        <Input id="skill-identity-name" ref={(control) => { nameRef.current = control?.input ?? null; }} required maxLength={120} value={name} disabled={pending}
           aria-invalid={!!error} aria-describedby={error ? "skill-identity-error" : undefined} onChange={event => setName(event.target.value)} /></div>
-      {error ? <div id="skill-identity-error" role="alert"><p>{error.message}</p>{error.conflict ? <Button asChild variant="link">
-        <a href={withOrganizationScope(`/log-admin/skills/${encodeURIComponent(error.conflict.id)}`, organizationId)} onClick={event => {
+      {error ? <div id="skill-identity-error" role="alert"><p>{error.message}</p>{error.conflict ? <Button {...actionStyle("link")} href={withOrganizationScope(`/log-admin/skills/${encodeURIComponent(error.conflict.id)}`, organizationId)} onClick={event => {
           if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); onNavigate(event.currentTarget.getAttribute("href")!); }
-        }}>查看占用技能「{error.conflict.name}」</a></Button> : null}</div> : null}
-      <div className="dialog-actions"><Button type="button" variant="outline" disabled={pending} onClick={onDismiss}>取消</Button>
-        <Button type="submit" disabled={pending} aria-busy={pending}>{pending ? "保存中…" : restore ? "恢复技能" : "保存名称"}</Button></div>
+        }}>查看占用技能「{error.conflict.name}」</Button> : null}</div> : null}
+      <div className="dialog-actions"><Button {...actionStyle("outline")} htmlType="button" disabled={pending} onClick={onDismiss}>取消</Button>
+        <Button {...actionStyle("primary")} htmlType="submit" disabled={pending} aria-busy={pending}>{pending ? "保存中…" : restore ? "恢复技能" : "保存名称"}</Button></div>
     </form>}
-  </ModalDialog>;
+  </ModalDialog></DesignProvider>;
 }

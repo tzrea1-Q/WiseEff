@@ -50,14 +50,27 @@ describe("skill dry-run drawer", () => {
     expect(screen.queryByRole("dialog", { name: "日志文件" })).not.toBeInTheDocument();
     expect(repository.getSkillDryRunLines).not.toHaveBeenCalled();
     for (const citation of within(drawer).getAllByRole("button", { name: "sample.log:2" })) {
+      citation.focus();
       fireEvent.click(citation);
       const file = await screen.findByRole("dialog", { name: "日志文件" });
       const line = await within(file).findByLabelText("引用日志第 2 行");
       expect(line).toHaveTextContent("temperature=90");
       expect(line).toHaveAttribute("data-highlighted", "true");
       expect(repository.getSkillDryRunLines).toHaveBeenLastCalledWith("skill", "dry-run", "sample.log", 1, 101);
-      fireEvent.click(within(file).getByRole("button", { name: "Close" }));
+      fireEvent.click(within(file).getByRole("button", { name: "关闭" }));
+      expect(citation).toHaveFocus();
     }
+    const citation = within(drawer).getAllByRole("button", { name: "sample.log:2" })[0];
+    citation.focus();
+    fireEvent.click(citation);
+    const file = await screen.findByRole("dialog", { name: "日志文件" });
+    await within(file).findByLabelText("引用日志第 2 行");
+    fireEvent.keyDown(file, { key: "Escape" });
+    expect(file).not.toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(citation).toHaveFocus();
+    fireEvent.keyDown(drawer, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledOnce();
   });
 
   it("shows failed runs and allows retrying a failed status request", async () => {

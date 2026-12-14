@@ -220,6 +220,32 @@ describe("LogsPage · Header", () => {
     expect(provenance).toHaveTextContent("技能：历史设备诊断 v3");
     expect(within(provenance).queryByRole("link")).not.toBeInTheDocument();
   });
+  it("历史分页定位深链，跨页搜索和键盘选择不丢失当前报告", async () => {
+    const logs = Array.from({ length: 102 }, (_, index) => ({
+      ...initialState.logs[0], id: `history-${index}`, fileName: `record-${index}.log`,
+      capturedAt: new Date(Date.UTC(2026, 11, 1, 0, 0, 102 - index)).toISOString()
+    }));
+    window.history.replaceState(null, "", "/logs?logId=history-101");
+    render(<LogsPage search="" state={{ ...userState, logs }} dispatch={() => undefined} onNavigate={() => undefined} />);
+    const history = screen.getByRole("complementary", { name: "历史日志记录" });
+    const search = within(history).getByRole("searchbox", { name: "搜索日志记录" });
+    expect(history.querySelectorAll(".history-item")).toHaveLength(2);
+    expect(within(history).getByRole("button", { name: /record-101\.log/, pressed: true })).toBeVisible();
+    expect(within(history).getByRole("button", { name: "下一页" })).toBeDisabled();
+    fireEvent.click(within(history).getByRole("button", { name: "上一页" }));
+    expect(history.querySelectorAll(".history-item")).toHaveLength(50);
+    expect(within(history).getByText("2 / 3")).toBeVisible();
+    fireEvent.change(search, { target: { value: "record-0.log" } });
+    expect(within(history).queryByRole("navigation", { name: "历史日志分页" })).toBeNull();
+    expect(window.location.search).toBe("?logId=history-101");
+    within(history).getByRole("button", { name: /record-0\.log/ }).focus();
+    await userEvent.keyboard("{Enter}");
+    expect(window.location.search).toBe("?logId=history-0");
+    fireEvent.change(search, { target: { value: "" } });
+    expect(within(history).getByText("1 / 3")).toBeVisible();
+    expect(within(history).getByRole("button", { name: /record-0\.log/, pressed: true })).toBeVisible();
+  });
+
   it("历史记录按上传时间倒序，搜索与状态筛选仅过滤列表", async () => {
     const logs = [
       { ...initialState.logs[0], id: "old", fileName: "旧记录.log", capturedAt: "2026-10-17T10:00:00Z", status: "Complete" as const },
@@ -591,15 +617,19 @@ describe("LogsPage · Header", () => {
   it("二元反馈可立即提交有帮助，再改为带可选说明的没帮助", async () => {
     window.history.replaceState(null, "", "/logs");
     render(<App initialAppState={userState} />);
-    fireEvent.click(await screen.findByRole("button", { name: /usb_pd_negotiation/ }));
-    fireEvent.click(screen.getByRole("button", { name: "有帮助" }));
-    expect(await screen.findByText("已反馈：有帮助")).toBeInTheDocument();
+    const history = await screen.findByRole("complementary", { name: "历史日志记录" });
+    fireEvent.click(within(history).getByRole("button", { name: /usb_pd_negotiation/ }));
+    const feedback = within(screen.getByRole("group", { name: "分析反馈" }));
+    fireEvent.click(feedback.getByRole("button", { name: "有帮助" }));
+    expect(await feedback.findByText("已反馈：有帮助")).toBeInTheDocument();
+    expect(feedback.getByRole("button", { name: "有帮助", pressed: true })).toBeEnabled();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "没帮助" }));
+    fireEvent.click(feedback.getByRole("button", { name: "没帮助" }));
     const dialog = screen.getByRole("dialog", { name: "没帮助" });
     fireEvent.change(within(dialog).getByLabelText("补充说明（可选）"), { target: { value: "证据链缺少温控阈值来源" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "提交反馈" }));
-    expect(await screen.findByText("已反馈：没帮助")).toBeInTheDocument();
+    expect(await feedback.findByText("已反馈：没帮助")).toBeInTheDocument();
+    expect(feedback.getByRole("button", { name: "没帮助", pressed: true })).toBeEnabled();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 

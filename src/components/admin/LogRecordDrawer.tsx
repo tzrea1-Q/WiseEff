@@ -1,10 +1,12 @@
 import { Archive, ExternalLink, FileDown, RefreshCw, ThumbsUp, TriangleAlert } from "lucide-react";
 import { DecodedFields } from "@/features/log-analysis/DecodedFields";
 import { useEffect, useState } from "react";
-import { Button } from "@/components/ui/button";
+import { Button } from "antd";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { RowActionMenu } from "@/components/common/RowActionMenu";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { DetailDrawer } from "@/components/design-system/DetailDrawer";
 import { cn } from "@/lib/utils";
 import { formatPercent, normalizePercentValue } from "@/domain/format/formatPercent";
 import { classifyAnalysisDegradation } from "@/domain/logs/analysisProvenance";
@@ -60,9 +62,9 @@ function ExportAnalysisCaseDraftDialog({ record, onClose, confirmExport }: {
       {confirmExport && record.skillRevision ? <p className="text-sm">下载结论草稿后，同组织同技能的分析可将此结论作为历史线索。</p> : null}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <div className="flex flex-wrap justify-end gap-2">
-        <Button variant="outline" onClick={onClose}>关闭</Button>
-        <Button variant="outline" onClick={() => download("log.txt", draft.logText)}>下载 log.txt</Button>
-        <Button onClick={downloadCase}>下载 case.yaml 草稿</Button>
+        <Button {...actionStyle("outline")} htmlType="button" onClick={onClose}>关闭</Button>
+        <Button {...actionStyle("outline")} htmlType="button" onClick={() => download("log.txt", draft.logText)}>下载 log.txt</Button>
+        <Button {...actionStyle("primary")} htmlType="button" onClick={downloadCase}>下载 case.yaml 草稿</Button>
       </div>
     </div>}
   </ModalDialog>;
@@ -80,7 +82,7 @@ function DrawerProvenanceBadges({ record }: { record: LogRecord }) {
         {degraded ? (
           <span
             role="status"
-            className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900"
+            className="inline-flex items-center gap-1 rounded-full border border-[var(--warning)] bg-[var(--warning-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--warning)]"
           >
             <TriangleAlert className="size-3" />
             {degraded.label}
@@ -93,7 +95,7 @@ function DrawerProvenanceBadges({ record }: { record: LogRecord }) {
         ) : null}
       </div>
       {degraded ? (
-        <p className="rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] leading-relaxed text-amber-900">
+        <p className="rounded-md border border-[var(--warning)] bg-[var(--warning-soft)] px-2.5 py-1.5 text-[11px] leading-relaxed text-[var(--warning)]">
           {degraded.reason}
         </p>
       ) : null}
@@ -172,25 +174,73 @@ export function LogRecordDrawer({
   const sizeBytes = record.files?.length ? record.files.reduce((total, file) => total + file.sizeBytes, 0) : record.fileSizeMB * 1024 ** 2;
 
   return (
-    <>
-    <Sheet
-      open={open && !casePrefill && !exportDraftOpen}
-      onOpenChange={(isOpen) => {
-        if (!isOpen) {
-          onClose();
-        }
-      }}
-    >
-      <SheetContent side="right" className="flex w-full gap-0 p-0 sm:max-w-[520px]">
-        <SheetHeader className="gap-1 border-b border-border p-4">
-          <SheetTitle className="truncate text-base">{record.fileName}</SheetTitle>
-          <span className="font-mono text-xs text-muted-foreground">报告 ID：{record.reportId}</span>
-          <SheetDescription className="text-xs">
-            {formatBytes(sizeBytes)}
-          </SheetDescription>
-        </SheetHeader>
-
-        <div className="flex-1 space-y-4 overflow-y-auto p-4">
+    <DesignProvider>
+    {open && !casePrefill && !exportDraftOpen ? (
+      <DetailDrawer title={record.fileName} pending={false} onDismiss={onClose}
+        description={<div className="flex flex-wrap justify-between gap-1 text-xs">
+          <span className="font-mono">报告 ID：{record.reportId}</span>
+          <span>{formatBytes(sizeBytes)}</span>
+        </div>}
+        actions={<>
+          <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => onNavigateToWorkbench(record.id)}>
+            <ExternalLink size={14} aria-hidden="true" />
+            打开报告
+          </Button>
+          <Button {...actionStyle("secondary", "sm")} htmlType="button"
+            disabled={!canAct || reanalyzePending}
+            aria-busy={reanalyzePending || undefined}
+            title={canAct ? undefined : "需要编辑者或管理员权限"}
+            onClick={() => onReanalyze(record.id)}
+          >
+            <RefreshCw size={14} aria-hidden="true" />
+            重新分析
+          </Button>
+          <Button {...actionStyle("outline", "sm")} htmlType="button"
+            disabled={!canAct || feedbackPending}
+            aria-busy={feedbackPending || undefined}
+            title={canAct ? undefined : "需要编辑者或管理员权限"}
+            onClick={() => onSubmitHelpfulFeedback?.(record.id)}
+          >
+            <ThumbsUp size={14} aria-hidden="true" />
+            有帮助
+          </Button>
+          {record.logDomainId ? <div className="flex max-w-full flex-col items-start gap-1">
+          <Button {...actionStyle("outline", "sm")} htmlType="button"
+            disabled={Boolean(caseDisabledReason)}
+            aria-busy={casePending || undefined}
+            aria-describedby={caseDisabledReason ? "drawer-save-case-reason" : undefined}
+            onClick={() => {
+              setCasePending(true);
+              setCaseError("");
+              void skillRepository!.getAnalysisCasePrefill!(record.id)
+                .then((prefill) => setCasePrefill({ ...prefill, sourceRecordId: record.id }))
+                .catch(() => setCaseError("无法加载分析用例，请重试。"))
+                .finally(() => setCasePending(false));
+            }}
+          >
+            <FileDown size={14} aria-hidden="true" />
+            存为分析用例
+          </Button>
+          {caseDisabledReason ? <p id="drawer-save-case-reason" className="text-xs text-muted-foreground">{caseDisabledReason}</p> : null}
+          </div> : null}
+          <Button {...actionStyle("destructive", "sm")} htmlType="button"
+            disabled={!canAct || archivePending}
+            aria-busy={archivePending || undefined}
+            title={canAct ? undefined : "需要编辑者或管理员权限"}
+            onClick={() => onArchive(record.id)}
+          >
+            <Archive size={14} aria-hidden="true" />
+            归档
+          </Button>
+          <RowActionMenu label={record.fileName} items={[{
+            id: "export-analysis-case-draft", label: "导出分析用例草稿",
+            disabled: detailPending || detailFailed || record.status !== "Complete" || record.rawLines.length === 0,
+            title: "导出已完成分析及原始日志，人工脱敏后可加入分析用例库。",
+            onSelect: () => setExportDraftOpen(true)
+          }]} />
+          {caseError ? <p role="alert" className="text-sm text-destructive">{caseError}</p> : null}
+        </>}>
+        <div className="space-y-4">
           <section>
             <h4 className="text-xs font-semibold uppercase text-muted-foreground">结论</h4>
             <p className="mt-2 text-sm text-foreground">{record.conclusion}</p>
@@ -229,7 +279,7 @@ export function LogRecordDrawer({
             {detailPending ? <p role="status" className="mt-2 text-sm text-muted-foreground">正在加载详情…</p>
               : detailFailed ? <div className="mt-2 flex items-center gap-2">
                 <p role="alert" className="text-sm text-destructive">无法加载详情，请重试。</p>
-                <Button variant="outline" size="sm" onClick={() => setDetailAttempt((attempt) => attempt + 1)}>重试</Button>
+                <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => setDetailAttempt((attempt) => attempt + 1)}>重试</Button>
               </div> : <ul aria-label="证据条目" className="mt-2 rounded-lg bg-muted/40 px-3">
               {record.evidence.map((evidence) => (
                 <li key={evidence.id} className="flex flex-col items-start gap-2 border-t border-border py-3 text-xs leading-relaxed text-muted-foreground first:border-t-0">
@@ -258,83 +308,14 @@ export function LogRecordDrawer({
             </ul>
           </section>
         </div>
-
-        <div className="flex flex-wrap items-center gap-2 border-t border-border p-4">
-          <Button variant="outline" size="sm" onClick={() => onNavigateToWorkbench(record.id)}>
-            <ExternalLink data-icon="inline-start" />
-            打开报告
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={!canAct || reanalyzePending}
-            aria-busy={reanalyzePending || undefined}
-            title={canAct ? undefined : "需要编辑者或管理员权限"}
-            onClick={() => onReanalyze(record.id)}
-          >
-            <RefreshCw data-icon="inline-start" />
-            重新分析
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={!canAct || feedbackPending}
-            aria-busy={feedbackPending || undefined}
-            title={canAct ? undefined : "需要编辑者或管理员权限"}
-            onClick={() => onSubmitHelpfulFeedback?.(record.id)}
-          >
-            <ThumbsUp data-icon="inline-start" />
-            有帮助
-          </Button>
-          {record.logDomainId ? <div className="flex max-w-full flex-col items-start gap-1">
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={Boolean(caseDisabledReason)}
-            aria-busy={casePending || undefined}
-            aria-describedby={caseDisabledReason ? "drawer-save-case-reason" : undefined}
-            onClick={() => {
-              setCasePending(true);
-              setCaseError("");
-              void skillRepository!.getAnalysisCasePrefill!(record.id)
-                .then((prefill) => setCasePrefill({ ...prefill, sourceRecordId: record.id }))
-                .catch(() => setCaseError("无法加载分析用例，请重试。"))
-                .finally(() => setCasePending(false));
-            }}
-          >
-            <FileDown data-icon="inline-start" />
-            存为分析用例
-          </Button>
-          {caseDisabledReason ? <p id="drawer-save-case-reason" className="text-xs text-muted-foreground">{caseDisabledReason}</p> : null}
-          </div> : null}
-          <Button
-            variant="destructive"
-            size="sm"
-            disabled={!canAct || archivePending}
-            aria-busy={archivePending || undefined}
-            title={canAct ? undefined : "需要编辑者或管理员权限"}
-            onClick={() => onArchive(record.id)}
-          >
-            <Archive data-icon="inline-start" />
-            归档
-          </Button>
-          <RowActionMenu label={record.fileName} items={[{
-            id: "export-analysis-case-draft", label: "导出分析用例草稿",
-            disabled: detailPending || detailFailed || record.status !== "Complete" || record.rawLines.length === 0,
-            title: "导出已完成分析及原始日志，人工脱敏后可加入分析用例库。",
-            onSelect: () => setExportDraftOpen(true)
-          }]} />
-        </div>
-
-        {caseError ? <p role="alert" className="px-4 pb-4 text-sm text-destructive">{caseError}</p> : null}
-      </SheetContent>
-    </Sheet>
+      </DetailDrawer>
+    ) : null}
     {exportDraftOpen ? <ExportAnalysisCaseDraftDialog record={record} onClose={() => setExportDraftOpen(false)}
       confirmExport={canConfirmEvalCaseDraft ? skillRepository?.confirmEvalCaseDraftExport : undefined} /> : null}
     {casePrefill ? <AnalysisCaseDialog title="存为分析用例" initial={casePrefill} availableFiles={casePrefill.files}
       originalUploads={casePrefill.originalUploads} sourceDegradation={casePrefill.sourceDegradation} onClose={() => setCasePrefill(null)} onSave={async (input) => {
         await skillRepository!.createAnalysisCase!(casePrefill.skillId, { ...input, sourceRecordId: casePrefill.sourceRecordId });
       }} /> : null}
-    </>
+    </DesignProvider>
   );
 }

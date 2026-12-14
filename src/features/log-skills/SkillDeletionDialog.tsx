@@ -1,6 +1,8 @@
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ModalDialog } from "@/components/common/ModalDialog";
-import { Button } from "@/components/ui/button";
 import { WiseEffApiError } from "@/infrastructure/http/apiClient";
 import type { SkillDeletionPreview, SkillDeletionStatus, SkillWorkspaceRepository } from "./types";
 
@@ -31,7 +33,7 @@ export function SkillDeletionDialog({ skillId, repository, initialStatus, onDism
     } catch (cause) { setError(cause instanceof WiseEffApiError ? `${cause.message} 请重试或刷新预览。` : "删除未完成，请重试；已提交的删除会安全续接。"); }
     finally { setPending(false); }
   };
-  return <ModalDialog open describedBy initialFocusRef={closeRef} onDismiss={pending ? undefined : onDismiss} className="skill-authoring-dialog modal-card--md">
+  return <DesignProvider><ModalDialog open describedBy initialFocusRef={closeRef} onDismiss={pending ? undefined : onDismiss} className="skill-authoring-dialog modal-card--md">
     {({ titleId, descriptionId }) => <form onSubmit={event => { event.preventDefault(); void purge(); }}>
       <h2 id={titleId}>彻底删除技能</h2>
       <p id={descriptionId}>{receipt ? receipt.name : preview?.name ?? "正在读取技能"}：删除后无法恢复；已发布或已有外部使用的技能须先归档。</p>
@@ -47,15 +49,15 @@ export function SkillDeletionDialog({ skillId, repository, initialStatus, onDism
         {preview.blockers.length ? <ul role="alert">{preview.blockers.map(item => <li key={item.code}>{item.message}</li>)}</ul> : null}
       </> : <p role="status">{pending ? "正在加载预览…" : "预览尚未加载。"}</p>}
       {error ? <p role="alert" className="text-destructive">{error}</p> : null}
-      <div className="dialog-actions"><Button ref={closeRef} type="button" variant="outline" disabled={pending} onClick={onDismiss}>{receipt ? "关闭" : "取消"}</Button>
-        {!receipt ? <Button type="button" variant="outline" disabled={pending} onClick={() => void load()}>刷新预览</Button> : null}
-        {receipt?.objects === "pending" ? <Button type="submit" disabled={pending}>{pending ? "清理中…" : "重试对象清理"}</Button>
-          : !receipt && preview?.canDelete ? <Button type="submit" variant="destructive" disabled={pending}>{pending ? "删除中…" : "彻底删除"}</Button> : null}
-        {!receipt && preview && !preview.canDelete && preview.status === "active" ? <Button type="button" disabled={pending} onClick={() => {
+      <div className="dialog-actions"><Button {...actionStyle("outline")} htmlType="button" ref={closeRef} disabled={pending} onClick={onDismiss}>{receipt ? "关闭" : "取消"}</Button>
+        {!receipt ? <Button {...actionStyle("outline")} htmlType="button" disabled={pending} onClick={() => void load()}>刷新预览</Button> : null}
+        {receipt?.objects === "pending" ? <Button {...actionStyle("primary")} htmlType="submit" disabled={pending}>{pending ? "清理中…" : "重试对象清理"}</Button>
+          : !receipt && preview?.canDelete ? <Button {...actionStyle("destructive")} htmlType="submit" disabled={pending}>{pending ? "删除中…" : "彻底删除"}</Button> : null}
+        {!receipt && preview && !preview.canDelete && preview.status === "active" ? <Button {...actionStyle("primary")} htmlType="button" disabled={pending} onClick={() => {
           if (!onArchive) { onNavigate("/log-admin?tab=skills"); return; }
           setPending(true); setError(""); void onArchive().then(onDismiss).catch(() => setError("归档失败，请重试。" )).finally(() => setPending(false));
         }}>{onArchive ? "归档技能" : "前往技能列表归档"}</Button> : null}
       </div>
     </form>}
-  </ModalDialog>;
+  </ModalDialog></DesignProvider>;
 }

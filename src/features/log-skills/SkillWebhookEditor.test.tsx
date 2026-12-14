@@ -88,10 +88,13 @@ describe("workspace result webhook", () => {
 
     const editor = await screen.findByTestId("domain-webhook-editor");
     const enabled = within(editor).getByRole("checkbox", { name: "启用结果回调" });
-    expect(enabled.closest("label")).toHaveClass("skill-webhook-toggle");
-    await userEvent.click(within(editor).getByText("启用结果回调", { selector: "label" }));
+    const label = enabled.closest("label")!;
+    expect(label).toHaveClass("skill-webhook-toggle");
+    const toggleText = within(label).getByText("启用结果回调");
+    expect(toggleText).toBeVisible();
+    await userEvent.click(toggleText);
     expect(enabled).not.toBeChecked();
-    await userEvent.click(within(editor).getByText("启用结果回调", { selector: "label" }));
+    await userEvent.click(toggleText);
     expect(enabled).toBeChecked();
     await waitFor(() => expect(logActions.listLogDomainWebhookDeliveries).toHaveBeenCalledWith("domain-charging", 10));
     // The secret never renders; only configured-state + last four characters do.

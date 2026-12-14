@@ -1,9 +1,12 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import App from "./App";
 import { initialState } from "./mockData";
 
 const adminState = { ...initialState, activeRoleId: "admin" };
+
+// Keep the real lazy route. Warm its module before timing DOM interactions.
+beforeAll(async () => { await import("@/LogAdminPage"); });
 
 afterEach(() => {
   cleanup();

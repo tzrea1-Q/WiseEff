@@ -269,13 +269,14 @@ describe("LogAdminPage · row click + drawer actions", () => {
     expect(getLog).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: summary.fileName }));
     expect(getLog).toHaveBeenCalledExactlyOnceWith(summary.id);
-    expect(screen.getByRole("status")).toHaveTextContent("正在加载详情…");
+    const drawer = within(screen.getByRole("dialog", { name: summary.fileName }));
+    expect(drawer.getByRole("status")).toHaveTextContent("正在加载详情…");
     expect(screen.queryByText("证据链（0）")).not.toBeInTheDocument();
     await act(async () => { loading.resolve(detail); });
     expect(await screen.findByText("证据链（6）")).toBeInTheDocument();
     expect(screen.getByText(detail.conclusion)).toBeInTheDocument();
     for (const item of detail.evidence) expect(screen.getByText(item.inference)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "打开报告" }));
+    await userEvent.click(drawer.getByRole("button", { name: "打开报告" }));
     expect(onNavigate).toHaveBeenCalledWith(`/logs?id=${detail.reportId}`);
     await userEvent.click(screen.getByRole("button", { name: summary.fileName }));
     await waitFor(() => expect(getLog).toHaveBeenCalledTimes(2));

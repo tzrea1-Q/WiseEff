@@ -1,3 +1,6 @@
+import { Button, Empty, Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { useEffect, useMemo, useState } from "react";
 import { Plus, Search } from "lucide-react";
 
@@ -10,9 +13,8 @@ import { ModalDialog } from "@/components/common/ModalDialog";
 import { SettingsLeaveGuard } from "@/components/layout/SettingsFormPage";
 import { requestSettingsLeave } from "@/application/settingsFormNavigation";
 import { SearchField } from "@/components/common/SearchField";
-import { Button } from "@/components/ui/button";
-import { Empty, EmptyHeader, EmptyMedia, EmptyDescription } from "@/components/ui/empty";
 import { KnowledgeParameterReferenceChips, referenceDisplayName } from "./KnowledgeParameterReferenceChips";
+import { useKnowledgePagination } from "./KnowledgePagination";
 
 export type KnowledgeEditorSubmit = {
   title: string;
@@ -109,10 +111,21 @@ export function KnowledgeEntryEditorDialog({
   const [suggestionPending, setSuggestionPending] = useState(false);
   const [suggestionError, setSuggestionError] = useState("");
   const [suggestionReload, setSuggestionReload] = useState(0);
+  const groupedSuggestions = useMemo(() => {
+    const groups = new Map<string, KnowledgeReferenceSuggestion[]>();
+    for (const item of suggestions) {
+      const group = groups.get(item.propertyKey);
+      if (group) group.push(item);
+      else groups.set(item.propertyKey, [item]);
+    }
+    return Array.from(groups.values()).flat();
+  }, [suggestions]);
+  const { page, visible, pager, reset } = useKnowledgePagination(groupedSuggestions, "建议关联分页");
 
   useEffect(() => {
     if (!open || !entry || !suggestionRepository) return;
     let cancelled = false;
+    reset();
     setSuggestions([]);
     setSuggestionError("");
     setSuggestionLoading(true);
@@ -122,7 +135,7 @@ export function KnowledgeEntryEditorDialog({
       if (!cancelled) setSuggestionError(presentError(error, "建议读取失败，请重试。"));
     }).finally(() => { if (!cancelled) setSuggestionLoading(false); });
     return () => { cancelled = true; };
-  }, [open, entry, suggestionRepository, suggestionReload]);
+  }, [open, entry, suggestionRepository, suggestionReload, reset]);
 
   async function decideSuggestions(item?: KnowledgeReferenceSuggestion, accept = true) {
     if (!entry || !suggestionRepository || suggestionPending) return;
@@ -202,8 +215,10 @@ export function KnowledgeEntryEditorDialog({
     try {
       const page = await parameterReferencePicker.search(specQuery.trim(), nextCursor, catalogReleaseId);
       if (page.catalogReleaseId !== catalogReleaseId) throw new Error("目录发布已变化，请重新检索。");
-      setSpecOptions((current) => [...current, ...page.items.filter((item) =>
-        !current.some((existing) => existing.definitionId === item.definitionId))]);
+      setSpecOptions((current) => {
+        const displayed = new Set(current.map((item) => item.definitionId));
+        return [...current, ...page.items.filter((item) => !displayed.has(item.definitionId))];
+      });
       setNextCursor(page.nextCursor);
     } catch (searchError) {
       setReferenceError(presentError(searchError, "后续定义加载失败，请重新检索。"));
@@ -267,11 +282,11 @@ export function KnowledgeEntryEditorDialog({
 
   const saving = pending || suggestionPending || referencePendingSpecId !== null;
   return (
-    <><SettingsLeaveGuard dirty={open && !referencesOnly && (title !== (entry?.title ?? "") || tagsText !== (entry?.tags.join(", ") ?? "") || content !== (entry?.contentMarkdown ?? ""))} saving={saving} />
+    <DesignProvider><SettingsLeaveGuard dirty={open && !referencesOnly && (title !== (entry?.title ?? "") || tagsText !== (entry?.tags.join(", ") ?? "") || content !== (entry?.contentMarkdown ?? ""))} saving={saving} />
     <ModalDialog
       open={open}
       onDismiss={saving ? undefined : requestClose}
-      className="knowledge-editor-dialog flex max-h-[min(920px,calc(100dvh-48px))] w-[min(1080px,calc(100vw-48px))] flex-col gap-4 overflow-hidden rounded-xl bg-card p-5 shadow-xl"
+      className="knowledge-editor-dialog flex max-h-[min(920px,calc(100dvh-48px))] w-[min(1080px,calc(100vw-48px))] flex-col gap-4 overflow-y-auto rounded-xl bg-card p-5 shadow-xl"
       backdropClassName="knowledge-modal-backdrop"
       describedBy
     >
@@ -289,68 +304,69 @@ export function KnowledgeEntryEditorDialog({
           </div>
 
           {!referencesOnly && entry?.contentForm !== "file" ? <div className="flex flex-wrap items-center gap-2">
-            <input
+            <Input
               aria-label="条目标题"
               value={title}
               onChange={(event) => setTitle(event.target.value)}
               placeholder="条目标题"
-              className="h-9 min-w-64 flex-1 rounded-md border border-border bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              style={{ minWidth: 256, flex: 1 }} disabled={pending}
             />
-            <input
+            <Input
               aria-label="标签（逗号分隔）"
               value={tagsText}
               onChange={(event) => setTagsText(event.target.value)}
               placeholder="标签，逗号分隔（可含项目标签）"
-              className="h-9 w-72 rounded-md border border-border bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              style={{ width: 288 }} disabled={pending}
             />
           </div> : null}
 
-          {!referencesOnly && entry?.contentForm !== "file" ? <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto md:grid-cols-2">
-            <textarea
+          {!referencesOnly && entry?.contentForm !== "file" ? <div className="grid min-h-48 flex-1 grid-cols-1 gap-3 overflow-y-auto md:grid-cols-2">
+            <Input.TextArea
               aria-label="Markdown 内容"
               value={content}
               onChange={(event) => setContent(event.target.value)}
               placeholder="以 Markdown 撰写知识内容…"
-              className="min-h-64 w-full resize-none rounded-md border border-border bg-background p-3 font-mono text-sm leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              style={{ minHeight: "12rem", resize: "none", fontFamily: "var(--font-mono)", lineHeight: 1.625 }} disabled={pending}
             />
             <div
               aria-label="预览"
               role="region"
-              className="knowledge-markdown-preview min-h-64 overflow-auto rounded-md border border-border bg-muted/20 p-3 text-sm leading-relaxed"
+              className="knowledge-markdown-preview min-h-48 overflow-auto rounded-md border border-border bg-muted/20 p-3 text-sm leading-relaxed"
               dangerouslySetInnerHTML={{ __html: previewHtml || "<p class='text-muted-foreground'>预览区</p>" }}
             />
           </div> : null}
 
           {entry && suggestionRepository ? (
-            <section aria-label="建议关联" aria-busy={suggestionPending || suggestionLoading || undefined} className="max-h-56 shrink-0 space-y-2 overflow-y-auto rounded-md border border-border p-3">
+            <section aria-label="建议关联" aria-busy={suggestionPending || suggestionLoading || undefined} className="flex max-h-56 shrink-0 flex-col gap-2 rounded-md border border-border p-3">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-sm font-medium">建议关联</h3>
-                <Button type="button" size="sm" variant="outline" disabled={suggestionLoading || suggestionPending || suggestions.length === 0}
-                  onClick={() => void decideSuggestions()}>全部接受</Button>
+                <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={suggestionLoading || suggestionPending || suggestions.length === 0}
+                  onClick={() => void decideSuggestions()}>全部接受{pager ? `（${suggestions.length} 条）` : ""}</Button>
               </div>
               {suggestionLoading ? <p role="status" className="text-xs text-muted-foreground">加载建议中…</p> : null}
               {suggestionError ? <div role="alert" className="text-sm text-destructive">{suggestionError}
-                <Button type="button" size="sm" variant="ghost" disabled={suggestionPending} onClick={() => setSuggestionReload((value) => value + 1)}>重试</Button>
+                <Button {...actionStyle("ghost", "sm")} htmlType="button" disabled={suggestionPending} onClick={() => setSuggestionReload((value) => value + 1)}>重试</Button>
               </div> : null}
-              {!suggestionLoading && !suggestionError && suggestions.length === 0 ? <Empty><EmptyHeader><EmptyMedia variant="icon"><Search /></EmptyMedia><EmptyDescription>暂无建议关联。</EmptyDescription></EmptyHeader></Empty> : null}
-              {Array.from(new Set(suggestions.map((item) => item.propertyKey))).map((key) => (
-                <div key={key} className="space-y-2">
-                  <h4 className="break-all text-sm font-medium">{key}</h4>
-                  {suggestions.filter((item) => item.propertyKey === key).map((item) => (
-                    <div key={item.definitionId} data-definition-id={item.definitionId} className="flex items-start justify-between gap-3 rounded-md bg-muted/30 p-2 text-sm">
+              {!suggestionLoading && !suggestionError && suggestions.length === 0 ? <Empty image={<Search />} styles={{ image: { height: 24 } }} description="暂无建议关联。" /> : null}
+              <div key={page} className="min-h-0 space-y-2 overflow-y-auto">
+                {visible.map((item, index) => (
+                  <div key={item.definitionId} className="space-y-2">
+                    {visible[index - 1]?.propertyKey !== item.propertyKey ? <h4 className="break-all text-sm font-medium">{item.propertyKey}</h4> : null}
+                    <div data-definition-id={item.definitionId} className="flex items-start justify-between gap-3 rounded-md bg-muted/30 p-2 text-sm">
                       <div className="min-w-0 space-y-1 break-words">
                         <p>{item.driverModule}{item.displayName ? ` · ${item.displayName}` : ""}{item.lifecycle === "deprecated" ? " · 已弃用" : ""}</p>
                         <p className="text-xs text-muted-foreground">提及 {item.mentionCount} 次{item.page ? ` · 第 ${item.page} 页` : ""}</p>
                         <p className="whitespace-pre-wrap break-all text-xs text-muted-foreground">{item.snippet}</p>
                       </div>
                       <div className="flex shrink-0 gap-1">
-                        <Button type="button" size="sm" variant="outline" disabled={suggestionPending} onClick={() => void decideSuggestions(item, true)}>接受</Button>
-                        <Button type="button" size="sm" variant="ghost" disabled={suggestionPending} onClick={() => void decideSuggestions(item, false)}>忽略</Button>
+                        <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={suggestionPending} onClick={() => void decideSuggestions(item, true)}>接受</Button>
+                        <Button {...actionStyle("ghost", "sm")} htmlType="button" disabled={suggestionPending} onClick={() => void decideSuggestions(item, false)}>忽略</Button>
                       </div>
                     </div>
-                  ))}
-                </div>
-              ))}
+                  </div>
+                ))}
+              </div>
+              {pager}
             </section>
           ) : null}
 
@@ -400,8 +416,8 @@ export function KnowledgeEntryEditorDialog({
                       placeholder="按属性键 / 模块检索参数定义"
                       loading={specSearching}
                     />
-                    <Button type="submit" variant="outline" size="sm" disabled={specSearching} aria-busy={specSearching || undefined}>
-                      <Search data-icon="inline-start" />
+                    <Button {...actionStyle("outline", "sm")} htmlType="submit" disabled={specSearching} aria-busy={specSearching || undefined}>
+                      <Search size={14} aria-hidden="true" />
                       检索定义
                     </Button>
                   </form>
@@ -428,27 +444,24 @@ export function KnowledgeEntryEditorDialog({
                                 · 推荐后继 {option.recommendedDefinition.displayName || option.recommendedDefinition.propertyKey}
                               </span> : null}
                             </span>
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
+                            <Button {...actionStyle("outline", "sm")} htmlType="button"
                               disabled={alreadyReferenced || option.lifecycle === "retired" || referencePendingSpecId !== null}
                               aria-busy={referencePendingSpecId === option.definitionId || undefined}
                               onClick={() => void addReference(option.definitionId)}
                             >
-                              <Plus data-icon="inline-start" />
+                              <Plus size={14} aria-hidden="true" />
                               {alreadyReferenced ? "已关联" : option.lifecycle === "retired" ? "不可关联" : "关联"}
                             </Button>
                           </li>
                         );
                       })}
                       {!specSearching && specOptions.length === 0 ? (
-                        <li><Empty><EmptyHeader><EmptyMedia variant="icon"><Search /></EmptyMedia><EmptyDescription>没有匹配的参数定义。</EmptyDescription></EmptyHeader></Empty></li>
+                        <li><Empty image={<Search />} styles={{ image: { height: 24 } }} description="没有匹配的参数定义。" /></li>
                       ) : null}
                     </ul>
                   ) : null}
                   {nextCursor ? (
-                    <Button type="button" variant="outline" size="sm" disabled={specSearching}
+                    <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={specSearching}
                       onClick={() => void loadMoreDefinitions()}>
                       加载更多定义
                     </Button>
@@ -465,7 +478,7 @@ export function KnowledgeEntryEditorDialog({
           ) : null}
 
           {conflict ? (
-            <div className="rounded-md bg-amber-100 px-3 py-2 text-sm text-amber-950" role="alert">
+            <div className="rounded-md bg-[var(--warning-soft)] px-3 py-2 text-sm text-[var(--warning)]" role="alert">
               保存冲突：当前条目已被其他保存更新到修订 #{conflict.currentHeadRevisionNumber}
               （你基于修订 #{conflict.expectedHeadRevisionNumber}）。请复制你的改动，刷新条目后重试。
             </div>
@@ -476,16 +489,16 @@ export function KnowledgeEntryEditorDialog({
             </p>
           ) : null}
 
-          <div className="flex items-center justify-end gap-2">
-            <Button variant="outline" size="sm" onClick={requestClose} disabled={saving}>
+          <div className="sticky bottom-0 flex shrink-0 items-center justify-end gap-2 bg-card">
+            <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={requestClose} disabled={saving}>
               {referencesOnly || entry?.contentForm === "file" ? "关闭" : "取消"}
             </Button>
-            {!referencesOnly && entry?.contentForm !== "file" ? <Button size="sm" onClick={() => void submit()} disabled={saving} aria-busy={pending || undefined}>
+            {!referencesOnly && entry?.contentForm !== "file" ? <Button {...actionStyle("primary", "sm")} htmlType="button" onClick={() => void submit()} disabled={saving} aria-busy={pending || undefined}>
               {pending ? "保存中…" : entry ? "保存为新修订" : "创建草稿"}
             </Button> : null}
           </div>
         </>
       )}
-    </ModalDialog></>
+    </ModalDialog></DesignProvider>
   );
 }

@@ -1,11 +1,14 @@
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { PageRouter } from "./routes";
 import { getPageByPath } from "@/appConfig";
 import { createPrototypeState } from "@/mockData";
 import { mockSkillWorkspace } from "@/infrastructure/mock/logSkills";
 import { WiseEffApiError } from "@/infrastructure/http/apiClient";
 import type { AppRuntime } from "./appRuntime";
+
+// Keep the real lazy route. Warm its module before timing DOM interactions.
+beforeAll(async () => { await import("@/features/log-skills/SkillWorkspace"); });
 
 afterEach(cleanup);
 function renderWorkspace(permissions: string[], missing = false, search = "?section=overview") {

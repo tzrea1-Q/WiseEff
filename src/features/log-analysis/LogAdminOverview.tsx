@@ -1,7 +1,9 @@
 import type { ReactNode } from "react";
 import { SectionEmpty } from "@/components/common/SectionState";
-import { Button } from "@/components/ui/button";
-import { DataTable } from "@/components/admin";
+import { Button } from "antd";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { DataTable } from "@/components/admin/DataTable";
 import { OverviewPage, OverviewTile } from "@/components/layout/OverviewPage";
 import { formatBytes } from "@/domain/format/formatBytes";
 import { formatLogDateTime } from "@/domain/format/formatDateTime";
@@ -56,17 +58,26 @@ export function LogAdminOverview({ logs, allLogs, timeWindow, feedback, feedback
     const reason = failureReason(log);
     reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
   }
-  // ponytail: per-skill scans of the already-loaded record list; use a single-pass map if tenant volumes make this costly.
-  const skills = Array.from(new Set(logs.map((log) => log.logDomainId))).map((id) => {
-    const records = logs.filter((log) => log.logDomainId === id);
-    const rows = feedback.filter((row) => (row.logDomainId ?? undefined) === id);
-    const count = rows.reduce((sum, row) => sum + row.totalCount, 0);
-    return { id, name: id ? records[0].logDomainName || "未命名技能" : "通用分析", volume: records.length,
-      helpful: share(rows.reduce((sum, row) => sum + row.helpfulCount, 0), count), feedbackCount: count };
-  });
+  // Retain first-seen order and names while grouping each collection once.
+  const bySkill = new Map<string | undefined, { name: string; volume: number; helpful: number; feedbackCount: number }>();
+  for (const log of logs) {
+    const id = log.logDomainId;
+    const group = bySkill.get(id);
+    if (group) group.volume++;
+    else bySkill.set(id, { name: id ? log.logDomainName || "未命名技能" : "通用分析", volume: 1, helpful: 0, feedbackCount: 0 });
+  }
+  for (const row of feedback) {
+    const group = bySkill.get(row.logDomainId ?? undefined);
+    if (!group) continue;
+    group.feedbackCount += row.totalCount;
+    group.helpful += row.helpfulCount;
+  }
+  const skills = Array.from(bySkill, ([id, group]) => ({
+    id, ...group, helpful: share(group.helpful, group.feedbackCount)
+  }));
   const stalled = logs.filter((log) => log.status === "Processing" && Date.now() - Date.parse(log.updatedAtIso) > 10 * 60_000);
 
-  return <section aria-label="日志概览" data-testid="log-admin-overview" aria-busy={feedbackLoading} className="flex flex-col gap-4">
+  return <DesignProvider><section aria-label="日志概览" data-testid="log-admin-overview" aria-busy={feedbackLoading} className="flex flex-col gap-4">
     <div className="flex flex-wrap items-center justify-between gap-2">{controls}</div>
     <OverviewPage label="日志分析概览" summary={logs.length > 0 ? <dl className="overview-page__tiles">
         <OverviewTile label="分析总量" value={<span data-testid="overview-total">{logs.length}</span>} hasSamples
@@ -84,17 +95,17 @@ export function LogAdminOverview({ logs, allLogs, timeWindow, feedback, feedback
           <h2 className="text-base font-semibold">降级到规则</h2><p className="text-2xl font-semibold">{share(degraded.length, complete.length)}</p>
           <p className="text-sm text-muted-foreground">{degraded.length} / {complete.length} 份已完成分析</p>
           {degraded.length > 0 && degraded.length / complete.length >= 0.5 ? <p role="alert" className="mt-2 rounded-md border border-destructive p-2 text-sm text-destructive">当前窗口至少一半的已完成分析已降级到规则，请检查 AI 服务可用性与调用额度。</p> : null}
-          <Button variant="link" onClick={() => onViewRecords({ kind: "degraded" })}>查看降级记录</Button>
+          <Button {...actionStyle("link")} htmlType="button" onClick={() => onViewRecords({ kind: "degraded" })}>查看降级记录</Button>
         </article>
         <article aria-label="通用分析占比" className="rounded-lg border border-border bg-card p-4">
           <h2 className="text-base font-semibold">通用分析占比</h2><p className="text-2xl font-semibold">{share(generic.length, logs.length)}</p>
           <p className="text-sm text-muted-foreground">{generic.length} / {logs.length} 份日志未使用专用技能。</p>
-          <Button variant="link" onClick={() => onViewRecords({ kind: "generic" })}>查看通用分析记录</Button>
+          <Button {...actionStyle("link")} htmlType="button" onClick={() => onViewRecords({ kind: "generic" })}>查看通用分析记录</Button>
         </article>
         <article aria-label="技能使用与反馈" className="min-w-0 rounded-lg border border-border bg-card p-4">
           <h2 className="mb-2 text-base font-semibold">技能使用与反馈</h2>
           <DataTable aria-label="技能分析量与有帮助率" rows={skills} rowKey={(row) => row.id ?? "generic"} pageSize={6} columns={[
-            { key: "name", header: "技能", render: (row) => <Button variant="link" onClick={() => onViewRecords({ kind: "skill", id: row.id })}>{row.name}</Button> },
+            { key: "name", header: "技能", render: (row) => <Button {...actionStyle("link")} htmlType="button" onClick={() => onViewRecords({ kind: "skill", id: row.id })}>{row.name}</Button> },
             { key: "volume", header: "分析量", render: (row) => row.volume, align: "right" },
             { key: "helpful", header: "有帮助率", render: (row) => <span title={feedbackUnavailable || feedbackLoading ? undefined : `${row.feedbackCount} 条反馈`}>{feedbackLoading ? "加载中…" : feedbackUnavailable ? "暂不可用" : row.helpful}</span>, align: "right" }
           ]} />
@@ -103,19 +114,19 @@ export function LogAdminOverview({ logs, allLogs, timeWindow, feedback, feedback
         <article aria-label="失败原因" className="rounded-lg border border-border bg-card p-4">
           <h2 className="text-base font-semibold">失败原因</h2>
           {reasons.size ? <ul>{Array.from(reasons).sort((a, b) => b[1] - a[1]).map(([reason, count]) => <li key={reason} className="flex items-center justify-between gap-2">
-            <Button variant="link" className="h-auto whitespace-normal text-left" onClick={() => onViewRecords({ kind: "failure", reason })}>{reason}</Button><span className="shrink-0">{count} 份</span>
+            <Button {...actionStyle("link")} htmlType="button" className="h-auto whitespace-normal text-left" onClick={() => onViewRecords({ kind: "failure", reason })}>{reason}</Button><span className="shrink-0">{count} 份</span>
           </li>)}</ul> : <p className="text-sm text-muted-foreground">当前窗口无失败记录。</p>}
           <ul aria-label="失败记录">{failures.slice(0, 3).map((log) => <li key={log.id} className="mt-2 text-sm">
-            <Button variant="link" onClick={() => onViewRecords({ kind: "failure" })}>{recordName(log)}</Button>
+            <Button {...actionStyle("link")} htmlType="button" onClick={() => onViewRecords({ kind: "failure" })}>{recordName(log)}</Button>
             <p className="text-xs text-muted-foreground">{sourceName(log)} · {formatBytes(log.fileSizeMB * 1024 ** 2)} · {formatLogDateTime(log.updatedAtIso)}</p>
           </li>)}</ul>
         </article>
       <section aria-label="置信度复核队列" className="col-span-full rounded-lg border border-border bg-card p-4">
         <h2 className="text-base font-semibold">复核队列</h2>
         {review.length ? <><ul>{review.slice(0, 3).map((log) => <li key={log.id} className="text-sm">{recordName(log)} · {sourceName(log)} · {log.confidence}%</li>)}</ul>
-          <Button variant="link" onClick={() => onViewRecords({ kind: "review" })}>查看待复核记录</Button></> : <p className="text-sm text-muted-foreground">{quality.length ? "当前窗口无低置信度样本。" : "当前窗口尚无已完成的置信度样本。"}</p>}
+          <Button {...actionStyle("link")} htmlType="button" onClick={() => onViewRecords({ kind: "review" })}>查看待复核记录</Button></> : <p className="text-sm text-muted-foreground">{quality.length ? "当前窗口无低置信度样本。" : "当前窗口尚无已完成的置信度样本。"}</p>}
       </section>
     </>}
     </OverviewPage>
-  </section>;
+  </section></DesignProvider>;
 }

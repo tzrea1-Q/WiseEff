@@ -85,6 +85,8 @@ describe("parsing section", () => {
     const { filesChanged, validity } = setup();
     await userEvent.click(screen.getByRole("tab", { name: "代码视图" }));
     const editor = screen.getByRole("textbox", { name: "适用文件 YAML" });
+    expect(editor.id).not.toBe(screen.getByRole("tab", { name: "适用文件" }).id);
+    expect(screen.getByLabelText("适用文件 YAML")).toBe(editor);
     fireEvent.change(editor, { target: { value: '- glob: "*.log"\n' } });
     expect(filesChanged).toHaveBeenLastCalledWith([{ glob: "*.log" }]);
     fireEvent.change(editor, { target: { value: "[" } });

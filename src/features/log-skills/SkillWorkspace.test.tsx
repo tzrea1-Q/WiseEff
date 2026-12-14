@@ -3,6 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { StrictMode, useState } from "react";
 import { SkillWorkspace } from "./SkillWorkspace";
+// Load the real lazy module during suite collection, outside the interaction under test.
+import "./DecodingSection";
 import { mockSkillWorkspace, mockSkillSample } from "@/infrastructure/mock/logSkills";
 import { WiseEffApiError } from "@/infrastructure/http/apiClient";
 import { requestSettingsLeave } from "@/application/settingsFormNavigation";
@@ -429,26 +431,42 @@ describe("skill workspace", () => {
 
   it("preserves invalid register inputs across sections and blocks saving or publishing an older value", async () => {
     setup({ section: "decoding" });
+    const nav = within(await screen.findByRole("navigation", { name: "技能分区导航" }));
     fireEvent.click(await screen.findByRole("button", { name: "新增寄存器" }));
     fireEvent.click(screen.getByRole("button", { name: "新增字段" }));
-    const bits = screen.getByRole("textbox", { name: "字段 1 位范围" });
+    const bits = screen.getByLabelText("字段 1 位范围");
     fireEvent.change(bits, { target: { value: "7:" } });
-    expect(screen.getByRole("button", { name: "保存草稿" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "发布" })).toBeDisabled();
-    await userEvent.click(screen.getByRole("button", { name: "概览" }));
-    await userEvent.click(screen.getByRole("button", { name: "解码" }));
-    expect(screen.getByRole("textbox", { name: "字段 1 位范围" })).toHaveValue("7:");
-    fireEvent.change(screen.getByRole("textbox", { name: "字段 1 位范围" }), { target: { value: "7:0" } });
-    fireEvent.blur(screen.getByRole("textbox", { name: "字段 1 位范围" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "字段 1 枚举" }), { target: { value: '{"0":' } });
-    expect(screen.getByRole("button", { name: "保存草稿" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "发布" })).toBeDisabled();
-    await userEvent.click(screen.getByRole("button", { name: "概览" }));
-    await userEvent.click(screen.getByRole("button", { name: "解码" }));
-    expect(screen.getByRole("textbox", { name: "字段 1 枚举" })).toHaveValue('{"0":');
-    fireEvent.change(screen.getByRole("textbox", { name: "字段 1 枚举" }), { target: { value: '{"0":"normal"}' } });
-    expect(screen.getByRole("button", { name: "保存草稿" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "发布" })).toBeEnabled();
+    const actions = within(screen.getByRole("group", { name: "未发布更改" }));
+    expect(actions.getByRole("button", { name: "保存草稿" })).toBeDisabled();
+    expect(actions.getByRole("button", { name: "发布" })).toBeDisabled();
+    fireEvent.click(nav.getByRole("button", { name: "概览" }));
+    fireEvent.click(nav.getByRole("button", { name: "解码" }));
+    const restoredBits = screen.getByLabelText("字段 1 位范围");
+    expect(restoredBits).toBeVisible();
+    expect(restoredBits).toHaveValue("7:");
+    fireEvent.change(restoredBits, { target: { value: "7:0" } });
+    fireEvent.blur(restoredBits);
+    expect(actions.getByRole("button", { name: "保存草稿" })).toBeEnabled();
+    expect(actions.getByRole("button", { name: "发布" })).toBeEnabled();
+  });
+
+  it("preserves invalid register enum JSON across sections and blocks publishing stale edits", async () => {
+    setup({ section: "decoding", spec: { parsing: { schemaVersion: "parsing/v1", extractors: [],
+      registers: { register1: { width: 8, fields: [{ bits: [7, 0], name: "FIELD1" }] } } } } });
+    const nav = within(await screen.findByRole("navigation", { name: "技能分区导航" }));
+    const enumField = await screen.findByLabelText("字段 1 枚举");
+    fireEvent.change(enumField, { target: { value: '{"0":' } });
+    const actions = within(screen.getByRole("group", { name: "未发布更改" }));
+    expect(actions.getByRole("button", { name: "保存草稿" })).toBeDisabled();
+    expect(actions.getByRole("button", { name: "发布" })).toBeDisabled();
+    fireEvent.click(nav.getByRole("button", { name: "概览" }));
+    fireEvent.click(nav.getByRole("button", { name: "解码" }));
+    const restoredEnum = screen.getByLabelText("字段 1 枚举");
+    expect(restoredEnum).toBeVisible();
+    expect(restoredEnum).toHaveValue('{"0":');
+    fireEvent.change(restoredEnum, { target: { value: '{"0":"normal"}' } });
+    expect(actions.getByRole("button", { name: "保存草稿" })).toBeEnabled();
+    expect(actions.getByRole("button", { name: "发布" })).toBeEnabled();
   });
 
   it("saves current edits before running the draft against the stored sample", async () => {
@@ -563,18 +581,20 @@ describe("skill workspace", () => {
   it("keeps signal edits across sections, blocks invalid fields and saves the exact skill representation", async () => {
     const { repository } = setup({ section: "signals" });
     fireEvent.click(await screen.findByRole("button", { name: "添加信号规则" }));
+    const nav = within(screen.getByRole("navigation", { name: "技能分区导航" }));
     fireEvent.change(screen.getByRole("textbox", { name: "规则 1名称" }), { target: { value: "Timeout" } });
     fireEvent.change(screen.getByRole("textbox", { name: "规则 1 条件 1消息正则" }), { target: { value: "(?=invalid)" } });
-    expect(screen.getByRole("button", { name: "保存草稿" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "发布" })).toBeDisabled();
+    const actions = within(screen.getByRole("group", { name: "未发布更改" }));
+    expect(actions.getByRole("button", { name: "保存草稿" })).toBeDisabled();
+    expect(actions.getByRole("button", { name: "发布" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "试运行" })).toBeDisabled();
     fireEvent.change(screen.getByRole("textbox", { name: "规则 1 条件 1消息正则" }), { target: { value: "timeout" } });
-    fireEvent.click(screen.getByRole("button", { name: "概览" }));
-    fireEvent.click(screen.getByRole("button", { name: "信号" }));
+    fireEvent.click(nav.getByRole("button", { name: "概览" }));
+    fireEvent.click(nav.getByRole("button", { name: "信号" }));
     fireEvent.click(screen.getByRole("button", { name: "展开规则 1" }));
     expect(screen.getByRole("textbox", { name: "规则 1名称" })).toHaveValue("Timeout");
     expect(screen.getByRole("textbox", { name: "规则 1 条件 1消息正则" })).toHaveValue("timeout");
-    fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));
+    fireEvent.click(actions.getByRole("button", { name: "保存草稿" }));
     await waitFor(() => expect(repository.saveSkillDraft).toHaveBeenCalledWith("skill-charging", expect.objectContaining({ signalRules: expect.objectContaining({ rules: [expect.objectContaining({ name: "Timeout", anyOf: [{ type: "text", pattern: "timeout" }] })] }) }), null, "current"));
   });
   it("keeps linked knowledge readable without entry, creation or association controls when unpublished", async () => {
@@ -622,18 +642,18 @@ describe("skill workspace", () => {
       createFile: vi.fn(async ({ title }: { title: string }) => entries.find((entry) => entry.title === title)!)
     };
     const { repository } = setup({ section: "knowledge", knowledgeCanEdit: true, knowledgeRepository: knowledgeRepository as unknown as KnowledgeRepository });
-    await userEvent.click(await screen.findByRole("button", { name: "链接已有条目" }));
+    fireEvent.click(await screen.findByRole("button", { name: "链接已有条目" }));
     const picker = screen.getByRole("dialog", { name: "链接已有条目" });
-    await userEvent.click(await within(picker).findByRole("button", { name: "链接 热管理知识" }));
-    await userEvent.click(within(picker).getByRole("button", { name: "完成" }));
+    fireEvent.click(await within(picker).findByRole("button", { name: "链接 热管理知识" }));
+    fireEvent.click(within(picker).getByRole("button", { name: "完成" }));
     const save = screen.getByRole("button", { name: "保存草稿" });
     expect(save).toBeEnabled();
     expect(repository.saveSkillDraft).not.toHaveBeenCalled();
-    await userEvent.click(save);
+    fireEvent.click(save);
     await waitFor(() => expect(save).toBeDisabled());
     expect(repository.saveSkillDraft.mock.calls[0][1].knowledgeEntryIds).toEqual([entries[0].id]);
 
-    await userEvent.click(screen.getByRole("button", { name: "上传 Markdown / 文本" }));
+    fireEvent.click(screen.getByRole("button", { name: "上传 Markdown / 文本" }));
     const upload = screen.getByRole("dialog", { name: "上传 Markdown / 文本" });
     const files = entries.slice(1).map((entry) => {
       const file = new File([entry.contentMarkdown!], `${entry.title}.md`, { type: "text/markdown" });
@@ -643,20 +663,20 @@ describe("skill workspace", () => {
     fireEvent.drop(within(upload).getByRole("region", { name: "拖放 Markdown / 文本文件" }), { dataTransfer: { files } });
     const create = within(upload).getByRole("button", { name: "创建并链接" });
     await waitFor(() => expect(create).toBeEnabled());
-    await userEvent.click(create);
+    fireEvent.click(create);
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(save).toBeEnabled();
     expect(repository.saveSkillDraft).toHaveBeenCalledTimes(1);
-    await userEvent.click(save);
+    fireEvent.click(save);
     await waitFor(() => expect(save).toBeDisabled());
     expect(repository.saveSkillDraft.mock.calls[1][1].knowledgeEntryIds).toEqual(entries.map((entry) => entry.id));
     expect(repository.saveSkillDraft.mock.calls[0][1].knowledgeEntryIds).toEqual([entries[0].id]);
 
-    await userEvent.click(await screen.findByRole("button", { name: "取消链接 热管理知识" }));
+    fireEvent.click(await screen.findByRole("button", { name: "取消链接 热管理知识" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(save).toBeEnabled();
     expect(repository.saveSkillDraft).toHaveBeenCalledTimes(2);
-    await userEvent.click(save);
+    fireEvent.click(save);
     await waitFor(() => expect(save).toBeDisabled());
     expect(repository.saveSkillDraft).toHaveBeenCalledTimes(3);
     expect(repository.saveSkillDraft.mock.calls[2][1].knowledgeEntryIds).toEqual(entries.slice(1).map((entry) => entry.id));
@@ -737,60 +757,78 @@ describe("skill workspace", () => {
     await userEvent.click(screen.getByRole("tab", { name: "预览" }));
     expect(screen.getByRole("tabpanel", { name: "预览" })).toBeVisible();
   });
-  it("previews the mounted shared sample, follows replacements/deletion, and keeps sample scroll across sections", async () => {
+  it("previews the mounted shared sample and keeps sample scroll across sections", async () => {
     const { repository } = setup({ section: "parsing" });
     const sample = await screen.findByRole("region", { name: "样例内容" });
+    const nav = within(screen.getByRole("navigation", { name: "技能分区导航" }));
     sample.scrollTop = 120;
     await waitFor(() => expect(repository.parsePreview).toHaveBeenCalledWith("skill-charging", expect.objectContaining({ sampleText: mockSkillSample.content, fileName: mockSkillSample.fileName })));
     expect(repository.getSkillSample).toHaveBeenCalledTimes(1);
     expect(repository.getSkillSampleText).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole("button", { name: "版本" }));
-    await userEvent.click(screen.getByRole("button", { name: "样例与解析" }));
+    fireEvent.click(nav.getByRole("button", { name: "版本" }));
+    fireEvent.click(nav.getByRole("button", { name: "样例与解析" }));
     expect(screen.getByRole("region", { name: "样例内容" })).toBe(sample);
     expect(sample.scrollTop).toBe(120);
     expect(repository.getSkillSample).toHaveBeenCalledTimes(1);
+  });
+
+  it("follows replacements/deletion of the mounted sample in the parse preview", async () => {
+    const { repository } = setup({ section: "parsing" });
+    await screen.findByRole("region", { name: "样例内容" });
+    const pane = within(screen.getByRole("region", { name: "样例日志" }));
+    await waitFor(() => expect(repository.parsePreview).toHaveBeenCalledWith("skill-charging", expect.objectContaining({ sampleText: mockSkillSample.content })));
     repository.getSkillSample.mockResolvedValueOnce({ ...mockSkillSample, fileName: "replacement.log", content: "replacement sample" });
-    fireEvent.change(within(document.querySelector(".skill-sample-pane")!).getByTestId("file-drop-zone-input"), { target: { files: [new File(["replacement sample"], "replacement.log")] } });
+    fireEvent.change(pane.getByTestId("file-drop-zone-input"), { target: { files: [new File(["replacement sample"], "replacement.log")] } });
     await screen.findByText("replacement.log");
     await waitFor(() => expect(repository.parsePreview).toHaveBeenLastCalledWith("skill-charging", expect.objectContaining({ sampleText: "replacement sample", fileName: "replacement.log" })));
-    fireEvent.click(screen.getByRole("button", { name: "删除样例" }));
+    fireEvent.click(pane.getByRole("button", { name: "删除样例" }));
     const dialog = screen.getByRole("dialog", { name: "删除样例日志？" });
     fireEvent.click(within(dialog).getByRole("button", { name: "删除样例" }));
-    await screen.findByRole("button", { name: "上传样例日志" });
+    await pane.findByRole("button", { name: "上传样例日志" });
     expect(screen.queryByRole("textbox", { name: "样例文本" })).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("button", { name: "试运行" })).toBeDisabled());
   });
   it("hides the mounted sample on full-width sections and preserves its scroll when returning", async () => {
     const { repository } = setup({ section: "parsing" });
     const sample = await screen.findByRole("region", { name: "样例内容" });
+    const nav = within(screen.getByRole("navigation", { name: "技能分区导航" }));
+    const inspector = screen.getByRole("region", { name: "样例日志" });
     expect(sample).toHaveAttribute("data-sample-scroll");
     expect(screen.getByRole("separator", { name: "调整技能分区宽度" })).toBeVisible();
     sample.scrollTop = 120;
-    await userEvent.click(screen.getByRole("button", { name: "版本" }));
-    expect(screen.queryByRole("region", { name: "样例日志" })).not.toBeInTheDocument();
+    fireEvent.click(nav.getByRole("button", { name: "版本" }));
+    expect(inspector).toHaveAttribute("hidden");
     expect(sample).not.toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "源码" }));
-    expect(screen.queryByRole("region", { name: "样例日志" })).not.toBeInTheDocument();
+    fireEvent.click(nav.getByRole("button", { name: "源码" }));
+    expect(inspector).toHaveAttribute("hidden");
     expect(sample).not.toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "诊断流程" }));
-    expect(screen.queryByRole("region", { name: "样例日志" })).not.toBeInTheDocument();
+    fireEvent.click(nav.getByRole("button", { name: "诊断流程" }));
+    expect(inspector).toHaveAttribute("hidden");
     expect(sample).not.toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "样例与解析" }));
+    fireEvent.click(nav.getByRole("button", { name: "样例与解析" }));
     expect(screen.getByRole("region", { name: "样例内容" })).toBe(sample);
     expect(sample).toBeVisible();
     expect(sample.scrollTop).toBe(120);
-    await userEvent.click(screen.getByRole("button", { name: "概览" }));
+    fireEvent.click(nav.getByRole("button", { name: "概览" }));
     expect(screen.queryByRole("region", { name: "样例内容" })).not.toBeInTheDocument();
     expect(sample).not.toBeVisible();
     expect(sample.scrollTop).toBe(120);
     for (const section of ["知识", "集成"]) {
-      await userEvent.click(screen.getByRole("button", { name: section }));
-      expect(screen.queryByRole("region", { name: "样例日志" })).not.toBeInTheDocument();
+      fireEvent.click(nav.getByRole("button", { name: section }));
+      expect(inspector).toHaveAttribute("hidden");
       expect(sample).not.toBeVisible();
     }
+    expect(repository.getSkillSample).toHaveBeenCalledTimes(1);
+  });
+
+  it("shares the mounted sample across decoding, signals, tests and parsing", async () => {
+    const { repository } = setup({ section: "parsing" });
+    const sample = await screen.findByRole("region", { name: "样例内容" });
+    const nav = within(screen.getByRole("navigation", { name: "技能分区导航" }));
+    const inspector = screen.getByRole("region", { name: "样例日志" });
     for (const section of ["解码", "信号", "测试", "样例与解析"]) {
-      await userEvent.click(screen.getByRole("button", { name: section }));
-      expect(screen.getByRole("region", { name: "样例日志" })).toBeVisible();
+      fireEvent.click(nav.getByRole("button", { name: section }));
+      expect(inspector).toBeVisible();
       expect(sample).toBeVisible();
     }
     expect(repository.getSkillSample).toHaveBeenCalledTimes(1);
@@ -816,17 +854,19 @@ describe("skill workspace", () => {
   it("allows section changes while retaining invalid format drafts and blocking writes", async () => {
     const { repository } = setup({ section: "parsing" });
     await userEvent.click(await screen.findByRole("tab", { name: "基础格式" }));
+    const nav = within(screen.getByRole("navigation", { name: "技能分区导航" }));
     fireEvent.change(screen.getByRole("textbox", { name: "时间戳模式" }), { target: { value: "(?=bad)" } });
-    expect(screen.getByRole("button", { name: "保存草稿" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "发布" })).toBeDisabled();
+    const actions = within(screen.getByRole("group", { name: "未发布更改" }));
+    expect(actions.getByRole("button", { name: "保存草稿" })).toBeDisabled();
+    expect(actions.getByRole("button", { name: "发布" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "试运行" })).toBeDisabled();
-    await userEvent.click(screen.getByRole("button", { name: "概览" }));
+    fireEvent.click(nav.getByRole("button", { name: "概览" }));
     expect(screen.queryByRole("textbox", { name: "时间戳模式" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "发布" })).toBeDisabled();
-    await userEvent.click(screen.getByRole("button", { name: "样例与解析" }));
+    expect(actions.getByRole("button", { name: "发布" })).toBeDisabled();
+    fireEvent.click(nav.getByRole("button", { name: "样例与解析" }));
     expect(screen.getByRole("textbox", { name: "时间戳模式" })).toHaveValue("(?=bad)");
-    await userEvent.click(screen.getByRole("button", { name: "放弃草稿" }));
-    await userEvent.click(within(screen.getByRole("dialog", { name: "放弃草稿？" })).getByRole("button", { name: "放弃草稿" }));
+    fireEvent.click(actions.getByRole("button", { name: "放弃草稿" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "放弃草稿？" })).getByRole("button", { name: "放弃草稿" }));
     await userEvent.click(screen.getByRole("tab", { name: "基础格式" }));
     expect(screen.getByRole("textbox", { name: "时间戳模式" })).toHaveValue("");
     expect(screen.queryByRole("button", { name: "保存草稿" })).not.toBeInTheDocument();

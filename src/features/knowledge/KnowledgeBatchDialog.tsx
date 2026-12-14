@@ -1,13 +1,16 @@
+import { Button, Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { useEffect, useRef, useState } from "react";
 import type { KnowledgeRepository } from "@/application/ports/KnowledgeRepository";
 import { KNOWLEDGE_BATCH_ENTRY_LIMIT, KNOWLEDGE_TAG_LIMIT, KNOWLEDGE_TAG_CHARACTER_LIMIT } from "@/domain/knowledge/limits";
 import type { KnowledgeBatchInput, KnowledgeBatchReport, KnowledgeEntry } from "@/domain/knowledge/types";
 import { DataTable } from "@/components/admin";
 import { ModalDialog } from "@/components/common/ModalDialog";
-import { Button } from "@/components/ui/button";
 import { presentError, presentErrorMessage } from "@/infrastructure/http/presentError";
 import { WiseEffApiError } from "@/infrastructure/http/apiClient";
 import { parseTagsInput } from "./KnowledgeEntryEditorDialog";
+import { useKnowledgePagination } from "./KnowledgePagination";
 
 export const knowledgeBatchLabels = { add_tags: "添加标签", remove_tags: "移除标签", publish: "发布", archive: "归档", accept_suggestions: "接受建议关联" };
 
@@ -30,6 +33,7 @@ export function KnowledgeBatchDialog({ action, entries, repository, onComplete, 
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [report, setReport] = useState<KnowledgeBatchReport | null>(null);
+  const preview = useKnowledgePagination(entries, "所选条目分页");
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const label = knowledgeBatchLabels[action];
@@ -55,7 +59,7 @@ export function KnowledgeBatchDialog({ action, entries, repository, onComplete, 
     }
   };
 
-  return <ModalDialog open onDismiss={() => { if (!pending) onClose(); }} describedBy backdropClassName="knowledge-modal-backdrop"
+  return <DesignProvider><ModalDialog open onDismiss={() => { if (!pending) onClose(); }} describedBy backdropClassName="knowledge-modal-backdrop"
     className="submission-dialog modal-card--lg flex min-w-0 flex-col gap-4">
     {({ titleId, descriptionId }) => <>
       <div>
@@ -66,15 +70,18 @@ export function KnowledgeBatchDialog({ action, entries, repository, onComplete, 
         </p>
       </div>
       {!report ? <div className="min-h-0 overflow-y-auto">
-        <ul className="mb-3 list-inside list-disc text-sm">{entries.map((entry) => <li key={entry.id} className="break-words">{entry.title}</li>)}</ul>
+        <ul key={preview.page} className="mb-3 max-h-64 list-inside list-disc overflow-y-auto text-sm">
+          {preview.visible.map((entry) => <li key={entry.id} className="break-words">{entry.title}</li>)}
+        </ul>
+        {preview.pager}
         {tagging ? <label className="flex flex-col gap-1 text-sm">标签（逗号分隔）
-          <input className="rounded-md border border-input bg-background px-3 py-2" value={tagsText} disabled={pending}
+          <Input value={tagsText} disabled={pending}
             aria-invalid={error.startsWith("请输入") || undefined} aria-describedby={error.startsWith("请输入") ? `${titleId}-error` : undefined}
             onChange={(event) => setTagsText(event.target.value)} />
         </label> : null}
       </div> : <div className="min-h-0 overflow-y-auto">
         <p role="status" className="mb-2 text-sm">成功 {report.results.filter((row) => row.status === "succeeded").length} 条 · 拒绝或失败 {report.results.filter((row) => row.status !== "succeeded").length} 条</p>
-        <DataTable ariaLabel="批量操作结果" rows={report.results} rowKey={(row) => row.entryId} pageSize={KNOWLEDGE_BATCH_ENTRY_LIMIT} fluid columns={[
+        <DataTable ariaLabel="批量操作结果" rows={report.results} rowKey={(row) => row.entryId} pageSize={20} fluid columns={[
           { key: "title", header: "条目", render: (row) => <span className="break-words">{row.title ?? entries.find((entry) => entry.id === row.entryId)?.title ?? row.entryId}</span> },
           { key: "status", header: "结果", render: (row) => ({ succeeded: "成功", refused: "拒绝", failed: "失败" })[row.status] },
           { key: "reason", header: "原因", render: (row) => <span className="break-words">{row.error ? failureReason(row.error) : `已${label}`}</span> }
@@ -83,11 +90,11 @@ export function KnowledgeBatchDialog({ action, entries, repository, onComplete, 
       </div>}
       {error ? <p id={`${titleId}-error`} role="alert" className="text-sm text-destructive">{error}</p> : null}
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="outline" disabled={pending} onClick={onClose}>{report ? "关闭" : "取消"}</Button>
-        {!report ? <Button type="button" disabled={pending || !entries.length} aria-busy={pending || undefined} onClick={() => void submit()}>
+        <Button {...actionStyle("outline")} htmlType="button" disabled={pending} onClick={onClose}>{report ? "关闭" : "取消"}</Button>
+        {!report ? <Button {...actionStyle("primary")} htmlType="button" disabled={pending || !entries.length} aria-busy={pending || undefined} onClick={() => void submit()}>
           {pending ? "正在执行…" : `确认${label}`}
         </Button> : null}
       </div>
     </>}
-  </ModalDialog>;
+  </ModalDialog></DesignProvider>;
 }

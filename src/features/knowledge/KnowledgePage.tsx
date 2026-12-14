@@ -1,3 +1,6 @@
+import { Button, Checkbox, Empty, Tag } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DropdownMenu } from "radix-ui";
 import { Bot, ChevronDown, RefreshCw, SquarePen, Search } from "lucide-react";
@@ -23,9 +26,6 @@ import {
 } from "@/domain/knowledge/types";
 import { dispatchXiaozeOpenHandoff } from "@/features/agent/xiaozeOpenHandoff";
 import { PageInsightBar, type Column } from "@/components/admin";
-import { Button } from "@/components/ui/button";
-import { Empty, EmptyHeader, EmptyMedia, EmptyDescription } from "@/components/ui/empty";
-import { Badge } from "@/components/ui/badge";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { AdminListPage } from "@/components/layout/AdminListPage";
 import { SectionSkeleton } from "@/components/common/SectionState";
@@ -274,7 +274,8 @@ export function KnowledgePage({
     [rows, statusFilter, originFilter, tagFilter]
   );
   const selectedEntry = selectedId ? rows.find((entry) => entry.id === selectedId) ?? null : null;
-  const checkedEntries = filteredRows.filter((entry) => checkedIds.includes(entry.id));
+  const checkedIdSet = useMemo(() => new Set(checkedIds), [checkedIds]);
+  const checkedEntries = filteredRows.filter((entry) => checkedIdSet.has(entry.id));
   const canBatch = capability.canEdit || capability.canManage;
   const errorMessage = (searchQuery ? searchError : listError) || citationError;
   const publishedCount = useMemo(() => rows.filter((entry) => entry.status === "published").length, [rows]);
@@ -283,14 +284,15 @@ export function KnowledgePage({
   const columns: Column<KnowledgeEntry>[] = [
     ...(canBatch ? [{
       key: "selection", widthClass: "w-12",
-      header: <input type="checkbox" aria-label={`全选筛选结果（${filteredRows.length} 条）`}
+      header: <Checkbox aria-label={`全选筛选结果（${filteredRows.length} 条）`}
         checked={filteredRows.length > 0 && checkedEntries.length === filteredRows.length}
-        ref={(input) => { if (input) input.indeterminate = checkedEntries.length > 0 && checkedEntries.length < filteredRows.length; }}
+        indeterminate={checkedEntries.length > 0 && checkedEntries.length < filteredRows.length}
         disabled={!filteredRows.length}
         onChange={() => setCheckedIds(checkedEntries.length === filteredRows.length ? [] : filteredRows.map((entry) => entry.id))} />,
-      render: (entry: KnowledgeEntry) => <input type="checkbox" aria-label={`选择 ${entry.title}`}
-        checked={checkedIds.includes(entry.id)} onClick={(event) => event.stopPropagation()}
-        onChange={() => setCheckedIds((current) => current.includes(entry.id) ? current.filter((id) => id !== entry.id) : [...current, entry.id])} />
+      render: (entry: KnowledgeEntry) => <span role="presentation" onClick={(event) => event.stopPropagation()}>
+        <Checkbox aria-label={`选择 ${entry.title}`} checked={checkedIdSet.has(entry.id)}
+          onChange={() => setCheckedIds((current) => current.includes(entry.id) ? current.filter((id) => id !== entry.id) : [...current, entry.id])} />
+      </span>
     }] : []),
     {
       key: "title",
@@ -299,7 +301,7 @@ export function KnowledgePage({
         <div className="min-w-0">
           <p className="truncate font-medium text-foreground">{entry.title}</p>
           {canGovernEntry(entry, capability) && (entry.pendingSuggestionCount ?? 0) > 0
-            ? <Badge variant="secondary">待处理建议 {entry.pendingSuggestionCount}</Badge> : null}
+            ? <Tag>待处理建议 {entry.pendingSuggestionCount}</Tag> : null}
           {entry.contentForm === "file" && entry.file?.extractionStatus === "failed" ? <KnowledgeUnsearchableBadge /> : null}
           <p className="text-xs text-muted-foreground">修订 #{entry.headRevisionNumber}</p>
         </div>
@@ -490,6 +492,7 @@ export function KnowledgePage({
     : undefined;
 
   return (
+    <DesignProvider>
     <div className="knowledge-page flex flex-col gap-5">
       <PageInsightBar
         variant="info"
@@ -500,35 +503,32 @@ export function KnowledgePage({
       {canBatch && !searchQuery && checkedEntries.length > 0 ? <div role="group" aria-label="批量管理" className="flex flex-wrap items-center gap-2">
         <span className="text-sm">已选择 {checkedEntries.length} 条</span>
         {(Object.keys(knowledgeBatchLabels) as KnowledgeBatchInput["action"][]).map((action) =>
-          <Button key={action} type="button" variant="outline" size="sm" onClick={() => setBatch({ action, entries: checkedEntries })}>
+          <Button {...actionStyle("outline", "sm")} htmlType="button" key={action} onClick={() => setBatch({ action, entries: checkedEntries })}>
             {knowledgeBatchLabels[action]}
           </Button>)}
-        <Button type="button" variant="ghost" size="sm" onClick={() => setCheckedIds([])}>取消选择</Button>
+        <Button {...actionStyle("ghost", "sm")} htmlType="button" onClick={() => setCheckedIds([])}>取消选择</Button>
       </div> : null}
 
       <AdminListPage label="知识检索" headerActions={<span className="ml-auto flex items-center gap-2">
             {askXiaozeEnabled ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
+              <Button {...actionStyle("outline", "sm")} htmlType="button"
                 onClick={() => dispatchXiaozeOpenHandoff("knowledge-ask")}
               >
-                <Bot data-icon="inline-start" />
+                <Bot size={14} aria-hidden="true" />
                 问小泽
               </Button>
             ) : null}
-            <Button type="button" variant={capability.canEdit ? "outline" : "default"} size="sm" onClick={() => {
+            <Button {...actionStyle(capability.canEdit ? "outline" : "primary", "sm")} htmlType="button" onClick={() => {
               void loadEntries();
               if (citationError || (linkedEntryId && selectedId === linkedEntryId)) void loadCitation();
             }} disabled={loading || citationLoading} aria-busy={loading || citationLoading || undefined}>
-              <RefreshCw data-icon="inline-start" />
+              <RefreshCw size={14} aria-hidden="true" />
               刷新
             </Button>
             {capability.canEdit ? (
               <DropdownMenu.Root modal={false}>
                 <DropdownMenu.Trigger asChild>
-                  <Button ref={createTrigger} type="button" size="sm"><SquarePen data-icon="inline-start" />新建条目<ChevronDown aria-hidden="true" /></Button>
+                  <Button {...actionStyle("primary", "sm")} htmlType="button" ref={createTrigger}><SquarePen size={14} aria-hidden="true" />新建条目<ChevronDown size={14} aria-hidden="true" /></Button>
                 </DropdownMenu.Trigger>
                 <DropdownMenu.Portal>
                   <DropdownMenu.Content className="row-action-menu__content" align="end"
@@ -556,15 +556,14 @@ export function KnowledgePage({
             ariaLabel="检索知识库"
             loading={searching}
           />
-          <Button type="submit" variant="outline" size="sm" className="shrink-0" disabled={searching} aria-busy={searching || undefined}>
+          <Button {...actionStyle("outline", "sm")} htmlType="submit" className="shrink-0" disabled={searching} aria-busy={searching || undefined}>
             检索
           </Button>
-          {!searchQuery && canBatch ? <label className="flex shrink-0 items-center gap-2 text-sm">
-            <input type="checkbox" checked={pendingSuggestions} onChange={(event) => { setCheckedIds([]); setPendingSuggestions(event.target.checked); }} />
+          {!searchQuery && canBatch ? <Checkbox className="shrink-0" checked={pendingSuggestions} onChange={(event) => { setCheckedIds([]); setPendingSuggestions(event.target.checked); }}>
             待处理建议
-          </label> : null}
+          </Checkbox> : null}
           {searchQuery ? (
-            <Button type="button" variant="outline" size="sm" onClick={clearSearch}>
+            <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={clearSearch}>
               清除检索
             </Button>
           ) : null}
@@ -612,7 +611,7 @@ export function KnowledgePage({
                 </li>
               ))}
               {!searching && !searchError && searchResults.length === 0 ? (
-                <li><Empty><EmptyHeader><EmptyMedia variant="icon"><Search /></EmptyMedia><EmptyDescription>没有命中已发布的知识条目。</EmptyDescription></EmptyHeader></Empty></li>
+                <li><Empty image={<Search />} styles={{ image: { height: 24 } }} description="没有命中已发布的知识条目。" /></li>
               ) : null}
             </ul>
           </div>
@@ -621,7 +620,7 @@ export function KnowledgePage({
         )}
         table={{ ariaLabel: "知识条目列表", rows: filteredRows, rowKey: (entry) => entry.id, columns,
           onRowClick: (entry) => { setCitation(null); setSelectedId(entry.id); }, selectedRowKeys: checkedEntries.length ? checkedIds : undefined,
-          selectedRowKey: selectedId ?? undefined, pageSize: 10, emptyState: <Empty><EmptyHeader><EmptyMedia variant="icon"><Search /></EmptyMedia><EmptyDescription>{rows.length === 0 ? "暂无知识条目。" : "当前筛选条件下没有条目。"}</EmptyDescription></EmptyHeader></Empty> }}
+          selectedRowKey: selectedId ?? undefined, pageSize: 10, emptyState: <Empty image={<Search />} styles={{ image: { height: 24 } }} description={rows.length === 0 ? "暂无知识条目。" : "当前筛选条件下没有条目。"} /> }}
         rowActions={(entry) => ({ label: `${entry.title} 操作`,
           primaryAction: { id: "view", label: "查看", onSelect: () => { setCitation(null); setSelectedId(entry.id); } },
           items: [
@@ -636,7 +635,8 @@ export function KnowledgePage({
         setBatch(null);
         void loadEntries();
       }} onComplete={(report) => {
-        setRows((current) => current.map((entry) => report.results.find((row) => row.entryId === entry.id)?.entry ?? entry));
+        const updates = new Map(report.results.map((row) => [row.entryId, row.entry]));
+        setRows((current) => current.map((entry) => updates.get(entry.id) ?? entry));
         setCheckedIds([]);
       }} /> : null}
 
@@ -740,5 +740,6 @@ export function KnowledgePage({
         onClose={() => setRevisionsEntry(null)}
       />
     </div>
+    </DesignProvider>
   );
 }

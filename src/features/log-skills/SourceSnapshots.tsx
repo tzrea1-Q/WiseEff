@@ -1,13 +1,12 @@
+import { Button, Input, Tag } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { useEffect, useId, useRef, useState } from "react";
 import { DataTable } from "@/components/admin/DataTable";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { FileDropZone } from "@/components/common/FileDropZone";
 import { RowActionMenu } from "@/components/common/RowActionMenu";
 import { SectionEmpty, SectionError, SectionSkeleton } from "@/components/common/SectionState";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { SelectControl } from "@/components/common/SelectControl";
 import { formatAbsolute } from "@/domain/format/formatDateTime";
 import { presentError, presentErrorMessage } from "@/infrastructure/http/presentError";
@@ -59,6 +58,7 @@ export function SourceSnapshots({ skill, spec, setSpec, repository, apiMode, can
   const [tryError, setTryError] = useState("");
   const [matches, setMatches] = useState<SourceStatementMatches | null>(null);
   const labelRef = useRef<HTMLInputElement>(null);
+  const id = useId();
   const errorId = useId();
   const editable = apiMode && canEdit;
   const currentSpec = spec ?? (skill.draft ?? skill.currentRevision).spec;
@@ -140,12 +140,12 @@ export function SourceSnapshots({ skill, spec, setSpec, repository, apiMode, can
       showConflict(cause);
     }
   }
-  const conflictLink = (occupant: { id: string; versionLabel: string }) => <Button asChild variant="link"><a href={`#source-snapshot-${encodeURIComponent(occupant.id)}`}
-    onClick={() => setLabelSnapshot(null)}>查看占用快照 {occupant.versionLabel}</a></Button>;
-  return <section className="skill-section" aria-label="源码"><h2>源码</h2>
+  const conflictLink = (occupant: { id: string; versionLabel: string }) => <Button {...actionStyle("link")} href={`#source-snapshot-${encodeURIComponent(occupant.id)}`}
+    onClick={() => setLabelSnapshot(null)}>查看占用快照 {occupant.versionLabel}</Button>;
+  return <DesignProvider><section className="skill-section" aria-label="源码"><h2>源码</h2>
     <p>默认快照随下一次技能发布生效。快照尚未就绪时，日志分析会继续完成并注明未使用源码。</p>
-    {editable ? <div><Button disabled={disabled} onClick={() => { setVersionLabel(""); setFile(null); setFormError(""); setUploadOpen(true); }}>上传快照</Button></div> : null}
-    {editable && setSpec ? <Button variant="outline" disabled={disabled || !defaultId} onClick={() => { const next = { ...currentSpec }; delete next.defaultSourceSnapshotId; setSpec(next); }}>不使用默认快照</Button> : null}
+    {editable ? <div><Button {...actionStyle("primary")} htmlType="button" disabled={disabled} onClick={() => { setVersionLabel(""); setFile(null); setFormError(""); setUploadOpen(true); }}>上传快照</Button></div> : null}
+    {editable && setSpec ? <Button {...actionStyle("outline")} htmlType="button" disabled={disabled || !defaultId} onClick={() => { const next = { ...currentSpec }; delete next.defaultSourceSnapshotId; setSpec(next); }}>不使用默认快照</Button> : null}
     {editable && dirty ? <p>请先保存或放弃未保存的更改，再设为默认快照。</p> : null}
     {error ? <div role="alert">{error}{conflict ? conflictLink(conflict) : null}</div> : null}
     {loadFailed ? <SectionError message="无法加载源码快照" onRetry={() => { setLoadFailed(false); setRefresh((value) => value + 1); }} />
@@ -153,11 +153,11 @@ export function SourceSnapshots({ skill, spec, setSpec, repository, apiMode, can
       : <DataTable rows={items} rowKey={(item) => item.id} ariaLabel="源码快照" tableClassName="[&_th]:whitespace-nowrap [&_th]:px-3 [&_td]:px-3" emptyState={<SectionEmpty title="尚无源码快照" message="上传源码压缩包后，将在后台建立索引。" />} columns={[
         { key: "versionLabel", header: "版本标签", render: (item) => <span id={`source-snapshot-${item.id}`} tabIndex={-1} className={item.versionLabel.length > 40 ? "block max-w-48 break-all" : "whitespace-nowrap"}>{item.versionLabel}</span> },
         { key: "fileCount", header: "文件数", widthClass: "w-20 whitespace-nowrap", align: "right", render: (item) => item.fileCount },
-        { key: "status", header: "索引状态", widthClass: "w-24 whitespace-nowrap", render: (item) => <><Badge variant="outline" className={tones[item.status]}>{labels[item.status]}</Badge>
+        { key: "status", header: "索引状态", widthClass: "w-24 whitespace-nowrap", render: (item) => <><Tag data-slot="badge" data-variant="outline" className={tones[item.status]}>{labels[item.status]}</Tag>
           {active(item) ? <p aria-label="索引进度">{item.filesProcessed} / {item.filesTotal}</p> : null}
           {item.status === "failed" ? <p>{presentErrorMessage(item.error, "索引失败，请检查压缩包格式及索引限制。")}</p> : null}</> },
         { key: "skips", header: "跳过文件", widthClass: "w-48", render: (item) => item.skippedCount ? <div className="grid gap-1">
-          <span className="text-xs">{skippedSummary(item)}</span><Button variant="link" size="sm" className="w-fit" onClick={() => setSkippedSnapshot(item)}>查看</Button>
+          <span className="text-xs">{skippedSummary(item)}</span><Button {...actionStyle("link", "sm")} htmlType="button" className="w-fit" onClick={() => setSkippedSnapshot(item)}>查看</Button>
         </div> : "无" },
         { key: "createdAt", header: "上传时间", widthClass: "w-28 whitespace-nowrap", render: (item) => <span title={formatAbsolute(item.createdAt).slice(0, 16).replaceAll("-", "/")}>{formatAbsolute(item.createdAt).slice(0, 16).replaceAll("-", "/")}</span> },
         { key: "default", header: "默认", widthClass: "w-20 whitespace-nowrap", render: (item) => item.id === defaultId ? <span className="badge whitespace-nowrap">{skill.draft ? "草稿默认" : "已发布默认"}</span> : "—" }
@@ -188,9 +188,9 @@ export function SourceSnapshots({ skill, spec, setSpec, repository, apiMode, can
       {!readySnapshots.length ? <SectionEmpty title="暂无就绪快照" message="快照索引完成后可定位日志语句。" /> : <form className="grid gap-3" onSubmit={(event) => { event.preventDefault(); void tryLocate(); }}>
         <label className="grid gap-2">选择就绪快照<SelectControl ariaLabel="选择就绪快照" value={selectedTrySnapshot?.id ?? ""} disabled={tryPending}
           options={readySnapshots.map((item) => ({ value: item.id, label: item.versionLabel }))} onValueChange={(value) => { setTrySnapshotId(value); setMatches(null); setTryError(""); }} /></label>
-        <label className="grid gap-2">日志行<Textarea rows={2} maxLength={4000} disabled={tryPending} value={tryLine} placeholder="粘贴一条日志，例如 thermal foldback: temp=71"
+        <label className="grid gap-2" htmlFor={`${id}-line`}>日志行<Input.TextArea id={`${id}-line`} rows={2} maxLength={4000} disabled={tryPending} value={tryLine} placeholder="粘贴一条日志，例如 thermal foldback: temp=71"
           onChange={(event) => { setTryLine(event.target.value); setMatches(null); setTryError(""); }} /></label>
-        <div><Button type="submit" disabled={tryPending || !tryLine.trim() || !repository?.locateSourceStatement} aria-busy={tryPending}>{tryPending ? "定位中…" : "定位语句"}</Button></div>
+        <div><Button {...actionStyle("primary")} htmlType="submit" disabled={tryPending || !tryLine.trim() || !repository?.locateSourceStatement} aria-busy={tryPending}>{tryPending ? "定位中…" : "定位语句"}</Button></div>
       </form>}
       {tryError ? <p role="alert">{tryError}</p> : null}
       {matches ? <div aria-live="polite">{matches.items.length ? <ul className="grid gap-3">{matches.items.map((match) => <li key={`${match.snapshotId}:${match.path}:${match.line}`} className="grid gap-1">
@@ -210,14 +210,14 @@ export function SourceSnapshots({ skill, spec, setSpec, repository, apiMode, can
           { key: "path", header: "路径", widthClass: "w-3/4", className: "break-all", render: (entry) => entry.path },
           { key: "reason", header: "原因", render: (entry) => presentErrorMessage(entry.reason, "未纳入索引") }
         ]} />
-        <div className="dialog-actions"><Button variant="outline" onClick={() => setSkippedSnapshot(null)}>关闭</Button></div>
+        <div className="dialog-actions"><Button {...actionStyle("outline")} htmlType="button" onClick={() => setSkippedSnapshot(null)}>关闭</Button></div>
       </> : null}
     </ModalDialog>
     <ModalDialog open={editable && !!labelSnapshot} initialFocusRef={labelRef} onDismiss={pending ? undefined : () => setLabelSnapshot(null)} className="skill-publish-dialog">
       {({ titleId }) => labelSnapshot ? <form className="grid gap-4" onSubmit={(event) => { event.preventDefault(); void previewLabel(); }}>
         <h2 id={titleId}>更正源码版本标签</h2>
         <p>当前标签 <strong className="break-all">{labelPreview?.versionLabel ?? labelSnapshot.versionLabel}</strong></p>
-        <label className="grid gap-2">新版本标签<Input ref={labelRef} value={versionLabel} maxLength={200} disabled={pending}
+        <label className="grid gap-2">新版本标签<Input ref={(control) => { labelRef.current = control?.input ?? null; }} value={versionLabel} maxLength={200} disabled={pending}
           aria-describedby={formError ? errorId : undefined} onChange={(event) => { setVersionLabel(event.target.value); setLabelPreview(null); setFormError(""); setConflict(undefined); }} /></label>
         {formError ? <div id={errorId} role="alert">{formError}{conflict ? conflictLink(conflict) : null}</div> : null}
         <div aria-live="polite" className="grid gap-2">
@@ -234,9 +234,9 @@ export function SourceSnapshots({ skill, spec, setSpec, repository, apiMode, can
           </> : null}
         </div>
         <div className="dialog-actions">
-          <Button type="button" variant="outline" disabled={pending} onClick={() => setLabelSnapshot(null)}>取消</Button>
-          <Button type="submit" variant="outline" disabled={disabled || pending || !versionLabel.trim()}>预览解析</Button>
-          <Button type="button" disabled={disabled || pending || !labelPreview || labelPreview.versionLabel === labelPreview.nextVersionLabel
+          <Button {...actionStyle("outline")} htmlType="button" disabled={pending} onClick={() => setLabelSnapshot(null)}>取消</Button>
+          <Button {...actionStyle("outline")} htmlType="submit" disabled={disabled || pending || !versionLabel.trim()}>预览解析</Button>
+          <Button {...actionStyle("primary")} htmlType="button" disabled={disabled || pending || !labelPreview || labelPreview.versionLabel === labelPreview.nextVersionLabel
             || (!labelPreview.archived && !!labelPreview.conflictingSnapshot)} onClick={() => void saveLabel()}>保存标签</Button>
         </div>
       </form> : null}
@@ -244,13 +244,13 @@ export function SourceSnapshots({ skill, spec, setSpec, repository, apiMode, can
     <ModalDialog open={uploadOpen} initialFocusRef={labelRef} onDismiss={pending ? undefined : () => setUploadOpen(false)} className="skill-publish-dialog">
       {({ titleId }) => <form className="grid gap-4" onSubmit={(event) => { event.preventDefault(); void upload(); }} noValidate>
         <h2 id={titleId}>上传源码快照</h2>
-        <label className="grid gap-2">版本标签<Input ref={labelRef} value={versionLabel} maxLength={200} disabled={pending} required aria-invalid={!!formError} aria-describedby={formError ? errorId : undefined} onChange={(event) => setVersionLabel(event.target.value)} /></label>
+        <label className="grid gap-2">版本标签<Input ref={(control) => { labelRef.current = control?.input ?? null; }} value={versionLabel} maxLength={200} disabled={pending} required aria-invalid={!!formError} aria-describedby={formError ? errorId : undefined} onChange={(event) => setVersionLabel(event.target.value)} /></label>
         <div className="grid gap-2"><span>源码压缩包</span><FileDropZone label="源码压缩包" accept=".tar.gz,.tgz,.zip" required disabled={pending} invalid={!!formError}
           describedBy={formError ? errorId : undefined} files={file ? [file] : []} onSelect={(files) => setFile(files[0] ?? null)} onRemove={() => setFile(null)} /></div>
         <p>支持 .tar.gz、.tgz、.zip；上传上限由服务器配置，默认 100 MiB。</p>
         {formError ? <p id={errorId} role="alert">{formError}</p> : null}
-        <div className="dialog-actions"><Button type="button" variant="outline" disabled={pending} onClick={() => setUploadOpen(false)}>取消</Button><Button type="submit" disabled={pending} aria-busy={pending}>{pending ? "上传中…" : "上传"}</Button></div>
+        <div className="dialog-actions"><Button {...actionStyle("outline")} htmlType="button" disabled={pending} onClick={() => setUploadOpen(false)}>取消</Button><Button {...actionStyle("primary")} htmlType="submit" disabled={pending} aria-busy={pending}>{pending ? "上传中…" : "上传"}</Button></div>
       </form>}
     </ModalDialog>
-  </section>;
+  </section></DesignProvider>;
 }
