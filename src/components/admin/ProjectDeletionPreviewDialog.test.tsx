@@ -77,10 +77,11 @@ describe("project deletion confirmation", () => {
     const purgeProject = vi.fn().mockResolvedValueOnce(pending).mockResolvedValueOnce({ ...pending, objects: "complete", pendingObjects: 0 });
     render(<ProjectDeletionPreviewDialog projectId={preview.projectId} loadPreview={async () => preview}
       purgeProject={purgeProject} onClose={() => {}} />);
-    const button = await screen.findByRole("button", { name: "彻底删除" });
+    // The disabled action is already present during the asynchronous inventory check.
+    expect(await screen.findByText("已记录存储大小：2.0 KB。")).toBeVisible();
+    const button = screen.getByRole("button", { name: "彻底删除" });
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
     expect(screen.getByText(/永久删除项目配置、参数、历史修订、部署记录及离线迁移归档/)).toBeVisible();
-    expect(screen.getByText("已记录存储大小：2.0 KB。")).toBeVisible();
     expect(screen.getByText("配置文件 2 个，参数 3 项，历史修订 9 项，部署记录 1 项。")).toBeVisible();
     expect(screen.getByText("项目值与历史")).not.toBeVisible();
     await user.click(screen.getByText("明细"));
@@ -100,7 +101,8 @@ describe("project deletion confirmation", () => {
     const user = userEvent.setup();
     render(<ProjectDeletionPreviewDialog projectId={preview.projectId} loadPreview={async () => preview}
       purgeProject={async () => { throw new Error("Network unavailable"); }} onClose={() => {}} />);
-    await user.click(await screen.findByRole("button", { name: "彻底删除" }));
+    await screen.findByText("当前没有删除阻塞。");
+    await user.click(screen.getByRole("button", { name: "彻底删除" }));
     expect(await screen.findByRole("alert")).toBeInTheDocument();
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "彻底删除" })).toBeEnabled();

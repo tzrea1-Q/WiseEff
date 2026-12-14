@@ -365,7 +365,11 @@ async function openWorkbenchVersionDetails() {
 }
 
 async function openVersionMenu(versionNumber: number) {
-  await userEvent.click(screen.getByRole("button", { name: `版本 ${versionNumber} 操作：更多` }));
+  const name = `版本 ${versionNumber} 操作：更多`;
+  const trigger = screen.getByLabelText(name, { selector: "button" });
+  expect(trigger).toHaveAccessibleName(name);
+  expect(trigger).toBeVisible();
+  await userEvent.click(trigger);
   return screen.findByRole("menu");
 }
 
@@ -3258,39 +3262,58 @@ describe("ProjectConfigurationWorkbench", () => {
         getSourceWorkflow: vi.fn(async () => ({ canonical: true, bindingCount: 2, configSetId: "cs-default", proofToken: "workflow" })),
         downloadCandidate: vi.fn(async () => ({ contentType: "text/plain", fileName: candidate.fileName, bytes: new TextEncoder().encode("updated") })),
         submitCandidateSourceReview: submitOrdinary }) });
-    await screen.findByRole("heading", { name: "提交 DTS 批量来源审核" });
-    let inspector = within(screen.getByRole("complementary", { name: "配置检查器" }));
-    const batchDraft = await inspector.findByRole("radio", { name: /采用界面草稿 1/ });
+    // The two forms share several field names. Query the active review region
+    // so that a match from a sibling inspector cannot satisfy a form assertion.
+    const batchTitle = "提交 DTS 批量来源审核";
+    const singleTitle = "来源变更审核";
+    const batchForm = async () => {
+      const heading = await screen.findByText(batchTitle, { selector: "h2" });
+      expect(heading).toHaveRole("heading");
+      expect(heading).toHaveAccessibleName(batchTitle);
+      expect(heading).toBeVisible();
+      const region = heading.closest("section")!;
+      expect(region).toHaveRole("region");
+      expect(region).toHaveAccessibleName(batchTitle);
+      return within(region);
+    };
+    let batch = await batchForm();
+    const inspector = screen.getByRole("complementary", { name: "配置检查器" });
+    const batchDraft = await batch.findByRole("radio", { name: /采用界面草稿 1/ });
     fireEvent.click(batchDraft);
-    fireEvent.change(inspector.getByRole("textbox", { name: "修改原因" }), { target: { value: "整批修改原因" } });
-    expect(await screen.findByText("存在不可处理的竞争草稿，不能提交；请刷新来源。")).toBeVisible();
-    expect(inspector.getByRole("button", { name: "提交 2 项审核" })).toBeDisabled();
-    const handleOne = inspector.getByRole("button", { name: "单独处理一项冲突" });
+    fireEvent.change(batch.getByRole("textbox", { name: "修改原因" }), { target: { value: "整批修改原因" } });
+    expect(await batch.findByText("存在不可处理的竞争草稿，不能提交；请刷新来源。")).toBeVisible();
+    expect(batch.getByRole("button", { name: "提交 2 项审核" })).toBeDisabled();
+    const handleOne = batch.getByRole("button", { name: "单独处理一项冲突" });
     expect(handleOne).toBeEnabled();
     fireEvent.click(handleOne);
-    expect(await inspector.findByRole("region", { name: "来源变更审核" })).toBeVisible();
-    expect(screen.queryByRole("heading", { name: "提交 DTS 批量来源审核" })).not.toBeInTheDocument();
+    const singleRegion = await within(inspector).findByRole("region", { name: singleTitle });
+    expect(singleRegion).toBeVisible();
+    expect(screen.queryByRole("heading", { name: batchTitle })).not.toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "提交前批量目标" })).not.toBeInTheDocument();
-    const singleDraft = await inspector.findByRole("radio", { name: /保留界面草稿值/ });
+    let single = within(singleRegion);
+    const singleDraft = await single.findByRole("radio", { name: /保留界面草稿值/ });
     expect(singleDraft).toBeEnabled();
     fireEvent.click(singleDraft);
-    fireEvent.change(inspector.getByRole("textbox", { name: "修改原因" }), { target: { value: "只处理当前冲突" } });
-    expect(inspector.getByRole("button", { name: "提交审核" })).toBeEnabled();
+    fireEvent.change(single.getByRole("textbox", { name: "修改原因" }), { target: { value: "只处理当前冲突" } });
+    expect(single.getByRole("button", { name: "提交审核" })).toBeEnabled();
     expect(screen.getAllByRole("textbox", { name: "修改原因" })).toHaveLength(1);
-    fireEvent.click(inspector.getByRole("button", { name: "关闭检查器" }));
-    inspector = within(await openSourceUpdates());
-    expect(inspector.getByRole("textbox", { name: "修改原因" })).toHaveValue("只处理当前冲突");
-    expect(inspector.getByRole("radio", { name: /保留界面草稿值/ })).toBeChecked();
-    fireEvent.click(inspector.getByRole("button", { name: "返回整批更新" }));
-    expect(await screen.findByRole("heading", { name: "提交 DTS 批量来源审核" })).toBeVisible();
-    expect(screen.queryByRole("region", { name: "来源变更审核" })).not.toBeInTheDocument();
-    expect(inspector.getByRole("textbox", { name: "修改原因" })).toHaveValue("整批修改原因");
-    expect(inspector.getByRole("radio", { name: /采用界面草稿 1/ })).toBeChecked();
-    expect(inspector.getByRole("button", { name: "提交 2 项审核" })).toBeDisabled();
+    fireEvent.click(within(inspector).getByLabelText("关闭检查器", { selector: "button" }));
+    expect(inspector).not.toBeInTheDocument();
+    const reopened = within(await openSourceUpdates());
+    single = within(reopened.getByRole("region", { name: singleTitle }));
+    expect(single.getByRole("textbox", { name: "修改原因" })).toHaveValue("只处理当前冲突");
+    expect(single.getByRole("radio", { name: /保留界面草稿值/ })).toBeChecked();
+    fireEvent.click(single.getByRole("button", { name: "返回整批更新" }));
+    batch = await batchForm();
+    expect(screen.queryByRole("region", { name: singleTitle })).not.toBeInTheDocument();
+    expect(batch.getByRole("textbox", { name: "修改原因" })).toHaveValue("整批修改原因");
+    expect(batch.getByRole("radio", { name: /采用界面草稿 1/ })).toBeChecked();
+    expect(batch.getByRole("button", { name: "提交 2 项审核" })).toBeDisabled();
     expect(screen.getAllByRole("textbox", { name: "修改原因" })).toHaveLength(1);
-    fireEvent.click(inspector.getByRole("button", { name: "单独处理一项冲突" }));
-    expect(inspector.getByRole("textbox", { name: "修改原因" })).toHaveValue("只处理当前冲突");
-    fireEvent.click(inspector.getByRole("button", { name: "提交审核" }));
+    fireEvent.click(batch.getByRole("button", { name: "单独处理一项冲突" }));
+    single = within(reopened.getByRole("region", { name: singleTitle }));
+    expect(single.getByRole("textbox", { name: "修改原因" })).toHaveValue("只处理当前冲突");
+    fireEvent.click(single.getByRole("button", { name: "提交审核" }));
     await waitFor(() => expect(submitCandidateSourceConflict).toHaveBeenCalledExactlyOnceWith(PROJECT.id, candidate.id, {
       selectedBindingId: "binding-a", selectedDraftId: "draft-a", choice: "draft", expectedDecisionProofDigest: "d".repeat(64),
       assignedToUserId: "reviewer", reason: "只处理当前冲突"
