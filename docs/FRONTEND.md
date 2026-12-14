@@ -726,6 +726,8 @@ Use DetailDrawer for log files, records and skill trial runs. Focus the first ci
 
 The browse button in FileDropZone owns keyboard focus while the hidden FilePicker invokes the OS. Use a labelled `<FilePicker visible />` for standalone fields. Keep the replacement field empty when editing an existing file so metadata changes preserve its contents.
 
+Keep the notification bell and feedback entry in the application shell. Load their panels on demand inside `LazyDialogBoundary` so users can dismiss them while code loads or if it fails. Keep screenshot preview and discard confirmation on the shared dialog stack. Audit evidence uses `DetailDrawer`. Handover embeds feedback details inline. Preserve focus inside the notification panel when retry or mark-all disappears. An inbox reopened during a write refreshes its list once the write settles.
+
 In jsdom behavioral tests, DesignProvider uses Ant Design’s zeroRuntime option to avoid repeatedly parsing injected stylesheets. Tests still mount the real components, with their theme tokens, focus, accessible names and events. Verify CSS, layout, contrast and light/dark rendering in the browser quality lanes with runtime styles enabled.
 
 ### Adding a screen

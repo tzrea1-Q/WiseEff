@@ -51,6 +51,12 @@ Prefer Ant Design 6 on new lazy business surfaces. Keep React data ownership, ro
 2. Migrate reports, log administration, skill workspaces and knowledge management. Test multi-file citations, retries, batch scope, file replacement, read-only states and confirmations. Aggregate logs and feedback in separate passes by skill.
 3. Compare production assets, long lists and frontend tests. Check light and dark desktop layouts and required CI. Update only human-confirmed screenshots. Revert this batch together with its inventory if needed. API and stored data stay unchanged.
 
+## P4 batch six · Feedback, audit and notifications
+
+1. Start from 51ec8e1. Migrate feedback forms, screenshots, progress and administration. Preserve draft protection, permissions and the embedded detail in handover.
+2. Use the shared drawer for audit evidence. Check filters, links, next-event navigation and keyboard return. Keep the notification trigger lightweight and load both shell dialogs on demand.
+3. Test delayed reads, reopen during writes, retry and focus. Compare production assets and check light and dark desktops before merge. Revert this batch together with its control inventory if necessary. No API, database or deployment changes.
+
 ## Documentation Impact Matrix
 
 | Reader | Impact |

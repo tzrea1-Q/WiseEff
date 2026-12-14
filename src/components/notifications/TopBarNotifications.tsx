@@ -1,10 +1,12 @@
-import { useEffect } from "react";
+import { lazy } from "react";
+import { LazyDialogBoundary } from "@/components/common/LazyDialogBoundary";
 import { useNotificationInbox } from "@/application/notifications/useNotificationInbox";
 import type { NotificationItem } from "@/domain/notifications/types";
 import { createNotificationsClient, type NotificationsClient } from "@/infrastructure/http/notificationsClient";
 import { wiseEffRuntimeMode } from "@/infrastructure/http/runtimeMode";
 import { NotificationBell } from "./NotificationBell";
-import { NotificationPanel } from "./NotificationPanel";
+
+const NotificationPanel = lazy(() => import("./NotificationPanel").then((module) => ({ default: module.NotificationPanel })));
 
 type TopBarNotificationsProps = {
   mockNotificationsClient?: NotificationsClient;
@@ -20,23 +22,13 @@ function InboxTopBarNotifications({
 }) {
   const inbox = useNotificationInbox(client);
 
-  useEffect(() => {
-    if (!inbox.open) return;
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        inbox.setOpen(false);
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [inbox.open, inbox.setOpen]);
-
+  const close = () => inbox.setOpen(false);
   const handleOpenItem = (item: NotificationItem) => {
-    void inbox.markRead(item.id);
+    if (!item.readAt) void inbox.markRead(item.id);
     if (item.actionUrl) {
       onNavigate(item.actionUrl);
     }
-    inbox.setOpen(false);
+    close();
   };
 
   return (
@@ -45,15 +37,20 @@ function InboxTopBarNotifications({
       open={inbox.open}
       onOpenChange={inbox.setOpen}
       panel={
-        <NotificationPanel
-          items={inbox.items}
-          loading={inbox.loading}
-          error={inbox.error}
-          onClose={() => inbox.setOpen(false)}
-          onRetry={() => void inbox.refreshItems()}
-          onMarkAllRead={() => void inbox.markAllRead()}
-          onOpenItem={handleOpenItem}
-        />
+        <LazyDialogBoundary title="通知面板" onClose={close}>
+          <NotificationPanel
+            items={inbox.items}
+            unreadCount={inbox.unreadCount}
+            loading={inbox.loading}
+            saving={inbox.saving}
+            saveError={inbox.saveError}
+            error={inbox.error}
+            onClose={close}
+            onRetry={() => void inbox.refreshItems()}
+            onMarkAllRead={() => void inbox.markAllRead()}
+            onOpenItem={handleOpenItem}
+          />
+        </LazyDialogBoundary>
       }
     />
   );

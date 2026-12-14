@@ -389,6 +389,15 @@ describe("FeedbackDialog", () => {
   it("accepts file selection and validates size without discarding the written description", async () => {
     const createUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:chosen");
     renderDialog();
+    const picker = screen.getByLabelText("选择反馈截图");
+    expect(picker).toHaveAttribute("hidden");
+    expect(picker).toHaveAttribute("tabindex", "-1");
+    const choose = screen.getByRole("button", { name: "选择图片" });
+    const picked = vi.fn();
+    picker.addEventListener("click", picked);
+    choose.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(picked).toHaveBeenCalledOnce();
     fireEvent.change(screen.getByLabelText("问题描述"), { target: { value: "上传文件中的问题" } });
     const tooLarge = new File([new Uint8Array(5 * 1024 * 1024 + 1)], "large.png", { type: "image/png" });
     fireEvent.change(screen.getByLabelText("选择反馈截图"), { target: { files: [tooLarge] } });

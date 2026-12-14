@@ -1,6 +1,9 @@
-import { ArrowLeft, ArrowRight, CircleX, ExternalLink, Filter, Link2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, ExternalLink, Filter, Link2 } from "lucide-react";
 import { useState } from "react";
-import { ModalDialog } from "@/components/common/ModalDialog";
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { DetailDrawer } from "@/components/design-system/DetailDrawer";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { AuditEventDetailPanel } from "./AuditEventDetailPanel";
 import { AuditRelatedTimeline } from "./AuditRelatedTimeline";
 import type { AuditEventView } from "@/domain/audit/types";
@@ -52,64 +55,40 @@ export function AuditEventDetailDialog({
     }
   };
   return (
-    <ModalDialog
-      open
-      onDismiss={onClose}
-      className="submission-dialog audit-event-detail-dialog modal-card--lg"
-    >
-      {({ titleId }) => (
-        <>
-          <div className="submission-dialog-head audit-event-detail-dialog-head">
-            <div className="audit-event-detail-dialog-head-text">
-              <span className="eyebrow">审计事件详情</span>
-              <h2 id={titleId}>操作证据与变更摘要</h2>
-            </div>
-            <button type="button" className="audit-dialog-close-icon" onClick={onClose} aria-label="关闭">
-              <CircleX size={22} strokeWidth={1.75} aria-hidden="true" />
-            </button>
-          </div>
-
-          <div className="audit-event-detail-dialog-body">
-            <AuditEventDetailPanel key={event.id} event={event} />
-            {event.traceId ? <AuditRelatedTimeline
-              events={relatedEvents}
-              activeEventId={event.id}
-              loading={relatedLoading}
-              loadingMore={relatedLoadingMore}
-              error={relatedError}
-              hasMore={relatedHasMore}
-              onRetry={onRetryRelated}
-              onLoadMore={onLoadMoreRelated}
-              onSelect={onSelectRelated}
-            /> : null}
-            {copyStatus?.eventId === event.id ? <p className="audit-copy-status" role={copyStatus.failed ? "alert" : "status"}>{copyStatus.message}</p> : null}
-          </div>
-
-          <div className="dialog-actions audit-event-detail-dialog-actions">
-            {onPrevious || onNext ? <div className="audit-event-paging" aria-label="连续浏览审计事件">
-              <button type="button" className="button subtle" onClick={onPrevious} disabled={!onPrevious}><ArrowLeft size={16} aria-hidden="true" />上一条</button>
-              <button type="button" className="button subtle" onClick={onNext} disabled={!onNext}>下一条<ArrowRight size={16} aria-hidden="true" /></button>
-            </div> : null}
-            <button type="button" className="button subtle" onClick={() => { void copyEventLink(); }}><Link2 size={16} aria-hidden="true" />复制链接</button>
-            {targetUrl ? <a className="button subtle" href={targetUrl}><ExternalLink size={16} aria-hidden="true" />查看业务对象</a> : null}
-            {event.traceId && onFilterTrace ? (
-              <button
-                type="button"
-                className="button subtle"
-                onClick={() => {
-                  onFilterTrace(event.traceId!);
-                }}
-              >
-                <Filter size={16} aria-hidden="true" />
-                查看完整链路
-              </button>
-            ) : null}
-            <button type="button" className="button subtle" onClick={onClose}>
-              关闭
-            </button>
-          </div>
-        </>
-      )}
-    </ModalDialog>
+    <DesignProvider>
+      <DetailDrawer key={event.id} wide title="操作证据与变更摘要" pending={false} onDismiss={onClose}
+        actions={<>
+          {copyStatus?.eventId === event.id ? <p className="audit-copy-status" role={copyStatus.failed ? "alert" : "status"}>{copyStatus.message}</p> : null}
+          {onPrevious || onNext ? <div className="audit-event-paging" role="group" aria-label="连续浏览审计事件">
+            <Button {...actionStyle("outline")} htmlType="button" onClick={onPrevious} disabled={!onPrevious}
+              icon={<ArrowLeft size={16} aria-hidden="true" />}>上一条</Button>
+            <Button {...actionStyle("outline")} htmlType="button" onClick={onNext} disabled={!onNext}
+              icon={<ArrowRight size={16} aria-hidden="true" />} iconPlacement="end">下一条</Button>
+          </div> : null}
+          <Button {...actionStyle("outline")} htmlType="button" onClick={() => { void copyEventLink(); }}
+            icon={<Link2 size={16} aria-hidden="true" />}>复制链接</Button>
+          {targetUrl ? <Button {...actionStyle("outline")} href={targetUrl}
+            icon={<ExternalLink size={16} aria-hidden="true" />}>查看业务对象</Button> : null}
+          {event.traceId && onFilterTrace ? <Button {...actionStyle("outline")} htmlType="button"
+            icon={<Filter size={16} aria-hidden="true" />} onClick={() => onFilterTrace(event.traceId!)}>
+            查看完整链路
+          </Button> : null}
+        </>}>
+        <div className="audit-workspace-detail-stack">
+          <AuditEventDetailPanel event={event} />
+          {event.traceId ? <AuditRelatedTimeline
+            events={relatedEvents}
+            activeEventId={event.id}
+            loading={relatedLoading}
+            loadingMore={relatedLoadingMore}
+            error={relatedError}
+            hasMore={relatedHasMore}
+            onRetry={onRetryRelated}
+            onLoadMore={onLoadMoreRelated}
+            onSelect={onSelectRelated}
+          /> : null}
+        </div>
+      </DetailDrawer>
+    </DesignProvider>
   );
 }

@@ -24,8 +24,8 @@ export function NotificationBell({ unreadCount, open, onOpenChange, panel }: Not
         size="icon"
         onClick={() => onOpenChange(!open)}
       >
-        <MessageSquareText size={18} />
-        {showBadge ? <span className="notification-badge">{unreadCount > 99 ? "99+" : unreadCount}</span> : null}
+        <MessageSquareText aria-hidden="true" size={18} />
+        {showBadge ? <span className="notification-badge" aria-hidden="true">{unreadCount > 99 ? "99+" : unreadCount}</span> : null}
       </Button>
       {open ? panel : null}
     </div>

@@ -81,6 +81,7 @@ describe("advanced audit kind filter", () => {
     expect(kind()).toHaveTextContent("角色变更");
     onQueryChange.mockClear();
     await user.click(screen.getByRole("button", { name: "清除筛选条件" }));
+    expect(screen.getByRole("searchbox", { name: "搜索审计记录" })).toHaveFocus();
     expect(onQueryChange).toHaveBeenCalledTimes(1);
     expect(onQueryChange).toHaveBeenLastCalledWith(expect.objectContaining({ kind: undefined }));
     rerender(workspace(base, onQueryChange));
@@ -90,6 +91,44 @@ describe("advanced audit kind filter", () => {
     await user.click(screen.getByRole("button", { name: "应用筛选" }));
     expect(onQueryChange).toHaveBeenLastCalledWith(expect.objectContaining({ kind: undefined }));
   });
+});
+
+it("keeps advanced inputs local until submission and serializes the local time range", async () => {
+  const user = userEvent.setup();
+  const onQueryChange = vi.fn();
+  const from = "2026-10-04T08:30", to = "2026-10-04T09:30";
+  render(<AuditWorkspace isApiMode={false} mockEvents={[]} onQueryChange={onQueryChange}
+    query={{ appGroup: "all", severity: "all", search: "", timeWindow: "custom",
+      from: new Date(from).toISOString(), to: new Date(to).toISOString() }} />);
+  await user.click(screen.getByRole("button", { name: /^更多筛选/ }));
+  expect(screen.getByLabelText("开始时间（本地时间）")).toHaveValue(from);
+  expect(screen.getByLabelText("结束时间（本地时间）")).toHaveValue(to);
+  await user.type(screen.getByLabelText("对象 ID"), " obj-1 ");
+  await user.type(screen.getByLabelText("链路 ID"), "trace-1");
+  expect(onQueryChange).not.toHaveBeenCalled();
+  await user.keyboard("{Enter}");
+  expect(onQueryChange).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    targetId: "obj-1", traceId: "trace-1", from: new Date(from).toISOString(), to: new Date(to).toISOString()
+  }));
+});
+
+it("resets technical disclosure between events and restores keyboard focus on dismissal", async () => {
+  const user = userEvent.setup();
+  render(<AuditWorkspace isApiMode={false} query={{ appGroup: "all", severity: "all", search: "", timeWindow: "all" }}
+    mockEvents={["first", "second"].map((id) => ({ id, app: "parameters", kind: "parameter-update",
+      action: "更新参数", actor: "用户", severity: "Low", time: "刚刚" }))} />);
+  const [trigger] = screen.getAllByRole("button", { name: "查看" });
+  trigger.focus();
+  await user.keyboard("{Enter}");
+  const technical = screen.getByRole("button", { name: "技术追踪信息" });
+  await user.click(technical);
+  expect(technical).toHaveAttribute("aria-expanded", "true");
+  await user.click(screen.getByRole("button", { name: "下一条" }));
+  expect(screen.getByRole("button", { name: "技术追踪信息" })).toHaveAttribute("aria-expanded", "false");
+  expect(screen.getByRole("dialog", { name: "操作证据与变更摘要" })).toHaveFocus();
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(trigger).toHaveFocus();
 });
 
 it("keeps the severity menu available while server filters reload so another level can be selected", async () => {

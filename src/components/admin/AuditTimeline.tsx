@@ -1,4 +1,8 @@
 import { ChevronDown } from "lucide-react";
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import "./audit-detail.css";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 import { presentAuditAction, presentAuditKind } from "@/domain/audit/auditSlugLabels";
@@ -14,8 +18,8 @@ export type AuditTimelineProps = {
 };
 
 const severityBadge: Record<AuditSeverity, string> = {
-  High: "bg-destructive/10 text-destructive",
-  Medium: "bg-amber-100 text-amber-900",
+  High: "bg-[var(--danger-soft)] text-[var(--danger)]",
+  Medium: "bg-[var(--warning-soft)] text-[var(--warning)]",
   Low: "bg-muted text-muted-foreground",
   info: "bg-muted text-muted-foreground"
 };
@@ -26,7 +30,7 @@ export function AuditTimeline({ events, initialVisible = 5, selectedId, onSelect
   const canExpand = events.length > initialVisible;
 
   return (
-    <section className={cn("audit-timeline-panel rounded-lg border border-border bg-card", className)}>
+    <DesignProvider><section className={cn("audit-timeline-panel rounded-lg border border-border bg-card", className)}>
       <header className="audit-timeline-panel-head">
         <div className="flex items-center gap-2">
           <h3 className="text-sm font-semibold text-foreground">审计事件</h3>
@@ -38,15 +42,15 @@ export function AuditTimeline({ events, initialVisible = 5, selectedId, onSelect
       ) : (
         <>
           <ul className="audit-timeline-list">
-            {visibleEvents.map((event) => {
+            {visibleEvents.map((event, index) => {
               const selected = selectedId === event.id;
-              const index = events.findIndex((item) => item.id === event.id) + 1;
               const action = presentAuditAction(event.action);
               const kind = presentAuditKind(event.kind);
               return (
                 <li key={event.id} className="audit-timeline-list-item">
-                  <button
-                    type="button"
+                  <Button
+                    {...actionStyle("ghost")}
+                    htmlType="button"
                     className={cn(
                       "audit-timeline-item audit-timeline-row",
                       selected && "audit-timeline-item-selected"
@@ -54,10 +58,10 @@ export function AuditTimeline({ events, initialVisible = 5, selectedId, onSelect
                     aria-pressed={selected}
                     onClick={() => onSelect?.(event.id)}
                   >
-                    <span className="audit-timeline-index" aria-hidden="true">{index}</span>
+                    <span className="audit-timeline-index" aria-hidden="true">{index + 1}</span>
                     <span
                       className={cn(
-                        "audit-timeline-severity inline-flex h-5 shrink-0 items-center rounded-md px-1.5 text-[10px] font-semibold uppercase",
+                        "audit-timeline-severity inline-flex h-5 shrink-0 items-center rounded-md px-1.5 text-xs font-semibold",
                         severityBadge[event.severity] ?? severityBadge.info
                       )}
                     >
@@ -79,23 +83,25 @@ export function AuditTimeline({ events, initialVisible = 5, selectedId, onSelect
                         <span>{event.timeLabel}</span>
                       </p>
                     </div>
-                  </button>
+                  </Button>
                 </li>
               );
             })}
           </ul>
           {canExpand ? (
-            <button
-              type="button"
+            <Button
+              {...actionStyle("link", "sm")}
+              htmlType="button"
+              aria-expanded={expanded}
               onClick={() => setExpanded((value) => !value)}
-              className="audit-timeline-expand mt-3 inline-flex h-7 items-center gap-1 rounded-md px-3 text-xs font-medium text-primary transition-colors hover:bg-primary/5"
+              className="audit-timeline-expand"
             >
-              <ChevronDown className={cn("size-3 transition-transform", expanded && "rotate-180")} />
+              <ChevronDown aria-hidden="true" size={16} className={cn("transition-transform", expanded && "rotate-180")} />
               {expanded ? "收起" : `展开更多（${events.length - initialVisible}）`}
-            </button>
+            </Button>
           ) : null}
         </>
       )}
-    </section>
+    </section></DesignProvider>
   );
 }

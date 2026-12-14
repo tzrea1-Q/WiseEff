@@ -3,7 +3,10 @@ import { Plus } from "lucide-react";
 import type { ProductFeedbackRepository } from "@/application/ports/ProductFeedbackRepository";
 import { requestSettingsLeave } from "@/application/settingsFormNavigation";
 import type { ProductFeedback } from "@/domain/productFeedback/types";
-import { Button } from "@/components/ui/button";
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { OverviewPage } from "@/components/layout/OverviewPage";
 import { FeedbackDialog } from "./FeedbackDialog";
 import { MyFeedbackView } from "./MyFeedbackView";
 import "./feedback-user.css";
@@ -31,15 +34,16 @@ export function FeedbackCenterPage({ productFeedbackRepository, search, onSearch
     onSearchChange?.(url.search);
   };
   return (
-    <section className="feedback-center" aria-label="我的反馈记录">
-      {!selectedId && <header className="feedback-center__header"><p>查看处理进展、补充问题信息，或继续完成草稿。</p>
-        <Button type="button" onClick={async () => {
+    <DesignProvider><div className="feedback-center">
+      <OverviewPage label="我的反馈记录" summary={!selectedId && <header className="feedback-center__header"><p>查看处理进展、补充问题信息，或继续完成草稿。</p>
+        <Button {...actionStyle("primary")} htmlType="button" onClick={async () => {
           if (await requestSettingsLeave()) { setEditingDraft(null); setComposerOpen(true); }
-        }}><Plus size={16} />提交反馈</Button></header>}
-      <MyFeedbackView key={revision} productFeedbackRepository={productFeedbackRepository} selectedId={selectedId} onSelectedIdChange={selectFeedback}
-        onEditDraft={(draft) => { setEditingDraft(draft); setComposerOpen(true); }} />
+        }}><Plus size={16} />提交反馈</Button></header>}>
+        <MyFeedbackView key={revision} productFeedbackRepository={productFeedbackRepository} selectedId={selectedId} onSelectedIdChange={selectFeedback}
+          onEditDraft={(draft) => { setEditingDraft(draft); setComposerOpen(true); }} />
+      </OverviewPage>
       <FeedbackDialog open={composerOpen} pagePath="/feedback" pageTitle="我的反馈" productFeedbackRepository={productFeedbackRepository} initialDraft={editingDraft}
         onOpenChange={(nextOpen) => { setComposerOpen(nextOpen); if (!nextOpen) { setEditingDraft(null); setRevision((value) => value + 1); } }} />
-    </section>
+    </div></DesignProvider>
   );
 }

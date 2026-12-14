@@ -1,15 +1,15 @@
-.audit-event-detail-dialog .audit-event-detail-panel {
+.audit-event-detail-panel {
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
   min-width: 0;
 }
 
-.audit-event-detail-dialog .audit-event-detail-panel-hero {
+.audit-event-detail-panel .audit-event-detail-panel-hero {
   gap: var(--space-3);
 }
 
-.audit-event-detail-dialog .audit-event-detail-panel-title {
+.audit-event-detail-panel .audit-event-detail-panel-title {
   font-size: var(--text-xl);
   overflow-wrap: anywhere;
 }
@@ -141,11 +141,14 @@
   font-size: var(--text-xs);
 }
 
-.audit-event-detail-dialog-actions {
-  flex-wrap: wrap;
+.audit-event-detail-panel-technical .audit-technical-toggle {
+  justify-content: space-between;
+  height: auto;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
 }
 
-.audit-event-detail-dialog-actions .audit-event-paging {
+.audit-event-paging {
   display: flex;
   gap: var(--space-2);
   margin-right: auto;
@@ -153,8 +156,14 @@
 
 .audit-copy-status {
   margin: 0;
+  flex-basis: 100%;
+  text-align: end;
   font-size: var(--text-xs);
   color: var(--muted-foreground);
+}
+
+.audit-copy-status[role="alert"] {
+  color: var(--danger);
 }
 
 .audit-related-feedback {
@@ -167,7 +176,32 @@
 }
 
 .audit-related-timeline .audit-related-item {
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+  gap: var(--space-1) var(--space-3);
+  height: auto;
+  padding: var(--space-2);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.audit-related-item > span {
+  color: var(--muted-foreground);
+  font-size: var(--text-xs);
+}
+
+.audit-timeline-panel .audit-timeline-row {
+  height: auto;
+  white-space: normal;
+  align-items: start;
+  text-align: start;
+  padding: var(--space-3) var(--space-4);
+  gap: var(--space-3);
+}
+
+.audit-timeline-panel .audit-timeline-expand {
+  margin: var(--space-2) var(--space-4);
 }
 
 .audit-related-item-description {
@@ -181,6 +215,19 @@
   outline-offset: 2px;
 }
 
-.audit-event-detail-dialog .audit-detail-row dd {
+.audit-event-detail-panel .audit-detail-row dd {
   overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  .audit-event-context,
+  .audit-event-detail-panel .audit-parameter-diff,
+  .audit-related-timeline .audit-related-item {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .audit-parameter-diff .audit-diff-arrow {
+    justify-self: center;
+    transform: rotate(90deg);
+  }
 }

@@ -4,11 +4,13 @@ import type { ProductFeedbackRepository } from "@/application/ports/ProductFeedb
 import type { SettingsLeaveRequest } from "@/application/settingsFormNavigation";
 import type { ProductFeedback } from "@/domain/productFeedback/types";
 import { productFeedbackTypeLabels } from "@/domain/productFeedback/types";
-import { Button } from "@/components/ui/button";
+import { Button, Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { FilePicker } from "@/components/common/FileDropZone";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { SearchField } from "@/components/common/SearchField";
 import { SelectControl } from "@/components/common/SelectControl";
-import { Textarea } from "@/components/ui/textarea";
 import { presentError } from "@/infrastructure/http/presentError";
 import { formatAbsolute, formatRelativeOrAbsolute } from "@/domain/format/formatDateTime";
 import { FeedbackProgressTimeline } from "./FeedbackProgressTimeline";
@@ -75,7 +77,7 @@ export function MyFeedbackView({ productFeedbackRepository, onEditDraft, onFeedb
   const operationPending = replyPending || Boolean(editingDraftId) || deleting;
   const replyId = useId();
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const replyInputRef = useRef<HTMLTextAreaElement>(null);
+  const replyInputRef = useRef<React.ComponentRef<typeof Input.TextArea>>(null);
   const replyTriggerRef = useRef<HTMLButtonElement>(null);
   const replyWasOpen = useRef(false);
 
@@ -258,7 +260,7 @@ export function MyFeedbackView({ productFeedbackRepository, onEditDraft, onFeedb
   const replyIntentValid = selectedFeedback?.status === "closed" ? reopen : !reopen || canReopen;
 
   return (
-    <div className={`feedback-mine${detailId ? " feedback-mine-detail" : ""}`} onClickCapture={(event) => {
+    <DesignProvider><div className={`feedback-mine${detailId ? " feedback-mine-detail" : ""}`} onClickCapture={(event) => {
       if (event.defaultPrevented) return;
       const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('a[href^="/feedback"]') : null;
       if (!link) return;
@@ -266,7 +268,7 @@ export function MyFeedbackView({ productFeedbackRepository, onEditDraft, onFeedb
       if (replyDirty) { event.preventDefault(); leaveTarget.current = { href: link.getAttribute("href") ?? "/feedback" }; setLeaveOpen(true); }
     }}>
       {pendingCleanup > 0 && <div role="status" className="feedback-mine-error">有 {pendingCleanup} 个未完成上传对象待核对清理，历史消息和已提交截图不受影响。
-        {productFeedbackRepository.retryAttachmentCleanup && <Button type="button" variant="outline" size="sm" disabled={cleaningUploads || replyPending} onClick={() => {
+        {productFeedbackRepository.retryAttachmentCleanup && <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={cleaningUploads || replyPending} onClick={() => {
           setCleaningUploads(true); setErrorMessage(""); setCleanupNotice("");
           void productFeedbackRepository.retryAttachmentCleanup!().then((result) => {
             setPendingCleanup(result.pendingAttachmentCleanupCount);
@@ -279,13 +281,13 @@ export function MyFeedbackView({ productFeedbackRepository, onEditDraft, onFeedb
       {detailId && errorMessage ? <p role="alert" className="feedback-mine-error">{errorMessage}</p> : null}
       {detailId ? <>
         <div className="feedback-mine-detail-toolbar">
-          <Button type="button" variant="ghost" size="sm" disabled={operationPending} aria-label="返回反馈列表" onClick={() => selectFeedback(null)}><ArrowLeft size={16} />返回列表</Button>
+          <Button {...actionStyle("ghost", "sm")} htmlType="button" disabled={operationPending} aria-label="返回反馈列表" onClick={() => selectFeedback(null)}><ArrowLeft size={16} />返回列表</Button>
           <div className="feedback-mine-detail-tools">
             {selectedFeedback && <a className="feedback-download" aria-label="反馈详情链接" aria-disabled={operationPending || undefined} href={withOrganizationScope(`/feedback?id=${encodeURIComponent(selectedFeedback.id)}`, selectedFeedback.organizationId)}><ExternalLink size={14} />链接</a>}
-            <Button type="button" variant="ghost" size="icon-sm" aria-label="刷新详情" disabled={detailLoading || operationPending}
+            <Button {...actionStyle("ghost", "sm")} htmlType="button" aria-label="刷新详情" disabled={detailLoading || operationPending}
             onClick={() => void loadDetail(detailId)}><RefreshCw size={14} /></Button>
-            {isDraft && selectedFeedback && <><Button type="button" variant="outline" size="sm" disabled={Boolean(editingDraftId)} onClick={() => void editDraft(selectedFeedback)}><Edit3 size={14} />继续编辑</Button>
-              <Button type="button" variant="ghost" size="sm" disabled={operationPending} onClick={() => { setDeleteTarget(selectedFeedback); setDeleteError(""); }}><Trash2 size={14} />删除草稿</Button></>}
+            {isDraft && selectedFeedback && <><Button {...actionStyle("outline", "sm")} htmlType="button" disabled={Boolean(editingDraftId)} onClick={() => void editDraft(selectedFeedback)}><Edit3 size={14} />继续编辑</Button>
+              <Button {...actionStyle("ghost", "sm")} htmlType="button" disabled={operationPending} onClick={() => { setDeleteTarget(selectedFeedback); setDeleteError(""); }}><Trash2 size={14} />删除草稿</Button></>}
           </div>
         </div>
         {detailError && <p className="feedback-mine-error" role="alert">{detailError}</p>}
@@ -297,8 +299,8 @@ export function MyFeedbackView({ productFeedbackRepository, onEditDraft, onFeedb
               <span>{productFeedbackTypeLabels[selectedFeedback.feedbackType]}</span></div>
             <div className="feedback-mine-detail-heading"><h2>{summary(selectedFeedback)}</h2>
               {!isDraft && productFeedbackRepository.replyToMine && !replyOpen && <div className="feedback-mine-detail-actions">
-                {selectedFeedback.status === "resolved" && <Button type="button" variant="ghost" size="sm" disabled={operationPending} onClick={() => openReply(true)}><RotateCcw size={14} />问题仍未解决</Button>}
-                <Button ref={replyTriggerRef} type="button" size="sm" disabled={operationPending} onClick={() => openReply(selectedFeedback.status === "closed")}>
+                {selectedFeedback.status === "resolved" && <Button {...actionStyle("ghost", "sm")} htmlType="button" disabled={operationPending} onClick={() => openReply(true)}><RotateCcw size={14} />问题仍未解决</Button>}
+                <Button {...actionStyle("primary", "sm")} htmlType="button" ref={replyTriggerRef} disabled={operationPending} onClick={() => openReply(selectedFeedback.status === "closed")}>
                   {selectedFeedback.status === "closed" ? <RotateCcw size={14} /> : <MessageSquarePlus size={14} />}{selectedFeedback.status === "closed" ? "补充并重新打开" : "补充说明"}
                 </Button></div>}
             </div>
@@ -315,23 +317,23 @@ export function MyFeedbackView({ productFeedbackRepository, onEditDraft, onFeedb
           }} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); addReplyFiles(Array.from(event.dataTransfer.files)); }}>
             <div className="feedback-field-heading"><label htmlFor={`${replyId}-message`} className="font-semibold">{reopen ? "说明仍未解决的原因" : "补充说明"}</label><span>{replyMessage.length} / 2000</span></div>
             {selectedFeedback.status === "closed" && !reopen && <div className="feedback-mine-reply-intent"><p className="feedback-help">此反馈刚刚被关闭。补充内容已保留，发送前需重新打开反馈。</p>
-              <Button type="button" variant="outline" size="sm" disabled={replyPending} onClick={() => { setReopen(true); replyInputRef.current?.focus(); }}><RotateCcw size={14} />改为补充并重新打开</Button></div>}
+              <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={replyPending} onClick={() => { setReopen(true); replyInputRef.current?.focus(); }}><RotateCcw size={14} />改为补充并重新打开</Button></div>}
             {reopen && !canReopen && <div className="feedback-mine-reply-intent"><p className="feedback-help">此反馈已重新打开，无需重复操作。补充内容已保留。</p>
-              <Button type="button" variant="outline" size="sm" disabled={replyPending} onClick={() => { setReopen(false); replyInputRef.current?.focus(); }}><MessageSquarePlus size={14} />改为普通补充</Button></div>}
+              <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={replyPending} onClick={() => { setReopen(false); replyInputRef.current?.focus(); }}><MessageSquarePlus size={14} />改为普通补充</Button></div>}
             {reopen && canReopen && <p className="feedback-help">发送后将重新打开反馈，团队会继续跟进。</p>}
-            <Textarea ref={replyInputRef} id={`${replyId}-message`} value={replyMessage} maxLength={2000} rows={4} disabled={replyPending}
+            <Input.TextArea ref={replyInputRef} id={`${replyId}-message`} value={replyMessage} maxLength={2000} rows={4} disabled={replyPending}
               onChange={(event) => { setReplyMessage(event.target.value); setReplyError(""); setReplySuccess(""); }} placeholder={reopen ? "说明仍未解决的现象，可补充复现步骤或新截图。" : "补充复现步骤、处理结果或新的截图。"} required />
-            <input ref={fileInputRef} type="file" accept={feedbackImageAccept} multiple hidden aria-label="选择补充截图" disabled={replyPending}
+            <FilePicker ref={fileInputRef} accept={feedbackImageAccept} multiple aria-label="选择补充截图" disabled={replyPending}
               onChange={(event) => { addReplyFiles(Array.from(event.target.files ?? [])); event.target.value = ""; }} />
-            <div className="feedback-mine-reply-attachments"><Button type="button" variant="ghost" size="sm" disabled={replyPending} onClick={() => fileInputRef.current?.click()}><Paperclip size={14} />添加截图</Button>
+            <div className="feedback-mine-reply-attachments"><Button {...actionStyle("ghost", "sm")} htmlType="button" disabled={replyPending} onClick={() => fileInputRef.current?.click()}><Paperclip size={14} />添加截图</Button>
               <span className="feedback-help">本次回复：{feedbackAttachmentQuota(replyFiles.length, replyFiles.reduce((sum, file) => sum + file.size, 0))}</span><details className="feedback-mine-upload-help"><summary>附件要求</summary><p>{feedbackImageHint} 历史附件不占本次额度，也可拖入或粘贴图片。</p></details></div>
             {replyFiles.map((file, index) => <div className="feedback-mine-toolbar" key={`${file.name}-${index}`}><span className="feedback-help">{file.name}</span>
-              <Button type="button" variant="ghost" size="sm" disabled={replyPending} aria-label={`移除补充截图 ${file.name}`} onClick={() => {
+              <Button {...actionStyle("ghost", "sm")} htmlType="button" disabled={replyPending} aria-label={`移除补充截图 ${file.name}`} onClick={() => {
                 setReplyFiles((files) => files.filter((_, itemIndex) => itemIndex !== index)); setReplyError(""); setReplySuccess("");
               }}><Trash2 size={14} />移除</Button></div>)}
             {replyError && <p role="alert" className="feedback-mine-error">{replyError}</p>}
-            <div className="feedback-mine-reply-actions"><Button type="button" variant="ghost" disabled={replyPending} onClick={cancelReply}>取消补充</Button>
-              <Button type="submit" disabled={replyPending || !replyMessage.trim() || !replyIntentValid}><Send size={14} />{replyPending ? "发送中…" : reopen ? "发送并重新打开" : "发送补充"}</Button></div>
+            <div className="feedback-mine-reply-actions"><Button {...actionStyle("ghost")} htmlType="button" disabled={replyPending} onClick={cancelReply}>取消补充</Button>
+              <Button {...actionStyle("primary")} htmlType="submit" disabled={replyPending || !replyMessage.trim() || !replyIntentValid}><Send size={14} />{replyPending ? "发送中…" : reopen ? "发送并重新打开" : "发送补充"}</Button></div>
           </form>}
           {!isDraft && <section className="feedback-mine-section"><h3>处理记录</h3><FeedbackProgressTimeline events={selectedFeedback.progressEvents} isAdmin={false} initialVisibleCount={4}
             attachments={selectedFeedback.attachments} getAttachmentObjectUrl={productFeedbackRepository.getMineAttachmentObjectUrl ?? productFeedbackRepository.getAttachmentObjectUrl} onDeleteAttachment={deleteAttachment} /></section>}
@@ -339,20 +341,20 @@ export function MyFeedbackView({ productFeedbackRepository, onEditDraft, onFeedb
       </> : <>
         <div className="feedback-mine-toolbar"><SearchField className="feedback-mine-search" ariaLabel="搜索我的反馈" placeholder="搜索问题描述或来源页面" value={query} onValueChange={setQuery} />
           <div className="feedback-mine-filter"><SelectControl ariaLabel="筛选反馈状态" value={status} onValueChange={(value) => setStatus(value as typeof status)} options={statusOptions} /></div>
-          <Button type="button" variant="outline" size="sm" onClick={() => void loadMyFeedback()} disabled={loading || loadingMore}><RefreshCw size={14} />刷新</Button></div>
-        {errorMessage && <div><p className="feedback-mine-error" role="alert">{errorMessage}</p><Button type="button" variant="ghost" onClick={() => void loadMyFeedback()}>重试加载</Button></div>}
+          <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => void loadMyFeedback()} disabled={loading || loadingMore}><RefreshCw size={14} />刷新</Button></div>
+        {errorMessage && <div><p className="feedback-mine-error" role="alert">{errorMessage}</p><Button {...actionStyle("ghost")} htmlType="button" onClick={() => void loadMyFeedback()}>重试加载</Button></div>}
         {loading ? <p className="feedback-mine-empty" role="status">正在加载反馈记录…</p> : items.length === 0 ? <div className="feedback-mine-empty">{query || status !== "all" ? "没有符合条件的反馈，试试调整搜索或状态。" : "暂无提交记录或草稿"}</div> : <>
           <p className="feedback-mine-status">我的反馈记录 · 已显示 {items.length} 条{nextCursor ? "，下方可继续加载" : ""}</p>
           <div className="feedback-mine-list">{items.map((item) => <article key={item.id} className="feedback-mine-card">
-            <button type="button" className="feedback-mine-card__open" disabled={operationPending} onClick={() => selectFeedback(item.id)} aria-label={`查看反馈：${summary(item)}`}>
-              <div className="feedback-mine-card__meta"><FeedbackStatusBadge status={getFeedbackDisplayStatus(item)} resolutionCode={item.resolutionCode} /><span>{productFeedbackTypeLabels[item.feedbackType]}</span><time>{formatDateTime(item.submittedAt ?? item.updatedAt)}</time></div>
-              <h3 className="feedback-mine-card__title">{summary(item)}</h3><span className="feedback-mine-card__context">{item.pageTitle}</span>
-              {item.latestPublicProgress && getFeedbackDisplayStatus(item) !== "draft" && <p className="feedback-mine-card__progress">{item.latestPublicProgress}</p>}
-            </button>
-            {getFeedbackDisplayStatus(item) === "draft" && <div className="feedback-mine-card__actions"><Button type="button" variant="outline" size="sm" disabled={Boolean(editingDraftId)} onClick={() => void editDraft(item)}><Edit3 size={14} />继续编辑</Button>
-              <Button type="button" variant="ghost" size="sm" disabled={operationPending} onClick={() => { setDeleteTarget(item); setDeleteError(""); }}><Trash2 size={14} />删除</Button></div>}
+            <Button {...actionStyle("ghost")} htmlType="button" className="feedback-mine-card__open" disabled={operationPending} onClick={() => selectFeedback(item.id)} aria-label={`查看反馈：${summary(item)}`}>
+              <span className="feedback-mine-card__meta"><FeedbackStatusBadge status={getFeedbackDisplayStatus(item)} resolutionCode={item.resolutionCode} /><span>{productFeedbackTypeLabels[item.feedbackType]}</span><time>{formatDateTime(item.submittedAt ?? item.updatedAt)}</time></span>
+              <span className="feedback-mine-card__title">{summary(item)}</span><span className="feedback-mine-card__context">{item.pageTitle}</span>
+              {item.latestPublicProgress && getFeedbackDisplayStatus(item) !== "draft" && <span className="feedback-mine-card__progress">{item.latestPublicProgress}</span>}
+            </Button>
+            {getFeedbackDisplayStatus(item) === "draft" && <div className="feedback-mine-card__actions"><Button {...actionStyle("outline", "sm")} htmlType="button" disabled={Boolean(editingDraftId)} onClick={() => void editDraft(item)}><Edit3 size={14} />继续编辑</Button>
+              <Button {...actionStyle("ghost", "sm")} htmlType="button" disabled={operationPending} onClick={() => { setDeleteTarget(item); setDeleteError(""); }}><Trash2 size={14} />删除</Button></div>}
           </article>)}</div>
-          {nextCursor && <Button type="button" variant="outline" disabled={loadingMore} onClick={() => void loadMyFeedback(nextCursor)}>{loadingMore ? "加载中…" : "加载更多反馈"}</Button>}
+          {nextCursor && <Button {...actionStyle("outline")} htmlType="button" disabled={loadingMore} onClick={() => void loadMyFeedback(nextCursor)}>{loadingMore ? "加载中…" : "加载更多反馈"}</Button>}
         </>}
       </>}
       <ConfirmDialog open={deleteTarget !== null} title="确认删除草稿？" description={<p>删除后该草稿将无法恢复。确认删除？</p>}
@@ -360,6 +362,6 @@ export function MyFeedbackView({ productFeedbackRepository, onEditDraft, onFeedb
         onCancel={() => setDeleteTarget(null)} onConfirm={() => void handleDeleteDraft()} />
       <ConfirmDialog open={leaveOpen} title="放弃未发送的补充？" description={<p>本次补充说明和新添加的截图尚未发送，离开后将丢失。已提交的反馈不会受到影响。</p>}
         confirmLabel="放弃并离开" cancelLabel="继续填写" tone="danger" pending={operationPending} onConfirm={() => finishLeave(true)} onCancel={() => finishLeave(false)} />
-    </div>
+    </div></DesignProvider>
   );
 }

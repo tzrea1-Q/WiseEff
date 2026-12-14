@@ -3962,7 +3962,7 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
     expect(footers[0]).toHaveTextContent("版本 v0.1.0");
   });
 
-  it("ends a normal authenticated page with one shared footer and current-page feedback", () => {
+  it("ends a normal authenticated page with one shared footer and current-page feedback", async () => {
     window.history.replaceState(null, "", "/parameter-home");
 
     renderAppForCurrentPath();
@@ -3974,7 +3974,7 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
     expect(footer).toHaveTextContent("版本 v0.1.0");
 
     fireEvent.click(within(footer).getByRole("button", { name: "问题反馈" }));
-    const dialog = screen.getByRole("dialog", { name: "问题反馈" });
+    const dialog = await screen.findByRole("dialog", { name: "问题反馈" });
     expect(within(dialog).getByText("我的工作台")).toBeInTheDocument();
     expect(within(dialog).getByText("/parameter-home")).toBeInTheDocument();
   });
@@ -3987,7 +3987,7 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
     expect(screen.getByLabelText("页脚信息", { selector: "footer" })).toBeInTheDocument();
   });
 
-  it.each(platformRoles)("keeps a persistent feedback button for $id when the sidebar is expanded or collapsed", ({ id }) => {
+  it.each(platformRoles)("keeps a persistent feedback button for $id when the sidebar is expanded or collapsed", async ({ id }) => {
     window.history.replaceState(null, "", "/parameter-home");
     renderApp({ initialAppState: { ...initialState, activeRoleId: id } });
 
@@ -3997,7 +3997,7 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
     fireEvent.click(within(sidebar).getByRole("button", { name: "收起侧边栏" }));
     expect(within(sidebar).getByRole("button", { name: "问题反馈" })).toBeEnabled();
     fireEvent.click(feedbackEntry);
-    const dialog = screen.getByRole("dialog", { name: "问题反馈" });
+    const dialog = await screen.findByRole("dialog", { name: "问题反馈" });
     expect(within(dialog).getByText("/parameter-home")).toBeInTheDocument();
   });
 
@@ -4015,7 +4015,7 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
 
     fireEvent.click(feedbackEntry);
 
-    const dialog = screen.getByRole("dialog", { name: "问题反馈" });
+    const dialog = await screen.findByRole("dialog", { name: "问题反馈" });
     expect(within(dialog).getByLabelText("反馈类型")).toBeInTheDocument();
     expect(within(dialog).getByLabelText("问题描述")).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "提交反馈" })).toBeDisabled();
@@ -4183,7 +4183,7 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
     ).toBe("var(--z-drawer-backdrop)");
   });
 
-  it("keeps the description primary and screenshot evidence optional", () => {
+  it("keeps the description primary and screenshot evidence optional", async () => {
     window.history.replaceState(null, "", "/parameter-home");
 
     renderAppForCurrentPath();
@@ -4191,7 +4191,7 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
     const footer = screen.getByLabelText("页脚信息", { selector: "footer" });
     fireEvent.click(within(footer).getByRole("button", { name: "问题反馈" }));
 
-    const dialog = screen.getByRole("dialog", { name: "问题反馈" });
+    const dialog = await screen.findByRole("dialog", { name: "问题反馈" });
     expect(dialog).toHaveClass("feedback-dialog");
     expect(within(dialog).getByLabelText("问题描述")).toHaveAttribute("maxLength", "4000");
     expect(within(dialog).getByRole("heading", { name: "粘贴上传截图 （可选）" })).toBeInTheDocument();
