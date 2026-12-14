@@ -1519,6 +1519,26 @@
   gap: var(--space-1);
 }
 
+.configuration-workbench__session-changes > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+  border-bottom: var(--stroke-hairline) solid var(--outline);
+}
+
+.configuration-workbench__change-summary {
+  flex: 1 1 16rem;
+  min-width: 0;
+}
+
+.configuration-workbench__change-summary [role="alert"] {
+  margin: 0;
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+
 .configuration-workbench__session-changes label {
   min-width: 0;
   overflow-wrap: anywhere;

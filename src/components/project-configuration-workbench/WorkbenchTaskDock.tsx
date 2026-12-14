@@ -16,7 +16,6 @@ import { parseDtsValue } from "@/domain/parameter-topology/parseDtsValue";
 
 function draftSummary(row: SessionDraftRow): string {
   if (row.present === false) return "将删除属性";
-  if (row.valid === false) return row.error || "输入待修正";
   try {
     const before = parseDtsValue(row.propertyName, row.beforeRawText).value;
     const after = parseDtsValue(row.propertyName, row.rawText).value;
@@ -110,9 +109,21 @@ export function WorkbenchTaskDock({
 }: WorkbenchTaskDockProps) {
   const reasonId = useId();
   const [requestedPage, setPage] = useState(1);
+  const listRef = useRef<HTMLUListElement>(null);
+  const pendingError = useRef<number | null>(null);
   const pageSize = 50;
   const page = Math.max(1, Math.min(requestedPage, Math.ceil(sessionDraftRows.length / pageSize)));
   const start = (page - 1) * pageSize;
+  function focusError(index: number) {
+    const row = listRef.current?.children[index % pageSize];
+    row?.querySelector<HTMLElement>('[role="alert"]')?.focus();
+    row?.scrollIntoView?.({ block: "nearest" });
+  }
+  useLayoutEffect(() => {
+    if (pendingError.current === null) return;
+    focusError(pendingError.current);
+    pendingError.current = null;
+  }, [page]);
   const invalidCount = sessionDraftRows.filter((row) => row.valid === false).length;
   const hasEvidence = Boolean(syncEvidence || exportEvidence);
   const hasTasks = Boolean(sessionDraftRows.length || stagedDrafts.length || syncConflicts.length || hasEvidence ||
@@ -160,30 +171,40 @@ export function WorkbenchTaskDock({
                   {invalidCount ? <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => {
                     const next = sessionDraftRows.findIndex((row, index) => index >= start + pageSize && row.valid === false);
                     const index = next < 0 ? sessionDraftRows.findIndex(row => row.valid === false) : next;
-                    setPage(Math.floor(index / pageSize) + 1);
+                    const targetPage = Math.floor(index / pageSize) + 1;
+                    if (targetPage === page) focusError(index);
+                    else {
+                      pendingError.current = index;
+                      setPage(targetPage);
+                    }
                   }}>查看有误的页</Button> : null}
                 </nav>
               ) : null}
-              <ul className="configuration-workbench__session-changes" aria-label="会话变更列表">
-                {sessionDraftRows.slice(start, start + pageSize).map((row) => {
+              <ul ref={listRef} className="configuration-workbench__session-changes" aria-label="会话变更列表">
+                {sessionDraftRows.slice(start, start + pageSize).map((row, index) => {
+                  const issue = row.error || (row.valid === false ? "输入待修正" : null);
+                  const issueId = `${reasonId}-error-${start + index}`;
                   const checked = selectedDraftKeys.has(row.key);
                   return (
                     <li key={row.key}>
-                      <Checkbox
-                        checked={checked}
-                        disabled={submittingEdits}
-                        data-property-identity={row.identity}
-                        aria-label={`${row.nodePath}/${row.propertyName}`}
-                        onChange={() => onToggleDraftKey(row.key)}
-                      >
-                        <span>
-                          <code>
-                            {row.nodePath}/{row.propertyName}
-                          </code>
-                          <small>{draftSummary(row)}</small>
-                        </span>
-                      </Checkbox>
-                      {row.error ? <p role="alert">{row.error}</p> : null}
+                      <div className="configuration-workbench__change-summary">
+                        <Checkbox
+                          aria-describedby={issue ? issueId : undefined}
+                          checked={checked}
+                          disabled={submittingEdits}
+                          data-property-identity={row.identity}
+                          aria-label={`${row.nodePath}/${row.propertyName}`}
+                          onChange={() => onToggleDraftKey(row.key)}
+                        >
+                          <span>
+                            <code>
+                              {row.nodePath}/{row.propertyName}
+                            </code>
+                            {!issue ? <small>{draftSummary(row)}</small> : null}
+                          </span>
+                        </Checkbox>
+                        {issue ? <p id={issueId} role="alert" tabIndex={-1}>{issue}</p> : null}
+                      </div>
                       {onLocateDraft ? <Button {...actionStyle("outline")} htmlType="button" aria-label={`编辑 ${row.nodePath}/${row.propertyName}`} onClick={() => onLocateDraft(row)}>{row.valid === false ? "定位错误" : "继续编辑"}</Button> : null}
                       {onDiscardDraft ? <Button {...actionStyle("outline")} htmlType="button" disabled={submittingEdits} aria-label={`撤销 ${row.nodePath}/${row.propertyName}`} onClick={() => onDiscardDraft(row.key)}>撤销</Button> : null}
                     </li>

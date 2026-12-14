@@ -38,7 +38,11 @@ describe("workbench tasks", () => {
     expect(within(list).getAllByRole("checkbox")).toHaveLength(1);
     const field = within(list).getByRole("checkbox", { name: "/board/p50" });
     expect(field).toBeChecked();
-    expect(within(list).getByRole("alert")).toHaveTextContent("格式有误");
+    expect(within(list).getByRole("alert")).toHaveFocus();
+    expect(within(list).getByText("格式有误")).toHaveAttribute("role", "alert");
+    expect(field).toHaveAccessibleDescription("格式有误");
+    fireEvent.click(screen.getByRole("button", { name: "查看有误的页" }));
+    expect(within(list).getByRole("alert")).toHaveFocus();
     fireEvent.click(field);
     expect(props.onToggleDraftKey).toHaveBeenCalledWith(rows[50]!.key);
     expect(screen.getByRole("button", { name: "保存为待审核草稿（2）" })).toBeEnabled();

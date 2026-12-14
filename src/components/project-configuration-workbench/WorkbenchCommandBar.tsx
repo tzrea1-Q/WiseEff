@@ -162,7 +162,7 @@ export function WorkbenchCommandBar({
           }
         }}>
           <label htmlFor={nameId}>配置名称<Input id={nameId} ref={field => { nameRef.current = field?.input ?? null; }}
-            disabled={creating || !canAdmin} value={name} aria-invalid={Boolean(nameError)}
+            disabled={creating || !canAdmin} value={name} status={nameError ? "error" : undefined} aria-invalid={Boolean(nameError)}
             aria-describedby={nameError ? "workbench-config-set-name-error" : undefined}
             onChange={(event)=>{setName(event.target.value);setNameError("");}} placeholder="例如：量产配置" /></label>
           {nameError ? <p className="field-error" id="workbench-config-set-name-error" role="alert">{nameError}</p> : null}

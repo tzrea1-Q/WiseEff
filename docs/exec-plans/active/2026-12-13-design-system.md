@@ -34,7 +34,8 @@ Prefer Ant Design 6 on new lazy business surfaces. Keep React data ownership, ro
 1. Start from 802efc5. Align initialization, parameter drafts, bindings, configuration membership, versions, release and review actions. Reuse existing dialogs and draggable tables. Keep tree navigation, source editors, conflict locators and server authorization intact.
 2. Load initialization on demand. Compare production startup dependencies and first-visit sizes. Lower legacy usage per file and check both themes, keyboard interaction, read-only access and error recovery.
 3. Exercise cross-page filters, full submission, error location, reconciliation, retries and duplicate submission protection. Check project changes and permission revocation. Require CI before merging. Roll back this batch and its inventory together. No data changes are required.
-4. Assess debugging, source and shared controls next. Check startup dependencies and large file operations before deciding which specialized controls to retain.
+4. In the first production comparison, summing unique scripts with gzip level 9, startup dropped from 849365 to 832283 bytes. After startup the first project parameters visit went from 289861 to 323631 bytes and the change center from 46455 to 152945 bytes. Opening initialization directly adds up to 117177 bytes. Shared chunks can reduce subsequent transfers. Measure real latency separately.
+5. Assess debugging, source and shared controls next. Check startup dependencies and large file operations before deciding which specialized controls to retain.
 
 ## Documentation Impact Matrix
 
