@@ -27,6 +27,14 @@ beforeEach(() => window.history.replaceState(null, "", "/feedback-admin"));
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe("FeedbackAdminPage", () => {
+  it("keeps the shared header action slot for the outlined refresh button", async () => {
+    await renderPage();
+    const actions = screen.getByRole("group", { name: "产品反馈记录操作" });
+    const refresh = within(actions).getByRole("button", { name: "刷新" });
+    expect(refresh).toHaveAttribute("data-slot", "button");
+    expect(refresh).toHaveAttribute("data-variant", "outline");
+  });
+
   it("uses the issue summary as the primary row content and one stable detail action", async () => {
     await renderPage(createRepository([feedback({ description: "按钮状态不清楚\n点击没有反馈" }), feedback({ id: "closed", pageTitle: "日志智能分析", pagePath: "/logs", feedbackType: "data", status: "closed", description: "温升结论和证据不一致" })]));
     const table = screen.getByRole("table", { name: "产品反馈记录" });

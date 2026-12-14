@@ -248,7 +248,9 @@ export function FeedbackAdminPage({ productFeedbackRepository, search, onSearchC
     {statsError ? <p className="feedback-admin-load-hint" role="status">{statsError}<Button type="text" size="small" onClick={() => void refreshStats()}>重试统计</Button></p> : null}
     <AdminListPage label="产品反馈记录"
       headerContent={<div><p className="feedback-admin-list-title">反馈工作台</p><p>先查看问题与证据，再同步进展、结论和后续安排。</p></div>}
-      headerActions={<Button variant="outlined" data-variant="outline" size="small" onClick={() => void loadFeedback()} disabled={loading} aria-busy={loading || undefined} icon={<RefreshCw size={16} aria-hidden />}>{loading ? "加载中…" : "刷新"}</Button>}
+      headerActions={<Button variant="outlined" data-slot="button" data-variant="outline" size="small"
+        onClick={() => void loadFeedback()} disabled={loading} aria-busy={loading || undefined}
+        icon={<RefreshCw size={16} aria-hidden />}>{loading ? "加载中…" : "刷新"}</Button>}
       notice={errorMessage ? <p role="alert" className="text-destructive">{errorMessage}<Button type="text" size="small" onClick={() => void loadFeedback()} disabled={loading}>重新加载</Button></p> : undefined}
       tableState={loading && rows.length === 0 ? <SectionSkeleton label="正在加载全部反馈" /> : undefined}
       table={{ ariaLabel: "产品反馈记录", rows: filteredRows, rowKey: (item) => item.id, columns, onRowClick: (item) => changeLocation({ id: item.id }), selectedRowKey: location.id ?? undefined, pageSize: 10 }}
