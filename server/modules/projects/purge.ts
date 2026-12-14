@@ -87,7 +87,14 @@ export async function purgeProject(db: Database, invocation: TrustedInvocationCo
     if (error instanceof pg.DatabaseError) {
       if (error.code === "42501") throw new ApiError("FORBIDDEN", "需要本组织当前有效的管理员权限。");
       if (["40001", "40P01", "55P03", "PCA05"].includes(error.code ?? "")) throw new ApiError("CONFLICT", "项目正在更新，请刷新预览后重试。", { reason: "project-purge-busy" });
-      if (["23503", "55000"].includes(error.code ?? "")) throw new ApiError("CONFLICT", "项目仍有关联的保留数据，请先处理后刷新。", { reason: "project-purge-retained-reference" });
+      if (error.code === "55000") {
+        if (error.constraint === "platform_config_delete_protected" || error.message === "Platform config.dts is read-only") {
+          throw new ApiError("CONFLICT", "项目内的 config.dts 副本受只读保护，项目删除已回滚。请联系运维检查项目清理权限，无需删除共享平台版本。",
+            { reason: "project-purge-platform-config-protected" });
+        }
+        throw new ApiError("CONFLICT", "数据保护规则阻止了项目清理，请联系运维检查清理记录。", { reason: "project-purge-protected-data" });
+      }
+      if (error.code === "23503") throw new ApiError("CONFLICT", "项目仍有关联的保留数据，请先处理后刷新。", { reason: "project-purge-retained-reference" });
     }
     throw error;
   }

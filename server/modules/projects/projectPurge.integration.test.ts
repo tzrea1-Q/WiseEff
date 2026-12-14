@@ -177,6 +177,37 @@ describe("confirmed project purge HTTP", () => {
     const final=await preview(project);expect((await purge(project,final.stateDigest)).status).toBe(200);
   },120_000);
 
+  it("distinguishes platform protection, other guards and retained references without exposing database details", async () => {
+    const id = "purge-guard";
+    await createProject(db, { organizationId: "purge-org", id, name: "Guard", code: "GUARD" });
+    const impact = await preview(id);
+    await db.query(`create function reject_project_cleanup_test() returns trigger language plpgsql as $$
+      begin
+        if tg_argv[0]='legacy' then raise exception using errcode='55000',message='Platform config.dts is read-only'; end if;
+        if tg_argv[0]='platform' then raise exception using errcode='55000',constraint='platform_config_delete_protected',message='private reason'; end if;
+        raise exception using errcode=tg_argv[0],message='private reason';
+      end $$`);
+    try {
+      for (const [kind, reason] of [
+        ["legacy", "project-purge-platform-config-protected"],
+        ["platform", "project-purge-platform-config-protected"],
+        ["55000", "project-purge-protected-data"],
+        ["23503", "project-purge-retained-reference"],
+      ] as const) {
+        await db.query(`create or replace trigger reject_project_cleanup_test before delete on projects
+          for each row when (old.id='purge-guard') execute function reject_project_cleanup_test('${kind}')`);
+        const result = await purge(id, impact.stateDigest);
+        expect(result).toMatchObject({ status: 409, body: { error: { details: { reason } } } });
+        expect(result.bodyText).not.toContain("private reason");
+        if (kind === "legacy" || kind === "platform") expect(result.bodyText).toContain("config.dts");
+      }
+    } finally {
+      await db.query("drop trigger if exists reject_project_cleanup_test on projects; drop function reject_project_cleanup_test()");
+    }
+    expect((await preview(id)).stateDigest).toBe(impact.stateDigest);
+    expect((await purge(id, impact.stateDigest)).status).toBe(200);
+  });
+
   it("rolls back the whole project when the audit cannot commit", async () => {
     const file = await canonical("purge-rollback", 62);
     const impact = await preview("purge-rollback");
