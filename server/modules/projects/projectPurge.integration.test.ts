@@ -21,7 +21,7 @@ import { insertReleaseBaseline, insertReleaseBaselineMember } from "../parameter
 import type { ProjectDeletionPreview, ProjectDeletionStatus } from "../../../src/domain/parameters/projectDeletionPreview";
 import { setParameterIdentityMode } from "../parameter-kernel/parameterIdentityMode";
 import { createDebugDeviceGatewayRegistry } from "../debugging/gatewayRegistry";
-import { lockOrganizationModuleRecognition } from "../parameter-modules/recognitionLock";
+import { lockOrganizationModuleRecognition, lockProjectModuleRecognition } from "../parameter-modules/recognitionLock";
 
 describe("confirmed project purge HTTP", () => {
   let database: Awaited<ReturnType<typeof createEphemeralTestDatabase>>;
@@ -74,6 +74,7 @@ describe("confirmed project purge HTTP", () => {
       expect(await submit()).toMatchObject({ status: 200, body: { item: { phase: "deleting" } } });
       await db.transaction(async tx => {
         await tx.query("set local lock_timeout='500ms'");
+        await lockProjectModuleRecognition(tx, "purge-org");
         await tx.query("update log_source_snapshots set status='indexing' where id='live-index'");
         await tx.query("update projects set name='Still writable' where id='other-active'");
         await tx.query("insert into project_modules(id,organization_id,project_id,name) values ('other-module','purge-org','other-active','Other')");

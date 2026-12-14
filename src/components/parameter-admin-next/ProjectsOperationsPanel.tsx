@@ -189,7 +189,12 @@ export function ProjectsOperationsPanel({
     // project identity and lifecycle are needed. Admin counts come from the API.
     return canAdmin ? [] : buildParameterAdminProjectsFromState({ ...state, parameters: [] });
   }, [canAdmin, isApiMode, state]);
-  const rows = isApiMode && canAdmin ? apiRows : stateRows;
+  const rows = useMemo(() => {
+    if (!isApiMode || !canAdmin) return stateRows;
+    // A receipt can commit between loading projects and loading cleanup records.
+    const erased = new Set(deletions.filter(record => record.database === "deleted").map(record => record.projectId));
+    return apiRows.filter(row => !erased.has(row.id));
+  }, [apiRows, canAdmin, deletions, isApiMode, stateRows]);
   const projectIds = JSON.stringify(state.configDraft.projects.map((project) => project.id));
   const editingProject = rows.find((row) => row.id === editingProjectId) ?? null;
   const selectedProject = projectId ? rows.find((row) => row.id === projectId) ?? null : null;

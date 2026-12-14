@@ -24,6 +24,9 @@ async function seedTree(db: Database, project: string, properties: number) {
   await db.query(`insert into dts_properties(id,node_id,name,value_type,raw_text,normalized_value)
     select $1||'-prop-'||i,$1||'-node-'||(i/20),'p'||(i%20),'integer','<1>','1'
     from generate_series(0,$2::int-1) i`, [project, properties]);
+  // Do not rely on an autovacuum cycle to refresh the ownership join plan
+  // between the small retained fixture and the million-row import.
+  await db.query("analyze dts_nodes, dts_properties");
   await db.query(`insert into dts_phandle_refs(id,from_property_id,target_label,resolved_target_node_id)
     select $1||'-ref-'||i,$1||'-prop-'||i,'target',$1||'-node-'||(i/20)
     from generate_series(0,$2::int-1,10) i`, [project, properties]);

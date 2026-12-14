@@ -42,7 +42,7 @@ export interface ObjectStore {
    * Physically remove an object for retention/cleanup. Optional so existing stores/mocks stay valid;
    * callers must treat it as best-effort and idempotent (deleting a missing key is a no-op).
    */
-  delete?(storageKey: string): Promise<void>;
+  delete?(storageKey: string, signal?: AbortSignal): Promise<void>;
 }
 
 export interface ObjectStoreHealthCheck {

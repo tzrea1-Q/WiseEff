@@ -140,7 +140,7 @@ async function executePurge(db: Database, auth: AuthContext, trusted: TrustedInv
             "select parameter_catalog.definition_erasure_object_is_referenced('plane',$1) as referenced", [key])).rows[0]?.referenced;
           if (referenced === false) {
             if (!store?.delete) return false;
-            try { await store.delete(key); } catch { return false; }
+            try { await store.delete(key, AbortSignal.timeout(15_000)); } catch { return false; }
           } else if (referenced !== true) return false;
           await tx.query("select parameter_catalog.finish_project_erasure_object($1,$2,$3,$4)", [...values, key]);
           if (performance.now() - batchStart >= 2_000) break;

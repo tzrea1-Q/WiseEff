@@ -88,6 +88,14 @@ describe("project operations recovery and navigation", () => {
     } finally { vi.useRealTimers(); }
   });
 
+  it("uses a newer receipt when a project disappears between the two initial reads", async () => {
+    setup("/parameter-admin/projects", undefined, undefined, {
+      listProjectDeletions: vi.fn().mockResolvedValue([{ ...receipt, projectId: item.id }])
+    });
+    expect(await screen.findByRole("table", { name: "项目清理记录" })).toHaveTextContent("清理完成");
+    expect(screen.queryByText(item.name)).not.toBeInTheDocument();
+  });
+
   it("paginates cleanup receipts and opens a completed record with a concise action", async () => {
     const records = Array.from({ length: 11 }, (_, index) => ({ ...receipt, projectId: `${receipt.projectId}-${index}` }));
     const previewProjectDeletion = vi.fn();
