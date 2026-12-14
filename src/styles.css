@@ -20103,7 +20103,7 @@ body.xiaoze-popup-drag-active {
 }
 
 /* Wizard footer CTAs keep a stable minimum width (layout affordance). */
-.project-init-footer [data-slot="button"] {
+.project-init-footer :is(.button, [data-slot="button"]) {
   min-width: 96px;
 }
 
@@ -20233,7 +20233,7 @@ body.xiaoze-popup-drag-active {
     flex-direction: column;
   }
 
-  .project-init-footer [data-slot="button"] {
+  .project-init-footer :is(.button, [data-slot="button"]) {
     width: 100%;
   }
 }
