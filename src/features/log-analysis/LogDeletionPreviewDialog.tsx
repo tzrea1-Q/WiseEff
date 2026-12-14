@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import type { LogDeletionPreview, LogDeletionStatus } from "@/domain/logs/deletionPreview";
 import { ModalDialog } from "@/components/common/ModalDialog";
-import { Button } from "@/components/ui/button";
+import { Button } from "antd";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { presentError } from "@/infrastructure/http/presentError";
 
 export function LogDeletionPreviewDialog({ logId, loadPreview, onClose, purge, loadStatus, onDeleted, initialStatus }: {
@@ -46,7 +48,7 @@ export function LogDeletionPreviewDialog({ logId, loadPreview, onClose, purge, l
     finally { setSubmitting(false); }
   };
   const retained = preview?.inventory.filter((item) => item.disposition === "retain") ?? [];
-  return <ModalDialog open onDismiss={submitting ? undefined : onClose} className="submission-dialog" describedBy>
+  return <DesignProvider><ModalDialog open onDismiss={submitting ? undefined : onClose} className="submission-dialog" describedBy>
     {({ titleId, descriptionId }) => <>
       <h2 id={titleId} className="text-lg font-semibold">{result ? "日志删除结果" : "日志删除影响预览"}</h2>
       <p id={descriptionId} className="text-sm text-muted-foreground">{result ? "数据库删除与存储清理分别记录；可安全重试尚未完成的清理。" : "确认后永久清理所选日志，无法恢复。独立知识正文、已保存引用及其历史、技能和共享源码快照保留。"}</p>
@@ -88,13 +90,13 @@ export function LogDeletionPreviewDialog({ logId, loadPreview, onClose, purge, l
       </div> : null}
       </div>
       <div className="dialog-actions">
-        {!result ? <Button variant="outline" disabled={loading || submitting} onClick={() => {
+        {!result ? <Button {...actionStyle("outline")} htmlType="button" disabled={loading || submitting} onClick={() => {
           setPreview(null); setError(""); setLoading(true); setRefresh((value) => value + 1);
         }}>{error ? "重试" : "重新获取"}</Button> : null}
-        {purge && (!result || result.objects === "pending") ? <Button variant="destructive" disabled={loading || submitting || !result && !preview}
+        {purge && (!result || result.objects === "pending") ? <Button {...actionStyle("destructive")} htmlType="button" disabled={loading || submitting || !result && !preview}
           onClick={() => void remove()}>{submitting ? "正在清理…" : result ? "重试存储清理" : "彻底删除"}</Button> : null}
-        <Button disabled={submitting} onClick={onClose}>关闭</Button>
+        <Button {...actionStyle("primary")} htmlType="button" disabled={submitting} onClick={onClose}>关闭</Button>
       </div>
     </>}
-  </ModalDialog>;
+  </ModalDialog></DesignProvider>;
 }

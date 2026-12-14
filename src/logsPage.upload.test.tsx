@@ -1,7 +1,7 @@
 import { selectControlOption } from "@/test/selectControlOption";
 import userEvent from "@testing-library/user-event";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { reducer } from "@/application/state/appState";
 import { logRuntimeFailureNotification } from "@/application/logs/logRuntime";
 import { WiseEffApiError } from "@/infrastructure/http/apiClient";
@@ -19,6 +19,9 @@ import {
   createTestParameterRepository,
   renderApp
 } from "./test/harness";
+
+// Warm the real lazy route before timing hydration and upload interactions.
+beforeAll(async () => { await import("@/features/log-analysis/LogsPage"); });
 
 const userState = { ...initialState, activeRoleId: "user" };
 const apiLog = {
@@ -76,12 +79,14 @@ async function waitForApiRuntime(repository: LogAnalysisRepository) {
   await waitFor(() => expect(document.querySelector(".api-runtime-sync-banner")).not.toBeInTheDocument());
   // Log hydration and workflow publication settle independently. Await the page
   // before interacting with it or switching an upload scenario to fake timers.
-  await screen.findByRole("button", { name: "上传新日志" });
+  const toolbar = await screen.findByRole("group", { name: "工作台操作" });
+  await within(toolbar).findByRole("button", { name: "上传新日志" });
 }
 
 function openUploadDialog() {
-  fireEvent.click(screen.getByRole("button", { name: "上传新日志" }));
-  return screen.getByRole("dialog");
+  const toolbar = screen.getByRole("group", { name: "工作台操作" });
+  fireEvent.click(within(toolbar).getByRole("button", { name: "上传新日志" }));
+  return screen.getByRole("dialog", { name: "上传日志" });
 }
 
 function chooseFile(file: File) {
@@ -652,6 +657,8 @@ describe("LogsPage api upload wiring", () => {
 
     expect(uploadButton).toBeDisabled();
     expect(uploadButton).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByLabelText("分析问题（可选）")).toBeDisabled();
+    expect(screen.getByRole("combobox", { name: "分析技能（可选）" })).toBeDisabled();
 
     await act(async () => {
       resolveUpload({ log: apiLog, job: null });

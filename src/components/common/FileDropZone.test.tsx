@@ -6,6 +6,20 @@ import { FileDropZone, FilePicker } from "./FileDropZone";
 
 afterEach(cleanup);
 
+it("keeps a standalone replacement field empty, labelled and keyboard reachable", async () => {
+  const user = userEvent.setup();
+  const onChange = vi.fn();
+  render(<label>替换文件（可选）<FilePicker visible onChange={onChange} /></label>);
+  const input = screen.getByLabelText("替换文件（可选）");
+  expect(input).toBeVisible();
+  expect(input).toHaveValue("");
+  await user.tab();
+  expect(input).toHaveFocus();
+  expect(onChange).not.toHaveBeenCalled();
+  await user.upload(input, new File(["x"], "guide.txt"));
+  expect(onChange).toHaveBeenCalledOnce();
+});
+
 it("keeps directory selection opt-in and both OS pickers out of tab navigation", () => {
   const { container } = render(<><FilePicker directory multiple /><FilePicker accept=".zip" /></>);
   const [folder, archive] = container.querySelectorAll('input[type="file"]');

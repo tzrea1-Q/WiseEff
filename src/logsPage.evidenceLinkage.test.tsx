@@ -99,6 +99,8 @@ describe("LogsPage · 证据与原始日志联动", () => {
     fireEvent.click(evidenceCard);
 
     expect(screen.getByTestId("rawlog-line-3")).toHaveTextContent("pack temp reached 79C");
+    expect(within(screen.getByTestId("rawlog-line-1")).queryByRole("button")).toBeNull();
+    expect(within(screen.getByTestId("rawlog-line-3")).getByRole("button", { name: "跳转到第 3 行对应证据" })).toBeEnabled();
     expect(screen.getByTestId("rawlog-line-4")).toHaveTextContent("derate guard opened");
     expect(screen.getByTestId("rawlog-line-3")).toHaveClass("rawlog-line--anchor-focus");
     expect(screen.getByTestId("rawlog-line-4")).toHaveClass("rawlog-line--anchor-focus");

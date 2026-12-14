@@ -4,6 +4,7 @@ import type { UiViolation } from "./check-ui-standards";
 const provider = "src/components/design-system/DesignProvider.tsx";
 const surfaces = new Set([
   "src/DebuggingAdminPage.tsx",
+  "src/LogAdminPage.tsx",
   "src/NodeDebuggingPage.tsx",
   "src/OrganizationPage.tsx",
   "src/ParametersPage.tsx",
@@ -31,14 +32,19 @@ const surfaces = new Set([
   "src/components/admin/DebugNodeCatalogImportDialog.tsx",
   "src/components/admin/DebugNodeEditorDialog.tsx",
   "src/components/admin/DebugNodeLibraryTable.tsx",
+  "src/components/admin/LogRecordDrawer.tsx",
   "src/components/admin/MemberDetailsDialog.tsx",
   "src/components/admin/MemberOidcIdentityPanel.tsx",
   "src/components/admin/MemberOrganizationRolesPanel.tsx",
   "src/components/admin/OrganizationBridgePanel.tsx",
+  "src/components/admin/PageInsightBar.tsx",
   "src/components/admin/ProjectAdminFormDialog.tsx",
   "src/components/admin/ProjectAdminTable.tsx",
   "src/components/admin/ProjectDeletionPreviewDialog.tsx",
   "src/components/admin/ReloadConfigurationAdminPanel.tsx",
+  "src/components/admin/TimeWindowSelect.tsx",
+  "src/components/common/FileDropZone.tsx",
+  "src/components/common/ImportDialog.tsx",
   "src/components/design-system/DetailDrawer.tsx",
   "src/components/design-system/FormDialog.tsx",
   "src/components/design-system/ListFilters.tsx",
@@ -108,6 +114,45 @@ const surfaces = new Set([
   "src/features/dts-reload/DtsReloadCandidateTable.tsx",
   "src/features/dts-reload/DtsReloadPage.tsx",
   "src/features/dts-reload/dtsReloadPresentation.tsx",
+  "src/features/knowledge/KnowledgeAdminPage.tsx",
+  "src/features/knowledge/KnowledgeBatchDialog.tsx",
+  "src/features/knowledge/KnowledgeEntryDetailDialog.tsx",
+  "src/features/knowledge/KnowledgeEntryEditorDialog.tsx",
+  "src/features/knowledge/KnowledgeFileUploadDialog.tsx",
+  "src/features/knowledge/KnowledgeImportDialog.tsx",
+  "src/features/knowledge/KnowledgePage.tsx",
+  "src/features/knowledge/KnowledgePagination.tsx",
+  "src/features/knowledge/KnowledgeParameterReferenceChips.tsx",
+  "src/features/knowledge/KnowledgeRevisionsDialog.tsx",
+  "src/features/knowledge/badges.tsx",
+  "src/features/log-analysis/AnalysisTrace.tsx",
+  "src/features/log-analysis/LogAdminOverview.tsx",
+  "src/features/log-analysis/LogDeletionPreviewDialog.tsx",
+  "src/features/log-analysis/LogFileDrawer.tsx",
+  "src/features/log-analysis/LogsPage.tsx",
+  "src/features/log-analysis/RelatedKnowledgeSection.tsx",
+  "src/features/log-analysis/SignalsTab.tsx",
+  "src/features/log-analysis/SourceEvidence.tsx",
+  "src/features/log-skills/AnalysisCaseDialog.tsx",
+  "src/features/log-skills/AnalysisCasesSection.tsx",
+  "src/features/log-skills/CreateSkillDialog.tsx",
+  "src/features/log-skills/DecodingSection.tsx",
+  "src/features/log-skills/ExtractorBuilder.tsx",
+  "src/features/log-skills/FileApplicabilitySection.tsx",
+  "src/features/log-skills/FormatProfileForm.tsx",
+  "src/features/log-skills/IntegrationCredentials.tsx",
+  "src/features/log-skills/IntegrationSection.tsx",
+  "src/features/log-skills/KnowledgeSection.tsx",
+  "src/features/log-skills/ParseTestsSection.tsx",
+  "src/features/log-skills/ParsingSection.tsx",
+  "src/features/log-skills/SignalsSection.tsx",
+  "src/features/log-skills/SkillDeletionDialog.tsx",
+  "src/features/log-skills/SkillDryRunDrawer.tsx",
+  "src/features/log-skills/SkillIdentityDialog.tsx",
+  "src/features/log-skills/SkillPackageDialogs.tsx",
+  "src/features/log-skills/SkillWebhookEditor.tsx",
+  "src/features/log-skills/SkillWorkspace.tsx",
+  "src/features/log-skills/SourceSnapshots.tsx",
   "src/features/organization/AccountTransferDialog.tsx",
   "src/features/organization/ExperienceRegistrationSettings.tsx",
   "src/features/organization/InvitationAcceptancePage.tsx",
@@ -224,13 +269,19 @@ export function scanDesignSystem(file: string, content: string): UiViolation[] {
     if (surface && (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node))) {
       const tag = node.tagName.getText(source);
       if (tag === "DesignProvider" && ts.isJsxOpeningElement(node)) hasProvider = true;
-      // Only the hidden OS picker behind the XLSX import button is native.
+      // The shared OS field pins type after any forwarded props. A second
+      // input or a spread that can override its type is still a violation.
       const attributes = node.attributes.properties;
-      const picker = tag === "input" && !hasFilePicker && file === "src/features/organization/UserImportDialog.tsx" &&
+      const last = attributes.at(-1);
+      const sharedPicker = file === "src/components/common/FileDropZone.tsx" &&
+        last && ts.isJsxAttribute(last) && last.name.getText(source) === "type" &&
+        last.initializer && ts.isStringLiteral(last.initializer) && last.initializer.text === "file";
+      const memberPicker = file === "src/features/organization/UserImportDialog.tsx" &&
         !attributes.some(ts.isJsxSpreadAttribute) &&
         attributes.some(prop => ts.isJsxAttribute(prop) && prop.name.getText(source) === "hidden" && !prop.initializer) &&
         attributes.some(prop => ts.isJsxAttribute(prop) && prop.name.getText(source) === "type" &&
           prop.initializer && ts.isStringLiteral(prop.initializer) && prop.initializer.text === "file");
+      const picker = tag === "input" && !hasFilePicker && (sharedPicker || memberPicker);
       if (picker) hasFilePicker = true;
       // Definition previews intentionally retain semantic tables with ProjectTree row groups.
       if ((!picker && ["button", "input", "textarea"].includes(tag)) ||

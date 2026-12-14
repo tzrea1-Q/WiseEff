@@ -1,3 +1,6 @@
+import { Button, Input, Tag } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { historicalIdentityLabel } from "@/domain/identity/historicalAttribution";
 import { NavigatorWorkbench } from "@/components/layout/NavigatorWorkbench";
@@ -5,9 +8,6 @@ import { ModalDialog } from "@/components/common/ModalDialog";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { SelectControl } from "@/components/common/SelectControl";
 import { SectionEmpty, SectionError, SectionSkeleton } from "@/components/common/SectionState";
-import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
-import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { ViewSwitch } from "@/components/ui/view-switch";
 import { TabPanel } from "@/components/ui/tab-panel";
@@ -118,9 +118,9 @@ function Procedure({ spec, setSpec, disabled, procedureEdited }: SectionProps) {
     <div className="skill-section-toolbar"><ViewSwitch variant="tabs" ariaLabel="诊断流程视图" value={view} onValueChange={setView} items={[
       { value: "edit", label: "编辑", id: `${id}-edit`, panelId: `${id}-edit-panel` },
       { value: "preview", label: "预览", id: `${id}-preview`, panelId: `${id}-preview-panel` }
-    ]} /><Button variant="secondary" size="sm" disabled={disabled || !!procedure} onClick={() => setSpec({ ...spec, procedure: procedureOutline })}>插入提纲</Button></div>
+    ]} /><Button {...actionStyle("secondary", "sm")} htmlType="button" disabled={disabled || !!procedure} onClick={() => setSpec({ ...spec, procedure: procedureOutline })}>插入提纲</Button></div>
     <TabPanel id={`${id}-edit-panel`} aria-labelledby={`${id}-edit`} hidden={view !== "edit"}>
-      <label>诊断流程内容<Textarea disabled={disabled} rows={18} maxLength={20000} value={procedure} placeholder={procedureOutline}
+      <label>诊断流程内容<Input.TextArea disabled={disabled} rows={18} maxLength={20000} value={procedure} placeholder={procedureOutline}
         aria-describedby={`${id}-count`} onChange={(event) => setSpec({ ...spec, procedure: event.target.value })} /></label>
     </TabPanel>
     <TabPanel id={`${id}-preview-panel`} aria-labelledby={`${id}-preview`} hidden={view !== "preview"}>
@@ -160,7 +160,7 @@ function Overview({ skill, spec, setSpec, disabled, stats, fieldErrors, sample, 
     <dl className="skill-facts"><dt>近 7 天分析</dt><dd>{stats?.analyses7d ?? "暂无数据"}</dd>
       <dt>有帮助率</dt><dd>{stats?.helpfulRate7d == null ? "暂无反馈" : formatPercent(stats.helpfulRate7d)}</dd>
     </dl>
-    <label>描述<Textarea maxLength={2000} disabled={disabled} value={spec.description ?? skill.description ?? ""}
+    <label>描述<Input.TextArea maxLength={2000} disabled={disabled} value={spec.description ?? skill.description ?? ""}
       onChange={(event) => setSpec({ ...spec, description: event.target.value })} /></label>
     <section aria-label="运行设置"><h3>运行设置</h3><p>模型、分析协议和预算随技能草稿保存并发布，留空使用平台默认值。</p>
       <label>模型覆盖<Input maxLength={200} disabled={disabled} value={spec.modelOverride ?? ""} placeholder="使用平台默认模型"
@@ -181,14 +181,14 @@ function Overview({ skill, spec, setSpec, disabled, stats, fieldErrors, sample, 
         aria-invalid={!!fieldErrors?.[field]} aria-describedby={`skill-${field}-help${fieldErrors?.[field] ? ` skill-${field}-error` : ""}`}
         onChange={(event) => { const next = { ...spec }; if (event.target.value) next[field] = Number(event.target.value); else delete next[field]; setSpec(next); }} /></label>
         <div className="skill-budget-help"><span id={`skill-${field}-help`}>最小 {field === "tokenBudget" ? Math.min(4096, skill.budgetCaps?.tokenBudget ?? 4096) : 1}，{skill.budgetCaps ? `上限 ${skill.budgetCaps[field]}` : "上限由服务器校验"}</span>
-          {field === "tokenBudget" ? <TooltipProvider><Tooltip><TooltipTrigger asChild><Button variant="ghost" size="sm" aria-label="令牌预算说明">说明</Button></TooltipTrigger>
+          {field === "tokenBudget" ? <TooltipProvider><Tooltip><TooltipTrigger asChild><Button {...actionStyle("ghost", "sm")} htmlType="button" aria-label="令牌预算说明">说明</Button></TooltipTrigger>
             <TooltipContent>每次模型调用前检查累计令牌用量，单次调用可能超出预算；留空使用平台默认预算。</TooltipContent></Tooltip></TooltipProvider> : null}
         </div>
         {fieldErrors?.[field] ? <p id={`skill-${field}-error`} role="alert" className="skill-field-error">{fieldErrors[field]}</p> : null}
       </div>)}
     </section>
     <section aria-label="发布前检查"><h3>发布前检查</h3><ul className="skill-prepublish-checks">{checks.map((check) => <li key={check.label}>
-      <Button variant="link" onClick={() => onSectionChange?.(check.section, check.tab)}>{check.label}</Button><span>{check.value}</span>
+      <Button {...actionStyle("link")} htmlType="button" onClick={() => onSectionChange?.(check.section, check.tab)}>{check.label}</Button><span>{check.value}</span>
     </li>)}</ul></section>
   </section>;
 }
@@ -200,14 +200,14 @@ function Versions({ skill, revisions, disabled, onRestore, repository, apiMode, 
   const left = revisions.find((r) => r.id === leftId) ?? skill.currentRevision;
   const right = revisions.find((r) => r.id === rightId) ?? skill.currentRevision;
   return <section className="skill-section" aria-label="版本"><header className="flex items-center justify-between gap-3"><h2>版本</h2>
-    {apiMode && canEdit ? <Button variant="outline" disabled={disabled || !repository?.exportSkillPackage} onClick={() => setExportOpen(true)}>导出技能包</Button> : null}</header>
+    {apiMode && canEdit ? <Button {...actionStyle("outline")} htmlType="button" disabled={disabled || !repository?.exportSkillPackage} onClick={() => setExportOpen(true)}>导出技能包</Button> : null}</header>
     {exportOpen && repository ? <ExportSkillPackageDialog skill={skill} dirty={dirty} repository={repository} onDismiss={() => setExportOpen(false)} /> : null}
     <DataTable rows={revisions} rowKey={(r) => r.id} ariaLabel="技能版本历史" selectedRowKey={left.id} columns={[
-      { key: "number", header: "版本", render: (r) => <Button variant="link" size="sm" onClick={() => { setLeftId(r.id); setRightId(null); }}>v{r.number}</Button> },
-      { key: "status", header: "状态", render: (r) => <span className="badge">{status[r.status]}</span> },
+      { key: "number", header: "版本", render: (r) => <Button {...actionStyle("link", "sm")} htmlType="button" onClick={() => { setLeftId(r.id); setRightId(null); }}>v{r.number}</Button> },
+      { key: "status", header: "状态", render: (r) => <Tag>{status[r.status]}</Tag> },
       { key: "publishedAt", header: "发布时间", render: (r) => time(r.publishedAt) },
       { key: "publisher", header: "发布者", render: (r) => r.status === "draft" ? "尚未发布" : historicalIdentityLabel(r.historicalAttribution?.actors.published_by_user_id) },
-      { key: "restore", header: "操作", render: (r) => r.status === "superseded" ? <Button variant="outline" size="sm" disabled={disabled} onClick={() => onRestore(r)}>回滚到此版本</Button> : null }
+      { key: "restore", header: "操作", render: (r) => r.status === "superseded" ? <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={disabled} onClick={() => onRestore(r)}>回滚到此版本</Button> : null }
     ]} />
     {revisions.length >= 2 ? <><div className="skill-compare-selectors">{(["left", "right"] as const).map((side) => <label key={side}>{side === "left" ? "变更前版本" : "变更后版本"}
       <SelectControl value={side === "left" ? left.id : right.id} ariaLabel={side === "left" ? "变更前版本" : "变更后版本"}
@@ -416,9 +416,9 @@ export function SkillWorkspace({ skillId, search, repository, apiMode, canEdit, 
     setDryRun(started); setDryRunOpen(true);
     return started;
   };
-  if (deleted) return <><SectionEmpty title="实验技能已删除" message={deleted.objects === "pending" ? "数据库已删除，仍有对象待清理。" : "数据库及独占对象已清理完成。"} actionLabel="返回分析技能" onAction={back} />
-    {deleted.objects === "pending" && !deletionOpen ? <Button onClick={() => setDeletionOpen(true)}>继续清理对象</Button> : null}
-    {deletionOpen && repository ? <SkillDeletionDialog key={skillId} skillId={skillId} repository={repository} initialStatus={deleted} onDeleted={setDeleted} onDismiss={() => setDeletionOpen(false)} onNavigate={onNavigate} /> : null}</>;
+  if (deleted) return <DesignProvider><SectionEmpty title="实验技能已删除" message={deleted.objects === "pending" ? "数据库已删除，仍有对象待清理。" : "数据库及独占对象已清理完成。"} actionLabel="返回分析技能" onAction={back} />
+    {deleted.objects === "pending" && !deletionOpen ? <Button {...actionStyle("primary")} htmlType="button" onClick={() => setDeletionOpen(true)}>继续清理对象</Button> : null}
+    {deletionOpen && repository ? <SkillDeletionDialog key={skillId} skillId={skillId} repository={repository} initialStatus={deleted} onDeleted={setDeleted} onDismiss={() => setDeletionOpen(false)} onNavigate={onNavigate} /> : null}</DesignProvider>;
   if (loadError === "missing") return <SectionEmpty title="未找到分析技能" message="该技能不存在或不可访问。" actionLabel="返回分析技能" onAction={back} />;
   if (loadError) return <SectionError message="无法加载分析技能" onRetry={() => void refresh()} />;
   if (!skill) return <SectionSkeleton label="正在加载分析技能" />;
@@ -426,17 +426,17 @@ export function SkillWorkspace({ skillId, search, repository, apiMode, canEdit, 
     : !sample ? "先上传样例日志" : yamlInvalid || testsInvalid || signalsInvalid || budgetInvalid || !formatValid ? "请先修正草稿错误"
     : !repository?.startSkillDryRun || !repository?.getSkillDryRun ? "当前无法试运行" : "";
   const workspaceStatus = skill.currentRevision.status === "draft" ? "尚未发布" : skill.draft || dirty ? "有未发布更改" : `已发布 v${skill.currentRevision.number}`;
-  return <div className="skill-workspace" aria-busy={pending}>
+  return <DesignProvider><div className="skill-workspace" aria-busy={pending}>
     <NavigatorWorkbench pageKey="log-skill-workspace" navigatorLabel="技能分区" taskLabel={selected.label}
       inspectorHidden={selected.inspectorHidden ?? false}
       inspectorLabel="样例日志" inspector={<SkillSamplePane key={skillId} skillId={skillId} repository={repository} apiMode={apiMode} canEdit={canEdit} onSampleChange={updateSample} highlightedLine={highlight.line} highlightRequest={highlight.request}
         selectedLine={selectedLine} onLineSelect={setSelectedLine} extractors={highlightSpec?.extractors}
         highlightPreview={currentHighlights?.preview} highlightError={currentHighlights?.error} />}
-      toolbar={<header className="skill-workspace-header"><Button variant="link" asChild><a href={withOrganizationScope("/log-admin?tab=skills", new URLSearchParams(search).get("organizationId") ?? undefined)} onClick={(event) => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); back(); } }}>← 分析技能</a></Button>
-        <div className="skill-workspace-identity"><h1 title={skill.name}>{skill.name}</h1><span className="badge" role="status">{workspaceStatus}</span></div>
+      toolbar={<header className="skill-workspace-header"><Button {...actionStyle("link")} href={withOrganizationScope("/log-admin?tab=skills", new URLSearchParams(search).get("organizationId") ?? undefined)} onClick={(event) => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); back(); } }}>← 分析技能</Button>
+        <div className="skill-workspace-identity"><h1 title={skill.name}>{skill.name}</h1><Tag role="status">{workspaceStatus}</Tag></div>
         {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Disabled buttons cannot receive focus; the wrapper exposes their reason to keyboard users. */}
         {apiMode && canEdit ? <TooltipProvider><Tooltip><TooltipTrigger asChild><span className="skill-dry-run-action" tabIndex={dryRunReason ? 0 : undefined}>
-          <span className="sr-only" id="skill-dry-run-reason">{dryRunReason}</span><Button variant="outline" disabled={!!dryRunReason}
+          <span className="sr-only" id="skill-dry-run-reason">{dryRunReason}</span><Button {...actionStyle("outline")} htmlType="button" disabled={!!dryRunReason}
           aria-describedby={dryRunReason ? "skill-dry-run-reason" : undefined} onClick={() => {
             if (dryRun?.status === "processing") { setDryRunOpen(true); return; }
             void run(async () => {
@@ -445,18 +445,18 @@ export function SkillWorkspace({ skillId, search, repository, apiMode, canEdit, 
           }}>{dryRun?.status === "processing" ? "查看试运行" : "试运行"}</Button></span></TooltipTrigger>
           {dryRunReason ? <TooltipContent>{dryRunReason}</TooltipContent> : null}</Tooltip></TooltipProvider> : null}
         <div className="skill-draft-actions-slot">{skill.draft || dirty ? <div className="skill-draft-bar" role="group" aria-label="未发布更改">
-          {skill.currentRevision.status === "draft" && repository?.previewSkillDeletion ? <Button variant="ghost" disabled={disabled} onClick={() => setDeletionOpen(true)}>彻底删除…</Button> : <Button variant="ghost" disabled={disabled || (skill.currentRevision.status === "draft" && !dirty)} onClick={() => ask("放弃草稿？", skill.currentRevision.status === "draft" ? "将放弃未保存的更改，保留已导入的首个草稿。" : skill.draft ? "将删除已保存的草稿并放弃未保存的更改，当前发布版本不受影响。" : "将放弃未保存的更改，当前发布版本不受影响。", () => {
+          {skill.currentRevision.status === "draft" && repository?.previewSkillDeletion ? <Button {...actionStyle("ghost")} htmlType="button" disabled={disabled} onClick={() => setDeletionOpen(true)}>彻底删除…</Button> : <Button {...actionStyle("ghost")} htmlType="button" disabled={disabled || (skill.currentRevision.status === "draft" && !dirty)} onClick={() => ask("放弃草稿？", skill.currentRevision.status === "draft" ? "将放弃未保存的更改，保留已导入的首个草稿。" : skill.draft ? "将删除已保存的草稿并放弃未保存的更改，当前发布版本不受影响。" : "将放弃未保存的更改，当前发布版本不受影响。", () => {
             if (skill.currentRevision.status === "draft") { setSpec(structuredClone((skill.draft ?? skill.currentRevision).spec)); setProcedureEdited(false); setParsingYamlDraft(null); setFormatValid(true); setEditorReset((value) => value + 1); setEditReset((generation) => generation + 1); return; }
             if (!skill.draft) { setSpec(structuredClone(skill.currentRevision.spec)); setProcedureEdited(false); setParsingYamlDraft(null); setFormatValid(true); setEditorReset((value) => value + 1); setEditReset((generation) => generation + 1); return; }
             void run(async () => { await repository!.discardSkillDraft!(skillId, skill.draft!.id); await refresh(); });
           }, "放弃草稿")}>放弃草稿</Button>}
-          <Button variant="outline" disabled={disabled || conflict || !dirty || yamlInvalid || budgetInvalid || testsInvalid || signalsInvalid || !formatValid} onClick={() => void run(async () => { await save(); })}>保存草稿</Button>
-          <Button disabled={disabled || conflict || yamlInvalid || budgetInvalid || testsInvalid || signalsInvalid || !formatValid} onClick={() => { setPublishOpen(true); if (repository?.runSkillParseTests) void run(executeTests); }}>发布</Button>
+          <Button {...actionStyle("outline")} htmlType="button" disabled={disabled || conflict || !dirty || yamlInvalid || budgetInvalid || testsInvalid || signalsInvalid || !formatValid} onClick={() => void run(async () => { await save(); })}>保存草稿</Button>
+          <Button {...actionStyle("primary")} htmlType="button" disabled={disabled || conflict || yamlInvalid || budgetInvalid || testsInvalid || signalsInvalid || !formatValid} onClick={() => { setPublishOpen(true); if (repository?.runSkillParseTests) void run(executeTests); }}>发布</Button>
         </div> : null}</div></header>}
       context={!apiMode || !canEdit ? <p>{!apiMode ? "演示技能仅供查看；请在 API 模式下编辑。" : "仅供查看；编辑需要技能管理权限。"}</p> : undefined}
-      notice={conflict ? <div className="status-banner" data-tone="warning" role="alert"><p>草稿已被其他人更新</p><Button variant="outline" disabled={pending} onClick={() => ask("重新加载草稿？", "将丢弃本地更改并加载服务器上的最新草稿。", () => void run(refresh), "重新加载")}>重新加载</Button></div>
+      notice={conflict ? <div className="status-banner" data-tone="warning" role="alert"><p>草稿已被其他人更新</p><Button {...actionStyle("outline")} htmlType="button" disabled={pending} onClick={() => ask("重新加载草稿？", "将丢弃本地更改并加载服务器上的最新草稿。", () => void run(refresh), "重新加载")}>重新加载</Button></div>
         : error ? <div className="status-banner" data-tone="danger" role="alert"><p>{error}</p></div> : undefined}
-      navigator={<nav aria-label="技能分区导航">{skillSections.map((s) => <Button key={s.id} variant="ghost" disabled={!s.component || pending}
+      navigator={<nav aria-label="技能分区导航">{skillSections.map((s) => <Button {...actionStyle("ghost")} htmlType="button" key={s.id} disabled={!s.component || pending}
         aria-current={s.id === selected.id ? "page" : undefined} title={!s.component ? "即将推出" : undefined} onClick={() => switchSection(s.id)}>
         {s.label}{!s.component ? <small>即将推出</small> : null}</Button>)}</nav>}>
       {skillSections.filter((section) => section.id === selected.id || retainedSections.includes(section.id)).map((section) => {
@@ -499,7 +499,7 @@ export function SkillWorkspace({ skillId, search, repository, apiMode, canEdit, 
           <section aria-label="发布前解析测试" aria-busy={testsRunning}>
           <p role="status"><strong>{testsRunning ? "解析测试：运行中…" : parseTestRun ? `解析测试：通过 ${parseTestRun.passed} / ${parseTestRun.total}` : "解析测试：未运行"}</strong></p>
           {!testsRunning && parseTestRun?.failed ? <><p>失败测试：{parseTestRun.results.filter((test) => !test.passed).map((test) => test.name).join("、")}</p>
-            <Button variant="link" onClick={() => { setPublishOpen(false); switchSection("tests", "parse"); }}>查看失败测试</Button></> : null}
+            <Button {...actionStyle("link")} htmlType="button" onClick={() => { setPublishOpen(false); switchSection("tests", "parse"); }}>查看失败测试</Button></> : null}
           {parseTestError ? <p role="alert">{parseTestError}</p> : null}
           </section>
           <AnalysisCasePublishSummary skillId={skillId} draftId={skill.draft?.id} dirty={dirty} repository={repository}
@@ -507,8 +507,8 @@ export function SkillWorkspace({ skillId, search, repository, apiMode, canEdit, 
           <p>测试结果仅供参考，不阻止发布。</p>
         </section>
         <SkillSpecDiff before={skill.currentRevision.status === "draft" ? { schemaVersion: "skill/v1" } : skill.currentRevision.spec} after={spec} />
-        <div className="dialog-actions"><Button variant="outline" disabled={pending} onClick={() => setPublishOpen(false)}>取消</Button>
-          <Button disabled={disabled || conflict || yamlInvalid || budgetInvalid || testsInvalid || signalsInvalid || !formatValid} aria-busy={pending} onClick={() => void run(async () => {
+        <div className="dialog-actions"><Button {...actionStyle("outline")} htmlType="button" disabled={pending} onClick={() => setPublishOpen(false)}>取消</Button>
+          <Button {...actionStyle("primary")} htmlType="button" disabled={disabled || conflict || yamlInvalid || budgetInvalid || testsInvalid || signalsInvalid || !formatValid} aria-busy={pending} onClick={() => void run(async () => {
             const draft = dirty ? await save() : skill.draft!;
             const published = await repository!.publishSkill!(skillId, draft.id); setPublishOpen(false);
             onPublished(`已发布 v${published.currentRevision.number}`); await refresh();
@@ -517,5 +517,5 @@ export function SkillWorkspace({ skillId, search, repository, apiMode, canEdit, 
     <ConfirmDialog open={!!confirm} title={confirm?.title ?? "确认"} description={confirm?.description ?? ""} confirmLabel={confirm?.confirmLabel ?? "确认"} tone={confirm?.tone} pending={pending}
       onCancel={() => { leaveDecision.current?.resolve(false); leaveDecision.current = null; setConfirm(null); }} onConfirm={() => { const action = confirm?.action; setConfirm(null); action?.(); }} />
     {deletionOpen && repository ? <SkillDeletionDialog key={skillId} skillId={skillId} repository={repository} onDeleted={setDeleted} onDismiss={() => setDeletionOpen(false)} onNavigate={onNavigate} /> : null}
-  </div>;
+  </div></DesignProvider>;
 }

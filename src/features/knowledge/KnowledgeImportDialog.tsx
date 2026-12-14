@@ -1,3 +1,6 @@
+import { Button, Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { knowledgeEntryHref } from "@/domain/knowledge/citations";
 import { useEffect, useRef, useState } from "react";
 import type { KnowledgeRepository } from "@/application/ports/KnowledgeRepository";
@@ -6,7 +9,6 @@ import type { KnowledgeImportOutcome } from "@/domain/knowledge/types";
 import { DataTable } from "@/components/admin";
 import { FileDropZone } from "@/components/common/FileDropZone";
 import { ModalDialog } from "@/components/common/ModalDialog";
-import { Button } from "@/components/ui/button";
 import { presentError } from "@/infrastructure/http/presentError";
 import { parseTagsInput } from "./KnowledgeEntryEditorDialog";
 import { SettingsLeaveGuard } from "@/components/layout/SettingsFormPage";
@@ -105,7 +107,7 @@ export function KnowledgeImportDialog({ open, repository, onClose, onComplete, o
     setPending(false);
   };
 
-  return <><SettingsLeaveGuard dirty={!readOnly && open && (!finished && (files.length > 0 || tags.length > 0) || pending || summaryPending)} saving={!readOnly && (pending || summaryPending)} />
+  return <DesignProvider><SettingsLeaveGuard dirty={!readOnly && open && (!finished && (files.length > 0 || tags.length > 0) || pending || summaryPending)} saving={!readOnly && (pending || summaryPending)} />
   <ModalDialog open={open} onDismiss={requestClose} describedBy backdropClassName="knowledge-modal-backdrop"
     className="submission-dialog modal-card--lg flex min-w-0 flex-col gap-4">
     {({ titleId, descriptionId }) => <>
@@ -122,7 +124,7 @@ export function KnowledgeImportDialog({ open, repository, onClose, onComplete, o
             onRemove={(index) => setFiles((previous) => previous.filter((_, i) => i !== index))} />
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
             批次标签（逗号分隔）
-            <input className="h-9 rounded-md border border-border bg-background px-3 text-sm text-foreground" value={tags}
+            <Input value={tags}
               disabled={pending} onChange={(event) => setTags(event.target.value)} />
           </label>
         </div> : finished ? <DataTable<Row & { index: number }> ariaLabel="导入报告" fluid pageSize={20}
@@ -149,15 +151,15 @@ export function KnowledgeImportDialog({ open, repository, onClose, onComplete, o
       {pending ? <p className="text-xs text-muted-foreground">已提交的文档会继续保存，完成后可关闭。</p> : null}
       {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
       <div className="flex shrink-0 justify-end gap-2">
-        <Button variant="outline" size="sm" onClick={requestClose}>关闭</Button>
-        {!readOnly && !batchId ? <Button size="sm" disabled={pending || !files.length} aria-busy={pending || undefined} onClick={() => void submit()}>
+        <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={requestClose}>关闭</Button>
+        {!readOnly && !batchId ? <Button {...actionStyle("primary", "sm")} htmlType="button" disabled={pending || !files.length} aria-busy={pending || undefined} onClick={() => void submit()}>
           {pending ? "正在开始…" : "开始导入"}
         </Button> : null}
-        {!readOnly && summaryPending ? <Button size="sm" onClick={() => void complete(batchId!)}>{resumeBatchId ? "完成批次汇总" : "重试汇总"}</Button> : null}
-        {!readOnly && finished && !summaryPending ? <Button size="sm" onClick={() => {
+        {!readOnly && summaryPending ? <Button {...actionStyle("primary", "sm")} htmlType="button" onClick={() => void complete(batchId!)}>{resumeBatchId ? "完成批次汇总" : "重试汇总"}</Button> : null}
+        {!readOnly && finished && !summaryPending ? <Button {...actionStyle("primary", "sm")} htmlType="button" onClick={() => {
           setBatchId(null); setFiles([]); setRows([]); setTags(""); setFinished(false); setError("");
         }}>继续导入</Button> : null}
       </div>
     </>}
-  </ModalDialog></>;
+  </ModalDialog></DesignProvider>;
 }

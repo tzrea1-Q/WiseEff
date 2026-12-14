@@ -1,3 +1,6 @@
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { useCallback, useEffect, useState } from "react";
 import { FileDropZone } from "@/components/common/FileDropZone";
 import { z } from "zod";
@@ -6,7 +9,6 @@ import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { RowActionMenu } from "@/components/common/RowActionMenu";
 import { SectionError, SectionSkeleton } from "@/components/common/SectionState";
-import { Button } from "@/components/ui/button";
 import { logDegradedReasonLabels } from "@/domain/logs/analysisProvenance";
 import { AnalysisTrace } from "@/features/log-analysis/AnalysisTrace";
 import { presentError } from "@/infrastructure/http/presentError";
@@ -71,11 +73,11 @@ export function AnalysisCasePublishSummary({ skillId, draftId, dirty, repository
     && run.results.length === data.items.length;
   const improved = run?.results.filter((result) => (result.delta ?? 0) > 0).length ?? 0;
   const regressed = run?.results.filter((result) => (result.delta ?? 0) < 0).length ?? 0;
-  return <div aria-label="分析用例发布摘要">
+  return <DesignProvider><div aria-label="分析用例发布摘要">
     {current ? <p>分析用例：通过 {run.results.filter((result) => result.draft.passed).length} / {data!.items.length}（较已发布 +{improved} / −{regressed}）</p>
       : <p>{failed ? "分析用例：结果暂不可用。" : "分析用例：未运行"}</p>}
-    <Button type="button" variant="link" onClick={onRun}>{current ? "查看分析用例" : "运行分析用例"}</Button>
-  </div>;
+    <Button {...actionStyle("link")} htmlType="button" onClick={onRun}>{current ? "查看分析用例" : "运行分析用例"}</Button>
+  </div></DesignProvider>;
 }
 
 export function AnalysisCasesSection({ skillId, repository, canEdit, beforeRun, onResultsChange, draftId, dirty = false }: {
@@ -131,13 +133,13 @@ export function AnalysisCasesSection({ skillId, repository, canEdit, beforeRun, 
     else await repository.createAnalysisCase!(skillId, input);
     await refresh();
   };
-  return <section className="skill-section skill-analysis-cases" aria-label="分析用例">
+  return <DesignProvider><section className="skill-section skill-analysis-cases" aria-label="分析用例">
     <h2>分析用例</h2><p>对比草稿与上一已发布版本的质量评分（0–100%），变化以百分点计；运行不会生成日志记录。</p>
     <div className="flex flex-wrap items-center gap-2">
-      {canEdit ? <><Button disabled={disabled || data.items.length >= 20} onClick={() => setEditing("new")}>添加分析用例</Button>
-        <Button variant="outline" disabled={disabled || !data.items.length || !repository.startAnalysisCaseRun} onClick={() => start()}>运行全部用例</Button>
+      {canEdit ? <><Button {...actionStyle("primary")} htmlType="button" disabled={disabled || data.items.length >= 20} onClick={() => setEditing("new")}>添加分析用例</Button>
+        <Button {...actionStyle("outline")} htmlType="button" disabled={disabled || !data.items.length || !repository.startAnalysisCaseRun} onClick={() => start()}>运行全部用例</Button>
         </> : null}
-      <Button variant="outline" disabled={busy || !data.items.length} onClick={() => void action(async () => {
+      <Button {...actionStyle("outline")} htmlType="button" disabled={busy || !data.items.length} onClick={() => void action(async () => {
         const blob = await repository.exportAnalysisCases!(skillId); const url = URL.createObjectURL(blob);
         const anchor = document.createElement("a"); anchor.href = url; anchor.download = "analysis-cases.zip"; anchor.click(); URL.revokeObjectURL(url);
       })}>导出用例</Button>
@@ -155,7 +157,7 @@ export function AnalysisCasesSection({ skillId, repository, canEdit, beforeRun, 
       {run.status === "processing" ? <progress aria-label="分析用例运行进度" max={100} value={run.progress} /> : null}
       {!current && run.status !== "processing" ? <p>以下为历史结果，请针对当前草稿重新运行。</p> : null}
       {run.error ? <p role="alert">分析用例运行失败或已中断，请重试。</p> : null}</div> : null}
-    {error ? <div role="alert"><p>{error}</p><Button variant="link" onClick={() => void action(refresh)}>重新加载</Button></div> : null}
+    {error ? <div role="alert"><p>{error}</p><Button {...actionStyle("link")} htmlType="button" onClick={() => void action(refresh)}>重新加载</Button></div> : null}
     <DataTable fluid rows={data.items} rowKey={(item) => item.id} ariaLabel="分析用例列表" emptyMessage="还没有分析用例，添加日志包和期望结果后开始回归测试。" columns={[
       { key: "name", header: "用例", render: (item) => <><strong>{item.name}</strong><p>{item.files.map((file) => file.path).join("、")}</p></> },
       { key: "scores", header: "草稿 / 已发布 / 变化", render: (item) => { const last = lastResult(item.id); const result = last?.result; return result ? <>
@@ -177,13 +179,13 @@ export function AnalysisCasesSection({ skillId, repository, canEdit, beforeRun, 
       {({ titleId }) => <><h2 id={titleId}>用例结果 · {details?.name}</h2>
         <div className="skill-case-results-grid">{details ? (["draft", "published"] as const).map((revision) => { const outcome = details.result[revision]; const title = revision === "draft" ? "草稿" : "已发布";
           return outcome ? <OutcomeDetails key={revision} outcome={outcome} title={title} fileAnchors={details.fileAnchors}>
-            <details><summary>{title}分析轨迹</summary><Button size="sm" variant="outline" disabled={busy} onClick={() => void action(async () => {
+            <details><summary>{title}分析轨迹</summary><Button {...actionStyle("outline", "sm")} htmlType="button" disabled={busy} onClick={() => void action(async () => {
               const steps = await repository.getAnalysisCaseTrace!(skillId, details.runId, details.result.caseId, revision);
               setTraces((value) => ({ ...value, [revision]: steps }));
             })}>{traces[revision] ? "刷新轨迹" : "加载轨迹"}</Button>
               {traces[revision] ? <AnalysisTrace steps={traces[revision]} analysis={outcome.report} /> : null}</details>
           </OutcomeDetails> : null; }) : null}</div>
-        <div className="dialog-actions"><Button variant="outline" onClick={() => setDetails(null)}>关闭</Button></div></>}
+        <div className="dialog-actions"><Button {...actionStyle("outline")} htmlType="button" onClick={() => setDetails(null)}>关闭</Button></div></>}
     </ModalDialog>
-  </section>;
+  </section></DesignProvider>;
 }

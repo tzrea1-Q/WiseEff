@@ -45,6 +45,12 @@ Prefer Ant Design 6 on new lazy business surfaces. Keep React data ownership, ro
 4. Verify light and dark desktop layouts, large lists, build size, affected tests and required CI. Keep current screenshot tolerances. Roll back this batch together with its usage inventory if necessary. No data conversion is needed.
 5. Next, inventory remaining shared controls and the log analysis and knowledge surfaces. Check entry dependencies before extracting shared controls.
 
+## P4 batch five · shared controls, logs and knowledge
+
+1. Start from 020578c. Unify file drop, import dialogs, time windows and insight actions. Keep the startup boundary and table and menu keyboard semantics. Retain specialist controls for sample lines, byte editing and comparisons.
+2. Migrate reports, log administration, skill workspaces and knowledge management. Test multi-file citations, retries, batch scope, file replacement, read-only states and confirmations. Aggregate logs and feedback in separate passes by skill.
+3. Compare production assets, long lists and frontend tests. Check light and dark desktop layouts and required CI. Update only human-confirmed screenshots. Revert this batch together with its inventory if needed. API and stored data stay unchanged.
+
 ## Documentation Impact Matrix
 
 | Reader | Impact |

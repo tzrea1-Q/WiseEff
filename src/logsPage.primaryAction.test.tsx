@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { getContextQuery } from "@/workbenchUi";
 import { WiseEffApiError } from "@/infrastructure/http/apiClient";
 import type { LogAnalysisRepository, LogJobSnapshot } from "@/application/ports/LogAnalysisRepository";
@@ -12,6 +12,11 @@ import {
   createTestParameterRepository,
   renderApp
 } from "./test/harness";
+
+// Keep Vite's cold transformation of both lazy pages outside the interaction waits.
+beforeAll(async () => {
+  await Promise.all([import("@/features/log-analysis/LogsPage"), import("@/ParametersPage")]);
+});
 
 const userState = { ...initialState, activeRoleId: "user" };
 const completeLog = initialState.logs.find((log) => log.id === "log-auth") ?? initialState.logs[1];

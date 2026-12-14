@@ -1,3 +1,6 @@
+import { Button } from "antd";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { knowledgeEntryHref } from "@/domain/knowledge/citations";
 import { useEffect, useState } from "react";
 import { BookOpen } from "lucide-react";
@@ -50,7 +53,7 @@ export function RelatedKnowledgeSection({
   if (phase === "ready" && items.length === 0) return null;
 
   return (
-    <section
+    <DesignProvider><section
       className="analysis-card logs-v2-analysis logs-related-knowledge"
       aria-label="相关知识"
       data-testid="related-knowledge-section"
@@ -63,22 +66,21 @@ export function RelatedKnowledgeSection({
       ) : phase === "error" ? (
         <div className="logs-related-knowledge__state logs-related-knowledge__state--error" role="alert">
           <span>{errorMessage}</span>
-          <button className="button subtle" type="button" onClick={() => setReloadToken((token) => token + 1)}>
+          <Button {...actionStyle("outline")} onClick={() => setReloadToken((token) => token + 1)}>
             重试
-          </button>
+          </Button>
         </div>
       ) : (
         <ul className="logs-related-knowledge__list">
           {items.map((item) => (
             <li key={item.entryId}>
-              {onNavigate ? <button
+              {onNavigate ? <Button {...actionStyle("link")}
                 className="logs-related-knowledge__entry"
-                type="button"
                 onClick={() => onNavigate(knowledgeEntryHref({ entryId: item.entryId }))}
               >
                 <BookOpen size={14} aria-hidden />
                 <span>{item.title}</span>
-              </button> : <span className="inline-flex items-center gap-1 font-semibold">
+              </Button> : <span className="inline-flex items-center gap-1 font-semibold">
                 <BookOpen size={14} aria-hidden />
                 <span>{item.title}</span>
               </span>}
@@ -87,6 +89,6 @@ export function RelatedKnowledgeSection({
           ))}
         </ul>
       )}
-    </section>
+    </section></DesignProvider>
   );
 }

@@ -1,11 +1,12 @@
+import { Tag } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
 import type { KnowledgeExtractionStatus, KnowledgeOrigin, KnowledgeStatus } from "@/domain/knowledge/types";
 import { knowledgeExtractionStatusLabels, knowledgeOriginLabels, knowledgeStatusLabels } from "@/domain/knowledge/types";
 import { cn } from "@/lib/utils";
-import { Badge } from "@/components/ui/badge";
 import { presentErrorMessage } from "@/infrastructure/http/presentError";
 
 export function KnowledgeUnsearchableBadge() {
-  return <Badge className="bg-[var(--warning-soft)] text-[var(--warning)]">不可检索</Badge>;
+  return <DesignProvider><Tag color="warning">不可检索</Tag></DesignProvider>;
 }
 
 const statusBadgeClasses: Record<KnowledgeStatus, string> = {

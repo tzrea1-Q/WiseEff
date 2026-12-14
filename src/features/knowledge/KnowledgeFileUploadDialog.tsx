@@ -1,3 +1,7 @@
+import { Button, Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { FilePicker } from "@/components/common/FileDropZone";
 import { useEffect, useState } from "react";
 
 import { KnowledgeRevisionConflictError } from "@/application/ports/KnowledgeRepository";
@@ -7,7 +11,6 @@ import { presentError } from "@/infrastructure/http/presentError";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { SettingsLeaveGuard } from "@/components/layout/SettingsFormPage";
 import { requestSettingsLeave } from "@/application/settingsFormNavigation";
-import { Button } from "@/components/ui/button";
 import { parseTagsInput } from "./KnowledgeEntryEditorDialog";
 
 export type KnowledgeFileUploadSubmit = {
@@ -86,7 +89,7 @@ export function KnowledgeFileUploadDialog({ open, entry, onSubmit, onClose }: Kn
   };
 
   return (
-    <><SettingsLeaveGuard dirty={open && (file !== null || title !== (entry?.title ?? "") || tagsText !== (entry?.tags.join(", ") ?? ""))} saving={pending} />
+    <DesignProvider><SettingsLeaveGuard dirty={open && (file !== null || title !== (entry?.title ?? "") || tagsText !== (entry?.tags.join(", ") ?? ""))} saving={pending} />
     <ModalDialog
       open={open}
       onDismiss={pending ? undefined : requestClose}
@@ -109,32 +112,31 @@ export function KnowledgeFileUploadDialog({ open, entry, onSubmit, onClose }: Kn
 
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
             条目标题
-            <input
+            <Input
               aria-label="条目标题"
               maxLength={KNOWLEDGE_TITLE_CHARACTER_LIMIT}
               value={title}
               onChange={(event) => setTitle(event.target.value)}
               placeholder={entry ? entry.title : "如：MT5788 无线充手册"}
-              className="h-9 rounded-md border border-border bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              disabled={pending}
             />
           </label>
 
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
             标签（逗号分隔）
-            <input
+            <Input
               aria-label="标签（逗号分隔）"
               value={tagsText}
               onChange={(event) => setTagsText(event.target.value)}
               placeholder="如：project-aurora，硬件手册"
-              className="h-9 rounded-md border border-border bg-background px-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              disabled={pending}
             />
           </label>
 
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
             {entry ? "替换文件（可选）" : "文件"}
-            <input
+            <FilePicker visible disabled={pending}
               aria-label={entry ? "替换文件（可选）" : "选择文件"}
-              type="file"
               accept={ACCEPTED}
               onChange={(event) => setFile(event.target.files?.[0] ?? null)}
               className="rounded-md border border-border bg-background p-2 text-sm text-foreground file:mr-3 file:rounded-md file:border-0 file:bg-muted file:px-3 file:py-1.5 file:text-xs"
@@ -148,15 +150,15 @@ export function KnowledgeFileUploadDialog({ open, entry, onSubmit, onClose }: Kn
           ) : null}
 
           <div className="flex items-center justify-end gap-2">
-            <Button variant="outline" size="sm" onClick={requestClose} disabled={pending}>
+            <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={requestClose} disabled={pending}>
               取消
             </Button>
-            <Button size="sm" onClick={() => void submit()} disabled={pending} aria-busy={pending || undefined}>
+            <Button {...actionStyle("primary", "sm")} htmlType="button" onClick={() => void submit()} disabled={pending} aria-busy={pending || undefined}>
               {pending ? "保存中…" : entry ? "保存" : "上传并创建草稿"}
             </Button>
           </div>
         </>
       )}
-    </ModalDialog></>
+    </ModalDialog></DesignProvider>
   );
 }

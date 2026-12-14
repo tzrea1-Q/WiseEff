@@ -1,3 +1,6 @@
+import { Button } from "antd";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { AlertCircle, Info, Lightbulb, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
@@ -53,7 +56,7 @@ export function PageInsightBar({
   const role = variant === "error" ? "alert" : "status";
 
   return (
-    <div role={role} className={cn("flex items-start gap-3 rounded-lg border p-3.5", styles.bg, styles.text, className)}>
+    <DesignProvider><div role={role} className={cn("flex items-start gap-3 rounded-lg border p-3.5", styles.bg, styles.text, className)}>
       <div className={cn("mt-0.5 shrink-0", styles.iconColor)}>{icon ?? <DefaultIcon className="size-5" />}</div>
       <div className="min-w-0 flex-1">
         <p className="text-sm font-medium">{headline}</p>
@@ -61,33 +64,29 @@ export function PageInsightBar({
         {actions.length > 0 ? (
           <div className="mt-2 flex flex-wrap items-center gap-2">
             {actions.map((action, index) => (
-              <button
+              <Button
                 key={`${action.label}-${index}`}
-                type="button"
+                htmlType="button"
                 onClick={action.onClick}
-                className={cn(
-                  "inline-flex h-7 items-center rounded-md px-2.5 text-xs font-medium transition-colors",
-                  action.variant === "primary"
-                    ? "bg-primary text-primary-foreground hover:bg-primary/90"
-                    : "text-foreground/80 hover:bg-background hover:text-foreground"
-                )}
+                {...actionStyle(action.variant === "primary" ? "primary" : "ghost", "sm")}
               >
                 {action.label}
-              </button>
+              </Button>
             ))}
           </div>
         ) : null}
       </div>
       {onDismiss ? (
-        <button
-          type="button"
+        <Button
+          htmlType="button"
+          {...actionStyle("ghost", "sm")}
           onClick={onDismiss}
           aria-label="关闭提示"
           className="shrink-0 rounded-md p-1 text-muted-foreground transition-colors hover:bg-background hover:text-foreground"
         >
           <X className="size-4" />
-        </button>
+        </Button>
       ) : null}
-    </div>
+    </div></DesignProvider>
   );
 }

@@ -1,7 +1,7 @@
+import { Button, Checkbox, Input, Tag } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { useCallback, useEffect, useState } from "react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { cn } from "@/lib/utils";
 import type { LogDomain, LogWebhookDelivery } from "@/domain/logs/types";
 import type { LogAnalysisRepository } from "@/application/ports/LogAnalysisRepository";
 import { formatAbsolute } from "@/domain/format/formatDateTime";
@@ -12,10 +12,10 @@ const deliveryStatusLabels: Record<LogWebhookDelivery["status"], string> = {
   failed: "投递失败"
 };
 
-const deliveryStatusClasses: Record<LogWebhookDelivery["status"], string> = {
-  delivered: "bg-emerald-100 text-emerald-900",
-  retrying: "bg-amber-100 text-amber-900",
-  failed: "bg-destructive/15 text-destructive"
+const deliveryStatusColors: Record<LogWebhookDelivery["status"], string> = {
+  delivered: "success",
+  retrying: "warning",
+  failed: "error"
 };
 
 function formatDeliveryTime(iso: string): string {
@@ -125,7 +125,7 @@ export function SkillWebhookEditor({
   };
 
   return (
-    <div
+    <DesignProvider><div
       className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4"
       role="group"
       aria-label={`分析技能 ${domain.name} 的结果回调配置`}
@@ -149,7 +149,6 @@ export function SkillWebhookEditor({
             aria-describedby={`domain-webhook-url-help-${domain.id}`}
             value={url}
             onChange={(event) => setUrl(event.target.value)}
-            className="h-8 rounded-md border border-border bg-background px-2.5 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             placeholder="https://hooks.example.com/wiseeff"
           />
           <span id={`domain-webhook-url-help-${domain.id}`}>仅支持 HTTPS；禁止私网、环回、链路本地和元数据地址。</span>
@@ -162,41 +161,30 @@ export function SkillWebhookEditor({
             disabled={disabled || saving || testing}
             value={secretInput}
             onChange={(event) => setSecretInput(event.target.value)}
-            className="h-8 rounded-md border border-border bg-background px-2.5 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             placeholder={secretConfigured ? "留空保持现有密钥" : "至少 16 个字符"}
           />
         </label>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <label className="skill-webhook-toggle flex cursor-pointer items-center gap-2 text-sm text-foreground">
-          <input
-            type="checkbox"
-            disabled={disabled || saving || testing}
-            checked={enabled}
-            onChange={(event) => setEnabled(event.target.checked)}
-            aria-label="启用结果回调"
-          />
+        <Checkbox className="skill-webhook-toggle flex cursor-pointer items-center gap-2 text-sm text-foreground" disabled={disabled || saving || testing} checked={enabled} onChange={(event) => setEnabled(event.target.checked)} aria-label="启用结果回调">
           启用结果回调
-        </label>
+        </Checkbox>
         <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
+          <Button {...actionStyle("outline", "sm")} htmlType="button"
             onClick={() => void sendTest()}
             disabled={disabled || testing || saving || (!secretConfigured && !secretInput.trim()) || url.trim() === ""}
-            aria-busy={testing || undefined}
-          >
+            aria-busy={testing || undefined}>
             {dirty ? "保存并测试" : "发送测试投递"}
           </Button>
-          <Button size="sm" onClick={() => void save()} disabled={disabled || saving || testing} aria-busy={saving || undefined}>
+          <Button {...actionStyle("primary", "sm")} htmlType="button" onClick={() => void save()} disabled={disabled || saving || testing} aria-busy={saving || undefined}>
             保存配置
           </Button>
         </div>
       </div>
 
       {statusText ? (
-        <p role="status" className="rounded-md border border-emerald-300 bg-emerald-50 px-2.5 py-1.5 text-xs text-emerald-900">
+        <p role="status" className="rounded-md border border-[var(--success)] bg-[var(--success-soft)] px-2.5 py-1.5 text-xs text-[var(--success)]">
           {statusText}
         </p>
       ) : null}
@@ -216,15 +204,15 @@ export function SkillWebhookEditor({
               <li key={delivery.id} className="flex flex-wrap items-center gap-2 rounded-md border border-border px-2 py-1 text-xs">
                 <span className="font-mono text-muted-foreground">{formatDeliveryTime(delivery.createdAt)}</span>
                 <span className="text-muted-foreground">{delivery.kind === "test" ? "测试" : "结果"} · 第 {delivery.attempt} 次</span>
-                <span className={cn("inline-flex h-5 items-center rounded-md px-1.5 text-xs font-medium", deliveryStatusClasses[delivery.status])}>
+                <Tag color={deliveryStatusColors[delivery.status]}>
                   {deliveryStatusLabels[delivery.status]}
-                </span>
+                </Tag>
                 <span className="font-mono text-muted-foreground">{delivery.httpStatus ? `HTTP ${delivery.httpStatus}` : delivery.error ? "回调服务暂不可用" : ""}</span>
               </li>
             ))}
           </ul>
         )}
       </div>
-    </div>
+    </div></DesignProvider>
   );
 }

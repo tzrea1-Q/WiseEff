@@ -9,7 +9,9 @@ import { LogDeletionPreviewDialog } from "./LogDeletionPreviewDialog";
 import type { LogDeletionStatus } from "@/domain/logs/deletionPreview";
 import { DecodedFields } from "./DecodedFields";
 import { SourceEvidence } from "./SourceEvidence";
-import { Button } from "@/components/ui/button";
+import { Button, Input } from "antd";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { SignalsTab } from "./SignalsTab";
 import { LogFileDrawer } from "./LogFileDrawer";
 import { LogTraceTab } from "./AnalysisTrace";
@@ -54,6 +56,7 @@ import {
   X
 } from "lucide-react";
 import {
+  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -141,12 +144,6 @@ export function LogsPage({ state, dispatch, onNavigate, search, logActions, runt
   const [feedbackPending, setFeedbackPending] = useState(false);
   const [feedbackError, setFeedbackError] = useState<string | null>(null);
   const [feedbackRatings, setFeedbackRatings] = useState<Record<string, "helpful" | "not_helpful">>({});
-  const [historySearch, setHistorySearch] = useState("");
-  const [historyStatus, setHistoryStatus] = useState("all");
-  const historyLogs = useMemo(() => [...state.logs].sort((a, b) =>
-    new Date(b.capturedAt).getTime() - new Date(a.capturedAt).getTime()).filter((log) =>
-    log.fileName.toLocaleLowerCase().includes(historySearch.trim().toLocaleLowerCase())
-    && (historyStatus === "all" || log.status === historyStatus)), [state.logs, historySearch, historyStatus]);
   const [selectedAuxTab, setAuxTab] = useState<LogsAuxTab>("report");
   const auxTab = selectedAuxTab === "trace" && !canViewTrace ? "report" : selectedAuxTab;
   const [hoveredEvidenceId, setHoveredEvidenceId] = useState<string | null>(null);
@@ -361,7 +358,7 @@ export function LogsPage({ state, dispatch, onNavigate, search, logActions, runt
     document.querySelector(`[data-testid="rawlog-line-${firstLine}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
   };
 
-  const focusLineEvidence = (lineNumber: number) => {
+  const focusLineEvidence = useCallback((lineNumber: number) => {
     const evidence = evidenceByLine.get(lineNumber)?.[0];
     if (!evidence) {
       return;
@@ -369,7 +366,7 @@ export function LogsPage({ state, dispatch, onNavigate, search, logActions, runt
 
     setFocusedEvidenceId(evidence.id);
     document.getElementById(`evidence-card-${evidence.id}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  };
+  }, [evidenceByLine]);
 
   const onPrimary = () => {
     if (!canOpenParameters || !hasActiveLog) {
@@ -554,16 +551,16 @@ export function LogsPage({ state, dispatch, onNavigate, search, logActions, runt
   }, [activeLog.analysisQuestion, activeLog.id, logActions, retryPending]);
 
   return (
-    <div className="logs-v2">
+    <DesignProvider><div className="logs-v2">
       <div role="status" aria-live="polite" aria-label="日志切换状态" className="sr-only" data-testid="log-live-region">
         {liveMessage}
       </div>
       <LogsPageHeader />
       {pendingDeletions.length > 0 || deletionReceiptError ? <section aria-label="存储清理未完成" className="space-y-2 rounded-lg border p-4">
-        {deletionReceiptError ? <p role="alert">{deletionReceiptError} <Button variant="outline" onClick={() => setReceiptRefresh((value) => value + 1)}>重试加载</Button></p> : null}
+        {deletionReceiptError ? <p role="alert">{deletionReceiptError} <Button {...actionStyle("outline")} onClick={() => setReceiptRefresh((value) => value + 1)}>重试加载</Button></p> : null}
         {pendingDeletions.map((item) => <div key={item.logId} className="flex items-center justify-between gap-3 text-sm">
           <span className="break-all">存储清理未完成：{item.logId}（{item.pendingObjects} 个对象）</span>
-          <Button variant="outline" onClick={() => setDeletionLogId(item.logId)}>重试清理</Button>
+          <Button {...actionStyle("outline")} onClick={() => setDeletionLogId(item.logId)}>重试清理</Button>
         </div>)}
       </section> : null}
       {hasActiveLog ? <NavigatorWorkbench
@@ -575,29 +572,10 @@ export function LogsPage({ state, dispatch, onNavigate, search, logActions, runt
           <div><strong title={activeLog.fileName}>{activeLog.fileName}</strong>
             <span>{logStatusLabels[activeLog.status]} · 共 {state.logs.length} 条日志</span></div>
         </div>}
-        primaryAction={hasActiveLog ? <Button onClick={openUploadDialog}>
+        primaryAction={hasActiveLog ? <Button {...actionStyle("primary")} onClick={openUploadDialog}>
           <Upload size={16} />上传新日志
         </Button> : undefined}
-        navigator={<aside className="logs-aux-panel" aria-label="历史日志记录">
-          {state.logs.length ? <div className="logs-history-filters">
-            <SearchField value={historySearch} onValueChange={setHistorySearch} ariaLabel="搜索日志记录" placeholder="搜索文件名" />
-            <SelectControl ariaLabel="日志状态" value={historyStatus} onValueChange={setHistoryStatus}
-              options={[{ value: "all", label: "全部" }, { value: "Complete", label: "已完成" }, { value: "Processing", label: "处理中" }, { value: "Failed", label: "失败" }]} />
-          </div> : null}
-          <div className="history-panel">
-            {historyLogs.map((log) => (
-              <button aria-pressed={log.id === activeLog.id} className={log.id === activeLog.id ? "history-item active" : "history-item"}
-                key={log.id} type="button" onClick={() => setSelectedLogId(log.id)}>
-                <strong title={log.fileName}>{log.fileName}</strong>
-                <div className="logs-history-detail">
-                  <span className="logs-history-status">{logStatusLabels[log.status]}</span>
-                  <time>{formatLogDateTime(log.capturedAt)}</time>
-                </div>
-              </button>
-            ))}
-            {state.logs.length > 0 && !historyLogs.length ? <SectionEmpty icon={<FileText aria-hidden size={20} />} message="没有匹配的日志记录" /> : null}
-          </div>
-        </aside>}
+        navigator={<LogHistory logs={state.logs} activeId={activeLog.id} onSelect={setSelectedLogId} />}
       >
       <div className="logs-task-header" role="group" aria-label="日志视图">
         <ViewSwitch variant="tabs" ariaLabel="日志辅助信息" value={auxTab}
@@ -605,7 +583,7 @@ export function LogsPage({ state, dispatch, onNavigate, search, logActions, runt
           items={([["report", "报告"], ["signals", "信号"], ["files", "文件"], ["trace", "分析轨迹"]] as const)
             .filter(([value]) => value !== "trace" || canViewTrace)
             .map(([value, label]) => ({ value, label, id: `logs-aux-tab-${value}`, panelId: `logs-aux-${value}` }))} />
-        {activeLog.canDelete && logRepository?.previewLogDeletion && logRepository.purgeLog ? <Button variant="destructive" size="sm" onClick={() => setDeletionLogId(activeLog.id)}>删除日志</Button> : null}
+        {activeLog.canDelete && logRepository?.previewLogDeletion && logRepository.purgeLog ? <Button {...actionStyle("destructive", "sm")} onClick={() => setDeletionLogId(activeLog.id)}>删除日志</Button> : null}
       </div>
       <TabPanel className="logs-task-panel" role="tabpanel" id={`logs-aux-${auxTab}`} aria-labelledby={`logs-aux-tab-${auxTab}`}>
       {auxTab === "report" ? <LogConclusionCard
@@ -744,9 +722,58 @@ export function LogsPage({ state, dispatch, onNavigate, search, logActions, runt
       {/* Reducer notifications render through the global AppToastLayer in both runtime modes. */}
       {viewer ? <LogFileDrawer key={`${activeLog.id}:${viewer.file}:${viewer.lines.join(",")}`} file={viewer.file} citedLines={viewer.lines}
         readLines={readViewerLines} onClose={() => setViewer(null)} /> : null}
-    </div>
+    </div></DesignProvider>
   );
 }
+
+const historyPageSize = 50;
+
+// Keep typing in the log viewer and hovering evidence from repainting the history.
+const LogHistory = memo(function LogHistory({ logs, activeId, onSelect }: {
+  logs: LogRecord[];
+  activeId: string;
+  onSelect: (id: string) => void;
+}) {
+  const [search, setSearch] = useState("");
+  const [status, setStatus] = useState("all");
+  const [browse, setBrowse] = useState<{ activeId: string; page: number } | null>(null);
+  const sorted = useMemo(() => [...logs].sort((a, b) => Date.parse(b.capturedAt) - Date.parse(a.capturedAt)), [logs]);
+  const query = search.trim().toLocaleLowerCase();
+  const filtered = useMemo(() => sorted.filter((log) =>
+    (status === "all" || log.status === status) && (!query || log.fileName.toLocaleLowerCase().includes(query))
+  ), [sorted, query, status]);
+  // New uploads and restored deep links open the page containing the selection.
+  const selectedIndex = filtered.findIndex((log) => log.id === activeId);
+  const selectedPage = Math.floor(Math.max(0, selectedIndex) / historyPageSize) + 1;
+  const pages = Math.max(1, Math.ceil(filtered.length / historyPageSize));
+  const page = browse?.activeId === activeId ? Math.min(browse.page, pages) : selectedPage;
+  return <aside className="logs-aux-panel" aria-label="历史日志记录">
+    <div className="logs-history-filters">
+      <SearchField value={search} onValueChange={(value) => { setSearch(value); setBrowse(null); }}
+        ariaLabel="搜索日志记录" placeholder="搜索文件名" />
+      <SelectControl ariaLabel="日志状态" value={status} onValueChange={(value) => { setStatus(value); setBrowse(null); }}
+        options={[{ value: "all", label: "全部" }, { value: "Complete", label: "已完成" }, { value: "Processing", label: "处理中" }, { value: "Failed", label: "失败" }]} />
+      {pages > 1 ? <nav className="flex flex-wrap items-center justify-between gap-1" aria-label="历史日志分页">
+        <Button {...actionStyle("outline", "sm")} disabled={page === 1} onClick={() => setBrowse({ activeId, page: page - 1 })}>上一页</Button>
+        <span aria-live="polite">{page} / {pages}</span>
+        <Button {...actionStyle("outline", "sm")} disabled={page === pages} onClick={() => setBrowse({ activeId, page: page + 1 })}>下一页</Button>
+      </nav> : null}
+    </div>
+    <div className="history-panel">
+      {filtered.slice((page - 1) * historyPageSize, page * historyPageSize).map((log) => (
+        <Button {...actionStyle("ghost")} aria-pressed={log.id === activeId} className={log.id === activeId ? "history-item active" : "history-item"}
+          key={log.id} onClick={() => { setBrowse(null); onSelect(log.id); }}>
+          <strong title={log.fileName}>{log.fileName}</strong>
+          <span className="logs-history-detail">
+            <span className="logs-history-status">{logStatusLabels[log.status]}</span>
+            <time>{formatLogDateTime(log.capturedAt)}</time>
+          </span>
+        </Button>
+      ))}
+      {!filtered.length ? <SectionEmpty icon={<FileText aria-hidden size={20} />} message="没有匹配的日志记录" /> : null}
+    </div>
+  </aside>;
+});
 
 function isSupportedLogFile(fileName: string, archivesSupported = false) {
   return isSupportedLogUploadFileName(fileName, archivesSupported);
@@ -912,9 +939,9 @@ function UploadLogDialog({
           <div>
             <h2 id={titleId}><strong>上传日志</strong></h2>
           </div>
-          <button className="icon-button" type="button" aria-label="关闭上传日志" disabled={uploading} onClick={onClose}>
+          <Button {...actionStyle("ghost")} htmlType="button" aria-label="关闭上传日志" disabled={uploading} onClick={onClose}>
             <X size={18} />
-          </button>
+          </Button>
         </div>
         <FileDropZone label="选择日志文件" accept={accept ?? undefined} multiple disabled={uploading} files={selectedFiles}
           onSelect={selectFiles} onRemove={(index) => selectFiles(selectedFiles.filter((_, at) => at !== index))}
@@ -926,6 +953,7 @@ function UploadLogDialog({
             id="upload-log-domain"
             ariaLabel="分析技能（可选）"
             value={selectedDomainId}
+            disabled={uploading}
             onValueChange={(value) => {
               manualSelection.current = value !== AUTO_LOG_SKILL_VALUE;
               setSelectedDomainId(value);
@@ -971,16 +999,17 @@ function UploadLogDialog({
               </div>
             ) : null}
             {bindingError ? <p role="alert">{bindingError}{" "}
-              <button type="button" className="button subtle" disabled={uploading || bindingLoading}
-                onClick={() => setBindingRefresh((value) => value + 1)}>重试加载关联参数</button>
+              <Button {...actionStyle("outline")} htmlType="button" disabled={uploading || bindingLoading}
+                onClick={() => setBindingRefresh((value) => value + 1)}>重试加载关联参数</Button>
             </p> : null}
           </>
         ) : null}
         </details> : null}
         <label className="upload-question-field" htmlFor="upload-analysis-question">
           <span>分析问题（可选）</span>
-          <textarea
+          <Input.TextArea
             id="upload-analysis-question"
+            disabled={uploading}
             value={question}
             placeholder="例如：为什么充电后段降频？"
             rows={3}
@@ -989,16 +1018,16 @@ function UploadLogDialog({
         </label>
         {selectedFiles.length && !supported && !selectionError ? <p className="text-sm text-muted-foreground">未识别文件扩展名，可仍然上传，由服务端校验是否为文本日志。</p> : null}
         <div className="upload-dialog__actions">
-            <button className="button subtle" type="button" disabled={uploading} onClick={onClose}>
+            <Button {...actionStyle("outline")} className="subtle" htmlType="button" disabled={uploading} onClick={onClose}>
               取消
-            </button>
-            {!(selectedFiles.length && !supported && !selectionError) ? <button className="button primary" type="button" aria-busy={uploading ? "true" : undefined} disabled={!selectedFiles.length || !supported || uploading || !associationReady} onClick={uploadSelected}>
+            </Button>
+            {!(selectedFiles.length && !supported && !selectionError) ? <Button {...actionStyle("primary")} className="button primary" htmlType="button" aria-busy={uploading ? "true" : undefined} disabled={!selectedFiles.length || !supported || uploading || !associationReady} onClick={uploadSelected}>
               开始分析
-            </button> : null}
+            </Button> : null}
           {selectedFiles.length && !supported && !selectionError ? (
-            <button className="button subtle" type="button" aria-busy={uploading ? "true" : undefined} disabled={uploading || !associationReady} onClick={uploadSelected}>
+            <Button {...actionStyle("outline")} className="subtle" htmlType="button" aria-busy={uploading ? "true" : undefined} disabled={uploading || !associationReady} onClick={uploadSelected}>
               仍然上传
-            </button>
+            </Button>
           ) : null}
         </div>
         </>
@@ -1171,7 +1200,7 @@ function LogConclusionCard({
     </details> : null}
     {complete ? <>
       <div className="logs-conclusion-actions">
-        {relatedParameterLocated && onPrimary ? <Button onClick={onPrimary}>查看关联参数</Button> : null}
+        {relatedParameterLocated && onPrimary ? <Button {...actionStyle("outline")} onClick={onPrimary}>查看关联参数</Button> : null}
         <RowActionMenu label="报告操作" triggerLabel="更多" items={[
           { id: "export", label: "导出报告", onSelect: onExport },
           { id: "copy", label: "复制链接", onSelect: onCopyLink },
@@ -1183,8 +1212,8 @@ function LogConclusionCard({
         ]} />
         <div role="group" aria-label="分析反馈" className="logs-conclusion-actions">
           {feedbackRating ? <span role="status">已反馈：{feedbackRating === "helpful" ? "有帮助" : "没帮助"}</span> : null}
-          <Button variant="outline" size="sm" disabled={feedbackPending} aria-pressed={feedbackRating === "helpful"} onClick={() => onFeedback("helpful")}>有帮助</Button>
-          <Button variant="outline" size="sm" disabled={feedbackPending} aria-pressed={feedbackRating === "not_helpful"} onClick={() => onFeedback("not_helpful")}>没帮助</Button>
+          <Button {...actionStyle("outline", "sm")} disabled={feedbackPending} aria-pressed={feedbackRating === "helpful"} onClick={() => onFeedback("helpful")}>有帮助</Button>
+          <Button {...actionStyle("outline", "sm")} disabled={feedbackPending} aria-pressed={feedbackRating === "not_helpful"} onClick={() => onFeedback("not_helpful")}>没帮助</Button>
         </div>
       </div>
       {feedbackError ? <p role="alert">{feedbackError}</p> : null}
@@ -1233,13 +1262,13 @@ function LogAnalysisFeedbackDialog({
             </h2>
             <p>{log.fileName}</p>
           </div>
-          <button className="icon-button" type="button" aria-label="关闭反馈分析质量" disabled={pending} onClick={onClose}>
+          <Button {...actionStyle("ghost")} htmlType="button" aria-label="关闭反馈分析质量" disabled={pending} onClick={onClose}>
             <X size={18} />
-          </button>
+          </Button>
         </div>
         <label className="upload-question-field" htmlFor="log-feedback-issue">
           <span>补充说明（可选）</span>
-          <textarea
+          <Input.TextArea
             id="log-feedback-issue"
             value={issue}
             placeholder="例如：根因判断错误、证据不足"
@@ -1254,12 +1283,12 @@ function LogAnalysisFeedbackDialog({
           </p>
         ) : null}
         <div className="upload-dialog__actions">
-          <button className="button subtle" type="button" disabled={pending} onClick={onClose}>
+          <Button {...actionStyle("outline")} className="subtle" htmlType="button" disabled={pending} onClick={onClose}>
             取消
-          </button>
-          <button className="button primary" type="submit" disabled={pending}>
+          </Button>
+          <Button {...actionStyle("primary")} htmlType="submit" disabled={pending}>
             {pending ? "提交中…" : "提交反馈"}
-          </button>
+          </Button>
         </div>
       </form>
       )}
@@ -1281,7 +1310,7 @@ function LogErrorAlert({ log, onRetry }: { log: LogRecord; onRetry: () => void }
       <p>在{STAGE_LABELS[log.stage]}阶段失败 · <span>{reason}</span></p>
       <p>{log.fileName}</p>
       <LogHeaderMeta log={log} />
-      <Button variant="outline" onClick={onRetry}>重新上传</Button>
+      <Button {...actionStyle("outline")} onClick={onRetry}>重新上传</Button>
     </div>
   </section>;
 }
@@ -1354,12 +1383,16 @@ function RawLogViewer({
   const rawLogRows = useMemo(
     () =>
       rawLines.map((line, index) => ({
-        line,
         lineNumber: index + 1,
         parsed: parseLogLine(line)
       })),
     [rawLines]
   );
+  const filterValues = useMemo(() => ({
+    time: uniqueFilterValues(rawLogRows, (row) => row.parsed.time),
+    module: uniqueFilterValues(rawLogRows, (row) => row.parsed.module),
+    content: uniqueFilterValues(rawLogRows, (row) => row.parsed.content)
+  }), [rawLogRows]);
   const visibleRawLogRows = useMemo(
     () =>
       rawLogRows.filter((row) =>
@@ -1387,7 +1420,7 @@ function RawLogViewer({
       <ColumnFilter
         label={label}
         groupLabel={`${label}筛选`}
-        values={uniqueFilterValues(rawLogRows, (row) => row.parsed[key])}
+        values={filterValues[key]}
         selectedValues={rawLogColumnFilters[key] ?? []}
         onToggle={(value) => toggleRawLogColumnFilter(key, value)}
         onClear={() => clearRawLogColumnFilter(key)}
@@ -1427,17 +1460,17 @@ function RawLogViewer({
           placeholder="在日志中搜索..."
           ariaLabel="在日志中搜索"
         />
-        <button aria-label="上一个匹配" disabled={matchLines.length === 0} type="button" onClick={() => moveMatch(-1)}>
+        <Button {...actionStyle("outline", "sm")} aria-label="上一个匹配" disabled={matchLines.length === 0} htmlType="button" onClick={() => moveMatch(-1)}>
           ↑
-        </button>
-        <button aria-label="下一个匹配" disabled={matchLines.length === 0} type="button" onClick={() => moveMatch(1)}>
+        </Button>
+        <Button {...actionStyle("outline", "sm")} aria-label="下一个匹配" disabled={matchLines.length === 0} htmlType="button" onClick={() => moveMatch(1)}>
           ↓
-        </button>
+        </Button>
         <output aria-live="polite">
           {searchQuery.trim() === "" ? "" : matchLines.length === 0 ? "无匹配。按 Esc 清空" : `${activeMatchIndex + 1} / ${matchLines.length} 匹配`}
         </output>
-        <Button variant="outline" size="sm" aria-pressed={wrapLines} onClick={() => setWrapLines((value) => !value)}>自动换行</Button>
-        {Object.values(rawLogColumnFilters).some((values) => values.length) ? <Button variant="outline" size="sm" onClick={() => setRawLogColumnFilters({})}>清空筛选</Button> : null}
+        <Button {...actionStyle("outline", "sm")} aria-pressed={wrapLines} onClick={() => setWrapLines((value) => !value)}>自动换行</Button>
+        {Object.values(rawLogColumnFilters).some((values) => values.length) ? <Button {...actionStyle("outline", "sm")} onClick={() => setRawLogColumnFilters({})}>清空筛选</Button> : null}
       </div>
       <div className="rawlog-viewer__body" id="rawlog-content">
         <table className={classNames("rawlog-table", wrapLines && "rawlog-table--wrap")} role="grid">
@@ -1450,7 +1483,7 @@ function RawLogViewer({
             </tr>
           </thead>
           <tbody>
-            {visibleRawLogRows.map(({ line, lineNumber, parsed }) => {
+            {visibleRawLogRows.map(({ lineNumber, parsed }) => {
               const evidence = evidenceByLine.get(lineNumber) ?? [];
               const isHoverAnchor = evidence.some((item) => item.id === hoveredEvidenceId);
               const isFocusAnchor = lineNumber === focusedSignalLine || evidence.some((item) => item.id === focusedEvidenceId);
@@ -1470,24 +1503,10 @@ function RawLogViewer({
                   )}
                   data-testid={`rawlog-line-${lineNumber}`}
                   tabIndex={lineNumber === focusedSignalLine ? -1 : undefined}
-                  key={`${lineNumber}-${line}`}
+                  key={lineNumber}
                 >
-                  <td>
-                    <button
-                      aria-label={evidence.length ? `跳转到第 ${lineNumber} 行对应证据` : undefined}
-                      className="rawlog-line__num"
-                      disabled={evidence.length === 0}
-                      type="button"
-                      onClick={() => onClickLine(lineNumber)}
-                      onMouseEnter={() => onHoverLine(lineNumber)}
-                      onMouseLeave={() => onHoverLine(null)}
-                    >
-                      {lineNumber}
-                    </button>
-                  </td>
-                  {showTime ? <td className="rawlog-table__time"><code>{parsed.time}</code></td> : null}
-                  {showModule ? <td className="rawlog-table__module"><code>{parsed.module}</code></td> : null}
-                  <td className="rawlog-table__content"><code>{parsed.content}</code></td>
+                  <RawLogCells lineNumber={lineNumber} parsed={parsed} showTime={showTime} showModule={showModule}
+                    linked={evidence.length > 0} onClickLine={onClickLine} onHoverLine={onHoverLine} />
                 </tr>
               );
             })}
@@ -1502,6 +1521,34 @@ function RawLogViewer({
     </section>
   );
 }
+
+// Hover, search and evidence focus change the row highlight, not its cells.
+const RawLogCells = memo(function RawLogCells({ lineNumber, parsed, showTime, showModule, linked, onClickLine, onHoverLine }: {
+  lineNumber: number;
+  parsed: ReturnType<typeof parseLogLine>;
+  showTime: boolean;
+  showModule: boolean;
+  linked: boolean;
+  onClickLine: (line: number) => void;
+  onHoverLine: (line: number | null) => void;
+}) {
+  return <>
+    <td>
+      {linked ? <Button {...actionStyle("ghost", "sm")}
+        aria-label={`跳转到第 ${lineNumber} 行对应证据`}
+        className="rawlog-line__num"
+        onClick={() => onClickLine(lineNumber)}
+        onMouseEnter={() => onHoverLine(lineNumber)}
+        onMouseLeave={() => onHoverLine(null)}
+      >
+        {lineNumber}
+      </Button> : <span className="rawlog-line__num">{lineNumber}</span>}
+    </td>
+    {showTime ? <td className="rawlog-table__time"><code>{parsed.time}</code></td> : null}
+    {showModule ? <td className="rawlog-table__module"><code>{parsed.module}</code></td> : null}
+    <td className="rawlog-table__content"><code>{parsed.content}</code></td>
+  </>;
+});
 
 function EvidenceChainPanel({
   loadSourceExcerpt,
@@ -1597,18 +1644,18 @@ function EvidenceCard({
       onMouseLeave={() => onHover(null)}
     >
       <header>
-        {isGroup ? <Button variant="link" size="sm" aria-pressed={focused} aria-label={`${title} ${STAGE_LABELS[evidence.stageId]}`} title="定位到原始日志" onClick={onClick}>{title}</Button> : <span>{title}</span>}
+        {isGroup ? <Button {...actionStyle("link", "sm")} aria-pressed={focused} aria-label={`${title} ${STAGE_LABELS[evidence.stageId]}`} title="定位到原始日志" onClick={onClick}>{title}</Button> : <span>{title}</span>}
         <strong>{STAGE_LABELS[evidence.stageId]}</strong>
       </header>
       <div className="evidence-card__body">
         {evidence.lineNumbers.slice(0, 3).map((lineNumber) => <div key={lineNumber}>
-          {evidence.filePath ? <button type="button" className="text-left text-primary underline underline-offset-2"
+          {evidence.filePath ? <Button {...actionStyle("link", "sm")} className="text-left text-primary underline underline-offset-2"
             onClick={() => onOpenFile(evidence.filePath!, [lineNumber, ...evidence.lineNumbers.filter((line) => line !== lineNumber)])}>
             <code>{evidence.filePath}:{lineNumber}</code>
-          </button> : <code>{`#${lineNumber} ${rawLines[lineNumber - 1] ?? ""}`}</code>}
+          </Button> : <code>{`#${lineNumber} ${rawLines[lineNumber - 1] ?? ""}`}</code>}
           <DecodedFields events={evidence.decodedFields?.filter((event) => event.line === lineNumber)} />
         </div>)}
-        {evidence.lineNumbers.length > 3 ? <Button variant="outline" size="sm" onClick={() => onOpenFile(evidence.filePath ?? rawFilePath, evidence.lineNumbers)}>
+        {evidence.lineNumbers.length > 3 ? <Button {...actionStyle("outline", "sm")} onClick={() => onOpenFile(evidence.filePath ?? rawFilePath, evidence.lineNumbers)}>
           其余 {evidence.lineNumbers.length - 3} 行
         </Button> : null}
         <p>{evidence.inference}</p>

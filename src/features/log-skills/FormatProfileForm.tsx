@@ -1,9 +1,9 @@
+import { Button, Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { useEffect, useId, useRef, useState } from "react";
 import { DataTable } from "@/components/admin/DataTable";
 import { SelectControl } from "@/components/common/SelectControl";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { formatProfileCode, parseFormatProfileCode, type FormatProfile } from "./formatProfileFields";
 import type { FormatPreview, SkillSample, SkillSpec, SkillWorkspaceRepository } from "./types";
 import "./format-profile-form.css";
@@ -67,10 +67,10 @@ export function FormatProfileForm({ skillId, profile, onChange, disabled = false
     && (formProfile.multiline === undefined || ["start-pattern", "indent"].includes(formProfile.multiline?.mode))
     && (formProfile.severityMap === undefined || formProfile.severityMap !== null && typeof formProfile.severityMap === "object" && !Array.isArray(formProfile.severityMap)
       && levels.every((level) => formProfile.severityMap?.[level] === undefined || Array.isArray(formProfile.severityMap?.[level]) && formProfile.severityMap[level]!.every((pattern) => typeof pattern === "string")));
-  return <section className="skill-format-form" aria-label="基础格式">
-    {!view ? <div className="skill-format-toolbar"><h3>基础格式</h3><Button type="button" variant="outline" size="sm" disabled={!formShape && codeView} onClick={() => setCodeView(!codeView)}>{codeView ? "返回格式表单" : "基础格式代码视图"}</Button></div> : null}
+  return <DesignProvider><section className="skill-format-form" aria-label="基础格式">
+    {!view ? <div className="skill-format-toolbar"><h3>基础格式</h3><Button {...actionStyle("outline", "sm")} htmlType="button" disabled={!formShape && codeView} onClick={() => setCodeView(!codeView)}>{codeView ? "返回格式表单" : "基础格式代码视图"}</Button></div> : null}
     <p>时间戳取第一个捕获组（没有捕获组时取整个匹配）；级别按错误、警告、信息顺序取首次命中。多行合并保留原始行号。</p>
-    {codeView || !formShape ? <label>基础格式 JSON<Textarea value={code} spellCheck={false} disabled={disabled} aria-invalid={!valid || !!externalError} aria-describedby={!valid || externalError ? `${id}-error` : undefined} onChange={(event) => updateCode(event.target.value)} /></label> : <>
+    {codeView || !formShape ? <label>基础格式 JSON<Input.TextArea value={code} spellCheck={false} disabled={disabled} aria-invalid={!valid || !!externalError} aria-describedby={!valid || externalError ? `${id}-error` : undefined} onChange={(event) => updateCode(event.target.value)} /></label> : <>
       <label>时间戳模式<Input value={formProfile.timestampPattern ?? ""} disabled={disabled} aria-invalid={!valid} onChange={(event) => {
         const next = { ...formProfile }; if (event.target.value) next.timestampPattern = event.target.value; else delete next.timestampPattern; update(next);
       }} placeholder={'^\\[(\\d+\\.\\d+)\\]'} /></label>
@@ -78,8 +78,8 @@ export function FormatProfileForm({ skillId, profile, onChange, disabled = false
         {levels.map((level) => <div className="skill-format-level" key={level}><strong>{levelNames[level]}</strong>
           {(formProfile.severityMap?.[level] ?? []).map((pattern, index) => <div className="skill-format-row" key={index}><Input aria-label={`${level} 模式 ${index + 1}`} value={pattern} aria-invalid={!valid} disabled={disabled} onChange={(event) => {
             const patterns = [...(formProfile.severityMap?.[level] ?? [])]; patterns[index] = event.target.value; update({ ...formProfile, severityMap: { ...formProfile.severityMap, [level]: patterns } });
-          }} /><Button type="button" variant="outline" size="sm" disabled={disabled} onClick={() => update({ ...formProfile, severityMap: { ...formProfile.severityMap, [level]: formProfile.severityMap?.[level]?.filter((_, at) => at !== index) } })} aria-label={`删除 ${level} 模式 ${index + 1}`}>删除</Button></div>)}
-          <Button type="button" variant="outline" size="sm" disabled={disabled || (formProfile.severityMap?.[level]?.length ?? 0) >= 32} onClick={() => update({ ...formProfile, severityMap: { ...formProfile.severityMap, [level]: [...(formProfile.severityMap?.[level] ?? []), ""] } })}>添加{levelNames[level]}模式</Button>
+          }} /><Button {...actionStyle("outline", "sm")} htmlType="button" disabled={disabled} onClick={() => update({ ...formProfile, severityMap: { ...formProfile.severityMap, [level]: formProfile.severityMap?.[level]?.filter((_, at) => at !== index) } })} aria-label={`删除 ${level} 模式 ${index + 1}`}>删除</Button></div>)}
+          <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={disabled || (formProfile.severityMap?.[level]?.length ?? 0) >= 32} onClick={() => update({ ...formProfile, severityMap: { ...formProfile.severityMap, [level]: [...(formProfile.severityMap?.[level] ?? []), ""] } })}>添加{levelNames[level]}模式</Button>
         </div>)}
       </fieldset>
       <label htmlFor={`${id}-multiline`}>多行规则</label><SelectControl id={`${id}-multiline`} ariaLabel="多行规则" value={formProfile.multiline?.mode ?? "none"} disabled={disabled} options={[{ value: "none", label: "不合并" }, { value: "indent", label: "缩进行接续上一条" }, { value: "start-pattern", label: "匹配起始模式时新建条目" }]} onValueChange={(value) => {
@@ -88,7 +88,7 @@ export function FormatProfileForm({ skillId, profile, onChange, disabled = false
       {formProfile.multiline?.mode === "start-pattern" ? <label>条目起始模式<Input value={formProfile.multiline.startPattern ?? ""} disabled={disabled} aria-invalid={!valid} onChange={(event) => update({ ...formProfile, multiline: { mode: "start-pattern", startPattern: event.target.value } })} /></label> : null}
     </>}
     {parsed.error || externalError ? <p id={`${id}-error`} role="alert">{externalError || "基础格式配置无效，请检查模式或代码内容。"}</p> : null}
-    {sample === undefined ? <label>基础格式样例<Textarea value={sampleText} maxLength={1024 * 1024} placeholder="粘贴日志，实时查看时间戳、级别与多行分组。" onChange={(event) => setSampleText(event.target.value)} /></label> : sample ? <p>实时预览样例：{sample.contentFilePath ?? sample.fileName}{!previewEnabled ? " · 未匹配技能，不运行基础格式预览。" : ""}</p> : <p>上传样例日志后显示基础格式预览。</p>}
+    {sample === undefined ? <label>基础格式样例<Input.TextArea value={sampleText} maxLength={1024 * 1024} placeholder="粘贴日志，实时查看时间戳、级别与多行分组。" onChange={(event) => setSampleText(event.target.value)} /></label> : sample ? <p>实时预览样例：{sample.contentFilePath ?? sample.fileName}{!previewEnabled ? " · 未匹配技能，不运行基础格式预览。" : ""}</p> : <p>上传样例日志后显示基础格式预览。</p>}
     {repository?.previewFormat ? <p>实时预览限前 500 行、1 MiB；单行最多 6144 字符。</p> : null}
     {pending ? <p role="status">基础格式预览中…</p> : null}
     {previewError ? <p role="alert">{previewError}</p> : null}
@@ -100,5 +100,5 @@ export function FormatProfileForm({ skillId, profile, onChange, disabled = false
       {preview.entries.length ? <DataTable fluid ariaLabel="基础格式条目分组" rows={preview.entries} rowKey={(entry) => entry.lineNumbers.join(",")} columns={[
         { key: "lines", header: "原始行", render: (entry) => entry.lineNumbers.join(", ") }, { key: "text", header: "合并后的条目", render: (entry) => <pre>{entry.text}</pre> }
       ]} /> : <p>暂无合并条目。</p>}</> : null}
-  </section>;
+  </section></DesignProvider>;
 }

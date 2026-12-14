@@ -492,6 +492,19 @@ describe("Ant Design boundary", () => {
       expect(scan(controls + 'const y = <><input type="file" hidden /><button /></>;', file)).toHaveLength(2);
     }
   });
+  it("keeps native inputs out of logs and knowledge except for the shared OS picker", () => {
+    const file = "src/components/common/FileDropZone.tsx";
+    const wrap = (children: string) => `const x = <DesignProvider>${children}</DesignProvider>`;
+    const picker = '<input {...props} type="file" />';
+    expect(scan(wrap(picker), file)).toEqual([]);
+    expect(scan(wrap(picker + picker), file)).toHaveLength(1);
+    expect(scan(wrap('<input type="file" {...props} />'), file)).toHaveLength(1);
+    expect(scan(wrap('<input type="text" />'), file)).toHaveLength(1);
+    for (const page of ["src/LogAdminPage.tsx", "src/features/log-analysis/LogsPage.tsx",
+      "src/features/log-skills/SkillWorkspace.tsx", "src/features/knowledge/KnowledgePage.tsx"]) {
+      expect(scan(wrap(picker), page)[0]?.detail).toMatch(/Native control/);
+    }
+  });
   it("only permits one hidden OS file picker inside member import", () => {
     const file = "src/features/organization/UserImportDialog.tsx";
     const picker = '<input type="file" hidden />';

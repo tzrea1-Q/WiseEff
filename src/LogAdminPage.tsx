@@ -9,17 +9,17 @@ import type { LogDeletionStatus } from "@/domain/logs/deletionPreview";
 import type { AnalysisSkill } from "@/features/log-skills/types";
 import { Download, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import {
-  LogRecordDrawer,
-  PageInsightBar,
-  TimeWindowSelect,
-  type Column
-} from "@/components/admin";
+import { LogRecordDrawer } from "@/components/admin/LogRecordDrawer";
+import { PageInsightBar } from "@/components/admin/PageInsightBar";
+import { TimeWindowSelect } from "@/components/admin/TimeWindowSelect";
+import type { Column } from "@/components/admin/DataTable";
 import { AdminListPage } from "@/components/layout/AdminListPage";
 import { ViewSwitch } from "@/components/ui/view-switch";
 import { TabPanel } from "@/components/ui/tab-panel";
 import { useCollectionTab } from "@/hooks/useCollectionTab";
-import { Button } from "@/components/ui/button";
+import { Button } from "antd";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { SearchField } from "@/components/common/SearchField";
 import { canPerform } from "@/app/permissions";
 import { cn } from "@/lib/utils";
@@ -205,10 +205,9 @@ function LogDomainGovernanceSection({
       header: "名称",
       render: (domain) => (
         <div className="log-admin-skill-name">
-          <Button asChild variant="link" className={cn("font-medium", domain.status === "archived" && "opacity-60")}>
-            <a href={withOrganizationScope(`/log-admin/skills/${encodeURIComponent(domain.id)}`, organizationId)}
-              onClick={(event) => { event.stopPropagation(); if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); onNavigate(event.currentTarget.getAttribute("href")!); } }}>{domain.name}</a>
-          </Button>
+          <Button {...actionStyle("link")} className={cn("font-medium", domain.status === "archived" && "opacity-60")}
+            href={withOrganizationScope(`/log-admin/skills/${encodeURIComponent(domain.id)}`, organizationId)}
+              onClick={(event) => { event.stopPropagation(); if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); onNavigate(event.currentTarget.getAttribute("href")!); } }}>{domain.name}</Button>
           {domain.description ? <span className="block truncate text-xs text-muted-foreground" title={domain.description}>{domain.description}</span> : null}
         </div>
       ),
@@ -259,8 +258,8 @@ function LogDomainGovernanceSection({
         <>
           <AdminListPage label="分析技能治理"
             headerContent={false}
-            headerActions={<>{refreshAction}<Button size="sm" variant="outline" onClick={() => setImportOpen(true)} disabled={!apiMode || !skillRepository?.importSkillPackage || pending || domainsLoading}>导入技能包</Button>
-              <Button size="sm" onClick={openCreateForm} disabled={pending || domainsLoading}>新建技能</Button></>}
+            headerActions={<>{refreshAction}<Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => setImportOpen(true)} disabled={!apiMode || !skillRepository?.importSkillPackage || pending || domainsLoading}>导入技能包</Button>
+              <Button {...actionStyle("primary", "sm")} htmlType="button" onClick={openCreateForm} disabled={pending || domainsLoading}>新建技能</Button></>}
             filterBar={<p className="text-sm text-muted-foreground">上传日志时会自动推荐匹配的技能；没有匹配时按通用分析处理。</p>}
             table={{ "aria-label": "分析技能列表", rows: domains ?? [], rowKey: (domain) => domain.id, columns: domainColumns, pageSize: 50, tableClassName: "log-admin-skills-table",
               onRowClick: (domain) => onNavigate(`/log-admin/skills/${encodeURIComponent(domain.id)}`),
@@ -285,7 +284,7 @@ function LogDomainGovernanceSection({
           {createOpen ? <CreateSkillDialog repository={skillRepository} apiMode={apiMode} skills={domains ?? []}
             onDismiss={() => setCreateOpen(false)} onNavigate={onNavigate} /> : null}
           {pendingDeletions.length ? <details><summary>未完成的技能对象清理（{pendingDeletions.length}）</summary><ul>
-            {pendingDeletions.map(item => <li key={item.skillId}>{item.name}：{item.pendingObjects} 个对象待清理 <Button variant="link" onClick={() => setDeletion({ id: item.skillId, receipt: item })}>继续清理「{item.name}」</Button></li>)}
+            {pendingDeletions.map(item => <li key={item.skillId}>{item.name}：{item.pendingObjects} 个对象待清理 <Button {...actionStyle("link")} htmlType="button" onClick={() => setDeletion({ id: item.skillId, receipt: item })}>继续清理「{item.name}」</Button></li>)}
           </ul></details> : null}
           {deletion && skillRepository ? <SkillDeletionDialog key={deletion.id} skillId={deletion.id} repository={skillRepository} initialStatus={deletion.receipt}
             onDismiss={() => setDeletion(undefined)} onNavigate={onNavigate} onArchive={() => archiveDomain(deletion.id)} onDeleted={item => {
@@ -571,7 +570,7 @@ export function LogAdminPage({ state, dispatch, onNavigate, search: _search, log
     {
       key: "fileName",
       header: "文件",
-      render: (record) => <Button variant="link" className="font-medium" onClick={() => setSelectedRecordId(record.id)}>{record.fileName.trim() || record.reportId}</Button>,
+      render: (record) => <Button {...actionStyle("link")} htmlType="button" className="font-medium" onClick={() => setSelectedRecordId(record.id)}>{record.fileName.trim() || record.reportId}</Button>,
       sortAccessor: (record) => record.fileName
     },
     {
@@ -717,7 +716,7 @@ export function LogAdminPage({ state, dispatch, onNavigate, search: _search, log
 
   const hasActiveFilters = tableQuery !== "" || statusFilter.length > 0 || overviewFilter !== null;
   const refreshAction = (
-    <Button variant="outline" size="sm" onClick={handleSync} disabled={syncPending} aria-busy={syncPending || undefined}>
+    <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={handleSync} disabled={syncPending} aria-busy={syncPending || undefined}>
       <RefreshCw data-icon="inline-start" />
       刷新
     </Button>
@@ -725,7 +724,7 @@ export function LogAdminPage({ state, dispatch, onNavigate, search: _search, log
   const reportHeaderActions = (
     <>
       {refreshAction}
-      <Button size="sm" onClick={handleExport}>
+      <Button {...actionStyle("primary", "sm")} htmlType="button" onClick={handleExport}>
         <Download data-icon="inline-start" />
         导出 JSON
       </Button>
@@ -733,7 +732,7 @@ export function LogAdminPage({ state, dispatch, onNavigate, search: _search, log
   );
 
   return (
-    <div className="log-admin-page flex flex-col gap-5">
+    <DesignProvider><div className="log-admin-page flex flex-col gap-5">
       {collection === "records" && insight && !insightDismissed ? (
         <PageInsightBar
           variant={insight.severity}
@@ -760,7 +759,7 @@ export function LogAdminPage({ state, dispatch, onNavigate, search: _search, log
         ]} />
       <TabPanel id={`log-panel-${collection}`} aria-labelledby={`log-tab-${collection}`}>
         {collection === "overview" ? <LogAdminOverview logs={windowLogs} allLogs={visibleLogs} timeWindow={timeWindow} feedback={qualityRows} feedbackLoading={qualityLoading} feedbackUnavailable={qualityUnavailable}
-          controls={<><TimeWindowSelect value={timeWindow} onChange={setTimeWindow} /><div className="flex items-center gap-2">{refreshAction}<Button onClick={() => onNavigate("/logs")}>前往智能分析</Button></div></>}
+          controls={<><TimeWindowSelect value={timeWindow} onChange={setTimeWindow} /><div className="flex items-center gap-2">{refreshAction}<Button {...actionStyle("primary")} htmlType="button" onClick={() => onNavigate("/logs")}>前往智能分析</Button></div></>}
           onViewRecords={(filter) => { resetFilters(); setOverviewFilter(filter); setLogView("active"); setRecordsTimeWindow(timeWindow); selectCollection("records"); }} /> : null}
         <div hidden={collection !== "skills"}>
           <LogDomainGovernanceSection canGovern={canPerform(state.activeRoleId, "logs.admin-domains")} logActions={logActions} refreshKey={skillsRefreshKey} onNavigate={onNavigate}
@@ -786,13 +785,12 @@ export function LogAdminPage({ state, dispatch, onNavigate, search: _search, log
                 />
                 {overviewFilter ? <span className="text-xs text-muted-foreground">{overviewFilter.kind === "degraded" ? "降级到规则" : overviewFilter.kind === "generic" ? "通用分析" : overviewFilter.kind === "skill" ? "所选技能" : overviewFilter.kind === "review" ? "待复核" : overviewFilter.reason ?? "失败记录"}</span> : null}
                 {hasActiveFilters && filteredRows.length > 0 ? (
-                  <button
-                    type="button"
+                  <Button {...actionStyle("ghost", "sm")} htmlType="button"
                     onClick={resetFilters}
                     className="h-7 rounded-md px-2 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                   >
                     重置筛选
-                  </button>
+                  </Button>
                 ) : null}
                 <span className="ml-auto text-xs text-muted-foreground">
                   显示 {filteredRows.length} / {tableSourceLogs.length} 条
@@ -811,9 +809,9 @@ export function LogAdminPage({ state, dispatch, onNavigate, search: _search, log
       </TabPanel>
 
       {canPreviewDeletion && (pendingDeletions.length > 0 || deletionReceiptError) ? <section className="space-y-2 rounded-lg border p-4" aria-label="待完成存储清理">
-        {deletionReceiptError ? <p role="alert">{deletionReceiptError} <Button variant="outline" onClick={() => setReceiptRefresh((value) => value + 1)}>重试回执加载</Button></p> : null}
+        {deletionReceiptError ? <p role="alert">{deletionReceiptError} <Button {...actionStyle("outline")} htmlType="button" onClick={() => setReceiptRefresh((value) => value + 1)}>重试回执加载</Button></p> : null}
         {pendingDeletions.map((item) => <div key={item.logId} className="flex items-center justify-between gap-3 text-sm"><span className="break-all">{item.logId}：数据库已删除，{item.pendingObjects} 个对象待清理</span>
-          <Button variant="outline" onClick={() => setDeletionPreviewLogId(item.logId)}>继续存储清理</Button></div>)}
+          <Button {...actionStyle("outline")} htmlType="button" onClick={() => setDeletionPreviewLogId(item.logId)}>继续存储清理</Button></div>)}
       </section> : null}
       {deletionPreviewLogId && skillRepository?.previewLogDeletion ? <LogDeletionPreviewDialog key={deletionPreviewLogId}
         logId={deletionPreviewLogId} loadPreview={skillRepository.previewLogDeletion} purge={skillRepository.purgeLog}
@@ -895,17 +893,16 @@ export function LogAdminPage({ state, dispatch, onNavigate, search: _search, log
             已归档 <span className="font-mono text-xs">{undoArchive.fileName}</span>
             <span className="ml-1 text-xs text-muted-foreground">（可随时在「已归档」视图恢复）</span>
           </span>
-          <button
-            type="button"
+          <Button {...actionStyle("link", "sm")} htmlType="button"
             disabled={undoArchivePending}
             aria-busy={undoArchivePending || undefined}
             onClick={() => unarchiveLog(undoArchive.logId)}
             className="text-sm font-medium text-primary hover:underline disabled:pointer-events-none disabled:opacity-50"
           >
             撤销
-          </button>
+          </Button>
         </div>
       ) : null}
-    </div>
+    </div></DesignProvider>
   );
 }

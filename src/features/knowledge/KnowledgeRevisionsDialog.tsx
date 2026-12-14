@@ -1,3 +1,6 @@
+import { Button, Empty } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { useEffect, useState } from "react";
 import { historicalIdentityLabel } from "@/domain/identity/historicalAttribution";
 import { History } from "lucide-react";
@@ -7,8 +10,7 @@ import type { KnowledgeEntry, KnowledgeRevision } from "@/domain/knowledge/types
 import { presentError } from "@/infrastructure/http/presentError";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { ModalDialog } from "@/components/common/ModalDialog";
-import { Button } from "@/components/ui/button";
-import { Empty, EmptyHeader, EmptyMedia, EmptyDescription } from "@/components/ui/empty";
+import { useKnowledgePagination } from "./KnowledgePagination";
 
 export type KnowledgeRevisionsDialogProps = {
   open: boolean;
@@ -46,6 +48,7 @@ export function KnowledgeRevisionsDialog({
   onClose
 }: KnowledgeRevisionsDialogProps) {
   const [revisions, setRevisions] = useState<KnowledgeRevision[]>([]);
+  const { visible, reset, page, pager } = useKnowledgePagination(revisions, "修订历史分页");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [restoreTarget, setRestoreTarget] = useState<KnowledgeRevision | null>(null);
@@ -60,6 +63,8 @@ export function KnowledgeRevisionsDialog({
       return;
     }
     let cancelled = false;
+    reset();
+    setRevisions([]);
     setViewedRevision(null);
     setViewedFileRevisionId(null);
     setRestoreTarget(null);
@@ -81,7 +86,7 @@ export function KnowledgeRevisionsDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, entry, loadRevisions]);
+  }, [open, entry, loadRevisions, reset]);
 
   const confirmRestore = async () => {
     if (!entry || !restoreTarget) return;
@@ -103,7 +108,7 @@ export function KnowledgeRevisionsDialog({
   };
 
   return (
-    <>
+    <DesignProvider>
       <ModalDialog
         open={open}
         onDismiss={onClose}
@@ -127,7 +132,7 @@ export function KnowledgeRevisionsDialog({
             {viewedRevision ? <div className="min-h-0 flex-1 overflow-auto" aria-label={`修订 #${viewedRevision.revisionNumber} 完整内容`}>
               <h3 className="font-medium">{viewedRevision.title} · 修订 #{viewedRevision.revisionNumber}</h3>
               <p className="text-sm text-muted-foreground">标签：{viewedRevision.tags.join("、") || "无"}</p>
-              {viewedRevision.fileId ? <Button variant="outline" size="sm" disabled={filePending} onClick={async () => {
+              {viewedRevision.fileId ? <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={filePending} onClick={async () => {
                 setFilePending(true);
                 setRestoreError("");
                 try {
@@ -140,10 +145,10 @@ export function KnowledgeRevisionsDialog({
                 }
               }}>打开完整文件</Button> : <pre className="whitespace-pre-wrap break-words text-sm">{viewedRevision.contentMarkdown || "（空内容）"}</pre>}
               {restoreError ? <p role="alert" className="text-sm text-destructive">{restoreError}</p> : null}
-            </div> : <ul aria-label="修订列表" className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto">
+            </div> : <ul key={page} aria-label="修订列表" className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto">
               {loading ? <li className="text-sm text-muted-foreground">正在加载修订…</li> : null}
-              {!loading && revisions.length === 0 ? <li><Empty><EmptyHeader><EmptyMedia variant="icon"><History /></EmptyMedia><EmptyDescription>暂无修订。</EmptyDescription></EmptyHeader></Empty></li> : null}
-              {revisions.map((revision) => {
+              {!loading && revisions.length === 0 ? <li><Empty image={<History />} styles={{ image: { height: 24 } }} description="暂无修订。" /></li> : null}
+              {visible.map((revision) => {
                 const isHead = entry?.headRevisionNumber === revision.revisionNumber;
                 return (
                   <li
@@ -163,20 +168,21 @@ export function KnowledgeRevisionsDialog({
                         {historicalIdentityLabel(revision.historicalAttribution?.actors.author_user_id)} · {formatDateTime(revision.createdAt)}
                       </p>
                     </div>
-                      <Button variant="outline" size="sm" onClick={() => { setViewedRevision(revision); setViewedFileRevisionId(null); setRestoreError(""); }}>
+                      <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => { setViewedRevision(revision); setViewedFileRevisionId(null); setRestoreError(""); }}>
                         查看修订 #{revision.revisionNumber}
                       </Button>
                   </li>
                 );
               })}
             </ul>}
+            {!viewedRevision && pager}
 
             <div className="flex justify-end gap-2">
-              {viewedRevision ? <Button variant="outline" size="sm" disabled={filePending} onClick={() => setViewedRevision(null)}>返回修订列表</Button> : null}
+              {viewedRevision ? <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={filePending} onClick={() => setViewedRevision(null)}>返回修订列表</Button> : null}
               {viewedRevision && canRestore && viewedRevision.revisionNumber !== entry?.headRevisionNumber && entry?.status !== "archived" ? (
-                <Button size="sm" disabled={Boolean(viewedRevision.fileId) && viewedFileRevisionId !== viewedRevision.id} onClick={() => setRestoreTarget(viewedRevision)}>恢复此版本</Button>
+                <Button {...actionStyle("primary", "sm")} htmlType="button" disabled={Boolean(viewedRevision.fileId) && viewedFileRevisionId !== viewedRevision.id} onClick={() => setRestoreTarget(viewedRevision)}>恢复此版本</Button>
               ) : null}
-              <Button variant="outline" size="sm" onClick={onClose}>
+              <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={onClose}>
                 关闭
               </Button>
             </div>
@@ -203,6 +209,6 @@ export function KnowledgeRevisionsDialog({
           setRestoreError("");
         }}
       />
-    </>
+    </DesignProvider>
   );
 }

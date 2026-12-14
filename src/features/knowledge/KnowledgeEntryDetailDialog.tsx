@@ -1,3 +1,6 @@
+import { Button, Empty } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { useMemo, useState } from "react";
 import { historicalIdentityLabel } from "@/domain/identity/historicalAttribution";
 import { Archive, ArchiveRestore, Download, ExternalLink, History, Pencil, Send, Trash2, Upload } from "lucide-react";
@@ -9,8 +12,6 @@ import { canArchive, canEditContent, canPublish, canRestore } from "@/domain/kno
 import type { KnowledgeEntry } from "@/domain/knowledge/types";
 import { presentError, presentErrorMessage } from "@/infrastructure/http/presentError";
 import { ModalDialog } from "@/components/common/ModalDialog";
-import { Button } from "@/components/ui/button";
-import { Empty, EmptyHeader, EmptyMedia, EmptyDescription } from "@/components/ui/empty";
 import { KnowledgeExtractionBadge, KnowledgeOriginBadge, KnowledgeStatusBadge, KnowledgeTagList } from "./badges";
 import { KnowledgeParameterReferenceChips } from "./KnowledgeParameterReferenceChips";
 import { VISIBLE_WORKFLOWS, type WorkflowId } from "@/domain/workflowDiscovery";
@@ -95,7 +96,7 @@ export function KnowledgeEntryDetailDialog({
   };
 
   return (
-    <ModalDialog
+    <DesignProvider><ModalDialog
       open={open}
       onDismiss={onClose}
       className="knowledge-detail-dialog flex max-h-[min(880px,calc(100dvh-48px))] w-[min(880px,calc(100vw-48px))] flex-col gap-4 overflow-hidden rounded-xl bg-card p-5 shadow-xl"
@@ -131,24 +132,20 @@ export function KnowledgeEntryDetailDialog({
               {entry.sourceLogDeleted || entry.sourceLogId || entry.sourceReloadRunId ? (
                 <div className="mt-2 flex flex-wrap items-center gap-2" aria-label="蒸馏来源">
                   {entry.sourceLogDeleted ? <span className="text-xs text-muted-foreground">来源已删除</span> : entry.sourceLogId ? onNavigate && visibleWorkflows.includes("log-analysis") ? (
-                    <Button
-                      variant="link"
-                      size="sm"
+                    <Button {...actionStyle("link", "sm")} htmlType="button"
                       className="h-auto px-0 text-xs"
                       onClick={() => onNavigate(`/logs?logId=${encodeURIComponent(entry.sourceLogId!)}`)}
                     >
-                      <ExternalLink data-icon="inline-start" />
+                      <ExternalLink size={14} aria-hidden="true" />
                       查看日志分析
                     </Button>
                   ) : <span className="text-xs text-muted-foreground">来源：日志分析</span> : null}
                   {entry.sourceReloadRunId ? onNavigate && visibleWorkflows.includes("debugging") ? (
-                    <Button
-                      variant="link"
-                      size="sm"
+                    <Button {...actionStyle("link", "sm")} htmlType="button"
                       className="h-auto px-0 text-xs"
                       onClick={() => onNavigate(`/dts-reload?runId=${encodeURIComponent(entry.sourceReloadRunId!)}`)}
                     >
-                      <ExternalLink data-icon="inline-start" />
+                      <ExternalLink size={14} aria-hidden="true" />
                       查看重载运行
                     </Button>
                   ) : <span className="text-xs text-muted-foreground">来源：重载运行</span> : null}
@@ -159,59 +156,54 @@ export function KnowledgeEntryDetailDialog({
 
           <div className="flex flex-wrap items-center gap-2 border-b border-border pb-3">
             {canEditContent(entry, capability) ? (
-              <Button variant="outline" size="sm" onClick={() => onEdit(entry)}>
-                <Pencil data-icon="inline-start" />
+              <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => onEdit(entry)}>
+                <Pencil size={14} aria-hidden="true" />
                 {entry.contentForm === "markdown" ? "编辑" : "关联参数定义"}
               </Button>
             ) : null}
             {canEditContent(entry, capability) && entry.contentForm === "file" ? (
-              <Button variant="outline" size="sm" onClick={() => onReplaceFile(entry)}>
-                <Upload data-icon="inline-start" />
+              <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => onReplaceFile(entry)}>
+                <Upload size={14} aria-hidden="true" />
                 编辑
               </Button>
             ) : null}
-            <Button variant="outline" size="sm" onClick={() => onShowRevisions(entry)}>
-              <History data-icon="inline-start" />
+            <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => onShowRevisions(entry)}>
+              <History size={14} aria-hidden="true" />
               修订历史
             </Button>
             {canPublish(entry, capability) ? (
-              <Button
-                size="sm"
+              <Button {...actionStyle("primary", "sm")} htmlType="button"
                 disabled={pendingAction !== null}
                 aria-busy={pendingAction === "publish" || undefined}
                 onClick={() => void runAction("publish", () => onPublish(entry))}
               >
-                <Send data-icon="inline-start" />
+                <Send size={14} aria-hidden="true" />
                 发布
               </Button>
             ) : null}
             {canArchive(entry, capability) ? (
-              <Button
-                variant="outline"
-                size="sm"
+              <Button {...actionStyle("outline", "sm")} htmlType="button"
                 disabled={pendingAction !== null}
                 aria-busy={pendingAction === "archive" || undefined}
                 onClick={() => void runAction("archive", () => onArchive(entry))}
               >
-                <Archive data-icon="inline-start" />
+                <Archive size={14} aria-hidden="true" />
                 归档
               </Button>
             ) : null}
             {canRestore(entry, capability) ? (
-              <Button
-                variant="outline"
-                size="sm"
+              <Button {...actionStyle("outline", "sm")} htmlType="button"
                 disabled={pendingAction !== null}
                 aria-busy={pendingAction === "restore" || undefined}
                 onClick={() => void runAction("restore", () => onRestore(entry))}
               >
-                <ArchiveRestore data-icon="inline-start" />
+                <ArchiveRestore size={14} aria-hidden="true" />
                 恢复为已发布
               </Button>
             ) : null}
             {onRequestDelete ? (
-              <Button variant="destructive" size="sm" disabled={pendingAction !== null} onClick={() => onRequestDelete(entry)}>
-                <Trash2 data-icon="inline-start" />
+              <Button {...actionStyle("destructive", "sm")} htmlType="button" disabled={pendingAction !== null} onClick={() => onRequestDelete(entry)}>
+                <Trash2 size={14} aria-hidden="true" />
                 彻底删除
               </Button>
             ) : null}
@@ -228,7 +220,7 @@ export function KnowledgeEntryDetailDialog({
             {citation?.page && entry.contentForm === "file" ? (
               <div className="mb-3 flex flex-wrap items-center gap-2">
                 <span className="text-sm text-foreground">引用位置：{formatKnowledgePageLabel(citation.page)}</span>
-                <Button variant="outline" size="sm" disabled={pendingAction !== null} onClick={() => void runAction("open-page", citation.openPage)}>
+                <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={pendingAction !== null} onClick={() => void runAction("open-page", citation.openPage)}>
                   打开{formatKnowledgePageLabel(citation.page)}
                 </Button>
               </div>
@@ -258,30 +250,28 @@ export function KnowledgeEntryDetailDialog({
                   <p className="text-xs text-muted-foreground">正文已提取；条目发布后可通过全文检索命中。</p>
                 ) : null}
                 <div>
-                  <Button
-                    variant="outline"
-                    size="sm"
+                  <Button {...actionStyle("outline", "sm")} htmlType="button"
                     disabled={pendingAction !== null}
                     aria-busy={pendingAction === "download" || undefined}
                     onClick={() => void runAction("download", () => onDownloadFile(entry))}
                   >
-                    <Download data-icon="inline-start" />
+                    <Download size={14} aria-hidden="true" />
                     下载文件
                   </Button>
                 </div>
               </div>
             ) : (
-              <Empty><EmptyHeader><EmptyMedia variant="icon"><Download /></EmptyMedia><EmptyDescription>该条目没有文件内容。</EmptyDescription></EmptyHeader></Empty>
+              <Empty image={<Download />} styles={{ image: { height: 24 } }} description="该条目没有文件内容。" />
             )}
           </div>
 
           <div className="flex justify-end">
-            <Button variant="outline" size="sm" onClick={onClose}>
+            <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={onClose}>
               关闭
             </Button>
           </div>
         </>
       )}
-    </ModalDialog>
+    </ModalDialog></DesignProvider>
   );
 }

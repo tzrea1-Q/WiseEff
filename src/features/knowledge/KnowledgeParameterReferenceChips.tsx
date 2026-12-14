@@ -1,3 +1,6 @@
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { X } from "lucide-react";
 
 import type { KnowledgeParameterReference } from "@/domain/knowledge/types";
@@ -30,7 +33,7 @@ export function KnowledgeParameterReferenceChips({
     return null;
   }
   return (
-    <ul className="knowledge-parameter-reference-chips">
+    <DesignProvider><ul className="knowledge-parameter-reference-chips">
       {references.map((reference) => {
         const canonical = reference.kind === "definition";
         const identity = canonical ? reference.definitionId : reference.specId;
@@ -72,14 +75,13 @@ export function KnowledgeParameterReferenceChips({
             data-historical={historicalOnly ? "true" : "false"}
           >
             {canonical && !unavailable && onOpenDefinition ? (
-              <button
-                type="button"
+              <Button {...actionStyle("link", "sm")} htmlType="button"
                 className="knowledge-parameter-reference-chip__link"
                 title={`查看参数定义 ${reference.propertyKey}`}
                 onClick={() => onOpenDefinition(identity)}
               >
                 {label}
-              </button>
+              </Button>
             ) : (
               <span
                 className="knowledge-parameter-reference-chip__link"
@@ -94,19 +96,18 @@ export function KnowledgeParameterReferenceChips({
               {statusLabel}
             </span>
             {onRemove && (!removeDefinitionsOnly || canonical) ? (
-              <button
-                type="button"
+              <Button {...actionStyle("ghost", "sm")} htmlType="button"
                 className="knowledge-parameter-reference-chip__remove"
                 aria-label={`移除引用 ${name}`}
                 disabled={removePendingSpecId !== null}
                 onClick={() => onRemove(reference)}
               >
                 <X size={12} strokeWidth={2} aria-hidden="true" />
-              </button>
+              </Button>
             ) : null}
           </li>
         );
       })}
-    </ul>
+    </ul></DesignProvider>
   );
 }

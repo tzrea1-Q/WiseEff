@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, Bot, CheckCheck, FileText, ListRestart, Wrench } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button } from "antd";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { SectionEmpty, SectionError, SectionSkeleton } from "@/components/common/SectionState";
 import { formatBytes } from "@/domain/format/formatBytes";
 import { formatLogDateTime } from "@/domain/format/formatDateTime";
@@ -69,7 +71,7 @@ export function AnalysisTrace({ steps, analysis, onOpenLine }: {
   const degraded = analysis?.analysisSource === "rules-fallback" || analysis?.analysisSource === "single-shot-fallback"
     || steps.some((step) => step.kind === "degradation" || step.kind === "rule-fallback");
   const earlyConvergence = (analysis?.analysisSource === "agent" && analysis.degradedReason != null) || steps.some((step) => step.kind === "early-convergence");
-  return <>
+  return <DesignProvider>
     <p className="mb-3 text-sm text-muted-foreground" aria-label="分析轨迹摘要">{steps.length} 步 · {toolCalls} 次工具调用
       {hasTokens ? ` · 输入 ${inputTokens.toLocaleString("zh-CN")} / 输出 ${outputTokens.toLocaleString("zh-CN")} 词元` : ""}
       {degraded ? " · 已降级" : ""}{earlyConvergence ? " · 提前收敛" : ""}</p>
@@ -91,7 +93,7 @@ export function AnalysisTrace({ steps, analysis, onOpenLine }: {
       }
       const renderLocation = ({ file, line, snapshotId }: AnalysisTraceStep["lines"][number]) => snapshotId || !onOpenLine
         ? <span key={line} className="max-w-full break-all rounded-md border border-border px-2 py-1 font-mono text-xs text-muted-foreground">{snapshotId ? "源码 " : ""}{file}:{line}</span>
-        : <Button key={line} variant="outline" size="sm" className="h-auto max-w-full break-all font-mono text-xs whitespace-normal"
+        : <Button key={line} {...actionStyle("outline", "sm")} className="logs-trace-location h-auto max-w-full break-all font-mono text-xs whitespace-normal"
           onClick={() => onOpenLine(file, line)}>{file}:{line}</Button>;
       return <li key={step.index} className="min-w-0 space-y-2 rounded-md border border-border p-3">
         <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -113,14 +115,14 @@ export function AnalysisTrace({ steps, analysis, onOpenLine }: {
               ? <details className="min-w-0 max-w-full"><summary className="cursor-pointer rounded-md border border-border px-2 py-1 text-xs">其余 {locations.length - 3} 行</summary>
                 <div className="mt-1 flex flex-wrap gap-1">{locations.slice(3).map(renderLocation)}</div>
               </details>
-              : <Button variant="outline" size="sm" onClick={() => onOpenLine(locations[0].file, locations[0].line, locations.map(({ line }) => line))}>其余 {locations.length - 3} 行</Button>
+              : <Button {...actionStyle("outline", "sm")} onClick={() => onOpenLine(locations[0].file, locations[0].line, locations.map(({ line }) => line))}>其余 {locations.length - 3} 行</Button>
               : null}
           </div>)}
         </div> : null}
       </li>;
     })}
     </ol>
-  </>;
+  </DesignProvider>;
 }
 
 export function LogTraceTab({ logId, analysis, repository, onOpenLine }: {

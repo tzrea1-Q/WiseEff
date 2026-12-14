@@ -206,6 +206,31 @@ describe("register decoding workspace", () => {
     expect(screen.getByRole("textbox", { name: "字段 2 名称" })).toHaveValue("FAULT");
     expect(screen.queryByRole("textbox", { name: "字段 3 名称" })).not.toBeInTheDocument();
   });
+  it("imports valid fields across preview pages and edits the original row on the last field page", async () => {
+    setup(undefined, false, { ...spec, registers: { REG0C: { width: 32, fields: [] } } });
+    fireEvent.click(screen.getByRole("button", { name: "粘贴寄存器表" }));
+    const dialog = within(screen.getByRole("dialog", { name: "粘贴寄存器表" }));
+    const lines = Array.from({ length: 16 }, (_, index) => `${index},BIT_${index}`);
+    lines.push(...Array(34).fill("bad,BROKEN"), "16,LAST_FIELD");
+    fireEvent.change(dialog.getByLabelText("数据手册表格"), { target: { value: lines.join("\n") } });
+    const preview = within(dialog.getByRole("table", { name: "寄存器表预览" }));
+    expect(await preview.findByText(/BIT_0/)).toBeVisible();
+    expect(preview.queryByText(/LAST_FIELD/)).toBeNull();
+    fireEvent.click(dialog.getByTitle("2"));
+    expect(await preview.findByText(/LAST_FIELD/)).toBeVisible();
+    fireEvent.click(dialog.getByRole("button", { name: "替换当前字段并导入（17）" }));
+    expect(screen.getByLabelText("字段 1 名称")).toHaveValue("BIT_0");
+    expect(screen.queryByLabelText("字段 17 名称")).toBeNull();
+    fireEvent.click(screen.getByTitle("2"));
+    const last = screen.getByLabelText("字段 17 名称");
+    expect(last).toHaveValue("LAST_FIELD");
+    fireEvent.change(last, { target: { value: "UPDATED" } });
+    fireEvent.click(screen.getByTitle("1"));
+    expect(screen.getByLabelText("字段 1 名称")).toHaveValue("BIT_0");
+    fireEvent.click(screen.getByText("新增字段"));
+    expect(screen.getByLabelText("字段 17 名称")).toHaveValue("UPDATED");
+    expect(screen.getByLabelText("字段 18 名称")).toBeVisible();
+  });
   it("rejects oversized or overlong pastes inline and recovers to an importable preview", async () => {
     setup();
     await userEvent.click(screen.getByRole("button", { name: "粘贴寄存器表" }));

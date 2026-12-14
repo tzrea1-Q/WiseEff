@@ -7,6 +7,29 @@ import { KnowledgePage } from "./KnowledgePage";
 const capability = { userId: "u-xu-yun", canView: true, canEdit: true, canManage: false };
 
 describe("knowledge reference suggestions", () => {
+  it("repeats the property heading after a page break and clamps the page after dismissal", async () => {
+    const fixtures = createMockKnowledgeFixtures();
+    const entry = fixtures.entries.find((row) => row.status === "draft" && row.createdByUserId === capability.userId)!;
+    fixtures.suggestions = { [entry.id]: Array.from({ length: 21 }, (_, index) => ({
+      definitionId: `pdef-${index}`, propertyKey: "iin_max", displayName: "输入电流", driverModule: `module-${index}`,
+      lifecycle: "active", mentionCount: 1, snippet: "输入电流调参", page: 1, detectedRevisionId: "detected-revision-1"
+    })) };
+    const repository = createMockKnowledgeRepository({ canManage: false }, fixtures);
+    render(<KnowledgePage repository={repository} capability={capability} />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByText(entry.title));
+    await user.click(screen.getByRole("button", { name: "编辑" }));
+    const section = within(await screen.findByRole("region", { name: "建议关联" }));
+    await section.findByRole("button", { name: "全部接受（21 条）" });
+    expect(section.getAllByRole("button", { name: "接受" })).toHaveLength(20);
+    await user.click(section.getByRole("button", { name: "下一页" }));
+    expect(section.getByRole("heading", { name: "iin_max" })).toBeInTheDocument();
+    await user.click(section.getByRole("button", { name: "忽略" }));
+    await waitFor(() => expect(section.queryByRole("navigation")).not.toBeInTheDocument());
+    expect(section.getAllByRole("button", { name: "接受" })).toHaveLength(20);
+    expect(await repository.listReferenceSuggestions(entry.id)).toHaveLength(20);
+  });
+
   it("removes the only pending entry after batch acceptance and closing the report", async () => {
     const repository = createMockKnowledgeRepository({ canManage: false }, { entries: [], revisions: [] });
     const entry = await repository.createMarkdown({ title: "批量处理后移出筛选", tags: [], contentMarkdown: "gpio-int" });

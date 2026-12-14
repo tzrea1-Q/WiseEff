@@ -6,7 +6,45 @@ import { KnowledgePage } from "./KnowledgePage";
 
 const capability = { userId: "u-xu-yun", canView: true, canEdit: true, canManage: false };
 
+function batchAction(name: string) {
+  return within(screen.getByRole("group", { name: "批量管理" })).getByRole("button", { name });
+}
+
+function dialogAction(name: string) {
+  return within(screen.getByRole("dialog")).getByRole("button", { name });
+}
+
 describe("knowledge batch management", () => {
+  it("keeps selection separate from opening a row and submits all pages of the preview", async () => {
+    const repository = createMockKnowledgeRepository({ canManage: false }, { entries: [], revisions: [] });
+    for (let index = 0; index < 21; index++) {
+      await repository.createMarkdown({ title: `草稿 ${index}`, tags: [], contentMarkdown: "内容" });
+    }
+    const entries = (await repository.list()).items;
+    const batch = vi.spyOn(repository, "batch");
+    render(<KnowledgePage repository={repository} capability={capability} />);
+    const user = userEvent.setup();
+    const selectAll = await screen.findByRole("checkbox", { name: "全选筛选结果（21 条）" });
+    const first = screen.getByRole("checkbox", { name: `选择 ${entries[0].title}` });
+    await user.click(first.closest("label")!);
+    expect(first).toBeChecked();
+    expect(selectAll).toBePartiallyChecked();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    selectAll.focus();
+    await user.keyboard(" ");
+    await user.click(batchAction("归档"));
+    const dialog = within(screen.getByRole("dialog", { name: "归档" }));
+    expect(dialog.getAllByRole("listitem")).toHaveLength(20);
+    await user.click(dialog.getByRole("button", { name: "下一页" }));
+    expect(dialog.getAllByRole("listitem")).toHaveLength(1);
+    expect(dialog.getByText(entries[20].title)).toBeInTheDocument();
+    await user.click(dialog.getByRole("button", { name: "确认归档" }));
+    expect(batch).toHaveBeenCalledWith({ action: "archive", entryIds: entries.map((entry) => entry.id) });
+    await dialog.findByRole("table", { name: "批量操作结果" });
+    await user.click(dialog.getByRole("button", { name: "下一页" }));
+    expect(dialog.getByText(entries[20].title)).toBeInTheDocument();
+  });
+
   it("archives selected drafts without publishing them", async () => {
     const repository = createMockKnowledgeRepository({ canManage: false });
     const first = await repository.createMarkdown({ title: "归档草稿一", tags: [], contentMarkdown: "草稿一" });
@@ -15,8 +53,8 @@ describe("knowledge batch management", () => {
     const user = userEvent.setup();
     await user.click(await screen.findByRole("checkbox", { name: `选择 ${first.title}` }));
     await user.click(screen.getByRole("checkbox", { name: `选择 ${second.title}` }));
-    await user.click(screen.getByRole("button", { name: "归档" }));
-    await user.click(screen.getByRole("button", { name: "确认归档" }));
+    await user.click(batchAction("归档"));
+    await user.click(dialogAction("确认归档"));
     const report = await screen.findByRole("table", { name: "批量操作结果" });
     expect(within(report).getAllByText("成功")).toHaveLength(2);
     for (const entry of [first, second]) {
@@ -37,8 +75,8 @@ describe("knowledge batch management", () => {
     render(<KnowledgePage repository={repository} capability={capability} />);
     const user = userEvent.setup();
     await user.click(await screen.findByRole("checkbox", { name: `选择 ${entry.title}` }));
-    await user.click(screen.getByRole("button", { name: "发布" }));
-    await user.click(screen.getByRole("button", { name: "确认发布" }));
+    await user.click(batchAction("发布"));
+    await user.click(dialogAction("确认发布"));
     expect(await screen.findByRole("table", { name: "批量操作结果" })).toHaveTextContent(copy);
   });
   it("selects rows without opening detail, offers all actions and names mixed outcomes", async () => {
@@ -50,8 +88,8 @@ describe("knowledge batch management", () => {
     await user.click(await screen.findByRole("checkbox", { name: "选择 自己的草稿" }));
     await user.click(screen.getByRole("checkbox", { name: `选择 ${foreignPublished.title}` }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    for (const name of ["添加标签", "移除标签", "发布", "归档"]) expect(screen.getByRole("button", { name })).toBeEnabled();
-    await user.click(screen.getByRole("button", { name: "添加标签" }));
+    for (const name of ["添加标签", "移除标签", "发布", "归档"]) expect(batchAction(name)).toBeEnabled();
+    await user.click(batchAction("添加标签"));
     const dialog = screen.getByRole("dialog", { name: "添加标签" });
     await user.type(within(dialog).getByLabelText("标签（逗号分隔）"), "共享, 原有");
     await user.click(within(dialog).getByRole("button", { name: "确认添加标签" }));
@@ -70,14 +108,14 @@ describe("knowledge batch management", () => {
     render(<KnowledgePage repository={repository} capability={capability} />);
     const user = userEvent.setup();
     await user.click(await screen.findByRole("checkbox", { name: `选择 ${entry.title}` }));
-    await user.click(screen.getByRole("button", { name: "发布" }));
-    await user.click(screen.getByRole("button", { name: "确认发布" }));
+    await user.click(batchAction("发布"));
+    await user.click(dialogAction("确认发布"));
     expect(await screen.findByRole("table", { name: "批量操作结果" })).toHaveTextContent("成功");
     expect((await repository.search(entry.title)).items).toHaveLength(1);
-    await user.click(screen.getByRole("button", { name: "关闭" }));
+    await user.click(dialogAction("关闭"));
     await user.click(screen.getByRole("checkbox", { name: `选择 ${entry.title}` }));
-    await user.click(screen.getByRole("button", { name: "归档" }));
-    await user.click(screen.getByRole("button", { name: "确认归档" }));
+    await user.click(batchAction("归档"));
+    await user.click(dialogAction("确认归档"));
     expect(await screen.findByRole("table", { name: "批量操作结果" })).toHaveTextContent(entry.title);
     expect((await repository.search(entry.title)).items).toHaveLength(0);
   });
@@ -94,9 +132,9 @@ describe("knowledge batch management", () => {
     render(<KnowledgePage repository={repository} capability={{ ...capability, canEdit: false, canManage: true }} />);
     const user = userEvent.setup();
     await user.click(await screen.findByRole("checkbox", { name: `选择 ${entry.title}` }));
-    await user.click(screen.getByRole("button", { name: "移除标签" }));
+    await user.click(batchAction("移除标签"));
     await user.type(screen.getByLabelText("标签（逗号分隔）"), "移除");
-    await user.click(screen.getByRole("button", { name: "确认移除标签" }));
+    await user.click(dialogAction("确认移除标签"));
     expect(await screen.findByRole("table", { name: "批量操作结果" })).toHaveTextContent("成功");
     expect((await repository.get(entry.id))?.tags).toEqual(["保留"]);
   });
@@ -107,22 +145,22 @@ describe("knowledge batch management", () => {
     render(<KnowledgePage repository={repository} capability={capability} />);
     const user = userEvent.setup();
     await user.click(await screen.findByRole("checkbox", { name: /全选筛选结果/ }));
-    await user.click(screen.getByRole("button", { name: "添加标签" }));
-    await user.click(screen.getByRole("button", { name: "确认添加标签" }));
+    await user.click(batchAction("添加标签"));
+    await user.click(dialogAction("确认添加标签"));
     expect(screen.getByRole("alert")).toHaveTextContent("请输入 1–20 个标签");
     expect(batch).not.toHaveBeenCalled();
     await user.type(screen.getByLabelText("标签（逗号分隔）"), "重试");
-    await user.click(screen.getByRole("button", { name: "确认添加标签" }));
+    await user.click(dialogAction("确认添加标签"));
     expect(await screen.findByRole("alert")).toHaveTextContent("部分条目可能已完成");
-    await user.click(screen.getByRole("button", { name: "取消" }));
+    await user.click(dialogAction("取消"));
     expect(screen.getByRole("group", { name: "批量管理" })).toHaveTextContent("已选择");
-    await user.click(screen.getByRole("button", { name: "添加标签" }));
+    await user.click(batchAction("添加标签"));
     let release!: (report: Awaited<ReturnType<typeof repository.batch>>) => void;
     batch.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
     await user.type(screen.getByLabelText("标签（逗号分隔）"), "重试");
-    await user.click(screen.getByRole("button", { name: "确认添加标签" }));
-    expect(screen.getByRole("button", { name: "正在执行…" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "取消" })).toBeDisabled();
+    await user.click(dialogAction("确认添加标签"));
+    expect(dialogAction("正在执行…")).toBeDisabled();
+    expect(dialogAction("取消")).toBeDisabled();
     await user.keyboard("{Escape}");
     expect(screen.getByRole("dialog", { name: "添加标签" })).toBeInTheDocument();
     release({ results: [], summaryError: null });
@@ -148,8 +186,8 @@ describe("knowledge batch management", () => {
     await user.click(await screen.findByRole("checkbox", { name: `选择 ${own.title}` }));
     await user.click(screen.getByRole("checkbox", { name: `选择 ${removed.title}` }));
     await user.click(screen.getByRole("checkbox", { name: `选择 ${success.title}` }));
-    await user.click(screen.getByRole("button", { name: "发布" }));
-    await user.click(screen.getByRole("button", { name: "确认发布" }));
+    await user.click(batchAction("发布"));
+    await user.click(dialogAction("确认发布"));
     const report = await screen.findByRole("table", { name: "批量操作结果" });
     expect(report).toHaveTextContent("失败条目");
     expect(report).toHaveTextContent("已删除条目");
@@ -171,8 +209,8 @@ describe("knowledge batch management", () => {
     const { rerender } = render(<KnowledgePage repository={repository} capability={capability} />);
     const user = userEvent.setup();
     await user.click(await screen.findByRole("checkbox", { name: `选择 ${old.title}` }));
-    await user.click(screen.getByRole("button", { name: "发布" }));
-    await user.click(screen.getByRole("button", { name: "确认发布" }));
+    await user.click(batchAction("发布"));
+    await user.click(dialogAction("确认发布"));
     rerender(<KnowledgePage repository={nextRepository} capability={capability} />);
     await screen.findByRole("checkbox", { name: "选择 新组织草稿" });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

@@ -1,8 +1,9 @@
+import { Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { useEffect, useId, useMemo, useState } from "react";
 import { parseDocument, stringify } from "yaml";
 import { parsingSpecSchema, logSkillSpecSchema } from "@wiseeff/dto-schemas";
 import { matchSkillFile } from "@/domain/logs/fileApplicability";
-import { Textarea } from "@/components/ui/textarea";
 import { ViewSwitch } from "@/components/ui/view-switch";
 import { TabPanel } from "@/components/ui/tab-panel";
 import { ExtractorBuilder } from "./ExtractorBuilder";
@@ -45,7 +46,7 @@ export function ParsingSection({ skillId, yaml, onChange, disabled, repository, 
   const skillMatched = filesValid && !!sample && matchSkillFile(files, previewPath).skillMatched;
   const validation = parsingSpecSchema.safeParse(parsed.value);
   const storedPreview = useMemo(() => boundedSamplePreview(sample?.content ?? ""), [sample]);
-  return <section className="skill-section skill-parsing" aria-label="样例与解析"><h2>样例与解析</h2>
+  return <DesignProvider><section className="skill-section skill-parsing" aria-label="样例与解析"><h2>样例与解析</h2>
     <div className="skill-parsing-toolbar"><ViewSwitch variant="tabs" ariaLabel="解析配置" value={section} onValueChange={(value) => { setSection(value); setView("form"); }} items={[
       { value: "files", label: "适用文件", id: `${id}-files`, panelId: `${id}-files-panel` },
       { value: "format", label: "基础格式", id: `${id}-format`, panelId: `${id}-format-panel` },
@@ -56,7 +57,7 @@ export function ParsingSection({ skillId, yaml, onChange, disabled, repository, 
     ]} /></div>
     <TabPanel id={`${id}-${view}-panel`} aria-labelledby={`${id}-${view}`}>
       <TabPanel id={`${id}-files-panel`} aria-labelledby={`${id}-files`} hidden={section !== "files"}>
-        {view === "code" ? <label>适用文件 YAML<Textarea spellCheck={false} disabled={disabled || !onFilesChange} value={filesYaml}
+        {view === "code" ? <label>适用文件 YAML<Input.TextArea spellCheck={false} disabled={disabled || !onFilesChange} value={filesYaml}
           aria-invalid={!filesCodeValid} aria-describedby={!filesCodeValid ? `${id}-files-error` : undefined} onChange={(event) => {
             const text = event.target.value; setFilesYamlDraft(text);
             const parsed = parseParsingYaml(text);
@@ -77,7 +78,7 @@ export function ParsingSection({ skillId, yaml, onChange, disabled, repository, 
         <label htmlFor={`${id}-parsing-yaml`}>代码视图 · YAML</label>
         <div className="skill-yaml-editor">
           <pre aria-hidden="true">{yaml.split("\n").map((_, i) => i + 1).join("\n")}</pre>
-          <Textarea id={`${id}-parsing-yaml`} spellCheck={false} wrap="off" disabled={disabled} value={yaml} aria-invalid={!!parsed.error}
+          <Input.TextArea id={`${id}-parsing-yaml`} spellCheck={false} wrap="off" disabled={disabled} value={yaml} aria-invalid={!!parsed.error}
             aria-describedby={parsed.error ? `${id}-yaml-error` : undefined} onScroll={(event) => {
               const gutter = event.currentTarget.previousElementSibling; if (gutter) gutter.scrollTop = event.currentTarget.scrollTop;
             }} onChange={(event) => onChange(event.target.value)} />
@@ -86,5 +87,5 @@ export function ParsingSection({ skillId, yaml, onChange, disabled, repository, 
     </TabPanel>
     <TabPanel id={`${id}-${view === "form" ? "code" : "form"}-panel`} aria-labelledby={`${id}-${view === "form" ? "code" : "form"}`} hidden />
     {parsed.error ? <p id={`${id}-yaml-error`} role="alert">{parsed.error}</p> : null}
-  </section>;
+  </section></DesignProvider>;
 }

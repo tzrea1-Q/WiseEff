@@ -36,6 +36,15 @@ function renderViewer(failFirst = false, citation: LogEvidence = evidence) {
 }
 
 describe("log file drawer", () => {
+  it("keeps reverse tab inside the drawer when the first line is cited", async () => {
+    const readLines = async () => ({ file, startLine: 1, endLine: 1, totalLines: 1,
+      lines: [{ lineNumber: 1, content: "start" }] });
+    render(<LogFileDrawer file={file} citedLines={[1]} readLines={readLines} onClose={vi.fn()} />);
+    const drawer = within(screen.getByRole("dialog", { name: "日志文件" }));
+    expect(await drawer.findByLabelText("引用日志第 1 行")).toHaveFocus();
+    await userEvent.tab({ shift: true });
+    expect(drawer.getByRole("button", { name: "关闭" })).toHaveFocus();
+  });
   it.each(["body", "Enter", "Space"])("focuses the current file via %s without opening the drawer", async (action) => {
     const currentFile = initialState.logs[0].fileName;
     const { getLogLines } = renderViewer(false, { ...evidence, filePath: currentFile, lineNumbers: [3, 4] });
@@ -117,11 +126,11 @@ describe("log file drawer", () => {
     await waitFor(() => expect(within(drawer).getByText("已复制日志行。")).toBeInTheDocument());
     expect(copy).toHaveBeenCalledWith("content 151");
     expect(within(drawer).getByText("已复制日志行。")).toBeInTheDocument();
-    fireEvent.click(within(drawer).getByText("加载上方日志"));
+    fireEvent.click(within(drawer).getByRole("button", { name: "加载上方日志" }));
     await waitFor(() => expect(getLogLines).toHaveBeenLastCalledWith(log.id, file, 1, 201));
     expect(await within(drawer).findByText("content 1")).toBeInTheDocument();
-    expect(within(drawer).getByText("加载上方日志")).toBeDisabled();
-    fireEvent.click(within(drawer).getByText("加载下方日志"));
+    expect(within(drawer).getByRole("button", { name: "加载上方日志" })).toBeDisabled();
+    fireEvent.click(within(drawer).getByRole("button", { name: "加载下方日志" }));
     expect(await within(drawer).findByText("content 301")).toBeInTheDocument();
     expect(getLogLines).toHaveBeenLastCalledWith(log.id, file, 1, 301);
     await user.keyboard("{Escape}");
@@ -139,11 +148,11 @@ describe("log file drawer", () => {
     expect(await within(drawer).findByLabelText("引用日志第 451 行")).toHaveAttribute("data-highlighted", "true");
     expect(getLogLines).toHaveBeenLastCalledWith(log.id, file, 401, 501);
     for (let index = 0; index < 4; index++) {
-      const button = within(drawer).getByText("加载上方日志");
+      const button = within(drawer).getByRole("button", { name: "加载上方日志" });
       await waitFor(() => expect(button).toBeEnabled());
       fireEvent.click(button);
     }
-    await waitFor(() => expect(within(drawer).getByText("加载上方日志")).toBeDisabled());
+    await waitFor(() => expect(within(drawer).getByRole("button", { name: "加载上方日志" })).toBeDisabled());
     for (const [, , start, end] of getLogLines.mock.calls) expect(end - start + 1).toBeLessThanOrEqual(400);
     expect(drawer.querySelectorAll("[data-line-number]")).toHaveLength(400);
   });

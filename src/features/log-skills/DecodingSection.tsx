@@ -1,15 +1,15 @@
+import { Button, Checkbox, Input, Table } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { useDeferredValue, useEffect, useId, useMemo, useState } from "react";
 import { CircleAlert, CircleCheck } from "lucide-react";
 import { stringify } from "yaml";
 import { parsingSpecSchema, registerCaseKey, logSkillSpecSchema } from "@wiseeff/dto-schemas";
 import { matchSkillFile } from "@/domain/logs/fileApplicability";
+import { HorizontalDragScroll } from "@/components/HorizontalDragScroll";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { SelectControl } from "@/components/common/SelectControl";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ViewSwitch } from "@/components/ui/view-switch";
 import { TabPanel } from "@/components/ui/tab-panel";
 import { decodedValueText } from "@/features/log-analysis/DecodedFields";
@@ -30,6 +30,7 @@ const decodingErrorMessages: Record<string, string> = {
   time_cap: "解码达到时间上限，已返回完成的部分。", event_cap: "解码事件数量超过上限，已返回完成的部分。",
   output_field_cap: "解码字段总数超过上限，已返回完成的部分。", output_byte_cap: "解码输出大小超过上限，已返回完成的部分。"
 };
+const fieldPageSize = 16;
 const isRegisterCaseError = (code: string) => code === "register_case" || code === "unmatched_register";
 function nextId(prefix: string, entries: object) { let index = 1; while (Object.hasOwn(entries, `${prefix}${index}`)) index++; return `${prefix}${index}`; }
 // Keep path-invalid form drafts editable; arbitrary malformed YAML stays in code view.
@@ -105,6 +106,8 @@ export function DecodingSection({ skillId, yaml, onChange, disabled, repository,
   const id = useId();
   const [view, setView] = useState("form");
   const [registerId, setRegisterId] = useState("");
+  const [fieldPage, setFieldPage] = useState(1);
+  const [pastePage, setPastePage] = useState(1);
   const [mapIdSelection, setMapIdSelection] = useState("");
   const [deleting, setDeleting] = useState<{ label: string; description?: string; remove: () => void } | null>(null);
   const [occurrence, setOccurrence] = useState<{ register: string; line: typeof selectedLine; key: string } | null>(null);
@@ -164,7 +167,7 @@ export function DecodingSection({ skillId, yaml, onChange, disabled, repository,
   const eventErrors = selectedEvents.flatMap((event) => event.errors ?? []);
   const visibleErrors = eventErrors.filter((issue) => !unmatchedMaps.length || !isRegisterCaseError(issue.code));
   const fieldNames = [...new Set(spec?.extractors.flatMap((extractor) => Object.keys(extractor.fields)) ?? [])];
-  return <section className="skill-section skill-decoding" aria-label="解码"><h2>解码</h2>
+  return <DesignProvider><section className="skill-section skill-decoding" aria-label="解码"><h2>解码</h2>
     {sample && !skillMatched ? <p>此文件未匹配技能，仅通用分析；不会运行技能解码预览。</p> : null}
     <ViewSwitch variant="tabs" ariaLabel="解码视图" value={view} onValueChange={setView} items={[
       { value: "form", label: "表单", id: `${id}-form`, panelId: `${id}-form-panel` },
@@ -172,15 +175,15 @@ export function DecodingSection({ skillId, yaml, onChange, disabled, repository,
     ]} />
     {parsed.error ? <p role="alert">解析规则语法无效，请在代码视图检查缩进和格式。</p> : !validation.success ? <p role="alert">解码配置无效，请检查寄存器、映射、帧和字段绑定。</p> : null}
     <TabPanel id={`${id}-code-panel`} aria-labelledby={`${id}-code`} hidden={view !== "code"}>
-      <label>代码视图 · YAML<Textarea spellCheck={false} className="font-mono" disabled={disabled} value={yaml} onChange={(event) => onChange(event.target.value)} /></label>
+      <label>代码视图 · YAML<Input.TextArea spellCheck={false} className="font-mono" disabled={disabled} value={yaml} onChange={(event) => onChange(event.target.value)} /></label>
     </TabPanel>
     <TabPanel id={`${id}-form-panel`} aria-labelledby={`${id}-form`} hidden={view !== "form"}>
       {!spec ? <p>请先在代码视图修复规范结构。</p> : <>
         <section aria-label="寄存器"><h3>寄存器</h3>
-          <div className="skill-register-toolbar"><label>选择寄存器<SelectControl ariaLabel="选择寄存器" value={activeId} onValueChange={setRegisterId}
+          <div className="skill-register-toolbar"><label>选择寄存器<SelectControl ariaLabel="选择寄存器" value={activeId} onValueChange={(value) => { setRegisterId(value); setFieldPage(1); }}
             options={Object.keys(registers).map((value) => ({ value, label: value }))} placeholder="暂无寄存器" /></label>
-            <Button variant="outline" disabled={disabled} onClick={() => { const key = nextId("register", registers); write({ ...spec, registers: { ...registers, [key]: { width: 8, fields: [] } } }); setRegisterId(key); }}>新增寄存器</Button>
-            {register ? <Button variant="ghost" disabled={disabled} onClick={() => {
+            <Button {...actionStyle("outline")} htmlType="button" disabled={disabled} onClick={() => { const key = nextId("register", registers); write({ ...spec, registers: { ...registers, [key]: { width: 8, fields: [] } } }); setRegisterId(key); setFieldPage(1); }}>新增寄存器</Button>
+            {register ? <Button {...actionStyle("ghost")} htmlType="button" disabled={disabled} onClick={() => {
               const references: string[] = [];
               for (const [id, map] of Object.entries(spec.registerMaps ?? {})) {
                 for (const [key, target] of Object.entries(map.cases)) if (target === activeId) references.push(`映射 ${id}：${key}`);
@@ -192,7 +195,7 @@ export function DecodingSection({ skillId, yaml, onChange, disabled, repository,
                 if ("default" in field && field.default && "register" in field.default && field.default.register === activeId) references.push(`帧 ${id}：${field.name} 默认分支`);
               }
               for (const extractor of spec.extractors) for (const [name, field] of Object.entries(extractor.fields)) if ("decode" in field && field.decode && "register" in field.decode && field.decode.register === activeId) references.push(`抽取字段 ${extractor.id}.${name}`);
-              const remove = () => { const next = { ...registers }; delete next[activeId]; write({ ...spec, registers: next }); };
+              const remove = () => { const next = { ...registers }; delete next[activeId]; setFieldPage(1); write({ ...spec, registers: next }); };
               if (references.length) setDeleting({ label: "删除寄存器", description: `以下引用需要重新绑定：${references.join("；")}。删除后请修正引用再保存草稿。`, remove });
               else remove();
             }}>删除寄存器</Button> : null}</div>
@@ -222,28 +225,36 @@ export function DecodingSection({ skillId, yaml, onChange, disabled, repository,
               onValueChange={(key) => setOccurrence({ register: activeId, line: selectedLine, key })} /></label> : null}
             <RegisterBitBar register={register} values={values} />
             {unmatchedMaps.map((message) => <p key={message} className="skill-register-unmatched" role="status"><CircleAlert aria-hidden="true" />{message}</p>)}
-            <div className="skill-register-toolbar"><Button variant="outline" disabled={disabled} onClick={() => updateRegister({ ...register, fields: [...register.fields, { bits: [0, 0], name: nextId("FIELD", Object.fromEntries(register.fields.map((field) => [field.name, true]))) }] })}>新增字段</Button>
-              <Button variant="outline" disabled={disabled} onClick={() => { setPaste(""); setPasteOpen(true); }}>粘贴寄存器表</Button></div>
-            <Table aria-label="寄存器字段表"><TableHeader><TableRow>{["位 [高:低]", "名称", "物理值", "含义与说明", "操作"].map((name) => <TableHead key={name}>{name}</TableHead>)}</TableRow></TableHeader>
-              <TableBody>{register.fields.map((field, index) => <TableRow key={index}>
-                <TableCell><Input aria-label={`字段 ${index + 1} 位范围`} disabled={disabled} aria-invalid={!Array.isArray(field.bits)} value={Array.isArray(field.bits) ? field.bits.join(":") : String(field.bits)}
-                  onChange={(event) => updateField(index, { bits: event.target.value })} onBlur={(event) => { const bits = parseRegisterBits(event.target.value); if (bits) updateField(index, { bits }); }} /></TableCell>
-                <TableCell><Input aria-label={`字段 ${index + 1} 名称`} disabled={disabled} value={field.name} onChange={(event) => updateField(index, { name: event.target.value })} /></TableCell>
-                <TableCell><div className="skill-register-properties">
+            <div className="skill-register-toolbar"><Button {...actionStyle("outline")} htmlType="button" disabled={disabled} onClick={() => {
+              setFieldPage(Math.floor(register.fields.length / fieldPageSize) + 1);
+              updateRegister({ ...register, fields: [...register.fields, { bits: [0, 0], name: nextId("FIELD", Object.fromEntries(register.fields.map((field) => [field.name, true]))) }] });
+            }}>新增字段</Button>
+              <Button {...actionStyle("outline")} htmlType="button" disabled={disabled} onClick={() => { setPaste(""); setPastePage(1); setPasteOpen(true); }}>粘贴寄存器表</Button></div>
+            <HorizontalDragScroll className="min-w-0 overflow-x-auto">
+              <Table aria-label="寄存器字段表" size="small" tableLayout="fixed" rowKey="index"
+              dataSource={register.fields.map((field, index) => ({ field, index }))}
+              pagination={{ pageSize: fieldPageSize, hideOnSinglePage: true, showSizeChanger: false,
+                current: Math.min(fieldPage, Math.max(1, Math.ceil(register.fields.length / fieldPageSize))), onChange: setFieldPage }}
+              columns={[
+                { key: "bits", title: "位 [高:低]", render: (_, { field, index }) => <Input aria-label={`字段 ${index + 1} 位范围`} disabled={disabled} aria-invalid={!Array.isArray(field.bits)} value={Array.isArray(field.bits) ? field.bits.join(":") : String(field.bits)}
+                  onChange={(event) => updateField(index, { bits: event.target.value })} onBlur={(event) => { const bits = parseRegisterBits(event.target.value); if (bits) updateField(index, { bits }); }} /> },
+                { key: "name", title: "名称", render: (_, { field, index }) => <Input aria-label={`字段 ${index + 1} 名称`} disabled={disabled} value={field.name} onChange={(event) => updateField(index, { name: event.target.value })} /> },
+                { key: "physical", title: "物理值", render: (_, { field, index }) => <div className="skill-register-properties">
                   {(["scale", "offset"] as const).map((key) => <label key={key}>{key === "scale" ? "比例" : "偏移"}<Input type="number" step="any" aria-label={`字段 ${index + 1} ${key === "scale" ? "比例" : "偏移"}`} disabled={disabled} value={field[key] ?? ""} onChange={(event) => updateField(index, { [key]: event.target.value === "" ? undefined : Number(event.target.value) })} /></label>)}
                   <label>单位<Input aria-label={`字段 ${index + 1} 单位`} disabled={disabled} value={field.unit ?? ""} onChange={(event) => updateField(index, { unit: event.target.value || undefined })} /></label>
-                  <label>有符号<input type="checkbox" aria-label={`字段 ${index + 1} 有符号`} disabled={disabled} checked={field.signed ?? false} onChange={(event) => updateField(index, { signed: event.target.checked })} /></label>
-                </div></TableCell>
-                <TableCell><div className="skill-register-properties"><div><span>枚举 JSON</span><EnumEditor label={`字段 ${index + 1} 枚举`} disabled={disabled} value={field.enum} onChange={(value) => updateField(index, { enum: value })} /></div>
-                  <label>说明<Input aria-label={`字段 ${index + 1} 说明`} disabled={disabled} value={field.description ?? ""} onChange={(event) => updateField(index, { description: event.target.value || undefined })} /></label></div></TableCell>
-                <TableCell><Button variant="ghost" size="sm" aria-label={`删除字段 ${index + 1}`} disabled={disabled} onClick={() => setDeleting({ label: "删除字段", remove: () => updateRegister({ ...register, fields: register.fields.filter((_, i) => i !== index) }) })}>删除</Button></TableCell>
-              </TableRow>)}</TableBody></Table>
+                  <Checkbox aria-label={`字段 ${index + 1} 有符号`} disabled={disabled} checked={field.signed ?? false} onChange={(event) => updateField(index, { signed: event.target.checked })}>有符号</Checkbox>
+                </div> },
+                { key: "meaning", title: "含义与说明", render: (_, { field, index }) => <div className="skill-register-properties"><div><span>枚举 JSON</span><EnumEditor label={`字段 ${index + 1} 枚举`} disabled={disabled} value={field.enum} onChange={(value) => updateField(index, { enum: value })} /></div>
+                  <label>说明<Input aria-label={`字段 ${index + 1} 说明`} disabled={disabled} value={field.description ?? ""} onChange={(event) => updateField(index, { description: event.target.value || undefined })} /></label></div> },
+                { key: "actions", title: "操作", render: (_, { index }) => <Button {...actionStyle("ghost", "sm")} htmlType="button" aria-label={`删除字段 ${index + 1}`} disabled={disabled} onClick={() => setDeleting({ label: "删除字段", remove: () => updateRegister({ ...register, fields: register.fields.filter((_, i) => i !== index) }) })}>删除</Button> }
+              ]} />
+            </HorizontalDragScroll>
           </> : <p>添加寄存器后，编辑位段和物理含义。</p>}
         </section>
         <section aria-label="寄存器映射"><h3>寄存器映射</h3>
           <div className="skill-register-toolbar"><label>选择映射<SelectControl ariaLabel="选择映射" value={mapId} onValueChange={setMapIdSelection}
             options={Object.keys(maps).map((value) => ({ value, label: value }))} placeholder="暂无映射" /></label>
-            <Button variant="outline" disabled={disabled} onClick={() => { const key = nextId("map", maps); write({ ...spec, registerMaps: { ...maps, [key]: { selectBy: fieldNames[0] ?? "", cases: {} } } }); setMapIdSelection(key); }}>新增映射</Button></div>
+            <Button {...actionStyle("outline")} htmlType="button" disabled={disabled} onClick={() => { const key = nextId("map", maps); write({ ...spec, registerMaps: { ...maps, [key]: { selectBy: fieldNames[0] ?? "", cases: {} } } }); setMapIdSelection(key); }}>新增映射</Button></div>
           {map ? <fieldset key={mapId} className="skill-register-map"><legend>映射设置</legend>
             <label>选择依据字段<SelectControl ariaLabel={`${mapId} 选择依据字段`} disabled={disabled} value={map.selectBy} options={fieldNames.map((value) => ({ value, label: value }))}
               onValueChange={(selectBy) => write({ ...spec, registerMaps: { ...spec.registerMaps, [mapId]: { ...map, selectBy } } })} /></label>
@@ -254,12 +265,12 @@ export function DecodingSection({ skillId, yaml, onChange, disabled, repository,
                 write({ ...spec, registerMaps: { ...spec.registerMaps, [mapId]: { ...map, cases } } });
               }} /></label><label>寄存器<SelectControl ariaLabel={`${mapId} 寄存器 ${index + 1}`} disabled={disabled} value={target} options={Object.keys(registers).map((value) => ({ value, label: value }))}
                 onValueChange={(value) => write({ ...spec, registerMaps: { ...spec.registerMaps, [mapId]: { ...map, cases: { ...map.cases, [address]: value } } } })} /></label>
-              <Button variant="ghost" disabled={disabled} aria-label={`${mapId} 删除条件 ${index + 1}`} onClick={() => setDeleting({ label: "删除条件", remove: () => { const cases = { ...map.cases }; delete cases[address]; write({ ...spec, registerMaps: { ...spec.registerMaps, [mapId]: { ...map, cases } } }); } })}>删除</Button>
+              <Button {...actionStyle("ghost")} htmlType="button" disabled={disabled} aria-label={`${mapId} 删除条件 ${index + 1}`} onClick={() => setDeleting({ label: "删除条件", remove: () => { const cases = { ...map.cases }; delete cases[address]; write({ ...spec, registerMaps: { ...spec.registerMaps, [mapId]: { ...map, cases } } }); } })}>删除</Button>
             </div>)}
-            <Button variant="outline" disabled={disabled || !activeId} onClick={() => { let address = 0; while (Object.hasOwn(map.cases, String(address))) address++; write({ ...spec, registerMaps: { ...spec.registerMaps, [mapId]: { ...map, cases: { ...map.cases, [address]: activeId } } } }); }}>新增条件</Button>
+            <Button {...actionStyle("outline")} htmlType="button" disabled={disabled || !activeId} onClick={() => { let address = 0; while (Object.hasOwn(map.cases, String(address))) address++; write({ ...spec, registerMaps: { ...spec.registerMaps, [mapId]: { ...map, cases: { ...map.cases, [address]: activeId } } } }); }}>新增条件</Button>
             <label>默认寄存器<SelectControl ariaLabel={`${mapId} 默认寄存器`} disabled={disabled} value={map.default ?? ""} options={[{ value: "", label: "不匹配时报错" }, ...Object.keys(registers).map((value) => ({ value, label: value }))]}
               onValueChange={(value) => write({ ...spec, registerMaps: { ...spec.registerMaps, [mapId]: { ...map, default: value || undefined } } })} /></label>
-            <Button variant="ghost" disabled={disabled} onClick={() => setDeleting({ label: "删除映射", remove: () => { const registerMaps = { ...spec.registerMaps }; delete registerMaps[mapId]; write({ ...spec, registerMaps }); } })}>删除映射</Button>
+            <Button {...actionStyle("ghost")} htmlType="button" disabled={disabled} onClick={() => setDeleting({ label: "删除映射", remove: () => { const registerMaps = { ...spec.registerMaps }; delete registerMaps[mapId]; write({ ...spec, registerMaps }); } })}>删除映射</Button>
           </fieldset> : <p>添加映射后，配置条件和目标寄存器。</p>}
         </section>
         <FrameEditor spec={spec} onChange={write} disabled={disabled} events={selectedEvents} selectedLine={selectedLine} pending={pending} error={error} />
@@ -279,14 +290,22 @@ export function DecodingSection({ skillId, yaml, onChange, disabled, repository,
       onCancel={() => setDeleting(null)} onConfirm={() => { deleting?.remove(); setDeleting(null); }} />
     <ModalDialog open={pasteOpen} onDismiss={() => setPasteOpen(false)} describedBy className="skill-authoring-dialog skill-register-paste-dialog modal-card--lg">
       {({ titleId, descriptionId }) => <><h2 id={titleId}>粘贴寄存器表</h2><p id={descriptionId}>粘贴位、名称、说明三列，支持制表符、逗号、多空格或竖线分隔。最多 64 KiB、512 行。确认后将替换当前寄存器的全部字段，仅导入有效行。</p>
-        <label htmlFor={`${id}-paste`}>数据手册表格</label><Textarea id={`${id}-paste`} aria-invalid={!!pasteIssue} aria-describedby={pasteIssue ? `${id}-paste-limit` : descriptionId} value={paste} onChange={(event) => setPaste(event.target.value)} />
+        <label htmlFor={`${id}-paste`}>数据手册表格</label><Input.TextArea id={`${id}-paste`} aria-invalid={!!pasteIssue} aria-describedby={pasteIssue ? `${id}-paste-limit` : descriptionId} value={paste} onChange={(event) => { setPaste(event.target.value); setPastePage(1); }} />
         {pasteIssue ? <p id={`${id}-paste-limit`} className="skill-register-paste-limit" role="alert">{pasteIssue}</p> : null}
         <p role="status" className="skill-register-paste-summary">{pastePending ? "正在解析…" : pasteIssue ? "请缩小粘贴范围后重试。" : `可导入 ${validRows.length} 行 · ${invalidCount} 行无法识别`}</p>
-        <Table aria-label="寄存器表预览"><TableHeader><TableRow><TableHead>行</TableHead><TableHead>字段 / 原文</TableHead><TableHead>结果</TableHead></TableRow></TableHeader>
-          <TableBody>{!pasteIssue && !pastePending ? rows.map((row) => <TableRow key={row.line} data-tone={row.reason ? "invalid" : "valid"} aria-describedby={`${id}-paste-row-${row.line}`}><TableCell>{row.line}</TableCell><TableCell>{row.field ? `[${row.field.bits.join(":")}] ${row.field.name} ${row.field.description ?? ""}` : row.text}</TableCell><TableCell><span className="skill-register-paste-result" id={`${id}-paste-row-${row.line}`}>{row.reason ? <CircleAlert aria-hidden="true" /> : <CircleCheck aria-hidden="true" />}{row.reason ?? "可导入"}</span></TableCell></TableRow>) : null}</TableBody></Table>
-        <div className="dialog-actions"><Button variant="outline" onClick={() => setPasteOpen(false)}>取消</Button>
-          <Button disabled={disabled || !!pasteIssue || pastePending || !validRows.length} onClick={() => { updateRegister({ ...register, fields: validRows.flatMap((row) => row.field ? [row.field] : []) }); setPasteOpen(false); }}>替换当前字段并导入（{validRows.length}）</Button></div>
+        <Table aria-label="寄存器表预览" size="small" tableLayout="fixed" rowKey="line"
+          dataSource={pasteIssue || pastePending ? [] : rows}
+          pagination={{ pageSize: 50, hideOnSinglePage: true, showSizeChanger: false, current: pastePage, onChange: setPastePage }}
+          onRow={(row) => ({ "data-tone": row.reason ? "invalid" : "valid", "aria-describedby": `${id}-paste-row-${row.line}` })}
+          columns={[
+            { key: "line", title: "行", dataIndex: "line", width: "12%" },
+            { key: "text", title: "字段 / 原文", render: (_, row) => row.field ? `[${row.field.bits.join(":")}] ${row.field.name} ${row.field.description ?? ""}` : row.text },
+            { key: "result", title: "结果", render: (_, row) => <span className="skill-register-paste-result" id={`${id}-paste-row-${row.line}`}>
+              {row.reason ? <CircleAlert aria-hidden="true" /> : <CircleCheck aria-hidden="true" />}{row.reason ?? "可导入"}</span> }
+          ]} />
+        <div className="dialog-actions"><Button {...actionStyle("outline")} htmlType="button" onClick={() => setPasteOpen(false)}>取消</Button>
+          <Button {...actionStyle("primary")} htmlType="button" disabled={disabled || !!pasteIssue || pastePending || !validRows.length} onClick={() => { setFieldPage(1); updateRegister({ ...register, fields: validRows.flatMap((row) => row.field ? [row.field] : []) }); setPasteOpen(false); }}>替换当前字段并导入（{validRows.length}）</Button></div>
       </>}
     </ModalDialog>
-  </section>;
+  </section></DesignProvider>;
 }

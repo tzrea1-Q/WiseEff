@@ -1,3 +1,5 @@
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { cn } from "@/lib/utils";
 import type { TimeWindow } from "@/domain/logs/types";
 
@@ -24,7 +26,7 @@ const DEFAULT_OPTIONS: TimeWindowOption[] = [
 
 export function TimeWindowSelect({ value, onChange, options = DEFAULT_OPTIONS, className }: TimeWindowSelectProps) {
   return (
-    <div
+    <DesignProvider><div
       role="group"
       aria-label="时间窗口"
       className={cn("inline-flex items-center rounded-lg border border-border bg-background p-0.5", className)}
@@ -33,26 +35,20 @@ export function TimeWindowSelect({ value, onChange, options = DEFAULT_OPTIONS, c
         const isActive = option.value === value;
 
         return (
-          <button
+          <Button
             key={option.value}
-            type="button"
+            htmlType="button" size="small" type={isActive ? "primary" : "text"}
             aria-pressed={isActive}
             onClick={() => {
               if (!isActive) {
                 onChange(option.value);
               }
             }}
-            className={cn(
-              "h-7 rounded-md px-3 text-sm font-medium transition-colors",
-              isActive
-                ? "bg-primary text-primary-foreground shadow-sm"
-                : "text-muted-foreground hover:bg-muted hover:text-foreground"
-            )}
           >
             {option.label}
-          </button>
+          </Button>
         );
       })}
-    </div>
+    </div></DesignProvider>
   );
 }

@@ -1,6 +1,7 @@
+import { Button, Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { useEffect, useId, useState } from "react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { SectionError, SectionSkeleton } from "@/components/common/SectionState";
 import { WiseEffApiError } from "@/infrastructure/http/apiClient";
 import { resolveWiseEffApiBaseUrl } from "@/infrastructure/http/runtimeMode";
@@ -50,26 +51,26 @@ export function IntegrationSection({ skill, disabled, repository, apiMode, canEd
   };
   const webhookRepository = repository?.setLogDomainWebhook && repository.listLogDomainWebhookDeliveries && repository.sendLogDomainWebhookTest
     ? repository as Required<Pick<LogAnalysisRepository, "setLogDomainWebhook" | "listLogDomainWebhookDeliveries" | "sendLogDomainWebhookTest">> : null;
-  return <div className="skill-section skill-integration"><h2>集成</h2>
+  return <DesignProvider><div className="skill-section skill-integration"><h2>集成</h2>
     <section aria-label="接入"><h3>接入</h3>
       <p>使用技能标识上传日志时，将绑定当前已发布版本。修改标识后，请同步更新调用方。</p>
       <div><label htmlFor={`${id}-key`}>技能标识</label><div className="skill-integration-actions">
         <Input id={`${id}-key`} value={editing ? key : skill.skillKey} readOnly={!editing} maxLength={63} disabled={saving}
           aria-invalid={!!keyError} aria-describedby={keyError ? "skill-key-error" : undefined}
           onChange={(event) => { setKey(event.target.value); setKeyError(""); }} />
-        <Button variant="outline" onClick={() => void copy(skill.skillKey, "技能标识")}>复制技能标识</Button>
-        {!editing ? <Button variant="outline" disabled={disabled || !repository?.updateLogDomain} onClick={() => { setKey(skill.skillKey); setKeyError(""); setEditing(true); }}>编辑技能标识</Button> : null}
+        <Button {...actionStyle("outline")} htmlType="button" onClick={() => void copy(skill.skillKey, "技能标识")}>复制技能标识</Button>
+        {!editing ? <Button {...actionStyle("outline")} htmlType="button" disabled={disabled || !repository?.updateLogDomain} onClick={() => { setKey(skill.skillKey); setKeyError(""); setEditing(true); }}>编辑技能标识</Button> : null}
       </div></div>
       {editing ? <div>
         {keyError ? <p id="skill-key-error" role="alert" className="skill-field-error">{keyError}</p> : null}
-        <div className="skill-integration-actions"><Button disabled={saving || disabled} onClick={() => void saveKey()}>保存标识</Button>
-          <Button variant="outline" disabled={saving} onClick={() => { setEditing(false); setKeyError(""); }}>取消编辑</Button></div>
+        <div className="skill-integration-actions"><Button {...actionStyle("primary")} htmlType="button" disabled={saving || disabled} onClick={() => void saveKey()}>保存标识</Button>
+          <Button {...actionStyle("outline")} htmlType="button" disabled={saving} onClick={() => { setEditing(false); setKeyError(""); }}>取消编辑</Button></div>
       </div> : null}
-      <div><label htmlFor={`${id}-endpoint`}>上传地址</label><div className="skill-integration-actions"><Input id={`${id}-endpoint`} readOnly value={examples.endpoint} /><Button variant="outline" onClick={() => void copy(examples.endpoint, "上传地址")}>复制上传地址</Button></div></div>
+      <div><label htmlFor={`${id}-endpoint`}>上传地址</label><div className="skill-integration-actions"><Input id={`${id}-endpoint`} readOnly value={examples.endpoint} /><Button {...actionStyle("outline")} htmlType="button" onClick={() => void copy(examples.endpoint, "上传地址")}>复制上传地址</Button></div></div>
       <p>将集成凭据填入 Authorization: Bearer &lt;集成凭据&gt;；示例仅包含占位符和示例日志。</p>
       {([['json', '单文件 JSON / Base64'], ['multipart', '多文件表单']] as const).map(([kind, label]) => <details key={kind}><summary>{label}</summary>
         <pre className="skill-curl-example"><code>{examples[kind].curl}</code></pre>
-        <Button variant="outline" onClick={() => void copy(examples[kind].curl, label)}>复制{label}命令</Button>
+        <Button {...actionStyle("outline")} htmlType="button" onClick={() => void copy(examples[kind].curl, label)}>复制{label}命令</Button>
       </details>)}
       {copyStatus ? <p role="status">{copyStatus}</p> : null}
     </section>
@@ -79,5 +80,5 @@ export function IntegrationSection({ skill, disabled, repository, apiMode, canEd
         : domain && webhookRepository ? <SkillWebhookEditor key={domain.id} domain={domain} logActions={webhookRepository} disabled={disabled}
           onDirtyChange={onWebhookDirtyChange} onBusyChange={onBusyChange} onSaved={async () => undefined} /> : <p>{apiMode ? "当前无法加载回调配置。" : "请在 API 模式下配置结果回调。"}</p>}
     </section>
-  </div>;
+  </div></DesignProvider>;
 }
