@@ -430,6 +430,7 @@ export function DataTable<TData>({
               {...actionStyle("outline")}
               htmlType="button"
               aria-label="上一页"
+              className="button subtle"
               data-compact-control="pagination"
               disabled={currentPage === 1}
               onClick={() => changePage(Math.max(1, currentPage - 1))}
@@ -439,6 +440,7 @@ export function DataTable<TData>({
               {...actionStyle("outline")}
               htmlType="button"
               aria-label="下一页"
+              className="button subtle"
               data-compact-control="pagination"
               disabled={currentPage >= totalPages}
               onClick={() => changePage(Math.min(totalPages, currentPage + 1))}
