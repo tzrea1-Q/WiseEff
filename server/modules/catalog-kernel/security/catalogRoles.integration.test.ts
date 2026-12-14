@@ -1638,7 +1638,7 @@ describe("canonical Catalog roles, grants, and guard reachability", () => {
       expect(explicitOwner || privateInvoker || leasedPrivateProbe || privatePinOwner || intentInvoker || privateSuspensionOwner || platformSourceOwner || platformDeleteOwner, branch.identity).toBe(true);
       if (platformDeleteOwner) {
         expect(branch.settings).toEqual(["search_path=pg_catalog, parameter_catalog"]);
-        const attached = await client.query(`select tgrelid::regclass::text as target, tgtype, tgenabled
+        const attached = await client.query(`select tgrelid::regclass::text collate "C" as target, tgtype, tgenabled
           from pg_trigger where tgfoid='parameter_catalog.guard_platform_config_delete()'::regprocedure
           and not tgisinternal order by target`);
         // ROW | BEFORE | DELETE only. INSERT/UPDATE must retain the invoker's identity.
