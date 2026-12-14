@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { DtsReleaseReadiness } from "@/application/ports/DtsStructuredRepository";
 import {
   WorkbenchReleaseReadinessIssues,
@@ -139,6 +140,29 @@ describe("WorkbenchReleaseReadiness", () => {
     expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ id: "w1" }));
     fireEvent.click(screen.getByLabelText("确认警告 请核对 DTS 校验警告。"));
     expect(onAck).toHaveBeenCalledWith("w1");
+  });
+
+  it("keeps keyboard acknowledgement bound to the warning id when the evaluation changes", async () => {
+    const user = userEvent.setup();
+    const onAcknowledgeWarning = vi.fn();
+    const warning = { id: "check-1", severity: "warning" as const, code: "toolchain-warning" as const,
+      message: "需确认工具链提示", acknowledgementRequired: true,
+      remediation: { kind: "acknowledge-warning" as const, label: "确认后继续" } };
+    const props = { readiness: readiness({ warnings: [warning] }), onAcknowledgeWarning,
+      onSelectIssue: vi.fn(), onRetry: vi.fn() };
+    const { rerender } = render(<WorkbenchReleaseReadinessIssues {...props} acknowledgedWarningIds={new Set()} />);
+    const checkbox = () => screen.getByRole("checkbox", { name: "确认警告 需确认工具链提示" });
+    await user.tab();
+    expect(checkbox()).toHaveFocus();
+    await user.keyboard(" ");
+    expect(onAcknowledgeWarning).toHaveBeenCalledExactlyOnceWith(warning.id);
+    expect(checkbox()).not.toBeChecked();
+    const acknowledged = new Set([warning.id]);
+    rerender(<WorkbenchReleaseReadinessIssues {...props} acknowledgedWarningIds={acknowledged} />);
+    expect(checkbox()).toBeChecked();
+    rerender(<WorkbenchReleaseReadinessIssues {...props} acknowledgedWarningIds={acknowledged}
+      readiness={readiness({ warnings: [{ ...warning, id: "check-2" }] })} />);
+    expect(checkbox()).not.toBeChecked();
   });
 
   it("presents an English toolchain remediation in product language", () => {

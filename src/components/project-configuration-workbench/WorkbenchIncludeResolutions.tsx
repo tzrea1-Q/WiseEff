@@ -1,6 +1,8 @@
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { useState } from "react";
 import { SearchField } from "@/components/common/SearchField";
-import { Button } from "@/components/ui/button";
 import type { MemberAdditionPreview } from "@/infrastructure/http/canonicalMemberAdditionClient";
 
 export function WorkbenchIncludeResolutions({items, expanded = false, organizationId}: {
@@ -8,10 +10,10 @@ export function WorkbenchIncludeResolutions({items, expanded = false, organizati
 }) {
   const [filter, setFilter] = useState(""), [offset, setOffset] = useState(0);
   const query = filter.trim().toLocaleLowerCase();
-  const matches = items.filter(row => [row.entryFile, row.sourceName, row.requestedPath, row.targetSourceName]
+  const matches = !query ? items : items.filter(row => [row.entryFile, row.sourceName, row.requestedPath, row.targetSourceName]
     .some(value => value.toLocaleLowerCase().includes(query)));
   const pageSize = 30;
-  return <details open={expanded || undefined}>
+  return <DesignProvider><details open={expanded || undefined}>
     <summary>实际引用来源（{items.length}）</summary>
     {items.length > pageSize && <SearchField ariaLabel="筛选实际引用来源" placeholder="搜索引用路径" value={filter}
       onValueChange={value => {setFilter(value); setOffset(0);}} />}
@@ -28,9 +30,9 @@ export function WorkbenchIncludeResolutions({items, expanded = false, organizati
       })}</tbody>
     </table> : <p>{items.length ? "未找到匹配的引用。" : "本次配置没有活跃的文件引用。"}</p>}
     {matches.length > pageSize && <nav aria-label="引用来源分页">
-      <Button size="sm" variant="ghost" disabled={offset === 0} onClick={() => setOffset(offset - pageSize)}>上一页</Button>
+      <Button {...actionStyle("ghost", "sm")} htmlType="button" disabled={offset === 0} onClick={() => setOffset(offset - pageSize)}>上一页</Button>
       <span>{Math.floor(offset / pageSize) + 1} / {Math.ceil(matches.length / pageSize)}</span>
-      <Button size="sm" variant="ghost" disabled={offset + pageSize >= matches.length} onClick={() => setOffset(offset + pageSize)}>下一页</Button>
+      <Button {...actionStyle("ghost", "sm")} htmlType="button" disabled={offset + pageSize >= matches.length} onClick={() => setOffset(offset + pageSize)}>下一页</Button>
     </nav>}
-  </details>;
+  </details></DesignProvider>;
 }

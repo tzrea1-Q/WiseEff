@@ -1,3 +1,6 @@
+import { Button, Input, Tag } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { TabPanel } from "@/components/ui/tab-panel";
 import { useEffect, useId, useRef, useState } from "react";
 import { ViewSwitch } from "@/components/ui/view-switch";
@@ -9,9 +12,6 @@ import { WiseEffApiError } from "@/infrastructure/http/apiClient";
 import { presentError } from "@/infrastructure/http/presentError";
 import { canonicalStatusLabels } from "./canonicalSubmissionTracking";
 import { ReviewProvenance } from "./ReviewProvenance";
-import { Badge } from "@/components/ui/badge";
-import { Textarea } from "@/components/ui/textarea";
-import { Label } from "@/components/ui/label";
 import { reviewLocator } from "./ReviewSourceDiff";
 
 type MemberRequest = CatalogMemberRemovalRequestResponse["item"];
@@ -255,7 +255,7 @@ export function CanonicalMemberRemovalReviewPanel({ projectId, repository, curre
     } finally { if (currentScope()) setBusy(false); }
   };
 
-  return <section className="canonical-project-value-review" aria-label={mineOnly ? "我的 JSON 配置文件移除" : "JSON 配置文件移除审核"}>
+  return <DesignProvider><section className="canonical-project-value-review" aria-label={mineOnly ? "我的 JSON 配置文件移除" : "JSON 配置文件移除审核"}>
     {!detailOnly ? <><header><h2>{mineOnly ? "我的 JSON 配置文件移除" : "JSON 配置文件移除审核"}</h2>
       <p>核对提交时的文件与关联参数来源；批准后服务端将一次应用全部变更。</p></header>
     <ViewSwitch variant="tabs" ariaLabel="配置文件移除视角" value={view} onValueChange={(value) => setView(value as View)}
@@ -264,21 +264,21 @@ export function CanonicalMemberRemovalReviewPanel({ projectId, repository, curre
         { value: "history", label: "历史", id: `${tabsId}-history-tab`, panelId: `${tabsId}-history-panel`, disabled: busy }
       ]} /></> : null}
     <TabPanel role={detailOnly ? undefined : "tabpanel"} id={detailOnly ? undefined : `${tabsId}-${view}-panel`} aria-labelledby={detailOnly ? undefined : `${tabsId}-${view}-tab`}>
-    {!selected ? <button className="button subtle" type="button" onClick={refresh} disabled={busy || loading}>{loading ? "刷新中…" : "刷新配置文件移除结果"}</button> : null}
+    {!selected ? <Button {...actionStyle("outline")} htmlType="button" onClick={refresh} disabled={busy || loading}>{loading ? "刷新中…" : "刷新配置文件移除结果"}</Button> : null}
     {loading ? <p role="status">正在加载配置文件移除请求…</p> : null}
     {error && !selected ? <p role="alert">{error}</p> : null}
     {!detailOnly && !loading && !error && !items.length && !selected ? <p role="status">当前没有配置文件移除请求。</p> : null}
     {!detailOnly && items.length ? <div className="table-wrap"><table aria-label="配置文件移除请求列表">
       <thead><tr><th>源文件</th><th>文件</th><th>关联参数</th><th>状态</th><th>原因</th></tr></thead>
-      <tbody>{items.map((item) => <tr key={item.id}><td><button className="button subtle" type="button" disabled={busy}
+      <tbody>{items.map((item) => <tr key={item.id}><td><Button {...actionStyle("outline")} htmlType="button" disabled={busy}
         aria-current={selected?.id === item.id ? "true" : undefined}
-        onClick={() => void select(item.id)}>{item.frozenProof.members.find((member) => member.fileId === item.fileId)?.sourceName ?? item.fileId}</button></td>
+        onClick={() => void select(item.id)}>{item.frozenProof.members.find((member) => member.fileId === item.fileId)?.sourceName ?? item.fileId}</Button></td>
         <td>{item.frozenProof.members.length}</td><td>{item.frozenProof.cohort.length}</td>
         <td>{canonicalStatusLabels[item.status]}</td><td>{item.reason}</td></tr>)}</tbody>
     </table></div> : null}
     {selected ? <article className="review-inspector__detail" aria-label="JSON 配置文件移除请求详情">
       <header className="review-inspector__header">
-        <div className="review-inspector__title"><h3>{sourceName}</h3><Badge variant="secondary">{canonicalStatusLabels[selected.status]}</Badge></div>
+        <div className="review-inspector__title"><h3>{sourceName}</h3><Tag variant="filled" data-slot="badge">{canonicalStatusLabels[selected.status]}</Tag></div>
         <p className="review-inspector__reason">{selected.reason}</p>
         <dl className="review-inspector__meta">
           <div><dt>提交人</dt><dd>{selected.submitterName ?? userName(selected.submitterUserId)}</dd></div>
@@ -287,13 +287,13 @@ export function CanonicalMemberRemovalReviewPanel({ projectId, repository, curre
       </header>
       {error || blocked || !valid ? <div className="review-state" role="alert">
         <p>{error ?? (!valid ? "文件快照或来源证明不完整，暂不能审核。" : "结果尚未确认，请重新核对请求状态。")}</p>
-        {!rejectOpen && !approveOpen ? <button className="button subtle" type="button" onClick={refresh} disabled={busy || loading}>重新核对状态</button> : null}
+        {!rejectOpen && !approveOpen ? <Button {...actionStyle("outline")} htmlType="button" onClick={refresh} disabled={busy || loading}>重新核对状态</Button> : null}
       </div> : null}
         <div className="review-inspector__actions">
           {selected.status === "pending" && valid && !blocked ? <>
-            {assignedReviewer && !mineOnly ? <><button className="button primary" type="button" disabled={busy} onClick={() => setApproveOpen(true)}>{busy ? "处理中…" : "批准移除"}</button>
-              <button className="button subtle" type="button" disabled={busy} onClick={() => setRejectOpen(true)}>驳回</button></> : null}
-            {submitter ? <button className="button subtle" type="button" disabled={busy} onClick={() => setWithdrawOpen(true)}>{busy ? "处理中…" : "撤回申请"}</button> : null}
+            {assignedReviewer && !mineOnly ? <><Button {...actionStyle("primary")} htmlType="button" disabled={busy} onClick={() => setApproveOpen(true)}>{busy ? "处理中…" : "批准移除"}</Button>
+              <Button {...actionStyle("outline")} htmlType="button" disabled={busy} onClick={() => setRejectOpen(true)}>驳回</Button></> : null}
+            {submitter ? <Button {...actionStyle("outline")} htmlType="button" disabled={busy} onClick={() => setWithdrawOpen(true)}>{busy ? "处理中…" : "撤回申请"}</Button> : null}
           </> : null}
           {selected.status === "pending" && !assignedReviewer && !submitter ? <p role="note">仅指定的另一名项目软件审核人可以审批此请求。</p> : null}
         </div>
@@ -344,9 +344,9 @@ export function CanonicalMemberRemovalReviewPanel({ projectId, repository, curre
       description="本次申请不会移除配置文件。请说明需要调整的内容或补充的依据。" confirmLabel="驳回申请"
       pending={busy} confirmDisabled={!rejectReason.trim() || blocked || !valid || !assignedReviewer || mineOnly} error={error}
       onCancel={() => setRejectOpen(false)}
-      extra={<div className="review-inspector__field"><Label htmlFor={`${tabsId}-reject-reason`}>驳回原因</Label><Textarea id={`${tabsId}-reject-reason`} required rows={4} value={rejectReason} disabled={busy}
+      extra={<div className="review-inspector__field"><label htmlFor={`${tabsId}-reject-reason`}>驳回原因</label><Input.TextArea data-slot="textarea" id={`${tabsId}-reject-reason`} required rows={4} value={rejectReason} disabled={busy}
         placeholder="说明需要调整的内容或补充的依据" onChange={(event) => setRejectReason(event.target.value)} />
-        {blocked ? <button type="button" className="button subtle" disabled={busy} onClick={() => void refreshDecision()}>刷新请求状态</button> : null}</div>}
+        {blocked ? <Button {...actionStyle("outline")} htmlType="button" disabled={busy} onClick={() => void refreshDecision()}>刷新请求状态</Button> : null}</div>}
       onConfirm={() => void decide("reject", rejectReason)} />
     <ConfirmDialog open={withdrawOpen && Boolean(selected)} title="确认撤回移除申请"
       description={`将终止「${sourceName}」的本次审核，配置文件尚未移除。后续需要重新提交审核。`}
@@ -354,5 +354,5 @@ export function CanonicalMemberRemovalReviewPanel({ projectId, repository, curre
       onConfirm={() => void decide("withdraw")} />
     {!detailOnly ? <div role="tabpanel" id={`${tabsId}-${view === "pending" ? "history" : "pending"}-panel`}
       aria-labelledby={`${tabsId}-${view === "pending" ? "history" : "pending"}-tab`} hidden /> : null}
-  </section>;
+  </section></DesignProvider>;
 }

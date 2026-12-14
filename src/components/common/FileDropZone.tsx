@@ -1,7 +1,18 @@
-import { useId, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useId, useRef, useState, type ComponentPropsWithRef, type ReactNode, type RefObject } from "react";
 import { formatBytes } from "@/domain/format/formatBytes";
 import { Button } from "@/components/ui/button";
 import "./file-drop-zone.css";
+
+// Only the visible trigger participates in focus traversal. Keep the native
+// picker for FileList, directory paths and selecting the same file again.
+type PickerProps = Pick<ComponentPropsWithRef<"input">,
+  "ref" | "aria-label" | "accept" | "disabled" | "multiple" | "required" | "onChange"
+> & { directory?: boolean; "data-testid"?: string };
+
+export function FilePicker({ directory, ...props }: PickerProps) {
+  return <input {...props} {...(directory ? { webkitdirectory: "" } : {})}
+    type="file" hidden aria-hidden="true" tabIndex={-1} />;
+}
 
 /** The accept hint guides the picker; callers retain validation, including explicit overrides. */
 export function FileDropZone({ id, label, regionLabel = "文件拖放区", browseLabel = label, hint, accept, multiple = false,
@@ -29,7 +40,7 @@ export function FileDropZone({ id, label, regionLabel = "文件拖放区", brows
         aria-label={buttonLabel} aria-invalid={invalid || undefined} aria-describedby={description} onClick={() => inputRef.current?.click()}>
         <span>{buttonLabel}</span><span className="file-drop-zone__hint">或将文件拖到此处</span>
       </Button>
-      <input ref={inputRef} type="file" hidden aria-hidden="true" tabIndex={-1} data-testid="file-drop-zone-input" accept={accept} multiple={multiple}
+      <FilePicker ref={inputRef} data-testid="file-drop-zone-input" accept={accept} multiple={multiple}
         disabled={disabled} required={required}
         onChange={(event) => { select(Array.from(event.target.files ?? [])); event.target.value = ""; }} />
     </section>

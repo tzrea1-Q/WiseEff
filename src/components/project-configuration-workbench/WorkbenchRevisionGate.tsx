@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { SelectControl } from "@/components/common/SelectControl";
-import { Button } from "@/components/ui/button";
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { presentError } from "@/infrastructure/http/presentError";
 import type { ProjectIncludeResolution } from "@wiseeff/dto-schemas";
 import { WorkbenchIncludeResolutions } from "./WorkbenchIncludeResolutions";
@@ -53,7 +55,7 @@ function RevisionIncludes({id, read, organizationId}: {id:string; read:NonNullab
   if (items === null) return <p>此历史修订未记录逐条 include 的来源。</p>;
   if (items) return <WorkbenchIncludeResolutions items={items} expanded organizationId={organizationId} />;
   return <div>{error && <p role="alert">{error}</p>}
-    <Button size="sm" variant="outline" disabled={loading} onClick={() => void load()}>{loading ? "正在读取来源…" : "查看修订引用来源"}</Button>
+    <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={loading} onClick={() => void load()}>{loading ? "正在读取来源…" : "查看修订引用来源"}</Button>
   </div>;
 }
 
@@ -80,7 +82,7 @@ export function WorkbenchRevisionGate({
   const validateDisabled = Boolean(validateDisabledReason);
 
   return (
-    <section className="configuration-workbench__revision-gate" aria-label="配置修订门禁">
+    <DesignProvider><section className="configuration-workbench__revision-gate" aria-label="配置修订门禁">
       <header className="configuration-workbench__revision-gate-header">
         <strong>配置修订</strong>
         {snapshot.loading ? <span role="status">加载中…</span> : null}
@@ -89,9 +91,9 @@ export function WorkbenchRevisionGate({
       {snapshot.error ? (
         <p role="alert">
           {snapshot.error}
-          <button className="button subtle" type="button" onClick={onRetry}>
+          <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={onRetry}>
             重试
-          </button>
+          </Button>
         </p>
       ) : null}
 
@@ -120,15 +122,15 @@ export function WorkbenchRevisionGate({
       {selected?.platformVersionId && <p>固定平台版本：<code>{selected.platformVersionId}</code></p>}
       {selected?.platformVersionId && readIncludeSources && <RevisionIncludes key={selected.id} id={selected.id} read={readIncludeSources} organizationId={organizationId} />}
       <div className="configuration-workbench__revision-gate-actions">
-        <button
-          className="button subtle"
-          type="button"
+        <Button
+          {...actionStyle("outline", "sm")}
+          htmlType="button"
           disabled={validateDisabled}
           title={validateDisabledReason}
           onClick={onValidate}
         >
           {snapshot.validating ? "校验中…" : "校验修订"}
-        </button>
+        </Button>
       </div>
 
       {snapshot.actionError ? <p role="alert">{snapshot.actionError}</p> : null}
@@ -137,6 +139,6 @@ export function WorkbenchRevisionGate({
           {presented.summary}
         </p>
       ) : null}
-    </section>
+    </section></DesignProvider>
   );
 }

@@ -1,3 +1,6 @@
+import { Button, Input, Radio } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { SelectControl } from "@/components/common/SelectControl";
 import { useEffect, useId, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
@@ -137,17 +140,17 @@ export function WorkbenchCanonicalConflictDecision({ projectId, currentUserId, c
     } finally { setBusy(false); }
   };
 
-  const body = <section aria-label={inline ? "来源变更审核" : "来源冲突单项决策"} className="configuration-workbench__canonical-conflicts">
-    {inline && onReturnToBatch ? <button type="button" className="button subtle" disabled={busy}
-      onClick={onReturnToBatch}>返回整批更新</button> : null}
+  const body = <DesignProvider><section aria-label={inline ? "来源变更审核" : "来源冲突单项决策"} className="configuration-workbench__canonical-conflicts">
+    {inline && onReturnToBatch ? <Button {...actionStyle("outline")} htmlType="button" disabled={busy}
+      onClick={onReturnToBatch}>返回整批更新</Button> : null}
     {inline && receipt && (receipt.status === "pending" || receipt.status === "approved") ? <>
       <p role="status">{candidateReceiptMessage(receipt)}</p>
-      <button type="button" className="button subtle" onClick={() => onSubmitted(receipt.id)}>查看已有审核</button>
+      <Button {...actionStyle("outline")} htmlType="button" onClick={() => onSubmitted(receipt.id)}>查看已有审核</Button>
     </> : <>
     {!inline || hasConflicts ? <><h4>来源冲突：一次选择一项</h4>
     <p>对一项参数选择文件值或界面草稿值，再提交审核。其他草稿保留。</p>
     </> : null}
-    {!inline || hasConflicts || error || reviewerError ? <button type="button" className="button subtle" disabled={busy || loading || loadingReviewers} onClick={() => setReload((value) => value + 1)}>重新核对冲突</button> : null}
+    {!inline || hasConflicts || error || reviewerError ? <Button {...actionStyle("outline")} htmlType="button" disabled={busy || loading || loadingReviewers} onClick={() => setReload((value) => value + 1)}>重新核对冲突</Button> : null}
     {blockedReason ? <p role="alert">{blockedReason}</p> : null}
     {loading ? <p role="status">正在读取来源冲突…</p> : null}
     {loadingReviewers ? <p role="status">正在加载审核人…</p> : null}
@@ -166,20 +169,21 @@ export function WorkbenchCanonicalConflictDecision({ projectId, currentUserId, c
         const proofReady = conflictProofReady(candidate, preview, entry, choice);
         const label = choice === "file" ? "使用文件值" : "保留界面草稿值";
         const contentId = `${valueId}-${entryIndex}-${choice}`;
-        return <div key={choice}><label>
-          <input type="radio" name="canonical-conflict-decision"
+        return <div key={choice}>
+          <Radio name={`${valueId}-canonical-conflict-decision`}
             aria-describedby={contentId}
             checked={selected?.bindingId === entry.selectedBindingId && selected.draftId === entry.selectedDraftId && selected.choice === choice}
             disabled={!allowed || !proofReady || busy}
-            onChange={() => setSelected({ bindingId: entry.selectedBindingId, draftId: entry.selectedDraftId, choice })} />
-          {label}
-          {!proofReady ? <small> · 来源无法核对，暂不可选</small> : null}
-        </label><pre id={contentId} className="parameter-value-content" aria-label={`${label}：完整内容`} tabIndex={0 /* eslint-disable-line jsx-a11y/no-noninteractive-tabindex -- Complete conflict values support keyboard scrolling. */}>{proof.action === "delete" ? "删除" : proof.targetText ?? "缺失"}</pre></div>;
+            onChange={() => setSelected({ bindingId: entry.selectedBindingId, draftId: entry.selectedDraftId, choice })}>
+            {label}
+            {!proofReady ? <small> · 来源无法核对，暂不可选</small> : null}
+          </Radio>
+          <pre id={contentId} className="parameter-value-content" aria-label={`${label}：完整内容`} tabIndex={0 /* eslint-disable-line jsx-a11y/no-noninteractive-tabindex -- Complete conflict values support keyboard scrolling. */}>{proof.action === "delete" ? "删除" : proof.targetText ?? "缺失"}</pre></div>;
       })}
     </fieldset>)}
     {item && selected ? <details><summary>所选变更的核对信息</summary><code>{item.choices[selected.choice].decisionProofDigest}</code></details> : null}
     {(inline ? !receipt && (conflicts?.items.length || noConflicts) : conflicts?.items.length || reason) ? <>
-      <label className="configuration-workbench__source-review-reason">{inline ? "修改原因" : "决策理由"}<textarea value={reason} disabled={busy} onChange={(event) => setReason(event.target.value)} /></label>
+      <label className="configuration-workbench__source-review-reason">{inline ? "修改原因" : "决策理由"}<Input.TextArea value={reason} disabled={busy} onChange={(event) => setReason(event.target.value)} /></label>
       <label>指定软件审核人<SelectControl
         value={reviewerId}
         disabled={busy || loadingReviewers || Boolean(reviewerError)}
@@ -188,9 +192,9 @@ export function WorkbenchCanonicalConflictDecision({ projectId, currentUserId, c
         options={reviewers.length ? reviewers.map((reviewer) => ({ value: reviewer.userId, label: reviewer.name })) : [{ value: "", label: loadingReviewers ? "正在加载审核人…" : reviewerError ? "审核人加载失败" : "没有可用的另一名软件审核人" }]}
       /></label>
       {!loadingReviewers && !reviewerError && !reviewers.length ? <p role="status">需要另一名软件审核人。<a href={`/parameter-admin/projects/${encodeURIComponent(projectId)}/review-roles`} target="_blank" rel="noreferrer">配置审核角色</a></p> : null}
-      <button type="button" className="button primary" disabled={!(ready || singleReady)} onClick={() => { if (singleReady) void submitWithoutConflict(); else void submit(); }}>{busy ? "提交中…" : inline ? "提交审核" : "提交所选一项人工审核"}</button>
+      <Button {...actionStyle("primary")} htmlType="button" disabled={!(ready || singleReady)} onClick={() => { if (singleReady) void submitWithoutConflict(); else void submit(); }}>{busy ? "提交中…" : inline ? "提交审核" : "提交所选一项人工审核"}</Button>
     </> : null}
     </>}
-  </section>;
+  </section></DesignProvider>;
   return inlineTarget === undefined ? body : inlineTarget ? createPortal(body, inlineTarget) : null;
 }

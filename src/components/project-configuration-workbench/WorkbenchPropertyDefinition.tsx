@@ -1,3 +1,6 @@
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DefinitionDocumentation } from "@/components/parameters/DefinitionDocumentation";
 import type { ParameterTopologyRepository } from "@/application/ports/ParameterTopologyRepository";
@@ -76,8 +79,8 @@ export function WorkbenchPropertyDefinitionContent({ state, propertyName, organi
   const shape = detail?.valueShape;
   const schema = shape && typeof shape === "object" && "schema" in shape ? shape.schema : undefined;
   const constraints = formatDtsValueSchema(schema) || formatParameterConstraints(detail?.constraints);
-  return <section className="configuration-workbench__property-definition" aria-label="参数含义与约束">
-    {status === "loading" ? <p role="status">正在加载参数定义…</p> : error ? <p role="alert">{error} <button type="button" className="button subtle" onClick={retry}>重试定义</button><span className="muted">业务约束尚未校验，输入已保留。</span></p>
+  return <DesignProvider><section className="configuration-workbench__property-definition" aria-label="参数含义与约束">
+    {status === "loading" ? <p role="status">正在加载参数定义…</p> : error ? <p role="alert">{error} <Button {...actionStyle("outline")} htmlType="button" onClick={retry}>重试定义</Button><span className="muted">业务约束尚未校验，输入已保留。</span></p>
       : detail ? <>
         {detail.displayName !== propertyName ? <strong>{detail.displayName}</strong> : null}
         {detail.recommendedDefinition ? <p>此定义已弃用。推荐使用 <a href={withOrganizationScope(
@@ -88,7 +91,7 @@ export function WorkbenchPropertyDefinitionContent({ state, propertyName, organi
         <DefinitionExamples {...detail} />
       </> : <><p className="muted">当前属性没有唯一关联的参数定义，单位与业务约束尚不可用。</p>
         {status === "missing" || status === "ambiguous" ? <p role="note">{status === "ambiguous" ? "保存目标存在歧义" : "尚无可确认的保存目标"}，当前输入可保留在本地，暂不能保存为待审核草稿。</p> : null}</>}
-  </section>;
+  </section></DesignProvider>;
 }
 
 export function WorkbenchPropertyDefinition(props: DefinitionInput) {

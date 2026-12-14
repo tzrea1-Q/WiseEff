@@ -1,10 +1,11 @@
-import { useMemo, useRef, useState } from "react";
+import { Button, Checkbox, Input } from "antd";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { useId, useMemo, useRef, useState } from "react";
 import { generateSourceZip } from "@/domain/dts/sourceZip";
 import { configSetPackageLimits, configSetPackageManifestName, type ConfigSetImportBody, type ConfigSetImportPreview, type ConfigSetImportResult } from "@wiseeff/dto-schemas";
+import { FilePicker } from "@/components/common/FileDropZone";
 import { ModalDialog } from "@/components/common/ModalDialog";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { SelectControl } from "@/components/common/SelectControl";
 import { createConfigSetPackageClient } from "@/infrastructure/http/configSetPackageClient";
 import { WiseEffApiError } from "@/infrastructure/http/apiClient";
@@ -25,7 +26,12 @@ export function WorkbenchPackageImportDialog({ projectId, onDismiss, onApplied, 
   const [sourceFiles,setSourceFiles]=useState<Array<{sourceName:string;format:"dts"|"json"}>|null>(null);
   const [entryFile,setEntryFile]=useState(""),[overlays,setOverlays]=useState<string[]>([]),[includePaths,setIncludePaths]=useState(""),[defines,setDefines]=useState("");
   const [diagnostics, setDiagnostics] = useState<string[]>([]), [pending, setPending] = useState<"file" | "preview" | "apply" | null>(null);
-  const first = useRef<HTMLInputElement>(null), directoryInput=useRef<HTMLInputElement>(null), generation = useRef(0), fileGeneration=useRef(0);
+  const nameId = useId(), includePathsId = useId(), definesId = useId(), reasonId = useId();
+  const first = useRef<HTMLButtonElement>(null);
+  const archiveInput = useRef<HTMLInputElement>(null);
+  const directoryInput = useRef<HTMLInputElement>(null);
+  const generation = useRef(0), fileGeneration = useRef(0);
+  const [fileLabel, setFileLabel] = useState("");
   const mutation = useRef<{ proofToken: string; reason: string; clientMutationId: string } | null>(null);
   function invalidate() { generation.current += 1; setPending(current=>current==="file"?current:null); setPreview(null); setError(""); setDiagnostics([]); setRebind(false); mutation.current = null; }
   function showError(cause: unknown, unknownResult = false) {
@@ -39,6 +45,9 @@ export function WorkbenchPackageImportDialog({ projectId, onDismiss, onApplied, 
     invalidate(); const selected=++fileGeneration.current; setPending(null);setArchive(null);setSourceFiles(null);setEntryFile("");setOverlays([]);setIncludePaths("");setDefines("");
     if (!files?.length) return;
     const selectedFiles=Array.from(files),zipInput=selectedFiles.length===1&&selectedFiles[0]!.name.toLowerCase().endsWith(".zip");
+    const folder = selectedFiles[0]?.webkitRelativePath?.split("/")[0];
+    setFileLabel(folder ? `${folder} · ${selectedFiles.length} 个文件` :
+      selectedFiles.length === 1 ? selectedFiles[0]!.name : `已选择 ${selectedFiles.length} 个文件`);
     originalArchive.current = zipInput ? selectedFiles[0] : undefined;
     // A selected unpacked export carries an extra directory segment outside its frozen paths.
     const directoryManifest = selectedFiles.find(file => file.name === configSetPackageManifestName
@@ -117,25 +126,47 @@ export function WorkbenchPackageImportDialog({ projectId, onDismiss, onApplied, 
     } finally { setPending(null); }
   }
   const locked = pending === "apply" || Boolean(mutation.current);
-  return <ModalDialog open onDismiss={pending ? undefined : onDismiss} initialFocusRef={first} describedBy
+  function selectFiles(input: HTMLInputElement) {
+    if (input.files?.length && !locked && !pending) void chooseFiles(input.files);
+    input.value = "";
+  }
+  return <DesignProvider><ModalDialog open onDismiss={pending ? undefined : onDismiss} initialFocusRef={first} describedBy
     className="review-dialog submission-dialog configuration-workbench__package-import" backdropClassName="param-admin-modal-backdrop">
     {({ titleId, descriptionId }) => <>
       <header><h2 id={titleId}>导入完整配置</h2><p id={descriptionId}>导入项目原始文件、目录或 ZIP；也可重现 WiseEff 导出包。项目文件与参数身份将重新生成。</p></header>
       <div className="review-dialog__body" aria-busy={Boolean(pending)}>
-        <label>配置包<Input ref={first} type="file" multiple accept=".zip,.dts,.dtsi,.dtso,.h,.hpp,.json" disabled={Boolean(pending) || locked}
-          onChange={event => { if(directoryInput.current)directoryInput.current.value="";void chooseFiles(event.target.files); }} /></label>
-        <label>源码目录<Input ref={directoryInput} type="file" multiple {...{webkitdirectory:""}} disabled={Boolean(pending)||locked} onChange={event=>{if(first.current)first.current.value="";void chooseFiles(event.target.files);}} /></label>
-        <label>配置名称<Input value={name} maxLength={120} disabled={locked} onChange={event => { invalidate(); setName(event.target.value); }} /></label>
+        <div className="configuration-workbench__package-pickers">
+          <Button {...actionStyle("outline")} htmlType="button" ref={first} disabled={Boolean(pending) || locked}
+            onClick={() => archiveInput.current?.click()}>选择配置包</Button>
+          <FilePicker ref={archiveInput} aria-label="配置包" multiple accept=".zip,.dts,.dtsi,.dtso,.h,.hpp,.json"
+            disabled={Boolean(pending) || locked} onChange={event => selectFiles(event.currentTarget)} />
+          <Button {...actionStyle("outline")} htmlType="button" disabled={Boolean(pending) || locked}
+            onClick={() => directoryInput.current?.click()}>选择源码目录</Button>
+          <FilePicker ref={directoryInput} aria-label="源码目录" multiple directory
+            disabled={Boolean(pending) || locked} onChange={event => selectFiles(event.currentTarget)} />
+          <span aria-live="polite" className="configuration-workbench__package-path">{fileLabel}</span>
+        </div>
+        <label htmlFor={nameId}>配置名称<Input id={nameId} value={name} maxLength={120} disabled={locked} onChange={event => { invalidate(); setName(event.target.value); }} /></label>
         {!sourceFiles?<label>源码归属<SelectControl ariaLabel="源码归属" value={ownership} disabled={locked} onValueChange={value => { invalidate(); setOwnership(value); }}
           options={[{value:"reuse",label:"复用精确共享版本"},{value:"private",label:"全部作为项目私有源码"}]} /></label>
         :<section aria-label="原始源码构建选择">
           <label>入口 DTS<SelectControl ariaLabel="入口 DTS" value={entryFile} disabled={locked} onValueChange={value=>{invalidate();setEntryFile(value);setOverlays(current=>current.filter(path=>path!==value));}} options={[{value:"",label:sourceFiles.some(file=>file.format==="dts")?"选择项目入口":"JSON 配置（无需 DTS 入口）"},...sourceFiles.filter(file=>/\.(dts|dtsi)$/u.test(file.sourceName)).map(file=>({value:file.sourceName,label:file.sourceName}))]} /></label>
           {sourceFiles.some(file=>/\.(dts|dtsi|dtso)$/u.test(file.sourceName)&&file.sourceName!==entryFile)?<fieldset disabled={locked}><legend>覆盖文件（可选，按顺序应用）</legend>
             {[...overlays,...sourceFiles.filter(file=>/\.(dts|dtsi|dtso)$/u.test(file.sourceName)&&file.sourceName!==entryFile&&!overlays.includes(file.sourceName)).map(file=>file.sourceName)].map((path,index)=><div className="configuration-workbench__package-overlay" key={path}>
-              <label><input type="checkbox" aria-label={`覆盖文件 ${path}`} checked={overlays.includes(path)} onChange={event=>{invalidate();setOverlays(current=>event.target.checked?[...current,path]:current.filter(value=>value!==path));}} />{index<overlays.length?`${index+1}. `:null}<span>{path}</span></label>
-              {overlays.length>1&&index<overlays.length?<Button variant="ghost" aria-label={`上移 ${path}`} disabled={index===0} onClick={()=>{invalidate();setOverlays(current=>{const next=[...current];[next[index-1],next[index]]=[next[index]!,next[index-1]!];return next;});}}>上移</Button>:null}
+              <Checkbox disabled={locked} aria-label={`覆盖文件 ${path}`} checked={overlays.includes(path)} onChange={event=>{invalidate();setOverlays(current=>event.target.checked?[...current,path]:current.filter(value=>value!==path));}}>{index<overlays.length?`${index+1}. `:null}<span>{path}</span></Checkbox>
+              {overlays.length>1&&index<overlays.length?<Button {...actionStyle("ghost")} htmlType="button" aria-label={`上移 ${path}`} disabled={locked || index===0} onClick={()=>{invalidate();setOverlays(current=>{const next=[...current];[next[index-1],next[index]]=[next[index]!,next[index-1]!];return next;});}}>上移</Button>:null}
             </div>)}</fieldset>:null}
-          <details><summary>构建设置</summary><label>include 搜索目录（每行一个）<Textarea value={includePaths} disabled={locked} onChange={event=>{invalidate();setIncludePaths(event.target.value);}} /></label><label>构建宏（每行 NAME=VALUE）<Textarea value={defines} disabled={locked} onChange={event=>{invalidate();setDefines(event.target.value);}} /></label></details>
+          <details>
+            <summary>构建设置</summary>
+            <label htmlFor={includePathsId}>include 搜索目录（每行一个）
+              <Input.TextArea id={includePathsId} value={includePaths} disabled={locked}
+                onChange={event => { invalidate(); setIncludePaths(event.target.value); }} />
+            </label>
+            <label htmlFor={definesId}>构建宏（每行 NAME=VALUE）
+              <Input.TextArea id={definesId} value={defines} disabled={locked}
+                onChange={event => { invalidate(); setDefines(event.target.value); }} />
+            </label>
+          </details>
         </section>}
         <p>{ownership === "reuse" ? "只引用当前可用的相同发布版本，后续发布不会自动更新本项目。" : "保留全部原始源码及构建输入，不创建共享资源或共享引用。"}</p>
         {pending ? <p role="status">{pending === "file" ? "正在读取配置包…" : pending === "preview" ? "正在验证原始源码、版本与构建…" : "正在导入配置…"}</p> : null}
@@ -144,16 +175,16 @@ export function WorkbenchPackageImportDialog({ projectId, onDismiss, onApplied, 
           {preview.sharedVersions.length ? <ul aria-label="固定共享版本">{preview.sharedVersions.map((row, index) => <li key={index}>{row.name} · 版本 {row.version}<span className="configuration-workbench__package-path"> · 目录：{row.mountPath || "根目录"}</span></li>)}</ul> : null}
           <ul aria-label="配置包文件">{preview.members.map(row => <li key={row.sourceName}><span className="configuration-workbench__package-path">{row.sourceName}</span> · {row.ownership === "shared" ? "共享只读" : "项目私有"}</li>)}</ul>
           {preview.diagnostics.map((row, index) => <p key={index}>{row.message}</p>)}
-          <label>导入原因<Input value={reason} maxLength={2000} disabled={locked} onChange={event => setReason(event.target.value)} /></label>
+          <label htmlFor={reasonId}>导入原因<Input id={reasonId} value={reason} maxLength={2000} disabled={locked} onChange={event => setReason(event.target.value)} /></label>
         </section> : null}
         {error ? <p role="alert">{error}</p> : null}
-        {rebind && originalArchive.current && onRebind && <Button variant="outline"
+        {rebind && originalArchive.current && onRebind && <Button {...actionStyle("outline")} htmlType="button"
           onClick={() => onRebind(originalArchive.current!)}>在当前配置中恢复项目源码</Button>}
         {diagnostics.length ? <ul aria-label="来源校验诊断">{diagnostics.map((message, index) => <li key={index}>{message}</li>)}</ul> : null}
       </div>
-      <footer className="review-dialog__footer"><Button variant="outline" disabled={Boolean(pending)} onClick={onDismiss}>取消</Button>
-        {preview ? <Button disabled={Boolean(pending) || !reason.trim()} onClick={() => void apply()}>{pending === "apply" ? "正在导入…" : mutation.current ? "重试同一操作" : "确认导入"}</Button>
-          : <Button disabled={Boolean(pending) || !archive || !name.trim()||Boolean(sourceFiles?.some(file=>file.format==="dts")&&!entryFile)} onClick={() => void inspect()}>{pending === "preview" ? "正在验证…" : "预览导入"}</Button>}</footer>
+      <footer className="review-dialog__footer"><Button {...actionStyle("outline")} htmlType="button" disabled={Boolean(pending)} onClick={onDismiss}>取消</Button>
+        {preview ? <Button {...actionStyle("primary")} htmlType="button" disabled={Boolean(pending) || !reason.trim()} onClick={() => void apply()}>{pending === "apply" ? "正在导入…" : mutation.current ? "重试同一操作" : "确认导入"}</Button>
+          : <Button {...actionStyle("primary")} htmlType="button" disabled={Boolean(pending) || !archive || !name.trim()||Boolean(sourceFiles?.some(file=>file.format==="dts")&&!entryFile)} onClick={() => void inspect()}>{pending === "preview" ? "正在验证…" : "预览导入"}</Button>}</footer>
     </>}
-  </ModalDialog>;
+  </ModalDialog></DesignProvider>;
 }

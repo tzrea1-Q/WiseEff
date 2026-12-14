@@ -479,6 +479,19 @@ describe("Ant Design boundary", () => {
     }
     expect(scan(action, "src/components/admin/ModuleDefinitionForm.tsx").length).toBeGreaterThan(0);
   });
+  it("keeps project and review controls inside the shared design boundary", () => {
+    const controls = 'import { Button } from "antd"; const x = <DesignProvider><Button /></DesignProvider>';
+    for (const file of [
+      "src/ProjectParameterInitializationWizard.tsx",
+      "src/components/parameter-topology/DtsBindingDetailDialog.tsx",
+      "src/components/project-configuration-workbench/WorkbenchCommandBar.tsx",
+      "src/components/project-configuration-workbench/WorkbenchTaskDock.tsx",
+      "src/features/parameter-review/ReviewInboxActions.tsx"
+    ]) {
+      expect(scan(controls, file)).toEqual([]);
+      expect(scan(controls + 'const y = <><input type="file" hidden /><button /></>;', file)).toHaveLength(2);
+    }
+  });
   it("only permits one hidden OS file picker inside member import", () => {
     const file = "src/features/organization/UserImportDialog.tsx";
     const picker = '<input type="file" hidden />';

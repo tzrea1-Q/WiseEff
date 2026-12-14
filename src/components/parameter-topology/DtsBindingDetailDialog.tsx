@@ -1,14 +1,14 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { Button, Input } from "antd";
 import { FlaskConical } from "lucide-react";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { ParameterInspectorDialog } from "@/components/parameters/ParameterInspectorDialog";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { ParameterValueDiff } from "@/components/ParameterValueDiff";
 import { DefinitionDocumentation } from "@/components/parameters/DefinitionDocumentation";
 import { ViewSwitch } from "@/components/ui/view-switch";
 import { TabPanel } from "@/components/ui/tab-panel";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { formatModulePathLabel } from "@/domain/modules/moduleTree";
 import { formatDtsRawValueForUi, formatDtsValueForUi, isDtsEmptyValueAllowed } from "@/domain/parameter-topology/formatDtsRawValueForUi";
 import { parseDtsValue } from "@/domain/parameter-topology/parseDtsValue";
@@ -161,6 +161,14 @@ export function DtsBindingDetailDialog({
   }
   const writable = Boolean(onDraftChange && onSaveDraft);
   const locked = pending || !canEdit;
+  const targetField = {
+    id: `${id}-target`,
+    "aria-label": "目标值",
+    "aria-invalid": Boolean(syntaxError),
+    "aria-describedby": syntaxError ? `${id}-syntax` : undefined,
+    status: syntaxError ? "error" : undefined,
+    disabled: locked
+  } as const;
   const canonical = specDetail && "revisionId" in specDetail ? specDetail : null;
   const legacy = specDetail && !("revisionId" in specDetail) ? specDetail : null;
   const currentDefinition = latestStatus === "ready" && latestDefinition?.definitionId === (row.definitionId ?? row.parameterSpecId)
@@ -195,7 +203,7 @@ export function DtsBindingDetailDialog({
     onUseCompareAsDraft?.(input); setFeedback(null); setTab("configuration");
   };
   const tabs = [["configuration", "配置"], ["history", "变更历史"], ["compare", "跨项目对比"], ["source", "配置来源"]];
-  return <>
+  return <DesignProvider>
     <ParameterInspectorDialog
       title={`${name} · 参数详情`} propertyKey={row.propertyKey}
       subtitle={`${baseProjectName} · ${row.instanceName || row.driverModule || "项目配置"}`}
@@ -206,10 +214,10 @@ export function DtsBindingDetailDialog({
       tabs={<ViewSwitch variant="tabs" ariaLabel="参数详情内容" value={tab} onValueChange={selectTab} items={tabs.map(([key, label]) => ({ value: key, label, id: `${id}-${key}-tab`, panelId: `${id}-${key}-panel` }))} />}
       feedback={feedback ? <p role={feedback.error ? "alert" : "status"} className={feedback.error ? "parameter-inspector__error" : "parameter-inspector__success"}>{feedback.message}</p> : <p>关闭会保留本次输入；草稿不会直接改变生效配置。</p>}
       actions={<>
-        <Button variant="outline" onClick={onClose} disabled={pending}>关闭</Button>
+        <Button {...actionStyle("outline")} htmlType="button" onClick={onClose} disabled={pending}>关闭</Button>
         {writable ? <>
-          <Button variant="ghost" onClick={() => { onResetDraft?.(); setFeedback(null); }} disabled={locked || !hasLocalChanges}>放弃本地修改</Button>
-          <Button disabled={locked || !hasLocalChanges || Boolean(syntaxError) || !value.reason.trim()} onClick={() => void save()}>{pending ? "保存中…" : "保存草稿"}</Button>
+          <Button {...actionStyle("ghost")} htmlType="button" onClick={() => { onResetDraft?.(); setFeedback(null); }} disabled={locked || !hasLocalChanges}>放弃本地修改</Button>
+          <Button {...actionStyle("primary")} htmlType="button" disabled={locked || !hasLocalChanges || Boolean(syntaxError) || !value.reason.trim()} onClick={() => void save()}>{pending ? "保存中…" : "保存草稿"}</Button>
         </> : null}
       </>}
     >
@@ -225,7 +233,7 @@ export function DtsBindingDetailDialog({
                 {description ? <p>{description}</p> : null}<DefinitionDocumentation documentation={documentation} />
                 <DefinitionExamples {...(currentDefinition ?? canonical)} jsonLabel={currentDefinition ? "最新目录示例（仅供参考）" : "示例（仅供参考）"} />
                 {specDetailStatus === "loading" ? <p role="status">正在加载规格详情…</p> : null}
-                {specDetailStatus === "error" ? <div role="alert" aria-label="规格详情加载失败"><p>{specDetailErrorMessage || "参数说明加载失败，当前配置仍可查看。"}</p><Button variant="outline" onClick={onRetrySpecDetail}>重试规格详情</Button></div> : null}
+                {specDetailStatus === "error" ? <div role="alert" aria-label="规格详情加载失败"><p>{specDetailErrorMessage || "参数说明加载失败，当前配置仍可查看。"}</p><Button {...actionStyle("outline")} htmlType="button" onClick={onRetrySpecDetail}>重试规格详情</Button></div> : null}
                 <dl>{currentDisplay ? <div><dt>当前值</dt><dd><pre className="parameter-value-content" role="region" aria-label="当前生效值" tabIndex={0 /* eslint-disable-line jsx-a11y/no-noninteractive-tabindex -- Full parameter values must support keyboard scrolling. */}>{currentDisplay}</pre></dd></div> : null}<Field label="单位" value={unit} /><Field label="约束" value={constraints} /><Field label="所属模块" value={formatModulePathLabel(row.modulePath, row.moduleName)} /><Field label="重要性" value={{ high: "高", medium: "中", low: "低" }[row.importance]} />
                   {legacy?.exampleValue != null ? <Field label="示例值（示意，非推荐）" value={typeof legacy.exampleValue === "string" ? legacy.exampleValue : JSON.stringify(legacy.exampleValue)} /> : null}
                   {legacy?.schemaDefault != null ? <Field label="规格默认" value={JSON.stringify(legacy.schemaDefault)} /> : null}
@@ -235,38 +243,58 @@ export function DtsBindingDetailDialog({
               </section>
               {writable ? <section className="parameter-inspector__editor" aria-label="项目配置修改"><h3>项目配置</h3>
                 {!canEdit ? <p role="status">当前状态暂不可编辑，已有输入已保留。</p> : null}
-                {emptyProperty ? <fieldset disabled={locked}><legend>目标属性状态</legend><div className="parameter-inspector__value-actions"><Button variant="outline" aria-pressed={!isDelete} onClick={() => update({ action: "set", rawValue: "" })}>{row.effectiveValue.kind === "boolean" ? "属性存在（启用）" : "保留空属性"}</Button><Button variant="outline" aria-pressed={isDelete} onClick={() => update({ action: "delete", rawValue: "" })}>移除属性</Button></div><p className="parameter-inspector__hint">属性存在时无需填写字面值，移除仍须审核。</p></fieldset> : <>
+                {emptyProperty ? <fieldset disabled={locked}>
+                  <legend>目标属性状态</legend>
+                  <div className="parameter-inspector__value-actions">
+                    <Button {...actionStyle("outline")} htmlType="button" disabled={locked} aria-pressed={!isDelete}
+                      onClick={() => update({ action: "set", rawValue: "" })}>{row.effectiveValue.kind === "boolean" ? "属性存在（启用）" : "保留空属性"}</Button>
+                    <Button {...actionStyle("outline")} htmlType="button" disabled={locked} aria-pressed={isDelete}
+                      onClick={() => update({ action: "delete", rawValue: "" })}>移除属性</Button>
+                  </div>
+                  <p className="parameter-inspector__hint">属性存在时无需填写字面值，移除仍须审核。</p>
+                </fieldset> : <>
                   <label htmlFor={`${id}-target`}>目标值{unit ? <span> · {unit}</span> : null}</label>
-                  {isDelete ? <p role="status">已选择移除属性，提交审核通过后生效。</p> : scalar ? <Input id={`${id}-target`} aria-label="目标值" value={scalarText} disabled={locked} aria-invalid={Boolean(syntaxError)} aria-describedby={syntaxError ? `${id}-syntax` : undefined} onChange={event => update({ rawValue: event.target.value.trim() ? `${row.effectiveValue.kind === "cells" && row.effectiveValue.bits !== 32 ? `/bits/ ${row.effectiveValue.bits} ` : ""}<${event.target.value}>` : "", action: "set" })} /> : <Textarea id={`${id}-target`} aria-label="目标值" value={value.rawValue} disabled={locked} rows={complexEditorRows(value.rawValue)} spellCheck={false} aria-invalid={Boolean(syntaxError)} aria-describedby={syntaxError ? `${id}-syntax` : undefined} onChange={event => update({ rawValue: event.target.value, action: "set" })} />}
-                  <details className="parameter-inspector__technical"><summary>更多修改操作</summary><Button variant="outline" disabled={locked} onClick={() => update({ action: isDelete ? "set" : "delete", rawValue: isDelete ? row.rawValue : "" })}>{isDelete ? "保留属性" : "移除属性"}</Button></details>
+                  {isDelete ? <p role="status">已选择移除属性，提交审核通过后生效。</p> : scalar ? (
+                    <Input {...targetField} data-slot="input" value={scalarText} onChange={event => {
+                      const text = event.target.value;
+                      const prefix = row.effectiveValue.kind === "cells" && row.effectiveValue.bits !== 32 ? `/bits/ ${row.effectiveValue.bits} ` : "";
+                      update({ rawValue: text.trim() ? `${prefix}<${text}>` : "", action: "set" });
+                    }} />
+                  ) : (
+                    <Input.TextArea {...targetField} data-slot="textarea" value={value.rawValue} rows={complexEditorRows(value.rawValue)}
+                      spellCheck={false} onChange={event => update({ rawValue: event.target.value, action: "set" })} />
+                  )}
+                  <details className="parameter-inspector__technical"><summary>更多修改操作</summary><Button {...actionStyle("outline")} htmlType="button" disabled={locked} onClick={() => update({ action: isDelete ? "set" : "delete", rawValue: isDelete ? row.rawValue : "" })}>{isDelete ? "保留属性" : "移除属性"}</Button></details>
                 </>}
                 {syntaxError ? <p id={`${id}-syntax`} className="parameter-inspector__error">{syntaxError}</p> : null}
-                <label htmlFor={`${id}-reason`}>修改原因</label><Textarea id={`${id}-reason`} value={value.reason} disabled={locked} placeholder="说明修改目的及依据" rows={3} onChange={event => update({ reason: event.target.value })} />
+                <label htmlFor={`${id}-reason`}>修改原因</label>
+                <Input.TextArea data-slot="textarea" id={`${id}-reason`} value={value.reason} disabled={locked}
+                  placeholder="说明修改目的及依据" rows={3} onChange={event => update({ reason: event.target.value })} />
                 <div className="parameter-inspector__preview"><h4>变更预览</h4><ParameterValueDiff baseValue={currentDisplay} targetValue={targetDisplay} /></div>
               </section> : null}
             </div>
           </TabPanel>
           <TabPanel id={`${id}-history-panel`} aria-labelledby={`${id}-history-tab`} hidden={tab !== "history"}>
-            {historyStatus === "loading" ? <p role="status">正在加载历史…</p> : historyStatus === "error" ? <div role="alert" aria-label="历史加载失败"><p>{historyErrorMessage || "历史加载失败。"}</p><Button variant="outline" onClick={onRetryHistory}>重试历史</Button></div> : historyEntries.length ? <DtsBindingHistoryDiffDialog embedded propertyKey={row.propertyKey} effectiveValue={row.effectiveValue} historyEntries={historyEntries} onClose={onClose} /> : <p>暂无历史记录。</p>}
+            {historyStatus === "loading" ? <p role="status">正在加载历史…</p> : historyStatus === "error" ? <div role="alert" aria-label="历史加载失败"><p>{historyErrorMessage || "历史加载失败。"}</p><Button {...actionStyle("outline")} htmlType="button" onClick={onRetryHistory}>重试历史</Button></div> : historyEntries.length ? <DtsBindingHistoryDiffDialog embedded propertyKey={row.propertyKey} effectiveValue={row.effectiveValue} historyEntries={historyEntries} onClose={onClose} /> : <p>暂无历史记录。</p>}
           </TabPanel>
           <TabPanel id={`${id}-compare-panel`} aria-labelledby={`${id}-compare-tab`} hidden={tab !== "compare"}>
-            {compareStatus === "loading" ? <p role="status">正在加载对比…</p> : compareStatus === "error" ? <div role="alert" aria-label="对比加载失败"><p>{compareErrorMessage || "对比加载失败。"}</p><Button variant="outline" onClick={onRetryCompare}>重试对比</Button></div> : compareEntries.length ? <DtsBindingCompareDialog embedded propertyKey={row.propertyKey} baseBindingId={row.bindingId} baseProjectId={baseProjectId} baseProjectName={baseProjectName} baseRawValue={row.rawValue} baseEffectiveValue={row.effectiveValue} peers={compareEntries} canEdit={canEdit && !pending} onClose={onClose} onUseCompareAsDraft={onUseCompareAsDraft ? useComparison : undefined} /> : <p>暂无其他项目的对比数据。</p>}
+            {compareStatus === "loading" ? <p role="status">正在加载对比…</p> : compareStatus === "error" ? <div role="alert" aria-label="对比加载失败"><p>{compareErrorMessage || "对比加载失败。"}</p><Button {...actionStyle("outline")} htmlType="button" onClick={onRetryCompare}>重试对比</Button></div> : compareEntries.length ? <DtsBindingCompareDialog embedded propertyKey={row.propertyKey} baseBindingId={row.bindingId} baseProjectId={baseProjectId} baseProjectName={baseProjectName} baseRawValue={row.rawValue} baseEffectiveValue={row.effectiveValue} peers={compareEntries} canEdit={canEdit && !pending} onClose={onClose} onUseCompareAsDraft={onUseCompareAsDraft ? useComparison : undefined} /> : <p>暂无其他项目的对比数据。</p>}
           </TabPanel>
           <TabPanel id={`${id}-source-panel`} aria-labelledby={`${id}-source-tab`} hidden={tab !== "source"}>
             <h3>配置来源</h3><dl><Field label="来源文件" value={row.sourceFileName || "未提供"} /><Field label="节点路径" value={row.sourceNodePath || row.topologyPath || "未提供"} /><Field label="源码行" value={row.sourceLine ? String(row.sourceLine) : null} /><Field label="器件 / 驱动" value={[row.instanceName, row.driverModule, row.compatible].filter(Boolean).join(" · ")} /></dl>
             <h4>当前参数配置片段</h4><pre><code>{`${row.propertyKey}${row.rawValue.trim() ? ` = ${formatDtsRawValueForUi(row.rawValue)}` : ""};`}</code></pre>
             <h4>配置生效顺序</h4>
-            {loadingProof ? <p role="status">正在加载配置来源…</p> : proof?.error ? <div role="alert"><p>{proof.error}</p><Button variant="outline" onClick={() => setProvenanceRetry(token => token + 1)}>重试配置来源</Button></div>
+            {loadingProof ? <p role="status">正在加载配置来源…</p> : proof?.error ? <div role="alert"><p>{proof.error}</p><Button {...actionStyle("outline")} htmlType="button" onClick={() => setProvenanceRetry(token => token + 1)}>重试配置来源</Button></div>
               : effects.length ? <ol aria-label="配置生效顺序">{effects.map(effect => <li key={effect.id}>
                 <span>{{ set: "设置", override: "覆盖", delete: "删除" }[effect.effectKind]}</span>{" "}
                 {effect.source ? <span>{effect.source.sourceName}{effect.source.startLine != null ? `:${effect.source.startLine}` : ""}</span> : null}{" "}
                 {effect.effectKind !== "delete" && (effect.rawText ?? effect.valueText) != null ? <code>{formatDtsRawValueForUi((effect.rawText ?? effect.valueText)!)}</code> : null}
               </li>)}</ol> : <p>当前修订未记录此属性的配置来源。</p>}
-            <div className="parameter-inspector__value-actions">{onOpenSource ? <Button variant="outline" disabled={pending} onClick={onOpenSource}>在源码中定位</Button> : null}{onStartDtsReload ? <Button variant="outline" disabled={pending} onClick={onStartDtsReload}><FlaskConical size={16} aria-hidden="true" />带入 DTS 调试</Button> : null}</div>
+            <div className="parameter-inspector__value-actions">{onOpenSource ? <Button {...actionStyle("outline")} htmlType="button" disabled={pending} onClick={onOpenSource}>在源码中定位</Button> : null}{onStartDtsReload ? <Button {...actionStyle("outline")} htmlType="button" disabled={pending} onClick={onStartDtsReload}><FlaskConical size={16} aria-hidden="true" />带入 DTS 调试</Button> : null}</div>
             <details className="parameter-inspector__technical"><summary>技术详情</summary><dl><Field label="绑定标识" value={row.bindingId} /><Field label="定义标识" value={row.definitionId || row.parameterSpecId} /><Field label="固定修订" value={row.effectiveRevisionId || row.parameterSpecVersionId} /><Field label="来源实例" value={row.sourceOccurrenceId} /></dl></details>
           </TabPanel>
     </ParameterInspectorDialog>
     <ConfirmDialog open={Boolean(compareReplacement)} title="替换未保存的修改？" description="引用的项目配置将替换当前目标值和修改原因，其他参数的输入不受影响。" confirmLabel="引用并替换" cancelLabel="继续编辑" onCancel={() => setCompareReplacement(null)} onConfirm={() => { if (compareReplacement) onUseCompareAsDraft?.(compareReplacement); setCompareReplacement(null); setTab("configuration"); setFeedback(null); }} />
-  </>;
+  </DesignProvider>;
 }
 import { formatParameterConstraints } from "@/domain/parameter-topology/formatParameterConstraints";

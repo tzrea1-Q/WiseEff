@@ -105,6 +105,36 @@ describe("whole-DTS source review", () => {
     await waitFor(() => expect(f.review).toHaveBeenCalledWith("project", "request", { decision: "reject", proofDigest: pending.proofDigest, note: undefined }));
   });
 
+  it("locks review controls until a failed write settles and retries with the same note and proof", async () => {
+    const f = setup();
+    let fail!: (reason: Error) => void;
+    f.review.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
+    render(f.element());
+    const note = await screen.findByRole("textbox", { name: "DTS 审核说明" });
+    const approve = screen.getByRole("button", { name: "批准并应用 DTS" });
+    expect(approve).toHaveAttribute("data-primary-action", "true");
+    expect(approve).toHaveAttribute("type", "button");
+    fireEvent.change(note, { target: { value: "  已核对  " } });
+    fireEvent.click(approve);
+    expect(note).toBeDisabled();
+    expect(approve).toBeDisabled();
+    expect(screen.getByRole("button", { name: "刷新状态" })).toBeDisabled();
+    fireEvent.click(approve);
+    expect(f.review).toHaveBeenCalledOnce();
+    await act(async () => { fail(new Error("network error")); });
+    expect(screen.getByRole("alert")).toBeVisible();
+    expect(note).toBeEnabled();
+    expect(note).toHaveValue("  已核对  ");
+    expect(f.changed).not.toHaveBeenCalled();
+    fireEvent.click(approve);
+    await waitFor(() => expect(f.changed).toHaveBeenCalledOnce());
+    expect(f.review).toHaveBeenCalledTimes(2);
+    expect(f.review.mock.calls[1]).toEqual(f.review.mock.calls[0]);
+    expect(f.review).toHaveBeenLastCalledWith("project", "request", {
+      decision: "approve", proofDigest: pending.proofDigest, note: "已核对"
+    });
+  });
+
   it("unlocks a refreshed scope while an older operation is pending and ignores its late response", async () => {
     const f = setup();
     let resolveReview!: (request: SourceRevisionRequest) => void;

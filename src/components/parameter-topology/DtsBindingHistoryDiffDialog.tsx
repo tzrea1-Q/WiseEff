@@ -1,11 +1,13 @@
+import { Button } from "antd";
 import { CircleX } from "lucide-react";
 
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { DiffCodeBlock } from "@/components/parameter-compare/ParameterDiffViews";
 import { formatAuditAbsoluteTime } from "@/domain/audit/formatAuditTime";
 import { formatDtsValueForUi } from "@/domain/parameter-topology/formatDtsRawValueForUi";
 import type { DtsValue } from "@/domain/parameter-topology/types";
-import { Button } from "@/components/ui/button";
 
 export type BindingHistoryDiffEntry = {
   id: string;
@@ -84,7 +86,7 @@ export function DtsBindingHistoryDiffDialog({
   </div>;
   if (embedded) return content;
   return (
-    <ModalDialog
+    <DesignProvider><ModalDialog
       open
       onDismiss={onClose}
       className="parameter-history-diff-dialog dts-binding-history-diff-dialog"
@@ -100,20 +102,19 @@ export function DtsBindingHistoryDiffDialog({
               按提交顺序查看历史修订带来的参数值变化。
             </p>
           </div>
-          <Button type="button" variant="ghost" size="icon-sm" aria-label="关闭历史差异" onClick={onClose}>
-            <CircleX size={22} strokeWidth={1.75} aria-hidden="true" />
-          </Button>
+          <Button {...actionStyle("ghost", "sm")} htmlType="button" aria-label="关闭历史差异" onClick={onClose}
+            icon={<CircleX size={22} strokeWidth={1.75} aria-hidden="true" />} />
         </header>
 
         {content}
 
         <footer className="parameter-history-diff-dialog__footer">
-          <Button type="button" variant="outline" onClick={onClose}>
+          <Button {...actionStyle("outline")} htmlType="button" onClick={onClose}>
             关闭
           </Button>
         </footer>
         </>
       )}
-    </ModalDialog>
+    </ModalDialog></DesignProvider>
   );
 }

@@ -114,6 +114,9 @@ describe("DtsBindingDraftTray", () => {
     expect(within(tray).getByLabelText("软件审核人")).toBeInTheDocument();
     await selectControlOption(within(tray).getByLabelText("软件审核人"), "u-sw");
     const submit = within(tray).getByRole("button", { name: /^提交审核/ });
+    expect(submit).toHaveClass("we-ant-btn");
+    expect(submit).toHaveAttribute("data-primary-action", "true");
+    expect(within(tray).getByRole("button", { name: "移出本轮修改" })).toHaveAttribute("data-variant", "outline");
     expect(submit).toBeEnabled();
     fireEvent.click(submit);
     await waitFor(() => expect(onSubmitCanonical).toHaveBeenCalledWith({

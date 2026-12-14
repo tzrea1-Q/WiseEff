@@ -1,3 +1,7 @@
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
+
 export type WorkbenchSetupGateProps = {
   configSetsLoading: boolean;
   configSetsError: string;
@@ -27,30 +31,30 @@ export function WorkbenchSetupGate({
 
   if (configSetsError) {
     return (
-      <div className="configuration-workbench__setup-state" role="alert">
+      <DesignProvider><div className="configuration-workbench__setup-state" role="alert">
         <strong>配置加载失败</strong>
         <p>{configSetsError}</p>
-        <button className="button subtle" type="button" onClick={onConfigSetsRetry}>
+        <Button {...actionStyle("outline")} htmlType="button" onClick={onConfigSetsRetry}>
           重试配置
-        </button>
-      </div>
+        </Button>
+      </div></DesignProvider>
     );
   }
 
   if (!selectedConfigSet) {
     return (
-      <div className="configuration-workbench__setup-state" role="status">
+      <DesignProvider><div className="configuration-workbench__setup-state" role="status">
         <strong>项目还没有配置</strong>
         {canAdmin ? (
           <>
             <p>先创建配置，再添加需要管理的文件。</p>
-            {onCreateConfigSet ? <button className="button primary" type="button" onClick={onCreateConfigSet}>新建配置</button> : <p>在「配置」菜单中选择「新建配置…」。</p>}
-            {onImportPackage ? <button className="button subtle" type="button" onClick={onImportPackage}>导入完整配置…</button> : null}
+            {onCreateConfigSet ? <Button {...actionStyle("primary")} htmlType="button" onClick={onCreateConfigSet}>新建配置</Button> : <p>在「配置」菜单中选择「新建配置…」。</p>}
+            {onImportPackage ? <Button {...actionStyle("outline")} htmlType="button" onClick={onImportPackage}>导入完整配置…</Button> : null}
           </>
         ) : (
           <p>请联系项目管理员创建配置并添加文件。</p>
         )}
-      </div>
+      </div></DesignProvider>
     );
   }
 

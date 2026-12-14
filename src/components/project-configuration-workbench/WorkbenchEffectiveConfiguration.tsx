@@ -1,3 +1,6 @@
+import { Button, Input } from "antd";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { useState, type MouseEvent } from "react";
 import type { ProjectLocalOverrideInput } from "@/application/ports/ParameterFileRepository";
 import type { DtsStructuralNode } from "@/application/ports/DtsStructuredRepository";
@@ -5,8 +8,6 @@ import type { EffectiveTopologyEffect, EffectiveTopologyNode } from "@/domain/pa
 import { SectionEmpty } from "@/components/common/SectionState";
 import { formatDtsValueForUi } from "@/domain/parameter-topology/formatDtsRawValueForUi";
 import { isStructuralPropertyKey } from "@/domain/parameter-topology/parameterSurface";
-import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
 import { SelectControl } from "@/components/common/SelectControl";
 import { presentError } from "@/infrastructure/http/presentError";
 
@@ -106,7 +107,7 @@ export function WorkbenchEffectiveConfiguration({ node, projectId, configSetId, 
   };
   const chains = effectivePropertyChains(node);
   const status = chains.get("status")?.at(-1);
-  return <main className="configuration-workbench__effective" aria-label="生效配置">
+  return <DesignProvider><main className="configuration-workbench__effective" aria-label="生效配置">
     <header><h2><code>{node.locator}</code></h2>
       {node.compatible ? <p><code>{node.compatible}</code></p> : null}
       <p>{node.enablement?.selfEnabled === false ? `节点未启用${node.enablement.rawToken ? `（${node.enablement.rawToken}）` : ""}` : "节点已启用"}
@@ -121,7 +122,7 @@ export function WorkbenchEffectiveConfiguration({ node, projectId, configSetId, 
             ...(status && status.effectKind !== "delete" && status.source && !status.source.sharedReference
               ? [{ value: "remove-status-override" as const, label: "撤销本项目状态覆盖" }] : []),
             ...(node.locator !== "/" ? [{ value: "delete-node" as const, label: "显式删除此节点及子节点" }] : [])]} />
-        <Button type="submit" size="sm" variant="outline" disabled={busy || !nodeAction}>查看节点差异</Button>
+        <Button {...actionStyle("outline", "sm")} htmlType="submit" disabled={busy || !nodeAction}>查看节点差异</Button>
         {error?.name === "status" ? <p role="alert">{error.message}</p> : null}
       </form> : null}
     </header>
@@ -144,22 +145,22 @@ export function WorkbenchEffectiveConfiguration({ node, projectId, configSetId, 
               </li>)}</ol>
             </details> : null}
             {onPrepareOverride && final.effectKind !== "delete" && !isStructuralPropertyKey(name) ? <div className="configuration-workbench__override-actions">
-              {editing !== name ? <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => {
+              {editing !== name ? <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={busy} onClick={() => {
                 setEditing(name); setRawText(final.valueText ?? final.rawText ?? ""); setError(null);
                 setTargetFileId(overrideTargets.find(target => target.fileId === final.source?.fileId)?.fileId ?? "");
               }}>在本项目覆盖</Button> : null}
-              {editing !== name && final.source && !final.source.sharedReference ? <Button type="button" variant="outline" size="sm" disabled={busy}
+              {editing !== name && final.source && !final.source.sharedReference ? <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={busy}
                 onClick={() => void prepare(name, final, "remove-override")}>撤销本项目覆盖</Button> : null}
-              {editing !== name ? <Button type="button" variant="outline" size="sm" disabled={busy}
+              {editing !== name ? <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={busy}
                 onClick={() => void prepare(name, final, "delete-property")}>删除此属性</Button> : null}
               {editing === name ? <form aria-label={`${name} 本项目覆盖`} onSubmit={event => { event.preventDefault(); void prepare(name, final, "set"); }}>
                 <label htmlFor={`override-value-${name}`}>本项目值（DTS）</label>
-                <Textarea id={`override-value-${name}`} aria-label={`${name} 本项目值`} value={rawText} disabled={busy} onChange={event => setRawText(event.target.value)} />
+                <Input.TextArea id={`override-value-${name}`} aria-label={`${name} 本项目值`} value={rawText} disabled={busy} onChange={event => setRawText(event.target.value)} />
                 {overrideTargets.length > 1 ? <label>项目源码成员<SelectControl ariaLabel={`${name} 项目源码成员`} value={targetFileId} disabled={busy}
                   onValueChange={setTargetFileId} options={[{ value: "", label: "按覆盖顺序选择项目成员" }, ...overrideTargets.map(target => ({ value: target.fileId, label: target.fileName }))]} /></label> : null}
                 <p>在项目源码中查看差异，再按当前权限提交审阅或确认应用。</p>
-                <Button type="submit" size="sm" disabled={busy || (!rawText.trim() && final.value?.kind !== "boolean")}>查看源码差异</Button>
-                <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => { setEditing(null); setError(null); }}>取消</Button>
+                <Button {...actionStyle("primary", "sm")} htmlType="submit" disabled={busy || (!rawText.trim() && final.value?.kind !== "boolean")}>查看源码差异</Button>
+                <Button {...actionStyle("ghost", "sm")} htmlType="button" disabled={busy} onClick={() => { setEditing(null); setError(null); }}>取消</Button>
               </form> : null}
               {error?.name === name ? <p role="alert">{error.message}</p> : null}
             </div> : null}
@@ -167,5 +168,5 @@ export function WorkbenchEffectiveConfiguration({ node, projectId, configSetId, 
         </div>;
       })}
     </dl>}
-  </main>;
+  </main></DesignProvider>;
 }

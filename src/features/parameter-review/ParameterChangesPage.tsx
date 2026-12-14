@@ -1,3 +1,6 @@
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { canAccessParameterReviewPage, projectReviewRoles } from "@/app/permissions";
 import type { PageProps } from "@/app/routes";
 import { ProjectSelectControl } from "@/components/common/ProjectTree";
@@ -53,9 +56,9 @@ export function ParameterChangesPage(props: PageProps) {
   };
 
   if (projectId !== null && !projects.some((project) => project.id === projectId)) {
-    return <div className="review-state"><p role="alert">项目链接无效，未加载其他项目的变更。</p>
-      <button type="button" className="button subtle" onClick={() => changeFilter("project", "")}>返回全部项目</button>
-    </div>;
+    return <DesignProvider><div className="review-state"><p role="alert">项目链接无效，未加载其他项目的变更。</p>
+      <Button {...actionStyle("outline")} htmlType="button" onClick={() => changeFilter("project", "")}>返回全部项目</Button>
+    </div></DesignProvider>;
   }
 
   const names = new Set<string>();

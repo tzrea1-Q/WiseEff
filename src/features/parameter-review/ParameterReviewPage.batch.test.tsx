@@ -223,6 +223,28 @@ describe("ParameterReviewPage batch advance", () => {
     expect(armed.textContent).not.toContain("（0 项）");
   });
 
+  it("keeps the selected request and URL while toggling a different row through its checkbox label", () => {
+    renderReview(hardwareCommitterState());
+    const table = screen.getByRole("table", { name: "审阅队列" });
+    const selected = within(table).getByRole("row", { selected: true });
+    const other = within(table).getAllByRole("checkbox", { name: /加入批量通过/ })
+      .find((control) => !selected.contains(control))!;
+    const originalUrl = window.location.href;
+    fireEvent.click(other.closest("label")!);
+    expect(other).toBeChecked();
+    expect(selected).toHaveAttribute("aria-selected", "true");
+    expect(window.location.href).toBe(originalUrl);
+    const selectAll = within(table).getByRole("checkbox", { name: "全选可批量通过的变更" });
+    expect(selectAll).toBePartiallyChecked();
+    expect(screen.getByRole("button", { name: "批量通过（1 项）" })).toHaveAttribute("data-primary-action", "true");
+    fireEvent.click(selectAll);
+    expect(selectAll).toBeChecked();
+    expect(selectAll).not.toBePartiallyChecked();
+    fireEvent.click(selectAll);
+    expect(other).not.toBeChecked();
+    expect(screen.queryByRole("toolbar", { name: "批量审阅操作" })).not.toBeInTheDocument();
+  });
+
   it("advances every selected request through the confirm dialog in mock mode", async () => {
     const state = hardwareCommitterState();
     const expectedIds = pendingHardwareReviewIds(state);

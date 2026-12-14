@@ -205,7 +205,7 @@
   --configuration-workbench-panel-width: 360px;
   --configuration-workbench-readiness-width: min(var(--configuration-workbench-panel-width), 40vw);
   --configuration-workbench-identity-width: min(var(--configuration-workbench-panel-width), 70vw);
-  --configuration-workbench-project-width: 140px;
+  --configuration-workbench-project-width: min(var(--configuration-workbench-panel-width), 25vw);
   --configuration-workbench-config-select-width: 188px;
   --configuration-workbench-config-select-min-width: 130px;
   --configuration-workbench-identity-min-width: 220px;
@@ -9523,12 +9523,12 @@ td small {
     align-items: stretch;
   }
 
-  .parameters-bottom-actions .button {
+  .parameters-bottom-actions :is(.button, [data-slot="button"]) {
     width: 100%;
   }
 }
 
-.parameters-bottom-actions .button {
+.parameters-bottom-actions :is(.button, [data-slot="button"]) {
   flex: 0 0 auto;
 }
 
@@ -19387,10 +19387,10 @@ body.xiaoze-popup-drag-active {
   width: min(1120px, calc(100vw - 32px));
   max-height: calc(100vh - 40px);
   overflow: hidden;
-  border: 1px solid rgba(148, 163, 184, 0.28);
+  border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--surface);
-  box-shadow: 0 24px 60px color-mix(in srgb, var(--text) 22%, transparent);
+  box-shadow: var(--shadow-3);
 }
 
 .project-init-header,
@@ -19401,7 +19401,7 @@ body.xiaoze-popup-drag-active {
   justify-content: space-between;
   gap: var(--space-4);
   padding: 18px 22px;
-  border-bottom: 1px solid rgba(148, 163, 184, 0.22);
+  border-bottom: 1px solid var(--border);
 }
 
 .project-init-header h2,
@@ -19421,7 +19421,7 @@ body.xiaoze-popup-drag-active {
 .project-init-source small,
 .project-init-preview span {
   color: var(--text-muted);
-  font-size: 0.84rem;
+  font-size: var(--text-base);
 }
 
 .project-init-steps {
@@ -19429,8 +19429,8 @@ body.xiaoze-popup-drag-active {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--space-2);
   padding: var(--space-3) 22px;
-  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
-  background: #f8fafc;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-sunken);
 }
 
 .project-init-steps span {
@@ -19441,7 +19441,7 @@ body.xiaoze-popup-drag-active {
   border-radius: var(--radius-full);
   background: var(--border);
   color: var(--text-secondary);
-  font-size: 0.78rem;
+  font-size: var(--text-sm);
   font-weight: 700;
   padding: 7px 10px;
   text-align: center;
@@ -19454,18 +19454,19 @@ body.xiaoze-popup-drag-active {
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--surface) 72%, transparent);
-  font-size: 0.68rem;
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--text-xs);
 }
 
 .project-init-steps span.active {
   color: var(--primary-foreground);
   background: var(--accent);
-  box-shadow: 0 8px 18px color-mix(in srgb, var(--accent) 18%, transparent);
+  box-shadow: var(--shadow-1);
 }
 
 .project-init-steps span.complete {
-  color: var(--success);
+  color: color-mix(in srgb, var(--success) 75%, var(--text));
   background: var(--success-soft);
 }
 
@@ -19522,7 +19523,7 @@ body.xiaoze-popup-drag-active {
   gap: 10px;
   margin-bottom: 14px;
   padding-bottom: 14px;
-  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+  border-bottom: 1px solid var(--border);
 }
 
 .project-init-step-copy--scope {
@@ -19541,7 +19542,7 @@ body.xiaoze-popup-drag-active {
 .project-init-scope-meta p {
   margin: 0;
   color: var(--text-secondary);
-  font-size: 0.88rem;
+  font-size: var(--text-md);
   font-weight: 600;
 }
 
@@ -19573,7 +19574,7 @@ body.xiaoze-popup-drag-active {
 .project-init-step-summary,
 .project-init-review-card p {
   color: var(--text-muted);
-  font-size: 0.88rem;
+  font-size: var(--text-md);
 }
 
 .project-init-form-grid,
@@ -19588,10 +19589,10 @@ body.xiaoze-popup-drag-active {
   gap: 18px;
   width: min(100%, 520px);
   padding: 22px;
-  border: 1px solid rgba(148, 163, 184, 0.28);
+  border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--surface);
-  box-shadow: 0 14px 36px color-mix(in srgb, var(--text) 8%, transparent);
+  box-shadow: var(--shadow-2);
 }
 
 .project-init-form-card__header {
@@ -19601,7 +19602,7 @@ body.xiaoze-popup-drag-active {
 
 .project-init-form-card__header strong {
   color: var(--text);
-  font-size: 1rem;
+  font-size: var(--text-lg);
 }
 
 .project-init-form-card__fields {
@@ -19627,22 +19628,12 @@ body.xiaoze-popup-drag-active {
   display: grid;
   gap: 6px;
   color: var(--text-secondary);
-  font-size: 0.82rem;
+  font-size: var(--text-base);
   font-weight: 700;
 }
 
-.project-init-form-grid input,
-.project-init-form-grid select,
-.project-init-form-card input,
-.project-init-form-card select,
-.project-init-notes textarea {
-  min-height: 38px;
-  border: 1px solid rgba(148, 163, 184, 0.42);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-  padding: var(--space-2) 10px;
+.project-init-form-card input {
+  min-height: var(--control-height-lg);
 }
 
 .project-init-notes textarea {
@@ -19664,17 +19655,17 @@ body.xiaoze-popup-drag-active {
   display: grid;
   gap: var(--space-3);
   padding: 18px var(--space-5);
-  border: 1px solid rgba(148, 163, 184, 0.28);
+  border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--surface);
-  box-shadow: 0 12px 28px color-mix(in srgb, var(--text) 6%, transparent);
+  box-shadow: var(--shadow-2);
 }
 
 .project-init-source-head {
   display: grid;
   gap: var(--space-3);
   padding-bottom: var(--space-3);
-  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+  border-bottom: 1px solid var(--border);
 }
 
 .project-init-step-copy--source {
@@ -19701,8 +19692,8 @@ body.xiaoze-popup-drag-active {
 }
 
 .project-init-source-empty-toggle.is-selected {
-  border-color: rgba(37, 99, 235, 0.34);
-  background: #f8fbff;
+  border-color: color-mix(in srgb, var(--accent) 34%, transparent);
+  background: var(--accent-soft);
 }
 
 .project-init-source-empty-toggle strong,
@@ -19712,13 +19703,13 @@ body.xiaoze-popup-drag-active {
 
 .project-init-source-empty-toggle strong {
   color: var(--text);
-  font-size: 0.88rem;
+  font-size: var(--text-md);
 }
 
 .project-init-source-empty-toggle small {
   margin-top: 2px;
   color: var(--text-muted);
-  font-size: 0.78rem;
+  font-size: var(--text-sm);
   font-weight: 500;
 }
 
@@ -19738,7 +19729,7 @@ body.xiaoze-popup-drag-active {
 .project-init-source-toolbar__meta {
   flex-shrink: 0;
   color: var(--text-muted);
-  font-size: 0.78rem;
+  font-size: var(--text-sm);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -19746,7 +19737,7 @@ body.xiaoze-popup-drag-active {
 .project-init-source-table-wrap {
   max-height: 260px;
   overflow: auto;
-  border: 1px solid rgba(148, 163, 184, 0.25);
+  border: 1px solid var(--border);
   border-radius: var(--radius-md);
 }
 
@@ -19757,13 +19748,13 @@ body.xiaoze-popup-drag-active {
 .project-init-source-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.84rem;
+  font-size: var(--text-base);
   table-layout: fixed;
 }
 
 .project-init-source-table th,
 .project-init-source-table td {
-  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+  border-bottom: 1px solid var(--border);
   padding: var(--space-2) 10px;
   text-align: left;
   vertical-align: middle;
@@ -19773,9 +19764,9 @@ body.xiaoze-popup-drag-active {
   position: sticky;
   top: 0;
   z-index: 1;
-  background: #f8fafc;
-  color: #475569;
-  font-size: 0.74rem;
+  background: var(--surface-sunken);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
   font-weight: 700;
   text-transform: uppercase;
 }
@@ -19792,11 +19783,11 @@ body.xiaoze-popup-drag-active {
 }
 
 .project-init-source-table tr.is-selected {
-  background: #f8fbff;
+  background: var(--accent-soft);
 }
 
 .project-init-source-table tr.is-primary {
-  box-shadow: inset 2px 0 0 #2563eb;
+  box-shadow: inset 2px 0 0 var(--accent);
 }
 
 .project-init-source-table__name,
@@ -19808,47 +19799,48 @@ body.xiaoze-popup-drag-active {
 
 .project-init-source-table__code {
   color: var(--text-muted);
-  font-size: 0.8rem;
+  font-size: var(--text-base);
 }
 
 .project-init-source-table__primary-label {
   display: inline-flex;
+  margin-inline-end: 0;
   align-items: center;
   gap: 6px;
-  color: #475569;
-  font-size: 0.76rem;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
   font-weight: 700;
   white-space: nowrap;
 }
 
 .project-init-source-table tr.is-primary .project-init-source-table__primary-label {
-  color: #1d4ed8;
+  color: var(--accent);
 }
 
 .project-init-source-card__summary {
   margin-top: 2px;
   padding-top: var(--space-3);
-  border-top: 1px solid rgba(148, 163, 184, 0.18);
+  border-top: 1px solid var(--border);
 }
 
 .project-init-source {
-  border: 1px solid rgba(148, 163, 184, 0.3);
+  border: 1px solid var(--border);
   border-radius: var(--radius-md);
   padding: var(--space-3);
 }
 
 .project-init-source--empty {
   margin-bottom: var(--space-3);
-  background: #fbfcff;
+  background: var(--surface);
 }
 
 .project-init-empty-hint {
   margin: 0 0 var(--space-3);
   padding: 14px var(--space-4);
-  border: 1px solid rgba(148, 163, 184, 0.3);
+  border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  background: #fbfcff;
-  color: #475569;
+  background: var(--surface);
+  color: var(--text-secondary);
   line-height: 1.5;
 }
 
@@ -19873,7 +19865,7 @@ body.xiaoze-popup-drag-active {
 
 .project-init-primary {
   margin-top: 10px;
-  color: #475569;
+  color: var(--text-secondary);
 }
 
 .project-init-selection-grid {
@@ -19894,7 +19886,7 @@ body.xiaoze-popup-drag-active {
 }
 
 .project-init-filter-list label {
-  border: 1px solid rgba(148, 163, 184, 0.28);
+  border: 1px solid var(--border);
   border-radius: var(--radius-full);
   padding: 7px 10px;
 }
@@ -19903,7 +19895,7 @@ body.xiaoze-popup-drag-active {
   max-height: 320px;
   overflow-x: auto;
   overflow-y: visible;
-  border: 1px solid rgba(148, 163, 184, 0.25);
+  border: 1px solid var(--border);
   border-radius: var(--radius-md);
 }
 
@@ -19912,7 +19904,7 @@ body.xiaoze-popup-drag-active {
   min-width: 860px;
   table-layout: fixed;
   border-collapse: collapse;
-  font-size: 0.84rem;
+  font-size: var(--text-base);
 }
 
 .project-init-col-select {
@@ -19945,7 +19937,7 @@ body.xiaoze-popup-drag-active {
 
 .project-init-table th,
 .project-init-table td {
-  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+  border-bottom: 1px solid var(--border);
   padding: 10px;
   text-align: left;
   vertical-align: middle;
@@ -19953,9 +19945,9 @@ body.xiaoze-popup-drag-active {
 
 .project-init-table th {
   position: relative;
-  background: #f8fafc;
-  color: #475569;
-  font-size: 0.75rem;
+  background: var(--surface-sunken);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
   text-transform: uppercase;
 }
 
@@ -20001,7 +19993,7 @@ body.xiaoze-popup-drag-active {
 }
 
 .project-init-detail-button:hover {
-  background: #eef5ff;
+  background: var(--accent-soft);
   border-color: color-mix(in srgb, var(--accent) 32%, transparent);
 }
 
@@ -20017,8 +20009,8 @@ body.xiaoze-popup-drag-active {
   padding: var(--space-4);
   border: 1px solid color-mix(in srgb, var(--accent) 18%, transparent);
   border-radius: 10px;
-  background: #f8fbff;
-  box-shadow: 0 14px 28px color-mix(in srgb, var(--text) 8%, transparent);
+  background: var(--accent-soft);
+  box-shadow: var(--shadow-2);
 }
 
 .project-init-parameter-detail__head {
@@ -20032,7 +20024,7 @@ body.xiaoze-popup-drag-active {
   display: block;
   margin-top: var(--space-1);
   color: var(--text);
-  font-size: 1rem;
+  font-size: var(--text-lg);
 }
 
 /* Icon-only square close button. */
@@ -20043,7 +20035,7 @@ body.xiaoze-popup-drag-active {
 
 .project-init-parameter-detail p {
   margin: 0;
-  color: #475569;
+  color: var(--text-secondary);
   line-height: 1.55;
 }
 
@@ -20059,7 +20051,7 @@ body.xiaoze-popup-drag-active {
   display: grid;
   gap: var(--space-1);
   padding: 10px;
-  border: 1px solid rgba(148, 163, 184, 0.18);
+  border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--surface);
 }
@@ -20072,14 +20064,14 @@ body.xiaoze-popup-drag-active {
 .project-init-parameter-detail dt,
 .project-init-parameter-detail__note span {
   color: var(--text-muted);
-  font-size: 0.74rem;
+  font-size: var(--text-sm);
   font-weight: 700;
 }
 
 .project-init-parameter-detail dd,
 .project-init-parameter-detail code {
   color: var(--text);
-  font-size: 0.82rem;
+  font-size: var(--text-base);
   font-weight: 700;
 }
 
@@ -20091,10 +20083,10 @@ body.xiaoze-popup-drag-active {
   position: sticky;
   bottom: 0;
   z-index: 3;
-  border-top: 1px solid rgba(148, 163, 184, 0.22);
+  border-top: 1px solid var(--border);
   border-bottom: 0;
-  background: #fbfcff;
-  box-shadow: 0 -10px 24px color-mix(in srgb, var(--text) 6%, transparent);
+  background: var(--surface);
+  box-shadow: var(--shadow-sheet-above);
   justify-content: space-between;
 }
 
@@ -20106,12 +20098,12 @@ body.xiaoze-popup-drag-active {
 
 .project-init-footer-progress {
   color: var(--text-muted);
-  font-size: 0.82rem;
+  font-size: var(--text-base);
   font-weight: 700;
 }
 
 /* Wizard footer CTAs keep a stable minimum width (layout affordance). */
-.project-init-footer .button {
+.project-init-footer :is(.button, [data-slot="button"]) {
   min-width: 96px;
 }
 
@@ -20123,7 +20115,7 @@ body.xiaoze-popup-drag-active {
   padding: 10px var(--space-3);
   border: 1px solid color-mix(in srgb, var(--accent) 16%, transparent);
   border-radius: var(--radius-md);
-  background: #f8fbff;
+  background: var(--accent-soft);
 }
 
 .project-init-review {
@@ -20135,16 +20127,16 @@ body.xiaoze-popup-drag-active {
   display: grid;
   gap: 18px;
   padding: 18px;
-  border: 1px solid rgba(37, 99, 235, 0.18);
+  border: 1px solid color-mix(in srgb, var(--accent) 18%, transparent);
   border-radius: 10px;
-  background: #f8fbff;
+  background: var(--accent-soft);
 }
 
 .project-init-review-card strong {
   display: block;
   margin-top: var(--space-1);
   color: var(--text);
-  font-size: 1.2rem;
+  font-size: var(--text-xl);
 }
 
 .project-init-review-card dl {
@@ -20158,7 +20150,7 @@ body.xiaoze-popup-drag-active {
   display: grid;
   gap: var(--space-1);
   padding: var(--space-3);
-  border: 1px solid rgba(148, 163, 184, 0.2);
+  border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--surface);
 }
@@ -20170,21 +20162,21 @@ body.xiaoze-popup-drag-active {
 
 .project-init-review-card dt {
   color: var(--text-muted);
-  font-size: 0.76rem;
+  font-size: var(--text-sm);
   font-weight: 700;
 }
 
 .project-init-review-card dd {
   color: var(--text);
-  font-size: 0.92rem;
+  font-size: var(--text-md);
   font-weight: 700;
 }
 
 .project-init-preview {
   margin: 0 22px var(--space-4);
-  border: 1px solid rgba(37, 99, 235, 0.22);
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
   border-radius: var(--radius-md);
-  background: #eff6ff;
+  background: var(--accent-soft);
 }
 
 .project-init-preview strong,
@@ -20241,7 +20233,7 @@ body.xiaoze-popup-drag-active {
     flex-direction: column;
   }
 
-  .project-init-footer .button {
+  .project-init-footer :is(.button, [data-slot="button"]) {
     width: 100%;
   }
 }
@@ -21766,6 +21758,7 @@ body.xiaoze-popup-drag-active {
    actions in dense canvases and sticky trays; visuals come from the base. */
 .dts-parameter-workbench .button,
 .dts-binding-draft-tray .button,
+.dts-binding-draft-tray .binding-draft-submission__actions > [data-slot="button"],
 .dts-reload-run-tray .button {
   min-height: 36px;
 }
@@ -22548,7 +22541,7 @@ button.dts-topology-navigator__disclosure:focus-visible {
 }
 
 /* Inline heading action uses the md height, not the tray's lg override. */
-.dts-binding-draft-tray__item-heading > .button {
+.dts-binding-draft-tray__item-heading > [data-slot="button"] {
   flex: 0 0 auto;
   min-height: 32px;
   height: 32px;
@@ -23033,6 +23026,9 @@ button.dts-topology-navigator__disclosure:focus-visible {
 }
 
 .dts-binding-compare__overview-project-btn {
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
   margin: 0;
   padding: 0;
   border: 0;
@@ -23321,13 +23317,14 @@ button.dts-topology-navigator__disclosure:focus-visible {
   font-weight: 600;
 }
 
-.dts-node-enablement-dialog__choice-row {
+.dts-node-enablement-dialog__choice-row.we-ant-radio-group {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-2);
 }
 
-.dts-node-enablement-dialog__choice {
+.dts-node-enablement-dialog__choice.we-ant-radio-wrapper {
+  margin-inline-end: 0;
   position: relative;
   display: flex;
   align-items: center;
@@ -23346,14 +23343,6 @@ button.dts-topology-navigator__disclosure:focus-visible {
     background var(--duration-fast) var(--ease-out),
     border-color var(--duration-fast) var(--ease-out),
     color var(--duration-fast) var(--ease-out);
-}
-
-.dts-node-enablement-dialog__choice input {
-  position: absolute;
-  inset: 0;
-  margin: 0;
-  opacity: 0;
-  cursor: pointer;
 }
 
 .dts-node-enablement-dialog__choice.is-selected {

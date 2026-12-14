@@ -3,8 +3,9 @@ import type { DtsPlatformVersionSummary } from "@wiseeff/dto-schemas";
 import type { DtsConfigSetMemberFile } from "@/application/ports/DtsStructuredRepository";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { SelectControl } from "@/components/common/SelectControl";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Button, Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { createGovernanceIdempotencyKey } from "@/features/parameter-catalog-governance/governanceState";
 import type { createCanonicalMemberAdditionClient, MemberAdditionPreview } from "@/infrastructure/http/canonicalMemberAdditionClient";
 import type { createDtsPlatformVersionClient } from "@/infrastructure/http/dtsPlatformVersionClient";
@@ -129,7 +130,7 @@ export function WorkbenchPlatformBaselineDialog({ projectId, configSetId, organi
     } finally { pending.current = false; if (mounted.current) setProgressId(null); }
   }
   const options = selection && !versions.some(version => version.id === selection.id) ? [selection, ...versions] : versions;
-  return <ModalDialog open describedBy onDismiss={busy ? undefined : onDismiss} className="workbench-source-save-dialog workbench-source-save-dialog--save workbench-platform-dialog" backdropClassName="param-admin-modal-backdrop">
+  return <DesignProvider><ModalDialog open describedBy onDismiss={busy ? undefined : onDismiss} className="workbench-source-save-dialog workbench-source-save-dialog--save workbench-platform-dialog" backdropClassName="param-admin-modal-backdrop">
     {({titleId,descriptionId}) => <><header className="workbench-source-save-dialog__header">
       <h2 id={titleId}>{currentVersionId ? "切换平台基线" : "关联平台基线"}</h2>
       <p id={descriptionId}>所选平台版本提供 config.dts 和固定的 DTSI 资源包。选择项目的产品 overlay 后预览生效配置。</p>
@@ -144,16 +145,16 @@ export function WorkbenchPlatformBaselineDialog({ projectId, configSetId, organi
             onValueChange={value=>{invalidate();setSelection(options.find(item=>item.id===value)??null);}} /></div>
             : !listFailed && <p>暂无已发布的平台基线。请先在「设备树资源 → 平台 config.dts」发布版本。</p>}
           {total > 20 && <div className="workbench-source-save-dialog__actions" aria-label="平台版本分页">
-            <Button variant="outline" disabled={blocked || offset===0} onClick={()=>setOffset(value=>value-20)}>上一页</Button>
-            <Button variant="outline" disabled={blocked || offset+20>=total} onClick={()=>setOffset(value=>value+20)}>下一页</Button></div>}
-          {(listFailed || !options.length) && <Button variant="outline" disabled={blocked} onClick={()=>setReload(value=>value+1)}>重新读取平台版本</Button>}
+            <Button {...actionStyle("outline")} htmlType="button" disabled={blocked || offset===0} onClick={()=>setOffset(value=>value-20)}>上一页</Button>
+            <Button {...actionStyle("outline")} htmlType="button" disabled={blocked || offset+20>=total} onClick={()=>setOffset(value=>value+20)}>下一页</Button></div>}
+          {(listFailed || !options.length) && <Button {...actionStyle("outline")} htmlType="button" disabled={blocked} onClick={()=>setReload(value=>value+1)}>重新读取平台版本</Button>}
         </>}
         {selection && <details>
           <summary>平台固定共享包（优先级从低到高）</summary>
           {selection.pins.length ? <ol>{selection.pins.map(pin=><li key={pin.versionId}><PinLabel pin={pin} client={shared} /> · {pin.mountPath || "资源原路径"}</li>)}</ol>
             : <p>此平台版本未引用 DTSI 资源包。</p>}
         </details>}
-        {!draft && (sourceFailure ? <div role="alert">{sourceFailure} <Button size="sm" variant="outline" onClick={refreshSources}>重新读取项目源码</Button></div>
+        {!draft && (sourceFailure ? <div role="alert">{sourceFailure} <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={refreshSources}>重新读取项目源码</Button></div>
           : <p role="status">正在核对项目源码…</p>)}
         {draft && <section aria-label="本次关联的项目源码">
           {draft.stale && <p role="alert">项目源码草稿基于旧版本，请先重新核对草稿。</p>}
@@ -161,7 +162,7 @@ export function WorkbenchPlatformBaselineDialog({ projectId, configSetId, organi
             options={optionsFiles.map(item=>({value:item.fileId,label:item.fileName}))} onValueChange={value=>{invalidate();setFileId(value);}} /></div>
             : <p>请在项目源码中保存声明 /plugin/; 的产品 overlay，并将其设为入口。</p>}
           {draft.hasChanges && <p>将使用已保存的项目草稿，共 {draft.members.length} 个源码文件。</p>}
-          <Button size="sm" variant="ghost" disabled={blocked} onClick={onProjectSources}>管理项目源码</Button>
+          <Button {...actionStyle("ghost", "sm")} htmlType="button" disabled={blocked} onClick={onProjectSources}>管理项目源码</Button>
         </section>}
         {preview?.platformBaseline && <section aria-label="平台关联预览"><h3>关联预览</h3>
           <p>平台：{preview.platformBaseline.name} · v{preview.platformBaseline.version}</p>
@@ -188,9 +189,9 @@ export function WorkbenchPlatformBaselineDialog({ projectId, configSetId, organi
     </div><footer className="workbench-source-save-dialog__footer">
       {apiClient && progressId && <WorkbenchDtsProgress key={progressId} client={apiClient}
         projectId={projectId} configSetId={configSetId} progressId={progressId} label={preview ? "提交配置修订" : "预览平台关联"} />}
-      <Button variant="outline" disabled={busy} onClick={onDismiss}>关闭</Button>
-      {preview ? <Button disabled={busy || !reason.trim()} onClick={()=>void apply()}>{uncertainApply?"重试同一操作":revisingSources?"确认项目源码修订":currentVersionId?"确认切换平台":preview.sharedSwitch?"确认关联平台":"确认建立首条修订"}</Button>
-        : <Button disabled={busy || !body || (selection?.id===currentVersionId && !revisingSources)} onClick={()=>void check()}>预览平台关联</Button>}
+      <Button {...actionStyle("outline")} htmlType="button" disabled={busy} onClick={onDismiss}>关闭</Button>
+      {preview ? <Button {...actionStyle("primary")} htmlType="button" disabled={busy || !reason.trim()} onClick={()=>void apply()}>{uncertainApply?"重试同一操作":revisingSources?"确认项目源码修订":currentVersionId?"确认切换平台":preview.sharedSwitch?"确认关联平台":"确认建立首条修订"}</Button>
+        : <Button {...actionStyle("primary")} htmlType="button" disabled={busy || !body || (selection?.id===currentVersionId && !revisingSources)} onClick={()=>void check()}>预览平台关联</Button>}
     </footer></>}
-  </ModalDialog>;
+  </ModalDialog></DesignProvider>;
 }

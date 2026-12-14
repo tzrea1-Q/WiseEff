@@ -1,10 +1,11 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import type { ParameterFileRepository } from "@/application/ports/ParameterFileRepository";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { SettingsLeaveGuard } from "@/components/layout/SettingsFormPage";
 import { ModalDialog } from "@/components/common/ModalDialog";
-import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
+import { Button, Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { createGovernanceIdempotencyKey } from "@/features/parameter-catalog-governance/governanceState";
 import type { createInitialConfigurationClient } from "@/infrastructure/http/initialConfigurationClient";
 import { WiseEffApiError } from "@/infrastructure/http/apiClient";
@@ -22,6 +23,7 @@ export function WorkbenchInitialSourceDialog({ target, client, projectId, config
   onDismiss: () => void; onSaved: (plugin: boolean) => void; onStale: () => void; onManagePins?: () => void; covered: boolean; onDirtyChange: (dirty: boolean) => void;
 }) {
   const editor = useRef<WorkbenchDtsEditorHandle>(null);
+  const reasonId = useId();
   const [source, setSource] = useState<string | null>(null);
   const [error, setError] = useState(""), [retry, setRetry] = useState(0);
   const [dirty, setDirty] = useState(false), [reason, setReason] = useState("");
@@ -64,26 +66,28 @@ export function WorkbenchInitialSourceDialog({ target, client, projectId, config
       if (mounted.current) setSaving(false);
     }
   }
-  return <>
+  return <DesignProvider>
     <ModalDialog open className="workbench-source-save-dialog workbench-initial-source" backdropClassName="param-admin-modal-backdrop" describedBy onDismiss={saving ? undefined : close}>
       {({ titleId, descriptionId }) => <>
         <header><h2 id={titleId}>编辑初始化源码</h2><p id={descriptionId}>{target.fileName} · 保存到项目文件的新版本。建立首条配置修订时将校验完整来源。</p></header>
-        {error ? <div role="alert">{error} {source === null ? <Button size="sm" variant="outline" onClick={() => setRetry(value => value + 1)}>重新读取</Button> : <p>本次编辑仍保留，可以复制源码后重新核对当前文件版本。</p>}</div> : null}
+        {error ? <div role="alert">{error} {source === null ? <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => setRetry(value => value + 1)}>重新读取</Button> : <p>本次编辑仍保留，可以复制源码后重新核对当前文件版本。</p>}</div> : null}
         {source === null ? !error && <p role="status">正在读取初始化源码…</p> : <>
           <div className="workbench-initial-source__editor"><Suspense fallback={<p role="status">正在加载 DTS 编辑器…</p>}>
             <DtsEditor ref={editor} sessionKey={target.fileId + "/" + target.versionId} text={source} baseText={source}
               ariaLabel="初始化 DTS 源码" readOnly={saving} onDirtyChange={meta => { setDirty(meta.dirty); onDirtyChange(meta.dirty); }} onSave={() => void save()} />
           </Suspense></div>
-          <label>修改原因<Textarea aria-label="修改原因" value={reason} maxLength={2000} rows={2} disabled={saving} onChange={event => setReason(event.target.value)} /></label>
+          <label htmlFor={reasonId}>修改原因
+            <Input.TextArea id={reasonId} value={reason} maxLength={2000} rows={2} disabled={saving} onChange={event => setReason(event.target.value)} />
+          </label>
         </>}
         <footer className="workbench-source-save-dialog__actions">
-          {onManagePins && source !== null && !isPluginOverlay(source) && <Button variant="outline" disabled={saving} onClick={onManagePins}>共享 DTSI 依赖</Button>}
-          <Button variant="outline" disabled={saving} onClick={close}>关闭</Button>
-          <Button disabled={saving || !dirty || !reason.trim()} onClick={() => void save()}>{saving ? "正在保存…" : "保存源码版本"}</Button></footer>
+          {onManagePins && source !== null && !isPluginOverlay(source) && <Button {...actionStyle("outline")} htmlType="button" disabled={saving} onClick={onManagePins}>共享 DTSI 依赖</Button>}
+          <Button {...actionStyle("outline")} htmlType="button" disabled={saving} onClick={close}>关闭</Button>
+          <Button {...actionStyle("primary")} htmlType="button" disabled={saving || !dirty || !reason.trim()} onClick={() => void save()}>{saving ? "正在保存…" : "保存源码版本"}</Button></footer>
       </>}
     </ModalDialog>
     <SettingsLeaveGuard dirty={dirty && !covered} saving={saving} description="离开将放弃未保存的初始化源码。" />
     <ConfirmDialog open={confirmClose} title="放弃未保存的源码？" description="关闭后将丢失本次编辑。"
       cancelLabel="继续编辑" confirmLabel="放弃编辑" onCancel={() => setConfirmClose(false)} onConfirm={onDismiss} />
-  </>;
+  </DesignProvider>;
 }

@@ -1,3 +1,6 @@
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { useState } from "react";
 
 export type ReviewProvenanceProps = {
@@ -18,10 +21,10 @@ export function ReviewProvenance({ entries }: ReviewProvenanceProps) {
   };
   return <details className="review-provenance__raw" onToggle={(event) => setExpanded(event.currentTarget.open)}>
     <summary>溯源信息</summary>
-    {expanded ? <>
-      <button type="button" className="button subtle" onClick={() => void copy()}>复制完整技术数据</button>
+    {expanded ? <DesignProvider>
+      <Button {...actionStyle("outline")} htmlType="button" onClick={() => void copy()}>复制完整技术数据</Button>
       <pre aria-label="完整溯源数据" tabIndex={0 /* eslint-disable-line jsx-a11y/no-noninteractive-tabindex -- Complete source metadata supports keyboard scrolling. */}>{raw}</pre>
-    </> : null}
+    </DesignProvider> : null}
     {expanded && message ? <p role="status">{message}</p> : null}
   </details>;
 }

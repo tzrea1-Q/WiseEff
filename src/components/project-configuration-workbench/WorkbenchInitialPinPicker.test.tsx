@@ -54,7 +54,7 @@ it("ignores stale search results and excludes pinned resources without preselect
   expect(screen.queryByText("已添加资源")).toBeNull();
   fireEvent.keyDown(within(document.querySelector<HTMLElement>('[role="listbox"]')!).getByText("新资源"), {key: "Enter"});
   const versions = screen.getByLabelText("已发布版本");
-  const stage = screen.getByText("添加到依赖列表");
+  const stage = screen.getByRole("button", { name: "添加到依赖列表" });
   expect(versions).toHaveAttribute("data-value", "");
   expect(stage).toBeDisabled();
   const mount = screen.getByLabelText("挂载目录");
@@ -69,18 +69,21 @@ it("preserves the linked version and mount through page retries until explicit s
   const { onStage } = setup({resourceId: availableId, versionId},
     {resourceId: availableId, versionId: "b0000000-0000-4000-8000-000000000001", mountPath: "stored"});
   const versions = await screen.findByLabelText("已发布版本");
-  const stage = screen.getByText("更新此依赖");
+  const stage = screen.getByRole("button", { name: "更新此依赖" });
   expect(versions).toHaveAttribute("data-value", versionId);
   expect(onStage).not.toHaveBeenCalled();
   const mount = screen.getByLabelText("挂载目录");
   expect(mount).toHaveValue("stored");
+  expect(mount).toHaveFocus();
   expect(stage).toBeEnabled();
   fireEvent.change(mount, {target: {value: "../outside"}});
+  expect(mount).toBeInvalid();
   expect(mount).toHaveAccessibleDescription(/请填写相对目录/);
   expect(stage).toBeDisabled();
   fireEvent.change(mount, {target: {value: "board/vendor"}});
-  fireEvent.click(await screen.findByText("较早版本"));
-  fireEvent.click(await screen.findByText("重试读取版本"));
+  expect(mount).toBeValid();
+  fireEvent.click(await screen.findByRole("button", { name: "较早版本" }));
+  fireEvent.click(await screen.findByRole("button", { name: "重试读取版本" }));
   await screen.findByText(/本页没有可选的已发布版本/);
   expect(versions).toHaveAttribute("data-value", versionId);
   expect(mount).toHaveValue("board/vendor");
@@ -91,7 +94,7 @@ it("preserves the linked version and mount through page retries until explicit s
 it("requires a change before staging an edit of the stored pin", async () => {
   setup({resourceId: availableId, versionId}, {resourceId: availableId, versionId, mountPath: "stored"});
   await screen.findByLabelText("已发布版本");
-  const stage = screen.getByText("更新此依赖");
+  const stage = screen.getByRole("button", { name: "更新此依赖" });
   expect(stage).toBeDisabled();
   fireEvent.change(screen.getByLabelText("挂载目录"), {target: {value: "moved"}});
   expect(stage).toBeEnabled();

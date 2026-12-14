@@ -1,3 +1,6 @@
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { changeCenterHref } from "@/domain/parameters/changeCenterUrl";
 import { SelectControl } from "@/components/common/SelectControl";
 import { SectionEmpty } from "@/components/common/SectionState";
@@ -938,12 +941,12 @@ export function ParametersPage({
   const roundActions =
     modifiedParameters.length > 0 ? (
       <div className="parameters-bottom-actions">
-        <button className="button subtle" type="button" disabled={!canEdit || pendingSubmissionItems.length === 0 || stashingRound} onClick={stashRound}>
+        <Button {...actionStyle("outline")} htmlType="button" disabled={!canEdit || pendingSubmissionItems.length === 0 || stashingRound} onClick={stashRound}>
           暂存本轮{pendingSubmissionItems.length > 0 ? ` (${pendingSubmissionItems.length} 项)` : ""}
-        </button>
-        <button className="button primary" type="button" disabled={!canEdit || !allSelectedDraftsAreSubmittable} onClick={openSubmitPreview}>
+        </Button>
+        <Button {...actionStyle("primary")} htmlType="button" disabled={!canEdit || !allSelectedDraftsAreSubmittable || stashingRound} onClick={openSubmitPreview}>
           {submitButtonText}
-        </button>
+        </Button>
       </div>
     ) : null;
   const clearFilters = () => {
@@ -952,11 +955,11 @@ export function ParametersPage({
     setModuleFilters(new Set());
   };
   useTopBarActions(
-    <>
+    <DesignProvider>
       {!isApiMode ? (
-        <button
-          className="button subtle"
-          type="button"
+        <Button
+          {...actionStyle("outline")}
+          htmlType="button"
           onClick={() =>
             exportProjectParametersAsExcel(
               filteredParameters.map((parameter) => ({
@@ -972,18 +975,18 @@ export function ParametersPage({
           }
         >
           导出 Excel
-        </button>
+        </Button>
       ) : null}
       {canEdit ? (
-        <button
-          className="button subtle"
-          type="button"
+        <Button
+          {...actionStyle("outline")}
+          htmlType="button"
           onClick={() => onNavigate(changeCenterHref("mine", { project: resolvedProjectId || undefined }))}
         >
           我的提交
-        </button>
+        </Button>
       ) : null}
-    </>,
+    </DesignProvider>,
     [activeProject?.code, canEdit, filteredParameters, isApiMode, onNavigate, resolvedProjectId]
   );
 
@@ -1004,13 +1007,14 @@ export function ParametersPage({
                   : ""}
               </span>
             </div>
-            <button
-              type="button"
+            <Button
+              {...actionStyle("outline", "sm")}
+              htmlType="button"
               className="parameter-archived-link-banner__dismiss"
               onClick={() => setArchivedLinkNotice(null)}
             >
               知道了
-            </button>
+            </Button>
           </div>
         ) : null}
         {historicalLinkNotice ? (
@@ -1024,11 +1028,22 @@ export function ParametersPage({
   ) : null;
 
   return (
+    <DesignProvider>
     <WorkbenchLayout title="项目参数">
       <ConfirmDialog open={leaveOpen} title="放弃未保存的修改？" description="离开当前项目参数会丢弃尚未保存的修改。" confirmLabel="放弃并离开" cancelLabel="继续编辑" tone="danger" onConfirm={() => finishLeave(true)} onCancel={() => finishLeave(false)} />
       <div className="parameters-page-layout">
-        {returnPath ? <div className="permission-inline-note mb-3 items-center"><button type="button" className="button subtle sm" onClick={() => onNavigate(returnPath)}>返回参数库</button><span>返回原定义与筛选上下文</span></div> : null}
-        {needsHandoffResolution && !currentHandoff ? <p role="status">正在确认实例所属项目和配置集…</p> : needsHandoffResolution && currentHandoff?.error && handoffDefinition ? <div role="alert"><p>该实例不可用，或不属于指定的项目和配置集。请返回参数库重新选择。</p><button type="button" className="button subtle sm" onClick={() => setHandoffRetry((value) => value + 1)}>重试</button></div> : isApiMode && !resolvedProjectId ? <SectionEmpty message="请先选择项目，或由管理员创建项目。" /> : isApiMode ? (
+        {returnPath ? (
+          <div className="permission-inline-note mb-3 items-center">
+            <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => onNavigate(returnPath)}>返回参数库</Button>
+            <span>返回原定义与筛选上下文</span>
+          </div>
+        ) : null}
+        {needsHandoffResolution && !currentHandoff ? <p role="status">正在确认实例所属项目和配置集…</p> : needsHandoffResolution && currentHandoff?.error && handoffDefinition ? (
+          <div role="alert">
+            <p>该实例不可用，或不属于指定的项目和配置集。请返回参数库重新选择。</p>
+            <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => setHandoffRetry((value) => value + 1)}>重试</Button>
+          </div>
+        ) : isApiMode && !resolvedProjectId ? <SectionEmpty message="请先选择项目，或由管理员创建项目。" /> : isApiMode ? (
           <ApiProjectTopologyWorkspace
             key={`${resolvedProjectId}:${currentHandoff?.setId ?? "default"}`}
             projectId={resolvedProjectId}
@@ -1180,6 +1195,7 @@ export function ParametersPage({
         />
       ) : null}
     </WorkbenchLayout>
+    </DesignProvider>
   );
 }
 
@@ -1238,17 +1254,17 @@ function ParameterSubmissionDialog({
         <div className="submission-assignee-grid" aria-label="后续流程处理人">
           <label>
             <span>硬件 MDE</span>
-            <SelectControl value={hardwareCommitterId} onValueChange={setHardwareCommitterId} ariaLabel="硬件 MDE"
+            <SelectControl disabled={submitting} value={hardwareCommitterId} onValueChange={setHardwareCommitterId} ariaLabel="硬件 MDE"
               options={candidates.hardwareCommitters.map((user) => ({ value: user.id, label: user.name }))} />
           </label>
           <label>
             <span>软件 MDE</span>
-            <SelectControl value={softwareCommitterId} onValueChange={setSoftwareCommitterId} ariaLabel="软件 MDE"
+            <SelectControl disabled={submitting} value={softwareCommitterId} onValueChange={setSoftwareCommitterId} ariaLabel="软件 MDE"
               options={candidates.softwareCommitters.map((user) => ({ value: user.id, label: user.name }))} />
           </label>
           <label>
             <span>软件开发</span>
-            <SelectControl value={softwareUserId} onValueChange={setSoftwareUserId} ariaLabel="软件开发"
+            <SelectControl disabled={submitting} value={softwareUserId} onValueChange={setSoftwareUserId} ariaLabel="软件开发"
               options={candidates.softwareUsers.map((user) => ({ value: user.id, label: user.name }))} />
           </label>
         </div>
@@ -1298,12 +1314,12 @@ function ParameterSubmissionDialog({
           })}
         </div>
         <div className="dialog-actions">
-          <button className="button subtle" type="button" disabled={submitting} onClick={onCancel}>
+          <Button {...actionStyle("outline")} htmlType="button" disabled={submitting} onClick={onCancel}>
             返回修改
-          </button>
-          <button className="button primary" type="button" disabled={!canSubmit || submitting} onClick={submitWithAssignees}>
+          </Button>
+          <Button {...actionStyle("primary")} htmlType="button" disabled={!canSubmit || submitting} onClick={submitWithAssignees}>
             {submitting ? "提交中" : "确认提交"}
-          </button>
+          </Button>
         </div>
         </>
       )}

@@ -45,13 +45,32 @@ describe("WorkbenchBaselineDialogs", () => {
     renderDialogs({ leaveOpen: true, onKeepDraftsAndLeave: keep, onConfirmLeave: discard, onCancelLeave: cancel });
     const primary = screen.getByRole("button", { name: "保留草稿并离开" });
     expect(primary).toHaveAttribute("data-variant", "default");
+    expect(primary).toHaveAttribute("data-primary-action", "true");
     expect(primary).toHaveFocus();
     fireEvent.click(primary); expect(keep).toHaveBeenCalledOnce(); expect(discard).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "留在本页" })); expect(cancel).toHaveBeenCalledOnce();
     const destructive = screen.getByRole("button", { name: "丢弃并离开" });
     expect(destructive).toHaveAttribute("data-variant", "destructive");
+    expect(destructive).toHaveAttribute("data-destructive", "true");
     fireEvent.click(destructive); expect(discard).toHaveBeenCalledOnce();
   });
+
+  it("keeps a named snapshot locked and non-dismissible while saving", () => {
+    const cancel = vi.fn(), save = vi.fn();
+    renderDialogs({ createOpen: true, newBaselineName: "量产 1.0", pendingAction: "create-baseline",
+      onCancelCreate: cancel, onConfirmCreate: save });
+    const name = screen.getByRole("textbox", { name: "版本名称" });
+    expect(name).toHaveValue("量产 1.0");
+    expect(name).toBeDisabled();
+    const pending = screen.getByRole("button", { name: "保存中…" });
+    expect(pending).toBeDisabled();
+    expect(screen.getByRole("button", { name: "取消" })).toBeDisabled();
+    fireEvent.click(pending);
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(save).not.toHaveBeenCalled();
+    expect(cancel).not.toHaveBeenCalled();
+  });
+
   it("shows the complete Canonical restore plan and requires a reason and explicit membership confirmation", () => {
     const onConfirmRestore = vi.fn();
     renderDialogs({ restoreOpen: true,onConfirmRestore,restorePreview: {

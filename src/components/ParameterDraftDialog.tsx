@@ -1,4 +1,7 @@
 import { useState } from "react";
+import { Button, Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { ArrowRight, X } from "lucide-react";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { ParameterValueDiff } from "@/components/ParameterValueDiff";
@@ -83,6 +86,7 @@ export function ParameterDraftDialog({
   );
 
   return (
+    <DesignProvider>
     <ModalDialog
       open={open}
       onDismiss={onClose}
@@ -97,9 +101,8 @@ export function ParameterDraftDialog({
             <span className="eyebrow" id={titleId}>{title}</span>
             {description ? <p className="parameter-draft-dialog__description">{description}</p> : null}
           </div>
-          <button className="icon-button" type="button" aria-label="关闭草稿" onClick={onClose}>
-            <X size={18} aria-hidden="true" />
-          </button>
+          <Button {...actionStyle("ghost")} htmlType="button" aria-label="关闭草稿" onClick={onClose}
+            icon={<X size={18} aria-hidden="true" />} />
         </header>
 
         <div className="parameter-draft-dialog__body">
@@ -108,9 +111,9 @@ export function ParameterDraftDialog({
               <strong>本轮提交 {draftCount} 项</strong>
               <span>可先收集多个参数，再统一提交审阅。</span>
             </div>
-            <button className="button subtle" type="button" onClick={onClearAll}>
+            <Button {...actionStyle("outline")} htmlType="button" disabled={!canEdit} onClick={onClearAll}>
               全部清空
-            </button>
+            </Button>
           </div>
 
           <div className="draft-card-list">
@@ -168,7 +171,7 @@ export function ParameterDraftDialog({
                       <label className="field-label" htmlFor={targetInputId}>
                         目标配置
                       </label>
-                      <textarea
+                      <Input.TextArea
                         id={targetInputId}
                         aria-label={isFocusedCard ? "目标值" : `目标值 ${item.parameter.name}`}
                         className="parameter-target-editor parameter-draft-code-editor"
@@ -179,6 +182,7 @@ export function ParameterDraftDialog({
                         aria-invalid={warning ? true : undefined}
                         disabled={!canEdit}
                         onChange={(event) => {
+                          setSaveNotice(null);
                           onUpdateDraft(item.parameter, { targetValue: event.target.value });
                         }}
                       />
@@ -203,7 +207,7 @@ export function ParameterDraftDialog({
                       <label className="field-label" htmlFor={targetInputId}>
                         {isFocusedCard ? "目标值" : `目标值 ${item.parameter.name}`}
                       </label>
-                      <textarea
+                      <Input.TextArea
                         id={targetInputId}
                         aria-label={isFocusedCard ? "目标值" : `目标值 ${item.parameter.name}`}
                         className="parameter-target-editor"
@@ -227,7 +231,7 @@ export function ParameterDraftDialog({
                   <label className="field-label" htmlFor={reasonInputId}>
                     {isFocusedCard ? "修改原因" : `修改原因 ${item.parameter.name}`}
                   </label>
-                  <textarea
+                  <Input.TextArea
                     id={reasonInputId}
                     aria-label={isFocusedCard ? "修改原因" : `修改原因 ${item.parameter.name}`}
                     value={item.reason}
@@ -240,13 +244,13 @@ export function ParameterDraftDialog({
                     rows={3}
                   />
                   <div className="draft-card-actions">
-                    <button className="button subtle" type="button" onClick={() => onRemoveItem(item.parameterId)}>
+                    <Button {...actionStyle("outline")} htmlType="button" disabled={!canEdit} onClick={() => onRemoveItem(item.parameterId)}>
                       移除本项
-                    </button>
+                    </Button>
                     {onSaveDraft ? (
-                      <button
-                        className="button subtle"
-                        type="button"
+                      <Button
+                        {...actionStyle("outline")}
+                        htmlType="button"
                         disabled={!canEdit || !item.targetValue.trim()}
                         onClick={() => {
                           onSaveDraft(item.parameterId);
@@ -254,7 +258,7 @@ export function ParameterDraftDialog({
                         }}
                       >
                         保存草稿
-                      </button>
+                      </Button>
                     ) : null}
                   </div>
                 </article>
@@ -265,9 +269,9 @@ export function ParameterDraftDialog({
 
         <footer className="parameter-detail-dialog__footer">
           <span className="parameter-detail-footer-status">
-            <button className="button subtle parameter-draft-dialog__submit-link" type="button" onClick={onViewSubmissions}>
+            <Button {...actionStyle("outline")} htmlType="button" onClick={onViewSubmissions}>
               查看我的提交
-            </button>
+            </Button>
             {saveNotice ? (
               <span className="parameter-draft-save-notice" role="status">
                 {saveNotice}
@@ -275,12 +279,12 @@ export function ParameterDraftDialog({
             ) : null}
           </span>
           <div className="parameter-detail-dialog__actions">
-            <button className="button subtle" type="button" onClick={onClose}>
+            <Button {...actionStyle("outline")} htmlType="button" onClick={onClose}>
               关闭
-            </button>
-            <button
-              className="button secondary"
-              type="button"
+            </Button>
+            <Button
+              {...actionStyle("secondary")}
+              htmlType="button"
               disabled={!canEdit || !hasSavableDrafts}
               onClick={() => {
                 onSaveDraft?.();
@@ -288,14 +292,15 @@ export function ParameterDraftDialog({
               }}
             >
               保存
-            </button>
-            <button className="button primary" type="button" disabled={!canEdit || !allDraftsAreSubmittable} onClick={onSubmit}>
+            </Button>
+            <Button {...actionStyle("primary")} htmlType="button" disabled={!canEdit || !allDraftsAreSubmittable} onClick={onSubmit}>
               提交参数
-            </button>
+            </Button>
           </div>
         </footer>
         </>
       )}
     </ModalDialog>
+    </DesignProvider>
   );
 }

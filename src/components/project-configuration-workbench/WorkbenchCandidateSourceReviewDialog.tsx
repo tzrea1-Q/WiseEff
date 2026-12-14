@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react";
+import { Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { useEffect, useId, useState } from "react";
 
 import type {
   ParameterFileCandidate,
@@ -27,6 +29,7 @@ export function WorkbenchCandidateSourceReviewDialog({
   onConfirm
 }: WorkbenchCandidateSourceReviewDialogProps) {
   const [reason, setReason] = useState("");
+  const reasonId = useId();
 
   useEffect(() => {
     if (open) setReason("");
@@ -34,7 +37,7 @@ export function WorkbenchCandidateSourceReviewDialog({
 
   const trimmedReason = reason.trim();
   return (
-    <ConfirmDialog
+    <DesignProvider><ConfirmDialog
       open={open && sourcePreview?.kind === "canonical"}
       title="提交来源变更审核"
       description={
@@ -51,9 +54,10 @@ export function WorkbenchCandidateSourceReviewDialog({
       error={error}
       confirmDisabled={!trimmedReason}
       extra={
-        <label className="configuration-workbench__source-review-reason">
+        <label className="configuration-workbench__source-review-reason" htmlFor={reasonId}>
           <span>变更原因（必填）</span>
-          <textarea
+          <Input.TextArea
+            id={reasonId}
             aria-label="来源变更原因"
             value={reason}
             disabled={submitting}
@@ -67,6 +71,6 @@ export function WorkbenchCandidateSourceReviewDialog({
       onConfirm={() => {
         if (trimmedReason) onConfirm(trimmedReason);
       }}
-    />
+    /></DesignProvider>
   );
 }

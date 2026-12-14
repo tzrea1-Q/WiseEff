@@ -2,8 +2,9 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { SettingsLeaveGuard } from "@/components/layout/SettingsFormPage";
-import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
+import { Button, Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { WiseEffApiError } from "@/infrastructure/http/apiClient";
 import type { createInitialConfigurationClient, InitialSharedPin } from "@/infrastructure/http/initialConfigurationClient";
 import { presentError } from "@/infrastructure/http/presentError";
@@ -48,7 +49,7 @@ type Props = {
 );
 
 export function WorkbenchInitialPinsDialog(props: Props) {
-  return <InitialPinsDialog key={JSON.stringify([props.projectId, props.configSetId])} {...props} />;
+  return <DesignProvider><InitialPinsDialog key={JSON.stringify([props.projectId, props.configSetId])} {...props} /></DesignProvider>;
 }
 
 function InitialPinsDialog({ projectId, configSetId, configName, client, sharedClient, seed, backgroundSourceDirty, platformDraft, onDismiss, onSaved }: Props) {
@@ -179,7 +180,7 @@ function InitialPinsDialog({ projectId, configSetId, configName, client, sharedC
         <div className="workbench-source-save-dialog__body workbench-initial-pins__body" aria-busy={loading}>
           {readError || saveError ? <div className="workbench-initial-pins__feedback">
             <p role="alert">{readError?.message || saveError?.message}</p>
-            {showReload ? <Button ref={reloadButton} variant="outline" size="sm" disabled={blocked} onClick={requestReload}>
+            {showReload ? <Button {...actionStyle("outline", "sm")} htmlType="button" ref={reloadButton} disabled={blocked} onClick={requestReload}>
               {readError ? "重试读取依赖" : "重新读取已保存依赖"}
             </Button> : null}
           </div> : null}
@@ -188,7 +189,7 @@ function InitialPinsDialog({ projectId, configSetId, configName, client, sharedC
               {(!picker || pins.length > 0) && <section className="workbench-initial-pins__selected" aria-labelledby={`${id}-selected`}>
                 <div className="workbench-initial-pins__section-heading">
                   <h3 id={`${id}-selected`}>直接依赖</h3><span>{pins.length} / 32</span>
-                  <Button ref={addButton} size="sm" variant="outline" disabled={listDisabled || pins.length >= 32}
+                  <Button {...actionStyle("outline", "sm")} htmlType="button" ref={addButton} disabled={listDisabled || pins.length >= 32}
                     onClick={() => setPicker({})}>添加依赖</Button>
                 </div>
                 <p>为平台基线选择共享包时，按优先级从低到高排列，例如 common → nanchang。</p>
@@ -200,12 +201,12 @@ function InitialPinsDialog({ projectId, configSetId, configName, client, sharedC
                     </div>
                     <div className="workbench-source-save-dialog__actions">
                       {pins.length > 1 ? <>
-                        <Button size="sm" variant="ghost" aria-describedby={`${id}-${pin.resourceId}`} disabled={listDisabled || index === 0} onClick={() => movePin(index, -1)}>上移</Button>
-                        <Button size="sm" variant="ghost" aria-describedby={`${id}-${pin.resourceId}`} disabled={listDisabled || index === pins.length - 1} onClick={() => movePin(index, 1)}>下移</Button>
+                        <Button {...actionStyle("ghost", "sm")} htmlType="button" aria-describedby={`${id}-${pin.resourceId}`} disabled={listDisabled || index === 0} onClick={() => movePin(index, -1)}>上移</Button>
+                        <Button {...actionStyle("ghost", "sm")} htmlType="button" aria-describedby={`${id}-${pin.resourceId}`} disabled={listDisabled || index === pins.length - 1} onClick={() => movePin(index, 1)}>下移</Button>
                       </> : null}
-                      <Button size="sm" variant="outline" data-edit-pin aria-describedby={`${id}-${pin.resourceId}`} disabled={listDisabled}
+                      <Button {...actionStyle("outline", "sm")} htmlType="button" data-edit-pin="true" aria-describedby={`${id}-${pin.resourceId}`} disabled={listDisabled}
                         onClick={() => setPicker({ seed: pin })}>更改依赖</Button>
-                      <Button size="sm" variant="ghost" aria-describedby={`${id}-${pin.resourceId}`} disabled={listDisabled} onClick={() => {
+                      <Button {...actionStyle("ghost", "sm")} htmlType="button" aria-describedby={`${id}-${pin.resourceId}`} disabled={listDisabled} onClick={() => {
                         focusRow.current = (pins[index + 1] ?? pins[index - 1])?.resourceId ?? null;
                         restoreListFocus.current = true;
                         setPins(current => current.filter(item => item.resourceId !== pin.resourceId));
@@ -227,17 +228,18 @@ function InitialPinsDialog({ projectId, configSetId, configName, client, sharedC
                   }} />
               </div> : null}
             </div>
-            {!platformDraft && <label className="workbench-initial-pins__reason">
+            {!platformDraft && <label htmlFor={`${id}-reason`} className="workbench-initial-pins__reason">
               修改原因
-              <Textarea rows={2} maxLength={2000} required={dirty} value={reason} disabled={blocked || saveBlockedByConflict} onChange={event => setReason(event.target.value)} />
+              <Input.TextArea id={`${id}-reason`} rows={2} maxLength={2000} required={dirty} value={reason}
+                disabled={blocked || saveBlockedByConflict} onChange={event => setReason(event.target.value)} />
             </label>}
           </> : null}
         </div>
         <footer className="workbench-source-save-dialog__footer">
           <p id={`${id}-status`} role="status">{base || loading ? status : ""}</p>
           <div className="workbench-source-save-dialog__actions">
-            <Button ref={closeButton} variant="outline" disabled={saving} onClick={close}>关闭</Button>
-            <Button ref={saveButton} aria-describedby={`${id}-status`} disabled={!canSave} onClick={() => void save()}>{platformDraft ? "使用此顺序" : "保存依赖"}</Button>
+            <Button {...actionStyle("outline")} htmlType="button" ref={closeButton} disabled={saving} onClick={close}>关闭</Button>
+            <Button {...actionStyle("primary")} htmlType="button" ref={saveButton} aria-describedby={`${id}-status`} disabled={!canSave} onClick={() => void save()}>{platformDraft ? "使用此顺序" : "保存依赖"}</Button>
           </div>
         </footer>
       </>}

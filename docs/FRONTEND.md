@@ -706,6 +706,12 @@ Keep the catalog URL and the current import draft as the sources of truth. Reset
 
 Page the display only. BatchRegistrationTable renders 20 rows per page. Checkboxes select subjects for editing across pages, while explicit membership determines the registration request (up to 128 subjects). The parameter import wizard starts at 50 rows per page. Preserve all edits across pages, use stable IDs for submission, and move to the first affected page before focusing a validation error. Verify with at least one error outside the current page.
 
+### Project parameters, configuration and review
+
+Load the initialization wizard when opened. Keep the configuration tree, code editor and horizontal drag behavior. Use DesignProvider for theming and ModalDialog for focus and dismissal. Use FilePicker for OS file and directory selection. Give the visible trigger an accessible name and keyboard support. Preserve relative paths returned by the browser.
+
+Show 100 initialization candidates per page by default and 50 files or session drafts. Keep selections by stable ID across pages. Validate and submit from the full business state. Reset scrolling on page change and preserve filter focus. Cover last-page errors, retries and read-only access. Lock duplicate actions while saving and preserve the reconciliation flow for uncertain results.
+
 ### Adding a screen
 
 1. Select a layout from components/layout. Keep existing SearchField, SelectControl, ColumnFilter, tree pickers, ViewSwitch, ConfirmDialog and toast semantics. Use Ant Form for new controlled field groups without a second draft or a nested form. Use Ant Select for new selection needs outside the shared single-select contract. Keep raw Modal, Drawer, static messages, deep imports and global resets out of feature code.

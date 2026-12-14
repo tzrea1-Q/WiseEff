@@ -692,11 +692,13 @@ describe("ParametersPage draft edge cases", () => {
     expect(topbar).not.toBeNull();
     ["导出 Excel", "我的提交"].forEach((label) => {
       const action = within(topbar as HTMLElement).getByRole("button", { name: label });
-      expect(action).toHaveClass("button", "subtle");
+      expect(action).toHaveClass("we-ant-btn", "we-ant-btn-default");
+      expect(action).toHaveAttribute("data-variant", "outline");
+      expect(action).toHaveAttribute("type", "button");
     });
     expect(within(topbar as HTMLElement).queryByRole("button", { name: /跨项目对比/ })).not.toBeInTheDocument();
 
-    const primaryActions = Array.from(topbar!.querySelectorAll<HTMLButtonElement>(".button.primary"));
+    const primaryActions = Array.from(topbar!.querySelectorAll<HTMLButtonElement>(".button.primary, .we-ant-btn-primary, [data-primary-action='true']"));
     expect(primaryActions).toHaveLength(0);
   });
 
@@ -861,7 +863,7 @@ describe("ParametersPage draft edge cases", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "提交参数" }));
     fireEvent.click(screen.getByRole("button", { name: "提交本轮 (1 项)" }));
-    const confirmButton = document.body.querySelector<HTMLButtonElement>(".dialog-actions .button.primary");
+    const confirmButton = document.body.querySelector<HTMLButtonElement>(".dialog-actions button[data-primary-action='true']");
     expect(confirmButton).not.toBeNull();
     fireEvent.click(confirmButton!);
 
@@ -1096,7 +1098,7 @@ describe("ParametersPage · 提交契约", () => {
     await selectControlOption(within(dialog).getByLabelText("硬件 MDE"), "u-wang-jie");
     await selectControlOption(within(dialog).getByLabelText("软件 MDE"), "u-sun-mei");
     await selectControlOption(within(dialog).getByLabelText("软件开发"), "u-sun-mei");
-    fireEvent.click(document.body.querySelector<HTMLButtonElement>(".dialog-actions .button.primary")!);
+    fireEvent.click(document.body.querySelector<HTMLButtonElement>(".dialog-actions button[data-primary-action='true']")!);
 
     await waitFor(() => expect(parameterActions.submitChanges).toHaveBeenCalledWith({
       projectId: initialState.activeProjectId,
@@ -1136,6 +1138,29 @@ describe("ParametersPage · 提交契约", () => {
     expect(dispatch).not.toHaveBeenCalledWith(expect.objectContaining({ type: "STASH_PARAMETER_SUBMISSION_ROUND" }));
   });
 
+  it("keeps a round available after a failed stash and blocks a concurrent submission", async () => {
+    const pending = createDeferred<{ notification: string }>();
+    const parameterActions = createParameterActions({ stashChanges: vi.fn().mockReturnValue(pending.promise) });
+    const { dispatch } = renderPage(vi.fn(), vi.fn(), parameterActions);
+    fireEvent.click(screen.getByRole("button", { name: /编辑 fast_charge_current_limit_ma/ }));
+    fireEvent.change(screen.getByLabelText("修改原因"), { target: { value: "Keep the selected round" } });
+    fireEvent.click(screen.getByRole("button", { name: "提交参数" }));
+    const stash = screen.getByRole("button", { name: "暂存本轮 (1 项)" });
+    const submit = screen.getByRole("button", { name: "提交本轮 (1 项)" });
+    fireEvent.click(stash);
+    expect(stash).toBeDisabled();
+    expect(submit).toBeDisabled();
+    fireEvent.click(submit);
+    expect(screen.queryByRole("dialog", { name: "参数提交预览" })).not.toBeInTheDocument();
+    pending.resolve({ notification: "暂存失败" });
+    await waitFor(() => expect(stash).toBeEnabled());
+    expect(dispatch).toHaveBeenCalledWith({ type: "ADD_NOTIFICATION", message: "暂存失败" });
+    expect(submit).toBeEnabled();
+    fireEvent.click(submit);
+    expect(screen.getByRole("dialog", { name: "参数提交预览" })).toHaveTextContent("Keep the selected round");
+    expect(parameterActions.submitChanges).not.toHaveBeenCalled();
+  });
+
   it("submit button shows pending state while the action is unresolved", async () => {
     const deferred = createDeferred<void>();
     const parameterActions = createParameterActions({
@@ -1149,7 +1174,7 @@ describe("ParametersPage · 提交契约", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "提交参数" }));
     fireEvent.click(screen.getByRole("button", { name: "提交本轮 (1 项)" }));
-    const confirmButton = document.body.querySelector<HTMLButtonElement>(".dialog-actions .button.primary");
+    const confirmButton = document.body.querySelector<HTMLButtonElement>(".dialog-actions button[data-primary-action='true']");
     expect(confirmButton).not.toBeNull();
     fireEvent.click(confirmButton!);
 
@@ -1158,6 +1183,13 @@ describe("ParametersPage · 提交契约", () => {
       expect(confirmButton).toHaveTextContent("提交中");
     });
 
+    const preview = screen.getByRole("dialog", { name: /参数提交预览/ });
+    expect(within(preview).getByRole("button", { name: "返回修改" })).toBeDisabled();
+    for (const name of ["硬件 MDE", "软件 MDE", "软件开发"]) {
+      expect(within(preview).getByRole("combobox", { name })).toBeDisabled();
+    }
+    fireEvent.keyDown(preview, { key: "Escape" });
+    expect(preview).toBeInTheDocument();
     deferred.resolve(undefined);
     await waitFor(() => expect(screen.queryByRole("dialog", { name: /参数提交预览/ })).not.toBeInTheDocument());
   });
@@ -1175,7 +1207,7 @@ describe("ParametersPage · 提交契约", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "提交参数" }));
     fireEvent.click(screen.getByRole("button", { name: "提交本轮 (1 项)" }));
-    fireEvent.click(document.body.querySelector<HTMLButtonElement>(".dialog-actions .button.primary")!);
+    fireEvent.click(document.body.querySelector<HTMLButtonElement>(".dialog-actions button[data-primary-action='true']")!);
 
     await waitFor(() => expect(dispatch).toHaveBeenCalledWith({ type: "ADD_NOTIFICATION", message: "api submit failed" }));
     expect(screen.getByRole("dialog", { name: /参数提交预览/ })).toBeInTheDocument();
@@ -1196,7 +1228,7 @@ describe("ParametersPage · 提交契约", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "提交参数" }));
     fireEvent.click(screen.getByRole("button", { name: "提交本轮 (1 项)" }));
-    fireEvent.click(document.body.querySelector<HTMLButtonElement>(".dialog-actions .button.primary")!);
+    fireEvent.click(document.body.querySelector<HTMLButtonElement>(".dialog-actions button[data-primary-action='true']")!);
 
     await waitFor(() => expect(parameterActions.submitChanges).toHaveBeenCalledTimes(1));
     expect(dispatch).not.toHaveBeenCalledWith({ type: "ADD_NOTIFICATION", message: "api submit failed" });
@@ -1304,12 +1336,12 @@ describe("ParametersPage · 提交契约", () => {
       target: { value: "验证复杂 DTS diff" }
     });
     const submitDraftButton = document.body.querySelector<HTMLButtonElement>(
-      ".parameter-draft-dialog .parameter-detail-dialog__footer .button.primary"
+      ".parameter-draft-dialog .parameter-detail-dialog__footer button[data-primary-action='true']"
     );
     expect(submitDraftButton).not.toBeNull();
     fireEvent.click(submitDraftButton!);
 
-    const submitRoundButton = container.querySelector<HTMLButtonElement>(".parameters-bottom-actions .button.primary");
+    const submitRoundButton = container.querySelector<HTMLButtonElement>(".parameters-bottom-actions button[data-primary-action='true']");
     expect(submitRoundButton).not.toBeNull();
     fireEvent.click(submitRoundButton!);
 

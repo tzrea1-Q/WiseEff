@@ -63,6 +63,7 @@ describe("initial shared DTSI dependencies", () => {
     fireEvent.change(screen.getByLabelText("修改原因"), {target: {value: "更新供电定义"}});
     fireEvent.click(screen.getByRole("button", {name: "保存依赖"}));
     expect(await screen.findByRole("alert")).toHaveTextContent("依赖草稿已更新");
+    expect(screen.getByRole("button", { name: "重新读取已保存依赖" })).toHaveFocus();
     expect(writes).toEqual([{ expectedDigest: "d".repeat(64), pins: [{...pin, versionId: later.id, mountPath: "board/vendor"}], reason: "更新供电定义" }]);
     expect(screen.getByRole("list", {name: "直接依赖"})).toHaveTextContent("公共电源 · v2");
     expect(screen.getByText("board/vendor")).toBeVisible();
@@ -73,6 +74,7 @@ describe("initial shared DTSI dependencies", () => {
     fireEvent.click(screen.getByRole("button", {name: "重新读取已保存依赖"}));
     fireEvent.click(screen.getByRole("button", {name: "放弃并重新读取"}));
     expect(await screen.findByText("无法读取初始化共享依赖。")).toBeVisible();
+    expect(screen.getByRole("button", { name: "重试读取依赖" })).toHaveFocus();
     expect(screen.getByLabelText("修改原因")).toHaveValue("更新供电定义");
     expect(screen.getByText("board/vendor")).toBeVisible();
     fireEvent.click(screen.getByRole("button", {name: "重试读取依赖"}));
@@ -124,6 +126,7 @@ describe("initial shared DTSI dependencies", () => {
     const save = screen.getByRole("button", {name: "保存依赖"});
     await user.click(save);
     expect(await screen.findByRole("alert")).toHaveTextContent("请调整挂载目录。");
+    expect(save).toHaveFocus();
     expect(screen.queryByRole("button", {name: "重新读取已保存依赖"})).not.toBeInTheDocument();
     expect(screen.getByRole("button", {name: "添加依赖"})).toBeEnabled();
     expect(save).toBeEnabled();

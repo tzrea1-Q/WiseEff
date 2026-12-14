@@ -1,9 +1,12 @@
 import { changeCenterHref } from "@/domain/parameters/changeCenterUrl";
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SlidersHorizontal } from "lucide-react";
 import { NavigatorWorkbench } from "@/components/layout/NavigatorWorkbench";
 import { SectionEmpty } from "@/components/common/SectionState";
-import "@/components/ui/view-switch.css";
+import { ViewSwitch } from "@/components/ui/view-switch";
 import type {
   SubmitParameterChangesInput,
   WorkflowAssigneeCandidates
@@ -345,7 +348,11 @@ async function loadWorkspace(
  * Never falls back to teaching fixtures.
  */
 export function ApiProjectTopologyWorkspace(props: ApiProjectTopologyWorkspaceProps) {
-  return <ProjectWorkspaceForConfigSet key={props.requestedConfigSetId ?? ""} {...props} />;
+  return (
+    <DesignProvider>
+      <ProjectWorkspaceForConfigSet key={props.requestedConfigSetId ?? ""} {...props} />
+    </DesignProvider>
+  );
 }
 
 function ProjectWorkspaceForConfigSet({
@@ -1488,7 +1495,7 @@ function ProjectWorkspaceForConfigSet({
   ].map(({ label, state, retry }) => state.kind === "error" ? (
     <div key={label} className="project-topology-workspace__error" role="alert" aria-label={`${label}加载失败`}>
       {label}加载失败：{state.message}
-      <button type="button" className="button subtle" onClick={retry}>重试加载{label}</button>
+      <Button {...actionStyle("outline")} htmlType="button" onClick={retry}>重试加载{label}</Button>
     </div>
   ) : state.kind === "loading" ? <p key={label} role="status" aria-label={`正在加载${label}`}>正在加载{label}…</p> : null);
   const currentDraftTray = projectDrafts.length > 0 ? (
@@ -1516,27 +1523,27 @@ function ProjectWorkspaceForConfigSet({
     <section className="dts-binding-draft-tray dts-draft-tray" aria-label="参数提交结果">
       <p role="status">{submitSuccessNotice}</p>
       <div className="binding-draft-submission__actions">
-        <button type="button" className="button subtle" onClick={() => onNavigate(changeCenterHref("mine", { project: projectId }))}>
+        <Button {...actionStyle("outline")} htmlType="button" onClick={() => onNavigate(changeCenterHref("mine", { project: projectId }))}>
           查看我的提交
-        </button>
-        <button
-          type="button"
-          className="button subtle"
+        </Button>
+        <Button
+          {...actionStyle("outline")}
+          htmlType="button"
           aria-label="关闭提交结果提示"
           onClick={() => setSubmitSuccessNotice(null)}
         >
           知道了
-        </button>
+        </Button>
       </div>
     </section>
   ) : null;
   const currentEdits = deferredDrafts || currentDraftTray || partialSubmitError || valueDraftRead.kind !== "ready" || enablementDraftRead.kind !== "ready"
     ? <>{draftReadNotices}{deferredDrafts ? <div>
       项目有 {deferredDrafts} 项草稿，编辑前请先加载全部参数。
-      <button type="button" className="button subtle" disabled={refreshingWorkspace} onClick={loadFullWorkspace}>恢复项目草稿</button>
+      <Button {...actionStyle("outline")} htmlType="button" disabled={refreshingWorkspace} onClick={loadFullWorkspace}>恢复项目草稿</Button>
     </div> : null}{partialSubmitError ? <div role="alert" aria-label="部分草稿提交失败" className="project-topology-workspace__error">
       <p>{partialSubmitError}</p>
-      <button type="button" className="button subtle" onClick={() => setPartialSubmitError(null)}>关闭提交错误提示</button>
+      <Button {...actionStyle("outline")} htmlType="button" onClick={() => setPartialSubmitError(null)}>关闭提交错误提示</Button>
     </div> : null}{currentDraftTray}</> : null;
 
   const jsonBindingCount = jsonBindings.length;
@@ -1548,30 +1555,30 @@ function ProjectWorkspaceForConfigSet({
 
   // The project parameters page no longer advertises a JSON format tab.
   // Keep the DTS entry and allow existing JSON deep links to return to DTS.
-  const formatSwitcher = jsonBindingCount > 0 || Boolean(canonicalRepository) || activeFormatTab === "json" ? (
-    <div className="view-switch view-switch--tabs"
-      role={activeFormatTab === "dts" ? "tablist" : undefined}
-      aria-label={activeFormatTab === "dts" ? "参数配置格式" : undefined}>
-      <button
-        type="button"
-        role={activeFormatTab === "dts" ? "tab" : undefined}
-        id="format-tab-dts"
-        aria-selected={activeFormatTab === "dts" ? true : undefined}
-        aria-controls="format-panel-dts"
-        className="view-switch__item"
-        onClick={() => { pendingFormatFocus.current = activeFormatTab === "dts" ? null : "dts"; setActiveFormatTab("dts"); }}
-      >
-        <SlidersHorizontal size={14} aria-hidden="true" />
-        <span>DTS 设备树参数</span>
-        <span className="parameter-workspace-format-switch__badge">{dtsBindingCount}</span>
-      </button>
-    </div>
+  const dtsLabel = (
+    <>
+      <SlidersHorizontal size={14} aria-hidden="true" />
+      <span>DTS 设备树参数</span>
+      <span className="parameter-workspace-format-switch__badge">{dtsBindingCount}</span>
+    </>
+  );
+  const showDts = () => {
+    if (activeFormatTab !== "dts") pendingFormatFocus.current = "dts";
+    setActiveFormatTab("dts");
+  };
+  const formatSwitcher = activeFormatTab === "json" ? (
+    <Button {...actionStyle("outline")} htmlType="button" aria-controls="format-panel-dts" onClick={showDts}>
+      {dtsLabel}
+    </Button>
+  ) : jsonBindingCount > 0 || Boolean(canonicalRepository) ? (
+    <ViewSwitch variant="tabs" ariaLabel="参数配置格式" value="dts" onValueChange={showDts}
+      items={[{ value: "dts", id: "format-tab-dts", panelId: "format-panel-dts", label: dtsLabel }]} />
   ) : null;
 
   const jsonContent = jsonState?.state === "error" && (canonicalRepository || loadState.kind !== "ready" || (requestedBindingId && !requestedBinding)) ? (
     <div className="project-topology-workspace__error" role="alert">
       {jsonState.message}
-      <button type="button" className="button subtle" onClick={retryWorkspace}>重试</button>
+      <Button {...actionStyle("outline")} htmlType="button" onClick={retryWorkspace}>重试</Button>
     </div>
   ) : jsonBindings.length > 0 ? (
     <JsonBindingPanel
@@ -1648,11 +1655,11 @@ function ProjectWorkspaceForConfigSet({
       {refreshingWorkspace ? <p role="status">正在更新参数版本，当前输入已保留…</p> : null}
       {workspaceRefreshError ? <div role="alert" className="project-topology-workspace__error">
         参数版本更新失败：{workspaceRefreshError}
-        <button type="button" className="button subtle" onClick={retryWorkspace}>重试更新</button>
+        <Button {...actionStyle("outline")} htmlType="button" onClick={retryWorkspace}>重试更新</Button>
       </div> : null}
       {jsonState?.state === "ready" && jsonState.message ? <div role="alert" className="project-topology-workspace__error">
         {jsonState.message}
-        <button type="button" className="button subtle" onClick={retryWorkspace}>重试 JSON 参数</button>
+        <Button {...actionStyle("outline")} htmlType="button" onClick={retryWorkspace}>重试 JSON 参数</Button>
       </div> : null}
       {jsonFormatPanel}
         <div id="format-panel-dts" role={activeFormatTab === "dts" && formatSwitcher ? "tabpanel" : undefined}

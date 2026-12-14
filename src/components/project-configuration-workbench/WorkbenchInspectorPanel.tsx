@@ -1,6 +1,8 @@
+import { Button } from "antd";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { RowActionMenu } from "@/components/common/RowActionMenu";
 import { historicalIdentityLabel } from "@/domain/identity/historicalAttribution";
-import { Button } from "@/components/ui/button";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { candidateStatusLabels } from "./WorkbenchCandidateList";
@@ -263,9 +265,9 @@ export function WorkbenchInspectorPanel({
       <p role="status">{draftStorageError || (activePropertyDraft ? activePropertyDraft.valid === false ? "本地修改 · 该参数有待修正的输入" : "已保留本地修改 · 尚未保存为待审核草稿" : "当前文件值 · 尚无本地修改")}</p>
       {activePropertyDraft?.valid === false ? <p role="alert">{activePropertyDraft.error || "请修正输入后再保存。"}</p> : null}
       <div className="configuration-workbench__inspector-actions">
-        {activePropertyDraft?.valid === false ? <Button variant="outline" size="sm" onClick={() => { setShowPropertyErrors(true); editorRegionRef.current?.querySelector("textarea")?.focus(); }}>定位错误</Button> : null}
-        {activePropertyDraft && onDiscardPropertyDraft ? <Button variant="ghost" size="sm" disabled={editorLocked} onClick={onDiscardPropertyDraft}>撤销当前参数</Button> : null}
-        {activePropertyDraft && onOpenDrafts ? <Button variant="ghost" size="sm" onClick={onOpenDrafts}>查看本轮更改</Button> : null}
+        {activePropertyDraft?.valid === false ? <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => { setShowPropertyErrors(true); editorRegionRef.current?.querySelector("textarea")?.focus(); }}>定位错误</Button> : null}
+        {activePropertyDraft && onDiscardPropertyDraft ? <Button {...actionStyle("ghost", "sm")} htmlType="button" disabled={editorLocked} onClick={onDiscardPropertyDraft}>撤销当前参数</Button> : null}
+        {activePropertyDraft && onOpenDrafts ? <Button {...actionStyle("ghost", "sm")} htmlType="button" onClick={onOpenDrafts}>查看本轮更改</Button> : null}
       </div>
     </div>
     <details className="configuration-workbench__property-baseline"><summary>查看原值与差异 · {displayedVersion}</summary>
@@ -278,15 +280,15 @@ export function WorkbenchInspectorPanel({
     const issues = releaseReadiness ? [...releaseReadiness.blockers, ...releaseReadiness.warnings] : [];
     const checkStatus = readinessLoading ? "检查中…" : !releaseReadiness?.available ? "检查不可用"
       : issues.length ? `${issues.length} 项需关注` : "检查通过";
-    return <ModalDialog open onDismiss={busy ? undefined : onClose}
+    return <DesignProvider><ModalDialog open onDismiss={busy ? undefined : onClose}
       className="configuration-versions-dialog" backdropClassName="param-admin-modal-backdrop" describedBy initialFocusRef={closeVersionsRef}>
       {({ titleId, descriptionId }) => <>
         <header className="configuration-versions-dialog__header">
           <div><h2 id={titleId}>配置版本</h2><p id={descriptionId}>{configSetName} · 保存整套文件的版本组合，供验收与追溯。</p></div>
-          {canAdmin ? <Button size="sm" disabled={pendingAction !== null || readinessLoading || !workbenchReadinessAllowsCreate(releaseReadiness, sessionDraftsDirty)}
+          {canAdmin ? <Button {...actionStyle("primary", "sm")} htmlType="button" disabled={pendingAction !== null || readinessLoading || !workbenchReadinessAllowsCreate(releaseReadiness, sessionDraftsDirty)}
             title={sessionDraftsDirty ? "请先保存或撤销本地变更" : !releaseReadiness?.canCreateBaseline ? "请先处理定版检查问题" : undefined}
             onClick={onOpenCreateBaseline}>保存版本快照</Button> : null}
-          <Button ref={closeVersionsRef} size="icon-sm" variant="ghost" aria-label="关闭配置版本" disabled={busy} onClick={onClose}><X aria-hidden="true" /></Button>
+          <Button ref={closeVersionsRef} {...actionStyle("ghost", "sm")} htmlType="button" aria-label="关闭配置版本" disabled={busy} onClick={onClose}><X aria-hidden="true" /></Button>
         </header>
         <div className="configuration-versions-dialog__body">
           <WorkbenchBaselineDock baselines={baselines} fileNames={Object.fromEntries(selectedMembers.map((member) => [member.fileId, member.fileName]))}
@@ -307,13 +309,13 @@ export function WorkbenchInspectorPanel({
           {revisionGate ? <details className="configuration-versions-dialog__checks"><summary>高级校验</summary>{revisionGate}</details> : null}
         </div>
       </>}
-    </ModalDialog>;
+    </ModalDialog></DesignProvider>;
   }
   const batchPreview = sourcePreview?.kind === "canonical"
     && ["json", "dts"].includes(sourcePreview.format.toLowerCase()) && (sourcePreview.bindings?.length ?? 0) > 1;
 
   return (
-    <aside
+    <DesignProvider><aside
       className={
         inspectorPersistent && !narrowViewport
           ? "configuration-workbench__inspector is-persistent"
@@ -334,14 +336,12 @@ export function WorkbenchInspectorPanel({
           </strong>
         </div>
         <div className="configuration-workbench__inspector-actions">
-          <button
-            className="button subtle configuration-workbench__icon-button"
-            type="button"
+          <Button {...actionStyle("outline")} htmlType="button" className="configuration-workbench__icon-button"
             aria-label="关闭检查器"
             onClick={onClose}
           >
             ×
-          </button>
+          </Button>
         </div>
       </div>
       <div className="configuration-workbench__inspector-body">
@@ -379,7 +379,7 @@ export function WorkbenchInspectorPanel({
                   <dd>
                     <p role="alert">{sourcePreviewError}</p>
                     <p>来源状态未知，激活与来源审核均已禁用。</p>
-                    {onRetrySourceUpdate ? <button type="button" className="button subtle" onClick={onRetrySourceUpdate}>重试核对</button> : null}
+                    {onRetrySourceUpdate ? <Button {...actionStyle("outline")} htmlType="button" onClick={onRetrySourceUpdate}>重试核对</Button> : null}
                   </dd>
                 </div>
               ) : null}
@@ -424,9 +424,9 @@ export function WorkbenchInspectorPanel({
                           审核状态：{({ pending: "待审核", approved: "已通过", rejected: "已驳回", withdrawn: "已撤回" } as Record<string, string>)[sourcePreview.request?.status ?? sourceReviewResult?.status ?? ""] ?? "请查看审核详情"}
                           {sourcePreview.request ? ` · ${sourcePreview.request.kind === "source_revision" ? "整文件" : sourcePreview.request.kind === "batch" ? "批量" : "单目标"}` : ""}
                         </span>
-                        <button className="button subtle" type="button" onClick={onOpenReview}>
+                        <Button {...actionStyle("outline")} htmlType="button" onClick={onOpenReview}>
                           查看审核
-                        </button>
+                        </Button>
                       </dd>
                     </div>
                   ) : null}
@@ -477,24 +477,22 @@ export function WorkbenchInspectorPanel({
                 { label: "完整来源预览", value: sourcePreview }, { label: "审核回执", value: sourceReviewResult }]} /> : null}
               <div className="configuration-workbench__inspector-actions">
                 {canRecompute ? (
-                  <button className="button subtle" type="button" onClick={onRecomputeCandidate}>
+                  <Button {...actionStyle("outline")} htmlType="button" onClick={onRecomputeCandidate}>
                     重新核对
-                  </button>
+                  </Button>
                 ) : null}
                 {canActivate ? (
-                  <button
-                    className="button primary"
-                    type="button"
+                  <Button {...actionStyle("primary")} htmlType="button"
                     data-testid="activate-candidate"
                     onClick={onActivateCandidate}
                   >
                     确认应用
-                  </button>
+                  </Button>
                 ) : null}
                 {canAbandon ? (
-                  <button className="button subtle" type="button" onClick={onAbandonCandidate}>
+                  <Button {...actionStyle("outline")} htmlType="button" onClick={onAbandonCandidate}>
                     放弃更新
-                  </button>
+                  </Button>
                 ) : null}
                 {sourcePreview?.request?.status === "pending" || sourcePreview?.request?.status === "approved" ? (
                   <p className="configuration-workbench__locked" role="note">
@@ -515,19 +513,19 @@ export function WorkbenchInspectorPanel({
               {activityMissingNotice ? <p role="status" aria-label="活动目标不可用">{activityMissingNotice}</p> : null}
               {activityLoading ? <p role="status">正在加载项目活动…</p> : null}
               {activityError ? <div role="alert"><p>{activityError}</p>
-                <button className="button subtle" type="button" onClick={onActivityRetry}>重试活动</button>
+                <Button {...actionStyle("outline")} htmlType="button" onClick={onActivityRetry}>重试活动</Button>
               </div> : null}
               {!activityLoading && !activityError && activityRows.length === 0 ? <p role="status">暂无项目活动记录</p> : null}
               {!activityLoading && activityRows.length > 0 ? (
                 <ul className="configuration-workbench__activity-list" aria-label="项目活动事件">
                   {activityRows.map((row) => (
                     <li key={row.id}>
-                      <button type="button" className="button subtle configuration-workbench__activity-item"
+                      <Button {...actionStyle("outline")} htmlType="button" className="configuration-workbench__activity-item"
                         aria-label={`${row.action} · ${row.targetLabel}`} onClick={() => onActivityEventSelect(row.id)}>
                         <span className="configuration-workbench__activity-action">{row.action}</span>
                         <span className="configuration-workbench__activity-meta">{row.actor} · {row.targetLabel} · {row.outcome}</span>
                         <time dateTime={row.createdAtIso || undefined} title={row.absoluteTime}>{row.timeLabel}</time>
-                      </button>
+                      </Button>
                     </li>
                   ))}
                 </ul>
@@ -590,14 +588,14 @@ export function WorkbenchInspectorPanel({
                   : sourceWorkflow?.canonical
                     ? `需人工审核 · ${sourceWorkflow.bindingCount} 个关联参数${sourceWorkflow.reason ? ` · ${sourceReviewReason(sourceWorkflow.reason)}` : ""}`
                     : "确认后可更新来源"}
-                {sourceWorkflowError ? <button className="button subtle" type="button" onClick={onRetrySourceWorkflow}>重试来源校验</button> : null}
+                {sourceWorkflowError ? <Button {...actionStyle("outline")} htmlType="button" onClick={onRetrySourceWorkflow}>重试来源校验</Button> : null}
               </dd></div>
             </dl>
             {versionsLoading ? <p role="status">正在加载版本历史…</p> : null}
             {versionsError ? (
               <div role="alert">
                 <p>{versionsError}</p>
-                {onRetryVersions ? <button className="button subtle" type="button" onClick={onRetryVersions}>重试版本历史</button> : null}
+                {onRetryVersions ? <Button {...actionStyle("outline")} htmlType="button" onClick={onRetryVersions}>重试版本历史</Button> : null}
               </div>
             ) : null}
             {!versionsLoading && !versionsError && fileVersions.length === 0 ? (
@@ -608,7 +606,7 @@ export function WorkbenchInspectorPanel({
                 const active = version.id === selectedMember.currentVersionId;
                 return (
                   <li key={version.id}>
-                    <button type="button" className="button subtle configuration-workbench__version-record"
+                    <Button {...actionStyle("outline")} htmlType="button" className="configuration-workbench__version-record"
                       aria-label={`查看版本 ${version.versionNumber} 历史源码`}
                       onClick={() => onEnterCanvasMode("history", version.id)}>
                       <strong>
@@ -621,7 +619,7 @@ export function WorkbenchInspectorPanel({
                         ? historicalIdentityLabel(version.historicalAttribution.organization) : "历史组织名称未记录"}` : undefined}>
                         操作人：{version.createdByDisplayName === null ? "用户已注销或未记录" : version.createdByDisplayName ?? "未记录"}
                       </span>
-                    </button>
+                    </Button>
                     <div className="configuration-workbench__version-actions">
                       <RowActionMenu label={`版本 ${version.versionNumber} 操作`} items={[
                         { id: "download", label: "下载", ariaLabel: `下载版本 ${version.versionNumber}`, onSelect: () => onDownloadVersion(version) },
@@ -640,6 +638,6 @@ export function WorkbenchInspectorPanel({
         ) : null}
 
       </div>
-    </aside>
+    </aside></DesignProvider>
   );
 }

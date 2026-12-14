@@ -4,7 +4,9 @@ import {
   releaseReadinessAllowsRelease
 } from "@/application/project-configuration/releaseReadinessGates";
 import { presentErrorMessage } from "@/infrastructure/http/presentError";
-import { Button } from "@/components/ui/button";
+import { Button, Checkbox } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 
 const LEVEL_LABEL: Record<DtsReleaseReadiness["level"], string> = {
   blocked: "已阻断",
@@ -46,7 +48,7 @@ export function WorkbenchReleaseReadinessSummary({
     : unavailable ? "检查不可用" : LEVEL_LABEL[readiness!.level];
 
   return (
-    <div
+    <DesignProvider><div
       className={`configuration-workbench__readiness is-${readOnly ? "readonly" : unavailable ? "unavailable" : readiness!.level}`}
       role="status"
       aria-label="配置版本状态"
@@ -54,11 +56,11 @@ export function WorkbenchReleaseReadinessSummary({
       data-can-create={String(!readOnly && !loading && !error && workbenchReadinessAllowsCreate(readiness, localSessionDirty))}
       data-can-release={String(!readOnly && !loading && !error && workbenchReadinessAllowsRelease(readiness, localSessionDirty))}
     >
-      <Button variant="outline" size="sm" type="button" aria-pressed={pressed} disabled={disabled}
+      <Button {...actionStyle("outline", "sm")} htmlType="button" aria-pressed={pressed} disabled={disabled}
         onClick={onOpenIssues} title={error ? presentErrorMessage(error, "版本检查不可用。") : undefined}>
         配置版本<span aria-hidden="true">·</span><span>{status}</span>
       </Button>
-    </div>
+    </div></DesignProvider>
   );
 }
 
@@ -77,25 +79,16 @@ export function WorkbenchReleaseReadinessIssues({
   onSelectIssue,
   onRetry
 }: WorkbenchReleaseReadinessIssuesProps) {
-  if (!readiness) {
+  if (!readiness?.available) {
     return (
-      <div className="configuration-workbench__readiness-issues" role="region" aria-label="版本检查问题">
-        <p>尚未取得版本检查结果。</p>
-        <button className="button subtle" type="button" onClick={onRetry}>
+      <DesignProvider><div className="configuration-workbench__readiness-issues" role="region" aria-label="版本检查问题">
+        {readiness
+          ? <p role="alert">{presentErrorMessage(readiness.unavailableReason, "版本检查不可用。")}</p>
+          : <p>尚未取得版本检查结果。</p>}
+        <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={onRetry}>
           重新检查
-        </button>
-      </div>
-    );
-  }
-
-  if (!readiness.available) {
-    return (
-      <div className="configuration-workbench__readiness-issues" role="region" aria-label="版本检查问题">
-        <p role="alert">{presentErrorMessage(readiness.unavailableReason, "版本检查不可用。")}</p>
-        <button className="button subtle" type="button" onClick={onRetry}>
-          重新检查
-        </button>
-      </div>
+        </Button>
+      </div></DesignProvider>
     );
   }
 
@@ -109,44 +102,43 @@ export function WorkbenchReleaseReadinessIssues({
   }
 
   return (
-    <div className="configuration-workbench__readiness-issues" role="region" aria-label="版本检查问题">
+    <DesignProvider><div className="configuration-workbench__readiness-issues" role="region" aria-label="版本检查问题">
       <strong>版本检查问题</strong>
       <ul className="configuration-workbench__readiness-issue-list">
         {issues.map((issue) => {
           const acknowledged = acknowledgedWarningIds.has(issue.id) || Boolean(issue.acknowledged);
           const actionable = Boolean(issue.target?.fileId || issue.remediation.kind === "complete-pending-change" && issue.remediation.href);
-          const description = <>
-            <span>{issue.severity === "blocker" ? "阻断" : "警告"}</span>
-            <strong>{issue.message}</strong>
-            <small>{presentErrorMessage(issue.remediation.label, issue.remediation.kind === "complete-pending-change" ? "前往变更审核" : "请检查配置后重试。")}</small>
-          </>;
+          const description = [
+            <span key="severity">{issue.severity === "blocker" ? "阻断" : "警告"}</span>,
+            <strong key="message">{issue.message}</strong>,
+            <small key="remediation">{presentErrorMessage(issue.remediation.label, issue.remediation.kind === "complete-pending-change" ? "前往变更审核" : "请检查配置后重试。")}</small>
+          ];
           return (
             <li key={issue.id} data-severity={issue.severity} data-code={issue.code}>
-              {actionable ? <button
-                className="button subtle configuration-workbench__readiness-issue"
-                type="button"
+              {actionable ? <Button
+                {...actionStyle("outline")}
+                className="configuration-workbench__readiness-issue"
+                htmlType="button"
                 onClick={() => onSelectIssue(issue)}
               >
                 {description}
-              </button> : <div className="configuration-workbench__readiness-issue">{description}</div>}
+              </Button> : <div className="configuration-workbench__readiness-issue">{description}</div>}
               {issue.acknowledgementRequired ? (
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={acknowledged}
-                    onChange={() => onAcknowledgeWarning(issue.id)}
-                    aria-label={`确认警告 ${issue.message}`}
-                  />
+                <Checkbox
+                  checked={acknowledged}
+                  onChange={() => onAcknowledgeWarning(issue.id)}
+                  aria-label={`确认警告 ${issue.message}`}
+                >
                   已审阅确认
-                </label>
+                </Checkbox>
               ) : null}
             </li>
           );
         })}
       </ul>
       {issues.some(issue => issue.remediation.kind === "retry-evaluation") && (
-        <button className="button subtle" type="button" onClick={onRetry}>重新检查</button>
+        <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={onRetry}>重新检查</Button>
       )}
-    </div>
+    </div></DesignProvider>
   );
 }

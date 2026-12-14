@@ -419,13 +419,23 @@ describe("canonical DTS batch submit dialog", () => {
         { userId: "reviewer-1", name: "Reviewer", roles: ["software-committer"], isActive: true }
       ] }) } as never} onDismiss={vi.fn()} onSubmitted={vi.fn()} />);
     const dialog = screen.getByRole("dialog");
-    expect(await within(dialog).findByRole("radio", { name: /采用界面草稿 1.*另一位项目成员/ })).toBeVisible();
+    const draft = await within(dialog).findByRole("radio", { name: /采用界面草稿 1.*另一位项目成员/ });
+    // Ant draws the radio on the icon around the transparent, focusable input.
+    const draftLabel = draft.closest("label")!;
+    expect(draftLabel).toBeVisible();
+    expect(draft.closest(".we-ant-radio")).toBeVisible();
+    expect(draft).toBeEnabled();
+    expect(draft).not.toBeChecked();
     fireEvent.click(within(dialog).getByText("溯源信息", { exact: true }));
     expect(await within(dialog).findByLabelText("完整溯源数据")).toHaveTextContent("other-author");
     fireEvent.change(within(dialog).getByRole("textbox", { name: "修改原因" }), { target: { value: "retry" } });
     const button = await within(dialog).findByRole("button", { name: /提交 \d+ 项审核|重试同一提交/ });
     expect(button).toBeDisabled();
+    fireEvent.click(draftLabel);
+    expect(draft).toBeChecked();
+    expect(button).toBeEnabled();
     fireEvent.click(within(dialog).getByRole("radio", { name: "采用文件值" }));
+    expect(draft).not.toBeChecked();
     expect(button).toBeEnabled();
     fireEvent.click(button);
     await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));

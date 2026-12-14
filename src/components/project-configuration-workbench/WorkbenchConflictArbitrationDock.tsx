@@ -1,4 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Button, Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import type {
   ParameterFileConflictBulkPreview,
@@ -84,6 +87,8 @@ export function WorkbenchConflictArbitrationDock({
   onActiveConflictIdChange
 }: WorkbenchConflictArbitrationDockProps) {
   const openConflicts = useMemo(() => openOnly(conflicts), [conflicts]);
+  const reasonId = useId();
+  const bulkReasonId = useId();
   const [internalIndex, setInternalIndex] = useState(0);
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
@@ -273,7 +278,7 @@ export function WorkbenchConflictArbitrationDock({
   ].filter(Boolean);
 
   return (
-    <section
+    <DesignProvider><section
       className="workbench-conflict-dock parameter-file-conflict-panel parameter-file-conflict-panel--embedded"
       aria-label="冲突仲裁"
     >
@@ -289,9 +294,7 @@ export function WorkbenchConflictArbitrationDock({
         </div>
         <div className="workbench-conflict-dock__header-actions">
           {openConflicts.length >= 2 ? (
-            <button
-              type="button"
-              className="button subtle"
+            <Button {...actionStyle("outline")} htmlType="button"
               disabled={pending || Boolean(guardedOpenConflict)}
               title={guardedOpenConflict ? sourceGuardFor(guardedOpenConflict).reason : undefined}
               onClick={() => {
@@ -300,16 +303,14 @@ export function WorkbenchConflictArbitrationDock({
               }}
             >
               批量裁决
-            </button>
+            </Button>
           ) : null}
-          <button
-            type="button"
-            className="button subtle"
+          <Button {...actionStyle("outline")} htmlType="button"
             disabled={pending}
             onClick={() => onLocateConflict?.(activeConflict)}
           >
             在源码中定位
-          </button>
+          </Button>
         </div>
       </header>
 
@@ -378,9 +379,7 @@ export function WorkbenchConflictArbitrationDock({
 
       {/* Symmetric emphasis: neither outcome is the safe default. */}
       <div className="parameter-file-conflict-panel__actions workbench-conflict-dock__actions">
-        <button
-          type="button"
-          className="button"
+        <Button {...actionStyle("outline")} htmlType="button"
           disabled={pending || activeSourceGuard.blocked}
           title={activeSourceGuard.blocked ? activeSourceGuard.reason : undefined}
           onClick={() => {
@@ -389,10 +388,8 @@ export function WorkbenchConflictArbitrationDock({
           }}
         >
           使用文件值
-        </button>
-        <button
-          type="button"
-          className="button"
+        </Button>
+        <Button {...actionStyle("outline")} htmlType="button"
           disabled={pending || activeSourceGuard.blocked}
           title={activeSourceGuard.blocked ? activeSourceGuard.reason : undefined}
           onClick={() => {
@@ -401,7 +398,7 @@ export function WorkbenchConflictArbitrationDock({
           }}
         >
           保留界面值
-        </button>
+        </Button>
       </div>
 
       {activeSourceGuard.blocked ? (
@@ -442,9 +439,11 @@ export function WorkbenchConflictArbitrationDock({
           ) : null
         }
         extra={
-          <label className="parameter-file-conflict-panel__reason">
+          <label className="parameter-file-conflict-panel__reason" htmlFor={reasonId}>
             <span>裁决原因（记入审计，可选）</span>
-            <textarea
+            <Input.TextArea
+              id={reasonId}
+              disabled={pending}
               rows={2}
               value={reason}
               onChange={(event) => setReason(event.target.value)}
@@ -473,27 +472,21 @@ export function WorkbenchConflictArbitrationDock({
         <div className="workbench-conflict-dock__bulk-chooser" role="group" aria-label="批量裁决选项">
           <p>选择等权批量结果；预览会排除无法安全一并处理的项。</p>
           <div className="parameter-file-conflict-panel__actions workbench-conflict-dock__actions">
-            <button
-              type="button"
-              className="button"
+            <Button {...actionStyle("outline")} htmlType="button"
               disabled={pending || Boolean(guardedOpenConflict)}
               title={guardedOpenConflict ? sourceGuardFor(guardedOpenConflict).reason : undefined}
               onClick={() => void startBulkPreview("file")}
             >
               批量使用文件值
-            </button>
-            <button
-              type="button"
-              className="button"
+            </Button>
+            <Button {...actionStyle("outline")} htmlType="button"
               disabled={pending || Boolean(guardedOpenConflict)}
               title={guardedOpenConflict ? sourceGuardFor(guardedOpenConflict).reason : undefined}
               onClick={() => void startBulkPreview("ui")}
             >
               批量保留界面值
-            </button>
-            <button
-              type="button"
-              className="button subtle"
+            </Button>
+            <Button {...actionStyle("outline")} htmlType="button"
               disabled={pending}
               onClick={() => {
                 setBulkChoosing(false);
@@ -501,7 +494,7 @@ export function WorkbenchConflictArbitrationDock({
               }}
             >
               取消批量
-            </button>
+            </Button>
           </div>
         </div>
       ) : null}
@@ -537,9 +530,11 @@ export function WorkbenchConflictArbitrationDock({
           ) : null
         }
         extra={
-          <label className="parameter-file-conflict-panel__reason">
+          <label className="parameter-file-conflict-panel__reason" htmlFor={bulkReasonId}>
             <span>裁决原因（记入审计，可选）</span>
-            <textarea
+            <Input.TextArea
+              id={bulkReasonId}
+              disabled={pending}
               rows={2}
               value={bulkReason}
               onChange={(event) => setBulkReason(event.target.value)}
@@ -564,6 +559,6 @@ export function WorkbenchConflictArbitrationDock({
           void confirmBulkResolve();
         }}
       />
-    </section>
+    </section></DesignProvider>
   );
 }

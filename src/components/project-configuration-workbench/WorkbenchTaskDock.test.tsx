@@ -1,5 +1,5 @@
-import { createRef } from "react";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WorkbenchTaskDock, type WorkbenchTaskDockProps } from "./WorkbenchTaskDock";
 import { WorkbenchSetupGate } from "./WorkbenchSetupGate";
@@ -10,7 +10,7 @@ function renderDock(overrides: Partial<WorkbenchTaskDockProps> = {}) {
   const props: WorkbenchTaskDockProps = {
     tasksOpen: false, onTasksOpenChange: vi.fn(), sessionDraftRows: [], syncEvidence: "", canonicalSyncCheck: false,
     exportEvidence: "", syncConflicts: [],
-    draftRecoveryStatus: "none", draftCopyFallbackRef: createRef(), draftCopyStatus: "", onCopySessionDrafts: vi.fn(),
+    draftRecoveryStatus: "none", getDraftCopyText: vi.fn(),
     onReconfirmStaleDrafts: vi.fn(), selectedDraftKeys: new Set(), onToggleDraftKey: vi.fn(),
     submitReason: "", onSubmitReasonChange: vi.fn(), canEdit: true, onSubmitSelected: vi.fn(),
     submittingEdits: false, validateStatus: "", submitStatus: "", stagedDrafts: [], onSubmitReview: vi.fn(), submitError: "",
@@ -23,6 +23,60 @@ function renderDock(overrides: Partial<WorkbenchTaskDockProps> = {}) {
 }
 
 describe("workbench tasks", () => {
+  it("limits rendered drafts, keeps cross-page selections and reveals an error beyond page one", () => {
+    const rows = Array.from({ length: 51 }, (_, index) => ({
+      fileId: "file", nodePath: "/board", propertyName: "p" + index, identity: "/board::p" + index,
+      key: "file::/board::p" + index, beforeRawText: "old", rawText: "new", normalizedValue: "new",
+      startLine: index + 1, valid: index !== 50, error: index === 50 ? "格式有误" : undefined
+    }));
+    const props = renderDock({ tasksOpen: true, sessionDraftRows: rows,
+      selectedDraftKeys: new Set([rows[0]!.key, rows[50]!.key]), onLocateDraft: vi.fn() });
+    const list = screen.getByRole("list", { name: "会话变更列表" });
+    expect(within(list).getAllByRole("checkbox")).toHaveLength(50);
+    expect(within(list).getByLabelText("/board/p0")).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "查看有误的页" }));
+    expect(within(list).getAllByRole("checkbox")).toHaveLength(1);
+    const field = within(list).getByRole("checkbox", { name: "/board/p50" });
+    expect(field).toBeChecked();
+    expect(within(list).getByRole("alert")).toHaveFocus();
+    expect(within(list).getByText("格式有误")).toHaveAttribute("role", "alert");
+    expect(field).toHaveAccessibleDescription("格式有误");
+    fireEvent.click(screen.getByRole("button", { name: "查看有误的页" }));
+    expect(within(list).getByRole("alert")).toHaveFocus();
+    fireEvent.click(field);
+    expect(props.onToggleDraftKey).toHaveBeenCalledWith(rows[50]!.key);
+    expect(screen.getByRole("button", { name: "保存为待审核草稿（2）" })).toBeEnabled();
+    props.rerender(<WorkbenchTaskDock {...props} sessionDraftRows={rows.slice(0, 1)} submittingEdits />);
+    expect(screen.queryByRole("navigation", { name: "会话变更分页" })).not.toBeInTheDocument();
+    expect(within(list).getByLabelText("/board/p0")).toBeDisabled();
+    expect(screen.getByLabelText("变更原因")).toBeDisabled();
+  });
+
+  it("preserves a selected draft after clipboard rejection, focus and rerender", async () => {
+    const user = userEvent.setup();
+    const write = vi.spyOn(navigator.clipboard, "writeText").mockRejectedValueOnce(new Error("denied")).mockResolvedValueOnce();
+    const text = "草稿内容\n第二行";
+    const props = renderDock({ tasksOpen: true, draftRecoveryStatus: "stale-base", getDraftCopyText: () => text,
+      sessionDraftRows: [{ fileId: "file", nodePath: "/board", propertyName: "status", identity: "/board::status",
+        key: "file::/board::status", beforeRawText: "okay", rawText: "disabled", normalizedValue: "disabled",
+        startLine: 1, valid: true }] });
+    try {
+      await user.click(screen.getByRole("button", { name: "复制草稿" }));
+      expect(await screen.findByText(/系统复制快捷键/)).toBeVisible();
+      props.rerender(<WorkbenchTaskDock {...props} submitReason="更新" />);
+      const fallback = screen.getByLabelText("待复制的草稿文本") as HTMLTextAreaElement;
+      expect(fallback).toHaveFocus();
+      expect(fallback).toHaveValue(text);
+      expect([fallback.selectionStart, fallback.selectionEnd]).toEqual([0, text.length]);
+      await user.click(screen.getByRole("button", { name: "复制草稿" }));
+      expect(write).toHaveBeenLastCalledWith(text);
+      expect(await screen.findByText("草稿已复制到剪贴板。")).toBeVisible();
+      expect(screen.queryByLabelText("待复制的草稿文本")).toBeNull();
+    } finally {
+      write.mockRestore();
+    }
+  });
+
   it("does not occupy space for an empty, healthy session", () => {
     renderDock();
     expect(screen.queryByRole("contentinfo")).not.toBeInTheDocument();

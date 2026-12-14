@@ -119,6 +119,10 @@ describe("WorkbenchConflictArbitrationDock", () => {
     const useFile = screen.getByRole("button", { name: "使用文件值" });
     const keepUi = screen.getByRole("button", { name: "保留界面值" });
     expect(useFile.className).toBe(keepUi.className);
+    for (const option of [useFile, keepUi]) {
+      expect(option).toHaveAttribute("data-variant", "outline");
+      expect(option).not.toHaveAttribute("data-primary-action");
+    }
     expect(useFile).not.toHaveClass("primary");
     expect(keepUi).not.toHaveClass("primary");
     expect(useFile).not.toHaveClass("button-primary");

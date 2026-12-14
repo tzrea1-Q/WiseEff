@@ -1,4 +1,5 @@
-import { Badge as UiBadge } from "@/components/ui/badge";
+import { Tag } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { type ChangeRequest, type ParameterSubmissionRound, type PrototypeState } from "@/domain/prototype/types";
 import { type ReactNode } from "react";
@@ -71,10 +72,10 @@ export function MetricCard({ title, value, trend, tone }: { title: string; value
 
 export function StatusBadge({ status }: { status: string }) {
   return (
-    <UiBadge className="status-badge" variant="secondary">
+    <DesignProvider><Tag className="status-badge" variant="filled" data-slot="badge">
       <span />
       {formatWorkflowDisplayText(status || "未知")}
-    </UiBadge>
+    </Tag></DesignProvider>
   );
 }
 

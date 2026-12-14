@@ -31,7 +31,9 @@
 .workbench-configuration-files-dialog__status { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); margin-bottom: var(--space-4); }
 .workbench-configuration-files-dialog__error p { color: var(--danger); overflow-wrap: anywhere; }
 .workbench-configuration-files-dialog__operation-error { color: var(--danger); overflow-wrap: anywhere; }
-.workbench-configuration-files-dialog__table { min-width: 0; table-layout: auto; }
+.workbench-configuration-files-dialog__scroll { min-width: 0; overflow-x: auto; }
+.workbench-configuration-files-dialog__table table { min-width: 0; table-layout: auto; }
+.workbench-configuration-files-dialog__table :is(th, td) { white-space: nowrap; }
 .workbench-configuration-files-dialog__table th,
 .workbench-configuration-files-dialog__table td { padding: var(--space-3) var(--space-2); }
 .workbench-configuration-files-dialog__table .workbench-configuration-files-dialog__name { width: 100%; white-space: normal; overflow-wrap: anywhere; }

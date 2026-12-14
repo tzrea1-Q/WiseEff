@@ -37,7 +37,9 @@ import type {
 } from "@/application/ports/ParameterFileRepository";
 import { NavigatorWorkbench } from "@/components/layout/NavigatorWorkbench";
 import { ViewSwitch } from "@/components/ui/view-switch";
-import { Button } from "@/components/ui/button";
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { WorkbenchDriverDiscovery } from "./WorkbenchDriverDiscovery";
 import { SectionEmpty, SectionError, SectionSkeleton } from "@/components/common/SectionState";
 import { WorkbenchCandidateList, useWorkbenchCandidates } from "./WorkbenchCandidateList";
@@ -378,8 +380,6 @@ export function ProjectConfigurationWorkbench({
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
   const [leaveError, setLeaveError] = useState("");
   const [leavePending, setLeavePending] = useState(false);
-  const [draftCopyStatus, setDraftCopyStatus] = useState("");
-  const draftCopyFallbackRef = useRef<HTMLTextAreaElement | null>(null);
   const sessionDraftStorage = draftStorage ?? localStorage;
   const {
     session: structuredEditSession,
@@ -1719,29 +1719,6 @@ export function ProjectConfigurationWorkbench({
     [onNavigate, selectStructureTarget]
   );
 
-  const handleCopySessionDrafts = useCallback(async () => {
-    const text = structuredEditSession.copyText();
-    if (!text) return;
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(text);
-        setDraftCopyStatus("草稿已复制到剪贴板。");
-        return;
-      }
-    } catch {
-      // fall through to textarea selection
-    }
-    const fallback = draftCopyFallbackRef.current;
-    if (fallback) {
-      fallback.value = text;
-      fallback.focus();
-      fallback.select();
-      setDraftCopyStatus("请使用系统复制快捷键复制已选中的草稿文本。");
-    } else {
-      setDraftCopyStatus("无法自动复制，请手动记录草稿内容。");
-    }
-  }, [structuredEditSession]);
-
   const handleReconfirmStaleDrafts = useCallback(() => {
     structuredEditSession.recover();
     setTasksOpen(true);
@@ -1877,6 +1854,7 @@ export function ProjectConfigurationWorkbench({
 
   const taskDock = (
       <WorkbenchTaskDock
+        key={JSON.stringify(sessionDraftScope)}
         tasksOpen={tasksOpen}
         onTasksOpenChange={(open) => {
           setTasksOpen(open);
@@ -1895,9 +1873,7 @@ export function ProjectConfigurationWorkbench({
         showConflictArbitration={false}
         autoLocateConflicts={contentTab !== "conflicts"}
         draftRecoveryStatus={draftRecoveryStatus}
-        draftCopyFallbackRef={draftCopyFallbackRef}
-        draftCopyStatus={draftCopyStatus}
-        onCopySessionDrafts={handleCopySessionDrafts}
+        getDraftCopyText={structuredEditSession.copyText}
         onDiscardDraft={(key) => structuredEditSession.discard(key)}
         onDiscardAllDrafts={() => structuredEditSession.discard()}
         onReconfirmStaleDrafts={handleReconfirmStaleDrafts}
@@ -1943,7 +1919,7 @@ export function ProjectConfigurationWorkbench({
               sourceUpdateUpload={<div className="configuration-workbench__source-update-upload">
                 {selectedMember?.platformVersionId ? <p>平台基线固定的 config.dts 只读；通过发布并切换平台版本更新。</p> : selectedMember?.sharedReference ? <p>共享引用版本 {selectedMember.sharedReference.version} 的来源只读；可查看来源和历史。</p>
                   : selectedMember ? <p>更新「{selectedMember.fileName}」，上传后先核对差异。</p> : null}
-                {canAdmin && !selectedSourceReadOnly ? <Button type="button" size="sm" variant="outline" disabled={uploadingCandidate}
+                {canAdmin && !selectedSourceReadOnly ? <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={uploadingCandidate}
                   onClick={() => candidateFileInputRef.current?.click()}>
                   {uploadingCandidate ? "上传中…" : selectedMember ? "上传新文件" : "添加来源文件"}
                 </Button> : !canAdmin ? <p role="note">仅项目管理员可上传文件，已有更新记录可查看。</p> : null}
@@ -2083,11 +2059,11 @@ export function ProjectConfigurationWorkbench({
             /> : null;
 
   return (
-    <section className="configuration-workbench" aria-label="项目配置工作台" ref={workbenchBodyRef}>
+    <DesignProvider><section className="configuration-workbench" aria-label="项目配置工作台" ref={workbenchBodyRef}>
       {intentClient&&canAdmin?<SharedMemberPendingOperations client={intentClient} scope={JSON.stringify([currentUserId,resolvedOrganizationId])} refresh={intentRefresh} focus={pendingIntentFocus} onClearFocus={()=>setPendingIntentFocus(undefined)} onResolved={()=>{workspaceLoadSession.retryFiles();workspaceLoadSession.retryMembers();}}/>:null}
       {activeSwitchTask && !memberAdditionOpen && canAdmin?<div role="group" aria-label="待重新预览的版本切换">
-        <Button type="button" variant="outline" onClick={openMemberAddition}>{activeSwitchTask.operation==="remove"?"返回移除引用":"返回版本切换"}</Button>
-        <Button type="button" variant="outline" onClick={dismissSwitchTask}>{activeSwitchTask.operation==="remove"?"取消移除引用":"取消版本切换"}</Button>
+        <Button {...actionStyle("outline")} htmlType="button" onClick={openMemberAddition}>{activeSwitchTask.operation==="remove"?"返回移除引用":"返回版本切换"}</Button>
+        <Button {...actionStyle("outline")} htmlType="button" onClick={dismissSwitchTask}>{activeSwitchTask.operation==="remove"?"取消移除引用":"取消版本切换"}</Button>
         <span>{activeSwitchTask.operation==="remove"?"待移除引用与变更说明已保留；修正生效后重新预览。":"目标版本与变更说明已保留；修正生效后重新预览。"}</span>
       </div>:null}
       <NavigatorWorkbench
@@ -2131,17 +2107,18 @@ export function ProjectConfigurationWorkbench({
         onImportPackage={apiMode && !filesLoading && !filesError && !configSetsLoading && !configSetsError && !projectFiles.length ? () => setPackageImportOpen(true) : undefined}
         onCreateConfigSet={submitCreateConfigSet}
       />
-          {apiMode && apiClient && canAdmin && selectedConfigSet && latestRevision && currentEffective && !revisionsLoading && !revisionGate.error
-            && ["resolved", "needs_mapping", "validated", "validation_failed", "compiled", "pending_approval"].includes(latestRevision.status)
-            ? <WorkbenchDriverDiscovery key={JSON.stringify([resolvedOrganizationId, project.id, selectedConfigSet.id, latestRevision.id])}
-                api={apiClient} projectId={project.id} configSetId={selectedConfigSet.id} revisionId={latestRevision.id}
-                organizationId={resolvedOrganizationId ?? undefined} /> : null}
-          {showContentTabs ? <div className="configuration-workbench__viewbar"><ViewSwitch variant="tabs" ariaLabel="项目配置内容" value={contentTab}
-            onValueChange={selectContentTab}
-            items={[...(topologyRepository ? [{ value: "effective", label: "生效配置" }] : []), { value: "source", label: "源码" },
-              ...(contentTab === "conflicts" || syncConflicts.length || conflictsError ? [{ value: "conflicts", label: syncConflicts.length ? `冲突（${syncConflicts.length}）` : "冲突" }] : [])]
-              .map((item) => ({ ...item, id: `project-configuration-${item.value}-tab`, panelId: `project-configuration-${item.value}-panel` }))} />
-          </div> : null}
+          <div className="configuration-workbench__viewbar">
+            {showContentTabs ? <ViewSwitch variant="tabs" ariaLabel="项目配置内容" value={contentTab}
+              onValueChange={selectContentTab}
+              items={[...(topologyRepository ? [{ value: "effective", label: "生效配置" }] : []), { value: "source", label: "源码" },
+                ...(contentTab === "conflicts" || syncConflicts.length || conflictsError ? [{ value: "conflicts", label: syncConflicts.length ? `冲突（${syncConflicts.length}）` : "冲突" }] : [])]
+                .map((item) => ({ ...item, id: `project-configuration-${item.value}-tab`, panelId: `project-configuration-${item.value}-panel` }))} /> : null}
+            {apiMode && apiClient && canAdmin && selectedConfigSet && latestRevision && currentEffective && !revisionsLoading && !revisionGate.error
+              && ["resolved", "needs_mapping", "validated", "validation_failed", "compiled", "pending_approval"].includes(latestRevision.status)
+              ? <WorkbenchDriverDiscovery key={JSON.stringify([resolvedOrganizationId, project.id, selectedConfigSet.id, latestRevision.id])}
+                  api={apiClient} projectId={project.id} configSetId={selectedConfigSet.id} revisionId={latestRevision.id}
+                  organizationId={resolvedOrganizationId ?? undefined} /> : null}
+          </div>
         </div>}
         context={<>
           <WorkbenchShellChrome
@@ -2643,6 +2620,6 @@ export function ProjectConfigurationWorkbench({
         }}
         releaseRequiresConfirmation={Boolean(topologyRepository) && revisionGate.requiresConfirmation}
       />
-    </section>
+    </section></DesignProvider>
   );
 }

@@ -1,30 +1,56 @@
 import { useLayoutEffect, useRef, type ComponentPropsWithoutRef } from "react";
 
+const controls = "a[href], area[href], button, input, select, textarea, summary, audio[controls], video[controls], [tabindex], [contenteditable]";
+
+function canEnter(element: HTMLElement) {
+  if (element.tabIndex < 0 || element.matches(":disabled") || element.closest("[hidden], [inert]")) return false;
+  for (let ancestor: HTMLElement | null = element; ancestor; ancestor = ancestor.parentElement) {
+    const style = getComputedStyle(ancestor);
+    if (style.display === "none" || style.visibility === "hidden") return false;
+  }
+  return true;
+}
+
 export function TabPanel(props: Omit<ComponentPropsWithoutRef<"div">, "tabIndex">) {
   const ref = useRef<HTMLDivElement>(null);
+  const flush = useRef<(() => void) | null>(null);
   useLayoutEffect(() => {
     const panel = ref.current!;
-    const update = () => {
-      const hasFocusableContent = [...panel.querySelectorAll<HTMLElement>(
-        "a[href], area[href], button, input, select, textarea, summary, audio[controls], video[controls], [tabindex], [contenteditable]"
-      )].some((element) => {
-        if (element.tabIndex < 0 || element.matches(":disabled") || element.closest("[hidden], [inert]")) return false;
-        for (let ancestor: HTMLElement | null = element; ancestor; ancestor = ancestor.parentElement) {
-          const style = getComputedStyle(ancestor);
-          if (style.display === "none" || style.visibility === "hidden") return false;
-        }
-        return true;
-      });
-      if (panel.hidden || !["tabpanel", "region"].includes(panel.getAttribute("role") ?? "") || hasFocusableContent) {
+    // A panel only needs one reachable control. Typing into a sibling field
+    // or updating an unrelated row must not force a full style/layout scan.
+    let entry: HTMLElement | undefined;
+    const update = (changes: MutationRecord[]) => {
+      if (panel.hidden || !["tabpanel", "region"].includes(panel.getAttribute("role") ?? "")) {
+        entry = undefined;
         panel.removeAttribute("tabindex");
-      } else if (panel.tabIndex !== 0) {
-        panel.tabIndex = 0;
+        return;
       }
+      const current = entry;
+      if (current && panel.contains(current) && !changes.some(change =>
+        change.type === "attributes" ? change.target.contains(current)
+          : Array.from(change.addedNodes).some(node => node.contains(current))
+      )) return;
+      entry = Array.from(panel.querySelectorAll<HTMLElement>(controls)).find(canEnter);
+      if (entry) panel.removeAttribute("tabindex");
+      else if (panel.tabIndex !== 0) panel.tabIndex = 0;
     };
-    update();
+    update([]);
     const observer = new MutationObserver(update);
     observer.observe(panel, { subtree: true, childList: true, attributes: true });
-    return () => observer.disconnect();
-  });
+    for (let parent = panel.parentElement; parent; parent = parent.parentElement) {
+      observer.observe(parent, { attributes: true, attributeFilter: ["class", "style", "hidden", "inert", "disabled"] });
+    }
+    flush.current = () => {
+      const changes = observer.takeRecords();
+      if (changes.length) update(changes);
+    };
+    return () => {
+      flush.current = null;
+      observer.disconnect();
+    };
+  }, []);
+  // Synchronize direct React updates before paint. The observer also handles
+  // independent subtree updates where the panel itself does not render.
+  useLayoutEffect(() => { flush.current?.(); });
   return <div role="tabpanel" {...props} ref={ref} />;
 }

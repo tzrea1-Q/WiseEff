@@ -1,4 +1,7 @@
 import { useMemo, useState } from "react";
+import { Button, Radio } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import type {
   EffectiveTopologyNode,
   IdentityMappingTask,
@@ -212,6 +215,7 @@ export function ProjectTopologyWorkspace({
   const showDetailDrawer = selectedBinding && layoutMode === "tablet";
 
   return (
+    <DesignProvider>
     <section
       className={`project-topology-workspace project-topology-workspace--${layoutMode}`}
       aria-label="项目拓扑工作区"
@@ -220,26 +224,10 @@ export function ProjectTopologyWorkspace({
       data-revision-id={revisionId}
     >
       <header className="project-topology-workspace__toolbar">
-        <div role="radiogroup" aria-label="拓扑视图">
-          <label>
-            <input
-              type="radio"
-              name="topology-view"
-              checked={view === "source"}
-              onChange={() => setView("source")}
-            />
-            源树
-          </label>
-          <label>
-            <input
-              type="radio"
-              name="topology-view"
-              checked={view === "effective"}
-              onChange={() => setView("effective")}
-            />
-            生效树
-          </label>
-        </div>
+        <Radio.Group name="topology-view" aria-label="拓扑视图" value={view} onChange={(event) => setView(event.target.value)}>
+          <Radio value="source">源树</Radio>
+          <Radio value="effective">生效树</Radio>
+        </Radio.Group>
         <label>
           搜索项目参数
           <SearchField
@@ -249,29 +237,29 @@ export function ProjectTopologyWorkspace({
             ariaLabel="搜索项目参数"
           />
         </label>
-        <button
-          type="button"
-          className="button primary"
+        <Button
+          {...actionStyle("primary")}
+          htmlType="button"
           disabled={!canPublish || publishBlocked}
           onClick={() => onPublish?.()}
         >
           {publishActionLabel}
-        </button>
+        </Button>
       </header>
 
       {layoutMode === "mobile" ? (
         <nav className="project-topology-workspace__breadcrumb" aria-label="拓扑导航">
-          <button type="button" onClick={() => setMobilePane("tree")}>
+          <Button {...actionStyle("ghost", "sm")} htmlType="button" onClick={() => setMobilePane("tree")}>
             树
-          </button>
+          </Button>
           <span>/</span>
-          <button type="button" onClick={() => setMobilePane("properties")} disabled={!selectedNodeId && !searchQuery}>
+          <Button {...actionStyle("ghost", "sm")} htmlType="button" onClick={() => setMobilePane("properties")} disabled={!selectedNodeId && !searchQuery}>
             属性
-          </button>
+          </Button>
           <span>/</span>
-          <button type="button" onClick={() => setMobilePane("detail")} disabled={!selectedBinding}>
+          <Button {...actionStyle("ghost", "sm")} htmlType="button" onClick={() => setMobilePane("detail")} disabled={!selectedBinding}>
             详情
-          </button>
+          </Button>
         </nav>
       ) : null}
 
@@ -357,13 +345,14 @@ export function ProjectTopologyWorkspace({
                 asDialog
                 titleId={titleId}
               />
-              <button type="button" className="button subtle" onClick={() => setSelectedBindingId(null)}>
+              <Button {...actionStyle("outline")} htmlType="button" onClick={() => setSelectedBindingId(null)}>
                 关闭
-              </button>
+              </Button>
             </>
           )}
         </ModalDialog>
       ) : null}
     </section>
+    </DesignProvider>
   );
 }

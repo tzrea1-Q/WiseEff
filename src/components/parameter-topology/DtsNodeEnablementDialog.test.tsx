@@ -113,6 +113,28 @@ describe("DtsNodeEnablementDialog", () => {
     expect(screen.getByRole("dialog", { name: "节点启用状态" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "关闭" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "取消" })).toBeDisabled();
+    expect(screen.getByRole("radio", { name: "启用" })).toBeDisabled();
+    expect(screen.getByRole("radio", { name: "禁用" })).toBeDisabled();
+    expect(screen.getByRole("textbox", { name: "修改原因" })).toBeDisabled();
+  });
+
+  it("requires a separate keyboard confirmation after selecting disable with the arrow keys", async () => {
+    const user = userEvent.setup();
+    const { onConfirm } = renderDialog();
+    screen.getByRole("radio", { name: "启用" }).focus();
+    await user.keyboard("{ArrowRight}");
+    expect(screen.getByRole("radio", { name: "禁用" })).toBeChecked();
+    const reason = screen.getByRole("textbox", { name: "修改原因" });
+    fireEvent.change(reason, { target: { value: "验证隔离" } });
+    const submit = screen.getByRole("button", { name: "校验并加入本轮" });
+    expect(submit).toHaveAttribute("data-primary-action", "true");
+    expect(submit).toBeDisabled();
+    const confirm = screen.getByRole("checkbox", { name: "我确认要禁用此节点" });
+    confirm.focus();
+    await user.keyboard(" ");
+    expect(confirm).toBeChecked();
+    expect(submit).toBeEnabled();
+    expect(onConfirm).not.toHaveBeenCalled();
   });
 
   it("blocks disable until reason and confirmation are provided", async () => {
