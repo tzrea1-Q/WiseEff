@@ -37,6 +37,9 @@ function designTheme(dark: boolean): ThemeConfig {
   const controlHeightSM = pixels("control-height-sm", 28);
   const controlHeightLG = pixels("control-height-lg", 36);
   return {
+    // jsdom runs behavioral tests without application stylesheets. Avoid parsing
+    // injected component CSS there. Browser and production builds keep real CSS.
+    zeroRuntime: import.meta.env.MODE === "test" && typeof navigator !== "undefined" && navigator.userAgent.includes("jsdom"),
     algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm,
     token: {
       ...Object.fromEntries(Object.entries(colors).filter(([, value]) => value)),

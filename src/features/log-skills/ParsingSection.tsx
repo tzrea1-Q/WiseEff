@@ -57,7 +57,7 @@ export function ParsingSection({ skillId, yaml, onChange, disabled, repository, 
     ]} /></div>
     <TabPanel id={`${id}-${view}-panel`} aria-labelledby={`${id}-${view}`}>
       <TabPanel id={`${id}-files-panel`} aria-labelledby={`${id}-files`} hidden={section !== "files"}>
-        {view === "code" ? <label htmlFor={`${id}-files`}>适用文件 YAML<Input.TextArea id={`${id}-files`} spellCheck={false} disabled={disabled || !onFilesChange} value={filesYaml}
+        {view === "code" ? <label htmlFor={`${id}-files-yaml`}>适用文件 YAML<Input.TextArea id={`${id}-files-yaml`} spellCheck={false} disabled={disabled || !onFilesChange} value={filesYaml}
           aria-invalid={!filesCodeValid} aria-describedby={!filesCodeValid ? `${id}-files-error` : undefined} onChange={(event) => {
             const text = event.target.value; setFilesYamlDraft(text);
             const parsed = parseParsingYaml(text);

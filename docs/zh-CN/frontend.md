@@ -545,6 +545,8 @@ Ant 按钮通过 actionStyle 指定用途、尺寸和操作标记，表单操作
 
 文件拖放区的浏览按钮接收键盘焦点，隐藏的 FilePicker 只负责与系统交互。独立文件字段用 `<FilePicker visible />` 并提供标签。编辑文件条目时保持替换框为空，单独保存元数据不会更换文件。
 
+jsdom 行为测试中，DesignProvider 启用 Ant Design 的 zeroRuntime，避免重复解析动态样式表。测试仍挂载真实组件，检查主题变量、焦点、可访问名称和事件。样式、布局、对比度与浅深色显示由启用运行时样式的浏览器质量检查验证。
+
 ### 新页面交付步骤
 
 1. 从 components/layout 选取页面模板。保留 SearchField、SelectControl、ColumnFilter、树选择器、ViewSwitch、ConfirmDialog 和既有消息通道。新增受控字段组可使用 Ant Form，避免嵌套表单和重复草稿。超出共享单选契约的新增选择需求可用 Ant Select。禁止业务代码直接使用原始 Modal、Drawer、静态消息、深层导入或全局重置。
