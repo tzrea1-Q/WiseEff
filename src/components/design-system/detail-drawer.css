@@ -1,0 +1,50 @@
+.modal-backdrop.detail-drawer-backdrop {
+  justify-content: flex-end;
+  padding: 0;
+}
+
+.detail-drawer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  width: min(100%, calc(var(--settings-form-max-width) * 0.65));
+  height: 100%;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-3);
+  font-size: var(--text-base);
+  line-height: var(--leading-base);
+  overflow-wrap: anywhere;
+}
+
+.detail-drawer:has(> .detail-drawer__body[data-wide]) {
+  width: min(100%, var(--settings-form-max-width));
+}
+
+.detail-drawer__title {
+  margin: 0;
+  padding: var(--space-4) var(--space-5);
+  font-size: var(--text-lg);
+  line-height: var(--leading-lg);
+  font-weight: 600;
+  max-height: 20dvh;
+  overflow: auto;
+  border-bottom: var(--stroke-hairline) solid var(--border);
+}
+
+.detail-drawer__body {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-5);
+}
+
+.detail-drawer__actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  padding: var(--space-3) var(--space-5);
+  border-top: var(--stroke-hairline) solid var(--border);
+}

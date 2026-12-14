@@ -13,9 +13,14 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
 }
 
-.organization-overview__metric,
-.organization-resources__link {
+.organization-overview__metrics .organization-overview__metric,
+.organization-resources__grid .organization-resources__link {
   display: flex;
+  min-width: 0;
+  height: auto;
+  justify-content: flex-start;
+  box-shadow: none;
+  white-space: normal;
   flex-direction: column;
   align-items: flex-start;
   gap: var(--space-3);

@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { SettingsFormPage } from "@/components/layout/SettingsFormPage";
-import { Button } from "@/components/ui/button";
+import { Button, Checkbox } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { isPlatformRoleId, organizationRoleIds, type PlatformRoleId, type UserAccount } from "@/domain/users/types";
 import { WiseEffApiError } from "@/infrastructure/http/apiClient";
 import { presentError } from "@/infrastructure/http/presentError";
@@ -61,27 +63,27 @@ export function MemberOrganizationRolesPanel({ user, options, disabledReason, is
   }
 
   if (readOnly || disabledReason) return <><p>{label(organizationRoleIds(user))}</p>{disabledReason ? <p className="member-details__hint">{disabledReason}</p> : null}</>;
-  return <>
+  return <DesignProvider>
     <SettingsFormPage label="组织角色设置" saveLabel="保存组织角色" dirty={dirty} saving={pending} saveDisabled={conflictRoles !== null}
       onSave={() => { setError(""); setConfirm(true); }} onDiscard={() => { setRoles(savedRoles); setError(""); setSaved(false); }}>
       <fieldset className="member-organization-roles" aria-label="组织角色选择" disabled={pending || Boolean(disabledReason)}>
-        {options.map((option) => <label key={option.id} className="member-organization-roles__option">
-          <input type="checkbox" aria-label={option.label} checked={roles.includes(option.id)}
-            onChange={(event) => { setRoles(options.filter((item) => item.id === option.id ? event.target.checked : roles.includes(item.id)).map((item) => item.id)); setSaved(false); }} />
+        {options.map((option) => <Checkbox key={option.id} className="member-organization-roles__option" disabled={pending || Boolean(disabledReason)}
+          aria-label={option.label} checked={roles.includes(option.id)}
+            onChange={(event) => { setRoles(options.filter((item) => item.id === option.id ? event.target.checked : roles.includes(item.id)).map((item) => item.id)); setSaved(false); }}>
           <span><strong>{option.label}</strong><span className="member-details__hint">{option.description}</span></span>
-        </label>)}
+        </Checkbox>)}
       </fieldset>
       <p className="member-details__hint">{savedRoles.length ? `已授予：${label(savedRoles)}` : label(savedRoles)}。支持组合角色或全部取消；项目职责独立保留。{isSelf ? "撤销自身管理权限前，请确认已有其他管理员接任。" : ""}</p>
       {disabledReason ? <p className="member-details__hint">{disabledReason}</p> : null}
       {saved ? <p role="status" className="member-details__hint">组织角色已保存。</p> : null}
       {!confirm && conflictRoles !== null ? <div role="alert"><p>{error}</p><p>当前组织角色：{label(conflictRoles)}</p>
-        <Button type="button" variant="outline" disabled={pending} onClick={() => void reload()}>重新加载当前角色</Button></div> : null}
+        <Button {...actionStyle("outline")} htmlType="button" disabled={pending} onClick={() => void reload()}>重新加载当前角色</Button></div> : null}
     </SettingsFormPage>
     <ConfirmDialog open={confirm} title="确认调整用户角色" description={<>
       <p>将把 <strong>{user.name}</strong> 的组织角色从「{label(savedRoles)}」调整为「{label(roles)}」，新权限立即生效。</p>
       <p className="member-details__hint">本次仅更新组织角色，该用户各项目中的审核角色与职责绑定将完整保留。</p>
     </>} confirmLabel="确认调整" pending={pending} confirmDisabled={conflictRoles !== null} error={error}
-      extra={conflictRoles !== null ? <div><p>当前组织角色：{label(conflictRoles)}</p><Button type="button" variant="outline" disabled={pending} onClick={() => void reload()}>重新加载当前角色</Button></div> : undefined}
+      extra={conflictRoles !== null ? <div><p>当前组织角色：{label(conflictRoles)}</p><Button {...actionStyle("outline")} htmlType="button" disabled={pending} onClick={() => void reload()}>重新加载当前角色</Button></div> : undefined}
       onConfirm={() => void save()} onCancel={() => { if (!pending) { setConfirm(false); if (conflictRoles === null) setError(""); } }} />
-  </>;
+  </DesignProvider>;
 }

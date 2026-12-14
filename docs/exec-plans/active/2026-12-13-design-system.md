@@ -1,4 +1,4 @@
-# WiseEff frontend decision and page standards (P2 / P3)
+# WiseEff frontend decision and page standards (P2–P4)
 
 [Chinese](../../zh-CN/exec-plans/active/2026-12-13-design-system.md) · [Pilot](2026-12-13-antd-pilot.md) · Base fec080b
 
@@ -13,6 +13,13 @@ Prefer Ant Design 6 on new lazy business surfaces. Keep React data ownership, ro
 3. Compose existing list, settings, overview and navigator layouts. Exercise list filters and reset in feedback administration and a controlled form dialog in public experience registration. Cover empty, failed and repeated requests and keyboard behavior. Keep permissions, API, routes and data unchanged.
 4. Block out-of-scope imports, resets, growing legacy usage and new pages bypassing templates. Check production entry dependencies and measure first visits. Run behavior tests, standards, build and desktop browser checks. Separate fixtures from API evidence. Require current CI.
 5. Follow with organization and members, parameter administration, project workbenches, debugging and source. Review CSS additions, rework, first visit and business results per batch. Remove dependencies after replacements and zero references. Revert the frontend change to roll back this batch.
+
+## P4 batch 1 · Organization administration
+
+1. Baseline the production build at 00f25db. Keep the startup switcher, shared pickers and semantic file preview separate. Reuse list filters, settings save bars, guarded dialogs and the modal focus stack.
+2. Cover the organization directory, overview, profile, member and team management, invites, import, project duties, handovers and workflow publication settings. Use a detail drawer for member profiles and bulk grants. Check cancellation with unsaved edits, keyboard return, stale previews, read-only access, independent grants, repeated submits and deletion confirmation.
+3. Ratchet each legacy control count down. Compare light/dark desktop layouts and compressed JavaScript, then require current PR checks. The local build comparison sums level-9 gzip sizes of unique synchronous JS chunks, excluding startup for each first visit. Initial measurements in bytes were 849234 → 849269 at startup, 275228 → 286807 for the organization workspace, 88225 → 111838 for the platform directory and 4404 → 79654 for workflow publication settings. These are cold route costs before sharing cached chunks, not measured latency.
+4. Roll back by reverting this batch together with its inventory. Next evaluate parameter administration, then project workbenches, debugging and source. Track first visits and user-facing regressions before expanding.
 
 ## Documentation Impact Matrix
 

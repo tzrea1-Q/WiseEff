@@ -503,7 +503,7 @@ VITE_WISEEFF_RUNTIME_MODE=mock npm test
 
 ## 新需求的设计体系
 
-按照 [P2 / P3 计划](exec-plans/active/2026-12-13-design-system.md)延续[首轮试点](exec-plans/active/2026-12-13-antd-pilot.md)。新增按需加载的业务界面默认采用 Ant Design 6 通用控件。启动外壳保持独立。存量界面按功能完整迁移，覆盖禁用、等待、错误和恢复。专业编辑器、数据归属、路由和权限保持原样。
+按照 [P2–P4 计划](exec-plans/active/2026-12-13-design-system.md)延续[首轮试点](exec-plans/active/2026-12-13-antd-pilot.md)。新增按需加载的业务界面默认采用 Ant Design 6 通用控件。启动外壳保持独立。存量界面按功能完整迁移，覆盖禁用、等待、错误和恢复。专业编辑器、数据归属、路由和权限保持原样。
 
 | 任务 | 复用入口 | 参考与约束 |
 | --- | --- | --- |
@@ -512,6 +512,12 @@ VITE_WISEEFF_RUNTIME_MODE=mock npm test
 | 弹窗编辑 | FormDialog 和 ModalDialog | ExperienceRegistrationSettings 持有草稿并处理写入错误。只读时省略 submit，保存中禁止关闭。 |
 | 对照和编辑 | NavigatorWorkbench | DtsParameterWorkbench 保留远端分页和可调导航。DefinitionEditorBody 只保留一份修订草稿。 |
 | 概览 | OverviewPage | 依次提供摘要、内容和快捷操作，区分无样本和零值。 |
+
+### 组织与成员管理
+
+成员资料和批量项目授权使用 DetailDrawer。任务打开时挂载，传入标题和可选的底部操作，对照多列数据时采用宽版。ModalDialog 负责焦点管理和 Esc。写入时传递 pending 并禁用自定义操作，关闭请求统一交给业务方检查未保存的改动。项目编辑授权与审核职责独立。批量操作逐人预览，写入时校验原角色，重试前重新核对失败项。
+
+Ant 按钮通过 actionStyle 指定用途、尺寸和操作标记，表单操作显式设置 htmlType。设置页使用 SettingsFormPage，单个表单任务使用 FormDialog，成员名册和授权预览复用 DataTable。成员导入只在可访问的选择按钮后保留一个隐藏的原生文件输入。启动外壳的组织切换器保持独立。
 
 ### 新页面交付步骤
 

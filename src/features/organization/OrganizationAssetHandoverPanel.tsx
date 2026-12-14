@@ -6,10 +6,11 @@ import { resolveWiseEffApiBaseUrl } from "@/infrastructure/http/runtimeMode";
 import { presentError } from "@/infrastructure/http/presentError";
 import { AdminListPage } from "@/components/layout/AdminListPage";
 import { SectionEmpty, SectionError, SectionSkeleton } from "@/components/common/SectionState";
-import { ModalDialog } from "@/components/common/ModalDialog";
 import { SelectControl } from "@/components/common/SelectControl";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { Button, Checkbox, Tag } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { FormDialog } from "@/components/design-system/FormDialog";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { SettingsLeaveGuard } from "@/components/layout/SettingsFormPage";
 import { KnowledgeEntryEditorDialog } from "@/features/knowledge/KnowledgeEntryEditorDialog";
 import { KnowledgeFileUploadDialog } from "@/features/knowledge/KnowledgeFileUploadDialog";
@@ -96,13 +97,13 @@ export function OrganizationAssetHandoverPanel({ organizationId, enabled, curren
     table={{ fluid: true, ariaLabel: label, rows: visibleItems(group), rowKey: item => item.id, columns: [
       { key: "title", header: "业务", render: item => <div className="whitespace-normal [overflow-wrap:anywhere]"><p className="font-medium">{item.title}</p>{item.summary ? <p>{item.summary}</p> : null}<p className="text-xs text-muted-foreground">{labels[item.kind]}{feedbackIdentity(item) ? ` · ${feedbackIdentity(item)}` : ""}</p></div> },
       { key: "responsible", header: "当前责任人", render: item => <span className="whitespace-normal [overflow-wrap:anywhere]">{item.responsibleUserName ?? "未指定"}</span> },
-      { key: "state", header: "交接状态", render: item => <Badge variant={item.pending ? "outline" : "secondary"}>{item.pending ? "待交接" : "已分配"}</Badge> }
+      { key: "state", header: "交接状态", render: item => <Tag color={item.pending ? "warning" : "success"}>{item.pending ? "待交接" : "已分配"}</Tag> }
     ] }} rowActions={item => ({ label: feedbackIdentity(item) ?? item.title, primaryAction: { id: "continue", label: readOnly ? "查看详情" : "继续处理", onSelect: () => continueWork(item) }, items: allowAssignment ? [{ id: "assign", label: "指定接任者", onSelect: () => { setAssignment(item); setSuccessor(item.responsibleUserId ?? ""); setAssignmentError(""); } }] : [] })}
     emptyState={{ title: "暂无待交接事项", message: pendingOnly ? "当前没有无人负责的未完成业务。可取消筛选查看全部未完成业务。" : "当前没有未完成业务。" }} />;
-  return <section className="flex flex-col gap-5" aria-label="组织业务交接">
+  return <DesignProvider><section className="flex flex-col gap-5" aria-label="组织业务交接">
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={pendingOnly} onChange={event => setPendingOnly(event.target.checked)} />仅显示待交接</label>
-      <Button variant="outline" disabled={loading.knowledge || loading.feedback} onClick={reload}>{loading.knowledge || loading.feedback ? "正在刷新…" : "刷新交接清单"}</Button>
+      <Checkbox checked={pendingOnly} onChange={event => setPendingOnly(event.target.checked)}>仅显示待交接</Checkbox>
+      <Button {...actionStyle("outline")} disabled={loading.knowledge || loading.feedback} onClick={reload}>{loading.knowledge || loading.feedback ? "正在刷新…" : "刷新交接清单"}</Button>
     </div>
     {error ? <SectionError message={error} onRetry={reload} /> : null}
     <OrganizationProjectHandoverPanel organizationId={organizationId} currentUserId={currentUserId} pendingOnly={pendingOnly} onNavigate={onNavigate} refreshSignal={attempt} readOnly={readOnly} allowAssignment={allowAssignment} hideEmpty onVisibleCountChange={setProjectCount} />
@@ -110,30 +111,30 @@ export function OrganizationAssetHandoverPanel({ organizationId, enabled, curren
     {allEmpty ? <SectionEmpty title={pendingOnly ? "暂无待交接事项" : "暂无未完成业务"} message={pendingOnly ? "取消筛选可查看已有责任人的未完成业务。" : "当前组织没有需要继续处理的业务。"} /> : null}
     <details className="text-sm text-muted-foreground"><summary>交接规则</summary><p>草稿与历史留在原组织。未指定接任者时，管理员仍可继续处理。交接只调整当前责任，不改写历史或自动授予审核、合入权限。</p><p>组织机器凭据独立保留。个人密码、会话、Agent 私人对话和设备配对不参与交接；分析技能草稿在技能管理中维护。</p></details>
     <SettingsLeaveGuard dirty={allowAssignment && assignmentChanged} saving={saving} />
-    <ModalDialog open={allowAssignment && Boolean(assignment)} onDismiss={() => void closeAssignment()} describedBy className="submission-dialog modal-card--sm flex flex-col gap-4">
-      {({ titleId, descriptionId }) => <><h2 id={titleId}>指定接任者</h2><div id={descriptionId} className="flex flex-col gap-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+    <FormDialog open={allowAssignment && Boolean(assignment)} title="指定接任者" size="sm" saving={saving}
+      onDismiss={closeAssignment} description={<div className="flex flex-col gap-1 text-sm text-muted-foreground [overflow-wrap:anywhere]">
         <p className="font-medium text-foreground">{assignment?.title}</p>
         {assignment?.summary ? <p>{assignment.summary}</p> : null}
         {assignment && feedbackIdentity(assignment) ? <p>{feedbackIdentity(assignment)}</p> : null}
         <p>只调整当前责任，保留创建人和历史署名。</p>
-        </div>
-        <SelectControl ariaLabel="接任者" value={successor} onValueChange={setSuccessor} disabled={saving} options={[
-          { value: "", label: "待交接（管理员可继续处理）" },
-          ...(currentAssigneeId && !candidates.some(candidate => candidate.id === currentAssigneeId) ? [{ value: currentAssigneeId, label: `${assignment?.responsibleUserName ?? "当前责任人"}（不可接任）`, hidden: true }] : []),
-          ...candidates.map(candidate => ({ value: candidate.id, label: candidate.name }))
-        ]} />
-        {assignmentError ? <p role="alert" className="text-destructive">{assignmentError}</p> : null}<div className="flex justify-end gap-2"><Button variant="outline" disabled={saving} onClick={() => void closeAssignment()}>关闭</Button><Button disabled={saving || !assignmentChanged} onClick={() => void assign()}>保存交接</Button></div></>}
-    </ModalDialog>
+      </div>}
+      submit={{ label: "保存交接", pendingLabel: "正在保存…", disabled: !assignmentChanged, onSubmit: assign }}>
+      <SelectControl ariaLabel="接任者" value={successor} onValueChange={setSuccessor} disabled={saving} options={[
+        { value: "", label: "待交接（管理员可继续处理）" },
+        ...(currentAssigneeId && !candidates.some(candidate => candidate.id === currentAssigneeId) ? [{ value: currentAssigneeId, label: `${assignment?.responsibleUserName ?? "当前责任人"}（不可接任）`, hidden: true }] : []),
+        ...candidates.map(candidate => ({ value: candidate.id, label: candidate.name }))
+      ]} />
+      {assignmentError ? <p role="alert" className="text-destructive">{assignmentError}</p> : null}
+    </FormDialog>
     <KnowledgeEntryEditorDialog open={!readOnly && entry?.contentForm === "markdown"} entry={entry} onSubmit={saveEntry} onClose={() => setEntry(null)} />
     <KnowledgeFileUploadDialog open={!readOnly && entry?.contentForm === "file"} entry={entry} onSubmit={saveEntry} onClose={() => setEntry(null)} />
     {batchId ? <KnowledgeImportDialog key={batchId} open readOnly={readOnly} repository={knowledge} organizationId={organizationId} resumeBatchId={batchId} onClose={() => { setBatchId(null); reload(); }} onComplete={reload} /> : null}
-    {readOnly ? <ModalDialog open={Boolean(feedbackDraft)} onDismiss={() => setFeedbackDraft(null)} className="submission-dialog modal-card--sm flex flex-col gap-4">
-      {({ titleId }) => <><h2 id={titleId}>反馈草稿详情</h2><p>{feedbackDraft?.pageTitle}</p><p className="whitespace-pre-wrap break-words">{feedbackDraft?.description}</p>
-        <Button variant="outline" onClick={() => setFeedbackDraft(null)}>关闭</Button></>}
-    </ModalDialog> : <FeedbackDialog open={Boolean(feedbackDraft)} initialDraft={feedbackDraft} pagePath="/organization/handovers" pageTitle="业务交接" productFeedbackRepository={feedback} onOpenChange={open => { if (!open) { setFeedbackDraft(null); reload(); } }} />}
+    {readOnly ? <FormDialog open={Boolean(feedbackDraft)} title="反馈草稿详情" size="sm" saving={false} onDismiss={() => setFeedbackDraft(null)}>
+      <p>{feedbackDraft?.pageTitle}</p><p className="whitespace-pre-wrap break-words">{feedbackDraft?.description}</p>
+    </FormDialog> : <FeedbackDialog open={Boolean(feedbackDraft)} initialDraft={feedbackDraft} pagePath="/organization/handovers" pageTitle="业务交接" productFeedbackRepository={feedback} onOpenChange={open => { if (!open) { setFeedbackDraft(null); reload(); } }} />}
     <FeedbackAdminDrawer open={Boolean(feedbackWork)} readOnly={readOnly} feedback={feedbackWork} backLabel="返回交接清单" onClose={() => { setFeedbackWork(null); reload(); }}
       onUpdate={async (id, input) => { const next = await feedback.update(id, input); setFeedbackWork(next); reload(); return next; }}
       onAppendProgress={async (id, input) => { const next = await feedback.appendProgress!(id, input); setFeedbackWork(next); reload(); return next; }}
       getAttachmentObjectUrl={feedback.getAttachmentObjectUrl} listAssignees={feedback.listAssignees} />
-  </section>;
+  </section></DesignProvider>;
 }

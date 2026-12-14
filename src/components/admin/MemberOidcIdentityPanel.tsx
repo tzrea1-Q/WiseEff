@@ -3,7 +3,9 @@ import { SettingsFormPage } from "@/components/layout/SettingsFormPage";
 import type { User } from "@/domain/prototype/types";
 import type { UserGovernanceActions } from "@/UserPermissionsPage";
 import { presentError } from "@/infrastructure/http/presentError";
-import { Button } from "@/components/ui/button";
+import { Button, Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { formatAbsolute } from "@/domain/format/formatDateTime";
 
 export function MemberOidcIdentityPanel({ user, issuer, actions, onUpdated, disabledReason, readOnly = false }: {
@@ -37,7 +39,7 @@ export function MemberOidcIdentityPanel({ user, issuer, actions, onUpdated, disa
     } catch (failure) { setError(presentError(failure, "身份绑定保存失败，请核对 Subject 和原始迁移邮箱后重试。")); }
     finally { setPending(false); }
   }
-  return <SettingsFormPage label="OIDC 身份绑定" saveLabel="保存身份绑定" dirty={!readOnly && dirty} saving={pending || checking} saveDisabled={Boolean(disabledReason) || readOnly} error={error} onSave={() => void save()}
+  return <DesignProvider><SettingsFormPage label="OIDC 身份绑定" saveLabel="保存身份绑定" dirty={!readOnly && dirty} saving={pending || checking} saveDisabled={Boolean(disabledReason) || readOnly} error={error} onSave={() => void save()}
     onDiscard={() => { setSubject(identity?.subject ?? ""); setError(""); }}>
     <section className="member-details__section" aria-label="OIDC 身份">
       <h3>OIDC 身份</h3>
@@ -48,13 +50,13 @@ export function MemberOidcIdentityPanel({ user, issuer, actions, onUpdated, disa
         <p>所需 organization_id：{user.oidcTransfer.targetOrganizationId}</p>
         {user.oidcTransfer.status === "pending" ? <p>尚未收到通过签名、组织声明及显式绑定校验的新登录；刷新仅检查平台已收到的结果，不会修改身份提供方。</p>
           : <p>验证时间：<time dateTime={user.oidcTransfer.verifiedAt ?? undefined}>{formatAbsolute(user.oidcTransfer.verifiedAt ?? "")}</time></p>}
-        <Button type="button" variant="outline" disabled={checking || pending || dirty || !actions?.listUsers} onClick={() => void check()}>{checking ? "正在检查…" : "刷新同步结果"}</Button>
+        <Button {...actionStyle("outline")} htmlType="button" disabled={checking || pending || dirty || !actions?.listUsers} onClick={() => void check()}>{checking ? "正在检查…" : "刷新同步结果"}</Button>
       </div> : null}
       {checkError ? <p role="alert">{checkError}</p> : null}
-      {error && actions?.listUsers ? <Button type="button" variant="outline" disabled={pending || checking} onClick={() => void check(true)}>{checking ? "正在加载…" : "重新加载当前绑定"}</Button> : null}
+      {error && actions?.listUsers ? <Button {...actionStyle("outline")} htmlType="button" disabled={pending || checking} onClick={() => void check(true)}>{checking ? "正在加载…" : "重新加载当前绑定"}</Button> : null}
       {reloaded ? <p role="status">已加载当前绑定，未保存输入已保留，请核对后再保存。</p> : null}
-      <label className="user-permissions-modal-field"><span>Issuer</span><input className="user-permissions-modal-control" value={issuer} readOnly /></label>
-      <label className="user-permissions-modal-field"><span>Subject</span><input className="user-permissions-modal-control" value={subject} maxLength={255} disabled={pending || checking || readOnly || Boolean(disabledReason) || !actions?.setOidcIdentity} onChange={(event) => { setSubject(event.target.value); setReloaded(false); }} required /></label>
+      <label className="user-permissions-modal-field"><span>Issuer</span><Input className="user-permissions-modal-control" value={issuer} readOnly /></label>
+      <label className="user-permissions-modal-field"><span>Subject</span><Input className="user-permissions-modal-control" value={subject} maxLength={255} disabled={pending || checking || readOnly || Boolean(disabledReason) || !actions?.setOidcIdentity} onChange={(event) => { setSubject(event.target.value); setReloaded(false); }} required /></label>
     </section>
-  </SettingsFormPage>;
+  </SettingsFormPage></DesignProvider>;
 }

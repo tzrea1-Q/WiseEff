@@ -533,6 +533,26 @@ describe("UserPermissionsPage", () => {
     expect(page).not.toHaveTextContent("8 platform users across 6 roles.");
     expect(page.querySelector(".user-permissions-summary__copy")).not.toBeInTheDocument();
     expect(addUserButton).toHaveClass("user-permissions-primary-action");
+    expect(addUserButton).toHaveAttribute("data-slot", "button");
+    expect(addUserButton).toHaveAttribute("data-primary-action", "true");
+    expect(addUserButton).toHaveAttribute("data-variant", "default");
+    expect(addUserButton).toHaveAttribute("data-size", "default");
+    expect(addUserButton).toHaveAttribute("type", "button");
+  });
+
+  it("clears a deep-linked identity filter by keyboard without dropping other filters", async () => {
+    const search = "?identity=pending&q=Xu";
+    window.history.replaceState(null, "", `/organization/members${search}`);
+    renderPage(search);
+    const pendingOnly = screen.getByRole("checkbox", { name: "等待身份系统同步" });
+    expect(pendingOnly).toBeChecked();
+    expect(screen.queryByText("Xu Yun")).not.toBeInTheDocument();
+
+    pendingOnly.focus();
+    await userEvent.keyboard("[Space]");
+
+    expect(screen.getByText("Xu Yun")).toBeVisible();
+    expect(window.location.search).toBe("?q=Xu");
   });
 
   it("dispatches ADD_USER from the add user dialog", async () => {
@@ -706,6 +726,8 @@ describe("UserPermissionsPage", () => {
     expect(screen.getByLabelText("初始角色")).toHaveClass("user-permissions-modal-control");
     expect(screen.queryByLabelText("邮箱")).not.toBeInTheDocument();
     expect(dialog.querySelector(".user-permissions-modal-actions")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "取消" })).toHaveAttribute("type", "button");
+    expect(within(dialog).getByRole("button", { name: "创建账号" })).toHaveAttribute("type", "submit");
     expect(screen.getByRole("button", { name: "取消" })).toHaveClass("user-permissions-modal-action");
     expect(screen.getByRole("button", { name: "取消" })).toHaveClass("user-permissions-modal-action--secondary");
     expect(screen.getByRole("button", { name: "创建账号" })).toHaveClass("user-permissions-modal-action");
@@ -1252,8 +1274,7 @@ describe("UserPermissionsPage", () => {
   });
 
   it("gives user management action buttons visible chrome instead of text-only controls", () => {
-    // Buttons on this page consume the shared `.button` base contract; the
-    // scope no longer redefines geometry or colors (FA-10).
+    // Shared controls outside the page's Ant Design actions still use this base (FA-10).
     const css = readStylesheet("src/styles.css");
     const baseButtonStyles = declarationsFor(css, ".button");
     const primaryButtonStyles = declarationsFor(css, ".button.primary");

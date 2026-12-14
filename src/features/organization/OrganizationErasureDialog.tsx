@@ -1,8 +1,9 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { SectionError, SectionSkeleton } from "@/components/common/SectionState";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Button, Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { formatAbsolute } from "@/domain/format/formatDateTime";
 import type { OrganizationDeletionPreview, OrganizationErasure, PlatformOrganizationsClient } from "@/infrastructure/http/platformOrganizationsClient";
 import { presentError } from "@/infrastructure/http/presentError";
@@ -37,16 +38,16 @@ export function OrganizationErasureDialog({ preview, client, onClose, onUpdated 
     catch (failure: unknown) { setError(presentError(failure, "无法开始清理。请关闭后重新预览影响，或从清理记录继续已接受的操作。")); }
     finally { setPending(false); }
   }
-  return <ModalDialog open onDismiss={pending ? undefined : onClose} className="platform-organizations__dialog modal-card--lg">
+  return <DesignProvider><ModalDialog open onDismiss={pending ? undefined : onClose} className="platform-organizations__dialog modal-card--lg">
     {({ titleId }) => <><h3 id={titleId}>{confirming ? "彻底删除组织" : "组织清理记录"}</h3>
       {confirming && preview ? <form className="modal-form-contents" onSubmit={event => void submit(event)} aria-busy={pending}>
         <p><strong>{preview.organizationName}</strong>（{preview.organizationId}）</p>
         <p>确认后立即停用本组织账号并撤销访问，清理无法撤销。失败后只能继续清理，不能恢复正常使用。需保留的账号请先调离。</p>
         <p>本次删除预览中已支持清理的业务资产、文件、成员及管理记录；平台共享数据保留。备份按部署保留周期过期。</p>
-        <label className="platform-organizations__fields">输入组织编号确认<Input value={confirmation} onChange={event => setConfirmation(event.target.value)} disabled={pending} autoComplete="off" /></label>
+        <label className="platform-organizations__fields">输入组织编号确认<Input data-slot="input" value={confirmation} onChange={event => setConfirmation(event.target.value)} disabled={pending} autoComplete="off" /></label>
         {error ? <p role="alert">{error}</p> : null}
-        <div className="platform-organizations__actions"><Button type="button" variant="outline" disabled={pending} onClick={onClose}>取消</Button>
-          <Button type="submit" variant="destructive" disabled={pending || confirmation !== preview.organizationId}>{pending ? "正在清理…" : "确认彻底删除"}</Button></div>
+        <div className="platform-organizations__actions"><Button {...actionStyle("outline")} htmlType="button" disabled={pending} onClick={onClose}>取消</Button>
+          <Button {...actionStyle("destructive")} htmlType="submit" disabled={pending || confirmation !== preview.organizationId}>{pending ? "正在清理…" : "确认彻底删除"}</Button></div>
       </form> : <>
         <p>清理记录独立于组织和成员保存。进程中断或清理失败后，可在此继续；只有全部清理完成才显示已删除。</p>
         {loading ? <SectionSkeleton label="正在加载组织清理记录" /> : error ? <SectionError message={error} onRetry={() => setAttempt(value => value + 1)} /> : !items.length ? <p>暂无组织清理记录。</p> : items.map(item => <section key={item.id} aria-label={`组织 ${item.targetOrganizationId} 清理`}>
@@ -58,14 +59,14 @@ export function OrganizationErasureDialog({ preview, client, onClose, onUpdated 
             <div key={domain}><dt>{domainNames[domain as keyof typeof domainNames]}</dt><dd>{domainStates[progress.status]} · 已执行 {progress.attempts} 次</dd></div>)}</dl> : null}
           {item.status === "failed" ? <p role="status">此阶段未完成。修复故障后重试会从持久进度继续。</p> : null}
           {itemErrors[item.id] ? <p role="alert">{itemErrors[item.id]}</p> : null}
-          {item.status === "queued" || item.status === "failed" ? <Button disabled={pending} onClick={() => {
+          {item.status === "queued" || item.status === "failed" ? <Button {...actionStyle("primary")} htmlType="button" disabled={pending} onClick={() => {
             setPending(true); setPendingId(item.id); setItemErrors(value => ({ ...value, [item.id]: "" }));
             void client.retryErasure(item.id).then(updated => { setItems(rows => rows.map(row => row.id === updated.id ? updated : row)); onUpdated(); })
               .catch((failure: unknown) => setItemErrors(value => ({ ...value, [item.id]: presentError(failure, "继续清理失败，请刷新后重试。") }))).finally(() => { setPending(false); setPendingId(null); });
           }}>{pendingId === item.id ? "正在处理…" : "继续清理"}</Button> : null}
         </section>)}
-        <div className="platform-organizations__actions"><Button variant="outline" disabled={loading || pending} onClick={() => setAttempt(value => value + 1)}>刷新记录</Button><Button disabled={pending} onClick={onClose}>关闭记录</Button></div>
+        <div className="platform-organizations__actions"><Button {...actionStyle("outline")} htmlType="button" disabled={loading || pending} onClick={() => setAttempt(value => value + 1)}>刷新记录</Button><Button {...actionStyle("primary")} htmlType="button" disabled={pending} onClick={onClose}>关闭记录</Button></div>
       </>}
     </>}
-  </ModalDialog>;
+  </ModalDialog></DesignProvider>;
 }

@@ -4,11 +4,11 @@ import { createDefaultApiClient } from "@/infrastructure/http/defaultApiClient";
 import { presentError } from "@/infrastructure/http/presentError";
 import { AdminListPage } from "@/components/layout/AdminListPage";
 import { SectionError, SectionSkeleton } from "@/components/common/SectionState";
-import { ModalDialog } from "@/components/common/ModalDialog";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { FormDialog } from "@/components/design-system/FormDialog";
 import { SelectControl } from "@/components/common/SelectControl";
 import { useProjectPath } from "@/components/common/ProjectTree";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { Tag } from "antd";
 import { SettingsLeaveGuard } from "@/components/layout/SettingsFormPage";
 import { requestSettingsLeave } from "@/application/settingsFormNavigation";
 import { withOrganizationScope } from "@/infrastructure/http/organizationScope";
@@ -73,14 +73,14 @@ export function OrganizationProjectHandoverPanel({ organizationId, currentUserId
   useEffect(() => { onVisibleCountChange?.(visibleCount); }, [visibleCount, onVisibleCountChange]);
   if (!items) return error ? <section aria-label="项目业务交接"><h3>项目业务交接</h3><SectionError message={error} onRetry={reload} /></section> : <SectionSkeleton label="正在加载项目交接" />;
   if (hideEmpty && !error && !visibleItems?.length) return null;
-  return <section aria-label="项目业务交接" className="flex flex-col gap-3">
+  return <DesignProvider><section aria-label="项目业务交接" className="flex flex-col gap-3">
     {error ? <SectionError message={error} onRetry={reload} /> : null}
     <AdminListPage label="项目业务交接" headerContent="项目业务交接" headerActions={null} filterBar={null}
       table={{ fluid: true, ariaLabel: "项目业务交接", rows: visibleItems ?? [], rowKey: item => `${item.kind}:${item.id}`, columns: [
         { key: "project", header: "项目", render: item => <span className="whitespace-normal [overflow-wrap:anywhere]">{projectLabel(item)}</span> },
         { key: "work", header: "待办与职责", render: item => <div className="whitespace-normal [overflow-wrap:anywhere]"><p className="font-medium">{item.title}</p><p className="text-xs text-muted-foreground">{labels[item.kind]} · 原作者：{originalAuthor(item)}</p></div> },
         { key: "responsible", header: "当前责任人", render: item => <span className="whitespace-normal [overflow-wrap:anywhere]">{item.responsibleUserName ?? "未指定"}</span> },
-        { key: "pending", header: "交接状态", render: item => <Badge variant={item.pending ? "outline" : "secondary"}>{item.pending ? "待交接" : "已分配"}</Badge> }
+        { key: "pending", header: "交接状态", render: item => <Tag color={item.pending ? "warning" : "success"}>{item.pending ? "待交接" : "已分配"}</Tag> }
       ] }} rowActions={item => {
         const open = { id: "open", label: "打开项目业务", onSelect: () => navigate(item) };
         const assign = { id: "assign", label: "指派处理人", onSelect: () => openAssignment(item) };
@@ -92,15 +92,17 @@ export function OrganizationProjectHandoverPanel({ organizationId, currentUserId
       }}
       emptyState={{ title: "暂无待交接项目业务", message: pendingOnly ? "取消待交接筛选，可查看已分配的草稿及审核、合入职责。" : "当前没有未完成的项目业务。" }} />
     <SettingsLeaveGuard dirty={allowAssignment && assignmentChanged} saving={saving} />
-    <ModalDialog open={allowAssignment && Boolean(assignment)} onDismiss={async () => { if (!saving && await requestSettingsLeave()) setAssignment(null); }} describedBy className="submission-dialog modal-card--sm flex flex-col gap-4">
-      {({ titleId, descriptionId }) => <><h2 id={titleId}>{continueAfter ? "接管项目草稿" : "指定项目接任者"}</h2><p id={descriptionId} className="text-sm text-muted-foreground">{assignment && projectLabel(assignment)} · {assignment?.title}。原始作者和历史署名保留；已有同一参数草稿时不会覆盖。</p>
-        <SelectControl ariaLabel="项目接任者" value={successor} onValueChange={setSuccessor} disabled={saving || continueAfter} options={[
-          { value: "", label: "待交接" },
-          ...(assignment?.responsibleUserId && !assignment.candidates.some(candidate => candidate.id === assignment.responsibleUserId) ? [{ value: assignment.responsibleUserId, label: `${assignment.responsibleUserName ?? "当前责任人"}（不可接任）`, hidden: true }] : []),
-          ...(assignment?.candidates ?? []).map(candidate => ({ value: candidate.id, label: candidate.name }))
-        ]} />
-        {assignmentError ? <p role="alert" className="text-destructive">{assignmentError}</p> : null}
-        <div className="flex justify-end gap-2"><Button variant="outline" disabled={saving} onClick={async () => { if (await requestSettingsLeave()) setAssignment(null); }}>关闭</Button><Button disabled={saving || !assignmentChanged} onClick={() => void save()}>{continueAfter ? "确认接管并继续" : "保存项目交接"}</Button></div></>}
-    </ModalDialog>
-  </section>;
+    <FormDialog open={allowAssignment && Boolean(assignment)} size="sm" saving={saving}
+      title={continueAfter ? "接管项目草稿" : "指定项目接任者"}
+      description={<p className="text-sm text-muted-foreground">{assignment && projectLabel(assignment)} · {assignment?.title}。原始作者和历史署名保留；已有同一参数草稿时不会覆盖。</p>}
+      onDismiss={async () => { if (await requestSettingsLeave()) setAssignment(null); }}
+      submit={{ label: continueAfter ? "确认接管并继续" : "保存项目交接", pendingLabel: "正在保存…", disabled: !assignmentChanged, onSubmit: save }}>
+      <SelectControl ariaLabel="项目接任者" value={successor} onValueChange={setSuccessor} disabled={saving || continueAfter} options={[
+        { value: "", label: "待交接" },
+        ...(assignment?.responsibleUserId && !assignment.candidates.some(candidate => candidate.id === assignment.responsibleUserId) ? [{ value: assignment.responsibleUserId, label: `${assignment.responsibleUserName ?? "当前责任人"}（不可接任）`, hidden: true }] : []),
+        ...(assignment?.candidates ?? []).map(candidate => ({ value: candidate.id, label: candidate.name }))
+      ]} />
+      {assignmentError ? <p role="alert" className="text-destructive">{assignmentError}</p> : null}
+    </FormDialog>
+  </section></DesignProvider>;
 }

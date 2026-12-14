@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { SectionEmpty, SectionError, SectionSkeleton } from "@/components/common/SectionState";
 import { OverviewPage } from "@/components/layout/OverviewPage";
-import { Button } from "@/components/ui/button";
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { presentError } from "@/infrastructure/http/presentError";
 import { withOrganizationScope } from "@/infrastructure/http/organizationScope";
 import type { OrganizationWorkspaceSummary } from "@/infrastructure/http/userGovernanceClient";
@@ -31,15 +33,15 @@ export function OrganizationOverviewPanel({ load, onNavigate, organizationId, vi
     { label: "待交接事项", count: admin.pendingHandovers, path: "/organization/handovers" },
     { label: "待同步身份", count: admin.pendingIdentitySync, path: "/organization/members?identity=pending" }
   ].filter(item => item.count > 0) : [];
-  return <OverviewPage label={`${summary.organization.name}概览`} quickActions={admin ? <section className="organization-overview__pending" aria-label="组织待办"><h3>待办</h3>
-    {pending.length ? <div className="organization-operating-scope__actions">{pending.map(item => <Button key={item.label} variant="outline" onClick={() => go(item.path)}>{item.label} {item.count}</Button>)}</div> : <p>暂无待处理事项</p>}
+  return <DesignProvider><OverviewPage label={`${summary.organization.name}概览`} quickActions={admin ? <section className="organization-overview__pending" aria-label="组织待办"><h3>待办</h3>
+    {pending.length ? <div className="organization-operating-scope__actions">{pending.map(item => <Button key={item.label} {...actionStyle("outline")} onClick={() => go(item.path)}>{item.label} {item.count}</Button>)}</div> : <p>暂无待处理事项</p>}
   </section> : undefined}>
     <div className="organization-overview__metrics" aria-label="组织统计">
       {([ ["成员", summary.counts.members, "/organization/members"], ["团队", summary.counts.teams, "/organization/teams"], ["项目", summary.counts.projects, admin ? "/organization/projects" : "/parameters"] ] as const).map(([label, count, path]) =>
-        admin || (label === "项目" && isWorkflowVisible("parameter-management", visibleWorkflows)) ? <button key={label} className="organization-overview__metric" type="button" onClick={() => go(path)} aria-label={`${label} ${count}`}><span>{label}</span><strong>{count}</strong></button>
+        admin || (label === "项目" && isWorkflowVisible("parameter-management", visibleWorkflows)) ? <Button key={label} className="organization-overview__metric" htmlType="button" onClick={() => go(path)} aria-label={`${label} ${count}`}><span>{label}</span><strong>{count}</strong></Button>
           : <div key={label} className="organization-overview__metric"><span>{label}</span><strong>{count}</strong></div>)}
     </div>
-  </OverviewPage>;
+  </OverviewPage></DesignProvider>;
 }
 
 export function OrganizationResourcesPanel({ administrator, roleId, organizationId, onNavigate, visibleWorkflows = VISIBLE_WORKFLOWS, publication }: {
@@ -54,8 +56,8 @@ export function OrganizationResourcesPanel({ administrator, roleId, organization
     ...(!administrator && roleId !== "guest" && isWorkflowVisible("log-analysis", visibleWorkflows) ? [{ title: "日志分析", detail: "查看日志与分析结果", path: "/logs" }] : []),
     ...(administrator ? [{ title: "设备代理", detail: "管理组织成员的配对与连接", path: "/organization/bridges" }, { title: "集成凭据", detail: "查看组织机器凭据与技能绑定", path: "/organization/integrations" }] : [])
   ];
-  return <OverviewPage label="组织资源">
-    <div className="organization-resources__grid">{resources.map(resource => <button key={resource.title} type="button" aria-label={resource.title} className="organization-resources__link" onClick={() => onNavigate(withOrganizationScope(resource.path, organizationId))}><strong>{resource.title}</strong><span>{resource.detail}</span></button>)}</div>
+  return <DesignProvider><OverviewPage label="组织资源">
+    <div className="organization-resources__grid">{resources.map(resource => <Button key={resource.title} htmlType="button" aria-label={resource.title} className="organization-resources__link" onClick={() => onNavigate(withOrganizationScope(resource.path, organizationId))}><strong>{resource.title}</strong><span>{resource.detail}</span></Button>)}</div>
     {!resources.length ? <SectionEmpty message="当前暂无可访问的组织资源。" /> : null}
-  </OverviewPage>;
+  </OverviewPage></DesignProvider>;
 }

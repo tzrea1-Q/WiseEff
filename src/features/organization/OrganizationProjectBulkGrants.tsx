@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { DataTable } from "@/components/admin/DataTable";
-import { ModalDialog } from "@/components/common/ModalDialog";
+import { DetailDrawer } from "@/components/design-system/DetailDrawer";
 import { SectionError, SectionSkeleton } from "@/components/common/SectionState";
 import { SelectControl } from "@/components/common/SelectControl";
 import { MultiSelectDropdown } from "@/components/MultiSelectDropdown";
-import { Button } from "@/components/ui/button";
+import { Button } from "antd";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { SettingsLeaveGuard } from "@/components/layout/SettingsFormPage";
 import { requestSettingsLeave } from "@/application/settingsFormNavigation";
 import { roleLabels } from "@/UserPermissionsPage";
@@ -79,8 +81,14 @@ export function OrganizationProjectBulkGrants({ client, projectId, projectName, 
   const skippedCount = rows?.filter(row => row.state === "blocked").length ?? 0;
   const dirty = pending || (submitted ? readyCount > 0 || retryCount > 0 : Boolean(teamId || userIds.length || roles.length));
   const dismiss = async () => { if (!pending && await requestSettingsLeave()) onClose(); };
-  return <ModalDialog open className="user-permissions-modal-card member-details-card modal-card--lg" onDismiss={() => void dismiss()}>{({ titleId }) => <>
-    <h2 id={titleId}>批量授予项目角色</h2>
+  return <DesignProvider><DetailDrawer title="批量授予项目角色" wide pending={pending}
+    onDismiss={() => void dismiss()} actions={<>
+      {!rows ? <Button {...actionStyle("primary")} disabled={pending || !data || !userIds.length || !roles.length} onClick={() => void preview()}>预览授权</Button> : <>
+        <Button {...actionStyle("outline")} disabled={pending} onClick={() => { setRows(null); setSubmitted(false); setError(""); }}>重新选择</Button>
+        {retryCount > 0 && <Button {...actionStyle("outline")} disabled={pending} onClick={() => void preview(true)}>重新核对可重试项</Button>}
+        {readyCount > 0 && <Button {...actionStyle("primary")} disabled={pending} onClick={() => void grant()}>{pending ? "正在授予" : `确认授予 ${readyCount} 人`}</Button>}
+      </>}
+    </>}>
     <div className="member-details">
       <p>项目：{projectName}</p>
       <p className="member-details__hint">选择成员并增加项目编辑角色，保留已有角色。可按团队选择人员；审核与合入职责另行配置。</p>
@@ -105,14 +113,6 @@ export function OrganizationProjectBulkGrants({ client, projectId, projectName, 
         {submitted && <p role="status">已生效 {savedCount} 人，需重试 {retryCount} 人，已跳过 {skippedCount} 人{readyCount ? `，待授予 ${readyCount} 人` : ""}</p>}
       </>}
     </div>
-    <div className="user-permissions-modal-actions">
-      {!rows ? <Button disabled={pending || !data || !userIds.length || !roles.length} onClick={() => void preview()}>预览授权</Button> : <>
-        <Button variant="outline" disabled={pending} onClick={() => { setRows(null); setSubmitted(false); setError(""); }}>重新选择</Button>
-        {retryCount > 0 && <Button variant="outline" disabled={pending} onClick={() => void preview(true)}>重新核对可重试项</Button>}
-        {readyCount > 0 && <Button disabled={pending} onClick={() => void grant()}>{pending ? "正在授予" : `确认授予 ${readyCount} 人`}</Button>}
-      </>}
-      <Button variant="outline" disabled={pending} onClick={() => void dismiss()}>关闭</Button>
-    </div>
     <SettingsLeaveGuard dirty={dirty} saving={pending} description="离开将放弃本次授权的选择及尚待处理的项目角色。已生效的角色会保留。" />
-  </>}</ModalDialog>;
+  </DetailDrawer></DesignProvider>;
 }

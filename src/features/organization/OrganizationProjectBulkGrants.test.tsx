@@ -50,6 +50,24 @@ async function preview() {
   await userEvent.click(within(dialog).getByRole("button", { name: "预览授权" }));
   return dialog;
 }
+it("resets project roster filters together and returns focus to participant search", async () => {
+  const { bodies } = setup();
+  const user = userEvent.setup();
+  expect(await screen.findByText("显示 1 / 1 条")).toBeVisible();
+  expect(screen.getByRole("button", { name: "添加参与者" })).toHaveAttribute("data-primary-action", "true");
+  const search = screen.getByRole("searchbox", { name: "搜索项目参与者" });
+  await user.type(search, "alice");
+  await user.click(screen.getByRole("combobox", { name: "筛选参与者账号状态" }));
+  await user.click(screen.getByRole("option", { name: "已停用" }));
+  expect(screen.getByText("显示 0 / 1 条")).toBeVisible();
+  expect(screen.getByText("没有匹配的参与者")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "重置" }));
+  expect(search).toHaveFocus();
+  expect(search).toHaveValue("");
+  expect(screen.getByRole("row", { name: /Alice/ })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "重置" })).not.toBeInTheDocument();
+  expect(bodies).toEqual([]);
+});
 it("previews concrete team members and adds roles without replacing existing participation", async () => {
   const { bodies } = setup();
   const dialog = await preview();

@@ -3,8 +3,10 @@ import { useEffect, useState } from "react";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { SectionError, SectionSkeleton } from "@/components/common/SectionState";
 import { SettingsFormPage, SettingsFormSection, useDirtyState } from "@/components/layout/SettingsFormPage";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+
+import { Button, Tag } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { ViewSwitch } from "@/components/ui/view-switch";
 import { formatAuditAbsoluteTime } from "@/domain/audit/formatAuditTime";
 import { WORKFLOW_IDS, WORKFLOW_OFFER_LABELS, type WorkflowId } from "@/domain/workflowDiscovery";
@@ -87,7 +89,7 @@ export function WorkflowPublicationPage({ client, onSaved }: WorkflowPublication
     onSaved?.(next);
   };
 
-  return <div className="workflow-publication-page">
+  return <DesignProvider><div className="workflow-publication-page">
     <SettingsFormPage label="工作流发布设置" dirty={dirty} saving={saving}
       saveDisabled={loading || conflict || Boolean(loadError)} error={saveError}
       onSave={() => void save()} onDiscard={() => {
@@ -101,12 +103,12 @@ export function WorkflowPublicationPage({ client, onSaved }: WorkflowPublication
         {saved && draft ? <>
           <div className="workflow-publication-page__summary">
             <span>已开放 {WORKFLOW_IDS.filter((id) => saved.workflows[id]).length} / {WORKFLOW_IDS.length} 项</span>
-            <Button type="button" variant="outline" size="sm" disabled={loading || saving} onClick={reload}>重新加载配置</Button>
+            <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={loading || saving} onClick={reload}>重新加载配置</Button>
           </div>
           <div className="workflow-publication-page__workflows">
             {WORKFLOW_IDS.map((id) => <section className="workflow-publication-page__workflow" aria-label={WORKFLOW_OFFER_LABELS[id]} key={id}>
               <div className="workflow-publication-page__description">
-                <h3>{WORKFLOW_OFFER_LABELS[id]}{draft[id] !== saved.workflows[id] ? <Badge variant="secondary">未保存</Badge> : null}</h3>
+                <h3>{WORKFLOW_OFFER_LABELS[id]}{draft[id] !== saved.workflows[id] ? <Tag color="processing">未保存</Tag> : null}</h3>
                 <p>{WORKFLOW_DESCRIPTIONS[id]}</p>
                 <span>已保存：{saved.workflows[id] ? "开放" : "不开放"}</span>
               </div>
@@ -149,5 +151,5 @@ export function WorkflowPublicationPage({ client, onSaved }: WorkflowPublication
         setReloadConfirmOpen(false);
         setLoadAttempt((attempt) => attempt + 1);
       }} />
-  </div>;
+  </div></DesignProvider>;
 }

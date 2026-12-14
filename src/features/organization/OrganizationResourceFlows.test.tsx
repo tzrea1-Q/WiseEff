@@ -183,6 +183,39 @@ it("offers a single assignment action for a non-draft project handover", async (
   expect(screen.getByRole("button", { name: "保存项目交接" })).toBeDisabled();
 });
 
+it("keeps creation pending until the write settles and clears credentials on cancel", async () => {
+  let fail!: (error: Error) => void;
+  const request = new Promise<PlatformOrganization>((_, reject) => { fail = reject; });
+  const client = { ...createPlatformOrganizationsClient(), list: vi.fn().mockResolvedValue([organization]), create: vi.fn().mockReturnValue(request) };
+  const authClient = { ...createAuthClient(), getLocalAuthConfig: vi.fn().mockResolvedValue(authentication) };
+  const user = userEvent.setup();
+  render(<PlatformOrganizationsPage client={client} authClient={authClient} onNavigate={vi.fn()} />);
+  await screen.findByRole("table", { name: "平台组织目录" });
+  const create = screen.getByRole("button", { name: "创建组织" });
+  expect(create).toHaveAttribute("data-primary-action", "true");
+  await user.click(create);
+  const form = screen.getByRole("form", { name: "创建组织" });
+  const fields = within(form);
+  for (const [label, value] of [["组织名称", " 新组织 "], ["初始管理员姓名", " 新成员 "], ["管理员用户名", "demo"], ["管理员初始密码", "sample-value"]]) {
+    fireEvent.change(fields.getByLabelText(label), { target: { value } });
+  }
+  fields.getByRole("button", { name: "创建组织及管理员" }).focus();
+  await user.keyboard("{Enter}{Escape}");
+  expect(fields.getByRole("button", { name: "取消" })).toBeDisabled();
+  expect(fields.getByLabelText("组织名称")).toBeDisabled();
+  fireEvent.submit(form);
+  expect(client.create).toHaveBeenCalledOnce();
+  expect(client.create).toHaveBeenCalledWith({ name: "新组织", initialAdministrator: { name: "新成员", username: "demo", password: "sample-value" } });
+  fail(new Error("保存失败"));
+  await fields.findByRole("alert");
+  expect(fields.getByLabelText("组织名称")).toHaveValue(" 新组织 ");
+  await user.click(fields.getByRole("button", { name: "取消" }));
+  expect(form).not.toBeInTheDocument();
+  await user.click(create);
+  expect(screen.getByLabelText("管理员初始密码")).toHaveValue("");
+  expect(client.create).toHaveBeenCalledOnce();
+});
+
 it("keeps the directory and direct entry usable when authentication metadata fails", async () => {
   const client = { ...createPlatformOrganizationsClient(), list: vi.fn().mockResolvedValue([organization]) }, onNavigate = vi.fn();
   const authClient = { ...createAuthClient(), getLocalAuthConfig: vi.fn().mockRejectedValue(new Error("登录配置暂不可用")) };
@@ -219,6 +252,27 @@ it("keeps emergency disable available when login configuration cannot be read", 
   await userEvent.type(screen.getByRole("textbox", { name: "紧急停用原因" }), "管理员离职");
   await userEvent.click(screen.getByRole("button", { name: "确认紧急停用" }));
   await waitFor(() => expect(client.emergencyDisableAdministrator).toHaveBeenCalledWith("target", "admin", "管理员离职"));
+});
+
+it("requires the exact organization ID and keeps cancellation separate from erasure", async () => {
+  const preview = { organizationId: "target", organizationName: "目标组织", status: "active" as const, generatedAt: "2026-10-23",
+    stateDigest: "a".repeat(64), inventory: [], platformAccounts: [], survivingPlatformAdministrators: 1, producers: [],
+    experienceRegistration: { isTarget: false, enabled: false }, storage: { exclusiveObjects: 0, sharedObjects: 0 },
+    blockers: [], admissionAvailable: true, executionAvailable: true, notes: [] };
+  const client = { listErasures: vi.fn(), startErasure: vi.fn(), retryErasure: vi.fn() };
+  const onClose = vi.fn();
+  render(<OrganizationErasureDialog client={client} preview={preview} onClose={onClose} onUpdated={vi.fn()} />);
+  const input = screen.getByLabelText("输入组织编号确认");
+  const confirm = screen.getByRole("button", { name: "确认彻底删除" });
+  expect(confirm).toHaveAttribute("data-destructive", "true");
+  fireEvent.change(input, { target: { value: "target " } });
+  expect(confirm).toBeDisabled();
+  fireEvent.submit(input.closest("form")!);
+  fireEvent.change(input, { target: { value: "target" } });
+  expect(confirm).toBeEnabled();
+  await userEvent.click(screen.getByRole("button", { name: "取消" }));
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(client.startErasure).not.toHaveBeenCalled();
 });
 
 it("does not retry a running cleanup and keeps a failed retry beside its own record", async () => {

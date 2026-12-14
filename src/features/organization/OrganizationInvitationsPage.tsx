@@ -6,8 +6,10 @@ import { ModalDialog } from "@/components/common/ModalDialog";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { SectionEmpty, SectionError, SectionSkeleton } from "@/components/common/SectionState";
 import { MultiSelectDropdown } from "@/components/MultiSelectDropdown";
-import { Button } from "@/components/ui/button";
-import { SearchField } from "@/components/common/SearchField";
+import { Button, Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { ListFilters } from "@/components/design-system/ListFilters";
 import { SelectControl } from "@/components/common/SelectControl";
 import { ProjectTree } from "@/components/common/ProjectTree";
 import type { OrganizationProjectCandidate } from "@/infrastructure/http/userGovernanceClient";
@@ -79,11 +81,17 @@ export function OrganizationInvitationsPage({ client, canGrantPlatformAdmin, onB
   const visibleInvitations = invitations.filter((item) => (statusFilter === "all" || item.status === statusFilter) &&
     [item.label, ...item.teams.map(team => team.name), ...item.projects.flatMap(project => [project.name, ...(platformNames(project) ?? [])])]
       .some(value => value.toLocaleLowerCase().includes(needle)));
-  return <section className="user-permissions-page" aria-label="邀请管理">
-    <AdminListPage label="成员邀请" headerContent={false} headerActions={<><Button variant="outline" disabled={pending || status === "loading"} onClick={() => setAttempt((value) => value + 1)}>刷新</Button>{!readOnly && invitations.length > 0 ? <Button disabled={status !== "ready"} onClick={() => start()}>创建邀请</Button> : null}</>} filterBar={invitations.length > 0 ? <>
-      <SearchField value={query} onValueChange={setQuery} ariaLabel="搜索邀请" placeholder="搜索备注、团队、平台或项目" />
-      <SelectControl ariaLabel="邀请状态" value={statusFilter} onValueChange={setStatusFilter} options={[{ value: "all", label: "全部状态" }, ...Object.entries(statusNames).map(([value, label]) => ({ value, label }))]} />
-    </> : null}
+  const resetFilters = () => { setQuery(""); setStatusFilter("all"); };
+  return <DesignProvider><section className="user-permissions-page" aria-label="邀请管理">
+    <AdminListPage label="成员邀请" headerContent={false} headerActions={<>
+      <Button {...actionStyle("outline")} htmlType="button" disabled={pending || status === "loading"} onClick={() => setAttempt((value) => value + 1)}>刷新</Button>
+      {!readOnly && invitations.length > 0 ? <Button {...actionStyle("primary")} htmlType="button" disabled={status !== "ready"} onClick={() => start()}>创建邀请</Button> : null}
+    </>} filterBar={invitations.length > 0 ? <ListFilters
+      search={{ value: query, onValueChange: setQuery, ariaLabel: "搜索邀请", placeholder: "搜索备注、团队、平台或项目" }}
+      active={Boolean(query) || statusFilter !== "all"} onReset={resetFilters}
+      matched={visibleInvitations.length} total={invitations.length} loading={status === "loading"}>
+      <SelectControl ariaLabel="邀请状态" size="filter" value={statusFilter} onValueChange={setStatusFilter} options={[{ value: "all", label: "全部状态" }, ...Object.entries(statusNames).map(([value, label]) => ({ value, label }))]} />
+    </ListFilters> : null}
       notice={<p className="member-details__hint">受邀人通过一次性链接加入，接受后预设权限立即生效。</p>}
       tableState={status === "loading" ? <SectionSkeleton label="正在加载邀请" /> : status === "error" ? <SectionError message={loadError} onRetry={() => setAttempt((value) => value + 1)} /> : undefined}
       table={{ ariaLabel: "成员邀请", rows: visibleInvitations, rowKey: (item) => item.id, columns: [
@@ -103,7 +111,7 @@ export function OrganizationInvitationsPage({ client, canGrantPlatformAdmin, onB
       <h2 id={titleId}>{title}</h2><form id="organization-invitation-editor" className="member-details modal-body" aria-label={title} aria-busy={pending} onSubmit={(event) => { event.preventDefault(); void save(); }}><fieldset className="user-permissions-modal-fields" disabled={pending || readOnly}>
         {editing?.item ? <p className="member-details__hint">保存后旧链接立即失效，请交付新链接。</p> : null}
         {status === "error" ? <p role="alert">{loadError}</p> : null}
-        <label className="user-permissions-modal-field"><span>邀请备注</span><input className="user-permissions-modal-control" required maxLength={120} value={label} disabled={pending} onChange={(event) => setLabel(event.target.value)} /></label>
+        <label className="user-permissions-modal-field"><span>邀请备注</span><Input className="user-permissions-modal-control" required maxLength={120} value={label} disabled={pending} onChange={(event) => setLabel(event.target.value)} /></label>
         <MultiSelectDropdown label="组织角色" value={roles} disabled={pending || readOnly} options={platformRoles.filter((role) => canGrantPlatformAdmin || role.id !== "platform-admin").map((role) => ({ value: role.id, label: roleLabels[role.id] }))} onChange={(values) => setRoles(values as PlatformRoleId[])} />
         <MultiSelectDropdown label="预设团队" value={teamIds} disabled={pending || readOnly} searchable options={[...teams.map((team) => ({ value: team.id, label: team.name })), ...(editing?.item?.teams ?? []).filter((team) => !teams.some((choice) => choice.id === team.id)).map((team) => ({ value: team.id, label: `${team.name}（已不可用，请移除）` }))]} onChange={setTeamIds} />
         <MultiSelectDropdown label="预设项目" value={projects.map(project => project.projectId)} disabled={pending || readOnly} searchable
@@ -125,19 +133,19 @@ export function OrganizationInvitationsPage({ client, canGrantPlatformAdmin, onB
           </div>}
         </ProjectTree>
         <p className="member-details__hint">团队仅用于分组；项目参与角色单独授予，不包含审核或合入职责。预设目标失效时须修正并重新生成邀请。</p>
-        <Button variant="ghost" type="button" disabled={pending || status === "loading"} onClick={() => setAttempt((value) => value + 1)}>刷新可选团队和项目</Button>
+        <Button {...actionStyle("ghost")} htmlType="button" disabled={pending || status === "loading"} onClick={() => setAttempt((value) => value + 1)}>刷新可选团队和项目</Button>
         <div className="grid gap-2">
-          <label className="user-permissions-modal-field"><span>有效天数</span><input type="number" className="user-permissions-modal-control" required min={1} max={30} value={daysInput} disabled={pending} aria-invalid={!validDays} aria-describedby={daysHintId} onChange={(event) => setDaysInput(event.target.value)} /></label>
+          <label className="user-permissions-modal-field"><span>有效天数</span><Input type="number" className="user-permissions-modal-control" required min={1} max={30} value={daysInput} disabled={pending} aria-invalid={!validDays} aria-describedby={daysHintId} onChange={(event) => setDaysInput(event.target.value)} /></label>
           <p id={daysHintId} className={validDays ? "member-details__hint" : "text-sm text-destructive"}>{validDays ? "可设置 1–30 天。" : "请输入 1–30 之间的整数天数。"}</p>
         </div>
-      </fieldset>{error ? <p role="alert">{error}</p> : null}</form><div className="user-permissions-modal-actions"><Button variant="outline" disabled={pending} onClick={() => { setEditing(null); setError(""); }}>取消</Button><Button form="organization-invitation-editor" type="submit" disabled={pending || readOnly || !valid}>{pending ? "生成中…" : editing?.item ? "重新生成邀请链接" : "生成邀请链接"}</Button></div><SettingsLeaveGuard dirty={Boolean(editing) && dirty} saving={pending} />
+      </fieldset>{error ? <p role="alert">{error}</p> : null}</form><div className="user-permissions-modal-actions"><Button {...actionStyle("outline")} htmlType="button" disabled={pending} onClick={() => void dismiss()}>取消</Button><Button {...actionStyle("primary")} form="organization-invitation-editor" htmlType="submit" disabled={pending || readOnly || !valid}>{pending ? "生成中…" : editing?.item ? "重新生成邀请链接" : "生成邀请链接"}</Button></div><SettingsLeaveGuard dirty={Boolean(editing) && dirty} saving={pending} />
     </>}</ModalDialog>
     <ModalDialog open={Boolean(link)} className="user-permissions-modal-card member-details-card modal-card--md" onDismiss={() => { setLink(""); setError(""); }}>{({ titleId }) => <>
       <h2 id={titleId}>邀请链接已生成</h2><div className="member-details"><p className="member-details__hint">请复制后交给受邀人。关闭后无法再次查看，可重新生成新链接。</p>
-      <label className="user-permissions-modal-field"><span>一次性邀请链接</span><input className="user-permissions-modal-control" readOnly value={link} onFocus={(event) => event.target.select()} /></label>
+      <label className="user-permissions-modal-field"><span>一次性邀请链接</span><Input className="user-permissions-modal-control" readOnly value={link} onFocus={(event) => event.target.select()} /></label>
       {error ? <p role="alert">{error}</p> : null}{copied ? <p role="status">邀请链接已复制。</p> : null}</div>
-      <div className="user-permissions-modal-actions"><Button variant="outline" onClick={() => { setLink(""); setError(""); }}>关闭</Button><Button onClick={() => void navigator.clipboard.writeText(link).then(() => setCopied(true)).catch(() => setError("自动复制失败，请选中链接手动复制。"))}>复制链接</Button></div>
+      <div className="user-permissions-modal-actions"><Button {...actionStyle("outline")} htmlType="button" onClick={() => { setLink(""); setError(""); }}>关闭</Button><Button {...actionStyle("primary")} htmlType="button" onClick={() => void navigator.clipboard.writeText(link).then(() => setCopied(true)).catch(() => setError("自动复制失败，请选中链接手动复制。"))}>复制链接</Button></div>
     </>}</ModalDialog>
     <ConfirmDialog open={Boolean(revoking)} title="撤销邀请？" description={`撤销「${revoking?.label ?? ""}」后，原链接立即失效。`} confirmLabel="撤销邀请" tone="danger" pending={pending} error={error} onCancel={() => { if (!pending) { setRevoking(null); setError(""); } }} onConfirm={() => void revoke()} />
-  </section>;
+  </section></DesignProvider>;
 }
