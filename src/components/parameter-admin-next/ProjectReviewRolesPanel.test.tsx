@@ -74,8 +74,17 @@ describe("ProjectReviewRolesPanel", () => {
     const client = createMockClient({ listUsers: vi.fn(async () => members) });
     render(<ProjectReviewRolesPanel projectId="aurora" onBack={vi.fn()} userGovernanceClient={client as any} />);
     const matrix = await screen.findByRole("table", { name: "组织成员职责授权" });
-    const role = { name: "为 成员12 配置 软件审核与合入" };
-    const checkbox = within(matrix).getByRole("checkbox", role);
+    // Look up the row again after filtering remounts it. Resolve accessible
+    // checkbox names only in that row, retaining matrix-wide label uniqueness.
+    const memberRole = () => {
+      const row = within(matrix).getByText("成员12").closest("tr");
+      if (!row) throw new Error("缺少成员12所在行");
+      const name = "为 成员12 配置 软件审核与合入";
+      const checkbox = within(row).getByRole("checkbox", { name });
+      expect(within(matrix).getByLabelText(name)).toBe(checkbox);
+      return checkbox;
+    };
+    const checkbox = memberRole();
     checkbox.focus();
     await user.keyboard("[Space]");
     expect(checkbox).toBeChecked();
@@ -84,7 +93,7 @@ describe("ProjectReviewRolesPanel", () => {
     expect(screen.getByText("暂无匹配成员")).toBeVisible();
     expect(screen.getByText(/1 人待保存/)).toBeVisible();
     await user.clear(search);
-    expect(within(matrix).getByRole("checkbox", role)).toBeChecked();
+    expect(memberRole()).toBeChecked();
     expect(client.updateProjectWorkflowRoleBindings).not.toHaveBeenCalled();
   });
 
