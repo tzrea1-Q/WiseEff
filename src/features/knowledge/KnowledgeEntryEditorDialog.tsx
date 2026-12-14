@@ -478,7 +478,7 @@ export function KnowledgeEntryEditorDialog({
           ) : null}
 
           {conflict ? (
-            <div className="rounded-md bg-amber-100 px-3 py-2 text-sm text-amber-950" role="alert">
+            <div className="rounded-md bg-[var(--warning-soft)] px-3 py-2 text-sm text-[var(--warning)]" role="alert">
               保存冲突：当前条目已被其他保存更新到修订 #{conflict.currentHeadRevisionNumber}
               （你基于修订 #{conflict.expectedHeadRevisionNumber}）。请复制你的改动，刷新条目后重试。
             </div>

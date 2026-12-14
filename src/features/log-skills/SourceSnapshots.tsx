@@ -58,6 +58,7 @@ export function SourceSnapshots({ skill, spec, setSpec, repository, apiMode, can
   const [tryError, setTryError] = useState("");
   const [matches, setMatches] = useState<SourceStatementMatches | null>(null);
   const labelRef = useRef<HTMLInputElement>(null);
+  const id = useId();
   const errorId = useId();
   const editable = apiMode && canEdit;
   const currentSpec = spec ?? (skill.draft ?? skill.currentRevision).spec;
@@ -187,7 +188,7 @@ export function SourceSnapshots({ skill, spec, setSpec, repository, apiMode, can
       {!readySnapshots.length ? <SectionEmpty title="暂无就绪快照" message="快照索引完成后可定位日志语句。" /> : <form className="grid gap-3" onSubmit={(event) => { event.preventDefault(); void tryLocate(); }}>
         <label className="grid gap-2">选择就绪快照<SelectControl ariaLabel="选择就绪快照" value={selectedTrySnapshot?.id ?? ""} disabled={tryPending}
           options={readySnapshots.map((item) => ({ value: item.id, label: item.versionLabel }))} onValueChange={(value) => { setTrySnapshotId(value); setMatches(null); setTryError(""); }} /></label>
-        <label className="grid gap-2">日志行<Input.TextArea rows={2} maxLength={4000} disabled={tryPending} value={tryLine} placeholder="粘贴一条日志，例如 thermal foldback: temp=71"
+        <label className="grid gap-2" htmlFor={`${id}-line`}>日志行<Input.TextArea id={`${id}-line`} rows={2} maxLength={4000} disabled={tryPending} value={tryLine} placeholder="粘贴一条日志，例如 thermal foldback: temp=71"
           onChange={(event) => { setTryLine(event.target.value); setMatches(null); setTryError(""); }} /></label>
         <div><Button {...actionStyle("primary")} htmlType="submit" disabled={tryPending || !tryLine.trim() || !repository?.locateSourceStatement} aria-busy={tryPending}>{tryPending ? "定位中…" : "定位语句"}</Button></div>
       </form>}

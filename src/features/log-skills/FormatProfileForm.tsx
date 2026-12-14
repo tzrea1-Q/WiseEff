@@ -70,7 +70,7 @@ export function FormatProfileForm({ skillId, profile, onChange, disabled = false
   return <DesignProvider><section className="skill-format-form" aria-label="基础格式">
     {!view ? <div className="skill-format-toolbar"><h3>基础格式</h3><Button {...actionStyle("outline", "sm")} htmlType="button" disabled={!formShape && codeView} onClick={() => setCodeView(!codeView)}>{codeView ? "返回格式表单" : "基础格式代码视图"}</Button></div> : null}
     <p>时间戳取第一个捕获组（没有捕获组时取整个匹配）；级别按错误、警告、信息顺序取首次命中。多行合并保留原始行号。</p>
-    {codeView || !formShape ? <label>基础格式 JSON<Input.TextArea value={code} spellCheck={false} disabled={disabled} aria-invalid={!valid || !!externalError} aria-describedby={!valid || externalError ? `${id}-error` : undefined} onChange={(event) => updateCode(event.target.value)} /></label> : <>
+    {codeView || !formShape ? <label htmlFor={`${id}-json`}>基础格式 JSON<Input.TextArea id={`${id}-json`} value={code} spellCheck={false} disabled={disabled} aria-invalid={!valid || !!externalError} aria-describedby={!valid || externalError ? `${id}-error` : undefined} onChange={(event) => updateCode(event.target.value)} /></label> : <>
       <label>时间戳模式<Input value={formProfile.timestampPattern ?? ""} disabled={disabled} aria-invalid={!valid} onChange={(event) => {
         const next = { ...formProfile }; if (event.target.value) next.timestampPattern = event.target.value; else delete next.timestampPattern; update(next);
       }} placeholder={'^\\[(\\d+\\.\\d+)\\]'} /></label>
@@ -88,7 +88,7 @@ export function FormatProfileForm({ skillId, profile, onChange, disabled = false
       {formProfile.multiline?.mode === "start-pattern" ? <label>条目起始模式<Input value={formProfile.multiline.startPattern ?? ""} disabled={disabled} aria-invalid={!valid} onChange={(event) => update({ ...formProfile, multiline: { mode: "start-pattern", startPattern: event.target.value } })} /></label> : null}
     </>}
     {parsed.error || externalError ? <p id={`${id}-error`} role="alert">{externalError || "基础格式配置无效，请检查模式或代码内容。"}</p> : null}
-    {sample === undefined ? <label>基础格式样例<Input.TextArea value={sampleText} maxLength={1024 * 1024} placeholder="粘贴日志，实时查看时间戳、级别与多行分组。" onChange={(event) => setSampleText(event.target.value)} /></label> : sample ? <p>实时预览样例：{sample.contentFilePath ?? sample.fileName}{!previewEnabled ? " · 未匹配技能，不运行基础格式预览。" : ""}</p> : <p>上传样例日志后显示基础格式预览。</p>}
+    {sample === undefined ? <label htmlFor={`${id}-sample`}>基础格式样例<Input.TextArea id={`${id}-sample`} value={sampleText} maxLength={1024 * 1024} placeholder="粘贴日志，实时查看时间戳、级别与多行分组。" onChange={(event) => setSampleText(event.target.value)} /></label> : sample ? <p>实时预览样例：{sample.contentFilePath ?? sample.fileName}{!previewEnabled ? " · 未匹配技能，不运行基础格式预览。" : ""}</p> : <p>上传样例日志后显示基础格式预览。</p>}
     {repository?.previewFormat ? <p>实时预览限前 500 行、1 MiB；单行最多 6144 字符。</p> : null}
     {pending ? <p role="status">基础格式预览中…</p> : null}
     {previewError ? <p role="alert">{previewError}</p> : null}

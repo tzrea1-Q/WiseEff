@@ -187,8 +187,11 @@ describe("knowledge entry editor reference picker", () => {
     expect(within(picker).getAllByRole("button", { name: "关联" })).toHaveLength(50);
     await user.click(within(picker).getByRole("button", { name: "加载更多定义" }));
     expect(searchParameterDefinitions).toHaveBeenLastCalledWith("", "page-2", "release-1");
-    expect(await within(picker).findByText(activeDefinition.currentRevision.displayName)).toBeInTheDocument();
-    await user.click(within(picker).getAllByRole("button", { name: "关联" })[50]!);
+    const result = await within(picker).findByText(activeDefinition.currentRevision.displayName);
+    const results = within(picker).getByRole("list", { name: "参数定义检索结果" });
+    expect(results.children).toHaveLength(51);
+    expect(results.children[50]).toContainElement(result);
+    await user.click(within(results.children[50] as HTMLElement).getByRole("button", { name: "关联" }));
     expect(await within(picker).findByText(`${activeDefinition.currentRevision.displayName} · ${activeDefinition.subject.canonicalName}`)).toBeInTheDocument();
   });
 

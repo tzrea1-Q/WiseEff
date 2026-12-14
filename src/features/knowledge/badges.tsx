@@ -10,9 +10,9 @@ export function KnowledgeUnsearchableBadge() {
 }
 
 const statusBadgeClasses: Record<KnowledgeStatus, string> = {
-  draft: "bg-amber-100 text-amber-950",
-  published: "bg-emerald-100 text-emerald-900",
-  archived: "bg-slate-200 text-slate-700"
+  draft: "bg-[var(--warning-soft)] text-[var(--warning)]",
+  published: "bg-[var(--success-soft)] text-[var(--success)]",
+  archived: "bg-muted text-muted-foreground"
 };
 
 export function KnowledgeOriginBadge({ origin }: { origin: KnowledgeOrigin }) {
@@ -32,9 +32,9 @@ export function KnowledgeStatusBadge({ status }: { status: KnowledgeStatus }) {
 }
 
 const extractionBadgeClasses: Record<KnowledgeExtractionStatus, string> = {
-  pending: "bg-blue-100 text-blue-900",
-  succeeded: "bg-emerald-100 text-emerald-900",
-  failed: "bg-red-100 text-red-900"
+  pending: "bg-[var(--info-soft)] text-[var(--info)]",
+  succeeded: "bg-[var(--success-soft)] text-[var(--success)]",
+  failed: "bg-[var(--danger-soft)] text-[var(--danger)]"
 };
 
 export function KnowledgeExtractionBadge({

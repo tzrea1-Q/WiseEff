@@ -282,10 +282,10 @@ export function KnowledgeAdminPage({ repository, capability, onNavigate, organiz
   };
 
   const indexStateTone: Record<KnowledgeIndexStatusItem["status"], string> = {
-    pending: "bg-amber-100 text-amber-800",
-    processing: "bg-sky-100 text-sky-800",
-    succeeded: "bg-emerald-100 text-emerald-800",
-    failed: "bg-red-100 text-red-800"
+    pending: "bg-[var(--warning-soft)] text-[var(--warning)]",
+    processing: "bg-[var(--info-soft)] text-[var(--info)]",
+    succeeded: "bg-[var(--success-soft)] text-[var(--success)]",
+    failed: "bg-[var(--danger-soft)] text-[var(--danger)]"
   };
 
   const indexColumns: Column<KnowledgeIndexStatusItem>[] = [

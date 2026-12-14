@@ -1648,7 +1648,7 @@ function EvidenceCard({
         <strong>{STAGE_LABELS[evidence.stageId]}</strong>
       </header>
       <div className="evidence-card__body">
-        {evidence.lineNumbers.slice(0, 3).map((lineNumber) => <div key={lineNumber}>
+        {evidence.lineNumbers.slice(0, 3).map((lineNumber, position) => <div key={`${lineNumber}-${position}`}>
           {evidence.filePath ? <Button {...actionStyle("link", "sm")} className="text-left text-primary underline underline-offset-2"
             onClick={() => onOpenFile(evidence.filePath!, [lineNumber, ...evidence.lineNumbers.filter((line) => line !== lineNumber)])}>
             <code>{evidence.filePath}:{lineNumber}</code>

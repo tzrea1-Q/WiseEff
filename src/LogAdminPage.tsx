@@ -63,8 +63,8 @@ const statusLabels: Record<LogStatus, string> = {
 };
 
 const statusBadgeClasses: Record<LogStatus, string> = {
-  Processing: "bg-blue-100 text-blue-900",
-  Complete: "bg-emerald-100 text-emerald-900",
+  Processing: "bg-[var(--info-soft)] text-[var(--info)]",
+  Complete: "bg-[var(--success-soft)] text-[var(--success)]",
   Failed: "bg-destructive/15 text-destructive"
 };
 
@@ -231,7 +231,7 @@ function LogDomainGovernanceSection({
           className={cn(
             "inline-flex h-5 items-center rounded-md px-1.5 text-xs font-medium",
             domain.status === "archived" && "opacity-60",
-            domain.status === "active" ? "bg-emerald-100 text-emerald-900" : "bg-muted text-muted-foreground"
+            domain.status === "active" ? "bg-[var(--success-soft)] text-[var(--success)]" : "bg-muted text-muted-foreground"
           )}
         >
           {skillStatusLabel(domain)}
@@ -417,7 +417,7 @@ function FeedbackQualityInsightsSection({
           <span
             className={cn(
               "font-mono text-xs",
-              percent >= 80 ? "text-emerald-700" : percent >= 50 ? "text-amber-700" : "text-destructive"
+              percent >= 80 ? "text-[var(--success)]" : percent >= 50 ? "text-[var(--warning)]" : "text-destructive"
             )}
           >
             {percent}%（{row.helpfulCount}/{row.totalCount}）
@@ -717,7 +717,7 @@ export function LogAdminPage({ state, dispatch, onNavigate, search: _search, log
   const hasActiveFilters = tableQuery !== "" || statusFilter.length > 0 || overviewFilter !== null;
   const refreshAction = (
     <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={handleSync} disabled={syncPending} aria-busy={syncPending || undefined}>
-      <RefreshCw data-icon="inline-start" />
+      <RefreshCw size={14} aria-hidden="true" />
       刷新
     </Button>
   );
@@ -725,7 +725,7 @@ export function LogAdminPage({ state, dispatch, onNavigate, search: _search, log
     <>
       {refreshAction}
       <Button {...actionStyle("primary", "sm")} htmlType="button" onClick={handleExport}>
-        <Download data-icon="inline-start" />
+        <Download size={14} aria-hidden="true" />
         导出 JSON
       </Button>
     </>

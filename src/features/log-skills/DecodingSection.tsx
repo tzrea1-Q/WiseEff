@@ -175,7 +175,7 @@ export function DecodingSection({ skillId, yaml, onChange, disabled, repository,
     ]} />
     {parsed.error ? <p role="alert">解析规则语法无效，请在代码视图检查缩进和格式。</p> : !validation.success ? <p role="alert">解码配置无效，请检查寄存器、映射、帧和字段绑定。</p> : null}
     <TabPanel id={`${id}-code-panel`} aria-labelledby={`${id}-code`} hidden={view !== "code"}>
-      <label>代码视图 · YAML<Input.TextArea spellCheck={false} className="font-mono" disabled={disabled} value={yaml} onChange={(event) => onChange(event.target.value)} /></label>
+      <label htmlFor={`${id}-yaml`}>代码视图 · YAML<Input.TextArea id={`${id}-yaml`} spellCheck={false} className="font-mono" disabled={disabled} value={yaml} onChange={(event) => onChange(event.target.value)} /></label>
     </TabPanel>
     <TabPanel id={`${id}-form-panel`} aria-labelledby={`${id}-form`} hidden={view !== "form"}>
       {!spec ? <p>请先在代码视图修复规范结构。</p> : <>

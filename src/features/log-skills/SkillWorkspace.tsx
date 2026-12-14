@@ -1,7 +1,7 @@
 import { Button, Input, Tag } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentType } from "react";
+import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { historicalIdentityLabel } from "@/domain/identity/historicalAttribution";
 import { NavigatorWorkbench } from "@/components/layout/NavigatorWorkbench";
 import { ModalDialog } from "@/components/common/ModalDialog";
@@ -30,7 +30,6 @@ import { stringify } from "yaml";
 import { ParsingSection, parseParsingYaml, boundedSamplePreview } from "./ParsingSection";
 import { parsingSpecSchema, parseTestsSchema, logSkillSpecSchema } from "@wiseeff/dto-schemas";
 import { SignalsSection } from "./SignalsSection";
-import { DecodingSection } from "./DecodingSection";
 import { SourceSnapshots } from "./SourceSnapshots";
 import { matchSkillFile } from "@/domain/logs/fileApplicability";
 import { SkillDryRunDrawer } from "./SkillDryRunDrawer";
@@ -80,8 +79,15 @@ function Parsing({ skill, spec, setSpec, parsingYaml, onParsingYamlChange, disab
 function Signals({ skill, spec, setSpec, disabled, repository, sample, onSignalHit }: SectionProps) {
   return <SignalsSection skillId={skill.id} spec={spec} onChange={setSpec} disabled={disabled} repository={repository} sample={sample} onHit={onSignalHit} />;
 }
+// Only register decoding needs Ant Table. Keep its chunk out of the overview
+// and keep the workspace navigation and shared draft mounted while it loads.
+const DecodingSection = lazy(() => import("./DecodingSection").then(({ DecodingSection }) => ({ default: DecodingSection })));
+
 function Decoding({ skill, spec, parsingYaml, onParsingYamlChange, disabled, repository, sample, selectedLine }: SectionProps) {
-  return <DecodingSection skillId={skill.id} yaml={parsingYaml} onChange={onParsingYamlChange} disabled={disabled} repository={repository} sample={sample} files={spec.files} selectedLine={selectedLine} />;
+  return <Suspense fallback={<SectionSkeleton label="正在加载解码编辑器" />}>
+    <DecodingSection skillId={skill.id} yaml={parsingYaml} onChange={onParsingYamlChange} disabled={disabled}
+      repository={repository} sample={sample} files={spec.files} selectedLine={selectedLine} />
+  </Suspense>;
 }
 
 function Tests({ skill, spec, setSpec, disabled, repository, apiMode, canEdit, dirty, sample, selectedLine, parseTestRun, testsRunning, testRunDisabled, parseTestError, onRunTests, onBusyChange, onTestValidityChange, beforeCaseRun, testTab, onTestTabChange }: SectionProps) {
@@ -120,7 +126,7 @@ function Procedure({ spec, setSpec, disabled, procedureEdited }: SectionProps) {
       { value: "preview", label: "预览", id: `${id}-preview`, panelId: `${id}-preview-panel` }
     ]} /><Button {...actionStyle("secondary", "sm")} htmlType="button" disabled={disabled || !!procedure} onClick={() => setSpec({ ...spec, procedure: procedureOutline })}>插入提纲</Button></div>
     <TabPanel id={`${id}-edit-panel`} aria-labelledby={`${id}-edit`} hidden={view !== "edit"}>
-      <label>诊断流程内容<Input.TextArea disabled={disabled} rows={18} maxLength={20000} value={procedure} placeholder={procedureOutline}
+      <label htmlFor={`${id}-procedure`}>诊断流程内容<Input.TextArea id={`${id}-procedure`} disabled={disabled} rows={18} maxLength={20000} value={procedure} placeholder={procedureOutline}
         aria-describedby={`${id}-count`} onChange={(event) => setSpec({ ...spec, procedure: event.target.value })} /></label>
     </TabPanel>
     <TabPanel id={`${id}-preview-panel`} aria-labelledby={`${id}-preview`} hidden={view !== "preview"}>
@@ -137,6 +143,7 @@ function Procedure({ spec, setSpec, disabled, procedureEdited }: SectionProps) {
 }
 
 function Overview({ skill, spec, setSpec, disabled, stats, fieldErrors, sample, parseTestRun, repository, apiMode, dirty, onSectionChange }: SectionProps) {
+  const id = useId();
   const [cases, setCases] = useState<AnalysisCaseList | null>(null);
   const [casesError, setCasesError] = useState(false);
   useEffect(() => {
@@ -160,7 +167,7 @@ function Overview({ skill, spec, setSpec, disabled, stats, fieldErrors, sample, 
     <dl className="skill-facts"><dt>近 7 天分析</dt><dd>{stats?.analyses7d ?? "暂无数据"}</dd>
       <dt>有帮助率</dt><dd>{stats?.helpfulRate7d == null ? "暂无反馈" : formatPercent(stats.helpfulRate7d)}</dd>
     </dl>
-    <label>描述<Input.TextArea maxLength={2000} disabled={disabled} value={spec.description ?? skill.description ?? ""}
+    <label htmlFor={`${id}-description`}>描述<Input.TextArea id={`${id}-description`} maxLength={2000} disabled={disabled} value={spec.description ?? skill.description ?? ""}
       onChange={(event) => setSpec({ ...spec, description: event.target.value })} /></label>
     <section aria-label="运行设置"><h3>运行设置</h3><p>模型、分析协议和预算随技能草稿保存并发布，留空使用平台默认值。</p>
       <label>模型覆盖<Input maxLength={200} disabled={disabled} value={spec.modelOverride ?? ""} placeholder="使用平台默认模型"

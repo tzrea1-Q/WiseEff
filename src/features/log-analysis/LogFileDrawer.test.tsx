@@ -126,11 +126,13 @@ describe("log file drawer", () => {
     await waitFor(() => expect(within(drawer).getByText("已复制日志行。")).toBeInTheDocument());
     expect(copy).toHaveBeenCalledWith("content 151");
     expect(within(drawer).getByText("已复制日志行。")).toBeInTheDocument();
-    fireEvent.click(within(drawer).getByRole("button", { name: "加载上方日志" }));
+    const above = within(drawer).getByRole("button", { name: "加载上方日志" });
+    const below = within(drawer).getByRole("button", { name: "加载下方日志" });
+    fireEvent.click(above);
     await waitFor(() => expect(getLogLines).toHaveBeenLastCalledWith(log.id, file, 1, 201));
     expect(await within(drawer).findByText("content 1")).toBeInTheDocument();
-    expect(within(drawer).getByRole("button", { name: "加载上方日志" })).toBeDisabled();
-    fireEvent.click(within(drawer).getByRole("button", { name: "加载下方日志" }));
+    expect(above).toBeDisabled();
+    fireEvent.click(below);
     expect(await within(drawer).findByText("content 301")).toBeInTheDocument();
     expect(getLogLines).toHaveBeenLastCalledWith(log.id, file, 1, 301);
     await user.keyboard("{Escape}");
@@ -147,12 +149,14 @@ describe("log file drawer", () => {
     const drawer = screen.getByRole("dialog", { name: "日志文件" });
     expect(await within(drawer).findByLabelText("引用日志第 451 行")).toHaveAttribute("data-highlighted", "true");
     expect(getLogLines).toHaveBeenLastCalledWith(log.id, file, 401, 501);
+    const above = within(drawer).getByRole("button", { name: "加载上方日志" });
     for (let index = 0; index < 4; index++) {
-      const button = within(drawer).getByRole("button", { name: "加载上方日志" });
-      await waitFor(() => expect(button).toBeEnabled());
-      fireEvent.click(button);
+      await waitFor(() => expect(above).toBeEnabled());
+      fireEvent.click(above);
     }
-    await waitFor(() => expect(within(drawer).getByRole("button", { name: "加载上方日志" })).toBeDisabled());
+    await waitFor(() => expect(above).toBeDisabled());
+    expect(above).toBeInTheDocument();
+    expect(getLogLines).toHaveBeenCalledTimes(5);
     for (const [, , start, end] of getLogLines.mock.calls) expect(end - start + 1).toBeLessThanOrEqual(400);
     expect(drawer.querySelectorAll("[data-line-number]")).toHaveLength(400);
   });

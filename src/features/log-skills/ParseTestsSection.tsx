@@ -1,7 +1,7 @@
 import { Button, Checkbox, Input, Tag } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { DataTable } from "@/components/admin/DataTable";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { SectionEmpty } from "@/components/common/SectionState";
@@ -24,6 +24,7 @@ const displayValue = (value: unknown) => JSON.stringify(value) ?? "null";
 function enteredValue(text: string): NonNullable<ParseTest["expect"]["fields"]>[string] { try { return JSON.parse(text) as NonNullable<ParseTest["expect"]["fields"]>[string]; } catch { return text; } }
 
 function Expectations({ test, onChange, disabled, onValidityChange }: { test: ParseTest; onChange: (test: ParseTest) => void; disabled: boolean; onValidityChange: (invalid: boolean) => void }) {
+  const id = useId();
   const [rows, setRows] = useState(() => Object.entries(test.expect.fields ?? {}).map(([path, value]) => ({ path, value: displayValue(value) })));
   const [code, setCode] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -51,10 +52,10 @@ function Expectations({ test, onChange, disabled, onValidityChange }: { test: Pa
       { key: "remove", header: "操作", render: (row) => <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={disabled} aria-label={`删除期望字段 ${row.index + 1}`} onClick={() => setDeleting(row.index)}>删除</Button> }
     ]} emptyMessage="尚无字段期望；可新增字段，或仅检查信号。" />
     <Button {...actionStyle("outline")} htmlType="button" disabled={disabled || rows.length >= 200} onClick={() => updateRows([...rows, { path: "", value: "" }])}>新增期望字段</Button>
-    <label>期望信号（名称或 ID，每行一个）<Input.TextArea disabled={disabled} value={(test.expect.signals ?? []).join("\n")} onChange={(event) => onChange({ ...test, expect: { ...test.expect, signals: event.target.value.split("\n").filter(Boolean) } })} /></label>
+    <label htmlFor={`${id}-signals`}>期望信号（名称或 ID，每行一个）<Input.TextArea id={`${id}-signals`} disabled={disabled} value={(test.expect.signals ?? []).join("\n")} onChange={(event) => onChange({ ...test, expect: { ...test.expect, signals: event.target.value.split("\n").filter(Boolean) } })} /></label>
     <Checkbox className="skill-test-checkbox" disabled={disabled} checked={test.expect.exactSignals ?? false} onChange={(event) => onChange({ ...test, expect: { ...test.expect, exactSignals: event.target.checked } })}>精确匹配信号集合（不允许多余信号）</Checkbox>
     <Button {...actionStyle("outline")} htmlType="button" disabled={disabled} onClick={() => { setError(""); setCode(code === null ? JSON.stringify(test.expect, null, 2) : null); }}>代码视图 · JSON</Button>
-    {code !== null ? <><label>期望代码<Input.TextArea disabled={disabled} value={code} onChange={(event) => setCode(event.target.value)} /></label>
+    {code !== null ? <><label htmlFor={`${id}-code`}>期望代码<Input.TextArea id={`${id}-code`} disabled={disabled} value={code} onChange={(event) => setCode(event.target.value)} /></label>
       <Button {...actionStyle("outline")} htmlType="button" disabled={disabled} onClick={() => {
         try { const checked = parseTestCaseSchema.safeParse({ ...test, expect: JSON.parse(code) });
           if (!checked.success) throw new Error("invalid");
@@ -75,6 +76,7 @@ export function ParseTestsSection({ skillId, spec, setSpec, disabled, repository
 }) {
   const tests = spec.parseTests ?? [];
   const validation = parseTestsSchema.safeParse(tests);
+  const id = useId();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<ParseTest | null>(null);
   const [adding, setAdding] = useState(false);
@@ -122,7 +124,7 @@ export function ParseTestsSection({ skillId, spec, setSpec, disabled, repository
     {test ? <section aria-label={`编辑测试 ${test.name}`} key={test.id}>
       <label>测试名称<Input disabled={disabled} maxLength={200} value={test.name} onChange={(event) => update({ ...test, name: event.target.value })} /></label>
       <label>测试文件名<Input disabled={disabled} maxLength={1024} value={test.fileName ?? ""} onChange={(event) => { const next = { ...test }; if (event.target.value) next.fileName = event.target.value; else delete next.fileName; update(next); }} /></label>
-      <label>测试样例行<Input.TextArea disabled={disabled} value={test.lines.join("\n")} onChange={(event) => update({ ...test, lines: event.target.value.split(/\r?\n/) })} /></label>
+      <label htmlFor={`${id}-lines`}>测试样例行<Input.TextArea id={`${id}-lines`} disabled={disabled} value={test.lines.join("\n")} onChange={(event) => update({ ...test, lines: event.target.value.split(/\r?\n/) })} /></label>
       <p>每个测试最多 {MAX_PARSE_TEST_LINES} 行，每行最多 6144 字符；全部测试共用 1 MiB 字符和 {MAX_PARSE_TEST_RUN_LINES} 行上限。</p>
       <Expectations test={test} onChange={update} disabled={disabled} onValidityChange={onValidityChange} />
       <Button {...actionStyle("outline")} htmlType="button" disabled={disabled} onClick={() => setDeleting(test)}>删除测试</Button>

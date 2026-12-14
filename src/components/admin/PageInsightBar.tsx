@@ -29,10 +29,10 @@ const VARIANT_STYLES = {
     iconColor: "text-primary"
   },
   warn: {
-    bg: "border-amber-200 bg-amber-50",
-    text: "text-amber-950",
+    bg: "border-[var(--warning)] bg-[var(--warning-soft)]",
+    text: "text-[var(--warning)]",
     icon: Info,
-    iconColor: "text-amber-700"
+    iconColor: "text-[var(--warning)]"
   },
   error: {
     bg: "border-destructive/30 bg-destructive/5",

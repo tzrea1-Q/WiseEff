@@ -425,26 +425,26 @@ describe("LogsPage api upload wiring", () => {
     const file = new File(["line"], "charging.log", { type: "text/plain" });
     await waitForApiRuntime(repository);
 
-    openUploadDialog();
-    expect(screen.queryByLabelText("源码版本（可选）")).not.toBeInTheDocument();
+    const dialog = within(openUploadDialog());
+    expect(dialog.queryByLabelText("源码版本（可选）")).not.toBeInTheDocument();
     await waitFor(() => expect(repository.listLogDomains).toHaveBeenCalled());
-    const domainSelect = await screen.findByLabelText(/分析技能/);
+    const domainSelect = await dialog.findByLabelText(/分析技能/);
     await selectControlOption(domainSelect, chargingDomain.id);
-    const advanced = screen.getByText("高级选项");
+    const advanced = dialog.getByText("高级选项");
     expect(advanced.parentElement).not.toHaveAttribute("open");
-    expect(screen.getByLabelText("源码版本（可选）")).not.toBeVisible();
+    expect(dialog.getByLabelText("源码版本（可选）")).not.toBeVisible();
     fireEvent.click(advanced);
-    const sourceSelect = screen.getByRole("combobox", { name: "源码版本（可选）" });
+    const sourceSelect = dialog.getByRole("combobox", { name: "源码版本（可选）" });
     expect(sourceSelect).toHaveTextContent("使用默认快照");
     expect(sourceSelect).toHaveAccessibleDescription("选择源码快照版本；不选择时使用技能版本的默认快照。");
     await userEvent.click(sourceSelect);
     expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["使用默认快照", "firmware-v7", "firmware-v8"]);
     await userEvent.click(screen.getByRole("option", { name: "firmware-v7" }));
     await selectControlOption(domainSelect, "indexing-only");
-    expect(screen.queryByLabelText("源码版本（可选）")).not.toBeInTheDocument();
+    expect(dialog.queryByLabelText("源码版本（可选）")).not.toBeInTheDocument();
     await selectControlOption(domainSelect, chargingDomain.id);
-    expect(screen.getByRole("combobox", { name: "源码版本（可选）" })).toHaveTextContent("使用默认快照");
-    if (sourceVersion) await selectControlOption(screen.getByLabelText("源码版本（可选）"), sourceVersion);
+    expect(dialog.getByRole("combobox", { name: "源码版本（可选）" })).toHaveTextContent("使用默认快照");
+    if (sourceVersion) await selectControlOption(dialog.getByLabelText("源码版本（可选）"), sourceVersion);
 
     vi.useFakeTimers();
     chooseFile(file);

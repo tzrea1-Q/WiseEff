@@ -82,7 +82,7 @@ function DrawerProvenanceBadges({ record }: { record: LogRecord }) {
         {degraded ? (
           <span
             role="status"
-            className="inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-900"
+            className="inline-flex items-center gap-1 rounded-full border border-[var(--warning)] bg-[var(--warning-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--warning)]"
           >
             <TriangleAlert className="size-3" />
             {degraded.label}
@@ -95,7 +95,7 @@ function DrawerProvenanceBadges({ record }: { record: LogRecord }) {
         ) : null}
       </div>
       {degraded ? (
-        <p className="rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] leading-relaxed text-amber-900">
+        <p className="rounded-md border border-[var(--warning)] bg-[var(--warning-soft)] px-2.5 py-1.5 text-[11px] leading-relaxed text-[var(--warning)]">
           {degraded.reason}
         </p>
       ) : null}
@@ -183,7 +183,7 @@ export function LogRecordDrawer({
         </div>}
         actions={<>
           <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => onNavigateToWorkbench(record.id)}>
-            <ExternalLink data-icon="inline-start" />
+            <ExternalLink size={14} aria-hidden="true" />
             打开报告
           </Button>
           <Button {...actionStyle("secondary", "sm")} htmlType="button"
@@ -192,7 +192,7 @@ export function LogRecordDrawer({
             title={canAct ? undefined : "需要编辑者或管理员权限"}
             onClick={() => onReanalyze(record.id)}
           >
-            <RefreshCw data-icon="inline-start" />
+            <RefreshCw size={14} aria-hidden="true" />
             重新分析
           </Button>
           <Button {...actionStyle("outline", "sm")} htmlType="button"
@@ -201,7 +201,7 @@ export function LogRecordDrawer({
             title={canAct ? undefined : "需要编辑者或管理员权限"}
             onClick={() => onSubmitHelpfulFeedback?.(record.id)}
           >
-            <ThumbsUp data-icon="inline-start" />
+            <ThumbsUp size={14} aria-hidden="true" />
             有帮助
           </Button>
           {record.logDomainId ? <div className="flex max-w-full flex-col items-start gap-1">
@@ -218,7 +218,7 @@ export function LogRecordDrawer({
                 .finally(() => setCasePending(false));
             }}
           >
-            <FileDown data-icon="inline-start" />
+            <FileDown size={14} aria-hidden="true" />
             存为分析用例
           </Button>
           {caseDisabledReason ? <p id="drawer-save-case-reason" className="text-xs text-muted-foreground">{caseDisabledReason}</p> : null}
@@ -229,7 +229,7 @@ export function LogRecordDrawer({
             title={canAct ? undefined : "需要编辑者或管理员权限"}
             onClick={() => onArchive(record.id)}
           >
-            <Archive data-icon="inline-start" />
+            <Archive size={14} aria-hidden="true" />
             归档
           </Button>
           <RowActionMenu label={record.fileName} items={[{

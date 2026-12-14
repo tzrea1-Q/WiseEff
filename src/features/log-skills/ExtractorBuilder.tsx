@@ -1,7 +1,7 @@
 import { Button, Checkbox, Input } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { parsingSpecSchema } from "@wiseeff/dto-schemas";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
@@ -37,6 +37,7 @@ export function ExtractorBuilder({ skillId, parsing, onChange, disabled, reposit
 }) {
   const lines = useMemo(() => sampleText.split(/\r?\n/), [sampleText]);
   const lineNumber = Math.min(lines.length, Math.max(1, selectedLine ?? 1));
+  const id = useId();
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const line = lines[lineNumber - 1];
   const [draft, setDraft] = useState<{ id: string; line: string; original?: Extractor; segments: Segment[]; pattern?: string; advanced: boolean; generalizeNumbers: boolean; manuallyEdited?: boolean } | null>(null);
@@ -126,7 +127,7 @@ export function ExtractorBuilder({ skillId, parsing, onChange, disabled, reposit
         <Checkbox className="skill-extractor-option" checked={draft.generalizeNumbers} disabled={disabled || draft.pattern !== undefined} onChange={(event) => setDraft({ ...draft, generalizeNumbers: event.target.checked })}>泛化未选中的数字（时间戳、计数）</Checkbox>
         <Button {...actionStyle("link")} htmlType="button" className="skill-extractor-disclosure" aria-expanded={draft.advanced} onClick={() => setDraft({ ...draft, advanced: !draft.advanced })}>
           {draft.advanced ? <ChevronDown aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}高级</Button>
-        {draft.advanced ? <label>RE2 模式<Input.TextArea className="font-mono" spellCheck={false} disabled={disabled} value={draft.pattern ?? result?.pattern ?? ""} maxLength={512} aria-invalid={!!current?.error}
+        {draft.advanced ? <label htmlFor={`${id}-pattern`}>RE2 模式<Input.TextArea id={`${id}-pattern`} className="font-mono" spellCheck={false} disabled={disabled} value={draft.pattern ?? result?.pattern ?? ""} maxLength={512} aria-invalid={!!current?.error}
           onChange={(event) => setDraft({ ...draft, pattern: event.target.value, manuallyEdited: true })} /></label> : result ? <pre className="skill-extractor-line" aria-label="生成模式">{result.pattern}</pre> : null}
         {draft.manuallyEdited ? <p role="status">已手动编辑，模式不再随片段自动生成。</p> : null}
         {draft.pattern !== undefined && draft.segments.length ? <Button {...actionStyle("outline")} htmlType="button" onClick={() => setDraft({ ...draft, pattern: undefined, manuallyEdited: false })}>按片段重新生成</Button> : null}

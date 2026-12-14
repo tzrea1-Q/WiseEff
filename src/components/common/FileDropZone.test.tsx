@@ -9,7 +9,7 @@ afterEach(cleanup);
 it("keeps a standalone replacement field empty, labelled and keyboard reachable", async () => {
   const user = userEvent.setup();
   const onChange = vi.fn();
-  render(<label>替换文件（可选）<FilePicker visible onChange={onChange} /></label>);
+  render(<label htmlFor="replacement">替换文件（可选）<FilePicker id="replacement" visible onChange={onChange} /></label>);
   const input = screen.getByLabelText("替换文件（可选）");
   expect(input).toBeVisible();
   expect(input).toHaveValue("");
