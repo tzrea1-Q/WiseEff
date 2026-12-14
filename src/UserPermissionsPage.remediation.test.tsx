@@ -88,8 +88,13 @@ it("ends the current session after successfully resetting the current account pa
   await userEvent.click(screen.getByRole("menuitem", { name: `重置 ${self.name} 的密码` }));
   const dialog = screen.getByRole("dialog", { name: "重置密码" });
   expect(dialog).toHaveTextContent("这是当前账号");
-  await userEvent.type(within(dialog).getByLabelText("新密码", { exact: true }), "fixture-password");
-  await userEvent.type(within(dialog).getByLabelText("确认新密码"), "fixture-password");
+  const user = userEvent.setup();
+  for (const label of ["新密码", "确认新密码"]) {
+    const input = within(dialog).getByLabelText(label, { exact: true });
+    await user.click(input);
+    await user.paste("fixture-password");
+    expect(input).toHaveValue("fixture-password");
+  }
   await userEvent.click(within(dialog).getByRole("button", { name: "确认重置" }));
   expect(resetUserPassword).toHaveBeenCalledWith(self.id, "fixture-password");
   expect(onCurrentAccountChanged).toHaveBeenCalledWith(true);

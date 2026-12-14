@@ -12,7 +12,6 @@ const surfaces = new Set([
   "src/components/design-system/DetailDrawer.tsx",
   "src/components/design-system/FormDialog.tsx",
   "src/components/design-system/ListFilters.tsx",
-  "src/components/layout/SettingsFormPage.tsx",
   "src/components/parameter-admin-next/ProjectReviewRolesPanel.tsx",
   "src/components/parameter-topology/DtsParameterWorkbench.tsx",
   "src/components/parameter-topology/DtsParameterWorkbenchTable.tsx",

@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { describe, expect, it, vi } from "vitest";
 import { Button, Form, Input, Select, theme } from "antd";
 import { ModalDialog } from "@/components/common/ModalDialog";
+import { SettingsFormPage } from "@/components/layout/SettingsFormPage";
 import { DesignProvider } from "./DesignProvider";
 
 function Sample() {
@@ -11,6 +12,27 @@ function Sample() {
 }
 
 describe("design theme", () => {
+  it("scopes the save bar to the migrated form and keeps its submit and discard contract", () => {
+    const onSave = vi.fn();
+    const onDiscard = vi.fn();
+    const props = { dirty: true, onSave, onDiscard };
+    render(<>
+      <SettingsFormPage {...props} label="其他设置">外部</SettingsFormPage>
+      <DesignProvider><SettingsFormPage {...props} label="组织设置">内部</SettingsFormPage></DesignProvider>
+    </>);
+    const inside = within(screen.getByRole("form", { name: "组织设置" }));
+    const outside = within(screen.getByRole("form", { name: "其他设置" }));
+    expect(outside.getByRole("button", { name: "保存" })).not.toHaveClass("we-ant-btn");
+    const save = inside.getByRole("button", { name: "保存" });
+    expect(save).toHaveClass("we-ant-btn");
+    expect(save).toHaveAttribute("data-primary-action", "true");
+    fireEvent.click(inside.getByRole("button", { name: "放弃" }));
+    expect(onDiscard).toHaveBeenCalledOnce();
+    expect(onSave).not.toHaveBeenCalled();
+    fireEvent.click(save);
+    expect(onSave).toHaveBeenCalledOnce();
+  });
+
   it("keeps a controlled picker in the dialog and forwards a single form submit", async () => {
     const select = vi.fn();
     const save = vi.fn();

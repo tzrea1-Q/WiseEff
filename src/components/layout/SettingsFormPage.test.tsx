@@ -5,6 +5,9 @@ import { SettingsFormPage, SettingsFormSection, useDirtyState } from "./Settings
 import { requestSettingsLeave as requestLeave } from "@/application/settingsFormNavigation";
 import { act, within } from "@testing-library/react";
 
+// Unmigrated routes import the leave guard without a design provider.
+vi.mock("antd", () => { throw new Error("The shared settings layout must load without Ant Design"); });
+
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 function SettingsExample() {

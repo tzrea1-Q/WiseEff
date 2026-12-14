@@ -82,6 +82,7 @@
   "src/components/common/toast/ToastProvider.tsx": {"button":2},
   "src/components/layout/NavigatorWorkbench.tsx": {"import:ui/button":1,"ui/button":1},
   "src/components/layout/RetiredNotice.tsx": {"import:ui/button":1,"ui/button":1},
+  "src/components/layout/SettingsFormPage.tsx": {"import:ui/button":1,"ui/button":2},
   "src/components/layout/WorkflowPublicationNotice.tsx": {"import:ui/button":1,"ui/button":2},
   "src/components/notifications/NotificationBell.tsx": {"import:ui/button":1,"ui/button":1},
   "src/components/notifications/NotificationPanel.tsx": {"button":5},
