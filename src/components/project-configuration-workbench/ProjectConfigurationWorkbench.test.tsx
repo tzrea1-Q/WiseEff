@@ -4144,7 +4144,7 @@ describe("ProjectConfigurationWorkbench", () => {
     expect(taskToggle).toHaveTextContent("1");
     expect(within(tasks).queryByLabelText("冲突仲裁")).not.toBeInTheDocument();
     expect(within(tasks).queryByRole("button", { name: "处理 1 项冲突" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("tab", { name: /^冲突/ }));
+    await userEvent.click(screen.getByRole("tab", { name: /^冲突/ }));
     const conflicts = await screen.findByRole("tabpanel", { name: /冲突/ });
     expect(within(conflicts).getByLabelText("冲突仲裁")).toBeInTheDocument();
     expect(within(conflicts).getByRole("button", { name: "使用文件值" })).toBeInTheDocument();

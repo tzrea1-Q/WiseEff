@@ -1,7 +1,7 @@
 import { Button, Checkbox, Input } from "antd";
 import { actionStyle } from "@/components/design-system/actionStyle";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
-import { useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { generateSourceZip } from "@/domain/dts/sourceZip";
 import { configSetPackageLimits, configSetPackageManifestName, type ConfigSetImportBody, type ConfigSetImportPreview, type ConfigSetImportResult } from "@wiseeff/dto-schemas";
 import { FilePicker } from "@/components/common/FileDropZone";
@@ -26,6 +26,7 @@ export function WorkbenchPackageImportDialog({ projectId, onDismiss, onApplied, 
   const [sourceFiles,setSourceFiles]=useState<Array<{sourceName:string;format:"dts"|"json"}>|null>(null);
   const [entryFile,setEntryFile]=useState(""),[overlays,setOverlays]=useState<string[]>([]),[includePaths,setIncludePaths]=useState(""),[defines,setDefines]=useState("");
   const [diagnostics, setDiagnostics] = useState<string[]>([]), [pending, setPending] = useState<"file" | "preview" | "apply" | null>(null);
+  const nameId = useId(), includePathsId = useId(), definesId = useId(), reasonId = useId();
   const first = useRef<HTMLButtonElement>(null);
   const archiveInput = useRef<HTMLInputElement>(null);
   const directoryInput = useRef<HTMLInputElement>(null);
@@ -145,7 +146,7 @@ export function WorkbenchPackageImportDialog({ projectId, onDismiss, onApplied, 
             disabled={Boolean(pending) || locked} onChange={event => selectFiles(event.currentTarget)} />
           <span aria-live="polite" className="configuration-workbench__package-path">{fileLabel}</span>
         </div>
-        <label>配置名称<Input value={name} maxLength={120} disabled={locked} onChange={event => { invalidate(); setName(event.target.value); }} /></label>
+        <label htmlFor={nameId}>配置名称<Input id={nameId} value={name} maxLength={120} disabled={locked} onChange={event => { invalidate(); setName(event.target.value); }} /></label>
         {!sourceFiles?<label>源码归属<SelectControl ariaLabel="源码归属" value={ownership} disabled={locked} onValueChange={value => { invalidate(); setOwnership(value); }}
           options={[{value:"reuse",label:"复用精确共享版本"},{value:"private",label:"全部作为项目私有源码"}]} /></label>
         :<section aria-label="原始源码构建选择">
@@ -155,7 +156,17 @@ export function WorkbenchPackageImportDialog({ projectId, onDismiss, onApplied, 
               <Checkbox disabled={locked} aria-label={`覆盖文件 ${path}`} checked={overlays.includes(path)} onChange={event=>{invalidate();setOverlays(current=>event.target.checked?[...current,path]:current.filter(value=>value!==path));}}>{index<overlays.length?`${index+1}. `:null}<span>{path}</span></Checkbox>
               {overlays.length>1&&index<overlays.length?<Button {...actionStyle("ghost")} htmlType="button" aria-label={`上移 ${path}`} disabled={locked || index===0} onClick={()=>{invalidate();setOverlays(current=>{const next=[...current];[next[index-1],next[index]]=[next[index]!,next[index-1]!];return next;});}}>上移</Button>:null}
             </div>)}</fieldset>:null}
-          <details><summary>构建设置</summary><label>include 搜索目录（每行一个）<Input.TextArea value={includePaths} disabled={locked} onChange={event=>{invalidate();setIncludePaths(event.target.value);}} /></label><label>构建宏（每行 NAME=VALUE）<Input.TextArea value={defines} disabled={locked} onChange={event=>{invalidate();setDefines(event.target.value);}} /></label></details>
+          <details>
+            <summary>构建设置</summary>
+            <label htmlFor={includePathsId}>include 搜索目录（每行一个）
+              <Input.TextArea id={includePathsId} value={includePaths} disabled={locked}
+                onChange={event => { invalidate(); setIncludePaths(event.target.value); }} />
+            </label>
+            <label htmlFor={definesId}>构建宏（每行 NAME=VALUE）
+              <Input.TextArea id={definesId} value={defines} disabled={locked}
+                onChange={event => { invalidate(); setDefines(event.target.value); }} />
+            </label>
+          </details>
         </section>}
         <p>{ownership === "reuse" ? "只引用当前可用的相同发布版本，后续发布不会自动更新本项目。" : "保留全部原始源码及构建输入，不创建共享资源或共享引用。"}</p>
         {pending ? <p role="status">{pending === "file" ? "正在读取配置包…" : pending === "preview" ? "正在验证原始源码、版本与构建…" : "正在导入配置…"}</p> : null}
@@ -164,7 +175,7 @@ export function WorkbenchPackageImportDialog({ projectId, onDismiss, onApplied, 
           {preview.sharedVersions.length ? <ul aria-label="固定共享版本">{preview.sharedVersions.map((row, index) => <li key={index}>{row.name} · 版本 {row.version}<span className="configuration-workbench__package-path"> · 目录：{row.mountPath || "根目录"}</span></li>)}</ul> : null}
           <ul aria-label="配置包文件">{preview.members.map(row => <li key={row.sourceName}><span className="configuration-workbench__package-path">{row.sourceName}</span> · {row.ownership === "shared" ? "共享只读" : "项目私有"}</li>)}</ul>
           {preview.diagnostics.map((row, index) => <p key={index}>{row.message}</p>)}
-          <label>导入原因<Input value={reason} maxLength={2000} disabled={locked} onChange={event => setReason(event.target.value)} /></label>
+          <label htmlFor={reasonId}>导入原因<Input id={reasonId} value={reason} maxLength={2000} disabled={locked} onChange={event => setReason(event.target.value)} /></label>
         </section> : null}
         {error ? <p role="alert">{error}</p> : null}
         {rebind && originalArchive.current && onRebind && <Button {...actionStyle("outline")} htmlType="button"
