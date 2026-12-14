@@ -14835,6 +14835,10 @@ body.xiaoze-popup-drag-active {
   font-weight: var(--font-weight-bold);
 }
 
+.project-admin-form-grid input {
+  min-height: var(--space-8);
+}
+
 .project-admin-form-grid input:read-only {
   background: var(--surface-sunken);
   color: var(--app-muted);
