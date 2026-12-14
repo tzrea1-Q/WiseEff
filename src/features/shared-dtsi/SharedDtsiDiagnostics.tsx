@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { sharedDtsiPlatformIncludeKey, sharedDtsiPlatformIncludeSchema, type SharedDtsiPlatformInclude } from "@wiseeff/dto-schemas";
-import { Button } from "@/components/ui/button";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { Button } from "antd";
 
 const coordinate = z.number().int().positive().optional().catch(undefined);
 const sourceDiagnostic = z.object({
@@ -46,10 +48,10 @@ export function SharedDtsiDiagnostics({ diagnostics, members, sourceHref, onLoca
       </a>;
     }
     const index = memberIndices.get(sourceName);
-    return index === undefined ? <span>{location}</span> : <Button variant="outline" size="sm" className="shared-dtsi-error__location"
+    return index === undefined ? <span>{location}</span> : <Button {...actionStyle("outline", "sm")} htmlType="button" className="shared-dtsi-error__location"
       onClick={() => onLocate(index, diagnostic)}>{diagnostic.memberPath ? "定位文件路径" : "定位源码"}：{location}</Button>;
   };
-  return <>{diagnostics.length > 1 && <p>本次检查发现 {diagnostics.length} 项问题</p>}
+  return <DesignProvider>{diagnostics.length > 1 && <p>本次检查发现 {diagnostics.length} 项问题</p>}
     <ul className="shared-dtsi-diagnostics" aria-label="检查结果">
       {diagnostics.map((diagnostic, index) => {
         const include = diagnostic.platformInclude;
@@ -58,10 +60,10 @@ export function SharedDtsiDiagnostics({ diagnostics, members, sourceHref, onLoca
         return <li key={index}><p>{diagnostic.message}</p>{locationControl(diagnostic)}
           {canProvide && onProvide && (declared.has(sharedDtsiPlatformIncludeKey(include))
             ? <span>已标记由平台提供，请重新检查。</span>
-            : <Button variant="outline" size="sm" className="shared-dtsi-error__location" aria-label={`将 ${include.sourceName}:${include.line}:${include.column} 的 ${include.target} 标记为由平台提供`}
+            : <Button {...actionStyle("outline", "sm")} htmlType="button" className="shared-dtsi-error__location" aria-label={`将 ${include.sourceName}:${include.line}:${include.column} 的 ${include.target} 标记为由平台提供`}
               onClick={() => onProvide(include)}>由平台提供</Button>)}
         </li>;
       })}
     </ul>
-  </>;
+  </DesignProvider>;
 }

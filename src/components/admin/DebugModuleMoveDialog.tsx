@@ -1,3 +1,6 @@
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { CircleX } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
 
@@ -82,7 +85,7 @@ export function DebugModuleMoveDialog({
   };
 
   return (
-    <>
+    <DesignProvider>
     <ModalDialog
       open={!confirmDiscard}
       onDismiss={busy ? undefined : requestClose}
@@ -100,15 +103,14 @@ export function DebugModuleMoveDialog({
                 选择新的父模块。模块下的子模块和节点会随当前模块一起移动；选择根级可移回顶层。
               </p>
             </div>
-            <button
-              type="button"
+            <Button {...actionStyle("ghost")} htmlType="button"
               className="audit-dialog-close-icon"
               aria-label="关闭"
               disabled={busy}
               onClick={requestClose}
             >
               <CircleX size={22} strokeWidth={1.75} aria-hidden="true" />
-            </button>
+            </Button>
           </div>
 
           <div className="param-admin-module-edit-body module-move-dialog__body debug-module-move-dialog__body">
@@ -153,19 +155,17 @@ export function DebugModuleMoveDialog({
           ) : null}
 
           <div className="dialog-actions">
-            <button className="button subtle" type="button" disabled={busy} onClick={requestClose}>
+            <Button {...actionStyle("outline")} htmlType="button" disabled={busy} onClick={requestClose}>
               取消
-            </button>
-            <button
-              className="button primary"
-              type="button"
+            </Button>
+            <Button {...actionStyle("primary")} htmlType="button"
               aria-busy={busy}
               disabled={busy || unchanged}
               title={unchanged ? "请选择不同的父模块。" : undefined}
               onClick={() => void confirmMove()}
             >
               {busy ? "正在移动…" : "确认移动"}
-            </button>
+            </Button>
           </div>
         </>
       )}
@@ -174,6 +174,6 @@ export function DebugModuleMoveDialog({
       description="所选目标尚未保存。可以继续选择，或放弃移动并返回。"
       confirmLabel="放弃修改" cancelLabel="继续编辑"
       onCancel={() => setConfirmDiscard(false)} onConfirm={onCancel} />
-    </>
+    </DesignProvider>
   );
 }

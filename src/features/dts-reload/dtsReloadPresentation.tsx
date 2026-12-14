@@ -1,3 +1,6 @@
+import { Button, Checkbox, Input } from "antd";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
 /**
  * Presentation-only helpers for `DtsReloadPage` (TD-069 split): labels, badge classes,
  * formatters, and the pure display components for run evidence, deploy confirmation, and
@@ -5,7 +8,7 @@
  * `src/application/dts-reload/dtsReloadRunSession.ts`.
  */
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   dtsReloadPurposeLabels,
   dtsReloadStatusLabels,
@@ -357,7 +360,7 @@ export function DeployConfirmBody({
 }) {
   const isRestore = run.purpose === "restore-baseline";
   return (
-    <div className="reload-deploy__body">
+    <DesignProvider><div className="reload-deploy__body">
       {isRestore ? (
         <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950">
           这是一次<strong>补偿性重载</strong>，不是撤销。已应用的调试 overlay
@@ -413,11 +416,11 @@ export function DeployConfirmBody({
         {run.overlaySource ? (
           <section className="reload-deploy__panel" aria-label="Overlay 源码">
             <h3>Overlay 源码</h3>
-            <textarea aria-label="部署确认 Overlay 源码" wrap="off" readOnly value={run.overlaySource} />
+            <Input.TextArea data-slot="textarea" aria-label="部署确认 Overlay 源码" wrap="off" readOnly value={run.overlaySource} />
           </section>
         ) : null}
       </div>
-    </div>
+    </div></DesignProvider>
   );
 }
 
@@ -485,7 +488,7 @@ export function RunResultSection({
     failed: "部署失败。请查看诊断与执行详情，排除原因后重试。"
   };
   return (
-    <section className="debug-table dts-reload-run-result" aria-live="polite">
+    <DesignProvider><section className="debug-table dts-reload-run-result" aria-live="polite">
       <div className="panel-header">
         <strong>运行结果</strong>
         <span className={cn("dts-reload-status-pill", statusBadgeClass(run.status))}>
@@ -574,7 +577,7 @@ export function RunResultSection({
           <details className="dts-reload-run-slice dts-reload-result-details">
             <summary>Overlay 源码</summary>
             <div className="dts-reload-overlay-source">
-              <textarea aria-label="Overlay 源码" wrap="off" readOnly value={run.overlaySource} />
+              <Input.TextArea data-slot="textarea" aria-label="Overlay 源码" wrap="off" readOnly value={run.overlaySource} />
             </div>
           </details>
         ) : null}
@@ -584,9 +587,8 @@ export function RunResultSection({
             <h3 className="dts-reload-run-slice__title">产物与操作</h3>
             {run.artifact ? (
               <div className="dts-reload-artifact">
-                <button
-                  type="button"
-                  className="button subtle dts-reload-artifact__download"
+                <Button {...actionStyle("outline")} htmlType="button"
+                  className="dts-reload-artifact__download"
                   disabled={run.artifactRetentionExpired === true}
                   title={run.artifact.fileName}
                   onClick={onDownload}
@@ -594,25 +596,22 @@ export function RunResultSection({
                   {run.artifactRetentionExpired
                     ? "产物已过期（不可下载）"
                     : "下载编译产物"}
-                </button>
+                </Button>
                 <details className="dts-reload-result-details"><summary>产物信息与校验摘要</summary><p className="font-mono">{run.artifact.fileName}</p><p className="font-mono">SHA256 {run.artifact.sha256}</p></details>
               </div>
             ) : null}
             {canRetryDeploy && canStartRun ? (
-              <button
-                type="button"
-                className="submit-round-button debugging-deploy-button"
-                data-primary-action="true"
+              <Button {...actionStyle("primary")} htmlType="button"
                 disabled={!deployReady || deploying}
                 onClick={onDeploy}
               >
                 {run.status === "failed" ? "重试部署到设备" : "部署到设备"}
-              </button>
+              </Button>
             ) : null}
           </section>
         ) : null}
       </div>
-    </section>
+    </section></DesignProvider>
   );
 }
 
@@ -647,8 +646,16 @@ export function RunHistorySection({
   onRetry: () => void;
   candidates?: readonly DtsReloadCandidate[];
 }) {
+  const names = useMemo(() => {
+    const byKey = new Map<string, string>();
+    for (const candidate of candidates) {
+      // Multiple device nodes can expose the same key. Keep the first match.
+      if (!byKey.has(candidate.propertyKey)) byKey.set(candidate.propertyKey, candidate.displayName);
+    }
+    return byKey;
+  }, [candidates]);
   return (
-    <section className="debug-table dts-reload-history" aria-label="历史记录">
+    <DesignProvider><section className="debug-table dts-reload-history" aria-label="历史记录">
       <div className="panel-header">
         <strong>历史记录</strong>
         <span>{historyLoading ? "加载中…" : `已加载 ${historyItems.length} 条`}</span>
@@ -658,21 +665,19 @@ export function RunHistorySection({
         <p className="dts-reload-history__hint">
           选择记录可查看运行结果和重载证据。
         </p>
-        <label className="dts-reload-history__filter">
-          <input
-            type="checkbox"
-            checked={Boolean(historyFilterDevice && deviceId.trim())}
-            disabled={!deviceId.trim()}
-            onChange={(event) => onFilterDeviceChange(event.target.checked)}
-            aria-label="仅显示当前设备的运行"
-          />
+        <Checkbox className="dts-reload-history__filter"
+          checked={Boolean(historyFilterDevice && deviceId.trim())}
+          disabled={!deviceId.trim()}
+          onChange={(event) => onFilterDeviceChange(event.target.checked)}
+          aria-label="仅显示当前设备的运行"
+        >
           仅当前设备
           {deviceId.trim() ? `（${deviceId.trim()}）` : "（先连接并选择设备）"}
-        </label>
+        </Checkbox>
         {historyError ? (
           <p role="alert" className="dts-reload-history__error">
             {historyError}
-            <button type="button" className="button subtle" disabled={historyLoading} onClick={onRetry}>重新加载历史</button>
+            <Button {...actionStyle("outline")} htmlType="button" disabled={historyLoading} onClick={onRetry}>重新加载历史</Button>
           </p>
         ) : null}
         {historyLoading ? (
@@ -683,13 +688,12 @@ export function RunHistorySection({
           <ul className="dts-reload-history__list">
             {historyItems.map((item) => (
               <li key={item.id}>
-                <button
-                  type="button"
+                <Button {...actionStyle("ghost")} htmlType="button"
                   className={cn(activeRunId === item.id && "is-active")}
                   aria-current={activeRunId === item.id ? "true" : undefined}
                   onClick={() => onOpenRun(item.id)}
                 >
-                  <div className="dts-reload-history__row-head">
+                  <span className="dts-reload-history__row-head">
                     <span className={cn("dts-reload-status-pill", statusBadgeClass(item.status))}>
                       {dtsReloadStatusLabels[item.status]}
                     </span>
@@ -699,29 +703,27 @@ export function RunHistorySection({
                       </span>
                     ) : null}
                     <span>{formatAttemptedAt(item.createdAt)}</span>
-                  </div>
-                  <div className="dts-reload-history__row-meta">
+                  </span>
+                  <span className="dts-reload-history__row-meta">
                     {item.deviceId ?? "未绑定设备"} · {item.targetCount} 个参数
-                    {item.propertyKeys.length > 0 ? <span title={item.propertyKeys.join("、")}> · {item.propertyKeys.slice(0, 3).map((key) => candidates.find((candidate) => candidate.propertyKey === key)?.displayName || key).join("、")}{item.propertyKeys.length > 3 ? " 等" : ""}</span> : null}
+                    {item.propertyKeys.length > 0 ? <span title={item.propertyKeys.join("、")}> · {item.propertyKeys.slice(0, 3).map((key) => names.get(key) || key).join("、")}{item.propertyKeys.length > 3 ? " 等" : ""}</span> : null}
                     {item.failureCode ? ` · ${item.failureCode}` : ""}
-                  </div>
-                </button>
+                  </span>
+                </Button>
               </li>
             ))}
           </ul>
         )}
         {historyNextCursor ? (
-          <button
-            type="button"
-            className="button subtle"
+          <Button {...actionStyle("outline")} htmlType="button"
             disabled={historyLoadingMore || historyLoading}
             onClick={onLoadMore}
           >
             {historyLoadingMore ? "加载中…" : "加载更多"}
-          </button>
+          </Button>
         ) : null}
       </div>
-    </section>
+    </section></DesignProvider>
   );
 }
 

@@ -6,7 +6,9 @@ import { AdminListPage } from "@/components/layout/AdminListPage";
 import { SearchField } from "@/components/common/SearchField";
 import { SectionError, SectionSkeleton } from "@/components/common/SectionState";
 import { SelectControl } from "@/components/common/SelectControl";
-import { Button } from "@/components/ui/button";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { Button } from "antd";
 import { WiseEffApiError, type ApiClient } from "@/infrastructure/http/apiClient";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { WorkbenchMemberAdditionDialog } from "@/components/project-configuration-workbench/WorkbenchMemberAdditionDialog";
@@ -215,8 +217,8 @@ export function SharedDtsiProjectUsages({apiClient,organizationId,currentUserId,
   const referenceMode=Boolean(referenceResource||referenceVersion);
   const returnPath=params.get("referenceReturn")??"";
   const safeReturn=/^\/parameter-admin\/sources(?:\?[^#]*)?$/.test(returnPath)?returnPath:"/parameter-admin/sources";
-  const referenceHeader=<div className="shared-dtsi-heading"><Button variant="outline" size="sm" aria-label="返回资源包" onClick={()=>{try{if(currentUserId)sessionStorage.setItem(`wiseeff.shared-reference-focus:${currentUserId}:${organizationId??""}`,referenceResource);}catch{/* Navigation does not require a focus hint. */}onNavigate(safeReturn);}}><ArrowLeft aria-hidden="true"/>返回</Button><h1>选择项目配置</h1></div>;
-  return <div className="shared-dtsi-page">{intentClient&&currentUserId&&canWrite?<SharedMemberPendingOperations client={intentClient} scope={JSON.stringify([currentUserId,organizationId])} refresh={intentRefresh} focus={pendingFocus} onClearFocus={()=>setPendingFocus(undefined)} onResolved={()=>setReload(value=>value+1)}/>:null}<AdminListPage label="共享 DTSI" headerContent={referenceMode?referenceHeader:header} headerActions={null}
+  const referenceHeader=<div className="shared-dtsi-heading"><Button {...actionStyle("outline", "sm")} htmlType="button" aria-label="返回资源包" onClick={()=>{try{if(currentUserId)sessionStorage.setItem(`wiseeff.shared-reference-focus:${currentUserId}:${organizationId??""}`,referenceResource);}catch{/* Navigation does not require a focus hint. */}onNavigate(safeReturn);}}><ArrowLeft aria-hidden="true"/>返回</Button><h1>选择项目配置</h1></div>;
+  return <DesignProvider><div className="shared-dtsi-page">{intentClient&&currentUserId&&canWrite?<SharedMemberPendingOperations client={intentClient} scope={JSON.stringify([currentUserId,organizationId])} refresh={intentRefresh} focus={pendingFocus} onClearFocus={()=>setPendingFocus(undefined)} onResolved={()=>setReload(value=>value+1)}/>:null}<AdminListPage label="共享 DTSI" headerContent={referenceMode?referenceHeader:header} headerActions={null}
     filterBar={<><SearchField className="shared-dtsi-list-search" ariaLabel="搜索项目使用" placeholder="搜索项目、配置或资源包" maxLength={160} value={query}
       onValueChange={value=>update({usageQuery:value,usagePage:""})} />
       <SelectControl ariaLabel="引用状态" size="filter" value={status} onValueChange={value=>update({usageStatus:value==="all"?"":value,usagePage:""})}
@@ -236,31 +238,31 @@ export function SharedDtsiProjectUsages({apiClient,organizationId,currentUserId,
           const target=projectPath(row,stage),existing=source?row.references.find(ref=>ref.resourceId===source.resourceId):undefined;return <div className="shared-dtsi-usage-action">
           {!row.configSetId?<span>请先创建配置</span>:!row.configurationReady?<span>{row.configurationIssue==="no-resolved-source"?"尚无已解析的配置来源":row.configurationIssue==="missing-root"?"配置缺少有效的项目根文件":row.configurationIssue==="source-changed"?"项目源码与已解析配置不一致":"请先完成配置初始化"}</span>:null}
           {referenceMode&&row.configSetId&&row.configurationReady&&!row.canConfigure?<span>没有配置权限</span>:null}
-          {unavailableTargets.has(targetKey(row))?<><span>配置不可用，请核对权限或初始化状态</span><Button variant="outline" size="sm" disabled={rechecking===targetKey(row)} onClick={()=>void recheckTarget(row)}>{rechecking===targetKey(row)?"正在核对…":"重新核对"}</Button></>:null}
+          {unavailableTargets.has(targetKey(row))?<><span>配置不可用，请核对权限或初始化状态</span><Button {...actionStyle("outline", "sm")} htmlType="button" disabled={rechecking===targetKey(row)} onClick={()=>void recheckTarget(row)}>{rechecking===targetKey(row)?"正在核对…":"重新核对"}</Button></>:null}
           {referenceMode&&row.projectId===params.get("referenceTargetProject")&&row.configSetId===params.get("referenceTargetConfig")?<span>上次选择的配置</span>:null}
           {referenceMode&&existing&&!existing.direct?<span>由 {existing.requiredBy.map((ref,index)=>{const direct=row.references.find(item=>item.resourceId===ref.resourceId&&item.direct);const path=direct?sourcePath(direct.resourceId,direct.versionId):target;return <span key={ref.resourceId}>{index?"、":""}<a href={path} onClick={event=>follow(event,path)}>{ref.resourceName}</a></span>;})} 引入</span>:referenceMode&&source&&existing?.versionId===source.versionId?<span>已固定此版本</span>:null}
-          {canWrite&&row.configSetId && row.configurationReady && row.canConfigure&&!unavailableTargets.has(targetKey(row))&&(!referenceMode||source&&!existing||source&&existing?.direct&&existing.versionId!==source.versionId)?<Button variant="outline" size="sm" disabled={Boolean(opening)} onClick={event=>void openConfiguration(row,event.currentTarget)}>{opening===targetKey(row)?"正在核对…":referenceMode?(existing?`切换至 v${source!.version}`:"引用到此配置"):"配置资源包"}</Button>:null}
-          <Button asChild variant="outline" size="sm"><a href={target} onClick={event=>follow(event,target)}>{stage?"设置初始化依赖":row.configSetId&&row.configurationReady?"查看生效配置":"前往配置工作台"}</a></Button></div>;}}
+          {canWrite&&row.configSetId && row.configurationReady && row.canConfigure&&!unavailableTargets.has(targetKey(row))&&(!referenceMode||source&&!existing||source&&existing?.direct&&existing.versionId!==source.versionId)?<Button {...actionStyle("outline", "sm")} htmlType="button" disabled={Boolean(opening)} onClick={event=>void openConfiguration(row,event.currentTarget)}>{opening===targetKey(row)?"正在核对…":referenceMode?(existing?`切换至 v${source!.version}`:"引用到此配置"):"配置资源包"}</Button>:null}
+          <Button {...actionStyle("outline", "sm")} href={target} onClick={(event: MouseEvent<HTMLAnchorElement>)=>follow(event,target)}>{stage?"设置初始化依赖":row.configSetId&&row.configurationReady?"查看生效配置":"前往配置工作台"}</Button></div>;}}
       ]}} />
     {current?.result && current.result.total>20?<nav className="shared-dtsi-pagination" aria-label="项目使用分页">
-      <Button variant="outline" disabled={page===1} onClick={()=>update({usagePage:page===2?"":String(page-1)})}>上一页</Button>
-      <span>{page} / {Math.ceil(current.result.total/20)}</span><Button variant="outline" disabled={page*20>=current.result.total} onClick={()=>update({usagePage:String(page+1)})}>下一页</Button>
+      <Button {...actionStyle("outline")} htmlType="button" disabled={page===1} onClick={()=>update({usagePage:page===2?"":String(page-1)})}>上一页</Button>
+      <span>{page} / {Math.ceil(current.result.total/20)}</span><Button {...actionStyle("outline")} htmlType="button" disabled={page*20>=current.result.total} onClick={()=>update({usagePage:String(page+1)})}>下一页</Button>
     </nav>:null}
-    {hiddenTarget&&!selection?<div role="status"><span>部分项目配置不可用或权限已变化。</span><Button variant="outline" size="sm" onClick={()=>{listRecovery.current={scope:scopeEpoch.current,epochs:new Map(targetEpoch.current)};setReload(value=>value+1);}}>重新加载列表</Button></div>:null}
+    {hiddenTarget&&!selection?<div role="status"><span>部分项目配置不可用或权限已变化。</span><Button {...actionStyle("outline", "sm")} htmlType="button" onClick={()=>{listRecovery.current={scope:scopeEpoch.current,epochs:new Map(targetEpoch.current)};setReload(value=>value+1);}}>重新加载列表</Button></div>:null}
     {appliedNotice?<p role="status">{appliedNotice}</p>:uncertainNotice?<p role="status">应用结果尚未确认，请核对项目配置后再操作。</p>:null}
     {recheckError?<p role="alert">{recheckError}</p>:null}
     {selection&&!selection.adding?<ModalDialog open className="workbench-member-addition-dialog" backdropClassName="param-admin-modal-backdrop" onDismiss={close}>
       {({titleId})=><><header><div><h2 id={titleId}>配置资源包</h2><p>{displayProject(selection.row.projectId, selection.row.projectName)} · {selection.row.configSetName==="default"?"默认配置":selection.row.configSetName}</p></div>
-        <Button variant="outline" onClick={close}>关闭</Button></header>
+        <Button {...actionStyle("outline")} htmlType="button" onClick={close}>关闭</Button></header>
         <div className="workbench-member-addition-dialog__body"><h3>已引用资源包</h3>
           {selection.row.references.some(ref=>ref.direct)?<ul className="shared-dtsi-config-resources">{selection.row.references.filter(ref=>ref.direct).map(ref=><li key={ref.resourceId}>
             <div><span>{ref.resourceName} · v{ref.version}</span>{ref.requiredBy.length?<p>同时由 {ref.requiredBy.map(item=>item.resourceName).join("、")} 引入</p>:null}</div>
             <div className="shared-dtsi-config-actions">
-            <Button variant="outline" size="sm" onClick={()=>setSelected({...selection,adding:true,action:{kind:"switch",reference:ref}})}>切换版本</Button>
-            <Button variant="outline" size="sm" onClick={()=>setSelected({...selection,adding:true,action:{kind:"remove",reference:ref}})}>移除引用</Button>
+            <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={()=>setSelected({...selection,adding:true,action:{kind:"switch",reference:ref}})}>切换版本</Button>
+            <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={()=>setSelected({...selection,adding:true,action:{kind:"remove",reference:ref}})}>移除引用</Button>
             </div>
           </li>)}</ul>:<p>未引用共享资源包</p>}
-          <Button onClick={()=>setSelected({...selection,adding:true})}>添加资源包</Button></div></>}
+          <Button {...actionStyle("primary")} htmlType="button" onClick={()=>setSelected({...selection,adding:true})}>添加资源包</Button></div></>}
     </ModalDialog>:null}
     {selection?.adding&&selection.row.configSetId?<WorkbenchMemberAdditionDialog projectId={selection.row.projectId}
       configSets={[{id:selection.row.configSetId,name:selection.row.configSetName??""}]} initialConfigSetId={selection.row.configSetId} availableFiles={[]}
@@ -277,5 +279,5 @@ export function SharedDtsiProjectUsages({apiClient,organizationId,currentUserId,
       refreshExistingReferences={()=>refreshTarget(selection.row,selection.instance)}
       onDismiss={()=>{if(source)additionDrafts.delete(additionDraftKey(selection.row,source.resourceId,source.versionId));if(referenceMode||pendingFocus||unavailableTargets.has(targetKey(selection.row)))close();else setSelected({...selection,adding:false,action:undefined});}} onUncertainDismiss={()=>{setUncertainNotice(true);close();setIntentRefresh(value=>value+1);setReload(value=>value+1);}}
       onApplied={()=>{if(selectionInstance.current!==selection.instance)return;if(source)additionDrafts.delete(additionDraftKey(selection.row,source.resourceId,source.versionId));setAppliedNotice(selection.action?.kind==="remove"?"已移除资源包引用。":selection.action?.kind==="switch"?"已切换资源包版本。":"资源包已加入配置。");close();setReload(value=>value+1);}} />:null}
-  </div>;
+  </div></DesignProvider>;
 }

@@ -114,9 +114,11 @@ a.shared-dtsi-error__location { display: inline-block; text-decoration: underlin
 .shared-dtsi-hint { margin: 0; color: var(--text-secondary); font-size: var(--text-base); }
 .shared-dtsi-ignored { overflow-wrap: anywhere; }
 .shared-dtsi-workspace { display: flex; flex: 1 0 auto; min-width: 0; min-height: calc(var(--space-10) * 8); gap: var(--space-3); }
-.shared-dtsi-members { flex: 0 0 min(30%, calc(var(--space-10) * 6)); min-width: 0; max-height: calc(var(--space-10) * 10); overflow: auto; border-inline-end: var(--stroke-hairline) solid var(--border); }
-.shared-dtsi-members ul { display: grid; gap: var(--space-2); list-style: none; padding: 0; padding-inline-end: var(--space-2); margin: 0; }
-.shared-dtsi-members button { width: 100%; height: auto; min-height: var(--space-10); justify-content: start; border-color: var(--border-strong); white-space: normal; text-align: start; overflow-wrap: anywhere; }
+.shared-dtsi-members { display: flex; flex-direction: column; gap: var(--space-2); padding-inline-end: var(--space-2); flex: 0 0 min(30%, calc(var(--space-10) * 6)); min-width: 0; max-height: calc(var(--space-10) * 10); overflow: auto; border-inline-end: var(--stroke-hairline) solid var(--border); }
+.shared-dtsi-members ul { display: grid; gap: var(--space-2); list-style: none; padding: 0; margin: 0; overflow: auto; min-height: 0; }
+.shared-dtsi-member-pager { display: flex; gap: var(--space-1); justify-content: space-between; align-items: center; flex-wrap: wrap; }
+.shared-dtsi-members .search-field { width: 100%; min-width: 0; }
+.shared-dtsi-members li button { width: 100%; height: auto; min-height: var(--space-10); justify-content: start; border-color: var(--border-strong); white-space: normal; text-align: start; overflow-wrap: anywhere; }
 .shared-dtsi-members button[aria-current="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 .shared-dtsi-member-error { display: block; color: var(--danger); font-size: var(--text-base); overflow-wrap: anywhere; }
 .shared-dtsi-recognition { min-width: 0; overflow-wrap: anywhere; }

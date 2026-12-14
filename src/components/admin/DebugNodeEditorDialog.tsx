@@ -1,3 +1,6 @@
+import { Button, Checkbox, Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { CircleX, MoreHorizontal } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
@@ -7,9 +10,6 @@ import { SearchField } from "@/components/common/SearchField";
 import { useDirtyState } from "@/components/layout/SettingsFormPage";
 import { ProjectSelectControl } from "@/components/common/ProjectTree";
 import { DebugAdminSelectControl } from "@/components/admin/DebugAdminSelectControl";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { Button } from "@/components/ui/button";
 import { ModuleTreeSelect } from "@/components/common/ModuleTreeSelect";
 import { debugNodeModuleId } from "@/debugAdminModules";
 import { bindingForProtocol } from "@/debugAdminDraft";
@@ -235,7 +235,7 @@ export function DebugNodeEditorDialog({
     `${projects.find((project) => project.id === projectId)?.name ?? "当前关联项目"} · ${associatedParameter?.displayName ?? associatedParameter?.propertyKey ?? "当前关联参数"}` : "待选择参数" : "未关联";
 
   return (
-    <><ModalDialog
+    <DesignProvider><ModalDialog
       open={open}
       onDismiss={loading ? undefined : requestClose}
       className="submission-dialog param-admin-editor-dialog debug-admin-definition-dialog debug-node-editor"
@@ -248,9 +248,9 @@ export function DebugNodeEditorDialog({
             <h2 id={titleId}>{mode === "create" ? "创建节点" : "编辑节点"}</h2>
             <p>节点信息与协议配置统一保存。</p>
           </div>
-          <button type="button" className="audit-dialog-close-icon" onClick={requestClose} disabled={loading} aria-label="关闭">
+          <Button {...actionStyle("ghost")} htmlType="button" className="audit-dialog-close-icon" onClick={requestClose} disabled={loading} aria-label="关闭">
             <CircleX size={22} strokeWidth={1.75} aria-hidden="true" />
-          </button>
+          </Button>
         </div>
 
         <div className="param-admin-editor-dialog-body" ref={bodyRef}>
@@ -260,7 +260,7 @@ export function DebugNodeEditorDialog({
             <div className="debug-node-editor-fields debug-node-editor-basics">
             <label className="debug-admin-field" data-editor-field="name">
               <span className="debug-admin-field-label">名称 <small aria-hidden="true">必填</small></span>
-              <Input aria-label="名称" required aria-invalid={Boolean(nameError && (submitted || touched.name))} aria-describedby={nameError && (submitted || touched.name) ? "debug-node-name-error" : undefined} value={draft.name} disabled={fieldsDisabled} onBlur={() => setTouched((current) => ({ ...current, name: true }))} onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))} />
+              <Input data-slot="input" aria-label="名称" required aria-invalid={Boolean(nameError && (submitted || touched.name))} aria-describedby={nameError && (submitted || touched.name) ? "debug-node-name-error" : undefined} value={draft.name} disabled={fieldsDisabled} onBlur={() => setTouched((current) => ({ ...current, name: true }))} onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))} />
               {nameError && (submitted || touched.name) ? <span id="debug-node-name-error" className="field-error" role="alert">{nameError}</span> : null}
             </label>
             <div className="debug-admin-field" data-editor-field="module">
@@ -285,13 +285,13 @@ export function DebugNodeEditorDialog({
               />
               {moduleError && submitted ? <span className="field-error" role="alert">{moduleError}</span> : null}
             </div>
-            <label className="debug-node-editor-toggle debug-node-editor-node-toggle">
+            <div className="debug-node-editor-toggle debug-node-editor-node-toggle">
               <span className="debug-admin-field-label">节点状态</span>
-              <span><input aria-label="启用节点" type="checkbox" checked={draft.enabled} disabled={fieldsDisabled} onChange={(event) => setDraft((current) => ({ ...current, enabled: event.target.checked }))} />启用</span>
-            </label>
+              <Checkbox aria-label="启用节点" checked={draft.enabled} disabled={fieldsDisabled} onChange={(event) => setDraft((current) => ({ ...current, enabled: event.target.checked }))}>启用</Checkbox>
+            </div>
             <label className="debug-admin-field debug-node-editor-full">
               <span className="debug-admin-field-label">简述 <small aria-hidden="true">可选</small></span>
-              <Input aria-label="简述" value={draft.description} disabled={fieldsDisabled} placeholder="用于目录列表展示的简短说明" onChange={(event) => setDraft((current) => ({ ...current, description: event.target.value }))} />
+              <Input data-slot="input" aria-label="简述" value={draft.description} disabled={fieldsDisabled} placeholder="用于目录列表展示的简短说明" onChange={(event) => setDraft((current) => ({ ...current, description: event.target.value }))} />
             </label>
             </div>
           </section>
@@ -313,7 +313,7 @@ export function DebugNodeEditorDialog({
                     <div className="debug-node-editor-protocol-name"><h4>{label}</h4><small>{status}</small></div>
                     <div className="debug-admin-field" data-editor-field={protocol}>
                       <label htmlFor={pathId} className="sr-only">{label} 节点路径</label>
-                      <Input id={pathId} aria-label={`${label} 节点路径`} aria-invalid={showError} aria-describedby={showError ? `${pathId}-error` : undefined} value={binding.nodePath} disabled={fieldsDisabled || archived} placeholder="设备绝对路径，可留空" onBlur={() => setTouched((current) => ({ ...current, [protocol]: true }))} onChange={(event) => updateBinding(protocol, { nodePath: event.target.value })} />
+                      <Input data-slot="input" id={pathId} aria-label={`${label} 节点路径`} aria-invalid={showError} aria-describedby={showError ? `${pathId}-error` : undefined} value={binding.nodePath} disabled={fieldsDisabled || archived} placeholder="设备绝对路径，可留空" onBlur={() => setTouched((current) => ({ ...current, [protocol]: true }))} onChange={(event) => updateBinding(protocol, { nodePath: event.target.value })} />
                       {showError ? <span id={`${pathId}-error`} className="field-error" role="alert">{pathError}</span> : null}
                     </div>
                     <DebugAdminSelectControl ariaLabel={`${label} 访问模式`} className="debug-node-editor-access" value={binding.accessMode} disabled={fieldsDisabled || archived} onValueChange={(value) => updateBinding(protocol, { accessMode: value })} options={[
@@ -321,12 +321,12 @@ export function DebugNodeEditorDialog({
                       { value: "WO", label: "WO · 只写" },
                       { value: "RW", label: "RW · 读写" }
                     ]} />
-                    <label className="debug-node-editor-toggle"><input aria-label={`启用 ${label} 协议`} type="checkbox" checked={archived ? false : binding.enabled} disabled={fieldsDisabled || archived} onChange={(event) => updateBinding(protocol, { enabled: event.target.checked })} /><span>启用</span></label>
-                    <Button type="button" variant="ghost" size="icon-sm" aria-label={`${label} 更多配置`} aria-expanded={Boolean(expandedProtocols[protocol])} aria-controls={`debug-node-${protocol}-more`} disabled={fieldsDisabled} onClick={() => setExpandedProtocols((current) => ({ ...current, [protocol]: !current[protocol] }))}><MoreHorizontal size={16} aria-hidden="true" /></Button>
+                    <Checkbox className="debug-node-editor-toggle" aria-label={`启用 ${label} 协议`} checked={archived ? false : binding.enabled} disabled={fieldsDisabled || archived} onChange={(event) => updateBinding(protocol, { enabled: event.target.checked })}>启用</Checkbox>
+                    <Button {...actionStyle("ghost", "sm")} htmlType="button" aria-label={`${label} 更多配置`} aria-expanded={Boolean(expandedProtocols[protocol])} aria-controls={`debug-node-${protocol}-more`} disabled={fieldsDisabled} onClick={() => setExpandedProtocols((current) => ({ ...current, [protocol]: !current[protocol] }))} icon={<MoreHorizontal size={16} aria-hidden="true" />} />
                   </div>
                   <div className="debug-node-editor-protocol-more" id={`debug-node-${protocol}-more`} hidden={!expandedProtocols[protocol]}>
-                    <label className="debug-admin-field" htmlFor={notesId}><span className="debug-admin-field-label">{label} 备注 <small>可选</small></span><Input id={notesId} aria-label={`${label} 备注`} value={binding.notes ?? ""} disabled={fieldsDisabled || archived} onChange={(event) => updateBinding(protocol, { notes: event.target.value })} /></label>
-                    {saved.nodePath.trim() ? <div className="debug-node-editor-archive-action">{archived ? <><small>保存后归档；当前尚未执行。</small><Button type="button" variant="outline" size="sm" disabled={fieldsDisabled} onClick={() => setDraft((current) => ({ ...current, archiveProtocols: (current.archiveProtocols ?? []).filter((item) => item !== protocol) }))}>撤销 {label} 归档</Button></> : <><small>归档将在本次统一保存时执行。</small><Button type="button" variant="outline" size="sm" disabled={fieldsDisabled} onClick={() => setArchiveProtocol(protocol)}>归档 {label} 绑定</Button></>}</div> : <small>该协议尚未配置，无需归档。</small>}
+                    <label className="debug-admin-field" htmlFor={notesId}><span className="debug-admin-field-label">{label} 备注 <small>可选</small></span><Input data-slot="input" id={notesId} aria-label={`${label} 备注`} value={binding.notes ?? ""} disabled={fieldsDisabled || archived} onChange={(event) => updateBinding(protocol, { notes: event.target.value })} /></label>
+                    {saved.nodePath.trim() ? <div className="debug-node-editor-archive-action">{archived ? <><small>保存后归档；当前尚未执行。</small><Button {...actionStyle("outline", "sm")} htmlType="button" disabled={fieldsDisabled} onClick={() => setDraft((current) => ({ ...current, archiveProtocols: (current.archiveProtocols ?? []).filter((item) => item !== protocol) }))}>撤销 {label} 归档</Button></> : <><small>归档将在本次统一保存时执行。</small><Button {...actionStyle("outline", "sm")} htmlType="button" disabled={fieldsDisabled} onClick={() => setArchiveProtocol(protocol)}>归档 {label} 绑定</Button></>}</div> : <small>该协议尚未配置，无需归档。</small>}
                   </div>
                 </section>;
               })}
@@ -334,7 +334,7 @@ export function DebugNodeEditorDialog({
           </section>
           <details className="debug-node-editor-section debug-node-editor-fold">
             <summary><span>详细描述</span><small>{draft.detailedDescription.trim() ? "已填写" : "未填写"}</small></summary>
-            <label className="debug-admin-field"><span className="sr-only">详细描述</span><Textarea aria-label="详细描述" value={draft.detailedDescription} disabled={fieldsDisabled} placeholder="补充节点用途、读写约束与注意事项" rows={3} onChange={(event) => setDraft((current) => ({ ...current, detailedDescription: event.target.value }))} /></label>
+            <label className="debug-admin-field"><span className="sr-only">详细描述</span><Input.TextArea data-slot="textarea" aria-label="详细描述" value={draft.detailedDescription} disabled={fieldsDisabled} placeholder="补充节点用途、读写约束与注意事项" rows={3} onChange={(event) => setDraft((current) => ({ ...current, detailedDescription: event.target.value }))} /></label>
           </details>
             {parameterRepository ? (
               <details className="debug-node-editor-section debug-node-editor-fold" open={associationOpen}>
@@ -387,6 +387,7 @@ export function DebugNodeEditorDialog({
             <label className="debug-admin-field">
               <span className="debug-admin-field-label">写入格式示例</span>
               <Input
+                data-slot="input"
                 aria-label="写入格式示例"
                 value={draft.writeFormatExample}
                 disabled={fieldsDisabled}
@@ -396,7 +397,8 @@ export function DebugNodeEditorDialog({
             </label>
             <label className="debug-admin-field">
               <span className="debug-admin-field-label">写入格式说明</span>
-              <Textarea
+              <Input.TextArea
+                data-slot="textarea"
                 aria-label="写入格式说明"
                 value={draft.writeFormatHint}
                 disabled={fieldsDisabled}
@@ -411,12 +413,12 @@ export function DebugNodeEditorDialog({
 
         <div className="dialog-actions">
           <span className="debug-node-editor-save-help" id="debug-node-save-help" role="status">{!canEdit ? "当前账号没有编辑权限。" : submitted && missingRequirements ? "请检查标记的字段。" : missingRequirements || (dirty ? "有未保存的更改" : "")}</span>
-          <button className="button subtle" type="button" onClick={requestClose} disabled={loading}>
+          <Button {...actionStyle("outline")} htmlType="button" onClick={requestClose} disabled={loading}>
             取消
-          </button>
-          <button className="button primary" aria-describedby="debug-node-save-help" disabled={fieldsDisabled} type="button" onClick={saveDraft}>
+          </Button>
+          <Button {...actionStyle("primary")} htmlType="button" aria-describedby="debug-node-save-help" disabled={fieldsDisabled} onClick={saveDraft}>
             {loading ? "保存中…" : "保存"}
-          </button>
+          </Button>
         </div>
         </>
       )}
@@ -428,6 +430,6 @@ export function DebugNodeEditorDialog({
       setDraft((current) => ({ ...current, bindings: (current.bindings ?? []).map((binding) => binding.protocol === protocol ? { ...bindingForProtocol(initialDraft.bindings, protocol) } : binding), archiveProtocols: [...(current.archiveProtocols ?? []), protocol] }));
       setArchiveProtocol(null);
     }} onCancel={() => setArchiveProtocol(null)} />
-    </>
+    </DesignProvider>
   );
 }

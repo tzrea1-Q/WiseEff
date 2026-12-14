@@ -1,3 +1,7 @@
+import { FilePicker } from "@/components/common/FileDropZone";
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PageProps } from "@/app/routes";
 import { readDebugNodeCatalogSearch, writeDebugNodeCatalogSearch } from "@/application/debugging/debugNodeCatalogSearch";
@@ -853,7 +857,7 @@ export function DebuggingAdminPage({
   const deleteTarget = deleteNodeId ? library.find((node) => node.id === deleteNodeId) : null;
 
   return (
-    <div className={`debug-admin-shell param-admin-shell${area === "nodes" ? " debug-admin-nodes" : ""}`}>
+    <DesignProvider><div className={`debug-admin-shell param-admin-shell${area === "nodes" ? " debug-admin-nodes" : ""}`}>
       <DebuggingAdminScopeNav active={area} onNavigate={onNavigate} />
       {area === "parameter" ? (
         <main className="param-admin-main" aria-label="参数调试">
@@ -884,7 +888,7 @@ export function DebuggingAdminPage({
           <main className="param-admin-main" aria-label="节点调试" data-runtime-state={catalogRuntimeState}
             aria-busy={catalogRuntimeState === "loading"} inert={catalogRuntimeState === "loading"}>
             {catalogRuntimeState === "error" ? <p className="debug-admin-error" role="alert">无法加载可调节点目录。
-              <button type="button" className="button" onClick={() => setCatalogLoadAttempt((attempt) => attempt + 1)}>重试</button>
+              <Button {...actionStyle("outline")} htmlType="button" onClick={() => setCatalogLoadAttempt((attempt) => attempt + 1)}>重试</Button>
             </p> : null}
             {adminError && !editorMode && !moduleDialogOpen ? <p className="debug-admin-error" role="alert">{adminError}</p> : null}
             {isApiMode && !canEditAdminCatalog ? (
@@ -917,11 +921,10 @@ export function DebuggingAdminPage({
               canEdit={canEditAdminCatalog}
               loading={adminLoading}
             />
-            <input
+            <FilePicker
               ref={importInputRef}
-              type="file"
+              disabled={!canEditAdminCatalog || adminLoading}
               accept="application/json,.json"
-              hidden
               aria-label="导入节点文件"
               onChange={(event) => {
                 const file = event.target.files?.[0];
@@ -1011,6 +1014,6 @@ export function DebuggingAdminPage({
           />
         </>
       )}
-    </div>
+    </div></DesignProvider>
   );
 }

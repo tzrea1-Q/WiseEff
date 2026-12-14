@@ -1,3 +1,6 @@
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { CircleX } from "lucide-react";
 import type {
@@ -152,16 +155,16 @@ export function DebugNodeCatalogImportDialog({
       describedBy
     >
       {({ titleId, descriptionId }) => (
-        <>
+        <DesignProvider>
           <div className="submission-dialog-head param-admin-editor-dialog-head">
             <div className="param-admin-editor-dialog-head-text">
               <span className="eyebrow">节点目录</span>
               <h2 id={titleId}>导入预览</h2>
               <p id={descriptionId}>核对文件与当前节点库的差异，再确认合并。确认前不会写入节点库。</p>
             </div>
-            <button type="button" className="audit-dialog-close-icon" aria-label="关闭" disabled={loading || submitting} onClick={onCancel}>
+            <Button {...actionStyle("ghost")} htmlType="button" className="audit-dialog-close-icon" aria-label="关闭" disabled={loading || submitting} onClick={onCancel}>
               <CircleX size={22} strokeWidth={1.75} aria-hidden="true" />
-            </button>
+            </Button>
           </div>
 
           {notice ? (
@@ -299,24 +302,22 @@ export function DebugNodeCatalogImportDialog({
           </div>
 
           <div className="dialog-actions">
-            <button type="button" className="button subtle" onClick={onCancel} disabled={loading || submitting}>
+            <Button {...actionStyle("outline")} htmlType="button" onClick={onCancel} disabled={loading || submitting}>
               {noChanges ? "完成" : "取消"}
-            </button>
+            </Button>
             {error ? (
-              <button type="button" className="button subtle" onClick={onReloadPreview} disabled={loading || submitting}>
+              <Button {...actionStyle("outline")} htmlType="button" onClick={onReloadPreview} disabled={loading || submitting}>
                 重新预览
-              </button>
+              </Button>
             ) : null}
-            <button
-              type="button"
-              className="button primary"
+            <Button {...actionStyle("primary")} htmlType="button"
               onClick={() => { if (canSubmit && !loading && !submitting) onConfirm(); }}
               disabled={!canSubmit || loading || submitting}
             >
               {submitting ? "正在导入…" : noChanges ? "无需导入" : "确认导入"}
-            </button>
+            </Button>
           </div>
-        </>
+        </DesignProvider>
       )}
     </ModalDialog>
   );

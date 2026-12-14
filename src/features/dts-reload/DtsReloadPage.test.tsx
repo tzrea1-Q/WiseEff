@@ -796,7 +796,10 @@ describe("DtsReloadPage", () => {
     await waitFor(() => expect(topbarActions).toHaveTextContent("未连接设备"));
 
     detectTargets.mockClear();
-    await user.click(within(topbarActions).getByRole("button", { name: "重新检测" }));
+    const detect = within(topbarActions).getByRole("button", { name: "重新检测" });
+    expect(detect).toHaveClass("we-ant-btn");
+    expect(detect).toHaveAttribute("type", "button");
+    await user.click(detect);
     await waitFor(() => expect(detectTargets).toHaveBeenCalledWith(undefined, "bridge-1"));
 
     expect(detectTargets).not.toHaveBeenCalledWith("adb", "bridge-1");

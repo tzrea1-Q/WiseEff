@@ -252,6 +252,21 @@ describe("DebugNodeEditorDialog", () => {
     expect(onSave).toHaveBeenLastCalledWith(expect.objectContaining({ bindings: [{ protocol: "hdc", nodePath: "/sys/new/value", accessMode: "WO", enabled: true, notes: "" }], archiveProtocols: [] }));
   });
 
+  it("toggles the node by keyboard independently of its protocol and saves only on request", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    render(<DebugNodeEditorDialog canEdit loading={false} mode="edit" moduleNodes={moduleNodes} node={node} open onClose={vi.fn()} onSave={onSave} />);
+    const enabled = screen.getByRole("checkbox", { name: "启用节点" });
+    expect(enabled).toBeChecked();
+    enabled.focus();
+    await user.keyboard("[Space]");
+    expect(enabled).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "启用 HDC 协议" })).toBeChecked();
+    expect(onSave).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "保存" }));
+    expect(onSave).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ enabled: false, bindings: [] }));
+  });
+
   it("sends only genuinely changed protocols and retains disabled paths and notes", () => {
     const onSave = vi.fn();
     const savedNode = { ...node, bindings: [...node.bindings.map((binding) => ({ ...binding, notes: "primary" })), { protocol: "adb" as const, nodePath: "/sys/adb/temp", accessMode: "RW" as const, enabled: false }] };
@@ -391,6 +406,7 @@ describe("DebugNodeEditorDialog", () => {
     const onClose = vi.fn();
     render(<DebugNodeEditorDialog canEdit={false} loading={false} mode="edit" moduleNodes={moduleNodes} node={node} open onClose={onClose} onSave={vi.fn()} />);
     expect(screen.getByLabelText("名称")).toBeDisabled();
+    expect(screen.getByRole("checkbox", { name: "启用节点" })).toBeDisabled();
     expect(screen.getByLabelText("HDC 节点路径")).toBeDisabled();
     expect(screen.getByLabelText("启用 HDC 协议")).toBeDisabled();
     expect(screen.getByRole("combobox", { name: "HDC 访问模式" })).toBeDisabled();

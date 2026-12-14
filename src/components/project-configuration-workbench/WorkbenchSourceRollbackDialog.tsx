@@ -1,5 +1,8 @@
+import { Button, Checkbox, Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { SelectControl } from "@/components/common/SelectControl";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import type { ProjectParameterFileVersion } from "@/application/ports/ParameterFileRepository";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
@@ -69,6 +72,7 @@ export function WorkbenchSourceRollbackDialog({
   onConfirm,
   batch
 }: WorkbenchSourceRollbackDialogProps) {
+  const reasonId = useId();
   const [reason, setReason] = useState("");
   const [reviewerId, setReviewerId] = useState("");
   const [reviewers, setReviewers] = useState<Array<{ userId: string; name: string }>>([]);
@@ -197,7 +201,7 @@ export function WorkbenchSourceRollbackDialog({
 
   const trimmedReason = reason.trim();
   return (
-    <ConfirmDialog
+    <DesignProvider><ConfirmDialog
       open={open && Boolean(version)}
       className={batch ? "workbench-batch-rollback-dialog" : undefined}
       title="申请回滚审核"
@@ -211,7 +215,7 @@ export function WorkbenchSourceRollbackDialog({
             {prepared ? <>
               {conflicts?.request ? <p role="status">{candidateReceiptMessage(conflicts.request)}</p> : null}
               {conflicts?.request && !receiptAllowsSubmit && batch.onOpenExisting ?
-                <button type="button" className="button subtle" onClick={() => batch.onOpenExisting?.(conflicts.request!.id)}>查看已有审核</button> : null}
+                <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => batch.onOpenExisting?.(conflicts.request!.id)}>查看已有审核</Button> : null}
               <p>回滚涉及 {prepared.targets.length} 项变更，关联 {prepared.cohort.length} 项参数。</p>
               <ol aria-label="历史回滚完整有序目标">{prepared.targets.map((target, index) => {
                 const options = conflicts?.items.filter((item) => item.selectedBindingId === target.bindingId) ?? [];
@@ -224,11 +228,11 @@ export function WorkbenchSourceRollbackDialog({
                     <ul>{options.map((item, draftIndex) => <li key={item.selectedDraftId}>
                       草稿 {draftIndex + 1}：<pre className="parameter-value-content" aria-label={`回滚目标 ${index + 1} 草稿 ${draftIndex + 1} 完整值`} tabIndex={0 /* eslint-disable-line jsx-a11y/no-noninteractive-tabindex -- Complete draft values support keyboard scrolling. */}>{item.choices.draft.action === "delete" ? "删除" : item.choices.draft.targetText}</pre>
                     </li>)}</ul>
-                    <label><input type="checkbox" checked={Boolean(confirmed[target.bindingId])}
+                    <Checkbox checked={Boolean(confirmed[target.bindingId])}
                       disabled={submitting || submittedOnce} onChange={(event) => {
                         resetSubmit();
                         setConfirmed((current) => ({ ...current, [target.bindingId]: event.target.checked }));
-                      }} />确认此目标采用历史文件值，并保留竞争草稿</label>
+                      }}>确认此目标采用历史文件值，并保留竞争草稿</Checkbox>
                   </> : null}
                 </li>;
               })}</ol>
@@ -236,7 +240,7 @@ export function WorkbenchSourceRollbackDialog({
                 {item.reason === "selected-draft-stale" ? "有草稿基于旧来源，不参与当前竞争。" : "有草稿来源无法核对，暂不可提交。"}
               </div>)}
               {unproven.length ? <p role="alert">存在不可处理的竞争草稿，已阻止提交；请刷新来源并重新预览。</p> : null}
-              {!submittedOnce ? <button type="button" className="button subtle" disabled={loading}
+              {!submittedOnce ? <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={loading}
                 onClick={() => {
                   setPrepared(null);
                   setConflicts(null);
@@ -247,15 +251,15 @@ export function WorkbenchSourceRollbackDialog({
                   resetSubmit();
                   setRetry((value) => value + 1);
                   setConflicted(false);
-                }}>重新核对回滚内容</button> : null}
+                }}>重新核对回滚内容</Button> : null}
             </> : null}
-            {(batchError || reviewersError) && !prepared && !submittedOnce ? <button type="button" className="button subtle" disabled={loading || loadingReviewers} onClick={() => {
+            {(batchError || reviewersError) && !prepared && !submittedOnce ? <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={loading || loadingReviewers} onClick={() => {
               setBatchError("");
               if (conflicted) prepareRequestId.current = crypto.randomUUID();
               setConflicted(false);
               setLoading(true);
               setRetry((value) => value + 1);
-            }}>{conflicted ? "重新核对回滚内容" : "重试准备"}</button> : null}
+            }}>{conflicted ? "重新核对回滚内容" : "重试准备"}</Button> : null}
           </> : null}
           <ReviewProvenance entries={[
             { label: "历史版本", value: version }, { label: "当前版本 ID", value: currentVersionId },
@@ -271,9 +275,10 @@ export function WorkbenchSourceRollbackDialog({
         || unconfirmed || !reviewerId || conflicted))}
       error={batchError || error}
       extra={
-        <><label className="configuration-workbench__source-review-reason">
+        <><label htmlFor={reasonId} className="configuration-workbench__source-review-reason">
           <span>回滚原因（必填）</span>
-          <textarea
+          <Input.TextArea
+            id={reasonId}
             aria-label="来源回滚原因"
             value={reason}
             disabled={pending || submitting || submittedOnce}
@@ -300,6 +305,6 @@ export function WorkbenchSourceRollbackDialog({
         if (batch) void submitBatch();
         else if (trimmedReason) onConfirm(trimmedReason);
       }}
-    />
+    /></DesignProvider>
   );
 }

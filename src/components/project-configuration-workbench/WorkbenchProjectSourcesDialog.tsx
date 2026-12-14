@@ -1,15 +1,16 @@
+import { Button, Input, Pagination } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Download, FilePlus2, FileUp, FolderOpen, PackageOpen, Trash2 } from "lucide-react";
 import { configSetPackageLimits } from "@wiseeff/dto-schemas";
 import { fileToContentBase64 } from "@/application/project-configuration/candidateVersionFlow";
+import { FilePicker } from "@/components/common/FileDropZone";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { SearchField } from "@/components/common/SearchField";
 import { SelectControl } from "@/components/common/SelectControl";
 import { SettingsLeaveGuard } from "@/components/layout/SettingsFormPage";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { projectOverlayExtension } from "@/domain/dts/projectSourcePath";
 import { createGovernanceIdempotencyKey } from "@/features/parameter-catalog-governance/governanceState";
 import { WiseEffApiError } from "@/infrastructure/http/apiClient";
@@ -82,7 +83,9 @@ export function WorkbenchProjectSourcesDialog({projectId, configSetId, configNam
 
   function addSources(incoming: ImportedProjectSource[], ignored: number) {
     const merged = mergeProjectSources(files, incoming);
-    setFiles(merged.members); setSelectedKey(merged.firstKey); setPage(0); setFilter(""); setDirty(true);
+    const firstIndex = merged.members.findIndex(file => file.key === merged.firstKey);
+    setFiles(merged.members); setSelectedKey(merged.firstKey);
+    setPage(Math.floor(Math.max(0, firstIndex) / pageSize)); setFilter(""); setDirty(true);
     setNotice("已读取 " + incoming.length + " 个源码文件，其中替换 " + merged.replaced + " 个同路径文件。" + (ignored ? " 已忽略 " + ignored + " 项。" : ""));
   }
 
@@ -158,11 +161,11 @@ export function WorkbenchProjectSourcesDialog({projectId, configSetId, configNam
     } finally {working.current = false; if (active.current) setConfirmation(null);}
   }
   function fileInput(ref: typeof individual, kind: "files" | "directory" | "zip", label: string) {
-    return <input ref={ref} type="file" hidden aria-label={label} disabled={locked} multiple={kind !== "zip"}
-      {...(kind === "directory" ? {webkitdirectory: ""} : {accept: kind === "zip" ? ".zip" : ".dts,.dtso,.dtsi,.h,.hpp"})}
+    return <FilePicker ref={ref} directory={kind === "directory"} aria-label={label} disabled={locked} multiple={kind !== "zip"}
+      accept={kind === "directory" ? undefined : kind === "zip" ? ".zip" : ".dts,.dtso,.dtsi,.h,.hpp"}
       onChange={event => {const picked = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; void importFiles(picked, kind);}} />;
   }
-  return <>
+  return <DesignProvider>
     <ModalDialog open describedBy onDismiss={locked ? undefined : requestClose}
       className="workbench-source-save-dialog workbench-source-save-dialog--save workbench-project-sources" backdropClassName="param-admin-modal-backdrop">
       {({titleId, descriptionId}) => <>
@@ -172,22 +175,22 @@ export function WorkbenchProjectSourcesDialog({projectId, configSetId, configNam
         <div className="workbench-project-sources__body" aria-busy={locked}>
           {pending === "load" && <p role="status">正在读取项目源码…</p>}
           {error && <p role="alert">{error}</p>}
-          {!base && !locked && <Button variant="outline" onClick={reloadSources}>重新读取项目源码</Button>}
+          {!base && !locked && <Button {...actionStyle("outline")} htmlType="button" onClick={reloadSources}>重新读取项目源码</Button>}
           {base && <>
             {stale && <div role="alert">项目文件、草稿或当前修订已变化，请重新核对。
-              <Button size="sm" variant="outline" disabled={locked} onClick={() => dirty ? setConfirmation("reload") : reloadSources()}>重新读取</Button></div>}
+              <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={locked} onClick={() => dirty ? setConfirmation("reload") : reloadSources()}>重新读取</Button></div>}
             <div className="workbench-project-sources__tools" aria-label="导入项目源码">
-              <Button size="sm" variant="outline" disabled={locked} onClick={() => directory.current?.click()}><FolderOpen />选择目录</Button>
-              <Button size="sm" variant="outline" disabled={locked} onClick={() => individual.current?.click()}><FileUp />选择文件</Button>
-              <Button size="sm" variant="outline" disabled={locked} onClick={() => zip.current?.click()}><PackageOpen />导入 ZIP</Button>
-              <Button size="sm" variant="ghost" disabled={locked} onClick={() => {
+              <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={locked} onClick={() => directory.current?.click()}><FolderOpen size={16} aria-hidden="true" />选择目录</Button>
+              <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={locked} onClick={() => individual.current?.click()}><FileUp size={16} aria-hidden="true" />选择文件</Button>
+              <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={locked} onClick={() => zip.current?.click()}><PackageOpen size={16} aria-hidden="true" />导入 ZIP</Button>
+              <Button {...actionStyle("ghost", "sm")} htmlType="button" disabled={locked} onClick={() => {
                 change(); const key = createGovernanceIdempotencyKey(); setSelectedKey(key); setFilter("");
                 setFiles(items => [...items, {key, sourceName: "", content: "", role: "include"}]);
                 setPage(Math.floor(files.length / pageSize));
-              }}><FilePlus2 />新建文件</Button>
-              <Button size="sm" variant="ghost" disabled={locked || !files.length} onClick={() => setPaths("prefix")}>批量添加前缀</Button>
-              <Button size="sm" variant="ghost" disabled={locked || !files.length || Boolean(inputError)} onClick={() => void download()}>
-                <Download />{pending === "download" ? "正在打包…" : "下载项目源码"}
+              }}><FilePlus2 size={16} aria-hidden="true" />新建文件</Button>
+              <Button {...actionStyle("ghost", "sm")} htmlType="button" disabled={locked || !files.length} onClick={() => setPaths("prefix")}>批量添加前缀</Button>
+              <Button {...actionStyle("ghost", "sm")} htmlType="button" disabled={locked || !files.length || Boolean(inputError)} onClick={() => void download()}>
+                <Download size={16} aria-hidden="true" />{pending === "download" ? "正在打包…" : "下载项目源码"}
               </Button>
               {fileInput(individual, "files", "选择项目源码文件")}
               {fileInput(directory, "directory", "选择项目源码目录")}
@@ -199,31 +202,30 @@ export function WorkbenchProjectSourcesDialog({projectId, configSetId, configNam
               <section className="workbench-project-sources__files" aria-label="项目文件清单">
                 <h3>项目文件（{files.length}）</h3>
                 <SearchField ariaLabel="筛选项目文件" placeholder="搜索相对路径" value={filter} onValueChange={value => {setFilter(value); setPage(0);}} />
-                <ul>{visible.slice(currentPage * pageSize, (currentPage + 1) * pageSize).map(file =>
-                  <li key={file.key}><button type="button" disabled={locked} aria-current={file.key === selectedKey ? "true" : undefined}
-                    onClick={() => setSelectedKey(file.key)}><span>{file.sourceName || "未命名文件"}</span>{file.role === "overlay" && <small>产品入口</small>}</button></li>)}</ul>
+                <ul key={currentPage}>{visible.slice(currentPage * pageSize, (currentPage + 1) * pageSize).map(file =>
+                  <li key={file.key}><Button {...actionStyle("ghost")} htmlType="button" disabled={locked} aria-current={file.key === selectedKey ? "true" : undefined}
+                    onClick={() => setSelectedKey(file.key)}><span>{file.sourceName || "未命名文件"}</span>{file.role === "overlay" && <small>产品入口</small>}</Button></li>)}</ul>
                 {!visible.length && <p>未找到匹配的路径。</p>}
                 {pages > 1 && <nav aria-label="项目文件分页">
-                  <Button size="sm" variant="ghost" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>上一页</Button>
-                  <span>{currentPage + 1} / {pages}</span>
-                  <Button size="sm" variant="ghost" disabled={currentPage + 1 === pages} onClick={() => setPage(currentPage + 1)}>下一页</Button>
+                  <Pagination simple={{readOnly: true}} size="small" current={currentPage + 1} total={visible.length}
+                    pageSize={pageSize} showSizeChanger={false} onChange={next => setPage(next - 1)} />
                 </nav>}
               </section>
               {selected && <section className="workbench-project-sources__editor" aria-label="所选项目文件">
                 <div className="workbench-project-sources__heading"><h3>文件内容</h3>
-                  <Button size="sm" variant="ghost" disabled={locked} onClick={() => {
+                  <Button {...actionStyle("ghost", "sm")} htmlType="button" disabled={locked} onClick={() => {
                     change(); const updated = files.filter(file => file.key !== selected.key);
                     setFiles(updated); setSelectedKey(updated[0]?.key ?? "");
-                  }}><Trash2 />从草稿移除</Button></div>
+                  }}><Trash2 size={16} aria-hidden="true" />从草稿移除</Button></div>
                 <label>相对路径<Input value={selected.sourceName} disabled={locked} maxLength={240} onChange={event => editSelected({sourceName: event.target.value})} /></label>
-                <label>源码<Textarea value={selected.content} disabled={locked} rows={9} spellCheck={false} onChange={event => editSelected({content: event.target.value})} /></label>
+                <label htmlFor={`${titleId}-source`}>源码<Input.TextArea id={`${titleId}-source`} value={selected.content} disabled={locked} rows={9} spellCheck={false} onChange={event => editSelected({content: event.target.value})} /></label>
               </section>}
             </div> : <p className="workbench-project-sources__empty">尚无项目源码。可选择包含产品 overlay 和板级文件的目录。</p>}
             <label>产品入口<SelectControl ariaLabel="产品入口" value={entry?.key ?? ""} disabled={locked}
               options={[{value: "", label: "暂不指定"}, ...files.filter(file => projectOverlayExtension.test(file.sourceName) || file.role === "overlay").map(file => ({value: file.key, label: file.sourceName}))]}
               onValueChange={key => {change(); setFiles(items => items.map(file => ({...file, role: file.key === key ? "overlay" : "include"})));}} /></label>
             <details><summary>由本项目提供的必备文件（{required.length}）</summary>
-              <label>必备相对路径（每行一个）<Textarea rows={3} value={requiredText} disabled={locked} onChange={event => {change(); setRequiredText(event.target.value);}} /></label>
+              <label htmlFor={`${titleId}-required`}>必备相对路径（每行一个）<Input.TextArea id={`${titleId}-required`} rows={3} value={requiredText} disabled={locked} onChange={event => {change(); setRequiredText(event.target.value);}} /></label>
               <p>引用这些路径时必须命中本项目的文件。未列出的路径仍可从平台继承。</p>
             </details>
             {suggestedPlatform && <p>配置包记录了平台版本。进入平台预览后可核对并确认关联。</p>}
@@ -232,11 +234,11 @@ export function WorkbenchProjectSourcesDialog({projectId, configSetId, configNam
           </>}
         </div>
         <footer className="workbench-source-save-dialog__footer">
-          {base?.hasChanges && <Button variant="ghost" disabled={locked} onClick={() => setConfirmation("discard")}>丢弃已存草稿</Button>}
+          {base?.hasChanges && <Button {...actionStyle("ghost")} htmlType="button" disabled={locked} onClick={() => setConfirmation("discard")}>丢弃已存草稿</Button>}
           <div className="workbench-project-sources__actions">
-            <Button variant="outline" disabled={locked} onClick={requestClose}>关闭</Button>
-            <Button variant="outline" disabled={!dirty || locked || stale || Boolean(inputError)} onClick={() => void save()}>{pending === "save" ? "正在保存…" : "保存草稿"}</Button>
-            <Button disabled={!base || locked || stale || dirty || !entry || Boolean(inputError)} onClick={() => {if (base) onReview(base, suggestedPlatform);}}>前往平台预览</Button>
+            <Button {...actionStyle("outline")} htmlType="button" disabled={locked} onClick={requestClose}>关闭</Button>
+            <Button {...actionStyle("outline")} htmlType="button" disabled={!dirty || locked || stale || Boolean(inputError)} onClick={() => void save()}>{pending === "save" ? "正在保存…" : "保存草稿"}</Button>
+            <Button {...actionStyle("primary")} htmlType="button" disabled={!base || locked || stale || dirty || !entry || Boolean(inputError)} onClick={() => {if (base) onReview(base, suggestedPlatform);}}>前往平台预览</Button>
           </div>
         </footer>
       </>}
@@ -258,5 +260,5 @@ export function WorkbenchProjectSourcesDialog({projectId, configSetId, configNam
         else if (confirmation === "reload") {setConfirmation(null); reloadSources();}
         else onDismiss();
       }} />
-  </>;
+  </DesignProvider>;
 }

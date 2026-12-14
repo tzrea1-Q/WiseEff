@@ -712,6 +712,14 @@ Load the initialization wizard when opened. Keep the configuration tree, code ed
 
 Show 100 initialization candidates per page by default and 50 files or session drafts. Keep selections by stable ID across pages. Validate and submit from the full business state. Reset scrolling on page change and preserve filter focus. Cover last-page errors, retries and read-only access. Lock duplicate actions while saving and preserve the reconciliation flow for uncertain results.
 
+### Debugging and source management
+
+Top bar actions render outside the route. Give them their own DesignProvider so that device status and detection follow the active theme. Keep the binding ID on the focusable checkbox input. A successful preflight still requires a separate device confirmation.
+
+Use FilePicker for directory input. Keep the selected root in relative paths. In project source import and prefix previews, show 30 rows per page. Apply selection, path checks and save operations to the complete draft, including rows outside the viewport.
+
+The node debugger defaults to 100 rows per page. Select-all applies to writable matches across pages. The configuration source tree and shared DTSI member list render 50 files per page. Paging must not switch the editor. Reveal the target page when a file or search result is selected.
+
 ### Adding a screen
 
 1. Select a layout from components/layout. Keep existing SearchField, SelectControl, ColumnFilter, tree pickers, ViewSwitch, ConfirmDialog and toast semantics. Use Ant Form for new controlled field groups without a second draft or a nested form. Use Ant Select for new selection needs outside the shared single-select contract. Keep raw Modal, Drawer, static messages, deep imports and global resets out of feature code.

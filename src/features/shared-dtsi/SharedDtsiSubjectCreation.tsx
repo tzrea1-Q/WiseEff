@@ -9,7 +9,9 @@ import { ProposalPanel } from "@/features/parameter-catalog-governance/ProposalP
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { SettingsLeaveGuard } from "@/components/layout/SettingsFormPage";
 import { requestSettingsLeave } from "@/application/settingsFormNavigation";
-import { Button } from "@/components/ui/button";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { Button } from "antd";
 
 /** URL values select evidence to re-read; they never themselves become trusted source facts. */
 export function SharedDtsiSubjectCreation({apiClient,sourceQuery,publicationProps}: {
@@ -41,13 +43,13 @@ export function SharedDtsiSubjectCreation({apiClient,sourceQuery,publicationProp
   },[client,sourceQuery,key,retry]);
   if(sourceQuery===null)return <PublicationDialog {...publicationProps}/>;
   if(state.key!==key || !state.source&&!state.error)return <SectionSkeleton label="正在核对固定版本来源"/>;
-  if(state.error)return <><SectionError message={state.error} onRetry={()=>setRetry(value=>value+1)}/><Button variant="outline" onClick={()=>publicationProps.onOpenChange(false)}>返回来源识别</Button></>;
+  if(state.error)return <DesignProvider><SectionError message={state.error} onRetry={()=>setRetry(value=>value+1)}/><Button {...actionStyle("outline")} htmlType="button" onClick={()=>publicationProps.onOpenChange(false)}>返回来源识别</Button></DesignProvider>;
   const close=()=>{void (async()=>{if(await requestSettingsLeave())publicationProps.onOpenChange(false);})();};
-  if(new URLSearchParams(sourceQuery).get("sourceProposal")==="1")return <><ModalDialog open className="confirm-dialog governance-confirm-dialog" onDismiss={pending?undefined:close}>
+  if(new URLSearchParams(sourceQuery).get("sourceProposal")==="1")return <DesignProvider><ModalDialog open className="confirm-dialog governance-confirm-dialog" onDismiss={pending?undefined:close}>
     {({titleId})=><><h2 id={titleId}>来源识别修订</h2><div className="confirm-dialog__scroll">
     <ProposalPanel actor={publicationProps.actor} domainState={publicationProps.domainState} repository={publicationProps.governance}
       catalogReleaseId={publicationProps.catalogReleaseId} currentPersonId={publicationProps.currentPersonId} source={state.source} onDirtyChange={setDirty} onPendingChange={setPending}/>
-    </div><div className="confirm-dialog__actions"><Button variant="outline" disabled={pending} onClick={close}>返回来源识别</Button></div></>}
-  </ModalDialog><SettingsLeaveGuard dirty={dirty} saving={pending} description="离开将放弃尚未保存的识别修订说明。"/></>;
+    </div><div className="confirm-dialog__actions"><Button {...actionStyle("outline")} htmlType="button" disabled={pending} onClick={close}>返回来源识别</Button></div></>}
+  </ModalDialog><SettingsLeaveGuard dirty={dirty} saving={pending} description="离开将放弃尚未保存的识别修订说明。"/></DesignProvider>;
   return <PublicationDialog {...publicationProps} sourcePrefill={state.source}/>;
 }

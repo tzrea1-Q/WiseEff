@@ -155,6 +155,22 @@ describe("DtsReloadCandidateTable", () => {
 
     await user.click(within(watchdogRow).getByRole("checkbox", { name: "选择 Watchdog" }));
     expect(onToggle).toHaveBeenCalledWith("binding-1");
+    expect(onToggle).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps keyboard entry on the binding input and toggles once with Space", async () => {
+    const user = userEvent.setup();
+    const onToggle = vi.fn();
+    const onEdit = vi.fn();
+    renderTable({ onToggle, onEdit, rows: [candidate()], selectedBindingIds: ["binding-1"] });
+    const input = screen.getByRole("checkbox", { name: "选择 Watchdog" });
+    expect(input).toHaveAttribute("data-binding-id", "binding-1");
+    expect(input).toBeChecked();
+    input.focus();
+    await user.keyboard(" ");
+    expect(input).toHaveFocus();
+    expect(onToggle).toHaveBeenCalledExactlyOnceWith("binding-1");
+    expect(onEdit).not.toHaveBeenCalled();
   });
 
   it("does not toggle when the edit action is clicked", async () => {

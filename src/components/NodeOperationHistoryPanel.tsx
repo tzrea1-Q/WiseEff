@@ -1,3 +1,6 @@
+import { Button } from "antd";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { ChevronRight, Link2, RotateCw, Send, Terminal } from "lucide-react";
 import { useState } from "react";
 import { getDebugValueFormatLabel } from "@/debugValueKind";
@@ -55,16 +58,16 @@ export function NodeOperationHistoryPanel({ events }: { events: NodeOperationEve
   const ordered = [...events].reverse();
 
   return (
-    <section className="operation-history-panel node-operation-history-panel" aria-label="节点操作记录">
-      <button
+    <DesignProvider><section className="operation-history-panel node-operation-history-panel" aria-label="节点操作记录">
+      <Button {...actionStyle("ghost")}
         className="operation-history-head"
-        type="button"
+        htmlType="button"
         aria-expanded={open}
         onClick={() => setOpen((current) => !current)}
       >
         <ChevronRight size={16} className={open ? "chevron open" : "chevron"} aria-hidden="true" />
         <strong>节点操作记录 · {events.length} 条</strong>
-      </button>
+      </Button>
       {open ? (
         ordered.length === 0 ? (
           <div className="operation-history-empty">本次会话还没有节点操作记录。</div>
@@ -96,6 +99,6 @@ export function NodeOperationHistoryPanel({ events }: { events: NodeOperationEve
           </ul>
         )
       ) : null}
-    </section>
+    </section></DesignProvider>
   );
 }

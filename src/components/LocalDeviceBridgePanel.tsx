@@ -1,3 +1,6 @@
+import { Button, Input } from "antd";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { ModalDialog } from "@/components/common/ModalDialog";
@@ -447,18 +450,18 @@ export function LocalDeviceBridgePanel({
       {panelErrorDetail && panelErrorDetail !== panelErrorMessage ? <details>
         <summary>技术详情</summary><p>{panelErrorDetail}</p>
       </details> : null}
-      <button className="button subtle" type="button" disabled={checking} onClick={() => void refreshBridgeState()}>
+      <Button {...actionStyle("outline")} htmlType="button" disabled={checking} onClick={() => void refreshBridgeState()}>
         刷新代理状态
-      </button>
+      </Button>
     </div>
   ) : null;
 
   return (
-    <section className="local-device-bridge-panel" aria-label="本地设备连接">
+    <DesignProvider><section className="local-device-bridge-panel" aria-label="本地设备连接">
       <LocalDeviceBridgeWizard
         compact={compact}
-        managementAction={bridges.length > 0 ? <button type="button" className="button subtle"
-          aria-haspopup="dialog" onClick={() => setManagementOpen(true)}>管理设备代理</button> : null}
+        managementAction={bridges.length > 0 ? <Button {...actionStyle("outline")} htmlType="button"
+          aria-haspopup="dialog" onClick={() => setManagementOpen(true)}>管理设备代理</Button> : null}
         panelStatus={panelStatus}
         pairingStale={pairingStale}
         pairingAuthFailure={pairingAuthFailure}
@@ -503,8 +506,8 @@ export function LocalDeviceBridgePanel({
               <h2 id={titleId}>管理设备代理</h2>
               <p id={descriptionId}>查看已登记的电脑，修改名称或撤销配对授权。</p>
             </div>
-            <button type="button" className="button subtle" aria-label="关闭设备代理管理"
-              onClick={() => setManagementOpen(false)}>关闭</button>
+            <Button {...actionStyle("outline")} htmlType="button" aria-label="关闭设备代理管理"
+              onClick={() => setManagementOpen(false)}>关闭</Button>
           </header>
           {serverError}
           <ul className="local-device-bridge-panel__bridge-list" aria-label="我的设备代理列表">
@@ -519,8 +522,7 @@ export function LocalDeviceBridgePanel({
                   <div className="local-device-bridge-panel__bridge-meta">
                     <label>
                       <span>设备名</span>
-                      <input
-                        type="text"
+                      <Input
                         value={draft}
                         maxLength={64}
                         disabled={isRevoked || saving || revoking}
@@ -539,24 +541,23 @@ export function LocalDeviceBridgePanel({
                       {online ? "在线" : "离线"}
                     </span>
                     {isRevoked ? <span className="bridge-status-revoked">已撤销</span> : null}
-                    <button
-                      className="button subtle"
-                      type="button"
+                    <Button {...actionStyle("outline")}
+                      htmlType="button"
                       disabled={
                         isRevoked || saving || revoking || draft.trim().length === 0 || draft.trim() === bridge.machineLabel
                       }
                       onClick={() => void handleRenameBridge(bridge)}
                     >
                       {saving ? "保存中..." : "保存名称"}
-                    </button>
-                    <button
-                      className="button subtle"
-                      type="button"
+                    </Button>
+                    <Button {...actionStyle("outline")}
+                      htmlType="button"
+                      danger
                       disabled={isRevoked || revoking || saving}
                       onClick={() => void handleRevokeBridge(bridge)}
                     >
                       {revoking ? "撤销中..." : "撤销"}
-                    </button>
+                    </Button>
                   </div>
                 </li>
               );
@@ -578,6 +579,6 @@ export function LocalDeviceBridgePanel({
         }}
         onCancel={() => setRevokeCandidate(null)}
       />
-    </section>
+    </section></DesignProvider>
   );
 }

@@ -1,3 +1,6 @@
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { CircleX, Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DebugNodeRegistryEntry } from "@/domain/debugging/types";
@@ -176,7 +179,7 @@ export function DebugModuleManagementDialog({
   };
 
   return (
-    <>
+    <DesignProvider>
     <ModalDialog
       open={open && !childOpen}
       onDismiss={onClose}
@@ -191,9 +194,9 @@ export function DebugModuleManagementDialog({
             <h2 id={titleId}>模块管理</h2>
             <p id={descriptionId}>按模块整理节点，点击数量查看节点。新增、编辑与移动均在当前工作区内完成。</p>
           </div>
-          <button type="button" className="audit-dialog-close-icon" onClick={onClose} aria-label="关闭">
+          <Button {...actionStyle("ghost")} htmlType="button" className="audit-dialog-close-icon" onClick={onClose} aria-label="关闭">
             <CircleX size={22} strokeWidth={1.75} aria-hidden="true" />
-          </button>
+          </Button>
         </div>
 
         <div className="param-admin-module-dialog-body">
@@ -205,10 +208,10 @@ export function DebugModuleManagementDialog({
               placeholder="搜索名称、描述或范围"
               ariaLabel="搜索模块"
             />
-            <button className="button primary" type="button" disabled={!canEdit} onClick={startAddRoot}>
+            <Button {...actionStyle("primary")} htmlType="button" disabled={!canEdit} onClick={startAddRoot}>
               <Plus size={16} aria-hidden="true" />
               新增根模块
-            </button>
+            </Button>
           </div>
 
           <HorizontalDragScroll className="param-admin-module-table-wrap" aria-label="模块列表">
@@ -285,9 +288,9 @@ export function DebugModuleManagementDialog({
         </div>
 
         <div className="dialog-actions">
-          <button className="button primary" type="button" onClick={onClose}>
+          <Button {...actionStyle("outline")} htmlType="button" onClick={onClose}>
             完成
-          </button>
+          </Button>
         </div>
         </>
       )}
@@ -336,6 +339,6 @@ export function DebugModuleManagementDialog({
         onConfirm={(parentId) => onMoveModule(moveTarget.id, parentId)}
       />
     ) : null}
-    </>
+    </DesignProvider>
   );
 }

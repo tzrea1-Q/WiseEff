@@ -1,3 +1,6 @@
+import { Button } from "antd";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { Download } from "lucide-react";
 import { useState } from "react";
 
@@ -100,7 +103,7 @@ export function LocalDeviceBridgeToolsPanel({
   };
 
   return (
-    <div className="local-device-bridge-tools-panel" aria-label="调试工具状态">
+    <DesignProvider><div className="local-device-bridge-tools-panel" aria-label="调试工具状态">
       <div className="local-device-bridge-tools-panel__head">
         <div>
           <strong>设备调试工具</strong>
@@ -112,15 +115,14 @@ export function LocalDeviceBridgeToolsPanel({
           </p>
         </div>
         {panelStatus === "tools_missing" ? (
-          <button
-            className="button subtle"
-            type="button"
+          <Button {...actionStyle("outline")}
+            htmlType="button"
             disabled={installRunning}
             onClick={() => void handleInstall()}
           >
             <Download size={14} aria-hidden="true" />
             {installRunning ? "安装进行中…" : "安装调试工具"}
-          </button>
+          </Button>
         ) : null}
       </div>
       {installRunning ? <p role="status">{installProgress || "Bridge 正在安装调试工具，请保持程序运行。"}</p> : null}
@@ -148,6 +150,6 @@ export function LocalDeviceBridgeToolsPanel({
         }}
         onCancel={() => setInstallConfirmOpen(false)}
       />
-    </div>
+    </div></DesignProvider>
   );
 }

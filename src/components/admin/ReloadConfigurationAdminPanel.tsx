@@ -1,3 +1,6 @@
+import { Button, Input, Tag } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { RefreshCw } from "lucide-react";
 
@@ -6,11 +9,7 @@ import type { OrganisationReloadConfiguration, ReloadConfigurationContract } fro
 import { isStreamingKernelLogCommand, KERNEL_LOG_COMMAND_ALLOWLIST } from "@/domain/dtsReload/types";
 import { isAllowedKernelLogCommand } from "@wiseeff/device-command-core/kernelLogCommand";
 import { DebugAdminSelectControl } from "@/components/admin/DebugAdminSelectControl";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { SettingsFormPage, SettingsFormSection, useDirtyState } from "@/components/layout/SettingsFormPage";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { formatAuditAbsoluteTime } from "@/domain/audit/formatAuditTime";
 import "./reload-configuration.css";
@@ -207,13 +206,13 @@ export function ReloadConfigurationAdminPanel({
   }
 
   return (
-    <section className="reload-configuration-panel" aria-label="重载配置">
+    <DesignProvider><section className="reload-configuration-panel" aria-label="重载配置">
       <header className="reload-configuration-heading">
         <div>
           <h2>DTS 重载配置</h2>
           <p>管理本组织的设备重载默认值，修改后保存，供后续 DTS 调试使用。</p>
         </div>
-        <Button type="button" variant="outline" disabled={loading || saving} onClick={reloadConfiguration}>
+        <Button {...actionStyle("outline")} htmlType="button" disabled={loading || saving} onClick={reloadConfiguration}>
           <RefreshCw aria-hidden="true" />重新加载配置
         </Button>
       </header>
@@ -230,8 +229,9 @@ export function ReloadConfigurationAdminPanel({
         <div className="reload-configuration-form">
           <fieldset className="reload-configuration-group"><legend><span className="reload-configuration-group__step" aria-hidden="true">01</span>产物位置</legend><div className="reload-configuration-group__fields">
           <div className="reload-configuration-form__field">
-            <Label htmlFor="reload-org-destination-directory">Overlay 目标目录</Label>
+            <label data-slot="label" htmlFor="reload-org-destination-directory">Overlay 目标目录</label>
             <Input
+              data-slot="input"
               id="reload-org-destination-directory"
               aria-label="组织 Overlay 目标目录"
               className="reload-configuration-form__control mono"
@@ -249,8 +249,9 @@ export function ReloadConfigurationAdminPanel({
           </div>
 
           <div className="reload-configuration-form__field">
-            <Label htmlFor="reload-org-destination-filename">Overlay 目标文件名</Label>
+            <label data-slot="label" htmlFor="reload-org-destination-filename">Overlay 目标文件名</label>
             <Input
+              data-slot="input"
               id="reload-org-destination-filename"
               aria-label="组织 Overlay 目标文件名"
               className="reload-configuration-form__control mono"
@@ -270,8 +271,9 @@ export function ReloadConfigurationAdminPanel({
           </div></fieldset>
           <fieldset className="reload-configuration-group"><legend><span className="reload-configuration-group__step" aria-hidden="true">02</span>触发重载</legend><div className="reload-configuration-group__fields reload-configuration-group__fields--trigger">
           <div className="reload-configuration-form__field">
-            <Label htmlFor="reload-org-trigger-node-path">触发节点路径</Label>
+            <label data-slot="label" htmlFor="reload-org-trigger-node-path">触发节点路径</label>
             <Input
+              data-slot="input"
               id="reload-org-trigger-node-path"
               aria-label="组织触发节点路径"
               className="reload-configuration-form__control mono"
@@ -289,8 +291,9 @@ export function ReloadConfigurationAdminPanel({
           </div>
 
           <div className="reload-configuration-form__field">
-            <Label htmlFor="reload-org-trigger-payload">触发写入值</Label>
+            <label data-slot="label" htmlFor="reload-org-trigger-payload">触发写入值</label>
             <Input
+              data-slot="input"
               id="reload-org-trigger-payload"
               aria-label="组织触发写入值"
               className="reload-configuration-form__control mono"
@@ -310,7 +313,7 @@ export function ReloadConfigurationAdminPanel({
           </div></fieldset>
           <fieldset className="reload-configuration-group"><legend><span className="reload-configuration-group__step" aria-hidden="true">03</span>日志采集</legend><div className="reload-configuration-group__fields reload-configuration-group__fields--single">
           <div className="reload-configuration-form__field">
-            <Label htmlFor="reload-org-kernel-log-command">内核日志命令</Label>
+            <label data-slot="label" htmlFor="reload-org-kernel-log-command">内核日志命令</label>
             <DebugAdminSelectControl
               id="reload-org-kernel-log-command"
               value={organisationDraft.kernelLogCommand}
@@ -335,14 +338,14 @@ export function ReloadConfigurationAdminPanel({
       </SettingsFormSection>
       {!isDirty ? <div className="settings-form-page__save-bar" role="group" aria-label="配置保存">
         <span className={statusMessage ? "reload-configuration-status" : undefined} role="status">{statusMessage || (loading ? "正在加载配置…" : loadError ? "加载配置后可编辑" : savedConfiguration?.source === "seeded-default" ? "当前使用系统默认值，修改后可保存" : "当前没有未保存的更改")}</span>
-        <Button type="submit" disabled>保存</Button>
+        <Button {...actionStyle("primary")} htmlType="submit" disabled>保存</Button>
       </div> : null}
       </SettingsFormPage>
       {savedConfiguration ? <aside className="reload-configuration-aside" aria-label="配置预览与记录">
         <section className="reload-configuration-preview" aria-label="最终配置摘要">
           <div className="reload-configuration-panel__section-head">
             <h3>{isDirty ? "保存后的配置预览" : "当前配置摘要"}</h3>
-            {isDirty ? <Badge variant="secondary">未保存</Badge> : null}
+            {isDirty ? <Tag color="processing">未保存</Tag> : null}
           </div>
           <dl>
             <div><dt>Overlay 完整路径</dt><dd><code>{organisationDraft.destinationDirectory.trim().replace(/\/+$/, "")}/{organisationDraft.destinationFilename.trim()}</code></dd></div>
@@ -354,19 +357,19 @@ export function ReloadConfigurationAdminPanel({
         <section className="reload-configuration-record" aria-label="配置记录">
           <div className="reload-configuration-panel__section-head">
             <h3>组织默认值</h3>
-            <Badge variant={savedConfiguration.source === "seeded-default" ? "secondary" : "outline"}>
+            <Tag color={savedConfiguration.source === "seeded-default" ? "default" : "success"}>
               {savedConfiguration.source === "seeded-default" ? "系统默认" : "已保存"}
-            </Badge>
+            </Tag>
           </div>
           <p className="reload-configuration-metadata">{savedConfiguration.updatedAt ? <>
             <span>最近更新：<time dateTime={savedConfiguration.updatedAt}>{formatAuditAbsoluteTime(savedConfiguration.updatedAt)}</time></span>
             <span title={savedConfiguration.updatedByUserId ? `账户 ${savedConfiguration.updatedByUserId}` : undefined}>修改人：{updatedByName ?? (savedConfiguration.updatedByUserId ? "账户信息暂不可用" : "已删除账户")}</span>
           </> : "尚未保存组织配置，当前使用系统默认值。"}</p>
-          {canViewAudit && onNavigate ? <Button type="button" variant="outline" size="sm" onClick={() => onNavigate("/audit?app=debugging&kind=dts-reload-configuration-update")}>查看配置变更记录</Button> : null}
+          {canViewAudit && onNavigate ? <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => onNavigate("/audit?app=debugging&kind=dts-reload-configuration-update")}>查看配置变更记录</Button> : null}
         </section>
       </aside> : null}
       </div>
       <ConfirmDialog open={reloadConfirmOpen} title="重新加载并放弃当前修改？" description="重新读取服务器上的最新配置，本页尚未保存的输入将被替换。" confirmLabel="放弃并重新加载" cancelLabel="保留当前修改" tone="danger" onCancel={() => setReloadConfirmOpen(false)} onConfirm={() => { setReloadConfirmOpen(false); setLoadAttempt((attempt) => attempt + 1); }} />
-    </section>
+    </section></DesignProvider>
   );
 }

@@ -1,3 +1,6 @@
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { SearchField } from "@/components/common/SearchField";
 import { filterItems } from "@/lib/search";
 import { debugNodeSearchProfile } from "@/lib/search/profiles";
@@ -112,43 +115,39 @@ export function DebugNodeLibraryTable({
   };
 
   return (
-    <section className="debug-admin-library-table" aria-label="可调节点目录" aria-busy={loading}>
+    <DesignProvider><section className="debug-admin-library-table" aria-label="可调节点目录" aria-busy={loading}>
       <AdminListPage label="可调节点目录"
         headerContent={<h2 className="debug-node-catalog-title">可调节点目录</h2>}
         tableState={loading && nodes.length === 0 ? <SectionSkeleton label="正在加载可调节点" /> : undefined}
         headerActions={
         <div className="param-admin-library-heading-actions">
           {onExport ? (
-            <button
-              className="button subtle"
-              type="button"
+            <Button {...actionStyle("outline")} htmlType="button"
               onClick={onExport}
               disabled={!canEdit || loading}
               title={canEdit ? undefined : "缺少 debugging:admin 权限"}
             >
               导出全部节点
-            </button>
+            </Button>
           ) : null}
           {onImport ? (
-            <button
-              className="button subtle"
-              type="button"
+            <Button {...actionStyle("outline")} htmlType="button"
               onClick={onImport}
               disabled={!canEdit || loading}
               title={canEdit ? undefined : "缺少 debugging:admin 权限"}
             >
               导入节点
-            </button>
+            </Button>
           ) : null}
           {onManageModules ? (
-            <button className="button subtle" type="button" onClick={onManageModules} disabled={loading}>
+            <Button {...actionStyle("outline")} htmlType="button" onClick={onManageModules} disabled={loading}>
               模块管理
-            </button>
+            </Button>
           ) : null}
           {onCreate ? (
-            <button className="button primary" type="button" onClick={onCreate} disabled={!canEdit || loading}>
+            <Button {...actionStyle("primary")} htmlType="button" onClick={onCreate} disabled={!canEdit || loading}>
               新增节点
-            </button>
+            </Button>
           ) : null}
         </div>}
         table={{
@@ -236,9 +235,9 @@ export function DebugNodeLibraryTable({
                 onChange={(protocol) => onUpdateSearch({ protocol })}
               />
               {filtersActive ? (
-                <button aria-label="清除筛选" className="clear-filters" type="button" onClick={clearFilters}>
+                <Button {...actionStyle("link")} htmlType="button" aria-label="清除筛选" className="clear-filters" onClick={clearFilters}>
                   清除筛选
-                </button>
+                </Button>
               ) : null}
             </div>
             <span className="parameters-table-count">
@@ -261,6 +260,6 @@ export function DebugNodeLibraryTable({
           ]
         })}
       />
-    </section>
+    </section></DesignProvider>
   );
 }

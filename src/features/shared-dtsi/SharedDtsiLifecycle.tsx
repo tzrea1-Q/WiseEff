@@ -2,7 +2,9 @@ import { createGovernanceIdempotencyKey as createUuid } from "@/features/paramet
 import { useState } from "react";
 import type { SharedDtsiLifecycleInput, SharedDtsiResourceDetail } from "@wiseeff/dto-schemas";
 import type { createSharedDtsiClient } from "@/infrastructure/http/sharedDtsiClient";
-import { Button } from "@/components/ui/button";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { Button } from "antd";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { RowActionMenu } from "@/components/common/RowActionMenu";
 import { WiseEffApiError } from "@/infrastructure/http/apiClient";
@@ -37,10 +39,10 @@ export function SharedDtsiLifecycle({ client, resource, canWrite, pending, onPen
     catch(cause){setError(presentError(cause,"无法载入资源状态，请重试。"));}
     finally{onPending(false);}
   }
-  return <>
+  return <DesignProvider>
     {!inList&&retired?<p role="status">资源已停用 · 既有固定引用与历史版本可继续读取，不能新增直接或传递引用。</p>:null}
     {!inList&&!retired&&restored?<p role="status">资源已恢复，可再次建立新引用。</p>:null}
-    {canWrite && inList && <Button variant="outline" size="sm" disabled={pending} onClick={requestChange}>{label}</Button>}
+    {canWrite && inList && <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={pending} onClick={requestChange}>{label}</Button>}
     {canWrite&&!inList?<RowActionMenu label="资源操作" triggerLabel="资源更多操作" items={[
       ...(onDiscard?[{id:"discard",label:resource.currentVersion?"丢弃草稿":"删除资源包",destructive:true as const,disabled:pending || discardDisabled,onRequestConfirmation:onDiscard}]:[]),
       {id:"lifecycle",label,destructive:true as const,disabled:pending,onRequestConfirmation:requestChange}
@@ -50,6 +52,6 @@ export function SharedDtsiLifecycle({ client, resource, canWrite, pending, onPen
       :"停用后将移出默认资源列表，不能新增直接或传递引用，也不能用于新的共享发布。既有项目固定引用、历史导出及合法快照恢复会保留。此操作不移除 Catalog 组织登记，也不禁用项目节点。"}</>}
       confirmLabel={label} cancelLabel="取消" tone={retired?"primary":"danger"} pending={pending} confirmDisabled={stale} error={error}
       onCancel={()=>{if(!pending)setRequest(null);}} onConfirm={()=>void confirm()}
-      extra={stale?<Button variant="outline" disabled={pending} onClick={()=>void reload()}>重新载入状态</Button>:null} />
-  </>;
+      extra={stale?<Button {...actionStyle("outline")} htmlType="button" disabled={pending} onClick={()=>void reload()}>重新载入状态</Button>:null} />
+  </DesignProvider>;
 }

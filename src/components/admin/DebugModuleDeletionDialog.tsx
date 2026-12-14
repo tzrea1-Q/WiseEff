@@ -1,3 +1,6 @@
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { useEffect, useId, useState } from "react";
 import type { FlatModuleNode } from "@/domain/modules/moduleTree";
 import type { DebugModuleDeletionInput, DebugModuleDeletionPreview } from "@/infrastructure/http/debuggingAdminClient";
@@ -46,7 +49,7 @@ export function DebugModuleDeletionDialog({ module, modules, onPreview, onDelete
     pending={pending} confirmDisabled={loading || !preview?.canDelete} error={error} onCancel={onCancel} onConfirm={() => { void confirm(); }}
     description={<><p>仅删除此叶子分类；节点 ID、定义、设备关联和调试历史全部保留。</p>
       {loading ? <p role="status">正在核对节点和模块…</p> : preview && !empty ? <p>将迁移 {preview.nodeCount} 个节点{preview.legacyNodeCount ? `，其中 ${preview.legacyNodeCount} 个使用旧名称归属` : ""}。</p> : null}</>}
-    extra={<>
+    extra={<DesignProvider>
       {empty ? null : <div className="field"><span id={targetLabelId}>节点迁移目标</span>
         <ModuleTreeSelect mode="single" label="节点迁移目标" labelledBy={targetLabelId} nodes={modules}
           selectableIds={new Set(modules.filter(item => item.id !== module.id).map(item => item.id))}
@@ -58,9 +61,9 @@ export function DebugModuleDeletionDialog({ module, modules, onPreview, onDelete
           placeholder="未分类" includeRootOption rootOptionLabel="未分类" portalMenu />
       </div>}
       {preview?.children.length ? <div><p>仍有子模块，请先调整以下子模块：</p><ul>{preview.children.map(child =>
-        <li key={child.id}><button type="button" className="button subtle" onClick={() => onMoveChild(child.id)}>移动「{child.name}」</button></li>)}</ul></div> : null}
+        <li key={child.id}><Button {...actionStyle("outline")} htmlType="button" onClick={() => onMoveChild(child.id)}>移动「{child.name}」</Button></li>)}</ul></div> : null}
       {preview?.ambiguousNodes.length ? <div><p>同名模块使旧名称归属不明确，请先为这些节点指定模块：</p><ul>{preview.ambiguousNodes.map(node =>
-        <li key={node.id}><button type="button" className="button subtle" onClick={() => onEditNode(node.id)}>编辑「{node.name}」</button></li>)}</ul></div> : null}
-      {error ? <button type="button" className="button subtle" disabled={pending || loading} onClick={() => setAttempt(value => value + 1)}>重新预览</button> : null}
-    </>} />;
+        <li key={node.id}><Button {...actionStyle("outline")} htmlType="button" onClick={() => onEditNode(node.id)}>编辑「{node.name}」</Button></li>)}</ul></div> : null}
+      {error ? <Button {...actionStyle("outline")} htmlType="button" disabled={pending || loading} onClick={() => setAttempt(value => value + 1)}>重新预览</Button> : null}
+    </DesignProvider>} />;
 }

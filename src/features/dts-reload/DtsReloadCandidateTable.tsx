@@ -1,3 +1,6 @@
+import { Button, Checkbox } from "antd";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { Pencil } from "lucide-react";
 import { SearchField } from "@/components/common/SearchField";
 
@@ -72,8 +75,7 @@ export function DtsReloadCandidateTable({
       align: "center",
       widthClass: "dts-reload-candidate-table__select",
       render: (candidate) => (
-        <input
-          type="checkbox"
+        <Checkbox
           data-binding-id={candidate.bindingId}
           aria-label={`选择 ${candidateName(candidate)}`}
           checked={selectedBindingIds.includes(candidate.bindingId)}
@@ -149,7 +151,7 @@ export function DtsReloadCandidateTable({
   ];
 
   return (
-    <section className="parameters-table dts-reload-candidate-table-wrap" aria-label="可调试参数">
+    <DesignProvider><section className="parameters-table dts-reload-candidate-table-wrap" aria-label="可调试参数">
       <DataTable
         aria-label="可调试参数"
         className="dts-reload-candidate-table"
@@ -174,14 +176,13 @@ export function DtsReloadCandidateTable({
             </span>
             {hasActiveFilters || nameQuery.trim() ? <div className="dts-reload-active-filters" role="status">
               <span>{filterSummary || "已应用筛选"}</span>
-              {onClearFilters ? <button type="button" className="button subtle" onClick={onClearFilters}>清除全部筛选</button> : null}
+              {onClearFilters ? <Button {...actionStyle("outline")} htmlType="button" onClick={onClearFilters}>清除全部筛选</Button> : null}
             </div> : null}
           </div>
         }
         renderRowActions={(candidate) => (
-            <button
-              type="button"
-              className="button subtle dts-parameter-workbench-table__icon-action dts-reload-candidate-table__edit"
+            <Button {...actionStyle("outline")} htmlType="button"
+              className="dts-parameter-workbench-table__icon-action dts-reload-candidate-table__edit"
               aria-label={`编辑 ${candidateName(candidate)}`}
               title="编辑参数"
               onClick={(event) => {
@@ -190,9 +191,9 @@ export function DtsReloadCandidateTable({
               }}
             >
               <Pencil size={16} strokeWidth={1.9} aria-hidden="true" />
-            </button>
+            </Button>
         )}
       />
-    </section>
+    </section></DesignProvider>
   );
 }

@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { Button, Checkbox, Input, Pagination, Radio } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { useState, type ReactNode } from "react";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { SearchField } from "@/components/common/SearchField";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { directoryImportError, draftInputError, type EditableProjectSource, type ImportedProjectSource } from "./projectSourceFiles";
 
 export type DirectorySelection = {name: string; members: ImportedProjectSource[]; ignored: number};
@@ -17,7 +18,7 @@ type Props = {
 
 export function ProjectSourcePathsDialog(props: Props) {
   const importing = props.selection !== "prefix";
-  return <ModalDialog open describedBy onDismiss={props.onCancel} backdropClassName="param-admin-modal-backdrop"
+  return <DesignProvider><ModalDialog open describedBy onDismiss={props.onCancel} backdropClassName="param-admin-modal-backdrop"
     className="workbench-source-save-dialog workbench-source-save-dialog--save project-source-paths">
     {({titleId, descriptionId}) => <>
       <header className="workbench-source-save-dialog__header">
@@ -27,7 +28,27 @@ export function ProjectSourcePathsDialog(props: Props) {
       </header>
       {props.selection === "prefix" ? <PrefixForm {...props} /> : <DirectoryForm {...props} selection={props.selection} />}
     </>}
-  </ModalDialog>;
+  </ModalDialog></DesignProvider>;
+}
+
+// Keep paging local. Turning a page must not re-encode the entire source bundle
+// or limit validation, selection, and submission to the rendered paths.
+function PathList<T>({ label, paths, renderPath }: {
+  label: string; paths: T[]; renderPath: (path: T, index: number) => ReactNode;
+}) {
+  const [page, setPage] = useState(1);
+  const pageSize = 30;
+  const offset = (page - 1) * pageSize;
+  return <>
+    {paths.length > pageSize && <nav aria-label={label + "分页"}>
+      <Pagination size="small" current={page} total={paths.length} pageSize={pageSize}
+        showSizeChanger={false} showLessItems onChange={setPage} />
+    </nav>}
+    <ul className="project-source-paths__list" aria-label={label} key={page}>
+      {paths.slice(offset, offset + pageSize).map((path, i) => renderPath(path, offset + i))}
+      {!paths.length && <li>未找到匹配的路径。</li>}
+    </ul>
+  </>;
 }
 
 function DirectoryForm({selection, files, onCancel, onImport}: Props & {selection: DirectorySelection}) {
@@ -42,19 +63,20 @@ function DirectoryForm({selection, files, onCancel, onImport}: Props & {selectio
   return <>
     <div className="workbench-project-sources__body">
       <div className="workbench-project-sources__tools">
-        <label><input type="radio" name="directory-mode" checked={keep} onChange={() => setKeep(true)} />保留所选目录</label>
-        <label><input type="radio" name="directory-mode" checked={!keep} onChange={() => setKeep(false)} />仅导入目录内容</label>
+        <Radio name="directory-mode" checked={keep} onChange={() => setKeep(true)}>保留所选目录</Radio>
+        <Radio name="directory-mode" checked={!keep} onChange={() => setKeep(false)}>仅导入目录内容</Radio>
       </div>
       <p role="status">{selection.name} · 新增 {additions.length} 个，覆盖 {replacements.length} 个，忽略 {selection.ignored} 项</p>
-      <ul aria-label="导入路径" key={String(keep)}>
-        {replacements.map((path, i) => <li key={"old-" + i}><strong>覆盖</strong><code>{path}</code></li>)}
-        {additions.map((path, i) => <li key={"new-" + i}><span>新增</span><code>{path}</code></li>)}
-      </ul>
+      <PathList label="导入路径" key={String(keep)} paths={[...replacements, ...additions]}
+        renderPath={(path, index) => <li key={index}>
+          {index < replacements.length ? <strong>覆盖</strong> : <span>新增</span>}
+          <code>{path}</code>
+        </li>} />
       {problem && <p role="alert">{problem}</p>}
     </div>
     <footer className="workbench-source-save-dialog__footer">
-      <Button variant="outline" onClick={onCancel}>取消</Button>
-      <Button disabled={Boolean(problem)} onClick={() => onImport(incoming, selection.ignored)}>
+      <Button {...actionStyle("outline")} htmlType="button" onClick={onCancel}>取消</Button>
+      <Button {...actionStyle("primary")} htmlType="button" disabled={Boolean(problem)} onClick={() => onImport(incoming, selection.ignored)}>
         {replacements.length ? "确认导入并覆盖 " + replacements.length + " 个文件" : "确认导入"}
       </Button>
     </footer>
@@ -91,21 +113,21 @@ function PrefixForm({files, required, onCancel, onRename}: Props) {
       <label>目录前缀<Input value={prefix} placeholder="例如 lcdkit3.0" maxLength={240} onChange={event => setPrefix(event.target.value)} /></label>
       <SearchField ariaLabel="筛选待移动文件" placeholder="按原路径筛选" value={filter} onValueChange={setFilter} />
       <div className="workbench-project-sources__heading">
-        <label><input type="checkbox" checked={all} disabled={!visible.length} onChange={() => toggle(visible, !all)} />全选筛选结果（{visible.length}）</label>
+        <Checkbox checked={all} indeterminate={!all && visible.some(file => checked.has(file.key))}
+          disabled={!visible.length} onChange={() => toggle(visible, !all)}>全选筛选结果（{visible.length}）</Checkbox>
         <span>已选 {checked.size} 个文件</span>
       </div>
-      <ul aria-label="待移动文件">
-        {visible.map(file => <li key={file.key}><label>
-          <input type="checkbox" aria-label={file.sourceName} checked={checked.has(file.key)} onChange={event => toggle([file], event.target.checked)} />
-          <code>{directory && checked.has(file.key) && <b>{directory}/</b>}{file.sourceName}</code>
-        </label></li>)}
-        {!visible.length && <li>未找到匹配的路径。</li>}
-      </ul>
+      <PathList label="待移动文件" key={filter} paths={visible} renderPath={file =>
+        <li key={file.key}>
+          <Checkbox aria-label={file.sourceName} checked={checked.has(file.key)} onChange={event => toggle([file], event.target.checked)}>
+            <code>{directory && checked.has(file.key) && <b>{directory}/</b>}{file.sourceName}</code>
+          </Checkbox>
+        </li>} />
       {problem && <p role="alert">{problem}</p>}
     </div>
     <footer className="workbench-source-save-dialog__footer">
-      <Button variant="outline" onClick={onCancel}>取消</Button>
-      <Button disabled={!first || !directory || Boolean(problem)} onClick={() => first && onRename(members, nextRequired, first, checked.size)}>应用前缀</Button>
+      <Button {...actionStyle("outline")} htmlType="button" onClick={onCancel}>取消</Button>
+      <Button {...actionStyle("primary")} htmlType="button" disabled={!first || !directory || Boolean(problem)} onClick={() => first && onRename(members, nextRequired, first, checked.size)}>应用前缀</Button>
     </footer>
   </>;
 }

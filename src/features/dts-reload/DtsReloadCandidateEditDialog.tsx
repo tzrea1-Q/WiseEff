@@ -1,10 +1,11 @@
+import { Button, Input } from "antd";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { useEffect, useId, useState } from "react";
 
 import { ParameterValueDiff } from "@/components/ParameterValueDiff";
 import { ParameterInspectorDialog } from "@/components/parameters/ParameterInspectorDialog";
-import { Button } from "@/components/ui/button";
 import { TabPanel } from "@/components/ui/tab-panel";
-import { Textarea } from "@/components/ui/textarea";
 import { ViewSwitch } from "@/components/ui/view-switch";
 import { complexEditorRows } from "@/parameterValueKind";
 import { dtsValuesEquivalent } from "@/domain/parameter-topology/dtsValueEquality";
@@ -110,7 +111,7 @@ export function DtsReloadCandidateEditDialog({
     : debugValue !== initialDebugValue && dtsValuesEquivalent(debugValue, initialDebugValue) ? "取值未变"
     : debugValue !== initialDebugValue ? "尚未加入本轮" : alreadyInBatch ? "已加入本轮" : "库基线";
   return (
-    <ParameterInspectorDialog
+    <DesignProvider><ParameterInspectorDialog
       title={title}
       propertyKey={candidate.propertyKey}
       subtitle={projectName ?? candidate.projectId}
@@ -125,8 +126,8 @@ export function DtsReloadCandidateEditDialog({
         }))} />}
       feedback={<p>{editable ? "调试值仅用于本轮重载。预检通过后，仍需确认部署到设备。" : "参数详情仅供查看。"}</p>}
       actions={<>
-        <Button variant="outline" onClick={onClose}>{editable ? "取消" : "关闭"}</Button>
-        {editable ? <Button onClick={submit} disabled={!canSubmit || Boolean(validationError)}
+        <Button {...actionStyle("outline")} htmlType="button" onClick={onClose}>{editable ? "取消" : "关闭"}</Button>
+        {editable ? <Button {...actionStyle("primary")} htmlType="button" onClick={submit} disabled={!canSubmit || Boolean(validationError)}
           title={!debugValue.trim() ? "请先输入调试值" : !canSubmit ? "调试值与库基线相同，无需加入本轮" : undefined}>
           {submitLabel}
         </Button> : null}
@@ -148,7 +149,7 @@ export function DtsReloadCandidateEditDialog({
               {candidate.debuggable ? "当前状态下仅可查看参数详情。" : dtsReloadBlockReasonLabels[candidate.blockReason ?? "unsupported-value-shape"]}
             </p> : null}
             <label htmlFor={fieldId}>调试值{candidate.unit ? ` · ${candidate.unit}` : ""}</label>
-            <Textarea
+            <Input.TextArea data-slot="textarea"
               id={fieldId}
               aria-label={`${title} 调试值`}
               aria-describedby={`${fieldId}-format${error ? ` ${fieldId}-error` : ""}`}
@@ -197,9 +198,9 @@ export function DtsReloadCandidateEditDialog({
             </dd></div>
             <div><dt>时间</dt><dd>{formatAttemptedAt(lastReload.attemptedAt)}</dd></div>
           </dl>
-          {onOpenHistoryRun ? <Button variant="outline" onClick={() => onOpenHistoryRun(lastReload.runId)}>查看该次运行详情</Button> : null}
+          {onOpenHistoryRun ? <Button {...actionStyle("outline")} htmlType="button" onClick={() => onOpenHistoryRun(lastReload.runId)}>查看该次运行详情</Button> : null}
         </section>
       </TabPanel> : null}
-    </ParameterInspectorDialog>
+    </ParameterInspectorDialog></DesignProvider>
   );
 }

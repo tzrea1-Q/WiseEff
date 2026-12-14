@@ -110,4 +110,25 @@ describe("DTS reload result presentation", () => {
     expect(formatAttemptedAt("invalid-date")).toBe("invalid-date");
     expect(formatAttemptedAt(run.createdAt)).toMatch(/2026\/10\/15/);
   });
+
+  it("keeps the first candidate label per key and refreshes it without losing history selection", async () => {
+    const user = userEvent.setup();
+    const item: DtsReloadRunListItem = { ...run, deviceId: "demo", targetCount: 2,
+      propertyKeys: ["fcp_support", "key_without_definition"], integrityCheck: null };
+    const onFilterDeviceChange = vi.fn(), onOpenRun = vi.fn();
+    const props = { historyItems: [item], historyLoading: false, historyLoadingMore: false, historyError: "",
+      historyNextCursor: null, historyFilterDevice: false, deviceId: "demo", activeRunId: run.id,
+      onFilterDeviceChange, onOpenRun, onLoadMore: vi.fn(), onRetry: vi.fn() };
+    const updated = { ...candidates[0]!, displayName: "新名称" };
+    const view = render(<RunHistorySection {...props} candidates={[...candidates, updated]} />);
+    expect(screen.getByRole("button", { name: /FCP 支持、key_without_definition/ })).toHaveAttribute("aria-current", "true");
+    await user.click(screen.getByRole("checkbox", { name: "仅显示当前设备的运行" }));
+    expect(onFilterDeviceChange).toHaveBeenCalledExactlyOnceWith(true);
+    expect(onOpenRun).not.toHaveBeenCalled();
+    view.rerender(<RunHistorySection {...props} candidates={[updated]} />);
+    const row = screen.getByRole("button", { name: /新名称、key_without_definition/ });
+    expect(row).toHaveAttribute("aria-current", "true");
+    await user.click(row);
+    expect(onOpenRun).toHaveBeenCalledExactlyOnceWith(run.id);
+  });
 });
