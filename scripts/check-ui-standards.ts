@@ -2,7 +2,8 @@ import { readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import ts from "typescript";
-import { scanPilot } from "./antd-pilot";
+import { scanDesignSystem } from "./design-system";
+import { checkLegacyUsage } from "./ui-legacy-usage";
 
 /*
  * UI standards ratchet gate (`npm run ui:check`).
@@ -35,7 +36,7 @@ export type UiRuleId =
   | "hand-rolled-backdrop"
   | "english-chrome"
   | "native-select"
-  | "antd-pilot";
+  | "design-system";
 
 export const uiRuleIds: UiRuleId[] = [
   "raw-color",
@@ -49,7 +50,7 @@ export const uiRuleIds: UiRuleId[] = [
   "hand-rolled-backdrop",
   "english-chrome",
   "native-select",
-  "antd-pilot"
+  "design-system"
 ];
 
 export const ruleGuidance: Record<UiRuleId, string> = {
@@ -73,7 +74,7 @@ export const ruleGuidance: Record<UiRuleId, string> = {
     "All dialogs go through ModalDialog/ConfirmDialog; never hand-roll a modal-backdrop div. See docs/design-docs/ui-design-system.md §Component Standards / Dialogs.",
   "english-chrome":
     "UI copy is Chinese-first; table chrome and relative times go through shared formatters and product language. See docs/design-docs/ui-design-system.md §Content and Language.",
-  "antd-pilot": "Keep Ant Design scoped to pilot surfaces under PilotProvider. Use controlled Ant controls and no global reset.",
+  "design-system": "Keep Ant Design scoped to registered surfaces under DesignProvider. Use controlled Ant controls and no global reset.",
   "native-select":
     "Use SelectControl for single selection, ColumnFilter for multi-value column filters, or ModuleTreeSelect for module trees (src/components/common and src/components/ColumnFilter.tsx). Native platform exceptions need an exact path and reviewed reason in nativeSelectExceptions; never increase the zero baseline. See docs/FRONTEND.md §Shared selection controls."
 };
@@ -152,7 +153,7 @@ interface CssBlock {
  * declaration at a time (declarations may span lines). One pass per file.
  */
 export function scanCssContent(filePath: string, content: string): UiViolation[] {
-  const violations = scanPilot(filePath, content);
+  const violations = scanDesignSystem(filePath, content);
   const blockStack: CssBlock[] = [];
   let inComment = false;
   let stringDelimiter: '"' | "'" | null = null;
@@ -399,7 +400,7 @@ export function extractTsxLineViews(content: string): TsxLineViews[] {
 }
 
 export function scanTsContent(filePath: string, content: string): UiViolation[] {
-  const violations = scanPilot(filePath, content);
+  const violations = scanDesignSystem(filePath, content);
   const isTsx = filePath.endsWith(".tsx");
   const views = extractTsxLineViews(content);
 
@@ -478,7 +479,7 @@ async function collectFiles(root: string, directory: string, extensions: string[
   return files.sort();
 }
 
-export async function collectUiStandardsViolations(root = process.cwd()): Promise<UiViolation[]> {
+export async function collectUiStandardsViolations(root = process.cwd(), reductions?: string[]): Promise<UiViolation[]> {
   const [cssFiles, tsFiles] = await Promise.all([
     collectFiles(root, "src", [".css"]),
     collectFiles(root, "src", [".ts", ".tsx"])
@@ -496,7 +497,8 @@ export async function collectUiStandardsViolations(root = process.cwd()): Promis
   await Promise.all(
     tsFiles.map(async (filePath) => {
       const content = await readFile(filePath, "utf8");
-      violations.push(...scanTsContent(toPosix(path.relative(root, filePath)), content));
+      const file = toPosix(path.relative(root, filePath));
+      violations.push(...scanTsContent(file, content), ...checkLegacyUsage(file, content, reductions));
     })
   );
 
@@ -653,7 +655,9 @@ async function runCheck(root: string): Promise<number> {
     return 1;
   }
 
-  const violations = await collectUiStandardsViolations(root);
+  const reductions: string[] = [];
+  const violations = await collectUiStandardsViolations(root, reductions);
+  if (reductions.length) console.warn("Reduce scripts/ui-legacy-usage.json limits:\n" + reductions.sort().join("\n"));
   const comparisons = compareWithBaseline(violations, baseline);
   const { text, failed } = formatComparisonReport(comparisons);
 

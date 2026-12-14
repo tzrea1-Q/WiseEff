@@ -100,6 +100,9 @@
   --space-10: 40px;
   --space-12: 48px;
   --space-16: 64px;
+  --control-height-sm: 28px;
+  --control-height-md: var(--space-8);
+  --control-height-lg: 36px;
   --overview-tile-min-width: 160px;
   --overview-content-min-width: 400px;
 

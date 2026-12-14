@@ -7,7 +7,7 @@ import { SearchField } from "@/components/common/SearchField";
 import { SettingsFormPage, SettingsFormSection, useDirtyState } from "@/components/layout/SettingsFormPage";
 import { requestSettingsLeave } from "@/application/settingsFormNavigation";
 import { Button, Checkbox, Table, Tag, type TableColumnsType } from "antd";
-import { PilotProvider } from "@/components/antd-pilot/PilotProvider";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
 import {
   createUserGovernanceClient,
   type ProjectWorkflowRoleId,
@@ -176,7 +176,7 @@ export function ProjectReviewRolesPanel({ projectId, projectName = projectId, us
     }))
   ];
 
-  return <PilotProvider><div className="project-review-roles-panel">
+  return <DesignProvider><div className="project-review-roles-panel">
     <div className="project-review-roles__header">
       <Button icon={<ArrowLeft size={16} aria-hidden="true" />} onClick={onBack} disabled={busy}>{backLabel}</Button>
       <Button icon={<RefreshCw size={16} aria-hidden="true" />} disabled={busy} onClick={async () => { if (await requestSettingsLeave()) void loadData(); }}>刷新</Button>
@@ -247,5 +247,5 @@ export function ProjectReviewRolesPanel({ projectId, projectName = projectId, us
           <dl><dt>变更前</dt><dd>{change.currentRoles.map((role) => ROLE_LABELS[role]).join("、") || "未配置"}</dd>
             <dt>变更后</dt><dd>{change.nextRoles.map((role) => ROLE_LABELS[role]).join("、") || "移除本项目全部审核职责"}</dd></dl>
         </li>)}</ul></div>} /> : null}
-  </div></PilotProvider>;
+  </div></DesignProvider>;
 }

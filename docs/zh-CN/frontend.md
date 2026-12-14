@@ -501,14 +501,21 @@ npm run test:e2e
 VITE_WISEEFF_RUNTIME_MODE=mock npm test
 ```
 
-## Ant Design 局部试点
+## 新需求的设计体系
 
-按[试点计划](exec-plans/active/2026-12-13-antd-pilot.md)推进。应用外壳和其余页面沿用原有组件体系。试点五个文件由 `scripts/antd-pilot.ts` 列出。在 PilotProvider 中按名引入 antd 组件，沿用根节点主题、中文和紧凑布局。禁止引入全局重置样式或使用静态弹窗和消息接口。继续复用 SelectControl、SearchField、ConfirmDialog 和 ColumnFilter。
+按照 [P2 / P3 计划](exec-plans/active/2026-12-13-design-system.md)延续[首轮试点](exec-plans/active/2026-12-13-antd-pilot.md)。新增按需加载的业务界面默认采用 Ant Design 6 通用控件。启动外壳保持独立。存量界面按功能完整迁移，覆盖禁用、等待、错误和恢复。专业编辑器、数据归属、路由和权限保持原样。
 
-| 模式 | 参考实现 | 约束 |
+| 任务 | 复用入口 | 参考与约束 |
 | --- | --- | --- |
-| 设置页 | ProjectReviewRolesPanel 与 SettingsFormPage | 职责矩阵受控，搜索保留草稿，使用同一保存与确认流程 |
-| 编辑器 | 现有弹窗中的 DefinitionEditorBody | 受控字段只读取修订草稿，保留冲突恢复与项目分组预览 |
-| 工作台 | DtsParameterWorkbench 与 NavigatorWorkbench | 主操作置于工具栏，范围与重置放在上下文区，结果下方复用 ParameterTablePager。远程翻页只调用分页回调 |
+| 浏览和筛选 | AdminListPage、ListFilters 和 DataTable | FeedbackAdminPage 持有 URL 和查询状态，重置后焦点回到搜索框。 |
+| 修改设置 | SettingsFormPage | ProjectReviewRolesPanel 在筛选时保留成员编辑，共用离开保护。 |
+| 弹窗编辑 | FormDialog 和 ModalDialog | ExperienceRegistrationSettings 持有草稿并处理写入错误。只读时省略 submit，保存中禁止关闭。 |
+| 对照和编辑 | NavigatorWorkbench | DtsParameterWorkbench 保留远端分页和可调导航。DefinitionEditorBody 只保留一份修订草稿。 |
+| 概览 | OverviewPage | 依次提供摘要、内容和快捷操作，区分无样本和零值。 |
 
-交付前运行 ui:check。检查焦点、禁用与错误状态、双主题和紧凑窗口。扩大试点范围时同步修改清单、补充测试并检查包体。
+### 新页面交付步骤
+
+1. 从 components/layout 选取页面模板。保留 SearchField、SelectControl、ColumnFilter、树选择器、ViewSwitch、ConfirmDialog 和既有消息通道。新增受控字段组可使用 Ant Form，避免嵌套表单和重复草稿。超出共享单选契约的新增选择需求可用 Ant Select。禁止业务代码直接使用原始 Modal、Drawer、静态消息、深层导入或全局重置。
+2. 将直接使用方登记到 scripts/design-system.ts 的 surfaces，通过具名导入在 DesignProvider 内使用控件。模板按文件直接引用，避免启动外壳加载 Ant。主题入口负责根变量、中文和弹层位置。主操作标注 data-primary-action="true"。只有现有能力确实不足时才扩展控件，并说明维护归属、键盘行为及测试。
+3. 运行 npm run ui:check 和 npm run build。scripts/ui-legacy-usage.json 按生产 TS 和 TSX 文件和类型限制旧组件直接导入和 JSX 用量，同时限制新增旧基础组件文件和 Page.tsx 布局例外。迁移时同步下调，禁止在不同控件或文件间挪用额度。文件命名和静态检查无法证明运行时主题覆盖或交互质量。浏览器需覆盖浅深主题、键盘、等待、空态与重试。
+4. 生产构建对入口的同步 JS 依赖去重，禁止包含 antd 与 Ant 图标。基于 fec080b 约 829 KiB 设置 860 KiB 初始上限，按 gzip 9 级留出正常构建波动。使用 vite build --manifest 单独统计各路由扣除入口后的同步依赖，共享分块不能累加。推广前另测真实首访速度。

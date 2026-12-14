@@ -2,6 +2,7 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { checkLegacyUsage } from "./ui-legacy-usage";
 import {
   buildBaseline,
   collectUiStandardsViolations,
@@ -446,23 +447,55 @@ describe("buildBaseline", () => {
   });
 });
 
-describe("Ant Design pilot guard", () => {
+describe("Ant Design boundary", () => {
   const path = "src/components/ParameterTablePager.tsx";
-  const scan = (source: string, file = path) => scanTsContent(file, source).filter(item => item.rule === "antd-pilot");
-  it("keeps ordinary app code and the pilot separate", () => {
-    expect(scan('import { Button } from "antd"; const x = <PilotProvider><Button /></PilotProvider>')).toEqual([]);
+  const scan = (source: string, file = path) => scanTsContent(file, source).filter(item => item.rule === "design-system");
+  it("keeps the app shell and feature controls separate", () => {
+    expect(scan('import { Button } from "antd"; const x = <DesignProvider><Button /></DesignProvider>')).toEqual([]);
     expect(scan('import { Button } from "antd";', "src/App.tsx")).toHaveLength(1);
     expect(scan('export { Button } from "antd";', "src/ui.ts")).toHaveLength(1);
     expect(scan('const x = import("antd");', "src/main.tsx")).toHaveLength(1);
     expect(scan('const x = <button />;', "src/features/legacy.tsx")).toEqual([]);
-    expect(scan('import "antd/dist/reset.css"; const x = <PilotProvider>content</PilotProvider>;')).toHaveLength(1);
+    expect(scan('import "antd/dist/reset.css"; const x = <DesignProvider>content</DesignProvider>;')).toHaveLength(1);
     expect(scanCssContent("src/styles.css", '@import "antd/dist/reset.css";')).toHaveLength(1);
   });
   it("detects missing providers, mixed controls and direct native markup", () => {
-    expect(scan('import { message as notify } from "antd"; const x = <PilotProvider>content</PilotProvider>;')).toHaveLength(1);
-    expect(scan('import * as Ant from "antd"; const x = <PilotProvider>content</PilotProvider>;')).toHaveLength(1);
-    expect(scan('import { PilotProvider } from "./PilotProvider.tsx";', "src/App.tsx")).toHaveLength(1);
+    expect(scan('import { message as notify } from "antd"; const x = <DesignProvider>content</DesignProvider>;')).toHaveLength(1);
+    expect(scan('import * as Ant from "antd"; const x = <DesignProvider>content</DesignProvider>;')).toHaveLength(1);
+    expect(scan('import { DesignProvider } from "./DesignProvider.tsx";', "src/App.tsx")).toHaveLength(1);
     expect(scan('const x = <Button />;')[0]?.detail).toMatch(/Missing/);
-    expect(scan('import { Button } from "@/components/ui/button"; const x = <PilotProvider><input /><button/></PilotProvider>')).toHaveLength(3);
+    expect(scan('import { Button } from "@/components/ui/button"; const x = <DesignProvider><input /><button/></DesignProvider>')).toHaveLength(3);
+  });
+  it("enables form, selection and feedback controls without a second overlay system", () => {
+    expect(scan('import { Alert, Form, Select, Switch } from "antd"; const x = <DesignProvider><Form /></DesignProvider>')).toEqual([]);
+    expect(scan('import { Modal } from "antd"; const x = <DesignProvider>content</DesignProvider>')).toHaveLength(1);
+    expect(scan('import Button from "antd/es/button"; const x = <DesignProvider>content</DesignProvider>')).toHaveLength(1);
+  });
+});
+
+describe("legacy UI inventory", () => {
+  it("blocks indirect re-exports and reports lower limits without counting CSS", () => {
+    expect(checkLegacyUsage("src/features/legacy.ts", 'export { Button } from "@/components/ui/button";')).toHaveLength(1);
+    expect(checkLegacyUsage("src/app/routes.ts", 'import "@/components/ui/view-switch.css";')).toEqual([]);
+    const reductions: string[] = [];
+    checkLegacyUsage("src/OrganizationPage.tsx", "export const panel = null", reductions);
+    expect(reductions).toContain("src/OrganizationPage.tsx input: 1 → 0");
+  });
+  it("rejects adding controls even when another control is removed in the same file", () => {
+    const path = "src/OrganizationPage.tsx";
+    expect(checkLegacyUsage(path, 'import { AdminListPage as List } from "@/components/layout"; const x = <List><button /></List>'))
+      .toEqual([expect.objectContaining({ detail: expect.stringContaining("Legacy button") })]);
+  });
+  it("checks actual page template usage and legacy JSX aliases, with isolated test fixtures", () => {
+    const page = 'import { OverviewPage } from "@/components/layout"; import { Button as Save } from "@/components/ui/button"; const x = <Save/>';
+    expect(checkLegacyUsage("src/features/NewPage.tsx", page).map(item => item.detail))
+      .toEqual([expect.stringContaining("import:ui/button"), expect.stringContaining("Legacy ui/button"), "Use a shared page template"]);
+    expect(checkLegacyUsage("src/features/NewPage.test.tsx", page)).toEqual([]);
+    expect(checkLegacyUsage("src/components/ui/new.tsx", "export const New = () => null")).toHaveLength(1);
+  });
+  it("runs the growth check in the repository scan", async () => {
+    const root = await createTempRoot();
+    await write(root, "src/features/New.tsx", "const x = <textarea />");
+    expect(await collectUiStandardsViolations(root)).toEqual([expect.objectContaining({ rule: "design-system" })]);
   });
 });

@@ -1,6 +1,6 @@
 # WiseEff UI architecture and Ant Design pilot
 
-[中文](../../zh-CN/exec-plans/active/2026-12-13-antd-pilot.md) · Base ba9c265 · Pilot in progress
+[中文](../../zh-CN/exec-plans/active/2026-12-13-antd-pilot.md) · Base ba9c265 · First release merged. See the [design system plan](2026-12-13-design-system.md).
 
 ## Scope and decision
 

@@ -1,5 +1,5 @@
 import { Button } from "antd";
-import { PilotProvider } from "@/components/antd-pilot/PilotProvider";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { NavigatorWorkbench } from "@/components/layout/NavigatorWorkbench";
 import { SectionEmpty } from "@/components/common/SectionState";
 import { useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
@@ -684,7 +684,7 @@ export function DtsParameterWorkbench({
       data-revision-id={revisionId}
     >
       {/* The shell TopBar owns the page title; the workbench starts at the toolbar. */}
-      <PilotProvider>
+      <DesignProvider>
       <NavigatorWorkbench pageKey="parameters" navigatorLabel={remotePage ? "本页模块" : "模块导航"} resizableNavigator
         taskLabel={resultsMode === "parameters" ? "DTS 参数列表" : "DTS 源码结果"}
         taskClassName="dts-workbench-list"
@@ -849,7 +849,7 @@ export function DtsParameterWorkbench({
             />
           ) : null}
       </NavigatorWorkbench>
-      </PilotProvider>
+      </DesignProvider>
       {footerContent ? (
         <div className="dts-parameter-workbench__footer">
           {footerContent}
