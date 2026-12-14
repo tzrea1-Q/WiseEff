@@ -1,3 +1,6 @@
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { useId, useState } from "react";
 import { Check, ChevronDown, LockKeyhole, MessageSquare, RotateCcw } from "lucide-react";
 import type { ProductFeedbackAttachment, ProductFeedbackProgressEvent } from "@/domain/productFeedback/types";
@@ -15,8 +18,8 @@ export function FeedbackProgressTimeline({
   className,
   initialVisibleCount,
   attachments = [],
-  getAttachmentObjectUrl
-  ,onDeleteAttachment
+  getAttachmentObjectUrl,
+  onDeleteAttachment
 }: {
   events?: ProductFeedbackProgressEvent[] | null;
   isAdmin?: boolean;
@@ -60,7 +63,7 @@ export function FeedbackProgressTimeline({
   const expanded = expandedFor === feedbackId;
   const shownEvents = (expanded ? [...visibleEvents] : visibleEvents.slice(hiddenCount)).reverse();
   return (
-    <div className={cn("feedback-timeline-wrap", className)}>
+    <DesignProvider><div className={cn("feedback-timeline-wrap", className)}>
     <ol id={listId} aria-label="反馈处理记录" className="feedback-timeline">
       {shownEvents.map((event) => (
         <li key={event.id} className="feedback-timeline__event">
@@ -101,7 +104,7 @@ export function FeedbackProgressTimeline({
         </li>
       ))}
     </ol>
-      {hiddenCount > 0 && <button type="button" className="feedback-timeline__expand" aria-expanded={expanded} aria-controls={listId} onClick={() => setExpandedFor(expanded ? null : feedbackId)}><ChevronDown size={14} />{expanded ? "收起较早记录" : `查看更早的 ${hiddenCount} 条记录`}</button>}
-    </div>
+      {hiddenCount > 0 && <Button {...actionStyle("link", "sm")} htmlType="button" className="feedback-timeline__expand" aria-expanded={expanded} aria-controls={listId} onClick={() => setExpandedFor(expanded ? null : feedbackId)}><ChevronDown size={14} />{expanded ? "收起较早记录" : `查看更早的 ${hiddenCount} 条记录`}</Button>}
+    </div></DesignProvider>
   );
 }

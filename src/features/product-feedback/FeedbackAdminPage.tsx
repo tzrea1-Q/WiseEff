@@ -6,6 +6,7 @@ import { productFeedbackStatuses, productFeedbackStatusLabels, productFeedbackTy
 import type { Column } from "@/components/admin";
 import { Button } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { ListFilters } from "@/components/design-system/ListFilters";
 import { AdminListPage } from "@/components/layout/AdminListPage";
 import { SectionSkeleton } from "@/components/common/SectionState";
@@ -245,13 +246,13 @@ export function FeedbackAdminPage({ productFeedbackRepository, search, onSearchC
         </Button>;
       })}
     </div>
-    {statsError ? <p className="feedback-admin-load-hint" role="status">{statsError}<Button type="text" size="small" onClick={() => void refreshStats()}>重试统计</Button></p> : null}
+    {statsError ? <p className="feedback-admin-load-hint" role="status">{statsError}<Button {...actionStyle("ghost", "sm")} htmlType="button" onClick={() => void refreshStats()}>重试统计</Button></p> : null}
     <AdminListPage label="产品反馈记录"
       headerContent={<div><p className="feedback-admin-list-title">反馈工作台</p><p>先查看问题与证据，再同步进展、结论和后续安排。</p></div>}
-      headerActions={<Button variant="outlined" data-slot="button" data-variant="outline" size="small"
+      headerActions={<Button {...actionStyle("outline", "sm")} htmlType="button"
         onClick={() => void loadFeedback()} disabled={loading} aria-busy={loading || undefined}
         icon={<RefreshCw size={16} aria-hidden />}>{loading ? "加载中…" : "刷新"}</Button>}
-      notice={errorMessage ? <p role="alert" className="text-destructive">{errorMessage}<Button type="text" size="small" onClick={() => void loadFeedback()} disabled={loading}>重新加载</Button></p> : undefined}
+      notice={errorMessage ? <p role="alert" className="text-destructive">{errorMessage}<Button {...actionStyle("ghost", "sm")} htmlType="button" onClick={() => void loadFeedback()} disabled={loading}>重新加载</Button></p> : undefined}
       tableState={loading && rows.length === 0 ? <SectionSkeleton label="正在加载全部反馈" /> : undefined}
       table={{ ariaLabel: "产品反馈记录", rows: filteredRows, rowKey: (item) => item.id, columns, onRowClick: (item) => changeLocation({ id: item.id }), selectedRowKey: location.id ?? undefined, pageSize: 10 }}
       rowActions={(item) => ({ label: `反馈 ${item.id} 操作`, primaryAction: { id: "view", label: "查看", onSelect: () => changeLocation({ id: item.id }) }, items: [] })}

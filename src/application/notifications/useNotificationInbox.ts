@@ -13,34 +13,51 @@ export function useNotificationInbox(client: NotificationsClient = createNotific
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const writing = useRef(false);
+  const refreshAfterWrite = useRef(false);
+  const counts = useRef(0);
+  const lists = useRef(0);
   const clientRef = useRef(client);
   clientRef.current = client;
 
   const refreshUnreadCount = useCallback(async () => {
+    if (writing.current) return;
+    const request = ++counts.current;
     try {
       const result = await clientRef.current.getUnreadCount();
-      setUnreadCount(result.count);
-      setError("");
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "无法加载通知");
+      if (request === counts.current) setUnreadCount(result.count);
+    } catch {
+      // Retain the last known count. Polling cannot replace the inbox error or hide a valid list.
     }
   }, []);
 
   const refreshItems = useCallback(async () => {
+    if (writing.current) {
+      refreshAfterWrite.current = true;
+      setLoading(true);
+      return;
+    }
+    const request = ++lists.current;
     setLoading(true);
     try {
       const result = await clientRef.current.listNotifications({ limit: 20 });
+      if (request !== lists.current) return;
       setItems(result.items);
       setError("");
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "无法加载通知");
+      if (request === lists.current) setError(caught instanceof Error ? caught.message : "无法加载通知");
     } finally {
-      setLoading(false);
+      if (request === lists.current) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void refreshUnreadCount();
+    if (!saving) void refreshUnreadCount();
+  }, [saving, refreshUnreadCount]);
+
+  useEffect(() => {
     const intervalId = window.setInterval(() => void refreshUnreadCount(), unreadPollIntervalMs);
     const handleFocus = () => void refreshUnreadCount();
     window.addEventListener("focus", handleFocus);
@@ -53,39 +70,43 @@ export function useNotificationInbox(client: NotificationsClient = createNotific
   useEffect(() => {
     if (!open) return;
     void refreshItems();
+    return () => {
+      ++lists.current;
+      refreshAfterWrite.current = false;
+    };
   }, [open, refreshItems]);
 
-  const markRead = useCallback(async (notificationId: string) => {
-    const previousItems = items;
-    const previousUnread = unreadCount;
-    setItems((current) =>
-      current.map((item) => (item.id === notificationId ? { ...item, readAt: new Date().toISOString() } : item))
-    );
-    setUnreadCount((current) => Math.max(0, current - (previousItems.find((item) => item.id === notificationId && !item.readAt) ? 1 : 0)));
-
+  const saveRead = useCallback(async (notificationId?: string) => {
+    if (writing.current) return;
+    writing.current = true;
+    ++counts.current;
+    setSaving(true);
+    setSaveError("");
     try {
-      await clientRef.current.markRead(notificationId);
-      await refreshUnreadCount();
+      if (notificationId !== undefined) {
+        const updated = await clientRef.current.markRead(notificationId);
+        setItems(current => current.map(item => item.id === notificationId ? updated : item));
+        setUnreadCount(current => Math.max(0, current - 1));
+      } else {
+        await clientRef.current.markAllRead();
+        setUnreadCount(0);
+        const readAt = new Date().toISOString();
+        setItems(current => current.map(item => item.readAt ? item : { ...item, readAt }));
+      }
     } catch {
-      setItems(previousItems);
-      setUnreadCount(previousUnread);
+      setSaveError("标记已读失败，请重试。");
+    } finally {
+      writing.current = false;
+      setSaving(false);
+      if (refreshAfterWrite.current) {
+        refreshAfterWrite.current = false;
+        void refreshItems();
+      }
     }
-  }, [items, refreshUnreadCount, unreadCount]);
+  }, [refreshItems]);
 
-  const markAllRead = useCallback(async () => {
-    const previousItems = items;
-    const previousUnread = unreadCount;
-    setItems((current) => current.map((item) => ({ ...item, readAt: item.readAt ?? new Date().toISOString() })));
-    setUnreadCount(0);
-
-    try {
-      await clientRef.current.markAllRead();
-      await refreshUnreadCount();
-    } catch {
-      setItems(previousItems);
-      setUnreadCount(previousUnread);
-    }
-  }, [items, refreshUnreadCount, unreadCount]);
+  const markRead = useCallback((id: string) => saveRead(id), [saveRead]);
+  const markAllRead = useCallback(() => saveRead(), [saveRead]);
 
   return useMemo(
     () => ({
@@ -94,11 +115,13 @@ export function useNotificationInbox(client: NotificationsClient = createNotific
       unreadCount,
       items,
       loading,
+      saving,
+      saveError,
       error,
       refreshItems,
       markRead,
       markAllRead
     }),
-    [error, items, loading, markAllRead, markRead, open, refreshItems, unreadCount]
+    [error, items, loading, saving, saveError, markAllRead, markRead, open, refreshItems, unreadCount]
   );
 }

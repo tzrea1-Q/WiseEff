@@ -1,9 +1,12 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { Button, Input } from "antd";
 import { Download, RefreshCw, SlidersHorizontal, X } from "lucide-react";
 import { AuditEventDetailDialog } from "./AuditEventDetailDialog";
 import { AdminListPage } from "@/components/layout/AdminListPage";
 import { SectionEmpty, SectionError, SectionSkeleton } from "@/components/common/SectionState";
-import { ModalDialog } from "@/components/common/ModalDialog";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { DetailDrawer } from "@/components/design-system/DetailDrawer";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { auditAppGroups, getAuditAppLabel, matchesAuditAppGroup } from "@/domain/audit/auditApps";
 import { AUDIT_KIND_LABELS, presentAuditAction, presentAuditKind } from "@/domain/audit/auditSlugLabels";
 import { formatAuditAbsoluteTime, formatAuditRelativeTime } from "@/domain/audit/formatAuditTime";
@@ -54,13 +57,15 @@ function AuditKindField({ initialKind = "" }: { initialKind?: string }) {
   return <label><span>事件类型</span>
     <SelectControl className="w-full" value={kind} onValueChange={setKind} ariaLabel="事件类型筛选"
       options={[{ value: "", label: "全部类型" }, ...Object.entries(AUDIT_KIND_LABELS).map(([value, label]) => ({ value, label }))]} />
-    <input type="hidden" name="kind" value={kind} />
+    <Input type="hidden" name="kind" value={kind} readOnly />
   </label>;
 }
 
 export function AuditWorkspace({ mockEvents, isApiMode, query, onQueryChange, projects = [] }: AuditWorkspaceProps) {
   const projectPath = useProjectPath();
   const projectControlId = useId();
+  const searchRef = useRef<HTMLInputElement>(null);
+  const filterId = useId();
   const [localSearch, setLocalSearch] = useState(query.search);
   const [detailEventId, setDetailEventId] = useState<string | null>(query.eventId ?? null);
   const [selectedEvent, setSelectedEvent] = useState<AuditEventView>();
@@ -119,6 +124,7 @@ export function AuditWorkspace({ mockEvents, isApiMode, query, onQueryChange, pr
   const clearFilters = () => {
     setLocalSearch("");
     changeQuery({ ...emptyQuery, projectId: undefined, traceId: undefined, kind: undefined, targetId: undefined, from: undefined, to: undefined });
+    searchRef.current?.focus();
   };
   const refreshRecords = () => { exportRevision.current++; void reload(); };
 
@@ -162,7 +168,7 @@ export function AuditWorkspace({ mockEvents, isApiMode, query, onQueryChange, pr
   };
 
   return (
-    <section className="audit-center-page" aria-label="组织审计中心" aria-busy={loading || undefined}>
+    <DesignProvider><section className="audit-center-page" aria-label="组织审计中心" aria-busy={loading || undefined}>
       <AdminListPage label="组织审计中心"
         headerContent={<div className="audit-workspace-context">
           <strong>操作记录</strong>
@@ -170,20 +176,20 @@ export function AuditWorkspace({ mockEvents, isApiMode, query, onQueryChange, pr
             {updatedAt && !loading ? " · 更新于 " + new Date(updatedAt).toLocaleTimeString("zh-CN", { hour12: false }) : ""}</span>
         </div>}
         headerActions={<>
-          <button type="button" className="button subtle" disabled={loading} onClick={refreshRecords}>
-            <RefreshCw size={14} aria-hidden="true" />刷新
-          </button>
-          <button type="button" className="button primary audit-workspace-export"
+          <Button {...actionStyle("outline")} htmlType="button" disabled={loading} onClick={refreshRecords}
+            icon={<RefreshCw size={16} aria-hidden="true" />}>刷新</Button>
+          <Button {...actionStyle("primary")} htmlType="button" className="audit-workspace-export"
+            icon={<Download size={16} aria-hidden="true" />}
             title={"按当前筛选导出，最多 " + AUDIT_EXPORT_MAX_ROWS + " 条"}
             disabled={exporting || loading || invalidRange || events.length === 0} onClick={() => { void exportCsv(); }}>
-            <Download size={14} aria-hidden="true" />{exporting ? "导出中…" : "导出 CSV"}
-          </button>
+            {exporting ? "导出中…" : "导出 CSV"}
+          </Button>
         </>}
         filterBar={<div className="audit-workspace-toolbar">
           <div className="audit-workspace-filter-row">
             <label className="audit-workspace-select-wrap audit-workspace-search-wrap">
               <span>检索记录</span>
-              <SearchField className="audit-workspace-search" placeholder="搜索操作、操作人、类型或对象"
+              <SearchField ref={searchRef} className="audit-workspace-search" placeholder="搜索操作、操作人、类型或对象"
                 value={localSearch} onValueChange={setLocalSearch} onBlur={commitSearch} loading={loading}
                 maxLength={200} onKeyDown={(event) => {
                   if (event.key === "Enter" && !event.nativeEvent.isComposing) commitSearch();
@@ -208,13 +214,15 @@ export function AuditWorkspace({ mockEvents, isApiMode, query, onQueryChange, pr
                 options={[{ value: "all", label: "全部时间" }, { value: "today", label: "今天" }, { value: "7d", label: "近 7 天" }, { value: "30d", label: "近 30 天" }, { value: "custom", label: "自定义时间" }]} />
             </label>
             <div className="audit-workspace-filter-actions">
-              <button type="button" className="button subtle" aria-expanded={advancedOpen} aria-controls="audit-advanced-filters" onClick={() => setAdvancedOpen((open) => !open)}>
-                <SlidersHorizontal size={14} aria-hidden="true" />{advancedActive ? "更多筛选 · 已启用" : "更多筛选"}
-              </button>
-              {activeFilters ? <button type="button" className="button subtle" onClick={clearFilters} aria-label="清除筛选条件" title="清除筛选条件"><X size={14} aria-hidden="true" /></button> : null}
+              <Button {...actionStyle("outline")} htmlType="button" aria-expanded={advancedOpen} aria-controls={advancedOpen ? filterId : undefined}
+                icon={<SlidersHorizontal size={16} aria-hidden="true" />} onClick={() => setAdvancedOpen((open) => !open)}>
+                {advancedActive ? "更多筛选 · 已启用" : "更多筛选"}
+              </Button>
+              {activeFilters ? <Button {...actionStyle("ghost")} htmlType="button" onClick={clearFilters} aria-label="清除筛选条件"
+                title="清除筛选条件" icon={<X size={16} aria-hidden="true" />} /> : null}
             </div>
           </div>
-          {advancedOpen ? <form id="audit-advanced-filters" className="audit-workspace-advanced"
+          {advancedOpen ? <form id={filterId} className="audit-workspace-advanced"
             key={[query.kind, query.targetId, query.traceId, query.from, query.to].join("|")}
             onSubmit={(event) => {
               event.preventDefault();
@@ -231,13 +239,13 @@ export function AuditWorkspace({ mockEvents, isApiMode, query, onQueryChange, pr
               });
             }}>
             {query.timeWindow === "custom" ? <>
-              <label><span>开始时间（本地时间）</span><input type="datetime-local" name="from" defaultValue={localDateInput(query.from)} required /></label>
-              <label><span>结束时间（本地时间）</span><input type="datetime-local" name="to" defaultValue={localDateInput(query.to)} required /></label>
+              <label htmlFor={`${filterId}-from`}><span>开始时间（本地时间）</span><Input id={`${filterId}-from`} type="datetime-local" name="from" defaultValue={localDateInput(query.from)} required /></label>
+              <label htmlFor={`${filterId}-to`}><span>结束时间（本地时间）</span><Input id={`${filterId}-to`} type="datetime-local" name="to" defaultValue={localDateInput(query.to)} required /></label>
             </> : null}
             <AuditKindField initialKind={query.kind} />
-            <label><span>对象 ID</span><input name="targetId" defaultValue={query.targetId} maxLength={200} placeholder="精确匹配对象 ID" /></label>
-            <label><span>链路 ID</span><input name="traceId" defaultValue={query.traceId} maxLength={200} placeholder="精确匹配链路 ID" /></label>
-            <button type="submit" className="button subtle">应用筛选</button>
+            <label htmlFor={`${filterId}-target`}><span>对象 ID</span><Input id={`${filterId}-target`} name="targetId" defaultValue={query.targetId} maxLength={200} placeholder="精确匹配对象 ID" /></label>
+            <label htmlFor={`${filterId}-trace`}><span>链路 ID</span><Input id={`${filterId}-trace`} name="traceId" defaultValue={query.traceId} maxLength={200} placeholder="精确匹配链路 ID" /></label>
+            <Button {...actionStyle("outline")} htmlType="submit">应用筛选</Button>
           </form> : null}
           {query.traceId || query.targetId || query.kind ? <p className="audit-workspace-filter-summary">
             当前条件：{[query.kind && presentAuditKind(query.kind).label, query.targetId && "对象 " + query.targetId, query.traceId && "链路 " + query.traceId].filter(Boolean).join(" · ")}
@@ -279,7 +287,7 @@ export function AuditWorkspace({ mockEvents, isApiMode, query, onQueryChange, pr
         emptyState={{ message: activeFilters ? "没有符合当前筛选条件的审计事件。" : "当前组织尚无审计事件。", actionLabel: activeFilters ? "清除筛选条件" : "刷新记录", onAction: activeFilters ? clearFilters : refreshRecords }} />
       <div className="audit-workspace-footer">
         <span>{loading ? "正在加载…" : "已加载 " + events.length + " 条"}{!loading && !hasMore && events.length ? " · 已显示全部结果" : ""}</span>
-        {hasMore ? <button type="button" className="button subtle" disabled={loadingMore || loading} onClick={() => { void loadMore(); }}>{loadingMore ? "加载中…" : "加载更多"}</button> : null}
+        {hasMore ? <Button {...actionStyle("outline")} htmlType="button" disabled={loadingMore || loading} onClick={() => { void loadMore(); }}>{loadingMore ? "加载中…" : "加载更多"}</Button> : null}
         <small>导出范围：当前筛选，最多 {AUDIT_EXPORT_MAX_ROWS} 条</small>
       </div>
       {error && events.length ? <SectionError message={error} onRetry={() => { void loadMore(); }} /> : null}
@@ -296,11 +304,10 @@ export function AuditWorkspace({ mockEvents, isApiMode, query, onQueryChange, pr
           setLocalSearch("");
           changeQuery({ ...emptyQuery, traceId, projectId: undefined, kind: undefined, targetId: undefined, from: undefined, to: undefined });
         }} /> :
-        detailEventId ? <ModalDialog open onDismiss={closeDetail} className="submission-dialog modal-card--lg">
-          {({ titleId }) => <><h2 id={titleId}>审计事件详情</h2>{detail.loading ? <SectionSkeleton label="正在加载事件详情" /> :
+        detailEventId ? <DetailDrawer wide title="审计事件详情" pending={false} onDismiss={closeDetail}>
+          {detail.loading ? <SectionSkeleton label="正在加载事件详情" /> :
             <SectionError message={detail.error || "未找到该审计事件。"} onRetry={detail.retry} />}
-            <div className="dialog-actions"><button type="button" className="button subtle" onClick={closeDetail}>关闭</button></div></>}
-        </ModalDialog> : null}
-    </section>
+        </DetailDrawer> : null}
+    </section></DesignProvider>
   );
 }

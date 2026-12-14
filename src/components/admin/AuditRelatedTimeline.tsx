@@ -1,4 +1,7 @@
 import type { AuditEventView } from "@/domain/audit/types";
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { cn } from "@/lib/utils";
 import { presentAuditEvent } from "@/domain/audit/presentAuditEvent";
 
@@ -29,7 +32,7 @@ export function AuditRelatedTimeline({
 }: AuditRelatedTimelineProps) {
   const otherEvents = events.filter((event) => event.id !== activeEventId);
   return (
-    <section className={cn("audit-related-timeline", className)} aria-label="关联事件" aria-busy={loading || loadingMore}>
+    <DesignProvider><section className={cn("audit-related-timeline", className)} aria-label="关联事件" aria-busy={loading || loadingMore}>
       <header>
         <h4>关联事件</h4>
         {otherEvents.length > 0 ? <span>{hasMore ? "已加载其他" : "其他"} {otherEvents.length} 条</span> : null}
@@ -41,8 +44,9 @@ export function AuditRelatedTimeline({
           const presentation = presentAuditEvent(event);
           return (
             <li key={event.id}>
-              <button
-                type="button"
+              <Button
+                {...actionStyle("ghost")}
+                htmlType="button"
                 className="audit-related-item"
                 onClick={() => onSelect?.(event.id)}
                 disabled={!onSelect}
@@ -50,13 +54,13 @@ export function AuditRelatedTimeline({
                 <strong>{presentation.actionLabel}</strong>
                 <span>{event.timeLabel}</span>
                 <span className="audit-related-item-description">{presentation.targetLabel} · {presentation.actor.name}</span>
-              </button>
+              </Button>
             </li>
           );
         })}
       </ul>
-      {error ? <div className="audit-related-feedback"><p className="audit-related-empty" role="alert">{error}</p>{onRetry ? <button type="button" className="button subtle" onClick={onRetry} disabled={loading || loadingMore}>重试加载</button> : null}</div> : null}
-      {hasMore && onLoadMore ? <div className="audit-related-feedback"><button type="button" className="button subtle" onClick={onLoadMore} disabled={loading || loadingMore}>{loadingMore ? "正在加载…" : "加载更多关联事件"}</button></div> : null}
-    </section>
+      {error ? <div className="audit-related-feedback"><p className="audit-related-empty" role="alert">{error}</p>{onRetry ? <Button {...actionStyle("outline")} htmlType="button" onClick={onRetry} disabled={loading || loadingMore}>重试加载</Button> : null}</div> : null}
+      {hasMore && onLoadMore ? <div className="audit-related-feedback"><Button {...actionStyle("outline")} htmlType="button" onClick={onLoadMore} disabled={loading || loadingMore}>{loadingMore ? "正在加载…" : "加载更多关联事件"}</Button></div> : null}
+    </section></DesignProvider>
   );
 }

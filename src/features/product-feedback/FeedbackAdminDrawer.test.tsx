@@ -91,7 +91,12 @@ describe("FeedbackAdminDrawer", () => {
     expect(screen.queryByRole("button", { name: "关闭反馈" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "标记解决" }));
     const task = screen.getByRole("dialog", { name: "标记解决" });
+    const reason = within(task).getByRole("textbox", { name: "处理说明" });
+    expect(reason).toHaveFocus();
+    within(task).getByRole("button", { name: "确认解决" }).focus();
     fireEvent.click(within(task).getByRole("button", { name: "确认解决" }));
+    expect(reason).toHaveFocus();
+    expect(reason).toHaveAccessibleDescription("请填写处理说明。");
     expect(within(task).getByRole("alert")).toHaveTextContent("请填写处理说明。");
     expect(props.onAppendProgress).not.toHaveBeenCalled();
     fireEvent.change(within(task).getByLabelText("处理说明"), { target: { value: "已在热修复补丁中解决" } });

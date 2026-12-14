@@ -7,11 +7,12 @@ import { SelectControl } from "@/components/common/SelectControl";
 import { presentError } from "@/infrastructure/http/presentError";
 import { formatAbsolute, formatRelativeOrAbsolute } from "@/domain/format/formatDateTime";
 import type { SettingsLeaveRequest } from "@/application/settingsFormNavigation";
-import { Button } from "@/components/ui/button";
+import { Button, Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { SectionSkeleton } from "@/components/common/SectionState";
-import { Textarea } from "@/components/ui/textarea";
 import { ViewSwitch } from "@/components/ui/view-switch";
 import { FeedbackAttachments } from "./FeedbackAttachments";
 import { FeedbackStatusBadge } from "./FeedbackStatusBadge";
@@ -63,7 +64,7 @@ export function FeedbackAdminDrawer({ feedback, open, onClose, backLabel = "返�
   const [discardTarget, setDiscardTarget] = useState<"page" | "action" | null>(null);
   const leaveDecision = useRef<{ promise: Promise<boolean>; resolve: (allowed: boolean) => void } | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const replyRef = useRef<HTMLTextAreaElement>(null);
+  const replyRef = useRef<React.ComponentRef<typeof Input.TextArea>>(null);
   const reasonRef = useRef<HTMLTextAreaElement>(null);
   const effectiveFeedbackType = feedback?.effectiveFeedbackType ?? feedback?.feedbackType ?? "experience";
   const triageDirty = editingTriage && Boolean(feedback && (feedbackType !== effectiveFeedbackType
@@ -178,20 +179,20 @@ export function FeedbackAdminDrawer({ feedback, open, onClose, backLabel = "返�
   const beginReply = (mode: "public" | "internal") => { setReplyMode(mode); setReplyOpen(true); setErrorMessage(""); setSuccessMessage(""); };
   const deleteAttachment = !readOnly && onDeleteAttachment && feedback ? async (attachmentId: string) => { await onDeleteAttachment(feedback.id, attachmentId); } : undefined;
 
-  return <>
+  return <DesignProvider>
     <article className="feedback-record" aria-label={title} aria-busy={locked || undefined}>
       <header className="feedback-record-toolbar">
-        <Button variant="ghost" size="sm" disabled={pending} onClick={requestClose}><ArrowLeft data-icon="inline-start" />{backLabel}</Button>
+        <Button {...actionStyle("ghost", "sm")} htmlType="button" disabled={pending} onClick={requestClose}><ArrowLeft size={15} aria-hidden="true" />{backLabel}</Button>
         <div className="feedback-record-toolbar-actions">
-          {onRefresh && <Button variant="ghost" size="icon" aria-label="刷新反馈详情" disabled={busy || dirty} onClick={() => void onRefresh()}><RefreshCw className="size-4" /></Button>}
-          {!readOnly && feedback?.status === "resolved" && <Button variant="ghost" size="sm" disabled={locked} onClick={() => openAction("reopen")}><RotateCcw data-icon="inline-start" />重新打开</Button>}
-          {!readOnly && feedback && <Button size="sm" disabled={locked} onClick={() => feedback.status === "open" ? void startProcessing() : openAction(feedback.status === "in_progress" ? "resolve" : feedback.status === "resolved" ? "close" : "reopen")}>
-            {feedback.status === "open" ? <PlayCircle data-icon="inline-start" /> : feedback.status === "closed" ? <RotateCcw data-icon="inline-start" /> : <CheckCircle2 data-icon="inline-start" />}
+          {onRefresh && <Button {...actionStyle("ghost", "sm")} htmlType="button" aria-label="刷新反馈详情" disabled={busy || dirty} onClick={() => void onRefresh()}><RefreshCw className="size-4" /></Button>}
+          {!readOnly && feedback?.status === "resolved" && <Button {...actionStyle("ghost", "sm")} htmlType="button" disabled={locked} onClick={() => openAction("reopen")}><RotateCcw size={15} aria-hidden="true" />重新打开</Button>}
+          {!readOnly && feedback && <Button {...actionStyle("primary", "sm")} htmlType="button" disabled={locked} onClick={() => feedback.status === "open" ? void startProcessing() : openAction(feedback.status === "in_progress" ? "resolve" : feedback.status === "resolved" ? "close" : "reopen")}>
+            {feedback.status === "open" ? <PlayCircle size={15} aria-hidden="true" /> : feedback.status === "closed" ? <RotateCcw size={15} aria-hidden="true" /> : <CheckCircle2 size={15} aria-hidden="true" />}
             {feedback.status === "open" ? "开始处理" : feedback.status === "in_progress" ? "标记解决" : feedback.status === "resolved" ? "关闭反馈" : "重新打开"}
           </Button>}
         </div>
       </header>
-      {loadError && <div className="feedback-record-notice" role="alert">{loadError}{onRefresh && <Button variant="ghost" size="sm" disabled={busy || dirty} onClick={() => void onRefresh()}>重新加载详情</Button>}</div>}
+      {loadError && <div className="feedback-record-notice" role="alert">{loadError}{onRefresh && <Button {...actionStyle("ghost", "sm")} htmlType="button" disabled={busy || dirty} onClick={() => void onRefresh()}>重新加载详情</Button>}</div>}
       {loading && !feedback && <div className="feedback-record-content"><SectionSkeleton label="正在加载反馈详情" /></div>}
       {feedback && <div className="feedback-record-grid">
         <div className="feedback-record-content">
@@ -207,11 +208,11 @@ export function FeedbackAdminDrawer({ feedback, open, onClose, backLabel = "返�
             {!readOnly && (replyOpen ? <form className="feedback-record-reply" onSubmit={saveReply}>
               <div className="feedback-record-reply-head"><ViewSwitch variant="toggle" ariaLabel="回复可见范围" value={replyMode} onValueChange={(mode) => { setReplyMode(mode as "public" | "internal"); setErrorMessage(""); }} items={[{ value: "public", label: `公开回复${replies.public.trim() ? " · 未发送" : ""}`, disabled: locked }, { value: "internal", label: `内部备注${replies.internal.trim() ? " · 未保存" : ""}`, disabled: locked }]} /></div>
               <label className="sr-only" htmlFor="feedback-reply">{replyMode === "public" ? "公开回复" : "内部备注"}</label>
-              <Textarea ref={replyRef} id="feedback-reply" rows={3} value={replies[replyMode]} maxLength={2000} disabled={locked || feedback.status === "closed"} onChange={(event) => { setReplies((current) => ({ ...current, [replyMode]: event.target.value })); setErrorMessage(""); }} placeholder={replyMode === "public" ? "向提交人说明进展，或询问更多信息…" : "记录排查线索或交接信息，仅管理员可见…"} />
+              <Input.TextArea ref={replyRef} id="feedback-reply" rows={3} value={replies[replyMode]} maxLength={2000} disabled={locked || feedback.status === "closed"} onChange={(event) => { setReplies((current) => ({ ...current, [replyMode]: event.target.value })); setErrorMessage(""); }} placeholder={replyMode === "public" ? "向提交人说明进展，或询问更多信息…" : "记录排查线索或交接信息，仅管理员可见…"} />
               <p className="feedback-record-reply-visibility">{replyMode === "internal" ? <LockKeyhole size={13} /> : <MessageSquare size={13} />}{feedback.status === "closed" ? "反馈已关闭，未发送的内容仍保留。重新打开后可继续发送。" : replyMode === "public" ? "提交人可见，发送后会通知对方" : "仅管理员可见，不通知提交人"}</p>
               {errorMessage && <p className="feedback-admin-inline-error" role="alert">{errorMessage}</p>}
-              <div className="feedback-record-reply-actions"><span>{replies[replyMode].length} / 2000</span><Button type="button" variant="ghost" size="sm" disabled={locked} onClick={() => { setReplies({ public: "", internal: "" }); setReplyOpen(false); setErrorMessage(""); }}>取消</Button><Button type="submit" size="sm" disabled={locked || feedback.status === "closed" || !replies[replyMode].trim()}><Send data-icon="inline-start" />{pending ? "保存中…" : replyMode === "public" ? "发送回复" : "保存内部备注"}</Button></div>
-            </form> : feedback.status !== "closed" ? <div className="feedback-record-reply-prompt"><button type="button" disabled={locked} onClick={() => beginReply("public")}><MessageSquare size={17} /><span>回复提交人…</span><ChevronRight size={15} /></button><Button variant="ghost" size="sm" disabled={locked} onClick={() => beginReply("internal")}><LockKeyhole data-icon="inline-start" />写内部备注</Button></div> : <p className="feedback-record-closed">反馈已关闭。需要继续沟通时，可在右上角重新打开。</p>)}
+              <div className="feedback-record-reply-actions"><span>{replies[replyMode].length} / 2000</span><Button {...actionStyle("ghost", "sm")} htmlType="button" disabled={locked} onClick={() => { setReplies({ public: "", internal: "" }); setReplyOpen(false); setErrorMessage(""); }}>取消</Button><Button {...actionStyle("primary", "sm")} htmlType="submit" disabled={locked || feedback.status === "closed" || !replies[replyMode].trim()}><Send size={15} aria-hidden="true" />{pending ? "保存中…" : replyMode === "public" ? "发送回复" : "保存内部备注"}</Button></div>
+            </form> : feedback.status !== "closed" ? <div className="feedback-record-reply-prompt"><Button {...actionStyle("ghost")} htmlType="button" disabled={locked} onClick={() => beginReply("public")}><MessageSquare size={17} /><span>回复提交人…</span><ChevronRight size={15} /></Button><Button {...actionStyle("ghost", "sm")} htmlType="button" disabled={locked} onClick={() => beginReply("internal")}><LockKeyhole size={15} aria-hidden="true" />写内部备注</Button></div> : <p className="feedback-record-closed">反馈已关闭。需要继续沟通时，可在右上角重新打开。</p>)}
             {errorMessage && !replyOpen && <p className="feedback-admin-inline-error" role="alert">{errorMessage}</p>}
             {successMessage && <p className="feedback-record-success" role="status">{successMessage}</p>}
             <FeedbackProgressTimeline key={feedback.id} events={feedback.progressEvents} isAdmin initialVisibleCount={4} attachments={feedback.attachments} getAttachmentObjectUrl={getAttachmentObjectUrl} onDeleteAttachment={deleteAttachment} />
@@ -219,14 +220,14 @@ export function FeedbackAdminDrawer({ feedback, open, onClose, backLabel = "返�
           </section>
         </div>
         <aside className="feedback-record-aside" aria-label="反馈信息">
-          <section><div className="feedback-record-section-heading"><h3>处理安排</h3>{!readOnly && <Button variant="ghost" size="sm" disabled={locked || editingTriage} onClick={() => { setEditingTriage(true); setTriageError(""); }}><Pencil data-icon="inline-start" />编辑</Button>}</div>
+          <section><div className="feedback-record-section-heading"><h3>处理安排</h3>{!readOnly && <Button {...actionStyle("ghost", "sm")} htmlType="button" disabled={locked || editingTriage} onClick={() => { setEditingTriage(true); setTriageError(""); }}><Pencil size={15} aria-hidden="true" />编辑</Button>}</div>
             {!readOnly && editingTriage ? <div className="feedback-record-triage-editor">
               <div className="feedback-admin-field"><label htmlFor="feedback-effective-type">处理分类</label><SelectControl id="feedback-effective-type" ariaLabel="处理分类" value={feedbackType} onValueChange={setFeedbackType} disabled={locked} options={productFeedbackTypes.map((value) => ({ value, label: productFeedbackTypeLabels[value] }))} /></div>
               <div className="feedback-admin-field"><label htmlFor="feedback-priority">优先级</label><SelectControl id="feedback-priority" ariaLabel="优先级" value={priority} onValueChange={setPriority} disabled={locked} options={Object.entries(priorityLabels).map(([value, label]) => ({ value: value as typeof priority, label }))} /></div>
               <div className="feedback-admin-field"><label htmlFor="feedback-assignee">负责人</label><SelectControl id="feedback-assignee" ariaLabel="负责人" value={assigneeUserId} onValueChange={setAssigneeUserId} disabled={locked || assigneesLoading || Boolean(assigneesError) || !listAssignees} options={[{ value: "", label: "未分配负责人" }, ...assignees.map((item) => ({ value: item.id, label: item.name })), ...(assigneeUserId && !assignees.some((item) => item.id === assigneeUserId) ? [{ value: assigneeUserId, label: feedback.assignee?.name ?? "当前负责人" }] : [])]} /></div>
-              {assigneesLoading && <p className="feedback-admin-help" role="status">正在加载负责人…</p>}{assigneesError && <p className="feedback-admin-inline-error" role="alert">{assigneesError}<Button variant="ghost" size="sm" onClick={() => setAssigneesAttempt((attempt) => attempt + 1)}>重试</Button></p>}{!listAssignees && <p className="feedback-admin-help">当前环境暂不支持调整负责人。</p>}
+              {assigneesLoading && <p className="feedback-admin-help" role="status">正在加载负责人…</p>}{assigneesError && <p className="feedback-admin-inline-error" role="alert">{assigneesError}<Button {...actionStyle("ghost", "sm")} htmlType="button" onClick={() => setAssigneesAttempt((attempt) => attempt + 1)}>重试</Button></p>}{!listAssignees && <p className="feedback-admin-help">当前环境暂不支持调整负责人。</p>}
               {triageError && <p className="feedback-admin-inline-error" role="alert">{triageError}</p>}
-              <div className="feedback-record-triage-actions"><Button variant="ghost" size="sm" disabled={locked} onClick={() => { setFeedbackType(effectiveFeedbackType); setPriority(feedback.priority ?? "normal"); setAssigneeUserId(feedback.assigneeUserId ?? ""); setEditingTriage(false); }}>取消</Button><Button variant="outline" size="sm" disabled={locked || !triageDirty} onClick={() => void saveTriage()}>保存安排</Button></div>
+              <div className="feedback-record-triage-actions"><Button {...actionStyle("ghost", "sm")} htmlType="button" disabled={locked} onClick={() => { setFeedbackType(effectiveFeedbackType); setPriority(feedback.priority ?? "normal"); setAssigneeUserId(feedback.assigneeUserId ?? ""); setEditingTriage(false); }}>取消</Button><Button {...actionStyle("outline", "sm")} htmlType="button" disabled={locked || !triageDirty} onClick={() => void saveTriage()}>保存安排</Button></div>
             </div> : <dl className="feedback-record-properties"><div><dt>处理分类</dt><dd>{productFeedbackTypeLabels[effectiveFeedbackType]}</dd></div><div><dt>负责人</dt><dd>{feedback.assignee?.name ?? "未分配"}</dd></div><div><dt>优先级</dt><dd data-priority={feedback.priority ?? "normal"}>{priorityLabels[feedback.priority ?? "normal"]}</dd></div></dl>}
           </section>
           <section><h3>问题来源</h3><p className="feedback-record-source">{feedback.pageTitle}<code>{feedback.pagePath}</code></p></section>
@@ -236,15 +237,15 @@ export function FeedbackAdminDrawer({ feedback, open, onClose, backLabel = "返�
     </article>
     <ModalDialog open={!readOnly && action !== null} className="feedback-action-dialog" onDismiss={pending ? undefined : () => actionMessage.trim() ? setDiscardTarget("action") : cancelAction()} initialFocusRef={reasonRef} describedBy>
       {({ titleId, descriptionId }) => <form onSubmit={saveAction}>
-        <header className="feedback-action-head"><div><h2 id={titleId}>{action ? actionLabels[action] : "处理反馈"}</h2><p id={descriptionId}>{action === "reopen" ? "说明为什么需要继续处理，提交人会收到通知。" : action === "close" ? "关闭后仍可重新打开，处理记录会保留。" : "填写处理结果，提交人会收到通知。"}</p></div><Button type="button" variant="ghost" size="icon" aria-label="关闭操作窗口" disabled={pending} onClick={() => actionMessage.trim() ? setDiscardTarget("action") : cancelAction()}><CircleX size={18} /></Button></header>
+        <header className="feedback-action-head"><div><h2 id={titleId}>{action ? actionLabels[action] : "处理反馈"}</h2><p id={descriptionId}>{action === "reopen" ? "说明为什么需要继续处理，提交人会收到通知。" : action === "close" ? "关闭后仍可重新打开，处理记录会保留。" : "填写处理结果，提交人会收到通知。"}</p></div><Button {...actionStyle("ghost", "sm")} htmlType="button" aria-label="关闭操作窗口" disabled={pending} onClick={() => actionMessage.trim() ? setDiscardTarget("action") : cancelAction()}><CircleX size={18} /></Button></header>
         <div className="feedback-action-fields">
           {action !== "reopen" && <div className="feedback-admin-field"><label htmlFor="feedback-resolution">处理结论</label><SelectControl id="feedback-resolution" ariaLabel="处理结论" value={resolutionCode} onValueChange={setResolutionCode} disabled={pending} options={productFeedbackResolutionCodes.map((value) => ({ value, label: productFeedbackResolutionLabels[value] }))} /></div>}
-          <div className="feedback-admin-field"><label htmlFor="feedback-action-message">{action === "reopen" ? "重新打开原因" : "处理说明"}</label><Textarea ref={reasonRef} id="feedback-action-message" rows={4} maxLength={2000} disabled={pending} value={actionMessage} onChange={(event) => { setActionMessage(event.target.value); setTaskError(""); }} placeholder={action === "reopen" ? "还有什么问题需要继续跟进？" : "说明处理结果及需要用户确认的事项…"} aria-invalid={Boolean(taskError) || undefined} aria-describedby={taskError ? "feedback-task-error" : undefined} /><p className="feedback-admin-help">提交人可见 · {actionMessage.length} / 2000</p></div>
+          <div className="feedback-admin-field"><label htmlFor="feedback-action-message">{action === "reopen" ? "重新打开原因" : "处理说明"}</label><Input.TextArea ref={(input) => { reasonRef.current = input?.resizableTextArea?.textArea ?? null; }} id="feedback-action-message" rows={4} maxLength={2000} disabled={pending} value={actionMessage} onChange={(event) => { setActionMessage(event.target.value); setTaskError(""); }} placeholder={action === "reopen" ? "还有什么问题需要继续跟进？" : "说明处理结果及需要用户确认的事项…"} aria-invalid={Boolean(taskError) || undefined} aria-describedby={taskError ? "feedback-task-error" : undefined} /><p className="feedback-admin-help">提交人可见 · {actionMessage.length} / 2000</p></div>
           {taskError && <p id="feedback-task-error" className="feedback-admin-inline-error" role="alert">{taskError}</p>}
         </div>
-        <footer className="feedback-action-footer"><Button type="button" variant="ghost" disabled={pending} onClick={cancelAction}>取消</Button><Button type="submit" disabled={pending}>{pending ? "保存中…" : action ? confirmLabels[action] : "确认"}</Button></footer>
+        <footer className="feedback-action-footer"><Button {...actionStyle("ghost")} htmlType="button" disabled={pending} onClick={cancelAction}>取消</Button><Button {...actionStyle("primary")} htmlType="submit" disabled={pending}>{pending ? "保存中…" : action ? confirmLabels[action] : "确认"}</Button></footer>
       </form>}
     </ModalDialog>
     <ConfirmDialog open={discardTarget !== null} title="放弃未保存的修改？" description={discardTarget === "action" ? "尚未提交的处理说明将丢失。" : "尚未发送的回复、内部备注或处理安排将丢失。"} confirmLabel={discardTarget === "action" ? "放弃说明" : "放弃并返回"} cancelLabel="继续编辑" pending={pending} onCancel={() => { leaveDecision.current?.resolve(false); leaveDecision.current = null; setDiscardTarget(null); }} onConfirm={() => { const target = discardTarget; const decision = leaveDecision.current; leaveDecision.current = null; setDiscardTarget(null); if (target === "action") cancelAction(); else if (decision) decision.resolve(true); else onClose(); }} />
-  </>;
+  </DesignProvider>;
 }

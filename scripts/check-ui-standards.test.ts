@@ -505,6 +505,18 @@ describe("Ant Design boundary", () => {
       expect(scan(wrap(picker), page)[0]?.detail).toMatch(/Native control/);
     }
   });
+  it("keeps feedback, audit and notification controls off the shell", () => {
+    const controls = 'import { Button } from "antd"; const x = <DesignProvider><Button /></DesignProvider>';
+    for (const file of ["src/features/product-feedback/FeedbackDialog.tsx", "src/features/product-feedback/MyFeedbackView.tsx",
+      "src/components/admin/AuditWorkspace.tsx", "src/components/admin/AuditEventDetailDialog.tsx",
+      "src/components/notifications/NotificationPanel.tsx"]) {
+      expect(scan(controls, file)).toEqual([]);
+      expect(scan(controls + "const y = <button />;", file)[0]?.detail).toMatch(/Native control/);
+    }
+    for (const file of ["src/components/notifications/NotificationBell.tsx", "src/components/notifications/TopBarNotifications.tsx"]) {
+      expect(scan(controls, file)[0]?.detail).toMatch(/Out-of-scope/);
+    }
+  });
   it("only permits one hidden OS file picker inside member import", () => {
     const file = "src/features/organization/UserImportDialog.tsx";
     const picker = '<input type="file" hidden />';

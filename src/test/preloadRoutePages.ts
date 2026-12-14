@@ -16,6 +16,7 @@ export async function preloadRoutePages() {
     import("@/features/parameter-home/ParameterHomePage"),
     import("@/features/product-feedback/FeedbackAdminPage"),
     import("@/features/product-feedback/FeedbackCenterPage"),
+    import("@/features/product-feedback/FeedbackDialog"),
     import("@/features/knowledge/KnowledgeAdminPage"),
     import("@/features/knowledge/KnowledgePage"),
     import("@/features/dts-reload/DtsReloadPage"),

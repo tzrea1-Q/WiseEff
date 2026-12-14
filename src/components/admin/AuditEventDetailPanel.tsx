@@ -1,4 +1,7 @@
 import { ChevronDown, UserRound } from "lucide-react";
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { useState } from "react";
 import { useProjectPath } from "@/components/common/ProjectTree";
 import { presentAuditEvent } from "@/domain/audit/presentAuditEvent";
@@ -39,7 +42,7 @@ export function AuditEventDetailPanel({ event, className }: AuditEventDetailPane
   const presentation = presentAuditEvent(event);
 
   return (
-    <section className={cn("audit-event-detail-panel", className)} aria-label="审计事件详情">
+    <DesignProvider><section className={cn("audit-event-detail-panel", className)} aria-label="审计事件详情">
       <header className="audit-event-detail-panel-hero">
         <div className="audit-event-detail-panel-hero-top">
           <span className={cn("audit-panel-severity", severityBadge[event.severity] ?? "audit-panel-severity-low")}>
@@ -160,15 +163,16 @@ export function AuditEventDetailPanel({ event, className }: AuditEventDetailPane
 
       {presentation.technical.length > 0 ? (
         <section className="audit-event-detail-panel-section audit-event-detail-panel-technical">
-          <button
-            type="button"
+          <Button
+            {...actionStyle("outline")}
+            htmlType="button"
             className="audit-technical-toggle"
             aria-expanded={technicalOpen}
             onClick={() => setTechnicalOpen((open) => !open)}
           >
             <span>技术追踪信息</span>
-            <ChevronDown className={cn("audit-technical-chevron", technicalOpen && "audit-technical-chevron-open")} size={16} />
-          </button>
+            <ChevronDown aria-hidden="true" className={cn("audit-technical-chevron", technicalOpen && "audit-technical-chevron-open")} size={16} />
+          </Button>
           {technicalOpen ? (
             <dl className="audit-detail-metadata audit-detail-targets">
               {presentation.technical.map((row) => (
@@ -181,6 +185,6 @@ export function AuditEventDetailPanel({ event, className }: AuditEventDetailPane
           ) : null}
         </section>
       ) : null}
-    </section>
+    </section></DesignProvider>
   );
 }

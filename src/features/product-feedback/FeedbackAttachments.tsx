@@ -2,7 +2,9 @@ import { useEffect, useState } from "react";
 import { Download, ImageIcon, RefreshCw, Trash2, X, ZoomIn } from "lucide-react";
 import type { ProductFeedbackAttachment } from "@/domain/productFeedback/types";
 import { MAX_FEEDBACK_ATTACHMENT_COUNT, MAX_FEEDBACK_ATTACHMENT_BYTES, MAX_FEEDBACK_MESSAGE_ATTACHMENT_BYTES } from "@/domain/productFeedback/types";
-import { Button } from "@/components/ui/button";
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { presentError } from "@/infrastructure/http/presentError";
@@ -48,12 +50,12 @@ export function FeedbackAttachments({
   disabled?: boolean;
 }) {
   return (
-    <div className="feedback-attachments">
+    <DesignProvider><div className="feedback-attachments">
       {attachments.map((attachment) => (
         <Attachment key={attachment.id} feedbackId={feedbackId} attachment={attachment}
           getAttachmentObjectUrl={getAttachmentObjectUrl} onRemove={onRemove} onDelete={onDelete} disabled={disabled} />
       ))}
-    </div>
+    </div></DesignProvider>
   );
 }
 
@@ -98,7 +100,7 @@ function Attachment({ feedbackId, attachment, getAttachmentObjectUrl, onRemove, 
 
   if (attachment.deletedAt) return <figure className="feedback-attachment feedback-attachment--deleted"><div className="feedback-attachment__placeholder" role="status"><Trash2 size={20} />截图已删除</div>
     {attachment.cleanupPending ? <figcaption>消息中的文件已移除，存储清理尚未完成。</figcaption> : <figcaption>原消息保留此删除标记。</figcaption>}
-    {attachment.cleanupPending && attachment.canDelete && onDelete ? <Button type="button" variant="ghost" size="sm" disabled={deleting || disabled} onClick={() => void removeSubmitted()}>{deleting ? "正在清理…" : "重试文件清理"}</Button> : null}
+    {attachment.cleanupPending && attachment.canDelete && onDelete ? <Button {...actionStyle("ghost", "sm")} htmlType="button" disabled={deleting || disabled} onClick={() => void removeSubmitted()}>{deleting ? "正在清理…" : "重试文件清理"}</Button> : null}
     {deleteError && <p role="alert">{deleteError}</p>}</figure>;
 
   return (
@@ -106,32 +108,32 @@ function Attachment({ feedbackId, attachment, getAttachmentObjectUrl, onRemove, 
       {failed ? (
         <div className="feedback-attachment__placeholder" role="status">
           <span>截图加载失败</span>
-          <Button type="button" variant="ghost" size="sm" onClick={() => setAttempt((value) => value + 1)}>
+          <Button {...actionStyle("ghost", "sm")} htmlType="button" onClick={() => setAttempt((value) => value + 1)}>
             <RefreshCw size={14} /> 重试
           </Button>
         </div>
       ) : url ? (
-        <button type="button" className="feedback-attachment__image" onClick={() => setExpanded(true)}
+        <Button {...actionStyle("ghost")} htmlType="button" className="feedback-attachment__image" onClick={() => setExpanded(true)}
           aria-label={`放大截图 ${attachment.fileName}`}>
           <img src={url} alt={attachment.fileName} onError={() => setFailed(true)} />
           <ZoomIn size={16} aria-hidden="true" />
-        </button>
+        </Button>
       ) : (
         <div className="feedback-attachment__placeholder" role="status"><ImageIcon size={20} /> 正在加载截图…</div>
       )}
       <figcaption title={attachment.fileName}>{attachment.fileName}</figcaption>
       <div className="feedback-attachment__actions">
         {url && !failed && <a href={url} download={attachment.fileName} className="feedback-download"><Download size={14} />下载</a>}
-        {onRemove && <Button type="button" variant="ghost" size="sm" disabled={disabled}
+        {onRemove && <Button {...actionStyle("ghost", "sm")} htmlType="button" disabled={disabled}
           aria-label={`移除截图 ${attachment.fileName}`} onClick={() => onRemove(attachment.id)}><Trash2 size={14} />移除</Button>}
-        {onDelete && attachment.canDelete && <Button type="button" variant="ghost" size="sm" disabled={disabled || deleting}
+        {onDelete && attachment.canDelete && <Button {...actionStyle("ghost", "sm")} htmlType="button" disabled={disabled || deleting}
           aria-label={`删除已提交截图 ${attachment.fileName}`} onClick={() => { setDeleteError(""); setConfirmDelete(true); }}><Trash2 size={14} />删除</Button>}
       </div>
       <ModalDialog open={expanded} onDismiss={() => setExpanded(false)} className="feedback-attachment-preview-dialog" backdropClassName="feedback-preview-backdrop" describedBy>
         {({ titleId, descriptionId }) => <>
           <header className="feedback-attachment-preview-dialog-head">
             <div className="feedback-attachment-preview-dialog-head-text"><h2 id={titleId}>{attachment.fileName}</h2><p id={descriptionId}>原始截图，可下载保存后查看细节。</p></div>
-            <Button type="button" variant="ghost" size="icon" aria-label="关闭截图预览" onClick={() => setExpanded(false)}><X size={18} /></Button>
+            <Button {...actionStyle("ghost", "sm")} htmlType="button" aria-label="关闭截图预览" onClick={() => setExpanded(false)}><X size={18} /></Button>
           </header>
           <div className="feedback-attachment-preview-dialog-body"><img className="feedback-attachment-full" src={url} alt={attachment.fileName} />
             <a className="feedback-download" href={url} download={attachment.fileName}><Download size={14} />下载截图</a>

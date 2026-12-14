@@ -5,12 +5,13 @@ import type { ProductFeedbackRepository } from "@/application/ports/ProductFeedb
 import type { SettingsLeaveRequest } from "@/application/settingsFormNavigation";
 import type { ProductFeedback, ProductFeedbackAttachment, ProductFeedbackType } from "@/domain/productFeedback/types";
 import { presentError } from "@/infrastructure/http/presentError";
-import { Button } from "@/components/ui/button";
+import { Button, Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { FilePicker } from "@/components/common/FileDropZone";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { ModalDialog } from "@/components/common/ModalDialog";
-import { Label } from "@/components/ui/label";
 import { SelectControl } from "@/components/common/SelectControl";
-import { Textarea } from "@/components/ui/textarea";
 import { ViewSwitch } from "@/components/ui/view-switch";
 import { TabPanel } from "@/components/ui/tab-panel";
 import { MyFeedbackView } from "./MyFeedbackView";
@@ -217,7 +218,7 @@ export function FeedbackDialog({ open, pagePath, pageTitle, productFeedbackRepos
   const minePanelId = `${tabId}-mine-panel`;
 
   return (
-    <>
+    <DesignProvider>
       <ModalDialog open={open} onDismiss={anyPending ? undefined : requestClose} className="feedback-dialog feedback-compose-dialog" describedBy>
         {({ titleId, descriptionId }) => <div className="feedback-compose-surface" onPaste={handlePaste}
           onDragOver={(event) => { if (activeTab === "compose") event.preventDefault(); }}
@@ -231,7 +232,7 @@ export function FeedbackDialog({ open, pagePath, pageTitle, productFeedbackRepos
         <header className="feedback-dialog-header">
           <div><span className="eyebrow">产品体验</span><h2 id={titleId}>问题反馈</h2>
             <p id={descriptionId}>记录遇到的问题或建议，查看团队回复与处理进展。</p></div>
-          <button type="button" className="audit-dialog-close-icon" aria-label="关闭" disabled={anyPending} onClick={requestClose}><CircleX size={22} strokeWidth={1.75} aria-hidden="true" /></button>
+          <Button {...actionStyle("ghost")} htmlType="button" className="audit-dialog-close-icon" aria-label="关闭" disabled={anyPending} onClick={requestClose}><CircleX size={22} strokeWidth={1.75} aria-hidden="true" /></Button>
         </header>
         {hasMineSupport && <div className="feedback-compose-tabs"><ViewSwitch variant="tabs" ariaLabel="问题反馈视图" value={activeTab}
           onValueChange={(value) => { if (!anyPending) { setActiveTab(value); if (value === "mine") setMineVisited(true); } }} items={[
@@ -243,19 +244,19 @@ export function FeedbackDialog({ open, pagePath, pageTitle, productFeedbackRepos
           {activeTab === "compose" && <form onSubmit={handleSubmit}>
             <fieldset disabled={busy} className="feedback-compose-fields">
               <div className="feedback-compose-context"><span>问题来源</span><strong>{source.pageTitle}</strong><code>{source.pagePath}</code></div>
-              <div className="feedback-compose-type"><Label htmlFor={`${tabId}-type`}>反馈类型</Label>
+              <div className="feedback-compose-type"><label className="font-medium" htmlFor={`${tabId}-type`}>反馈类型</label>
                 <SelectControl id={`${tabId}-type`} ariaLabel="反馈类型" value={feedbackType} disabled={busy}
                   onValueChange={(value) => { setFeedbackType(value as ProductFeedbackType); clearMessages(); }} options={feedbackTypeOptions} /></div>
               <div className="feedback-compose-description">
-                <div className="feedback-field-heading"><Label htmlFor={`${tabId}-description`}>问题描述</Label><span>{description.length} / 4000</span></div>
-                <Textarea id={`${tabId}-description`} value={description} maxLength={4000} rows={6} required aria-describedby={`${tabId}-description-hint`}
+                <div className="feedback-field-heading"><label className="font-medium" htmlFor={`${tabId}-description`}>问题描述</label><span>{description.length} / 4000</span></div>
+                <Input.TextArea id={`${tabId}-description`} value={description} maxLength={4000} rows={6} disabled={busy} required aria-describedby={`${tabId}-description-hint`}
                   onChange={(event) => { setDescription(event.target.value); clearMessages(); }} placeholder="发生了什么？可补充操作步骤、期望结果和实际表现。" />
                 <p id={`${tabId}-description-hint`} className="feedback-help">说明操作步骤、期望结果与实际表现，有助于更快复现问题。</p>
               </div>
               <section className="feedback-compose-files" aria-labelledby={`${tabId}-attachments-title`}>
                 <div className="feedback-compose-files__heading"><h3 id={`${tabId}-attachments-title`}>粘贴上传截图 <span className="feedback-help">（可选）</span></h3>
-                  <Button type="button" variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}><Paperclip size={14} />选择图片</Button></div>
-                <input id={fileInputId} ref={fileInputRef} type="file" accept={feedbackImageAccept} multiple hidden aria-label="选择反馈截图" disabled={busy}
+                  <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={busy} onClick={() => fileInputRef.current?.click()}><Paperclip size={14} />选择图片</Button></div>
+                <FilePicker id={fileInputId} ref={fileInputRef} accept={feedbackImageAccept} multiple aria-label="选择反馈截图" disabled={busy}
                   onChange={(event) => { addFiles(Array.from(event.target.files ?? [])); event.target.value = ""; }} />
                 <p className="feedback-help">拖入图片，或在此窗口任意位置粘贴截图。{feedbackImageHint}</p>
                 <p className="feedback-help">本次提交：{feedbackAttachmentQuota(existingAttachments.length + images.length, existingAttachments.reduce((sum, item) => sum + item.sizeBytes, 0) + images.reduce((sum, image) => sum + image.file.size, 0))}</p>
@@ -263,21 +264,21 @@ export function FeedbackDialog({ open, pagePath, pageTitle, productFeedbackRepos
                   getAttachmentObjectUrl={productFeedbackRepository.getMineAttachmentObjectUrl ?? productFeedbackRepository.getAttachmentObjectUrl} disabled={busy}
                   onRemove={(id) => { setExistingAttachments((items) => items.filter((item) => item.id !== id)); clearMessages(); }} />}
                 {images.length > 0 && <div className="feedback-local-images" aria-label="已粘贴截图">{images.map((image) => <figure key={image.id} className="feedback-local-image">
-                  <button type="button" className="feedback-attachment__image" aria-label={`放大截图 ${image.file.name}`} onClick={() => setLocalPreview(image)}><img src={image.objectUrl} alt="问题反馈截图预览" /></button><figcaption>{image.file.name}</figcaption>
-                  <Button type="button" variant="ghost" size="sm" aria-label={`移除截图 ${image.file.name}`} onClick={() => {
+                  <Button {...actionStyle("ghost")} htmlType="button" className="feedback-attachment__image" aria-label={`放大截图 ${image.file.name}`} disabled={busy} onClick={() => setLocalPreview(image)}><img src={image.objectUrl} alt="问题反馈截图预览" /></Button><figcaption>{image.file.name}</figcaption>
+                  <Button {...actionStyle("ghost", "sm")} htmlType="button" disabled={busy} aria-label={`移除截图 ${image.file.name}`} onClick={() => {
                     URL.revokeObjectURL(image.objectUrl);
                     const next = images.filter((item) => item.id !== image.id);
                     imagesRef.current = next; setImages(next); clearMessages();
                   }}><Trash2 size={14} />移除</Button></figure>)}</div>}
               </section>
             </fieldset>
-            {successMessage && <div className="feedback-success" role="status"><p>{successMessage}</p>{hasMineSupport && <Button type="button" variant="link" size="sm" onClick={() => { setActiveTab("mine"); setMineVisited(true); }}>查看我的反馈</Button>}</div>}
+            {successMessage && <div className="feedback-success" role="status"><p>{successMessage}</p>{hasMineSupport && <Button {...actionStyle("link", "sm")} htmlType="button" onClick={() => { setActiveTab("mine"); setMineVisited(true); }}>查看我的反馈</Button>}</div>}
             {errorMessage && <p className="feedback-error" role="alert">{errorMessage}</p>}
             <footer className="dialog-actions">
               <span className="feedback-compose-save-state" aria-live="polite">{activeDraftId ? (isDirty ? "有未保存的修改" : "草稿已保存") : ""}</span>
-              <Button type="button" variant="outline" onClick={requestClose} disabled={busy}>关闭</Button>
-              {hasDraftSupport && <Button type="button" variant="outline" onClick={() => void handleSaveDraft()} disabled={busy || !isDirty}><Save size={14} />{submitStatus === "saving_draft" ? "保存中..." : "保存草稿"}</Button>}
-              <Button type="submit" disabled={!trimmedDescription || busy || description.length > 4000}>{submitStatus === "submitting" ? "提交中..." : "提交反馈"}</Button>
+              <Button {...actionStyle("outline")} htmlType="button" onClick={requestClose} disabled={busy}>关闭</Button>
+              {hasDraftSupport && <Button {...actionStyle("outline")} htmlType="button" onClick={() => void handleSaveDraft()} disabled={busy || !isDirty}><Save size={14} />{submitStatus === "saving_draft" ? "保存中..." : "保存草稿"}</Button>}
+              <Button {...actionStyle("primary")} htmlType="submit" disabled={!trimmedDescription || busy || description.length > 4000}>{submitStatus === "submitting" ? "提交中..." : "提交反馈"}</Button>
             </footer>
           </form>}
         </TabPanel>
@@ -289,7 +290,7 @@ export function FeedbackDialog({ open, pagePath, pageTitle, productFeedbackRepos
       <ModalDialog open={open && Boolean(localPreview)} onDismiss={() => setLocalPreview(null)} className="feedback-attachment-preview-dialog" backdropClassName="feedback-preview-backdrop" describedBy>
         {({ titleId, descriptionId }) => <>
           <header className="feedback-attachment-preview-dialog-head"><div className="feedback-attachment-preview-dialog-head-text"><h2 id={titleId}>{localPreview?.file.name}</h2><p id={descriptionId}>核对截图内容，确认后可随反馈提交。</p></div>
-            <Button type="button" variant="ghost" size="sm" onClick={() => setLocalPreview(null)}>关闭预览</Button></header>
+            <Button {...actionStyle("ghost", "sm")} htmlType="button" onClick={() => setLocalPreview(null)}>关闭预览</Button></header>
           <div className="feedback-attachment-preview-dialog-body"><img className="feedback-attachment-full" src={localPreview?.objectUrl} alt={localPreview?.file.name} />
             <a className="feedback-download" href={localPreview?.objectUrl} download={localPreview?.file.name}><Download size={14} />下载截图</a></div>
         </>}
@@ -305,6 +306,6 @@ export function FeedbackDialog({ open, pagePath, pageTitle, productFeedbackRepos
           else if (pendingDraft) { loadDraft(pendingDraft); setPendingDraft(null); }
           else { resetComposer(); onOpenChange(false); }
         }} />
-    </>
+    </DesignProvider>
   );
 }

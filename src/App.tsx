@@ -65,7 +65,7 @@ import { OrganizationBusinessWorkspace } from "@/features/organization/Organizat
 import type { OrganizationWorkspaceClient } from "@/infrastructure/http/userGovernanceClient";
 import { isOrganizationBusinessPath, withBusinessOrganizationScope } from "@/infrastructure/http/organizationScope";
 import { supportsXiaozeProactiveInsights } from "@/features/agent/xiaozeProactiveInsights";
-import { FeedbackDialog } from "@/features/product-feedback/FeedbackDialog";
+import { LazyDialogBoundary } from "@/components/common/LazyDialogBoundary";
 import { xiaozeProactiveEnabled } from "@/infrastructure/http/runtimeMode";
 import { getPageByPath, getXiaozeContextSummary, navigationItems, pageUsesProjectScope, utilityItems, type PageConfig } from "./appConfig";
 import { isDiscoveryGroupVisible, workflowForGroup, WORKFLOW_IDS, type WorkflowId } from "@/domain/workflowDiscovery";
@@ -120,6 +120,7 @@ import { wiseEffRuntimeMode, xiaozeInspectorEnabled, type WiseEffRuntimeMode } f
 import type { UserGovernanceActions } from "@/UserPermissionsPage";
 
 const DebuggingAdminPage = lazy(() => import("@/DebuggingAdminPage").then((module) => ({ default: module.DebuggingAdminPage })));
+const FeedbackDialog = lazy(() => import("@/features/product-feedback/FeedbackDialog").then((module) => ({ default: module.FeedbackDialog })));
 const InvitationAcceptancePage = lazy(() => import("@/features/organization/InvitationAcceptancePage").then((module) => ({ default: module.InvitationAcceptancePage })));
 
 /**
@@ -1275,14 +1276,15 @@ function AppShell({
             onSubmit={runtimeMode === "api" ? createProjectViaApi : undefined}
           />
         ) : null}
-      <FeedbackDialog
-        key={scopeKey}
-        open={feedbackOpen}
-        pagePath={path}
-        pageTitle={page.title}
-        productFeedbackRepository={productFeedbackRepositoryClient}
-        onOpenChange={setFeedbackOpen}
-      />
+      {feedbackOpen ? <LazyDialogBoundary key={scopeKey} title="问题反馈" onClose={() => setFeedbackOpen(false)}>
+        <FeedbackDialog
+          open
+          pagePath={path}
+          pageTitle={page.title}
+          productFeedbackRepository={productFeedbackRepositoryClient}
+          onOpenChange={setFeedbackOpen}
+        />
+      </LazyDialogBoundary> : null}
       <AppToastLayer notifications={state.notifications} onDismiss={dismissNotification} />
       </div>
     </ProjectPlatformProvider>
@@ -1587,7 +1589,7 @@ function TopBar({
             options={projectOptions}
           />
         ) : null}
-        <TopBarNotifications mockNotificationsClient={mockNotificationsClient} onNavigate={onNavigate} />
+        <TopBarNotifications key={state.currentUserId} mockNotificationsClient={mockNotificationsClient} onNavigate={onNavigate} />
         <Popover.Root key={`${page.path}${search}`}>
         <Popover.Trigger asChild>
           <button
