@@ -6,12 +6,24 @@
   background: var(--surface);
   border: var(--stroke-hairline) solid var(--border);
   border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-3);
+  color: var(--text);
+  font-size: var(--text-base);
+  line-height: var(--leading-base);
+  overflow-wrap: anywhere;
   max-height: calc(100dvh - var(--space-12));
   overflow-y: auto;
 }
 
+.platform-organizations__dialog > h3 {
+  font-size: var(--text-lg);
+  line-height: var(--leading-lg);
+  font-weight: 600;
+}
+
 .platform-organizations__fields {
   display: grid;
+  min-width: 0;
   gap: var(--space-4);
   border: 0;
   padding: 0;
@@ -26,10 +38,6 @@
   width: 100%;
 }
 
-.platform-organizations__fields input[type="checkbox"] {
-  width: auto;
-}
-
 .platform-organizations__administration {
   display: grid;
   gap: var(--space-3);
@@ -37,12 +45,9 @@
   border-top: var(--stroke-hairline) solid var(--border);
 }
 
-.platform-organizations__administration .platform-organizations__actions {
-  flex-wrap: wrap;
-}
-
 .platform-organizations__actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--space-2);
   padding-top: var(--space-3);
@@ -68,10 +73,6 @@
   overflow-wrap: anywhere;
 }
 
-.platform-organizations__actions {
-  flex-wrap: wrap;
-}
-
 .platform-organizations__id,
 .platform-organizations__details dt,
 .platform-organizations__fields p {
@@ -85,7 +86,7 @@
 
 .organization-deletion-dialog > h3 {
   font-size: var(--text-xl);
-  font-weight: 600;
+  line-height: var(--leading-xl);
 }
 
 .organization-deletion-dialog h4 {

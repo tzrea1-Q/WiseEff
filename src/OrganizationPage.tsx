@@ -22,6 +22,8 @@ import type { OrganizationWorkspaceSummary } from "@/infrastructure/http/userGov
 import { VISIBLE_WORKFLOWS, type WorkflowId } from "@/domain/workflowDiscovery";
 import { ViewSwitch } from "@/components/ui/view-switch";
 import type { WorkflowPublicationView } from "@/application/workflow-publication/useWorkflowPublication";
+import { Input, type InputRef } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
 import "./organization-page.css";
 
 export type OrganizationRecord = {
@@ -105,7 +107,7 @@ function OrganizationProfile({ organizationActions, onOrganizationUpdated, readO
   const [saving, setSaving] = useState(false);
   const [fieldError, setFieldError] = useState("");
   const [saved, setSaved] = useState(false);
-  const nameInput = useRef<HTMLInputElement>(null);
+  const nameInput = useRef<InputRef>(null);
 
   const loadOrganization = useCallback(async () => {
     if (!organizationActions) {
@@ -163,7 +165,7 @@ function OrganizationProfile({ organizationActions, onOrganizationUpdated, readO
   const dirty = useDirtyState(displayName, organization?.name ?? "");
 
   return (
-    <section className="organization-profile" aria-label="组织档案">
+    <DesignProvider><section className="organization-profile" aria-label="组织档案">
       {!administrator ? <p>显示名称由组织管理员维护。</p> : null}
       {status === "loading" ? <SectionSkeleton label="正在加载组织档案" /> : null}
       {status === "error" ? <SectionError message={error} onRetry={() => void loadOrganization()} /> : null}
@@ -175,7 +177,7 @@ function OrganizationProfile({ organizationActions, onOrganizationUpdated, readO
           <SettingsFormSection title="基本信息" help="更名会更新成员看到的组织名称，组织编号保持固定。">
             <div className="organization-profile__field">
               <label className="organization-profile__label" htmlFor="organization-display-name">显示名称</label>
-              <input
+              <Input
                 ref={nameInput}
                 id="organization-display-name"
                 className="organization-profile__control"
@@ -222,6 +224,6 @@ function OrganizationProfile({ organizationActions, onOrganizationUpdated, readO
           </SettingsFormSection>
         </SettingsFormPage>
       ) : null}
-    </section>
+    </section></DesignProvider>
   );
 }

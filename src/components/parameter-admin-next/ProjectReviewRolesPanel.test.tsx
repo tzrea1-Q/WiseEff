@@ -65,6 +65,17 @@ function createMockClient(overrides: Partial<any> = {}) {
   };
 }
 
+// Filtering and reload can remount rows. Resolve the accessible name in its
+// current row and check label uniqueness across the full matrix.
+function roleCheckbox(matrix: HTMLElement, member: string, role: string) {
+  const row = within(matrix).getByText(member).closest("tr");
+  if (!row) throw new Error(`缺少${member}所在行`);
+  const name = `为 ${member} 配置 ${role}`;
+  const checkbox = within(row).getByRole("checkbox", { name });
+  expect(within(matrix).getByLabelText(name)).toBe(checkbox);
+  return checkbox;
+}
+
 describe("ProjectReviewRolesPanel", () => {
   it("retains a keyboard edit through an empty search and keeps the accessible matrix unpaginated", async () => {
     const user = userEvent.setup();
@@ -74,16 +85,7 @@ describe("ProjectReviewRolesPanel", () => {
     const client = createMockClient({ listUsers: vi.fn(async () => members) });
     render(<ProjectReviewRolesPanel projectId="aurora" onBack={vi.fn()} userGovernanceClient={client as any} />);
     const matrix = await screen.findByRole("table", { name: "组织成员职责授权" });
-    // Look up the row again after filtering remounts it. Resolve accessible
-    // checkbox names only in that row, retaining matrix-wide label uniqueness.
-    const memberRole = () => {
-      const row = within(matrix).getByText("成员12").closest("tr");
-      if (!row) throw new Error("缺少成员12所在行");
-      const name = "为 成员12 配置 软件审核与合入";
-      const checkbox = within(row).getByRole("checkbox", { name });
-      expect(within(matrix).getByLabelText(name)).toBe(checkbox);
-      return checkbox;
-    };
+    const memberRole = () => roleCheckbox(matrix, "成员12", "软件审核与合入");
     const checkbox = memberRole();
     checkbox.focus();
     await user.keyboard("[Space]");
@@ -293,19 +295,22 @@ describe("ProjectReviewRolesPanel", () => {
       updateProjectWorkflowRoleBindings: vi.fn().mockRejectedValue({ details: { code: "role-bindings-stale" } })
     });
     render(<ProjectReviewRolesPanel projectId="aurora" onBack={vi.fn()} userGovernanceClient={client as any} />);
-    await userEvent.click(await screen.findByRole("checkbox", { name: "为 User One 配置 软件审核与合入" }));
-    await userEvent.click(screen.getByRole("checkbox", { name: "为 User Two 配置 硬件审核" }));
-    await userEvent.click(screen.getByRole("checkbox", { name: "为 User Three 配置 软件合入" }));
+    await screen.findByRole("table", { name: "组织成员职责授权" });
+    const grant = (member: string, role: string) =>
+      roleCheckbox(screen.getByRole("table", { name: "组织成员职责授权" }), member, role);
+    await userEvent.click(grant("User One", "软件审核与合入"));
+    await userEvent.click(grant("User Two", "硬件审核"));
+    await userEvent.click(grant("User Three", "软件合入"));
     await userEvent.click(screen.getByRole("button", { name: "保存" }));
     await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "确认保存" }));
     await screen.findByRole("alert", { name: "保存错误摘要" });
-    const pendingGrant = screen.getByRole("checkbox", { name: "为 User Two 配置 硬件审核" });
+    const pendingGrant = grant("User Two", "硬件审核");
     expect(pendingGrant).toBeChecked();
     expect(pendingGrant).toBeEnabled();
     await userEvent.click(pendingGrant);
     expect(pendingGrant).not.toBeChecked();
     expect(pendingGrant).toBeDisabled();
-    expect(screen.getByRole("checkbox", { name: "为 User Three 配置 软件合入" })).toBeChecked();
+    expect(grant("User Three", "软件合入")).toBeChecked();
     expect(client.updateProjectWorkflowRoleBindings).toHaveBeenCalledTimes(1);
   });
 

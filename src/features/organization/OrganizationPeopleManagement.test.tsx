@@ -33,6 +33,8 @@ it("offers one empty-team action and protects an unfinished creation with a fixe
   expect(within(dialog).getByRole("button", { name: "创建团队" })).toBeEnabled();
   await userEvent.keyboard("{Escape}");
   await userEvent.click(within(screen.getByRole("dialog", { name: "放弃未保存的更改？" })).getByRole("button", { name: "继续编辑" }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "取消" }));
+  await userEvent.click(await screen.findByRole("button", { name: "继续编辑" }));
   expect(within(dialog).getByLabelText("团队名称")).toHaveValue("新团队");
   expect(client.createTeam).not.toHaveBeenCalled();
 });
@@ -63,6 +65,23 @@ it("provides a way to join another team from an unassigned member context", asyn
   expect(screen.getByRole("button", { name: "管理 研发团队 的成员" })).toBeEnabled();
 });
 
+it("resets both the member filter and the team search from the keyboard", async () => {
+  render(<OrganizationTeamsPage client={teamsClient()} search={`?memberId=${people[0].id}`} />);
+  await screen.findByText(team.name);
+  const memberFilter = screen.getByRole("checkbox", { name: /仅看/ });
+  expect(memberFilter).toBeChecked();
+  const search = screen.getByRole("searchbox", { name: "搜索团队" });
+  fireEvent.change(search, { target: { value: "无匹配" } });
+  expect(screen.getByText("显示 0 / 1 条")).toBeInTheDocument();
+  screen.getByRole("button", { name: "重置" }).focus();
+  await userEvent.keyboard("{Enter}");
+  expect(search).toHaveFocus();
+  expect(search).toHaveValue("");
+  expect(memberFilter).not.toBeChecked();
+  expect(screen.getByRole("table")).toHaveTextContent(team.name);
+  expect(screen.getByRole("button", { name: "创建团队" })).toHaveAttribute("data-primary-action", "true");
+});
+
 it("opens linked invitation creation with Chinese roles and freezes every preset while issuing", async () => {
   const client = invitationsClient(); let resolve!: (value: { item: OrganizationInvitationDto; token: string }) => void;
   vi.mocked(client.issueInvitation).mockImplementation(() => new Promise((done) => { resolve = done; }));
@@ -81,6 +100,9 @@ it("opens linked invitation creation with Chinese roles and freezes every preset
   }
   fireEvent.change(days, { target: { value: "30" } });
   expect(submit).toBeEnabled();
+  await userEvent.click(within(dialog).getByRole("button", { name: "取消" }));
+  await userEvent.click(await screen.findByRole("button", { name: "继续编辑" }));
+  expect(days).toHaveValue(30);
   expect(within(dialog).getByRole("button", { name: /^组织角色/ })).toHaveAccessibleDescription("硬件开发");
   await userEvent.click(within(dialog).getByRole("button", { name: /^组织角色/ }));
   expect(screen.getByRole("checkbox", { name: "硬件开发" })).toBeChecked();
@@ -125,7 +147,11 @@ it("filters invitations from the overview link and opens the accepted member", a
   render(<OrganizationInvitationsPage client={client} canGrantPlatformAdmin={false} onBack={vi.fn()} onViewMember={onViewMember} search="?status=pending" />);
   await screen.findByText(invitation.label);
   expect(screen.queryByText("已入组新人")).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "重置" }));
+  expect(screen.getByText("显示 2 / 2 条")).toBeInTheDocument();
+  expect(screen.getByRole("searchbox", { name: "搜索邀请" })).toHaveFocus();
   await selectControlOption(screen.getByRole("combobox", { name: "邀请状态" }), "accepted");
+  expect(screen.queryByText(invitation.label)).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "查看接受人" }));
   expect(onViewMember).toHaveBeenCalledWith("person");
 });

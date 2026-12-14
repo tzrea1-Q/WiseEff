@@ -1,12 +1,13 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
+import { Button, Input, Tag } from "antd";
 import { AdminListPage } from "@/components/layout/AdminListPage";
 import { SectionError, SectionSkeleton } from "@/components/common/SectionState";
 import { SearchField } from "@/components/common/SearchField";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { FormDialog } from "@/components/design-system/FormDialog";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { RowActionMenu } from "@/components/common/RowActionMenu";
 import { formatAbsolute } from "@/domain/format/formatDateTime";
 import type { WiseEffAuthClient } from "@/app/appRuntime";
@@ -59,8 +60,7 @@ export function PlatformOrganizationsPage({ client, authClient, onNavigate }: { 
     return () => { cancelled = true; };
   }, [authClient, authenticationAttempt]);
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function submit() {
     if (saving || !authentication) return;
     setSaving(true); setSaveError("");
     try {
@@ -73,9 +73,9 @@ export function PlatformOrganizationsPage({ client, authClient, onNavigate }: { 
     finally { setSaving(false); }
   }
 
-  return <>
+  return <DesignProvider>
     <AdminListPage label="组织目录" headerContent={<span>{loading ? "组织目录" : query ? `找到 ${items.length} 个组织` : `共 ${items.length} 个组织`}</span>}
-      headerActions={<><Button variant="ghost" onClick={() => onNavigate("/organization")}>所属组织</Button><RowActionMenu label="组织目录" items={[{ id: "erasures", label: "清理记录", onSelect: () => setErasure("records") }, { id: "registration", label: "体验注册设置", disabled: !authentication, onSelect: () => setRegistrationSettingsOpen(true) }]} /><Button disabled={loading || Boolean(error) || !authentication} onClick={() => {
+      headerActions={<><Button {...actionStyle("ghost")} htmlType="button" onClick={() => onNavigate("/organization")}>所属组织</Button><RowActionMenu label="组织目录" items={[{ id: "erasures", label: "清理记录", onSelect: () => setErasure("records") }, { id: "registration", label: "体验注册设置", disabled: !authentication, onSelect: () => setRegistrationSettingsOpen(true) }]} /><Button {...actionStyle("primary")} htmlType="button" disabled={loading || Boolean(error) || !authentication} onClick={() => {
         setName(""); setAdministratorName(""); setUsername(""); setPassword(""); setSubject(""); setSaveError(""); setCreating(true);
       }}>创建组织</Button></>}
       filterBar={<SearchField value={query} onValueChange={setQuery} ariaLabel="搜索组织" placeholder="搜索组织名称或编号" loading={loading} maxLength={200} />}
@@ -83,7 +83,11 @@ export function PlatformOrganizationsPage({ client, authClient, onNavigate }: { 
       tableState={loading ? <SectionSkeleton label="正在加载组织目录" /> : error ? <SectionError message={error} onRetry={() => setAttempt((value) => value + 1)} /> : undefined}
       table={{ fluid: true, rows: items, rowKey: (row) => row.id, ariaLabel: "平台组织目录", columns: [
         { key: "name", header: "组织", render: (row) => <div className="whitespace-normal [overflow-wrap:anywhere]"><strong>{row.name}</strong><div className="platform-organizations__id">{row.id}</div></div> },
-        { key: "status", header: "状态", render: row => <Badge variant="secondary">{row.status === "deleting" ? "清理中" : row.status === "suspended" ? "已停用" : "正常"}</Badge> },
+        { key: "status", header: "状态", render: row => (
+          <Tag color={row.status === "deleting" ? "processing" : row.status === "suspended" ? "default" : "success"}>
+            {row.status === "deleting" ? "清理中" : row.status === "suspended" ? "已停用" : "正常"}
+          </Tag>
+        ) },
         { key: "administrators", header: "管理员", render: (row) => <div className="whitespace-normal [overflow-wrap:anywhere]">{row.administrators.map((admin) => `${admin.name}${!admin.isActive ? "（已停用）" : !admin.canLogin ? "（未配置登录身份）" : ""}`).join("、") || "暂无管理员"}</div> },
         { key: "createdAt", header: "创建时间", render: (row) => formatAbsolute(row.createdAt) }
       ] }} rowActions={(row) => ({ label: `${row.name}操作`, items: [{ id: "details", label: "查看资料", onSelect: () => { setSelected(row); setAdministratorOpen(false); setNotice(""); } }, ...(row.status !== "deleting" ? [{ id: "administrators", label: "调整组织管理员", onSelect: () => { setSelected(row); setAdministratorOpen(true); setNotice(""); } }] : [])], primaryAction: { id: "enter", label: row.status === "deleting" ? "查看清理进度" : "进入组织", onSelect: () => row.status === "deleting" ? setErasure("records") : onNavigate(`/organization?organizationId=${encodeURIComponent(row.id)}`) } })}
@@ -91,37 +95,35 @@ export function PlatformOrganizationsPage({ client, authClient, onNavigate }: { 
     {registrationSettingsOpen ? <ExperienceRegistrationSettings client={client} local={authentication?.provider === "local"} onClose={() => setRegistrationSettingsOpen(false)} /> : null}
     {deletionPreview ? <OrganizationDeletionPreviewDialog key={deletionPreview} organizationId={deletionPreview} client={client} onClose={() => setDeletionPreview(null)} onNavigate={onNavigate} onOpenRegistrationSettings={() => { setDeletionPreview(null); setRegistrationSettingsOpen(true); }} onRequestDelete={preview => { setDeletionPreview(null); setErasure(preview); }} /> : null}
     {erasure ? <OrganizationErasureDialog preview={erasure === "records" ? undefined : erasure} client={client} onClose={() => setErasure(null)} onUpdated={() => setAttempt(value => value + 1)} /> : null}
-    <ModalDialog open={creating} onDismiss={saving ? undefined : () => { setCreating(false); setPassword(""); }} className="platform-organizations__dialog modal-card--sm">
-      {({ titleId }) => <form className="modal-form-contents" onSubmit={(event) => void submit(event)} aria-busy={saving}>
-        <h3 id={titleId}>创建组织</h3>
-        <fieldset className="platform-organizations__fields" disabled={saving}>
-          <label>组织名称<Input value={name} maxLength={80} onChange={(event) => setName(event.target.value)} required /></label>
-          <label>初始管理员姓名<Input value={administratorName} onChange={(event) => setAdministratorName(event.target.value)} required /></label>
-          {authentication?.provider === "oidc" ? <>
-            <label>身份提供方<Input value={authentication.oidcIssuer ?? ""} readOnly /></label>
-            <label>外部身份标识（Subject）<Input value={subject} maxLength={255} onChange={(event) => setSubject(event.target.value)} required /></label>
-            <p>创建后，请在身份系统为此账号设置新组织编号，再登录管理。</p>
-          </> : <>
-            <label>管理员用户名<Input value={username} minLength={3} maxLength={64} pattern={"[a-zA-Z0-9._\\-]+"} autoComplete="off" onChange={(event) => setUsername(event.target.value)} required /></label>
-            <label>管理员初始密码<Input type="password" value={password} minLength={8} autoComplete="new-password" onChange={(event) => setPassword(event.target.value)} required /></label>
-            <p>密码至少 8 个字符，创建后通过可信渠道交给初始管理员。</p>
-          </>}
-        </fieldset>
-        {saveError ? <p role="alert">{saveError}</p> : null}
-        <div className="platform-organizations__actions"><Button type="button" variant="ghost" disabled={saving} onClick={() => { setCreating(false); setPassword(""); }}>取消</Button><Button type="submit" disabled={saving}>{saving ? "正在创建…" : "创建组织及管理员"}</Button></div>
-      </form>}
-    </ModalDialog>
+    <FormDialog open={creating} title="创建组织" size="sm" saving={saving}
+      onDismiss={() => { setCreating(false); setPassword(""); }} dismissLabel="取消"
+      submit={{ label: "创建组织及管理员", pendingLabel: "正在创建…", disabled: !authentication, onSubmit: submit }}>
+      <fieldset className="platform-organizations__fields" disabled={saving}>
+        <label>组织名称<Input data-slot="input" value={name} maxLength={80} onChange={(event) => setName(event.target.value)} required /></label>
+        <label>初始管理员姓名<Input data-slot="input" value={administratorName} onChange={(event) => setAdministratorName(event.target.value)} required /></label>
+        {authentication?.provider === "oidc" ? <>
+          <label>身份提供方<Input data-slot="input" value={authentication.oidcIssuer ?? ""} readOnly /></label>
+          <label>外部身份标识（Subject）<Input data-slot="input" value={subject} maxLength={255} onChange={(event) => setSubject(event.target.value)} required /></label>
+          <p>创建后，请在身份系统为此账号设置新组织编号，再登录管理。</p>
+        </> : <>
+          <label>管理员用户名<Input data-slot="input" value={username} minLength={3} maxLength={64} pattern={"[a-zA-Z0-9._\\-]+"} autoComplete="off" onChange={(event) => setUsername(event.target.value)} required /></label>
+          <label>管理员初始密码<Input data-slot="input" type="password" value={password} minLength={8} autoComplete="new-password" onChange={(event) => setPassword(event.target.value)} required /></label>
+          <p>密码至少 8 个字符，创建后通过可信渠道交给初始管理员。</p>
+        </>}
+      </fieldset>
+      {saveError ? <p role="alert">{saveError}</p> : null}
+    </FormDialog>
     <ModalDialog open={Boolean(selected)} onDismiss={administratorPending ? undefined : () => setSelected(null)} className="platform-organizations__dialog modal-card--sm">
       {({ titleId }) => <><h3 id={titleId}>组织资料</h3>{selected ? <dl className="platform-organizations__details">
         <dt>名称</dt><dd>{selected.name}</dd><dt>组织编号</dt><dd>{selected.id}</dd><dt>状态</dt><dd>{selected.status === "deleting" ? "清理中" : selected.status === "suspended" ? "已停用" : "正常"}</dd>
         <dt>创建时间</dt><dd>{formatAbsolute(selected.createdAt)}</dd><dt>管理员</dt><dd>{selected.administrators.map((admin) => `${admin.name}${!admin.isActive ? "（已停用）" : !admin.canLogin ? "（未配置登录身份）" : ""}`).join("、") || "暂无管理员"}</dd>
-      </dl> : null}{selected && selected.status !== "deleting" ? <Button variant="outline" disabled={administratorPending} onClick={() => setAdministratorOpen(value => !value)} aria-expanded={administratorOpen}>{administratorOpen ? "收起管理员操作" : "增授或新建管理员"}</Button> : null}
+      </dl> : null}{selected && selected.status !== "deleting" ? <Button {...actionStyle("outline")} htmlType="button" disabled={administratorPending} onClick={() => setAdministratorOpen(value => !value)} aria-expanded={administratorOpen}>{administratorOpen ? "收起管理员操作" : "增授或新建管理员"}</Button> : null}
       {selected && selected.status !== "deleting" && administratorOpen ? <OrganizationAdministratorControls key={selected.id} organization={selected} authentication={authentication} client={client} onPendingChange={setAdministratorPending}
         onUpdated={(item) => { setSelected(item); setAttempt((value) => value + 1); setNotice("组织管理员已调整。"); }} /> : null}
-      <div className="platform-organizations__actions"><Button variant="outline" disabled={administratorPending} onClick={() => setSelected(null)}>关闭</Button>
-        {selected ? <Button variant="outline" disabled={administratorPending} onClick={() => { setDeletionPreview(selected.id); setSelected(null); }}>删除影响</Button> : null}
-        {selected && selected.status !== "deleting" ? <Button variant="outline" disabled={administratorPending} onClick={() => { setLifecycleError(""); setLifecycleOpen(true); }}>{selected.status === "suspended" ? "恢复组织" : "停用组织"}</Button> : null}
-        {selected?.status === "deleting" ? <Button onClick={() => { setSelected(null); setErasure("records"); }}>查看清理进度</Button> : selected ? <Button disabled={administratorPending} onClick={() => onNavigate(`/organization?organizationId=${encodeURIComponent(selected.id)}`)}>进入组织</Button> : null}</div></>}
+      <div className="platform-organizations__actions"><Button {...actionStyle("outline")} htmlType="button" disabled={administratorPending} onClick={() => setSelected(null)}>关闭</Button>
+        {selected ? <Button {...actionStyle("outline")} htmlType="button" disabled={administratorPending} onClick={() => { setDeletionPreview(selected.id); setSelected(null); }}>删除影响</Button> : null}
+        {selected && selected.status !== "deleting" ? <Button {...actionStyle("outline")} htmlType="button" disabled={administratorPending} onClick={() => { setLifecycleError(""); setLifecycleOpen(true); }}>{selected.status === "suspended" ? "恢复组织" : "停用组织"}</Button> : null}
+        {selected?.status === "deleting" ? <Button {...actionStyle("primary")} htmlType="button" onClick={() => { setSelected(null); setErasure("records"); }}>查看清理进度</Button> : selected ? <Button {...actionStyle("primary")} htmlType="button" disabled={administratorPending} onClick={() => onNavigate(`/organization?organizationId=${encodeURIComponent(selected.id)}`)}>进入组织</Button> : null}</div></>}
     </ModalDialog>
     <ConfirmDialog open={lifecycleOpen} title={selected?.status === "suspended" ? "恢复组织" : "停用组织"}
       description={<div className="flex flex-col gap-2 [overflow-wrap:anywhere]">
@@ -136,5 +138,5 @@ export function PlatformOrganizationsPage({ client, authClient, onNavigate }: { 
           setSelected(item); setLifecycleOpen(false); setAttempt(value => value + 1); setNotice(item.status === "suspended" ? "组织已停用。" : "组织已恢复。");
         }).catch((failure: unknown) => setLifecycleError(presentError(failure, "组织状态调整失败，请重试。"))).finally(() => setAdministratorPending(false));
       }} />
-  </>;
+  </DesignProvider>;
 }

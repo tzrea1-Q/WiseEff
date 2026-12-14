@@ -2,6 +2,7 @@ import { SelectControl } from "@/components/common/SelectControl";
 import { TabPanel } from "@/components/ui/tab-panel";
 import { useEffect, useMemo, useRef, useState, type Dispatch, type FormEvent } from "react";
 import { RefreshCw, UserPlus } from "lucide-react";
+import { Button, Checkbox, Input, Tag } from "antd";
 
 import { canPerform } from "@/app/permissions";
 import type { AppAction } from "@/application/state/appState";
@@ -14,8 +15,8 @@ import type { Column } from "@/components/admin";
 import { AdminListPage, AdminListPageHeader } from "@/components/layout/AdminListPage";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { SectionEmpty, SectionError, SectionSkeleton } from "@/components/common/SectionState";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { MemberDetailsDialog } from "@/components/admin/MemberDetailsDialog";
 import { AccountTransferDialog } from "@/features/organization/AccountTransferDialog";
 import { UserImportDialog } from "@/features/organization/UserImportDialog";
@@ -693,7 +694,7 @@ export function UserPermissionsPage({
       sortAccessor: (user) => user.name,
       render: (user) => (
         <div className="member-identity">
-          <strong>{user.name}{user.id === state.currentUserId ? <Badge variant="secondary">我</Badge> : null}</strong>
+          <strong>{user.name}{user.id === state.currentUserId ? <Tag variant="filled">我</Tag> : null}</strong>
           <span>{userAccountIdentifier(user)}</span>
           <span className="member-list-meta">{user.oidcTransfer?.status === "pending" ? "OIDC · 等待身份系统同步" : user.oidcIdentity ? "OIDC · 已绑定" : authentication.provider === "oidc" ? "OIDC · 未显式绑定" : user.username ? "本地账号" : "外部身份"}</span>
         </div>
@@ -751,11 +752,11 @@ export function UserPermissionsPage({
   ];
   if (teamActions) accountColumns.splice(2, 0, { key: "teams", header: "团队", widthClass: "w-[112px]", render: (user) => teamError ? "加载失败" : teams ? teamNames(user.id) : "正在加载" });
 
-  return (
+  return <DesignProvider>
     <section className="user-permissions-page" aria-label="用户权限">
       {transferResult ? <section aria-label="账号调动结果"><p role="status">{transferResult.name} 已调动至 {transferResult.target.name}。</p>
-        <Button variant="outline" onClick={() => onNavigate(`/organization/members?${new URLSearchParams({ organizationId: transferResult.target.id, memberId: transferResult.userId })}`)}>查看目标成员</Button>
-        <Button variant="outline" onClick={() => onNavigate(withOrganizationScope("/organization/handovers", directoryScope))}>处理原组织交接</Button>
+        <Button {...actionStyle("outline")} onClick={() => onNavigate(`/organization/members?${new URLSearchParams({ organizationId: transferResult.target.id, memberId: transferResult.userId })}`)}>查看目标成员</Button>
+        <Button {...actionStyle("outline")} onClick={() => onNavigate(withOrganizationScope("/organization/handovers", directoryScope))}>处理原组织交接</Button>
       </section> : null}
       <AdminListPageHeader label="组织成员" className="user-permissions-toolbar" content={
         approvalWorkflowEnabled ? (
@@ -779,16 +780,21 @@ export function UserPermissionsPage({
             <span className="eyebrow">用户治理</span>
             <h2>成员列表</h2>
           </div>
-        )} actions={workspace === "accounts" && !readOnly ? <>{canImportUsers ? <button className="button" type="button" onClick={() => setUserImportOpen(true)}>批量导入</button> : null}<button className="button primary user-permissions-primary-action" type="button" disabled={["pending","unavailable"].includes(authentication.provider)} onClick={() => { if (onInvite && authentication.provider === "local") setAddMemberChoiceOpen(true); else setAddUserOpen(true); }}>
-          <UserPlus size={16} aria-hidden="true" /><span>添加成员</span>
-        </button></> : null} />
+        )} actions={workspace === "accounts" && !readOnly ? <>
+          {canImportUsers ? <Button {...actionStyle("outline")} onClick={() => setUserImportOpen(true)}>批量导入</Button> : null}
+          <Button {...actionStyle("primary")} className="user-permissions-primary-action" icon={<UserPlus size={16} aria-hidden="true" />}
+            disabled={["pending", "unavailable"].includes(authentication.provider)}
+            onClick={() => { if (onInvite && authentication.provider === "local") setAddMemberChoiceOpen(true); else setAddUserOpen(true); }}>
+            添加成员
+          </Button>
+        </> : null} />
 
       {approvalWorkflowEnabled && workspace === "accounts" && (pendingApprovalCount ?? 0) > 0 ? (
         <p className="user-permissions-pending-hint">
           当前有 <strong>{pendingApprovalCount}</strong> 条注册角色申请待处理。
-          <button type="button" className="user-permissions-pending-hint__action" onClick={() => setWorkspace("approvals")}>
+          <Button {...actionStyle("ghost")} className="user-permissions-pending-hint__action" onClick={() => setWorkspace("approvals")}>
             前往处理
-          </button>
+          </Button>
         </p>
       ) : null}
 
@@ -803,14 +809,18 @@ export function UserPermissionsPage({
           >
             <AdminListPage label="组织成员" headerActions={null}
               filterBar={
-                      <div className="user-permissions-filters" role="search" aria-label="用户筛选">
+                <div className="user-permissions-filters" role="search" aria-label="用户筛选">
                   <label className="admin-list-page__filter-field user-permissions-filter-field user-permissions-filter-field--search">
                     <span className="user-permissions-filter-label">搜索</span>
                     <SearchField value={query} onValueChange={(value) => { setQuery(value); setPage(1); }} placeholder="搜索姓名、账号或职务" ariaLabel="搜索用户" />
                   </label>
                   <span className="member-list-meta" role="status">{filteredUsers.length === users.length ? `共 ${users.length} 位成员` : `找到 ${filteredUsers.length} / ${users.length} 位成员`}</span>
-                  {pendingIdentityOnly || users.some((user) => user.oidcTransfer?.status === "pending") ? <label><input type="checkbox" checked={pendingIdentityOnly} onChange={(event) => { setPendingIdentityOnly(event.target.checked); setPage(1); }} />等待身份系统同步</label> : null}
-                  {filteredUsers.length > 0 && (query || pendingIdentityOnly || Object.values(columnFilters).some((values) => values.length)) ? <Button type="button" size="sm" variant="ghost" onClick={clearFilters}>清除筛选条件</Button> : null}
+                  {pendingIdentityOnly || users.some((user) => user.oidcTransfer?.status === "pending") ? (
+                    <Checkbox checked={pendingIdentityOnly} onChange={(event) => { setPendingIdentityOnly(event.target.checked); setPage(1); }}>
+                      等待身份系统同步
+                    </Checkbox>
+                  ) : null}
+                  {filteredUsers.length > 0 && (query || pendingIdentityOnly || Object.values(columnFilters).some((values) => values.length)) ? <Button {...actionStyle("ghost", "sm")} onClick={clearFilters}>清除筛选条件</Button> : null}
                 </div>}
               tableState={userDirectoryStatus === "loading" ? <SectionSkeleton label="正在加载用户名录" />
                 : userDirectoryStatus === "error" ? <SectionError message={userDirectoryError || "无法加载用户名录，请稍后重试。"} onRetry={handleUserDirectoryRetry} /> : undefined}
@@ -857,7 +867,8 @@ export function UserPermissionsPage({
             <div>
               {approvalView === "pending" && !readOnly ? <p className="user-permissions-approval-queue__hint">选择授予申请角色、按普通成员启用，或拒绝提升并保留账号当前设置。</p> : null}
             </div>
-            <Button type="button" size="sm" variant="outline" disabled={requestStatus === "loading" || Boolean(decidingRequestId)} onClick={() => setRequestReloadToken((value) => value + 1)}><RefreshCw size={16} aria-hidden="true" />刷新申请</Button>
+            <Button {...actionStyle("outline", "sm")} icon={<RefreshCw size={16} aria-hidden="true" />}
+              disabled={requestStatus === "loading" || Boolean(decidingRequestId)} onClick={() => setRequestReloadToken((value) => value + 1)}>刷新申请</Button>
           </div>
           <ViewSwitch variant="toggle" ariaLabel="申请范围" value={approvalView} onValueChange={(value) => { if (!decidingRequestId) setApprovalView(value as "pending" | "decided"); }} items={[
             { value: "pending", label: "待处理", disabled: Boolean(decidingRequestId) }, { value: "decided", label: "处理历史", disabled: Boolean(decidingRequestId) }
@@ -891,26 +902,22 @@ export function UserPermissionsPage({
                   </div>
                   <div className="user-permissions-approval-actions">
                     {request.status === "pending" && !readOnly ? <>
-                    <button
-                      className="button primary"
-                      type="button"
+                    <Button {...actionStyle("primary")}
                       disabled={Boolean(decidingRequestId) || request.accountChanged}
                       onClick={() => { setRegistrationRoleRequestError(""); setPendingRequestDecision({ request, decision: "approve" }); }}
                     >
                       批准申请角色
-                    </button>
-                    <button className="button" type="button" disabled={Boolean(decidingRequestId) || request.accountChanged || !userGovernanceActions?.enableBasicRegistrationRoleRequest}
-                      onClick={() => { setRegistrationRoleRequestError(""); setPendingRequestDecision({ request, decision: "enable-basic" }); }}>按普通成员启用</button>
-                    <button
-                      className="button"
-                      type="button"
+                    </Button>
+                    <Button {...actionStyle("outline")} disabled={Boolean(decidingRequestId) || request.accountChanged || !userGovernanceActions?.enableBasicRegistrationRoleRequest}
+                      onClick={() => { setRegistrationRoleRequestError(""); setPendingRequestDecision({ request, decision: "enable-basic" }); }}>按普通成员启用</Button>
+                    <Button {...actionStyle("outline")}
                       disabled={Boolean(decidingRequestId)}
                       onClick={() => { setRegistrationRoleRequestError(""); setPendingRequestDecision({ request, decision: "reject" }); }}
                     >
                       {request.accountChanged ? "关闭申请，保留现状" : "拒绝并保持停用"}
-                    </button>
+                    </Button>
                     {request.accountChanged ? <p className="member-approval-item-meta">账号已有后续管理调整。关闭此申请将保留当前角色与启停状态。</p> : null}
-                    </> : <div><Badge variant={request.status === "approved" ? "secondary" : "outline"}>{request.status === "pending" ? "待处理" : registrationOutcomeOf(request)}</Badge>
+                    </> : <div><Tag variant={request.status === "approved" ? "filled" : "outlined"}>{request.status === "pending" ? "待处理" : registrationOutcomeOf(request)}</Tag>
                       {request.decisionCanLogin !== undefined && request.decisionCanLogin !== null ? <p className="member-approval-item-meta">决定时：{request.decisionCanLogin ? "可登录" : "不可登录"} · {request.decisionRoleIds?.map(roleLabelOf).join("、") || "未分配组织角色"}</p> : null}
                       {request.decidedAt ? <p className="member-approval-item-meta">{formatAbsolute(request.decidedAt)}</p> : null}</div>}
                   </div>
@@ -1028,9 +1035,9 @@ export function UserPermissionsPage({
       {userImportOpen && canImportUsers && directoryScope && userGovernanceActions ? <UserImportDialog key={`${state.currentUserId}:${directoryScope}`} actorId={state.currentUserId} organizationId={directoryScope} actions={userGovernanceActions} roleLabels={roleLabels} canGrantPlatformAdmin={state.activeRoleId === "platform-admin"} onClose={() => setUserImportOpen(false)} onCreated={() => setDirectoryReloadToken(value => value + 1)} /> : null}
       <ModalDialog open={addMemberChoiceOpen && !readOnly} onDismiss={() => setAddMemberChoiceOpen(false)} className="user-permissions-modal-card modal-card--sm" backdropClassName="user-permissions-modal">{({ titleId }) => <>
         <h3 id={titleId}>添加成员</h3><div className="user-permissions-modal-fields">
-          <div className="grid justify-items-start gap-2"><Button onClick={() => { setAddMemberChoiceOpen(false); onInvite?.(); }}>邀请加入</Button><p className="member-details__hint">成员通过邀请链接自行设置登录账号和密码。</p></div>
-          <div className="grid justify-items-start gap-2"><Button variant="outline" onClick={() => { setAddMemberChoiceOpen(false); setAddUserOpen(true); }}>直接创建账号</Button><p className="member-details__hint">由管理员设置初始密码，创建后立即启用。</p></div>
-        </div><div className="user-permissions-modal-actions"><Button variant="outline" onClick={() => setAddMemberChoiceOpen(false)}>取消</Button></div>
+          <div className="grid justify-items-start gap-2"><Button {...actionStyle("primary")} onClick={() => { setAddMemberChoiceOpen(false); onInvite?.(); }}>邀请加入</Button><p className="member-details__hint">成员通过邀请链接自行设置登录账号和密码。</p></div>
+          <div className="grid justify-items-start gap-2"><Button {...actionStyle("outline")} onClick={() => { setAddMemberChoiceOpen(false); setAddUserOpen(true); }}>直接创建账号</Button><p className="member-details__hint">由管理员设置初始密码，创建后立即启用。</p></div>
+        </div><div className="user-permissions-modal-actions"><Button {...actionStyle("outline")} onClick={() => setAddMemberChoiceOpen(false)}>取消</Button></div>
       </>}</ModalDialog>
       {addUserOpen && (
         <ModalDialog
@@ -1046,7 +1053,7 @@ export function UserPermissionsPage({
               <p className="member-details__hint">{authentication.provider === "oidc" ? "预配本组织的 OIDC 成员并绑定外部 Subject，不创建本地密码。请核对身份提供方中的标识。" : "创建本组织的本地账号，创建后立即启用。职务选填，其余为必填项。"}</p>
               <label className="user-permissions-modal-field">
                 <span>姓名</span>
-                <input
+                <Input
                   className="user-permissions-modal-control"
                   value={name}
                   onChange={(event) => {
@@ -1057,12 +1064,12 @@ export function UserPermissionsPage({
                 />
               </label>
               {authentication.provider === "oidc" ? <>
-                <label className="user-permissions-modal-field"><span>Issuer</span><input className="user-permissions-modal-control" value={authentication.oidcIssuer ?? ""} readOnly /></label>
-                <label className="user-permissions-modal-field"><span>Subject</span><input className="user-permissions-modal-control" value={oidcSubject} maxLength={255} onChange={(event) => setOidcSubject(event.target.value)} required /></label>
-                <label className="user-permissions-modal-field"><span>身份提供方邮箱（选填）</span><input className="user-permissions-modal-control" type="email" value={oidcEmail} onChange={(event) => setOidcEmail(event.target.value)} /></label>
+                <label className="user-permissions-modal-field"><span>Issuer</span><Input className="user-permissions-modal-control" value={authentication.oidcIssuer ?? ""} readOnly /></label>
+                <label className="user-permissions-modal-field"><span>Subject</span><Input className="user-permissions-modal-control" value={oidcSubject} maxLength={255} onChange={(event) => setOidcSubject(event.target.value)} required /></label>
+                <label className="user-permissions-modal-field"><span>身份提供方邮箱（选填）</span><Input className="user-permissions-modal-control" type="email" value={oidcEmail} onChange={(event) => setOidcEmail(event.target.value)} /></label>
               </> : <label className="user-permissions-modal-field">
                 <span>用户名</span>
-                <input
+                <Input
                   className="user-permissions-modal-control"
                   value={username}
                   onChange={(event) => {
@@ -1081,11 +1088,11 @@ export function UserPermissionsPage({
               </label>}
               <label className="user-permissions-modal-field">
                 <span>职务</span>
-                <input className="user-permissions-modal-control" value={title} onChange={(event) => setTitle(event.target.value)} />
+                <Input className="user-permissions-modal-control" value={title} onChange={(event) => setTitle(event.target.value)} />
               </label>
               {authentication.provider !== "oidc" ? <><label className="user-permissions-modal-field">
                 <span>初始密码</span>
-                <input
+                <Input
                   className="user-permissions-modal-control"
                   type="password"
                   value={password}
@@ -1103,7 +1110,7 @@ export function UserPermissionsPage({
               </label>
               <label className="user-permissions-modal-field">
                 <span>确认密码</span>
-                <input
+                <Input
                   className="user-permissions-modal-control"
                   type="password"
                   value={confirmPassword}
@@ -1130,17 +1137,23 @@ export function UserPermissionsPage({
               {addUserError ? <p role="alert" className="user-permissions-modal-error">{addUserError}</p> : null}
             </fieldset>
             <div className="user-permissions-modal-actions">
-              <button
-                className="button user-permissions-modal-action user-permissions-modal-action--secondary"
-                type="button"
+              <Button
+                {...actionStyle("outline")}
+                className="user-permissions-modal-action user-permissions-modal-action--secondary"
+                htmlType="button"
                 disabled={addUserPending}
                 onClick={dismissAddUser}
               >
                 取消
-              </button>
-              <button className="button primary user-permissions-modal-action user-permissions-modal-action--primary" type="submit" disabled={addUserPending || readOnly}>
+              </Button>
+              <Button
+                {...actionStyle("primary")}
+                className="user-permissions-modal-action user-permissions-modal-action--primary"
+                htmlType="submit"
+                disabled={addUserPending || readOnly}
+              >
                 {addUserPending ? "创建中…" : "创建账号"}
-              </button>
+              </Button>
             </div>
           </form>
           )}
@@ -1164,7 +1177,7 @@ export function UserPermissionsPage({
                 </p>
                 <label className="user-permissions-modal-field">
                   <span>新密码</span>
-                  <input
+                  <Input
                     className="user-permissions-modal-control"
                     type="password"
                     value={resetPassword}
@@ -1179,7 +1192,7 @@ export function UserPermissionsPage({
                 </label>
                 <label className="user-permissions-modal-field">
                   <span>确认新密码</span>
-                  <input
+                  <Input
                     className="user-permissions-modal-control"
                     type="password"
                     value={resetConfirmPassword}
@@ -1195,21 +1208,23 @@ export function UserPermissionsPage({
                 {resetPasswordError ? <p role="alert" className="user-permissions-modal-error">{resetPasswordError}</p> : null}
               </fieldset>
               <div className="user-permissions-modal-actions">
-                <button
-                  className="button user-permissions-modal-action user-permissions-modal-action--secondary"
-                  type="button"
+                <Button
+                  {...actionStyle("outline")}
+                  className="user-permissions-modal-action user-permissions-modal-action--secondary"
+                  htmlType="button"
                   disabled={resetPasswordPending}
                   onClick={dismissResetPassword}
                 >
                   取消
-                </button>
-                <button
-                  className="button primary user-permissions-modal-action user-permissions-modal-action--primary"
-                  type="submit"
+                </Button>
+                <Button
+                  {...actionStyle("primary")}
+                  className="user-permissions-modal-action user-permissions-modal-action--primary"
+                  htmlType="submit"
                   disabled={resetPasswordPending || readOnly}
                 >
                   {resetPasswordPending ? "提交中…" : "确认重置"}
-                </button>
+                </Button>
               </div>
             </form>
           )}
@@ -1218,5 +1233,5 @@ export function UserPermissionsPage({
       <SettingsLeaveGuard dirty={Boolean((addUserOpen && (name || username || title || password || confirmPassword || oidcSubject || oidcEmail || initialRoleId !== "hardware-user")) ||
         (resetPasswordUser && (resetPassword || resetConfirmPassword)))} saving={addUserPending || resetPasswordPending} />
     </section>
-  );
+  </DesignProvider>;
 }

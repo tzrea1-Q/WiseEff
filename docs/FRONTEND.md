@@ -684,7 +684,7 @@ Testing priorities:
 
 ## Design system for new work
 
-The [P2/P3 plan](exec-plans/active/2026-12-13-design-system.md) builds on the [pilot](exec-plans/active/2026-12-13-antd-pilot.md). Use Ant Design 6 for ordinary controls on new lazy business surfaces. Keep the app shell independent. Port an existing surface as a unit, including disabled, pending, error and recovery behavior. Preserve domain editors, data ownership, routes and authorization.
+The [P2–P4 plan](exec-plans/active/2026-12-13-design-system.md) builds on the [pilot](exec-plans/active/2026-12-13-antd-pilot.md). Use Ant Design 6 for ordinary controls on new lazy business surfaces. Keep the app shell independent. Port an existing surface as a unit, including disabled, pending, error and recovery behavior. Preserve domain editors, data ownership, routes and authorization.
 
 | Choose by task | Reuse | Reference and invariant |
 | --- | --- | --- |
@@ -693,6 +693,12 @@ The [P2/P3 plan](exec-plans/active/2026-12-13-design-system.md) builds on the [p
 | Edit in place | FormDialog with ModalDialog | ExperienceRegistrationSettings owns the draft and catches failed writes. Omit submit for read-only views. Keep pending writes non-dismissible. |
 | Inspect and edit | NavigatorWorkbench | DtsParameterWorkbench retains server paging and adjustable navigation. DefinitionEditorBody keeps a single revision draft. |
 | Summarize | OverviewPage | Supply the summary, content and quick actions. Distinguish missing data from zero. |
+
+### Organization and membership patterns
+
+Use DetailDrawer for member details and bulk project grants. Mount it for the task lifetime, supply a title and optional footer actions, and select the wide layout for comparisons. ModalDialog owns focus and Escape. Pass pending during writes, disable supplied actions, and route dismissal through the owner's unsaved-change check. Keep project editing grants separate from review duties. Preview each bulk change, check expected roles on write and verify failures again before retry.
+
+Use actionStyle on Ant buttons for intent, density and action markers. Set htmlType explicitly on form actions. Use SettingsFormPage for settings, FormDialog for a bounded form and DataTable for roster and preview rows. Member import keeps one hidden native file input behind an accessible button. Keep the organization switcher in the startup shell independent.
 
 ### Adding a screen
 

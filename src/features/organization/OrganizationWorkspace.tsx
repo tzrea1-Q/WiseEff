@@ -2,8 +2,10 @@ import { useEffect, useMemo, useState } from "react";
 import { OrganizationPage, type OrganizationPageProps } from "@/OrganizationPage";
 import { SectionEmpty, SectionError, SectionSkeleton } from "@/components/common/SectionState";
 import { ProjectPlatformProvider } from "@/components/common/ProjectTree";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { Button, Tag } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
+
 import type { OrganizationProjectCandidate, OrganizationWorkspaceClient } from "@/infrastructure/http/userGovernanceClient";
 import type { AuthContextDto } from "@/infrastructure/http/authClient";
 import { presentError } from "@/infrastructure/http/presentError";
@@ -62,12 +64,12 @@ function ResolvedOrganizationWorkspace({ requestedId, workspaceClient, onAuthori
 
   if (error) return <SectionError message={error} onRetry={() => setAttempt((value) => value + 1)} />;
   if (!scope || !client) return <SectionSkeleton label="正在进入组织" />;
-  return <div>
+  return <DesignProvider><div>
     <section className="organization-operating-scope" aria-label="当前操作组织">
-      <div><strong>{scope.organization.name}</strong>{scope.organization.status === "suspended" ? <Badge variant="secondary">已停用 · 仅可查看</Badge> : null}
+      <div><strong>{scope.organization.name}</strong>{scope.organization.status === "suspended" ? <Tag color="warning">已停用 · 仅可查看</Tag> : null}
         {foreign ? <span>所属组织：{scope.actor.organization.name}</span> : null}</div>
-      {platform ? <div className="organization-operating-scope__actions"><Button variant="outline" onClick={() => props.onNavigate("/platform/organizations")}>组织目录</Button>
-        {foreign ? <Button variant="outline" onClick={() => props.onNavigate("/organization")}>返回所属组织</Button> : null}</div> : null}
+      {platform ? <div className="organization-operating-scope__actions"><Button {...actionStyle("outline")} onClick={() => props.onNavigate("/platform/organizations")}>组织目录</Button>
+        {foreign ? <Button {...actionStyle("outline")} onClick={() => props.onNavigate("/organization")}>返回所属组织</Button> : null}</div> : null}
     </section>
     {scope.organization.status === "suspended" ? <p role="status">组织已停用，业务数据仅可查看。{platform ? "可继续办理交接，或返回组织目录恢复组织。" : "请联系平台管理员恢复组织。"}</p> : null}
     <ProjectPlatformProvider projects={projects ?? []}>
@@ -81,5 +83,5 @@ function ResolvedOrganizationWorkspace({ requestedId, workspaceClient, onAuthori
               if (organization.id === scope.actor.organization.id) await props.onOrganizationUpdated?.(organization);
             }} />
     </ProjectPlatformProvider>
-  </div>;
+  </div></DesignProvider>;
 }

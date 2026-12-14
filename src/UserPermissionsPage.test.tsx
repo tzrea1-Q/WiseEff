@@ -70,7 +70,9 @@ async function openApprovalsWorkspace() {
 }
 
 async function openMemberDetails(name: string) {
-  await userEvent.click(screen.getByRole("button", { name: `查看 ${name} 的成员资料` }));
+  const table = screen.getByRole("table", { name: "组织成员" });
+  const row = within(table).getByText(name).closest("tr")!;
+  await userEvent.click(within(row).getByRole("button", { name: `查看 ${name} 的成员资料` }));
   return screen.getByRole("dialog", { name: `${name} · 成员资料` });
 }
 
@@ -101,18 +103,24 @@ describe("UserPermissionsPage", () => {
     expect(screen.getByRole("searchbox", { name: "搜索用户" })).toHaveValue("kept");
   });
   it("guards an unfinished account draft before switching organization without storing its password", async () => {
+    const user = userEvent.setup();
     renderPage();
-    await userEvent.click(screen.getByRole("button", { name: "添加成员" }));
-    await userEvent.type(screen.getByLabelText("姓名"), "Unfinished member");
-    await userEvent.type(screen.getByLabelText("初始密码"), "private-draft-password");
+    const add = screen.getByRole("button", { name: "添加成员" });
+    await user.click(add);
+    const form = within(screen.getByRole("dialog", { name: "添加成员" }));
+    await user.click(form.getByLabelText("姓名"));
+    await user.paste("Unfinished member");
+    await user.click(form.getByLabelText("初始密码"));
+    await user.paste("private-draft-password");
+    expect(form.getByLabelText("姓名")).toHaveValue("Unfinished member");
     let decision!: boolean | Promise<boolean>;
-    act(() => { decision = requestSettingsLeave(); });
+    await act(async () => { decision = requestSettingsLeave(); });
     const confirm = screen.getByRole("dialog", { name: "放弃未保存的更改？" });
-    await userEvent.click(within(confirm).getByRole("button", { name: "继续编辑" }));
+    await user.click(within(confirm).getByRole("button", { name: "继续编辑" }));
     expect(await decision).toBe(false);
     expect(screen.getByLabelText("初始密码")).toHaveValue("private-draft-password");
-    await userEvent.click(within(screen.getByRole("dialog", { name: "添加成员" })).getByRole("button", { name: "取消" }));
-    await userEvent.click(screen.getByRole("button", { name: "添加成员" }));
+    await user.click(form.getByRole("button", { name: "取消" }));
+    await user.click(add);
     expect(screen.getByLabelText("初始密码")).toHaveValue("");
   });
   it("keeps a target directory separate from the authenticated home actor", async () => {
@@ -247,8 +255,12 @@ describe("UserPermissionsPage", () => {
   });
 
   it("clears an empty member search through the template's next step", async () => {
+    const user = userEvent.setup();
     renderPage();
-    await userEvent.type(screen.getByRole("searchbox", { name: "搜索用户" }), "not-a-member");
+    const search = screen.getByRole("searchbox", { name: "搜索用户" });
+    await user.click(search);
+    await user.paste("not-a-member");
+    expect(search).toHaveValue("not-a-member");
     expect(screen.queryByText("Liu Min")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "清除筛选条件" }));
     expect(screen.getByRole("searchbox", { name: "搜索用户" })).toHaveValue("");
@@ -533,6 +545,26 @@ describe("UserPermissionsPage", () => {
     expect(page).not.toHaveTextContent("8 platform users across 6 roles.");
     expect(page.querySelector(".user-permissions-summary__copy")).not.toBeInTheDocument();
     expect(addUserButton).toHaveClass("user-permissions-primary-action");
+    expect(addUserButton).toHaveAttribute("data-slot", "button");
+    expect(addUserButton).toHaveAttribute("data-primary-action", "true");
+    expect(addUserButton).toHaveAttribute("data-variant", "default");
+    expect(addUserButton).toHaveAttribute("data-size", "default");
+    expect(addUserButton).toHaveAttribute("type", "button");
+  });
+
+  it("clears a deep-linked identity filter by keyboard without dropping other filters", async () => {
+    const search = "?identity=pending&q=Xu";
+    window.history.replaceState(null, "", `/organization/members${search}`);
+    renderPage(search);
+    const pendingOnly = screen.getByRole("checkbox", { name: "等待身份系统同步" });
+    expect(pendingOnly).toBeChecked();
+    expect(screen.queryByText("Xu Yun")).not.toBeInTheDocument();
+
+    pendingOnly.focus();
+    await userEvent.keyboard("[Space]");
+
+    expect(screen.getByText("Xu Yun")).toBeVisible();
+    expect(window.location.search).toBe("?q=Xu");
   });
 
   it("dispatches ADD_USER from the add user dialog", async () => {
@@ -706,6 +738,8 @@ describe("UserPermissionsPage", () => {
     expect(screen.getByLabelText("初始角色")).toHaveClass("user-permissions-modal-control");
     expect(screen.queryByLabelText("邮箱")).not.toBeInTheDocument();
     expect(dialog.querySelector(".user-permissions-modal-actions")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "取消" })).toHaveAttribute("type", "button");
+    expect(within(dialog).getByRole("button", { name: "创建账号" })).toHaveAttribute("type", "submit");
     expect(screen.getByRole("button", { name: "取消" })).toHaveClass("user-permissions-modal-action");
     expect(screen.getByRole("button", { name: "取消" })).toHaveClass("user-permissions-modal-action--secondary");
     expect(screen.getByRole("button", { name: "创建账号" })).toHaveClass("user-permissions-modal-action");
@@ -907,8 +941,13 @@ describe("UserPermissionsPage", () => {
     await userEvent.click(screen.getByRole("menuitem", { name: "重置 Liu Min 的密码" }));
     const dialog = screen.getByRole("dialog", { name: "重置密码" });
     expect(dialog).toHaveTextContent("Liu Min");
-    await userEvent.type(within(dialog).getByLabelText("新密码"), "ResetPass@2026");
-    await userEvent.type(within(dialog).getByLabelText("确认新密码"), "ResetPass@2026");
+    const user = userEvent.setup();
+    for (const label of ["新密码", "确认新密码"]) {
+      const input = within(dialog).getByLabelText(label);
+      await user.click(input);
+      await user.paste("ResetPass@2026");
+      expect(input).toHaveValue("ResetPass@2026");
+    }
     await userEvent.click(within(dialog).getByRole("button", { name: "确认重置" }));
 
     expect(userGovernanceActions.resetUserPassword).toHaveBeenCalledWith("u-liu-min", "ResetPass@2026");
@@ -1252,8 +1291,7 @@ describe("UserPermissionsPage", () => {
   });
 
   it("gives user management action buttons visible chrome instead of text-only controls", () => {
-    // Buttons on this page consume the shared `.button` base contract; the
-    // scope no longer redefines geometry or colors (FA-10).
+    // Shared controls outside the page's Ant Design actions still use this base (FA-10).
     const css = readStylesheet("src/styles.css");
     const baseButtonStyles = declarationsFor(css, ".button");
     const primaryButtonStyles = declarationsFor(css, ".button.primary");

@@ -18,9 +18,13 @@ it("shows the fixed organization and roles, removes the secret from the URL and 
   const user = userEvent.setup();
   await user.type(screen.getByLabelText("姓名", { exact: true }), "New member");
   await user.type(screen.getByLabelText("用户名", { exact: true }), "new-member");
-  await user.type(screen.getByLabelText("设置密码", { exact: true }), "member-password");
+  const password = screen.getByLabelText("设置密码", { exact: true });
+  expect(password).toHaveAttribute("type", "password");
+  expect(password).toHaveAttribute("autocomplete", "new-password");
+  await user.type(password, "member-password");
   await user.click(screen.getByRole("button", { name: "接受邀请并创建账号" }));
   expect(await screen.findByText("账号已创建，可直接登录。", { exact: true })).toBeVisible();
+  expect(screen.getByRole("link", { name: "前往登录" })).toHaveAttribute("href", "/");
   expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toMatchObject({ token: "one-time-token-12345678901234567890", username: "new-member" });
 });
 

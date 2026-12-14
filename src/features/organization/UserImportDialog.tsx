@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { ModalDialog } from "@/components/common/ModalDialog";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, Tag } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { Download, Upload } from "lucide-react";
 import type { UserImportRow, buildUserImportReport } from "@/application/userImportWorkbook";
 import type { UserGovernanceActions } from "@/UserPermissionsPage";
@@ -151,7 +152,7 @@ export function UserImportDialog({ actorId, organizationId, actions, roleLabels,
     } finally { submitting.current = false; }
   }
   const frozen = outcome === "pending" || Boolean(receipt) || (outcome === "unknown" && recovery !== "missing") || recovery === "other" || recovery === "checking";
-  return <ModalDialog open onDismiss={onClose} className="user-permissions-modal-card user-import-dialog">{({ titleId }) => <>
+  return <DesignProvider><ModalDialog open onDismiss={onClose} className="user-permissions-modal-card user-import-dialog">{({ titleId }) => <>
     <header className="user-import-dialog__header">
       <div><h3 id={titleId}>批量导入成员</h3><p>填写模板并预检，在创建前核对成员信息。</p></div>
       <div className="user-import-dialog__scope"><span>操作组织</span><strong>{organizationName}</strong></div>
@@ -161,13 +162,13 @@ export function UserImportDialog({ actorId, organizationId, actions, roleLabels,
         <section className="user-import-dialog__step" aria-labelledby="user-import-template-title">
           <div><span className="user-import-dialog__step-number">01</span><h4 id="user-import-template-title">准备模板</h4></div>
           <p>填写姓名、用户名、初始密码、职务和组织角色。密码按原样使用，请私下交付。</p>
-          <Button type="button" variant="outline" onClick={() => void download()}><Download aria-hidden="true" />下载模板</Button>
+          <Button {...actionStyle("outline")} htmlType="button" onClick={() => void download()}><Download size={16} aria-hidden="true" />下载模板</Button>
         </section>
         <section className="user-import-dialog__step" aria-labelledby="user-import-upload-title">
           <div><span className="user-import-dialog__step-number">02</span><h4 id="user-import-upload-title">上传并预检</h4></div>
           <p>选择填写后的 XLSX 文件。每次 1–500 人，文件最多 2 MiB。</p>
           <div className="user-import-dialog__file">
-            <Button type="button" variant="outline" disabled={frozen} onClick={() => { if (fileInput.current) { fileInput.current.value = ""; fileInput.current.click(); } }}><Upload aria-hidden="true" />选择文件</Button>
+            <Button {...actionStyle("outline")} htmlType="button" disabled={frozen} onClick={() => { if (fileInput.current) { fileInput.current.value = ""; fileInput.current.click(); } }}><Upload size={16} aria-hidden="true" />选择文件</Button>
             <input ref={fileInput} type="file" hidden disabled={frozen} aria-label="选择填写后的 XLSX 文件" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(event) => void select(event.target.files?.[0])} />
             <span title={fileName}>{fileName || "尚未选择文件"}</span>
           </div>
@@ -177,23 +178,23 @@ export function UserImportDialog({ actorId, organizationId, actions, roleLabels,
       {busy ? <p className="user-import-dialog__notice" role="status">正在检查文件和用户名…</p> : null}
       {error ? <div className="user-import-dialog__notice user-import-dialog__notice--error" role="alert"><strong>{outcome === "unknown" ? "结果尚未确认" : outcome === "rolled-back" ? "未创建任何账号" : fileError ? "文件检查失败" : "导入操作失败"}</strong><p>{error}</p></div> : null}
       {reportError ? <div className="user-import-dialog__notice user-import-dialog__notice--error" role="alert">{reportError}</div> : null}
-      {fileError && outcome !== "unknown" ? <><p>请修改含凭据的原始模板并重新上传预检；本清单不是可导入的凭据模板。</p><Button type="button" variant="outline" onClick={() => void downloadReport({ kind: "file-error", organizationName })}><Download aria-hidden="true" />下载错误清单</Button></> : null}
+      {fileError && outcome !== "unknown" ? <><p>请修改含凭据的原始模板并重新上传预检；本清单不是可导入的凭据模板。</p><Button {...actionStyle("outline")} htmlType="button" onClick={() => void downloadReport({ kind: "file-error", organizationName })}><Download size={16} aria-hidden="true" />下载错误清单</Button></> : null}
       {outcome === "pending" ? <p role="status">正在创建 {preview?.total} 位成员。关闭不会取消服务器上的创建。</p> : null}
       {outcome === "unknown" && importId.current ? <p>待确认批次编号：{importId.current}。关闭不会取消正在执行的创建。</p> : null}
       {recovery === "checking" && outcome === "unknown" ? <p role="status">正在查询原批次结果…</p> : null}
-      {outcome === "unknown" && importId.current && recovery !== "checking" ? <Button type="button" variant="outline" onClick={() => void recover()}>查询原批次结果</Button> : null}
-      {receipt ? <section className="user-import-dialog__notice user-import-dialog__notice--success" aria-label="创建结果"><h4>创建完成</h4><p>操作组织：{organizationName} · 已创建 {receipt.count} 人</p><p>批次编号：{receipt.importId}</p><ul>{receipt.rows.map(row => <li key={row.row}>第 {row.row} 行：{row.name ?? `用户信息不可用（${row.userId}）`}{row.username ? `（${row.username}）` : ""}</li>)}</ul><Button type="button" variant="outline" onClick={() => void downloadReport({ kind: "success", organizationName, receipt })}><Download aria-hidden="true" />下载结果清单</Button></section> : null}
+      {outcome === "unknown" && importId.current && recovery !== "checking" ? <Button {...actionStyle("outline")} htmlType="button" onClick={() => void recover()}>查询原批次结果</Button> : null}
+      {receipt ? <section className="user-import-dialog__notice user-import-dialog__notice--success" aria-label="创建结果"><h4>创建完成</h4><p>操作组织：{organizationName} · 已创建 {receipt.count} 人</p><p>批次编号：{receipt.importId}</p><ul>{receipt.rows.map(row => <li key={row.row}>第 {row.row} 行：{row.name ?? `用户信息不可用（${row.userId}）`}{row.username ? `（${row.username}）` : ""}</li>)}</ul><Button {...actionStyle("outline")} htmlType="button" onClick={() => void downloadReport({ kind: "success", organizationName, receipt })}><Download size={16} aria-hidden="true" />下载结果清单</Button></section> : null}
       {preview && !receipt ? <section className="user-import-dialog__preview" aria-label="导入预览">
         <div className="user-import-dialog__preview-heading"><div><h4>预检结果</h4><p>操作组织：{preview.organization.name}</p></div><div className="user-import-dialog__counts"><span>成员 <strong>{preview.total}</strong> 人</span><span>管理员权限 <strong>{preview.privilegedCount}</strong> 人</span></div></div>
         <div className={`user-import-dialog__notice${preview.errors.length ? " user-import-dialog__notice--error" : " user-import-dialog__notice--success"}`} role="status">
           <strong>{preview.errors.length ? `发现 ${preview.errors.length} 处问题` : "预检通过"}</strong>
           <p>{outcome === "unknown" ? "请只使用原始文件重试；结果确认之前不要修改批次内容。" : preview.errors.length ? "请修改源文件后重新上传。" : "请核对操作组织、成员和管理员权限后确认创建。"}</p>
           {preview.errors.length ? <ul>{preview.errors.map((item, index) => <li key={`${item.row}-${item.field}-${index}`}>第 {item.row} 行 · {({ name: "姓名", username: "用户名", password: "初始密码", title: "职务", roles: "组织角色" } as Record<string, string>)[item.field] ?? item.field}：{item.message}</li>)}</ul> : null}
-          {preview.errors.length && outcome !== "unknown" ? <><p>请按原始行号修改含凭据的原始模板并重新上传预检；本清单不是可导入的凭据模板。</p><Button type="button" variant="outline" onClick={() => void downloadReport({ kind: "preview", organizationName, preview })}><Download aria-hidden="true" />下载错误清单</Button></> : null}
+          {preview.errors.length && outcome !== "unknown" ? <><p>请按原始行号修改含凭据的原始模板并重新上传预检；本清单不是可导入的凭据模板。</p><Button {...actionStyle("outline")} htmlType="button" onClick={() => void downloadReport({ kind: "preview", organizationName, preview })}><Download size={16} aria-hidden="true" />下载错误清单</Button></> : null}
         </div>
-        <div className="user-import-dialog__table"><table><thead><tr><th scope="col">行号</th><th scope="col">姓名</th><th scope="col">用户名</th><th scope="col">职务</th><th scope="col">组织角色</th></tr></thead><tbody>{preview.rows.map((row) => <tr key={row.row}><td>{row.row}</td><td>{row.name}</td><td>{row.username}</td><td>{row.title}</td><td><div className="user-import-dialog__roles">{row.roles.map((role) => roleLabels[role]).join("；")} {row.roles.some((role) => role === "admin" || role === "platform-admin") ? <Badge variant="destructive">管理员权限</Badge> : null}</div></td></tr>)}</tbody></table></div>
+        <div className="user-import-dialog__table"><table><thead><tr><th scope="col">行号</th><th scope="col">姓名</th><th scope="col">用户名</th><th scope="col">职务</th><th scope="col">组织角色</th></tr></thead><tbody>{preview.rows.map((row) => <tr key={row.row}><td>{row.row}</td><td>{row.name}</td><td>{row.username}</td><td>{row.title}</td><td><div className="user-import-dialog__roles">{row.roles.map((role) => roleLabels[role]).join("；")} {row.roles.some((role) => role === "admin" || role === "platform-admin") ? <Tag color="error">管理员权限</Tag> : null}</div></td></tr>)}</tbody></table></div>
       </section> : null}
     </div>
-    <footer className="user-import-dialog__footer"><Button type="button" variant="outline" onClick={onClose}>{receipt ? "完成" : outcome === "unknown" || outcome === "pending" ? "关闭并稍后处理" : "取消"}</Button>{!receipt && preview && rows && actions.createUserImport && (preview.token || outcome === "unknown") ? <Button type="button" disabled={busy || outcome === "pending" || (outcome === "unknown" && recovery !== "missing")} onClick={() => void confirm()}>{outcome === "unknown" ? "使用原批次重试" : `确认创建 ${preview.total} 位成员`}</Button> : null}</footer>
-  </>}</ModalDialog>;
+    <footer className="user-import-dialog__footer"><Button {...actionStyle("outline")} htmlType="button" onClick={onClose}>{receipt ? "完成" : outcome === "unknown" || outcome === "pending" ? "关闭并稍后处理" : "取消"}</Button>{!receipt && preview && rows && actions.createUserImport && (preview.token || outcome === "unknown") ? <Button {...actionStyle("primary")} htmlType="button" disabled={busy || outcome === "pending" || (outcome === "unknown" && recovery !== "missing")} onClick={() => void confirm()}>{outcome === "unknown" ? "使用原批次重试" : `确认创建 ${preview.total} 位成员`}</Button> : null}</footer>
+  </>}</ModalDialog></DesignProvider>;
 }

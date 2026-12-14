@@ -1,5 +1,7 @@
 import { createContext, useContext, useMemo, useSyncExternalStore, type ReactNode } from "react";
-import { ConfigProvider, theme, type ThemeConfig } from "antd";
+import { Button, ConfigProvider, theme, type ThemeConfig } from "antd";
+import { SettingsFormActionsContext, type SettingsFormActionsProps } from "@/components/layout/settingsFormActions";
+import { actionStyle } from "./actionStyle";
 import zhCN from "antd/locale/zh_CN";
 
 function observeTheme(notify: () => void) {
@@ -72,6 +74,13 @@ function popupContainer(trigger?: HTMLElement) {
 
 const InsideDesign = createContext(false);
 
+function renderSettingsActions({ saving, saveDisabled, saveLabel, onDiscard }: SettingsFormActionsProps) {
+  return <>
+    <Button {...actionStyle("outline")} htmlType="button" disabled={saving} onClick={onDiscard}>放弃</Button>
+    <Button {...actionStyle("primary")} htmlType="submit" disabled={saving || saveDisabled}>{saving ? "保存中…" : saveLabel}</Button>
+  </>;
+}
+
 // Pager and workbench can also be mounted independently.
 export function DesignProvider({ children }: { children: ReactNode }) {
   return useContext(InsideDesign) ? children : (
@@ -85,7 +94,7 @@ function DesignBoundary({ children }: { children: ReactNode }) {
   return (
     <ConfigProvider prefixCls="we-ant" locale={zhCN} theme={config} button={button} wave={wave}
       getPopupContainer={popupContainer}>
-      {children}
+      <SettingsFormActionsContext.Provider value={renderSettingsActions}>{children}</SettingsFormActionsContext.Provider>
     </ConfigProvider>
   );
 }

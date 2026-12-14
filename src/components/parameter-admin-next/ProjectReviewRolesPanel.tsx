@@ -8,6 +8,7 @@ import { SettingsFormPage, SettingsFormSection, useDirtyState } from "@/componen
 import { requestSettingsLeave } from "@/application/settingsFormNavigation";
 import { Button, Checkbox, Table, Tag, type TableColumnsType } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import {
   createUserGovernanceClient,
   type ProjectWorkflowRoleId,
@@ -178,8 +179,8 @@ export function ProjectReviewRolesPanel({ projectId, projectName = projectId, us
 
   return <DesignProvider><div className="project-review-roles-panel">
     <div className="project-review-roles__header">
-      <Button icon={<ArrowLeft size={16} aria-hidden="true" />} onClick={onBack} disabled={busy}>{backLabel}</Button>
-      <Button icon={<RefreshCw size={16} aria-hidden="true" />} disabled={busy} onClick={async () => { if (await requestSettingsLeave()) void loadData(); }}>刷新</Button>
+      <Button {...actionStyle("outline")} icon={<ArrowLeft size={16} aria-hidden="true" />} onClick={onBack} disabled={busy}>{backLabel}</Button>
+      <Button {...actionStyle("outline")} icon={<RefreshCw size={16} aria-hidden="true" />} disabled={busy} onClick={async () => { if (await requestSettingsLeave()) void loadData(); }}>刷新</Button>
     </div>
     <SettingsFormPage label="项目审核角色设置" saveLabel={userId ? "保存审核职责" : "保存"} dirty={dirty} saving={busy} error={error ?? undefined}
       onSave={() => setConfirmDialog(changes)} onDiscard={() => {

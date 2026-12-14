@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { SectionError, SectionSkeleton } from "@/components/common/SectionState";
-import { Button } from "@/components/ui/button";
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import type { OrganizationDeletionPreview, PlatformOrganizationsClient } from "@/infrastructure/http/platformOrganizationsClient";
 import { presentError } from "@/infrastructure/http/presentError";
 
@@ -35,14 +37,14 @@ export function OrganizationDeletionPreviewDialog({ organizationId, client, onCl
     { key: "exclusive-files", label: "数据库登记的独占文件", count: preview.storage.exclusiveObjects, unit: "个" },
     { key: "shared-files", label: "其他组织或平台仍引用的共享文件（保留）", count: preview.storage.sharedObjects, unit: "个" }] : [];
   const zeroRows = [...impactRows.filter(row => !row.count), ...(preview?.producers.filter(row => !row.count).map(row => ({ ...row, key: `producer:${row.key}`, unit: "项" })) ?? [])];
-  return <ModalDialog open onDismiss={onClose} className="platform-organizations__dialog organization-deletion-dialog modal-card--lg">
+  return <DesignProvider><ModalDialog open onDismiss={onClose} className="platform-organizations__dialog organization-deletion-dialog modal-card--lg">
     {({ titleId }) => <><h3 id={titleId}>组织删除影响预览</h3>
       <div className="platform-organizations__body">{loading ? <SectionSkeleton label="正在核对组织删除影响" /> : error ? <SectionError message={error} onRetry={() => setAttempt(value => value + 1)} /> : preview ? <>
         <p><strong>{preview.organizationName}</strong>（{preview.organizationId}）</p>
         <p>本页仅查看影响，不会执行删除。需保留的平台账号请先调离。</p>
         {onRequestDelete && !executionAvailable && !preview.blockers.length ? <p>当前预览未允许执行删除，请核对影响明细。</p> : null}
         {preview.blockers.length ? <div role="status"><h4>执行前需处理</h4><ul>{preview.blockers.map(item => <li key={item.code}>{item.message}</li>)}</ul></div> : null}
-        {preview.blockers.some(item => item.code === "experience-registration") && onOpenRegistrationSettings ? <Button variant="outline" onClick={onOpenRegistrationSettings}>调整体验注册设置</Button> : null}
+        {preview.blockers.some(item => item.code === "experience-registration") && onOpenRegistrationSettings ? <Button {...actionStyle("outline")} htmlType="button" onClick={onOpenRegistrationSettings}>调整体验注册设置</Button> : null}
         <p>下列数量包含历史及关联记录；尚未核实的归属按关系项计数。</p>
         <dl className="platform-organizations__details" aria-label="组织删除影响数量">
           {impactRows.filter(row => row.count > 0).map(row => <div key={row.key} className="organization-deletion__count"><dt>{row.label}</dt><dd>{row.count} {row.unit}</dd></div>)}
@@ -51,7 +53,7 @@ export function OrganizationDeletionPreviewDialog({ organizationId, client, onCl
         {preview.inventory.some(item => item.count > 0) ? <details><summary>查看数据表明细</summary><dl className="platform-organizations__details">{preview.inventory.filter(item => item.count > 0).map(item => <div key={item.key} className="organization-deletion__count"><dt>{item.key}</dt><dd>{item.count} {item.category === "unclassified" ? "项" : "条"}</dd></div>)}</dl></details> : null}
         <section aria-label="平台账号影响"><h4>平台账号</h4><p>组织外可登录的平台超级管理员：{preview.survivingPlatformAdministrators} 位</p>
           {preview.platformAccounts.length ? <ul>{preview.platformAccounts.map(account => <li key={account.id}>{account.name}（{account.id}） · {!account.isActive ? "已停用" : account.canLogin ? "可登录" : "尚不能登录"}</li>)}</ul> : <p>本组织没有平台账号。</p>}
-          {preview.platformAccounts.length || counts?.accounts ? <Button variant="outline" onClick={() => onNavigate(`/organization/members?organizationId=${encodeURIComponent(organizationId)}`)}>管理与调动成员</Button> : null}
+          {preview.platformAccounts.length || counts?.accounts ? <Button {...actionStyle("outline")} htmlType="button" onClick={() => onNavigate(`/organization/members?organizationId=${encodeURIComponent(organizationId)}`)}>管理与调动成员</Button> : null}
         </section>
         <section aria-label="在途工作影响"><h4>需要停止或协调的工作</h4>{preview.producers.some(item => item.count > 0) ? <ul>{preview.producers.filter(item => item.count > 0).map(item => <li key={item.key}>{item.label}：{item.count}</li>)}</ul> : <p>当前没有在途工作。</p>}</section>
         {zeroRows.length ? <details><summary>查看零值明细（{zeroRows.length} 项）</summary><dl className="platform-organizations__details">{zeroRows.map(row => <div key={row.key} className="organization-deletion__count"><dt>{row.label}</dt><dd>0 {row.unit}</dd></div>)}</dl></details> : null}
@@ -59,10 +61,10 @@ export function OrganizationDeletionPreviewDialog({ organizationId, client, onCl
         {preview.notes.length > 2 ? <section aria-label="保留范围与恢复边界" className="organization-deletion__boundaries"><h4>保留范围与恢复边界</h4><ul>{preview.notes.slice(2).map(note => <li key={note}>{note}</li>)}</ul></section> : null}
       </> : null}</div>
       <div className="platform-organizations__actions platform-organizations__footer">
-        {preview && onRequestDelete && preview.admissionAvailable && executionAvailable && ["active", "suspended"].includes(preview.status) ? <Button variant="destructive" onClick={() => onRequestDelete(preview)}>开始彻底删除</Button> : null}
-        <Button variant="outline" disabled={loading} onClick={() => setAttempt(value => value + 1)}>刷新影响</Button>
-        <Button onClick={onClose}>关闭预览</Button>
+        {preview && onRequestDelete && preview.admissionAvailable && executionAvailable && ["active", "suspended"].includes(preview.status) ? <Button {...actionStyle("destructive")} htmlType="button" onClick={() => onRequestDelete(preview)}>开始彻底删除</Button> : null}
+        <Button {...actionStyle("outline")} htmlType="button" disabled={loading} onClick={() => setAttempt(value => value + 1)}>刷新影响</Button>
+        <Button {...actionStyle("primary")} htmlType="button" onClick={onClose}>关闭预览</Button>
       </div>
     </>}
-  </ModalDialog>;
+  </ModalDialog></DesignProvider>;
 }

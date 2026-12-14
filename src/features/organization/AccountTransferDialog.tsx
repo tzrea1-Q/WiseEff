@@ -2,7 +2,9 @@ import { useEffect, useState } from "react";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { SelectControl } from "@/components/common/SelectControl";
 import { SectionError, SectionSkeleton } from "@/components/common/SectionState";
-import { Button } from "@/components/ui/button";
+import { Button, Checkbox } from "antd";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { presentError } from "@/infrastructure/http/presentError";
 import { SettingsLeaveGuard } from "@/components/layout/SettingsFormPage";
 import { requestSettingsLeave } from "@/application/settingsFormNavigation";
@@ -35,7 +37,10 @@ export function AccountTransferDialog({ user, client, onClose, onTransferred, on
     catch (failure) { setError(presentError(failure, "账号调动失败，请重新预览后重试。")); setPreview(null); }
     finally { setPending(false); }
   }
-  return <ModalDialog open className="user-permissions-modal-card member-details-card modal-card--md" onDismiss={() => { void (async () => { if (!pending && await requestSettingsLeave()) onClose(); })(); }}>
+  async function dismiss() {
+    if (!pending && await requestSettingsLeave()) onClose();
+  }
+  return <DesignProvider><ModalDialog open className="user-permissions-modal-card member-details-card modal-card--md" onDismiss={() => void dismiss()}>
     {({ titleId }) => <>
       <h2 id={titleId}>调动 {user.name}</h2>
       <div className="member-details modal-body">
@@ -45,11 +50,13 @@ export function AccountTransferDialog({ user, client, onClose, onTransferred, on
           <label className="user-permissions-modal-field"><span>目标组织</span><SelectControl ariaLabel="目标组织" value={target} placeholder="选择目标组织" disabled={pending}
             options={targets.map(org => ({ value: org.id, label: `${org.name}（${org.id}）` }))} onValueChange={value => { setTarget(value); setPreview(null); setError(""); }} /></label>
           <fieldset className="member-organization-roles" disabled={pending}><legend>目标组织角色</legend>
-            {roles.map(role => <label className="member-organization-roles__option" key={role.id}><input type="checkbox" checked={targetRoles.includes(role.id)} onChange={event => {
-              setTargetRoles(current => event.target.checked ? [...current, role.id] : current.filter(value => value !== role.id)); setPreview(null); setError("");
-            }} /> <span>{role.label}</span></label>)}
+            {roles.map(role => <Checkbox key={role.id} disabled={pending} checked={targetRoles.includes(role.id)} onChange={({ target: { checked } }) => {
+              setTargetRoles(current => checked ? [...current, role.id] : current.filter(value => value !== role.id));
+              setPreview(null);
+              setError("");
+            }}>{role.label}</Checkbox>)}
           </fieldset>
-          {!targets.length ? <><p>暂无可接收成员的正常组织，请先创建或恢复目标组织。</p>{onOpenOrganizations ? <Button variant="outline" onClick={onOpenOrganizations}>打开组织目录</Button> : null}</> : null}
+          {!targets.length ? <><p>暂无可接收成员的正常组织，请先创建或恢复目标组织。</p>{onOpenOrganizations ? <Button {...actionStyle("outline")} onClick={onOpenOrganizations}>打开组织目录</Button> : null}</> : null}
           {preview ? <section className="member-details__section" aria-label="调动影响">
             <h3>{preview.source.name} → {preview.target.name}</h3>
             <p>账号 {preview.user.username ?? preview.user.id}{preview.oidcIdentity ? "及显式身份绑定保留" : "及密码保留"}。账号当前{preview.user.isActive ? "启用" : "停用"}，调动后保持该状态。</p>
@@ -67,10 +74,11 @@ export function AccountTransferDialog({ user, client, onClose, onTransferred, on
         </> : null}
       </div>
       <SettingsLeaveGuard dirty={Boolean(target) || targetRoles.join() !== "guest"} saving={pending} />
-      <div className="user-permissions-modal-actions"><Button variant="outline" disabled={pending} onClick={onClose}>取消</Button>
-        {preview?.supported ? <Button disabled={pending || !targetRoles.length} onClick={() => void transfer()}>{pending ? "正在调动…" : "确认调动"}</Button>
-          : <Button disabled={pending || !target || !targetRoles.length || !targets} onClick={() => void inspect()}>{pending ? "正在预览…" : "预览影响"}</Button>}
+      <div className="user-permissions-modal-actions">
+        <Button {...actionStyle("outline")} disabled={pending} onClick={() => void dismiss()}>取消</Button>
+        {preview?.supported ? <Button {...actionStyle("primary")} disabled={pending || !targetRoles.length} onClick={() => void transfer()}>{pending ? "正在调动…" : "确认调动"}</Button>
+          : <Button {...actionStyle("primary")} disabled={pending || !target || !targetRoles.length || !targets} onClick={() => void inspect()}>{pending ? "正在预览…" : "预览影响"}</Button>}
       </div>
     </>}
-  </ModalDialog>;
+  </ModalDialog></DesignProvider>;
 }

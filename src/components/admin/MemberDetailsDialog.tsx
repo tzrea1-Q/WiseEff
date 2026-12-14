@@ -3,9 +3,11 @@ import { z } from "zod";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import type { UserGovernanceActions } from "@/UserPermissionsPage";
 import type { PrototypeState, User } from "@/domain/prototype/types";
-import { ModalDialog } from "@/components/common/ModalDialog";
+import { DetailDrawer } from "@/components/design-system/DetailDrawer";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { SettingsFormPage } from "@/components/layout/SettingsFormPage";
-import { Button } from "@/components/ui/button";
+import { Button, Input } from "antd";
 import { ProjectReviewRolesPanel, type ProjectReviewRolesPanelProps } from "@/components/parameter-admin-next/ProjectReviewRolesPanel";
 import { requestSettingsLeave } from "@/application/settingsFormNavigation";
 import { presentError } from "@/infrastructure/http/presentError";
@@ -86,11 +88,9 @@ export function MemberDetailsDialog({ user, state, actions, roleEditor, teamMemb
     } finally { setPending(false); }
   }
 
-  return <>
-    <ModalDialog open className={`user-permissions-modal-card member-details-card ${projectId ? "modal-card--lg" : "modal-card--md"}`} onDismiss={() => void dismiss()}>
-      {({ titleId }) => <>
-        <h2 id={titleId}>{user.name} · 成员资料</h2>
-        <div className="member-details modal-body">
+  return <DesignProvider>
+    <DetailDrawer title={`${user.name} · 成员资料`} wide={Boolean(projectId)} pending={pending} onDismiss={() => void dismiss()}>
+        <div className="member-details">
           {projectId ? <ProjectReviewRolesPanel projectId={projectId} projectName={selectedProject && projectPath(projectId, selectedProject.name, selectedProject.platformNames)} userId={user.id} backLabel="返回成员资料" userGovernanceClient={reviewRolesClient}
             onBack={() => { void (async () => { if (await requestSettingsLeave()) {
               setProjectId(null);
@@ -108,18 +108,18 @@ export function MemberDetailsDialog({ user, state, actions, roleEditor, teamMemb
               <div className="member-details__section">
               <div className="flex flex-wrap items-center gap-2">
                 <p className="member-details__hint">本地登录名：{user.username ?? "未设置"}</p>
-                {canCorrectUsername ? <Button type="button" size="sm" variant="outline" disabled={pending} onClick={() => { setUsername(user.username!); setUsernameError(""); }}>更正本地登录名</Button> : null}
+                {canCorrectUsername ? <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={pending} onClick={() => { setUsername(user.username!); setUsernameError(""); }}>更正本地登录名</Button> : null}
               </div>
               <label className="user-permissions-modal-field"><span>姓名</span>
-                <input className="user-permissions-modal-control" required value={name} disabled={pending || !actions?.updateUserProfile}
+                <Input className="user-permissions-modal-control" required value={name} disabled={pending || !actions?.updateUserProfile}
                   onChange={(event) => { setName(event.target.value); setError(""); setSaved(false); }} />
               </label>
               <label className="user-permissions-modal-field"><span>职务（选填）</span>
-                <input className="user-permissions-modal-control" value={title} disabled={pending || !actions?.updateUserProfile}
+                <Input className="user-permissions-modal-control" value={title} disabled={pending || !actions?.updateUserProfile}
                   onChange={(event) => { setTitle(event.target.value); setError(""); setSaved(false); }} />
               </label>
               <label className="user-permissions-modal-field"><span>资料邮箱</span>
-                <input className="user-permissions-modal-control" type="email" value={email} disabled={pending || !actions?.updateUserProfile}
+                <Input className="user-permissions-modal-control" type="email" value={email} disabled={pending || !actions?.updateUserProfile}
                   onChange={(event) => { setEmail(event.target.value); setError(""); setSaved(false); }} />
               </label>
               {oidcIssuer && <p className="member-details__hint">外部登录使用「访问权限」中的 OIDC 身份绑定。</p>}
@@ -127,7 +127,7 @@ export function MemberDetailsDialog({ user, state, actions, roleEditor, teamMemb
               </div>
             </SettingsFormPage>}
             {teamMembership}
-            {onManageTeams && !readOnly ? <Button type="button" size="sm" variant="outline" onClick={onManageTeams}>管理团队归属</Button> : null}
+            {onManageTeams && !readOnly ? <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={onManageTeams}>管理团队归属</Button> : null}
             </div>
             <div hidden={area !== "access"} role="tabpanel" id="member-details-access-panel" aria-labelledby="member-details-access">
             {oidcIssuer ? <MemberOidcIdentityPanel user={user} issuer={oidcIssuer} actions={actions} onUpdated={onUpdated} disabledReason={identityDisabledReason} readOnly={readOnly} /> : null}
@@ -145,7 +145,7 @@ export function MemberDetailsDialog({ user, state, actions, roleEditor, teamMemb
                   projectId === project.id && isProjectWorkflowRoleId(roleId) ? [projectWorkflowRoleLabels[roleId]] : []);
                 return <div className="member-details__project" key={project.id}><div><strong>{project.name}</strong>
                   <span className="member-details__hint">{duties.join("、") || "未分配审核与合入职责"}</span></div>
-                  {actions && !readOnly ? <Button type="button" variant="outline" size="sm" aria-label={`配置 ${user.name} 在 ${project.name} 的职责`}
+                  {actions && !readOnly ? <Button {...actionStyle("outline", "sm")} htmlType="button" aria-label={`配置 ${user.name} 在 ${project.name} 的职责`}
                     onClick={() => { void (async () => { if (await requestSettingsLeave()) { setName(user.name); setTitle(user.title); setEmail(user.email ?? ""); setError(""); setProjectId(project.id); } })(); }}>配置</Button> : null}
                 </div>;
               }}</ProjectTree></div>
@@ -153,16 +153,14 @@ export function MemberDetailsDialog({ user, state, actions, roleEditor, teamMemb
             </div>
           </>}
         </div>
-        <div className="user-permissions-modal-actions"><Button type="button" variant="outline" disabled={pending} onClick={() => void dismiss()}>关闭</Button></div>
-      </>}
-    </ModalDialog>
+    </DetailDrawer>
     <ConfirmDialog open={username !== null && !!canCorrectUsername} title="更正本地登录名" confirmLabel="保存登录名" pending={pending} error={usernameError}
       confirmDisabled={!username?.trim() || username.trim().toLowerCase() === user.username}
       description="下次本地登录请使用新登录名和原密码。当前会话继续有效。登录名为 3–64 个字符，可用字母、数字、点、下划线和连字符。"
       extra={<label className="user-permissions-modal-field"><span>新本地登录名</span>
-        <input className="user-permissions-modal-control" autoComplete="off" maxLength={64} disabled={pending} value={username ?? ""}
+        <Input className="user-permissions-modal-control" autoComplete="off" maxLength={64} disabled={pending} value={username ?? ""}
           onChange={event => { setUsername(event.target.value); setUsernameError(""); }} />
       </label>}
       onCancel={() => setUsername(null)} onConfirm={() => void saveUsername()} />
-  </>;
+  </DesignProvider>;
 }

@@ -466,6 +466,17 @@ describe("Ant Design boundary", () => {
     expect(scan('const x = <Button />;')[0]?.detail).toMatch(/Missing/);
     expect(scan('import { Button } from "@/components/ui/button"; const x = <DesignProvider><input /><button/></DesignProvider>')).toHaveLength(3);
   });
+  it("only permits one hidden OS file picker inside member import", () => {
+    const file = "src/features/organization/UserImportDialog.tsx";
+    const picker = '<input type="file" hidden />';
+    const wrap = (children: string) => `const x = <DesignProvider>${children}</DesignProvider>`;
+    expect(scan(wrap(picker), file)).toEqual([]);
+    expect(scan(wrap(picker + picker), file)).toHaveLength(1);
+    expect(scan(wrap(picker), "src/UserPermissionsPage.tsx")).toHaveLength(1);
+    for (const other of ['<input type="file" />', '<input type="text" hidden />', '<input type="file" hidden {...props} />']) {
+      expect(scan(wrap(other), file)).toHaveLength(1);
+    }
+  });
   it("enables form, selection and feedback controls without a second overlay system", () => {
     expect(scan('import { Alert, Form, Select, Switch } from "antd"; const x = <DesignProvider><Form /></DesignProvider>')).toEqual([]);
     expect(scan('import { Modal } from "antd"; const x = <DesignProvider>content</DesignProvider>')).toHaveLength(1);
@@ -478,11 +489,11 @@ describe("legacy UI inventory", () => {
     expect(checkLegacyUsage("src/features/legacy.ts", 'export { Button } from "@/components/ui/button";')).toHaveLength(1);
     expect(checkLegacyUsage("src/app/routes.ts", 'import "@/components/ui/view-switch.css";')).toEqual([]);
     const reductions: string[] = [];
-    checkLegacyUsage("src/OrganizationPage.tsx", "export const panel = null", reductions);
-    expect(reductions).toContain("src/OrganizationPage.tsx input: 1 → 0");
+    checkLegacyUsage("src/components/admin/ModuleDefinitionForm.tsx", "export const panel = null", reductions);
+    expect(reductions).toContain("src/components/admin/ModuleDefinitionForm.tsx input: 1 → 0");
   });
   it("rejects adding controls even when another control is removed in the same file", () => {
-    const path = "src/OrganizationPage.tsx";
+    const path = "src/components/admin/ModuleDefinitionForm.tsx";
     expect(checkLegacyUsage(path, 'import { AdminListPage as List } from "@/components/layout"; const x = <List><button /></List>'))
       .toEqual([expect.objectContaining({ detail: expect.stringContaining("Legacy button") })]);
   });

@@ -1,5 +1,6 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { SettingsFormActionsContext } from "./settingsFormActions";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import type { SettingsLeaveRequest } from "@/application/settingsFormNavigation";
 import "./settings-form-page.css";
@@ -59,14 +60,17 @@ export function SettingsLeaveGuard({ dirty, saving = false, description = "离�
 }
 
 export function SettingsFormPage({ label, dirty, saving = false, saveDisabled = false, saveLabel = "保存", error, onSave, onDiscard, children }: SettingsFormPageProps) {
+  const renderActions = useContext(SettingsFormActionsContext);
   return <><form className="settings-form-page" aria-label={label} aria-busy={saving} data-settings-dirty={dirty} noValidate
     onSubmit={(event) => { event.preventDefault(); if (dirty && !saving && !saveDisabled) onSave(); }}>
     {error ? <div className="settings-form-page__error" role="alert" aria-label="保存错误摘要"><strong>保存失败</strong><p>{error}</p></div> : null}
     {children}
     {dirty ? <div className="settings-form-page__save-bar" role="group" aria-label="未保存的更改">
       <span>有未保存的更改</span>
-      <Button type="button" variant="outline" disabled={saving} onClick={onDiscard}>放弃</Button>
-      <Button type="submit" disabled={saving || saveDisabled}>{saving ? "保存中…" : saveLabel}</Button>
+      {renderActions ? renderActions({ saving, saveDisabled, saveLabel, onDiscard }) : <>
+        <Button type="button" variant="outline" disabled={saving} onClick={onDiscard}>放弃</Button>
+        <Button type="submit" disabled={saving || saveDisabled}>{saving ? "保存中…" : saveLabel}</Button>
+      </>}
     </div> : null}
   </form><SettingsLeaveGuard dirty={dirty} saving={saving} /></>;
 }
