@@ -82,7 +82,10 @@ export async function loadReloadBaseInput(
     if (!platformPackageMounts || revision.platformVersionId !== platform.platform_version_id || !revision.entryFile || !revision.overlayOrder.length) {
       throw new ApiError("CONFLICT", "固化修订缺少平台版本、base 或产品 overlay。", {code:"reload-base-source-invalid", projectId});
     }
-    return {platformConfig: {
+    return {reloadScope: {
+      organizationId, projectId, configSetId: platform.platform_config_set_id,
+      platformVersionId: revision.platformVersionId, configRevisionId: configRevisionIds[0]!,
+    }, platformConfig: {
       platformPackageMounts, entryFile: revision.entryFile, overlayOrder: revision.overlayOrder, includeSearchPaths: revision.includeSearchPaths,
       defines: revision.preprocessing?.defines ?? revision.declaredBuildInputs.defines, frozenPreprocessing: revision.preprocessing,
       files: new Map(source.members.filter(member => member.format === "dts").map(member => [member.sourceName, {content:member.content}])),
