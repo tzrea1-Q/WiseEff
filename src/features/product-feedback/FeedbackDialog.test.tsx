@@ -444,7 +444,7 @@ describe("FeedbackDialog", () => {
     const dialog = screen.getByRole("dialog", { name: "问题反馈" });
     await userEvent.click(within(dialog).getByRole("tab", { name: /我的反馈/ }));
     await userEvent.click(await within(dialog).findByRole("button", { name: "查看反馈：列表中的问题" }));
-    await userEvent.click(await within(dialog).findByRole("button", { name: "补充说明", exact: true }));
+    await userEvent.click(await within(dialog).findByRole("button", { name: /^补充说明$/ }));
     fireEvent.change(await within(dialog).findByLabelText("补充说明"), { target: { value: "留待发送的补充" } });
     await userEvent.click(within(dialog).getByRole("tab", { name: "提交反馈" }));
     await userEvent.click(within(dialog).getByRole("tab", { name: /我的反馈/ }));
