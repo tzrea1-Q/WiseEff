@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { catalogApiFailure } from "@/application/parameter-catalog/errors";
@@ -142,8 +142,12 @@ describe("RegistrationOwnerDialog", () => {
     render(<RegistrationOwnerDialog {...ports.props} />);
     await screen.findByText("没有其他已启用并登记的驱动。请先在本组织登记目标驱动。");
     expect(screen.getByRole("button", { name: "确认调整归属" })).toBeDisabled();
-    await userEvent.type(screen.getByRole("textbox", { name: "操作原因" }), "保留草稿");
-    await userEvent.keyboard("{Escape}");
+    const reason = screen.getByRole("textbox", { name: "操作原因" });
+    await userEvent.type(reason, "保留草稿");
+    expect(reason).toHaveFocus();
+    await act(async () => {
+      fireEvent.keyDown(reason, { key: "Escape", code: "Escape" });
+    });
     await screen.findByRole("dialog", { name: "放弃未保存的归属调整？" });
     expect(ports.props.onClose).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "放弃修改" }));

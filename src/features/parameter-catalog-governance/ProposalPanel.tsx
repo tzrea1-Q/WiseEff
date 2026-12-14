@@ -1,3 +1,6 @@
+import { Button, Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { SelectControl } from "@/components/common/SelectControl";
 import type { SharedDtsiRecognitionReference } from "@wiseeff/dto-schemas";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -238,7 +241,7 @@ export function ProposalPanel({
     reject: { title: governanceCopy.confirmRejectTitle, label: governanceCopy.confirmReject }
   };
 
-  return (
+  return <DesignProvider>
     <section
       className="parameter-catalog__proposal"
       aria-label={source?"来源识别修订":governanceCopy.proposalPanel}
@@ -260,15 +263,15 @@ export function ProposalPanel({
           </label>:null}
           <label>
             {source?"变更说明":governanceCopy.reason}
-            <textarea
+            <Input.TextArea
               aria-label={source?"变更说明":governanceCopy.reason}
               rows={3} value={reason}
               onChange={(event) => setReason(event.target.value)}
             />
           </label>
-          <button
-            type="button"
-            className="button primary sm"
+          <Button
+            {...actionStyle("primary", "sm")}
+            htmlType="button"
             disabled={pending || reason.trim().length === 0}
             onClick={() => {
               gateRef.current.reset();
@@ -276,14 +279,14 @@ export function ProposalPanel({
             }}
           >
             {governanceCopy.continueConfirm}
-          </button>
+          </Button>
         </div>
       ) : null}
       {canAccept || canReject ? (
         <div className="governance-confirm-dialog__body">
           <label>
             {governanceCopy.repositoryReference}
-            <input
+            <Input
               aria-label={governanceCopy.repositoryReference}
               value={repositoryReference}
               onChange={(event) => setRepositoryReference(event.target.value)}
@@ -292,7 +295,7 @@ export function ProposalPanel({
           {canReject ? (
             <label>
               {governanceCopy.reason}
-              <textarea
+              <Input.TextArea
                 aria-label={governanceCopy.reason}
                 value={reason}
                 onChange={(event) => setReason(event.target.value)}
@@ -325,33 +328,33 @@ export function ProposalPanel({
           renderRowActions={(row) => (
             <>
               {canSubmit && row.status === "draft" ? (
-                <button
-                  type="button"
-                  className="button sm"
+                <Button
+                  {...actionStyle("outline", "sm")}
+                  htmlType="button"
                   onClick={() => {
                     setTarget(row);
                     setConfirmAction("submit");
                   }}
                 >
                   {governanceCopy.submitProposal}
-                </button>
+                </Button>
               ) : null}
               {canWithdraw && (row.status === "submitted" || row.status === "draft") ? (
-                <button
-                  type="button"
-                  className="button sm"
+                <Button
+                  {...actionStyle("outline", "sm")}
+                  htmlType="button"
                   onClick={() => {
                     setTarget(row);
                     setConfirmAction("withdraw");
                   }}
                 >
                   {governanceCopy.withdrawProposal}
-                </button>
+                </Button>
               ) : null}
               {canAccept && row.status === "submitted" ? (
-                <button
-                  type="button"
-                  className="button sm"
+                <Button
+                  {...actionStyle("outline", "sm")}
+                  htmlType="button"
                   disabled={row.submittedByPersonId === currentPersonId || repositoryReference.trim().length === 0}
                   title={
                     row.submittedByPersonId === currentPersonId ? governanceCopy.selfApproval : undefined
@@ -362,12 +365,12 @@ export function ProposalPanel({
                   }}
                 >
                   {governanceCopy.acceptProposal}
-                </button>
+                </Button>
               ) : null}
               {canReject && row.status === "submitted" ? (
-                <button
-                  type="button"
-                  className="button sm"
+                <Button
+                  {...actionStyle("outline", "sm")}
+                  htmlType="button"
                   disabled={reason.trim().length === 0}
                   onClick={() => {
                     setTarget(row);
@@ -375,16 +378,16 @@ export function ProposalPanel({
                   }}
                 >
                   {governanceCopy.rejectProposal}
-                </button>
+                </Button>
               ) : null}
             </>
           )}
         />
       ) : null}
       {onRefreshEvidence && writeFailure ? (
-        <button
-          type="button"
-          className="button ghost sm"
+        <Button
+          {...actionStyle("ghost", "sm")}
+          htmlType="button"
           disabled={loading || pending}
           onClick={async () => {
             setConfirmAction(null);
@@ -402,7 +405,7 @@ export function ProposalPanel({
           }}
         >
           {governanceCopy.refreshEvidence}
-        </button>
+        </Button>
       ) : null}
       <ConfirmDialog
         open={confirmAction !== null}
@@ -419,5 +422,5 @@ export function ProposalPanel({
         }}
       />
     </section>
-  );
+  </DesignProvider>;
 }

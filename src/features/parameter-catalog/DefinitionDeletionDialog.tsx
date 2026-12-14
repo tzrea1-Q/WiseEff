@@ -1,3 +1,6 @@
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { useCallback, useEffect, useState } from "react";
 import type { ParameterCatalogRepository } from "@/application/ports/ParameterCatalogRepository";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
@@ -50,7 +53,7 @@ export function DefinitionDeletionDialog({ definition, repository, onDeleted, on
     }
   };
 
-  return <ConfirmDialog open title={`彻底删除 ${preview?.definition.propertyKey ?? definition.propertyKey}`} tone="danger"
+  return <DesignProvider><ConfirmDialog open title={`彻底删除 ${preview?.definition.propertyKey ?? definition.propertyKey}`} tone="danger"
     confirmLabel="彻底删除" pendingLabel="正在彻底删除…" pending={pending}
     confirmDisabled={loading || !preview} onConfirm={() => void remove()} onCancel={onCancel}
     error={error}
@@ -66,7 +69,7 @@ export function DefinitionDeletionDialog({ definition, repository, onDeleted, on
         <dt>关联记录总数</dt><dd>{preview.affected.relatedRecords}</dd>
       </dl> : null}
     </>}
-    extra={<button type="button" className="button subtle" disabled={loading || pending}
-      onClick={() => setPreviewEpoch((value) => value + 1)}>刷新删除影响</button>}
-  />;
+    extra={<Button {...actionStyle("outline")} htmlType="button" disabled={loading || pending}
+      onClick={() => setPreviewEpoch((value) => value + 1)}>刷新删除影响</Button>}
+  /></DesignProvider>;
 }

@@ -1,3 +1,6 @@
+import { Button, Checkbox } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { useEffect, useRef, useState } from "react";
 import { DataTable } from "@/components/admin";
 import { SectionEmpty, SectionError, SectionSkeleton } from "@/components/common/SectionState";
@@ -56,18 +59,18 @@ export function ProjectConfigurations({ repository, organizationId, definitionId
   if (state === "loading" || (loaded && (loaded.repository !== repository || loaded.context !== readContext))) return <SectionSkeleton label="正在读取当前项目配置" />;
   const result = loaded?.data;
   if (state === "forbidden") return <SectionError message="没有权限读取当前项目配置。" onRetry={() => setRetry((value) => value + 1)} />;
-  if (state === "invalid-filter") return <div role="alert"><p>所选项目或配置集在当前可查看范围内不可用。</p>
-    <button type="button" className="button subtle sm" onClick={() => onChange({ configProjectId: null, configSetId: null, instanceCursor: null })}>重置项目和配置集</button></div>;
-  if (state === "stale" || state === "missing") return <div role="alert">
+  if (state === "invalid-filter") return <DesignProvider><div role="alert"><p>所选项目或配置集在当前可查看范围内不可用。</p>
+    <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => onChange({ configProjectId: null, configSetId: null, instanceCursor: null })}>重置项目和配置集</Button></div></DesignProvider>;
+  if (state === "stale" || state === "missing") return <DesignProvider><div role="alert">
     <p>{state === "stale" ? "项目配置已变化，请返回第一页重新读取。" : "选中的实例已不可用，请重新选择。"}</p>
-    <button type="button" className="button subtle sm" onClick={() => onChange({ instance: null, ...(state === "stale" ? { instanceCursor: null } : {}) })}>
+    <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => onChange({ instance: null, ...(state === "stale" ? { instanceCursor: null } : {}) })}>
       {state === "stale" ? "返回第一页" : "重新选择"}
-    </button>
-  </div>;
-  if (state === "error" || !result) return <>
+    </Button>
+  </div></DesignProvider>;
+  if (state === "error" || !result) return <DesignProvider>
     <SectionError message="当前项目配置不可用，请检查来源后重试。" onRetry={() => setRetry((value) => value + 1)} />
-    {selectedId ? <button type="button" className="button subtle sm" onClick={() => onChange({ instance: null })}>返回实例列表</button> : null}
-  </>;
+    {selectedId ? <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => onChange({ instance: null })}>返回实例列表</Button> : null}
+  </DesignProvider>;
   const groups = new Map<string, typeof result.items>();
   const platforms = configurationPlatforms(result.projects);
   const copyValue = async (raw: string) => {
@@ -75,7 +78,7 @@ export function ProjectConfigurations({ repository, organizationId, definitionId
     catch { setCopyState("error"); }
   };
   for (const row of result.items) groups.set(row.projectId, [...(groups.get(row.projectId) ?? []), row]);
-  return <div className="parameter-library-configurations">
+  return <DesignProvider><div className="parameter-library-configurations">
     <div className="parameter-library-configurations__summary">
       <span>{configSetId ? "所选配置集范围" : projectId ? "所选项目范围" : "当前可查看范围"}</span>
       <span>已配置项目 {result.summary.configuredProjectCount} · 已配置实例 {result.summary.configuredInstanceCount}</span>
@@ -90,14 +93,14 @@ export function ProjectConfigurations({ repository, organizationId, definitionId
       <div className="parameter-library-filter"><span>配置集</span><SelectControl ref={configSetControl} ariaLabel="配置集" size="filter" value={configSetId ?? ""} disabled={!projectId && !configSetId} onValueChange={(value) => { restoreFocus.current = "configSet"; onChange({ configSetId: value || null, instanceCursor: null }); }}
         options={[{ value: "", label: projectId ? "全部配置集" : "先选择项目" }, ...(result.configSets ?? []).map((set) => ({ value: set.id, label: `${!projectId ? `${projectPath(set.projectId, result.projects?.find((project) => project.id === set.projectId)?.name ?? set.projectId, platforms.get(set.projectId))} / ` : ""}${set.name}` }))]} /></div>
       <div className="parameter-library-filter"><span>实例 / 来源</span><SearchField ariaLabel="实例 / 来源" value={searchInput} onValueChange={setSearchInput} /></div>
-      <button type="submit" className="button subtle sm">筛选</button>
-      <label><input type="checkbox" checked={Boolean(includeUnconfigured)} onChange={(event) => onChange({ includeUnconfigured: event.target.checked ? "true" : null, instanceCursor: null })} /> 显示无当前配置项目</label>
-      <button type="button" className="button subtle sm" onClick={() => { setSearchInput(""); onChange({ configProjectId: null, configSetId: null, configSearch: null, includeUnconfigured: null, instanceCursor: null }); }}>重置筛选</button>
+      <Button {...actionStyle("outline", "sm")} htmlType="submit">筛选</Button>
+      <Checkbox checked={Boolean(includeUnconfigured)} onChange={(event) => onChange({ includeUnconfigured: event.target.checked ? "true" : null, instanceCursor: null })}>显示无当前配置项目</Checkbox>
+      <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => { setSearchInput(""); onChange({ configProjectId: null, configSetId: null, configSearch: null, includeUnconfigured: null, instanceCursor: null }); }}>重置筛选</Button>
     </form>
     {result.selected ? <section className="parameter-library-configurations__value" aria-label="选中的完整值">
       <div className="parameter-library-detail__section-heading"><h3>完整值 · {projectPath(result.selected.projectId, result.selected.projectName, platforms.get(result.selected.projectId))} / {result.selected.fileName}</h3>
-        <div className="parameter-catalog__actions"><button type="button" className="button subtle sm" disabled={result.selected.rawValue === undefined} onClick={() => { if (result.selected?.rawValue !== undefined) void copyValue(result.selected.rawValue); }}>复制完整原值</button>
-        <button type="button" className="button subtle sm" onClick={() => onChange({ instance: null })}>关闭完整值</button></div>
+        <div className="parameter-catalog__actions"><Button {...actionStyle("outline", "sm")} htmlType="button" disabled={result.selected.rawValue === undefined} onClick={() => { if (result.selected?.rawValue !== undefined) void copyValue(result.selected.rawValue); }}>复制完整原值</Button>
+        <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => onChange({ instance: null })}>关闭完整值</Button></div>
       </div>
       {result.selected.sourceFormat === "dts" && result.selected.valueKind === "boolean" ? <p>布尔属性以存在表示，无值文本。</p> : null}
       <div className="parameter-library-code" role="textbox" aria-label="选中实例完整原值" aria-readonly="true" aria-multiline="true" tabIndex={0}>
@@ -117,13 +120,13 @@ export function ProjectConfigurations({ repository, organizationId, definitionId
           { key: "value", header: "当前值", render: (row) => row.valueState === "unset" ? "未设置" : <div className="parameter-library-instance-value"><code>{row.sourceFormat === "dts" && row.valueKind === "boolean" ? "存在" : row.valuePreview}{row.valuePreviewTruncated ? "…" : ""}</code>{row.unit ? ` ${row.unit}` : null}</div> },
           { key: "revision", header: "值固定修订", render: (row) => <>#{row.definitionRevisionNumber}</> },
         ]}
-        renderRowActions={(row) => <div className="parameter-library-instance-actions"><button type="button" className="button subtle sm" aria-label={`查看 ${row.fileName} 的完整值`}
-          disabled={row.valueState === "unset"} onClick={() => onChange({ instance: row.bindingId })}>查看完整值</button>
-          {onOpenProject ? <button type="button" className="button subtle sm" disabled={row.valueState === "unset"} aria-label={`在项目中打开 ${row.fileName} ${row.sourceLocation}`}
-            onClick={() => onOpenProject(row)}>在项目中打开</button> : null}</div>} />}
+        renderRowActions={(row) => <div className="parameter-library-instance-actions"><Button {...actionStyle("outline", "sm")} htmlType="button" aria-label={`查看 ${row.fileName} 的完整值`}
+          disabled={row.valueState === "unset"} onClick={() => onChange({ instance: row.bindingId })}>查看完整值</Button>
+          {onOpenProject ? <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={row.valueState === "unset"} aria-label={`在项目中打开 ${row.fileName} ${row.sourceLocation}`}
+            onClick={() => onOpenProject(row)}>在项目中打开</Button> : null}</div>} />}
     </section>}
     </ProjectTree>}
-    {cursor ? <button type="button" className="button subtle sm" onClick={() => onChange({ instanceCursor: null, instance: null })}>返回第一页</button> : null}
-    {result.nextCursor ? <button type="button" className="button subtle sm" onClick={() => onChange({ instanceCursor: result.nextCursor, instance: null })}>下一页</button> : null}
-  </div>;
+    {cursor ? <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => onChange({ instanceCursor: null, instance: null })}>返回第一页</Button> : null}
+    {result.nextCursor ? <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => onChange({ instanceCursor: result.nextCursor, instance: null })}>下一页</Button> : null}
+  </div></DesignProvider>;
 }

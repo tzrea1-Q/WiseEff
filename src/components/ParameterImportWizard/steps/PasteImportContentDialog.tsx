@@ -1,3 +1,6 @@
+import { Button, Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { CircleX } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -20,7 +23,7 @@ export function PasteImportContentDialog({ open, initialValue, onClose, onConfir
   }, [initialValue, open]);
 
   return (
-    <ModalDialog
+    <DesignProvider><ModalDialog
       open={open}
       onDismiss={onClose}
       className="confirm-dialog parameter-import-paste-dialog"
@@ -33,13 +36,13 @@ export function PasteImportContentDialog({ open, initialValue, onClose, onConfir
               <h3 id={titleId}>粘贴导入内容</h3>
               <p>粘贴 JSON 数组、CSV 表头行或 DTS 片段，确认后返回向导继续解析。</p>
             </div>
-            <button type="button" className="audit-dialog-close-icon" onClick={onClose} aria-label="关闭">
+            <Button {...actionStyle("ghost")} htmlType="button" className="audit-dialog-close-icon" onClick={onClose} aria-label="关闭">
               <CircleX size={22} strokeWidth={1.75} aria-hidden="true" />
-            </button>
+            </Button>
           </div>
           <label className="parameter-import-paste-dialog__field" htmlFor="parameter-import-paste-content">
             <span>导入内容</span>
-            <textarea
+            <Input.TextArea
               id="parameter-import-paste-content"
               rows={12}
               value={draft}
@@ -48,20 +51,20 @@ export function PasteImportContentDialog({ open, initialValue, onClose, onConfir
             />
           </label>
           <div className="dialog-actions">
-            <button type="button" className="button subtle" onClick={onClose}>
+            <Button {...actionStyle("outline")} htmlType="button" onClick={onClose}>
               取消
-            </button>
-            <button
-              type="button"
-              className="button primary"
+            </Button>
+            <Button
+              {...actionStyle("primary")}
+              htmlType="button"
               disabled={!draft.trim()}
               onClick={() => onConfirm(draft)}
             >
               确认
-            </button>
+            </Button>
           </div>
         </>
       )}
-    </ModalDialog>
+    </ModalDialog></DesignProvider>
   );
 }

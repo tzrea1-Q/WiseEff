@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import type { ParameterCatalogRepository } from "@/application/ports/ParameterCatalogRepository";
 import type { CatalogActorKind } from "@/application/parameter-catalog/authority";
 import { ModalDialog } from "@/components/common/ModalDialog";
-import { Input } from "@/components/ui/input";
+import { Button, Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { PublicationConfirmation } from "./PublicationConfirmation";
 import { usePublicationFlow } from "./usePublicationFlow";
 import { emptyPublicationDraft, publicationJobIsPending, publicationStatusCopy, publicationSuccessKind } from "./publicationState";
@@ -71,7 +73,7 @@ export function ClaimedOwnerPublicationDialog(props: {
     await flow.publish(emptyPublicationDraft(), false, flow.captureError);
   };
 
-  return <>
+  return <DesignProvider>
     <ModalDialog open onDismiss={pending ? undefined : props.onClose}
       className="confirm-dialog governance-confirm-dialog modal-card--lg parameter-catalog-publication-dialog claimed-owner-publication-dialog"
       backdropClassName="param-admin-modal-backdrop" describedBy>
@@ -102,24 +104,24 @@ export function ClaimedOwnerPublicationDialog(props: {
           {job ? <p role="status">{publicationStatusCopy(job).message}{success ? "。归属发布已生效。" : ""}</p> : null}
           {job && !success && !inFlight ? <p>发布尚未生效，请核对错误并刷新状态后重新预览。</p> : null}
           {canReview && !inFlight && !success ? <details><summary>审核已有归属候选</summary>
-            <label>候选编号<Input value={reviewId} onChange={event => setReviewId(event.target.value)} disabled={pending} /></label>
-            <button type="button" className="button subtle" disabled={pending || !reviewId.trim()} onClick={() => void review()}>读取待审核候选</button>
+            <label>候选编号<Input data-slot="input" value={reviewId} onChange={event => setReviewId(event.target.value)} disabled={pending} /></label>
+            <Button {...actionStyle("outline")} htmlType="button" disabled={pending || !reviewId.trim()} onClick={() => void review()}>读取待审核候选</Button>
           </details> : null}
         </div></div>
         <div className="dialog-actions">
-          <button type="button" className="button subtle" disabled={pending} onClick={props.onClose}>关闭</button>
-          <button type="button" className="button subtle" disabled={pending || (inFlight && !flow.pollFailure)} onClick={() => {
+          <Button {...actionStyle("outline")} htmlType="button" disabled={pending} onClick={props.onClose}>关闭</Button>
+          <Button {...actionStyle("outline")} htmlType="button" disabled={pending || (inFlight && !flow.pollFailure)} onClick={() => {
             if (job && flow.pollFailure) { void flow.pollJob(job.id); return; }
             flow.setPending(true);
             void Promise.resolve().then(props.onRefreshEvidence).catch(flow.captureError).finally(() => flow.setPending(false));
-          }}>刷新发布状态</button>
-          {!success ? <button type="button" className="button subtle" disabled={!canPreview || pending || inFlight} onClick={() => setConfirm("preview")}>预览待发布归属</button> : null}
-          {!success && candidate ? <button type="button" className="button primary" disabled={!canPublish} onClick={() => setConfirm("publish")}>确认发布归属</button> : null}
+          }}>刷新发布状态</Button>
+          {!success ? <Button {...actionStyle("outline")} htmlType="button" disabled={!canPreview || pending || inFlight} onClick={() => setConfirm("preview")}>预览待发布归属</Button> : null}
+          {!success && candidate ? <Button {...actionStyle("primary")} htmlType="button" disabled={!canPublish} onClick={() => setConfirm("publish")}>确认发布归属</Button> : null}
         </div>
       </>}
     </ModalDialog>
     <PublicationConfirmation confirm={confirm} allowed={confirm === "publish" ? canPublish : canPreview}
       risk="high" pending={pending} onPreview={() => void preview()}
       onPublish={() => void publish()} onCancel={() => setConfirm(null)} />
-  </>;
+  </DesignProvider>;
 }

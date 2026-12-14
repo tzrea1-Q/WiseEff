@@ -1,3 +1,6 @@
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { useEffect, useRef, useState } from "react";
 import { DEFINITION_BATCH_LIMIT, MockDefinitionBatchUnsupportedError } from "@/application/parameter-catalog/definitionBatch";
 import type { CatalogDomainState } from "@/application/parameter-catalog/states";
@@ -45,19 +48,19 @@ export function DefinitionBatchBar({ selected, clear, ownerWritable, disabled, r
             : "导出修订文档失败，请重试。");
       }).finally(() => { if (current === generation.current) setPending(false); });
   };
-  return <div className="parameter-catalog__actions" role="group" aria-label="批量定义操作">
+  return <DesignProvider><div className="parameter-catalog__actions" role="group" aria-label="批量定义操作">
     <span>已选 {selected.length} 项</span>
-    <button type="button" className="button ghost sm" onClick={clear}>清除选择</button>
-    <button type="button" className="button primary sm" disabled={disabled || overLimit || !writable || !selected.every((item) => item.lifecycle === "active")}
-      onClick={() => onCommand("retire-definition", selected, ownerState)}>退役所选（{selected.length}）</button>
-    <button type="button" className="button subtle sm" disabled={disabled || overLimit || !writable || !selected.every((item) => item.lifecycle === "retired")}
-      onClick={() => onCommand("restore-definition", selected, ownerState)}>恢复所选（{selected.length}）</button>
-    <button type="button" className="button subtle sm" disabled={disabled || pending || !releaseId || overLimit || !selected.some((item) => item.lifecycle === "active")}
-      onClick={exportDocument}>导出为修订文档</button>
+    <Button {...actionStyle("ghost", "sm")} htmlType="button" onClick={clear}>清除选择</Button>
+    <Button {...actionStyle("primary", "sm")} htmlType="button" disabled={disabled || overLimit || !writable || !selected.every((item) => item.lifecycle === "active")}
+      onClick={() => onCommand("retire-definition", selected, ownerState)}>退役所选（{selected.length}）</Button>
+    <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={disabled || overLimit || !writable || !selected.every((item) => item.lifecycle === "retired")}
+      onClick={() => onCommand("restore-definition", selected, ownerState)}>恢复所选（{selected.length}）</Button>
+    <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={disabled || pending || !releaseId || overLimit || !selected.some((item) => item.lifecycle === "active")}
+      aria-busy={pending} onClick={exportDocument}>{pending ? "导出中…" : "导出为修订文档"}</Button>
     {skipped.length ? <span role="status">已跳过：{skipped.map(({ id, reason }) => `${id}（${exportSkipLabels[reason]}）`).join("、")}</span> : null}
     {overLimit ? <span role="status">每批最多选择 {DEFINITION_BATCH_LIMIT} 个定义。</span>
       : !selected.every((item) => item.lifecycle === selected[0]?.lifecycle) ? <span role="status">所选定义状态不同，请选择相同状态的定义。</span> : null}
     {!writable ? <span role="status">所选定义中有当前不可写的项。</span> : null}
     {error ? <span role="alert">{error}</span> : null}
-  </div>;
+  </div></DesignProvider>;
 }

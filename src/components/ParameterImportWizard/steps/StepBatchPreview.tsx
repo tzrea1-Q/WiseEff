@@ -1,3 +1,6 @@
+import { Button, Checkbox } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { useEffect, useRef, useState, type Dispatch } from "react";
 import type { AppAction } from "@/application/state/appState";
 import type { ParameterPageActions } from "@/app/routes";
@@ -6,6 +9,7 @@ import { HorizontalDragScroll } from "@/components/HorizontalDragScroll";
 import { isEligibleImportItem } from "@/application/parameters/import/isEligibleImportItem";
 import { toSourceItems } from "@/application/parameters/import/toSourceItems";
 import { buildImportReviewMetadata } from "@/application/parameters/import/buildImportReviewMetadata";
+import { useImportPagination } from "./useImportPagination";
 import type { ReviewedImportRow } from "@/application/parameters/import/types";
 
 export type StepBatchPreviewProps = {
@@ -129,6 +133,8 @@ export function StepBatchPreview({
     onSelectedItemIdsChange(next);
   };
 
+  const firstConflict = previewBatch?.items.findIndex((item) => item.classification === "conflict") ?? -1;
+  const { start, end, jumpToIssue, issueRef, pager } = useImportPagination(previewBatch?.items.length ?? 0, firstConflict);
   const hasEligibleSelection = Boolean(
     previewBatch?.items.some((item) => isEligibleImportItem(item) && selectedItemIds.has(item.id))
   );
@@ -149,7 +155,7 @@ export function StepBatchPreview({
   };
 
   return (
-    <section className="parameter-import-wizard-step" aria-label="批次预览">
+    <DesignProvider><section className="parameter-import-wizard-step" aria-label="批次预览">
       {loading ? <p className="parameter-import-wizard-empty-hint">正在生成导入预览…</p> : null}
 
       {error ? (
@@ -189,15 +195,27 @@ export function StepBatchPreview({
             </p>
           ) : null}
 
+          {pager && (
+            <div className="parameter-import-wizard-progress">
+              全选涵盖所有页，已选 {selectedItemIds.size} 项。
+              {jumpToIssue && (
+                <Button {...actionStyle("ghost")} htmlType="button" onClick={jumpToIssue}>
+                  定位首个冲突
+                </Button>
+              )}
+            </div>
+          )}
+          {pager}
+
           <HorizontalDragScroll className="parameter-import-preview-table-wrap">
             <table className="import-review-diff-table parameter-import-preview-table" aria-label="预览条目">
               <thead>
                 <tr>
                   <th scope="col" className="parameter-import-preview-table__select">
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       aria-label="全选可应用条目"
                       checked={allEligibleSelected}
+                      indeterminate={hasEligibleSelection && !allEligibleSelected}
                       disabled={eligibleItems.length === 0}
                       onChange={(event) => toggleAllEligible(event.target.checked)}
                     />
@@ -210,16 +228,17 @@ export function StepBatchPreview({
                 </tr>
               </thead>
               <tbody>
-                {previewBatch.items.map((item) => {
+                {previewBatch.items.slice(start, end).map((item, index) => {
                   const eligible = isEligibleImportItem(item);
                   return (
                     <tr
                       key={item.id}
+                      tabIndex={start + index === firstConflict ? -1 : undefined}
+                      ref={start + index === firstConflict ? issueRef : undefined}
                       className={eligible ? "parameter-import-preview-row" : "parameter-import-preview-row parameter-import-preview-row--disabled"}
                     >
                       <td className="parameter-import-preview-table__select">
-                        <input
-                          type="checkbox"
+                        <Checkbox
                           aria-label={`选择 ${item.name}`}
                           checked={selectedItemIds.has(item.id)}
                           disabled={!eligible}
@@ -248,13 +267,13 @@ export function StepBatchPreview({
       ) : null}
 
       <div className="dialog-actions">
-        <button type="button" className="button subtle" onClick={onBack}>
+        <Button {...actionStyle("outline")} htmlType="button" onClick={onBack}>
           上一步
-        </button>
-        <button type="button" className="button primary" disabled={loading || Boolean(error) || !hasEligibleSelection} onClick={onNext}>
+        </Button>
+        <Button {...actionStyle("primary")} htmlType="button" disabled={loading || Boolean(error) || !hasEligibleSelection} onClick={onNext}>
           下一步
-        </button>
+        </Button>
       </div>
-    </section>
+    </section></DesignProvider>
   );
 }

@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 
 import {
   catalogActorForRole,
@@ -288,7 +291,7 @@ export function CatalogOrganizationSurface({
   };
 
   return (
-    <div className="parameter-catalog-organization">
+    <DesignProvider><div className="parameter-catalog-organization">
       <CatalogPage
         refreshEpoch={surfaceEpoch}
         navigatorRead={navigator}
@@ -297,25 +300,25 @@ export function CatalogOrganizationSurface({
         notice={showRecovery || publicationSurfaceLoad === "error" || surfaceStatus || pendingCleanup.length > 0 || cleanupError ? <>
           {showRecovery ? <section className="parameter-catalog__banner" data-tone="warning" aria-label="待核对的内容修订">
             <p>{recoverablePublications.length} 笔内容修订的发布结果需要核对。打开修订可查看已保留的输入。</p>
-            {recoverablePublications.map(record => <button key={record.job.id} type="button" className="button subtle"
+            {recoverablePublications.map(record => <Button key={record.job.id} {...actionStyle("outline")} htmlType="button"
               onClick={() => onAnchorChange(buildCatalogHref({ ...anchor, definitionId: record.definitionId,
                 subjectId: record.original.subject.id, catalogReleaseId: record.catalogReleaseId, cursor: null, cursorTrail: null }), "push")}>
               核对 {catalogSubjects.find(item => item.id === record.original.subject.id)?.canonicalName ?? record.original.subject.id} / {record.original.propertyKey}
-            </button>)}
+            </Button>)}
           </section> : null}
           {definitionDeletionAllowed && (pendingCleanup.length > 0 || cleanupError) ? (
             <section className="parameter-catalog__banner" data-tone="warning" aria-label="待完成存储清理">
               <p>待完成存储清理（{pendingCleanup.length}）</p>
               {pendingCleanup.map(entry => <div key={entry.definitionId}>
                 <span>{entry.definitionId} · {new Date(entry.deletedAt).toLocaleString("zh-CN")} · {entry.pendingObjectCount} 个对象</span>
-                <button type="button" className="button subtle" aria-label={`继续清理 ${entry.definitionId}`}
+                <Button {...actionStyle("outline")} htmlType="button" aria-label={`继续清理 ${entry.definitionId}`}
                   disabled={cleanupRetry.key === cleanupKey && Boolean(cleanupRetry.definitionId)}
                   onClick={() => void retryCleanup(entry.definitionId)}>
                   {cleanupRetry.key === cleanupKey && cleanupRetry.definitionId === entry.definitionId ? "正在清理…" : "继续清理"}
-                </button>
+                </Button>
               </div>)}
-              {cleanupError ? <><p role="alert">{cleanupError}</p><button type="button" className="button subtle"
-                onClick={() => setCleanupEpoch(value => value + 1)}>重试读取</button></> : null}
+              {cleanupError ? <><p role="alert">{cleanupError}</p><Button {...actionStyle("outline")} htmlType="button"
+                onClick={() => setCleanupEpoch(value => value + 1)}>重试读取</Button></> : null}
               {cleanupRetry.key === cleanupKey && cleanupRetry.error ? <p role="alert">{cleanupRetry.error}</p> : null}
             </section>
           ) : null}
@@ -499,13 +502,7 @@ export function CatalogOrganizationSurface({
                 />
               </div>
               {!reviewEditorActive ? <div className="dialog-actions">
-                <button
-                  type="button"
-                  className="button subtle"
-                  onClick={dismissReview}
-                >
-                  关闭
-                </button>
+                <Button {...actionStyle("outline")} htmlType="button" onClick={dismissReview}>关闭</Button>
               </div> : null}
             </>
           )}
@@ -597,6 +594,6 @@ export function CatalogOrganizationSurface({
         />
       ) : null}
 
-    </div>
+    </div></DesignProvider>
   );
 }

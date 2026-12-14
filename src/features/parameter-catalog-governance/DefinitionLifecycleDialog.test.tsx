@@ -227,20 +227,34 @@ describe("DefinitionLifecycleDialog", () => {
     expect(onCompleted).not.toHaveBeenCalled();
   });
 
-  it("keeps the input and does not silently resubmit when the request fails", async () => {
+  it("locks the previewed reason, then restores editing without resubmitting after release drift", async () => {
     const user = userEvent.setup();
     const { ports } = renderDialog("retire-definition");
-    vi.spyOn(ports.catalog, "createPublicationCandidate").mockRejectedValue(
-      catalogApiFailure("release-drift")
-    );
-
-    await user.type(screen.getByLabelText("原因"), "保留输入");
-    await user.click(screen.getByRole("button", { name: "预演影响" }));
+    let rejectPreview!: (error: unknown) => void;
+    const preview = vi.spyOn(ports.catalog, "createPublicationCandidate")
+      .mockImplementation(() => new Promise((_, reject) => { rejectPreview = reject; }));
+    const dialog = screen.getByRole("dialog", { name: "退役参数定义" });
+    expect(dialog).toHaveAccessibleDescription(/保留稳定身份/);
+    expect(dialog).toHaveFocus();
+    const reason = within(dialog).getByRole("textbox", { name: "原因" });
+    await user.type(reason, "保留输入");
+    const submit = within(dialog).getByRole("button", { name: "预演影响" });
+    expect(submit).toHaveAttribute("data-primary-action", "true");
+    await user.click(submit);
+    expect(reason).toBeDisabled();
+    expect(submit).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "取消" })).toBeDisabled();
+    await user.keyboard("{Escape}");
+    expect(dialog).toBeInTheDocument();
+    rejectPreview(catalogApiFailure("release-drift"));
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveAttribute("data-preserve-input", "true");
     expect(alert).toHaveTextContent("目录发布已变化");
-    expect(screen.getByLabelText("原因")).toHaveValue("保留输入");
+    expect(reason).toHaveValue("保留输入");
+    expect(reason).toBeEnabled();
+    expect(submit).toBeEnabled();
+    expect(preview).toHaveBeenCalledOnce();
   });
 
   it("restores a retired definition through the same single dialog", async () => {

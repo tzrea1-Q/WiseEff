@@ -133,6 +133,13 @@ it("saves and previews multiline DTS examples through the create form", async ()
   const reload = screen.getByRole("checkbox", { name: "支持 DTS 热重载" });
   expect(reload).not.toBeChecked();
   await user.click(reload);
+  expect(reload).toBeChecked();
+  await user.keyboard("[Space]");
+  expect(reload).not.toBeChecked();
+  await user.keyboard("[Space]");
+  expect(reload).toBeChecked();
+  expect(reload).toHaveFocus();
+  expect(screen.getByRole("button", { name: "预览发布" })).toHaveAttribute("data-primary-action", "true");
   expect(examples.tagName).toBe("TEXTAREA");
   fireEvent.change(examples, { target: { value: 'other = "5017";' } });
   await user.click(screen.getByRole("button", { name: "保存草稿" }));

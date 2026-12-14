@@ -1,11 +1,14 @@
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import {
   DTS_SERVER_PARSE_HINT,
   shouldUseServerDtsParse
 } from "@/application/parameters/import/buildImportReviewMetadata";
-import { ClipboardPaste, Upload } from "lucide-react";
-import { useId, useRef, useState, type DragEvent } from "react";
+import { ClipboardPaste } from "lucide-react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { Project } from "@/domain/prototype/types";
-import { cn } from "@/lib/utils";
+import { FileDropZone } from "@/components/common/FileDropZone";
 import { PasteImportContentDialog } from "./PasteImportContentDialog";
 import { ProjectSelectControl } from "@/components/common/ProjectTree";
 
@@ -48,9 +51,17 @@ export function StepSourceAndProject({
   pending = false
 }: StepSourceAndProjectProps) {
   const projectControlId = useId();
+  const readStatusId = useId();
+  const activeReader = useRef<FileReader | null>(null);
+  const [fileRead, setFileRead] = useState<{ status: "reading" | "failed"; name: string } | null>(null);
+  const cancelFileRead = useCallback(() => {
+    const previous = activeReader.current;
+    activeReader.current = null;
+    previous?.abort();
+  }, []);
 
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [dragging, setDragging] = useState(false);
+  useEffect(() => cancelFileRead, [cancelFileRead]);
+
   const [pasteDialogOpen, setPasteDialogOpen] = useState(false);
   const hasUploadedFile = sourceFromFile && Boolean(sourceName);
   const hasPastedContent = !sourceFromFile && sourceText.trim().length > 0;
@@ -60,33 +71,50 @@ export function StepSourceAndProject({
     if (!file || pending) {
       return;
     }
+    cancelFileRead();
+    // Commit the replacement only after a successful read. The original remains recoverable.
     const reader = new FileReader();
+    activeReader.current = reader;
+    setFileRead({ status: "reading", name: file.name });
+
+    const fail = () => {
+      if (activeReader.current !== reader) return;
+      activeReader.current = null;
+      setFileRead({ status: "failed", name: file.name });
+    };
+    reader.onerror = fail;
+    reader.onabort = fail;
     reader.onload = () => {
+      if (activeReader.current !== reader) return;
       const result = reader.result;
       if (!(result instanceof ArrayBuffer)) {
+        fail();
         return;
       }
       const bytes = new Uint8Array(result);
-      const lowerName = file.name.toLowerCase();
-      const isXlsx =
-        lowerName.endsWith(".xlsx") || (bytes.length >= 2 && bytes[0] === 0x50 && bytes[1] === 0x4b);
-      if (isXlsx) {
-        onSourceChange({ name: file.name, text: "", bytes, sourceFromFile: true });
+      const isXlsx = file.name.toLowerCase().endsWith(".xlsx") ||
+        (bytes.length >= 2 && bytes[0] === 0x50 && bytes[1] === 0x4b);
+      let text = "";
+      try {
+        if (!isXlsx) text = new TextDecoder().decode(bytes);
+      } catch {
+        fail();
         return;
       }
-      const text = new TextDecoder().decode(bytes);
-      onSourceChange({ name: file.name, text, bytes: null, sourceFromFile: true });
+      activeReader.current = null;
+      setFileRead(null);
+      onSourceChange({ name: file.name, text, bytes: isXlsx ? bytes : null, sourceFromFile: true });
     };
-    reader.readAsArrayBuffer(file);
-  };
-
-  const handleDrop = (event: DragEvent<HTMLLabelElement>) => {
-    event.preventDefault();
-    setDragging(false);
-    handleFileChange(event.dataTransfer.files?.[0]);
+    try {
+      reader.readAsArrayBuffer(file);
+    } catch {
+      fail();
+    }
   };
 
   const handlePasteChange = (value: string) => {
+    cancelFileRead();
+    setFileRead(null);
     onSourceChange({
       name: value.trim() ? "pasted-import.txt" : "",
       text: value,
@@ -95,13 +123,17 @@ export function StepSourceAndProject({
     });
   };
 
-  const openPasteDialog = () => setPasteDialogOpen(true);
+  const openPasteDialog = () => {
+    cancelFileRead();
+    setFileRead(null);
+    setPasteDialogOpen(true);
+  };
 
   const clearPastedContent = () => {
     handlePasteChange("");
   };
 
-  const canProceed = Boolean(targetProjectId) && (sourceText.trim().length > 0 || Boolean(sourceBytes));
+  const canProceed = !fileRead && Boolean(targetProjectId) && (sourceText.trim().length > 0 || Boolean(sourceBytes));
   const contentByteLength =
     sourceBytes?.byteLength ?? (sourceText ? new TextEncoder().encode(sourceText).byteLength : 0);
   const showServerParseHint =
@@ -111,7 +143,7 @@ export function StepSourceAndProject({
   const needsServerParse = showServerParseHint && shouldUseServerDtsParse(contentByteLength);
 
   return (
-    <section className="parameter-import-wizard-step" aria-label="选择来源与目标项目">
+    <DesignProvider><section className="parameter-import-wizard-step" aria-label="选择来源与目标项目">
       <div className="parameter-import-wizard-grid">
         <label htmlFor={projectControlId}>
           <span>目标项目</span>
@@ -121,54 +153,37 @@ export function StepSourceAndProject({
           ]} />
         </label>
         <div className="parameter-import-wizard-new-project">
-          <button type="button" className="button subtle" disabled={pending} onClick={onCreateProject}>
+          <Button {...actionStyle("outline")} htmlType="button" disabled={pending} onClick={onCreateProject}>
             + 新建项目
-          </button>
+          </Button>
         </div>
         <div className="parameter-import-wizard-sources">
         <div className="parameter-import-wizard-file-field">
-          <span id="parameter-import-file-label">导入文件</span>
-          <label
-            htmlFor="parameter-import-file-input"
-            className={cn(
-              "parameter-import-wizard-file-drop",
-              dragging && "parameter-import-wizard-file-drop--dragging",
-              hasUploadedFile && "parameter-import-wizard-file-drop--selected"
-            )}
-            onDragOver={(event) => {
-              event.preventDefault();
-              setDragging(true);
-            }}
-            onDragLeave={() => setDragging(false)}
-            onDrop={handleDrop}
-          >
-            <input
-              id="parameter-import-file-input"
-              ref={fileInputRef}
-              type="file"
-              className="parameter-import-wizard-file-input"
-              accept={IMPORT_SOURCE_FILE_ACCEPT}
-              disabled={pending}
-              aria-labelledby="parameter-import-file-label"
-              onChange={(event) => handleFileChange(event.target.files?.[0])}
-            />
-            <Upload size={22} strokeWidth={2} aria-hidden="true" />
-            {hasUploadedFile ? (
-              <>
-                <strong className="parameter-import-wizard-file-drop__title">{sourceName}</strong>
-                <span className="parameter-import-wizard-file-drop__hint">
-                  {uploadedTextLength > 0
-                    ? `${uploadedTextLength} 个字符 · 点击或拖放可更换`
-                    : "已选择文件，点击或拖放可更换"}
-                </span>
-              </>
-            ) : (
-              <>
-                <strong className="parameter-import-wizard-file-drop__title">点击选择或拖放文件到此处</strong>
-                <span className="parameter-import-wizard-file-drop__hint">支持 .xlsx、.csv、.json、.dts、.dtsi、.txt</span>
-              </>
-            )}
-          </label>
+          <span>导入文件</span>
+          <FileDropZone
+            label={hasUploadedFile ? "更换导入文件" : "选择导入文件"}
+            accept={IMPORT_SOURCE_FILE_ACCEPT}
+            disabled={pending}
+            invalid={fileRead?.status === "failed"}
+            describedBy={fileRead ? readStatusId : undefined}
+            hint={hasUploadedFile
+              ? sourceName + (uploadedTextLength ? ` · ${uploadedTextLength} 个字符` : "")
+              : "支持 .xlsx、.csv、.json、.dts、.dtsi、.txt"}
+            onSelect={([file]) => handleFileChange(file)}
+            onRemove={() => handlePasteChange("")}
+          />
+          {fileRead?.status === "reading" ? (
+            <p id={readStatusId} role="status" className="parameter-import-wizard-empty-hint">正在读取 {fileRead.name}…</p>
+          ) : fileRead ? (
+            <p id={readStatusId} role="alert" className="parameter-import-wizard-errors">
+              无法读取 {fileRead.name}，请重新选择文件或粘贴导入内容。
+            </p>
+          ) : null}
+          {fileRead?.status === "failed" && (hasPastedContent || hasUploadedFile) ? (
+            <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={pending} onClick={() => setFileRead(null)}>
+              继续使用原内容
+            </Button>
+          ) : null}
         </div>
         <div className="parameter-import-wizard-paste-field">
           <span>粘贴导入内容（可选）</span>
@@ -182,17 +197,18 @@ export function StepSourceAndProject({
                 </div>
               </div>
               <div className="parameter-import-wizard-paste-summary__actions">
-                <button type="button" className="button subtle" disabled={pending} onClick={openPasteDialog}>
+                <Button {...actionStyle("outline")} htmlType="button" disabled={pending} onClick={openPasteDialog}>
                   编辑
-                </button>
-                <button type="button" className="button subtle" disabled={pending} onClick={clearPastedContent}>
+                </Button>
+                <Button {...actionStyle("outline")} htmlType="button" disabled={pending} onClick={clearPastedContent}>
                   清除
-                </button>
+                </Button>
               </div>
             </div>
           ) : (
-            <button
-              type="button"
+            <Button
+              {...actionStyle("outline")}
+              htmlType="button"
               className="parameter-import-wizard-paste-entry"
               aria-label="粘贴 JSON / CSV / DTS 内容"
               disabled={pending}
@@ -201,7 +217,7 @@ export function StepSourceAndProject({
               <ClipboardPaste size={22} strokeWidth={2} aria-hidden="true" />
               <strong className="parameter-import-wizard-paste-entry__title">粘贴 JSON / CSV / DTS 内容</strong>
               <span className="parameter-import-wizard-paste-entry__hint">适合小段文本或剪贴板内容</span>
-            </button>
+            </Button>
           )}
         </div>
         </div>
@@ -225,14 +241,15 @@ export function StepSourceAndProject({
         </p>
       ) : null}
       <div className="dialog-actions">
-        <button type="button" className="button subtle" onClick={onDownloadTemplate}>
+        <Button {...actionStyle("outline")} htmlType="button" onClick={onDownloadTemplate}>
           下载导入模板
-        </button>
-        <button type="button" className="button primary" disabled={pending || !canProceed} onClick={onNext}>
+        </Button>
+        <Button {...actionStyle("primary")} htmlType="button" disabled={pending || !canProceed}
+          onClick={() => { if (!activeReader.current) onNext(); }}>
           {pending ? "正在解析…" : "下一步"}
-        </button>
+        </Button>
       </div>
       {pending ? <p role="status">正在解析来源并匹配项目参数，请稍候。</p> : null}
-    </section>
+    </section></DesignProvider>
   );
 }

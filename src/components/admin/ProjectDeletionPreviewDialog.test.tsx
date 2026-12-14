@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { ProjectDeletionPreviewDialog } from "./ProjectDeletionPreviewDialog";
@@ -17,6 +17,27 @@ const pending: ProjectDeletionStatus = { projectId: preview.projectId, stateDige
   database: "deleted", objects: "pending", pendingObjects: 1 };
 
 describe("project deletion confirmation", () => {
+  it("keeps the destructive operation and its preview locked until a receipt arrives", async () => {
+    const user = userEvent.setup();
+    let resolve!: (receipt: ProjectDeletionStatus) => void;
+    const purgeProject = vi.fn(() => new Promise<ProjectDeletionStatus>((done) => { resolve = done; }));
+    const onClose = vi.fn();
+    render(<ProjectDeletionPreviewDialog projectId={preview.projectId} loadPreview={async () => preview}
+      purgeProject={purgeProject} onClose={onClose} />);
+    await screen.findByText("当前没有删除阻塞。");
+    const button = screen.getByRole("button", { name: "彻底删除" });
+    expect(button).toHaveAttribute("data-destructive", "true");
+    await user.dblClick(button);
+    await user.keyboard("{Escape}");
+    expect(button).toBeDisabled();
+    expect(screen.getByRole("button", { name: "关闭预览" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "刷新预览" })).toBeDisabled();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(purgeProject).toHaveBeenCalledTimes(1);
+    await act(async () => resolve(pending));
+    expect(screen.getByRole("button", { name: "重试对象清理" })).toBeEnabled();
+  });
+
   it("confirms with the destructive button and retries object cleanup using the same confirmation", async () => {
     const user = userEvent.setup();
     const purgeProject = vi.fn().mockResolvedValueOnce(pending).mockResolvedValueOnce({ ...pending, objects: "complete", pendingObjects: 0 });

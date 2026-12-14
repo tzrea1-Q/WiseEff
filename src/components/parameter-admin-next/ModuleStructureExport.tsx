@@ -1,7 +1,9 @@
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { useState } from "react";
 import type { ApiClient } from "@/infrastructure/http/apiClient";
 import { presentError } from "@/infrastructure/http/presentError";
-import { Button } from "@/components/ui/button";
 import englishGuide from "../../../docs/user-guide/module-structure-editing.md?raw";
 import chineseGuide from "../../../docs/zh-CN/user-guide/module-structure-editing.md?raw";
 
@@ -19,8 +21,8 @@ export function ModuleStructureExport({ apiClient, organizationId, canExport }: 
 }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  return <div className="module-structure-export" role="group" aria-label="模块结构导出">
-    <Button type="button" size="sm" variant="outline" disabled={!canExport || !apiClient || !organizationId || busy}
+  return <DesignProvider><div className="module-structure-export" role="group" aria-label="模块结构导出">
+    <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={!canExport || !apiClient || !organizationId || busy}
       onClick={async () => {
         if (!apiClient || !organizationId) return;
         setBusy(true); setMessage(null);
@@ -32,9 +34,9 @@ export function ModuleStructureExport({ apiClient, organizationId, canExport }: 
         } catch (error) { setMessage(presentError(error, "导出失败，请稍后重试。")); }
         finally { setBusy(false); }
       }}>导出完整结构</Button>
-    <Button type="button" size="sm" variant="outline" onClick={() => download("module-structure-guide.md",
+    <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => download("module-structure-guide.md",
       `${chineseGuide}\n\n---\n\n${englishGuide}`, "text/markdown;charset=utf-8")}>下载填写说明</Button>
     <p>模块和主体各最多 10,000 条；文件最大 32 MiB，紧凑 JSON 内容最大 4 MiB。{!canExport ? "导出需要组织管理权限。" : ""}</p>
     {message ? <p role="status">{message}</p> : null}
-  </div>;
+  </div></DesignProvider>;
 }

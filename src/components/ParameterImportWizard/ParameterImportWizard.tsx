@@ -1,3 +1,6 @@
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { useProjectPath } from "@/components/common/ProjectTree";
 import { CircleX } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type Dispatch } from "react";
@@ -370,7 +373,7 @@ export function ParameterImportWizard({
   };
 
   return (
-    <>
+    <DesignProvider>
       <ModalDialog
         open
         onDismiss={requestClose}
@@ -384,9 +387,9 @@ export function ParameterImportWizard({
               <p className="text-sm text-muted-foreground">{completed ? "导入处理完成" : `步骤 ${step} / 5`}</p>
               <p>{completed ? "保留本次处理回执，继续完成项目参数审核。" : "选择目标项目与导入来源，逐步核对后再应用变更。"}</p>
             </div>
-            <button type="button" className="audit-dialog-close-icon" disabled={parsePending || applyPending || createProjectPending} onClick={requestClose} aria-label="关闭">
+            <Button {...actionStyle("ghost")} htmlType="button" className="audit-dialog-close-icon" disabled={parsePending || applyPending || createProjectPending} onClick={requestClose} aria-label="关闭">
               <CircleX size={22} strokeWidth={1.75} aria-hidden="true" />
-            </button>
+            </Button>
           </div>
 
           <nav className="parameter-import-wizard-steps" aria-label="导入步骤">
@@ -543,6 +546,6 @@ export function ParameterImportWizard({
         }}
         onSubmit={handleCreateProject}
       />
-    </>
+    </DesignProvider>
   );
 }

@@ -1,4 +1,7 @@
 import { Upload } from "lucide-react";
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { useContext, useMemo, useState, type Dispatch } from "react";
 import type { AppAction } from "@/application/state/appState";
 import type { ParameterPageActions } from "@/app/routes";
@@ -49,15 +52,14 @@ export function ProjectValueBulkImportAction({
   }, [activeProjectId, parameterActions, refreshRecentAudits]);
 
   const importButton = (
-    <button
-      type="button"
-      className="button primary"
+    <DesignProvider><Button
+      {...actionStyle("primary")} htmlType="button"
+      icon={<Upload size={16} aria-hidden="true" />}
       aria-label="打开项目值批量导入"
       onClick={() => setOpen(true)}
     >
-      <Upload size={16} aria-hidden="true" />
       项目值批量导入
-    </button>
+    </Button></DesignProvider>
   );
 
   useTopBarActions(importButton, []);

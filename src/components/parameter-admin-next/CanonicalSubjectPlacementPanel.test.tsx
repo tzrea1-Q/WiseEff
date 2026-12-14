@@ -464,7 +464,9 @@ describe("CanonicalSubjectPlacementPanel", () => {
     const trigger = await screen.findByRole("button", { name: "编辑主体：vendor,driver" });
     await userEvent.click(trigger);
     await userEvent.type(await screen.findByLabelText("compatible 匹配规则"), "\nvendor,draft");
-    await userEvent.click(screen.getByRole("tab", { name: "归属" }));
+    const placementTab = screen.getByRole("tab", { name: "归属" });
+    await act(async () => { placementTab.focus(); });
+    await userEvent.keyboard("{Enter}");
     await screen.findByRole("dialog", { name: "放弃未保存的识别规则？" });
     expect(ports.getPlacement).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "继续编辑" }));
@@ -499,7 +501,9 @@ describe("CanonicalSubjectPlacementPanel", () => {
     await userEvent.click(await screen.findByRole("button", { name: "编辑主体：vendor,driver" }));
     const input = await screen.findByLabelText("compatible 匹配规则");
     await userEvent.type(input, "\nvendor,draft");
-    await userEvent.click(screen.getByRole("tab", { name: "归属" }));
+    const placementTab = screen.getByRole("tab", { name: "归属" });
+    await act(async () => { placementTab.focus(); });
+    await userEvent.click(placementTab);
     await userEvent.click(screen.getByRole("button", { name: "放弃修改" }));
     expect(await screen.findByText("正在读取归属与引用影响…")).toBeVisible();
     expect(input).toHaveAttribute("readonly");
@@ -842,6 +846,14 @@ describe("CanonicalSubjectPlacementPanel", () => {
     await userEvent.clear(screen.getByRole("searchbox", { name: "筛选规范主体" }));
     expect(new URL(navigate.mock.calls.at(-1)![0], window.location.origin).searchParams.get("moduleId")).toBe("scope");
     expect(screen.getByLabelText("筛选登记状态")).toHaveAttribute("data-value", "registered");
+    screen.getByRole("button", { name: "清除主体筛选" }).focus();
+    await userEvent.keyboard("{Enter}");
+    expect(screen.getByRole("searchbox", { name: "筛选规范主体" })).toHaveFocus();
+    expect(screen.getByLabelText("筛选登记状态")).toHaveAttribute("data-value", "all");
+    const cleared = new URL(navigate.mock.calls.at(-1)![0], window.location.origin).searchParams;
+    expect(cleared.get("moduleId")).toBe("scope");
+    expect(cleared.has("subjectRegistration")).toBe(false);
+    expect(cleared.has("subjectKind")).toBe(false);
   });
   it("collapses and reopens definitions without clearing the selected subject", async () => {
     const ports = createPorts();

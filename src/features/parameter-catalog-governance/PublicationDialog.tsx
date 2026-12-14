@@ -1,6 +1,7 @@
 import { SelectControl } from "@/components/common/SelectControl";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
+import { Button, Checkbox, Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { useEffect, useId, useState } from "react";
 import type { SharedDtsiRecognitionReference } from "@wiseeff/dto-schemas";
 
@@ -382,7 +383,7 @@ export function PublicationDialog({
   const fieldMessageId = `${formId}-field`;
 
   return (
-    <>
+    <DesignProvider>
       <ModalDialog
         open={open}
         onDismiss={pending ? undefined : requestClose}
@@ -429,8 +430,8 @@ export function PublicationDialog({
                 {loadError ? (
                   <p className="governance-confirm-dialog__error" role="alert">
                     {loadError}
-                    <button type="button" className="button ghost sm" disabled={loading || pending}
-                      onClick={() => setSubjectReadEpoch((value) => value + 1)}>重试</button>
+                    <Button {...actionStyle("ghost", "sm")} htmlType="button" disabled={loading || pending}
+                      onClick={() => setSubjectReadEpoch((value) => value + 1)}>重试</Button>
                   </p>
                 ) : null}
                 {targetUnavailable ? <p role="alert" className="governance-confirm-dialog__error">
@@ -476,7 +477,7 @@ export function PublicationDialog({
                         </label> : null}
                         <label>
                           {publicationCopy.selectorValue[draft.subjectKind]}
-                          <Input
+                          <Input data-slot="input"
                             aria-label={publicationCopy.selectorValue[draft.subjectKind]}
                             value={draft.selectorValue}
                             readOnly={Boolean(sourcePrefill)}
@@ -538,9 +539,10 @@ export function PublicationDialog({
                     {draft.mode !== "create-subject" ? <>
                     <label>
                       {publicationCopy.propertyKey}
-                      <Input
+                      <Input data-slot="input"
                         aria-label={publicationCopy.propertyKey}
                         value={draft.propertyKey}
+                        status={fieldError?.input === "propertyKey" ? "error" : undefined}
                         aria-invalid={fieldError?.input === "propertyKey"}
                         aria-describedby={fieldError?.input === "propertyKey" ? fieldMessageId : describedById}
                         onChange={(event) => patchDraft({ propertyKey: event.target.value })}
@@ -548,18 +550,20 @@ export function PublicationDialog({
                     </label>
                     <label>
                       {publicationCopy.displayName}
-                      <Input
+                      <Input data-slot="input"
                         aria-label={publicationCopy.displayName}
                         value={draft.displayName}
+                        status={fieldError?.input === "displayName" ? "error" : undefined}
                         aria-invalid={fieldError?.input === "displayName"}
                         onChange={(event) => patchDraft({ displayName: event.target.value })}
                       />
                     </label>
                     <label>
                       {publicationCopy.documentation}
-                      <Textarea
+                      <Input.TextArea data-slot="textarea"
                         aria-label={publicationCopy.documentation}
                         value={draft.documentation}
+                        status={fieldError?.input === "documentation" ? "error" : undefined}
                         aria-invalid={fieldError?.input === "documentation"}
                         onChange={(event) => patchDraft({ documentation: event.target.value })}
                       />
@@ -579,7 +583,7 @@ export function PublicationDialog({
                       <>
                         <label>
                           {publicationCopy.minimum}
-                          <Input
+                          <Input data-slot="input"
                             aria-label={publicationCopy.minimum}
                             inputMode="decimal"
                             value={draft.minimum}
@@ -588,7 +592,7 @@ export function PublicationDialog({
                         </label>
                         <label>
                           {publicationCopy.maximum}
-                          <Input
+                          <Input data-slot="input"
                             aria-label={publicationCopy.maximum}
                             inputMode="decimal"
                             value={draft.maximum}
@@ -599,7 +603,7 @@ export function PublicationDialog({
                     ) : null}
                     <label>
                       {publicationCopy.unit}
-                      <Input
+                      <Input data-slot="input"
                         aria-label={publicationCopy.unit}
                         list="publication-unit-options"
                         value={draft.unit}
@@ -614,8 +618,9 @@ export function PublicationDialog({
                     </label>
                     <label>
                       {publicationCopy.examples}
-                      <Textarea
+                      <Input.TextArea data-slot="textarea"
                         aria-label={publicationCopy.examples}
+                        status={fieldError?.input === "examples" ? "error" : undefined}
                         aria-invalid={fieldError?.input === "examples"}
                         aria-describedby={fieldError?.input === "examples" ? fieldMessageId : describedById}
                         value={draft.examples}
@@ -625,18 +630,17 @@ export function PublicationDialog({
                       />
                     </label>
                     {selectedSubjectKind === "driver" || selectedSubjectKind === "node-type" ? <>
-                      <label>
-                        <input type="checkbox" checked={draft.supportsDtsHotReload === true}
-                          onChange={event => patchDraft({ supportsDtsHotReload: event.target.checked || undefined })} />
+                      <Checkbox checked={draft.supportsDtsHotReload === true}
+                        onChange={event => patchDraft({ supportsDtsHotReload: event.target.checked || undefined })}>
                         {publicationCopy.supportsDtsHotReload}
-                      </label>
+                      </Checkbox>
                       <DtsExamplesEditor examples={draft.dtsExamples} propertyKey={draft.propertyKey} schema={valueSchemaOf(draft)}
                         onChange={(dtsExamples) => patchDraft({ dtsExamples })} />
                     </> : null}
                     </> : null}
                     <label>
                       {publicationCopy.reason}
-                      <Textarea
+                      <Input.TextArea data-slot="textarea"
                         rows={3}
                         aria-label={publicationCopy.reason}
                         value={draft.reason}
@@ -702,26 +706,24 @@ export function PublicationDialog({
             </div>
             <div className="dialog-actions">
               {draft.mode === "revise-definition" && job && !publicationJobIsPending(job) ? (
-                <button type="button" className="button primary sm" onClick={() => {
+                <Button {...actionStyle("primary", "sm")} htmlType="button" onClick={() => {
                   clearStoredPublicationJob();
                   flow.reset();
                   setDraft(emptyPublicationDraft());
-                }}>结束跟踪并开始新增</button>
+                }}>结束跟踪并开始新增</Button>
               ) : null}
               {canSaveDraft && !catalogSucceeded && draft.mode !== "revise-definition" ? (
-                <button
-                  type="button"
-                  className="button subtle sm"
+                <Button
+                  {...actionStyle("outline", "sm")} htmlType="button"
                   disabled={!targetAllowed || pending || !draft.reason.trim() || !fieldsComplete}
                   onClick={() => void saveDraft()}
                 >
                   {pending ? publicationCopy.processing : publicationCopy.saveDraft}
-                </button>
+                </Button>
               ) : null}
               {canPreview && !catalogSucceeded && (!candidate || mustRePreview) && draft.mode !== "revise-definition" ? (
-                <button
-                  type="button"
-                  className="button primary sm"
+                <Button
+                  {...actionStyle("primary", "sm")} htmlType="button"
                   disabled={
                     pending ||
                     !targetAllowed ||
@@ -730,12 +732,11 @@ export function PublicationDialog({
                   onClick={() => setConfirm("preview")}
                 >
                   {mustRePreview ? publicationCopy.rebase : publicationCopy.preview}
-                </button>
+                </Button>
               ) : null}
               {canPublish && candidate && !catalogSucceeded && draft.mode !== "revise-definition" ? (
-                <button
-                  type="button"
-                  className="button primary sm"
+                <Button
+                  {...actionStyle("primary", "sm")} htmlType="button"
                   disabled={
                     pending ||
                     !targetAllowed ||
@@ -747,47 +748,43 @@ export function PublicationDialog({
                   onClick={() => setConfirm("publish")}
                 >
                   {pending ? publicationCopy.processing : publicationCopy.publish}
-                </button>
+                </Button>
               ) : null}
-              {catalogSucceeded && addedSubjectId && onAddDefinition ? <button type="button" className="button primary sm"
-                onClick={() => onAddDefinition(addedSubjectId)}>新增参数定义</button> : null}
+              {catalogSucceeded && addedSubjectId && onAddDefinition ? <Button {...actionStyle("primary", "sm")} htmlType="button"
+                onClick={() => onAddDefinition(addedSubjectId)}>新增参数定义</Button> : null}
               {catalogSucceeded && registrationTargetId && onBatchRegistration ? (
-                <button
-                  type="button"
-                  className="button sm"
+                <Button
+                  {...actionStyle("outline", "sm")} htmlType="button"
                   disabled={pending}
                   onClick={() => onBatchRegistration(registrationTargetId)}
                 >
                   {requiresOwner ? "前往登记所属驱动" : publicationCopy.batchRegistration}
-                </button>
+                </Button>
               ) : null}
               {job && publicationJobIsPending(job) ? (
-                <button
-                  type="button"
-                  className="button ghost sm"
+                <Button
+                  {...actionStyle("ghost", "sm")} htmlType="button"
                   onClick={() => void pollJob(job.id)}
                 >
                   {publicationCopy.refreshJob}
-                </button>
+                </Button>
               ) : null}
               {onRefreshEvidence && (failure || job?.status === "needs-rebase" || job?.failure?.reason === "needs-rebase" || publicationAdvisory) && draft.mode !== "revise-definition" ? (
-                <button
-                  type="button"
-                  className="button ghost sm"
+                <Button
+                  {...actionStyle("ghost", "sm")} htmlType="button"
                   disabled={pending}
                   onClick={() => void retryPublicationState()}
                 >
                   更新发布状态
-                </button>
+                </Button>
               ) : null}
-              <button
-                type="button"
-                className="button ghost sm"
+              <Button
+                {...actionStyle("ghost", "sm")} htmlType="button"
                 disabled={pending}
                 onClick={requestClose}
               >
                 关闭
-              </button>
+              </Button>
             </div>
           </>
         )}
@@ -807,6 +804,6 @@ export function PublicationDialog({
         }}
         onCancel={() => setLeaveConfirm(false)}
       />
-    </>
+    </DesignProvider>
   );
 }

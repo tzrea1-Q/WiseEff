@@ -22,6 +22,24 @@ const setup = (preview = vi.fn().mockResolvedValue(page([candidate, blocked])), 
 };
 
 describe("project definition adoption", () => {
+  it("supports partial page selection and keyboard toggles without selecting blocked rows", async () => {
+    const user = userEvent.setup();
+    setup(vi.fn().mockResolvedValue(page([candidate, { ...candidate, bindingId: "b3", nodePath: "/secondary" }, blocked])));
+    const first = await screen.findByRole("checkbox", { name: "选择 iin_max /charger" });
+    const all = screen.getByRole("checkbox", { name: "选择本页可采用项" });
+    first.focus();
+    await user.keyboard("[Space]");
+    expect(all).toBePartiallyChecked();
+    all.focus();
+    await user.keyboard("[Space]");
+    expect(all).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "选择 iin_max /aux" })).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "采用所选修订（2）" })).toHaveAttribute("data-primary-action", "true");
+    await user.keyboard("[Space]");
+    expect(first).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "采用所选修订" })).toBeDisabled();
+  });
+
   it("shows both sides, blocks incompatible values and confirms the exact selection and unit change", async () => {
     const user = userEvent.setup();
     const changed = { ...candidate, changedFields: [...candidate.changedFields, "supportsDtsHotReload"],
@@ -63,6 +81,18 @@ describe("project definition adoption", () => {
     expect(screen.getByRole("checkbox", { name: "选择 iin_max /charger" })).not.toBeChecked();
     expect(screen.getByRole("button", { name: "采用所选修订" })).toBeDisabled();
     expect(apply).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears selections from earlier pages when the catalog release changes", async () => {
+    const user = userEvent.setup();
+    const preview = vi.fn().mockResolvedValueOnce(page([candidate], "b1"))
+      .mockResolvedValueOnce({ ...page([blocked]), catalogReleaseId: "release-3" });
+    const { apply } = setup(preview);
+    await user.click(await screen.findByRole("checkbox", { name: "选择 iin_max /charger" }));
+    await user.click(screen.getByRole("button", { name: "下一页" }));
+    expect(await screen.findByText("目录版本已变化，请按最新差异重新勾选。")).toBeVisible();
+    expect(screen.getByRole("button", { name: "采用所选修订" })).toBeDisabled();
+    expect(apply).not.toHaveBeenCalled();
   });
 
   it("keeps a selection across cursor pages and lets a new search start a fresh selection", async () => {

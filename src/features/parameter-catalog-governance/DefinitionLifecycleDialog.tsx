@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from "react";
+import { Button, Input } from "antd";
 
 import type { CatalogActorKind } from "@/application/parameter-catalog/authority";
 import type { CatalogDomainState } from "@/application/parameter-catalog/states";
 import type { ParameterCatalogRepository } from "@/application/ports/ParameterCatalogRepository";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { ModalDialog } from "@/components/common/ModalDialog";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import type {
   CatalogCreatePublicationCandidateRequest,
   CatalogDefinitionResponse,
@@ -216,70 +219,75 @@ export function DefinitionLifecycleDialog({
   };
 
   return (
-    <>
+    <DesignProvider>
       <ModalDialog
         open={open}
         onDismiss={pending ? undefined : () => void close()}
         className="confirm-dialog governance-confirm-dialog definition-lifecycle-dialog"
-        initialFocusRef={undefined}
+        describedBy
       >
-        <h2>{batch ? `${contentText.verb} ${targets.length} 个参数定义` : contentText.title}</h2>
-        <p>{contentText.explanation}</p>
-        {batch ? <><p>{usage}</p><ul>{targets.map((item) => <li key={item.id}>{item.propertyKey} · {item.subject.canonicalName}</li>)}</ul></> : <dl className="parameter-catalog__dl">
-          <dt>属性键</dt>
-          <dd>{definition.propertyKey}</dd>
-          <dt>主体</dt>
-          <dd>{definition.subject.canonicalName}</dd>
-          <dt>当前生命周期</dt>
-          <dd>{catalogLifecycleLabel(definition.lifecycle)}</dd>
-          <dt>当前修订</dt>
-          <dd>{`修订 #${definition.currentRevision.revisionNumber}`}</dd>
-          <dt>共享影响</dt>
-          <dd>
-            {formatUsageSummary(definition.usageSummary)}
-          </dd>
-        </dl>}
-        <p role="note">{contentText.impact}</p>
-        <label>
-          <span>原因{batch ? "（可选）" : ""}</span>
-          <textarea
-            value={reason}
-            aria-label="原因"
-            onChange={(event) => setReason(event.target.value)}
-          />
-        </label>
-        {batch && runtimeMode === "mock" ? <p role="status">{MOCK_DEFINITION_BATCH_UNSUPPORTED}</p> : null}
-        {fieldError ? (
-          <p role="alert" data-preserve-input="true">
-            {fieldError}
-          </p>
-        ) : null}
-        {failure || pollFailure ? (
-          <p role="alert" data-silent-retry="true">
-            {failure || pollFailure}
-          </p>
-        ) : null}
-        {status ? (
-          <p role="status" data-lifecycle-status={job?.status}>
-            {status}
-          </p>
-        ) : null}
-        <div className="dialog-actions">
-          {pollFailure && job ? <button type="button" className="button ghost" onClick={() => void pollJob(job.id)}>刷新发布状态</button> : null}
-          {!effective ? <button type="button" className="button ghost" onClick={() => void close()} disabled={pending}>
-            取消
-          </button> : null}
-          <button
-            type="button"
-            className="button primary"
-            data-lifecycle-action={intent}
-            disabled={effective ? pending : !allowed || pending || publicationJobIsPending(job) || (!batch && !reason.trim()) || (batch && (runtimeMode === "mock" || targets.length === 0 || targets.length > DEFINITION_BATCH_LIMIT))}
-            title={allowed ? undefined : "当前会话缺少目录编写或高风险复核权限，或者目录不可写。"}
-            onClick={() => void (effective ? close() : captureCandidate())}
-          >
-            {effective ? "完成" : pending && !candidate ? "正在预演…" : "预演影响"}
-          </button>
-        </div>
+        {({ titleId, descriptionId }) => (
+          <>
+            <h2 id={titleId}>{batch ? `${contentText.verb} ${targets.length} 个参数定义` : contentText.title}</h2>
+            <p id={descriptionId}>{contentText.explanation}</p>
+            {batch ? <><p>{usage}</p><ul>{targets.map((item) => <li key={item.id}>{item.propertyKey} · {item.subject.canonicalName}</li>)}</ul></> : <dl className="parameter-catalog__dl">
+              <dt>属性键</dt>
+              <dd>{definition.propertyKey}</dd>
+              <dt>主体</dt>
+              <dd>{definition.subject.canonicalName}</dd>
+              <dt>当前生命周期</dt>
+              <dd>{catalogLifecycleLabel(definition.lifecycle)}</dd>
+              <dt>当前修订</dt>
+              <dd>{`修订 #${definition.currentRevision.revisionNumber}`}</dd>
+              <dt>共享影响</dt>
+              <dd>
+                {formatUsageSummary(definition.usageSummary)}
+              </dd>
+            </dl>}
+            <p role="note">{contentText.impact}</p>
+            <label>
+              <span>原因{batch ? "（可选）" : ""}</span>
+              <Input.TextArea
+                value={reason}
+                aria-label="原因"
+                disabled={pending || effective || publicationJobIsPending(job)}
+                onChange={(event) => setReason(event.target.value)}
+              />
+            </label>
+            {batch && runtimeMode === "mock" ? <p role="status">{MOCK_DEFINITION_BATCH_UNSUPPORTED}</p> : null}
+            {fieldError ? (
+              <p role="alert" data-preserve-input="true">
+                {fieldError}
+              </p>
+            ) : null}
+            {failure || pollFailure ? (
+              <p role="alert" data-silent-retry="true">
+                {failure || pollFailure}
+              </p>
+            ) : null}
+            {status ? (
+              <p role="status" data-lifecycle-status={job?.status}>
+                {status}
+              </p>
+            ) : null}
+            <div className="dialog-actions">
+              {pollFailure && job ? <Button {...actionStyle("ghost")} htmlType="button" onClick={() => void pollJob(job.id)}>刷新发布状态</Button> : null}
+              {!effective ? <Button {...actionStyle("outline")} htmlType="button" onClick={() => void close()} disabled={pending}>
+                取消
+              </Button> : null}
+              <Button
+                {...actionStyle("primary")}
+                htmlType="button"
+                data-lifecycle-action={intent}
+                disabled={effective ? pending : !allowed || pending || publicationJobIsPending(job) || (!batch && !reason.trim()) || (batch && (runtimeMode === "mock" || targets.length === 0 || targets.length > DEFINITION_BATCH_LIMIT))}
+                title={allowed ? undefined : "当前会话缺少目录编写或高风险复核权限，或者目录不可写。"}
+                onClick={() => void (effective ? close() : captureCandidate())}
+              >
+                {effective ? "完成" : pending && !candidate ? "正在预演…" : "预演影响"}
+              </Button>
+            </div>
+          </>
+        )}
       </ModalDialog>
       <ConfirmDialog
         open={confirmOpen}
@@ -292,7 +300,7 @@ export function DefinitionLifecycleDialog({
         onConfirm={() => void publish()}
         onCancel={() => setConfirmOpen(false)}
       />
-    </>
+    </DesignProvider>
   );
 }
 

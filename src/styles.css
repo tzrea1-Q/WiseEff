@@ -14835,6 +14835,10 @@ body.xiaoze-popup-drag-active {
   font-weight: var(--font-weight-bold);
 }
 
+.project-admin-form-grid input {
+  min-height: var(--space-8);
+}
+
 .project-admin-form-grid input:read-only {
   background: var(--surface-sunken);
   color: var(--app-muted);
@@ -14865,7 +14869,6 @@ body.xiaoze-popup-drag-active {
   gap: var(--space-2);
 }
 
-.project-admin-form-grid input,
 .project-admin-form-select {
   width: 100%;
   min-height: var(--space-8);
@@ -20256,8 +20259,8 @@ body.xiaoze-popup-drag-active {
   grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: var(--space-2);
   padding: var(--space-3) 22px;
-  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
-  background: #f8fafc;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-sunken);
 }
 
 .parameter-import-wizard .parameter-import-wizard-steps span {
@@ -20268,7 +20271,7 @@ body.xiaoze-popup-drag-active {
   border-radius: var(--radius-full);
   background: var(--border);
   color: var(--text-secondary);
-  font-size: 0.78rem;
+  font-size: var(--text-sm);
   font-weight: 700;
   padding: 7px 10px;
   text-align: center;
@@ -20281,18 +20284,19 @@ body.xiaoze-popup-drag-active {
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--surface) 72%, transparent);
-  font-size: 0.68rem;
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--text-xs);
 }
 
 .parameter-import-wizard .parameter-import-wizard-steps span.active {
   color: var(--primary-foreground);
   background: var(--accent);
-  box-shadow: 0 8px 18px color-mix(in srgb, var(--accent) 18%, transparent);
+  box-shadow: var(--shadow-1);
 }
 
 .parameter-import-wizard .parameter-import-wizard-steps span.complete {
-  color: var(--success);
+  color: color-mix(in srgb, var(--success) 75%, var(--text));
   background: var(--success-soft);
 }
 
@@ -20302,7 +20306,7 @@ body.xiaoze-popup-drag-active {
   justify-content: flex-end;
   gap: var(--space-3);
   padding: 10px 22px;
-  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+  border-bottom: 1px solid var(--border);
   background: var(--surface);
 }
 
@@ -20373,7 +20377,7 @@ body.xiaoze-popup-drag-active {
   grid-column: 1 / -1;
 }
 
-.parameter-import-wizard .parameter-import-wizard-grid input:not(.parameter-import-wizard-file-input),
+.parameter-import-wizard .parameter-import-wizard-grid input:not([type="file"], [type="radio"], [type="checkbox"]),
 .parameter-import-wizard .parameter-import-wizard-grid select,
 .parameter-import-wizard .parameter-import-wizard-grid textarea {
   width: 100%;
@@ -20410,81 +20414,6 @@ body.xiaoze-popup-drag-active {
   min-height: 0;
 }
 
-.parameter-import-wizard .parameter-import-wizard-file-drop {
-  position: relative;
-  display: grid;
-  place-items: center;
-  gap: 6px;
-  min-height: 132px;
-  height: 100%;
-  padding: 22px 18px;
-  color: var(--app-primary);
-  text-align: center;
-  background: linear-gradient(180deg, var(--surface), #f8fafc);
-  border: 2px dashed var(--border-strong);
-  border-radius: var(--radius-lg);
-  cursor: pointer;
-  transition:
-    border-color var(--duration-fast) var(--ease-out),
-    background var(--duration-fast) var(--ease-out),
-    box-shadow var(--duration-fast) var(--ease-out);
-}
-
-.parameter-import-wizard .parameter-import-wizard-file-drop:hover,
-.parameter-import-wizard .parameter-import-wizard-file-drop:focus-within {
-  background: color-mix(in srgb, var(--accent) 4%, transparent);
-  border-color: var(--app-primary);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 10%, transparent);
-}
-
-.parameter-import-wizard .parameter-import-wizard-file-drop--dragging {
-  background: color-mix(in srgb, var(--accent) 6%, transparent);
-  border-color: var(--app-primary);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
-}
-
-.parameter-import-wizard .parameter-import-wizard-file-drop--selected {
-  background: color-mix(in srgb, var(--success-soft) 55%, var(--surface));
-  border-color: color-mix(in srgb, var(--success) 40%, transparent);
-  color: var(--success);
-}
-
-.parameter-import-wizard .parameter-import-wizard-file-drop--selected:hover,
-.parameter-import-wizard .parameter-import-wizard-file-drop--selected:focus-within {
-  background: var(--success-soft);
-  border-color: color-mix(in srgb, var(--success) 60%, transparent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 12%, transparent);
-}
-
-.parameter-import-wizard .parameter-import-wizard-file-drop__title {
-  font-size: var(--text-md);
-  font-weight: 700;
-  color: inherit;
-}
-
-.parameter-import-wizard .parameter-import-wizard-file-drop__hint {
-  max-width: 36rem;
-  font-size: var(--text-sm);
-  font-weight: 500;
-  line-height: 1.45;
-  color: var(--app-muted);
-}
-
-.parameter-import-wizard .parameter-import-wizard-file-drop--selected .parameter-import-wizard-file-drop__hint {
-  color: #15803d;
-}
-
-.parameter-import-wizard .parameter-import-wizard-file-input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  padding: 0;
-  opacity: 0;
-  cursor: pointer;
-}
-
 .parameter-import-wizard .parameter-import-wizard-paste-field {
   display: grid;
   grid-template-rows: auto 1fr;
@@ -20496,18 +20425,19 @@ body.xiaoze-popup-drag-active {
   min-height: 0;
 }
 
-.parameter-import-wizard .parameter-import-wizard-paste-entry {
+.parameter-import-wizard .parameter-import-wizard-paste-entry[data-slot="button"] {
   display: grid;
   place-items: center;
-  gap: 6px;
+  gap: var(--space-2);
   width: 100%;
-  min-height: 132px;
+  min-height: calc(var(--space-8) * 4);
   height: 100%;
-  padding: 22px 18px;
+  padding: var(--space-5) var(--space-4);
+  white-space: normal;
   color: var(--app-primary);
   font-size: var(--text-base);
   text-align: center;
-  background: linear-gradient(180deg, var(--surface), #f8fafc);
+  background: var(--surface);
   border: 2px dashed var(--border-strong);
   border-radius: var(--radius-lg);
   cursor: pointer;
@@ -20653,9 +20583,9 @@ body.xiaoze-popup-drag-active {
   display: grid;
   gap: var(--space-1);
   padding: var(--space-3) 14px;
-  border: 1px solid rgba(148, 163, 184, 0.26);
+  border: 1px solid var(--border);
   border-radius: 10px;
-  background: #f8fafc;
+  background: var(--surface-sunken);
 }
 
 .parameter-import-wizard .parameter-import-wizard-summary-item dt {
@@ -20667,7 +20597,7 @@ body.xiaoze-popup-drag-active {
 
 .parameter-import-wizard .parameter-import-wizard-summary-item dd {
   margin: 0;
-  font-size: 1.25rem;
+  font-size: var(--text-xl);
   font-weight: 700;
   color: var(--text);
 }
@@ -20676,8 +20606,8 @@ body.xiaoze-popup-drag-active {
   padding: var(--space-3) 14px;
   border: 1px solid color-mix(in srgb, var(--danger) 24%, transparent);
   border-radius: 10px;
-  background: #fff5f5;
-  color: #991b1b;
+  background: var(--danger-soft);
+  color: color-mix(in srgb, var(--danger) 75%, var(--text));
   font-size: var(--text-base);
 }
 
@@ -20685,9 +20615,9 @@ body.xiaoze-popup-drag-active {
   margin: 0 0 var(--space-3);
   padding: 10px var(--space-3);
   border-radius: 10px;
-  border: 1px solid rgba(37, 99, 235, 0.18);
-  background: #eff6ff;
-  color: #1e3a8a;
+  border: 1px solid color-mix(in srgb, var(--accent) 24%, transparent);
+  background: var(--accent-soft);
+  color: var(--text);
   font-size: var(--text-base);
 }
 
@@ -20717,10 +20647,10 @@ body.xiaoze-popup-drag-active {
   display: grid;
   gap: var(--space-3);
   padding: 14px var(--space-4);
-  border: 1px solid rgba(148, 163, 184, 0.28);
+  border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--surface);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--text) 4%, transparent);
+  box-shadow: var(--shadow-1);
 }
 
 .parameter-import-wizard .import-review-card-header {
@@ -20769,15 +20699,15 @@ body.xiaoze-popup-drag-active {
 }
 
 .parameter-import-wizard .import-review-badge-new {
-  color: #92400e;
-  background: #fef3c7;
+  color: color-mix(in srgb, var(--warning) 80%, var(--text));
+  background: var(--warning-soft);
 }
 
 .parameter-import-wizard .import-review-diff-table {
   width: 100%;
   table-layout: fixed;
   border-collapse: collapse;
-  border: 1px solid rgba(148, 163, 184, 0.24);
+  border: 1px solid var(--border);
   border-radius: 10px;
   overflow: hidden;
   font-size: var(--text-sm);
@@ -20786,14 +20716,14 @@ body.xiaoze-popup-drag-active {
 .parameter-import-wizard .import-review-diff-table th,
 .parameter-import-wizard .import-review-diff-table td {
   padding: var(--space-2) 10px;
-  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+  border-bottom: 1px solid var(--border);
   text-align: left;
   vertical-align: top;
 }
 
 .parameter-import-wizard .import-review-diff-table thead th {
-  background: #f8fafc;
-  color: #475569;
+  background: var(--surface-sunken);
+  color: var(--text-secondary);
   font-weight: 700;
 }
 
@@ -20802,18 +20732,18 @@ body.xiaoze-popup-drag-active {
 }
 
 .parameter-import-wizard .import-review-diff-row--changed td {
-  background: #fffbeb;
+  background: var(--warning-soft);
 }
 
 .parameter-import-wizard .import-review-diff-row--changed td:last-child {
-  color: #92400e;
+  color: color-mix(in srgb, var(--warning) 80%, var(--text));
   font-weight: 700;
 }
 
 .parameter-import-wizard .parameter-import-preview-table-wrap {
   max-height: min(42vh, 360px);
   overflow: auto;
-  border: 1px solid rgba(148, 163, 184, 0.24);
+  border: 1px solid var(--border);
   border-radius: 10px;
 }
 
@@ -20837,10 +20767,6 @@ body.xiaoze-popup-drag-active {
   text-align: center;
 }
 
-.parameter-import-wizard .parameter-import-preview-table__select input {
-  margin: 0;
-}
-
 .parameter-import-wizard .parameter-import-preview-table__name {
   display: block;
   font-size: var(--text-base);
@@ -20862,12 +20788,12 @@ body.xiaoze-popup-drag-active {
   margin-right: 6px;
   font-size: var(--text-sm);
   font-weight: 600;
-  color: #475569;
+  color: var(--text-secondary);
 }
 
 .parameter-import-wizard .parameter-import-preview-row--disabled td {
-  color: #94a3b8;
-  background: #f8fafc;
+  color: var(--text-muted);
+  background: var(--surface-sunken);
 }
 
 .parameter-import-wizard .parameter-import-preview-row--disabled .parameter-import-preview-table__name {
@@ -20882,7 +20808,7 @@ body.xiaoze-popup-drag-active {
 }
 
 .parameter-import-wizard .import-review-message {
-  color: #92400e;
+  color: color-mix(in srgb, var(--warning) 80%, var(--text));
 }
 
 .parameter-import-wizard .import-review-edit-form,

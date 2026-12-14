@@ -1,3 +1,6 @@
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { Eye, Pencil, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -38,8 +41,9 @@ function disabledMenuItem(
   danger = false
 ) {
   return (
-    <button
-      type="button"
+    <Button
+      {...actionStyle("ghost", "sm")}
+      htmlType="button"
       className={`dropdown-item${danger ? " dropdown-item--danger" : ""}`}
       role="menuitem"
       disabled
@@ -49,7 +53,7 @@ function disabledMenuItem(
       onClick={(event) => event.preventDefault()}
     >
       {label}
-    </button>
+    </Button>
   );
 }
 
@@ -186,6 +190,7 @@ export function ModuleAttributionRowActions({
   const menu =
     menuOpen && menuPosition
       ? createPortal(
+        <DesignProvider>
           <div
             ref={menuRef}
             className="dropdown-menu module-attribution-tree__more-menu"
@@ -212,15 +217,16 @@ export function ModuleAttributionRowActions({
             {showReorder ? (
               <>
                 {canMoveUp ? (
-                  <button
-                    type="button"
+                  <Button
+                    {...actionStyle("ghost", "sm")}
+                    htmlType="button"
                     className="dropdown-item"
                     role="menuitem"
                     aria-label={`${PARAMETER_ADMIN_UI.moduleAttributionMoveUp} ${module.name}`}
                     onClick={() => runMenuAction(() => onReorder!("up"))}
                   >
                     {PARAMETER_ADMIN_UI.moduleAttributionMoveUp}
-                  </button>
+                  </Button>
                 ) : (
                   disabledMenuItem(
                     PARAMETER_ADMIN_UI.moduleAttributionMoveUp,
@@ -229,15 +235,16 @@ export function ModuleAttributionRowActions({
                   )
                 )}
                 {canMoveDown ? (
-                  <button
-                    type="button"
+                  <Button
+                    {...actionStyle("ghost", "sm")}
+                    htmlType="button"
                     className="dropdown-item"
                     role="menuitem"
                     aria-label={`${PARAMETER_ADMIN_UI.moduleAttributionMoveDown} ${module.name}`}
                     onClick={() => runMenuAction(() => onReorder!("down"))}
                   >
                     {PARAMETER_ADMIN_UI.moduleAttributionMoveDown}
-                  </button>
+                  </Button>
                 ) : (
                   disabledMenuItem(
                     PARAMETER_ADMIN_UI.moduleAttributionMoveDown,
@@ -249,15 +256,16 @@ export function ModuleAttributionRowActions({
             ) : null}
             {showAddChild ? (
               addChildDecision.allowed ? (
-                <button
-                  type="button"
+                <Button
+                  {...actionStyle("ghost", "sm")}
+                  htmlType="button"
                   className="dropdown-item"
                   role="menuitem"
                   aria-label={`添加子模块到 ${module.name}`}
                   onClick={() => runMenuAction(onAddChild)}
                 >
                   添加子模块
-                </button>
+                </Button>
               ) : (
                 disabledMenuItem(
                   "添加子模块",
@@ -268,30 +276,32 @@ export function ModuleAttributionRowActions({
             ) : null}
             {showMove ? (
               moveDecision.allowed ? (
-                <button
-                  type="button"
+                <Button
+                  {...actionStyle("ghost", "sm")}
+                  htmlType="button"
                   className="dropdown-item"
                   role="menuitem"
                   aria-label={`调整上级模块 ${module.name}`}
                   onClick={() => runMenuAction(onMove)}
                 >
                   调整上级模块
-                </button>
+                </Button>
               ) : (
                 disabledMenuItem("调整上级模块", moveDecision.reason, `调整上级模块 ${module.name}`)
               )
             ) : null}
-          </div>,
-          document.body
-        )
+          </div>
+        </DesignProvider>,
+        document.body
+      )
       : null;
 
   return (
     <div className="module-attribution-tree__actions">
       {showView ? (
-        <button
-          type="button"
-          className="button ghost"
+        <Button
+          {...actionStyle("ghost", "sm")}
+          htmlType="button"
           disabled={busy}
           tabIndex={tabIndex}
           aria-label={`查看 ${module.name}`}
@@ -299,16 +309,16 @@ export function ModuleAttributionRowActions({
         >
           <Eye size={14} strokeWidth={2} aria-hidden="true" />
           查看
-        </button>
+        </Button>
       ) : null}
 
-      {showDetails ? <button type="button" className="button ghost" disabled={busy} tabIndex={tabIndex}
-        aria-label={`查看模块 ${module.name}`} onClick={onEdit}><Eye size={14} aria-hidden="true" />查看</button> : null}
+      {showDetails ? <Button {...actionStyle("ghost", "sm")} htmlType="button" disabled={busy} tabIndex={tabIndex}
+        aria-label={`查看模块 ${module.name}`} onClick={onEdit}><Eye size={14} aria-hidden="true" />查看</Button> : null}
 
       {showEdit ? (
-        <button
-          type="button"
-          className="button ghost"
+        <Button
+          {...actionStyle("ghost", "sm")}
+          htmlType="button"
           disabled={busy}
           tabIndex={tabIndex}
           aria-label={`修改模块 ${module.name}`}
@@ -316,20 +326,20 @@ export function ModuleAttributionRowActions({
         >
           <Pencil size={14} strokeWidth={2} aria-hidden="true" />
           修改
-        </button>
+        </Button>
       ) : null}
 
-      {showDelete ? <button type="button" className="button ghost danger" tabIndex={tabIndex}
+      {showDelete ? <Button {...actionStyle("ghost", "sm")} htmlType="button" danger data-destructive="true" tabIndex={tabIndex}
         disabled={busy || !deleteDecision.allowed} aria-label={`删除模块 ${module.name}`}
         title={deleteDecision.allowed ? "删除模块，保留参数并清空模块归属" : deleteDecision.reason}
-        onClick={onDelete}><Trash2 size={14} aria-hidden="true" />删除</button> : null}
+        onClick={onDelete}><Trash2 size={14} aria-hidden="true" />删除</Button> : null}
 
       {hasMore ? (
         <div className="dropdown-root module-attribution-tree__more">
-          <button
+          <Button
             ref={triggerRef}
-            type="button"
-            className="button ghost"
+            {...actionStyle("ghost", "sm")}
+            htmlType="button"
             disabled={busy}
             tabIndex={tabIndex}
             aria-expanded={menuOpen}
@@ -345,7 +355,7 @@ export function ModuleAttributionRowActions({
             }}
           >
             更多 <span aria-hidden="true">▾</span>
-          </button>
+          </Button>
           {menu}
         </div>
       ) : null}

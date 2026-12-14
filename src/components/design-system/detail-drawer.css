@@ -39,6 +39,11 @@
   padding: var(--space-5);
 }
 
+.detail-drawer__description {
+  color: var(--text-secondary);
+  margin-bottom: var(--space-4);
+}
+
 .detail-drawer__actions {
   display: flex;
   justify-content: flex-end;
