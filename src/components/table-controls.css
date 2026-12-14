@@ -1,16 +1,19 @@
 /* Header actions share the column label's baseline. Compact toolbars keep
    their 32px controls while ordinary headers use the smaller funnel. */
-.data-table-scroll .we-ant-btn.data-table-sort {
+.data-table-scroll .we-ant-btn.data-table-sort:not(.compact-filter-control) {
   gap: var(--space-1);
   font: inherit;
   letter-spacing: inherit;
   color: inherit;
-}
-
-.data-table-scroll .we-ant-btn.data-table-sort:not(.compact-filter-control) {
   height: auto;
   padding: 0;
   border: 0;
+}
+
+/* Match the shared keyboard ring and keep compact header metrics intact. */
+.data-table-scroll .we-ant-btn.data-table-sort:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
 
 .data-table-scroll .we-ant-btn.data-table-group {
