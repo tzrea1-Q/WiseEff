@@ -6,6 +6,19 @@ import { scanCssContent } from "../../scripts/check-ui-standards";
 const styles = readStylesheet("src/styles.css");
 
 describe("shared consistency contracts", () => {
+  it("keeps import wizard steps, warnings and preview rows legible in both themes", () => {
+    const rules = parseCssRules(styles).filter(rule => rule.selector.startsWith(".parameter-import-wizard "));
+    expect(declarationsFor(styles, ".parameter-import-wizard .parameter-import-wizard-steps").background)
+      .toBe("var(--surface-sunken)");
+    for (const rule of rules) {
+      for (const [key, value] of Object.entries(rule.declarations)) {
+        if (/^(background|color|border)/.test(key)) {
+          expect(value, rule.selector).not.toMatch(/#[a-f0-9]{3,8}\b|\brgba?\(/i);
+        }
+      }
+    }
+  });
+
   it("keeps accessibility-touched read-only controls and import fields on visual tokens", () => {
     const affectedRules = parseCssRules(styles).filter((rule) => /debug-value-code-block|parameter-detail-history__value|project-primary-dts-viewer__|param-admin-field-info-tip|parameter-import-wizard-grid|canonical-project-value-review__diff-text/.test(rule.selector));
     expect(affectedRules.length).toBeGreaterThan(0);
