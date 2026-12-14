@@ -1,4 +1,6 @@
+import { Input } from "antd";
 import { SelectControl } from "@/components/common/SelectControl";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
 
 import type { PublicationValueSchema } from "./publicationState";
 
@@ -126,7 +128,7 @@ export function DefinitionValueSchemaFields({ draft, onChange, disabled, depth =
     }
   };
 
-  return <>
+  return <DesignProvider>
     <label className="definition-editor__field">
       <span className="definition-editor__field-label">{label}</span>
       <SelectControl
@@ -140,24 +142,26 @@ export function DefinitionValueSchemaFields({ draft, onChange, disabled, depth =
     {draft && hasBounds ? <div className="definition-editor__range-group">
       <label className="definition-editor__field">
         <span className="definition-editor__field-label">{boundsLabel}{isArray ? "最少项数" : "最小值"}</span>
-        <input inputMode={draft.shape === "number" ? "decimal" : "numeric"} value={draft.lower}
+        <Input className="definition-editor__text" disabled={disabled}
+          inputMode={draft.shape === "number" ? "decimal" : "numeric"} value={draft.lower}
           onChange={event => update({ lower: event.target.value })} />
       </label>
       <label className="definition-editor__field">
         <span className="definition-editor__field-label">{boundsLabel}{isArray ? "最多项数" : "最大值"}</span>
-        <input inputMode={draft.shape === "number" ? "decimal" : "numeric"} value={draft.upper}
+        <Input className="definition-editor__text" disabled={disabled}
+          inputMode={draft.shape === "number" ? "decimal" : "numeric"} value={draft.upper}
           onChange={event => update({ upper: event.target.value })} />
       </label>
     </div> : null}
     {draft?.shape === "mixed" ?
       <label className="definition-editor__field definition-editor__field--full">
         <span className="definition-editor__field-label">{descriptionLabel}</span>
-        <input value={draft.description} maxLength={maxTypeDescription} required
+        <Input className="definition-editor__text" disabled={disabled} value={draft.description} maxLength={maxTypeDescription} required
           onChange={event => update({ description: event.target.value })} />
       </label> : null}
     {isArray ? <div className="definition-editor__field--full definition-editor__fields definition-editor__array-items">
       <DefinitionValueSchemaFields draft={draft.items} depth={depth + 1} disabled={disabled}
         onChange={items => update({ items })} />
     </div> : null}
-  </>;
+  </DesignProvider>;
 }

@@ -22,6 +22,13 @@ Prefer Ant Design 6 on new lazy business surfaces. Keep React data ownership, ro
 4. Keep settings actions scoped to the migrated route. A direct Ant import in the shared form pulled about 68 KiB into both debugging administration and knowledge on a cold visit. The provider now supplies the actions. The shared layout must load without Ant. Regression checks include opening a debug node editor and following a log report to a knowledge draft.
 5. Roll back by reverting this batch together with its inventory. Next evaluate parameter administration, then project workbenches, debugging and source. Track first visits and user-facing regressions before expanding.
 
+## P4 batch 2 · Parameter administration
+
+1. Compare against d63ae09. Migrate the catalog and definition lifecycle, module assignment and history, registration, review, publication, project administration and import. Retain project tree semantics, source editing and shared module forms. Keep API, permissions and persisted data unchanged.
+2. Check keyboard reset, read-only controls, dirty cancellation, stale releases, duplicate submissions, deletion confirmation and error recovery. Verify cross-page selection and focus with more than 20 registration rows and 50 import rows. Exercise both desktop themes and compare the production entry and lazy routes.
+3. In the first production comparison, summing deduplicated gzip level 9 scripts with startup excluded for each route, startup moved from 849281 to 849287 bytes, parameter administration from 861642 to 863792 bytes and the read-only catalog from 32359 to 111107 bytes. The catalog now pays for Ant on a cold visit. Measure real navigation times separately. Keep debugging and knowledge routes independent.
+4. Roll back this frontend change with its inventory. Next, measure project workbenches, debugging and source views separately. Remove old components only after the last consumer migrates.
+
 ## Documentation Impact Matrix
 
 | Reader | Impact |

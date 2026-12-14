@@ -34,6 +34,25 @@ function renderWizard(
   return { ...utils, dispatch, onClose, onNavigate };
 }
 
+function deferImportFiles() {
+  const readers: FileReader[] = [];
+  const abort = vi.spyOn(FileReader.prototype, "abort");
+  const read = vi.spyOn(FileReader.prototype, "readAsArrayBuffer").mockImplementation(function (this: FileReader) {
+    readers.push(this);
+  });
+  function drop(name: string) {
+    fireEvent.drop(screen.getByRole("region", { name: "文件拖放区" }), {
+      dataTransfer: { files: [new File(["{}"], name)] }
+    });
+    return readers[readers.length - 1];
+  }
+  function finish(reader: FileReader) {
+    vi.spyOn(reader, "result", "get").mockReturnValue(new Uint8Array([123, 125]).buffer);
+    act(() => { reader.dispatchEvent(new ProgressEvent("load")); });
+  }
+  return { abort, read, drop, finish };
+}
+
 describe("ParameterImportWizard", () => {
   it("uses the import name as the title and keeps the step as secondary text", () => {
     renderWizard();
@@ -41,6 +60,90 @@ describe("ParameterImportWizard", () => {
     expect(dialog.getByRole("heading", { level: 2, name: "项目值批量导入" })).toBeVisible();
     expect(dialog.getByText("步骤 1 / 5")).toBeVisible();
     expect(dialog.getByRole("navigation", { name: "导入步骤" })).toBeVisible();
+  });
+
+  it("accepts a dropped CSV as the import source and allows replacing it", async () => {
+    renderWizard();
+    const dialog = within(screen.getByRole("dialog", { name: "项目值批量导入" }));
+    const file = new File(["name,module,currentValue\nlimit,power,100"], "values.csv", { type: "text/csv" });
+    fireEvent.drop(dialog.getByRole("region", { name: "文件拖放区" }), { dataTransfer: { files: [file] } });
+    const replace = await dialog.findByRole("button", { name: "更换导入文件" });
+    expect(replace).toHaveAccessibleDescription(/values\.csv/);
+    expect(dialog.getByRole("button", { name: "下一步" })).toBeEnabled();
+  });
+
+  it("blocks stale input during file replacement and accepts only the latest read", () => {
+    const { abort, drop, finish } = deferImportFiles();
+    renderWizard();
+    const dialog = screen.getByRole("dialog", { name: "项目值批量导入" });
+    fillPasteImportContent(dialog, '[{"name":"old"}]');
+    const next = within(dialog).getByRole("button", { name: "下一步" });
+    expect(next).toBeEnabled();
+    const first = drop("first.csv");
+    expect(next).toBeDisabled();
+    fireEvent.click(next);
+    expect(within(dialog).getByRole("status")).toHaveTextContent("正在读取 first.csv");
+    const second = drop("second.json");
+    expect(abort.mock.contexts).toContain(first);
+    expect(next).toBeDisabled();
+    finish(second);
+    finish(first);
+    act(() => { first.dispatchEvent(new ProgressEvent("error")); });
+    expect(within(dialog).getByRole("button", { name: "更换导入文件" })).toHaveAccessibleDescription(/second\.json/);
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+    expect(next).toBeEnabled();
+  });
+
+  it("leaves failed reads blocked and lets confirmed paste supersede an in-flight retry", () => {
+    const { abort, read, drop, finish } = deferImportFiles();
+    renderWizard();
+    const dialog = screen.getByRole("dialog", { name: "项目值批量导入" });
+    const next = within(dialog).getByRole("button", { name: "下一步" });
+    finish(drop("old.csv"));
+    expect(next).toBeEnabled();
+    const failed = drop("bad.csv");
+    act(() => { failed.dispatchEvent(new ProgressEvent("error")); });
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("无法读取 bad.csv");
+    expect(next).toBeDisabled();
+    read.mockImplementationOnce(() => { throw new Error("unavailable"); });
+    drop("unavailable.csv");
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("无法读取 unavailable.csv");
+    const retry = drop("retry.csv");
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+    fillPasteImportContent(dialog, '[{"name":"new"}]');
+    expect(abort.mock.contexts).toContain(retry);
+    finish(retry);
+    expect(within(dialog).getByText("已粘贴导入内容")).toBeVisible();
+    expect(next).toBeEnabled();
+  });
+
+  it("keeps the previous draft recoverable when a replacement fails or arrives during paste editing", () => {
+    const { abort, drop, finish } = deferImportFiles();
+    renderWizard();
+    const dialog = screen.getByRole("dialog", { name: "项目值批量导入" });
+    const draft = '[{"name":"original"}]';
+    fillPasteImportContent(dialog, draft);
+    const next = within(dialog).getByRole("button", { name: "下一步" });
+    const failed = drop("bad.json");
+    act(() => { failed.dispatchEvent(new ProgressEvent("error")); });
+    expect(next).toBeDisabled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "继续使用原内容" }));
+    expect(next).toBeEnabled();
+    const retry = drop("retry.json");
+    fireEvent.click(within(dialog).getByRole("button", { name: "编辑" }));
+    expect(abort.mock.contexts).toContain(retry);
+    const editor = screen.getByDisplayValue(draft);
+    fireEvent.change(editor, { target: { value: "editing" } });
+    finish(retry);
+    expect(editor).toHaveValue("editing");
+  });
+
+  it("aborts pending file reads when the wizard unmounts", () => {
+    const { abort, drop } = deferImportFiles();
+    const { unmount } = renderWizard();
+    const reader = drop("values.xlsx");
+    unmount();
+    expect(abort.mock.contexts).toContain(reader);
   });
 
   it("disables source changes and repeated Next while server parsing is pending", async () => {
@@ -55,6 +158,7 @@ describe("ParameterImportWizard", () => {
     fillPasteImportContent(dialog, "/dts-v1/; / { board_id = <0>; };");
     fireEvent.click(within(dialog).getByRole("button", { name: "下一步" }));
     expect(within(dialog).getByRole("button", { name: "正在解析…" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "选择导入文件" })).toBeDisabled();
     expect(within(dialog).getByRole("button", { name: "关闭" })).toBeDisabled();
     fireEvent.click(within(dialog).getByRole("button", { name: "正在解析…" }));
     expect(parseDtsImport).toHaveBeenCalledTimes(1);

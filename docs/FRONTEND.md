@@ -700,6 +700,12 @@ Use DetailDrawer for member details and bulk project grants. Mount it for the ta
 
 Use actionStyle on Ant buttons for intent, density and action markers. Set htmlType explicitly on form actions. Use SettingsFormPage for settings, FormDialog for a bounded form and DataTable for roster and preview rows. Member import keeps one hidden native file input behind an accessible button. Keep the organization switcher in the startup shell independent.
 
+### Parameter administration
+
+Keep the catalog URL and the current import draft as the sources of truth. Reset clears any pending search and the project filter together, then returns focus to search. Reuse DetailDrawer for module history. Keep the semantic project tree, grouped tables and domain pickers. Shared module creation and editing stay independent of the Ant runtime so that debugging can load separately.
+
+Page the display only. BatchRegistrationTable renders 20 rows per page. Checkboxes select subjects for editing across pages, while explicit membership determines the registration request (up to 128 subjects). The parameter import wizard starts at 50 rows per page. Preserve all edits across pages, use stable IDs for submission, and move to the first affected page before focusing a validation error. Verify with at least one error outside the current page.
+
 ### Adding a screen
 
 1. Select a layout from components/layout. Keep existing SearchField, SelectControl, ColumnFilter, tree pickers, ViewSwitch, ConfirmDialog and toast semantics. Use Ant Form for new controlled field groups without a second draft or a nested form. Use Ant Select for new selection needs outside the shared single-select contract. Keep raw Modal, Drawer, static messages, deep imports and global resets out of feature code.

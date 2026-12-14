@@ -74,6 +74,17 @@ function renderTable(overrides: {
 }
 
 describe("ProjectAdminTable", () => {
+  it("counts matching projects and restores search focus after a keyboard reset", async () => {
+    const { onUpdateSearch } = renderTable({ search: { ...defaultSearch, q: "Beta", statuses: ["maintenance"] } });
+    const filters = within(screen.getByRole("group", { name: "项目清单筛选" }));
+    expect(filters.getByRole("status")).toHaveTextContent("显示 1 / 2 条");
+    expect(screen.getByRole("button", { name: "新建项目" })).toHaveAttribute("data-primary-action", "true");
+    filters.getByRole("button", { name: "重置" }).focus();
+    await userEvent.keyboard("{Enter}");
+    expect(onUpdateSearch).toHaveBeenCalledWith({ q: "", statuses: [] });
+    expect(filters.getByRole("searchbox", { name: "搜索项目" })).toHaveFocus();
+  });
+
   it("keeps platform headers separate from actionable projects and expands keyboard toggles", async () => {
     const { onManageFiles } = renderTable({ rows: [
       mapProjectAdminSummaryDto({ ...rows[0], platformNames: ["nanchang"] }),

@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { selectControlOption } from "@/test/selectControlOption";
+import { StepRowReview } from "./steps/StepRowReview";
 import { ImportReviewCard } from "./ImportReviewCard";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import type { ReviewedImportRow } from "@/application/parameters/import/types";
@@ -72,6 +73,28 @@ function renderCard(overrides: Partial<Parameters<typeof ImportReviewCard>[0]> =
 }
 
 describe("ImportReviewCard", () => {
+  it("keeps unsaved edits when paging and finds unresolved rows outside the current page", () => {
+    const onUpdate = vi.fn();
+    const reviewedRows = Array.from({ length: 51 }, (_, index) => buildRow({
+      name: `param-${index}`, rowId: `row-${index}`, status: index === 0 ? "conflict" : "approved"
+    }));
+    render(<StepRowReview reviewedRows={reviewedRows} projects={projects} moduleNames={moduleNames}
+      libraryParameters={libraryParameters} onApproveRow={vi.fn()} onSkipRow={vi.fn()}
+      onUpdateRow={onUpdate} onConfirmNewRow={vi.fn()} onBack={vi.fn()} onNext={vi.fn()} />);
+    expect(screen.queryByText("param-50")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "编辑" }));
+    fireEvent.change(screen.getByLabelText("编辑参数名"), { target: { value: "new-name" } });
+    fireEvent.click(screen.getByRole("button", { name: "下一页" }));
+    expect(screen.getByText("param-50")).toBeVisible();
+    expect(screen.queryByLabelText("编辑参数名")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "下一步" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "定位首个待核对项" }));
+    expect(screen.getByRole("region", { name: "导入行 param-0" })).toHaveFocus();
+    expect(screen.getByLabelText("编辑参数名")).toHaveValue("new-name");
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    expect(onUpdate).toHaveBeenCalledWith("row-0", expect.objectContaining({ name: "new-name" }));
+  });
+
   it("exposes the complete multiline import comparison as keyboard-scrollable values", () => {
     const currentValue = `first line ${"x".repeat(300)}\nlast line`;
     renderCard({ row: buildRow({ currentValue, existingParameter: { ...existingParameter, currentValue: "old first\nold last" } }) });

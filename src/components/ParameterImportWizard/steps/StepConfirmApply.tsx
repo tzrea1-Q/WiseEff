@@ -1,3 +1,6 @@
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { useState, type Dispatch } from "react";
 import type { AppAction } from "@/application/state/appState";
 import type { ParameterPageActions } from "@/app/routes";
@@ -6,7 +9,6 @@ import type { Project } from "@/domain/prototype/types";
 import { buildImportReviewMetadata } from "@/application/parameters/import/buildImportReviewMetadata";
 import type { ReviewedImportRow } from "@/application/parameters/import/types";
 import { useProjectPath } from "@/components/common/ProjectTree";
-import { Button } from "@/components/ui/button";
 
 export type StepConfirmApplyProps = {
   project?: Project;
@@ -83,7 +85,7 @@ export function StepConfirmApply({
   };
 
   if (receipt) return (
-    <section className="parameter-import-wizard-step" aria-label="导入处理回执">
+    <DesignProvider><section className="parameter-import-wizard-step" aria-label="导入处理回执">
       <div role="status">
         <h3>{receipt.status === "staged" ? "草稿已暂存" : "导入已应用"}</h3>
         <p>{receipt.status === "staged"
@@ -93,14 +95,14 @@ export function StepConfirmApply({
       <p>目标项目：{project?.name ?? receipt.projectId} · 批次：<code>{receipt.id}</code></p>
       <ul aria-label="本次选择的参数">{receipt.items.filter((item) => selectedItemIds.has(item.id)).map((item) => <li key={item.id}>{item.name}</li>)}</ul>
       <div className="dialog-actions">
-        <Button type="button" variant="outline" onClick={onApplied}>完成</Button>
-        {receipt.status === "staged" ? <Button type="button" onClick={() => onNavigate(`/parameters?project=${encodeURIComponent(receipt.projectId)}`)}>查看草稿并继续提交审核</Button> : null}
+        <Button {...actionStyle("outline")} htmlType="button" onClick={onApplied}>完成</Button>
+        {receipt.status === "staged" ? <Button {...actionStyle("primary")} htmlType="button" onClick={() => onNavigate(`/parameters?project=${encodeURIComponent(receipt.projectId)}`)}>查看草稿并继续提交审核</Button> : null}
       </div>
-    </section>
+    </section></DesignProvider>
   );
 
   return (
-    <section className="parameter-import-wizard-step" aria-label={stagesDrafts ? "确认暂存待提交" : "确认应用"}>
+    <DesignProvider><section className="parameter-import-wizard-step" aria-label={stagesDrafts ? "确认暂存待提交" : "确认应用"}>
       <dl className="parameter-import-wizard-summary">
         <div className="parameter-import-wizard-summary-item">
           <dt>目标项目</dt>
@@ -144,13 +146,13 @@ export function StepConfirmApply({
       ) : null}
 
       <div className="dialog-actions">
-        <button type="button" className="button subtle" onClick={onBack} disabled={pending}>
+        <Button {...actionStyle("outline")} htmlType="button" onClick={onBack} disabled={pending}>
           上一步
-        </button>
-        <button type="button" className="button primary" disabled={pending || !previewBatch} onClick={handleApply}>
+        </Button>
+        <Button {...actionStyle("primary")} htmlType="button" disabled={pending || !previewBatch} onClick={handleApply}>
           {stagesDrafts ? "暂存待提交" : "确认应用"}
-        </button>
+        </Button>
       </div>
-    </section>
+    </section></DesignProvider>
   );
 }

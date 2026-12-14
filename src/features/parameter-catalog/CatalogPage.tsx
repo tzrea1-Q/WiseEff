@@ -1,3 +1,6 @@
+import { Button, Checkbox, Tag } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { SelectControl } from "@/components/common/SelectControl";
 import { ProjectPlatformProvider, ProjectSelectControl } from "@/components/common/ProjectTree";
 import { withOrganizationScope } from "@/infrastructure/http/organizationScope";
@@ -7,7 +10,6 @@ import { SearchField } from "@/components/common/SearchField";
 import { NavigatorWorkbench } from "@/components/layout/NavigatorWorkbench";
 import { ViewSwitch } from "@/components/ui/view-switch";
 import { TabPanel } from "@/components/ui/tab-panel";
-import { Badge } from "@/components/ui/badge";
 import { DefinitionExamples } from "@/components/parameter-topology/DefinitionExamples";
 
 import {
@@ -340,6 +342,7 @@ export function CatalogPage({
     [anchor.lifecycle]
   );
 
+  const searchRef = useRef<HTMLInputElement>(null);
   const [searchInput, setSearchInput] = useState(anchor.q ?? "");
   const searchPending = useRef(false);
   const [searchComposing, setSearchComposing] = useState(false);
@@ -951,12 +954,12 @@ export function CatalogPage({
     const detailPending = !reading && (navigator.pending || detail.pending);
     const detailError = detail.error ?? navigator.error;
     const activeTab = anchor.tab === "configurations" || anchor.tab === "compare" ? anchor.tab : "definition";
-    return <div className="parameter-catalog parameter-library-detail" role="region" aria-label="参数定义目录"
+    return <DesignProvider><div className="parameter-catalog parameter-library-detail" role="region" aria-label="参数定义目录"
       data-catalog-page="true" data-catalog-state={domainState.kind} data-catalog-release={releaseId ?? ""}
       data-runtime-state={detailError && !reading ? "error" : detailPending ? "loading" : "ready"} aria-busy={detailPending}>
-      <div className="parameter-library-detail__top"><button type="button" className="button subtle sm" onClick={() => {
+      <div className="parameter-library-detail__top"><Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => {
         commitAnchor({ ...anchor, definitionId: null, history: null, tab: null, instance: null, instanceCursor: null, baseline: null, target: null }, "push");
-      }}><ArrowLeft size={14} aria-hidden="true" />返回参数库</button>
+      }}><ArrowLeft size={14} aria-hidden="true" />返回参数库</Button>
       </div>
       {detailPending ? <SectionSkeleton label={catalogLoadingLabel} />
         : detailError ? (detailError instanceof WiseEffApiError && detailError.code === "NOT_FOUND"
@@ -967,8 +970,8 @@ export function CatalogPage({
               <div className="parameter-library-detail__identity">
                 <div className="parameter-library-detail__title">
                   <h1 ref={readingHeading} tabIndex={-1}>{revision.displayName || reading.propertyKey}</h1>
-                  <Badge variant="secondary">{catalogLifecycleLabel(reading.lifecycle)}</Badge>
-                  <Badge variant="outline">{catalogRegistrationLabel(reading.registration.status)}</Badge>
+                  <Tag>{catalogLifecycleLabel(reading.lifecycle)}</Tag>
+                  <Tag>{catalogRegistrationLabel(reading.registration.status)}</Tag>
                 </div>
                 <code className="parameter-library-detail__key">{reading.propertyKey}</code>
                 <p className="parameter-library-detail__subject"><span>{catalogSubjectTypeLabel(reading.subject.type)}</span><span>{reading.subject.canonicalName}</span></p>
@@ -1035,9 +1038,9 @@ export function CatalogPage({
               <dt>Schema</dt><dd><pre className="parameter-library-code">{JSON.stringify(revision.valueShape, null, 2)}</pre></dd></dl></details>
             <section className="parameter-library-detail__history">
             <div className="parameter-library-detail__section-heading"><div><h2>修订历史</h2><p className="parameter-catalog__muted">查看定义变更与发布记录</p></div>
-            <button type="button" className="button subtle" aria-expanded={historyOpen} onClick={() => commitAnchor({ ...anchor, history: historyOpen ? null : "true" }, "push")}>
+            <Button {...actionStyle("outline")} htmlType="button" aria-expanded={historyOpen} onClick={() => commitAnchor({ ...anchor, history: historyOpen ? null : "true" }, "push")}>
               {historyOpen ? catalogHistoryCloseLabel : catalogHistoryOpenLabel}
-            </button>
+            </Button>
             </div>
             {historyOpen ? <div role="region" aria-label={catalogTimelineLabel}>
               {history.pending ? <SectionSkeleton label="正在加载修订历史" /> : history.error !== undefined && historyError ? <SectionError message={historyError} onRetry={retryHistory} /> : <CatalogHistoryBody timeline={historyData?.timeline ?? null}
@@ -1045,11 +1048,11 @@ export function CatalogPage({
                 pending={historyPending} error={historyError} onLoadMore={() => void loadMoreHistory()} />}
             </div> : null}</section></> : null}</TabPanel>
           </article> : <SectionError message="定义不可用。" onRetry={retryDetail} />}
-    </div>;
+    </div></DesignProvider>;
   }
 
   return (
-    <div
+    <DesignProvider><div
       className={`parameter-catalog${libraryMode ? " parameter-library-list" : ""}`}
       role="region"
       aria-label={catalogPageLabel}
@@ -1077,6 +1080,7 @@ export function CatalogPage({
             }}
           >
             <SearchField
+              ref={searchRef}
               value={searchInput}
               onValueChange={(value) => { searchPending.current = true; setSearchInput(value); }}
               ariaLabel={catalogSearchLabel}
@@ -1090,27 +1094,26 @@ export function CatalogPage({
             <SelectControl ariaLabel="登记状态" size="filter" value={anchor.registration ?? ""} onValueChange={(value) => {
               setCursorTrail([]); commitAnchor({ ...anchor, registration: value || null, cursor: null, cursorTrail: null }, "push");
             }} options={[{ value: "", label: "全部登记状态" }, { value: "unregistered", label: "未登记" }, { value: "active", label: "已登记" }]} />
-            <button type="button" className="button subtle sm" onClick={() => {
+            <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => {
+              searchPending.current = false;
               setSearchInput(""); setCursorTrail([]);
-              commitAnchor({ ...anchor, q: null, type: null, registration: null, lifecycle: null,
+              searchRef.current?.focus();
+              commitAnchor({ ...anchor, usageProjectId: null, q: null, type: null, registration: null, lifecycle: null,
                 subjectId: null, moduleNodeId: null, includeRetiredSubjects: false, cursor: null, cursorTrail: null }, "push");
-            }}>重置筛选</button>
+            }}>重置筛选</Button>
           </> : null}
-          {!libraryMode ? <label className="parameter-catalog__historical-filter">
-            <input type="checkbox" checked={includesRetiredSubjects}
-              onChange={(event) => toggleRetiredSubjects(event.target.checked)} />
+          {!libraryMode ? <Checkbox className="parameter-catalog__historical-filter" checked={includesRetiredSubjects}
+            onChange={(event) => toggleRetiredSubjects(event.target.checked)}>
             包含已停用和退役主体
-          </label> : null}
+          </Checkbox> : null}
           {!libraryMode && (actions.length > 0 || onOpenPendingWork || onImportDefinitions || driverDirectoryExport || onPublishClaimedOwners || onOpenUnregisteredSubjects) ? (
             <div className="parameter-catalog__actions" role="group" aria-label="目录动作">
-              {onOpenUnregisteredSubjects ? <button type="button" className="button subtle sm" onClick={onOpenUnregisteredSubjects}>待登记主体</button> : null}
-              {onImportDefinitions ? <button type="button" className="button subtle sm" onClick={onImportDefinitions}>批量导入定义</button> : null}
+              {onOpenUnregisteredSubjects ? <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={onOpenUnregisteredSubjects}>待登记主体</Button> : null}
+              {onImportDefinitions ? <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={onImportDefinitions}>批量导入定义</Button> : null}
               {driverDirectoryExport}
-              {onPublishClaimedOwners ? <button type="button" className="button subtle sm" onClick={onPublishClaimedOwners}>发布已认领归属</button> : null}
+              {onPublishClaimedOwners ? <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={onPublishClaimedOwners}>发布已认领归属</Button> : null}
               {onOpenPendingWork ? (
-                <button
-                  type="button"
-                  className="button subtle sm"
+                <Button {...actionStyle("outline", "sm")} htmlType="button"
                   data-catalog-action="open-pending-work"
                   onClick={onOpenPendingWork}
                 >
@@ -1120,13 +1123,11 @@ export function CatalogPage({
                       {reviewItemCount}
                     </span>
                   ) : null}
-                </button>
+                </Button>
               ) : null}
               {actions.map((action) => (
-                <button
-                  key={action.action}
-                  type="button"
-                  className={action.action === "preview-publication" ? "button primary sm" : "button subtle sm"}
+                <Button key={action.action} htmlType="button"
+                  {...actionStyle(action.action === "preview-publication" ? "primary" : "outline", "sm")}
                   data-catalog-action={action.action}
                   disabled={!action.enabled}
                   title={action.disabledReason ?? undefined}
@@ -1142,7 +1143,7 @@ export function CatalogPage({
                   }
                 >
                   {action.label}
-                </button>
+                </Button>
               ))}
             </div>
           ) : null}
@@ -1157,7 +1158,7 @@ export function CatalogPage({
               role={workspaceState.kind === "error" ? "alert" : "status"}
             >
               <p>{workspaceMessage}</p>
-              {workspaceState.kind === "error" && definitionList ? <button type="button" className="button subtle sm" onClick={retryWorkspace}>重试</button> : null}
+              {workspaceState.kind === "error" && definitionList ? <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={retryWorkspace}>重试</Button> : null}
             </div>
           ) : null}
         </> : undefined}
@@ -1181,7 +1182,7 @@ export function CatalogPage({
           <SectionSkeleton label={catalogLoadingLabel} />
         ) : workspaceState.kind === "error" && !definitionList ? (
           <><SectionError message={statusMessage ?? "目录加载失败，请稍后重试。"} onRetry={retryWorkspace} />
-            {libraryMode && anchor.usageProjectId ? <button type="button" className="button subtle sm" onClick={() => commitAnchor({ ...anchor, usageProjectId: null, cursor: null, cursorTrail: null }, "push")}>重置项目使用筛选</button> : null}</>
+            {libraryMode && anchor.usageProjectId ? <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => commitAnchor({ ...anchor, usageProjectId: null, cursor: null, cursorTrail: null }, "push")}>重置项目使用筛选</Button> : null}</>
         ) : unpublished ? (
           <div
             data-catalog-unpublished-workspace="true"
@@ -1206,12 +1207,12 @@ export function CatalogPage({
             {libraryMode ? <div className="parameter-library-filters">
               <div className="parameter-library-filter"><span>项目使用</span><ProjectSelectControl ariaLabel="项目使用" size="filter" value={anchor.usageProjectId ?? ""} disabled={!projectOptions || projectOptions.organizationId !== organizationId} onValueChange={(value) => commitAnchor({ ...anchor, usageProjectId: value || null, cursor: null, cursorTrail: null }, "push")}
                 options={[{ value: "", label: "全部项目" }, ...visibleProjects.map((project) => ({ value: project.id, label: project.name, platformNames: project.platformNames }))]} /></div>
-              {projectOptionsError ? <button type="button" className="button subtle sm" onClick={() => setProjectOptionsRetry((value) => value + 1)}>项目读取失败，重试</button> : null}
-              {anchor.usageProjectId ? <button type="button" className="button subtle sm" onClick={() => commitAnchor({ ...anchor, usageProjectId: null, cursor: null, cursorTrail: null }, "push")}>重置使用筛选</button> : null}
+              {projectOptionsError ? <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => setProjectOptionsRetry((value) => value + 1)}>项目读取失败，重试</Button> : null}
+              {anchor.usageProjectId ? <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => commitAnchor({ ...anchor, usageProjectId: null, cursor: null, cursorTrail: null }, "push")}>重置使用筛选</Button> : null}
               <span className="parameter-catalog__muted">数量为{anchor.usageProjectId ? "所选项目" : "当前可查看范围"}已配置数量</span>
             </div> : null}
             {canPublishDefinitions && onBatchDefinitionCommand ? <>
-              {anchor.subjectId && release ? <button type="button" className="button subtle sm" disabled={selectingSubject}
+              {anchor.subjectId && release ? <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={selectingSubject}
                 onClick={() => {
                   const generation = selectionGeneration.current;
                   setSelectingSubject(true);
@@ -1223,7 +1224,7 @@ export function CatalogPage({
                     ]);
                   }).catch(() => { if (generation === selectionGeneration.current) setSelectionError("无法读取该主体的全部定义，请重试。"); })
                     .finally(() => { if (generation === selectionGeneration.current) setSelectingSubject(false); });
-                }}>选中该主体下全部定义</button> : null}
+                }}>选中该主体下全部定义</Button> : null}
               <DefinitionBatchBar selected={selectedDefinitions} clear={() => setSelectedDefinitions([])} ownerWritable={ownerWritable}
                 disabled={inFlight || selectingSubject} releaseId={release?.catalogReleaseId} repository={repository}
                 ownerState={workspaceState} onCommand={onBatchDefinitionCommand}
@@ -1249,21 +1250,21 @@ export function CatalogPage({
                   setSelectedDefinitions((current) => checked ? [...current.filter((row) => row.id !== item.id), item] : current.filter((row) => row.id !== item.id));
                 } : undefined}
                 renderActions={(row) => <span className="parameter-catalog__row-actions">
-                  {!compactList ? <button type="button" className="button subtle sm"
+                  {!compactList ? <Button {...actionStyle("outline", "sm")} htmlType="button"
                     aria-label={`${canEditDefinition(row) ? "编辑" : "查看"} ${row.propertyKey}`}
                     data-catalog-row-action={canEditDefinition(row) ? "edit" : "read"}
-                    onClick={() => selectDefinition(row)}>{canEditDefinition(row) ? "编辑" : "查看"}</button> : null}
-                  {canDeleteDefinition ? <button type="button" className="button subtle sm"
+                    onClick={() => selectDefinition(row)}>{canEditDefinition(row) ? "编辑" : "查看"}</Button> : null}
+                  {canDeleteDefinition ? <Button {...actionStyle("outline", "sm")} htmlType="button" danger
                     aria-label={`彻底删除 ${row.propertyKey}`} disabled={inFlight || workspaceError !== undefined}
-                    onClick={() => setDeletingDefinition(row)}>彻底删除</button> : null}
+                    onClick={() => setDeletingDefinition(row)}>彻底删除</Button> : null}
                   {!compactList && canPublishDefinitions && onDefinitionCommand && !inFlight && workspaceError === undefined && ownerWritable(row) ? (
-                    <button type="button" className="button subtle sm"
+                    <Button {...actionStyle("outline", "sm")} htmlType="button"
                       aria-label={`${row.lifecycle === "retired" ? "恢复" : "退役"} ${row.propertyKey}`}
                       data-catalog-row-action={row.lifecycle === "retired" ? "restore-definition" : "retire-definition"}
                       onClick={() => onDefinitionCommand(row.lifecycle === "retired" ? "restore-definition" : "retire-definition", row,
                         deriveCatalogDomainState({ document, subject: subjectsById.get(row.subject.id), inFlight, error: workspaceError }))}>
                       {row.lifecycle === "retired" ? "恢复" : "退役"}
-                    </button>) : null}
+                    </Button>) : null}
                 </span>}
                 emptyState={filterEmptyReason ? <div data-catalog-empty={filterEmptyReason}>
                   <SectionEmpty message={catalogEmptyMessage(filterEmptyReason)} /></div> : undefined} />
@@ -1284,26 +1285,22 @@ export function CatalogPage({
                 />
               </label>
               <div className="parameter-catalog__page-buttons">
-                <button
-                  type="button"
-                  className="button subtle"
+                <Button {...actionStyle("outline")} htmlType="button"
                   data-compact-control="pagination"
                   aria-label={catalogPreviousPageLabel}
                   disabled={cursorTrail.length === 0 || listPending || inFlight || workspaceError !== undefined}
                   onClick={goToPreviousPage}
                 >
                   {catalogPreviousPageLabel}
-                </button>
-                <button
-                  type="button"
-                  className="button subtle"
+                </Button>
+                <Button {...actionStyle("outline")} htmlType="button"
                   data-compact-control="pagination"
                   aria-label={catalogNextPageLabel}
                   disabled={!definitionList?.hasMore || listPending || inFlight || workspaceError !== undefined}
                   onClick={goToNextPage}
                 >
                   {catalogNextPageLabel}
-                </button>
+                </Button>
               </div>
             </nav>
           </div>
@@ -1320,15 +1317,13 @@ export function CatalogPage({
             <>
               <div className="parameter-catalog__editor-dialog-head">
                 <h2 id={titleId}>{`${definitionActionLabel} ${definition.propertyKey}`.trim()}</h2>
-                <button
-                  type="button"
-                  className="audit-dialog-close-icon"
+                <Button {...actionStyle("ghost", "sm")} htmlType="button" className="audit-dialog-close-icon"
                   onClick={requestCloseEditor}
                   disabled={editorState.pending}
                   aria-label="关闭"
                 >
                   <CircleX size={20} strokeWidth={1.75} aria-hidden="true" />
-                </button>
+                </Button>
               </div>
 
               <div className="confirm-dialog__scroll parameter-catalog__editor-dialog-scroll">
@@ -1376,9 +1371,9 @@ export function CatalogPage({
                       </section>
                     ) : null}
                     <div className="dialog-actions">
-                      <button type="button" className="button subtle" onClick={closeEditor}>
+                      <Button {...actionStyle("outline")} htmlType="button" onClick={closeEditor}>
                         {catalogDetailCloseLabel}
-                      </button>
+                      </Button>
                     </div>
                   </>
                 )}
@@ -1407,7 +1402,7 @@ export function CatalogPage({
         description="当前修改尚未提交，关闭后将丢失。" confirmLabel="放弃修改" cancelLabel="继续编辑"
         onConfirm={() => { if (leaveDecision.current) finishEditorLeave(true); else closeEditor(); }}
         onCancel={() => finishEditorLeave(false)} />
-    </div>
+    </div></DesignProvider>
   );
 }
 
@@ -1487,16 +1482,14 @@ function CatalogDetailBody({
           </>
         ) : null}
       </dl>
-      <button
-        type="button"
-        className="button subtle sm"
+      <Button {...actionStyle("outline", "sm")} htmlType="button"
         data-catalog-history-toggle="true"
         aria-expanded={historyOpen}
         onClick={onToggleHistory}
       >
         {historyOpen ? catalogHistoryCloseLabel : catalogHistoryOpenLabel}
         {revisions.length > 0 ? <span className="parameter-catalog__badge">{revisions.length}</span> : null}
-      </button>
+      </Button>
     </div>
   );
 }
@@ -1519,7 +1512,7 @@ export function CatalogHistoryBody({
   onLoadMore?: () => void;
 }) {
   return (
-    <div className="parameter-catalog__history-body" aria-busy={pending}>
+    <DesignProvider><div className="parameter-catalog__history-body" aria-busy={pending}>
       <h3 className="parameter-catalog__muted">{catalogHistoryLabel}</h3>
       {revisions.length === 0 ? (
         pending ? <p className="parameter-catalog__muted">正在加载历史…</p>
@@ -1560,11 +1553,11 @@ export function CatalogHistoryBody({
         </>
       ) : null}
       {error ? <p role="alert">{error}</p> : null}
-      {error && !timeline && onLoadMore ? <button type="button" className="button subtle sm" onClick={onLoadMore}>重试</button> : null}
-      {hasMore && onLoadMore ? <button type="button" className="button subtle sm" disabled={pending} onClick={onLoadMore}>
+      {error && !timeline && onLoadMore ? <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={onLoadMore}>重试</Button> : null}
+      {hasMore && onLoadMore ? <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={pending} onClick={onLoadMore}>
         {pending ? "正在加载历史…" : "加载更多历史"}
-      </button> : null}
-    </div>
+      </Button> : null}
+    </div></DesignProvider>
   );
 }
 

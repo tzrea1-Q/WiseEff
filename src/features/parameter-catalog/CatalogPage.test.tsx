@@ -50,6 +50,23 @@ it("keeps old retirement filters and release pins out of the current library", a
   expect(list.mock.lastCall?.[0]).not.toMatchObject({ catalogReleaseId: "crel_old" });
 });
 
+it("resets the project and definition filters together and returns keyboard focus to search", async () => {
+  const user = userEvent.setup();
+  const onHref = vi.fn();
+  render(<CatalogHarness libraryMode actor="user" repository={createMockParameterCatalogRepository()}
+    initialSearch="?q=battery&type=driver&usageProjectId=aurora" onHref={onHref} />);
+  const field = await screen.findByRole("searchbox", { name: "搜索参数定义" });
+  expect(field).toHaveValue("battery");
+  await user.type(field, "x");
+  screen.getByRole("button", { name: "重置筛选" }).focus();
+  await user.keyboard("{Enter}");
+  expect(field).toHaveFocus();
+  expect(field).toHaveValue("");
+  expect(parseCatalogUrlAnchor(onHref.mock.lastCall![0].split("?")[1] ?? "")).toMatchObject({
+    q: null, type: null, usageProjectId: null, cursor: null, cursorTrail: null
+  });
+});
+
 it("shows only an unavailable message and return action for a retired definition link", async () => {
   const repository = createMockParameterCatalogRepository();
   vi.spyOn(repository, "getDefinition").mockRejectedValue(catalogApiFailure("definition-not-found"));
@@ -505,7 +522,11 @@ describe("CatalogPage", { timeout: 15_000 }, () => {
       onBatchDefinitionCommand });
     await screen.findByRole("button", { name: "选中该主体下全部定义" });
     expect(screen.queryByRole("group", { name: "批量定义操作" })).not.toBeInTheDocument();
-    await user.click(await screen.findByRole("checkbox", { name: `选择 ${activeDefinition.propertyKey}` }));
+    const first = await screen.findByRole("checkbox", { name: `选择 ${activeDefinition.propertyKey}` });
+    first.focus();
+    await user.keyboard("[Space]");
+    expect(first).toBeChecked();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByText("已选 1 项")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "退役所选（1）" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "恢复所选（1）" })).toBeDisabled();

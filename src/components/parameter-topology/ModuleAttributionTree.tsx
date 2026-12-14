@@ -1,3 +1,7 @@
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { SearchField } from "@/components/common/SearchField";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 
@@ -222,7 +226,7 @@ function ModuleAttributionTreeRow({
   const branch = subjectBranches.get(node.id);
   const hasChildren = node.children.length > 0 || Boolean(branch?.count);
   const isExpanded = expandedIds.has(node.id);
-  const toggleNode = (event: MouseEvent<HTMLButtonElement>) => {
+  const toggleNode = (event: MouseEvent<HTMLButtonElement | HTMLAnchorElement>) => {
     onToggle(node.id);
     event.currentTarget.closest<HTMLElement>('[role="treeitem"]')?.focus();
   };
@@ -244,10 +248,10 @@ function ModuleAttributionTreeRow({
       onKeyDown={(event) => { if (event.target === event.currentTarget) onSubjectKeyDown(event, subject); }}>
       <div className="module-attribution-tree__row"><div className="module-attribution-tree__identity">
         <DepthGuides depth={subjectDepth} /><span className="module-attribution-tree__toggle is-spacer" aria-hidden="true" />
-        <button type="button" className="module-attribution-tree__label module-attribution-tree__select"
+        <Button {...actionStyle("ghost", "sm")} htmlType="button" className="module-attribution-tree__label module-attribution-tree__select"
           aria-label={`查看主体：${subject.name}`} tabIndex={-1}
           onClick={(event) => { event.currentTarget.closest<HTMLElement>('[role="treeitem"]')?.focus();
-            onSelectSubject?.(subject.id, subject.moduleId); }}>{subject.name}</button>
+            onSelectSubject?.(subject.id, subject.moduleId); }}>{subject.name}</Button>
         {subject.displayAlias ? <span className="module-attribution-tree__kind">{subject.displayAlias}</span> : null}
         <span className="module-attribution-tree__kind">{{ driver: "驱动", "node-type": "节点类型", "configuration-schema": "配置规范" }[subject.kind]}</span>
       </div><div className="module-attribution-tree__meta"><span className="module-attribution-tree__count">{subject.definitionCount} 定义</span></div></div>
@@ -263,12 +267,12 @@ function ModuleAttributionTreeRow({
       onKeyDown={event => { if (event.target === event.currentTarget) onTreeKeyDown(event, node); }}>
       <div className="module-attribution-tree__row">
         <div className="module-attribution-tree__identity">
-          <button type="button" className="module-attribution-tree__toggle" tabIndex={-1}
+          <Button {...actionStyle("ghost", "sm")} htmlType="button" className="module-attribution-tree__toggle" tabIndex={-1}
             aria-label={`${isExpanded ? "折叠" : "展开"} ${node.name}`} aria-expanded={isExpanded} onClick={toggleNode}>
             {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-          </button>
-          <button type="button" className="module-attribution-tree__label module-attribution-tree__select"
-            tabIndex={-1} aria-expanded={isExpanded} onClick={toggleNode}>{node.name}</button>
+          </Button>
+          <Button {...actionStyle("ghost", "sm")} htmlType="button" className="module-attribution-tree__label module-attribution-tree__select"
+            tabIndex={-1} aria-expanded={isExpanded} onClick={toggleNode}>{node.name}</Button>
         </div>
         <div className="module-attribution-tree__meta"><span className="module-attribution-tree__count">{branch.count} 个主体</span></div>
       </div>
@@ -301,8 +305,9 @@ function ModuleAttributionTreeRow({
         <div className="module-attribution-tree__identity">
           <DepthGuides depth={depth} />
           {hasChildren ? (
-            <button
-              type="button"
+            <Button
+              {...actionStyle("ghost", "sm")}
+              htmlType="button"
               className="module-attribution-tree__toggle"
               aria-label={isExpanded ? `折叠 ${module.name}` : `展开 ${module.name} 子模块`}
               aria-expanded={isExpanded}
@@ -310,15 +315,15 @@ function ModuleAttributionTreeRow({
               tabIndex={-1}
             >
               {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-            </button>
+            </Button>
           ) : (
             <span className="module-attribution-tree__toggle is-spacer" aria-hidden="true" />
           )}
 
-          {onSelectModule ? <button type="button" className="module-attribution-tree__label module-attribution-tree__select"
+          {onSelectModule ? <Button {...actionStyle("ghost", "sm")} htmlType="button" className="module-attribution-tree__label module-attribution-tree__select"
             title={module.name} aria-label={`查看模块：${module.name}`} aria-pressed={selectedModuleId === module.id}
             tabIndex={-1}
-            onClick={(event) => { event.currentTarget.closest<HTMLElement>('[role="treeitem"]')?.focus(); onSelectModule(module.id); }}>{module.name}</button>
+            onClick={(event) => { event.currentTarget.closest<HTMLElement>('[role="treeitem"]')?.focus(); onSelectModule(module.id); }}>{module.name}</Button>
             : <span className="module-attribution-tree__label" title={module.name}>{module.name}</span>}
 
           {/* Root「未分类」name already states the kind — skip the redundant badge. */}
@@ -731,7 +736,7 @@ export function ModuleAttributionTree({
     })();
   };
 
-  return (
+  return <DesignProvider>
     <section className="module-attribution-tree is-compact" aria-label={PARAMETER_ADMIN_UI.moduleTreeTitle}>
       <div className="module-attribution-tree__head">
         {!onSelectModule || (canAdmin && showRootCreateAction) ? <div className="module-attribution-tree__head-main">
@@ -740,20 +745,21 @@ export function ModuleAttributionTree({
             <p className="muted">展开分类查看驱动组与节点类型。</p>
           </div> : null}
           {canAdmin && showRootCreateAction ? (
-            <button
-              type="button"
-              className="button"
+            <Button
+              {...actionStyle("outline")}
+              htmlType="button"
               disabled={busy}
               onClick={() => setCreateParentId(null)}
             >
               新建模块
-            </button>
+            </Button>
           ) : null}
         </div> : null}
-        <label className="module-attribution-tree__search"><span className={onSelectModule ? "sr-only" : undefined}>搜索模块</span>
-          <input type="search" aria-label="搜索模块" placeholder="按模块名称搜索" value={filters.search ?? ""}
-            onChange={(event) => setFilters((current) => ({ ...current, search: event.target.value }))} />
-        </label>
+        <div className="module-attribution-tree__search">
+          {!onSelectModule ? <span>搜索模块</span> : null}
+          <SearchField ariaLabel="搜索模块" placeholder="按模块名称搜索" value={filters.search ?? ""}
+            onValueChange={(search) => setFilters((current) => ({ ...current, search }))} />
+        </div>
       </div>
 
       <div className="module-attribution-tree__scroll">
@@ -902,5 +908,5 @@ export function ModuleAttributionTree({
         onConfirm={handleConfirmDelete}
       />
     </section>
-  );
+  </DesignProvider>;
 }

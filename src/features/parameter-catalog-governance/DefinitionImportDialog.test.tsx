@@ -409,7 +409,13 @@ it("uploads multiple files, edits and removes them before one preview", async ()
     return file;
   });
   await user.upload(screen.getByTestId("file-drop-zone-input"), files);
-  await user.click(await screen.findByRole("button", { name: "second.md" }));
+  const second = await screen.findByRole("button", { name: "second.md" });
+  expect(second).toHaveAttribute("aria-pressed", "false");
+  second.focus();
+  await user.keyboard("{Enter}");
+  expect(second).toHaveFocus();
+  expect(second).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("button", { name: "first.md" })).toHaveAttribute("aria-pressed", "false");
   expect(screen.getByLabelText("Markdown 文档")).toHaveValue("content 1");
   await user.type(screen.getByLabelText("Markdown 文档"), " edited");
   await user.click(screen.getByRole("button", { name: "解析并预览" }));
@@ -495,13 +501,17 @@ it("groups results by canonical subject and keeps tone counts when filtering", a
     expect(screen.getByText(`${label} 1`)).toHaveAttribute("data-tone", tone);
     expect(within(table).getByText(label)).toHaveAttribute("data-tone", tone);
   }
-  await user.click(screen.getByRole("button", { name: "仅显示错误与冲突" }));
+  const filter = screen.getByRole("button", { name: "仅显示错误与冲突" });
+  expect(filter).toHaveAttribute("aria-pressed", "false");
+  await user.click(filter);
+  expect(filter).toHaveAttribute("aria-pressed", "true");
   expect(screen.queryByText("create")).not.toBeInTheDocument();
   expect(screen.queryByText("skip")).not.toBeInTheDocument();
   expect(screen.getByText("error")).toBeVisible();
   expect(screen.getByText("conflict")).toBeVisible();
   expect(screen.getByText("新建 1")).toBeVisible();
-  await user.click(screen.getByRole("button", { name: "仅显示错误与冲突" }));
+  await user.click(filter);
+  expect(filter).toHaveAttribute("aria-pressed", "false");
   expect(screen.getByText("skip")).toBeVisible();
 });
 

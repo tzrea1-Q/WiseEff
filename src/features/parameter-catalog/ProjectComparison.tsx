@@ -1,3 +1,6 @@
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Copy, ExternalLink } from "lucide-react";
 import { SelectControl } from "@/components/common/SelectControl";
@@ -157,7 +160,7 @@ export function ProjectComparison({ repository, organizationId, definitionId, ba
     } catch { setCopyStatus({ context: pairContext, message: "复制失败，请检查剪贴板权限后重试；选择仍保留。", error: true }); }
   };
 
-  return <section className="parameter-library-compare" aria-label="实例对比">
+  return <DesignProvider><section className="parameter-library-compare" aria-label="实例对比">
     {inventoryError ? <SectionError message={failure instanceof WiseEffApiError && failure.code === "FORBIDDEN" ? "没有权限读取当前项目配置。" : "项目配置列表读取失败，请重试。"} onRetry={() => setRetry(value => value + 1)} />
       : !items ? <SectionSkeleton label="正在读取可对比项目" /> : <>
       <div className="parameter-library-compare__selectors">
@@ -172,8 +175,8 @@ export function ProjectComparison({ repository, organizationId, definitionId, ba
           const select = (bindingId: string) => onChange({ baseline: isLeft ? bindingId : leftId, target: isLeft ? rightId : bindingId });
           return <div className="parameter-library-compare__selection" key={side}>
             <div className="parameter-library-compare__side-heading"><h3>{label}</h3>
-              {detail ? <div className="parameter-library-compare__actions"><button className="button subtle sm" type="button" disabled={detail.rawValue === undefined} onClick={() => void copy(detail, label)} aria-label={`复制配置：${label}完整原值`}><Copy size={14} aria-hidden="true" />复制配置</button>
-                {onOpenProject ? <button className="button subtle sm" type="button" onClick={() => onOpenProject(detail)} aria-label={`在项目中打开 ${label}`}><ExternalLink size={14} aria-hidden="true" />打开项目</button> : null}</div> : null}
+              {detail ? <div className="parameter-library-compare__actions"><Button {...actionStyle("outline", "sm")} htmlType="button" disabled={detail.rawValue === undefined} onClick={() => void copy(detail, label)} aria-label={`复制配置：${label}完整原值`}><Copy size={14} aria-hidden="true" />复制配置</Button>
+                {onOpenProject ? <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => onOpenProject(detail)} aria-label={`在项目中打开 ${label}`}><ExternalLink size={14} aria-hidden="true" />打开项目</Button> : null}</div> : null}
             </div>
             <ProjectSelectControl ariaLabel={`${sideLabel}项目`} placeholder={projects.length ? "选择项目" : "暂无已配置项目"} disabled={!projects.length}
               value={item?.projectId ?? ""} options={projects} onValueChange={value => select(choices.find(candidate => candidate.projectId === value)!.bindingId)} />
@@ -186,10 +189,10 @@ export function ProjectComparison({ repository, organizationId, definitionId, ba
       {currentInventory?.finding ? <p role="status">正在查找其他已配置项目…</p> : currentInventory?.findError ? <p role="alert">自动查找项目失败，可继续加载更多项目或实例。</p> : null}
       {currentInventory?.cursor ? <div className="parameter-library-compare__message">
         {currentInventory.error ? <p role="alert">加载更多项目或实例失败，请重试；已显示的对比保留。</p> : null}
-        <button className="button subtle sm" type="button" disabled={currentInventory.loading} onClick={loadMore}>{currentInventory.loading ? "正在加载更多项目或实例…" : currentInventory.error ? "重新加载项目列表" : "加载更多项目或实例"}</button>
+        <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={currentInventory.loading} onClick={loadMore}>{currentInventory.loading ? "正在加载更多项目或实例…" : currentInventory.error ? "重新加载项目列表" : "加载更多项目或实例"}</Button>
       </div> : null}
       {unavailable ? <div className="parameter-library-compare__message" role="alert"><p>{reason === "baseline-unavailable" ? "基准实例已不可用，请明确重新选择。" : "目标实例已不可用，请重新选择目标。"}</p>
-        <button type="button" className="button subtle sm" onClick={() => { setInventory(null); onChange({ baseline: reason === "baseline-unavailable" ? null : leftId, target: null }); setRetry(value => value + 1); }}>重新选择</button></div>
+        <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => { setInventory(null); onChange({ baseline: reason === "baseline-unavailable" ? null : leftId, target: null }); setRetry(value => value + 1); }}>重新选择</Button></div>
         : current?.error ? <SectionError message={failure instanceof WiseEffApiError && failure.code === "FORBIDDEN" ? "没有权限读取当前项目配置。" : "对比读取失败，请重试。"} onRetry={() => setRetry(value => value + 1)} />
           : !items.length && !leftId ? currentInventory?.loading ? <SectionSkeleton label="正在查找可对比项目" /> : <SectionEmpty message={currentInventory?.cursor ? "尚未加载到可对比项目。" : "当前没有可用于对比的项目配置。"} />
             : !result ? <SectionSkeleton label="正在读取两侧完整原值" /> : <>
@@ -220,5 +223,5 @@ export function ProjectComparison({ repository, organizationId, definitionId, ba
       {copyStatus?.context === pairContext ? <p role={copyStatus.error ? "alert" : "status"}>{copyStatus.message}</p> : null}
       </>}
     </>}
-  </section>;
+  </section></DesignProvider>;
 }

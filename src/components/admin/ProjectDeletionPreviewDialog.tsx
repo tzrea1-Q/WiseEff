@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { ModalDialog } from "@/components/common/ModalDialog";
-import { Button } from "@/components/ui/button";
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import type { ProjectDeletionPreview, ProjectDeletionStatus } from "@/domain/parameters/projectDeletionPreview";
 import { presentError } from "@/infrastructure/http/presentError";
 import { formatBytes } from "@/domain/format/formatBytes";
@@ -30,7 +32,7 @@ export function ProjectDeletionPreviewDialog({ projectId, loadPreview, purgeProj
 
   const execute = async () => {
     const digest = result?.stateDigest ?? preview?.stateDigest;
-    if (!purgeProject || !digest) return;
+    if (loading || pending || !purgeProject || !digest || (result ? result.objects !== "pending" : !preview?.executionAvailable)) return;
     setPending(true); setError("");
     try {
       const item = await purgeProject(projectId, digest);
@@ -41,13 +43,13 @@ export function ProjectDeletionPreviewDialog({ projectId, loadPreview, purgeProj
 
   const sections = [["delete", "项目专属数据：计划清理"], ["detach", "保留对象：需解除项目关联"], ["retain", "保留资源"]] as const;
   const count = (key: string) => preview?.inventory.find((row) => row.key === key)?.count ?? 0;
-  return <ModalDialog open onDismiss={() => { if (!pending) onClose(); }} describedBy className="submission-dialog project-admin-form-dialog">
+  return <DesignProvider><ModalDialog open onDismiss={pending ? undefined : onClose} describedBy className="submission-dialog project-admin-form-dialog">
     {({ titleId, descriptionId }) => <>
       <div className="submission-dialog-head param-admin-editor-dialog-head">
         <div><h2 id={titleId}>{result ? "项目清理状态" : `项目删除影响预览${preview ? ` · ${preview.projectName}` : ""}`}</h2>
           <p id={descriptionId}>{result ? "数据库清理与存储对象清理的当前结果。" : "永久删除项目配置、参数、历史修订、部署记录及离线迁移归档，无法恢复。共享定义、独立知识正文、日志及设备保留。"}</p></div>
       </div>
-      <div className="project-admin-form-body overflow-y-auto" aria-busy={loading}>
+      <div className="project-admin-form-body overflow-y-auto" aria-busy={loading || pending}>
         {loading ? <p role="status">正在检查项目数据、共享引用与阻塞…</p> : null}
         {error ? <p role="alert">{error}</p> : null}
         {result ? <div role="status" aria-live="polite">
@@ -77,15 +79,15 @@ export function ProjectDeletionPreviewDialog({ projectId, loadPreview, purgeProj
         </> : null}
       </div>
       <div className="dialog-actions">
-        {!result ? <Button type="button" variant="outline" disabled={loading || pending} onClick={() => {
+        {!result ? <Button {...actionStyle("outline")} htmlType="button" disabled={loading || pending} onClick={() => {
           setLoading(true); setError(""); setPreview(null); setRefresh((value) => value + 1);
         }}>
           {error ? "重试预览" : "刷新预览"}</Button> : null}
-        {purgeProject && (!result || result.objects === "pending") ? <Button type="button" variant="destructive"
+        {purgeProject && (!result || result.objects === "pending") ? <Button {...actionStyle("destructive")} htmlType="button"
           disabled={loading || pending || (!result && !preview?.executionAvailable)} onClick={() => void execute()}>
           {pending ? "正在清理…" : result ? "重试对象清理" : "彻底删除"}</Button> : null}
-        <Button type="button" disabled={pending} onClick={onClose}>{result ? "关闭" : "关闭预览"}</Button>
+        <Button {...actionStyle("outline")} htmlType="button" disabled={pending} onClick={onClose}>{result ? "关闭" : "关闭预览"}</Button>
       </div>
     </>}
-  </ModalDialog>;
+  </ModalDialog></DesignProvider>;
 }

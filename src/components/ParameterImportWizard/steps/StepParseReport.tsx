@@ -1,3 +1,6 @@
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import type { ParsedImportRow, ReviewedImportRow } from "@/application/parameters/import/types";
 
 export type StepParseReportProps = {
@@ -35,7 +38,7 @@ export function StepParseReport({ parsedRows, reviewedRows, parseErrors, onBack,
   const canProceed = totalRows > 0;
 
   return (
-    <section className="parameter-import-wizard-step" aria-label="解析与校验">
+    <DesignProvider><section className="parameter-import-wizard-step" aria-label="解析与校验">
       <dl className="parameter-import-wizard-summary">
         <div className="parameter-import-wizard-summary-item">
           <dt>总行数</dt>
@@ -77,13 +80,13 @@ export function StepParseReport({ parsedRows, reviewedRows, parseErrors, onBack,
       ) : null}
 
       <div className="dialog-actions">
-        <button type="button" className="button subtle" onClick={onBack}>
+        <Button {...actionStyle("outline")} htmlType="button" onClick={onBack}>
           上一步
-        </button>
-        <button type="button" className="button primary" disabled={!canProceed} onClick={onNext}>
+        </Button>
+        <Button {...actionStyle("primary")} htmlType="button" disabled={!canProceed} onClick={onNext}>
           下一步
-        </button>
+        </Button>
       </div>
-    </section>
+    </section></DesignProvider>
   );
 }

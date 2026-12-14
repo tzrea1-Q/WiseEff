@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import type { CatalogSubjectResponse, ParameterCatalogRepository } from "@/application/ports/ParameterCatalogRepository";
 import { WiseEffApiError } from "@/infrastructure/http/apiClient";
 import { catalogFailureReason } from "@/infrastructure/http/parameterCatalogClient";
@@ -80,13 +83,13 @@ export function DriverDirectoryExport({ subjects, modules, moduleId, catalogRele
     }
   }
 
-  return <>
-    <button type="button" className="button subtle sm" disabled={pending} onClick={() => void download()}>
+  return <DesignProvider>
+    <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={pending} onClick={() => void download()}>
       {moduleId ? "导出本目录驱动参数" : "导出全目录驱动参数"}
-    </button>
+    </Button>
     {message && <span className="parameter-catalog__export-feedback" role="status">{message}</span>}
     {error && <span className="parameter-catalog__export-feedback" role="alert">
       {error === "drift" ? <>目录版本已变化，请<a href={latestCatalogHref}>载入最新目录</a>后重新导出。</> : "驱动参数导出失败，请重试。"}
     </span>}
-  </>;
+  </DesignProvider>;
 }

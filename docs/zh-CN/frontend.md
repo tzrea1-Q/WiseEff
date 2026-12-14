@@ -519,6 +519,12 @@ VITE_WISEEFF_RUNTIME_MODE=mock npm test
 
 Ant 按钮通过 actionStyle 指定用途、尺寸和操作标记，表单操作显式设置 htmlType。设置页使用 SettingsFormPage，单个表单任务使用 FormDialog，成员名册和授权预览复用 DataTable。成员导入只在可访问的选择按钮后保留一个隐藏的原生文件输入。启动外壳的组织切换器保持独立。
 
+### 参数管理
+
+目录筛选沿用 URL 状态，导入只保留一份草稿。重置时一并取消待执行的搜索、清空项目筛选，并将焦点送回搜索框。模块历史详情复用 DetailDrawer。保留项目树、分组表格和专业选择器的语义。新建和编辑模块的共用表单保持独立，避免调试页同步加载 Ant。
+
+分页只影响显示。BatchRegistrationTable 每页渲染 20 行，勾选用于跨页批量编辑，登记请求以明确加入本批的主体为准，最多 128 项。参数导入向导默认每页 50 行。切页保留所有修改，按稳定标识提交。校验失败时先显示首个错误所在页，再将焦点移到出错位置。回归至少覆盖一项位于其他页的错误。
+
 ### 新页面交付步骤
 
 1. 从 components/layout 选取页面模板。保留 SearchField、SelectControl、ColumnFilter、树选择器、ViewSwitch、ConfirmDialog 和既有消息通道。新增受控字段组可使用 Ant Form，避免嵌套表单和重复草稿。超出共享单选契约的新增选择需求可用 Ant Select。禁止业务代码直接使用原始 Modal、Drawer、静态消息、深层导入或全局重置。

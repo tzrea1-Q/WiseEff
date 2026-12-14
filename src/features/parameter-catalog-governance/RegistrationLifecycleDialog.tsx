@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { isCatalogActionEnabled, type CatalogActorKind } from "@/application/parameter-catalog/authority";
 import { catalogStateFromFailure, deriveCatalogDomainState } from "@/application/parameter-catalog/states";
 import type { ParameterCatalogGovernanceRepository } from "@/application/ports/ParameterCatalogGovernanceRepository";
 import type { ParameterCatalogRepository } from "@/application/ports/ParameterCatalogRepository";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { ProjectTree } from "@/components/common/ProjectTree";
-import { Textarea } from "@/components/ui/textarea";
+import { Button, Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import type { ParameterModule } from "@/domain/parameter-topology/moduleRegistry";
 import type { CatalogResponseWithEtag } from "@/infrastructure/http/parameterCatalogClient";
 import type { CatalogRegistrationResponse, CatalogSubjectResponse } from "@/infrastructure/http/parameterCatalogDtos";
@@ -30,6 +32,7 @@ export function RegistrationLifecycleDialog({ intent, subject, registrationId, a
   const removing = intent === "retire-registration";
   const action = removing ? "移除" : "恢复";
   const target = subject.ownerSubjectId ? "节点" : subject.type === "driver" ? "驱动" : subject.type === "node-type" ? "节点类型" : "配置规范";
+  const reasonId = useId();
   const [reason, setReason] = useState("");
   const [pending, setPending] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -129,7 +132,7 @@ export function RegistrationLifecycleDialog({ intent, subject, registrationId, a
   const placement = evidence?.registration?.placement;
   const currentModule = placement?.moduleId ? modules.find(module => module.id === placement.moduleId) : undefined;
   const impact = evidence?.registration?.impact;
-  return <ConfirmDialog key={`${evidence?.catalogReleaseId}:${evidence?.ifMatch}`} open title={`${action}${target}`} confirmLabel={`确认${action}`} tone={removing ? "danger" : "primary"}
+  return <DesignProvider><ConfirmDialog key={`${evidence?.catalogReleaseId}:${evidence?.ifMatch}`} open title={`${action}${target}`} confirmLabel={`确认${action}`} tone={removing ? "danger" : "primary"}
     pending={pending} confirmDisabled={loading || !evidence || !reason.trim()} onConfirm={() => void submit()} onCancel={onClose}
     acknowledgement={removing ? (evidence?.registration === null ? "我已了解移除范围，确认在本组织停用此主体" : "我已了解对项目使用和编辑提交的影响，确认停用本组织登记") : "我已核对恢复后的模块归属，确认恢复本组织登记"}
     error={error}
@@ -153,7 +156,7 @@ export function RegistrationLifecycleDialog({ intent, subject, registrationId, a
       </> : null}
     </>}
     extra={<>
-      <label className="param-admin-confirm-field">操作原因<Textarea aria-label="操作原因" rows={3} className="resize-y" maxLength={1000} required value={reason} disabled={pending} onChange={event => setReason(event.target.value)} /></label>
-      {!loading && !evidence ? <button type="button" className="button subtle" disabled={pending} onClick={() => void refresh()}>刷新影响数据</button> : null}
-    </>} />;
+      <label htmlFor={reasonId} className="param-admin-confirm-field">操作原因<Input.TextArea id={reasonId} data-slot="textarea" aria-label="操作原因" rows={3} className="resize-y" maxLength={1000} required value={reason} disabled={pending} onChange={event => setReason(event.target.value)} /></label>
+      {!loading && !evidence ? <Button {...actionStyle("outline")} htmlType="button" disabled={pending} onClick={() => void refresh()}>刷新影响数据</Button> : null}
+    </>} /></DesignProvider>;
 }

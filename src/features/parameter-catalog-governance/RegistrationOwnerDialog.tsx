@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { isCatalogActionEnabled, type CatalogActorKind } from "@/application/parameter-catalog/authority";
 import { listAllCanonicalPages } from "@/application/parameter-catalog/listAllCanonicalPages";
 import { catalogStateFromFailure, deriveCatalogDomainState } from "@/application/parameter-catalog/states";
@@ -6,7 +6,9 @@ import type { ParameterCatalogGovernanceRepository } from "@/application/ports/P
 import type { ParameterCatalogRepository } from "@/application/ports/ParameterCatalogRepository";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { SelectControl } from "@/components/common/SelectControl";
-import { Textarea } from "@/components/ui/textarea";
+import { Button, Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import type { CatalogResponseWithEtag } from "@/infrastructure/http/parameterCatalogClient";
 import type { CatalogRegistrationResponse, CatalogSubjectResponse } from "@/infrastructure/http/parameterCatalogDtos";
 import { presentError } from "@/infrastructure/http/presentError";
@@ -29,6 +31,7 @@ type Props = {
 export function RegistrationOwnerDialog({ editor, subject, registrationId, actor, sessionPermissions, catalog, governance,
   organizationId, onClose, onCompleted }: Props) {
   const [targetId, setTargetId] = useState("");
+  const reasonId = useId();
   const [reason, setReason] = useState("");
   const [pending, setPending] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -137,7 +140,7 @@ export function RegistrationOwnerDialog({ editor, subject, registrationId, actor
   };
   const requestClose = () => requestLeave(onClose);
   const impact = evidence?.registration.impact;
-  return <>
+  return <DesignProvider>
     <ConfirmDialog acknowledgementKey={`${evidence?.ifMatch}:${targetId}:${error}`} open title={editor?.title ?? "调整节点归属"} confirmLabel="确认调整归属"
       className={editor ? "registration-dialog" : undefined} headerExtra={editor?.renderNavigation(requestLeave, pending)}
       pending={pending} confirmDisabled={loading || !evidence || !target || Boolean(error) || !reason.trim()} onConfirm={() => void submit()} onCancel={requestClose}
@@ -156,13 +159,13 @@ export function RegistrationOwnerDialog({ editor, subject, registrationId, actor
         <label className="field"><span>目标驱动</span><SelectControl ariaLabel="目标驱动" value={targetId} onValueChange={setTargetId}
           options={evidence?.targets.map(item => ({ value: item.id, label: item.name })) ?? []} placeholder="请选择目标驱动"
           className="w-full" disabled={pending || loading || !evidence || Boolean(error)} /></label>
-        <label className="param-admin-confirm-field">操作原因<Textarea aria-label="操作原因" rows={3} maxLength={1000} required value={reason}
+        <label htmlFor={reasonId} className="param-admin-confirm-field">操作原因<Input.TextArea id={reasonId} data-slot="textarea" aria-label="操作原因" rows={3} maxLength={1000} required value={reason}
           disabled={pending} onChange={event => setReason(event.target.value)} /></label>
-        {!loading && (!evidence || error) ? <button type="button" className="button subtle" disabled={pending} onClick={() => void refresh()}>刷新影响数据</button> : null}
+        {!loading && (!evidence || error) ? <Button {...actionStyle("outline")} htmlType="button" disabled={pending} onClick={() => void refresh()}>刷新影响数据</Button> : null}
       </section>} />
     <ConfirmDialog open={leaveOpen} title="放弃未保存的归属调整？" description="目标驱动与操作原因尚未提交。" confirmLabel="放弃修改"
       cancelLabel="继续编辑" onConfirm={() => {
         const action = leaveAction.current; leaveAction.current = null; setLeaveOpen(false); (action ?? onClose)();
       }} onCancel={() => { leaveAction.current = null; setLeaveOpen(false); }} />
-  </>;
+  </DesignProvider>;
 }

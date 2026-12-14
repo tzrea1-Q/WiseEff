@@ -18,7 +18,7 @@ it("keeps the task open while pending and restores focus after the topmost dialo
     const [confirm, setConfirm] = useState(false);
     return <DesignProvider>
       <Button onClick={() => setOpen(true)}>查看</Button>
-      {open && <DetailDrawer title="成员资料" wide pending={pending} onDismiss={() => { dismiss(); setOpen(false); }}
+      {open && <DetailDrawer title="成员资料" description="核对成员的项目职责。" wide pending={pending} onDismiss={() => { dismiss(); setOpen(false); }}
         actions={<Button {...actionStyle("primary")} disabled={pending} onClick={() => setConfirm(true)}>核对</Button>}>
         <FormDialog open={confirm} title="核对职责" saving={false} onDismiss={() => setConfirm(false)}>内容</FormDialog>
       </DetailDrawer>}
@@ -28,6 +28,7 @@ it("keeps the task open while pending and restores focus after the topmost dialo
   const trigger = screen.getByRole("button", { name: "查看" });
   await user.click(trigger);
   expect(screen.getByRole("dialog", { name: "成员资料" })).toHaveFocus();
+  expect(screen.getByRole("dialog", { name: "成员资料" })).toHaveAccessibleDescription("核对成员的项目职责。");
   const action = screen.getByRole("button", { name: "核对" });
   expect(action).toHaveAttribute("data-primary-action", "true");
   await user.click(action);

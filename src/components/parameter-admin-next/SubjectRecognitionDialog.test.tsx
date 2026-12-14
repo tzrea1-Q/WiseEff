@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import { createMockParameterCatalogGovernanceRepository } from "@/application/parameter-catalog/mockAdapter";
@@ -22,17 +22,19 @@ it.each(["关闭", "Escape", "遮罩"])("protects unsaved recognition edits via 
   await user.type(await screen.findByLabelText("compatible 匹配规则"), "\nvendor,second");
   const dismiss = async () => {
     if (method === "关闭") await user.click(screen.getByRole("button", { name: "关闭" }));
-    else if (method === "Escape") await user.keyboard("{Escape}");
+    else if (method === "Escape") await act(async () => { fireEvent.keyDown(document.activeElement!, { key: "Escape" }); });
     else {
       const backdrop = screen.getByRole("dialog", { name: "识别规则：vendor,driver" }).parentElement!;
-      fireEvent.pointerDown(backdrop); fireEvent.pointerUp(backdrop);
+      await act(async () => { fireEvent.pointerDown(backdrop); fireEvent.pointerUp(backdrop); });
     }
   };
   await dismiss();
   expect(onClose).not.toHaveBeenCalled();
   const confirm = screen.getByRole("dialog", { name: "放弃未保存的识别规则？" });
   await user.click(within(confirm).getByRole("button", { name: "继续编辑" }));
-  expect(screen.getByLabelText("compatible 匹配规则")).toHaveValue("vendor,driver\nvendor,second");
+  const rules = screen.getByLabelText("compatible 匹配规则");
+  expect(rules).toHaveValue("vendor,driver\nvendor,second");
+  if (method === "Escape") expect(rules).toHaveFocus();
   await dismiss();
   await user.click(screen.getByRole("button", { name: "放弃修改" }));
   expect(onClose).toHaveBeenCalledOnce();

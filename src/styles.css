@@ -14865,7 +14865,6 @@ body.xiaoze-popup-drag-active {
   gap: var(--space-2);
 }
 
-.project-admin-form-grid input,
 .project-admin-form-select {
   width: 100%;
   min-height: var(--space-8);
@@ -20373,7 +20372,7 @@ body.xiaoze-popup-drag-active {
   grid-column: 1 / -1;
 }
 
-.parameter-import-wizard .parameter-import-wizard-grid input:not(.parameter-import-wizard-file-input),
+.parameter-import-wizard .parameter-import-wizard-grid input:not([type="file"], [type="radio"], [type="checkbox"]),
 .parameter-import-wizard .parameter-import-wizard-grid select,
 .parameter-import-wizard .parameter-import-wizard-grid textarea {
   width: 100%;
@@ -20410,81 +20409,6 @@ body.xiaoze-popup-drag-active {
   min-height: 0;
 }
 
-.parameter-import-wizard .parameter-import-wizard-file-drop {
-  position: relative;
-  display: grid;
-  place-items: center;
-  gap: 6px;
-  min-height: 132px;
-  height: 100%;
-  padding: 22px 18px;
-  color: var(--app-primary);
-  text-align: center;
-  background: linear-gradient(180deg, var(--surface), #f8fafc);
-  border: 2px dashed var(--border-strong);
-  border-radius: var(--radius-lg);
-  cursor: pointer;
-  transition:
-    border-color var(--duration-fast) var(--ease-out),
-    background var(--duration-fast) var(--ease-out),
-    box-shadow var(--duration-fast) var(--ease-out);
-}
-
-.parameter-import-wizard .parameter-import-wizard-file-drop:hover,
-.parameter-import-wizard .parameter-import-wizard-file-drop:focus-within {
-  background: color-mix(in srgb, var(--accent) 4%, transparent);
-  border-color: var(--app-primary);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 10%, transparent);
-}
-
-.parameter-import-wizard .parameter-import-wizard-file-drop--dragging {
-  background: color-mix(in srgb, var(--accent) 6%, transparent);
-  border-color: var(--app-primary);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
-}
-
-.parameter-import-wizard .parameter-import-wizard-file-drop--selected {
-  background: color-mix(in srgb, var(--success-soft) 55%, var(--surface));
-  border-color: color-mix(in srgb, var(--success) 40%, transparent);
-  color: var(--success);
-}
-
-.parameter-import-wizard .parameter-import-wizard-file-drop--selected:hover,
-.parameter-import-wizard .parameter-import-wizard-file-drop--selected:focus-within {
-  background: var(--success-soft);
-  border-color: color-mix(in srgb, var(--success) 60%, transparent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 12%, transparent);
-}
-
-.parameter-import-wizard .parameter-import-wizard-file-drop__title {
-  font-size: var(--text-md);
-  font-weight: 700;
-  color: inherit;
-}
-
-.parameter-import-wizard .parameter-import-wizard-file-drop__hint {
-  max-width: 36rem;
-  font-size: var(--text-sm);
-  font-weight: 500;
-  line-height: 1.45;
-  color: var(--app-muted);
-}
-
-.parameter-import-wizard .parameter-import-wizard-file-drop--selected .parameter-import-wizard-file-drop__hint {
-  color: #15803d;
-}
-
-.parameter-import-wizard .parameter-import-wizard-file-input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  padding: 0;
-  opacity: 0;
-  cursor: pointer;
-}
-
 .parameter-import-wizard .parameter-import-wizard-paste-field {
   display: grid;
   grid-template-rows: auto 1fr;
@@ -20496,18 +20420,19 @@ body.xiaoze-popup-drag-active {
   min-height: 0;
 }
 
-.parameter-import-wizard .parameter-import-wizard-paste-entry {
+.parameter-import-wizard .parameter-import-wizard-paste-entry[data-slot="button"] {
   display: grid;
   place-items: center;
-  gap: 6px;
+  gap: var(--space-2);
   width: 100%;
-  min-height: 132px;
+  min-height: calc(var(--space-8) * 4);
   height: 100%;
-  padding: 22px 18px;
+  padding: var(--space-5) var(--space-4);
+  white-space: normal;
   color: var(--app-primary);
   font-size: var(--text-base);
   text-align: center;
-  background: linear-gradient(180deg, var(--surface), #f8fafc);
+  background: var(--surface);
   border: 2px dashed var(--border-strong);
   border-radius: var(--radius-lg);
   cursor: pointer;
@@ -20835,10 +20760,6 @@ body.xiaoze-popup-drag-active {
 .parameter-import-wizard .parameter-import-preview-table__select {
   width: 44px;
   text-align: center;
-}
-
-.parameter-import-wizard .parameter-import-preview-table__select input {
-  margin: 0;
 }
 
 .parameter-import-wizard .parameter-import-preview-table__name {
