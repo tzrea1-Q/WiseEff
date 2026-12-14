@@ -57,6 +57,12 @@ Prefer Ant Design 6 on new lazy business surfaces. Keep React data ownership, ro
 2. Use the shared drawer for audit evidence. Check filters, links, next-event navigation and keyboard return. Keep the notification trigger lightweight and load both shell dialogs on demand.
 3. Test delayed reads, reopen during writes, retry and focus. Compare production assets and check light and dark desktops before merge. Revert this batch together with its control inventory if necessary. No API, database or deployment changes.
 
+## P4 batch seven · Account entry, shared tables and review queue
+
+1. Start at f280a68. Load the account screen after session rejection and profile editing on demand. Share the access layout with invitations. Keep navigation, the unreachable state and session recovery lightweight.
+2. Migrate sorting, column filters, groups and pagination. Preserve the semantic review table for continuous keyboard selection across the filtered queue. Check account failure and retry, compact desktop scrolling, light and dark themes and the production entry budget.
+3. The inventory drops from 559 to 520 after excluding imports and missing-layout markers. The remainder includes 39 shell and route entries, 53 common, layout and notification entries, 85 UI primitive entries, 115 log-skill entries, 40 assistant entries and 188 elsewhere. Review specialist and boot-time dependencies before migrating further. Revert this batch with its inventory and generated styles if necessary. No API, data or deployment change.
+
 ## Documentation Impact Matrix
 
 | Reader | Impact |

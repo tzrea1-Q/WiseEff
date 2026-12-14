@@ -3,6 +3,10 @@ import type { UiViolation } from "./check-ui-standards";
 
 const provider = "src/components/design-system/DesignProvider.tsx";
 const surfaces = new Set([
+  "src/features/account/ApiAuthPage.tsx",
+  "src/features/account/ProfileDialog.tsx",
+  "src/components/admin/DataTable.tsx",
+  "src/components/ColumnFilter.tsx",
   "src/DebuggingAdminPage.tsx",
   "src/LogAdminPage.tsx",
   "src/NodeDebuggingPage.tsx",

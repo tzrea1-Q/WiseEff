@@ -716,7 +716,7 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
     expect(screen.queryByText("3–64 个字符，仅限字母、数字、点、下划线和连字符。")).not.toBeInTheDocument();
     expect(screen.getByLabelText("用户名")).not.toHaveAttribute("aria-describedby", "local-auth-username-hint");
 
-    fireEvent.click(await screen.findByRole("tab", { name: "注册" }));
+    await userEvent.click(await screen.findByRole("tab", { name: "注册" }));
 
     expect(screen.getByText(/新账号将加入体验组织「ChargeLab」/)).toBeInTheDocument();
     expect(screen.getByText("3–64 个字符，仅限字母、数字、点、下划线和连字符。")).toBeInTheDocument();
@@ -892,7 +892,7 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
       ports: { authClient, parameterRepository: createTestParameterRepository() }
     });
 
-    fireEvent.click(await screen.findByRole("tab", { name: "注册" }));
+    await userEvent.click(await screen.findByRole("tab", { name: "注册" }));
     expect(screen.queryByRole("combobox", { name: "组织" })).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("姓名"), { target: { value: "New Admin" } });
     await changeSelectValue(screen.getByRole("combobox", { name: "角色" }), "Software User");
@@ -935,7 +935,7 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
 
     render(<App authClient={authClient} initialAppState={initialState} parameterRepository={parameterRepository} runtimeMode="api" />);
 
-    fireEvent.click(await screen.findByRole("tab", { name: "注册" }));
+    await userEvent.click(await screen.findByRole("tab", { name: "注册" }));
     fireEvent.change(screen.getByLabelText("姓名"), { target: { value: "New Committer" } });
     await changeSelectValue(screen.getByRole("combobox", { name: "角色" }), "Hardware Committer");
     fireEvent.change(screen.getByLabelText("用户名"), { target: { value: "new.committer" } });
@@ -956,7 +956,7 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
     expect(screen.queryByText("New Committer")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /打开用户菜单$/ })).not.toBeInTheDocument();
     expect(parameterRepository.listProjects).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("tab", { name: "登录" }));
+    await userEvent.click(screen.getByRole("tab", { name: "登录" }));
     expect(screen.getByRole("button", { name: "登录" })).toBeInTheDocument();
     expect(authClient.register).toHaveBeenCalledWith({
       name: "New Committer",
@@ -979,7 +979,7 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
       ports: { authClient, parameterRepository: createTestParameterRepository() }
     });
 
-    fireEvent.click(await screen.findByRole("tab", { name: "注册" }));
+    await userEvent.click(await screen.findByRole("tab", { name: "注册" }));
     const roleSelector = screen.getByRole("combobox", { name: "角色" });
     await userEvent.click(roleSelector);
     const roleLabels = screen.getAllByRole("option").map((option) => option.textContent);
@@ -1078,7 +1078,7 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
 
     fireEvent.click(await screen.findByRole("button", { name: /打开用户菜单$/ }));
     fireEvent.click(screen.getByRole("button", { name: "个人资料" }));
-    fireEvent.change(screen.getByLabelText("当前密码"), { target: { value: "strong-password" } });
+    fireEvent.change(await screen.findByLabelText("当前密码"), { target: { value: "strong-password" } });
     fireEvent.change(screen.getByLabelText("新密码"), { target: { value: "newer-password" } });
     fireEvent.change(screen.getByLabelText("确认新密码"), { target: { value: "newer-password" } });
     fireEvent.click(screen.getByRole("button", { name: "更新密码" }));
@@ -1132,7 +1132,7 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
 
     fireEvent.click(await screen.findByRole("button", { name: /打开用户菜单$/ }));
     fireEvent.click(screen.getByRole("button", { name: "个人资料" }));
-    const dialog = screen.getByRole("dialog", { name: "个人资料" });
+    const dialog = await screen.findByRole("dialog", { name: "个人资料" });
     expect(screen.queryByLabelText("用户菜单")).not.toBeInTheDocument();
     expect(dialog.closest(".topbar")).toBeNull();
     expect(screen.getByRole("button", { name: "取消" })).toHaveClass("profile-dialog__button--secondary");

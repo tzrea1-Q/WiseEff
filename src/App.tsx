@@ -14,12 +14,12 @@ import { requestSettingsLeave } from "@/application/settingsFormNavigation";
 import { AppShellSkeleton } from "@/components/common/AppShellSkeleton";
 import { AppFooter } from "@/components/common/AppFooter";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
-import { ModalDialog } from "@/components/common/ModalDialog";
+import { userAccountIdentifier } from "@/features/account/userAccountIdentifier";
 import { ToastProvider } from "@/components/common/toast/ToastProvider";
 import { TopBarNotifications } from "./components/notifications/TopBarNotifications";
 import { createStateBackedNotificationsClient } from "@/infrastructure/mock/mockNotificationsGateway";
 import { lazy, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
-import type { FormEvent, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { ProjectInitializationLoader } from "./components/ProjectInitializationLoader";
 import { WiseEffIcon } from "./components/WiseEffIcon";
 import { ProjectParametersLoading } from "./components/parameter-topology/ProjectParametersLoading";
@@ -55,9 +55,7 @@ import type { ParameterInitializationRepository } from "@/application/ports/Para
 import { canAccessPage, canPerform, getRequiredRoleLabel } from "@/app/permissions";
 import {
   migrateLegacyRoleId,
-  pickPrimaryPlatformRoleId,
-  platformRoles,
-  type PlatformRoleId
+  pickPrimaryPlatformRoleId
 } from "@/domain/users/types";
 import { XiaozePageContext, XiaozePageContextRegistrar } from "@/features/agent/useXiaozePageContext";
 import { XiaozeProvider, XiaozeProactiveInsights } from "@/features/agent/XiaozeProvider";
@@ -87,13 +85,11 @@ import { TopBarActionsContext, SkipLink, MAIN_CONTENT_ID } from "./components/la
 import { readInitialNodeDebuggingProtocol } from "@/application/debugging/nodeDebuggingSession";
 import { initialState, mockDataFingerprint } from "@/infrastructure/mock/prototypeState";
 import {
-  type PrototypeState,
-  type User
+  type PrototypeState
 } from "@/domain/prototype/types";
 import { Button } from "@/components/ui/button";
 import { Popover } from "radix-ui";
 import { ProjectPlatformProvider, ProjectSelectControl } from "@/components/common/ProjectTree";
-import { SelectControl } from "@/components/common/SelectControl";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import {
@@ -102,9 +98,6 @@ import {
   type AuthContextDto,
   type AuthSessionDto,
   type ChangeCurrentUserPasswordInput,
-  type LocalAuthPublicConfigDto,
-  type PendingRegistrationDto,
-  type RegisterLocalAccountResponseDto,
   type UpdateCurrentUserProfileInput
 } from "@/infrastructure/http/authClient";
 import { clearSessionDraftsForLogout, clearSharedSwitchTasksForLogout } from "@/application/project-configuration/sessionDraftStorage";
@@ -120,6 +113,8 @@ import { wiseEffRuntimeMode, xiaozeInspectorEnabled, type WiseEffRuntimeMode } f
 import type { UserGovernanceActions } from "@/UserPermissionsPage";
 
 const DebuggingAdminPage = lazy(() => import("@/DebuggingAdminPage").then((module) => ({ default: module.DebuggingAdminPage })));
+const ApiAuthPage = lazy(() => import("@/features/account/ApiAuthPage").then((module) => ({ default: module.ApiAuthPage })));
+const ProfileDialog = lazy(() => import("@/features/account/ProfileDialog").then((module) => ({ default: module.ProfileDialog })));
 const FeedbackDialog = lazy(() => import("@/features/product-feedback/FeedbackDialog").then((module) => ({ default: module.FeedbackDialog })));
 const InvitationAcceptancePage = lazy(() => import("@/features/organization/InvitationAcceptancePage").then((module) => ({ default: module.InvitationAcceptancePage })));
 
@@ -130,10 +125,6 @@ const InvitationAcceptancePage = lazy(() => import("@/features/organization/Invi
  * (FA-21).
  */
 type ApiAuthStatus = "checking" | "authenticated" | "unauthenticated" | "unreachable";
-
-function isPendingRegistrationResponse(response: RegisterLocalAccountResponseDto): response is PendingRegistrationDto {
-  return "status" in response && response.status === "pending_approval";
-}
 
 function authProbeErrorMessage(error: unknown) {
   const message = error instanceof Error ? error.message : "";
@@ -155,13 +146,6 @@ function isAuthRejectionError(error: unknown) {
 }
 
 const SIDEBAR_COLLAPSED_STORAGE_KEY = "wiseeff.sidebar.collapsed";
-const selfRegistrationRoleIds = new Set<PlatformRoleId>([
-  "guest",
-  "hardware-user",
-  "software-user",
-  "hardware-committer",
-  "software-committer"
-]);
 
 function readSidebarCollapsedPreference() {
   try {
@@ -177,10 +161,6 @@ function writeSidebarCollapsedPreference(isCollapsed: boolean) {
   } catch {
     // Keep the toggle usable when storage is unavailable.
   }
-}
-
-function userAccountIdentifier(user: User) {
-  return user.username ?? user.email ?? "No account identifier";
 }
 
 type AppProps = {
@@ -1030,12 +1010,11 @@ function AppShell({
 
   if (runtimeMode === "api" && apiAuthStatus !== "authenticated") {
     return (
-      <ApiAuthPage
+      <RoutePageBoundary><ApiAuthPage
         authClient={appRuntime.authClient}
         error={apiAuthError}
-        status={apiAuthStatus}
         onAuthenticated={handleAuthSession}
-      />
+      /></RoutePageBoundary>
     );
   }
 
@@ -1649,16 +1628,18 @@ function TopBar({
         </Popover.Root>
       </div>
       {profileOpen && currentUser && onUpdateCurrentUserProfile ? (
-        <ProfileDialog
-          user={currentUser}
-          onCancel={() => setProfileOpen(false)}
-          onSave={async (input) => {
-            await onUpdateCurrentUserProfile(input);
-            setProfileOpen(false);
-          }}
-          onChangePassword={onChangeCurrentUserPassword}
-          getAuthConfig={getAuthConfig}
-        />
+        <LazyDialogBoundary key={currentUser.id} title="个人资料" onClose={() => setProfileOpen(false)}>
+          <ProfileDialog
+            user={currentUser}
+            onCancel={() => setProfileOpen(false)}
+            onSave={async (input) => {
+              await onUpdateCurrentUserProfile(input);
+              setProfileOpen(false);
+            }}
+            onChangePassword={onChangeCurrentUserPassword}
+            getAuthConfig={getAuthConfig}
+          />
+        </LazyDialogBoundary>
       ) : null}
       <ConfirmDialog
         open={pendingProjectSwitch !== null}
@@ -1676,440 +1657,6 @@ function TopBar({
         onCancel={() => setPendingProjectSwitch(null)}
       />
     </header>
-  );
-}
-
-const selfRegistrationRoleHints: Record<string, string> = {
-  guest: "访客只能查看参数页面。",
-  "hardware-user": "注册后可登录；参数修改需由管理员配置项目参与和编辑角色。",
-  "software-user": "注册后可登录；参数修改需由管理员配置项目参与和编辑角色。",
-  "hardware-committer": "硬件MDE 注册后需管理员批准才能登录。",
-  "software-committer": "软件MDE 注册后需管理员批准才能登录。"
-};
-
-function ApiAuthPage({
-  authClient,
-  error,
-  status,
-  onAuthenticated
-}: {
-  authClient: WiseEffAuthClient;
-  error: string;
-  status: ApiAuthStatus;
-  onAuthenticated: (session: AuthSessionDto) => Promise<void>;
-}) {
-  const [mode, setMode] = useState<"login" | "register">("login");
-  const [name, setName] = useState("");
-  const [roleId, setRoleId] = useState<PlatformRoleId>("hardware-user");
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [formError, setFormError] = useState("");
-  const [pendingRegistration, setPendingRegistration] = useState<PendingRegistrationDto | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-  const [localConfig, setLocalConfig] = useState<LocalAuthPublicConfigDto | null>(
-    authClient.getLocalAuthConfig
-      ? null
-      : {
-          provider: "local",
-          selfRegisterEnabled: Boolean(authClient.register),
-          hasLocalAdmin: true,
-          evaluationOrganizationName: null
-        }
-  );
-  const roleOptions = useMemo(
-    () => platformRoles.filter((role) => selfRegistrationRoleIds.has(role.id)).map((role) => ({ value: role.id, label: role.name })),
-    []
-  );
-  const pendingRequestedRoleName = pendingRegistration
-    ? (platformRoles.find((role) => role.id === pendingRegistration.requestedRoleId)?.name ?? pendingRegistration.requestedRoleId)
-    : "";
-  const pendingAssignedRoleName = pendingRegistration
-    ? (platformRoles.find((role) => role.id === pendingRegistration.assignedRoleId)?.name ?? pendingRegistration.assignedRoleId)
-    : "";
-  const canSelfRegister =
-    Boolean(authClient.register) &&
-    (authClient.getLocalAuthConfig ? Boolean(localConfig?.selfRegisterEnabled) : true);
-
-  useEffect(() => {
-    if (!authClient.getLocalAuthConfig) {
-      return;
-    }
-    let cancelled = false;
-    void authClient
-      .getLocalAuthConfig()
-      .then((config) => {
-        if (!cancelled) {
-          setLocalConfig(config);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setLocalConfig({
-            provider: "local",
-            selfRegisterEnabled: false,
-            hasLocalAdmin: true,
-            evaluationOrganizationName: null
-          });
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [authClient]);
-
-  useEffect(() => {
-    if (!canSelfRegister && mode === "register") {
-      setMode("login");
-    }
-  }, [canSelfRegister, mode]);
-
-  function changeMode(nextMode: "login" | "register") {
-    setMode(nextMode);
-    setFormError("");
-    setPendingRegistration(null);
-  }
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setFormError("");
-    setPendingRegistration(null);
-    setSubmitting(true);
-
-    try {
-      if (mode === "login") {
-        if (!authClient.login) {
-          throw new Error("本地账号登录未启用。");
-        }
-        await onAuthenticated(await authClient.login({ username, password }));
-      } else {
-        if (!authClient.register) {
-          throw new Error("本地账号注册未启用。");
-        }
-        if (password !== confirmPassword) {
-          setFormError("两次输入的密码不一致。");
-          return;
-        }
-        const response = await authClient.register({
-          name,
-          username,
-          roleId,
-          password
-        });
-        if (isPendingRegistrationResponse(response)) {
-          setPendingRegistration(response);
-          setPassword("");
-          setConfirmPassword("");
-          return;
-        }
-        await onAuthenticated(response);
-      }
-    } catch (submitError) {
-      setFormError(presentError(submitError, mode === "login" ? "登录失败，请稍后重试。" : "注册失败，请稍后重试。"));
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  return (
-    <main className="auth-screen" aria-labelledby="auth-title">
-      <section className="auth-panel">
-        <div className="auth-brand">
-          <WiseEffIcon className="auth-brand-icon" title="雷泽" />
-          <div>
-            <span className="eyebrow">WiseEff</span>
-            <h1 id="auth-title">{mode === "login" ? "登录雷泽" : "注册雷泽"}</h1>
-          </div>
-        </div>
-
-        {localConfig?.hasLocalAdmin === false ? (
-          <section className="auth-pending-notice" aria-labelledby="auth-bootstrap-title">
-            <p className="eyebrow">首次开通</p>
-            <h2 id="auth-bootstrap-title">还没有管理员账号</h2>
-            <p>请先在服务器上创建首位管理员，再使用该账号登录。自助注册不能创建管理员。</p>
-            <pre className="auth-bootstrap-command">
-              npm run admin:bootstrap -- --username … --password … --name …
-            </pre>
-          </section>
-        ) : null}
-
-        {canSelfRegister ? (
-          <div className="auth-mode-tabs" role="tablist" aria-label="认证方式">
-            <button type="button" role="tab" aria-selected={mode === "login"} onClick={() => changeMode("login")}>
-              登录
-            </button>
-            <button type="button" role="tab" aria-selected={mode === "register"} onClick={() => changeMode("register")}>
-              注册
-            </button>
-          </div>
-        ) : null}
-
-        {!canSelfRegister && localConfig ? <p className="auth-help">加入组织请联系管理员获取邀请链接或创建账号。</p> : null}
-
-        {mode === "register" ? (
-          <p className="auth-help">
-            {`${
-              localConfig?.evaluationOrganizationName
-                ? `新账号将加入体验组织「${localConfig.evaluationOrganizationName}」。`
-                : "新账号将加入指定体验组织。"
-            } 用户名须为 3–64 个字符，仅限字母、数字、点、下划线和连字符。`}
-          </p>
-        ) : null}
-
-        {pendingRegistration ? (
-          <section className="auth-pending-notice" aria-labelledby="auth-pending-title">
-            <p className="eyebrow">注册审批</p>
-            <h2 id="auth-pending-title">注册申请已提交</h2>
-            <p>
-              {pendingRegistration.user.username} 已提交 {pendingRequestedRoleName} 申请。管理员批准前账号不会登录到工作台，
-              批准后可使用当前用户名和密码登录。
-            </p>
-            <dl>
-              <div>
-                <dt>申请角色</dt>
-                <dd>{pendingRequestedRoleName}</dd>
-              </div>
-              <div>
-                <dt>基础角色</dt>
-                <dd>{pendingAssignedRoleName}</dd>
-              </div>
-            </dl>
-          </section>
-        ) : null}
-
-        {!pendingRegistration ? (
-          <form className="auth-form" onSubmit={submit}>
-            {mode === "register" ? (
-              <>
-                <label>
-                  <span>姓名</span>
-                  <input value={name} onChange={(event) => setName(event.target.value)} required />
-                </label>
-                <div className="auth-form-field">
-                  <label>
-                    <span>角色</span>
-                    <SelectControl
-                      id="local-auth-role"
-                      value={roleId}
-                      onValueChange={setRoleId}
-                      options={roleOptions}
-                      ariaLabel="角色"
-                      className="auth-select-control"
-                    />
-                  </label>
-                  <span className="auth-field-hint" id="local-auth-role-hint">
-                    {selfRegistrationRoleHints[roleId] ?? "管理员不能自助注册，需由现有管理员创建。"}
-                  </span>
-                </div>
-              </>
-            ) : null}
-            <div className="auth-form-field">
-              <label>
-                <span>用户名</span>
-                <input
-                  value={username}
-                  onChange={(event) => setUsername(event.target.value)}
-                  autoComplete="username"
-                  minLength={3}
-                  maxLength={64}
-                  aria-describedby={mode === "register" ? "local-auth-username-hint" : undefined}
-                  required
-                />
-              </label>
-              {mode === "register" ? (
-                <span className="auth-field-hint" id="local-auth-username-hint">
-                  3–64 个字符，仅限字母、数字、点、下划线和连字符。
-                </span>
-              ) : null}
-            </div>
-            <label>
-              <span>密码</span>
-              <input
-                type="password"
-                value={password}
-                minLength={8}
-                onChange={(event) => setPassword(event.target.value)}
-                autoComplete={mode === "login" ? "current-password" : "new-password"}
-                required
-              />
-            </label>
-            {mode === "register" ? (
-              <label>
-                <span>确认密码</span>
-                <input
-                  type="password"
-                  value={confirmPassword}
-                  minLength={8}
-                  onChange={(event) => setConfirmPassword(event.target.value)}
-                  autoComplete="new-password"
-                  required
-                />
-              </label>
-            ) : null}
-            {formError || (status === "unauthenticated" && error) ? (
-              <p role="alert" className="auth-error">{formError || error}</p>
-            ) : null}
-            <button className="button primary auth-submit" type="submit" disabled={submitting}>
-              {submitting ? "处理中" : mode === "login" ? "登录" : "注册"}
-            </button>
-          </form>
-        ) : null}
-      </section>
-    </main>
-  );
-}
-
-export function ProfileDialog({
-  user,
-  onCancel,
-  onSave,
-  onChangePassword,
-  getAuthConfig
-}: {
-  user: User;
-  onCancel: () => void;
-  onSave: (input: UpdateCurrentUserProfileInput) => Promise<void>;
-  onChangePassword?: (input: ChangeCurrentUserPasswordInput) => Promise<void>;
-  getAuthConfig?: WiseEffAuthClient["getLocalAuthConfig"];
-}) {
-  const [provider, setProvider] = useState<LocalAuthPublicConfigDto["provider"] | null>(getAuthConfig ? null : onChangePassword ? "local" : "development");
-  const [capabilityError, setCapabilityError] = useState(false);
-  const [capabilityAttempt, setCapabilityAttempt] = useState(0);
-  useEffect(() => {
-    if (!getAuthConfig) return;
-    let active = true;
-    setProvider(null); setCapabilityError(false);
-    void getAuthConfig().then((config) => { if (active) setProvider(config.provider); }).catch(() => { if (active) setCapabilityError(true); });
-    return () => { active = false; };
-  }, [getAuthConfig, capabilityAttempt]);
-  const [name, setName] = useState(user.name);
-  const [title, setTitle] = useState(user.title);
-  const [error, setError] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [currentPassword, setCurrentPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmNewPassword, setConfirmNewPassword] = useState("");
-  const [passwordError, setPasswordError] = useState("");
-  const [passwordSubmitting, setPasswordSubmitting] = useState(false);
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setError("");
-    setSubmitting(true);
-    try {
-      await onSave({ name, title });
-    } catch (saveError) {
-      setError(presentError(saveError, "保存失败，请稍后重试。"));
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  async function submitPassword(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!onChangePassword) {
-      return;
-    }
-    setPasswordError("");
-    if (newPassword !== confirmNewPassword) {
-      setPasswordError("两次输入的密码不一致。");
-      return;
-    }
-    setPasswordSubmitting(true);
-    try {
-      await onChangePassword({ currentPassword, newPassword });
-      setCurrentPassword("");
-      setNewPassword("");
-      setConfirmNewPassword("");
-    } catch (saveError) {
-      setPasswordError(presentError(saveError, "修改密码失败，请稍后重试。"));
-    } finally {
-      setPasswordSubmitting(false);
-    }
-  }
-
-  const busy = submitting || passwordSubmitting;
-
-  return (
-    <ModalDialog open onDismiss={busy ? undefined : onCancel} className="profile-dialog">
-      {({ titleId }) => (
-        <div className="modal-form-contents">
-          <form onSubmit={submit}>
-            <header>
-              <span className="eyebrow">账号</span>
-              <h2 id={titleId}>个人资料</h2>
-              <p>{userAccountIdentifier(user)}</p>
-              {provider === "oidc" ? <p className="auth-field-hint">登录标识由身份提供方管理。姓名和职务仅更新雷泽中的显示资料。</p> : null}
-            </header>
-            <label>
-              <span>姓名</span>
-              <input value={name} onChange={(event) => setName(event.target.value)} required />
-            </label>
-            <label>
-              <span>职务</span>
-              <input value={title} onChange={(event) => setTitle(event.target.value)} required />
-            </label>
-            {error ? <p role="alert" className="auth-error">{error}</p> : null}
-            <footer>
-              <button type="button" className="button profile-dialog__button profile-dialog__button--secondary" onClick={onCancel} disabled={busy}>
-                取消
-              </button>
-              <button type="submit" className="button primary profile-dialog__button profile-dialog__button--primary" disabled={busy}>
-                保存
-              </button>
-            </footer>
-          </form>
-          {capabilityError ? <div role="alert" className="auth-error">无法确认密码修改能力，个人资料仍可保存。<button type="button" className="button ghost" onClick={() => setCapabilityAttempt((value) => value + 1)}>重试账号能力</button></div>
-            : !provider ? <p role="status" className="auth-field-hint">正在确认账号能力…</p>
-            : provider === "oidc" ? <p className="auth-field-hint">密码由身份提供方管理，请在身份系统中修改。</p>
-            : provider !== "local" ? <p className="auth-field-hint">当前登录方式不提供本地密码修改，请联系管理员。</p> : null}
-          {provider === "local" && onChangePassword ? (
-            <form className="profile-dialog__password" onSubmit={submitPassword} aria-labelledby="profile-password-title">
-              <h3 id="profile-password-title">修改密码</h3>
-              <p className="auth-field-hint">更新后当前会话保持登录，其它会话会退出。</p>
-              <label>
-                <span>当前密码</span>
-                <input
-                  type="password"
-                  value={currentPassword}
-                  onChange={(event) => setCurrentPassword(event.target.value)}
-                  autoComplete="current-password"
-                  required
-                />
-              </label>
-              <label>
-                <span>新密码</span>
-                <input
-                  type="password"
-                  value={newPassword}
-                  minLength={8}
-                  onChange={(event) => setNewPassword(event.target.value)}
-                  autoComplete="new-password"
-                  required
-                />
-              </label>
-              <label>
-                <span>确认新密码</span>
-                <input
-                  type="password"
-                  value={confirmNewPassword}
-                  minLength={8}
-                  onChange={(event) => setConfirmNewPassword(event.target.value)}
-                  autoComplete="new-password"
-                  required
-                />
-              </label>
-              {passwordError ? <p role="alert" className="auth-error">{passwordError}</p> : null}
-              <footer>
-                <button type="submit" className="button primary profile-dialog__button profile-dialog__button--primary" disabled={busy}>
-                  更新密码
-                </button>
-              </footer>
-            </form>
-          ) : null}
-        </div>
-      )}
-    </ModalDialog>
   );
 }
 

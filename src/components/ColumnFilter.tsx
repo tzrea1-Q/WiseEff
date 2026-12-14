@@ -1,10 +1,14 @@
+import { Button, Checkbox } from "antd";
 import { Funnel } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 
 import { TreeFilterOptions } from "@/components/common/TreeFilterOptions";
 import { ProjectTree } from "@/components/common/ProjectTree";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { canonicalizeTreeFilterSelection, type TreeFilterNode } from "@/domain/tree-filter/treeFilter";
+import "./table-controls.css";
 
 /**
  * Standard table-header multi-select filter (quiet funnel + checkbox menu).
@@ -136,22 +140,20 @@ export function ColumnFilter(props: ColumnFilterProps) {
   const renderOption = (value: string) => {
     if (props.mode === "tree") return null;
     const optionLabel = props.renderLabel?.(value) ?? value;
-    return <label key={value}>
-      <input type="checkbox" aria-label={optionLabel} checked={props.selectedValues.includes(value)}
-        onChange={() => props.onToggle(value)} />
-      <span>{optionLabel}</span>
-    </label>;
+    return <Checkbox key={value} aria-label={optionLabel} checked={props.selectedValues.includes(value)}
+      onChange={() => props.onToggle(value)}>{optionLabel}</Checkbox>;
   };
 
   return (
-    <div className={`parameters-column-filter parameters-column-filter--${align}`} ref={rootRef}>
-      <button
+    <DesignProvider><div className={`parameters-column-filter parameters-column-filter--${align}`} ref={rootRef}>
+      <Button
+        {...actionStyle("ghost", props.compact ? "default" : "sm")}
         ref={triggerRef}
         aria-expanded={open}
         aria-label={`筛选${label}`}
         className={`parameters-column-filter__trigger${props.compact ? " compact-filter-control" : ""}${selectedCount > 0 ? " active" : ""}`}
         data-compact-control={props.compact ? "filter" : undefined}
-        type="button"
+        htmlType="button"
         onClick={(event) => {
           event.stopPropagation();
           setOpen((current) => !current);
@@ -165,7 +167,7 @@ export function ColumnFilter(props: ColumnFilterProps) {
       >
         <Funnel size={13} aria-hidden="true" />
         {selectedCount > 0 ? <span>{selectedCount}</span> : null}
-      </button>
+      </Button>
       {open ? (
         <div
           className="parameters-column-filter__menu parameters-column-filter__menu--fixed"
@@ -175,9 +177,12 @@ export function ColumnFilter(props: ColumnFilterProps) {
         >
           <div className="parameters-column-filter__menu-head">
             <strong>{label}</strong>
-            <button type="button" onClick={onClear} disabled={selectedCount === 0}>
+            <Button {...actionStyle("link", "sm")} htmlType="button" onClick={() => {
+              triggerRef.current?.focus();
+              onClear();
+            }} disabled={selectedCount === 0}>
               清除
-            </button>
+            </Button>
           </div>
           <div className={`parameters-column-filter__options${isTreeMode ? " parameters-column-filter__options--tree" : ""}`}>
             {isTreeMode ? (
@@ -203,6 +208,6 @@ export function ColumnFilter(props: ColumnFilterProps) {
           </div>
         </div>
       ) : null}
-    </div>
+    </div></DesignProvider>
   );
 }

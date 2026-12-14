@@ -2,7 +2,7 @@ import { Button, Checkbox, Input } from "antd";
 import { actionStyle } from "@/components/design-system/actionStyle";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { Copy, Eye, Pencil, RotateCcw, RotateCw, Send } from "lucide-react";
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, memo, useCallback, useEffect, useMemo, useState } from "react";
 import { canPerform } from "@/app/permissions";
 import { migrateLegacyRoleId } from "@/domain/users/types";
 import { presentError } from "@/infrastructure/http/presentError";
@@ -241,6 +241,86 @@ function DebugCurrentValueCell({ row, connected }: { row: RuntimeRow; connected:
     </>
   );
 }
+
+// Session updates replace changed rows. Keep the controls in other rows
+// mounted without rerendering them for every detail edit or readback.
+const DebugNodeRow = memo(function DebugNodeRow({
+  row, connected, selected, modulePath, onToggle, onOpen
+}: {
+  row: RuntimeRow;
+  connected: boolean;
+  selected: boolean;
+  modulePath: string;
+  onToggle: (id: string) => void;
+  onOpen: (row: RuntimeRow) => void;
+}) {
+  const subtitle = nodeRowSubtitle(row);
+  const writable = canWrite(row);
+  const unavailable = bindingUnavailableReason(row);
+  return (
+    <tr>
+      <td data-label="选择">
+        <Checkbox
+          aria-label={`选择 ${row.name}`}
+          checked={selected}
+          disabled={!writable}
+          onChange={() => onToggle(row.id)}
+        />
+      </td>
+      <td data-label="参数名称">
+        <strong>{row.name}</strong>
+        {row.protectedReferenceKind === "canonical-pin"
+          || (row.protectedReferenceReason && row.protectedReferenceReason !== "missing-binding") ? <small
+          className="node-canonical-reference"
+          data-testid={`node-canonical-reference-${row.id}`}
+          aria-label={canonicalAssociationLabel(row)}
+        >
+          {canonicalAssociationLabel(row)}
+        </small> : null}
+        {subtitle ? <small>{subtitle}</small> : null}
+      </td>
+      <td data-label="模块">
+        <span
+          className="node-debug-module-cell"
+          title={modulePath}
+        >
+          {modulePath || "未分类"}
+        </span>
+      </td>
+      <td className="mono" data-label="当前值">
+        <DebugCurrentValueCell row={row} connected={connected} />
+        {unavailable ? <small className="node-row-error">{unavailable}</small> : null}
+        {row.error ? <small className="node-row-error" title={row.error}>{nodeErrorSummary(row.error)}</small> : null}
+      </td>
+      <td data-label="目标写入值">
+        {writable ? (
+          !row.draftValue ? <span className="node-value-placeholder">未设置</span> : isComplexDebugParameter(row) ? (
+            <DebugTableValuePreview value={row.draftValue} row={row} />
+          ) : (
+            <DebugTableValueText value={row.draftValue} />
+          )
+        ) : (
+          <span>{row.accessMode === "WO" ? "只写（安全写入不可用）" : "只读"}</span>
+        )}
+      </td>
+      <td data-label="状态"><NodeRowStatus row={row} /></td>
+      <td className="parameter-row-actions" data-label="操作">
+        <Button {...actionStyle("ghost", "sm")}
+          className="icon-button parameter-row-edit"
+          htmlType="button"
+          aria-label={`${writable ? "查看/修改" : "查看详情"} ${row.name}`}
+          title={writable ? "查看/修改" : "查看详情"}
+          onClick={(event) => {
+            event.currentTarget.focus();
+            onOpen(row);
+          }}
+        >
+          {writable ? <Pencil size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />}
+        </Button>
+      </td>
+    </tr>
+  );
+});
 
 function readbackOutcomeLabel(row: RuntimeRow) {
   if (row.readbackOutcome === "observed") return row.lastReadValue === undefined ? "已回读" : "已回读 · 返回值见当前值";
@@ -506,15 +586,15 @@ export function NodeDebuggingPage({
   const editingRow = editingRowId ? rows.find((row) => row.id === editingRowId) ?? null : null;
   const editingDirty = Boolean(editingRow && editingValue !== editingRow.draftValue);
   const closeEditor = () => setEditingRowId(null);
-  const guardEditorChange = (action: () => void) => {
+  const guardEditorChange = useCallback((action: () => void) => {
     if (editingDirty) setDiscardAction(() => action);
     else action();
-  };
-  const openEditor = (row: RuntimeRow) => guardEditorChange(() => {
+  }, [editingDirty]);
+  const openEditor = useCallback((row: RuntimeRow) => guardEditorChange(() => {
     setEditingValue(row.draftValue);
     setPathCopyResult(null);
     setEditingRowId(row.id);
-  });
+  }), [guardEditorChange]);
   const copyNodePath = async (path: string) => {
     try {
       await navigator.clipboard.writeText(path);
@@ -719,73 +799,11 @@ export function NodeDebuggingPage({
                   </tr>
                 </thead>
                 <tbody>
-                  {visibleRows.slice(start, end).map((row) => {
-                    const subtitle = nodeRowSubtitle(row);
-                    const modulePath = modulePathLabelForDebugNode(row, moduleNodes);
-                    return (
-                    <tr key={row.id}>
-                      <td data-label="选择">
-                        <Checkbox
-                          aria-label={`选择 ${row.name}`}
-                          checked={selectedIdSet.has(row.id)}
-                          disabled={!canWrite(row)}
-                          onChange={() => session.toggleSelect(row.id)}
-                        />
-                      </td>
-                      <td data-label="参数名称">
-                        <strong>{row.name}</strong>
-                        {row.protectedReferenceKind === "canonical-pin"
-                          || (row.protectedReferenceReason && row.protectedReferenceReason !== "missing-binding") ? <small
-                          className="node-canonical-reference"
-                          data-testid={`node-canonical-reference-${row.id}`}
-                          aria-label={canonicalAssociationLabel(row)}
-                        >
-                          {canonicalAssociationLabel(row)}
-                        </small> : null}
-                        {subtitle ? <small>{subtitle}</small> : null}
-                      </td>
-                      <td data-label="模块">
-                        <span
-                          className="node-debug-module-cell"
-                          title={modulePath}
-                        >
-                          {modulePath || "未分类"}
-                        </span>
-                      </td>
-                      <td className="mono" data-label="当前值">
-                        <DebugCurrentValueCell row={row} connected={connected} />
-                        {bindingUnavailableReason(row) ? <small className="node-row-error">{bindingUnavailableReason(row)}</small> : null}
-                        {row.error ? <small className="node-row-error" title={row.error}>{nodeErrorSummary(row.error)}</small> : null}
-                      </td>
-                      <td data-label="目标写入值">
-                        {canWrite(row) ? (
-                          !row.draftValue ? <span className="node-value-placeholder">未设置</span> : isComplexDebugParameter(row) ? (
-                            <DebugTableValuePreview value={row.draftValue} row={row} />
-                          ) : (
-                            <DebugTableValueText value={row.draftValue} />
-                          )
-                        ) : (
-                          <span>{row.accessMode === "WO" ? "只写（安全写入不可用）" : "只读"}</span>
-                        )}
-                      </td>
-                      <td data-label="状态"><NodeRowStatus row={row} /></td>
-                      <td className="parameter-row-actions" data-label="操作">
-                        <Button {...actionStyle("ghost", "sm")}
-                          className="icon-button parameter-row-edit"
-                          htmlType="button"
-                          aria-label={`${canWrite(row) ? "查看/修改" : "查看详情"} ${row.name}`}
-                          title={canWrite(row) ? "查看/修改" : "查看详情"}
-                          onClick={(event) => {
-                            event.currentTarget.focus();
-                            openEditor(row);
-                          }}
-                        >
-                          {canWrite(row) ? <Pencil size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />}
-                        </Button>
-                      </td>
-                    </tr>
-                    );
-                  })}
+                  {visibleRows.slice(start, end).map((row) => (
+                    <DebugNodeRow key={row.id} row={row} connected={connected}
+                      selected={selectedIdSet.has(row.id)} modulePath={modulePathLabelForDebugNode(row, moduleNodes)}
+                      onToggle={session.toggleSelect} onOpen={openEditor} />
+                  ))}
                 </tbody>
               </table>
             </HorizontalDragScroll>

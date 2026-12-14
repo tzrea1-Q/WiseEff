@@ -4,6 +4,37 @@ import { describe, expect, it, vi } from "vitest";
 import { ColumnFilter } from "./ColumnFilter";
 
 describe("ColumnFilter", () => {
+  it("keeps flat checkbox and clear actions keyboard accessible in a form", async () => {
+    const user = userEvent.setup();
+    const submit = vi.fn();
+    const onToggle = vi.fn();
+    const onClear = vi.fn();
+    render(<form onSubmit={submit}>
+      <ColumnFilter compact label="状态" groupLabel="状态筛选" values={["open", "done"]} selectedValues={["open"]}
+        renderLabel={value => value === "open" ? "待处理" : "已完成"} onToggle={onToggle} onClear={onClear} />
+    </form>);
+
+    const trigger = screen.getByRole("button", { name: "筛选状态" });
+    expect(trigger).toHaveAttribute("data-compact-control", "filter");
+    trigger.focus();
+    await user.keyboard("{ArrowDown}");
+    await user.tab();
+    expect(screen.getByRole("button", { name: "清除" })).toHaveFocus();
+    await user.tab();
+    const option = screen.getByRole("checkbox", { name: "待处理" });
+    expect(option).toBeChecked();
+    expect(option).toHaveFocus();
+    await user.keyboard(" ");
+    expect(onToggle).toHaveBeenCalledExactlyOnceWith("open");
+    await user.tab({ shift: true });
+    await user.keyboard("{Enter}");
+    expect(onClear).toHaveBeenCalledOnce();
+    expect(trigger).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(submit).not.toHaveBeenCalled();
+  });
+
   it("opens a compact header menu and toggles checkbox values", async () => {
     const onToggle = vi.fn();
     const onClear = vi.fn();

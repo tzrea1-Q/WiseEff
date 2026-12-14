@@ -1,0 +1,37 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { expect, it, vi } from "vitest";
+import { ApiAuthPage } from "./ApiAuthPage";
+
+it("keeps focus on failed login and isolates passwords when switching account forms by keyboard", async () => {
+  const user = userEvent.setup();
+  let fail!: (reason: Error) => void;
+  const login = vi.fn(() => new Promise<never>((_, reject) => { fail = reject; }));
+  const register = vi.fn();
+  render(<ApiAuthPage error="" onAuthenticated={vi.fn()} authClient={{ getCurrentAuthContext: vi.fn(), login, register }} />);
+  const loginTab = screen.getByRole("tab", { name: "登录" });
+  const registerTab = screen.getByRole("tab", { name: "注册" });
+  await user.type(screen.getByLabelText("用户名"), "sample");
+  const password = screen.getByLabelText("密码");
+  await user.type(password, "example-login{Enter}");
+  expect(password).toHaveFocus();
+  expect(password).toHaveAttribute("readonly");
+  expect(registerTab).toBeDisabled();
+  await user.keyboard("{Enter}");
+  expect(login).toHaveBeenCalledOnce();
+  fail(new Error("offline"));
+  await screen.findByRole("alert");
+  expect(password).toHaveFocus();
+  expect(password).toHaveValue("example-login");
+  loginTab.focus();
+  await user.keyboard("{ArrowRight}");
+  await waitFor(() => expect(registerTab).toHaveFocus());
+  await user.keyboard("{Enter}");
+  expect(screen.getByRole("tabpanel", { name: "注册" })).toBeVisible();
+  expect(screen.getByLabelText("用户名")).toHaveValue("sample");
+  expect(screen.getByLabelText("密码")).toHaveValue("");
+  await user.type(screen.getByLabelText("密码"), "example-registration");
+  await user.click(loginTab);
+  expect(screen.getByLabelText("密码")).toHaveValue("");
+  expect(register).not.toHaveBeenCalled();
+});

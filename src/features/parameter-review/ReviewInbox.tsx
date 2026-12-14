@@ -11,7 +11,7 @@ import { buildParameterModuleFilterNodes } from "@/application/parameters/buildM
 import { ColumnFilter } from "@/components/ColumnFilter";
 import { toggleFilterValue, uniqueFilterValues } from "@/components/tableFilterUtils";
 import { SectionEmpty, SectionError, SectionSkeleton } from "@/components/common/SectionState";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { HorizontalDragScroll } from "@/components/HorizontalDragScroll";
 import { TabPanel } from "@/components/ui/tab-panel";
 import { ViewSwitch } from "@/components/ui/view-switch";
 import { formatAbsolute, formatRelativeOrAbsolute } from "@/domain/format/formatDateTime";
@@ -81,6 +81,40 @@ type Props = Pick<PageProps, "runtimeMode" | "sessionPermissions" | "sessionRole
 };
 
 const typeLabels = { all: "全部类型", value: "软件配置", source: "DTS 来源修改", member: "配置文件移除", legacy: "参数与节点" };
+
+// The queue navigates the full filtered set with one tab stop and a separate
+// Enter target in the detail pane. Keep its rows in one scrollport.
+function ReviewQueueTable({ label, empty, view, selectable, selectAll, children }: {
+  label: string;
+  empty: boolean;
+  view: ReviewInboxRow["view"];
+  selectable: boolean;
+  selectAll: ReactNode;
+  children: ReactNode;
+}) {
+  return <div className={empty ? "review-inbox__empty-table" : "table-wrap review-table-wrap"}>
+    <HorizontalDragScroll data-slot="table-container" className="relative w-full overflow-x-auto">
+      <table aria-label={label} id="review-queue-table" className="text-sm">
+        {!empty && <>
+          <colgroup>
+            {selectable && <col className="review-inbox__selection-column" />}
+            <col className="review-inbox__summary-column" />
+            <col className="review-inbox__time-column" />
+            <col className="review-inbox__status-column" />
+          </colgroup>
+          <thead className="[&_th]:h-10 [&_th]:text-left [&_th]:align-middle"><tr>
+            {selectable && <th scope="col">{selectAll}</th>}
+            <th scope="col">变更</th>
+            <th scope="col">{view === "history" ? "处理时间" : "提交时间"}</th>
+            <th scope="col">状态</th>
+          </tr></thead>
+        </>}
+        <tbody>{children}</tbody>
+      </table>
+    </HorizontalDragScroll>
+  </div>;
+}
+
 const searchProfile: SearchProfile<ReviewInboxRow> = { fields: [
   { name: "request", weight: 5, getValues: (row) => [row.id, row.title, row.objectLabel, row.changeSummary] },
   { name: "context", weight: 2, getValues: (row) => [row.project, row.module, row.submitter, row.assignedTo, row.status] }
@@ -425,25 +459,19 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
         {metadataLoading ? <SectionSkeleton label="正在加载请求关联的项目参数…" /> : null}
         {failedMetadataProjects.length > 0 ? <SectionError message="部分请求的关联参数加载失败。" onRetry={refreshMetadata} /> : null}
         {view === "pending" && visibleRows.some((row) => row.kind === "legacy") ? queueActions : null}
-        {visibleRows.length ? <div className="table-wrap review-table-wrap"><Table aria-label={queueLabel} id="review-queue-table">
-          <colgroup>
-            {renderRowSelection ? <col className="review-inbox__selection-column" /> : null}
-            <col className="review-inbox__summary-column" /><col className="review-inbox__time-column" /><col className="review-inbox__status-column" />
-          </colgroup>
-          <TableHeader><TableRow>
-          {renderRowSelection ? <TableHead>{selectAll}</TableHead> : null}
-          <TableHead>变更</TableHead><TableHead>{view === "history" ? "处理时间" : "提交时间"}</TableHead><TableHead>状态</TableHead>
-        </TableRow></TableHeader><TableBody>{visibleRows.map((row) => <TableRow key={`${row.kind}:${row.id}`} data-review-row-id={row.id}
+        {visibleRows.length > 0 || (!reading && !incomplete) ? <ReviewQueueTable label={queueLabel} view={view}
+          empty={!visibleRows.length} selectable={Boolean(renderRowSelection)} selectAll={selectAll}>
+        {visibleRows.length ? visibleRows.map((row) => <tr key={`${row.kind}:${row.id}`} data-review-row-id={row.id}
           aria-selected={selected?.id === row.id} tabIndex={selected?.id === row.id ? 0 : -1} className={selected?.id === row.id ? "selected-row" : ""}
           onClick={() => select(row.id)} onKeyDown={(event) => {
-            if (event.target !== event.currentTarget) return;
+            if (interactionBusy || event.target !== event.currentTarget) return;
             if (event.key === " " || event.key === "Enter") {
               event.preventDefault(); select(row.id);
               if (event.key === "Enter") detailRef.current?.focus();
             }
           }}>
-          {renderRowSelection ? <TableCell>{renderRowSelection(row)}</TableCell> : null}
-          <TableCell className="change-cell">
+          {renderRowSelection ? <td>{renderRowSelection(row)}</td> : null}
+          <td className="change-cell">
             {row.projectId !== projectId ? <span className="review-inbox__project" title={projectPath(row.projectId, row.project)}><FolderKanban size={13} aria-hidden="true" />{projectPath(row.projectId, row.project)}</span> : null}
             <span className="review-inbox__summary">
             <ReviewDetailButton title={row.title} objectLabel={row.objectLabel} disabled={interactionBusy}
@@ -457,13 +485,12 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
             <span className="review-inbox__people" title={`提交人：${row.submitter}${row.view === "pending" && row.assignedTo ? `；指派给：${row.assignedTo}` : row.handledBy ? `；实际处理人：${row.handledBy}` : ""}`}>
               {mineOnly ? "我" : row.submitter}{row.view === "pending" && row.assignedTo ? <> <ArrowRight size={12} aria-hidden="true" /> {row.assignedTo}</> : row.handledBy ? <> · {row.handledBy} 处理</> : null}
             </span>
-          </TableCell>
-          <TableCell>{(view === "history" ? row.handledAt : row.createdAt) ? <time dateTime={view === "history" ? row.handledAt : row.createdAt}
+          </td>
+          <td>{(view === "history" ? row.handledAt : row.createdAt) ? <time dateTime={view === "history" ? row.handledAt : row.createdAt}
             title={formatAbsolute((view === "history" ? row.handledAt : row.createdAt)!)}>{formatRelativeOrAbsolute((view === "history" ? row.handledAt : row.createdAt)!)}</time>
-            : view === "history" ? "未记录" : "提交时间未记录"}</TableCell>
-          <TableCell><span className="review-inbox__status" data-tone={row.view === "pending" ? "pending" : /驳回|打回|拒绝/.test(row.status) ? "danger" : /通过|批准|合入/.test(row.status) ? "success" : "neutral"}>{row.status}</span></TableCell>
-        </TableRow>)}</TableBody></Table></div> : null}
-        {!visibleRows.length && !loading && !legacyLoading && !error && !legacyError ? <div className="review-inbox__empty-table"><Table aria-label={queueLabel} id="review-queue-table"><TableBody><TableRow><TableCell>
+            : view === "history" ? "未记录" : "提交时间未记录"}</td>
+          <td><span className="review-inbox__status" data-tone={row.view === "pending" ? "pending" : /驳回|打回|拒绝/.test(row.status) ? "danger" : /通过|批准|合入/.test(row.status) ? "success" : "neutral"}>{row.status}</span></td>
+        </tr>) : <tr><td>
           <SectionEmpty icon={filtered ? <SearchX aria-hidden="true" /> : view === "pending" ? <Inbox aria-hidden="true" /> : <History aria-hidden="true" />}
             message={filtered ? "没有符合当前筛选条件的请求" : view === "pending" ? mineOnly ? "暂无审核中的提交" : "暂无待审核请求" : mineOnly ? "暂无已处理提交" : "暂无已处理记录"}
             actionLabel={filtered ? "清除筛选" : view === "pending" && historyCount > 0 ? mineOnly ? "查看已处理提交" : "查看已处理记录" : undefined}
@@ -471,7 +498,8 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
           {filtered || mineOnly || view === "history" ? <p className="review-inbox__empty-description">{filtered ? "调整或清除筛选条件可查看其他请求。" : mineOnly ? view === "pending" ? "在项目参数工作台保存草稿并提交审核后，可在这里跟踪进度。" : "审核通过、被驳回或已撤回的提交会保留在这里。"
             : "已批准、驳回或撤回的请求会保留在这里。"}</p> : null}
           {mineOnly && onNavigate ? <ReviewStartAction onStart={() => onNavigate(projectId ? `/parameters?project=${encodeURIComponent(projectId)}` : "/parameters")} /> : null}
-        </TableCell></TableRow></TableBody></Table></div> : null}
+        </td></tr>}
+        </ReviewQueueTable> : null}
       </TabPanel>
       <div role="tabpanel" id={`${tabsId}-${view === "pending" ? "history" : "pending"}-panel`}
         aria-labelledby={`${tabsId}-${view === "pending" ? "history" : "pending"}-tab`} hidden />

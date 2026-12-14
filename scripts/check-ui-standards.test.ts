@@ -536,6 +536,13 @@ describe("Ant Design boundary", () => {
 });
 
 describe("legacy UI inventory", () => {
+  it("requires the account layout to be rendered and keeps the shell free of new inputs", () => {
+    const page = "src/features/account/ApiAuthPage.tsx";
+    const layout = 'import { AccountAccessPage as Access } from "@/components/layout/AccountAccessPage";';
+    expect(checkLegacyUsage(page, layout + "const view = <Access />;")).toEqual([]);
+    expect(checkLegacyUsage(page, layout + "const view = <main />;")[0]?.detail).toMatch(/shared page template/);
+    expect(checkLegacyUsage("src/App.tsx", "const field = <input />;")[0]?.detail).toMatch(/Legacy input/);
+  });
   it("blocks indirect re-exports and reports lower limits without counting CSS", () => {
     expect(checkLegacyUsage("src/features/legacy.ts", 'export { Button } from "@/components/ui/button";')).toHaveLength(1);
     expect(checkLegacyUsage("src/app/routes.ts", 'import "@/components/ui/view-switch.css";')).toEqual([]);

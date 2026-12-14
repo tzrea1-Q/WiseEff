@@ -1,12 +1,36 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ProfileDialog } from "./App";
+import { ProfileDialog } from "./features/account/ProfileDialog";
 import { initialState } from "@/infrastructure/mock/prototypeState";
 
 const user = initialState.users[0];
 afterEach(cleanup);
 describe("authentication-aware profile dialog", () => {
+  it("keeps keyboard focus in the form during a failed save and allows retry", async () => {
+    const keyboard = userEvent.setup();
+    let fail!: (error: Error) => void;
+    const onSave = vi.fn().mockImplementationOnce(() => new Promise<void>((_, reject) => { fail = reject; }))
+      .mockResolvedValue(undefined);
+    const onCancel = vi.fn();
+    render(<ProfileDialog user={user} onSave={onSave} onCancel={onCancel} onChangePassword={vi.fn()} />);
+    const title = screen.getByLabelText("职务");
+    await keyboard.clear(title);
+    await keyboard.type(title, "负责人{Enter}");
+    expect(title).toHaveFocus();
+    expect(title).toHaveAttribute("readonly");
+    expect(screen.getByRole("button", { name: "更新密码" })).toBeDisabled();
+    await keyboard.keyboard("{Escape}{Enter}");
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(onSave).toHaveBeenCalledOnce();
+    fail(new Error("offline"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("保存失败");
+    expect(title).toHaveFocus();
+    expect(title).not.toHaveAttribute("readonly");
+    await keyboard.click(screen.getByRole("button", { name: "保存" }));
+    expect(onSave).toHaveBeenLastCalledWith({ name: user.name, title: "负责人" });
+    expect(onSave).toHaveBeenCalledTimes(2);
+  });
   it("lets an OIDC user edit application display fields without offering a local password or an invented identity-provider URL", async () => {
     const onSave = vi.fn().mockResolvedValue(undefined), onChangePassword = vi.fn();
     render(<ProfileDialog user={user} onCancel={vi.fn()} onSave={onSave} onChangePassword={onChangePassword}
@@ -32,6 +56,7 @@ describe("authentication-aware profile dialog", () => {
     fireEvent.change(screen.getByLabelText("确认新密码"), { target: { value: "new-password" } });
     await userEvent.click(screen.getByRole("button", { name: "更新密码" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("修改密码失败");
+    expect(screen.getByLabelText("当前密码")).toHaveFocus();
     expect(screen.getByLabelText("当前密码")).toHaveValue("old-password");
     await userEvent.click(screen.getByRole("button", { name: "更新密码" }));
     await waitFor(() => expect(screen.getByLabelText("当前密码")).toHaveValue(""));
@@ -45,5 +70,6 @@ describe("authentication-aware profile dialog", () => {
     expect(screen.queryByLabelText("当前密码")).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "重试账号能力" }));
     expect(await screen.findByText(/密码由身份提供方管理/)).toBeVisible();
+    expect(screen.getByRole("heading", { name: "个人资料" })).toHaveFocus();
   });
 });

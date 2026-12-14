@@ -29,6 +29,15 @@ import { createMockKnowledgeFixtures, createMockKnowledgeRepository } from "./in
 const expectedBridgeDownloadBase = resolveWiseEffApiBaseUrl().replace(/\/$/, "");
 
 const userState = { ...initialState, activeRoleId: "user" };
+
+// Each readable node adds a gateway read and a table update. Keep the real
+// node metadata and runtime, with just the nodes involved in each scenario.
+function withDebugNodes(...ids: string[]) {
+  const debugParameters = userState.debugParameters.filter((node) => ids.includes(node.id));
+  if (debugParameters.length !== ids.length) throw new Error(`Missing fixture for ${ids.join(", ")}`);
+  return { ...userState, debugParameters };
+}
+
 const apiSession = {
   id: "api-session-1",
   projectId: userState.activeProjectId,
@@ -1557,7 +1566,7 @@ describe("/node-debugging", () => {
       .spyOn(globalThis, "fetch")
       .mockImplementation(vi.fn(async () => new Response(JSON.stringify({ ok: true }))) as typeof fetch);
     const gateway = createTestDebuggingGateway();
-    renderApp({ initialAppState: userState, runtimeMode: "mock", ports: { debuggingGateway: gateway } });
+    renderApp({ initialAppState: withDebugNodes("dbg-charge-input-current"), runtimeMode: "mock", ports: { debuggingGateway: gateway } });
     await screen.findByText(mockStoryConnectedLabel);
 
     const row = findRowByText("charger.input_current_limit_ma");
@@ -1723,7 +1732,7 @@ describe("/node-debugging", () => {
   });
 
   it("仅将状态筛选合并到表头，搜索框仍独立存在", async () => {
-    renderApp({ initialAppState: userState, runtimeMode: "mock" });
+    renderApp({ initialAppState: withDebugNodes("dbg-charge-input-current", "dbg-trickle-start"), runtimeMode: "mock" });
 
     await screen.findByText(mockStoryConnectedLabel);
 
@@ -1732,14 +1741,16 @@ describe("/node-debugging", () => {
 
     expect(screen.queryByRole("button", { name: "筛选访问模式" })).not.toBeInTheDocument();
 
-    const moduleHeader = screen.getByRole("columnheader", { name: /模块/ });
+    const header = within(screen.getByRole("table").querySelector("thead")!);
+    const moduleHeader = header.getByRole("columnheader", { name: /模块/ });
     expect(within(moduleHeader).getByRole("button", { name: "筛选模块", expanded: false })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "模块筛选", expanded: false })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "筛选状态" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "不可用" }));
+    const statusFilter = header.getByRole("button", { name: "筛选状态" });
+    fireEvent.click(statusFilter);
+    fireEvent.click(header.getByRole("checkbox", { name: "不可用" }));
 
-    expect(screen.getByRole("button", { name: "筛选状态" })).toHaveClass("active");
+    expect(statusFilter).toHaveClass("active");
     expect(findRowByText("charger.trickle_switch_soc")).toBeInTheDocument();
     expect(screen.queryByText("charger.input_current_limit_ma")).not.toBeInTheDocument();
   });
@@ -1758,30 +1769,21 @@ describe("/node-debugging", () => {
   });
 
   it("仅支持从状态表头筛选节点参数", async () => {
-    renderApp({ initialAppState: userState, runtimeMode: "mock" });
+    renderApp({ initialAppState: withDebugNodes("dbg-charge-input-current", "dbg-trickle-start"), runtimeMode: "mock" });
 
     await screen.findByText(mockStoryConnectedLabel);
 
-    const headers: Array<[string, string, string | RegExp]> = [
-      ["状态", "筛选状态", "不可用"]
-    ];
+    const header = within(screen.getByRole("table").querySelector("thead")!);
+    const statusHeader = header.getByRole("columnheader", { name: /状态/ });
+    const statusFilter = within(statusHeader).getByRole("button", { name: "筛选状态" });
+    fireEvent.click(statusFilter);
+    expect(within(statusHeader).getByRole("checkbox", { name: "不可用" })).toBeInTheDocument();
+    fireEvent.click(statusFilter);
+    expect(statusFilter).toHaveAttribute("aria-expanded", "false");
 
-    for (const [headerName, buttonName, optionName] of headers) {
-      const header = screen.getByRole("columnheader", { name: new RegExp(headerName) });
-      const button = within(header).getByRole("button", { name: buttonName });
-      fireEvent.click(button);
-      expect(within(header).getByRole("checkbox", { name: optionName })).toBeInTheDocument();
-      fireEvent.click(button);
-    }
+    expect(screen.queryAllByRole("button", { name: /^筛选(参数名称|访问模式|当前值|目标写入值|范围)$/ })).toHaveLength(0);
 
-    expect(screen.queryByRole("button", { name: "筛选参数名称" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "筛选访问模式" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "筛选当前值" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "筛选目标写入值" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "筛选范围" })).not.toBeInTheDocument();
-
-    const statusHeader = screen.getByRole("columnheader", { name: /状态/ });
-    fireEvent.click(within(statusHeader).getByRole("button", { name: "筛选状态" }));
+    fireEvent.click(statusFilter);
     fireEvent.click(within(statusHeader).getByRole("checkbox", { name: "不可用" }));
 
     expect(findRowByText("charger.trickle_switch_soc")).toBeInTheDocument();
@@ -1789,7 +1791,7 @@ describe("/node-debugging", () => {
   });
 
   it("shows a hierarchical module column and filters rows by a selected module subtree", async () => {
-    const debugParameters = userState.debugParameters.map((parameter) => {
+    const debugParameters = withDebugNodes("dbg-charge-input-current", "dbg-battery-impedance", "dbg-thermal-foldback").debugParameters.map((parameter) => {
       const modulePath = parameter.module === "Charging Policy"
         ? ["Power", "Charging Policy"]
         : parameter.module === "Battery Safety"
@@ -1823,7 +1825,7 @@ describe("/node-debugging", () => {
 
   it("uses the module navigator to browse a selected module subtree", async () => {
     mockFetchSequence([]);
-    const debugParameters = userState.debugParameters.map((parameter) => {
+    const debugParameters = withDebugNodes("dbg-charge-input-current", "dbg-battery-impedance", "dbg-thermal-foldback").debugParameters.map((parameter) => {
       const modulePath = parameter.module === "Battery Safety"
         ? ["Power", "Charging Policy", "Battery Safety"]
         : ["Power", parameter.module];
@@ -1938,7 +1940,7 @@ describe("/node-debugging", () => {
   });
 
   it("shows read-only node details without a write input", async () => {
-    renderApp({ initialAppState: userState, runtimeMode: "mock" });
+    renderApp({ initialAppState: withDebugNodes("dbg-battery-impedance"), runtimeMode: "mock" });
     await screen.findByText(mockStoryConnectedLabel);
 
     const row = findRowByText("battery.impedance_mohm");
@@ -1955,7 +1957,7 @@ describe("/node-debugging", () => {
   });
 
   it("writes and observes RW nodes from the detail sheet", async () => {
-    renderApp({ initialAppState: userState, runtimeMode: "mock" });
+    renderApp({ initialAppState: withDebugNodes("dbg-charge-input-current"), runtimeMode: "mock" });
     await screen.findByText(mockStoryConnectedLabel);
 
     const row = findRowByText("charger.input_current_limit_ma");
@@ -1973,7 +1975,7 @@ describe("/node-debugging", () => {
 
   it("stashes detail edits and writes selected pending nodes in bulk", async () => {
     const gateway = createTestDebuggingGateway();
-    renderApp({ initialAppState: userState, runtimeMode: "mock", ports: { debuggingGateway: gateway } });
+    renderApp({ initialAppState: withDebugNodes("dbg-charge-input-current", "dbg-cell-temp-limit"), runtimeMode: "mock", ports: { debuggingGateway: gateway } });
     await screen.findByText(mockStoryConnectedLabel);
 
     const row = findRowByText("charger.input_current_limit_ma");
@@ -1988,7 +1990,8 @@ describe("/node-debugging", () => {
     expect(within(row).getByRole("checkbox", { name: /选择 充电输入限流/ })).toBeChecked();
     expect(screen.getByText("已选 1 项")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /下发选中 \(1\)/ }));
+    const toolbar = within(screen.getByRole("group", { name: "工作台操作" }));
+    fireEvent.click(toolbar.getByRole("button", { name: /下发选中 \(1\)/ }));
 
     // The selected node is High risk, so the same aggregate confirmation as API mode
     // gates the batch before anything is written (mock-mode behavior gain, ADR-0002).
@@ -2173,11 +2176,12 @@ describe("/node-debugging", () => {
 
   it("preserves long multiline pasted drafts for ordinary nodes after staging and reopening", async () => {
     const user = userEvent.setup();
-    renderApp({ initialAppState: userState, runtimeMode: "mock" });
+    renderApp({ initialAppState: withDebugNodes("dbg-charge-input-current"), runtimeMode: "mock" });
     await screen.findByText(mockStoryConnectedLabel);
     const open = () => within(findRowByText("charger.input_current_limit_ma")).getByRole("button", { name: /查看\/修改/ });
     await user.click(open());
-    const editor = within(getNodeDetailDialog()).getByLabelText("目标写入值");
+    const detail = within(getNodeDetailDialog());
+    const editor = detail.getByLabelText("目标写入值");
     expect(editor.tagName).toBe("TEXTAREA");
     expect(editor).toHaveAttribute("rows", "3");
     expect(editor).toHaveAttribute("wrap", "soft");
@@ -2187,13 +2191,13 @@ describe("/node-debugging", () => {
     await user.paste(value);
     expect(editor).toHaveValue(value);
     expect(editor).toHaveAttribute("rows", "16");
-    await user.click(within(getNodeDetailDialog()).getByRole("button", { name: "暂存" }));
+    await user.click(detail.getByRole("button", { name: "暂存" }));
     await user.click(open());
     expect(within(getNodeDetailDialog()).getByLabelText("目标写入值")).toHaveValue(value);
   });
 
   it("uses a multiline target value editor for complex writes", async () => {
-    renderApp({ initialAppState: userState, runtimeMode: "mock" });
+    renderApp({ initialAppState: withDebugNodes("dbg-charge-policy-json"), runtimeMode: "mock" });
     await screen.findByText(mockStoryConnectedLabel);
 
     const row = findRowByText("charger.policy_overlay_json");
@@ -2331,7 +2335,7 @@ describe("/node-debugging", () => {
         }
       })
     });
-    renderNodeDebuggingPage({ state: userState, debuggingActions });
+    renderNodeDebuggingPage({ state: withDebugNodes("dbg-charge-policy-json"), debuggingActions });
     await screen.findByText(/API Gateway Target/);
 
     const row = findRowByText("charger.policy_overlay_json");
@@ -2340,8 +2344,9 @@ describe("/node-debugging", () => {
     await confirmHighRiskWriteIfPrompted();
 
     await waitFor(() => expect(debuggingActions.writeNode).toHaveBeenCalled());
-    fireEvent.click(screen.getByRole("button", { name: /节点操作记录/ }));
-    const events = await screen.findByRole("list", { name: "节点操作事件列表" });
+    const history = within(screen.getByRole("region", { name: "节点操作记录" }));
+    fireEvent.click(history.getByRole("button", { name: /节点操作记录/ }));
+    const events = await history.findByRole("list", { name: "节点操作事件列表" });
     expect(events).toHaveTextContent(preview);
     expect(events).toHaveTextContent("abc123deadbe");
     expect(events).toHaveTextContent("JSON");
@@ -2418,7 +2423,7 @@ describe("/node-debugging", () => {
         readResult: { ok: true, value: "3600", stdout: "3600\n" }
       })
     });
-    renderApp({ initialAppState: userState, runtimeMode: "mock", ports: { debuggingGateway: gateway } });
+    renderApp({ initialAppState: withDebugNodes("dbg-charge-input-current"), runtimeMode: "mock", ports: { debuggingGateway: gateway } });
     await screen.findByText(mockStoryConnectedLabel);
 
     const row = findRowByText("charger.input_current_limit_ma");

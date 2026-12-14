@@ -1,7 +1,10 @@
+import { Button } from "antd";
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ChevronsUpDown } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { HorizontalDragScroll } from "@/components/HorizontalDragScroll";
 import { SectionEmpty } from "@/components/common/SectionState";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { cn } from "@/lib/utils";
 import { ColumnFilter } from "../ColumnFilter";
 import {
@@ -95,10 +98,11 @@ function TableSection({ label, count, start, end, firstPage, currentPage, change
     <tbody>
       <tr className="border-y border-border bg-muted/40">
         <th colSpan={columnCount} scope="rowgroup" className="text-left">
-          <button
-            type="button"
+          <Button
+            {...actionStyle("ghost", "sm")}
+            htmlType="button"
             aria-expanded={expanded}
-            className="flex w-full items-center gap-2 rounded-md text-left text-foreground hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
+            className="data-table-group"
             onClick={() => {
               setCollapsedPage(expanded ? currentPage : undefined);
               if (start >= end) changePage(firstPage);
@@ -109,7 +113,7 @@ function TableSection({ label, count, start, end, firstPage, currentPage, change
             <span className="shrink-0 text-xs font-normal tabular-nums text-muted-foreground">
               {expanded && end - start < count ? `${start + 1}–${end} / ` : ""}{count} 项
             </span>
-          </button>
+          </Button>
         </th>
       </tr>
       {expanded ? children : null}
@@ -289,7 +293,7 @@ export function DataTable<TData>({
   };
 
   return (
-    <div className={cn("overflow-hidden rounded-lg border border-border bg-card", className)}>
+    <DesignProvider><div className={cn("overflow-hidden rounded-lg border border-border bg-card", className)}>
       {toolbar ? <div className="border-b border-border p-3">{toolbar}</div> : null}
       <HorizontalDragScroll className={cn("data-table-scroll", fluid && "data-table-scroll--fluid")} visibleRail={visibleScrollRail}>
         {/* M7 note: narrow screens use horizontal overflow; card-style row folding belongs in a later dedicated spec. */}
@@ -314,12 +318,13 @@ export function DataTable<TData>({
                     )}
                   >
                     {accessor ? (
-                      <button
-                        type="button"
+                      <Button
+                        {...actionStyle("ghost", compactControls ? "default" : "sm")}
+                        htmlType="button"
                         data-compact-control={compactControls ? "sort" : undefined}
                         onClick={() => handleSort(column)}
                         className={cn(
-                          "inline-flex items-center gap-1 rounded-md transition-colors hover:text-foreground",
+                          "data-table-sort",
                           compactControls && "compact-filter-control",
                           alignment === "right" && "justify-end"
                         )}
@@ -332,7 +337,7 @@ export function DataTable<TData>({
                         ) : (
                           <ChevronsUpDown className="size-3 opacity-50" />
                         )}
-                      </button>
+                      </Button>
                     ) : (
                       <span>{column.header}</span>
                     )}
@@ -421,29 +426,29 @@ export function DataTable<TData>({
             第 {currentPage} / {totalPages} 页 · 共 {sortedRows.length} 条
           </span>
           <div className="flex items-center gap-1">
-            <button
-              type="button"
+            <Button
+              {...actionStyle("outline")}
+              htmlType="button"
               aria-label="上一页"
+              className="button subtle"
               data-compact-control="pagination"
               disabled={currentPage === 1}
               onClick={() => changePage(Math.max(1, currentPage - 1))}
-              className="button subtle"
-            >
-              <ChevronLeft className="size-3.5" />
-            </button>
-            <button
-              type="button"
+              icon={<ChevronLeft className="size-3.5" aria-hidden />}
+            />
+            <Button
+              {...actionStyle("outline")}
+              htmlType="button"
               aria-label="下一页"
+              className="button subtle"
               data-compact-control="pagination"
               disabled={currentPage >= totalPages}
               onClick={() => changePage(Math.min(totalPages, currentPage + 1))}
-              className="button subtle"
-            >
-              <ChevronRight className="size-3.5" />
-            </button>
+              icon={<ChevronRight className="size-3.5" aria-hidden />}
+            />
           </div>
         </div>
       ) : null}
-    </div>
+    </div></DesignProvider>
   );
 }

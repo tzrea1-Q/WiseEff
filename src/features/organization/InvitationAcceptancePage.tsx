@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Button, Input } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
-import { WiseEffIcon } from "@/components/WiseEffIcon";
+import { AccountAccessPage } from "@/components/layout/AccountAccessPage";
 import { SectionEmpty, SectionError, SectionSkeleton } from "@/components/common/SectionState";
 import { createPublicInvitationClient } from "@/infrastructure/http/organizationInvitationsClient";
 import { presentError } from "@/infrastructure/http/presentError";
@@ -40,8 +40,7 @@ function InvitationForm({ token }: { token: string }) {
     catch (failure) { setError(presentError(failure, "接受邀请失败，请重试。")); }
     finally { setPending(false); }
   }
-  return <main className="auth-screen" aria-labelledby="invitation-title"><section className="auth-panel">
-    <div className="auth-brand"><WiseEffIcon className="auth-brand-icon" title="雷泽" /><div><span className="eyebrow">WiseEff</span><h1 id="invitation-title">加入组织</h1></div></div>
+  return <AccountAccessPage titleId="invitation-title" title="加入组织">
     {accepted ? <><p role="status">账号已创建，可直接登录。</p><Button {...actionStyle("outline")} href="/">前往登录</Button></> : !token ? <SectionEmpty message="请使用管理员提供的完整邀请链接。链接仅可使用一次。" /> : !invitation ? error ? <SectionError message={error} onRetry={() => setAttempt((value) => value + 1)} /> : <SectionSkeleton label="正在加载邀请" /> : invitation.status !== "pending" ? <SectionEmpty message="邀请已接受、撤销或过期，请联系管理员获取新链接。" /> : <>
       <p className="auth-help">你将加入 <strong>{invitation.organizationName}</strong>，接受后权限立即生效。</p>
       <p className="auth-help">组织角色：{invitation.roles.map((role) => roleLabels[role]).join("、")}<br />有效期至 {formatAbsolute(invitation.expiresAt)}</p>
@@ -56,5 +55,5 @@ function InvitationForm({ token }: { token: string }) {
         <Button {...actionStyle("primary")} htmlType="submit" disabled={pending}>{pending ? "正在加入…" : "接受邀请并创建账号"}</Button>
       </form>
     </>}
-  </section></main>;
+  </AccountAccessPage>;
 }
