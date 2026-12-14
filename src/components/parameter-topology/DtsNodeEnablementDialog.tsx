@@ -1,4 +1,7 @@
 import { useEffect, useId, useState } from "react";
+import { Button, Checkbox, Input, Radio } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { SelectControl } from "@/components/common/SelectControl";
 import { CircleX } from "lucide-react";
 
@@ -6,9 +9,6 @@ import { ModalDialog } from "@/components/common/ModalDialog";
 import type { EnablementEditTarget } from "@/domain/parameter-topology/enablementEdit";
 import type { TopologyNodeEnablement } from "@/domain/parameter-topology/types";
 import { formatDtsRawValueForUi } from "@/domain/parameter-topology/formatDtsRawValueForUi";
-import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 
 export type NodeEnablementView = TopologyNodeEnablement;
 
@@ -53,8 +53,6 @@ export function DtsNodeEnablementDialog({
   onConfirm
 }: DtsNodeEnablementDialogProps) {
   const reasonId = useId();
-  const disableConfirmId = useId();
-  const nonstandardAckId = useId();
   const spellingId = useId();
   const isNonstandard = enablement.override === "nonstandard";
   const [nonstandardRevealed, setNonstandardRevealed] = useState(false);
@@ -93,7 +91,7 @@ export function DtsNodeEnablementDialog({
   };
 
   return (
-    <ModalDialog
+    <DesignProvider><ModalDialog
       open={open}
       onDismiss={busy ? undefined : onClose}
       className="dts-node-enablement-dialog"
@@ -110,15 +108,13 @@ export function DtsNodeEnablementDialog({
             </p>
           </div>
           <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
+            {...actionStyle("ghost", "sm")}
+            htmlType="button"
             aria-label="关闭"
             disabled={busy}
             onClick={onClose}
-          >
-            <CircleX size={22} strokeWidth={1.75} aria-hidden="true" />
-          </Button>
+            icon={<CircleX size={22} strokeWidth={1.75} aria-hidden="true" />}
+          />
         </header>
 
         <div className="dts-node-enablement-dialog__content grid gap-3">
@@ -156,8 +152,8 @@ export function DtsNodeEnablementDialog({
               </p>
               <div className="dts-node-enablement-dialog__panel-actions">
                 <Button
-                  type="button"
-                  variant="outline"
+                  {...actionStyle("outline")}
+                  htmlType="button"
                   disabled={busy}
                   onClick={() => setNonstandardRevealed(true)}
                 >
@@ -171,45 +167,16 @@ export function DtsNodeEnablementDialog({
             <section className="dts-node-enablement-dialog__panel" aria-label="启用状态编辑">
               <fieldset className="dts-node-enablement-dialog__positions" disabled={busy}>
                 <legend>目标状态</legend>
-                <div className="dts-node-enablement-dialog__choice-row" role="presentation">
-                  <label
-                    className={[
-                      "dts-node-enablement-dialog__choice",
-                      target === "force-enabled" ? "is-selected" : ""
-                    ]
-                      .filter(Boolean)
-                      .join(" ")}
-                  >
-                    <input
-                      type="radio"
-                      name="enablement-target"
-                      checked={target === "force-enabled"}
-                      onChange={() => setTarget("force-enabled")}
-                    />
-                    <span>启用</span>
-                  </label>
-                  <label
-                    className={[
-                      "dts-node-enablement-dialog__choice",
-                      target === "force-disabled" ? "is-selected" : ""
-                    ]
-                      .filter(Boolean)
-                      .join(" ")}
-                  >
-                    <input
-                      type="radio"
-                      name="enablement-target"
-                      checked={target === "force-disabled"}
-                      onChange={() => setTarget("force-disabled")}
-                    />
-                    <span>禁用</span>
-                  </label>
-                </div>
+                <Radio.Group className="dts-node-enablement-dialog__choice-row" name="enablement-target"
+                  aria-label="目标状态" value={target} disabled={busy} onChange={(event) => setTarget(event.target.value)}>
+                  <Radio value="force-enabled" className={`dts-node-enablement-dialog__choice${target === "force-enabled" ? " is-selected" : ""}`}>启用</Radio>
+                  <Radio value="force-disabled" className={`dts-node-enablement-dialog__choice${target === "force-disabled" ? " is-selected" : ""}`}>禁用</Radio>
+                </Radio.Group>
               </fieldset>
 
               {target === "force-enabled" ? (
                 <div className="dts-node-enablement-dialog__field">
-                  <Label htmlFor={spellingId}>写入拼写</Label>
+                  <label htmlFor={spellingId}>写入拼写</label>
                   <p className="dts-node-enablement-dialog__hint">
                     项目实测习惯为 <code>{measuredSpelling}</code>
                   </p>
@@ -225,8 +192,9 @@ export function DtsNodeEnablementDialog({
               ) : null}
 
               <div className="dts-node-enablement-dialog__field">
-                <Label htmlFor={reasonId}>修改原因</Label>
-                <Textarea
+                <label htmlFor={reasonId}>修改原因</label>
+                <Input.TextArea
+                  data-slot="textarea"
                   id={reasonId}
                   aria-label="修改原因"
                   value={reason}
@@ -240,29 +208,17 @@ export function DtsNodeEnablementDialog({
               </div>
 
               {target === "force-disabled" ? (
-                <label className="dts-node-enablement-dialog__confirm" htmlFor={disableConfirmId}>
-                  <input
-                    id={disableConfirmId}
-                    type="checkbox"
-                    checked={disableConfirmed}
-                    disabled={busy}
-                    onChange={(event) => setDisableConfirmed(event.target.checked)}
-                  />
-                  <span>我确认要禁用此节点</span>
-                </label>
+                <Checkbox className="dts-node-enablement-dialog__confirm" checked={disableConfirmed}
+                  disabled={busy} onChange={(event) => setDisableConfirmed(event.target.checked)}>
+                  我确认要禁用此节点
+                </Checkbox>
               ) : null}
 
               {isNonstandard && nonstandardRevealed ? (
-                <label className="dts-node-enablement-dialog__confirm" htmlFor={nonstandardAckId}>
-                  <input
-                    id={nonstandardAckId}
-                    type="checkbox"
-                    checked={acknowledgeNonstandard}
-                    disabled={busy}
-                    onChange={(event) => setAcknowledgeNonstandard(event.target.checked)}
-                  />
-                  <span>我了解将覆盖非标准 status 原文</span>
-                </label>
+                <Checkbox className="dts-node-enablement-dialog__confirm" checked={acknowledgeNonstandard}
+                  disabled={busy} onChange={(event) => setAcknowledgeNonstandard(event.target.checked)}>
+                  我了解将覆盖非标准 status 原文
+                </Checkbox>
               ) : null}
             </section>
           ) : null}
@@ -277,8 +233,8 @@ export function DtsNodeEnablementDialog({
         <footer className="dts-node-enablement-dialog__footer">
           {showEditForm ? (
             <Button
-              type="button"
-              variant="outline"
+              {...actionStyle("outline")}
+              htmlType="button"
               className="dts-node-enablement-dialog__unstated"
               disabled={busy || !reasonReady}
               onClick={() => void submitTarget("unstated")}
@@ -286,17 +242,17 @@ export function DtsNodeEnablementDialog({
               恢复未声明
             </Button>
           ) : null}
-          <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
+          <Button {...actionStyle("outline")} htmlType="button" disabled={busy} onClick={onClose}>
             取消
           </Button>
           {showEditForm ? (
-            <Button type="button" disabled={!canConfirm} onClick={() => void submitTarget(target)}>
+            <Button {...actionStyle("primary")} htmlType="button" disabled={!canConfirm} onClick={() => void submitTarget(target)}>
               {busy ? "校验中…" : "校验并加入本轮"}
             </Button>
           ) : null}
         </footer>
         </>
       )}
-    </ModalDialog>
+    </ModalDialog></DesignProvider>
   );
 }

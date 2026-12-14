@@ -1,8 +1,10 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { sharedDtsiDependencySchema, type SharedDtsiResourceSummary, type SharedDtsiVersionSummary } from "@wiseeff/dto-schemas";
 import { SelectControl } from "@/components/common/SelectControl";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Button, Input, type InputRef } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { SearchField } from "@/components/common/SearchField";
 import type { InitialSharedPin } from "@/infrastructure/http/initialConfigurationClient";
 import { presentError } from "@/infrastructure/http/presentError";
 import type { createSharedDtsiClient } from "@/infrastructure/http/sharedDtsiClient";
@@ -27,7 +29,7 @@ export function WorkbenchInitialPinPicker({ client, seed, pins, editing = false,
   const [seedError, setSeedError] = useState("");
   const [seedRetry, setSeedRetry] = useState(0), [resourceRetry, setResourceRetry] = useState(0), [versionRetry, setVersionRetry] = useState(0);
   const [useSeed, setUseSeed] = useState(Boolean(seed));
-  const searchRef = useRef<HTMLInputElement>(null), mountRef = useRef<HTMLInputElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null), mountRef = useRef<InputRef>(null);
   const id = useId();
   const excluded = pins.map(pin => pin.resourceId).join(",");
   const resourceId = resource?.resourceId;
@@ -84,13 +86,15 @@ export function WorkbenchInitialPinPicker({ client, seed, pins, editing = false,
   const canStage = pin?.success && !maxReached && !checkingSeed && !seedError && (editing
     ? storedPin && resourceId === seed?.resourceId && (storedPin.versionId !== pin.data.versionId || storedPin.mountPath !== pin.data.mountPath)
     : !storedPin);
-  return <section className="workbench-initial-pins__picker" aria-label={editing ? "编辑依赖版本" : "选择依赖版本"}>
+  return <DesignProvider><section className="workbench-initial-pins__picker" aria-label={editing ? "编辑依赖版本" : "选择依赖版本"}>
     <h3>{editing ? "更改依赖" : "添加依赖"}</h3>
     {editing ? <p>共享资源：{resource?.name ?? seed?.resourceId}</p> : <>
       <div className="workbench-initial-pins__picker-fields">
-        <label>搜索共享资源<Input ref={searchRef} type="search" maxLength={160} value={query} onChange={event => {
-          setQuery(event.target.value); setResourceOffset(0);
-        }} /></label>
+        <div>
+          <label htmlFor={`${id}-search`}>搜索共享资源</label>
+          <SearchField id={`${id}-search`} ref={searchRef} ariaLabel="搜索共享资源" maxLength={160} value={query}
+            onValueChange={value => { setQuery(value); setResourceOffset(0); }} />
+        </div>
         <div>
           <label htmlFor={`${id}-resource`}>共享资源</label>
           <SelectControl id={`${id}-resource`} value={resourceId ?? ""} disabled={!options.length || checkingSeed}
@@ -109,15 +113,15 @@ export function WorkbenchInitialPinPicker({ client, seed, pins, editing = false,
         ? "可调整搜索，或在依赖列表中编辑已添加的资源。"
         : "请调整搜索，或先在共享 DTSI 中发布资源。"}</p> : null}
       {resourceOffset > 0 || (resourcePage?.total ?? 0) > PAGE_SIZE ? <div className="workbench-initial-pins__picker-pagination">
-        <Button size="sm" variant="outline" disabled={!resourceOffset} onClick={() => setResourceOffset(value => value - PAGE_SIZE)}>上一页资源</Button>
-        <Button size="sm" variant="outline" disabled={!resourcePage || resourceOffset + PAGE_SIZE >= resourcePage.total} onClick={() => setResourceOffset(value => value + PAGE_SIZE)}>下一页资源</Button>
+        <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={!resourceOffset} onClick={() => setResourceOffset(value => value - PAGE_SIZE)}>上一页资源</Button>
+        <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={!resourcePage || resourceOffset + PAGE_SIZE >= resourcePage.total} onClick={() => setResourceOffset(value => value + PAGE_SIZE)}>下一页资源</Button>
       </div> : null}
     </>}
     {checkingSeed ? <p role="status">正在核对所选版本…</p> : null}
     {seedError ? <div className="workbench-initial-pins__picker-feedback"><p role="alert">{seedError}</p>
-      <Button size="sm" variant="outline" onClick={() => { setSeedError(""); setSeedRetry(value => value + 1); }}>重试核对所选版本</Button></div> : null}
+      <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => { setSeedError(""); setSeedRetry(value => value + 1); }}>重试核对所选版本</Button></div> : null}
     {resourcesError ? <div className="workbench-initial-pins__picker-feedback"><p role="alert">{resourcesError}</p>
-      <Button size="sm" variant="outline" onClick={() => setResourceRetry(value => value + 1)}>重试读取资源</Button></div> : null}
+      <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => setResourceRetry(value => value + 1)}>重试读取资源</Button></div> : null}
     <div className="workbench-initial-pins__picker-fields">
       {resource ? <div>
         <label htmlFor={`${id}-version`}>已发布版本</label>
@@ -129,25 +133,26 @@ export function WorkbenchInitialPinPicker({ client, seed, pins, editing = false,
       <div>
         <label htmlFor={`${id}-mount`}>挂载目录</label>
         <Input id={`${id}-mount`} ref={mountRef} value={mountPath} maxLength={160} placeholder="留空保留资源路径"
-          aria-invalid={!mountValid} aria-describedby={!mountValid ? `${id}-mount-error` : undefined} onChange={event => setMountPath(event.target.value)} />
+          status={mountValid ? undefined : "error"} aria-invalid={!mountValid}
+          aria-describedby={!mountValid ? `${id}-mount-error` : undefined} onChange={event => setMountPath(event.target.value)} />
         {!mountValid ? <p id={`${id}-mount-error`} role="alert">请填写相对目录，例如 vendor/board，或留空使用资源路径。</p> : null}
       </div>
     </div>
     {resource && !versionPage && !versionsError ? <p role="status">正在读取已发布版本…</p> : null}
     {versionPage && !versions.length ? <p role="status">本页没有可选的已发布版本。{versionOffset ? "请返回较新版本。" : "可取消后重新选择。"}</p> : null}
     {versionsError ? <div className="workbench-initial-pins__picker-feedback"><p role="alert">{versionsError}</p>
-      <Button size="sm" variant="outline" onClick={() => setVersionRetry(value => value + 1)}>重试读取版本</Button></div> : null}
+      <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => setVersionRetry(value => value + 1)}>重试读取版本</Button></div> : null}
     {versionOffset > 0 || (versionPage?.total ?? 0) > PAGE_SIZE ? <div className="workbench-initial-pins__picker-pagination">
-      <Button size="sm" variant="outline" disabled={!versionOffset} onClick={() => setVersionOffset(value => value - PAGE_SIZE)}>较新版本</Button>
-      <Button size="sm" variant="outline" disabled={!versionPage || versionOffset + PAGE_SIZE >= versionPage.total} onClick={() => setVersionOffset(value => value + PAGE_SIZE)}>较早版本</Button>
+      <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={!versionOffset} onClick={() => setVersionOffset(value => value - PAGE_SIZE)}>较新版本</Button>
+      <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={!versionPage || versionOffset + PAGE_SIZE >= versionPage.total} onClick={() => setVersionOffset(value => value + PAGE_SIZE)}>较早版本</Button>
     </div> : null}
     {maxReached ? <p role="status">每个配置最多可选 32 项直接依赖。请先移除一项再添加。</p> : null}
     {editing && pin?.success && !canStage ? <p role="status">修改版本或挂载目录后即可更新此依赖。</p> : null}
     <div className="workbench-source-save-dialog__actions">
-      <Button disabled={!canStage} onClick={() => {
+      <Button {...actionStyle("primary")} htmlType="button" disabled={!canStage} onClick={() => {
         if (canStage && version) onStage(pin.data, `${version.name} · v${version.version}`);
       }}>{editing ? "更新此依赖" : "添加到依赖列表"}</Button>
-      <Button variant="ghost" onClick={onCancel}>取消选择</Button>
+      <Button {...actionStyle("ghost")} htmlType="button" onClick={onCancel}>取消选择</Button>
     </div>
-  </section>;
+  </section></DesignProvider>;
 }

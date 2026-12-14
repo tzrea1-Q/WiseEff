@@ -1,5 +1,6 @@
 import { selectControlOption } from "@/test/selectControlOption";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProjectParameterBinding } from "@/domain/parameter-topology/types";
 import type { ParameterModuleRegistry } from "@/domain/parameter-topology/moduleRegistry";
@@ -206,6 +207,33 @@ describe("JsonBindingPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "参数详情 charging-policy" }));
     expect(screen.getByLabelText("目标值")).toHaveValue('{"limit":5}');
     expect(screen.getByLabelText("修改原因")).toHaveValue("调整配置");
+  });
+
+  it("keeps invalid JSON and its diagnostic when toggling deletion by keyboard", async () => {
+    const user = userEvent.setup();
+    const onValidateEdit = vi.fn();
+    render(<JsonBindingPanel bindings={[jsonBinding]} canEdit requestedBindingId={jsonBinding.id} onValidateEdit={onValidateEdit} />);
+    const target = screen.getByRole("textbox", { name: "目标值" });
+    fireEvent.change(target, { target: { value: '{"limit":' } });
+    fireEvent.change(screen.getByRole("textbox", { name: "修改原因" }), { target: { value: "更新阈值" } });
+    expect(target).toHaveAttribute("aria-invalid", "true");
+    fireEvent.click(screen.getByText("属性操作"));
+    const remove = screen.getByRole("checkbox", { name: "删除此属性" });
+    remove.focus();
+    await user.keyboard(" ");
+    expect(remove).toBeChecked();
+    expect(target).toBeDisabled();
+    const save = screen.getByRole("button", { name: "保存删除草稿" });
+    expect(save).toHaveClass("we-ant-btn");
+    expect(save).toHaveAttribute("data-primary-action", "true");
+    expect(save).toBeEnabled();
+    await user.keyboard(" ");
+    expect(remove).not.toBeChecked();
+    expect(target).toBeEnabled();
+    expect(target).toHaveValue('{"limit":');
+    expect(target).toHaveAccessibleDescription(/JSON 语法解析异常/);
+    expect(screen.getByRole("button", { name: "保存草稿" })).toBeDisabled();
+    expect(onValidateEdit).not.toHaveBeenCalled();
   });
 
   it("keeps the detail open after saving and restores its persisted delete draft", async () => {

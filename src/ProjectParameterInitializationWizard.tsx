@@ -1,7 +1,12 @@
 import { presentError } from "@/infrastructure/http/presentError";
+import { Button, Checkbox, Input, Radio } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { ParameterTablePager } from "@/components/ParameterTablePager";
+import { useWorkbenchPagination } from "@/components/parameter-topology/useWorkbenchPagination";
 import { SelectControl } from "@/components/common/SelectControl";
 import { Eye, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch } from "react";
 import type { AppAction } from "@/application/state/appState";
 import type { ParameterRuntimeActions } from "@/application/parameters/parameterRuntime";
@@ -97,6 +102,8 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
   const [startFromEmpty, setStartFromEmpty] = useState(false);
   const [sourceProjectSearchQuery, setSourceProjectSearchQuery] = useState("");
   const [parameterSearchQuery, setParameterSearchQuery] = useState("");
+  const parameterSearchRef = useRef<HTMLInputElement>(null);
+  const parameterTableRef = useRef<HTMLTableElement>(null);
   const detailRef = useRef<HTMLElement>(null);
   const detailTriggerRef = useRef<HTMLButtonElement>(null);
   const [error, setError] = useState("");
@@ -157,7 +164,10 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
     ),
     [initializationConfig.parameterLibrary, sourceParameters]
   );
-  const supplementSourceProjectIds = sourceProjectIds.filter((projectId) => projectId !== primarySourceProjectId);
+  const supplementSourceProjectIds = useMemo(
+    () => sourceProjectIds.filter((projectId) => projectId !== primarySourceProjectId),
+    [sourceProjectIds, primarySourceProjectId]
+  );
   const filteredSourceProjects = useMemo(
     () => filterItems(projects, sourceProjectSearchQuery, projectAdminSearchProfile),
     [projects, sourceProjectSearchQuery]
@@ -193,18 +203,26 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
       return matchesModule && matchesRisk && matchesColumnFilters;
     });
   }, [scopePool, parameterSearchQuery, columnFilters, parameterNameById, projectNameById, selectedModules, selectedRisks, apiSnapshotByBindingId, moduleNameById]);
+  // Page only the rendered rows. Selection, review and submission use the entire source snapshot.
   const availableScopeParameterIds = useMemo(() => new Set(scopePool.map((candidate) => candidate.parameterId)), [scopePool]);
-  const visibleSelectedParameterIds = selectedParameterIds.filter((parameterId) =>
-    candidates.some((candidate) => candidate.parameterId === parameterId)
-  );
   const selectedAvailableParameterIds = selectedParameterIds.filter((parameterId) => availableScopeParameterIds.has(parameterId));
-  const selectedFromSourceCount = selectedAvailableParameterIds.filter((parameterId) => {
-    const candidate = scopePool.find((item) => item.parameterId === parameterId);
-    return candidate?.sourceRole !== "library";
-  }).length;
+  const selectedIds = new Set(selectedAvailableParameterIds);
+  const reviewCandidates = scopePool.filter((candidate) => selectedIds.has(candidate.parameterId));
+  const selectedFromSourceCount = reviewCandidates.filter((candidate) => candidate.sourceRole !== "library").length;
   const selectedFromLibraryCount = selectedAvailableParameterIds.length - selectedFromSourceCount;
-  const allCandidatesSelected = candidates.length > 0 && visibleSelectedParameterIds.length === candidates.length;
-  const detailCandidate = candidates.find((candidate) => candidate.parameterId === detailParameterId) ?? null;
+  const selectedCount = candidates.reduce((count, candidate) => count + Number(selectedIds.has(candidate.parameterId)), 0);
+  const allCandidatesSelected = candidates.length > 0 && selectedCount === candidates.length;
+  const filterKey = JSON.stringify([sourceProjectIds, primarySourceProjectId, parameterSearchQuery, selectedModules, selectedRisks, columnFilters]);
+  const candidatePage = useWorkbenchPagination(candidates.length, filterKey, null, -1);
+  const reviewPage = useWorkbenchPagination(reviewCandidates.length, String(currentStepIndex), null, -1);
+  const activePage = isConfirmationStep ? reviewPage : candidatePage;
+  useLayoutEffect(() => {
+    // Keep the header and its open ColumnFilter mounted when a filter resets the page.
+    const scrollport = parameterTableRef.current?.closest<HTMLElement>(".project-init-table");
+    if (scrollport) scrollport.scrollTop = 0;
+  }, [activePage.start, activePage.pager.pageSize, filterKey]);
+  const pageCandidates = candidates.slice(candidatePage.start, candidatePage.end);
+  const detailCandidate = pageCandidates.find((candidate) => candidate.parameterId === detailParameterId) ?? null;
   const detailParameter = detailCandidate ? parameterById.get(detailCandidate.parameterId) : undefined;
   const detailSnapshot = detailCandidate ? apiSnapshotByBindingId.get(detailCandidate.parameterId) : undefined;
   const detailSourceValue = detailCandidate && detailParameter
@@ -272,9 +290,9 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
   function toggleAllCandidates() {
     setError("");
     setSelectedParameterIds((current) => {
-      const candidateIds = candidates.map((candidate) => candidate.parameterId);
+      const candidateIds = new Set(candidates.map((candidate) => candidate.parameterId));
       if (allCandidatesSelected) {
-        return current.filter((parameterId) => !candidateIds.includes(parameterId));
+        return current.filter((parameterId) => !candidateIds.has(parameterId));
       }
 
       return Array.from(new Set([...current, ...candidateIds]));
@@ -483,7 +501,7 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
       setError("");
       try {
         const selectedSnapshots = canonicalSnapshots.filter((item) =>
-          selectedAvailableParameterIds.includes(item.sourceProjectParameterBindingId)
+          selectedIds.has(item.sourceProjectParameterBindingId)
         );
         if (completeCopy && !isEmptyInitialization) await onSubmit(action, selectedSnapshots, configSnapshots);
         else await onSubmit(action, selectedSnapshots);
@@ -508,9 +526,10 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
           <strong>新项目档案</strong>
         </div>
         <div className="project-init-form-card__fields">
-          <label>
+          <label htmlFor="project-init-name">
             <span>项目名称</span>
-            <input
+            <Input
+              id="project-init-name"
               value={projectName}
               onChange={(event) => {
                 setError("");
@@ -518,9 +537,10 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
               }}
             />
           </label>
-          <label>
+          <label htmlFor="project-init-code">
             <span>项目代号</span>
-            <input
+            <Input
+              id="project-init-code"
               value={projectCode}
               onChange={(event) => {
                 setError("");
@@ -553,30 +573,36 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
                 <h3 id="project-init-step-title">{activeStep.title}</h3>
                 <p>{activeStep.description}</p>
               </div>
-              <label
+              <Checkbox
                 className={[
                   "project-init-source-empty-toggle",
                   startFromEmpty ? "is-selected" : ""
                 ]
                   .filter(Boolean)
                   .join(" ")}
+                checked={startFromEmpty}
+                disabled={previewingCanonicalSnapshots || submittingApiInitialization}
+                onChange={toggleStartFromEmpty}
               >
-                <input
-                  type="checkbox"
-                  checked={startFromEmpty}
-                  disabled={previewingCanonicalSnapshots || submittingApiInitialization}
-                  onChange={toggleStartFromEmpty}
-                />
-                <span>
-                  <strong>从零开始</strong>
-                  <small>{isApiMode ? "不继承参数，创建空项目后再导入配置来源" : "不继承来源参数，下一步直接从参数库勾选"}</small>
-                </span>
-              </label>
+                <strong>从零开始</strong>
+                <small>{isApiMode ? "不继承参数，创建空项目后再导入配置来源" : "不继承来源参数，下一步直接从参数库勾选"}</small>
+              </Checkbox>
             </div>
-            {onCompletePreview ? <label className="project-init-source-empty-toggle"><input type="checkbox" aria-label="完整配置独立复制"
-              checked={completeCopy} disabled={startFromEmpty || previewingCanonicalSnapshots || submittingApiInitialization}
-              onChange={event => { setCompleteCopy(event.target.checked); setConfigSnapshots([]); setCanonicalSnapshots([]); setSelectedParameterIds([]); setSelectedModules([]); setSelectedRisks([]); }} />
-              <span><strong>完整配置独立复制</strong><small>复制全部配置及其固定源码，共享来源转为私有副本</small></span></label> : null}
+            {onCompletePreview ? (
+              <Checkbox className="project-init-source-empty-toggle" aria-label="完整配置独立复制"
+                checked={completeCopy} disabled={startFromEmpty || previewingCanonicalSnapshots || submittingApiInitialization}
+                onChange={event => {
+                  setCompleteCopy(event.target.checked);
+                  setConfigSnapshots([]);
+                  setCanonicalSnapshots([]);
+                  setSelectedParameterIds([]);
+                  setSelectedModules([]);
+                  setSelectedRisks([]);
+                }}>
+                <strong>完整配置独立复制</strong>
+                <small>复制全部配置及其固定源码，共享来源转为私有副本</small>
+              </Checkbox>
+            ) : null}
             <div className="project-init-source-toolbar">
               <SearchField
                 className="project-init-source-search"
@@ -622,8 +648,7 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
                           key={project.id}
                         >
                           <td>
-                            <input
-                              type="checkbox"
+                            <Checkbox
                               aria-label={project.name}
                               checked={checked}
                               disabled={startFromEmpty || previewingCanonicalSnapshots || submittingApiInitialization}
@@ -637,26 +662,24 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
                             {project.code}
                           </td>
                           <td className="project-init-source-table__primary">
-                            <label className="project-init-source-table__primary-label">
-                              <input
-                                type="radio"
-                                name="primary-source-project"
-                                aria-label={`设 ${project.name} 为主来源`}
-                                checked={isPrimary}
-                                disabled={!checked || startFromEmpty || previewingCanonicalSnapshots || submittingApiInitialization}
-                                onChange={() => {
-                                  if (previewingCanonicalSnapshots || submittingApiInitialization) {
-                                    return;
-                                  }
-                                  setError("");
-                                  setConfigSnapshots([]);
-                                  setCanonicalSnapshots([]);
-                                  setSelectedParameterIds([]);
-                                  setPrimarySourceProjectId(project.id);
-                                }}
-                              />
-                              <span>{isPrimary ? "主来源" : checked ? "设为主来源" : "—"}</span>
-                            </label>
+                            <Radio
+                              className="project-init-source-table__primary-label"
+                              name="primary-source-project"
+                              value={project.id}
+                              aria-label={`设 ${project.name} 为主来源`}
+                              checked={isPrimary}
+                              disabled={!checked || startFromEmpty || previewingCanonicalSnapshots || submittingApiInitialization}
+                              onChange={() => {
+                                if (previewingCanonicalSnapshots || submittingApiInitialization) return;
+                                setError("");
+                                setConfigSnapshots([]);
+                                setCanonicalSnapshots([]);
+                                setSelectedParameterIds([]);
+                                setPrimarySourceProjectId(project.id);
+                              }}
+                            >
+                              {isPrimary ? "主来源" : checked ? "设为主来源" : "—"}
+                            </Radio>
                           </td>
                         </tr>
                       );
@@ -865,15 +888,21 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
           </div>
         </div>
         <div className="project-init-scope-toolbar">
-          <SearchField value={parameterSearchQuery} onValueChange={setParameterSearchQuery} ariaLabel="搜索参数或来源" placeholder="搜索参数名称、标识或来源实例" />
+          <SearchField ref={parameterSearchRef} value={parameterSearchQuery} onValueChange={setParameterSearchQuery} ariaLabel="搜索参数或来源" placeholder="搜索参数名称、标识或来源实例" />
           <span role="status">显示 {candidates.length} / {scopePool.length} 项 · 已选 {selectedAvailableParameterIds.length} 项</span>
           {parameterSearchQuery || selectedModules.length || selectedRisks.length || Object.values(columnFilters).some((values) => values.length) ? (
-            <button className="button subtle" type="button" onClick={() => { setParameterSearchQuery(""); setSelectedModules([]); setSelectedRisks([]); setColumnFilters({}); }}>清除筛选</button>
+            <Button {...actionStyle("outline")} htmlType="button" onClick={() => {
+              setParameterSearchQuery("");
+              setSelectedModules([]);
+              setSelectedRisks([]);
+              setColumnFilters({});
+              parameterSearchRef.current?.focus();
+            }}>清除筛选</Button>
           ) : null}
         </div>
         <section className="project-init-scope-table-panel">
           <HorizontalDragScroll className="project-init-table">
-            <table aria-label={isApiMode ? "来源参数选择表" : "参数库选择表"}>
+            <table ref={parameterTableRef} aria-label={isApiMode ? "来源参数选择表" : "参数库选择表"}>
               <colgroup>
                 <col className="project-init-col-select" />
                 <col className="project-init-col-parameter" />
@@ -886,10 +915,11 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
               <thead>
                 <tr>
                   <th aria-label="选择">
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       aria-label={isApiMode ? "全选来源参数" : "全选参数库条目"}
+                      title="选择所有符合筛选条件的参数（含其他页）"
                       checked={allCandidatesSelected}
+                      indeterminate={selectedCount > 0 && !allCandidatesSelected}
                       disabled={candidates.length === 0}
                       onChange={toggleAllCandidates}
                     />
@@ -904,13 +934,12 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
               </thead>
               <tbody>
                 {candidates.length > 0 ? (
-                  candidates.map((candidate) => (
+                  pageCandidates.map((candidate) => (
                     <tr key={candidate.parameterId}>
                       <td>
-                        <input
-                          type="checkbox"
+                        <Checkbox
                           aria-label={`选择 ${getCandidateDisplayName(candidate)}`}
-                          checked={visibleSelectedParameterIds.includes(candidate.parameterId)}
+                          checked={selectedIds.has(candidate.parameterId)}
                           onChange={() => toggleParameter(candidate.parameterId)}
                         />
                       </td>
@@ -945,18 +974,19 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
                         {formatCandidateSource(candidate)}
                       </td> : null}
                       <td className="project-init-table__detail">
-                        <button
+                        <Button
+                          {...actionStyle("outline", "sm")}
                           className="project-init-detail-button"
-                          type="button"
+                          htmlType="button"
+                          icon={<Eye size={13} aria-hidden="true" />}
                           aria-label={`查看 ${getCandidateDisplayName(candidate)} 详情`}
                           onClick={(event) => {
-                            detailTriggerRef.current = event.currentTarget;
+                            if (event.currentTarget instanceof HTMLButtonElement) detailTriggerRef.current = event.currentTarget;
                             setDetailParameterId(candidate.parameterId);
                           }}
                         >
-                          <Eye size={13} />
                           详情
-                        </button>
+                        </Button>
                       </td>
                     </tr>
                   ))
@@ -968,6 +998,11 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
               </tbody>
             </table>
           </HorizontalDragScroll>
+          {candidates.length > 50 ? (
+            <ParameterTablePager {...candidatePage.pager}
+              onPageChange={(page) => { setDetailParameterId(""); candidatePage.pager.onPageChange(page); }}
+              onPageSizeChange={(size) => { setDetailParameterId(""); candidatePage.pager.onPageSizeChange(size); }} />
+          ) : null}
         </section>
         {detailCandidate && (detailParameter || detailSnapshot) ? (
           <aside className="project-init-parameter-detail" aria-label="参数详情" ref={detailRef} tabIndex={-1}>
@@ -976,9 +1011,8 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
                 <span className="eyebrow">参数详情</span>
                 <strong>{detailName}</strong>
               </div>
-              <button className="button subtle" type="button" aria-label="关闭参数详情" onClick={() => { setDetailParameterId(""); detailTriggerRef.current?.focus(); }}>
-                <X size={14} />
-              </button>
+              <Button {...actionStyle("outline")} htmlType="button" aria-label="关闭参数详情" icon={<X size={14} aria-hidden="true" />}
+                onClick={() => { setDetailParameterId(""); detailTriggerRef.current?.focus(); }} />
             </div>
             <p>{detailDescription}</p>
             <dl>
@@ -1079,18 +1113,20 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
           <h4>核对所选参数</h4>
           <p>以下来源与值将一并固定在初始化快照中。</p>
           <HorizontalDragScroll className="project-init-table">
-            <table aria-label="所选参数快照">
+            <table ref={parameterTableRef} aria-label="所选参数快照">
               <thead><tr><th>参数</th><th>来源项目及实例</th><th>复制值</th></tr></thead>
-              <tbody>{scopePool.filter((candidate) => selectedAvailableParameterIds.includes(candidate.parameterId)).map((candidate) => <tr key={candidate.parameterId}>
+              <tbody>{reviewCandidates.slice(reviewPage.start, reviewPage.end).map((candidate) => <tr key={candidate.parameterId}>
                 <td>{getCandidateDisplayName(candidate)}{getCandidatePropertyKey(candidate) && getCandidatePropertyKey(candidate) !== getCandidateDisplayName(candidate) ? <small className="project-init-identity">{getCandidatePropertyKey(candidate)}</small> : null}</td>
                 <td>{formatCandidateSource(candidate)}</td><td>{getCandidateRecommendedValue(candidate)}</td>
               </tr>)}</tbody>
             </table>
           </HorizontalDragScroll>
+          {reviewCandidates.length > 50 ? <ParameterTablePager {...reviewPage.pager} /> : null}
         </div> : !completeCopy || isEmptyInitialization ? <p className="project-init-empty-hint">将创建空项目，创建后可在配置工作台导入源码。</p> : null}
-        <label className="project-init-notes">
+        <label className="project-init-notes" htmlFor="project-init-notes">
           <span>备注</span>
-          <textarea
+          <Input.TextArea
+            id="project-init-notes"
             value={notes}
             disabled={submittingApiInitialization}
             onChange={(event) => setNotes(event.target.value)}
@@ -1132,7 +1168,7 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
   }
 
   return (
-    <>
+    <DesignProvider>
       <ModalDialog open onDismiss={requestClose} className="project-init-wizard">
       {({ titleId }) => (
         <>
@@ -1142,15 +1178,14 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
             <h2 id={titleId}>新项目参数初始化</h2>
             <p>{isApiMode ? "可从零开始，也可预览并复制已有项目的配置。" : "选择要复制的参数，核对来源后创建项目。"}</p>
           </div>
-          <button
-            className="button subtle"
-            type="button"
+          <Button
+            {...actionStyle("outline")}
+            htmlType="button"
+            icon={<X size={16} aria-hidden="true" />}
             aria-label="关闭项目初始化向导"
             disabled={previewingCanonicalSnapshots || submittingApiInitialization}
             onClick={requestClose}
-          >
-            <X size={16} />
-          </button>
+          />
         </header>
 
         <div className="project-init-steps" aria-label="初始化步骤">
@@ -1189,22 +1224,22 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
             第 {visibleIndex + 1} 步 / 共 {visibleSteps.length} 步
           </span>
           <div className="project-init-footer-actions">
-            <button
-              className="button subtle"
-              type="button"
+            <Button
+              {...actionStyle("outline")}
+              htmlType="button"
               disabled={previewingCanonicalSnapshots || submittingApiInitialization}
               onClick={goToPreviousStep}
             >
               {currentStepIndex === 0 ? "取消" : "上一步"}
-            </button>
-            <button
-              className="button primary"
-              type="button"
+            </Button>
+            <Button
+              {...actionStyle("primary")}
+              htmlType="button"
               disabled={previewingCanonicalSnapshots || submittingApiInitialization}
               onClick={isConfirmationStep ? createProject : goToNextStep}
             >
               {previewingCanonicalSnapshots ? "加载中…" : submittingApiInitialization ? "创建中…" : isConfirmationStep ? "确认创建项目" : "下一步"}
-            </button>
+            </Button>
           </div>
         </footer>
         </>
@@ -1223,6 +1258,6 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
           onClose();
         }}
       />
-    </>
+    </DesignProvider>
   );
 }

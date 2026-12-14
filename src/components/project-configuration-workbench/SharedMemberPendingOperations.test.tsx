@@ -5,6 +5,25 @@ import { SharedMemberPendingOperations } from "./SharedMemberPendingOperations";
 
 const pending={id:"intent",clientMutationId:"mutation",projectId:"project",projectName:"项目甲",configSetId:"config",configSetName:"default",status:"pending" as const};
 
+it("retries only the focused configuration before offering to show all pending operations", async () => {
+  const user = userEvent.setup(), onClearFocus = vi.fn();
+  const client = {
+    register: vi.fn(), list: vi.fn(), stop: vi.fn(), acknowledge: vi.fn(),
+    target: vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({ items: [], total: 0 })
+  };
+  render(<SharedMemberPendingOperations client={client} scope="user-a:org-a" refresh={0} onResolved={vi.fn()}
+    focus={{ projectId: "project", configSetId: "config" }} onClearFocus={onClearFocus} />);
+  const retry = await screen.findByRole("button", { name: "重试" });
+  expect(retry).toHaveAttribute("data-variant", "outline");
+  retry.focus();
+  await user.keyboard("{Enter}");
+  expect(await screen.findByText("此配置没有待核对操作。")).toBeVisible();
+  expect(client.target.mock.calls).toEqual([["project", "config"], ["project", "config"]]);
+  expect(client.list).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "查看全部" }));
+  expect(onClearFocus).toHaveBeenCalledOnce();
+});
+
 it("requires an explicit stop and reports an already-applied operation accurately",async()=>{
   const user=userEvent.setup(),applied={...pending,status:"applied" as const};
   const client={register:vi.fn(),target:vi.fn(),list:vi.fn(async()=>({items:[pending],total:1})),stop:vi.fn(async()=>applied),acknowledge:vi.fn(async()=>applied)};

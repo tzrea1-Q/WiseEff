@@ -1,12 +1,12 @@
+import { Button, Input, Tag } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { TabPanel } from "@/components/ui/tab-panel";
-import { Badge } from "@/components/ui/badge";
 import { useEffect, useId, useRef, useState } from "react";
 import { ViewSwitch } from "@/components/ui/view-switch";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { formatAbsolute, formatRelativeOrAbsolute } from "@/domain/format/formatDateTime";
 import { ReviewProvenance } from "./ReviewProvenance";
-import { Textarea } from "@/components/ui/textarea";
-import { Label } from "@/components/ui/label";
 import { ReviewSourceDiff, reviewLocator } from "./ReviewSourceDiff";
 import type { ParameterRecord } from "@/domain/parameters/types";
 import type {
@@ -699,7 +699,7 @@ export function CanonicalProjectValueReviewPanel({
   };
 
   return (
-    <section className="canonical-project-value-review" aria-label={mineOnly ? "我的参数提交" : "软件配置审核"}>
+    <DesignProvider><section className="canonical-project-value-review" aria-label={mineOnly ? "我的参数提交" : "软件配置审核"}>
       {!detailOnly ? <header>
         <h2>{mineOnly ? "我的参数提交" : "软件配置审核"}</h2>
         <p>{mineOnly ? "追踪本人提交的新版参数请求及其固定来源差异。" : "核对提交时固定的源文件差异，批准后同步更新参数值与源文件。"}</p>
@@ -714,8 +714,8 @@ export function CanonicalProjectValueReviewPanel({
       </header> : null}
       <TabPanel role={detailOnly ? undefined : "tabpanel"} id={detailOnly ? undefined : `${tabsId}-${view}-panel`} aria-labelledby={detailOnly ? undefined : `${tabsId}-${view}-tab`}>
       {reviewIssue && !selected && !batchRequest ? <p role="alert">{reviewIssue}</p> : null}
-      {error && !selected && !batchRequest ? <button type="button" className="button subtle" disabled={loading || busy}
-        onClick={() => setBatchRefresh((value) => value + 1)}>重新加载请求</button> : null}
+      {error && !selected && !batchRequest ? <Button {...actionStyle("outline")} htmlType="button" disabled={loading || busy}
+        onClick={() => setBatchRefresh((value) => value + 1)}>重新加载请求</Button> : null}
       {staleRequestId ? (
         <p role="alert">请求「{staleRequestId}」已失效、已归档或不属于当前项目，未自动切换到其他请求。</p>
       ) : null}
@@ -732,14 +732,14 @@ export function CanonicalProjectValueReviewPanel({
                 {(batchRequest && !batchRequests.some((request) => request.id === batchRequest.id)
                   ? [batchRequest, ...batchRequests] : batchRequests).map((request) => (
                   <tr key={request.id}>
-                    <td><button type="button" disabled={busy} aria-current={batchSelected && batchRequest?.id === request.id ? "true" : undefined}
-                      className="button subtle" onClick={() => {
+                    <td><Button {...actionStyle("outline")} htmlType="button" disabled={busy} aria-current={batchSelected && batchRequest?.id === request.id ? "true" : undefined}
+                      onClick={() => {
                         setBatchRequest(request);
                         setBatchDetailLoadedId(null);
                         setBatchSelected(true);
                         setSelectedId(null);
                         onSelectRequest?.(request.id);
-                      }}>查看批量请求</button></td>
+                      }}>查看批量请求</Button></td>
                     <td>批量</td><td>{request.targets.length} 项来源变更</td>
                     <td>{canonicalStatusLabels[request.status]}</td><td>{request.reason}</td>
                   </tr>
@@ -747,11 +747,11 @@ export function CanonicalProjectValueReviewPanel({
                 {requests.map((request) => (
                   <tr key={request.id}>
                     <td>
-                      <button
-                        type="button"
+                      <Button
+                        {...actionStyle("outline")}
+                        htmlType="button"
                         disabled={busy}
                         aria-current={request.id === selectedId ? "true" : undefined}
-                        className="button subtle"
                         onClick={() => {
                           setBatchSelected(false);
                           setSelectedId(request.id);
@@ -759,7 +759,7 @@ export function CanonicalProjectValueReviewPanel({
                         }}
                       >
                         查看请求
-                      </button>
+                      </Button>
                     </td>
                     <td>{request.sourceFormat.toUpperCase()}</td>
                     <td>{canonicalRequestActionLabel(request)}</td>
@@ -774,7 +774,7 @@ export function CanonicalProjectValueReviewPanel({
             <article className="review-inspector__detail" aria-label="源文件请求详情">
               <header className="review-inspector__header">
                 <div className="review-inspector__title">
-                  <h3>{selectedParameter?.name ?? singleDiff?.sourceName ?? `${selected.sourceFormat.toUpperCase()} 参数变更`}</h3><Badge variant="secondary">{canonicalStatusLabels[selected.status]}</Badge>
+                  <h3>{selectedParameter?.name ?? singleDiff?.sourceName ?? `${selected.sourceFormat.toUpperCase()} 参数变更`}</h3><Tag variant="filled" data-slot="badge">{canonicalStatusLabels[selected.status]}</Tag>
                 </div>
                 <p className="review-inspector__reason">修改原因：{selected.reason}</p>
                 <dl className="review-inspector__meta">
@@ -784,13 +784,13 @@ export function CanonicalProjectValueReviewPanel({
                 {selected.status !== "pending" ? <p className="review-inspector__outcome" role="note">{selected.status === "approved" ? selected.applyOutcome ? "已批准并应用。" : "已批准，应用结果待核对。" : `${canonicalStatusLabels[selected.status]}，本次变更未应用。`}</p> : null}
               </header>
               {reviewIssue && !approveOpen && !rejectOpen ? <div className="review-state" role="alert"><p>{reviewIssue}</p>
-                <button type="button" className="button subtle" disabled={busy || loading} onClick={refreshSelection}>{loading ? "核对中…" : "重新核对状态"}</button></div> : null}
+                <Button {...actionStyle("outline")} htmlType="button" disabled={busy || loading} onClick={refreshSelection}>{loading ? "核对中…" : "重新核对状态"}</Button></div> : null}
                 <div className="review-inspector__actions">
                   {view === "pending" && selected.status === "pending" && canReviewSelected ? (
                     <>
-                      <button type="button" className={`button ${selected.action === "delete" ? "danger" : "primary"}`} disabled={busy || !sourceDiffReadyForSelected}
-                        onClick={() => setApproveRequestScope(selectionScope)}>{busy ? "处理中…" : selected.action === "delete" ? "批准删除属性" : "批准软件配置"}</button>
-                      <button type="button" className="button subtle" disabled={busy} onClick={() => setRejectRequestScope(selectionScope)}>驳回</button>
+                      <Button {...actionStyle(selected.action === "delete" ? "destructive" : "primary")} htmlType="button" disabled={busy || !sourceDiffReadyForSelected}
+                        onClick={() => setApproveRequestScope(selectionScope)}>{busy ? "处理中…" : selected.action === "delete" ? "批准删除属性" : "批准软件配置"}</Button>
+                      <Button {...actionStyle("outline")} htmlType="button" disabled={busy} onClick={() => setRejectRequestScope(selectionScope)}>驳回</Button>
                     </>
                   ) : view === "pending" && selected.status === "pending"
                     && !(reviewIssue && conflictDecisionState === "error" && !mineOnly && canReview
@@ -807,7 +807,7 @@ export function CanonicalProjectValueReviewPanel({
                   ) : null}
                   {view === "pending" && selected.status === "pending" && selected.submitterUserId === currentUserId
                     && canonicalRepository.withdrawProjectValueChangeRequest ? (
-                      <button type="button" className="button subtle" disabled={busy || withdrawBlocked} onClick={() => setWithdrawRequestScope(selectionScope)}>{busy ? "处理中…" : "撤回我的提交"}</button>
+                      <Button {...actionStyle("outline")} htmlType="button" disabled={busy || withdrawBlocked} onClick={() => setWithdrawRequestScope(selectionScope)}>{busy ? "处理中…" : "撤回我的提交"}</Button>
                     ) : null}
                 </div>
               <section aria-label="变更摘要" className="review-inspector__change-summary">
@@ -860,7 +860,7 @@ export function CanonicalProjectValueReviewPanel({
             <article className="review-inspector__detail" aria-label="批量源文件请求详情">
               <header className="review-inspector__header">
                 <div className="review-inspector__title">
-                  <h3>{batchDiff?.sourceName ?? "源文件"} · {batchRequest.targets.length} 项变更</h3><Badge variant="secondary">{canonicalStatusLabels[batchRequest.status]}</Badge>
+                  <h3>{batchDiff?.sourceName ?? "源文件"} · {batchRequest.targets.length} 项变更</h3><Tag variant="filled" data-slot="badge">{canonicalStatusLabels[batchRequest.status]}</Tag>
                 </div>
                 <p className="review-inspector__reason">{batchRequest.reason}</p>
                 <dl className="review-inspector__meta">
@@ -869,14 +869,14 @@ export function CanonicalProjectValueReviewPanel({
                 </dl>
               </header>
               {reviewIssue && !approveOpen && !rejectOpen ? <div className="review-state" role="alert"><p>{reviewIssue}</p>
-                <button type="button" className="button subtle" disabled={busy || loading} onClick={refreshSelection}>{loading ? "核对中…" : "重新核对状态"}</button></div> : null}
+                <Button {...actionStyle("outline")} htmlType="button" disabled={busy || loading} onClick={refreshSelection}>{loading ? "核对中…" : "重新核对状态"}</Button></div> : null}
                 <div className="review-inspector__actions">
                   {batchRequest.status === "pending" && canReviewBatch ? (
                     <>
-                      <button type="button" className="button primary" disabled={busy || batchWriteBlocked || !batchProofReady}
-                        onClick={() => setApproveRequestScope(selectionScope)}>{busy ? "处理中…" : `批准全部 ${batchRequest.targets.length} 项`}</button>
-                      <button type="button" className="button subtle" disabled={busy || batchWriteBlocked}
-                        onClick={() => setRejectRequestScope(selectionScope)}>驳回全部 {batchRequest.targets.length} 项</button>
+                      <Button {...actionStyle("primary")} htmlType="button" disabled={busy || batchWriteBlocked || !batchProofReady}
+                        onClick={() => setApproveRequestScope(selectionScope)}>{busy ? "处理中…" : `批准全部 ${batchRequest.targets.length} 项`}</Button>
+                      <Button {...actionStyle("outline")} htmlType="button" disabled={busy || batchWriteBlocked}
+                        onClick={() => setRejectRequestScope(selectionScope)}>驳回全部 {batchRequest.targets.length} 项</Button>
                     </>
                   ) : batchRequest.status === "pending" ? (
                     <p role="note">{batchRequest.submitterUserId === currentUserId
@@ -885,7 +885,7 @@ export function CanonicalProjectValueReviewPanel({
                   ) : null}
                   {batchRequest.status === "pending" && batchRequest.submitterUserId === currentUserId
                     && canonicalRepository.withdrawProjectValueChangeRequest ? (
-                      <button type="button" className="button subtle" disabled={busy || batchWriteBlocked} onClick={() => setWithdrawRequestScope(selectionScope)}>{busy ? "处理中…" : "撤回我的批量提交"}</button>
+                      <Button {...actionStyle("outline")} htmlType="button" disabled={busy || batchWriteBlocked} onClick={() => setWithdrawRequestScope(selectionScope)}>{busy ? "处理中…" : "撤回我的批量提交"}</Button>
                     ) : null}
                 </div>
               <section aria-label="变更摘要" className="review-inspector__change-summary">
@@ -961,10 +961,10 @@ export function CanonicalProjectValueReviewPanel({
         title={`驳回「${requestLabel}」`} description={batchSelected ? "本次驳回针对整批变更，全部目标均不会应用。请说明需要调整的内容或补充的依据。" : "本次变更不会应用。请说明需要调整的内容或补充的依据。"}
         confirmLabel="确认驳回" pending={busy} confirmDisabled={!rejectReason.trim() || (batchSelected ? batchWriteBlocked || !canReviewBatch : !canReviewSelected)}
         error={error} onCancel={() => setRejectRequestScope(null)}
-        extra={<div className="review-inspector__field"><Label htmlFor={`${tabsId}-reject-reason`}>驳回原因</Label><Textarea id={`${tabsId}-reject-reason`} required rows={4} value={rejectReason} disabled={busy}
+        extra={<div className="review-inspector__field"><label htmlFor={`${tabsId}-reject-reason`}>驳回原因</label><Input.TextArea data-slot="textarea" id={`${tabsId}-reject-reason`} required rows={4} value={rejectReason} disabled={busy}
           placeholder="说明需要调整的内容或补充的依据" onChange={(event) => { if (rejectionScope) setRejection({ scope: rejectionScope, reason: event.target.value }); }} />
-          {!batchSelected && selected && !canReviewSelected ? <button type="button" className="button subtle" disabled={busy}
-            onClick={() => { deepLinkRequestRef.current = selected.id; setBatchRefresh((value) => value + 1); }}>保留原因并刷新请求</button> : null}</div>}
+          {!batchSelected && selected && !canReviewSelected ? <Button {...actionStyle("outline")} htmlType="button" disabled={busy}
+            onClick={() => { deepLinkRequestRef.current = selected.id; setBatchRefresh((value) => value + 1); }}>保留原因并刷新请求</Button> : null}</div>}
         onConfirm={() => { void (batchSelected ? reviewBatch("reject", rejectReason) : reviewSelected("reject", rejectReason)); }} />
       <ConfirmDialog open={withdrawOpen} title="确认撤回提交"
         description={`将终止「${requestLabel}」的本次审核，参数尚未应用。后续需要重新提交审核。`}
@@ -972,6 +972,6 @@ export function CanonicalProjectValueReviewPanel({
         onConfirm={() => { void (batchSelected ? withdrawBatch() : withdrawSelected()); }} />
       {!detailOnly ? <div role="tabpanel" id={`${tabsId}-${view === "pending" ? "history" : "pending"}-panel`}
         aria-labelledby={`${tabsId}-${view === "pending" ? "history" : "pending"}-tab`} hidden /> : null}
-    </section>
+    </section></DesignProvider>
   );
 }

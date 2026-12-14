@@ -4,6 +4,7 @@ const styles = {
   primary: { type: "primary", variant: "default" },
   outline: { type: "default", variant: "outline" },
   ghost: { type: "text", variant: "ghost" },
+  link: { type: "link", variant: "link" },
   secondary: { type: "default", variant: "secondary" },
   destructive: { type: "primary", variant: "destructive" }
 } as const;

@@ -1,6 +1,9 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { Button } from "antd";
 import { CircleX } from "lucide-react";
 
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { ProjectSelectControl, ProjectTree, useProjectPath } from "@/components/common/ProjectTree";
 import { DiffCodeBlock } from "@/components/parameter-compare/ParameterDiffViews";
@@ -13,7 +16,6 @@ import {
 } from "@/domain/parameter-topology/bindingProjectComparison";
 import { formatDtsRawValueForUi, formatDtsValueForUi, isDtsEmptyValueAllowed } from "@/domain/parameter-topology/formatDtsRawValueForUi";
 import type { DtsValue } from "@/domain/parameter-topology/types";
-import { Button } from "@/components/ui/button";
 
 export type DtsBindingCompareDialogProps = {
   propertyKey: string;
@@ -103,7 +105,7 @@ export function DtsBindingCompareDialog({
 
               {!embedded || targetRow ? <div className="dts-binding-compare__action-row">
                 {targetRow ? <span>可将 {projectPath(targetRow.projectId, targetRow.projectName)} 的当前配置作为草稿目标值</span> : null}
-                <Button type="button" variant="outline" size="sm" disabled={draftFromTargetDisabled}
+                <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={draftFromTargetDisabled}
                   onClick={() => {
                     if (draftFromTargetDisabled || !targetRow || !onUseCompareAsDraft) return;
                     onUseCompareAsDraft({
@@ -160,14 +162,14 @@ export function DtsBindingCompareDialog({
                         <ProjectTree items={group.projects} projectId={project => project.projectId} selectedId={targetRow?.comparisonKey}
                           itemKey={project => project.comparisonKey ?? project.bindingId ?? project.projectId}>
                           {project => (
-                            <button type="button" className="dts-binding-compare__overview-project-btn"
+                            <Button {...actionStyle("ghost")} htmlType="button" className="dts-binding-compare__overview-project-btn"
                               data-active={project.isTarget ? "true" : undefined}
                               onClick={() => setTargetBindingId(project.comparisonKey ?? project.bindingId ?? project.projectId)}>
                               <strong>{project.projectName}</strong>
                               <small title={project.displayLabel ?? undefined}>{project.displayLabel?.startsWith(`${project.projectName} · `)
                                 ? project.displayLabel.slice(project.projectName.length + 3) : null}</small>
                               {project.isTarget ? <em>目标</em> : null}
-                            </button>
+                            </Button>
                           )}
                         </ProjectTree>
                       </div>
@@ -178,10 +180,10 @@ export function DtsBindingCompareDialog({
             </div>
           </div>
   );
-  if (embedded) return content;
+  if (embedded) return <DesignProvider>{content}</DesignProvider>;
 
   return (
-    <ModalDialog
+    <DesignProvider><ModalDialog
       open
       onDismiss={onClose}
       className="dts-binding-compare-dialog"
@@ -198,20 +200,19 @@ export function DtsBindingCompareDialog({
                 选择要比较的配置实例，查看与当前项目的参数差异，并可将其配置加入草稿。
               </p>
             </div>
-            <Button type="button" variant="ghost" size="icon-sm" aria-label="关闭跨项目对比" onClick={onClose}>
-              <CircleX size={22} strokeWidth={1.75} aria-hidden="true" />
-            </Button>
+            <Button {...actionStyle("ghost", "sm")} htmlType="button" aria-label="关闭跨项目对比" onClick={onClose}
+              icon={<CircleX size={22} strokeWidth={1.75} aria-hidden="true" />} />
           </div>
 
           {content}
 
           <div className="dts-binding-compare-dialog__footer">
-            <Button type="button" variant="outline" onClick={onClose}>
+            <Button {...actionStyle("outline")} htmlType="button" onClick={onClose}>
               关闭
             </Button>
           </div>
         </>
       )}
-    </ModalDialog>
+    </ModalDialog></DesignProvider>
   );
 }

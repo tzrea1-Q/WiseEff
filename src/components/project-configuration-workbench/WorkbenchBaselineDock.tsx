@@ -1,6 +1,8 @@
+import { workbenchFilePagination } from "./workbenchFilePagination";
 import { useMemo } from "react";
-import { Button } from "@/components/ui/button";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Button, Table } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { formatAbsolute } from "@/domain/format/formatDateTime";
 
 import type {
@@ -99,23 +101,23 @@ export function WorkbenchBaselineDock({
 
   const changedCount = compareMembers?.filter((member) => member.status !== "unchanged").length ?? 0;
   return (
-    <section className="configuration-workbench__baseline-dock" aria-label="配置版本列表与详情">
+    <DesignProvider><section className="configuration-workbench__baseline-dock" aria-label="配置版本列表与详情">
       <div className="configuration-versions__history">
         <h3>已保存版本</h3>
         {loading ? <p role="status">正在加载配置版本…</p> : null}
-        {error ? <div role="alert"><p>{error}</p>{onRetry ? <Button size="sm" variant="outline" onClick={onRetry}>重新加载</Button> : null}</div> : null}
+        {error ? <div role="alert"><p>{error}</p>{onRetry ? <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={onRetry}>重新加载</Button> : null}</div> : null}
         {!loading && !error && baselines.length === 0 ? <p className="configuration-versions__empty">尚未保存版本快照。</p> : null}
         <ul className="configuration-workbench__baseline-list" aria-label="配置版本历史">
           {!loading && !error ? baselines.map((baseline) => {
             const itemIdentity = workbenchBaselineIdentity(baseline, releasedTipId);
             return <li key={baseline.id}>
-              <button type="button" className="configuration-workbench__baseline-item"
+              <Button {...actionStyle("ghost")} htmlType="button" className="configuration-workbench__baseline-item"
                 aria-pressed={baseline.id === selectedBaselineId} data-baseline-id={baseline.id}
                 data-baseline-identity={itemIdentity} onClick={() => onSelectBaseline(baseline.id)}>
                 <span className="configuration-versions__version-name">{baseline.name}</span>
                 <span className={`configuration-versions__badge is-${itemIdentity}`}>{workbenchBaselineIdentityLabel(itemIdentity)}</span>
                 <time dateTime={baseline.createdAt}>{formatAbsolute(baseline.createdAt)}</time>
-              </button>
+              </Button>
             </li>;
           }) : null}
         </ul>
@@ -125,7 +127,7 @@ export function WorkbenchBaselineDock({
         {selected ? <>
           <header className="configuration-versions__detail-head">
             <div><h3>{selected.name}</h3><p>保存时固定的文件版本</p></div>
-            {canAdmin && identity === "draft" ? <Button size="sm" disabled={!canRelease} title={releaseBlockedReason} onClick={onOpenRelease}>设为正式版本</Button> : null}
+            {canAdmin && identity === "draft" ? <Button {...actionStyle("primary", "sm")} htmlType="button" disabled={!canRelease} title={releaseBlockedReason} onClick={onOpenRelease}>设为正式版本</Button> : null}
           </header>
           {selected.notes ? <p className="[overflow-wrap:anywhere]">{selected.notes}</p> : null}
           {selected.errata?.length ? <section aria-label="版本勘误" className="[overflow-wrap:anywhere]">
@@ -134,32 +136,35 @@ export function WorkbenchBaselineDock({
               <p>{item.source} · {item.actorName} · <time dateTime={item.createdAt}>{formatAbsolute(item.createdAt)}</time></p></li>)}</ul>
           </section> : null}
           {pinnedMembersLoading ? <p role="status">正在读取快照文件…</p>
-            : pinnedMembersError ? <div role="alert"><p>{pinnedMembersError}</p>{onRetryMembers ? <Button size="sm" variant="outline" onClick={onRetryMembers}>重试读取文件</Button> : null}</div>
-            : pinnedMembers?.length ? <Table className="configuration-versions__files" aria-label="快照中的文件版本">
-              <TableHeader><TableRow><TableHead>文件</TableHead><TableHead>固定版本</TableHead></TableRow></TableHeader>
-              <TableBody>{pinnedMembers.map((member) => <TableRow key={member.fileId}>
-                <TableCell>{member.fileName ?? fileNames?.[member.fileId] ?? member.fileId}</TableCell><TableCell>v{member.versionNumber}</TableCell>
-              </TableRow>)}</TableBody>
-            </Table> : <p className="configuration-versions__empty">此快照未记录文件。</p>}
+            : pinnedMembersError ? <div role="alert"><p>{pinnedMembersError}</p>{onRetryMembers ? <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={onRetryMembers}>重试读取文件</Button> : null}</div>
+            : pinnedMembers?.length ? <Table key={selectedBaselineId} className="configuration-versions__files" aria-label="快照中的文件版本"
+              rowKey="fileId" dataSource={pinnedMembers} size="small" tableLayout="fixed" pagination={workbenchFilePagination(pinnedMembers.length)}
+              columns={[
+                { title: "文件", key: "file", width: "75%", render: (_, member) => member.fileName ?? fileNames?.[member.fileId] ?? member.fileId },
+                { title: "固定版本", key: "version", render: (_, member) => `v${member.versionNumber}` }
+              ]} /> : <p className="configuration-versions__empty">此快照未记录文件。</p>}
           {canAdmin ? <div className="configuration-workbench__baseline-actions" aria-label="配置版本操作">
-            {onCorrectBaseline ? <Button size="sm" variant="outline" onClick={() => onCorrectBaseline(selected)}>
+            {onCorrectBaseline ? <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => onCorrectBaseline(selected)}>
               {identity === "draft" ? "更正草稿版本资料" : "追加版本勘误"}
             </Button> : null}
-            <Button size="sm" variant="outline" disabled={comparing} onClick={() => onCompare("working")}>对比当前配置</Button>
-            <Button size="sm" variant="outline" disabled={!canPreviewRestore} onClick={onOpenRestore}>恢复到此版本…</Button>
+            <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={comparing} onClick={() => onCompare("working")}>对比当前配置</Button>
+            <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={!canPreviewRestore} onClick={onOpenRestore}>恢复到此版本…</Button>
           </div> : null}
           {compareMembers ? <section className="configuration-workbench__baseline-compare" aria-label="配置版本对比结果">
             <h4>{compareAgainst === "released" ? "与正式版本的差异" : "与当前配置的差异"}</h4>
             <p role="status">{changedCount ? `${changedCount} 个文件发生变化` : "文件版本一致，无需查看差异。"}</p>
             <ul aria-label="文件差异">{compareMembers.map((member) => {
-              const label = <>{member.fileName ?? fileNames?.[member.fileId] ?? member.fileId}<span>{{ unchanged: "无变化", version_changed: "版本变化", file_added: "新增文件", file_removed: "移除文件" }[member.status]}</span></>;
+              const label = [
+                <span key="name">{member.fileName ?? fileNames?.[member.fileId] ?? member.fileId}</span>,
+                <span key="status">{{ unchanged: "无变化", version_changed: "版本变化", file_added: "新增文件", file_removed: "移除文件" }[member.status]}</span>
+              ];
               return <li key={member.fileId}>{onSelectCompareMember && member.status !== "unchanged" && member.baselineVersionId
-                ? <Button size="sm" variant="ghost" onClick={() => onSelectCompareMember(member)}>{label}</Button> : <div>{label}</div>}</li>;
+                ? <Button {...actionStyle("ghost", "sm")} htmlType="button" onClick={() => onSelectCompareMember(member)}>{label}</Button> : <div>{label}</div>}</li>;
             })}</ul>
           </section> : null}
         </> : !loading && !error ? <div className="configuration-versions__empty-detail"><h3>{baselines.length ? "选择一个配置版本" : "保存整套配置的版本组合"}</h3><p>{baselines.length ? "查看快照中的文件版本，或与当前配置对比。" : "将当前各文件的版本一起保存，作为验收和后续追溯的依据。"}</p></div> : null}
       </div>
-    </section>
+    </section></DesignProvider>
   );
 }
 

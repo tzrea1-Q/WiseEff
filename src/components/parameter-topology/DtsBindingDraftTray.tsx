@@ -1,3 +1,6 @@
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { changeCenterHref } from "@/domain/parameters/changeCenterUrl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CircleCheck, Pencil, Send, X } from "lucide-react";
@@ -341,7 +344,7 @@ export function DtsBindingDraftTray({
   if (drafts.length === 0) return null;
 
   return (
-    <section className="dts-binding-draft-tray dts-draft-tray binding-draft-submission" aria-label="参数修改提交">
+    <DesignProvider><section className="dts-binding-draft-tray dts-draft-tray binding-draft-submission" aria-label="参数修改提交">
       <header>
         <div>
           <h3>本轮已修改</h3>
@@ -398,24 +401,24 @@ export function DtsBindingDraftTray({
                   <span>{isBindingDraft(draft) ? draft.moduleName : "节点启用"}</span>
                 </div>
                 {isBindingDraft(draft) && onEditBinding ? (
-                  <button type="button" className="button subtle"
+                  <Button {...actionStyle("outline")} htmlType="button"
                     aria-label={`继续编辑 ${draft.writeTarget.propertyKey}`}
                     disabled={!canEdit || submitting || removingDraftId !== null}
                     onClick={() => onEditBinding(draft.projectParameterBindingId)}>
                     <Pencil size={15} strokeWidth={1.9} aria-hidden="true" />
                     继续编辑
-                  </button>
+                  </Button>
                 ) : null}
-                <button
-                  type="button"
-                  className="button subtle"
+                <Button
+                  {...actionStyle("outline")}
+                  htmlType="button"
                   aria-label="移出本轮修改"
                   disabled={!canEdit || submitting || removingDraftId !== null}
                   onClick={() => handleRemove(draft.draftId)}
                 >
                   <X size={15} strokeWidth={1.9} aria-hidden="true" />
                   {removingDraftId === draft.draftId ? "移除中…" : "移除"}
-                </button>
+                </Button>
               </div>
               <div className="dts-binding-draft-tray__diff" aria-label={diffLabel}>
                 <ParameterValueDiff baseValue={currentValue} targetValue={targetValue} />
@@ -478,13 +481,13 @@ export function DtsBindingDraftTray({
                 {canManageRoles ? "请" : "请联系管理员"}在本项目的「审核角色配置」中为已启用成员分配{missingAssignees.length === 1 && missingAssignees[0].role === "software-committer" ? "「软件审核与合入」" : "相应的审核或合入"}职责。
               </p>
               {canManageRoles && (
-                <button
-                  type="button"
-                  className="button subtle"
+                <Button
+                  {...actionStyle("outline")}
+                  htmlType="button"
                   onClick={() => onNavigate(`/parameter-admin/projects/${encodeURIComponent(projectId)}/review-roles`)}
                 >
                   配置项目审核角色
-                </button>
+                </Button>
               )}
             </>
           ) : null}
@@ -495,9 +498,9 @@ export function DtsBindingDraftTray({
       {submitted ? <p role="status"><CircleCheck size={15} strokeWidth={2} aria-hidden="true" />{useCanonical ? "已提交软件审核，后续由软件审核员处理。" : "已提交正式审核，后续阶段将在审核队列中按角色推进。"}</p> : null}
 
       <div className="binding-draft-submission__actions">
-        <button
-          type="button"
-          className="button primary"
+        <Button
+          {...actionStyle("primary")}
+          htmlType="button"
           disabled={!canSubmit}
           onClick={() => {
             if ((!onSubmit && !onSubmitCanonical) || !canSubmit) return;
@@ -559,11 +562,11 @@ export function DtsBindingDraftTray({
         >
           <Send size={15} strokeWidth={1.9} aria-hidden="true" />
           {submitting ? "提交中…" : `提交审核（${submitDrafts.length} 项）`}
-        </button>
+        </Button>
         {submitted ? (
-          <button type="button" className="button subtle" onClick={() => onNavigate(changeCenterHref("mine", { project: projectId }))}>查看我的提交</button>
+          <Button {...actionStyle("outline")} htmlType="button" onClick={() => onNavigate(changeCenterHref("mine", { project: projectId }))}>查看我的提交</Button>
         ) : null}
       </div>
-    </section>
+    </section></DesignProvider>
   );
 }

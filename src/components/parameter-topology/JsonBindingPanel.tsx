@@ -1,3 +1,6 @@
+import { Button, Checkbox, Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { ParameterTablePager } from "@/components/ParameterTablePager";
 import { useWorkbenchPagination } from "./useWorkbenchPagination";
 import { NavigatorWorkbench } from "@/components/layout/NavigatorWorkbench";
@@ -14,7 +17,6 @@ import type {
 import type { ParameterModuleRegistry } from "@/domain/parameter-topology/moduleRegistry";
 import { SearchField } from "@/components/common/SearchField";
 import { ViewSwitch } from "@/components/ui/view-switch";
-import { Textarea } from "@/components/ui/textarea";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { DiffCodeBlock } from "@/components/parameter-compare/ParameterDiffViews";
@@ -299,7 +301,6 @@ export function JsonBindingPanel({
   const [diagnostics, setDiagnostics] = useState<TopologyDiagnostic[]>([]);
   const [validating, setValidating] = useState(false);
   const diagnosticId = useId();
-  const targetInputRef = useRef<HTMLTextAreaElement | null>(null);
 
   // Export & History states
   const [exportingId, setExportingId] = useState<string | null>(null);
@@ -436,6 +437,7 @@ export function JsonBindingPanel({
       return { valid: false, message: "JSON 语法解析异常，请检查标点及闭合" };
     }
   }, [draftRaw]);
+  const targetInvalid = draftAction === "set" && (!syntaxStatus.valid || diagnostics.length > 0);
 
   const submitDraft = (action: "set" | "delete") => {
     if (!activeViewBinding || !canEditBinding(activeViewBinding.id) || validating || !onValidateEdit
@@ -583,7 +585,7 @@ export function JsonBindingPanel({
   if (jsonBindings.length === 0) return null;
 
   return (
-    <section className="dts-parameter-workbench json-parameter-workbench" aria-label="JSON 参数">
+    <DesignProvider><section className="dts-parameter-workbench json-parameter-workbench" aria-label="JSON 参数">
       <NavigatorWorkbench pageKey="parameters" navigatorLabel="模块导航"
         taskLabel={resultsMode === "parameters" ? "JSON 参数列表" : "JSON 源码结果"}
         taskClassName="dts-workbench-list"
@@ -637,7 +639,7 @@ export function JsonBindingPanel({
         {resultsMode === "parameters" && (query.trim() || selectedModulePath) ? <div className="json-binding-detail__filter-context" aria-label="当前筛选">
           {selectedModulePath ? <span>模块：{selectedModulePath}</span> : null}
           {query.trim() ? <span>搜索：{query.trim()}</span> : null}
-          <button type="button" className="button subtle" onClick={() => { setQuery(""); setSelectedNodeId(null); }}>清除筛选</button>
+          <Button {...actionStyle("outline")} htmlType="button" onClick={() => { setQuery(""); setSelectedNodeId(null); }}>清除筛选</Button>
         </div> : null}
         <div className="dts-parameter-workbench__toolbar-actions">
           <div className="dts-parameter-workbench__header-actions">
@@ -659,25 +661,25 @@ export function JsonBindingPanel({
         </div>
         </>}
         primaryAction={resultsMode === "jsonSource" ? (
-              <button
-                type="button"
-                className="button subtle"
+              <Button
+                {...actionStyle("outline")}
+                htmlType="button"
                 disabled={jsonSourceStatus !== "ready" || !jsonSource}
                 onClick={downloadJsonSource}
               >
                 <Download size={15} strokeWidth={1.9} aria-hidden="true" />
                 下载 JSON
-              </button>
+              </Button>
             ) : (
-              <button
-                type="button"
-                className="button subtle"
+              <Button
+                {...actionStyle("outline")}
+                htmlType="button"
                 disabled={filteredBindings.length === 0}
                 onClick={handleExportRows}
               >
                 <Download size={15} strokeWidth={1.9} aria-hidden="true" />
                 导出当前结果
-              </button>
+              </Button>
             )}
         context={currentEdits ? (
         <div
@@ -762,9 +764,8 @@ export function JsonBindingPanel({
                 <p id={descriptionId}>{projectName ? `${projectPath(activeViewBinding.projectId ?? "", projectName)} · ` : ""}{moduleLabel(activeViewBinding)} · {activeViewBinding.instanceName || "固定配置"}</p>
                 <code>{activeViewBinding.propertyKey}</code>
               </div>
-              <button type="button" className="button ghost" aria-label="关闭参数详情" disabled={validating} onClick={closeDialogs}>
-                <CircleX size={18} aria-hidden="true" />
-              </button>
+              <Button {...actionStyle("ghost")} htmlType="button" aria-label="关闭参数详情" disabled={validating} onClick={closeDialogs}
+                icon={<CircleX size={18} aria-hidden="true" />} />
             </header>
             <ViewSwitch variant="tabs" ariaLabel="参数详情内容" value={detailTab}
               onValueChange={(value) => {
@@ -795,20 +796,20 @@ export function JsonBindingPanel({
                   <section aria-label="草稿配置" className="json-binding-detail__form">
                     {!canEditBinding(activeViewBinding.id) ? <p role="status">{validating ? "正在保存草稿，请稍候…" : "当前参数只读。可查看配置、历史及来源。"}</p> : null}
                     <label htmlFor={`${diagnosticId}-target`}>目标值</label>
-                    <Textarea ref={targetInputRef} id={`${diagnosticId}-target`} aria-label="目标值" value={draftRaw}
+                    <Input.TextArea data-slot="textarea" id={`${diagnosticId}-target`} aria-label="目标值" value={draftRaw}
                       disabled={!canEditBinding(activeViewBinding.id) || validating || draftAction === "delete"} rows={8}
-                      aria-invalid={draftAction === "set" && (!syntaxStatus.valid || diagnostics.length > 0)}
+                      aria-invalid={targetInvalid} status={targetInvalid ? "error" : undefined}
                       aria-describedby={diagnostics.length > 0 ? diagnosticId : `${diagnosticId}-syntax`}
                       onChange={(event) => updateDraft({ rawValue: event.target.value })} />
                     <p id={`${diagnosticId}-syntax`} role="status" className="json-binding-detail__hint">
                       {draftAction === "delete" ? "保存后将删除此属性，需提交审核后生效。" : syntaxStatus.message}
                     </p>
                     <label htmlFor={`${diagnosticId}-reason`}>修改原因</label>
-                    <Textarea id={`${diagnosticId}-reason`} aria-label="修改原因" value={draftReason} rows={2}
+                    <Input.TextArea data-slot="textarea" id={`${diagnosticId}-reason`} aria-label="修改原因" value={draftReason} rows={2}
                       disabled={!canEditBinding(activeViewBinding.id) || validating} placeholder="说明本次配置调整的原因" onChange={(event) => updateDraft({ reason: event.target.value })} />
                     <details><summary>属性操作</summary>
-                      <label><input type="checkbox" aria-label="删除此属性" checked={draftAction === "delete"} disabled={!canEditBinding(activeViewBinding.id) || validating}
-                        onChange={(event) => updateDraft({ action: event.target.checked ? "delete" : "set" })} /> 删除此属性</label>
+                      <Checkbox aria-label="删除此属性" checked={draftAction === "delete"} disabled={!canEditBinding(activeViewBinding.id) || validating}
+                        onChange={(event) => updateDraft({ action: event.target.checked ? "delete" : "set" })}>删除此属性</Checkbox>
                       <p>删除操作会移除配置属性，与将 JSON 值设为 null 不同。</p>
                     </details>
                   </section>
@@ -820,7 +821,7 @@ export function JsonBindingPanel({
               <div role="tabpanel" id={`${diagnosticId}-history-panel`} aria-labelledby={`${diagnosticId}-history-tab`} hidden={detailTab !== "history"}>
                 {!onLoadHistory ? <p>当前环境未提供参数历史。</p> : <>
                   {historyLoading ? <p role="status">正在加载变更历史…</p> : null}
-                  {historyError ? <><p role="alert">{historyError}</p><button className="button subtle" onClick={() => loadHistoryFor(activeViewBinding.id)}>重试</button></> : null}
+                  {historyError ? <><p role="alert">{historyError}</p><Button {...actionStyle("outline")} htmlType="button" onClick={() => loadHistoryFor(activeViewBinding.id)}>重试</Button></> : null}
                   {historyLoaded && history.length === 0 ? <p role="status">暂无参数变更记录</p> : null}
                   <ol className="json-binding-card__history-timeline">{history.map((entry) => <li key={entry.id} className="json-binding-card__history-entry">
                     <strong>{entry.valueState === "deleted" ? "删除属性" : "配置变更"}</strong>
@@ -841,11 +842,11 @@ export function JsonBindingPanel({
                 <dl><div><dt>配置定位</dt><dd><code>{activeViewBinding.locator || activeViewBinding.propertyKey}</code></dd></div>
                   <div><dt>所属模块</dt><dd>{moduleLabel(activeViewBinding)}</dd></div></dl>
                 {jsonSourceStatus === "loading" ? <p role="status">正在加载配置来源…</p> : null}
-                {jsonSourceStatus === "error" ? <><p role="alert">{jsonSourceErrorMessage}</p><button className="button subtle" onClick={loadJsonSource}>重试</button></> : null}
+                {jsonSourceStatus === "error" ? <><p role="alert">{jsonSourceErrorMessage}</p><Button {...actionStyle("outline")} htmlType="button" onClick={loadJsonSource}>重试</Button></> : null}
                 {jsonSource ? <><p>{jsonSource.fileName} · 第 {jsonSource.versionNumber} 版 · 只读{!loadPrimaryJsonSource ? " · 当前配置快照" : ""}</p>
                   <pre className="json-binding-card__preview-code">{jsonSource.text}</pre></> : null}
-                {onExportBinding ? <button type="button" className="button subtle" disabled={exportingId === activeViewBinding.id}
-                  onClick={() => handleExport(activeViewBinding.id)}><Download size={14} aria-hidden="true" />{exportingId ? "导出中…" : "导出源文件"}</button> : null}
+                {onExportBinding ? <Button {...actionStyle("outline")} htmlType="button" disabled={exportingId === activeViewBinding.id}
+                  onClick={() => handleExport(activeViewBinding.id)}><Download size={14} aria-hidden="true" />{exportingId ? "导出中…" : "导出源文件"}</Button> : null}
                 {exportError ? <p role="alert">{exportError}</p> : null}
               </div>
             </div>
@@ -853,11 +854,11 @@ export function JsonBindingPanel({
               {presentError(new Error(item.message), "目标值未通过校验，请检查格式、范围及来源版本后重试。")}</li>)}</ul> : null}
             <footer className="json-binding-detail__footer">
               <span role="status">{saveMessage || (activeDirty ? "未保存修改 · 关闭后保留本次输入" : pendingFor(activeViewBinding.id) || savedDrafts[activeViewBinding.id] ? "已保存，待提交审核" : "尚无修改")}</span>
-              {activeDirty ? <button type="button" className="button subtle" disabled={validating} onClick={() => setDiscardOpen(true)}>放弃本地修改</button> : null}
-              <button type="button" className="button primary"
+              {activeDirty ? <Button {...actionStyle("outline")} htmlType="button" disabled={validating} onClick={() => setDiscardOpen(true)}>放弃本地修改</Button> : null}
+              <Button {...actionStyle("primary")} htmlType="button"
                 disabled={!canEditBinding(activeViewBinding.id) || validating || !onValidateEdit || !activeDirty || !draftReason.trim() || (draftAction === "set" && !syntaxStatus.valid)}
-                onClick={() => submitDraft(draftAction)}>{validating ? "保存中…" : draftAction === "delete" ? "保存删除草稿" : "保存草稿"}</button>
-              <button type="button" className="button subtle" disabled={validating} onClick={closeDialogs}>关闭</button>
+                onClick={() => submitDraft(draftAction)}>{validating ? "保存中…" : draftAction === "delete" ? "保存删除草稿" : "保存草稿"}</Button>
+              <Button {...actionStyle("outline")} htmlType="button" disabled={validating} onClick={closeDialogs}>关闭</Button>
             </footer>
           </>}
         </ModalDialog>
@@ -866,7 +867,7 @@ export function JsonBindingPanel({
         confirmLabel="放弃修改" cancelLabel="继续编辑" tone="danger"
         onConfirm={() => { if (activeViewBinding) setLocalDrafts((current) => { const next = { ...current }; delete next[activeViewBinding.id]; return next; }); setDiscardOpen(false); setDiagnostics([]); }}
         onCancel={() => setDiscardOpen(false)} />
-    </section>
+    </section></DesignProvider>
   );
 }
 
@@ -913,15 +914,15 @@ const JsonBindingRow = memo(function JsonBindingRow({
       </td>
       <td className="json-parameter-workbench-table__th-actions" onClick={(e) => e.stopPropagation()}>
         <div className="dts-parameter-workbench-table__actions">
-          <button
-            type="button"
-            className="button subtle dts-parameter-workbench-table__icon-action"
+          <Button
+            {...actionStyle("outline")}
+            htmlType="button"
+            className="dts-parameter-workbench-table__icon-action"
             title="参数详情"
             aria-label={`参数详情 ${binding.propertyKey}`}
             onClick={() => openDetail(binding.id)}
-          >
-            <ArrowUpRight size={15} strokeWidth={1.9} aria-hidden="true" />
-          </button>
+            icon={<ArrowUpRight size={15} strokeWidth={1.9} aria-hidden="true" />}
+          />
         </div>
       </td>
     </tr>

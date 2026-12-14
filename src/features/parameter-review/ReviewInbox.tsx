@@ -1,7 +1,7 @@
 import { useProjectPath } from "@/components/common/ProjectTree";
 import { SelectControl } from "@/components/common/SelectControl";
 import { SearchField } from "@/components/common/SearchField";
-import { RefreshCw, ArrowRight, SlidersHorizontal, X, ChevronUp, ChevronDown, FolderKanban, Inbox, History, SearchX } from "lucide-react";
+import { ArrowRight, FolderKanban, Inbox, History, SearchX } from "lucide-react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import type { PageProps } from "@/app/routes";
 import { canAccessPage } from "@/app/permissions";
@@ -11,7 +11,6 @@ import { buildParameterModuleFilterNodes } from "@/application/parameters/buildM
 import { ColumnFilter } from "@/components/ColumnFilter";
 import { toggleFilterValue, uniqueFilterValues } from "@/components/tableFilterUtils";
 import { SectionEmpty, SectionError, SectionSkeleton } from "@/components/common/SectionState";
-import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TabPanel } from "@/components/ui/tab-panel";
 import { ViewSwitch } from "@/components/ui/view-switch";
@@ -27,6 +26,10 @@ import { mapChangeProjects } from "./changeCenterProjects";
 import { canonicalStatusLabels } from "./canonicalSubmissionTracking";
 import { useReviewQueueKeyboard } from "./useReviewQueueKeyboard";
 import { SourceRevisionReviewPanel } from "./SourceRevisionReviewPanel";
+import {
+  ReviewDetailBar, ReviewDetailButton, ReviewFilterSummary, ReviewFilterToggles,
+  ReviewInboxLayout, ReviewMissingDetail, ReviewStartAction
+} from "./ReviewInboxActions";
 
 export type ReviewInboxRow = {
   id: string;
@@ -118,6 +121,7 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
   const interactionBusy = busy || detailBusy;
   useEffect(() => { onBusyChange?.(interactionBusy); }, [interactionBusy, onBusyChange]);
   const tabsId = useId();
+  const searchRef = useRef<HTMLInputElement>(null);
   const queueRef = useRef<HTMLElement>(null);
   const detailRef = useRef<HTMLElement>(null);
   const params = useMemo(() => new URLSearchParams(query), [query]);
@@ -354,6 +358,7 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
     const next = new URLSearchParams(query);
     next.set("type", "all");
     writeQuery(next);
+    searchRef.current?.focus();
   };
   const reading = loading || legacyLoading;
   const incomplete = Boolean(error || legacyError);
@@ -363,23 +368,28 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
     submitter: uniqueFilterValues(scopedRows, (row) => row.submitter),
     status: uniqueFilterValues(scopedRows, (row) => row.status)
   };
-  const appliedFilters = Object.entries(filters).flatMap(([field, values]) => values.map((value) => ({ field, value,
+  const appliedFilters = Object.entries(filters).flatMap(([field, values]) => values.map((value) => ({
+    key: `${field}:${value}`,
+    remove: () => setFilters((current) => ({ ...current, [field]: (current[field] ?? []).filter((item) => item !== value) })),
     label: field === "projectId" ? projectPath(value, allRows.find((row) => row.projectId === value)?.project ?? value)
       : field === "module" ? moduleRegistry.find((node) => node.id === value)?.name ?? value : value })));
+  if (type !== "all") appliedFilters.unshift({ key: "type", label: typeLabels[type], remove: () => {
+    const next = new URLSearchParams(query);
+    next.set("type", "all");
+    writeQuery(next);
+  } });
   const queueLabel = mineOnly ? "我的提交" : "审阅队列";
-  return <div className={`review-inbox${selected || requestedId ? "" : " review-inbox--empty review-inbox--list-only"}${mineOnly ? " review-inbox--personal" : ""}`}>
-    <div className="review-inbox__toolbar">
+  return <ReviewInboxLayout mineOnly={mineOnly} hasDetail={Boolean(selected || requestedId)} busy={interactionBusy}
+    reading={reading} onRefresh={changed} toolbar={<>
       <ViewSwitch variant="tabs" ariaLabel={mineOnly ? "提交状态" : "审阅视角"} value={view} onValueChange={(value) => changeContext("view", value)} items={[
         { value: "pending", label: <>{mineOnly ? "审核中" : "待处理"}<span aria-hidden="true">{reading ? "…" : incomplete ? "—" : allRows.filter((row) => row.view === "pending").length}</span></>, id: `${tabsId}-pending-tab`, panelId: `${tabsId}-pending-panel`, disabled: interactionBusy },
         { value: "history", label: <>{mineOnly ? "已结束" : "已处理"}<span aria-hidden="true">{reading ? "…" : incomplete ? "—" : historyCount}</span></>, id: `${tabsId}-history-tab`, panelId: `${tabsId}-history-panel`, disabled: interactionBusy }
       ]} />
       {hasRecords || filtered ? <div className="review-inbox__filters">
-        <SearchField value={searchText} onValueChange={setSearchText} disabled={interactionBusy} ariaLabel="搜索审阅请求" placeholder="搜索项目、变更或提交人" />
-        {!mineOnly && view === "pending" ? <label className="review-inbox__assigned"><input type="checkbox" disabled={interactionBusy} checked={assignedOnly}
-          onChange={(event) => setAssignedOnly(event.target.checked)} />待我处理</label> : null}
-        <Button type="button" variant="ghost" size="sm" aria-expanded={filtersOpen} aria-controls={`${tabsId}-filters`} disabled={interactionBusy} onClick={() => setFiltersOpen((open) => !open)}>
-          <SlidersHorizontal size={14} aria-hidden="true" />筛选
-        </Button>
+        <SearchField ref={searchRef} value={searchText} onValueChange={setSearchText} disabled={interactionBusy} ariaLabel="搜索审阅请求" placeholder="搜索项目、变更或提交人" />
+        <ReviewFilterToggles assignedOnly={!mineOnly && view === "pending" ? assignedOnly : undefined}
+          onAssignedChange={setAssignedOnly} expanded={filtersOpen} controls={`${tabsId}-filters`}
+          disabled={interactionBusy} onToggle={() => setFiltersOpen((open) => !open)} />
         {filtered || reading || incomplete ? <span className="review-inbox__count" role="status">{reading ? "正在加载…" : incomplete ? "部分结果" : `${visibleRows.length} 项 / ${scopedRows.length} 项`}</span> : null}
         <fieldset id={`${tabsId}-filters`} className="review-inbox__column-filters" disabled={interactionBusy} hidden={!filtersOpen}>
           <legend className="sr-only">按字段筛选</legend>
@@ -403,19 +413,10 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
             onToggle={(value) => setFilters((current) => ({ ...current, status: toggleFilterValue(current.status ?? [], value) }))}
             onClear={() => setFilters((current) => ({ ...current, status: [] }))} /></div> : null}
         </fieldset>
-        {filtered ? <div className="review-inbox__filter-summary" aria-label="已应用筛选">
-          {type !== "all" ? <Button type="button" variant="outline" size="sm" disabled={interactionBusy} aria-label={`移除${typeLabels[type]}筛选`} onClick={() => {
-            const next = new URLSearchParams(query); next.set("type", "all"); writeQuery(next);
-          }}>{typeLabels[type]}<X size={12} aria-hidden="true" /></Button> : null}
-          {appliedFilters.map(({ field, value, label }) => <Button key={`${field}:${value}`} type="button" variant="outline" size="sm" disabled={interactionBusy}
-            aria-label={`移除${label}筛选`} onClick={() => setFilters((current) => ({ ...current, [field]: (current[field] ?? []).filter((item) => item !== value) }))}>{label}<X size={12} aria-hidden="true" /></Button>)}
-          {visibleRows.length > 0 ? <Button type="button" variant="ghost" size="sm" disabled={interactionBusy} onClick={clearFilters}>清除筛选</Button> : null}
-        </div> : null}
+        {filtered ? <ReviewFilterSummary filters={appliedFilters} disabled={interactionBusy}
+          onClear={visibleRows.length > 0 ? clearFilters : undefined} /> : null}
       </div> : null}
-      <Button type="button" variant="outline" size="sm" disabled={interactionBusy || loading || legacyLoading} onClick={changed}>
-        <RefreshCw size={14} aria-hidden="true" />{loading || legacyLoading ? "刷新中…" : "刷新队列"}
-      </Button>
-    </div>
+    </>}>
     <section className="review-queue" ref={queueRef} tabIndex={-1} aria-labelledby={`${tabsId}-queue-heading`}>
       <h2 id={`${tabsId}-queue-heading`} className="sr-only">{queueLabel}</h2>
       <TabPanel id={`${tabsId}-${view}-panel`} aria-labelledby={`${tabsId}-${view}-tab`}>
@@ -444,9 +445,9 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
           {renderRowSelection ? <TableCell>{renderRowSelection(row)}</TableCell> : null}
           <TableCell className="change-cell">
             {row.projectId !== projectId ? <span className="review-inbox__project" title={projectPath(row.projectId, row.project)}><FolderKanban size={13} aria-hidden="true" />{projectPath(row.projectId, row.project)}</span> : null}
-            <span className="review-inbox__summary"><Button type="button" variant="link" size="sm" disabled={interactionBusy} className="review-inbox__detail-button" title={row.title} aria-label={`${row.objectLabel ? `${row.objectLabel}，` : ""}查看 ${row.title} 提交详情`} onClick={(event) => {
-            event.stopPropagation(); select(row.id); detailRef.current?.focus();
-          }}><span className="review-inbox__detail-label">{row.title || row.objectLabel}</span></Button>
+            <span className="review-inbox__summary">
+            <ReviewDetailButton title={row.title} objectLabel={row.objectLabel} disabled={interactionBusy}
+              onOpen={() => { select(row.id); detailRef.current?.focus(); }} />
             {row.title && row.objectLabel ? <span className="review-inbox__reason">{row.objectLabel}</span> : null}
             {row.kind === "legacy" && renderRowTitle ? <span className="review-inbox__change-preview">{renderRowTitle(row)}</span> : null}</span>
             {row.changeSummary ? <span className="review-inbox__value" title={row.changeSummary}>{row.changeSummary}</span> : null}
@@ -469,7 +470,7 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
             onAction={filtered ? clearFilters : () => changeContext("view", "history")} />
           {filtered || mineOnly || view === "history" ? <p className="review-inbox__empty-description">{filtered ? "调整或清除筛选条件可查看其他请求。" : mineOnly ? view === "pending" ? "在项目参数工作台保存草稿并提交审核后，可在这里跟踪进度。" : "审核通过、被驳回或已撤回的提交会保留在这里。"
             : "已批准、驳回或撤回的请求会保留在这里。"}</p> : null}
-          {mineOnly && onNavigate ? <Button type="button" size="sm" onClick={() => onNavigate(projectId ? `/parameters?project=${encodeURIComponent(projectId)}` : "/parameters")}>前往参数修改</Button> : null}
+          {mineOnly && onNavigate ? <ReviewStartAction onStart={() => onNavigate(projectId ? `/parameters?project=${encodeURIComponent(projectId)}` : "/parameters")} /> : null}
         </TableCell></TableRow></TableBody></Table></div> : null}
       </TabPanel>
       <div role="tabpanel" id={`${tabsId}-${view === "pending" ? "history" : "pending"}-panel`}
@@ -477,15 +478,8 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
     </section>
     {selected ? <aside className="review-detail" ref={detailRef} tabIndex={-1} aria-labelledby={`${tabsId}-detail-heading`}>
       <h2 id={`${tabsId}-detail-heading`} className="sr-only">{mineOnly ? "提交详情" : "审阅详情"}</h2>
-      <div className="review-inbox__detail-bar">
-        <FolderKanban size={16} aria-hidden="true" />
-        <p className="review-inbox__detail-context" title={projectPath(selected.projectId, selected.project)}>{projectPath(selected.projectId, selected.project)} · {selected.typeLabel ?? typeLabels[selected.kind]}</p>
-        <span className="review-inbox__position">{selectedIndex + 1} / {visibleRows.length}</span>
-        <Button type="button" variant="ghost" size="sm" aria-label="上一条变更" title="上一条变更" disabled={interactionBusy || selectedIndex <= 0}
-          onClick={() => select(visibleRows[selectedIndex - 1].id)}><ChevronUp size={16} aria-hidden="true" /></Button>
-        <Button type="button" variant="ghost" size="sm" aria-label="下一条变更" title="下一条变更" disabled={interactionBusy || selectedIndex + 1 >= visibleRows.length}
-          onClick={() => select(visibleRows[selectedIndex + 1].id)}><ChevronDown size={16} aria-hidden="true" /></Button>
-      </div>
+      <ReviewDetailBar project={projectPath(selected.projectId, selected.project)} type={selected.typeLabel ?? typeLabels[selected.kind]}
+        index={selectedIndex} count={visibleRows.length} disabled={interactionBusy} onSelect={(index) => select(visibleRows[index].id)} />
       {selected.kind === "source" && sourceRepository ? <SourceRevisionReviewPanel key={JSON.stringify([detailProject, state.currentUserId, state.activeRoleId, mineOnly, detailCanReview, selected.id])}
         projectId={detailProject} requestId={selected.id} repository={sourceRepository} currentUserId={state.currentUserId} canReview={detailCanReview}
         canViewOrganization={canManageOrganization} refreshVersion={detailRefresh} onRequestsChanged={changedCanonicalProject} onBusyChange={setDetailBusy} />
@@ -497,11 +491,9 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
         onSelectRequest={(id) => { if (id) select(id); }} /> : <CanonicalMemberRemovalReviewPanel key={JSON.stringify([detailProject, state.currentUserId, state.activeRoleId, mineOnly, detailCanReview, selected.kind, selected.id])} refreshVersion={detailRefresh}
           projectId={detailProject} repository={repository} currentUserId={state.currentUserId} canReview={detailCanReview} mineOnly={mineOnly}
           initialRequestId={selected.id} detailOnly externalView={view} users={state.users} onRequestsChanged={changedCanonicalProject} onSelectRequest={select} onBusyChange={setDetailBusy} />}
-    </aside> : requestedId && !loading && !legacyLoading && !error && !legacyError ? <aside className="review-detail review-inbox__unselected">
-      {hiddenSelection ? <><p role="status">当前请求被筛选条件隐藏，清除筛选后可继续查看。</p><Button type="button" variant="outline" onClick={clearFilters}>显示当前请求</Button></>
-        : <><p role="alert">无法打开该请求，它可能已移出当前项目队列。</p><Button type="button" variant="outline" onClick={() => {
-          const next = new URLSearchParams(query); next.delete("request"); next.delete("legacyRequest"); next.delete("memberRequest"); writeQuery(next);
-        }}>返回当前项目队列</Button></>}
-    </aside> : null}
-  </div>;
+    </aside> : requestedId && !loading && !legacyLoading && !error && !legacyError ? <ReviewMissingDetail
+      hiddenSelection={hiddenSelection} onRecover={hiddenSelection ? clearFilters : () => {
+        const next = new URLSearchParams(query); next.delete("request"); next.delete("legacyRequest"); next.delete("memberRequest"); writeQuery(next);
+      }} /> : null}
+  </ReviewInboxLayout>;
 }

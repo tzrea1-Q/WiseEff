@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Button, Input, Tag } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ParameterFileRepository, SourceRevisionRequest } from "@/application/ports/ParameterFileRepository";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Textarea } from "@/components/ui/textarea";
 import { SelectControl } from "@/components/common/SelectControl";
 import { SectionError, SectionSkeleton } from "@/components/common/SectionState";
 import { ReviewSourceDiff } from "./ReviewSourceDiff";
@@ -15,6 +15,7 @@ export function SourceRevisionReviewPanel({ projectId, requestId, repository, cu
   currentUserId: string; canReview: boolean; canViewOrganization: boolean; refreshVersion: number;
   onRequestsChanged: () => void; onBusyChange: (busy: boolean) => void;
 }) {
+  const fieldId = useId();
   const [retry, setRetry] = useState(0);
   const scope = useMemo(() => ({ projectId, requestId, repository, refreshVersion, retry }), [projectId, requestId, repository, refreshVersion, retry]);
   const [loaded, setLoaded] = useState<{ scope: typeof scope; request: SourceRevisionRequest | null; error: string } | null>(null);
@@ -72,10 +73,10 @@ export function SourceRevisionReviewPanel({ projectId, requestId, repository, cu
   const pending = request.status === "pending";
   const reviewer = canReview && request.assignedToUserId === currentUserId && request.submitterUserId !== currentUserId;
   const hasSource = request.before !== undefined && request.after !== undefined;
-  return <section className="review-inspector__detail" aria-label="DTS 整文件审核" aria-busy={busy}>
+  return <DesignProvider><section className="review-inspector__detail" aria-label="DTS 整文件审核" aria-busy={busy}>
     <header className="review-inspector__header">
       <p className="review-inspector__eyebrow">DTS 来源修改</p>
-      <div className="review-inspector__title"><h3>{request.fileName}</h3><Badge variant="secondary">{request.cancellation ? "已取消" : canonicalStatusLabels[request.status]}</Badge></div>
+      <div className="review-inspector__title"><h3>{request.fileName}</h3><Tag variant="filled" data-slot="badge">{request.cancellation ? "已取消" : canonicalStatusLabels[request.status]}</Tag></div>
       <p className="review-inspector__reason">修改原因：{request.reason}</p>
       {canViewOrganization && request.organizationName !== undefined ? <p>发生组织：{request.organizationName ?? "历史组织名称未记录"}</p> : null}
       {request.applicationMode === "administrator_direct" ? <>
@@ -86,7 +87,10 @@ export function SourceRevisionReviewPanel({ projectId, requestId, repository, cu
     <section aria-label="影响范围"><h4>影响范围</h4><p>{request.impact.parameterChanges} 项参数变化 · 新增 {request.impact.nodeAdditions} 个节点 · 删除 {request.impact.nodeRemovals} 个节点</p></section>
     {hasSource ? <ReviewSourceDiff before={request.before!} after={request.after!} label="DTS 来源" virtualized /> : <p role="alert">固定来源差异不可用，不能批准。</p>}
     {error ? <p role="alert">{error}</p> : null}
-    {pending && reviewer ? <label>审核说明<textarea aria-label="DTS 审核说明" value={note} maxLength={2000} rows={3} disabled={busy} onChange={(event) => setNote({ scope, text: event.target.value })} /></label> : null}
+    {pending && reviewer ? <label htmlFor={`${fieldId}-note`}>审核说明
+      <Input.TextArea data-slot="textarea" id={`${fieldId}-note`} aria-label="DTS 审核说明" value={note} maxLength={2000}
+        rows={3} disabled={busy} onChange={(event) => setNote({ scope, text: event.target.value })} />
+    </label> : null}
     {request.reviewerNote ? <p>审核说明：{request.reviewerNote}</p> : null}
     {request.cancellation ? <p>管理员取消：{request.cancellation.name ?? "已注销管理员"} · {request.cancellation.reason}</p> : null}
     {pending && request.canAdminister ? <fieldset disabled={busy}>
@@ -94,17 +98,19 @@ export function SourceRevisionReviewPanel({ projectId, requestId, repository, cu
       <label className="review-inspector__field">新的审核人<SelectControl ariaLabel="新的源码审核人" value={assignee} onValueChange={(userId) => setAssignee({ scope,userId })}
         options={(request.eligibleReviewers ?? []).filter((user) => user.userId !== request.assignedToUserId).map((user) => ({ value: user.userId,label: user.name }))}
         placeholder="选择当前有资格的审核人" disabled={busy} /></label>
-      <Button variant="outline" disabled={busy || !assignee} onClick={() => void decide("reassign")}>重新指派审核人</Button>
+      <Button {...actionStyle("outline")} htmlType="button" disabled={busy || !assignee} onClick={() => void decide("reassign")}>重新指派审核人</Button>
       {!request.eligibleReviewers?.some((user) => user.userId !== request.assignedToUserId) ? <p>暂无其他合格审核人；可以填写理由取消请求，解除配置阻塞。</p> : null}
-      <label className="review-inspector__field">取消理由<Textarea aria-label="取消源码请求的理由" value={cancelReason} maxLength={2000} rows={2}
-        onChange={(event) => setCancelReason({ scope,text: event.target.value })} /></label>
-      <Button variant="outline" disabled={busy || !cancelReason.trim()} onClick={() => void decide("cancel")}>取消源码请求</Button>
+      <label className="review-inspector__field" htmlFor={`${fieldId}-cancel`}>取消理由
+        <Input.TextArea data-slot="textarea" id={`${fieldId}-cancel`} aria-label="取消源码请求的理由" value={cancelReason} maxLength={2000}
+          rows={2} disabled={busy} onChange={(event) => setCancelReason({ scope, text: event.target.value })} />
+      </label>
+      <Button {...actionStyle("outline")} htmlType="button" disabled={busy || !cancelReason.trim()} onClick={() => void decide("cancel")}>取消源码请求</Button>
     </fieldset> : null}
     <footer className="dialog-actions">
-      {pending && request.submitterUserId === currentUserId ? <Button variant="outline" disabled={busy} onClick={() => void decide("withdraw")}>撤回审核</Button> : null}
-      {pending && reviewer ? <><Button variant="outline" disabled={busy} onClick={() => void decide("reject")}>驳回</Button>
-        <Button disabled={busy || !hasSource} onClick={() => void decide("approve")}>{busy ? "处理中…" : "批准并应用 DTS"}</Button></> : null}
-      <Button variant="ghost" disabled={busy} onClick={() => setRetry((value) => value + 1)}>刷新状态</Button>
+      {pending && request.submitterUserId === currentUserId ? <Button {...actionStyle("outline")} htmlType="button" disabled={busy} onClick={() => void decide("withdraw")}>撤回审核</Button> : null}
+      {pending && reviewer ? <><Button {...actionStyle("outline")} htmlType="button" disabled={busy} onClick={() => void decide("reject")}>驳回</Button>
+        <Button {...actionStyle("primary")} htmlType="button" disabled={busy || !hasSource} onClick={() => void decide("approve")}>{busy ? "处理中…" : "批准并应用 DTS"}</Button></> : null}
+      <Button {...actionStyle("ghost")} htmlType="button" disabled={busy} onClick={() => setRetry((value) => value + 1)}>刷新状态</Button>
     </footer>
-  </section>;
+  </section></DesignProvider>;
 }

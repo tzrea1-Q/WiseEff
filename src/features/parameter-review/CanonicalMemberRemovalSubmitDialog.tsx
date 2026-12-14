@@ -1,11 +1,12 @@
+import { Button, Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { SelectControl } from "@/components/common/SelectControl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ReviewProvenance } from "./ReviewProvenance";
 import type { DtsConfigSetMemberFile } from "@/application/ports/DtsStructuredRepository";
 import type { ParameterCatalogRepository } from "@/application/ports/ParameterCatalogRepository";
 import { ModalDialog } from "@/components/common/ModalDialog";
-import { Textarea } from "@/components/ui/textarea";
-import { Label } from "@/components/ui/label";
 import { WiseEffApiError } from "@/infrastructure/http/apiClient";
 import { presentError } from "@/infrastructure/http/presentError";
 import { createUserGovernanceClient } from "@/infrastructure/http/userGovernanceClient";
@@ -100,7 +101,7 @@ export function CanonicalMemberRemovalSubmitDialog({ projectId, configSetId, con
     } catch (cause) { setError(presentError(cause, "重新核对文件失败，请重试。")); }
     finally { setReloadingMembers(false); }
   };
-  return <ModalDialog open className="submission-dialog review-dialog" onDismiss={busy ? undefined : onDismiss} describedBy>
+  return <DesignProvider><ModalDialog open className="submission-dialog review-dialog" onDismiss={busy ? undefined : onDismiss} describedBy>
     {({ titleId, descriptionId }) => <>
       <h2 id={titleId}>申请从配置移除文件</h2>
       <div className="review-dialog__body">
@@ -109,8 +110,8 @@ export function CanonicalMemberRemovalSubmitDialog({ projectId, configSetId, con
         {entry.fileName} · {entry.fileId === member.fileId ? "拟移除" : "保留"} · {{ base: "基础文件", overlay: "覆盖文件", charging: "充电", thermal: "温控", misc: "其他" }[entry.role]}
       </li>)}</ol></details>
       {!targetExists ? <p role="alert">目标文件已不在配置中，请返回核对。</p> : null}
-      <div className="review-inspector__field"><Label htmlFor="member-removal-reason">移除原因</Label><Textarea id="member-removal-reason" required rows={3} placeholder="说明移除文件的原因与影响" value={reason} onChange={(event) => setReason(event.target.value)} disabled={busy || uncertain} /></div>
-      <div className="review-inspector__field"><Label htmlFor="member-removal-reviewer">指定软件审核人</Label><SelectControl id="member-removal-reviewer" value={reviewerId} placeholder="选择软件审核人" disabled={busy || loading || Boolean(reviewerError) || uncertain} ariaLabel="指定软件审核人" ariaRequired
+      <div className="review-inspector__field"><label htmlFor="member-removal-reason">移除原因</label><Input.TextArea data-slot="textarea" id="member-removal-reason" required rows={3} placeholder="说明移除文件的原因与影响" value={reason} onChange={(event) => setReason(event.target.value)} disabled={busy || uncertain} /></div>
+      <div className="review-inspector__field"><label htmlFor="member-removal-reviewer">指定软件审核人</label><SelectControl id="member-removal-reviewer" value={reviewerId} placeholder="选择软件审核人" disabled={busy || loading || Boolean(reviewerError) || uncertain} ariaLabel="指定软件审核人" ariaRequired
         onValueChange={setReviewerId}
         options={reviewers.length ? reviewers.map((reviewer) => ({ value: reviewer.userId, label: reviewer.name }))
           : [{ value: "", label: loading ? "正在加载审核人…" : reviewerError ? "审核人加载失败" : "没有可用的另一名软件审核人" }]} /></div>
@@ -119,14 +120,14 @@ export function CanonicalMemberRemovalSubmitDialog({ projectId, configSetId, con
       {!repository?.submitMemberRemovalRequest ? <p role="alert">文件移除审核暂不可用，请稍后重试。</p> : null}
       {error ? <p role="alert">{error}</p> : null}
       {reviewerError ? <p role="alert">{reviewerError}</p> : null}
-      {reviewerError ? <button type="button" className="button subtle" disabled={busy || loading || uncertain} onClick={() => setRefresh((value) => value + 1)}>重新加载审核人</button> : null}
+      {reviewerError ? <Button {...actionStyle("outline")} htmlType="button" disabled={busy || loading || uncertain} onClick={() => setRefresh((value) => value + 1)}>重新加载审核人</Button> : null}
       {!loading && !reviewerError && !reviewers.length ? <p role="status">需要另一名软件审核人。<a href={`/parameter-admin/projects/${encodeURIComponent(projectId)}/review-roles`} target="_blank" rel="noreferrer">配置审核角色</a></p> : null}
-      {stale && onReloadMembers ? <button type="button" className="button subtle" disabled={busy || loading || reloadingMembers} onClick={() => void reloadMembers()}>重新核对配置文件</button> : null}
+      {stale && onReloadMembers ? <Button {...actionStyle("outline")} htmlType="button" disabled={busy || loading || reloadingMembers} onClick={() => void reloadMembers()}>重新核对配置文件</Button> : null}
       <ReviewProvenance entries={[{ label: "配置 ID", value: configSetId }, { label: "文件 ID", value: member.fileId }, { label: "当前文件", value: currentMembers }]} />
       </div>
-      <div className="dialog-actions review-dialog__footer"><button className="button subtle" type="button" disabled={busy} onClick={onDismiss}>取消</button>
-        <button className="button primary" type="button" disabled={busy || loading || reloadingMembers || Boolean(reviewerError) || stale || !targetExists || !reviewerId || !reason.trim() || !repository?.submitMemberRemovalRequest}
-          onClick={() => void submit()}>{busy ? "提交中…" : uncertain ? "重试同一提交" : "提交移除审核"}</button></div>
+      <div className="dialog-actions review-dialog__footer"><Button {...actionStyle("outline")} htmlType="button" disabled={busy} onClick={onDismiss}>取消</Button>
+        <Button {...actionStyle("primary")} htmlType="button" disabled={busy || loading || reloadingMembers || Boolean(reviewerError) || stale || !targetExists || !reviewerId || !reason.trim() || !repository?.submitMemberRemovalRequest}
+          onClick={() => void submit()}>{busy ? "提交中…" : uncertain ? "重试同一提交" : "提交移除审核"}</Button></div>
     </>}
-  </ModalDialog>;
+  </ModalDialog></DesignProvider>;
 }

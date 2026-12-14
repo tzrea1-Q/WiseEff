@@ -18,6 +18,8 @@ describe("administrator member removal confirmation", () => {
     await screen.findByText(/移除 2 个结构节点、3 个当前参数/);
     expect(screen.getByRole("dialog")).toHaveTextContent("board.dts → 覆盖文件：overlay.dts");
     expect(screen.getByRole("button", { name: "取消" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "取消" })).toHaveAttribute("data-variant", "outline");
+    expect(screen.getByRole("button", { name: "确认移除" })).toHaveAttribute("data-destructive", "true");
     await userEvent.keyboard("{Escape}");
     expect(cancel).toHaveBeenCalledOnce(); expect(client.apply).not.toHaveBeenCalled();
   });
@@ -43,7 +45,10 @@ describe("administrator member removal confirmation", () => {
     await screen.findByText(/移除 2 个结构节点/);
     fireEvent.change(screen.getByLabelText("移除原因"), { target: { value: "旧驱动已停用" } });
     fireEvent.click(screen.getByRole("button", { name: "确认移除" }));
-    fireEvent.click(await screen.findByRole("button", { name: "重试同一操作" }));
+    const retry = await screen.findByRole("button", { name: "重试同一操作" });
+    expect(retry).toHaveAttribute("data-destructive", "true");
+    expect(screen.getByLabelText("移除原因")).toBeDisabled();
+    fireEvent.click(retry);
     await waitFor(() => expect(client.apply).toHaveBeenCalledTimes(2));
     expect(client.apply.mock.calls[0]).toEqual(client.apply.mock.calls[1]);
   });

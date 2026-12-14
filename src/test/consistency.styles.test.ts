@@ -6,6 +6,16 @@ import { scanCssContent } from "../../scripts/check-ui-standards";
 const styles = readStylesheet("src/styles.css");
 
 describe("shared consistency contracts", () => {
+  it("uses theme tokens throughout the project initialization wizard", () => {
+    const rules = parseCssRules(styles).filter(rule => rule.selector.startsWith(".project-init-"));
+    for (const selector of [".project-init-wizard", ".project-init-steps"]) {
+      expect(rules.some(rule => rule.selector === selector)).toBe(true);
+    }
+    for (const rule of rules) {
+      expect(Object.values(rule.declarations).join(" "), rule.selector).not.toMatch(/#[a-f0-9]{3,8}\b|\brgba?\(/i);
+    }
+  });
+
   it("keeps import wizard steps, warnings and preview rows legible in both themes", () => {
     const rules = parseCssRules(styles).filter(rule => rule.selector.startsWith(".parameter-import-wizard "));
     expect(declarationsFor(styles, ".parameter-import-wizard .parameter-import-wizard-steps").background)

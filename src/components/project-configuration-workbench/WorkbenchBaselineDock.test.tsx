@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import type { DtsReleaseBaseline } from "@/application/ports/DtsStructuredRepository";
@@ -148,6 +148,21 @@ describe("WorkbenchBaselineDock", () => {
     expect(onSelectBaseline).toHaveBeenCalledWith("bl-hist");
   });
 
+  it("keeps the last snapshot member accessible without mounting the whole manifest", () => {
+    const pinnedMembers = Array.from({ length: 4096 }, (_, i) => ({
+      fileId: "board-" + (i + 1), fileVersionId: "fv-" + i, versionNumber: 2
+    }));
+    render(<WorkbenchBaselineDock baselines={[released]} selectedBaselineId={released.id} canAdmin={false} canRelease={false}
+      canPreviewRestore={false} onSelectBaseline={vi.fn()} onCompare={vi.fn()} onOpenRelease={vi.fn()} onOpenRestore={vi.fn()}
+      pinnedMembers={pinnedMembers} />);
+    const table = screen.getByLabelText("快照中的文件版本");
+    expect(table.querySelectorAll("tbody tr")).toHaveLength(50);
+    expect(within(table).queryByText("board-4096")).toBeNull();
+    fireEvent.click(screen.getByText("82"));
+    expect(within(table).getByText("board-4096")).toBeVisible();
+    expect(table.querySelectorAll("tbody tr")).toHaveLength(46);
+  });
+
   it("hides stale files during loading and exposes a scoped retry on failure", async () => {
     const retry = vi.fn();
     const props = { baselines: [released], selectedBaselineId: released.id, canAdmin: false, canRelease: false,
@@ -161,6 +176,19 @@ describe("WorkbenchBaselineDock", () => {
     expect(screen.queryByText("此快照未记录文件。")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "重试读取文件" }));
     expect(retry).toHaveBeenCalledOnce();
+  });
+
+  it("keeps every pinned file visible without pagination or write actions for a read-only snapshot", () => {
+    const pins = Array.from({ length: 12 }, (_, index) => ({
+      fileId: `file-${index}`, fileVersionId: `fv-${index}`, versionNumber: index + 1
+    }));
+    render(<WorkbenchBaselineDock baselines={[released]} selectedBaselineId={released.id}
+      canAdmin={false} canRelease={false} canPreviewRestore={false} pinnedMembers={pins}
+      onSelectBaseline={vi.fn()} onCompare={vi.fn()} onOpenRelease={vi.fn()} onOpenRestore={vi.fn()} />);
+    const table = screen.getByRole("table", { name: "快照中的文件版本" });
+    expect(within(table).getAllByRole("row")).toHaveLength(pins.length + 1);
+    expect(within(table).getByRole("row", { name: "file-11 v12" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "恢复到此版本…" })).not.toBeInTheDocument();
   });
 
   it("projects the latest baseline command failure as an alert", () => {

@@ -108,7 +108,14 @@ describe("parameter action panels", () => {
     expect(Array.from(actionPanel!.children)).toEqual([consequence, mergeLinkGroup, confirmMerge]);
     expect(actionPanel!.querySelector(".full")).toBeNull();
     expect(confirmMerge).toBeDisabled();
+    expect(mergeLink).toHaveAttribute("type", "url");
+    fireEvent.change(mergeLink, { target: { value: "ftp://example.com/merge/123" } });
+    expect(mergeLink).toHaveAttribute("aria-invalid", "true");
+    expect(mergeLink).toHaveAccessibleDescription("请输入以 http 或 https 开头的合入链接");
+    expect(confirmMerge).toBeDisabled();
     fireEvent.change(mergeLink, { target: { value: "https://example.com/merge/123" } });
+    expect(mergeLink).toHaveAttribute("aria-invalid", "false");
+    expect(confirmMerge).toBeEnabled();
     fireEvent.click(confirmMerge);
     const dialog = screen.getByRole("dialog", { name: "确认合入" });
     expect(dialog).toHaveTextContent("https://example.com/merge/123");

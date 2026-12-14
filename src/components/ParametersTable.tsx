@@ -1,4 +1,7 @@
 import { Pencil } from "lucide-react";
+import { Button, Checkbox } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { ParameterRecord } from "@/domain/parameters/types";
@@ -224,7 +227,7 @@ export function ParametersTable({
 }: ParametersTableProps) {
   const [sort, setSort] = useState<SortState | null>(null);
   const [internalColumnFilters, setInternalColumnFilters] = useState<HeaderFilterState>({});
-  const selectAllRef = useRef<HTMLInputElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
   const sortableHeaders = useMemo(() => getSortableHeaders(valueColumnLabel), [valueColumnLabel]);
   const filterableHeaders = useMemo(() => sortableHeaders.filter((header) => isFilterableColumnKey(header.key)), [sortableHeaders]);
   const columnFilterByKey = useMemo(
@@ -346,12 +349,6 @@ export function ParametersTable({
   const allModifiedVisibleSelected = hasModifiedVisible && selectedVisibleCount === modifiedVisibleIds.length;
   const rowCountTotal = totalRows ?? rows.length;
 
-  useEffect(() => {
-    if (selectAllRef.current) {
-      selectAllRef.current.indeterminate = selectedVisibleCount > 0 && selectedVisibleCount < modifiedVisibleIds.length;
-    }
-  }, [selectedVisibleCount, modifiedVisibleIds.length]);
-
   const updateVisibleSelection = () => {
     if (!canEdit) {
       return;
@@ -379,9 +376,10 @@ export function ParametersTable({
     setInternalColumnFilters({});
     if (controlledSearch) {
       onClearFilters?.();
-      return;
+    } else {
+      setInternalSearchQuery("");
     }
-    setInternalSearchQuery("");
+    searchRef.current?.focus();
   };
 
   const toggleInternalColumnFilter = (key: SortKey, value: string) => {
@@ -420,6 +418,7 @@ export function ParametersTable({
   };
 
   return (
+    <DesignProvider>
     <section
       className="parameters-table parameters-table--column-filters"
       aria-label={ariaLabel}
@@ -437,6 +436,7 @@ export function ParametersTable({
       {showToolbar ? (
         <div className="parameters-table-toolbar">
           <SearchField
+            ref={searchRef}
             value={activeSearchQuery}
             onValueChange={handleSearchChange}
             placeholder="搜索参数名、描述、模块或路径"
@@ -452,12 +452,11 @@ export function ParametersTable({
           <thead>
             <tr>
               <th scope="col">
-                <input
-                  ref={selectAllRef}
-                  type="checkbox"
+                <Checkbox
                   aria-label="全选已修改项"
                   title="选择筛选结果中所有已修改项（含其他页）"
                   checked={allModifiedVisibleSelected}
+                  indeterminate={selectedVisibleCount > 0 && !allModifiedVisibleSelected}
                   disabled={!canEdit || !hasModifiedVisible}
                   onChange={updateVisibleSelection}
                 />
@@ -465,9 +464,10 @@ export function ParametersTable({
               {sortableHeaders.map((header) => (
                 <th key={header.key} scope="col" aria-sort={sort?.key === header.key ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
                   <div className="parameters-table-head-cell">
-                    <button type="button" className="parameters-table-sort-button" aria-label={`按 ${header.label} 排序`} onClick={() => updateSort(header.key)}>
+                    <Button {...actionStyle("ghost", "sm")} htmlType="button" className="parameters-table-sort-button"
+                      aria-label={`按 ${header.label} 排序`} onClick={() => updateSort(header.key)}>
                       {header.label}
-                    </button>
+                    </Button>
                     {renderColumnFilter(header)}
                   </div>
                 </th>
@@ -505,12 +505,13 @@ export function ParametersTable({
       {visibleRows.length === 0 ? (
         <div className="parameters-table-empty">
           <p>没有匹配的参数</p>
-          <button type="button" className="button subtle" onClick={clearFilters}>
+          <Button {...actionStyle("outline")} htmlType="button" onClick={clearFilters}>
             清除筛选条件
-          </button>
+          </Button>
         </div>
       ) : null}
     </section>
+    </DesignProvider>
   );
 }
 
@@ -544,16 +545,16 @@ const ParameterTableRow = memo(function ParameterTableRow({
         isStashed ? "row-stashed" : "",
         row.currentValue === row.recommendedValue ? "row-value-same" : ""
       ].filter(Boolean).join(" ")}
-      onClick={() => onFocusRow(row.id)}
+      onClick={(event) => {
+        if (event.target instanceof Element && !event.target.closest("label, button")) onFocusRow(row.id);
+      }}
     >
       <td data-label="选择">
         {isModified ? (
-          <input
-            type="checkbox"
+          <Checkbox
             aria-label={`勾选 ${row.name}`}
             checked={isSelected}
             disabled={!canEdit}
-            onClick={(event) => event.stopPropagation()}
             onChange={() => onToggleRow(row.id)}
           />
         ) : null}
@@ -598,17 +599,14 @@ const ParameterTableRow = memo(function ParameterTableRow({
       <td data-label="操作">
         <div className="parameters-table-row-actions">
         {canEdit ? (
-          <button
-            type="button"
+          <Button
+            {...actionStyle("ghost", "sm")}
+            htmlType="button"
             className="edit-row-button"
             aria-label={`编辑 ${row.name}`}
-            onClick={(event) => {
-              event.stopPropagation();
-              onEditRow(row.id);
-            }}
-          >
-            <Pencil size={15} />
-          </button>
+            icon={<Pencil size={15} aria-hidden="true" />}
+            onClick={() => onEditRow(row.id)}
+          />
         ) : null}
         </div>
       </td>

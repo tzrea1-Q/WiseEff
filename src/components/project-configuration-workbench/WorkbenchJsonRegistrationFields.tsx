@@ -1,12 +1,13 @@
-import { useEffect, useState } from "react";
+import { Button, Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { useEffect, useId, useState } from "react";
 import type { ParameterCatalogRepository, CatalogDefinitionListResponse, CatalogSubjectListResponse } from "@/application/ports/ParameterCatalogRepository";
 import { listAllCanonicalPages } from "@/application/parameter-catalog/listAllCanonicalPages";
 import { jsonLeafPaths, type JsonRegistrationSelection } from "@/application/project-configuration/jsonRegistration";
 import type { ParameterFileRepository, ProjectParameterFile } from "@/application/ports/ParameterFileRepository";
+import { SearchField } from "@/components/common/SearchField";
 import { SelectControl, type SelectOption } from "@/components/common/SelectControl";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { Button } from "@/components/ui/button";
 import { presentError } from "@/infrastructure/http/presentError";
 
 function SearchPicker({ label, value, options, onChange, disabled }: {
@@ -14,10 +15,11 @@ function SearchPicker({ label, value, options, onChange, disabled }: {
   onChange: (value: string) => void; disabled?: boolean;
 }) {
   const [search, setSearch] = useState("");
-  const filtered = options.filter((option) => option.search.toLocaleLowerCase().includes(search.toLocaleLowerCase()));
+  const query = search.toLocaleLowerCase();
+  const filtered = query ? options.filter((option) => option.search.toLocaleLowerCase().includes(query)) : options;
   const selected = options.find((option) => option.value === value);
   return <div>
-    <Input type="search" aria-label={`搜索${label}`} placeholder={`搜索${label}`} value={search} disabled={disabled} onChange={(event) => setSearch(event.target.value)} />
+    <SearchField ariaLabel={`搜索${label}`} placeholder={`搜索${label}`} value={search} disabled={disabled} onValueChange={setSearch} />
     <SelectControl ariaLabel={label} value={value === null ? "" : `choice:${value}`} disabled={disabled} placeholder={`选择${label}`} onValueChange={(next) => onChange(next.slice(7))}
       options={[...(selected && !filtered.includes(selected) ? [{ ...selected, hidden: true }] : []), ...filtered].map((item) => ({ ...item, value: `choice:${item.value}` }))} />
     {search && !filtered.length ? <p role="status">没有匹配项。</p> : null}
@@ -31,6 +33,7 @@ export function WorkbenchJsonRegistrationFields({ projectId, file, existingFile,
   value: JsonRegistrationSelection; onChange: (value: JsonRegistrationSelection) => void;
 }) {
   const [specs, setSpecs] = useState<CatalogSubjectListResponse["items"]>([]);
+  const fallbackId = useId();
   const [definitions, setDefinitions] = useState<CatalogDefinitionListResponse["items"]>([]);
   const [paths, setPaths] = useState<ReturnType<typeof jsonLeafPaths>>([]);
   const [specError, setSpecError] = useState(""), [definitionError, setDefinitionError] = useState(""), [pathError, setPathError] = useState("");
@@ -78,7 +81,7 @@ export function WorkbenchJsonRegistrationFields({ projectId, file, existingFile,
   }, [existingFile?.id, existingFile?.currentVersionId, file, files, projectId, retry]);
   const updateRow = (index: number, patch: Partial<JsonRegistrationSelection["mappings"][number]>) => onChange({ ...value,
     fallbackMappings: undefined, mappings: value.mappings.map((row, i) => i === index ? { ...row, ...patch } : row) });
-  return <div className="workbench-member-addition-dialog__registration">
+  return <DesignProvider><div className="workbench-member-addition-dialog__registration">
     <SelectControl ariaLabel="配置规范" value={value.configurationSchemaId} disabled={specLoading} placeholder="选择配置规范"
       options={[{ value: "", label: "不登记参数" }, ...specs.map((item) => ({ value: item.canonicalName, label: item.canonicalName }))]}
       onValueChange={(configurationSchemaId) => onChange({ configurationSchemaId, mappings: configurationSchemaId ? [{ definitionId: "", pointer: null }] : [] })} />
@@ -86,7 +89,8 @@ export function WorkbenchJsonRegistrationFields({ projectId, file, existingFile,
     {value.configurationSchemaId ? <>
       {definitionLoading || pathLoading ? <p role="status">正在加载参数定义与 JSON 字段…</p> : null}
       {pathError ? <p role="alert">{pathError}</p> : null}
-      {definitionError ? <><p role="alert">{definitionError}</p><label>字段映射<Textarea aria-label="字段映射" placeholder="参数定义 ID = /字段路径" rows={3}
+      {definitionError ? <><p role="alert">{definitionError}</p><label htmlFor={fallbackId}>字段映射
+        <Input.TextArea id={fallbackId} aria-label="字段映射" placeholder="参数定义 ID = /字段路径" rows={3}
         value={value.fallbackMappings ?? value.mappings.filter((row) => row.definitionId && row.pointer !== null).map((row) => `${row.definitionId} = ${row.pointer}`).join("\n")}
         onChange={(event) => onChange({ ...value, fallbackMappings: event.target.value })} /></label></> : <>
         {!definitionLoading && !definitions.length ? <p role="status">该配置规范没有可登记的参数定义。</p> : null}
@@ -98,11 +102,11 @@ export function WorkbenchJsonRegistrationFields({ projectId, file, existingFile,
             <SearchPicker label={`JSON 字段 ${index + 1}`} value={row.pointer} disabled={pathLoading || Boolean(pathError)} onChange={(pointer) => updateRow(index, { pointer })}
               options={paths.map((item) => ({ value: item.pointer, label: `${item.pointer || "（根值）"}：${item.preview}`, search: `${item.pointer} ${item.preview}` }))} />
           </div>
-          <Button type="button" variant="ghost" onClick={() => onChange({ ...value, mappings: value.mappings.filter((_, i) => i !== index) })}>移除映射 {index + 1}</Button>
+          <Button {...actionStyle("ghost")} htmlType="button" onClick={() => onChange({ ...value, mappings: value.mappings.filter((_, i) => i !== index) })}>移除映射 {index + 1}</Button>
         </fieldset>)}
-        <Button type="button" variant="outline" disabled={definitionLoading || !definitions.length} onClick={() => onChange({ ...value, mappings: [...value.mappings, { definitionId: "", pointer: null }] })}>添加字段映射</Button>
+        <Button {...actionStyle("outline")} htmlType="button" disabled={definitionLoading || !definitions.length} onClick={() => onChange({ ...value, mappings: [...value.mappings, { definitionId: "", pointer: null }] })}>添加字段映射</Button>
       </>}
     </> : null}
-    {specError || definitionError || pathError ? <Button type="button" variant="outline" onClick={() => setRetry((current) => current + 1)}>重新加载选项</Button> : null}
-  </div>;
+    {specError || definitionError || pathError ? <Button {...actionStyle("outline")} htmlType="button" onClick={() => setRetry((current) => current + 1)}>重新加载选项</Button> : null}
+  </div></DesignProvider>;
 }

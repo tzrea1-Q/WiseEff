@@ -125,7 +125,7 @@
   background: var(--surface-sunken);
   border-radius: var(--radius-md) var(--radius-md) 0 0;
 }
-.workbench-initial-pins__section-heading span { color: var(--text-muted); font-size: var(--text-sm); }
+.workbench-initial-pins__section-heading > span { color: var(--text-muted); font-size: var(--text-sm); }
 .workbench-initial-pins__section-heading button { margin-inline-start: auto; }
 .workbench-initial-pins__list { margin: 0; padding: 0; list-style: none; }
 .workbench-initial-pins__list li {

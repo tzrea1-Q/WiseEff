@@ -1,5 +1,9 @@
+import { Button, Input, Radio } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { SelectControl } from "@/components/common/SelectControl";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { FilePicker } from "@/components/common/FileDropZone";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { WiseEffApiError } from "@/infrastructure/http/apiClient";
 import { presentError } from "@/infrastructure/http/presentError";
@@ -342,7 +346,7 @@ export function WorkbenchCanonicalManualSyncDialog({ context, sourceState, onDis
     } finally { setBusy(false); }
   };
 
-  return <ModalDialog open className="submission-dialog review-dialog canonical-batch-submit-dialog canonical-manual-sync-dialog" onDismiss={busy ? undefined : onDismiss} describedBy>
+  return <DesignProvider><ModalDialog open className="submission-dialog review-dialog canonical-batch-submit-dialog canonical-manual-sync-dialog" onDismiss={busy ? undefined : onDismiss} describedBy>
     {({ titleId, descriptionId }) => <>
       <h2 id={titleId}>上传 {context.format.toUpperCase()} 来源并准备审核</h2>
       <div className="review-dialog__body">
@@ -352,20 +356,20 @@ export function WorkbenchCanonicalManualSyncDialog({ context, sourceState, onDis
       {sourceChanged ? <p role="alert">文件版本或来源证明已变化，旧候选不能继续提交；请关闭弹窗、刷新工作台后重新预览。</p> : null}
       {sourceState && !sourceState.loading && !sourceState.error && !sourceChanged
         && !sourceReady ? <p role="alert">当前来源暂不可核对，已阻止提交；请刷新工作台。</p> : null}
-      <input ref={fileInputRef} type="file" hidden aria-label="选择来源文件（不超过 2 MiB）"
+      <FilePicker ref={fileInputRef} aria-label="选择来源文件（不超过 2 MiB）"
         accept={context.format === "json" ? ".json,application/json" : ".dts,text/plain"}
         disabled={busy || submitAttempted} onChange={(event) => {
           chooseFile(event.target.files?.[0] ?? null);
           event.target.value = "";
         }} />
-      <button className="button subtle" type="button" disabled={busy || submitAttempted} onClick={() => fileInputRef.current?.click()}>{file ? "更换来源文件" : "选择来源文件"}</button>
+      <Button {...actionStyle("outline")} htmlType="button" disabled={busy || submitAttempted} onClick={() => fileInputRef.current?.click()}>{file ? "更换来源文件" : "选择来源文件"}</Button>
       <p>{file ? `${file.name}（${file.size} 字节）` : `${context.format.toUpperCase()} 文件，不超过 2 MiB`}</p>
       {file && (file.size === 0 || file.size > MAX_SOURCE_BYTES)
         ? <p role="alert">源文件必须非空且不超过 2 MiB；请重新选择文件。</p> : null}
       {prepared ? <>
         {conflicts?.request ? <p role="status">{candidateReceiptMessage(conflicts.request)}</p> : null}
         {conflicts?.request && !receiptAllowsSubmit && context.onOpenExisting ?
-          <button type="button" className="button subtle" onClick={() => context.onOpenExisting?.(conflicts.request!.id)}>查看已有审核</button> : null}
+          <Button {...actionStyle("outline")} htmlType="button" onClick={() => context.onOpenExisting?.(conflicts.request!.id)}>查看已有审核</Button> : null}
         <p>本次涉及 {prepared.targets.length} 项变更，关联 {prepared.cohort.length} 项参数。</p>
         {prepared.kind === "canonical-source-single" ? <details><summary>完整来源变更</summary>
           <pre className="parameter-value-content" aria-label="来源更新前完整内容" tabIndex={0 /* eslint-disable-line jsx-a11y/no-noninteractive-tabindex -- Complete source values support keyboard scrolling. */}>{prepared.before}</pre>
@@ -380,18 +384,20 @@ export function WorkbenchCanonicalManualSyncDialog({ context, sourceState, onDis
             <div>上传文件值<pre id={`${valueId}-${index}-file`} className="parameter-value-content" aria-label={`目标 ${index + 1} 上传文件完整值`} tabIndex={0 /* eslint-disable-line jsx-a11y/no-noninteractive-tabindex -- Complete upload values support keyboard scrolling. */}>{target.action === "delete" ? "删除" : target.afterText}</pre></div>
             <fieldset disabled={busy || submitAttempted}>
               <legend>目标 {index + 1} 的最终选择</legend>
-              <label><input type="radio" name={`decision-${target.bindingId}`}
+              <Radio name={`${valueId}-decision-${target.bindingId}`} disabled={busy || submitAttempted}
                 aria-describedby={`${valueId}-${index}-file`}
                 checked={decisions[target.bindingId]?.choice === "file"}
-                onChange={() => chooseDecision(target.bindingId, "file")} />
-                采用文件值{options.length ? "（已有竞争草稿，须明确选择）" : ""}</label>
-              {options.map((item, draftIndex) => <div key={item.selectedDraftId}><label>
-                <input type="radio" name={`decision-${target.bindingId}`}
+                onChange={() => chooseDecision(target.bindingId, "file")}>
+                采用文件值{options.length ? "（已有竞争草稿，须明确选择）" : ""}
+              </Radio>
+              {options.map((item, draftIndex) => <div key={item.selectedDraftId}>
+                <Radio name={`${valueId}-decision-${target.bindingId}`} disabled={busy || submitAttempted}
                   aria-describedby={`${valueId}-${index}-draft-${draftIndex}`}
                   checked={decisions[target.bindingId]?.choice === "draft"
                     && decisions[target.bindingId]?.draftId === item.selectedDraftId}
-                  onChange={() => chooseDecision(target.bindingId, "draft", item.selectedDraftId)} />
-                采用界面草稿 {draftIndex + 1}</label>
+                  onChange={() => chooseDecision(target.bindingId, "draft", item.selectedDraftId)}>
+                  采用界面草稿 {draftIndex + 1}
+                </Radio>
                 <pre id={`${valueId}-${index}-draft-${draftIndex}`} className="parameter-value-content" aria-label={`目标 ${index + 1} 草稿 ${draftIndex + 1} 完整值`} tabIndex={0 /* eslint-disable-line jsx-a11y/no-noninteractive-tabindex -- Complete draft values support keyboard scrolling. */}>{item.choices.draft.action === "delete" ? "删除" : item.choices.draft.targetText}</pre>
               </div>)}
             </fieldset>
@@ -401,7 +407,8 @@ export function WorkbenchCanonicalManualSyncDialog({ context, sourceState, onDis
         })}</ol>
         <p role="note">其他参数的草稿保留，审核详情将列出受影响的草稿。</p>
         {unprovenConflicts.length ? <p role="alert">目标中有竞争草稿未取得可验证的选择证明；请刷新来源并重新预览，当前不能提交审核。</p> : null}
-        <label className="configuration-workbench__source-review-reason">修改原因<textarea value={reason} disabled={busy || submitAttempted}
+        <label className="configuration-workbench__source-review-reason" htmlFor={`${valueId}-reason`}>修改原因
+          <Input.TextArea id={`${valueId}-reason`} value={reason} disabled={busy || submitAttempted}
           onChange={(event) => { resetSubmit(); setReason(event.target.value); }} /></label>
         <label>指定软件审核人<SelectControl
           value={reviewerId}
@@ -417,20 +424,20 @@ export function WorkbenchCanonicalManualSyncDialog({ context, sourceState, onDis
       </> : null}
       {loadingReviewers ? <p role="status">正在加载可指派审核人…</p> : null}
       {reviewersError ? <p role="alert">{reviewersError}</p> : null}
-      {reviewersError ? <button className="button subtle" type="button" disabled={busy || loadingReviewers || submitAttempted}
-        onClick={() => setReviewerRetry((value) => value + 1)}>重新加载审核人</button> : null}
+      {reviewersError ? <Button {...actionStyle("outline")} htmlType="button" disabled={busy || loadingReviewers || submitAttempted}
+        onClick={() => setReviewerRetry((value) => value + 1)}>重新加载审核人</Button> : null}
       {!loadingReviewers && !reviewersError && !reviewers.length ? <p role="status">需要另一名软件审核人。<a href={`/parameter-admin/projects/${encodeURIComponent(context.projectId)}/review-roles`} target="_blank" rel="noreferrer">配置审核角色</a></p> : null}
       {error ? <p role="alert">{error}</p> : null}
       </div>
       <div className="dialog-actions review-dialog__footer">
-        <button className="button subtle" type="button" disabled={busy} onClick={onDismiss}>取消</button>
-        {!prepared ? <button className="button primary" type="button" disabled={!file || busy || conflicted || !sourceReady || file.size === 0 || file.size > MAX_SOURCE_BYTES}
-          onClick={() => void prepare()}>{busy ? "准备中…" : prepareBody.current ? "重试准备" : "预览变更"}</button>
-          : <button className="button primary" type="button" disabled={busy || conflicted || !sourceReady || !receiptAllowsSubmit || unprovenConflicts.length > 0
+        <Button {...actionStyle("outline")} htmlType="button" disabled={busy} onClick={onDismiss}>取消</Button>
+        {!prepared ? <Button {...actionStyle("primary")} htmlType="button" disabled={!file || busy || conflicted || !sourceReady || file.size === 0 || file.size > MAX_SOURCE_BYTES}
+          onClick={() => void prepare()}>{busy ? "准备中…" : prepareBody.current ? "重试准备" : "预览变更"}</Button>
+          : <Button {...actionStyle("primary")} htmlType="button" disabled={busy || conflicted || !sourceReady || !receiptAllowsSubmit || unprovenConflicts.length > 0
             || loadingReviewers || Boolean(reviewersError) || !reviewerId || !reason.trim()
             || prepared.targets.some((target) => !decisions[target.bindingId])}
-            onClick={() => void submit()}>{busy ? "提交中…" : `提交 ${prepared.targets.length} 项变更审核`}</button>}
+            onClick={() => void submit()}>{busy ? "提交中…" : `提交 ${prepared.targets.length} 项变更审核`}</Button>}
       </div>
     </>}
-  </ModalDialog>;
+  </ModalDialog></DesignProvider>;
 }

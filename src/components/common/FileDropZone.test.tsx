@@ -2,9 +2,23 @@ import { useState } from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
-import { FileDropZone } from "./FileDropZone";
+import { FileDropZone, FilePicker } from "./FileDropZone";
 
 afterEach(cleanup);
+
+it("keeps directory selection opt-in and both OS pickers out of tab navigation", () => {
+  const { container } = render(<><FilePicker directory multiple /><FilePicker accept=".zip" /></>);
+  const [folder, archive] = container.querySelectorAll('input[type="file"]');
+  expect(folder).toHaveAttribute("webkitdirectory");
+  expect(folder).toHaveAttribute("multiple");
+  expect(archive).not.toHaveAttribute("webkitdirectory");
+  expect(archive).toHaveAttribute("accept", ".zip");
+  for (const picker of [folder, archive]) {
+    expect(picker).toHaveAttribute("hidden");
+    expect(picker).toHaveAttribute("tabindex", "-1");
+    expect(picker).toHaveAttribute("aria-hidden", "true");
+  }
+});
 
 it.each([
   { label: "选择日志文件" },

@@ -1,3 +1,6 @@
+import { Button, Input, Radio } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { SelectControl } from "@/components/common/SelectControl";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -5,8 +8,6 @@ import type { ParameterFileCandidate, ParameterFileRepository, ParameterFileSour
 import type { ParameterCatalogRepository } from "@/application/ports/ParameterCatalogRepository";
 import { candidateReceiptMessage, permitsFreshBatchRequest } from "@/application/project-configuration/candidateRequestReceipt";
 import { ModalDialog } from "@/components/common/ModalDialog";
-import { Textarea } from "@/components/ui/textarea";
-import { Label } from "@/components/ui/label";
 import { ReviewProvenance } from "./ReviewProvenance";
 import { reviewLocator } from "./ReviewSourceDiff";
 import { WiseEffApiError } from "@/infrastructure/http/apiClient";
@@ -251,13 +252,13 @@ export function CanonicalBatchSubmitDialog({ projectId, currentUserId, candidate
     } finally { setBusy(false); }
   };
 
-  const body = ({ titleId, descriptionId }: { titleId: string; descriptionId: string }) => <>
+  const body = ({ titleId, descriptionId }: { titleId: string; descriptionId: string }) => <DesignProvider>
       <h2 id={titleId}>提交 {preview.format.toUpperCase()} 批量来源审核</h2>
       <div className="review-dialog__body">
       <p id={descriptionId}>{loading ? `正在核对「${candidate.fileName}」的变更…` : `「${candidate.fileName}」的 ${bindings.length} 项变更将在审核通过后整批应用。`}</p>
       {inlineTarget !== undefined && onSelectSingleConflict && receiptsMatch && conflicts?.items.length && !current?.request
-        ? <button type="button" className="button subtle" disabled={busy || attempted || loading}
-          onClick={onSelectSingleConflict}>单独处理一项冲突</button> : null}
+        ? <Button {...actionStyle("outline")} htmlType="button" disabled={busy || attempted || loading}
+          onClick={onSelectSingleConflict}>单独处理一项冲突</Button> : null}
       {submissionBlockedReason ? <p role="alert">{submissionBlockedReason}</p> : null}
       {current?.request ? <p role="status">{candidateReceiptMessage(current.request)}</p> : null}
       {conflicts && !receiptsMatch ? <p role="alert">候选与冲突回执不一致，请刷新后重新核对。</p> : null}
@@ -268,22 +269,22 @@ export function CanonicalBatchSubmitDialog({ projectId, currentUserId, candidate
         {conflicts?.items.some((item) => item.selectedBindingId === binding.bindingId) ? <>
           <fieldset disabled={busy || attempted}>
             <legend>选择此目标的最终值</legend>
-            <label><input type="radio" name={`${inlineId}-${binding.bindingId}`} checked={decisions[binding.bindingId]?.choice === "file"}
+            <Radio disabled={busy || attempted} name={`${inlineId}-${binding.bindingId}`} checked={decisions[binding.bindingId]?.choice === "file"}
               onChange={() => { requestId.current = crypto.randomUUID(); frozenBody.current = null;
-                frozenReleaseId.current = null; setDecisions((value) => ({ ...value, [binding.bindingId]: { choice: "file" } })); }} />采用文件值</label>
+                frozenReleaseId.current = null; setDecisions((value) => ({ ...value, [binding.bindingId]: { choice: "file" } })); }}>采用文件值</Radio>
             {conflicts.items.filter((item) => item.selectedBindingId === binding.bindingId).map((item, draftIndex) =>
-              <label key={item.selectedDraftId}><input type="radio" name={`${inlineId}-${binding.bindingId}`}
+              <Radio key={item.selectedDraftId} disabled={busy || attempted} name={`${inlineId}-${binding.bindingId}`}
                 checked={decisions[binding.bindingId]?.choice === "draft" && decisions[binding.bindingId]?.draftId === item.selectedDraftId}
                 onChange={() => { requestId.current = crypto.randomUUID(); frozenBody.current = null;
-                  frozenReleaseId.current = null; setDecisions((value) => ({ ...value, [binding.bindingId]: { choice: "draft", draftId: item.selectedDraftId } })); }} />
+                  frozenReleaseId.current = null; setDecisions((value) => ({ ...value, [binding.bindingId]: { choice: "draft", draftId: item.selectedDraftId } })); }}>
                 采用界面草稿 {draftIndex + 1}（{memberNames[item.authorUserId] ?? "另一位项目成员"} · {item.choices.draft.action === "delete"
-                  ? "删除属性" : <code>{item.choices.draft.targetText}</code>}）</label>)}
+                  ? "删除属性" : <code>{item.choices.draft.targetText}</code>}）</Radio>)}
           </fieldset>
           <p>未选中的草稿会保留，审核通过后可能过期。</p>
         </> : null}
       </li>)}</ol>
-      <div className="review-inspector__field"><Label htmlFor="batch-submit-reason">修改原因</Label><Textarea id="batch-submit-reason" required rows={4} placeholder="说明修改目的和核对依据" value={reason} onChange={(event) => { requestId.current = crypto.randomUUID(); frozenBody.current = null; frozenReleaseId.current = null; setReason(event.target.value); }} disabled={busy || attempted} /></div>
-      <div className="review-inspector__field"><Label htmlFor="batch-submit-reviewer">指定软件审核人</Label><SelectControl id="batch-submit-reviewer" value={reviewerId} placeholder="选择软件审核人" disabled={busy || loadingReviewers || Boolean(reviewerError) || attempted} ariaLabel="指定软件审核人" ariaRequired
+      <div className="review-inspector__field"><label htmlFor="batch-submit-reason">修改原因</label><Input.TextArea data-slot="textarea" id="batch-submit-reason" required rows={4} placeholder="说明修改目的和核对依据" value={reason} onChange={(event) => { requestId.current = crypto.randomUUID(); frozenBody.current = null; frozenReleaseId.current = null; setReason(event.target.value); }} disabled={busy || attempted} /></div>
+      <div className="review-inspector__field"><label htmlFor="batch-submit-reviewer">指定软件审核人</label><SelectControl id="batch-submit-reviewer" value={reviewerId} placeholder="选择软件审核人" disabled={busy || loadingReviewers || Boolean(reviewerError) || attempted} ariaLabel="指定软件审核人" ariaRequired
         onValueChange={(value) => { requestId.current = crypto.randomUUID(); frozenBody.current = null; frozenReleaseId.current = null; setReviewerId(value); }}
         options={reviewers.length ? reviewers.map((reviewer) => ({ value: reviewer.userId, label: reviewer.name }))
           : [{ value: "", label: loadingReviewers ? "正在加载审核人…" : reviewerError ? "审核人加载失败" : "没有可用的另一名软件审核人" }]} /></div>
@@ -291,22 +292,22 @@ export function CanonicalBatchSubmitDialog({ projectId, currentUserId, candidate
       {reviewerError ? <p role="alert">{reviewerError}</p> : null}
       {!loadingReviewers && !reviewerError && !reviewers.length ? <p role="status">需要另一名软件审核人。<a href={`/parameter-admin/projects/${encodeURIComponent(projectId)}/review-roles`} target="_blank" rel="noreferrer">配置审核角色</a></p> : null}
       {current?.request && (current.request.status === "pending" || current.request.status === "approved") ?
-        <button type="button" className="button subtle" onClick={() => onSubmitted(current.request!.id)}>查看已有审核</button> : null}
-      {(error || reviewerError) && (!attempted || stale) ? <button type="button" className="button subtle" disabled={loading || loadingReviewers || busy}
+        <Button {...actionStyle("outline")} htmlType="button" onClick={() => onSubmitted(current.request!.id)}>查看已有审核</Button> : null}
+      {(error || reviewerError) && (!attempted || stale) ? <Button {...actionStyle("outline")} htmlType="button" disabled={loading || loadingReviewers || busy}
         onClick={() => { setFreshPreview(null); setConflicts(null); setLoading(true); setError(null);
           setStale(false); setAttempted(false);
           requestId.current = crypto.randomUUID(); frozenBody.current = null; frozenReleaseId.current = null;
-          setRefresh((value) => value + 1); }}>重新核对提交内容</button> : null}
+          setRefresh((value) => value + 1); }}>重新核对提交内容</Button> : null}
       {!loading && !error && !submissionBlockedReason && !conflicts?.items.some((item) => !decisions[item.selectedBindingId]) && !current?.request && !ready ? <p role="alert">来源内容不完整，暂不能提交。请返回候选核对。</p> : null}
       {error ? <p role="alert">{error}</p> : null}
       <ReviewProvenance entries={[{ label: "候选版本", value: candidate }, { label: "完整来源预览", value: current }, { label: "最新预览证明", value: current?.proofToken }, { label: "来源目标", value: bindings }, { label: "冲突详情", value: conflicts }, { label: "目标选择", value: decisions }]} />
       </div>
-      <div className="dialog-actions review-dialog__footer">{inlineTarget === undefined && onDismiss ? <button type="button" className="button subtle" disabled={busy} onClick={onDismiss}>取消</button> : null}
-        <button type="button" disabled={busy || loading || loadingReviewers || Boolean(reviewerError) || stale || !ready || !reviewerId || !reason.trim()
-          || !repository?.submitProjectValueBatchChangeRequest} className="button primary" onClick={() => void submit()}>
+      <div className="dialog-actions review-dialog__footer">{inlineTarget === undefined && onDismiss ? <Button {...actionStyle("outline")} htmlType="button" disabled={busy} onClick={onDismiss}>取消</Button> : null}
+        <Button {...actionStyle("primary")} htmlType="button" disabled={busy || loading || loadingReviewers || Boolean(reviewerError) || stale || !ready || !reviewerId || !reason.trim()
+          || !repository?.submitProjectValueBatchChangeRequest} onClick={() => void submit()}>
           {busy ? "提交中…" : loading ? "正在核对…" : attempted && !stale ? "重试同一提交" : `提交 ${bindings.length} 项审核`}
-        </button></div>
-    </>;
+        </Button></div>
+    </DesignProvider>;
   if (inlineTarget !== undefined) return inlineTarget ? createPortal(
     <section className="canonical-batch-submit-dialog review-dialog" aria-labelledby={`${inlineId}-title`}>
       {body({ titleId: `${inlineId}-title`, descriptionId: `${inlineId}-description` })}

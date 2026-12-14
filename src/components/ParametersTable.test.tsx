@@ -190,6 +190,7 @@ describe("ParametersTable", () => {
     fireEvent.click(screen.getByRole("button", { name: "清除筛选条件" }));
 
     expect(screen.getByText("fast_charge_current_limit_ma")).toBeInTheDocument();
+    expect(screen.getByLabelText("搜索参数名、描述、模块或路径")).toHaveFocus();
   });
 
   it("keeps the input row order before a sort is selected", () => {
@@ -326,6 +327,16 @@ describe("ParametersTable", () => {
 
     expect(onSelectedIdsChange).toHaveBeenCalledTimes(1);
     expect(onSelectedIdsChange.mock.calls[0][0]).toEqual(new Set(["p1", "p2", "p3"]));
+  });
+
+  it("isolates a click on the checkbox label from row focus and toggles only that draft", () => {
+    const { onFocusRow, onSelectedIdsChange } = setup({ selectedIds: new Set(["p1", "p2"]), modifiedIds: new Set(["p1", "p2"]) });
+    const checkbox = screen.getByRole("checkbox", { name: /勾选 fast_charge/ });
+    expect(checkbox).toHaveClass("we-ant-checkbox-input");
+    fireEvent.click(checkbox.closest("label")!);
+    expect(onSelectedIdsChange).toHaveBeenCalledExactlyOnceWith(new Set(["p2"]));
+    expect(onFocusRow).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: /编辑 fast_charge/ })).toHaveAttribute("data-variant", "ghost");
   });
 
   it("removes all visible rows when the current view is already fully selected", () => {

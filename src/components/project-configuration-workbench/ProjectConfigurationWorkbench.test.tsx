@@ -315,7 +315,7 @@ function createTopologyRepository(
 }
 
 async function openWorkbenchMoreMenu() {
-  await userEvent.click(screen.getByRole("button", { name: "更多" }));
+  await userEvent.click(within(screen.getByLabelText("配置命令栏")).getByRole("button", { name: "更多" }));
   return screen.findByRole("menu");
 }
 
@@ -328,12 +328,14 @@ async function openSourceUpdates() {
   const fileName = document.querySelector('.configuration-workbench__member-row[aria-selected="true"] strong')?.textContent;
   const files = await openSchemeFiles();
   const scope = fileName ? within(files).getByRole("button", { name: fileName }).closest("tr")! : files;
-  await userEvent.click(await within(scope).findByRole("button", { name: /^(更新文件|更新记录|上传来源文件)$/ }));
+  const update = await within(scope).findByRole("button", { name: /^(更新文件|更新记录|上传来源文件)$/ });
+  expect(update).toBeEnabled();
+  fireEvent.click(update);
   return screen.findByRole("complementary", { name: "配置检查器" });
 }
 
 async function openSchemeMenu() {
-  await userEvent.click(screen.getByRole("button", { name: "配置" }));
+  await userEvent.click(within(screen.getByLabelText("配置命令栏")).getByRole("button", { name: "配置" }));
   return screen.findByRole("menu");
 }
 
@@ -381,7 +383,7 @@ async function ensureInspectorOpen() {
 }
 
 async function openLocalChanges() {
-  const toggle = await screen.findByRole("button", { name: "任务" });
+  const toggle = await screen.findByLabelText("任务", { selector: "button" });
   if (toggle.getAttribute("aria-expanded") !== "true") fireEvent.click(toggle);
   return screen.findByRole("region", { name: "配置任务" });
 }
@@ -2187,20 +2189,21 @@ describe("ProjectConfigurationWorkbench", () => {
       syncSearch: true, dtsRepository: createDtsRepository({ compareBaseline, getStructure: vi.fn(async () => BOARD_STRUCTURE) }) });
     const selectedProperty = await screen.findByRole("treeitem", { name: "属性 board/model" });
     await waitFor(() => expect(selectedProperty).toHaveAttribute("aria-selected", "true"));
-    fireEvent.click(screen.getByRole("button", { name: /^配置版本/ }));
-    const compare = await screen.findByRole("button", { name: "对比当前配置" });
+    const command = within(screen.getByLabelText("配置命令栏"));
+    fireEvent.click(command.getByRole("button", { name: /^配置版本/ }));
+    const compare = await within(await screen.findByRole("dialog", { name: "配置版本" })).findByRole("button", { name: "对比当前配置" });
     expect(screen.queryByRole("button", { name: /对比已发布/ })).not.toBeInTheDocument();
     await waitFor(() => expect(compare).toBeEnabled());
     fireEvent.click(compare);
     await screen.findByLabelText("统一差异对比");
     expect(screen.queryByRole("dialog", { name: "配置版本" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^配置版本/ })).toHaveAttribute("aria-pressed", "false");
-    fireEvent.click(screen.getByRole("button", { name: /^配置版本/ }));
+    expect(command.getByRole("button", { name: /^配置版本/ })).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(command.getByRole("button", { name: /^配置版本/ }));
     const releasePanel = await screen.findByRole("dialog", { name: "配置版本" });
     expect(releasePanel).toHaveTextContent("配置版本");
     expect(within(releasePanel).getByLabelText("配置版本对比结果")).toBeVisible();
     expect(within(releasePanel).queryByRole("button", { name: "退出对比" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^配置版本/ })).toHaveAttribute("aria-pressed", "true");
+    expect(command.getByRole("button", { name: /^配置版本/ })).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(within(releasePanel).getByRole("button", { name: "关闭配置版本" }));
     const region = screen.getByRole("main", { name: /DTS 源码/ });
     expect(screen.getAllByRole("button", { name: "退出对比" })).toHaveLength(1);
@@ -2216,8 +2219,8 @@ describe("ProjectConfigurationWorkbench", () => {
       expect(returned.get("inspector")).toBe("release");
       expect(selectedProperty).toHaveAttribute("aria-selected", "true");
     });
-    fireEvent.click(screen.getByRole("button", { name: /^配置版本/ }));
-    const restart = await screen.findByRole("button", { name: "对比当前配置" });
+    fireEvent.click(command.getByRole("button", { name: /^配置版本/ }));
+    const restart = await within(await screen.findByRole("dialog", { name: "配置版本" })).findByRole("button", { name: "对比当前配置" });
     await waitFor(() => expect(restart).toBeEnabled());
     fireEvent.click(restart);
     await waitFor(() => expect(compareBaseline).toHaveBeenCalledTimes(2));
@@ -3241,36 +3244,37 @@ describe("ProjectConfigurationWorkbench", () => {
         downloadCandidate: vi.fn(async () => ({ contentType: "text/plain", fileName: candidate.fileName, bytes: new TextEncoder().encode("updated") })),
         submitCandidateSourceReview: submitOrdinary }) });
     await screen.findByRole("heading", { name: "提交 DTS 批量来源审核" });
+    let inspector = within(screen.getByRole("complementary", { name: "配置检查器" }));
     const batchDraft = await screen.findByRole("radio", { name: /采用界面草稿 1/ });
     fireEvent.click(batchDraft);
-    fireEvent.change(screen.getByRole("textbox", { name: "修改原因" }), { target: { value: "整批修改原因" } });
+    fireEvent.change(inspector.getByRole("textbox", { name: "修改原因" }), { target: { value: "整批修改原因" } });
     expect(await screen.findByText("存在不可处理的竞争草稿，不能提交；请刷新来源。")).toBeVisible();
-    expect(screen.getByRole("button", { name: "提交 2 项审核" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "单独处理一项冲突" })).toBeEnabled();
-    fireEvent.click(screen.getByRole("button", { name: "单独处理一项冲突" }));
+    expect(inspector.getByRole("button", { name: "提交 2 项审核" })).toBeDisabled();
+    expect(inspector.getByRole("button", { name: "单独处理一项冲突" })).toBeEnabled();
+    fireEvent.click(inspector.getByRole("button", { name: "单独处理一项冲突" }));
     expect(await screen.findByRole("region", { name: "来源变更审核" })).toBeVisible();
     expect(screen.queryByRole("heading", { name: "提交 DTS 批量来源审核" })).not.toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "提交前批量目标" })).not.toBeInTheDocument();
     const singleDraft = await screen.findByRole("radio", { name: /保留界面草稿值/ });
     expect(singleDraft).toBeEnabled();
     fireEvent.click(singleDraft);
-    fireEvent.change(screen.getByRole("textbox", { name: "修改原因" }), { target: { value: "只处理当前冲突" } });
-    expect(screen.getByRole("button", { name: "提交审核" })).toBeEnabled();
+    fireEvent.change(inspector.getByRole("textbox", { name: "修改原因" }), { target: { value: "只处理当前冲突" } });
+    expect(inspector.getByRole("button", { name: "提交审核" })).toBeEnabled();
     expect(screen.getAllByRole("textbox", { name: "修改原因" })).toHaveLength(1);
-    fireEvent.click(screen.getByRole("button", { name: "关闭检查器" }));
-    await openSourceUpdates();
-    expect(screen.getByRole("textbox", { name: "修改原因" })).toHaveValue("只处理当前冲突");
-    expect(screen.getByRole("radio", { name: /保留界面草稿值/ })).toBeChecked();
-    fireEvent.click(screen.getByRole("button", { name: "返回整批更新" }));
+    fireEvent.click(inspector.getByRole("button", { name: "关闭检查器" }));
+    inspector = within(await openSourceUpdates());
+    expect(inspector.getByRole("textbox", { name: "修改原因" })).toHaveValue("只处理当前冲突");
+    expect(inspector.getByRole("radio", { name: /保留界面草稿值/ })).toBeChecked();
+    fireEvent.click(inspector.getByRole("button", { name: "返回整批更新" }));
     expect(await screen.findByRole("heading", { name: "提交 DTS 批量来源审核" })).toBeVisible();
     expect(screen.queryByRole("region", { name: "来源变更审核" })).not.toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "修改原因" })).toHaveValue("整批修改原因");
-    expect(screen.getByRole("radio", { name: /采用界面草稿 1/ })).toBeChecked();
-    expect(screen.getByRole("button", { name: "提交 2 项审核" })).toBeDisabled();
+    expect(inspector.getByRole("textbox", { name: "修改原因" })).toHaveValue("整批修改原因");
+    expect(inspector.getByRole("radio", { name: /采用界面草稿 1/ })).toBeChecked();
+    expect(inspector.getByRole("button", { name: "提交 2 项审核" })).toBeDisabled();
     expect(screen.getAllByRole("textbox", { name: "修改原因" })).toHaveLength(1);
-    fireEvent.click(screen.getByRole("button", { name: "单独处理一项冲突" }));
-    expect(screen.getByRole("textbox", { name: "修改原因" })).toHaveValue("只处理当前冲突");
-    fireEvent.click(screen.getByRole("button", { name: "提交审核" }));
+    fireEvent.click(inspector.getByRole("button", { name: "单独处理一项冲突" }));
+    expect(inspector.getByRole("textbox", { name: "修改原因" })).toHaveValue("只处理当前冲突");
+    fireEvent.click(inspector.getByRole("button", { name: "提交审核" }));
     await waitFor(() => expect(submitCandidateSourceConflict).toHaveBeenCalledExactlyOnceWith(PROJECT.id, candidate.id, {
       selectedBindingId: "binding-a", selectedDraftId: "draft-a", choice: "draft", expectedDecisionProofDigest: "d".repeat(64),
       assignedToUserId: "reviewer", reason: "只处理当前冲突"
@@ -3325,10 +3329,10 @@ describe("ProjectConfigurationWorkbench", () => {
     fireEvent.change(reason, { target: { value: "核对板卡来源更新" } });
     expect(submit).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "关闭检查器" }));
-    await openSourceUpdates();
-    expect(screen.getByRole("textbox", { name: "修改原因" })).toHaveValue("核对板卡来源更新");
-    expect(screen.getByRole("combobox", { name: "指定软件审核人" })).toHaveTextContent("软件审核员");
-    fireEvent.click(screen.getByRole("button", { name: /^提交审核$/ }));
+    const reopened = within(await openSourceUpdates());
+    expect(reopened.getByRole("textbox", { name: "修改原因" })).toHaveValue("核对板卡来源更新");
+    expect(reopened.getByRole("combobox", { name: "指定软件审核人" })).toHaveTextContent("软件审核员");
+    fireEvent.click(reopened.getByRole("button", { name: /^提交审核$/ }));
     await waitFor(() => expect(submitCandidateSourceReview).toHaveBeenCalledExactlyOnceWith(PROJECT.id, candidate.id, {
       expectedCurrentVersionId: candidate.baseVersionId, expectedProofToken: "single-proof", assignedToUserId: "reviewer-2", reason: "核对板卡来源更新"
     }));
@@ -3484,7 +3488,7 @@ describe("ProjectConfigurationWorkbench", () => {
     }
   });
 
-  it("maps a legacy file inspector deep link to versions and keeps config-set membership details", async () => {
+  it("maps a legacy file inspector deep link to versions", async () => {
     renderWorkbench({
       search: "?configSet=cs-default&file=file-board&inspector=file"
     });
@@ -3497,7 +3501,10 @@ describe("ProjectConfigurationWorkbench", () => {
     const { default: axe } = await import("axe-core");
     expect((await axe.run(fileInspector, { runOnly: ["definition-list", "dlitem"] })).violations).toEqual([]);
 
-    cleanup();
+  });
+
+  it("keeps config-set membership details until closing and switching configurations", async () => {
+    const { default: axe } = await import("axe-core");
     const { onNavigate } = renderWorkbench({ syncSearch: true,
       search: "?configSet=cs-default&inspector=config-set"
     });
@@ -4119,14 +4126,14 @@ describe("ProjectConfigurationWorkbench", () => {
 
     await screen.findByRole("heading", { name: "aurora-board.dts" });
     fireEvent.click(await screen.findByRole("treeitem", { name: "属性 board/model" }));
-    await openLocalChanges();
-    expect(screen.getByRole("checkbox", { name: "board/model" })).toBeChecked();
+    const local = await openLocalChanges();
+    expect(within(local).getByRole("checkbox", { name: "board/model" })).toBeChecked();
     await openWorkbenchMoreMenu();
     await userEvent.click(screen.getByRole("menuitem", { name: "手动同步" }));
     await waitFor(() => expect(syncFile).toHaveBeenCalledWith(PROJECT.id, "file-board"));
     await waitFor(() => expect(listConflicts).toHaveBeenCalledWith(PROJECT.id));
 
-    const taskToggle = screen.getByRole("button", { name: "任务" });
+    const taskToggle = screen.getByLabelText("任务", { selector: "button" });
     if (taskToggle.getAttribute("aria-expanded") !== "true") {
       fireEvent.click(taskToggle);
     }
@@ -4137,7 +4144,7 @@ describe("ProjectConfigurationWorkbench", () => {
     expect(taskToggle).toHaveTextContent("1");
     expect(within(tasks).queryByLabelText("冲突仲裁")).not.toBeInTheDocument();
     expect(within(tasks).queryByRole("button", { name: "处理 1 项冲突" })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("tab", { name: /^冲突/ }));
+    fireEvent.click(screen.getByRole("tab", { name: /^冲突/ }));
     const conflicts = await screen.findByRole("tabpanel", { name: /冲突/ });
     expect(within(conflicts).getByLabelText("冲突仲裁")).toBeInTheDocument();
     expect(within(conflicts).getByRole("button", { name: "使用文件值" })).toBeInTheDocument();

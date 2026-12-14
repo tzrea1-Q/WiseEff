@@ -1,5 +1,8 @@
+import { Button } from "antd";
 import { CircleX } from "lucide-react";
 
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { ModalDialog } from "@/components/common/ModalDialog";
 
 export type UnclassifiedRootViewDialogProps = {
@@ -12,7 +15,7 @@ export function UnclassifiedRootViewDialog({
   onClose
 }: UnclassifiedRootViewDialogProps) {
   return (
-    <ModalDialog
+    <DesignProvider><ModalDialog
       open
       onDismiss={onClose}
       className="submission-dialog param-admin-module-edit-dialog"
@@ -26,9 +29,8 @@ export function UnclassifiedRootViewDialog({
               <h2 id={titleId}>未分类</h2>
               <p>组织级兜底桶，不可改名、移动或删除。参数在没有 instance / compatible 归属时会落在这里。</p>
             </div>
-            <button type="button" className="audit-dialog-close-icon" onClick={onClose} aria-label="关闭">
-              <CircleX size={22} strokeWidth={1.75} aria-hidden="true" />
-            </button>
+            <Button {...actionStyle("ghost")} htmlType="button" className="audit-dialog-close-icon" onClick={onClose} aria-label="关闭"
+              icon={<CircleX size={22} strokeWidth={1.75} aria-hidden="true" />} />
           </div>
 
           <div className="param-admin-module-edit-body">
@@ -39,12 +41,12 @@ export function UnclassifiedRootViewDialog({
           </div>
 
           <div className="dialog-actions">
-            <button type="button" className="button ghost" onClick={onClose}>
+            <Button {...actionStyle("outline")} htmlType="button" onClick={onClose}>
               关闭
-            </button>
+            </Button>
           </div>
         </>
       )}
-    </ModalDialog>
+    </ModalDialog></DesignProvider>
   );
 }

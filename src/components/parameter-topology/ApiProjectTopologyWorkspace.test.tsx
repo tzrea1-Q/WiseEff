@@ -190,17 +190,24 @@ function createDeferred<T>() {
 }
 
 
+async function openParameterEditor(workspace: HTMLElement, name: RegExp) {
+  // Query only the labelled action while the tree refreshes, then check its
+  // button role, visibility and accessible name before using it.
+  const action = await within(workspace).findByLabelText(name, { selector: "button" });
+  expect(action).toHaveRole("button");
+  expect(action).toBeVisible();
+  expect(action).toHaveAccessibleName(name);
+  fireEvent.click(action);
+  return screen.findByRole("dialog", { name: /参数详情/ });
+}
+
 async function createGpioDraftFromWorkbench(
   workspace: HTMLElement,
   fireEvent: typeof import("@testing-library/react").fireEvent,
   input: { reason: string; rawValue?: string; action?: "delete"; editButtonName?: RegExp }
 ) {
   const editName = input.editButtonName ?? /参数详情 gpio_int（未分类 · sc8562/;
-  // Tree selection updates the workbench list asynchronously; wait for the
-  // target row before opening the draft dialog.
-  const editButton = await within(workspace).findByRole("button", { name: editName });
-  fireEvent.click(editButton);
-  const draftDialog = await screen.findByRole("dialog", { name: /参数详情/ });
+  const draftDialog = await openParameterEditor(workspace, editName);
   if (input.action === "delete") {
     fireEvent.click(within(draftDialog).getByRole("button", { name: "移除属性" }));
   } else {
@@ -211,18 +218,26 @@ async function createGpioDraftFromWorkbench(
   fireEvent.change(within(draftDialog).getByRole("textbox", { name: "修改原因" }), {
     target: { value: input.reason }
   });
-  fireEvent.click(within(draftDialog).getByRole("button", { name: "保存草稿" }));
+  const footer = draftDialog.querySelector("footer")!;
+  const save = within(footer).getByRole("button", { name: "保存草稿" });
+  expect(save).toHaveAttribute("data-primary-action", "true");
+  fireEvent.click(save);
   return draftDialog;
 }
 
 async function expectGpioEditorPermission(workspace: HTMLElement, enabled: boolean) {
-  let dialog = screen.queryByRole("dialog", { name: /参数详情/ });
-  if (!dialog) {
-    fireEvent.click(within(workspace).getByRole("button", { name: /参数详情 gpio_int（未分类 · sc8562/ }));
-    dialog = screen.getByRole("dialog", { name: /参数详情/ });
-  }
+  const dialog = screen.queryByRole("dialog", { name: /参数详情/ })
+    ?? await openParameterEditor(workspace, /参数详情 gpio_int（未分类 · sc8562/);
   const editor = within(dialog).getByRole("textbox", { name: "目标值" });
   await waitFor(() => enabled ? expect(editor).toBeEnabled() : expect(editor).toBeDisabled());
+}
+
+async function waitForDtsWorkspace(attribute: "data-config-set-id" | "data-revision-id", expected: string) {
+  return waitFor(() => {
+    const workspace = screen.getByRole("region", { name: "DTS 参数工作台" });
+    expect(workspace).toHaveAttribute(attribute, expected);
+    return workspace;
+  });
 }
 
 describe("ApiProjectTopologyWorkspace", () => {
@@ -308,31 +323,32 @@ describe("ApiProjectTopologyWorkspace", () => {
       listConfigSets: async () => [{ id: "config-1", name: "configuration" }], onNavigate };
     const view = render(<ApiProjectTopologyWorkspace {...props} reloadRepository={{ listCandidates }} />);
     const openDetail = async (name: string) => {
-      fireEvent.click(await screen.findByRole("button", { name: new RegExp(`参数详情 gpio_int（未分类 · ${name}`) }));
-      fireEvent.mouseDown(screen.getByRole("tab", { name: "配置来源" }));
+      const dialog = await openParameterEditor(view.container, new RegExp(`参数详情 gpio_int（未分类 · ${name}`));
+      fireEvent.mouseDown(within(dialog).getByRole("tab", { name: "配置来源" }));
+      return within(dialog);
     };
-    await openDetail("sc8562");
-    fireEvent.click(await screen.findByRole("button", { name: "带入 DTS 调试" }));
+    const eligible = await openDetail("sc8562");
+    fireEvent.click(await eligible.findByRole("button", { name: "带入 DTS 调试" }));
     expect(onNavigate).toHaveBeenCalledWith(`/dts-reload?project=aurora&bindingIds=${binding.id}`);
-    fireEvent.click(screen.getByRole("button", { name: "关闭参数详情" }));
-    await openDetail("mt5788");
+    fireEvent.click(eligible.getByRole("button", { name: "关闭参数详情" }));
+    const ineligible = await openDetail("mt5788");
     expect(screen.queryByRole("button", { name: "带入 DTS 调试" })).not.toBeInTheDocument();
     expect(listCandidates).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole("button", { name: "关闭参数详情" }));
-    await openDetail("sc8562");
+    fireEvent.click(ineligible.getByRole("button", { name: "关闭参数详情" }));
+    const refreshed = await openDetail("sc8562");
 
     listCandidates.mockResolvedValueOnce({ items: [] });
     act(() => window.dispatchEvent(new Event("focus")));
     await waitFor(() => expect(listCandidates).toHaveBeenCalledTimes(2));
     expect(screen.queryByRole("button", { name: "带入 DTS 调试" })).not.toBeInTheDocument();
     act(() => window.dispatchEvent(new CustomEvent("wiseeff:canonical-requests-changed", { detail: { projectId: "aurora" } })));
-    expect(await screen.findByRole("button", { name: "带入 DTS 调试" })).toBeInTheDocument();
+    expect(await refreshed.findByRole("button", { name: "带入 DTS 调试" })).toBeInTheDocument();
 
     const changed = vi.fn().mockResolvedValue({ items: [{ ...reloadItem, protectedReferencePin: {
       ...reloadItem.protectedReferencePin, definitionRevisionId: "another-revision" } }] });
     view.rerender(<ApiProjectTopologyWorkspace {...props} reloadRepository={{ listCandidates: changed }} />);
     await waitFor(() => expect(changed).toHaveBeenCalledWith("aurora"));
-    fireEvent.click(screen.getByRole("button", { name: "关闭参数详情" }));
+    fireEvent.click(refreshed.getByRole("button", { name: "关闭参数详情" }));
     await openDetail("sc8562");
     expect(screen.queryByRole("button", { name: "带入 DTS 调试" })).not.toBeInTheDocument();
   });
@@ -2121,16 +2137,13 @@ describe("ApiProjectTopologyWorkspace", () => {
       createBindingDraft,
     });
     const loadTopology = repository.getTopology;
+    const firstReload = createDeferred<void>();
     repository.getTopology = vi.fn<ParameterTopologyRepository["getTopology"]>(async (...args) => {
       if (args[2] === "working-tip-1" && args[3] === "effective") {
-        // Keep the first reload visible so it replaces the outgoing tree.
-        await waitFor(() =>
-          expect(screen.getByText("正在更新参数版本，当前输入已保留…")).toBeVisible()
-        );
+        await firstReload.promise;
       }
       return loadTopology(...args);
     });
-    const { fireEvent } = await import("@testing-library/react");
 
     render(
       <ApiProjectTopologyWorkspace
@@ -2147,30 +2160,29 @@ describe("ApiProjectTopologyWorkspace", () => {
       />
     );
 
-    await screen.findByRole("treeitem", { name: /未分类 · sc8562/ });
+    const sc8562 = await screen.findByRole("treeitem", { name: /未分类 · sc8562/ });
     let workspace = screen.getByRole("region", { name: "DTS 参数工作台" });
-    fireEvent.click(within(workspace).getByRole("treeitem", { name: /未分类 · sc8562/ }));
+    expect(workspace).toContainElement(sc8562);
+    fireEvent.click(sc8562);
     await createGpioDraftFromWorkbench(workspace, fireEvent, {
       reason: "First binding draft",
       rawValue: "<&gpio13 30 0>"
     });
-    await screen.findByRole("region", { name: "参数修改提交" });
 
-    // The draft tray can appear before the first working-tip reload settles.
-    await waitFor(() =>
-      expect(screen.getByRole("region", { name: "DTS 参数工作台" })).toHaveAttribute(
-        "data-revision-id",
-        "working-tip-1"
-      )
-    );
-    workspace = screen.getByRole("region", { name: "DTS 参数工作台" });
+    // Observe both states before allowing the first reload to settle.
+    expect(await screen.findByText("正在更新参数版本，当前输入已保留…")).toBeVisible();
+    expect(screen.getByRole("region", { name: "参数修改提交" })).toBeVisible();
+    await act(async () => {
+      firstReload.resolve(undefined);
+      await firstReload.promise;
+    });
+    workspace = await waitForDtsWorkspace("data-revision-id", "working-tip-1");
     const mt5788 = within(workspace).getByRole("treeitem", { name: /未分类 · mt5788/ });
     fireEvent.click(mt5788);
-    await waitFor(() =>
-      expect(within(screen.getByRole("region", { name: "DTS 参数工作台" })).getByRole(
-        "treeitem", { name: /未分类 · mt5788/ }
-      )).toHaveAttribute("aria-selected", "true")
-    );
+    await waitFor(() => {
+      expect(workspace).toContainElement(mt5788);
+      expect(mt5788).toHaveAttribute("aria-selected", "true");
+    });
     await createGpioDraftFromWorkbench(workspace, fireEvent, {
       reason: "Second binding draft",
       rawValue: "<&gpio6 16 0>",
@@ -2178,15 +2190,10 @@ describe("ApiProjectTopologyWorkspace", () => {
     });
     await waitFor(() => expect(createBindingDraft).toHaveBeenCalledTimes(2));
 
-    const tray = await screen.findByRole("region", { name: "参数修改提交" });
+    await waitForDtsWorkspace("data-revision-id", "working-tip-2");
+    const tray = screen.getByRole("region", { name: "参数修改提交" });
     expect(within(tray).getByText(/^本轮 2 项$/)).toBeVisible();
     expect(within(tray).queryByText("技术身份")).not.toBeInTheDocument();
-    await waitFor(() =>
-      expect(screen.getByRole("region", { name: "DTS 参数工作台" })).toHaveAttribute(
-        "data-revision-id",
-        "working-tip-2"
-      )
-    );
     const submitButton = within(tray).getByRole("button", { name: /^提交审核/ });
     await waitFor(() => expect(submitButton).toBeEnabled());
   });
@@ -2399,8 +2406,7 @@ describe("ApiProjectTopologyWorkspace", () => {
 
     workspace = screen.getByRole("region", { name: "DTS 参数工作台" });
     fireEvent.click(within(workspace).getByRole("treeitem", { name: /未分类 · sc8562/ }));
-    fireEvent.click(within(workspace).getByRole("button", { name: /参数详情 gpio_int（未分类 · sc8562/ }));
-    const detail = screen.getByRole("dialog", { name: /参数详情/ });
+    const detail = await openParameterEditor(workspace, /参数详情 gpio_int（未分类 · sc8562/);
     expect(within(detail).getByRole("textbox", { name: "目标值" })).toBeDisabled();
     expect(within(detail).getByRole("button", { name: "保存草稿" })).toBeDisabled();
     expect(createBindingDraft).toHaveBeenCalledTimes(1);
@@ -2415,13 +2421,7 @@ describe("ApiProjectTopologyWorkspace", () => {
         submitBindingChanges={submitBindingChanges}
       />
     );
-    await waitFor(() => {
-      expect(screen.getByRole("region", { name: "DTS 参数工作台" })).toHaveAttribute(
-        "data-config-set-id",
-        "dcs-default-nebula"
-      );
-    });
-    workspace = screen.getByRole("region", { name: "DTS 参数工作台" });
+    workspace = await waitForDtsWorkspace("data-config-set-id", "dcs-default-nebula");
     fireEvent.click(within(workspace).getByRole("treeitem", { name: /未分类 · sc8562/ }));
     await expectGpioEditorPermission(workspace, true);
 
@@ -2435,13 +2435,7 @@ describe("ApiProjectTopologyWorkspace", () => {
         submitBindingChanges={submitBindingChanges}
       />
     );
-    await waitFor(() => {
-      expect(screen.getByRole("region", { name: "DTS 参数工作台" })).toHaveAttribute(
-        "data-config-set-id",
-        "dcs-default-aurora"
-      );
-    });
-    workspace = screen.getByRole("region", { name: "DTS 参数工作台" });
+    workspace = await waitForDtsWorkspace("data-config-set-id", "dcs-default-aurora");
     fireEvent.click(within(workspace).getByRole("treeitem", { name: /未分类 · sc8562/ }));
     await expectGpioEditorPermission(workspace, false);
 
@@ -2497,15 +2491,9 @@ describe("ApiProjectTopologyWorkspace", () => {
     let workspace = screen.getByRole("region", { name: "DTS 参数工作台" });
     fireEvent.click(within(workspace).getByRole("treeitem", { name: /未分类 · sc8562/ }));
     await createGpioDraftFromWorkbench(workspace, fireEvent, { reason: "Create first draft", rawValue: "<&gpio13 30 0>" });
-    await waitFor(() => {
-      expect(screen.getByRole("region", { name: "DTS 参数工作台" })).toHaveAttribute(
-        "data-revision-id",
-        "candidate-first"
-      );
-    });
+    workspace = await waitForDtsWorkspace("data-revision-id", "candidate-first");
     await screen.findByRole("region", { name: "参数修改提交" });
 
-    workspace = screen.getByRole("region", { name: "DTS 参数工作台" });
     fireEvent.click(within(workspace).getByRole("treeitem", { name: /未分类 · sc8562/ }));
     await createGpioDraftFromWorkbench(workspace, fireEvent, {
       reason: "Delayed replacement",
@@ -2532,13 +2520,7 @@ describe("ApiProjectTopologyWorkspace", () => {
         submitBindingChanges={submitBindingChanges}
       />
     );
-    await waitFor(() => {
-      expect(screen.getByRole("region", { name: "DTS 参数工作台" })).toHaveAttribute(
-        "data-config-set-id",
-        "dcs-default-nebula"
-      );
-    });
-    workspace = screen.getByRole("region", { name: "DTS 参数工作台" });
+    workspace = await waitForDtsWorkspace("data-config-set-id", "dcs-default-nebula");
     fireEvent.click(within(workspace).getByRole("treeitem", { name: /未分类 · sc8562/ }));
     await expectGpioEditorPermission(workspace, true);
 
@@ -2552,13 +2534,7 @@ describe("ApiProjectTopologyWorkspace", () => {
         submitBindingChanges={submitBindingChanges}
       />
     );
-    await waitFor(() => {
-      expect(screen.getByRole("region", { name: "DTS 参数工作台" })).toHaveAttribute(
-        "data-config-set-id",
-        "dcs-default-aurora"
-      );
-    });
-    workspace = screen.getByRole("region", { name: "DTS 参数工作台" });
+    workspace = await waitForDtsWorkspace("data-config-set-id", "dcs-default-aurora");
     fireEvent.click(within(workspace).getByRole("treeitem", { name: /未分类 · sc8562/ }));
     await expectGpioEditorPermission(workspace, false);
 
@@ -2912,8 +2888,12 @@ describe("ApiProjectTopologyWorkspace", () => {
     const rendered = render(<ApiProjectTopologyWorkspace {...props} />);
     expect(await screen.findByRole("table", { name: "JSON 参数列表" })).toHaveTextContent(binding.propertyKey);
     expect(screen.queryByRole("tab", { name: /JSON 参数/ })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /DTS 设备树参数/ }));
+    const returnButton = screen.getByRole("button", { name: /DTS 设备树参数/ });
+    expect(returnButton).toHaveAttribute("data-variant", "outline");
+    fireEvent.click(returnButton);
     expect(screen.getByRole("tab", { name: /DTS 设备树参数/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: /DTS 设备树参数/ })).toHaveAttribute("aria-controls", "format-panel-dts");
+    expect(screen.getByRole("tabpanel", { name: /DTS 设备树参数/ })).toHaveAttribute("aria-labelledby", "format-tab-dts");
     const readAgain = vi.fn().mockResolvedValue({ items: [{ ...binding }] });
     rendered.rerender(<ApiProjectTopologyWorkspace {...props} canonicalRepository={protectedRepository(readAgain)} />);
     await waitFor(() => expect(readAgain).toHaveBeenCalledTimes(1));

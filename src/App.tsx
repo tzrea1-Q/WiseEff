@@ -20,8 +20,8 @@ import { TopBarNotifications } from "./components/notifications/TopBarNotificati
 import { createStateBackedNotificationsClient } from "@/infrastructure/mock/mockNotificationsGateway";
 import { lazy, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
+import { ProjectInitializationLoader } from "./components/ProjectInitializationLoader";
 import { WiseEffIcon } from "./components/WiseEffIcon";
-import { ProjectParameterInitializationWizard } from "./ProjectParameterInitializationWizard";
 import { ProjectParametersLoading } from "./components/parameter-topology/ProjectParametersLoading";
 import { PageRouter, RoutePageBoundary, type PageProps } from "@/app/routes";
 import {
@@ -1265,7 +1265,7 @@ function AppShell({
         />
       ) : null}
         {projectInitOpen ? (
-          <ProjectParameterInitializationWizard
+          <ProjectInitializationLoader
             state={state}
             dispatch={dispatch}
             onClose={() => { if (parameterScopeRef.current === parameterScope) setProjectInitOpen(false); }}

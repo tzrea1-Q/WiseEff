@@ -1,5 +1,7 @@
 import { useEffect, useId, useState } from "react";
-import { Textarea } from "@/components/ui/textarea";
+import { Button, Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { presentError } from "@/infrastructure/http/presentError";
 import type {
   EffectiveTopologyEffect,
@@ -88,7 +90,7 @@ export function BindingDetailPanel({
       };
 
   return (
-    <Wrapper className="binding-detail-panel" {...wrapperProps} data-binding-id={binding.id}>
+    <DesignProvider><Wrapper className="binding-detail-panel" {...wrapperProps} data-binding-id={binding.id}>
       <header className="binding-detail-panel__header">
         <h3 id={titleId}>
           {binding.propertyKey}
@@ -153,9 +155,11 @@ export function BindingDetailPanel({
         <h4>类型化编辑</h4>
         <label htmlFor={`${diagnosticId}-value`}>
           目标值
-          <Textarea
+          <Input.TextArea
+            data-slot="textarea"
             id={`${diagnosticId}-value`}
             aria-label="目标值"
+            status={diagnostics.length > 0 ? "error" : undefined}
             aria-invalid={diagnostics.length > 0}
             aria-describedby={diagnostics.length > 0 ? diagnosticId : undefined}
             value={draftRaw}
@@ -168,7 +172,8 @@ export function BindingDetailPanel({
         </label>
         <label htmlFor={`${diagnosticId}-reason`}>
           修改原因
-          <Textarea
+          <Input.TextArea
+            data-slot="textarea"
             id={`${diagnosticId}-reason`}
             aria-label="修改原因"
             value={draftReason}
@@ -179,22 +184,22 @@ export function BindingDetailPanel({
             }}
           />
         </label>
-        <button
-          type="button"
-          className="button subtle"
+        <Button
+          {...actionStyle("primary")}
+          htmlType="button"
           disabled={!canEdit || validating || !draftReason.trim()}
           onClick={() => submitDraft("set")}
         >
           {validating ? "创建中…" : "校验并创建草稿"}
-        </button>
-        <button
-          type="button"
-          className="button subtle"
+        </Button>
+        <Button
+          {...actionStyle("outline")}
+          htmlType="button"
           disabled={!canEdit || validating || !draftReason.trim()}
           onClick={() => submitDraft("delete")}
         >
           创建删除草稿
-        </button>
+        </Button>
         {diagnostics.length > 0 ? (
           <ul id={diagnosticId} aria-label="编辑诊断" role="alert">
             {diagnostics.map((item) => (
@@ -210,6 +215,6 @@ export function BindingDetailPanel({
           <p>存在 {openMappings.length} 个未解决节点对应，发布前须完成确认。</p>
         </section>
       ) : null}
-    </Wrapper>
+    </Wrapper></DesignProvider>
   );
 }

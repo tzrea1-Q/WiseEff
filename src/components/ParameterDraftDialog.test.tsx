@@ -160,8 +160,12 @@ describe("ParameterDraftDialog", () => {
   });
 
   it("keeps draft action buttons visually styled as buttons", () => {
-    // Dialog buttons consume the shared `.button` base contract; the scope no
-    // longer redefines geometry (FA-10).
+    renderDialog();
+    expect(screen.getByRole("button", { name: "提交参数" })).toHaveClass("we-ant-btn-primary");
+    expect(screen.getByRole("button", { name: "提交参数" })).toHaveAttribute("data-primary-action", "true");
+    expect(screen.getByRole("button", { name: "移除本项" })).toHaveAttribute("data-variant", "outline");
+    expect(screen.getByRole("button", { name: "保存" })).toHaveAttribute("data-variant", "secondary");
+    // Keep the shared button geometry checks for the remaining legacy actions.
     const styles = readStylesheet("src/styles.css");
     const baseButtonRule = declarationsFor(styles, ".button");
     const baseSubtleRule = declarationsFor(styles, ".button.subtle");
@@ -175,6 +179,33 @@ describe("ParameterDraftDialog", () => {
     expect(baseSubtleRule.background).toBe("var(--surface)");
     expect(baseSubtleRule["border-color"]).toBe("var(--border)");
     expect(baseSubtleHoverRule.background).toBe("var(--surface-sunken)");
+  });
+
+  it("locks every draft mutation in read-only mode while retaining navigation", () => {
+    const props = renderDialog({ drafts: [dtsDraft], canEdit: false, onSaveDraft: vi.fn() });
+    for (const editor of screen.getAllByRole("textbox")) expect(editor).toBeDisabled();
+    for (const name of ["移除本项", "全部清空", "保存草稿", "保存", "提交参数"]) {
+      const action = screen.getByRole("button", { name });
+      expect(action).toBeDisabled();
+      fireEvent.click(action);
+    }
+    expect(props.onRemoveItem).not.toHaveBeenCalled();
+    expect(props.onClearAll).not.toHaveBeenCalled();
+    expect(props.onSaveDraft).not.toHaveBeenCalled();
+    expect(props.onSubmit).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "关闭草稿" }));
+    expect(props.onClose).toHaveBeenCalledOnce();
+  });
+
+  it("clears the saved notice when a multiline draft is edited again", () => {
+    const props = renderDialog({ drafts: [dtsDraft], focusedParameterId: dtsDraft.parameterId, onSaveDraft: vi.fn() });
+    fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));
+    expect(screen.getByRole("status")).toHaveTextContent("草稿已保存");
+    const target = screen.getByLabelText("目标值");
+    expect(target).toHaveClass("we-ant-input");
+    fireEvent.change(target, { target: { value: dtsValue } });
+    expect(props.onUpdateDraft).toHaveBeenCalledWith(dtsParameter, { targetValue: dtsValue });
+    expect(screen.queryByText("草稿已保存")).not.toBeInTheDocument();
   });
 
   it("does not render when closed", () => {

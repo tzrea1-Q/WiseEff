@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { CanonicalSourceConflictList, CanonicalSourceConflictSubmitResult, createCanonicalConflictClient } from "@/infrastructure/http/canonicalConflictClient";
 import { WorkbenchCanonicalConflictDecision } from "./WorkbenchCanonicalConflictDecision";
@@ -64,6 +65,30 @@ describe("WorkbenchCanonicalConflictDecision", () => {
     setup([]);
     expect(await screen.findByText("当前候选没有来源冲突。")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "重新核对冲突" })).toBeInTheDocument();
+  });
+
+  it("keeps keyboard choices connected to their evidence and blocks submission when the proof changes", async () => {
+    const user = userEvent.setup();
+    const { props, rerender, submitCandidateSourceConflict } = setup();
+    const file = await screen.findByRole("radio", { name: "使用文件值" });
+    const draft = screen.getByRole("radio", { name: "保留界面草稿值" });
+    expect(file).toHaveAttribute("aria-describedby", screen.getByLabelText("使用文件值：完整内容").id);
+    expect(draft).toHaveAttribute("aria-describedby", screen.getByLabelText("保留界面草稿值：完整内容").id);
+    await user.click(file);
+    await user.keyboard("{ArrowDown}");
+    expect(draft).toBeChecked();
+    expect(file).not.toBeChecked();
+    const reason = screen.getByRole("textbox", { name: "决策理由" });
+    await user.type(reason, "保留草稿");
+    const submit = screen.getByRole("button", { name: "提交所选一项人工审核" });
+    expect(submit).toHaveAttribute("data-primary-action", "true");
+    expect(submit).toBeEnabled();
+    rerender(<WorkbenchCanonicalConflictDecision {...props} preview={{ ...preview, proofToken: "new-proof" }} />);
+    expect(draft).toBeDisabled();
+    expect(submit).toBeDisabled();
+    expect(reason).toHaveValue("保留草稿");
+    await user.click(submit);
+    expect(submitCandidateSourceConflict).not.toHaveBeenCalled();
   });
 
   it("mounts loads before the portal exists and submits one empty-conflict form with its selected reviewer", async () => {

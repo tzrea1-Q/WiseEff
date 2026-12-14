@@ -104,7 +104,7 @@ describe("WorkbenchConfigurationFilesDialog", () => {
     const values = props({ canonical: true, onSetRoot });
     values.members.push({ configSetId: "set", fileId: "next", fileName: "next.dts", format: "dts", role: "misc", sortOrder: 3 });
     values.members.push({ configSetId: "set", fileId: "product", fileName: "overlay.dts", format: "dts", role: "overlay", sortOrder: 4 });
-    const view = render(<WorkbenchConfigurationFilesDialog {...values} pluginOverlayFileId="product" />);
+    render(<WorkbenchConfigurationFilesDialog {...values} pluginOverlayFileId="product" />);
     for (const name of ["主板.dts", "charging.json", "overlay.dts"]) {
       await user.click(screen.getByRole("button", { name: `${name} 更多` }));
       expect(screen.queryByRole("menuitem", { name: "设为根文件" })).not.toBeInTheDocument();
@@ -113,12 +113,17 @@ describe("WorkbenchConfigurationFilesDialog", () => {
     await user.click(screen.getByRole("button", { name: "next.dts 更多" }));
     await user.click(screen.getByRole("menuitem", { name: "设为根文件" }));
     expect(onSetRoot).toHaveBeenCalledWith(values.members[2]);
-    for (const gate of [{ canAdmin: false }, { ready: false }, { loading: true }, { error: "读取失败" }]) {
-      view.rerender(<WorkbenchConfigurationFilesDialog {...values} {...gate} />);
-      await user.click(screen.getByRole("button", { name: "next.dts 更多" }));
-      expect(screen.queryByRole("menuitem", { name: "设为根文件" })).not.toBeInTheDocument();
-      await user.keyboard("{Escape}");
-    }
+  });
+
+  it.each([{ canAdmin: false }, { ready: false }, { loading: true }, { error: "读取失败" }])("removes set-root when the gate changes to %o", async gate => {
+    const user = userEvent.setup();
+    const values = props({ canonical: true, onSetRoot: vi.fn() });
+    values.members.push({ configSetId: "set", fileId: "next", fileName: "next.dts", format: "dts", role: "misc", sortOrder: 3 });
+    const view = render(<WorkbenchConfigurationFilesDialog {...values} />);
+    view.rerender(<WorkbenchConfigurationFilesDialog {...values} {...gate} />);
+    await user.click(screen.getByRole("button", { name: "next.dts 更多" }));
+    expect(screen.queryByRole("menuitem", { name: "设为根文件" })).not.toBeInTheDocument();
+    await user.keyboard("{Escape}");
   });
 
   it("retries root-swap diagnostics and confirms the exact impact with the keyboard", async () => {

@@ -1,3 +1,6 @@
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { changeCenterHref } from "@/domain/parameters/changeCenterUrl";
 import { SubmissionWorkflowTimeline } from "@/components/SubmissionWorkflowTimeline";
 import { resolveParameterFileRepository } from "@/application/parameters/parameterFileRuntime";
@@ -5,7 +8,6 @@ import { useTopBarActions } from "@/components/layout";
 import { deriveSubmissionTimeline } from "@/parameterSubmissionTimeline";
 import { type PageProps } from "@/app/routes";
 import { activeRoleLabel } from "@/application/state/appState";
-import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { canWithdrawSubmissionRound, formatSubmissionTimestamp, isActiveSubmissionRound } from "@/domain/parameters/submissionRound";
 import type { ParameterSubmissionRound as LegacySubmissionRound } from "@/domain/parameters/types";
@@ -177,14 +179,14 @@ export function ParameterSubmissionsPage({
   }, [canonicalProjectId, validProject, allowedProjects.size, isApiMode, projectionScopeKey, runtime?.parameterRepository, refreshVersion]);
 
   useTopBarActions(
-    myRounds.length > 0 ? <Button
-      variant="outline"
-      type="button"
+    myRounds.length > 0 ? <DesignProvider><Button
+      {...actionStyle("outline")}
+      htmlType="button"
       onClick={() => onNavigate(canonicalProjectId ? `/parameters?project=${encodeURIComponent(canonicalProjectId)}` : "/parameters")}
     >
       <ArrowLeft size={16} />
       返回参数修改
-    </Button> : null,
+    </Button></DesignProvider> : null,
     [canonicalProjectId, onNavigate, myRounds.length]
   );
 
@@ -265,7 +267,7 @@ export function ParameterSubmissionsPage({
         <SubmissionWorkflowTimeline status={round.status} workflowStages={workflowStages} />
         {readonly ? <p role="note">此记录来自旧版流程，仅作只读归档，不能撤回或继续处理。</p> : canWithdrawSubmissionRound(round.status) ? (
           <div className="action-panel review-detail-actions review-detail-actions--secondary">
-            <Button type="button" variant="destructive"
+            <Button {...actionStyle("destructive")} htmlType="button"
               disabled={!canWithdrawSubmissionRound(round.status) || withdrawingRound}
               onClick={() => {
                 setWithdrawTarget(round);
@@ -293,7 +295,7 @@ export function ParameterSubmissionsPage({
   };
 
   return (
-    <div className="submission-history-page">
+    <DesignProvider><div className="submission-history-page">
       {validProject ? <ReviewInbox
         projectId={canonicalProjectId} projectIds={projectIds}
         repository={isApiMode ? canonicalRepository : undefined}
@@ -315,7 +317,7 @@ export function ParameterSubmissionsPage({
         loading={isApiMode && (!projectionMatchesScope || submissionProjection.status === "loading")}
         error={(projectionMatchesScope ? submissionProjection.error : null) || (isApiMode && !canonicalRepository ? "新版参数提交暂不可用，请稍后重试。" : null)}
       /> : <div className="review-state"><p role="alert">项目链接无效，未加载其他项目的提交。</p>
-        <Button type="button" variant="outline" onClick={() => onNavigate(changeCenterHref("mine", { project: state.configDraft.projects.some((project) => project.id === state.activeProjectId) ? state.activeProjectId : undefined }))}>返回我的提交</Button>
+        <Button {...actionStyle("outline")} htmlType="button" onClick={() => onNavigate(changeCenterHref("mine", { project: state.configDraft.projects.some((project) => project.id === state.activeProjectId) ? state.activeProjectId : undefined }))}>返回我的提交</Button>
       </div>}
       <ConfirmDialog
         open={withdrawConfirmOpen && withdrawTarget !== null && withdrawScopeKey === projectionScopeKey}
@@ -324,6 +326,6 @@ export function ParameterSubmissionsPage({
         confirmLabel="确认撤回" tone="danger" pending={withdrawingRound} error={withdrawError} pendingLabel="撤回中…"
         onCancel={() => setWithdrawConfirmOpen(false)} onConfirm={() => void withdrawSelectedRound()}
       />
-    </div>
+    </div></DesignProvider>
   );
 }

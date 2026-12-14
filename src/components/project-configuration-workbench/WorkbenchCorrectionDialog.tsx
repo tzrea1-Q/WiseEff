@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Button, Input, type InputRef } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { DtsConfigSet, DtsReleaseBaseline } from "@/application/ports/DtsStructuredRepository";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { SelectControl } from "@/components/common/SelectControl";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { WiseEffApiError } from "@/infrastructure/http/apiClient";
 import type { ConfigurationCorrectionClient, JsonCorrection, JsonCorrectionOptions, SourceCorrectionPreview } from "@/infrastructure/http/configurationCorrectionClient";
 
@@ -39,7 +39,10 @@ export function WorkbenchCorrectionDialog({ target, client, onClose, onSaved }: 
   const [mutationId, setMutationId] = useState("");
   const erratumSubmission = useRef<{ note: string; source: string; clientMutationId: string } | null>(null);
   const firstInput = useRef<HTMLInputElement>(null);
-  const reasonInput = useRef<HTMLInputElement>(null);
+  const captureFirstInput = useCallback((control: InputRef | null) => {
+    firstInput.current = control?.input ?? null;
+  }, []);
+  const reasonInput = useRef<InputRef>(null);
   const [readAttempt, setReadAttempt] = useState(0);
   const erratum = target.kind === "baseline" && target.item.status !== "draft";
   const fromSources = target.kind === "path" || target.kind === "json";
@@ -122,7 +125,7 @@ export function WorkbenchCorrectionDialog({ target, client, onClose, onSaved }: 
       : !name.trim() || (target.kind === "path" && name === target.fileName);
   const valueText = (value: unknown) => JSON.stringify(value) ?? "—";
 
-  return <ModalDialog open onDismiss={busy ? undefined : onClose} initialFocusRef={firstInput}
+  return <DesignProvider><ModalDialog open onDismiss={busy ? undefined : onClose} initialFocusRef={firstInput}
     className="workbench-configuration-files-dialog max-w-xl" backdropClassName="param-admin-modal-backdrop" describedBy>
     {({ titleId, descriptionId }) => <>
       <header className="workbench-configuration-files-dialog__header">
@@ -131,17 +134,17 @@ export function WorkbenchCorrectionDialog({ target, client, onClose, onSaved }: 
       <form onSubmit={event => { void submit(event); }} className="workbench-configuration-files-dialog__body flex flex-col gap-4">
         <fieldset disabled={busy} className="grid min-w-0 gap-3">
           {target.kind === "config" || target.kind === "baseline" ? <>
-            {!erratum ? <label className="grid gap-1">名称<Input ref={firstInput} value={name} onChange={event => setName(event.target.value)} required /></label> : null}
+            {!erratum ? <label className="grid gap-1">名称<Input ref={captureFirstInput} value={name} onChange={event => setName(event.target.value)} required /></label> : null}
             <label className="grid gap-1">{erratum ? "勘误说明" : target.kind === "config" ? "说明" : "备注"}
-              <Textarea value={notes} onChange={event => setNotes(event.target.value)} required={erratum} />
+              <Input.TextArea value={notes} onChange={event => setNotes(event.target.value)} required={erratum} />
             </label>
-            {erratum ? <label className="grid gap-1">勘误来源<Input ref={firstInput} value={source} onChange={event => setSource(event.target.value)} required /></label> : null}
+            {erratum ? <label className="grid gap-1">勘误来源<Input ref={captureFirstInput} value={source} onChange={event => setSource(event.target.value)} required /></label> : null}
           </> : target.kind === "path" ? <label className="grid gap-1">新路径
-            <Input ref={firstInput} value={name} maxLength={240} onChange={event => { setName(event.target.value); revise(); }} required />
+            <Input ref={captureFirstInput} value={name} maxLength={240} onChange={event => { setName(event.target.value); revise(); }} required />
           </label> : null}
           {target.kind === "json" ? <>
             {!options && !error ? <p role="status">正在读取当前实例…</p> : null}
-            {!options && error ? <Button type="button" variant="outline" onClick={() => { revise(); setReadAttempt(attempt => attempt + 1); }}>重试读取实例</Button> : null}
+            {!options && error ? <Button {...actionStyle("outline")} htmlType="button" onClick={() => { revise(); setReadAttempt(attempt => attempt + 1); }}>重试读取实例</Button> : null}
             {options && !options.items.length ? <p role="status">此文件没有已登记的当前 JSON 实例。</p> : null}
             {current ? <>
               <label className="grid gap-1">当前实例<SelectControl ariaLabel="当前实例" value={occurrenceId}
@@ -153,7 +156,7 @@ export function WorkbenchCorrectionDialog({ target, client, onClose, onSaved }: 
               <label className="grid gap-1">目标配置规范<SelectControl ariaLabel="目标配置规范" value={json.configurationSchemaId}
                 options={options!.schemas.map(item => ({ value: item.id, label: item.id }))}
                 onValueChange={id => { setJson({ ...json, configurationSchemaId: id, mappings: [emptyMapping()] }); revise(); }} /></label>
-              <label className="grid gap-1">根 JSON Pointer<Input ref={firstInput} value={json.rootPointer} placeholder="留空表示文档根"
+              <label className="grid gap-1">根 JSON Pointer<Input ref={captureFirstInput} value={json.rootPointer} placeholder="留空表示文档根"
                 onChange={event => { setJson({ ...json, rootPointer: event.target.value }); revise(); }} /></label>
               <div className="grid gap-2" aria-label="字段映射">
                 {json.mappings.map((row, index) => <div key={index} className="grid grid-cols-[1fr_1fr_auto] items-end gap-2">
@@ -162,12 +165,12 @@ export function WorkbenchCorrectionDialog({ target, client, onClose, onSaved }: 
                     onValueChange={id => { setJson({ ...json, mappings: json.mappings.map((entry, at) => at === index ? { ...entry, definitionId: id } : entry) }); revise(); }} /></label>
                   <label className="grid min-w-0 gap-1">字段 JSON Pointer<Input aria-label={`字段 JSON Pointer ${index + 1}`} value={row.pointer}
                     onChange={event => { setJson({ ...json, mappings: json.mappings.map((entry, at) => at === index ? { ...entry, pointer: event.target.value } : entry) }); revise(); }} /></label>
-                  <Button type="button" size="sm" variant="outline" aria-label={`移除映射 ${index + 1}`} onClick={() => {
+                  <Button {...actionStyle("outline", "sm")} htmlType="button" aria-label={`移除映射 ${index + 1}`} onClick={() => {
                     setJson({ ...json, mappings: json.mappings.filter((_, at) => at !== index) }); revise();
                   }}>移除</Button>
                 </div>)}
               </div>
-              <Button type="button" variant="outline" className="justify-self-start" onClick={() => { setJson({ ...json, mappings: [...json.mappings, emptyMapping()] }); revise(); }}>添加映射</Button>
+              <Button {...actionStyle("outline")} htmlType="button" className="justify-self-start" onClick={() => { setJson({ ...json, mappings: [...json.mappings, emptyMapping()] }); revise(); }}>添加映射</Button>
             </> : null}
           </> : null}
           {preview ? <section aria-label="更正预览" className="grid gap-2 [overflow-wrap:anywhere]">
@@ -188,15 +191,15 @@ export function WorkbenchCorrectionDialog({ target, client, onClose, onSaved }: 
           <p>{error}</p>
           {diagnostics.length ? <ul>{diagnostics.map((row, index) =>
             <li key={index}>{[row.sourceName, row.line, row.column].filter(value => value !== undefined).join(":")} {row.message}</li>)}</ul> : null}
-          {preview ? <Button type="button" size="sm" variant="outline" onClick={revise}>重新预览</Button> : null}
+          {preview ? <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={revise}>重新预览</Button> : null}
         </div> : null}
         <div className="flex justify-end gap-2">
-          <Button type="button" variant="outline" disabled={busy} onClick={onClose}>取消</Button>
-          <Button type="submit" disabled={busy || incomplete || Boolean(preview && !reason.trim())}>
+          <Button {...actionStyle("outline")} htmlType="button" disabled={busy} onClick={onClose}>取消</Button>
+          <Button {...actionStyle("primary")} htmlType="submit" disabled={busy || incomplete || Boolean(preview && !reason.trim())}>
             {busy ? "处理中…" : preview ? "确认更正" : fromSources ? "预览更正" : erratum ? "追加勘误" : "保存更正"}
           </Button>
         </div>
       </form>
     </>}
-  </ModalDialog>;
+  </ModalDialog></DesignProvider>;
 }

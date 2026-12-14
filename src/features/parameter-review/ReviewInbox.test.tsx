@@ -72,6 +72,7 @@ describe("unified review inbox", () => {
     expect(rows).toHaveLength(1);
     const summary = within(rows[0]).getByRole("button", { name: `查看 ${title} 提交详情` });
     expect(summary).toHaveAttribute("title", title);
+    expect(summary).toHaveClass("we-ant-btn", "we-ant-btn-link");
     expect(summary).toHaveAttribute("data-size", "sm");
     expect(summary).toHaveAttribute("data-variant", "link");
     expect(within(summary).getByText(title).closest(".review-inbox__summary")).not.toBeNull();
@@ -178,6 +179,8 @@ describe("unified review inbox", () => {
     expect(screen.getByRole("button", { name: "移除刘敏筛选" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "移除待批准筛选" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "清除筛选" }));
+    expect(screen.getByRole("searchbox", { name: "搜索审阅请求" })).toHaveFocus();
+    expect(screen.getByRole("checkbox", { name: "待我处理" })).not.toBeChecked();
     expect(within(screen.getByRole("table", { name: "审阅队列" })).getAllByRole("row")).toHaveLength(3);
   });
 

@@ -95,8 +95,13 @@ describe("ProjectTopologyWorkspace", () => {
   it("toggles source and effective modes with occurrence vs provenance", () => {
     renderWorkspace();
     const workspace = screen.getByRole("region", { name: "项目拓扑工作区" });
+    const view = within(workspace).getByRole("radiogroup", { name: "拓扑视图" });
+    expect(within(view).getByRole("radio", { name: "生效树" })).toBeChecked();
+    expect(within(workspace).getByRole("button", { name: "校验" })).toHaveAttribute("data-primary-action", "true");
 
     fireEvent.click(within(workspace).getByRole("radio", { name: "源树" }));
+    expect(within(view).getByRole("radio", { name: "源树" })).toBeChecked();
+    expect(within(view).getByRole("radio", { name: "生效树" })).not.toBeChecked();
 
     const ambaItems = within(workspace).getAllByRole("treeitem", { name: /&amba|amba/ });
     expect(ambaItems.length).toBeGreaterThanOrEqual(2);

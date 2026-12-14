@@ -1,8 +1,9 @@
 import { WorkbenchRootSourceChange } from "./WorkbenchRootSourceChange";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ModalDialog } from "@/components/common/ModalDialog";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Button, Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { createCanonicalMemberAdditionClient, type MemberAdditionPreview } from "@/infrastructure/http/canonicalMemberAdditionClient";
 import { WiseEffApiError } from "@/infrastructure/http/apiClient";
 import { presentError } from "@/infrastructure/http/presentError";
@@ -53,7 +54,7 @@ export function WorkbenchSetRootDialog({ projectId, configSetId, fileId, fileNam
       showError(cause);
     } finally { setBusy(false); }
   }
-  return <ModalDialog open={!editingPins} onDismiss={busy ? undefined : onDismiss} initialFocusRef={cancel} describedBy
+  return <DesignProvider><ModalDialog open={!editingPins} onDismiss={busy ? undefined : onDismiss} initialFocusRef={cancel} describedBy
     className="review-dialog submission-dialog" backdropClassName="param-admin-modal-backdrop">
     {({ titleId, descriptionId }) => <>
       <header><div><h2 id={titleId}>{initialize ? "建立首条配置修订" : "设为根文件"}</h2>
@@ -74,18 +75,18 @@ export function WorkbenchSetRootDialog({ projectId, configSetId, fileId, fileNam
           <p>确认后由当前管理员直接提交，并记录实际操作人。</p>
         </> : null}
         <label>{initialize ? "初始化原因" : "切换原因"}<Input value={reason} maxLength={2000} disabled={busy || Boolean(mutation.current)} onChange={(event) => setReason(event.target.value)} /></label>
-        {error ? <div role="alert"><p>{error}</p>{!mutation.current ? <Button variant="outline" disabled={busy || loading} onClick={() => setRefresh((value) => value + 1)}>重新预览</Button> : null}</div> : null}
+        {error ? <div role="alert"><p>{error}</p>{!mutation.current ? <Button {...actionStyle("outline")} htmlType="button" disabled={busy || loading} onClick={() => setRefresh((value) => value + 1)}>重新预览</Button> : null}</div> : null}
         {initialize && !busy && !loading && !mutation.current ? <div className="workbench-source-save-dialog__actions">
-          {error && !preview && onEditInitialSource ? <Button variant="outline" onClick={onEditInitialSource}>编辑初始化源码</Button> : null}
-          {onManageInitialPins && !platformRequired ? <Button variant="outline" onClick={() => {
+          {error && !preview && onEditInitialSource ? <Button {...actionStyle("outline")} htmlType="button" onClick={onEditInitialSource}>编辑初始化源码</Button> : null}
+          {onManageInitialPins && !platformRequired ? <Button {...actionStyle("outline")} htmlType="button" onClick={() => {
             setPreview(null); setLoading(true); onManageInitialPins();
           }}>共享 DTSI 依赖</Button> : null}
         </div> : null}
         {diagnostics.length ? <ul className="workbench-root-diagnostics" aria-label="来源校验诊断">{diagnostics.map((message, index) => <li key={index}>{message}</li>)}</ul> : null}
-        {platformRequired && onPlatformBaseline && <Button variant="outline" disabled={busy || Boolean(mutation.current)} onClick={onPlatformBaseline}>关联平台基线</Button>}
+        {platformRequired && onPlatformBaseline && <Button {...actionStyle("outline")} htmlType="button" disabled={busy || Boolean(mutation.current)} onClick={onPlatformBaseline}>关联平台基线</Button>}
       </div>
-      <footer className="review-dialog__footer"><Button ref={cancel} variant="outline" disabled={busy} onClick={onDismiss}>取消</Button>
-        <Button disabled={busy || loading || !preview || !reason.trim()} onClick={() => void apply()}>{busy ? "正在提交…" : mutation.current ? "重试同一操作" : initialize ? "确认建立首条修订" : "确认设为根文件"}</Button></footer>
+      <footer className="review-dialog__footer"><Button {...actionStyle("outline")} htmlType="button" ref={cancel} disabled={busy} onClick={onDismiss}>取消</Button>
+        <Button {...actionStyle("primary")} htmlType="button" disabled={busy || loading || !preview || !reason.trim()} onClick={() => void apply()}>{busy ? "正在提交…" : mutation.current ? "重试同一操作" : initialize ? "确认建立首条修订" : "确认设为根文件"}</Button></footer>
     </>}
-  </ModalDialog>;
+  </ModalDialog></DesignProvider>;
 }

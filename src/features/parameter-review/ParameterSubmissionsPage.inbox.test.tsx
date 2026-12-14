@@ -17,6 +17,25 @@ afterEach(() => {
 });
 
 describe("ParameterSubmissionsPage unified inbox", () => {
+  it("keeps the project return action themed and routable when rendered by the top bar outside this page", () => {
+    const setActions = vi.fn();
+    const onNavigate = vi.fn();
+    const round = { ...initialState.parameterSubmissionRounds[0], submitter: "Xu Yun" };
+    const page = render(<TopBarActionsContext.Provider value={{ setActions, setLeadingActions: vi.fn() }}>
+      <ParameterSubmissionsPage state={{ ...initialState, currentUserId: "u-xu-yun", parameterSubmissionRounds: [round] }}
+        dispatch={vi.fn()} onNavigate={onNavigate} search="?project=aurora" runtimeMode="mock" />
+    </TopBarActionsContext.Provider>);
+    const topBar = render(<header>{setActions.mock.lastCall?.[0]}</header>);
+    const back = within(topBar.container).getByRole("button", { name: "返回参数修改" });
+    expect(back).toHaveClass("we-ant-btn");
+    expect(back).toHaveAttribute("type", "button");
+    expect(back).toHaveAttribute("data-variant", "outline");
+    fireEvent.click(back);
+    expect(onNavigate).toHaveBeenCalledExactlyOnceWith("/parameters?project=aurora");
+    page.unmount();
+    expect(setActions).toHaveBeenLastCalledWith(null);
+  });
+
   it("requires an explicit recovery from an invalid project without querying another project's submissions", async () => {
     const onNavigate = vi.fn();
     const listSubmissionRounds = vi.fn();

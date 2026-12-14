@@ -1,4 +1,7 @@
-import type { RefObject } from "react";
+import { Button, Checkbox, Input, Pagination } from "antd";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { useId, useState, useLayoutEffect, useRef, type ComponentRef } from "react";
 
 import type {
   ParameterFileRepository,
@@ -45,9 +48,7 @@ export type WorkbenchTaskDockProps = {
   autoLocateConflicts?: boolean;
   showConflictArbitration?: boolean;
   draftRecoveryStatus: StructuredEditRecoveryStatus;
-  draftCopyFallbackRef: RefObject<HTMLTextAreaElement | null>;
-  draftCopyStatus: string;
-  onCopySessionDrafts: () => void;
+  getDraftCopyText: () => string | null;
   onReconfirmStaleDrafts: () => void;
   selectedDraftKeys: ReadonlySet<string>;
   onToggleDraftKey: (key: string) => void;
@@ -84,9 +85,7 @@ export function WorkbenchTaskDock({
   autoLocateConflicts = true,
   showConflictArbitration = true,
   draftRecoveryStatus,
-  draftCopyFallbackRef,
-  draftCopyStatus,
-  onCopySessionDrafts,
+  getDraftCopyText,
   onReconfirmStaleDrafts,
   selectedDraftKeys,
   onToggleDraftKey,
@@ -109,6 +108,11 @@ export function WorkbenchTaskDock({
   onConflictsChange,
   onLocateConflict
 }: WorkbenchTaskDockProps) {
+  const reasonId = useId();
+  const [requestedPage, setPage] = useState(1);
+  const pageSize = 50;
+  const page = Math.max(1, Math.min(requestedPage, Math.ceil(sessionDraftRows.length / pageSize)));
+  const start = (page - 1) * pageSize;
   const invalidCount = sessionDraftRows.filter((row) => row.valid === false).length;
   const hasEvidence = Boolean(syncEvidence || exportEvidence);
   const hasTasks = Boolean(sessionDraftRows.length || stagedDrafts.length || syncConflicts.length || hasEvidence ||
@@ -116,10 +120,8 @@ export function WorkbenchTaskDock({
   if (!hasTasks) return null;
 
   return (
-    <footer className={tasksOpen ? "configuration-workbench__tasks is-open" : "configuration-workbench__tasks"}>
-      <button
-        className="button subtle configuration-workbench__task-toggle"
-        type="button"
+    <DesignProvider><footer className={tasksOpen ? "configuration-workbench__tasks is-open" : "configuration-workbench__tasks"}>
+      <Button {...actionStyle("outline")} htmlType="button" className="configuration-workbench__task-toggle"
         aria-label="任务"
         aria-expanded={tasksOpen}
         onClick={() => onTasksOpenChange(!tasksOpen)}
@@ -136,7 +138,7 @@ export function WorkbenchTaskDock({
         {stagedDrafts.length > 0 ? <span>待提交审核 <strong>{stagedDrafts.length}</strong></span> : null}
         {hasEvidence ? <span>操作结果</span> : null}
         <span>{tasksOpen ? "收起" : "展开任务"}</span>
-      </button>
+      </Button>
       {tasksOpen ? (
         <div role="region" aria-label="配置任务" className="configuration-workbench__task-content">
         <div className="configuration-workbench__task-panel">
@@ -145,67 +147,57 @@ export function WorkbenchTaskDock({
             <>
               <div className="configuration-workbench__task-actions">
                 <strong>未提交变更</strong>
-                {onDiscardAllDrafts && sessionDraftRows.length > 1 ? <button className="button subtle" type="button" disabled={submittingEdits} onClick={onDiscardAllDrafts}>全部撤销</button> : null}
+                {onDiscardAllDrafts && sessionDraftRows.length > 1 ? <Button {...actionStyle("outline")} htmlType="button" disabled={submittingEdits} onClick={onDiscardAllDrafts}>全部撤销</Button> : null}
               </div>
               {draftRecoveryStatus === "stale-base" ? (
-                <div className="configuration-workbench__stale-draft" role="status">
-                  <p>
-                    基线版本已变更。请先基于当前基线继续编辑；保存时会自动校验。草稿仍可检查与复制。
-                  </p>
-                  <div className="configuration-workbench__task-actions">
-                    <button className="button subtle" type="button" onClick={() => void onCopySessionDrafts()}>
-                      复制草稿
-                    </button>
-                    <button className="button primary" type="button" onClick={onReconfirmStaleDrafts}>
-                      基于当前基线继续编辑
-                    </button>
-                  </div>
-                  <textarea
-                    ref={draftCopyFallbackRef}
-                    aria-hidden="true"
-                    tabIndex={-1}
-                    readOnly
-                    className="configuration-workbench__draft-copy-fallback"
-                    style={{ position: "absolute", left: "-9999px", height: 1, width: 1, opacity: 0 }}
-                  />
-                  {draftCopyStatus ? <p role="status">{draftCopyStatus}</p> : null}
-                </div>
+                <StaleDraftActions key={projectId} getDraftCopyText={getDraftCopyText} onReconfirmStaleDrafts={onReconfirmStaleDrafts} />
+              ) : null}
+              {sessionDraftRows.length > pageSize ? (
+                <nav className="configuration-workbench__task-actions" aria-label="会话变更分页">
+                  <Pagination size="small" current={page} pageSize={pageSize} total={sessionDraftRows.length}
+                    showSizeChanger={false} showLessItems onChange={setPage} />
+                  <span aria-live="polite">第 {start + 1}–{Math.min(start + pageSize, sessionDraftRows.length)} 项，共 {sessionDraftRows.length} 项</span>
+                  {invalidCount ? <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => {
+                    const next = sessionDraftRows.findIndex((row, index) => index >= start + pageSize && row.valid === false);
+                    const index = next < 0 ? sessionDraftRows.findIndex(row => row.valid === false) : next;
+                    setPage(Math.floor(index / pageSize) + 1);
+                  }}>查看有误的页</Button> : null}
+                </nav>
               ) : null}
               <ul className="configuration-workbench__session-changes" aria-label="会话变更列表">
-                {sessionDraftRows.map((row) => {
+                {sessionDraftRows.slice(start, start + pageSize).map((row) => {
                   const checked = selectedDraftKeys.has(row.key);
                   return (
                     <li key={row.key}>
-                      <label>
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          data-property-identity={row.identity}
-                          aria-label={`${row.nodePath}/${row.propertyName}`}
-                          onChange={() => onToggleDraftKey(row.key)}
-                        />
+                      <Checkbox
+                        checked={checked}
+                        disabled={submittingEdits}
+                        data-property-identity={row.identity}
+                        aria-label={`${row.nodePath}/${row.propertyName}`}
+                        onChange={() => onToggleDraftKey(row.key)}
+                      >
                         <span>
                           <code>
                             {row.nodePath}/{row.propertyName}
                           </code>
                           <small>{draftSummary(row)}</small>
                         </span>
-                      </label>
+                      </Checkbox>
                       {row.error ? <p role="alert">{row.error}</p> : null}
-                      {onLocateDraft ? <button className="button subtle" type="button" aria-label={`编辑 ${row.nodePath}/${row.propertyName}`} onClick={() => onLocateDraft(row)}>{row.valid === false ? "定位错误" : "继续编辑"}</button> : null}
-                      {onDiscardDraft ? <button className="button subtle" type="button" disabled={submittingEdits} aria-label={`撤销 ${row.nodePath}/${row.propertyName}`} onClick={() => onDiscardDraft(row.key)}>撤销</button> : null}
+                      {onLocateDraft ? <Button {...actionStyle("outline")} htmlType="button" aria-label={`编辑 ${row.nodePath}/${row.propertyName}`} onClick={() => onLocateDraft(row)}>{row.valid === false ? "定位错误" : "继续编辑"}</Button> : null}
+                      {onDiscardDraft ? <Button {...actionStyle("outline")} htmlType="button" disabled={submittingEdits} aria-label={`撤销 ${row.nodePath}/${row.propertyName}`} onClick={() => onDiscardDraft(row.key)}>撤销</Button> : null}
                     </li>
                   );
                 })}
               </ul>
-              <label className="configuration-workbench__reason">
+              <label htmlFor={reasonId} className="configuration-workbench__reason">
                 <span>变更原因</span>
-                <textarea
+                <Input.TextArea id={reasonId}
                   aria-label="变更原因"
                   value={submitReason}
                   onChange={(event) => onSubmitReasonChange(event.target.value)}
                   rows={2}
-                  disabled={!canEdit}
+                  disabled={!canEdit || submittingEdits}
                 />
               </label>
 
@@ -217,13 +209,13 @@ export function WorkbenchTaskDock({
             <section aria-label="待审核草稿回执">
               <p>已保存 {stagedDrafts.length} 项待审核草稿，当前值未变。提交审核并获通过后生效。</p>
               <ReviewProvenance entries={[{ label: "待审核草稿", value: stagedDrafts }]} />
-              <button className="button primary" type="button" onClick={onSubmitReview}>前往提交审核</button>
+              <Button {...actionStyle("primary")} htmlType="button" onClick={onSubmitReview}>前往提交审核</Button>
             </section>
           ) : null}
           {submitError ? <p role="alert">{submitError}</p> : null}
           {hasEvidence ? <div className="configuration-workbench__task-actions">
             <strong>操作结果</strong>
-            {onDismissOperationResults ? <button className="button subtle" type="button" onClick={onDismissOperationResults}>关闭操作结果</button> : null}
+            {onDismissOperationResults ? <Button {...actionStyle("outline")} htmlType="button" onClick={onDismissOperationResults}>关闭操作结果</Button> : null}
           </div> : null}
           {syncEvidence ? <p role="status">{syncEvidence}</p> : null}
           {exportEvidence ? <p role="status">{exportEvidence}</p> : null}
@@ -243,9 +235,7 @@ export function WorkbenchTaskDock({
         </div>
       {sessionDraftRows.length > 0 ? (
               <div className="configuration-workbench__task-actions configuration-workbench__submit-actions">
-                <button
-                  className="button primary"
-                  type="button"
+                <Button {...actionStyle("primary")} htmlType="button"
                   onClick={() => void onSubmitSelected()}
                   disabled={
                     !canEdit ||
@@ -255,11 +245,44 @@ export function WorkbenchTaskDock({
                   }
                 >
                   {submittingEdits ? "保存中…" : `保存为待审核草稿（${selectedDraftKeys.size}）`}
-                </button>
+                </Button>
               </div>
       ) : null}
         </div>
       ) : null}
-    </footer>
+    </footer></DesignProvider>
   );
+}
+
+function StaleDraftActions({ getDraftCopyText, onReconfirmStaleDrafts }: Pick<WorkbenchTaskDockProps, "getDraftCopyText" | "onReconfirmStaleDrafts">) {
+  const [copy, setCopy] = useState<{ fallback?: string } | null>(null);
+  const field = useRef<ComponentRef<typeof Input.TextArea>>(null);
+  useLayoutEffect(() => {
+    if (copy?.fallback) field.current?.focus({ cursor: "all" });
+  }, [copy]);
+
+  async function copyDrafts() {
+    const text = getDraftCopyText();
+    if (!text) return;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        setCopy({});
+        return;
+      }
+    } catch {
+      // The browser may deny clipboard access. Show a selectable snapshot.
+    }
+    setCopy({ fallback: text });
+  }
+
+  return <div className="configuration-workbench__stale-draft">
+    <p role="status">基线版本已变更。请先基于当前基线继续编辑，保存时会自动校验。草稿仍可检查与复制。</p>
+    <div className="configuration-workbench__task-actions">
+      <Button {...actionStyle("outline")} htmlType="button" onClick={() => void copyDrafts()}>复制草稿</Button>
+      <Button {...actionStyle("primary")} htmlType="button" onClick={onReconfirmStaleDrafts}>基于当前基线继续编辑</Button>
+    </div>
+    {copy?.fallback ? <Input.TextArea ref={field} aria-label="待复制的草稿文本" readOnly value={copy.fallback} rows={3} /> : null}
+    {copy ? <p role="status">{copy.fallback ? "请使用系统复制快捷键复制已选中的草稿文本。" : "草稿已复制到剪贴板。"}</p> : null}
+  </div>;
 }

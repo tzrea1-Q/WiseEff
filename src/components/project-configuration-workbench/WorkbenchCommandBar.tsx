@@ -1,11 +1,13 @@
-import { useRef, useState, type ReactNode, type RefObject } from "react";
+import { Button, Input } from "antd";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { DropdownMenu } from "radix-ui";
 import { Check, ChevronDown, ChevronLeft, Download, FolderOpen, Layers2, Plus } from "lucide-react";
 import type { DtsConfigSet } from "@/application/ports/DtsStructuredRepository";
 import { ModalDialog } from "@/components/common/ModalDialog";
+import { FilePicker } from "@/components/common/FileDropZone";
 import { RowActionMenu } from "@/components/common/RowActionMenu";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import type { InspectorLevel } from "./workbenchInspectorModel";
 
 export type WorkbenchCommandBarProps = {
@@ -60,20 +62,26 @@ export function WorkbenchCommandBar({
     setLocalCreateOpen(open);
     onCreateConfigSetOpenChange?.(open);
   };
+  const nameId = useId();
+  const submitting = useRef(false);
+  const [saving, setSaving] = useState(false);
   const nameRef = useRef<HTMLInputElement | null>(null);
   const schemeTriggerRef = useRef<HTMLButtonElement | null>(null);
   const [name, setName] = useState("");
   const [nameError, setNameError] = useState("");
-  const creating = pendingAction === "create-config-set";
+  const creating = saving || pendingAction === "create-config-set";
+  const requestClose = () => {
+    if (!submitting.current && !creating) setCreateOpen(false);
+  };
   const openDetails = (level: InspectorLevel) => onOpenInspector ? onOpenInspector(level) : onInspectorToggle();
-  return <>
+  return <DesignProvider>
     <header className="configuration-workbench__command" aria-label="配置命令栏">
-      <Button type="button" variant={returnLabel ? "outline" : "ghost"} size="sm" onClick={onLeave}><ChevronLeft aria-hidden="true" />{returnLabel ?? (canAdmin ? "项目清单" : "项目参数")}</Button>
+      <Button {...actionStyle(returnLabel ? "outline" : "ghost", "sm")} htmlType="button" onClick={onLeave}><ChevronLeft aria-hidden="true" />{returnLabel ?? (canAdmin ? "项目清单" : "项目参数")}</Button>
       <strong className="configuration-workbench__project" title={project.name}>{project.name}</strong>
       <div className="configuration-workbench__config-select">
         <DropdownMenu.Root modal={false}>
           <DropdownMenu.Trigger asChild>
-            <Button ref={schemeTriggerRef} type="button" size="sm" variant="ghost" aria-label="配置"
+            <Button ref={schemeTriggerRef} {...actionStyle("ghost", "sm")} htmlType="button" aria-label="配置"
               title={`配置：${selectedConfigSet?.name === "default" ? "默认配置" : selectedConfigSet?.name ?? "选择或新建"}`}
               aria-busy={pendingAction === "export-config-set"}
               data-value={selectedConfigSet?.id ?? ""} disabled={configSetsLoading || Boolean(configSetsError) || (!canAdmin && configSets.length === 0)}>
@@ -111,10 +119,10 @@ export function WorkbenchCommandBar({
         </DropdownMenu.Root>
       </div>
       <div className="configuration-workbench__command-actions">
-        {onProjectSources && <Button type="button" variant="outline" size="sm" disabled={pendingAction !== null} onClick={onProjectSources}>
+        {onProjectSources && <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={pendingAction !== null} onClick={onProjectSources}>
           <FolderOpen aria-hidden="true" />项目源码
         </Button>}
-        {onPlatformBaseline && <Button type="button" variant="outline" size="sm" disabled={pendingAction !== null} onClick={onPlatformBaseline}>
+        {onPlatformBaseline && <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={pendingAction !== null} onClick={onPlatformBaseline}>
           {platformBound ? "切换平台基线" : "关联平台基线"}
         </Button>}
         <RowActionMenu label="配置工作台操作" triggerLabel="更多" items={[
@@ -123,31 +131,45 @@ export function WorkbenchCommandBar({
         ]} />
         {primaryAction}
       </div>
-      <input ref={candidateFileInputRef} type="file" accept=".dts,.dtsi,.json,text/plain,application/json" hidden
-        aria-hidden="true" onChange={(event)=>{const file=event.target.files?.[0];event.target.value="";if(file)onCandidateFileChange(file);}} />
+      <FilePicker ref={candidateFileInputRef} accept=".dts,.dtsi,.json,text/plain,application/json"
+        disabled={!canAdmin} onChange={(event)=>{const file=event.target.files?.[0];event.target.value="";if(file)onCandidateFileChange(file);}} />
     </header>
-    <ModalDialog open={createOpen} onDismiss={creating ? undefined : ()=>setCreateOpen(false)}
+    <ModalDialog open={createOpen} onDismiss={creating ? undefined : requestClose}
       className="submission-dialog configuration-workbench__create-config-dialog"
       backdropClassName="param-admin-modal-backdrop" describedBy initialFocusRef={nameRef}>
       {({titleId,descriptionId})=><>
         <div className="submission-dialog-head"><div><h2 id={titleId}>新建配置</h2>
           <p id={descriptionId}>为一组共同使用的配置文件命名，创建后选择文件。</p></div>
-          <Button type="button" variant="ghost" size="icon" aria-label="关闭" disabled={creating} onClick={()=>setCreateOpen(false)}>×</Button>
+          <Button {...actionStyle("ghost")} htmlType="button" aria-label="关闭" disabled={creating} onClick={requestClose}>×</Button>
         </div>
         <form className="configuration-workbench__create-config-form" onSubmit={async(event)=>{
           event.preventDefault();
-          const result=await onCreateConfigSet(name);
-          if(result === null){setName("");setNameError("");setCreateOpen(false);}
-          else if(typeof result === "string")setNameError(result);
+          if (!canAdmin || submitting.current || pendingAction !== null) return;
+          submitting.current = true;
+          setSaving(true);
+          try {
+            const result = await onCreateConfigSet(name);
+            if (result === null) {
+              setName("");
+              setNameError("");
+              setCreateOpen(false);
+            } else if (typeof result === "string") {
+              setNameError(result);
+            }
+          } finally {
+            submitting.current = false;
+            setSaving(false);
+          }
         }}>
-          <label>配置名称<Input ref={nameRef} value={name} aria-invalid={Boolean(nameError)}
+          <label htmlFor={nameId}>配置名称<Input id={nameId} ref={field => { nameRef.current = field?.input ?? null; }}
+            disabled={creating || !canAdmin} value={name} aria-invalid={Boolean(nameError)}
             aria-describedby={nameError ? "workbench-config-set-name-error" : undefined}
             onChange={(event)=>{setName(event.target.value);setNameError("");}} placeholder="例如：量产配置" /></label>
           {nameError ? <p className="field-error" id="workbench-config-set-name-error" role="alert">{nameError}</p> : null}
-          <div className="dialog-actions"><Button type="button" variant="outline" disabled={creating} onClick={()=>setCreateOpen(false)}>取消</Button>
-            <Button type="submit" disabled={pendingAction !== null}>{creating ? "创建中…" : "创建配置"}</Button></div>
+          <div className="dialog-actions"><Button {...actionStyle("outline")} htmlType="button" disabled={creating} onClick={requestClose}>取消</Button>
+            <Button {...actionStyle("primary")} htmlType="submit" disabled={!canAdmin || creating || pendingAction !== null}>{creating ? "创建中…" : "创建配置"}</Button></div>
         </form>
       </>}
     </ModalDialog>
-  </>;
+  </DesignProvider>;
 }

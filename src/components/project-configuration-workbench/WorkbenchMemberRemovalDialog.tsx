@@ -1,8 +1,8 @@
+import { Button, Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ModalDialog } from "@/components/common/ModalDialog";
-import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
-import { Label } from "@/components/ui/label";
 import { WiseEffApiError } from "@/infrastructure/http/apiClient";
 import { presentError } from "@/infrastructure/http/presentError";
 import { createAdministratorMemberRemovalClient, type AdministratorMemberRemovalPreview } from "@/infrastructure/http/administratorMemberRemovalClient";
@@ -41,7 +41,7 @@ export function WorkbenchMemberRemovalDialog({ projectId, configSetId, fileId, f
       setError(presentError(cause, "移除结果尚未确认，填写内容已保留；请重试同一操作。"));
     } finally { setBusy(false); }
   };
-  return <ModalDialog open onDismiss={busy ? undefined : onDismiss} initialFocusRef={cancel} describedBy className="review-dialog submission-dialog">
+  return <DesignProvider><ModalDialog open onDismiss={busy ? undefined : onDismiss} initialFocusRef={cancel} describedBy className="review-dialog submission-dialog">
     {({ titleId, descriptionId }) => <>
       <h2 id={titleId}>预览移除影响</h2>
       <p id={descriptionId}>从配置移除 {fileName}。项目文件、历史源版本和已发布基线继续保留。</p>
@@ -57,12 +57,12 @@ export function WorkbenchMemberRemovalDialog({ projectId, configSetId, fileId, f
         {preview.parameterImpacts.length ? <ul aria-label="参数影响">{preview.parameterImpacts.map((item, index) => <li key={index}>{item.propertyName}：{item.toSource ? `${item.fromSource ?? "被覆盖的来源"} → ${item.toSource}` : `从当前配置移除（${item.fromSource}）`}</li>)}</ul> : null}
         <p>确认后由当前管理员直接提交，并记录实际操作人。</p>
       </> : null}
-      <Label htmlFor="administrator-member-removal-reason">移除原因</Label>
-      <Textarea id="administrator-member-removal-reason" value={reason} onChange={(event) => setReason(event.target.value)} disabled={busy || Boolean(mutation.current)} maxLength={2000} />
-      {error ? <div role="alert"><p>{error}</p>{!mutation.current ? <Button variant="outline" disabled={busy || loading} onClick={() => setRefresh((value) => value + 1)}>重新预览</Button> : null}<p>可取消并返回配置组成，更新依赖文件后重新操作。</p></div> : null}
+      <label htmlFor="administrator-member-removal-reason">移除原因</label>
+      <Input.TextArea id="administrator-member-removal-reason" value={reason} onChange={(event) => setReason(event.target.value)} disabled={busy || Boolean(mutation.current)} maxLength={2000} />
+      {error ? <div role="alert"><p>{error}</p>{!mutation.current ? <Button {...actionStyle("outline")} htmlType="button" disabled={busy || loading} onClick={() => setRefresh((value) => value + 1)}>重新预览</Button> : null}<p>可取消并返回配置组成，更新依赖文件后重新操作。</p></div> : null}
       </div>
-      <footer className="review-dialog__footer"><Button ref={cancel} variant="outline" disabled={busy} onClick={onDismiss}>取消</Button>
-        <Button variant="destructive" disabled={busy || loading || !preview || !reason.trim()} onClick={() => void apply()}>{busy ? "移除中…" : mutation.current ? "重试同一操作" : "确认移除"}</Button></footer>
+      <footer className="review-dialog__footer"><Button ref={cancel} {...actionStyle("outline")} htmlType="button" disabled={busy} onClick={onDismiss}>取消</Button>
+        <Button {...actionStyle("destructive")} htmlType="button" disabled={busy || loading || !preview || !reason.trim()} onClick={() => void apply()}>{busy ? "移除中…" : mutation.current ? "重试同一操作" : "确认移除"}</Button></footer>
     </>}
-  </ModalDialog>;
+  </ModalDialog></DesignProvider>;
 }

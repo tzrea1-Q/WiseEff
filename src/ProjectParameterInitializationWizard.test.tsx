@@ -82,6 +82,80 @@ describe("ProjectParameterInitializationWizard", () => {
     fireEvent.click(screen.getByRole("button", { name: "下一步" }));
   }
 
+  async function openPagedScope() {
+    const snapshots = Array.from({ length: 102 }, (_, index) => canonicalSnapshot({
+      id: `snapshot-${index}`,
+      propertyKey: `thermal_limit_${index}`,
+      sourceOccurrenceId: `occurrence-${index}`,
+      sourceProjectParameterBindingId: `binding-${index}`,
+      sourceProjectValueId: `value-${index}`
+    }));
+    const submit = vi.fn().mockResolvedValue(undefined);
+    render(<ProjectParameterInitializationWizard state={initialState} dispatch={vi.fn()} onClose={vi.fn()}
+      onPreview={vi.fn().mockResolvedValue(snapshots)} onSubmit={submit} />);
+    fillProjectInfoAndContinue();
+    selectAuroraSourceAndContinue();
+    const table = await screen.findByRole("table", { name: "来源参数选择表" });
+    expect(table.querySelectorAll("tbody tr")).toHaveLength(100);
+    const next = () => fireEvent.click(within(screen.getByRole("navigation", { name: "参数分页" })).getByRole("button", { name: "下一页" }));
+    return { snapshots, submit, table, next };
+  }
+
+  it("keeps a page-two menu open across multiple filters and returns focus to its trigger on Escape", async () => {
+    const { table, next } = await openPagedScope();
+    next();
+    expect(table.querySelectorAll("tbody tr")).toHaveLength(2);
+    const scroller = table.closest<HTMLElement>(".project-init-table")!;
+    scroller.scrollTop = 72;
+    scroller.scrollLeft = 17;
+    const trigger = within(table.querySelector("thead")!).getByRole("button", { name: "筛选参数" });
+    fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    const menu = within(table).getByRole("group", { name: "参数筛选" });
+    const first = within(menu).getByLabelText("thermal_limit_101");
+    first.focus();
+    fireEvent.click(first);
+    expect(first).toHaveFocus();
+    expect(table.querySelectorAll("tbody tr")).toHaveLength(1);
+    expect(scroller.scrollTop).toBe(0);
+    expect(scroller.scrollLeft).toBe(17);
+    const second = within(menu).getByLabelText("thermal_limit_1");
+    second.focus();
+    fireEvent.click(second);
+    expect(first).toBeChecked();
+    expect(second).toBeChecked();
+    expect(table.querySelectorAll("tbody tr")).toHaveLength(2);
+    fireEvent.keyDown(second, { key: "Escape" });
+    expect(menu).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+    expect(screen.queryByRole("dialog", { name: "放弃项目初始化？" })).not.toBeInTheDocument();
+  });
+
+  it("pages large snapshots without changing the full filtered selection or submitted binding identities", async () => {
+    const { next, snapshots, submit } = await openPagedScope();
+    fireEvent.click(screen.getByLabelText("全选来源参数"));
+    next();
+    expect(screen.getByLabelText("选择 thermal_limit_101")).toBeChecked();
+    fireEvent.click(screen.getByLabelText("选择 thermal_limit_100"));
+    expect(screen.getByLabelText("全选来源参数")).toBePartiallyChecked();
+    fireEvent.change(screen.getByLabelText("搜索参数或来源"), { target: { value: "thermal_limit_101" } });
+    expect(screen.getByLabelText("全选来源参数")).toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "清除筛选" }));
+    expect(screen.getByLabelText("搜索参数或来源")).toHaveFocus();
+    expect(screen.getByText("第 1 / 2 页")).toBeInTheDocument();
+    expect(screen.getByLabelText("选择 thermal_limit_0")).toBeChecked();
+    const footer = within(screen.getByRole("dialog", { name: "新项目参数初始化" }).querySelector("footer")!);
+    fireEvent.click(footer.getByRole("button", { name: "下一步" }));
+    expect(screen.getByRole("table", { name: "所选参数快照" }).querySelectorAll("tbody tr")).toHaveLength(100);
+    next();
+    expect(screen.getByText("thermal_limit_101")).toBeInTheDocument();
+    expect(screen.queryByText("thermal_limit_100")).not.toBeInTheDocument();
+    fireEvent.click(footer.getByRole("button", { name: "确认创建项目" }));
+    const expected = snapshots.filter((_, index) => index !== 100);
+    await waitFor(() => expect(submit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      draft: expect.objectContaining({ selectedParameterIds: expected.map(item => item.sourceProjectParameterBindingId) })
+    }), expected));
+  });
+
   it("shows one registration-style step page at a time", () => {
     render(<ProjectParameterInitializationWizard state={initialState} dispatch={vi.fn()} onClose={() => {}} />);
 
@@ -815,8 +889,14 @@ describe("ProjectParameterInitializationWizard", () => {
   });
 
   it("keeps footer actions in a stable bottom action bar", () => {
-    // Footer buttons consume the shared `.button` base contract (FA-10); the
-    // scope only keeps the stable CTA min-width.
+    render(<ProjectParameterInitializationWizard state={initialState} dispatch={vi.fn()} onClose={vi.fn()} />);
+    const next = screen.getByRole("button", { name: "下一步" });
+    expect(next).toHaveClass("we-ant-btn-primary");
+    expect(next).toHaveAttribute("data-primary-action", "true");
+    expect(next).toHaveAttribute("type", "button");
+    expect(next.closest("footer")).toHaveClass("project-init-footer");
+    expect(screen.getByRole("button", { name: "取消" })).toHaveAttribute("data-variant", "outline");
+    // Also retain the shared geometry checks for legacy actions.
     const styles = readStylesheet("src/styles.css");
     const baseButtonRule = declarationsFor(styles, ".button");
     const baseSubtleRule = declarationsFor(styles, ".button.subtle");

@@ -1,3 +1,6 @@
+import { Button, Checkbox, Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { canPerform, projectReviewRoles } from "@/app/permissions";
 import { mapChangeProjects } from "./changeCenterProjects";
 import { resolveParameterFileRepository } from "@/application/parameters/parameterFileRuntime";
@@ -5,9 +8,6 @@ import { type PageProps } from "@/app/routes";
 import { useProjectPath } from "@/components/common/ProjectTree";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
-import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { formatAbsolute, formatRelativeOrAbsolute } from "@/domain/format/formatDateTime";
 import { isValidMergeLink } from "@/domain/parameters/mergeLink";
 import { isActiveSubmissionRound } from "@/domain/parameters/submissionRound";
@@ -152,6 +152,7 @@ export function ParameterReviewPage({
   const mergeLinkTargetRef = useRef({ scopeKey: currentActionScopeKey, requestId: selectedId });
   const mergeLink = mergeLinkTargetRef.current.scopeKey === currentActionScopeKey
     && (!selectedId || mergeLinkTargetRef.current.requestId === selectedId) ? mergeLinkValue : "";
+  const invalidMergeLink = mergeLink.trim().length > 0 && !isValidMergeLink(mergeLink);
   const actionScopeRef = useRef<typeof currentActionScopeKey | null>(currentActionScopeKey);
   actionScopeRef.current = currentActionScopeKey;
   useLayoutEffect(() => {
@@ -474,7 +475,7 @@ export function ParameterReviewPage({
     : [];
 
   return (
-    <WorkbenchLayout title={reviewPageTitle}>
+    <DesignProvider><WorkbenchLayout title={reviewPageTitle}>
       <ReviewInbox projectId={canonicalProjectId} projectIds={projectIds} canReviewProjectIds={canReviewProjectIds}
         repository={runtimeMode === "api" ? runtime?.parameterCatalogRepository : undefined}
         sourceRepository={sourceRepository}
@@ -500,7 +501,8 @@ export function ParameterReviewPage({
               已选 {selectedBatchRequests.length} 项待检视变更
             </span>
             <Button
-              type="button"
+              {...actionStyle("primary")}
+              htmlType="button"
               disabled={selectedBatchRequests.length === 0 || batchProgress !== null || actionPending}
               onClick={() => {
                 setBatchTargets(selectedBatchRequests);
@@ -535,12 +537,14 @@ export function ParameterReviewPage({
             onConfirm={() => void runBatchAdvance()}
           />
         </>}
-        selectAll={batchableRequests.length ? <input type="checkbox" aria-label="全选可批量通过的变更"
-          disabled={actionPending || batchProgress !== null} checked={batchableRequests.every((request) => batchSelectedIds.has(request.id))} onChange={toggleBatchAll} /> : null}
-        renderRowSelection={batchableRequests.length ? (row) => batchableIds.has(row.id) ? <input type="checkbox"
-          aria-label={`选择 ${row.title} 加入批量通过`} checked={batchSelectedIds.has(row.id)}
-          disabled={actionPending || batchProgress !== null}
-          onClick={(event) => event.stopPropagation()} onChange={() => toggleBatchId(row.id)} /> : null : undefined}
+        selectAll={batchableRequests.length ? <Checkbox aria-label="全选可批量通过的变更"
+          disabled={actionPending || batchProgress !== null} checked={selectedBatchRequests.length === batchableRequests.length}
+          indeterminate={selectedBatchRequests.length > 0 && selectedBatchRequests.length < batchableRequests.length} onChange={toggleBatchAll} /> : null}
+        renderRowSelection={batchableRequests.length ? (row) => batchableIds.has(row.id) ?
+          <span role="presentation" onClick={(event) => event.stopPropagation()}>
+            <Checkbox aria-label={`选择 ${row.title} 加入批量通过`} checked={batchSelectedIds.has(row.id)}
+              disabled={actionPending || batchProgress !== null} onChange={() => toggleBatchId(row.id)} />
+          </span> : null : undefined}
         renderLegacyDetail={(row) => row.id === selected?.id && row.projectId === (selected.projectId ?? "") ? <>
         {selected ? (
           <>
@@ -565,8 +569,8 @@ export function ParameterReviewPage({
               />
               {canExpandSubmission ? (
                 <Button
-                  variant="outline"
-                  type="button"
+                  {...actionStyle("outline")}
+                  htmlType="button"
                   className="review-detail-hero__detail-action"
                   onClick={() => openSubmissionDetail(selected)}
                 >
@@ -611,27 +615,28 @@ export function ParameterReviewPage({
                 {selected.status === "软件User合入" ? (
                   <div className="review-merge-link">
                     <label htmlFor="review-merge-link">合入链接</label>
-                    <input
+                    <Input
                       id="review-merge-link"
+                      data-slot="input"
                       type="url"
                       inputMode="url"
                       autoComplete="off"
                       placeholder="https://"
                       value={mergeLink}
+                      disabled={actionPending}
                       onChange={(event) => setMergeLink(event.target.value)}
-                      aria-invalid={mergeLink.trim().length > 0 && !isValidMergeLink(mergeLink)}
+                      status={invalidMergeLink ? "error" : undefined}
+                      aria-invalid={invalidMergeLink}
+                      aria-describedby="review-merge-link-hint"
                     />
-                    {mergeLink.trim().length > 0 && !isValidMergeLink(mergeLink) ? (
-                      <span className="review-merge-link__hint" role="status">
-                        请输入以 http 或 https 开头的合入链接
-                      </span>
-                    ) : (
-                      <span className="review-merge-link__hint">填写本次修改的 http 或 https 合入链接</span>
-                    )}
+                    <span id="review-merge-link-hint" className="review-merge-link__hint" role={invalidMergeLink ? "status" : undefined}>
+                      {invalidMergeLink ? "请输入以 http 或 https 开头的合入链接" : "填写本次修改的 http 或 https 合入链接"}
+                    </span>
                   </div>
                 ) : null}
                 <Button
-                  type="button"
+                  {...actionStyle("primary")}
+                  htmlType="button"
                   disabled={actionPending || (selected.status === "软件User合入" && !isValidMergeLink(mergeLink))}
                   onClick={() => openDecision("advance")}
                 >
@@ -639,7 +644,7 @@ export function ParameterReviewPage({
                   {selected.status === "软件User合入" ? "确认合入" : "通过检视"}
                 </Button>
                 {canRejectSelectedReview ? (
-                  <Button type="button" variant="destructive" disabled={actionPending} onClick={() => openDecision("reject")}>
+                  <Button {...actionStyle("destructive")} htmlType="button" disabled={actionPending} onClick={() => openDecision("reject")}>
                     <CircleOff size={17} />
                     打回修改
                   </Button>
@@ -709,13 +714,13 @@ export function ParameterReviewPage({
                 {selectedDetailRound.items.map((item) => <SubmissionHistoryDiffCard item={item} incompleteMetadata={!selectedRound} key={item.requestId} />)}
               </div>
               <div className="dialog-actions">
-                <button className="button subtle" type="button" onClick={() => setDetailOpenScope(null)}>关闭</button>
+                <Button {...actionStyle("outline")} htmlType="button" onClick={() => setDetailOpenScope(null)}>关闭</Button>
               </div>
             </>
           )}
         </ModalDialog>
       ) : null}
-    </WorkbenchLayout>
+    </WorkbenchLayout></DesignProvider>
   );
 }
 
@@ -748,8 +753,8 @@ function RejectReviewDialog({
       confirmLabel="提交打回" tone="danger" pending={pending} pendingLabel="提交中…"
       confirmDisabled={!trimmedReason} error={error} onConfirm={submitRejection} onCancel={onCancel}
       extra={<div className="review-rejection-field">
-        <Label htmlFor="reject-reason">打回原因</Label>
-        <Textarea
+        <label htmlFor="reject-reason">打回原因</label>
+        <Input.TextArea data-slot="textarea"
           id="reject-reason"
           value={reason}
           onChange={(event) => setReason(event.target.value)}

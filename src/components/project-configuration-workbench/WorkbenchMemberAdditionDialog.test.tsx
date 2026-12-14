@@ -10,6 +10,43 @@ import { invalidateSharedOperationSession } from "@/application/project-configur
 
 afterEach(cleanup);
 
+it("opens the OS file picker from the keyboard and keeps the file through native order validation", async () => {
+  const user = userEvent.setup();
+  const client = { upload: vi.fn().mockResolvedValue({ id: "candidate", fileName: "board.dts", format: "dts" }),
+    preview: vi.fn().mockRejectedValue(new Error("预览失败")), apply: vi.fn() };
+  render(<WorkbenchMemberAdditionDialog projectId="project" configSets={[{ id: "set", name: "default" }]}
+    initialConfigSetId="set" availableFiles={[]} client={client} onDismiss={vi.fn()} onApplied={vi.fn()} />);
+  const picker = screen.getByLabelText<HTMLInputElement>("上传文件");
+  expect(picker).toHaveAttribute("hidden");
+  const select = screen.getByRole("button", { name: "上传文件" });
+  expect(select).toHaveAttribute("type", "button");
+  expect(select).toHaveAttribute("data-variant", "outline");
+  const open = vi.fn();
+  picker.addEventListener("click", open);
+  select.focus();
+  await user.keyboard("{Enter}");
+  expect(open).toHaveBeenCalledOnce();
+  const file = new File(["/dts-v1/;"], "board.dts", { type: "text/plain" });
+  await user.upload(picker, file);
+  expect(screen.getByText("board.dts")).toBeVisible();
+  const order = screen.getByRole<HTMLInputElement>("spinbutton", { name: "文件顺序" });
+  const preview = screen.getByRole("button", { name: "预览加入配置" });
+  expect(preview).toHaveAttribute("type", "submit");
+  expect(preview).toHaveAttribute("data-primary-action", "true");
+  await user.clear(order);
+  await user.type(order, "-1");
+  await user.click(preview);
+  expect(order.validity.rangeUnderflow).toBe(true);
+  expect(client.upload).not.toHaveBeenCalled();
+  expect(picker.files?.[0]).toBe(file);
+  await user.clear(order);
+  await user.type(order, "2{Enter}");
+  await screen.findByRole("alert");
+  expect(client.upload).toHaveBeenCalledExactlyOnceWith("project", file);
+  expect(client.preview).toHaveBeenCalledExactlyOnceWith("project", "set", { candidateId: "candidate", role: "misc", sortOrder: 2 });
+  expect(client.apply).not.toHaveBeenCalled();
+});
+
 it("uses the selected configuration's platform pins and roles when adding a private file", async () => {
   const user = userEvent.setup();
   const configSets = [{id: "standalone", name: "独立配置"}, {id: "platform", name: "平台配置"}, {id: "new", name: "新配置"}];

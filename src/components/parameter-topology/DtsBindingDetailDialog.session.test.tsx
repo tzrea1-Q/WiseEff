@@ -81,6 +81,32 @@ describe("DtsBindingDetailDialog authoring session", () => {
     expect(screen.getByRole("heading", { name: "变更预览" })).toBeVisible();
   });
 
+  it("keeps a scalar's bit width and literal when correcting an empty value before saving", async () => {
+    const onSaveDraft = vi.fn().mockResolvedValue({ valid: true, diagnostics: [] });
+    const row = gpioRow({ propertyKey: "threshold", rawValue: "/bits/ 16 <31>",
+      effectiveValue: { kind: "cells", bits: 16, groups: [[{ kind: "integer", raw: "31", value: "31" }]] } });
+    renderSession({ onSaveDraft, row });
+    const target = screen.getByRole("textbox", { name: "目标值" });
+    const save = screen.getByRole("button", { name: "保存草稿" });
+    expect(target).toHaveClass("we-ant-input");
+    expect(target).toHaveValue("31");
+    expect(save).toHaveClass("we-ant-btn");
+    expect(save).toHaveAttribute("data-primary-action", "true");
+    expect(save).toHaveAttribute("type", "button");
+    editReason("更新阈值");
+    fireEvent.change(target, { target: { value: "" } });
+    expect(target).toHaveAccessibleDescription("请填写目标值。");
+    expect(save).toBeDisabled();
+    fireEvent.change(target, { target: { value: "0x0020" } });
+    expect(target).toHaveValue("0x0020");
+    expect(target).not.toHaveAttribute("aria-describedby");
+    fireEvent.click(save);
+    await screen.findByText("草稿已保存，待提交审核。");
+    expect(onSaveDraft).toHaveBeenCalledWith({
+      bindingId: row.bindingId, rawValue: "/bits/ 16 <0x0020>", reason: "更新阈值", action: "set"
+    });
+  });
+
   it("sends a deletion as the exact binding identity and empty raw payload after a reason is supplied", async () => {
     const onSaveDraft = vi.fn().mockResolvedValue({ valid: true, diagnostics: [] });
     renderSession({ onSaveDraft });
