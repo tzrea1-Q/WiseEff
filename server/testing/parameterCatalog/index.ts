@@ -74,6 +74,7 @@ export {
   S2_SCH_0405_FINGERPRINT,
   S2_SCH_0406_FINGERPRINT,
   S2_SCH_0407_FINGERPRINT,
+  S2_SCH_0408_FINGERPRINT,
   S2_SCH_LIVE_FINGERPRINT,
   assertCheckedEmptyCatalog,
   assertCheckedEmptyDatabase,
