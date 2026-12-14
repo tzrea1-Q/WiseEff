@@ -1252,6 +1252,7 @@ describe("/node-debugging", () => {
     renderNodeDebuggingPage({ state: userState, debuggingActions });
     await screen.findByText(/已连接：API Gateway Target/);
 
+    const toolbar = within(screen.getByRole("group", { name: "工作台操作" }));
     const stashTarget = (rowText: string, value: string) => {
       const row = findRowByText(rowText);
       fireEvent.click(within(row).getByRole("button", { name: /查看\/修改/ }));
@@ -1262,7 +1263,7 @@ describe("/node-debugging", () => {
     stashTarget("charger.input_current_limit_ma", "3700");
     stashTarget("battery.cell_temp_limit_c", "42");
 
-    fireEvent.click(screen.getByRole("button", { name: /下发选中 \(2\)/ }));
+    fireEvent.click(toolbar.getByRole("button", { name: /下发选中 \(2\)/ }));
 
     // A single aggregate dialog lists every high-risk node; nothing is written yet.
     const aggregateDialog = await screen.findByRole("dialog", { name: /批量写入包含 2 个高风险节点/ });
@@ -1276,9 +1277,9 @@ describe("/node-debugging", () => {
     // Cancel keeps the batch untouched and the selection intact.
     fireEvent.click(within(aggregateDialog).getByRole("button", { name: /^取消$/ }));
     expect(debuggingActions.writeNode).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: /下发选中 \(2\)/ })).toBeEnabled();
+    expect(toolbar.getByRole("button", { name: /下发选中 \(2\)/ })).toBeEnabled();
 
-    fireEvent.click(screen.getByRole("button", { name: /下发选中 \(2\)/ }));
+    fireEvent.click(toolbar.getByRole("button", { name: /下发选中 \(2\)/ }));
     const reopened = await screen.findByRole("dialog", { name: /批量写入包含 2 个高风险节点/ });
     fireEvent.click(within(reopened).getByRole("button", { name: /确认写入（含 2 个高风险）/ }));
 
@@ -1290,7 +1291,7 @@ describe("/node-debugging", () => {
       expect.objectContaining({ nodeId: "dbg-cell-temp-limit", confirmationToken: "confirm-high-risk-write" })
     );
     expect(await screen.findByText("批量写入完成：写入已执行 1 / 写入失败 1 / 写入结果未知 0；已回读 1 / 回读失败 0 / 不支持回读 1")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /下发选中 \(1\)/ })).toBeEnabled();
+    expect(toolbar.getByRole("button", { name: /下发选中 \(1\)/ })).toBeEnabled();
   });
 
   it("shows a Windows install CTA when the local bridge is missing", async () => {
@@ -1619,6 +1620,62 @@ describe("/node-debugging", () => {
     expect(currentValueCell(woRow)).toHaveTextContent("安全写入不可用");
   });
 
+  it("keeps the mixed selection keyboard-accessible without selecting unsafe nodes or writing", async () => {
+    const user = userEvent.setup();
+    const gateway = createTestDebuggingGateway();
+    renderApp({ initialAppState: userState, runtimeMode: "mock", ports: { debuggingGateway: gateway } });
+    await screen.findByText(mockStoryConnectedLabel);
+    const table = screen.getByRole("table");
+    const all = within(table).getByRole("checkbox", { name: "全选当前可写节点" });
+    const writable = within(findRowByText("charger.input_current_limit_ma", table)).getByRole("checkbox");
+    const readOnly = within(findRowByText("battery.impedance_mohm", table)).getByRole("checkbox");
+    const writeOnly = within(findRowByText("charger.trickle_switch_soc", table)).getByRole("checkbox");
+
+    writable.focus();
+    await user.keyboard(" ");
+    expect(writable).toBeChecked();
+    expect(all).toBePartiallyChecked();
+    all.focus();
+    await user.keyboard(" ");
+    expect(all).toBeChecked();
+    expect(all).not.toBePartiallyChecked();
+    for (const excluded of [readOnly, writeOnly]) {
+      expect(excluded).toBeDisabled();
+      expect(excluded).not.toBeChecked();
+    }
+    await user.keyboard(" ");
+    expect(all).not.toBeChecked();
+    expect(writable).not.toBeChecked();
+    expect(gateway.writeNode).not.toHaveBeenCalled();
+  });
+
+  it("bounds rendered nodes and selects all matching writable nodes across pages", async () => {
+    const node = userState.debugParameters.find((item) => item.key === "charger.input_current_limit_ma")!;
+    const debugParameters = Array.from({ length: 102 }, (_, index) => ({
+      ...node, id: `node-${index}`, key: `limit_${index}`, name: `Limit ${index}`
+    }));
+    const debuggingActions = createDebuggingActions({ detectAndStartSession: vi.fn().mockResolvedValue({ candidates: [] }) });
+    await act(async () => {
+      renderNodeDebuggingPage({ state: { ...userState, debugParameters }, debuggingActions });
+    });
+    const table = screen.getByRole("table") as HTMLTableElement;
+    const pager = within(screen.getByRole("navigation", { name: "参数分页" }));
+    expect(table.tBodies[0].rows).toHaveLength(100);
+    expect(pager.getByText("第 1 / 2 页")).toBeVisible();
+    fireEvent.click(pager.getByRole("button", { name: "下一页" }));
+    expect(table.tBodies[0].rows).toHaveLength(2);
+    const all = within(table).getByRole("checkbox", { name: "全选当前可写节点" });
+    fireEvent.click(all);
+    expect(screen.getByText("已选 102 项")).toBeVisible();
+
+    fireEvent.change(screen.getByLabelText("搜索名称、Key、描述、模块或路径"), { target: { value: "limit_99" } });
+    expect(table.tBodies[0].rows).toHaveLength(1);
+    expect(within(table).getByRole("checkbox", { name: "选择 Limit 99" })).toBeChecked();
+    fireEvent.click(all);
+    expect(screen.getByText("已选 101 项")).toBeVisible();
+    expect(debuggingActions.writeNode).not.toHaveBeenCalled();
+  });
+
   it("auto-reads readable nodes after hdc detection", async () => {
     const gateway = createTestDebuggingGateway();
     renderApp({ initialAppState: userState, runtimeMode: "mock", ports: { debuggingGateway: gateway } });
@@ -1788,7 +1845,8 @@ describe("/node-debugging", () => {
     expect(screen.getByText(mockStoryConnectedLabel)).toBeInTheDocument();
     const panel = document.querySelector(".node-debugging-page") as HTMLElement;
     const table = within(panel).getByRole("table");
-    const tree = within(panel).getByRole("tree", { name: "调试节点模块树" });
+    const navigator = within(within(panel).getByRole("region", { name: "模块导航" }));
+    const tree = navigator.getByRole("tree", { name: "调试节点模块树" });
     const chargingPolicy = within(tree).getByRole("treeitem", { name: /Charging Policy.*\d+ 个节点/ });
     expect(
       within(tree).getAllByRole("treeitem", { name: /Power.*\d+ 个节点/ })
@@ -1803,11 +1861,11 @@ describe("/node-debugging", () => {
     expect(new URL(window.location.href).searchParams.get("moduleNode")).toBeTruthy();
 
     const selectedUrl = window.location.href;
-    fireEvent.click(within(panel).getByRole("button", { name: "收起模块导航" }));
+    fireEvent.click(navigator.getByRole("button", { name: "收起模块导航" }));
     expect(window.location.href).toBe(selectedUrl);
     expect(findRowByText("charger.input_current_limit_ma", table)).toBeInTheDocument();
-    fireEvent.click(within(panel).getByRole("button", { name: "展开模块导航" }));
-    expect(within(within(panel).getByRole("tree", { name: "调试节点模块树" }))
+    fireEvent.click(navigator.getByRole("button", { name: "展开模块导航" }));
+    expect(within(navigator.getByRole("tree", { name: "调试节点模块树" }))
       .getByRole("treeitem", { name: /Charging Policy.*\d+ 个节点/ })).toHaveAttribute("aria-selected", "true");
 
     first.unmount();
@@ -1952,18 +2010,19 @@ describe("/node-debugging", () => {
     const row = findRowByText("charger.input_current_limit_ma");
     const open = () => fireEvent.click(within(row).getByRole("button", { name: /查看\/修改/ }));
     open();
-    const editor = within(getNodeDetailDialog()).getByRole("textbox", { name: "目标写入值" });
-    const original = (editor as HTMLInputElement).value;
+    const details = within(getNodeDetailDialog());
+    const editor = details.getByRole("textbox", { name: "目标写入值" });
+    const original = (editor as HTMLTextAreaElement).value;
     fireEvent.change(editor, { target: { value: "3100" } });
     expect(row).not.toHaveTextContent("待写入");
     expect(screen.getByText("0 项节点等待写入")).toBeInTheDocument();
     expect(debuggingActions.writeNode).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: "关闭节点详情" }));
+    fireEvent.click(details.getByRole("button", { name: "关闭节点详情" }));
     let confirmation = screen.getByRole("dialog", { name: "放弃未保存的修改？" });
     fireEvent.click(within(confirmation).getByRole("button", { name: "继续编辑" }));
     expect(editor).toHaveValue("3100");
-    fireEvent.click(within(getNodeDetailDialog()).getByRole("button", { name: "取消" }));
+    fireEvent.click(details.getByRole("button", { name: "取消" }));
     confirmation = screen.getByRole("dialog", { name: "放弃未保存的修改？" });
     fireEvent.click(within(confirmation).getByRole("button", { name: "放弃修改" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -1975,20 +2034,22 @@ describe("/node-debugging", () => {
   it("protects unsaved edits before detecting a replacement device and keeps stashed values when a later edit is discarded", async () => {
     const debuggingActions = createDebuggingActions();
     renderNodeDebuggingPage({ state: userState, debuggingActions });
-    await screen.findByText(/已连接：API Gateway Target/);
+    const status = await screen.findByText(/已连接：API Gateway Target/);
     const row = findRowByText("charger.input_current_limit_ma");
     fireEvent.click(within(row).getByRole("button", { name: /查看\/修改/ }));
-    fireEvent.change(within(getNodeDetailDialog()).getByLabelText("目标写入值"), { target: { value: "3100" } });
-    await userEvent.click(screen.getByRole("button", { name: "重新检测" }));
+    const details = within(getNodeDetailDialog());
+    fireEvent.change(details.getByLabelText("目标写入值"), { target: { value: "3100" } });
+    await userEvent.click(within(status).getByRole("button", { name: "重新检测" }));
     const confirmation = screen.getByRole("dialog", { name: "放弃未保存的修改？" });
     fireEvent.click(within(confirmation).getByRole("button", { name: "继续编辑" }));
     expect(debuggingActions.detectAndStartSession).toHaveBeenCalledTimes(1);
-    expect(within(getNodeDetailDialog()).getByLabelText("目标写入值")).toHaveValue("3100");
-    fireEvent.click(within(getNodeDetailDialog()).getByRole("button", { name: "暂存" }));
+    expect(details.getByLabelText("目标写入值")).toHaveValue("3100");
+    fireEvent.click(details.getByRole("button", { name: "暂存" }));
     expect(row).toHaveTextContent("待写入");
     fireEvent.click(within(row).getByRole("button", { name: /查看\/修改/ }));
-    fireEvent.change(within(getNodeDetailDialog()).getByLabelText("目标写入值"), { target: { value: "3200" } });
-    fireEvent.click(screen.getByRole("button", { name: "关闭节点详情" }));
+    const reopened = within(getNodeDetailDialog());
+    fireEvent.change(reopened.getByLabelText("目标写入值"), { target: { value: "3200" } });
+    fireEvent.click(reopened.getByRole("button", { name: "关闭节点详情" }));
     fireEvent.click(within(screen.getByRole("dialog", { name: "放弃未保存的修改？" })).getByRole("button", { name: "放弃修改" }));
     expect(row.querySelector('[data-label="目标写入值"]')).toHaveTextContent("3100");
     expect(row).toHaveTextContent("待写入");

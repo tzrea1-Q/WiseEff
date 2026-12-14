@@ -564,6 +564,8 @@
   border-color: transparent;
 }
 
+.bridge-target-picker__list [data-slot="button"][aria-pressed="true"],
+.bridge-target-picker__list [data-slot="button"][aria-pressed="true"]:hover:not(:disabled),
 .button.ghost[aria-pressed="true"],
 .button.subtle[aria-pressed="true"],
 .button.ghost[aria-pressed="true"]:hover:not(:disabled),
@@ -1193,7 +1195,7 @@ body {
   margin-left: 2px;
   padding: 0 7px;
   color: var(--app-primary);
-  background: #eef5ff;
+  background: var(--accent-soft);
   border: 0;
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);
@@ -2752,7 +2754,7 @@ body {
   gap: var(--space-2);
 }
 
-.debugging-deploy-button {
+.debugging-deploy-button:not([data-slot="button"]) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2775,18 +2777,18 @@ body {
     transform var(--duration-fast) var(--ease-out);
 }
 
-.debugging-deploy-button:hover:not(:disabled) {
+.debugging-deploy-button:not([data-slot="button"]):hover:not(:disabled) {
   background: var(--accent);
   box-shadow: var(--shadow-1);
 }
 
-.debugging-deploy-button:active:not(:disabled) {
+.debugging-deploy-button:not([data-slot="button"]):active:not(:disabled) {
   background: var(--accent-pressed);
   box-shadow: var(--shadow-1);
   transform: translateY(1px);
 }
 
-.debugging-deploy-button:disabled {
+.debugging-deploy-button:not([data-slot="button"]):disabled {
   color: var(--text-muted);
   background: var(--surface-sunken);
   border-color: var(--border-strong);
@@ -7794,7 +7796,7 @@ td small {
   border-top: 1px solid var(--border);
 }
 
-.dts-reload-run-tray .dts-reload-run-tray__actions .button {
+.dts-reload-run-tray .dts-reload-run-tray__actions :is(.button, [data-slot="button"]) {
   flex: 0 0 auto;
 }
 
@@ -8168,6 +8170,10 @@ td small {
 
 .dts-reload-history__list button {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
   gap: var(--space-1);
   width: 100%;
   padding: var(--space-3);
@@ -21759,7 +21765,7 @@ body.xiaoze-popup-drag-active {
 .dts-parameter-workbench .button,
 .dts-binding-draft-tray .button,
 .dts-binding-draft-tray .binding-draft-submission__actions > [data-slot="button"],
-.dts-reload-run-tray .button {
+.dts-reload-run-tray :is(.button, [data-slot="button"]) {
   min-height: 36px;
 }
 

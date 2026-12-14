@@ -1,4 +1,7 @@
-import { useMemo, type RefObject } from "react";
+import { Button, Pagination } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { FileCode2 } from "lucide-react";
 import { SearchField } from "@/components/common/SearchField";
 
@@ -15,6 +18,7 @@ import type { SessionPropertyDraft } from "@/application/project-configuration/s
 import { WorkbenchStructureTree } from "./WorkbenchStructureTree";
 import { selectWorkbenchNavigationNodes } from "./workbenchStructureTreeModel";
 
+const memberPageSize = 50;
 const ROLE_LABELS: Record<ConfigSetRole, string> = {
   base: "基础",
   overlay: "覆盖层",
@@ -129,6 +133,25 @@ export function WorkbenchSourceTree({
   pendingAction,
   onAssignUngroupedFile
 }: WorkbenchSourceTreeProps) {
+  // Paging browses the tree only. The workbench owns the active editor,
+  // including its unsaved text, until a file or search target is selected.
+  const paged = selectedMembers.length > memberPageSize;
+  const selectedIndex = useMemo(() => paged && selectedMember
+    ? selectedMembers.findIndex(item => item.fileId === selectedMember.fileId)
+    : -1, [paged, selectedMembers, selectedMember]);
+  const selectedPage = Math.floor(Math.max(0, selectedIndex) / memberPageSize) + 1;
+  const target = paged ? JSON.stringify([selectedConfigSet.organizationId, selectedConfigSet.projectId,
+    selectedConfigSet.id, selectedMember?.fileId, selectedIndex, selectedNodePath, selectedPropertyName]) : "";
+  const [pagination, setPagination] = useState({ target, page: selectedPage });
+  const pageCount = Math.max(1, Math.ceil(selectedMembers.length / memberPageSize));
+  const page = target === pagination.target ? Math.min(pagination.page, pageCount) : selectedPage;
+  if (pagination.target !== target || pagination.page !== page) setPagination({ target, page });
+  const start = (page - 1) * memberPageSize;
+  const selectedRow = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (paged && page === selectedPage) selectedRow.current?.scrollIntoView({ block: "nearest" });
+  }, [paged, page, selectedPage, target]);
+
   const navigationNodes = useMemo(() => organizationNavigation
     ? structureNavigation?.status === "ready"
       ? selectWorkbenchNavigationNodes(structureNodes, structureNavigation.managedNodePaths)
@@ -154,7 +177,7 @@ export function WorkbenchSourceTree({
       : "配置来源一致性尚未完成校验，文件变更已禁用。";
 
   return (
-    <aside className="configuration-workbench__tree" aria-label="源结构" tabIndex={-1} ref={treeRegionRef}>
+    <DesignProvider><aside className="configuration-workbench__tree" aria-label="源结构" tabIndex={-1} ref={treeRegionRef}>
       <form
         className="configuration-workbench__search"
         aria-label="统一结构搜索"
@@ -180,7 +203,7 @@ export function WorkbenchSourceTree({
       {searchQuery !== null && !searchLoading && !searchError ? (
         <p className="configuration-workbench__search-summary" role="status">
           {searchHits.length ? `找到 ${searchHits.length} 个结果` : `未找到“${searchQuery}”`}
-          <button className="button ghost" type="button" onClick={() => onSearchDraftChange("")}>清除搜索</button>
+          <Button {...actionStyle("ghost", "sm")} htmlType="button" onClick={() => onSearchDraftChange("")}>清除搜索</Button>
         </p>
       ) : null}
       {searchHits.length > 0 ? (
@@ -191,11 +214,15 @@ export function WorkbenchSourceTree({
               <ul>
                 {group.hits.map((hit, index) => (
                   <li key={`${hit.fileId}-${hit.nodePath}-${hit.propertyName ?? ""}-${index}`}>
-                    <button type="button" className="button subtle" onClick={() => onSearchHit(hit)}>
+                    <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => {
+                      // An already selected hit need not change the URL.
+                      if (paged && hit.fileId === selectedMember?.fileId) setPagination({ target, page: selectedPage });
+                      onSearchHit(hit);
+                    }}>
                       <code>{hit.nodePath}</code>
                       {hit.propertyName ? <span> · {hit.propertyName}</span> : null}
                       {hit.snippet ? <small>{hit.snippet}</small> : null}
-                    </button>
+                    </Button>
                   </li>
                 ))}
               </ul>
@@ -207,9 +234,9 @@ export function WorkbenchSourceTree({
       {membersError ? (
         <div role="alert" className="configuration-workbench__scoped-error">
           <p>{membersError}</p>
-          <button className="button subtle" type="button" onClick={onMembersRetry}>
+          <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={onMembersRetry}>
             重试文件
-          </button>
+          </Button>
         </div>
       ) : null}
       {!membersLoading && !membersError && selectedMembers.length === 0 ? (
@@ -220,12 +247,18 @@ export function WorkbenchSourceTree({
           </p>
         </div>
       ) : null}
+      {paged && <nav className="configuration-workbench__member-pages" aria-label="配置文件分页">
+        <Pagination simple={{ readOnly: true }} size="small" current={page} pageSize={memberPageSize}
+          showSizeChanger={false} total={selectedMembers.length} onChange={next => setPagination({ target, page: next })} />
+        <span aria-live="polite">{start + 1}–{Math.min(start + memberPageSize, selectedMembers.length)} / {selectedMembers.length}</span>
+      </nav>}
       <div
+        key={page}
         role="tree"
         aria-label={`${selectedConfigSet.name === "default" ? "默认配置" : selectedConfigSet.name} 配置文件`}
         className="configuration-workbench__member-tree"
       >
-        {selectedMembers.map((item) => {
+        {selectedMembers.slice(start, start + memberPageSize).map((item, index) => {
           const roleLabel = ROLE_LABELS[item.role];
           const versionLabel = item.currentVersionNumber ? `v${item.currentVersionNumber}` : "无活跃版本";
           const selected = item.fileId === selectedMember?.fileId;
@@ -234,7 +267,10 @@ export function WorkbenchSourceTree({
             // block wraps the member treeitem together with its expanded subtree.
             <div key={item.fileId} role="group" className="configuration-workbench__member-block">
               <div className="configuration-workbench__member-row"
+                ref={selected ? selectedRow : undefined}
                 role="treeitem"
+                aria-setsize={paged ? selectedMembers.length : undefined}
+                aria-posinset={paged ? start + index + 1 : undefined}
                 aria-selected={selected}
                 aria-expanded={selected ? true : undefined}
                 aria-label={`${item.fileName} ${roleLabel} ${versionLabel}`}
@@ -246,11 +282,11 @@ export function WorkbenchSourceTree({
                     onSelectMember(item.fileId);
                   }
                 }}>
-              <button
-                type="button"
+              <Button {...actionStyle("ghost")}
+                htmlType="button"
                 tabIndex={-1}
                 aria-label={`${item.fileName} ${roleLabel} ${versionLabel}`}
-                className={`button subtle configuration-workbench__member${selected ? " is-selected" : ""}`}
+                className={`configuration-workbench__member${selected ? " is-selected" : ""}`}
               >
                 <FileCode2 size={15} aria-hidden="true" />
                 <span>
@@ -263,7 +299,7 @@ export function WorkbenchSourceTree({
                 <span className="configuration-workbench__member-meta" aria-hidden="true">
                   <span>{roleLabel}</span>
                 </span>
-              </button>
+              </Button>
               </div>
               {selected && showStructure ? (
                 <div className="configuration-workbench__node-tree-wrap">
@@ -271,17 +307,17 @@ export function WorkbenchSourceTree({
                   {structureError ? (
                     <div role="alert" className="configuration-workbench__scoped-error">
                       <p>{structureError}</p>
-                      <button className="button subtle" type="button" onClick={onStructureRetry}>
+                      <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={onStructureRetry}>
                         重试结构树
-                      </button>
+                      </Button>
                     </div>
                   ) : null}
                   {!structureLoading && !structureError && navigationError ? (
                     <div role="alert" className="configuration-workbench__scoped-error">
                       <p>{navigationError}</p>
-                      <button className="button subtle" type="button" onClick={onStructureRetry}>
+                      <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={onStructureRetry}>
                         重试配置导航
-                      </button>
+                      </Button>
                     </div>
                   ) : null}
                   {!structureLoading && !structureError && !navigationError && targetOutsideNavigation ? (
@@ -316,9 +352,9 @@ export function WorkbenchSourceTree({
         {filesError ? (
           <div role="alert" className="configuration-workbench__scoped-error">
             <p>{filesError}</p>
-            <button className="button subtle" type="button" onClick={onFilesRetry}>
+            <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={onFilesRetry}>
               重试项目文件
-            </button>
+            </Button>
           </div>
         ) : null}
         {ungroupedFiles.map((item) => (
@@ -326,9 +362,7 @@ export function WorkbenchSourceTree({
             <span>{item.fileName}</span>
             <small>{memberAddErrorsByFileId[item.id] || "待分配"}</small>
             {canAdmin ? (
-              <button
-                className="button subtle"
-                type="button"
+              <Button {...actionStyle("outline", "sm")} htmlType="button"
                 aria-label={`加入 ${item.fileName}`}
                 title={sourceSetMutationBlocked ? sourceSetMutationReason : memberAddErrorsByFileId[item.id] || undefined}
                 aria-describedby={sourceSetMutationBlocked ? "source-tree-member-add-reason" : undefined}
@@ -336,7 +370,7 @@ export function WorkbenchSourceTree({
                 onClick={() => onAssignUngroupedFile(item)}
               >
                 加入当前配置
-              </button>
+              </Button>
             ) : null}
           </div>
         ))}
@@ -345,6 +379,6 @@ export function WorkbenchSourceTree({
             {sourceWorkflowSetCanonical ? "" : " 未完成校验前不能加入当前配置。"}</p>
         ) : null}
       </div> : null}
-    </aside>
+    </aside></DesignProvider>
   );
 }

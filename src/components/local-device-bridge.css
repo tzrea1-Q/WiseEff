@@ -272,7 +272,7 @@
   line-height: var(--leading-sm);
 }
 
-.local-device-bridge-panel__guide-footer .button {
+.local-device-bridge-panel__guide-footer [data-slot="button"] {
   justify-content: center;
 }
 

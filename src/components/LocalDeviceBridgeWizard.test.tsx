@@ -258,9 +258,13 @@ describe("LocalDeviceBridgeWizard", () => {
     );
 
     expect(screen.getAllByRole("button", { name: "连接本机" })).toHaveLength(1);
-    expect(screen.getByRole("link", { name: "安装 Bridge（macOS Apple Silicon）" })).toHaveClass("button", "primary");
+    const installer = screen.getByRole("link", { name: "安装 Bridge（macOS Apple Silicon）" });
+    expect(installer).toHaveAttribute("data-primary-action", "true");
+    expect(installer).toHaveClass("we-ant-btn-primary");
     for (const action of screen.getAllByRole("button", { name: "连接本机" })) {
-      expect(action).toHaveClass("button", "primary");
+      expect(action).toHaveAttribute("data-primary-action", "true");
+      expect(action).toHaveClass("we-ant-btn-primary");
+      expect(action).toHaveAttribute("type", "button");
     }
 
     fireEvent.click(screen.getByText("便携压缩包（zip / tar.gz）"));

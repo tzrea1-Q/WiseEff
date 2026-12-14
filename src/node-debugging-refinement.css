@@ -7,6 +7,12 @@
   align-items: center;
 }
 
+.node-operation-history-panel .operation-history-head[data-slot="button"] {
+  justify-content: flex-start;
+  height: auto;
+  padding: var(--space-3) var(--space-4);
+}
+
 .node-debugging-page .navigator-workbench__task > .parameters-table {
   border: 0;
   border-radius: 0;

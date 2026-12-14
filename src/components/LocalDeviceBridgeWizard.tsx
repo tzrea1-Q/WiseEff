@@ -1,3 +1,6 @@
+import { Button } from "antd";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { Check, Copy, Download, Link2 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
@@ -116,8 +119,8 @@ function CopyableCommand({ command, label = "命令" }: { command: string; label
       <pre className="local-device-bridge-panel__command-code">
         <code>{command}</code>
       </pre>
-      <button
-        type="button"
+      <Button {...actionStyle("ghost", "sm")}
+        htmlType="button"
         className="local-device-bridge-panel__command-copy"
         aria-label={copied ? `已复制${label}` : `复制${label}`}
         title={copied ? "已复制" : "复制"}
@@ -125,7 +128,7 @@ function CopyableCommand({ command, label = "命令" }: { command: string; label
       >
         {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
         <span>{copied ? "已复制" : "复制"}</span>
-      </button>
+      </Button>
     </div>
   );
 }
@@ -148,10 +151,10 @@ function LocalBridgeUpgradeNotice({
       </p>
       {onOpenInstall ? (
         <div className="local-device-bridge-panel__upgrade-actions">
-          <button type="button" className="button primary local-device-bridge-panel__install-cta" onClick={onOpenInstall}>
+          <Button {...actionStyle("primary")} htmlType="button" className="local-device-bridge-panel__install-cta" onClick={onOpenInstall}>
             <Download size={14} aria-hidden="true" />
             下载安装包
-          </button>
+          </Button>
         </div>
       ) : null}
     </div>
@@ -181,9 +184,9 @@ function WizardStepItem({
   return (
     <li data-active={active} data-done={done && !active} aria-current={active ? "step" : undefined}>
       {!active ? (
-        <button type="button" className="local-device-bridge-wizard__step-button" aria-label={`查看${label}步骤`} onClick={() => onSelect(step)}>
+        <Button {...actionStyle("ghost", "sm")} htmlType="button" className="local-device-bridge-wizard__step-button" aria-label={`查看${label}步骤`} onClick={() => onSelect(step)}>
           {content}
-        </button>
+        </Button>
       ) : (
         <span className="local-device-bridge-wizard__step-label">{content}</span>
       )}
@@ -459,8 +462,8 @@ export function LocalDeviceBridgeWizard({
         {pairingError ? <div className="local-device-bridge-panel__error" role="alert">
           <p>{pairingError.message}</p>
           {pairingError.detail && pairingError.detail !== pairingError.message ? <details><summary>技术详情</summary><p>{pairingError.detail}</p></details> : null}
-          <button type="button" className="button subtle" disabled={pairingCodeLoading}
-            onClick={() => void onRefreshPairingCode?.()}>重试生成配对码</button>
+          <Button {...actionStyle("outline")} htmlType="button" disabled={pairingCodeLoading}
+            onClick={() => void onRefreshPairingCode?.()}>重试生成配对码</Button>
         </div> : null}
         {viewStep === 1 ? (
           <>
@@ -503,13 +506,14 @@ export function LocalDeviceBridgeWizard({
                     {hostInstaller ? (
                       <div className="local-device-bridge-panel__host-pick">
                         <span className="local-device-bridge-panel__host-badge">{installerBehind ? "较早版本" : "本机推荐"} · v{hostInstaller.version}</span>
-                        <a
-                          className={`button ${installerBehind ? "subtle" : "primary"} local-device-bridge-panel__install-cta`}
+                        <Button
+                          {...actionStyle(installerBehind ? "outline" : "primary")}
+                          className="local-device-bridge-panel__install-cta"
                           href={resolveDeviceBridgeDownloadUrl(hostInstaller.downloadUrl)}
                         >
                           <Download size={14} aria-hidden="true" />
                           {bridgeReleaseDownloadLabel(hostInstaller)}
-                        </a>
+                        </Button>
                       </div>
                     ) : (
                       <p className="local-device-bridge-panel__install-desc">
@@ -530,13 +534,13 @@ export function LocalDeviceBridgeWizard({
                         <summary>其他平台图形安装包</summary>
                         <div className="local-device-bridge-panel__install-actions">
                           {otherInstallers.map((item) => (
-                            <a
+                            <Button
                               key={item.downloadUrl}
-                              className="button subtle"
+                              {...actionStyle("outline")}
                               href={resolveDeviceBridgeDownloadUrl(item.downloadUrl)}
                             >
                               {bridgeReleaseDownloadLabel(item)}
-                            </a>
+                            </Button>
                           ))}
                         </div>
                       </details>
@@ -555,13 +559,14 @@ export function LocalDeviceBridgeWizard({
                           <>
                           <div className="local-device-bridge-panel__host-pick local-device-bridge-panel__host-pick--portable">
                             <span className="local-device-bridge-panel__host-badge">{installerBehind ? "推荐便携包" : "本机便携包"} · v{hostPortable.version}</span>
-                            <a
-                              className={`button ${installerBehind ? "primary" : "subtle"} local-device-bridge-panel__install-cta-secondary`}
+                            <Button
+                              {...actionStyle(installerBehind ? "primary" : "outline")}
+                              className="local-device-bridge-panel__install-cta-secondary"
                               href={resolveDeviceBridgeDownloadUrl(hostPortable.downloadUrl)}
                             >
                               <Download size={14} aria-hidden="true" />
                               {bridgeReleaseDownloadLabel(hostPortable)}
-                            </a>
+                            </Button>
                           </div>
                           <CopyableCommand label="便携版连接命令" command={formatBridgeConnectFallbackCommand({
                             platform: hostPortable.platform,
@@ -578,13 +583,13 @@ export function LocalDeviceBridgeWizard({
                           <div className="local-device-bridge-panel__install-actions">
                             <span className="local-device-bridge-panel__install-actions-label">其他平台便携包</span>
                             {otherPortables.map((item) => (
-                              <a
+                              <Button
                                 key={item.downloadUrl}
-                                className="button subtle"
+                                {...actionStyle("outline")}
                                 href={resolveDeviceBridgeDownloadUrl(item.downloadUrl)}
                               >
                                 {bridgeReleaseDownloadLabel(item)}
-                              </a>
+                              </Button>
                             ))}
                           </div>
                         ) : null}
@@ -596,7 +601,7 @@ export function LocalDeviceBridgeWizard({
             ) : (
               <div className="local-device-bridge-panel__install-desc" role="status">
                 暂时无法加载安装包列表，请稍后重试。
-                <button type="button" className="button subtle" onClick={() => void onLoadInstallReleases?.()}>重新加载安装包</button>
+                <Button {...actionStyle("outline")} htmlType="button" onClick={() => void onLoadInstallReleases?.()}>重新加载安装包</Button>
               </div>
             )}
 
@@ -671,13 +676,13 @@ export function LocalDeviceBridgeWizard({
           <div className="local-device-bridge-panel__pairing-code">
             <span>{isBridgePairingCodeExpired(pairingCode) ? "配对码已过期" : <>配对码 · 有效至 <time dateTime={pairingCode.expiresAt}>{formatAbsolute(pairingCode.expiresAt)}</time></>}</span>
             {!isBridgePairingCodeExpired(pairingCode) ? <CopyableCommand command={pairingCode.code} label="配对码" /> : null}
-            <button type="button" className="button subtle" disabled={connecting || pairingCodeLoading} onClick={() => void onRefreshPairingCode?.()}>重新生成配对码</button>
+            <Button {...actionStyle("outline")} htmlType="button" disabled={connecting || pairingCodeLoading} onClick={() => void onRefreshPairingCode?.()}>重新生成配对码</Button>
           </div>
-        ) : pairingCodeRequiredForConnect ? <button type="button" className="button subtle" onClick={() => void onRefreshPairingCode?.()}>生成配对码</button> : <p>当前连接无需手动配对码。</p>}
+        ) : pairingCodeRequiredForConnect ? <Button {...actionStyle("outline")} htmlType="button" onClick={() => void onRefreshPairingCode?.()}>生成配对码</Button> : <p>当前连接无需手动配对码。</p>}
         </details> : null}
         {connectionError && guideOpen ? <div className="local-device-bridge-panel__error" role="alert"><p>{connectionError}</p>
           {technicalDetail && technicalDetail !== connectionError ? <details className="local-device-bridge-panel__guide-details"><summary>技术详情</summary><p>{technicalDetail}</p></details> : null}
-          {localError ? <button type="button" className="button subtle" disabled={checking} onClick={() => void onRefresh()}>刷新代理状态</button> : null}
+          {localError ? <Button {...actionStyle("outline")} htmlType="button" disabled={checking} onClick={() => void onRefresh()}>刷新代理状态</Button> : null}
         </div> : null}
       </div>
     </>
@@ -689,27 +694,27 @@ export function LocalDeviceBridgeWizard({
     setGuideOpen(false);
   };
   const connectButton = (
-    <button type="button" className="button primary"
+    <Button {...actionStyle("primary")} htmlType="button"
       disabled={checking || detecting || connecting || ((pairingCodeRequiredForConnect || Boolean(pairingCode)) && pairingCodeLoading)}
       onClick={() => {
         setViewStep(2);
         if (compact || inlineGuideDismissed) setGuideOpen(true);
         void handleConnect();
-      }}><Link2 size={14} aria-hidden="true" />连接本机</button>
+      }}><Link2 size={14} aria-hidden="true" />连接本机</Button>
   );
   const guideFooter = <footer className="local-device-bridge-panel__guide-footer">
     <p>{viewStep === 1 ? "安装完成后，继续连接这台电脑。" : viewStep === 2 ? "首次连接时，请允许浏览器打开 WiseEff Bridge。" : "设备授权后，检测结果会显示在工作台中。"}</p>
     {viewStep === 3 && isBridgeOnlinePanelStatus(panelStatus) ? (
-      <button type="button" className="button primary" disabled={checking || detecting || panelStatus === "tools_missing"} onClick={onDetect}>
+      <Button {...actionStyle("primary")} htmlType="button" disabled={checking || detecting || panelStatus === "tools_missing"} onClick={onDetect}>
         {detecting ? "正在检测设备…" : "检测 USB 设备"}
-      </button>
+      </Button>
     ) : isBridgeOnlinePanelStatus(panelStatus) ? (
-      <button type="button" className="button primary" onClick={() => goToStep(3)}>继续连接 USB 设备</button>
+      <Button {...actionStyle("primary")} htmlType="button" onClick={() => goToStep(3)}>继续连接 USB 设备</Button>
     ) : connectButton}
   </footer>;
 
   return (
-    <>
+    <DesignProvider>
       <div className="local-device-bridge-panel__readiness" data-status={panelStatus} aria-busy={checking || connecting}>
         <div className="local-device-bridge-panel__connection-copy">
           {isBridgeOnlinePanelStatus(panelStatus) && panelStatus !== "tools_missing" ? connectedChip : (
@@ -722,13 +727,13 @@ export function LocalDeviceBridgeWizard({
         </div>
         <div className="local-device-bridge-panel__connection-actions" role="group" aria-label="本地连接操作">
           {!guideOpen && !isBridgeOnlinePanelStatus(panelStatus) ? connectButton : null}
-          {!bridgeUpToDate ? <button type="button" className="button subtle" onClick={() => {
+          {!bridgeUpToDate ? <Button {...actionStyle("outline")} htmlType="button" onClick={() => {
             setInlineGuideDismissed(true);
             setGuideOpen(true);
             if (!hasInstallCatalog) void onLoadInstallReleases?.();
-          }}>安装指南</button> : null}
+          }}>安装指南</Button> : null}
           {bridgeUpToDate || isBridgeOnlinePanelStatus(panelStatus) ? (
-            <button type="button" className="button subtle" onClick={() => { setViewStep(3); setGuideOpen(true); }}>设备连接与排查</button>
+            <Button {...actionStyle("outline")} htmlType="button" onClick={() => { setViewStep(3); setGuideOpen(true); }}>设备连接与排查</Button>
           ) : null}
           {managementAction}
         </div>
@@ -744,8 +749,8 @@ export function LocalDeviceBridgeWizard({
             {technicalDetail && technicalDetail !== connectionError ? (
               <details><summary>技术详情</summary><p>{technicalDetail}</p></details>
             ) : null}
-            {localError ? <button type="button" className="button subtle" disabled={checking}
-              onClick={() => void onRefresh()}>刷新代理状态</button> : null}
+            {localError ? <Button {...actionStyle("outline")} htmlType="button" disabled={checking}
+              onClick={() => void onRefresh()}>刷新代理状态</Button> : null}
           </div>
         ) : null}
       </div>
@@ -756,7 +761,7 @@ export function LocalDeviceBridgeWizard({
       ) : null}
       {showInlineGuide ? (
         <section className="local-device-bridge-panel__guide" aria-label="安装与连接本地 Bridge">
-          <button type="button" className="button subtle" onClick={() => setInlineGuideDismissed(true)}>收起安装指南</button>
+          <Button {...actionStyle("outline")} htmlType="button" onClick={() => setInlineGuideDismissed(true)}>收起安装指南</Button>
           {guide}
         </section>
       ) : null}
@@ -766,13 +771,13 @@ export function LocalDeviceBridgeWizard({
           <>
             <div className="local-device-bridge-panel__head">
               <h2 id={titleId}>安装与连接本地 Bridge</h2>
-              <button type="button" className="button subtle" onClick={closeGuide}>关闭安装指南</button>
+              <Button {...actionStyle("outline")} htmlType="button" onClick={closeGuide}>关闭安装指南</Button>
             </div>
             {guide}
             {guideFooter}
           </>
         )}
       </ModalDialog>
-    </>
+    </DesignProvider>
   );
 }

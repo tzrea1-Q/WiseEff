@@ -1,3 +1,6 @@
+import { Button, Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { changeCenterHref } from "@/domain/parameters/changeCenterUrl";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import type { ApplyParameterFileSourceInput, ParameterFileCandidate, ParameterFileCandidateDiagnostic, ParameterFileRepository, ParameterFileSourcePreview, SubmitParameterFileSourceReviewInput, ProjectLocalOverrideInput } from "@/application/ports/ParameterFileRepository";
@@ -5,8 +8,6 @@ import type { SourceEditSaveSnapshot, SourceEditSession } from "@/application/pr
 import { sourceDraftKey, type SourceDraftScope } from "@/application/project-configuration/sourceDraftStorage";
 import { fileToContentBase64 } from "@/application/project-configuration/candidateVersionFlow";
 import type { DtsViewerFocusSpan } from "@/components/parameter-topology/ProjectPrimaryDtsViewer";
-import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
 import { ViewSwitch } from "@/components/ui/view-switch";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
@@ -307,7 +308,7 @@ export function WorkbenchSourceEditingPane({ scope: inputScope, fileName, baseVe
     } finally { if (latestScope.current === key && operationEpoch.current === epoch) setBusy(false); }
   };
 
-  return <section className="workbench-source-editing" hidden={!visible} aria-label="DTS 编辑工作区">
+  return <DesignProvider><section className="workbench-source-editing" hidden={!visible} aria-label="DTS 编辑工作区">
     <div className="workbench-source-editing__toolbar">
       <ViewSwitch variant="toggle" ariaLabel="DTS 查看模式" value={isEditing ? "edit" : "preview"}
         items={[{ value: "preview", label: "预览" }, { value: "edit", label: "编辑", disabled: !canEdit || !canEditSource || (!ready && !onEditInitialSource) }]}
@@ -315,25 +316,25 @@ export function WorkbenchSourceEditingPane({ scope: inputScope, fileName, baseVe
           if (value === "edit" && onEditInitialSource) { onEditInitialSource(); return; }
           setEditingKeys((current) => { const next = new Set(current); if (value === "edit") next.add(key); else next.delete(key); return next; }); }} />
       <span role="status">{!ready ? preparationStatus : requestId ? "已提交审核 · 工作配置尚未更新" : dirty ? "未保存修改" : "当前工作配置"}</span>
-      {onInitializeRoot ? <Button variant="outline" size="sm" onClick={onInitializeRoot}>以此文件建立首条修订</Button> : null}
-      {onRetryRevisions ? <Button variant="outline" size="sm" onClick={onRetryRevisions}>重试加载配置修订</Button> : null}
+      {onInitializeRoot ? <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={onInitializeRoot}>以此文件建立首条修订</Button> : null}
+      {onRetryRevisions ? <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={onRetryRevisions}>重试加载配置修订</Button> : null}
       <div className="workbench-source-editing__actions">
-        <Button variant="outline" size="sm" disabled={!canEdit || !dirty || busy || stale || file?.mergeConflicts || legacyDraftsDirty || !ready} onClick={() => void beginSave()}>保存修改</Button>
-        <Button variant="ghost" size="sm" disabled={!dirty || busy} onClick={() => setDiscardOpen(true)}>放弃修改</Button>
+        <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={!canEdit || !dirty || busy || stale || file?.mergeConflicts || legacyDraftsDirty || !ready} onClick={() => void beginSave()}>保存修改</Button>
+        <Button {...actionStyle("ghost", "sm")} htmlType="button" disabled={!dirty || busy} onClick={() => setDiscardOpen(true)}>放弃修改</Button>
       </div>
     </div>
     {changeSummary && dirty ? <p className="workbench-source-editing__notice" role="status">{changeSummary}</p> : null}
     {!canEdit ? <p className="workbench-source-editing__notice">当前为只读预览，需要项目文件修改权限才能编辑。</p>
       : !canEditSource ? <p className="workbench-source-editing__notice">仅可保存已证明的项目差异；整份源码编辑另需文件管理权限。</p> : null}
-    {openError && configRevisionId ? <p role="alert">{openError} <Button variant="outline" size="sm" onClick={() => setOpenRetry(value => value + 1)}>重试读取草稿</Button></p> : null}
+    {openError && configRevisionId ? <p role="alert">{openError} <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => setOpenRetry(value => value + 1)}>重试读取草稿</Button></p> : null}
     {mixedEndings && dirty ? <p className="workbench-source-editing__notice" role="note">原文件混用了换行形式，编辑后可能统一为 LF，请在保存差异中核对。</p> : null}
-    {stale ? <p className="workbench-source-editing__notice" role="alert">文件或配置版本已更新，旧草稿仍保留。请核对最新版本后继续。<Button size="sm" variant="outline" disabled={!canEdit || busy || file?.mergeConflicts} onClick={() => void rebase()}>基于最新版本继续编辑</Button><Button size="sm" variant="ghost" onClick={() => setCompareOpen(true)}>对照最新来源</Button><Button size="sm" variant="ghost" onClick={() => download()}>下载草稿</Button><Button size="sm" variant="ghost" onClick={onRefresh}>刷新来源</Button></p> : null}
-    {file?.rebased ? <p className="workbench-source-editing__notice" role="status">{file.mergeConflicts ? "合并存在冲突，请编辑冲突块并删除标记后保存。" : "已合并最新版本，请核对后保存"}{!stale ? <Button size="sm" variant="ghost" onClick={() => setCompareOpen(true)}>对照最新来源</Button> : null}<Button size="sm" variant="ghost" onClick={() => download(true)}>下载合并前原稿</Button></p> : null}
-    {legacyDraftsDirty ? <p className="workbench-source-editing__notice">已有参数草稿，请先处理后保存完整 DTS。<Button size="sm" variant="ghost" onClick={onOpenLegacyDrafts}>查看已有草稿</Button></p> : null}
-    {file?.storageError ? <p className="workbench-source-editing__notice" role="alert">本地恢复不可用：{file.storageError}<Button size="sm" variant="ghost" onClick={() => download()}>下载草稿</Button></p> : null}
+    {stale ? <p className="workbench-source-editing__notice" role="alert">文件或配置版本已更新，旧草稿仍保留。请核对最新版本后继续。<Button {...actionStyle("outline", "sm")} htmlType="button" disabled={!canEdit || busy || file?.mergeConflicts} onClick={() => void rebase()}>基于最新版本继续编辑</Button><Button {...actionStyle("ghost", "sm")} htmlType="button" onClick={() => setCompareOpen(true)}>对照最新来源</Button><Button {...actionStyle("ghost", "sm")} htmlType="button" onClick={() => download()}>下载草稿</Button><Button {...actionStyle("ghost", "sm")} htmlType="button" onClick={onRefresh}>刷新来源</Button></p> : null}
+    {file?.rebased ? <p className="workbench-source-editing__notice" role="status">{file.mergeConflicts ? "合并存在冲突，请编辑冲突块并删除标记后保存。" : "已合并最新版本，请核对后保存"}{!stale ? <Button {...actionStyle("ghost", "sm")} htmlType="button" onClick={() => setCompareOpen(true)}>对照最新来源</Button> : null}<Button {...actionStyle("ghost", "sm")} htmlType="button" onClick={() => download(true)}>下载合并前原稿</Button></p> : null}
+    {legacyDraftsDirty ? <p className="workbench-source-editing__notice">已有参数草稿，请先处理后保存完整 DTS。<Button {...actionStyle("ghost", "sm")} htmlType="button" onClick={onOpenLegacyDrafts}>查看已有草稿</Button></p> : null}
+    {file?.storageError ? <p className="workbench-source-editing__notice" role="alert">本地恢复不可用：{file.storageError}<Button {...actionStyle("ghost", "sm")} htmlType="button" onClick={() => download()}>下载草稿</Button></p> : null}
     {requestId ? <p className="workbench-source-editing__notice">待审核请求 <code>{requestId}</code>
       <a href={changeCenterHref("mine", { project: scope.projectId, request: requestId, organizationId: scope.organizationId })}>查看提交记录</a>
-      <Button size="sm" variant="ghost" onClick={() => void checkRequest()}>检查审核结果</Button></p> : null}
+      <Button {...actionStyle("ghost", "sm")} htmlType="button" onClick={() => void checkRequest()}>检查审核结果</Button></p> : null}
     {error && !saveOpen ? <p className="workbench-source-editing__notice" role="alert">{error}</p> : null}
     <Suspense fallback={<p role="status">正在加载 DTS 编辑器…</p>}>
       <DtsEditor ref={editor} sessions={editorSessions} sessionKey={key} text={file?.sourceText ?? source} baseText={source}
@@ -362,7 +363,7 @@ export function WorkbenchSourceEditingPane({ scope: inputScope, fileName, baseVe
             ariaLabel="DTS 合并源码" onChange={(value) => change({ ...value, sessionKey: key })} />
             : <DtsEditor sessionKey={`${key}:recovery-diff`} resetKey={recoveryDiff} text={recoveryDiff} readOnly ariaLabel="DTS 草稿差异源码" />}
         </Suspense></div>
-        <footer className="dialog-actions"><Button variant="outline" onClick={() => download()}>下载草稿</Button><Button onClick={closeCompare}>返回草稿</Button></footer>
+        <footer className="dialog-actions"><Button {...actionStyle("outline")} htmlType="button" onClick={() => download()}>下载草稿</Button><Button {...actionStyle("primary")} htmlType="button" onClick={closeCompare}>返回草稿</Button></footer>
       </>}
     </ModalDialog>
     <ModalDialog open={saveOpen} className="workbench-source-save-dialog workbench-source-save-dialog--save" backdropClassName="param-admin-modal-backdrop"
@@ -385,12 +386,12 @@ export function WorkbenchSourceEditingPane({ scope: inputScope, fileName, baseVe
           {previewBlocker ? <p role="alert">{previewBlocker}</p> : null}
         </> : null}
         {[...diagnostics, ...(attempt?.preview?.diagnostics ?? [])].map((item, index) => <p key={index} role={item.severity === "error" ? "alert" : "status"}>
-          {item.file && item.file !== fileName ? `${item.file}${item.line ? `:${item.line}` : ""} · ` : item.line ? <Button variant="ghost" size="sm"
+          {item.file && item.file !== fileName ? `${item.file}${item.line ? `:${item.line}` : ""} · ` : item.line ? <Button {...actionStyle("ghost", "sm")} htmlType="button"
             onClick={() => { setSaveOpen(false); editor.current?.revealLine(item.line!, item.column); }}>第 {item.line} 行</Button> : null}{item.message}</p>)}
         </section>
         <section className="workbench-source-save-dialog__form" aria-label="保存方式">
         <h3>保存方式</h3>
-        <label>修改原因（必填）<Textarea aria-label="DTS 修改原因" aria-describedby={`${titleId}-reason-help`} required rows={4} placeholder="说明本次修改的原因和影响范围" value={reason} maxLength={2000} disabled={busy || Boolean(attempt?.submission || attempt?.directApplication)} onChange={(event) => setReason(event.target.value)} /></label>
+        <label htmlFor={`${titleId}-reason`}>修改原因（必填）<Input.TextArea id={`${titleId}-reason`} aria-label="DTS 修改原因" aria-describedby={`${titleId}-reason-help`} required rows={4} placeholder="说明本次修改的原因和影响范围" value={reason} maxLength={2000} disabled={busy || Boolean(attempt?.submission || attempt?.directApplication)} onChange={(event) => setReason(event.target.value)} /></label>
         <p id={`${titleId}-reason-help`} className="workbench-source-save-dialog__hint">直接应用和提交审核都需要填写，最多 2000 字。</p>
         {canDirectApply && repository.applyCandidateSourceRevision ? <div className="workbench-source-save-dialog__method">
           <h4>管理员直接应用</h4><p>核对差异后立即更新当前工作配置，无需选择审核人。</p>
@@ -405,15 +406,15 @@ export function WorkbenchSourceEditingPane({ scope: inputScope, fileName, baseVe
         </div>
         </section>
         </div>
-        <footer className="workbench-source-save-dialog__footer"><Button variant="outline" disabled={busy} onClick={() => setSaveOpen(false)}>返回编辑</Button>
+        <footer className="workbench-source-save-dialog__footer"><Button {...actionStyle("outline")} htmlType="button" disabled={busy} onClick={() => setSaveOpen(false)}>返回编辑</Button>
           <div className="workbench-source-save-dialog__actions">
-          {!attempt?.preview || error || previewBlocker ? <Button variant="outline" disabled={busy} onClick={() => void beginSave()}>重新校验</Button> : null}
-          <Button variant="outline" aria-describedby={`${titleId}-review-help`} disabled={busy || Boolean(attempt?.directApplication) || Boolean(previewBlocker) || !reviewerId || !reason.trim()} onClick={() => void submit()}>{attempt?.submission ? "重试同一提交" : "提交审核"}</Button>
-          {canDirectApply && repository.applyCandidateSourceRevision ? <Button aria-describedby={`${titleId}-direct-help`} disabled={busy || Boolean(attempt?.submission) || Boolean(previewBlocker) || !reason.trim()}
+          {!attempt?.preview || error || previewBlocker ? <Button {...actionStyle("outline")} htmlType="button" disabled={busy} onClick={() => void beginSave()}>重新校验</Button> : null}
+          <Button {...actionStyle("outline")} htmlType="button" aria-describedby={`${titleId}-review-help`} disabled={busy || Boolean(attempt?.directApplication) || Boolean(previewBlocker) || !reviewerId || !reason.trim()} onClick={() => void submit()}>{attempt?.submission ? "重试同一提交" : "提交审核"}</Button>
+          {canDirectApply && repository.applyCandidateSourceRevision ? <Button {...actionStyle("primary")} htmlType="button" aria-describedby={`${titleId}-direct-help`} disabled={busy || Boolean(attempt?.submission) || Boolean(previewBlocker) || !reason.trim()}
             onClick={() => void applyDirectly()}>{attempt?.directApplication ? "重试同一应用" : "直接应用修改"}</Button> : null}
           </div>
         </footer>
       </>}
     </ModalDialog>
-  </section>;
+  </section></DesignProvider>;
 }

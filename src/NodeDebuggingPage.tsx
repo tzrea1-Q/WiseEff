@@ -1,5 +1,8 @@
+import { Button, Checkbox, Input } from "antd";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { Copy, Eye, Pencil, RotateCcw, RotateCw, Send } from "lucide-react";
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { canPerform } from "@/app/permissions";
 import { migrateLegacyRoleId } from "@/domain/users/types";
 import { presentError } from "@/infrastructure/http/presentError";
@@ -10,16 +13,17 @@ import { ConfirmDialog } from "./components/common/ConfirmDialog";
 import { ModuleTreeSelect } from "./components/common/ModuleTreeSelect";
 import { SearchField } from "./components/common/SearchField";
 import { NavigatorWorkbench } from "./components/layout/NavigatorWorkbench";
-import { Button } from "@/components/ui/button";
 import { SectionError, SectionSkeleton } from "./components/common/SectionState";
 import { createSearchIndex } from "@/lib/search";
 import { debugParameterSearchProfile } from "@/lib/search/profiles";
 import { LocalDeviceBridgePanel } from "./components/LocalDeviceBridgePanel";
 import { NodeOperationHistoryPanel } from "./components/NodeOperationHistoryPanel";
+import { ParameterTablePager } from "./components/ParameterTablePager";
 import { RollbackConfirmDialog } from "./components/RollbackConfirmDialog";
 import { WorkbenchSheet } from "./components/WorkbenchSheet";
 import { useTopBarActions } from "./components/layout";
 import { DtsTopologyNavigator } from "./components/parameter-topology/DtsTopologyNavigator";
+import { useWorkbenchPagination } from "./components/parameter-topology/useWorkbenchPagination";
 import { SpecRelatedKnowledgeSection, type SpecRelatedKnowledgeSource } from "./components/parameter-topology/ParameterSpecDetail";
 import { useModuleNodeSelection } from "./hooks/useModuleNodeSelection";
 import {
@@ -419,7 +423,6 @@ export function NodeDebuggingPage({
   const [statusFilters, setStatusFilters] = useState<string[]>([]);
   const [moduleFilters, setModuleFilters] = useState<string[]>([]);
   const [selectedModuleNodeId, setSelectedModuleNodeId] = useModuleNodeSelection();
-  const selectAllRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     session.syncParameters(state.debugParameters);
@@ -484,12 +487,15 @@ export function NodeDebuggingPage({
   const moduleScopedRows = useMemo(() => {
     return filterDebugNodesByModuleTree(navigatedRows, moduleNodes, activeModuleFilters);
   }, [activeModuleFilters, moduleNodes, navigatedRows]);
+  const searchIndex = useMemo(() => createSearchIndex(moduleScopedRows, debugParameterSearchProfile), [moduleScopedRows]);
   const visibleRows = useMemo(() => {
-    const searched = createSearchIndex(moduleScopedRows, debugParameterSearchProfile).search(searchQuery);
+    const searched = searchIndex.search(searchQuery);
     return searched
       .map((hit) => hit.item)
       .filter((row) => statusFilters.length === 0 || statusFilters.includes(row.runtimeStatus) || (row.pendingWrite && statusFilters.includes("待写入")));
-  }, [moduleScopedRows, searchQuery, statusFilters]);
+  }, [searchIndex, searchQuery, statusFilters]);
+  const filterKey = JSON.stringify([state.activeProjectId, protocol, activeSelectedModuleNodeId, activeModuleFilters, searchQuery, statusFilters]);
+  const { start, end, pager } = useWorkbenchPagination(visibleRows.length, filterKey, null, -1);
 
   const statusOptions = useMemo(
     () => Array.from(new Set(rows.flatMap((row) => [row.runtimeStatus, ...(row.pendingWrite ? ["待写入"] : [])]))).map((status) => ({ value: status, label: status })),
@@ -517,13 +523,15 @@ export function NodeDebuggingPage({
       setPathCopyResult({ path, message: "复制失败，请选中路径手动复制。" });
     }
   };
+  // Selection belongs to the filtered result, including rows on other pages.
+  const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const selectableVisibleIds = useMemo(
     () => visibleRows.filter((row) => canWrite(row)).map((row) => row.id),
     [visibleRows]
   );
   const selectedVisibleCount = useMemo(
-    () => selectableVisibleIds.filter((id) => selectedIds.includes(id)).length,
-    [selectableVisibleIds, selectedIds]
+    () => selectableVisibleIds.filter((id) => selectedIdSet.has(id)).length,
+    [selectableVisibleIds, selectedIdSet]
   );
   const allVisibleSelected = selectableVisibleIds.length > 0 && selectedVisibleCount === selectableVisibleIds.length;
 
@@ -539,25 +547,19 @@ export function NodeDebuggingPage({
     />
   );
 
-  useEffect(() => {
-    if (selectAllRef.current) {
-      selectAllRef.current.indeterminate = selectedVisibleCount > 0 && selectedVisibleCount < selectableVisibleIds.length;
-    }
-  }, [selectableVisibleIds.length, selectedVisibleCount]);
-
   useTopBarActions(
-    <div className="device-pill">
+    <DesignProvider><div className="device-pill">
       <span className={connected ? "live-dot" : "idle-dot"} />
       {connected ? `已连接：${target}` : detecting ? "检测中..." : "未连接设备"}
-      <button className="link-button" type="button" disabled={!runtimeReady} onClick={() => detect()}>
+      <Button {...actionStyle("link", "sm")} className="link-button" htmlType="button" disabled={!runtimeReady} onClick={() => detect()}>
         重新检测
-      </button>
-    </div>,
+      </Button>
+    </div></DesignProvider>,
     [connected, detecting, protocol, runtimeReady, target, editingDirty, editingRowId, debuggingActions, probeBridgeHealth, session]
   );
 
   return (
-    <div className="workbench-page node-debugging-page">
+    <DesignProvider><div className="workbench-page node-debugging-page">
       <div className="debugging-workbench-content">
         <div>
         <NavigatorWorkbench
@@ -567,15 +569,15 @@ export function NodeDebuggingPage({
               <strong>{selectedIds.length > 0 ? `已选 ${selectedIds.length} 项` : `${pendingRows.length} 项节点等待写入`}</strong>
               {selectedIds.length > 0 ? ` · 其中 ${pendingSelectedRows.length} 项为待写入状态` : " · 编辑后暂存，再统一下发"}
             </span>
-            <Button variant="outline" disabled={!runtimeReady || !connected || !state.lastDebugSnapshot}
+            <Button {...actionStyle("outline")} htmlType="button" disabled={!runtimeReady || !connected || !state.lastDebugSnapshot}
               title={state.lastDebugSnapshot ? "回滚到上次写前快照" : "尚无快照，写入成功后自动生成"}
               onClick={() => session.requestRollback()}>
-              <RotateCcw aria-hidden="true" />回滚快照
+              <RotateCcw size={16} aria-hidden="true" />回滚快照
             </Button>
           </>}
-          primaryAction={<Button data-primary-action="true" disabled={!runtimeReady || !connected || batchTargetRows.length === 0}
+          primaryAction={<Button {...actionStyle("primary")} htmlType="button" disabled={!runtimeReady || !connected || batchTargetRows.length === 0}
             onClick={() => void session.requestBulkWrite(debuggingActions)}>
-            <Send aria-hidden="true" />
+            <Send size={16} aria-hidden="true" />
             {selectedIds.length > 0 ? `下发选中 (${pendingSelectedRows.length})` : "批量下发节点"}
           </Button>}
           context={<>
@@ -605,14 +607,13 @@ export function NodeDebuggingPage({
                 const selecting = selectingBridgeTargetId === candidate.id;
                 return (
                   <li key={candidate.id}>
-                    <button
-                      type="button"
-                      className="button subtle"
+                    <Button {...actionStyle("outline")}
+                      htmlType="button"
                       disabled={detecting && !selecting}
                       onClick={() => void session.selectBridgeTarget(candidate, debuggingActions)}
                     >
                       {selecting ? "连接中..." : `连接 ${bridgeTargetLabel(candidate)}`}
-                    </button>
+                    </Button>
                   </li>
                 );
               })}
@@ -662,10 +663,10 @@ export function NodeDebuggingPage({
                 <thead>
                   <tr>
                     <th scope="col">
-                      <input
-                        ref={selectAllRef}
-                        type="checkbox"
+                      <Checkbox
+                        indeterminate={selectedVisibleCount > 0 && !allVisibleSelected}
                         aria-label="全选当前可写节点"
+                        title="选择筛选结果中的全部可写节点（含其他页）"
                         checked={allVisibleSelected}
                         disabled={selectableVisibleIds.length === 0}
                         onChange={() => session.toggleSelectAll(selectableVisibleIds)}
@@ -718,16 +719,15 @@ export function NodeDebuggingPage({
                   </tr>
                 </thead>
                 <tbody>
-                  {visibleRows.map((row) => {
+                  {visibleRows.slice(start, end).map((row) => {
                     const subtitle = nodeRowSubtitle(row);
                     const modulePath = modulePathLabelForDebugNode(row, moduleNodes);
                     return (
                     <tr key={row.id}>
                       <td data-label="选择">
-                        <input
-                          type="checkbox"
+                        <Checkbox
                           aria-label={`选择 ${row.name}`}
-                          checked={selectedIds.includes(row.id)}
+                          checked={selectedIdSet.has(row.id)}
                           disabled={!canWrite(row)}
                           onChange={() => session.toggleSelect(row.id)}
                         />
@@ -770,9 +770,9 @@ export function NodeDebuggingPage({
                       </td>
                       <td data-label="状态"><NodeRowStatus row={row} /></td>
                       <td className="parameter-row-actions" data-label="操作">
-                        <button
+                        <Button {...actionStyle("ghost", "sm")}
                           className="icon-button parameter-row-edit"
-                          type="button"
+                          htmlType="button"
                           aria-label={`${canWrite(row) ? "查看/修改" : "查看详情"} ${row.name}`}
                           title={canWrite(row) ? "查看/修改" : "查看详情"}
                           onClick={(event) => {
@@ -781,7 +781,7 @@ export function NodeDebuggingPage({
                           }}
                         >
                           {canWrite(row) ? <Pencil size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />}
-                        </button>
+                        </Button>
                       </td>
                     </tr>
                     );
@@ -789,6 +789,7 @@ export function NodeDebuggingPage({
                 </tbody>
               </table>
             </HorizontalDragScroll>
+            {visibleRows.length > 50 ? <ParameterTablePager {...pager} /> : null}
 
             {visibleRows.length === 0 ? (
               <div className="parameters-table-empty">
@@ -796,9 +797,8 @@ export function NodeDebuggingPage({
                 {rows.length === 0 ? (
                   <span>调试节点由管理员在调试管理后台维护，配置后即可在此读写设备节点。</span>
                 ) : (
-                  <button
-                    type="button"
-                    className="button subtle"
+                  <Button {...actionStyle("outline")}
+                    htmlType="button"
                     onClick={() => {
                       setSearchQuery("");
                       setStatusFilters([]);
@@ -807,7 +807,7 @@ export function NodeDebuggingPage({
                     }}
                   >
                     清除筛选条件
-                  </button>
+                  </Button>
                 )}
               </div>
             ) : null}
@@ -834,12 +834,11 @@ export function NodeDebuggingPage({
                   {editingDirty ? "有未暂存的修改" : editingRow.pendingWrite ? "已加入待写入队列" : "暂存后加入队列；写入立即执行"}
                 </span>
                 <div className="draft-sheet-footer-actions">
-                  <button className="button subtle" type="button" onClick={() => guardEditorChange(closeEditor)}>
+                  <Button {...actionStyle("outline")} htmlType="button" onClick={() => guardEditorChange(closeEditor)}>
                     取消
-                  </button>
-                  <button
-                    className="button subtle"
-                    type="button"
+                  </Button>
+                  <Button {...actionStyle("outline")}
+                    htmlType="button"
                     disabled={Boolean(editingRow.activeOperation)}
                     onClick={() => {
                       session.setDraftValue(editingRow.id, editingValue);
@@ -848,11 +847,10 @@ export function NodeDebuggingPage({
                     }}
                   >
                     暂存
-                  </button>
-                  <button
-                    className="submit-round-button debugging-deploy-button"
-                    data-primary-action="true"
-                    type="button"
+                  </Button>
+                  <Button {...actionStyle("primary")}
+                    className="debugging-deploy-button"
+                    htmlType="button"
                     disabled={!connected || editingRow.activeOperation === "write"}
                     onClick={() => {
                       session.setDraftValue(editingRow.id, editingValue);
@@ -861,7 +859,7 @@ export function NodeDebuggingPage({
                   >
                     {editingRow.accessMode === "RW" ? <RotateCw size={14} aria-hidden="true" /> : <Send size={14} aria-hidden="true" />}
                     {editingRow.accessMode === "RW" ? "写入并回读" : "写入"}
-                  </button>
+                  </Button>
                 </div>
               </div>
             ) : undefined
@@ -882,10 +880,10 @@ export function NodeDebuggingPage({
               <section className="node-detail-path" aria-labelledby={`node-detail-path-${editingRow.id}`}>
                 <div className="node-detail-path__head">
                   <span id={`node-detail-path-${editingRow.id}`} className="node-detail-meta-label">节点路径</span>
-                  {editingRow.nodePath ? <button className="icon-button" type="button" aria-label="复制节点路径"
+                  {editingRow.nodePath ? <Button {...actionStyle("ghost", "sm")} className="icon-button" htmlType="button" aria-label="复制节点路径"
                     title="复制节点路径" onClick={() => void copyNodePath(editingRow.nodePath)}>
                     <Copy size={14} aria-hidden="true" />
-                  </button> : null}
+                  </Button> : null}
                 </div>
                 {editingRow.nodePath ? <code className="node-detail-path__value" title={editingRow.nodePath}>
                   {editingRow.nodePath.split("/").map((segment, index) => <Fragment key={index}>
@@ -909,7 +907,7 @@ export function NodeDebuggingPage({
                 {canWrite(editingRow) ? (
                   <div className="node-detail-target">
                     <label className="field-label" htmlFor={`node-target-${editingRow.id}`}>目标写入值</label>
-                    <textarea
+                    <Input.TextArea
                       id={`node-target-${editingRow.id}`}
                       aria-label="目标写入值"
                       className={`node-target-editor${isComplexDebugParameter(editingRow) ? " node-complex-target-editor" : ""}`}
@@ -948,15 +946,14 @@ export function NodeDebuggingPage({
                 <SpecRelatedKnowledgeSection key={editingRow.definitionId} specId={editingRow.definitionId} source={relatedKnowledge} />
               ) : null}
               {canRead(editingRow) ? (
-                <button
-                  className="button subtle"
-                  type="button"
+                <Button {...actionStyle("outline")}
+                  htmlType="button"
                   disabled={!connected || Boolean(editingRow.activeOperation)}
                   onClick={() => void session.retryRead(editingRow.id, debuggingActions)}
                 >
                   <RotateCw size={14} aria-hidden="true" />
                   {editingRow.lastWriteOperationId && editingRow.writeOutcome !== "failed" ? "重新回读（不会再次写入）" : "重新读取"}
-                </button>
+                </Button>
               ) : null}
               {editingRow.detailedDescription?.trim() && editingRow.detailedDescription.trim() !== editingRow.description.trim() ? (
                 <details className="node-detail-disclosure">
@@ -1052,6 +1049,6 @@ export function NodeDebuggingPage({
           }}
         />
       ) : null}
-    </div>
+    </div></DesignProvider>
   );
 }

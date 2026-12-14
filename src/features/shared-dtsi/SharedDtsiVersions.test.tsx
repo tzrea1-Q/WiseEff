@@ -16,6 +16,29 @@ const comparison={before:versions[0],after:versions[2],buildInputs:{before:{incl
   semantic:{scope:"ordered-fragment-declarations" as const,before:"a { value = <1>; };",after:"a { /delete-property/ value; value = <3>; };",externalReferences:[]}};
 
 describe("immutable version comparison and authorized usage",()=>{
+  it("reveals the deep-linked historical member on its page without allowing changes", async () => {
+    const members = Array.from({ length: 51 }, (_, i) => ({
+      id: `22222222-2222-4222-8222-${String(i).padStart(12, "0")}`,
+      sourceName: `lib/file-${i}.dtsi`, content: "/ {};", checksum: "fixed", sizeBytes: 5
+    }));
+    const manifest = { schemaVersion: "shared-dtsi/v1", externalReferences: [],
+      members: members.map(({ id, sourceName, checksum, sizeBytes }) => ({ id, sourceName, checksum, sizeBytes, role: "include" })) };
+    const historic = versions[0]!;
+    const api = createApiClient({ baseUrl: "", fetchImpl: async url => new Response(JSON.stringify({
+      item: String(url).includes("/detail")
+        ? { resourceId, name: historic.name, updatedAt: versions[2]!.createdAt, currentVersion: versions[2], draftRevision: null }
+        : { ...historic, members, manifest }
+    })) });
+    render(<SharedDtsiPage apiClient={api} canWrite={false} currentUserId="user"
+      search={`?resource=${resourceId}&version=${historic.id}&member=${members[50]!.id}`} onNavigate={vi.fn()} />);
+    const selected = await screen.findByRole("button", { name: "lib/file-50.dtsi" });
+    expect(selected).toHaveAttribute("aria-current", "true");
+    expect(screen.getByText("2 / 2")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "lib/file-0.dtsi" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "保存草稿" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "引用到项目" })).not.toBeInTheDocument();
+  });
+
   it("keeps the historical version when starting a project reference",async()=>{
     const navigate=vi.fn(),historic=versions[0]!;
     const api=createApiClient({baseUrl:"",fetchImpl:async(url:string|URL|Request)=>new Response(JSON.stringify(String(url).includes("/detail")

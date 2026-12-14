@@ -693,7 +693,11 @@ describe("/debugging-admin API mode", () => {
     await screen.findByText("Fast charge current");
     await userEvent.click(within(findTableRowByText("Fast charge current")).getByRole("button", { name: /：更多$/ }));
     await userEvent.click(screen.getByRole("menuitem", { name: /禁用 Fast charge current/ }));
-    fireEvent.click(screen.getByRole("button", { name: /^禁用$/ }));
+    const confirmation = screen.getByRole("dialog", { name: /禁用节点/ });
+    const disable = within(confirmation).getByRole("button", { name: "禁用" });
+    expect(disable).toHaveAttribute("data-destructive", "true");
+    expect(apiClient.patch).not.toHaveBeenCalled();
+    fireEvent.click(disable);
 
     await waitFor(() =>
       expect(apiClient.patch).toHaveBeenCalledWith(

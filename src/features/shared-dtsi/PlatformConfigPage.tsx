@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useMemo, useState, type ComponentProps } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useState, type MouseEvent } from "react";
 import { ArrowLeft } from "lucide-react";
 import type { DtsPlatformDraft, DtsPlatformVersion, DtsPlatformVersionSummary } from "@wiseeff/dto-schemas";
 import { buildParameterAdminOrganizationPath } from "@/application/parameters/parameterAdminOrganizationPath";
@@ -6,7 +6,9 @@ import { DataTable } from "@/components/admin/DataTable";
 import { SearchField } from "@/components/common/SearchField";
 import { SectionEmpty, SectionError, SectionSkeleton } from "@/components/common/SectionState";
 import { AdminListPage } from "@/components/layout/AdminListPage";
-import { Button } from "@/components/ui/button";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { Button, type ButtonProps } from "antd";
 import { formatAbsolute } from "@/domain/format/formatDateTime";
 import type { ApiClient } from "@/infrastructure/http/apiClient";
 import { createDtsPlatformVersionClient } from "@/infrastructure/http/dtsPlatformVersionClient";
@@ -42,13 +44,13 @@ function resourcePath(search: string, entries: Record<string, string>, shared = 
   return buildParameterAdminOrganizationPath("sources", next.toString());
 }
 
-function RouteLink({ href, onNavigate, children, ...props }: ComponentProps<"a"> & { href: string; onNavigate: Navigation["onNavigate"] }) {
-  return <a {...props} href={href} onClick={event => handleSpaLinkClick(event, href, onNavigate)}>{children}</a>;
+function RouteLink({ href, onNavigate, children, ...props }: ButtonProps & { href: string; onNavigate: Navigation["onNavigate"] }) {
+  return <Button {...props} href={href} onClick={(event: MouseEvent<HTMLAnchorElement>) => handleSpaLinkClick(event, href, onNavigate)}>{children}</Button>;
 }
 
 function BackToList({ search, onNavigate }: Navigation) {
-  return <Button variant="outline" size="sm" asChild><RouteLink href={resourcePath(search, {})} onNavigate={onNavigate}
-    aria-label="返回平台列表"><ArrowLeft aria-hidden="true" />返回</RouteLink></Button>;
+  return <RouteLink {...actionStyle("outline", "sm")} href={resourcePath(search, {})} onNavigate={onNavigate}
+    aria-label="返回平台列表"><ArrowLeft size={16} aria-hidden="true" />返回</RouteLink>;
 }
 
 // Key results by the read that produced them, including its client, before rendering or acting on them.
@@ -76,9 +78,9 @@ function Pager({ page, total, label, onPage }: { page: number; total?: number; l
   useEffect(() => { if (last !== undefined && page > last) change(last); }, [page, last]);
   if (!last || last === 1 || page > last) return null;
   return <nav className="shared-dtsi-pagination" aria-label={label}>
-    <Button variant="outline" size="sm" disabled={page === 1} onClick={() => onPage(page - 1)}>上一页</Button>
+    <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={page === 1} onClick={() => onPage(page - 1)}>上一页</Button>
     <span>{page} / {last}</span>
-    <Button variant="outline" size="sm" disabled={page === last || page * pageSize > 100_000} onClick={() => onPage(page + 1)}>下一页</Button>
+    <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={page === last || page * pageSize > 100_000} onClick={() => onPage(page + 1)}>下一页</Button>
   </nav>;
 }
 
@@ -88,17 +90,16 @@ function PlatformList({ search, registry, canWrite, onNavigate }: Omit<Workspace
   const read = useCallback(() => registry.listPlatforms(query, (page - 1) * pageSize, pageSize), [registry, query, page]);
   const { data, error, loading, retry } = usePlatformRead(read, "无法读取平台列表。");
   return <div className="shared-dtsi-page"><AdminListPage label="平台 config.dts" headerContent={<h1>平台 config.dts</h1>}
-    headerActions={canWrite && <Button asChild><RouteLink href={resourcePath(search, { new: "1" })} onNavigate={onNavigate}>新建平台</RouteLink></Button>}
+    headerActions={canWrite && <RouteLink {...actionStyle("primary")} href={resourcePath(search, { new: "1" })} onNavigate={onNavigate}>新建平台</RouteLink>}
     filterBar={<SearchField className="shared-dtsi-list-search" ariaLabel="搜索平台" placeholder="搜索平台名称" maxLength={160}
       value={query} onValueChange={platformQuery => onNavigate(resourcePath(search, { platformQuery, platformPage: "" }))} />}
     tableState={loading ? <SectionSkeleton label="正在加载平台列表" /> : error ? <SectionError message={error} onRetry={retry} /> : undefined}
     table={{ rows: data?.items ?? [], rowKey: row => row.name, pageSize, fluid: true, ariaLabel: "平台列表", columns: [
-      { key: "name", header: "平台名称", render: row => <Button asChild variant="link"><RouteLink href={resourcePath(search, { platform: row.name })}
-        onNavigate={onNavigate} title={row.name}>{row.name}</RouteLink></Button> },
+      { key: "name", header: "平台名称", render: row => <RouteLink {...actionStyle("link")} href={resourcePath(search, { platform: row.name })}
+        onNavigate={onNavigate} title={row.name}>{row.name}</RouteLink> },
       { key: "version", header: "最新发布版本", render: row => row.currentVersion ? `v${row.currentVersion.version}` : "尚未发布" },
-      { key: "draft", header: "草稿", render: row => row.draftRevision === null ? "—" : <Button asChild variant="link">
-        <RouteLink href={resourcePath(search, { platform: row.name, ...(canWrite ? { edit: "1" } : { draft: "1" }) })}
-          onNavigate={onNavigate}>{canWrite ? "继续编辑草稿" : "查看草稿"}</RouteLink></Button> },
+      { key: "draft", header: "草稿", render: row => row.draftRevision === null ? "—" : <RouteLink {...actionStyle("link")} href={resourcePath(search, { platform: row.name, ...(canWrite ? { edit: "1" } : { draft: "1" }) })}
+          onNavigate={onNavigate}>{canWrite ? "继续编辑草稿" : "查看草稿"}</RouteLink> },
       { key: "updatedAt", header: "最后修改", render: row => formatAbsolute(row.updatedAt) }
     ] }}
     emptyState={{ title: query ? "没有匹配的平台" : "暂无平台配置",
@@ -112,15 +113,12 @@ function PlatformHistory({ platform, registry, search, onNavigate }: Omit<Worksp
   const read = useCallback(() => registry.history(platform, (page - 1) * pageSize, pageSize), [registry, platform, page]);
   const { data, error, loading, retry } = usePlatformRead(read, "无法读取平台版本历史。");
   return <section className="shared-dtsi-page platform-config-page" aria-label="平台版本历史">
-    <header className="shared-dtsi-header"><div className="shared-dtsi-heading"><Button variant="outline" size="sm" asChild>
-      <RouteLink href={resourcePath(search, { platform })} onNavigate={onNavigate}><ArrowLeft aria-hidden="true" />返回平台详情</RouteLink>
-    </Button><h1>{platform} · 版本历史</h1></div></header>
+    <header className="shared-dtsi-header"><div className="shared-dtsi-heading"><RouteLink {...actionStyle("outline", "sm")} href={resourcePath(search, { platform })} onNavigate={onNavigate}><ArrowLeft size={16} aria-hidden="true" />返回平台详情</RouteLink><h1>{platform} · 版本历史</h1></div></header>
     {loading ? <SectionSkeleton label="正在加载版本历史" /> : error ? <SectionError message={error} onRetry={retry} /> :
       <DataTable rows={data?.items ?? []} rowKey={row => row.id} fluid pageSize={pageSize} ariaLabel="平台已发布版本"
         emptyState={<SectionEmpty title="尚无已发布版本" message="发布平台草稿后，可在这里打开配置的历史版本。" />}
         columns={[
-          { key: "version", header: "版本", render: row => <Button asChild variant="link">
-            <RouteLink href={resourcePath(search, { platform, version: row.id })} onNavigate={onNavigate}>v{row.version}</RouteLink></Button> },
+          { key: "version", header: "版本", render: row => <RouteLink {...actionStyle("link")} href={resourcePath(search, { platform, version: row.id })} onNavigate={onNavigate}>v{row.version}</RouteLink> },
           { key: "pins", header: "固定 DTSI 资源包", render: row => `${row.pins.length} 个` },
           { key: "createdAt", header: "发布时间", render: row => formatAbsolute(row.createdAt) }
         ]} />}
@@ -156,12 +154,11 @@ function PlatformDetail({ platform, search, onNavigate, registry, shared, canWri
     <header className="shared-dtsi-header"><div className="shared-dtsi-heading"><BackToList search={search} onNavigate={onNavigate} />
       <h1>{platform}</h1></div>
       <div className="shared-dtsi-config-actions">
-        <Button variant="outline" size="sm" asChild><RouteLink href={resourcePath(search, { platform, tab: "versions" })}
-          onNavigate={onNavigate}>版本历史</RouteLink></Button>
-        {data?.historical || error && (versionId || showDraft) ? <Button variant="outline" size="sm" asChild>
-          <RouteLink href={resourcePath(search, { platform })} onNavigate={onNavigate}>查看最新版本</RouteLink></Button>
-          : canWrite && data ? <Button size="sm" asChild><RouteLink href={resourcePath(search, { platform, edit: "1" })}
-            onNavigate={onNavigate}>{data.draft ? "继续编辑草稿" : "编辑平台配置"}</RouteLink></Button> : null}
+        <RouteLink {...actionStyle("outline", "sm")} href={resourcePath(search, { platform, tab: "versions" })}
+          onNavigate={onNavigate}>版本历史</RouteLink>
+        {data?.historical || error && (versionId || showDraft) ? <RouteLink {...actionStyle("outline", "sm")} href={resourcePath(search, { platform })} onNavigate={onNavigate}>查看最新版本</RouteLink>
+          : canWrite && data ? <RouteLink {...actionStyle("primary", "sm")} href={resourcePath(search, { platform, edit: "1" })}
+            onNavigate={onNavigate}>{data.draft ? "继续编辑草稿" : "编辑平台配置"}</RouteLink> : null}
       </div>
     </header>
     {loading ? <SectionSkeleton label="正在加载平台配置" /> : error ? <SectionError message={error} onRetry={retry} /> : data &&
@@ -195,7 +192,11 @@ function PlatformEdit({ platform, search, onNavigate, registry, shared }: Omit<W
     onDiscarded={() => onNavigate(resourcePath(search, platform && data.head ? { platform } : {}))} />;
 }
 
-export function PlatformConfigPage({ apiClient, canWrite, search, onNavigate }: Props) {
+export function PlatformConfigPage(props: Props) {
+  return <DesignProvider><PlatformConfigWorkspace {...props} /></DesignProvider>;
+}
+
+function PlatformConfigWorkspace({ apiClient, canWrite, search, onNavigate }: Props) {
   const clients = useMemo(() => apiClient ? { registry: createDtsPlatformVersionClient(apiClient), shared: createSharedDtsiClient(apiClient) } : null, [apiClient]);
   if (!clients) return <section className="shared-dtsi-page"><h1>平台 config.dts</h1><p role="status">平台配置需要 API 模式和有效登录。</p></section>;
   const params = new URLSearchParams(search);

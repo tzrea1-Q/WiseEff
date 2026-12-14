@@ -1,3 +1,6 @@
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { CheckCircle2, Info } from "lucide-react";
 import { SectionEmpty } from "@/components/common/SectionState";
@@ -126,7 +129,7 @@ export function WorkbenchSourceCanvas({
     line.scrollIntoView({ block: "center", behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   }
   return (
-    <main className="configuration-workbench__source" aria-label={`${selectedConfigSetName} · ${workingEditor && canvasMode === "working" ? "" : "只读 "}${sourceFormatLabel} 源码`} ref={sourceRegionRef} tabIndex={-1}>
+    <DesignProvider><main className="configuration-workbench__source" aria-label={`${selectedConfigSetName} · ${workingEditor && canvasMode === "working" ? "" : "只读 "}${sourceFormatLabel} 源码`} ref={sourceRegionRef} tabIndex={-1}>
       {selectedMember || (canvasMode === "candidate" && candidateId) ? (
         <header className="configuration-workbench__source-head">
           <div>
@@ -145,17 +148,13 @@ export function WorkbenchSourceCanvas({
           {canvasMode !== "working" ? (
             <div className="configuration-workbench__mode-actions">
               {canvasMode !== "candidate" && canvasMode !== "unified-diff" ? (
-                <button
-                  className="button subtle"
-                  type="button"
+                <Button {...actionStyle("outline", "sm")} htmlType="button"
                   onClick={() => onEnterCanvasMode("unified-diff", historyVersionId)}
                 >
                   对比
-                </button>
+                </Button>
               ) : null}
-              <button
-                className="button subtle"
-                type="button"
+              <Button {...actionStyle("outline", "sm")} htmlType="button"
                 onClick={onExitSpecialCanvasMode}
                 aria-label={
                   canvasMode === "history"
@@ -170,7 +169,7 @@ export function WorkbenchSourceCanvas({
                   : canvasMode === "candidate"
                     ? "返回工作配置"
                     : "退出对比"}
-              </button>
+              </Button>
             </div>
           ) : null}
         </header>
@@ -196,13 +195,12 @@ export function WorkbenchSourceCanvas({
           <Info size={20} aria-hidden="true" />
           <strong>源码读取失败</strong>
           <p>{presentErrorMessage(sourceError || modeSourceError, "源码加载失败。")}</p>
-          <button
-            className="button subtle configuration-workbench__retry"
-            type="button"
+          <Button {...actionStyle("outline", "sm")} htmlType="button"
+            className="configuration-workbench__retry"
             onClick={() => (sourceError ? onSourceRetry() : onClearModeSourceError())}
           >
             重试源码
-          </button>
+          </Button>
         </div>
       ) : null}
       {!sourceLoading && !modeSourceLoading && !sourceError && !modeSourceError && !selectedMember && canvasMode !== "candidate" ? (
@@ -234,13 +232,12 @@ export function WorkbenchSourceCanvas({
         <div className="configuration-workbench__source-state" role="status">
           <strong>源码内容为空</strong>
           <p>当前活跃版本没有可显示的源码内容；可重试或在「配置组成」中查看该文件的版本历史。</p>
-          <button
-            className="button subtle configuration-workbench__retry"
-            type="button"
+          <Button {...actionStyle("outline", "sm")} htmlType="button"
+            className="configuration-workbench__retry"
             onClick={onSourceRetry}
           >
             重试源码
-          </button>
+          </Button>
         </div>
       ) : null}
       {!sourceLoading &&
@@ -299,8 +296,8 @@ export function WorkbenchSourceCanvas({
         <section className="configuration-workbench__diff-panel" aria-label={canvasMode === "candidate" ? "来源更新差异" : "统一差异对比"}>
           {changeStarts.length > 0 ? <nav className="configuration-workbench__diff-nav" aria-label="差异导航">
             <span>{changeStarts.length} 处变更</span>
-            <button className="button subtle" type="button" disabled={activeChange <= 0} onClick={() => focusChange(activeChange - 1)}>上一处变更</button>
-            <button className="button subtle" type="button" disabled={activeChange >= changeStarts.length - 1} onClick={() => focusChange(activeChange + 1)}>下一处变更</button>
+            <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={activeChange <= 0} onClick={() => focusChange(activeChange - 1)}>上一处变更</Button>
+            <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={activeChange >= changeStarts.length - 1} onClick={() => focusChange(activeChange + 1)}>下一处变更</Button>
             {activeChange >= 0 ? <span role="status">第 {activeChange + 1} / {changeStarts.length} 处</span> : null}
           </nav> : null}
           <pre className="configuration-workbench__diff">
@@ -313,6 +310,6 @@ export function WorkbenchSourceCanvas({
           </pre>
         </section>
       ) : null}
-    </main>
+    </main></DesignProvider>
   );
 }

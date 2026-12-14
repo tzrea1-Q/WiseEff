@@ -37,6 +37,14 @@ Prefer Ant Design 6 on new lazy business surfaces. Keep React data ownership, ro
 4. In the first production comparison, summing unique scripts with gzip level 9, startup dropped from 849365 to 832283 bytes. After startup the first project parameters visit went from 289861 to 323631 bytes and the change center from 46455 to 152945 bytes. Opening initialization directly adds up to 117177 bytes. Shared chunks can reduce subsequent transfers. Measure real latency separately.
 5. Assess debugging, source and shared controls next. Check startup dependencies and large file operations before deciding which specialized controls to retain.
 
+## P4 batch 4 · Debugging, hot reload and source management
+
+1. Start from 910e320. Check production imports before registering controls. Defer the legacy debugging page, its operation history and five parameter administration components with no non-test consumer. Verify that the application entry still excludes Ant Design.
+2. Migrate node debugging, host pairing, DTS reload and administration. Preserve keyboard selection, project isolation, read-only status, preflight, risk acknowledgement and the separate device confirmation. Exercise these flows with simulated data only.
+3. Move project source, shared DTSI and platform actions to the same theme. Keep the code editor, tree navigation and browser directory picker. Check top-level paths, paging, duplicate detection, unsaved edits, revision conflicts and full-batch writes.
+4. Verify light and dark desktop layouts, large lists, build size, affected tests and required CI. Keep current screenshot tolerances. Roll back this batch together with its usage inventory if necessary. No data conversion is needed.
+5. Next, inventory remaining shared controls and the log analysis and knowledge surfaces. Check entry dependencies before extracting shared controls.
+
 ## Documentation Impact Matrix
 
 | Reader | Impact |

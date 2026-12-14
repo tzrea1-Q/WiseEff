@@ -1,3 +1,6 @@
+import { Button, Checkbox } from "antd";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { ProjectSelectControl, useProjectPath } from "@/components/common/ProjectTree";
 import { useCallback, useEffect, useMemo, useId, useRef, useState } from "react";
 import { X } from "lucide-react";
@@ -5,7 +8,6 @@ import { detectDeviceTargets } from "@/application/bridge/detectDeviceTargets";
 import { NavigatorWorkbench } from "@/components/layout/NavigatorWorkbench";
 import { TabPanel } from "@/components/ui/tab-panel";
 import { ViewSwitch } from "@/components/ui/view-switch";
-import { Button } from "@/components/ui/button";
 
 import type { DtsReloadRepository } from "@/application/ports/DtsReloadRepository";
 import type { DtsReloadCandidate } from "@/domain/dtsReload/types";
@@ -575,22 +577,20 @@ export function DtsReloadPage({
     || connectedTargetRef;
 
   useTopBarActions(
-    <div className="device-pill">
+    <DesignProvider><div className="device-pill">
       <span className={connectedTargetRef ? "live-dot" : "idle-dot"} />
       {connectedTargetRef
         ? `已连接：${connectedTargetLabel}`
         : detectingTargets
           ? "检测中..."
           : "未连接设备"}
-      <button
-        className="link-button"
-        type="button"
+      <Button {...actionStyle("link", "sm")} htmlType="button" className="link-button"
         disabled={!detectTargets || historyRunLoading || deploying || restoring}
         onClick={() => void runDetectTargets({ manual: true })}
       >
         重新检测
-      </button>
-    </div>,
+      </Button>
+    </div></DesignProvider>,
     [connectedTargetLabel, connectedTargetRef, detectTargets, detectingTargets, protocol, runDetectTargets, historyRunLoading, deploying, restoring]
   );
 
@@ -662,7 +662,7 @@ export function DtsReloadPage({
   const projectName = projectPath(projectId, projects.find(project => project.id === projectId)?.name ?? projectId);
 
   return (
-    <div className="workbench-page dts-reload-page">
+    <DesignProvider><div className="workbench-page dts-reload-page">
       <div className="debugging-workbench-content">
         {!canStartRun ? (
           <p role="status" className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
@@ -673,7 +673,7 @@ export function DtsReloadPage({
         {visiblePageError ? (
           <p role="alert" className="rounded-md border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-950">
             {visiblePageError}
-            {candidates.length === 0 ? <button type="button" className="button subtle" disabled={loading} onClick={() => void session.loadCandidates(repository)}>重新加载参数</button> : null}
+            {candidates.length === 0 ? <Button {...actionStyle("outline")} htmlType="button" disabled={loading} onClick={() => void session.loadCandidates(repository)}>重新加载参数</Button> : null}
           </p>
         ) : null}
         {statusMessage && activeTab === "result" ? <p role="status" className="dts-reload-info">{statusMessage}</p> : null}
@@ -691,9 +691,9 @@ export function DtsReloadPage({
                 : ""}
               。本轮托盘未自动勾选，以免带入未改动的基线值。
             </span>
-            <button type="button" className="button subtle" onClick={clearHandoffFilter}>
+            <Button {...actionStyle("outline")} htmlType="button" onClick={clearHandoffFilter}>
               显示全部
-            </button>
+            </Button>
           </div>
         ) : null}
 
@@ -719,8 +719,7 @@ export function DtsReloadPage({
             <span className="dts-reload-selection-count">已选 {selectedCandidates.length} 项</span>
             {primaryAction}
           </div>}
-          primaryAction={canStartRun ? <Button
-                  data-primary-action="true"
+          primaryAction={canStartRun ? <Button {...actionStyle("primary")} htmlType="button"
                   aria-label={
                     starting ? "预检中" : `启动预检（${selectedCandidates.length}）`
                   }
@@ -768,9 +767,8 @@ export function DtsReloadPage({
             <ul className="bridge-target-picker__list">
               {targetsForSelectedBridge.map((target) => (
                 <li key={`${target.bridgeId ?? "any"}:${target.targetRef}`}>
-                  <button
-                    type="button"
-                    className={cn("button subtle", targetRef === target.targetRef ? "is-active" : undefined)}
+                  <Button {...actionStyle("outline")} htmlType="button"
+                    className={targetRef === target.targetRef ? "is-active" : undefined}
                     disabled={!canStartRun}
                     aria-pressed={targetRef === target.targetRef}
                     onClick={() => {
@@ -779,7 +777,7 @@ export function DtsReloadPage({
                     }}
                   >
                     {target.label?.trim() || target.targetRef}
-                  </button>
+                  </Button>
                 </li>
               ))}
             </ul>
@@ -788,15 +786,14 @@ export function DtsReloadPage({
 
         {residueError ? <p role="alert" className="dts-reload-info dts-reload-info--error">
           暂时无法获取设备调试状态。
-          <button type="button" className="button subtle" onClick={() => void session.loadResidue(repository)}>重试</button>
+          <Button {...actionStyle("outline")} htmlType="button" onClick={() => void session.loadResidue(repository)}>重试</Button>
         </p> : null}
         {rebootSent ? <p role="status" className="dts-reload-info">已发送重启指令。设备启动后请重新检测。</p> : null}
         {currentResidue && !residueLoading && !residueError ? (
           <div className="dts-reload-info" role="region" aria-label="调试值恢复">
             <ResidueIndicator />
             {protocol === "hdc" && canStartRun && connectedBridgeId === bridgeId ? (
-              <Button
-                variant="outline"
+              <Button {...actionStyle("outline")} htmlType="button"
                 title={`立即重启 ${connectedTargetLabel}，设备将暂时断开`}
                 disabled={restoring || starting || deploying || historyRunLoading || detectingTargets}
                 onClick={() => void session.rebootTarget(repository)}
@@ -890,9 +887,7 @@ export function DtsReloadPage({
                                 </span>
                               ) : null}
                             </div>
-                            <button
-                              type="button"
-                              className="button subtle"
+                            <Button {...actionStyle("outline")} htmlType="button"
                               aria-label={`移出本轮重载 ${candidate.displayName || candidate.propertyKey}`}
                               disabled={starting || !canStartRun}
                               onClick={() => {
@@ -912,7 +907,7 @@ export function DtsReloadPage({
                             >
                               <X size={15} strokeWidth={1.9} aria-hidden="true" />
                               移除
-                            </button>
+                            </Button>
                           </div>
                           <div
                             className="dts-binding-draft-tray__diff"
@@ -928,32 +923,28 @@ export function DtsReloadPage({
                               此参数需要额外授权{candidate.sensitiveMatch.requiresConfirmation ? "，并需明确确认" : ""}。
                             </p>
                           ) : null}
-                          <button type="button" className="button subtle" disabled={starting || !canStartRun}
+                          <Button {...actionStyle("outline")} htmlType="button" disabled={starting || !canStartRun}
                             aria-label={`编辑本轮 ${candidate.displayName || candidate.propertyKey}`}
-                            onClick={() => openCandidateEditor(candidate)}>编辑调试值</button>
+                            onClick={() => openCandidateEditor(candidate)}>编辑调试值</Button>
                         </article>
                       );
                     })}
                   </div>
 
                   {selectedHasCriticalSensitive ? (
-                    <label className="dts-reload-critical-confirm">
-                      <input
-                        type="checkbox"
-                        checked={criticalConfirmed}
-                        onChange={(event) => session.setCriticalConfirmed(event.target.checked)}
-                        aria-label="确认关键风险参数重载"
-                      />
+                    <Checkbox className="dts-reload-critical-confirm"
+                      checked={criticalConfirmed}
+                      onChange={(event) => session.setCriticalConfirmed(event.target.checked)}
+                      aria-label="确认关键风险参数重载"
+                    >
                       <span>
                         我确认本轮包含关键风险参数。调试值不会写回参数库；设备部署仍需单独确认。
                       </span>
-                    </label>
+                    </Checkbox>
                   ) : null}
 
                   <div className="binding-draft-submission__actions dts-reload-run-tray__actions">
-                    <button
-                      type="button"
-                      className="button subtle"
+                    <Button {...actionStyle("outline")} htmlType="button"
                       disabled={starting}
                       onClick={() => guardBatchChange(() => {
                         setEditingBindingId(null);
@@ -961,10 +952,8 @@ export function DtsReloadPage({
                       })}
                     >
                       重置为基线
-                    </button>
-                    <button
-                      type="button"
-                      className="button subtle"
+                    </Button>
+                    <Button {...actionStyle("outline")} htmlType="button"
                       disabled={starting}
                       onClick={() => guardBatchChange(() => {
                         setEditingBindingId(null);
@@ -974,14 +963,14 @@ export function DtsReloadPage({
                       })}
                     >
                       清空本轮
-                    </button>
+                    </Button>
                   </div>
                 </section>
               </div>
             ) : (
               <div className="dts-reload-tab-empty">
                 <p>本轮还没有参数。请在参数目录中选择或编辑参数。</p>
-                <Button variant="outline" onClick={() => setActiveTab("candidates")}>前往参数目录</Button>
+                <Button {...actionStyle("outline")} htmlType="button" onClick={() => setActiveTab("candidates")}>前往参数目录</Button>
               </div>
             )}
           </TabPanel>
@@ -1056,7 +1045,7 @@ export function DtsReloadPage({
             ) : (
               <div className="dts-reload-tab-empty">
                 <p>暂无运行结果。启动预检后可在这里查看结果，也可以从运行历史中选择记录。</p>
-                <Button variant="outline" onClick={() => setActiveTab("history")}>查看运行历史</Button>
+                <Button {...actionStyle("outline")} htmlType="button" onClick={() => setActiveTab("history")}>查看运行历史</Button>
               </div>
             )}
           </TabPanel>
@@ -1170,6 +1159,6 @@ export function DtsReloadPage({
           onConfirm={() => void session.confirmDeploy(repository)}
         />
       </div>
-    </div>
+    </div></DesignProvider>
   );
 }

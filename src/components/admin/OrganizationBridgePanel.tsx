@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Button, Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { DataTable } from "./DataTable";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { SectionEmpty, SectionError, SectionSkeleton } from "@/components/common/SectionState";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { SearchField } from "@/components/common/SearchField";
 import { SelectControl } from "@/components/common/SelectControl";
 import { formatAbsolute } from "@/domain/format/formatDateTime";
@@ -19,6 +19,7 @@ export function OrganizationBridgePanel({ enabled, actions = defaultActions, rea
   onNavigate?: (path: string) => void;
   actions?: { list(): Promise<OrganizationDeviceBridge[]>; revoke(id: string, reason: string): Promise<OrganizationDeviceBridge>; rename?(id: string, label: string): Promise<OrganizationDeviceBridge> };
 }) {
+  const reasonId = useId();
   const [items, setItems] = useState<OrganizationDeviceBridge[] | null>(null);
   const [error, setError] = useState("");
   const [selection, setSelection] = useState<{ item: OrganizationDeviceBridge; action: "rename" | "revoke" } | null>(null);
@@ -57,11 +58,11 @@ export function OrganizationBridgePanel({ enabled, actions = defaultActions, rea
     finally { setPending(false); }
   }
   if (!enabled) return <SectionEmpty title="设备代理治理需要管理员权限与 API 模式" message="请在已连接后台的组织管理页面操作。" />;
-  return <section className="grid gap-4" aria-label="组织设备代理">
+  return <DesignProvider><section className="grid gap-4" aria-label="组织设备代理">
     <p className="text-sm text-muted-foreground">查看成员的设备代理配对。{readOnly ? "当前组织仅可查看。" : "撤销后，原连接和凭据立即失效。"}</p>
     <div className="flex flex-wrap items-center gap-3"><SearchField ariaLabel="搜索设备代理" placeholder="搜索成员、机器或代理编号" value={query} onValueChange={setQuery} />
       <SelectControl ariaLabel="筛选设备代理状态" value={status} onValueChange={setStatus} options={[{ value: "all", label: "全部状态" }, { value: "online", label: "在线" }, { value: "offline", label: "离线" }, { value: "revoked", label: "已撤销" }]} />
-      <Button variant="outline" disabled={pending || loading} onClick={() => void load()}>{loading ? "刷新中…" : "刷新目录"}</Button></div>
+      <Button {...actionStyle("outline")} htmlType="button" disabled={pending || loading} onClick={() => void load()}>{loading ? "刷新中…" : "刷新目录"}</Button></div>
     {error ? <SectionError message={error} onRetry={() => void load()} /> : null}
     {!items ? !error && <SectionSkeleton label="正在加载设备代理" /> :
       <DataTable rows={items.filter(item => `${item.ownerName ?? ""} ${item.ownerUserId} ${item.machineLabel} ${item.id}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
@@ -73,16 +74,16 @@ export function OrganizationBridgePanel({ enabled, actions = defaultActions, rea
         { key: "seen", header: "最后活动", render: item => item.lastSeenAt ? formatAbsolute(item.lastSeenAt) : "尚无活动" },
         { key: "revoked", header: "撤销时间", render: item => item.revokedAt ? formatAbsolute(item.revokedAt) : "—" }
       ]} renderRowActions={readOnly ? undefined : item => <div className="flex flex-wrap gap-2">
-        {actions.rename ? <Button variant="outline" size="sm" disabled={pending || loading} onClick={() => open(item, "rename")}>更正设备名称</Button> : null}
-        {!item.revokedAt ? <Button variant="outline" size="sm" disabled={pending || loading} onClick={() => open(item, "revoke")}>撤销配对</Button> : null}
+        {actions.rename ? <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={pending || loading} onClick={() => open(item, "rename")}>更正设备名称</Button> : null}
+        {!item.revokedAt ? <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={pending || loading} onClick={() => open(item, "revoke")}>撤销配对</Button> : null}
       </div>} />}
     <ConfirmDialog open={!!selected && !readOnly} title={renaming ? "更正设备名称" : "撤销设备代理配对？"} tone={renaming ? "primary" : "danger"}
       confirmLabel={renaming ? "保存名称" : "撤销配对"} pending={pending} confirmDisabled={!canSubmit} error={mutationError}
       description={renaming
         ? <>更正“{selected?.ownerName ?? selected?.ownerUserId}”名下设备“{selected?.machineLabel}”（{selected?.id}）的显示名称。</>
         : <>将撤销“{selected?.ownerName ?? selected?.ownerUserId}”的“{selected?.machineLabel}”（{selected?.id}）。该电脑的现有连接和凭据将失效，重新使用需由成员重新配对。</>}
-      extra={renaming ? <label className="grid gap-2">设备名称<Input value={value} disabled={pending} onChange={event => setValue(event.target.value)} /></label>
-        : <label className="grid gap-2">撤销原因<Textarea value={value} maxLength={500} disabled={pending} onChange={event => setValue(event.target.value)} /></label>}
+      extra={renaming ? <label className="grid gap-2">设备名称<Input data-slot="input" value={value} disabled={pending} onChange={event => setValue(event.target.value)} /></label>
+        : <label className="grid gap-2" htmlFor={reasonId}>撤销原因<Input.TextArea id={reasonId} data-slot="textarea" value={value} maxLength={500} disabled={pending} onChange={event => setValue(event.target.value)} /></label>}
       onCancel={() => setSelection(null)} onConfirm={() => void save()} />
-  </section>;
+  </section></DesignProvider>;
 }

@@ -136,7 +136,7 @@ describe("project source drafts", () => {
     expect(preview.getByRole("status")).toHaveTextContent("新增 2 个，覆盖 0 个");
     fireEvent.click(preview.getByText("取消"));
     expect(screen.getByLabelText("源码")).toHaveValue("before");
-    expect(screen.getByText("保存草稿")).toBeDisabled();
+    expect(screen.getByRole("button", {name:"保存草稿"})).toBeDisabled();
     fireEvent.change(picker,{target:{files:inputs}});
     fireEvent.click(await screen.findByText("确认导入并覆盖 1 个文件"));
     fireEvent.click(screen.getByText("保存草稿"));
@@ -147,6 +147,59 @@ describe("project source drafts", () => {
     ]);
   });
 
+  it("pages directory previews without dropping hidden import paths or losing an appended selection", async () => {
+    const client = api({...base, members: Array.from({length:30}, (_, i) => ({
+      id:"pin-" + i, sourceName:"pin-" + i + ".h", role:"include" as const, content:"original"
+    }))});
+    setup(client);
+    const files = Array.from({length:31}, (_, i) => file("lcdkit3.0/sky/" + i + ".dtsi", "body-" + i));
+    fireEvent.change(await screen.findByLabelText("选择项目源码目录"), {target:{files}});
+    const paths = within(await screen.findByRole("dialog", {name:"预览目录导入"}));
+    expect(paths.getByLabelText("导入路径").children).toHaveLength(30);
+    fireEvent.click(within(paths.getByLabelText("导入路径分页")).getByRole("button", {name:"下一页"}));
+    expect(paths.getByLabelText("导入路径").children).toHaveLength(1);
+    expect(paths.getByText("lcdkit3.0/sky/30.dtsi")).toBeVisible();
+    fireEvent.click(paths.getByLabelText("仅导入目录内容"));
+    expect(paths.getByText("sky/0.dtsi")).toBeVisible();
+    fireEvent.click(paths.getByLabelText("保留所选目录"));
+    fireEvent.click(paths.getByRole("button", {name:"确认导入"}));
+    const selected = screen.getByText("lcdkit3.0/sky/0.dtsi").closest("button");
+    expect(selected).toHaveAttribute("aria-current", "true");
+    expect(screen.getByLabelText("源码")).toHaveValue("body-0");
+    fireEvent.click(screen.getByText("保存草稿"));
+    await screen.findByText("项目源码草稿已保存。");
+    const saved = client.save.mock.calls[0]![2];
+    expect(saved.members).toHaveLength(61);
+    expect(saved.members.at(-1)).toMatchObject({sourceName:"lcdkit3.0/sky/30.dtsi", content:"body-30"});
+  });
+
+  it("keeps a prefix selection across pages and applies select-all to every matching path only", async () => {
+    const client = api({...base, requiredPrivatePaths:["pin.h", "sky/30.dtsi"], members:[
+      {id:"pin", sourceName:"pin.h", role:"include", content:"pin"},
+      ...Array.from({length:31}, (_, i) => ({
+        id:"sky-" + i, sourceName:"sky/" + i + ".dtsi", role:"include" as const, content:"text"
+      }))
+    ]});
+    setup(client);
+    fireEvent.click(await screen.findByText("批量添加前缀"));
+    const paths = within(screen.getByRole("dialog",{name:"批量添加前缀"}));
+    fireEvent.click(paths.getByLabelText("sky/0.dtsi"));
+    fireEvent.click(within(paths.getByLabelText("待移动文件分页")).getByRole("button", {name:"下一页"}));
+    fireEvent.click(paths.getByLabelText("sky/30.dtsi"));
+    expect(paths.getByText("已选 2 个文件")).toBeVisible();
+    fireEvent.change(paths.getByLabelText("筛选待移动文件"), {target:{value:"sky/"}});
+    expect(paths.getByLabelText("sky/0.dtsi")).toBeChecked();
+    fireEvent.click(paths.getByLabelText("全选筛选结果（31）"));
+    expect(paths.getByText("已选 31 个文件")).toBeVisible();
+    fireEvent.change(paths.getByLabelText("目录前缀"), {target:{value:"lcdkit3.0"}});
+    fireEvent.click(paths.getByText("应用前缀"));
+    fireEvent.click(screen.getByText("保存草稿"));
+    await screen.findByText("项目源码草稿已保存。");
+    const saved = client.save.mock.calls[0]![2];
+    expect(saved.requiredPrivatePaths).toEqual(["pin.h","lcdkit3.0/sky/30.dtsi"]);
+    expect(saved.members.map(file => file.sourceName)).toEqual(["pin.h", ...Array.from({length:31}, (_, i) => "lcdkit3.0/sky/" + i + ".dtsi")]);
+  });
+
   it("blocks using a file as a parent directory during import and batch moves", async () => {
     const client = api({...base, members:[
       {id:"pin", sourceName:"pin.dtsi", role:"include", content:"original"},
@@ -155,12 +208,12 @@ describe("project source drafts", () => {
     setup(client);
     fireEvent.change(await screen.findByLabelText("选择项目源码目录"), {target:{files:[file("pin.dtsi/new.h","new")]}});
     expect(await screen.findByRole("alert")).toHaveTextContent("pin.dtsi 同时被用作文件和目录");
-    expect(screen.getByText("确认导入")).toBeDisabled();
+    expect(screen.getByRole("button", {name:"确认导入"})).toBeDisabled();
     fireEvent.click(screen.getByText("取消"));
     fireEvent.click(screen.getByText("批量添加前缀"));
     fireEvent.click(screen.getByLabelText("panel.h"));
     fireEvent.change(screen.getByLabelText("目录前缀"), {target:{value:"pin.dtsi"}});
-    expect(screen.getByText("应用前缀")).toBeDisabled();
+    expect(screen.getByRole("button", {name:"应用前缀"})).toBeDisabled();
     expect(screen.getByRole("alert")).toHaveTextContent("pin.dtsi 同时被用作文件和目录");
     expect(client.save).not.toHaveBeenCalled();
   });
@@ -176,10 +229,10 @@ describe("project source drafts", () => {
     fireEvent.click(screen.getByLabelText("sky/a.dtsi"));
     fireEvent.click(screen.getByLabelText("sky/b.dtsi"));
     fireEvent.change(prefix, {target:{value:"../bad"}});
-    expect(screen.getByText("应用前缀")).toBeDisabled();
+    expect(screen.getByRole("button", {name:"应用前缀"})).toBeDisabled();
     fireEvent.change(prefix, {target:{value:"other"}});
     expect(screen.getByRole("alert")).toHaveTextContent("other/sky/b.dtsi");
-    expect(screen.getByText("应用前缀")).toBeDisabled();
+    expect(screen.getByRole("button", {name:"应用前缀"})).toBeDisabled();
     fireEvent.change(prefix, {target:{value:"lcdkit3.0/"}});
     fireEvent.click(screen.getByText("应用前缀"));
     fireEvent.click(screen.getByText("保存草稿"));

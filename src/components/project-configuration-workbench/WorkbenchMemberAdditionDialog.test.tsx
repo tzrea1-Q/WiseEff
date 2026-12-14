@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { createApiClient, WiseEffApiError } from "@/infrastructure/http/apiClient";
@@ -48,7 +48,7 @@ it("opens the OS file picker from the keyboard and keeps the file through native
 });
 
 it("uses the selected configuration's platform pins and roles when adding a private file", async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null, skipHover: true });
   const configSets = [{id: "standalone", name: "独立配置"}, {id: "platform", name: "平台配置"}, {id: "new", name: "新配置"}];
   const revision = {id: "r1", configSetId: "platform", revisionNumber: 1, platformVersionId: "platform-v3", status: "resolved" as const, createdAt: "today"};
   let finish!: (rows: typeof revision[]) => void;
@@ -59,8 +59,14 @@ it("uses the selected configuration's platform pins and roles when adding a priv
   const privateFile = {id: "private", projectId: "project", fileName: "power.dtsi", format: "dts" as const, enabled: true, updatedAt: ""};
   render(<WorkbenchMemberAdditionDialog projectId="project" configSets={configSets} initialConfigSetId="standalone" initialTargetMode="standalone"
     topologyRepository={topologyRepository} availableFiles={[privateFile]} client={client} sharedClient={sharedClient} onDismiss={vi.fn()} onApplied={vi.fn()}/>);
+  const openMenu = (field: string) => {
+    const trigger = screen.getByLabelText(field);
+    expect(trigger).toHaveRole("combobox");
+    fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+  };
   const choose = async (field: string, option: string) => {
-    await user.click(screen.getByRole("combobox", {name: field}));
+    openMenu(field);
     await user.click(screen.getByRole("option", {name: option}));
   };
   await choose("文件用途", "覆盖层");
@@ -69,17 +75,17 @@ it("uses the selected configuration's platform pins and roles when adding a priv
   expect(screen.getByRole("combobox", {name: "文件来源"})).toBeDisabled();
   expect(screen.queryByRole("combobox", {name: "共享资源"})).not.toBeInTheDocument();
   await act(async () => { finish([revision]); await pending; });
-  await user.click(screen.getByRole("combobox", {name: "文件来源"}));
+  openMenu("文件来源");
   expect(screen.queryByRole("option", {name: "引用共享 DTSI 固定版本"})).not.toBeInTheDocument();
   await user.click(screen.getByRole("option", {name: "选择已有项目文件"}));
-  await user.click(screen.getByRole("combobox", {name: "文件用途"}));
+  openMenu("文件用途");
   expect(screen.queryByRole("option", {name: "覆盖层"})).not.toBeInTheDocument();
   expect(screen.queryByRole("option", {name: "基础"})).not.toBeInTheDocument();
   await user.keyboard("{Escape}");
   await user.click(screen.getByRole("button", {name: "预览加入配置"}));
   expect(client.preview).toHaveBeenCalledWith("project", "platform", {fileId: "private", role: "misc", sortOrder: 0});
   await choose("目标配置", "新配置");
-  await user.click(screen.getByRole("combobox", {name: "文件来源"}));
+  openMenu("文件来源");
   expect(screen.queryByRole("option", {name: "引用共享 DTSI 固定版本"})).not.toBeInTheDocument();
   await user.keyboard("{Escape}");
   await choose("目标配置", "独立配置");

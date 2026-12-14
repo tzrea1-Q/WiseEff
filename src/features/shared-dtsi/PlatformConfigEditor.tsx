@@ -12,9 +12,10 @@ import { ModalDialog } from "@/components/common/ModalDialog";
 import { SettingsLeaveGuard } from "@/components/layout/SettingsFormPage";
 import { WorkbenchDtsEditor, type WorkbenchDtsEditorHandle } from "@/components/project-configuration-workbench/WorkbenchDtsEditor";
 import { PinLabel, WorkbenchInitialPinsDialog } from "@/components/project-configuration-workbench/WorkbenchInitialPinsDialog";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { FilePicker } from "@/components/common/FileDropZone";
+import { Button, Input } from "antd";
 import { WiseEffApiError } from "@/infrastructure/http/apiClient";
 import type { createDtsPlatformVersionClient } from "@/infrastructure/http/dtsPlatformVersionClient";
 import { presentError } from "@/infrastructure/http/presentError";
@@ -160,16 +161,16 @@ export function PlatformConfigEditor({registry, shared, platformName, initialDra
   const currentStatus = stale ? "平台版本或草稿已更新。本地输入已保留，请核对最新内容。"
     : dirty ? "有未保存的更改" : draft ? `草稿修订 ${draft.revision} 已保存` : head ? `基于已发布版本 v${head.version}` : "";
 
-  return <section className="platform-config-editor" aria-label="平台配置编辑器" aria-busy={busy}>
+  return <DesignProvider><section className="platform-config-editor" aria-label="平台配置编辑器" aria-busy={busy}>
     <header className="platform-config-editor__header">
       <div className="platform-config-editor__heading">
-        <Button variant="ghost" size="icon" aria-label="返回平台配置" disabled={busy} onClick={() => void back()}><ArrowLeft aria-hidden="true" /></Button>
+        <Button {...actionStyle("ghost")} htmlType="button" shape="circle" aria-label="返回平台配置" disabled={busy} onClick={() => void back()}><ArrowLeft size={16} aria-hidden="true" /></Button>
         <h1>{identity ? `编辑 ${identity}` : "新建平台配置"}</h1>
       </div>
       <div className="platform-config-editor__actions">
-        {draft && <Button variant="ghost" disabled={busy} onClick={() => {setError(""); setDialog("discard");}}>丢弃草稿</Button>}
-        <Button variant={reviewAllowed ? "outline" : "default"} disabled={!saveAllowed} onClick={save}>{operation === "save" ? "保存中…" : "保存草稿"}</Button>
-        <Button variant={reviewAllowed ? "default" : "outline"} disabled={!reviewAllowed} onClick={() => {
+        {draft && <Button {...actionStyle("ghost")} htmlType="button" disabled={busy} onClick={() => {setError(""); setDialog("discard");}}>丢弃草稿</Button>}
+        <Button {...actionStyle(reviewAllowed ? "outline" : "primary")} htmlType="button" disabled={!saveAllowed} onClick={save}>{operation === "save" ? "保存中…" : "保存草稿"}</Button>
+        <Button {...actionStyle(reviewAllowed ? "primary" : "outline")} htmlType="button" disabled={!reviewAllowed} onClick={() => {
           if (!draft) return;
           setDialog("publish"); setChecked(null); setShown(30);
           void run("check", () => registry.check({name:draft.name,configSource:draft.configSource,pins:draft.pins,
@@ -177,18 +178,18 @@ export function PlatformConfigEditor({registry, shared, platformName, initialDra
         }}>复核并发布</Button>
       </div>
     </header>
-    {!identity && <label className="platform-config-editor__name">平台名称<Input maxLength={160} placeholder="例如 nanchang" value={form.name} disabled={busy}
+    {!identity && <label className="platform-config-editor__name">平台名称<Input data-slot="input" maxLength={160} placeholder="例如 nanchang" value={form.name} disabled={busy}
       onChange={event => {setForm({...form, name: event.target.value}); setConflict(false); setError("");}} /></label>}
     {(currentStatus || error) && <div className="platform-config-editor__feedback">
       {currentStatus && <p role="status">{currentStatus}</p>}
-      {stale && <Button size="sm" variant="outline" disabled={busy} onClick={checkLatest}>核对最新内容</Button>}
+      {stale && <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={busy} onClick={checkLatest}>核对最新内容</Button>}
       {error && !dialog && <p role="alert">{error}</p>}
     </div>}
     <div className="platform-config-editor__columns">
       <section className="platform-config-editor__panel" aria-labelledby={`${sectionId}-source`}>
         <div className="platform-config-editor__panel-heading"><h2 id={`${sectionId}-source`}>config.dts 源码</h2>
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => upload.current?.click()}><Upload aria-hidden="true" />导入文件</Button>
-          <input hidden ref={upload} type="file" accept=".dts" aria-label="导入 config.dts 文件" disabled={busy}
+          <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={busy} onClick={() => upload.current?.click()}><Upload size={16} aria-hidden="true" />导入文件</Button>
+          <FilePicker ref={upload} accept=".dts" aria-label="导入 config.dts 文件" disabled={busy}
             onChange={event => {const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; importFile(file);}} />
         </div>
         <div className="platform-config-editor__source"><WorkbenchDtsEditor ref={editor} sessionKey="platform-config" resetKey={reset} text={form.source}
@@ -200,18 +201,18 @@ export function PlatformConfigEditor({registry, shared, platformName, initialDra
       <div className="platform-config-editor__settings">
         <section className="platform-config-editor__panel" aria-labelledby={`${sectionId}-packages`}>
           <div className="platform-config-editor__panel-heading"><h2 id={`${sectionId}-packages`}>DTSI 资源包</h2>
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => setDialog("pins")}>配置共享包</Button></div>
+            <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={busy} onClick={() => setDialog("pins")}>配置共享包</Button></div>
           {form.pins.length ? <><p>优先级从低到高</p><ol className="platform-config-editor__pins">{form.pins.map(pin =>
             <li key={pin.resourceId}><PinLabel key={pin.versionId} pin={pin} client={shared} /> · {pin.mountPath || "资源原路径"}</li>)}</ol></>
             : <p>尚未选择共享包。</p>}
         </section>
         <section className="platform-config-editor__panel" aria-labelledby={`${sectionId}-inputs`}>
           <h2 id={`${sectionId}-inputs`}>预处理设置</h2>
-          <label>包含文件搜索目录<Textarea value={form.paths} disabled={busy} rows={2} placeholder="每行一个相对目录"
+          <label htmlFor={`${sectionId}-paths`}>包含文件搜索目录<Input.TextArea id={`${sectionId}-paths`} data-slot="textarea" value={form.paths} disabled={busy} rows={2} placeholder="每行一个相对目录"
             onChange={event => setForm({...form, paths: event.target.value})} /></label>
-          <label>预处理宏<Textarea value={form.defines} disabled={busy} rows={2} placeholder="每行一个 NAME=value"
+          <label htmlFor={`${sectionId}-defines`}>预处理宏<Input.TextArea id={`${sectionId}-defines`} data-slot="textarea" value={form.defines} disabled={busy} rows={2} placeholder="每行一个 NAME=value"
             onChange={event => setForm({...form, defines: event.target.value})} /></label>
-          <label>由项目提供的源码<Textarea value={form.projectPaths} disabled={busy} rows={2} placeholder="每行一个相对路径，例如 pin.dtsi"
+          <label htmlFor={`${sectionId}-project-paths`}>由项目提供的源码<Input.TextArea id={`${sectionId}-project-paths`} data-slot="textarea" value={form.projectPaths} disabled={busy} rows={2} placeholder="每行一个相对路径，例如 pin.dtsi"
             onChange={event => setForm({...form, projectPaths: event.target.value})} /></label>
         </section>
       </div>
@@ -235,7 +236,7 @@ export function PlatformConfigEditor({registry, shared, platformName, initialDra
             {checked.sources.length > 0 && <details><summary>查看 {checked.sources.length} 处源码引用</summary>
               <ul>{checked.sources.slice(0,shown).map((row,i) => <li key={i}><code>{row.sourceName}:{row.line}</code> · {row.requestedPath} → {row.byProject ? "由项目提供"
                 : row.provider ? `${row.provider.name} · v${row.provider.version} / ${row.provider.sourceName}` : "未找到"}</li>)}</ul>
-              {shown < checked.sources.length && <Button size="sm" variant="outline" onClick={() => setShown(n => n + 30)}>显示更多引用</Button>}
+              {shown < checked.sources.length && <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => setShown(n => n + 30)}>显示更多引用</Button>}
             </details>}
           </section>}
         </>}
@@ -249,11 +250,11 @@ export function PlatformConfigEditor({registry, shared, platformName, initialDra
           {latest.draft && <details open><summary>服务器草稿修订 {latest.draft.revision}</summary><PlatformConfigContents value={latest.draft} shared={shared} /></details>}
           {!latest.draft && !latest.head && <p>此平台目前没有已保存的配置。</p>}
         </div>
-        <div className="platform-config-editor__actions"><Button variant="ghost" onClick={() => setLatest(null)}>返回本地编辑</Button>
-          <Button variant="outline" onClick={() => loadLatest(latest)}>放弃本地编辑并载入最新内容</Button>
-          {canRebase && <Button onClick={() => {setHead(latest.head); setBaseId(latest.head!.id); setConflict(false); setLatest(null);}}>
+        <div className="platform-config-editor__actions"><Button {...actionStyle("ghost")} htmlType="button" onClick={() => setLatest(null)}>返回本地编辑</Button>
+          <Button {...actionStyle("outline")} htmlType="button" onClick={() => loadLatest(latest)}>放弃本地编辑并载入最新内容</Button>
+          {canRebase && <Button {...actionStyle("primary")} htmlType="button" onClick={() => {setHead(latest.head); setBaseId(latest.head!.id); setConflict(false); setLatest(null);}}>
             保留本地编辑，以 v{latest.head!.version} 为基线</Button>}
         </div></>}
     </ModalDialog>}
-  </section>;
+  </section></DesignProvider>;
 }

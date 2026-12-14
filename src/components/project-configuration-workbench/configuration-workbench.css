@@ -810,6 +810,10 @@
 }
 .configuration-workbench__search-group button {
   width: 100%;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  grid-template-columns: minmax(0, 1fr);
   justify-content: flex-start;
   text-align: left;
   display: grid;
@@ -845,6 +849,17 @@
   font-weight: 600;
 }
 
+.configuration-workbench__member-pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
 .configuration-workbench__member-tree {
   display: flex;
   flex-direction: column;
@@ -862,6 +877,7 @@
 
 .configuration-workbench__member-tree .configuration-workbench__member {
   display: grid;
+  height: auto;
   grid-template-columns: calc(var(--space-6) + var(--space-1)) minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--space-1);
@@ -962,7 +978,7 @@
 }
 
 /* Table-inline compact action (24px density override). */
-.configuration-workbench__ungrouped-file .button {
+.configuration-workbench__ungrouped-file [data-slot="button"] {
   justify-self: start;
   min-height: var(--space-6);
   padding: var(--space-1) var(--space-2);
