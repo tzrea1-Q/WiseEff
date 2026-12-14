@@ -37,7 +37,7 @@ import { ingestConfigRevisionInTransaction, prepareReviewedSourceContinuity, typ
 import { produceDtsReviewEvidenceInTransaction } from "../parameter-catalog-api/productionEvidence";
 import { normalizeIncludeSearchPaths, normalizeManifestLogicalPath } from "../parameter-topology/configRevisionManifest";
 import { checkDtsPropertyValue, registeredDtsProperties } from "./catalogDtsProperties";
-import { loadOrganizationCatalogSnapshot, lockOrganizationModuleRecognition } from "../parameter-modules/recognitionSettings";
+import { loadOrganizationCatalogSnapshot, lockProjectModuleRecognition } from "../parameter-modules/recognitionSettings";
 import { CONTINUITY_BASELINE_STATUSES, insertConfigRevision, insertConfigRevisionMembers, nextConfigRevisionNumber } from "../parameter-topology/repository";
 import type { ConfigRevisionManifestMember, ConfigRevisionMemberRole } from "../parameter-topology/types";
 import { getParameterFileCandidateByIdForUpdate } from "./candidateRepository";
@@ -164,7 +164,7 @@ function rootDiagnosticMessage(code: string, message: string, fileName?: string)
 async function inspect(tx: Database, storage: ObjectStore, auth: AuthContext, input: MemberAdditionInput,
   snapshot: CatalogSnapshot | null, snapshots: ReadonlyMap<string, CatalogSnapshot>, preparedSources?: import("../dts/cppSources").PreparedDtsSources) {
   await lockSharedDtsiReferences(tx,auth);
-  await lockOrganizationModuleRecognition(tx, parameterOrganizationId(auth));
+  await lockProjectModuleRecognition(tx, parameterOrganizationId(auth));
   if (snapshot) snapshot = await loadOrganizationCatalogSnapshot(tx, parameterOrganizationId(auth), snapshot);
   const set = (await tx.query<{ pins: InitialSharedDtsiPin[]; staged: boolean }>("select initial_shared_dtsi_pins as pins,project_source_draft is not null as staged from public.dts_config_set where id=$1 and organization_id=$2 and project_id=$3 for update nowait",
     [input.configSetId, parameterOrganizationId(auth), input.projectId])).rows[0];

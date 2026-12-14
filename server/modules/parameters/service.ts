@@ -62,7 +62,7 @@ import {
 import type { TrustedSensitiveNodeWriteContext } from "../parameter-kernel/sensitiveNode";
 import { parameterIdentityMode } from "../parameter-kernel/parameterIdentityMode";
 import { hasModuleRecognitionUpdate } from "../parameter-modules/recognitionSettings";
-import { lockOrganizationModuleRecognition, lockOrganizationModuleStructure } from "../parameter-modules/recognitionLock";
+import { lockProjectModuleRecognition, lockOrganizationModuleStructure } from "../parameter-modules/recognitionLock";
 import type { InitializationSuggestionDto } from "./types";
 import {
   bindParameterSource,
@@ -1712,7 +1712,7 @@ export async function reviewChange(
 ) {
   const reviewContext = { ...context, invocation: context.invocation ?? parameterInvocation(auth) ?? createUserInvocation(auth) };
   return db.transaction(async (tx) => {
-    await lockOrganizationModuleRecognition(tx, parameterOrganizationId(auth));
+    await lockProjectModuleRecognition(tx, parameterOrganizationId(auth));
     const initial = await loadChangeRequestForReview(tx, auth, input.requestId, false);
     const request = initial.editSubjectKind === "node-enablement" && initial.status === "software_merge" && input.decision === "advance"
       ? initial

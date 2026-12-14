@@ -301,9 +301,9 @@ export function registerParameterRoutes(
     const auth = await parameterRequestAccess(options.db, createUserInvocation(await options.getCurrentAuthContext(request)), request);
     requireCanAdmin(auth);
     const params = parseWithSchema(paramsWithProjectIdSchema, request.params);
-    const body = parseWithSchema(z.object({ stateDigest: z.string().regex(/^[a-f0-9]{64}$/) }).strict(), request.body);
+    const body = parseWithSchema(z.object({ stateDigest: z.string().regex(/^[a-f0-9]{64}$/), background: z.boolean().optional() }).strict(), request.body);
     return { status: 200, body: { item: await purgeProject(requireDb(options.db), parameterInvocation(auth) ?? createUserInvocation(auth), params.projectId,
-      body.stateDigest, request.requestId, options.objectStore) } };
+      body.stateDigest, request.requestId, options.objectStore, body.background) } };
   });
 
   router.post("/api/v1/parameters/admin/projects", async (request) => {

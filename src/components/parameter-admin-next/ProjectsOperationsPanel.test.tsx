@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { initialState } from "@/mockData";
@@ -35,6 +35,66 @@ function setup(path: string, listProjects = vi.fn().mockResolvedValue([item]), u
 
 describe("project operations recovery and navigation", () => {
   const receipt = { projectId: "deleted-project-with-a-long-identifier", stateDigest: "digest", database: "deleted" as const, objects: "complete" as const, pendingObjects: 0 };
+
+  it("keeps background cleanup visible after closing and recovers from a failed progress read without resubmitting", async () => {
+    const job = { ...receipt, projectId: item.id, database: "pending", objects: "pending", phase: "deleting" };
+    const purgeProject = vi.fn().mockResolvedValue(job);
+    const previewProjectDeletion = vi.fn().mockResolvedValue({
+      projectId: item.id, projectName: item.name, stateDigest: receipt.stateDigest, executionAvailable: true,
+      inventory: [], storage: { exclusiveObjects: 1, sharedObjects: 0, totalBytes: 10 }, blockers: [], notes: []
+    });
+    const getProjectDeletionStatus = vi.fn().mockRejectedValueOnce(new Error("Unavailable"))
+      .mockResolvedValueOnce({ ...receipt, projectId: item.id });
+    setup("/parameter-admin/projects", undefined, undefined, {
+      listProjectDeletions: vi.fn().mockResolvedValue([]), previewProjectDeletion, purgeProject, getProjectDeletionStatus
+    });
+    await userEvent.click(await screen.findByRole("button", { name: `${item.name}操作：更多` }));
+    await userEvent.click(screen.getByRole("menuitem", { name: `彻底删除… ${item.name}` }));
+    await userEvent.click(await screen.findByRole("button", { name: "彻底删除" }));
+    const dialog = () => within(screen.getByRole("dialog", { name: "项目清理状态" }));
+    expect(dialog().getByRole("status")).toHaveTextContent("清理项目数据");
+    expect(dialog().queryByRole("button", { name: "彻底删除" })).not.toBeInTheDocument();
+    await userEvent.click(dialog().getByRole("button", { name: "关闭" }));
+    const table = screen.getByRole("table", { name: "项目清理记录" });
+    expect(table).toHaveTextContent("未完成");
+    expect(screen.getByText(item.name)).toBeVisible();
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(within(table).getByRole("button", { name: "查看详情" }));
+      await act(() => vi.advanceTimersByTimeAsync(1000));
+      expect(dialog().getByRole("alert")).toBeVisible();
+      await act(() => vi.advanceTimersByTimeAsync(3000));
+      expect(dialog().getByText(/项目彻底删除已完成/)).toBeVisible();
+      expect(screen.queryByText(item.name)).not.toBeInTheDocument();
+      await act(() => vi.advanceTimersByTimeAsync(6000));
+      expect(getProjectDeletionStatus).toHaveBeenCalledTimes(2);
+      expect(purgeProject).toHaveBeenCalledOnce();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("updates a resumed task on the list without reopening the dialog or polling after completion", async () => {
+    const job = { ...receipt, projectId: item.id, database: "pending", objects: "pending", phase: "checking" };
+    const listProjectDeletions = vi.fn().mockResolvedValueOnce([job]).mockResolvedValue([{ ...receipt, projectId: item.id }]);
+    vi.useFakeTimers();
+    try {
+      await act(async () => { setup("/parameter-admin/projects", undefined, undefined, { listProjectDeletions }); });
+      const table = screen.getByRole("table", { name: "项目清理记录" });
+      expect(table).toHaveTextContent("核对删除范围");
+      await act(() => vi.advanceTimersByTimeAsync(3000));
+      expect(table).toHaveTextContent("清理完成");
+      expect(screen.queryByText(item.name)).not.toBeInTheDocument();
+      await act(() => vi.advanceTimersByTimeAsync(6000));
+      expect(listProjectDeletions).toHaveBeenCalledTimes(2);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("uses a newer receipt when a project disappears between the two initial reads", async () => {
+    setup("/parameter-admin/projects", undefined, undefined, {
+      listProjectDeletions: vi.fn().mockResolvedValue([{ ...receipt, projectId: item.id }])
+    });
+    expect(await screen.findByRole("table", { name: "项目清理记录" })).toHaveTextContent("清理完成");
+    expect(screen.queryByText(item.name)).not.toBeInTheDocument();
+  });
 
   it("paginates cleanup receipts and opens a completed record with a concise action", async () => {
     const records = Array.from({ length: 11 }, (_, index) => ({ ...receipt, projectId: `${receipt.projectId}-${index}` }));

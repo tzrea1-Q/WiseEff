@@ -13,12 +13,19 @@ function missingRuntimeGrants(sql: string): string[] {
     if (parts.length === 2 && parts[0] !== "public") continue;
     const table = parts.at(-1)!;
     if (optOuts.includes(table)) {
-      if (["member_addition_intents", "dts_platform_versions", "dts_platform_drafts"].includes(table)) missing.push(table);
+      if (["member_addition_intents", "dts_platform_versions", "dts_platform_drafts", "project_erasure_tasks"].includes(table)) missing.push(table);
       continue;
     }
     const hasGrant = blocks.some((block) => {
       if (block.index! <= create.index!) return false;
       const compact = block[2].replace(/\s+/g, "").toLowerCase();
+      if (table === "project_erasure_tasks") {
+        // Progress is restricted to managed purge API logins. Pin the entire
+        // migration because the same block also rewrites two owner routines.
+        return createHash("sha256").update(sql).digest("hex") === "32c145113cd5bc182982f4d87847823cf627cda9af505bef1c01462a9a80f224"
+          && compact.includes("has_function_privilege(oid,'parameter_catalog.purge_project(text,text,text,text)','execute')")
+          && compact.includes("executeformat('grantselect,insert,update,deleteonpublic.project_erasure_tasksto%i',api_name)");
+      }
       if (table === "dts_platform_versions") {
         // Only the API creates immutable versions. The same migration updates
         // erasure functions with dynamic SQL, so pin the complete reviewed SQL.
@@ -405,6 +412,18 @@ describe("public table runtime grants (0185 onward)", () => {
       drafts + "\ngrant select on public.dts_platform_drafts to public;",
       "-- runtime-acl: owner-only dts_platform_drafts omitted\n" + drafts,
     ]) expect(missingRuntimeGrants(changed)).toEqual(["dts_platform_drafts"]);
+  });
+
+  it("requires the exact managed API grant for project cleanup progress", () => {
+    const sql = readFileSync(new URL("0407_project_erasure_tasks.sql", migrationsDir), "utf8");
+    expect(missingRuntimeGrants(sql)).toEqual([]);
+    for (const changed of [
+      sql.replace("grant select,insert,update,delete", "grant select"),
+      sql.replace("and not rolinherit", ""),
+      sql.replace("has_function_privilege(oid,'parameter_catalog.purge_project(text,text,text,text)','execute')", "true"),
+      sql + "\ngrant select on public.project_erasure_tasks to public;",
+      "-- runtime-acl: owner-only project_erasure_tasks omitted\n" + sql,
+    ]) expect(missingRuntimeGrants(changed)).toEqual(["project_erasure_tasks"]);
   });
 
   it("recognizes only the restricted intent fence grants", () => {

@@ -6,7 +6,7 @@ import { requireActiveOrganization } from "../auth/organizationLifecycle";
 import { trustedDomainAttribution } from "../auth/trustedInvocation";
 import type { AuthContext } from "../auth/types";
 import type { ObjectStore } from "../logs/objectStore";
-import { lockOrganizationModuleRecognition } from "../parameter-modules/recognitionLock";
+import { lockProjectModuleRecognition } from "../parameter-modules/recognitionLock";
 import { parameterOrganizationId } from "../parameters/operatingScope";
 import { requireCanonicalUserInvocation, type CanonicalSourceSecurityContext } from "./canonicalSource";
 import { withCanonicalSourceAttemptTransaction } from "./canonicalSourceAttemptTransaction";
@@ -48,7 +48,7 @@ export async function saveInitialConfigurationSource(db: Database, objectStore: 
       await requireActiveOrganization(tx, organizationId, true);
       await requireCurrentSourceAdministrator(tx, auth, projectId);
       // Existing upload and first-revision writers take this lock before locking the configuration and files.
-      await lockOrganizationModuleRecognition(tx, organizationId);
+      await lockProjectModuleRecognition(tx, organizationId);
       const receipt = (await tx.query<{ metadata: { mutationDigest: string; result: SavedVersion } }>(
         `select metadata from public.audit_events
          where organization_id=$1 and project_id=$2 and actor_user_id=$3 and kind='initial-configuration-source'

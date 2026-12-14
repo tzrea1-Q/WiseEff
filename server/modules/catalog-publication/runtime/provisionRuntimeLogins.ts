@@ -500,6 +500,9 @@ export async function provisionPublicationRuntimeLogins(
       }
       await revokePublicDml(admin, names.manager);
       await grantPublicSelect(admin, names.manager);
+      if ((await admin.query("select to_regclass('public.project_erasure_tasks') is not null as present")).rows[0].present) {
+        await admin.query(`revoke all on public.project_erasure_tasks from ${quoteIdent(names.worker)}, ${quoteIdent(names.manager)}`);
+      }
       if ((await admin.query("select to_regclass('public.dts_platform_drafts') is not null as present")).rows[0].present) {
         await admin.query(`revoke all on public.dts_platform_drafts from ${quoteIdent(names.api)}, ${quoteIdent(names.worker)}, ${quoteIdent(names.manager)}`);
         const projectInputs = await admin.query<{present:boolean}>(`select exists(select 1 from pg_attribute

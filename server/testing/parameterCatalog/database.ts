@@ -316,7 +316,11 @@ export const S2_SCH_0401_FINGERPRINT = "7709deabf2e4cf3d9f106575ff7669aa582b47b3
 export const S2_SCH_0402_FINGERPRINT = "e539f3bc326b3e584dac787c52629d8de73db86ef969c00d5345466919ec9142";
 /** 0403 isolates platform config DELETE authorization from the invoker's write guard. */
 export const S2_SCH_0403_FINGERPRINT = "2f9cfc8a7333f7114820c2ee206f43f302e3d35323b09d7ef91c1d6cfb0c5eb0";
-export const S2_SCH_LIVE_FINGERPRINT = S2_SCH_0403_FINGERPRINT;
+export const S2_SCH_0404_FINGERPRINT = "69702bf979f9cd5516002c70b415bc8c9017b79633897ee089ba5379e9e202df";
+export const S2_SCH_0405_FINGERPRINT = "b1454bd22a2df2c3baf45e4a3089759a176997dc4b32e313bc029cb2e9f7ee51";
+export const S2_SCH_0406_FINGERPRINT = "83bfaee559cc3f2ed6ff011ed93d28ae7e9ec79dbbc034553a3e8d4559527359";
+export const S2_SCH_0407_FINGERPRINT = "637b608fdd3208c889b6d7c97bab9b58c1ebf9b7fc074c71c1437bd594627b61";
+export const S2_SCH_LIVE_FINGERPRINT = S2_SCH_0407_FINGERPRINT;
 
 const CATALOG_DATABASE_PREFIX = "wiseeff_pcat_";
 const FAKE_ENGINE_PATTERN = /pglite|postgres-js|pg-mem|sqlite|:memory:|memory:\/\//i;

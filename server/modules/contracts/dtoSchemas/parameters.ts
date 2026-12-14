@@ -42,10 +42,14 @@ export const projectDeletionPreviewResponseSchema = itemEnvelopeSchema(z.object(
 
 const projectDeletionStatusSchema = z.object({
   projectId: z.string().min(1), stateDigest: z.string().regex(/^[a-f0-9]{64}$/),
-  database: z.literal("deleted"), objects: z.enum(["pending", "complete"]),
-  pendingObjects: z.number().int().nonnegative()
+  database: z.enum(["pending", "deleted"]), objects: z.enum(["pending", "complete"]),
+  pendingObjects: z.number().int().nonnegative(), totalObjects: z.number().int().nonnegative().optional(),
+  phase: z.enum(["queued","checking","deleting","objects","failed"]).optional(),
+  message: z.string().optional()
 }).strict();
-export const projectPurgeRequestSchema = z.object({ stateDigest: z.string().regex(/^[a-f0-9]{64}$/) }).strict();
+export const projectPurgeRequestSchema = z.object({
+  stateDigest: z.string().regex(/^[a-f0-9]{64}$/), background: z.boolean().optional()
+}).strict();
 export const projectDeletionStatusResponseSchema = itemEnvelopeSchema(projectDeletionStatusSchema);
 export const projectDeletionStatusListResponseSchema = itemsEnvelopeSchema(projectDeletionStatusSchema);
 

@@ -62,6 +62,8 @@ describe("Organization project/parameter erasure through HTTP and native Postgre
       { method, headers: { "x-wiseeff-user": "parameter-platform" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   }
   it("keeps completed domain progress when later management fails, then retries only unfinished work", async () => {
+    await db.query(`insert into public.project_erasure_tasks(organization_id,project_id,attempt,digest,phase,expires_at)
+      values ('parameter-target','expired',gen_random_uuid(),repeat('a',64),'checking',now()-interval '1 hour')`);
     const pool = getRootPostgresPool(db)!;
     const pin = await captureCurrentCatalogPin(pool);
     if (!pin) throw new Error("Missing Catalog release");

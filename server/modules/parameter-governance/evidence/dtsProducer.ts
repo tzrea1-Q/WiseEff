@@ -6,7 +6,7 @@ import { ApiError } from "../../../shared/http/errors";
 import { getRootPostgresPool } from "../../../shared/database/client";
 import type { AuthContext } from "../../auth/types";
 import { createCatalogKernel, DriverCompatible, NormalizedNodeTypeName } from "../../catalog-kernel/interface";
-import { loadOrganizationCatalogSnapshot, lockOrganizationModuleRecognition } from "../../parameter-modules/recognitionSettings";
+import { loadOrganizationCatalogSnapshot, lockProjectModuleRecognition } from "../../parameter-modules/recognitionSettings";
 import { PARAMETER_GOVERNANCE_WRITER_ROLE, quoteIdent } from "../../catalog-kernel/security/catalogRoleManifest";
 import { subjectMatcherRevision } from "../../catalog-kernel/runtime/subjectMatch";
 import { captureCurrentCatalogPin, createPinCapturingCatalogRuntime } from "../../catalog-publication/runtime";
@@ -101,7 +101,7 @@ export async function produceDtsReviewEvidenceInTransaction(
   mode: "managed" | "discover" = "managed",
 ) {
   if (!canAdminParameters(auth)) throw new Error("DTS evidence producer requires parameter administration");
-  await lockOrganizationModuleRecognition(tx, parameterOrganizationId(auth));
+  await lockProjectModuleRecognition(tx, parameterOrganizationId(auth));
   const revision = (await tx.query<{ projectId: string; configSetId: string }>(
     `select project_id as "projectId",config_set_id as "configSetId" from dts_config_revisions
      where id=$1 and organization_id=$2`,[configRevisionId,parameterOrganizationId(auth)],

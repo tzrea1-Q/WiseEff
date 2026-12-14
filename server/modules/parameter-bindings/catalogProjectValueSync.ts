@@ -62,7 +62,7 @@ import { loadCanonicalSourceSnapshot, validatePinnedDtsSourceChange, type Canoni
 import { lockExactSourceRevisionsForProof, rethrowSourceTransactionError } from "../parameter-files/sourceVersion";
 import { canViewParameters } from "../parameter-kernel/policy";
 import type { ObjectStore } from "../logs/objectStore";
-import { loadOrganizationCatalogSnapshot, lockOrganizationModuleRecognition } from "../parameter-modules/recognitionSettings";
+import { loadOrganizationCatalogSnapshot, lockProjectModuleRecognition } from "../parameter-modules/recognitionSettings";
 import { lockOrganizationSubjectRegistration } from "../parameter-modules/recognitionLock";
 import { currentManagedSourceBindingPredicate } from "./queries/currentManagedBindings";
 import { readManagedPropertyPage, readManagedTopologyProperties, type ManagedTopologyProperty } from "./queries/managedTopology";
@@ -283,7 +283,7 @@ export function loadOrganizationRegisteredSubjectSelection(
 /** Source approval keeps publication and registration admission fenced in its own transaction. */
 export async function lockSourceCatalogGovernance(tx: Queryable, organizationId: string) {
   await tx.query("select pg_catalog.pg_advisory_xact_lock_shared($1::bigint)", [CURRENT_POINTER_LOCK_KEY]);
-  await lockOrganizationModuleRecognition(tx, organizationId);
+  await lockProjectModuleRecognition(tx, organizationId);
   await lockOrganizationSubjectRegistration(tx, organizationId);
   // ponytail: source approvals serialize across organizations; replace the table fence when erasure and every registration writer share an organization fence.
   await tx.query("lock table parameter_catalog.organization_subject_registrations in share row exclusive mode");
@@ -634,7 +634,7 @@ export async function syncPublishedCatalogProjectValuesInTransaction(
 ): Promise<number> {
   try {
   await write.query("select pg_catalog.pg_advisory_xact_lock_shared($1::bigint)", [CURRENT_POINTER_LOCK_KEY]);
-  await lockOrganizationModuleRecognition(write as unknown as Queryable, input.organizationId);
+  await lockProjectModuleRecognition(write as unknown as Queryable, input.organizationId);
   await lockOrganizationSubjectRegistration(write as unknown as Queryable, input.organizationId);
   const current = await createCatalogKernel(catalogReadTransaction(write as unknown as pg.PoolClient)).loadCurrentCatalog(snapshot.release);
   if (!current.ok) throw new ApiError("CONFLICT", "规范目录已更新，请刷新后重试。");

@@ -21,7 +21,7 @@ import { insertReleaseBaseline, insertReleaseBaselineMember } from "../parameter
 import type { ProjectDeletionPreview, ProjectDeletionStatus } from "../../../src/domain/parameters/projectDeletionPreview";
 import { setParameterIdentityMode } from "../parameter-kernel/parameterIdentityMode";
 import { createDebugDeviceGatewayRegistry } from "../debugging/gatewayRegistry";
-import { lockOrganizationModuleRecognition } from "../parameter-modules/recognitionLock";
+import { lockOrganizationModuleRecognition, lockProjectModuleRecognition } from "../parameter-modules/recognitionLock";
 
 describe("confirmed project purge HTTP", () => {
   let database: Awaited<ReturnType<typeof createEphemeralTestDatabase>>;
@@ -52,6 +52,75 @@ describe("confirmed project purge HTTP", () => {
   }
   const purge = (id: string, digest: string, objectStore = store) => requestJson<{ item: ProjectDeletionStatus }>(
     createWiseEffServer({ db, objectStore }), `${url(id)}/purge`, { method: "POST", headers, body: JSON.stringify({ stateDigest: digest }) });
+
+  it("reports a background purge, fences only its writers, deduplicates confirmations and recovers from cancellation", async () => {
+    const id = "background-purge";
+    await createProject(db, { organizationId: "purge-org", id, name: id, code: "BACKGROUND" });
+    await createProject(db, { organizationId: "purge-org", id: "other-active", name: "Other", code: "OTHERACTIVE" });
+    await db.query(`insert into log_source_snapshots(id,organization_id,version_label,storage_key,file_name,status)
+      values ('live-index','purge-org','v1','live.zip','live.zip','ready')`);
+    const impact = await preview(id);
+    const server = createWiseEffServer({ db, objectStore: store });
+    const submit = () => requestJson(server, `${url(id)}/purge`, { method: "POST", headers,
+      body: JSON.stringify({ stateDigest: impact.stateDigest, background: true }) });
+    const read = async () => (await requestJson<{ item: ProjectDeletionStatus }>(server, `${url(id)}/deletion-status`, { headers })).body.item;
+    await db.query(`create function pause_project_purge() returns trigger language plpgsql as $$
+      begin perform pg_sleep(30); return old; end $$;
+      create trigger pause_project_purge before delete on projects for each row
+        when (old.id='background-purge') execute function pause_project_purge()`);
+    try {
+      expect(await submit()).toMatchObject({ status: 200, body: { item: { database: "pending" } } });
+      await expect.poll(async () => (await read()).phase, { timeout: 10_000 }).toBe("deleting");
+      expect(await submit()).toMatchObject({ status: 200, body: { item: { phase: "deleting" } } });
+      await db.transaction(async tx => {
+        await tx.query("set local lock_timeout='500ms'");
+        await lockProjectModuleRecognition(tx, "purge-org");
+        await tx.query("update log_source_snapshots set status='indexing' where id='live-index'");
+        await tx.query("update projects set name='Still writable' where id='other-active'");
+        await tx.query("insert into project_modules(id,organization_id,project_id,name) values ('other-module','purge-org','other-active','Other')");
+      });
+      await expect(db.query("insert into project_modules(id,organization_id,project_id,name) values ('same-module','purge-org',$1,'Busy')", [id]))
+        .rejects.toMatchObject({ code: "55P03" });
+    } finally {
+      await db.query(`select pg_cancel_backend(pid) from pg_stat_activity where datname=current_database()
+        and state='active' and query like 'select parameter_catalog.purge_project(%'`);
+      await db.query("drop trigger pause_project_purge on projects; drop function pause_project_purge()");
+    }
+    await expect.poll(read).toMatchObject({ phase: "failed", database: "pending", message: expect.stringContaining("超时或已取消") });
+    expect((await preview(id)).stateDigest).toBe(impact.stateDigest);
+    await submit();
+    await expect.poll(read).toMatchObject({ database: "deleted", objects: "complete" });
+    expect((await db.query("select count(*)::int n from audit_events where kind='project-purged' and target_id=$1", [id])).rows[0]).toEqual({ n: 1 });
+  }, 60_000);
+
+  it("commits bounded batches, protects concurrent references and resumes only the outstanding keys after interruption", async () => {
+    const id = "purge-batches";
+    await createProject(db, { organizationId: "purge-org", id, name: id, code: "BATCHES" });
+    await db.query(`insert into dts_reload_runs(id,organization_id,project_id,status,overlay_source_storage_key)
+      select 'batch-'||i,'purge-org',$1,'validated','source-'||i from generate_series(1,19) i`, [id]);
+    const impact = await preview(id);
+    const deleted = new Set<string>();
+    const partial = { ...store, delete: async (key: string) => {
+      if (deleted.size === 16) {
+        const previous = await db.query<{ n: number }>("select cardinality(pending_object_refs) n from parameter_catalog.project_erasures where project_id=$1", [id]);
+        if (previous.rows[0]?.n !== 3) throw new Error("Batch not committed");
+      }
+      if (deleted.size === 17) throw new Error("Store unavailable");
+      deleted.add(key);
+    } };
+    expect(await purge(id, impact.stateDigest, partial)).toMatchObject({ body: { item: { pendingObjects: 2 } } });
+    const [key] = (await db.query<{ k: string }>("select pending_object_refs[1] k from parameter_catalog.project_erasures where project_id=$1", [id])).rows;
+    await db.query(`insert into log_source_snapshots(id,organization_id,version_label,storage_key,file_name,status)
+      values ('retained-key','purge-org','v1',$1,'other.zip','ready')`, [key!.k]);
+    const retried: string[] = [];
+    const server = createWiseEffServer({ db, objectStore: { ...store, delete: async k => { retried.push(k); } } });
+    await requestJson(server, `${url(id)}/purge`, { method: "POST", headers, body: JSON.stringify({ stateDigest: impact.stateDigest, background: true }) });
+    await expect.poll(async () => (await requestJson<{ item: ProjectDeletionStatus }>(server, `${url(id)}/deletion-status`, { headers })).body.item)
+      .toMatchObject({ database: "deleted", objects: "complete" });
+    expect(retried).toHaveLength(1);
+    expect(retried).not.toContain(key!.k);
+    expect(deleted.has(retried[0]!)).toBe(false);
+  });
 
   it.each(["purge", "delete"] as const)("serializes project %s with recognition validation", async operation => {
     const id = `${operation}-recognition`;
@@ -193,6 +262,7 @@ describe("confirmed project purge HTTP", () => {
         ["platform", "project-purge-platform-config-protected"],
         ["55000", "project-purge-protected-data"],
         ["23503", "project-purge-retained-reference"],
+        ["57014", "project-purge-timeout"],
       ] as const) {
         await db.query(`create or replace trigger reject_project_cleanup_test before delete on projects
           for each row when (old.id='purge-guard') execute function reject_project_cleanup_test('${kind}')`);
@@ -220,6 +290,36 @@ describe("confirmed project purge HTTP", () => {
     expect(after.stateDigest).toBe(impact.stateDigest);
     expect((await store.get(file.version.storageKey)).toString()).toBe('{"limit":62}');
     expect(await purge("purge-rollback", impact.stateDigest)).toMatchObject({ status: 200, body: { item: { objects: "complete" } } });
+  });
+
+  it("keeps the purge writer lock while another confirmation waits for the same project", async () => {
+    const id = "purge-queued";
+    await createProject(db, { organizationId: "purge-org", id, name: "Queued", code: "QUEUED" });
+    const impact = await preview(id);
+    const client = await getRootPostgresPool(db)!.connect();
+    let queued: ReturnType<typeof purge> | undefined;
+    try {
+      await client.query("begin");
+      await client.query("select parameter_catalog.lock_project_erasure('purge-org',$1,'purge-admin')", [id]);
+      queued = purge(id, impact.stateDigest);
+      const modes = () => client.query(`select mode, granted from pg_locks where locktype='advisory'
+        and database=(select oid from pg_database where datname=current_database())
+        and classid=40501 and objid=hashtext($1)::oid and objsubid=2
+        and (pid=pg_backend_pid() or not granted)`, [id]).then(result => result.rows);
+      await expect.poll(modes, { interval: 20, timeout: 1500 }).toEqual(expect.arrayContaining([
+        { mode: "ExclusiveLock", granted: true }, { mode: "ShareLock", granted: true },
+        { mode: "ExclusiveLock", granted: false }
+      ]));
+      await client.query("select parameter_catalog.purge_project('purge-org',$1,'purge-admin',$2)", [id, impact.stateDigest]);
+      await client.query("commit");
+    } catch (error) {
+      await client.query("rollback");
+      throw error;
+    } finally {
+      client.release();
+      await queued;
+    }
+    expect(await queued).toMatchObject({ status: 200, body: { item: { database: "deleted" } } });
   });
 
   it("serializes concurrent confirmations and rejects cross-organization and non-admin requests", async () => {

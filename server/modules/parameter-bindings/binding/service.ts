@@ -1,6 +1,6 @@
 import pg from "pg";
 import type { Queryable } from "../../../shared/database/client";
-import { loadOrganizationRecognitionRules, lockOrganizationModuleRecognition } from "../../parameter-modules/recognitionSettings";
+import { loadOrganizationRecognitionRules, lockProjectModuleRecognition } from "../../parameter-modules/recognitionSettings";
 import { readModuleRecognitionSubjectDefaults } from "../../parameter-catalog-api/governance";
 import { lockOrganizationSubjectRegistration } from "../../parameter-modules/recognitionLock";
 
@@ -290,7 +290,7 @@ export const writeCanonicalBinding = async (
   try {
     return await withBindingUnitOfWork(session, async (client) => {
       // The same organization fence protects recognition edits and source admission.
-      await lockOrganizationModuleRecognition(client as unknown as Queryable, command.organizationId);
+      await lockProjectModuleRecognition(client as unknown as Queryable, command.organizationId);
       await lockOrganizationSubjectRegistration(client as unknown as Queryable, command.organizationId);
       const projectOwned = await loadProjectOwner(
         client,
@@ -438,7 +438,7 @@ export async function initializeDtsBindings(
       || !controlFree(command.sourceOccurrenceId)) return fail({ kind: "invalid-command", reason: "initial-dts-scope" });
   }
   const tx = client as unknown as Queryable;
-  await lockOrganizationModuleRecognition(tx, organizationId);
+  await lockProjectModuleRecognition(tx, organizationId);
   await lockOrganizationSubjectRegistration(tx, organizationId);
   if (!await loadProjectOwner(client, projectId, organizationId)) {
     return fail({ kind: "agreement-conflict", reason: "project-owner-mismatch" });

@@ -24,7 +24,7 @@ export type ObjectStorageTransport = {
   getStream?(input: { bucket: string; key: string; start?: number; end?: number }): Promise<Readable>;
   getBounded?(input: { bucket: string; key: string; maxBytes: number }): Promise<Buffer>;
   head(input: { bucket: string; key?: string }): Promise<void | { ok: boolean; error?: string; metadata?: Record<string, string> }>;
-  delete(input: { bucket: string; key: string }): Promise<void>;
+  delete(input: { bucket: string; key: string; signal?: AbortSignal }): Promise<void>;
 };
 
 export type ObjectStorageFetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -299,6 +299,7 @@ export function createHttpObjectStorageTransport(options: {
       const url = storageUrl(options.endpoint, input.bucket, input.key);
       const response = await fetchImpl(url, {
         method: "DELETE",
+        signal: input.signal,
         headers: signedHeaders({
           method: "DELETE",
           url,
@@ -379,9 +380,9 @@ export function createS3ObjectStore(options: S3ObjectStoreOptions): ObjectStore 
       return transport.getBounded({ bucket: options.bucket, key: storageKey, maxBytes });
     },
 
-    async delete(storageKey) {
+    async delete(storageKey, signal) {
       rejectUnsafeStorageKey(storageKey);
-      await transport.delete({ bucket: options.bucket, key: storageKey });
+      await transport.delete({ bucket: options.bucket, key: storageKey, signal });
     },
 
     async checkHealth() {

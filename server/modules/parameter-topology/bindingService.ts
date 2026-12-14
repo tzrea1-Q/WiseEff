@@ -27,7 +27,7 @@ import type {
   TrustedInvocationDomainAttributionRow
 } from "../auth/trustedInvocation";
 import { ApiError } from "../../shared/http/errors";
-import { loadModuleRecognitionSettings, loadOrganizationRecognitionRules, lockOrganizationModuleRecognition } from "../parameter-modules/recognitionSettings";
+import { loadModuleRecognitionSettings, loadOrganizationRecognitionRules, lockProjectModuleRecognition } from "../parameter-modules/recognitionSettings";
 import { listModuleRecognitionInstances } from "../parameter-modules/recognitionInstances";
 import { lockCurrentRecognitionRelease, readModuleRecognitionSubjectDefaults } from "../parameter-catalog-api/governance";
 
@@ -483,7 +483,7 @@ export async function countSingletonCardinalityConflicts(
   db: Queryable,
   input: { organizationId: string; projectId: string; configRevisionId: string },
 ): Promise<number> {
-  await lockOrganizationModuleRecognition(db, input.organizationId);
+  await lockProjectModuleRecognition(db, input.organizationId);
   const settings = await loadModuleRecognitionSettings(db, input.organizationId);
   const releaseId = await lockCurrentRecognitionRelease(db);
   const governed = releaseId ? await readModuleRecognitionSubjectDefaults(db, "versioned-singletons", releaseId) : [];

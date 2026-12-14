@@ -5,7 +5,7 @@ import { assertTrustedInvocationMatchesScope, type TrustedInvocationContext } fr
 import type { AuthContext } from "../../auth/types";
 import type { ObjectStore } from "../../logs/objectStore";
 import { canAdminParameters } from "../../parameter-kernel/policy";
-import { lockOrganizationModuleRecognition } from "../../parameter-modules/recognitionSettings";
+import { lockProjectModuleRecognition } from "../../parameter-modules/recognitionSettings";
 import { getConfigRevisionById, getLatestConfigRevision } from "../../parameter-topology/repository";
 import { parameterOrganizationId } from "../../parameters/operatingScope";
 import { produceDtsReviewEvidenceInTransaction } from "./dtsProducer";
@@ -17,7 +17,7 @@ export async function discoverDtsDrivers(db: Database, storage: ObjectStore, aut
   const organizationId = parameterOrganizationId(auth);
   const invocation = assertTrustedInvocationMatchesScope(auth, context.invocation, organizationId, "DTS driver discovery");
   return db.transaction(async tx => {
-    await lockOrganizationModuleRecognition(tx, organizationId);
+    await lockProjectModuleRecognition(tx, organizationId);
     const configSet = await tx.query(`select id from public.dts_config_set
       where organization_id=$1 and project_id=$2 and id=$3 for update`, [organizationId, input.projectId, input.configSetId]);
     if (!configSet.rowCount || !await getConfigRevisionById(tx, { organizationId, ...input })) {
