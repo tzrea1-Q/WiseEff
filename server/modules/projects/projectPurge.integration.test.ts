@@ -292,6 +292,36 @@ describe("confirmed project purge HTTP", () => {
     expect(await purge("purge-rollback", impact.stateDigest)).toMatchObject({ status: 200, body: { item: { objects: "complete" } } });
   });
 
+  it("keeps the purge writer lock while another confirmation waits for the same project", async () => {
+    const id = "purge-queued";
+    await createProject(db, { organizationId: "purge-org", id, name: "Queued", code: "QUEUED" });
+    const impact = await preview(id);
+    const client = await getRootPostgresPool(db)!.connect();
+    let queued: ReturnType<typeof purge> | undefined;
+    try {
+      await client.query("begin");
+      await client.query("select parameter_catalog.lock_project_erasure('purge-org',$1,'purge-admin')", [id]);
+      queued = purge(id, impact.stateDigest);
+      const modes = () => client.query(`select mode, granted from pg_locks where locktype='advisory'
+        and database=(select oid from pg_database where datname=current_database())
+        and classid=40501 and objid=hashtext($1)::oid and objsubid=2
+        and (pid=pg_backend_pid() or not granted)`, [id]).then(result => result.rows);
+      await expect.poll(modes, { interval: 20, timeout: 1500 }).toEqual(expect.arrayContaining([
+        { mode: "ExclusiveLock", granted: true }, { mode: "ShareLock", granted: true },
+        { mode: "ExclusiveLock", granted: false }
+      ]));
+      await client.query("select parameter_catalog.purge_project('purge-org',$1,'purge-admin',$2)", [id, impact.stateDigest]);
+      await client.query("commit");
+    } catch (error) {
+      await client.query("rollback");
+      throw error;
+    } finally {
+      client.release();
+      await queued;
+    }
+    expect(await queued).toMatchObject({ status: 200, body: { item: { database: "deleted" } } });
+  });
+
   it("serializes concurrent confirmations and rejects cross-organization and non-admin requests", async () => {
     await createProject(db, { organizationId: "purge-org", id: "purge-concurrent", name: "Concurrent", code: "CONCURRENT" });
     const impact = await preview("purge-concurrent");

@@ -161,6 +161,10 @@ begin
     perform pg_advisory_xact_lock_shared(40504,hashtext(p_org));
   end if;
   perform pg_advisory_xact_lock(40501,hashtext(p_project));
+  -- Reserve the writer mode too. On PG16 a queued second confirmation
+  -- can make a later try-lock in the first transaction's row trigger fail
+  -- when the holder only owns the exclusive mode. Keep the exclusive lock.
+  perform pg_advisory_xact_lock_shared(40501,hashtext(p_project));
   perform pg_advisory_xact_lock_shared(40502,hashtext(p_actor));
   perform 1 from public.users where id=p_actor for share;
   perform parameter_catalog.require_project_erasure_admin(p_org,p_actor);
