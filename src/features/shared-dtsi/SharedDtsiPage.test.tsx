@@ -1185,13 +1185,14 @@ describe("shared DTSI draft authoring", () => {
     ]);
   });
   it("saves a draft and preserves edited input when a later save conflicts", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null, skipHover: true });
     setup({ saveError: true });
     await user.click(await screen.findByRole("button", { name: "导入资源" }));
     await user.click(await screen.findByRole("button",{name:"新建源码"}));
     fireEvent.change(await screen.findByLabelText("资源名称"), { target: { value: "Battery common" } });
-    expect(screen.getByRole("button", { name: "保存草稿" })).toBeEnabled();
-    await user.click(screen.getByRole("button", { name: "保存草稿" }));
+    const save = screen.getByRole("button", { name: "保存草稿" });
+    expect(save).toBeEnabled();
+    await user.click(save);
     await screen.findByText("草稿已保存");
     const files=[new File(["/ { first {}; };"],"main.dtsi"),new File(["/ { second {}; };"],"part.dtsi")];
     files.forEach((file,index)=>Object.defineProperty(file,"arrayBuffer",{value:async()=>new TextEncoder().encode(index?"/ { second {}; };":"/ { first {}; };").buffer}));
@@ -1199,9 +1200,13 @@ describe("shared DTSI draft authoring", () => {
     await user.click(within(await screen.findByRole("dialog",{name:"替换全部源码？"})).getByRole("button",{name:"替换源码"}));
     const filesNav = within(await screen.findByRole("navigation", { name: "资源文件" }));
     await filesNav.findByRole("button",{name:"part.dtsi"});
-    await user.click(screen.getByLabelText("DTSI 源码"));await user.keyboard("{End} // local-main");
+    const appendLocalEdit = (text: string) => {
+      const editor = EditorView.findFromDOM(screen.getByLabelText("DTSI 源码"))!;
+      act(() => editor.dispatch({ changes: { from: editor.state.doc.length, insert: text } }));
+    };
+    appendLocalEdit(" // local-main");
     await user.click(filesNav.getByRole("button",{name:"part.dtsi"}));
-    await user.click(screen.getByLabelText("DTSI 源码"));await user.keyboard("{End} // local-part");
+    appendLocalEdit(" // local-part");
     await user.click(screen.getByRole("button",{name:"准备发布"}));
     expect(screen.getByLabelText("版本说明")).toHaveFocus();
     fireEvent.change(screen.getByLabelText("版本说明"), { target: { value: "Local description" } });
@@ -1224,9 +1229,10 @@ describe("shared DTSI draft authoring", () => {
     expect(screen.getByLabelText("资源名称")).toHaveValue("Battery common changed");
     expect(screen.getByLabelText("DTSI 源码")).toHaveTextContent("local-part");
     expect(screen.getByLabelText("版本说明")).toHaveValue("Local description");
-    expect(screen.getByRole("button", { name: "重新载入" })).toBeVisible();
+    const reloadButton = screen.getByRole("button", { name: "重新载入" });
+    expect(reloadButton).toBeVisible();
     await user.click(screen.getByRole("button",{name:"资源更多操作"}));expect(screen.getByRole("menuitem",{name:"删除资源包"})).toHaveAttribute("aria-disabled","true");await user.keyboard("{Escape}");
-    await user.click(screen.getByRole("button", { name: "重新载入" }));
+    await user.click(reloadButton);
     const reload = await screen.findByRole("dialog", { name: "重新载入草稿？" });
     await user.click(within(reload).getByRole("button", { name: "继续编辑" }));
     expect(screen.getByLabelText("资源名称")).toHaveValue("Battery common changed");
