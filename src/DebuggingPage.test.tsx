@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 import { appReducer, type AppAction } from "@/application/state/appState";
@@ -515,8 +515,9 @@ describe("OperationHistoryPanel 集成", () => {
 describe("/debugging-admin 节点元数据", () => {
   it("在调试管理页通过统一编辑弹窗保存节点路径与访问模式字段", async () => {
     renderApp({ path: "/debugging-admin/nodes", initialAppState: adminState, runtimeMode: "mock" });
-
-    const firstRow = await screen.findByRole("row", { name: /充电输入限流/ });
+    await act(() => vi.dynamicImportSettled());
+    const catalog = await screen.findByRole("table", { name: "可调节点目录" });
+    const firstRow = within(catalog).getByRole("row", { name: /充电输入限流/ });
     await userEvent.click(within(firstRow).getByRole("button", { name: "编辑" }));
     fireEvent.change(screen.getByLabelText("HDC 节点路径"), {
       target: { value: "/sys/class/power_supply/battery/test_node" }

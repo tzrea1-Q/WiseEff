@@ -1488,6 +1488,7 @@ describe("DtsReloadPage", () => {
     expect((await screen.findAllByText("Watchdog")).length).toBeGreaterThan(0);
     expect(screen.queryByText("Blocked")).not.toBeInTheDocument();
 
+    const candidates = within(screen.getByRole("region", { name: "可调试参数" }));
     const moduleTree = screen.getByRole("tree", { name: "业务模块树" });
     const uartModule = within(moduleTree).getByRole("treeitem", {
       name: (_name, element) =>
@@ -1495,37 +1496,37 @@ describe("DtsReloadPage", () => {
         Boolean(element.querySelector(".dts-topology-navigator__label")?.textContent?.match(/^uart$/i))
     });
     await user.click(uartModule);
-    expect(screen.queryByRole("checkbox", { name: "选择 Watchdog" })).not.toBeInTheDocument();
-    expect(screen.getByRole("checkbox", { name: "选择 Compatible" })).toBeInTheDocument();
+    expect(candidates.queryByRole("checkbox", { name: "选择 Watchdog" })).not.toBeInTheDocument();
+    expect(candidates.getByRole("checkbox", { name: "选择 Compatible" })).toBeInTheDocument();
     await user.click(uartModule);
-    expect(screen.getByRole("checkbox", { name: "选择 Watchdog" })).toBeInTheDocument();
+    expect(candidates.getByRole("checkbox", { name: "选择 Watchdog" })).toBeInTheDocument();
 
-    await user.click(screen.getByLabelText("按名称搜索参数"));
-    await user.paste("Watch");
-    expect(screen.getByRole("checkbox", { name: "选择 Watchdog" })).toBeInTheDocument();
-    expect(screen.queryByRole("checkbox", { name: "选择 Compatible" })).not.toBeInTheDocument();
-    await user.clear(screen.getByLabelText("按名称搜索参数"));
+    const search = screen.getByLabelText("按名称搜索参数");
+    fireEvent.change(search, { target: { value: "Watch" } });
+    expect(candidates.getByRole("checkbox", { name: "选择 Watchdog" })).toBeInTheDocument();
+    expect(candidates.queryByRole("checkbox", { name: "选择 Compatible" })).not.toBeInTheDocument();
+    fireEvent.change(search, { target: { value: "" } });
 
-    await user.click(screen.getByLabelText("选择 Watchdog"));
-    await user.click(screen.getByLabelText("选择 Compatible"));
+    await user.click(candidates.getByLabelText("选择 Watchdog"));
+    await user.click(candidates.getByLabelText("选择 Compatible"));
     await user.click(screen.getByRole("tab", { name: "本轮变更" }));
-    expect(screen.getByText("本轮重载 · 2 项")).toBeInTheDocument();
+    const tray = within(screen.getByRole("region", { name: "本轮重载" }));
+    expect(tray.getByText("本轮重载 · 2 项")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "编辑本轮 Watchdog" }));
+    await user.click(tray.getByRole("button", { name: "编辑本轮 Watchdog" }));
     const editor = screen.getByRole("dialog", { name: "Watchdog" });
     const watchdogInput = within(editor).getByLabelText("Watchdog 调试值");
-    await user.clear(watchdogInput);
-    await user.paste("<99999>");
+    fireEvent.change(watchdogInput, { target: { value: "<99999>" } });
     expect(within(editor).getByRole("alert")).toHaveTextContent(/最大值/);
     await user.click(within(editor).getByRole("button", { name: "更新本轮" }));
     expect(within(editor).getByRole("alert")).toHaveTextContent(/最大值/);
     expect(repository.startRun).not.toHaveBeenCalled();
 
-    await user.clear(watchdogInput);
-    await user.paste("<7000>");
+    fireEvent.change(watchdogInput, { target: { value: "<7000>" } });
     await user.click(within(editor).getByRole("button", { name: "更新本轮" }));
     await setDebugValueInTray(user, "Compatible 调试值", '"sc8562", "sc8562-v2"');
-    await user.click(screen.getByRole("button", { name: /启动预检/ }));
+    const toolbar = within(screen.getByRole("group", { name: "工作台操作" }));
+    await user.click(toolbar.getByRole("button", { name: /启动预检/ }));
 
     expect(repository.startRun).toHaveBeenCalledWith({
       projectId: "project-1",
@@ -1552,7 +1553,8 @@ describe("DtsReloadPage", () => {
     const overlay = screen.getByLabelText("Overlay 源码");
     expect((overlay as HTMLTextAreaElement).value).toContain("target-path");
     expect(screen.getByRole("region", { name: "本次参数变更" })).toHaveTextContent("Watchdog");
-    await user.click(screen.getByRole("button", { name: /下载编译产物/ }));
+    const artifacts = within(screen.getByRole("region", { name: "产物与操作" }));
+    await user.click(artifacts.getByRole("button", { name: /下载编译产物/ }));
     expect(repository.downloadArtifact).toHaveBeenCalledWith("run-1");
     expect(createObjectURL).not.toHaveBeenCalled();
     await act(async () => {
