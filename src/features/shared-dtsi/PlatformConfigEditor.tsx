@@ -208,11 +208,11 @@ export function PlatformConfigEditor({registry, shared, platformName, initialDra
         </section>
         <section className="platform-config-editor__panel" aria-labelledby={`${sectionId}-inputs`}>
           <h2 id={`${sectionId}-inputs`}>预处理设置</h2>
-          <label>包含文件搜索目录<Input.TextArea data-slot="textarea" value={form.paths} disabled={busy} rows={2} placeholder="每行一个相对目录"
+          <label htmlFor={`${sectionId}-paths`}>包含文件搜索目录<Input.TextArea id={`${sectionId}-paths`} data-slot="textarea" value={form.paths} disabled={busy} rows={2} placeholder="每行一个相对目录"
             onChange={event => setForm({...form, paths: event.target.value})} /></label>
-          <label>预处理宏<Input.TextArea data-slot="textarea" value={form.defines} disabled={busy} rows={2} placeholder="每行一个 NAME=value"
+          <label htmlFor={`${sectionId}-defines`}>预处理宏<Input.TextArea id={`${sectionId}-defines`} data-slot="textarea" value={form.defines} disabled={busy} rows={2} placeholder="每行一个 NAME=value"
             onChange={event => setForm({...form, defines: event.target.value})} /></label>
-          <label>由项目提供的源码<Input.TextArea data-slot="textarea" value={form.projectPaths} disabled={busy} rows={2} placeholder="每行一个相对路径，例如 pin.dtsi"
+          <label htmlFor={`${sectionId}-project-paths`}>由项目提供的源码<Input.TextArea id={`${sectionId}-project-paths`} data-slot="textarea" value={form.projectPaths} disabled={busy} rows={2} placeholder="每行一个相对路径，例如 pin.dtsi"
             onChange={event => setForm({...form, projectPaths: event.target.value})} /></label>
         </section>
       </div>

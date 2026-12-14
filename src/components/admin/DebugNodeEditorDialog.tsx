@@ -2,7 +2,7 @@ import { Button, Checkbox, Input } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
 import { CircleX, MoreHorizontal } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
@@ -108,6 +108,8 @@ export function DebugNodeEditorDialog({
   onSave,
   onClose
 }: DebugNodeEditorDialogProps) {
+  const descriptionId = useId();
+  const writeHintId = useId();
   const [draft, setDraft] = useState<DebugNodeDraft>(() => emptyDraft(moduleNodes));
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [projectId, setProjectId] = useState("");
@@ -334,7 +336,7 @@ export function DebugNodeEditorDialog({
           </section>
           <details className="debug-node-editor-section debug-node-editor-fold">
             <summary><span>详细描述</span><small>{draft.detailedDescription.trim() ? "已填写" : "未填写"}</small></summary>
-            <label className="debug-admin-field"><span className="sr-only">详细描述</span><Input.TextArea data-slot="textarea" aria-label="详细描述" value={draft.detailedDescription} disabled={fieldsDisabled} placeholder="补充节点用途、读写约束与注意事项" rows={3} onChange={(event) => setDraft((current) => ({ ...current, detailedDescription: event.target.value }))} /></label>
+            <label className="debug-admin-field" htmlFor={descriptionId}><span className="sr-only">详细描述</span><Input.TextArea id={descriptionId} data-slot="textarea" aria-label="详细描述" value={draft.detailedDescription} disabled={fieldsDisabled} placeholder="补充节点用途、读写约束与注意事项" rows={3} onChange={(event) => setDraft((current) => ({ ...current, detailedDescription: event.target.value }))} /></label>
           </details>
             {parameterRepository ? (
               <details className="debug-node-editor-section debug-node-editor-fold" open={associationOpen}>
@@ -395,9 +397,10 @@ export function DebugNodeEditorDialog({
                 onChange={(event) => setDraft((current) => ({ ...current, writeFormatExample: event.target.value }))}
               />
             </label>
-            <label className="debug-admin-field">
+            <label className="debug-admin-field" htmlFor={writeHintId}>
               <span className="debug-admin-field-label">写入格式说明</span>
               <Input.TextArea
+                id={writeHintId}
                 data-slot="textarea"
                 aria-label="写入格式说明"
                 value={draft.writeFormatHint}

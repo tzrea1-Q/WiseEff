@@ -1,7 +1,7 @@
 import { Button, Input } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { DataTable } from "./DataTable";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { SectionEmpty, SectionError, SectionSkeleton } from "@/components/common/SectionState";
@@ -19,6 +19,7 @@ export function OrganizationBridgePanel({ enabled, actions = defaultActions, rea
   onNavigate?: (path: string) => void;
   actions?: { list(): Promise<OrganizationDeviceBridge[]>; revoke(id: string, reason: string): Promise<OrganizationDeviceBridge>; rename?(id: string, label: string): Promise<OrganizationDeviceBridge> };
 }) {
+  const reasonId = useId();
   const [items, setItems] = useState<OrganizationDeviceBridge[] | null>(null);
   const [error, setError] = useState("");
   const [selection, setSelection] = useState<{ item: OrganizationDeviceBridge; action: "rename" | "revoke" } | null>(null);
@@ -82,7 +83,7 @@ export function OrganizationBridgePanel({ enabled, actions = defaultActions, rea
         ? <>更正“{selected?.ownerName ?? selected?.ownerUserId}”名下设备“{selected?.machineLabel}”（{selected?.id}）的显示名称。</>
         : <>将撤销“{selected?.ownerName ?? selected?.ownerUserId}”的“{selected?.machineLabel}”（{selected?.id}）。该电脑的现有连接和凭据将失效，重新使用需由成员重新配对。</>}
       extra={renaming ? <label className="grid gap-2">设备名称<Input data-slot="input" value={value} disabled={pending} onChange={event => setValue(event.target.value)} /></label>
-        : <label className="grid gap-2">撤销原因<Input.TextArea data-slot="textarea" value={value} maxLength={500} disabled={pending} onChange={event => setValue(event.target.value)} /></label>}
+        : <label className="grid gap-2" htmlFor={reasonId}>撤销原因<Input.TextArea id={reasonId} data-slot="textarea" value={value} maxLength={500} disabled={pending} onChange={event => setValue(event.target.value)} /></label>}
       onCancel={() => setSelection(null)} onConfirm={() => void save()} />
   </section></DesignProvider>;
 }
