@@ -26,7 +26,7 @@
 | 部件 | 规范位置 | 说明 |
 | --- | --- | --- |
 | 令牌层 | `src/styles.css` 的 `:root` 块 + `.dark` 覆写块 | 唯一来源;颜色字面量只允许存在于这两个块内;shadcn `@theme inline` 键必须映射到同一套语义令牌,不许第二套色板 |
-| Button | `src/styles.css` 的 `.button` 基础层 + `src/components/ui/button.tsx`(cva),同一套令牌 | 单一几何:尺寸 sm 28 / md 32 / lg 36;变体 `primary`/`subtle`/`ghost`/`danger`;作用域只允许加布局,不允许改几何或配色 |
+| Button | 新业务界面使用 DesignProvider 中的 Ant Button，旧界面逐步替换本地 Button | 根变量 --control-height-sm/md/lg 对应 28、32、36 像素。见[接入规则](../frontend.md)。 |
 | Dialog | `src/components/common/ModalDialog.tsx` + `ConfirmDialog` | portal、焦点陷阱、背景 `inert`、仅最顶层 Escape、遮罩关闭成对判定、统一 z-index 刻度、令牌化遮罩变暗与入场动效 |
 | Toast | `src/components/common/toast/ToastProvider.tsx`(`useToast()`) | 单一 portal 队列、success/info/danger 三语气、右下角、4 秒自动消失 + 悬停暂停、`--z-toast` |
 | 表格 | `src/components/admin/DataTable.tsx` | 标准列表外壳:分页、`aria-sort`、键盘行导航、筛选空态、集成 `ColumnFilter` |

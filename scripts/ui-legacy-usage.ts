@@ -1,0 +1,83 @@
+import ts from "typescript";
+import type { UiViolation } from "./check-ui-standards";
+import inventory from "./ui-legacy-usage.json" with { type: "json" };
+
+const limits: Record<string, Record<string, number>> = inventory;
+const layouts = new Set(["AdminListPage", "SettingsFormPage", "OverviewPage", "NavigatorWorkbench"]);
+const native = new Set(["button", "input", "textarea", "table"]);
+
+// Count each control family independently. Moving a legacy control to another
+// file or deleting an unrelated input must never buy a new hand-written button.
+export function legacyUsage(file: string, content: string) {
+  const counts = new Map<string, number[]>();
+  if (/\.(test|spec)\.tsx?$/.test(file) || file.startsWith("src/test/")) return counts;
+  if (!file.endsWith(".tsx") && !/\/ui\/|radix-ui|\\/.test(content)) return counts;
+  const source = ts.createSourceFile(file, content, ts.ScriptTarget.Latest, true);
+  const aliases = new Map<string, string>();
+  const templates = new Set<string>();
+  let usesLayout = false;
+  function record(kind: string, node: ts.Node) {
+    const lines = counts.get(kind) ?? [];
+    lines.push(source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1);
+    counts.set(kind, lines);
+  }
+
+  if (file.startsWith("src/components/ui/")) record("primitive", source);
+  for (const node of source.statements) {
+    if (!(ts.isImportDeclaration(node) || ts.isExportDeclaration(node))) continue;
+    if (!node.moduleSpecifier || !ts.isStringLiteral(node.moduleSpecifier)) continue;
+    const path = node.moduleSpecifier.text.replace(/\.[jt]sx?$/, "");
+    const clause = ts.isImportDeclaration(node) ? node.importClause : undefined;
+    if (clause?.isTypeOnly) continue;
+    const bindings = clause?.namedBindings;
+    const named = bindings && ts.isNamedImports(bindings) ? bindings.elements : [];
+    if (/\/components\/layout(?:\/|$)/.test(path)) {
+      for (const item of named) {
+        if (layouts.has((item.propertyName ?? item.name).text)) templates.add(item.name.text);
+      }
+    }
+    const old = path.match(/\/ui\/([\w-]+)$/)?.[1];
+    const family = old && old !== "view-switch" && old !== "tab-panel" ? "ui/" + old :
+      /^(?:radix-ui|@radix-ui\/)/.test(path) ? path : undefined;
+    if (!family) continue;
+    record("import:" + family, node);
+    if (clause?.name) aliases.set(clause.name.text, family);
+    if (bindings && ts.isNamespaceImport(bindings)) aliases.set(bindings.name.text, family);
+    for (const item of named) if (!item.isTypeOnly) aliases.set(item.name.text, family);
+  }
+  function visit(node: ts.Node) {
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+      const tag = node.tagName.getText(source);
+      if (templates.has(tag)) usesLayout = true;
+      if (native.has(tag)) record(tag, node);
+      const family = aliases.get(tag.split(".")[0]);
+      if (family) record(family, node);
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(source);
+  if (/Page\.tsx$/.test(file) && !file.startsWith("src/components/layout/") && !usesLayout) {
+    record("missing-layout", source);
+  }
+  return counts;
+}
+
+export function checkLegacyUsage(file: string, content: string, reductions?: string[]): UiViolation[] {
+  const violations: UiViolation[] = [];
+  const usage = legacyUsage(file, content);
+  if (reductions) {
+    for (const [kind, previous] of Object.entries(limits[file] ?? {})) {
+      const current = usage.get(kind)?.length ?? 0;
+      if (current < previous) reductions.push(`${file} ${kind}: ${previous} → ${current}`);
+    }
+  }
+  for (const [kind, lines] of usage) {
+    const limit = limits[file]?.[kind] ?? 0;
+    if (lines.length > limit) {
+      violations.push({ rule: "design-system", file, line: lines[limit],
+        detail: kind === "missing-layout" ? "Use a shared page template" :
+          `Legacy ${kind}: ${lines.length} exceeds ${limit}. Use the design system.` });
+    }
+  }
+  return violations;
+}

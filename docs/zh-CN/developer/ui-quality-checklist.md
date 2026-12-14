@@ -6,7 +6,7 @@ WiseEff 主要服务 PC 用户。本规则取代原先全仓默认的桌面、�
 
 ## 复用设计体系
 
-按需阅读 `docs/design-docs/ui-design-system.md` 和相邻组件测试。复用 `ModalDialog`、`ConfirmDialog`、`ColumnFilter`、`DataTable` 及 `src/components/ui/`，不要另建平行基础组件。
+按[前端规范](../frontend.md)和[设计体系](../design-docs/ui-design-system.md)选择模板。新业务界面按需接入 DesignProvider，复用 ModalDialog、ConfirmDialog、ColumnFilter 和 DataTable。检查 ui:check 的存量限制与构建入口体积。
 
 保留设计令牌、中文优先文案、公共格式化器、键盘焦点、可访问标签与错误关联、弹窗焦点管理和减少动态效果支持。验证本次变更影响的加载、空、错误、禁用与交互状态，不强迫重做页面所有无关状态。
 

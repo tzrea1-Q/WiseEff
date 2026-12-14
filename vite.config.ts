@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import type { Plugin } from "vite";
 import { hdcApiBridge } from "./viteHdcApi";
 import { resolveVitestMaxWorkers } from "./scripts/vitest-workers";
+import { uiEntryBudget } from "./scripts/ui-entry-budget";
 
 const projectRoot = path.dirname(fileURLToPath(import.meta.url));
 const isNestedWorktree = /[\\/]\.worktrees[\\/]/.test(projectRoot);
@@ -82,7 +83,7 @@ function powerManagementConfigWriter(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), powerManagementConfigWriter(), hdcApiBridge()],
+  plugins: [react(), tailwindcss(), powerManagementConfigWriter(), hdcApiBridge(), uiEntryBudget()],
   preview: {
     host: "0.0.0.0",
     allowedHosts: resolvePreviewAllowedHosts()

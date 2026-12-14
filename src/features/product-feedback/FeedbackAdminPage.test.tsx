@@ -27,6 +27,14 @@ beforeEach(() => window.history.replaceState(null, "", "/feedback-admin"));
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe("FeedbackAdminPage", () => {
+  it("keeps the shared header action slot for the outlined refresh button", async () => {
+    await renderPage();
+    const actions = screen.getByRole("group", { name: "产品反馈记录操作" });
+    const refresh = within(actions).getByRole("button", { name: "刷新" });
+    expect(refresh).toHaveAttribute("data-slot", "button");
+    expect(refresh).toHaveAttribute("data-variant", "outline");
+  });
+
   it("uses the issue summary as the primary row content and one stable detail action", async () => {
     await renderPage(createRepository([feedback({ description: "按钮状态不清楚\n点击没有反馈" }), feedback({ id: "closed", pageTitle: "日志智能分析", pagePath: "/logs", feedbackType: "data", status: "closed", description: "温升结论和证据不一致" })]));
     const table = screen.getByRole("table", { name: "产品反馈记录" });
@@ -79,6 +87,21 @@ describe("FeedbackAdminPage", () => {
     fireEvent.change(screen.getByRole("searchbox", { name: "搜索反馈" }), { target: { value: "旧反馈" } });
     expect(screen.getByText("旧反馈仍可检索")).toBeInTheDocument();
     expect(screen.getByText("显示 1 / 51 条")).toBeInTheDocument();
+  });
+
+  it("resets a bookmarked empty result without losing unrelated URL state or reloading the inbox", async () => {
+    window.history.replaceState(null, "", "/feedback-admin?status=closed&q=abc&priority=high&type=data&assignee=unassigned&keep=1#inbox");
+    const repository = await renderPage();
+    const filters = within(screen.getByRole("group", { name: "产品反馈记录筛选" }));
+    expect(filters.getByRole("status")).toHaveTextContent("显示 0 / 1 条");
+    expect(screen.getByText("没有符合筛选条件的反馈")).toBeVisible();
+    fireEvent.click(filters.getByRole("button", { name: "重置" }));
+    expect(filters.getByRole("searchbox")).toHaveValue("");
+    expect(filters.getByRole("searchbox")).toHaveFocus();
+    expect(screen.getByRole("button", { name: "全部反馈 1" })).toHaveAttribute("aria-pressed", "true");
+    expect(filters.getByRole("status")).toHaveTextContent("显示 1 / 1 条");
+    expect(window.location.search + window.location.hash).toBe("?keep=1#inbox");
+    expect(repository.list).toHaveBeenCalledTimes(1);
   });
 
   it("loads bookmarked details independently from the inbox and refreshes the detail", async () => {

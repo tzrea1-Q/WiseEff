@@ -54,6 +54,7 @@ import "@/components/multi-select-dropdown.css";
 import "@/organization-page.css";
 import "@/features/workflow-publication/workflow-publication.css";
 import "@/features/organization/platform-organizations.css";
+import "@/components/design-system/form-dialog.css";
 import "@/components/admin/debug-module-management.css";
 import "@/components/admin/debug-node-editor.css";
 import "@/components/admin/debug-admin-library-table.css";
