@@ -1,4 +1,4 @@
-.debug-catalog-import-dialog {
+.submission-dialog.debug-catalog-import-dialog {
   display: flex;
   flex-direction: column;
   max-height: min(88vh, 920px);
@@ -9,6 +9,11 @@
 
 .debug-catalog-import-dialog .submission-dialog-head {
   padding: var(--space-5);
+}
+
+.debug-catalog-import-dialog .eyebrow,
+.debug-catalog-import-dialog__body th {
+  color: var(--text-secondary);
 }
 
 .debug-catalog-import-dialog .submission-dialog-head,
@@ -27,8 +32,18 @@
   flex-direction: column;
   gap: var(--space-5);
   min-height: 0;
+  overflow-wrap: anywhere;
   padding: 0 var(--space-5) var(--space-5);
   overflow-y: auto;
+}
+
+.debug-catalog-import-dialog__body:focus-visible {
+  outline: var(--stroke-hairline) solid var(--accent);
+  outline-offset: calc(-1 * var(--stroke-hairline));
+}
+
+.debug-catalog-import-dialog__body > * {
+  flex-shrink: 0;
 }
 
 .debug-catalog-import-dialog__body h3 {
@@ -51,7 +66,7 @@
 
 .debug-catalog-import-dialog__scope {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-4);
   margin: 0;
   padding: var(--space-4);
@@ -110,6 +125,7 @@
 
 .debug-catalog-import-dialog__body table {
   width: 100%;
+  min-width: 0;
   table-layout: fixed;
   border-collapse: collapse;
   font-size: var(--text-sm);
@@ -158,7 +174,7 @@
   overflow-wrap: anywhere;
 }
 
-.debug-catalog-import-dialog__notice {
+.debug-catalog-import-dialog p.debug-catalog-import-dialog__notice {
   margin: 0 var(--space-5) var(--space-4);
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--warning, var(--border));
@@ -195,12 +211,16 @@
   line-height: 1.6;
 }
 
-.debug-catalog-import-dialog__error {
+.debug-catalog-import-dialog p.debug-catalog-import-dialog__error {
   margin: 0;
   color: var(--danger);
 }
 
 @media (max-width: 480px) {
+  .debug-catalog-import-dialog__scope {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   /* Below the sm breakpoint the four-column table is unreadable, so each row becomes a
      stacked card and each cell repeats its column label from `data-label`. */
   .debug-catalog-import-dialog__body thead {

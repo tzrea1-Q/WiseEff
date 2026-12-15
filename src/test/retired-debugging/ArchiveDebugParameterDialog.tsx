@@ -1,5 +1,7 @@
 import { ModalDialog } from "@/components/common/ModalDialog";
-import { Button } from "@/components/ui/button";
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 
 export type ArchiveDebugParameterDialogProps = {
   open: boolean;
@@ -24,7 +26,7 @@ export function ArchiveDebugParameterDialog({
       describedBy
     >
       {({ titleId, descriptionId }) => (
-        <>
+        <DesignProvider>
           <h2 id={titleId}>
             归档参数 <code>{parameterName}</code>
           </h2>
@@ -34,20 +36,18 @@ export function ArchiveDebugParameterDialog({
             <li>操作会记录到审计日志，便于追踪归档人和时间。</li>
           </ul>
           <div className="dialog-actions">
-            <Button type="button" variant="outline" onClick={onCancel} disabled={loading}>
+            <Button {...actionStyle("outline")} htmlType="button" onClick={onCancel} disabled={loading}>
               取消
             </Button>
             <Button
-              type="button"
-              variant="outline"
-              className="text-destructive border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
+              {...actionStyle("destructive")} htmlType="button"
               onClick={onConfirm}
               disabled={loading}
             >
               归档
             </Button>
           </div>
-        </>
+        </DesignProvider>
       )}
     </ModalDialog>
   );

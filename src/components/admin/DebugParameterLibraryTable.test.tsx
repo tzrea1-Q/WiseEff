@@ -2,7 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { buildDebugModuleTree } from "@/debugAdminModules";
-import { DebugParameterLibraryTable } from "./DebugParameterLibraryTable";
+import { DebugParameterLibraryTable } from "@/test/retired-debugging/DebugParameterLibraryTable";
 
 const parameters = [
   {

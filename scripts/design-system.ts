@@ -247,6 +247,11 @@ const surfaces = new Set([
   "src/features/shared-dtsi/SharedDtsiPlatformIncludes.tsx",
   "src/features/shared-dtsi/SharedDtsiProjectUsages.tsx",
   "src/features/shared-dtsi/SharedDtsiSubjectCreation.tsx",
+  // Historical dialog fixtures still exercise the same controlled fields.
+  "src/test/retired-debugging/ArchiveDebugParameterDialog.tsx",
+  "src/test/retired-debugging/CreateDebugParameterDialog.tsx",
+  "src/test/retired-debugging/DebugParameterBindingsDialog.tsx",
+  "src/test/retired-debugging/DebugParameterDefinitionDialog.tsx",
   "src/features/workflow-publication/WorkflowPublicationPage.tsx"
 ]);
 

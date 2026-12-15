@@ -17,6 +17,7 @@ describe("DebugModuleManagementDialog", () => {
     const user = userEvent.setup();
     const settings = props();
     const { rerender } = render(<DebugModuleManagementDialog {...settings} />);
+    expect(screen.getByRole("table", { name: "调试模块与节点数量" })).toBeVisible();
     await user.type(screen.getByRole("searchbox", { name: "搜索模块" }), "电源");
     await user.click(screen.getByRole("button", { name: "编辑" }));
     expect(screen.getAllByRole("dialog")).toHaveLength(1);

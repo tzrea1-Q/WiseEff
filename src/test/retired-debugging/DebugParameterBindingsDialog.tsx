@@ -4,8 +4,9 @@ import type { DebugConnectionProtocol, DebugParameterNodeBinding } from "@/domai
 import { getBindingNodePathValidationError } from "@/domain/debugging/bindingNodePath";
 import { shouldShowFieldError } from "@/components/common/fieldValidation";
 import { ModalDialog } from "@/components/common/ModalDialog";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Button, Checkbox, Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { DebugAdminSelectControl } from "@/components/admin/DebugAdminSelectControl";
 
 const BINDING_PROTOCOLS: DebugConnectionProtocol[] = ["hdc", "adb"];
@@ -53,7 +54,7 @@ export function DebugParameterBindingsDialog({
       className="submission-dialog submission-dialog--wide param-admin-editor-dialog debug-admin-bindings-dialog"
     >
       {({ titleId }) => (
-        <>
+        <DesignProvider>
         <div className="submission-dialog-head param-admin-editor-dialog-head">
           <div className="param-admin-editor-dialog-head-text">
             <span className="eyebrow">协议节点绑定</span>
@@ -102,8 +103,7 @@ export function DebugParameterBindingsDialog({
                     </div>
                     <div className="debug-admin-field">
                       <span className="debug-admin-field-label">启用</span>
-                      <input
-                        type="checkbox"
+                      <Checkbox aria-label={`${label} 启用`}
                         checked={binding.enabled}
                         disabled={fieldsDisabled}
                         onChange={(event) => onBindingChange(protocol, { enabled: event.target.checked })}
@@ -120,16 +120,14 @@ export function DebugParameterBindingsDialog({
                     {canRunProtocolActions ? (
                       <div className="debug-admin-binding-actions">
                         <Button
-                          type="button"
-                          variant="outline"
+                          {...actionStyle("outline")} htmlType="button"
                           disabled={fieldsDisabled || Boolean(pathError)}
                           onClick={() => onSaveBinding(protocol)}
                         >
                           保存 {label} binding
                         </Button>
                         <Button
-                          type="button"
-                          variant="outline"
+                          {...actionStyle("outline")} htmlType="button"
                           disabled={fieldsDisabled || !binding.enabled}
                           onClick={() => onArchiveBinding(protocol)}
                         >
@@ -145,14 +143,14 @@ export function DebugParameterBindingsDialog({
         </div>
 
         <div className="dialog-actions">
-          <Button type="button" onClick={onSave} disabled={fieldsDisabled}>
+          <Button {...actionStyle("primary")} htmlType="button" onClick={onSave} disabled={fieldsDisabled}>
             保存
           </Button>
-          <Button type="button" variant="outline" onClick={onClose}>
+          <Button {...actionStyle("outline")} htmlType="button" onClick={onClose}>
             取消
           </Button>
         </div>
-        </>
+        </DesignProvider>
       )}
     </ModalDialog>
   );

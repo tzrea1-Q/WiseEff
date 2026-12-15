@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { ModalDialog } from "@/components/common/ModalDialog";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Button, Checkbox, Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { DebugAdminSelectControl } from "@/components/admin/DebugAdminSelectControl";
 import type { DebugAdminParameterDraft } from "@/domain/debugging/types";
 import {
@@ -121,7 +122,7 @@ export function DebugParameterDefinitionDialog({
         .join(" ")}
     >
       {({ titleId }) => (
-        <>
+        <DesignProvider>
         <div className="submission-dialog-head param-admin-editor-dialog-head">
           <div className="param-admin-editor-dialog-head-text">
             <span className="eyebrow">调试参数定义</span>
@@ -212,9 +213,10 @@ export function DebugParameterDefinitionDialog({
             <h3 className="debug-admin-form-group-title">值与范围</h3>
             {isComplex ? (
               <div className="debug-admin-complex-value-grid">
-                <label className="debug-admin-field debug-admin-field--stack">
+                <label htmlFor="legacy-current-value" className="debug-admin-field debug-admin-field--stack">
                   <span className="debug-admin-field-label">当前值</span>
-                  <textarea
+                  <Input.TextArea
+                    id="legacy-current-value"
                     aria-label="当前值"
                     className="parameter-admin-code-editor"
                     value={draft.currentValue}
@@ -227,9 +229,10 @@ export function DebugParameterDefinitionDialog({
                     }}
                   />
                 </label>
-                <label className="debug-admin-field debug-admin-field--stack">
+                <label htmlFor="legacy-target-value" className="debug-admin-field debug-admin-field--stack">
                   <span className="debug-admin-field-label">目标值</span>
-                  <textarea
+                  <Input.TextArea
+                    id="legacy-target-value"
                     aria-label="调试目标值"
                     className="parameter-admin-code-editor"
                     value={draft.targetValue}
@@ -295,29 +298,28 @@ export function DebugParameterDefinitionDialog({
                 />
               </label>
               {isApiMode ? (
-                <label className="debug-admin-field">
+                <div className="debug-admin-field">
                   <span className="debug-admin-field-label">启用</span>
-                  <input
-                    type="checkbox"
+                  <Checkbox aria-label="启用"
                     checked={draft.enabled}
                     disabled={fieldsDisabled}
                     onChange={(event) => onDraftChange({ enabled: event.target.checked })}
                   />
-                </label>
+                </div>
               ) : null}
             </div>
           </div>
         </div>
 
         <div className="dialog-actions">
-          <Button type="button" onClick={handleSave} disabled={fieldsDisabled}>
+          <Button {...actionStyle("primary")} htmlType="button" onClick={handleSave} disabled={fieldsDisabled}>
             保存
           </Button>
-          <Button type="button" variant="outline" onClick={onClose}>
+          <Button {...actionStyle("outline")} htmlType="button" onClick={onClose}>
             取消
           </Button>
         </div>
-        </>
+        </DesignProvider>
       )}
     </ModalDialog>
   );

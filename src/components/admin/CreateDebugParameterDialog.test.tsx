@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { CreateDebugParameterDialog } from "./CreateDebugParameterDialog";
+import { CreateDebugParameterDialog } from "@/test/retired-debugging/CreateDebugParameterDialog";
 
 describe("CreateDebugParameterDialog", () => {
   it("renders create dialog fields", () => {

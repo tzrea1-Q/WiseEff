@@ -32,7 +32,7 @@ The log workflow supports upload, staged progress, report/evidence display, hist
 
 **Node debugging** (`/node-debugging`) is the supported user path for target discovery, node reads, guarded RW writes, write-following readback observation, snapshots, rollback preparation, and operation history. The UI presents write and readback outcomes independently and never treats an ordinary representation difference as a write failure; a readback retry is read-only. WO nodes are visible but cannot be written safely because no pre-write rollback snapshot can be obtained.
 
-**Parameter debugging** (`/debugging`) is **temporarily hidden** (2026-07-01): the route resolves to an unavailable page because device **parameter reload** is not implemented end-to-end. `src/DebuggingPage.tsx` remains for future reactivation and component tests. See `docs/exec-plans/completed/2026-07-01-wiseeff-parameter-debugging-platform-redesign.md` and **TD-032**.
+**Parameter debugging** (`/debugging`) is **temporarily hidden** (2026-07-01): the route resolves to an unavailable page because device **parameter reload** is not implemented end-to-end. The legacy page lives in `src/test/retired-debugging/DebuggingPage.tsx` for historical tests only. The current DTS reload workflow uses `/dts-reload`. See `docs/exec-plans/completed/2026-07-01-wiseeff-parameter-debugging-platform-redesign.md` and **TD-032**.
 
 Simulator mode remains useful for tests; HDC evidence is required for real-device claims.
 

@@ -15,6 +15,16 @@ describe("production UI entry", () => {
     expect(() => checkEntryBudget(["entry"], chunks)).toThrow("Ant Design");
   });
 
+  it.each([
+    ["entry", "/repo/src/test/retired-debugging/DebuggingPage.tsx"],
+    ["lazy", "C:\\repo\\src\\test\\retired-debugging\\DebugParameterLibraryTable.tsx"],
+    ["shared", "src/test/harness/fixture.ts"]
+  ])("blocks test fixtures in the %s chunk", (name, moduleId) => {
+    const chunks = new Map([["entry", shell], ["shared", shared], ["lazy", ant]]);
+    chunks.set(name, { ...shared, moduleIds: [moduleId] });
+    expect(() => checkEntryBudget(["entry"], chunks)).toThrow("Test fixture reached production via " + name);
+  });
+
   it("blocks excessive compressed entry size independent of framework", () => {
     const large = { ...shell, code: randomBytes(1024 * 1024).toString("base64") };
     expect(() => checkEntryBudget(["entry"], new Map([["entry", large]]))).toThrow("860 KiB");

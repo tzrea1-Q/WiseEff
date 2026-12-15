@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useReducer } from "react";
 import { reducer } from "@/application/state/appState";
@@ -662,6 +662,124 @@ describe("/debugging-admin API mode", () => {
     expect(await within(dialog).findByText(/不变 1/)).toBeInTheDocument();
   });
 
+  it("retries only the list read after a confirmed import succeeds and refresh fails", async () => {
+    const api = renderDebuggingAdminPage();
+    await screen.findByText("Fast charge current");
+    const counts = { modules: 0, nodes: 1, bindings: 0 };
+    const none = { created: 0, updated: 0, unchanged: 0 };
+    const document = { format: "wiseeff.debug-node-catalog.v2", counts, nodes: [{ name: "New node" }], modules: [] };
+    const preview = {
+      canSubmit: true, previewDigest: "reviewed", format: document.format, fileCounts: counts,
+      nodes: { ...none, created: 1 }, modules: none, bindings: none,
+      details: [], conflicts: [], countConflicts: [], warnings: [], targetOrganizationId: "org-chargelab"
+    };
+    api.post.mockResolvedValueOnce({ item: preview }).mockResolvedValueOnce({ item: {
+      nodesCreated: 1, nodesUpdated: 0, nodesUnchanged: 0, modulesCreated: 0, modulesUpdated: 0,
+      modulesUnchanged: 0, bindingsCreated: 0, bindingsUpdated: 0, bindingsUnchanged: 0
+    } });
+    const file = { name: "import.json", text: async () => JSON.stringify(document) };
+    fireEvent.change(screen.getByLabelText("导入节点文件"), { target: { files: [file] } });
+    const dialog = await screen.findByRole("dialog", { name: "导入预览" });
+    api.get.mockRejectedValueOnce(new Error("read interrupted"));
+    const confirm = within(dialog).getByRole("button", { name: "确认导入" });
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    const failure = await screen.findByRole("alert");
+    expect(failure).toHaveTextContent("无法加载可调节点目录");
+    expect(failure).toHaveTextContent("导入已完成");
+    expect(screen.queryByText("Fast charge current")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "新增节点" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "模块管理" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("导入节点文件")).toBeDisabled();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    fireEvent.click(within(failure).getByRole("button", { name: "重试" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "导入节点" })).toBeEnabled());
+    expect(screen.getByText("Fast charge current")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "新增节点" })).toBeEnabled();
+    expect(api.post.mock.calls).toEqual([
+      ["/api/v1/debugging/admin/catalog/import-preview", document],
+      ["/api/v1/debugging/admin/catalog/import", { document, previewDigest: "reviewed" }]
+    ]);
+  });
+
+  it.each(["编辑", "禁用", "模块管理"])("cancels a delayed first preview on %s without stacking dialogs", async action => {
+    const api = renderDebuggingAdminPage();
+    await screen.findByText("Fast charge current");
+    let rejectPreview!: () => void;
+    api.post.mockImplementationOnce(() => new Promise((_resolve, reject) => {
+      rejectPreview = () => reject(new Error("late response"));
+    }));
+    const file = { name: "pending.json", text: async () => "{}" };
+    fireEvent.change(screen.getByLabelText("导入节点文件"), { target: { files: [file] } });
+    await waitFor(() => expect(api.post).toHaveBeenCalledOnce());
+    const row = findTableRowByText("Fast charge current");
+    if (action === "禁用") {
+      await userEvent.click(within(row).getByRole("button", { name: /：更多$/ }));
+      await userEvent.click(screen.getByRole("menuitem", { name: /禁用 Fast charge current/ }));
+    } else if (action === "编辑") {
+      fireEvent.click(row);
+    } else {
+      fireEvent.click(screen.getByRole("button", { name: action }));
+    }
+    const editor = await screen.findByRole("dialog");
+    expect(screen.queryByText("正在读取文件并预览节点差异…")).not.toBeInTheDocument();
+    await act(async () => rejectPreview());
+    expect(screen.getByRole("dialog")).toBe(editor);
+    expect(screen.queryByRole("dialog", { name: "导入预览" })).not.toBeInTheDocument();
+    expect(api.post).toHaveBeenCalledOnce();
+    expect(api.patch).not.toHaveBeenCalled();
+  });
+
+  it("retries the parsed file after preview failure and ignores a response after Escape", async () => {
+    const api = renderDebuggingAdminPage();
+    await screen.findByText("Fast charge current");
+    let failRetry!: () => void;
+    api.post.mockRejectedValueOnce(new Error("offline")).mockImplementationOnce(
+      () => new Promise((_resolve, reject) => { failRetry = () => reject(new Error("late failure")); })
+    );
+    const document = { format: "wiseeff.debug-node-catalog.v2", nodes: [], modules: [] };
+    const file = { name: "retry.json", text: vi.fn().mockResolvedValue(JSON.stringify(document)) };
+    fireEvent.change(screen.getByLabelText("导入节点文件"), { target: { files: [file] } });
+    const dialog = await screen.findByRole("dialog", { name: "导入预览" });
+    expect(within(dialog).getByText(file.name)).toBeVisible();
+    const retry = within(dialog).getByRole("button", { name: "重新预览" });
+    retry.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(dialog).toHaveFocus();
+    expect(file.text).toHaveBeenCalledOnce();
+    expect(api.post.mock.calls).toEqual(Array(2).fill(["/api/v1/debugging/admin/catalog/import-preview", document]));
+    expect(within(dialog).getByRole("button", { name: "确认导入" })).toBeDisabled();
+    await userEvent.keyboard("{Escape}");
+    await act(async () => failRetry());
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(api.post).toHaveBeenCalledTimes(2);
+  });
+
+  it("discards stale file reads and stale previews after a replacement", async () => {
+    const api = renderDebuggingAdminPage();
+    await screen.findByText("Fast charge current");
+    let finishRead!: () => void;
+    let failFirstPreview!: () => void;
+    api.post.mockImplementationOnce(() => new Promise((_resolve, reject) => {
+      failFirstPreview = () => reject(new Error("old preview"));
+    }));
+    const input = screen.getByLabelText("导入节点文件");
+    const choose = (name: string, text: () => Promise<string>) =>
+      fireEvent.change(input, { target: { files: [{ name, text }] } });
+    choose("old.json", () => new Promise(resolve => { finishRead = () => resolve("{}"); }));
+    choose("replaced.json", async () => "{}");
+    await waitFor(() => expect(api.post).toHaveBeenCalledOnce());
+    choose("current.json", async () => "{malformed");
+    const dialog = await screen.findByRole("dialog", { name: "导入预览" });
+    await act(async () => {
+      finishRead();
+      failFirstPreview();
+    });
+    expect(dialog).toHaveTextContent("current.json");
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("文件不是有效的 JSON。");
+    expect(api.post).toHaveBeenCalledOnce();
+  });
+
   it("reports an invalid JSON file without calling the preview endpoint", async () => {
     const apiClient = renderDebuggingAdminPage();
 
@@ -681,6 +799,7 @@ describe("/debugging-admin API mode", () => {
 
     const dialog = await screen.findByRole("dialog", { name: "导入预览" });
     expect(within(dialog).getByRole("alert")).toHaveTextContent("文件不是有效的 JSON。");
+    expect(within(dialog).queryByRole("button", { name: "重新预览" })).not.toBeInTheDocument();
     expect(apiClient.post).not.toHaveBeenCalledWith(
       "/api/v1/debugging/admin/catalog/import-preview",
       expect.anything()

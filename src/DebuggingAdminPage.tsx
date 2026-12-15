@@ -252,6 +252,7 @@ export function DebuggingAdminPage({
     () => area === "nodes" && runtimeMode === "api" ? "loading" : "ready"
   );
   const [catalogLoadAttempt, setCatalogLoadAttempt] = useState(0);
+  const [importNeedsRefresh, setImportNeedsRefresh] = useState(false);
   const [adminError, setAdminError] = useState("");
   const [deleteError, setDeleteError] = useState("");
   const [saveStatus, setSaveStatus] = useState("");
@@ -277,6 +278,7 @@ export function DebuggingAdminPage({
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const deleteInFlightRef = useRef(false);
   const importInFlightRef = useRef(false);
+  const importGeneration = useRef(0);
   const [catalogImportFileName, setCatalogImportFileName] = useState("");
   const [catalogImportDocument, setCatalogImportDocument] = useState<DebugCatalogDocument | null>(null);
   const [catalogImportPreview, setCatalogImportPreview] = useState<CatalogImportPreview | null>(null);
@@ -290,6 +292,8 @@ export function DebuggingAdminPage({
   const isApiMode = runtimeMode === "api";
   const parameterRepository = useMemo(() => isApiMode ? injectedParameterRepository ?? createHttpParameterRepository() : undefined, [injectedParameterRepository, isApiMode]);
   const canEditAdminCatalog = !isApiMode || apiAuthPermissions.includes("debugging:admin");
+  const importedCatalogStale = isApiMode && importNeedsRefresh;
+  const catalogEditorOpen = Boolean(editorMode || disableNodeId || deleteNodeId || moduleDialogOpen);
   const library = useMemo(() => {
     if (isApiMode) {
       return adminNodes;
@@ -340,6 +344,7 @@ export function DebuggingAdminPage({
         if (cancelled) return;
         setAdminNodes(nodes);
         setAdminModuleNodes(loadedModules);
+        setImportNeedsRefresh(false);
         setCatalogRuntimeState("ready");
       })
       .catch(() => {
@@ -665,53 +670,63 @@ export function DebuggingAdminPage({
     );
   };
 
-  const closeCatalogImport = () => {
-    if (catalogImportSubmitting) return;
+  const resetCatalogImport = useCallback(() => {
+    ++importGeneration.current;
+    setCatalogImportLoading(false);
     setCatalogImportOpen(false);
     setCatalogImportPreview(null);
     setCatalogImportDocument(null);
     setCatalogImportFileName("");
     setCatalogImportError("");
     setCatalogImportNotice("");
-  };
+  }, []);
+
+  // A slow read or re-preview must not restore an obsolete document/digest
+  // after a scope change, an intervening edit, or a more recent selection.
+  useLayoutEffect(() => resetCatalogImport, [area, canEditAdminCatalog, catalogEditorOpen, debuggingAdminClient, isApiMode, resetCatalogImport]);
 
   const openCatalogImportPreview = async (document: DebugCatalogDocument, fileName: string) => {
     if (!debuggingAdminClient || !canEditAdminCatalog) {
       return;
     }
+    const generation = ++importGeneration.current;
+    setCatalogImportDocument(document);
+    setCatalogImportFileName(fileName);
+    setCatalogImportPreview(null);
     setCatalogImportLoading(true);
     setCatalogImportError("");
     try {
       const preview = await debuggingAdminClient.previewCatalogImport(document);
-      setCatalogImportDocument(document);
-      setCatalogImportFileName(fileName);
+      if (generation !== importGeneration.current) return;
       setCatalogImportPreview(preview);
-      setCatalogImportOpen(true);
     } catch (error) {
-      setCatalogImportDocument(null);
-      setCatalogImportPreview(null);
-      setCatalogImportFileName(fileName);
+      if (generation !== importGeneration.current) return;
       setCatalogImportError(describeCatalogTransferError(error, "导入预览失败。"));
-      setCatalogImportOpen(true);
     } finally {
-      setCatalogImportLoading(false);
+      if (generation === importGeneration.current) {
+        setCatalogImportLoading(false);
+        setCatalogImportOpen(true);
+      }
     }
   };
 
   const selectCatalogImportFile = async (file: File) => {
+    if (importInFlightRef.current || catalogEditorOpen || importedCatalogStale) return;
     if (!isApiMode || !debuggingAdminClient || !canEditAdminCatalog) {
       setAdminError("导入仅在 API 模式下可用。");
       return;
     }
 
     setAdminError("");
-    setCatalogImportNotice("");
+    resetCatalogImport();
+    const generation = importGeneration.current;
+    setCatalogImportLoading(true);
     try {
       const text = await readFileText(file);
+      if (generation !== importGeneration.current) return;
       if (new TextEncoder().encode(text).length > DEBUG_CATALOG_MAX_DOCUMENT_BYTES) {
         setCatalogImportFileName(file.name);
-        setCatalogImportDocument(null);
-        setCatalogImportPreview(null);
+        setCatalogImportLoading(false);
         setCatalogImportError(
           `文件超过 ${Math.round(DEBUG_CATALOG_MAX_DOCUMENT_BYTES / (1024 * 1024))} MiB 上限，已在上传前拒绝。`
         );
@@ -721,9 +736,9 @@ export function DebuggingAdminPage({
       const parsed = JSON.parse(text) as DebugCatalogDocument;
       await openCatalogImportPreview(parsed, file.name);
     } catch (error) {
+      if (generation !== importGeneration.current) return;
       setCatalogImportFileName(file.name);
-      setCatalogImportDocument(null);
-      setCatalogImportPreview(null);
+      setCatalogImportLoading(false);
       setCatalogImportError(
         error instanceof SyntaxError ? "文件不是有效的 JSON。" : describeCatalogTransferError(error, "读取文件失败。")
       );
@@ -733,8 +748,8 @@ export function DebuggingAdminPage({
 
   const confirmCatalogImport = async () => {
     if (!debuggingAdminClient || !canEditAdminCatalog) return;
-    if (importInFlightRef.current) return;
-    if (!catalogImportDocument || !catalogImportPreview?.previewDigest) {
+    if (importInFlightRef.current || catalogImportLoading || catalogImportError) return;
+    if (!catalogImportDocument || !catalogImportPreview?.canSubmit || !catalogImportPreview.previewDigest) {
       setCatalogImportError("请先重新预览文件，再确认导入。");
       return;
     }
@@ -745,18 +760,15 @@ export function DebuggingAdminPage({
     setCatalogImportNotice("");
     const document = catalogImportDocument;
     const digest = catalogImportPreview.previewDigest;
+    const generation = importGeneration.current;
     try {
       const result = await debuggingAdminClient.importCatalog(document, digest);
-      const [nodes, loadedModules] = await Promise.all([
-        debuggingAdminClient.listNodes({ includeArchived: true }),
-        debuggingAdminClient.listModules()
-      ]);
-      setAdminNodes(nodes);
-      setAdminModuleNodes(loadedModules);
-      setCatalogImportOpen(false);
-      setCatalogImportPreview(null);
-      setCatalogImportDocument(null);
-      setCatalogImportFileName("");
+      if (generation !== importGeneration.current) return;
+      // The write is complete. A subsequent list failure can only retry the
+      // catalog read, never resubmit the already committed file.
+      resetCatalogImport();
+      setImportNeedsRefresh(true);
+      setCatalogLoadAttempt(attempt => attempt + 1);
       flashSaved(
         [
           `已导入：新增 ${result.nodesCreated + result.modulesCreated + result.bindingsCreated}`,
@@ -765,13 +777,14 @@ export function DebuggingAdminPage({
         ].join("，")
       );
     } catch (error) {
+      if (generation !== importGeneration.current) return;
       // Both a stale preview and a lost response are resolved by the same action: ask the
       // server to re-classify the file. A stale preview means re-review; an unknown outcome
       // means "check the current state", never "it rolled back" or "it succeeded".
       const unknownOutcome = isUnknownSubmitOutcome(error);
       setCatalogImportError(unknownOutcome ? "" : describeCatalogTransferError(error, "导入失败。"));
       if (unknownOutcome) {
-        setCatalogImportNotice("提交结果未知（连接中断）。不要重复提交：下面的预览是当前节点库的真实状态。");
+        setCatalogImportNotice("提交结果未知（连接中断）。不要重复提交，请先核对重新预览的结果。");
       }
       if (unknownOutcome || isStalePreviewError(error)) {
         void openCatalogImportPreview(document, catalogImportFileName);
@@ -876,25 +889,27 @@ export function DebuggingAdminPage({
       ) : (
         <>
           <div className="debug-node-overview">
-            <dl className="debug-node-summary" aria-label="节点目录概览">
+            {importedCatalogStale ? null : <dl className="debug-node-summary" aria-label="节点目录概览">
               <div><dt>节点总数</dt><dd>{adminLoading && library.length === 0 ? "—" : library.length}</dd></div>
               <div><dt>已启用</dt><dd>{adminLoading && library.length === 0 ? "—" : library.filter((node) => node.enabled).length}</dd></div>
               <div><dt>模块</dt><dd>{adminLoading && moduleNodes.length === 0 ? "—" : moduleNodes.length}</dd></div>
               <div><dt>待配置路径</dt><dd>{adminLoading && library.length === 0 ? "—" : missingBindings}</dd></div>
-            </dl>
+            </dl>}
             <span className="debug-node-feedback" role="status" title={saveFlash ? saveStatus : undefined}>{saveFlash ? saveStatus : ""}</span>
           </div>
           {catalogRuntimeState === "loading" ? <div className="api-runtime-sync-banner" role="status">正在加载可调节点目录…</div> : null}
+          {catalogImportLoading && !catalogImportOpen ? <div className="api-runtime-sync-banner" role="status">正在读取文件并预览节点差异…</div> : null}
           <main className="param-admin-main" aria-label="节点调试" data-runtime-state={catalogRuntimeState}
             aria-busy={catalogRuntimeState === "loading"} inert={catalogRuntimeState === "loading"}>
             {catalogRuntimeState === "error" ? <p className="debug-admin-error" role="alert">无法加载可调节点目录。
+              {importedCatalogStale && "导入已完成，请重试刷新目录后再操作，无需重新导入。"}
               <Button {...actionStyle("outline")} htmlType="button" onClick={() => setCatalogLoadAttempt((attempt) => attempt + 1)}>重试</Button>
             </p> : null}
             {adminError && !editorMode && !moduleDialogOpen ? <p className="debug-admin-error" role="alert">{adminError}</p> : null}
             {isApiMode && !canEditAdminCatalog ? (
               <p className="debug-admin-error">缺少 debugging:admin 权限，目录仅可查看。</p>
             ) : null}
-            <DebugNodeLibraryTable
+            {!importedCatalogStale && <DebugNodeLibraryTable
               nodes={library}
               moduleNodes={moduleNodes}
               search={nodeSearch}
@@ -920,10 +935,10 @@ export function DebuggingAdminPage({
               onImport={() => importInputRef.current?.click()}
               canEdit={canEditAdminCatalog}
               loading={adminLoading}
-            />
+            />}
             <FilePicker
               ref={importInputRef}
-              disabled={!canEditAdminCatalog || adminLoading}
+              disabled={!canEditAdminCatalog || adminLoading || importedCatalogStale || catalogEditorOpen}
               accept="application/json,.json"
               aria-label="导入节点文件"
               onChange={(event) => {
@@ -945,13 +960,11 @@ export function DebuggingAdminPage({
             error={catalogImportError}
             targetOrganizationName="当前组织"
             notice={catalogImportNotice}
-            onCancel={closeCatalogImport}
+            onCancel={resetCatalogImport}
             onConfirm={() => void confirmCatalogImport()}
-            onReloadPreview={() => {
-              if (catalogImportDocument) {
-                void openCatalogImportPreview(catalogImportDocument, catalogImportFileName);
-              }
-            }}
+            onReloadPreview={catalogImportDocument
+              ? () => void openCatalogImportPreview(catalogImportDocument, catalogImportFileName)
+              : undefined}
           />
 
           <DebugNodeEditorDialog

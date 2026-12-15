@@ -84,7 +84,7 @@ The [agent verification budget](docs/developer/verification-matrix.md#agent-veri
 `test:impact` lists tests; it does not execute them or start the API, browsers, or test databases:
 
 ```bash
-npm run test:impact -- src/DebuggingPage.tsx
+npm run test:impact -- src/NodeDebuggingPage.tsx
 npm run --silent test:impact -- --base origin/main --json > /tmp/vitest-impact.json
 ```
 

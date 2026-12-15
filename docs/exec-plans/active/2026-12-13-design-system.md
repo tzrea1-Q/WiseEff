@@ -103,6 +103,19 @@ Batch seven counting rules give 98 → 53 for this scope. The 45 removed uses in
 
 Check PARAM-HOME-001, MOD-TREE-PARAM-001, PARAM-DTS-CONFIGSET-001, PARAM-DRAFT-EDIT-001, PARAM-CANONICAL-VALUE-WORKFLOW-001 and KB-IMPORT-001 against the existing browser coverage map. The same routes and operations apply. Component tests cover late responses, duplicate writes and failure recovery. Roll back this frontend change, inventory and documentation together. No API, permission or database changes.
 
+## P4 closeout 2B · Debugging (#1685)
+
+The 52 uses at 1791be7 split into 49 historical test uses and three live semantic tables. The route switch in `src/app/routes.tsx`, lazy imports in the shell, re-exports and direct consumers confirm that neither runtime opens the historical UI. Keep the deep link to the retired notice. The production build rejects test fixtures in any emitted chunk, including lazy routes. Keep all original tests. The fixtures preserve historical behaviors without recreating retired HTTP operations.
+
+| Source at baseline | Uses | Disposition and coverage |
+| --- | ---: | --- |
+| DebuggingPage, OperationHistoryPanel | 11 + 1 | Test fixtures for reducer, dispatch, rollback and historical events. App and appConfig tests cover the notice. NodeDebuggingPage covers live readback, risk confirmation, rollback and NodeOperationHistoryPanel. DtsReloadPage separately covers project isolation, preflight, explicit deployment and history. |
+| ArchiveDebugParameterDialog, CreateDebugParameterDialog, DebugParameterBindingsDialog, DebugParameterDefinitionDialog | 2 + 9 + 7 + 11 | Test fixtures for old parameter archive, defaults, protocols and validation. Replaced their old input/button dependencies with scoped Ant controls. DebuggingAdminPage tests exercise the active node editor, confirmed disable and deletion, permissions and failed saves. |
+| DebugParameterLibraryTable | 8 | Test fixture for historical filter, sort and archive behavior. DebugNodeLibraryTable uses the shared list in production. Its CSS remains shared. |
+| NodeDebuggingPage, DebugModuleManagementDialog, DebugNodeCatalogImportDialog | 1 each | Keep the paged writable grid with column filters, expandable module rows and the fixed-width field diff with column headers. Check named tables, keyboard scrolling, stale reads, retry, confirm and read-only access. |
+
+SessionSummaryCard belongs to #1686 (one additional use). Only the historical page and component tests consume it. The eight fixtures live in `src/test/retired-debugging`. Of the combined 50 former uses, 29 migrated to Ant inside tests and 21 remain native inside tests. This isolation removes no previously delivered JavaScript. Revert this batch together with its test imports, build guard, ownership and inventory to roll back. No database or device step.
+
 ## Documentation Impact Matrix
 
 | Reader | Impact |

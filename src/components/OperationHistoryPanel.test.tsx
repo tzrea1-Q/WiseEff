@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { OperationHistoryPanel } from "./OperationHistoryPanel";
+import { OperationHistoryPanel } from "@/test/retired-debugging/OperationHistoryPanel";
 import type { DebugEvent } from "@/domain/prototype/types";
 
 const events: DebugEvent[] = [

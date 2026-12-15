@@ -329,7 +329,7 @@ describe("/node-debugging", () => {
     const toolbar = screen.getByRole("group", { name: "工作台操作" });
     expect(within(toolbar).getByRole("button", { name: "批量下发节点" })).toBeDisabled();
     const task = screen.getByRole("region", { name: "节点调试任务" });
-    expect(within(task).getByRole("table")).toBeInTheDocument();
+    expect(within(task).getByRole("table", { name: "调试节点读写" })).toBeInTheDocument();
     expect(findRowByText("charger.input_current_limit_ma").querySelector('[data-row-status]'))
       .toHaveTextContent("读取成功");
     expect(task).not.toContainElement(screen.getByRole("region", { name: "本地设备连接" }));

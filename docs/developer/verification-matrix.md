@@ -20,7 +20,7 @@ This is the shared model for contributors and agents. Selection is not execution
 
 ```bash
 # Explicit files, or the actual integration base plus all working-tree changes:
-npm run test:impact -- src/DebuggingPage.tsx
+npm run test:impact -- src/NodeDebuggingPage.tsx
 npm run --silent test:impact -- --base origin/main --json > /tmp/wiseeff-impact.json
 # Inner loop: substitute the specific test file being changed.
 VITE_WISEEFF_RUNTIME_MODE=mock npx vitest run --configLoader runner <test-file>
