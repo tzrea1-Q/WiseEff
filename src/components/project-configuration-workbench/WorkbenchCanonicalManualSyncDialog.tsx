@@ -1,3 +1,4 @@
+import { projectReviewHref } from "@/application/organization/organizationAdminPath";
 import { Button, Input, Radio } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
@@ -426,7 +427,7 @@ export function WorkbenchCanonicalManualSyncDialog({ context, sourceState, onDis
       {reviewersError ? <p role="alert">{reviewersError}</p> : null}
       {reviewersError ? <Button {...actionStyle("outline")} htmlType="button" disabled={busy || loadingReviewers || submitAttempted}
         onClick={() => setReviewerRetry((value) => value + 1)}>重新加载审核人</Button> : null}
-      {!loadingReviewers && !reviewersError && !reviewers.length ? <p role="status">需要另一名软件审核人。<a href={`/parameter-admin/projects/${encodeURIComponent(context.projectId)}/review-roles`} target="_blank" rel="noreferrer">配置审核角色</a></p> : null}
+      {!loadingReviewers && !reviewersError && !reviewers.length ? <p role="status">需要另一名软件审核人。<a href={projectReviewHref(context.projectId, window.location.search)} target="_blank" rel="noreferrer">配置审核角色</a></p> : null}
       {error ? <p role="alert">{error}</p> : null}
       </div>
       <div className="dialog-actions review-dialog__footer">

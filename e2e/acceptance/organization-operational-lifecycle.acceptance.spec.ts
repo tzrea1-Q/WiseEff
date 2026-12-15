@@ -81,7 +81,7 @@ test("operates one Organization from invitation and handover through transfer, s
   await page.getByRole("dialog", { name: "组织资料", exact: true }).getByRole("button", { name: "进入组织", exact: true }).click();
   const scope = (route: string) => `${route}${route.includes("?") ? "&" : "?"}organizationId=${org}`;
   const workspace = page.getByRole("navigation", { name: "组织管理范围" });
-  for (const entry of ["概览", "成员与权限", "邀请", "团队", "项目参与", "业务交接", "资源", "组织资料"]) await expect(workspace.getByRole("link", { name: entry, exact: true })).toBeVisible();
+  for (const entry of ["概览", "成员与权限", "邀请", "团队", "项目权限", "业务交接", "资源", "组织资料"]) await expect(workspace.getByRole("link", { name: entry, exact: true })).toBeVisible();
   const home = await page.context().newPage(), homeDiagnostics = installBrowserDiagnostics(home, testInfo);
   await home.goto("/organization"); await prepareInteractionSurface(home);
   await expect(home.getByRole("region", { name: "当前操作组织" })).toContainText(platform.auth.organization.name);

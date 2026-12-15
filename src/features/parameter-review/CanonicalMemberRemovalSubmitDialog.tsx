@@ -1,3 +1,4 @@
+import { projectReviewHref } from "@/application/organization/organizationAdminPath";
 import { Button, Input } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
@@ -121,7 +122,7 @@ export function CanonicalMemberRemovalSubmitDialog({ projectId, configSetId, con
       {error ? <p role="alert">{error}</p> : null}
       {reviewerError ? <p role="alert">{reviewerError}</p> : null}
       {reviewerError ? <Button {...actionStyle("outline")} htmlType="button" disabled={busy || loading || uncertain} onClick={() => setRefresh((value) => value + 1)}>重新加载审核人</Button> : null}
-      {!loading && !reviewerError && !reviewers.length ? <p role="status">需要另一名软件审核人。<a href={`/parameter-admin/projects/${encodeURIComponent(projectId)}/review-roles`} target="_blank" rel="noreferrer">配置审核角色</a></p> : null}
+      {!loading && !reviewerError && !reviewers.length ? <p role="status">需要另一名软件审核人。<a href={projectReviewHref(projectId, window.location.search)} target="_blank" rel="noreferrer">配置审核角色</a></p> : null}
       {stale && onReloadMembers ? <Button {...actionStyle("outline")} htmlType="button" disabled={busy || loading || reloadingMembers} onClick={() => void reloadMembers()}>重新核对配置文件</Button> : null}
       <ReviewProvenance entries={[{ label: "配置 ID", value: configSetId }, { label: "文件 ID", value: member.fileId }, { label: "当前文件", value: currentMembers }]} />
       </div>

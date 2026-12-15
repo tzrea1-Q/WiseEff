@@ -23,9 +23,10 @@ export type ProjectReviewRolesPanelProps = {
   projectName?: string;
   userId?: string;
   backLabel?: string;
-  onBack: () => void;
+  onBack?: () => void;
   state?: PrototypeState;
-  userGovernanceClient?: ReturnType<typeof createUserGovernanceClient>;
+  userGovernanceClient?: Pick<ReturnType<typeof createUserGovernanceClient>,
+    "listUsers" | "getProjectWorkflowRoleBindings" | "updateProjectWorkflowRoleBindings">;
 };
 
 const ALL_WORKFLOW_ROLES: ProjectWorkflowRoleId[] = ["hardware-committer", "software-committer", "software-user"];
@@ -179,7 +180,7 @@ export function ProjectReviewRolesPanel({ projectId, projectName = projectId, us
 
   return <DesignProvider><div className="project-review-roles-panel">
     <div className="project-review-roles__header">
-      <Button {...actionStyle("outline")} icon={<ArrowLeft size={16} aria-hidden="true" />} onClick={onBack} disabled={busy}>{backLabel}</Button>
+      {onBack && <Button {...actionStyle("outline")} icon={<ArrowLeft size={16} aria-hidden="true" />} onClick={onBack} disabled={busy}>{backLabel}</Button>}
       <Button {...actionStyle("outline")} icon={<RefreshCw size={16} aria-hidden="true" />} disabled={busy} onClick={async () => { if (await requestSettingsLeave()) void loadData(); }}>刷新</Button>
     </div>
     <SettingsFormPage label="项目审核角色设置" saveLabel={userId ? "保存审核职责" : "保存"} dirty={dirty} saving={busy} error={error ?? undefined}
@@ -210,7 +211,7 @@ export function ProjectReviewRolesPanel({ projectId, projectName = projectId, us
           </p></div>
         </div> : null}
       </SettingsFormSection> : null}
-      <SettingsFormSection title={userId ? `${projectName} · 审核职责` : "组织成员职责授权"} help="项目编辑角色另在「项目参与」中配置。">
+      <SettingsFormSection title={userId ? `${projectName} · 审核职责` : "组织成员职责授权"} help="授予审核或合入职责不会授予参数编辑权限。">
         {saveSuccessMessage ? <div className="project-review-roles__ready" role="status"><CircleCheck size={16} aria-hidden="true" />{saveSuccessMessage}</div> : null}
         {!userId ? <div className="project-review-roles__tools">
           <SearchField ariaLabel="搜索成员" placeholder="搜索姓名、用户名、邮箱或职务" value={searchQuery} disabled={busy} onValueChange={setSearchQuery} />

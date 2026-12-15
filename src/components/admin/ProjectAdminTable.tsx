@@ -20,7 +20,7 @@ type ProjectAdminTableProps = {
   onEditProject: (projectId: string) => void;
   onDeleteProject: (projectId: string) => void | Promise<void>;
   onManageFiles: (projectId: string) => void;
-  onConfigureReviewRoles?: (projectId: string) => void;
+  onOpenProjectPermissions?: (projectId: string) => void;
   onAdoptDefinitions?: (projectId: string) => void;
   onArchiveProject?: (projectId: string, archive: boolean) => void;
   onPreviewDeletion?: (projectId: string) => void;
@@ -68,7 +68,7 @@ export function ProjectAdminTable({
   onEditProject,
   onDeleteProject,
   onManageFiles,
-  onConfigureReviewRoles,
+  onOpenProjectPermissions,
   onAdoptDefinitions,
   onArchiveProject,
   onPreviewDeletion,
@@ -209,7 +209,7 @@ export function ProjectAdminTable({
         items: [
           ...(onAdoptDefinitions && row.status !== "archived" ? [{ id: "adopt-definitions", label: "采用定义修订",
             ariaLabel: `采用定义修订 ${row.name}`, onSelect: () => onAdoptDefinitions(row.id) }] : []),
-          ...(onConfigureReviewRoles ? [{ id: "review-roles", label: "审核角色", ariaLabel: `审核角色 ${row.name}`, onSelect: () => onConfigureReviewRoles(row.id) }] : []),
+          ...(onOpenProjectPermissions ? [{ id: "permissions", label: "项目权限", ariaLabel: `项目权限 ${row.name}`, onSelect: () => onOpenProjectPermissions(row.id) }] : []),
           { id: "edit", label: "编辑", ariaLabel: `编辑 ${row.name}`, onSelect: () => onEditProject(row.id) },
           ...(onArchiveProject ? [{ id: "archive", label: row.status === "archived" ? "恢复项目" : "归档",
             ariaLabel: `${row.status === "archived" ? "恢复项目" : "归档"} ${row.name}`,

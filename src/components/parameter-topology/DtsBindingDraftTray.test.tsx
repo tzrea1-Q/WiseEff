@@ -180,8 +180,8 @@ describe("DtsBindingDraftTray", () => {
       "当前项目尚无可用的软件审核人，暂时无法提交。"
     );
     expect(screen.getByRole("button", { name: /^提交审核/ })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "配置项目审核角色" }));
-    expect(onNavigate).toHaveBeenCalledWith("/parameter-admin/projects/aurora/review-roles");
+    fireEvent.click(screen.getByRole("button", { name: "配置审核与合入" }));
+    expect(onNavigate).toHaveBeenCalledWith("/organization/projects?projectId=aurora&tab=review");
     expect(onSubmitCanonical).not.toHaveBeenCalled();
   });
 
@@ -861,10 +861,10 @@ describe("DtsBindingDraftTray", () => {
     const submitBtn = screen.getByRole("button", { name: /^提交审核/ });
     expect(submitBtn).toBeDisabled();
 
-    const configBtn = screen.getByRole("button", { name: "配置项目审核角色" });
+    const configBtn = screen.getByRole("button", { name: "配置审核与合入" });
     expect(configBtn).toBeVisible();
     fireEvent.click(configBtn);
-    expect(onNavigate).toHaveBeenCalledWith("/parameter-admin/projects/aurora/review-roles");
+    expect(onNavigate).toHaveBeenCalledWith("/organization/projects?projectId=aurora&tab=review");
   });
 
   it("blocks submission and shows contact admin note for non-admins when review roles are missing", () => {
@@ -886,8 +886,8 @@ describe("DtsBindingDraftTray", () => {
 
     const alert = screen.getByRole("alert");
     expect(alert).toHaveTextContent("当前项目尚无可用的软件审核人，暂时无法提交。");
-    expect(alert).toHaveTextContent("请联系管理员在本项目的「审核角色配置」中为已启用成员分配「软件审核与合入」职责。");
-    expect(screen.queryByRole("button", { name: "配置项目审核角色" })).not.toBeInTheDocument();
+    expect(alert).toHaveTextContent("请联系管理员在「组织管理 → 项目权限 → 审核与合入」中为已启用成员分配「软件审核与合入」职责。");
+    expect(screen.queryByRole("button", { name: "配置审核与合入" })).not.toBeInTheDocument();
     const submitBtn = screen.getByRole("button", { name: /^提交审核/ });
     expect(submitBtn).toBeDisabled();
   });
