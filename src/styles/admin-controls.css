@@ -1,0 +1,234 @@
+.param-admin-shell .dropdown-root {
+  position: relative;
+}
+
+.param-admin-shell .dropdown-trigger:not(.select-control),
+.chip,
+.clear-filters {
+  min-height: 30px;
+  padding: 5px var(--space-2-5);
+  color: var(--app-muted);
+  background: var(--surface);
+  border: 1px solid var(--outline);
+  border-radius: var(--radius-full);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--text-sm);
+}
+
+.clear-filters {
+  border-color: transparent;
+  background: transparent;
+}
+
+.chip-active {
+  color: var(--app-primary);
+  background: #eef5ff;
+  border-color: color-mix(in srgb, var(--accent) 26%, transparent);
+}
+
+.param-admin-shell .dropdown-menu,
+.param-admin-module-dialog .dropdown-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  z-index: var(--z-sticky);
+  min-width: 210px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.param-admin-shell .dropdown-menu {
+  left: 0;
+}
+
+.param-admin-shell .dropdown-item,
+.param-admin-module-dialog .dropdown-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: 7px 9px;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--text-base);
+  text-align: left;
+}
+
+.param-admin-shell .dropdown-item:hover,
+.param-admin-module-dialog .dropdown-item:hover {
+  background: rgba(16, 28, 45, 0.04);
+}
+
+.def-group {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--outline);
+}
+
+.def-group:last-child {
+  border-bottom: 0;
+}
+
+.def-group legend {
+  padding: var(--space-3) var(--space-4) 0;
+  color: var(--app-muted);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.def-group-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3-5);
+  padding: var(--space-2-5) var(--space-4) var(--space-4);
+}
+
+.def-group-fields--stack {
+  grid-template-columns: 1fr;
+}
+
+.def-group-fields label {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
+  color: var(--app-muted);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  text-align: left;
+}
+
+.def-group-fields input,
+.def-group-fields textarea,
+.def-group-fields select {
+  width: 100%;
+  padding: var(--space-2) var(--space-2-5);
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--outline);
+  border-radius: var(--radius-md);
+  font: inherit;
+  font-size: var(--text-base);
+  outline: 0;
+}
+
+.def-group-fields select {
+  min-height: 36px;
+  cursor: pointer;
+  appearance: auto;
+}
+
+.def-group-fields input:focus,
+.def-group-fields textarea:focus,
+.def-group-fields select:focus {
+  border-color: var(--app-primary);
+  box-shadow: var(--shadow-focus-soft);
+}
+
+.def-group-fields textarea {
+  resize: vertical;
+  line-height: 1.55;
+}
+
+.field-error {
+  color: var(--danger);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  line-height: 1.45;
+}
+
+.risk-picker {
+  display: flex;
+  gap: var(--space-1-5);
+  flex-wrap: wrap;
+}
+
+.risk-picker .risk-picker-option.active {
+  color: var(--text);
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  font-weight: var(--font-weight-bold);
+}
+
+.risk-picker-option.risk-high [aria-hidden] {
+  color: var(--danger);
+}
+
+.risk-picker-option.risk-medium [aria-hidden] {
+  color: var(--warning);
+}
+
+.risk-picker-option.risk-low [aria-hidden] {
+  color: var(--success);
+}
+
+.delete-parameter-dialog {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.delete-parameter-dialog {
+  width: min(500px, 100%);
+}
+
+.link-button {
+  padding: 0;
+  color: var(--app-primary);
+  background: none;
+  border: 0;
+  cursor: pointer;
+  font-size: var(--text-sm);
+  font-weight: 700;
+  text-align: left;
+}
+
+.link-button:hover {
+  text-decoration: underline;
+}
+
+.delete-parameter-dialog p {
+  margin-bottom: 0;
+}
+
+.delete-parameter-dialog code {
+  color: var(--text);
+  white-space: normal;
+  word-break: break-all;
+}
+
+.delete-parameter-dialog code {
+  color: var(--danger);
+  font-size: var(--text-lg);
+}
+
+@media (max-width: 960px) {
+  .param-admin-shell {
+    padding: 0;
+  }
+
+  .param-admin-main .parameters-table-scroll {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+
+  .insight-item {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .insight-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+}

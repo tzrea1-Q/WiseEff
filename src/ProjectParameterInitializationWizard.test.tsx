@@ -831,7 +831,8 @@ describe("ProjectParameterInitializationWizard", () => {
     expect(menuRule["border-radius"]).toBe("var(--radius-md)");
     expect(menuHeadRule["padding-bottom"]).toBe("var(--space-2)");
     expect(optionLabelRule["border-radius"]).toBe("var(--radius-sm)");
-    expect(optionLabelRule.padding).toBe("6px var(--space-2)");
+    expect(optionLabelRule.padding).toBe("var(--space-1-5) var(--space-2)");
+    expect(declarationsFor(styles, ":root")["--space-1-5"]).toBe("6px");
   });
 
   it("keeps the initialization parameter table columns readable", () => {

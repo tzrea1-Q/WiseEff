@@ -1,7 +1,7 @@
 import { Button, Checkbox } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { DataTable } from "@/components/admin";
 import { SectionEmpty, SectionError, SectionSkeleton } from "@/components/common/SectionState";
 import type { ParameterCatalogRepository } from "@/application/ports/ParameterCatalogRepository";
@@ -22,12 +22,20 @@ export function ProjectConfigurations({ repository, organizationId, definitionId
 }) {
   const projectPath = useProjectPath();
   const directoryPlatforms = useProjectPlatforms();
-  const readContext = JSON.stringify([organizationId, definitionId, cursor, selectedId, projectId, configSetId, search, includeUnconfigured]);
-  const [loaded, setLoaded] = useState<{ repository: ParameterCatalogRepository; context: string; data: CatalogProjectConfigurationsResponse } | null>(null);
-  const [state, setState] = useState<"loading" | "error" | "forbidden" | "stale" | "missing" | "invalid-filter" | "ready">("loading");
   const [retry, setRetry] = useState(0);
-  const [searchInput, setSearchInput] = useState(search ?? "");
-  const [copyState, setCopyState] = useState<"success" | "error" | null>(null);
+  const context = useMemo(() => ({
+    repository, organizationId, definitionId, cursor, selectedId, projectId, configSetId, search, includeUnconfigured, retry
+  }), [repository, organizationId, definitionId, cursor, selectedId, projectId, configSetId, search, includeUnconfigured, retry]);
+  const [loaded, setLoaded] = useState<{ context: typeof context; data?: CatalogProjectConfigurationsResponse;
+    status: "ready" | "error" | "forbidden" | "stale" | "missing" | "invalid-filter" }>();
+  const current = loaded?.context === context ? loaded : undefined;
+  const state = !repository.getProjectConfigurations ? "error" : current?.status ?? "loading";
+  const [draft, setDraft] = useState({ search, value: search ?? "" });
+  if (draft.search !== search) setDraft({ search, value: search ?? "" });
+  const searchInput = draft.value;
+  const setSearchInput = (value: string) => setDraft({ search, value });
+  const [copy, setCopy] = useState<{ context: typeof context; status: "success" | "error" }>();
+  const copyState = copy?.context === context ? copy.status : null;
   const projectControl = useRef<HTMLButtonElement>(null);
   const configSetControl = useRef<HTMLButtonElement>(null);
   const restoreFocus = useRef<"project" | "configSet" | null>(null);
@@ -36,28 +44,24 @@ export function ProjectConfigurations({ repository, organizationId, definitionId
     (restoreFocus.current === "project" ? projectControl : configSetControl).current?.focus();
     restoreFocus.current = null;
   }, [state]);
-  useEffect(() => setSearchInput(search ?? ""), [search]);
   useEffect(() => {
+    if (!repository.getProjectConfigurations) return;
     let active = true;
-    setState("loading");
-    setLoaded(null);
-    setCopyState(null);
-    if (!repository.getProjectConfigurations) { setState("error"); return () => { active = false; }; }
     repository.getProjectConfigurations(definitionId, { ...(cursor ? { cursor } : {}), ...(selectedId ? { selectedBindingId: selectedId } : {}),
       ...(projectId ? { projectId } : {}), ...(configSetId ? { configSetId } : {}), ...(search ? { search } : {}), ...(includeUnconfigured ? { includeUnconfigured: true } : {}) })
-      .then((response) => { if (active) { setLoaded({ repository, context: readContext, data: response }); setState("ready"); } })
+      .then(data => { if (active) setLoaded({ context, data, status: "ready" }); })
       .catch((error: unknown) => {
         if (!active) return;
-        setState(error instanceof WiseEffApiError && error.code === "FORBIDDEN" ? "forbidden"
+        setLoaded({ context, status: error instanceof WiseEffApiError && error.code === "FORBIDDEN" ? "forbidden"
           : error instanceof WiseEffApiError && error.details.reason === "invalid-cursor" ? "stale"
           : error instanceof WiseEffApiError && error.details.reason === "invalid-filter" ? "invalid-filter"
-          : error instanceof WiseEffApiError && error.code === "NOT_FOUND" && selectedId ? "missing" : "error");
+          : error instanceof WiseEffApiError && error.code === "NOT_FOUND" && selectedId ? "missing" : "error" });
       });
     return () => { active = false; };
-  }, [repository, organizationId, definitionId, cursor, selectedId, projectId, configSetId, search, includeUnconfigured, retry, readContext]);
+  }, [repository, definitionId, cursor, selectedId, projectId, configSetId, search, includeUnconfigured, context]);
 
-  if (state === "loading" || (loaded && (loaded.repository !== repository || loaded.context !== readContext))) return <SectionSkeleton label="正在读取当前项目配置" />;
-  const result = loaded?.data;
+  if (state === "loading") return <SectionSkeleton label="正在读取当前项目配置" />;
+  const result = current?.data;
   if (state === "forbidden") return <SectionError message="没有权限读取当前项目配置。" onRetry={() => setRetry((value) => value + 1)} />;
   if (state === "invalid-filter") return <DesignProvider><div role="alert"><p>所选项目或配置集在当前可查看范围内不可用。</p>
     <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => onChange({ configProjectId: null, configSetId: null, instanceCursor: null })}>重置项目和配置集</Button></div></DesignProvider>;
@@ -74,10 +78,15 @@ export function ProjectConfigurations({ repository, organizationId, definitionId
   const groups = new Map<string, typeof result.items>();
   const platforms = configurationPlatforms(result.projects);
   const copyValue = async (raw: string) => {
-    try { await navigator.clipboard.writeText(raw); setCopyState("success"); }
-    catch { setCopyState("error"); }
+    try { await navigator.clipboard.writeText(raw); setCopy({ context, status: "success" }); }
+    catch { setCopy({ context, status: "error" }); }
   };
-  for (const row of result.items) groups.set(row.projectId, [...(groups.get(row.projectId) ?? []), row]);
+  for (const row of result.items) {
+    const group = groups.get(row.projectId);
+    if (group) group.push(row);
+    else groups.set(row.projectId, [row]);
+  }
+  const projectNames = new Map(result.projects?.map(project => [project.id, project.name]));
   return <DesignProvider><div className="parameter-library-configurations">
     <div className="parameter-library-configurations__summary">
       <span>{configSetId ? "所选配置集范围" : projectId ? "所选项目范围" : "当前可查看范围"}</span>
@@ -91,7 +100,7 @@ export function ProjectConfigurations({ repository, organizationId, definitionId
       <div className="parameter-library-filter"><span>项目</span><ProjectSelectControl ref={projectControl} ariaLabel="项目" size="filter" value={projectId ?? ""} onValueChange={(value) => { restoreFocus.current = "project"; onChange({ configProjectId: value || null, configSetId: null, instanceCursor: null }); }}
         options={[{ value: "", label: "全部项目" }, ...(result.projects ?? []).map((project) => ({ value: project.id, label: project.name, platformNames: project.platformNames }))]} /></div>
       <div className="parameter-library-filter"><span>配置集</span><SelectControl ref={configSetControl} ariaLabel="配置集" size="filter" value={configSetId ?? ""} disabled={!projectId && !configSetId} onValueChange={(value) => { restoreFocus.current = "configSet"; onChange({ configSetId: value || null, instanceCursor: null }); }}
-        options={[{ value: "", label: projectId ? "全部配置集" : "先选择项目" }, ...(result.configSets ?? []).map((set) => ({ value: set.id, label: `${!projectId ? `${projectPath(set.projectId, result.projects?.find((project) => project.id === set.projectId)?.name ?? set.projectId, platforms.get(set.projectId))} / ` : ""}${set.name}` }))]} /></div>
+        options={[{ value: "", label: projectId ? "全部配置集" : "先选择项目" }, ...(result.configSets ?? []).map((set) => ({ value: set.id, label: `${!projectId ? `${projectPath(set.projectId, projectNames.get(set.projectId) ?? set.projectId, platforms.get(set.projectId))} / ` : ""}${set.name}` }))]} /></div>
       <div className="parameter-library-filter"><span>实例 / 来源</span><SearchField ariaLabel="实例 / 来源" value={searchInput} onValueChange={setSearchInput} /></div>
       <Button {...actionStyle("outline", "sm")} htmlType="submit">筛选</Button>
       <Checkbox checked={Boolean(includeUnconfigured)} onChange={(event) => onChange({ includeUnconfigured: event.target.checked ? "true" : null, instanceCursor: null })}>显示无当前配置项目</Checkbox>

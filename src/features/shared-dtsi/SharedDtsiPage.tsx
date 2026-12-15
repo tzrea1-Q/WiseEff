@@ -1,5 +1,5 @@
 import { createGovernanceIdempotencyKey as createUuid } from "@/features/parameter-catalog-governance/governanceState";
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ComponentRef } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import { flushSync } from "react-dom";
 import { ArrowLeft } from "lucide-react";
 import type { SharedDtsiDraft, SharedDtsiDraftInput, SharedDtsiPlatformInclude, SharedDtsiResourceSummary, SharedDtsiResourceDetail,
@@ -33,17 +33,28 @@ import { SharedDtsiRecognition } from "./SharedDtsiRecognition";
 import { SharedDtsiComparison, SharedDtsiComparisonContent } from "./SharedDtsiComparison";
 import { SharedDtsiLifecycle } from "./SharedDtsiLifecycle";
 import { SharedDtsiProjectUsages } from "./SharedDtsiProjectUsages";
-import { conflictingMembers, hasDuplicateMemberPaths, hasMemberPath, mergeSourceMembers, selectedMemberPath, sourceMembers, withContent } from "./sharedDtsiMembers";
+import { pendingRead } from "./sharedDtsiRead";
+import { conflictingMembers, hasDuplicateMemberPaths, hasMemberPath, mergeSourceMembers, sameMembers, selectedMemberPath, sourceMembers, withContent } from "./sharedDtsiMembers";
 
 type Props = { apiClient?: ApiClient; canWrite: boolean; canCreateSubject?:boolean;canProposeSource?:boolean;canReviewSource?:boolean;search: string; organizationId?: string; currentUserId?:string; onNavigate: (path: string) => void };
-type Scope = { key: string; client: ReturnType<typeof createSharedDtsiClient> | null; pending: boolean };
+type Client = ReturnType<typeof createSharedDtsiClient> | null;
+function createScope(key: string, client: Client, canWrite: boolean) {
+  // A synchronous click guard is separate from the React pending indicator.
+  let pending = false;
+  return { key, client, canWrite, isPending: () => pending, setPending(value: boolean) { pending = value; } };
+}
+type Scope = ReturnType<typeof createScope>;
+type RevealTarget = { index: number; path?: boolean; line?: number; column?: number };
 const empty: SharedDtsiDraftInput = { name: "", sourceName: "common.dtsi", content: "", changeDescription: "",dependencies:[] };
 const draftInput = (draft: SharedDtsiDraft): SharedDtsiDraftInput => ({ name: draft.name,
   sourceName: draft.members[0]!.sourceName, content: draft.members[0]!.content, changeDescription: draft.changeDescription,
   ...(draft.buildInputs ? { buildInputs: draft.buildInputs } : {}),
   ...(draft.platformIncludes?.length ? { platformIncludes: draft.platformIncludes } : {}),
   dependencies:draft.dependencies??[],members:draft.members });
-const comparable = (input:SharedDtsiDraftInput) => JSON.stringify({name:input.name,changeDescription:input.changeDescription,members:sourceMembers(input),archive:input.archive,dependencies:input.dependencies??[],platformIncludes:input.platformIncludes??[],buildInputs:input.buildInputs});
+const comparableSettings = (input: SharedDtsiDraftInput) => JSON.stringify({
+  name: input.name, changeDescription: input.changeDescription, archive: input.archive,
+  dependencies: input.dependencies ?? [], platformIncludes: input.platformIncludes ?? [], buildInputs: input.buildInputs
+});
 const message = (error: unknown) => error instanceof WiseEffApiError ? error.message : "请求失败，请重试。";
 const staleDraft = (error: unknown) => error instanceof WiseEffApiError && error.code === "CONFLICT" && !["preprocess-busy", "shared-resource-retired"].includes(String(error.details.reason));
 const fixedBuildInputs = (input: SharedDtsiVersion["manifest"]["buildInputs"]) => input.includeSearchPaths.length || Object.keys(input.defines ?? {}).length
@@ -69,27 +80,32 @@ function MemberNavigation({ items, active, pending, errors, onSelect, reveal }: 
   pending: boolean;
   errors?: readonly string[];
   onSelect: (index: number) => void;
-  reveal?: boolean;
+  reveal?: RevealTarget | null;
 }) {
   const [query, setQuery] = useState("");
   const [requestedPage, setRequestedPage] = useState<number | null>(null);
   const list = useRef<HTMLUListElement>(null);
+  const activeName = items[active]?.sourceName;
+  const [cursor, setCursor] = useState({ active, activeName, reveal });
+  if (cursor.active !== active || cursor.activeName !== activeName || cursor.reveal !== reveal) {
+    setCursor({ active, activeName, reveal });
+    if (cursor.reveal !== reveal || !activeName || !normalizedPath(activeName).includes(normalizedPath(query.trim()))) setQuery("");
+    setRequestedPage(null);
+  }
   const needle = normalizedPath(query.trim());
-  const matches = items.map((_, index) => index).filter(index =>
-    !needle || normalizedPath(items[index]!.sourceName).includes(needle));
+  const matches = useMemo(() => {
+    const indices: number[] = [];
+    items.forEach((item, index) => {
+      if (!needle || normalizedPath(item.sourceName).includes(needle)) indices.push(index);
+    });
+    return indices;
+  }, [items, needle]);
   const pages = Math.max(1, Math.ceil(matches.length / memberPageSize));
   const currentPage = Math.floor(matches.indexOf(active) / memberPageSize);
   const page = Math.min(pages - 1, requestedPage ?? Math.max(0, currentPage));
   const shown = matches.slice(page * memberPageSize, (page + 1) * memberPageSize);
   const firstError = errors?.findIndex(Boolean) ?? -1;
-  const activeName = items[active]?.sourceName;
 
-  // Keep the editor mounted while browsing. Diagnostics, additions and renames
-  // must also reveal the file when it is outside the current search results.
-  useEffect(() => {
-    setQuery(value => reveal || !activeName || !normalizedPath(activeName).includes(normalizedPath(value.trim())) ? "" : value);
-    setRequestedPage(null);
-  }, [active, activeName, reveal]);
   useEffect(() => {
     if (list.current) list.current.scrollTop = 0;
   }, [page, query]);
@@ -159,16 +175,17 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
   const projectReturnPath = /^\/parameter-admin\/projects\/[^/?#]+\/configuration\?/.test(projectContext) ? projectContext : null;
   const requestedTab = new URLSearchParams(search).get("tab");
   const tab = requestedTab === "versions" || requestedTab === "recognition" || requestedTab === "usages" ? requestedTab : "source";
-  const scopeKey = `${organizationId ?? ""}:${currentUserId ?? ""}:${search}:${canWrite}`;
-  const active = useRef<Scope>({ key: scopeKey, client, pending: false });
-  if (active.current.key !== scopeKey || active.current.client !== client) active.current = { key: scopeKey, client, pending: false };
-  const scope = active.current;
-  const visibleContext=useRef({client,organizationId,search});
-  visibleContext.current={client,organizationId,search};
-  const mounted = useRef(false);
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  const isCurrent = useCallback((operation: Scope) => mounted.current && active.current === operation, []);
-  const [loadedScope, setLoadedScope] = useState<Scope | null>(null);
+  const contextKey = JSON.stringify([organizationId, currentUserId, search]);
+  const scopeKey = JSON.stringify([contextKey, canWrite]);
+  const scope = useMemo(() => createScope(contextKey, client, canWrite), [contextKey, client, canWrite]);
+  const active = useRef<Scope | null>(null);
+  // Only a committed view can accept replies. Abandoned concurrent renders
+  // must not invalidate the previous view or leak a draft to a different user.
+  useLayoutEffect(() => {
+    active.current = scope;
+    return () => { active.current = null; };
+  }, [scope]);
+  const isCurrent = useCallback((operation: Scope) => active.current === operation, []);
   const [rows, setRows] = useState<SharedDtsiResourceSummary[]>([]);
   const [total, setTotal] = useState(0);
   const listParams=new URLSearchParams(search),query=listParams.get("resourceQuery")??"",requestedPage=Number(listParams.get("resourcePage")??"1");
@@ -190,7 +207,15 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
   const [comparing,setComparing]=useState(false);
   const platforms = useProjectPlatforms();
   const [usages,setUsages]=useState<SharedDtsiUsages|null>(null),[usagePage,setUsagePage]=useState(1);
-  useEffect(()=>{setHistoryPage(1);setUsagePage(1);setChosenVersions([]);setComparing(false);},[selected,organizationId,client,canWrite]);
+  const resourceKey = JSON.stringify([selected, organizationId, currentUserId, canWrite]);
+  const [paging, setPaging] = useState({ resourceKey, client });
+  if (paging.resourceKey !== resourceKey || paging.client !== client) {
+    setPaging({ resourceKey, client });
+    setHistoryPage(1);
+    setUsagePage(1);
+    setChosenVersions([]);
+    setComparing(false);
+  }
   const [preview, setPreview] = useState<{ scope: Scope; data: SharedDtsiPublicationPreview; key: string } | null>(null);
   const [preparing, setPreparing] = useState(false);
   const [descriptionMissing, setDescriptionMissing] = useState(false);
@@ -198,7 +223,7 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
   const [form, setForm] = useState(empty);
   const [buildText, setBuildText] = useState(buildTexts(undefined));
   const [memberIndex,setMemberIndex]=useState(0);
-  const [sourceReady,setSourceReady]=useState(false);
+  const [sourceReady,setSourceReady]=useState(selected !== "new");
   const [editorVersion,setEditorVersion]=useState(0);
   const [importing,setImporting]=useState(false);
   const [ignoredFiles,setIgnoredFiles]=useState<string[]>([]);
@@ -206,13 +231,13 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
   const [addition,setAddition]=useState<NonNullable<typeof replacement>|null>(null);
   const [removeOpen,setRemoveOpen]=useState(false);
   const [newFileOpen,setNewFileOpen]=useState(false),[newFilePath,setNewFilePath]=useState("");
-  const [diagnosticTarget, setDiagnosticTarget] = useState<{ index: number; line?: number; column?: number } | null>(null);
-  const [pathTarget, setPathTarget] = useState<number | null>(null);
+  const [revealTarget, setRevealTarget] = useState<RevealTarget | null>(null);
   const [editorDirty, setEditorDirty] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const needsRead = Boolean(client && selected !== "new" && (selected || !projectUsageView));
+  const [loading, setLoading] = useState(needsRead);
   const [pending, setPending] = useState(false);
   const [operation, setOperation] = useState<"saving" | "checking" | "publishing" | null>(null);
-  const [creating, setCreating] = useState<{client:typeof client;organizationId:typeof organizationId;search:string}|null>(null);
+  const [creating, setCreating] = useState<{ client: Client; key: string } | null>(null);
   const creationRef=useRef<typeof creating>(null);
   const [error, setError] = useState("");
   const [previewFailure, setPreviewFailure] = useState<WiseEffApiError | null>(null);
@@ -224,9 +249,11 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
   const [reloadOpen, setReloadOpen] = useState(false);
   const [reload, setReload] = useState(0);
   const editor = useRef<WorkbenchDtsEditorHandle>(null);
-  const editorSessions=useRef<WorkbenchDtsEditorSessions>(new Map());
-  const memberKeys=useRef<string[]>([createUuid()]);
-  const resume=useRef<{resourceId:string;draftId:string;revision:number;savedDraft:SharedDtsiDraft;members:{id:string;content:string;key:string}[];activeId:string;client:typeof client;organizationId:typeof organizationId;canWrite:boolean;preview?:boolean}|null>(null);
+  const [editorSessions] = useState<WorkbenchDtsEditorSessions>(() => new Map());
+  const [memberKeys, setMemberKeys] = useState(() => [createUuid()]);
+  const committedKeys = useRef(memberKeys);
+  useLayoutEffect(() => { committedKeys.current = memberKeys; }, [memberKeys]);
+  const resume=useRef<{resourceId:string;draftId:string;revision:number;savedDraft:SharedDtsiDraft;members:{id:string;content:string;key:string}[];activeId:string;client:typeof client;organizationId:typeof organizationId;currentUserId:typeof currentUserId;canWrite:boolean;preparing:boolean;preview?:boolean}|null>(null);
   const previewButton = useRef<HTMLButtonElement>(null);
   const descriptionInput = useRef<ComponentRef<typeof Input.TextArea>>(null);
   const restorePreviewFocus = useRef(false);
@@ -239,9 +266,8 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
   const importSequence = useRef(0);
   const nameTouched = useRef(false);
   const editorEpoch = useRef(0);
-  const loadedContext=useRef<{client:typeof client;organizationId:typeof organizationId;search:string;canWrite:boolean}|null>(null);
-  const base = draft ? draftInput(draft) : empty;
-  const members=sourceMembers(form);
+  const base = useMemo(() => draft ? draftInput(draft) : empty, [draft]);
+  const members = useMemo(() => sourceMembers(form), [form]);
   const pathErrors = useMemo(() => {
     const names = members.map(member => member.sourceName.normalize("NFC"));
     const counts = new Map<string, number>();
@@ -256,13 +282,39 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
   const missingSource=members.length>0 && !members.some(member=>/\.dtsi?$/u.test(member.sourceName));
   const atMemberLimit=members.length>=sharedDtsiImportLimits.maxFiles;
   const newFileError=!sharedDtsiDraftInputSchema.shape.sourceName.safeParse(newFilePath).success?"请输入有效的资源内源码路径。":hasMemberPath(members,newFilePath)?"文件路径已存在。":"";
-  const localDirty = Boolean(selected) && !published && tab === "source" && (editorDirty || comparable(form) !== comparable(base)
+  const localDirty = Boolean(selected) && !published && tab === "source" && (editorDirty
+    || !sameMembers(members, sourceMembers(base)) || comparableSettings(form) !== comparableSettings(base)
     || JSON.stringify(buildText) !== JSON.stringify(buildTexts(base.buildInputs)));
   const dirty = canWrite && localDirty;
-  const creatingHere=Boolean(creating && creating.client===client && creating.organizationId===organizationId && creating.search===search);
-  const permissionTransition=Boolean(!loading && loadedContext.current && loadedContext.current.client===client && loadedContext.current.organizationId===organizationId
-    && loadedContext.current.search===search && loadedContext.current.canWrite!==canWrite);
-  const busyLoading = loading || loadedScope !== scope && !permissionTransition;
+  const creatingHere = creating?.client === client && creating.key === contextKey;
+  // Reset paging and transient state before rendering the next resource, so
+  // a previous page cannot issue a speculative request in the new context.
+  const [load, setLoad] = useState({ scope, historyPage, usagePage, reload, preserve: false });
+  if (load.scope !== scope || historyPage !== load.historyPage || usagePage !== load.usagePage || reload !== load.reload) {
+    const preserve = !loading && load.scope.client === client && load.scope.key === contextKey && load.scope.canWrite !== canWrite;
+    setLoad({ scope, historyPage, usagePage, reload, preserve });
+    setPreview(null); setPending(false); setOperation(null); setImporting(false);
+    if (!preserve) {
+      setCreating(null); setPreparing(false); setDescriptionMissing(false); setUncertainCreate(false);
+      setError(""); setPreviewFailure(null); setConflict(false); setPostSaveChanged(false);
+      setEditorDirty(false); setDraft(null); setPublished(null); setDetail(null); setLeaving(false);
+      setMemberIndex(0); setSourceReady(selected !== "new"); setIgnoredFiles([]); setReplacement(null);
+      setAddition(null); setRemoveOpen(false); setNewFileOpen(false); setRevealTarget(null);
+      setForm(empty); setBuildText(buildTexts(undefined)); setLoading(needsRead);
+      setRows([]); setTotal(0); setUsages(null); setVersions([]); setVersionsTotal(0);
+    }
+  }
+  const busyLoading = loading;
+  const activeLoad = useRef(load);
+  useLayoutEffect(() => { activeLoad.current = load; }, [load]);
+  const reads = useMemo(() => {
+    const api = load.scope.client;
+    if (!api) return null;
+    return {
+      detail: pendingRead(() => api.detail(selected)),
+      list: pendingRead(() => api.list({ q: query, offset: (page - 1) * 20, limit: 20, state: includeRetired ? undefined : "active" }))
+    };
+  }, [load, selected, query, page, includeRetired]);
   useEffect(()=>{
     if(busyLoading||!currentUserId)return;
     const key=`wiseeff.shared-reference-focus:${currentUserId}:${organizationId??""}`;
@@ -283,7 +335,7 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
     }
   }, [currentPreview]);
   useEffect(()=>{if(preparing)descriptionInput.current?.focus();},[preparing]);
-  const sessionKey = memberKeys.current[memberIndex] ?? "shared-dtsi-empty";
+  const sessionKey = memberKeys[memberIndex] ?? "shared-dtsi-empty";
   const path = useCallback((resourceId: string, options?: { version?: string; tab?: string; occurrence?: SharedDtsiPlatformInclude }) => {
     const params = new URLSearchParams(search);
     if (resourceId !== selected || options?.version!==undefined && options.version!==selectedVersion) { params.delete("member");params.delete("line");params.delete("column"); }
@@ -299,9 +351,9 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
     return `/parameter-admin/sources${params.size ? `?${params}` : ""}`;
   }, [search, selected,selectedVersion]);
   const leave = (resourceId: string, options?: { version?: string; tab?: string }) => { flushSync(() => setLeaving(true)); onNavigate(path(resourceId, options)); };
-  const navigate = async (resourceId: string, options?: { version?: string; tab?: string }) => { if (!scope.pending && !creatingHere && await requestSettingsLeave() && isCurrent(scope)) leave(resourceId, options); };
+  const navigate = async (resourceId: string, options?: { version?: string; tab?: string }) => { if (!scope.isPending() && !creatingHere && await requestSettingsLeave() && isCurrent(scope)) leave(resourceId, options); };
   const referenceToProject = async (resourceId:string,versionId:string) => {
-    if(scope.pending || creatingHere || !await requestSettingsLeave() || !isCurrent(scope))return;
+    if(scope.isPending() || creatingHere || !await requestSettingsLeave() || !isCurrent(scope))return;
     const params=new URLSearchParams(search);
     params.set("referenceReturn",`/parameter-admin/sources${search}`);
     params.set("view","projects");params.set("referenceResource",resourceId);params.set("referenceVersion",versionId);
@@ -309,87 +361,107 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
     onNavigate(`/parameter-admin/sources?${params}`);
   };
 
+  const flushPermissionChange = useEffectEvent(() => {
+    const snapshot = editor.current?.flush();
+    if (snapshot?.sessionKey === sessionKey) setForm(current => withContent(current, memberIndex, snapshot.text));
+  });
   useEffect(() => {
     let cancelled = false;
     let carryLoaded = false;
-    if(creationRef.current && (creationRef.current.client!==client || creationRef.current.organizationId!==organizationId || creationRef.current.search!==search)){creationRef.current=null;setCreating(null);}
-    if(resume.current && loadedContext.current?.client===client && loadedContext.current.organizationId===organizationId && loadedContext.current.search===search && loadedContext.current.canWrite!==canWrite)resume.current.preview=false;
-    loadedContext.current={client,organizationId,search,canWrite};
-    if(permissionTransition){
-      const snapshot=editor.current?.flush();if(snapshot?.sessionKey===sessionKey)setForm(current=>withContent(current,memberIndex,snapshot.text));
-      setPreview(null);setPending(false);setOperation(null);setLoadedScope(scope);
-      return () => {cancelled=true;};
+    if (load.preserve) {
+      if (resume.current) resume.current.preview = false;
+      flushPermissionChange();
+      return;
     }
-    const carry=resume.current?.resourceId===selected && resume.current.client===client && resume.current.organizationId===organizationId && tab==="source" && (!selectedVersion || selectedVersion==="draft")?resume.current:null;
-    if(!carry)resume.current=null;
-    if(!carry){editorSessions.current.clear();memberKeys.current=[createUuid()];setPreparing(false);setDescriptionMissing(false);setUncertainCreate(false);}
-    setError(""); setPreviewFailure(null); setConflict(false);setPostSaveChanged(false); setEditorDirty(false); setDraft(null); setPublished(null); setDetail(null); setPreview(null); setLeaving(false); setPending(false);setOperation(null); setMemberIndex(0);
-    setSourceReady(selected !== "new"); setImporting(false); setIgnoredFiles([]); setReplacement(null); setAddition(null);setRemoveOpen(false);setNewFileOpen(false);nameTouched.current=false; setEditorVersion(++editorEpoch.current);
-    if (!client) { setLoading(false); setLoadedScope(scope); return; }
-    if (selected === "new") { setForm(empty); setBuildText(buildTexts(undefined)); setLoading(false); setLoadedScope(scope); return; }
-    if (!selected && projectUsageView) { setLoading(false); setLoadedScope(scope); return; }
-    setLoading(true);
-    void (selected ? client.detail(selected).then(async metadata => {
-      if (cancelled || !isCurrent(scope)) return;
+    creationRef.current = null;
+    const carry=resume.current?.resourceId===selected && resume.current.client===client && resume.current.organizationId===organizationId && resume.current.currentUserId===currentUserId && tab==="source" && (!selectedVersion || selectedVersion==="draft")?resume.current:null;
+    if (!carry) {
+      resume.current = null;
+      editorSessions.clear();
+    }
+    nameTouched.current = false;
+    if (!client || !needsRead || !reads) return;
+    const current = () => !cancelled && activeLoad.current === load && isCurrent(scope);
+    void (selected ? reads.detail().then(async metadata => {
+      if (!current()) return;
       setDetail(metadata);
       if (tab === "versions") {
         const result = await client.versions(selected,(historyPage-1)*20);
-        if (!cancelled && isCurrent(scope)) {setVersions(result.items);setVersionsTotal(result.total);}
+        if (current()) {setVersions(result.items);setVersionsTotal(result.total);}
       } else if(tab === "usages") {
         const result=await client.usages(selected,(usagePage-1)*20);
-        if(!cancelled&&isCurrent(scope))setUsages(result);
+        if(current())setUsages(result);
       } else if (metadata.draftRevision && (selectedVersion === "draft" || !metadata.currentVersion)) {
         const result = await client.get(selected);
-        if (!cancelled && isCurrent(scope)) {
+        if (current()) {
           const index=carry?Math.max(0,result.members.findIndex(member=>member.id===carry.activeId)):0;
-          memberKeys.current=result.members.map(member=>{const old=carry?.members.find(value=>value.id===member.id && value.content===member.content);return old?.key??createUuid();});
-          if(carry){for(const old of carry.members)if(!memberKeys.current.includes(old.key))editorSessions.current.delete(old.key);if(carry.draftId!==result.id || carry.revision!==result.revision || metadata.draftRevision!==result.revision){setSaved(null);setPostSaveChanged(true);}}
+          const prior = new Map(carry?.members.map(member => [member.id, member]));
+          const keys = result.members.map(member => {
+            const old = prior.get(member.id);
+            return old?.content === member.content ? old.key : createUuid();
+          });
+          setMemberKeys(keys);
+          if (carry) {
+            setPreparing(carry.preparing);
+            const retained = new Set(keys);
+            for (const old of carry.members) if (!retained.has(old.key)) editorSessions.delete(old.key);
+            if(carry.draftId!==result.id || carry.revision!==result.revision || metadata.draftRevision!==result.revision){setSaved(null);setPostSaveChanged(true);}
+          }
           setDraft(result);setForm({...draftInput(result),sourceName:result.members[index]!.sourceName,content:result.members[index]!.content});setMemberIndex(index);setBuildText(buildTexts(result.buildInputs));
           if(carry?.preview && metadata.state==="retired")setError("资源已停用，请恢复后重新检查。");
           if(carry?.preview && canWrite && carry.canWrite===canWrite && metadata.state!=="retired" && carry.resourceId===result.resourceId && carry.draftId===result.id && carry.revision===result.revision && metadata.draftRevision===result.revision){
-            scope.pending=true;setPending(true);setOperation("checking");
+            scope.setPending(true);setPending(true);setOperation("checking");
             try {
               const checked=await client.preview(result.resourceId,result.revision);
-              if(!cancelled && isCurrent(scope)){
+              if(current()){
                 if(checked.resourceId!==result.resourceId || checked.draftRevision!==result.revision)throw new Error("检查结果已失效，请重新检查。");
                 setPreview({scope,data:checked,key:createUuid()});
               }
-            } catch(cause){if(!cancelled && isCurrent(scope)){setError(message(cause));setPreviewFailure(cause instanceof WiseEffApiError?cause:null);setConflict(staleDraft(cause));}}
-            finally{scope.pending=false;if(!cancelled && isCurrent(scope)){setPending(false);setOperation(null);}}
+            } catch(cause){if(current()){setError(message(cause));setPreviewFailure(cause instanceof WiseEffApiError?cause:null);setConflict(staleDraft(cause));}}
+            finally{scope.setPending(false);if(current()){setPending(false);setOperation(null);}}
           }
         }
       } else if (metadata.currentVersion) {
         const result = await client.version(selected, selectedVersion && selectedVersion !== "draft" ? selectedVersion : metadata.currentVersion.id);
-        if (!cancelled && isCurrent(scope)) {
+        if (current()) {
           setMemberIndex(Math.max(0, result.members.findIndex(member => member.id === selectedMember)));
           setPublished(result);
         }
       } else throw new Error("资源没有可读取的源码。");
       carryLoaded=true;
-    }) : client.list({ q: query, offset: (page - 1) * 20, limit: 20, state:includeRetired ? undefined : "active" }).then(result => {
-      if (!cancelled && isCurrent(scope)) loadListPage(result);
-    })).catch(cause => { if (!cancelled && isCurrent(scope)) {setError(message(cause));if(carry){
+    }) : reads.list().then(result => {
+      if (current()) loadListPage(result);
+    })).catch(cause => { if (current()) {setError(message(cause));if(carry){
       resume.current={...carry,preview:false};const index=Math.max(0,carry.savedDraft.members.findIndex(member=>member.id===carry.activeId));
-      memberKeys.current=carry.savedDraft.members.map(member=>carry.members.find(old=>old.id===member.id)!.key);
+      setPreparing(carry.preparing);
+      const prior = new Map(carry.members.map(member => [member.id, member.key]));
+      setMemberKeys(carry.savedDraft.members.map(member => prior.get(member.id)!));
       setDraft(carry.savedDraft);setForm({...draftInput(carry.savedDraft),sourceName:carry.savedDraft.members[index]!.sourceName,content:carry.savedDraft.members[index]!.content});setMemberIndex(index);setBuildText(buildTexts(carry.savedDraft.buildInputs));setConflict(true);
     }} })
-      .finally(() => { if (!cancelled && isCurrent(scope)) {if(carryLoaded && resume.current===carry)resume.current=null; setLoading(false); setLoadedScope(scope); } });
+      .finally(() => { if (current()) {if(carryLoaded && resume.current===carry)resume.current=null; setLoading(false); } });
     return () => { cancelled = true; };
-  }, [client, selected, selectedVersion, tab, query, page, historyPage,usagePage, reload, scope, isCurrent, projectUsageView, includeRetired]);
+  }, [load, client, selected, selectedVersion, selectedMember, tab, reads, historyPage, usagePage,
+    scope, isCurrent, needsRead, canWrite, currentUserId, organizationId, editorSessions]);
 
   const persist = async (operation: Scope) => {
     if (!client) throw new Error("API 不可用。");
     const input = { ...withContent(form,memberIndex,editor.current?.flush()?.text ?? form.content), buildInputs: buildInputsFromText(buildText.paths, buildText.defines) };
-    const submitted=sourceMembers(input),keys=memberKeys.current,activeKey=keys[memberIndex];
+    const submitted = sourceMembers(input), keys = memberKeys, activeKey = keys[memberIndex];
+    const byId = new Map<string, string>(), byPath = new Map<string, string>();
+    submitted.forEach((member, index) => {
+      if (member.id) byId.set(member.id, keys[index]!);
+      else byPath.set(member.sourceName, keys[index]!);
+    });
+    const findKey = (member: SharedDtsiDraft["members"][number]) => byId.get(member.id) ?? byPath.get(member.sourceName);
     setForm(input);
     let result:SharedDtsiDraft,creation:typeof creating=null;
     if(draft)result=await client.save(draft.resourceId, { ...input, expectedRevision: draft.revision });
     else {
-      creation={client,organizationId,search};creationRef.current=creation;setCreating(creation);
+      creation={client,key:contextKey};creationRef.current=creation;setCreating(creation);
       try{result=await client.create(input);}catch(error){
         if(creationRef.current===creation){
           creationRef.current=null;
-          if(mounted.current){setCreating(null);if(visibleContext.current.client===client && visibleContext.current.organizationId===organizationId && visibleContext.current.search===search){
+          if(active.current){setCreating(null);if(active.current.client===client && active.current.key===contextKey){
             setUncertainCreate(!(error instanceof WiseEffApiError && error.status!==undefined && error.status>=400 && error.status<500 && ["VALIDATION_FAILED","FORBIDDEN","UNAUTHENTICATED","CONFLICT"].includes(error.code)));
             if(!isCurrent(operation)){setError(message(error));setPreviewFailure(error instanceof WiseEffApiError?error:null);}}}
         }
@@ -397,36 +469,47 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
       }
     }
     if (isCurrent(operation)) {
-      const nextKeys=result.members.map(member=>{const index=submitted.findIndex(old=>old.id ? old.id===member.id : old.sourceName===member.sourceName);return keys[index]??createUuid();});
-      const index=Math.max(0,nextKeys.indexOf(activeKey!));memberKeys.current=nextKeys;
-      if(selected==="new")resume.current={resourceId:result.resourceId,draftId:result.id,revision:result.revision,savedDraft:result,members:result.members.map((member,at)=>({id:member.id,content:member.content,key:nextKeys[at]!})),activeId:result.members[index]!.id,client,organizationId,canWrite};
+      const nextKeys=result.members.map(member=>findKey(member)??createUuid());
+      const index=Math.max(0,nextKeys.indexOf(activeKey!));setMemberKeys(nextKeys);
+      if(selected==="new")resume.current={resourceId:result.resourceId,draftId:result.id,revision:result.revision,savedDraft:result,members:result.members.map((member,at)=>({id:member.id,content:member.content,key:nextKeys[at]!})),activeId:result.members[index]!.id,client,organizationId,currentUserId,canWrite,preparing};
       setDraft(result);setForm({...draftInput(result),sourceName:result.members[index]!.sourceName,content:result.members[index]!.content});setBuildText(buildTexts(result.buildInputs));setMemberIndex(index);setEditorDirty(false);setSaved(result.resourceId);
-    } else if(creation && creationRef.current===creation && selected==="new" && mounted.current && visibleContext.current.client===client && visibleContext.current.organizationId===organizationId && visibleContext.current.search===search){
-      const ids=new Map(result.members.map(member=>{const index=submitted.findIndex(old=>old.id?old.id===member.id:old.sourceName===member.sourceName);return [keys[index],member.id] as const;}));
-      setDraft(result);setForm(current=>({...current,members:sourceMembers(current).map((member,index)=>({...member,...(ids.get(memberKeys.current[index])?{id:ids.get(memberKeys.current[index])}: {})}))}));
+    } else if(creation && creationRef.current===creation && selected==="new" && active.current && active.current.client===client && active.current.key===contextKey){
+      const ids = new Map(result.members.map(member => [findKey(member), member.id]));
+      const latest = committedKeys.current;
+      setDraft(result);
+      setForm(current => ({ ...current, members: sourceMembers(current).map((member, index) => {
+        const id = ids.get(latest[index]);
+        return id ? { ...member, id } : member;
+      }) }));
       setPostSaveChanged(true);
     }
-    if(creation && creationRef.current===creation){creationRef.current=null;if(mounted.current)setCreating(null);}
+    if(creation && creationRef.current===creation){creationRef.current=null;if(active.current)setCreating(null);}
     return result;
   };
   const save = async () => {
-    if (!client || scope.pending || creatingHere || uncertainCreate || busyLoading || !canWrite || !dirty || conflict || published || !members.length || invalidMembers || missingSource || (!draft && selected!=="new")) return;
-    importSequence.current+=1;setImporting(false);scope.pending = true; setPending(true);setOperation("saving"); setError(""); setPreviewFailure(null); setSaved(null);setPostSaveChanged(false); setPreview(null);
+    if (!client || scope.isPending() || creatingHere || uncertainCreate || busyLoading || !canWrite || !dirty || conflict || published || !members.length || invalidMembers || missingSource || (!draft && selected!=="new")) return;
+    importSequence.current+=1;setImporting(false);scope.setPending(true); setPending(true);setOperation("saving"); setError(""); setPreviewFailure(null); setSaved(null);setPostSaveChanged(false); setPreview(null);
     try {
       const result = await persist(scope);
       if (isCurrent(scope) && selected === "new") leave(result.resourceId);
     } catch (cause) {
       if (isCurrent(scope)) { setError(message(cause)); setPreviewFailure(cause instanceof WiseEffApiError ? cause : null); setConflict(staleDraft(cause)); }
-    } finally { scope.pending = false; if (isCurrent(scope)){setPending(false);setOperation(null);} }
+    } finally { scope.setPending(false); if (isCurrent(scope)){setPending(false);setOperation(null);} }
   };
   const preparePublication = async () => {
-    if (!client || (!draft && selected!=="new") || scope.pending || creatingHere || uncertainCreate || busyLoading || !canWrite || conflict || !form.changeDescription.trim() || !members.length || invalidMembers || missingSource) return;
-    importSequence.current+=1;setImporting(false);scope.pending = true; setPending(true);setOperation(dirty || !draft?"saving":"checking"); setError(""); setPreviewFailure(null); setPreview(null);
+    if (!client || (!draft && selected!=="new") || scope.isPending() || creatingHere || uncertainCreate || busyLoading || !canWrite || conflict || !form.changeDescription.trim() || !members.length || invalidMembers || missingSource) return;
+    importSequence.current+=1;setImporting(false);scope.setPending(true); setPending(true);setOperation(dirty || !draft?"saving":"checking"); setError(""); setPreviewFailure(null); setPreview(null);
     try {
       const current = dirty || !draft ? await persist(scope) : draft;
       if (!isCurrent(scope)) return;
       if(selected==="new") {
-        if(!resume.current){const keys=memberKeys.current;const active=members[memberIndex]?.id;resume.current={resourceId:current.resourceId,draftId:current.id,revision:current.revision,savedDraft:current,members:current.members.map(member=>({id:member.id,content:member.content,key:keys[members.findIndex(value=>value.id===member.id)]??createUuid()})),activeId:active??current.members[0]!.id,client,organizationId,canWrite};}
+        if(!resume.current){
+          const keys = new Map(members.map((member, index) => [member.id, memberKeys[index]]));
+          const active=members[memberIndex]?.id;
+          resume.current={resourceId:current.resourceId,draftId:current.id,revision:current.revision,savedDraft:current,
+            members:current.members.map(member=>({id:member.id,content:member.content,key:keys.get(member.id)??createUuid()})),
+            activeId:active??current.members[0]!.id,client,organizationId,currentUserId,canWrite,preparing};
+        }
         resume.current.preview=true;leave(current.resourceId);return;
       }
       setOperation("checking");
@@ -435,11 +518,11 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
     } catch (cause) {
       if (isCurrent(scope)) { setError(message(cause)); setPreviewFailure(cause instanceof WiseEffApiError ? cause : null);
         setConflict(staleDraft(cause)); }
-    } finally { scope.pending = false; if (isCurrent(scope)){setPending(false);setOperation(null);} }
+    } finally { scope.setPending(false); if (isCurrent(scope)){setPending(false);setOperation(null);} }
   };
   const publish = async () => {
-    if (!client || !currentPreview || !canWrite || scope.pending || busyLoading) return;
-    scope.pending = true; setPending(true);setOperation("publishing"); setError("");
+    if (!client || !currentPreview || !canWrite || scope.isPending() || busyLoading) return;
+    scope.setPending(true); setPending(true);setOperation("publishing"); setError("");
     try {
       const result = await client.publish(selected, currentPreview.data.id, currentPreview.key);
       if (isCurrent(scope)) { setPreview(null); leave(selected, { version: result.id, tab: "source" }); }
@@ -448,20 +531,20 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
         setError(message(cause));
         if (cause instanceof WiseEffApiError && cause.code === "CONFLICT") { setPreview(null); setConflict(staleDraft(cause)); }
       }
-    } finally { scope.pending = false; if (isCurrent(scope)){setPending(false);setOperation(null);} }
+    } finally { scope.setPending(false); if (isCurrent(scope)){setPending(false);setOperation(null);} }
   };
   const createVersionDraft = async () => {
-    if (!client || !detail?.currentVersion || !canWrite || scope.pending || busyLoading) return;
-    scope.pending = true; setPending(true); setError("");
+    if (!client || !detail?.currentVersion || !canWrite || scope.isPending() || busyLoading) return;
+    scope.setPending(true); setPending(true); setError("");
     try {
       await client.newVersionDraft(selected, detail.currentVersion.id);
       if (isCurrent(scope)) {setReload(value=>value+1);leave(selected, { version: "draft", tab: "source" });}
     } catch (cause) { if (isCurrent(scope)) setError(message(cause)); }
-    finally { scope.pending = false; if (isCurrent(scope)) setPending(false); }
+    finally { scope.setPending(false); if (isCurrent(scope)) setPending(false); }
   };
   const applyImport = (choice:NonNullable<typeof replacement>) => {
-    if (!isCurrent(scope) || choice.edit !== edits.current || scope.pending) return;
-    setEditorVersion(++editorEpoch.current); edits.current += 1;memberKeys.current=choice.members.map(()=>createUuid());
+    if (!isCurrent(scope) || choice.edit !== edits.current || scope.isPending()) return;
+    setEditorVersion(++editorEpoch.current); edits.current += 1;setMemberKeys(choice.members.map(()=>createUuid()));
     setForm(current => {
       const idsByPath = new Map(current.members?.map(member => [member.sourceName.normalize("NFC"), member.id]));
       return {...current,name:nameTouched.current||draft||sourceReady&&current.name?current.name:choice.name,
@@ -475,7 +558,7 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
     setEditorDirty(true);setSaved(null);setError("");setReloadEditor(value=>value+1);
   };
   const applyAddition = (choice:NonNullable<typeof addition>) => {
-    if (!isCurrent(scope) || choice.edit !== edits.current || scope.pending) return;
+    if (!isCurrent(scope) || choice.edit !== edits.current || scope.isPending()) return;
     const current=withContent(form,memberIndex,editor.current?.flush()?.text??form.content);
     const previous=sourceMembers(current);
     const merged=mergeSourceMembers(previous,choice.members);
@@ -486,13 +569,13 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
       setAddition(null);return;
     }
     const activeChanged=previous[memberIndex]?.content!==merged[memberIndex]?.content;
-    memberKeys.current=merged.map((member,index)=>index>=previous.length||member.content!==previous[index]?.content?createUuid():memberKeys.current[index]!);
+    setMemberKeys(merged.map((member,index)=>index>=previous.length||member.content!==previous[index]?.content?createUuid():memberKeys[index]!));
     if(activeChanged)setEditorVersion(++editorEpoch.current);
     edits.current+=1;setForm({...current,sourceName:merged[memberIndex]!.sourceName,content:merged[memberIndex]!.content,members:merged});setEditorDirty(true);setSaved(null);setIgnoredFiles(choice.ignored);setAddition(null);setError("");
   };
   const importFiles = async (selectedFiles?: FileList | null, directory=false, adding=false) => {
     const files=Array.from(selectedFiles??[]);
-    if (!files.length || scope.pending || published || busyLoading || !canWrite) return;
+    if (!files.length || scope.isPending() || published || busyLoading || !canWrite) return;
     setPreviewFailure(null);
     const request = ++importSequence.current, edit = edits.current;
     setImporting(true);setError("");
@@ -552,7 +635,7 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
         throw new WiseEffApiError("VALIDATION_FAILED","选择的文件包含重复路径，请调整后重试。",{},"");
       if(!adding && !members.some(member=>/\.dtsi?$/u.test(member.sourceName)))
         throw new WiseEffApiError("VALIDATION_FAILED","资源至少需要一个 .dts 或 .dtsi 源码文件。",{},"");
-      if (!isCurrent(scope) || request !== importSequence.current || edit !== edits.current || scope.pending) return;
+      if (!isCurrent(scope) || request !== importSequence.current || edit !== edits.current || scope.isPending()) return;
       const name=directoryName || file.name.replace(/\.(dts|dtsi|h|hpp|zip)$/u,"");
       const choice={members,name,ignored,edit};
       if(adding) {
@@ -561,45 +644,42 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
         return;
       }
       if(sourceReady && (draft || editorDirty || form.members?.length || form.content)) setReplacement(choice); else applyImport(choice);
-    } catch (cause) { if (isCurrent(scope) && request === importSequence.current && edit === edits.current && !scope.pending) setError(cause instanceof WiseEffApiError?cause.message:"无法读取文件，请重试。"); }
+    } catch (cause) { if (isCurrent(scope) && request === importSequence.current && edit === edits.current && !scope.isPending()) setError(cause instanceof WiseEffApiError?cause.message:"无法读取文件，请重试。"); }
     finally {if(isCurrent(scope)&&request===importSequence.current)setImporting(false);}
   };
   const [reloadEditor, setReloadEditor] = useState(0);
   const selectMember=(index:number)=>{
-    if(scope.pending)return;
+    if(scope.isPending())return;
     const current=withContent(form,memberIndex,editor.current?.flush()?.text??form.content),member=sourceMembers(current)[index]!;
     edits.current+=1;setForm({...current,sourceName:member.sourceName,content:member.content});setMemberIndex(index);setEditorDirty(false);
   };
   const removeMember=()=>{
     const current=withContent(form,memberIndex,editor.current?.flush()?.text??form.content);
     const members=sourceMembers(current).filter((_,index)=>index!==memberIndex);
-    memberKeys.current=memberKeys.current.filter((_,index)=>index!==memberIndex);
+    setMemberKeys(memberKeys.filter((_,index)=>index!==memberIndex));
     const next=Math.min(memberIndex,Math.max(0,members.length-1));
     setEditorVersion(++editorEpoch.current);edits.current+=1;
     setForm({...current,sourceName:members[next]?.sourceName??"",content:members[next]?.content??"",members});
     setMemberIndex(next);setEditorDirty(true);setSaved(null);setRemoveOpen(false);
   };
   const createMember=()=>{
-    if(newFileError || scope.pending || atMemberLimit)return;
+    if(newFileError || scope.isPending() || atMemberLimit)return;
     const current=withContent(form,memberIndex,editor.current?.flush()?.text??form.content);
-    const previous=sourceMembers(current);memberKeys.current=[...memberKeys.current,createUuid()];
+    const previous=sourceMembers(current);setMemberKeys([...memberKeys,createUuid()]);
     edits.current+=1;setForm({...current,sourceName:newFilePath,content:"",members:[...previous,{sourceName:newFilePath,content:""}]});
     setMemberIndex(previous.length);setEditorDirty(true);setSaved(null);setNewFileOpen(false);
   };
   useEffect(() => {
-    if (!diagnosticTarget || diagnosticTarget.index !== memberIndex) return;
-    if (diagnosticTarget.line) editor.current?.revealLine(diagnosticTarget.line, diagnosticTarget.column, {moveCursor:true});
-    editor.current?.focus();
-    setDiagnosticTarget(null);
-  }, [diagnosticTarget, memberIndex]);
-  useEffect(() => {
-    if (pathTarget === null || pathTarget !== memberIndex) return;
-    sourcePath.current?.focus();
-    setPathTarget(null);
-  }, [pathTarget, memberIndex]);
+    if (!revealTarget) return;
+    if (revealTarget.path) sourcePath.current?.focus();
+    else {
+      if (revealTarget.line) editor.current?.revealLine(revealTarget.line, revealTarget.column, {moveCursor:true});
+      editor.current?.focus();
+    }
+  }, [revealTarget]);
   const failure = previewFailure?.message === error ? previewFailure : null;
   const updatePlatformInclude = (include: SharedDtsiPlatformInclude, add: boolean) => {
-    if (!canWrite || scope.pending || conflict || !draft) return;
+    if (!canWrite || scope.isPending() || conflict || !draft) return;
     const current = withContent(form, memberIndex, editor.current?.flush()?.text ?? form.content);
     if (add) {
       const member = sourceMembers(current).find(member => member.id === include.memberId);
@@ -657,14 +737,14 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
     confirmLabel={discardTarget.resource.currentVersion ? "丢弃草稿" : "删除资源包"}
     tone="danger" pending={pending} confirmDisabled={discardTarget.stale || conflict} error={discardTarget.error}
     onCancel={() => {
-      if (scope.pending) return;
+      if (scope.isPending()) return;
       setDiscard(null);
       if (!selected && discardTarget.stale) setReload(value => value + 1);
     }}
     onConfirm={async () => {
-      if (scope.pending || !isCurrent(scope)) return;
+      if (scope.isPending() || !isCurrent(scope)) return;
       const {resource, revision} = discardTarget;
-      scope.pending = true;
+      scope.setPending(true);
       setPending(true);
       try {
         await client.discard(resource.resourceId, revision, {unpublishedOnly:resource.currentVersion ? undefined : true, expectedDraftId:discardTarget.draftId});
@@ -681,7 +761,7 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
         setDiscard({...discardTarget, error:message(cause), stale});
         if (selected && stale) { setConflict(true); setError(message(cause)); }
       } finally {
-        scope.pending = false;
+        scope.setPending(false);
         if (isCurrent(scope)) setPending(false);
       }
     }} />;
@@ -713,7 +793,7 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
           return version && <div className="shared-dtsi-actions">
             {row.state !== "retired" && <Button {...actionStyle("outline", "sm")} htmlType="button" data-reference-resource={row.resourceId} onClick={() => void referenceToProject(row.resourceId, version.id)}>引用到项目</Button>}
             <SharedDtsiLifecycle key={scopeKey} inList client={client} resource={row} canWrite={canWrite} pending={pending}
-              onPending={value => { scope.pending=value; if (isCurrent(scope)) setPending(value); }}
+              onPending={value => { scope.setPending(value); if (isCurrent(scope)) setPending(value); }}
               onChanged={() => { if (isCurrent(scope)) setReload(value => value + 1); }} />
           </div>;
         } }
@@ -724,7 +804,7 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
   </div></DesignProvider>;
 
   const lifecycleControls=client&&detail?<SharedDtsiLifecycle key={scopeKey} client={client} resource={detail} canWrite={canWrite} pending={pending}
-    onPending={value=>{scope.pending=value;if(isCurrent(scope))setPending(value);}} onChanged={value=>{if(isCurrent(scope))setDetail(value);}}
+    onPending={value=>{scope.setPending(value);if(isCurrent(scope))setPending(value);}} onChanged={value=>{if(isCurrent(scope))setDetail(value);}}
     onDiscard={draft?()=>setDiscard({scope, resource:detail, revision:draft.revision, draftId:draft.id}):undefined} discardDisabled={conflict} />:null;
   if (busyLoading) return <section className="shared-dtsi-page"><SectionSkeleton label={operation==="checking"?"正在检查源码与依赖":"正在加载共享 DTSI"} /></section>;
 
@@ -857,8 +937,7 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
           sourceHref={(resourceId, versionId) => path(resourceId, {version:versionId, tab:"source"})}
           onLocate={(index, diagnostic) => {
             if (index !== memberIndex) selectMember(index);
-            if (diagnostic.memberPath) setPathTarget(index);
-            else setDiagnosticTarget({index, line:diagnostic.line, column:diagnostic.column});
+            setRevealTarget({index, path: Boolean(diagnostic.memberPath), line:diagnostic.line, column:diagnostic.column});
           }} /> : <p>{error}</p>}{conflict ? <Button {...actionStyle("outline")} htmlType="button" onClick={() => setReloadOpen(true)}>重新载入</Button> : null}</div> : null}</div>
       {postSaveChanged?<p role="status">{selected==="new"?"草稿已创建，请核对后继续。":"草稿在保存后已更新，已载入最新版本。"}</p>:null}
       {draft?.sourceEvidence ? <p className="shared-dtsi-hint">已复制所选私有源码及依赖。本组织有查看权限的用户可读取草稿与发布版本；来源项目配置保持不变。</p> : null}
@@ -889,10 +968,10 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
           setForm({ ...form, sourceName: event.target.value,...(form.members?{members:form.members.map((member,index)=>index===memberIndex?{...member,sourceName:event.target.value}:member)}:{}) }); setSaved(null); }} />{pathErrors[memberIndex] || fieldError("sourceName")?<span id="shared-member-path-error" role="alert">{pathErrors[memberIndex] || fieldError("sourceName")}</span>:null}</label>
         {canWrite?<><Button {...actionStyle("outline")} htmlType="button" disabled={pending || atMemberLimit} aria-describedby={atMemberLimit?"shared-member-limit":undefined} onClick={()=>{setNewFilePath("");setNewFileOpen(true);}}>新建源码</Button><Button {...actionStyle("outline")} htmlType="button" onClick={()=>setRemoveOpen(true)} disabled={pending}>移除当前文件</Button></>:null}</div>:null}
       {canWrite && atMemberLimit?<p id="shared-member-limit" className="shared-dtsi-hint">已达到单包 {sharedDtsiImportLimits.maxFiles} 个源码文件的上限。请先移除文件。</p>:null}
-      {!members.length?<div><p role="status">暂无源码文件，请添加文件或新建源码。</p>{canWrite?<Button {...actionStyle("outline")} htmlType="button" onClick={()=>{memberKeys.current=[createUuid()];edits.current+=1;setForm(current=>({...current,sourceName:"common.dtsi",content:"",members:[{sourceName:"common.dtsi",content:""}]}));setEditorDirty(true);setSaved(null);}}>新建源码</Button>:null}</div>:form.archive?<p role="status">{form.archive.name} · 保存草稿后展开文件并检查路径。</p>:<div className="shared-dtsi-workspace"><MemberNavigation key={editorVersion}
+      {!members.length?<div><p role="status">暂无源码文件，请添加文件或新建源码。</p>{canWrite?<Button {...actionStyle("outline")} htmlType="button" onClick={()=>{setMemberKeys([createUuid()]);edits.current+=1;setForm(current=>({...current,sourceName:"common.dtsi",content:"",members:[{sourceName:"common.dtsi",content:""}]}));setEditorDirty(true);setSaved(null);}}>新建源码</Button>:null}</div>:form.archive?<p role="status">{form.archive.name} · 保存草稿后展开文件并检查路径。</p>:<div className="shared-dtsi-workspace"><MemberNavigation key={editorVersion}
         items={members} active={memberIndex} pending={pending} errors={pathErrors} onSelect={selectMember}
-        reveal={Boolean(diagnosticTarget) || pathTarget !== null} />
-      <div className="shared-dtsi-source"><WorkbenchDtsEditor ref={editor} sessions={editorSessions.current} sessionKey={sessionKey} text={form.content} baseText={draft?.members.find(member=>member.id===members[memberIndex]?.id)?.content??""} baselineRevision={draft?.revision} resetKey={reloadEditor}
+        reveal={revealTarget} />
+      <div className="shared-dtsi-source"><WorkbenchDtsEditor ref={editor} sessions={editorSessions} sessionKey={sessionKey} text={form.content} baseText={draft?.members.find(member=>member.id===members[memberIndex]?.id)?.content??""} baselineRevision={draft?.revision} resetKey={reloadEditor}
         ariaLabel="DTSI 源码" readOnly={!canWrite || pending} onDirtyChange={meta => { if (editorVersion===editorEpoch.current && meta.sessionKey === sessionKey && isCurrent(scope)) { if(meta.generation>0) edits.current+=1; setEditorDirty(meta.dirty); if (meta.dirty) setSaved(null); } }}
         onChange={snapshot => { if (editorVersion===editorEpoch.current && snapshot.sessionKey === sessionKey && isCurrent(scope)) setForm(current => {
           const previous = form.members?.[memberIndex], next = current.members?.[memberIndex];

@@ -1,0 +1,104 @@
+/* === Parameter Admin (Redesign M1) =======================================
+ * Scoped under .param-admin-shell so the main-branch log/review/comparison
+ * pages keep their existing generic dropdown and library styles.
+ * ========================================================================= */
+
+.param-admin-shell {
+  display: flex;
+  flex-direction: column;
+  align-content: start;
+  gap: var(--space-4);
+  min-height: 100%;
+  /* The shell renders inside `.main-content`, which already provides the page
+     gutter; double padding was eating table width budget at 1440. */
+  padding: 0;
+  color: var(--text);
+}
+
+/*
+ * Param-admin dialogs render through a portal on document.body, so every rule the
+ * dialogs need has to accept the backdrop as an ancestor as well as the shell.
+ */
+.param-admin-shell :focus-visible:not(.search-field__input),
+.param-admin-shell button:focus-visible,
+.param-admin-shell input:focus-visible:not(.search-field__input),
+.param-admin-shell select:focus-visible,
+.param-admin-shell textarea:focus-visible,
+.param-admin-shell [role="option"]:focus-visible,
+.param-admin-modal-backdrop :focus-visible:not(.search-field__input),
+.param-admin-modal-backdrop button:focus-visible,
+.param-admin-modal-backdrop input:focus-visible:not(.search-field__input),
+.param-admin-modal-backdrop select:focus-visible,
+.param-admin-modal-backdrop textarea:focus-visible,
+.param-admin-modal-backdrop [role="option"]:focus-visible {
+  outline: 2px solid var(--app-primary);
+  outline-offset: 2px;
+}
+
+.param-admin-header-text {
+  flex: 1 1 480px;
+  min-width: 0;
+}
+
+.param-admin-header-text .breadcrumb {
+  display: flex;
+  gap: var(--space-1-5);
+  margin-bottom: var(--space-1-5);
+  color: var(--outline-strong);
+  font-size: var(--text-sm);
+}
+
+.param-admin-header-text h1 {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-xl);
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+.param-admin-header-text .subtitle {
+  margin: 0;
+  color: var(--app-muted);
+  font-size: var(--text-base);
+}
+
+.param-admin-shell .dialog-actions,
+.param-admin-modal-backdrop .dialog-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2-5);
+  flex-wrap: wrap;
+}
+
+.param-admin-modal-backdrop .dialog-actions {
+  justify-content: flex-end;
+}
+
+.dirty-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  min-height: 34px;
+  padding: var(--space-1-5) var(--space-2-5);
+  color: var(--amber-800);
+  background: #fef3c7;
+  border: 1px solid #fcd34d;
+  border-radius: var(--radius-full);
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+
+@keyframes dirty-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.4;
+  }
+}
+
+.insight-bar {
+  display: grid;
+  gap: var(--space-2-5);
+}

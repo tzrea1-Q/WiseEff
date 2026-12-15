@@ -1,6 +1,6 @@
 import { createGovernanceIdempotencyKey as createUuid } from "@/features/parameter-catalog-governance/governanceState";
 import { groupProjects, useProjectPlatforms, useProjectPath } from "@/components/common/ProjectTree";
-import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { sharedDtsiProjectUsagesSchema, type SharedDtsiProjectUsages } from "@wiseeff/dto-schemas";
 import { AdminListPage } from "@/components/layout/AdminListPage";
 import { SearchField } from "@/components/common/SearchField";
@@ -50,7 +50,11 @@ export function SharedDtsiProjectUsages({apiClient,organizationId,currentUserId,
   const listRecovery=useRef<{scope:number;epochs:Map<string,number>}|null>(null);
   const additionClient=useMemo(()=>createCanonicalMemberAdditionClient(apiClient),[apiClient]);
   const scope=useMemo(()=>({apiClient,organizationId,currentUserId,canWrite,search}),[apiClient,organizationId,currentUserId,canWrite,search]);
-  const activeScope=useRef(scope);activeScope.current=scope;
+  const activeScope = useRef<typeof scope | null>(null);
+  useLayoutEffect(() => {
+    activeScope.current = scope;
+    return () => { activeScope.current = null; };
+  }, [scope]);
   const intentClient=useMemo(()=>organizationId?createMemberAdditionIntentClient(apiClient,organizationId):null,[apiClient,organizationId]);
   const sharedClient=useMemo(()=>createSharedDtsiClient(apiClient),[apiClient]);
   const referenceResource=params.get("referenceResource")??"",referenceVersion=params.get("referenceVersion")??"";
@@ -72,9 +76,12 @@ export function SharedDtsiProjectUsages({apiClient,organizationId,currentUserId,
   const key=JSON.stringify([organizationId,currentUserId,query,status,page,reload]);
   const selection=selected?.scope===search&&selected.client===apiClient&&selected.canWrite===canWrite&&selected.organizationId===organizationId&&selected.currentUserId===currentUserId?selected:null;
   const selectionInstance=useRef<string|null>(null);
-  selectionInstance.current=selection?.instance??null;
+  useLayoutEffect(() => {
+    selectionInstance.current = selection?.instance ?? null;
+    return () => { selectionInstance.current = null; };
+  }, [selection?.instance]);
   const current=loaded?.key===key&&loaded.client===apiClient&&loaded.canWrite===canWrite?loaded:null;
-  const targetKey=(row:Row)=>JSON.stringify([organizationId,currentUserId,row.projectId,row.configSetId]);
+  const targetKey = useCallback((row: Row) => JSON.stringify([organizationId, currentUserId, row.projectId, row.configSetId]), [organizationId, currentUserId]);
   const additionDraftKey=(row:Row,resourceId:string,versionId:string)=>JSON.stringify([currentSharedOperationSession(),organizationId,currentUserId,row.projectId,row.configSetId,resourceId,versionId]);
   const openConfiguration=async(row:Row,element:HTMLElement)=>{
     if(!intentClient||!currentUserId||!row.configSetId||openingRef.current)return;
@@ -144,7 +151,7 @@ export function SharedDtsiProjectUsages({apiClient,organizationId,currentUserId,
       }
     }).catch(error=>{if(!cancelled)setLoaded({key,client:apiClient,canWrite,error:error instanceof WiseEffApiError?error.message:"无法读取项目使用情况，请重试。"});});
     return()=>{cancelled=true;};
-  },[apiClient,canWrite,key,organizationId,page,query,status]);
+  },[apiClient,canWrite,key,organizationId,page,query,status,targetKey]);
   const update=(changes:Record<string,string>)=>{
     const next=new URLSearchParams(search);
     for(const [name,value] of Object.entries(changes)){if(value)next.set(name,value);else next.delete(name);}

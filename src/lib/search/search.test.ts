@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FIELD_WEIGHT, type SearchProfile } from "./types";
 import { compactSearchText, normalizeSearchText } from "./normalize";
-import { createSearchIndex, filterItems, formatMatchHint, searchItems } from "./filter";
+import { createOrderedFilter, createSearchIndex, filterItems, formatMatchHint, searchItems } from "./filter";
 import { filterHierarchicalList, filterTree } from "./tree";
 
 type ParameterLike = {
@@ -220,4 +220,16 @@ describe("hierarchical path list", () => {
     const filtered = filterHierarchicalList(nodes, "chip@6E", pathProfile, (node) => node.path);
     expect(filtered.map((node) => node.path)).toEqual(["/soc", "/soc/i2c@1", "/soc/i2c@1/chip@6E"]);
   });
+});
+
+it("preserves unranked search results and order for repeated and mixed field values", () => {
+  const rows = ["充电 _Temp", "temp", "FOO_bar-v2", "ＦＯＯ bar", "fooxyzbar", "充电 _Temp"];
+  const profile: SearchProfile<string> = { fields: [
+    { name: "name", weight: 4, getValues: row => [row, null, row] },
+    { name: "project", weight: 2, getValues: () => [["设备", 123]] }
+  ] };
+  const filter = createOrderedFilter(rows, profile);
+  for (const query of ["", "   ", "充电 设备", "TEMP", "foo-bar", "fobr", "１２３", "_", "v2", "bar 123", "missing"]) {
+    expect(filter(query)).toEqual(filterItems(rows, query, profile));
+  }
 });

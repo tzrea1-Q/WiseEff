@@ -1,3 +1,31 @@
+/* The landing page has a fixed light canvas even when the surrounding
+   workspace is dark. Keep these swatches local to the landing page contract. */
+:root {
+  --home-ink: #0f172a;
+  --home-secondary: #334155;
+  --home-muted: #536277;
+  --home-surface: #ffffff;
+  --home-border: #e2e8f0;
+  --home-accent: #0052cc;
+  --home-accent-pressed: #003d9b;
+  --home-cyan: #50dcff;
+  --home-success: #0d714d;
+}
+
+.linear-template-home[data-theme="light"] {
+  color-scheme: light;
+  --text: var(--home-ink);
+  --text-secondary: var(--home-secondary);
+  --text-muted: var(--home-muted);
+  --surface: var(--home-surface);
+  --border: var(--home-border);
+  --accent: var(--home-accent);
+  --accent-pressed: var(--home-accent-pressed);
+  --secondary-container: var(--home-cyan);
+  --success: var(--home-success);
+  --primary-foreground: var(--home-surface);
+}
+
 .linear-template-home,
 .linear-template-home * {
   box-sizing: border-box;

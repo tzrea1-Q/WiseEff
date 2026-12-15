@@ -63,13 +63,13 @@ export default [
         controlComponents: ["Input", "Textarea", "SearchField", "SelectControl", "DebugAdminSelectControl"],
         depth: 3
       }],
-      // Existing react-hooks stock (2026-10-12); burn down, then promote to "error".
-      "react-hooks/set-state-in-effect": "warn", // 160
-      "react-hooks/refs": "warn", // 44
-      "react-hooks/preserve-manual-memoization": "warn", // 32
-      "react-hooks/exhaustive-deps": "warn", // 36
-      "react-hooks/immutability": "warn", // 2
-      "react-hooks/purity": "warn" // 1
+      // npm run lint enforces per-file and per-rule ceilings in scripts/react-hooks-baseline.json.
+      "react-hooks/set-state-in-effect": "warn",
+      "react-hooks/refs": "warn",
+      "react-hooks/preserve-manual-memoization": "warn",
+      "react-hooks/exhaustive-deps": "warn",
+      "react-hooks/immutability": "warn",
+      "react-hooks/purity": "warn"
     }
   },
   {

@@ -14,8 +14,20 @@ export function selectedMemberPath(file: Pick<File, "name" | "webkitRelativePath
 }
 
 export const sourceMembers = (input: SharedDtsiDraftInput): Member[] => input.members ?? [{ sourceName: input.sourceName, content: input.content }];
-export const withContent = (input: SharedDtsiDraftInput, index: number, content: string): SharedDtsiDraftInput => ({ ...input, content,
-  ...(input.members ? { members: input.members.map((member, at) => at === index ? { ...member, content } : member) } : {}) });
+export function withContent(input: SharedDtsiDraftInput, index: number, content: string): SharedDtsiDraftInput {
+  if (input.content === content && (!input.members || input.members[index]?.content === content)) return input;
+  return { ...input, content,
+    ...(input.members ? { members: input.members.map((member, at) => at === index ? { ...member, content } : member) } : {}) };
+}
+
+// Do not serialize the entire source tree on every keystroke. Identities and
+// order matter, including for a replacement with identical source text.
+export function sameMembers(left: readonly Member[], right: readonly Member[]) {
+  return left === right || (left.length === right.length && left.every((member, index) => {
+    const other = right[index]!;
+    return member === other || (member.id === other.id && member.sourceName === other.sourceName && member.content === other.content);
+  }));
+}
 
 export const hasMemberPath = (members: readonly Member[], path: string, exceptIndex = -1) =>
   members.some((member, index) => index !== exceptIndex && member.sourceName.normalize("NFC") === path.normalize("NFC"));
@@ -23,14 +35,18 @@ export const hasMemberPath = (members: readonly Member[], path: string, exceptIn
 export const hasDuplicateMemberPaths = (members: readonly Member[]) =>
   new Set(members.map(member => member.sourceName.normalize("NFC"))).size !== members.length;
 
-export const conflictingMembers = (existing: readonly Member[], incoming: readonly Member[]) =>
-  incoming.filter(member => hasMemberPath(existing, member.sourceName));
+export function conflictingMembers(existing: readonly Member[], incoming: readonly Member[]) {
+  const paths = new Set(existing.map(member => member.sourceName.normalize("NFC")));
+  return incoming.filter(member => paths.has(member.sourceName.normalize("NFC")));
+}
 
 export function mergeSourceMembers(existing: readonly Member[], incoming: readonly Member[]): Member[] {
-  const merged = existing.map(old => {
-    const next = incoming.find(member => member.sourceName.normalize("NFC") === old.sourceName.normalize("NFC"));
-    return next ? { ...old, content: next.content } : old;
-  });
-  merged.push(...incoming.filter(member => !hasMemberPath(existing, member.sourceName)));
+  const positions = new Map(existing.map((member, index) => [member.sourceName.normalize("NFC"), index]));
+  const merged = existing.slice();
+  for (const next of incoming) {
+    const index = positions.get(next.sourceName.normalize("NFC"));
+    if (index === undefined) merged.push(next);
+    else if (next.content !== existing[index]!.content) merged[index] = { ...existing[index]!, content: next.content };
+  }
   return merged;
 }

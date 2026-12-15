@@ -28,7 +28,7 @@ describe("production UI entry", () => {
   });
 
   it("blocks excessive compressed entry size independent of framework", () => {
-    const large = { ...shell, code: randomBytes(1024 * 1024).toString("base64") };
-    expect(() => checkEntryBudget(["entry"], new Map([["entry", large]]))).toThrow("860 KiB");
+    const large = { ...shell, code: randomBytes(700 * 1024).toString("base64") };
+    expect(() => checkEntryBudget(["entry"], new Map([["entry", large]]))).toThrow("600 KiB");
   });
 });

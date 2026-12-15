@@ -67,7 +67,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const results = await nativeLint.lintFiles(invocation.args.slice(0, 2));
     const output = await (await nativeLint.loadFormatter("stylish")).format(results);
     if (output) console.log(output);
-    result = { status: results.some((item) => item.errorCount || item.fatalErrorCount) ? 1 : 0 };
+    const { hookRegressions } = await import("./check-hooks-gate");
+    const regressions = hookRegressions(results);
+    for (const message of regressions) console.error(message);
+    result = { status: regressions.length || results.some((item) => item.errorCount || item.fatalErrorCount) ? 1 : 0 };
   } else {
     result = spawnSync(process.execPath, [invocation.bin, ...invocation.args, ...extra], { stdio: "inherit" });
   }

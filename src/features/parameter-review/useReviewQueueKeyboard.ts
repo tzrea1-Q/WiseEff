@@ -1,4 +1,4 @@
-import { useEffect, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import { shouldIgnoreAppShortcut } from "@/app/keyboardShortcuts";
 
 export function useReviewQueueKeyboard({
@@ -18,14 +18,20 @@ export function useReviewQueueKeyboard({
   queueRef: RefObject<HTMLElement | null>;
   detailRef: RefObject<HTMLElement | null>;
 }): void {
+  // Crossing a page boundary unmounts the old row. Move focus only after
+  // React has committed the requested selection, never for a mouse click.
+  const pendingFocus = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (enabled && pendingFocus.current === selectedId) {
+      queueRef.current?.querySelector<HTMLElement>(`[data-review-row-id="${CSS.escape(selectedId)}"]`)?.focus();
+    }
+    pendingFocus.current = null;
+  }, [enabled, selectedId, queueRef]);
+
   useEffect(() => {
     if (!enabled) {
       return undefined;
     }
-
-    const focusRow = (id: string) => {
-      queueRef.current?.querySelector<HTMLElement>(`[data-review-row-id="${CSS.escape(id)}"]`)?.focus();
-    };
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || document.querySelector('[role="dialog"], [role="alertdialog"]')) {
@@ -58,8 +64,8 @@ export function useReviewQueueKeyboard({
         }
         event.preventDefault();
         const nextId = rowIds[currentIndex + 1];
+        pendingFocus.current = nextId;
         onSelect(nextId);
-        focusRow(nextId);
         return;
       }
       if (event.key === "k" || event.key === "ArrowUp") {
@@ -68,8 +74,8 @@ export function useReviewQueueKeyboard({
         }
         event.preventDefault();
         const nextId = rowIds[currentIndex - 1];
+        pendingFocus.current = nextId;
         onSelect(nextId);
-        focusRow(nextId);
         return;
       }
       if (event.key === "Enter") {

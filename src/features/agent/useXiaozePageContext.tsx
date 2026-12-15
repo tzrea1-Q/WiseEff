@@ -1,4 +1,3 @@
-import { useMemo } from "react";
 import { useAgentContext, type JsonSerializable } from "@copilotkit/react-core/v2";
 import { type XiaozePageContextInput } from "./xiaozePageContext";
 
@@ -16,11 +15,9 @@ function toPageContextValue(input: XiaozePageContextInput): JsonSerializable {
 }
 
 export function XiaozePageContextRegistrar(input: XiaozePageContextInput) {
-  const value = useMemo(() => input, [input.path, input.pageKey, input.projectId, input.roleId, input.visibleRecords]);
-
   useAgentContext({
     description: "wiseeff.page",
-    value: toPageContextValue(value)
+    value: toPageContextValue(input)
   });
 
   return null;

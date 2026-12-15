@@ -2,8 +2,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 
-vi.mock("@/features/agent/XiaozeProvider", () => ({
-  XiaozeProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+vi.mock("@/features/agent/XiaozeRuntimeSlot", () => ({ XiaozeRuntimeSlot: () => null }));
+vi.mock("@/features/agent/XiaozeInsightsBanner", () => ({
   XiaozeProactiveInsights: () => null
 }));
 
@@ -22,6 +22,7 @@ import { existsSync, readFileSync } from "node:fs";
 import * as XLSX from "xlsx";
 import App from "./App";
 import * as appRuntime from "./app/appRuntime";
+import * as appRoutes from "./app/routes";
 import { currentSharedOperationSession } from "@/application/project-configuration/sharedOperationSession";
 import { reportUnsavedParameterWork, resetUnsavedParameterWork } from "@/application/parameters/unsavedParameterWork";
 import { appReducer } from "@/application/state/appState";
@@ -41,6 +42,7 @@ import { preloadRoutePages } from "./test/preloadRoutePages";
 import { RoutePageBoundary } from "@/app/routes";
 import { lazy, type ReactElement } from "react";
 import {
+  TEST_ADMIN_AUTH,
   createTestAuthClient,
   createTestAppPorts,
   createTestConfigSetList,
@@ -1995,6 +1997,46 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
     }
   });
 
+  it("does not join a pre-revocation project read or recreate open editors on a grant change", async () => {
+    let completeOld!: (response: Response) => void;
+    const old = new Promise<Response>(resolve => { completeOld = resolve; });
+    const fetchImpl = vi.fn<typeof fetch>().mockReturnValueOnce(old).mockResolvedValueOnce(Response.json([apiProject]));
+    const client = createApiClient({ baseUrl: "", authorization: "Bearer fixture", fetchImpl });
+    const authClient = createTestAuthClient("admin");
+    const original = appRuntime.createAppRuntime;
+    const factory = vi.spyOn(appRuntime, "createAppRuntime").mockImplementation((mode, deps, ports) => ({
+      ...original(mode, deps, ports), parameterApiClient: client
+    }));
+    const grants = { ...TEST_ADMIN_AUTH, permissions: ["admin:access"] };
+    const router = vi.spyOn(appRoutes, "PageRouter").mockImplementation(({ onAuthContextRefresh, state }) => (
+      <div>
+        <button onClick={() => onAuthContextRefresh?.(grants)}>更新权限</button>
+        <output>{state.configDraft.projects.map(project => project.name).join(",")}</output>
+      </div>
+    ));
+    try {
+      renderApp({
+        path: "/parameter-home", runtimeMode: "api", reactStrictMode: true,
+        ports: { authClient, parameterRepository: createTestParameterRepository({
+          listProjects: () => client.get("/api/v1/projects")
+        }) }
+      });
+      await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
+      expect(authClient.getCurrentAuthContext).toHaveBeenCalledOnce();
+      const created = factory.mock.calls.length;
+      fireEvent.click(screen.getByText("更新权限"));
+      await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(2));
+      expect(factory).toHaveBeenCalledTimes(created);
+      expect(await screen.findByText(apiProject.name, { selector: "output" })).toBeVisible();
+      await act(async () => { completeOld(Response.json([{ ...apiProject, name: "已撤回项目" }])); });
+      expect(screen.getByText(apiProject.name, { selector: "output" })).toBeVisible();
+      expect(screen.queryByText("已撤回项目")).toBeNull();
+    } finally {
+      router.mockRestore();
+      factory.mockRestore();
+    }
+  });
+
   it("shows a persistent no-data banner when API refresh fails and recovers via retry", async () => {
     window.history.replaceState(null, "", "/parameter-home");
     let releaseDevices!: () => void;
@@ -2004,6 +2046,8 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
       .mockRejectedValueOnce(new Error("api still down"))
       .mockResolvedValue([apiProject]);
     const parameterRepository = createTestParameterRepository({ listProjects });
+    const logAnalysisRepository = createTestLogAnalysisRepository([]);
+    const listDevices = vi.fn(() => devices);
 
     render(
       <App
@@ -2011,8 +2055,8 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
         initialAppState={initialState}
         parameterRepository={parameterRepository}
         parameterCatalogRepository={createTestAppPorts().parameterCatalogRepository}
-        logAnalysisRepository={createTestLogAnalysisRepository([])}
-        debuggingGateway={createAppDebuggingGateway({ listDevices: vi.fn(() => devices) })}
+        logAnalysisRepository={logAnalysisRepository}
+        debuggingGateway={createAppDebuggingGateway({ listDevices })}
         runtimeMode="api"
       />
     );
@@ -2038,6 +2082,8 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
         expect(document.querySelector(".api-runtime-error-banner")).not.toBeInTheDocument();
       });
       expect(listProjects).toHaveBeenCalledTimes(3);
+      expect(logAnalysisRepository.listLogs).toHaveBeenCalledOnce();
+      expect(listDevices).toHaveBeenCalledOnce();
       expect(screen.getByRole("main")).toHaveAttribute("data-runtime-state", "ready");
     } finally {
       await act(async () => { releaseDevices(); });
@@ -2346,11 +2392,13 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
     const project = initialState.configDraft.projects[0]!;
     await selectControlOption(await screen.findByRole("combobox", { name: "项目范围" }), project.id);
     await waitFor(() => expect(range()).toHaveTextContent(project.name));
+    const previousControl = range();
     await act(async () => {
       window.history.pushState(null, "", "/parameter-home?organizationId=org-chargelab");
       window.dispatchEvent(new PopStateEvent("popstate"));
     });
     await waitFor(() => expect(range()).toHaveTextContent("全部项目"));
+    expect(previousControl).not.toBeInTheDocument();
     expect(scopedReads).toEqual([undefined, undefined]);
     await selectControlOption(range(), project.id);
     expect(range()).toHaveTextContent(project.name);
@@ -2396,12 +2444,12 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
     expect(screen.getByRole("region", { name: "项目参数" })).toBeInTheDocument();
   });
 
-  it("does not offer project creation on the project parameters page", () => {
+  it("does not offer project creation on the project parameters page", async () => {
     window.history.replaceState(null, "", "/parameters");
 
     renderAppForCurrentPath();
 
-    expect(screen.getByRole("region", { name: "项目参数" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "项目参数" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^新建项目$/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "新项目参数初始化" })).not.toBeInTheDocument();
   });
@@ -4227,6 +4275,27 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
       expect(screen.queryByRole("navigation", { name: "平台管理" })).not.toBeInTheDocument();
       await userEvent.click(managementTrigger);
       expect(within(screen.getByRole("navigation", { name: "平台管理" })).getByRole("link", { name: "组织管理", current: "page" })).toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("closes the drawer when leaving the mobile breakpoint and keeps it closed on return", () => {
+    const mobile = { matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() };
+    vi.stubGlobal("matchMedia", (query: string) => query === "(max-width: 768px)" ? mobile : {
+      matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn()
+    });
+    try {
+      window.history.replaceState(null, "", "/parameters");
+      renderAppForCurrentPath();
+      const toggle = screen.getByRole("button", { name: "打开导航菜单" });
+      fireEvent.click(toggle);
+      expect(toggle).toHaveAttribute("aria-expanded", "true");
+      const resize = mobile.addEventListener.mock.calls.at(-1)![1];
+      act(() => { mobile.matches = false; resize(); });
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
+      act(() => { mobile.matches = true; resize(); });
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
     } finally {
       vi.unstubAllGlobals();
     }

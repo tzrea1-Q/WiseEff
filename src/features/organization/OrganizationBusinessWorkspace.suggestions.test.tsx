@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { XiaozePageContext } from "@/features/agent/xiaozePageContext";
-import { XiaozeProactiveInsights } from "@/features/agent/XiaozeProvider";
+import { XiaozeProactiveInsights } from "@/features/agent/XiaozeInsightsBanner";
 import { createApiClient } from "@/infrastructure/http/apiClient";
 import { createOrganizationWorkspaceClient } from "@/infrastructure/http/userGovernanceClient";
 import { OrganizationBusinessWorkspace } from "./OrganizationBusinessWorkspace";

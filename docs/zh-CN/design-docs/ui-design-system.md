@@ -25,7 +25,7 @@
 
 | 部件 | 规范位置 | 说明 |
 | --- | --- | --- |
-| 令牌层 | `src/styles.css` 的 `:root` 块与 `.dark` 覆写块 | 颜色字面量仅在这两处定义，`@theme inline` 的兼容别名映射到同一套语义令牌。 |
+| 令牌层 | `src/styles/theme.css` 的 `:root` 块与 `.dark` 覆写块 | 颜色字面量仅在这两处定义，`@theme inline` 的兼容别名映射到同一套语义令牌。 |
 | Button | 新业务界面使用 DesignProvider 中的 Ant Button，旧界面逐步替换本地 Button | 根变量 --control-height-sm/md/lg 对应 28、32、36 像素。见[接入规则](../frontend.md)。 |
 | Dialog | `src/components/common/ModalDialog.tsx` + `ConfirmDialog` | portal、焦点陷阱、背景 `inert`、仅最顶层 Escape、遮罩关闭成对判定、统一 z-index 刻度、令牌化遮罩变暗与入场动效 |
 | Toast | `src/components/common/toast/ToastProvider.tsx`(`useToast()`) | 单一 portal 队列、success/info/danger 三语气、右下角、4 秒自动消失 + 悬停暂停、`--z-toast` |
@@ -33,7 +33,7 @@
 | 列筛选 | `src/components/ColumnFilter.tsx` | 规格:[表格列多选筛选 UX](ux-table-column-filter.md) |
 | 搜索框 | `src/components/common/SearchField.tsx` | 唯一搜索输入外观；过滤在 `src/lib/search/` 的 Profile 中，不在输入组件里 |
 | 视图切换 | `src/components/ui/view-switch.tsx` + `view-switch.css` | 三种令牌化样式：`section` 章节导航（40px / full 圆角 / 14px，选中 `--nav-selected`）、`tabs` 内容标签页（32px / md 圆角 / 13px，选中 `--accent-soft`）、`toggle` 单选选项（28px / sm 圆角 / 12px，选中 `--surface`）。`toggle-outline` 保留单选的尺寸与行为，增加可见选项边框，选中时使用 `--accent-soft` 填色。 |
-| Bridge 安装步骤条 | `src/components/LocalDeviceBridgeWizard.tsx` + `src/styles.css` 中的 `.local-device-bridge-wizard__steps` | 有序的安装/连接进度，不是标签页或视图切换；独立的令牌化步骤样式是共享切换契约的例外 |
+| Bridge 安装步骤条 | `src/components/LocalDeviceBridgeWizard.tsx` + `src/styles/device-reload.css` 中的 `.local-device-bridge-wizard__steps` | 有序的安装/连接进度，不是标签页或视图切换；独立的令牌化步骤样式是共享切换契约的例外 |
 | 加载/空/错误 | `src/components/common/SectionState.tsx`(认证启动期另有 `AppShellSkeleton`) | 骨架 + 空态 + 可重试错误三件套;parameter-home 转为 re-export 同一组件 |
 | 局部令牌派生 | `src/features/parameter-home/parameter-home.css` | 用 `color-mix()` 从全局令牌派生局部语义色,不发明新字面量 |
 | 图标 | `lucide-react` | 不用 emoji,不用 `✓`/`↗` 等文本字符当图标 |
@@ -99,7 +99,7 @@ Bridge 指南依次列出安装 Bridge、连接本机、插入 USB 设备三个�
 
 #### 经测试的对比度配对（UIA-001）
 
-小字号文本（包括加粗状态芯片，以及对辅助技术隐藏但仍然可见的行号）要求**至少 4.5:1**。以下配对保留现有色相族，定义统一放在 `src/styles.css` 的令牌块中；组件只消费令牌，不自行组合未经验证的前景与背景。
+小字号文本（包括加粗状态芯片，以及对辅助技术隐藏但仍然可见的行号）要求**至少 4.5:1**。以下配对保留现有色相族，定义统一放在 `src/styles/theme.css` 的令牌块中；组件只消费令牌，不自行组合未经验证的前景与背景。
 
 | 前景 | 背景 | 对比度（浅色 / 深色） | 使用场景 |
 | --- | --- | --- | --- |
@@ -148,6 +148,8 @@ Bridge 指南依次列出安装 Bridge、连接本机、插入 USB 设备三个�
 TopBar 使用 `--text-xl` / `--leading-xl`（20/28）。应用内标题和按钮文案只使用这套字号，包括旧控件与通过 Portal 渲染的确认弹窗。一致性采集器检查每个可见标题和按钮，要求恰好一个 TopBar 标题，并在所有一致性路由的 1440×900 明暗主题检查中拒绝空采集或刻度外字号。公开营销首页的排版不属于应用壳层契约。
 
 ### 间距
+
+共享样式入口 `src/styles.css` 按原有层叠顺序加载各业务文件。新增页面样式应放在所属功能目录。优先使用 4px 栅格，紧凑布局另有 `--space-0-5`（2px）到 `--space-5-5`（22px）的半步间距以及 `--space-7`（28px）。已有卡片、面板和窗口分别用 `--radius-card`、`--radius-panel` 和 `--radius-window` 保留 10px、14px 和 16px 圆角。
 
 4px 栅格。令牌 `--space-1..-16` = 4、8、12、16、20、24、32、40、48、64。默认:
 
@@ -357,7 +359,7 @@ Recharts 图表消费令牌:分类色带 `--chart-1..5`、网格线 `--border`�
 | `children` / `taskState` | 有名称的任务区拥有滚动容器。加载、空状态及可重试错误交给 `SectionState`；搜索无匹配时仍保留表头和筛选入口。 |
 | `inspector` | 任务区之后可选的有名称详情区域，由页面决定何时打开。参数定义详情与历史保留在现有对话框中，不占用常驻检查器。 |
 
-布局常量仅在 `src/styles.css` 根令牌块定义一次：`--navigator-workbench-navigator-width`（18rem，为模块数量预留空间）、`--navigator-workbench-navigator-cap`（别名为 `--module-navigator-max-width`，即 `min(32.5rem, 42vw)`）、`--navigator-workbench-collapsed-width`（`--space-10`，40px）、`--navigator-workbench-inspector-width`（20rem）、`--navigator-workbench-gap` 与 `--navigator-workbench-toolbar-padding`（`--space-3`，12px）、`--navigator-workbench-pane-height`（`min(670px, calc(100vh - 230px))`）及 `--navigator-workbench-scroll-rail-height`（14px）。主体网格使用导航宽度与上限的较小值、`minmax(0, 1fr)` 任务轨道，以及可选的检查器宽度。在 1440×900 下，导航从模板左边界开始，任务区左边界为一个有上限的导航宽度加一个间距。标签保持单行并使用省略号；数量列保留固有宽度，不收缩或裁切。溢出只在导航或任务滚动容器内处理，不延伸到页面。工具栏、面板、树和参数表的颜色使用语义主题令牌，深色模式也遵循 Phase 2 对比度配对。已迁移页面不得在模板外再套一层带留白的卡片，也不得保留局部网格、面板宽度或滚动高度规则。
+布局常量仅在 `src/styles/theme.css` 根令牌块定义一次：`--navigator-workbench-navigator-width`（18rem，为模块数量预留空间）、`--navigator-workbench-navigator-cap`（别名为 `--module-navigator-max-width`，即 `min(32.5rem, 42vw)`）、`--navigator-workbench-collapsed-width`（`--space-10`，40px）、`--navigator-workbench-inspector-width`（20rem）、`--navigator-workbench-gap` 与 `--navigator-workbench-toolbar-padding`（`--space-3`，12px）、`--navigator-workbench-pane-height`（`min(670px, calc(100vh - 230px))`）及 `--navigator-workbench-scroll-rail-height`（14px）。主体网格使用导航宽度与上限的较小值、`minmax(0, 1fr)` 任务轨道，以及可选的检查器宽度。在 1440×900 下，导航从模板左边界开始，任务区左边界为一个有上限的导航宽度加一个间距。标签保持单行并使用省略号；数量列保留固有宽度，不收缩或裁切。溢出只在导航或任务滚动容器内处理，不延伸到页面。工具栏、面板、树和参数表的颜色使用语义主题令牌，深色模式也遵循 Phase 2 对比度配对。已迁移页面不得在模板外再套一层带留白的卡片，也不得保留局部网格、面板宽度或滚动高度规则。
 
 折叠通过浏览器本地存储 `wiseeff.navigator-workbench.collapsed:<pageKey>` 持久化；存储不可用时，选择仅在当前挂载期间保留。`/parameters` 在项目间以及 DTS/JSON 格式间共享页面键。折叠将导航轨道替换为 40px 窄轨，隐藏导航内容但不卸载，保留模块选择和 URL 状态（`project`、`moduleNode`；Catalog 保留 `moduleNodeId`）。切换按钮通过 `aria-controls` 指明受控内容，并暴露 `aria-expanded`。导航、任务和检查器均为有名称的区域，不新增 `main` 地标；保留应用壳的主地标与跳转链接。任务滚动容器复用 TabPanel 的键盘入口：没有可 Tab 聚焦的内容时，有名称的区域获得 `tabIndex=0`。DOM 与键盘顺序为工具栏控件 → 主动作 → 上下文 → 通知 → 导航切换按钮和树 → 调宽分隔条 → 任务 → 检查器，跳过未提供或隐藏的内容。可选结果标签通过名称关联主体 `tabpanel`；格式切换后焦点回到当前格式标签。
 

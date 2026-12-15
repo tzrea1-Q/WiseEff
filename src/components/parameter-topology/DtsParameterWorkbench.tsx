@@ -192,6 +192,71 @@ function nodePath(roots: DtsWorkbenchTreeNode[], nodeId: string): string[] {
   return [];
 }
 
+// Tag results with the exact selected read. When the selection, revision or
+// retry token changes, stale data and stale errors disappear in that render.
+function usePanelRead<T>(request: { load: () => Promise<T> } | null, fallback: string) {
+  const [result, setResult] = useState<{
+    request: typeof request; data: T | null; error: string | null;
+  }>();
+  useEffect(() => {
+    if (!request) return;
+    let cancelled = false;
+    void request.load().then((data) => {
+      if (!cancelled) setResult({ request, data, error: null });
+    }).catch((error: unknown) => {
+      if (!cancelled) setResult({ request, data: null, error: presentError(error, fallback) });
+    });
+    return () => { cancelled = true; };
+  }, [request, fallback]);
+  const current = request && result?.request === request ? result : null;
+  return {
+    data: current?.data ?? null,
+    error: current?.error ?? null,
+    status: !request ? "idle" : !current ? "loading" : current.error ? "error" : "ready"
+  } as const;
+}
+
+function useDefinitionReads(
+  selectedRow: DtsParameterWorkbenchRow | null,
+  projectId: string | undefined,
+  loadParameterSpec: DtsParameterWorkbenchProps["loadParameterSpec"],
+  loadLatestParameterSpec: DtsParameterWorkbenchProps["loadLatestParameterSpec"]
+) {
+  const [specDetailRetryToken, setSpecDetailRetryToken] = useState(0);
+  const definitionId = selectedRow?.definitionId;
+  const propertyKey = selectedRow?.propertyKey;
+  const specId = definitionId ?? selectedRow?.parameterSpecId;
+  const specRevision = selectedRow?.effectiveRevisionId ?? selectedRow?.parameterSpecVersionId;
+  const latestRequest = useMemo(() => {
+    if (!definitionId || propertyKey == null || !loadLatestParameterSpec) return null;
+    return {
+      projectId, specDetailRetryToken,
+      load: async () => {
+        const detail = await loadLatestParameterSpec(definitionId, propertyKey);
+        if (detail.definitionId !== definitionId || detail.propertyKey !== propertyKey) {
+          throw new Error("返回的参数定义与当前参数不一致。");
+        }
+        return detail;
+      }
+    };
+  }, [definitionId, propertyKey, loadLatestParameterSpec, specDetailRetryToken, projectId]);
+  const { data: latestDefinition, status: latestStatus } = usePanelRead(latestRequest, "参数定义加载失败。");
+  const specRequest = useMemo(() => {
+    if (!loadParameterSpec || specId == null || specRevision == null || propertyKey == null) return null;
+    return {
+      projectId, specDetailRetryToken,
+      load: async () => loadParameterSpec(specId, specRevision, propertyKey)
+    };
+  }, [specId, specRevision, propertyKey, loadParameterSpec, specDetailRetryToken, projectId]);
+  const { data: specDetail, status: specDetailStatus, error: specDetailErrorMessage } =
+    usePanelRead(specRequest, "规格详情加载失败，请稍后重试。");
+
+  return {
+    specDetail, specDetailStatus, specDetailErrorMessage, latestDefinition, latestStatus,
+    retry: () => setSpecDetailRetryToken((token) => token + 1)
+  };
+}
+
 export function DtsParameterWorkbench({
   remotePage,
   projectId,
@@ -281,6 +346,11 @@ export function DtsParameterWorkbench({
   useHorizontalDragScroll(listScrollXRef);
 
   const currentRows = effectiveRows;
+  const rowsByBindingId = useMemo(
+    () => new Map(currentRows.map((row) => [row.bindingId, row])),
+    [currentRows]
+  );
+
   const handledRequest = useRef<string | null>(null);
   const moduleTree = useMemo(
     () => buildModuleTree({ rows: currentRows, modules: moduleRegistry?.modules, groupByDevice: true }),
@@ -298,7 +368,7 @@ export function DtsParameterWorkbench({
   useEffect(() => {
     const key = `${projectId ?? ""}:${requestedBindingId ?? ""}`;
     if (!requestedBindingId || handledRequest.current === key
-      || !currentRows.some((row) => row.bindingId === requestedBindingId)) return;
+      || !rowsByBindingId.has(requestedBindingId)) return;
     handledRequest.current = key;
     setQuery("");
     setModuleFilter([]);
@@ -306,103 +376,56 @@ export function DtsParameterWorkbench({
     setResultsMode("parameters");
     setSelectedBindingId(requestedBindingId);
     onSelectBinding(requestedBindingId);
-  }, [currentRows, onSelectBinding, projectId, requestedBindingId, setSelectedNodeId]);
+  }, [rowsByBindingId, onSelectBinding, projectId, requestedBindingId, setSelectedNodeId]);
 
   const handledEditRequest = useRef<string | null>(null);
   useEffect(() => {
     const key = `${projectId}:${requestedEditBindingId}:${editRequestToken}`;
-    if (!requestedEditBindingId || handledEditRequest.current === key || !currentRows.some(row => row.bindingId === requestedEditBindingId)) return;
+    if (!requestedEditBindingId || handledEditRequest.current === key || !rowsByBindingId.has(requestedEditBindingId)) return;
     handledEditRequest.current = key;
     setQuery("");
     setModuleFilter([]);
     setSelectedNodeId(null);
     setSelectedBindingId(requestedEditBindingId);
     setResultsMode("parameters");
-  }, [currentRows, editRequestToken, projectId, requestedEditBindingId, setSelectedNodeId]);
+  }, [rowsByBindingId, editRequestToken, projectId, requestedEditBindingId, setSelectedNodeId]);
 
-  const [dtsSourceStatus, setDtsSourceStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
-  const [loadedSource, setLoadedSource] = useState<{ revisionId?: string; source: PrimaryDtsSource } | null>(null);
-  const dtsSource = loadedSource?.revisionId === revisionId ? loadedSource?.source ?? null : null;
-  const [focusBindingSource, setFocusBindingSource] = useState(false);
+  const [focusSourceNode, setFocusSourceNode] = useState<string | null | undefined>(undefined);
+  const focusBindingSource = focusSourceNode === effectiveSelectedNodeId;
   const [sourceBindingId, setSourceBindingId] = useState<string | null>(null);
-  const sourceRow = sourceBindingId ? currentRows.find(row => row.bindingId === sourceBindingId) : undefined;
+  const sourceRow = sourceBindingId ? rowsByBindingId.get(sourceBindingId) : undefined;
   const sourceLocation = sourceRow?.effects.at(-1)?.source;
   const sourceName = sourceRow?.sourceFileName ?? undefined;
-  useEffect(() => { setFocusBindingSource(false); }, [effectiveSelectedNodeId]);
-  const [dtsSourceErrorMessage, setDtsSourceErrorMessage] = useState<string | null>(null);
   const [dtsSourceLoadToken, setDtsSourceLoadToken] = useState(0);
   const [findNextToken, setFindNextToken] = useState(0);
   const [findStatus, setFindStatus] = useState({ matchCount: 0, activeIndex: 0 });
-  const onFindStatusChangeRef = useRef<(status: { matchCount: number; activeIndex: number }) => void>(() => {});
-  onFindStatusChangeRef.current = (status) => setFindStatus(status);
-  const onFindStatusChange = useCallback((status: { matchCount: number; activeIndex: number }) => {
-    onFindStatusChangeRef.current(status);
-  }, []);
-
-  const loadDtsSource = useCallback(() => {
-    if (!loadPrimaryDtsSource) {
-      setDtsSourceStatus("error");
-      setLoadedSource(null);
-      setDtsSourceErrorMessage(null);
-      return;
-    }
-    setDtsSourceStatus("loading");
-    setDtsSourceErrorMessage(null);
-    setDtsSourceLoadToken((current) => current + 1);
-  }, [loadPrimaryDtsSource]);
-
-  useEffect(() => {
-    if (resultsMode !== "dtsSource" || dtsSourceLoadToken === 0 || !loadPrimaryDtsSource) {
-      return undefined;
-    }
-    let cancelled = false;
-    setDtsSourceStatus("loading");
-    setLoadedSource(null);
-    if (sourceBindingId && (!sourceName || (loadNodeEffects && !sourceLocation))) {
-      setDtsSourceStatus("error");
-      setDtsSourceErrorMessage("当前配置修订没有此参数的已核实来源文件。");
-      return;
-    }
-    const request = sourceLocation
-      ? loadPrimaryDtsSource(sourceName, sourceLocation)
-      : loadPrimaryDtsSource(sourceName);
-    void request
-      .then((source) => {
-        if (!cancelled) {
-          setLoadedSource({ revisionId, source });
-          setDtsSourceStatus("ready");
-          setDtsSourceErrorMessage(null);
+  const loadDtsSource = () => setDtsSourceLoadToken((current) => current + 1);
+  const sourceRequest = useMemo(() => {
+    if (resultsMode !== "dtsSource") return null;
+    return {
+      revisionId, dtsSourceLoadToken,
+      load: async () => {
+        if (!loadPrimaryDtsSource) throw new Error("无法加载 DTS 源码。");
+        if (sourceBindingId && (!sourceName || (loadNodeEffects && !sourceLocation))) {
+          throw new Error("当前配置修订没有此参数的已核实来源文件。");
         }
-      })
-      .catch((error: unknown) => {
-        if (!cancelled) {
-          setLoadedSource(null);
-          setDtsSourceStatus("error");
-          setDtsSourceErrorMessage(presentError(error, "无法加载 DTS 源码，请稍后重试。"));
-        }
-      });
-    return () => {
-      cancelled = true;
+        return sourceLocation ? loadPrimaryDtsSource(sourceName, sourceLocation) : loadPrimaryDtsSource(sourceName);
+      }
     };
   }, [dtsSourceLoadToken, loadPrimaryDtsSource, loadNodeEffects, resultsMode, sourceBindingId, sourceName, sourceLocation, revisionId]);
+  const { data: dtsSource, status: dtsSourceStatus, error: dtsSourceErrorMessage } =
+    usePanelRead(sourceRequest, "无法加载 DTS 源码，请稍后重试。");
 
   const enterDtsSourceMode = () => {
     setSourceBindingId(null);
-    setFocusBindingSource(false);
+    setFocusSourceNode(undefined);
     setResultsMode("dtsSource");
-    if (sourceBindingId || dtsSourceStatus !== "ready" || !dtsSource) {
-      loadDtsSource();
-    }
   };
 
-  useEffect(() => {
-    if (controlledSelectedBindingIds) return;
-    setUncontrolledSelectedBindingIds((current) => {
-      if (current.size === 0) return current;
-      const next = new Set([...current].filter((id) => draftBindingIds.has(id)));
-      return next.size === current.size ? current : next;
-    });
-  }, [controlledSelectedBindingIds, draftBindingIds]);
+  if (!controlledSelectedBindingIds && uncontrolledSelectedBindingIds.size) {
+    const currentIds = new Set([...uncontrolledSelectedBindingIds].filter((id) => draftBindingIds.has(id)));
+    if (currentIds.size !== uncontrolledSelectedBindingIds.size) setUncontrolledSelectedBindingIds(currentIds);
+  }
 
   useEffect(() => {
     if (!controlledSelectedBindingIds || !onSelectedBindingIdsChange) return;
@@ -429,17 +452,13 @@ export function DtsParameterWorkbench({
     return "当前模块暂无源码行定位";
   }, [moduleFocusLine, resultsMode, subtreeBindingIds]);
   const deferredQuery = useDeferredValue(query);
-  const searchIndex = useMemo(() => createSearchIndex(currentRows, dtsWorkbenchRowSearchProfile), [currentRows]);
-  const scopedRows = useMemo(
-    () => {
-      const searched =
-        resultsMode === "dtsSource"
-          ? currentRows
-          : searchIndex.search(deferredQuery).map((hit) => hit.item);
-      return searched.filter((row) => subtreeBindingIds === null || subtreeBindingIds.has(row.bindingId));
-    },
-    [currentRows, deferredQuery, resultsMode, searchIndex, subtreeBindingIds]
-  );
+  const searching = resultsMode !== "dtsSource" && Boolean(deferredQuery.trim());
+  const searchIndex = useMemo(() => searching ? createSearchIndex(currentRows, dtsWorkbenchRowSearchProfile) : null,
+    [currentRows, searching]);
+  const scopedRows = useMemo(() => {
+    const searched = searchIndex ? searchIndex.search(deferredQuery).map((hit) => hit.item) : currentRows;
+    return subtreeBindingIds ? searched.filter((row) => subtreeBindingIds.has(row.bindingId)) : searched;
+  }, [currentRows, deferredQuery, searchIndex, subtreeBindingIds]);
   const moduleFilterNodes = useMemo(
     () =>
       buildParameterModuleFilterNodes(
@@ -502,11 +521,6 @@ export function DtsParameterWorkbench({
       rail.removeEventListener("scroll", onRailScroll);
     };
   }, [layoutMode, visibleRows.length]);
-
-  const rowsByBindingId = useMemo(
-    () => new Map(currentRows.map((row) => [row.bindingId, row])),
-    [currentRows]
-  );
 
   const effectiveNodesByLogicalId = useMemo(
     () => new Map(effectiveNodes.map((node) => [node.logicalNodeId, node])),
@@ -580,72 +594,9 @@ export function DtsParameterWorkbench({
     });
   };
 
-  const selectedRow = selectedBindingId
-    ? currentRows.find((row) => row.bindingId === selectedBindingId) ?? null
-    : null;
-
-  const [specDetail, setSpecDetail] = useState<ParameterSpecDetail | CanonicalDtsDefinitionDetail | null>(null);
-  const [specDetailStatus, setSpecDetailStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
-  const [specDetailErrorMessage, setSpecDetailErrorMessage] = useState<string | null>(null);
-  const [specDetailRetryToken, setSpecDetailRetryToken] = useState(0);
-  const [latestDefinition, setLatestDefinition] = useState<CanonicalDtsDefinitionDetail | null>(null);
-  const [latestStatus, setLatestStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
-
-
-  useEffect(() => {
-    if (!selectedRow?.definitionId || !loadLatestParameterSpec) {
-      setLatestDefinition(null);
-      setLatestStatus("idle");
-      return undefined;
-    }
-    let cancelled = false;
-    setLatestDefinition(null);
-    setLatestStatus("loading");
-    void loadLatestParameterSpec(selectedRow.definitionId, selectedRow.propertyKey)
-      .then((detail) => {
-        if (cancelled) return;
-        if (detail.definitionId !== selectedRow.definitionId || detail.propertyKey !== selectedRow.propertyKey) {
-          setLatestStatus("error");
-          return;
-        }
-        setLatestDefinition(detail);
-        setLatestStatus("ready");
-      })
-      .catch(() => { if (!cancelled) setLatestStatus("error"); });
-    return () => { cancelled = true; };
-  }, [selectedRow?.definitionId, selectedRow?.propertyKey, loadLatestParameterSpec, specDetailRetryToken]);
-
-  useEffect(() => {
-    if (!selectedRow || !loadParameterSpec) {
-      setSpecDetail(null);
-      setSpecDetailStatus("idle");
-      setSpecDetailErrorMessage(null);
-      return undefined;
-    }
-    let cancelled = false;
-    const requestDefinitionId = selectedRow.definitionId ?? selectedRow.parameterSpecId;
-    const requestRevisionId = selectedRow.effectiveRevisionId ?? selectedRow.parameterSpecVersionId;
-    setSpecDetail(null);
-    setSpecDetailStatus("loading");
-    setSpecDetailErrorMessage(null);
-    void Promise.resolve(loadParameterSpec(requestDefinitionId, requestRevisionId, selectedRow.propertyKey))
-      .then((detail) => {
-        if (!cancelled) {
-          setSpecDetail(detail);
-          setSpecDetailStatus("ready");
-        }
-      })
-      .catch((error: unknown) => {
-        if (!cancelled) {
-          setSpecDetail(null);
-          setSpecDetailStatus("error");
-          setSpecDetailErrorMessage(presentError(error, "规格详情加载失败，请稍后重试。"));
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedRow, loadParameterSpec, specDetailRetryToken]);
+  const selectedRow = selectedBindingId ? rowsByBindingId.get(selectedBindingId) ?? null : null;
+  const { specDetail, specDetailStatus, specDetailErrorMessage, latestDefinition, latestStatus, retry } =
+    useDefinitionReads(selectedRow, projectId, loadParameterSpec, loadLatestParameterSpec);
 
   useEffect(() => {
     if (selectedBindingId || !pendingFocusRestoreRef.current) return;
@@ -795,7 +746,7 @@ export function DtsParameterWorkbench({
             labelKind="text"
             emptyMessage="暂无模块分组"
             ariaLabel="业务模块树"
-            onSelectNode={(nodeId) => { setFocusBindingSource(false); setSelectedNodeId((current) => current === nodeId ? null : nodeId); }}
+            onSelectNode={(nodeId) => { setFocusSourceNode(undefined); setSelectedNodeId((current) => current === nodeId ? null : nodeId); }}
           />
         </>}
       >
@@ -845,7 +796,7 @@ export function DtsParameterWorkbench({
               focusLine={focusBindingSource ? sourceRow?.sourceLine : moduleFocusLine}
               findQuery={dtsFindQuery}
               findNextToken={findNextToken}
-              onFindStatusChange={onFindStatusChange}
+              onFindStatusChange={setFindStatus}
             />
           ) : null}
       </NavigatorWorkbench>
@@ -871,7 +822,7 @@ export function DtsParameterWorkbench({
           latestStatus={latestStatus}
           specDetailStatus={specDetailStatus}
           specDetailErrorMessage={specDetailErrorMessage}
-          onRetrySpecDetail={() => setSpecDetailRetryToken((token) => token + 1)}
+          onRetrySpecDetail={retry}
           onClose={closeDetail}
           draft={currentEdit(selectedRow.bindingId)}
           hasLocalChanges={Boolean(localDraftBag[selectedRow.bindingId] && !localDraftBag[selectedRow.bindingId].saved)}
@@ -893,7 +844,7 @@ export function DtsParameterWorkbench({
             ? () => onStartDtsReload(selectedRow.bindingId) : undefined}
           onOpenSource={loadPrimaryDtsSource && selectedRow.sourceFileName ? () => {
             setSourceBindingId(selectedRow.bindingId);
-            setFocusBindingSource(true);
+            setFocusSourceNode(effectiveSelectedNodeId);
             closeDetail();
             setResultsMode("dtsSource");
             loadDtsSource();

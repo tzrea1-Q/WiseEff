@@ -16,36 +16,40 @@ export type CatalogModuleNavigatorProps = {
   searchLabel?: string;
 };
 
+type Disclosure = { selection: string | null; expanded: boolean };
+type TreeView = {
+  path: ReadonlySet<string>;
+  visible: ReadonlySet<string> | null;
+  disclosure: ReadonlyMap<string, Disclosure>;
+  toggle: (id: string, expanded: boolean) => void;
+};
+
 function TreeNode({
   node,
   selectedId,
   onSelectNode,
   depth,
   defaultExpandDepth,
-  visibleIds,
-  query
+  view
 }: {
   node: CatalogNavigatorNode;
   selectedId: string | null;
   onSelectNode: (node: CatalogNavigatorNode) => void;
   depth: number;
   defaultExpandDepth: number;
-  visibleIds: ReadonlySet<string> | null;
-  query: string;
+  view: TreeView;
 }) {
-  const selectedDescendant = node.children.some((child) => containsSelection(child, selectedId));
   const selected = node.id === selectedId;
-  const [disclosure, setDisclosure] = useState({ selection: selectedId, expanded: depth < defaultExpandDepth || selected || selectedDescendant });
-  const [searchDisclosure, setSearchDisclosure] = useState({ matches: visibleIds, expanded: true });
-  const expanded = query ? searchDisclosure.matches !== visibleIds || searchDisclosure.expanded
-    : disclosure.expanded || (disclosure.selection !== selectedId && (selected || selectedDescendant));
+  const disclosure = view.disclosure.get(node.id);
+  const expanded = (disclosure?.expanded ?? (view.visible !== null || depth < defaultExpandDepth))
+    || (disclosure?.selection !== selectedId && view.path.has(node.id));
   const hasChildren = node.children.length > 0;
   const selectable = node.kind !== "unregistered-group";
   const Icon = node.kind === "module" ? (expanded ? FolderOpen : Folder)
     : node.kind === "unregistered-group" ? Layers : node.subjectType === "node-type" ? Box : Cpu;
 
   return (
-    <li className="parameter-catalog__tree-node" hidden={visibleIds !== null && !visibleIds.has(node.id)}>
+    <li className="parameter-catalog__tree-node">
       <div className={`parameter-catalog__tree-row dts-topology-navigator__item${selected ? " is-selected" : ""}`} data-retired={node.retired || undefined}>
         {hasChildren ? (
           <button
@@ -53,8 +57,7 @@ function TreeNode({
             className="parameter-catalog__tree-toggle dts-topology-navigator__disclosure"
             aria-label={`${expanded ? "收起" : "展开"} ${node.displayName}`}
             aria-expanded={expanded}
-            onClick={() => query ? setSearchDisclosure({ matches: visibleIds, expanded: !expanded })
-              : setDisclosure({ selection: selectedId, expanded: !expanded })}
+            onClick={() => view.toggle(node.id, !expanded)}
           >
             {expanded
               ? <ChevronDown size={15} strokeWidth={2} aria-hidden="true" />
@@ -98,7 +101,7 @@ function TreeNode({
       </div>
       {hasChildren && expanded ? (
         <ul className="parameter-catalog__tree dts-topology-navigator__group">
-          {node.children.map((child) => (
+          {node.children.map((child) => !view.visible || view.visible.has(child.id) ? (
             <TreeNode
               key={child.id}
               node={child}
@@ -106,10 +109,9 @@ function TreeNode({
               onSelectNode={onSelectNode}
               depth={depth + 1}
               defaultExpandDepth={defaultExpandDepth}
-              visibleIds={visibleIds}
-              query={query}
+              view={view}
             />
-          ))}
+          ) : null)}
         </ul>
       ) : null}
     </li>
@@ -137,19 +139,53 @@ export function CatalogModuleNavigator({
 }: CatalogModuleNavigatorProps) {
   const [search, setSearch] = useState("");
   const query = search.trim().toLocaleLowerCase();
+  const index = useMemo(() => {
+    const names = new Map<string, string>();
+    const parent = new Map<string, string>();
+    const visit = (node: CatalogNavigatorNode) => {
+      names.set(node.id, node.displayName.toLocaleLowerCase());
+      for (const child of node.children) {
+        parent.set(child.id, node.id);
+        visit(child);
+      }
+    };
+    nodes.forEach(visit);
+    return { names, parent };
+  }, [nodes]);
+  const path = useMemo(() => {
+    const ids = new Set<string>();
+    for (let id = selectedId; id !== null && !ids.has(id); id = index.parent.get(id) ?? null) ids.add(id);
+    return ids;
+  }, [index, selectedId]);
   const visibleIds = useMemo(() => {
     if (!query) return null;
     const matches = new Set<string>();
-    const visit = (node: CatalogNavigatorNode, parentMatches = false): boolean => {
-      const ownMatch = parentMatches || node.displayName.toLocaleLowerCase().includes(query);
+    const visit = (node: CatalogNavigatorNode, parentMatches: boolean): boolean => {
+      const ownMatch = parentMatches || !!index.names.get(node.id)?.includes(query);
       let childMatch = false;
       for (const child of node.children) childMatch = visit(child, ownMatch) || childMatch;
       if (ownMatch || childMatch) matches.add(node.id);
       return ownMatch || childMatch;
     };
-    nodes.forEach((node) => visit(node));
+    nodes.forEach(node => visit(node, false));
     return matches;
-  }, [nodes, query]);
+  }, [nodes, query, index]);
+
+  // Non-matches are unmounted. Keep the user's normal expansion here, separate
+  // from the temporary collapsed branches for this particular search.
+  const [normal, setNormal] = useState(() => new Map<string, Disclosure>(
+    [...path].map(id => [id, { selection: selectedId, expanded: true }])
+  ));
+  const [filtered, setFiltered] = useState({ matches: visibleIds, values: new Map<string, Disclosure>() });
+  const disclosure = visibleIds === null ? normal : filtered.matches === visibleIds ? filtered.values : new Map<string, Disclosure>();
+  const view: TreeView = {
+    path, visible: visibleIds, disclosure,
+    toggle: (id, expanded) => {
+      const values = new Map(disclosure).set(id, { selection: selectedId, expanded });
+      if (visibleIds !== null) setFiltered({ matches: visibleIds, values });
+      else setNormal(values);
+    }
+  };
   return (
     <nav aria-label={ariaLabel}>
       <div className="parameter-catalog__navigator-search">
@@ -160,7 +196,7 @@ export function CatalogModuleNavigator({
       ) : null}
       {nodes.length > 0 && visibleIds?.size === 0 ? <p className="parameter-catalog__muted" role="status">没有匹配的模块或主体。</p> : null}
       <ul className="parameter-catalog__tree">
-        {nodes.map((node) => (
+        {nodes.map((node) => !visibleIds || visibleIds.has(node.id) ? (
           <TreeNode
             key={node.id}
             node={node}
@@ -168,15 +204,10 @@ export function CatalogModuleNavigator({
             onSelectNode={onSelectNode}
             depth={0}
             defaultExpandDepth={defaultExpandDepth}
-            visibleIds={visibleIds}
-            query={query}
+            view={view}
           />
-        ))}
+        ) : null)}
       </ul>
     </nav>
   );
-}
-
-function containsSelection(node: CatalogNavigatorNode, selectedId: string | null): boolean {
-  return node.id === selectedId || node.children.some((child) => containsSelection(child, selectedId));
 }

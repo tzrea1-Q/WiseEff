@@ -1,4 +1,5 @@
 import { withOrganizationScope } from "./organizationScope";
+import { PendingReads } from "./pendingReads";
 
 export class WiseEffApiError extends Error {
   constructor(
@@ -31,8 +32,19 @@ async function parseJson(response: Response) {
 }
 
 export type ApiClient = ReturnType<typeof createApiClient>;
+const clientReads = new WeakMap<ApiClient, PendingReads>();
+
+/** A grant refresh may keep the same client and bearer while changing its project scope. */
+export function invalidatePendingReads(client: ApiClient | undefined) {
+  if (client) clientReads.get(client)?.invalidate();
+}
+
+// Only repeatable list reads. Exclude previews, progress tracking, gates,
+// drafts, current-user checks, raw responses and signed object URLs.
+const shareableLists = /^\/api\/v1\/(?:projects|parameters\/admin\/projects|parameter-modules|projects\/[^/?#]+\/(?:parameter-files|config-sets(?:\/[^/?#]+\/(?:files|baselines))?))$/;
 
 export function createApiClient({ baseUrl, authorization, getAuthorization, onAuthorizationFailure, fetchImpl = fetch, organizationId }: ApiClientOptions) {
+  const reads = new PendingReads();
   // Object-store and external URLs are not Organization API resources.
   const requestUrl = (path: string) => `${baseUrl}${path.startsWith("/api/") ? withOrganizationScope(path, organizationId) : path}`;
   async function resolveAuthorization() {
@@ -52,8 +64,39 @@ export function createApiClient({ baseUrl, authorization, getAuthorization, onAu
     return await parseJson(await raw(path, init)) as T;
   }
 
-  async function raw(path: string, init: RequestInit): Promise<Response> {
+  async function get<T>(path: string, options?: RequestOptions): Promise<T> {
+    const init = { method: "GET", ...options, headers: { ...options?.headers, Accept: "application/json" } };
+    if (options?.headers || !shareableLists.test(path)) return request<T>(path, init);
+
+    const version = reads.version;
+    options?.signal?.throwIfAborted();
     const resolved = await resolveAuthorization();
+    const session = typeof resolved === "object" ? resolved.readSignal : undefined;
+    const signal = session && options?.signal ? AbortSignal.any([options.signal, session]) : session ?? options?.signal;
+    signal?.throwIfAborted();
+    // A write overlapping token resolution must not let a late reader join
+    // an earlier generation of work.
+    if (version !== reads.version) return await parseJson(await send(path, init, resolved)) as T;
+    const text = await reads.read(requestUrl(path), typeof resolved === "object" ? resolved.value : resolved,
+      session, signal, async controllerSignal => {
+        const response = await send(path, options?.signal ? { ...init, signal: controllerSignal } : init, resolved);
+        return response.text();
+      });
+    signal?.throwIfAborted();
+    return (text ? JSON.parse(text) : null) as T;
+  }
+
+  async function raw(path: string, init: RequestInit): Promise<Response> {
+    const writes = (init.method ?? "GET").toUpperCase() !== "GET";
+    if (writes) reads.invalidate();
+    try {
+      return await send(path, init, await resolveAuthorization());
+    } finally {
+      if (writes) reads.invalidate();
+    }
+  }
+
+  async function send(path: string, init: RequestInit, resolved: Authorization): Promise<Response> {
     const value = typeof resolved === "object" ? resolved.value : resolved;
     const sessionSignal = typeof resolved === "object" && (init.method ?? "GET").toUpperCase() === "GET"
       ? resolved.readSignal : undefined;
@@ -83,13 +126,8 @@ export function createApiClient({ baseUrl, authorization, getAuthorization, onAu
     return response;
   }
 
-  return {
-    get: <T>(path: string, options?: RequestOptions) =>
-      request<T>(path, {
-        method: "GET",
-        ...options,
-        headers: { ...options?.headers, Accept: "application/json" }
-      }),
+  const client = {
+    get,
     post: <T>(path: string, body: unknown, options?: RequestOptions) =>
       request<T>(path, {
         method: "POST",
@@ -130,4 +168,6 @@ export function createApiClient({ baseUrl, authorization, getAuthorization, onAu
     },
     raw
   };
+  clientReads.set(client, reads);
+  return client;
 }

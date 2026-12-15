@@ -1,0 +1,249 @@
+.table-actionbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-3-5);
+  background: var(--surface-low);
+  border-top: 1px solid var(--outline);
+}
+
+.table-actionbar span {
+  color: var(--app-muted);
+  font-size: var(--text-base);
+}
+
+.table-actionbar div {
+  display: flex;
+  gap: 9px;
+}
+
+.round-draft-panel {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  background: var(--surface-low);
+  border: 1px solid var(--outline);
+  border-radius: var(--radius-md);
+}
+
+.round-draft-panel strong,
+.round-draft-panel span {
+  display: block;
+}
+
+.round-draft-panel span {
+  margin-top: 3px;
+  color: var(--app-muted);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+.round-draft-panel ul {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.round-draft-panel li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) 0 0;
+  border-top: 1px solid var(--outline);
+}
+
+.round-draft-panel li > span {
+  margin: 0;
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.round-draft-panel li > strong {
+  color: var(--app-primary);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+.draft-sheet-stack,
+.draft-card-list,
+.draft-card,
+.focused-draft-editor {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.draft-sheet-stack {
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+
+.draft-card,
+.focused-draft-editor {
+  padding: var(--space-3-5);
+  background: var(--surface);
+  border: 1px solid var(--outline);
+  border-radius: var(--radius-md);
+}
+
+.draft-card-head,
+.draft-sheet-footer,
+.draft-diff {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2-5);
+}
+
+.draft-card-head {
+  justify-content: space-between;
+}
+
+.draft-card-head strong,
+.draft-card-head small {
+  display: block;
+}
+
+.draft-card-head small {
+  margin-top: var(--space-1);
+  color: var(--app-muted);
+  font-size: var(--text-sm);
+}
+
+.draft-diff {
+  justify-content: flex-start;
+  padding: var(--space-2-5) var(--space-3);
+  color: var(--app-muted);
+  background: var(--surface-low);
+  border: 1px solid var(--outline);
+  border-radius: var(--radius-md);
+  font-size: var(--text-base);
+}
+
+.draft-diff strong {
+  color: var(--app-primary);
+}
+
+.draft-drift-note,
+.field-warning {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.draft-drift-note {
+  color: var(--app-muted);
+}
+
+.field-warning {
+  color: var(--red-700);
+}
+
+.workbench-sheet-head p {
+  margin: var(--space-1) 0 0;
+  color: var(--app-muted);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+.draft-card input,
+.draft-card textarea,
+.focused-draft-editor input,
+.focused-draft-editor textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 9px var(--space-2-5);
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--outline);
+  border-radius: var(--radius-md);
+  outline: 0;
+}
+
+.draft-card textarea,
+.focused-draft-editor textarea {
+  resize: vertical;
+}
+
+.draft-card > .button {
+  justify-self: start;
+}
+
+.draft-sheet-footer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  gap: var(--space-3);
+  width: 100%;
+}
+
+.draft-sheet-footer > span {
+  min-width: 0;
+  line-height: 1.45;
+}
+
+.draft-sheet-footer .button {
+  width: auto;
+  flex: 0 1 auto;
+}
+
+.draft-sheet-footer-actions {
+  display: flex;
+  grid-row: 2;
+  justify-content: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.draft-sheet-footer .link-button {
+  font-size: var(--text-base);
+  font-weight: 700;
+}
+
+.draft-sheet-footer span,
+.parameters-bottom-actions {
+  color: var(--app-muted);
+  font-size: var(--text-base);
+  font-weight: 700;
+}
+
+.parameters-bottom-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  align-items: center;
+  gap: var(--space-2-5);
+  margin-top: var(--space-3);
+  min-width: 0;
+  width: 100%;
+}
+
+.modified-parameters-section {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.modified-parameters-section .parameters-bottom-actions {
+  margin-top: 0;
+}
+
+@media (max-width: 760px) {
+  .parameters-bottom-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .parameters-bottom-actions :is(.button, [data-slot="button"]) {
+    width: 100%;
+  }
+}
+
+.parameters-bottom-actions :is(.button, [data-slot="button"]) {
+  flex: 0 0 auto;
+}

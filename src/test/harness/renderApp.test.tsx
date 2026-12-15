@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("@/features/agent/XiaozeProvider", () => ({
-  XiaozeProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+vi.mock("@/features/agent/XiaozeRuntimeSlot", () => ({ XiaozeRuntimeSlot: () => null }));
+vi.mock("@/features/agent/XiaozeInsightsBanner", () => ({
   XiaozeProactiveInsights: () => null
 }));
 
@@ -99,7 +99,8 @@ describe("renderApp", () => {
     });
 
     expect(ports).toBeDefined();
-    await expect(ports!.parameterRepository.listProjects()).resolves.toEqual(
+    expect(ports?.parameterRepository).toBeDefined();
+    await expect(ports?.parameterRepository?.listProjects()).resolves.toEqual(
       expect.arrayContaining([expect.objectContaining({ id: expect.any(String) })])
     );
   });

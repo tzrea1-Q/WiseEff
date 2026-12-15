@@ -1,7 +1,7 @@
 import { Button } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ParameterCatalogRepository } from "@/application/ports/ParameterCatalogRepository";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { WiseEffApiError } from "@/infrastructure/http/apiClient";
@@ -13,30 +13,28 @@ export function DefinitionDeletionDialog({ definition, repository, onDeleted, on
   onDeleted: () => void;
   onCancel: () => void;
 }) {
-  const [preview, setPreview] = useState<CatalogDefinitionDeletionPreviewResponse["item"] | null>(null);
-  const [loading, setLoading] = useState(true);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
   const [previewEpoch, setPreviewEpoch] = useState(0);
-  const readPreview = useCallback(() => repository.previewDefinitionDeletion!(definition.id), [repository, definition.id]);
+  const scope = useMemo(() => ({ repository, definitionId: definition.id, previewEpoch }), [repository, definition.id, previewEpoch]);
+  const [read, setRead] = useState<{ scope: typeof scope; preview?: CatalogDefinitionDeletionPreviewResponse["item"]; error?: string }>();
+  const current = read?.scope === scope ? read : undefined;
+  const loading = !current;
+  const preview = current?.preview;
+  const error = current?.error ?? "";
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
-    setPreview(null);
-    setError("");
-    void readPreview().then((response) => {
-      if (!cancelled) setPreview(response.item);
+    void scope.repository.previewDefinitionDeletion!(scope.definitionId).then((response) => {
+      if (!cancelled) setRead({ scope, preview: response.item });
     }).catch((reason: unknown) => {
-      if (!cancelled) setError(`无法读取删除影响。${reason instanceof Error ? reason.message : "请重试。"}`);
-    }).finally(() => { if (!cancelled) setLoading(false); });
+      if (!cancelled) setRead({ scope, error: `无法读取删除影响。${reason instanceof Error ? reason.message : "请重试。"}` });
+    });
     return () => { cancelled = true; };
-  }, [readPreview, previewEpoch]);
+  }, [scope]);
 
   const remove = async () => {
     if (!preview || pending || loading) return;
     setPending(true);
-    setError("");
     try {
       await repository.deleteDefinition!(definition.id, { previewToken: preview.previewToken });
       onDeleted();
@@ -45,8 +43,7 @@ export function DefinitionDeletionDialog({ definition, repository, onDeleted, on
         // Refresh the catalog and durable receipts instead of replaying an uncertain DELETE.
         onDeleted();
       } else {
-        setPreview(null);
-        setError(`删除未完成，请刷新删除影响后重试。${reason instanceof Error ? reason.message : ""}`);
+        setRead({ scope, error: `删除未完成，请刷新删除影响后重试。${reason instanceof Error ? reason.message : ""}` });
       }
     } finally {
       setPending(false);

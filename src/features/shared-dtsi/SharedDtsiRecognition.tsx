@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useCallback } from "react";
+import { useSharedDtsiRead } from "./sharedDtsiRead";
 import type { SharedDtsiRecognition as Recognition } from "@wiseeff/dto-schemas";
 import type { createSharedDtsiClient } from "@/infrastructure/http/sharedDtsiClient";
 import { presentError } from "@/infrastructure/http/presentError";
@@ -16,18 +17,12 @@ export function sharedRecognitionSourceHref(source: Recognition["items"][number]
 export function SharedDtsiRecognition({client,resourceId,versionId,canWrite,canCreateSubject,canProposeSource,canReviewSource,returnPath,organizationId,onNavigate}: {
   client:ReturnType<typeof createSharedDtsiClient>;resourceId:string;versionId:string;canWrite:boolean;canCreateSubject:boolean;canProposeSource:boolean;canReviewSource:boolean;returnPath:string;organizationId?:string;onNavigate:(href:string)=>void;
 }) {
-  const [state,setState]=useState<{key:string;data?:Recognition;error?:string}>({key:""});
-  const [retry,setRetry]=useState(0);
-  const key=`${resourceId}:${versionId}`;
-  useEffect(()=>{
-    let cancelled=false;setState({key});
-    void client.recognition(resourceId,versionId).then(data=>{if(!cancelled)setState({key,data});})
-      .catch(error=>{if(!cancelled)setState({key,error:presentError(error,"来源识别暂不可用。")});});
-    return()=>{cancelled=true;};
-  },[client,resourceId,versionId,key,retry]);
-  if(state.key!==key || !state.data&&!state.error)return <SectionSkeleton label="正在读取固定版本的来源识别" />;
-  if(state.error)return <SectionError message={state.error} onRetry={()=>setRetry(value=>value+1)} />;
-  const data=state.data!;
+  const { result, retry } = useSharedDtsiRead(useCallback(
+    () => client.recognition(resourceId, versionId), [client, resourceId, versionId]
+  ));
+  if (!result) return <SectionSkeleton label="正在读取固定版本的来源识别" />;
+  if (!result.ok) return <SectionError message={presentError(result.cause, "来源识别暂不可用。")} onRetry={retry} />;
+  const data = result.value;
   const projectContext=new URLSearchParams(returnPath.split("?")[1]).get("projectContext");
   const follow=(href:string)=>(event:React.MouseEvent<HTMLAnchorElement>)=>{if(!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey){event.preventDefault();onNavigate(href);}};
   return <section className="shared-dtsi-recognition" aria-label="固定版本来源识别">

@@ -26,7 +26,7 @@ Catalog definition revisions distinguish omitted optional content (retain) from 
 - `src/features/parameter-review/`: `ParameterReviewPage`, `ParameterSubmissionsPage`, submission-history diff, and review-specific UI atoms. Feature styles live in colocated `parameter-review.css` (#479).
 - `src/features/parameter-catalog/`: canonical Parameter definitions page module (`CatalogPage`) mounted at `/parameter-admin/specs`. Project admin remains `ParameterAdminNextPage`.
 - `src/features/parameter-catalog-governance/`: same-page Registration, Review Queue, Proposal, and M1/M2 publication (add a supported Definition, create a Subject with first definitions, or revise documentation/supported semantics) composed onto `CatalogPage`.
-- `src/components/project-configuration-workbench/`: configuration workbench. Feature styles live in colocated `configuration-workbench.css` (#484); shared `.workbench-page` / `.workbench-sheet` chrome stays in `src/styles.css`.
+- `src/components/project-configuration-workbench/`: configuration workbench. Feature styles live in colocated `configuration-workbench.css` (#484); shared `.workbench-page` / `.workbench-sheet` chrome loads through `src/styles.css` from `src/styles/account-home.css` and `src/styles/workbench-layout.css`.
 - `src/features/product-feedback/`: sidebar `FeedbackDialog` and Admin triage UI for `/feedback-admin`.
 - `src/features/knowledge/`: knowledge base pages for `/knowledge` and `/knowledge-admin` (list, split editor, upload, revisions).
 - `src/test/setup.ts`: Vitest DOM setup.
@@ -760,7 +760,7 @@ In jsdom behavioral tests, DesignProvider uses Ant Design’s zeroRuntime option
 1. Select a layout from components/layout. Keep existing SearchField, SelectControl, ColumnFilter, tree pickers, ViewSwitch, ConfirmDialog and toast semantics. Use Ant Form for new controlled field groups without a second draft or a nested form. Use Ant Select for new selection needs outside the shared single-select contract. Keep raw Modal, Drawer, static messages, deep imports and global resets out of feature code.
 2. Register direct consumers in the surfaces set in scripts/design-system.ts and use named imports from antd inside DesignProvider. Import each template directly so the startup shell never pulls in Ant. The provider shares root tokens, Chinese locale and popup placement. Mark primary actions with data-primary-action="true". Only add a primitive when the existing choices have a demonstrated gap. Document its ownership, keyboard behavior and test coverage.
 3. Run npm run ui:check and npm run build. scripts/ui-legacy-usage.json caps direct production TS and TSX imports and JSX instances per file and family, new legacy primitive files and Page.tsx layout exceptions. Reduce counts during migration. Never transfer a removed allowance to a different control or file. File names and AST checks cannot validate runtime provider ancestry or interaction quality. Review both themes, keyboard, pending, empty and retry states in browser tests.
-4. The production build follows synchronous JS imports once per chunk. No antd or Ant icons in that graph. The initial ceiling is 860 KiB gzip level 9, based on approximately 829 KiB at fec080b plus build headroom. For route review use vite build --manifest and measure each route's synchronous imports excluding the entry set. Shared chunks overlap. Check real first visits separately before expanding adoption.
+4. The production build follows synchronous JS imports once per chunk. No antd or Ant icons in that graph. The ceiling is 600 KiB gzip level 9. The chat runtime loads independently once the business scope is ready. Keep its stylesheet in the initial cascade. Count the asynchronous chat transfer separately when measuring authenticated visits. For route review use vite build --manifest and measure each route's synchronous imports excluding the entry set. Shared chunks overlap. Check real first visits separately before expanding adoption.
 
 ### Primitive ownership after #1688
 
@@ -786,3 +786,11 @@ Before removing a selector, check dynamic classes, third-party markup, condition
 ### How to evaluate a migration
 
 Use the [closeout review](exec-plans/completed/2026-12-13-design-system.md) for the original inventory, per-owner exceptions, CI evidence and rollback order. Compare the same route and dataset on both revisions. A smaller initial bundle can move work to a later click. Measure both, including the first usable dialog and the return visit. Inventory counts describe maintenance scope. Collect independent review rounds, reopened issues and active time on comparable tasks before making a claim about productivity.
+
+## Runtime boundaries and review queue
+
+Parameter screens share only concurrent, allowlisted JSON reads in a single HTTP client and authorization scope. Each consumer owns cancellation and parsed data. Writes and refreshed permissions invalidate sharing. Components must still verify the current owner before publishing asynchronous results, including when the user switches from A to B and back to A.
+
+The review queue searches and selects across all matching rows. Each page mounts at most 50 data rows. Deep links and keyboard navigation move the page with the selection. This bounds rendered rows, while network payloads and the in-memory collection still depend on the full result size.
+
+The standard `npm run lint` path checks React Hooks warnings by file and rule against `scripts/react-hooks-baseline.json`. Missing entries allow zero. Lower the corresponding counts as warnings are removed. Keep errors blocking and verify cleanup under StrictMode, ownership changes, unmount and delayed responses.

@@ -64,5 +64,5 @@ import "@/components/admin/debug-admin-library-table.css";
 import "@/components/admin/reload-configuration.css";
 import "@/components/admin/debug-catalog-import-dialog.css";
 import "@/components/admin/debug-admin-nodes.css";
-import "../../node_modules/@copilotkit/react-core/dist/v2/index.css";
+import "@copilotkit/react-core/v2/styles.css";
 import "@/styles.css";

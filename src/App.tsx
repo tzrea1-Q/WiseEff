@@ -19,7 +19,7 @@ import { userAccountIdentifier } from "@/features/account/userAccountIdentifier"
 import { ToastProvider } from "@/components/common/toast/ToastProvider";
 import { TopBarNotifications } from "./components/notifications/TopBarNotifications";
 import { createStateBackedNotificationsClient } from "@/infrastructure/mock/mockNotificationsGateway";
-import { lazy, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { Fragment, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { ProjectInitializationLoader } from "./components/ProjectInitializationLoader";
 import { WiseEffIcon } from "./components/WiseEffIcon";
@@ -58,8 +58,9 @@ import {
   migrateLegacyRoleId,
   pickPrimaryPlatformRoleId
 } from "@/domain/users/types";
-import { XiaozePageContext, XiaozePageContextRegistrar } from "@/features/agent/useXiaozePageContext";
-import { XiaozeProvider, XiaozeProactiveInsights } from "@/features/agent/XiaozeProvider";
+import { XiaozePageContext } from "@/features/agent/xiaozePageContext";
+import { XiaozeRuntimeSlot } from "@/features/agent/XiaozeRuntimeSlot";
+import { XiaozeProactiveInsights } from "@/features/agent/XiaozeInsightsBanner";
 import { OrganizationBusinessWorkspace } from "@/features/organization/OrganizationBusinessWorkspace";
 import type { OrganizationWorkspaceClient } from "@/infrastructure/http/userGovernanceClient";
 import { isOrganizationBusinessPath, withBusinessOrganizationScope } from "@/infrastructure/http/organizationScope";
@@ -83,7 +84,7 @@ function isStaticDownloadPath(pathname: string) {
   return pathname.startsWith("/downloads/");
 }
 import { TopBarActionsContext, SkipLink, MAIN_CONTENT_ID } from "./components/layout";
-import { readInitialNodeDebuggingProtocol } from "@/application/debugging/nodeDebuggingSession";
+import { useRuntimeDomains } from "@/app/useRuntimeDomains";
 import { initialState, mockDataFingerprint } from "@/infrastructure/mock/prototypeState";
 import {
   type PrototypeState
@@ -105,8 +106,8 @@ import { clearSessionDraftsForLogout, clearSharedSwitchTasksForLogout } from "@/
 import { invalidateSharedOperationSession } from "@/application/project-configuration/sharedOperationSession";
 import { AppToastLayer } from "@/components/common/AppToastLayer";
 import { bypassNextParameterLeave, unsavedParameterWorkCount } from "@/application/parameters/unsavedParameterWork";
-import { WiseEffApiError } from "@/infrastructure/http/apiClient";
-import { createMockRuntimeState, type MockRuntimeState } from "@/infrastructure/mock/mockState";
+import { WiseEffApiError, invalidatePendingReads } from "@/infrastructure/http/apiClient";
+import { useShellScope, useCurrentOwner } from "@/app/useShellScope";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { handleSpaLinkClick } from "@/linear-template/spaLinkNavigation";
 import { presentError } from "@/infrastructure/http/presentError";
@@ -272,7 +273,6 @@ function AppShell({
   userGovernanceActions?: UserGovernanceActions;
 }) {
   const [state, dispatch] = useReducer(reducer, initialAppState);
-  const stateRef = useRef(state);
   const [path, setPath] = useState(() => {
     const normalized = normalizeLegacyChangeHref(window.location.pathname, window.location.search, window.location.hash);
     if (normalized) window.history.replaceState(window.history.state, "", normalized);
@@ -287,27 +287,33 @@ function AppShell({
   // Scoped organization links can make the home ID explicit without changing tenants.
   const operatingOrganizationId = page.key === "user-permissions" && requestedOrganizationId === organizationId ? undefined : requestedOrganizationId;
   const scopeKey = JSON.stringify([state.currentUserId, organizationId, operatingOrganizationId]);
-  const scopeRef = useRef({ key: scopeKey, generation: 0 });
-  if (scopeRef.current.key !== scopeKey) scopeRef.current = { key: scopeKey, generation: scopeRef.current.generation + 1 };
-  const scopeGeneration = scopeRef.current.generation;
+  const [apiAuthStatus, setApiAuthStatus] = useState<ApiAuthStatus>(runtimeMode === "api" ? "checking" : "authenticated");
   const historyIndex = useRef(0);
   const navigationRequest = useRef(0);
   const [topBarActions, setTopBarActions] = useState<ReactNode | null>(null);
   const [topBarLeadingActions, setTopBarLeadingActions] = useState<ReactNode | null>(null);
   const [projectInitOpen, setProjectInitOpen] = useState(false);
   const [projectCreationRevision, setProjectCreationRevision] = useState(0);
-  const [feedbackScope, setFeedbackScope] = useState<string | null>(null);
-  const feedbackOpen = feedbackScope === scopeKey;
-  if (feedbackScope && !feedbackOpen) setFeedbackScope(null);
-  const setFeedbackOpen = useCallback((open: boolean) => {
-    if (scopeRef.current.generation === scopeGeneration) setFeedbackScope(open ? scopeKey : null);
-  }, [scopeGeneration, scopeKey]);
-  const [apiAuthStatus, setApiAuthStatus] = useState<ApiAuthStatus>(runtimeMode === "api" ? "checking" : "authenticated");
   const [apiAuthError, setApiAuthError] = useState("");
   const [authProbeAttempt, setAuthProbeAttempt] = useState(0);
   const [apiAuthPermissions, setApiAuthPermissions] = useState<string[]>([]);
   const [apiAuthRoles, setApiAuthRoles] = useState<AuthContextDto["roles"] | null>(null);
   const [apiProjectMemberships, setApiProjectMemberships] = useState<AuthContextDto["projectMemberships"]>([]);
+  // Requests issued under an older grant must never join the next grant's
+  // client, even when the actor, organization and auth token stayed the same.
+  const actorActive = state.users.find(user => user.id === state.currentUserId)?.isActive;
+  const accessKey = useMemo(() => JSON.stringify([
+    scopeKey, apiAuthStatus, apiAuthRoles, apiAuthPermissions, apiProjectMemberships, actorActive
+  ]), [scopeKey, apiAuthStatus, apiAuthRoles, apiAuthPermissions, apiProjectMemberships, actorActive]);
+  const { scope, getState, isCurrent: isCurrentScope } = useShellScope(
+    JSON.stringify([scopeKey, apiAuthStatus === "authenticated"]), state
+  );
+  const { generation: scopeGeneration, mockRuntime } = scope;
+  const [feedbackScope, setFeedbackScope] = useState<number | null>(null);
+  const feedbackOpen = feedbackScope === scopeGeneration;
+  const setFeedbackOpen = useCallback((open: boolean) => {
+    if (isCurrentScope()) setFeedbackScope(open ? scopeGeneration : null);
+  }, [isCurrentScope, scopeGeneration]);
   const [homeOrganizationSuspended, setHomeOrganizationSuspended] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(readSidebarCollapsedPreference);
   // Below 768px the sidebar becomes an overlay drawer (ui-design-system §Layout);
@@ -319,7 +325,6 @@ function AppShell({
   const documentTitle = page.key === "user-permissions" || page.key === "platform-organizations" ? `${page.title} · 雷泽` : "雷泽";
   useEffect(() => { document.title = documentTitle; }, [documentTitle]);
   const showHomeOrganizationSuspended = homeOrganizationSuspended && page.key !== "user-permissions" && page.key !== "platform-organizations";
-  const pageKeyRef = useRef(page.key);
   const xiaozeContextSummary = useMemo(() => getXiaozeContextSummary(path), [path]);
   const topBarActionsContextValue = useMemo(
     () => ({ setActions: setTopBarActions, setLeadingActions: setTopBarLeadingActions }),
@@ -347,18 +352,17 @@ function AppShell({
     }),
     [path, page.key, usesProjectScope, pageProjectId, state.configDraft.projects, currentRoleId]
   );
-  const mockParameterRuntimeRef = useRef<MockRuntimeState | null>(null);
-  if (mockParameterRuntimeRef.current === null) {
-    mockParameterRuntimeRef.current = createMockRuntimeState(state);
-  } else {
-    mockParameterRuntimeRef.current.current = state;
-  }
   const homeAuthClient = useMemo(() => authClient ?? createAuthClient(), [authClient]);
+  const [authOwner, setAuthOwner] = useState(homeAuthClient);
+  if (authOwner !== homeAuthClient) {
+    setAuthOwner(homeAuthClient);
+    if (runtimeMode === "api") setApiAuthStatus("checking");
+  }
   const appRuntime = useMemo(
     () =>
       createAppRuntime(
         runtimeMode,
-        { getState: () => stateRef.current, mockParameterRuntime: mockParameterRuntimeRef.current!, organizationId: operatingOrganizationId },
+        { getState, mockParameterRuntime: mockRuntime, organizationId: operatingOrganizationId },
         {
           authClient: homeAuthClient,
           workflowPublicationClient,
@@ -380,7 +384,8 @@ function AppShell({
     [
       runtimeMode,
       operatingOrganizationId,
-      state.currentUserId,
+      getState,
+      mockRuntime,
       homeAuthClient,
       workflowPublicationClient,
       parameterRepository,
@@ -408,6 +413,13 @@ function AppShell({
     debuggingGateway: debuggingGatewayClient,
     debuggingAdminClient: debuggingAdminCatalogClient
   } = appRuntime;
+  // Keep client identity stable for open editors. A changed grant invalidates
+  // pending reads before passive effects can request the next project list.
+  const previousAccess = useRef(accessKey);
+  useLayoutEffect(() => {
+    if (previousAccess.current !== accessKey) invalidatePendingReads(appRuntime.parameterApiClient);
+    previousAccess.current = accessKey;
+  }, [accessKey, appRuntime.parameterApiClient]);
   const publication = useWorkflowPublication(
     appRuntime.workflowPublicationClient,
     apiAuthStatus === "authenticated" ? `${state.currentUserId}:${organizationId}:${path}` : null,
@@ -421,10 +433,11 @@ function AppShell({
     ? Boolean(apiAuthRoles?.some((role) => role.projectId === null && role.roleId === "platform-admin"))
     : currentRoleId === "platform-admin";
   const requiresBusinessScope = runtimeMode === "api" && operatingOrganizationId !== undefined && isOrganizationBusinessPath(path);
-  const scopeEntry = useRef({ active: false, generation: 0 });
-  if (requiresBusinessScope && !scopeEntry.current.active) scopeEntry.current.generation += 1;
-  scopeEntry.current.active = requiresBusinessScope;
-  const businessScopeKey = `${scopeGeneration}:${canManageOrganization}:${canManagePublication}:${scopeEntry.current.generation}`;
+  const [scopeEntry, setScopeEntry] = useState({ active: requiresBusinessScope, generation: 0 });
+  if (scopeEntry.active !== requiresBusinessScope) {
+    setScopeEntry({ active: requiresBusinessScope, generation: scopeEntry.generation + 1 });
+  }
+  const businessScopeKey = `${scopeGeneration}:${canManageOrganization}:${canManagePublication}:${scopeEntry.generation}`;
   const [confirmedBusinessScope, setConfirmedBusinessScope] = useState<{ key: string; scope: Awaited<ReturnType<OrganizationWorkspaceClient["enterOperatingContext"]>> } | null>(null);
   const [failedBusinessScope, setFailedBusinessScope] = useState<string | null>(null);
   const confirmedScope = confirmedBusinessScope?.key === businessScopeKey ? confirmedBusinessScope.scope : undefined;
@@ -450,21 +463,17 @@ function AppShell({
   const [dashboardState, dashboardDispatch] = useReducer(dashboardReducer, initialDashboardState);
   // Reset before rendering the new route. Its mount effects must never issue
   // a request for the previous tenant, even when both have the same project ID.
-  const [previousOwner, setPreviousOwner] = useState(scopeKey);
-  if (previousOwner !== scopeKey) {
-    setPreviousOwner(scopeKey);
+  const [previousOwner, setPreviousOwner] = useState(accessKey);
+  if (previousOwner !== accessKey) {
+    setPreviousOwner(accessKey);
     dashboardDispatch({ type: "DASHBOARD_RESET_SCOPE" });
   }
-  const dashboardSource = useMemo(() => ({ owner: scopeKey, repository: dashboardRepository }), [scopeKey, dashboardRepository]);
-  const dashboardSourceRef = useRef<typeof dashboardSource | null>(null);
-  useLayoutEffect(() => {
-    dashboardSourceRef.current = dashboardSource;
-    return () => { dashboardSourceRef.current = null; };
-  }, [dashboardSource]);
+  const dashboardSource = useMemo(() => ({ owner: accessKey, repository: dashboardRepository }), [accessKey, dashboardRepository]);
+  const isCurrentDashboard = useCurrentOwner(dashboardSource);
   const dashboardRuntime = useMemo(
     () => createParameterDashboardRuntime({ repository: dashboardRepository,
-      dispatch: (action) => { if (dashboardSourceRef.current === dashboardSource) dashboardDispatch(action); } }),
-    [dashboardRepository, dashboardSource, dashboardDispatch]
+      dispatch: (action) => { if (isCurrentDashboard()) dashboardDispatch(action); } }),
+    [dashboardRepository, isCurrentDashboard, dashboardDispatch]
   );
   const readOnlyKnowledgePage = page.key === "knowledge" && (requiresBusinessScope
     ? confirmedScope?.organization.status === "suspended"
@@ -489,44 +498,43 @@ function AppShell({
   // Mock mode is a data-source substitution (ADR-0002): the demo account may start runs.
   const canStartDtsReload =
     runtimeMode === "api" ? apiAuthPermissions.includes("debugging:dts-reload") : true;
-  const parameterAccessKey = JSON.stringify([apiAuthStatus, organizationId, apiAuthRoles, apiAuthPermissions, apiProjectMemberships,
-    state.users.find((user) => user.id === state.currentUserId)?.isActive]);
-  const parameterScope = useMemo(() => ({ scopeGeneration, parameterAccessKey, parameterRepositoryClient,
-    catalog: appRuntime.parameterCatalogRepository }), [scopeGeneration, parameterAccessKey, parameterRepositoryClient, appRuntime.parameterCatalogRepository]);
-  const parameterScopeRef = useRef(parameterScope);
-  parameterScopeRef.current = parameterScope;
+  const parameterScope = useMemo(() => ({ scopeGeneration, accessKey, parameterRepositoryClient,
+    catalog: appRuntime.parameterCatalogRepository }), [scopeGeneration, accessKey, parameterRepositoryClient, appRuntime.parameterCatalogRepository]);
+  const isCurrentParameterScope = useCurrentOwner(parameterScope);
   const parameterActions = useMemo<ParameterRuntimeActions>(
     () =>
       createParameterRuntimeActions({
         runtimeMode,
         repository: parameterRepositoryClient,
         canonicalRepository: appRuntime.parameterCatalogRepository,
-        dispatch: (action) => { if (parameterScopeRef.current === parameterScope) dispatch(action); },
-        getParameterProjectId: (parameterId) => stateRef.current.parameters.find((parameter) => parameter.id === parameterId)?.projectId
+        dispatch: (action) => { if (isCurrentParameterScope()) dispatch(action); },
+        getParameterProjectId: (parameterId) => getState().parameters.find((parameter) => parameter.id === parameterId)?.projectId
       }),
-    [appRuntime.parameterCatalogRepository, parameterRepositoryClient, runtimeMode, parameterScope]
+    [appRuntime.parameterCatalogRepository, parameterRepositoryClient, runtimeMode, isCurrentParameterScope, getState]
   );
-  const logRepositoryRef = useRef(logAnalysisRepositoryClient);
-  logRepositoryRef.current = logAnalysisRepositoryClient;
+  const logScope = useMemo(() => ({ parameterScope, logAnalysisRepositoryClient }), [parameterScope, logAnalysisRepositoryClient]);
+  const isCurrentLogScope = useCurrentOwner(logScope);
   const logActions = useMemo<LogRuntimeActions>(
     () =>
       createLogRuntimeActions({
         mode: runtimeMode,
         repository: logAnalysisRepositoryClient,
-        dispatch: (action) => { if (scopeRef.current.generation === scopeGeneration && logRepositoryRef.current === logAnalysisRepositoryClient) dispatch(action); },
-        getState: () => stateRef.current
+        dispatch: (action) => { if (isCurrentLogScope()) dispatch(action); },
+        getState
       }),
-    [logAnalysisRepositoryClient, runtimeMode, scopeGeneration]
+    [logAnalysisRepositoryClient, runtimeMode, isCurrentLogScope, getState]
   );
+  const debuggingScope = useMemo(() => ({ parameterScope, debuggingGatewayClient }), [parameterScope, debuggingGatewayClient]);
+  const isCurrentDebuggingScope = useCurrentOwner(debuggingScope);
   const debuggingActions = useMemo<DebuggingRuntimeActions>(
     () =>
       createDebuggingRuntimeActions({
         mode: runtimeMode,
         gateway: debuggingGatewayClient,
-        dispatch,
-        getState: () => stateRef.current
+        dispatch: (action) => { if (isCurrentDebuggingScope()) dispatch(action); },
+        getState
       }),
-    [debuggingGatewayClient, runtimeMode]
+    [debuggingGatewayClient, runtimeMode, isCurrentDebuggingScope, getState]
   );
   const DebuggingAdminPageWithRuntime = useCallback(
     (props: PageProps & { area?: "parameter" | "nodes" }) => (
@@ -553,7 +561,7 @@ function AppShell({
       sourceConfigSnapshots?: import("@/domain/parameters/initializationTypes").InitializationConfigSnapshot[]
     ) => {
       const adminClient = appRuntime.parameterAdminClient;
-      if (!adminClient || parameterScopeRef.current !== parameterScope) {
+      if (!adminClient || !isCurrentParameterScope()) {
         throw new Error("当前会话已变化，请重新打开新建项目。");
       }
       const projectCode = draft.projectCode.trim().toUpperCase();
@@ -577,11 +585,11 @@ function AppShell({
           notes: draft.notes
         }
       });
-      if (parameterScopeRef.current !== parameterScope) return;
+      if (!isCurrentParameterScope()) return;
       // Refresh the authorized runtime scope before offering the new project in selectors.
       // A failed read after the commit must not offer to submit the creation again.
       const refreshed = await parameterActions.refresh({ notifyOnFailure: false });
-      if (parameterScopeRef.current !== parameterScope) return;
+      if (!isCurrentParameterScope()) return;
       const visible = refreshed && "projects" in refreshed && refreshed.projects.some((project) => project.id === id);
       // The admin summaries are independent of the shell's authorized project list.
       // Invalidate them once for a committed creation, even if selector refresh failed.
@@ -590,7 +598,7 @@ function AppShell({
         ? `${name} 已创建。`
         : `${name} 已创建，项目列表尚未同步。请刷新页面，无需重复创建。` });
     },
-    [appRuntime.parameterAdminClient, parameterActions, parameterScope]
+    [appRuntime.parameterAdminClient, parameterActions, isCurrentParameterScope, setProjectCreationRevision]
   );
 
   const hydrateAuthContext = useCallback((context: AuthContextDto) => {
@@ -616,130 +624,67 @@ function AppShell({
         lastActive: "just now"
       }
     });
-  }, []);
+  }, [setApiAuthPermissions, setApiAuthRoles, setApiProjectMemberships, setHomeOrganizationSuspended]);
 
-  const [apiRuntimeFailures, setApiRuntimeFailures] = useState<ReadonlySet<ApiRuntimeDataDomain>>(
-    () => new Set()
-  );
-  const [apiRuntimePending, setApiRuntimePending] = useState<ReadonlySet<ApiRuntimeDataDomain>>(
-    () => new Set(runtimeMode === "api" ? ["parameters", "logs", "debugging"] : [])
-  );
-  const domainDataHydratedRef = useRef(false);
-  const apiRuntimeGeneration = useRef(0);
-  const hydratedScope = useRef<typeof parameterScope | null>(null);
-  useLayoutEffect(() => {
-    if (runtimeMode !== "api" || apiAuthStatus !== "authenticated") return;
-    const previous = hydratedScope.current;
-    hydratedScope.current = parameterScope;
-    if (previous === null || previous === parameterScope) return;
-    domainDataHydratedRef.current = false;
-    apiRuntimeGeneration.current += 1;
-    setProjectInitOpen(false);
-    dispatch({ type: "CLEAR_API_RUNTIME_DOMAIN", domain: "parameters" });
-    if (previous.scopeGeneration === scopeGeneration) return;
-    dispatch({ type: "HYDRATE_LOG_RUNTIME", logs: [] });
-  }, [runtimeMode, apiAuthStatus, scopeGeneration, parameterScope]);
+  const refreshAuthContext = useCallback((context: AuthContextDto) => {
+    if (isCurrentScope()) hydrateAuthContext(context);
+  }, [isCurrentScope, hydrateAuthContext]);
 
-  const refreshApiRuntimeData = useCallback(
-    async (cancelledRef?: { current: boolean }, roleId = stateRef.current.activeRoleId) => {
-      const generation = ++apiRuntimeGeneration.current;
-      domainDataHydratedRef.current = true;
-      const runtimeRoleId = migrateLegacyRoleId(roleId);
-      const debuggingProtocol = pageKeyRef.current === "node-debugging" ? readInitialNodeDebuggingProtocol() : "hdc";
-      const canUseDebugging = canPerform(runtimeRoleId, "debugging.use");
-      const debuggingRefresh = canUseDebugging
-        ? debuggingActions.refresh({ protocol: debuggingProtocol }, { notifyOnFailure: false })
-        : Promise.resolve("skipped" as const);
-      setApiRuntimePending(new Set(["parameters", "logs", "debugging"]));
-      const settleDomain = async (domain: ApiRuntimeDataDomain, request: Promise<unknown>) => {
-        let failed = false;
-        try {
-          const result = await request;
-          failed = domain === "parameters" && Boolean(result && typeof result === "object" && "notification" in result);
-        } catch {
-          failed = true;
-        }
-        if (cancelledRef?.current || generation !== apiRuntimeGeneration.current) return;
-        // Settle domains independently: unrelated device discovery must not hold a page's controls.
-        if (failed && domain !== "parameters") dispatch({ type: "CLEAR_API_RUNTIME_DOMAIN", domain });
-        setApiRuntimeFailures((current) => {
-          const next = new Set(current);
-          if (failed) next.add(domain);
-          else next.delete(domain);
-          return next;
-        });
-        setApiRuntimePending((current) => {
-          const next = new Set(current);
-          next.delete(domain);
-          return next;
-        });
-      };
-      await Promise.all([
-        settleDomain("parameters", parameterActions.refresh({ notifyOnFailure: false })),
-        settleDomain("logs", logActions.refresh(undefined, { notifyOnFailure: false })),
-        settleDomain("debugging", debuggingRefresh)
-      ]);
-    },
-    [debuggingActions, logActions, parameterActions]
-  );
+  // Drop stale slices before any child can mount under the new scope.
+  const [hydratedScope, setHydratedScope] = useState<typeof parameterScope | null>(null);
+  if (runtimeMode === "api" && apiAuthStatus === "authenticated" && hydratedScope !== parameterScope) {
+    setHydratedScope(parameterScope);
+    if (hydratedScope !== null) {
+      setProjectInitOpen(false);
+      dispatch({ type: "CLEAR_API_RUNTIME_DOMAIN", domain: "parameters" });
+      if (hydratedScope.accessKey !== accessKey || hydratedScope.scopeGeneration !== scopeGeneration) {
+        dispatch({ type: "CLEAR_API_RUNTIME_DOMAIN", domain: "logs" });
+        dispatch({ type: "CLEAR_API_RUNTIME_DOMAIN", domain: "debugging" });
+      }
+    }
+  }
+  const runtimeDomains = useRuntimeDomains({
+    enabled: runtimeMode === "api" && apiAuthStatus === "authenticated" && businessScopeReady && page.key !== "home",
+    nodeDebugging: page.key === "node-debugging",
+    canUseDebugging: canPerform(currentRoleId, "debugging.use"),
+    parameterActions, logActions, debuggingActions, dispatch
+  });
 
   const mockNotificationsClient = useMemo(
     () =>
       runtimeMode === "mock"
         ? createStateBackedNotificationsClient({
-            getInbox: () => stateRef.current.notificationInbox,
+            getInbox: () => getState().notificationInbox,
             setInbox: (items) => dispatch({ type: "SET_NOTIFICATION_INBOX", items })
           })
         : undefined,
-    [runtimeMode, dispatch]
+    [runtimeMode, dispatch, getState]
   );
-
-  useEffect(() => {
-    stateRef.current = state;
-  }, [state]);
-
-  useEffect(() => {
-    pageKeyRef.current = page.key;
-  }, [page.key]);
-
-  useEffect(() => {
-    if (
-      runtimeMode !== "api" ||
-      apiAuthStatus !== "authenticated" ||
-      !businessScopeReady ||
-      page.key === "home" ||
-      domainDataHydratedRef.current
-    ) {
-      return;
-    }
-    domainDataHydratedRef.current = true;
-    void refreshApiRuntimeData();
-  }, [apiAuthStatus, businessScopeReady, page.key, refreshApiRuntimeData, runtimeMode]);
 
   useEffect(() => {
     writeSidebarCollapsedPreference(sidebarCollapsed);
   }, [sidebarCollapsed]);
 
+  const currentProbe = useRef<{ client: WiseEffAuthClient; attempt: number; request: Promise<AuthContextDto> } | null>(null);
   useEffect(() => {
-    if (runtimeMode !== "api") {
-      return;
-    }
-
-    const cancelledRef = { current: false };
+    if (runtimeMode !== "api") return;
     const client = appRuntime.authClient;
-
-    setApiAuthStatus("checking");
-    client
-      .getCurrentAuthContext()
+    // Reuse only this shell's in-flight auth check on StrictMode effect replay.
+    if (currentProbe.current?.client !== client || currentProbe.current.attempt !== authProbeAttempt) {
+      currentProbe.current = { client, attempt: authProbeAttempt, request: client.getCurrentAuthContext() };
+    }
+    let cancelled = false;
+    currentProbe.current.request
       .then((context) => {
-        if (cancelledRef.current) return;
-        domainDataHydratedRef.current = false;
+        if (cancelled) return;
+        currentProbe.current = null;
         hydrateAuthContext(context);
         setApiAuthStatus("authenticated");
         setApiAuthError("");
       })
       .catch((error) => {
-        if (cancelledRef.current) return;
+        if (cancelled) return;
+        currentProbe.current = null;
         if (isAuthRejectionError(error)) {
           invalidateSharedOperationSession();
           clearLocalAuthToken();
@@ -754,7 +699,7 @@ function AppShell({
       });
 
     return () => {
-      cancelledRef.current = true;
+      cancelled = true;
     };
   }, [appRuntime.authClient, authProbeAttempt, hydrateAuthContext, runtimeMode]);
 
@@ -869,20 +814,20 @@ function AppShell({
 
   useEffect(() => {
     if (page.key !== "user-permissions" || canManageOrganization || (runtimeMode === "api" && apiAuthStatus !== "authenticated")) return;
-    window.history.replaceState(null, "", "/parameter-home");
-    setPath("/parameter-home");
-    setSearch("");
-    dispatch({ type: "ADD_NOTIFICATION", message: "该页面不可访问，已返回工作台。" });
-  }, [page.key, canManageOrganization, runtimeMode, apiAuthStatus]);
+    navigate("/parameter-home", {
+      replace: true,
+      onCommit: () => dispatch({ type: "ADD_NOTIFICATION", message: "该页面不可访问，已返回工作台。" })
+    });
+  }, [page.key, canManageOrganization, runtimeMode, apiAuthStatus, navigate]);
 
   const retryAuthProbe = useCallback(() => {
     setApiAuthStatus("checking");
     setAuthProbeAttempt((attempt) => attempt + 1);
-  }, []);
+  }, [setApiAuthStatus, setAuthProbeAttempt]);
 
   const toggleSidebarCollapsed = useCallback(() => {
     setSidebarCollapsed((collapsed) => !collapsed);
-  }, []);
+  }, [setSidebarCollapsed]);
 
   const dismissNotification = useCallback(() => {
     dispatch({ type: "DISMISS_NOTIFICATION" });
@@ -891,11 +836,11 @@ function AppShell({
   const closeMobileNav = useCallback(() => {
     setMobileNavOpen(false);
     document.querySelector<HTMLButtonElement>(".topbar-nav-toggle")?.focus({ preventScroll: true });
-  }, []);
+  }, [setMobileNavOpen]);
 
   const toggleMobileNav = useCallback(() => {
     setMobileNavOpen((open) => !open);
-  }, []);
+  }, [setMobileNavOpen]);
 
   /** Drawer navigation closes the drawer before routing (nav click auto-close). */
   const navigateFromSidebar = useCallback(
@@ -903,15 +848,15 @@ function AppShell({
       setMobileNavOpen(false);
       navigate(nextPath);
     },
-    [navigate]
+    [navigate, setMobileNavOpen]
   );
 
-  // Close the drawer when the viewport crosses back above the drawer breakpoint.
-  useEffect(() => {
-    if (!isMobileNavViewport) {
-      setMobileNavOpen(false);
-    }
-  }, [isMobileNavViewport]);
+  // Close only on the transition out of drawer mode, not on every render.
+  const [wasMobileViewport, setWasMobileViewport] = useState(isMobileNavViewport);
+  if (isMobileNavViewport !== wasMobileViewport) {
+    setWasMobileViewport(isMobileNavViewport);
+    if (!isMobileNavViewport) setMobileNavOpen(false);
+  }
 
   // Route changes reset the main scroll position (ui-design-system §Layout);
   // search-only updates (filters, project switches) keep the current position.
@@ -950,13 +895,12 @@ function AppShell({
   const handleAuthSession = useCallback(
     async (session: AuthSessionDto) => {
       invalidateSharedOperationSession();
-      domainDataHydratedRef.current = false;
       hydrateAuthContext(session.auth);
       setApiAuthStatus("authenticated");
       setApiAuthError("");
       dispatch({ type: "ADD_NOTIFICATION", message: "已登录雷泽账号" });
     },
-    [hydrateAuthContext]
+    [hydrateAuthContext, setApiAuthStatus, setApiAuthError]
   );
 
   const handleLogout = useCallback(async () => {
@@ -964,7 +908,6 @@ function AppShell({
     invalidateSharedOperationSession();
     clearSharedSwitchTasksForLogout();
     clearSessionDraftsForLogout();
-    domainDataHydratedRef.current = false;
     const client = appRuntime.authClient;
     try {
       await client.logout?.();
@@ -986,7 +929,7 @@ function AppShell({
     setApiAuthStatus("unauthenticated");
     setApiAuthError("");
     dispatch({ type: "ADD_NOTIFICATION", message: "已退出登录" });
-  }, [appRuntime.authClient, runtimeMode, setProjectInitOpen]);
+  }, [appRuntime.authClient, runtimeMode, setProjectInitOpen, setApiAuthStatus, setAuthProbeAttempt, setApiAuthRoles, setApiProjectMemberships, setApiAuthError]);
 
   const handleUpdateCurrentUserProfile = useCallback(
     async (input: UpdateCurrentUserProfileInput) => {
@@ -995,10 +938,11 @@ function AppShell({
         throw new Error("当前认证方式不支持资料更新。");
       }
       const context = await client.updateCurrentUserProfile(input);
+      if (!isCurrentScope()) return;
       hydrateAuthContext(context);
       dispatch({ type: "ADD_NOTIFICATION", message: "个人资料已更新" });
     },
-    [appRuntime.authClient, hydrateAuthContext]
+    [appRuntime.authClient, hydrateAuthContext, isCurrentScope]
   );
 
   const handleChangeCurrentUserPassword = useCallback(
@@ -1056,7 +1000,7 @@ function AppShell({
     supportsXiaozeProactiveInsights(page.key);
   const proactiveInsightsBanner = showXiaozeProactiveInsights ? (
     <div className="xiaoze-proactive-insights">
-      <XiaozeProactiveInsights key={scopeKey} enabled organizationId={operatingOrganizationId} />
+      <XiaozeProactiveInsights key={JSON.stringify([scopeKey, path, pageProjectId, currentRoleId])} enabled organizationId={operatingOrganizationId} />
     </div>
   ) : null;
 
@@ -1071,7 +1015,7 @@ function AppShell({
   const pageRuntimeState = runtimeMode !== "api" ? "ready"
     : !businessScopeReady ? failedBusinessScope === businessScopeKey ? "error" : "loading"
     : !pageRuntimeDomain ? "ready"
-    : apiRuntimePending.has(pageRuntimeDomain) ? "loading" : apiRuntimeFailures.has(pageRuntimeDomain) ? "error" : "ready";
+    : runtimeDomains.states[pageRuntimeDomain];
   const loadingProjectParameters = businessScopeReady && page.key === "parameters" && pageRuntimeState === "loading";
   const apiRuntimeStatusBanner =
     !businessScopeReady ? null : pageRuntimeState === "error" && pageRuntimeDomain ? (
@@ -1083,7 +1027,7 @@ function AppShell({
           </strong>
           <p>为避免误读，连接失败时不展示演示数据；请确认后端服务可用后重试。</p>
         </div>
-        <RetryAction onRetry={() => refreshApiRuntimeData()} />
+        <RetryAction onRetry={() => runtimeDomains.retry(pageRuntimeDomain)} />
       </div>
     ) : pageRuntimeState === "loading" ? (
       <div className="api-runtime-sync-banner" role="status">
@@ -1184,7 +1128,7 @@ function AppShell({
                 onDashboardProjectChange={(projectId) =>
                   dashboardDispatch({ type: "DASHBOARD_SET_PROJECT", projectId })
                 }
-                onAuthContextRefresh={hydrateAuthContext}
+                onAuthContextRefresh={refreshAuthContext}
                 onEndSession={handleLogout}
                 organizationId={organizationId}
                 organizationNames={organizationNames}
@@ -1240,7 +1184,7 @@ function AppShell({
                   onDashboardProjectChange={(projectId) =>
                     dashboardDispatch({ type: "DASHBOARD_SET_PROJECT", projectId })
                   }
-                  onAuthContextRefresh={hydrateAuthContext}
+                  onAuthContextRefresh={refreshAuthContext}
                   onEndSession={handleLogout}
                   organizationId={organizationId}
                   organizationNames={organizationNames}
@@ -1262,20 +1206,11 @@ function AppShell({
           </div>
         ) : null}
       </div>
-      {runtimeMode === "api" && businessScopeReady && !isPlatformHome && canAccessCurrentPage ? (
-        <XiaozePageContextRegistrar
-          path={path}
-          pageKey={page.key}
-          projectId={usesProjectScope ? pageProjectId : undefined}
-          roleId={currentRoleId}
-          visibleRecords={xiaozeContextSummary ? [{ summary: xiaozeContextSummary }] : undefined}
-        />
-      ) : null}
         {projectInitOpen ? (
           <ProjectInitializationLoader
             state={state}
             dispatch={dispatch}
-            onClose={() => { if (parameterScopeRef.current === parameterScope) setProjectInitOpen(false); }}
+            onClose={() => { if (isCurrentParameterScope()) setProjectInitOpen(false); }}
             onPreview={runtimeMode === "api" ? previewParameterInitializationViaApi : undefined}
             onCompletePreview={runtimeMode === "api" ? parameterInitializationRepositoryClient.previewCompleteCopy : undefined}
             ensureProjectParameters={runtimeMode === "api" ? parameterActions.ensureProjectParameters : undefined}
@@ -1298,7 +1233,20 @@ function AppShell({
 
   return runtimeMode === "api" ? (
     <XiaozePageContext.Provider value={xiaozePageContext}>
-      <XiaozeProvider enabled={businessScopeReady} enableInspector={enableXiaozeInspector} userId={state.currentUserId} organizationId={operatingOrganizationId} homeOrganizationId={organizationId} permissions={apiAuthPermissions}>{appShell}</XiaozeProvider>
+      <Fragment key={businessScopeReady ? `shell:${scopeKey}` : "pending"}>{appShell}</Fragment>
+      {businessScopeReady && <XiaozeRuntimeSlot
+        key={`xiaoze:${scopeKey}`}
+        enableInspector={enableXiaozeInspector}
+        userId={state.currentUserId}
+        organizationId={operatingOrganizationId}
+        homeOrganizationId={organizationId}
+        permissions={apiAuthPermissions}
+        page={!isPlatformHome && canAccessCurrentPage ? {
+          path, pageKey: page.key, roleId: currentRoleId,
+          projectId: usesProjectScope ? pageProjectId : undefined,
+          visibleRecords: xiaozeContextSummary ? [{ summary: xiaozeContextSummary }] : undefined
+        } : undefined}
+      />}
     </XiaozePageContext.Provider>
   ) : (
     appShell
@@ -1366,8 +1314,10 @@ function Sidebar({
   const params = new URLSearchParams(activeSearch);
   const projectId = projectRoutes.includes(activePath) ? params.get("project") || params.get("projectId") : null;
   const compactHeight = useMediaQuery("(max-height: 820px)");
-  const [managementOpen, setManagementOpen] = useState(false);
-  useEffect(() => setManagementOpen(false), [compactHeight, isCollapsed]);
+  const [managementAnchor, setManagementAnchor] = useState<boolean | null>(null);
+  const managementOpen = compactHeight && managementAnchor === isCollapsed;
+  if (!managementOpen && managementAnchor !== null) setManagementAnchor(null);
+  const setManagementOpen = (open: boolean) => setManagementAnchor(open ? isCollapsed : null);
   const visibleNavigationItems = navigationItems.filter(
     (item) => canAccessPage(currentRoleId, item.key, { path: item.path, runtimeMode, projectMemberships }) && isDiscoveryGroupVisible(item.group, visibleWorkflows)
   );

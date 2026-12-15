@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useCallback, useState } from "react";
+import { useSharedDtsiRead } from "./sharedDtsiRead";
 import type { SharedDtsiComparison as Comparison, SharedDtsiPendingComparison } from "@wiseeff/dto-schemas";
 import type { createSharedDtsiClient } from "@/infrastructure/http/sharedDtsiClient";
 import { SectionError, SectionSkeleton, SectionEmpty } from "@/components/common/SectionState";
@@ -10,15 +11,12 @@ import { SharedDtsiPartialSemantics } from "./SharedDtsiPlatformIncludes";
 import "@/features/parameter-review/parameter-review.css";
 
 export function SharedDtsiComparison({client,resourceId,before,after,showVersionLabel=true}:{client:ReturnType<typeof createSharedDtsiClient>;resourceId:string;before:string;after:string;showVersionLabel?:boolean}) {
-  const [result,setResult]=useState<Comparison|null>(null),[error,setError]=useState(""),[retry,setRetry]=useState(0);
-  useEffect(()=>{
-    let active=true;setResult(null);setError("");
-    void client.compare(resourceId,before,after).then(value=>{if(active)setResult(value);})
-      .catch(cause=>{if(active)setError(presentError(cause,"无法比较所选版本。"));});
-    return()=>{active=false;};
-  },[client,resourceId,before,after,retry]);
-  if(error)return <SectionError message={error} onRetry={()=>setRetry(value=>value+1)} />;
-  if(!result)return <SectionSkeleton label="正在比较所选版本" />;
+  const { result: response, retry } = useSharedDtsiRead(useCallback(
+    () => client.compare(resourceId, before, after), [client, resourceId, before, after]
+  ));
+  if (!response) return <SectionSkeleton label="正在比较所选版本" />;
+  if (!response.ok) return <SectionError message={presentError(response.cause, "无法比较所选版本。")} onRetry={retry} />;
+  const result = response.value;
   return <SharedDtsiComparisonContent result={result} resourceId={resourceId} beforeLabel={`v${result.before.version}`} afterLabel={`v${result.after.version}`} showVersionLabel={showVersionLabel} />;
 }
 

@@ -108,6 +108,31 @@ export function createSearchIndex<T>(items: readonly T[], profile: SearchProfile
   };
 }
 
+// Filter only, in input order. A large queue repeats project names, people
+// and statuses. Intern prepared values within this snapshot only.
+export function createOrderedFilter<T>(items: readonly T[], profile: SearchProfile<T>) {
+  const prepared = new Map<string, PreparedValue>();
+  const documents = items.map(item => {
+    const values: PreparedValue[] = [];
+    for (const field of profile.fields) {
+      for (const text of flattenSearchValues(field.getValues(item))) {
+        let value = prepared.get(text);
+        if (!value) {
+          value = prepareValue(text);
+          prepared.set(text, value);
+        }
+        values.push(value);
+      }
+    }
+    return values;
+  });
+  return (query: string) => {
+    const tokens = tokenizeQuery(query).map(prepareToken);
+    return items.filter((_, i) => tokens.every(token =>
+      documents[i].some(value => matchPreparedToken(token, value) !== null)));
+  };
+}
+
 export function searchItems<T>(
   items: readonly T[],
   query: string,

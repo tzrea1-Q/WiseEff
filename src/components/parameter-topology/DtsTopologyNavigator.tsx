@@ -149,46 +149,27 @@ export function DtsTopologyNavigator({
   emptyMessage
 }: DtsTopologyNavigatorProps) {
   const index = useMemo(() => indexTree(nodes), [nodes]);
-  const [expandedIds, setExpandedIds] = useState<Set<string>>(
-    () => initialExpandedIds(nodes, index, selectedNodeId, expandAllByDefault, defaultExpandDepth)
+  const [expansion, setExpansion] = useState(() => ({
+    index, selectedNodeId,
+    ids: initialExpandedIds(nodes, index, selectedNodeId, expandAllByDefault, defaultExpandDepth)
+  }));
+  // Reconcile before painting so a parent tree update cannot hide the selected
+  // branch for one frame. An empty tree resets the initial expansion policy.
+  if (expansion.index !== index || expansion.selectedNodeId !== selectedNodeId) {
+    const ids = expansion.index.byId.size === 0
+      ? initialExpandedIds(nodes, index, selectedNodeId, expandAllByDefault, defaultExpandDepth)
+      : new Set([...expansion.ids].filter((id) => index.byId.has(id)));
+    for (const id of selectedNodeExpansionPath(index, selectedNodeId)) ids.add(id);
+    setExpansion({ index, selectedNodeId, ids });
+  }
+  const expandedIds = expansion.ids;
+  const visibleIds = useMemo(() => visibleNodeIds(nodes, expandedIds), [expandedIds, nodes]);
+  const [activeNodeId, setActiveNodeId] = useState<string | null>(() =>
+    selectedNodeId && visibleIds.includes(selectedNodeId) ? selectedNodeId : visibleIds[0] ?? null
   );
-  const [activeNodeId, setActiveNodeId] = useState<string | null>(() => {
-    const initialVisibleIds = visibleNodeIds(
-      nodes,
-      initialExpandedIds(nodes, index, selectedNodeId, expandAllByDefault, defaultExpandDepth)
-    );
-    return selectedNodeId && initialVisibleIds.includes(selectedNodeId)
-      ? selectedNodeId
-      : initialVisibleIds[0] ?? null;
-  });
   const treeRef = useRef<HTMLUListElement>(null);
   const itemRefs = useRef(new Map<string, HTMLElement>());
   const previousSelectedNodeId = useRef(selectedNodeId);
-  const hasInitializedNodes = useRef(false);
-  const hasNodes = index.byId.size > 0;
-  const shouldSeedInitialExpansion = hasNodes && !hasInitializedNodes.current;
-
-  useEffect(() => {
-    hasInitializedNodes.current = hasNodes;
-    setExpandedIds((current) => {
-      const next = new Set([...current].filter((id) => index.byId.has(id)));
-      if (shouldSeedInitialExpansion) {
-        for (const id of initialExpandedIds(
-          nodes,
-          index,
-          selectedNodeId,
-          expandAllByDefault,
-          defaultExpandDepth
-        )) {
-          next.add(id);
-        }
-      }
-      for (const id of selectedNodeExpansionPath(index, selectedNodeId)) next.add(id);
-      return next;
-    });
-  }, [defaultExpandDepth, expandAllByDefault, hasNodes, index, nodes, selectedNodeId, shouldSeedInitialExpansion]);
-
-  const visibleIds = useMemo(() => visibleNodeIds(nodes, expandedIds), [expandedIds, nodes]);
   const visibleIdSet = useMemo(() => new Set(visibleIds), [visibleIds]);
 
   const tabbableId = nearestVisibleNodeId(index, visibleIdSet, activeNodeId)
@@ -217,11 +198,11 @@ export function DtsTopologyNavigator({
   }, [index, selectedNodeId, visibleIdSet, visibleIds]);
 
   const setExpanded = (nodeId: string, expanded: boolean) => {
-    setExpandedIds((current) => {
-      const next = new Set(current);
+    setExpansion((current) => {
+      const next = new Set(current.ids);
       if (expanded) next.add(nodeId);
       else next.delete(nodeId);
-      return next;
+      return { ...current, ids: next };
     });
   };
 

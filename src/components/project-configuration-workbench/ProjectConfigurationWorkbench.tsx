@@ -1,6 +1,7 @@
 import { changeCenterHref } from "@/domain/parameters/changeCenterUrl";
 import { digestSourceText } from "@/application/project-configuration/sourceDigest";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useWorkbenchFileVersions, useWorkbenchSourceWorkflows } from "./useWorkbenchFileReads";
 
 import type {
   DtsReleaseReadinessIssue,
@@ -93,7 +94,7 @@ import { WorkbenchTaskDock } from "./WorkbenchTaskDock";
 import {
   formatWorkbenchPath,
   locatorToFocusSpan,
-  nearestNodeForLine,
+  indexWorkbenchStructure,
   queryValue,
   type PendingConfirmation
 } from "./workbenchShellHelpers";
@@ -137,6 +138,23 @@ export type ProjectConfigurationWorkbenchProject = {
   code: string;
   statusLabel: string;
 };
+
+type SwitchTask = {
+  scope: string;
+  operation?: "remove";
+  reference: { resourceId: string; versionId: string; version: number };
+  draft: { versionId: string; reason: string };
+};
+
+function readSwitchTask(scope: string) {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(scope) ?? "null") as SwitchTask | null;
+    if (saved?.scope === scope && typeof saved.reference?.resourceId === "string" &&
+        typeof saved.reference.versionId === "string" && typeof saved.reference.version === "number" &&
+        typeof saved.draft?.versionId === "string" && typeof saved.draft.reason === "string") return saved;
+  } catch { /* Recovery drafts are optional and never supply a preview proof. */ }
+  return null;
+}
 
 export type ProjectConfigurationWorkbenchProps = {
   apiClient?: ApiClient;
@@ -207,8 +225,7 @@ export function ProjectConfigurationWorkbench({
   const packageClient = useMemo(() => createConfigSetPackageClient(apiClient), [apiClient]);
   const sharedImportScope = useMemo(() => ({currentUserId, organizationId, projectId:project.id, search, sharedDtsiClient}), [currentUserId, organizationId, project.id, search, sharedDtsiClient]);
   const currentSharedImport = useRef<object | null>(sharedImportScope);
-  currentSharedImport.current = sharedImportScope;
-  useEffect(() => {
+  useLayoutEffect(() => {
     currentSharedImport.current = sharedImportScope;
     return () => { if(currentSharedImport.current === sharedImportScope) currentSharedImport.current = null; };
   },[sharedImportScope]);
@@ -286,7 +303,11 @@ export function ProjectConfigurationWorkbench({
       if (!sourceDiscarding.current) session.change(...args);
     } };
   }, []);
-  const sourceEditorSessions = useMemo<WorkbenchDtsEditorSessions>(() => new Map(), []);
+  // Editor sessions are mutable CodeMirror resources owned by this mount.
+  const [editorCache] = useState(() => {
+    const sessions: WorkbenchDtsEditorSessions = new Map();
+    return { sessions, drop: (key: string) => sessions.delete(key), clear: () => sessions.clear() };
+  });
   const sourceFlushRef = useRef<(() => void) | null>(null);
   const sourceEditSnapshot = useSyncExternalStore(sourceEditSession.subscribe, sourceEditSession.getSnapshot, sourceEditSession.getSnapshot);
   const [sourceBufferDirty, setSourceBufferDirty] = useState(false);
@@ -302,17 +323,7 @@ export function ProjectConfigurationWorkbench({
     return () => { window.removeEventListener("beforeunload", beforeUnload); void sourceEditSession.flush(); };
   }, [sourceDraftsDirty, sourceEditSession]);
   const [inspectorLevelOverride, setInspectorLevelOverride] = useState<InspectorLevel | null>(null);
-  const [fileVersions, setFileVersions] = useState<ProjectParameterFileVersion[]>([]);
-  const [versionsLoading, setVersionsLoading] = useState(false);
-  const [versionsError, setVersionsError] = useState("");
   const [versionsReloadToken, setVersionsReloadToken] = useState(0);
-  const [sourceWorkflowsByFileId, setSourceWorkflowsByFileId] = useState<
-    Record<string, ParameterFileSourceWorkflow>
-  >({});
-  const [sourceWorkflowErrorsByFileId, setSourceWorkflowErrorsByFileId] = useState<
-    Record<string, string>
-  >({});
-  const [sourceWorkflowLoading, setSourceWorkflowLoading] = useState(false);
   const [sourceWorkflowReloadToken, setSourceWorkflowReloadToken] = useState(0);
   const [rollbackReviewVersion, setRollbackReviewVersion] = useState<ProjectParameterFileVersion | null>(null);
   const [rollbackBatchContext, setRollbackBatchContext] = useState<{
@@ -343,17 +354,12 @@ export function ProjectConfigurationWorkbench({
     reviewRepository: memberRemovalRepository,
     reloadToken: activeCandidate ? `${activeCandidate.id}:${activeCandidate.status}:${activeCandidate.updatedAt}` : "" });
   const [reviewStatusById, setReviewStatusById] = useState<Record<string, ParameterFileSourceReviewStatus>>({});
-  useEffect(() => {
-    if (!sourcePreview) return;
-    const { candidateId: id, request } = sourcePreview;
-    setReviewStatusById((current) => {
-      if (current[id] === request?.status) return current;
-      const next = { ...current };
-      if (request) next[id] = request.status;
-      else delete next[id];
-      return next;
-    });
-  }, [sourcePreview]);
+  if (sourcePreview && reviewStatusById[sourcePreview.candidateId] !== sourcePreview.request?.status) {
+    const next = { ...reviewStatusById };
+    if (sourcePreview.request) next[sourcePreview.candidateId] = sourcePreview.request.status;
+    else delete next[sourcePreview.candidateId];
+    setReviewStatusById(next);
+  }
   const {
     session: activitySession,
     activityEvents,
@@ -410,7 +416,8 @@ export function ProjectConfigurationWorkbench({
     facade: conflictLocateFacade,
     conflicts: syncConflicts,
     loading: conflictsLoading,
-    error: conflictsError
+    error: conflictsError,
+    locateTarget
   } = useConflictLocateFacade();
   const {
     session: navigationSession,
@@ -466,15 +473,17 @@ export function ProjectConfigurationWorkbench({
     () => navigationSession.resolveSelectedConfigSet({ search, configSets }),
     [configSets, navigationSession, search]
   );
-  const currentRevisions = revisionGate.revisions.filter(revision => revision.configSetId === selectedConfigSet?.id);
-  const latestRevision = currentRevisions.filter(revision=>revision.status!=="resolving").sort((a,b)=>b.revisionNumber-a.revisionNumber)[0];
+  const selectedConfigSetId = selectedConfigSet?.id;
+  const currentRevisions = useMemo(() => revisionGate.revisions
+    .filter(revision => revision.configSetId === selectedConfigSetId)
+    .sort((a, b) => b.revisionNumber - a.revisionNumber), [revisionGate.revisions, selectedConfigSetId]);
+  const latestRevision = currentRevisions.find(revision => revision.status !== "resolving");
   const platformVersionId = latestRevision?.platformVersionId;
-  const platformRoot = platformVersionId ? latestRevision.entryFile : undefined;
+  const platformRoot = platformVersionId ? latestRevision?.entryFile : undefined;
   const revisionsLoading = Boolean(topologyRepository && selectedConfigSet && revisionGate.configSetId !== selectedConfigSet.id) || revisionGate.loading;
   const hasNoListedRevisions = Boolean(topologyRepository && !revisionsLoading && !revisionGate.error && currentRevisions.length === 0);
   const sourceRevisionId = revisionsLoading || revisionGate.error ? null : currentRevisions
-    .filter(revision => ["resolved","validated","compiled","pending_approval"].includes(revision.status))
-    .sort((left,right) => right.revisionNumber-left.revisionNumber)[0]?.id ?? null;
+    .find(revision => ["resolved", "validated", "compiled", "pending_approval"].includes(revision.status))?.id ?? null;
   const revisionNotice = revisionsLoading ? "正在加载配置修订…"
     : revisionGate.error ? `仅预览：${revisionGate.error}`
     : hasNoListedRevisions ? "尚无已完成的配置修订。"
@@ -485,8 +494,8 @@ export function ProjectConfigurationWorkbench({
   );
 
   useEffect(() => {
-    void workspaceLoadSession.loadMembers(project.id, selectedConfigSet?.id ?? null, dtsRepository);
-  }, [dtsRepository, membersRetry, project.id, selectedConfigSet, workspaceLoadSession]);
+    void workspaceLoadSession.loadMembers(project.id, selectedConfigSetId ?? null, dtsRepository);
+  }, [dtsRepository, membersRetry, project.id, selectedConfigSetId, workspaceLoadSession]);
 
   const loadRevisions = useCallback(() => {
     if (!topologyRepository) return;
@@ -517,11 +526,11 @@ export function ProjectConfigurationWorkbench({
     membersLoading ||
     (selectedConfigSet != null && membersBoundConfigSetId !== selectedConfigSet.id);
 
-  const sourceWorkflowMemberVersionKey = selectedMembers
-    .map((member) => `${member.fileId}:${member.currentVersionId ?? ""}`)
-    .join("|");
+  const sourceWorkflowMemberVersionKey = useMemo(() => JSON.stringify(
+    selectedMembers.map(member => [member.fileId, member.currentVersionId])
+  ), [selectedMembers]);
 
-  const productOverlayName = platformVersionId ? latestRevision.overlayOrder?.[0] : undefined;
+  const productOverlayName = platformVersionId ? latestRevision?.overlayOrder?.[0] : undefined;
   const selectedMember = useMemo(
     () => revisionsLoading && !queryValue(search, "file") ? null :
       navigationSession.resolveSelectedMember(
@@ -567,13 +576,14 @@ export function ProjectConfigurationWorkbench({
   const currentEffectiveRevisionId = latestRevision?.id ?? null;
   const requestedTreeScope = queryValue(search, "treeScope");
   const requestedEffectiveNode = queryValue(search, "node");
+  const requestedProperty = queryValue(search, "property");
   const effectiveReadReady = contentTab === "effective" && (!currentEffective ||
     (!membersListLoading && !membersError && selectedMembers.length > 0 && !revisionsLoading && !revisionGate.error));
   const effective = useWorkbenchEffectiveTopology({
     repository: topologyRepository, projectId: project.id, configSetId: selectedConfigSet?.id,
     revisionId: effectiveReadReady ? (currentEffective ? currentEffectiveRevisionId : effectiveRevision) : null,
     principal: JSON.stringify([currentUserId, organizationId ?? selectedConfigSet?.organizationId])
-  }, requestedTreeScope, requestedEffectiveNode, queryValue(search, "property"),
+  }, requestedTreeScope, requestedEffectiveNode, requestedProperty,
   requestedTab === "effective" && !requestedTreeScope && !!requestedEffectiveNode);
   const { node: effectiveNode, nodePath: effectiveNodePath, summary: { key: effectiveKey, tree: effectiveTree, error: effectiveError } } = effective;
   const effectiveNodes = useMemo(() => effectiveStructureNodes(effectiveTree?.nodes ?? []), [effectiveTree]);
@@ -585,13 +595,17 @@ export function ProjectConfigurationWorkbench({
       "enable-node": "在本项目启用后", "disable-node": "在本项目禁用后", "remove-status-override": "撤销本项目状态覆盖后", "delete-node": "显式删除节点后" }[action];
     return `${label}：${action === "delete-node" ? "节点及子节点不存在" : value ?? (action === "delete-property" ? "属性缺失，继承值不生效" : "属性缺失")}。保存时将重新验证完整配置。`;
   };
-  const overrideContext = useRef("");
-  overrideContext.current = `${effectiveKey}/${effectiveTree?.revisionId ?? ""}/${contentTab}/${effectiveNodePath}`;
+  const overrideContext = useRef<object | null>(null);
+  useLayoutEffect(() => {
+    overrideContext.current = {};
+    return () => { overrideContext.current = null; };
+  }, [effectiveKey, effectiveTree?.revisionId, contentTab, effectiveNodePath, requestedProperty, fileRepository]);
   const prepareLocalOverride = async (input: ProjectLocalOverrideInput) => {
     if (!fileRepository.prepareProjectLocalOverride || !selectedConfigSet || !resolvedOrganizationId) return;
     sourceFlushRef.current?.();
     if (sessionDraftsDirty || Object.values(sourceEditSession.getSnapshot().files).some(file => file.dirty)) throw new Error("请先保存或放弃现有草稿，再准备本项目覆盖。");
     const context = overrideContext.current;
+    if (!context) return;
     const draft = await fileRepository.prepareProjectLocalOverride(project.id, selectedConfigSet.id, input);
     if (overrideContext.current !== context) return;
     if (draft.before === draft.after) throw new Error("此值与当前本项目声明相同，没有需要保存的修改。");
@@ -604,7 +618,7 @@ export function ProjectConfigurationWorkbench({
       ...(draft.localOverride ? { localOverride: { input: draft.localOverride, afterValue: draft.afterValue } } : {}) } });
     if (overrideContext.current !== context) return;
     if (sourceEditSession.getFile(scope)?.dirty) throw new Error("此文件已有恢复草稿，请先在项目源码中处理。");
-    sourceEditorSessions.delete(sourceDraftKey(scope));
+    editorCache.drop(sourceDraftKey(scope));
     sourceEditSession.change(scope, draft.after);
     if (!await sourceEditSession.flush(scope)) throw new Error("无法保存本地恢复草稿，请重试后再提交。");
     if (overrideContext.current !== context) return;
@@ -675,11 +689,12 @@ export function ProjectConfigurationWorkbench({
     }));
   };
 
-  useEffect(() => {
-    setInspectorLevelOverride(null);
-  }, [selectedMember?.fileId, selectedNodePath, selectedPropertyName]);
-
-  useEffect(() => {
+  // Apply URL changes before children render. Re-applying on selection changes
+  // also covers the default member becoming available after hydration.
+  const selectionKey = JSON.stringify([selectedMemberFileId, selectedNodePath, selectedPropertyName]);
+  const [panelRoute, setPanelRoute] = useState<{ search: string; selectionKey: string }>();
+  if (panelRoute?.search !== search || panelRoute.selectionKey !== selectionKey) {
+    setPanelRoute({ search, selectionKey });
     const inspector = queryValue(search, "inspector");
     if (inspector === "selection") {
       setInspectorLevelOverride(null);
@@ -687,100 +702,26 @@ export function ProjectConfigurationWorkbench({
     } else if (["activity", "file", "config-set", "release", "versions", "candidates"].includes(inspector ?? "")) {
       setInspectorLevelOverride(inspector as InspectorLevel);
       setInspectorOpen(true);
+    } else if (panelRoute?.selectionKey !== selectionKey) {
+      setInspectorLevelOverride(null);
     }
-    // Re-apply when the default member appears; the clear-override effect above would
-    // otherwise drop cutover `inspector=` before assertions/navigation settle.
-  }, [search, selectedMember?.fileId, selectedNodePath, selectedPropertyName]);
+    if (panelRoute?.search !== search &&
+      (queryValue(search, "tasks") === "conflicts" || queryValue(search, "dock") === "conflicts")) setTasksOpen(true);
+  }
 
-  useEffect(() => {
-    const tasks = queryValue(search, "tasks");
-    const dock = queryValue(search, "dock");
-    if (tasks === "conflicts" || dock === "conflicts") {
-      setTasksOpen(true);
-    }
-  }, [search]);
-
-  useEffect(() => {
-    if (!selectedMember || (!inspectorOpen && canvasMode !== "unified-diff")) {
-      setFileVersions([]);
-      setVersionsError("");
-      setVersionsLoading(false);
-      return;
-    }
-    let cancelled = false;
-    setVersionsLoading(true);
-    setVersionsError("");
-    void fileRepository
-      .listVersions(project.id, selectedMember.fileId)
-      .then((items) => {
-        if (!cancelled) {
-          setFileVersions(
-            [...items].sort((left, right) => right.versionNumber - left.versionNumber)
-          );
-        }
-      })
-      .catch((error: unknown) => {
-        if (!cancelled) {
-          setFileVersions([]);
-          setVersionsError(presentError(error, "版本历史加载失败，请稍后重试。"));
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setVersionsLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [canvasMode, fileRepository, inspectorOpen, project.id, selectedMember, versionsReloadToken]);
-
-  useEffect(() => {
-    if (filesLoading) {
-      setSourceWorkflowsByFileId({});
-      setSourceWorkflowErrorsByFileId({});
-      setSourceWorkflowLoading(true);
-      return;
-    }
-    const fileIds = projectFiles.map((file) => file.id);
-    if (fileIds.length === 0) {
-      setSourceWorkflowsByFileId({});
-      setSourceWorkflowErrorsByFileId({});
-      setSourceWorkflowLoading(false);
-      return;
-    }
-    let cancelled = false;
-    setSourceWorkflowsByFileId({});
-    setSourceWorkflowErrorsByFileId({});
-    setSourceWorkflowLoading(true);
-    void (async () => {
-      const workflows: Record<string, ParameterFileSourceWorkflow> = {};
-      const errors: Record<string, string> = {};
-      // Keep the refresh deterministic so every project file gets one proof snapshot.
-      for (const fileId of fileIds) {
-        if (cancelled) return;
-        try {
-          workflows[fileId] = await fileRepository.getSourceWorkflow(project.id, fileId);
-        } catch (error: unknown) {
-          errors[fileId] = presentError(error, "来源工作流加载失败，已禁用受保护操作。");
-        }
-      }
-      if (cancelled) return;
-      setSourceWorkflowsByFileId(workflows);
-      setSourceWorkflowErrorsByFileId(errors);
-      setSourceWorkflowLoading(false);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    fileRepository,
-    filesLoading,
-    membersRetry,
-    project.id,
-    projectFiles,
-    selectedConfigSet?.id,
-    sourceWorkflowMemberVersionKey,
-    sourceWorkflowReloadToken
-  ]);
+  const resolvedOrganizationId = organizationId ?? selectedConfigSet?.organizationId ?? null;
+  const readScope = {
+    repository: fileRepository, projectId: project.id, configSetId: selectedConfigSet?.id,
+    principal: JSON.stringify([currentUserId, resolvedOrganizationId, canAdmin, canEdit])
+  };
+  const { fileVersions, versionsLoading, versionsError } = useWorkbenchFileVersions({
+    ...readScope, refresh: versionsReloadToken, versionId: selectedMemberVersionId,
+    fileId: inspectorOpen || canvasMode === "unified-diff" ? selectedMemberFileId : null
+  });
+  const { sourceWorkflowsByFileId, sourceWorkflowErrorsByFileId, sourceWorkflowLoading } = useWorkbenchSourceWorkflows({
+    ...readScope, files: projectFiles, waiting: filesLoading || configSetsLoading || membersListLoading,
+    membersRetry, memberVersions: sourceWorkflowMemberVersionKey, refresh: sourceWorkflowReloadToken
+  });
 
   const sourceWorkflow = selectedMember
     ? sourceWorkflowsByFileId[selectedMember.fileId] ?? null
@@ -803,7 +744,6 @@ export function ProjectConfigurationWorkbench({
   const [memberAdditionOpen, setMemberAdditionOpen] = useState(false);
   const [switchSharedMember,setSwitchSharedMember]=useState<DtsConfigSetMemberFile|null>(null);
   const [conversionSource,setConversionSource]=useState<{configRevisionId:string;fileId:string;fileVersionId:string;sourceName:string}|undefined>();
-  const resolvedOrganizationId = organizationId ?? selectedConfigSet?.organizationId ?? null;
   const commandOwner = JSON.stringify([organizationId ?? queryValue(search, "organizationId"), currentUserId, project.id, apiMode, canAdmin, canEdit]);
   const commandScope = JSON.stringify([commandOwner, resolvedOrganizationId]);
   // The first configuration read can supply the organization after the
@@ -853,8 +793,9 @@ export function ProjectConfigurationWorkbench({
   });
   const platformScope = JSON.stringify([resolvedOrganizationId, currentUserId, project.id, selectedConfigSet?.id]);
   const selectedSourceReadOnly = Boolean(selectedMember?.sharedReference || selectedMember?.platformVersionId);
-  const platformFiles = selectedMembers.filter(member => member.format === "dts" && member.currentVersionId && !member.sharedReference &&
-    !member.platformVersionId && /\.dts(?:i|o)?$/iu.test(member.fileName) && (!platformVersionId || member.fileName === latestRevision.overlayOrder?.[0]));
+  const platformFiles = useMemo(() => selectedMembers.filter(member => member.format === "dts" && member.currentVersionId && !member.sharedReference &&
+    !member.platformVersionId && /\.dts(?:i|o)?$/iu.test(member.fileName) && (!platformVersionId || member.fileName === productOverlayName)),
+  [selectedMembers, platformVersionId, productOverlayName]);
   const canManageProjectSources = Boolean(apiMode && apiClient && canAdmin && canEdit && sharedDtsiClient && selectedConfigSet &&
     resolvedOrganizationId === selectedConfigSet.organizationId && !revisionsLoading && !revisionGate.error
     && (hasNoListedRevisions || platformVersionId || (sourceRevisionId && sourceRevisionId === latestRevision?.id)));
@@ -868,36 +809,55 @@ export function ProjectConfigurationWorkbench({
   const currentIntent=useRef<MemberAdditionIntent|null>(null);
   const switchTaskKey=`wiseeff.shared-switch:${currentUserId}:${resolvedOrganizationId}:${project.id}:${selectedConfigSet?.id}`;
   const [memberAdditionScope,setMemberAdditionScope]=useState("");
-  const currentMemberAdditionScope=useRef("");
-  currentMemberAdditionScope.current=canAdmin?switchTaskKey:"";
-  const openMemberAddition=()=>{setMemberAdditionScope(switchTaskKey);setMemberAdditionOpen(true);};
-  type SwitchTask={scope:string;operation?:"remove";reference:{resourceId:string;versionId:string;version:number};draft:{versionId:string;reason:string}};
-  const [switchTask,setSwitchTask]=useState<SwitchTask|null>(null);
-  const activeSwitchTask=memberTargetMode==="standalone" && switchTask?.scope===switchTaskKey?switchTask:null;
-  useEffect(()=>{
-    currentIntent.current=null;setPendingIntentFocus(undefined);setMemberAdditionOpen(false);setConversionSource(undefined);setSwitchSharedMember(null);
-    try {
-      const saved=JSON.parse(sessionStorage.getItem(switchTaskKey)??"null") as SwitchTask|null;
-      if(saved?.scope===switchTaskKey && typeof saved.reference?.resourceId==="string" && typeof saved.reference.versionId==="string"
-        && typeof saved.reference.version==="number" && typeof saved.draft?.versionId==="string" && typeof saved.draft.reason==="string")setSwitchTask(saved);
-    }catch{/* A missing recovery draft never supplies a preview proof. */}
-  },[switchTaskKey]);
-  const saveSwitchTask=useCallback((task:SwitchTask)=>{
-    sessionStorage.setItem(switchTaskKey,JSON.stringify(task));setSwitchTask(task);
-  },[switchTaskKey]);
-  const updateSwitchDraft=useCallback((draft:SwitchTask["draft"])=>{
-    setSwitchTask(current=>{
-      if(!current || current.scope!==switchTaskKey || current.draft.versionId===draft.versionId && current.draft.reason===draft.reason)return current;
-      const next={...current,draft};try{sessionStorage.setItem(switchTaskKey,JSON.stringify(next));}catch{/* Keep the in-page task when browser storage is unavailable. */}return next;
+  // The storage key can repeat after A → B → A. A pending registration must
+  // never replace a new operation's intent after the original scope has left.
+  const operationScope = useMemo(() => ({ switchTaskKey, canAdmin, intentClient }), [switchTaskKey, canAdmin, intentClient]);
+  const currentMemberAdditionScope = useRef<typeof operationScope | null>(null);
+  useLayoutEffect(() => {
+    currentMemberAdditionScope.current = operationScope;
+    return () => { currentMemberAdditionScope.current = null; currentIntent.current = null; };
+  }, [operationScope]);
+  const canContinueOperation = useCallback(() =>
+    operationScope.canAdmin && currentMemberAdditionScope.current === operationScope, [operationScope]);
+  const openMemberAddition = useCallback(() => {
+    setMemberAdditionScope(switchTaskKey);
+    setMemberAdditionOpen(true);
+  }, [switchTaskKey, setMemberAdditionOpen]);
+  const [switchOwner, setSwitchOwner] = useState(switchTaskKey);
+  const [switchTask, setSwitchTask] = useState(() => readSwitchTask(switchTaskKey));
+  if (switchOwner !== switchTaskKey) {
+    setSwitchOwner(switchTaskKey);
+    setPendingIntentFocus(undefined);
+    setMemberAdditionOpen(false);
+    setConversionSource(undefined);
+    setSwitchSharedMember(null);
+    setSwitchTask(readSwitchTask(switchTaskKey));
+  }
+  const activeSwitchTask = memberTargetMode === "standalone" && switchTask?.scope === switchTaskKey ? switchTask : null;
+  const saveSwitchTask = useCallback((task: SwitchTask) => {
+    sessionStorage.setItem(switchTaskKey, JSON.stringify(task));
+    setSwitchTask(task);
+  }, [switchTaskKey, setSwitchTask]);
+  const updateSwitchDraft = useCallback((draft: SwitchTask["draft"]) => {
+    setSwitchTask(current => {
+      if (!current || current.scope !== switchTaskKey ||
+          (current.draft.versionId === draft.versionId && current.draft.reason === draft.reason)) return current;
+      return { ...current, draft };
     });
-  },[switchTaskKey]);
+  }, [switchTaskKey, setSwitchTask]);
+  useEffect(() => {
+    if (switchTask?.scope !== switchTaskKey) return;
+    try {
+      sessionStorage.setItem(switchTaskKey, JSON.stringify(switchTask));
+    } catch { /* Keep the in-page draft when browser storage is unavailable. */ }
+  }, [switchTask, switchTaskKey]);
   const dismissSwitchTask=()=>{setMemberAdditionOpen(false);setConversionSource(undefined);setSwitchSharedMember(null);setSwitchTask(null);try{sessionStorage.removeItem(switchTaskKey);}catch{/* Cancellation remains available when browser storage is unavailable. */}};
   const resumedSwitch=useRef("");
   useEffect(()=>{
     if(queryValue(search,"sharedSwitch")==="resume" && activeSwitchTask && canAdmin && resumedSwitch.current!==switchTaskKey){
       resumedSwitch.current=switchTaskKey;openMemberAddition();
     }
-  },[search,activeSwitchTask,canAdmin,switchTaskKey]);
+  },[search,activeSwitchTask,canAdmin,switchTaskKey,openMemberAddition]);
   const recoverSwitch=(location:SharedSwitchConflict,draft:SwitchTask["draft"])=>{
     const reference=activeSwitchTask?.reference??switchSharedMember?.sharedReference;
     if(!reference || !selectedConfigSet)return;
@@ -935,12 +895,12 @@ export function ProjectConfigurationWorkbench({
         Boolean(sourceWorkflowErrorsByFileId[member.fileId])
     ) &&
     !sourceWorkflowSetError;
-  const memberAddErrorsByFileId = Object.fromEntries(projectFiles.map((file) => [file.id,
+  const memberAddErrorsByFileId = useMemo(() => Object.fromEntries(projectFiles.map((file) => [file.id,
     sourceWorkflowErrorsByFileId[file.id] || (sourceWorkflowsByFileId[file.id]?.canonical === false
       ? "" : sourceWorkflowsByFileId[file.id]?.canonical
         ? "此文件的配置归属变更需要审核，不能直接加入配置。"
         : "正在校验文件来源，请稍候。")
-  ]));
+  ])), [projectFiles, sourceWorkflowErrorsByFileId, sourceWorkflowsByFileId]);
   const sourceWorkflowSetLoading =
     sourceWorkflowLoading || filesLoading || membersListLoading;
   const updateFile = projectFiles.find((file) => file.id === activeCandidate?.fileId);
@@ -1098,41 +1058,35 @@ export function ProjectConfigurationWorkbench({
     });
   }, [navigationSession, search, structureError, structureLoading, structureNodes]);
 
-  useEffect(() => {
-    const line = navigationSession.consumePendingFocusLine();
-    if (line != null) setFocusLineOverride(line);
-  }, [navigationSession, pendingFocusLine]);
+  const matchedTarget = locateTarget && selectedMemberFileId === locateTarget.fileId &&
+    selectedNodePath === locateTarget.nodePath && selectedPropertyName === locateTarget.propertyName
+    ? locateTarget : null;
+  const [focusSelection, setFocusSelection] = useState(selectionKey);
+  if (focusSelection !== selectionKey) setFocusSelection(selectionKey);
+  const requestedLine = matchedTarget?.focusLine ?? pendingFocusLine;
+  if (requestedLine != null && focusLineOverride !== requestedLine) setFocusLineOverride(requestedLine);
+  else if (requestedLine == null && focusSelection !== selectionKey && !locateTarget) setFocusLineOverride(null);
 
+  // Consume only the external commands whose focus has been projected.
   useEffect(() => {
-    const consumed = conflictLocateFacade.consumeLocateTargetIfMatched({
-      fileId: selectedMember?.fileId ?? null,
-      nodePath: selectedNodePath,
-      propertyName: selectedPropertyName
-    });
-    if (consumed?.focusLine != null) {
-      setFocusLineOverride(consumed.focusLine);
-      return;
-    }
-    if (!conflictLocateFacade.locateTarget) {
-      setFocusLineOverride(null);
-    }
-  }, [
-    conflictLocateFacade,
-    selectedNodePath,
-    selectedPropertyName,
-    selectedMember?.fileId
-  ]);
+    if (pendingFocusLine != null) navigationSession.consumePendingFocusLine();
+  }, [navigationSession, pendingFocusLine]);
+  useEffect(() => {
+    if (matchedTarget) conflictLocateFacade.consumeLocateTargetIfMatched(matchedTarget);
+  }, [conflictLocateFacade, matchedTarget]);
+
+  const structureIndex = useMemo(() => indexWorkbenchStructure(structureNodes), [structureNodes]);
 
   const focusSpan = useMemo(() => {
     if (!sourceFocusTarget) return null;
-    const node = structureNodes.find((item) => item.nodePath === sourceFocusTarget.nodePath);
+    const node = structureIndex.byPath(sourceFocusTarget.nodePath);
     if (!node) return null;
     if (sourceFocusTarget.propertyName) {
       const property = node.properties.find((item) => item.name === sourceFocusTarget.propertyName);
       return locatorToFocusSpan(property?.source ?? node.source);
     }
     return locatorToFocusSpan(node.source);
-  }, [sourceFocusTarget, structureNodes]);
+  }, [sourceFocusTarget, structureIndex]);
 
   const selectStructureTarget = useCallback(
     (fileId: string, nodePath: string | null, propertyName: string | null = null, showSource = false) => {
@@ -1183,6 +1137,11 @@ export function ProjectConfigurationWorkbench({
     [navigationSession, onNavigate, project.id, releaseBaselineSession, search, selectedConfigSet]
   );
 
+  useLayoutEffect(() => () => {
+    if (scrollSyncTimerRef.current != null) window.clearTimeout(scrollSyncTimerRef.current);
+    scrollSyncTimerRef.current = null;
+  }, [canvasMode, selectedMemberFileId, selectedMemberVersionId, structureIndex, contentTab]);
+
   const handleVisibleLineChange = useCallback(
     (line: number) => {
       setLastVisibleLine(line);
@@ -1193,20 +1152,20 @@ export function ProjectConfigurationWorkbench({
       scrollSyncTimerRef.current = window.setTimeout(() => {
         // Keep the editing target stable when focusing or scrolling its source.
         if (navigationSession.suppressScrollSync || navigationSession.selectedPropertyName) return;
-        const nearest = nearestNodeForLine(structureNodes, line);
+        const nearest = structureIndex.nearestNodeForLine(line);
         if (!nearest || nearest.nodePath === navigationSession.selectedNodePath) return;
         navigationSession.setStructureSelection(nearest.nodePath, null, false);
       }, 80);
     },
-    [canvasMode, navigationSession, selectedMember, selectedNodePath, structureNodes, suppressScrollSync]
+    [canvasMode, navigationSession, selectedMember, structureIndex, suppressScrollSync]
   );
 
   const memberIds = useMemo(
     () => new Set(selectedMembers.map((item) => item.fileId)),
     [selectedMembers]
   );
-  const ungroupedFiles = projectFiles.filter((item) => !memberIds.has(item.id)
-    && !sourceWorkflowsByFileId[item.id]?.configSetId);
+  const ungroupedFiles = useMemo(() => projectFiles.filter(item => !memberIds.has(item.id)
+    && !sourceWorkflowsByFileId[item.id]?.configSetId), [memberIds, projectFiles, sourceWorkflowsByFileId]);
 
   const [actionStatus, setActionStatus] = useState<{
     session: typeof configSetOpsSession;
@@ -1295,6 +1254,7 @@ export function ProjectConfigurationWorkbench({
       notifyMutation,
       project.id,
       selectedMember,
+      selectedSourceReadOnly,
       setRollbackReviewVersion,
       showToast,
       sourceWorkflow,
@@ -1631,10 +1591,7 @@ export function ProjectConfigurationWorkbench({
     ]
   );
 
-  const selectedStructureNode = useMemo(
-    () => structureNodes.find((item) => item.nodePath === selectedNodePath) ?? null,
-    [selectedNodePath, structureNodes]
-  );
+  const selectedStructureNode = selectedNodePath === null ? null : structureIndex.byPath(selectedNodePath) ?? null;
   const selectedStructureProperty = useMemo(() => {
     if (!selectedStructureNode || !selectedPropertyName) return null;
     return selectedStructureNode.properties.find((item) => item.name === selectedPropertyName) ?? null;
@@ -1699,31 +1656,16 @@ export function ProjectConfigurationWorkbench({
   }, [activePropertyDraft, propertyDefinition.status, propertyValueSchema, selectedMember, selectedStructureNode, selectedStructureProperty, structuredEditSession]);
 
   const sessionDraftScope = useMemo<SessionDraftScope | null>(() => {
-    if (
-      !currentUserId ||
-      !resolvedOrganizationId ||
-      !selectedConfigSet?.id ||
-      !selectedMember?.fileId ||
-      !selectedMember.currentVersionId
-    ) {
-      return null;
-    }
+    if (!currentUserId || !resolvedOrganizationId || !selectedConfigSetId || !selectedMemberFileId || !selectedMemberVersionId) return null;
     return {
       userId: currentUserId,
       organizationId: resolvedOrganizationId,
       projectId: project.id,
-      configSetId: selectedConfigSet.id,
-      fileId: selectedMember.fileId,
-      baseVersionId: selectedMember.currentVersionId
+      configSetId: selectedConfigSetId,
+      fileId: selectedMemberFileId,
+      baseVersionId: selectedMemberVersionId
     };
-  }, [
-    currentUserId,
-    project.id,
-    resolvedOrganizationId,
-    selectedConfigSet?.id,
-    selectedMember?.currentVersionId,
-    selectedMember?.fileId
-  ]);
+  }, [currentUserId, project.id, resolvedOrganizationId, selectedConfigSetId, selectedMemberFileId, selectedMemberVersionId]);
 
   useEffect(() => {
     void structuredEditSession.hydrate(sessionDraftScope);
@@ -1795,7 +1737,7 @@ export function ProjectConfigurationWorkbench({
       try {
         const results = await Promise.all(Object.values(sourceEditSession.getSnapshot().files).map((file) => sourceEditSession.discard(file.scope)));
         if (results.some((ok) => !ok)) throw new Error("无法清除本地恢复副本，请重试或先下载草稿。");
-        sourceEditorSessions.clear();
+        editorCache.clear();
         structuredEditSession.discard();
         setSourceBufferDirty(false);
         setLeaveConfirmOpen(false);
@@ -1805,7 +1747,7 @@ export function ProjectConfigurationWorkbench({
         setLeaveError(presentError(cause, "放弃本地修改失败，请重试。"));
       } finally { setLeavePending(false); }
     })();
-  }, [onNavigate, workbenchReturnPath, sourceEditSession, sourceEditorSessions, structuredEditSession]);
+  }, [onNavigate, workbenchReturnPath, sourceEditSession, editorCache, structuredEditSession]);
 
   const handleStructuredValueChange = useCallback(
     (next: StructuredValueChange) => {
@@ -1870,6 +1812,7 @@ export function ProjectConfigurationWorkbench({
     revisionGate.selectedRevisionId,
     selectedConfigSet,
     selectedMember,
+    selectedSourceReadOnly,
     structuredEditSession,
     submittingEdits,
     topologyRepository,
@@ -2265,7 +2208,7 @@ export function ProjectConfigurationWorkbench({
               && !sourceLoading && !sourceError && sourceIdentity?.projectId === project.id
               && sourceIdentity.fileId === selectedMember.fileId && sourceIdentity.versionId === selectedMember.currentVersionId ? <WorkbenchSourceEditingPane
               scope={{ userId: currentUserId, organizationId: resolvedOrganizationId, projectId: project.id, configSetId: selectedConfigSet.id, fileId: selectedMember.fileId }}
-              session={sourceEditSession} editorSessions={sourceEditorSessions} flushRef={sourceFlushRef} fileName={selectedMember.fileName} baseVersionId={selectedMember.currentVersionId}
+              session={sourceEditSession} editorSessions={editorCache.sessions} flushRef={sourceFlushRef} fileName={selectedMember.fileName} baseVersionId={selectedMember.currentVersionId}
               configRevisionId={sourceRevisionId} revisionNotice={pluginWaiting ? "产品 overlay 源码版本已保存，待关联平台基线。" : revisionNotice}
               onEditInitialSource={initialConfiguration.canStart && /\.dts(?:i|o)?$/i.test(selectedMember.fileName) ? () => initialConfiguration.openSource(selectedMember, { loadedText: source }) : undefined}
               onRetryRevisions={!revisionsLoading && revisionGate.error ? loadRevisions : undefined}
@@ -2427,21 +2370,65 @@ export function ProjectConfigurationWorkbench({
         && (memberTargetMode === "standalone" || (!switchSharedMember && !conversionSource && !switchTask)) ? <WorkbenchMemberAdditionDialog key={switchTaskKey} projectId={project.id} configSets={configSets}
         client={additionClient} sharedClient={sharedDtsiClient}
         initialTargetMode={memberTargetMode} topologyRepository={topologyRepository}
-        canContinueOperation={()=>currentMemberAdditionScope.current===switchTaskKey}
+        canContinueOperation={canContinueOperation}
         switchReference={activeSwitchTask?.operation==="remove"?undefined:activeSwitchTask?.reference??switchSharedMember?.sharedReference}
         removeReference={activeSwitchTask?.operation==="remove"?activeSwitchTask.reference:undefined}
         conversionSource={conversionSource}
         preserveUncertain={Boolean(activeSwitchTask||switchSharedMember)} onUncertainDismiss={()=>{dismissSwitchTask();setIntentRefresh(value=>value+1);workspaceLoadSession.retryFiles();workspaceLoadSession.retryMembers();workspaceLoadSession.retrySource();workspaceLoadSession.retryStructure();toast({tone:"danger",message:"应用结果尚未确认，请核对项目配置后再操作。"});}}
-        onOperationStart={apiMode?async(_operation,registrationId,targetConfigSetId)=>{if(!intentClient)throw new Error("Missing operation scope");let registered:MemberAdditionIntent;try{registered=await intentClient.register(project.id,targetConfigSetId,registrationId);if(registered.projectId!==project.id||registered.configSetId!==targetConfigSetId)throw new Error("Mismatched operation target");}catch(error){if(currentMemberAdditionScope.current===switchTaskKey){setPendingIntentFocus({projectId:project.id,configSetId:targetConfigSetId});setIntentRefresh(value=>value+1);}throw error;}if(registered.status==="stopped"||registered.status==="applied"&&!registered.result){setIntentRefresh(value=>value+1);return {resolved:registered.status};}if(currentMemberAdditionScope.current===switchTaskKey)currentIntent.current=registered;return registered.clientMutationId;}:undefined}
-        checkPending={apiMode?async configSetId=>{if(!intentClient)throw new Error("Missing operation scope");const result=await intentClient.target(project.id,configSetId);if(result.total&&currentMemberAdditionScope.current===switchTaskKey){setPendingIntentFocus({projectId:project.id,configSetId});setIntentRefresh(value=>value+1);}return result.total>0;}:undefined}
-        onOperationResolved={()=>{const done=currentIntent.current;if(done&&intentClient&&currentMemberAdditionScope.current===switchTaskKey)void intentClient.acknowledge(done).catch(()=>{}).finally(()=>setIntentRefresh(value=>value+1));}}
-        onDefinitiveRejection={async()=>{const current=currentIntent.current;if(!current||!intentClient||currentMemberAdditionScope.current!==switchTaskKey)throw new Error("Missing operation");const stopped=await intentClient.stop(current);if(currentMemberAdditionScope.current!==switchTaskKey||stopped.status==="pending")throw new Error("Unconfirmed operation");if(stopped.status==="stopped")await intentClient.acknowledge(stopped);setIntentRefresh(value=>value+1);return stopped.status;}}
+        onOperationStart={apiMode ? async (_operation, registrationId, targetConfigSetId) => {
+          if (!intentClient || !canContinueOperation()) throw new Error("Missing operation scope");
+          let registered: MemberAdditionIntent;
+          try {
+            registered = await intentClient.register(project.id, targetConfigSetId, registrationId);
+            if (registered.projectId !== project.id || registered.configSetId !== targetConfigSetId) throw new Error("Mismatched operation target");
+          } catch (error) {
+            if (canContinueOperation()) {
+              setPendingIntentFocus({ projectId: project.id, configSetId: targetConfigSetId });
+              setIntentRefresh(value => value + 1);
+            }
+            throw error;
+          }
+          if (!canContinueOperation()) throw new Error("Operation scope changed");
+          if (registered.status === "stopped" || registered.status === "applied" && !registered.result) {
+            setIntentRefresh(value => value + 1);
+            return { resolved: registered.status };
+          }
+          currentIntent.current = registered;
+          return registered.clientMutationId;
+        } : undefined}
+        checkPending={apiMode ? async configSetId => {
+          if (!intentClient || !canContinueOperation()) throw new Error("Missing operation scope");
+          const result = await intentClient.target(project.id, configSetId);
+          if (!canContinueOperation()) throw new Error("Operation scope changed");
+          if (result.total) {
+            setPendingIntentFocus({ projectId: project.id, configSetId });
+            setIntentRefresh(value => value + 1);
+          }
+          return result.total > 0;
+        } : undefined}
+        onOperationResolved={() => {
+          const done = currentIntent.current;
+          if (done && intentClient && canContinueOperation()) {
+            void intentClient.acknowledge(done).catch(() => {}).finally(() => {
+              if (canContinueOperation()) setIntentRefresh(value => value + 1);
+            });
+          }
+        }}
+        onDefinitiveRejection={async () => {
+          const current = currentIntent.current;
+          if (!current || !intentClient || !canContinueOperation()) throw new Error("Missing operation");
+          const stopped = await intentClient.stop(current);
+          if (!canContinueOperation() || stopped.status === "pending") throw new Error("Unconfirmed operation");
+          if (stopped.status === "stopped") await intentClient.acknowledge(stopped);
+          if (canContinueOperation()) setIntentRefresh(value => value + 1);
+          return stopped.status;
+        }}
         switchDraft={activeSwitchTask?.draft} onSwitchDraftChange={updateSwitchDraft} onRecoverSwitch={recoverSwitch}
         projectRoot={selectedMembers.find(member=>member.role==="base")?{fileId:selectedMembers.find(member=>member.role==="base")!.fileId,sourceName:selectedMembers.find(member=>member.role==="base")!.fileName}:undefined}
         catalogRepository={memberRemovalRepository} fileRepository={fileRepository}
         initialConfigSetId={selectedConfigSet.id} availableFiles={ungroupedFiles} onDismiss={()=>{if(activeSwitchTask?.operation==="remove"){workspaceLoadSession.retryFiles();workspaceLoadSession.retryMembers();}dismissSwitchTask();}}
         onApplied={(configSetId, fileId) => {
-          if(currentMemberAdditionScope.current!==switchTaskKey)return;
+          if (!canContinueOperation()) return;
           if (configSetId === selectedConfigSet.id) refreshComposition();
           dismissSwitchTask(); setInspectorOpen(false); workspaceLoadSession.retryFiles(); workspaceLoadSession.retryMembers();
           workspaceLoadSession.retrySource(); workspaceLoadSession.retryStructure(); setSourceWorkflowReloadToken((value) => value + 1);

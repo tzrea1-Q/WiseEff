@@ -2,7 +2,7 @@ import { useProjectPath } from "@/components/common/ProjectTree";
 import { SelectControl } from "@/components/common/SelectControl";
 import { SearchField } from "@/components/common/SearchField";
 import { ArrowRight, FolderKanban, Inbox, History, SearchX } from "lucide-react";
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { PageProps } from "@/app/routes";
 import { canAccessPage } from "@/app/permissions";
 import type { ParameterCatalogRepository } from "@/application/ports/ParameterCatalogRepository";
@@ -19,7 +19,7 @@ import { legacyModuleIdFromName } from "@/domain/modules/moduleTree";
 import { collectTreeFilterSelectedDescendantIds } from "@/domain/tree-filter/treeFilter";
 import { buildPowerManagementModuleTree } from "@/powerManagementConfig";
 import { presentError } from "@/infrastructure/http/presentError";
-import { matchesProfile, type SearchProfile } from "@/lib/search";
+import { buildReviewQueue, indexReviewParameters } from "./reviewQueueModel";
 import { CanonicalMemberRemovalReviewPanel } from "./CanonicalMemberRemovalReviewPanel";
 import { CanonicalProjectValueReviewPanel } from "./CanonicalProjectValueReviewPanel";
 import { mapChangeProjects } from "./changeCenterProjects";
@@ -28,7 +28,7 @@ import { useReviewQueueKeyboard } from "./useReviewQueueKeyboard";
 import { SourceRevisionReviewPanel } from "./SourceRevisionReviewPanel";
 import {
   ReviewDetailBar, ReviewDetailButton, ReviewFilterSummary, ReviewFilterToggles,
-  ReviewInboxLayout, ReviewMissingDetail, ReviewStartAction
+  ReviewInboxLayout, ReviewMissingDetail, ReviewQueuePager, ReviewStartAction
 } from "./ReviewInboxActions";
 
 export type ReviewInboxRow = {
@@ -115,16 +115,14 @@ function ReviewQueueTable({ label, empty, view, selectable, selectAll, children 
   </div>;
 }
 
-const searchProfile: SearchProfile<ReviewInboxRow> = { fields: [
-  { name: "request", weight: 5, getValues: (row) => [row.id, row.title, row.objectLabel, row.changeSummary] },
-  { name: "context", weight: 2, getValues: (row) => [row.project, row.module, row.submitter, row.assignedTo, row.status] }
-] };
+const PAGE_SIZE = 50;
+const noParameters: Props["state"]["parameters"] = [];
 
 export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, repository, sourceRepository, state, search, runtimeMode, sessionPermissions, sessionRoles, parameterActions, mineOnly = false, canReview = false,
   legacyRows, renderLegacyDetail, onLegacySelect, renderRowSelection, renderRowTitle, selectAll, queueActions,
   onRequestsChanged, loading: legacyLoading = false, error: legacyError, onVisibleLegacyIds, onNavigate, busy = false, onBusyChange }: Props) {
   const projectPath = useProjectPath();
-  const [query, setQuery] = useState(search);
+  const [{ query, replace }, setLocation] = useState({ query: search, replace: false });
   const canManageOrganization = canAccessPage(state.activeRoleId, "user-permissions", { path: "/organization",
     runtimeMode: runtimeMode ?? "mock", permissions: sessionPermissions, roles: sessionRoles });
   const [refresh, setRefresh] = useState(0);
@@ -164,15 +162,28 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
   const type = Object.hasOwn(typeLabels, rawType) ? rawType as keyof typeof typeLabels : "all";
   const requestedId = params.get("legacyRequest") || params.get("memberRequest") || params.get("request");
   const requestedKind = params.has("legacyRequest") ? "legacy" : params.has("memberRequest") ? "member" : null;
-  const writeQuery = useCallback((next: URLSearchParams, replace = false) => {
+  const writeQuery = (next: URLSearchParams) => {
     const value = next.toString();
-    window.history[replace ? "replaceState" : "pushState"](null, "", `${window.location.pathname}${value ? `?${value}` : ""}${window.location.hash}`);
-    setQuery(value);
-  }, []);
+    window.history.pushState(null, "", `${window.location.pathname}${value ? `?${value}` : ""}${window.location.hash}`);
+    setLocation({ query: value, replace: false });
+  };
+  // Automatic selection and deep-link normalization must only touch browser
+  // history after the new queue is committed, never during a discarded render.
+  useLayoutEffect(() => {
+    if (replace) window.history.replaceState(null, "", `${window.location.pathname}?${query}${window.location.hash}`);
+  }, [query, replace]);
 
-  useEffect(() => { setQuery(search); setFilters({}); setSearchText(""); setAssignedOnly(false); }, [search, identityScope]);
+  const [filterOwner, setFilterOwner] = useState({ search, identityScope });
+  const resetting = filterOwner.search !== search || filterOwner.identityScope !== identityScope;
+  if (resetting) {
+    setFilterOwner({ search, identityScope });
+    setLocation({ query: search, replace: false });
+    setFilters({});
+    setSearchText("");
+    setAssignedOnly(false);
+  }
   useEffect(() => {
-    const restore = () => { setQuery(window.location.search); setFilters({}); setSearchText(""); setAssignedOnly(false); };
+    const restore = () => { setLocation({ query: window.location.search, replace: false }); setFilters({}); setSearchText(""); setAssignedOnly(false); };
     window.addEventListener("popstate", restore);
     return () => window.removeEventListener("popstate", restore);
   }, []);
@@ -183,6 +194,8 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
     let cancelled = false;
     const scope = mineOnly ? { mine: true } : undefined;
     const partialErrors: unknown[] = [];
+    const projectNames = new Map(projects.map(item => [item.id, item.name]));
+    const userNames = new Map(users.map(user => [user.id, user.name]));
     const readProject = async (projectId: string): Promise<ReviewInboxRow[]> => {
       const [singleResult, batchResult, memberResult, sourceResult] = await Promise.allSettled([
         repository.listProjectValueChangeRequests?.(projectId, scope).then((response) => response.items) ?? [],
@@ -205,8 +218,8 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
       const batches = readRows(batchResult);
       const members = readRows(memberResult);
       const sources = readRows(sourceResult);
-      const project = projects.find((item) => item.id === projectId)?.name ?? projectId;
-      const userName = (id: string | null) => id === null ? "已注销用户" : users.find((user) => user.id === id)?.name ?? "项目成员";
+      const project = projectNames.get(projectId) ?? projectId;
+      const userName = (id: string | null) => id === null ? "已注销用户" : userNames.get(id) ?? "项目成员";
       return [
         ...sources.map((request): ReviewInboxRow => ({ id: request.id, kind: "source", projectId, project,
           module: "配置文件", objectLabel: request.fileName, changeSummary: `${request.impact.parameterChanges} 项参数变化 · DTS 来源修改`,
@@ -261,25 +274,24 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
   }, [loadScope, identityScope]);
 
   const ensureProjectParameters = runtimeMode === "api" ? parameterActions?.ensureProjectParameters : undefined;
-  const projectParameters = useMemo(() => runtimeMode === "api"
-    ? state.parameters.filter((parameter) => scopeIds.includes(parameter.projectId))
-    : state.parameters, [runtimeMode, state.parameters, scopeIds]);
-  const parameterById = useMemo(() => new Map(projectParameters.map((parameter) =>
-    [JSON.stringify([parameter.projectId, parameter.id]), parameter])), [projectParameters]);
+  const parameters = useMemo(() => indexReviewParameters(state.parameters, runtimeMode === "api" ? scopeIds : undefined),
+    [runtimeMode, state.parameters, scopeIds]);
   const canonicalRows = useMemo(() => (currentProjection?.rows ?? []).map((row) => {
-    const parameter = row.parameterId ? parameterById.get(JSON.stringify([row.projectId, row.parameterId])) : undefined;
+    const parameter = row.parameterId ? parameters.get(row.projectId)?.byId.get(row.parameterId) : undefined;
     return parameter ? { ...row, module: parameter.module || row.module, objectLabel: parameter.name || row.objectLabel,
       changeSummary: row.targetValue !== undefined && parameter.unit ? `${row.changeSummary} ${parameter.unit}` : row.changeSummary } : row;
-  }), [currentProjection, parameterById]);
-  const allRows = [...canonicalRows, ...legacyRows];
-  const scopedRows = allRows.filter((row) => row.view === view);
+  }), [currentProjection, parameters]);
+  const allRows = useMemo(() => [...canonicalRows, ...legacyRows], [canonicalRows, legacyRows]);
+  const searchQueue = useMemo(() => buildReviewQueue(allRows, view), [allRows, view]);
+  const scopedRows = searchQueue("");
   const metadataProjectIds = useMemo(() => {
     if (!ensureProjectParameters) return [];
-    return [...new Set([...canonicalRows, ...legacyRows].filter((row) => row.view === view && row.parameterId
+    const projectIds = new Set(state.configDraft.projects.map(project => project.id));
+    return [...new Set(allRows.filter((row) => row.view === view && row.parameterId
       && (type === "all" || row.kind === type) && (view !== "pending" || !assignedOnly || row.assignedToId === state.currentUserId))
       .map((row) => row.projectId || projectId))]
-      .filter((id) => state.configDraft.projects.some((project) => project.id === id));
-  }, [ensureProjectParameters, canonicalRows, legacyRows, view, type, assignedOnly, state.currentUserId, state.configDraft.projects, projectId]);
+      .filter((id) => projectIds.has(id));
+  }, [ensureProjectParameters, allRows, view, type, assignedOnly, state.currentUserId, state.configDraft.projects, projectId]);
   // Cache writes replace state.parameters and the row objects. Do not restart
   // the worker pool on every individual project's completion.
   const metadataScope = JSON.stringify(metadataProjectIds);
@@ -293,59 +305,61 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
   const metadataStatuses = metadataProjectIds.map((id) => state.projectParameterStatuses?.[id] ?? "idle");
   const metadataLoading = Boolean(ensureProjectParameters && metadataStatuses.some((status) => status === "idle" || status === "loading"));
   const failedMetadataProjects = metadataProjectIds.filter((id) => state.projectParameterStatuses?.[id] === "error");
-  const moduleRegistry = buildPowerManagementModuleTree(state.configDraft.parameterModules, scopedRows.map((row) => row.module));
-  const moduleIdsByName = new Map(moduleRegistry.map((node) => [node.name, node.id]));
-  const moduleNodes = buildParameterModuleFilterNodes(scopedRows.map((row) => {
-    const parameter = row.parameterId ? parameterById.get(JSON.stringify([row.projectId, row.parameterId])) : projectParameters.find((item) => item.projectId === row.projectId && item.module === row.module);
-    return { moduleId: moduleIdsByName.get(row.module) ?? parameter?.moduleId ?? legacyModuleIdFromName(row.module),
-      moduleName: row.module, modulePath: parameter?.modulePath };
-  }), moduleRegistry);
-  const selectedModules = collectTreeFilterSelectedDescendantIds(moduleNodes, filters.module ?? []);
+  const { moduleRegistry, moduleIdsByName, moduleNodes } = useMemo(() => {
+    const moduleRegistry = buildPowerManagementModuleTree(state.configDraft.parameterModules, scopedRows.map(row => row.module));
+    const moduleIdsByName = new Map(moduleRegistry.map(node => [node.name, node.id]));
+    const moduleNodes = buildParameterModuleFilterNodes(scopedRows.map(row => {
+      const project = parameters.get(row.projectId);
+      const parameter = row.parameterId ? project?.byId.get(row.parameterId) : project?.byModule.get(row.module);
+      return { moduleId: moduleIdsByName.get(row.module) ?? parameter?.moduleId ?? legacyModuleIdFromName(row.module),
+        moduleName: row.module, modulePath: parameter?.modulePath };
+    }), moduleRegistry);
+    return { moduleRegistry, moduleIdsByName, moduleNodes };
+  }, [state.configDraft.parameterModules, scopedRows, parameters]);
   const linked = requestedId ? allRows.find((row) => row.id === requestedId && (!requestedKind || row.kind === requestedKind)) : undefined;
-  const linkedId = linked?.id;
-  const linkedView = linked?.view;
-  const linkedKind = linked?.kind;
-  useEffect(() => {
-    if (linkedId && linkedView && (linkedView !== view || (type !== "all" && type !== linkedKind)
-      || (linkedKind === "legacy" && params.get("request") === linkedId))) {
-      const next = new URLSearchParams(query);
-      next.set("view", linkedView);
-      if (type !== "all" && type !== linkedKind) next.set("type", "all");
-      if (linkedKind === "legacy") { next.delete("request"); next.set("legacyRequest", linkedId); }
-      writeQuery(next, true);
-    }
-  }, [linkedId, linkedView, linkedKind, view, type, params, query, writeQuery]);
-  const visibleRows = scopedRows.filter((row) => (type === "all" || row.kind === type)
-    && (view !== "pending" || !assignedOnly || row.assignedToId === state.currentUserId)
-    && matchesProfile(row, searchText, searchProfile)
-    && Object.entries(filters).every(([field, values]) => !values.length || (field === "module"
-      ? selectedModules.has(moduleIdsByName.get(row.module) ?? legacyModuleIdFromName(row.module))
-      : values.includes(String(row[field as keyof ReviewInboxRow] ?? "")))))
-    .sort((left, right) => view === "pending"
-      ? (Date.parse(left.createdAt) || 0) - (Date.parse(right.createdAt) || 0)
-      : (Date.parse(right.handledAt || right.createdAt) || 0) - (Date.parse(left.handledAt || left.createdAt) || 0));
+  const visibleRows = useMemo(() => {
+    const selectedModules = collectTreeFilterSelectedDescendantIds(moduleNodes, filters.module ?? []);
+    const criteria = Object.entries(filters).filter(([, values]) => values.length).map(([field, values]) =>
+      [field, new Set(values)] as const);
+    return searchQueue(searchText).filter(row => (type === "all" || row.kind === type)
+      && (view !== "pending" || !assignedOnly || row.assignedToId === state.currentUserId)
+      && criteria.every(([field, values]) => field === "module"
+        ? selectedModules.has(moduleIdsByName.get(row.module) ?? legacyModuleIdFromName(row.module))
+        : values.has(String(row[field as keyof ReviewInboxRow] ?? ""))));
+  }, [moduleNodes, filters, searchQueue, searchText, type, view, assignedOnly, state.currentUserId, moduleIdsByName]);
   const contextProject = params.get("project");
   const contextModule = params.get("module");
   const selected = requestedId ? visibleRows.find((row) => row.id === requestedId && (!requestedKind || row.kind === requestedKind))
     : visibleRows.find((row) => (!contextProject || row.projectId === contextProject) && (!contextModule || row.module === contextModule)) ?? visibleRows[0];
   const detailProject = selected?.projectId ?? projectId;
   const detailCanReview = !mineOnly && (canReviewProjectIds?.includes(detailProject) ?? canReview);
-  const detailParameters = useMemo(() => projectParameters.filter((item) => item.projectId === detailProject),
-    [projectParameters, detailProject]);
+  const detailParameters = parameters.get(detailProject)?.list ?? noParameters;
   const selectedIndex = selected ? visibleRows.indexOf(selected) : -1;
+  const page = Math.floor(Math.max(0, selectedIndex) / PAGE_SIZE);
+  const pageRows = visibleRows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+  useLayoutEffect(() => {
+    const scroll = queueRef.current?.querySelector<HTMLElement>('[data-slot="table-container"]');
+    if (scroll) scroll.scrollTop = 0;
+  }, [page, view]);
   const selectedId = selected?.id;
   const selectedKind = selected?.kind;
   const selectedView = selected?.view;
   const hiddenSelection = Boolean(linked && !selected && linked.view === view);
-  useEffect(() => {
-    if (!selectedId || !selectedView || requestedId || loading || legacyLoading) return;
+  if (!resetting && linked && (linked.view !== view || (type !== "all" && type !== linked.kind)
+    || (linked.kind === "legacy" && params.get("request") === linked.id))) {
+    const next = new URLSearchParams(query);
+    next.set("view", linked.view);
+    if (type !== "all" && type !== linked.kind) next.set("type", "all");
+    if (linked.kind === "legacy") { next.delete("request"); next.set("legacyRequest", linked.id); }
+    setLocation({ query: next.toString(), replace: true });
+  } else if (!resetting && selectedId && selectedView && !requestedId && !loading && !legacyLoading) {
     const next = new URLSearchParams(query);
     next.set(selectedKind === "legacy" ? "legacyRequest" : "request", selectedId);
     next.set("view", selectedView);
     next.set("type", type);
-    writeQuery(next, true);
-  }, [selectedId, selectedKind, selectedView, requestedId, loading, legacyLoading, query, type, writeQuery]);
-  const visibleLegacyKey = visibleRows.filter((row) => row.kind === "legacy").map((row) => row.id).join("\n");
+    setLocation({ query: next.toString(), replace: true });
+  }
+  const visibleLegacyKey = useMemo(() => visibleRows.filter(row => row.kind === "legacy").map(row => row.id).join("\n"), [visibleRows]);
   useEffect(() => { onVisibleLegacyIds?.(visibleLegacyKey ? visibleLegacyKey.split("\n") : []); }, [visibleLegacyKey, onVisibleLegacyIds]);
   useEffect(() => {
     onLegacySelect?.(selected?.kind === "legacy" ? selected.id : null, view);
@@ -398,10 +412,10 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
   const incomplete = Boolean(error || legacyError);
   const hasRecords = allRows.length > 0;
   const historyCount = allRows.filter((row) => row.view === "history").length;
-  const filterValues = {
+  const filterValues = useMemo(() => ({
     submitter: uniqueFilterValues(scopedRows, (row) => row.submitter),
     status: uniqueFilterValues(scopedRows, (row) => row.status)
-  };
+  }), [scopedRows]);
   const appliedFilters = Object.entries(filters).flatMap(([field, values]) => values.map((value) => ({
     key: `${field}:${value}`,
     remove: () => setFilters((current) => ({ ...current, [field]: (current[field] ?? []).filter((item) => item !== value) })),
@@ -459,9 +473,11 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
         {metadataLoading ? <SectionSkeleton label="正在加载请求关联的项目参数…" /> : null}
         {failedMetadataProjects.length > 0 ? <SectionError message="部分请求的关联参数加载失败。" onRetry={refreshMetadata} /> : null}
         {view === "pending" && visibleRows.some((row) => row.kind === "legacy") ? queueActions : null}
+        {visibleRows.length > PAGE_SIZE && <ReviewQueuePager page={page} size={PAGE_SIZE} total={visibleRows.length}
+          disabled={interactionBusy} bulk={Boolean(selectAll)} onSelect={index => select(visibleRows[index].id)} />}
         {visibleRows.length > 0 || (!reading && !incomplete) ? <ReviewQueueTable label={queueLabel} view={view}
           empty={!visibleRows.length} selectable={Boolean(renderRowSelection)} selectAll={selectAll}>
-        {visibleRows.length ? visibleRows.map((row) => <tr key={`${row.kind}:${row.id}`} data-review-row-id={row.id}
+        {visibleRows.length ? pageRows.map((row) => <tr key={`${row.kind}:${row.id}`} data-review-row-id={row.id}
           aria-selected={selected?.id === row.id} tabIndex={selected?.id === row.id ? 0 : -1} className={selected?.id === row.id ? "selected-row" : ""}
           onClick={() => select(row.id)} onKeyDown={(event) => {
             if (interactionBusy || event.target !== event.currentTarget) return;

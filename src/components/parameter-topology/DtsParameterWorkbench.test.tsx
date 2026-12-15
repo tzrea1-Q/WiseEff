@@ -289,22 +289,24 @@ it("pages DTS rows, keeps bulk selection across pages, and resets on search and 
   const rows = paginationRows(250);
   const { container } = renderWorkbench({ effectiveRows: rows, draftBindingIds: new Set(rows.map((row) => row.bindingId)) });
   const bindingRows = () => container.querySelectorAll<HTMLElement>("[data-binding-id]");
+  const pager = within(screen.getByRole("navigation", { name: "参数分页" }));
+  const header = within(screen.getAllByRole("rowgroup")[0]!);
   expect(bindingRows()).toHaveLength(100);
-  fireEvent.click(screen.getByRole("checkbox", { name: "全选已修改项" }));
-  fireEvent.click(screen.getByRole("button", { name: "下一页" }));
-  expect(screen.getByText("第 2 / 3 页")).toBeVisible();
+  fireEvent.click(header.getByRole("checkbox", { name: "全选已修改项" }));
+  fireEvent.click(pager.getByRole("button", { name: "下一页" }));
+  expect(pager.getByText("第 2 / 3 页")).toBeVisible();
   expect(within(bindingRows()[0]!).getByRole("checkbox")).toBeChecked();
-  await selectControlOption(screen.getByRole("combobox", { name: "每页条数" }), "200");
+  await selectControlOption(pager.getByRole("combobox", { name: "每页条数" }), "200");
   expect(bindingRows()).toHaveLength(200);
-  fireEvent.click(screen.getByRole("button", { name: "下一页" }));
+  fireEvent.click(pager.getByRole("button", { name: "下一页" }));
   fireEvent.change(screen.getByRole("searchbox", { name: "搜索 DTS 参数" }), { target: { value: "paged" } });
-  expect(screen.getByText("第 1 / 2 页")).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "下一页" }));
+  expect(pager.getByText("第 1 / 2 页")).toBeVisible();
+  fireEvent.click(pager.getByRole("button", { name: "下一页" }));
   fireEvent.click(screen.getByRole("treeitem", { name: /未分类 · sc8562/ }));
-  expect(screen.getByText("第 1 / 2 页")).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "下一页" }));
-  fireEvent.click(screen.getByRole("button", { name: "按参数名排序" }));
-  expect(screen.getByText("第 1 / 2 页")).toBeVisible();
+  expect(pager.getByText("第 1 / 2 页")).toBeVisible();
+  fireEvent.click(pager.getByRole("button", { name: "下一页" }));
+  fireEvent.click(header.getByRole("button", { name: "按参数名排序" }));
+  expect(pager.getByText("第 1 / 2 页")).toBeVisible();
 }, 20_000);
 
 it("lands a DTS binding request on page two and opens its details", () => {
@@ -586,8 +588,9 @@ describe("DtsParameterWorkbench", () => {
       "var(--navigator-workbench-pane-height)"
     );
     expect(declarationFor(styles, ".dts-parameter-workbench", "--dts-workbench-muted")).toBe(
-      "#52657d"
+      "var(--dts-palette-muted)"
     );
+    expect(declarationFor(styles, ":root", "--dts-palette-muted")).toBe("#52657d");
   });
 
   it("renders module-first headers and module navigator by default", () => {
@@ -990,7 +993,7 @@ describe("DtsParameterWorkbench", () => {
           effectiveRevisionId: "effective-revision-gpio-int"
         }
       : item);
-    renderWorkbench({ canEdit: false, effectiveRows: canonicalRows, loadParameterSpec });
+    const { props, rerender } = renderWorkbench({ canEdit: false, effectiveRows: canonicalRows, loadParameterSpec });
 
     fireEvent.click(screen.getByRole("button", {
       name: "参数详情 gpio_int（未分类 · sc8562 · sc8562@6E · sc8562）"
@@ -1000,6 +1003,15 @@ describe("DtsParameterWorkbench", () => {
       "definition-gpio-int",
       "effective-revision-gpio-int",
       "gpio_int"
+    ));
+    // Refreshing other bindings does not invalidate the selected definition.
+    rerender(<DtsParameterWorkbench {...props} effectiveRows={canonicalRows.map((item) => ({ ...item }))} />);
+    expect(loadParameterSpec).toHaveBeenCalledTimes(1);
+    rerender(<DtsParameterWorkbench {...props} effectiveRows={canonicalRows.map((item) =>
+      item.bindingId === "binding-gpio-int" ? { ...item, effectiveRevisionId: "revision-next" } : item
+    )} />);
+    await waitFor(() => expect(loadParameterSpec).toHaveBeenLastCalledWith(
+      "definition-gpio-int", "revision-next", "gpio_int"
     ));
   });
 

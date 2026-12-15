@@ -30,6 +30,30 @@ function inbox(rows: ReviewInboxRow[] = [], search = "") {
 }
 
 describe("unified review inbox", () => {
+  it("bounds a ten-thousand row queue, follows deep links and moves keyboard focus across pages", () => {
+    const rows = Array.from({ length: 10_000 }, (_, index) => ({
+      ...older, id: `change-${index}`, title: index === 9999 ? "跨页搜索结果" : `记录 ${index}`
+    }));
+    const { container } = inbox(rows, "?legacyRequest=change-49");
+    const mounted = () => container.querySelectorAll("[data-review-row-id]");
+    expect(mounted()).toHaveLength(50);
+    const last = mounted()[49] as HTMLElement;
+    last.focus();
+    fireEvent.keyDown(last, { key: "ArrowDown" });
+    expect(mounted()[0]).toHaveAttribute("data-review-row-id", "change-50");
+    expect(mounted()[0]).toHaveFocus();
+    fireEvent.keyDown(mounted()[0], { key: "ArrowUp" });
+    expect(mounted()[49]).toHaveFocus();
+    act(() => {
+      window.history.pushState(null, "", "?legacyRequest=change-9999");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    expect(mounted()[49]).toHaveAttribute("aria-selected", "true");
+    fireEvent.change(screen.getByRole("searchbox", { name: "搜索审阅请求" }), { target: { value: "跨页搜索结果" } });
+    expect(mounted()).toHaveLength(1);
+    expect(mounted()[0]).toHaveAttribute("data-review-row-id", "change-9999");
+  });
+
   it("uses personal submission language and gives an empty queue the full width", () => {
     const onNavigate = vi.fn();
     const { container } = render(<ReviewInbox projectId="aurora" state={initialState} search="" mineOnly legacyRows={[]}

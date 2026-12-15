@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 
 /**
  * Structural CSS assertions for tests.
@@ -33,13 +33,23 @@ export interface CssRule {
 const sheetCache = new Map<string, string>();
 const ruleCache = new Map<string, CssRule[]>();
 
-/** Reads a stylesheet relative to the repository root (cached per test run). */
+/** Resolve the plain relative CSS imports used by the global entry in cascade order.
+ * Package imports, conditional imports and Tailwind directives stay untouched. */
 export function readStylesheet(relativePath: string): string {
-  let text = sheetCache.get(relativePath);
-  if (text === undefined) {
-    text = readFileSync(resolve(process.cwd(), relativePath), "utf8");
-    sheetCache.set(relativePath, text);
-  }
+  return readLocalSheet(resolve(process.cwd(), relativePath), new Set());
+}
+
+function readLocalSheet(file: string, active: Set<string>): string {
+  const cached = sheetCache.get(file);
+  if (cached !== undefined) return cached;
+  if (active.has(file)) throw new Error('Circular stylesheet import: ' + file);
+  active.add(file);
+  const text = readFileSync(file, "utf8").replace(
+    /^@import\s+["'](\.\.?\/[^"']+\.css)["'];[ \t]*$/gm,
+    (_, specifier: string) => readLocalSheet(resolve(dirname(file), specifier), active)
+  );
+  active.delete(file);
+  sheetCache.set(file, text);
   return text;
 }
 
