@@ -53,6 +53,35 @@ describe("diffSkillSpecs", () => {
     expect(diffSkillSpecs(before, after).parsing).toMatchObject([{ id: "a", kind: "removed" }, { id: "b", kind: "changed" }, { id: "c", kind: "added" }]);
     expect(diffSkillSpecs(before, structuredClone(before)).parsing).toEqual([]);
   });
+  it("distinguishes extractor reordering from insertion and deletion", () => {
+    const spec = (...ids: string[]): SkillSpec => ({ ...base, parsing: { schemaVersion: "parsing/v1",
+      extractors: ids.map((id) => ({ id, pattern: "(?P<value>.+)", fields: { value: { type: "string" } } })) } });
+    const before = spec("a", "b", "c");
+    expect(diffSkillSpecs(before, spec("b", "d", "c")).parsingOrder).toEqual([]);
+    const reordered = diffSkillSpecs(before, spec("b", "c", "a"));
+    expect(reordered.parsing).toEqual([]);
+    expect(reordered.parsingOrder).toEqual([{ field: "extractorOrder", before: ["a", "b", "c"], after: ["b", "c", "a"] }]);
+    expect(reordered.counts.parsing).toBe(1);
+  });
+  it("compares frames, registers and maps independently by ID, ignoring object key order", () => {
+    const parsing = { schemaVersion: "parsing/v1" as const, extractors: [] };
+    const register = { width: 8 as const, fields: [] };
+    const before: SkillSpec = { ...base, parsing: { ...parsing, frames: { status: { fields: [], endian: "big" } },
+      registers: { status: register, old: register }, registerMaps: { status: { selectBy: "code", cases: { ok: "status", bad: "old" } } } } };
+    const reordered: SkillSpec = { ...base, parsing: { ...before.parsing!, registers: { old: register, status: register },
+      registerMaps: { status: { cases: { bad: "old", ok: "status" }, selectBy: "code" } } } };
+    expect(diffSkillSpecs(before, reordered).decoding).toEqual([]);
+    const after: SkillSpec = { ...base, parsing: { ...parsing, frames: { status: { fields: [], endian: "little" } },
+      registers: { status: register, next: register }, registerMaps: { status: { selectBy: "code", cases: { ok: "status", bad: "next" } } } } };
+    const diff = diffSkillSpecs(before, after);
+    expect(diff.counts.decoding).toBe(4);
+    expect(diff.decoding).toMatchObject([
+      { type: "frames", id: "status", kind: "changed", fields: [{ field: "endian", before: "big", after: "little" }] },
+      { type: "registers", id: "old", kind: "removed" },
+      { type: "registers", id: "next", kind: "added" },
+      { type: "registerMaps", id: "status", kind: "changed", fields: [{ field: "cases" }] }
+    ]);
+  });
   it("includes default source snapshot changes in the publication review", () => {
     expect(diffSkillSpecs(base, { ...base, defaultSourceSnapshotId: "snapshot" }).source)
       .toEqual([{ field: "defaultSourceSnapshotId", before: undefined, after: "snapshot" }]);

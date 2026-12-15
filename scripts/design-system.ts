@@ -151,6 +151,7 @@ const surfaces = new Set([
   "src/features/log-skills/ExtractorBuilder.tsx",
   "src/features/log-skills/FileApplicabilitySection.tsx",
   "src/features/log-skills/FormatProfileForm.tsx",
+  "src/features/log-skills/FrameEditor.tsx",
   "src/features/log-skills/IntegrationCredentials.tsx",
   "src/features/log-skills/IntegrationSection.tsx",
   "src/features/log-skills/KnowledgeSection.tsx",
@@ -161,6 +162,7 @@ const surfaces = new Set([
   "src/features/log-skills/SkillDryRunDrawer.tsx",
   "src/features/log-skills/SkillIdentityDialog.tsx",
   "src/features/log-skills/SkillPackageDialogs.tsx",
+  "src/features/log-skills/SkillSamplePane.tsx",
   "src/features/log-skills/SkillWebhookEditor.tsx",
   "src/features/log-skills/SkillWorkspace.tsx",
   "src/features/log-skills/SourceSnapshots.tsx",
@@ -240,6 +242,12 @@ const components = new Set([
   "Alert", "Empty", "Result", "Skeleton", "Spin", "Flex", "Space", "Divider"
 ]);
 
+// Each dense editor maps one native toggle over its bytes or visible lines.
+const selectionButtons = new Map([
+  ["src/features/log-skills/FrameEditor.tsx", "skill-frame-byte"],
+  ["src/features/log-skills/SkillSamplePane.tsx", "skill-sample-line skill-sample-line--selectable"]
+]);
+
 // Keep the provider off the app entry and out of unrelated feature modules.
 // Disallow deep imports, global resets and a second primitive family on migrated surfaces.
 export function scanDesignSystem(file: string, content: string): UiViolation[] {
@@ -258,6 +266,7 @@ export function scanDesignSystem(file: string, content: string): UiViolation[] {
   };
   let hasProvider = false;
   let hasFilePicker = false;
+  let selectionClass = selectionButtons.get(file);
   function visit(node: ts.Node) {
     const specifier = ts.isImportDeclaration(node) || ts.isExportDeclaration(node) ? node.moduleSpecifier :
       ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
@@ -270,7 +279,11 @@ export function scanDesignSystem(file: string, content: string): UiViolation[] {
           const clause = node.importClause;
           const bindings = clause?.namedBindings;
           if (clause?.name || !bindings || !ts.isNamedImports(bindings) ||
-              bindings.elements.some(item => !item.isTypeOnly && !components.has((item.propertyName ?? item.name).text))) {
+              bindings.elements.some(item => {
+                const control = (item.propertyName ?? item.name).text;
+                if (control === "Tooltip" && file === "src/features/log-skills/SkillWorkspace.tsx") return false;
+                return !item.isTypeOnly && !components.has(control);
+              })) {
             report(specifier, "Use named approved controls only");
           }
         } else if (!((name === "antd" && (file === provider || designTest)) ||
@@ -300,8 +313,14 @@ export function scanDesignSystem(file: string, content: string): UiViolation[] {
           prop.initializer && ts.isStringLiteral(prop.initializer) && prop.initializer.text === "file");
       const picker = tag === "input" && !hasFilePicker && (sharedPicker || memberPicker);
       if (picker) hasFilePicker = true;
+      const literal = (name: string, value: string) => attributes.some(prop => ts.isJsxAttribute(prop) &&
+        prop.name.getText(source) === name && prop.initializer && ts.isStringLiteral(prop.initializer) && prop.initializer.text === value);
+      const selection = tag === "button" && selectionClass !== undefined && !attributes.some(ts.isJsxSpreadAttribute) &&
+        literal("type", "button") && literal("className", selectionClass) && attributes.some(prop =>
+          ts.isJsxAttribute(prop) && prop.name.getText(source) === "aria-pressed" && prop.initializer && ts.isJsxExpression(prop.initializer));
+      if (selection) selectionClass = undefined;
       // Definition previews intentionally retain semantic tables with ProjectTree row groups.
-      if ((!picker && ["button", "input", "textarea"].includes(tag)) ||
+      if ((!picker && !selection && ["button", "input", "textarea"].includes(tag)) ||
           (tag === "table" && file.endsWith("/ProjectReviewRolesPanel.tsx"))) {
         report(node, "Native control " + tag);
       }

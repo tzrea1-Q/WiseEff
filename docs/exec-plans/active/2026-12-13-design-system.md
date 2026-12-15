@@ -69,6 +69,12 @@ Prefer Ant Design 6 on new lazy business surfaces. Keep React data ownership, ro
 2. Use Ant controls for flat multi-select lists in organization management. Enable bulk selection explicitly for members and teams. Retain separate project and role choices, preview, confirmation and server authorization. Test stale invitation presets and permission changes.
 3. Group destructive menu actions, reset stale acknowledgements, retain retry focus and reuse section states. Keep both themes, keyboard paths, entry size and required CI under review. The inventory drops from 520 to 513 using the batch seven counting rules. Revert the shared controls, call sites and inventory together. No API or database migration.
 
+## P4 batch nine · Log skill editors
+
+1. Start at 9757a22. Migrate frame controls, sample actions and workspace hints. Keep one native toggle template per dense selection surface and two semantic tables. Check keyboard navigation, repeat items, stale confirmations and the existing shared-frame render budget.
+2. Page the loaded sample in groups of 100 lines. Test navigation to line 5,000, repeated cross-page hits, read-only access and replacement followed by a failed read. Compare frame, register and mapping definitions by ID and show changes in extractor sequence. Check comparison direction and publish review.
+3. Check both themes, the compact desktop, the production entry and required CI. The inventory drops from 513 to 402 using the batch seven rules. Revert the editors, provider fallback, generated styles and inventory together if necessary. No API or database migration.
+
 ## Documentation Impact Matrix
 
 | Reader | Impact |

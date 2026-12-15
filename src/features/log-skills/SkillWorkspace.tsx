@@ -1,4 +1,4 @@
-import { Button, Input, Tag } from "antd";
+import { Button, Input, Tag, Tooltip } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
 import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentType } from "react";
@@ -8,7 +8,6 @@ import { ModalDialog } from "@/components/common/ModalDialog";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { SelectControl } from "@/components/common/SelectControl";
 import { SectionEmpty, SectionError, SectionSkeleton } from "@/components/common/SectionState";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { ViewSwitch } from "@/components/ui/view-switch";
 import { TabPanel } from "@/components/ui/tab-panel";
 import { DataTable } from "@/components/admin/DataTable";
@@ -188,8 +187,9 @@ function Overview({ skill, spec, setSpec, disabled, stats, fieldErrors, sample, 
         aria-invalid={!!fieldErrors?.[field]} aria-describedby={`skill-${field}-help${fieldErrors?.[field] ? ` skill-${field}-error` : ""}`}
         onChange={(event) => { const next = { ...spec }; if (event.target.value) next[field] = Number(event.target.value); else delete next[field]; setSpec(next); }} /></label>
         <div className="skill-budget-help"><span id={`skill-${field}-help`}>最小 {field === "tokenBudget" ? Math.min(4096, skill.budgetCaps?.tokenBudget ?? 4096) : 1}，{skill.budgetCaps ? `上限 ${skill.budgetCaps[field]}` : "上限由服务器校验"}</span>
-          {field === "tokenBudget" ? <TooltipProvider><Tooltip><TooltipTrigger asChild><Button {...actionStyle("ghost", "sm")} htmlType="button" aria-label="令牌预算说明">说明</Button></TooltipTrigger>
-            <TooltipContent>每次模型调用前检查累计令牌用量，单次调用可能超出预算；留空使用平台默认预算。</TooltipContent></Tooltip></TooltipProvider> : null}
+          {field === "tokenBudget" ? <Tooltip trigger={["hover", "focus"]} title="每次模型调用前检查累计令牌用量，单次调用可能超出预算；留空使用平台默认预算。">
+            <Button {...actionStyle("ghost", "sm")} htmlType="button" aria-label="令牌预算说明">说明</Button>
+          </Tooltip> : null}
         </div>
         {fieldErrors?.[field] ? <p id={`skill-${field}-error`} role="alert" className="skill-field-error">{fieldErrors[field]}</p> : null}
       </div>)}
@@ -202,24 +202,32 @@ function Overview({ skill, spec, setSpec, disabled, stats, fieldErrors, sample, 
 
 function Versions({ skill, revisions, disabled, onRestore, repository, apiMode, canEdit, dirty }: SectionProps) {
   const [exportOpen, setExportOpen] = useState(false);
-  const [leftId, setLeftId] = useState(revisions.find((r) => r.status === "superseded")?.id ?? skill.currentRevision.id);
-  const [rightId, setRightId] = useState<string | null>(null);
-  const left = revisions.find((r) => r.id === leftId) ?? skill.currentRevision;
-  const right = revisions.find((r) => r.id === rightId) ?? skill.currentRevision;
+  const previous = revisions.find((r) => r.status === "superseded");
+  // A save replaces the draft ID. Track the user's choice of draft across saves.
+  type Choice = Pick<SkillRevision, "status" | "id">;
+  const [before, selectBefore] = useState<Choice>();
+  const [after, selectAfter] = useState<Choice>();
+  const byId = (id: string) => revisions.find((r) => r.id === id) ?? skill.currentRevision;
+  const resolve = (choice: Choice) => choice.status === "draft" ? skill.draft ?? skill.currentRevision : byId(choice.id);
+  const left = before ? resolve(before) : previous ?? skill.currentRevision;
+  const right = after ? resolve(after) : (!previous && skill.draft) || skill.currentRevision;
+  const options = revisions.map((r) => ({ value: r.id, label: `v${r.number} · ${status[r.status]}` }));
   return <section className="skill-section" aria-label="版本"><header className="flex items-center justify-between gap-3"><h2>版本</h2>
     {apiMode && canEdit ? <Button {...actionStyle("outline")} htmlType="button" disabled={disabled || !repository?.exportSkillPackage} onClick={() => setExportOpen(true)}>导出技能包</Button> : null}</header>
     {exportOpen && repository ? <ExportSkillPackageDialog skill={skill} dirty={dirty} repository={repository} onDismiss={() => setExportOpen(false)} /> : null}
     <DataTable rows={revisions} rowKey={(r) => r.id} ariaLabel="技能版本历史" selectedRowKey={left.id} columns={[
-      { key: "number", header: "版本", render: (r) => <Button {...actionStyle("link", "sm")} htmlType="button" onClick={() => { setLeftId(r.id); setRightId(null); }}>v{r.number}</Button> },
+      { key: "number", header: "版本", render: (r) => <Button {...actionStyle("link", "sm")} htmlType="button" onClick={() => { selectBefore(r); selectAfter(skill.currentRevision); }}>v{r.number}</Button> },
       { key: "status", header: "状态", render: (r) => <Tag>{status[r.status]}</Tag> },
       { key: "publishedAt", header: "发布时间", render: (r) => time(r.publishedAt) },
       { key: "publisher", header: "发布者", render: (r) => r.status === "draft" ? "尚未发布" : historicalIdentityLabel(r.historicalAttribution?.actors.published_by_user_id) },
       { key: "restore", header: "操作", render: (r) => r.status === "superseded" ? <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={disabled} onClick={() => onRestore(r)}>回滚到此版本</Button> : null }
     ]} />
-    {revisions.length >= 2 ? <><div className="skill-compare-selectors">{(["left", "right"] as const).map((side) => <label key={side}>{side === "left" ? "变更前版本" : "变更后版本"}
-      <SelectControl value={side === "left" ? left.id : right.id} ariaLabel={side === "left" ? "变更前版本" : "变更后版本"}
-        onValueChange={side === "left" ? setLeftId : (id) => setRightId(id === skill.currentRevision.id ? null : id)} options={revisions.map((r) => ({ value: r.id, label: `v${r.number} · ${status[r.status]}` }))} />
-    </label>)}</div><SkillSpecDiff before={left.spec} after={right.spec} /></> : null}
+    {revisions.length >= 2 ? <><div className="skill-compare-selectors">
+      <label>变更前版本<SelectControl value={left.id} ariaLabel="变更前版本" onValueChange={(id) => selectBefore(byId(id))} options={options} /></label>
+      <Button {...actionStyle("outline")} htmlType="button" disabled={left.id === right.id}
+        onClick={() => { selectBefore(right); selectAfter(left); }}>交换版本</Button>
+      <label>变更后版本<SelectControl value={right.id} ariaLabel="变更后版本" onValueChange={(id) => selectAfter(byId(id))} options={options} /></label>
+    </div><SkillSpecDiff before={left.spec} after={right.spec} /></> : null}
   </section>;
 }
 
@@ -237,30 +245,35 @@ export function SkillWorkspace({ skillId, search, repository, apiMode, canEdit, 
   canOpenKnowledge?: boolean;
 }) {
   const [skill, setSkill] = useState<AnalysisSkill | null>(null);
-  const [sample, setSample] = useState<SkillSample | null>(null);
+  const [loadedSample, setSample] = useState<{ sample: SkillSample; repository: typeof repository; apiMode: boolean } | null>(null);
+  const sample = loadedSample?.sample.skillId === skillId && loadedSample.repository === repository && loadedSample.apiMode === apiMode
+    ? loadedSample.sample : null;
   const [highlight, setHighlight] = useState({ line: null as number | null, request: 0 });
   const [selectedLine, setSelectedLine] = useState<number | null>(null);
-  const updateSample = useCallback((next: SkillSample | null) => { setSample(next); setHighlight((value) => ({ ...value, line: null })); setSelectedLine(null); }, []);
+  const updateSample = useCallback((next: SkillSample | null) => {
+    setSample(next && { sample: next, repository, apiMode });
+    setHighlight((value) => ({ ...value, line: null }));
+    setSelectedLine(null);
+  }, [repository, apiMode]);
   const [spec, setSpec] = useState<SkillSpec>({ schemaVersion: "skill/v1" });
   const [procedureEdited, setProcedureEdited] = useState(false);
   const [testExecution, setTestExecution] = useState<{ specKey: string; run: ParseTestRun } | null>(null);
   const [testsRunning, setTestsRunning] = useState(false);
   const [testError, setTestError] = useState<{ specKey: string; message: string } | null>(null);
-  const parseTestError = testError?.specKey === specJson(spec) ? testError.message : undefined;
+  const specKey = useMemo(() => specJson(spec), [spec]);
+  const parseTestError = testError?.specKey === specKey ? testError.message : undefined;
   const [testsEditorInvalid, setTestsEditorInvalid] = useState(false);
-  const parseTestRun = !testsEditorInvalid && testExecution?.specKey === specJson(spec) ? testExecution.run : null;
+  const parseTestRun = !testsEditorInvalid && testExecution?.specKey === specKey ? testExecution.run : null;
   const [parsingYamlDraft, setParsingYamlDraft] = useState<string | null>(null);
   const [editReset, setEditReset] = useState(0);
-  const testsInvalid = testsEditorInvalid || !parseTestsSchema.safeParse(spec.parseTests ?? []).success;
+  const testsInvalid = useMemo(() => testsEditorInvalid || !parseTestsSchema.safeParse(spec.parseTests ?? []).success,
+    [testsEditorInvalid, spec.parseTests]);
   const [formatValid, setFormatValid] = useState(true);
   const [webhookDirty, setWebhookDirty] = useState(false);
   const [retainedSections, setRetainedSections] = useState<string[]>([]);
   const [editorReset, setEditorReset] = useState(0);
-  const parsingYaml = parsingYamlDraft ?? stringify(spec.parsing ?? { schemaVersion: "parsing/v1", extractors: [] });
-  const yamlInvalid = useMemo(() => {
-    const parsed = parseParsingYaml(parsingYaml);
-    return !!parsed.error || !parsingSpecSchema.safeParse(parsed.value).success;
-  }, [parsingYaml]);
+  const parsingYaml = useMemo(() => parsingYamlDraft ?? stringify(spec.parsing ?? { schemaVersion: "parsing/v1", extractors: [] }),
+    [parsingYamlDraft, spec.parsing]);
   const signalsInvalid = useMemo(() => !logSkillSpecSchema.safeParse(spec).success, [spec]);
   const [revisions, setRevisions] = useState<SkillRevision[]>([]);
   const [stats, setStats] = useState<SectionProps["stats"]>();
@@ -284,11 +297,15 @@ export function SkillWorkspace({ skillId, search, repository, apiMode, canEdit, 
   const [publishOpen, setPublishOpen] = useState(false);
   const [dryRunOpen, setDryRunOpen] = useState(false);
   const [dryRun, setDryRun] = useState<SkillDryRun | null>(null);
-  const [confirm, setConfirm] = useState<{ title: string; description: string; action: () => void; confirmLabel?: string; tone?: "danger" } | null>(null);
+  const [confirm, setConfirm] = useState<{ title: string; description: string; action: () => void; editContext?: { repository: typeof repository; skillId: string }; confirmLabel?: string; tone?: "danger" } | null>(null);
+  if (confirm?.editContext && (!apiMode || !canEdit || confirm.editContext.repository !== repository || confirm.editContext.skillId !== skillId)) {
+    setConfirm(null);
+  }
   const leaveDecision = useRef<{ promise: Promise<boolean>; resolve: (allowed: boolean) => void } | null>(null);
   const sectionNavigation = useRef(false);
   const base = skill?.draft ?? skill?.currentRevision;
-  const dirty = !deleted && !!base && (specJson(spec) !== specJson(base.spec) || parsingYamlDraft !== null || !formatValid);
+  const baseKey = useMemo(() => base && specJson(base.spec), [base]);
+  const dirty = !deleted && !!base && (specKey !== baseKey || parsingYamlDraft !== null || !formatValid);
   const disabled = !apiMode || !canEdit || pending;
   const [lastTestTab, setLastTestTab] = useState<"parse" | "cases">("parse");
   useEffect(() => {
@@ -304,8 +321,9 @@ export function SkillWorkspace({ skillId, search, repository, apiMode, canEdit, 
     const result = parsingSpecSchema.safeParse(parsed.value);
     return !parsed.error && result.success ? result.data : null;
   }, [parsingYaml]);
-  const sampleSkillMatched = !!sample && logSkillSpecSchema.safeParse({ schemaVersion: "skill/v1", files: spec.files }).success
-    && matchSkillFile(spec.files, sample.contentFilePath ?? sample.fileName).skillMatched;
+  const yamlInvalid = !highlightSpec;
+  const sampleSkillMatched = useMemo(() => !!sample && logSkillSpecSchema.safeParse({ schemaVersion: "skill/v1", files: spec.files }).success
+    && matchSkillFile(spec.files, sample.contentFilePath ?? sample.fileName).skillMatched, [sample, spec.files]);
   const [highlightOutcome, setHighlightOutcome] = useState<{ yaml: string; sample: SkillSample; files: SkillSpec["files"]; preview?: ParsePreview; error?: string } | null>(null);
   const currentHighlights = sampleSkillMatched && highlightOutcome?.yaml === parsingYaml && highlightOutcome.sample === sample && highlightOutcome.files === spec.files ? highlightOutcome : null;
   useEffect(() => {
@@ -401,11 +419,11 @@ export function SkillWorkspace({ skillId, search, repository, apiMode, canEdit, 
     setTestsRunning(true); setTestError(null);
     try {
       const result = await repository.runSkillParseTests(skillId, spec);
-      setTestExecution({ specKey: specJson(spec), run: result });
-    } catch { setTestExecution(null); setTestError({ specKey: specJson(spec), message: "解析测试暂时无法运行，请重试。仍可发布技能。" }); }
+      setTestExecution({ specKey, run: result });
+    } catch { setTestExecution(null); setTestError({ specKey, message: "解析测试暂时无法运行，请重试。仍可发布技能。" }); }
     finally { setTestsRunning(false); }
   };
-  const ask = (title: string, description: string, action: () => void, confirmLabel?: string) => setConfirm({ title, description, action, confirmLabel, tone: confirmLabel ? "danger" : undefined });
+  const ask = (title: string, description: string, action: () => void, confirmLabel?: string) => setConfirm({ title, description, action, editContext: { repository, skillId }, confirmLabel, tone: confirmLabel ? "danger" : undefined });
   const switchSection = (id: string, tab?: "parse" | "cases") => {
     setError("");
     const query = new URLSearchParams(search); query.set("section", id);
@@ -442,15 +460,14 @@ export function SkillWorkspace({ skillId, search, repository, apiMode, canEdit, 
       toolbar={<header className="skill-workspace-header"><Button {...actionStyle("link")} href={withOrganizationScope("/log-admin?tab=skills", new URLSearchParams(search).get("organizationId") ?? undefined)} onClick={(event) => { if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { event.preventDefault(); back(); } }}>← 分析技能</Button>
         <div className="skill-workspace-identity"><h1 title={skill.name}>{skill.name}</h1><Tag role="status">{workspaceStatus}</Tag></div>
         {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Disabled buttons cannot receive focus; the wrapper exposes their reason to keyboard users. */}
-        {apiMode && canEdit ? <TooltipProvider><Tooltip><TooltipTrigger asChild><span className="skill-dry-run-action" tabIndex={dryRunReason ? 0 : undefined}>
+        {apiMode && canEdit ? <Tooltip trigger={["hover", "focus"]} title={dryRunReason || null}><span className="skill-dry-run-action" tabIndex={dryRunReason ? 0 : undefined}>
           <span className="sr-only" id="skill-dry-run-reason">{dryRunReason}</span><Button {...actionStyle("outline")} htmlType="button" disabled={!!dryRunReason}
           aria-describedby={dryRunReason ? "skill-dry-run-reason" : undefined} onClick={() => {
             if (dryRun?.status === "processing") { setDryRunOpen(true); return; }
             void run(async () => {
               await startDryRun();
             });
-          }}>{dryRun?.status === "processing" ? "查看试运行" : "试运行"}</Button></span></TooltipTrigger>
-          {dryRunReason ? <TooltipContent>{dryRunReason}</TooltipContent> : null}</Tooltip></TooltipProvider> : null}
+          }}>{dryRun?.status === "processing" ? "查看试运行" : "试运行"}</Button></span></Tooltip> : null}
         <div className="skill-draft-actions-slot">{skill.draft || dirty ? <div className="skill-draft-bar" role="group" aria-label="未发布更改">
           {skill.currentRevision.status === "draft" && repository?.previewSkillDeletion ? <Button {...actionStyle("ghost")} htmlType="button" disabled={disabled} onClick={() => setDeletionOpen(true)}>彻底删除…</Button> : <Button {...actionStyle("ghost")} htmlType="button" disabled={disabled || (skill.currentRevision.status === "draft" && !dirty)} onClick={() => ask("放弃草稿？", skill.currentRevision.status === "draft" ? "将放弃未保存的更改，保留已导入的首个草稿。" : skill.draft ? "将删除已保存的草稿并放弃未保存的更改，当前发布版本不受影响。" : "将放弃未保存的更改，当前发布版本不受影响。", () => {
             if (skill.currentRevision.status === "draft") { setSpec(structuredClone((skill.draft ?? skill.currentRevision).spec)); setProcedureEdited(false); setParsingYamlDraft(null); setFormatValid(true); setEditorReset((value) => value + 1); setEditReset((generation) => generation + 1); return; }
@@ -471,7 +488,7 @@ export function SkillWorkspace({ skillId, search, repository, apiMode, canEdit, 
         return <div key={section.id} hidden={section.id !== selected.id}><Section key={section.id === "tests" || section.id === "procedure" ? `${section.id}:${skillId}:${editReset}` : section.id === "parsing" ? `parsing-${editorReset}` : `${section.id}:${skillId}`} skill={skill} spec={spec} setSpec={(next) => { if (section.id === "procedure") setProcedureEdited(true); setSpec(next); setFieldErrors({}); }} disabled={disabled} stats={stats} revisions={revisions} fieldErrors={{ ...fieldErrors, ...budgetErrors }}
         onSectionChange={switchSection} procedureEdited={procedureEdited}
         testTab={new URLSearchParams(search).get("tab") === "cases" ? "cases" : "parse"} onTestTabChange={(tab) => switchSection("tests", tab)}
-        sample={sample?.skillId === skillId ? sample : null} selectedLine={selectedLine} onLineSelect={setSelectedLine} onProfileValidityChange={setFormatValid}
+        sample={sample} selectedLine={selectedLine} onLineSelect={setSelectedLine} onProfileValidityChange={setFormatValid}
         parseTestRun={parseTestRun} testsRunning={testsRunning} testRunDisabled={yamlInvalid || testsInvalid || signalsInvalid || !formatValid} parseTestError={parseTestError} onRunTests={() => void run(executeTests)} onTestValidityChange={setTestsEditorInvalid}
         onSignalHit={(line) => setHighlight((value) => ({ line, request: value.request + 1 }))}
         parsingYaml={parsingYaml} onParsingYamlChange={(text) => {

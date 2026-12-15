@@ -1,0 +1,31 @@
+.skill-sample-pane {
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.skill-sample-pane .skill-sample-content {
+  min-height: calc(var(--space-8) * 4);
+}
+
+.skill-sample-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  font-variant-numeric: tabular-nums;
+}
+
+.skill-sample-nav .we-ant-input {
+  width: calc(var(--space-10) * 2);
+}
+
+.skill-sample-pane .skill-extractor-matches {
+  max-width: 45%;
+  flex-wrap: wrap;
+  align-content: start;
+}
+
+.skill-sample-content > div:focus-visible {
+  outline: calc(var(--stroke-hairline) * 2) solid var(--ring);
+  outline-offset: calc(-2 * var(--stroke-hairline));
+}

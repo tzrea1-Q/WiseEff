@@ -152,7 +152,7 @@ describe("signal authoring", () => {
       registerMaps: { charger: { selectBy: "addr", cases: { "0x0C": "REG0C" } } },
       extractors: [{ id: "dump", pattern: "addr=(?<addr>\\S+) val=(?<val>\\S+)", fields: { addr: { type: "uint" }, val: { type: "uint", decode: { registerMap: "charger" } } } }] };
     spec.signalRules!.rules[0].anyOf = [{ type: "text", pattern: "timeout" }];
-    const sample = { ...mockSkillSample, content: "unmatched\naddr=0x0C val=0x20", lineCount: 2 };
+    const sample = { ...mockSkillSample, skillId: "s", content: "unmatched\naddr=0x0C val=0x20", lineCount: 2 };
     const onChange = vi.fn();
     const signalPreview = vi.fn<NonNullable<SkillWorkspaceRepository["signalPreview"]>>(async (_id, input) => ({ ...result,
       hits: input.signalRules.rules[0].anyOf.some((condition) => condition.type === "field" && condition.field === "dump.val.fields.CHRG_FAULT.meaning" && condition.value === "thermal_shutdown")

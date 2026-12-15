@@ -47,10 +47,43 @@ describe("frame workspace", () => {
     await userEvent.click(screen.getByRole("button", { name: "删除帧字段 1" }));
     expect(onChange).not.toHaveBeenCalled();
     const dialog = screen.getByRole("dialog", { name: "删除帧字段？" });
+    expect(dialog).toHaveTextContent("字段「size」将从帧「packet」中移除。");
     expect(within(dialog).getByRole("button", { name: "删除帧字段" })).toHaveClass("danger");
     await userEvent.click(within(dialog).getByRole("button", { name: "删除帧字段" }));
     expect(onChange.mock.lastCall![0].frames.packet.fields).toEqual(spec.frames!.packet.fields.slice(1));
   });
+
+  it("drops stale confirmations when a frame changes or the editor becomes read-only", async () => {
+    const onChange = vi.fn();
+    const props = { spec, onChange, disabled: false, events: [], pending: false };
+    const { rerender } = render(<FrameEditor {...props} />);
+    const remove = screen.getByRole("button", { name: "删除帧" });
+    expect(remove).toHaveAttribute("type", "button");
+    expect(remove).toHaveAttribute("data-destructive", "true");
+    await userEvent.click(remove);
+    expect(screen.getByRole("dialog")).toHaveTextContent("帧「packet」及其全部字段将从当前草稿中移除。");
+    rerender(<FrameEditor {...props} disabled />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(remove).toBeDisabled();
+    rerender(<FrameEditor {...props} />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "删除帧字段 2" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("payload");
+    rerender(<FrameEditor {...props} spec={structuredClone(spec)} />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("keeps the moved field selected and does not select a row on cancelled delete", async () => {
+    editor();
+    await userEvent.click(screen.getByRole("button", { name: "帧字段 3 上移" }));
+    expect(screen.getByLabelText("帧字段 2 名称")).toHaveValue("status");
+    expect(screen.getByRole("button", { name: "选择帧字段 status" })).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(screen.getByRole("button", { name: "删除帧字段 1" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "取消" }));
+    expect(screen.getByRole("button", { name: "选择帧字段 status" })).toHaveAttribute("aria-pressed", "true");
+  });
+
   it("renders the exact F0–F7 shared-reference graph quickly with one length calculation per definition", () => {
     const reads: Record<string, number> = {};
     const frames: NonNullable<Parsing["frames"]> = Object.fromEntries(Array.from({ length: 8 }, (_, level) => {
@@ -157,6 +190,48 @@ describe("frame workspace", () => {
     expect(screen.getByRole("status", { name: "sum 校验状态" })).toHaveTextContent("✓ 校验通过 · 期望 85 / 实际 85");
   });
 
+  it("uses one tab stop for read-only byte inspection and activates repeated fields by keyboard", async () => {
+    editor(pdPreview.events.filter((event) => event.line === 1), pdSpec, true);
+    const hex = screen.getByRole("group", { name: "帧十六进制视图" });
+    const bytes = within(hex).getAllByRole("button");
+    const stops = () => bytes.filter((byte) => byte.tabIndex === 0);
+    expect(stops()).toEqual([bytes[0]]);
+    bytes[0].focus();
+    await userEvent.keyboard("{ArrowDown}{ArrowRight}{ArrowRight}");
+    expect(bytes[6]).toHaveFocus();
+    expect(stops()).toEqual([bytes[6]]);
+    expect(within(hex).queryByRole("button", { pressed: true })).toBeNull();
+    await userEvent.keyboard("{Enter}");
+    expect(within(hex).getAllByRole("button", { pressed: true })).toEqual(bytes.slice(6));
+    await userEvent.keyboard("{Home}{ArrowUp}{End} ");
+    expect(bytes[3]).toHaveFocus();
+    expect(within(hex).getAllByRole("button", { pressed: true })).toEqual(bytes.slice(2, 6));
+    await userEvent.keyboard("{Control>}{End}{/Control}");
+    expect(bytes[9]).toHaveFocus();
+    await userEvent.tab({ shift: true });
+    expect(hex).not.toContainElement(document.activeElement as HTMLElement);
+    await userEvent.tab();
+    expect(bytes[9]).toHaveFocus();
+  });
+
+  it("skips bytes without a decoded field, including a missing first field", async () => {
+    const events = structuredClone(preview.events);
+    const frame = events[0].fields.data;
+    if (!frame || typeof frame !== "object" || !("fields" in frame) || !frame.fields) throw new Error("Missing frame fixture");
+    delete frame.fields.size;
+    delete frame.fields.status;
+    editor(events);
+    const bytes = within(screen.getByRole("group", { name: "帧十六进制视图" })).getAllByRole("button");
+    expect(bytes[0]).toBeDisabled();
+    expect(bytes[3]).toBeDisabled();
+    expect(bytes.filter((byte) => byte.tabIndex === 0)).toEqual([bytes[1]]);
+    bytes[1].focus();
+    await userEvent.keyboard("{End}{ArrowRight}");
+    expect(bytes[4]).toHaveFocus();
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(bytes[2]).toHaveFocus();
+  });
+
   it("shows a failing checksum inline and safely defaults to four bytes per row before measuring", () => {
     const result = structuredClone(preview);
     const data = result.events[0].fields.data;
@@ -201,6 +276,11 @@ describe("frame workspace", () => {
     width = 200; act(() => resize());
     expect(rowSizes()).toEqual([4, 4, 2]);
     expect(gutters()).toEqual(["0000", "0004", "0008"]);
+    const resized = within(hex).getAllByRole("button");
+    expect(resized.filter((byte) => byte.tabIndex === 0)).toEqual([resized[2]]);
+    resized[2].focus();
+    await userEvent.keyboard("{ArrowDown}");
+    expect(resized[6]).toHaveFocus();
     await userEvent.click(within(hex).getByRole("button", { name: "字节 8：02，字段 objects，重复项 1" }));
     expect(within(hex).getAllByRole("button", { pressed: true })).toHaveLength(4);
     unmount(); expect(disconnect).toHaveBeenCalled();
