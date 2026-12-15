@@ -1,5 +1,5 @@
 import type { ComponentProps, ReactNode } from "react";
-import { createContext, lazy, Suspense, useContext, useEffect, useMemo } from "react";
+import { createContext, useContext, useEffect, useMemo } from "react";
 import {
   CopilotChatConfigurationProvider,
   CopilotChatInput,
@@ -19,6 +19,8 @@ import { XiaozeChatScrollView } from "./XiaozeChatScrollView";
 import { XiaozeCopilotPopup } from "./XiaozeCopilotPopup";
 import { XiaozePopupOpenPolicy } from "./XiaozePopupOpenPolicy";
 import { XiaozeMessageView } from "./XiaozeMessageView";
+import type { XiaozeChatHeader } from "./XiaozeChatHeader";
+import { usePopupModule } from "./usePopupModule";
 import { XiaozeRunTimingCapture } from "./XiaozeRunTimingCapture";
 import { XiaozeRunTimingProvider } from "./XiaozeRunTimingContext";
 import { XiaozeRunStepsCapture } from "./XiaozeRunStepsCapture";
@@ -44,16 +46,20 @@ const XIAOZE_POPUP_LABELS = {
   chatDisclaimerText: "AI 可能会出错，重要决策请自行核实。"
 } as const;
 
-const XiaozeChatHeader = lazy(() => import("./XiaozeChatHeader").then(module => ({ default: module.XiaozeChatHeader })));
+const loadHeader = () => import("./XiaozeChatHeader");
+type HeaderProps = ComponentProps<typeof XiaozeChatHeader>;
 
-function renderXiaozePopupHeader(headerProps: ComponentProps<typeof XiaozeChatHeader>) {
+function HeaderSlot(headerProps: HeaderProps) {
+  const header = usePopupModule(loadHeader);
+  if (header === undefined) return headerProps.closeButton;
+  if (header === null) return <div role="alert">工具栏加载失败，请关闭后重新打开。{headerProps.closeButton}</div>;
   return <ErrorBoundary fallback={() => <div role="alert">工具栏加载失败，请刷新后重试。{headerProps.closeButton}</div>}>
-    <Suspense fallback={headerProps.closeButton}><XiaozeChatHeader {...headerProps} /></Suspense>
+    <header.XiaozeChatHeader {...headerProps} />
   </ErrorBoundary>;
 }
 
 const XIAOZE_POPUP_HEADER = {
-  children: renderXiaozePopupHeader
+  children: (headerProps: HeaderProps) => <HeaderSlot {...headerProps} />
 } as const;
 
 export type XiaozeProviderProps = {

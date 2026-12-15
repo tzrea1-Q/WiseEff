@@ -14,6 +14,12 @@ Prefer Ant Design 6 on new lazy business surfaces. Keep React data ownership, ro
 4. Block out-of-scope imports, resets, growing legacy usage and new pages bypassing templates. Check production entry dependencies and measure first visits. Run behavior tests, standards, build and desktop browser checks. Separate fixtures from API evidence. Require current CI.
 5. Follow with organization and members, parameter administration, project workbenches, debugging and source. Review CSS additions, rework, first visit and business results per batch. Remove dependencies after replacements and zero references. Revert the frontend change to roll back this batch.
 
+## P4 closeout 1 · Xiaoze #1683
+
+Measured independently from 1791be7, batch seven counts change from 40 to 7 in Xiaoze and 402 to 369 overall. Load conversation, toolbar and approval content on demand. Retain three lightweight launcher and hint buttons, two scrim and resize controls, and the streaming Markdown action and semantic table to protect startup and document semantics. Check decisions, expiry, revocation, retry, focus and history isolation. Revert the assistant, modal, styles, checks and inventory together. No data migration.
+
+On an empty thread keep the heading in view. Follow content growth only after messages arrive. Measure click to visible content separately from script transfer, including a close and reopen. The module slots publish loaded components directly so the loading indicator does not delay ready content.
+
 ## P4 batch 1 · Organization administration
 
 1. Baseline the production build at 00f25db. Keep the startup switcher, shared pickers and semantic file preview separate. Reuse list filters, settings save bars, guarded dialogs and the modal focus stack.
@@ -74,10 +80,6 @@ Prefer Ant Design 6 on new lazy business surfaces. Keep React data ownership, ro
 1. Start at 9757a22. Migrate frame controls, sample actions and workspace hints. Keep one native toggle template per dense selection surface and two semantic tables. Check keyboard navigation, repeat items, stale confirmations and the existing shared-frame render budget.
 2. Page the loaded sample in groups of 100 lines. Test navigation to line 5,000, repeated cross-page hits, read-only access and replacement followed by a failed read. Compare frame, register and mapping definitions by ID and show changes in extractor sequence. Check comparison direction and publish review.
 3. Check both themes, the compact desktop, the production entry and required CI. The inventory drops from 513 to 402 using the batch seven rules. Revert the editors, provider fallback, generated styles and inventory together if necessary. No API or database migration.
-
-## P4 closeout 1 · Xiaoze #1683
-
-From 1791be7, batch seven counts change from 40 to 7 in Xiaoze and 402 to 369 overall. Load conversation, toolbar and approval content on demand. Retain three lightweight launcher and hint buttons, two scrim and resize controls, and the streaming Markdown action and semantic table to protect startup and document semantics. Check decisions, expiry, revocation, retry, focus and history isolation. Revert the assistant, modal, styles, checks and inventory together. No data migration.
 
 ## Documentation Impact Matrix
 
