@@ -1,4 +1,4 @@
-import { useMemo, useSyncExternalStore } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 
 import {
   createConfigSetOpsSession,
@@ -8,11 +8,19 @@ import {
 
 export type UseConfigSetOpsSessionResult = ConfigSetOpsSnapshot & {
   session: ConfigSetOpsSession;
+  isCurrent: () => boolean;
 };
 
 /** React adapter over {@link createConfigSetOpsSession}. Prefer testing the session command interface. */
-export function useConfigSetOpsSession(): UseConfigSetOpsSessionResult {
-  const session = useMemo(() => createConfigSetOpsSession(), []);
+export function useConfigSetOpsSession(scope: string): UseConfigSetOpsSessionResult {
+  const { session } = useMemo(() => ({ scope, session: createConfigSetOpsSession() }), [scope]);
+  // Identity also distinguishes A → B → A while a mutation is in flight.
+  const active = useRef<ConfigSetOpsSession | null>(null);
+  useLayoutEffect(() => {
+    active.current = session;
+    return () => { active.current = null; };
+  }, [session]);
+  const isCurrent = useCallback(() => active.current === session, [session]);
   const snapshot = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot);
-  return { session, ...snapshot };
+  return { session, isCurrent, ...snapshot };
 }

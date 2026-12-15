@@ -537,7 +537,9 @@ Ant 按钮通过 actionStyle 指定用途、尺寸和操作标记，表单操作
 
 ### 参数管理
 
-目录筛选沿用 URL 状态，导入只保留一份草稿。重置时一并取消待执行的搜索、清空项目筛选，并将焦点送回搜索框。模块历史详情复用 DetailDrawer。保留项目树、分组表格和专业选择器的语义。新建和编辑模块的共用表单保持独立，避免调试页同步加载 Ant。
+目录筛选沿用 URL 状态，导入只保留一份草稿。重置时一并取消待执行的搜索、清空项目筛选，并将焦点送回搜索框。模块历史详情复用 DetailDrawer。保留项目树、分组表格和专业选择器的语义。ModuleAttributionTree 和 DebugModuleManagementDialog 都在按需加载 Ant 的功能内打开 ModuleCreateDialog 和 ModuleEditDialog。复用 ModuleDefinitionForm，保留单一受控草稿、可访问的校验提示和放弃保护。
+
+首页从汇总草稿跳转项目时按需加载 ProjectDestinationDialog。授权项目少于 20 个时直接列出，达到 20 个时使用 ProjectSelectControl。项目范围与接口分页保持独立。知识关联弹窗的 SearchField 仅触发查询，失败时清除过期结果、保留关键词。写入状态按定义和授权范围隔离。
 
 分页只影响显示。BatchRegistrationTable 每页渲染 20 行，勾选用于跨页批量编辑，登记请求以明确加入本批的主体为准，最多 128 项。参数导入向导默认每页 50 行。切页保留所有修改，按稳定标识提交。校验失败时先显示首个错误所在页，再将焦点移到出错位置。回归至少覆盖一项位于其他页的错误。
 

@@ -90,6 +90,19 @@ Of 35 uses at 1791be7, this batch replaces 11. One additional use in SessionSumm
 2. Page the loaded sample in groups of 100 lines. Test navigation to line 5,000, repeated cross-page hits, read-only access and replacement followed by a failed read. Compare frame, register and mapping definitions by ID and show changes in extractor sequence. Check comparison direction and publish review.
 3. Check both themes, the compact desktop, the production entry and required CI. The inventory drops from 513 to 402 using the batch seven rules. Revert the editors, provider fallback, generated styles and inventory together if necessary. No API or database migration.
 
+## P4 closeout 2A · Parameters and workbenches (#1684)
+
+Batch seven counting rules give 98 → 53 for this scope. The 45 removed uses include the shared module form used by debugging, the inspector and raw value editor, candidate rows, tooltips and knowledge linking. Keep editor validation and selection in the existing domain code. No production route was found for FieldInfoTip with ValueShapeFields, ParamAdminEmptyState, MetricCard or the tested DriverUploadSummaryDialog. They no longer need legacy primitives. No test or module was removed.
+
+| Remaining uses | Reason and verification |
+| --- | --- |
+| 23 tables | Initialization, import and parameter lists (6), module import (2), topology (2), include resolution (1), catalog and governance (6), charts (3), review (3). Preserve table semantics for grouped keyboard rows, accessible chart data and technical comparisons. Exercise cross-page selection and pinned diffs. |
+| 10 tree buttons | ModuleManagementTreeRows (2), DtsTopologyNavigator (1), TopologyTree (3), DtsNodeTreeView (1), WorkbenchStructureTree (1), CatalogModuleNavigator (2). Keep disclosure, selection, indentation and tree focus. No live route confirmed for DtsNodeTreeView, ProjectTopologyWorkspace with TopologyTree and BindingPropertyTable, or ProjectRiskChart. Retain pending equivalent coverage. |
+| 4 dashboard buttons | Two multi-line workbench cards, one roving hotspot row and one embedded disclosure. The route uses full-page insights. Keep the tested embedded variant and avoid eagerly importing Ant just for its toggle. |
+| 16 Radix elements | WorkbenchCommandBar (12) combines checked menuitemradio selection with permission-filtered commands. Check focus transfer to dialogs and Escape. SharedDtsiDependencies (4) hosts server search, page navigation and retries. Check close, scope changes and reference selection. Use RowActionMenu for ordinary commands. |
+
+Check PARAM-HOME-001, MOD-TREE-PARAM-001, PARAM-DTS-CONFIGSET-001, PARAM-DRAFT-EDIT-001, PARAM-CANONICAL-VALUE-WORKFLOW-001 and KB-IMPORT-001 against the existing browser coverage map. The same routes and operations apply. Component tests cover late responses, duplicate writes and failure recovery. Roll back this frontend change, inventory and documentation together. No API, permission or database changes.
+
 ## Documentation Impact Matrix
 
 | Reader | Impact |

@@ -4,6 +4,17 @@ import { ModuleCreateDialog } from "./ModuleCreateDialog";
 
 
 describe("ModuleCreateDialog", () => {
+  it("associates a duplicate name with its error and clears it when corrected", () => {
+    render(<ModuleCreateDialog existingNames={["充电"]} onCreate={vi.fn()} onCancel={vi.fn()} />);
+    const name = screen.getByRole("textbox", { name: "模块名称" });
+    fireEvent.change(name, { target: { value: " 充电 " } });
+    fireEvent.blur(name);
+    expect(name).toHaveAccessibleDescription("已存在同名模块");
+    expect(screen.getByRole("button", { name: "创建" })).toBeDisabled();
+    fireEvent.change(name, { target: { value: "充电管理" } });
+    expect(name).not.toHaveAttribute("aria-describedby");
+    expect(screen.getByRole("button", { name: "创建" })).toBeEnabled();
+  });
   it("protects a new draft on Escape and locks dismissal while creating", () => {
     const onCancel = vi.fn();
     const props = { existingNames: [], onCreate: vi.fn(), onCancel };

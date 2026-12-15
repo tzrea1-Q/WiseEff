@@ -21,6 +21,7 @@ vi.mock("@/infrastructure/http/workflowPublicationClient", async (importOriginal
 import { existsSync, readFileSync } from "node:fs";
 import * as XLSX from "xlsx";
 import App from "./App";
+import * as appRuntime from "./app/appRuntime";
 import { currentSharedOperationSession } from "@/application/project-configuration/sharedOperationSession";
 import { appReducer } from "@/application/state/appState";
 import { initialState } from "./mockData";
@@ -34,6 +35,7 @@ import {
   rulesFor
 } from "./test/cssAssertions";
 import { expandModuleTreeNode, selectModuleTreeFilter } from "./test/moduleTreeTestHelpers";
+import { selectControlOption } from "./test/selectControlOption";
 import { preloadRoutePages } from "./test/preloadRoutePages";
 import { RoutePageBoundary } from "@/app/routes";
 import { lazy, type ReactElement } from "react";
@@ -2310,6 +2312,46 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
     expect(screen.getAllByRole("radiogroup", { name: "时间窗口" }).length).toBeGreaterThanOrEqual(1);
     expect(screen.queryByRole("button", { name: "看板" })).not.toBeInTheDocument();
     expect(within(screen.getByRole("navigation", { name: "主导航" })).getByRole("link", { name: "我的工作台", current: "page" })).toHaveClass("active");
+  });
+
+  it("resets the dashboard scope before rendering a different organization with overlapping projects", async () => {
+    const createRuntime = appRuntime.createAppRuntime;
+    const scopedReads: Array<string | undefined> = [];
+    vi.spyOn(appRuntime, "createAppRuntime").mockImplementation((mode, deps, overrides) => {
+      const runtime = createRuntime(mode, deps, overrides);
+      if (!deps.organizationId) return runtime;
+      const organization = { id: deps.organizationId, name: "ChargeLab" };
+      const dashboard = runtime.parameterDashboardRepository;
+      return {
+        ...runtime,
+        organizationWorkspaceClient: {
+          forOrganization: vi.fn(),
+          enterOperatingContext: async () => ({ organization, actor: {
+            user: { id: initialState.currentUserId, name: "Admin", title: "", organizationId: organization.id, isActive: true },
+            organization, roles: [], permissions: []
+          } })
+        },
+        parameterDashboardRepository: {
+          listDashboardSummary: input => { scopedReads.push(input.projectId); return dashboard.listDashboardSummary(input); },
+          listDashboardHotspots: input => { scopedReads.push(input.projectId); return dashboard.listDashboardHotspots(input); }
+        }
+      };
+    });
+    window.history.replaceState(null, "", "/parameter-home");
+    renderAppForCurrentPath();
+    const range = () => screen.getByRole("combobox", { name: "项目范围" });
+    const project = initialState.configDraft.projects[0]!;
+    await selectControlOption(await screen.findByRole("combobox", { name: "项目范围" }), project.id);
+    await waitFor(() => expect(range()).toHaveTextContent(project.name));
+    await act(async () => {
+      window.history.pushState(null, "", "/parameter-home?organizationId=org-chargelab");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await waitFor(() => expect(range()).toHaveTextContent("全部项目"));
+    expect(scopedReads).toEqual([undefined, undefined]);
+    await selectControlOption(range(), project.id);
+    expect(range()).toHaveTextContent(project.name);
+    expect(scopedReads).toEqual([undefined, undefined, project.id, project.id]);
   });
 
   it("updates parameter homepage analytics from the in-page time window controls", async () => {

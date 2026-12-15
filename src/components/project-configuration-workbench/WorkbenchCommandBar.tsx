@@ -1,7 +1,7 @@
 import { Button, Input } from "antd";
 import { actionStyle } from "@/components/design-system/actionStyle";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
-import { useId, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { DropdownMenu } from "radix-ui";
 import { Check, ChevronDown, ChevronLeft, Download, FolderOpen, Layers2, Plus } from "lucide-react";
 import type { DtsConfigSet } from "@/application/ports/DtsStructuredRepository";
@@ -67,9 +67,27 @@ export function WorkbenchCommandBar({
   const [saving, setSaving] = useState(false);
   const nameRef = useRef<HTMLInputElement | null>(null);
   const schemeTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const focusHandedOff = useRef(false);
+  const handOff = (open: () => void) => {
+    focusHandedOff.current = true;
+    schemeTriggerRef.current?.focus();
+    open();
+  };
   const [name, setName] = useState("");
   const [nameError, setNameError] = useState("");
   const creating = saving || pendingAction === "create-config-set";
+  useEffect(() => {
+    const input = nameRef.current;
+    const dialog = input?.closest<HTMLElement>('[role="dialog"]');
+    if (!createOpen || !input || !dialog || dialog.closest("[inert]")) return;
+    // A disabled control loses browser focus. Keep Esc and Tab in the
+    // current modal, then return to the preserved draft on validation error.
+    if (creating || !canAdmin) {
+      dialog.focus();
+    } else if (nameError && (document.activeElement === dialog || document.activeElement === document.body)) {
+      input.focus();
+    }
+  }, [canAdmin, createOpen, creating, nameError]);
   const requestClose = () => {
     if (!submitting.current && !creating) setCreateOpen(false);
   };
@@ -79,7 +97,7 @@ export function WorkbenchCommandBar({
       <Button {...actionStyle(returnLabel ? "outline" : "ghost", "sm")} htmlType="button" onClick={onLeave}><ChevronLeft aria-hidden="true" />{returnLabel ?? (canAdmin ? "项目清单" : "项目参数")}</Button>
       <strong className="configuration-workbench__project" title={project.name}>{project.name}</strong>
       <div className="configuration-workbench__config-select">
-        <DropdownMenu.Root modal={false}>
+        <DropdownMenu.Root modal={false} onOpenChange={open => { if (open) focusHandedOff.current = false; }}>
           <DropdownMenu.Trigger asChild>
             <Button ref={schemeTriggerRef} {...actionStyle("ghost", "sm")} htmlType="button" aria-label="配置"
               title={`配置：${selectedConfigSet?.name === "default" ? "默认配置" : selectedConfigSet?.name ?? "选择或新建"}`}
@@ -93,7 +111,7 @@ export function WorkbenchCommandBar({
           </DropdownMenu.Trigger>
           <DropdownMenu.Portal>
             <DropdownMenu.Content className="row-action-menu__content configuration-workbench__scheme-menu" align="start"
-              onCloseAutoFocus={(event) => { if (createOpen) event.preventDefault(); }}>
+              onCloseAutoFocus={(event) => { if (focusHandedOff.current) event.preventDefault(); }}>
               {configSets.length > 0 ? <DropdownMenu.RadioGroup value={selectedConfigSet?.id ?? ""}
                 aria-label="切换配置" onValueChange={(value) => { if (value !== selectedConfigSet?.id) onSelectConfigSet(value); }}>
                 {configSets.map((item) => <DropdownMenu.RadioItem key={item.id} value={item.id} data-value={item.id}
@@ -106,11 +124,11 @@ export function WorkbenchCommandBar({
               {configSets.length > 0 && (canAdmin || selectedConfigSet) ? <DropdownMenu.Separator className="configuration-workbench__scheme-separator" /> : null}
               {canAdmin ? <DropdownMenu.Item className="row-action-menu__item button-size-sm"
                 disabled={pendingAction !== null}
-                onSelect={() => { schemeTriggerRef.current?.focus(); setNameError(""); setCreateOpen(true); }}><Plus aria-hidden="true" />新建配置…</DropdownMenu.Item> : null}
+                onSelect={() => handOff(() => { setNameError(""); setCreateOpen(true); })}><Plus aria-hidden="true" />新建配置…</DropdownMenu.Item> : null}
               {canAdmin && onImportPackage ? <DropdownMenu.Item className="row-action-menu__item button-size-sm" disabled={pendingAction !== null}
-                onSelect={() => { schemeTriggerRef.current?.focus(); onImportPackage(); }}>导入完整配置…</DropdownMenu.Item> : null}
+                onSelect={() => handOff(onImportPackage)}>导入完整配置…</DropdownMenu.Item> : null}
               {selectedConfigSet ? <DropdownMenu.Item className="row-action-menu__item button-size-sm"
-                onSelect={() => { schemeTriggerRef.current?.focus(); openDetails("config-set"); }}><FolderOpen aria-hidden="true" />{canAdmin ? "配置组成" : "查看文件"}</DropdownMenu.Item> : null}
+                onSelect={() => handOff(() => openDetails("config-set"))}><FolderOpen aria-hidden="true" />{canAdmin ? "配置组成" : "查看文件"}</DropdownMenu.Item> : null}
               {canAdmin && selectedConfigSet ? <DropdownMenu.Item className="row-action-menu__item button-size-sm"
                 disabled={pendingAction !== null}
                 onSelect={onExportConfigSet}><Download aria-hidden="true" />{pendingAction === "export-config-set" ? "正在导出…" : "导出当前配置"}</DropdownMenu.Item> : null}
@@ -165,6 +183,7 @@ export function WorkbenchCommandBar({
             disabled={creating || !canAdmin} value={name} status={nameError ? "error" : undefined} aria-invalid={Boolean(nameError)}
             aria-describedby={nameError ? "workbench-config-set-name-error" : undefined}
             onChange={(event)=>{setName(event.target.value);setNameError("");}} placeholder="例如：量产配置" /></label>
+          {!canAdmin && <p role="status">当前项目只读，无法创建配置。</p>}
           {nameError ? <p className="field-error" id="workbench-config-set-name-error" role="alert">{nameError}</p> : null}
           <div className="dialog-actions"><Button {...actionStyle("outline")} htmlType="button" disabled={creating} onClick={requestClose}>取消</Button>
             <Button {...actionStyle("primary")} htmlType="submit" disabled={!canAdmin || creating || pendingAction !== null}>{creating ? "创建中…" : "创建配置"}</Button></div>

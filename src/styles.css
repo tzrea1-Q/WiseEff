@@ -26002,9 +26002,13 @@ button.knowledge-parameter-reference-chip__link:hover {
   list-style: none;
 }
 
-.param-admin-related-knowledge-item {
+.param-admin-related-knowledge-list .param-admin-related-knowledge-item[data-slot="button"] {
   display: flex;
   flex-direction: column;
+  align-items: stretch;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
   gap: var(--space-1);
   width: 100%;
   padding: var(--space-2) var(--space-3);
@@ -26015,9 +26019,14 @@ button.knowledge-parameter-reference-chip__link:hover {
   cursor: pointer;
 }
 
-.param-admin-related-knowledge-item:hover {
+.param-admin-related-knowledge-list .param-admin-related-knowledge-item:hover {
   border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
   background: color-mix(in srgb, var(--accent) 5%, var(--card));
+}
+
+.param-admin-related-knowledge-item[aria-disabled="true"] {
+  cursor: progress;
+  color: var(--text-muted);
 }
 
 .param-admin-related-knowledge-item__title {

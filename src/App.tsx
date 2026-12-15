@@ -443,12 +443,24 @@ function AppShell({
   const canAccessCurrentPage = (canAccessPage(currentRoleId, page.key, { path: page.path, runtimeMode, permissions: apiAuthPermissions, roles: apiAuthRoles, projectMemberships: apiProjectMemberships }) || runtimeMode === "api" && page.key === "parameter-submissions" && Boolean(apiProjectMemberships?.length)) && canEnterPublishedPage &&
     ((page.key !== "workflow-publication" && page.key !== "platform-organizations") || canManagePublication);
   const [dashboardState, dashboardDispatch] = useReducer(dashboardReducer, initialDashboardState);
-  const dashboardRepositoryRef = useRef(dashboardRepository);
-  dashboardRepositoryRef.current = dashboardRepository;
+  // Reset before rendering the new route. Its mount effects must never issue
+  // a request for the previous tenant, even when both have the same project ID.
+  const dashboardOwner = JSON.stringify([scopeKey, organizationId]);
+  const [previousOwner, setPreviousOwner] = useState(dashboardOwner);
+  if (previousOwner !== dashboardOwner) {
+    setPreviousOwner(dashboardOwner);
+    dashboardDispatch({ type: "DASHBOARD_RESET_SCOPE" });
+  }
+  const dashboardSource = useMemo(() => ({ owner: dashboardOwner, repository: dashboardRepository }), [dashboardOwner, dashboardRepository]);
+  const dashboardSourceRef = useRef<typeof dashboardSource | null>(null);
+  useLayoutEffect(() => {
+    dashboardSourceRef.current = dashboardSource;
+    return () => { dashboardSourceRef.current = null; };
+  }, [dashboardSource]);
   const dashboardRuntime = useMemo(
     () => createParameterDashboardRuntime({ repository: dashboardRepository,
-      dispatch: (action) => { if (scopeRef.current.generation === scopeGeneration && dashboardRepositoryRef.current === dashboardRepository) dashboardDispatch(action); } }),
-    [dashboardRepository, scopeGeneration]
+      dispatch: (action) => { if (dashboardSourceRef.current === dashboardSource) dashboardDispatch(action); } }),
+    [dashboardRepository, dashboardSource, dashboardDispatch]
   );
   const readOnlyKnowledgePage = page.key === "knowledge" && (requiresBusinessScope
     ? confirmedScope?.organization.status === "suspended"
@@ -618,8 +630,6 @@ function AppShell({
     setProjectInitOpen(false);
     dispatch({ type: "CLEAR_API_RUNTIME_DOMAIN", domain: "parameters" });
     if (previous.scopeGeneration === scopeGeneration) return;
-    dashboardDispatch({ type: "DASHBOARD_SUMMARY_LOADING" });
-    dashboardDispatch({ type: "DASHBOARD_HOTSPOTS_LOADING" });
     dispatch({ type: "HYDRATE_LOG_RUNTIME", logs: [] });
   }, [runtimeMode, apiAuthStatus, scopeGeneration, parameterScope]);
 

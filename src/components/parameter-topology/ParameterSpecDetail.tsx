@@ -1,5 +1,9 @@
 import { presentError } from "@/infrastructure/http/presentError";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { SearchField } from "@/components/common/SearchField";
 import { ModalDialog } from "@/components/common/ModalDialog";
 
 /** Published knowledge entry referencing this definition (相关知识). */
@@ -23,15 +27,19 @@ export type SpecRelatedKnowledgeSource = {
   };
 };
 
-export function SpecRelatedKnowledgeSection({
-  specId,
-  source,
-  allowLink = false,
-}: {
+type RelatedKnowledgeProps = {
   specId: string;
   source: SpecRelatedKnowledgeSource;
   allowLink?: boolean;
-}) {
+};
+
+export function SpecRelatedKnowledgeSection(props: RelatedKnowledgeProps) {
+  // An old write must never dismiss a new picker after the target or access changes.
+  const scope = JSON.stringify([props.specId, Boolean(props.allowLink && props.source.link)]);
+  return <DesignProvider><RelatedKnowledge key={scope} {...props} /></DesignProvider>;
+}
+
+function RelatedKnowledge({ specId, source, allowLink }: RelatedKnowledgeProps) {
   const [items, setItems] = useState<SpecRelatedKnowledgeItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -64,13 +72,14 @@ export function SpecRelatedKnowledgeSection({
     <fieldset className="def-group" data-testid="spec-related-knowledge">
       <legend>相关知识</legend>
       <div className="def-group-fields def-group-fields--stack">
-        {allowLink && source.link ? <button type="button" className="btn-secondary" onClick={() => setPickerOpen(true)}>关联已有知识</button> : null}
+        {allowLink && source.link ? <Button {...actionStyle("outline")} htmlType="button" onClick={() => setPickerOpen(true)}>关联已有知识</Button> : null}
         {loading ? (
           <p className="muted small">正在加载相关知识…</p>
         ) : error ? (
-          <p className="form-error" role="alert">
+          <div className="form-error" role="alert">
             {error}
-          </p>
+            <Button {...actionStyle("link", "sm")} htmlType="button" onClick={() => setRefresh(value => value + 1)}>重试</Button>
+          </div>
         ) : items.length === 0 ? (
           <p className="muted small">暂无引用该定义的已发布知识条目。</p>
         ) : (
@@ -81,13 +90,13 @@ export function SpecRelatedKnowledgeSection({
                 {item.excerpt ? <span className="param-admin-related-knowledge-item__excerpt">{item.excerpt}</span> : null}
               </>;
               return <li key={item.entryId}>
-                {source.onOpenEntry ? <button
-                  type="button"
+                {source.onOpenEntry ? <Button
+                  {...actionStyle("outline")} htmlType="button"
                   className="param-admin-related-knowledge-item"
                   onClick={() => source.onOpenEntry?.(item.entryId)}
                 >
                   {content}
-                </button> : <div className="flex w-full flex-col gap-1 rounded-md border bg-card px-3 py-2">{content}</div>}
+                </Button> : <div className="flex w-full flex-col gap-1 rounded-md border bg-card px-3 py-2">{content}</div>}
               </li>;
             })}
           </ul>
@@ -111,10 +120,13 @@ function ExistingKnowledgePicker({ link, definitionId, onClose, onLinked }: {
   const [items, setItems] = useState<{ entryId: string; title: string }[]>([]);
   const [loading, setLoading] = useState(true);
   const [pending, setPending] = useState(false);
+  const submitting = useRef(false);
+  const searchRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState("");
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
+    setItems([]);
     setError("");
     link.search(search.q).then((loaded) => { if (!cancelled) setItems(loaded); })
       .catch((failure: unknown) => { if (!cancelled) setError(presentError(failure, "知识条目加载失败，请重试。")); })
@@ -122,36 +134,50 @@ function ExistingKnowledgePicker({ link, definitionId, onClose, onLinked }: {
     return () => { cancelled = true; };
   }, [link, search]);
   async function add(entryId: string) {
+    if (submitting.current || loading) return;
+    submitting.current = true;
     setPending(true);
     setError("");
     try {
       await link.add(entryId, definitionId);
       onLinked();
     } catch (failure) {
-      setError(presentError(failure, "关联失败，请重试。"));
-    } finally {
+      submitting.current = false;
       setPending(false);
+      setError(presentError(failure, "关联失败，请重试。"));
     }
   }
-  return <ModalDialog open onDismiss={pending ? undefined : onClose} backdropClassName="knowledge-modal-backdrop"
-    className="flex max-h-[calc(100dvh-48px)] w-[min(560px,calc(100vw-48px))] flex-col gap-4 overflow-hidden rounded-xl bg-card p-5 shadow-xl" describedBy>
+  return <ModalDialog open initialFocusRef={searchRef} onDismiss={pending ? undefined : onClose} backdropClassName="param-admin-modal-backdrop param-admin-modal-backdrop--nested"
+    className="submission-dialog modal-card--md flex min-w-0 flex-col gap-4" describedBy>
     {({ titleId, descriptionId }) => <>
-      <h2 id={titleId}>关联已有知识</h2>
-      <p id={descriptionId} className="muted small">选择你可管理的未归档条目。关联草稿后，发布才会显示在相关知识中。</p>
-      <form className="flex gap-2" onSubmit={(event) => { event.preventDefault(); setSearch({ q: q.trim() }); }}>
-        <input type="search" aria-label="搜索已有知识" value={q} onChange={(event) => setQ(event.target.value)} disabled={pending} />
-        <button type="submit" className="btn-secondary" disabled={pending}>搜索</button>
+      <div className="submission-dialog-head"><div>
+        <h2 id={titleId}>关联已有知识</h2>
+        <p id={descriptionId}>选择可管理的未归档条目。草稿发布后才会显示在相关知识中。</p>
+      </div></div>
+      <form className="flex gap-2" onSubmit={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        if (submitting.current || (loading && search.q === q.trim())) return;
+        setSearch({ q: q.trim() });
+        searchRef.current?.focus();
+      }}>
+        <SearchField ref={searchRef} className="min-w-0 flex-1" ariaLabel="搜索已有知识" placeholder="输入知识标题或关键词"
+          value={q} onValueChange={setQ} disabled={pending} loading={loading} />
+        <Button {...actionStyle("primary")} htmlType="submit" disabled={pending || (loading && search.q === q.trim())}>搜索</Button>
       </form>
       {error ? <p role="alert" className="form-error">{error}</p> : null}
       <div className="min-h-0 overflow-y-auto" aria-busy={loading || pending}>
-        {loading ? <p>正在加载知识条目…</p> : items.length === 0 ? <p>没有可关联的知识条目，请调整搜索条件。</p> :
+        {loading ? <p role="status">正在加载知识条目…</p> : items.length === 0 ? error ? null : <p role="status">没有可关联的知识条目，请调整搜索条件。</p> :
           <ul className="param-admin-related-knowledge-list">{items.map((item) => <li key={item.entryId}>
-            <button type="button" className="param-admin-related-knowledge-item" disabled={pending} onClick={() => void add(item.entryId)}>
+            <Button {...actionStyle("outline")} htmlType="button" className="param-admin-related-knowledge-item" aria-disabled={pending} onClick={() => void add(item.entryId)}>
               <span className="param-admin-related-knowledge-item__title">{item.title}</span>
-            </button>
+            </Button>
           </li>)}</ul>}
       </div>
-      <button type="button" className="btn-secondary" disabled={pending} onClick={onClose}>取消</button>
+      <div className="dialog-actions">
+        {pending && <span role="status">正在关联…</span>}
+        <Button {...actionStyle("outline")} htmlType="button" disabled={pending} onClick={onClose}>取消</Button>
+      </div>
     </>}
   </ModalDialog>;
 }

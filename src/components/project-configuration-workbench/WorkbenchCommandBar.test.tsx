@@ -37,9 +37,11 @@ describe("WorkbenchCommandBar", () => {
     fireEvent.submit(input.closest("form")!);
     await user.keyboard("{Escape}");
     expect(input).toBeDisabled();
+    expect(dialog).toHaveFocus();
     expect(create).toHaveBeenCalledExactlyOnceWith("Alpha");
     await act(async () => finish("配置名称已存在"));
     expect(input).toHaveValue("Alpha");
+    expect(input).toHaveFocus();
     expect(input).toHaveAccessibleDescription("配置名称已存在");
     await user.type(input, "2");
     expect(input).not.toHaveAccessibleDescription();
@@ -52,6 +54,8 @@ describe("WorkbenchCommandBar", () => {
     const props = bar({ canAdmin: false, createConfigSetOpen: true });
     const input = screen.getByRole("textbox", { name: "配置名称" });
     expect(input).toBeDisabled();
+    expect(screen.getByRole("status")).toHaveTextContent("当前项目只读，无法创建配置。");
+    expect(screen.getByRole("dialog", { name: "新建配置" })).toHaveFocus();
     fireEvent.submit(input.closest("form")!);
     expect(props.onCreateConfigSet).not.toHaveBeenCalled();
   });

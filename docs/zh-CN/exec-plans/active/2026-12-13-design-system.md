@@ -90,6 +90,19 @@
 2. 已加载的样例每页显示 100 行，验证第 5,000 行定位、重复跨页命中、只读权限和替换后回读失败。按标识比较帧、寄存器和寄存器映射，显示提取器顺序变化，检查对比方向和发布前摘要。
 3. 核对浅深色、紧凑桌面窗口、生产首屏体积及必需 CI。按第七批口径，存量从 513 降至 402。需要回滚时一并撤销编辑器、主题服务端回退、生成样式和清单。无接口或数据库迁移。
 
+## P4 收尾 2A · 参数与工作台（#1684）
+
+按第七批口径，本范围从 98 项减至 53 项。移除的 45 处用法涉及调试共用的模块表单、参数详情和原文编辑、候选列表、提示及关联知识。编辑校验及选区仍由原有业务代码维护。FieldInfoTip 与 ValueShapeFields、ParamAdminEmptyState、MetricCard 及有测试的 DriverUploadSummaryDialog 未查到生产入口，已解除旧基础组件依赖，保留模块及测试。
+
+| 保留项 | 理由与验证 |
+| --- | --- |
+| 23 张表格 | 初始化、导入和参数列表 6，模块导入 2，拓扑 2，引用解析 1，目录与治理 6，图表 3，审核 3。保留分组与键盘操作、图表可访问数据及技术对照，验证跨页选择和固定版本差异。 |
+| 10 处树按钮 | ModuleManagementTreeRows 2，DtsTopologyNavigator 1，TopologyTree 3，DtsNodeTreeView 1，WorkbenchStructureTree 1，CatalogModuleNavigator 2。保留展开、选择、缩进和焦点。DtsNodeTreeView、使用 TopologyTree 和 BindingPropertyTable 的 ProjectTopologyWorkspace 以及 ProjectRiskChart 未确认生产入口，保留到等价覆盖明确。 |
+| 4 处首页按钮 | 两种多行工作台卡片、一种可用方向键移动的热榜行和一个嵌入式展开控件。实际路由使用整页洞察。保留有测试的嵌入模式，避免仅为展开按钮在首页提前引入 Ant。 |
+| 16 处 Radix | WorkbenchCommandBar 12 处用于混排 menuitemradio 选中项和按权限过滤的命令，检查弹窗焦点交接及 Esc。SharedDtsiDependencies 4 处承载服务端搜索、分页和重试，检查关闭、切换范围和选择引用。普通操作继续使用 RowActionMenu。 |
+
+对照浏览器覆盖表中的 PARAM-HOME-001、MOD-TREE-PARAM-001、PARAM-DTS-CONFIGSET-001、PARAM-DRAFT-EDIT-001、PARAM-CANONICAL-VALUE-WORKFLOW-001 和 KB-IMPORT-001。沿用既有路由和操作，组件测试补充迟到响应、重复写入和失败恢复。回退时一并撤销本批前端、清单和文档。无 API、权限及数据库变更。
+
 ## 文档影响矩阵
 
 | 读者 | 影响 |

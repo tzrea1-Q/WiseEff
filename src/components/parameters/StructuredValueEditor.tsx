@@ -1,7 +1,8 @@
 import { useId, useState } from "react";
 import type { DtsValueType } from "@/application/ports/DtsStructuredRepository";
 import { shouldShowFieldError } from "@/components/common/fieldValidation";
-import { Textarea } from "@/components/ui/textarea";
+import { Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { formatStringList, validateDtsValue } from "@/domain/dts/dtsValueClient";
 import { validateDtsValueAgainstSchema } from "@/domain/dts/dtsValueSchema";
 import { RELOAD_DELETE_PROPERTY_TOKEN } from "@/domain/dtsReload/valueShape";
@@ -31,7 +32,7 @@ export type StructuredValueEditorProps = {
 };
 
 export function StructuredValueEditor(props: StructuredValueEditorProps) {
-  return <RawValueEditor key={props.propertyName} {...props} />;
+  return <DesignProvider><RawValueEditor key={props.propertyName} {...props} /></DesignProvider>;
 }
 
 function RawValueEditor({
@@ -56,7 +57,8 @@ function RawValueEditor({
   return <div className="structured-value-editor">
     <label className="structured-value-mixed" htmlFor={baseId}>
       <span>DTS 原文</span>
-      <Textarea id={baseId} className="parameter-admin-code-editor" aria-label="DTS 原文"
+      <Input.TextArea id={baseId} data-slot="textarea" status={show ? "error" : undefined}
+        className="parameter-admin-code-editor" aria-label="DTS 原文"
         value={text} rows={12} spellCheck={false} disabled={disabled}
         aria-invalid={show || undefined} aria-describedby={`${baseId}-help${show ? ` ${errorId}` : ""}`}
         onBlur={() => setTouched(true)}
