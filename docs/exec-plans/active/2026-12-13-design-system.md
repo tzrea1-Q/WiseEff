@@ -155,7 +155,7 @@ Of 85 uses, 46 retired and 39 remain across seven primitives. The frontend guide
 
 Of the 215 uses, 209 are in files reachable from the application entry. Tests are the only direct callers of five files with six uses. KpiStrip, NoEntryPage, ProjectRiskBarChart and DtsNodeTreeView each keep one action for drill-down, access recovery, risk chart navigation and node selection respectively. ProjectRiskChart keeps two fallback table sites. Keep these tests and ceilings until equivalent behavior is verified. Do not adopt these components on new pages. Reachability is file-level and does not measure simultaneously rendered controls.
 
-Removed the shadcn generator config, CSS import and package. Pruned 210 unreachable lock entries including shadcn without changing any remaining package version. Revert this batch as a unit, restore both manifests, run npm ci and rebuild before reverting dependent screens. Keep the startup budget and visual checks unchanged.
+Removed the shadcn generator config, CSS import and package. Pruned 206 unreachable lock entries including shadcn. The catalog compiler now directly declares ajv and the bridge workspace declares undici for proxy support. Both retain their previous locked versions. Revert this batch as a unit, restore both manifests, run npm ci and rebuild before reverting dependent screens. Keep the startup budget and visual checks unchanged.
 
 ## Documentation Impact Matrix
 
