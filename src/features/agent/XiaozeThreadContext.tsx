@@ -14,6 +14,7 @@ import {
   planThreadDeletion,
   readXiaozeThreadStore,
   readApiActiveThreadId,
+  removeThreadFromSnapshot,
   serializeXiaozeMessages,
   upsertThreadRecord,
   writeApiActiveThreadId,
@@ -26,6 +27,8 @@ type XiaozeThreadContextValue = {
   activeThreadId: string;
   threads: XiaozeThreadRecord[];
   threadsHydrated: boolean;
+  historyError?: boolean;
+  archivingId?: string;
   historyOpen: boolean;
   setHistoryOpen: (open: boolean) => void;
   createNewThread: (currentMessages: Message[]) => string;
@@ -201,51 +204,79 @@ function ApiXiaozeThreadProvider({ children, scopeKey, organizationId }: { child
   const storageKey = `wiseeff.xiaoze.active-thread:${scopeKey}`;
   const [store, setStore] = useState(() => createApiThreadSnapshot(readApiActiveThreadId(sessionStorage, storageKey) ?? createThreadId()));
   const current = useRef(store), generation = useRef(0);
+  const [historyError, setHistoryError] = useState(false);
+  const [archivingId, setArchivingId] = useState<string>();
+  const pendingArchive = useRef<string | undefined>(undefined);
   const [historyOpen, setHistoryOpen] = useState(false), [threadsHydrated, setThreadsHydrated] = useState(false);
   const commit = useCallback((next: XiaozeThreadStoreSnapshot) => {
     generation.current += 1; current.current = next; setStore(next);
     writeApiActiveThreadId(next.activeThreadId, sessionStorage, storageKey);
   }, [storageKey]);
   const refreshThreads = useCallback(async () => {
-    const request = generation.current;
-    const items = await fetchXiaozeThreads(apiClient);
-    if (request !== generation.current) return;
-    commit(mergeApiThreadList(items, current.current.activeThreadId));
+    const request = ++generation.current;
+    setHistoryError(false);
+    try {
+      const items = await fetchXiaozeThreads(apiClient);
+      if (request !== generation.current) return;
+      commit(mergeApiThreadList(items, current.current.activeThreadId));
+    } catch {
+      if (request !== generation.current) return;
+      setHistoryError(true);
+    }
     setThreadsHydrated(true);
   }, [apiClient, commit]);
   useEffect(() => {
-    let cancelled = false;
-    void refreshThreads().catch(() => { if (!cancelled) setThreadsHydrated(true); });
-    return () => { cancelled = true; generation.current += 1; };
+    void refreshThreads();
+    return () => { generation.current += 1; pendingArchive.current = undefined; };
   }, [refreshThreads]);
   const createNewThread = useCallback((messages: Message[]) => {
     const next = createThreadId();
-    commit({ ...finalizeActiveThread(current.current, messages), activeThreadId: next });
+    const snapshot = messages.length ? finalizeActiveThread(current.current, messages) : current.current;
+    commit({ ...snapshot, activeThreadId: next });
+    if (!threadsHydrated) void refreshThreads();
     setHistoryOpen(false); return next;
-  }, [commit]);
+  }, [commit, refreshThreads, threadsHydrated]);
   const selectThread = useCallback((id: string, messages: Message[]) => {
-    commit({ ...finalizeActiveThread(current.current, messages), activeThreadId: id }); setHistoryOpen(false);
+    if (pendingArchive.current === id) return;
+    if (id !== current.current.activeThreadId) {
+      const snapshot = messages.length ? finalizeActiveThread(current.current, messages) : current.current;
+      commit({ ...snapshot, activeThreadId: id });
+    }
+    setHistoryOpen(false);
   }, [commit]);
   const persistActiveThread = useCallback((messages: Message[]) => {
     const snapshot = current.current, serialized = serializeXiaozeMessages(messages);
     const existing = snapshot.threads.find((thread) => thread.id === snapshot.activeThreadId);
     if ((!serialized.length && !hasPersistedThreadContent(existing)) || (existing && areStoredMessagesEqual(existing.messages, serialized))) return;
     commit(upsertThreadRecord(snapshot, snapshot.activeThreadId, serialized));
-    void refreshThreads().catch(() => undefined);
+    void refreshThreads();
   }, [commit, refreshThreads]);
-  const deleteThread = useCallback(async (id: string, messages: Message[]) => {
-    const snapshot = current.current, plan = planThreadDeletion(snapshot, id, messages);
-    commit(plan.next); const request = generation.current;
-    try { await archiveXiaozeThread(id, apiClient); await refreshThreads(); }
-    catch (error) {
-      if (request === generation.current) { commit(snapshot); console.error("Failed to archive Xiaoze thread.", error); }
-      return;
+  const deleteThread = useCallback(async (id: string) => {
+    if (pendingArchive.current) return;
+    pendingArchive.current = id;
+    setArchivingId(id);
+    try {
+      await archiveXiaozeThread(id, apiClient);
+      if (pendingArchive.current !== id) return;
+      // Apply the completed archive to the latest selection. A failed refresh
+      // cannot roll back an acknowledged write or restore a stale conversation.
+      const next = removeThreadFromSnapshot(current.current, id);
+      if (next.activeThreadId === id) {
+        next.activeThreadId = createThreadId();
+        setHistoryOpen(false);
+      }
+      commit(next);
+      void refreshThreads();
+    } finally {
+      if (pendingArchive.current === id) {
+        pendingArchive.current = undefined;
+        setArchivingId(undefined);
+      }
     }
-    if (plan.deletingActive) setHistoryOpen(false);
   }, [apiClient, commit, refreshThreads]);
   const value = useMemo(() => ({ apiClient, activeThreadId: store.activeThreadId, threads: listHistoricalThreads(store.threads),
-    threadsHydrated, historyOpen, setHistoryOpen, createNewThread, selectThread, persistActiveThread, deleteThread, refreshThreads }),
-  [apiClient, store, threadsHydrated, historyOpen, createNewThread, selectThread, persistActiveThread, deleteThread, refreshThreads]);
+    threadsHydrated, historyError, archivingId, historyOpen, setHistoryOpen, createNewThread, selectThread, persistActiveThread, deleteThread, refreshThreads }),
+  [apiClient, store, threadsHydrated, historyError, archivingId, historyOpen, createNewThread, selectThread, persistActiveThread, deleteThread, refreshThreads]);
   return <XiaozeThreadContext.Provider value={value}>{children}</XiaozeThreadContext.Provider>;
 }
 

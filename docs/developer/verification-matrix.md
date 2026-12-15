@@ -10,7 +10,7 @@ Use the narrowest command that proves the change while developing. Before finish
 | --- | --- |
 | Dependency path | Compare the same production command on main and the candidate. Report entry gzip separately from each cold route's synchronous closure. Deduct shared initial chunks once. List lazy dialogs separately. |
 | Component and browser | Exercise the affected layout at 1440×900 and dense views at 1280×800 in both themes. Check keyboard, focus return, permission loss, repeat clicks, retries and stale responses. Identify mocks, the local API and deployed runs separately. |
-| Authorized environment | Repeat the six cases in the [design system plan](../exec-plans/active/2026-12-13-design-system.md) on the same client and data snapshot. Record revisions, network, browser, dataset, time to usable controls from navigation and warm return. Report samples, median and p95. Use read-only accounts for deployed measurements. Use isolated fixtures for writes, approvals and device actions. |
+| Authorized environment | Repeat the six cases in the [design system plan](../exec-plans/completed/2026-12-13-design-system.md) on the same client and data snapshot. Record revisions, network, browser, dataset, time to usable controls from navigation and warm return. Report samples, median and p95. Use read-only accounts for deployed measurements. Use isolated fixtures for writes, approvals and device actions. |
 | Rework | Pair equivalent changes by layout, permissions and state complexity. Record active implementation, review and regression minutes separately, post-review UI correction rounds and reopened defects. Track CI elapsed time separately. Report unmatched cases and sample size before drawing conclusions. |
 
 ## Verification tiers

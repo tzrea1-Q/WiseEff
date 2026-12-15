@@ -175,7 +175,7 @@ P3 / P3.1 新表面（均走 `DtsStructuredRepository`，勿在新面板里直�
 
 **项目运营是盖在清单上的深链弹窗（ADR-0001）：** `ProjectOperationsDialog` 在项目清单之上呈现四个视图，URL 仍为 `/parameter-admin/projects/:projectId/:view`。它接入共享的 `ModalDialog` 契约（portal、焦点陷阱、背景 `inert`、仅最顶层 Escape、遮罩关闭成对判定）。外壳是一个权威 `<h2>`（项目名）、共享视图导航（`.project-operations-nav`，`aria-current="page"`，支持左右/Home/End 移动焦点）、来自审计中心的最近事件投影（`recentAuditEvents` ← `listAuditEvents`，治理变更后刷新，不再使用本地 `PUSH_AUDIT_HINT`），以及可滚动的正文区。卡片固定高度（`min(88vh, 920px)`），只让正文滚动；≤768px 时变为全视口 sheet。四个面板统一使用 `<h3>`。访问过的视图保持挂载，因此筛选、选中节点与结构浏览的未提交草稿在视图间切换时不丢；关闭弹窗（或 Escape）且有未提交草稿时会先弹确认。未知项目 ID 在清单页渲染 not-found，不再把原始 ID 当弹窗标题。结构化检索命中会跳到结构浏览并选中该节点；若节点在别的文件，会明确说明。
 
-**共享弹窗契约：** 弹窗统一使用 `ModalDialog`（`src/components/common/ModalDialog.tsx`），它 portal 到 `document.body`，并负责卡片上的 `role="dialog"` + `aria-modal`、自动生成的 `aria-labelledby` / `aria-describedby`、初始焦点、Tab 焦点陷阱、关闭后焦点归还触发元素、应用根节点 `inert`、只有最上层响应 Escape，以及 pointerdown/pointerup 成对判定的遮罩关闭（在卡片内按下、卡片外松开的文本选择不会关闭弹窗）。`ConfirmDialog` 在其之上承载不可撤销的治理操作（发布/回滚基线、把文件历史版本恢复为当前、移除配置文件、冲突裁决），支持门禁返回 `requiresConfirmation` 时的确认勾选，以及可选的裁决原因并写入审计提示。由于 portal 把卡片移出了 `.param-admin-shell`，参数后台弹窗样式同时按遮罩类名生效（`.param-admin-modal-backdrop .button`、`… .dialog-actions`），由 `ModalDialog.styles.test.ts` 守住这对选择器。层级只用 `:root` 里声明的一套刻度（`--z-xiaoze-fab: 1100`、`--z-xiaoze-popup: 1140`、`--z-modal-backdrop: 1150`、`--z-modal-backdrop-nested: 1160`、`--z-xiaoze-approval: 1250`、`--z-toast: 1350`），不要再加临时 z-index 数字。业务弹窗因此会盖住无模态的小泽窗口，小泽审批卡和 toast 仍在其上。`XiaozeApprovalCardContent` 通过 `AlertDialogContent` 新增的可选 `overlayClassName` 把 `--z-xiaoze-approval` 同时应用到 overlay 和 content（其他 `AlertDialog` 消费方仍保持默认 `z-50`）。
+**共享弹窗契约：** 弹窗统一使用 `ModalDialog`（`src/components/common/ModalDialog.tsx`），它 portal 到 `document.body`，并负责卡片上的 `role="dialog"` + `aria-modal`、自动生成的 `aria-labelledby` / `aria-describedby`、初始焦点、Tab 焦点陷阱、关闭后焦点归还触发元素、应用根节点 `inert`、只有最上层响应 Escape，以及 pointerdown/pointerup 成对判定的遮罩关闭（在卡片内按下、卡片外松开的文本选择不会关闭弹窗）。`ConfirmDialog` 在其之上承载不可撤销的治理操作（发布/回滚基线、把文件历史版本恢复为当前、移除配置文件、冲突裁决），支持门禁返回 `requiresConfirmation` 时的确认勾选，以及可选的裁决原因并写入审计提示。由于 portal 把卡片移出了 `.param-admin-shell`，参数后台弹窗样式同时按遮罩类名生效（`.param-admin-modal-backdrop .button`、`… .dialog-actions`），由 `ModalDialog.styles.test.ts` 守住这对选择器。层级只用 `:root` 里声明的一套刻度（`--z-xiaoze-fab: 1100`、`--z-xiaoze-popup: 1140`、`--z-modal-backdrop: 1150`、`--z-modal-backdrop-nested: 1160`、`--z-xiaoze-approval: 1250`、`--z-toast: 1350`），不要再加临时 z-index 数字。业务弹窗因此会盖住无模态的小泽窗口，小泽审批卡和 toast 仍在其上。小泽审批卡通过共享 `ModalDialog` 的 `.xiaoze-approval-backdrop` 建立统一审批层，卡片和遮罩共同位于业务弹窗上方。
 
 **项目运营面板要点：** `DtsStructureBrowserPanel` 需要显式传入 `fileId` / `versionId` / `fileName`，都没有时显示指向真实下一步的空态，不再加载教学样例；权限受限时只用产品语言说明一次并锁定编辑器（不暴露权限 slug），安全关键节点的警示权重与写入风险匹配；`onDirtyChange` 上报未提交草稿供页面拦截导航，`focusRequest` 用于选中检索命中的节点。`ConfigSetBaselinePanel` 已随四视图面板在 #240 从产品面移除。规范发布表面是配置工作台检查器：经 `ParameterTopologyRepository.listConfigRevisions` 列出所选配置的真实修订、选择列表中的 id（不发明 `revision-teaching-1`），再对该 id 运行 `validateRevision`；软通过且 `requiresConfirmation` 时，发布基线 ConfirmDialog 须勾选确认。`ParameterFileConflictPanel` 两侧动作等权重，展示出现时间与来源文件版本，标题带开放冲突计数，裁决经确认框并可填原因。`ProjectParameterFilesPanel` 已随四视图面板移除（#240）。配置工作台文件检查器列出版本号、当前版本标记、来源标签（含「版本回滚」）、时间、操作者**显示名**（`createdByDisplayName`，缺省「未记录」）与逐版本下载；Admin 经 ConfirmDialog（「恢复为当前」）把历史版本恢复为当前，API 插入 `origin=rollback` 指针版本且不倒带历史。验收 `PARAM-FILE-ROLLBACK-001` 为 planned（playwright-cli 证据 `work/ui-checks/param-file-rollback/`；共享 Playwright 等 TD-079）。
 
@@ -398,10 +398,10 @@ Xiaoze（小泽，唯一 Agent）：
 
 - API mode（`VITE_WISEEFF_RUNTIME_MODE=api`）始终挂载 `XiaozeProvider`（CopilotKit V2 + `HttpAgent`），SSE 对接 `POST /api/v1/agent/xiaoze`；`XiaozePageContextRegistrar` 声明 `wiseeff.page` 上下文。
 - mock mode 不挂载任何 Agent UI，前端也不发起 Agent HTTP 请求。
-- 视口宽度不少于 `768px` 时，小泽悬浮球只可沿底部预留留白水平拖动；跨过移动阈值的拖动不会误触打开或关闭。独立位置只属于当前页面生命周期：正常松手，以及发生有效移动后由触控取消或 pointer capture 丢失结束的松手，都会保留最后坐标；展开或收起小泽及 SPA 路由切换后也保持不变，浏览器刷新后才恢复右下角默认位置。展开后拖动悬浮球时，弹窗会根据可用空间智能附着到球的上、下、左或右侧，因此两者持续可见，悬浮球也不会再被弹窗尺寸限制。中部品牌区仍支持指针拖动和方向键移动（默认 `8px`，Shift 加速到 `32px`）。页面保持可操作，点击外部和 SPA 路由切换都不会关闭；Home 或复位按钮恢复右下角默认布局，右下角手柄在固定弹窗左上角的前提下调整大小。弹窗矩形继续写入 `wiseeff.xiaoze.popup.layout.v2`，仅在手势提交时落盘。小于 `768px` 时保持全屏模态，停用悬浮球/弹窗拖动和缩放且不覆盖桌面布局。桌面 Escape 只有在焦点位于小泽或其审批层内时才关闭；普通页面焦点由页面处理自身的 Escape 行为。
+- 视口宽度不少于 `768px` 时，小泽悬浮球只可沿底部预留留白水平拖动；跨过移动阈值的拖动不会误触打开或关闭。独立位置只属于当前页面生命周期：正常松手，以及发生有效移动后由触控取消或 pointer capture 丢失结束的松手，都会保留最后坐标；展开或收起小泽及 SPA 路由切换后也保持不变，浏览器刷新后才恢复右下角默认位置。展开后拖动悬浮球时，弹窗会根据可用空间智能附着到球的上、下、左或右侧，因此两者持续可见，悬浮球也不会再被弹窗尺寸限制。中部品牌区仍支持指针拖动和方向键移动（默认 `8px`，Shift 加速到 `32px`）。页面保持可操作，点击外部和 SPA 路由切换都不会关闭；Home 或复位按钮恢复右下角默认布局，右下角手柄在固定弹窗左上角的前提下调整大小。弹窗矩形继续写入 `wiseeff.xiaoze.popup.layout.v2`，仅在手势提交时落盘。小于 `768px` 时保持全屏模态，停用悬浮球/弹窗拖动和缩放且不覆盖桌面布局。桌面 Escape 优先收起审批卡，焦点位于小泽时才关闭对话；普通页面焦点由页面处理自身的 Escape 行为。
 - 入口与提示不得遮挡可见表格滚动区或吸附操作区；入口位于左侧时提示朝内翻转，关闭提示后导航及刷新均保持关闭。
 - P0：`perception.*` 只读工具。
-- P1：`XiaozeApprovalCard`（`useInterrupt`）处理 mutating `action.submitParameterChange` 提案；低风险前端工具仅保留 `navigateTo`（`useFrontendTool`，不写库）——原 `prefillParameterValue` 因注册表无任何页面消费、会让小泽虚报「已预填」而被移除。审批卡已全中文化（批准 / 拒绝 / 目标值），payload 携带理由时渲染「变更理由」区块；拒绝提供可选理由输入（默认「在小泽对话中被拒绝」），随 interrupt resolve 的 `reason` 字段回传。`on_interrupt` emitter、审批卡与服务端 Zod schema 都编译依赖零依赖协议包中唯一的 `XiaozeInterruptPayload` shape。
+- P1：`XiaozeApprovalCard`（AG-UI 待审批记录）处理 mutating `action.submitParameterChange` 提案；低风险前端工具仅保留 `navigateTo`（`useFrontendTool`，不写库）——原 `prefillParameterValue` 因注册表无任何页面消费、会让小泽虚报「已预填」而被移除。审批卡已全中文化（批准 / 拒绝 / 目标值），payload 携带理由时渲染「变更理由」区块；拒绝提供可选理由输入（默认「在小泽对话中被拒绝」），随 interrupt resolve 的 `reason` 字段回传。`on_interrupt` emitter、审批卡与服务端 Zod schema 都编译依赖零依赖协议包中唯一的 `XiaozeInterruptPayload` shape。
 - P2：后端 LangGraph 规划循环（intent → perceive → plan → act → observe）与 checkpoint resume；`VITE_XIAOZE_PROACTIVE_ENABLED=true`（且 API `XIAOZE_PROACTIVE_ENABLED=true`）时，`src/infrastructure/http/xiaozeSuggestionsClient.ts` 负责带认证的 `POST /api/v1/agent/xiaoze/suggest` 请求与响应合同解析；`useXiaozeSuggestions` 只消费类型化建议，并在失败时关闭为空 insight 列表。点击建议可预填打开小泽聊天。
 - live LLM 使用 atomic `XIAOZE_LLM_API_BASE_URL`、`XIAOZE_LLM_MODEL`、`XIAOZE_LLM_API_KEY` 组三键（OpenAI-compatible）；验收可用 `XIAOZE_DETERMINISTIC=true`。
 
@@ -514,7 +514,7 @@ VITE_WISEEFF_RUNTIME_MODE=mock npm test
 
 ## 新需求的设计体系
 
-按照 [P2–P4 计划](exec-plans/active/2026-12-13-design-system.md)延续[首轮试点](exec-plans/active/2026-12-13-antd-pilot.md)。新增按需加载的业务界面默认采用 Ant Design 6 通用控件。启动外壳保持独立。存量界面按功能完整迁移，覆盖禁用、等待、错误和恢复。专业编辑器、数据归属、路由和权限保持原样。
+按照 [P2–P4 计划](exec-plans/completed/2026-12-13-design-system.md)延续[首轮试点](exec-plans/completed/2026-12-13-antd-pilot.md)。新增按需加载的业务界面默认采用 Ant Design 6 通用控件。启动外壳保持独立。存量界面按功能完整迁移，覆盖禁用、等待、错误和恢复。专业编辑器、数据归属、路由和权限保持原样。
 
 | 任务 | 复用入口 | 参考与约束 |
 | --- | --- | --- |
@@ -523,6 +523,10 @@ VITE_WISEEFF_RUNTIME_MODE=mock npm test
 | 弹窗编辑 | FormDialog 和 ModalDialog | ExperienceRegistrationSettings 持有草稿并处理写入错误。只读时省略 submit，保存中禁止关闭。 |
 | 对照和编辑 | NavigatorWorkbench | DtsParameterWorkbench 保留远端分页和可调导航。DefinitionEditorBody 只保留一份修订草稿。 |
 | 概览 | OverviewPage | 依次提供摘要、内容和快捷操作，区分无样本和零值。 |
+
+### 小泽助手
+
+在会话结束一次运行后，用当前线程的 AG-UI 待审批记录确定显示哪张卡。审批编辑器独立于浮窗的挂载周期，暂缓、关闭和重新打开保留同一份输入。待处理时以审阅入口代替发送框。仅批准和拒绝可以恢复该提案。核对知识草稿全文、来源和人工发布边界，参数请求仍需项目审核。加载或请求失败不能视为成功。
 
 ### 账号入口与公共表格
 
@@ -575,6 +579,19 @@ jsdom 行为测试中，DesignProvider 启用 Ant Design 的 zeroRuntime，避�
 3. 运行 npm run ui:check 和 npm run build。scripts/ui-legacy-usage.json 按生产 TS 和 TSX 文件和类型限制旧组件直接导入和 JSX 用量，同时限制新增旧基础组件文件和 Page.tsx 布局例外。迁移时同步下调，禁止在不同控件或文件间挪用额度。文件命名和静态检查无法证明运行时主题覆盖或交互质量。浏览器需覆盖浅深主题、键盘、等待、空态与重试。
 4. 生产构建对入口的同步 JS 依赖去重，禁止包含 antd 与 Ant 图标。基于 fec080b 约 829 KiB 设置 860 KiB 初始上限，按 gzip 9 级留出正常构建波动。使用 vite build --manifest 单独统计各路由扣除入口后的同步依赖，共享分块不能累加。推广前另测真实首访速度。
 
+### 基础组件的保留边界（#1688）
+
+下列例外沿用现有调用方。用量检查覆盖静态别名、相对路径、再导出、字面量动态导入和 require。退役前还需手工核对计算路径和 CSS，从 `src/main.tsx` 追踪至路由入口，对照生产构建清单、测试和脚本。验证焦点、关闭和键盘行为后再删除。
+
+| 保留组件 | 调用方与约束 |
+| --- | --- |
+| button、empty | 外壳启动、路由加载失败、SectionState 和共享布局在业务分包就绪前需要操作和占位。 |
+| scroll-area、tooltip | App 导航在启动时需要滚动定位、折叠标签和聚焦提示。 |
+| select | SelectControl 管理受控值、禁用项、键盘操作和可搜索长列表。业务页调用统一入口。 |
+| view-switch、tab-panel | 路由链接、单选切换与标签页有不同的键盘和历史语义。标签与面板 ID 配对，按需保留挂载状态。 |
+
+弹层用 ModalDialog 管理焦点与关闭顺序，危险确认用 ConfirmDialog，侧向任务用 DetailDrawer，字段编辑用 FormDialog。业务层负责等待、未保存和权限保护。按需页面在 DesignProvider 内优先使用 Ant 控件，高密度对照可保留语义表格。请勿重新生成已移除的 shadcn 文件。Radix 的状态和方向由 Tailwind 直接选择。保留 tw-animate-css 实现过渡，class-variance-authority 管理按钮和空状态变体，clsx 与 tailwind-merge 组合样式，lucide-react 提供图标。外壳菜单、导航、键盘选择及工作台菜单仍使用 Radix。
+
 ### 如何评价迁移效果
 
-[收尾复盘草稿](exec-plans/active/2026-12-13-design-system.md)列出原始清单、各调用方保留理由、CI 证据和回退顺序。比较两个版本时使用相同的路由和数据。入口减小可能把耗时推迟到第一次点击，同时测量入口、弹窗首次可用和再次打开。清单数量用于描述维护范围。评估效率时还需采集同类任务的评审轮次、重开记录和有效工时。
+[收尾复盘](exec-plans/completed/2026-12-13-design-system.md)列出原始清单、各调用方保留理由、CI 证据和回退顺序。比较两个版本时使用相同的路由和数据。入口减小可能把耗时推迟到第一次点击，同时测量入口、弹窗首次可用和再次打开。清单数量用于描述维护范围。评估效率时还需采集同类任务的评审轮次、重开记录和有效工时。

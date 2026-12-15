@@ -1,6 +1,8 @@
 # WiseEff 前端架构与 Ant Design 试点
 
-[English](../../../exec-plans/active/2026-12-13-antd-pilot.md) · 基线 ba9c265 · 首轮已合入，后续见[定型计划](2026-12-13-design-system.md)
+已归档 · 2026-12-15 · [验收记录](https://github.com/tzrea1-Q/WiseEff/issues/1682)
+
+[English](../../../exec-plans/completed/2026-12-13-antd-pilot.md) · 基线 ba9c265 · 首轮已合入，后续见[定型计划](2026-12-13-design-system.md)
 
 ## 范围与决策
 

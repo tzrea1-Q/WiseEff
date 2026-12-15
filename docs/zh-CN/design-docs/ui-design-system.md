@@ -25,7 +25,7 @@
 
 | 部件 | 规范位置 | 说明 |
 | --- | --- | --- |
-| 令牌层 | `src/styles.css` 的 `:root` 块 + `.dark` 覆写块 | 唯一来源;颜色字面量只允许存在于这两个块内;shadcn `@theme inline` 键必须映射到同一套语义令牌,不许第二套色板 |
+| 令牌层 | `src/styles.css` 的 `:root` 块与 `.dark` 覆写块 | 颜色字面量仅在这两处定义，`@theme inline` 的兼容别名映射到同一套语义令牌。 |
 | Button | 新业务界面使用 DesignProvider 中的 Ant Button，旧界面逐步替换本地 Button | 根变量 --control-height-sm/md/lg 对应 28、32、36 像素。见[接入规则](../frontend.md)。 |
 | Dialog | `src/components/common/ModalDialog.tsx` + `ConfirmDialog` | portal、焦点陷阱、背景 `inert`、仅最顶层 Escape、遮罩关闭成对判定、统一 z-index 刻度、令牌化遮罩变暗与入场动效 |
 | Toast | `src/components/common/toast/ToastProvider.tsx`(`useToast()`) | 单一 portal 队列、success/info/danger 三语气、右下角、4 秒自动消失 + 悬停暂停、`--z-toast` |
@@ -92,7 +92,7 @@ Bridge 指南依次列出安装 Bridge、连接本机、插入 USB 设备三个�
 规则:
 
 - 颜色字面量**只允许**出现在令牌块内;其余一律 `var()` 或基于令牌的 `color-mix()`（参照 `parameter-home.css` 模式）。
-- shadcn 的 `--primary`/`--muted`/`--border` oklch 键必须成为上述语义令牌的别名;同一问题存在两套答案即缺陷。
+- 兼容别名 `--primary`、`--muted` 和 `--border` 必须映射到语义令牌，统一维护一套色板。
 - **主色契约（UIA-017）：**所有可用主动作静止时的计算背景色必须等于解析后的 `--primary`，包括节点调试和 DTS 重载中的本地设备桥接安装、连接动作。CSS `.button.primary` 与共享 Button 默认变体使用同一令牌；Bridge 作用域只能补充布局，不能重定义主色。浅色和深色主题采用相同的别名映射，包括旧别名 `--app-primary` → `--primary` → `--accent`。悬停和按下态分别使用 `--accent-hover`、`--accent-pressed`；实心导航选中态使用独立命名的 `--nav-selected`。选中导航不是主动作。质量一致性项目在两种主题的 `1440x900` 视口下，将可见且可用的主动作与根令牌进行比较，局部覆盖不能改变预期主色。原生禁用或 `aria-disabled="true"` 的控件仍纳入测量，但使用独立的禁用视觉状态，不参与可用主动作静止背景色断言。
 - 主动作测量使用共享按钮标记，而不是页面专属类名白名单。未使用 `.button.primary` 或共享 Button 默认/主动作变体的已有共享动作声明 `data-primary-action="true"`。每条一致性路由只要渲染可用主动作，就必须采集其测量；禁用动作仍纳入采集，但不参与主色断言。
 - 中性色承载界面,颜色只为交互与状态服务;图表使用与 accent 对齐的令牌化分类色带（`--chart-1..5`）,不接受图表库默认配色。

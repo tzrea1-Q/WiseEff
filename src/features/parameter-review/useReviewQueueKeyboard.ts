@@ -28,7 +28,7 @@ export function useReviewQueueKeyboard({
     };
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || document.querySelector('[role="dialog"], [data-slot="alert-dialog-content"]')) {
+      if (event.defaultPrevented || document.querySelector('[role="dialog"], [role="alertdialog"]')) {
         return;
       }
       if (event.altKey && event.key === "1") {

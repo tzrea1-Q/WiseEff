@@ -15,6 +15,7 @@ import {
   useCopilotChatConfiguration
 } from "@copilotkit/react-core/v2";
 import { XiaozeChatToggleButton } from "./XiaozeChatToggleButton";
+import { XiaozeOpenHandoffListener } from "./XiaozeOpenHandoffListener";
 import { isXiaozePopupDesktop } from "./xiaozePopupLayout";
 import {
   dimensionToCss,
@@ -68,17 +69,9 @@ function acquireMobileBackgroundInert(layer: HTMLElement) {
   };
 }
 
-/**
- * The Xiaoze approval card (Radix AlertDialog) portals to <body>, outside the
- * popup container. Without this guard, a pointer-down or scrim click on the
- * approval card counts as "outside" and closes the chat, which abandons the
- * pending interrupt so it can never resolve. Treat anything inside the alert
- * dialog overlay/content as inside the popup.
- */
+// The portalled approval has its own dismissal and focus boundary.
 function isWithinApprovalCard(target: Node) {
-  return target instanceof Element
-    ? Boolean(target.closest("[data-slot='alert-dialog-content'], [data-slot='alert-dialog-overlay']"))
-    : false;
+  return target instanceof Element && Boolean(target.closest(".xiaoze-approval-backdrop"));
 }
 
 export type XiaozePopupViewProps = {
@@ -122,6 +115,14 @@ export function XiaozePopupView({
   const setModalOpen = configuration?.setModalOpen;
   const labels = configuration?.labels;
   const modalTitle = labels?.modalHeaderTitle ?? "小泽";
+  const threadId = configuration?.threadId;
+  const composerThread = useRef(threadId);
+  const { onInputChange } = chatProps;
+  useLayoutEffect(() => {
+    if (composerThread.current === threadId) return;
+    composerThread.current = threadId;
+    onInputChange?.("");
+  }, [threadId, onInputChange]);
 
   const layerRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -179,13 +180,13 @@ export function XiaozePopupView({
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && !event.defaultPrevented && !event.isComposing) {
+        if (document.querySelector(".xiaoze-approval-backdrop")) return;
         const activeElement = document.activeElement;
         if (
           isDesktop &&
           activeElement instanceof Node &&
-          !containerRef.current?.contains(activeElement) &&
-          !isWithinApprovalCard(activeElement)
+          !containerRef.current?.contains(activeElement)
         ) {
           return;
         }
@@ -208,12 +209,14 @@ export function XiaozePopupView({
       restoreFocusRef.current = activeElement;
     }
     const releaseBackgroundInert = acquireMobileBackgroundInert(layer);
-    containerRef.current?.focus({ preventScroll: true });
+    if (!document.querySelector(".xiaoze-approval-backdrop")) {
+      containerRef.current?.focus({ preventScroll: true });
+    }
     return releaseBackgroundInert;
   }, [isDesktop, isMounted, isPopupOpen]);
 
   const trapMobileTab = useCallback((event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (isDesktop || event.key !== "Tab") {
+    if (isDesktop || event.key !== "Tab" || !containerRef.current?.contains(event.target as Node)) {
       return;
     }
     const container = containerRef.current;
@@ -266,6 +269,7 @@ export function XiaozePopupView({
   useEffect(() => {
     const handleGlobalShortcut = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "j") {
+        if (event.defaultPrevented || event.isComposing || document.querySelector(".xiaoze-approval-backdrop")) return;
         event.preventDefault();
         const next = !isPopupOpen;
         writeXiaozePopupOpenSession(next);
@@ -282,8 +286,10 @@ export function XiaozePopupView({
       return;
     }
 
+    const initialFocus = document.activeElement;
     const focusTimer = window.setTimeout(() => {
       const container = containerRef.current;
+      if (document.activeElement !== initialFocus || document.querySelector(".xiaoze-approval-backdrop")) return;
       if (container && !container.contains(document.activeElement)) {
         const textarea = container.querySelector<HTMLTextAreaElement>('[data-testid="copilot-chat-textarea"]');
         if (textarea) {
@@ -351,6 +357,7 @@ export function XiaozePopupView({
         data-state={isPopupOpen ? motion === "visible" ? "open" : "opening" : isMounted ? "closing" : "closed"}
       />
       {toggleButtonElement}
+      <XiaozeOpenHandoffListener inputValue={chatProps.inputValue} onInputChange={chatProps.onInputChange} />
       {isMounted ? (
         <div
           ref={layerRef}

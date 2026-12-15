@@ -3,6 +3,13 @@ import type { UiViolation } from "./check-ui-standards";
 
 const provider = "src/components/design-system/DesignProvider.tsx";
 const surfaces = new Set([
+  "src/features/agent/XiaozeApprovalCardContent.tsx",
+  "src/features/agent/XiaozeChatHeader.tsx",
+  "src/features/agent/XiaozeConversation.tsx",
+  "src/features/agent/XiaozeThreadHistoryPanel.tsx",
+  "src/features/agent/XiaozePromptDebugPanel.tsx",
+  "src/features/agent/XiaozeTurnReasoningPanel.tsx",
+  "src/features/agent/XiaozeWelcomePanel.tsx",
   "src/features/account/ApiAuthPage.tsx",
   "src/features/account/ProfileDialog.tsx",
   "src/components/admin/DataTable.tsx",
@@ -279,12 +286,15 @@ export function scanDesignSystem(file: string, content: string): UiViolation[] {
   const surface = surfaces.has(file);
   const violations: UiViolation[] = [];
   if (file.endsWith(".css")) {
+    for (const match of content.matchAll(/@import\s+(?:url\(\s*)?["']?~?shadcn\//gi)) {
+      violations.push({ rule: "design-system", file, line: content.slice(0, match.index).split("\n").length, detail: "Retired shadcn stylesheet" });
+    }
     for (const match of content.matchAll(/@import\s+(?:url\(\s*)?["']?~?antd\//gi)) {
       violations.push({ rule: "design-system", file, line: content.slice(0, match.index).split("\n").length, detail: "Global Ant stylesheet" });
     }
     return violations;
   }
-  if (!surface && !/antd|DesignProvider|\\/.test(content)) return violations;
+  if (!surface && !/antd|shadcn|DesignProvider|\\/.test(content)) return violations;
   const source = ts.createSourceFile(file, content, ts.ScriptTarget.Latest, true);
   const report = (node: ts.Node, detail: string) => {
     violations.push({ rule: "design-system", file, line: source.getLineAndCharacterOfPosition(node.getStart()).line + 1, detail });
@@ -298,6 +308,7 @@ export function scanDesignSystem(file: string, content: string): UiViolation[] {
         (ts.isIdentifier(node.expression) && node.expression.text === "require")) ? node.arguments[0] : undefined;
     if (specifier && ts.isStringLiteralLike(specifier)) {
       const name = specifier.text;
+      if (/^shadcn(?:\/|$)/.test(name)) report(specifier, "Retired shadcn import");
       const designTest = file.startsWith("src/components/design-system/") && file.endsWith(".test.tsx");
       if (/^antd(?:\/|$)/.test(name)) {
         if (surface && name === "antd" && ts.isImportDeclaration(node)) {

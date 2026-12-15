@@ -25,18 +25,19 @@ function renderPanel(options?: {
   });
 
   const onDeleteThread = options?.onDeleteThread ?? vi.fn();
+  const onSelectThread = vi.fn();
 
   render(
     <XiaozeThreadProvider>
       <XiaozeThreadHistoryPanel
         activeThreadId={options?.activeThreadId ?? "thread-1"}
-        onSelectThread={vi.fn()}
+        onSelectThread={onSelectThread}
         onDeleteThread={onDeleteThread}
       />
     </XiaozeThreadProvider>
   );
 
-  return { onDeleteThread, thread };
+  return { onDeleteThread, thread, onSelectThread };
 }
 
 describe("XiaozeThreadHistoryPanel", () => {
@@ -49,10 +50,28 @@ describe("XiaozeThreadHistoryPanel", () => {
   it("invokes delete handler without selecting the thread", async () => {
     const user = userEvent.setup();
     const onDeleteThread = vi.fn();
-    renderPanel({ onDeleteThread });
+    const { onSelectThread } = renderPanel({ onDeleteThread });
 
     await user.click(screen.getByTestId("xiaoze-thread-delete-thread-1"));
-
+    expect(onDeleteThread).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "取消" })).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.getByTestId("xiaoze-thread-delete-thread-1")).toHaveFocus();
+    expect(onDeleteThread).not.toHaveBeenCalled();
+    await user.click(screen.getByTestId("xiaoze-thread-delete-thread-1"));
+    await user.click(screen.getByRole("button", { name: "确认删除" }));
     expect(onDeleteThread).toHaveBeenCalledWith("thread-1");
+    expect(onSelectThread).not.toHaveBeenCalled();
+  });
+
+  it("keeps a failed archive available for explicit retry", async () => {
+    const onDeleteThread = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(undefined);
+    renderPanel({ onDeleteThread });
+    await userEvent.click(screen.getByTestId("xiaoze-thread-delete-thread-1"));
+    await userEvent.click(screen.getByRole("button", { name: "确认删除" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("删除失败");
+    await userEvent.click(screen.getByRole("button", { name: "确认删除" }));
+    expect(onDeleteThread).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });

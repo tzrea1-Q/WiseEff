@@ -1,6 +1,8 @@
 # WiseEff frontend decision and page standards (P2–P4)
 
-[Chinese](../../zh-CN/exec-plans/active/2026-12-13-design-system.md) · [Pilot](2026-12-13-antd-pilot.md) · Base fec080b
+Archived · 2026-12-15 · [Acceptance record](https://github.com/tzrea1-Q/WiseEff/issues/1682)
+
+[Chinese](../../zh-CN/exec-plans/completed/2026-12-13-design-system.md) · [Pilot](2026-12-13-antd-pilot.md) · Base fec080b
 
 ## Scope and decision
 
@@ -13,6 +15,12 @@ Prefer Ant Design 6 on new lazy business surfaces. Keep React data ownership, ro
 3. Compose existing list, settings, overview and navigator layouts. Exercise list filters and reset in feedback administration and a controlled form dialog in public experience registration. Cover empty, failed and repeated requests and keyboard behavior. Keep permissions, API, routes and data unchanged.
 4. Block out-of-scope imports, resets, growing legacy usage and new pages bypassing templates. Check production entry dependencies and measure first visits. Run behavior tests, standards, build and desktop browser checks. Separate fixtures from API evidence. Require current CI.
 5. Follow with organization and members, parameter administration, project workbenches, debugging and source. Review CSS additions, rework, first visit and business results per batch. Remove dependencies after replacements and zero references. Revert the frontend change to roll back this batch.
+
+## P4 closeout 1 · Xiaoze #1683
+
+Measured independently from 1791be7, batch seven counts change from 40 to 7 in Xiaoze and 402 to 369 overall. Load conversation, toolbar and approval content on demand. Retain three lightweight launcher and hint buttons, two scrim and resize controls, and the streaming Markdown action and semantic table to protect startup and document semantics. Check decisions, expiry, revocation, retry, focus and history isolation. Revert the assistant, modal, styles, checks and inventory together. No data migration.
+
+On an empty thread keep the heading in view. Follow content growth only after messages arrive. Measure click to visible content separately from script transfer, including a close and reopen. The module slots publish loaded components directly so the loading indicator does not delay ready content.
 
 ## P4 batch 1 · Organization administration
 
@@ -137,11 +145,19 @@ Local Chromium checks used the mock application and intercepted API responses. A
 
 In one of ten review-role cold opens, hydrating the shell project list repeated both admin summary and cleanup reads. Both creation paths now notify the admin list after a committed create. Initial selector hydration or failure does not cause another read. Ignore stale list responses and errors. Retain refresh and polling for edits, archiving and deletion. When creation succeeds but the import selector cannot sync, clear the old target and explain that resubmission is unnecessary. Preserve the outer organization on return, filtering and paging. A nested returnTo cannot change it.
 
-## P4 closeout 4A · Unused primitives (#1688)
+## P4 closeout 4 · Primitives and dependencies (#1688)
 
-Checked 16 primitives against the application entry, routes, lazy loads, re-exports, scripts, styles and tests. Retire badge, card, dialog, sheet and table first, removing 28 uses. Coverage includes review status and detail views, shared modals, DetailDrawer and business tables. The only sheet caller was a hint test. Exercise the production drawer while retaining name and overlap assertions. Remove two obsolete close button selectors. Enforce limits on relative paths, dynamic imports and re-exports.
+Of 85 uses, 46 retired and 39 remain across seven primitives. The frontend guide maps each retained file to its owners. Check static imports, re-exports, literal lazy imports, route reachability, CSS, tests and build configuration before cleanup. No computed module load was found in the application TypeScript graph.
 
-Of 57 remaining uses, alert-dialog, input, label, textarea and the style dependency still serve the approval card until #1683 lands. Keep the seven shell, keyboard selection and navigation primitives. Revert deletions, styles, tests and inventory together. Dependencies are unchanged.
+| Retired | Replacement and regression |
+| --- | --- |
+| alert-dialog, dialog, sheet | Manual approval and modal focus tests, shared confirmation and DetailDrawer. The hint test now renders the production drawer and still asserts its accessible name. |
+| input, label, textarea, card | Controlled fields, native labels and review detail layouts. Check structured values, approval retry and the review queue. |
+| table, badge | No remaining caller. Check shared tables, review status, accessible headers and the feedback dialog. |
+
+Of the 215 uses, 209 are in files reachable from the application entry. Tests are the only direct callers of five files with six uses. KpiStrip, NoEntryPage, ProjectRiskBarChart and DtsNodeTreeView each keep one action for drill-down, access recovery, risk chart navigation and node selection respectively. ProjectRiskChart keeps two fallback table sites. Keep these tests and ceilings until equivalent behavior is verified. Do not adopt these components on new pages. Reachability is file-level and does not measure simultaneously rendered controls.
+
+Removed the shadcn generator config, CSS import and package. Pruned 206 unreachable lock entries including shadcn. The catalog compiler now directly declares ajv and the bridge workspace declares undici for proxy support. Both retain their previous locked versions. Revert this batch as a unit, restore both manifests, run npm ci and rebuild before reverting dependent screens. Keep the startup budget and visual checks unchanged.
 
 ## Comparable evidence from pilot to batch nine
 
@@ -176,11 +192,16 @@ Only include batches with successful final gates and verified main trees. Entry 
 | #1687 | [#1694](https://github.com/tzrea1-Q/WiseEff/pull/1694) | 3c976e5de | 294 | 1058097 | 817558 | [✓](https://github.com/tzrea1-Q/WiseEff/actions/runs/49473030088/job/152306606232) | 1182 |
 | #1688 A | [#1695](https://github.com/tzrea1-Q/WiseEff/pull/1695) | b37726fda | 266 | 1057876 | 817568 | [✓](https://github.com/tzrea1-Q/WiseEff/actions/runs/49475940347/job/152318230542) | 1408 |
 
-## Full candidate and pending checks
+| #1683 | [#1690](https://github.com/tzrea1-Q/WiseEff/pull/1690) | 904b5e2d8 | 233 | 1053183 | 808079 | [✓](https://github.com/tzrea1-Q/WiseEff/actions/runs/49496164811/job/152386829608) | 1300 |
+| #1688 B | [#1697](https://github.com/tzrea1-Q/WiseEff/pull/1697) | c7925dbbf | 215 | 1053147 | 808085 | [✓](https://github.com/tzrea1-Q/WiseEff/actions/runs/49500943700/job/152405212469) | 1414 |
 
-The following eleven answers and browser results apply to local integration only. They do not certify main. This combination includes #1690 at 5135f9f9 and the subsequent removal of four primitives and shadcn. The current main approval card uses alert-dialog, input, label and textarea. Keep those files and the styling dependency until the caller migrates.
+The final code change passed 7,392 frontend tests, 9,006 backend tests, 44 visual checks, 56 accessibility checks, 227 consistency checks across two lanes and 4 smoke tests. The scripts and bridge suites passed 2,950 and 140 tests respectively, with 27 and 4 optional skips. PR #1696 only archives documentation and has separate documentation gates.
 
-[Assistant visual CI](https://github.com/tzrea1-Q/WiseEff/actions/runs/49466107315/job/152275341003) passed 43 cases with one failure. After restoring the welcome heading, xiaoze-popup-open.png differs by 27,034 pixels. Require confirmation before changing it. Pass required CI and Merge bar for #1683 before the remaining #1688 cleanup, clean install and integrated retest. Confirm each merged commit and actual build before archival. Restore dependencies and primitives and run npm ci before reverting the dependent pages. No database or permission migration.
+## Visual change and rollback
+
+[The initial visual difference](https://github.com/tzrea1-Q/WiseEff/actions/runs/49466107315/job/152275341003) reflects the restored welcome heading and changes to the parameters page behind the assistant. With approval, #1690 replaced only the Linux `xiaoze-popup-open.png` at the existing tolerance. Removal of the last four primitives and shadcn followed the approval card migration. To roll back, revert the dependency cleanup first, restore the components and lockfile, run `npm ci`, then revert the affected screens in reverse dependency order. No database or authorization migration is needed.
+
+[The first #1697 run](https://github.com/tzrea1-Q/WiseEff/actions/runs/49500003836) applied migrations but failed during seeding because the catalog compiler had obtained ajv through the retired tooling. Reviewing dynamic imports also identified undici for proxy support. Each owner now declares the previously locked version. Workspace tests verify both entry points. When removing packages, check database seeding and non-browser entry points after a clean install.
 
 ## Closeout review and maintenance decisions
 
@@ -189,8 +210,8 @@ The following eleven answers and browser results apply to local integration only
 | 1. Common controls | Lazy business pages default to Ant Design 6 within DesignProvider. The shell and specialist editors have separate constraints. |
 | 2. Page templates | Direct JSX opening tags in non-test TSX stayed at 24 AdminListPage, 7 SettingsFormPage, 11 NavigatorWorkbench and 5 OverviewPage sites across closeout. |
 | 3. Reuse | Start filtered lists from feedback administration, permission forms from review roles and side-by-side editing from the DTS workbench. Reuse layout, leave protection and error feedback. Pages own routes, queries and drafts. |
-| 4. Duplication | From 1791be7 to the candidate, non-test TSX files containing `actionStyle(` rose from 217 to 233. Direct ConfirmDialog tags rose from 114 to 115. This shows reuse, though text searches cannot rule out similar implementations. |
-| 5. Dependencies | The full candidate retires nine primitives and shadcn. Seven files and Radix have specific callers. We found no further general control package safe to remove. The candidate retains the shell button, empty state, scroll area, tooltip, select, view switch and tab panel. |
+| 4. Duplication | From 1791be7 to the final code revision, non-test TSX files containing `actionStyle(` rose from 217 to 233. Direct ConfirmDialog tags rose from 114 to 115. This shows reuse, though text searches cannot rule out similar implementations. |
+| 5. Dependencies | We retired nine primitives and shadcn. Seven files and Radix have specific callers. We found no further general control package safe to remove. We retain the shell button, empty state, scroll area, tooltip, select, view switch and tab panel. |
 | 6. Exceptions | Subtract 33 assistant, 45 parameter, 50 debugging (including session summary), 11 other business, 2 shell and 46 primitive uses from 402. The remaining 215 include 52 native buttons, 34 tables, 5 inputs, 20 legacy buttons, 16 tooltips, 5 selects, 5 empty states, 1 scroll area, 70 Radix sites and 7 file markers. Six have only test callers. Preserve file inputs, accessible navigation, streaming output, technical trees, dense tables and startup interactions as documented by caller. |
 | 7. Performance | No synchronous Ant at startup. First assistant open now incurs lazy loading. Administration still has a large first download. Compare entry, incremental bytes and interaction timings separately. Deployment measurements are pending. |
 | 8. Themes | Chromium covered both themes at 1440 × 900 and 1280 × 800 plus narrow overlays. Fixed dark link and tag contrast. Visual and accessibility results are limited to tested states. |
@@ -200,7 +221,7 @@ The following eleven answers and browser results apply to local integration only
 
 ## Production builds and browser sample
 
-Compare 1791be7 with the local integration of all six code batches. Generate manifests with the same Vite production command. Deduplicate static JS dependencies from each entry, gzip each file at level 9 and subtract the startup graph for lazy rows. Rows overlap and cannot be added. Chunks do not represent entire routes. The former assistant had no corresponding separate chunks. The approval row excludes the loaded conversation and measures code for the card only. No approval was submitted.
+Compare 1791be7 with the local integration of all seven code batches. After declaring the two runtime dependencies, we rebuilt and compared every browser artifact with the measured build. Generate manifests with the same Vite production command. Deduplicate static JS dependencies from each entry, gzip each file at level 9 and subtract the startup graph for lazy rows. Rows overlap and cannot be added. Chunks do not represent entire routes. The former assistant had no corresponding separate chunks. The approval row excludes the loaded conversation and measures code for the card only. No approval was submitted.
 
 | Entry or chunk | Baseline bytes | Integrated bytes |
 | --- | ---: | ---: |

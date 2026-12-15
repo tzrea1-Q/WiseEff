@@ -2,52 +2,52 @@
   "description": "Ratchet baseline for `npm run ui:check`. Counts may only go down: when a rule's live count drops below its baseline, run `npm run ui:check -- --update-baseline` in the same change. Rules at 0 are hard-forbidden and must never ratchet up. Structure: rule id -> { count, note?, files? }.",
   "rules": {
     "raw-color": {
-      "count": 606,
+      "count": 513,
       "note": "Stock from the pre-P3 monolith; P3 (motion/chart/dark wiring) reduces it in parallel. Ratchet down after each merge.",
       "files": {
         "src/linear-template/linear-template.css": 35,
-        "src/styles.css": 571
+        "src/styles.css": 478
       }
     },
     "raw-z-index": {
-      "count": 28,
+      "count": 25,
       "note": "73 CSS declarations plus ColumnFilter.tsx zIndex literals (FA-06); migrate to the var(--z-*) ladder.",
       "files": {
         "src/linear-template/linear-template.css": 1,
-        "src/styles.css": 27
+        "src/styles.css": 24
       }
     },
     "raw-font-size": {
-      "count": 98,
+      "count": 71,
       "note": "Stock outside the type scale; migrate to var(--text-xs..2xl).",
       "files": {
         "src/linear-template/linear-template.css": 9,
-        "src/styles.css": 89
+        "src/styles.css": 62
       }
     },
     "raw-shadow": {
-      "count": 90,
+      "count": 71,
       "note": "Stock outside var(--shadow-1..3)/var(--ring); migrate to elevation tokens.",
       "files": {
         "src/linear-template/linear-template.css": 8,
-        "src/styles.css": 82
+        "src/styles.css": 63
       }
     },
     "raw-spacing": {
-      "count": 773,
+      "count": 753,
       "note": "Off-grid spacing stock after wave 3 exact --space-* burn; ratchet down as rem/em/off-grid px are migrated.",
       "files": {
         "src/features/agent/xiaozeAssistantMarkdown.css": 1,
         "src/linear-template/linear-template.css": 25,
-        "src/styles.css": 747
+        "src/styles.css": 727
       }
     },
     "raw-radius": {
-      "count": 96,
+      "count": 95,
       "note": "Off-grid radius stock after wave 3 exact --radius-* burn; ratchet down as non-token radii are migrated.",
       "files": {
         "src/linear-template/linear-template.css": 1,
-        "src/styles.css": 95
+        "src/styles.css": 94
       }
     },
     "ease-keyword": {
