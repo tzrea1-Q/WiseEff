@@ -39,7 +39,6 @@ import "@/components/project-configuration-workbench/workbench-project-sources.c
 import "@/components/project-configuration-workbench/workbench-configuration-versions-dialog.css";
 import "@/components/project-configuration-workbench/workbench-configuration-files-dialog.css";
 import "@/components/project-configuration-workbench/configuration-workbench.css";
-import "@/components/parameter-admin-next/project-review-roles.css";
 import "@/components/project-configuration-workbench/WorkbenchDtsEditor.css";
 import "@/features/shared-dtsi/platform-config-contents.css";
 import "@/features/shared-dtsi/platform-config-editor.css";
@@ -53,6 +52,7 @@ import "@/features/dts-reload/dts-reload-presentation.css";
 import "@/features/dts-reload/dts-reload-candidate-table.css";
 import "@/features/dts-reload/dts-reload-refinement.css";
 import "@/components/parameter-topology/json-binding-detail.css";
+import "@/components/parameter-admin-next/project-review-roles.css";
 import "@/user-permissions-page.css";
 import "@/components/multi-select-dropdown.css";
 import "@/organization-page.css";

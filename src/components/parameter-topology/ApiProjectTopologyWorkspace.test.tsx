@@ -245,6 +245,17 @@ async function waitForDtsWorkspace(attribute: "data-config-set-id" | "data-revis
 }
 
 describe("ApiProjectTopologyWorkspace", () => {
+  it("explains missing project editing access without presenting a temporary lock or draft controls", async () => {
+    const view = render(<ApiProjectTopologyWorkspace projectId="aurora" canEdit={false} topologyRepository={createRepository()}
+      listConfigSets={async () => [{ id: "config-1", name: "default" }]} />);
+    const dialog = within(await openParameterEditor(view.container, /参数详情 gpio_int（未分类 · sc8562/));
+    expect(dialog.getByText(/组织管理 → 项目权限 → 成员与编辑权限/)).toBeVisible();
+    expect(dialog.queryByText(/已有输入已保留/)).not.toBeInTheDocument();
+    expect(dialog.queryByRole("button", { name: "保存草稿" })).not.toBeInTheDocument();
+    expect(dialog.queryByRole("textbox", { name: "修改原因" })).not.toBeInTheDocument();
+    expect(dialog.getByRole("tab", { name: "配置来源" })).toBeVisible();
+  });
+
   it.each(["search", "resume"])("pages within one revision and defers global reads until %s", async (action) => {
     const source = createRepository();
     const getManagedPage = vi.fn<NonNullable<ParameterTopologyRepository["getManagedPage"]>>(

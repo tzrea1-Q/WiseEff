@@ -10,11 +10,6 @@ import * as adminClient from "@/infrastructure/http/parameterAdminClient";
 vi.mock("@/components/project-configuration-workbench/ProjectConfigurationWorkbench", () => ({
   ProjectConfigurationWorkbench: () => <p>配置内容已加载</p>
 }));
-vi.mock("./ProjectReviewRolesPanel", () => ({
-  ProjectReviewRolesPanel: ({ projectName, backLabel = "返回项目列表", onBack }: { projectName: string; backLabel?: string; onBack: () => void }) => <>
-    <h2>{projectName} 项目审核角色配置</h2><button onClick={onBack}>{backLabel}</button>
-  </>
-}));
 vi.mock("./useRefreshParameterAdminRecentAudits", () => ({ useRefreshParameterAdminRecentAudits: () => vi.fn().mockResolvedValue(undefined) }));
 
 afterEach(() => vi.restoreAllMocks());
@@ -62,7 +57,7 @@ describe("project operations recovery and navigation", () => {
     expect(listProjects).toHaveBeenCalledTimes(1);
     // Adding a project must refresh the table, even for an initially empty organization.
     rerender(page([...existing, { ...initialState.configDraft.projects[0]!, id: item.id }], true, 1));
-    const title = await screen.findByRole("heading", { name: `${item.name} 项目审核角色配置` });
+    const title = await screen.findByText(`正在进入 ${item.name} 的项目权限…`);
     expect(listProjects).toHaveBeenCalledTimes(2);
     await act(async () => {
       if (outcome === "resolve") resolve([]);
@@ -77,6 +72,13 @@ describe("project operations recovery and navigation", () => {
   it.each([["aurora", "返回项目列表"], ["missing", "返回项目清单"]])("preserves the outer organization and allowed filters for %s", async (id, name) => {
     const returnTo = "/parameter-admin/projects?q=Aurora&page=2&organizationId=other";
     const { onNavigate } = setup(`/parameter-admin/projects/${id}/review-roles?organizationId=target&returnTo=${encodeURIComponent(returnTo)}`);
+    if (id === "aurora") {
+      await waitFor(() => expect(onNavigate).toHaveBeenCalledWith(
+        "/organization/projects?projectId=aurora&tab=review&organizationId=target&returnTo=%2Fparameter-admin%2Fprojects%3Fq%3DAurora%26page%3D2",
+        { replace: true }
+      ));
+      return;
+    }
     await userEvent.click(await screen.findByRole("button", { name }));
     expect(onNavigate).toHaveBeenCalledWith("/parameter-admin/projects?q=Aurora&page=2&organizationId=target");
   });
@@ -181,7 +183,7 @@ describe("project operations recovery and navigation", () => {
     setup(`/parameter-admin/projects/aurora/${view}`, undefined, undefined, {
       listProjectDeletions
     });
-    await screen.findByText(view === "configuration" ? "配置内容已加载" : `${item.name} 项目审核角色配置`);
+    await screen.findByText(view === "configuration" ? "配置内容已加载" : `正在进入 ${item.name} 的项目权限…`);
     await waitFor(() => expect(listProjectDeletions).toHaveBeenCalled());
     expect(screen.queryByRole("region", { name: "项目清理记录" })).not.toBeInTheDocument();
     expect(screen.queryByText(receipt.projectId)).not.toBeInTheDocument();
@@ -243,19 +245,26 @@ describe("project operations recovery and navigation", () => {
   it("shows the project name in review roles and returns to the originating list", async () => {
     const returnTo = "/parameter-admin/projects?q=Aurora&page=2";
     const { onNavigate } = setup(`/parameter-admin/projects/aurora/review-roles?returnTo=${encodeURIComponent(returnTo)}`);
-    await screen.findByRole("heading", { name: `${item.name} 项目审核角色配置` });
-    fireEvent.click(screen.getByRole("button", { name: "返回项目列表" }));
-    await waitFor(() => expect(onNavigate).toHaveBeenCalledWith(returnTo));
+    await screen.findByText(`正在进入 ${item.name} 的项目权限…`);
+    expect(onNavigate).toHaveBeenCalledWith(
+      `/organization/projects?projectId=aurora&tab=review&returnTo=${encodeURIComponent(returnTo)}`, { replace: true });
   });
 
   it("shows the platform path on a direct project review link", async () => {
     setup("/parameter-admin/projects/aurora/review-roles", vi.fn().mockResolvedValue([{ ...item, platformNames: ["nanchang"] }]));
-    expect(await screen.findByRole("heading", { name: `nanchang / ${item.name} 项目审核角色配置` })).toBeVisible();
+    expect(await screen.findByText(`正在进入 nanchang / ${item.name} 的项目权限…`)).toBeVisible();
   });
 
   it("returns from review configuration to the exact participation project in the operating organization", async () => {
     const { onNavigate } = setup("/parameter-admin/projects/aurora/review-roles?organizationId=target&from=project-participation");
-    await userEvent.click(await screen.findByRole("button", { name: "返回项目参与" }));
-    expect(onNavigate).toHaveBeenCalledWith("/organization/projects?projectId=aurora&organizationId=target");
+    await waitFor(() => expect(onNavigate).toHaveBeenCalledWith("/organization/projects?projectId=aurora&tab=review&organizationId=target", { replace: true }));
+  });
+
+  it("opens the unified project permissions roster with scoped return filters", async () => {
+    const { onNavigate } = setup("/parameter-admin/projects?q=Aurora&organizationId=target");
+    await userEvent.click(await screen.findByRole("button", { name: `${item.name}操作：更多` }));
+    expect(screen.queryByRole("menuitem", { name: /审核角色/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("menuitem", { name: `项目权限 ${item.name}` }));
+    expect(onNavigate).toHaveBeenCalledWith("/organization/projects?projectId=aurora&organizationId=target&returnTo=%2Fparameter-admin%2Fprojects%3Fq%3DAurora");
   });
 });

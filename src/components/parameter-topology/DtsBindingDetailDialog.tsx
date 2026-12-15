@@ -212,7 +212,7 @@ export function DtsBindingDetailDialog({
       status={hasLocalChanges ? "有未保存修改" : hasSavedDraft || feedback && !feedback.error ? "已保存草稿 · 待提交" : "当前生效配置"}
       notice={row.nodeEnablementNotice}
       tabs={<ViewSwitch variant="tabs" ariaLabel="参数详情内容" value={tab} onValueChange={selectTab} items={tabs.map(([key, label]) => ({ value: key, label, id: `${id}-${key}-tab`, panelId: `${id}-${key}-panel` }))} />}
-      feedback={feedback ? <p role={feedback.error ? "alert" : "status"} className={feedback.error ? "parameter-inspector__error" : "parameter-inspector__success"}>{feedback.message}</p> : <p>关闭会保留本次输入；草稿不会直接改变生效配置。</p>}
+      feedback={feedback ? <p role={feedback.error ? "alert" : "status"} className={feedback.error ? "parameter-inspector__error" : "parameter-inspector__success"}>{feedback.message}</p> : writable ? <p>关闭会保留本次输入，草稿不会直接改变生效配置。</p> : null}
       actions={<>
         <Button {...actionStyle("outline")} htmlType="button" onClick={onClose} disabled={pending}>关闭</Button>
         {writable ? <>
@@ -239,10 +239,10 @@ export function DtsBindingDetailDialog({
                   {legacy?.schemaDefault != null ? <Field label="规格默认" value={JSON.stringify(legacy.schemaDefault)} /> : null}
                   {legacy?.policyTarget != null ? <Field label="策略目标" value={JSON.stringify(legacy.policyTarget)} /> : null}
                 </dl>
-                {!writable ? <p className="parameter-inspector__hint">当前权限仅可查看，不能修改本项目配置。</p> : <p className="parameter-inspector__hint">修改仅作用于当前项目；保存草稿后仍需提交审核。</p>}
+                {!writable ? <p className="parameter-inspector__hint">你没有当前项目的参数编辑权限。请联系管理员在「组织管理 → 项目权限 → 成员与编辑权限」中分配编辑角色。</p> : <p className="parameter-inspector__hint">修改仅作用于当前项目；保存草稿后仍需提交审核。</p>}
               </section>
               {writable ? <section className="parameter-inspector__editor" aria-label="项目配置修改"><h3>项目配置</h3>
-                {!canEdit ? <p role="status">当前状态暂不可编辑，已有输入已保留。</p> : null}
+                {!canEdit ? <p role="status">当前状态暂不可编辑。{hasLocalChanges ? "已有输入已保留。" : ""}</p> : null}
                 {emptyProperty ? <fieldset disabled={locked}>
                   <legend>目标属性状态</legend>
                   <div className="parameter-inspector__value-actions">

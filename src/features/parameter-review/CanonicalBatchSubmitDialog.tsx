@@ -1,3 +1,4 @@
+import { projectReviewHref } from "@/application/organization/organizationAdminPath";
 import { Button, Input, Radio } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
@@ -290,7 +291,7 @@ export function CanonicalBatchSubmitDialog({ projectId, currentUserId, candidate
           : [{ value: "", label: loadingReviewers ? "正在加载审核人…" : reviewerError ? "审核人加载失败" : "没有可用的另一名软件审核人" }]} /></div>
       {loadingReviewers ? <p role="status">正在加载可指派审核人…</p> : null}
       {reviewerError ? <p role="alert">{reviewerError}</p> : null}
-      {!loadingReviewers && !reviewerError && !reviewers.length ? <p role="status">需要另一名软件审核人。<a href={`/parameter-admin/projects/${encodeURIComponent(projectId)}/review-roles`} target="_blank" rel="noreferrer">配置审核角色</a></p> : null}
+      {!loadingReviewers && !reviewerError && !reviewers.length ? <p role="status">需要另一名软件审核人。<a href={projectReviewHref(projectId, window.location.search)} target="_blank" rel="noreferrer">配置审核角色</a></p> : null}
       {current?.request && (current.request.status === "pending" || current.request.status === "approved") ?
         <Button {...actionStyle("outline")} htmlType="button" onClick={() => onSubmitted(current.request!.id)}>查看已有审核</Button> : null}
       {(error || reviewerError) && (!attempted || stale) ? <Button {...actionStyle("outline")} htmlType="button" disabled={loading || loadingReviewers || busy}

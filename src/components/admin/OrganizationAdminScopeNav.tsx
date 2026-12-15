@@ -26,7 +26,7 @@ export function OrganizationAdminScopeNav({ active, onNavigate, organizationId, 
       { value: "members", label: <><Users size={16} aria-hidden="true" />成员与权限</> },
       { value: "invitations", label: <><Mail size={16} aria-hidden="true" />邀请</> },
       { value: "teams", label: <><UsersRound size={16} aria-hidden="true" />团队</> },
-      { value: "projects", label: <><FolderKanban size={16} aria-hidden="true" />项目参与</> },
+      { value: "projects", label: <><FolderKanban size={16} aria-hidden="true" />{ORGANIZATION_ADMIN_UI.projectsScope}</> },
       { value: "handovers", label: <><ArrowRightLeft size={16} aria-hidden="true" />业务交接</> }
     ] : []),
     { value: "resources", label: <><Library size={16} aria-hidden="true" />资源</> },

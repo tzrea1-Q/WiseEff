@@ -39,7 +39,7 @@ test("organization overview retains administrator scope while ordinary members u
     await expect(page.getByRole("button", { name: "项目 2", exact: true })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("organization-overview-ready-1440.png"), animations: "disabled" });
     const nav = page.getByRole("navigation", { name: "组织管理范围", exact: true });
-    for (const [label, path] of [["成员与权限", "members"], ["邀请", "invitations"], ["团队", "teams"], ["项目参与", "projects"], ["业务交接", "handovers"], ["资源", "resources"], ["组织资料", "settings"], ["概览", ""]]) {
+    for (const [label, path] of [["成员与权限", "members"], ["邀请", "invitations"], ["团队", "teams"], ["项目权限", "projects"], ["业务交接", "handovers"], ["资源", "resources"], ["组织资料", "settings"], ["概览", ""]]) {
       await nav.getByRole("link", { name: label, exact: true }).click();
       await expect(page).toHaveURL(new RegExp(`/organization${path ? `/${path}` : ""}\\?organizationId=${org}$`));
       await expect(page.getByRole("region", { name: "当前操作组织", exact: true })).toContainText(name);

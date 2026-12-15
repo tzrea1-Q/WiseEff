@@ -1704,7 +1704,7 @@ function ProjectWorkspaceForConfigSet({
             onStartDtsReload={(bindingId) => onNavigate(buildDtsReloadHandoffPath({ projectId, bindingIds: [bindingId] }))}
             reloadableRevisions={reloadEligibility && reloadEligibility.workspace === loadedWorkspace && reloadEligibility.repository === reloadRepository
               ? reloadEligibility.revisions : undefined}
-            onCreateDraft={handleValidateEdit}
+            onCreateDraft={canEdit ? handleValidateEdit : undefined}
             onEditNodeEnablement={canEditSemantic && !loadState.page ? handleOpenNodeEnablement : undefined}
             loadBindingHistory={loadBindingHistory}
             loadNodeEffects={loadNodeEffects}

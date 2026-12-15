@@ -1,3 +1,4 @@
+import { projectReviewHref } from "@/application/organization/organizationAdminPath";
 import { Button, Input, Radio } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
@@ -191,7 +192,7 @@ export function WorkbenchCanonicalConflictDecision({ projectId, currentUserId, c
         ariaLabel="指定软件审核人"
         options={reviewers.length ? reviewers.map((reviewer) => ({ value: reviewer.userId, label: reviewer.name })) : [{ value: "", label: loadingReviewers ? "正在加载审核人…" : reviewerError ? "审核人加载失败" : "没有可用的另一名软件审核人" }]}
       /></label>
-      {!loadingReviewers && !reviewerError && !reviewers.length ? <p role="status">需要另一名软件审核人。<a href={`/parameter-admin/projects/${encodeURIComponent(projectId)}/review-roles`} target="_blank" rel="noreferrer">配置审核角色</a></p> : null}
+      {!loadingReviewers && !reviewerError && !reviewers.length ? <p role="status">需要另一名软件审核人。<a href={projectReviewHref(projectId, window.location.search)} target="_blank" rel="noreferrer">配置审核角色</a></p> : null}
       <Button {...actionStyle("primary")} htmlType="button" disabled={!(ready || singleReady)} onClick={() => { if (singleReady) void submitWithoutConflict(); else void submit(); }}>{busy ? "提交中…" : inline ? "提交审核" : "提交所选一项人工审核"}</Button>
     </> : null}
     </>}
