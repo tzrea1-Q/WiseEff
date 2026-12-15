@@ -3,13 +3,17 @@ import { useEffect } from "react";
 import { XIAOZE_OPEN_HANDOFF_EVENT, type XiaozeOpenHandoffDetail } from "./xiaozeOpenHandoff";
 import { writeXiaozePopupOpenSession } from "./xiaozePopupOpenState";
 
-export function XiaozeOpenHandoffListener() {
+export function XiaozeOpenHandoffListener({ onInputChange, inputValue }: {
+  onInputChange?: (value: string) => void;
+  inputValue?: string;
+}) {
   const configuration = useCopilotChatConfiguration();
+  const setModalOpen = configuration?.setModalOpen;
 
   useEffect(() => {
     const handler = (event: Event) => {
       writeXiaozePopupOpenSession(true);
-      configuration?.setModalOpen?.(true);
+      setModalOpen?.(true);
 
       const customEvent = event as CustomEvent<XiaozeOpenHandoffDetail>;
       const detail = customEvent.detail;
@@ -27,24 +31,17 @@ export function XiaozeOpenHandoffListener() {
         }
       }
 
-      if (promptText) {
-        window.requestAnimationFrame(() => {
-          setTimeout(() => {
-            const textarea = document.querySelector<HTMLTextAreaElement>('[data-testid="copilot-chat-textarea"]');
-            if (textarea) {
-              const valueSetter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")?.set;
-              valueSetter?.call(textarea, promptText);
-              textarea.dispatchEvent(new Event("input", { bubbles: true }));
-              textarea.focus();
-            }
-          }, 120);
-        });
+      // Fill the current controlled composer directly. A delayed DOM query can
+      // land in another thread or overwrite a question the user already typed.
+      if (promptText && !inputValue?.trim()) onInputChange?.(promptText);
+      if (!document.querySelector(".xiaoze-approval-backdrop")) {
+        document.querySelector<HTMLTextAreaElement>('[data-testid="copilot-chat-textarea"]')?.focus();
       }
     };
 
     window.addEventListener(XIAOZE_OPEN_HANDOFF_EVENT, handler);
     return () => window.removeEventListener(XIAOZE_OPEN_HANDOFF_EVENT, handler);
-  }, [configuration]);
+  }, [setModalOpen, inputValue, onInputChange]);
 
   return null;
 }

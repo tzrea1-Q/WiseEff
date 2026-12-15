@@ -12516,16 +12516,91 @@ td small {
 
 /* Xiaoze design tokens live in the single :root token block at the top of this file. */
 
-/* The approval interrupt card portals to <body> with the library default z-50,
-   which sits UNDER the Xiaoze popup (--z-xiaoze-popup) that spawned it — the
-   scrim swallowed every Approve/Reject click. Lift the card and its overlay
-   onto the declared scale above the popup. */
-[data-slot="alert-dialog-overlay"]:has(+ [data-testid="xiaoze-approval-card"]) {
+/* Keep the shared dialog above the modeless chat and business dialogs. */
+.xiaoze-approval-trigger {
+  pointer-events: auto;
+  background: var(--surface);
+  color: var(--text);
+  display: grid;
+  gap: var(--space-2);
+  text-align: center;
+  padding: var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.modal-backdrop.xiaoze-approval-backdrop {
   z-index: var(--z-xiaoze-approval);
 }
 
+.confirm-dialog.xiaoze-approval:has(.confirm-dialog__scroll) {
+  width: min(560px, 100%);
+  display: block;
+  padding: var(--space-5);
+  font-size: var(--text-base);
+  line-height: var(--leading-base);
+  color: var(--text);
+}
+
+.xiaoze-approval h2 {
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+
+.xiaoze-approval .dialog-actions {
+  display: flex;
+  gap: var(--space-2);
+  justify-content: flex-end;
+  border-top: 1px solid var(--border);
+  padding-top: var(--space-4);
+}
+
+.xiaoze-approval .dialog-actions [data-variant="ghost"] {
+  margin-right: auto;
+}
+
 [data-testid="xiaoze-approval-card"] {
-  z-index: var(--z-xiaoze-approval);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  max-height: calc(100dvh - 104px);
+  gap: var(--space-4);
+  overflow-wrap: anywhere;
+}
+
+.xiaoze-approval :is(h2, p, pre) {
+  margin: 0;
+}
+
+.xiaoze-approval header p {
+  margin-top: var(--space-2);
+  color: var(--text-secondary);
+}
+
+.xiaoze-approval .confirm-dialog__scroll {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-1);
+}
+
+.xiaoze-approval .confirm-dialog__scroll > * {
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.xiaoze-approval pre {
+  max-height: 30dvh;
+  overflow: auto;
+  white-space: pre-wrap;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
+}
+
+.xiaoze-approval [role="alert"] {
+  color: var(--danger);
+  margin-bottom: var(--space-2);
 }
 
 /* ── CopilotKit shell overrides ── */
@@ -13264,7 +13339,7 @@ body.xiaoze-popup-drag-active {
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
-  gap: 18px;
+  gap: var(--space-3);
   padding: var(--space-2) var(--space-1) var(--space-4);
 }
 
@@ -13292,7 +13367,7 @@ body.xiaoze-popup-drag-active {
 .xiaoze-welcome__subtitle {
   margin: 0 auto;
   max-width: var(--xiaoze-welcome-copy-width);
-  color: #475569;
+  color: var(--text-muted);
   font-size: var(--text-base);
   line-height: 1.65;
 }
@@ -13310,7 +13385,7 @@ body.xiaoze-popup-drag-active {
   grid-template-columns: auto 1fr;
   gap: var(--space-3);
   align-items: start;
-  padding: var(--space-3) 14px;
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--xiaoze-border);
   border-radius: var(--xiaoze-radius-md);
   background: color-mix(in srgb, var(--surface) 72%, transparent);
@@ -13371,36 +13446,12 @@ body.xiaoze-popup-drag-active {
   list-style: none;
 }
 
-.xiaoze-welcome__prompt-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  padding: var(--space-1) var(--space-3);
-  border: 1px solid var(--xiaoze-border);
-  border-radius: var(--radius-full);
-  background: color-mix(in srgb, var(--surface) 90%, transparent);
-  color: var(--text-secondary);
-  font-size: var(--text-sm);
-  cursor: pointer;
-  touch-action: manipulation;
-  transition: all var(--duration-fast) var(--ease-out);
-}
-
-.xiaoze-welcome__prompt-pill:hover {
-  border-color: var(--xiaoze-brand);
-  background: var(--xiaoze-surface-muted);
-  color: var(--xiaoze-brand);
-  transform: translateY(-1px);
-  box-shadow: var(--shadow-1);
-}
-
-.xiaoze-welcome__prompt-pill:active {
-  transform: scale(0.98);
-}
-
-.xiaoze-welcome__prompt-pill:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
+.xiaoze-welcome__prompt-pills .xiaoze-welcome__prompt-pill {
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding-block: var(--space-1);
 }
 
 /* ── Header ── */
@@ -13409,6 +13460,7 @@ body.xiaoze-popup-drag-active {
   z-index: var(--z-topbar);
   flex-shrink: 0;
   isolation: isolate;
+  container-type: inline-size;
 }
 
 .xiaoze-chat-header {
@@ -13445,44 +13497,15 @@ body.xiaoze-popup-drag-active {
   gap: var(--space-1);
 }
 
-.xiaoze-chat-header__drag-handle {
+.xiaoze-chat-header .xiaoze-chat-header__drag-handle {
   min-width: 64px;
-  padding: var(--space-1) var(--space-2);
-  border: 1px solid transparent;
-  border-radius: var(--radius-full);
-  background: transparent;
-  color: var(--text-secondary);
   cursor: grab;
   touch-action: none;
-  transition:
-    background var(--duration-fast) var(--ease-out),
-    border-color var(--duration-fast) var(--ease-out),
-    color var(--duration-fast) var(--ease-out),
-    box-shadow var(--duration-fast) var(--ease-out);
 }
 
-.xiaoze-chat-header__drag-handle:hover {
-  border-color: var(--xiaoze-border);
-  background: var(--xiaoze-surface-muted);
-  color: var(--xiaoze-brand);
-}
-
-.xiaoze-chat-header__drag-handle:active,
+.xiaoze-chat-header .xiaoze-chat-header__drag-handle:active,
 .xiaoze-popup-is-dragging .xiaoze-chat-header__drag-handle {
   cursor: grabbing;
-  background: var(--xiaoze-surface-muted);
-  color: var(--xiaoze-brand);
-}
-
-.xiaoze-chat-header__drag-handle:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
-  border-color: var(--xiaoze-border-strong);
-}
-
-.xiaoze-chat-header__drag-handle:disabled {
-  cursor: default;
-  opacity: 0.55;
 }
 
 .xiaoze-chat-header__mobile-brand {
@@ -13491,33 +13514,13 @@ body.xiaoze-popup-drag-active {
   color: var(--text-secondary);
 }
 
-.xiaoze-chat-header__reset[hidden] {
+.xiaoze-chat-header .xiaoze-chat-header__reset[hidden] {
   display: none;
 }
 
-.xiaoze-chat-header__reset {
-  width: var(--space-8);
-  height: var(--space-8);
-  justify-content: center;
+.xiaoze-chat-header .xiaoze-chat-header__reset {
+  width: var(--control-height-sm);
   padding: 0;
-}
-
-.xiaoze-chat-header__reset:active {
-  background: color-mix(in srgb, var(--accent-pressed) 14%, transparent);
-  border-color: var(--xiaoze-border-strong);
-  color: var(--xiaoze-brand);
-  box-shadow: none;
-}
-
-.xiaoze-chat-header__reset:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
-  border-color: var(--xiaoze-border-strong);
-}
-
-.xiaoze-chat-header__reset:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
 }
 
 .xiaoze-chat-header__title {
@@ -13527,43 +13530,27 @@ body.xiaoze-popup-drag-active {
   line-height: 1.1;
 }
 
-.xiaoze-chat-header__button {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 7px 11px;
-  border: 1px solid var(--xiaoze-border);
-  border-radius: var(--radius-full);
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: var(--text-sm);
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    background var(--duration-fast) var(--ease-out),
-    border-color var(--duration-fast) var(--ease-out),
-    color var(--duration-fast) var(--ease-out),
-    box-shadow var(--duration-fast) var(--ease-out);
+.xiaoze-chat-header .xiaoze-chat-header__button {
+  gap: var(--space-1);
+  padding-inline: var(--space-2);
 }
 
-.xiaoze-chat-header__button:hover,
-.xiaoze-chat-header__button.is-active {
+.xiaoze-chat-header .xiaoze-chat-header__button.is-active {
   background: var(--xiaoze-surface-muted);
-  border-color: var(--xiaoze-border-strong);
-  color: var(--xiaoze-brand);
-  box-shadow: var(--xiaoze-shadow-soft);
-}
-
-.xiaoze-chat-header__button--primary {
-  background: linear-gradient(135deg, color-mix(in srgb, var(--accent-pressed) 8%, transparent), color-mix(in srgb, var(--app-secondary) 10%, transparent));
-  border-color: color-mix(in srgb, var(--accent-pressed) 18%, transparent);
+  border-color: var(--xiaoze-brand);
   color: var(--xiaoze-brand);
 }
 
-.xiaoze-chat-header__button--primary:hover {
-  background: linear-gradient(135deg, color-mix(in srgb, var(--accent-pressed) 14%, transparent), color-mix(in srgb, var(--app-secondary) 16%, transparent));
+/* A resized desktop popup can be narrower than a phone. */
+@container (max-width: 415px) {
+  .xiaoze-chat-header .xiaoze-chat-header__button span {
+    display: none;
+  }
+
+  .xiaoze-chat-header .xiaoze-chat-header__button {
+    width: var(--control-height-sm);
+    padding: 0;
+  }
 }
 
 .xiaoze-chat-header-shell [data-testid="copilot-close-button"] {
@@ -13578,44 +13565,18 @@ body.xiaoze-popup-drag-active {
 /* ── History panel ── */
 .xiaoze-thread-history-shell {
   position: absolute;
-  top: 100%;
-  left: 0;
-  right: 0;
-  z-index: 31;
-  pointer-events: none;
-}
-
-.xiaoze-thread-history-shell.is-open {
-  pointer-events: auto;
+  inset: 100% 0 auto;
+  z-index: var(--z-dropdown);
 }
 
 .xiaoze-thread-history {
-  max-height: 0;
-  overflow: hidden;
-  padding: 0 var(--space-3);
-  border-bottom: 1px solid transparent;
-  background: color-mix(in srgb, var(--surface) 96%, transparent);
-  backdrop-filter: blur(16px);
-  box-shadow: 0 18px 36px color-mix(in srgb, var(--text) 0%, transparent);
-  opacity: 0;
-  transform: translateY(-8px);
-  transition:
-    max-height var(--duration-slow) var(--ease-out),
-    opacity var(--duration-slow) var(--ease-out),
-    transform var(--duration-slow) var(--ease-out),
-    padding var(--duration-slow) var(--ease-out),
-    box-shadow var(--duration-slow) var(--ease-out),
-    border-color var(--duration-slow) var(--ease-out);
-}
-
-.xiaoze-thread-history-shell.is-open > .xiaoze-thread-history {
   max-height: min(340px, 44vh);
   overflow: auto;
+  overscroll-behavior: contain;
   padding: var(--space-3);
-  border-bottom-color: var(--xiaoze-border);
-  box-shadow: 0 18px 36px color-mix(in srgb, var(--text) 12%, transparent);
-  opacity: 1;
-  transform: translateY(0);
+  border-bottom: 1px solid var(--xiaoze-border);
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
 }
 
 .xiaoze-thread-history__header {
@@ -13673,95 +13634,40 @@ body.xiaoze-popup-drag-active {
   align-items: stretch;
 }
 
-.xiaoze-thread-history__delete {
-  position: relative;
-  z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  min-height: 100%;
+.xiaoze-thread-history__row .xiaoze-thread-history__delete {
+  align-self: center;
+  width: var(--control-height-md);
   padding: 0;
-  border: 1px solid var(--xiaoze-border);
-  border-radius: var(--xiaoze-radius-md);
-  background: color-mix(in srgb, var(--surface) 92%, transparent);
-  color: var(--text-muted);
-  cursor: pointer;
-  touch-action: manipulation;
-  transition:
-    border-color var(--duration-fast) var(--ease-out),
-    background var(--duration-fast) var(--ease-out),
-    color var(--duration-fast) var(--ease-out),
-    box-shadow var(--duration-fast) var(--ease-out);
 }
 
-.xiaoze-thread-history__delete:hover {
-  border-color: color-mix(in srgb, var(--danger) 28%, transparent);
-  background: color-mix(in srgb, var(--danger) 8%, var(--surface));
-  color: var(--danger);
-  box-shadow: var(--xiaoze-shadow-soft);
-}
-
-.xiaoze-thread-history__delete:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--danger) 35%, transparent);
-  outline-offset: 2px;
-}
-
-.xiaoze-thread-history__item {
+.xiaoze-thread-history__row .xiaoze-thread-history__item {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 10px;
+  gap: var(--space-2);
   align-items: start;
-  width: 100%;
-  padding: var(--space-3) var(--space-3) var(--space-3) 14px;
-  border: 1px solid var(--xiaoze-border);
-  border-radius: var(--xiaoze-radius-md);
-  background: color-mix(in srgb, var(--surface) 92%, transparent);
-  color: inherit;
-  font: inherit;
+  height: auto;
+  padding: var(--space-2);
+  white-space: normal;
   text-align: left;
-  cursor: pointer;
-  transition:
-    border-color var(--duration-fast) var(--ease-out),
-    background var(--duration-fast) var(--ease-out),
-    box-shadow var(--duration-fast) var(--ease-out),
-    transform var(--duration-fast) var(--ease-out);
+  overflow-wrap: anywhere;
 }
 
-.xiaoze-thread-history__item::before {
-  content: "";
-  position: absolute;
-  left: 0;
+.xiaoze-thread-history__row .xiaoze-thread-history__item.is-active {
+  border-color: var(--xiaoze-brand);
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface));
 }
 
-.xiaoze-thread-history__item {
-  position: relative;
-  overflow: hidden;
+.xiaoze-thread-history__confirm {
+  display: flex;
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--space-2);
 }
 
-.xiaoze-thread-history__item::before {
-  top: 10px;
-  bottom: 10px;
-  width: 3px;
-  border-radius: var(--radius-full);
-  background: transparent;
-}
-
-.xiaoze-thread-history__item:hover {
-  border-color: var(--xiaoze-border-strong);
-  background: var(--surface);
-  box-shadow: var(--xiaoze-shadow-soft);
-  transform: translateY(-1px);
-}
-
-.xiaoze-thread-history__item.is-active {
-  border-color: color-mix(in srgb, var(--accent-pressed) 28%, transparent);
-  background: linear-gradient(135deg, rgba(244, 247, 255, 0.98), color-mix(in srgb, var(--surface) 96%, transparent));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-pressed) 8%, transparent), var(--xiaoze-shadow-soft);
-}
-
-.xiaoze-thread-history__item.is-active::before {
-  background: linear-gradient(180deg, var(--xiaoze-brand), var(--xiaoze-accent));
+.xiaoze-thread-history__confirm [role="alert"] {
+  color: var(--danger);
 }
 
 .xiaoze-thread-history__item-main {
@@ -13791,7 +13697,7 @@ body.xiaoze-popup-drag-active {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  color: #94a3b8;
+  color: var(--text-secondary);
   font-size: var(--text-xs);
   white-space: nowrap;
 }
@@ -13930,19 +13836,9 @@ body.xiaoze-popup-drag-active {
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--app-secondary) 8%, transparent);
 }
 
-.xiaoze-reasoning-message__toggle {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
+.xiaoze-reasoning-message .xiaoze-reasoning-message__toggle {
   width: 100%;
   padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: var(--text-base);
-  font-weight: 600;
-  cursor: pointer;
   text-align: left;
 }
 
@@ -14255,39 +14151,16 @@ body.xiaoze-popup-drag-active {
   gap: var(--space-2);
 }
 
-.xiaoze-prompt-debug__toggle {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
+.xiaoze-prompt-debug__header .xiaoze-prompt-debug__toggle {
   flex: 1;
   min-width: 0;
   padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--accent);
-  font: inherit;
-  font-size: var(--text-base);
-  font-weight: 600;
-  cursor: pointer;
   text-align: left;
 }
 
-.xiaoze-prompt-debug__copy {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  flex-shrink: 0;
-  border: 1px solid color-mix(in srgb, var(--accent) 24%, transparent);
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--surface) 72%, transparent);
-  color: var(--accent);
-  cursor: pointer;
-}
-
-.xiaoze-prompt-debug__copy:hover {
-  background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+.xiaoze-prompt-debug__header .xiaoze-prompt-debug__copy {
+  width: var(--control-height-sm);
+  padding: 0;
 }
 
 .xiaoze-prompt-debug__icon {

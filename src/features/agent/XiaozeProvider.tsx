@@ -1,24 +1,26 @@
 import type { ComponentProps, ReactNode } from "react";
-import { useEffect, useMemo } from "react";
+import { createContext, useContext, useEffect, useMemo } from "react";
 import {
   CopilotChatConfigurationProvider,
+  CopilotChatInput,
   CopilotChatMessageView,
   CopilotChatView,
   CopilotKit
 } from "@copilotkit/react-core/v2";
 import "@copilotkit/react-core/v2/styles.css";
 import { AgentInsightBar } from "@/components/AgentInsightBar";
+import { ErrorBoundary } from "@/components/common/ErrorBoundary";
 import { xiaozePromptDebugEnabled } from "@/infrastructure/http/runtimeMode";
 import { clearXiaozeAgentPendingTurn, createXiaozeHttpAgent } from "./xiaozeHttpAgent";
 import { XiaozeApprovalCard } from "./XiaozeApprovalCard";
 import { useXiaozeFrontendTools } from "./xiaozeFrontendTools";
 import { useXiaozeSuggestions } from "./useXiaozeSuggestions";
-import { XiaozeChatHeader } from "./XiaozeChatHeader";
 import { XiaozeChatScrollView } from "./XiaozeChatScrollView";
 import { XiaozeCopilotPopup } from "./XiaozeCopilotPopup";
-import { XiaozeOpenHandoffListener } from "./XiaozeOpenHandoffListener";
 import { XiaozePopupOpenPolicy } from "./XiaozePopupOpenPolicy";
 import { XiaozeMessageView } from "./XiaozeMessageView";
+import type { XiaozeChatHeader } from "./XiaozeChatHeader";
+import { usePopupModule } from "./usePopupModule";
 import { XiaozeRunTimingCapture } from "./XiaozeRunTimingCapture";
 import { XiaozeRunTimingProvider } from "./XiaozeRunTimingContext";
 import { XiaozeRunStepsCapture } from "./XiaozeRunStepsCapture";
@@ -44,12 +46,20 @@ const XIAOZE_POPUP_LABELS = {
   chatDisclaimerText: "AI 可能会出错，重要决策请自行核实。"
 } as const;
 
-function renderXiaozePopupHeader(headerProps: ComponentProps<typeof XiaozeChatHeader>) {
-  return <XiaozeChatHeader {...headerProps} />;
+const loadHeader = () => import("./XiaozeChatHeader");
+type HeaderProps = ComponentProps<typeof XiaozeChatHeader>;
+
+function HeaderSlot(headerProps: HeaderProps) {
+  const header = usePopupModule(loadHeader);
+  if (header === undefined) return headerProps.closeButton;
+  if (header === null) return <div role="alert">工具栏加载失败，请关闭后重新打开。{headerProps.closeButton}</div>;
+  return <ErrorBoundary fallback={() => <div role="alert">工具栏加载失败，请刷新后重试。{headerProps.closeButton}</div>}>
+    <header.XiaozeChatHeader {...headerProps} />
+  </ErrorBoundary>;
 }
 
 const XIAOZE_POPUP_HEADER = {
-  children: renderXiaozePopupHeader
+  children: (headerProps: HeaderProps) => <HeaderSlot {...headerProps} />
 } as const;
 
 export type XiaozeProviderProps = {
@@ -68,16 +78,26 @@ function XiaozeRuntimeTools({ organizationId, homeOrganizationId, userId, permis
   const { toast } = useToast();
   useXiaozeFrontendTools({ organizationId, permissions, userId,
     notify: (message) => toast({ tone: "info", message }), homeOrganizationId });
-  return <XiaozeApprovalCard />;
+  return null;
 }
 
-function XiaozeCopilotPopupHost({ userId }: { userId?: string }) {
+const ReviewContext = createContext<ReactNode>(null);
+
+// Swap the whole slot. CopilotChatInput runs a different set of hooks when
+// passed render children, so changing those in place would break the chat.
+function XiaozeComposer(props: ComponentProps<typeof CopilotChatInput>) {
+  const review = useContext(ReviewContext);
+  return <>{review ?? <CopilotChatInput {...props} />}</>;
+}
+
+function XiaozeCopilotPopupHost({ userId, permissions }: Pick<XiaozeProviderProps, "userId" | "permissions">) {
   const { activeThreadId } = useXiaozeThreads();
   return (
     <CopilotChatConfigurationProvider threadId={activeThreadId} hasExplicitThreadId isModalDefaultOpen={false}>
       <XiaozePopupOpenPolicy />
-      <XiaozeOpenHandoffListener />
-      <XiaozeCopilotPopup
+      <XiaozeApprovalCard threadId={activeThreadId} permissions={permissions}>
+      {review => <ReviewContext.Provider value={review}><XiaozeCopilotPopup
+        input={XiaozeComposer as typeof CopilotChatInput}
         toggleButton={{ userId }}
         agentId="default"
         throttleMs={16}
@@ -86,7 +106,8 @@ function XiaozeCopilotPopupHost({ userId }: { userId?: string }) {
         labels={XIAOZE_POPUP_LABELS}
         messageView={XiaozeMessageView as typeof CopilotChatMessageView}
         scrollView={XiaozeChatScrollView as typeof CopilotChatView.ScrollView}
-      />
+      /></ReviewContext.Provider>}
+      </XiaozeApprovalCard>
     </CopilotChatConfigurationProvider>
   );
 }
@@ -135,7 +156,7 @@ function EnabledXiaozeProvider({
                   <XiaozeRunStepsCapture />
                   <XiaozeTurnReplyCapture />
                   <XiaozeTurnStateCapture />
-                  <XiaozeCopilotPopupHost userId={userId} />
+                  <XiaozeCopilotPopupHost userId={userId} permissions={permissions} />
                 </XiaozeTurnStateProvider>
               </XiaozeTurnReplyProvider>
             </XiaozeRunStepsProvider>

@@ -52,7 +52,7 @@ vi.mock("@copilotkit/react-core/v2", () => ({
   }),
   useAgentContext: vi.fn(),
   useFrontendTool: vi.fn(),
-  useInterrupt: vi.fn()
+  useCopilotKit: () => ({ copilotkit: { setInterruptElement: vi.fn() } })
 }));
 
 vi.mock("./xiaozeHttpAgent", () => ({

@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { ChevronDown, Sparkles } from "lucide-react";
 import { xiaozeReasoningDevExpanded } from "@/infrastructure/http/runtimeMode";
 import { useXiaozeRunTiming } from "./XiaozeRunTimingContext";
@@ -32,9 +35,9 @@ export function XiaozeTurnReasoningPanel({
   const runTiming = useXiaozeRunTiming(reasoningMessageId);
   const startTimeRef = useRef<number | null>(null);
   const [elapsed, setElapsed] = useState(0);
-  const userToggledRef = useRef(false);
-  const [isOpen, setIsOpen] = useState(isStreaming || (xiaozeReasoningDevExpanded && hasContent));
-  const [isClosing, setIsClosing] = useState(false);
+  const [userExpanded, setUserExpanded] = useState<boolean>();
+  const isOpen = userExpanded ?? (isStreaming || (xiaozeReasoningDevExpanded && hasContent));
+  const [mounted, setMounted] = useState(isOpen);
 
   useEffect(() => {
     if (isStreaming && startTimeRef.current === null) {
@@ -55,25 +58,14 @@ export function XiaozeTurnReasoningPanel({
   }, [isStreaming]);
 
   useEffect(() => {
-    if (isStreaming) {
-      userToggledRef.current = false;
-      setIsOpen(true);
-      setIsClosing(false);
+    if (isOpen) {
+      setMounted(true);
       return;
     }
-    if (!userToggledRef.current) {
-      const nextOpen = xiaozeReasoningDevExpanded && hasContent;
-      if (isOpen && !nextOpen) {
-        setIsClosing(true);
-        const timer = setTimeout(() => {
-          setIsClosing(false);
-          setIsOpen(false);
-        }, 320);
-        return () => clearTimeout(timer);
-      }
-      setIsOpen(nextOpen);
-    }
-  }, [hasContent, isStreaming, isOpen]);
+    if (!mounted) return;
+    const timer = window.setTimeout(() => setMounted(false), 320);
+    return () => window.clearTimeout(timer);
+  }, [isOpen, mounted]);
 
   if (!hasContent && !isStreaming) {
     return null;
@@ -89,42 +81,34 @@ export function XiaozeTurnReasoningPanel({
         "xiaoze-reasoning-message",
         "xiaoze-turn-block__reasoning",
         isStreaming ? "is-streaming" : "",
-        isOpen && !isClosing ? "is-open" : "",
+        isOpen ? "is-open" : "",
         className
       ]
         .filter(Boolean)
         .join(" ")}
     >
-      <button
-        type="button"
-        className="xiaoze-reasoning-message__toggle"
-        aria-expanded={isOpen && !isClosing}
-        onClick={() => {
-          userToggledRef.current = true;
-          if (isOpen && !isClosing) {
-            setIsClosing(true);
-            setTimeout(() => {
-              setIsClosing(false);
-              setIsOpen(false);
-            }, 320);
-          } else {
-            setIsClosing(false);
-            setIsOpen(true);
-          }
-        }}
-      >
-        <span className="xiaoze-reasoning-message__icon" aria-hidden="true">
-          <Sparkles size={14} />
-        </span>
-        <span className="xiaoze-reasoning-message__label">{label}</span>
-        <ChevronDown
-          size={16}
-          className={isOpen && !isClosing ? "xiaoze-reasoning-message__chevron is-open" : "xiaoze-reasoning-message__chevron"}
-        />
-      </button>
-      {(isOpen || isClosing) && hasContent ? (
-        <div className={`xiaoze-reasoning-message__body-shell${isOpen && !isClosing ? " is-open" : ""}`}>
-          <div className="xiaoze-reasoning-message__body">{content}</div>
+      <DesignProvider>
+        <Button
+          {...actionStyle("ghost", "sm")}
+          htmlType="button"
+          className="xiaoze-reasoning-message__toggle"
+          aria-expanded={isOpen}
+          onClick={() => setUserExpanded(!isOpen)}
+        >
+          <span className="xiaoze-reasoning-message__icon" aria-hidden="true">
+            <Sparkles size={14} />
+          </span>
+          <span className="xiaoze-reasoning-message__label">{label}</span>
+          <ChevronDown
+            size={16}
+            className={isOpen ? "xiaoze-reasoning-message__chevron is-open" : "xiaoze-reasoning-message__chevron"}
+          />
+        </Button>
+      </DesignProvider>
+      {(isOpen || mounted) && hasContent ? (
+        <div className={`xiaoze-reasoning-message__body-shell${isOpen ? " is-open" : ""}`} inert={!isOpen}>
+          <div className="xiaoze-reasoning-message__body" role="region" aria-label="思考内容"
+            tabIndex={0 /* eslint-disable-line jsx-a11y/no-noninteractive-tabindex -- Long output scrolls by keyboard. */}>{content}</div>
         </div>
       ) : null}
     </section>

@@ -32,7 +32,7 @@ function mapThreadMessages(messages: Awaited<ReturnType<typeof getXiaozeThread>>
 export function XiaozeThreadController() {
   const { agent } = useAgent({
     agentId: "default",
-    updates: [UseAgentUpdate.OnMessagesChanged]
+    updates: [UseAgentUpdate.OnMessagesChanged, UseAgentUpdate.OnRunStatusChanged]
   });
   const { activeThreadId, persistActiveThread, threads, threadsHydrated, apiClient } = useXiaozeThreads();
   const persistActiveThreadRef = useRef(persistActiveThread);
@@ -66,10 +66,15 @@ export function XiaozeThreadController() {
       }
 
       let cancelled = false;
+      // Don't show or carry the previous thread's messages into a second
+      // switch while the new detail request is still pending.
+      loadedThreadRef.current = null;
+      agent.setMessages([]);
+      clearXiaozePromptDebugStore();
 
       getXiaozeThread(activeThreadId, apiClient)
         .then((thread) => {
-          if (cancelled) {
+          if (cancelled || agent.isRunning || loadedThreadRef.current === activeThreadId) {
             return;
           }
           agent.setMessages(mapThreadMessages(thread.messages));
@@ -77,7 +82,7 @@ export function XiaozeThreadController() {
           clearXiaozePromptDebugStore();
         })
         .catch(() => {
-          if (cancelled) {
+          if (cancelled || agent.isRunning || loadedThreadRef.current === activeThreadId) {
             return;
           }
           agent.setMessages([]);
@@ -97,6 +102,14 @@ export function XiaozeThreadController() {
   }, [activeThreadId, agent, threads, threadsHydrated, apiClient]);
 
   useEffect(() => {
+    // API list refresh belongs to the completed response, never every token.
+    if (isApiRuntime && agent.isRunning) {
+      if (agent.threadId === activeThreadId) {
+        loadedThreadRef.current = activeThreadId;
+        skipNextPersistRef.current = false;
+      }
+      return;
+    }
     if (loadedThreadRef.current !== activeThreadId) {
       return;
     }
@@ -105,7 +118,7 @@ export function XiaozeThreadController() {
       return;
     }
     persistActiveThreadRef.current(agent.messages);
-  }, [activeThreadId, agent.messages]);
+  }, [activeThreadId, agent.messages, agent.isRunning, agent.threadId]);
 
   return null;
 }

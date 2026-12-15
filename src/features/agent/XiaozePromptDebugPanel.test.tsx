@@ -49,4 +49,16 @@ describe("XiaozePromptDebugPanel", () => {
 
     writeText.mockRestore();
   });
+
+  it("reports copy failure and resets the open trace on a thread switch", async () => {
+    const copy = vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("denied"));
+    const view = render(<XiaozePromptDebugPanel snapshot={snapshot} />);
+    fireEvent.click(screen.getByRole("button", { name: "完整提示词" }));
+    fireEvent.click(screen.getByRole("button", { name: "复制完整提示词" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("复制失败");
+    view.rerender(<XiaozePromptDebugPanel snapshot={{ ...snapshot, threadId: "next" }} />);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "完整提示词" })).toHaveAttribute("aria-expanded", "false");
+    copy.mockRestore();
+  });
 });

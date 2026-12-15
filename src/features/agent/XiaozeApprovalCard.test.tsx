@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { deferred } from "@/test/deferred";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import {
   XIAOZE_APPROVAL_DEFAULT_REJECT_REASON,
@@ -6,6 +7,68 @@ import {
 } from "./XiaozeApprovalCardContent";
 
 describe("XiaozeApprovalCard", () => {
+  const proposal = {
+    approvalId: "draft-a", toolCallId: "call-a", toolName: "action.createKnowledgeDraft",
+    payload: { title: "分析", contentMarkdown: "内容".repeat(900) + "末行", sourceReloadRunId: "run-1" },
+    citations: []
+  };
+
+  it("shows the full source and locks both decisions until the request fails or the proposal changes", async () => {
+    const pending = deferred<void>();
+    const resolve = vi.fn().mockReturnValueOnce(pending.promise);
+    render(<XiaozeApprovalCardContent interrupt={proposal} resolve={resolve} />);
+    expect(screen.getByText(/末行/)).toHaveTextContent(proposal.payload.contentMarkdown);
+    expect(screen.getByText(/run-1/)).toBeVisible();
+    fireEvent.change(screen.getByLabelText("草稿标题"), { target: { value: "已核对" } });
+    const approve = screen.getByRole("button", { name: "批准" });
+    fireEvent.click(approve);
+    fireEvent.click(approve);
+    fireEvent.click(screen.getByRole("button", { name: "拒绝" }));
+    expect(resolve).toHaveBeenCalledTimes(1);
+    pending.reject(new Error("network"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("重试");
+    expect(screen.getByRole("alert")).toHaveFocus();
+    expect(screen.getByLabelText("草稿标题")).toHaveValue("已核对");
+    fireEvent.click(approve);
+    expect(resolve).toHaveBeenCalledTimes(2);
+    expect(resolve.mock.calls[1]).toEqual(resolve.mock.calls[0]);
+  });
+
+  it("never carries a draft or a late failure into a new proposal and denies a revoked approval", async () => {
+    const pending = deferred<void>();
+    const resolve = vi.fn(() => pending.promise);
+    const { rerender } = render(<XiaozeApprovalCardContent interrupt={proposal} resolve={resolve} />);
+    fireEvent.change(screen.getByLabelText("拒绝理由"), { target: { value: "内容需要核实" } });
+    fireEvent.click(screen.getByRole("button", { name: "拒绝" }));
+    expect(resolve).toHaveBeenCalledWith({ decision: "reject", reason: "内容需要核实" });
+    rerender(<XiaozeApprovalCardContent interrupt={{ ...proposal, approvalId: "draft-b" }}
+      canApprove={false} resolve={resolve} />);
+    pending.reject(new Error("late"));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("权限"));
+    expect(screen.getByLabelText("拒绝理由")).toHaveValue("");
+    fireEvent.click(screen.getByRole("button", { name: "批准" }));
+    expect(resolve).toHaveBeenCalledTimes(1);
+  });
+
+  it("blocks expired proposals and returns focus on dismissal without resolving", () => {
+    const resolve = vi.fn(), dismiss = vi.fn();
+    const trigger = document.createElement("button");
+    document.body.append(trigger);
+    trigger.focus();
+    const { unmount } = render(<XiaozeApprovalCardContent interrupt={proposal} resolve={resolve}
+      expiresAt="2000-01-01T00:00:00Z" onDismiss={dismiss} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("过期");
+    for (const name of ["批准", "拒绝"]) expect(screen.getByRole("button", { name })).toBeDisabled();
+    fireEvent.keyDown(window, { key: "Escape", isComposing: true });
+    expect(dismiss).not.toHaveBeenCalled();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(dismiss).toHaveBeenCalledOnce();
+    expect(resolve).not.toHaveBeenCalled();
+    unmount();
+    expect(trigger).toHaveFocus();
+    trigger.remove();
+  });
+
   it("resolves approve with edited value through the Chinese action buttons", async () => {
     const resolve = vi.fn();
     render(
