@@ -1,4 +1,5 @@
 import ts from "typescript";
+import { posix } from "node:path";
 import type { UiViolation } from "./check-ui-standards";
 import inventory from "./ui-legacy-usage.json" with { type: "json" };
 
@@ -6,12 +7,22 @@ const limits: Record<string, Record<string, number>> = inventory;
 const layouts = new Set(["AdminListPage", "SettingsFormPage", "OverviewPage", "NavigatorWorkbench", "AccountAccessPage"]);
 const native = new Set(["button", "input", "textarea", "table"]);
 
+// Resolve relative siblings as well as aliases. A lazy load or re-export
+// introduces the same runtime dependency as a static import.
+function legacyFamily(file: string, specifier: string) {
+  const path = specifier.split(/[?#]/, 1)[0].replace(/\.[jt]sx?$/, "");
+  const resolved = path.startsWith(".") ? posix.join(posix.dirname(file), path) : path;
+  const old = resolved.match(/\/ui\/([\w-]+)$/)?.[1];
+  if (old && old !== "view-switch" && old !== "tab-panel") return "ui/" + old;
+  if (/^(?:radix-ui(?:\/|$)|@radix-ui\/)/.test(path)) return path;
+}
+
 // Count each control family independently. Moving a legacy control to another
 // file or deleting an unrelated input must never buy a new hand-written button.
 export function legacyUsage(file: string, content: string) {
   const counts = new Map<string, number[]>();
   if (/\.(test|spec)\.tsx?$/.test(file) || file.startsWith("src/test/")) return counts;
-  if (!file.endsWith(".tsx") && !/\/ui\/|radix-ui|\\/.test(content)) return counts;
+  if (!file.endsWith(".tsx") && !file.startsWith("src/components/ui/") && !/\/ui\/|radix-ui|\\/.test(content)) return counts;
   const source = ts.createSourceFile(file, content, ts.ScriptTarget.Latest, true);
   const aliases = new Map<string, string>();
   const templates = new Set<string>();
@@ -36,9 +47,7 @@ export function legacyUsage(file: string, content: string) {
         if (layouts.has((item.propertyName ?? item.name).text)) templates.add(item.name.text);
       }
     }
-    const old = path.match(/\/ui\/([\w-]+)$/)?.[1];
-    const family = old && old !== "view-switch" && old !== "tab-panel" ? "ui/" + old :
-      /^(?:radix-ui|@radix-ui\/)/.test(path) ? path : undefined;
+    const family = legacyFamily(file, node.moduleSpecifier.text);
     if (!family) continue;
     record("import:" + family, node);
     if (clause?.name) aliases.set(clause.name.text, family);
@@ -46,6 +55,16 @@ export function legacyUsage(file: string, content: string) {
     for (const item of named) if (!item.isTypeOnly) aliases.set(item.name.text, family);
   }
   function visit(node: ts.Node) {
+    if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+        (ts.isIdentifier(node.expression) && node.expression.text === "require"))) {
+      const argument = node.arguments[0];
+      if (argument && ts.isStringLiteralLike(argument)) {
+        const family = legacyFamily(file, argument.text);
+        // A loader can return a new JSX alias. No current owner needs a
+        // dynamic legacy import, so it must not spend a static import slot.
+        if (family) record("import:dynamic:" + family, node);
+      }
+    }
     if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
       const tag = node.tagName.getText(source);
       if (templates.has(tag)) usesLayout = true;
