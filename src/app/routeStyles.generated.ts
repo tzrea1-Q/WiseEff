@@ -66,5 +66,4 @@ import "@/components/admin/debug-catalog-import-dialog.css";
 import "@/components/admin/debug-admin-nodes.css";
 import "../../node_modules/@copilotkit/react-core/dist/v2/index.css";
 import "@/test/empty.css";
-import "@/features/agent/xiaozeAssistantMarkdown.css";
 import "@/styles.css";
