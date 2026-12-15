@@ -63,9 +63,21 @@ function surface(catalog: ParameterCatalogRepository, onAnchorChange = vi.fn(), 
   />;
 }
 
-async function readSubjectOptions() {
+async function readSubjectOptions(paged = false) {
   await userEvent.click(await screen.findByRole("combobox", { name: "主体" }));
   const options = within(await screen.findByRole("listbox")).queryAllByRole("option");
+  if (paged) {
+    // The editor loads both server pages before allowing selection. The popup
+    // renders one page at a time, without another catalog request.
+    expect(options).toHaveLength(100);
+    const popup = within(screen.getByRole("dialog", { name: "主体选项" }));
+    await userEvent.click(popup.getByRole("button", { name: "下一页" }));
+    expect(popup.getByRole("button", { name: "下一页" })).toBeDisabled();
+    options.push(...popup.getAllByRole("option"));
+    expect(new Set(options.map(option => option.dataset.value))).toEqual(
+      new Set([...firstSubjects, laterSubject].map(subject => subject.id))
+    );
+  }
   await userEvent.keyboard("{Escape}");
   return options;
 }
@@ -201,10 +213,12 @@ describe("CatalogOrganizationSurface editor subject collection", () => {
     expect(screen.getByRole("region", { name: "定义详情" })).toHaveTextContent(activeDefinition.subject.canonicalName);
     await act(async () => second.resolve(lastPage));
     const select = await screen.findByRole("combobox", { name: "主体" });
-    const options = await readSubjectOptions();
+    const options = await readSubjectOptions(true);
     expect(options.find((option) => option.textContent === laterSubject.canonicalName)).toHaveAttribute("data-value", laterSubject.id);
     expect(options).toHaveLength(101);
-    await selectControlOption(select, laterSubject.id);
+    await user.click(select);
+    await user.type(screen.getByRole("searchbox", { name: "搜索主体" }), laterSubject.canonicalName);
+    await user.click(screen.getByRole("option", { name: laterSubject.canonicalName }));
     expect(select).toHaveAttribute("data-value", laterSubject.id);
     expect(read.mock.calls.map(([query]) => query)).toEqual([
       { catalogReleaseId: CATALOG_RELEASE_ID, limit: 100 },
@@ -248,7 +262,7 @@ describe("CatalogOrganizationSurface editor subject collection", () => {
     expect(screen.queryByRole("textbox", { name: "属性键" })).not.toBeInTheDocument();
     await act(async () => retrySecond.resolve(lastPage));
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
-    expect(await readSubjectOptions()).toHaveLength(101);
+    expect(await readSubjectOptions(true)).toHaveLength(101);
     expect(screen.getByRole("textbox", { name: "属性键" })).toHaveValue("preserved-draft");
     const expectedRead = [
       { catalogReleaseId: CATALOG_RELEASE_ID, limit: 100 },
@@ -269,7 +283,7 @@ describe("CatalogOrganizationSurface editor subject collection", () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "打开定义编辑器" }));
     await waitFor(() => expect(screen.queryByRole("status", { name: "正在读取主体列表" })).not.toBeInTheDocument());
-    expect(await readSubjectOptions()).toHaveLength(101);
+    expect(await readSubjectOptions(true)).toHaveLength(101);
     await user.clear(screen.getByRole("textbox", { name: "显示名" }));
     await user.type(screen.getByRole("textbox", { name: "显示名" }), "刷新时保留浏览上下文");
     refreshed = true;
