@@ -65,9 +65,10 @@ export function OrganizationProjectsPanel({ client, search = "", onNavigate, org
     if (!review) setSelection({ search, id: projectId });
     onNavigate?.(`${ORGANIZATION_ADMIN_PROJECTS_PATH}?${next}`);
   }
-  return <DesignProvider><div className="grid min-w-0 gap-3">
-    <div className="flex flex-wrap items-center gap-3">
+  return <DesignProvider><div className="project-permissions grid min-w-0 gap-3">
+    <div className="project-permissions__toolbar flex flex-wrap items-center gap-3">
       <ProjectSelectControl searchable id="organization-project-selector" ariaLabel="选择项目" value={selected?.id ?? ""}
+        placeholder="请选择项目" title={projectName}
         options={projects.map(project => ({ value: project.id, label: project.name, platformNames: project.platformNames }))}
         onValueChange={projectId => navigate(projectId, review)} />
       {selected && !readOnly && onNavigate && <ViewSwitch variant="tabs" ariaLabel="项目权限范围"

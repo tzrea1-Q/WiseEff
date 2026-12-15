@@ -64,6 +64,6 @@ import "@/components/admin/debug-admin-library-table.css";
 import "@/components/admin/reload-configuration.css";
 import "@/components/admin/debug-catalog-import-dialog.css";
 import "@/components/admin/debug-admin-nodes.css";
-import "../../../../../../tmp/wise-def-deps/node_modules/@copilotkit/react-core/dist/v2/index.css";
+import "../../node_modules/@copilotkit/react-core/dist/v2/index.css";
 import "@/test/empty.css";
 import "@/styles.css";

@@ -2,6 +2,23 @@
   max-width: calc(var(--settings-form-max-width) * 0.75);
 }
 
+.project-permissions__toolbar > :first-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.project-permissions__toolbar .select-control {
+  width: min(100%, 16rem);
+  margin: 0;
+}
+
+.project-permissions .project-review-roles__header {
+  justify-content: flex-end;
+}
+
 .organization-overview__metrics,
 .organization-resources__grid {
   grid-column: 1 / -1;
