@@ -114,6 +114,25 @@ it("opens linked invitation creation with Chinese roles and freezes every preset
   expect(await screen.findByRole("dialog", { name: "邀请链接已生成" })).toBeInTheDocument();
 });
 
+it("cannot restore an unavailable team by selecting all after removing the obsolete preset", async () => {
+  const client = invitationsClient();
+  vi.mocked(client.listInvitations).mockResolvedValue([{ ...invitation, teams: [{ id: "old", name: "历史团队" }] }]);
+  render(<OrganizationInvitationsPage client={client} canGrantPlatformAdmin={false} onBack={vi.fn()} />);
+  await userEvent.click(await screen.findByRole("button", { name: "重新生成" }));
+  const dialog = screen.getByRole("dialog", { name: "修改并重新生成邀请" });
+  const submit = within(dialog).getByRole("button", { name: "重新生成邀请链接" });
+  expect(submit).toBeDisabled();
+  fireEvent.submit(within(dialog).getByRole("form"));
+  expect(client.issueInvitation).not.toHaveBeenCalled();
+  await userEvent.click(within(dialog).getByRole("button", { name: /^预设团队/ }));
+  await userEvent.click(screen.getByRole("checkbox", { name: /历史团队/ }));
+  await userEvent.click(screen.getByRole("button", { name: "全选" }));
+  expect(screen.queryByRole("checkbox", { name: /历史团队/ })).not.toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  await userEvent.click(submit);
+  expect(client.issueInvitation).toHaveBeenCalledWith(expect.objectContaining({ teamIds: [team.id] }), invitation.id);
+});
+
 it("groups invitation presets by platform and sends only selected project IDs and roles across searches", async () => {
   const client = invitationsClient();
   vi.mocked(client.listProjectCandidates).mockResolvedValue([

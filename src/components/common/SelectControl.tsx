@@ -1,5 +1,6 @@
-import { useEffect, useImperativeHandle, useRef, type FocusEventHandler, type ReactNode, type Ref } from "react";
+import { isValidElement, useEffect, useImperativeHandle, useMemo, useRef, type FocusEventHandler, type ReactNode, type Ref } from "react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { SelectionOption, SelectionPopup, SelectionResults } from "./ProjectTree";
 
 export type SelectOption<Value extends string = string> = {
   value: Value;
@@ -28,12 +29,55 @@ export type SelectControlProps<Value extends string> = {
   size?: "default" | "sm" | "filter";
   compactControl?: "filter" | "sort" | "pagination";
   disabled?: boolean;
+  /** Keep a dedicated search field above the trigger, even for short lists. */
+  externalSearch?: boolean;
 };
+
+function labelText(label: ReactNode): string {
+  if (typeof label === "string" || typeof label === "number") return String(label);
+  if (Array.isArray(label)) return label.map(labelText).join("");
+  return isValidElement<{ children?: ReactNode }>(label) ? labelText(label.props.children) : "";
+}
+
+function matches(option: SelectOption, query: string) {
+  return !query || option.value.toLocaleLowerCase().includes(query) || labelText(option.label).toLocaleLowerCase().includes(query);
+}
+
+// A short list retains the existing typeahead and compact trigger. Radix Select
+// mounts even its closed options, so use the shared paged popup for long lists.
+export function SelectControl<Value extends string>(props: SelectControlProps<Value>) {
+  if (props.externalSearch || props.options.length >= 20) return <FilteredSelect {...props} />;
+  return <ShortSelect {...props} />;
+}
+
+function FilteredSelect<Value extends string>({ options, onValueChange, externalSearch, ...trigger }: SelectControlProps<Value>) {
+  const selected = useMemo(() => options.find(item => item.value === trigger.value), [options, trigger.value]);
+  const label = trigger.ariaLabel ?? "选项";
+  return <SelectionPopup {...trigger} hasSelection={!!selected} selectedLabel={selected?.label}
+    title={trigger.title ?? (typeof selected?.label === "string" ? selected.label : undefined)}
+    searchable={externalSearch} searchPlaceholder={"搜索" + label}
+    hasMatches={query => options.some(item => !item.hidden && item.value !== "" && matches(item, query))}>
+    {({ query, close }) => {
+      const rows = options.filter(item => !item.hidden && item.value !== "" && matches(item, query));
+      const empty = options.find(item => !item.hidden && item.value === "");
+      const option = (item: SelectOption<Value>) =>
+        <SelectionOption key={item.value} item={item} selected={item.value === trigger.value} onSelect={() => {
+          close();
+          if (item.value !== trigger.value) onValueChange(item.value);
+        }} />;
+      return <SelectionResults rows={rows} query={query}
+        selectedIndex={selected ? rows.indexOf(selected) : -1}
+        leading={empty && <div role="listbox" aria-label={label + "范围"}>{option(empty)}</div>}>
+        {page => page.length > 0 && <div role="listbox" aria-label={label}>{page.map(option)}</div>}
+      </SelectionResults>;
+    }}
+  </SelectionPopup>;
+}
 
 // Encode every value so an empty option is valid without reserving any business value.
 const VALUE_PREFIX = "select-control:";
 
-export function SelectControl<Value extends string>({
+function ShortSelect<Value extends string>({
   value,
   onValueChange,
   options,

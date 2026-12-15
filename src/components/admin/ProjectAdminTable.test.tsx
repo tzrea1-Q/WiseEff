@@ -140,7 +140,10 @@ describe("ProjectAdminTable", () => {
     render(<ProjectAdminTable rows={rows} search={defaultSearch} onUpdateSearch={vi.fn()}
       onCreateProject={vi.fn()} onEditProject={vi.fn()} onDeleteProject={vi.fn()} onManageFiles={vi.fn()} onPreviewDeletion={onPreviewDeletion} />);
     await userEvent.click(screen.getByRole("button", { name: "Alpha操作：更多" }));
-    await userEvent.click(screen.getByRole("menuitem", { name: "彻底删除… Alpha" }));
+    const preview = screen.getByRole("menuitem", { name: "彻底删除… Alpha" });
+    expect(preview).toHaveAttribute("data-destructive", "true");
+    expect(screen.getByRole("menu")).toContainElement(screen.getByRole("separator"));
+    await userEvent.click(preview);
     expect(onPreviewDeletion).toHaveBeenCalledWith("project-alpha");
   });
   it("hides archived projects by default while the archived filter exposes them", () => {

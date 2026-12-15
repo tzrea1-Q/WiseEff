@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ConfirmDialog } from "./ConfirmDialog";
 
@@ -72,5 +73,69 @@ describe("ConfirmDialog", () => {
     expect(screen.getByRole("checkbox")).not.toBeChecked();
     expect(screen.getByRole("button", { name: "确认调整" })).toBeDisabled();
     expect(screen.getByRole("dialog").querySelector(".confirm-dialog__scroll")).not.toContainElement(navigation);
+  });
+
+  it("requires renewed consent after changing the risk, hiding it or closing the dialog", () => {
+    const props = {
+      open: true, title: "恢复版本", description: "将替换配置。", confirmLabel: "确认恢复",
+      acknowledgement: "已核对影响", onConfirm: vi.fn(), onCancel: vi.fn()
+    };
+    const view = render(<ConfirmDialog {...props} />);
+    const check = () => fireEvent.click(screen.getByRole("checkbox"));
+    const confirm = () => screen.getByRole("button", { name: "确认恢复" });
+    check();
+    expect(confirm()).toBeEnabled();
+    view.rerender(<ConfirmDialog {...props} acknowledgement="已核对新增依赖" />);
+    expect(confirm()).toBeDisabled();
+    view.rerender(<ConfirmDialog {...props} />);
+    expect(confirm()).toBeDisabled();
+    check();
+    view.rerender(<ConfirmDialog {...props} acknowledgement={null} />);
+    view.rerender(<ConfirmDialog {...props} />);
+    expect(screen.getByRole("checkbox")).not.toBeChecked();
+    check();
+    view.rerender(<ConfirmDialog {...props} open={false} />);
+    view.rerender(<ConfirmDialog {...props} />);
+    expect(confirm()).toBeDisabled();
+    expect(props.onConfirm).not.toHaveBeenCalled();
+  });
+
+  it("keeps focus inside during a destructive write and exposes the error without losing the audit reason", async () => {
+    const user = userEvent.setup();
+    const props = {
+      open: true, title: "移除文件", description: "当前项目将不再引用此文件。", confirmLabel: "确认移除",
+      tone: "danger" as const, acknowledgement: "已了解影响", pendingLabel: "正在移除",
+      extra: <input aria-label="原因" />, onConfirm: vi.fn(), onCancel: vi.fn()
+    };
+    const view = render(<ConfirmDialog {...props} />);
+    const dialog = screen.getByRole("dialog");
+    const confirm = screen.getByRole("button", { name: "确认移除" });
+    expect(confirm).toHaveAttribute("data-destructive", "true");
+    expect(confirm).not.toHaveAttribute("data-primary-action");
+    expect(confirm).toBeDisabled();
+    await user.type(screen.getByLabelText("原因"), "版本变更");
+    await user.click(screen.getByRole("checkbox"));
+    confirm.focus();
+    await user.keyboard("{Enter}");
+    view.rerender(<ConfirmDialog {...props} pending />);
+    expect(dialog).toHaveFocus();
+    expect(screen.getByRole("button", { name: "正在移除" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "取消" })).toBeDisabled();
+    expect(screen.getByRole("checkbox")).toBeDisabled();
+    await user.keyboard("{Enter}{Escape}");
+    fireEvent.pointerDown(dialog.parentElement!);
+    fireEvent.pointerUp(dialog.parentElement!);
+    expect(props.onCancel).not.toHaveBeenCalled();
+    expect(props.onConfirm).toHaveBeenCalledOnce();
+
+    view.rerender(<ConfirmDialog {...props} error="保存失败，请重试。" />);
+    expect(screen.getByRole("alert")).toHaveTextContent("保存失败，请重试。");
+    expect(confirm).toHaveAccessibleDescription("保存失败，请重试。");
+    expect(screen.getByLabelText("原因")).toHaveValue("版本变更");
+    expect(screen.getByRole("checkbox")).toBeChecked();
+    await user.tab({ shift: true });
+    expect(confirm).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(props.onConfirm).toHaveBeenCalledTimes(2);
   });
 });

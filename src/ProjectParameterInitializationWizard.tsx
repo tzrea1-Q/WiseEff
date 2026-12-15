@@ -876,7 +876,7 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
             {ensureProjectParameters && sourceStatuses.some((status) => status === "idle" || status === "loading")
               ? <SectionSkeleton label="正在加载来源项目的参数详情…" /> : null}
             {ensureProjectParameters && failedSourceProjectIds.length > 0 ? <SectionError message="部分来源项目的参数详情加载失败。"
-              onRetry={() => void ensureProjectParameters(failedSourceProjectIds, { force: true })} /> : null}
+              onRetry={() => ensureProjectParameters(failedSourceProjectIds, { force: true })} /> : null}
           </div>
           <div className="project-init-scope-meta">
             <p>{scopeStatsMessage}</p>

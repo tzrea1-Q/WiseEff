@@ -2204,7 +2204,7 @@ export function ProjectConfigurationWorkbench({
           : currentEffective && membersError ? <SectionError message={membersError} onRetry={() => workspaceLoadSession.retryMembers()} />
           : currentEffective && membersListLoading ? <SectionSkeleton label="正在加载生效配置…" />
           : currentEffective && selectedMembers.length === 0 ? <SectionEmpty message={canAdmin ? "此配置尚无来源文件。请通过「配置」菜单添加来源或导入完整配置。" : "此配置尚无来源文件，请联系项目管理员。"} />
-          : currentEffective && revisionGate.error ? <SectionError message={revisionGate.error} onRetry={() => void revisionGate.session.load(project.id, selectedConfigSet.id, topologyRepository)} />
+          : currentEffective && revisionGate.error ? <SectionError message={revisionGate.error} onRetry={() => revisionGate.session.load(project.id, selectedConfigSet.id, topologyRepository)} />
           : currentEffective && revisionsLoading ? <SectionSkeleton label="正在加载生效配置…" />
           : currentEffective && !currentEffectiveRevisionId ? <SectionEmpty message={canAdmin ? "此配置尚无已完成的修订。请在「源码」中选择项目入口文件，预览首条修订。" : "此配置尚无已解析的修订，请联系项目管理员。"} />
           : effectiveError ? <SectionError message={effectiveError} onRetry={effective.summary.retry} />
@@ -2291,7 +2291,7 @@ export function ProjectConfigurationWorkbench({
             <h2>冲突处理</h2>
             {syncConflicts.length > 0 ? <p>核对冲突值与变更来源，再选择处理方式。</p> : null}
             {conflictsLoading ? <SectionSkeleton label="正在加载冲突…" />
-              : conflictsError ? <SectionError message="冲突加载失败，请重试。" onRetry={() => void conflictLocateFacade.load(project.id, fileRepository)} />
+              : conflictsError ? <SectionError message="冲突加载失败，请重试。" onRetry={() => conflictLocateFacade.load(project.id, fileRepository)} />
               : syncConflicts.length === 0 ? <SectionEmpty message="当前没有待处理同步冲突。来源冲突请在候选记录中查看。" /> : (
               <WorkbenchConflictArbitrationDock projectId={project.id} repository={fileRepository}
                 conflicts={syncConflicts} autoLocate={false}

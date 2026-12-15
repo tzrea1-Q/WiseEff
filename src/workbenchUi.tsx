@@ -1,6 +1,6 @@
 import { Check, Info } from "lucide-react";
 import type { ReactNode } from "react";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { SectionEmpty } from "@/components/common/SectionState";
 
 export { getContextQuery } from "./workbenchContextQuery";
 
@@ -53,17 +53,7 @@ export function Timeline({ steps, activeIndex }: { steps: string[]; activeIndex:
 }
 
 export function EmptyState({ text }: { text: string }) {
-  return (
-    <Empty className="empty-state">
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <Info size={20} />
-        </EmptyMedia>
-        <EmptyTitle>暂无内容</EmptyTitle>
-        <EmptyDescription>{text}</EmptyDescription>
-      </EmptyHeader>
-    </Empty>
-  );
+  return <SectionEmpty className="empty-state" icon={<Info size={20} aria-hidden="true" />} title="暂无内容" message={text} />;
 }
 
 export function PanelHeader({ title, meta }: { title: ReactNode; meta?: string }) {

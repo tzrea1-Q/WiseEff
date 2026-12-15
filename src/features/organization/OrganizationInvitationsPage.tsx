@@ -54,10 +54,14 @@ export function OrganizationInvitationsPage({ client, canGrantPlatformAdmin, onB
     [...teamIds].sort().join() !== (editing.item?.teams.map((team) => team.id).sort() ?? []).join() ||
     JSON.stringify(projects) !== JSON.stringify(editing.item?.projects.map(({ projectId, roles: projectRoles }) => ({ projectId, roles: projectRoles })) ?? [])));
   const candidates = new Map(projectChoices.map(project => [project.id, project]));
+  // Only retain unavailable presets while they are selected, so that removing
+  // one and selecting all remaining teams cannot add it back.
+  const availableTeams = new Set(teams.map(team => team.id));
+  const unavailableTeamIds = teamIds.filter(id => !availableTeams.has(id));
   const projectName = (id: string) => candidates.get(id)?.name ?? editing?.item?.projects.find(item => item.projectId === id)?.name ?? id;
   const platformNames = (project: InvitationProjectPreset) => candidates.get(project.projectId)?.platformNames;
   async function save() {
-    if (!client || !editing || pending || readOnly) return;
+    if (!client || !editing || pending || readOnly || status !== "ready" || unavailableTeamIds.length) return;
     if (!label.trim() || !roles.length || !validDays) { setError("请填写邀请备注、至少一个角色及 1–30 天有效期。"); return; }
     if (projects.some((project) => !project.roles.length)) { setError("请为每个预设项目选择至少一个参与角色。"); return; }
     setPending(true); setError("");
@@ -76,7 +80,7 @@ export function OrganizationInvitationsPage({ client, canGrantPlatformAdmin, onB
   if (!client) return <SectionEmpty message="邀请管理需要 API 连接。" />;
   if (status === "external") return <SectionEmpty message="当前使用外部身份认证，请在成员管理中直接绑定身份。密码邀请仅适用于本地账号。" actionLabel="返回成员管理" onAction={onBack} />;
   const title = editing?.item ? "修改并重新生成邀请" : "创建邀请";
-  const valid = Boolean(label.trim() && roles.length && validDays && projects.every((project) => project.roles.length > 0));
+  const valid = Boolean(status === "ready" && !unavailableTeamIds.length && label.trim() && roles.length && validDays && projects.every((project) => project.roles.length > 0));
   const needle = query.trim().toLocaleLowerCase();
   const visibleInvitations = invitations.filter((item) => (statusFilter === "all" || item.status === statusFilter) &&
     [item.label, ...item.teams.map(team => team.name), ...item.projects.flatMap(project => [project.name, ...(platformNames(project) ?? [])])]
@@ -113,7 +117,14 @@ export function OrganizationInvitationsPage({ client, canGrantPlatformAdmin, onB
         {status === "error" ? <p role="alert">{loadError}</p> : null}
         <label className="user-permissions-modal-field"><span>邀请备注</span><Input className="user-permissions-modal-control" required maxLength={120} value={label} disabled={pending} onChange={(event) => setLabel(event.target.value)} /></label>
         <MultiSelectDropdown label="组织角色" value={roles} disabled={pending || readOnly} options={platformRoles.filter((role) => canGrantPlatformAdmin || role.id !== "platform-admin").map((role) => ({ value: role.id, label: roleLabels[role.id] }))} onChange={(values) => setRoles(values as PlatformRoleId[])} />
-        <MultiSelectDropdown label="预设团队" value={teamIds} disabled={pending || readOnly} searchable options={[...teams.map((team) => ({ value: team.id, label: team.name })), ...(editing?.item?.teams ?? []).filter((team) => !teams.some((choice) => choice.id === team.id)).map((team) => ({ value: team.id, label: `${team.name}（已不可用，请移除）` }))]} onChange={setTeamIds} />
+        <MultiSelectDropdown label="预设团队" value={teamIds} disabled={pending || readOnly || status !== "ready"} searchable allowBulk
+          options={[
+            ...teams.map(team => ({ value: team.id, label: team.name })),
+            ...unavailableTeamIds.map(id => ({
+              value: id, label: `${editing?.item?.teams.find(team => team.id === id)?.name ?? "原预设团队"}（已不可用，请移除）`
+            }))
+          ]} onChange={setTeamIds} />
+        {unavailableTeamIds.length > 0 && status === "ready" && <p role="alert">请先移除已不可用的预设团队。</p>}
         <MultiSelectDropdown label="预设项目" value={projects.map(project => project.projectId)} disabled={pending || readOnly} searchable
           options={[
             ...projectChoices.map(project => ({ value: project.id, label: project.name, keywords: project.platformNames })),

@@ -1,9 +1,72 @@
 import { createRef, useState } from "react";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { SelectControl } from "./SelectControl";
 import { ModalDialog } from "./ModalDialog";
+import { SearchableSelectControl } from "./SearchableSelectControl";
+
+describe("Searchable selections", () => {
+  const options = Array.from({ length: 10_000 }, (_, i) => ({
+    value: "param-" + i, label: "参数 " + i, disabled: i === 42, hidden: i === 123
+  }));
+
+  it("opens near the selected value, searches across all pages and skips hidden and disabled values", async () => {
+    const user = userEvent.setup(), change = vi.fn();
+    render(<SelectControl ariaLabel="关联参数" value="param-9998" options={options} onValueChange={change} />);
+    const trigger = screen.getByRole("combobox", { name: "关联参数" });
+    expect(trigger).toHaveTextContent("参数 9998");
+    await user.click(trigger);
+    expect(screen.getAllByRole("option").length).toBeLessThanOrEqual(100);
+    expect(screen.getByRole("option", { name: "参数 9998" })).toHaveAttribute("aria-selected", "true");
+    const search = screen.getByRole("searchbox", { name: "搜索关联参数" });
+    fireEvent.change(search, { target: { value: "PARAM-123" } });
+    expect(screen.queryByRole("option", { name: "参数 123" })).not.toBeInTheDocument();
+    fireEvent.change(search, { target: { value: "参数 42" } });
+    expect(screen.getByRole("option", { name: "参数 42" })).toBeDisabled();
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(change).not.toHaveBeenCalled();
+    fireEvent.change(search, { target: { value: " 参数 7333 " } });
+    fireEvent.keyDown(search, { key: "Enter", isComposing: true });
+    expect(change).not.toHaveBeenCalled();
+    fireEvent.keyDown(search, { key: "Enter" });
+    expect(change.mock.calls).toEqual([["param-7333"]]);
+    await waitFor(() => expect(trigger).toHaveFocus());
+  });
+
+  it("retains the hidden selection and confines Escape to the popup inside a form", async () => {
+    const user = userEvent.setup(), change = vi.fn(), dismiss = vi.fn();
+    render(<ModalDialog open onDismiss={dismiss} className="confirm-dialog">
+      {({ titleId }) => <><h2 id={titleId}>选择参数</h2><label htmlFor="scope">范围</label>
+        <SelectControl id="scope" size="filter" options={options} value="param-123" onValueChange={change} /></>}
+    </ModalDialog>);
+    const trigger = screen.getByRole("combobox", { name: "范围" });
+    expect(trigger).toHaveTextContent("参数 123");
+    await user.click(trigger);
+    expect(screen.getByRole("searchbox").closest(".select-menu")).toHaveClass("select-menu--modal");
+    await user.keyboard("xyz");
+    expect(screen.getByText("没有匹配项。")).toBeVisible();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(trigger).toHaveFocus());
+    expect(dismiss).not.toHaveBeenCalled();
+    expect(change).not.toHaveBeenCalled();
+  });
+
+  it("keeps a single external search and allows clearing an association with an empty value", async () => {
+    const user = userEvent.setup(), change = vi.fn();
+    render(<SearchableSelectControl ariaLabel="项目参数" id="binding" value="param-42" onValueChange={change}
+      options={[{ value: "", label: "不关联" }, ...options]} />);
+    const search = screen.getByRole("searchbox", { name: "搜索项目参数" });
+    fireEvent.change(search, { target: { value: "不存在" } });
+    const trigger = screen.getByRole("combobox", { name: "项目参数" });
+    expect(trigger).toHaveTextContent("参数 42");
+    expect(screen.getByText("没有匹配项。")).toBeVisible();
+    await user.click(trigger);
+    expect(screen.getAllByRole("searchbox")).toHaveLength(1);
+    await user.click(screen.getByRole("option", { name: "不关联" }));
+    expect(change).toHaveBeenCalledWith("");
+  });
+});
 
 describe("SelectControl", () => {
   it("preserves a selected hidden value without listing it", async () => {

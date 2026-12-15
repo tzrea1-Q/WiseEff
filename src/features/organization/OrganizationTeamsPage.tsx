@@ -92,7 +92,7 @@ export function OrganizationTeamsPage({ client, readOnly = false, search = "" }:
         <fieldset className="member-organization-roles" disabled={pending || readOnly}>
         {editing?.kind === "members" ? <div className="member-details__section">
           {member ? <p className="member-details__hint">正在管理 {member.name} 的团队归属；其他成员保持原有选择。</p> : null}
-          <MultiSelectDropdown label="选择团队成员" value={memberIds} disabled={pending || readOnly} searchable options={users.map((user) => ({ value: user.id, label: `${user.name} · ${user.username ?? user.email ?? user.id}${user.isActive ? "" : "（已停用）"}` }))} onChange={setMemberIds} />
+          <MultiSelectDropdown label="选择团队成员" value={memberIds} disabled={pending || readOnly} searchable allowBulk options={users.map((user) => ({ value: user.id, label: `${user.name} · ${user.username ?? user.email ?? user.id}${user.isActive ? "" : "（已停用）"}` }))} onChange={setMemberIds} />
           <Button {...actionStyle("ghost")} htmlType="button" onClick={() => setMemberIds(users.map((user) => user.id))} disabled={pending}>选择本组织全部成员</Button>
           <Button {...actionStyle("ghost")} htmlType="button" onClick={() => setMemberIds([])} disabled={pending}>清空选择</Button>
         </div> : <label className="user-permissions-modal-field"><span>团队名称</span><Input required maxLength={80} className="user-permissions-modal-control" value={name} disabled={pending} onChange={(event) => { setName(event.target.value); setError(event.target.value.trim() ? "" : "团队名称不能为空。"); }} /></label>}

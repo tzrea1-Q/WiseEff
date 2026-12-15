@@ -7206,8 +7206,19 @@ td small {
 .section-empty,
 .section-error {
   display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
   gap: var(--space-3);
   padding: var(--space-2) 0;
+  color: var(--text-muted);
+}
+
+.section-error > [data-slot="button"] {
+  justify-self: start;
+}
+
+.section-error > [data-slot="button"][aria-busy="true"] {
+  cursor: progress;
   color: var(--text-muted);
 }
 

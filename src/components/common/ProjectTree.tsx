@@ -1,4 +1,4 @@
-import { createContext, Fragment, useCallback, useContext, useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, Fragment, useCallback, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Check, ChevronDown, ChevronRight, Layers } from "lucide-react";
 import { Popover } from "radix-ui";
 import type { SelectControlProps, SelectOption } from "./SelectControl";
@@ -36,6 +36,7 @@ export function useProjectPath() {
 }
 
 type ProjectGroup<T> = { key: string; label: string; items: T[] };
+const platformOrder = new Intl.Collator("zh-CN", { numeric: true });
 
 // A project can have multiple config sets. Group by the complete set of
 // platform names so one project always has exactly one selectable leaf.
@@ -53,7 +54,7 @@ export function groupProjects<T>(items: readonly T[], platformNames: (item: T) =
     group.items.push(item);
   }
   const priority = (key: string) => key === "null" ? 2 : key === "[]" ? 1 : 0;
-  return [...groups.values()].sort((a, b) => priority(a.key) - priority(b.key) || a.label.localeCompare(b.label, "zh-CN", { numeric: true }));
+  return [...groups.values()].sort((a, b) => priority(a.key) - priority(b.key) || platformOrder.compare(a.label, b.label));
 }
 
 type TreeProps<T> = {
@@ -106,13 +107,32 @@ type ProjectSelectProps = Omit<SelectControlProps<string>, "options"> & {
   searchable?: boolean;
 };
 
+const OPTION_PAGE_SIZE = 100;
+const projectId = (item: ProjectOption) => item.projectId ?? item.value;
+const standalone = (item: ProjectOption) => item.standalone || item.value === "";
+
 function navigateMenu(event: KeyboardEvent<HTMLDivElement>) {
+  if (event.nativeEvent.isComposing) return;
   const target = event.target as HTMLElement;
+  const menu = event.currentTarget;
+  if (event.key === "PageDown" || event.key === "PageUp") {
+    const step = event.key === "PageDown" ? 1 : -1;
+    const button = menu.querySelector<HTMLButtonElement>(`[data-page-step="${step}"]`);
+    if (button) {
+      event.preventDefault();
+      button.click();
+    }
+    return;
+  }
   if (target.tagName === "INPUT" && event.key === "Enter") {
     event.preventDefault();
-    if (event.nativeEvent.isComposing || !(target as HTMLInputElement).value.trim()) return;
-    const results = event.currentTarget.querySelectorAll<HTMLButtonElement>(".project-tree__children [role=option]:enabled");
-    if (results.length === 1) results[0]?.click();
+    if (!(target as HTMLInputElement).value.trim()) return;
+    // Exclude standalone scope actions. A page boundary or folded branch must
+    // never turn an ambiguous search into a selection.
+    const matches = menu.querySelector<HTMLElement>("[data-match-count]");
+    if (!matches || matches.querySelectorAll("[role=option]").length !== Number(matches.dataset.matchCount)) return;
+    const enabled = matches.querySelectorAll<HTMLButtonElement>("[role=option]:enabled");
+    if (enabled.length === 1) enabled[0]?.click();
     return;
   }
   if (target.tagName === "BUTTON" && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
@@ -131,18 +151,35 @@ function navigateMenu(event: KeyboardEvent<HTMLDivElement>) {
   if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
   if (target.tagName === "INPUT" && ["Home", "End"].includes(event.key)) return;
   event.preventDefault();
-  const rows = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>(".project-tree__branch, [role=option]:enabled"));
+  const rows = Array.from(menu.querySelectorAll<HTMLButtonElement>(".project-tree__branch, [role=option]:enabled"));
   const index = rows.indexOf(target as HTMLButtonElement);
   const next = event.key === "Home" ? 0 : event.key === "End" ? rows.length - 1 : index + (event.key === "ArrowDown" ? 1 : -1);
-  if (next < 0) event.currentTarget.querySelector("input")?.focus();
+  if (next < 0) menu.querySelector("input")?.focus();
   else rows[next]?.focus();
 }
 
-export function ProjectSelectControl({
-  value, onValueChange, options, ariaLabel = "项目", ariaInvalid, ariaDescribedBy, ariaLabelledBy, ariaRequired,
-  id, ref, title, onFocus, onBlur, className, placeholder, size = "default", compactControl, disabled, searchable
-}: ProjectSelectProps) {
-  const directory = useContext(Directory);
+type PopupContent = {
+  query: string;
+  close: () => void;
+};
+
+type SelectionPopupProps = Omit<SelectControlProps<string>, "options" | "onValueChange"> & {
+  hasSelection: boolean;
+  selectedLabel: ReactNode;
+  prefix?: ReactNode;
+  searchPlaceholder: string;
+  searchable?: boolean;
+  hasMatches?: (query: string) => boolean;
+  children: (content: PopupContent) => ReactNode;
+};
+
+// The project switcher is part of the initial application shell. Keep the
+// trigger lightweight and mount the results only while the popup is open.
+export function SelectionPopup({
+  value, ariaLabel, ariaInvalid, ariaDescribedBy, ariaLabelledBy, ariaRequired, id, ref, title, onFocus, onBlur,
+  className, placeholder, size = "default", compactControl, disabled, searchable, searchPlaceholder, hasMatches,
+  hasSelection, selectedLabel, prefix, children
+}: SelectionPopupProps) {
   const popupId = useId();
   const modal = useContext(ModalPopupContext);
   const [open, setOpen] = useState(false);
@@ -157,69 +194,173 @@ export function ProjectSelectControl({
       if (document.activeElement === document.body) trigger.current?.focus({ preventScroll: true });
     }
   }, [disabled]);
-  const projectId = (item: ProjectOption) => item.projectId ?? item.value;
-  const names = (item: ProjectOption) => item.platformNames ?? directory.get(projectId(item))?.platformNames;
-  const standalone = (item: ProjectOption) => item.standalone || item.value === "";
-  const selected = options.find(item => item.value === value);
-  const selectedNames = selected && !standalone(selected) ? names(selected) : undefined;
-  const prefix = selectedNames ? platformLabel(selectedNames) + " / " : "";
   const query = search.trim().toLocaleLowerCase();
-  const visible = options.filter(item => !item.hidden && !standalone(item) && (!query || [
-    platformLabel(names(item)), item.label, projectId(item), item.code, directory.get(projectId(item))?.name, directory.get(projectId(item))?.code
-  ].some(text => typeof text === "string" && text.toLocaleLowerCase().includes(query))));
-  const actions = options.filter(item => !item.hidden && standalone(item));
-  const option = (item: ProjectOption) => <button key={item.value} type="button" role="option" aria-disabled={item.disabled}
-    className="select-menu__item project-tree__option" disabled={item.disabled} data-disabled={item.disabled || undefined}
-    data-value={item.value} aria-selected={value === item.value} data-state={value === item.value ? "checked" : "unchecked"}
-    onClick={() => {
-      setOpen(false);
-      if (item.value !== value) onValueChange(item.value);
-    }}>
-    <span>{item.label}</span>{value === item.value && <Check size={14} aria-hidden="true" />}
-  </button>;
-  const searchField = <SearchField value={search} onValueChange={setSearch} disabled={disabled}
-    ariaLabel={"搜索" + ariaLabel} placeholder="搜索平台、项目或代号" />;
-  const control = <Popover.Root open={open && !disabled} onOpenChange={next => {
-    setOpen(next);
+  const changeOpen = (next: boolean) => {
     if (next && !searchable) setSearch("");
-  }}>
-    <Popover.Trigger asChild>
-      <button type="button" ref={trigger} role="combobox" aria-haspopup="dialog" aria-controls={open ? popupId : undefined} aria-expanded={open && !disabled} id={id} data-slot="select-trigger"
-        data-value={value} data-placeholder={!selected || undefined} data-size={size}
-        data-compact-control={compactControl ?? (size === "filter" ? "filter" : undefined)}
-        disabled={disabled} onFocus={onFocus} onBlur={onBlur} aria-label={ariaLabel} aria-labelledby={ariaLabelledBy}
-        aria-invalid={ariaInvalid} aria-describedby={ariaDescribedBy} aria-required={ariaRequired}
-        title={title ?? (typeof selected?.label === "string" ? prefix + selected.label : undefined)}
-        className={["select-control", size === "filter" && "compact-filter-control", className].filter(Boolean).join(" ")}
-        onKeyDown={event => {
-          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-            event.preventDefault();
-            if (!searchable) setSearch("");
-            setOpen(true);
-          }
-        }}>
-        <span className="project-tree__value">
-          {prefix && <span>{prefix}</span>}<span data-slot="select-value">{selected?.label ?? placeholder}</span>
-        </span>
-        <ChevronDown aria-hidden="true" className="select-control__chevron" />
-      </button>
+    setOpen(next);
+  };
+  const searchField = <SearchField value={search} onValueChange={setSearch} disabled={disabled}
+    onKeyDown={searchable ? event => {
+      if (event.nativeEvent.isComposing || !["ArrowDown", "Enter"].includes(event.key)) return;
+      event.preventDefault();
+      changeOpen(true);
+    } : undefined}
+    ariaLabel={"搜索" + (ariaLabel ?? "选项")} placeholder={searchPlaceholder} />;
+  const control = <Popover.Root open={open && !disabled} onOpenChange={changeOpen}>
+    <Popover.Trigger type="button" ref={trigger} role="combobox" aria-haspopup="dialog"
+      aria-controls={open ? popupId : undefined} aria-expanded={open && !disabled} id={id} data-slot="select-trigger"
+      data-value={value} data-placeholder={!hasSelection || undefined} data-size={size}
+      data-compact-control={compactControl ?? (size === "filter" ? "filter" : undefined)}
+      disabled={disabled} onFocus={onFocus} onBlur={onBlur} aria-label={ariaLabel} aria-labelledby={ariaLabelledBy}
+      aria-invalid={ariaInvalid} aria-describedby={ariaDescribedBy} aria-required={ariaRequired}
+      title={title} className={["select-control", size === "filter" && "compact-filter-control", className].filter(Boolean).join(" ")}
+      onKeyDown={event => {
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+          event.preventDefault();
+          changeOpen(true);
+        }
+      }}>
+      <span className="project-tree__value">
+        {prefix && <span>{prefix}</span>}<span data-slot="select-value">{selectedLabel ?? placeholder}</span>
+      </span>
+      <ChevronDown aria-hidden="true" className="select-control__chevron" />
     </Popover.Trigger>
     <Popover.Portal>
       <Popover.Content id={popupId} className={"select-menu project-tree__menu" + (modal ? " select-menu--modal" : "")}
-        aria-label={ariaLabel + "选项"} align="start" sideOffset={4} collisionPadding={8}
-        onKeyDown={navigateMenu} onEscapeKeyDown={event => event.stopPropagation()}
+        aria-label={(ariaLabel ?? "") + "选项"} align="start" sideOffset={4} collisionPadding={8}
+        onKeyDown={navigateMenu} onEscapeKeyDown={event => {
+          event.stopPropagation();
+          if (event.isComposing) event.preventDefault();
+        }}
         onCloseAutoFocus={() => { restore.current = trigger.current?.disabled ?? false; }}>
         {!searchable && searchField}
-        <div className="project-tree__options">
-          {actions.length > 0 && <div role="listbox" aria-label="项目范围">{actions.map(option)}</div>}
-          <ProjectTree optionLists items={visible} projectId={projectId} itemKey={item => item.value} platformNames={names}
-            selectedId={value} query={query}>{option}</ProjectTree>
-        </div>
-        {!visible.length && <p role="status">{query ? "没有匹配项。" : "暂无可选项目"}</p>}
+        {open && !disabled && children({ query, close: () => setOpen(false) })}
       </Popover.Content>
     </Popover.Portal>
   </Popover.Root>;
   return searchable ? <div className="space-y-2">{searchField}{control}
-    {query && !visible.length && !open && <p role="status">没有匹配项。</p>}
+    {query && !open && hasMatches && !hasMatches(query) && <p role="status">没有匹配项。</p>}
   </div> : control;
+}
+
+export function SelectionOption({ item, selected, onSelect }: {
+  item: SelectOption; selected: boolean; onSelect: () => void;
+}) {
+  return <button type="button" role="option" aria-disabled={item.disabled}
+    className="select-menu__item project-tree__option" disabled={item.disabled} data-disabled={item.disabled || undefined}
+    data-value={item.value} aria-selected={selected} data-state={selected ? "checked" : "unchecked"}
+    onClick={onSelect}>
+    <span>{item.label}</span>{selected && <Check size={14} aria-hidden="true" />}
+  </button>;
+}
+
+type SelectionResultsProps<T> = {
+  query: string;
+  rows: readonly T[];
+  selectedIndex: number;
+  leading?: ReactNode;
+  emptyLabel?: string;
+  children: (pageRows: readonly T[]) => ReactNode;
+};
+
+export function SelectionResults<T>(props: SelectionResultsProps<T>) {
+  // Remount only the paged results when searching. Keep the field and index intact.
+  return <ResultPage key={props.query} {...props} />;
+}
+
+function ResultPage<T>({ rows, query, selectedIndex, leading, emptyLabel, children }: SelectionResultsProps<T>) {
+  const resultsRef = useRef<HTMLDivElement>(null);
+  const [requestedPage, setRequestedPage] = useState<number>();
+  const pages = Math.ceil(rows.length / OPTION_PAGE_SIZE);
+  const initialPage = query ? 0 : Math.max(0, Math.floor(selectedIndex / OPTION_PAGE_SIZE));
+  const page = Math.min(requestedPage ?? initialPage, Math.max(0, pages - 1));
+  const offset = page * OPTION_PAGE_SIZE;
+  const pageRows = rows.slice(offset, offset + OPTION_PAGE_SIZE);
+  useLayoutEffect(() => {
+    // Only scroll this viewport. scrollIntoView can move the underlying page
+    // or the dialog that owns the trigger.
+    if (query || requestedPage !== undefined || selectedIndex < 0) return;
+    const viewport = resultsRef.current;
+    const selected = viewport?.querySelector<HTMLElement>('[role="option"][aria-selected="true"]');
+    if (!viewport || !selected) return;
+    // Radix measures the available height after the portal mounts.
+    const frame = requestAnimationFrame(() => {
+      const bounds = viewport.getBoundingClientRect();
+      const row = selected.getBoundingClientRect();
+      if (row.bottom > bounds.bottom || row.top < bounds.top) {
+        viewport.scrollTop += row.top - bounds.top - (bounds.height - row.height) / 2;
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [query, requestedPage, selectedIndex]);
+  const movePage = (next: number) => {
+    setRequestedPage(next);
+    if (resultsRef.current) {
+      resultsRef.current.scrollTop = 0;
+      resultsRef.current.focus({ preventScroll: true });
+    }
+  };
+  return <>
+    <div className="project-tree__options" ref={resultsRef} tabIndex={-1}>
+      {leading}
+      <div key={page} data-match-count={rows.length}>{children(pageRows)}</div>
+    </div>
+    {pages > 1 && <div className="project-tree__pager">
+      <span aria-live="polite">第 {offset + 1}–{offset + pageRows.length} 项，共 {rows.length} 项</span>
+      {[-1, 1].map(step => <button key={step} type="button" data-page-step={step}
+        disabled={page + step < 0 || page + step >= pages}
+        onClick={() => movePage(page + step)}>{step < 0 ? "上一页" : "下一页"}</button>)}
+    </div>}
+    {!rows.length && <p role="status">{query ? "没有匹配项。" : emptyLabel ?? "暂无可选项"}</p>}
+  </>;
+}
+
+function projectFields(item: ProjectOption, summary?: Summary) {
+  return [platformLabel(item.platformNames ?? summary?.platformNames), item.label, projectId(item), item.code, summary?.name, summary?.code]
+    .filter((field): field is string => typeof field === "string").map(field => field.toLocaleLowerCase());
+}
+
+function ProjectResults({ options, value, onValueChange, query, close }: ProjectSelectProps & PopupContent) {
+  const directory = useContext(Directory);
+  const { actions, index } = useMemo(() => {
+    const actions: ProjectOption[] = [];
+    const index: { item: ProjectOption; names: Names; fields: string[] }[] = [];
+    for (const item of options) {
+      if (item.hidden) continue;
+      if (standalone(item)) {
+        actions.push(item);
+        continue;
+      }
+      const summary = directory.get(projectId(item));
+      index.push({ item, names: item.platformNames ?? summary?.platformNames, fields: projectFields(item, summary) });
+    }
+    // Keep platforms contiguous across pages even when the caller interleaves them.
+    return { actions, index: index.length > OPTION_PAGE_SIZE
+      ? groupProjects(index, row => row.names).flatMap(group => group.items) : index };
+  }, [options, directory]);
+  const visible = query ? index.filter(row => row.fields.some(field => field.includes(query))) : index;
+  const option = (item: ProjectOption) => <SelectionOption key={item.value} item={item} selected={value === item.value} onSelect={() => {
+    close();
+    if (item.value !== value) onValueChange(item.value);
+  }} />;
+  return <SelectionResults query={query} rows={visible} emptyLabel="暂无可选项目"
+    selectedIndex={visible.findIndex(row => row.item.value === value)}
+    leading={actions.length > 0 && <div role="listbox" aria-label="项目范围">{actions.map(option)}</div>}>
+    {rows => <ProjectTree optionLists items={rows} projectId={row => projectId(row.item)} itemKey={row => row.item.value}
+      platformNames={row => row.names} selectedId={value} query={query}>{row => option(row.item)}</ProjectTree>}
+  </SelectionResults>;
+}
+
+export function ProjectSelectControl({ value, onValueChange, options, ariaLabel = "项目", title, ...props }: ProjectSelectProps) {
+  const directory = useContext(Directory);
+  const selected = options.find(item => item.value === value);
+  const selectedNames = selected && !standalone(selected) ? selected.platformNames ?? directory.get(projectId(selected))?.platformNames : undefined;
+  const prefix = selectedNames ? platformLabel(selectedNames) + " / " : "";
+  return <SelectionPopup {...props} value={value} ariaLabel={ariaLabel} hasSelection={Boolean(selected)}
+    selectedLabel={selected?.label} prefix={prefix} title={title ?? (typeof selected?.label === "string" ? prefix + selected.label : undefined)}
+    searchPlaceholder="搜索平台、项目或代号"
+    hasMatches={query => options.some(item => !item.hidden && !standalone(item)
+      && projectFields(item, directory.get(projectId(item))).some(field => field.includes(query)))}>
+    {content => <ProjectResults {...content} options={options} value={value} onValueChange={onValueChange} />}
+  </SelectionPopup>;
 }

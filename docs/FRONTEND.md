@@ -617,6 +617,12 @@ Categorical column filters that support zero / one / many values must use the sh
 
 ### Shared selection controls
 
+At 20 options, `SelectControl` switches from compact typeahead to a searchable popup. `SearchableSelectControl` keeps its search field outside the trigger. Long lists and project pickers search the full authorized set, mount at most 100 matching rows per page and support Page Up and Page Down. Hidden selections keep their label. Disabled entries and standalone scope choices cannot be committed by pressing Enter in the search field. Escape during composition belongs to the input method.
+
+Flat `MultiSelectDropdown` lists show 50 options per page. Enable `allowBulk` only for explicit member or team selection. Select and clear apply to all matching pages and preserve unrelated selections. Keep role choices and grouped project presets individual. A removed stale team must not return on select all.
+
+Use `RowActionMenu` with explicit destructive actions and one confirmation owner. Pass `acknowledgementKey` to `ConfirmDialog` when a preview changes, especially for rich risk descriptions. Return the pending request from `SectionError.onRetry` to prevent duplicate retries while keeping keyboard focus.
+
 Project selectors use `ProjectSelectControl` and project collections use `ProjectTree` or `DataTable.groupRows` with `groupProjects`. Filter the authorized project set first. The organization-scoped directory provides display metadata only. A platform heading toggles its children. Only a project can change the selected ID. Names come from each configuration set's latest effective DTS revision. Versions of one platform share a heading. Projects spanning multiple platforms appear once under a combined heading. An empty `platformNames` array means unbound, while missing metadata means the platform is unknown. Ranked and chronological records retain their original order and show platform and project together.
 
 Use `SelectControl` for single selection, `ColumnFilter` for multi-value column filters, and `ModuleTreeSelect` for module-tree selection. `npm run ui:check` rejects native JSX `<select>` elements in `src/**/*.tsx` with a `native-select` diagnostic, source location and shared-control guidance. The TypeScript syntax check distinguishes real elements from comments, strings, JSX attributes and component names; native buttons remain allowed.

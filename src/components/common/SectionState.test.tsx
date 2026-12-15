@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { act, render, screen, fireEvent } from "@testing-library/react";
 import { SectionError, SectionEmpty, SectionSkeleton } from "./SectionState";
+import { EmptyState } from "@/workbenchUi";
 
 describe("SectionState", () => {
   it("skeleton exposes busy status", () => {
@@ -31,5 +32,34 @@ describe("SectionState", () => {
     render(<SectionError message="加载失败" onRetry={onRetry} />);
     fireEvent.click(screen.getByRole("button", { name: "重试" }));
     expect(onRetry).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the workbench empty layout and announces its guidance once", () => {
+    const { container } = render(<EmptyState text="请选择其他项目" />);
+    expect(container.querySelector(".empty-state")).toHaveTextContent("暂无内容");
+    expect(screen.getByRole("status")).toHaveTextContent("请选择其他项目");
+  });
+
+  it("blocks repeat retries, keeps focus and lets the user retry after rejection", async () => {
+    let reject!: (error: Error) => void;
+    const request = new Promise<void>((_, fail) => { reject = fail; });
+    const onRetry = vi.fn().mockReturnValueOnce(request).mockResolvedValueOnce(undefined);
+    render(<SectionError message="加载失败" detail="加载失败" onRetry={onRetry} />);
+    expect(screen.getAllByText("加载失败")).toHaveLength(1);
+    const button = screen.getByRole("button", { name: "重试" });
+    button.focus();
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(onRetry).toHaveBeenCalledOnce();
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).toHaveAccessibleName("正在重试…");
+    await act(async () => reject(new Error("raw service response")));
+    expect(screen.getByRole("alert")).toHaveTextContent("重试未成功");
+    expect(screen.getByRole("alert")).not.toHaveTextContent("raw service response");
+    expect(button).toHaveFocus();
+    await act(async () => { fireEvent.click(button); });
+    expect(onRetry).toHaveBeenCalledTimes(2);
+    expect(button).toHaveAccessibleName("重试");
+    expect(screen.queryByText(/重试未成功/)).not.toBeInTheDocument();
   });
 });

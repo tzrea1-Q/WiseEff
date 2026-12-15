@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { DataTable } from "@/components/admin/DataTable";
 import { DetailDrawer } from "@/components/design-system/DetailDrawer";
 import { SectionError, SectionSkeleton } from "@/components/common/SectionState";
@@ -35,20 +35,24 @@ export function OrganizationProjectBulkGrants({ client, projectId, projectName, 
     return () => { cancelled = true; };
   }, [client, attempt]);
 
+  const usersById = useMemo(() => new Map(data?.users.map(user => [user.id, user])), [data]);
   async function preview(reconcile = false) {
     if (pending) return;
     setPending(true); setError("");
     try {
       const [roster, users] = await Promise.all([client.getProjectMembers(projectId), client.listUsers()]);
       if (!alive.current) return;
+      const previousRows = new Map(rows?.map(row => [row.userId, row]));
+      const currentUsers = new Map(users.map(user => [user.id, user]));
+      const currentRoles = new Map(roster.members.map(member => [member.userId, member.roles]));
       const grants = userIds.map((userId): Grant => {
-        const old = rows?.find((row) => row.userId === userId);
+        const old = previousRows.get(userId);
         if (reconcile && old && (old.state === "saved" || old.state === "blocked")) return old;
-        const person = users.find((user) => user.id === userId), previous = roster.members.find((member) => member.userId === userId)?.roles ?? [];
+        const person = currentUsers.get(userId), previous = currentRoles.get(userId) ?? [];
         const next = [...new Set([...previous, ...roles])];
         const blocked = !person ? "已跳过：成员已不存在或不属于当前组织" : !person.isActive ? "已跳过：账号已停用" : "";
         const satisfied = roles.every((role) => previous.includes(role));
-        const known = person ?? data?.users.find((user) => user.id === userId);
+        const known = person ?? usersById.get(userId);
         return { userId, name: known ? `${known.name}${known.username ? ` · ${known.username}` : ""}` : old?.name ?? userId, previous, next, state: blocked ? "blocked" : satisfied ? "saved" : "ready",
           message: blocked || (satisfied ? "已核实生效" : "待授予") };
       });
@@ -95,8 +99,8 @@ export function OrganizationProjectBulkGrants({ client, projectId, projectName, 
       {error && <SectionError message={error} onRetry={() => { if (data) void preview(Boolean(rows)); else setAttempt((value) => value + 1); }} />}
       {!data && !error ? <SectionSkeleton label="正在加载团队与成员" /> : data && !rows ? <div className="member-details__section" inert={pending}>
         <SelectControl ariaLabel="选择来源团队" value={teamId} options={[{ value: "", label: "全部组织成员" }, ...data.teams.map((team) => ({ value: team.id, label: team.name }))]} onValueChange={(id) => { setTeamId(id); setUserIds(data.teams.find((team) => team.id === id)?.memberIds ?? []); }} />
-        <MultiSelectDropdown label="选择实际授权成员" searchable disabled={pending} value={userIds} options={[...new Set([...(teamId ? data.teams.find((team) => team.id === teamId)?.memberIds ?? [] : data.users.map(user => user.id)), ...userIds])].map((id) => {
-          const user = data.users.find((item) => item.id === id);
+        <MultiSelectDropdown label="选择实际授权成员" searchable allowBulk disabled={pending} value={userIds} options={[...new Set([...(teamId ? data.teams.find((team) => team.id === teamId)?.memberIds ?? [] : data.users.map(user => user.id)), ...userIds])].map((id) => {
+          const user = usersById.get(id);
           return { value: id, label: user ? `${user.name} · ${user.username ?? user.id}${user.isActive ? "" : "（已停用）"}` : `${id}（成员不可用）` };
         })} onChange={setUserIds} />
         <MultiSelectDropdown label="授予项目编辑角色" value={roles} options={roleOptions} disabled={pending} onChange={(values) => setRoles(values as ProjectMemberRoleId[])} />

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ModalDialog } from "@/components/common/ModalDialog";
 
 export type ConfirmDialogProps = {
@@ -51,15 +51,24 @@ export function ConfirmDialog({
   onConfirm,
   onCancel
 }: ConfirmDialogProps) {
-  const [acknowledged, setAcknowledged] = useState(false);
-
-  useEffect(() => {
-    if (open) {
-      setAcknowledged(false);
-    }
-  }, [open, title, acknowledgementKey]);
-
+  const [accepted, setAccepted] = useState<{ title: string; key?: string; text?: string } | null>(null);
+  const riskText = typeof acknowledgement === "string" ? acknowledgement : undefined;
+  // Changing the evidence must block this render, even before effects run.
+  // Forget the old consent so switching back cannot silently restore it.
+  const acknowledged = open && Boolean(acknowledgement) && accepted !== null &&
+    accepted.title === title && accepted.key === acknowledgementKey && accepted.text === riskText;
+  if (accepted && !acknowledged) setAccepted(null);
   const blocked = Boolean(acknowledgement) && !acknowledged;
+
+  const errorId = useId();
+  const errorRef = useRef<HTMLDivElement>(null);
+  const hasError = Boolean(error);
+  useEffect(() => {
+    const alert = errorRef.current;
+    if (!pending && alert && alert.closest('[role="dialog"]') === document.activeElement) {
+      alert.scrollIntoView?.({ block: "nearest" });
+    }
+  }, [open, pending, hasError]);
 
   return (
     <ModalDialog
@@ -83,26 +92,36 @@ export function ConfirmDialog({
                   type="checkbox"
                   checked={acknowledged}
                   disabled={pending}
-                  onChange={(event) => setAcknowledged(event.target.checked)}
+                  onChange={(event) => setAccepted(event.target.checked ? { title, key: acknowledgementKey, text: riskText } : null)}
                 />
                 <span>{acknowledgement}</span>
               </label>
             ) : null}
-            {error ? (
-              <p className="governance-confirm-dialog__error" role="alert">
+            {hasError ? (
+              <div ref={errorRef} id={errorId} className="governance-confirm-dialog__error" role="alert">
                 {error}
-              </p>
+              </div>
             ) : null}
           </div>
-          <div className="dialog-actions">
-            <button className="button subtle" type="button" disabled={pending} onClick={onCancel}>
+          <div className="dialog-actions" aria-busy={pending}>
+            <button className="button subtle" type="button" data-variant="outline" disabled={pending} onClick={onCancel}>
               {cancelLabel}
             </button>
             <button
               className={`button ${tone}`}
               type="button"
+              data-variant={tone === "danger" ? "destructive" : "default"}
+              data-destructive={tone === "danger" || undefined}
+              data-primary-action={tone === "primary" || undefined}
+              aria-describedby={hasError ? errorId : undefined}
+              aria-live="polite"
               disabled={pending || blocked || confirmDisabled}
-              onClick={onConfirm}
+              onClick={(event) => {
+                // Disabled buttons lose focus in the browser. Keep keyboard
+                // navigation in this dialog while the owner submits or retries.
+                event.currentTarget.closest<HTMLElement>('[role="dialog"]')?.focus({ preventScroll: true });
+                onConfirm();
+              }}
             >
               {pending ? (pendingLabel ?? "处理中…") : confirmLabel}
             </button>

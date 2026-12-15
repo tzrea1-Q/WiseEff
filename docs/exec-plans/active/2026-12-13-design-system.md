@@ -63,6 +63,12 @@ Prefer Ant Design 6 on new lazy business surfaces. Keep React data ownership, ro
 2. Migrate sorting, column filters, groups and pagination. Preserve the semantic review table for continuous keyboard selection across the filtered queue. Check account failure and retry, compact desktop scrolling, light and dark themes and the production entry budget.
 3. The inventory drops from 559 to 520 after excluding imports and missing-layout markers. The remainder includes 39 shell and route entries, 53 common, layout and notification entries, 85 UI primitive entries, 115 log-skill entries, 40 assistant entries and 188 elsewhere. Review specialist and boot-time dependencies before migrating further. Revert this batch with its inventory and generated styles if necessary. No API, data or deployment change.
 
+## P4 batch eight · Shared interactions
+
+1. Start from 50d6afe. Share the search popup, page navigation and focus handling between long selects and project pickers. Test 10,000 options, 1,001 projects, hidden and disabled entries, empty values and Chinese input. Preserve lightweight startup dependencies.
+2. Use Ant controls for flat multi-select lists in organization management. Enable bulk selection explicitly for members and teams. Retain separate project and role choices, preview, confirmation and server authorization. Test stale invitation presets and permission changes.
+3. Group destructive menu actions, reset stale acknowledgements, retain retry focus and reuse section states. Keep both themes, keyboard paths, entry size and required CI under review. The inventory drops from 520 to 513 using the batch seven counting rules. Revert the shared controls, call sites and inventory together. No API or database migration.
+
 ## Documentation Impact Matrix
 
 | Reader | Impact |

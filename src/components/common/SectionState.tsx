@@ -1,5 +1,5 @@
 import { Button } from "@/components/ui/button";
-import type { ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Inbox } from "lucide-react";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 
@@ -11,7 +11,7 @@ export function SectionSkeleton({ label }: SectionSkeletonProps) {
   return (
     // aria-label names the region (role=status has no name-from-content);
     // the sr-only text is what the live region announces.
-    <div className="section-skeleton" role="status" aria-live="polite" aria-label={label}>
+    <div className="section-skeleton" role="status" aria-live="polite" aria-atomic="true" aria-label={label}>
       <span className="sr-only">{label}</span>
       <div className="section-skeleton__line wide" />
       <div className="section-skeleton__line medium" />
@@ -21,6 +21,7 @@ export function SectionSkeleton({ label }: SectionSkeletonProps) {
 }
 
 type SectionEmptyProps = {
+  className?: string;
   icon?: ReactNode;
   title?: string;
   message: string;
@@ -28,13 +29,13 @@ type SectionEmptyProps = {
   onAction?: () => void;
 };
 
-export function SectionEmpty({ icon, title, message, actionLabel, onAction }: SectionEmptyProps) {
+export function SectionEmpty({ className = "section-empty", icon, title, message, actionLabel, onAction }: SectionEmptyProps) {
   return (
-    <Empty className="section-empty">
+    <Empty className={className}>
       <EmptyHeader>
         <EmptyMedia variant="icon">{icon ?? <Inbox aria-hidden="true" />}</EmptyMedia>
         {title ? <EmptyTitle>{title}</EmptyTitle> : null}
-        <EmptyDescription><p>{message}</p></EmptyDescription>
+        <EmptyDescription><p role="status">{message}</p></EmptyDescription>
       </EmptyHeader>
       {actionLabel && onAction ? (
         <Button type="button" variant="outline" size="sm" onClick={onAction}>
@@ -48,16 +49,38 @@ export function SectionEmpty({ icon, title, message, actionLabel, onAction }: Se
 type SectionErrorProps = {
   message: string;
   detail?: string;
-  onRetry: () => void;
+  onRetry: () => void | Promise<unknown>;
 };
 
 export function SectionError({ message, detail, onRetry }: SectionErrorProps) {
+  const inFlight = useRef(false);
+  const [retrying, setRetrying] = useState(false);
+  const [failed, setFailed] = useState(false);
+  async function retry() {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setFailed(false);
+    try {
+      const request = onRetry();
+      if (request) {
+        setRetrying(true);
+        await request;
+      }
+    } catch {
+      // The caller owns the domain error. Never expose raw transport details.
+      setFailed(true);
+    } finally {
+      inFlight.current = false;
+      setRetrying(false);
+    }
+  }
   return (
     <div className="section-error" role="alert">
       <p>{message}</p>
-      {detail ? <p>{detail}</p> : null}
-      <Button type="button" variant="outline" size="sm" onClick={onRetry}>
-        重试
+      {detail && detail !== message ? <p>{detail}</p> : null}
+      {failed ? <p>重试未成功，请稍后再试。</p> : null}
+      <Button type="button" variant="outline" size="sm" aria-disabled={retrying} aria-busy={retrying} onClick={retry}>
+        {retrying ? "正在重试…" : "重试"}
       </Button>
     </div>
   );
