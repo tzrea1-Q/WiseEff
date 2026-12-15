@@ -786,3 +786,11 @@ Before removing a selector, check dynamic classes, third-party markup, condition
 ### How to evaluate a migration
 
 Use the [closeout review](exec-plans/completed/2026-12-13-design-system.md) for the original inventory, per-owner exceptions, CI evidence and rollback order. Compare the same route and dataset on both revisions. A smaller initial bundle can move work to a later click. Measure both, including the first usable dialog and the return visit. Inventory counts describe maintenance scope. Collect independent review rounds, reopened issues and active time on comparable tasks before making a claim about productivity.
+
+## Runtime boundaries and review queue
+
+Parameter screens share only concurrent, allowlisted JSON reads in a single HTTP client and authorization scope. Each consumer owns cancellation and parsed data. Writes and refreshed permissions invalidate sharing. Components must still verify the current owner before publishing asynchronous results, including when the user switches from A to B and back to A.
+
+The review queue searches and selects across all matching rows. Each page mounts at most 50 data rows. Deep links and keyboard navigation move the page with the selection. This bounds rendered rows, while network payloads and the in-memory collection still depend on the full result size.
+
+The standard `npm run lint` path checks React Hooks warnings by file and rule against `scripts/react-hooks-baseline.json`. Missing entries allow zero. Lower the corresponding counts as warnings are removed. Keep errors blocking and verify cleanup under StrictMode, ownership changes, unmount and delayed responses.

@@ -2,7 +2,7 @@ import { changeCenterHref } from "@/domain/parameters/changeCenterUrl";
 import { Button } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { SlidersHorizontal } from "lucide-react";
 import { NavigatorWorkbench } from "@/components/layout/NavigatorWorkbench";
 import { SectionEmpty } from "@/components/common/SectionState";
@@ -137,7 +137,6 @@ type LoadState =
 type ProjectMutationKind = "draft" | "submit";
 type ProjectMutationLock = {
   kind: ProjectMutationKind;
-  generation: number;
   token: symbol;
 };
 
@@ -271,11 +270,13 @@ async function loadWorkspace(
   projectId: string,
   topology: ParameterTopologyRepository,
   listConfigSets: (projectId: string) => Promise<Array<{ id: string; name: string }>>,
-  preferredRevisionId?: string,
-  requestedConfigSetId?: string,
-  page?: { offset: number; limit: number }
-): Promise<LoadState> {
+  preferredRevisionId: string | undefined,
+  requestedConfigSetId: string | undefined,
+  page: { offset: number; limit: number } | undefined,
+  cancelled: () => boolean
+): Promise<LoadState | undefined> {
   const configSets = await listConfigSets(projectId);
+  if (cancelled()) return;
   const configSet = requestedConfigSetId ? configSets.find((set) => set.id === requestedConfigSetId) : pickConfigSet(configSets);
   if (!configSet) {
     return { kind: "empty", message: requestedConfigSetId ? "目标配置集不可用，请返回参数库重新选择。" : "该项目尚无参数配置，请联系项目管理员导入 DTS 文件。" };
@@ -288,6 +289,7 @@ async function loadWorkspace(
     if (page && topology.getManagedPage) {
       managed = await topology.getManagedPage(projectId, configSet.id, revisionKey, page.offset, page.limit);
     }
+    if (cancelled()) return;
     effectiveTree = managed?.tree ?? await topology.getTopology(projectId, configSet.id, revisionKey, "effective", { scope: "managed" });
   } catch (error) {
     const mapped = mapParameterTopologyError(error, "加载拓扑失败，请稍后重试。");
@@ -304,6 +306,7 @@ async function loadWorkspace(
     };
   }
 
+  if (cancelled()) return;
   if (effectiveTree.view !== "effective" || effectiveTree.projectId !== projectId ||
     effectiveTree.configSetId !== configSet.id || !effectiveTree.revisionId ||
     (revisionKey !== "current" && effectiveTree.revisionId !== revisionKey)) {
@@ -315,6 +318,7 @@ async function loadWorkspace(
     topology.listMappingTasks(projectId, revisionId)
   ]);
 
+  if (cancelled()) return;
   const revisionMappings = mappingTasks.filter((task) => task.configRevisionId === revisionId);
   const diagnostics = effectiveTree.diagnostics ?? [];
   // Deduplicate by code+message
@@ -343,19 +347,85 @@ async function loadWorkspace(
   };
 }
 
-/**
- * API-mode topology workspace: loads real config set / revision / trees / bindings.
- * Never falls back to teaching fixtures.
- */
+// Only overlapping reads for the same node in the same revision may share a request.
+function createNodeEffectsLoader(
+  repository: ParameterTopologyRepository, projectId: string, configSetId?: string, revisionId?: string
+) {
+  const pending = new Map<string, Promise<EffectiveTopologyEffect[]>>();
+  return (logicalNodeId: string) => {
+    if (!repository || !configSetId || !revisionId) return Promise.reject(new Error("尚未加载设备树修订。"));
+    const existing = pending.get(logicalNodeId);
+    if (existing) return existing;
+    const request: Promise<EffectiveTopologyEffect[]> = repository.getTopology(projectId, configSetId, revisionId, "effective", { scope: "managed", logicalNodeId }).then(tree => {
+      if (tree.view !== "effective" || tree.projectId !== projectId || tree.configSetId !== configSetId ||
+        tree.revisionId !== revisionId || tree.nodes.length !== 1 || tree.nodes[0].logicalNodeId !== logicalNodeId) {
+        throw new Error("配置来源与当前节点或修订不一致，请重试。");
+      }
+      return tree.nodes[0].effects;
+    }).finally(() => { pending.delete(logicalNodeId); });
+    pending.set(logicalNodeId, request);
+    return request;
+  };
+}
+
+const loadingWorkspace: LoadState = { kind: "loading" };
+const loadingDrafts: DraftReadState = { kind: "loading" };
+
+// A result belongs to one read and one retry. Never present an earlier owner's
+// result as the new request's drafts, even for a single render.
+function useDraftRead(read: () => Promise<readonly TrayHydrationDraft[]>, reload: number, retry: number) {
+  const request = useMemo(() => ({ read, reload, retry }), [read, reload, retry]);
+  const [result, setResult] = useState<{ request: typeof request; state: DraftReadState }>();
+  useEffect(() => {
+    let cancelled = false;
+    void request.read().then((drafts) => {
+      if (!cancelled) setResult({ request, state: { kind: "ready", drafts } });
+    }).catch((error) => {
+      if (!cancelled) setResult({ request, state: { kind: "error", message: presentError(error, "请稍后重试。") } });
+    });
+    return () => { cancelled = true; };
+  }, [request]);
+  const remove = (draftId: string) => setResult((current) => current?.state.kind === "ready"
+    ? { ...current, state: { kind: "ready", drafts: current.state.drafts.filter((item) => item.id !== draftId) } }
+    : current);
+  return [result?.request === request ? result.state : loadingDrafts, remove] as const;
+}
+
+// A project switch drops the view's local state. Active writes must still
+// exclude a second write when a user navigates A → B → A before settlement.
+function useProjectMutations() {
+  const locks = useRef(new Map<string, ProjectMutationLock>());
+  const [snapshot, setSnapshot] = useState<ReadonlyMap<string, ProjectMutationLock>>(() => new Map());
+  function acquire(projectId: string, kind: ProjectMutationKind) {
+    if (locks.current.has(projectId)) return null;
+    const token = Symbol(kind);
+    locks.current.set(projectId, { kind, token });
+    setSnapshot(new Map(locks.current));
+    return token;
+  }
+  function release(projectId: string, kind: ProjectMutationKind, token: symbol) {
+    const lock = locks.current.get(projectId);
+    if (lock?.kind !== kind || lock.token !== token) return;
+    locks.current.delete(projectId);
+    setSnapshot(new Map(locks.current));
+  }
+  return { snapshot, acquire, release, lookup: (projectId: string) => locks.current.get(projectId) };
+}
+
 export function ApiProjectTopologyWorkspace(props: ApiProjectTopologyWorkspaceProps) {
+  const mutations = useProjectMutations();
   return (
     <DesignProvider>
-      <ProjectWorkspaceForConfigSet key={props.requestedConfigSetId ?? ""} {...props} />
+      <ProjectWorkspaceForConfigSet
+        key={JSON.stringify([props.organizationId, props.projectId, props.requestedConfigSetId])}
+        mutations={mutations}
+        {...props} />
     </DesignProvider>
   );
 }
 
 function ProjectWorkspaceForConfigSet({
+  mutations,
   projectId,
   organizationId,
   projectName,
@@ -379,7 +449,7 @@ function ProjectWorkspaceForConfigSet({
   canManageRoles = false,
   submitBindingChanges,
   onNavigate = () => undefined
-}: ApiProjectTopologyWorkspaceProps) {
+}: ApiProjectTopologyWorkspaceProps & { mutations: ReturnType<typeof useProjectMutations> }) {
   const repository = useMemo(
     () => topologyRepository ?? resolveParameterTopologyRepository(runtimeMode),
     [runtimeMode, topologyRepository]
@@ -394,37 +464,24 @@ function ProjectWorkspaceForConfigSet({
     () => parameterFileRepository ?? resolveParameterFileRepository(runtimeMode),
     [parameterFileRepository, runtimeMode]
   );
-  const [moduleRegistry, setModuleRegistry] = useState<ParameterModuleRegistry>(
-    EMPTY_PARAMETER_MODULE_REGISTRY
-  );
-  const listConfigSetsRef = useRef(listConfigSets);
-  listConfigSetsRef.current = listConfigSets;
-  const listDraftsRef = useRef(listDrafts);
-  listDraftsRef.current = listDrafts;
-  const deleteDraftRef = useRef(deleteDraft);
-  deleteDraftRef.current = deleteDraft;
-  const canonicalRepositoryRef = useRef(canonicalRepository);
-  canonicalRepositoryRef.current = canonicalRepository;
-  const activeProjectIdRef = useRef(projectId);
+  const [registryResult, setRegistryResult] = useState<{
+    repository: ParameterModuleRegistryRepository; registry: ParameterModuleRegistry;
+  }>();
+  const moduleRegistry = registryResult && registryResult.repository === moduleRegistryRepo
+    ? registryResult.registry : EMPTY_PARAMETER_MODULE_REGISTRY;
+  const readConfigSets = useEffectEvent((id: string) =>
+    listConfigSets ? listConfigSets(id) : resolveDtsStructuredRepository(runtimeMode).listConfigSets(id));
   const projectGenerationRef = useRef(0);
-  useEffect(() => () => { projectGenerationRef.current += 1; }, []);
-  const lastProjectIdRef = useRef(projectId);
-  if (lastProjectIdRef.current !== projectId) {
-    lastProjectIdRef.current = projectId;
-    projectGenerationRef.current += 1;
-  }
-  activeProjectIdRef.current = projectId;
-  const projectMutationsRef = useRef(new Map<string, ProjectMutationLock>());
-
+  useLayoutEffect(() => () => { projectGenerationRef.current += 1; }, []);
   const isCurrentProjectRequest = (requestProjectId: string, requestGeneration: number) =>
-    activeProjectIdRef.current === requestProjectId && projectGenerationRef.current === requestGeneration;
+    projectId === requestProjectId && projectGenerationRef.current === requestGeneration;
 
   const [loadedWorkspace, setLoadedWorkspace] = useState<{ projectId: string; state: LoadState } | null>(null);
   const [workspaceRefresh, setWorkspaceRefresh] = useState<{
-    projectId: string; pending: boolean; error?: string;
+    request: object; error?: string;
   } | null>(null);
   const loadState: LoadState = loadedWorkspace?.projectId === projectId
-    ? loadedWorkspace.state : { kind: "loading" };
+    ? loadedWorkspace.state : loadingWorkspace;
   const [browse, setBrowse] = useState<{
     projectId: string; configSetId: string; revisionId: string; offset: number; limit: number; full: boolean;
   } | null>(null);
@@ -472,10 +529,10 @@ function ProjectWorkspaceForConfigSet({
   }, [projectId, loadedWorkspace, reloadRepository, detailWorkspace]);
   const [protectedJson, setProtectedJson] = useState<{
     projectId: string;
-    state: "loading" | "ready" | "error";
+    state: "ready" | "error";
     bindings: ProjectParameterBinding[];
     message?: string;
-    refreshing?: boolean;
+    request: object;
   } | null>(null);
   const [draftsReloadToken, setDraftsReloadToken] = useState(0);
   const [preferredRevision, setPreferredRevision] = useState<{
@@ -486,23 +543,25 @@ function ProjectWorkspaceForConfigSet({
     preferredRevision?.projectId === projectId ? preferredRevision.revisionId : undefined;
   const [pendingDrafts, setPendingDrafts] = useState<PendingTopologyDraft[]>([]);
   const pendingDraftsRef = useRef(pendingDrafts);
-  pendingDraftsRef.current = pendingDrafts;
+  useLayoutEffect(() => { pendingDraftsRef.current = pendingDrafts; }, [pendingDrafts]);
   const [submitSuccessNotice, setSubmitSuccessNotice] = useState<string | null>(null);
   const [partialSubmitError, setPartialSubmitError] = useState<string | null>(null);
-  const [valueDraftRead, setValueDraftRead] = useState<DraftReadState>({ kind: "loading" });
-  const [enablementDraftRead, setEnablementDraftRead] = useState<DraftReadState>({ kind: "loading" });
   const [valueDraftRetryToken, setValueDraftRetryToken] = useState(0);
   const [enablementDraftRetryToken, setEnablementDraftRetryToken] = useState(0);
+  const readValueDrafts = useCallback(async () =>
+    loadProjectParameters?.(projectId).drafts ?? listDrafts?.(projectId) ?? [],
+    [loadProjectParameters, listDrafts, projectId]);
+  const readEnablementDrafts = useCallback(async () => repository.listNodeEnablementDrafts(projectId),
+    [repository, projectId]);
+  const [valueDraftRead, removeValueDraft] = useDraftRead(readValueDrafts, draftsReloadToken, valueDraftRetryToken);
+  const [enablementDraftRead, removeEnablementDraft] = useDraftRead(readEnablementDrafts, draftsReloadToken, enablementDraftRetryToken);
   const serverDrafts = useMemo(() => [
     ...(valueDraftRead.kind === "ready" ? valueDraftRead.drafts : []),
     ...(enablementDraftRead.kind === "ready" ? enablementDraftRead.drafts : [])
   ], [valueDraftRead, enablementDraftRead]);
   const removeCachedServerDraft = (draftId: string) => {
-    for (const setRead of [setValueDraftRead, setEnablementDraftRead]) {
-      setRead((current) => current.kind === "ready"
-        ? { ...current, drafts: current.drafts.filter((draft) => draft.id !== draftId) }
-        : current);
-    }
+    removeValueDraft(draftId);
+    removeEnablementDraft(draftId);
   };
   const [selectedDraftBindingIds, setSelectedDraftBindingIds] = useState<Set<string>>(new Set());
   const [activeFormatTab, setActiveFormatTab] = useState<"dts" | "json">(requestedFormat ?? "dts");
@@ -520,86 +579,17 @@ function ProjectWorkspaceForConfigSet({
   } | null>(null);
   const [enablementDialogBusy, setEnablementDialogBusy] = useState(false);
   const [enablementDialogError, setEnablementDialogError] = useState<string | null>(null);
-  const [workflowCandidates, setWorkflowCandidates] = useState<WorkflowAssigneeCandidates | null>(null);
-  const [workflowCandidatesError, setWorkflowCandidatesError] = useState<string | null>(null);
-  const [projectMutationKinds, setProjectMutationKinds] = useState<ReadonlyMap<string, ProjectMutationLock>>(
-    () => new Map()
-  );
-  const projectDrafts = pendingDrafts.filter((draft) => draft.projectId === projectId);
+  const projectDrafts = useMemo(() => pendingDrafts.filter((draft) => draft.projectId === projectId),
+    [pendingDrafts, projectId]);
   const hasProjectDrafts = projectDrafts.length > 0;
+  const projectMutationKind = mutations.snapshot.get(projectId)?.kind ?? null;
+  const { acquire: acquireProjectMutation, release: releaseProjectMutation } = mutations;
 
-  const projectMutationLock = projectMutationKinds.get(projectId);
-  const projectMutationKind = projectMutationLock?.kind ?? null;
-
-  const acquireProjectMutation = (
-    mutationProjectId: string,
-    kind: ProjectMutationKind,
-    generation = projectGenerationRef.current
-  ): symbol | null => {
-    const existing = projectMutationsRef.current.get(mutationProjectId);
-    if (existing) return null;
-    const token = Symbol(`${mutationProjectId}:${kind}`);
-    projectMutationsRef.current.set(mutationProjectId, { kind, generation, token });
-    setProjectMutationKinds(new Map(projectMutationsRef.current));
-    return token;
-  };
-
-  const releaseProjectMutation = (
-    mutationProjectId: string,
-    kind: ProjectMutationKind,
-    token: symbol
-  ) => {
-    const lock = projectMutationsRef.current.get(mutationProjectId);
-    if (!lock || lock.kind !== kind || lock.token !== token) return;
-    projectMutationsRef.current.delete(mutationProjectId);
-    setProjectMutationKinds(new Map(projectMutationsRef.current));
-  };
-
-  useEffect(() => {
-    setPreferredRevision(null);
-    setBrowse(null);
-    setDetailWorkspace(null);
-    setPendingDrafts([]);
-    setSelectedDraftBindingIds(new Set());
-    setSubmitSuccessNotice(null);
-    setPartialSubmitError(null);
-    setEnablementDialogTarget(null);
-    setEnablementDialogError(null);
-    setWorkflowCandidates(null);
-    setWorkflowCandidatesError(null);
-    setEditRequest(null);
-  }, [projectId]);
-
-  useEffect(() => {
+  const [previousFormat, setPreviousFormat] = useState(requestedFormat);
+  if (previousFormat !== requestedFormat) {
+    setPreviousFormat(requestedFormat);
     setActiveFormatTab(requestedFormat ?? "dts");
-  }, [projectId, requestedFormat]);
-
-  useEffect(() => {
-    let cancelled = false;
-    const resolveListDrafts = listDraftsRef.current;
-    setValueDraftRead({ kind: "loading" });
-    void (loadProjectParameters?.(projectId).drafts ?? resolveListDrafts?.(projectId) ?? Promise.resolve([])).then((drafts) => {
-      if (!cancelled) setValueDraftRead({ kind: "ready", drafts });
-    }).catch((error) => {
-      if (!cancelled) setValueDraftRead({ kind: "error", message: presentError(error, "请稍后重试。") });
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [projectId, repository, runtimeMode, draftsReloadToken, valueDraftRetryToken, loadProjectParameters]);
-
-  useEffect(() => {
-    let cancelled = false;
-    setEnablementDraftRead({ kind: "loading" });
-    void repository.listNodeEnablementDrafts(projectId).then((drafts) => {
-      if (!cancelled) setEnablementDraftRead({ kind: "ready", drafts });
-    }).catch((error) => {
-      if (!cancelled) setEnablementDraftRead({ kind: "error", message: presentError(error, "请稍后重试。") });
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [projectId, repository, runtimeMode, draftsReloadToken, enablementDraftRetryToken]);
+  }
 
   useEffect(() => {
     // Resolve shared draft tips against the entire revision, never just the visible bindings.
@@ -615,7 +605,8 @@ function ProjectWorkspaceForConfigSet({
     if (bindingDrafts.length === 0) return;
 
     const existing = pendingDraftsRef.current.filter((draft) => draft.projectId === projectId);
-    const missingDrafts = bindingDrafts.filter((draft) => !existing.some((pending) => pending.draftId === draft.id));
+    const existingIds = new Set(existing.map((draft) => draft.draftId));
+    const missingDrafts = bindingDrafts.filter((draft) => !existingIds.has(draft.id));
     if (missingDrafts.length === 0) return;
     const sharedTip = resolveSharedWorkingTip(bindingDrafts);
     if (existing.length === 0 && sharedTip && loadState.revisionId !== sharedTip) {
@@ -631,7 +622,10 @@ function ProjectWorkspaceForConfigSet({
       moduleRegistry,
       sharedTip
     );
-    setPendingDrafts((current) => [...current, ...hydrated.filter((draft) => !current.some((pending) => pending.draftId === draft.draftId))]);
+    setPendingDrafts((current) => {
+      const ids = new Set(current.map((draft) => draft.draftId));
+      return [...current, ...hydrated.filter((draft) => !ids.has(draft.draftId))];
+    });
     // WYSIWYG submission: hydrated drafts start fully checked.
     const hydratedBindingIds = hydrated
       .filter((draft) => draft.kind === "binding")
@@ -641,46 +635,42 @@ function ProjectWorkspaceForConfigSet({
     }
   }, [loadState, moduleRegistry, projectId, serverDrafts]);
 
+  const candidatesRequest = useMemo(() => hasProjectDrafts && listWorkflowAssignees
+    ? () => listWorkflowAssignees(projectId) : null, [hasProjectDrafts, listWorkflowAssignees, projectId]);
+  const [candidatesResult, setCandidatesResult] = useState<{
+    request: typeof candidatesRequest; candidates?: WorkflowAssigneeCandidates; error?: string;
+  }>();
+  const workflowCandidates = candidatesResult?.request === candidatesRequest ? candidatesResult.candidates ?? null : null;
+  const workflowCandidatesError = hasProjectDrafts && !listWorkflowAssignees
+    ? "正式提交入口未配置项目角色候选人，已阻止提交。"
+    : candidatesResult?.request === candidatesRequest ? candidatesResult.error ?? null : null;
   useEffect(() => {
-    if (!hasProjectDrafts) {
-      setWorkflowCandidates(null);
-      setWorkflowCandidatesError(null);
-      return undefined;
-    }
-    if (!listWorkflowAssignees) {
-      setWorkflowCandidates(null);
-      setWorkflowCandidatesError("正式提交入口未配置项目角色候选人，已阻止提交。");
-      return undefined;
-    }
+    if (!candidatesRequest) return;
     let cancelled = false;
-    setWorkflowCandidates(null);
-    setWorkflowCandidatesError(null);
-    const requestProjectId = projectId;
-    listWorkflowAssignees(requestProjectId)
-      .then((candidates) => {
-        if (!cancelled && activeProjectIdRef.current === requestProjectId) {
-          setWorkflowCandidates(candidates);
-        }
-      })
-      .catch((error: unknown) => {
-        if (!cancelled) {
-          setWorkflowCandidatesError(presentError(error, "无法加载项目角色候选人，请稍后重试。"));
-        }
+    void candidatesRequest().then((candidates) => {
+      if (!cancelled) setCandidatesResult({ request: candidatesRequest, candidates });
+    }).catch((error: unknown) => {
+      if (!cancelled) setCandidatesResult({
+        request: candidatesRequest, error: presentError(error, "无法加载项目角色候选人，请稍后重试。")
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [hasProjectDrafts, listWorkflowAssignees, projectId]);
+    });
+    return () => { cancelled = true; };
+  }, [candidatesRequest]);
 
   const usePages = Boolean(repository?.getManagedPage && runtimeMode === "api" &&
     !preferredRevisionId && !requestedBindingId && requestedFormat !== "json" && activeFormatTab !== "json" && !currentBrowse?.full);
 
+  const workspaceRequest = useMemo(() => ({
+    projectId, preferredRevisionId, repository, runtimeMode, reloadToken, requestedConfigSetId, currentBrowse, usePages
+  }), [projectId, preferredRevisionId, repository, runtimeMode, reloadToken, requestedConfigSetId, currentBrowse, usePages]);
+
   useEffect(() => {
+    const { projectId, preferredRevisionId, repository, requestedConfigSetId, currentBrowse, usePages } = workspaceRequest;
     const setLoadState = (state: LoadState) => {
       const authorizationFailure = state.kind === "error" && (state.code === "FORBIDDEN" || state.code === "UNAUTHENTICATED");
       setLoadedWorkspace((current) => current?.projectId === projectId && current.state.kind === "ready" && state.kind !== "ready" && !authorizationFailure
         ? current : { projectId, state });
-      setWorkspaceRefresh({ projectId, pending: false,
+      setWorkspaceRefresh({ request: workspaceRequest,
         ...(state.kind === "error" || state.kind === "empty" ? { error: state.message } : {}) });
     };
     if (!repository) {
@@ -692,17 +682,11 @@ function ProjectWorkspaceForConfigSet({
     }
 
     let cancelled = false;
-    setWorkspaceRefresh({ projectId, pending: true });
-
-    const resolveConfigSets =
-      listConfigSetsRef.current ??
-      ((id: string) => resolveDtsStructuredRepository(runtimeMode).listConfigSets(id));
-
     // Strict Mode can dispose the first effect before the workspace starts.
     void Promise.resolve().then(() => cancelled ? undefined
-      : loadWorkspace(projectId, repository, resolveConfigSets,
+      : loadWorkspace(projectId, repository, readConfigSets,
         preferredRevisionId ?? currentBrowse?.revisionId, requestedConfigSetId ?? currentBrowse?.configSetId,
-        usePages ? { offset: currentBrowse?.offset ?? 0, limit: currentBrowse?.limit ?? 200 } : undefined))
+        usePages ? { offset: currentBrowse?.offset ?? 0, limit: currentBrowse?.limit ?? 200 } : undefined, () => cancelled))
       .then((next) => {
         if (!cancelled && next) setLoadState(next);
       })
@@ -719,45 +703,48 @@ function ProjectWorkspaceForConfigSet({
     return () => {
       cancelled = true;
     };
-  }, [projectId, preferredRevisionId, repository, runtimeMode, reloadToken, requestedConfigSetId, currentBrowse, usePages]);
+  }, [workspaceRequest]);
 
-  const dtsBindingCount = loadState.kind === "ready" ? loadState.page?.total ?? loadState.bindings.filter((b) => b.effectiveValue.kind !== "json").length : 0;
+  const dtsBindingCount = useMemo(() => loadState.kind === "ready"
+    ? loadState.page?.total ?? loadState.bindings.reduce((count, binding) =>
+      count + Number(binding.effectiveValue.kind !== "json"), 0) : 0, [loadState]);
   const needsProjectJson = Boolean(requestedBindingId) || protectedJson?.projectId === projectId ||
     loadState.kind === "empty" ||
     (loadState.kind === "error" && loadState.code !== "FORBIDDEN" && loadState.code !== "UNAUTHENTICATED" &&
       Boolean(loadProjectParameters || canonicalRepository?.listProtectedProjectBindings)) ||
     (loadState.kind === "ready" && (activeFormatTab === "json" || dtsBindingCount === 0));
 
+  const jsonRequest = useMemo(() => needsProjectJson
+    ? { canonicalRepository, projectId, reloadToken, loadProjectParameters } : null,
+    [canonicalRepository, projectId, reloadToken, loadProjectParameters, needsProjectJson]);
   useEffect(() => {
-    if (!needsProjectJson) return;
+    if (!jsonRequest) return;
     let cancelled = false;
-    const generation = projectGenerationRef.current;
-    setProtectedJson((current) => current?.projectId === projectId && current.state === "ready"
-      ? { ...current, refreshing: true, message: undefined }
-      : { projectId, state: "loading", bindings: [] });
+    const { projectId, canonicalRepository, loadProjectParameters } = jsonRequest;
     const read = canonicalRepository?.listProtectedProjectBindings;
     const request = Promise.resolve().then(() => {
+      if (cancelled) return;
       if (loadProjectParameters) return loadProjectParameters(projectId).bindings;
       if (!read) throw new Error("当前未配置受保护项目 JSON 绑定读取能力");
       return read(projectId);
     });
     request.then((response) => {
-      if (cancelled || activeProjectIdRef.current !== projectId || projectGenerationRef.current !== generation) return;
-      setProtectedJson({ projectId, state: "ready", bindings: response.items
+      if (cancelled || !response) return;
+      setProtectedJson({ projectId, request: jsonRequest, state: "ready", bindings: response.items
         .filter((binding) => binding.projectId === projectId && binding.effectiveValue.kind === "json")
         // The protected DTO marks JSON arrays readonly; the existing adapter only copies fields.
         .map((binding) => bindingFromDto(binding as Parameters<typeof bindingFromDto>[0])) });
     }).catch((error: unknown) => {
-      if (cancelled || activeProjectIdRef.current !== projectId || projectGenerationRef.current !== generation) return;
+      if (cancelled) return;
       const message = presentError(error, "加载项目 JSON 参数失败，请稍后重试。");
       const mapped = mapParameterTopologyError(error);
       const authorizationFailure = mapped.kind === "api" && (mapped.code === "FORBIDDEN" || mapped.code === "UNAUTHENTICATED");
       setProtectedJson((current) => current?.projectId === projectId && current.state === "ready" && !authorizationFailure
-        ? { ...current, refreshing: false, message }
-        : { projectId, state: "error", bindings: [], message });
+        ? { ...current, request: jsonRequest, message }
+        : { projectId, request: jsonRequest, state: "error", bindings: [], message });
     });
     return () => { cancelled = true; };
-  }, [canonicalRepository, projectId, reloadToken, loadProjectParameters, needsProjectJson]);
+  }, [jsonRequest]);
 
   const refreshProjectParameters = (id: string) => {
     void loadProjectParameters?.(id, { force: true }).settled;
@@ -767,7 +754,8 @@ function ProjectWorkspaceForConfigSet({
     setReloadToken((token) => token + 1);
   };
 
-  const jsonState = protectedJson?.projectId === projectId ? protectedJson : null;
+  const jsonRefreshing = Boolean(jsonRequest && protectedJson?.request !== jsonRequest);
+  const jsonState = jsonRefreshing && protectedJson?.state !== "ready" ? null : protectedJson;
   const legacyBindings = !canonicalRepository && loadState.kind === "ready" ? loadState.bindings : undefined;
   const jsonBindings = useMemo(
     () => jsonState?.state === "ready" ? jsonState.bindings
@@ -776,19 +764,16 @@ function ProjectWorkspaceForConfigSet({
   );
 
   useEffect(() => {
-    if (!moduleRegistryRepo) {
-      setModuleRegistry(EMPTY_PARAMETER_MODULE_REGISTRY);
-      return undefined;
-    }
+    if (!moduleRegistryRepo) return;
     let cancelled = false;
     moduleRegistryRepo
       .getRegistry()
       .then((registry) => {
-        if (!cancelled) setModuleRegistry(registry);
+        if (!cancelled) setRegistryResult({ repository: moduleRegistryRepo, registry });
       })
       .catch(() => {
         // Graceful degradation: fall back to driver-based grouping.
-        if (!cancelled) setModuleRegistry(EMPTY_PARAMETER_MODULE_REGISTRY);
+        if (!cancelled) setRegistryResult({ repository: moduleRegistryRepo, registry: EMPTY_PARAMETER_MODULE_REGISTRY });
       });
     return () => {
       cancelled = true;
@@ -796,7 +781,7 @@ function ProjectWorkspaceForConfigSet({
   }, [moduleRegistryRepo, reloadToken]);
 
   const handleValidateEdit = async (input: BindingEditInput): Promise<BindingEditValidation> => {
-    const activeMutationLock = projectMutationsRef.current.get(projectId);
+    const activeMutationLock = mutations.lookup(projectId);
     const activeMutation = activeMutationLock?.kind ?? null;
     if (activeMutation) {
       return {
@@ -855,7 +840,7 @@ function ProjectWorkspaceForConfigSet({
         diagnostics: [{ message: "项目已切换，已忽略上一项目的草稿请求。", code: "PROJECT_CHANGED" }]
       };
     }
-    const mutationToken = acquireProjectMutation(requestProjectId, "draft", requestGeneration);
+    const mutationToken = acquireProjectMutation(requestProjectId, "draft");
     if (!mutationToken) {
       return {
         valid: false,
@@ -1033,7 +1018,7 @@ function ProjectWorkspaceForConfigSet({
     acknowledgeNonstandard?: boolean;
     spellingOverride?: "ok" | "okay";
   }) => {
-    const activeMutationLock = projectMutationsRef.current.get(projectId);
+    const activeMutationLock = mutations.lookup(projectId);
     const activeMutation = activeMutationLock?.kind ?? null;
     if (activeMutation) {
       setEnablementDialogError("该项目正在保存或提交变更，请完成后再保存草稿。");
@@ -1051,7 +1036,7 @@ function ProjectWorkspaceForConfigSet({
       setEnablementDialogError("项目已切换，已忽略上一项目的草稿请求。");
       return;
     }
-    const mutationToken = acquireProjectMutation(requestProjectId, "draft", requestGeneration);
+    const mutationToken = acquireProjectMutation(requestProjectId, "draft");
     if (!mutationToken) {
       setEnablementDialogError("该项目正在处理其他变更，请稍后再保存草稿。");
       return;
@@ -1130,11 +1115,11 @@ function ProjectWorkspaceForConfigSet({
   const handleRemoveDraft = async (draftId: string) => {
     const requestProjectId = projectId;
     const requestGeneration = projectGenerationRef.current;
-    const resolveDeleteDraft = deleteDraftRef.current;
+    const resolveDeleteDraft = deleteDraft;
     if (!resolveDeleteDraft) {
       throw new Error("草稿删除入口未配置，无法移除服务端草稿。");
     }
-    const mutationToken = acquireProjectMutation(requestProjectId, "draft", requestGeneration);
+    const mutationToken = acquireProjectMutation(requestProjectId, "draft");
     if (!mutationToken) {
       throw new Error("该项目正在处理其他变更，请稍后再移除草稿。");
     }
@@ -1209,11 +1194,7 @@ function ProjectWorkspaceForConfigSet({
                 preferred?.projectId === submittingProjectId ? null : preferred
               );
             }
-            if (submittingProjectId === activeProjectIdRef.current) {
-              setSubmitSuccessNotice(
-                `已提交正式审核（${submittedDraftIds.size} 项），后续阶段将在审核队列中按角色推进。`
-              );
-            }
+            setSubmitSuccessNotice(`已提交正式审核（${submittedDraftIds.size} 项），后续阶段将在审核队列中按角色推进。`);
             // Refresh drafts + topology so table badges and revision leave the consumed candidate.
             setDraftsReloadToken((token) => token + 1);
             setReloadToken((token) => token + 1);
@@ -1229,7 +1210,7 @@ function ProjectWorkspaceForConfigSet({
   const handleSubmitCanonicalDrafts = submitProjectValueDraft
     ? async (input: { projectId: string; draftIds: string[]; assignedToUserId?: string | null }) => {
         const requestGeneration = projectGenerationRef.current;
-        const mutationToken = acquireProjectMutation(input.projectId, "submit", requestGeneration);
+        const mutationToken = acquireProjectMutation(input.projectId, "submit");
         if (!mutationToken) {
           return { notification: "该项目正在保存或提交变更，请完成后再提交审核。" };
         }
@@ -1321,22 +1302,8 @@ function ProjectWorkspaceForConfigSet({
 
   const configSetId = loadState.kind === "ready" ? loadState.configSetId : undefined;
   const revisionId = loadState.kind === "ready" ? loadState.revisionId : undefined;
-  const loadNodeEffects = useMemo(() => {
-    let pending: { logicalNodeId: string; request: Promise<EffectiveTopologyEffect[]> } | undefined;
-    return (logicalNodeId: string) => {
-      if (!repository || !configSetId || !revisionId) return Promise.reject(new Error("尚未加载设备树修订。"));
-      if (pending?.logicalNodeId === logicalNodeId) return pending.request;
-      const request: Promise<EffectiveTopologyEffect[]> = repository.getTopology(projectId, configSetId, revisionId, "effective", { scope: "managed", logicalNodeId }).then(tree => {
-        if (tree.view !== "effective" || tree.projectId !== projectId || tree.configSetId !== configSetId ||
-          tree.revisionId !== revisionId || tree.nodes.length !== 1 || tree.nodes[0].logicalNodeId !== logicalNodeId) {
-          throw new Error("配置来源与当前节点或修订不一致，请重试。");
-        }
-        return tree.nodes[0].effects;
-      }).finally(() => { if (pending?.request === request) pending = undefined; });
-      pending = { logicalNodeId, request };
-      return request;
-    };
-  }, [repository, projectId, configSetId, revisionId]);
+  const loadNodeEffects = useMemo(() => createNodeEffectsLoader(repository, projectId, configSetId, revisionId),
+    [repository, projectId, configSetId, revisionId]);
 
   const loadBindingHistory = useCallback(
     (bindingId: string) => {
@@ -1454,8 +1421,8 @@ function ProjectWorkspaceForConfigSet({
     setActiveFormatTab(requestedBinding.effectiveValue.kind === "json" ? "json" : "dts");
   }, [projectId, requestedBindingId, requestedBinding]);
 
-  const refreshingWorkspace = workspaceRefresh?.projectId === projectId && workspaceRefresh.pending;
-  const workspaceRefreshError = workspaceRefresh?.projectId === projectId ? workspaceRefresh.error : undefined;
+  const refreshingWorkspace = workspaceRefresh?.request !== workspaceRequest;
+  const workspaceRefreshError = refreshingWorkspace ? undefined : workspaceRefresh.error;
   const deferredDrafts = loadState.kind === "ready" && loadState.page
     ? serverDrafts.filter(draft => draft.projectId === projectId).length : 0;
   const loadFullWorkspace = () => {
@@ -1468,18 +1435,21 @@ function ProjectWorkspaceForConfigSet({
   const canEditSemantic = loadState.kind === "ready" && !deferredDrafts && canEdit && !refreshingWorkspace && !workspaceRefreshError &&
     !loadState.incompleteBase && loadState.status !== "invalid" &&
     loadState.status !== "needs_mapping" && !projectMutationKind;
-  const editableJsonBindings = canEditSemantic && !jsonState?.refreshing && !jsonState?.message && loadState.kind === "ready" ? jsonBindings.filter((binding) =>
-    loadState.bindings.some((semanticBinding) => semanticBinding.id === binding.id &&
-      semanticBinding.currentValueId === binding.currentValueId &&
-      semanticBinding.effectiveRevisionId === binding.effectiveRevisionId &&
-      semanticBinding.rawValue === binding.rawValue)) : [];
-  const editableJsonIds = new Set(editableJsonBindings.map((binding) => binding.id));
-  const draftBindingIds = new Set(
-    projectDrafts
-      .filter((draft) => draft.kind === "binding")
-      .map((draft) => draft.projectParameterBindingId)
-  );
-  const bindingDrafts = projectDrafts.filter(isBindingDraft);
+  const editableJsonIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (!canEditSemantic || jsonRefreshing || jsonState?.message || loadState.kind !== "ready" || !jsonBindings.length) return ids;
+    const byId = new Map(loadState.bindings.map((binding) => [binding.id, binding]));
+    for (const binding of jsonBindings) {
+      const semantic = byId.get(binding.id);
+      if (semantic && semantic.currentValueId === binding.currentValueId &&
+          semantic.effectiveRevisionId === binding.effectiveRevisionId && semantic.rawValue === binding.rawValue) {
+        ids.add(binding.id);
+      }
+    }
+    return ids;
+  }, [canEditSemantic, jsonRefreshing, jsonState?.message, loadState, jsonBindings]);
+  const bindingDrafts = useMemo(() => projectDrafts.filter(isBindingDraft), [projectDrafts]);
+  const draftBindingIds = useMemo(() => new Set(bindingDrafts.map((draft) => draft.projectParameterBindingId)), [bindingDrafts]);
   const handleEditDraftBinding = (bindingId: string) => {
     const binding = loadState.kind === "ready" ? loadState.bindings.find((item) => item.id === bindingId) : undefined;
     if (!binding || !canEditSemantic) return;
@@ -1547,11 +1517,13 @@ function ProjectWorkspaceForConfigSet({
     </div> : null}{currentDraftTray}</> : null;
 
   const jsonBindingCount = jsonBindings.length;
-  useEffect(() => {
-    if (requestedFormat !== "dts" && !requestedBindingId && (loadState.kind === "ready" || loadState.kind === "empty") && dtsBindingCount === 0 && jsonBindingCount > 0) {
-      setActiveFormatTab("json");
-    }
-  }, [projectId, dtsBindingCount, jsonBindingCount, loadState.kind, requestedBindingId, requestedFormat]);
+  const onlyJson = requestedFormat !== "dts" && !requestedBindingId &&
+    (loadState.kind === "ready" || loadState.kind === "empty") && dtsBindingCount === 0 && jsonBindingCount > 0;
+  const [previousOnlyJson, setPreviousOnlyJson] = useState(false);
+  if (previousOnlyJson !== onlyJson) {
+    setPreviousOnlyJson(onlyJson);
+    if (onlyJson) setActiveFormatTab("json");
+  }
 
   // The project parameters page no longer advertises a JSON format tab.
   // Keep the DTS entry and allow existing JSON deep links to return to DTS.
@@ -1605,7 +1577,7 @@ function ProjectWorkspaceForConfigSet({
       toolbarActions={activeFormatTab === "json" ? formatSwitcher : undefined}
       notice={notice}
     />
-  ) : needsProjectJson && (!jsonState || jsonState.state === "loading") ? <p role="status">正在加载项目 JSON 绑定…</p>
+  ) : needsProjectJson && !jsonState ? <p role="status">正在加载项目 JSON 绑定…</p>
     : activeFormatTab === "json" ? <p role="status">该项目暂无 JSON 参数。</p> : null;
   const unavailableBinding = requestedBindingId && !requestedBinding && jsonState?.state === "ready" && loadState.kind !== "loading" && !refreshingWorkspace
     ? <p role="status">关联参数在当前项目中不可用。</p> : null;

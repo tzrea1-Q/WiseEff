@@ -32,6 +32,12 @@ async function parseJson(response: Response) {
 }
 
 export type ApiClient = ReturnType<typeof createApiClient>;
+const clientReads = new WeakMap<ApiClient, PendingReads>();
+
+/** A grant refresh may keep the same client and bearer while changing its project scope. */
+export function invalidatePendingReads(client: ApiClient | undefined) {
+  if (client) clientReads.get(client)?.invalidate();
+}
 
 // Only repeatable list reads. Exclude previews, progress tracking, gates,
 // drafts, current-user checks, raw responses and signed object URLs.
@@ -77,7 +83,7 @@ export function createApiClient({ baseUrl, authorization, getAuthorization, onAu
         return response.text();
       });
     signal?.throwIfAborted();
-    return text ? JSON.parse(text) : null;
+    return (text ? JSON.parse(text) : null) as T;
   }
 
   async function raw(path: string, init: RequestInit): Promise<Response> {
@@ -120,7 +126,7 @@ export function createApiClient({ baseUrl, authorization, getAuthorization, onAu
     return response;
   }
 
-  return {
+  const client = {
     get,
     post: <T>(path: string, body: unknown, options?: RequestOptions) =>
       request<T>(path, {
@@ -162,4 +168,6 @@ export function createApiClient({ baseUrl, authorization, getAuthorization, onAu
     },
     raw
   };
+  clientReads.set(client, reads);
+  return client;
 }

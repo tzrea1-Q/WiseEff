@@ -15,6 +15,23 @@ const nodes: CatalogNavigatorNode[] = [{
 afterEach(() => vi.restoreAllMocks());
 
 describe("Catalog module navigation", () => {
+  it("mounts only matching paths when searching ten thousand subjects, restoring a hidden branch on clear", () => {
+    const many = [nodes[0], {
+      ...nodes[0], id: "all-drivers", displayName: "驱动", subjectCount: 10_000,
+      children: Array.from({ length: 10_000 }, (_, i) => ({
+        ...nodes[0].children[0], id: "subject:" + i, subjectId: String(i), displayName: "driver-" + i
+      }))
+    }];
+    const { container } = render(<CatalogModuleNavigator nodes={many} selectedId={null} onSelectNode={vi.fn()} />);
+    const input = screen.getByRole("searchbox");
+    fireEvent.click(screen.getByRole("button", { name: "展开 电源" }));
+    fireEvent.change(input, { target: { value: "DRIVER-9999" } });
+    expect(container.querySelectorAll("li")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "选择主体 driver-9999" })).toBeVisible();
+    fireEvent.change(input, { target: { value: "" } });
+    expect(screen.getByRole("button", { name: "收起 电源" })).toBeVisible();
+    expect(container.querySelectorAll("[data-catalog-subject-node]")).toHaveLength(1);
+  });
   it("searches names through ancestors without selecting, preserves full module scope and restores expansion on clear", () => {
     const onSelectNode = vi.fn();
     const battery = { ...nodes[0].children[0], displayName: "vendor,Battery" };

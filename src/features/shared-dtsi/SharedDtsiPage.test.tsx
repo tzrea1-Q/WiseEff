@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from "react";
+import { StrictMode, useLayoutEffect, useState } from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -111,6 +111,22 @@ describe("shared DTSI draft authoring", () => {
     try{render(<SharedDtsiPage apiClient={createApiClient({baseUrl:"",fetchImpl:async()=>new Response(JSON.stringify({items:[],total:0}))})} currentUserId="user" canWrite search="" onNavigate={()=>{}}/>);
       expect(await screen.findByText("暂无可用资源包")).toBeVisible();
     }finally{get.mockRestore();}
+  });
+  it("shares the list read during effect replay but isolates late replies after a user switch", async () => {
+    const replies: ((response: Response) => void)[] = [];
+    const api = createApiClient({ baseUrl: "", fetchImpl: () => new Promise<Response>(resolve => replies.push(resolve)) });
+    const page = (user: string) => <StrictMode>
+      <SharedDtsiPage apiClient={api} canWrite currentUserId={user} organizationId="same" search="" onNavigate={vi.fn()} />
+    </StrictMode>;
+    const view = render(page("one"));
+    await waitFor(() => expect(replies).toHaveLength(1));
+    view.rerender(page("two"));
+    await waitFor(() => expect(replies).toHaveLength(2));
+    await act(async () => replies[1]!(new Response(JSON.stringify({items: [], total: 21}))));
+    expect(await screen.findByText("1 / 2")).toBeVisible();
+    await act(async () => replies[0]!(new Response(JSON.stringify({items: [], total: 50}))));
+    expect(screen.getByText("1 / 2")).toBeVisible();
+    expect(screen.queryByText("1 / 3")).not.toBeInTheDocument();
   });
   it("restores resource search and page from the URL after returning",async()=>{
     const requests:string[]=[],navigate=vi.fn(),api=createApiClient({baseUrl:"",fetchImpl:async(input)=>{requests.push(String(input));return new Response(JSON.stringify({items:[],total:25}));}});

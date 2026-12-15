@@ -768,6 +768,24 @@ describe("ApiProjectTopologyWorkspace", () => {
     expect(within(workspace).getByRole("treeitem", { name: /未分类 · sc8562/ })).toBeVisible();
   });
 
+  it("stops an abandoned project read before requesting its bindings and mapping tasks", async () => {
+    const repository = createRepository();
+    const read = repository.getTopology;
+    const pending = createDeferred<Awaited<ReturnType<typeof read>>>();
+    repository.getTopology = vi.fn<typeof read>(() => pending.promise);
+    const listConfigSets = vi.fn().mockResolvedValue([{ id: "set", name: "default" }]);
+    const { unmount } = render(<ApiProjectTopologyWorkspace projectId="aurora"
+      topologyRepository={repository} listConfigSets={listConfigSets} />);
+    await waitFor(() => expect(repository.getTopology).toHaveBeenCalledTimes(1));
+    unmount();
+    await act(async () => {
+      pending.resolve(await read("aurora", "set", "current", "effective"));
+      await pending.promise;
+    });
+    expect(repository.listBindings).not.toHaveBeenCalled();
+    expect(repository.listMappingTasks).not.toHaveBeenCalled();
+  });
+
   it("loads only the selected instance's ordered effects, rejects mismatched details and retries at the pinned revision", async () => {
     const repository = createRepository();
     const read = repository.getTopology;

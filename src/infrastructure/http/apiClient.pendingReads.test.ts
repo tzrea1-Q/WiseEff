@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createApiClient, WiseEffApiError } from "./apiClient";
+import { createApiClient, invalidatePendingReads, WiseEffApiError } from "./apiClient";
 import { createDtsStructuredClient } from "./dtsStructuredClient";
 
 function setup() {
@@ -71,6 +71,20 @@ describe("in-flight parameter list reads", () => {
     requests[1].finish("fresh");
     expect(await Promise.all([replacement, peer])).toEqual(["fresh", "fresh"]);
     expect(requests).toHaveLength(2);
+  });
+
+  it("separates old and refreshed grants even for the same client and bearer", async () => {
+    const { fetchImpl, requests } = setup();
+    const client = createApiClient({ baseUrl: "", authorization: "Bearer unchanged", fetchImpl });
+    const before = client.get(projects);
+    await vi.waitFor(() => expect(requests).toHaveLength(1));
+    invalidatePendingReads(client);
+    const after = client.get(projects);
+    await vi.waitFor(() => expect(requests).toHaveLength(2));
+    requests[1].finish([]);
+    requests[0].finish(["revoked"]);
+    expect(await after).toEqual([]);
+    expect(await before).toEqual(["revoked"]);
   });
 
   it("never joins a read started before or during a write", async () => {

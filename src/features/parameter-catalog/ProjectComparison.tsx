@@ -54,20 +54,22 @@ export function ProjectComparison({ repository, organizationId, definitionId, ba
   onChange: (update: { baseline: string | null; target: string | null }, mode?: "push" | "replace") => void;
   onOpenProject?: (row: Instance) => void;
 }) {
-  const context = JSON.stringify([organizationId, definitionId]);
   const [retry, setRetry] = useState(0);
-  const [inventory, setInventory] = useState<{ context: string; repository: ParameterCatalogRepository; items: Instance[]; platforms: ReadonlyMap<string, readonly string[]>; cursor: string | null; seen: string[]; loading: boolean; finding?: boolean; findError?: boolean; error?: unknown } | null>(null);
-  const [inventoryError, setInventoryError] = useState<unknown>(null);
+  const context = useMemo(() => ({ repository, organizationId, definitionId, retry }),
+    [repository, organizationId, definitionId, retry]);
+  type Pair = { inventory: typeof context; leftId: string | null; rightId: string | null };
+  const [inventory, setInventory] = useState<{ context: typeof context; items: Instance[]; platforms: ReadonlyMap<string, readonly string[]>; cursor: string | null; seen: string[]; loading: boolean; finding?: boolean; findError?: boolean; error?: unknown } | null>(null);
+  const [failureRead, setFailureRead] = useState<{ context: typeof context; error: unknown }>();
+  const inventoryError = failureRead?.context === context ? failureRead.error : null;
   const generation = useRef({ active: false });
   const linkedPair = useRef(false);
   useEffect(() => { linkedPair.current = !!baselineId && !!targetId; }, [baselineId, targetId]);
-  const [loaded, setLoaded] = useState<{ context: string; repository: ParameterCatalogRepository; result?: CatalogProjectConfigurationsResponse; error?: unknown } | null>(null);
-  const [copyStatus, setCopyStatus] = useState<{ context: string; message: string; error: boolean } | null>(null);
+  const [loaded, setLoaded] = useState<{ context: Pair; result?: CatalogProjectConfigurationsResponse; error?: unknown } | null>(null);
+  const [copyStatus, setCopyStatus] = useState<{ context: Pair; message: string; error: boolean } | null>(null);
   useEffect(() => {
     let active = true;
     const token = { active: true };
     generation.current = token;
-    setInventory(null); setInventoryError(null);
     void (async () => {
       if (!repository.getProjectConfigurations) throw new Error("Configuration read unavailable");
       const page = await repository.getProjectConfigurations(definitionId, { valueState: "present" });
@@ -75,45 +77,44 @@ export function ProjectComparison({ repository, organizationId, definitionId, ba
       const items = page.items.filter((item): item is Instance => item.kind === "instance" && item.valueState === "present");
       const projects = new Set(items.map(item => item.projectId));
       const finding = !linkedPair.current && projects.size < 2 && page.summary.configuredProjectCount > projects.size;
-      setInventory({ context, repository, items, platforms: configurationPlatforms(page.projects),
+      setInventory({ context, items, platforms: configurationPlatforms(page.projects),
         cursor: page.nextCursor, seen: page.nextCursor ? [page.nextCursor] : [], loading: false, finding });
       if (!finding) return;
       try {
         const found = await repository.getProjectConfigurations(definitionId, { valueState: "present", limit: 1, ...(items[0] ? { excludeProjectId: items[0].projectId } : {}) });
         if (!active) return;
         const item = found.items.find((candidate): candidate is Instance => candidate.kind === "instance" && candidate.valueState === "present");
-        if (item) setInventory(current => current?.context === context && current.repository === repository ? { ...current,
+        if (item) setInventory(current => current?.context === context ? { ...current,
           platforms: configurationPlatforms(found.projects, current.platforms),
           items: [...new Map([...current.items, item].map(value => [value.bindingId, value])).values()] } : current);
-        if (active) setInventory(current => current?.context === context && current.repository === repository ? { ...current, finding: false } : current);
+        if (active) setInventory(current => current?.context === context ? { ...current, finding: false } : current);
       } catch {
-        if (active) setInventory(current => current?.context === context && current.repository === repository ? { ...current, finding: false, findError: true } : current);
+        if (active) setInventory(current => current?.context === context ? { ...current, finding: false, findError: true } : current);
       }
-    })().catch((error: unknown) => { if (active) setInventoryError(error); });
+    })().catch((error: unknown) => { if (active) setFailureRead({ context, error }); });
     return () => { active = false; token.active = false; };
-  }, [repository, definitionId, organizationId, context, retry]);
+  }, [repository, definitionId, context]);
 
-  const currentInventory = inventory?.context === context && inventory.repository === repository ? inventory : null;
+  const currentInventory = inventory?.context === context ? inventory : null;
   const items = currentInventory?.items;
   const inventoryReady = !!items;
   const leftId = baselineId ?? items?.[0]?.bindingId ?? null;
   const leftProject = items?.find(item => item.bindingId === leftId)?.projectId
-    ?? (loaded?.repository === repository && loaded.context === JSON.stringify([context, leftId, null]) ? loaded.result?.baseline?.projectId : undefined);
+    ?? (loaded?.context.inventory === context && loaded.context.leftId === leftId && !loaded.context.rightId ? loaded.result?.baseline?.projectId : undefined);
   const rightId = targetId ?? (leftProject ? items?.find(item => item.projectId !== leftProject)?.bindingId : null) ?? null;
   useEffect(() => {
     if (items?.length && (leftId !== (baselineId ?? null) || rightId !== (targetId ?? null))) onChange({ baseline: leftId, target: rightId }, "replace");
   }, [items, leftId, rightId, baselineId, targetId, onChange]);
 
-  const pairContext = JSON.stringify([context, leftId, rightId]);
+  const pairContext = useMemo(() => ({ inventory: context, leftId, rightId }), [context, leftId, rightId]);
   useEffect(() => {
     let active = true;
-    setLoaded(null);
     if (!inventoryReady || !leftId || !repository.getProjectConfigurations) return;
     repository.getProjectConfigurations(definitionId, { baselineBindingId: leftId, ...(rightId ? { targetBindingId: rightId } : {}) })
-      .then(result => { if (active) setLoaded({ context: pairContext, repository, result }); })
-      .catch((error: unknown) => { if (active) setLoaded({ context: pairContext, repository, error }); });
+      .then(result => { if (active) setLoaded({ context: pairContext, result }); })
+      .catch((error: unknown) => { if (active) setLoaded({ context: pairContext, error }); });
     return () => { active = false; };
-  }, [repository, definitionId, inventoryReady, leftId, rightId, pairContext, retry]);
+  }, [repository, definitionId, inventoryReady, leftId, rightId, pairContext]);
 
   const loadMore = () => {
     if (!currentInventory?.cursor || currentInventory.loading || !repository.getProjectConfigurations) return;
@@ -124,16 +125,16 @@ export function ProjectComparison({ repository, organizationId, definitionId, ba
     repository.getProjectConfigurations(definitionId, { valueState: "present", ...(restarting ? {} : { cursor }) }).then(page => {
       if (!token.active) return;
       if (!restarting && page.nextCursor && seen.includes(page.nextCursor)) throw new Error("Repeated configuration cursor");
-      setInventory(current => current?.context === context && current.repository === repository ? { ...current,
+      setInventory(current => current?.context === context ? { ...current,
         platforms: configurationPlatforms(page.projects, current.platforms),
         items: [...new Map([...current.items, ...page.items.filter((item): item is Instance => item.kind === "instance" && item.valueState === "present")].map(item => [item.bindingId, item])).values()],
         cursor: page.nextCursor, seen: page.nextCursor ? [...(restarting ? [] : seen), page.nextCursor] : [], loading: false, findError: false } : current);
     }).catch((error: unknown) => {
-      if (token.active) setInventory(current => current?.context === context && current.repository === repository ? { ...current, loading: false, error } : current);
+      if (token.active) setInventory(current => current?.context === context ? { ...current, loading: false, error } : current);
     });
   };
 
-  const current = loaded?.context === pairContext && loaded.repository === repository ? loaded : null;
+  const current = loaded?.context === pairContext ? loaded : null;
   const result = current?.result;
   const left = result?.baseline;
   const right = result?.target;

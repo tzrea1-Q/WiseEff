@@ -4,7 +4,7 @@ import { actionStyle } from "@/components/design-system/actionStyle";
 import { changeCenterHref } from "@/domain/parameters/changeCenterUrl";
 import { SelectControl } from "@/components/common/SelectControl";
 import { SectionEmpty } from "@/components/common/SectionState";
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import type { Dispatch } from "react";
 import { Badge, getContextQuery, riskLabels } from "./workbenchUi";
 import { WorkbenchLayout } from "@/components/layout/WorkbenchLayout";
@@ -93,38 +93,61 @@ type ParametersPageProps = {
   runtimeMode?: WiseEffRuntimeMode;
 };
 
-export function ParametersPage({
-  state,
-  dispatch,
-  onNavigate,
-  search,
-  organizationId,
-  parameterActions,
-  topologyRepository,
-  reloadRepository,
-  canonicalRepository,
-  parameterRepository,
-  parameterFileRepository,
-  listConfigSets,
-  effectiveProjectId,
-  topBarProjectId,
-  canEdit = true,
-  canManageRoles,
-  runtimeMode = "mock"
-}: ParametersPageProps) {
+type ResolvedPageProps = ParametersPageProps & {
+  resolvedProjectId: string;
+  contextQuery: ReturnType<typeof getContextQuery>;
+};
+
+export function ParametersPage(props: ParametersPageProps) {
+  const { state, dispatch, search, runtimeMode, effectiveProjectId, parameterActions } = props;
+  const isApiMode = runtimeMode === "api";
+  const requestedProjectId = effectiveProjectId || state.activeProjectId;
+  const loadProjectParameters = isApiMode ? parameterActions?.loadProjectParameters : undefined;
+  const projectAvailable = !loadProjectParameters || (state.projectParameterStatuses
+    && state.configDraft.projects.some((project) => project.id === requestedProjectId));
+  const resolvedProjectId = projectAvailable ? requestedProjectId : "";
+  const contextQuery = useMemo(() => getContextQuery(search), [search]);
+  const runtimeProjects = state.configDraft.projects;
+  useEffect(() => {
+    const isKnownProject = runtimeProjects.some((project) => project.id === contextQuery.projectId);
+
+    if (contextQuery.projectId && isKnownProject && contextQuery.projectId !== resolvedProjectId) {
+      dispatch({ type: "SET_PROJECT", projectId: contextQuery.projectId });
+    }
+  }, [
+    contextQuery.projectId,
+    dispatch,
+    resolvedProjectId,
+    runtimeProjects
+  ]);
+
+  // The API workbench owns server paging, search and drafts. Mounting the
+  // local table's full-project indexes here would defeat that isolation.
+  const scope = JSON.stringify([state.currentUserId, props.organizationId]);
+  const page = { ...props, resolvedProjectId, contextQuery };
+  return isApiMode ? <ApiParameters key={scope} {...page} /> :
+    <FlatParameters key={JSON.stringify([scope, resolvedProjectId, props.canEdit])} {...page} />;
+}
+
+function ApiParameters({
+  state, onNavigate, search, organizationId, parameterActions, topologyRepository, reloadRepository,
+  canonicalRepository, parameterRepository, parameterFileRepository, listConfigSets, resolvedProjectId,
+  contextQuery, topBarProjectId, canEdit = true, canManageRoles
+}: ResolvedPageProps) {
+  const runtimeProjects = state.configDraft.projects;
+  const loadProjectParameters = parameterActions?.loadProjectParameters;
   const effectiveCanManageRoles =
     canManageRoles ??
     (state.activeRoleId === "admin" ||
       state.activeRoleId === "platform-admin" ||
       state.users.find((u) => u.id === state.currentUserId)?.roleId === "admin");
-  const isApiMode = runtimeMode === "api";
   const topologyLayoutMode = useTopologyLayoutMode();
   // Issue #849 B5: the tray reads and removes canonical pending drafts. The legacy
   // `parameter-drafts` surface is never written in semantic identity mode, so reading
   // it meant a persisted canonical draft disappeared from the tray on reload.
   const canonicalDraftTray = useMemo(
-    () => (isApiMode ? createCanonicalDraftTraySource(canonicalRepository) : null),
-    [canonicalRepository, isApiMode]
+    () => createCanonicalDraftTraySource(canonicalRepository),
+    [canonicalRepository]
   );
   const listDrafts = useMemo(
     () =>
@@ -133,40 +156,24 @@ export function ParametersPage({
         : undefined,
     [canonicalDraftTray]
   );
-  const [searchQuery, setSearchQuery] = useState("");
-  const [riskFilters, setRiskFilters] = useState<Set<ParameterRiskFilter>>(new Set());
-  const [moduleFilters, setModuleFilters] = useState<Set<string>>(new Set());
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const [sheetOpen, setSheetOpen] = useState(false);
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [archivedLinkNotice, setArchivedLinkNotice] = useState<ArchivedParameterLinkNotice | null>(null);
-  const [historicalLinkNotice, setHistoricalLinkNotice] = useState<string | null>(null);
-  const [drafts, setDrafts] = useState<Record<string, { targetValue: string; reason: string }>>({});
-  const [stagingDrafts, setStagingDrafts] = useState<Record<string, { targetValue: string; reason: string }>>({});
-  const savedParameterIds = useMemo(() => new Set(Object.keys(drafts)), [drafts]);
-  const [submittingRound, setSubmittingRound] = useState(false);
-  const [stashingRound, setStashingRound] = useState(false);
-  const previousUserIdRef = useRef(state.currentUserId);
-  const requestedProjectId = effectiveProjectId || state.activeProjectId;
-  const loadProjectParameters = isApiMode ? parameterActions?.loadProjectParameters : undefined;
-  const projectAvailable = !loadProjectParameters || (state.projectParameterStatuses
-    && state.configDraft.projects.some((project) => project.id === requestedProjectId));
-  const resolvedProjectId = projectAvailable ? requestedProjectId : "";
+  const [linkError, setHistoricalLinkNotice] = useState<string | null>(null);
   const handoffParams = useMemo(() => new URLSearchParams(search), [search]);
   const handoffDefinition = handoffParams.get("definitionId") ?? "";
   const handoffSet = handoffParams.get("configSetId") ?? "";
   const handoffBinding = handoffParams.get("bindingId") ?? handoffParams.get("binding") ?? "";
   const returnPath = normalizeLibraryReturnPath(handoffParams.get("returnTo"));
-  const handoffKey = JSON.stringify([resolvedProjectId, handoffBinding, handoffDefinition, handoffSet]);
-  const [resolvedHandoff, setResolvedHandoff] = useState<{ key: string; setId?: string; error?: boolean } | null>(null);
   const [handoffRetry, setHandoffRetry] = useState(0);
+  const handoffKey = useMemo(() => ({
+    resolvedProjectId, handoffBinding, handoffDefinition, handoffSet, handoffRetry, canonicalRepository, loadProjectParameters
+  }), [resolvedProjectId, handoffBinding, handoffDefinition, handoffSet, handoffRetry, canonicalRepository, loadProjectParameters]);
+  const [resolvedHandoff, setResolvedHandoff] = useState<{ key: typeof handoffKey; setId?: string; error?: boolean } | null>(null);
   const [leaveOpen, setLeaveOpen] = useState(false);
   const leaveDecision = useRef<{ promise: Promise<boolean>; resolve: (allowed: boolean) => void } | null>(null);
   useEffect(() => {
-    if (!isApiMode || !handoffBinding || !resolvedProjectId) return;
-    if (!canonicalRepository?.getProjectConfigurations) { setResolvedHandoff({ key: handoffKey, error: true }); return; }
+    const { resolvedProjectId, handoffBinding, handoffDefinition, handoffSet, canonicalRepository, loadProjectParameters } = handoffKey;
+    if (!handoffBinding || !resolvedProjectId || !canonicalRepository?.getProjectConfigurations) return;
     let active = true;
-    setResolvedHandoff(null);
     const resolve = async () => {
       let definition = handoffDefinition;
       if (!definition) {
@@ -177,6 +184,7 @@ export function ParametersPage({
           : read!(resolvedProjectId));
         definition = bindings.items.find((item) => item.id === handoffBinding)?.definitionId ?? "";
       }
+      if (!active) return;
       if (!definition) throw new Error("Binding is unavailable");
       const response = await canonicalRepository.getProjectConfigurations!(definition, { selectedBindingId: handoffBinding,
         hintProjectId: resolvedProjectId, ...(handoffSet ? { hintConfigSetId: handoffSet } : {}) });
@@ -186,9 +194,8 @@ export function ParametersPage({
     };
     void resolve().catch(() => { if (active) setResolvedHandoff({ key: handoffKey, error: true }); });
     return () => { active = false; };
-  }, [canonicalRepository, isApiMode, handoffBinding, handoffDefinition, handoffSet, handoffKey, resolvedProjectId, handoffRetry, loadProjectParameters]);
+  }, [handoffKey]);
   useEffect(() => {
-    if (!isApiMode) return;
     const guard = (event: Event) => {
       const bypass = consumeParameterLeaveBypass();
       if (event.defaultPrevented || bypass || unsavedParameterWorkCount() === 0) return;
@@ -203,10 +210,12 @@ export function ParametersPage({
     };
     window.addEventListener("wiseeff:settings-before-leave", guard);
     return () => { window.removeEventListener("wiseeff:settings-before-leave", guard); leaveDecision.current?.resolve(false); leaveDecision.current = null; };
-  }, [isApiMode]);
+  }, []);
   const finishLeave = (allowed: boolean) => { leaveDecision.current?.resolve(allowed); leaveDecision.current = null; setLeaveOpen(false); };
-  const needsHandoffResolution = Boolean(isApiMode && handoffBinding && resolvedProjectId);
-  const currentHandoff = resolvedHandoff?.key === handoffKey ? resolvedHandoff : null;
+  const needsHandoffResolution = Boolean(handoffBinding && resolvedProjectId);
+  const currentHandoff = !needsHandoffResolution ? null
+    : !canonicalRepository?.getProjectConfigurations ? { error: true, setId: undefined }
+    : resolvedHandoff?.key === handoffKey ? resolvedHandoff : null;
   const deleteDraft = useMemo(
     () =>
       canonicalDraftTray
@@ -215,6 +224,183 @@ export function ParametersPage({
         : undefined,
     [canonicalDraftTray, resolvedProjectId]
   );
+  const topBarResolvedProjectId = topBarProjectId || resolvedProjectId;
+  const activeProject = runtimeProjects.find((project) => project.id === topBarResolvedProjectId) ??
+    runtimeProjects[0];
+
+  const historicalLinkNotice = !canonicalRepository && contextQuery.parameterId && !contextQuery.bindingId &&
+    !state.parameters.some((item) => item.id === contextQuery.parameterId)
+    ? "当前无法解析旧参数链接的精确 Binding 映射。" : linkError;
+  const findParameter = useEffectEvent((id: string) => state.parameters.find(item => item.id === id));
+  const [previousSearch, setPreviousSearch] = useState(search);
+  if (previousSearch !== search) {
+    setPreviousSearch(search);
+    setHistoricalLinkNotice(null);
+    setArchivedLinkNotice(null);
+  }
+  useEffect(() => {
+    const requestedId = contextQuery.parameterId;
+    if (requestedId && !contextQuery.bindingId) {
+      let cancelled = false;
+      const navigateToBinding = async (bindingId: string) => {
+        const binding = findParameter(bindingId)
+          ?? await parameterRepository?.getParameter(bindingId).catch(() => undefined);
+        if (cancelled) return;
+        if (binding?.id !== bindingId || !binding.projectId) {
+          setHistoricalLinkNotice("该精确映射的 Binding 当前不可读，不能确定所属项目。");
+          return;
+        }
+        const params = new URLSearchParams(search);
+        params.delete("parameter");
+        params.set("project", binding.projectId);
+        params.set("binding", bindingId);
+        onNavigate(`/parameters?${params}`);
+      };
+      if (findParameter(requestedId)) {
+        void navigateToBinding(requestedId);
+        return () => { cancelled = true; };
+      }
+      if (!canonicalRepository) return;
+      void canonicalRepository.getLegacyIdentifier("project-parameter-binding", requestedId).then(({ item }) => {
+        if (cancelled) return;
+        if (item.target.kind === "parameter-binding" && !item.historicalOnly) {
+          return navigateToBinding(item.target.id);
+        } else {
+          setHistoricalLinkNotice("该精确映射仅指向历史证据，不能作为当前 Binding 打开。");
+        }
+      }).catch((error: unknown) => {
+        if (cancelled) return;
+        const notice = archivedParameterLinkNotice(requestedId, error);
+        if (notice) setArchivedLinkNotice(notice);
+        else setHistoricalLinkNotice("该旧参数链接暂无可用的精确 Binding 映射，或当前账号无权读取。");
+      });
+      return () => { cancelled = true; };
+    }
+  }, [
+    contextQuery.parameterId,
+    parameterRepository,
+    canonicalRepository,
+    contextQuery.bindingId,
+    onNavigate,
+    resolvedProjectId,
+    search
+  ]);
+
+  useTopBarActions(
+    <DesignProvider>
+      {canEdit ? (
+        <Button
+          {...actionStyle("outline")}
+          htmlType="button"
+          onClick={() => onNavigate(changeCenterHref("mine", { project: resolvedProjectId || undefined }))}
+        >
+          我的提交
+        </Button>
+      ) : null}
+    </DesignProvider>,
+    [canEdit, onNavigate, resolvedProjectId]
+  );
+
+  const workbenchNotice = archivedLinkNotice || historicalLinkNotice ? (
+    <>
+        {archivedLinkNotice ? (
+          <div className="parameter-archived-link-banner" role="status" aria-live="polite">
+            <div className="parameter-archived-link-banner__body">
+              <strong>该参数旧链接已归档</strong>
+              <span>
+                参数 <code>{archivedLinkNotice.parameterId}</code> 已在 Catalog 切换中归档，不再是当前参数数据，
+                也不会被读入本页的编辑与提交流程。历史记录与发布历史仍然保留。
+              </span>
+              <span className="parameter-archived-link-banner__meta">
+                诊断：{archivedLinkNotice.diagnostic}
+                {archivedLinkNotice.migrationEvidenceId
+                  ? ` · 迁移证据：${archivedLinkNotice.migrationEvidenceId}`
+                  : ""}
+              </span>
+            </div>
+            <Button
+              {...actionStyle("outline", "sm")}
+              htmlType="button"
+              className="parameter-archived-link-banner__dismiss"
+              onClick={() => setArchivedLinkNotice(null)}
+            >
+              知道了
+            </Button>
+          </div>
+        ) : null}
+        {historicalLinkNotice ? (
+          <div className="permission-inline-note" role="status" aria-live="polite">
+            <strong>旧参数链接仅供历史参考</strong>
+            <span>{historicalLinkNotice} 不会按名称猜测或载入旧参数数据。</span>
+            <code>{contextQuery.parameterId}</code>
+          </div>
+        ) : null}
+    </>
+  ) : null;
+
+  return (
+    <DesignProvider>
+    <WorkbenchLayout title="项目参数">
+      <ConfirmDialog open={leaveOpen} title="放弃未保存的修改？" description="离开当前项目参数会丢弃尚未保存的修改。" confirmLabel="放弃并离开" cancelLabel="继续编辑" tone="danger" onConfirm={() => finishLeave(true)} onCancel={() => finishLeave(false)} />
+      <div className="parameters-page-layout">
+        {returnPath ? (
+          <div className="permission-inline-note mb-3 items-center">
+            <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => onNavigate(returnPath)}>返回参数库</Button>
+            <span>返回原定义与筛选上下文</span>
+          </div>
+        ) : null}
+        {needsHandoffResolution && !currentHandoff ? <p role="status">正在确认实例所属项目和配置集…</p> : needsHandoffResolution && currentHandoff?.error && handoffDefinition ? (
+          <div role="alert">
+            <p>该实例不可用，或不属于指定的项目和配置集。请返回参数库重新选择。</p>
+            <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => setHandoffRetry((value) => value + 1)}>重试</Button>
+          </div>
+        ) : !resolvedProjectId ? <SectionEmpty message="请先选择项目，或由管理员创建项目。" /> : (
+          <ApiProjectTopologyWorkspace
+            projectId={resolvedProjectId}
+            organizationId={organizationId}
+            projectName={activeProject?.name}
+            notice={workbenchNotice || currentHandoff?.error ? <>{workbenchNotice}{currentHandoff?.error ? <p role="status">关联参数在当前项目中不可用。</p> : null}</> : undefined}
+            requestedBindingId={!currentHandoff?.error && contextQuery.projectId === resolvedProjectId ? contextQuery.bindingId : ""}
+            requestedConfigSetId={currentHandoff?.setId}
+            requestedFormat={handoffParams.get("format") === "json" ? "json" : handoffParams.get("format") === "dts" ? "dts" : undefined}
+            canEdit={canEdit}
+            layoutMode={topologyLayoutMode}
+            runtimeMode="api"
+            topologyRepository={topologyRepository}
+            reloadRepository={reloadRepository}
+            canonicalRepository={canonicalRepository}
+            parameterFileRepository={parameterFileRepository}
+            listConfigSets={listConfigSets}
+            loadProjectParameters={loadProjectParameters}
+            listDrafts={listDrafts}
+            deleteDraft={deleteDraft}
+            listWorkflowAssignees={parameterActions?.listWorkflowAssignees}
+            canManageRoles={effectiveCanManageRoles}
+            submitBindingChanges={parameterActions?.submitChanges}
+            onNavigate={onNavigate}
+          />
+        )}
+      </div>
+    </WorkbenchLayout>
+    </DesignProvider>
+  );
+}
+
+function FlatParameters({
+  state, dispatch, onNavigate, search, parameterActions, resolvedProjectId, topBarProjectId, canEdit = true, contextQuery
+}: ResolvedPageProps) {
+  const returnPath = normalizeLibraryReturnPath(new URLSearchParams(search).get("returnTo"));
+  const [searchQuery, setSearchQuery] = useState("");
+  const [riskFilters, setRiskFilters] = useState<Set<ParameterRiskFilter>>(new Set());
+  const [moduleFilters, setModuleFilters] = useState<Set<string>>(new Set());
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [drafts, setDrafts] = useState<Record<string, { targetValue: string; reason: string }>>({});
+  const [stagingDrafts, setStagingDrafts] = useState<Record<string, { targetValue: string; reason: string }>>({});
+  const savedParameterIds = useMemo(() => new Set(Object.keys(drafts)), [drafts]);
+  const [submittingRound, setSubmittingRound] = useState(false);
+  const [stashingRound, setStashingRound] = useState(false);
   const topBarResolvedProjectId = topBarProjectId || resolvedProjectId;
   const projectParameters = useMemo(
     () => state.parameters.filter((parameter) => parameter.projectId === resolvedProjectId),
@@ -225,14 +411,10 @@ export function ParametersPage({
     () => new Map(projectParameters.map((parameter) => [parameter.id, parameter])),
     [projectParameters]
   );
-  const activeParameterIds = useMemo(
-    () => new Set(projectParameters.map((parameter) => parameter.id)),
-    [projectParameters]
-  );
   const restoredDrafts = useMemo(
     () =>
       state.parameterDrafts
-        .filter((draft) => draft.projectId === resolvedProjectId && activeParameterIds.has(draft.parameterId))
+        .filter((draft) => draft.projectId === resolvedProjectId && activeParameterById.has(draft.parameterId))
         .reduce<Record<string, { targetValue: string; reason: string }>>((items, draft) => {
           items[draft.parameterId] = {
             targetValue: draft.targetValue,
@@ -240,18 +422,19 @@ export function ParametersPage({
           };
           return items;
         }, {}),
-    [activeParameterIds, resolvedProjectId, state.parameterDrafts]
+    [activeParameterById, resolvedProjectId, state.parameterDrafts]
   );
-  const [selectedId, setSelectedId] = useState<string>(firstProjectParameterId);
-  const [focusedId, setFocusedId] = useState<string | null>(firstProjectParameterId || null);
+  const [focused, setFocused] = useState(contextQuery.parameterId || firstProjectParameterId);
+  const focusedId = activeParameterById.has(focused) ? focused : firstProjectParameterId || null;
+  const modules = state.configDraft.parameterModules;
   const moduleNodes = useMemo(
-    () => buildParameterModuleTree(projectParameters, state.configDraft?.parameterModules ?? []),
-    [projectParameters, state.configDraft?.parameterModules]
+    () => buildParameterModuleTree(projectParameters, modules ?? []),
+    [projectParameters, modules]
   );
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const parameterSearchIndex = useMemo(
-    () => isApiMode ? null : createSearchIndex(projectParameters, parameterRecordSearchProfile),
-    [isApiMode, projectParameters]
+    () => createSearchIndex(projectParameters, parameterRecordSearchProfile),
+    [projectParameters]
   );
   const { searchedParameters, searchMatchHints } = useMemo(() => {
     const hints = new Map<string, string>();
@@ -290,12 +473,7 @@ export function ParametersPage({
     () => collectTreeFilterSelectedDescendantIds(moduleFilterNodes, Array.from(moduleFilters)),
     [moduleFilterNodes, moduleFilters]
   );
-  const parameterById = useMemo(
-    () => new Map((isApiMode ? [] : state.parameters).map((parameter) => [parameter.id, parameter])),
-    [isApiMode, state.parameters]
-  );
-  const parametersRef = useRef(state.parameters);
-  parametersRef.current = state.parameters;
+  const parameterById = activeParameterById;
   const modifiedIds = useMemo(
     () => new Set(selectedIds),
     [selectedIds]
@@ -314,10 +492,7 @@ export function ParametersPage({
     () => filteredParameters.filter((parameter) => !modifiedIds.has(parameter.id)),
     [filteredParameters, modifiedIds]
   );
-  const selected =
-    projectParameters.find((parameter) => parameter.id === focusedId) ??
-    projectParameters.find((parameter) => parameter.id === selectedId) ??
-    projectParameters[0];
+  const selected = focusedId ? activeParameterById.get(focusedId) : undefined;
   const activeUsers = useMemo(() => state.users.filter((user) => user.isActive), [state.users]);
   const mockWorkflowCandidates = useMemo(
     () => ({
@@ -328,7 +503,6 @@ export function ParametersPage({
     [activeUsers]
   );
   const workflowCandidates = mockWorkflowCandidates;
-  const contextQuery = useMemo(() => getContextQuery(search), [search]);
   const runtimeProjects = state.configDraft.projects;
   const activeProject = runtimeProjects.find((project) => project.id === topBarResolvedProjectId) ??
     runtimeProjects[0];
@@ -405,15 +579,16 @@ export function ParametersPage({
     () => pendingSubmissionItems.filter((item) => item.targetValue.trim() && item.reason.trim()),
     [pendingSubmissionItems]
   );
+  const changeRequests = state.changeRequests;
   const openChangeRequestBlockers = useMemo(
     () =>
       pendingSubmissionItems
         .map((item) => {
-          const openRequest = findOpenChangeRequestForParameter(state.changeRequests, resolvedProjectId, item.parameterId);
+          const openRequest = findOpenChangeRequestForParameter(changeRequests, resolvedProjectId, item.parameterId);
           return openRequest ? { parameter: item.parameter, request: openRequest } : null;
         })
-        .filter((item): item is { parameter: ParameterRecord; request: (typeof state.changeRequests)[number] } => Boolean(item)),
-    [pendingSubmissionItems, resolvedProjectId, state.changeRequests]
+        .filter((item): item is { parameter: ParameterRecord; request: (typeof changeRequests)[number] } => Boolean(item)),
+    [pendingSubmissionItems, resolvedProjectId, changeRequests]
   );
   const notifyOpenChangeRequestBlockers = () => {
     const blocker = openChangeRequestBlockers[0];
@@ -431,239 +606,57 @@ export function ParametersPage({
     pendingSubmissionItems.length === selectedIds.size &&
     validPendingSubmissionItems.length === pendingSubmissionItems.length;
 
-  useEffect(() => {
-    if (contextQuery.module) {
-      return;
+  const moduleTarget = contextQuery.module
+    ? moduleNodes.find((node) => node.id === contextQuery.module) ?? moduleNodes.find((node) => node.name === contextQuery.module)
+    : undefined;
+  const [appliedModule, setAppliedModule] = useState<string | undefined>(undefined);
+  if (appliedModule !== moduleTarget?.id) {
+    setAppliedModule(moduleTarget?.id);
+    setModuleFilters(new Set(moduleTarget ? [moduleTarget.id] : []));
+    if (!moduleTarget) setRiskFilters(new Set());
+  }
+  const requestedId = activeParameterById.get(contextQuery.parameterId)?.id;
+  const [appliedId, setAppliedId] = useState(requestedId);
+  if (appliedId !== requestedId) {
+    setAppliedId(requestedId);
+    if (requestedId) setFocused(requestedId);
+  }
+
+  const log = canEdit && contextQuery.logId && !contextQuery.bindingId
+    ? state.logs.find((item) => item.id === contextQuery.logId) : undefined;
+  const logParameter = contextQuery.parameterId ? activeParameterById.get(contextQuery.parameterId) : selected;
+  const link = log && logParameter ? JSON.stringify([log.id, logParameter.id]) : null;
+  const [appliedLogLink, setAppliedLogLink] = useState<string | null>(null);
+  if (appliedLogLink !== link) {
+    setAppliedLogLink(link);
+    if (log && logParameter) {
+      const { id, recommendedValue } = logParameter;
+      const seed = (items: typeof drafts) => ({ ...items, [id]: {
+        targetValue: items[id]?.targetValue ?? recommendedValue,
+        reason: items[id]?.reason || `依据日志 ${log.fileName} 分析：${log.conclusion}`
+      } });
+      setSheetOpen(true);
+      setDrafts(seed);
+      setStagingDrafts(seed);
     }
-    setModuleFilters(new Set());
-    setRiskFilters(new Set());
-  }, [contextQuery.module, contextQuery.projectId, resolvedProjectId]);
+  }
 
-  useEffect(() => {
-    const isKnownProject = runtimeProjects.some((project) => project.id === contextQuery.projectId);
-
-    if (contextQuery.projectId && isKnownProject && contextQuery.projectId !== resolvedProjectId) {
-      dispatch({ type: "SET_PROJECT", projectId: contextQuery.projectId });
-    }
-  }, [
-    contextQuery.projectId,
-    dispatch,
-    resolvedProjectId,
-    runtimeProjects
-  ]);
-
-  useEffect(() => {
-    if (!contextQuery.module) {
-      return;
-    }
-    const byId = moduleNodes.find((node) => node.id === contextQuery.module);
-    if (byId) {
-      setModuleFilters(new Set([byId.id]));
-      return;
-    }
-    const byName = moduleNodes.find((node) => node.name === contextQuery.module);
-    if (byName) {
-      setModuleFilters(new Set([byName.id]));
-    }
-  }, [contextQuery.module, moduleNodes]);
-
-  useEffect(() => {
-    if (!contextQuery.parameterId) {
-      return;
-    }
-    const requestedParameter = projectParameters.find((parameter) => parameter.id === contextQuery.parameterId);
-    if (requestedParameter) {
-      setSelectedId(requestedParameter.id);
-      setFocusedId(requestedParameter.id);
-    }
-  }, [contextQuery.parameterId, projectParameters]);
-
-  useEffect(() => {
-    const requestedId = contextQuery.parameterId;
-    setHistoricalLinkNotice(null);
-    if (isApiMode && contextQuery.bindingId) {
-      setArchivedLinkNotice(null);
-      return;
-    }
-    if (isApiMode && requestedId && !contextQuery.bindingId) {
-      setArchivedLinkNotice(null);
-      let cancelled = false;
-      const navigateToBinding = async (bindingId: string) => {
-        const binding = parametersRef.current.find((parameter) => parameter.id === bindingId)
-          ?? await parameterRepository?.getParameter(bindingId).catch(() => undefined);
-        if (cancelled) return;
-        if (binding?.id !== bindingId || !binding.projectId) {
-          setHistoricalLinkNotice("该精确映射的 Binding 当前不可读，不能确定所属项目。");
-          return;
-        }
-        const params = new URLSearchParams(search);
-        params.delete("parameter");
-        params.set("project", binding.projectId);
-        params.set("binding", bindingId);
-        onNavigate(`/parameters?${params}`);
-      };
-      if (parametersRef.current.some((parameter) => parameter.id === requestedId)) {
-        void navigateToBinding(requestedId);
-        return () => { cancelled = true; };
-      }
-      if (!canonicalRepository) {
-        setHistoricalLinkNotice("当前无法解析旧参数链接的精确 Binding 映射。");
-        return;
-      }
-      void canonicalRepository.getLegacyIdentifier("project-parameter-binding", requestedId).then(({ item }) => {
-        if (cancelled) return;
-        if (item.target.kind === "parameter-binding" && !item.historicalOnly) {
-          return navigateToBinding(item.target.id);
-        } else {
-          setHistoricalLinkNotice("该精确映射仅指向历史证据，不能作为当前 Binding 打开。");
-        }
-      }).catch((error: unknown) => {
-        if (cancelled) return;
-        const notice = archivedParameterLinkNotice(requestedId, error);
-        if (notice) setArchivedLinkNotice(notice);
-        else setHistoricalLinkNotice("该旧参数链接暂无可用的精确 Binding 映射，或当前账号无权读取。");
-      });
-      return () => { cancelled = true; };
-    }
-    setArchivedLinkNotice(null);
-  }, [
-    contextQuery.parameterId,
-    parameterRepository,
-    canonicalRepository,
-    contextQuery.bindingId,
-    isApiMode,
-    onNavigate,
-    resolvedProjectId,
-    search
-  ]);
-
-  useEffect(() => {
-    if (!canEdit || !contextQuery.logId || contextQuery.bindingId) {
-      return;
-    }
-
-    const originLog = state.logs.find((log) => log.id === contextQuery.logId);
-    const requestedParameter = contextQuery.parameterId
-      ? activeParameterById.get(contextQuery.parameterId)
-      : selected ?? projectParameters[0];
-
-    if (!originLog || !requestedParameter) {
-      return;
-    }
-
-    setSelectedId(requestedParameter.id);
-    setFocusedId(requestedParameter.id);
-    setSheetOpen(true);
-    setDrafts((items) => {
-      const nextDrafts = { ...items };
-      nextDrafts[requestedParameter.id] = {
-        targetValue: nextDrafts[requestedParameter.id]?.targetValue ?? requestedParameter.recommendedValue,
-        reason: nextDrafts[requestedParameter.id]?.reason || `依据日志 ${originLog.fileName} 分析：${originLog.conclusion}`
-      };
-
-      return nextDrafts;
-    });
-    setStagingDrafts((items) => {
-      const nextDrafts = { ...items };
-      nextDrafts[requestedParameter.id] = {
-        targetValue: nextDrafts[requestedParameter.id]?.targetValue ?? requestedParameter.recommendedValue,
-        reason: nextDrafts[requestedParameter.id]?.reason || `依据日志 ${originLog.fileName} 分析：${originLog.conclusion}`
-      };
-
-      return nextDrafts;
-    });
-  }, [activeParameterById, canEdit, contextQuery.bindingId, contextQuery.logId, contextQuery.parameterId, projectParameters, resolvedProjectId, selected, state.logs]);
-
-  useEffect(() => {
-    if (previousUserIdRef.current === state.currentUserId) {
-      return;
-    }
-
-    previousUserIdRef.current = state.currentUserId;
-    setSelectedIds(new Set());
-    setDrafts({});
-    setStagingDrafts({});
-    setSheetOpen(false);
-    setConfirmOpen(false);
-    setSubmittingRound(false);
-    setStashingRound(false);
-  }, [state.currentUserId]);
-
-  useEffect(() => {
-    if (canEdit) {
-      return;
-    }
-    setSelectedIds(new Set());
-    setDrafts({});
-    setStagingDrafts({});
-    setSheetOpen(false);
-    setConfirmOpen(false);
-  }, [canEdit]);
-
-  useEffect(() => {
-    if (!canEdit) {
-      return;
-    }
-    const restoredIds = Object.keys(restoredDrafts);
-    if (restoredIds.length === 0) {
-      return;
-    }
-
-    setDrafts((items) => {
-      const nextDrafts = { ...items };
-      let changed = false;
-
-      restoredIds.forEach((parameterId) => {
-        if (nextDrafts[parameterId]) {
-          return;
-        }
-        nextDrafts[parameterId] = restoredDrafts[parameterId];
-        changed = true;
-      });
-
-      return changed ? nextDrafts : items;
-    });
-    setSelectedIds((ids) => {
-      const nextIds = new Set(ids);
-      restoredIds.forEach((parameterId) => nextIds.add(parameterId));
-      return nextIds.size === ids.size ? ids : nextIds;
-    });
-  }, [canEdit, restoredDrafts]);
-
-  useEffect(() => {
-    if (!selected || activeParameterById.has(contextQuery.parameterId)) {
-      return;
-    }
-    setSelectedId(selected.id);
-    setFocusedId(selected.id);
-  }, [selected, activeParameterById, contextQuery.parameterId]);
-
-  useEffect(() => {
-    setSelectedIds((ids) => {
-      const next = new Set(Array.from(ids).filter((id) => activeParameterIds.has(id)));
-      return next.size === ids.size ? ids : next;
-    });
-    setDrafts((items) =>
-      Object.fromEntries(Object.entries(items).filter(([parameterId]) => activeParameterIds.has(parameterId)))
-    );
-    setStagingDrafts((items) =>
-      Object.fromEntries(Object.entries(items).filter(([parameterId]) => activeParameterIds.has(parameterId)))
-    );
-  }, [activeParameterIds]);
-
-  useEffect(() => {
-    if (selectedIds.size === 0 && !contextQuery.logId && Object.keys(drafts).length === 0 && Object.keys(stagingDrafts).length === 0) {
-      setSheetOpen(false);
-    }
-  }, [contextQuery.logId, selectedIds.size, drafts, stagingDrafts]);
+  const [previousRestored, setPreviousRestored] = useState<typeof restoredDrafts | null>(null);
+  if (canEdit && previousRestored !== restoredDrafts) {
+    setPreviousRestored(restoredDrafts);
+    const current = (items: typeof drafts) =>
+      Object.fromEntries(Object.entries(items).filter(([id]) => activeParameterById.has(id)));
+    setDrafts((items) => ({ ...restoredDrafts, ...current(items) }));
+    setStagingDrafts(current);
+    setSelectedIds((ids) => new Set([...ids, ...Object.keys(restoredDrafts)].filter(id => activeParameterById.has(id))));
+  }
 
   const handleFocusRow = (id: string) => {
     const parameter = activeParameterById.get(id);
     if (!parameter) {
       return;
     }
-    setSelectedId(parameter.id);
-    setFocusedId(parameter.id);
+    setFocused(parameter.id);
   };
 
   const handleEditRow = (id: string, draftPatch?: { targetValue: string; reason: string }) => {
@@ -674,8 +667,7 @@ export function ParametersPage({
     if (!parameter) {
       return;
     }
-    setSelectedId(parameter.id);
-    setFocusedId(parameter.id);
+    setFocused(parameter.id);
     setStagingDrafts((currentStaging) => {
       const next = { ...drafts, ...currentStaging };
       const existingDraft = drafts[id] ?? currentStaging[id];
@@ -952,7 +944,6 @@ export function ParametersPage({
   };
   useTopBarActions(
     <DesignProvider>
-      {!isApiMode ? (
         <Button
           {...actionStyle("outline")}
           htmlType="button"
@@ -972,7 +963,6 @@ export function ParametersPage({
         >
           导出 Excel
         </Button>
-      ) : null}
       {canEdit ? (
         <Button
           {...actionStyle("outline")}
@@ -983,50 +973,12 @@ export function ParametersPage({
         </Button>
       ) : null}
     </DesignProvider>,
-    [activeProject?.code, canEdit, filteredParameters, isApiMode, onNavigate, resolvedProjectId]
+    [activeProject?.code, canEdit, filteredParameters, onNavigate, resolvedProjectId]
   );
-
-  const workbenchNotice = archivedLinkNotice || historicalLinkNotice ? (
-    <>
-        {archivedLinkNotice ? (
-          <div className="parameter-archived-link-banner" role="status" aria-live="polite">
-            <div className="parameter-archived-link-banner__body">
-              <strong>该参数旧链接已归档</strong>
-              <span>
-                参数 <code>{archivedLinkNotice.parameterId}</code> 已在 Catalog 切换中归档，不再是当前参数数据，
-                也不会被读入本页的编辑与提交流程。历史记录与发布历史仍然保留。
-              </span>
-              <span className="parameter-archived-link-banner__meta">
-                诊断：{archivedLinkNotice.diagnostic}
-                {archivedLinkNotice.migrationEvidenceId
-                  ? ` · 迁移证据：${archivedLinkNotice.migrationEvidenceId}`
-                  : ""}
-              </span>
-            </div>
-            <Button
-              {...actionStyle("outline", "sm")}
-              htmlType="button"
-              className="parameter-archived-link-banner__dismiss"
-              onClick={() => setArchivedLinkNotice(null)}
-            >
-              知道了
-            </Button>
-          </div>
-        ) : null}
-        {historicalLinkNotice ? (
-          <div className="permission-inline-note" role="status" aria-live="polite">
-            <strong>旧参数链接仅供历史参考</strong>
-            <span>{historicalLinkNotice} 不会按名称猜测或载入旧参数数据。</span>
-            <code>{contextQuery.parameterId}</code>
-          </div>
-        ) : null}
-    </>
-  ) : null;
 
   return (
     <DesignProvider>
     <WorkbenchLayout title="项目参数">
-      <ConfirmDialog open={leaveOpen} title="放弃未保存的修改？" description="离开当前项目参数会丢弃尚未保存的修改。" confirmLabel="放弃并离开" cancelLabel="继续编辑" tone="danger" onConfirm={() => finishLeave(true)} onCancel={() => finishLeave(false)} />
       <div className="parameters-page-layout">
         {returnPath ? (
           <div className="permission-inline-note mb-3 items-center">
@@ -1034,40 +986,6 @@ export function ParametersPage({
             <span>返回原定义与筛选上下文</span>
           </div>
         ) : null}
-        {needsHandoffResolution && !currentHandoff ? <p role="status">正在确认实例所属项目和配置集…</p> : needsHandoffResolution && currentHandoff?.error && handoffDefinition ? (
-          <div role="alert">
-            <p>该实例不可用，或不属于指定的项目和配置集。请返回参数库重新选择。</p>
-            <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => setHandoffRetry((value) => value + 1)}>重试</Button>
-          </div>
-        ) : isApiMode && !resolvedProjectId ? <SectionEmpty message="请先选择项目，或由管理员创建项目。" /> : isApiMode ? (
-          <ApiProjectTopologyWorkspace
-            key={`${resolvedProjectId}:${currentHandoff?.setId ?? "default"}`}
-            projectId={resolvedProjectId}
-            organizationId={organizationId}
-            projectName={activeProject?.name}
-            notice={workbenchNotice || currentHandoff?.error ? <>{workbenchNotice}{currentHandoff?.error ? <p role="status">关联参数在当前项目中不可用。</p> : null}</> : undefined}
-            requestedBindingId={!currentHandoff?.error && contextQuery.projectId === resolvedProjectId ? contextQuery.bindingId : ""}
-            requestedConfigSetId={currentHandoff?.setId}
-            requestedFormat={handoffParams.get("format") === "json" ? "json" : handoffParams.get("format") === "dts" ? "dts" : undefined}
-            canEdit={canEdit}
-            layoutMode={topologyLayoutMode}
-            runtimeMode="api"
-            topologyRepository={topologyRepository}
-            reloadRepository={reloadRepository}
-            canonicalRepository={canonicalRepository}
-            parameterFileRepository={parameterFileRepository}
-            listConfigSets={listConfigSets}
-            loadProjectParameters={loadProjectParameters}
-            listDrafts={listDrafts}
-            deleteDraft={deleteDraft}
-            listWorkflowAssignees={parameterActions?.listWorkflowAssignees}
-            canManageRoles={effectiveCanManageRoles}
-            submitBindingChanges={parameterActions?.submitChanges}
-            onNavigate={onNavigate}
-          />
-        ) : (
-          <>
-          {workbenchNotice}
           <div className="workbench-one-col parameters-workbench-main">
           <section className="workbench-main">
             {modifiedParameters.length > 0 ? (
@@ -1178,10 +1096,8 @@ export function ParametersPage({
             onViewSubmissions={() => onNavigate(changeCenterHref("mine", { project: resolvedProjectId || undefined }))}
           />
           ) : null}
-          </>
-        )}
       </div>
-      {!isApiMode && confirmOpen && previewItems.length > 0 ? (
+      {confirmOpen && previewItems.length > 0 ? (
         <ParameterSubmissionDialog
           items={previewItems}
           candidates={workflowCandidates}

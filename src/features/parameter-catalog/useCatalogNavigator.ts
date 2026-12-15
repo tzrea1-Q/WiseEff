@@ -87,7 +87,7 @@ export function useCatalogNavigator({
       return data;
     } catch (error) {
       if (!isCancelled() && !expectedCurrentRelease) {
-        setState(previous => ({ ...key, data: previous?.data, pending: false, error, registryFailed }));
+        setState(previous => ({ ...key, data: previous?.scope === scope ? previous.data : undefined, pending: false, error, registryFailed }));
       }
       failed = true;
     }

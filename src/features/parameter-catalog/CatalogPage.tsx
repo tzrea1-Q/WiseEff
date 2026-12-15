@@ -6,7 +6,7 @@ import { ProjectPlatformProvider, ProjectSelectControl } from "@/components/comm
 import { withOrganizationScope } from "@/infrastructure/http/organizationScope";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, CircleX } from "lucide-react";
-import { SearchField } from "@/components/common/SearchField";
+import { CatalogSearch } from "./CatalogSearch";
 import { NavigatorWorkbench } from "@/components/layout/NavigatorWorkbench";
 import { ViewSwitch } from "@/components/ui/view-switch";
 import { TabPanel } from "@/components/ui/tab-panel";
@@ -36,7 +36,7 @@ import type { ParameterCatalogRepository } from "@/application/ports/ParameterCa
 import type { ParameterModuleRegistryRepository } from "@/application/ports/ParameterModuleRegistryRepository";
 import type { SettingsLeaveRequest } from "@/application/settingsFormNavigation";
 import { type Column } from "@/components/admin";
-import { listAllCanonicalPages } from "@/application/parameter-catalog/listAllCanonicalPages";
+import { useDefinitionSelection } from "./useDefinitionSelection";
 import { useCatalogNavigator, type CatalogNavigatorRead } from "./useCatalogNavigator";
 import { SectionEmpty, SectionError, SectionSkeleton } from "@/components/common/SectionState";
 import { ModalDialog } from "@/components/common/ModalDialog";
@@ -96,7 +96,6 @@ import {
   catalogPendingWorkLabel,
   catalogPreviousPageLabel,
   catalogResultCountLabel,
-  catalogSearchLabel,
   catalogSelectDefinitionHint,
   catalogTimelineLabel
 } from "./copy";
@@ -205,8 +204,8 @@ type HistoryData = {
   timelineCursor: string | null;
 };
 
-function useCatalogRead<T>(scope: object, load: ((isCurrent: () => boolean) => Promise<T>) | null) {
-  const [result, setResult] = useState<{ scope: object; load: typeof load; data?: T; error?: unknown }>();
+function useCatalogRead<T>(scope: object, load: ((isCurrent: () => boolean) => Promise<T>) | null, retry = 0) {
+  const [result, setResult] = useState<{ scope: object; load: typeof load; retry: number; data?: T; error?: unknown }>();
   useEffect(() => {
     if (!load) return;
     let current = true;
@@ -214,15 +213,15 @@ function useCatalogRead<T>(scope: object, load: ((isCurrent: () => boolean) => P
       if (!current) return;
       try {
         const data = await load(() => current);
-        if (current) setResult({ scope, load, data });
+        if (current) setResult({ scope, load, retry, data });
       } catch (error) {
-        if (current) setResult(previous => ({ scope, load, error, data: previous?.scope === scope ? previous.data : undefined }));
+        if (current) setResult(previous => ({ scope, load, retry, error, data: previous?.scope === scope ? previous.data : undefined }));
       }
     });
     return () => { current = false; };
-  }, [load, scope]);
+  }, [load, scope, retry]);
   const matching = result?.scope === scope ? result : undefined;
-  const settled = Boolean(load && matching?.load === load);
+  const settled = Boolean(load && matching?.load === load && matching.retry === retry);
   return { data: matching?.data, pending: Boolean(load && !settled), error: settled ? matching?.error : undefined };
 }
 
@@ -316,20 +315,22 @@ export function CatalogPage({
     () => search ?? (typeof window === "undefined" ? "" : window.location.search)
   );
   const resolvedSearch = search ?? internalSearch;
-  const [projectOptions, setProjectOptions] = useState<{ organizationId?: string; items: ProjectSummary[] } | null>(null);
-  const visibleProjects = projectOptions && projectOptions.organizationId === organizationId ? projectOptions.items : [];
-  const [projectOptionsError, setProjectOptionsError] = useState(false);
   const [projectOptionsRetry, setProjectOptionsRetry] = useState(0);
+  const projectScope = useMemo(() => ({ organizationId, projectRepository, libraryMode, projectOptionsRetry }),
+    [organizationId, projectRepository, libraryMode, projectOptionsRetry]);
+  const [projectOptions, setProjectOptions] = useState<{ scope: typeof projectScope; items?: ProjectSummary[] }>();
+  const options = projectOptions?.scope === projectScope ? projectOptions : undefined;
+  const projectChoices = useMemo(() => [{ value: "", label: "全部项目" },
+    ...(options?.items ?? []).map(project => ({ value: project.id, label: project.name, platformNames: project.platformNames }))
+  ], [options]);
   useEffect(() => {
     if (!libraryMode || !projectRepository) return;
     let active = true;
-    setProjectOptions(null);
-    setProjectOptionsError(false);
-    void projectRepository.listProjects().then((items) => {
-      if (active) setProjectOptions({ organizationId, items });
-    }).catch(() => { if (active) setProjectOptionsError(true); });
+    void projectRepository.listProjects().then(items => {
+      if (active) setProjectOptions({ scope: projectScope, items });
+    }).catch(() => { if (active) setProjectOptions({ scope: projectScope }); });
     return () => { active = false; };
-  }, [libraryMode, organizationId, projectRepository, projectOptionsRetry]);
+  }, [libraryMode, projectRepository, projectScope]);
   const anchor = useMemo(() => {
     const value = parseCatalogUrlAnchor(resolvedSearch);
     return libraryMode ? libraryAnchor(value) : value;
@@ -342,18 +343,10 @@ export function CatalogPage({
     [anchor.lifecycle]
   );
 
-  const searchRef = useRef<HTMLInputElement>(null);
-  const [searchInput, setSearchInput] = useState(anchor.q ?? "");
-  const searchPending = useRef(false);
-  const [searchComposing, setSearchComposing] = useState(false);
+  const resetSearch = useRef<() => void>(null);
   const [editorState, setEditorState] = useState({ dirty: false, pending: false });
   const [leaveEditorOpen, setLeaveEditorOpen] = useState(false);
   const [deletingDefinition, setDeletingDefinition] = useState<DefinitionItem | null>(null);
-  const [selectedDefinitions, setSelectedDefinitions] = useState<DefinitionItem[]>([]);
-  const [selectionError, setSelectionError] = useState("");
-  const [selectingSubject, setSelectingSubject] = useState(false);
-  const selectionGeneration = useRef(0);
-  useEffect(() => { if (!definitionPublishingAllowed || !onBatchDefinitionCommand) setSelectedDefinitions([]); }, [definitionPublishingAllowed, onBatchDefinitionCommand]);
   const closingEditor = useRef(false);
   const changedDefinition = useRef<object | null>(null);
   const leaveDecision = useRef<{ promise: Promise<boolean>; resolve: (allowed: boolean) => void } | null>(null);
@@ -384,12 +377,11 @@ export function CatalogPage({
     };
   }, [editorState.dirty, editorState.pending]);
   /** Cursors already traversed, so Previous is exact rather than guessed. */
-  const [cursorTrail, setCursorTrail] = useState<readonly string[]>([]);
-  useEffect(() => {
+  const cursorTrail = useMemo<readonly string[]>(() => {
     try {
       const value: unknown = anchor.cursorTrail ? JSON.parse(anchor.cursorTrail) : [];
-      setCursorTrail(Array.isArray(value) && value.every((item) => typeof item === "string") ? value : []);
-    } catch { setCursorTrail([]); }
+      return Array.isArray(value) && value.every(item => typeof item === "string") ? value : [];
+    } catch { return []; }
   }, [anchor.cursorTrail]);
   const listReviewItemsRef = useRef(listReviewItems);
   useEffect(() => { listReviewItemsRef.current = listReviewItems; }, [listReviewItems]);
@@ -426,24 +418,6 @@ export function CatalogPage({
     return () => window.removeEventListener("popstate", onPopState);
   }, [search]);
 
-  useEffect(() => {
-    searchPending.current = false;
-    setSearchInput(anchor.q ?? "");
-  }, [anchor.q]);
-
-  useEffect(() => {
-    if (!searchPending.current || searchComposing) return;
-    const q = searchInput.trim() || null;
-    if (q === anchor.q) return;
-    const timer = window.setTimeout(() => {
-      if (!searchPending.current) return;
-      searchPending.current = false;
-      setCursorTrail([]);
-      commitAnchor({ ...anchor, q, cursor: null, cursorTrail: null }, "replace");
-    }, 300);
-    return () => window.clearTimeout(timer);
-  }, [searchInput, searchComposing, anchor, commitAnchor]);
-
   const scope = useMemo(() => ({ repository, organizationId, libraryMode }), [repository, organizationId, libraryMode]);
   const latestAnchor = useRef(anchor);
   useEffect(() => { latestAnchor.current = anchor; }, [anchor]);
@@ -458,8 +432,8 @@ export function CatalogPage({
       subjectId: target.kind === "catalog-subject" ? target.id : null,
       definitionId: target.kind === "parameter-definition" ? target.id : null
     }, "replace");
-  } : null, [legacyType, legacyId, repository, commitAnchor, retryEpoch]);
-  const legacyRead = useCatalogRead(scope, loadLegacy);
+  } : null, [legacyType, legacyId, repository, commitAnchor]);
+  const legacyRead = useCatalogRead(scope, loadLegacy, retryEpoch);
 
   const localNavigator = useCatalogNavigator({
     repository, moduleRegistry, organizationId, libraryMode, releaseId: anchor.catalogReleaseId,
@@ -470,10 +444,11 @@ export function CatalogPage({
   const document = navigatorData?.document;
   const release = document?.item;
   const unpublished = document?.item === null && !navigator.pending && navigator.error === undefined;
-  const subjects = navigatorData?.subjects?.items ?? [];
-  const modules = navigatorData?.modules ?? [];
+  const subjects = useMemo(() => navigatorData?.subjects?.items ?? [], [navigatorData?.subjects?.items]);
+  const modules = useMemo(() => navigatorData?.modules ?? [], [navigatorData?.modules]);
   const { definitionId, subjectId, q, lifecycle, moduleNodeId, cursor, type, registration, usageProjectId } = anchor;
-  const workspaceSubject = subjectId ? subjects.find(item => item.id === subjectId) : undefined;
+  const subjectsById = useMemo(() => new Map(subjects.map(item => [item.id, item])), [subjects]);
+  const workspaceSubject = subjectId ? subjectsById.get(subjectId) : undefined;
   const restoreRetiredBookmark = !anchor.includeRetiredSubjects && Boolean(workspaceSubject &&
     (workspaceSubject.membership.status === "retired" || (!libraryMode && workspaceSubject.registration.status === "retired")));
   const includesRetiredSubjects = anchor.includeRetiredSubjects || restoreRetiredBookmark;
@@ -523,10 +498,10 @@ export function CatalogPage({
       } : await repository.listDefinitions(query);
     return { result, refreshEpoch, pin: listPin };
   } : null, [listPin, includesRetiredSubjects, libraryMode, pageSize, q, lifecycle, listCursor, moduleNodeId,
-    libraryType, libraryRegistration, libraryUsageProjectId, subjectId, noRegistrations, repository, refreshEpoch, retryEpoch]);
+    libraryType, libraryRegistration, libraryUsageProjectId, subjectId, noRegistrations, repository, refreshEpoch]);
   const [deletionEpoch, setDeletionEpoch] = useState(0);
   const listScope = useMemo(() => ({ scope, deletionEpoch }), [scope, deletionEpoch]);
-  const list = useCatalogRead(listScope, loadList);
+  const list = useCatalogRead(listScope, loadList, retryEpoch);
   const definitionList = unpublished ? undefined : list.data?.result;
   const listPending = list.pending;
   const detailScope = useMemo(() => ({ scope, definitionId }), [scope, definitionId]);
@@ -536,8 +511,8 @@ export function CatalogPage({
     const { item: definition } = await repository.getDefinition(definitionId, readPin);
     const subject = isCurrent() ? (await repository.getSubject(definition.subject.id, readPin)).item : null;
     return { definition, subject, pin: readPin, refreshEpoch };
-  } : null, [readPin, definitionId, repository, refreshEpoch, detailRetryEpoch]);
-  const detail = useCatalogRead(detailScope, loadDetail);
+  } : null, [readPin, definitionId, repository, refreshEpoch]);
+  const detail = useCatalogRead(detailScope, loadDetail, detailRetryEpoch);
   const definition = unpublished || !definitionId ? null : detail.data?.definition ?? null;
   const subject = definition ? detail.data?.subject ?? null : workspaceSubject ?? null;
   const readingHeading = useRef<HTMLHeadingElement>(null);
@@ -562,11 +537,11 @@ export function CatalogPage({
       revisionCursor: revisionList.hasMore ? revisionList.nextCursor : null,
       timelineCursor: timeline.hasMore ? timeline.nextCursor : null
     };
-  } : null, [historyOpen, historyPin, definitionId, repository, historyRetryEpoch]);
-  const history = useCatalogRead(detailScope, loadHistory);
+  } : null, [historyOpen, historyPin, definitionId, repository]);
+  const history = useCatalogRead(detailScope, loadHistory, historyRetryEpoch);
   const [historyPage, setHistoryPage] = useState<{ source: HistoryData; data: HistoryData; pending?: boolean; error?: string }>();
   const historyGeneration = useRef(0);
-  useEffect(() => () => { historyGeneration.current += 1; }, [loadHistory]);
+  useEffect(() => () => { historyGeneration.current += 1; }, [loadHistory, historyRetryEpoch]);
   const historySource = loadHistory && !history.pending && history.error === undefined ? history.data : undefined;
   const currentHistoryPage = historyPage?.source === historySource ? historyPage : undefined;
   const historyData = currentHistoryPage?.data ?? historySource;
@@ -586,11 +561,10 @@ export function CatalogPage({
   const reviewItemCount = reviewCountOverride !== undefined ? reviewCountOverride
     : review?.totalCount ?? (review?.nextCursor ? null : review?.items.length ?? 0);
 
-  useEffect(() => { setSelectedDefinitions([]); setSelectionError(""); }, [organizationId, refreshEpoch, releaseId]);
-  useEffect(() => {
-    setSelectingSubject(false);
-    return () => { selectionGeneration.current += 1; };
-  }, [organizationId, subjectId, releaseId, refreshEpoch]);
+  const batchAllowed = !libraryMode && definitionPublishingAllowed && Boolean(onBatchDefinitionCommand);
+  const selectionScope = useMemo(() => ({ scope, actor, refreshEpoch, releaseId, batchAllowed, deletionEpoch }),
+    [scope, actor, refreshEpoch, releaseId, batchAllowed, deletionEpoch]);
+  const selection = useDefinitionSelection(repository, selectionScope, subjectId, releaseId);
 
   const retryWorkspace = () => {
     if (!legacy && navigator.error !== undefined) void navigator.reload();
@@ -627,8 +601,6 @@ export function CatalogPage({
       (action.action === "register-subject" && workspaceSubject?.registration.status === "unregistered") ||
       (action.action === "update-placement" && workspaceSubject?.registration.status === "active")
   );
-  const onDomainStateChangeRef = useRef(onDomainStateChange);
-  onDomainStateChangeRef.current = onDomainStateChange;
   const lastNotifiedDomainState = useRef("");
 
   useEffect(() => {
@@ -637,8 +609,8 @@ export function CatalogPage({
       return;
     }
     lastNotifiedDomainState.current = key;
-    onDomainStateChangeRef.current?.(workspaceState);
-  }, [workspaceState]);
+    onDomainStateChange?.(workspaceState);
+  }, [workspaceState, onDomainStateChange]);
 
   const statusMessage = catalogStateMessage(domainState);
   const workspaceMessage = libraryMode && workspaceState.kind === "loading" ? "正在加载参数库"
@@ -656,12 +628,9 @@ export function CatalogPage({
   const definitions = definitionList?.items ?? [];
   const navigationSubjects = useMemo(() => includesRetiredSubjects ? subjects
     : subjects.filter((item) => item.membership.status === "active" && (libraryMode || item.registration.status !== "retired")), [subjects, includesRetiredSubjects, libraryMode]);
-  const subjectsById = useMemo(() => new Map([
-    ...subjects.map((item) => [item.id, item] as const),
-    ...(subject && detailIsCurrent ? [[subject.id, subject] as const] : [])
-  ]), [subjects, subject, detailIsCurrent]);
+  const getOwner = (id: string) => detailIsCurrent && subject?.id === id ? subject : subjectsById.get(id);
   const ownerWritable = (item: DefinitionItem) => {
-    const owner = subjectsById.get(item.subject.id);
+    const owner = getOwner(item.subject.id);
     return owner?.membership.status === "active" && owner.registration.status !== "retired" &&
       item.registration.status !== "retired";
   };
@@ -669,16 +638,16 @@ export function CatalogPage({
   const canEditDefinition = (item: DefinitionItem) => !libraryMode && definitionAuthoringAllowed &&
     Boolean(renderDefinitionEditor) && !inFlight && workspaceError === undefined &&
     (actor === "platform-admin"
-      ? item.lifecycle !== "retired" && subjectsById.get(item.subject.id)?.membership.status === "active"
+      ? item.lifecycle !== "retired" && getOwner(item.subject.id)?.membership.status === "active"
       : item.lifecycle === "active" && ownerWritable(item));
   const definitionEditable = definition ? detailIsCurrent && canEditDefinition(definition) : false;
   const canDeleteDefinition = !libraryMode && definitionDeletionAllowed && Boolean(repository.previewDefinitionDeletion && repository.deleteDefinition);
   const deletionOpen = Boolean(deletingDefinition && canDeleteDefinition);
   useLayoutEffect(() => { onDefinitionDeletionOpenChange?.(deletionOpen); }, [deletionOpen, onDefinitionDeletionOpenChange]);
   const definitionActionLabel = definitionEditable ? "编辑" : "查看";
-  const ownerStatusLabel = (item: DefinitionItem) => subjectsById.get(item.subject.id)?.membership.status === "retired"
+  const ownerStatusLabel = (item: DefinitionItem) => getOwner(item.subject.id)?.membership.status === "retired"
     ? "主体已退役"
-    : item.registration.status === "retired" || subjectsById.get(item.subject.id)?.registration.status === "retired"
+    : item.registration.status === "retired" || getOwner(item.subject.id)?.registration.status === "retired"
       ? "登记已停用" : null;
   const describeSubject = useCallback(
     (item: (typeof subjects)[number]) =>
@@ -688,22 +657,26 @@ export function CatalogPage({
   const navigatorNodes = useMemo(
     () => {
       const nodes = buildCatalogModuleTree(navigationSubjects, describeSubject, modules, { nestOwnedNodeTypes: libraryMode });
-      return libraryMode ? nodes.filter(node => node.id !== "group:unset" && !modules.some(module => module.id === node.id && module.kind === "unclassified")) : nodes;
+      if (!libraryMode) return nodes;
+      const hiddenIds = new Set(modules.filter(module => module.kind === "unclassified").map(module => module.id));
+      return nodes.filter(node => node.id !== "group:unset" && !hiddenIds.has(node.id));
     },
     [navigationSubjects, describeSubject, modules, libraryMode]
   );
   const totalCount = definitionList?.totalCount ?? null;
-  const findModuleCount = (nodes: CatalogNavigatorNode[], id: string): number | undefined => {
-    for (const node of nodes) {
-      if (node.kind === "module" && node.id === id) return node.subjectCount;
-      const count = findModuleCount(node.children, id);
-      if (count !== undefined) return count;
-    }
-    return undefined;
-  };
-  const scopedSubjectCount = anchor.moduleNodeId
-    ? libraryMode ? findModuleCount(navigatorNodes, anchor.moduleNodeId) ?? 0 : subjectIdsForModule(navigationSubjects, anchor.moduleNodeId, modules).size
-    : navigationSubjects.length;
+  const scopedSubjectCount = useMemo(() => {
+    const findModuleCount = (nodes: CatalogNavigatorNode[], id: string): number | undefined => {
+      for (const node of nodes) {
+        if (node.kind === "module" && node.id === id) return node.subjectCount;
+        const count = findModuleCount(node.children, id);
+        if (count !== undefined) return count;
+      }
+      return undefined;
+    };
+    return anchor.moduleNodeId
+      ? libraryMode ? findModuleCount(navigatorNodes, anchor.moduleNodeId) ?? 0 : subjectIdsForModule(navigationSubjects, anchor.moduleNodeId, modules).size
+      : navigationSubjects.length;
+  }, [anchor.moduleNodeId, libraryMode, navigatorNodes, navigationSubjects, modules]);
   const filterEmptyReason: CatalogEmptyReason | null =
     definitions.length === 0 &&
     (activeLifecycles.length > 0 || Boolean(anchor.q) || Boolean(anchor.moduleNodeId))
@@ -724,7 +697,6 @@ export function CatalogPage({
           : null;
 
   const selectModuleNode = (moduleId: string | null) => {
-    setCursorTrail([]);
     commitAnchor(
       {
         ...anchor,
@@ -763,18 +735,8 @@ export function CatalogPage({
     setHistorySelection(null);
   };
 
-  const submitSearch = () => {
-    if (searchComposing) return;
-    searchPending.current = false;
-    const q = searchInput.trim() || null;
-    if (q === anchor.q) return;
-    setCursorTrail([]);
-    commitAnchor({ ...anchor, q, cursor: null, cursorTrail: null }, "replace");
-  };
-
   const toggleLifecycleFilter = (value: string) => {
     const next = toggleFilterValue(activeLifecycles, value);
-    setCursorTrail([]);
     commitAnchor(
       { ...anchor, lifecycle: next.length > 0 ? [...next].sort().join(",") : null, cursor: null, cursorTrail: null },
       "push"
@@ -782,26 +744,22 @@ export function CatalogPage({
   };
 
   const clearLifecycleFilter = () => {
-    setCursorTrail([]);
     commitAnchor({ ...anchor, lifecycle: null, cursor: null, cursorTrail: null }, "push");
   };
 
   const toggleRetiredSubjects = (include: boolean) => {
-    setCursorTrail([]);
     const retiredSelection = subjects.some((item) => item.id === anchor.subjectId && (item.membership.status === "retired" || (!libraryMode && item.registration.status === "retired")));
     commitAnchor({ ...anchor, includeRetiredSubjects: include, cursor: null, cursorTrail: null,
       subjectId: !include && retiredSelection ? null : anchor.subjectId, definitionId: null }, "push");
   };
 
   const changePageSize = (size: CatalogPageSize) => {
-    setCursorTrail([]);
     commitAnchor({ ...anchor, pageSize: size, cursor: null, cursorTrail: null }, "push");
   };
 
   const goToNextPage = () => {
     const next = definitionList?.nextCursor ?? null;
     if (!next) return;
-    setCursorTrail((trail) => [...trail, anchor.cursor ?? ""]);
     commitAnchor({ ...anchor, cursor: next, cursorTrail: JSON.stringify([...cursorTrail, anchor.cursor ?? ""]) }, "push");
   };
 
@@ -809,10 +767,33 @@ export function CatalogPage({
     if (cursorTrail.length === 0) return;
     const trail = [...cursorTrail];
     const previous = trail.pop() ?? "";
-    setCursorTrail(trail);
     commitAnchor({ ...anchor, cursor: previous || null, cursorTrail: trail.length ? JSON.stringify(trail) : null }, "push");
   };
 
+  const moduleNames = useMemo(() => new Map(modules.map(module => [module.id, module.name])), [modules]);
+  const moduleFilter: Column<DefinitionItem>["headerFilter"] = {
+    label: "所属模块",
+    groupLabel: "所属模块筛选",
+    values: modules.map(module => module.id),
+    selectedValues: anchor.moduleNodeId ? [anchor.moduleNodeId] : [],
+    renderLabel: (value) => moduleNames.get(value) ?? value,
+    onToggle: (value) => selectModuleNode(value === anchor.moduleNodeId ? null : value),
+    onClear: () => selectModuleNode(null),
+    // The server already scopes the paged collection to the selected subtree.
+    getValue: (row) =>
+      anchor.moduleNodeId ?? (row.registration.status === "unregistered"
+        ? ""
+        : row.registration.placement?.moduleId ?? "")
+  };
+  const lifecycleFilter: Column<DefinitionItem>["headerFilter"] = {
+    label: "生命周期",
+    values: libraryMode ? ["active", "deprecated"] : ["active", "deprecated", "retired"],
+    selectedValues: activeLifecycles,
+    renderLabel: catalogLifecycleLabel,
+    onToggle: toggleLifecycleFilter,
+    onClear: clearLifecycleFilter,
+    getValue: (row) => row.lifecycle
+  };
   const columns: Column<DefinitionItem>[] = [
     {
       key: "propertyKey",
@@ -845,20 +826,7 @@ export function CatalogPage({
             : row.registration.placement?.displayName ?? "未建立",
       sortAccessor: (row) =>
         row.registration.status === "unregistered" ? "" : row.registration.placement?.displayName ?? "",
-      headerFilter: {
-        label: "所属模块",
-        groupLabel: "所属模块筛选",
-        values: modules.map(module => module.id),
-        selectedValues: anchor.moduleNodeId ? [anchor.moduleNodeId] : [],
-        renderLabel: (value) => modules.find(module => module.id === value)?.name ?? value,
-        onToggle: (value) => selectModuleNode(value === anchor.moduleNodeId ? null : value),
-        onClear: () => selectModuleNode(null),
-        // The server already scopes the paged collection to the selected subtree.
-        getValue: (row) =>
-          anchor.moduleNodeId ?? (row.registration.status === "unregistered"
-            ? ""
-            : row.registration.placement?.moduleId ?? "")
-      }
+      headerFilter: moduleFilter
     },
     {
       key: "lifecycle",
@@ -870,15 +838,7 @@ export function CatalogPage({
         </span>
       ),
       sortAccessor: (row) => row.lifecycle,
-      headerFilter: {
-        label: "生命周期",
-        values: libraryMode ? ["active", "deprecated"] : ["active", "deprecated", "retired"],
-        selectedValues: activeLifecycles,
-        renderLabel: catalogLifecycleLabel,
-        onToggle: toggleLifecycleFilter,
-        onClear: clearLifecycleFilter,
-        getValue: (row) => row.lifecycle
-      }
+      headerFilter: lifecycleFilter
     }
   ];
 
@@ -988,7 +948,7 @@ export function CatalogPage({
             </div>
             {(["configurations", "compare"] as const).map((tab) => <TabPanel key={tab} className="parameter-library-detail__panel" hidden={activeTab !== tab}
               id={`library-panel-${tab}`} aria-labelledby={`library-tab-${tab}`}>
-            {activeTab === tab ? <ProjectPlatformProvider projects={visibleProjects}>
+            {activeTab === tab ? <ProjectPlatformProvider projects={options?.items ?? []}>
               <div className="parameter-library-detail__section-heading">
                 <h2>{tab === "compare" ? "跨项目对比" : "当前项目配置"}</h2>
                 <span className="parameter-catalog__muted">{`最新定义修订 #${revision.revisionNumber}`}</span>
@@ -1070,34 +1030,17 @@ export function CatalogPage({
         taskLabel={catalogListLabel}
         toolbar={<>
           {!libraryMode && anchor.sourceReturn ? <a href={anchor.sourceReturn}>{anchor.sourceReturn.startsWith("/parameter-admin/projects/")?"返回项目来源":"返回来源识别"}</a> : null}
-          <form
-            className="parameter-catalog__search"
-            onCompositionStart={() => setSearchComposing(true)}
-            onCompositionEnd={() => setSearchComposing(false)}
-            onSubmit={(event) => {
-              event.preventDefault();
-              submitSearch();
-            }}
-          >
-            <SearchField
-              ref={searchRef}
-              value={searchInput}
-              onValueChange={(value) => { searchPending.current = true; setSearchInput(value); }}
-              ariaLabel={catalogSearchLabel}
-              placeholder={catalogSearchLabel}
-            />
-          </form>
+          <CatalogSearch key={JSON.stringify([organizationId, libraryMode])}
+            anchor={anchor} commitAnchor={commitAnchor} resetRef={resetSearch} />
           {libraryMode ? <>
             <SelectControl ariaLabel="主体类型" size="filter" value={anchor.type ?? ""} onValueChange={(value) => {
-              setCursorTrail([]); commitAnchor({ ...anchor, type: value || null, subjectId: null, cursor: null, cursorTrail: null }, "push");
+              commitAnchor({ ...anchor, type: value || null, subjectId: null, cursor: null, cursorTrail: null }, "push");
             }} options={[{ value: "", label: "全部类型" }, { value: "driver", label: "驱动" }, { value: "node-type", label: "节点类型" }, { value: "configuration-schema", label: "配置模型" }]} />
             <SelectControl ariaLabel="登记状态" size="filter" value={anchor.registration ?? ""} onValueChange={(value) => {
-              setCursorTrail([]); commitAnchor({ ...anchor, registration: value || null, cursor: null, cursorTrail: null }, "push");
+              commitAnchor({ ...anchor, registration: value || null, subjectId: null, cursor: null, cursorTrail: null }, "push");
             }} options={[{ value: "", label: "全部登记状态" }, { value: "unregistered", label: "未登记" }, { value: "active", label: "已登记" }]} />
             <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => {
-              searchPending.current = false;
-              setSearchInput(""); setCursorTrail([]);
-              searchRef.current?.focus();
+              resetSearch.current?.();
               commitAnchor({ ...anchor, usageProjectId: null, q: null, type: null, registration: null, lifecycle: null,
                 subjectId: null, moduleNodeId: null, includeRetiredSubjects: false, cursor: null, cursorTrail: null }, "push");
             }}>重置筛选</Button>
@@ -1205,31 +1148,20 @@ export function CatalogPage({
               {listPending && definitionList ? <span className="parameter-catalog__muted">{catalogLoadingLabel}</span> : null}
             </header>
             {libraryMode ? <div className="parameter-library-filters">
-              <div className="parameter-library-filter"><span>项目使用</span><ProjectSelectControl ariaLabel="项目使用" size="filter" value={anchor.usageProjectId ?? ""} disabled={!projectOptions || projectOptions.organizationId !== organizationId} onValueChange={(value) => commitAnchor({ ...anchor, usageProjectId: value || null, cursor: null, cursorTrail: null }, "push")}
-                options={[{ value: "", label: "全部项目" }, ...visibleProjects.map((project) => ({ value: project.id, label: project.name, platformNames: project.platformNames }))]} /></div>
-              {projectOptionsError ? <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => setProjectOptionsRetry((value) => value + 1)}>项目读取失败，重试</Button> : null}
+              <div className="parameter-library-filter"><span>项目使用</span><ProjectSelectControl ariaLabel="项目使用" size="filter" value={anchor.usageProjectId ?? ""} disabled={!options?.items} onValueChange={(value) => commitAnchor({ ...anchor, usageProjectId: value || null, cursor: null, cursorTrail: null }, "push")}
+                options={projectChoices} /></div>
+              {options && !options.items ? <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => setProjectOptionsRetry((value) => value + 1)}>项目读取失败，重试</Button> : null}
               {anchor.usageProjectId ? <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={() => commitAnchor({ ...anchor, usageProjectId: null, cursor: null, cursorTrail: null }, "push")}>重置使用筛选</Button> : null}
               <span className="parameter-catalog__muted">数量为{anchor.usageProjectId ? "所选项目" : "当前可查看范围"}已配置数量</span>
             </div> : null}
             {canPublishDefinitions && onBatchDefinitionCommand ? <>
-              {anchor.subjectId && release ? <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={selectingSubject}
-                onClick={() => {
-                  const generation = selectionGeneration.current;
-                  setSelectingSubject(true);
-                  setSelectionError("");
-                  void listAllCanonicalPages((query) => repository.listSubjectDefinitions(anchor.subjectId!, query),
-                    { catalogReleaseId: release.catalogReleaseId }).then((items) => {
-                    if (generation === selectionGeneration.current) setSelectedDefinitions((current) => [
-                      ...current.filter((item) => !items.some((row) => row.id === item.id)), ...items
-                    ]);
-                  }).catch(() => { if (generation === selectionGeneration.current) setSelectionError("无法读取该主体的全部定义，请重试。"); })
-                    .finally(() => { if (generation === selectionGeneration.current) setSelectingSubject(false); });
-                }}>选中该主体下全部定义</Button> : null}
-              <DefinitionBatchBar selected={selectedDefinitions} clear={() => setSelectedDefinitions([])} ownerWritable={ownerWritable}
-                disabled={inFlight || selectingSubject} releaseId={release?.catalogReleaseId} repository={repository}
+              {anchor.subjectId && release ? <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={selection.pending}
+                onClick={selection.selectAll}>选中该主体下全部定义</Button> : null}
+              {selection.items.length > 0 ? <DefinitionBatchBar selected={selection.items} clear={selection.clear} ownerWritable={ownerWritable}
+                disabled={inFlight || selection.pending} releaseId={release?.catalogReleaseId} repository={repository}
                 ownerState={workspaceState} onCommand={onBatchDefinitionCommand}
-                resetKey={`${organizationId}:${refreshEpoch}:${anchor.subjectId}:${release?.catalogReleaseId}`} />
-              {selectionError ? <span role="alert">{selectionError}</span> : null}
+                key={JSON.stringify([organizationId, refreshEpoch, anchor.subjectId, releaseId])} /> : null}
+              {selection.error ? <span role="alert">{selection.error}</span> : null}
             </> : null}
             {showListEmptyState ? (
               <div data-catalog-empty={pageEmptyReason}>
@@ -1237,18 +1169,16 @@ export function CatalogPage({
               </div>
             ) : (
               <DefinitionTable rows={definitions} columns={libraryMode ? [
-                { key: "name", header: "名称 / 属性键", headerFilter: columns[4]?.headerFilter, render: (row) => <><strong>{row.currentRevision.displayName || row.propertyKey}</strong><br /><code>{row.propertyKey}</code>{row.lifecycle !== "active" ? <span className="parameter-catalog__badge">{catalogLifecycleLabel(row.lifecycle)}</span> : null}</> },
-                { key: "subject", header: "主体 / 类型", headerFilter: columns[3]?.headerFilter, render: (row) => <>{row.subject.canonicalName}<br /><span className="parameter-catalog__muted">{catalogSubjectTypeLabel(row.subject.type)} · <span data-row-status>{catalogRegistrationLabel(row.registration.status)}</span></span></> },
+                { key: "name", header: "名称 / 属性键", headerFilter: lifecycleFilter, render: (row) => <><strong>{row.currentRevision.displayName || row.propertyKey}</strong><br /><code>{row.propertyKey}</code>{row.lifecycle !== "active" ? <span className="parameter-catalog__badge">{catalogLifecycleLabel(row.lifecycle)}</span> : null}</> },
+                { key: "subject", header: "主体 / 类型", headerFilter: moduleFilter, render: (row) => <>{row.subject.canonicalName}<br /><span className="parameter-catalog__muted">{catalogSubjectTypeLabel(row.subject.type)} · <span data-row-status>{catalogRegistrationLabel(row.registration.status)}</span></span></> },
                 { key: "documentation", header: "说明", render: (row) => <span className="parameter-library-preview">{definitionDocumentationExcerpt(row.currentRevision.documentation) || "未说明"}</span> },
                 { key: "shape", header: "类型 / 单位", render: (row) => <>{catalogValueShapeLabel(row.currentRevision.valueShape.schema as { type?: unknown })} · {row.currentRevision.unit?.symbol ?? "未说明"}</> },
                 { key: "configuredProjects", header: "项目数", align: "right", render: (row) => row.configurationSummary?.configuredProjectCount ?? "不可用" },
                 { key: "configuredInstances", header: "实例数", align: "right", render: (row) => row.configurationSummary?.configuredInstanceCount ?? "不可用" }
               ] : columns} compact={compactList}
                 selectedDefinitionId={definition?.id} onOpen={selectDefinition} canEdit={canEditDefinition}
-                ownerStatusLabel={ownerStatusLabel} selectedIds={selectedDefinitions.map((item) => item.id)}
-                onSelectionChange={canPublishDefinitions && onBatchDefinitionCommand ? (item, checked) => {
-                  setSelectedDefinitions((current) => checked ? [...current.filter((row) => row.id !== item.id), item] : current.filter((row) => row.id !== item.id));
-                } : undefined}
+                ownerStatusLabel={ownerStatusLabel} selectedIds={selection.ids}
+                onSelectionChange={batchAllowed ? selection.toggle : undefined}
                 renderActions={(row) => <span className="parameter-catalog__row-actions">
                   {!compactList ? <Button {...actionStyle("outline", "sm")} htmlType="button"
                     aria-label={`${canEditDefinition(row) ? "编辑" : "查看"} ${row.propertyKey}`}
@@ -1262,7 +1192,7 @@ export function CatalogPage({
                       aria-label={`${row.lifecycle === "retired" ? "恢复" : "退役"} ${row.propertyKey}`}
                       data-catalog-row-action={row.lifecycle === "retired" ? "restore-definition" : "retire-definition"}
                       onClick={() => onDefinitionCommand(row.lifecycle === "retired" ? "restore-definition" : "retire-definition", row,
-                        deriveCatalogDomainState({ document, subject: subjectsById.get(row.subject.id), inFlight, error: workspaceError }))}>
+                        deriveCatalogDomainState({ document, subject: getOwner(row.subject.id), inFlight, error: workspaceError }))}>
                       {row.lifecycle === "retired" ? "恢复" : "退役"}
                     </Button>) : null}
                 </span>}
@@ -1390,7 +1320,6 @@ export function CatalogPage({
           setDeletionEpoch(epoch => epoch + 1);
           setHistorySelection(null);
           setEditorState({ dirty: false, pending: false });
-          setCursorTrail([]);
           closingEditor.current = true;
           try {
             commitAnchor({ ...anchor, definitionId: null, catalogReleaseId: null, cursor: null, cursorTrail: null }, "replace");

@@ -3,6 +3,7 @@ export { compactSearchText, flattenSearchValues, normalizeSearchText, tokenizeFi
 export { KIND_SCORE, matchPreparedToken, prepareToken, prepareValue } from "./match";
 export {
   SEARCH_FIELD_LABELS,
+  createOrderedFilter,
   createSearchIndex,
   filterItems,
   formatMatchHint,

@@ -1,4 +1,4 @@
-import { Button, Checkbox } from "antd";
+import { Button, Checkbox, Pagination } from "antd";
 import { ChevronDown, ChevronUp, FolderKanban, RefreshCw, SlidersHorizontal, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
@@ -83,4 +83,14 @@ export function ReviewMissingDetail({ hiddenSelection, onRecover }: { hiddenSele
 
 export function ReviewStartAction({ onStart }: { onStart: () => void }) {
   return <Button {...actionStyle("primary", "sm")} htmlType="button" onClick={onStart}>前往参数修改</Button>;
+}
+
+export function ReviewQueuePager({ page, size, total, bulk, disabled, onSelect }: {
+  page: number; size: number; total: number; bulk: boolean; disabled: boolean; onSelect: (index: number) => void;
+}) {
+  return <nav className="review-inbox__pages" aria-label="变更队列分页">
+    <span>共 {total} 条{bulk ? " · 全选包含所有筛选结果" : ""}</span>
+    <Pagination simple={{ readOnly: true }} size="small" showSizeChanger={false} disabled={disabled}
+      current={page + 1} pageSize={size} total={total} onChange={next => onSelect((next - 1) * size)} />
+  </nav>;
 }

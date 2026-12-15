@@ -15,6 +15,20 @@ function client(getPublication: WorkflowPublicationClient["getPublication"]): Wo
 }
 
 describe("page-entry publication snapshots", () => {
+  it("shares a StrictMode replay but drops the snapshot when the client changes on the same page", async () => {
+    const pending = deferred();
+    const first = client(vi.fn().mockResolvedValue(published));
+    const second = client(vi.fn().mockReturnValue(pending.promise));
+    const { result, rerender } = renderHook(api => useWorkflowPublication(api, "session:page"),
+      { initialProps: first, reactStrictMode: true });
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+    expect(first.getPublication).toHaveBeenCalledOnce();
+    rerender(second);
+    expect(result.current.publication).toBeNull();
+    await act(async () => pending.resolve({ ...published, version: 2 }));
+    expect(result.current.publication?.version).toBe(2);
+  });
+
   it("keeps the open page until entry changes, then waits for a fresh snapshot", async () => {
     const next = deferred();
     const get = vi.fn().mockResolvedValueOnce(published).mockReturnValueOnce(next.promise);

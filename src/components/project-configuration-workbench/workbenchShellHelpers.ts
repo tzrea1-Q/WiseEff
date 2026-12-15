@@ -143,18 +143,28 @@ export function locatorToFocusSpan(source?: DtsSourceLocator): DtsViewerFocusSpa
 }
 
 
-export function nearestNodeForLine(nodes: DtsStructuralNode[], line: number): DtsStructuralNode | null {
-  let best: DtsStructuralNode | null = null;
-  let bestDistance = Number.POSITIVE_INFINITY;
+export function indexWorkbenchStructure(nodes: DtsStructuralNode[]) {
+  const paths = new Map<string, DtsStructuralNode>();
+  const lines = new Map<number, DtsStructuralNode>();
   for (const node of nodes) {
-    if (!node.source) continue;
-    if (line < node.source.startLine) continue;
-    const distance = line - node.source.startLine;
-    if (distance < bestDistance) {
-      bestDistance = distance;
-      best = node;
-    }
+    // Duplicate locators and equal line numbers retain the first occurrence.
+    if (!paths.has(node.nodePath)) paths.set(node.nodePath, node);
+    const line = node.source?.startLine;
+    if (line !== undefined && !lines.has(line)) lines.set(line, node);
   }
-  return best;
+  const starts = Array.from(lines.keys()).sort((a, b) => a - b);
+  return {
+    byPath: (path: string) => paths.get(path),
+    nearestNodeForLine(line: number) {
+      let low = 0;
+      let high = starts.length;
+      while (low < high) {
+        const mid = Math.floor((low + high) / 2);
+        if (starts[mid]! <= line) low = mid + 1;
+        else high = mid;
+      }
+      return low === 0 ? null : lines.get(starts[low - 1]!) ?? null;
+    }
+  };
 }
 

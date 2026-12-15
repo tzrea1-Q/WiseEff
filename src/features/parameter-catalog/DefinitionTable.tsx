@@ -20,12 +20,12 @@ export function DefinitionTable({ rows, columns, compact, selectedDefinitionId, 
   ownerStatusLabel: (definition: Definition) => string | null;
   renderActions: (definition: Definition) => ReactNode;
   emptyState?: ReactNode;
-  selectedIds?: readonly string[];
+  selectedIds?: ReadonlySet<string>;
   onSelectionChange?: (definition: Definition, selected: boolean) => void;
 }) {
   // Keep label clicks as well as keyboard toggles out of the row's open action.
   const checkbox = (row: Definition) => onSelectionChange ? <span role="presentation" onClick={(event) => event.stopPropagation()}>
-    <Checkbox aria-label={`选择 ${row.propertyKey}`} checked={selectedIds?.includes(row.id) ?? false}
+    <Checkbox aria-label={`选择 ${row.propertyKey}`} checked={selectedIds?.has(row.id) ?? false}
       onChange={(event) => onSelectionChange(row, event.target.checked)} />
   </span> : null;
   if (compact) return <DesignProvider><div className="parameter-catalog__cards parameter-catalog__table-wrap--mobile">

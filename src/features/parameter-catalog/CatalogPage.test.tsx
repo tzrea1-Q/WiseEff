@@ -1022,6 +1022,21 @@ describe("CatalogPage", { timeout: 15_000 }, () => {
     expect(onAnchorChange).not.toHaveBeenCalled();
   });
 
+  it("discards an uncommitted search on organization change when both URLs have the same query", async () => {
+    const repository = createMockParameterCatalogRepository({ scenario: "ready" });
+    const onAnchorChange = vi.fn();
+    const props = { repository, actor: "org-admin" as const, onAnchorChange,
+      search: `?catalogReleaseId=${CATALOG_RELEASE_ID}` };
+    const view = render(<CatalogPage {...props} organizationId="old" />);
+    const input = screen.getByRole("searchbox", { name: "搜索参数定义" });
+    fireEvent.change(input, { target: { value: "old-scope" } });
+    view.rerender(<CatalogPage {...props} organizationId="new" />);
+    expect(screen.getByRole("searchbox", { name: "搜索参数定义" })).toHaveValue("");
+    await screen.findByRole("table", { name: "参数定义列表" });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 350)); });
+    expect(onAnchorChange).not.toHaveBeenCalled();
+  });
+
   it("exposes directory actions as a named group for read-only users", async () => {
     renderCatalog({ actor: "user" });
     const actions = await screen.findByRole("group", { name: "目录动作" });

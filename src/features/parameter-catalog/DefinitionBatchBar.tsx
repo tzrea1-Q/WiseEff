@@ -1,7 +1,7 @@
 import { Button } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { DEFINITION_BATCH_LIMIT, MockDefinitionBatchUnsupportedError } from "@/application/parameter-catalog/definitionBatch";
 import type { CatalogDomainState } from "@/application/parameter-catalog/states";
 import type { ParameterCatalogRepository } from "@/application/ports/ParameterCatalogRepository";
@@ -16,17 +16,16 @@ const exportSkipLabels: Record<CatalogRevisionDocumentResponse["item"]["skipped"
   "documentation-not-expressible": "说明无法在文档中表达", "not-round-trippable": "内容无法无损导入",
 };
 
-export function DefinitionBatchBar({ selected, clear, ownerWritable, disabled, releaseId, repository, ownerState, onCommand, resetKey }: {
+export function DefinitionBatchBar({ selected, clear, ownerWritable, disabled, releaseId, repository, ownerState, onCommand }: {
   selected: Definition[]; clear: () => void; ownerWritable: (item: Definition) => boolean; disabled: boolean;
   releaseId: string | undefined; repository: ParameterCatalogRepository; ownerState: CatalogDomainState;
   onCommand: (intent: "retire-definition" | "restore-definition", definitions: Definition[], state: CatalogDomainState) => void;
-  resetKey: string;
 }) {
   const [pending, setPending] = useState(false);
   const [skipped, setSkipped] = useState<CatalogRevisionDocumentResponse["item"]["skipped"]>([]);
   const [error, setError] = useState("");
   const generation = useRef(0);
-  useEffect(() => { generation.current += 1; setPending(false); setSkipped([]); setError(""); return () => { generation.current += 1; }; }, [resetKey]);
+  useLayoutEffect(() => () => { generation.current += 1; }, []);
   if (!selected.length) return null;
   const overLimit = selected.length > DEFINITION_BATCH_LIMIT;
   const writable = selected.every(ownerWritable);
