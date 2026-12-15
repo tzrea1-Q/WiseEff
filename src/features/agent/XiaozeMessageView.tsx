@@ -1,43 +1,19 @@
-import type { ComponentProps } from "react";
-import {
-  CopilotChatAssistantMessage,
-  CopilotChatMessageView,
-  CopilotChatReasoningMessage,
-  CopilotChatUserMessage
-} from "@copilotkit/react-core/v2";
-import { XiaozeAssistantMessage } from "./XiaozeAssistantMessage";
-import { XiaozeReasoningMessage } from "./XiaozeReasoningMessage";
-import { XiaozeUserMessage } from "./XiaozeUserMessage";
-import { XiaozeThinkingIndicator } from "./XiaozeThinkingIndicator";
-import { XiaozeWelcomePanel } from "./XiaozeWelcomePanel";
-import { renderXiaozeTurnBlocks } from "./XiaozeTurnBlock";
-import { shouldShowXiaozeThinkingFallback } from "./xiaozeThinkingState";
-import { shouldShowXiaozeWelcomePanel } from "./xiaozeWelcomeRules";
+import { lazy, Suspense, type ComponentProps } from "react";
+import type { CopilotChatMessageView } from "@copilotkit/react-core/v2";
+import { ErrorBoundary } from "@/components/common/ErrorBoundary";
 
 export { shouldShowXiaozeWelcomePanel } from "./xiaozeWelcomeRules";
 
-type XiaozeMessageViewProps = ComponentProps<typeof CopilotChatMessageView>;
+// Copilot mounts this slot only in the open popup. Keep the streaming renderer
+// and themed content out of the launcher and off the synchronous app graph.
+const Conversation = lazy(() => import("./XiaozeConversation"));
 
-export function XiaozeMessageView(props: XiaozeMessageViewProps) {
+export function XiaozeMessageView(props: ComponentProps<typeof CopilotChatMessageView>) {
   return (
-    <CopilotChatMessageView
-      {...props}
-      userMessage={XiaozeUserMessage as typeof CopilotChatUserMessage}
-      reasoningMessage={XiaozeReasoningMessage as unknown as typeof CopilotChatReasoningMessage}
-      assistantMessage={XiaozeAssistantMessage as unknown as typeof CopilotChatAssistantMessage}
-    >
-      {({ messages, interruptElement, isRunning }) => {
-        const showWelcome = shouldShowXiaozeWelcomePanel(messages.length);
-        const showThinkingFallback = shouldShowXiaozeThinkingFallback(messages, isRunning);
-        return (
-          <div className="xiaoze-message-view" data-empty={showWelcome ? "true" : "false"}>
-            {showWelcome ? <XiaozeWelcomePanel /> : null}
-            {renderXiaozeTurnBlocks(messages, isRunning)}
-            {showThinkingFallback ? <XiaozeThinkingIndicator /> : null}
-            {interruptElement}
-          </div>
-        );
-      }}
-    </CopilotChatMessageView>
+    <ErrorBoundary fallback={() => <p role="alert">对话加载失败，请刷新页面后重试。</p>}>
+      <Suspense fallback={<p role="status">正在加载对话…</p>}>
+        <Conversation {...props} />
+      </Suspense>
+    </ErrorBoundary>
   );
 }

@@ -32,18 +32,16 @@ describe("Xiaoze approval card stacking", () => {
   it("routes the approval overlay and content through the approval layer", () => {
     const css = stylesheet();
 
-    // One rule set only: the data-attribute selectors own the stacking (the
-    // legacy .xiaoze-approval-* class pair was removed as duplicate wiring).
+    // ModalDialog owns one stacking context containing the entire card.
     expect(
       declarationFor(
         css,
-        '[data-slot="alert-dialog-overlay"]:has(+ [data-testid="xiaoze-approval-card"])',
+        ".modal-backdrop.xiaoze-approval-backdrop",
         "z-index"
       )
     ).toBe("var(--z-xiaoze-approval)");
-    expect(declarationFor(css, '[data-testid="xiaoze-approval-card"]', "z-index")).toBe(
-      "var(--z-xiaoze-approval)"
-    );
+    expect(declarationFor(css, '[data-testid="xiaoze-approval-card"]', "grid-template-rows"))
+      .toBe("auto minmax(0, 1fr) auto");
     expect(hasRule(css, ".xiaoze-approval-overlay")).toBe(false);
     expect(hasRule(css, ".xiaoze-approval-dialog")).toBe(false);
   });

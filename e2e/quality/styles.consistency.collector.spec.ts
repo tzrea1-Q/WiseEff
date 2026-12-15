@@ -404,8 +404,10 @@ styleTest("Xiaoze hints leave footer actions clickable while dialogs are open (T
 
 styleTest("approval content is hit-testable above the modeless popup and business modal", async ({ page, baseURL }) => {
   await renderFixture(page, baseURL, `<div class="xiaoze-popup" style="position: fixed; inset: 0; z-index: var(--z-xiaoze-popup)">Chat</div>
-    <div class="modal-backdrop">Business modal</div><div data-slot="alert-dialog-overlay" style="position: fixed; inset: 0"></div>
-    <section data-testid="xiaoze-approval-card" style="position: fixed; inset: 100px"><button>Approve</button></section>`);
+    <div class="modal-backdrop">Business modal</div>
+    <div class="modal-backdrop xiaoze-approval-backdrop"><div role="dialog" class="confirm-dialog xiaoze-approval">
+      <section data-testid="xiaoze-approval-card"><header>Approval</header><div class="confirm-dialog__scroll">Proposal</div>
+      <footer><button>Approve</button></footer></section></div></div>`);
   const approval = page.getByTestId("xiaoze-approval-card");
   const rect = await bounds(approval);
   expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('[data-testid="xiaoze-approval-card"]') !== null,

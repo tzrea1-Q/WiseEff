@@ -1,22 +1,22 @@
 import type { ComponentProps, ReactNode } from "react";
-import { useEffect, useMemo } from "react";
+import { createContext, lazy, Suspense, useContext, useEffect, useMemo } from "react";
 import {
   CopilotChatConfigurationProvider,
+  CopilotChatInput,
   CopilotChatMessageView,
   CopilotChatView,
   CopilotKit
 } from "@copilotkit/react-core/v2";
 import "@copilotkit/react-core/v2/styles.css";
 import { AgentInsightBar } from "@/components/AgentInsightBar";
+import { ErrorBoundary } from "@/components/common/ErrorBoundary";
 import { xiaozePromptDebugEnabled } from "@/infrastructure/http/runtimeMode";
 import { clearXiaozeAgentPendingTurn, createXiaozeHttpAgent } from "./xiaozeHttpAgent";
 import { XiaozeApprovalCard } from "./XiaozeApprovalCard";
 import { useXiaozeFrontendTools } from "./xiaozeFrontendTools";
 import { useXiaozeSuggestions } from "./useXiaozeSuggestions";
-import { XiaozeChatHeader } from "./XiaozeChatHeader";
 import { XiaozeChatScrollView } from "./XiaozeChatScrollView";
 import { XiaozeCopilotPopup } from "./XiaozeCopilotPopup";
-import { XiaozeOpenHandoffListener } from "./XiaozeOpenHandoffListener";
 import { XiaozePopupOpenPolicy } from "./XiaozePopupOpenPolicy";
 import { XiaozeMessageView } from "./XiaozeMessageView";
 import { XiaozeRunTimingCapture } from "./XiaozeRunTimingCapture";
@@ -44,8 +44,12 @@ const XIAOZE_POPUP_LABELS = {
   chatDisclaimerText: "AI 可能会出错，重要决策请自行核实。"
 } as const;
 
+const XiaozeChatHeader = lazy(() => import("./XiaozeChatHeader").then(module => ({ default: module.XiaozeChatHeader })));
+
 function renderXiaozePopupHeader(headerProps: ComponentProps<typeof XiaozeChatHeader>) {
-  return <XiaozeChatHeader {...headerProps} />;
+  return <ErrorBoundary fallback={() => <div role="alert">工具栏加载失败，请刷新后重试。{headerProps.closeButton}</div>}>
+    <Suspense fallback={headerProps.closeButton}><XiaozeChatHeader {...headerProps} /></Suspense>
+  </ErrorBoundary>;
 }
 
 const XIAOZE_POPUP_HEADER = {
@@ -68,16 +72,26 @@ function XiaozeRuntimeTools({ organizationId, homeOrganizationId, userId, permis
   const { toast } = useToast();
   useXiaozeFrontendTools({ organizationId, permissions, userId,
     notify: (message) => toast({ tone: "info", message }), homeOrganizationId });
-  return <XiaozeApprovalCard />;
+  return null;
 }
 
-function XiaozeCopilotPopupHost({ userId }: { userId?: string }) {
+const ReviewContext = createContext<ReactNode>(null);
+
+// Swap the whole slot. CopilotChatInput runs a different set of hooks when
+// passed render children, so changing those in place would break the chat.
+function XiaozeComposer(props: ComponentProps<typeof CopilotChatInput>) {
+  const review = useContext(ReviewContext);
+  return <>{review ?? <CopilotChatInput {...props} />}</>;
+}
+
+function XiaozeCopilotPopupHost({ userId, permissions }: Pick<XiaozeProviderProps, "userId" | "permissions">) {
   const { activeThreadId } = useXiaozeThreads();
   return (
     <CopilotChatConfigurationProvider threadId={activeThreadId} hasExplicitThreadId isModalDefaultOpen={false}>
       <XiaozePopupOpenPolicy />
-      <XiaozeOpenHandoffListener />
-      <XiaozeCopilotPopup
+      <XiaozeApprovalCard threadId={activeThreadId} permissions={permissions}>
+      {review => <ReviewContext.Provider value={review}><XiaozeCopilotPopup
+        input={XiaozeComposer as typeof CopilotChatInput}
         toggleButton={{ userId }}
         agentId="default"
         throttleMs={16}
@@ -86,7 +100,8 @@ function XiaozeCopilotPopupHost({ userId }: { userId?: string }) {
         labels={XIAOZE_POPUP_LABELS}
         messageView={XiaozeMessageView as typeof CopilotChatMessageView}
         scrollView={XiaozeChatScrollView as typeof CopilotChatView.ScrollView}
-      />
+      /></ReviewContext.Provider>}
+      </XiaozeApprovalCard>
     </CopilotChatConfigurationProvider>
   );
 }
@@ -135,7 +150,7 @@ function EnabledXiaozeProvider({
                   <XiaozeRunStepsCapture />
                   <XiaozeTurnReplyCapture />
                   <XiaozeTurnStateCapture />
-                  <XiaozeCopilotPopupHost userId={userId} />
+                  <XiaozeCopilotPopupHost userId={userId} permissions={permissions} />
                 </XiaozeTurnStateProvider>
               </XiaozeTurnReplyProvider>
             </XiaozeRunStepsProvider>

@@ -75,6 +75,10 @@ Prefer Ant Design 6 on new lazy business surfaces. Keep React data ownership, ro
 2. Page the loaded sample in groups of 100 lines. Test navigation to line 5,000, repeated cross-page hits, read-only access and replacement followed by a failed read. Compare frame, register and mapping definitions by ID and show changes in extractor sequence. Check comparison direction and publish review.
 3. Check both themes, the compact desktop, the production entry and required CI. The inventory drops from 513 to 402 using the batch seven rules. Revert the editors, provider fallback, generated styles and inventory together if necessary. No API or database migration.
 
+## P4 closeout 1 · Xiaoze #1683
+
+From 1791be7, batch seven counts change from 40 to 7 in Xiaoze and 402 to 369 overall. Load conversation, toolbar and approval content on demand. Retain three lightweight launcher and hint buttons, two scrim and resize controls, and the streaming Markdown action and semantic table to protect startup and document semantics. Check decisions, expiry, revocation, retry, focus and history isolation. Revert the assistant, modal, styles, checks and inventory together. No data migration.
+
 ## Documentation Impact Matrix
 
 | Reader | Impact |

@@ -1,15 +1,18 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { XiaozePopupView } from "./XiaozePopupView";
+import { dispatchXiaozeOpenHandoff } from "./xiaozeOpenHandoff";
 import { XIAOZE_POPUP_OPEN_SESSION_KEY, writeXiaozePopupOpenSession } from "./xiaozePopupOpenState";
 
 const setModalOpen = vi.fn();
 let isModalOpen = false;
 let pagePath = "/parameters";
+let threadId = "thread-1";
 
 vi.mock("@copilotkit/react-core/v2", () => ({
   useCopilotChatConfiguration: () => ({
     isModalOpen,
+    threadId,
     setModalOpen,
     labels: { modalHeaderTitle: "小泽" }
   }),
@@ -48,6 +51,7 @@ describe("XiaozePopupView", () => {
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 1440 });
     isModalOpen = false;
     pagePath = "/parameters";
+    threadId = "thread-1";
     setModalOpen.mockReset();
   });
 
@@ -61,6 +65,21 @@ describe("XiaozePopupView", () => {
     expect(sessionStorage.getItem(XIAOZE_POPUP_OPEN_SESSION_KEY)).toBe("1");
   });
 
+  it("fills only the original empty composer without a delayed write into a new thread", () => {
+    vi.useFakeTimers();
+    const original = vi.fn(), next = vi.fn();
+    const view = render(<XiaozePopupView inputValue="" onInputChange={original} />);
+    act(() => dispatchXiaozeOpenHandoff("knowledge-ask"));
+    expect(original).toHaveBeenCalledWith("请问当前知识库中有哪些相关规约或排查经验？");
+    expect(setModalOpen).toHaveBeenCalledWith(true);
+    view.rerender(<XiaozePopupView inputValue="未发送的问题" onInputChange={next} />);
+    act(() => dispatchXiaozeOpenHandoff("另一条提示"));
+    act(() => vi.runAllTimers());
+    expect(next).not.toHaveBeenCalled();
+    expect(original).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
   it("keeps the popup open when the page path changes", () => {
     const { rerender } = render(<XiaozePopupView />);
     expect(screen.getByTestId("xiaoze-popup-readiness")).toHaveAttribute("data-state", "closed");
@@ -71,6 +90,22 @@ describe("XiaozePopupView", () => {
     rerender(<XiaozePopupView />);
 
     expect(setModalOpen).not.toHaveBeenCalled();
+  });
+
+  it("clears the composer on a thread switch but preserves it when closing and reopening", () => {
+    isModalOpen = true;
+    const onInputChange = vi.fn();
+    const popup = () => <XiaozePopupView inputValue="原对话输入" onInputChange={onInputChange} />;
+    const view = render(popup());
+    isModalOpen = false;
+    view.rerender(popup());
+    isModalOpen = true;
+    view.rerender(popup());
+    expect(onInputChange).not.toHaveBeenCalled();
+    threadId = "thread-2";
+    view.rerender(popup());
+    expect(onInputChange).toHaveBeenCalledExactlyOnceWith("");
+    expect(screen.getByRole("dialog", { name: "小泽" })).toBeInTheDocument();
   });
 
   it("keeps visible motion on re-render while the popup stays open", async () => {
@@ -195,33 +230,41 @@ describe("XiaozePopupView", () => {
     vi.useRealTimers();
   });
 
-  it("does not close the popup when a pointer-down lands inside the approval card", () => {
+  it.each([390, 1440])("leaves focus, Escape and pointer events to approval at %ipx", (width) => {
+    vi.useFakeTimers();
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: width });
     isModalOpen = true;
     render(<XiaozePopupView />);
     setModalOpen.mockClear();
 
     // Approval card portals to <body>, outside the popup container.
     const approvalContent = document.createElement("div");
-    approvalContent.setAttribute("data-slot", "alert-dialog-content");
+    approvalContent.className = "xiaoze-approval-backdrop";
     const approveButton = document.createElement("button");
     approveButton.textContent = "Approve";
     approvalContent.appendChild(approveButton);
     document.body.appendChild(approvalContent);
 
     fireEvent.pointerDown(approveButton);
-
+    approveButton.focus();
+    act(() => vi.advanceTimersByTime(300));
+    expect(approveButton).toHaveFocus();
+    fireEvent.keyDown(approveButton, { key: "Escape" });
+    fireEvent.keyDown(approveButton, { key: "j", ctrlKey: true });
     expect(setModalOpen).not.toHaveBeenCalled();
 
     document.body.removeChild(approvalContent);
+    vi.useRealTimers();
   });
 
   it("does not close the popup when the approval overlay is clicked as a scrim", () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
     isModalOpen = true;
     render(<XiaozePopupView />);
     setModalOpen.mockClear();
 
     const overlay = document.createElement("div");
-    overlay.setAttribute("data-slot", "alert-dialog-overlay");
+    overlay.className = "xiaoze-approval-backdrop";
     document.body.appendChild(overlay);
 
     fireEvent.pointerDown(overlay);
@@ -273,6 +316,8 @@ describe("XiaozePopupView", () => {
     expect(setModalOpen).not.toHaveBeenCalled();
 
     screen.getByRole("dialog", { name: "小泽" }).focus();
+    fireEvent.keyDown(window, { key: "Escape", isComposing: true });
+    expect(setModalOpen).not.toHaveBeenCalled();
     fireEvent.keyDown(window, { key: "Escape" });
     expect(setModalOpen).toHaveBeenCalledWith(false);
     pageControl.remove();

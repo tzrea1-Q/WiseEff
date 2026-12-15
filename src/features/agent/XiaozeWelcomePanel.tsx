@@ -1,4 +1,7 @@
 import { BookOpenCheck, ShieldCheck, Sparkles } from "lucide-react";
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { dispatchXiaozeOpenHandoff } from "./xiaozeOpenHandoff";
 
 const CAPABILITIES = [
@@ -56,20 +59,23 @@ export function XiaozeWelcomePanel() {
         })}
       </ul>
       <div className="xiaoze-welcome__prompts" data-testid="xiaoze-starter-prompts">
-        <p className="xiaoze-welcome__prompts-title">您可以试着问我：</p>
-        <div className="xiaoze-welcome__prompt-pills">
-          {STARTER_PROMPTS.map((prompt) => (
-            <button
-              key={prompt}
-              type="button"
-              className="xiaoze-welcome__prompt-pill"
-              onClick={() => handlePromptClick(prompt)}
-            >
-              <Sparkles size={13} aria-hidden="true" />
-              <span>{prompt}</span>
-            </button>
-          ))}
-        </div>
+        <p className="xiaoze-welcome__prompt-title">您可以试着问我</p>
+        <DesignProvider>
+          <div className="xiaoze-welcome__prompt-pills">
+            {STARTER_PROMPTS.map((prompt) => (
+              <Button
+                {...actionStyle("outline", "sm")}
+                key={prompt}
+                htmlType="button"
+                className="xiaoze-welcome__prompt-pill"
+                onClick={() => handlePromptClick(prompt)}
+              >
+                <Sparkles size={13} aria-hidden="true" />
+                <span>{prompt}</span>
+              </Button>
+            ))}
+          </div>
+        </DesignProvider>
       </div>
     </section>
   );

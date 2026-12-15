@@ -163,7 +163,7 @@ export function ModalDialog({
       return undefined;
     }
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") {
+      if (event.key !== "Escape" || event.isComposing || event.keyCode === 229) {
         return;
       }
       // When an outer dialog consumes an Escape and synchronously opens this

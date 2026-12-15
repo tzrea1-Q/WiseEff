@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { XiaozeTurnReasoningPanel } from "./XiaozeTurnReasoningPanel";
 
@@ -36,5 +36,22 @@ describe("XiaozeTurnReasoningPanel", () => {
 
     expect(screen.getByRole("button", { name: "思考中…" })).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText("Still thinking...")).toBeInTheDocument();
+  });
+
+  it("respects manual collapse across tokens and cancels a stale close when reopened", () => {
+    vi.useFakeTimers();
+    try {
+      const view = render(<XiaozeTurnReasoningPanel content="A" isStreaming />);
+      const toggle = screen.getByRole("button", { name: "思考中…" });
+      fireEvent.click(toggle);
+      view.rerender(<XiaozeTurnReasoningPanel content="AB" isStreaming />);
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
+      fireEvent.click(toggle);
+      act(() => vi.advanceTimersByTime(500));
+      expect(toggle).toHaveAttribute("aria-expanded", "true");
+      expect(screen.getByRole("region", { name: "思考内容" })).toHaveTextContent("AB");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

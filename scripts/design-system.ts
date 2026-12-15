@@ -3,6 +3,13 @@ import type { UiViolation } from "./check-ui-standards";
 
 const provider = "src/components/design-system/DesignProvider.tsx";
 const surfaces = new Set([
+  "src/features/agent/XiaozeApprovalCardContent.tsx",
+  "src/features/agent/XiaozeChatHeader.tsx",
+  "src/features/agent/XiaozeConversation.tsx",
+  "src/features/agent/XiaozeThreadHistoryPanel.tsx",
+  "src/features/agent/XiaozePromptDebugPanel.tsx",
+  "src/features/agent/XiaozeTurnReasoningPanel.tsx",
+  "src/features/agent/XiaozeWelcomePanel.tsx",
   "src/features/account/ApiAuthPage.tsx",
   "src/features/account/ProfileDialog.tsx",
   "src/components/admin/DataTable.tsx",
