@@ -26,6 +26,20 @@ function Queue() {
 }
 
 describe("review queue keyboard scope", () => {
+  it.each(["dialog", "alertdialog"])("does not move focus behind a %s", role => {
+    render(<><Queue /><div role={role} aria-label="确认" tabIndex={-1} /></>);
+    const dialog = screen.getByRole(role, { name: "确认" });
+    dialog.focus();
+    for (const key of ["1", "2"]) {
+      expect(fireEvent.keyDown(dialog, { key, altKey: true })).toBe(true);
+      expect(dialog).toHaveFocus();
+    }
+    const first = screen.getByText("first");
+    expect(fireEvent.keyDown(first, { key: "j" })).toBe(true);
+    expect(first).toHaveAttribute("aria-current", "true");
+    expect(dialog).toHaveFocus();
+  });
+
   it("moves between real queue rows and keeps explicit shortcuts to the two panes", () => {
     render(<Queue />);
     const first = screen.getByText("first");

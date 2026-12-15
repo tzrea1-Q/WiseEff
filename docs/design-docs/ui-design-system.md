@@ -25,7 +25,7 @@ Quality benchmark: a focused, dense, fast workbench in the spirit of Linear — 
 
 | Piece | Canonical location | Notes |
 | --- | --- | --- |
-| Token layer | `src/styles.css` `:root` block + `.dark` overrides | Single source; raw literals live only in these two blocks; shadcn `@theme inline` keys must map to the same semantic tokens, never a second palette |
+| Token layer | `src/styles.css` `:root` block and `.dark` overrides | Keep raw colors in these two blocks. Map compatibility aliases in `@theme inline` to the same semantic tokens. |
 | Button | Ant Button inside DesignProvider for new features. Migrate the local Button per screen. | Root --control-height-sm/md/lg give 28, 32 and 36 pixels. See the [adoption guide](../FRONTEND.md). |
 | Dialog | `src/components/common/ModalDialog.tsx` + `ConfirmDialog` | Portal, focus trap, `inert` background, top-most Escape, paired backdrop dismissal, declared z-index scale, tokenized backdrop dim + enter motion |
 | Toast | `src/components/common/toast/ToastProvider.tsx` (`useToast()`) | Single portal queue, tones success/info/danger, bottom-right, 4s auto-dismiss with hover pause, `--z-toast` |
@@ -92,7 +92,7 @@ Semantic roles (light theme; dark theme derives from the same roles):
 Rules:
 
 - Raw color literals are allowed **only** inside the token block. Everything else uses `var()` or `color-mix()` over tokens (follow the `parameter-home.css` pattern).
-- The shadcn `--primary`/`--muted`/`--border` oklch keys must alias the semantic tokens above. Two palettes answering the same question is a defect.
+- Map the compatibility aliases `--primary`, `--muted` and `--border` to semantic tokens. Maintain one palette.
 - **Primary-color contract (UIA-017):** every enabled primary action's computed resting background equals the resolved `--primary`, including Local Device Bridge installation and connection actions on node debugging and DTS reload. The CSS `.button.primary` and shared Button default use this same token; Bridge scopes only add layout, never primary colors. Light and dark use the same aliases, including legacy `--app-primary` → `--primary` → `--accent`. Hover and pressed shades are `--accent-hover` and `--accent-pressed`; selected filled navigation uses the separately named `--nav-selected`. A selected navigation pill is not a primary CTA. The quality consistency project checks visible enabled primary actions against the root token at `1440x900` in both themes, so a scoped override cannot redefine the expected color. Native-disabled and `aria-disabled="true"` controls remain measured but use their separate disabled visual state, not the enabled resting-primary assertion.
 - Primary-action measurement uses shared button markers, not route-specific class allowlists. Existing shared actions outside `.button.primary` or the shared Button default/primary variants declare `data-primary-action="true"`. Every consistency route rendering an enabled primary action requires its measurement; disabled actions stay collected but excluded from the color rule.
 - Neutral chrome carries the interface; color appears only for interaction and status. Charts consume a tokenized categorical ramp (`--chart-1..5`) aligned with the accent, not library defaults.

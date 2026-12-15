@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -563,6 +563,15 @@ describe("Ant Design boundary", () => {
 });
 
 describe("legacy UI inventory", () => {
+  it("keeps the retired generator and styles out of the application", async () => {
+    const manifest = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+    for (const section of ["dependencies", "devDependencies", "optionalDependencies"]) {
+      expect(manifest[section] ?? {}).not.toHaveProperty("shadcn");
+    }
+    expect(scanCssContent("src/styles.css", '@import "shadcn/tailwind.css";')).toHaveLength(1);
+    expect(scanTsContent("src/App.tsx", 'import "shadcn/tailwind.css";')).toHaveLength(1);
+  });
+
   it("applies the same per-file limits to lazy imports, require and relative siblings", () => {
     const path = "src/features/ordinary.ts";
     for (const sample of [

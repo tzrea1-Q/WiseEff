@@ -578,3 +578,16 @@ jsdom 行为测试中，DesignProvider 启用 Ant Design 的 zeroRuntime，避�
 2. 将直接使用方登记到 scripts/design-system.ts 的 surfaces，通过具名导入在 DesignProvider 内使用控件。模板按文件直接引用，避免启动外壳加载 Ant。主题入口负责根变量、中文和弹层位置。主操作标注 data-primary-action="true"。只有现有能力确实不足时才扩展控件，并说明维护归属、键盘行为及测试。
 3. 运行 npm run ui:check 和 npm run build。scripts/ui-legacy-usage.json 按生产 TS 和 TSX 文件和类型限制旧组件直接导入和 JSX 用量，同时限制新增旧基础组件文件和 Page.tsx 布局例外。迁移时同步下调，禁止在不同控件或文件间挪用额度。文件命名和静态检查无法证明运行时主题覆盖或交互质量。浏览器需覆盖浅深主题、键盘、等待、空态与重试。
 4. 生产构建对入口的同步 JS 依赖去重，禁止包含 antd 与 Ant 图标。基于 fec080b 约 829 KiB 设置 860 KiB 初始上限，按 gzip 9 级留出正常构建波动。使用 vite build --manifest 单独统计各路由扣除入口后的同步依赖，共享分块不能累加。推广前另测真实首访速度。
+
+### 基础组件的保留边界（#1688）
+
+下列例外沿用现有调用方。用量检查覆盖静态别名、相对路径、再导出、字面量动态导入和 require。退役前还需手工核对计算路径和 CSS，从 `src/main.tsx` 追踪至路由入口，对照生产构建清单、测试和脚本。验证焦点、关闭和键盘行为后再删除。
+
+| 保留组件 | 调用方与约束 |
+| --- | --- |
+| button、empty | 外壳启动、路由加载失败、SectionState 和共享布局在业务分包就绪前需要操作和占位。 |
+| scroll-area、tooltip | App 导航在启动时需要滚动定位、折叠标签和聚焦提示。 |
+| select | SelectControl 管理受控值、禁用项、键盘操作和可搜索长列表。业务页调用统一入口。 |
+| view-switch、tab-panel | 路由链接、单选切换与标签页有不同的键盘和历史语义。标签与面板 ID 配对，按需保留挂载状态。 |
+
+弹层用 ModalDialog 管理焦点与关闭顺序，危险确认用 ConfirmDialog，侧向任务用 DetailDrawer，字段编辑用 FormDialog。业务层负责等待、未保存和权限保护。按需页面在 DesignProvider 内优先使用 Ant 控件，高密度对照可保留语义表格。请勿重新生成已移除的 shadcn 文件。Radix 的状态和方向由 Tailwind 直接选择。保留 tw-animate-css 实现过渡，class-variance-authority 管理按钮和空状态变体，clsx 与 tailwind-merge 组合样式，lucide-react 提供图标。外壳菜单、导航、键盘选择及工作台菜单仍使用 Radix。

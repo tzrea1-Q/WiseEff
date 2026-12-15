@@ -143,11 +143,19 @@ Local Chromium checks used the mock application and intercepted API responses. A
 
 In one of ten review-role cold opens, hydrating the shell project list repeated both admin summary and cleanup reads. Both creation paths now notify the admin list after a committed create. Initial selector hydration or failure does not cause another read. Ignore stale list responses and errors. Retain refresh and polling for edits, archiving and deletion. When creation succeeds but the import selector cannot sync, clear the old target and explain that resubmission is unnecessary. Preserve the outer organization on return, filtering and paging. A nested returnTo cannot change it.
 
-## P4 closeout 4A · Unused primitives (#1688)
+## P4 closeout 4 · Primitives and dependencies (#1688)
 
-Checked 16 primitives against the application entry, routes, lazy loads, re-exports, scripts, styles and tests. Retire badge, card, dialog, sheet and table first, removing 28 uses. Coverage includes review status and detail views, shared modals, DetailDrawer and business tables. The only sheet caller was a hint test. Exercise the production drawer while retaining name and overlap assertions. Remove two obsolete close button selectors. Enforce limits on relative paths, dynamic imports and re-exports.
+Of 85 uses, 46 retired and 39 remain across seven primitives. The frontend guide maps each retained file to its owners. Check static imports, re-exports, literal lazy imports, route reachability, CSS, tests and build configuration before cleanup. No computed module load was found in the application TypeScript graph.
 
-Of 57 remaining uses, alert-dialog, input, label, textarea and the style dependency still serve the approval card until #1683 lands. Keep the seven shell, keyboard selection and navigation primitives. Revert deletions, styles, tests and inventory together. Dependencies are unchanged.
+| Retired | Replacement and regression |
+| --- | --- |
+| alert-dialog, dialog, sheet | Manual approval and modal focus tests, shared confirmation and DetailDrawer. The hint test now renders the production drawer and still asserts its accessible name. |
+| input, label, textarea, card | Controlled fields, native labels and review detail layouts. Check structured values, approval retry and the review queue. |
+| table, badge | No remaining caller. Check shared tables, review status, accessible headers and the feedback dialog. |
+
+Of the 215 uses, 209 are in files reachable from the application entry. Tests are the only direct callers of five files with six uses. KpiStrip, NoEntryPage, ProjectRiskBarChart and DtsNodeTreeView each keep one action for drill-down, access recovery, risk chart navigation and node selection respectively. ProjectRiskChart keeps two fallback table sites. Keep these tests and ceilings until equivalent behavior is verified. Do not adopt these components on new pages. Reachability is file-level and does not measure simultaneously rendered controls.
+
+Removed the shadcn generator config, CSS import and package. Pruned 210 unreachable lock entries including shadcn without changing any remaining package version. Revert this batch as a unit, restore both manifests, run npm ci and rebuild before reverting dependent screens. Keep the startup budget and visual checks unchanged.
 
 ## Documentation Impact Matrix
 

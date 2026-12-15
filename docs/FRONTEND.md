@@ -759,3 +759,16 @@ In jsdom behavioral tests, DesignProvider uses Ant Design’s zeroRuntime option
 2. Register direct consumers in the surfaces set in scripts/design-system.ts and use named imports from antd inside DesignProvider. Import each template directly so the startup shell never pulls in Ant. The provider shares root tokens, Chinese locale and popup placement. Mark primary actions with data-primary-action="true". Only add a primitive when the existing choices have a demonstrated gap. Document its ownership, keyboard behavior and test coverage.
 3. Run npm run ui:check and npm run build. scripts/ui-legacy-usage.json caps direct production TS and TSX imports and JSX instances per file and family, new legacy primitive files and Page.tsx layout exceptions. Reduce counts during migration. Never transfer a removed allowance to a different control or file. File names and AST checks cannot validate runtime provider ancestry or interaction quality. Review both themes, keyboard, pending, empty and retry states in browser tests.
 4. The production build follows synchronous JS imports once per chunk. No antd or Ant icons in that graph. The initial ceiling is 860 KiB gzip level 9, based on approximately 829 KiB at fec080b plus build headroom. For route review use vite build --manifest and measure each route's synchronous imports excluding the entry set. Shared chunks overlap. Check real first visits separately before expanding adoption.
+
+### Primitive ownership after #1688
+
+Use the following exceptions only through their existing owners. The inventory counts literal lazy imports, CommonJS loads, re-exports and relative paths as well as static aliases. Check computed paths and CSS separately when retiring an owner. Review `src/main.tsx` through route imports, the build manifest, tests and repository scripts. Verify focus, dismissal and keyboard behavior before deletion.
+
+| Retained primitive | Owner and reason |
+| --- | --- |
+| button, empty | Startup controls, lazy route fallbacks, SectionState and shared layouts need actions or placeholders before the business bundle loads. |
+| scroll-area, tooltip | App navigation needs scroll geometry, collapsed labels and focus hints during startup. |
+| select | SelectControl owns controlled value, disabled items, keyboard handling and the searchable long-list path. Use its public interface. |
+| view-switch, tab-panel | Route links, single-choice groups and tabs have distinct keyboard and history contracts. Pair tab IDs with panels and preserve mounted state where required. |
+
+Use the existing ModalDialog stack for focus and dismissal, ConfirmDialog for irreversible actions, DetailDrawer for side tasks and FormDialog for field groups. Keep the owner's pending, unsaved and permission checks. Prefer Ant controls inside DesignProvider on lazy screens. Keep semantic tables for dense comparisons. Do not regenerate the retired shadcn files. Tailwind handles Radix state and orientation selectors directly. Keep tw-animate-css for transitions, class-variance-authority for button and empty variants, clsx and tailwind-merge for class composition, and lucide-react for icons. Radix still supplies shell menus, navigation, keyboard selection and the workbench menu.
