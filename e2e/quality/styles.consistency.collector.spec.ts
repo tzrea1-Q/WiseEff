@@ -121,11 +121,24 @@ styleTest("debugging installation context and multiline values cannot push task 
 
 for (const kind of ["detail", "compare"] as const) {
   styleTest(`portaled DTS ${kind} card keeps its footer visible while the body scrolls`, async ({ page, baseURL }) => {
-    await renderFixture(page, baseURL, `<div class="modal-backdrop dts-binding-${kind}-dialog__overlay">
-      <section class="dts-binding-${kind}-dialog" role="dialog" aria-label="Binding">
-      <header class="dts-binding-${kind}-dialog__header"><h2>Binding</h2></header>
-      <div class="dts-binding-${kind}-dialog__content">${"<p>Long binding history</p>".repeat(100)}</div>
-      <footer class="dts-binding-${kind}-dialog__footer"><button class="button primary">Confirm</button></footer></section></div>`);
+    const history = "<p>Long binding history</p>".repeat(100);
+    const actionButton = '<button class="button primary">Confirm</button>';
+    // Detail uses ParameterInspectorDialog. Compare still owns its footer.
+    const detail = kind === "detail";
+    const panel = detail
+      ? `<section class="dts-binding-detail-dialog parameter-inspector" role="dialog" aria-label="Binding">
+          <header class="parameter-inspector__header"><h2>Binding</h2></header>
+          <div class="parameter-inspector__content dts-binding-detail-dialog__content">${history}</div>
+          <footer class="parameter-inspector__footer"><div aria-live="polite"></div>
+            <div class="parameter-inspector__value-actions">${actionButton}</div></footer>
+        </section>`
+      : `<section class="dts-binding-compare-dialog" role="dialog" aria-label="Binding">
+          <header class="dts-binding-compare-dialog__header"><h2>Binding</h2></header>
+          <div class="dts-binding-compare-dialog__content">${history}</div>
+          <footer class="dts-binding-compare-dialog__footer">${actionButton}</footer>
+        </section>`;
+    await renderFixture(page, baseURL, `<div class="modal-backdrop dts-binding-${kind}-dialog__overlay">${panel}</div>`,
+      detail ? ["src/components/parameter-topology/parameter-inspector.css"] : []);
     const card = page.getByRole("dialog");
     const rect = await bounds(card);
     expect(rect.height).toBeLessThanOrEqual(852);
@@ -135,7 +148,7 @@ for (const kind of ["detail", "compare"] as const) {
     await expect(card).not.toHaveCSS("box-shadow", "none");
     const action = page.getByRole("button", { name: "Confirm" });
     const body = page.locator(`.dts-binding-${kind}-dialog__content`);
-    const footer = page.locator(`.dts-binding-${kind}-dialog__footer`);
+    const footer = card.locator("footer");
     const footerBefore = await expectFooterPlacement(footer, body, card);
     expect((await bounds(action)).right).toBeGreaterThan(rect.x + rect.width / 2);
     await expectScrollable(body);

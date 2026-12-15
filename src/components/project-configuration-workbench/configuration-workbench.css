@@ -1578,6 +1578,13 @@
   }
 }
 
+@media (max-width: 460px) {
+  .configuration-workbench__command-actions {
+    order: 4;
+    flex-basis: 100%;
+  }
+}
+
 .configuration-workbench__revision-gate {
   display: grid;
   gap: var(--space-3);
