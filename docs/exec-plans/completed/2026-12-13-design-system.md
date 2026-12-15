@@ -1,6 +1,8 @@
 # WiseEff frontend decision and page standards (P2–P4)
 
-[Chinese](../../zh-CN/exec-plans/active/2026-12-13-design-system.md) · [Pilot](2026-12-13-antd-pilot.md) · Base fec080b
+Archived · 2026-12-15 · [Acceptance record](https://github.com/tzrea1-Q/WiseEff/issues/1682)
+
+[Chinese](../../zh-CN/exec-plans/completed/2026-12-13-design-system.md) · [Pilot](2026-12-13-antd-pilot.md) · Base fec080b
 
 ## Scope and decision
 
@@ -156,6 +158,105 @@ Of 85 uses, 46 retired and 39 remain across seven primitives. The frontend guide
 Of the 215 uses, 209 are in files reachable from the application entry. Tests are the only direct callers of five files with six uses. KpiStrip, NoEntryPage, ProjectRiskBarChart and DtsNodeTreeView each keep one action for drill-down, access recovery, risk chart navigation and node selection respectively. ProjectRiskChart keeps two fallback table sites. Keep these tests and ceilings until equivalent behavior is verified. Do not adopt these components on new pages. Reachability is file-level and does not measure simultaneously rendered controls.
 
 Removed the shadcn generator config, CSS import and package. Pruned 206 unreachable lock entries including shadcn. The catalog compiler now directly declares ajv and the bridge workspace declares undici for proxy support. Both retain their previous locked versions. Revert this batch as a unit, restore both manifests, run npm ci and rebuild before reverting dependent screens. Keep the startup budget and visual checks unchanged.
+
+## Comparable evidence from pilot to batch nine
+
+Recount each revision with the final `legacyUsage` on tracked application TypeScript and TSX files. Exclude tests, imports and layout flags. Each JSX use and each primitive marker counts separately. CSS is the sum of uncompressed, tracked source CSS under src, excluding tests. It includes specialist styles. These are repository snapshots, so intervening features can also affect changes.
+
+The links point to the successful Merge bar for each final PR head. Seconds run from the first Detect changed paths log timestamp through the last Merge bar timestamp, rounded to the nearest second. This includes gaps within a rerun and excludes time before detection and previous commits. Different runner load, selected lanes and reruns limit comparisons.
+
+| PR | Main | Uses | CSS bytes | Merge bar | Seconds |
+| --- | --- | ---: | ---: | --- | ---: |
+| [#1664](https://github.com/tzrea1-Q/WiseEff/pull/1664) | ba9c265 | 2368 | 1045619 | — | — |
+| [#1667](https://github.com/tzrea1-Q/WiseEff/pull/1667) | fec080b | 2315 | 1045100 | [✓](https://github.com/tzrea1-Q/WiseEff/actions/runs/49127137963/job/151134118042) | 2276 |
+| [#1668](https://github.com/tzrea1-Q/WiseEff/pull/1668) | 00f25db | 2306 | 1046432 | [✓](https://github.com/tzrea1-Q/WiseEff/actions/runs/49197679947/job/151354304122) | 1101 |
+| [#1670](https://github.com/tzrea1-Q/WiseEff/pull/1670) | d63ae09 | 2155 | 1048676 | [✓](https://github.com/tzrea1-Q/WiseEff/actions/runs/49205758436/job/151381873783) | 1359 |
+| [#1671](https://github.com/tzrea1-Q/WiseEff/pull/1671) | ea5f5a9 | 1838 | 1045937 | [✓](https://github.com/tzrea1-Q/WiseEff/actions/runs/49214665963/job/151408757473) | 1091 |
+| [#1674](https://github.com/tzrea1-Q/WiseEff/pull/1674) | 910e320 | 1369 | 1046667 | [✓](https://github.com/tzrea1-Q/WiseEff/actions/runs/49237158713/job/151486551471) | 1512 |
+| [#1676](https://github.com/tzrea1-Q/WiseEff/pull/1676) | 020578c | 1070 | 1047792 | [✓](https://github.com/tzrea1-Q/WiseEff/actions/runs/49259730323/job/151562559199) | 1197 |
+| [#1677](https://github.com/tzrea1-Q/WiseEff/pull/1677) | 51ec8e1 | 648 | 1048311 | [✓](https://github.com/tzrea1-Q/WiseEff/actions/runs/49279505925/job/151629833876) | 1179 |
+| [#1678](https://github.com/tzrea1-Q/WiseEff/pull/1678) | f280a68 | 559 | 1051062 | [✓](https://github.com/tzrea1-Q/WiseEff/actions/runs/49299658392/job/151706213527) | 1497 |
+| [#1679](https://github.com/tzrea1-Q/WiseEff/pull/1679) | 50d6afe | 520 | 1051449 | [✓](https://github.com/tzrea1-Q/WiseEff/actions/runs/49319236667/job/151772735575) | 1178 |
+| [#1680](https://github.com/tzrea1-Q/WiseEff/pull/1680) | 9757a22 | 513 | 1054525 | [✓](https://github.com/tzrea1-Q/WiseEff/actions/runs/49442536436/job/152207871918) | 1523 |
+| [#1681](https://github.com/tzrea1-Q/WiseEff/pull/1681) | 1791be7 | 402 | 1057526 | [✓](https://github.com/tzrea1-Q/WiseEff/actions/runs/49451798472/job/152241942101) | 1922 |
+
+## Merged closeout batches
+
+Only include batches with successful final gates and verified main trees. Entry is production JS in gzip bytes. Use the same elapsed time definition as above. Compare each row with its predecessor, starting with 816,657 bytes at 1791be7. The isolated #1691 build predating #1692 was 816,760 bytes. This table records the verified combination in merge order.
+
+| Issue | PR | Main commit | Uses | CSS bytes | Entry bytes | Merge bar | Seconds |
+| --- | --- | --- | ---: | ---: | ---: | --- | ---: |
+| #1686 | [#1692](https://github.com/tzrea1-Q/WiseEff/pull/1692) | 452659d37 | 391 | 1056819 | 816886 | [✓](https://github.com/tzrea1-Q/WiseEff/actions/runs/49466604362/job/152285516717) | 1261 |
+| #1684 | [#1691](https://github.com/tzrea1-Q/WiseEff/pull/1691) | 6ab252860 | 346 | 1057178 | 816987 | [✓](https://github.com/tzrea1-Q/WiseEff/actions/runs/49466689755/job/152287005174) | 1396 |
+| #1685 | [#1693](https://github.com/tzrea1-Q/WiseEff/pull/1693) | 67d354f97 | 296 | 1057714 | 817008 | [✓](https://github.com/tzrea1-Q/WiseEff/actions/runs/49469954859/job/152297349389) | 1324 |
+| #1687 | [#1694](https://github.com/tzrea1-Q/WiseEff/pull/1694) | 3c976e5de | 294 | 1058097 | 817558 | [✓](https://github.com/tzrea1-Q/WiseEff/actions/runs/49473030088/job/152306606232) | 1182 |
+| #1688 A | [#1695](https://github.com/tzrea1-Q/WiseEff/pull/1695) | b37726fda | 266 | 1057876 | 817568 | [✓](https://github.com/tzrea1-Q/WiseEff/actions/runs/49475940347/job/152318230542) | 1408 |
+
+| #1683 | [#1690](https://github.com/tzrea1-Q/WiseEff/pull/1690) | 904b5e2d8 | 233 | 1053183 | 808079 | [✓](https://github.com/tzrea1-Q/WiseEff/actions/runs/49496164811/job/152386829608) | 1300 |
+| #1688 B | [#1697](https://github.com/tzrea1-Q/WiseEff/pull/1697) | c7925dbbf | 215 | 1053147 | 808085 | [✓](https://github.com/tzrea1-Q/WiseEff/actions/runs/49500943700/job/152405212469) | 1414 |
+
+The final code change passed 7,392 frontend tests, 9,006 backend tests, 44 visual checks, 56 accessibility checks, 227 consistency checks across two lanes and 4 smoke tests. The scripts and bridge suites passed 2,950 and 140 tests respectively, with 27 and 4 optional skips. PR #1696 only archives documentation and has separate documentation gates.
+
+## Visual change and rollback
+
+[The initial visual difference](https://github.com/tzrea1-Q/WiseEff/actions/runs/49466107315/job/152275341003) reflects the restored welcome heading and changes to the parameters page behind the assistant. With approval, #1690 replaced only the Linux `xiaoze-popup-open.png` at the existing tolerance. Removal of the last four primitives and shadcn followed the approval card migration. To roll back, revert the dependency cleanup first, restore the components and lockfile, run `npm ci`, then revert the affected screens in reverse dependency order. No database or authorization migration is needed.
+
+[The first #1697 run](https://github.com/tzrea1-Q/WiseEff/actions/runs/49500003836) applied migrations but failed during seeding because the catalog compiler had obtained ajv through the retired tooling. Reviewing dynamic imports also identified undici for proxy support. Each owner now declares the previously locked version. Workspace tests verify both entry points. When removing packages, check database seeding and non-browser entry points after a clean install.
+
+## Closeout review and maintenance decisions
+
+| Question | Evidence and limits |
+| --- | --- |
+| 1. Common controls | Lazy business pages default to Ant Design 6 within DesignProvider. The shell and specialist editors have separate constraints. |
+| 2. Page templates | Direct JSX opening tags in non-test TSX stayed at 24 AdminListPage, 7 SettingsFormPage, 11 NavigatorWorkbench and 5 OverviewPage sites across closeout. |
+| 3. Reuse | Start filtered lists from feedback administration, permission forms from review roles and side-by-side editing from the DTS workbench. Reuse layout, leave protection and error feedback. Pages own routes, queries and drafts. |
+| 4. Duplication | From 1791be7 to the final code revision, non-test TSX files containing `actionStyle(` rose from 217 to 233. Direct ConfirmDialog tags rose from 114 to 115. This shows reuse, though text searches cannot rule out similar implementations. |
+| 5. Dependencies | We retired nine primitives and shadcn. Seven files and Radix have specific callers. We found no further general control package safe to remove. We retain the shell button, empty state, scroll area, tooltip, select, view switch and tab panel. |
+| 6. Exceptions | Subtract 33 assistant, 45 parameter, 50 debugging (including session summary), 11 other business, 2 shell and 46 primitive uses from 402. The remaining 215 include 52 native buttons, 34 tables, 5 inputs, 20 legacy buttons, 16 tooltips, 5 selects, 5 empty states, 1 scroll area, 70 Radix sites and 7 file markers. Six have only test callers. Preserve file inputs, accessible navigation, streaming output, technical trees, dense tables and startup interactions as documented by caller. |
+| 7. Performance | No synchronous Ant at startup. First assistant open now incurs lazy loading. Administration still has a large first download. Compare entry, incremental bytes and interaction timings separately. Deployment measurements are pending. |
+| 8. Themes | Chromium covered both themes at 1440 × 900 and 1280 × 800 plus narrow overlays. Fixed dark link and tag contrast. Visual and accessibility results are limited to tested states. |
+| 9. Behavior | Regressions exposed a remounted version action during organization discovery, focusable pending fields, stale previews and late session results. Cover organization switches, read-only access, focus, retry, manual approval and separate deployment confirmation. No production writes or device operations. |
+| 10. Prevention | Per-file checks limit legacy sites, dynamic imports and missing layouts. Check global styles and the startup graph. CI retains keyboard, accessibility, visual and consistency coverage. New specialist semantics require review. |
+| 11. Rework and effort | The same 70 CSS sources fell from 1,057,526 to 1,053,147 bytes, down 4,379. Non-test TSX files importing Ant rose from 232 to 252. Reuse is broader. Matched implementation and regression hours, review cycles and reopen records remain unavailable. Use the verification matrix before drawing productivity conclusions. |
+
+## Production builds and browser sample
+
+Compare 1791be7 with the local integration of all seven code batches. After declaring the two runtime dependencies, we rebuilt and compared every browser artifact with the measured build. Generate manifests with the same Vite production command. Deduplicate static JS dependencies from each entry, gzip each file at level 9 and subtract the startup graph for lazy rows. Rows overlap and cannot be added. Chunks do not represent entire routes. The former assistant had no corresponding separate chunks. The approval row excludes the loaded conversation and measures code for the card only. No approval was submitted.
+
+| Entry or chunk | Baseline bytes | Integrated bytes |
+| --- | ---: | ---: |
+| Entry | 816657 | 808085 |
+| Project parameters | 337832 | 337844 |
+| Catalog chunk | 133379 | 133577 |
+| Administration and workbench | 900973 | 902956 |
+| Review roles chunk | 228319 | 228310 |
+| Change center | 165147 | 165528 |
+| Node debugging | 144421 | 145261 |
+| DTS reload | 164774 | 165325 |
+| Organization | 327802 | 328569 |
+| Knowledge | 140845 | 141630 |
+| Logs | 155725 | 156105 |
+| Skill workspace chunk | 230879 | 231506 |
+| Notification panel | 72186 | 72184 |
+| Conversation and header | — | 79505 |
+| Approval after conversation | — | 21724 |
+
+Headless Chromium 158 without GPU, 1440 × 900 light, uncompressed loopback assets and mocked same-origin API. Two projects. Run five rounds per block in baseline, candidate, candidate, baseline order. Use a new browser context per case and round, sharing one process per block. Measure from navigation, then from a return through an intermediate route in the same document. For the assistant measure both clicks on an already loaded page. Require visible controls and data for two consecutive frames. Values are medians with full ranges in milliseconds, ten samples per cell. Exercise the indicated interaction after timing. No network simulation or model latency.
+
+| Case | Baseline first | Integrated first | Baseline repeat | Integrated repeat |
+| --- | ---: | ---: | ---: | ---: |
+| Parameters, find last of 120 bindings | 656.5 (547–853.1) | 615.3 (554–924.5) | 155.1 (134.6–196.9) | 146.6 (130.5–251.3) |
+| Catalog, filter one definition and clear | 628.5 (420.3–759.2) | 614.1 (422.9–747.9) | 108.0 (80–327.8) | 88.5 (62.2–111.6) |
+| Empty workbench, dismiss creation | 534.0 (475.9–721.3) | 639.5 (487.1–833.5) | 109.0 (97.5–134.2) | 111.8 (90.9–322.3) |
+| Roles, filter 20 members and undo selection | 531.7 (467.3–757.3) | 538.0 (496.6–840.8) | 108.2 (83.6–131.3) | 121.2 (80.3–333.1) |
+| Skill, switch editors with two log lines | 649.2 (461.9–924.6) | 673.3 (465.1–861.3) | 113.6 (92.7–248.2) | 107.8 (87–261.8) |
+| Assistant, dismiss empty history with Esc | 73.2 (65–172.3) | 133.3 (96.8–136.6) | 52.9 (45.1–67.7) | 74.2 (66.4–189.8) |
+
+Median first workbench open rose by 105.5 ms. Repeat in isolation with ten pairs, a fresh browser per open and alternating order within pairs. Baseline 574.0 ms (527.6–783.9), integrated 540.3 ms (511.2–751.1). Both recorded 21 API responses, scripts went from 59 to 61. The direction changed between tests. Inspect network waterfalls in deployment. The assistant moved from bundled code to six scripts on first click. Its median rose by 60.1 ms on first open and 21.3 ms on repeat. Account for this cost alongside 8,572 fewer startup bytes and keep approval code out of the entry graph.
+
+Ranges include host scheduling and cache variability. Retain slow samples. These runs cannot establish a speedup in deployment. One of the first ten review-role cold opens repeated admin reads. All ten corrected samples had one admin summary and one cleanup read per visit, both initially and on return from the catalog. Check six cases separately at both desktop sizes in both themes. Isolated fixtures and component tests cover longer lists, permissions, approval and device risks separately. An empty configuration cannot represent large project editing.
+
+[CI smoke](https://github.com/tzrea1-Q/WiseEff/actions/runs/49466604362/job/152276889490) PARAM-HOME-001 queries the summary and hotspot APIs and verifies the browser view. [Visual CI](https://github.com/tzrea1-Q/WiseEff/actions/runs/49466689755/job/152277314233) applies 385 migrations in isolated PostgreSQL and seeds three projects with 120 bindings each. Some consistency cases intercept device and binding endpoints. Deployment networks, full catalogs, production approvals and hardware remain unmeasured. See the [verification matrix](../../developer/verification-matrix.md) for repeat conditions and effort records.
 
 ## Documentation Impact Matrix
 

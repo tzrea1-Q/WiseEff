@@ -695,7 +695,7 @@ Testing priorities:
 
 ## Design system for new work
 
-The [P2–P4 plan](exec-plans/active/2026-12-13-design-system.md) builds on the [pilot](exec-plans/active/2026-12-13-antd-pilot.md). Use Ant Design 6 for ordinary controls on new lazy business surfaces. Keep the app shell independent. Port an existing surface as a unit, including disabled, pending, error and recovery behavior. Preserve domain editors, data ownership, routes and authorization.
+The [P2–P4 plan](exec-plans/completed/2026-12-13-design-system.md) builds on the [pilot](exec-plans/completed/2026-12-13-antd-pilot.md). Use Ant Design 6 for ordinary controls on new lazy business surfaces. Keep the app shell independent. Port an existing surface as a unit, including disabled, pending, error and recovery behavior. Preserve domain editors, data ownership, routes and authorization.
 
 | Choose by task | Reuse | Reference and invariant |
 | --- | --- | --- |
@@ -772,3 +772,7 @@ Use the following exceptions only through their existing owners. The inventory c
 | view-switch, tab-panel | Route links, single-choice groups and tabs have distinct keyboard and history contracts. Pair tab IDs with panels and preserve mounted state where required. |
 
 Use the existing ModalDialog stack for focus and dismissal, ConfirmDialog for irreversible actions, DetailDrawer for side tasks and FormDialog for field groups. Keep the owner's pending, unsaved and permission checks. Prefer Ant controls inside DesignProvider on lazy screens. Keep semantic tables for dense comparisons. Do not regenerate the retired shadcn files. Tailwind handles Radix state and orientation selectors directly. Keep tw-animate-css for transitions, class-variance-authority for button and empty variants, clsx and tailwind-merge for class composition, and lucide-react for icons. Radix still supplies shell menus, navigation, keyboard selection and the workbench menu.
+
+### How to evaluate a migration
+
+Use the [closeout review](exec-plans/completed/2026-12-13-design-system.md) for the original inventory, per-owner exceptions, CI evidence and rollback order. Compare the same route and dataset on both revisions. A smaller initial bundle can move work to a later click. Measure both, including the first usable dialog and the return visit. Inventory counts describe maintenance scope. Collect independent review rounds, reopened issues and active time on comparable tasks before making a claim about productivity.

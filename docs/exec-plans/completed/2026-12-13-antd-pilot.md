@@ -1,6 +1,8 @@
 # WiseEff UI architecture and Ant Design pilot
 
-[中文](../../zh-CN/exec-plans/active/2026-12-13-antd-pilot.md) · Base ba9c265 · First release merged. See the [design system plan](2026-12-13-design-system.md).
+Archived · 2026-12-15 · [Acceptance record](https://github.com/tzrea1-Q/WiseEff/issues/1682)
+
+[中文](../../zh-CN/exec-plans/completed/2026-12-13-antd-pilot.md) · Base ba9c265 · First release merged. See the [design system plan](2026-12-13-design-system.md).
 
 ## Scope and decision
 
@@ -24,6 +26,10 @@ Reduce design rework by reusing layout, actions and feedback across new requirem
 Start with these patterns. Derive list, import, review, debugging and source templates from real use. Specify headings, actions, filtering, scrolling, empty and error states and unsaved guards. Preserve specialist file, tree and code controls. Avoid wrapping every primitive. Keep existing baselines.
 
 Use impact selection. Check light and dark, keyboard, popups, focus, long content and overflow at 1440×900 and dense layouts at 1280×800. Record component, browser fixture, real API and remote CI evidence separately. Do not infer long-term savings without measurements. Only frontend guidance and this plan need bilingual updates. User flows and server contracts remain unchanged.
+
+## Pilot follow-up
+
+The three pilot workflows continued into P4. Project reviewer assignments use a settings matrix and confirmation, definitions keep a single controlled draft through conflicts, and the parameter workbench keeps server paging and keyboard navigation. Reuse the templates for common structure and preserve these state contracts in the owner. See the [closeout review](2026-12-13-design-system.md) for the expanded scenarios, measurement method and outstanding deployment and effort data.
 
 ## Documentation Impact Matrix
 

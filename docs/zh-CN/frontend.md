@@ -514,7 +514,7 @@ VITE_WISEEFF_RUNTIME_MODE=mock npm test
 
 ## 新需求的设计体系
 
-按照 [P2–P4 计划](exec-plans/active/2026-12-13-design-system.md)延续[首轮试点](exec-plans/active/2026-12-13-antd-pilot.md)。新增按需加载的业务界面默认采用 Ant Design 6 通用控件。启动外壳保持独立。存量界面按功能完整迁移，覆盖禁用、等待、错误和恢复。专业编辑器、数据归属、路由和权限保持原样。
+按照 [P2–P4 计划](exec-plans/completed/2026-12-13-design-system.md)延续[首轮试点](exec-plans/completed/2026-12-13-antd-pilot.md)。新增按需加载的业务界面默认采用 Ant Design 6 通用控件。启动外壳保持独立。存量界面按功能完整迁移，覆盖禁用、等待、错误和恢复。专业编辑器、数据归属、路由和权限保持原样。
 
 | 任务 | 复用入口 | 参考与约束 |
 | --- | --- | --- |
@@ -591,3 +591,7 @@ jsdom 行为测试中，DesignProvider 启用 Ant Design 的 zeroRuntime，避�
 | view-switch、tab-panel | 路由链接、单选切换与标签页有不同的键盘和历史语义。标签与面板 ID 配对，按需保留挂载状态。 |
 
 弹层用 ModalDialog 管理焦点与关闭顺序，危险确认用 ConfirmDialog，侧向任务用 DetailDrawer，字段编辑用 FormDialog。业务层负责等待、未保存和权限保护。按需页面在 DesignProvider 内优先使用 Ant 控件，高密度对照可保留语义表格。请勿重新生成已移除的 shadcn 文件。Radix 的状态和方向由 Tailwind 直接选择。保留 tw-animate-css 实现过渡，class-variance-authority 管理按钮和空状态变体，clsx 与 tailwind-merge 组合样式，lucide-react 提供图标。外壳菜单、导航、键盘选择及工作台菜单仍使用 Radix。
+
+### 如何评价迁移效果
+
+[收尾复盘](exec-plans/completed/2026-12-13-design-system.md)列出原始清单、各调用方保留理由、CI 证据和回退顺序。比较两个版本时使用相同的路由和数据。入口减小可能把耗时推迟到第一次点击，同时测量入口、弹窗首次可用和再次打开。清单数量用于描述维护范围。评估效率时还需采集同类任务的评审轮次、重开记录和有效工时。
