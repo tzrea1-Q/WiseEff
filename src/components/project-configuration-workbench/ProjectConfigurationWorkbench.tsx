@@ -803,7 +803,16 @@ export function ProjectConfigurationWorkbench({
   const [switchSharedMember,setSwitchSharedMember]=useState<DtsConfigSetMemberFile|null>(null);
   const [conversionSource,setConversionSource]=useState<{configRevisionId:string;fileId:string;fileVersionId:string;sourceName:string}|undefined>();
   const resolvedOrganizationId = organizationId ?? selectedConfigSet?.organizationId ?? null;
-  const commandScope = JSON.stringify([resolvedOrganizationId, currentUserId, project.id, apiMode, canAdmin, canEdit]);
+  const commandOwner = JSON.stringify([organizationId ?? queryValue(search, "organizationId"), currentUserId, project.id, apiMode, canAdmin, canEdit]);
+  const commandScope = JSON.stringify([commandOwner, resolvedOrganizationId]);
+  // The first configuration read can supply the organization after the
+  // toolbar is already interactive. Keep its version trigger and live status
+  // mounted on hydration, but discard form state on actual scope changes.
+  const [toolbar, setToolbar] = useState({ owner: commandOwner, org: resolvedOrganizationId, key: 0 });
+  if (toolbar.owner !== commandOwner || toolbar.org !== resolvedOrganizationId) {
+    const hydrating = toolbar.owner === commandOwner && toolbar.org === null;
+    setToolbar({ owner: commandOwner, org: resolvedOrganizationId, key: hydrating ? toolbar.key : toolbar.key + 1 });
+  }
   const {
     session: configSetOpsSession,
     isCurrent: isCurrentCommand,
@@ -2101,7 +2110,7 @@ export function ProjectConfigurationWorkbench({
               pressed={inspectorOpen && inspectorLevel === "release"} disabled={!selectedConfigSet}
               onRetry={() => setReadinessRetry((value) => value + 1)} onOpenIssues={() => openInspector("release")} />}
         toolbar={(primaryAction) => <div className="configuration-workbench__toolbar-content">
-          <WorkbenchCommandBar key={commandScope} primaryAction={primaryAction}
+          <WorkbenchCommandBar key={toolbar.key} primaryAction={primaryAction}
         project={project}
         onLeave={handleLeaveWorkbench}
         returnLabel={sharedUsageReturnPath?"项目使用":undefined}

@@ -1,7 +1,7 @@
 import { Button, Input } from "antd";
 import { actionStyle } from "@/components/design-system/actionStyle";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
-import { useId, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { DropdownMenu } from "radix-ui";
 import { Check, ChevronDown, ChevronLeft, Download, FolderOpen, Layers2, Plus } from "lucide-react";
 import type { DtsConfigSet } from "@/application/ports/DtsStructuredRepository";
@@ -76,6 +76,18 @@ export function WorkbenchCommandBar({
   const [name, setName] = useState("");
   const [nameError, setNameError] = useState("");
   const creating = saving || pendingAction === "create-config-set";
+  useEffect(() => {
+    const input = nameRef.current;
+    const dialog = input?.closest<HTMLElement>('[role="dialog"]');
+    if (!createOpen || !input || !dialog || dialog.closest("[inert]")) return;
+    // A disabled control loses browser focus. Keep Esc and Tab in the
+    // current modal, then return to the preserved draft on validation error.
+    if (creating || !canAdmin) {
+      dialog.focus();
+    } else if (nameError && (document.activeElement === dialog || document.activeElement === document.body)) {
+      input.focus();
+    }
+  }, [canAdmin, createOpen, creating, nameError]);
   const requestClose = () => {
     if (!submitting.current && !creating) setCreateOpen(false);
   };
@@ -168,7 +180,7 @@ export function WorkbenchCommandBar({
           }
         }}>
           <label htmlFor={nameId}>配置名称<Input id={nameId} ref={field => { nameRef.current = field?.input ?? null; }}
-            readOnly={creating || !canAdmin} value={name} status={nameError ? "error" : undefined} aria-invalid={Boolean(nameError)}
+            disabled={creating || !canAdmin} value={name} status={nameError ? "error" : undefined} aria-invalid={Boolean(nameError)}
             aria-describedby={nameError ? "workbench-config-set-name-error" : undefined}
             onChange={(event)=>{setName(event.target.value);setNameError("");}} placeholder="例如：量产配置" /></label>
           {!canAdmin && <p role="status">当前项目只读，无法创建配置。</p>}
