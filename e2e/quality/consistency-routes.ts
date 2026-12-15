@@ -38,7 +38,7 @@ export const viewSwitchStyleExpectations: Readonly<Record<string, readonly ("pag
   "/parameter-admin/identity-mapping": ["page"],
   "/parameter-admin/spec-review": ["page"],
   "/parameter-admin/projects": ["page"],
-  "/parameter-admin/projects/aurora/review-roles": ["page"],
+  "/parameter-admin/projects/aurora/review-roles": ["section", "tabs"],
   "/parameter-changes?scope=review": ["tabs", "toggle-outline"],
   "/parameter-changes?scope=mine": ["tabs", "toggle-outline"],
   "/user-permissions": ["section", "tabs"]

@@ -18,12 +18,11 @@ import { Button, Tag } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
 import { ProjectConfigurationWorkbench } from "@/components/project-configuration-workbench/ProjectConfigurationWorkbench";
-import { ProjectReviewRolesPanel } from "./ProjectReviewRolesPanel";
+import { projectPermissionsPath } from "@/application/organization/organizationAdminPath";
 import { ProjectDefinitionRevisionsPanel } from "./ProjectDefinitionRevisionsPanel";
 import { createProjectRevisionAdoptionClient } from "@/infrastructure/http/projectRevisionAdoptionClient";
 import type { ApiClient } from "@/infrastructure/http/apiClient";
 import type { AuthContextDto } from "@/infrastructure/http/authClient";
-import { createUserGovernanceClient } from "@/infrastructure/http/userGovernanceClient";
 import { withOrganizationScope } from "@/infrastructure/http/organizationScope";
 import { createAuditClient } from "@/infrastructure/http/auditClient";
 import { migrateLegacyRoleId } from "@/domain/users/types";
@@ -74,7 +73,7 @@ export function parseParameterAdminNextProjectPath(pathname: string): {
 export type ProjectsOperationsPanelProps = {
   pathname: string;
   search: string;
-  onNavigate: (path: string) => void;
+  onNavigate: (path: string, options?: { replace?: boolean }) => void;
   state: PrototypeState;
   dispatch: Dispatch<AppAction>;
   parameterActions?: ParameterPageActions;
@@ -124,7 +123,6 @@ export function ProjectsOperationsPanel({
   const adoptionClient = useMemo(() => createProjectRevisionAdoptionClient(apiClient), [apiClient]);
   const canAdopt = isApiMode && Boolean(sessionRoles?.some(role => role.projectId === null &&
     (role.roleId === "platform-admin" || role.roleId === "admin")));
-  const governanceClient = useMemo(() => createUserGovernanceClient(apiClient), [apiClient]);
   const batchRollbackClient = useMemo(() => isApiMode ? createCanonicalBatchRollbackClient(apiClient) : undefined, [isApiMode, apiClient]);
   const refreshRecentAudits = useRefreshParameterAdminRecentAudits(apiClient);
 
@@ -179,10 +177,7 @@ export function ProjectsOperationsPanel({
   const routeQuery = new URLSearchParams(search);
   const organizationId = routeQuery.get("organizationId") || undefined;
   const listReturnPath = withOrganizationScope(resolveParamAdminProjectsReturnPath(search), organizationId);
-  const participationReturnPath = projectId && routeView === "review-roles" && routeQuery.get("from") === "project-participation"
-    ? withOrganizationScope(`/organization/projects?projectId=${encodeURIComponent(projectId)}`, organizationId)
-    : null;
-  const enterProject = (id: string, nextView: "configuration" | "review-roles" | "definition-revisions") => {
+  const enterProject = (id: string, nextView: "configuration" | "definition-revisions") => {
     const listPath = buildParamAdminProjectsPath(listSearch);
     onNavigate(withOrganizationScope(`/parameter-admin/projects/${encodeURIComponent(id)}/${nextView}${listPath === "/parameter-admin/projects" ? "" : `?returnTo=${encodeURIComponent(listPath)}`}`, organizationId));
   };
@@ -393,6 +388,14 @@ export function ProjectsOperationsPanel({
 
   const configurationOpen = Boolean(projectId && configurationRoute && !legacyView);
   const reviewRolesOpen = Boolean(projectId && routeView === "review-roles");
+  useEffect(() => {
+    if (!reviewRolesOpen || !projectId || !selectedProject || error) return;
+    onNavigate(projectPermissionsPath(projectId, {
+      review: true, organizationId,
+      returnTo: new URLSearchParams(search).get("from") === "project-participation"
+        ? undefined : resolveParamAdminProjectsReturnPath(search)
+    }), { replace: true });
+  }, [reviewRolesOpen, projectId, selectedProject, error, onNavigate, organizationId, search]);
   const adoptionOpen = Boolean(projectId && routeView === "definition-revisions");
   const projectsReady = !isApiMode || !canAdmin || projectsLoaded;
   const projectMissing = Boolean(projectId) && (configurationOpen || Boolean(legacyView) || reviewRolesOpen || adoptionOpen) && projectsReady && !error && !selectedProject;
@@ -446,7 +449,9 @@ export function ProjectsOperationsPanel({
               const row = rows.find((item) => item.id === id);
               if (row) { setArchiveError(""); setArchiveTarget({ id, name: projectPath(id, row.name, row.platformNames), archive }); }
             } : undefined}
-            onConfigureReviewRoles={(id) => enterProject(id, "review-roles")}
+            onOpenProjectPermissions={canAdmin && isApiMode ? id => onNavigate(projectPermissionsPath(id, {
+              organizationId, returnTo: buildParamAdminProjectsPath(listSearch)
+            })) : undefined}
             onAdoptDefinitions={canAdopt ? id => enterProject(id, "definition-revisions") : undefined}
             onManageFiles={(id) => enterProject(id, "configuration")}
             primaryActionLabel="配置工作台"
@@ -476,17 +481,7 @@ export function ProjectsOperationsPanel({
           projectId={projectId} projectName={selectedPath} client={adoptionClient}
           onBack={() => onNavigate(listReturnPath)} />
       ) : <p role="alert">采用定义修订需要使用管理员账号进入项目后台。</p> : null}
-      {reviewRolesOpen && !projectMissing && selectedProject && projectId ? (
-        <ProjectReviewRolesPanel
-          key={projectId}
-          userGovernanceClient={governanceClient}
-          projectId={projectId}
-          projectName={selectedPath}
-          backLabel={participationReturnPath ? "返回项目参与" : undefined}
-          onBack={() => onNavigate(participationReturnPath ?? listReturnPath)}
-          state={state}
-        />
-      ) : null}
+      {reviewRolesOpen && selectedProject && !error ? <p role="status">正在进入 {selectedPath} 的项目权限…</p> : null}
 
       {configurationOpen && !projectMissing && selectedProject && projectId ? (
         <ProjectConfigurationWorkbench

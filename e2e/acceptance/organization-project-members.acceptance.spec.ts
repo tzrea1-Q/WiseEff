@@ -58,10 +58,10 @@ test.describe("explicit project participation roster", () => {
     await expect(table.getByRole("row").filter({ hasText: "停用项目编辑者" })).toContainText("已停用");
     await expect(table.getByRole("button", { name: "修改 存量项目编辑者 的项目编辑角色", exact: true })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("project-members-1440.png"), animations: "disabled" });
-    await page.getByRole("button", { name: "配置项目审核职责" }).click();
+    await page.getByRole("tab", { name: "审核与合入" }).click();
     await expect(page.getByRole("heading", { name: "未绑定平台 / A 已有参与项目 项目审核角色配置", exact: true })).toBeVisible();
-    await expect(page).toHaveURL(/\/parameter-admin\/projects\/roster-ui-one\/review-roles\?.*organizationId=roster-ui-target/);
-    await page.getByRole("button", { name: "返回项目参与" }).click();
+    await expect(page).toHaveURL(/\/organization\/projects\?organizationId=roster-ui-target&projectId=roster-ui-one&tab=review/);
+    await page.getByRole("tab", { name: "成员与编辑权限" }).click();
     await expect(page.getByRole("combobox", { name: "选择项目" })).toContainText("A 已有参与项目");
     await expect(page.getByRole("region", { name: "当前操作组织" })).toContainText("项目参与目标组织");
 
@@ -111,7 +111,7 @@ test.describe("explicit project participation roster", () => {
     await expect(selector).toContainText("B 无参与项目");
     await page.getByRole("navigation", { name: "组织管理范围" }).getByRole("link", { name: "团队", exact: true }).click();
     await expect(page.getByRole("region", { name: "团队管理", exact: true })).toBeVisible();
-    await page.getByRole("navigation", { name: "组织管理范围" }).getByRole("link", { name: "项目参与", exact: true }).click();
+    await page.getByRole("navigation", { name: "组织管理范围" }).getByRole("link", { name: "项目权限", exact: true }).click();
     await expect(table).toContainText("存量项目编辑者");
     const identity = await page.request.get(apiRoute("/api/v1/me"), { headers });
     expect((await identity.json() as { organization: { id: string } }).organization.id).toBe("roster-ui-home");

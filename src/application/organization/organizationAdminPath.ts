@@ -19,8 +19,8 @@ export const ORGANIZATION_ADMIN_UI = {
   teamsSubtitle: "维护团队与成员分组",
   bridgesScope: "设备代理",
   integrationsScope: "集成凭据",
-  projectsScope: "项目参与",
-  projectsSubtitle: "管理项目参与者与编辑角色",
+  projectsScope: "项目权限",
+  projectsSubtitle: "按项目管理参数编辑、审核与合入权限",
   integrationsSubtitle: "管理组织机器凭据与技能绑定",
   bridgesSubtitle: "查看设备连接并管理配对",
   profileSubtitle: "查看组织信息并维护显示名称",
@@ -28,6 +28,23 @@ export const ORGANIZATION_ADMIN_UI = {
   profileMainAria: "组织管理",
   membersMainAria: "人员管理"
 } as const;
+
+export function projectPermissionsPath(projectId: string, options: {
+  review?: boolean; organizationId?: string; returnTo?: string;
+} = {}) {
+  const params = new URLSearchParams({ projectId });
+  if (options.review) params.set("tab", "review");
+  if (options.organizationId) params.set("organizationId", options.organizationId);
+  if (options.returnTo) params.set("returnTo", options.returnTo);
+  return `${ORGANIZATION_ADMIN_PROJECTS_PATH}?${params}`;
+}
+
+/** New-window links do not pass through the scoped SPA navigator. */
+export function projectReviewHref(projectId: string, search: string) {
+  return projectPermissionsPath(projectId, {
+    review: true, organizationId: new URLSearchParams(search).get("organizationId") ?? undefined
+  });
+}
 
 export function isOrganizationAdminPath(path: string) {
   return (

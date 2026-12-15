@@ -31,6 +31,7 @@ describe("view-switch consistency", () => {
       "/parameter-changes?scope=review", "/parameter-changes?scope=mine", "/parameters", "/user-permissions"
     ];
     expect(Object.keys(viewSwitchStyleExpectations).sort()).toEqual(auditPaths.sort());
+    expect(viewSwitchStyleExpectations["/parameter-admin/projects/aurora/review-roles"]).toEqual(["section", "tabs"]);
     expect(viewSwitchStyleExpectations["/user-permissions"]).toEqual(["section", "tabs"]);
     for (const path of auditPaths) {
       expect(consistencyRoutes.find((route) => route.path === path)?.required).toContain("viewSwitchSignatures");
@@ -74,7 +75,7 @@ describe("view-switch consistency", () => {
     ...["/debugging-admin", "/debugging-admin/nodes"].map((path) => [path, "section"]),
     ...["/parameter-admin", "/parameter-admin/specs",
       "/parameter-admin/specs/identity-mapping", "/parameter-admin/identity-mapping", "/parameter-admin/spec-review",
-      "/parameter-admin/projects", "/parameter-admin/projects/aurora/review-roles"].map((path) => [path, "page"])
+      "/parameter-admin/projects"].map((path) => [path, "page"])
   ])("enforces the migrated tier on %s: %s", (path, variant) => {
     expect(consistencyRoutes.find((route) => route.path === path)?.required).toContain("viewSwitchSignatures");
     for (const style of signatures) {

@@ -3,7 +3,7 @@ import { getPageByPath, getXiaozeContextSummary, navigationItems, utilityItems }
 
 describe("WiseEff prototype configuration", () => {
   it("describes the project participation route with project-specific guidance", () => {
-    expect(getPageByPath("/organization/projects")).toMatchObject({ path: "/organization/projects", subtitle: "管理项目参与者与编辑角色" });
+    expect(getPageByPath("/organization/projects")).toMatchObject({ path: "/organization/projects", title: "项目权限", subtitle: "按项目管理参数编辑、审核与合入权限" });
   });
   it("keeps the skill workspace deep link under the log-admin page gate", () => {
     expect(getPageByPath("/log-admin/skills/skill-charging")).toMatchObject({ key: "log-admin", path: "/log-admin/skills/skill-charging", title: "分析技能工作区" });

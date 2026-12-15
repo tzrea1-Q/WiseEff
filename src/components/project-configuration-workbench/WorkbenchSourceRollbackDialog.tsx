@@ -1,3 +1,4 @@
+import { projectReviewHref } from "@/application/organization/organizationAdminPath";
 import { Button, Checkbox, Input } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
@@ -297,7 +298,7 @@ export function WorkbenchSourceRollbackDialog({
           />
           {loadingReviewers ? <span role="status">正在加载审核人…</span> : null}
           {reviewersError ? <span role="alert">{reviewersError}</span> : null}
-          {!loadingReviewers && !reviewersError && !reviewers.length ? <span role="status">需要另一名软件审核人。<a href={`/parameter-admin/projects/${encodeURIComponent(batch.projectId)}/review-roles`} target="_blank" rel="noreferrer">配置审核角色</a></span> : null}
+          {!loadingReviewers && !reviewersError && !reviewers.length ? <span role="status">需要另一名软件审核人。<a href={projectReviewHref(batch.projectId, window.location.search)} target="_blank" rel="noreferrer">配置审核角色</a></span> : null}
         </label> : null}</>
       }
       onCancel={onCancel}
