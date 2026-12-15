@@ -588,8 +588,9 @@ describe("DtsParameterWorkbench", () => {
       "var(--navigator-workbench-pane-height)"
     );
     expect(declarationFor(styles, ".dts-parameter-workbench", "--dts-workbench-muted")).toBe(
-      "#52657d"
+      "var(--dts-palette-muted)"
     );
+    expect(declarationFor(styles, ":root", "--dts-palette-muted")).toBe("#52657d");
   });
 
   it("renders module-first headers and module navigator by default", () => {

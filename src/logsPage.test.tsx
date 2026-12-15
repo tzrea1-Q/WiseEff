@@ -3,8 +3,8 @@ import { useReducer } from "react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/features/agent/XiaozeProvider", () => ({
-  XiaozeProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+vi.mock("@/features/agent/XiaozeRuntimeSlot", () => ({ XiaozeRuntimeSlot: () => null }));
+vi.mock("@/features/agent/XiaozeInsightsBanner", () => ({
   XiaozeProactiveInsights: () => null
 }));
 

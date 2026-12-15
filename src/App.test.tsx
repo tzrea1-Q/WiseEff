@@ -2,8 +2,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 
-vi.mock("@/features/agent/XiaozeProvider", () => ({
-  XiaozeProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+vi.mock("@/features/agent/XiaozeRuntimeSlot", () => ({ XiaozeRuntimeSlot: () => null }));
+vi.mock("@/features/agent/XiaozeInsightsBanner", () => ({
   XiaozeProactiveInsights: () => null
 }));
 
@@ -2392,11 +2392,13 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
     const project = initialState.configDraft.projects[0]!;
     await selectControlOption(await screen.findByRole("combobox", { name: "项目范围" }), project.id);
     await waitFor(() => expect(range()).toHaveTextContent(project.name));
+    const previousControl = range();
     await act(async () => {
       window.history.pushState(null, "", "/parameter-home?organizationId=org-chargelab");
       window.dispatchEvent(new PopStateEvent("popstate"));
     });
     await waitFor(() => expect(range()).toHaveTextContent("全部项目"));
+    expect(previousControl).not.toBeInTheDocument();
     expect(scopedReads).toEqual([undefined, undefined]);
     await selectControlOption(range(), project.id);
     expect(range()).toHaveTextContent(project.name);
@@ -2442,12 +2444,12 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
     expect(screen.getByRole("region", { name: "项目参数" })).toBeInTheDocument();
   });
 
-  it("does not offer project creation on the project parameters page", () => {
+  it("does not offer project creation on the project parameters page", async () => {
     window.history.replaceState(null, "", "/parameters");
 
     renderAppForCurrentPath();
 
-    expect(screen.getByRole("region", { name: "项目参数" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "项目参数" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^新建项目$/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "新项目参数初始化" })).not.toBeInTheDocument();
   });
@@ -4273,6 +4275,27 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
       expect(screen.queryByRole("navigation", { name: "平台管理" })).not.toBeInTheDocument();
       await userEvent.click(managementTrigger);
       expect(within(screen.getByRole("navigation", { name: "平台管理" })).getByRole("link", { name: "组织管理", current: "page" })).toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("closes the drawer when leaving the mobile breakpoint and keeps it closed on return", () => {
+    const mobile = { matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() };
+    vi.stubGlobal("matchMedia", (query: string) => query === "(max-width: 768px)" ? mobile : {
+      matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn()
+    });
+    try {
+      window.history.replaceState(null, "", "/parameters");
+      renderAppForCurrentPath();
+      const toggle = screen.getByRole("button", { name: "打开导航菜单" });
+      fireEvent.click(toggle);
+      expect(toggle).toHaveAttribute("aria-expanded", "true");
+      const resize = mobile.addEventListener.mock.calls.at(-1)![1];
+      act(() => { mobile.matches = false; resize(); });
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
+      act(() => { mobile.matches = true; resize(); });
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
     } finally {
       vi.unstubAllGlobals();
     }

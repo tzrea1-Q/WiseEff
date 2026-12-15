@@ -1,0 +1,234 @@
+/*
+ * Global focus-visible baseline. Lives in @layer base so that (a) legacy
+ * unlayered rules that manage their own focus styles keep winning, and
+ * (b) Tailwind utility-driven focus rings (utilities layer) are not
+ * doubled up. Interactive elements without bespoke focus styles get a ring.
+ */
+@layer base {
+  :where(a[href], button, [role="button"], input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+}
+
+.compact-filter-control {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  height: var(--space-8);
+  min-height: var(--space-8);
+  padding: 0 var(--space-2);
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font: 400 var(--text-sm) / var(--leading-sm) var(--font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color var(--duration-fast) var(--ease-out);
+}
+
+.compact-filter-control:is(select) {
+  appearance: none;
+  padding-right: var(--space-6);
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: right var(--space-3) center, right var(--space-2) center;
+  background-size: var(--space-1) var(--space-1);
+  background-repeat: no-repeat;
+}
+
+.compact-filter-control:hover:not(:disabled) {
+  border-color: var(--border-strong);
+}
+
+.compact-filter-control:active:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.compact-filter-control:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+/*
+ * ── Button base contract ──────────────────────────────────────────────────
+ * The single source of `.button` geometry, surface, and interaction states
+ * (docs/design-docs/ui-design-system.md § Buttons, docs/FRONTEND.md § Button
+ * And Action Styling). Page scopes may only add placement/layout rules
+ * (margins, flex, width) or a documented functional override (icon-only
+ * square, compact table-inline height); redefining geometry per scope is a
+ * defect (FA-10). Focus-visible comes from the global @layer base ring.
+ */
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  font-family: var(--font-sans);
+  font-weight: 600;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out),
+    color var(--duration-fast) var(--ease-out);
+}
+
+.button:hover:not(:disabled) {
+  background: var(--surface-sunken);
+  border-color: var(--border-strong);
+}
+
+.button:active:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 8%, var(--surface));
+}
+
+.button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.button.primary {
+  color: var(--primary-foreground);
+  background: var(--primary);
+  border-color: var(--primary);
+}
+
+.button.primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+.button.primary:active:not(:disabled) {
+  background: var(--accent-pressed);
+  border-color: var(--accent-pressed);
+}
+
+/* `subtle` is the secondary treatment: same surface-and-border rest as the
+   base, declared explicitly so the variant contract is complete. */
+.button.subtle {
+  color: var(--text);
+  background: var(--surface);
+  border-color: var(--border);
+}
+
+.button.subtle:hover:not(:disabled) {
+  background: var(--surface-sunken);
+  border-color: var(--border-strong);
+}
+
+.button.ghost {
+  color: var(--text-secondary);
+  background: transparent;
+  border-color: transparent;
+}
+
+.button.ghost:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--surface-sunken);
+  border-color: transparent;
+}
+
+.bridge-target-picker__list [data-slot="button"][aria-pressed="true"],
+.bridge-target-picker__list [data-slot="button"][aria-pressed="true"]:hover:not(:disabled),
+.button.ghost[aria-pressed="true"],
+.button.subtle[aria-pressed="true"],
+.button.ghost[aria-pressed="true"]:hover:not(:disabled),
+.button.subtle[aria-pressed="true"]:hover:not(:disabled) {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 24%, transparent);
+}
+
+.button.danger {
+  color: var(--primary-foreground);
+  background: var(--danger);
+  border-color: var(--danger);
+}
+
+.button.danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 88%, black);
+  border-color: color-mix(in srgb, var(--danger) 88%, black);
+}
+
+.button.danger:active:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 76%, black);
+  border-color: color-mix(in srgb, var(--danger) 76%, black);
+}
+
+/* Size modifiers (sm 28 / md 32 default / lg 36). Defined for adoption;
+   callers are migrated opportunistically, not force-renamed. */
+.button,
+.button-size-md {
+  gap: var(--space-2);
+  min-height: var(--space-8);
+  padding: 0 var(--space-3);
+  font-size: var(--text-base);
+  line-height: var(--leading-base);
+}
+
+.button.sm,
+.button-size-sm {
+  gap: var(--space-1);
+  min-height: calc(var(--space-6) + var(--space-1));
+  padding: 0 var(--space-2);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+
+.button.lg,
+.button-size-lg {
+  gap: var(--space-2);
+  min-height: calc(var(--space-8) + var(--space-1));
+  padding: 0 var(--space-4);
+  font-size: var(--text-base);
+  line-height: var(--leading-base);
+}
+
+.button-size-xs {
+  gap: var(--space-1);
+  min-height: var(--space-6);
+  padding: 0 var(--space-1);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+}
+
+.button-icon {
+  width: var(--space-8);
+  padding: 0;
+}
+
+.button-icon.button-size-xs {
+  width: var(--space-6);
+}
+
+.button-icon.button-size-sm {
+  width: calc(var(--space-6) + var(--space-1));
+}
+
+.button-icon.button-size-lg {
+  width: calc(var(--space-8) + var(--space-1));
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  margin: 0;
+}
+
+body {
+  overflow: hidden;
+}

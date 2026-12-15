@@ -28,7 +28,7 @@ Catalog 定义修订对 `unit`、`examples`、`description` 区分字段省略�
 - `src/features/parameter-review/`：`ParameterReviewPage`、`ParameterSubmissionsPage`、提交历史 diff 与评审专用 UI 原子。样式在同目录 `parameter-review.css`（#479）。
 - `src/features/parameter-catalog/`：挂在 `/parameter-admin/specs` 的规范 Parameter definitions 页面模块（`CatalogPage`）。项目运营仍由 `ParameterAdminNextPage` 负责。
 - `src/features/parameter-catalog-governance/`：挂在同一 `CatalogPage` 上的 Registration、Review Queue、Proposal，以及 M1/M2 发布闭环（新增定义、新增主体及首批定义、文档/受支持语义修订）。
-- `src/components/project-configuration-workbench/`：配置工作台。样式在同目录 `configuration-workbench.css`（#484）；共享 `.workbench-page` / `.workbench-sheet` 仍在 `src/styles.css`。
+- `src/components/project-configuration-workbench/`：配置工作台。样式在同目录 `configuration-workbench.css`（#484）；共享 `.workbench-page` / `.workbench-sheet` 由 `src/styles.css` 分别从 `src/styles/account-home.css` 和 `src/styles/workbench-layout.css` 加载。
 - `src/features/product-feedback/`：应用壳层共享的 `FeedbackDialog` 与 `/feedback-admin` 反馈处理 UI。
 - `src/features/knowledge/`：知识库页面（`/knowledge` 与 `/knowledge-admin`:列表、分栏编辑器、文件上传、修订历史）。
 - `src/test/setup.ts`：Vitest DOM 初始化。
@@ -577,7 +577,7 @@ jsdom 行为测试中，DesignProvider 启用 Ant Design 的 zeroRuntime，避�
 1. 从 components/layout 选取页面模板。保留 SearchField、SelectControl、ColumnFilter、树选择器、ViewSwitch、ConfirmDialog 和既有消息通道。新增受控字段组可使用 Ant Form，避免嵌套表单和重复草稿。超出共享单选契约的新增选择需求可用 Ant Select。禁止业务代码直接使用原始 Modal、Drawer、静态消息、深层导入或全局重置。
 2. 将直接使用方登记到 scripts/design-system.ts 的 surfaces，通过具名导入在 DesignProvider 内使用控件。模板按文件直接引用，避免启动外壳加载 Ant。主题入口负责根变量、中文和弹层位置。主操作标注 data-primary-action="true"。只有现有能力确实不足时才扩展控件，并说明维护归属、键盘行为及测试。
 3. 运行 npm run ui:check 和 npm run build。scripts/ui-legacy-usage.json 按生产 TS 和 TSX 文件和类型限制旧组件直接导入和 JSX 用量，同时限制新增旧基础组件文件和 Page.tsx 布局例外。迁移时同步下调，禁止在不同控件或文件间挪用额度。文件命名和静态检查无法证明运行时主题覆盖或交互质量。浏览器需覆盖浅深主题、键盘、等待、空态与重试。
-4. 生产构建对入口的同步 JS 依赖去重，禁止包含 antd 与 Ant 图标。基于 fec080b 约 829 KiB 设置 860 KiB 初始上限，按 gzip 9 级留出正常构建波动。使用 vite build --manifest 单独统计各路由扣除入口后的同步依赖，共享分块不能累加。推广前另测真实首访速度。
+4. 生产构建对入口的同步 JS 依赖去重，禁止包含 antd 与 Ant 图标。入口上限为 600 KiB，按 gzip 9 级计算。业务范围就绪后，小泽运行时独立加载，样式保留在首屏层叠顺序中。测量登录后首访时还需单独统计聊天异步分块的传输量。使用 vite build --manifest 单独统计各路由扣除入口后的同步依赖，共享分块不能累加。推广前另测真实首访速度。
 
 ### 基础组件的保留边界（#1688）
 

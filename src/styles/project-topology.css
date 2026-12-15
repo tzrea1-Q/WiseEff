@@ -1,0 +1,386 @@
+/* Project topology workspace (Task 13) */
+.project-topology-workspace {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  width: 100%;
+}
+
+.project-topology-workspace__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.project-topology-workspace__toolbar [role="radiogroup"] {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.project-topology-workspace__breadcrumb {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.project-topology-workspace__panes {
+  display: grid;
+  grid-template-columns: minmax(180px, 240px) minmax(0, 1fr) minmax(240px, 320px);
+  gap: var(--space-3);
+  min-width: 0;
+  align-items: start;
+}
+
+.project-topology-workspace__panes > * {
+  min-width: 0;
+}
+
+.project-topology-workspace--tablet .project-topology-workspace__panes,
+.project-topology-workspace--mobile .project-topology-workspace__panes {
+  grid-template-columns: 1fr;
+}
+
+.project-topology-workspace__incomplete {
+  padding: var(--space-4);
+  border: 1px solid var(--outline);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--amber-700) 8%, var(--surface));
+}
+
+.project-topology-workspace__publish-block {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--destructive, var(--red-700)) 10%, transparent);
+  color: var(--foreground);
+}
+
+.project-topology-workspace__publish-block ul {
+  margin: var(--space-1) 0 0;
+  padding-left: 1.25rem;
+}
+
+.workbench-diagnostics {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.workbench-diagnostics--soft {
+  gap: var(--space-1);
+}
+
+.workbench-diagnostics__dangling {
+  margin: 0;
+  padding: var(--space-0-5) 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--dts-workbench-muted, #6b7c93);
+}
+
+.workbench-diagnostics__dangling-summary {
+  cursor: pointer;
+  list-style: none;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  font-weight: 400;
+  color: inherit;
+}
+
+.workbench-diagnostics__dangling-summary::-webkit-details-marker {
+  display: none;
+}
+
+.workbench-diagnostics__dangling-summary::before {
+  content: "▸";
+  display: inline-block;
+  width: 1em;
+  margin-right: 0.25em;
+  color: inherit;
+  opacity: 0.65;
+}
+
+.workbench-diagnostics__dangling[open] > .workbench-diagnostics__dangling-summary::before {
+  content: "▾";
+}
+
+.workbench-diagnostics__dangling-list,
+.workbench-diagnostics__other {
+  margin: var(--space-2) 0 0;
+  padding-left: 1.25rem;
+}
+
+.workbench-diagnostics__dangling-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-0-5) var(--space-2-5);
+  list-style: none;
+  padding-left: 1.1rem;
+  margin-top: var(--space-1-5);
+}
+
+.workbench-diagnostics__dangling-list code {
+  font-size: 0.75rem;
+  color: var(--dts-workbench-muted, #6b7c93);
+}
+
+.dts-parameter-workbench__footer {
+  margin-top: var(--space-2-5);
+  padding-top: var(--space-2);
+  border-top: 1px solid color-mix(in srgb, var(--dts-workbench-border, #d6dde8) 70%, transparent);
+}
+
+.project-topology-workspace__footer {
+  margin-top: var(--space-2-5);
+  padding-top: var(--space-2);
+  border-top: 1px solid color-mix(in srgb, var(--outline, #d6dde8) 70%, transparent);
+}
+
+.identity-mapping-review {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.identity-mapping-review__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.identity-mapping-review__item {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--border, #d4d4d8);
+  border-radius: var(--radius-md);
+  min-width: 0;
+}
+
+.identity-mapping-review__item :where(strong, p, li, label) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.identity-mapping-review__item header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.identity-mapping-review__task-kind {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--space-0-5) var(--space-2);
+  border-radius: var(--radius-full);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.identity-mapping-review__task-kind--identity-ambiguity {
+  color: #7c2d12;
+  background: #ffedd5;
+}
+
+.identity-mapping-review__task-kind--singleton-cardinality {
+  color: #7f1d1d;
+  background: #fee2e2;
+}
+
+.identity-mapping-review__singleton-guidance {
+  margin: 0;
+  padding: var(--space-2-5) var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid color-mix(in srgb, var(--outline, #d6dde8) 80%, transparent);
+  background: color-mix(in srgb, var(--surface-muted, #f4f4f5) 90%, transparent);
+}
+
+.topology-tree {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-1);
+  max-height: 480px;
+  overflow: auto;
+}
+
+.topology-tree__item {
+  width: 100%;
+  display: grid;
+  gap: var(--space-0-5);
+  text-align: left;
+  padding: var(--space-1-5) var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  cursor: pointer;
+}
+
+.topology-tree__item:hover,
+.topology-tree__item.is-selected {
+  border-color: var(--outline);
+  background: color-mix(in srgb, var(--app-primary) 8%, var(--surface));
+}
+
+.topology-tree__item code {
+  font-size: 0.8125rem;
+}
+
+.topology-tree__item small {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+}
+
+.topology-tree__item code,
+.topology-tree__item small {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.topology-tree__enablement-badge {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  margin-top: var(--space-0-5);
+  padding: 1px var(--space-1-5);
+  border-radius: var(--radius-full);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.topology-tree__enablement-badge.is-enabled {
+  color: #027a48;
+  background: color-mix(in srgb, #12b76a 16%, var(--surface));
+}
+
+.topology-tree__enablement-badge.is-disabled,
+.topology-tree__enablement-badge.is-nonstandard {
+  color: var(--red-700);
+  background: color-mix(in srgb, #f04438 14%, var(--surface));
+}
+
+.topology-tree__enablement-badge.is-unreachable {
+  color: #b54708;
+  background: color-mix(in srgb, #f79009 16%, var(--surface));
+}
+
+.topology-tree__blocker-link {
+  width: fit-content;
+  margin: 0 var(--space-2) var(--space-1-5);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--app-primary, #155eef);
+  font-size: 0.75rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.topology-tree__row {
+  display: grid;
+  gap: 0;
+}
+
+.binding-property-table {
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.binding-property-table table {
+  width: 100%;
+  min-width: 640px;
+  border-collapse: collapse;
+}
+
+.binding-property-table th,
+.binding-property-table td {
+  padding: var(--space-2);
+  border-bottom: 1px solid var(--outline);
+  text-align: left;
+  font-size: 0.875rem;
+}
+
+.binding-property-table tr {
+  cursor: pointer;
+}
+
+.binding-property-table tr.is-selected {
+  background: color-mix(in srgb, var(--app-primary) 8%, var(--surface));
+}
+
+.canonical-project-value-review {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  font-size: var(--text-base);
+}
+
+.canonical-project-value-review {
+  grid-column: 1 / -1;
+  padding: var(--space-4);
+  border: 1px solid var(--outline);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.canonical-project-value-review :is(header, article, section) {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.canonical-project-value-review > [role="tabpanel"]:not([hidden]) {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.canonical-project-value-review dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2) var(--space-4);
+}
+
+.canonical-project-value-review dt {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.canonical-project-value-review :is(code, pre, dd) {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.canonical-project-value-review__diff-text {
+  max-height: 40vh;
+  overflow: auto;
+  padding: var(--space-3);
+  border: var(--stroke-hairline) solid var(--outline);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+}
+
+/* ── Parameter workspace format counts ── */
+.parameter-workspace-format-switch__badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--space-5);
+  height: var(--space-5);
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-full);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  background: color-mix(in srgb, var(--text-muted) 12%, transparent);
+  color: inherit;
+}

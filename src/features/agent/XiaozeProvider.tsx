@@ -1,3 +1,4 @@
+import { XiaozePageContextRegistrar, type XiaozePageContextInput } from "./useXiaozePageContext";
 import type { ComponentProps, ReactNode } from "react";
 import { createContext, useContext, useEffect, useMemo } from "react";
 import {
@@ -7,13 +8,11 @@ import {
   CopilotChatView,
   CopilotKit
 } from "@copilotkit/react-core/v2";
-import { AgentInsightBar } from "@/components/AgentInsightBar";
 import { ErrorBoundary } from "@/components/common/ErrorBoundary";
 import { xiaozePromptDebugEnabled } from "@/infrastructure/http/runtimeMode";
 import { clearXiaozeAgentPendingTurn, createXiaozeHttpAgent } from "./xiaozeHttpAgent";
 import { XiaozeApprovalCard } from "./XiaozeApprovalCard";
 import { useXiaozeFrontendTools } from "./xiaozeFrontendTools";
-import { useXiaozeSuggestions } from "./useXiaozeSuggestions";
 import { XiaozeChatScrollView } from "./XiaozeChatScrollView";
 import { XiaozeCopilotPopup } from "./XiaozeCopilotPopup";
 import { XiaozePopupOpenPolicy } from "./XiaozePopupOpenPolicy";
@@ -63,6 +62,7 @@ const XIAOZE_POPUP_HEADER = {
 
 export type XiaozeProviderProps = {
   children: ReactNode;
+  page?: XiaozePageContextInput;
   userId?: string;
   organizationId?: string;
   homeOrganizationId?: string;
@@ -111,23 +111,11 @@ function XiaozeCopilotPopupHost({ userId, permissions }: Pick<XiaozeProviderProp
   );
 }
 
-export function XiaozeProactiveInsights({ enabled, organizationId }: { enabled: boolean; organizationId?: string }) {
-  const { insights, dismissedIds, dismiss } = useXiaozeSuggestions({ enabled, organizationId });
-  return (
-    <AgentInsightBar
-      eyebrow="小泽建议"
-      items={insights}
-      persistKey="xiaoze-proactive-insights"
-      dismissedIds={dismissedIds}
-      onDismiss={dismiss}
-    />
-  );
-}
-
-type EnabledXiaozeProviderProps = Pick<XiaozeProviderProps, "children" | "agentUrl" | "enableInspector" | "userId" | "organizationId" | "homeOrganizationId" | "permissions">;
+type EnabledXiaozeProviderProps = Pick<XiaozeProviderProps, "children" | "page" | "agentUrl" | "enableInspector" | "userId" | "organizationId" | "homeOrganizationId" | "permissions">;
 
 function EnabledXiaozeProvider({
   children,
+  page,
   userId,
   organizationId,
   homeOrganizationId,
@@ -147,6 +135,7 @@ function EnabledXiaozeProvider({
               <XiaozeTurnReplyProvider>
                 <XiaozeTurnStateProvider>
                   {children}
+                  {page && <XiaozePageContextRegistrar {...page} />}
                   <XiaozeRuntimeTools organizationId={organizationId} homeOrganizationId={homeOrganizationId} userId={userId} permissions={permissions} />
                   <XiaozeThreadController />
                   <XiaozePromptDebugRequestRegistrar />
@@ -166,13 +155,13 @@ function EnabledXiaozeProvider({
   );
 }
 
-export function XiaozeProvider({ enabled = true, children, agentUrl, enableInspector = false, userId, organizationId, homeOrganizationId, permissions }: XiaozeProviderProps) {
+export function XiaozeProvider({ enabled = true, children, page, agentUrl, enableInspector = false, userId, organizationId, homeOrganizationId, permissions }: XiaozeProviderProps) {
   if (!enabled) {
     return children;
   }
 
   return (
-    <EnabledXiaozeProvider key={`${userId ?? "anonymous"}:${organizationId ?? "home"}`} agentUrl={agentUrl} enableInspector={enableInspector} userId={userId} organizationId={organizationId} homeOrganizationId={homeOrganizationId} permissions={permissions}>
+    <EnabledXiaozeProvider page={page} key={`${userId ?? "anonymous"}:${organizationId ?? "home"}`} agentUrl={agentUrl} enableInspector={enableInspector} userId={userId} organizationId={organizationId} homeOrganizationId={homeOrganizationId} permissions={permissions}>
       {children}
     </EnabledXiaozeProvider>
   );

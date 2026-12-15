@@ -3,9 +3,8 @@ import type { Plugin } from "vite";
 
 type Chunk = { imports: readonly string[]; moduleIds: readonly string[]; code: string };
 
-// fec080b ships about 829 KiB compressed on first load. Allow normal build
-// variance, but never let a route-specific UI dependency move into startup.
-const maxEntryBytes = 860 * 1024;
+// Chat initializes independently after the authenticated shell is ready.
+const maxEntryBytes = 600 * 1024;
 
 export function checkEntryBudget(entries: string[], chunks: Map<string, Chunk>) {
   // Test fixtures are excluded from production UI counts. Check the entire
@@ -28,7 +27,7 @@ export function checkEntryBudget(entries: string[], chunks: Map<string, Chunk>) 
     chunk.imports.forEach(include);
   }
   entries.forEach(include);
-  if (bytes > maxEntryBytes) throw new Error("Initial JavaScript exceeds 860 KiB gzip: " + bytes + " bytes");
+  if (bytes > maxEntryBytes) throw new Error("Initial JavaScript exceeds 600 KiB gzip: " + bytes + " bytes");
   return bytes;
 }
 

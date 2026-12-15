@@ -1,0 +1,444 @@
+/*
+ * ── Design tokens ─────────────────────────────────────────────────────────
+ * Single authoritative token block. Raw color/size literals are allowed only
+ * here; everything else consumes var()/color-mix() over these tokens.
+ * Spec: docs/design-docs/ui-design-system.md
+ */
+:root {
+  color-scheme: light;
+  font-family: var(--font-sans);
+  background: var(--bg);
+  color: var(--text);
+
+  /* ── Typography ── */
+  --font-sans: "Geist Variable", -apple-system, BlinkMacSystemFont, "PingFang SC",
+    "HarmonyOS Sans SC", "Microsoft YaHei", "Noto Sans SC", "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas,
+    "Liberation Mono", monospace;
+  --font-code: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+
+  /* Type scale (size / line-height pairs) */
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-base: 13px;
+  --text-md: 14px;
+  --text-lg: 16px;
+  --text-xl: 20px;
+  --text-2xl: 24px;
+  --leading-xs: 16px;
+  --leading-sm: 18px;
+  --leading-base: 20px;
+  --leading-md: 22px;
+  --leading-lg: 24px;
+  --leading-xl: 28px;
+  --leading-2xl: 32px;
+  /* Keep Tailwind text-* utilities on the same scale (paired line-height ratios). */
+  /* Pixel leading, not calc(length / number): that division yields a length
+     (e.g. 18px / 12 = 1.5px) and collapses every Tailwind text-* line box. */
+  --text-xs--line-height: var(--leading-xs);
+  --text-sm--line-height: var(--leading-sm);
+  --text-base--line-height: var(--leading-base);
+  --text-lg--line-height: var(--leading-lg);
+  --text-xl--line-height: var(--leading-xl);
+  --text-2xl--line-height: var(--leading-2xl);
+
+  /* ── Semantic color ── */
+  /* Fixed swatches shared by the workbench, portalled dialogs and status callouts. */
+  --dts-palette-ink: #152238;
+  --dts-palette-muted: #52657d;
+  --dts-palette-accent: #075bc4;
+  --dts-palette-border: #dbe3ef;
+  --dts-palette-divider: #e8edf4;
+  --dts-palette-track: #d5e0ef;
+  --neutral-50: #f8fafc;
+  --neutral-600: #475569;
+  --amber-700: #b45309;
+  --amber-800: #92400e;
+  --red-700: #b42318;
+
+  --accent: #0052cc;
+  --accent-hover: color-mix(in srgb, var(--accent) 88%, #000);
+  --accent-pressed: #003d9b;
+  --nav-selected: #003d9b;
+  --accent-soft: #dae2ff;
+  --bg: #f7f8fc;
+  --surface: #ffffff;
+  --surface-raised: #ffffff;
+  --surface-sunken: #f7f9fc;
+  --border: #e2e8f0;
+  --table-row-border: #e7ecf7;
+  --border-strong: #cbd5e1;
+  --text: #0f172a;
+  --text-secondary: #334155;
+  --text-muted: #536277;
+  --success: #0d714d;
+  --success-soft: color-mix(in srgb, var(--success) 12%, white);
+  --warning: #965500;
+  --warning-soft: color-mix(in srgb, var(--warning) 12%, white);
+  --danger: #ba1a1a;
+  --danger-soft: #ffdad6;
+  --info: #036b9f;
+  --info-soft: color-mix(in srgb, var(--info) 12%, white);
+  --configuration-source-surface: var(--surface);
+  --configuration-source-surface-raised: var(--surface-sunken);
+  --configuration-source-outline: var(--border);
+  --configuration-source-text: var(--text);
+  --configuration-source-text-strong: var(--text);
+  --configuration-source-text-muted: var(--text-muted);
+  --configuration-source-text-secondary: var(--text-secondary);
+  --configuration-source-line-number: var(--configuration-source-text-muted);
+  --configuration-source-highlight: var(--accent);
+  --configuration-source-find: var(--warning-soft);
+  --configuration-source-find-active: var(--accent-soft);
+  --ring: color-mix(in srgb, var(--accent) 45%, transparent);
+  /* The one dialog dimming value (ui-design-system §Dialogs); ink-based in
+     light, black-based in dark (text flips light so it cannot derive dim). */
+  --backdrop-dim: color-mix(in srgb, var(--text) 40%, transparent);
+
+  /* ── Spacing (4px grid) ── */
+  /* Dense layouts use half steps on the same four-pixel grid. */
+  --space-0-5: 2px;
+  --space-1-5: 6px;
+  --space-2-5: 10px;
+  --space-3-5: 14px;
+  --space-4-5: 18px;
+  --space-5-5: 22px;
+  --space-7: 28px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+  --control-height-sm: 28px;
+  --control-height-md: var(--space-8);
+  --control-height-lg: 36px;
+  --overview-tile-min-width: 160px;
+  --overview-content-min-width: 400px;
+
+  --page-gutter: var(--space-6);
+  --log-analysis-label-tracking: 0.04em;
+  --admin-list-table-min-width: 1080px;
+  --admin-list-name-max-width: 240px;
+  --admin-list-detail-width: 520px;
+  --admin-list-role-control-width: 180px;
+  --admin-list-role-cell-width: 204px;
+  --settings-form-max-width: 960px;
+  --skill-integration-text-width: 32rem;
+  --skill-integration-number-width: 12rem;
+
+  /* ── Radius ── */
+  --radius-card: 10px;
+  --radius-panel: 14px;
+  --radius-window: 16px;
+  --shadow-focus-soft: 0 0 0 3px color-mix(in srgb, var(--accent) 10%, transparent);
+  --ring-outline: 0 0 0 2px var(--ring);
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-full: 999px;
+  --view-switch-font-weight: 600;
+  --view-switch-border-width: 1px;
+  --stroke-hairline: 1px;
+  --view-switch-focus-width: 2px;
+  --view-switch-disabled-opacity: 0.5;
+
+  /* ── Elevation ── */
+  --shadow-1: 0 1px 2px rgba(15, 23, 42, 0.06), 0 0 0 1px rgba(15, 23, 42, 0.04);
+  --shadow-2: 0 8px 24px rgba(15, 23, 42, 0.08);
+  --shadow-3: 0 24px 56px rgba(15, 23, 42, 0.18), 0 8px 20px rgba(15, 23, 42, 0.08);
+  /* Legacy shadow aliases (near-equivalent strength to the retired one-offs). */
+  --shadow: var(--shadow-2);
+  --shadow-soft: var(--shadow-2);
+  --shadow-sheet-above: 0 -12px 30px color-mix(in srgb, var(--text) 16%, transparent);
+  --shadow-status-warning: inset 3px 0 0 var(--warning);
+  --shadow-status-accent: inset 3px 0 0 var(--accent);
+  --shadow-status-accent-light: inset 3px 0 0 color-mix(in srgb, var(--accent) 65%, var(--surface));
+  --ring-soft: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent);
+  --ring-outline: 0 0 0 1px color-mix(in srgb, currentColor 18%, transparent);
+  --ring-secondary: 0 0 0 3px var(--secondary-soft);
+  --ring-accent: 0 0 0 var(--space-1) color-mix(in srgb, var(--accent) 16%, transparent);
+  --ring-pulse-start: 0 0 0 0 color-mix(in srgb, var(--accent) 24%, transparent);
+  --ring-pulse-end: 0 0 0 var(--space-2) color-mix(in srgb, var(--accent) 0%, transparent);
+
+  /* ── Motion ── */
+  --duration-fast: 120ms;
+  --duration-base: 160ms;
+  --duration-slow: 240ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.45, 0, 0.25, 1);
+
+  /*
+   * ── Z-index ladder ──
+   * App layers below, overlay scale above. Declared in one place so a new
+   * dialog does not need to invent another number and accidentally land under
+   * the Xiaoze launcher. Order: sticky < topbar < sidebar < dropdown, then
+   * Xiaoze FAB < Xiaoze modeless popup < dialog < nested dialog < Xiaoze approval
+   * < global toast.
+   */
+  --z-content-base: 0;
+  --z-content: 1;
+  --z-content-sticky: 2;
+  --z-content-panel: 3;
+  --z-content-toolbar: 4;
+  --z-content-menu: 5;
+  --z-content-overlay: 10;
+  --z-sticky: 20;
+  --z-topbar: 30;
+  --z-drawer-backdrop: 35;
+  --z-sidebar: 40;
+  --z-dropdown: 60;
+  --z-xiaoze-fab: 1100;
+  --z-workbench-sheet: 1120;
+  --z-xiaoze-popup: 1140;
+  --z-modal-backdrop: 1150;
+  --z-modal-backdrop-nested: 1160;
+  --z-xiaoze-approval: 1250;
+  --z-toast: 1350;
+
+  /* ── Layout ── */
+  --sidebar-width: 256px;
+  --topbar-height: 64px;
+  --module-navigator-min-width: 15rem;
+  --module-navigator-max-width: min(32.5rem, 42vw);
+  --module-navigator-disclosure-size: 28px;
+  --navigator-workbench-navigator-width: 18rem;
+  --navigator-workbench-navigator-cap: var(--module-navigator-max-width);
+  --navigator-workbench-collapsed-width: var(--space-10);
+  --navigator-workbench-inspector-width: 20rem;
+  --navigator-workbench-gap: var(--space-3);
+  --navigator-workbench-toolbar-padding: var(--space-3);
+  --navigator-workbench-pane-height: min(670px, calc(100vh - 230px));
+  --navigator-workbench-scroll-rail-height: 14px;
+  --bridge-guide-width: 30rem;
+  --dts-workbench-table-min-width: 680px;
+  --dts-workbench-scrollbar-width: var(--space-3);
+  --dts-workbench-table-actions-width: var(--space-10);
+  --dts-workbench-table-columns-without-selection: minmax(0, .9fr) minmax(0, 1.2fr) minmax(0, .9fr) minmax(0, 1.15fr) calc(var(--space-16) + var(--space-1)) var(--dts-workbench-table-actions-width);
+  --dts-workbench-table-columns: calc(var(--space-8) + var(--space-1)) var(--dts-workbench-table-columns-without-selection);
+  --dts-workbench-table-columns-without-description: minmax(0, .9fr) minmax(0, .9fr) minmax(0, 1.15fr) calc(var(--space-16) + var(--space-1)) var(--dts-workbench-table-actions-width);
+  --configuration-workbench-panel-width: 360px;
+  --configuration-workbench-readiness-width: min(var(--configuration-workbench-panel-width), 40vw);
+  --configuration-workbench-identity-width: min(var(--configuration-workbench-panel-width), 70vw);
+  --configuration-workbench-project-width: min(var(--configuration-workbench-panel-width), 25vw);
+  --configuration-workbench-config-select-width: 188px;
+  --configuration-workbench-config-select-min-width: 130px;
+  --configuration-workbench-identity-min-width: 220px;
+  --configuration-workbench-menu-min-width: 148px;
+  --configuration-workbench-menu-max-width: min(240px, calc(100vw - var(--space-6)));
+  --configuration-workbench-create-dialog-width: 420px;
+  --configuration-workbench-search-results-height: 10rem;
+  --configuration-workbench-version-width: 180px;
+  --configuration-workbench-empty-min-height: 180px;
+  --configuration-workbench-empty-max-width: 500px;
+  --configuration-workbench-inspector-label-width: 92px;
+  --configuration-workbench-tasks-height: min(250px, 40%);
+  --configuration-workbench-compact-project-clearance: 110px;
+  --configuration-workbench-compact-metadata-width: 150px;
+  --configuration-workbench-rollback-dialog-width: min(720px, calc(100vw - var(--space-12)));
+  --configuration-workbench-meta-tracking: 0.05em;
+  --configuration-workbench-title-tracking: 0.01em;
+  --configuration-workbench-source-tracking: 0.04em;
+
+  /* ── Legacy palette (kept as-is until surfaces migrate; do not extend) ── */
+  --surface-low: #f0f3ff;
+  --surface-mid: #e7eeff;
+  --surface-high: #d7e3fb;
+  --surface-bright: #f9f9ff;
+  --app-muted: #434654;
+  --outline-strong: #4d5668;
+  --app-secondary: #00687b;
+  --secondary-container: #50dcff;
+  --secondary-soft: #afecff;
+  --tertiary: #314367;
+  --tertiary-soft: #d7e2ff;
+  --amber: #a05b00;
+  --amber-soft: rgba(160, 91, 0, 0.14);
+  /* Risk hues align with status/chart tokens (kept as aliases for the two
+     CSS-drawn risk charts; drop with their consumers). */
+  --risk-high: var(--danger);
+  --risk-medium: var(--warning);
+  --risk-low: var(--chart-1);
+
+  /* ── Legacy aliases (bridge onto semantic tokens; migrate consumers, then drop) ── */
+  --app-primary: var(--primary);
+  --primary-container: var(--accent);
+  --primary-soft: var(--accent-soft);
+  --outline: var(--border-strong);
+  --app-border: var(--border);
+  --app-surface: var(--surface);
+  --app-text: var(--text);
+  --app-ink: var(--text);
+  --ink: var(--text);
+  --border-subtle: var(--border);
+  --surface-muted: var(--surface-sunken);
+  --status-success: var(--success);
+  --status-danger: var(--danger);
+  --focus: var(--ring);
+
+  /* ── App shell chrome (sidebar / topbar / canvas; dark values in .dark) ──
+     Scoped tokens for the shell's bespoke light values so the dark theme can
+     re-skin the chrome without touching component rules. */
+  --shell-canvas: radial-gradient(circle at 65% 8%, rgba(80, 220, 255, 0.16), transparent 30%),
+    linear-gradient(180deg, #f9f9ff 0%, #f4f7ff 100%);
+  --shell-sidebar-bg: #f6f8ff;
+  --shell-sidebar-border: #dfe5f3;
+  --shell-nav-text: #566070;
+  --shell-topbar-shadow: 0 4px 16px rgba(16, 28, 45, 0.04);
+  --feedback-entry-bg: #e8f7fb;
+  --feedback-entry-bg-hover: #dff3f8;
+  --feedback-entry-text: #003d74;
+  --feedback-entry-text-hover: #002d59;
+
+  /* ── Xiaoze assistant tokens ── */
+  --xiaoze-brand: var(--app-primary);
+  --xiaoze-accent: var(--app-secondary);
+  --xiaoze-surface-muted: #eef3ff;
+  --xiaoze-border: rgba(0, 61, 155, 0.12);
+  --xiaoze-border-strong: rgba(0, 61, 155, 0.22);
+  --xiaoze-shadow: 0 28px 56px rgba(0, 32, 96, 0.18);
+  --xiaoze-shadow-soft: 0 10px 24px rgba(0, 61, 155, 0.08);
+  --xiaoze-radius-md: 12px;
+  --xiaoze-radius-sm: 6px;
+  --xiaoze-welcome-copy-width: 270px;
+
+  /* ── utility keys (alias the semantic tokens; never a second palette) ── */
+  --background: var(--bg);
+  --foreground: var(--text);
+  --card: var(--surface);
+  --card-foreground: var(--text);
+  --popover: var(--surface-raised);
+  --popover-foreground: var(--text);
+  --primary: var(--accent);
+  --primary-foreground: #ffffff;
+  --secondary: var(--surface-sunken);
+  --secondary-foreground: var(--text);
+  --muted: var(--surface-sunken);
+  --muted-foreground: var(--text-muted);
+  --accent-foreground: var(--text);
+  --destructive: var(--danger);
+  --input: var(--border);
+  /*
+   * Categorical chart ramp: accent-anchored, neighbouring hues (teal / violet /
+   * sky) plus one neutral closer. All read ≥3:1 against --surface (chart-1/2/3/5
+   * ≥4.5:1). Consumed via src/domain/format/chartTheme.ts.
+   */
+  --chart-1: var(--accent);
+  --chart-2: #0e7490;
+  --chart-3: #7c3aed;
+  --chart-4: #0284c7;
+  --chart-5: #64748b;
+  --radius: 0.625rem;
+  --sidebar: var(--surface);
+  --sidebar-foreground: var(--text);
+  --sidebar-primary: var(--accent);
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: var(--accent-soft);
+  --sidebar-accent-foreground: var(--text);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+}
+
+/*
+ * ── Dark theme ────────────────────────────────────────────────────────────
+ * Complete dark derivation of the semantic token layer, activated by the
+ * `dark` class on <html> (src/application/theme/themeController.ts — wiring
+ * only, no user-facing switch yet; shipping is a separate decision).
+ *
+ * Only the semantic roles and the few raw-literal keys from :root are
+ * re-declared; every alias defined as var()/color-mix() over these roles
+ * (utility keys, legacy bridges, --risk-*, soft tints) re-resolves
+ * automatically. Raw color literals are allowed only here and in :root.
+ *
+ * Derivation rules (docs/design-docs/ui-design-system.md § Color):
+ * - Neutrals stay in the same slate hue family as light, inverted in value.
+ * - Accent, status colors, and the chart ramp brighten one step so text-on-
+ *   dark keeps ≥4.5:1 (accent #4c8dff ≈ 5.5:1 on --bg; muted text ≥4.5:1 on
+ *   --surface).
+ * - Accent/danger fills keep --primary-foreground readable by flipping it to
+ *   a near-black ink (bright fill + dark label, ≈5:1).
+ * - Shadows deepen (higher alpha black + faint light hairline) because
+ *   ambient shadows vanish on dark surfaces.
+ */
+.dark {
+  color-scheme: dark;
+
+  /* Semantic roles */
+  --accent: #4c8dff;
+  --accent-hover: color-mix(in srgb, var(--accent) 88%, #fff);
+  --accent-pressed: #3a72d9;
+  --nav-selected: #4c8dff;
+  --accent-soft: color-mix(in srgb, var(--accent) 16%, var(--bg));
+  --bg: #0b1220;
+  --surface: #0f172a;
+  --surface-raised: #172136;
+  --surface-sunken: #0d1526;
+  --border: #27334a;
+  --table-row-border: var(--border);
+  --border-strong: #3b4a68;
+  --text: #e8ecf4;
+  --text-secondary: #b7c1d4;
+  --text-muted: #8b99b3;
+  --success: #10b981;
+  --success-soft: color-mix(in srgb, var(--success) 18%, var(--surface));
+  --warning: #f59e0b;
+  --warning-soft: color-mix(in srgb, var(--warning) 18%, var(--surface));
+  --danger: #f87171;
+  --danger-soft: color-mix(in srgb, var(--danger) 18%, var(--surface));
+  --info: #38bdf8;
+  --info-soft: color-mix(in srgb, var(--info) 18%, var(--surface));
+  --ring: color-mix(in srgb, var(--accent) 55%, transparent);
+  --backdrop-dim: rgba(0, 0, 0, 0.6);
+
+  /* Elevation */
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.05);
+  --shadow-2: 0 8px 24px rgba(0, 0, 0, 0.5);
+  --shadow-3: 0 24px 56px rgba(0, 0, 0, 0.62), 0 8px 20px rgba(0, 0, 0, 0.45);
+
+  /* Legacy palette (same roles as the :root block, dark values) */
+  --surface-low: color-mix(in srgb, var(--accent) 10%, var(--bg));
+  --surface-mid: color-mix(in srgb, var(--accent) 16%, var(--bg));
+  --surface-high: color-mix(in srgb, var(--accent) 24%, var(--bg));
+  --surface-bright: var(--surface-raised);
+  --app-muted: #a9b3c6;
+  --outline-strong: #55648a;
+  --app-secondary: #35c0d9;
+  --secondary-container: #0a4a5e;
+  --secondary-soft: color-mix(in srgb, var(--app-secondary) 18%, var(--surface));
+  --tertiary: #9fb3e8;
+  --tertiary-soft: color-mix(in srgb, var(--tertiary) 16%, var(--surface));
+  --amber: #eba53f;
+  --amber-soft: rgba(235, 165, 63, 0.16);
+  /* App shell chrome */
+  --shell-canvas: radial-gradient(circle at 65% 8%, color-mix(in srgb, var(--app-secondary) 7%, transparent), transparent 30%),
+    linear-gradient(180deg, var(--bg) 0%, var(--bg) 100%);
+  --shell-sidebar-bg: var(--surface-sunken);
+  --shell-sidebar-border: var(--border);
+  --shell-nav-text: var(--text-secondary);
+  --shell-topbar-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+  --feedback-entry-bg: color-mix(in srgb, var(--app-secondary) 12%, var(--surface));
+  --feedback-entry-bg-hover: color-mix(in srgb, var(--app-secondary) 18%, var(--surface));
+  --feedback-entry-text: var(--text);
+  --feedback-entry-text-hover: var(--text);
+
+  /* Xiaoze assistant */
+  --xiaoze-surface-muted: color-mix(in srgb, var(--accent) 12%, var(--bg));
+  --xiaoze-border: rgba(140, 172, 255, 0.16);
+  --xiaoze-border-strong: rgba(140, 172, 255, 0.3);
+  --xiaoze-shadow: 0 28px 56px rgba(0, 0, 0, 0.6);
+  --xiaoze-shadow-soft: 0 10px 24px rgba(0, 0, 0, 0.45);
+
+  /* Raw-literal utility keys (everything else re-derives via :root aliases) */
+  --primary-foreground: #081226;
+  --sidebar-primary-foreground: #081226;
+
+  /* Categorical chart ramp, brightened one step (chart-1 follows --accent) */
+  --chart-2: #22b8cf;
+  --chart-3: #a78bfa;
+  --chart-4: #38bdf8;
+  --chart-5: #94a3b8;
+}

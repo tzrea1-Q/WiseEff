@@ -2,11 +2,27 @@
   "description": "Ratchet baseline for `npm run ui:check`. Counts may only go down: when a rule's live count drops below its baseline, run `npm run ui:check -- --update-baseline` in the same change. Rules at 0 are hard-forbidden and must never ratchet up. Structure: rule id -> { count, note?, files? }.",
   "rules": {
     "raw-color": {
-      "count": 303,
+      "count": 247,
       "note": "Stock from the pre-P3 monolith; P3 (motion/chart/dark wiring) reduces it in parallel. Ratchet down after each merge.",
       "files": {
         "src/linear-template/linear-template.css": 35,
-        "src/styles.css": 268
+        "src/styles/account-home.css": 13,
+        "src/styles/admin-controls.css": 2,
+        "src/styles/admin-shell.css": 2,
+        "src/styles/assistant.css": 28,
+        "src/styles/audit.css": 1,
+        "src/styles/debugging.css": 6,
+        "src/styles/device-reload.css": 9,
+        "src/styles/dialogs.css": 41,
+        "src/styles/dts-workbench.css": 57,
+        "src/styles/feedback.css": 4,
+        "src/styles/module-admin.css": 14,
+        "src/styles/module-mapping.css": 1,
+        "src/styles/navigation.css": 1,
+        "src/styles/parameter-tables.css": 8,
+        "src/styles/permissions.css": 4,
+        "src/styles/project-topology.css": 17,
+        "src/styles/workbench-layout.css": 4
       }
     },
     "raw-z-index": {
@@ -14,7 +30,14 @@
       "note": "73 CSS declarations plus ColumnFilter.tsx zIndex literals (FA-06); migrate to the var(--z-*) ladder.",
       "files": {
         "src/linear-template/linear-template.css": 1,
-        "src/styles.css": 19
+        "src/styles/account-home.css": 1,
+        "src/styles/dts-workbench.css": 2,
+        "src/styles/module-admin.css": 2,
+        "src/styles/module-mapping.css": 2,
+        "src/styles/parameter-import.css": 1,
+        "src/styles/parameter-tables.css": 8,
+        "src/styles/project-init.css": 2,
+        "src/styles/workbench-layout.css": 1
       }
     },
     "raw-font-size": {
@@ -22,32 +45,70 @@
       "note": "Stock outside the type scale; migrate to var(--text-xs..2xl).",
       "files": {
         "src/linear-template/linear-template.css": 9,
-        "src/styles.css": 29
+        "src/styles/account-home.css": 5,
+        "src/styles/dialogs.css": 1,
+        "src/styles/dts-workbench.css": 2,
+        "src/styles/feedback.css": 1,
+        "src/styles/knowledge.css": 1,
+        "src/styles/module-admin.css": 7,
+        "src/styles/navigation.css": 2,
+        "src/styles/project-topology.css": 7,
+        "src/styles/responsive.css": 3
       }
     },
     "raw-shadow": {
-      "count": 61,
+      "count": 51,
       "note": "Stock outside var(--shadow-1..3)/var(--ring); migrate to elevation tokens.",
       "files": {
         "src/linear-template/linear-template.css": 8,
-        "src/styles.css": 53
+        "src/styles/account-home.css": 5,
+        "src/styles/assistant.css": 11,
+        "src/styles/debugging.css": 3,
+        "src/styles/dialogs.css": 8,
+        "src/styles/dts-workbench.css": 6,
+        "src/styles/navigation.css": 2,
+        "src/styles/parameter-tables.css": 5,
+        "src/styles/permissions.css": 1,
+        "src/styles/project-init.css": 1,
+        "src/styles/workbench-layout.css": 1
       }
     },
     "raw-spacing": {
-      "count": 457,
+      "count": 116,
       "note": "Off-grid spacing stock after wave 3 exact --space-* burn; ratchet down as rem/em/off-grid px are migrated.",
       "files": {
         "src/features/agent/xiaozeAssistantMarkdown.css": 1,
         "src/linear-template/linear-template.css": 24,
-        "src/styles.css": 432
+        "src/styles/account-home.css": 3,
+        "src/styles/admin-controls.css": 3,
+        "src/styles/assistant.css": 7,
+        "src/styles/audit.css": 1,
+        "src/styles/debugging.css": 5,
+        "src/styles/device-reload.css": 1,
+        "src/styles/dialogs.css": 8,
+        "src/styles/drafts.css": 3,
+        "src/styles/dts-workbench.css": 21,
+        "src/styles/feedback.css": 1,
+        "src/styles/knowledge.css": 9,
+        "src/styles/module-admin.css": 7,
+        "src/styles/navigation.css": 2,
+        "src/styles/parameter-import.css": 1,
+        "src/styles/parameter-tables.css": 7,
+        "src/styles/project-init.css": 2,
+        "src/styles/project-topology.css": 5,
+        "src/styles/workbench-layout.css": 5
       }
     },
     "raw-radius": {
-      "count": 58,
+      "count": 14,
       "note": "Off-grid radius stock after wave 3 exact --radius-* burn; ratchet down as non-token radii are migrated.",
       "files": {
         "src/linear-template/linear-template.css": 1,
-        "src/styles.css": 57
+        "src/styles/account-home.css": 1,
+        "src/styles/assistant.css": 7,
+        "src/styles/dialogs.css": 2,
+        "src/styles/dts-workbench.css": 2,
+        "src/styles/knowledge.css": 1
       }
     },
     "ease-keyword": {

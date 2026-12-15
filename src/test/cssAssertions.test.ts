@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { declarationsFor, hasAtRule, parseCssRules } from "./cssAssertions";
+import { declarationsFor, hasAtRule, hasRule, parseCssRules, readStylesheet } from "./cssAssertions";
 
 describe("cssAssertions", () => {
   it("keeps declaration queries stable across whitespace and declaration order", () => {
@@ -29,4 +29,10 @@ describe("cssAssertions", () => {
     expect(hasAtRule(css, "@keyframes retiredPulse")).toBe(false);
     expect(parseCssRules(css).map((rule) => rule.selector)).toEqual(["from", "to"]);
   });
+});
+
+it("loads theme and dialog declarations through the shared stylesheet entry", () => {
+  const sheet = readStylesheet("src/styles.css");
+  expect(declarationsFor(sheet, ":root")["--space-2-5"]).toBe("10px");
+  expect(hasRule(sheet, ".modal-card--lg")).toBe(true);
 });

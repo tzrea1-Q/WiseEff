@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ReactNode } from "react";
-vi.mock("@/features/agent/XiaozeProvider", () => ({ XiaozeProvider: ({ children }: { children: ReactNode }) => <>{children}</>, XiaozeProactiveInsights: () => null }));
+vi.mock("@/features/agent/XiaozeRuntimeSlot", () => ({ XiaozeRuntimeSlot: () => null }));
+vi.mock("@/features/agent/XiaozeInsightsBanner", () => ({ XiaozeProactiveInsights: () => null }));
 vi.mock("@copilotkit/react-core/v2", () => ({ useAgentContext: vi.fn() }));
 import App from "./App";
 import { PageRouter } from "./app/routes";

@@ -19,7 +19,7 @@ import { userAccountIdentifier } from "@/features/account/userAccountIdentifier"
 import { ToastProvider } from "@/components/common/toast/ToastProvider";
 import { TopBarNotifications } from "./components/notifications/TopBarNotifications";
 import { createStateBackedNotificationsClient } from "@/infrastructure/mock/mockNotificationsGateway";
-import { lazy, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { Fragment, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { ProjectInitializationLoader } from "./components/ProjectInitializationLoader";
 import { WiseEffIcon } from "./components/WiseEffIcon";
@@ -58,8 +58,9 @@ import {
   migrateLegacyRoleId,
   pickPrimaryPlatformRoleId
 } from "@/domain/users/types";
-import { XiaozePageContext, XiaozePageContextRegistrar } from "@/features/agent/useXiaozePageContext";
-import { XiaozeProvider, XiaozeProactiveInsights } from "@/features/agent/XiaozeProvider";
+import { XiaozePageContext } from "@/features/agent/xiaozePageContext";
+import { XiaozeRuntimeSlot } from "@/features/agent/XiaozeRuntimeSlot";
+import { XiaozeProactiveInsights } from "@/features/agent/XiaozeInsightsBanner";
 import { OrganizationBusinessWorkspace } from "@/features/organization/OrganizationBusinessWorkspace";
 import type { OrganizationWorkspaceClient } from "@/infrastructure/http/userGovernanceClient";
 import { isOrganizationBusinessPath, withBusinessOrganizationScope } from "@/infrastructure/http/organizationScope";
@@ -850,7 +851,12 @@ function AppShell({
     [navigate, setMobileNavOpen]
   );
 
-  if (!isMobileNavViewport && mobileNavOpen) setMobileNavOpen(false);
+  // Close only on the transition out of drawer mode, not on every render.
+  const [wasMobileViewport, setWasMobileViewport] = useState(isMobileNavViewport);
+  if (isMobileNavViewport !== wasMobileViewport) {
+    setWasMobileViewport(isMobileNavViewport);
+    if (!isMobileNavViewport) setMobileNavOpen(false);
+  }
 
   // Route changes reset the main scroll position (ui-design-system §Layout);
   // search-only updates (filters, project switches) keep the current position.
@@ -994,7 +1000,7 @@ function AppShell({
     supportsXiaozeProactiveInsights(page.key);
   const proactiveInsightsBanner = showXiaozeProactiveInsights ? (
     <div className="xiaoze-proactive-insights">
-      <XiaozeProactiveInsights key={scopeKey} enabled organizationId={operatingOrganizationId} />
+      <XiaozeProactiveInsights key={JSON.stringify([scopeKey, path, pageProjectId, currentRoleId])} enabled organizationId={operatingOrganizationId} />
     </div>
   ) : null;
 
@@ -1200,15 +1206,6 @@ function AppShell({
           </div>
         ) : null}
       </div>
-      {runtimeMode === "api" && businessScopeReady && !isPlatformHome && canAccessCurrentPage ? (
-        <XiaozePageContextRegistrar
-          path={path}
-          pageKey={page.key}
-          projectId={usesProjectScope ? pageProjectId : undefined}
-          roleId={currentRoleId}
-          visibleRecords={xiaozeContextSummary ? [{ summary: xiaozeContextSummary }] : undefined}
-        />
-      ) : null}
         {projectInitOpen ? (
           <ProjectInitializationLoader
             state={state}
@@ -1236,7 +1233,20 @@ function AppShell({
 
   return runtimeMode === "api" ? (
     <XiaozePageContext.Provider value={xiaozePageContext}>
-      <XiaozeProvider enabled={businessScopeReady} enableInspector={enableXiaozeInspector} userId={state.currentUserId} organizationId={operatingOrganizationId} homeOrganizationId={organizationId} permissions={apiAuthPermissions}>{appShell}</XiaozeProvider>
+      <Fragment key={businessScopeReady ? `shell:${scopeKey}` : "pending"}>{appShell}</Fragment>
+      {businessScopeReady && <XiaozeRuntimeSlot
+        key={`xiaoze:${scopeKey}`}
+        enableInspector={enableXiaozeInspector}
+        userId={state.currentUserId}
+        organizationId={operatingOrganizationId}
+        homeOrganizationId={organizationId}
+        permissions={apiAuthPermissions}
+        page={!isPlatformHome && canAccessCurrentPage ? {
+          path, pageKey: page.key, roleId: currentRoleId,
+          projectId: usesProjectScope ? pageProjectId : undefined,
+          visibleRecords: xiaozeContextSummary ? [{ summary: xiaozeContextSummary }] : undefined
+        } : undefined}
+      />}
     </XiaozePageContext.Provider>
   ) : (
     appShell

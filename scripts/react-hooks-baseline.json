@@ -239,9 +239,6 @@
   "src/features/agent/useXiaozeChatAutoScroll.ts": {
     "react-hooks/exhaustive-deps": 1
   },
-  "src/features/agent/useXiaozePageContext.tsx": {
-    "react-hooks/exhaustive-deps": 1
-  },
   "src/features/agent/useXiaozeSuggestions.ts": {
     "react-hooks/preserve-manual-memoization": 1,
     "react-hooks/set-state-in-effect": 1
