@@ -12,6 +12,17 @@ function fields(a: Record<string, unknown>, b: Record<string, unknown>) {
     specJson(a[field]) === specJson(b[field]) ? [] : [{ field, before: a[field], after: b[field] }]);
 }
 
+type Definitions = ReadonlyMap<string, Record<string, unknown>>;
+
+function diffDefinitions(before: Definitions, after: Definitions) {
+  return [...new Set([...before.keys(), ...after.keys()])].flatMap((id) => {
+    const left = before.get(id), right = after.get(id);
+    const changes = fields(left ?? {}, right ?? {});
+    const kind = !left ? "added" as const : !right ? "removed" as const : "changed" as const;
+    return changes.length ? [{ id, kind, fields: changes }] : [];
+  });
+}
+
 export function diffSkillSpecs(a: SkillSpec, b: SkillSpec) {
   const overview = fields({ description: a.description }, { description: b.description });
   const integration = fields({ modelOverride: a.modelOverride, protocolOverride: a.protocolOverride, stepBudget: a.stepBudget, tokenBudget: a.tokenBudget },
@@ -35,22 +46,22 @@ export function diffSkillSpecs(a: SkillSpec, b: SkillSpec) {
   const source = fields({ defaultSourceSnapshotId: a.defaultSourceSnapshotId, statementPatterns: a.source?.statementPatterns },
     { defaultSourceSnapshotId: b.defaultSourceSnapshotId, statementPatterns: b.source?.statementPatterns });
   const format = buildTextDiffLines(specJson(a.formatProfile), specJson(b.formatProfile));
-  const before = new Map(a.signalRules?.rules.map((rule) => [rule.id, rule]));
-  const after = new Map(b.signalRules?.rules.map((rule) => [rule.id, rule]));
-  const rules = [...new Set([...before.keys(), ...after.keys()])].flatMap((id) => {
-    const left = before.get(id), right = after.get(id);
-    const changes = fields(left ?? {}, right ?? {});
-    return changes.length ? [{ id, kind: !left ? "added" as const : !right ? "removed" as const : "changed" as const, fields: changes }] : [];
-  });
+  const rules = diffDefinitions(new Map(a.signalRules?.rules.map((rule) => [rule.id, rule])),
+    new Map(b.signalRules?.rules.map((rule) => [rule.id, rule])));
   const signalSettings = fields({ mode: a.signalRules ? "custom" : "default", noHit: a.signalRules?.noHit, hitDefaults: a.signalRules?.hitDefaults, rulesOrder: a.signalRules?.rules.map((r) => r.id) },
     { mode: b.signalRules ? "custom" : "default", noHit: b.signalRules?.noHit, hitDefaults: b.signalRules?.hitDefaults, rulesOrder: b.signalRules?.rules.map((r) => r.id) });
   const parsingBefore = new Map(a.parsing?.extractors?.map((extractor) => [extractor.id, extractor]));
   const parsingAfter = new Map(b.parsing?.extractors?.map((extractor) => [extractor.id, extractor]));
-  const parsing = [...new Set([...parsingBefore.keys(), ...parsingAfter.keys()])].flatMap((id) => {
-    const left = parsingBefore.get(id), right = parsingAfter.get(id), changes = fields(left ?? {}, right ?? {});
-    return changes.length ? [{ id, kind: !left ? "added" as const : !right ? "removed" as const : "changed" as const, fields: changes }] : [];
-  });
-  return { overview, integration, procedure, applicability, knowledge, tests, source, format, rules, signalSettings, parsing, counts: {
+  const parsing = diffDefinitions(parsingBefore, parsingAfter);
+  // Extractors execute in sequence. Compare shared IDs so adding or removing one isn't a reorder.
+  const parsingOrder = fields({ extractorOrder: [...parsingBefore.keys()].filter((id) => parsingAfter.has(id)) },
+    { extractorOrder: [...parsingAfter.keys()].filter((id) => parsingBefore.has(id)) });
+  const decoding = (["frames", "registers", "registerMaps"] as const).flatMap((type) =>
+    diffDefinitions(new Map(Object.entries(a.parsing?.[type] ?? {})), new Map(Object.entries(b.parsing?.[type] ?? {})))
+      .map((change) => ({ type, ...change })));
+  return { overview, integration, procedure, applicability, knowledge, tests, source, format, rules, signalSettings, parsing, parsingOrder, decoding, counts: {
+    parsing: parsing.length + parsingOrder.length,
+    decoding: decoding.length,
     integration: integration.length,
     knowledge: knowledge.length,
     source: source.length, overview: overview.length, procedure: procedure.length, format: format.filter((line) => line.kind !== "equal").length,

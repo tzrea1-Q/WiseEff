@@ -17,8 +17,8 @@ function isDark() {
 // Read resolved tokens only when the app theme changes. Ant's palette generator
 // requires actual colors rather than CSS custom property references.
 function designTheme(dark: boolean): ThemeConfig {
-  const styles = getComputedStyle(document.documentElement);
-  const read = (name: string) => styles.getPropertyValue("--" + name).trim();
+  const styles = typeof document === "undefined" ? null : getComputedStyle(document.documentElement);
+  const read = (name: string) => styles?.getPropertyValue("--" + name).trim() ?? "";
   const pixels = (name: string, fallback: number) => parseInt(read(name), 10) || fallback;
   const colors = {
     colorPrimary: read("accent"), colorText: read("text"), colorTextSecondary: read("text-secondary"),
@@ -92,7 +92,7 @@ export function DesignProvider({ children }: { children: ReactNode }) {
 }
 
 function DesignBoundary({ children }: { children: ReactNode }) {
-  const dark = useSyncExternalStore(observeTheme, isDark);
+  const dark = useSyncExternalStore(observeTheme, isDark, () => false);
   const config = useMemo(() => designTheme(dark), [dark]);
   return (
     <ConfigProvider prefixCls="we-ant" locale={zhCN} theme={config} button={button} wave={wave}

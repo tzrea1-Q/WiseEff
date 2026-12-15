@@ -1,0 +1,109 @@
+.skill-diff section,
+.skill-diff [data-slot="table-container"] {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.skill-diff p {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.skill-diff .skill-diff__nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  padding: 0;
+}
+
+.skill-diff__nav a {
+  padding: var(--space-1) var(--space-2);
+  color: var(--accent);
+  background: var(--surface-sunken);
+  border-radius: var(--radius-md);
+  text-decoration: none;
+}
+
+.skill-diff__nav a:hover {
+  background: var(--accent-soft);
+  text-decoration: underline;
+}
+
+.skill-diff__nav a:focus-visible,
+.skill-diff h3:focus-visible {
+  outline: calc(var(--stroke-hairline) * 2) solid var(--ring);
+  outline-offset: var(--space-1);
+}
+
+.skill-diff h3 {
+  scroll-margin-top: var(--space-16);
+}
+
+.skill-diff h4 {
+  margin: var(--space-2) 0;
+  font: 600 var(--text-md) / var(--leading-md) var(--font-sans);
+  overflow-wrap: anywhere;
+}
+
+.skill-diff [data-kind] {
+  font-weight: 600;
+}
+
+.skill-diff [data-kind="added"] { color: var(--success); }
+.skill-diff [data-kind="changed"] { color: var(--accent); }
+.skill-diff [data-kind="removed"] { color: var(--danger); }
+
+.skill-diff [data-slot="table-container"] {
+  margin-top: var(--space-2);
+  border: var(--stroke-hairline) solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: clip;
+}
+
+.skill-diff [data-slot="table"] {
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+
+.skill-diff thead {
+  position: static;
+  background: var(--surface-sunken);
+}
+
+.skill-diff__field { width: 22%; }
+
+.skill-diff [data-slot="table-row"] {
+  border-bottom: var(--stroke-hairline) solid var(--border);
+}
+
+.skill-diff tbody tr:last-child { border-bottom: 0; }
+
+.skill-diff [data-slot="table-cell"],
+.skill-diff [data-slot="table-head"] {
+  padding: var(--space-2);
+  white-space: normal;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+  border-bottom: 0;
+}
+
+.skill-diff [data-slot="table-head"] {
+  color: var(--text-secondary);
+  font: 600 var(--text-base) / var(--leading-base) var(--font-sans);
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+.skill-diff pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+  font: inherit;
+  font-family: var(--font-mono);
+}
+
+.skill-diff [data-change="missing"] { color: var(--text-muted); }
+.skill-diff [data-change="add"] { background: var(--success-soft); }
+.skill-diff [data-change="remove"] { background: var(--danger-soft); }

@@ -83,9 +83,9 @@ function setup(options: { section?: string; tab?: string; draft?: boolean; draft
   };
   const onPublished = vi.fn();
   const onNavigate = vi.fn();
-  function Harness() {
+  function Harness({ source = repository, editable = options.canEdit ?? true }: { source?: typeof repository; editable?: boolean }) {
     const [search, setSearch] = useState(`?section=${options.section ?? "overview"}${options.tab ? `&tab=${options.tab}` : ""}`);
-    return <SkillWorkspace skillId="skill-charging" search={search} repository={repository} apiMode={options.apiMode ?? true} canEdit={options.canEdit ?? true}
+    return <SkillWorkspace skillId="skill-charging" search={search} repository={source} apiMode={options.apiMode ?? true} canEdit={editable}
       knowledgeRepository={options.knowledgeRepository} knowledgeCapability={{ userId: "user", canView: true, canEdit: options.knowledgeCanEdit ?? false, canManage: false }}
       canOpenKnowledge={options.canOpenKnowledge}
       onPublished={onPublished} onNavigate={(path) => {
@@ -95,8 +95,9 @@ function setup(options: { section?: string; tab?: string; draft?: boolean; draft
         else if (decision) apply();
       }} />;
   }
-  render(<Harness />);
-  return { skill, repository, onPublished, onNavigate };
+  const { rerender } = render(<Harness />);
+  return { skill, repository, onPublished, onNavigate,
+    changeContext: (source: typeof repository, editable: boolean) => rerender(<Harness source={source} editable={editable} />) };
 }
 
 describe("skill workspace", () => {
@@ -779,7 +780,8 @@ describe("skill workspace", () => {
     await waitFor(() => expect(repository.parsePreview).toHaveBeenCalledWith("skill-charging", expect.objectContaining({ sampleText: mockSkillSample.content })));
     repository.getSkillSample.mockResolvedValueOnce({ ...mockSkillSample, fileName: "replacement.log", content: "replacement sample" });
     fireEvent.change(pane.getByTestId("file-drop-zone-input"), { target: { files: [new File(["replacement sample"], "replacement.log")] } });
-    await screen.findByText("replacement.log");
+    await pane.findByText("replacement.log", { selector: "strong" });
+    expect(pane.getByRole("region", { name: "样例内容" })).toHaveTextContent("replacement sample");
     await waitFor(() => expect(repository.parsePreview).toHaveBeenLastCalledWith("skill-charging", expect.objectContaining({ sampleText: "replacement sample", fileName: "replacement.log" })));
     fireEvent.click(pane.getByRole("button", { name: "删除样例" }));
     const dialog = screen.getByRole("dialog", { name: "删除样例日志？" });
@@ -1010,6 +1012,48 @@ describe("skill workspace", () => {
     expect(screen.getByRole("textbox", { name: "描述" })).toHaveValue("本地修改");
     expect(skill.draft.id).toBe("other");
   });
+  it("does not send the selected sample to a replacement repository", async () => {
+    const { repository, changeContext } = setup({ section: "decoding" });
+    fireEvent.click(await screen.findByRole("button", { name: /^选择样例第 1 行/ }));
+    await waitFor(() => expect(repository.parsePreview).toHaveBeenCalled());
+    const next = { ...repository, getSkillSample: vi.fn(async () => null), parsePreview: vi.fn() };
+    changeContext(next, true);
+    await screen.findByRole("button", { name: "上传样例日志" });
+    expect(next.parsePreview).not.toHaveBeenCalled();
+  });
+  it("drops an open rollback confirmation when editing access is withdrawn", async () => {
+    const { repository, changeContext } = setup({ section: "versions" });
+    fireEvent.click(await screen.findByRole("button", { name: "回滚到此版本" }));
+    expect(screen.getByRole("dialog", { name: "回滚到 v1？" })).toBeVisible();
+    changeContext(repository, false);
+    expect(screen.queryByRole("dialog", { name: "回滚到 v1？" })).not.toBeInTheDocument();
+    changeContext(repository, true);
+    expect(screen.queryByRole("dialog", { name: "回滚到 v1？" })).not.toBeInTheDocument();
+    expect(repository.restoreSkillRevision).not.toHaveBeenCalled();
+  });
+  it("follows the first draft saved while the version panel is already open", async () => {
+    setup({ singleVersion: true });
+    fireEvent.change(await screen.findByRole("textbox", { name: "描述" }), { target: { value: "草稿改动" } });
+    fireEvent.click(screen.getByRole("button", { name: "版本" }));
+    await screen.findByRole("table", { name: "技能版本历史" });
+    fireEvent.click(screen.getByRole("button", { name: "保存草稿" }));
+    expect(await screen.findByRole("combobox", { name: "变更后版本" })).toHaveAttribute("data-value", "saved");
+    expect(screen.getByLabelText("概览差异")).toHaveTextContent("草稿改动");
+  });
+  it("compares a first saved draft against its release and swaps directions without a write", async () => {
+    const { repository } = setup({ section: "versions", singleVersion: true, draft: true, canEdit: false });
+    const before = await screen.findByRole("combobox", { name: "变更前版本" });
+    const after = screen.getByRole("combobox", { name: "变更后版本" });
+    expect(before).toHaveAttribute("data-value", "current");
+    expect(after).toHaveAttribute("data-value", "draft");
+    await userEvent.click(screen.getByRole("button", { name: "交换版本" }));
+    expect(before).toHaveAttribute("data-value", "draft");
+    expect(after).toHaveAttribute("data-value", "current");
+    const row = within(screen.getByLabelText("概览差异")).getByRole("rowheader", { name: "描述" }).closest("tr")!;
+    expect(within(row).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["草稿描述", "充电链路日志分析"]);
+    expect(repository.restoreSkillRevision).not.toHaveBeenCalled();
+    expect(repository.saveSkillDraft).not.toHaveBeenCalled();
+  });
   it("compares the previous revision to current, selects the before version from history, and confirms rollback", async () => {
     const { repository, onPublished } = setup({ section: "versions" });
     expect(await screen.findByRole("combobox", { name: "变更前版本" })).toHaveAttribute("data-value", "old");
@@ -1020,6 +1064,7 @@ describe("skill workspace", () => {
     await userEvent.click(within(history).getByRole("button", { name: "v2" }));
     expect(screen.getByRole("combobox", { name: "变更前版本" })).toHaveAttribute("data-value", "current");
     expect(screen.getByText("两个版本内容相同")).toBeVisible();
+    expect(screen.getByRole("button", { name: "交换版本" })).toBeDisabled();
     await userEvent.click(within(history).getByRole("button", { name: "v1" }));
     expect(screen.getByRole("combobox", { name: "变更前版本" })).toHaveAttribute("data-value", "old");
     expect(screen.getByRole("combobox", { name: "变更后版本" })).toHaveAttribute("data-value", "current");

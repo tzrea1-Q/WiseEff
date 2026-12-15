@@ -19,6 +19,8 @@ import "@/components/parameters/definition-documentation.css";
 import "@/features/parameter-review/parameter-review.css";
 import "@/log-admin.css";
 import "@/components/layout/overview-page.css";
+import "@/features/log-skills/skill-spec-diff.css";
+import "@/features/log-skills/skill-sample-pane.css";
 import "@/features/log-skills/format-profile-form.css";
 import "@/components/local-device-bridge.css";
 import "@/node-debugging-refinement.css";

@@ -1,0 +1,14 @@
+.skill-frame-table tr { border-bottom: var(--stroke-hairline) solid var(--border); }
+.skill-frame-table td { padding: var(--space-2); }
+.skill-frame-table th:last-child { width: calc(var(--space-10) * 2 + var(--space-4)); }
+.skill-frame-table label, .skill-frame-table .skill-register-properties { grid-template-columns: minmax(0, 1fr); }
+.skill-frame-table label + label { margin-top: var(--space-2); }
+.skill-frame-table button[aria-pressed] {
+  max-width: 100%;
+  height: auto;
+  min-height: var(--control-height-sm);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.skill-frame-table button[aria-pressed="true"] { background: var(--accent-soft); color: var(--text); font-weight: 600; }

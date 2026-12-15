@@ -1,4 +1,5 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it } from "vitest";
 import { SkillSpecDiff } from "./SkillSpecDiff";
 import type { SkillSpec } from "./types";
@@ -35,6 +36,53 @@ it("shows only nonzero change groups and a single identical-content message", ()
   expect(screen.getAllByText("两个版本内容相同")).toHaveLength(1);
   expect(summary).not.toHaveTextContent("0 项");
   expect(screen.queryByRole("table")).not.toBeInTheDocument();
+});
+
+it("navigates by keyboard within the selected review without changing the application URL", async () => {
+  const user = userEvent.setup();
+  const after = { ...spec, description: "新描述", procedure: "新流程" };
+  const previousUrl = window.location.href;
+  render(<><SkillSpecDiff before={spec} after={after} /><SkillSpecDiff before={after} after={spec} /></>);
+  const [, second] = screen.getAllByLabelText("变更摘要");
+  const nav = within(second).getByRole("navigation", { name: "跳转到变更分组" });
+  within(nav).getByRole("link", { name: "概览" }).focus();
+  await user.tab();
+  expect(within(nav).getByRole("link", { name: "诊断流程" })).toHaveFocus();
+  await user.keyboard("{Enter}");
+  expect(within(second).getByRole("heading", { name: "诊断流程" })).toHaveFocus();
+  expect(window.location.href).toBe(previousUrl);
+});
+
+it("shows decoding-only changes and keeps literal configuration strings intact", () => {
+  const parsing = { schemaVersion: "parsing/v1" as const, extractors: [] };
+  const before: SkillSpec = { ...spec, parsing: { ...parsing, frames: { wire: { endian: "big", fields: [] } },
+    registers: { previous: { width: 16, fields: [] } } } };
+  const after: SkillSpec = { ...spec, parsing: { ...parsing, frames: { wire: { endian: "little", fields: [] } },
+    registers: { custom: { width: 16, fields: [] } }, registerMaps: { wire: { selectBy: "code", cases: {}, default: "custom" } } } };
+  render(<SkillSpecDiff before={before} after={after} />);
+  expect(screen.getByText("解码配置 4 项")).toBeVisible();
+  expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
+  const decoding = within(screen.getByRole("region", { name: "解码配置差异" }));
+  expect(decoding.getByRole("heading", { name: "数据帧 wire · 修改" })).toBeVisible();
+  expect(decoding.getByRole("heading", { name: "寄存器 previous · 移除" })).toBeVisible();
+  expect(decoding.getByRole("heading", { name: "寄存器 custom · 新增" })).toBeVisible();
+  expect(decoding.getByRole("row", { name: "默认寄存器 未配置 custom" })).toBeVisible();
+  const frame = within(decoding.getByRole("table", { name: "解码配置 数据帧 wire变更对照" }));
+  expect(frame.getByRole("columnheader", { name: "变更后" })).toHaveAttribute("scope", "col");
+  expect(frame.getByRole("rowheader", { name: "字节序" })).toHaveAttribute("scope", "row");
+  expect(frame.getByRole("cell", { name: "big" })).toHaveAttribute("data-change", "remove");
+  expect(frame.getByRole("cell", { name: "little" })).toHaveAttribute("data-change", "add");
+});
+
+it("keeps long unbroken values and newlines in full when reversing a comparison", () => {
+  const procedure = "步骤\n" + "v".repeat(10000) + "\n结束";
+  const before = { ...spec, procedure: "default" };
+  const after = { ...spec, procedure };
+  const { rerender } = render(<SkillSpecDiff before={before} after={after} />);
+  expect(screen.getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["default", procedure]);
+  rerender(<SkillSpecDiff before={after} after={before} />);
+  expect(screen.getAllByRole("cell").map((cell) => cell.textContent)).toEqual([procedure, "default"]);
+  expect(screen.getAllByRole("cell")[0].querySelector("pre")?.textContent).toBe(procedure);
 });
 
 it("summarizes added, changed and deleted parse tests with translated facets instead of raw test JSON", () => {

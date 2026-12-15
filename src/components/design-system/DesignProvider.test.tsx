@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { Button, Form, Input, Select, theme } from "antd";
 import { ModalDialog } from "@/components/common/ModalDialog";
@@ -12,6 +13,15 @@ function Sample() {
 }
 
 describe("design theme", () => {
+  it("uses the default density for static editor markup without a document", () => {
+    vi.stubGlobal("document", undefined);
+    try {
+      expect(renderToStaticMarkup(<DesignProvider><Sample /></DesignProvider>)).toContain('data-density="13/12/32/28"');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("scopes the save bar to the migrated form and keeps its submit and discard contract", () => {
     const onSave = vi.fn();
     const onDiscard = vi.fn();

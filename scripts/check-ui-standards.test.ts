@@ -492,6 +492,25 @@ describe("Ant Design boundary", () => {
       expect(scan(controls + 'const y = <><input type="file" hidden /><button /></>;', file)).toHaveLength(2);
     }
   });
+  it("limits dense log selections to one typed toggle in each designated editor", () => {
+    const wrap = (children: string) => `const x = <DesignProvider>${children}</DesignProvider>`;
+    const workspace = "src/features/log-skills/SkillWorkspace.tsx";
+    const tooltip = 'import { Tooltip } from "antd";' + wrap("<Tooltip />");
+    expect(scan(tooltip, workspace)).toEqual([]);
+    for (const [name, className] of [
+      ["FrameEditor", "skill-frame-byte"], ["SkillSamplePane", "skill-sample-line skill-sample-line--selectable"]
+    ]) {
+      const file = `src/features/log-skills/${name}.tsx`;
+      const toggle = `<button type="button" className="${className}" aria-pressed={active} />`;
+      expect(scan(wrap(toggle), file)).toEqual([]);
+      expect(scan(wrap(toggle), workspace)).toHaveLength(1);
+      expect(scan(tooltip, file)).toHaveLength(1);
+      for (const invalid of [toggle + toggle, toggle.replace(className, "ordinary"), toggle.replace("aria-pressed", "title"),
+        toggle.replace('type="button"', 'type="submit"'), toggle.replace("/>", "{...props} />")]) {
+        expect(scan(wrap(invalid), file)).toHaveLength(1);
+      }
+    }
+  });
   it("keeps native inputs out of logs and knowledge except for the shared OS picker", () => {
     const file = "src/components/common/FileDropZone.tsx";
     const wrap = (children: string) => `const x = <DesignProvider>${children}</DesignProvider>`;
