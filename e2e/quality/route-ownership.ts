@@ -15,7 +15,7 @@ export const routeOwnership: Readonly<Record<string, readonly string[]>> = {
   "src/features/knowledge/": ["/knowledge", "/knowledge-admin", "/logs", "/dts-reload", ...parameterRoutes],
   "src/features/dts-reload/": ["/dts-reload"],
   "src/NodeDebuggingPage.tsx": ["/node-debugging"],
-  "src/DebuggingPage.tsx": ["/debugging"],
+  "src/components/layout/RetiredNotice.tsx": ["/debugging", "/parameter-comparison"],
   "src/DebuggingAdminPage.tsx": ["/debugging-admin", "/debugging-admin/nodes"],
   "src/OrganizationPage.tsx": ["/organization", "/organization/settings", "/organization/members", "/user-permissions"],
   "src/UserPermissionsPage.tsx": ["/organization", "/organization/members", "/user-permissions"],

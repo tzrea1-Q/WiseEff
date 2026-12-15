@@ -24,7 +24,7 @@ export type DebugNodeCatalogImportDialogProps = {
   notice?: string;
   onCancel: () => void;
   onConfirm: () => void;
-  onReloadPreview: () => void;
+  onReloadPreview?: () => void;
 };
 
 const classificationLabels: Record<CatalogImportClassification, string> = {
@@ -145,12 +145,13 @@ export function DebugNodeCatalogImportDialog({
     ? preview.nodes.created + preview.nodes.updated + preview.modules.created + preview.modules.updated + preview.bindings.created + preview.bindings.updated
     : 0;
   const noChanges = Boolean(preview && changeCount === 0 && conflictCount + countConflictCount === 0);
-  const canSubmit = Boolean(preview?.canSubmit && preview.previewDigest && changeCount > 0 && !error);
+  const canSubmit = Boolean(preview?.canSubmit && preview.previewDigest && changeCount > 0 &&
+    conflictCount + countConflictCount === 0 && !error);
 
   return (
     <ModalDialog
       open={open}
-      onDismiss={loading || submitting ? undefined : onCancel}
+      onDismiss={submitting ? undefined : onCancel}
       className="submission-dialog debug-catalog-import-dialog modal-card--lg"
       describedBy
     >
@@ -162,7 +163,7 @@ export function DebugNodeCatalogImportDialog({
               <h2 id={titleId}>导入预览</h2>
               <p id={descriptionId}>核对文件与当前节点库的差异，再确认合并。确认前不会写入节点库。</p>
             </div>
-            <Button {...actionStyle("ghost")} htmlType="button" className="audit-dialog-close-icon" aria-label="关闭" disabled={loading || submitting} onClick={onCancel}>
+            <Button {...actionStyle("ghost")} htmlType="button" className="audit-dialog-close-icon" aria-label="关闭" disabled={submitting} onClick={onCancel}>
               <CircleX size={22} strokeWidth={1.75} aria-hidden="true" />
             </Button>
           </div>
@@ -173,12 +174,14 @@ export function DebugNodeCatalogImportDialog({
             </p>
           ) : null}
 
-          <div className="debug-catalog-import-dialog__body" aria-busy={loading || submitting}>
+          <div className="debug-catalog-import-dialog__body" role="region" aria-label="节点导入差异"
+            tabIndex={0 /* eslint-disable-line jsx-a11y/no-noninteractive-tabindex -- Keyboard users must be able to scroll all differences before confirming. */}
+            aria-busy={loading || submitting}>
+            <p className="debug-catalog-import-dialog__file"><span>导入文件</span><strong>{fileName || "未选择文件"}</strong></p>
             {loading ? <p role="status">正在校验文件并计算差异…</p> : null}
 
             {!loading && preview ? (
               <>
-                <p className="debug-catalog-import-dialog__file"><span>导入文件</span><strong>{fileName || "未选择文件"}</strong></p>
                 <dl className="debug-catalog-import-dialog__scope">
                   <div>
                     <dt>来源组织</dt>
@@ -258,7 +261,7 @@ export function DebugNodeCatalogImportDialog({
                     <p>暂无可显示的差异明细，请先处理上述冲突。</p>
                   ) : (
                     <table>
-                      <caption>逐对象差异</caption>
+                      <caption className="sr-only">逐对象差异</caption>
                       <thead>
                         <tr>
                           <th scope="col">对象</th>
@@ -302,11 +305,14 @@ export function DebugNodeCatalogImportDialog({
           </div>
 
           <div className="dialog-actions">
-            <Button {...actionStyle("outline")} htmlType="button" onClick={onCancel} disabled={loading || submitting}>
+            <Button {...actionStyle("outline")} htmlType="button" onClick={onCancel} disabled={submitting}>
               {noChanges ? "完成" : "取消"}
             </Button>
-            {error ? (
-              <Button {...actionStyle("outline")} htmlType="button" onClick={onReloadPreview} disabled={loading || submitting}>
+            {error && onReloadPreview ? (
+              <Button {...actionStyle("outline")} htmlType="button" onClick={(event) => {
+                event.currentTarget.closest<HTMLElement>('[role="dialog"]')?.focus();
+                onReloadPreview();
+              }} disabled={loading || submitting}>
                 重新预览
               </Button>
             ) : null}

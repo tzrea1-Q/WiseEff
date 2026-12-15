@@ -24,7 +24,7 @@ Close the API-mode `/node-debugging` product loop that the backend already suppo
 
 ## Locked decisions
 
-1. Reuse [`RollbackConfirmDialog`](../../../src/components/RollbackConfirmDialog.tsx) patterns from [`DebuggingPage.tsx`](../../../src/DebuggingPage.tsx); mount them on [`NodeDebuggingPage.tsx`](../../../src/NodeDebuggingPage.tsx).
+1. Reuse [`RollbackConfirmDialog`](../../../src/components/RollbackConfirmDialog.tsx) patterns from [`DebuggingPage.tsx`](../../../src/test/retired-debugging/DebuggingPage.tsx); mount them on [`NodeDebuggingPage.tsx`](../../../src/NodeDebuggingPage.tsx).
 2. Snapshot SSOT after API writes: runtime already has `dispatchSnapshot` — surface `lastDebugSnapshot` (or equivalent) on the node page.
 3. On session establish (API mode), call `listSessionEvents(sessionId)` and populate the node operation history panel (replace pure memory-only init).
 4. Remove automatic `confirmationToken: "confirm-high-risk-write"` from [`debuggingRuntime.ts`](../../../src/application/debugging/debuggingRuntime.ts); NodeDebuggingPage must collect explicit confirm before write with that token (or `approvalId` when Agent path exists later).

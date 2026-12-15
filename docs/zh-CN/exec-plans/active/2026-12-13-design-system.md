@@ -103,6 +103,19 @@
 
 对照浏览器覆盖表中的 PARAM-HOME-001、MOD-TREE-PARAM-001、PARAM-DTS-CONFIGSET-001、PARAM-DRAFT-EDIT-001、PARAM-CANONICAL-VALUE-WORKFLOW-001 和 KB-IMPORT-001。沿用既有路由和操作，组件测试补充迟到响应、重复写入和失败恢复。回退时一并撤销本批前端、清单和文档。无 API、权限及数据库变更。
 
+## P4 收尾 2B · 调试（#1685）
+
+1791be7 的 52 项中，49 项仅用于历史测试，3 项仍是线上语义表格。核对 `src/app/routes.tsx` 的路由分派、外壳按需导入、再导出和直接调用后，确认两种运行模式均不打开旧界面。保留旧深链接的下线提示。生产构建在全部输出分块中检查测试夹具，包括按需路由。保留原有测试及其验证的历史行为，不恢复已退役接口。
+
+| 原组件 | 项数 | 处置与验证 |
+| --- | ---: | --- |
+| DebuggingPage、OperationHistoryPanel | 11 + 1 | 测试夹具保留旧状态归约、下发、回滚和历史事件。App、appConfig 测试覆盖下线提示。NodeDebuggingPage 覆盖现行回读、风险确认、回滚与 NodeOperationHistoryPanel。DtsReloadPage 独立覆盖项目隔离、预检、部署前确认与历史。 |
+| ArchiveDebugParameterDialog、CreateDebugParameterDialog、DebugParameterBindingsDialog、DebugParameterDefinitionDialog | 2 + 9 + 7 + 11 | 测试夹具保留历史参数归档、默认值、协议绑定及校验，改用局部 Ant 控件并解除对旧按钮和输入框的依赖。DebuggingAdminPage 测试覆盖在用的节点编辑、禁用与删除确认、权限和保存失败。 |
+| DebugParameterLibraryTable | 8 | 测试夹具保留历史筛选、排序和归档。生产使用共享列表 DebugNodeLibraryTable，保留共用样式。 |
+| NodeDebuggingPage、DebugModuleManagementDialog、DebugNodeCatalogImportDialog | 各 1 | 保留带列筛选的分页读写表、可展开模块行、带列头的定宽字段差异表。验证表格名称、键盘滚动、迟到响应、重试、确认和只读状态。 |
+
+另有 #1686 中的 SessionSummaryCard 1 项，仅由旧页面和组件测试使用。8 个夹具集中在 `src/test/retired-debugging`。合计 50 项中，29 项在测试内迁至 Ant，21 项保留在测试内的原生实现。此次隔离没有减少既有生产 JavaScript。回退时整体撤销本批代码、测试引用、构建检查、路由归属和清单，无需数据库或设备操作。
+
 ## 文档影响矩阵
 
 | 读者 | 影响 |

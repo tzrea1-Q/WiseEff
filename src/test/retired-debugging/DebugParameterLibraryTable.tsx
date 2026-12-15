@@ -13,7 +13,7 @@ import { getDebugValueFormatLabel } from "@/debugValueKind";
 import type { FlatModuleNode } from "@/domain/modules/moduleTree";
 import type { DebugParameter as DomainDebugParameter } from "@/domain/debugging/types";
 import type { RiskLevel } from "@/domain/parameters/types";
-import "./debug-admin-library-table.css";
+import "@/components/admin/debug-admin-library-table.css";
 
 const RISK_LABEL = {
   High: "高",

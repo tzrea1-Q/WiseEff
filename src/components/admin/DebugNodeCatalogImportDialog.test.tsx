@@ -85,6 +85,16 @@ describe("DebugNodeCatalogImportDialog", () => {
     expect(within(dialog).getByText(/简述: old → 空/)).toBeInTheDocument();
   });
 
+  it("blocks contradictory responses even when a digest and write flag are present", () => {
+    const props = renderDialog({
+      preview: buildPreview({ countConflicts: [{ code: "declared-count-mismatch", location: "nodes", message: "数量不符" }] })
+    });
+    const confirm = screen.getByRole("button", { name: "确认导入" });
+    expect(confirm).toBeDisabled();
+    fireEvent.click(confirm);
+    expect(props.onConfirm).not.toHaveBeenCalled();
+  });
+
   it("disables confirmation while blocking conflicts exist", () => {
     renderDialog({
       preview: buildPreview({

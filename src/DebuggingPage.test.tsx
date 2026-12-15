@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { appReducer, type AppAction } from "@/application/state/appState";
 import type { DebuggingRuntimeActions } from "./application/debugging/debuggingRuntime";
 import { TopBarActionsContext } from "./components/layout";
-import { DebuggingPage } from "./DebuggingPage";
+import { DebuggingPage } from "@/test/retired-debugging/DebuggingPage";
 import { initialState } from "./mockData";
 import type { PrototypeState } from "@/domain/prototype/types";
 import { useMemo, useReducer, useState, type ReactNode } from "react";

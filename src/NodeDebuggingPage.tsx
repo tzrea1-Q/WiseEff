@@ -744,7 +744,7 @@ export function NodeDebuggingPage({
             </div>
 
             <HorizontalDragScroll className="parameters-table-scroll">
-              <table className="parameters-table-grid node-debugging-grid">
+              <table className="parameters-table-grid node-debugging-grid" aria-label="调试节点读写">
                 <thead>
                   <tr>
                     <th scope="col">

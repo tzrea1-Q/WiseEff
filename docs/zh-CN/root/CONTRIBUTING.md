@@ -54,7 +54,7 @@ npm run dts:config:validate -- --entry=aurora-board.dts --file=aurora-board.dts=
 `test:impact` 只列出测试，不执行测试，也不启动 API、浏览器或测试数据库：
 
 ```bash
-npm run test:impact -- src/DebuggingPage.tsx
+npm run test:impact -- src/NodeDebuggingPage.tsx
 npm run --silent test:impact -- --base origin/main --json > /tmp/vitest-impact.json
 ```
 

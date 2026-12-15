@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { DebugParameterNodeBinding } from "@/domain/debugging/types";
-import { DebugParameterBindingsDialog } from "./DebugParameterBindingsDialog";
+import { DebugParameterBindingsDialog } from "@/test/retired-debugging/DebugParameterBindingsDialog";
 
 function buildBindings(): DebugParameterNodeBinding[] {
   return [
