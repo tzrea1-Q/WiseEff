@@ -9,6 +9,7 @@ import { initialState } from "@/mockData";
 import * as dtsStructuredRuntime from "@/application/parameters/dtsStructuredRuntime";
 import * as parameterTopologyResolve from "@/application/parameters/parameterTopologyResolve";
 import * as parameterCatalogDtos from "@/infrastructure/http/parameterCatalogDtos";
+import * as adminClient from "@/infrastructure/http/parameterAdminClient";
 
 function renderWizard(
   overrides: Partial<ComponentProps<typeof ParameterImportWizard>> = {},
@@ -173,6 +174,43 @@ describe("ParameterImportWizard", () => {
     renderWizard({ open: false });
 
     expect(screen.queryByRole("dialog", { name: "项目值批量导入" })).not.toBeInTheDocument();
+  });
+
+  it.each([true, false])("keeps pasted input and never defaults to a different project after creation (visible %s)", async visible => {
+    const created = { id: "new", name: "新项目", code: "NEW" };
+    const fallback = { id: "other", name: "其他项目", code: "OTHER" };
+    const createProject = vi.fn().mockResolvedValue(created);
+    vi.spyOn(adminClient, "createParameterAdminClient").mockReturnValue({ createProject } as unknown as adminClient.ParameterAdminClient);
+    const projects = visible ? [created] : [fallback];
+    const refresh = vi.fn().mockResolvedValue({ projects });
+    const page = (open: boolean, activeProjectId: string, items: typeof projects) =>
+      <ParameterImportWizard open={open} activeProjectId={activeProjectId} projects={items} parameters={[]}
+        onClose={vi.fn()} dispatch={vi.fn()} onNavigate={vi.fn()} runtimeMode="api"
+        parameterActions={{ refresh } as unknown as ComponentProps<typeof ParameterImportWizard>["parameterActions"]} />;
+    const { rerender } = render(page(true, "", []));
+    const dialog = screen.getByRole("dialog", { name: "项目值批量导入" });
+    fillPasteImportContent(dialog, '[{"name":"new"}]');
+    fireEvent.click(within(dialog).getByRole("button", { name: "+ 新建项目" }));
+    const form = within(screen.getByRole("dialog", { name: "新建项目" }));
+    fireEvent.change(form.getByLabelText("项目名称"), { target: { value: created.name } });
+    fireEvent.change(form.getByLabelText("项目代号"), { target: { value: created.code } });
+    await act(async () => { fireEvent.click(form.getByRole("button", { name: "创建项目" })); });
+    expect(createProject).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    rerender(page(true, projects[0]!.id, projects));
+    const next = within(dialog).getByRole("button", { name: "下一步" });
+    if (!visible) {
+      expect(within(dialog).getByText(/已创建，项目列表尚未同步/)).toBeVisible();
+      expect(next).toBeDisabled();
+      await selectControlOption(within(dialog).getByLabelText("目标项目"), fallback.id);
+    }
+    expect(next).toBeEnabled();
+    expect(within(dialog).getByLabelText("目标项目")).toHaveAttribute("data-value", projects[0]!.id);
+    rerender(page(false, created.id, []));
+    rerender(page(true, created.id, []));
+    const reopened = screen.getByRole("dialog", { name: "项目值批量导入" });
+    fillPasteImportContent(reopened, '[{"name":"new"}]');
+    expect(within(reopened).getByRole("button", { name: "下一步" })).toBeDisabled();
   });
 
   it("shows step 1 controls with the target project defaulted to the active project", () => {

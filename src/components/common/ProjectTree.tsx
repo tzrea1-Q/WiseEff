@@ -112,7 +112,7 @@ const projectId = (item: ProjectOption) => item.projectId ?? item.value;
 const standalone = (item: ProjectOption) => item.standalone || item.value === "";
 
 function navigateMenu(event: KeyboardEvent<HTMLDivElement>) {
-  if (event.nativeEvent.isComposing) return;
+  if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
   const target = event.target as HTMLElement;
   const menu = event.currentTarget;
   if (event.key === "PageDown" || event.key === "PageUp") {
@@ -201,7 +201,7 @@ export function SelectionPopup({
   };
   const searchField = <SearchField value={search} onValueChange={setSearch} disabled={disabled}
     onKeyDown={searchable ? event => {
-      if (event.nativeEvent.isComposing || !["ArrowDown", "Enter"].includes(event.key)) return;
+      if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || !["ArrowDown", "Enter"].includes(event.key)) return;
       event.preventDefault();
       changeOpen(true);
     } : undefined}
@@ -230,7 +230,12 @@ export function SelectionPopup({
         aria-label={(ariaLabel ?? "") + "选项"} align="start" sideOffset={4} collisionPadding={8}
         onKeyDown={navigateMenu} onEscapeKeyDown={event => {
           event.stopPropagation();
-          if (event.isComposing) event.preventDefault();
+          if (event.isComposing || event.keyCode === 229) event.preventDefault();
+        }}
+        onClickCapture={event => {
+          // A selection can immediately open a discard confirmation. Give it
+          // a stable return target before the selected option unmounts.
+          if ((event.target as Element).closest('[role="option"]:enabled')) trigger.current?.focus({ preventScroll: true });
         }}
         onCloseAutoFocus={() => { restore.current = trigger.current?.disabled ?? false; }}>
         {!searchable && searchField}

@@ -23,6 +23,9 @@ type SettingsFormPageProps = {
 
 export function SettingsLeaveGuard({ dirty, saving = false, description = "离开将放弃本页未保存的更改。已保存的设置不会受到影响。" }: { dirty: boolean; saving?: boolean; description?: string }) {
   const [leaveOpen, setLeaveOpen] = useState(false);
+  // A save or discarded draft settles the outstanding navigation. Becoming
+  // dirty again requires a new navigation request.
+  if (leaveOpen && (!dirty || saving)) setLeaveOpen(false);
   const leaveDecision = useRef<{ promise: Promise<boolean>; resolve: (allowed: boolean) => void } | null>(null);
   const finishLeave = (allowed: boolean) => {
     leaveDecision.current?.resolve(allowed);

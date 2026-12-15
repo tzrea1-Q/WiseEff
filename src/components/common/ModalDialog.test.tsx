@@ -152,6 +152,29 @@ describe("ModalDialog", () => {
     expect(document.activeElement).toBe(last);
   });
 
+  it("wraps at the actual Tab stops and falls back from a disabled initial target", () => {
+    const initialFocusRef = { current: null as HTMLElement | null };
+    render(<ModalDialog open className="confirm-dialog" initialFocusRef={initialFocusRef}>
+      {({ titleId }) => <>
+        <h2 id={titleId}>确认更改</h2>
+        <button type="button" tabIndex={-1}>仅程序聚焦</button>
+        <button type="button">取消</button>
+        <button type="button">保存</button>
+        <fieldset disabled><button type="button" tabIndex={0}
+          ref={node => { initialFocusRef.current = node; }}>暂不可用</button></fieldset>
+      </>}
+    </ModalDialog>);
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveFocus();
+    const cancel = screen.getByRole("button", { name: "取消" });
+    const save = screen.getByRole("button", { name: "保存" });
+    save.focus();
+    fireEvent.keyDown(save, { key: "Tab" });
+    expect(cancel).toHaveFocus();
+    fireEvent.keyDown(cancel, { key: "Tab", shiftKey: true });
+    expect(save).toHaveFocus();
+  });
+
   it("does not dismiss when the press starts inside the card and ends on the backdrop", () => {
     const onDismiss = vi.fn();
     render(<Harness onDismiss={onDismiss} />);

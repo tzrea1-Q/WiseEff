@@ -23,6 +23,7 @@ import * as XLSX from "xlsx";
 import App from "./App";
 import * as appRuntime from "./app/appRuntime";
 import { currentSharedOperationSession } from "@/application/project-configuration/sharedOperationSession";
+import { reportUnsavedParameterWork, resetUnsavedParameterWork } from "@/application/parameters/unsavedParameterWork";
 import { appReducer } from "@/application/state/appState";
 import { initialState } from "./mockData";
 import { platformRoles } from "@/domain/users/types";
@@ -56,6 +57,7 @@ import { clearLocalAuthToken, createAuthClient, readLocalAuthToken, writeLocalAu
 import * as projectAdminClient from "@/infrastructure/http/parameterAdminClient";
 import { createDebuggingAdminClient } from "@/infrastructure/http/debuggingAdminClient";
 import { SettingsFormPage } from "@/components/layout/SettingsFormPage";
+import { ModalDialog } from "@/components/common/ModalDialog";
 
 const userState = { ...initialState, activeRoleId: "user", changeRequests: [] };
 const committerState = { ...initialState, activeRoleId: "committer" };
@@ -312,6 +314,7 @@ it.each(["available", "refresh-failed", "not-visible"])("resyncs authorized proj
       expect(parameterRepository.listDrafts).not.toHaveBeenCalledWith("nova");
       return;
     }
+    expect(await screen.findByRole("button", { name: "配置工作台 Nova" })).toBeVisible();
     fireEvent.click(within(screen.getByRole("navigation", { name: "主导航" })).getByRole("link", { name: "项目参数" }));
     await changeSelectValue(await screen.findByRole("combobox", { name: "项目" }), "Nova");
     await waitFor(() => expect(parameterRepository.listDrafts).toHaveBeenCalledWith("nova"));
@@ -2621,6 +2624,54 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
     expect(screen.getByRole("region", { name: /热榜详情/ })).toBeInTheDocument();
   });
 
+  it("keeps a scoped project switch in its organization and returns focus when cancelled", async () => {
+    window.history.replaceState(null, "", "/parameters?organizationId=org%2B1&project=aurora");
+    renderAppForCurrentPath();
+    const project = screen.getByRole("combobox", { name: "项目" });
+    reportUnsavedParameterWork("shell-test", 2);
+    try {
+      await changeSelectValue(project, /Nebula/);
+      const dialog = screen.getByRole("dialog", { name: "切换项目" });
+      expect(dialog).toHaveTextContent("2 项未保存");
+      expect(dialog).toHaveFocus();
+      await userEvent.keyboard("{Escape}");
+      expect(project).toHaveFocus();
+      expectSelectValue(project, "aurora");
+      await changeSelectValue(project, /Nebula/);
+      await userEvent.click(screen.getByRole("button", { name: "丢弃并切换" }));
+      expect(new URLSearchParams(window.location.search).get("organizationId")).toBe("org+1");
+      expect(new URLSearchParams(window.location.search).get("project")).toBe("nebula");
+      expectSelectValue(project, "nebula");
+    } finally {
+      resetUnsavedParameterWork();
+    }
+  });
+
+  it("does not commit an active project when a second leave guard vetoes navigation", async () => {
+    window.history.replaceState(null, "", "/parameters");
+    renderAppForCurrentPath();
+    render(<SettingsFormPage dirty label="未保存设置" onSave={vi.fn()} onDiscard={vi.fn()}>保留编辑</SettingsFormPage>);
+    const project = screen.getByRole("combobox", { name: "项目" });
+    await changeSelectValue(project, /Nebula/);
+    await userEvent.click(screen.getByRole("button", { name: "继续编辑" }));
+    expectSelectValue(project, "aurora");
+    expect(window.location.search).toBe("");
+  });
+
+  it("closes scoped feedback on organization change without reopening it on return", async () => {
+    window.history.replaceState(null, "", "/parameter-home");
+    renderAppForCurrentPath();
+    await userEvent.click(screen.getAllByRole("button", { name: "问题反馈" })[0]);
+    expect(await screen.findByRole("dialog", { name: "问题反馈" })).toBeVisible();
+    for (const href of ["/parameter-home?organizationId=org%2B1", "/parameter-home"]) {
+      act(() => {
+        window.history.pushState(null, "", href);
+        window.dispatchEvent(new PopStateEvent("popstate"));
+      });
+      expect(screen.queryByRole("dialog", { name: "问题反馈" })).not.toBeInTheDocument();
+    }
+  });
+
   it("uses the TopBar project selector and operation-bar risk/module filters", async () => {
     window.history.replaceState(null, "", "/parameters");
 
@@ -4162,6 +4213,32 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it("gives a stacked modal Escape priority, then closes the drawer despite a mounted floating dialog", () => {
+    window.history.replaceState(null, "", "/parameters");
+    renderAppForCurrentPath();
+    const toggle = screen.getByRole("button", { name: "打开导航菜单" });
+    fireEvent.click(toggle);
+    expect(document.getElementById("app-sidebar")).toContainElement(document.activeElement as HTMLElement);
+    const dismiss = vi.fn();
+    const modal = render(<ModalDialog open className="confirm-dialog" onDismiss={dismiss}>
+      {({ titleId }) => <h2 id={titleId}>确认更改</h2>}
+    </ModalDialog>);
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(dismiss).toHaveBeenCalledOnce();
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    modal.unmount();
+    const assistant = render(<div role="dialog" aria-modal="true" aria-label="移动助手" />);
+    expect(fireEvent.keyDown(window, { key: "Escape" })).toBe(true);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    assistant.rerender(<div role="dialog" aria-modal="true" aria-label="移动助手" hidden />);
+    render(<div role="dialog" aria-modal="false" aria-label="后台浮窗" />);
+    fireEvent.keyDown(window, { key: "Escape", isComposing: true });
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(toggle).toHaveFocus();
   });
 
   it("opens and closes the mobile navigation drawer from the topbar hamburger", () => {

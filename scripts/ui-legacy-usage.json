@@ -1,5 +1,5 @@
 {
-  "src/App.tsx": {"import:ui/button":1,"import:radix-ui":1,"import:ui/scroll-area":1,"import:ui/tooltip":1,"ui/tooltip":16,"button":6,"ui/button":5,"ui/scroll-area":1,"radix-ui":10},
+  "src/App.tsx": {"import:ui/button":1,"import:radix-ui":1,"import:ui/scroll-area":1,"import:ui/tooltip":1,"ui/tooltip":16,"button":5,"ui/button":5,"ui/scroll-area":1,"radix-ui":10},
   "src/AuditCenterPage.tsx": {"missing-layout":1},
   "src/DebuggingAdminPage.tsx": {"missing-layout":1},
   "src/NodeDebuggingPage.tsx": {"table":1},
@@ -21,7 +21,6 @@
   "src/components/admin/DebugNodeCatalogImportDialog.tsx": {"table":1},
   "src/components/admin/ModuleManagementTreeRows.tsx": {"button":2},
   "src/components/common/AppFooter.tsx": {"import:ui/button":1,"ui/button":2},
-  "src/components/common/AppShellConnectionError.tsx": {"import:ui/button":1,"ui/button":1},
   "src/components/common/ConfirmDialog.tsx": {"input":1,"button":2},
   "src/components/common/ErrorBoundary.tsx": {"button":4},
   "src/components/common/FileDropZone.tsx": {"input":1},

@@ -34,6 +34,7 @@ function InboxTopBarNotifications({
   return (
     <NotificationBell
       unreadCount={inbox.unreadCount}
+      saveError={inbox.saveError}
       open={inbox.open}
       onOpenChange={inbox.setOpen}
       panel={

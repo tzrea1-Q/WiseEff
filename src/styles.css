@@ -1322,6 +1322,11 @@ body {
   gap: var(--space-1);
 }
 
+.dark .topbar-notification__header-actions .we-ant-btn-link:not(:disabled),
+.dark .profile-dialog .auth-error .we-ant-btn-link:not(:disabled) {
+  color: var(--accent-hover);
+}
+
 .topbar-notification__status,
 .topbar-notification__empty {
   display: grid;
@@ -1479,6 +1484,9 @@ body {
   display: grid;
   gap: var(--space-3);
   width: 260px;
+  max-height: var(--radix-popover-content-available-height);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 14px;
   background: var(--surface-raised);
   border: 1px solid var(--shell-sidebar-border);
@@ -1494,9 +1502,7 @@ body {
 
 .topbar-user-menu__identity strong,
 .topbar-user-menu__identity span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .topbar-user-menu__identity strong {
@@ -1811,6 +1817,10 @@ body {
 .profile-dialog header {
   display: grid;
   gap: var(--space-1);
+}
+
+.profile-dialog .eyebrow {
+  color: var(--text-muted);
 }
 
 .profile-dialog h2,
@@ -4929,15 +4939,15 @@ td small {
   gap: var(--space-3);
   margin-bottom: var(--space-4);
   padding: var(--space-3) var(--space-4);
-  color: #7f1d1d;
-  background: #fef2f2;
-  border: 1px solid #fecaca;
-  border-radius: 10px;
+  color: var(--text);
+  background: color-mix(in srgb, var(--danger) 6%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--surface));
+  border-radius: var(--radius-md);
 }
 
 .api-runtime-error-banner > svg {
   flex-shrink: 0;
-  color: #dc2626;
+  color: var(--danger);
 }
 
 .api-runtime-error-banner__body {
@@ -4952,13 +4962,9 @@ td small {
 
 .api-runtime-error-banner__body p {
   margin: 2px 0 0;
-  color: #991b1b;
-  font-size: 12.5px;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
   line-height: 1.45;
-}
-
-.api-runtime-error-banner .button {
-  flex-shrink: 0;
 }
 
 .api-runtime-sync-banner {

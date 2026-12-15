@@ -82,6 +82,21 @@ describe("ToastProvider", () => {
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
+  it("keeps the action available while keyboard focus is inside, even after pointer exit", () => {
+    vi.useFakeTimers();
+    renderWithProvider({ tone: "info", message: "等待操作", action: { label: "查看", onClick: vi.fn() } });
+    fireEvent.click(screen.getByRole("button", { name: "触发" }));
+    const status = screen.getByRole("status");
+    fireEvent.mouseEnter(status);
+    act(() => screen.getByRole("button", { name: "查看" }).focus());
+    fireEvent.mouseLeave(status);
+    act(() => { vi.advanceTimersByTime(5000); });
+    expect(status).toBeVisible();
+    act(() => screen.getByRole("button", { name: "触发" }).focus());
+    act(() => { vi.advanceTimersByTime(4000); });
+    expect(status).not.toBeInTheDocument();
+  });
+
   it("runs the optional action and dismisses the toast", () => {
     const onAction = vi.fn();
     renderWithProvider({ tone: "success", message: "已归档", action: { label: "撤销", onClick: onAction } });

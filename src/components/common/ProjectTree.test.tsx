@@ -170,6 +170,8 @@ describe("platform project directory", () => {
     fireEvent.change(search, { target: { value: "南" } });
     fireEvent.keyDown(search, { key: "ArrowDown", isComposing: true });
     fireEvent.keyDown(search, { key: "Enter", isComposing: true });
+    fireEvent.keyDown(search, { key: "Enter", keyCode: 229 });
+    fireEvent.keyDown(search, { key: "Escape", keyCode: 229 });
     expect(changed).not.toHaveBeenCalled();
     expect(search).toHaveFocus();
     await user.keyboard("{Enter}");

@@ -3,7 +3,7 @@ import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
 import { useProjectPath } from "@/components/common/ProjectTree";
 import { CircleX } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type Dispatch } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type Dispatch } from "react";
 import type { AppAction } from "@/application/state/appState";
 import type { ParameterPageActions } from "@/app/routes";
 import { buildImportTemplateWorkbook } from "@/application/parameters/import/buildImportTemplate";
@@ -96,6 +96,7 @@ function reconcileReviewedRows(rows: ReviewedImportRow[], parameters: ParameterR
 export type ParameterImportWizardStep = 1 | 2 | 3 | 4 | 5;
 
 export type ParameterImportWizardProps = {
+  onProjectCreated?: () => void;
   apiClient?: ApiClient;
   open: boolean;
   onClose: () => void;
@@ -136,6 +137,7 @@ function downloadImportTemplate() {
 }
 
 export function ParameterImportWizard({
+  onProjectCreated,
   apiClient,
   open,
   onClose,
@@ -159,6 +161,7 @@ export function ParameterImportWizard({
   const [createProjectOpen, setCreateProjectOpen] = useState(false);
   const [createProjectPending, setCreateProjectPending] = useState(false);
   const [createProjectError, setCreateProjectError] = useState("");
+  const [creationNotice, setCreationNotice] = useState("");
   const [parsedRows, setParsedRows] = useState<ParsedImportRow[]>([]);
   const [reviewedRows, setReviewedRows] = useState<ReviewedImportRow[]>([]);
   const [canonicalLibrary, setCanonicalLibrary] = useState<{ projectId: string; parameters: ParameterRecord[] } | null>(null);
@@ -188,19 +191,25 @@ export function ParameterImportWizard({
     [projects, targetProjectId]
   );
 
+  // The active project seeds a new import. It may change while the wizard's
+  // own creation request refreshes the shell. Do not reset the user's source.
+  const openingTarget = useEffectEvent(() =>
+    projects.some(project => project.id === activeProjectId) ? activeProjectId : ""
+  );
   useEffect(() => {
     importRequestGeneration.current += 1;
     if (!open) {
       return;
     }
     setStep(1);
-    setTargetProjectId(activeProjectId);
+    setTargetProjectId(openingTarget());
     setSourceName("");
     setSourceText("");
     setSourceBytes(null);
     setSourceFromFile(false);
     setCreateProjectOpen(false);
     setCreateProjectError("");
+    setCreationNotice("");
     setParsedRows([]);
     setReviewedRows([]);
     setCanonicalLibrary(null);
@@ -212,7 +221,7 @@ export function ParameterImportWizard({
     setCompleted(false);
     setCloseConfirmOpen(false);
     return () => { importRequestGeneration.current += 1; };
-  }, [open, activeProjectId]);
+  }, [open]);
 
   // Progress worth protecting: any step past the source picker, or parse /
   // review state already produced on step 1.
@@ -287,7 +296,7 @@ export function ParameterImportWizard({
   };
 
   const handleParseAndAdvance = async () => {
-    if (parsePending) return;
+    if (parsePending || !targetProject) return;
     setParsePending(true);
     const request = parseAndMatch(targetProjectId);
     const generation = importRequestGeneration.current;
@@ -311,6 +320,7 @@ export function ParameterImportWizard({
   };
 
   const handleTargetProjectChange = (nextProjectId: string) => {
+    setCreationNotice("");
     if (nextProjectId === targetProjectId) {
       return;
     }
@@ -330,8 +340,16 @@ export function ParameterImportWizard({
     try {
       if (isApiMode) {
         const created = await adminClient.createProject({ name: input.name, code: input.code });
-        await parameterActions?.refresh();
-        handleTargetProjectChange(created.id);
+        onProjectCreated?.();
+        // The creation committed. A failed selector refresh must not invite a second POST
+        // or leave the old project selected for the upcoming import.
+        const result = await parameterActions?.refresh({ notifyOnFailure: false }).catch(() => undefined);
+        if (result && "projects" in result && result.projects.some(project => project.id === created.id)) {
+          handleTargetProjectChange(created.id);
+        } else {
+          handleTargetProjectChange("");
+          setCreationNotice(`${input.name} 已创建，项目列表尚未同步。请刷新页面，无需重复创建。`);
+        }
       } else {
         const id = slugifyProjectCode(input.code) || `project-${Date.now()}`;
         dispatch({ type: "ADD_PARAMETER_ADMIN_PROJECT", project: { id, name: input.name, code: input.code } });
@@ -421,10 +439,11 @@ export function ParameterImportWizard({
             </div>
           ) : null}
 
+          {step === 1 && creationNotice ? <p role="alert">{creationNotice}</p> : null}
           {step === 1 ? (
             <StepSourceAndProject
               projects={projects}
-              targetProjectId={targetProjectId}
+              targetProjectId={targetProject?.id ?? ""}
               onTargetProjectChange={handleTargetProjectChange}
               onCreateProject={() => {
                 setCreateProjectError("");

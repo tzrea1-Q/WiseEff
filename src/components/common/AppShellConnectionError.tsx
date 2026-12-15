@@ -1,6 +1,6 @@
 import { WifiOff } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
+import { RetryAction } from "./SectionState";
 
 /**
  * Full-screen bootstrap error shown when the `/api/v1/me` probe fails at the
@@ -15,9 +15,7 @@ export function AppShellConnectionError({ onRetry }: { onRetry: () => void }) {
         <WifiOff size={32} aria-hidden="true" />
         <h1 id="app-connection-error-title">无法连接服务</h1>
         <p>网络连接失败或服务暂不可用，登录状态已保留。</p>
-        <Button type="button" variant="outline" onClick={onRetry}>
-          重试
-        </Button>
+        <RetryAction size="default" onRetry={onRetry} />
       </div>
     </main>
   );

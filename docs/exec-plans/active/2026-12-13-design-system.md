@@ -116,6 +116,27 @@ The 52 uses at 1791be7 split into 49 historical test uses and three live semanti
 
 SessionSummaryCard belongs to #1686 (one additional use). Only the historical page and component tests consume it. The eight fixtures live in `src/test/retired-debugging`. Of the combined 50 former uses, 29 migrated to Ant inside tests and 21 remain native inside tests. This isolation removes no previously delivered JavaScript. Revert this batch together with its test imports, build guard, ownership and inventory to roll back. No database or device step.
 
+## P4 · Shell and shared interactions (#1687)
+
+At 1791be7 the shell and routes accounted for 39 uses and shared components for 53, excluding imports and missing-layout markers. Reusing the section retry action in two recovery paths leaves 38 and 52. These counts cover this scope only.
+
+| Production surface | Before → after | Reason |
+| --- | ---: | --- |
+| App and routes | 39 → 38 | Retain 16 tooltip, 10 Radix popover, five navigation button and one scroll-area uses for the initial rail and menus. Five native drawer and account controls and one access-denied action must work before a route loads. Share runtime retry. |
+| AppFooter, AppShellConnectionError, SectionState, ErrorBoundary | 2 + 1 + 7 + 4 → 2 + 0 + 7 + 4 | Footer and loading fallbacks need immediate actions. Share the retry lock and failure handling with session recovery. Four crash recovery buttons work even when feature code or styles fail. |
+| ConfirmDialog, RowActionMenu, ToastProvider | 3 + 7 + 2 → unchanged | Keep acknowledgement, focus and pending state across stacked dialogs. Preserve menu typeahead and async retry. Expire confirmations on lost access or changed impact. Toast actions remain available during keyboard focus. |
+| ProjectTree, SearchField, SelectControl | 7 + 2 + 5 → unchanged | Group projects by platform and index on open. Share clear and search focus. Short selects retain typeahead and empty-value encoding. Long lists page by 100. |
+| ModuleTreeSelect, TreeFilterOptions, FileDropZone | 2 + 3 + 1 → unchanged | Preserve branch navigation, mixed selection and native file or directory access. Browse actions use the lazy design provider. |
+| NavigatorWorkbench, RetiredNotice, SettingsFormPage, WorkflowPublicationNotice, NotificationBell | 1 + 1 + 2 + 2 + 1 → unchanged | Preserve inspector navigation, replacement links, provider-free leave guards and save fallback, publication recovery and unread counts. Migrated settings receive Ant actions through context. Load inbox content only on demand. |
+
+The static entry starts at `src/main.tsx`. App directly uses `ui/button`, `ui/scroll-area`, `ui/tooltip` and Radix. SectionState uses `ui/empty`, ProjectParametersLoading reaches `ui/tab-panel` through NavigatorWorkbench and ProjectTree uses Radix. The baseline assistant also reached `ui/alert-dialog`, `ui/input`, `ui/label` and `ui/textarea` through its approval card. Recheck their removal from startup after #1683 and inspect lazy `ui/select` separately in #1688. Do not add Ant or a reset to this graph.
+
+Exercise session rejection and recovery, scoped switching, cancelled navigation, notification failures, focus return and stale permissions. Keep the 10,000-option and 1,001-project tests including Chinese composition, disabled options and cross-page keys. Check both themes at 1440 × 900 and 1280 × 800 in the mock browser. Compare the production entry and lazy chunks with current main before merging. The historical entry was 816,657 bytes gzip and the cap remains 860 KiB. Revert the frontend changes and inventory together. No API or data migration.
+
+Local Chromium checks used the mock application and intercepted API responses. At both desktop sizes and in both themes, axe found no WCAG 2.0/2.1 A/AA violations in the account popover, inbox, project picker, discard confirmation or profile dialog after the dark link and label contrast fixes. Simulated network failure retained the session, retry reached the access-denied state and a subsequent 401 cleared the token. At 720 × 820, Escape closed feedback before the navigation drawer and returned focus to the toggle. These checks do not measure deployment latency.
+
+In one of ten review-role cold opens, hydrating the shell project list repeated both admin summary and cleanup reads. Both creation paths now notify the admin list after a committed create. Initial selector hydration or failure does not cause another read. Ignore stale list responses and errors. Retain refresh and polling for edits, archiving and deletion. When creation succeeds but the import selector cannot sync, clear the old target and explain that resubmission is unnecessary. Preserve the outer organization on return, filtering and paging. A nested returnTo cannot change it.
+
 ## Documentation Impact Matrix
 
 | Reader | Impact |

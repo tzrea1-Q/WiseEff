@@ -47,6 +47,27 @@ it("restores keyboard focus, ignores a late list and follows the selected notifi
   expect(bell).toHaveAttribute("aria-expanded", "false");
 });
 
+it("announces a late read failure on the closed bell and clears it after a successful retry", async () => {
+  const { client } = setup();
+  const user = userEvent.setup();
+  let reject!: (reason: Error) => void;
+  client.markRead.mockReturnValueOnce(new Promise((_, fail) => { reject = fail; }));
+  const bell = await screen.findByRole("button", { name: /通知，/ });
+  await user.click(bell);
+  await user.click(await screen.findByRole("button", { name: /未读，待审阅变更/ }));
+  await act(async () => reject(new Error("write failed")));
+  expect(bell).toHaveFocus();
+  expect(bell).toHaveAccessibleDescription("标记已读失败，请重试。");
+  expect(screen.getByRole("alert")).toHaveTextContent("标记已读失败");
+  await user.click(bell);
+  const dialog = await screen.findByRole("dialog", { name: "通知面板" });
+  expect(within(dialog).getByRole("alert")).toHaveTextContent("标记已读失败");
+  await user.click(await within(dialog).findByRole("button", { name: /未读，待审阅变更/ }));
+  expect(client.markRead).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(bell).not.toHaveAttribute("aria-describedby");
+});
+
 it("refreshes once after a pending read when the inbox is reopened", async () => {
   const { client } = setup();
   let finish!: () => void;

@@ -86,6 +86,7 @@ import { WorkbenchSourceTree } from "./WorkbenchSourceTree";
 import { WorkbenchSetupGate } from "./WorkbenchSetupGate";
 import { WorkbenchPackageImportDialog } from "./WorkbenchPackageImportDialog";
 import { createConfigSetPackageClient } from "@/infrastructure/http/configSetPackageClient";
+import { withOrganizationScope } from "@/infrastructure/http/organizationScope";
 import { resolveParamAdminProjectsReturnPath, resolveSharedDtsiUsageReturnPath } from "@/hooks/useParamAdminProjectsSearch";
 import { WorkbenchConflictArbitrationDock } from "./WorkbenchConflictArbitrationDock";
 import { WorkbenchTaskDock } from "./WorkbenchTaskDock";
@@ -1756,7 +1757,10 @@ export function ProjectConfigurationWorkbench({
   }, [structuredEditSession]);
 
   const sharedUsageReturnPath=resolveSharedDtsiUsageReturnPath(search);
-  const workbenchReturnPath = sharedUsageReturnPath ?? (canAdmin ? resolveParamAdminProjectsReturnPath(search) : `/parameters?project=${encodeURIComponent(project.id)}`);
+  const workbenchReturnPath = sharedUsageReturnPath ?? withOrganizationScope(
+    canAdmin ? resolveParamAdminProjectsReturnPath(search) : `/parameters?project=${encodeURIComponent(project.id)}`,
+    queryValue(search, "organizationId") || undefined
+  );
   const handleLeaveWorkbench = useCallback(() => {
     sourceFlushRef.current?.();
     if (sessionDraftsDirty || sourceDraftsDirty) {

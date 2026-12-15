@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { useReducer } from "react";
+import { StrictMode, useReducer } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { AppToastLayer, inferNotificationTone } from "./AppToastLayer";
 import { ToastProvider } from "@/components/common/toast/ToastProvider";
@@ -30,6 +30,11 @@ function Harness({ initial }: { initial: string[] }) {
 }
 
 describe("AppToastLayer bridge", () => {
+  it("consumes each queue entry once through effect replay, including repeated text", () => {
+    render(<StrictMode><Harness initial={["第一条", "第二条", "第二条"]} /></StrictMode>);
+    expect(screen.getAllByTestId("app-toast").map(item => item.textContent)).toEqual(["第一条", "第二条", "第二条"]);
+  });
+
   it("drains queue entries into design-system toasts and consumes the queue", () => {
     render(<Harness initial={["已提交 RPT-1 的分析反馈"]} />);
 

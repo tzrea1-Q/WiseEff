@@ -165,7 +165,7 @@ describe("RowActionMenu", () => {
     const view = render(<RowActionMenu label="项目操作" items={[item]} />);
     await user.click(screen.getByRole("button", { name: "项目操作：更多" }));
     await user.click(screen.getByRole("menuitem", { name: "删除" }));
-    for (const items of [[{ ...item, disabled: true }], []]) {
+    for (const items of [[{ ...item, disabled: true }], [], [item]]) {
       view.rerender(<RowActionMenu label="项目操作" items={items} />);
       expect(screen.getByRole("alert")).toHaveTextContent("当前操作已不可用");
       const confirm = screen.getByRole("button", { name: "确认删除" });
@@ -175,5 +175,64 @@ describe("RowActionMenu", () => {
     }
     await user.click(screen.getByRole("button", { name: "取消" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "项目操作：更多" }));
+    await user.click(screen.getByRole("menuitem", { name: "删除" }));
+    await user.click(screen.getByRole("button", { name: "确认删除" }));
+    expect(remove).toHaveBeenCalledOnce();
+  });
+
+  it("expires a pending confirmation when access is lost, even if restored before the write fails", async () => {
+    const user = userEvent.setup();
+    let reject!: (error: Error) => void;
+    const remove = vi.fn(() => new Promise<void>((_, fail) => { reject = fail; }));
+    const menu = (disabled: boolean) => <RowActionMenu label="操作" items={[{
+      id: "delete", label: "删除", destructive: true, disabled, onSelect: remove,
+      confirmation: { title: "删除条目", description: "不可撤销。", confirmLabel: "确认删除" }
+    }]} />;
+    const view = render(menu(false));
+    await user.click(screen.getByRole("button", { name: "操作：更多" }));
+    await user.click(screen.getByRole("menuitem", { name: "删除" }));
+    await user.click(screen.getByRole("button", { name: "确认删除" }));
+    view.rerender(menu(true));
+    view.rerender(menu(false));
+    expect(screen.getByRole("button", { name: "取消" })).toBeDisabled();
+    await act(async () => reject(new Error("写入失败")));
+    expect(screen.getByRole("alert")).toHaveTextContent("写入失败");
+    expect(screen.getByRole("alert")).toHaveTextContent("当前操作已不可用");
+    const confirm = screen.getByRole("button", { name: "确认删除" });
+    expect(confirm).toBeDisabled();
+    await user.click(confirm);
+    expect(remove).toHaveBeenCalledOnce();
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("button", { name: "操作：更多" })).toHaveFocus();
+  });
+
+  it("requires a fresh choice if the destructive impact changes under the same title", async () => {
+    const user = userEvent.setup();
+    const remove = vi.fn();
+    const menu = (count: number) => <RowActionMenu label="操作" items={[{
+      id: "delete", label: "删除", destructive: true, onSelect: remove,
+      confirmation: { title: "删除条目", description: `永久删除 ${count} 个修订`, confirmLabel: "确认删除" }
+    }]} />;
+    const view = render(menu(1));
+    await user.click(screen.getByRole("button", { name: "操作：更多" }));
+    await user.click(screen.getByRole("menuitem", { name: "删除" }));
+    view.rerender(menu(2));
+    expect(screen.getByRole("button", { name: "确认删除" })).toBeDisabled();
+    expect(screen.getByRole("alert")).toHaveTextContent("当前操作已不可用");
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it("keeps an interrupted menu closed after the actions return", async () => {
+    const user = userEvent.setup();
+    const item = { id: "view", label: "查看", onSelect: vi.fn() };
+    const menu = <RowActionMenu label="操作" items={[item]} />;
+    const view = render(menu);
+    await user.click(screen.getByRole("button", { name: "操作：更多" }));
+    expect(screen.getByRole("menu")).toBeVisible();
+    view.rerender(<RowActionMenu label="操作" items={[]} />);
+    view.rerender(menu);
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(screen.getByRole("button")).toHaveAttribute("aria-expanded", "false");
   });
 });

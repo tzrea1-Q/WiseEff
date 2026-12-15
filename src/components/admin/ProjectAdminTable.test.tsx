@@ -197,6 +197,28 @@ describe("ProjectAdminTable", () => {
     expect(onDeleteProject).toHaveBeenCalledWith(empty.id);
   });
 
+  it.each([{ code: "RENAMED" }, { parameterCount: 13 }, { moduleCount: 4 }])(
+    "invalidates a deletion preview when its project impact changes (%o)", async (change) => {
+      const user = userEvent.setup();
+      const onDeleteProject = vi.fn();
+      const table = (row: ParameterAdminProjectRow) => <ProjectAdminTable rows={[row]} search={defaultSearch}
+        onUpdateSearch={vi.fn()} onCreateProject={vi.fn()} onEditProject={vi.fn()}
+        onDeleteProject={onDeleteProject} onManageFiles={vi.fn()} />;
+      const project = rows[1];
+      const view = render(table(project));
+      await user.click(screen.getByRole("button", { name: "Alpha操作：更多" }));
+      await user.click(screen.getByRole("menuitem", { name: "删除 Alpha" }));
+      view.rerender(table({ ...project }));
+      const confirm = screen.getByRole("button", { name: "确认删除" });
+      expect(confirm).toBeEnabled();
+      view.rerender(table({ ...project, ...change }));
+      expect(screen.getByRole("alert")).toHaveTextContent("当前操作已不可用");
+      expect(confirm).toBeDisabled();
+      await user.click(confirm);
+      expect(onDeleteProject).not.toHaveBeenCalled();
+    }
+  );
+
   it("exposes the controlled project-name sort through the table header", async () => {
     const { onUpdateSearch } = renderTable();
     const table = screen.getByRole("table", { name: "项目管理列表" });

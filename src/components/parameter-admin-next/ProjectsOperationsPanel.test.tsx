@@ -36,6 +36,70 @@ function setup(path: string, listProjects = vi.fn().mockResolvedValue([item]), u
 describe("project operations recovery and navigation", () => {
   const receipt = { projectId: "deleted-project-with-a-long-identifier", stateDigest: "digest", database: "deleted" as const, objects: "complete" as const, pendingObjects: 0 };
 
+  it.each(["resolve", "reject"])("does not refetch on shell hydration or apply stale admin results (%s)", async outcome => {
+    let resolve!: (rows: Array<typeof item>) => void;
+    let reject!: (error: Error) => void;
+    const pending = new Promise<Array<typeof item>>((ok, fail) => { resolve = ok; reject = fail; });
+    const listProjects = vi.fn().mockReturnValueOnce(pending).mockResolvedValue([item]);
+    const listProjectDeletions = vi.fn().mockResolvedValue([]);
+    vi.spyOn(adminClient, "createParameterAdminClient").mockReturnValue({
+      listProjects, listProjectDeletions
+    } as unknown as adminClient.ParameterAdminClient);
+    const ports = {
+      parameterTopologyRepository: createTestParameterTopologyRepository(),
+      parameterModuleRegistryRepository: createMockParameterModuleRegistryRepository()
+    };
+    const page = (projects: typeof initialState.configDraft.projects, hydrated: boolean, revision = 0) =>
+      <ParameterAdminNextPage area="projects" pathname="/parameter-admin/projects/aurora/review-roles" search=""
+        onNavigate={vi.fn()} runtimeMode="api" dispatch={vi.fn()} projectCreationRevision={revision} {...ports}
+        state={{ ...initialState, configDraft: { ...initialState.configDraft, projects },
+          projectParameterStatuses: hydrated ? {} : undefined }} />;
+    const { rerender } = render(page([], false));
+    await waitFor(() => expect(listProjects).toHaveBeenCalledTimes(1));
+    const existing = outcome === "resolve" ? [] : [{ ...initialState.configDraft.projects[0]!, id: "existing" }];
+    rerender(page(existing, true));
+    rerender(page([], false));
+    expect(listProjects).toHaveBeenCalledTimes(1);
+    // Adding a project must refresh the table, even for an initially empty organization.
+    rerender(page([...existing, { ...initialState.configDraft.projects[0]!, id: item.id }], true, 1));
+    const title = await screen.findByRole("heading", { name: `${item.name} 项目审核角色配置` });
+    expect(listProjects).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      if (outcome === "resolve") resolve([]);
+      else reject(new Error("late request"));
+      await pending.catch(() => undefined);
+    });
+    expect(title).toBeVisible();
+    expect(screen.queryByText("项目列表加载失败，请稍后重试。")).not.toBeInTheDocument();
+    expect(listProjectDeletions).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([["aurora", "返回项目列表"], ["missing", "返回项目清单"]])("preserves the outer organization and allowed filters for %s", async (id, name) => {
+    const returnTo = "/parameter-admin/projects?q=Aurora&page=2&organizationId=other";
+    const { onNavigate } = setup(`/parameter-admin/projects/${id}/review-roles?organizationId=target&returnTo=${encodeURIComponent(returnTo)}`);
+    await userEvent.click(await screen.findByRole("button", { name }));
+    expect(onNavigate).toHaveBeenCalledWith("/parameter-admin/projects?q=Aurora&page=2&organizationId=target");
+  });
+
+  it("refreshes the admin table after creation in the import wizard without retrying a committed write", async () => {
+    const nova = { ...item, id: "nova", code: "NOVA", name: "Nova" };
+    const listProjects = vi.fn().mockResolvedValueOnce([item]).mockResolvedValue([item, nova]);
+    const createProject = vi.fn().mockResolvedValue(nova);
+    setup("/parameter-admin/projects", listProjects, undefined, { createProject });
+    await screen.findByText(item.name);
+    await userEvent.click(screen.getByRole("button", { name: "打开项目值批量导入" }));
+    await userEvent.click(await screen.findByRole("button", { name: "+ 新建项目" }));
+    const form = within(await screen.findByRole("dialog", { name: "新建项目" }));
+    fireEvent.change(form.getByLabelText("项目名称"), { target: { value: nova.name } });
+    fireEvent.change(form.getByLabelText("项目代号"), { target: { value: nova.code } });
+    await userEvent.click(form.getByRole("button", { name: "创建项目" }));
+    expect(await screen.findByText("Nova 已创建，项目列表尚未同步。请刷新页面，无需重复创建。")).toBeVisible();
+    expect(screen.queryByRole("dialog", { name: "新建项目" })).not.toBeInTheDocument();
+    expect(createProject).toHaveBeenCalledTimes(1);
+    expect(listProjects).toHaveBeenCalledTimes(2);
+    expect(screen.getByText(nova.name)).toBeInTheDocument();
+  });
+
   it("keeps background cleanup visible after closing and recovers from a failed progress read without resubmitting", async () => {
     const job = { ...receipt, projectId: item.id, database: "pending", objects: "pending", phase: "deleting" };
     const purgeProject = vi.fn().mockResolvedValue(job);
