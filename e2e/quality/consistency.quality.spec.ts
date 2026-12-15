@@ -780,13 +780,21 @@ for (const route of consistencyReadOnlyRoutes) {
             await more.click();
             const kind = page.getByRole("combobox", { name: "事件类型筛选" });
             await kind.click();
-            const menu = page.getByRole("listbox");
-            const expected = [{ value: "", label: "全部类型" },
-              ...Object.entries(AUDIT_KIND_LABELS).map(([value, label]) => ({ value, label }))];
-            await expect(menu.getByRole("option")).toHaveCount(expected.length);
-            expect(await menu.getByRole("option").evaluateAll((options) => options.map((option) => ({
-              value: option.getAttribute("data-value"), label: option.textContent?.trim()
-            })))).toEqual(expected);
+            const menu = page.getByRole("dialog", { name: "事件类型筛选选项", exact: true });
+            const allKinds = { value: "", label: "全部类型" };
+            const expected = Object.entries(AUDIT_KIND_LABELS).map(([value, label]) => ({ value, label }));
+            const next = menu.getByRole("button", { name: "下一页", exact: true });
+            // The scope action stays available on every page. Check the ordered
+            // values and translated labels of every event kind, including the last page.
+            for (let offset = 0; offset < expected.length; offset += 100) {
+              if (offset) await next.click();
+              const batch = [allKinds, ...expected.slice(offset, offset + 100)];
+              await expect(menu.getByRole("option")).toHaveCount(batch.length);
+              expect(await menu.getByRole("option").evaluateAll(options => options.map(option => ({
+                value: option.getAttribute("data-value"), label: option.textContent?.trim()
+              })))).toEqual(batch);
+            }
+            await expect(next).toBeDisabled();
             await page.keyboard.press("Escape");
             await expect(menu).toBeHidden();
             await expect(kind).toBeFocused();
