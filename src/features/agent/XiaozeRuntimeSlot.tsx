@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ErrorBoundary } from "@/components/common/ErrorBoundary";
 import { RetryAction } from "@/components/common/SectionState";
 import type { XiaozeProviderProps } from "./XiaozeProvider";
@@ -20,8 +20,11 @@ function ChatFailure({ retry }: { retry: () => void }) {
   );
 }
 
-function Runtime({ retry, pending, ...props }: Props & { retry: () => void; pending: RefObject<Pending> }) {
-  const runtime = usePopupModule(loadRuntime);
+export function XiaozeRuntimeSlot(props: Props) {
+  const pending = useRef<Pending>(null);
+  const [attempt, setAttempt] = useState(0);
+  const retry = () => setAttempt(previous => previous + 1);
+  const runtime = usePopupModule(loadRuntime, attempt);
   const owner = JSON.stringify([props.page?.path, props.page?.projectId, props.page?.roleId]);
 
   // A page may hand off a question before the independent chat chunk mounts.
@@ -38,20 +41,13 @@ function Runtime({ retry, pending, ...props }: Props & { retry: () => void; pend
     }
     window.addEventListener(XIAOZE_OPEN_HANDOFF_EVENT, remember);
     return () => window.removeEventListener(XIAOZE_OPEN_HANDOFF_EVENT, remember);
-  }, [runtime, owner, pending]);
+  }, [runtime, owner]);
 
   if (runtime === undefined) return null;
   if (runtime === null) return <ChatFailure retry={retry} />;
-  return <runtime.XiaozeProvider {...props}>{null}</runtime.XiaozeProvider>;
-}
-
-export function XiaozeRuntimeSlot(props: Props) {
-  const pending = useRef<Pending>(null);
-  const [attempt, setAttempt] = useState(0);
-  const retry = () => setAttempt(previous => previous + 1);
   return (
     <ErrorBoundary key={attempt} fallback={() => <ChatFailure retry={retry} />}>
-      <Runtime {...props} pending={pending} retry={retry} />
+      <runtime.XiaozeProvider {...props}>{null}</runtime.XiaozeProvider>
     </ErrorBoundary>
   );
 }

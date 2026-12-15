@@ -29,3 +29,15 @@ describe("popup slot loading", () => {
     expect(current.result.current?.label).toBe("新会话");
   });
 });
+
+it("retries the failed module without remounting its owner", async () => {
+  const load = vi.fn(async () => ({ label: "小泽" })).mockRejectedValueOnce(new Error("加载失败"));
+  const slot = renderHook((attempt: number) => usePopupModule(load, attempt), { initialProps: 0 });
+  await act(async () => { await Promise.resolve(); });
+  expect(slot.result.current).toBeNull();
+  slot.rerender(0);
+  expect(load).toHaveBeenCalledTimes(1);
+  await act(async () => { slot.rerender(1); });
+  expect(slot.result.current?.label).toBe("小泽");
+  expect(load).toHaveBeenCalledTimes(2);
+});

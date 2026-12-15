@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 
-// Both slots mount only in the open popup. Publish each module as soon as it
+// Publish the chat runtime and each popup slot as soon as the module
 // resolves, without making the popup wait for a Suspense fallback to settle.
 // The browser caches successful modules. A rejected load can retry on reopen.
-export function usePopupModule<T extends object>(load: () => Promise<T>) {
+export function usePopupModule<T extends object>(load: () => Promise<T>, attempt = 0) {
   const [loaded, setLoaded] = useState<T | null>();
   useEffect(() => {
     let current = true;
@@ -12,6 +12,6 @@ export function usePopupModule<T extends object>(load: () => Promise<T>) {
       () => { if (current) setLoaded(null); }
     );
     return () => { current = false; };
-  }, [load]);
+  }, [load, attempt]);
   return loaded;
 }

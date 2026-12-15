@@ -661,7 +661,7 @@ styleTest("risk tooltip is an overlay and button chrome survives permission, dra
 });
 
 styleTest("homepage keeps a light foundation, compact headline and raised entry cards", async ({ page, baseURL }) => {
-  await renderFixture(page, baseURL, `<main class="linear-template-home"><div class="linear-page-gradient"></div><section class="linear-hero"><h1>WiseEff</h1></section>
+  await renderFixture(page, baseURL, `<main class="linear-template-home light-homepage" data-theme="light"><div class="linear-page-gradient"></div><section class="linear-hero"><h1>WiseEff</h1></section>
     <article class="sub-app-card" style="width: 400px; --sub-app-accent: #075cd8"><div class="sub-app-card-icon">Icon</div><h2>Parameters</h2>
     <div class="sub-app-card-ctas"><a class="sub-app-card-primary">Open</a><a class="sub-app-card-secondary">Learn more</a></div></article>
     <section class="platform-flow-section">Workflow</section><footer class="linear-footer">Footer</footer></main>`, ["src/linear-template/linear-template.css"]);
@@ -682,6 +682,23 @@ styleTest("homepage keeps a light foundation, compact headline and raised entry 
   await expect(page.locator(".sub-app-card-secondary")).toHaveCSS("font-weight", "600");
   await card.hover();
   await expect.poll(() => card.evaluate((element) => element.getBoundingClientRect().top + window.scrollY)).toBeCloseTo(beforeDocumentTop - 4, 0);
+  // The workspace can be dark, but the landing page keeps its light canvas.
+  // Check both foreground and background and leave the surrounding theme intact.
+  const home = page.locator(".linear-template-home");
+  const primary = page.locator(".sub-app-card-primary");
+  const getPalette = () => Promise.all([
+    title.evaluate(el => getComputedStyle(el).color),
+    card.evaluate(el => getComputedStyle(el).backgroundColor),
+    primary.evaluate(el => [getComputedStyle(el).color, getComputedStyle(el).backgroundImage])
+  ]);
+  await page.mouse.move(0, 0);
+  const light = await getPalette();
+  await page.evaluate(() => document.documentElement.classList.add("dark"));
+  await expect(home).toHaveCSS("color-scheme", "light");
+  await expect(title).toHaveCSS("color", "rgb(15, 23, 42)");
+  await expect(card).toHaveCSS("background-color", "rgb(255, 255, 255)");
+  await expect.poll(getPalette).toEqual(light);
+  await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
   await page.setViewportSize({ width: 640, height: 900 });
   await expect(title).toHaveCSS("font-size", "36px");
 });
