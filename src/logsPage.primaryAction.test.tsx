@@ -13,9 +13,14 @@ import {
   renderApp
 } from "./test/harness";
 
-// Keep Vite's cold transformation of both lazy pages outside the interaction waits.
+// Keep cold transformation of both lazy pages and the separately loaded
+// authenticated chat runtime outside the interaction waits.
 beforeAll(async () => {
-  await Promise.all([import("@/features/log-analysis/LogsPage"), import("@/ParametersPage")]);
+  await Promise.all([
+    import("@/features/log-analysis/LogsPage"),
+    import("@/ParametersPage"),
+    import("@/features/agent/XiaozeProvider")
+  ]);
 });
 
 const userState = { ...initialState, activeRoleId: "user" };
