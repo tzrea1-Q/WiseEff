@@ -1,12 +1,11 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { DebugAdminParameterDraft } from "@/domain/debugging/types";
-import { DebugParameterDefinitionDialog } from "./DebugParameterDefinitionDialog";
+import { DebugParameterDefinitionDialog } from "@/test/retired-debugging/DebugParameterDefinitionDialog";
 
 function buildDraft(overrides: Partial<DebugAdminParameterDraft> = {}): DebugAdminParameterDraft {
   return {
     id: "dbg-1",
-    projectId: null,
     name: "快充电流限制",
     key: "debug.fast_charge_limit",
     description: "",

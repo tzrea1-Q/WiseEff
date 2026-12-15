@@ -41,6 +41,7 @@ export type UseWorkbenchConfigSetOrchestrationParams = {
   dtsRepository: DtsStructuredRepository;
   fileRepository: ParameterFileRepository;
   configSetOpsSession: ConfigSetOpsSession;
+  isCurrent: () => boolean;
   workspaceLoadSession: WorkbenchWorkspaceLoadSession;
   navigationSession: WorkbenchNavigationSession;
   conflictLocateFacade: ConflictLocateFacade;
@@ -69,6 +70,7 @@ export function useWorkbenchConfigSetOrchestration(params: UseWorkbenchConfigSet
     dtsRepository,
     fileRepository,
     configSetOpsSession,
+    isCurrent,
     workspaceLoadSession,
     navigationSession,
     conflictLocateFacade,
@@ -121,8 +123,10 @@ export function useWorkbenchConfigSetOrchestration(params: UseWorkbenchConfigSet
       const result = await configSetOpsSession.create(
         projectId,
         { name, existingNames: configSets.map((item) => item.name) },
-        dtsRepository
+        dtsRepository,
+        isCurrent
       );
+      if (!isCurrent()) return undefined;
       if (!result.ok) {
         return result.kind === "validation" ? result.message : undefined;
       }
@@ -152,6 +156,7 @@ export function useWorkbenchConfigSetOrchestration(params: UseWorkbenchConfigSet
       canAdmin,
       configSetOpsSession,
       configSets,
+      isCurrent,
       dtsRepository,
       onNavigate,
       projectId,

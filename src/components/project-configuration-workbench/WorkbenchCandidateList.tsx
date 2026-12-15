@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import { Button } from "antd";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
 import type { ParameterFileCandidate, ParameterFileRepository, ParameterFileSourceReviewStatus } from "@/application/ports/ParameterFileRepository";
 import type { ParameterCatalogRepository } from "@/application/ports/ParameterCatalogRepository";
 import { SectionEmpty, SectionError, SectionSkeleton } from "@/components/common/SectionState";
@@ -114,14 +117,14 @@ export function WorkbenchCandidateList({ state, selectedId, currentFileId, revie
     const label = item.status === "active" ? "已生效" : item.status === "abandoned" ? "已放弃"
       : reviewStatus ? reviewStatusLabels[reviewStatus] : item.status === "ready" ? "状态待核对" : candidateStatusLabels[item.status];
     return <li key={item.id}>
-    <button type="button" className="button subtle configuration-workbench__candidate-item" aria-pressed={item.id === selectedId}
+    <Button {...actionStyle("outline")} htmlType="button" className="configuration-workbench__candidate-item" aria-pressed={item.id === selectedId}
       onClick={() => onSelect(item)}>
       <strong>{item.fileName}</strong><span>{label}</span>
       <time dateTime={item.createdAt}>{formatRelativeOrAbsolute(item.createdAt)}</time>
-    </button>
+    </Button>
   </li>;
   })}</ul>;
-  return <section aria-label="候选记录" className="configuration-workbench__candidate-list">
+  return <DesignProvider><section aria-label="候选记录" className="configuration-workbench__candidate-list">
     {loading ? <SectionSkeleton label="正在加载候选记录…" /> : error ? <SectionError message={error} onRetry={retry} />
       : items.length === 0 ? <SectionEmpty message="暂无来源更新记录。上传来源文件后，可在这里继续核对或查看处理结果。" />
         : <>
@@ -131,5 +134,5 @@ export function WorkbenchCandidateList({ state, selectedId, currentFileId, revie
             {renderItems(completed)}
           </details> : null}
         </>}
-  </section>;
+  </section></DesignProvider>;
 }

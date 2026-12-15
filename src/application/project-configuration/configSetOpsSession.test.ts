@@ -18,6 +18,20 @@ function configSet(overrides: Partial<DtsConfigSet> = {}): DtsConfigSet {
 }
 
 describe("createConfigSetOpsSession", () => {
+  it.each(["success", "error"])("does not publish stale create %s feedback", async outcome => {
+    let active = true;
+    const session = createConfigSetOpsSession();
+    const pending = session.create("proj-1", { name: "board-a", existingNames: [] }, {
+      createConfigSet: async () => {
+        if (outcome === "error") throw new Error("stale failure");
+        return configSet();
+      }
+    }, () => active);
+    active = false;
+    expect(await pending).toEqual({ ok: false, kind: "stale", message: "" });
+    expect(session.getSnapshot()).toEqual({ lastMessage: "", lastError: "" });
+  });
+
   it("clears only success feedback while preserving a concurrent operation error", async () => {
     const session = createConfigSetOpsSession();
     let completeCreate!: (item: DtsConfigSet) => void;

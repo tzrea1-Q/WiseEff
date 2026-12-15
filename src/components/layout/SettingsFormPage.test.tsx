@@ -72,6 +72,21 @@ describe("SettingsFormPage", () => {
     expect(requestLeave()).toBe(true);
   });
 
+  it("never resurrects a settled leave request after a new edit or a failed save", async () => {
+    const form = (dirty: boolean, saving = false) => <SettingsFormPage label="组织设置" dirty={dirty} saving={saving}
+      onSave={vi.fn()} onDiscard={vi.fn()}>内容</SettingsFormPage>;
+    const view = render(form(true));
+    for (const next of [form(false), form(true, true)]) {
+      let decision: boolean | Promise<boolean> = false;
+      act(() => { decision = requestLeave(); });
+      expect(screen.getByRole("dialog")).toBeVisible();
+      view.rerender(next);
+      expect(await decision).toBe(false);
+      view.rerender(form(true));
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    }
+  });
+
   it("summarizes failed saves and prevents save/discard or navigation while saving", () => {
     const onSave = vi.fn();
     const onDiscard = vi.fn();

@@ -204,7 +204,7 @@ Internal Beta 用户可以从侧边栏或页面末尾的「问题反馈」提交
 
 ## 7. 应用三：调试平台
 
-调试平台当前以 **节点调试** 为主入口；**参数调试** 工作台暂时下线。
+调试平台提供 **节点调试** 和 **参数调试**（`/dts-reload`）。旧工作台（`/debugging`）仍下线，`src/test/retired-debugging/DebuggingPage.tsx` 仅用于历史测试。
 
 ### 7.1 节点调试用户工作台（`/node-debugging`，当前主路径）
 

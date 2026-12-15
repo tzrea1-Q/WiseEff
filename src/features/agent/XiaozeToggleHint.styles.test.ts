@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { ConfirmDialog } from "../../components/common/ConfirmDialog";
 import { ModalDialog, type ModalDialogRenderProps } from "../../components/common/ModalDialog";
-import { Sheet, SheetContent, SheetTitle } from "../../components/ui/sheet";
+import { DetailDrawer } from "../../components/design-system/DetailDrawer";
 import { declarationsFor, hasRule, readStylesheet } from "../../test/cssAssertions";
 
 it("reserves a non-scrolling shell gutter and keeps the hint beside a left-docked launcher", () => {
@@ -16,7 +16,7 @@ it("reserves a non-scrolling shell gutter and keeps the hint beside a left-docke
 
 /**
  * TD-091: the hint is absolutely positioned beside the FAB with pointer-events
- * enabled so users can click through to open chat. When any dialog/sheet is open
+ * enabled so users can click through to open chat. When any dialog/drawer is open
  * it must not intercept drawer footer actions — suppress via CSS, not unmount,
  * so the per-page "already shown" storage contract stays intact.
  */
@@ -28,7 +28,7 @@ describe("XiaozeToggleHint dialog suppression", () => {
     expect(hasRule(styles, selector)).toBe(true);
   });
 
-  it("relies on role=dialog from the shared modal and sheet primitives", () => {
+  it("relies on role=dialog from the shared modal and detail drawer", () => {
     render(
       createElement(ModalDialog, {
         open: true,
@@ -55,15 +55,12 @@ describe("XiaozeToggleHint dialog suppression", () => {
     cleanup();
 
     render(
-      createElement(
-        Sheet,
-        { open: true },
-        createElement(
-          SheetContent,
-          { showCloseButton: false },
-          createElement(SheetTitle, null, "共享抽屉")
-        )
-      )
+      createElement(DetailDrawer, {
+        title: "共享抽屉",
+        pending: false,
+        onDismiss: vi.fn(),
+        children: "配置详情"
+      })
     );
     expect(screen.getByRole("dialog", { name: "共享抽屉" })).toBeInTheDocument();
   });

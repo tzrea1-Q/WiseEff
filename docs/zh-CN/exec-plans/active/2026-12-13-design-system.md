@@ -57,6 +57,21 @@
 2. 迁移分析报告、日志管理、技能工作区与知识管理。验证多文件引用、失效重试、批量操作、替换文件、只读限制以及确认边界。日志概览分别遍历记录和反馈，按技能汇总。
 3. 比较生产构建、长列表交互和前端测试。检查桌面浅深色显示和必需 CI。仅更新人工确认的截图。回退时一并撤销本批控件和用量清单，接口及数据保持不变。
 
+## P4 收尾 2C · 分散业务控件（#1686）
+
+按 1791be7 的第七批口径核对 35 项。本批迁移 11 项，另 1 项 SessionSummaryCard 归 #1685 单独隔离，保留 23 项并沿用逐文件限制。回退时一并撤销本批代码及清单，无需迁移接口和数据。人工确认后才附带回滚令牌，设备动作仅用模拟环境验证。
+
+| 位置 | 处置及回归依据 |
+| --- | --- |
+| 知识库（7） | 新建菜单复用 RowActionMenu，保留 Ant 主操作和焦点交接。KnowledgePage 测试覆盖取消、失权保留只读草稿、恢复确认失效和组织切换后旧删除结果不触发跳转。沿用 knowledge.acceptance.spec.ts 的 KB-EDIT-001、KB-FILE-001 和 KB-IMPORT-001。 |
+| 回滚、工作台侧栏与风险（4） | 复用 ConfirmDialog 并局部滚动差异列表，侧栏关闭和风险选项使用 Ant 按钮，选项组只占一个制表位。核对切换会话、过期或已消费快照、重复提交、结果未知、输入法和焦点。debugging-simulator.acceptance.spec.ts 的 DEBUG-SIM-001 覆盖模拟接口，NodeDebuggingPage 和会话测试覆盖确认路径。 |
+| 启动依赖（4） | App 和 XiaozeProvider 同步引用 OrganizationBusinessWorkspace 导航和 AgentInsightBar 操作，保留轻量控件交 #1687 复核。验证作用域更新、停用组织和本地存储写失败。 |
+| 组织与多选（6） | UserImportDialog 保留系统文件选择和语义表格，逐行核对工作簿及角色。MultiSelectDropdown 保留 4 个 Radix 元素管理浮层、搜索与分组生命周期，按钮和复选已用 Ant。核对跨页匹配、输入法、逐角色选择、过期文件读取和切换团队，避免真实授权。 |
+| 日志与表格（7） | 保留日志原文和文件清单、帧字段和版本差异表、字节及日志行选择、DataTable 语义表格，维持行定位、表头关联和分组。核对 LogsPage、SkillSamplePane（5,000 行）、SkillSpecDiff 和 FrameEditor（共享引用渲染低于一秒）。 |
+| 首页（2） | routes.tsx 加载 LinearTemplateHome。折叠菜单和 PlatformFlowSection 漫游焦点标签页沿用首页浅色主题，避免仅为两处导航预加载 Ant。核对 Escape、方向键、首尾键和聚焦暂停自动轮换。 |
+| 配置复制（1） | ProjectParameterInitializationWizard 调用 InitializationCopySummary。保留横向滚动的语义表格和文件版本、配置修订、操作组织深链，向导测试核对链接。 |
+| 仅测试（4） | KpiStrip、NoEntryPage、ProjectRiskBarChart 仅被各自的组件测试调用。等价替代未验证前保留三处控件与测试，交 #1688 复核退役。SessionSummaryCard 的一处操作由 #1685 随旧调试入口移入测试。 |
+
 ## P4 第六批 · 问题反馈、审计中心和通知
 
 1. 从 51ec8e1 开始迁移反馈表单、截图、进展与管理控件。保留草稿保护、权限和交接页面内嵌详情。
@@ -80,6 +95,59 @@
 1. 从 9757a22 开始，迁移帧编辑控件、样例操作和工作台提示。字节、样例行各保留一处原生选择按钮模板，保留两张语义表格。验证键盘操作、重复字段、失效确认及原有的共享帧渲染耗时门槛。
 2. 已加载的样例每页显示 100 行，验证第 5,000 行定位、重复跨页命中、只读权限和替换后回读失败。按标识比较帧、寄存器和寄存器映射，显示提取器顺序变化，检查对比方向和发布前摘要。
 3. 核对浅深色、紧凑桌面窗口、生产首屏体积及必需 CI。按第七批口径，存量从 513 降至 402。需要回滚时一并撤销编辑器、主题服务端回退、生成样式和清单。无接口或数据库迁移。
+
+## P4 收尾 2A · 参数与工作台（#1684）
+
+按第七批口径，本范围从 98 项减至 53 项。移除的 45 处用法涉及调试共用的模块表单、参数详情和原文编辑、候选列表、提示及关联知识。编辑校验及选区仍由原有业务代码维护。FieldInfoTip 与 ValueShapeFields、ParamAdminEmptyState、MetricCard 及有测试的 DriverUploadSummaryDialog 未查到生产入口，已解除旧基础组件依赖，保留模块及测试。
+
+| 保留项 | 理由与验证 |
+| --- | --- |
+| 23 张表格 | 初始化、导入和参数列表 6，模块导入 2，拓扑 2，引用解析 1，目录与治理 6，图表 3，审核 3。保留分组与键盘操作、图表可访问数据及技术对照，验证跨页选择和固定版本差异。 |
+| 10 处树按钮 | ModuleManagementTreeRows 2，DtsTopologyNavigator 1，TopologyTree 3，DtsNodeTreeView 1，WorkbenchStructureTree 1，CatalogModuleNavigator 2。保留展开、选择、缩进和焦点。DtsNodeTreeView、使用 TopologyTree 和 BindingPropertyTable 的 ProjectTopologyWorkspace 以及 ProjectRiskChart 未确认生产入口，保留到等价覆盖明确。 |
+| 4 处首页按钮 | 两种多行工作台卡片、一种可用方向键移动的热榜行和一个嵌入式展开控件。实际路由使用整页洞察。保留有测试的嵌入模式，避免仅为展开按钮在首页提前引入 Ant。 |
+| 16 处 Radix | WorkbenchCommandBar 12 处用于混排 menuitemradio 选中项和按权限过滤的命令，检查弹窗焦点交接及 Esc。SharedDtsiDependencies 4 处承载服务端搜索、分页和重试，检查关闭、切换范围和选择引用。普通操作继续使用 RowActionMenu。 |
+
+对照浏览器覆盖表中的 PARAM-HOME-001、MOD-TREE-PARAM-001、PARAM-DTS-CONFIGSET-001、PARAM-DRAFT-EDIT-001、PARAM-CANONICAL-VALUE-WORKFLOW-001 和 KB-IMPORT-001。沿用既有路由和操作，组件测试补充迟到响应、重复写入和失败恢复。回退时一并撤销本批前端、清单和文档。无 API、权限及数据库变更。
+
+## P4 收尾 2B · 调试（#1685）
+
+1791be7 的 52 项中，49 项仅用于历史测试，3 项仍是线上语义表格。核对 `src/app/routes.tsx` 的路由分派、外壳按需导入、再导出和直接调用后，确认两种运行模式均不打开旧界面。保留旧深链接的下线提示。生产构建在全部输出分块中检查测试夹具，包括按需路由。保留原有测试及其验证的历史行为，不恢复已退役接口。
+
+| 原组件 | 项数 | 处置与验证 |
+| --- | ---: | --- |
+| DebuggingPage、OperationHistoryPanel | 11 + 1 | 测试夹具保留旧状态归约、下发、回滚和历史事件。App、appConfig 测试覆盖下线提示。NodeDebuggingPage 覆盖现行回读、风险确认、回滚与 NodeOperationHistoryPanel。DtsReloadPage 独立覆盖项目隔离、预检、部署前确认与历史。 |
+| ArchiveDebugParameterDialog、CreateDebugParameterDialog、DebugParameterBindingsDialog、DebugParameterDefinitionDialog | 2 + 9 + 7 + 11 | 测试夹具保留历史参数归档、默认值、协议绑定及校验，改用局部 Ant 控件并解除对旧按钮和输入框的依赖。DebuggingAdminPage 测试覆盖在用的节点编辑、禁用与删除确认、权限和保存失败。 |
+| DebugParameterLibraryTable | 8 | 测试夹具保留历史筛选、排序和归档。生产使用共享列表 DebugNodeLibraryTable，保留共用样式。 |
+| NodeDebuggingPage、DebugModuleManagementDialog、DebugNodeCatalogImportDialog | 各 1 | 保留带列筛选的分页读写表、可展开模块行、带列头的定宽字段差异表。验证表格名称、键盘滚动、迟到响应、重试、确认和只读状态。 |
+
+另有 #1686 中的 SessionSummaryCard 1 项，仅由旧页面和组件测试使用。8 个夹具集中在 `src/test/retired-debugging`。合计 50 项中，29 项在测试内迁至 Ant，21 项保留在测试内的原生实现。此次隔离没有减少既有生产 JavaScript。回退时整体撤销本批代码、测试引用、构建检查、路由归属和清单，无需数据库或设备操作。
+
+## P4 · 启动外壳与共享交互（#1687）
+
+以 1791be7 为起点，排除导入与缺少布局的标记，外壳及路由有 39 项，共享组件有 53 项。两处错误恢复复用分区重试操作后分别剩 38 和 52 项。这里只统计本票范围。
+
+| 生产入口 | 变更前 → 变更后 | 依据 |
+| --- | ---: | --- |
+| App 与路由 | 39 → 38 | 启动导航和菜单依赖 16 处提示、10 处 Radix 弹层、5 处导航按钮及 1 处滚动区。抽屉和账户的 5 个原生操作及拒绝访问页的 1 个返回操作需先于路由可用。运行时重试改为共享操作。 |
+| AppFooter、AppShellConnectionError、SectionState、ErrorBoundary | 2 + 1 + 7 + 4 → 2 + 0 + 7 + 4 | 页脚和加载占位需立即可操作。会话恢复复用重试防重和失败反馈。渲染异常时 4 个恢复按钮不依赖业务脚本或样式。 |
+| ConfirmDialog、RowActionMenu、ToastProvider | 3 + 7 + 2 → 保留 | 保持叠层确认、风险勾选、焦点及提交中保护。保留菜单键盘搜索与失败重试，失权或影响范围变化时原确认作废。焦点在提示内时暂停计时。 |
+| ProjectTree、SearchField、SelectControl | 7 + 2 + 5 → 保留 | 按平台分组，展开后建立索引，共用搜索与清空焦点行为。短列表保留键盘匹配和空值编码，长列表按 100 项分页。 |
+| ModuleTreeSelect、TreeFilterOptions、FileDropZone | 2 + 3 + 1 → 保留 | 保留分支导航、半选和原生文件及目录访问。浏览操作由按需加载的主题入口提供。 |
+| NavigatorWorkbench、RetiredNotice、SettingsFormPage、WorkflowPublicationNotice、NotificationBell | 1 + 1 + 2 + 2 + 1 → 保留 | 保留检查器导航、替代入口链接、独立的离开保护与保存栏后备按钮、发布状态恢复和未读计数。已迁移设置通过上下文获得 Ant 操作，通知内容按需加载。 |
+
+从 `src/main.tsx` 核对同步引用。App 直接使用 `ui/button`、`ui/scroll-area`、`ui/tooltip` 和 Radix。SectionState 依赖 `ui/empty`，ProjectParametersLoading 经 NavigatorWorkbench 依赖 `ui/tab-panel`，ProjectTree 依赖 Radix。基线中小泽审批卡另引入 `ui/alert-dialog`、`ui/input`、`ui/label`、`ui/textarea`。#1683 后复核这四项是否已退出启动依赖，#1688 单独检查按需加载的 `ui/select`。禁止将 Ant 或全局重置加入同步依赖。
+
+覆盖会话拒绝与恢复、跨组织切换、取消离开、通知失败、焦点恢复和失权。保留 10,000 个选项与 1,001 个项目的中文输入、禁用项和跨页键盘测试。在浏览器模拟环境检查 1440 × 900 与 1280 × 800 浅深主题。合入前对照最新 main 的生产入口和按需包。历史入口为 gzip 816,657 字节，预算保持 860 KiB。回退时一并撤销前端改动与用量清单，无接口或数据迁移。
+
+本地 Chromium 使用模拟应用和拦截的接口响应。修复深色链接和标签对比度后，两个桌面尺寸与两种主题下，axe 在账户菜单、通知面板、项目选择器、丢弃修改确认框和个人资料弹窗中未发现 WCAG 2.0/2.1 A/AA 违规。模拟断线保留会话，重试后进入拒绝访问页，后续 401 清除令牌。720 × 820 下，Esc 先关闭问题反馈，再关闭导航抽屉并把焦点送回开关。上述验证不代表部署环境延迟。
+
+审核职责冷开抽测时，10 轮中有一轮外壳补齐普通项目清单后重复读取管理摘要与清理记录。管理表改由两种新建项目入口在服务端创建成功后通知刷新，普通清单首次返回或失败不会触发第二次读取。忽略过期列表及错误。保留编辑、归档、删除后的刷新与轮询。导入向导在创建成功但清单未同步时清空旧目标并提示无需重复创建。返回、筛选和翻页沿用外层组织，禁止 returnTo 改写工作组织。
+
+## P4 收尾 4A · 无生产引用的基础组件（#1688）
+
+从应用入口、路由、动态加载、再导出、脚本、样式和测试复核 16 个基础组件。先退役 badge、card、dialog、sheet、table 共 28 项。审核状态和详情、共享模态框、DetailDrawer 和业务表格已有对应覆盖。唯一直接引用 sheet 的浮窗测试改用生产抽屉，保留可访问名称和遮挡断言。删除两个没有对应节点的关闭按钮选择器。相对路径、动态导入与再导出纳入用量门禁。
+
+剩余 57 项中，alert-dialog、input、label、textarea 及样式依赖仍供旧审批卡使用，等 #1683 合入再退役。外壳、键盘选择与导航的七个组件继续保留。需要回退时一起撤销删除、样式、测试和用量清单，不涉及依赖版本变化。
 
 ## 文档影响矩阵
 

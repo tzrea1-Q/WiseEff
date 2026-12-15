@@ -57,6 +57,21 @@ On an empty thread keep the heading in view. Follow content growth only after me
 2. Migrate reports, log administration, skill workspaces and knowledge management. Test multi-file citations, retries, batch scope, file replacement, read-only states and confirmations. Aggregate logs and feedback in separate passes by skill.
 3. Compare production assets, long lists and frontend tests. Check light and dark desktop layouts and required CI. Update only human-confirmed screenshots. Revert this batch together with its inventory if needed. API and stored data stay unchanged.
 
+## P4 closeout 2C · Other business controls (#1686)
+
+Of 35 uses at 1791be7, this batch replaces 11. One additional use in SessionSummaryCard belongs to the separate fixture isolation in #1685. Keep 23 under the existing limits. Revert this change and its inventory together. No API or data migration. Keep the confirmation token behind explicit review and test device actions only in simulation.
+
+| Area | Decision and regression evidence |
+| --- | --- |
+| Knowledge (7) | Replace the local menu with RowActionMenu, keeping the Ant primary trigger and focus handoff. KnowledgePage tests cover cancellation, read-only drafts, invalidating restore confirmation on permission loss and ignoring late deletion navigation across organizations. Keep KB-EDIT-001, KB-FILE-001 and KB-IMPORT-001 in knowledge.acceptance.spec.ts. |
+| Rollback, sheet and risk (4) | Use ConfirmDialog with a scrollable diff, Ant sheet close and a single tab stop across Ant risk choices. Test session changes, stale or consumed snapshots, repeated submission, unknown results, IME and focus. DEBUG-SIM-001 in debugging-simulator.acceptance.spec.ts covers the simulator API. NodeDebuggingPage and session tests cover the confirmation path. |
+| Startup (4) | OrganizationBusinessWorkspace navigation and AgentInsightBar actions are synchronous through App and XiaozeProvider. Keep lightweight controls for #1687. Test revised scope, suspended workspaces and failed storage writes. |
+| Organization (6) | UserImportDialog keeps the OS file input and a semantic workbook preview for exact row and role review. Four MultiSelectDropdown Radix elements own the portalled search and grouped picker lifecycle. Its buttons and checkboxes use Ant. Keep cross-page matching, IME and role-by-role selection. Test stale file reads and team changes without granting real access. |
+| Logs and tables (7) | Keep the raw log grid and file manifest, frame fields and revision diff tables, byte and line toggles, and DataTable's semantic table. Preserve log positioning, header associations and grouped rows. Exercise LogsPage, SkillSamplePane (5,000 lines), SkillSpecDiff and FrameEditor (shared-reference render under one second). |
+| Home (2) | routes.tsx loads LinearTemplateHome. Its compact navigation toggle and PlatformFlowSection's roving tabs use the homepage's existing light theme. Avoid loading Ant for two navigation gestures. Test Escape, arrow and boundary keys, and paused auto-advance while focused. |
+| Copy preview (1) | ProjectParameterInitializationWizard renders InitializationCopySummary. Keep its horizontally scrollable table and the links to each source file version, configuration revision and operating organization. The wizard test checks those links. |
+| Test-only (4) | KpiStrip, NoEntryPage and ProjectRiskBarChart have only component tests as callers. Keep their three controls and tests until equivalent replacements are verified. Review retirement in #1688. SessionSummaryCard's single action belongs to the old debugging test fixture in #1685. |
+
 ## P4 batch six · Feedback, audit and notifications
 
 1. Start from 51ec8e1. Migrate feedback forms, screenshots, progress and administration. Preserve draft protection, permissions and the embedded detail in handover.
@@ -80,6 +95,59 @@ On an empty thread keep the heading in view. Follow content growth only after me
 1. Start at 9757a22. Migrate frame controls, sample actions and workspace hints. Keep one native toggle template per dense selection surface and two semantic tables. Check keyboard navigation, repeat items, stale confirmations and the existing shared-frame render budget.
 2. Page the loaded sample in groups of 100 lines. Test navigation to line 5,000, repeated cross-page hits, read-only access and replacement followed by a failed read. Compare frame, register and mapping definitions by ID and show changes in extractor sequence. Check comparison direction and publish review.
 3. Check both themes, the compact desktop, the production entry and required CI. The inventory drops from 513 to 402 using the batch seven rules. Revert the editors, provider fallback, generated styles and inventory together if necessary. No API or database migration.
+
+## P4 closeout 2A · Parameters and workbenches (#1684)
+
+Batch seven counting rules give 98 → 53 for this scope. The 45 removed uses include the shared module form used by debugging, the inspector and raw value editor, candidate rows, tooltips and knowledge linking. Keep editor validation and selection in the existing domain code. No production route was found for FieldInfoTip with ValueShapeFields, ParamAdminEmptyState, MetricCard or the tested DriverUploadSummaryDialog. They no longer need legacy primitives. No test or module was removed.
+
+| Remaining uses | Reason and verification |
+| --- | --- |
+| 23 tables | Initialization, import and parameter lists (6), module import (2), topology (2), include resolution (1), catalog and governance (6), charts (3), review (3). Preserve table semantics for grouped keyboard rows, accessible chart data and technical comparisons. Exercise cross-page selection and pinned diffs. |
+| 10 tree buttons | ModuleManagementTreeRows (2), DtsTopologyNavigator (1), TopologyTree (3), DtsNodeTreeView (1), WorkbenchStructureTree (1), CatalogModuleNavigator (2). Keep disclosure, selection, indentation and tree focus. No live route confirmed for DtsNodeTreeView, ProjectTopologyWorkspace with TopologyTree and BindingPropertyTable, or ProjectRiskChart. Retain pending equivalent coverage. |
+| 4 dashboard buttons | Two multi-line workbench cards, one roving hotspot row and one embedded disclosure. The route uses full-page insights. Keep the tested embedded variant and avoid eagerly importing Ant just for its toggle. |
+| 16 Radix elements | WorkbenchCommandBar (12) combines checked menuitemradio selection with permission-filtered commands. Check focus transfer to dialogs and Escape. SharedDtsiDependencies (4) hosts server search, page navigation and retries. Check close, scope changes and reference selection. Use RowActionMenu for ordinary commands. |
+
+Check PARAM-HOME-001, MOD-TREE-PARAM-001, PARAM-DTS-CONFIGSET-001, PARAM-DRAFT-EDIT-001, PARAM-CANONICAL-VALUE-WORKFLOW-001 and KB-IMPORT-001 against the existing browser coverage map. The same routes and operations apply. Component tests cover late responses, duplicate writes and failure recovery. Roll back this frontend change, inventory and documentation together. No API, permission or database changes.
+
+## P4 closeout 2B · Debugging (#1685)
+
+The 52 uses at 1791be7 split into 49 historical test uses and three live semantic tables. The route switch in `src/app/routes.tsx`, lazy imports in the shell, re-exports and direct consumers confirm that neither runtime opens the historical UI. Keep the deep link to the retired notice. The production build rejects test fixtures in any emitted chunk, including lazy routes. Keep all original tests. The fixtures preserve historical behaviors without recreating retired HTTP operations.
+
+| Source at baseline | Uses | Disposition and coverage |
+| --- | ---: | --- |
+| DebuggingPage, OperationHistoryPanel | 11 + 1 | Test fixtures for reducer, dispatch, rollback and historical events. App and appConfig tests cover the notice. NodeDebuggingPage covers live readback, risk confirmation, rollback and NodeOperationHistoryPanel. DtsReloadPage separately covers project isolation, preflight, explicit deployment and history. |
+| ArchiveDebugParameterDialog, CreateDebugParameterDialog, DebugParameterBindingsDialog, DebugParameterDefinitionDialog | 2 + 9 + 7 + 11 | Test fixtures for old parameter archive, defaults, protocols and validation. Replaced their old input/button dependencies with scoped Ant controls. DebuggingAdminPage tests exercise the active node editor, confirmed disable and deletion, permissions and failed saves. |
+| DebugParameterLibraryTable | 8 | Test fixture for historical filter, sort and archive behavior. DebugNodeLibraryTable uses the shared list in production. Its CSS remains shared. |
+| NodeDebuggingPage, DebugModuleManagementDialog, DebugNodeCatalogImportDialog | 1 each | Keep the paged writable grid with column filters, expandable module rows and the fixed-width field diff with column headers. Check named tables, keyboard scrolling, stale reads, retry, confirm and read-only access. |
+
+SessionSummaryCard belongs to #1686 (one additional use). Only the historical page and component tests consume it. The eight fixtures live in `src/test/retired-debugging`. Of the combined 50 former uses, 29 migrated to Ant inside tests and 21 remain native inside tests. This isolation removes no previously delivered JavaScript. Revert this batch together with its test imports, build guard, ownership and inventory to roll back. No database or device step.
+
+## P4 · Shell and shared interactions (#1687)
+
+At 1791be7 the shell and routes accounted for 39 uses and shared components for 53, excluding imports and missing-layout markers. Reusing the section retry action in two recovery paths leaves 38 and 52. These counts cover this scope only.
+
+| Production surface | Before → after | Reason |
+| --- | ---: | --- |
+| App and routes | 39 → 38 | Retain 16 tooltip, 10 Radix popover, five navigation button and one scroll-area uses for the initial rail and menus. Five native drawer and account controls and one access-denied action must work before a route loads. Share runtime retry. |
+| AppFooter, AppShellConnectionError, SectionState, ErrorBoundary | 2 + 1 + 7 + 4 → 2 + 0 + 7 + 4 | Footer and loading fallbacks need immediate actions. Share the retry lock and failure handling with session recovery. Four crash recovery buttons work even when feature code or styles fail. |
+| ConfirmDialog, RowActionMenu, ToastProvider | 3 + 7 + 2 → unchanged | Keep acknowledgement, focus and pending state across stacked dialogs. Preserve menu typeahead and async retry. Expire confirmations on lost access or changed impact. Toast actions remain available during keyboard focus. |
+| ProjectTree, SearchField, SelectControl | 7 + 2 + 5 → unchanged | Group projects by platform and index on open. Share clear and search focus. Short selects retain typeahead and empty-value encoding. Long lists page by 100. |
+| ModuleTreeSelect, TreeFilterOptions, FileDropZone | 2 + 3 + 1 → unchanged | Preserve branch navigation, mixed selection and native file or directory access. Browse actions use the lazy design provider. |
+| NavigatorWorkbench, RetiredNotice, SettingsFormPage, WorkflowPublicationNotice, NotificationBell | 1 + 1 + 2 + 2 + 1 → unchanged | Preserve inspector navigation, replacement links, provider-free leave guards and save fallback, publication recovery and unread counts. Migrated settings receive Ant actions through context. Load inbox content only on demand. |
+
+The static entry starts at `src/main.tsx`. App directly uses `ui/button`, `ui/scroll-area`, `ui/tooltip` and Radix. SectionState uses `ui/empty`, ProjectParametersLoading reaches `ui/tab-panel` through NavigatorWorkbench and ProjectTree uses Radix. The baseline assistant also reached `ui/alert-dialog`, `ui/input`, `ui/label` and `ui/textarea` through its approval card. Recheck their removal from startup after #1683 and inspect lazy `ui/select` separately in #1688. Do not add Ant or a reset to this graph.
+
+Exercise session rejection and recovery, scoped switching, cancelled navigation, notification failures, focus return and stale permissions. Keep the 10,000-option and 1,001-project tests including Chinese composition, disabled options and cross-page keys. Check both themes at 1440 × 900 and 1280 × 800 in the mock browser. Compare the production entry and lazy chunks with current main before merging. The historical entry was 816,657 bytes gzip and the cap remains 860 KiB. Revert the frontend changes and inventory together. No API or data migration.
+
+Local Chromium checks used the mock application and intercepted API responses. At both desktop sizes and in both themes, axe found no WCAG 2.0/2.1 A/AA violations in the account popover, inbox, project picker, discard confirmation or profile dialog after the dark link and label contrast fixes. Simulated network failure retained the session, retry reached the access-denied state and a subsequent 401 cleared the token. At 720 × 820, Escape closed feedback before the navigation drawer and returned focus to the toggle. These checks do not measure deployment latency.
+
+In one of ten review-role cold opens, hydrating the shell project list repeated both admin summary and cleanup reads. Both creation paths now notify the admin list after a committed create. Initial selector hydration or failure does not cause another read. Ignore stale list responses and errors. Retain refresh and polling for edits, archiving and deletion. When creation succeeds but the import selector cannot sync, clear the old target and explain that resubmission is unnecessary. Preserve the outer organization on return, filtering and paging. A nested returnTo cannot change it.
+
+## P4 closeout 4A · Unused primitives (#1688)
+
+Checked 16 primitives against the application entry, routes, lazy loads, re-exports, scripts, styles and tests. Retire badge, card, dialog, sheet and table first, removing 28 uses. Coverage includes review status and detail views, shared modals, DetailDrawer and business tables. The only sheet caller was a hint test. Exercise the production drawer while retaining name and overlap assertions. Remove two obsolete close button selectors. Enforce limits on relative paths, dynamic imports and re-exports.
+
+Of 57 remaining uses, alert-dialog, input, label, textarea and the style dependency still serve the approval card until #1683 lands. Keep the seven shell, keyboard selection and navigation primitives. Revert deletions, styles, tests and inventory together. Dependencies are unchanged.
 
 ## Documentation Impact Matrix
 

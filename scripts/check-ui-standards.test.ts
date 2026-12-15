@@ -466,18 +466,26 @@ describe("Ant Design boundary", () => {
     expect(scan('const x = <Button />;')[0]?.detail).toMatch(/Missing/);
     expect(scan('import { Button } from "@/components/ui/button"; const x = <DesignProvider><input /><button/></DesignProvider>')).toHaveLength(3);
   });
-  it("protects parameter administration while keeping the shared debug form independent", () => {
+  it("protects parameter administration and the shared lazy debug form", () => {
     const action = 'import { Button } from "antd"; const x = <DesignProvider><Button /></DesignProvider>';
     for (const file of [
       "src/features/parameter-catalog/CatalogPage.tsx",
       "src/features/parameter-catalog-governance/BatchRegistrationTable.tsx",
       "src/components/admin/ProjectAdminFormDialog.tsx",
+      "src/components/admin/ModuleDefinitionForm.tsx",
+      "src/components/parameter-topology/ParameterSpecDetail.tsx",
+      "src/components/parameters/StructuredValueEditor.tsx",
+      "src/features/parameter-home/components/ProjectDestinationDialog.tsx",
       "src/components/parameter-topology/ModuleMoveDialog.tsx"
     ]) {
       expect(scan(action, file)).toEqual([]);
       expect(scan(action + "const y = <button />;", file)[0]?.detail).toMatch(/Native control/);
     }
-    expect(scan(action, "src/components/admin/ModuleDefinitionForm.tsx").length).toBeGreaterThan(0);
+    expect(scan(action, "src/components/admin/ModuleManagementTreeRows.tsx").length).toBeGreaterThan(0);
+    const tip = 'import { Tooltip } from "antd"; const x = <DesignProvider><Tooltip /></DesignProvider>';
+    expect(scan(tip, "src/components/parameter-topology/FieldInfoTip.tsx")).toEqual([]);
+    expect(scan(tip, "src/features/shared-dtsi/SharedDtsiPage.tsx")).toEqual([]);
+    expect(scan(tip, "src/components/admin/ModuleDefinitionForm.tsx")).toHaveLength(1);
   });
   it("keeps project and review controls inside the shared design boundary", () => {
     const controls = 'import { Button } from "antd"; const x = <DesignProvider><Button /></DesignProvider>';
@@ -555,6 +563,24 @@ describe("Ant Design boundary", () => {
 });
 
 describe("legacy UI inventory", () => {
+  it("applies the same per-file limits to lazy imports, require and relative siblings", () => {
+    const path = "src/features/ordinary.ts";
+    for (const sample of [
+      'const load = () => import("@/components/ui/button.tsx");',
+      'const load = () => import(`../components/ui/tooltip`);',
+      'const menu = require("radix-ui");',
+      'export * from "@radix-ui/react-dialog";'
+    ]) {
+      expect(checkLegacyUsage(path, sample)).toEqual([expect.objectContaining({ rule: "design-system" })]);
+    }
+    expect(checkLegacyUsage(path, 'const hint = "import(\'radix-ui\')";')).toEqual([]);
+    expect(checkLegacyUsage(path, 'const load = () => import("@/components/ui/tab-panel");')).toEqual([]);
+    expect(checkLegacyUsage("src/components/common/AppFooter.tsx",
+      'const Old = React.lazy(() => import("@/components/ui/button")); const a = <><Old/><Old/><Old/></>;'))
+      .toEqual([expect.objectContaining({ detail: expect.stringContaining("import:dynamic:ui/button") })]);
+    expect(checkLegacyUsage("src/components/ui/bridge.ts", 'export { Button } from "./button";')
+      .map(issue => issue.detail)).toEqual([expect.stringContaining("primitive"), expect.stringContaining("import:ui/button")]);
+  });
   it("requires the account layout to be rendered and keeps the shell free of new inputs", () => {
     const page = "src/features/account/ApiAuthPage.tsx";
     const layout = 'import { AccountAccessPage as Access } from "@/components/layout/AccountAccessPage";';
@@ -566,11 +592,11 @@ describe("legacy UI inventory", () => {
     expect(checkLegacyUsage("src/features/legacy.ts", 'export { Button } from "@/components/ui/button";')).toHaveLength(1);
     expect(checkLegacyUsage("src/app/routes.ts", 'import "@/components/ui/view-switch.css";')).toEqual([]);
     const reductions: string[] = [];
-    checkLegacyUsage("src/components/admin/ModuleDefinitionForm.tsx", "export const panel = null", reductions);
-    expect(reductions).toContain("src/components/admin/ModuleDefinitionForm.tsx input: 1 → 0");
+    checkLegacyUsage("src/components/common/FileDropZone.tsx", "export const panel = null", reductions);
+    expect(reductions).toContain("src/components/common/FileDropZone.tsx input: 1 → 0");
   });
   it("rejects adding controls even when another control is removed in the same file", () => {
-    const path = "src/components/admin/ModuleDefinitionForm.tsx";
+    const path = "src/components/common/FileDropZone.tsx";
     expect(checkLegacyUsage(path, 'import { AdminListPage as List } from "@/components/layout"; const x = <List><button /></List>'))
       .toEqual([expect.objectContaining({ detail: expect.stringContaining("Legacy button") })]);
   });

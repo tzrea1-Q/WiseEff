@@ -21,12 +21,16 @@ export function SharedDtsiDependencies({client,value,onChange,resourceId,disable
   const [pinErrors,setPinErrors]=useState<Record<string,string>>({});
   const excluded=[resourceId,...value.map(pin=>pin.resourceId)].filter(Boolean).join(",");
   useEffect(()=>{
-    if(!open || !pickerOpen)return;
+    if(!open || disabled) {
+      setPickerOpen(false);
+      return;
+    }
+    if(!pickerOpen)return;
     let active=true;setBusy(true);setListError("");
     void client.list({q:query,offset,limit:20,eligible:"1",exclude:excluded}).then(result=>{if(active){setResources(result.items);setTotal(result.total);setLabels(current=>({...current,...Object.fromEntries(result.items.map(item=>[item.resourceId,item.name]))}));}})
       .catch(failure=>{if(active)setListError(presentError(failure,"无法加载共享资源。"));}).finally(()=>{if(active)setBusy(false);});
     return()=>{active=false;};
-  },[client,open,pickerOpen,query,offset,listRetry,excluded]);
+  },[client,open,pickerOpen,query,offset,listRetry,excluded,disabled]);
   useEffect(()=>{
     if(!open||!selected)return;
     let active=true;setVersionsBusy(true);setError("");
@@ -60,7 +64,7 @@ export function SharedDtsiDependencies({client,value,onChange,resourceId,disable
       {sourceHref?<a href={sourceHref(pin.resourceId,pin.versionId)} target="_blank" rel="noreferrer" aria-label={`查看 ${accessible} 源码`}>查看源码</a>:null}
       <Button {...actionStyle("outline")} htmlType="button" aria-label={`移除 ${accessible}`} disabled={disabled} onClick={()=>{setOffset(0);onChange(value.filter((_,at)=>at!==index));}}>移除</Button></li>;})}</ul>:null}
     <div className="shared-dtsi-fields">
-      <div className="shared-dtsi-resource-picker"><Popover.Root open={pickerOpen&&!disabled} onOpenChange={next=>{if(next)setBusy(true);setPickerOpen(next);}}>
+      <div className="shared-dtsi-resource-picker"><Popover.Root open={open&&pickerOpen&&!disabled} onOpenChange={next=>{if(next)setBusy(true);setPickerOpen(next);}}>
         <Popover.Trigger asChild><Button {...actionStyle("outline")} htmlType="button" disabled={disabled} aria-label={selected?`共享资源：${labels[selected]??"已选择"}`:"选择共享资源"}>{selected?labels[selected]??"选择共享资源":"选择共享资源"}</Button></Popover.Trigger>
         <Popover.Portal><Popover.Content className="shared-dtsi-resource-menu" align="start" sideOffset={4} aria-label="选择共享资源">
           <SearchField ariaLabel="搜索共享资源" placeholder="搜索共享资源" value={query} onValueChange={value=>{if(value!==query||offset!==0)setBusy(true);setQuery(value);setOffset(0);}} />

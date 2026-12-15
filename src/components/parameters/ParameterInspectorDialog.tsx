@@ -1,7 +1,9 @@
 import { CircleX } from "lucide-react";
 import type { ReactNode } from "react";
 import { ModalDialog } from "@/components/common/ModalDialog";
-import { Button } from "@/components/ui/button";
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import "../parameter-topology/parameter-inspector.css";
 
 type ParameterInspectorDialogProps = {
@@ -25,7 +27,7 @@ export function ParameterInspectorDialog({
   notice, tabs, children, feedback, actions
 }: ParameterInspectorDialogProps) {
   return (
-    <ModalDialog open onDismiss={pending ? undefined : onClose} describedBy
+    <DesignProvider><ModalDialog open onDismiss={pending ? undefined : onClose} describedBy
       className="dts-binding-detail-dialog parameter-inspector" backdropClassName="dts-binding-detail-dialog__overlay">
       {({ titleId, descriptionId }) => <>
         <header className="parameter-inspector__header">
@@ -33,7 +35,7 @@ export function ParameterInspectorDialog({
             <h2 id={titleId}>{title}</h2>
             <p id={descriptionId}><code>{propertyKey}</code><span>{subtitle}</span></p>
           </div>
-          <Button variant="ghost" size="icon-sm" aria-label={closeLabel} disabled={pending} onClick={onClose}>
+          <Button {...actionStyle("ghost", "sm")} htmlType="button" aria-label={closeLabel} disabled={pending} onClick={onClose}>
             <CircleX size={20} aria-hidden="true" />
           </Button>
         </header>
@@ -46,6 +48,6 @@ export function ParameterInspectorDialog({
           <div className="parameter-inspector__value-actions">{actions}</div>
         </footer>
       </>}
-    </ModalDialog>
+    </ModalDialog></DesignProvider>
   );
 }

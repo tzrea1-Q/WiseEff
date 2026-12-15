@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useToast, type ToastTone } from "@/components/common/toast/ToastProvider";
 
 /**
@@ -32,11 +32,14 @@ export function AppToastLayer({
 }) {
   const { toast } = useToast();
   const message = notifications.length > 0 ? notifications[0] : null;
+  const consumed = useRef<readonly string[] | null>(null);
 
   useEffect(() => {
-    if (message === null) {
+    if (message === null || consumed.current === notifications) {
       return;
     }
+    // StrictMode can replay this effect before the reducer applies dismissal.
+    consumed.current = notifications;
     toast({ tone: inferNotificationTone(message), message });
     // Consume the queue entry right away; the effect re-runs on the new array
     // reference, so back-to-back identical messages each get their own toast.

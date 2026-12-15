@@ -2,6 +2,18 @@ import { describe, expect, it } from "vitest";
 import { dashboardReducer, initialDashboardState } from "./dashboardState";
 
 describe("dashboardReducer", () => {
+  it("clears old project results and errors when switching projects or organizations", () => {
+    const previous: typeof initialDashboardState = {
+      ...initialDashboardState, projectScope: "old", window: "7d",
+      summary: { status: "error", data: null, error: "old-project" },
+      hotspots: { status: "error", data: [], error: "old-project" }
+    };
+    const next = dashboardReducer(previous, { type: "DASHBOARD_SET_PROJECT", projectId: "next" });
+    expect(next).toEqual({ ...initialDashboardState, projectScope: "next", window: "7d" });
+    const reset = dashboardReducer(previous, { type: "DASHBOARD_RESET_SCOPE" });
+    expect(reset).toEqual({ ...initialDashboardState, window: "7d" });
+  });
+
   it("keeps a true zero summary ready", () => {
     const next = dashboardReducer(initialDashboardState, {
       type: "DASHBOARD_SUMMARY_READY",

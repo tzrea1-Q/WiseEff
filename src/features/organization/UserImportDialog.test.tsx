@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import * as XLSX from "xlsx";
 import type { UserGovernanceActions } from "@/UserPermissionsPage";
@@ -7,19 +7,38 @@ import { UserImportDialog } from "./UserImportDialog";
 
 afterEach(() => { cleanup(); sessionStorage.clear(); });
 
-async function openPreview(createUserImport: UserGovernanceActions["createUserImport"], readUserImport: UserGovernanceActions["readUserImport"]) {
+async function setupImport(createUserImport: UserGovernanceActions["createUserImport"], readUserImport: UserGovernanceActions["readUserImport"]) {
   const book = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([["姓名", "用户名", "初始密码", "职务", "组织角色"], ["张三", "alice", "password-123", "", "访客"]]), "用户数据");
   const bytes = XLSX.write(book, { type: "array", bookType: "xlsx" }) as ArrayBuffer;
   const file = new File([bytes], "users.xlsx", { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
-  Object.defineProperty(file, "arrayBuffer", { value: async () => bytes });
+  const read = vi.fn(async () => bytes);
+  Object.defineProperty(file, "arrayBuffer", { value: read });
   const previewUserImport = vi.fn().mockResolvedValue({ organization: { id: "org", name: "组织", status: "active" }, rows: [{ row: 2, name: "张三", username: "alice", title: "User", roles: ["guest"] }], errors: [], total: 1, privilegedCount: 0, token: "preview" });
   const actions = { previewUserImport, createUserImport, readUserImport } as unknown as UserGovernanceActions;
   render(<UserImportDialog actorId="actor" organizationId="org" actions={actions} roleLabels={{ guest: "访客", "hardware-user": "硬件开发", "software-user": "软件开发", "hardware-committer": "硬件MDE", "software-committer": "软件MDE", admin: "管理员", "platform-admin": "平台超级管理员" }} canGrantPlatformAdmin={false} onClose={vi.fn()} onCreated={vi.fn()} />);
   await waitFor(() => expect(screen.getByLabelText("选择填写后的 XLSX 文件")).toBeEnabled());
+  return { bytes, file, read, previewUserImport };
+}
+
+async function openPreview(createUserImport: UserGovernanceActions["createUserImport"], readUserImport: UserGovernanceActions["readUserImport"]) {
+  const { file } = await setupImport(createUserImport, readUserImport);
   fireEvent.change(screen.getByLabelText("选择填写后的 XLSX 文件"), { target: { files: [file] } });
   fireEvent.click(await screen.findByRole("button", { name: "确认创建 1 位成员" }));
 }
+
+it("does not send a member list for preflight after cancellation during a file read", async () => {
+  const { bytes, file, read, previewUserImport } = await setupImport(vi.fn(), vi.fn());
+  let finish!: (value: ArrayBuffer) => void;
+  read.mockReturnValueOnce(new Promise<ArrayBuffer>(resolve => { finish = resolve; }));
+  const input = screen.getByLabelText("选择填写后的 XLSX 文件");
+  fireEvent.change(input, { target: { files: [file] } });
+  await waitFor(() => expect(read).toHaveBeenCalledOnce());
+  fireEvent.change(input, { target: { files: [] } });
+  await act(async () => finish(bytes));
+  expect(previewUserImport).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button", { name: /确认创建/ })).toBeNull();
+});
 
 it("keeps a timed-out batch locator and recovers its committed result without a second creation", async () => {
   const createUserImport = vi.fn().mockRejectedValue(new WiseEffApiError("REQUEST_TIMEOUT", "Gateway timeout", {}, "", 408));

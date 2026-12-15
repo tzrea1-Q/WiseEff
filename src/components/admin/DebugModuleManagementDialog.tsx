@@ -220,7 +220,7 @@ export function DebugModuleManagementDialog({
                 {moduleNodes.length === 0 ? "还没有模块，点击「新增根模块」创建。" : "没有匹配的模块，请调整筛选条件。"}
               </p>
             ) : (
-              <table className="param-admin-module-table">
+              <table className="param-admin-module-table" aria-label="调试模块与节点数量">
                 <colgroup>
                   <col className="param-admin-module-col-name" />
                   <col className="param-admin-module-col-count" />
@@ -228,9 +228,9 @@ export function DebugModuleManagementDialog({
                 </colgroup>
                 <thead>
                   <tr>
-                    <th>模块名称</th>
-                    <th>节点数量</th>
-                    <th>操作</th>
+                    <th scope="col">模块名称</th>
+                    <th scope="col">节点数量</th>
+                    <th scope="col">操作</th>
                   </tr>
                 </thead>
                 <tbody>

@@ -55,15 +55,18 @@ function acquireBackgroundInert(): () => void {
  * because jsdom performs no layout, so every candidate would look hidden under test.
  */
 function isVisible(node: HTMLElement): boolean {
-  if (node.hasAttribute("hidden") || node.closest("[hidden],[inert]")) {
+  if (node.matches(":disabled") || node.closest("[hidden],[inert]")) {
     return false;
   }
+  // Includes display:none ancestors and collapsed sections in real browsers.
+  if (node.checkVisibility) return node.checkVisibility({ visibilityProperty: true });
   const style = window.getComputedStyle(node);
   return style.display !== "none" && style.visibility !== "hidden";
 }
 
 function focusableWithin(card: HTMLElement): HTMLElement[] {
-  return Array.from(card.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(isVisible);
+  return Array.from(card.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
+    .filter(node => node.tabIndex >= 0 && isVisible(node));
 }
 
 export type ModalDialogRenderProps = {
@@ -146,9 +149,8 @@ export function ModalDialog({
     }
     const previouslyFocused = document.activeElement as HTMLElement | null;
     const preferred = initialFocusRef?.current;
-    if (preferred && isVisible(preferred)) {
-      preferred.focus();
-    } else {
+    if (preferred && cardRef.current?.contains(preferred) && isVisible(preferred)) preferred.focus();
+    if (!preferred || document.activeElement !== preferred || !cardRef.current?.contains(preferred)) {
       cardRef.current?.focus();
     }
     return () => {
@@ -196,11 +198,11 @@ export function ModalDialog({
   }, [generatedId, dismissible, open]);
 
   const trapTab = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== "Tab") {
+    if (event.key !== "Tab" || event.defaultPrevented || dialogStack.at(-1) !== generatedId) {
       return;
     }
     const card = cardRef.current;
-    if (!card) {
+    if (!card || !card.contains(event.target as Node)) {
       return;
     }
     const focusables = focusableWithin(card);
@@ -223,7 +225,7 @@ export function ModalDialog({
       event.preventDefault();
       first.focus();
     }
-  }, []);
+  }, [generatedId]);
 
   if (!open) {
     return null;

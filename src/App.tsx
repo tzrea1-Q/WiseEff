@@ -10,6 +10,7 @@ import {
   UserRound
 } from "lucide-react";
 import { AppShellConnectionError } from "@/components/common/AppShellConnectionError";
+import { RetryAction } from "@/components/common/SectionState";
 import { requestSettingsLeave } from "@/application/settingsFormNavigation";
 import { AppShellSkeleton } from "@/components/common/AppShellSkeleton";
 import { AppFooter } from "@/components/common/AppFooter";
@@ -287,7 +288,7 @@ function AppShell({
   const requestedOrganizationId = new URLSearchParams(search).get("organizationId") ?? undefined;
   // Scoped organization links can make the home ID explicit without changing tenants.
   const operatingOrganizationId = page.key === "user-permissions" && requestedOrganizationId === organizationId ? undefined : requestedOrganizationId;
-  const scopeKey = `${state.currentUserId}:${operatingOrganizationId ?? "home"}`;
+  const scopeKey = JSON.stringify([state.currentUserId, organizationId, operatingOrganizationId]);
   const scopeRef = useRef({ key: scopeKey, generation: 0 });
   if (scopeRef.current.key !== scopeKey) scopeRef.current = { key: scopeKey, generation: scopeRef.current.generation + 1 };
   const scopeGeneration = scopeRef.current.generation;
@@ -296,7 +297,13 @@ function AppShell({
   const [topBarActions, setTopBarActions] = useState<ReactNode | null>(null);
   const [topBarLeadingActions, setTopBarLeadingActions] = useState<ReactNode | null>(null);
   const [projectInitOpen, setProjectInitOpen] = useState(false);
-  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [projectCreationRevision, setProjectCreationRevision] = useState(0);
+  const [feedbackScope, setFeedbackScope] = useState<string | null>(null);
+  const feedbackOpen = feedbackScope === scopeKey;
+  if (feedbackScope && !feedbackOpen) setFeedbackScope(null);
+  const setFeedbackOpen = useCallback((open: boolean) => {
+    if (scopeRef.current.generation === scopeGeneration) setFeedbackScope(open ? scopeKey : null);
+  }, [scopeGeneration, scopeKey]);
   const [apiAuthStatus, setApiAuthStatus] = useState<ApiAuthStatus>(runtimeMode === "api" ? "checking" : "authenticated");
   const [apiAuthError, setApiAuthError] = useState("");
   const [authProbeAttempt, setAuthProbeAttempt] = useState(0);
@@ -443,12 +450,23 @@ function AppShell({
   const canAccessCurrentPage = (canAccessPage(currentRoleId, page.key, { path: page.path, runtimeMode, permissions: apiAuthPermissions, roles: apiAuthRoles, projectMemberships: apiProjectMemberships }) || runtimeMode === "api" && page.key === "parameter-submissions" && Boolean(apiProjectMemberships?.length)) && canEnterPublishedPage &&
     ((page.key !== "workflow-publication" && page.key !== "platform-organizations") || canManagePublication);
   const [dashboardState, dashboardDispatch] = useReducer(dashboardReducer, initialDashboardState);
-  const dashboardRepositoryRef = useRef(dashboardRepository);
-  dashboardRepositoryRef.current = dashboardRepository;
+  // Reset before rendering the new route. Its mount effects must never issue
+  // a request for the previous tenant, even when both have the same project ID.
+  const [previousOwner, setPreviousOwner] = useState(scopeKey);
+  if (previousOwner !== scopeKey) {
+    setPreviousOwner(scopeKey);
+    dashboardDispatch({ type: "DASHBOARD_RESET_SCOPE" });
+  }
+  const dashboardSource = useMemo(() => ({ owner: scopeKey, repository: dashboardRepository }), [scopeKey, dashboardRepository]);
+  const dashboardSourceRef = useRef<typeof dashboardSource | null>(null);
+  useLayoutEffect(() => {
+    dashboardSourceRef.current = dashboardSource;
+    return () => { dashboardSourceRef.current = null; };
+  }, [dashboardSource]);
   const dashboardRuntime = useMemo(
     () => createParameterDashboardRuntime({ repository: dashboardRepository,
-      dispatch: (action) => { if (scopeRef.current.generation === scopeGeneration && dashboardRepositoryRef.current === dashboardRepository) dashboardDispatch(action); } }),
-    [dashboardRepository, scopeGeneration]
+      dispatch: (action) => { if (dashboardSourceRef.current === dashboardSource) dashboardDispatch(action); } }),
+    [dashboardRepository, dashboardSource, dashboardDispatch]
   );
   const readOnlyKnowledgePage = page.key === "knowledge" && (requiresBusinessScope
     ? confirmedScope?.organization.status === "suspended"
@@ -567,6 +585,9 @@ function AppShell({
       const refreshed = await parameterActions.refresh({ notifyOnFailure: false });
       if (parameterScopeRef.current !== parameterScope) return;
       const visible = refreshed && "projects" in refreshed && refreshed.projects.some((project) => project.id === id);
+      // The admin summaries are independent of the shell's authorized project list.
+      // Invalidate them once for a committed creation, even if selector refresh failed.
+      setProjectCreationRevision(revision => revision + 1);
       dispatch({ type: "ADD_NOTIFICATION", message: visible
         ? `${name} 已创建。`
         : `${name} 已创建，项目列表尚未同步。请刷新页面，无需重复创建。` });
@@ -618,8 +639,6 @@ function AppShell({
     setProjectInitOpen(false);
     dispatch({ type: "CLEAR_API_RUNTIME_DOMAIN", domain: "parameters" });
     if (previous.scopeGeneration === scopeGeneration) return;
-    dashboardDispatch({ type: "DASHBOARD_SUMMARY_LOADING" });
-    dashboardDispatch({ type: "DASHBOARD_HOTSPOTS_LOADING" });
     dispatch({ type: "HYDRATE_LOG_RUNTIME", logs: [] });
   }, [runtimeMode, apiAuthStatus, scopeGeneration, parameterScope]);
 
@@ -815,7 +834,7 @@ function AppShell({
     };
   }, []);
 
-  const navigate = useCallback((nextPath: string, options?: { replace?: boolean }) => {
+  const navigate = useCallback((nextPath: string, options?: { replace?: boolean; onCommit?: () => void }) => {
     const request = ++navigationRequest.current;
     let url = new URL(nextPath, window.location.origin);
     const normalized = normalizeLegacyChangeHref(url.pathname, url.search, url.hash);
@@ -832,6 +851,7 @@ function AppShell({
     const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
 
     if (nextUrl === currentUrl) {
+      options?.onCommit?.();
       setPath(nextPage.path);
       setSearch(url.search);
       return;
@@ -839,6 +859,7 @@ function AppShell({
 
     const applyNavigation = () => {
       window.history[options?.replace ? "replaceState" : "pushState"](null, "", nextUrl);
+      options?.onCommit?.();
       historyIndex.current = window.history.state?.wiseeffNavigationIndex ?? historyIndex.current + (options?.replace ? 0 : 1);
       setPath(nextPage.path);
       setSearch(url.search);
@@ -871,6 +892,7 @@ function AppShell({
 
   const closeMobileNav = useCallback(() => {
     setMobileNavOpen(false);
+    document.querySelector<HTMLButtonElement>(".topbar-nav-toggle")?.focus({ preventScroll: true });
   }, []);
 
   const toggleMobileNav = useCallback(() => {
@@ -906,19 +928,26 @@ function AppShell({
     if (!mobileNavOpen) {
       return undefined;
     }
+    const sidebar = document.getElementById("app-sidebar");
+    (sidebar?.querySelector<HTMLElement>('[aria-current="page"]') ?? sidebar?.querySelector<HTMLElement>("a[href]"))
+      ?.focus({ preventScroll: true });
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.keyCode === 229) {
         return;
       }
-      // Escape closes the top-most layer only; open dialogs take precedence.
-      if (document.querySelector('.modal-backdrop, [data-slot="dialog-overlay"]')) {
+      // The assistant owns Escape in mobile modal mode, but its non-modal
+      // desktop window and hidden panels must not block the drawer.
+      const modals = document.querySelectorAll<HTMLElement>(':is([role="dialog"],[role="alertdialog"])[aria-modal="true"]');
+      if (Array.from(modals).some(modal => !modal.closest('[hidden],[inert],[aria-hidden="true"]') &&
+        modal.checkVisibility?.({ visibilityProperty: true }) !== false)) {
         return;
       }
-      setMobileNavOpen(false);
+      event.preventDefault();
+      closeMobileNav();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [mobileNavOpen]);
+  }, [mobileNavOpen, closeMobileNav]);
 
   const handleAuthSession = useCallback(
     async (session: AuthSessionDto) => {
@@ -1029,7 +1058,7 @@ function AppShell({
     supportsXiaozeProactiveInsights(page.key);
   const proactiveInsightsBanner = showXiaozeProactiveInsights ? (
     <div className="xiaoze-proactive-insights">
-      <XiaozeProactiveInsights key={`${state.currentUserId}:${operatingOrganizationId ?? "home"}`} enabled organizationId={operatingOrganizationId} />
+      <XiaozeProactiveInsights key={scopeKey} enabled organizationId={operatingOrganizationId} />
     </div>
   ) : null;
 
@@ -1056,13 +1085,7 @@ function AppShell({
           </strong>
           <p>为避免误读，连接失败时不展示演示数据；请确认后端服务可用后重试。</p>
         </div>
-        <button
-          type="button"
-          className="button"
-          onClick={() => void refreshApiRuntimeData()}
-        >
-          重试
-        </button>
+        <RetryAction onRetry={() => refreshApiRuntimeData()} />
       </div>
     ) : pageRuntimeState === "loading" ? (
       <div className="api-runtime-sync-banner" role="status">
@@ -1106,6 +1129,8 @@ function AppShell({
       <div className={isPlatformHome ? "main-shell home-main-shell" : "main-shell"}>
         {!isPlatformHome ? (
           <TopBar
+            key={scopeKey}
+            operatingOrganizationId={operatingOrganizationId}
             state={state}
             dispatch={dispatch}
             page={page}
@@ -1127,7 +1152,7 @@ function AppShell({
           {isPlatformHome ? (
             <div className="main-content home-content" data-runtime-state="ready">
               <OrganizationBusinessWorkspace key={`${canManageOrganization}:${canManagePublication}`} proactiveInsights={proactiveInsightsBanner} homeSuspended={showHomeOrganizationSuspended} homePath={path} actorId={state.currentUserId} organizationId={isOrganizationBusinessPath(path) ? operatingOrganizationId : undefined} workspaceClient={appRuntime.organizationWorkspaceClient} initialScope={requiresBusinessScope ? confirmedScope : undefined} onScopeResolved={requiresBusinessScope ? handleBusinessScopeResolved : undefined} onScopeError={requiresBusinessScope ? handleBusinessScopeError : undefined} onNavigate={navigate}>
-              <PageRouter key={`${state.currentUserId}:${operatingOrganizationId ?? "home"}:${page.key}`}
+              <PageRouter key={`${scopeKey}:${page.key}`}
                 page={page}
                 publication={publication}
                 visibleWorkflows={visibleWorkflows}
@@ -1137,6 +1162,7 @@ function AppShell({
                 dispatch={dispatch}
                 onNavigate={navigate}
                 onNewProject={() => setProjectInitOpen(true)}
+                projectCreationRevision={projectCreationRevision}
                 debuggingActions={debuggingActions}
                 logActions={logActions}
                 parameterActions={parameterActions}
@@ -1182,7 +1208,7 @@ function AppShell({
               {loadingProjectParameters ? <ProjectParametersLoading /> : null}
               <div className="page-content" inert={pageRuntimeState === "loading"} hidden={loadingProjectParameters}>
                 <OrganizationBusinessWorkspace key={`${canManageOrganization}:${canManagePublication}`} proactiveInsights={proactiveInsightsBanner} homeSuspended={showHomeOrganizationSuspended} homePath={path} actorId={state.currentUserId} organizationId={isOrganizationBusinessPath(path) ? operatingOrganizationId : undefined} workspaceClient={appRuntime.organizationWorkspaceClient} initialScope={requiresBusinessScope ? confirmedScope : undefined} onScopeResolved={requiresBusinessScope ? handleBusinessScopeResolved : undefined} onScopeError={requiresBusinessScope ? handleBusinessScopeError : undefined} onNavigate={navigate}>
-                <PageRouter key={`${state.currentUserId}:${operatingOrganizationId ?? "home"}:${page.key}`}
+                <PageRouter key={`${scopeKey}:${page.key}`}
                   page={page}
                   publication={publication}
                   visibleWorkflows={visibleWorkflows}
@@ -1192,6 +1218,7 @@ function AppShell({
                   dispatch={dispatch}
                   onNavigate={navigate}
                   onNewProject={() => setProjectInitOpen(true)}
+                  projectCreationRevision={projectCreationRevision}
                   debuggingActions={debuggingActions}
                   logActions={logActions}
                   parameterActions={parameterActions}
@@ -1464,6 +1491,7 @@ function TopBar({
   dispatch,
   page,
   search,
+  operatingOrganizationId,
   onNavigate,
   pageActions,
   pageLeadingActions,
@@ -1480,7 +1508,8 @@ function TopBar({
   dispatch: React.Dispatch<AppAction>;
   page: PageConfig;
   search: string;
-  onNavigate: (path: string) => void;
+  operatingOrganizationId?: string;
+  onNavigate: (path: string, options?: { onCommit?: () => void }) => void;
   pageActions?: ReactNode;
   pageLeadingActions?: ReactNode;
   projectsLoading?: boolean;
@@ -1496,6 +1525,7 @@ function TopBar({
   const userMenuTriggerRef = useRef<HTMLButtonElement>(null);
   const [pendingProjectSwitch, setPendingProjectSwitch] = useState<{
     projectId: string;
+    from: string;
     unsavedCount: number;
   } | null>(null);
   const currentRoleId = migrateLegacyRoleId(state.activeRoleId);
@@ -1504,16 +1534,21 @@ function TopBar({
   const workspaceOwnsHeader = /^\/log-admin\/skills\/[^/]+\/?$/.test(page.path);
   const currentUser = state.users.find((user) => user.id === state.currentUserId);
   const visibleUserName = currentUser?.name ?? "账户信息暂不可用";
-  const projectOptions = state.configDraft.projects.map((project) => ({ value: project.id, label: project.name }));
+  const projectOptions = useMemo(() => showProjectSelector
+    ? state.configDraft.projects.map((project) => ({ value: project.id, label: project.name }))
+    : [], [showProjectSelector, state.configDraft.projects]);
   const selectedProjectId =
     page.key === "parameters" || page.key === "parameter-review" || page.key === "parameter-submissions"
       ? new URLSearchParams(search).get("project") || new URLSearchParams(search).get("projectId") || state.activeProjectId : state.activeProjectId;
+  if (pendingProjectSwitch && (page.key !== "parameters" || projectsLoading ||
+    pendingProjectSwitch.from !== selectedProjectId || !projectOptions.some(item => item.value === pendingProjectSwitch.projectId))) {
+    setPendingProjectSwitch(null);
+  }
   const commitProjectChange = (projectId: string) => {
-    dispatch({ type: "SET_PROJECT", projectId });
-
-    if (page.key === "parameters" || page.key === "parameter-review" || page.key === "parameter-submissions") {
-      onNavigate(`/${page.key}?project=${encodeURIComponent(projectId)}`);
-    }
+    // A second leave guard can still veto the change. Update the active project
+    // only after the scoped URL is committed.
+    const target = withBusinessOrganizationScope(`/${page.key}?project=${encodeURIComponent(projectId)}`, operatingOrganizationId);
+    onNavigate(target, { onCommit: () => dispatch({ type: "SET_PROJECT", projectId }) });
   };
 
   const handleProjectChange = (projectId: string) => {
@@ -1523,7 +1558,7 @@ function TopBar({
     if (page.key === "parameters") {
       const unsavedCount = unsavedParameterWorkCount();
       if (unsavedCount > 0) {
-        setPendingProjectSwitch({ projectId, unsavedCount });
+        setPendingProjectSwitch({ projectId, from: selectedProjectId, unsavedCount });
         return;
       }
     }
@@ -1568,7 +1603,7 @@ function TopBar({
             options={projectOptions}
           />
         ) : null}
-        <TopBarNotifications key={state.currentUserId} mockNotificationsClient={mockNotificationsClient} onNavigate={onNavigate} />
+        <TopBarNotifications mockNotificationsClient={mockNotificationsClient} onNavigate={onNavigate} />
         <Popover.Root key={`${page.path}${search}`}>
         <Popover.Trigger asChild>
           <button

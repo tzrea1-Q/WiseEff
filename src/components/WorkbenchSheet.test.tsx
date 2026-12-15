@@ -137,8 +137,9 @@ describe("WorkbenchSheet", () => {
       </WorkbenchSheet>
     );
 
+    fireEvent.keyDown(document, { key: "Escape", isComposing: true });
+    expect(onClose).not.toHaveBeenCalled();
     fireEvent.keyDown(document, { key: "Escape" });
-
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 

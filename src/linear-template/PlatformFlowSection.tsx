@@ -99,7 +99,10 @@ const AUTO_INTERVAL = 6000;
 export function PlatformFlowSection({ visibleWorkflows = VISIBLE_WORKFLOWS }: { visibleWorkflows?: readonly WorkflowId[] }) {
   const tabs = useMemo(() => allTabs.filter((tab) => isWorkflowVisible(tab.workflowId, visibleWorkflows)), [visibleWorkflows]);
   const [activeKey, setActiveKey] = useState<PreviewKey>("parameters");
-  const [isPaused, setIsPaused] = useState(false);
+  const [manualPause, setManualPause] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const isPaused = manualPause || hovered || focused;
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pauseTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -120,7 +123,7 @@ export function PlatformFlowSection({ visibleWorkflows = VISIBLE_WORKFLOWS }: { 
   }, []);
 
   useEffect(() => {
-    if (isPaused || tabs.length < 2) {
+    if (isPaused || tabs.length < 2 || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
       clearTimer();
       return;
     }
@@ -143,12 +146,12 @@ export function PlatformFlowSection({ visibleWorkflows = VISIBLE_WORKFLOWS }: { 
   const selectTab = (nextIndex: number, shouldFocus = false) => {
     const normalizedIndex = (nextIndex + tabs.length) % tabs.length;
     setActiveKey(tabs[normalizedIndex]!.key);
-    setIsPaused(true);
+    setManualPause(true);
     if (pauseTimeoutRef.current) {
       clearTimeout(pauseTimeoutRef.current);
     }
     pauseTimeoutRef.current = setTimeout(() => {
-      setIsPaused(false);
+      setManualPause(false);
     }, AUTO_INTERVAL * 2);
 
     if (shouldFocus) {
@@ -172,8 +175,10 @@ export function PlatformFlowSection({ visibleWorkflows = VISIBLE_WORKFLOWS }: { 
           role="tablist"
           tabIndex={-1}
           aria-label="雷泽工作流场景"
-          onMouseEnter={() => setIsPaused(true)}
-          onMouseLeave={() => setIsPaused(false)}
+          onMouseEnter={() => setHovered(true)}
+          onMouseLeave={() => setHovered(false)}
+          onFocus={() => setFocused(true)}
+          onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false); }}
         >
           {tabs.map((tab, index) => (
             <button
@@ -191,6 +196,10 @@ export function PlatformFlowSection({ visibleWorkflows = VISIBLE_WORKFLOWS }: { 
               onClick={() => selectTab(index)}
               onKeyDown={(event) => {
                 const focusedIndex = index;
+                if (event.key === "Home" || event.key === "End") {
+                  event.preventDefault();
+                  selectTab(event.key === "Home" ? 0 : tabs.length - 1, true);
+                }
 
                 if (event.key === "ArrowRight") {
                   event.preventDefault();

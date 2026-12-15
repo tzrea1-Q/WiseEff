@@ -17,23 +17,29 @@ export function OrganizationBusinessWorkspace(props: Props) {
 }
 
 function ResolvedWorkspace({ actorId, organizationId, homePath, workspaceClient, children, onNavigate, proactiveInsights, initialScope, onScopeResolved, onScopeError }: Props & { organizationId: string }) {
-  const [scope, setScope] = useState<Scope | null>(initialScope ?? null);
+  const [resolved, setResolved] = useState<{ client: OrganizationWorkspaceClient; scope: Scope } | null>(null);
+  // The shell can replace the confirmed status without changing actor or organization.
+  const scope = initialScope ?? (resolved && resolved.client === workspaceClient ? resolved.scope : null);
   const [error, setError] = useState(""), [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let cancelled = false;
-    if (initialScope) return;
+    if (initialScope) {
+      setResolved(null);
+      setError("");
+      return;
+    }
     setError("");
     onScopeError?.(false);
     if (!workspaceClient) { setError("当前连接不支持此工作区。"); onScopeError?.(true); return; }
     void workspaceClient.enterOperatingContext(organizationId).then((value) => {
       if (cancelled) return;
       if (value.actor.user.id !== actorId || value.organization.id !== organizationId) { setError("无法确认该工作区，请重试。"); onScopeError?.(true); return; }
-      setScope(value); onScopeResolved?.(value);
+      setResolved({ client: workspaceClient, scope: value }); onScopeResolved?.(value);
     })
       .catch((failure: unknown) => { if (!cancelled) { setError(presentError(failure, "无法进入该工作区。")); onScopeError?.(true); } });
     return () => { cancelled = true; };
   }, [workspaceClient, actorId, organizationId, attempt, initialScope, onScopeResolved, onScopeError]);
-  if (error) return <SectionError message={error} onRetry={() => setAttempt((value) => value + 1)} />;
+  if (error && !initialScope) return <SectionError message={error} onRetry={() => setAttempt((value) => value + 1)} />;
   if (!scope) return <SectionSkeleton label="正在进入工作区" />;
   const platform = scope.actor.roles.some(role => role.projectId === null && role.roleId === "platform-admin");
   const administrator = platform || scope.actor.permissions.includes("users:manage") && scope.actor.roles.some(role => role.projectId === null && role.roleId === "admin");

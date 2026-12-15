@@ -31,5 +31,7 @@ describe("RiskPicker", () => {
     fireEvent.keyDown(screen.getByRole("radiogroup", { name: "风险" }), { key: "ArrowRight" });
 
     expect(onChange).toHaveBeenCalledWith("Medium");
+    expect(screen.getByRole("radio", { name: "中" })).toHaveFocus();
+    expect(screen.getAllByRole("radio").filter(radio => radio.tabIndex === 0)).toEqual([screen.getByRole("radio", { name: "高" })]);
   });
 });

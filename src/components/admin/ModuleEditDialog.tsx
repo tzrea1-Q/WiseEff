@@ -1,5 +1,8 @@
+import { Button, Input } from "antd";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { CircleX } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import type {
   ModuleImportance,
   ModuleKind
@@ -91,6 +94,7 @@ export function ModuleEditDialog({
   const initialCardinality = module.instanceCardinality ?? instanceCardinality ?? "multiple";
   const initialNodeTypeName = module.nodeTypeName ?? "";
   const [compatibleText, setCompatibleText] = useState(initialCompatibleText);
+  const compatibleId = useId();
   const [nature, setNature] = useState<DriverNature>(initialNature);
   const [cardinality, setCardinality] = useState<InstanceCardinality>(initialCardinality);
   const [nodeTypeName, setNodeTypeName] = useState(initialNodeTypeName);
@@ -128,7 +132,7 @@ export function ModuleEditDialog({
   };
 
   return (
-    <>
+    <DesignProvider>
       <ModalDialog
         open={!confirmDiscard}
         onDismiss={busy ? undefined : requestClose}
@@ -152,9 +156,9 @@ export function ModuleEditDialog({
                     : "更新模块名称、描述与适用范围。修改名称会同步更新共享参数库中的模块归属。")}
             </p>
           </div>
-          <button type="button" className="audit-dialog-close-icon" onClick={requestClose} disabled={busy} aria-label="关闭">
+          <Button {...actionStyle("ghost", "sm")} htmlType="button" className="audit-dialog-close-icon" onClick={requestClose} disabled={busy} aria-label="关闭">
             <CircleX size={22} strokeWidth={1.75} aria-hidden="true" />
-          </button>
+          </Button>
         </div>
 
         <div className="param-admin-module-edit-body">
@@ -203,8 +207,8 @@ export function ModuleEditDialog({
                     }))} />
                 </label>
               </div>
-              <div className="param-module-def-form"><label>compatible 匹配规则
-                <textarea aria-label="compatible 匹配规则" rows={3} value={compatibleText} readOnly
+              <div className="param-module-def-form"><label htmlFor={compatibleId}>compatible 匹配规则
+                <Input.TextArea id={compatibleId} aria-label="compatible 匹配规则" rows={3} value={compatibleText} readOnly
                   onChange={(event) => setCompatibleText(event.target.value)} placeholder="每行一条，例如 vendor,device" />
               </label></div>
               <p className="muted">每行一条完整 compatible。</p>
@@ -214,7 +218,7 @@ export function ModuleEditDialog({
           {module.kind === "node-type" ? <section className="module-edit-section" aria-label="节点识别规则">
             <h3>节点识别规则</h3>
             <p className="muted">请在主体详情中修改识别规则。</p>
-            <div className="param-module-def-form"><label>节点类型名<input aria-label="节点类型名" value={nodeTypeName} readOnly
+            <div className="param-module-def-form"><label>节点类型名<Input aria-label="节点类型名" value={nodeTypeName} readOnly
               onChange={(event) => setNodeTypeName(event.target.value)} placeholder="例如 charger，不含 @ 地址" /></label></div>
           </section> : null}
 
@@ -224,13 +228,11 @@ export function ModuleEditDialog({
                 <h3>规范主体放置</h3>
                 <p className="muted">规范主体登记与模块归属请在页面上方的规范主体面板中管理。</p>
               </div>
-              <button
-                type="button"
-                className="button subtle"
+              <Button {...actionStyle("outline")} htmlType="button"
                 onClick={onManageCanonicalPlacement}
               >
                 管理规范主体与归属
-              </button>
+              </Button>
             </section>
           ) : null}
 
@@ -261,13 +263,11 @@ export function ModuleEditDialog({
             </p>
           ) : null}
           <div className="dialog-actions">
-            <button className="button subtle" type="button" onClick={requestClose} disabled={busy}>
+            <Button {...actionStyle("outline")} htmlType="button" onClick={requestClose} disabled={busy}>
               取消
-            </button>
+            </Button>
             {!moduleDetailsReadOnly && isDirty ? (
-              <button
-                className="button primary"
-                type="button"
+              <Button {...actionStyle("primary")} htmlType="button"
                 disabled={!canSave || busy}
                 onClick={() => {
                   if (!canSave || busy) {
@@ -284,11 +284,11 @@ export function ModuleEditDialog({
                 }}
               >
                 {busy ? "保存中…" : "保存"}
-              </button>
+              </Button>
             ) : (
-              <button className="button primary" type="button" onClick={onCancel} disabled={busy}>
+              <Button {...actionStyle("primary")} htmlType="button" onClick={onCancel} disabled={busy}>
                 完成
-              </button>
+              </Button>
             )}
           </div>
           </>
@@ -298,6 +298,6 @@ export function ModuleEditDialog({
         description="未保存的修改将丢失。可以继续编辑，或放弃修改并返回。"
         confirmLabel="放弃修改" cancelLabel="继续编辑"
         onCancel={() => setConfirmDiscard(false)} onConfirm={onCancel} />
-    </>
+    </DesignProvider>
   );
 }

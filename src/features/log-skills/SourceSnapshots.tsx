@@ -178,7 +178,7 @@ export function SourceSnapshots({ skill, spec, setSpec, repository, apiMode, can
             setItems(current => current?.map(snapshot => snapshot.id === queued.id ? queued : snapshot) ?? null);
             setRefresh(value => value + 1);
           }); } catch (cause) { setError(presentError(cause, "重新排队失败，请重试。")); }
-        } } : defaultAction} items={[...renameActions, ...(item.status === "failed" ? [defaultAction] : []), { id: "archive", label: "归档", destructive: true, disabled,
+        } } : defaultAction} items={[...renameActions, ...(item.status === "failed" ? [defaultAction] : []), { id: "archive", label: "归档", destructive: true, busy: disabled || pending,
           confirmation: { title: "归档源码快照？", description: `将归档“${item.versionLabel}”。已发布版本的引用保留，使用此快照的后续分析将注明源码不可用。`, confirmLabel: "归档" },
           onSelect: async () => { await mutate(async () => { await repository!.archiveSourceSnapshot!(skill.id, item.id); setRefresh((value) => value + 1); }); }
         }]} />;

@@ -999,6 +999,29 @@ describe("shared DTSI draft authoring", () => {
     expect(await screen.findByText("Common clocks · 版本 3 · 资源根目录")).toBeVisible();
     expect(fetchImpl.mock.calls.filter(([url])=>String(url).includes("/versions/55555555-5555-4555-8555-555555555555"))).toHaveLength(2);
   });
+  it("keeps a disabled dependency picker closed after a late response and re-enabling", async () => {
+    const user = userEvent.setup();
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    const fetchImpl = vi.fn(async () => {
+      await pending;
+      return new Response(JSON.stringify({ error: { code: "INTERNAL_ERROR", message: "过期错误" } }), { status: 503 });
+    });
+    const client = createSharedDtsiClient(createApiClient({ baseUrl: "", fetchImpl }));
+    const props = { client, value: [], onChange: vi.fn() };
+    const view = render(<SharedDtsiDependencies {...props} disabled={false} />);
+    await user.click(screen.getByText("引用其他共享资源"));
+    await user.click(screen.getByRole("button", { name: "选择共享资源" }));
+    expect(screen.getByRole("searchbox", { name: "搜索共享资源" })).toBeVisible();
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledTimes(1));
+    view.rerender(<SharedDtsiDependencies {...props} disabled />);
+    expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
+    await act(async () => release());
+    view.rerender(<SharedDtsiDependencies {...props} disabled={false} />);
+    expect(screen.getByRole("button", { name: "选择共享资源" })).toHaveAttribute("aria-expanded", "false");
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(props.onChange).not.toHaveBeenCalled();
+  });
   it("hides previous results during failed searches and restores the picker on retry", async () => {
     let release!:()=>void; const waiting=new Promise<void>(resolve=>{release=resolve;});
     const user=userEvent.setup(); setup({dependency:true,failSearch:waiting});

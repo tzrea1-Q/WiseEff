@@ -474,6 +474,7 @@ export function NodeDebuggingPage({
 
   const {
     session,
+    activeSessionId,
     protocol,
     rows,
     target,
@@ -486,7 +487,9 @@ export function NodeDebuggingPage({
     pendingHighRiskWrite,
     pendingBulkWrite,
     bulkWriteSummary,
-    rollbackDialogOpen,
+    rollbackPreview,
+    rollingBack,
+    rollbackError,
     connected,
     pendingRows,
     pendingSelectedRows,
@@ -494,6 +497,8 @@ export function NodeDebuggingPage({
   } = useNodeDebuggingSession({
     initialParameters: state.debugParameters
   });
+  const rollbackSnapshot = activeSessionId && activeSessionId === state.debuggingActiveSessionId
+    ? state.lastDebugSnapshot : null;
 
   const [editingRowId, setEditingRowId] = useState<string | null>(null);
   const [editingValue, setEditingValue] = useState("");
@@ -649,9 +654,9 @@ export function NodeDebuggingPage({
               <strong>{selectedIds.length > 0 ? `已选 ${selectedIds.length} 项` : `${pendingRows.length} 项节点等待写入`}</strong>
               {selectedIds.length > 0 ? ` · 其中 ${pendingSelectedRows.length} 项为待写入状态` : " · 编辑后暂存，再统一下发"}
             </span>
-            <Button {...actionStyle("outline")} htmlType="button" disabled={!runtimeReady || !connected || !state.lastDebugSnapshot}
-              title={state.lastDebugSnapshot ? "回滚到上次写前快照" : "尚无快照，写入成功后自动生成"}
-              onClick={() => session.requestRollback()}>
+            <Button {...actionStyle("outline")} htmlType="button" disabled={!runtimeReady || !connected || detecting || rollingBack || !rollbackSnapshot?.entries.length}
+              title={rollbackSnapshot?.entries.length ? "回滚到上次写前快照" : "当前会话尚无可回滚的快照，写入成功后自动生成"}
+              onClick={() => { if (rollbackSnapshot) session.requestRollback(rollbackSnapshot); }}>
               <RotateCcw size={16} aria-hidden="true" />回滚快照
             </Button>
           </>}
@@ -739,7 +744,7 @@ export function NodeDebuggingPage({
             </div>
 
             <HorizontalDragScroll className="parameters-table-scroll">
-              <table className="parameters-table-grid node-debugging-grid">
+              <table className="parameters-table-grid node-debugging-grid" aria-label="调试节点读写">
                 <thead>
                   <tr>
                     <th scope="col">
@@ -1055,15 +1060,17 @@ export function NodeDebuggingPage({
         </div>
       ) : null}
 
-      {rollbackDialogOpen && state.lastDebugSnapshot ? (
+      {rollbackPreview ? (
         <RollbackConfirmDialog
-          snapshot={state.lastDebugSnapshot}
+          snapshot={rollbackPreview}
+          target={target}
+          pending={rollingBack}
+          error={rollbackError || (!rollingBack && (!runtimeReady || !connected || rollbackSnapshot !== rollbackPreview)
+            ? "调试状态或快照已变化，请取消后重新核对。" : "")}
           parameters={state.debugParameters}
           onCancel={() => session.cancelRollback()}
           onConfirm={() => {
-            const snapshot = state.lastDebugSnapshot;
-            if (!snapshot) return;
-            session.confirmRollback(debuggingActions, snapshot.id);
+            if (runtimeReady && rollbackSnapshot === rollbackPreview) void session.confirmRollback(debuggingActions, rollbackSnapshot);
           }}
         />
       ) : null}

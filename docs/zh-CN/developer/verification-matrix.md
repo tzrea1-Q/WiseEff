@@ -20,7 +20,7 @@
 
 ```bash
 # 显式文件，或实际集成基线及全部工作树变更：
-npm run test:impact -- src/DebuggingPage.tsx
+npm run test:impact -- src/NodeDebuggingPage.tsx
 npm run --silent test:impact -- --base origin/main --json > /tmp/wiseeff-impact.json
 # 编辑内循环：替换为正在修改的具体测试文件。
 VITE_WISEEFF_RUNTIME_MODE=mock npx vitest run --configLoader runner <test-file>

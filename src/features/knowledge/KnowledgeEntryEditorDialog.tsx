@@ -56,6 +56,7 @@ export type KnowledgeEntryEditorDialogProps = {
   /** null creates a new markdown entry; an entry edits it in place. */
   entry: KnowledgeEntry | null;
   onSubmit: (input: KnowledgeEditorSubmit) => Promise<void>;
+  readOnly?: boolean;
   referencesOnly?: boolean;
   parameterReferencePicker?: KnowledgeParameterReferencePicker;
   suggestionRepository?: Pick<KnowledgeRepository, "listReferenceSuggestions" | "acceptReferenceSuggestion" | "dismissReferenceSuggestion" | "batch">;
@@ -84,12 +85,15 @@ export function KnowledgeEntryEditorDialog({
   open,
   entry,
   onSubmit,
+  readOnly = false,
   referencesOnly = false,
-  parameterReferencePicker,
-  suggestionRepository,
+  parameterReferencePicker: picker,
+  suggestionRepository: suggestionsSource,
   onReferenceUpdate,
   onClose
 }: KnowledgeEntryEditorDialogProps) {
+  const parameterReferencePicker = readOnly ? undefined : picker;
+  const suggestionRepository = readOnly ? undefined : suggestionsSource;
   const requestClose = () => { const decision = requestSettingsLeave(); if (decision instanceof Promise) void decision.then((allowed) => { if (allowed) onClose(); }); else if (decision) onClose(); };
   const [title, setTitle] = useState("");
   const [tagsText, setTagsText] = useState("");
@@ -254,6 +258,7 @@ export function KnowledgeEntryEditorDialog({
   };
 
   const submit = async () => {
+    if (readOnly || pending) return;
     if (!title.trim()) {
       setError("请填写条目标题。");
       return;
@@ -309,14 +314,14 @@ export function KnowledgeEntryEditorDialog({
               value={title}
               onChange={(event) => setTitle(event.target.value)}
               placeholder="条目标题"
-              style={{ minWidth: 256, flex: 1 }} disabled={pending}
+              style={{ minWidth: 256, flex: 1 }} disabled={pending} readOnly={readOnly}
             />
             <Input
               aria-label="标签（逗号分隔）"
               value={tagsText}
               onChange={(event) => setTagsText(event.target.value)}
               placeholder="标签，逗号分隔（可含项目标签）"
-              style={{ width: 288 }} disabled={pending}
+              style={{ width: 288 }} disabled={pending} readOnly={readOnly}
             />
           </div> : null}
 
@@ -326,7 +331,7 @@ export function KnowledgeEntryEditorDialog({
               value={content}
               onChange={(event) => setContent(event.target.value)}
               placeholder="以 Markdown 撰写知识内容…"
-              style={{ minHeight: "12rem", resize: "none", fontFamily: "var(--font-mono)", lineHeight: 1.625 }} disabled={pending}
+              style={{ minHeight: "12rem", resize: "none", fontFamily: "var(--font-mono)", lineHeight: 1.625 }} disabled={pending} readOnly={readOnly}
             />
             <div
               aria-label="预览"
@@ -490,10 +495,11 @@ export function KnowledgeEntryEditorDialog({
           ) : null}
 
           <div className="sticky bottom-0 flex shrink-0 items-center justify-end gap-2 bg-card">
+            {readOnly ? <span className="mr-auto text-sm text-muted-foreground" role="status">编辑权限已失效，当前输入已保留，无法保存。</span> : null}
             <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={requestClose} disabled={saving}>
               {referencesOnly || entry?.contentForm === "file" ? "关闭" : "取消"}
             </Button>
-            {!referencesOnly && entry?.contentForm !== "file" ? <Button {...actionStyle("primary", "sm")} htmlType="button" onClick={() => void submit()} disabled={saving} aria-busy={pending || undefined}>
+            {!referencesOnly && entry?.contentForm !== "file" ? <Button {...actionStyle("primary", "sm")} htmlType="button" onClick={() => void submit()} disabled={saving || readOnly} aria-busy={pending || undefined}>
               {pending ? "保存中…" : entry ? "保存为新修订" : "创建草稿"}
             </Button> : null}
           </div>

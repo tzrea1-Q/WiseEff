@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 import { WiseEffIcon } from "../components/WiseEffIcon";
 import { PlatformFlowSection } from "./PlatformFlowSection";
 import { SubAppEntryRow } from "./SubAppEntryRow";
@@ -65,11 +65,15 @@ function Container({ children, className = "" }: { children: ReactNode; classNam
 
 function TemplateHeader({ onNavigate, visibleWorkflows }: { onNavigate?: OnNavigate; visibleWorkflows: readonly WorkflowId[] }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
+  const nav = useRef<HTMLElement>(null);
   const navItems = allNavItems.filter((item) => isWorkflowVisible(item.workflowId, visibleWorkflows));
   const workbenchHref = navItems[0]?.href;
+  if (menuOpen && !navItems.length) setMenuOpen(false);
 
   useEffect(() => {
     document.documentElement.classList.toggle("linear-template-menu-open", menuOpen);
+    if (menuOpen) nav.current?.querySelector("a")?.focus();
 
     return () => {
       document.documentElement.classList.remove("linear-template-menu-open");
@@ -88,6 +92,14 @@ function TemplateHeader({ onNavigate, visibleWorkflows }: { onNavigate?: OnNavig
     };
   }, []);
 
+  function dismissMenu(event: KeyboardEvent) {
+    if (menuOpen && event.key === "Escape" && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      setMenuOpen(false);
+      toggle.current?.focus();
+    }
+  }
+
   return (
     <header className="linear-header">
       <Container className="linear-header-inner">
@@ -95,11 +107,11 @@ function TemplateHeader({ onNavigate, visibleWorkflows }: { onNavigate?: OnNavig
           <LinearLogo />
           <span>雷泽</span>
         </a>
-        <nav className={menuOpen ? "linear-nav open" : "linear-nav"} aria-label="雷泽首页导航">
+        <nav ref={nav} id="linear-home-nav" className={menuOpen ? "linear-nav open" : "linear-nav"} aria-label="雷泽首页导航">
           <ul>
             {navItems.map((item) => (
               <li key={item.href}>
-                <a href={item.href} onClick={(event) => handleSpaLinkClick(event, item.href, onNavigate)}>
+                <a href={item.href} onKeyDown={dismissMenu} onClick={(event) => handleSpaLinkClick(event, item.href, onNavigate)}>
                   {item.label}
                 </a>
               </li>
@@ -122,10 +134,14 @@ function TemplateHeader({ onNavigate, visibleWorkflows }: { onNavigate?: OnNavig
           </div>
         )}
         <button
+          ref={toggle}
           className="linear-menu-button"
           type="button"
-          aria-label="Toggle menu"
+          aria-controls="linear-home-nav"
+          aria-label="首页菜单"
+          hidden={!navItems.length}
           aria-expanded={menuOpen}
+          onKeyDown={dismissMenu}
           onClick={() => setMenuOpen((open) => !open)}
         >
           <span />

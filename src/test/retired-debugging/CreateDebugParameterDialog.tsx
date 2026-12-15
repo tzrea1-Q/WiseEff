@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { emptyDebugAdminDraft } from "@/debugAdminDraft";
 import type { DebugAdminParameterDraft, DebugParameterNodeBinding } from "@/domain/debugging/types";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Button, Checkbox, Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 import { DebugAdminSelectControl } from "@/components/admin/DebugAdminSelectControl";
 import { ModalDialog } from "@/components/common/ModalDialog";
 
@@ -61,7 +62,7 @@ export function CreateDebugParameterDialog({
       className="submission-dialog param-admin-editor-dialog modal-card--lg"
     >
       {({ titleId }) => (
-        <>
+        <DesignProvider>
         <div className="submission-dialog-head param-admin-editor-dialog-head">
           <div className="param-admin-editor-dialog-head-text">
             <span className="eyebrow">调试参数定义</span>
@@ -135,29 +136,28 @@ export function CreateDebugParameterDialog({
                 />
               </label>
               {isApiMode ? (
-                <label className="debug-admin-field">
+                <div className="debug-admin-field">
                   <span className="debug-admin-field-label">启用</span>
-                  <input
-                    type="checkbox"
+                  <Checkbox aria-label="启用"
                     checked={draft.enabled}
                     disabled={fieldsDisabled}
                     onChange={(event) => setDraft((current) => ({ ...current, enabled: event.target.checked }))}
                   />
-                </label>
+                </div>
               ) : null}
             </div>
           </div>
         </div>
 
         <div className="dialog-actions">
-          <Button type="button" variant="outline" onClick={onClose}>
+          <Button {...actionStyle("outline")} htmlType="button" onClick={onClose}>
             取消
           </Button>
-          <Button type="button" disabled={fieldsDisabled || duplicatedKey} onClick={() => onCreate(draft)}>
+          <Button {...actionStyle("primary")} htmlType="button" disabled={fieldsDisabled || duplicatedKey} onClick={() => onCreate(draft)}>
             创建
           </Button>
         </div>
-        </>
+        </DesignProvider>
       )}
     </ModalDialog>
   );
