@@ -3073,45 +3073,16 @@ body {
   }
 }
 
-.rollback-confirm-dialog {
-  display: grid;
-  gap: var(--space-4);
-  width: min(540px, 100%);
-  max-height: min(720px, calc(100vh - 48px));
-  overflow: hidden;
-}
-
-.rollback-confirm-head {
-  display: grid;
-  grid-template-columns: 28px minmax(0, 1fr);
-  gap: 14px;
-  align-items: start;
-}
-
-.rollback-confirm-head svg {
-  margin-top: 6px;
-  color: var(--amber);
-}
-
-.rollback-confirm-head h2 {
-  margin: 2px 0 6px;
-  font-size: var(--text-xl);
-}
-
-.rollback-confirm-head p {
-  margin: 0;
-  color: var(--app-muted);
-  font-size: var(--text-base);
-  line-height: 1.55;
+.confirm-dialog.rollback-confirm-dialog {
+  width: min(660px, calc(100vw - var(--space-12)));
+  overflow-wrap: anywhere;
 }
 
 .rollback-confirm-list {
   display: grid;
   gap: 10px;
-  max-height: 340px;
   margin: 0;
   padding: 0;
-  overflow-y: auto;
   list-style: none;
 }
 
@@ -3140,7 +3111,8 @@ body {
 }
 
 .rollback-confirm-diff {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: var(--space-2);
   font-weight: 700;
@@ -19111,37 +19083,22 @@ body.xiaoze-popup-drag-active {
   flex-wrap: wrap;
 }
 
-.risk-picker-option {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 30px;
-  padding: 5px 9px;
-  color: var(--app-muted);
-  background: var(--surface);
-  border: 1px solid var(--outline);
-  border-radius: var(--radius-full);
-  cursor: pointer;
-  font: inherit;
-  font-size: var(--text-sm);
-  font-weight: 700;
-}
-
-.risk-picker-option.active {
+.risk-picker .risk-picker-option.active {
   color: var(--text);
-  background: #eef5ff;
-  border-color: color-mix(in srgb, var(--accent) 28%, transparent);
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  font-weight: var(--font-weight-bold);
 }
 
-.risk-picker-option.risk-high span {
+.risk-picker-option.risk-high [aria-hidden] {
   color: var(--danger);
 }
 
-.risk-picker-option.risk-medium span {
+.risk-picker-option.risk-medium [aria-hidden] {
   color: var(--warning);
 }
 
-.risk-picker-option.risk-low span {
+.risk-picker-option.risk-low [aria-hidden] {
   color: var(--success);
 }
 

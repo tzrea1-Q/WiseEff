@@ -50,6 +50,20 @@ const parameters: DebugParameter[] = [
 afterEach(() => cleanup());
 
 describe("RollbackConfirmDialog", () => {
+  it("identifies the target, locks pending actions, then requires a new review after failure", () => {
+    const props = { snapshot, parameters, target: "样例目标", onCancel: vi.fn(), onConfirm: vi.fn() };
+    const view = render(<RollbackConfirmDialog {...props} pending />);
+    expect(screen.getByText("样例目标")).toBeVisible();
+    expect(screen.getByRole("button", { name: "正在回滚…" })).toBeDisabled();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(props.onCancel).not.toHaveBeenCalled();
+    view.rerender(<RollbackConfirmDialog {...props} error="快照已变化" />);
+    expect(screen.getByRole("alert")).toHaveTextContent("快照已变化");
+    expect(screen.getByRole("button", { name: /确认回滚/ })).toBeDisabled();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(props.onCancel).toHaveBeenCalledOnce();
+    expect(props.onConfirm).not.toHaveBeenCalled();
+  });
   it("渲染快照 ID 与所有参数的 diff（当前 → 上次快照前值）", () => {
     render(
       <RollbackConfirmDialog

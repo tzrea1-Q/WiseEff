@@ -51,6 +51,21 @@
 2. 迁移分析报告、日志管理、技能工作区与知识管理。验证多文件引用、失效重试、批量操作、替换文件、只读限制以及确认边界。日志概览分别遍历记录和反馈，按技能汇总。
 3. 比较生产构建、长列表交互和前端测试。检查桌面浅深色显示和必需 CI。仅更新人工确认的截图。回退时一并撤销本批控件和用量清单，接口及数据保持不变。
 
+## P4 收尾 2C · 分散业务控件（#1686）
+
+按 1791be7 的第七批口径核对 35 项。本批迁移 11 项，另 1 项 SessionSummaryCard 归 #1685 单独隔离，保留 23 项并沿用逐文件限制。回退时一并撤销本批代码及清单，无需迁移接口和数据。人工确认后才附带回滚令牌，设备动作仅用模拟环境验证。
+
+| 位置 | 处置及回归依据 |
+| --- | --- |
+| 知识库（7） | 新建菜单复用 RowActionMenu，保留 Ant 主操作和焦点交接。KnowledgePage 测试覆盖取消、失权保留只读草稿、恢复确认失效和组织切换后旧删除结果不触发跳转。沿用 knowledge.acceptance.spec.ts 的 KB-EDIT-001、KB-FILE-001 和 KB-IMPORT-001。 |
+| 回滚、工作台侧栏与风险（4） | 复用 ConfirmDialog 并局部滚动差异列表，侧栏关闭和风险选项使用 Ant 按钮，选项组只占一个制表位。核对切换会话、过期或已消费快照、重复提交、结果未知、输入法和焦点。debugging-simulator.acceptance.spec.ts 的 DEBUG-SIM-001 覆盖模拟接口，NodeDebuggingPage 和会话测试覆盖确认路径。 |
+| 启动依赖（4） | App 和 XiaozeProvider 同步引用 OrganizationBusinessWorkspace 导航和 AgentInsightBar 操作，保留轻量控件交 #1687 复核。验证作用域更新、停用组织和本地存储写失败。 |
+| 组织与多选（6） | UserImportDialog 保留系统文件选择和语义表格，逐行核对工作簿及角色。MultiSelectDropdown 保留 4 个 Radix 元素管理浮层、搜索与分组生命周期，按钮和复选已用 Ant。核对跨页匹配、输入法、逐角色选择、过期文件读取和切换团队，避免真实授权。 |
+| 日志与表格（7） | 保留日志原文和文件清单、帧字段和版本差异表、字节及日志行选择、DataTable 语义表格，维持行定位、表头关联和分组。核对 LogsPage、SkillSamplePane（5,000 行）、SkillSpecDiff 和 FrameEditor（共享引用渲染低于一秒）。 |
+| 首页（2） | routes.tsx 加载 LinearTemplateHome。折叠菜单和 PlatformFlowSection 漫游焦点标签页沿用首页浅色主题，避免仅为两处导航预加载 Ant。核对 Escape、方向键、首尾键和聚焦暂停自动轮换。 |
+| 配置复制（1） | ProjectParameterInitializationWizard 调用 InitializationCopySummary。保留横向滚动的语义表格和文件版本、配置修订、操作组织深链，向导测试核对链接。 |
+| 仅测试（4） | KpiStrip、NoEntryPage、ProjectRiskBarChart 仅被各自的组件测试调用。等价替代未验证前保留三处控件与测试，交 #1688 复核退役。SessionSummaryCard 的一处操作由 #1685 随旧调试入口移入测试。 |
+
 ## P4 第六批 · 问题反馈、审计中心和通知
 
 1. 从 51ec8e1 开始迁移反馈表单、截图、进展与管理控件。保留草稿保护、权限和交接页面内嵌详情。

@@ -51,6 +51,21 @@ Prefer Ant Design 6 on new lazy business surfaces. Keep React data ownership, ro
 2. Migrate reports, log administration, skill workspaces and knowledge management. Test multi-file citations, retries, batch scope, file replacement, read-only states and confirmations. Aggregate logs and feedback in separate passes by skill.
 3. Compare production assets, long lists and frontend tests. Check light and dark desktop layouts and required CI. Update only human-confirmed screenshots. Revert this batch together with its inventory if needed. API and stored data stay unchanged.
 
+## P4 closeout 2C · Other business controls (#1686)
+
+Of 35 uses at 1791be7, this batch replaces 11. One additional use in SessionSummaryCard belongs to the separate fixture isolation in #1685. Keep 23 under the existing limits. Revert this change and its inventory together. No API or data migration. Keep the confirmation token behind explicit review and test device actions only in simulation.
+
+| Area | Decision and regression evidence |
+| --- | --- |
+| Knowledge (7) | Replace the local menu with RowActionMenu, keeping the Ant primary trigger and focus handoff. KnowledgePage tests cover cancellation, read-only drafts, invalidating restore confirmation on permission loss and ignoring late deletion navigation across organizations. Keep KB-EDIT-001, KB-FILE-001 and KB-IMPORT-001 in knowledge.acceptance.spec.ts. |
+| Rollback, sheet and risk (4) | Use ConfirmDialog with a scrollable diff, Ant sheet close and a single tab stop across Ant risk choices. Test session changes, stale or consumed snapshots, repeated submission, unknown results, IME and focus. DEBUG-SIM-001 in debugging-simulator.acceptance.spec.ts covers the simulator API. NodeDebuggingPage and session tests cover the confirmation path. |
+| Startup (4) | OrganizationBusinessWorkspace navigation and AgentInsightBar actions are synchronous through App and XiaozeProvider. Keep lightweight controls for #1687. Test revised scope, suspended workspaces and failed storage writes. |
+| Organization (6) | UserImportDialog keeps the OS file input and a semantic workbook preview for exact row and role review. Four MultiSelectDropdown Radix elements own the portalled search and grouped picker lifecycle. Its buttons and checkboxes use Ant. Keep cross-page matching, IME and role-by-role selection. Test stale file reads and team changes without granting real access. |
+| Logs and tables (7) | Keep the raw log grid and file manifest, frame fields and revision diff tables, byte and line toggles, and DataTable's semantic table. Preserve log positioning, header associations and grouped rows. Exercise LogsPage, SkillSamplePane (5,000 lines), SkillSpecDiff and FrameEditor (shared-reference render under one second). |
+| Home (2) | routes.tsx loads LinearTemplateHome. Its compact navigation toggle and PlatformFlowSection's roving tabs use the homepage's existing light theme. Avoid loading Ant for two navigation gestures. Test Escape, arrow and boundary keys, and paused auto-advance while focused. |
+| Copy preview (1) | ProjectParameterInitializationWizard renders InitializationCopySummary. Keep its horizontally scrollable table and the links to each source file version, configuration revision and operating organization. The wizard test checks those links. |
+| Test-only (4) | KpiStrip, NoEntryPage and ProjectRiskBarChart have only component tests as callers. Keep their three controls and tests until equivalent replacements are verified. Review retirement in #1688. SessionSummaryCard's single action belongs to the old debugging test fixture in #1685. |
+
 ## P4 batch six · Feedback, audit and notifications
 
 1. Start from 51ec8e1. Migrate feedback forms, screenshots, progress and administration. Preserve draft protection, permissions and the embedded detail in handover.

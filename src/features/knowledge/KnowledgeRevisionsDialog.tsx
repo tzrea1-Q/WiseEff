@@ -88,8 +88,11 @@ export function KnowledgeRevisionsDialog({
     };
   }, [open, entry, loadRevisions, reset]);
 
+  const restoreAllowed = open && canRestore && entry && entry.status !== "archived";
+  if (!restoreAllowed && restoreTarget && !restorePending) setRestoreTarget(null);
+
   const confirmRestore = async () => {
-    if (!entry || !restoreTarget) return;
+    if (!restoreAllowed || !entry || !restoreTarget || restorePending) return;
     setRestorePending(true);
     setRestoreError("");
     try {

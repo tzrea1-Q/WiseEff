@@ -1,4 +1,7 @@
 import type { KeyboardEvent } from "react";
+import { Button } from "antd";
+import { DesignProvider } from "./design-system/DesignProvider";
+import { actionStyle } from "./design-system/actionStyle";
 import type { RiskLevel } from "@/domain/prototype/types";
 
 const ORDER: RiskLevel[] = ["High", "Medium", "Low"];
@@ -12,31 +15,31 @@ export function RiskPicker({ value, onChange }: { value: RiskLevel; onChange: (n
       return;
     }
 
-    if (event.key === "ArrowRight" || event.key === "ArrowDown") {
-      event.preventDefault();
-      onChange(ORDER[(index + 1) % ORDER.length]);
-    }
-    if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
-      event.preventDefault();
-      onChange(ORDER[(index - 1 + ORDER.length) % ORDER.length]);
-    }
+    const next = event.key === "ArrowRight" || event.key === "ArrowDown" ? (index + 1) % ORDER.length
+      : event.key === "ArrowLeft" || event.key === "ArrowUp" ? (index - 1 + ORDER.length) % ORDER.length
+      : event.key === "Home" ? 0 : event.key === "End" ? ORDER.length - 1 : undefined;
+    if (next === undefined) return;
+    event.preventDefault();
+    event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')[next]?.focus();
+    onChange(ORDER[next]);
   };
 
   return (
-    <div className="risk-picker" role="radiogroup" aria-label="风险" tabIndex={0} onKeyDown={handleKeyDown}>
+    <DesignProvider><div className="risk-picker" role="radiogroup" aria-label="风险" tabIndex={-1} onKeyDown={handleKeyDown}>
       {ORDER.map((level) => (
-        <button
+        <Button {...actionStyle("outline", "sm")}
           aria-checked={value === level}
           className={`risk-picker-option risk-${CLASS_NAME[level]}${value === level ? " active" : ""}`}
           key={level}
           role="radio"
-          type="button"
+          htmlType="button"
+          tabIndex={value === level ? 0 : -1}
           onClick={() => onChange(level)}
         >
           <span aria-hidden="true">●</span>
           {LABEL[level]}
-        </button>
+        </Button>
       ))}
-    </div>
+    </div></DesignProvider>
   );
 }

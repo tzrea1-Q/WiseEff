@@ -99,7 +99,7 @@ export function OrganizationProjectBulkGrants({ client, projectId, projectName, 
       {error && <SectionError message={error} onRetry={() => { if (data) void preview(Boolean(rows)); else setAttempt((value) => value + 1); }} />}
       {!data && !error ? <SectionSkeleton label="正在加载团队与成员" /> : data && !rows ? <div className="member-details__section" inert={pending}>
         <SelectControl ariaLabel="选择来源团队" value={teamId} options={[{ value: "", label: "全部组织成员" }, ...data.teams.map((team) => ({ value: team.id, label: team.name }))]} onValueChange={(id) => { setTeamId(id); setUserIds(data.teams.find((team) => team.id === id)?.memberIds ?? []); }} />
-        <MultiSelectDropdown label="选择实际授权成员" searchable allowBulk disabled={pending} value={userIds} options={[...new Set([...(teamId ? data.teams.find((team) => team.id === teamId)?.memberIds ?? [] : data.users.map(user => user.id)), ...userIds])].map((id) => {
+        <MultiSelectDropdown key={teamId} label="选择实际授权成员" searchable allowBulk disabled={pending} value={userIds} options={[...new Set([...(teamId ? data.teams.find((team) => team.id === teamId)?.memberIds ?? [] : data.users.map(user => user.id)), ...userIds])].map((id) => {
           const user = usersById.get(id);
           return { value: id, label: user ? `${user.name} · ${user.username ?? user.id}${user.isActive ? "" : "（已停用）"}` : `${id}（成员不可用）` };
         })} onChange={setUserIds} />
