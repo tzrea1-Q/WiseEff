@@ -6,7 +6,7 @@ vi.mock("@copilotkit/react-core/v2", () => ({ useAgentContext: vi.fn() }));
 import App from "./App";
 import { PageRouter } from "./app/routes";
 import { getPageByPath } from "./appConfig";
-import { initialState } from "./mockData";
+import { initialState } from "@/infrastructure/mock/prototypeState";
 import type { WorkflowPublicationState } from "@/domain/workflowPublication";
 import type { WorkflowPublicationClient } from "@/infrastructure/http/workflowPublicationClient";
 

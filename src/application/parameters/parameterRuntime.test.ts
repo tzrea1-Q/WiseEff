@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { ParameterRepository } from "@/application/ports/ParameterRepository";
-import { initialState } from "@/mockData";
+import { initialState } from "@/infrastructure/mock/prototypeState";
 import { WiseEffApiError } from "@/infrastructure/http/apiClient";
 import { createParameterRuntimeActions as createRuntimeActions, parameterRuntimeFailureNotification, formatParameterRuntimeError } from "./parameterRuntime";
 import { appReducer } from "@/application/state/appState";

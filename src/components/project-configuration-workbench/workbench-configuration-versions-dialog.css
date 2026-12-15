@@ -36,7 +36,6 @@
 .configuration-versions__files th:first-child { width: 75%; }
 .configuration-versions__files td { white-space: normal; overflow-wrap: anywhere; }
 .configuration-versions-dialog .configuration-workbench__baseline-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-4); }
-.configuration-versions__recovery { margin: var(--space-4) 0 0; color: var(--text-muted); font-size: var(--text-sm); }
 .configuration-versions__empty { color: var(--text-muted); }
 .configuration-versions__empty-detail { display: grid; align-content: center; min-height: calc(var(--space-16) * 4); color: var(--text-muted); }
 .configuration-versions__empty-detail h3 { color: var(--text); margin-bottom: var(--space-2); }

@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import { DriverUploadSummaryDialog } from "./DriverUploadSummaryDialog";
+import { DriverUploadSummaryDialog } from "@/test/retired-parameters/DriverUploadSummaryDialog";
 
 describe("DriverUploadSummaryDialog", () => {
   it("shows matched and unregistered counts from the upload summary", async () => {

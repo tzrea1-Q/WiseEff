@@ -1,0 +1,67 @@
+/* Historical fixture contracts. Load this file only in isolated tests. */
+.project-risk-bar-chart {
+  position: relative;
+  width: 100%;
+}
+
+.project-risk-tooltip {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  z-index: var(--z-content-sticky);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--outline);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-soft);
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+
+.debug-admin-coverage-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--outline);
+  border-radius: var(--radius-full);
+  background: var(--surface-low);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.no-entry-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+  overflow-x: clip;
+}
+
+.dts-search-panel__head h3,
+.dts-structure-browser-panel__head h3,
+.structured-diff-view__file,
+.structured-diff-view__changeset h4 {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-lg);
+}
+
+.dts-node-tree-view__item code,
+.dts-structure-browser-panel__detail h4 code {
+  font-size: var(--text-base);
+  overflow-wrap: anywhere;
+}
+
+.dts-structure-browser-panel__detail h4 {
+  margin: 0;
+  font-size: var(--text-lg);
+}

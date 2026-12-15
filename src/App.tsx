@@ -92,7 +92,7 @@ import { Button } from "@/components/ui/button";
 import { Popover } from "radix-ui";
 import { ProjectPlatformProvider, ProjectSelectControl } from "@/components/common/ProjectTree";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { SidebarTooltip, TooltipProvider } from "@/components/ui/tooltip";
 import {
   clearLocalAuthToken,
   readLocalAuthToken,
@@ -209,30 +209,28 @@ function App({
     () => initialAppState ?? (runtimeMode === "api" ? createApiInitialState() : initialState)
   );
   return (
-    <TooltipProvider delayDuration={0}>
-      <ToastProvider>
-        {runtimeMode === "api" && window.location.pathname === "/invite" ? <RoutePageBoundary><InvitationAcceptancePage /></RoutePageBoundary> : <AppShell
-          authClient={authClient}
-          workflowPublicationClient={workflowPublicationClient}
-          debuggingAdminClient={debuggingAdminClient}
-          debuggingGateway={debuggingGateway}
-          initialAppState={resolvedInitialAppState}
-          key={mockDataFingerprint}
-          logAnalysisRepository={logAnalysisRepository}
-          listParameterConfigSets={listParameterConfigSets}
-          parameterRepository={parameterRepository}
-          parameterTopologyRepository={parameterTopologyRepository}
-          parameterCatalogRepository={parameterCatalogRepository}
-          parameterCatalogGovernanceRepository={parameterCatalogGovernanceRepository}
-          parameterInitializationRepository={parameterInitializationRepository}
-          productFeedbackRepository={productFeedbackRepository}
-          knowledgeRepository={knowledgeRepository}
-          dtsReloadRepository={dtsReloadRepository}
-          runtimeMode={runtimeMode}
-          userGovernanceActions={userGovernanceActions}
-        />}
-      </ToastProvider>
-    </TooltipProvider>
+    <ToastProvider>
+      {runtimeMode === "api" && window.location.pathname === "/invite" ? <RoutePageBoundary><InvitationAcceptancePage /></RoutePageBoundary> : <AppShell
+        authClient={authClient}
+        workflowPublicationClient={workflowPublicationClient}
+        debuggingAdminClient={debuggingAdminClient}
+        debuggingGateway={debuggingGateway}
+        initialAppState={resolvedInitialAppState}
+        key={mockDataFingerprint}
+        logAnalysisRepository={logAnalysisRepository}
+        listParameterConfigSets={listParameterConfigSets}
+        parameterRepository={parameterRepository}
+        parameterTopologyRepository={parameterTopologyRepository}
+        parameterCatalogRepository={parameterCatalogRepository}
+        parameterCatalogGovernanceRepository={parameterCatalogGovernanceRepository}
+        parameterInitializationRepository={parameterInitializationRepository}
+        productFeedbackRepository={productFeedbackRepository}
+        knowledgeRepository={knowledgeRepository}
+        dtsReloadRepository={dtsReloadRepository}
+        runtimeMode={runtimeMode}
+        userGovernanceActions={userGovernanceActions}
+      />}
+    </ToastProvider>
   );
 }
 
@@ -1102,21 +1100,23 @@ function AppShell({
     <div className={appShellClassName}>
         {!isPlatformHome ? <SkipLink /> : null}
         {!isPlatformHome ? (
-          <Sidebar
-            activePath={page.path}
-            activeSearch={search}
-            operatingOrganizationId={operatingOrganizationId}
-            currentRoleId={currentRoleId}
-            runtimeMode={runtimeMode}
-            projectMemberships={apiProjectMemberships}
-            visibleWorkflows={visibleWorkflows}
-            canManageOrganization={canManageOrganization}
-            canManagePublication={canManagePublication}
-            isCollapsed={effectiveSidebarCollapsed}
-            onNavigate={navigateFromSidebar}
-            onToggleCollapsed={toggleSidebarCollapsed}
-            onFeedback={() => setFeedbackOpen(true)}
-          />
+          <TooltipProvider>
+            <Sidebar
+              activePath={page.path}
+              activeSearch={search}
+              operatingOrganizationId={operatingOrganizationId}
+              currentRoleId={currentRoleId}
+              runtimeMode={runtimeMode}
+              projectMemberships={apiProjectMemberships}
+              visibleWorkflows={visibleWorkflows}
+              canManageOrganization={canManageOrganization}
+              canManagePublication={canManagePublication}
+              isCollapsed={effectiveSidebarCollapsed}
+              onNavigate={navigateFromSidebar}
+              onToggleCollapsed={toggleSidebarCollapsed}
+              onFeedback={() => setFeedbackOpen(true)}
+            />
+          </TooltipProvider>
         ) : null}
         {!isPlatformHome && mobileNavOpen ? (
           <button
@@ -1305,6 +1305,33 @@ function AppShell({
   );
 }
 
+function SidebarLink({ item, href, active, compact, admin, showHint, onNavigate, onVisited }: {
+  item: Pick<PageConfig, "icon" | "label">;
+  href: string;
+  active: boolean;
+  compact?: boolean;
+  admin?: boolean;
+  showHint: boolean;
+  onNavigate: (path: string) => void;
+  onVisited?: () => void;
+}) {
+  const Icon = item.icon;
+  const className = ["nav-item", compact && "compact", active && "active", admin && "nav-item--admin"].filter(Boolean).join(" ");
+  return (
+    <SidebarTooltip label={showHint ? item.label : undefined}>
+      <Button asChild aria-label={item.label} aria-current={active ? "page" : undefined} className={className} variant="ghost">
+        <a href={href} onClick={event => {
+          handleSpaLinkClick(event, href, onNavigate);
+          if (event.defaultPrevented) onVisited?.();
+        }}>
+          <Icon size={18} aria-hidden="true" />
+          <span>{item.label}</span>
+        </a>
+      </Button>
+    </SidebarTooltip>
+  );
+}
+
 function Sidebar({
   activePath,
   activeSearch,
@@ -1363,28 +1390,12 @@ function Sidebar({
       <div className="nav-group-label">平台管理</div>
       <div className="sidebar-management__links">
         {visibleUtilityItems.map((item) => {
-            const href = item.path && withBusinessOrganizationScope(item.path, operatingOrganizationId);
-            if (!href) return null;
-            const Icon = item.icon;
-            const isActive = activeManagementItem === item;
-            return (
-              <Tooltip key={href}>
-                <TooltipTrigger asChild>
-                  <Button asChild aria-label={item.label} aria-current={isActive ? "page" : undefined}
-                    className={isActive ? "nav-item compact active" : "nav-item compact"} variant="ghost">
-                    <a href={href} onClick={(event) => {
-                      handleSpaLinkClick(event, href, onNavigate);
-                      if (event.defaultPrevented) setManagementOpen(false);
-                    }}>
-                      <Icon size={18} aria-hidden="true" />
-                      <span>{item.label}</span>
-                    </a>
-                  </Button>
-                </TooltipTrigger>
-                {isCollapsed && !compactHeight ? <TooltipContent side="right">{item.label}</TooltipContent> : null}
-              </Tooltip>
-            );
-          })}
+          const href = item.path && withBusinessOrganizationScope(item.path, operatingOrganizationId);
+          return href ? (
+            <SidebarLink key={href} item={item} href={href} active={activeManagementItem === item} compact
+              showHint={isCollapsed && !compactHeight} onNavigate={onNavigate} onVisited={() => setManagementOpen(false)} />
+          ) : null;
+        })}
       </div>
     </nav>
   ) : null;
@@ -1402,22 +1413,19 @@ function Sidebar({
         <div className="brand-copy">
           <div className="brand-title">雷泽</div>
         </div>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              aria-expanded={!isCollapsed}
-              aria-label={toggleLabel}
-              className="sidebar-toggle"
-              size="icon"
-              type="button"
-              variant="ghost"
-              onClick={onToggleCollapsed}
-            >
-              <ToggleIcon size={18} />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent side="right">{toggleLabel}</TooltipContent>
-        </Tooltip>
+        <SidebarTooltip label={toggleLabel}>
+          <Button
+            aria-expanded={!isCollapsed}
+            aria-label={toggleLabel}
+            className="sidebar-toggle"
+            size="icon"
+            type="button"
+            variant="ghost"
+            onClick={onToggleCollapsed}
+          >
+            <ToggleIcon size={18} />
+          </Button>
+        </SidebarTooltip>
       </div>
       <ScrollArea className="nav-scroll">
         <nav aria-label="主导航">
@@ -1425,28 +1433,12 @@ function Sidebar({
             <div className="nav-group" role="group" aria-label={group} key={group}>
               <div className="nav-group-label">{group}</div>
               {items.map((item) => {
-                const Icon = item.icon;
                 const isActive = (item.key === activePageKey && (item.key !== "parameters" || item.path === activePath))
                   || (item.key === "parameter-changes" && (activePageKey === "parameter-review" || activePageKey === "parameter-submissions"));
                 const href = withBusinessOrganizationScope(projectId && item.key !== "parameter-changes" && projectRoutes.includes(item.path) ? `${item.path}?project=${encodeURIComponent(projectId)}` : item.path, operatingOrganizationId);
                 return (
-                  <Tooltip key={item.path}>
-                    <TooltipTrigger asChild>
-                      <Button
-                        asChild
-                        aria-label={item.label}
-                        aria-current={isActive ? "page" : undefined}
-                        className={`${isActive ? "nav-item active" : "nav-item"}${item.key.endsWith("-admin") ? " nav-item--admin" : ""}`}
-                        variant="ghost"
-                      >
-                        <a href={href} onClick={(event) => handleSpaLinkClick(event, href, onNavigate)}>
-                          <Icon size={18} aria-hidden="true" />
-                          <span>{item.label}</span>
-                        </a>
-                      </Button>
-                    </TooltipTrigger>
-                    {isCollapsed ? <TooltipContent side="right">{item.label}</TooltipContent> : null}
-                  </Tooltip>
+                  <SidebarLink key={item.path} item={item} href={href} active={isActive} admin={item.key.endsWith("-admin")}
+                    showHint={isCollapsed} onNavigate={onNavigate} />
                 );
               })}
             </div>
@@ -1455,32 +1447,26 @@ function Sidebar({
       </ScrollArea>
       <div className="utility-nav">
         {managementNavigation && (compactHeight ? <Popover.Root open={managementOpen} onOpenChange={setManagementOpen}>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Popover.Trigger asChild>
-                <Button type="button" className={`nav-item sidebar-management-trigger${activeManagementItem ? " active" : ""}`} variant="ghost" aria-label="平台管理">
-                  <Grid2X2 size={18} aria-hidden="true" /><span>{activeManagementItem?.label ?? "平台管理"}</span>
-                  {!isCollapsed ? <ChevronDown size={16} aria-hidden="true" /> : null}
-                </Button>
-              </Popover.Trigger>
-            </TooltipTrigger>
-            {isCollapsed ? <TooltipContent side="right">{activeManagementItem ? `平台管理 · ${activeManagementItem.label}` : "平台管理"}</TooltipContent> : null}
-          </Tooltip>
+          <SidebarTooltip label={isCollapsed ? (activeManagementItem ? `平台管理 · ${activeManagementItem.label}` : "平台管理") : undefined}>
+            <Popover.Trigger asChild>
+              <Button type="button" className={`nav-item sidebar-management-trigger${activeManagementItem ? " active" : ""}`} variant="ghost" aria-label="平台管理">
+                <Grid2X2 size={18} aria-hidden="true" /><span>{activeManagementItem?.label ?? "平台管理"}</span>
+                {!isCollapsed ? <ChevronDown size={16} aria-hidden="true" /> : null}
+              </Button>
+            </Popover.Trigger>
+          </SidebarTooltip>
           <Popover.Portal>
             <Popover.Content className="sidebar-management-popover" aria-label="平台管理" side="right" align="end" sideOffset={8}>
               {managementNavigation}
             </Popover.Content>
           </Popover.Portal>
         </Popover.Root> : managementNavigation)}
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button aria-label="问题反馈" className="nav-item compact feedback-entry" type="button" variant="ghost" onClick={onFeedback}>
-              <MessageSquarePlus size={18} aria-hidden="true" />
-              <span>问题反馈</span>
-            </Button>
-          </TooltipTrigger>
-          {isCollapsed ? <TooltipContent side="right">问题反馈</TooltipContent> : null}
-        </Tooltip>
+        <SidebarTooltip label={isCollapsed ? "问题反馈" : undefined}>
+          <Button aria-label="问题反馈" className="nav-item compact feedback-entry" type="button" variant="ghost" onClick={onFeedback}>
+            <MessageSquarePlus size={18} aria-hidden="true" />
+            <span>问题反馈</span>
+          </Button>
+        </SidebarTooltip>
       </div>
     </aside>
   );

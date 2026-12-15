@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ParameterReviewPage } from "./ParameterReviewPage";
 import { TopBarActionsContext } from "@/components/layout";
-import { initialState } from "@/mockData";
+import { initialState } from "@/infrastructure/mock/prototypeState";
 import type { PrototypeState } from "@/domain/prototype/types";
 import type { ParameterPageActions } from "@/app/routes";
 import type { AppRuntime } from "@/app/appRuntime";

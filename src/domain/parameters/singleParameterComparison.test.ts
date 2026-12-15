@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ParameterRecord } from "@/domain/parameters/types";
-import type { ComparisonProject } from "./singleParameterComparison";
-import { buildSingleParameterProjectComparison } from "./singleParameterComparison";
+import type { ComparisonProject } from "@/test/retired-parameters/singleParameterComparison";
+import { buildSingleParameterProjectComparison } from "@/test/retired-parameters/singleParameterComparison";
 
 const projects: ComparisonProject[] = [
   { id: "aurora", code: "AUR-Prod", name: "Aurora Production" },

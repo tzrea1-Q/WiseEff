@@ -5,7 +5,7 @@ import App from "./App";
 import { ToastProvider } from "@/components/common/toast/ToastProvider";
 import { LogsPage } from "@/features/log-analysis/LogsPage";
 import type { KnowledgeCapability } from "@/domain/knowledge/rules";
-import { initialState } from "./mockData";
+import { initialState } from "@/infrastructure/mock/prototypeState";
 
 // The deep link still goes through the real router and knowledge repository.
 beforeAll(async () => { await import("@/features/knowledge/KnowledgePage"); });

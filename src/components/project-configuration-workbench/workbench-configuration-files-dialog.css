@@ -29,7 +29,7 @@
 .workbench-configuration-files-dialog__note { color: var(--text-muted); margin: var(--space-4) 0; }
 .workbench-configuration-files-dialog__error,
 .workbench-configuration-files-dialog__status { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); margin-bottom: var(--space-4); }
-.workbench-configuration-files-dialog__error p { color: var(--danger); overflow-wrap: anywhere; }
+.workbench-configuration-files-dialog__error p,
 .workbench-configuration-files-dialog__operation-error { color: var(--danger); overflow-wrap: anywhere; }
 .workbench-configuration-files-dialog__scroll { min-width: 0; overflow-x: auto; }
 .workbench-configuration-files-dialog__table table { min-width: 0; table-layout: auto; }

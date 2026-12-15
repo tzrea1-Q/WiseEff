@@ -5,7 +5,7 @@ import { appReducer, type AppAction } from "@/application/state/appState";
 import type { DebuggingRuntimeActions } from "./application/debugging/debuggingRuntime";
 import { TopBarActionsContext } from "./components/layout";
 import { DebuggingPage } from "@/test/retired-debugging/DebuggingPage";
-import { initialState } from "./mockData";
+import { initialState } from "@/infrastructure/mock/prototypeState";
 import type { PrototypeState } from "@/domain/prototype/types";
 import { useMemo, useReducer, useState, type ReactNode } from "react";
 import { createTestDebuggingRuntimeActions, renderApp } from "./test/harness";

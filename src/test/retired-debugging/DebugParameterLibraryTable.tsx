@@ -1,18 +1,17 @@
 import { SearchField } from "@/components/common/SearchField";
 import { useState } from "react";
 import { DataTable, type DataTableSort } from "@/components/admin/DataTable";
-import { LibraryRiskFilter } from "@/components/admin/LibraryRiskFilter";
+import { LibrarySelectFilter } from "@/components/admin/LibrarySelectFilter";
 import { ModuleTreeSelect } from "@/components/common/ModuleTreeSelect";
 import {
   filterDebugParameterLibrary,
+  getDebugParameterCoverage,
+  riskWeight,
   type DebugAdminSearch,
   type DebugParameterLibraryRow
-} from "@/debugAdminLibraryFilters";
-import { coverageLabel, isArchivedDebugParameter } from "@/debugAdminDraft";
+} from "./debugAdminLibraryFilters";
 import { getDebugValueFormatLabel } from "@/debugValueKind";
 import type { FlatModuleNode } from "@/domain/modules/moduleTree";
-import type { DebugParameter as DomainDebugParameter } from "@/domain/debugging/types";
-import type { RiskLevel } from "@/domain/parameters/types";
 import "@/components/admin/debug-admin-library-table.css";
 
 const RISK_LABEL = {
@@ -21,26 +20,30 @@ const RISK_LABEL = {
   Low: "低"
 } as const;
 
-const RISK_WEIGHT: Record<RiskLevel, number> = {
-  High: 3,
-  Medium: 2,
-  Low: 1
+const RISK_OPTIONS = [
+  { value: "all", label: "全部风险" },
+  { value: "high", label: RISK_LABEL.High },
+  { value: "medium", label: RISK_LABEL.Medium },
+  { value: "low", label: RISK_LABEL.Low }
+] as const;
+
+const COVERAGE_LABEL: Record<DebugAdminSearch["coverage"], string> = {
+  all: "全部",
+  dual: "双协议",
+  "hdc-only": "HDC 已配置",
+  "adb-only": "ADB 已配置",
+  "missing-binding": "缺 HDC / ADB",
+  archived: "已归档",
+  disabled: "已停用"
 };
 
-const COVERAGE_OPTIONS: Array<{ value: DebugAdminSearch["coverage"]; label: string }> = [
-  { value: "all", label: "全部" },
-  { value: "dual", label: "双协议" },
-  { value: "hdc-only", label: "HDC 已配置" },
-  { value: "adb-only", label: "ADB 已配置" },
-  { value: "missing-binding", label: "缺 HDC / ADB" },
-  { value: "archived", label: "已归档" },
-  { value: "disabled", label: "已停用" }
-];
+const COVERAGE_OPTIONS = (Object.keys(COVERAGE_LABEL) as DebugAdminSearch["coverage"][]).map(
+  (value) => ({ value, label: COVERAGE_LABEL[value] })
+);
 
-const COVERAGE_LABEL = Object.fromEntries(COVERAGE_OPTIONS.map((option) => [option.value, option.label])) as Record<
-  DebugAdminSearch["coverage"],
-  string
->;
+function coverageLabel(parameter: DebugParameterLibraryRow) {
+  return COVERAGE_LABEL[getDebugParameterCoverage(parameter)];
+}
 
 const LIBRARY_PAGE_SIZE = 50;
 
@@ -101,7 +104,7 @@ export function DebugParameterLibraryTable({
   };
 
   const rowActionsDisabled = (parameter: DebugParameterLibraryRow) =>
-    isArchivedDebugParameter(parameter as DomainDebugParameter) || !canEdit;
+    Boolean(parameter.archivedAt) || !canEdit;
 
   return (
     <section className="parameters-table param-admin-library-table debug-admin-library-table" aria-label="可调参数目录">
@@ -163,10 +166,12 @@ export function DebugParameterLibraryTable({
               disabled={loading}
             />
             <div className="parameters-table-filters param-admin-library-filters">
-              <LibraryRiskFilter
+              <LibrarySelectFilter
+                ariaLabel="风险等级"
+                options={RISK_OPTIONS}
                 value={search.risk}
                 disabled={loading}
-                onChange={(risk) => onUpdateSearch({ risk: risk as DebugAdminSearch["risk"] })}
+                onChange={(risk) => onUpdateSearch({ risk })}
               />
               <ModuleTreeSelect
                 label="模块"
@@ -235,7 +240,7 @@ export function DebugParameterLibraryTable({
           {
             key: "risk",
             header: "风险",
-            sortAccessor: (parameter) => RISK_WEIGHT[parameter.risk],
+            sortAccessor: (parameter) => riskWeight[parameter.risk],
             render: (parameter) => (
               <span className={`risk-badge ${parameter.risk.toLowerCase()}`}>{RISK_LABEL[parameter.risk]}</span>
             )
@@ -251,10 +256,10 @@ export function DebugParameterLibraryTable({
           {
             key: "coverage",
             header: "覆盖",
-            sortAccessor: (parameter) => coverageLabel(parameter as DomainDebugParameter),
+            sortAccessor: coverageLabel,
             render: (parameter) => (
               <span className="debug-admin-coverage-badge">
-                {coverageLabel(parameter as DomainDebugParameter)}
+                {coverageLabel(parameter)}
               </span>
             )
           }

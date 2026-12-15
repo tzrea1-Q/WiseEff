@@ -1,31 +1,22 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import type { DebugAdminParameterDraft } from "@/domain/debugging/types";
+import { createParameterDraft, type DebugAdminParameterDraft } from "@/test/retired-debugging/parameterDraft";
 import { DebugParameterDefinitionDialog } from "@/test/retired-debugging/DebugParameterDefinitionDialog";
 
 function buildDraft(overrides: Partial<DebugAdminParameterDraft> = {}): DebugAdminParameterDraft {
   return {
+    ...createParameterDraft(1),
     id: "dbg-1",
     name: "快充电流限制",
     key: "debug.fast_charge_limit",
-    description: "",
-    module: "Diagnostics",
     currentValue: "1200",
     targetValue: "1250",
     unit: "mA",
     range: "800-1600",
-    minValue: null,
-    maxValue: null,
     risk: "High",
     nodePath: "/sys/class/power",
     accessMode: "RW",
-    sortOrder: 1,
-    enabled: true,
     bindings: [],
-    valueKind: "scalar",
-    valueFormat: "raw",
-    normalizationMode: "trim",
-    maxValueBytes: null,
     ...overrides
   };
 }

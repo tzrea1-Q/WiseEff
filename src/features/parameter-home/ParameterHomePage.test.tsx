@@ -5,7 +5,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { DashboardState } from "@/application/parameters/dashboardState";
 import type { DashboardSummary, DashboardHotspot } from "@/domain/parameters/dashboardTypes";
 import { TopBarActionsContext } from "@/components/layout";
-import { initialState } from "@/mockData";
+import { initialState } from "@/infrastructure/mock/prototypeState";
 import { getPageByPath } from "@/appConfig";
 import { PageRouter } from "@/app/routes";
 import type { AppRuntime } from "@/app/appRuntime";

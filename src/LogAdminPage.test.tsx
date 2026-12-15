@@ -5,7 +5,7 @@ import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { TopBarActionsContext } from "./components/layout";
 import { LogAdminPage, type LogAdminPageProps } from "./LogAdminPage";
 import type { LogRuntimeActions } from "./application/logs/logRuntime";
-import { createPrototypeState } from "./mockData";
+import { createPrototypeState } from "@/infrastructure/mock/prototypeState";
 import { createTestLogRuntimeActions as createLogActions } from "./test/harness";
 import { mockSkillWorkspace } from "./infrastructure/mock/logSkills";
 import { WiseEffApiError } from "./infrastructure/http/apiClient";

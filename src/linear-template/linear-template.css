@@ -146,12 +146,6 @@
   font-size: var(--text-md);
 }
 
-.linear-button-large {
-  min-height: 48px;
-  padding: 0 var(--space-6);
-  font-size: var(--text-lg);
-}
-
 .linear-button strong {
   color: var(--linear-primary-blue);
   font-size: 18px;
@@ -212,13 +206,6 @@
   color: var(--linear-muted-text);
   font-size: clamp(18px, 2vw, 22px);
   line-height: 1.45;
-}
-
-.linear-hero-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 14px;
 }
 
 .sub-app-entry-row {
@@ -717,10 +704,7 @@
     gap: var(--space-4);
   }
 
-  .platform-flow-panel {
-    grid-template-columns: 1fr;
-  }
-
+  .platform-flow-panel,
   .platform-flow-features {
     grid-template-columns: 1fr;
   }

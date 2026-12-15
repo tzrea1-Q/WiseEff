@@ -49,14 +49,8 @@
   margin: 0;
 }
 
-.review-workbench-dialog {
-  min-height: 0;
-}
-
-.review-workbench-dialog > .confirm-dialog__scroll {
-  min-height: 0;
-}
-
+.review-workbench-dialog,
+.review-workbench-dialog > .confirm-dialog__scroll,
 .review-workbench-dialog .review-resolution {
   min-height: 0;
 }

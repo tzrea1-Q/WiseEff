@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { createApiInitialState } from "@/application/state/apiInitialState";
 import type { PrototypeState } from "@/domain/prototype/types";
-import { createPrototypeState, initialState } from "./mockData";
+import { createPrototypeState, initialState } from "@/infrastructure/mock/prototypeState";
 import { createEmptyPowerManagementConfig } from "./powerManagementConfig";
 
 type RetiredSlice = "developers" | "logAdminUsers";
@@ -63,8 +63,8 @@ describe("createApiInitialState leftover slices", () => {
     expect(apiState.configDraft.projects).not.toEqual(mockState.configDraft.projects);
   });
 
-  it("keeps the reducer free of @/mockData imports", () => {
+  it("keeps the reducer independent of the mock seed and its retired re-export", () => {
     const source = readFileSync("src/application/state/appState.ts", "utf8");
-    expect(source).not.toMatch(/from ["']@\/mockData["']/);
+    expect(source).not.toMatch(/from ["'][^"']*\/(?:mockData|infrastructure\/mock\/prototypeState)["']/);
   });
 });

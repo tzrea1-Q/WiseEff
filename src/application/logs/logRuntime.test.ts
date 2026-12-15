@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { LogAnalysisRepository, LogJobSnapshot } from "@/application/ports/LogAnalysisRepository";
 import type { LogDomain, LogRecord } from "@/domain/logs/types";
-import { initialState } from "@/mockData";
+import { initialState } from "@/infrastructure/mock/prototypeState";
 import { WiseEffApiError } from "@/infrastructure/http/apiClient";
 import {
   adaptivePollDelayMs,

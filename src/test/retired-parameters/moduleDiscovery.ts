@@ -1,5 +1,5 @@
-import type { ParameterModuleMapping } from "./moduleRegistry";
-import { driverGroupDisplayNameFromCompatible } from "./modulePlacement";
+import type { ParameterModuleMapping } from "@/domain/parameter-topology/moduleRegistry";
+import { driverGroupDisplayNameFromCompatible } from "@/domain/parameter-topology/modulePlacement";
 
 export type UnmappedCompatibleHint = {
   compatible: string;

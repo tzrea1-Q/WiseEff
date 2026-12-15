@@ -2,7 +2,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { UserPermissionsPage, type RegistrationRoleRequest, type UserPermissionsPageProps } from "./UserPermissionsPage";
-import { createPrototypeState } from "./mockData";
+import { createPrototypeState } from "@/infrastructure/mock/prototypeState";
 import { createTestUserGovernanceActions } from "./test/harness";
 
 afterEach(() => { cleanup(); window.history.replaceState(null, "", "/"); });

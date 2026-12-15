@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
-import { createPrototypeState } from "@/mockData";
+import { createPrototypeState } from "@/infrastructure/mock/prototypeState";
 import { createTestUserGovernanceActions } from "@/test/harness";
 import { MemberDetailsDialog } from "./MemberDetailsDialog";
 import { MemberOidcIdentityPanel } from "./MemberOidcIdentityPanel";

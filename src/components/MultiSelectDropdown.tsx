@@ -1,10 +1,10 @@
 import { useContext, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Button, Checkbox } from "antd";
-import { Popover } from "radix-ui";
 import { ChevronDown } from "lucide-react";
 import { createSearchIndex } from "@/lib/search";
 import { DesignProvider } from "./design-system/DesignProvider";
 import { actionStyle } from "./design-system/actionStyle";
+import { PickerPopover } from "./common/ProjectTree";
 import { SearchField } from "./common/SearchField";
 import { ModalPopupContext } from "./common/ModalPopupContext";
 import "./common/select-control.css";
@@ -122,32 +122,20 @@ export function MultiSelectDropdown({
   );
 
   return (
-    <DesignProvider><Popover.Root open={open && !disabled} onOpenChange={next => { setOpen(next); changeSearch(""); }}>
-      <Popover.Trigger asChild><Button {...actionStyle("outline")}
-        className={`select-control multi-select-dropdown__trigger${compact ? " compact-filter-control" : ""}`}
-        data-compact-control={compact ? "filter" : undefined}
-        aria-describedby={selectedLabels ? summaryId : undefined}
-        htmlType="button"
-        disabled={disabled}
-        onKeyDown={event => {
-          if ((event.key === "ArrowDown" || event.key === "ArrowUp") && !disabled) {
-            event.preventDefault();
-            changeSearch("");
-            setOpen(true);
-          }
-        }}
-      >
-        <span>{label}{value.length > 0 ? ` (${value.length})` : ""}</span>
-        <ChevronDown aria-hidden="true" className="select-control__chevron" />
-      </Button></Popover.Trigger>
-      {open && !disabled ? <Popover.Portal><Popover.Content
+    <DesignProvider>
+      <PickerPopover open={open && !disabled} onOpenChange={next => { setOpen(next); changeSearch(""); }}
+        trigger={<Button {...actionStyle("outline")}
+          className={`select-control multi-select-dropdown__trigger${compact ? " compact-filter-control" : ""}`}
+          data-compact-control={compact ? "filter" : undefined}
+          aria-describedby={selectedLabels ? summaryId : undefined}
+          htmlType="button"
+          disabled={disabled}
+        >
+          <span>{label}{value.length > 0 ? ` (${value.length})` : ""}</span>
+          <ChevronDown aria-hidden="true" className="select-control__chevron" />
+        </Button>}
         aria-label={`${label}选项`}
         className={`select-menu multi-select-dropdown__content${modalPopup ? " multi-select-dropdown__content--modal" : ""}`}
-        align="start" sideOffset={4} collisionPadding={8}
-        onEscapeKeyDown={event => {
-          event.stopPropagation();
-          if (event.isComposing) event.preventDefault();
-        }}
         onKeyDown={event => {
           if (!event.nativeEvent.isComposing && pageCount > 1 && (event.key === "PageDown" || event.key === "PageUp")) {
             event.preventDefault();
@@ -155,28 +143,29 @@ export function MultiSelectDropdown({
           } else navigateOptions(event);
         }}
       >
-        {searchable ? <SearchField ariaLabel={`搜索${label}`} placeholder={`搜索${label}`} value={search} onValueChange={changeSearch} /> : null}
-        <div className="multi-select-dropdown__actions">
-          <span aria-live="polite">已选 {value.length} · {hasQuery ? "匹配" : "共"} {matches.length} 项</span>
-          {matchingIds?.size ? <>
-            <Button {...actionStyle("link", "sm")} htmlType="button" onClick={() => changeMatches(true)}
-              disabled={matches.every(option => selected.has(option.value))}>{hasQuery ? "全选匹配项" : "全选"}</Button>
-            <Button {...actionStyle("link", "sm")} htmlType="button" onClick={() => changeMatches(false)}
-              disabled={!matches.some(option => selected.has(option.value))}>{hasQuery ? "清除匹配项" : "清除"}</Button>
-          </> : null}
-        </div>
-        <div ref={results} tabIndex={-1} className="multi-select-dropdown__options" role="group" aria-label={label}>
-          {renderOptions ? renderOptions(matches, renderOption, search) : matches.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE).map(renderOption)}
-          {!matches.length ? <p role="status" className="multi-select-dropdown__empty">{hasQuery ? "没有匹配选项" : "暂无可选项"}</p> : null}
-        </div>
-        {pageCount > 1 ? <div className="multi-select-dropdown__actions">
-          <span aria-live="polite">第 {currentPage + 1} / {pageCount} 页</span>
-          <Button {...actionStyle("ghost", "sm")} htmlType="button" disabled={!currentPage} onClick={() => movePage(currentPage - 1)}>上一页</Button>
-          <Button {...actionStyle("ghost", "sm")} htmlType="button" disabled={currentPage + 1 === pageCount} onClick={() => movePage(currentPage + 1)}>下一页</Button>
-        </div> : null}
-      </Popover.Content></Popover.Portal> : null}
-    </Popover.Root>
-    {selectedLabels ? <p id={summaryId} className={renderOptions ? "sr-only" : "multi-select-dropdown__summary"}>{selectedLabels}</p> : null}
+        {open && !disabled ? <>
+          {searchable ? <SearchField ariaLabel={`搜索${label}`} placeholder={`搜索${label}`} value={search} onValueChange={changeSearch} /> : null}
+          <div className="multi-select-dropdown__actions">
+            <span aria-live="polite">已选 {value.length} · {hasQuery ? "匹配" : "共"} {matches.length} 项</span>
+            {matchingIds?.size ? <>
+              <Button {...actionStyle("link", "sm")} htmlType="button" onClick={() => changeMatches(true)}
+                disabled={matches.every(option => selected.has(option.value))}>{hasQuery ? "全选匹配项" : "全选"}</Button>
+              <Button {...actionStyle("link", "sm")} htmlType="button" onClick={() => changeMatches(false)}
+                disabled={!matches.some(option => selected.has(option.value))}>{hasQuery ? "清除匹配项" : "清除"}</Button>
+            </> : null}
+          </div>
+          <div ref={results} tabIndex={-1} className="multi-select-dropdown__options" role="group" aria-label={label}>
+            {renderOptions ? renderOptions(matches, renderOption, search) : matches.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE).map(renderOption)}
+            {!matches.length ? <p role="status" className="multi-select-dropdown__empty">{hasQuery ? "没有匹配选项" : "暂无可选项"}</p> : null}
+          </div>
+          {pageCount > 1 ? <div className="multi-select-dropdown__actions">
+            <span aria-live="polite">第 {currentPage + 1} / {pageCount} 页</span>
+            <Button {...actionStyle("ghost", "sm")} htmlType="button" disabled={!currentPage} onClick={() => movePage(currentPage - 1)}>上一页</Button>
+            <Button {...actionStyle("ghost", "sm")} htmlType="button" disabled={currentPage + 1 === pageCount} onClick={() => movePage(currentPage + 1)}>下一页</Button>
+          </div> : null}
+        </> : null}
+      </PickerPopover>
+      {selectedLabels ? <p id={summaryId} className={renderOptions ? "sr-only" : "multi-select-dropdown__summary"}>{selectedLabels}</p> : null}
     </DesignProvider>
   );
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createPrototypeState, initialState } from "./mockData";
+import { createPrototypeState, initialState } from "@/infrastructure/mock/prototypeState";
 import {
   bundledPowerManagementConfig,
   clonePowerManagementConfig,

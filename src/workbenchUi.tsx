@@ -14,14 +14,6 @@ export function escapeExcelCell(value: string) {
   return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-export function WorkbenchLayout({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="workbench-page" aria-label={title}>
-      <div className="workbench-grid">{children}</div>
-    </section>
-  );
-}
-
 export function RiskBadge({ risk }: { risk: "High" | "Medium" | "Low" }) {
   return <span className={`risk-badge ${risk.toLowerCase()}`}>{riskLabels[risk]}</span>;
 }

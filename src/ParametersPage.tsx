@@ -6,12 +6,8 @@ import { SelectControl } from "@/components/common/SelectControl";
 import { SectionEmpty } from "@/components/common/SectionState";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch } from "react";
-import {
-  Badge,
-  getContextQuery,
-  riskLabels,
-  WorkbenchLayout
-} from "./workbenchUi";
+import { Badge, getContextQuery, riskLabels } from "./workbenchUi";
+import { WorkbenchLayout } from "@/components/layout/WorkbenchLayout";
 import type { ParameterRecord, PrototypeState } from "@/domain/prototype/types";
 import { roleCanBeAssignedToWorkflowSlot } from "@/domain/users/types";
 import { ParametersTable } from "./components/ParametersTable";

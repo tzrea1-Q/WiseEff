@@ -8,7 +8,7 @@ import { TopBarActionsContext } from "@/components/layout";
 import { DebuggingAdminPage } from "./DebuggingAdminPage";
 import { WiseEffApiError } from "./infrastructure/http/apiClient";
 import { createDebuggingAdminClient } from "./infrastructure/http/debuggingAdminClient";
-import { initialState } from "./mockData";
+import { initialState } from "@/infrastructure/mock/prototypeState";
 import type { ParameterRepository } from "@/application/ports/ParameterRepository";
 import type { ParameterCatalogRepository } from "@/application/ports/ParameterCatalogRepository";
 import { createParameterCatalogClient } from "@/infrastructure/http/parameterCatalogClient";

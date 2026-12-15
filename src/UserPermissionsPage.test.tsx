@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { UserPermissionsPage, type RegistrationRoleRequest, type UserGovernanceActions } from "./UserPermissionsPage";
-import { createPrototypeState } from "./mockData";
+import { createPrototypeState } from "@/infrastructure/mock/prototypeState";
 import { declarationsFor, readStylesheet } from "./test/cssAssertions";
 import type { PlatformRoleId } from "./domain/users/types";
 import { WiseEffApiError } from "./infrastructure/http/apiClient";

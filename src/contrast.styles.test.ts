@@ -134,7 +134,7 @@ describe.each(["light", "dark"])("%s theme contrast pairs", (theme) => {
   });
 
   it("keeps the debug coverage badge readable on its tinted surface", () => {
-    const badge = declarationsFor(styles, ".debug-admin-coverage-badge");
+    const badge = declarationsFor(readStylesheet("src/test/retired-ui.css"), ".debug-admin-coverage-badge");
     expectReadable(badge.color, badge.background, tokens);
   });
 

@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { emptyDebugAdminDraft } from "@/debugAdminDraft";
-import type { DebugAdminParameterDraft, DebugParameterNodeBinding } from "@/domain/debugging/types";
+import { useState } from "react";
+import { createParameterDraft, type DebugAdminParameterDraft } from "./parameterDraft";
 import { Button, Checkbox, Input } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
@@ -17,23 +16,12 @@ export type CreateDebugParameterDialogProps = {
   onClose: () => void;
 };
 
-function createDefaultBindings(): DebugParameterNodeBinding[] {
-  return [
-    { protocol: "hdc", nodePath: "", accessMode: "RO", enabled: false, notes: "" },
-    { protocol: "adb", nodePath: "", accessMode: "RO", enabled: false, notes: "" }
-  ];
+export function CreateDebugParameterDialog(props: CreateDebugParameterDialogProps) {
+  if (!props.open) return null;
+  return <NewParameterForm key={props.existingParameters.length} {...props} />;
 }
 
-function createDraft(index: number): DebugAdminParameterDraft {
-  const draft = emptyDebugAdminDraft(index);
-  return {
-    ...draft,
-    bindings: createDefaultBindings()
-  };
-}
-
-export function CreateDebugParameterDialog({
-  open,
+function NewParameterForm({
   isApiMode,
   canEdit,
   loading,
@@ -41,23 +29,13 @@ export function CreateDebugParameterDialog({
   onCreate,
   onClose
 }: CreateDebugParameterDialogProps) {
-  const [draft, setDraft] = useState<DebugAdminParameterDraft>(() => createDraft(1));
-
-  useEffect(() => {
-    if (open) {
-      setDraft(createDraft(existingParameters.length + 1));
-    }
-  }, [existingParameters.length, open]);
-
-  const duplicatedKey = useMemo(
-    () => existingParameters.some((parameter) => parameter.key.trim() === draft.key.trim()),
-    [draft.key, existingParameters]
-  );
+  const [draft, setDraft] = useState(() => createParameterDraft(existingParameters.length + 1));
+  const duplicatedKey = existingParameters.some((parameter) => parameter.key.trim() === draft.key.trim());
   const fieldsDisabled = isApiMode ? !canEdit || loading : loading;
 
   return (
     <ModalDialog
-      open={open}
+      open
       onDismiss={onClose}
       className="submission-dialog param-admin-editor-dialog modal-card--lg"
     >

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { paginateItems } from "./moduleProvenance";
+import { paginateItems } from "@/test/retired-parameters/moduleProvenance";
 
 describe("moduleProvenance", () => {
   it("paginates with independent page arithmetic", () => {

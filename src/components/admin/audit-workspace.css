@@ -113,7 +113,7 @@
 }
 
 .audit-workspace-time-cell { width: 18%; }
-.audit-workspace-event-cell { width: 25%; }
+.audit-workspace-event-cell,
 .audit-workspace-target-cell { width: 25%; }
 .audit-workspace-actor-cell { width: 11%; }
 .audit-workspace-severity-cell { width: 13%; }

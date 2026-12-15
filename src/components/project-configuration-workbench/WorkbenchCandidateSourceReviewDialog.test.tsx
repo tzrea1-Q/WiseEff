@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { WorkbenchCandidateSourceReviewDialog } from "./WorkbenchCandidateSourceReviewDialog";
+import { WorkbenchCandidateSourceReviewDialog } from "@/test/retired-parameters/WorkbenchCandidateSourceReviewDialog";
 
 describe("WorkbenchCandidateSourceReviewDialog", () => {
   it("starts without an error and requires a reason before submitting the source change", () => {

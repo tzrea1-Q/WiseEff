@@ -245,7 +245,7 @@ describe("ProjectTopologyWorkspace", () => {
   });
 
   it("keeps tree item meta text on the readable muted-text token (TD-081)", () => {
-    // `--muted` is the shadcn surface alias (near-white); meta text must use
+    // `--muted` is the surface alias (near-white). Meta text must use
     // the semantic `--text-muted` token to stay readable on white rows.
     const styles = readStylesheet("src/styles.css");
     const treeMetaRule = declarationsFor(styles, ".topology-tree__item small");

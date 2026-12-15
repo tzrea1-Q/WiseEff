@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import type { ManualSyncPreparation } from "@/infrastructure/http/canonicalManualSyncClient";
 import { WiseEffApiError } from "@/infrastructure/http/apiClient";
 import type { CanonicalSourceConflictList } from "@/infrastructure/http/canonicalConflictClient";
-import { WorkbenchCanonicalManualSyncDialog, manualSyncProofReady } from "./WorkbenchCanonicalManualSyncDialog";
+import { WorkbenchCanonicalManualSyncDialog, manualSyncProofReady } from "@/test/retired-parameters/WorkbenchCanonicalManualSyncDialog";
 
 const digest = "a".repeat(64);
 const proof: Extract<ManualSyncPreparation, { kind: "canonical-source-batch" }> = {

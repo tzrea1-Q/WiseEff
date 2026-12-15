@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { useEffect, useState } from "react";
 import { TopBarActionsContext } from "@/components/layout";
 import type { AppRuntime } from "@/app/appRuntime";
-import { initialState } from "@/mockData";
+import { initialState } from "@/infrastructure/mock/prototypeState";
 import { ParameterChangesPage } from "./ParameterChangesPage";
 
 vi.mock("@/application/parameters/parameterFileRuntime", () => ({
@@ -82,9 +82,12 @@ it("defaults to the current project's review queue and discards late results aft
   }
   render(<TopBarActionsContext.Provider value={{ setActions: () => {}, setLeadingActions: () => {} }}><Page /></TopBarActionsContext.Provider>);
   expect(screen.getByRole("radio", { name: "审阅队列" })).toHaveAttribute("aria-checked", "true");
+  expect(screen.getByRole("region", { name: "变更审阅" })).toHaveClass("workbench-page");
   await waitFor(() => expect(listChangeRequests).toHaveBeenCalledWith({ projectId: "aurora" }));
   fireEvent.click(screen.getByRole("radio", { name: "我的提交" }));
   expect(await screen.findByText("暂无已处理提交")).toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "变更审阅" })).not.toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "提交记录" })).toHaveClass("workbench-page");
   expect(window.location.search).toContain("scope=mine");
   expect(window.location.search).toContain("view=history");
   expect(window.location.search).not.toContain("legacyRequest");

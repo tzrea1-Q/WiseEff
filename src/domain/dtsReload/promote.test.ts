@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isReloadRunPromotable } from "./promote";
+import { isReloadRunPromotable } from "@/test/retired-debugging/promote";
 import type { DtsReloadRunPurpose, DtsReloadRunStatus } from "./types";
 
 function run(status: DtsReloadRunStatus, purpose: DtsReloadRunPurpose = "ordinary") {

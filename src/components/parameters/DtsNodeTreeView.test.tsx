@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DtsStructuralNode } from "@/application/ports/DtsStructuredRepository";
-import { DtsNodeTreeView } from "./DtsNodeTreeView";
+import { DtsNodeTreeView } from "@/test/retired-parameters/DtsNodeTreeView";
 
 function node(overrides: Partial<DtsStructuralNode> & { nodePath: string }): DtsStructuralNode {
   return {

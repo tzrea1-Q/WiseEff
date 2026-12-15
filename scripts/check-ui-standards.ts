@@ -4,6 +4,7 @@ import { pathToFileURL } from "node:url";
 import ts from "typescript";
 import { scanDesignSystem } from "./design-system";
 import { checkLegacyUsage } from "./ui-legacy-usage";
+import { checkUiSourceGraph } from "./ui-source-graph";
 
 /*
  * UI standards ratchet gate (`npm run ui:check`).
@@ -494,13 +495,16 @@ export async function collectUiStandardsViolations(root = process.cwd(), reducti
     })
   );
 
+  const sources = new Map<string, string>();
   await Promise.all(
     tsFiles.map(async (filePath) => {
       const content = await readFile(filePath, "utf8");
       const file = toPosix(path.relative(root, filePath));
+      sources.set(file, content);
       violations.push(...scanTsContent(file, content), ...checkLegacyUsage(file, content, reductions));
     })
   );
+  if (sources.has("src/main.tsx")) violations.push(...checkUiSourceGraph(sources));
 
   return violations.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
 }

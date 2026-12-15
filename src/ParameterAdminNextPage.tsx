@@ -32,6 +32,7 @@ import { ProjectValueBulkImportAction } from "@/components/parameter-admin-next/
 import { OrganizationModuleGovernancePanel } from "@/components/parameter-admin-next/OrganizationModuleGovernancePanel";
 import { OrganizationSpecsArea } from "@/components/parameter-admin-next/OrganizationSpecsArea";
 import { ParameterAdminNav } from "@/components/parameter-admin-next/ParameterAdminNav";
+import { AdminWorkspace } from "@/components/layout/AdminWorkspace";
 import { ParameterAdminProvider } from "@/components/parameter-admin-next/ParameterAdminProvider";
 import { ProjectsOperationsPanel } from "@/components/parameter-admin-next/ProjectsOperationsPanel";
 import type { SpecRelatedKnowledgeSource } from "@/components/parameter-topology/ParameterSpecDetail";
@@ -226,17 +227,13 @@ export function ParameterAdminNextPage({
       parameterFiles={fileRepository}
       relatedKnowledge={relatedKnowledge}
     >
-      <div
-        className={
-          isConfigurationWorkbenchRoute
-            ? "param-admin-shell param-admin-shell--configuration-workbench"
-            : "param-admin-shell"
-        }
-      >
-        {!isConfigurationWorkbenchRoute && (runtimeMode !== "api" || sessionPermissions === undefined || sessionPermissions?.includes("admin:access")) ? (
+      <AdminWorkspace
+        configurationWorkbench={isConfigurationWorkbenchRoute}
+        navigation={runtimeMode !== "api" || sessionPermissions === undefined || sessionPermissions?.includes("admin:access") ? (
           <ParameterAdminNav active={area === "projects" ? "projects" : organizationView ?? "specs"}
             organizationId={new URLSearchParams(search).get("organizationId") || undefined} onNavigate={onNavigate} />
         ) : null}
+      >
         {area === "projects" && /^\/parameter-admin\/projects\/?$/.test(pathname) ? (
           <ProjectValueBulkImportAction
             onProjectCreated={() => setImportCreationRevision(revision => revision + 1)}
@@ -325,7 +322,7 @@ export function ParameterAdminNextPage({
             ) : null}
           </>
         ) : null}
-      </div>
+      </AdminWorkspace>
     </ParameterAdminProvider>
   );
 }

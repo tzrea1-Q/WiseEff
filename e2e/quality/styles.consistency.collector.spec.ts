@@ -630,7 +630,7 @@ styleTest("overview templates keep the shell gutter and settings controls keep t
 styleTest("risk tooltip is an overlay and button chrome survives permission, draft and user-management contexts", async ({ page, baseURL }) => {
   await renderFixture(page, baseURL, `<div class="project-risk-bar-chart" style="position: relative; height: 120px"><p>Chart</p><div class="project-risk-tooltip">Risk tooltip</div></div>
     <div class="permission-denied-page"><button class="button primary permission-denied-action">Return</button></div><div class="parameter-draft-dialog"><button class="button subtle">Save draft</button><a class="parameter-draft-dialog__submit-link" href="#submit">Submit</a></div>
-    <div class="user-permissions-page"><button class="button primary">Add member</button></div><label class="search-field"><input aria-label="Focus search"></label>`);
+    <div class="user-permissions-page"><button class="button primary">Add member</button></div><label class="search-field"><input aria-label="Focus search"></label>`, ["src/test/retired-ui.css"]);
   const chart = await bounds(page.locator(".project-risk-bar-chart"));
   const tooltip = await bounds(page.locator(".project-risk-tooltip"));
   expect(tooltip.bottom).toBe(chart.bottom);
@@ -698,7 +698,7 @@ styleTest("wizard project information stays two-column while source and scope us
 
 styleTest("shared button sizes, view switches, destructive menus and debugging search keep usable chrome", async ({ page, baseURL }) => {
   await renderFixture(page, baseURL, `<main><div>${["md", "sm", "lg"].map((size) => `<button class="button ${size === "md" ? "" : size}" data-legacy="${size}">Action</button><button class="button button-size-${size}" data-shared="${size}">Action</button>`).join("")}</div>
-    <div class="debugging-page"><label class="search-field"><input aria-label="Debug search"></label></div>
+    <div class="node-debugging-page"><label class="search-field"><input aria-label="Debug search"></label></div>
     <div class="view-switch view-switch--toggle"><button class="view-switch__item">Table</button></div>
     <div class="row-action-menu"><div role="menuitem" class="row-action-menu__item" data-destructive>Delete</div></div></main>`, ["src/components/ui/view-switch.css", "src/components/common/row-action-menu.css"]);
   for (const [size, height] of [["md", 32], ["sm", 28], ["lg", 36]] as const) {
@@ -717,7 +717,7 @@ styleTest("shared button sizes, view switches, destructive menus and debugging s
   const desktopHeight = (await bounds(search)).height;
   await page.setViewportSize({ width: 900, height: 900 });
   expect((await bounds(search)).height).toBe(desktopHeight);
-  expect((await bounds(search)).width).toBe((await bounds(page.locator(".debugging-page"))).width);
+  expect((await bounds(search)).width).toBe((await bounds(page.locator(".node-debugging-page"))).width);
 });
 
 styleTest("shared library rows wrap long identities, retain selection and scroll inside their task pane", async ({ page, baseURL }) => {

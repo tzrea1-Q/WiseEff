@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { NoEntryPage } from "./NoEntryPage";
+import { NoEntryPage } from "@/test/retired-dashboard/NoEntryPage";
 
 describe("NoEntryPage", () => {
   it("renders an accessible no-entry state and navigates through the configured action", () => {

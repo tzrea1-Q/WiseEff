@@ -168,7 +168,7 @@ export function AuditWorkspace({ mockEvents, isApiMode, query, onQueryChange, pr
   };
 
   return (
-    <DesignProvider><section className="audit-center-page" aria-label="组织审计中心" aria-busy={loading || undefined}>
+    <DesignProvider><div className="audit-center-page" aria-busy={loading || undefined}>
       <AdminListPage label="组织审计中心"
         headerContent={<div className="audit-workspace-context">
           <strong>操作记录</strong>
@@ -308,6 +308,6 @@ export function AuditWorkspace({ mockEvents, isApiMode, query, onQueryChange, pr
           {detail.loading ? <SectionSkeleton label="正在加载事件详情" /> :
             <SectionError message={detail.error || "未找到该审计事件。"} onRetry={detail.retry} />}
         </DetailDrawer> : null}
-    </section></DesignProvider>
+    </div></DesignProvider>
   );
 }

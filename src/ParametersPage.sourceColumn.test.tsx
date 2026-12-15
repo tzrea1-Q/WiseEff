@@ -3,7 +3,7 @@ import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { ParametersPage } from "./ParametersPage";
 import { TopBarActionsContext } from "./components/layout";
-import { initialState } from "./mockData";
+import { initialState } from "@/infrastructure/mock/prototypeState";
 
 function TopBarActionsHarness({ children }: { children: ReactNode }) {
   const [actions, setActions] = useState<ReactNode | null>(null);

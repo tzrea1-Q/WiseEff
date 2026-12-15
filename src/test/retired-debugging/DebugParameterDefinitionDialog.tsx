@@ -4,7 +4,7 @@ import { Button, Checkbox, Input } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
 import { DebugAdminSelectControl } from "@/components/admin/DebugAdminSelectControl";
-import type { DebugAdminParameterDraft } from "@/domain/debugging/types";
+import type { DebugAdminParameterDraft } from "./parameterDraft";
 import {
   DEBUG_NORMALIZATION_MODE_EXACT,
   DEBUG_NORMALIZATION_MODE_JSON_CANONICAL,

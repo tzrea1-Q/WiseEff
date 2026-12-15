@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { createAppRuntime, type AppRuntimeDeps } from "@/app/appRuntime";
-import { initialState } from "@/mockData";
+import { initialState } from "@/infrastructure/mock/prototypeState";
 import { createMockRuntimeState } from "@/infrastructure/mock/mockState";
 import { readyCatalogDocument } from "@/application/parameter-catalog/fixtures";
 

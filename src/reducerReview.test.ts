@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { reducer, type AppAction } from "@/application/state/appState";
-import { initialState } from "./mockData";
+import { initialState } from "@/infrastructure/mock/prototypeState";
 
 const reviewerState = { ...initialState, activeRoleId: "hardware-committer" };
 

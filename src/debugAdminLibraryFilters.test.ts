@@ -5,7 +5,7 @@ import {
   filterDebugParameterLibrary,
   sortDebugParameterLibrary,
   type DebugParameterLibraryRow
-} from "./debugAdminLibraryFilters";
+} from "@/test/retired-debugging/debugAdminLibraryFilters";
 
 const rows: DebugParameterLibraryRow[] = [
   {

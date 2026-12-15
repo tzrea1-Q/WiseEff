@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { initialState } from "./mockData";
+import { initialState } from "@/infrastructure/mock/prototypeState";
 
 function getUpdatedAtTimestamp(updatedAt: string) {
   const parameter = initialState.parameters.find((param) => param.updatedAt === updatedAt);

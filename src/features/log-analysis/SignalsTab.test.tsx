@@ -2,7 +2,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LogRecord, LogSignalSummary } from "@/domain/logs/types";
-import { initialState } from "@/mockData";
+import { initialState } from "@/infrastructure/mock/prototypeState";
 import { LogsPage } from "./LogsPage";
 import { SignalsTab } from "./SignalsTab";
 

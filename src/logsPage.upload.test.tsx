@@ -10,7 +10,7 @@ import type { LogSkillRecommendationReason } from "@/domain/logs/types";
 import type { ParameterCatalogRepository } from "@/application/ports/ParameterCatalogRepository";
 import type { CatalogProtectedProjectBindingListResponse } from "@/infrastructure/http/parameterCatalogDtos";
 import { projectBindingDtoSchema } from "@wiseeff/dto-schemas";
-import { initialState } from "./mockData";
+import { initialState } from "@/infrastructure/mock/prototypeState";
 import {
   createTestAuthClient,
   createTestAppPorts,

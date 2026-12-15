@@ -114,12 +114,6 @@
   font-weight: 600;
 }
 
-.dts-reload-candidate-table__empty {
-  display: grid;
-  justify-items: center;
-  gap: var(--space-3);
-}
-
 .dts-reload-candidate-table__baseline code {
   display: -webkit-box;
   -webkit-box-orient: vertical;

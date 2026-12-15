@@ -999,6 +999,28 @@ describe("shared DTSI draft authoring", () => {
     expect(await screen.findByText("Common clocks · 版本 3 · 资源根目录")).toBeVisible();
     expect(fetchImpl.mock.calls.filter(([url])=>String(url).includes("/versions/55555555-5555-4555-8555-555555555555"))).toHaveLength(2);
   });
+  it("lets the picker own Escape outside of IME composition and returns focus to the trigger", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ items: [], total: 0 })));
+    const client = createSharedDtsiClient(createApiClient({ baseUrl: "", fetchImpl }));
+    render(<SharedDtsiDependencies client={client} value={[]} onChange={onChange} disabled={false} />);
+    await user.click(screen.getByText("引用其他共享资源"));
+    const trigger = screen.getByRole("button", { name: "选择共享资源" });
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: "ArrowDown", isComposing: true });
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    await user.keyboard("{ArrowDown}");
+    const search = await screen.findByRole("searchbox", { name: "搜索共享资源" });
+    await waitFor(() => expect(search).toHaveFocus());
+    fireEvent.keyDown(search, { key: "Escape", keyCode: 229 });
+    expect(search).toHaveFocus();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(trigger).toHaveFocus());
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it("keeps a disabled dependency picker closed after a late response and re-enabling", async () => {
     const user = userEvent.setup();
     let release!: () => void;

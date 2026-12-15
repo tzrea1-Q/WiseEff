@@ -19,7 +19,7 @@
 .platform-config-contents__settings { display: grid; flex: 1 1 calc(var(--space-10) * 6); gap: var(--space-5); min-width: 0; }
 .platform-config-contents__settings :is(p, dl, ol) { margin: 0; overflow-wrap: anywhere; }
 .platform-config-contents__settings ol { list-style: decimal; padding-inline-start: var(--space-5); }
-.platform-config-contents__settings p + ol { margin-block-start: var(--space-2); }
+.platform-config-contents__settings p + ol,
 .platform-config-contents__settings li + li,
 .platform-config-contents__settings dd + dt { margin-block-start: var(--space-2); }
 .platform-config-contents__settings :is(li span, dt, p) { display: block; color: var(--text-secondary); }

@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
-import { parseDebugAdminSearch, useDebugAdminSearch } from "./useDebugAdminSearch";
+import { parseDebugAdminSearch, useDebugAdminSearch } from "@/test/retired-debugging/useDebugAdminSearch";
 
 describe("parseDebugAdminSearch", () => {
   it("parses query string values", () => {

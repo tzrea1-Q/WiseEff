@@ -12,7 +12,7 @@ vi.mock("@copilotkit/react-core/v2", () => ({
 import { canAccessPage } from "./app/permissions";
 import App from "./App";
 import { appReducer } from "@/application/state/appState";
-import { initialState } from "./mockData";
+import { initialState } from "@/infrastructure/mock/prototypeState";
 import { declarationsFor, readStylesheet } from "./test/cssAssertions";
 import { createTestLogAnalysisRepository, createTestParameterRepository } from "./test/harness";
 import { createMockParameterCatalogRepository } from "@/application/parameter-catalog/mockAdapter";

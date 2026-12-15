@@ -11,7 +11,6 @@ import type { TreeFilterNode } from "@/domain/tree-filter/treeFilter";
 import type { FlatModuleNode } from "@/domain/modules/moduleTree";
 import type { DtsReloadCandidate } from "@/domain/dtsReload/types";
 import type { ParameterAdminProjectRow } from "@/parameterAdminProjects";
-import type { DebugParameterLibraryRow } from "@/debugAdminLibraryFilters";
 import type { SpecAttributionModule } from "@/domain/parameter-topology/types";
 import { FIELD_WEIGHT, type SearchProfile } from "./types";
 import { treeFilterNodePath } from "@/domain/tree-filter/treeFilter";
@@ -59,15 +58,6 @@ export const debugParameterSearchProfile: SearchProfile<
       weight: FIELD_WEIGHT.attribution,
       getValues: (item) => (item.bindings ?? []).map((binding: DebugParameterNodeBinding) => binding.nodePath)
     }
-  ]
-};
-
-export const debugParameterLibrarySearchProfile: SearchProfile<DebugParameterLibraryRow> = {
-  fields: [
-    { name: "name", weight: FIELD_WEIGHT.identity, getValues: (item) => [item.name] },
-    { name: "key", weight: FIELD_WEIGHT.identity, getValues: (item) => [item.key] },
-    { name: "description", weight: FIELD_WEIGHT.explanation, getValues: (item) => [item.description] },
-    { name: "module", weight: FIELD_WEIGHT.attribution, getValues: (item) => [item.module] }
   ]
 };
 

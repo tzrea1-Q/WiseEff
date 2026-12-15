@@ -1,41 +1,31 @@
-import {
-  bindingForProtocol,
-  coverageLabel,
-  isArchivedDebugParameter
-} from "@/debugAdminDraft";
+import { bindingForProtocol } from "@/debugAdminDraft";
 import { debugNodeModuleId } from "@/debugAdminModules";
-import type { DebugParameter, DebugParameterNodeBinding } from "@/domain/debugging/types";
+import type { DebugParameter } from "@/domain/debugging/types";
 import { collectSubtreeModuleIds, type FlatModuleNode } from "@/domain/modules/moduleTree";
-import { filterItems } from "@/lib/search";
-import { debugParameterLibrarySearchProfile } from "@/lib/search/profiles";
+import { FIELD_WEIGHT, filterItems, type SearchProfile } from "@/lib/search";
 import type { RiskLevel } from "@/domain/parameters/types";
-import type { DebugNormalizationMode, DebugValueFormat, DebugValueKind } from "@/debugValueKind";
-
-export { bindingForProtocol, coverageLabel, isArchivedDebugParameter };
 
 export type DebugAdminSearch = {
   q: string;
   risk: "all" | "high" | "medium" | "low";
   modules: string[];
   coverage: "all" | "dual" | "hdc-only" | "adb-only" | "missing-binding" | "archived" | "disabled";
-  sort: "name-asc" | "risk-desc" | string;
+  sort: string;
   id?: string;
 };
 
-export type DebugParameterLibraryRow = {
-  id: string;
-  name: string;
-  key: string;
-  module: string;
-  moduleId?: string;
-  description?: string;
-  risk: RiskLevel;
-  bindings?: DebugParameterNodeBinding[];
-  enabled?: boolean;
-  archivedAt?: string | null;
-  valueKind?: DebugValueKind;
-  valueFormat?: DebugValueFormat;
-  normalizationMode?: DebugNormalizationMode;
+export type DebugParameterLibraryRow = Pick<DebugParameter,
+  | "id" | "name" | "key" | "module" | "moduleId" | "risk" | "bindings" | "enabled"
+  | "archivedAt" | "valueKind" | "valueFormat" | "normalizationMode"
+> & { description?: string };
+
+const debugParameterLibrarySearchProfile: SearchProfile<DebugParameterLibraryRow> = {
+  fields: [
+    { name: "name", weight: FIELD_WEIGHT.identity, getValues: (item) => [item.name] },
+    { name: "key", weight: FIELD_WEIGHT.identity, getValues: (item) => [item.key] },
+    { name: "description", weight: FIELD_WEIGHT.explanation, getValues: (item) => [item.description] },
+    { name: "module", weight: FIELD_WEIGHT.attribution, getValues: (item) => [item.module] }
+  ]
 };
 
 const riskToFilter = {
@@ -44,8 +34,8 @@ const riskToFilter = {
   Low: "low"
 } as const;
 
-function getDebugParameterCoverage(row: DebugParameterLibraryRow): Exclude<DebugAdminSearch["coverage"], "all"> {
-  if (isArchivedDebugParameter(row as DebugParameter)) {
+export function getDebugParameterCoverage(row: DebugParameterLibraryRow): Exclude<DebugAdminSearch["coverage"], "all"> {
+  if (row.archivedAt) {
     return "archived";
   }
   if (row.enabled === false) {
@@ -91,22 +81,11 @@ export function filterDebugParameterLibrary(
   });
 }
 
-export function sortDebugParameterLibrary(rows: readonly DebugParameterLibraryRow[], sort: string) {
-  const sorted = [...rows];
-  switch (sort) {
-    case "name-asc":
-      sorted.sort((a, b) => a.name.localeCompare(b.name));
-      break;
-    case "risk-desc":
-      sorted.sort((a, b) => riskWeight(b.risk) - riskWeight(a.risk) || a.name.localeCompare(b.name));
-      break;
-    default:
-      sorted.sort((a, b) => a.name.localeCompare(b.name));
-      break;
-  }
-  return sorted;
-}
+export const riskWeight: Record<RiskLevel, number> = { High: 3, Medium: 2, Low: 1 };
 
-function riskWeight(risk: RiskLevel) {
-  return risk === "High" ? 3 : risk === "Medium" ? 2 : 1;
+export function sortDebugParameterLibrary(rows: readonly DebugParameterLibraryRow[], sort: string) {
+  return [...rows].sort((a, b) => {
+    const byRisk = sort === "risk-desc" ? riskWeight[b.risk] - riskWeight[a.risk] : 0;
+    return byRisk || a.name.localeCompare(b.name);
+  });
 }

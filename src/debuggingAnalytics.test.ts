@@ -4,8 +4,8 @@ import {
   deriveDebugParameterStatus,
   deriveSessionMetrics,
   parseRange
-} from "./debuggingAnalytics";
-import { createPrototypeState } from "./mockData";
+} from "@/test/retired-debugging/debuggingAnalytics";
+import { createPrototypeState } from "@/infrastructure/mock/prototypeState";
 import type { DebugParameter } from "@/domain/prototype/types";
 
 describe("parseRange", () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { appReducer } from "@/application/state/appState";
-import { initialState } from "./mockData";
+import { initialState } from "@/infrastructure/mock/prototypeState";
 
 const adminState = { ...initialState, activeRoleId: "admin" };
 

@@ -20,7 +20,7 @@ Catalog 定义修订对 `unit`、`examples`、`description` 区分字段省略�
 - `src/application/bridge/`：`/node-debugging` 与 `/dts-reload` 共用的 C5 protocol/bridge/target 类型与 helper（`bridgeTargetSession`，#488）。两套 session 仍分开；没有空的 `BridgeGateway` HTTP 端口。
 - `src/application/debugging/`：`/node-debugging` session（`nodeDebuggingSession`，#485），形态与 dts-reload 相同。
 - `src/application/ports/`：前端调用业务能力的接口。
-- `src/infrastructure/mock/`：mock state 和 mock repository/gateway。失败经 `mockApiError` 抛 `WiseEffApiError`（TD-109；reattribute/rename 余量已在 #483 关闭）。`createPrototypeState` 在 `prototypeState.ts`（#486）；`src/mockData.ts` 只给测试做 re-export。
+- `src/infrastructure/mock/` 提供模拟数据与仓库。失败经 `mockApiError` 抛出 `WiseEffApiError`。测试直接从 `@/infrastructure/mock/prototypeState` 引入所需数据。API 初始化和状态归约器不依赖模拟数据。
 - `src/infrastructure/http/`：HTTP API client、DTO、auth client、runtime mode。
 - `src/components/`：复用 UI、表格、弹窗、过滤器、图表。搜索输入使用 `SearchField`（`src/components/common/SearchField.tsx`）。本地结构化过滤使用 `src/lib/search/` 以及 `src/lib/search/profiles.ts` 中的 Search Profile。Catalog、知识库、审计 API、工作台统一搜索，以及日志正文 / DTS 源码查找继续使用原有检索引擎，只复用 SearchField 外观。
 - `src/features/agent/`：Xiaoze（小泽）CopilotKit 表面（`XiaozeProvider`、`useXiaozePageContext`、`XiaozeApprovalCard`、前端工具）。
@@ -390,9 +390,7 @@ Phase B（Step ③ 工具）：health 含 `tools.adb` / `tools.hdc`；所选协�
 
 （API mode 的管理面只暴露逻辑节点目录；遗留参数 Admin HTTP/client 接口已退役，历史表与证据仍在服务端保留。Mock mode 继续从本地参数 fixture 派生精简节点目录用于 demo/组件测试。）
 
-复杂调试参数通过 `src/debugValueKind.ts` 在管理端与运行时共享辅助逻辑。`DebugParameterDefinitionDialog` 提供值类型、格式、规范化模式，以及复杂当前值/目标值的多行代码编辑器。`DebugParameterLibraryTable` 显示紧凑格式徽章。`/node-debugging` 以紧凑预览和格式徽章展示复杂值，在宽 sheet 中打开查看/编辑，并在操作历史中显示 preview 与 digest，而不是完整 payload。
-
-筛选与弹窗深链由 `useDebugAdminSearch` 同步 URL。mock mode 在表格下方保留可折叠的 **配置源预览**（`power-management.json` 导出/同步）。
+旧参数调试的定义弹窗、参数表、筛选深链、草稿和统计逻辑只在 `src/test/retired-debugging/` 中供历史回归使用。节点调试和参数热重载沿用各自的目录、权限、风险确认和操作历史。新功能从现行页面接入。
 
 Xiaoze（小泽，唯一 Agent）：
 
@@ -585,12 +583,20 @@ jsdom 行为测试中，DesignProvider 启用 Ant Design 的 zeroRuntime，避�
 
 | 保留组件 | 调用方与约束 |
 | --- | --- |
-| button、empty | 外壳启动、路由加载失败、SectionState 和共享布局在业务分包就绪前需要操作和占位。 |
+| button | 外壳启动、路由加载失败和共享布局在业务分包就绪前需要操作入口。空状态由 SectionEmpty 直接渲染。 |
 | scroll-area、tooltip | App 导航在启动时需要滚动定位、折叠标签和聚焦提示。 |
 | select | SelectControl 管理受控值、禁用项、键盘操作和可搜索长列表。业务页调用统一入口。 |
 | view-switch、tab-panel | 路由链接、单选切换与标签页有不同的键盘和历史语义。标签与面板 ID 配对，按需保留挂载状态。 |
 
-弹层用 ModalDialog 管理焦点与关闭顺序，危险确认用 ConfirmDialog，侧向任务用 DetailDrawer，字段编辑用 FormDialog。业务层负责等待、未保存和权限保护。按需页面在 DesignProvider 内优先使用 Ant 控件，高密度对照可保留语义表格。请勿重新生成已移除的 shadcn 文件。Radix 的状态和方向由 Tailwind 直接选择。保留 tw-animate-css 实现过渡，class-variance-authority 管理按钮和空状态变体，clsx 与 tailwind-merge 组合样式，lucide-react 提供图标。外壳菜单、导航、键盘选择及工作台菜单仍使用 Radix。
+弹层用 ModalDialog 管理焦点与关闭顺序，危险确认用 ConfirmDialog，侧向任务用 DetailDrawer，字段编辑用 FormDialog。业务层负责等待、未保存和权限保护。按需页面在 DesignProvider 内优先使用 Ant 控件，高密度对照可保留语义表格。请勿重新生成已移除的 shadcn 文件。Radix 的状态和方向由 Tailwind 直接选择。保留 tw-animate-css 实现过渡，clsx 与 tailwind-merge 组合样式，lucide-react 提供图标。外壳菜单、导航、键盘选择及工作台菜单仍使用 Radix。class-variance-authority 仅由 CopilotKit 间接引入。
+
+### P5 清理后的维护规则
+
+从 `src/main.tsx` 检查本地 TypeScript 模块。静态导入、类型引用、再导出、字面量按需加载和 Worker 的模块 URL 均参与可达性判断。此检查可以发现无入口引用的文件和孤立循环，无法识别文件内部所有未使用的导出。独立入口变化时更新检查和测试。测试专用逻辑归入 `src/test/`，生产构建还会检查各输出分块。历史图表、旧参数流程和调试回归分别由 retired-dashboard、retired-parameters 和 retired-debugging 隔离。
+
+项目参数、变更审阅、我的提交复用 WorkbenchLayout。参数后台与调试后台复用 AdminWorkspace。审计中心、设备树资源、参数首页和变更中心将布局交给子组件，因此保留四个间接布局标记。审查时检查子页面的实际渲染、滚动和焦点。旧用量上限按文件和控件类型分别收紧。
+
+删除样式前同时检查动态拼接的类名、第三方运行时生成的节点、条件分支和测试夹具。合并相邻规则时保留媒体条件、选择器顺序和声明优先级。历史专用样式只由测试显式加载。修改后运行 `npm run ui:check`、路由样式检查、生产构建及受影响的桌面浅深主题回归。
 
 ### 如何评价迁移效果
 

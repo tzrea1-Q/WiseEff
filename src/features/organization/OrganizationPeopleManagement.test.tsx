@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
-import { createPrototypeState } from "@/mockData";
+import { createPrototypeState } from "@/infrastructure/mock/prototypeState";
 import { selectControlOption } from "@/test/selectControlOption";
 import type { OrganizationTeamsClient } from "@/infrastructure/http/userGovernanceClient";
 import type { OrganizationInvitationDto, OrganizationInvitationsClient } from "@/infrastructure/http/organizationInvitationsClient";

@@ -2,7 +2,7 @@ import { describe, it } from "vitest";
 
 import { CATALOG_AUTHOR_PERSON_ID, CATALOG_DEFINITION_ID, CATALOG_RELEASE_ID, CATALOG_REVISION_ID } from "./fixtures";
 import { createMockCatalogPorts, type CatalogMockSession } from "./mockAdapter";
-import { proposalContractVectors } from "./proposalContractVectors";
+import { proposalContractVectors } from "@/test/proposalContractVectors";
 
 describe("R2 Proposal shared operation vectors: product mock adapter", () => {
   for (const vector of proposalContractVectors) {

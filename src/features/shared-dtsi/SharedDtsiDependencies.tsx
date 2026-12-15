@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Popover } from "radix-ui";
+import { PickerPopover } from "@/components/common/ProjectTree";
 import type { SharedDtsiDraftInput, SharedDtsiResourceSummary, SharedDtsiVersionSummary } from "@wiseeff/dto-schemas";
 import type { createSharedDtsiClient } from "@/infrastructure/http/sharedDtsiClient";
 import { SelectControl } from "@/components/common/SelectControl";
@@ -64,15 +64,21 @@ export function SharedDtsiDependencies({client,value,onChange,resourceId,disable
       {sourceHref?<a href={sourceHref(pin.resourceId,pin.versionId)} target="_blank" rel="noreferrer" aria-label={`查看 ${accessible} 源码`}>查看源码</a>:null}
       <Button {...actionStyle("outline")} htmlType="button" aria-label={`移除 ${accessible}`} disabled={disabled} onClick={()=>{setOffset(0);onChange(value.filter((_,at)=>at!==index));}}>移除</Button></li>;})}</ul>:null}
     <div className="shared-dtsi-fields">
-      <div className="shared-dtsi-resource-picker"><Popover.Root open={open&&pickerOpen&&!disabled} onOpenChange={next=>{if(next)setBusy(true);setPickerOpen(next);}}>
-        <Popover.Trigger asChild><Button {...actionStyle("outline")} htmlType="button" disabled={disabled} aria-label={selected?`共享资源：${labels[selected]??"已选择"}`:"选择共享资源"}>{selected?labels[selected]??"选择共享资源":"选择共享资源"}</Button></Popover.Trigger>
-        <Popover.Portal><Popover.Content className="shared-dtsi-resource-menu" align="start" sideOffset={4} aria-label="选择共享资源">
+      <div className="shared-dtsi-resource-picker">
+        <PickerPopover open={open && pickerOpen && !disabled}
+          onOpenChange={next => { if (next) setBusy(true); setPickerOpen(next); }}
+          trigger={<Button {...actionStyle("outline")} htmlType="button" disabled={disabled}
+            aria-label={selected ? `共享资源：${labels[selected] ?? "已选择"}` : "选择共享资源"}>
+            {selected ? labels[selected] ?? "选择共享资源" : "选择共享资源"}
+          </Button>}
+          className="shared-dtsi-resource-menu" aria-label="选择共享资源">
           <SearchField ariaLabel="搜索共享资源" placeholder="搜索共享资源" value={query} onValueChange={value=>{if(value!==query||offset!==0)setBusy(true);setQuery(value);setOffset(0);}} />
           <div className="shared-dtsi-resource-options" aria-label="可引用的共享资源">{!busy&&!listError&&available.map(item=><Button key={item.resourceId} {...actionStyle("ghost")} htmlType="button" onClick={()=>{if(item.resourceId!==selected){setVersions([]);setVersionTotal(0);setSelected(item.resourceId);setVersionId("");setVersionOffset(0);}setPickerOpen(false);}}>{item.name}</Button>)}</div>
           {busy?<p role="status">正在加载共享资源…</p>:!available.length&&!listError?<p role="status">{total>20?"本页没有可引用的资源。":query?"没有匹配的可引用资源。":"暂无可引用的已发布资源。"}</p>:null}
           {!listError&&total>20?<div className="shared-dtsi-resource-pagination"><Button {...actionStyle("outline")} htmlType="button" disabled={busy||!offset} onClick={()=>{setBusy(true);setOffset(at=>at-20);}}>上一页</Button><span>{Math.floor(offset/20)+1} / {Math.ceil(total/20)}</span><Button {...actionStyle("outline")} htmlType="button" disabled={busy||offset+20>=total} onClick={()=>{setBusy(true);setOffset(at=>at+20);}}>下一页</Button></div>:null}
           {!busy&&listError?<div role="alert"><p>{listError}</p><Button {...actionStyle("outline")} htmlType="button" onClick={()=>{setBusy(true);setListRetry(at=>at+1);}}>重试</Button></div>:null}
-        </Popover.Content></Popover.Portal></Popover.Root></div>
+        </PickerPopover>
+      </div>
       {selected?<label>版本<SelectControl ariaLabel="版本" value={versionId} disabled={disabled||versionsBusy} placeholder="选择版本"
         options={versions.map(item=>({value:item.id,label:`版本 ${item.version} · ${item.changeDescription}`}))} onValueChange={setVersionId} /></label>:null}
       {selected?<details className="shared-dtsi-reference-path"><summary tabIndex={0}>引用目录（可选）</summary><label><Input data-slot="input" aria-label="引用目录" aria-describedby="shared-dtsi-reference-path-hint" value={mountPath} placeholder="留空使用资源根目录" disabled={disabled} onChange={event=>setMountPath(event.target.value)} /><span id="shared-dtsi-reference-path-hint">例如 vendor，源码使用 vendor/clocks.dtsi。</span></label></details>:null}

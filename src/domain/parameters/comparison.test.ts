@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { initialState, projects } from "@/mockData";
+import { initialState, projects } from "@/infrastructure/mock/prototypeState";
 import { buildComparisonData } from "./comparison";
 import type { ComparisonFilters } from "./comparison";
 

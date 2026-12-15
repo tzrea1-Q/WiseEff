@@ -154,7 +154,6 @@
     "ajv": "8.20.0",
     "antd": "6.7.3",
     "bullmq": "^5.78.0",
-    "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "dotenv": "^16.5.0",
     "lucide-react": "^0.561.0",

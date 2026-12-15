@@ -2,7 +2,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProjectReviewRolesPanel } from "./ProjectReviewRolesPanel";
-import { createPrototypeState } from "@/mockData";
+import { createPrototypeState } from "@/infrastructure/mock/prototypeState";
 import type { UserAccount } from "@/domain/users/types";
 import type { ProjectWorkflowRoleBindingsDto } from "@/infrastructure/http/userGovernanceClient";
 import { requestSettingsLeave } from "@/application/settingsFormNavigation";

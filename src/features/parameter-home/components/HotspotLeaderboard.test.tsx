@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DashboardHotspot } from "@/domain/parameters/dashboardTypes";
-import { initialState } from "@/mockData";
+import { initialState } from "@/infrastructure/mock/prototypeState";
 import { HotspotLeaderboard } from "./HotspotLeaderboard";
 
 afterEach(() => {

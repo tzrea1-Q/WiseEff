@@ -11,8 +11,8 @@ export function checkEntryBudget(entries: string[], chunks: Map<string, Chunk>) 
   // Test fixtures are excluded from production UI counts. Check the entire
   // emitted graph, including lazy imports and modules reached via barrels.
   for (const [name, chunk] of chunks) {
-    // Vite also maps the unused Copilot styles to src/test/empty.css.
-    const fixture = chunk.moduleIds.find(id => /(?:^|\/)src\/test\/(?!empty\.css$)/.test(id.replaceAll("\\", "/")));
+    const fixture = chunk.moduleIds.find(id =>
+      /(?:^|\/)src\/(?:test\/|.*\.(?:spec|test)\.tsx?(?:$|\?))/.test(id.replaceAll("\\", "/")));
     if (fixture) throw new Error("Test fixture reached production via " + name + ": " + fixture);
   }
   const visited = new Set<string>();

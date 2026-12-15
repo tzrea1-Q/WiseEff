@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { createApiParameterCatalogGovernanceRepository } from "../../../../src/application/parameter-catalog/apiAdapter";
-import { proposalContractVectors } from "../../../../src/application/parameter-catalog/proposalContractVectors";
+import { proposalContractVectors } from "../../../../src/test/proposalContractVectors";
 import { createParameterCatalogClient } from "../../../../src/infrastructure/http/parameterCatalogClient";
 import { createWiseEffServer } from "../../../app";
 import { createPostgresDatabase, getRootPostgresPool, type RootDatabase } from "../../../shared/database/client";
