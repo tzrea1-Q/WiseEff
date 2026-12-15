@@ -1336,6 +1336,19 @@ button.parameter-catalog__tree-toggle:hover {
   gap: var(--space-2);
 }
 
+.parameter-catalog-publication-dialog.definition-create-dialog {
+  width: min(52rem, calc(100vw - var(--space-8)));
+}
+
+.definition-editor__card > .definition-editor__fields + .definition-editor__fields {
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+
+.definition-editor__fields > .definition-editor__card-title {
+  margin: 0;
+}
+
 .parameter-catalog-publication-dialog .confirm-dialog__scroll {
   max-height: min(64vh, 36rem);
   overflow: auto;
@@ -1373,13 +1386,13 @@ button.parameter-catalog__tree-toggle:hover {
   min-width: 0;
 }
 
-.parameter-catalog-publication-dialog__form label:where(:not(:has(input[type="checkbox"], input[type="radio"]))) {
+.parameter-catalog-publication-dialog__form > label:where(:not(:has(input[type="checkbox"], input[type="radio"]))) {
   display: grid;
   gap: var(--space-1);
   min-width: 0;
 }
 
-.parameter-catalog-publication-dialog__form textarea {
+.parameter-catalog-publication-dialog__form textarea:not(.definition-editor__text) {
   min-height: 4.5rem;
   resize: vertical;
 }

@@ -211,7 +211,7 @@ export function SelectionPopup({
       aria-controls={open ? popupId : undefined} aria-expanded={open && !disabled} id={id} data-slot="select-trigger"
       data-value={value} data-placeholder={!hasSelection || undefined} data-size={size}
       data-compact-control={compactControl ?? (size === "filter" ? "filter" : undefined)}
-      disabled={disabled} onFocus={onFocus} onBlur={onBlur} aria-label={ariaLabel} aria-labelledby={ariaLabelledBy}
+      disabled={disabled} data-disabled={disabled ? "" : undefined} onFocus={onFocus} onBlur={onBlur} aria-label={ariaLabel} aria-labelledby={ariaLabelledBy}
       aria-invalid={ariaInvalid} aria-describedby={ariaDescribedBy} aria-required={ariaRequired}
       title={title} className={["select-control", size === "filter" && "compact-filter-control", className].filter(Boolean).join(" ")}
       onKeyDown={event => {

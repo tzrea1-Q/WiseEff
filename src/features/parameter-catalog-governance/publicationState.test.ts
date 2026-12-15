@@ -33,6 +33,28 @@ import {
 const ready = deriveCatalogDomainState({ document: readyCatalogDocument });
 
 describe("publication operator state", () => {
+  it.each([
+    ["abc", "", "最小值"], ["1.5", "", "整数"], ["10", "2", "最小值不能大于最大值"]
+  ])("rejects invalid integer bounds instead of discarding them (%s, %s)", (minimum, maximum, message) => {
+    expect(() => buildCreateDefinitionChangeSet({ ...emptyPublicationDraft(), minimum, maximum })).toThrow(message);
+  });
+
+  it("validates examples and invalidates the preview on description-only changes", () => {
+    const draft = { ...emptyPublicationDraft(), minimum: "10", examples: "[1]" };
+    expect(() => buildCreateDefinitionChangeSet(draft)).toThrow("示例不符合");
+    expect(publicationPreviewIsStale(fingerprintPublicationDraft(draft), { ...draft, description: "简述" })).toBe(true);
+  });
+
+  it.each([
+    ["u32-array", { type: "array", items: { type: "integer", minimum: 0 } }],
+    ["string-list", { type: "array", items: { type: "string" } }],
+    ["phandle-list", { type: "array" }],
+    ["mixed", { description: "mixed" }],
+    ["bytes", { type: "string" }],
+  ] as const)("restores the %s preset from a pre-migration draft", (valueType, valueSchema) => {
+    expect(buildCreateDefinitionChangeSet({ ...emptyPublicationDraft(), valueType })[0]).toMatchObject({ content: { valueSchema } });
+  });
+
   it("includes explicit DTS capability only for DTS subjects and invalidates that preview on edits", () => {
     const draft = { ...emptyPublicationDraft(), supportsDtsHotReload: true };
     expect(buildCreateDefinitionChangeSet({ ...draft, subjectKind: "node-type" })).toMatchObject([{ content: { supportsDtsHotReload: true } }]);

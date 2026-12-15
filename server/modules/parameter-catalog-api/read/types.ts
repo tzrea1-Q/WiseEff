@@ -79,6 +79,7 @@ export type CatalogRegistrationProjection =
   | {
       readonly status: "active" | "retired";
       readonly id: string;
+      readonly displayAlias?: string;
       readonly method?: "explicit" | "automatic" | "review";
       readonly placement?: {
         readonly id: string;

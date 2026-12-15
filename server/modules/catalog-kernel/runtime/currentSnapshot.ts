@@ -164,7 +164,7 @@ export const readDefinitionContent = (raw: Record<string, unknown>): DefinitionC
     lifecycle: (raw.lifecycle as DefinitionLifecycle) ?? "active",
     ...(typeof raw.successorDefinitionId === "string" ? { successorDefinitionId: raw.successorDefinitionId } : {}),
     displayName: typeof raw.displayName === "string" ? raw.displayName : "",
-    description: absent,
+    description: typeof raw.description === "string" ? present(raw.description) : absent,
     documentation: documentation ? present(documentation) : absent,
     valueShape: {
       kind: "json-schema",

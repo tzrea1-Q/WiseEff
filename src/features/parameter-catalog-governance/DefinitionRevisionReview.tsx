@@ -4,7 +4,7 @@ import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
 import { stableJson } from "@/domain/parameter-topology/specLifecycleGuard";
 import type { CatalogDefinitionResponse } from "@/infrastructure/http/parameterCatalogDtos";
-import { definitionSchemaDraftOf, definitionSchemaOf } from "./DefinitionValueSchemaFields";
+import { definitionSchemaDraftOf, definitionSchemaOf } from "./definitionSchema";
 import type { PublicationDraft, PublicationValueSchema } from "./publicationState";
 
 export type ReviewDefinition = Pick<CatalogDefinitionResponse["item"], "id" | "subject" | "propertyKey" | "lifecycle" | "currentRevision">;
@@ -17,7 +17,7 @@ export function contentDraftOf(definition: ReviewDefinition): ContentDraft {
   return {
     displayName: revision.displayName,
     documentation: revision.documentation ?? "",
-    description: "",
+    description: revision.description ?? "",
     unit: revision.unit?.symbol ?? "",
     examples: revision.examples?.length ? JSON.stringify(revision.examples) : "",
     dtsExamples: revision.dtsExamples,
@@ -27,7 +27,7 @@ export function contentDraftOf(definition: ReviewDefinition): ContentDraft {
 }
 
 const labels = {
-  displayName: "显示名", unit: "单位", documentation: "说明", schema: "取值类型与约束",
+  displayName: "显示名", description: "简述", unit: "单位", documentation: "说明", schema: "取值类型与约束",
   examples: "示例", dtsExamples: "DTS 示例", subjectId: "主体", propertyKey: "属性键", lifecycle: "弃用状态与后继定义",
   supportsDtsHotReload: "支持 DTS 热重载",
 };

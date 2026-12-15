@@ -9,6 +9,7 @@ import {
   CATALOG_ORGANIZATION_ID,
   CATALOG_RELEASE_ID,
   CATALOG_SUBJECT_ID,
+  catalogProposal,
   catalogPublicationCandidate,
   readyCatalogDocument,
   activeDefinition,
@@ -44,7 +45,9 @@ function renderDialog(
 ) {
   const permissions = options.permissions ?? ["catalog:author", "catalog:publish", "catalog:review-high-risk"];
   const ports = createMockCatalogPorts({
-    publicationOutcome: options.publicationOutcome ?? "queued"
+    publicationOutcome: options.publicationOutcome ?? "queued",
+    getSession: options.actor === "org-admin" ? () => ({ personId: CATALOG_AUTHOR_PERSON_ID,
+      organizationId: CATALOG_ORGANIZATION_ID, actorKind: "org-admin", isActive: true }) : undefined
   });
   const createProposal = vi.spyOn(ports.governance, "createProposal");
   const createCandidate = vi.spyOn(ports.catalog, "createPublicationCandidate");
@@ -128,7 +131,8 @@ it("saves and previews multiline DTS examples through the create form", async ()
   await fillSupportedDefinition(user);
   await user.clear(screen.getByLabelText("属性键"));
   await user.type(screen.getByLabelText("属性键"), "trx_plim");
-  await selectControlOption(screen.getByLabelText(publicationCopy.valueType), "string-list");
+  await selectControlOption(screen.getByLabelText("取值形状"), "array");
+  await selectControlOption(screen.getByLabelText("数组元素类型"), "string");
   const examples = screen.getByLabelText(publicationCopy.examples);
   const reload = screen.getByRole("checkbox", { name: "支持 DTS 热重载" });
   expect(reload).not.toBeChecked();
@@ -153,12 +157,92 @@ it("saves and previews multiline DTS examples through the create form", async ()
   }), expect.anything()));
   await user.click(screen.getByRole("button", { name: "预览发布" }));
   await confirm("确认预览");
-  await waitFor(() => expect(createCandidate).toHaveBeenCalledWith({ changeSet: [expect.objectContaining({
+  await waitFor(() => expect(createCandidate).toHaveBeenCalledWith({ proposalId: expect.any(String), changeSet: [expect.objectContaining({
     content: expect.objectContaining({ supportsDtsHotReload: true, examples: [["5017", "-1", "6|9|10", "3|4"]] })
   })] }, expect.anything()));
 });
 
 describe("PublicationDialog", () => {
+  it("searches even a single eligible subject by active aliases, display name and effective compatible", async () => {
+    const user = userEvent.setup();
+    renderDialog({ prepare: ports => {
+      vi.spyOn(ports.catalog, "listSubjects").mockResolvedValue({
+        items: [{ ...registeredSubject, registration: { status: "active", id: "registered", displayAlias: "充电泵" }, aliases: ["secondary", "retired-driver"],
+          formalAliases: [{ selector: "secondary", status: "active" }, { selector: "old-driver", status: "active" }, { selector: "retired-driver", status: "retired" }],
+          recognitionSelectors: ["vendor,alternate"] }],
+        totalCount: 1, hasMore: false, nextCursor: null, catalogReleaseId: CATALOG_RELEASE_ID
+      });
+    } });
+    await user.click(await screen.findByLabelText("已发布主体"));
+    const search = await screen.findByRole("searchbox", { name: "搜索已发布主体" });
+    fireEvent.change(search, { target: { value: "retired-driver" } });
+    expect(screen.queryByRole("option", { name: /充电泵/ })).toBeNull();
+    for (const value of ["驱动", "SC8562", "充电泵", "secondary", "OLD-driver", "ALTERNATE"]) {
+      fireEvent.change(search, { target: { value } });
+      expect(screen.getByRole("option", { name: /充电泵/ })).toBeVisible();
+    }
+    await user.click(screen.getByRole("option", { name: /充电泵/ }));
+    expect(screen.getByLabelText("已发布主体")).toHaveAttribute("data-value", CATALOG_SUBJECT_ID);
+  });
+
+  it("retains exact mixed array constraints from draft through preview and rejects stale publication", async () => {
+    const user = userEvent.setup();
+    const { createProposal, createCandidate } = renderDialog({ actor: "org-admin" });
+    await fillSupportedDefinition(user);
+    const fill = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    fill("属性键", "gpio_int");
+    fill("简述", "中断脚");
+    await selectControlOption(screen.getByLabelText("取值形状"), "array");
+    await selectControlOption(screen.getByLabelText("数组元素类型"), "mixed");
+    expect(screen.getByRole("button", { name: "预览发布" })).toBeDisabled();
+    fill("元素类型说明", "引脚引用、编号和标志");
+    fill("最少项数", "4");
+    fill("最多项数", "3");
+    expect(screen.getByRole("button", { name: "保存草稿" })).toBeDisabled();
+    fill("最少项数", "3");
+    fill(publicationCopy.examples, "gpio_int = <&gpio28 5>;");
+    await user.click(screen.getByRole("button", { name: "保存草稿" }));
+    expect(createProposal).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent("示例不符合");
+    fill(publicationCopy.examples, "gpio_int = <&gpio28 5 0>;");
+    const content = { description: "中断脚", examples: [["&gpio28", 5, 0]],
+      valueSchema: { type: "array", minItems: 3, maxItems: 3, items: { description: "引脚引用、编号和标志" } } };
+    await user.click(screen.getByRole("button", { name: "保存草稿" }));
+    expect(await screen.findByText(publicationCopy.draftSaved)).toBeVisible();
+    expect(createProposal.mock.calls[0]?.[0].requestedChange.content).toMatchObject(content);
+    await user.click(screen.getByRole("button", { name: "预览发布" }));
+    await confirm("确认预览");
+    expect(createCandidate.mock.calls[0]?.[0].changeSet?.[0]).toMatchObject({ content });
+    fill("最多项数", "4");
+    expect(screen.getByRole("button", { name: "发布到目录" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "重新预览" })).toBeEnabled();
+  });
+
+  it("recovers only personal drafts on this release and preserves nested bounds and documentation", async () => {
+    const user = userEvent.setup();
+    const draft = { ...catalogProposal, status: "draft" as const, submittedByPersonId: CATALOG_AUTHOR_PERSON_ID,
+      base: { catalogReleaseId: CATALOG_RELEASE_ID, definitionId: null, definitionRevisionId: null },
+      requestedChange: { kind: "create-definition", subjectId: CATALOG_SUBJECT_ID, propertyKey: "matrix", reason: "新增",
+        content: { displayName: "矩阵", description: "负载", documentation: "工程说明", supportsDtsHotReload: true,
+          valueSchema: { type: "array", items: { type: "array", minItems: 2, items: { type: "integer", minimum: -40 } } } } } };
+    renderDialog({ actor: "org-admin", prepare: ports => {
+      vi.spyOn(ports.governance, "listProposals").mockResolvedValue({ items: [draft,
+        { ...draft, id: "other", submittedByPersonId: "other" },
+        { ...draft, id: "outside", organizationId: "different" },
+        { ...draft, id: "old", base: { ...draft.base, catalogReleaseId: "old" } }],
+        totalCount: 4, hasMore: false, nextCursor: null, catalogReleaseId: CATALOG_RELEASE_ID });
+    } });
+    await user.click(await screen.findByRole("button", { name: "恢复草稿" }));
+    await user.click(await screen.findByLabelText("恢复新增定义草稿"));
+    expect(screen.getAllByRole("option")).toHaveLength(1);
+    await user.click(screen.getByRole("option", { name: /矩阵/ }));
+    expect(screen.getByLabelText("第 2 层最少项数")).toHaveValue("2");
+    expect(screen.getByLabelText("元素最小值")).toHaveValue("-40");
+    expect(screen.getByLabelText("简述")).toHaveValue("负载");
+    expect(screen.getByLabelText("支持 DTS 热重载")).toBeChecked();
+    expect(screen.getByLabelText("变更说明")).toHaveValue("新增");
+  });
+
   it("creates a child node from a driver context through the existing draft and preview flow", async () => {
     const { createCandidate, createProposal } = renderDialog({ actor: "org-admin", intent: "create-subject",
       initialOwnerSubjectId: CATALOG_SUBJECT_ID });
@@ -355,7 +439,7 @@ describe("PublicationDialog", () => {
     } });
     const user = userEvent.setup();
     await user.click(await screen.findByLabelText("已发布主体"));
-    expect(await screen.findByRole("listbox")).toHaveClass("select-menu--modal");
+    expect(await screen.findByRole("dialog", { name: "已发布主体选项" })).toHaveClass("select-menu--modal");
     expect(screen.queryByRole("option", { name: "退役主体" })).not.toBeInTheDocument();
     expect(screen.queryByRole("option", { name: "退役登记主体" })).not.toBeInTheDocument();
     await user.keyboard("{Escape}");

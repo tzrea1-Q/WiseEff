@@ -326,6 +326,7 @@ export const catalogRegistrationProjectionSchema = z.union([
     status: catalogRegistrationStatusSchema,
     id: z.string(),
     method: catalogRegistrationMethodSchema.optional(),
+    displayAlias: z.string().optional(),
     placement: catalogPlacementDtoSchema.optional()
   })
 ]);
@@ -337,6 +338,7 @@ export const catalogSubjectDtoSchema = catalogObject({
   canonicalType: catalogSubjectTypeSchema.optional(),
   canonicalName: z.string(),
   aliases: z.array(z.string()),
+  recognitionSelectors: z.array(z.string()).optional(),
   formalAliases: z.array(catalogObject({ selector: z.string(), status: catalogSubjectLifecycleSchema })).optional(),
   membership: catalogObject({
     status: catalogSubjectLifecycleSchema,
@@ -369,6 +371,7 @@ export const catalogDefinitionRevisionDtoSchema = catalogObject({
   successorDefinitionId: z.string().optional(),
   /** Editable display name; empty string means the author left it unset. */
   displayName: z.string(),
+  description: z.string().optional(),
   valueShape: catalogValueShapeSchema,
   constraints: catalogConstraintsSchema,
   documentation: z.string().nullable(),

@@ -1,4 +1,4 @@
-import { Button, Checkbox, Input } from "antd";
+import { Button, Checkbox } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { SelectControl } from "@/components/common/SelectControl";
 import { ProjectTree, useProjectPath, useProjectPlatforms } from "@/components/common/ProjectTree";
@@ -8,7 +8,6 @@ import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, 
 import type { CatalogActorKind } from "@/application/parameter-catalog/authority";
 import { catalogStateFromFailure, type CatalogDomainState } from "@/application/parameter-catalog/states";
 import type { ParameterCatalogRepository } from "@/application/ports/ParameterCatalogRepository";
-import { exampleMatchesSchema } from "@/domain/parameter-catalog/dtsExamples";
 import { SpecRelatedKnowledgeSection, type SpecRelatedKnowledgeSource } from "@/components/parameter-topology/ParameterSpecDetail";
 import { DefinitionExamples } from "@/components/parameter-topology/DefinitionExamples";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
@@ -40,7 +39,8 @@ import {
   canExecutePublicationAction,
   definitionContentOf,
   emptyPublicationDraft,
-  parsePublicationExamples,
+  exampleValueType,
+  validatedExamples,
   parsePublicationDtsExamples,
   publicationCopy,
   publicationFieldError,
@@ -51,8 +51,8 @@ import {
   type PublicationValueSchema
 } from "./publicationState";
 import { createGovernanceIdempotencyKey } from "./governanceState";
-import { DtsExamplesEditor } from "./DtsExamplesEditor";
-import { DefinitionValueSchemaFields, definitionSchemaOf } from "./DefinitionValueSchemaFields";
+import { DefinitionFields, DefinitionTextField } from "./DefinitionFields";
+import { resolveDefinitionSchema } from "./definitionSchema";
 import { contentDraftOf, DefinitionRevisionReview, reviewDraftOf, type ContentDraft, type ReviewDefinition, type ReviewDraft } from "./DefinitionRevisionReview";
 import {
   forgetDefinitionPublication, listDefinitionPublications, markDefinitionPublicationMissing, publicationNeedsRebase,
@@ -98,7 +98,7 @@ export type DefinitionEditorBodyProps = {
 
 
 const fingerprintContent = (draft: ContentDraft): string =>
-  [draft.displayName, draft.documentation, draft.unit, JSON.stringify(draft.schema), draft.examples,
+  [draft.displayName, draft.description, draft.documentation, draft.unit, JSON.stringify(draft.schema), draft.examples,
     JSON.stringify(draft.dtsExamples ?? []), draft.supportsDtsHotReload === true].join(
     "\u0000"
   );
@@ -132,35 +132,6 @@ const projectStatusLabel = {
   failed: "失败",
   pending: "待处理"
 } as const;
-
-/** All edits remain controlled by the existing revision draft, including recovery and rebase. */
-function DefinitionTextField({ label, value, onChange, placeholder, rows, required, disabled }: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  placeholder?: string;
-  rows?: number;
-  required?: boolean;
-  disabled: boolean;
-}) {
-  const control = {
-    className: "definition-editor__text",
-    "aria-label": label,
-    "aria-required": required,
-    value,
-    disabled,
-    placeholder,
-    onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => onChange(event.target.value)
-  };
-  return (
-    <label className={rows ? "definition-editor__field definition-editor__field--full" : "definition-editor__field"}>
-      <span className="definition-editor__field-label">
-        {label}{required ? <span className="definition-editor__required" aria-hidden="true">*</span> : null}
-      </span>
-      {rows ? <Input.TextArea {...control} rows={rows} /> : <Input {...control} />}
-    </label>
-  );
-}
 
 /**
  * One dialog body for a definition: read it, then correct it (issue #847
@@ -353,21 +324,17 @@ export function DefinitionEditorBody({
     preview?.projects.some(project => project.mergeConflict &&
       (mergeChoices[project.projectId] ?? project.mergeConflict.choice) !== project.mergeConflict.choice);
   const removedOptionalContent = [
+    currentContent.description && !content.description.trim() ? "简述" : null,
     currentContent.unit.trim() && !content.unit.trim() ? "单位" : null,
     currentContent.examples.trim() && !content.examples.trim() ? "示例" : null,
     currentContent.dtsExamples?.length && !content.dtsExamples?.length ? "DTS 示例" : null
   ].filter(Boolean);
   const schemaChanged = JSON.stringify(content.schema) !== JSON.stringify(currentContent.schema);
   const reloadSupportChanged = content.supportsDtsHotReload !== currentContent.supportsDtsHotReload;
-  let valueSchema = definition.currentRevision.valueShape.schema as PublicationValueSchema;
-  let schemaError = "";
-  if (schemaChanged) {
-    try {
-      valueSchema = definitionSchemaOf(content.schema);
-    } catch (caught) {
-      schemaError = caught instanceof Error ? caught.message : "取值约束无效。";
-    }
-  }
+  const originalSchema = definition.currentRevision.valueShape.schema as PublicationValueSchema;
+  const { schema, error: schemaError } = schemaChanged
+    ? resolveDefinitionSchema(content.schema) : { schema: originalSchema, error: "" };
+  const valueSchema = schema ?? originalSchema;
   const dirty = (phase === "compose" || phase === "preview") &&
     (identityChanged || contentChanged || deprecationChanged || Boolean(reason.trim()) || selectedProjects.length > 0);
 
@@ -532,9 +499,7 @@ export function DefinitionEditorBody({
 
   const contentDraft = (key = definition.propertyKey): PublicationDraft => {
     const { schema, ...fields } = content;
-    const valueType = schema.shape === "array"
-      ? schema.items?.shape === "string" ? "string-list" : "u32-array"
-      : schema.shape;
+    const valueType = exampleValueType(schema);
     return {
       ...emptyPublicationDraft(),
       mode: "revise-definition",
@@ -543,6 +508,7 @@ export function DefinitionEditorBody({
       propertyKey: key.trim(),
       subjectKind: targetSubjectKind ?? "driver",
       ...fields,
+      clearDescription: Boolean(currentContent.description && !fields.description.trim()),
       supportsDtsHotReload: identityChanged || reloadSupportChanged ? fields.supportsDtsHotReload : undefined,
       valueType,
       reason: reason.trim()
@@ -552,10 +518,7 @@ export function DefinitionEditorBody({
   const validateExamples = (draft = contentDraft()) => {
     if (schemaError) return false;
     try {
-      const examples = parsePublicationExamples(draft, valueSchema);
-      if (examples?.some(example => !exampleMatchesSchema(valueSchema, example))) {
-        throw new Error("示例不符合取值类型或约束，请更新或清空现有示例。");
-      }
+      validatedExamples(draft, valueSchema);
       parsePublicationDtsExamples(draft, valueSchema);
       return true;
     } catch (error) {
@@ -798,54 +761,12 @@ export function DefinitionEditorBody({
         {editable ? (
           <div className="definition-editor__form">
             <fieldset className="definition-editor__inputs" disabled={fieldsDisabled}>
-            <div className="definition-editor__card">
-              <div className="definition-editor__card-header">
-                <span className="definition-editor__card-title">核心属性定义</span>
-                <span className="definition-editor__card-desc">配置参数的所属主体、全局属性键及值类型规范</span>
-              </div>
-              <div className="definition-editor__fields">
-                <label className="definition-editor__field">
-                  <span className="definition-editor__field-label">
-                    主体 <span className="definition-editor__required" aria-hidden="true">*</span>
-                  </span>
-                  <SelectControl
-                    value={subjectId}
-                    ariaLabel="主体"
-                    disabled={fieldsDisabled}
-                    onValueChange={(value) => setSubjectId(value)}
-                    options={[
-                      ...(!targetSubjectAllowed ? [{ value: subjectId, label: `${subjects.find((subject) => subject.id === subjectId)?.canonicalName || subjectId}（当前不可用）`, disabled: true }] : []),
-                      ...selectableSubjects.map((subject) => ({ value: subject.id, label: subject.canonicalName }))
-                    ]}
-                  />
-                </label>
-                <DefinitionTextField label="属性键" required disabled={fieldsDisabled}
-                  value={propertyKey} onChange={setPropertyKey} />
-                <DefinitionTextField label="显示名" disabled={fieldsDisabled} placeholder="输入参数显示名称"
-                  value={content.displayName} onChange={displayName => setContent({ ...content, displayName })} />
-                <DefinitionTextField label="单位" disabled={fieldsDisabled} placeholder="例如 mA, us, ℃"
-                  value={content.unit} onChange={unit => setContent({ ...content, unit })} />
-                <DefinitionValueSchemaFields draft={content.schema} disabled={fieldsDisabled}
-                  onChange={schema => { if (schema) setContent({ ...content, schema }); }} />
-                {targetSubjectKind === "driver" || targetSubjectKind === "node-type" ? (
-                  <Checkbox className="definition-editor__field--full" disabled={fieldsDisabled}
-                    checked={content.supportsDtsHotReload === true}
-                    onChange={event => setContent({ ...content, supportsDtsHotReload: event.target.checked })}>
-                    {publicationCopy.supportsDtsHotReload}
-                  </Checkbox>
-                ) : null}
-                {schemaError ? <p className="definition-editor__field--full definition-editor__error" role="alert">{schemaError}</p> : null}
-                <DefinitionTextField label={publicationCopy.examples} rows={4} disabled={fieldsDisabled}
-                  placeholder={publicationCopy.examplesPlaceholder} value={content.examples}
-                  onChange={examples => setContent({ ...content, examples })} />
-                {targetSubjectKind === "driver" || targetSubjectKind === "node-type" ?
-                  <DtsExamplesEditor examples={content.dtsExamples} propertyKey={propertyKey} schema={schemaError ? undefined : valueSchema}
-                    onChange={(dtsExamples) => setContent({ ...content, dtsExamples: dtsExamples.length || currentContent.dtsExamples?.length ? dtsExamples : undefined })} /> : null}
-                <DefinitionTextField label="说明" rows={2} disabled={fieldsDisabled}
-                  placeholder="请详细描述该参数的工程含义、硬件接口与约束要求…" value={content.documentation}
-                  onChange={documentation => setContent({ ...content, documentation })} />
-              </div>
-            </div>
+            <DefinitionFields subjects={selectableSubjects} subjectId={subjectId}
+              unavailableName={subjects.find(subject => subject.id === subjectId)?.canonicalName}
+              onSubjectChange={setSubjectId} propertyKey={propertyKey} onKeyChange={setPropertyKey}
+              content={content} onChange={patch => setContent(current => ({ ...current, ...patch }))}
+              schema={schema} schemaError={schemaError} disabled={fieldsDisabled}
+              hadDtsExamples={Boolean(currentContent.dtsExamples?.length)} />
 
             <div className="definition-editor__card">
               <div className="definition-editor__card-header">
@@ -918,6 +839,7 @@ export function DefinitionEditorBody({
                   <dd>{`修订 #${definition.currentRevision.revisionNumber}`}</dd>
                   <dt>纳入发布</dt>
                   <dd><code>{definition.currentRevision.publishedInCatalogReleaseId}</code></dd>
+                  {definition.currentRevision.description && <><dt>简述</dt><dd>{definition.currentRevision.description}</dd></>}
                   <dt>取值形状</dt>
                   <dd>{catalogValueShapeLabel(definition.currentRevision.valueShape.schema as never)}</dd>
                   <dt>单位</dt>
@@ -1051,6 +973,7 @@ export function DefinitionEditorBody({
             <dl className="parameter-catalog__dl definition-editor__dl">
               <dt>显示名</dt>
               <dd>{definition.currentRevision.displayName || "未设置"}</dd>
+              {definition.currentRevision.description && <><dt>简述</dt><dd>{definition.currentRevision.description}</dd></>}
               <dt>取值形状</dt>
               <dd>{catalogValueShapeLabel(definition.currentRevision.valueShape.schema as never)}</dd>
               <dt>单位</dt>

@@ -6,7 +6,8 @@ import { parseBundleBytes, targetReleaseOf } from "../builder/bundleCodec";
 import { serializeContract, type ContractJsonValue } from "../../parameter-catalog-contract/index";
 import { planMarkdownImport, serializeMarkdownRevision } from "./markdownImport";
 import { DEFINITION_IMPORT_GUIDE, DEFINITION_IMPORT_TEMPLATE } from "../../../../src/domain/parameter-catalog/definitionImportTemplate";
-import { buildCreateDefinitionChangeSet, emptyPublicationDraft } from "../../../../src/features/parameter-catalog-governance/publicationState";
+import { definitionSchemaDraftOf } from "../../../../src/features/parameter-catalog-governance/definitionSchema";
+import { buildCreateDefinitionChangeSet, buildPublicationChangeSet, emptyPublicationDraft } from "../../../../src/features/parameter-catalog-governance/publicationState";
 import { compileLocalizedVendorCatalogSuccessor } from "../../../../scripts/compile-vendor-catalog-release";
 
 const document = `# Driver \`acme,power\`
@@ -580,6 +581,22 @@ describe("Definition import planner", () => {
       ? { ...item, content: { ...item.content, revision: { ...item.content.revision, ...changed } } } : item) };
     const input = "# Driver `acme,power`\n## `iin_max` Input current limit\n| 字段 | 值 |\n| --- | --- |\n| 类型 | integer |\n| 单位 | mA |\n| 最小值 | 0 |\n\nMaximum accepted input current.";
     expect(planMarkdownImport(input, "d.md", modified).entries[0]?.outcome).toBe("conflict");
+  });
+
+  it.each([
+    ["array<mixed>", "| 类型说明 | 引用、编号、标志 |", { description: "引用、编号、标志" }],
+    ["array<string>", "", { type: "string" }],
+    ["array<array<integer>>", "| 最小值 | -40 |", { type: "array", items: { type: "integer", minimum: -40 } }],
+  ] as const)("uses the same %s constraints for creation, revision and Markdown", (shape, fields, items) => {
+    const source = ["# Driver `acme,power`", "## `table-value` 参数表", "| 字段 | 值 |", "| --- | --- |",
+      "| 类型 | " + shape + " |", "| 最少项数 | 3 |", "| 最多项数 | 3 |", "| 简述 | 参数简述 |", fields].join("\n");
+    const schema = { type: "array" as const, minItems: 3, maxItems: 3, items };
+    const draft = { ...emptyPublicationDraft(), schema: definitionSchemaDraftOf(schema), description: "参数简述" };
+    const expected = { content: { valueSchema: schema, description: draft.description } };
+    const imported = planMarkdownImport(source, "definitions.md", firstAcmePredecessor().first);
+    expect(imported.changeSet?.[0]).toMatchObject(expected);
+    expect(buildCreateDefinitionChangeSet(draft)[0]).toMatchObject(expected);
+    expect(buildPublicationChangeSet({ ...draft, mode: "revise-definition" })[0]).toMatchObject(expected);
   });
 
   it("plans a deterministic batch against the snapshot", () => {
