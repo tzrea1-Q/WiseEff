@@ -65,12 +65,14 @@ describe("parameterValueKind", () => {
     const complex = initialState.configDraft.parameterLibrary.find((parameter) => parameter.name === "battery_thermal_derate_curve");
     expect(complex).toBeDefined();
 
+    if (!complex?.values.aurora) throw new Error("Missing Aurora thermal curve fixture");
+    const { currentValue } = complex.values.aurora;
     const complexSummary = buildReviewDetailSummary({
-      title: complex!.name,
-      currentValue: complex!.values.aurora.currentValue,
-      targetValue: complex!.values.aurora.currentValue.replace("4280", "4380"),
-      valueKind: complex!.valueKind,
-      configFormat: complex!.configFormat
+      title: complex.name,
+      currentValue,
+      targetValue: currentValue.replace("4280", "4380"),
+      valueKind: complex.valueKind,
+      configFormat: complex.configFormat
     });
 
     expect(complexSummary.isComplex).toBe(true);

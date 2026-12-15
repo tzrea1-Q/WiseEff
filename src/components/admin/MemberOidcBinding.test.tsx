@@ -33,7 +33,7 @@ it("edits an existing member's explicit identity with its previous binding, reta
   const setOidcIdentity = vi.fn().mockRejectedValueOnce(new Error("绑定发生冲突，请核对 Subject。")).mockResolvedValue({ ...user, oidcIdentity: { issuer: "https://identity.example", subject: "updated-subject" } });
   const onUpdated = vi.fn();
   render(<MemberDetailsDialog user={user} state={state} actions={{ ...createTestUserGovernanceActions(), setOidcIdentity }} oidcIssuer="https://identity.example"
-    roleEditor={<span>组织角色</span>} roleLabel={(role) => role} onUpdated={onUpdated} onClose={vi.fn()} />);
+    roleEditor={<span>组织角色</span>} onUpdated={onUpdated} onClose={vi.fn()} />);
   await userEvent.click(screen.getByRole("tab", { name: "访问权限" }));
   const form = screen.getByRole("form", { name: "OIDC 身份绑定" });
   expect(within(form).queryByRole("textbox", { name: /邮箱/ })).not.toBeInTheDocument();
@@ -51,7 +51,7 @@ it("shows why an organization administrator cannot redirect a platform administr
   const base = createPrototypeState(), state = { ...base,users: base.users.map((user) => user.id === base.currentUserId ? { ...user,roleId: "admin" as const,roles: [{ projectId: null,roleId: "admin" as const }] } : user) };
   const user = { ...base.users.find((member) => member.id !== base.currentUserId)!,roleId: "platform-admin" as const,roles: [{ projectId: null,roleId: "platform-admin" as const }] };
   render(<MemberDetailsDialog user={user} state={state} actions={{ ...createTestUserGovernanceActions(),setOidcIdentity: vi.fn() }} oidcIssuer="https://identity.example"
-    roleEditor={<span>组织角色</span>} roleLabel={(role) => role} onUpdated={vi.fn()} onClose={vi.fn()} />);
+    roleEditor={<span>组织角色</span>} onUpdated={vi.fn()} onClose={vi.fn()} />);
   await userEvent.click(screen.getByRole("tab", { name: "访问权限" }));
   const form = screen.getByRole("form",{ name: "OIDC 身份绑定" });
   expect(within(form).getByLabelText("Subject")).toBeDisabled();

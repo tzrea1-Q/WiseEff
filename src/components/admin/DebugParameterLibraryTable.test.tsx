@@ -69,7 +69,7 @@ describe("DebugParameterLibraryTable", () => {
     expect(disabled.getByRole("button", { name: "修改" })).toBeEnabled();
 
     await user.click(screen.getByRole("combobox", { name: "风险等级" }));
-    await user.click(screen.getByRole("option", { name: "高", exact: true }));
+    await user.click(screen.getByRole("option", { name: /^高$/ }));
     expect(onUpdateSearch).toHaveBeenCalledWith({ risk: "high" });
   });
 

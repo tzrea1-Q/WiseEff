@@ -76,8 +76,8 @@ describe("R2 Proposal shared operation vectors: actual API adapter, root HTTP an
         verifier: {
           // Deterministic identity-provider fixture only; root authentication and PG role lookup stay real.
           verify: async (authorization) => {
-            if (!/^Bearer r2-proposal-(author|other-author|reviewer|self-reviewer|inactive|other-org|guest)$/.test(authorization ?? "")) throw new Error("Invalid fixture bearer");
-            const suppliedActor = authorization!.replace("Bearer r2-proposal-", "");
+            if (typeof authorization !== "string" || !/^Bearer r2-proposal-(author|other-author|reviewer|self-reviewer|inactive|other-org|guest)$/.test(authorization)) throw new Error("Invalid fixture bearer");
+            const suppliedActor = authorization.replace("Bearer r2-proposal-", "");
             const personId = ["other-author", "reviewer", "other-org"].includes(suppliedActor) ? `user-r2-prop-${suppliedActor}` : AUTHOR_ID;
             const organizationId = suppliedActor === "other-org" ? "org-r2-prop-other" : ORG_ID;
             return {
