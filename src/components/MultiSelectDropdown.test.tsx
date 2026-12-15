@@ -2,12 +2,84 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MultiSelectDropdown } from "./MultiSelectDropdown";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 
 afterEach(() => {
   cleanup();
 });
 
 describe("MultiSelectDropdown", () => {
+  it("limits flat rendering, selects across matched pages, and retains other and unavailable IDs on clear", async () => {
+    const user = userEvent.setup();
+    const options = Array.from({ length: 1000 }, (_, i) => ({
+      value: String(i), label: `成员 ${i}`, keywords: i < 51 ? ["上海"] : ["北京"]
+    }));
+    const onChange = vi.fn();
+    function Harness() {
+      const [value, setValue] = useState(["missing", "52", "1"]);
+      return <MultiSelectDropdown label="成员" value={value} options={options} searchable allowBulk
+        onChange={ids => { setValue(ids); onChange(ids); }} />;
+    }
+    render(<Harness />);
+    const trigger = screen.getByRole("button", { name: "成员 (3)" });
+    await user.click(trigger);
+    expect(screen.getAllByRole("checkbox")).toHaveLength(50);
+    await user.click(screen.getByRole("button", { name: "下一页" }));
+    expect(screen.getByRole("checkbox", { name: "成员 52" })).toBeChecked();
+    expect(screen.getByRole("group", { name: "成员" })).toHaveFocus();
+    await user.keyboard("{PageUp}{ArrowDown}");
+    expect(screen.getByRole("checkbox", { name: "成员 0" })).toHaveFocus();
+    await user.keyboard("{PageDown}");
+    await user.type(screen.getByRole("searchbox"), "上海");
+    expect(screen.getByText("第 1 / 2 页")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "全选匹配项" }));
+    const expected = ["missing", "52", "1", ...options.slice(0, 51).filter(item => item.value !== "1").map(item => item.value)];
+    expect(onChange).toHaveBeenLastCalledWith(expected);
+    expect(screen.getByRole("group", { name: "成员" })).toHaveFocus();
+    expect(screen.getByText("已选 53 · 匹配 51 项")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "清除匹配项" }));
+    expect(onChange).toHaveBeenLastCalledWith(["missing", "52"]);
+    await user.keyboard("{Escape}");
+    expect(trigger).toHaveAccessibleDescription("missing、成员 52");
+  });
+
+  it("keeps roles and grouped options out of bulk actions", async () => {
+    const props = { label: "角色", options: [{ value: "admin", label: "管理员" }], value: [], onChange: vi.fn() };
+    const view = render(<MultiSelectDropdown {...props} searchable />);
+    await userEvent.click(screen.getByRole("button", { name: "角色" }));
+    expect(screen.queryByRole("button", { name: "全选" })).not.toBeInTheDocument();
+    view.rerender(<MultiSelectDropdown {...props} allowBulk renderOptions={(options, renderOption) => options.map(renderOption)} />);
+    expect(screen.getByRole("checkbox", { name: "管理员" })).not.toBeChecked();
+    expect(screen.queryByRole("button", { name: "全选" })).not.toBeInTheDocument();
+    expect(props.onChange).not.toHaveBeenCalled();
+  });
+
+  it("opens with the keyboard, handles arrow keys and Home/End, and preserves IME composition", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<MultiSelectDropdown label="成员" value={[]} searchable
+      options={[{ value: "a", label: "Alice" }, { value: "b", label: "Bob" }]} onChange={onChange} />);
+    const trigger = screen.getByRole("button", { name: "成员" });
+    trigger.focus();
+    await user.keyboard("{ArrowDown}");
+    const search = screen.getByRole("searchbox");
+    expect(search).toHaveFocus();
+    fireEvent.keyDown(search, { key: "ArrowDown", isComposing: true });
+    expect(search).toHaveFocus();
+    await user.keyboard("{ArrowDown}{End}");
+    expect(screen.getByRole("checkbox", { name: "Bob" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(["b"]);
+    await user.keyboard("{Home}{ArrowUp}");
+    expect(search).toHaveFocus();
+    await user.type(search, "Al");
+    fireEvent.keyDown(search, { key: "Escape", isComposing: true });
+    expect(screen.getByRole("searchbox")).toHaveValue("Al");
+    expect(search).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(trigger).toHaveFocus();
+  });
+
   it("searches options without dropping a hidden selection and closes when disabled", async () => {
     const onChange = vi.fn();
     const props = { label: "成员", value: ["a"], options: [{ value: "a", label: "Alice" }, { value: "b", label: "Bob" }], onChange, searchable: true };

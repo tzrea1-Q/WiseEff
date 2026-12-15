@@ -73,8 +73,51 @@
 }
 
 .project-tree__options {
+  min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
+}
+
+.project-tree__pager {
+  display: flex;
+  flex: none;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  padding-top: var(--space-1);
+  border-top: var(--stroke-hairline) solid var(--border);
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.project-tree__pager span {
+  margin-inline-end: auto;
+}
+
+.project-tree__pager button {
+  min-height: calc(var(--space-8) - var(--space-1));
+  padding-inline: var(--space-2);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  border: var(--stroke-hairline) solid var(--border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.project-tree__pager button:hover:not(:disabled) {
+  background: var(--accent-soft);
+}
+
+.project-tree__pager button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.project-tree__pager button:focus-visible,
+.project-tree__options:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
 }
 
 .project-tree__option {

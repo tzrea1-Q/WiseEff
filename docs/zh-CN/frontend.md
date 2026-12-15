@@ -439,6 +439,12 @@ Xiaoze（小泽，唯一 Agent）：
 
 ### 共享选择控件
 
+`SelectControl` 在选项达到 20 项时启用搜索弹层，短列表保留键入定位。`SearchableSelectControl` 始终在触发器外显示搜索框。长列表和项目选择器在全部授权选项中搜索，每页最多渲染 100 条匹配结果，支持 Page Up 和 Page Down。隐藏选项保留已选标签。搜索框回车不会选中禁用项或独立的范围操作。输入法组字期间由输入法处理 Esc。
+
+`MultiSelectDropdown` 普通列表每页显示 50 项。仅成员和团队选择可显式启用 `allowBulk`。全选与清除作用于所有匹配页，保留未匹配项的选择。角色及分组的预设项目逐项勾选。移除失效团队后，全选不可再将其加入。
+
+在 `RowActionMenu` 中显式声明危险操作，由一处负责确认。预览证据变化时向 `ConfirmDialog` 传入新的 `acknowledgementKey`，尤其是风险提示使用富文本时。让 `SectionError.onRetry` 返回异步请求，即可在等待期间防止重复重试并保留键盘焦点。
+
 项目单选使用 `ProjectSelectControl`，项目集合使用 `ProjectTree` 或 `DataTable.groupRows` 配合 `groupProjects`。先按权限筛选项目，当前组织的项目目录只提供展示信息。平台行用于展开和收起，选择项目才会改变项目 ID。平台名称取自每个配置集的最新有效 DTS 修订。同平台的各版本共用一个分组，跨平台项目只在组合分组中出现一次。`platformNames` 为空数组表示未绑定平台，字段缺失表示平台信息不可用。排行榜和按时间排序的记录保留原顺序，同时显示平台和项目。
 
 单选使用 `SelectControl`，列表头多值筛选使用 `ColumnFilter`，模块树选择使用 `ModuleTreeSelect`。`npm run ui:check` 会拒绝 `src/**/*.tsx` 中的原生 JSX `<select>`，给出 `native-select` 诊断、源码位置和共享控件指引。检查使用 TypeScript 语法树，能够区分真实元素与注释、字符串、JSX 属性及组件名；仍然允许原生按钮。

@@ -1,5 +1,6 @@
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RowActionMenu } from "./RowActionMenu";
 import { ModalDialog } from "./ModalDialog";
@@ -101,5 +102,78 @@ describe("RowActionMenu", () => {
     await act(async () => finish());
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "项目 A 操作：更多" })).toHaveFocus();
+  });
+
+  it("separates adjacent destructive actions as one group and leaves focus in the requested dialog", async () => {
+    const user = userEvent.setup();
+    function Preview() {
+      const [show, setShow] = useState(false);
+      return <>
+        <RowActionMenu label="项目操作" items={[
+          { id: "edit", label: "编辑", onSelect: vi.fn() },
+          { id: "archive", label: "归档", destructive: true, disabled: true, onRequestConfirmation: vi.fn() },
+          { id: "delete", label: "删除", destructive: true, onRequestConfirmation: () => setShow(true) }
+        ]} />
+        <ModalDialog open={show} className="confirm-dialog" onDismiss={() => setShow(false)}>
+          {({ titleId }) => <h2 id={titleId}>删除影响预览</h2>}
+        </ModalDialog>
+      </>;
+    }
+    render(<Preview />);
+    const trigger = screen.getByRole("button", { name: "项目操作：更多" });
+    await user.click(trigger);
+    expect(within(screen.getByRole("menu")).getAllByRole("separator")).toHaveLength(1);
+    await user.keyboard("{Home}{ArrowDown}");
+    expect(screen.getByRole("menuitem", { name: "删除" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("dialog", { name: "删除影响预览" })).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(trigger).toHaveFocus();
+  });
+
+  it("locks the row through a pending action, reports failures and allows a keyboard retry", async () => {
+    const user = userEvent.setup();
+    let reject!: (failure: Error) => void;
+    const run = vi.fn().mockImplementationOnce(() => new Promise<void>((_, fail) => { reject = fail; }));
+    const view = vi.fn();
+    render(<RowActionMenu label="分析操作" primaryAction={{ id: "view", label: "查看", onSelect: view }}
+      items={[{ id: "run", label: "运行", onSelect: run }]} />);
+    const trigger = screen.getByRole("button", { name: "分析操作：更多" });
+    await user.click(trigger);
+    await user.click(screen.getByRole("menuitem", { name: "运行" }));
+    expect(trigger).toHaveFocus();
+    expect(trigger).toHaveAttribute("aria-disabled", "true");
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "查看" }));
+    expect(view).not.toHaveBeenCalled();
+    expect(run).toHaveBeenCalledTimes(1);
+    await act(async () => reject(new Error("服务暂时不可用")));
+    expect(screen.getByRole("alert")).toHaveTextContent("服务暂时不可用");
+    expect(trigger).not.toHaveAttribute("aria-disabled");
+    await user.tab();
+    await user.keyboard("{ArrowDown}{Enter}");
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("blocks confirmation if a row action becomes disabled or is removed", async () => {
+    const user = userEvent.setup();
+    const remove = vi.fn();
+    const item = { id: "delete", label: "删除", destructive: true as const, onSelect: remove,
+      confirmation: { title: "删除项目 A", description: "不可撤销。", confirmLabel: "确认删除" } };
+    const view = render(<RowActionMenu label="项目操作" items={[item]} />);
+    await user.click(screen.getByRole("button", { name: "项目操作：更多" }));
+    await user.click(screen.getByRole("menuitem", { name: "删除" }));
+    for (const items of [[{ ...item, disabled: true }], []]) {
+      view.rerender(<RowActionMenu label="项目操作" items={items} />);
+      expect(screen.getByRole("alert")).toHaveTextContent("当前操作已不可用");
+      const confirm = screen.getByRole("button", { name: "确认删除" });
+      expect(confirm).toBeDisabled();
+      await user.click(confirm);
+      expect(remove).not.toHaveBeenCalled();
+    }
+    await user.click(screen.getByRole("button", { name: "取消" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });

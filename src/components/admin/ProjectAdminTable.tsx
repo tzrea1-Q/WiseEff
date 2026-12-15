@@ -211,11 +211,11 @@ export function ProjectAdminTable({
             ariaLabel: `采用定义修订 ${row.name}`, onSelect: () => onAdoptDefinitions(row.id) }] : []),
           ...(onConfigureReviewRoles ? [{ id: "review-roles", label: "审核角色", ariaLabel: `审核角色 ${row.name}`, onSelect: () => onConfigureReviewRoles(row.id) }] : []),
           { id: "edit", label: "编辑", ariaLabel: `编辑 ${row.name}`, onSelect: () => onEditProject(row.id) },
-          ...(onPreviewDeletion ? [{ id: "deletion-preview", label: "彻底删除…", ariaLabel: `彻底删除… ${row.name}`,
-            onSelect: () => onPreviewDeletion(row.id) }] : []),
           ...(onArchiveProject ? [{ id: "archive", label: row.status === "archived" ? "恢复项目" : "归档",
             ariaLabel: `${row.status === "archived" ? "恢复项目" : "归档"} ${row.name}`,
             onSelect: () => onArchiveProject(row.id, row.status !== "archived") }] : []),
+          ...(onPreviewDeletion ? [{ id: "deletion-preview", label: "彻底删除…", ariaLabel: `彻底删除… ${row.name}`,
+            destructive: true as const, onRequestConfirmation: () => onPreviewDeletion(row.id) }] : []),
           ...(!onPreviewDeletion ? [{ id: "delete", label: "删除", ariaLabel: `删除 ${row.name}`, disabled: row.canonicalOwned,
             descriptionId: row.canonicalOwned ? "canonical-project-retention-policy" : undefined,
             destructive: true as const, confirmation: projectDeleteConfirmation(row), onSelect: () => onDeleteProject(row.id) }] : [])
