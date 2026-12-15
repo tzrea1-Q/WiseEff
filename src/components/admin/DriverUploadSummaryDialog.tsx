@@ -1,3 +1,6 @@
+import { Button } from "antd";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { CircleX } from "lucide-react";
 
 import { ModalDialog } from "@/components/common/ModalDialog";
@@ -22,7 +25,7 @@ export function DriverUploadSummaryDialog({
   const hasUnregistered = summary.newUnregisteredCount > 0;
 
   return (
-    <ModalDialog
+    <DesignProvider><ModalDialog
       open
       onDismiss={onClose}
       className="submission-dialog param-admin-module-edit-dialog driver-upload-summary-dialog"
@@ -38,9 +41,9 @@ export function DriverUploadSummaryDialog({
                 已解析 <code>{fileName}</code> 中的 compatible，并与本组织已登记驱动对照（不做持久化报告）。
               </p>
             </div>
-            <button type="button" className="audit-dialog-close-icon" onClick={onClose} aria-label="关闭">
+            <Button {...actionStyle("ghost", "sm")} htmlType="button" className="audit-dialog-close-icon" onClick={onClose} aria-label="关闭">
               <CircleX size={22} strokeWidth={1.75} aria-hidden="true" />
-            </button>
+            </Button>
           </div>
 
           <div className="param-admin-module-edit-body driver-upload-summary-dialog__body">
@@ -96,23 +99,21 @@ export function DriverUploadSummaryDialog({
 
           <div className="param-admin-module-edit-actions">
             {hasUnregistered && onOpenUnregisteredQueue ? (
-              <button
-                type="button"
-                className="button"
+              <Button {...actionStyle("primary")} htmlType="button"
                 onClick={() => {
                   onOpenUnregisteredQueue();
                   onClose();
                 }}
               >
                 去处理未登记驱动
-              </button>
+              </Button>
             ) : null}
-            <button type="button" className="button subtle" onClick={onClose}>
+            <Button {...actionStyle("outline")} htmlType="button" onClick={onClose}>
               关闭
-            </button>
+            </Button>
           </div>
         </>
       )}
-    </ModalDialog>
+    </ModalDialog></DesignProvider>
   );
 }

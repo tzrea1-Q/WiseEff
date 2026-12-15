@@ -31,7 +31,7 @@ export type ConfigSetOpsSnapshot = {
 
 export type CreateConfigSetResult =
   | { ok: true; item: DtsConfigSet; message: string }
-  | { ok: false; kind: "validation" | "error"; message: string };
+  | { ok: false; kind: "validation" | "error" | "stale"; message: string };
 
 export type AddMemberResult =
   | {
@@ -69,7 +69,8 @@ export type ConfigSetOpsSession = ConfigSetOpsSnapshot & {
   create(
     projectId: string,
     input: { name: string; existingNames: string[] },
-    repo: Pick<DtsStructuredRepository, "createConfigSet">
+    repo: Pick<DtsStructuredRepository, "createConfigSet">,
+    isCurrent?: () => boolean
   ): Promise<CreateConfigSetResult>;
   addMember(
     projectId: string,
@@ -180,7 +181,9 @@ export function createConfigSetOpsSession(): ConfigSetOpsSession {
       emit();
     },
 
-    async create(projectId, input, repo) {
+    async create(projectId, input, repo, isCurrent = () => true) {
+      const stale = { ok: false, kind: "stale", message: "" } as const;
+      if (!isCurrent()) return stale;
       const trimmed = input.name.trim();
       if (!trimmed) {
         const message = "请先填写配置名称。";
@@ -200,11 +203,13 @@ export function createConfigSetOpsSession(): ConfigSetOpsSession {
       emit();
       try {
         const item = await repo.createConfigSet(projectId, { name: trimmed });
+        if (!isCurrent()) return stale;
         const message = `已创建配置「${item.name}」。`;
         lastMessage = message;
         emit();
         return { ok: true, item, message };
       } catch (err: unknown) {
+        if (!isCurrent()) return stale;
         const message = err instanceof Error ? err.message : "创建配置失败。";
         lastError = message;
         lastMessage = "";

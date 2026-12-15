@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { useMemo, useState, type ReactNode } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { DashboardState } from "@/application/parameters/dashboardState";
 import type { DashboardSummary, DashboardHotspot } from "@/domain/parameters/dashboardTypes";
 import { TopBarActionsContext } from "@/components/layout";
@@ -129,6 +130,69 @@ function renderPage(over: {
 }
 
 describe("ParameterHomePage", () => {
+  // Match the app suite's route preloading. The first Ant module transform
+  // should not consume the interaction wait for a paged result.
+  beforeAll(async () => { await import("./components/ProjectDestinationDialog"); });
+
+  it("drops revoked project scope for reads and actions without duplicate aggregate requests", async () => {
+    const onNavigate = vi.fn();
+    const onDashboardProjectChange = vi.fn();
+    const runtime = { loadSummary: vi.fn(), loadHotspots: vi.fn() };
+    const [first, second] = initialState.configDraft.projects;
+    const page = (projectScope: string | null, allowed: string) => {
+      const state = { ...initialState, activeRoleId: "hardware-user", users: initialState.users.map(user =>
+        user.id === initialState.currentUserId ? { ...user, roles: [{ projectId: allowed, roleId: user.roleId }] } : user
+      ) };
+      return <TopBarActionsHarness>
+        <ParameterHomePage state={state} dashboardState={buildDashboardState({ projectScope })}
+          dashboardRuntime={runtime} onDashboardWindowChange={vi.fn()} onDashboardDimensionChange={vi.fn()}
+          onDashboardOverviewScopeChange={vi.fn()} onDashboardProjectChange={onDashboardProjectChange} onNavigate={onNavigate} />
+      </TopBarActionsHarness>;
+    };
+    const view = render(page(first!.id, first!.id));
+    expect(runtime.loadSummary).toHaveBeenCalledWith(expect.objectContaining({ projectId: first!.id }));
+    expect(runtime.loadHotspots).toHaveBeenCalledWith(expect.objectContaining({ projectId: first!.id }));
+    view.rerender(page(first!.id, second!.id));
+    expect(onDashboardProjectChange).toHaveBeenCalledExactlyOnceWith(null);
+    expect(screen.getByRole("combobox", { name: "项目范围" })).toHaveTextContent("全部项目");
+    view.rerender(page(null, second!.id));
+    for (const load of [runtime.loadSummary, runtime.loadHotspots]) {
+      expect(load).toHaveBeenCalledTimes(2);
+      expect(load).toHaveBeenLastCalledWith(expect.objectContaining({ projectId: undefined }));
+    }
+    fireEvent.click(screen.getByRole("button", { name: /补充被退回的参数修改/ }));
+    expect(onNavigate).toHaveBeenCalledExactlyOnceWith("/parameter-changes?scope=mine");
+    fireEvent.click(screen.getByRole("button", { name: /继续未提交的参数草稿/ }));
+    const dialog = await screen.findByRole("dialog", { name: "选择要查看的项目" });
+    expect(within(dialog).queryByRole("button", { name: first!.name })).not.toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: second!.name }));
+    expect(onNavigate).toHaveBeenLastCalledWith(`/parameters?project=${second!.id}`);
+  });
+
+  it("shares the paged project search for aggregate drafts and isolates hotspot requests", async () => {
+    const user = userEvent.setup();
+    const onNavigate = vi.fn();
+    const runtime = { loadSummary: vi.fn(), loadHotspots: vi.fn() };
+    const projects = Array.from({ length: 1001 }, (_, index) => ({
+      ...initialState.configDraft.projects[0], id: `proj-${index}`, name: `测试项目 ${index}`, code: `CODE-${index}`
+    }));
+    const state = { ...initialState, activeRoleId: "hardware-user", configDraft: { ...initialState.configDraft, projects } };
+    const page = (dimension: DashboardState["dimension"]) => <TopBarActionsHarness>
+      <ParameterHomePage state={state} dashboardState={buildDashboardState({ dimension })}
+        dashboardRuntime={runtime} onDashboardWindowChange={vi.fn()} onDashboardDimensionChange={vi.fn()}
+        onDashboardOverviewScopeChange={vi.fn()} onDashboardProjectChange={vi.fn()} onNavigate={onNavigate} />
+    </TopBarActionsHarness>;
+    const view = render(page("project"));
+    view.rerender(page("module"));
+    expect(runtime.loadSummary).toHaveBeenCalledTimes(1);
+    expect(runtime.loadHotspots).toHaveBeenCalledTimes(2);
+    await user.click(screen.getByRole("button", { name: /继续未提交的参数草稿/ }));
+    await user.click(await screen.findByRole("combobox", { name: "选择项目" }));
+    expect(screen.getAllByRole("option")).toHaveLength(100);
+    await user.type(screen.getByRole("searchbox"), "CODE-1000");
+    await user.click(screen.getByRole("option", { name: "测试项目 1000" }));
+    expect(onNavigate).toHaveBeenCalledExactlyOnceWith("/parameters?project=proj-1000");
+  });
   it.each([
     ["hardware-user", "org-selected", "补充被退回的参数修改", "/parameter-changes", "mine"],
     ["software-committer", "org-selected", "处理待审阅参数变更", "/parameter-changes", "review"],
@@ -162,12 +226,12 @@ describe("ParameterHomePage", () => {
     expect(onNavigate).toHaveBeenCalledWith(`/parameter-changes?scope=${scope}`);
   });
 
-  it("still requires a project choice before editing aggregate drafts", () => {
+  it("still requires a project choice before editing aggregate drafts", async () => {
     const onNavigate = vi.fn();
     renderPage({ roleId: "hardware-user", onNavigate });
     fireEvent.click(screen.getByRole("button", { name: /继续未提交的参数草稿/ }));
     expect(onNavigate).not.toHaveBeenCalled();
-    const dialog = screen.getByRole("dialog", { name: "选择要查看的项目" });
+    const dialog = await screen.findByRole("dialog", { name: "选择要查看的项目" });
     const project = initialState.configDraft.projects[0];
     fireEvent.click(within(dialog).getByRole("button", { name: project.name }));
     expect(onNavigate).toHaveBeenCalledWith(`/parameters?project=${project.id}`);

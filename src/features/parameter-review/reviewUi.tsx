@@ -1,6 +1,5 @@
 import { Tag } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { type ChangeRequest, type ParameterSubmissionRound, type PrototypeState } from "@/domain/prototype/types";
 import { type ReactNode } from "react";
 
@@ -55,18 +54,12 @@ export function formatWorkflowDisplayText(text: string) {
 // drop-in replacement for this compact stat card.
 export function MetricCard({ title, value, trend, tone }: { title: string; value: string; trend: string; tone: "blue" | "teal" | "purple" }) {
   return (
-    <Card className={`metric-card ${tone}`} size="sm">
-      <CardHeader>
-        <CardDescription>{title}</CardDescription>
-        <CardTitle>{value}</CardTitle>
-      </CardHeader>
-      <CardContent>
-        <p>{trend}</p>
-        <div className="metric-bar">
-          <i />
-        </div>
-      </CardContent>
-    </Card>
+    <section className={`metric-card ${tone}`} aria-label={title}>
+      <span>{title}</span>
+      <strong>{value}</strong>
+      <p>{trend}</p>
+      <div className="metric-bar" aria-hidden="true"><i /></div>
+    </section>
   );
 }
 

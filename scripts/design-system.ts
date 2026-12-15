@@ -42,10 +42,14 @@ const surfaces = new Set([
   "src/components/admin/DebugNodeCatalogImportDialog.tsx",
   "src/components/admin/DebugNodeEditorDialog.tsx",
   "src/components/admin/DebugNodeLibraryTable.tsx",
+  "src/components/admin/DriverUploadSummaryDialog.tsx",
   "src/components/admin/LogRecordDrawer.tsx",
   "src/components/admin/MemberDetailsDialog.tsx",
   "src/components/admin/MemberOidcIdentityPanel.tsx",
   "src/components/admin/MemberOrganizationRolesPanel.tsx",
+  "src/components/admin/ModuleCreateDialog.tsx",
+  "src/components/admin/ModuleDefinitionForm.tsx",
+  "src/components/admin/ModuleEditDialog.tsx",
   "src/components/admin/OrganizationBridgePanel.tsx",
   "src/components/admin/PageInsightBar.tsx",
   "src/components/admin/ProjectAdminFormDialog.tsx",
@@ -64,6 +68,7 @@ const surfaces = new Set([
   "src/components/parameter-admin-next/ModuleStructureExport.tsx",
   "src/components/parameter-admin-next/ModuleStructureImport.tsx",
   "src/components/parameter-admin-next/ModuleStructureImportError.tsx",
+  "src/components/parameter-admin-next/ParamAdminEmptyState.tsx",
   "src/components/parameter-admin-next/ProjectDefinitionRevisionsPanel.tsx",
   "src/components/parameter-admin-next/ProjectReviewRolesPanel.tsx",
   "src/components/parameter-admin-next/ProjectValueBulkImportAction.tsx",
@@ -78,18 +83,24 @@ const surfaces = new Set([
   "src/components/parameter-topology/DtsNodeEnablementDialog.tsx",
   "src/components/parameter-topology/DtsParameterWorkbench.tsx",
   "src/components/parameter-topology/DtsParameterWorkbenchTable.tsx",
+  "src/components/parameter-topology/FieldInfoTip.tsx",
   "src/components/parameter-topology/JsonBindingPanel.tsx",
   "src/components/parameter-topology/ModuleAttributionRowActions.tsx",
   "src/components/parameter-topology/ModuleAttributionTree.tsx",
   "src/components/parameter-topology/ModuleMoveDialog.tsx",
   "src/components/parameter-topology/ParameterModuleMappingPanel.tsx",
+  "src/components/parameter-topology/ParameterSpecDetail.tsx",
   "src/components/parameter-topology/ProjectTopologyWorkspace.tsx",
   "src/components/parameter-topology/UnclassifiedRootViewDialog.tsx",
+  "src/components/parameter-topology/ValueShapeFields.tsx",
+  "src/components/parameters/ParameterInspectorDialog.tsx",
+  "src/components/parameters/StructuredValueEditor.tsx",
   "src/components/project-configuration-workbench/ProjectConfigurationWorkbench.tsx",
   "src/components/project-configuration-workbench/ProjectSourcePathsDialog.tsx",
   "src/components/project-configuration-workbench/SharedMemberPendingOperations.tsx",
   "src/components/project-configuration-workbench/WorkbenchBaselineDialogs.tsx",
   "src/components/project-configuration-workbench/WorkbenchBaselineDock.tsx",
+  "src/components/project-configuration-workbench/WorkbenchCandidateList.tsx",
   "src/components/project-configuration-workbench/WorkbenchCandidateSourceReviewDialog.tsx",
   "src/components/project-configuration-workbench/WorkbenchCanonicalConflictDecision.tsx",
   "src/components/project-configuration-workbench/WorkbenchCanonicalManualSyncDialog.tsx",
@@ -206,6 +217,7 @@ const surfaces = new Set([
   "src/features/parameter-catalog/DefinitionTable.tsx",
   "src/features/parameter-catalog/ProjectComparison.tsx",
   "src/features/parameter-catalog/ProjectConfigurations.tsx",
+  "src/features/parameter-home/components/ProjectDestinationDialog.tsx",
   "src/features/parameter-review/CanonicalBatchSubmitDialog.tsx",
   "src/features/parameter-review/CanonicalMemberRemovalReviewPanel.tsx",
   "src/features/parameter-review/CanonicalMemberRemovalSubmitDialog.tsx",
@@ -240,6 +252,12 @@ const components = new Set([
   "Button", "Checkbox", "Input", "InputNumber", "Radio", "Select", "Switch", "Form",
   "Table", "Tag", "Pagination", "Descriptions", "Steps", "Progress", "Tabs",
   "Alert", "Empty", "Result", "Skeleton", "Spin", "Flex", "Space", "Divider"
+]);
+
+const tooltipSurfaces = new Set([
+  "src/features/log-skills/SkillWorkspace.tsx",
+  "src/components/parameter-topology/FieldInfoTip.tsx",
+  "src/features/shared-dtsi/SharedDtsiPage.tsx"
 ]);
 
 // Each dense editor maps one native toggle over its bytes or visible lines.
@@ -281,7 +299,7 @@ export function scanDesignSystem(file: string, content: string): UiViolation[] {
           if (clause?.name || !bindings || !ts.isNamedImports(bindings) ||
               bindings.elements.some(item => {
                 const control = (item.propertyName ?? item.name).text;
-                if (control === "Tooltip" && file === "src/features/log-skills/SkillWorkspace.tsx") return false;
+                if (control === "Tooltip" && tooltipSurfaces.has(file)) return false;
                 return !item.isTypeOnly && !components.has(control);
               })) {
             report(specifier, "Use named approved controls only");

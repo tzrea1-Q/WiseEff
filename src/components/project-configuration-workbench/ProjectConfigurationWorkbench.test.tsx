@@ -3914,6 +3914,71 @@ describe("ProjectConfigurationWorkbench", () => {
     expect(screen.getByRole("complementary", { name: "配置检查器" })).toHaveAttribute("data-layout", "persistent");
   });
 
+  it.each([
+    { project: { ...PROJECT, id: "project-2" } },
+    { currentUserId: "other-user" },
+    { organizationId: "other-org" },
+    { canAdmin: false }
+  ])("discards pending creates after a scope change and return (%j)", async change => {
+    let complete!: () => void;
+    const pending = new Promise<void>(resolve => { complete = resolve; });
+    const createConfigSet = vi.fn(async () => {
+      await pending;
+      return { id: "cs-late", organizationId: "org-1", projectId: PROJECT.id, name: "late",
+        createdAt: "2026-08-07T12:00:00.000Z", updatedAt: "2026-08-07T12:00:00.000Z" };
+    });
+    const onNavigate = vi.fn();
+    const props = {
+      project: PROJECT, currentUserId: "actor", organizationId: "org-1", search: "", onNavigate,
+      listAuditEvents: vi.fn(async () => ({ items: [], nextCursor: null })),
+      dtsRepository: createDtsRepository({ listConfigSets: async () => [], createConfigSet }),
+      fileRepository: createFileRepository()
+    };
+    const page = (override: Partial<ProjectConfigurationWorkbenchProps> = {}) => <ToastProvider>
+      <ProjectConfigurationWorkbench {...props} {...override} />
+    </ToastProvider>;
+    const view = render(page());
+    await screen.findByText("项目还没有配置");
+    await openCreateConfigSetDialog();
+    fireEvent.change(screen.getByLabelText("配置名称"), { target: { value: "late" } });
+    fireEvent.click(screen.getByRole("button", { name: "创建配置" }));
+    expect(createConfigSet).toHaveBeenCalledTimes(1);
+    view.rerender(page(change));
+    expect(screen.queryByLabelText("配置名称")).not.toBeInTheDocument();
+    view.rerender(page());
+    await screen.findByText("项目还没有配置");
+    expect(screen.queryByLabelText("配置名称")).not.toBeInTheDocument();
+    await openCreateConfigSetDialog();
+    expect(screen.getByLabelText("配置名称")).toHaveValue("");
+    expect(screen.getByRole("button", { name: "创建配置" })).toBeEnabled();
+    await act(async () => { complete(); await pending; });
+    expect(screen.getByLabelText("配置名称")).toHaveValue("");
+    expect(screen.queryByText(/已创建配置.*late/)).not.toBeInTheDocument();
+    expect(screen.getByText("项目还没有配置")).toBeInTheDocument();
+    expect(onNavigate).not.toHaveBeenCalledWith(expect.stringContaining("cs-late"));
+  });
+
+  it("closes the import dialog when browser history switches projects", async () => {
+    const props = {
+      apiMode: true, search: "", onNavigate: vi.fn(),
+      listAuditEvents: vi.fn(async () => ({ items: [], nextCursor: null })),
+      dtsRepository: createDtsRepository({ listConfigSets: async () => [] }),
+      fileRepository: createFileRepository({ listFiles: async () => [] })
+    };
+    const page = (id: string) => <ToastProvider>
+      <ProjectConfigurationWorkbench {...props} project={{ ...PROJECT, id }} />
+    </ToastProvider>;
+    const view = render(page(PROJECT.id));
+    await screen.findByText("项目还没有配置");
+    const menu = await openSchemeMenu();
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "导入完整配置…" }));
+    expect(await screen.findByRole("heading", { name: "导入完整配置" })).toBeVisible();
+    view.rerender(page("project-2"));
+    expect(screen.queryByRole("heading", { name: "导入完整配置" })).not.toBeInTheDocument();
+    view.rerender(page(PROJECT.id));
+    expect(screen.queryByRole("heading", { name: "导入完整配置" })).not.toBeInTheDocument();
+  });
+
   it("creates a Config set from the empty project path with name validation and duplicate handling", async () => {
     const created = {
       id: "cs-board-a",
@@ -3944,6 +4009,7 @@ describe("ProjectConfigurationWorkbench", () => {
     expect(screen.queryByRole("button", { name: /^更新来源/ })).not.toBeInTheDocument();
 
     await openCreateConfigSetDialog();
+    await waitFor(() => expect(screen.getByLabelText("配置名称")).toHaveFocus());
     await userEvent.click(screen.getByRole("button", { name: "取消" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "配置" })).toHaveFocus());
     await openCreateConfigSetDialog();

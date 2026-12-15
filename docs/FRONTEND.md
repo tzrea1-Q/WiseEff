@@ -718,7 +718,9 @@ Use actionStyle on Ant buttons for intent, density and action markers. Set htmlT
 
 ### Parameter administration
 
-Keep the catalog URL and the current import draft as the sources of truth. Reset clears any pending search and the project filter together, then returns focus to search. Reuse DetailDrawer for module history. Keep the semantic project tree, grouped tables and domain pickers. Shared module creation and editing stay independent of the Ant runtime so that debugging can load separately.
+Keep the catalog URL and the current import draft as the sources of truth. Reset clears any pending search and the project filter together, then returns focus to search. Reuse DetailDrawer for module history. Keep the semantic project tree, grouped tables and domain pickers. ModuleAttributionTree and DebugModuleManagementDialog both open ModuleCreateDialog and ModuleEditDialog. Both features already load Ant on demand. Use their shared ModuleDefinitionForm with one controlled draft, accessible validation and discard protection.
+
+On the dashboard, lazy-load ProjectDestinationDialog for aggregate drafts. Offer direct actions for fewer than 20 authorized projects and ProjectSelectControl for larger sets. Keep project scope and API paging independent. SearchField in the knowledge picker only submits a search. Clear obsolete hits on failure, preserve the query and keep writes scoped to one definition and authorization state.
 
 Page the display only. BatchRegistrationTable renders 20 rows per page. Checkboxes select subjects for editing across pages, while explicit membership determines the registration request (up to 128 subjects). The parameter import wizard starts at 50 rows per page. Preserve all edits across pages, use stable IDs for submission, and move to the first affected page before focusing a validation error. Verify with at least one error outside the current page.
 

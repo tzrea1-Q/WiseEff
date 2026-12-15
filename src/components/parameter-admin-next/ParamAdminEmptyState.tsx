@@ -1,4 +1,7 @@
 import type { ReactNode } from "react";
+import { Button } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
+import { actionStyle } from "@/components/design-system/actionStyle";
 
 export type ParamAdminEmptyStateProps = {
   message: string;
@@ -23,9 +26,9 @@ export function ParamAdminEmptyState({
       {children}
       {actionLabel && onAction ? (
         <div className="param-admin-empty-actions">
-          <button type="button" className="button subtle" onClick={onAction}>
+          <DesignProvider><Button {...actionStyle("outline")} htmlType="button" onClick={onAction}>
             {actionLabel}
-          </button>
+          </Button></DesignProvider>
         </div>
       ) : null}
     </div>

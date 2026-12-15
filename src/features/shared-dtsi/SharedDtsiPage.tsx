@@ -14,8 +14,7 @@ import { SearchField } from "@/components/common/SearchField";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
 import { FilePicker } from "@/components/common/FileDropZone";
-import { Button, Checkbox, Input, type InputRef } from "antd";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { Button, Checkbox, Input, Tooltip, type InputRef } from "antd";
 import { ViewSwitch } from "@/components/ui/view-switch";
 import { TabPanel } from "@/components/ui/tab-panel";
 import { WorkbenchDtsEditor, type WorkbenchDtsEditorHandle, type WorkbenchDtsEditorSessions } from "@/components/project-configuration-workbench/WorkbenchDtsEditor";
@@ -140,9 +139,10 @@ function SharedDtsiTitle({name,draft=false}:{name:string;draft?:boolean}) {
     if(typeof ResizeObserver==="undefined") {const frame=requestAnimationFrame(update);window.addEventListener("resize",update);return()=>{cancelAnimationFrame(frame);window.removeEventListener("resize",update);};}
     const observer=new ResizeObserver(update);observer.observe(element);return()=>observer.disconnect();
   },[name]);
-  return <h1><TooltipProvider delayDuration={200}><Tooltip><TooltipTrigger asChild>
+  return <h1><Tooltip title={truncated ? name : null} placement="bottomLeft" trigger={["focus", "hover"]}
+    classNames={{ root: "shared-dtsi-title-tooltip" }} mouseEnterDelay={0.2}>
     <span ref={ref} className="shared-dtsi-title" tabIndex={truncated?0:undefined /* eslint-disable-line jsx-a11y/no-noninteractive-tabindex -- A truncated title must expose its tooltip to keyboard users. */}>{name}</span>
-  </TooltipTrigger>{truncated?<TooltipContent className="shared-dtsi-title-tooltip" side="bottom" align="start">{name}</TooltipContent>:null}</Tooltip></TooltipProvider>{draft?<span className="shared-dtsi-draft-label">草稿</span>:null}</h1>;
+  </Tooltip>{draft?<span className="shared-dtsi-draft-label">草稿</span>:null}</h1>;
 }
 
 export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,canProposeSource=false,canReviewSource=false,search, organizationId, currentUserId, onNavigate }: Props) {
@@ -872,7 +872,7 @@ export function SharedDtsiPage({ apiClient, canWrite, canCreateSubject=false,can
       <div className="shared-dtsi-editing-panels"><div className="shared-dtsi-settings">
       {preparing ? <section className="shared-dtsi-preparation" aria-labelledby="shared-dtsi-preparation-title"><div className="shared-dtsi-preparation-heading"><h2 id="shared-dtsi-preparation-title">发布准备</h2><Button {...actionStyle("outline", "sm")} htmlType="button" disabled={pending} onClick={()=>{setPreparing(false);setDescriptionMissing(false);previewButton.current?.focus();}}>返回编辑</Button></div><label className="shared-dtsi-change-description">版本说明<Input.TextArea data-slot="textarea" ref={descriptionInput} aria-label="版本说明" aria-invalid={Boolean(descriptionMissing || fieldError("changeDescription"))} aria-describedby={descriptionMissing || fieldError("changeDescription") ? "shared-description-error" : undefined} value={form.changeDescription} maxLength={1000} rows={2}
         placeholder="说明此共享版本的变更" readOnly={!canWrite} disabled={pending} onChange={event=>{edits.current+=1;setForm({...form,changeDescription:event.target.value});setDescriptionMissing(false);setSaved(null);}} />{descriptionMissing || fieldError("changeDescription") ? <span id="shared-description-error" role="alert">{descriptionMissing ? "请填写版本说明。" : fieldError("changeDescription")}</span> : null}</label></section> : null}
-      {canWrite?<SharedDtsiDependencies client={client} value={form.dependencies??[]} resourceId={draft?.resourceId} disabled={pending}
+      {canWrite?<SharedDtsiDependencies key={JSON.stringify([organizationId,currentUserId,selected])} client={client} value={form.dependencies??[]} resourceId={draft?.resourceId} disabled={pending}
         sourceHref={(resourceId,versionId)=>path(resourceId,{version:versionId,tab:"source"})}
         onChange={dependencies=>{edits.current+=1;setForm(current=>({...current,dependencies}));setPreview(null);setSaved(null);}} />:null}
       <SharedDtsiPlatformIncludes includes={form.platformIncludes}

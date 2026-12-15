@@ -1,4 +1,6 @@
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
+import { Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
 import type { ModuleImportance } from "@/domain/parameter-topology/moduleRegistry";
 import type { ParameterModuleDraft } from "@/powerManagementConfig";
 import { shouldShowFieldError } from "@/components/common/fieldValidation";
@@ -38,16 +40,24 @@ export function ModuleDefinitionForm({
   trailing?: ReactNode;
 }) {
   const [nameTouched, setNameTouched] = useState(false);
+  const nameErrorId = useId();
+  const descriptionId = useId();
+  const scopeId = useId();
   const nameError = getModuleNameError(module.name, existingNames, currentName);
   const visibleNameError = shouldShowFieldError(nameError, { touched: nameTouched, submitted: showErrors });
   const importanceVisible = showImportance;
 
   return (
-    <form className="param-module-def-form" onSubmit={(event) => event.preventDefault()}>
+    <DesignProvider><form className="param-module-def-form" onSubmit={(event) => {
+      event.preventDefault();
+      event.stopPropagation();
+    }}>
       {leading}
       <label>
         模块名称
-        <input
+        <Input
+          status={visibleNameError ? "error" : undefined}
+          aria-describedby={visibleNameError ? nameErrorId : undefined}
           aria-invalid={visibleNameError ? "true" : "false"}
           aria-label="模块名称"
           value={module.name}
@@ -55,7 +65,7 @@ export function ModuleDefinitionForm({
           onBlur={() => setNameTouched(true)}
           onChange={readOnly ? undefined : (event) => onChange({ name: event.target.value })}
         />
-        {visibleNameError ? <span className="field-error">{nameError}</span> : null}
+        {visibleNameError ? <span id={nameErrorId} role="alert" className="field-error">{nameError}</span> : null}
       </label>
       {importanceVisible ? (
         <label>
@@ -69,9 +79,10 @@ export function ModuleDefinitionForm({
           />
         </label>
       ) : null}
-      <label>
+      <label htmlFor={descriptionId}>
         展示描述
-        <textarea
+        <Input.TextArea
+          id={descriptionId}
           aria-label="模块展示描述"
           rows={2}
           value={module.description}
@@ -79,9 +90,10 @@ export function ModuleDefinitionForm({
           onChange={readOnly ? undefined : (event) => onChange({ description: event.target.value })}
         />
       </label>
-      <label>
+      <label htmlFor={scopeId}>
         适用范围
-        <textarea
+        <Input.TextArea
+          id={scopeId}
           aria-label="适用范围"
           rows={2}
           placeholder="说明该模块覆盖的业务范围与治理边界"
@@ -91,7 +103,7 @@ export function ModuleDefinitionForm({
         />
       </label>
       {trailing}
-    </form>
+    </form></DesignProvider>
   );
 }
 

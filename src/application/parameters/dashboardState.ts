@@ -27,6 +27,7 @@ export const initialDashboardState: DashboardState = {
 };
 
 export type DashboardAction =
+  | { type: "DASHBOARD_RESET_SCOPE" }
   | { type: "DASHBOARD_SET_WINDOW"; window: DashboardWindow }
   | { type: "DASHBOARD_SET_DIMENSION"; dimension: HotspotDimension }
   | { type: "DASHBOARD_SET_OVERVIEW_SCOPE"; scope: OverviewScope }
@@ -46,8 +47,13 @@ export function dashboardReducer(state: DashboardState, action: DashboardAction)
       return { ...state, dimension: action.dimension };
     case "DASHBOARD_SET_OVERVIEW_SCOPE":
       return { ...state, overviewScope: action.scope };
+    case "DASHBOARD_RESET_SCOPE":
+      return { ...initialDashboardState, window: state.window, dimension: state.dimension };
     case "DASHBOARD_SET_PROJECT":
-      return { ...state, projectScope: action.projectId };
+      return state.projectScope === action.projectId ? state : {
+        ...state, projectScope: action.projectId,
+        summary: initialDashboardState.summary, hotspots: initialDashboardState.hotspots
+      };
     case "DASHBOARD_SUMMARY_LOADING":
       return { ...state, summary: { ...state.summary, status: "loading", error: null } };
     case "DASHBOARD_SUMMARY_READY": {

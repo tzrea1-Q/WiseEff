@@ -204,7 +204,6 @@ export function ProjectConfigurationWorkbench({
   } | null>(null);
   const sharedDtsiClient = useMemo(() => apiClient ? createSharedDtsiClient(apiClient) : undefined, [apiClient]);
   const packageClient = useMemo(() => createConfigSetPackageClient(apiClient), [apiClient]);
-  const [packageImportOpen, setPackageImportOpen] = useState(false);
   const sharedImportScope = useMemo(() => ({currentUserId, organizationId, projectId:project.id, search, sharedDtsiClient}), [currentUserId, organizationId, project.id, search, sharedDtsiClient]);
   const currentSharedImport = useRef<object | null>(sharedImportScope);
   currentSharedImport.current = sharedImportScope;
@@ -301,7 +300,6 @@ export function ProjectConfigurationWorkbench({
     window.addEventListener("beforeunload", beforeUnload);
     return () => { window.removeEventListener("beforeunload", beforeUnload); void sourceEditSession.flush(); };
   }, [sourceDraftsDirty, sourceEditSession]);
-  const [createConfigSetOpen, setCreateConfigSetOpen] = useState(false);
   const [inspectorLevelOverride, setInspectorLevelOverride] = useState<InspectorLevel | null>(null);
   const [fileVersions, setFileVersions] = useState<ProjectParameterFileVersion[]>([]);
   const [versionsLoading, setVersionsLoading] = useState(false);
@@ -406,7 +404,6 @@ export function ProjectConfigurationWorkbench({
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const treeRegionRef = useRef<HTMLElement | null>(null);
   const workbenchBodyRef = useRef<HTMLElement | null>(null);
-  const [pendingAction, setPendingAction] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<PendingConfirmation | null>(null);
   const {
     facade: conflictLocateFacade,
@@ -414,11 +411,6 @@ export function ProjectConfigurationWorkbench({
     loading: conflictsLoading,
     error: conflictsError
   } = useConflictLocateFacade();
-  const {
-    session: configSetOpsSession,
-    lastError: opsError,
-    lastMessage: opsMessage
-  } = useConfigSetOpsSession();
   const {
     session: navigationSession,
     selectedNodePath,
@@ -811,6 +803,26 @@ export function ProjectConfigurationWorkbench({
   const [switchSharedMember,setSwitchSharedMember]=useState<DtsConfigSetMemberFile|null>(null);
   const [conversionSource,setConversionSource]=useState<{configRevisionId:string;fileId:string;fileVersionId:string;sourceName:string}|undefined>();
   const resolvedOrganizationId = organizationId ?? selectedConfigSet?.organizationId ?? null;
+  const commandScope = JSON.stringify([resolvedOrganizationId, currentUserId, project.id, apiMode, canAdmin, canEdit]);
+  const {
+    session: configSetOpsSession,
+    isCurrent: isCurrentCommand,
+    lastError: opsError,
+    lastMessage: opsMessage
+  } = useConfigSetOpsSession(commandScope);
+  const [dialog, setDialog] = useState<{
+    session: typeof configSetOpsSession;
+    kind: "create" | "import";
+  } | null>(null);
+  const activeDialog = dialog?.session === configSetOpsSession ? dialog.kind : null;
+  const createConfigSetOpen = activeDialog === "create";
+  const setCreateConfigSetOpen = (open: boolean) => {
+    if (isCurrentCommand()) setDialog(open ? { session: configSetOpsSession, kind: "create" } : null);
+  };
+  const openPackageImport = apiMode && canAdmin && !filesLoading && !filesError &&
+    !configSetsLoading && !configSetsError && !projectFiles.length
+    ? () => setDialog({ session: configSetOpsSession, kind: "import" })
+    : undefined;
   const selectedSourceLoaded = Boolean(selectedMember && sourceIdentity?.projectId === project.id && sourceIdentity.fileId === selectedMember.fileId
     && sourceIdentity.versionId === selectedMember.currentVersionId && !sourceLoading && !sourceError);
   const productOverlaySelected = selectedSourceLoaded && selectedMember?.format === "dts" && !selectedMember.sharedReference
@@ -1186,18 +1198,27 @@ export function ProjectConfigurationWorkbench({
   const ungroupedFiles = projectFiles.filter((item) => !memberIds.has(item.id)
     && !sourceWorkflowsByFileId[item.id]?.configSetId);
 
-  const [actionError, setActionError] = useState("");
+  const [actionStatus, setActionStatus] = useState<{
+    session: typeof configSetOpsSession;
+    pending: string | null;
+    error: string;
+  } | null>(null);
+  const activeAction = actionStatus?.session === configSetOpsSession ? actionStatus : null;
+  const pendingAction = activeAction?.pending ?? null;
+  const actionError = activeAction?.error ?? "";
   const runAction = useCallback(async (key: string, action: () => Promise<void>) => {
-    setPendingAction(key);
-    setActionError("");
+    if (!isCurrentCommand()) return;
+    setActionStatus({ session: configSetOpsSession, pending: key, error: "" });
     try {
       await action();
+      if (isCurrentCommand()) setActionStatus(null);
     } catch (error: unknown) {
-      setActionError(presentError(error, "操作未完成，请刷新来源状态后重试。"));
-    } finally {
-      setPendingAction(null);
+      if (isCurrentCommand()) setActionStatus({
+        session: configSetOpsSession, pending: null,
+        error: presentError(error, "操作未完成，请刷新来源状态后重试。")
+      });
     }
-  }, []);
+  }, [configSetOpsSession, isCurrentCommand]);
 
   const notifyMutation = useCallback(
     (message: string) => {
@@ -1397,6 +1418,7 @@ export function ProjectConfigurationWorkbench({
     dtsRepository,
     fileRepository,
     configSetOpsSession,
+    isCurrent: isCurrentCommand,
     workspaceLoadSession,
     navigationSession,
     conflictLocateFacade,
@@ -2079,7 +2101,7 @@ export function ProjectConfigurationWorkbench({
               pressed={inspectorOpen && inspectorLevel === "release"} disabled={!selectedConfigSet}
               onRetry={() => setReadinessRetry((value) => value + 1)} onOpenIssues={() => openInspector("release")} />}
         toolbar={(primaryAction) => <div className="configuration-workbench__toolbar-content">
-          <WorkbenchCommandBar primaryAction={primaryAction}
+          <WorkbenchCommandBar key={commandScope} primaryAction={primaryAction}
         project={project}
         onLeave={handleLeaveWorkbench}
         returnLabel={sharedUsageReturnPath?"项目使用":undefined}
@@ -2104,7 +2126,7 @@ export function ProjectConfigurationWorkbench({
         onProjectSources={canManageProjectSources ? openProjectSources : undefined}
         onPlatformBaseline={canManagePlatform ? () => openPlatform(selectedMember?.fileId) : undefined} platformBound={Boolean(platformVersionId)}
         onExportConfigSet={() => void runAction("export-config-set", exportSelectedConfigSet)}
-        onImportPackage={apiMode && !filesLoading && !filesError && !configSetsLoading && !configSetsError && !projectFiles.length ? () => setPackageImportOpen(true) : undefined}
+        onImportPackage={openPackageImport}
         onCreateConfigSet={submitCreateConfigSet}
       />
           <div className="configuration-workbench__viewbar">
@@ -2140,7 +2162,7 @@ export function ProjectConfigurationWorkbench({
         selectedConfigSet={selectedConfigSet ?? null}
         canAdmin={canAdmin}
         onCreateConfigSet={() => setCreateConfigSetOpen(true)}
-        onImportPackage={apiMode && !filesLoading && !filesError && !configSetsLoading && !configSetsError && !projectFiles.length ? () => setPackageImportOpen(true) : undefined}
+        onImportPackage={openPackageImport}
       />
         </>}
         navigator={<>
@@ -2416,13 +2438,17 @@ export function ProjectConfigurationWorkbench({
             sourceMode: null, version: null, candidate: null, baseline: null, node: null, property: null }));
         }} /> : null}
 
-      {packageImportOpen && apiMode && canAdmin ? <WorkbenchPackageImportDialog key={`${resolvedOrganizationId}:${project.id}`} projectId={project.id} client={packageClient}
+      {activeDialog === "import" && apiMode && canAdmin ? <WorkbenchPackageImportDialog projectId={project.id} client={packageClient}
         onRebind={canManageProjectSources && selectedConfigSet ? file => {
-          setPackageImportOpen(false); setSourceArchive(file); setProjectSourceScope(platformScope);
+          if (!isCurrentCommand()) return;
+          setDialog(null); setSourceArchive(file); setProjectSourceScope(platformScope);
         } : undefined}
-        onDismiss={() => setPackageImportOpen(false)} onApplied={async result => {
-          workspaceLoadSession.setConfigSets(await dtsRepository.listConfigSets(project.id));
-          setPackageImportOpen(false); workspaceLoadSession.retryConfigSets(); workspaceLoadSession.retryFiles(); workspaceLoadSession.retryMembers();
+        onDismiss={() => setDialog(null)} onApplied={async result => {
+          if (!isCurrentCommand()) return;
+          const updated = await dtsRepository.listConfigSets(project.id);
+          if (!isCurrentCommand()) return;
+          workspaceLoadSession.setConfigSets(updated);
+          setDialog(null); workspaceLoadSession.retryConfigSets(); workspaceLoadSession.retryFiles(); workspaceLoadSession.retryMembers();
           workspaceLoadSession.retrySource(); workspaceLoadSession.retryStructure();
           if (topologyRepository) void revisionGate.session.load(project.id, result.configSetId, topologyRepository);
           onNavigate(formatWorkbenchPath(project.id, canvasSearch, { configSet: result.configSetId, file: result.fileIds[0]??null,

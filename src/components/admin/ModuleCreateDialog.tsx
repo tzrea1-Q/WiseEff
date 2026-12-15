@@ -1,3 +1,6 @@
+import { Button } from "antd";
+import { actionStyle } from "@/components/design-system/actionStyle";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { CircleX } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { ModuleImportance } from "@/domain/parameter-topology/moduleRegistry";
@@ -66,7 +69,7 @@ export function ModuleCreateDialog({
     else onCancel();
   };
   return (
-    <>
+    <DesignProvider>
     <ModalDialog
       open={!confirmDiscard}
       onDismiss={busy ? undefined : requestClose}
@@ -82,9 +85,9 @@ export function ModuleCreateDialog({
             <h2 id={titleId}>{title}</h2>
             <p id={descriptionId}>{description}</p>
           </div>
-          <button type="button" className="audit-dialog-close-icon" onClick={requestClose} disabled={busy} aria-label="关闭">
+          <Button {...actionStyle("ghost", "sm")} htmlType="button" className="audit-dialog-close-icon" onClick={requestClose} disabled={busy} aria-label="关闭">
             <CircleX size={22} strokeWidth={1.75} aria-hidden="true" />
-          </button>
+          </Button>
         </div>
 
         <div className="param-admin-module-edit-body">
@@ -105,12 +108,10 @@ export function ModuleCreateDialog({
           </p>
         ) : null}
         <div className="dialog-actions">
-          <button className="button subtle" type="button" disabled={busy} onClick={requestClose}>
+          <Button {...actionStyle("outline")} htmlType="button" disabled={busy} onClick={requestClose}>
             取消
-          </button>
-          <button
-            className="button primary"
-            type="button"
+          </Button>
+          <Button {...actionStyle("primary")} htmlType="button"
             disabled={!canCreate || busy}
             onClick={() => {
               if (!canCreate || busy) {
@@ -125,7 +126,7 @@ export function ModuleCreateDialog({
             }}
           >
             {busy ? "创建中…" : "创建"}
-          </button>
+          </Button>
         </div>
         </>
       )}
@@ -134,6 +135,6 @@ export function ModuleCreateDialog({
       description="未保存的模块内容将丢失。可以继续填写，或放弃并返回。"
       confirmLabel="放弃修改" cancelLabel="继续编辑"
       onCancel={() => setConfirmDiscard(false)} onConfirm={onCancel} />
-    </>
+    </DesignProvider>
   );
 }

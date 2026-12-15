@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { FieldInfoTip } from "./FieldInfoTip";
+import { Input } from "antd";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { SelectControl } from "@/components/common/SelectControl";
 import {
   VALUE_SHAPE_OPTIONS,
@@ -160,7 +162,7 @@ export function ValueShapeFields({
     units != null ? (
       <FieldShell className={fieldClassName}>
         <FieldLabel htmlFor={unitsId} label="单位" description={descriptions?.units} />
-        <input
+        <Input
           id={unitsId}
           aria-label="单位"
           value={units.value}
@@ -173,7 +175,7 @@ export function ValueShapeFields({
     ) : null;
 
   return (
-    <div className="param-admin-value-shape-layout">
+    <DesignProvider><div className="param-admin-value-shape-layout">
       {inferError ? (
         <span className="form-error param-admin-value-shape-infer-error" role="status">
           {inferError}
@@ -200,7 +202,7 @@ export function ValueShapeFields({
         {showCellFields ? (
           <FieldShell className={fieldClassName}>
             <FieldLabel htmlFor={bitsId} label="位宽" description={descriptions?.bits} />
-            <input
+            <Input
               id={bitsId}
               aria-label="位宽"
               type="number"
@@ -230,7 +232,7 @@ export function ValueShapeFields({
               label="每组数值个数"
               description={descriptions?.cellsPerGroup}
             />
-            <input
+            <Input
               id={cellsPerGroupId}
               aria-label="每组数值个数"
               type="number"
@@ -260,7 +262,7 @@ export function ValueShapeFields({
               label="字节长度"
               description={descriptions?.bytesLength}
             />
-            <input
+            <Input
               id={bytesLengthId}
               aria-label="字节长度"
               type="number"
@@ -284,6 +286,6 @@ export function ValueShapeFields({
       {!showCellFields && kind !== "bytes" && unitsField ? (
         <div className="param-admin-value-shape-row">{unitsField}</div>
       ) : null}
-    </div>
+    </div></DesignProvider>
   );
 }
