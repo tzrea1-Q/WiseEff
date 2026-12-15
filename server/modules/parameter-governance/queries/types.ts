@@ -88,6 +88,7 @@ export type CatalogRegistrationProjection =
   | {
       readonly status: RegistrationHttpStatus;
       readonly id: string;
+      readonly displayAlias?: string;
       readonly method: RegistrationHttpMethod;
       readonly placement: GovernancePlacementRecord;
     };

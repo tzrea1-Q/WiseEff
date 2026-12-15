@@ -5,7 +5,8 @@ import { createRouter } from "../../../shared/http/router";
 import { registerCatalogReadRoutes } from "./routes";
 
 import { DriverCompatible, PropertyKey, type CurrentCatalogSnapshot, type CatalogSubjectDetailSnapshot, type CatalogSnapshot, type DefinitionContentDigest, type DefinitionRevisionSnapshot, type ParameterDefinitionSnapshot } from "../../catalog-kernel/interface";
-import { CapturedCatalogSnapshot } from "../../catalog-kernel/runtime/currentSnapshot";
+import { mapCatalogSubject, mapDefinitionRevision } from "./dto";
+import { CapturedCatalogSnapshot, readDefinitionContent } from "../../catalog-kernel/runtime/currentSnapshot";
 import {
   CATALOG_RELEASE_HEADER,
   catalogDocumentResponseSchema,
@@ -101,6 +102,16 @@ const subject: CatalogSubjectDetailSnapshot = {
   ],
   definitionCounts: { active: 2, deprecated: 0, retired: 0 },
 };
+
+it("preserves the brief description and searchable registration metadata on readback", () => {
+  const revision = mapDefinitionRevision({ ...selectedRevision, content: readDefinitionContent({
+    description: "输入电流", documentation: "工程说明", valueSchema: { type: "integer" },
+  }) });
+  expect(revision).toMatchObject({ description: "输入电流", documentation: "工程说明" });
+  expect(mapDefinitionRevision(selectedRevision)).not.toHaveProperty("description");
+  expect(mapCatalogSubject(subject, { status: "active", id: "registered", displayAlias: "充电泵" }))
+    .toMatchObject({ recognitionSelectors: ["acme,power"], registration: { displayAlias: "充电泵" } });
+});
 
 const otherSubject = {
   ...subject,

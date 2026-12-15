@@ -206,6 +206,8 @@ const surfaces = new Set([
   "src/features/parameter-catalog-governance/CatalogOrganizationSurface.tsx",
   "src/features/parameter-catalog-governance/ClaimedOwnerPublicationDialog.tsx",
   "src/features/parameter-catalog-governance/DefinitionEditorBody.tsx",
+  "src/features/parameter-catalog-governance/DefinitionDraftPicker.tsx",
+  "src/features/parameter-catalog-governance/DefinitionFields.tsx",
   "src/features/parameter-catalog-governance/DefinitionImportDialog.tsx",
   "src/features/parameter-catalog-governance/DefinitionLifecycleDialog.tsx",
   "src/features/parameter-catalog-governance/DefinitionRevisionReview.tsx",

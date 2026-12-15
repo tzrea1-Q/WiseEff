@@ -288,6 +288,7 @@ const mapProjection = (
     value: {
       status,
       id: row.id,
+      ...(row.display_alias ? { displayAlias: row.display_alias } : {}),
       method,
       placement: placement.value,
     },

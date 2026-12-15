@@ -75,6 +75,9 @@ export function mapCatalogSubject(
 ): ReturnType<typeof catalogSubjectDtoSchema.parse> {
   const ownerSubjectId = (options.organizationOwnership && registration.status !== "unregistered" ? registration.placement?.ownerSubjectId : undefined) ?? subject.owner;
   const aliases = "aliases" in subject ? subject.publishedAliases ?? subject.aliases : [];
+  const selector = subject.membership.selector;
+  const recognitionSelectors = (selector.kind === "driver-compatible" ? selector.values : [selector.value])
+    .filter(value => String(value) !== String(subject.canonicalKey));
   return catalogSubjectDtoSchema.parse({
     id: subject.id,
     ...(ownerSubjectId ? { ownerSubjectId } : {}),
@@ -82,6 +85,7 @@ export function mapCatalogSubject(
     ...(subject.canonicalKind && subject.canonicalKind !== subject.kind ? { canonicalType: subject.canonicalKind } : {}),
     canonicalName: subject.canonicalKey,
     aliases: subjectAliases(subject),
+    ...(recognitionSelectors.length ? { recognitionSelectors } : {}),
     ...(aliases.length ? { formalAliases: aliases.map(alias => ({ selector: aliasValue(alias), status: alias.membership.lifecycle })) } : {}),
     membership: {
       status: subject.membership.lifecycle,
@@ -106,6 +110,7 @@ export function mapDefinitionRevision(
     contentDigest: revision.contentDigest,
     ...(revision.content.successorDefinitionId ? { successorDefinitionId: revision.content.successorDefinitionId } : {}),
     displayName: revision.content.displayName ?? "",
+    ...(revision.content.description.kind === "present" ? { description: revision.content.description.value } : {}),
     valueShape: revision.content.valueShape,
     constraints: revision.content.constraints,
     documentation: optionalString(revision.content.documentation),

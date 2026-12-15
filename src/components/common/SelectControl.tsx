@@ -5,6 +5,7 @@ import { SelectionOption, SelectionPopup, SelectionResults } from "./ProjectTree
 export type SelectOption<Value extends string = string> = {
   value: Value;
   label: ReactNode;
+  searchText?: string;
   disabled?: boolean;
   /** Retain the selected label without offering this value in the menu. */
   hidden?: boolean;
@@ -31,6 +32,8 @@ export type SelectControlProps<Value extends string> = {
   disabled?: boolean;
   /** Keep a dedicated search field above the trigger, even for short lists. */
   externalSearch?: boolean;
+  /** Always include a search box inside the menu, even for short lists. */
+  searchInPopup?: boolean;
 };
 
 function labelText(label: ReactNode): string {
@@ -40,17 +43,18 @@ function labelText(label: ReactNode): string {
 }
 
 function matches(option: SelectOption, query: string) {
-  return !query || option.value.toLocaleLowerCase().includes(query) || labelText(option.label).toLocaleLowerCase().includes(query);
+  return !query || option.value.toLocaleLowerCase().includes(query) || labelText(option.label).toLocaleLowerCase().includes(query) ||
+    Boolean(option.searchText?.toLocaleLowerCase().includes(query));
 }
 
 // A short list retains the existing typeahead and compact trigger. Radix Select
 // mounts even its closed options, so use the shared paged popup for long lists.
 export function SelectControl<Value extends string>(props: SelectControlProps<Value>) {
-  if (props.externalSearch || props.options.length >= 20) return <FilteredSelect {...props} />;
+  if (props.searchInPopup || props.externalSearch || props.options.length >= 20) return <FilteredSelect {...props} />;
   return <ShortSelect {...props} />;
 }
 
-function FilteredSelect<Value extends string>({ options, onValueChange, externalSearch, ...trigger }: SelectControlProps<Value>) {
+function FilteredSelect<Value extends string>({ options, onValueChange, externalSearch, searchInPopup: _searchInPopup, ...trigger }: SelectControlProps<Value>) {
   const selected = useMemo(() => options.find(item => item.value === trigger.value), [options, trigger.value]);
   const label = trigger.ariaLabel ?? "选项";
   return <SelectionPopup {...trigger} hasSelection={!!selected} selectedLabel={selected?.label}

@@ -45331,6 +45331,9 @@
                         "displayName": {
                           "type": "string"
                         },
+                        "description": {
+                          "type": "string"
+                        },
                         "valueShape": {
                           "type": "object",
                           "properties": {
@@ -45484,6 +45487,9 @@
                                 "automatic",
                                 "review"
                               ]
+                            },
+                            "displayAlias": {
+                              "type": "string"
                             },
                             "placement": {
                               "type": "object",
@@ -45683,6 +45689,9 @@
                             "type": "string"
                           },
                           "displayName": {
+                            "type": "string"
+                          },
+                          "description": {
                             "type": "string"
                           },
                           "valueShape": {
@@ -46070,6 +46079,9 @@
                           "displayName": {
                             "type": "string"
                           },
+                          "description": {
+                            "type": "string"
+                          },
                           "valueShape": {
                             "type": "object",
                             "properties": {
@@ -46223,6 +46235,9 @@
                                   "automatic",
                                   "review"
                                 ]
+                              },
+                              "displayAlias": {
+                                "type": "string"
                               },
                               "placement": {
                                 "type": "object",
@@ -46422,6 +46437,9 @@
                               "type": "string"
                             },
                             "displayName": {
+                              "type": "string"
+                            },
+                            "description": {
                               "type": "string"
                             },
                             "valueShape": {
@@ -96304,6 +96322,12 @@
                     "type": "string"
                   }
                 },
+                "recognitionSelectors": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
                 "formalAliases": {
                   "type": "array",
                   "items": {
@@ -96384,6 +96408,9 @@
                             "automatic",
                             "review"
                           ]
+                        },
+                        "displayAlias": {
+                          "type": "string"
                         },
                         "placement": {
                           "type": "object",
@@ -96549,6 +96576,12 @@
                   "type": "string"
                 }
               },
+              "recognitionSelectors": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
               "formalAliases": {
                 "type": "array",
                 "items": {
@@ -96629,6 +96662,9 @@
                           "automatic",
                           "review"
                         ]
+                      },
+                      "displayAlias": {
+                        "type": "string"
                       },
                       "placement": {
                         "type": "object",
@@ -96793,6 +96829,9 @@
                     "displayName": {
                       "type": "string"
                     },
+                    "description": {
+                      "type": "string"
+                    },
                     "valueShape": {
                       "type": "object",
                       "properties": {
@@ -96946,6 +96985,9 @@
                             "automatic",
                             "review"
                           ]
+                        },
+                        "displayAlias": {
+                          "type": "string"
                         },
                         "placement": {
                           "type": "object",
@@ -97167,6 +97209,9 @@
                   "displayName": {
                     "type": "string"
                   },
+                  "description": {
+                    "type": "string"
+                  },
                   "valueShape": {
                     "type": "object",
                     "properties": {
@@ -97320,6 +97365,9 @@
                           "automatic",
                           "review"
                         ]
+                      },
+                      "displayAlias": {
+                        "type": "string"
                       },
                       "placement": {
                         "type": "object",
@@ -98285,6 +98333,9 @@
                 "displayName": {
                   "type": "string"
                 },
+                "description": {
+                  "type": "string"
+                },
                 "valueShape": {
                   "type": "object",
                   "properties": {
@@ -98442,6 +98493,9 @@
                 "type": "string"
               },
               "displayName": {
+                "type": "string"
+              },
+              "description": {
                 "type": "string"
               },
               "valueShape": {

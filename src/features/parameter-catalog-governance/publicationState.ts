@@ -1,3 +1,4 @@
+import { definitionSchemaOf, emptySchemaDraft, type SchemaDraft } from "./definitionSchema";
 import type { CatalogAuthorizedAction, CatalogActorKind } from "@/application/parameter-catalog/authority";
 import { isCatalogActionEnabled } from "@/application/parameter-catalog/authority";
 import type { CatalogDomainState } from "@/application/parameter-catalog/states";
@@ -5,7 +6,7 @@ import { catalogStateFromFailure } from "@/application/parameter-catalog/states"
 import { catalogErrorCopy } from "@/features/parameter-catalog/copy";
 import { parseDtsValue } from "@/domain/parameter-topology/parseDtsValue";
 import {
-  dtsExampleIssue, dtsExampleMessages, dtsExampleToJson, MAX_DTS_EXAMPLE_CHARS, MAX_DTS_EXAMPLES, normalizeDtsExample
+  dtsExampleIssue, dtsExampleMessages, dtsExampleToJson, exampleMatchesSchema, MAX_DTS_EXAMPLE_CHARS, MAX_DTS_EXAMPLES, normalizeDtsExample
 } from "@/domain/parameter-catalog/dtsExamples";
 import type {
   CatalogCreatePublicationCandidateRequest,
@@ -77,6 +78,9 @@ export type PublicationDraft = {
   documentation: string;
   /** Optional author description, distinct from long-form documentation. */
   description: string;
+  schema?: SchemaDraft;
+  clearDescription?: boolean;
+  /** Older stored jobs only carry the preset and scalar bounds. */
   valueType: PublicationValueType;
   minimum: string;
   maximum: string;
@@ -225,7 +229,9 @@ export function fingerprintPublicationDraft(draft: PublicationDraft): string {
     reviseClass: draft.reviseClass,
     propertyKey: draft.propertyKey.trim(),
     displayName: draft.displayName.trim(),
-    documentation: draft.documentation.trim(),
+    documentation: draft.documentation,
+    description: draft.description,
+    schema: draft.schema,
     valueType: draft.valueType,
     minimum: draft.minimum.trim(),
     maximum: draft.maximum.trim(),
@@ -266,15 +272,6 @@ export function canExecutePublicationAction(
   return isCatalogActionEnabled(actor, action, state, permissions);
 }
 
-function parseOptionalNumber(value: string): number | undefined {
-  const trimmed = value.trim();
-  if (!trimmed) {
-    return undefined;
-  }
-  const parsed = Number(trimmed);
-  return Number.isFinite(parsed) ? parsed : undefined;
-}
-
 function parseExamples(value: string, valueType: PublicationValueType): Array<number | string> | undefined {
   const parts = value
     .split(/[,\n]/u)
@@ -292,61 +289,28 @@ function parseExamples(value: string, valueType: PublicationValueType): Array<nu
   });
 }
 
-export function publicationValueTypeLabel(type: PublicationValueType): string {
-  switch (type) {
-    case "integer":
-      return publicationCopy.valueTypeInteger;
-    case "number":
-      return publicationCopy.valueTypeNumber;
-    case "string":
-      return publicationCopy.valueTypeString;
-    case "boolean":
-      return publicationCopy.valueTypeBoolean;
-    case "empty":
-      return publicationCopy.valueTypeEmpty;
-    case "u32-array":
-      return publicationCopy.valueTypeU32Array;
-    case "string-list":
-      return publicationCopy.valueTypeStringList;
-    case "bytes":
-      return publicationCopy.valueTypeBytes;
-    case "phandle-list":
-      return publicationCopy.valueTypePhandleList;
-    case "mixed":
-      return publicationCopy.valueTypeMixed;
+/** Preserve existing presets when reopening jobs saved before the recursive editor. */
+export function publicationSchemaDraft(draft: Pick<PublicationDraft, "schema" | "valueType" | "minimum" | "maximum">): SchemaDraft {
+  if (draft.schema) return draft.schema;
+  switch (draft.valueType) {
+    case "bytes": return emptySchemaDraft("string");
+    case "phandle-list": return emptySchemaDraft("array");
+    case "u32-array": return { ...emptySchemaDraft("array"), items: { ...emptySchemaDraft("integer"), lower: "0" } };
+    case "string-list": return { ...emptySchemaDraft("array"), items: emptySchemaDraft("string") };
+    case "mixed": return { ...emptySchemaDraft("mixed"), description: "mixed" };
+    default: return { ...emptySchemaDraft(draft.valueType), lower: draft.minimum, upper: draft.maximum };
   }
 }
 
-export function valueSchemaOf(draft: Pick<PublicationDraft, "valueType" | "minimum" | "maximum">): PublicationValueSchema {
-  if (draft.valueType === "boolean") {
-    return { type: "boolean" as const };
-  }
-  if (draft.valueType === "empty") {
-    return { type: "null" as const };
-  }
-  if (draft.valueType === "string" || draft.valueType === "bytes") {
-    return { type: "string" as const };
-  }
-  if (draft.valueType === "string-list") {
-    return { type: "array" as const, items: { type: "string" as const } };
-  }
-  if (draft.valueType === "u32-array") {
-    return { type: "array" as const, items: { type: "integer" as const, minimum: 0 } };
-  }
-  if (draft.valueType === "phandle-list") {
-    return { type: "array" as const };
-  }
-  if (draft.valueType === "mixed") {
-    return { description: "mixed" };
-  }
-  return {
-    type: draft.valueType,
-    ...(parseOptionalNumber(draft.minimum) !== undefined ? { minimum: parseOptionalNumber(draft.minimum) } : {}),
-    ...(parseOptionalNumber(draft.maximum) !== undefined ? { maximum: parseOptionalNumber(draft.maximum) } : {})
-  };
+export function exampleValueType(schema: SchemaDraft): PublicationValueType {
+  if (schema.shape !== "array") return schema.shape;
+  return schema.items?.shape === "string" ? "string-list" : "u32-array";
 }
 
-/** Comments are DTS whitespace; quoted comment markers remain literal string data. */
+export function valueSchemaOf(draft: PublicationDraft) {
+  return definitionSchemaOf(publicationSchemaDraft(draft));
+}
+
 function stripDtsExampleComments(source: string): string {
   let result = "";
   let inString = false;
@@ -380,7 +344,8 @@ export function parsePublicationExamples(draft: PublicationDraft, schema?: Publi
   if (input.startsWith("[")) {
     try {
       const parsed: unknown = JSON.parse(input);
-      if (Array.isArray(parsed) && !(draft.valueType === "bytes" && parsed.every((value) => typeof value === "number"))) return parsed;
+      if (Array.isArray(parsed) && !((draft.valueType === "bytes" || draft.valueType === "string") &&
+        parsed.length && parsed.every((value) => typeof value === "number"))) return parsed;
     } catch {
       // A DTS byte literal also starts with '['; the DTS parser validates it below.
     }
@@ -402,7 +367,7 @@ export function parsePublicationExamples(draft: PublicationDraft, schema?: Publi
       const targetType = schema ? ("type" in schema ? schema.type : "mixed") : draft.valueType;
       const grouped = schema && "type" in schema && schema.type === "array" && schema.items &&
         "type" in schema.items && schema.items.type === "array";
-      return [dtsExampleToJson({ value, raw }, targetType, grouped)];
+      return [dtsExampleToJson({ value, raw }, value.kind === "bytes" && targetType === "string" ? "bytes" : targetType, grouped)];
     } catch {
       throw new Error(publicationCopy.invalidExamples);
     }
@@ -415,6 +380,7 @@ export function parsePublicationExamples(draft: PublicationDraft, schema?: Publi
     const values = tokens
       .map((token) => (token === "true" || token === "1" ? true : token === "false" || token === "0" ? false : null))
       .filter((value): value is boolean => value !== null);
+    if (values.length !== tokens.length) throw new Error(publicationCopy.invalidExamples);
     return values.length > 0 ? values : undefined;
   }
   const scalarType: PublicationValueType =
@@ -431,6 +397,15 @@ export function parsePublicationExamples(draft: PublicationDraft, schema?: Publi
     return [parsed];
   }
   return parsed;
+}
+
+export function validatedExamples(draft: PublicationDraft, schema: PublicationValueSchema) {
+  const examples = parsePublicationExamples(draft, schema);
+  if (examples && examples.length > 8) throw new Error("最多填写 8 个示例。");
+  if (examples?.some(example => !exampleMatchesSchema(schema, example))) {
+    throw new Error("示例不符合取值类型或约束，请更新或清空现有示例。");
+  }
+  return examples;
 }
 
 export function publicationDtsExampleError(text: string, propertyKey: string, schema: PublicationValueSchema): string | undefined {
@@ -452,14 +427,14 @@ export function parsePublicationDtsExamples(draft: PublicationDraft, schema = va
 
 export function definitionContentOf(draft: PublicationDraft, revisionSchema?: PublicationValueSchema) {
   const valueSchema = revisionSchema ?? valueSchemaOf(draft);
-  const examples = parsePublicationExamples(draft, revisionSchema);
+  const examples = validatedExamples(draft, valueSchema);
   const dtsExamples = parsePublicationDtsExamples(draft, valueSchema);
   const unit = draft.unit.trim();
-  const description = draft.description.trim();
+  const description = draft.description;
   return {
     displayName: draft.displayName.trim(),
     documentation: draft.documentation,
-    ...(description ? { description } : {}),
+    ...(description.trim() ? { description } : {}),
     ...(unit ? { unit } : {}),
     valueSchema,
     ...(draft.subjectKind !== "configuration-schema" && draft.supportsDtsHotReload !== undefined
@@ -472,6 +447,7 @@ export function definitionContentOf(draft: PublicationDraft, revisionSchema?: Pu
 function definitionRevisionContentOf(draft: PublicationDraft, valueSchema?: PublicationValueSchema) {
   return {
     ...definitionContentOf(draft, valueSchema),
+    ...(draft.clearDescription ? { description: null } : {}),
     ...(!draft.unit.trim() ? { unit: null } : {}),
     ...(!draft.examples.trim() ? { examples: null } : {}),
     ...(draft.subjectKind !== "configuration-schema" && draft.dtsExamples?.length === 0 ? { dtsExamples: null } : {})
@@ -479,14 +455,14 @@ function definitionRevisionContentOf(draft: PublicationDraft, valueSchema?: Publ
 }
 
 export function buildCreateDefinitionChangeSet(
-  draft: PublicationDraft
+  draft: PublicationDraft, schema?: PublicationValueSchema
 ): CatalogCreatePublicationCandidateRequest["changeSet"] {
   return [
     {
       op: "create-definition",
       subjectId: draft.subjectId,
       propertyKey: draft.propertyKey.trim(),
-      content: definitionContentOf(draft)
+      content: definitionContentOf(draft, schema)
     }
   ];
 }
@@ -537,7 +513,7 @@ export function buildPublicationChangeSet(
       }
     ];
   }
-  return buildCreateDefinitionChangeSet(draft);
+  return buildCreateDefinitionChangeSet(draft, revisionSchema);
 }
 
 export function publicationPreviewIsStale(savedFingerprint: string | null, draft: PublicationDraft): boolean {
@@ -645,6 +621,7 @@ const FIELD_COPY: Record<string, { input: keyof PublicationDraft; message: strin
   propertyKey: { input: "propertyKey", message: "属性键不符合规范，请调整后重试。" },
   "changeSet.propertyKey": { input: "propertyKey", message: "属性键不符合规范，请调整后重试。" },
   displayName: { input: "displayName", message: "显示名称无效。" },
+  description: { input: "description", message: "简述无效，最多填写 512 个字符。" },
   documentation: { input: "documentation", message: "说明无效。" },
   unit: { input: "unit", message: "所选单位不受支持。" },
   valueSchema: { input: "valueType", message: "取值类型或约束不受支持。" },

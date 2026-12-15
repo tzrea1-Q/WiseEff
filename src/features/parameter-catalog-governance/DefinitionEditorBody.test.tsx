@@ -163,6 +163,23 @@ describe("DefinitionEditorBody", () => {
     expect(screen.getByRole("link", { name: "查看已有定义" })).toHaveAttribute("href", "?subjectId=csub_existing&definitionId=pdef_existing");
   });
 
+  it("reads and explicitly clears the brief description independently from documentation", async () => {
+    const ports = createMockCatalogPorts({ scenario: "ready" });
+    const preview = vi.spyOn(ports.catalog, "createPublicationCandidate");
+    render(<DefinitionEditorBody authoringAllowed publishingAllowed history={null} actor="org-admin"
+      sessionPermissions={["catalog:author", "catalog:publish"]} domainState={ready} catalog={ports.catalog}
+      catalogReleaseId={CATALOG_RELEASE_ID} definition={{ ...activeDefinition, currentRevision: {
+        ...activeDefinition.currentRevision, description: "输入电流", documentation: "详细说明"
+      } }} subjects={[registeredSubject]} />);
+    expect(screen.getByLabelText("简述")).toHaveValue("输入电流");
+    await userEvent.clear(screen.getByLabelText("简述"));
+    fireEvent.change(screen.getByLabelText("修改原因"), { target: { value: "移除简述" } });
+    await userEvent.click(screen.getByRole("button", { name: "保存内容修订" }));
+    expect(preview.mock.calls[0]?.[0].changeSet?.[0]).toMatchObject({
+      class: "documentation", content: { description: null, documentation: "详细说明" }
+    });
+  });
+
   it("shows published examples and lets the operator clear unit and examples together", async () => {
     const user = userEvent.setup();
     const ports = createMockCatalogPorts({ scenario: "ready" });

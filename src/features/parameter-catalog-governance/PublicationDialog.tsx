@@ -1,8 +1,8 @@
 import { SelectControl } from "@/components/common/SelectControl";
-import { Button, Checkbox, Input } from "antd";
+import { Button, Input } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { SharedDtsiRecognitionReference } from "@wiseeff/dto-schemas";
 
 import type { CatalogActorKind } from "@/application/parameter-catalog/authority";
@@ -15,14 +15,15 @@ import { listAllCanonicalPages } from "@/components/parameter-admin-next/Canonic
 import type {
   CatalogSubjectResponse
 } from "@/infrastructure/http/parameterCatalogDtos";
-import { catalogSubjectTypeLabel } from "@/features/parameter-catalog/catalogPresentation";
 import "@/features/parameter-catalog/parameter-catalog.css";
 
 import { createGovernanceIdempotencyKey } from "./governanceState";
 import { clearStoredPublicationJob } from "./publicationJobStorage";
 import { usePublicationFlow } from "./usePublicationFlow";
 import { PublicationConfirmation } from "./PublicationConfirmation";
-import { DtsExamplesEditor } from "./DtsExamplesEditor";
+import { DefinitionDraftPicker } from "./DefinitionDraftPicker";
+import { DefinitionFields } from "./DefinitionFields";
+import { resolveDefinitionSchema } from "./definitionSchema";
 import { publicationSurfaceAdvisory, type PublicationSurfaceItem } from "./publicationSurface";
 import {
   buildPublicationChangeSet,
@@ -30,7 +31,9 @@ import {
   canExecutePublicationAction,
   canSavePublicationDraft,
   emptyPublicationDraft,
-  parsePublicationExamples,
+  exampleValueType,
+  publicationSchemaDraft,
+  validatedExamples,
   parsePublicationDtsExamples,
   fingerprintPublicationDraft,
   publicationApprovalCopy,
@@ -45,13 +48,8 @@ import {
   publicationPreviewIsStale,
   publicationStatusCopy,
   publicationSuccessKind,
-  publicationSupportedUnits,
-  publicationValueTypeLabel,
-  publicationSupportedValueTypes,
-  valueSchemaOf,
   type PublicationDraft,
-  type PublicationSubjectKind,
-  type PublicationValueType
+  type PublicationSubjectKind
 } from "./publicationState";
 
 type SubjectItem = CatalogSubjectResponse["item"];
@@ -140,12 +138,18 @@ export function PublicationDialog({
   );
   const [leaveConfirm, setLeaveConfirm] = useState(false);
   const [draftSaved, setDraftSaved] = useState(false);
+  const feedback = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (fieldError || draftSaved || failure) feedback.current?.scrollIntoView?.({ block: "nearest" });
+  }, [fieldError, draftSaved, failure]);
 
   const previewStale = publicationPreviewIsStale(previewFingerprint, draft) ||
     Boolean(candidate && (!candidateVerified || candidate.expectedBaseReleaseId !== catalogReleaseId));
   const selectedSubject = subjects.find((item) => item.id === draft.subjectId) ?? null;
   const selectedSubjectKind = selectedSubject?.canonicalType ?? selectedSubject?.type;
-  const definitionDraft = { ...draft, subjectKind: selectedSubjectKind ?? draft.subjectKind };
+  const schemaDraft = publicationSchemaDraft(draft);
+  const { schema, error: schemaError } = resolveDefinitionSchema(schemaDraft);
+  const definitionDraft = { ...draft, schema: schemaDraft, subjectKind: selectedSubjectKind ?? draft.subjectKind };
   const publishedSubjects = subjects.filter((item) => item.membership.status === "active" && item.registration.status !== "retired");
   const publishedSubjectIds = new Set(publishedSubjects.map((item) => item.id));
   const publishedDrivers = publishedSubjects.filter((item) => item.type === "driver" && (item.canonicalType ?? item.type) === "driver");
@@ -170,7 +174,7 @@ export function PublicationDialog({
     fingerprintPublicationDraft(draft) !== fingerprintPublicationDraft(initialDraft());
   const fieldsComplete = draft.mode === "create-subject"
     ? Boolean(draft.selectorValue.trim() && (draft.subjectKind !== "driver" || draft.nature && draft.cardinality))
-    : Boolean(draft.propertyKey.trim() && draft.displayName.trim() && draft.subjectId);
+    : Boolean(schema && draft.propertyKey.trim() && draft.displayName.trim() && draft.subjectId);
 
   useEffect(() => {
     if (!open || !draftDirty) {
@@ -195,6 +199,8 @@ export function PublicationDialog({
 
   const patchDraft = (patch: Partial<PublicationDraft>) => {
     setDraft((current) => ({ ...current, ...patch }));
+    setDraftSaved(false);
+    setProposalId(null);
     setFailure(null);
     setFieldError(null);
   };
@@ -266,13 +272,14 @@ export function PublicationDialog({
   const validateExamples = () => {
     if (draft.mode === "create-subject") return true;
     try {
-      parsePublicationExamples(draft);
+      if (!schema) return false;
+      validatedExamples(definitionDraft, schema);
     } catch (error) {
       setFieldError({ input: "examples", message: `${error instanceof Error ? error.message : publicationCopy.invalidExamples}当前输入已保留。` });
       return false;
     }
     try {
-      parsePublicationDtsExamples(definitionDraft);
+      parsePublicationDtsExamples(definitionDraft, schema);
       return true;
     } catch (error) {
       setFieldError({ input: "dtsExamples", message: `${error instanceof Error ? error.message : publicationCopy.dtsExamples}当前输入已保留。` });
@@ -312,7 +319,8 @@ export function PublicationDialog({
             ...(draft.mode === "create-definition" ? { subjectId: draft.subjectId } : {}),
             ...(draft.mode === "revise-definition" ? { definitionId: draft.definitionId } : {}),
             propertyKey: draft.propertyKey.trim(),
-            content: definitionContentOf(definitionDraft)
+            reason: draft.reason.trim(),
+            content: definitionContentOf(definitionDraft, schema)
           },
           reason: draft.reason.trim()
         },
@@ -387,7 +395,8 @@ export function PublicationDialog({
       <ModalDialog
         open={open}
         onDismiss={pending ? undefined : requestClose}
-        className="confirm-dialog governance-confirm-dialog parameter-catalog-publication-dialog"
+        className={"confirm-dialog governance-confirm-dialog parameter-catalog-publication-dialog" +
+          (draft.mode === "create-definition" ? " definition-create-dialog" : "")}
         backdropClassName="param-admin-modal-backdrop"
         describedBy
       >
@@ -421,6 +430,7 @@ export function PublicationDialog({
                   <p
                     className="governance-confirm-dialog__error"
                     role="alert"
+                    ref={fieldError ? undefined : feedback}
                     data-preserve-input="true"
                     data-silent-retry="false"
                   >
@@ -448,6 +458,11 @@ export function PublicationDialog({
                 </p> : null}
                 {canPreview && !catalogSucceeded && draft.mode !== "revise-definition" ? (
                   <div className="parameter-catalog-publication-dialog__form">
+                    {canSaveDraft && draft.mode === "create-definition" && !draftDirty && !candidate && !job && !pending &&
+                      <DefinitionDraftPicker key={JSON.stringify([organizationId, currentPersonId, catalogReleaseId, initialSubjectId])}
+                        governance={governance} organizationId={organizationId} currentPersonId={currentPersonId}
+                        initialSubjectId={initialSubjectId} catalogReleaseId={catalogReleaseId}
+                        onRestore={saved => { patchDraft(saved.draft); setProposalId(saved.id); }} />}
                     {draft.mode === "create-subject" ? (
                       <>
                         {sourcePrefill ? <p className="shared-dtsi-source-context">来源：<a href={sourcePrefill.href} target="_blank" rel="noreferrer">{sourcePrefill.label}</a>。仅预填 compatible 标识；驱动性质与实例基数须单独确认。</p> : null}
@@ -520,128 +535,24 @@ export function PublicationDialog({
                         ) : null}
                       </>
                     ) : (
-                    <>
-                    <label>
-                      {publicationCopy.subject}
-                      <SelectControl
-                        ariaLabel={publicationCopy.subject}
-                        value={draft.subjectId}
-                        ariaInvalid={fieldError?.input === "subjectId"}
-                        ariaDescribedBy={fieldError?.input === "subjectId" ? fieldMessageId : describedById}
-                        onValueChange={(value) => patchDraft({ subjectId: value, supportsDtsHotReload: undefined })}
-                        options={[{ value: "", label: "选择主体" },
-                          ...(draft.subjectId && !publishedSubjectIds.has(draft.subjectId) ? [{ value: draft.subjectId, label: `${selectedSubject?.canonicalName || "原主体"}（当前不可编写）`, disabled: true }] : []),
-                          ...publishedSubjects.map((item) => ({ value: item.id, label: `${catalogSubjectTypeLabel(item.type)} · ${item.canonicalName}` }))]}
-                      />
-                    </label>
-                    </>
+                      <DefinitionFields create subjects={publishedSubjects} subjectId={draft.subjectId}
+                        unavailableName={selectedSubject?.canonicalName}
+                        onSubjectChange={subjectId => patchDraft({ subjectId, supportsDtsHotReload: undefined })}
+                        propertyKey={draft.propertyKey} onKeyChange={propertyKey => patchDraft({ propertyKey })}
+                        content={definitionDraft}
+                        onChange={patch => patchDraft({
+                          ...patch,
+                          ...(patch.schema ? { valueType: exampleValueType(patch.schema) } : {}),
+                          ...(patch.supportsDtsHotReload === false ? { supportsDtsHotReload: undefined } : {}),
+                        })}
+                        schema={schema} schemaError={schemaError} disabled={pending}
+                        invalidField={fieldError?.input} errorId={fieldMessageId} />
                     )}
-                    {draft.mode !== "create-subject" ? <>
-                    <label>
-                      {publicationCopy.propertyKey}
-                      <Input data-slot="input"
-                        aria-label={publicationCopy.propertyKey}
-                        value={draft.propertyKey}
-                        status={fieldError?.input === "propertyKey" ? "error" : undefined}
-                        aria-invalid={fieldError?.input === "propertyKey"}
-                        aria-describedby={fieldError?.input === "propertyKey" ? fieldMessageId : describedById}
-                        onChange={(event) => patchDraft({ propertyKey: event.target.value })}
-                      />
-                    </label>
-                    <label>
-                      {publicationCopy.displayName}
-                      <Input data-slot="input"
-                        aria-label={publicationCopy.displayName}
-                        value={draft.displayName}
-                        status={fieldError?.input === "displayName" ? "error" : undefined}
-                        aria-invalid={fieldError?.input === "displayName"}
-                        onChange={(event) => patchDraft({ displayName: event.target.value })}
-                      />
-                    </label>
-                    <label>
-                      {publicationCopy.documentation}
-                      <Input.TextArea data-slot="textarea"
-                        aria-label={publicationCopy.documentation}
-                        value={draft.documentation}
-                        status={fieldError?.input === "documentation" ? "error" : undefined}
-                        aria-invalid={fieldError?.input === "documentation"}
-                        onChange={(event) => patchDraft({ documentation: event.target.value })}
-                      />
-                    </label>
-                    <label>
-                      {publicationCopy.valueType}
-                      <SelectControl
-                        ariaLabel={publicationCopy.valueType}
-                        value={draft.valueType}
-                        onValueChange={(value) =>
-                          patchDraft({ valueType: value as PublicationValueType })
-                        }
-                        options={publicationSupportedValueTypes.map((type) => ({ value: type, label: publicationValueTypeLabel(type) }))}
-                      />
-                    </label>
-                    {draft.valueType === "integer" || draft.valueType === "number" ? (
-                      <>
-                        <label>
-                          {publicationCopy.minimum}
-                          <Input data-slot="input"
-                            aria-label={publicationCopy.minimum}
-                            inputMode="decimal"
-                            value={draft.minimum}
-                            onChange={(event) => patchDraft({ minimum: event.target.value })}
-                          />
-                        </label>
-                        <label>
-                          {publicationCopy.maximum}
-                          <Input data-slot="input"
-                            aria-label={publicationCopy.maximum}
-                            inputMode="decimal"
-                            value={draft.maximum}
-                            onChange={(event) => patchDraft({ maximum: event.target.value })}
-                          />
-                        </label>
-                      </>
-                    ) : null}
-                    <label>
-                      {publicationCopy.unit}
-                      <Input data-slot="input"
-                        aria-label={publicationCopy.unit}
-                        list="publication-unit-options"
-                        value={draft.unit}
-                        onChange={(event) => patchDraft({ unit: event.target.value })}
-                        placeholder={publicationCopy.unitNone}
-                      />
-                      <datalist id="publication-unit-options">
-                        {publicationSupportedUnits.map((unit) => (
-                          <option key={unit} value={unit} />
-                        ))}
-                      </datalist>
-                    </label>
-                    <label>
-                      {publicationCopy.examples}
-                      <Input.TextArea data-slot="textarea"
-                        aria-label={publicationCopy.examples}
-                        status={fieldError?.input === "examples" ? "error" : undefined}
-                        aria-invalid={fieldError?.input === "examples"}
-                        aria-describedby={fieldError?.input === "examples" ? fieldMessageId : describedById}
-                        value={draft.examples}
-                        rows={4}
-                        placeholder={publicationCopy.examplesPlaceholder}
-                        onChange={(event) => patchDraft({ examples: event.target.value })}
-                      />
-                    </label>
-                    {selectedSubjectKind === "driver" || selectedSubjectKind === "node-type" ? <>
-                      <Checkbox checked={draft.supportsDtsHotReload === true}
-                        onChange={event => patchDraft({ supportsDtsHotReload: event.target.checked || undefined })}>
-                        {publicationCopy.supportsDtsHotReload}
-                      </Checkbox>
-                      <DtsExamplesEditor examples={draft.dtsExamples} propertyKey={draft.propertyKey} schema={valueSchemaOf(draft)}
-                        onChange={(dtsExamples) => patchDraft({ dtsExamples })} />
-                    </> : null}
-                    </> : null}
+                    {draft.mode === "create-definition" && <h3 className="definition-editor__card-title">发布管理</h3>}
                     <label>
                       {publicationCopy.reason}
                       <Input.TextArea data-slot="textarea"
-                        rows={3}
+                        rows={2} disabled={pending}
                         aria-label={publicationCopy.reason}
                         value={draft.reason}
                         onChange={(event) => patchDraft({ reason: event.target.value })}
@@ -652,11 +563,11 @@ export function PublicationDialog({
                   <p>{publicationCopy.authorRequired}</p>
                 ) : null}
                 {fieldError ? (
-                  <p id={fieldMessageId} className="governance-confirm-dialog__error" role="alert">
+                  <p ref={feedback} id={fieldMessageId} className="governance-confirm-dialog__error" role="alert">
                     {fieldError.message}
                   </p>
                 ) : null}
-                {draftSaved && !catalogSucceeded ? <p>{publicationCopy.draftSaved}</p> : null}
+                {draftSaved && !catalogSucceeded && !fieldError && !failure ? <p role="status" ref={feedback}>{publicationCopy.draftSaved}</p> : null}
                 {previewStale && candidate && !catalogSucceeded ? <p>{publicationCopy.previewStale}</p> : null}
                 {candidate && !previewStale && !catalogSucceeded ? (
                   <dl className="parameter-catalog-publication-dialog__preview" aria-label="发布预览">
