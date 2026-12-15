@@ -137,6 +137,12 @@ Local Chromium checks used the mock application and intercepted API responses. A
 
 In one of ten review-role cold opens, hydrating the shell project list repeated both admin summary and cleanup reads. Both creation paths now notify the admin list after a committed create. Initial selector hydration or failure does not cause another read. Ignore stale list responses and errors. Retain refresh and polling for edits, archiving and deletion. When creation succeeds but the import selector cannot sync, clear the old target and explain that resubmission is unnecessary. Preserve the outer organization on return, filtering and paging. A nested returnTo cannot change it.
 
+## P4 closeout 4A · Unused primitives (#1688)
+
+Checked 16 primitives against the application entry, routes, lazy loads, re-exports, scripts, styles and tests. Retire badge, card, dialog, sheet and table first, removing 28 uses. Coverage includes review status and detail views, shared modals, DetailDrawer and business tables. The only sheet caller was a hint test. Exercise the production drawer while retaining name and overlap assertions. Remove two obsolete close button selectors. Enforce limits on relative paths, dynamic imports and re-exports.
+
+Of 57 remaining uses, alert-dialog, input, label, textarea and the style dependency still serve the approval card until #1683 lands. Keep the seven shell, keyboard selection and navigation primitives. Revert deletions, styles, tests and inventory together. Dependencies are unchanged.
+
 ## Documentation Impact Matrix
 
 | Reader | Impact |

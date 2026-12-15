@@ -563,6 +563,24 @@ describe("Ant Design boundary", () => {
 });
 
 describe("legacy UI inventory", () => {
+  it("applies the same per-file limits to lazy imports, require and relative siblings", () => {
+    const path = "src/features/ordinary.ts";
+    for (const sample of [
+      'const load = () => import("@/components/ui/button.tsx");',
+      'const load = () => import(`../components/ui/tooltip`);',
+      'const menu = require("radix-ui");',
+      'export * from "@radix-ui/react-dialog";'
+    ]) {
+      expect(checkLegacyUsage(path, sample)).toEqual([expect.objectContaining({ rule: "design-system" })]);
+    }
+    expect(checkLegacyUsage(path, 'const hint = "import(\'radix-ui\')";')).toEqual([]);
+    expect(checkLegacyUsage(path, 'const load = () => import("@/components/ui/tab-panel");')).toEqual([]);
+    expect(checkLegacyUsage("src/components/common/AppFooter.tsx",
+      'const Old = React.lazy(() => import("@/components/ui/button")); const a = <><Old/><Old/><Old/></>;'))
+      .toEqual([expect.objectContaining({ detail: expect.stringContaining("import:dynamic:ui/button") })]);
+    expect(checkLegacyUsage("src/components/ui/bridge.ts", 'export { Button } from "./button";')
+      .map(issue => issue.detail)).toEqual([expect.stringContaining("primitive"), expect.stringContaining("import:ui/button")]);
+  });
   it("requires the account layout to be rendered and keeps the shell free of new inputs", () => {
     const page = "src/features/account/ApiAuthPage.tsx";
     const layout = 'import { AccountAccessPage as Access } from "@/components/layout/AccountAccessPage";';
