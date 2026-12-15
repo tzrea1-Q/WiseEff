@@ -1,4 +1,5 @@
-import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,6 +8,16 @@ import { WORKSPACE_LINK_REPAIR_HINT, validateWorkspaceLinks } from "./check-work
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const tempRoots: string[] = [];
+
+it.each([
+  ["package.json", "ajv", "ajv/dist/2020"],
+  ["packages/device-bridge/package.json", "undici", "undici"],
+])("declares and resolves the runtime dependency in %s for %s", async (file, name, entry) => {
+  const manifestPath = path.join(repoRoot, file);
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+  expect(manifest.dependencies?.[name]).toBeTruthy();
+  expect(createRequire(manifestPath).resolve(entry)).toBeTruthy();
+});
 
 async function createTempRoot(): Promise<string> {
   const root = await mkdtemp(path.join(os.tmpdir(), "wiseeff-workspace-links-"));

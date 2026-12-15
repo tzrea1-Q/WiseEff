@@ -286,12 +286,15 @@ export function scanDesignSystem(file: string, content: string): UiViolation[] {
   const surface = surfaces.has(file);
   const violations: UiViolation[] = [];
   if (file.endsWith(".css")) {
+    for (const match of content.matchAll(/@import\s+(?:url\(\s*)?["']?~?shadcn\//gi)) {
+      violations.push({ rule: "design-system", file, line: content.slice(0, match.index).split("\n").length, detail: "Retired shadcn stylesheet" });
+    }
     for (const match of content.matchAll(/@import\s+(?:url\(\s*)?["']?~?antd\//gi)) {
       violations.push({ rule: "design-system", file, line: content.slice(0, match.index).split("\n").length, detail: "Global Ant stylesheet" });
     }
     return violations;
   }
-  if (!surface && !/antd|DesignProvider|\\/.test(content)) return violations;
+  if (!surface && !/antd|shadcn|DesignProvider|\\/.test(content)) return violations;
   const source = ts.createSourceFile(file, content, ts.ScriptTarget.Latest, true);
   const report = (node: ts.Node, detail: string) => {
     violations.push({ rule: "design-system", file, line: source.getLineAndCharacterOfPosition(node.getStart()).line + 1, detail });
@@ -305,6 +308,7 @@ export function scanDesignSystem(file: string, content: string): UiViolation[] {
         (ts.isIdentifier(node.expression) && node.expression.text === "require")) ? node.arguments[0] : undefined;
     if (specifier && ts.isStringLiteralLike(specifier)) {
       const name = specifier.text;
+      if (/^shadcn(?:\/|$)/.test(name)) report(specifier, "Retired shadcn import");
       const designTest = file.startsWith("src/components/design-system/") && file.endsWith(".test.tsx");
       if (/^antd(?:\/|$)/.test(name)) {
         if (surface && name === "antd" && ts.isImportDeclaration(node)) {

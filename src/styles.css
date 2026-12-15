@@ -1,6 +1,5 @@
 @import "tailwindcss";
 @import "tw-animate-css";
-@import "shadcn/tailwind.css";
 @import "@fontsource-variable/geist";
 
 @custom-variant dark (&:is(.dark *));
@@ -287,7 +286,7 @@
   --xiaoze-radius-sm: 6px;
   --xiaoze-welcome-copy-width: 270px;
 
-  /* ── shadcn keys (alias the semantic tokens; never a second palette) ── */
+  /* ── utility keys (alias the semantic tokens; never a second palette) ── */
   --background: var(--bg);
   --foreground: var(--text);
   --card: var(--surface);
@@ -332,7 +331,7 @@
  *
  * Only the semantic roles and the few raw-literal keys from :root are
  * re-declared; every alias defined as var()/color-mix() over these roles
- * (shadcn keys, legacy bridges, --risk-*, soft tints) re-resolves
+ * (utility keys, legacy bridges, --risk-*, soft tints) re-resolves
  * automatically. Raw color literals are allowed only here and in :root.
  *
  * Derivation rules (docs/design-docs/ui-design-system.md § Color):
@@ -413,7 +412,7 @@
   --xiaoze-shadow: 0 28px 56px rgba(0, 0, 0, 0.6);
   --xiaoze-shadow-soft: 0 10px 24px rgba(0, 0, 0, 0.45);
 
-  /* Raw-literal shadcn keys (everything else re-derives via :root aliases) */
+  /* Raw-literal utility keys (everything else re-derives via :root aliases) */
   --primary-foreground: #081226;
   --sidebar-primary-foreground: #081226;
 
@@ -427,7 +426,7 @@
 /*
  * Global focus-visible baseline. Lives in @layer base so that (a) legacy
  * unlayered rules that manage their own focus styles keep winning, and
- * (b) Tailwind/shadcn utility-driven focus rings (utilities layer) are not
+ * (b) Tailwind utility-driven focus rings (utilities layer) are not
  * doubled up. Interactive elements without bespoke focus styles get a ring.
  */
 @layer base {
@@ -1105,7 +1104,7 @@ body {
   max-width: 100%;
 }
 
-/* Mixed primitives share one toolbar row; pin shadcn buttons to the same
+/* Mixed primitives share one toolbar row; pin shell buttons to the same
    32px control height as the legacy .button neighbors. */
 .topbar .topbar-page-actions [data-slot="button"] {
   height: 32px;
