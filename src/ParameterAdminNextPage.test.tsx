@@ -537,6 +537,13 @@ describe("ParameterAdminNextPage · organization sub-routes", () => {
 });
 
 describe("ParameterAdminNextPage · organization module tree and driver mapping", () => {
+  async function loadedModulePanel() {
+    const panel = await screen.findByRole("region", { name: "模块归属" });
+    // The toolbar mounts before the registry resolves. Only the loaded panel has a tree.
+    await within(panel).findByRole("tree", { name: "模块归属树" });
+    return panel;
+  }
+
   it("keeps API mode unavailable when canonical dependencies are missing instead of loading legacy hints", async () => {
     const moduleRegistry = createModuleRegistry();
     renderPage({ moduleRegistry, path: "/parameter-admin/modules", runtimeMode: "api" });
@@ -547,7 +554,7 @@ describe("ParameterAdminNextPage · organization module tree and driver mapping"
     const moduleRegistry = createModuleRegistry();
     renderPage({ moduleRegistry, path: "/parameter-admin/modules" });
 
-    const panel = await screen.findByRole("region", { name: "模块归属" });
+    const panel = await loadedModulePanel();
     expect(within(panel).getAllByText("充电策略").length).toBeGreaterThan(0);
     expect(within(panel).queryByRole("button", { name: "全量重算" })).not.toBeInTheDocument();
     expect(moduleRegistry.getRegistry).toHaveBeenCalled();
@@ -557,9 +564,11 @@ describe("ParameterAdminNextPage · organization module tree and driver mapping"
     const moduleRegistry = createModuleRegistry();
     renderPage({ moduleRegistry, path: "/parameter-admin/modules" });
 
-    const panel = await screen.findByRole("region", { name: "模块归属" });
+    const panel = await loadedModulePanel();
 
-    fireEvent.click(within(panel).getByRole("button", { name: "新建模块" }));
+    const create = within(panel).getByRole("button", { name: "新建模块" });
+    expect(create).toBeEnabled();
+    fireEvent.click(create);
     const createDialog = screen.getByRole("dialog", { name: "新增根模块" });
     fireEvent.change(within(createDialog).getByLabelText("模块名称"), {
       target: { value: "电源路径" }
@@ -638,7 +647,7 @@ describe("ParameterAdminNextPage · organization module tree and driver mapping"
       .mockResolvedValueOnce(nextRegistry);
     renderPage({ moduleRegistry, path: "/parameter-admin/modules" });
 
-    const panel = await screen.findByRole("region", { name: "模块归属" });
+    const panel = await loadedModulePanel();
     fireEvent.click(within(panel).getByRole("button", { name: "修改模块 充电策略" }));
     const editDialog = screen.getByRole("dialog", { name: "充电策略" });
     fireEvent.change(within(editDialog).getByLabelText("模块名称"), {
@@ -671,7 +680,7 @@ describe("ParameterAdminNextPage · organization module tree and driver mapping"
     const moduleRegistry = createModuleRegistry();
     renderPage({ moduleRegistry, path: "/parameter-admin/modules" });
 
-    const panel = await screen.findByRole("region", { name: "模块归属" });
+    const panel = await loadedModulePanel();
     expect(within(panel).queryByRole("navigation", { name: "模块管理子视图" })).not.toBeInTheDocument();
     expect(within(panel).queryByRole("region", { name: "未登记驱动" })).not.toBeInTheDocument();
     expect(within(panel).getByRole("tree", { name: "模块归属树" })).toBeInTheDocument();
@@ -681,10 +690,12 @@ describe("ParameterAdminNextPage · organization module tree and driver mapping"
     const moduleRegistry = createMockParameterModuleRegistryRepository();
     renderPage({ moduleRegistry, path: "/parameter-admin/modules" });
 
-    const panel = await screen.findByRole("region", { name: "模块归属" });
+    const panel = await loadedModulePanel();
     expect(within(panel).getAllByText("充电策略").length).toBeGreaterThan(0);
 
-    fireEvent.click(within(panel).getByRole("button", { name: "新建模块" }));
+    const create = within(panel).getByRole("button", { name: "新建模块" });
+    expect(create).toBeEnabled();
+    fireEvent.click(create);
     const createDialog = screen.getByRole("dialog", { name: "新增根模块" });
     fireEvent.change(within(createDialog).getByLabelText("模块名称"), {
       target: { value: "Mock 模块" }
