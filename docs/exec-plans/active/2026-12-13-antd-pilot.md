@@ -25,6 +25,10 @@ Start with these patterns. Derive list, import, review, debugging and source tem
 
 Use impact selection. Check light and dark, keyboard, popups, focus, long content and overflow at 1440×900 and dense layouts at 1280×800. Record component, browser fixture, real API and remote CI evidence separately. Do not infer long-term savings without measurements. Only frontend guidance and this plan need bilingual updates. User flows and server contracts remain unchanged.
 
+## Pilot follow-up
+
+The three pilot workflows continued into P4. Project reviewer assignments use a settings matrix and confirmation, definitions keep a single controlled draft through conflicts, and the parameter workbench keeps server paging and keyboard navigation. Reuse the templates for common structure and preserve these state contracts in the owner. See the [closeout review](2026-12-13-design-system.md) for the expanded scenarios, measurement method and outstanding deployment and effort data.
+
 ## Documentation Impact Matrix
 
 | Audience | Files and impact |

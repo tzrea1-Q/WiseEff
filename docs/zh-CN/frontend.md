@@ -574,3 +574,7 @@ jsdom 行为测试中，DesignProvider 启用 Ant Design 的 zeroRuntime，避�
 2. 将直接使用方登记到 scripts/design-system.ts 的 surfaces，通过具名导入在 DesignProvider 内使用控件。模板按文件直接引用，避免启动外壳加载 Ant。主题入口负责根变量、中文和弹层位置。主操作标注 data-primary-action="true"。只有现有能力确实不足时才扩展控件，并说明维护归属、键盘行为及测试。
 3. 运行 npm run ui:check 和 npm run build。scripts/ui-legacy-usage.json 按生产 TS 和 TSX 文件和类型限制旧组件直接导入和 JSX 用量，同时限制新增旧基础组件文件和 Page.tsx 布局例外。迁移时同步下调，禁止在不同控件或文件间挪用额度。文件命名和静态检查无法证明运行时主题覆盖或交互质量。浏览器需覆盖浅深主题、键盘、等待、空态与重试。
 4. 生产构建对入口的同步 JS 依赖去重，禁止包含 antd 与 Ant 图标。基于 fec080b 约 829 KiB 设置 860 KiB 初始上限，按 gzip 9 级留出正常构建波动。使用 vite build --manifest 单独统计各路由扣除入口后的同步依赖，共享分块不能累加。推广前另测真实首访速度。
+
+### 如何评价迁移效果
+
+[收尾复盘草稿](exec-plans/active/2026-12-13-design-system.md)列出原始清单、各调用方保留理由、CI 证据和回退顺序。比较两个版本时使用相同的路由和数据。入口减小可能把耗时推迟到第一次点击，同时测量入口、弹窗首次可用和再次打开。清单数量用于描述维护范围。评估效率时还需采集同类任务的评审轮次、重开记录和有效工时。
