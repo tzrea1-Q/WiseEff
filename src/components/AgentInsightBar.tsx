@@ -66,7 +66,11 @@ export function AgentInsightBar({
     if (!persistKey) {
       return;
     }
-    sessionStorage.setItem(persistKey, JSON.stringify(Array.from(sessionDismissed)));
+    try {
+      sessionStorage.setItem(persistKey, JSON.stringify(Array.from(sessionDismissed)));
+    } catch {
+      // Storage denial must not take the shell down. Keep the in-memory dismissal.
+    }
   }, [persistKey, sessionDismissed]);
 
   const effectiveItems = items.filter((item) => !sessionDismissed.has(item.id) && !(dismissedIds ?? []).includes(item.id));

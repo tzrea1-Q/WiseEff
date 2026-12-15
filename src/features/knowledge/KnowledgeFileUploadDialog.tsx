@@ -25,13 +25,14 @@ export type KnowledgeFileUploadDialogProps = {
   /** null uploads a new document; an entry edits metadata and optionally replaces its binary. */
   entry: KnowledgeEntry | null;
   onSubmit: (input: KnowledgeFileUploadSubmit) => Promise<void>;
+  readOnly?: boolean;
   onClose: () => void;
 };
 
 const ACCEPTED = ".pdf,.docx,.doc,.txt,.md";
 
 /** The server chooses the new entry's content form; existing file entries keep their form. */
-export function KnowledgeFileUploadDialog({ open, entry, onSubmit, onClose }: KnowledgeFileUploadDialogProps) {
+export function KnowledgeFileUploadDialog({ open, entry, onSubmit, onClose, readOnly = false }: KnowledgeFileUploadDialogProps) {
   const requestClose = () => { const decision = requestSettingsLeave(); if (decision instanceof Promise) void decision.then((allowed) => { if (allowed) onClose(); }); else if (decision) onClose(); };
   const [title, setTitle] = useState("");
   const [tagsText, setTagsText] = useState("");
@@ -50,6 +51,7 @@ export function KnowledgeFileUploadDialog({ open, entry, onSubmit, onClose }: Kn
   }, [open, entry]);
 
   const submit = async () => {
+    if (pending || readOnly) return;
     if (!entry && !title.trim()) {
       setError("请填写条目标题。");
       return;
@@ -118,6 +120,7 @@ export function KnowledgeFileUploadDialog({ open, entry, onSubmit, onClose }: Kn
               value={title}
               onChange={(event) => setTitle(event.target.value)}
               placeholder={entry ? entry.title : "如：MT5788 无线充手册"}
+              readOnly={readOnly}
               disabled={pending}
             />
           </label>
@@ -129,13 +132,14 @@ export function KnowledgeFileUploadDialog({ open, entry, onSubmit, onClose }: Kn
               value={tagsText}
               onChange={(event) => setTagsText(event.target.value)}
               placeholder="如：project-aurora，硬件手册"
+              readOnly={readOnly}
               disabled={pending}
             />
           </label>
 
           <label className="flex flex-col gap-1 text-xs text-muted-foreground">
             {entry ? "替换文件（可选）" : "文件"}
-            <FilePicker visible disabled={pending}
+            <FilePicker visible disabled={pending || readOnly}
               aria-label={entry ? "替换文件（可选）" : "选择文件"}
               accept={ACCEPTED}
               onChange={(event) => setFile(event.target.files?.[0] ?? null)}
@@ -149,11 +153,12 @@ export function KnowledgeFileUploadDialog({ open, entry, onSubmit, onClose }: Kn
             </p>
           ) : null}
 
-          <div className="flex items-center justify-end gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {readOnly ? <span className="mr-auto text-sm text-muted-foreground" role="status">编辑权限已失效，当前输入已保留，无法保存。</span> : null}
             <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={requestClose} disabled={pending}>
               取消
             </Button>
-            <Button {...actionStyle("primary", "sm")} htmlType="button" onClick={() => void submit()} disabled={pending} aria-busy={pending || undefined}>
+            <Button {...actionStyle("primary", "sm")} htmlType="button" onClick={() => void submit()} disabled={pending || readOnly} aria-busy={pending || undefined}>
               {pending ? "保存中…" : entry ? "保存" : "上传并创建草稿"}
             </Button>
           </div>

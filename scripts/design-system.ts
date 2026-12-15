@@ -8,6 +8,8 @@ const surfaces = new Set([
   "src/components/admin/DataTable.tsx",
   "src/components/ColumnFilter.tsx",
   "src/components/MultiSelectDropdown.tsx",
+  "src/components/RiskPicker.tsx",
+  "src/components/WorkbenchSheet.tsx",
   "src/DebuggingAdminPage.tsx",
   "src/LogAdminPage.tsx",
   "src/NodeDebuggingPage.tsx",

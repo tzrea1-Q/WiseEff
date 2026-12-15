@@ -37,7 +37,7 @@ import type {
   DebugParameterBindingStatus,
   DebugParameterNodeBinding
 } from "@/domain/debugging/types";
-import type { DebugParameter } from "@/domain/prototype/types";
+import type { DebugParameter, DebugSnapshot } from "@/domain/prototype/types";
 import type { LocalBridgeProbeResult } from "@/infrastructure/http/bridgeConnectLauncher";
 
 export type NodeRuntimeStatus =
@@ -112,7 +112,9 @@ export type NodeDebuggingSessionSnapshot = {
   pendingHighRiskWrite: RuntimeRow | null;
   pendingBulkWrite: NodeDebuggingPendingBulkWrite | null;
   bulkWriteSummary: string | null;
-  rollbackDialogOpen: boolean;
+  rollbackPreview: DebugSnapshot | null;
+  rollingBack: boolean;
+  rollbackError: string;
   connected: boolean;
   pendingRows: RuntimeRow[];
   pendingSelectedRows: RuntimeRow[];
@@ -144,8 +146,8 @@ export type NodeDebuggingSession = {
   requestBulkWrite(actions: Pick<NodeDebuggingSessionActions, "writeNode">): Promise<void>;
   confirmBulkWrite(actions: Pick<NodeDebuggingSessionActions, "writeNode">): Promise<void>;
   cancelBulkWrite(): void;
-  requestRollback(): void;
-  confirmRollback(actions: Pick<NodeDebuggingSessionActions, "rollbackSnapshot">, snapshotId: string): void;
+  requestRollback(snapshot: DebugSnapshot): void;
+  confirmRollback(actions: Pick<NodeDebuggingSessionActions, "rollbackSnapshot">, snapshot: DebugSnapshot): Promise<void>;
   cancelRollback(): void;
 };
 
@@ -448,7 +450,9 @@ export function createNodeDebuggingSession(
   let pendingHighRiskWrite: RuntimeRow | null = null;
   let pendingBulkWrite: NodeDebuggingPendingBulkWrite | null = null;
   let bulkWriteSummary: string | null = null;
-  let rollbackDialogOpen = false;
+  let rollbackPreview: DebugSnapshot | null = null;
+  let rollingBack = false;
+  let rollbackError = "";
 
   let autoReadSignature = "";
   let detectRequestSeq = 0;
@@ -488,7 +492,9 @@ export function createNodeDebuggingSession(
       pendingHighRiskWrite,
       pendingBulkWrite,
       bulkWriteSummary,
-      rollbackDialogOpen,
+      rollbackPreview,
+      rollingBack,
+      rollbackError,
       connected: Boolean(target) && !isHdcPlaceholderTarget(target ?? ""),
       pendingRows,
       pendingSelectedRows: pendingSelected,
@@ -979,6 +985,7 @@ export function createNodeDebuggingSession(
 
     setProtocol(nextProtocol, actions) {
       if (nextProtocol === protocol) return;
+      rollbackPreview = null;
       detectRequestSeq += 1;
       rowOperationGeneration += 1;
       writeProtocol(nextProtocol);
@@ -1003,6 +1010,7 @@ export function createNodeDebuggingSession(
     },
 
     async detect(actions, probeBridgeHealth, options) {
+      rollbackPreview = null;
       rememberReadActions(actions);
       const requestProtocol = protocol;
       const requestSeq = detectRequestSeq + 1;
@@ -1076,6 +1084,7 @@ export function createNodeDebuggingSession(
       if (detecting) {
         return;
       }
+      rollbackPreview = null;
       rememberReadActions(actions);
       const requestSeq = ++detectRequestSeq;
       const isCurrent = () => detectRequestSeq === requestSeq;
@@ -1197,22 +1206,37 @@ export function createNodeDebuggingSession(
       emit();
     },
 
-    requestRollback() {
-      rollbackDialogOpen = true;
+    requestRollback(snapshot) {
+      if (!cachedSnapshot.connected || detecting || rollingBack || rollbackPreview || !snapshot.entries.length) return;
+      rollbackPreview = snapshot;
+      rollbackError = "";
       emit();
     },
 
-    confirmRollback(actions, snapshotId) {
-      rollbackDialogOpen = false;
+    async confirmRollback(actions, snapshot) {
+      // The reviewed snapshot belongs to this detection and may be consumed only once.
+      if (!cachedSnapshot.connected || detecting || rollingBack || rollbackError || snapshot !== rollbackPreview) return;
+      rollingBack = true;
       emit();
-      void actions.rollbackSnapshot({
-        snapshotId,
-        confirmationToken: NODE_DEBUGGING_ROLLBACK_TOKEN
-      });
+      try {
+        await actions.rollbackSnapshot({
+          snapshotId: snapshot.id,
+          confirmationToken: NODE_DEBUGGING_ROLLBACK_TOKEN
+        });
+        rollbackPreview = null;
+      } catch {
+        // The write may have completed before a subsequent history read failed.
+        if (rollbackPreview === snapshot) rollbackError = "未能确认回滚结果。请关闭并核对调试目标及操作历史，再决定是否重新发起回滚。";
+      } finally {
+        rollingBack = false;
+        emit();
+      }
     },
 
     cancelRollback() {
-      rollbackDialogOpen = false;
+      if (rollingBack) return;
+      rollbackPreview = null;
+      rollbackError = "";
       emit();
     }
   };

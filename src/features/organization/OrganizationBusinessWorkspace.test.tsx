@@ -6,6 +6,20 @@ import { createApiClient } from "@/infrastructure/http/apiClient";
 
 describe("business workspace admits proactive work only in an active organization", () => {
   const props = { actorId: "platform", homePath: "/parameters", onNavigate: vi.fn(), children: <span>只读业务内容</span>, proactiveInsights: <span>允许的建议</span> };
+  it("honors a revised confirmed status and withdraws stale access during revalidation", async () => {
+    const actor = { user: { id: "platform", organizationId: "home", name: "Platform", title: "", isActive: true }, organization: { id: "home", name: "Home" }, roles: [], permissions: [] };
+    const scoped = { ...props, organizationId: "target" };
+    const organization = { id: "target", name: "Target" };
+    const view = render(<OrganizationBusinessWorkspace {...scoped} initialScope={{ actor, organization: { ...organization, status: "active" } }} />);
+    expect(screen.getByText("允许的建议")).toBeVisible();
+    view.rerender(<OrganizationBusinessWorkspace {...scoped} initialScope={{ actor, organization: { ...organization, status: "suspended" } }} />);
+    expect(screen.queryByText("允许的建议")).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent("仅可查看");
+    const fetchImpl = vi.fn(() => new Promise<Response>(() => {}));
+    view.rerender(<OrganizationBusinessWorkspace {...scoped} workspaceClient={createOrganizationWorkspaceClient(createApiClient({ baseUrl: "", fetchImpl }))} />);
+    expect(screen.queryByText("只读业务内容")).toBeNull();
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalledOnce());
+  });
   it("keeps Home business readable while suspended and re-enables suggestions after restoration", () => {
     const view = render(<OrganizationBusinessWorkspace {...props} homeSuspended />);
     expect(screen.getByText("只读业务内容")).toBeVisible();

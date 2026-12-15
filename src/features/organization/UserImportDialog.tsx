@@ -111,11 +111,13 @@ export function UserImportDialog({ actorId, organizationId, actions, roleLabels,
     try {
       if (retrying && await recover() !== "missing") return;
       const { parseUserImportWorkbook } = await import("@/application/userImportWorkbook");
+      if (generation.current !== current) return;
       let parsed: Awaited<ReturnType<typeof parseUserImportWorkbook>>;
       try {
         if (file.size > 2 * 1024 * 1024) throw new Error("文件超过 2 MiB 上限。");
         parsed = await parseUserImportWorkbook(new Uint8Array(await file.arrayBuffer()));
       } catch (reason) { if (generation.current === current) setFileError(true); throw reason; }
+      if (generation.current !== current) return;
       const result = await actions.previewUserImport!(parsed.rows);
       if (generation.current === current) { setRows(parsed.errors.length ? null : parsed.rows); setPreview({ ...result, errors: [...parsed.errors, ...result.errors], token: parsed.errors.length ? null : result.token }); }
     } catch (reason) {

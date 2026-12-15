@@ -7,10 +7,17 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   cleanup();
 });
 
 describe("AgentInsightBar", () => {
+  it("keeps dismissal local when session storage rejects writes", () => {
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota"); });
+    render(<AgentInsightBar persistKey="suggestions" items={[{ id: "one", variant: "neutral", headline: "建议内容", actions: [] }]} />);
+    fireEvent.click(screen.getByRole("button", { name: "今天先不看" }));
+    expect(screen.queryByText("建议内容")).toBeNull();
+  });
   it("does not render for an empty item list", () => {
     const { container } = render(<AgentInsightBar items={[]} />);
 

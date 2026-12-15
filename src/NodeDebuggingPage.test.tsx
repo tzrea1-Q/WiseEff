@@ -278,8 +278,9 @@ afterEach(() => {
 describe("/node-debugging", () => {
   it.each(["loading", "error"] as const)("blocks toolbar device writes when a connected catalog becomes %s", async (runtimeStatus) => {
     const debuggingActions = createDebuggingActions();
-    const state: PrototypeState = { ...userState, lastDebugSnapshot: {
-      id: "snapshot-toolbar", createdAt: "2026-05-27T09:00:00.000Z", risk: "Low", entries: []
+    const state: PrototypeState = { ...userState, debuggingActiveSessionId: apiSession.id, lastDebugSnapshot: {
+      id: "snapshot-toolbar", createdAt: "2026-05-27T09:00:00.000Z", risk: "Low",
+      entries: [{ parameterId: userState.debugParameters[0].id, previousValue: "3600", nextValue: "3700" }]
     } };
     const view = renderNodeDebuggingPage({ state, debuggingActions });
     await screen.findByText(/已连接：API Gateway Target/);
@@ -288,11 +289,36 @@ describe("/node-debugging", () => {
     fireEvent.click(within(getNodeDetailDialog()).getByRole("button", { name: "暂存" }));
     expect(screen.getByRole("button", { name: /批量下发节点|下发选中/ })).toBeEnabled();
     expect(screen.getByRole("button", { name: "回滚快照" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "回滚快照" }));
 
     view.rerender({ state, debuggingActions, runtimeStatus, runtimeError: "节点目录不可用" });
     expect(screen.getByRole("button", { name: /批量下发节点|下发选中/ })).toBeDisabled();
     expect(screen.getByRole("button", { name: "回滚快照" })).toBeDisabled();
+    const review = within(screen.getByRole("dialog", { name: "确认回滚到上次快照" }));
+    expect(review.getByRole("button", { name: /确认回滚/ })).toBeDisabled();
+    expect(review.getByRole("alert")).toHaveTextContent("调试状态或快照已变化");
+    fireEvent.click(review.getByRole("button", { name: "取消" }));
+    expect(debuggingActions.rollbackSnapshot).not.toHaveBeenCalled();
     expect(screen.getByRole("region", { name: "节点操作记录" })).toBeInTheDocument();
+  });
+
+  it("blocks empty snapshots and rejects replacing a snapshot while its review is open", async () => {
+    const debuggingActions = createDebuggingActions();
+    const connected = { ...userState, debuggingActiveSessionId: apiSession.id };
+    const empty = { id: "empty", createdAt: "2026-05-27T09:00:00.000Z", risk: "Low" as const, entries: [] };
+    const view = renderNodeDebuggingPage({ state: { ...connected, lastDebugSnapshot: empty }, debuggingActions });
+    await screen.findByText(/已连接：API Gateway Target/);
+    expect(screen.getByRole("button", { name: "回滚快照" })).toBeDisabled();
+    const current = { ...empty, id: "current", entries: [{ parameterId: "p", previousValue: "1", nextValue: "2" }] };
+    view.rerender({ state: { ...connected, debuggingActiveSessionId: "another-session", lastDebugSnapshot: current }, debuggingActions });
+    expect(screen.getByRole("button", { name: "回滚快照" })).toBeDisabled();
+    view.rerender({ state: { ...connected, lastDebugSnapshot: current }, debuggingActions });
+    fireEvent.click(screen.getByRole("button", { name: "回滚快照" }));
+    view.rerender({ state: { ...connected, lastDebugSnapshot: { ...current, id: "replacement" } }, debuggingActions });
+    const review = within(screen.getByRole("dialog", { name: "确认回滚到上次快照" }));
+    expect(review.getByText("current")).toBeVisible();
+    expect(review.getByRole("button", { name: /确认回滚/ })).toBeDisabled();
+    expect(debuggingActions.rollbackSnapshot).not.toHaveBeenCalled();
   });
 
   it("keeps node tasks available when module navigation is collapsed and remembers the choice", async () => {
@@ -823,6 +849,19 @@ describe("/node-debugging", () => {
     })));
   });
 
+  it("discards old snapshots and ignores late results when switching sessions", () => {
+    const first = { ...userState, debuggingActiveSessionId: apiSession.id };
+    const snapshot = { id: "s1", createdAt: apiSession.startedAt, sessionId: apiSession.id, status: "valid" as const, risk: "High" as const };
+    const previous = appReducer(first, { type: "UPSERT_DEBUG_SNAPSHOT", snapshot });
+    expect(previous.lastDebugSnapshot?.id).toBe("s1");
+    const second = appReducer(previous, { type: "SET_DEBUG_ACTIVE_SESSION", session: adbSession, target: adbTarget });
+    expect(second.lastDebugSnapshot).toBeNull();
+    expect(appReducer(second, { type: "UPSERT_DEBUG_SNAPSHOT", snapshot }).lastDebugSnapshot).toBeNull();
+    const consumed = { ...snapshot, status: "consumed" as const };
+    const updated = appReducer(previous, { type: "UPSERT_DEBUG_SNAPSHOT", snapshot: { ...snapshot, id: "s2" } });
+    expect(appReducer(updated, { type: "UPSERT_DEBUG_SNAPSHOT", snapshot: consumed }).lastDebugSnapshot?.id).toBe("s2");
+  });
+
   it("activates the rollback snapshot safety net after a successful API write", async () => {
     const writeOperation = {
       id: "op-api-write-1",
@@ -910,6 +949,11 @@ describe("/node-debugging", () => {
         confirmationToken: "confirm-rollback"
       })
     );
+    await waitFor(() => expect(rollbackDialog).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: /回滚快照/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: /回滚快照/ }));
+    expect(screen.queryByRole("dialog", { name: "确认回滚到上次快照" })).not.toBeInTheDocument();
+    expect(gateway.rollbackSnapshot).toHaveBeenCalledTimes(1);
   });
 
   it("does not write a high-risk node when the confirmation dialog is cancelled", async () => {

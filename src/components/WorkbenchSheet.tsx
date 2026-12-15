@@ -1,5 +1,8 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
+import { Button } from "antd";
+import { DesignProvider } from "./design-system/DesignProvider";
+import { actionStyle } from "./design-system/actionStyle";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 
 type WorkbenchSheetProps = {
@@ -34,7 +37,7 @@ export function WorkbenchSheet({
     const handleKeyDown = (event: KeyboardEvent) => {
       const owner = event.target instanceof Element ? event.target.closest('[role="dialog"], [role="alertdialog"]') : null;
       if (owner && owner !== sheetRef.current) return;
-      if (event.key === "Escape" && !event.defaultPrevented && !document.querySelector('[role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]')) {
+      if (event.key === "Escape" && !event.isComposing && !event.defaultPrevented && !document.querySelector('[role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]')) {
         event.preventDefault();
         onClose();
       }
@@ -77,9 +80,9 @@ export function WorkbenchSheet({
           <h2>{title}</h2>
           {description ? <p>{description}</p> : null}
         </div>
-        <button ref={closeButtonRef} type="button" className="icon-button" aria-label={closeLabel} onClick={onClose}>
+        <DesignProvider><Button {...actionStyle("ghost")} ref={closeButtonRef} htmlType="button" className="icon-button" aria-label={closeLabel} onClick={onClose}>
           <X aria-hidden="true" />
-        </button>
+        </Button></DesignProvider>
       </header>
       <div className="workbench-sheet-body">{children}</div>
       {footer ? <footer className="workbench-sheet-foot">{footer}</footer> : null}

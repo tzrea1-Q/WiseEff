@@ -908,6 +908,8 @@ export function reducer(state: PrototypeState, action: AppAction): PrototypeStat
     case "SET_DEBUG_ACTIVE_SESSION":
       return {
         ...state,
+        lastDebugSnapshot: action.session?.status === "active" && action.session.id === state.debuggingActiveSessionId
+          ? state.lastDebugSnapshot : null,
         debuggingSessionStartedAt: action.session?.startedAt ?? null,
         debuggingActiveSessionId: action.session?.id ?? null
       };
@@ -939,13 +941,17 @@ export function reducer(state: PrototypeState, action: AppAction): PrototypeStat
       };
     }
     case "UPSERT_DEBUG_SNAPSHOT": {
+      // A write may finish after redetection or after the user selects another device.
+      if (action.snapshot.sessionId !== state.debuggingActiveSessionId) return state;
       if (action.snapshot.status !== "valid") {
-        return state;
+        return action.snapshot.id === state.lastDebugSnapshot?.id ? { ...state, lastDebugSnapshot: null } : state;
       }
       // Convert the API snapshot summary into the page-facing DebugSnapshot so
       // the rollback safety net activates after API writes. The before/after
       // values live on the write operation, not the summary.
       const operation = action.operation;
+      if (operation && (operation.sessionId !== action.snapshot.sessionId ||
+        operation.snapshotId && operation.snapshotId !== action.snapshot.id)) return state;
       const operationParameterId = operation?.parameterId ?? operation?.nodeId;
       const entries =
         operation && operation.operationType === "write" && operationParameterId

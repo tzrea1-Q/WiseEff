@@ -2212,8 +2212,8 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
     });
   });
 
-  it("converts valid summary-only snapshots so the rollback button still activates", () => {
-    const next = appReducer(initialState, {
+  it("preserves summary-only snapshots without inventing a rollback diff", () => {
+    const next = appReducer({ ...initialState, debuggingActiveSessionId: "session-1" }, {
       type: "UPSERT_DEBUG_SNAPSHOT",
       snapshot: {
         id: "snapshot-summary-only",

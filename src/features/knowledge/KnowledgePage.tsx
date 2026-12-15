@@ -2,7 +2,7 @@ import { Button, Checkbox, Empty, Tag } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { DropdownMenu } from "radix-ui";
+import { RowActionMenu } from "@/components/common/RowActionMenu";
 import { Bot, ChevronDown, RefreshCw, SquarePen, Search } from "lucide-react";
 
 import { formatKnowledgePageLabel, knowledgeEntryHref, parseKnowledgeEntryQuery } from "@/domain/knowledge/citations";
@@ -73,7 +73,12 @@ function formatDateTime(value: string) {
   }).format(new Date(value));
 }
 
-export function KnowledgePage({
+export function KnowledgePage(props: KnowledgePageProps) {
+  // Discard transient menus, selections and in-flight callbacks across identities.
+  return <KnowledgeWorkspace key={JSON.stringify([props.organizationId, props.capability.userId])} {...props} />;
+}
+
+function KnowledgeWorkspace({
   visibleWorkflows,
   repository,
   organizationId,
@@ -111,7 +116,6 @@ export function KnowledgePage({
   const [checkedIds, setCheckedIds] = useState<string[]>([]);
   const [batch, setBatch] = useState<{ action: KnowledgeBatchInput["action"]; entries: KnowledgeEntry[] } | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
-  const createTrigger = useRef<HTMLButtonElement>(null);
   const [editorEntry, setEditorEntry] = useState<KnowledgeEntry | null>(null);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
@@ -159,6 +163,7 @@ export function KnowledgePage({
     setEditorEntry(null);
     setUploadOpen(false);
     setUploadEntry(null);
+    setImportOpen(false);
     setRevisionsEntry(null);
     setDeleteEntry(null);
     setDeleteError("");
@@ -277,6 +282,12 @@ export function KnowledgePage({
   const checkedIdSet = useMemo(() => new Set(checkedIds), [checkedIds]);
   const checkedEntries = filteredRows.filter((entry) => checkedIdSet.has(entry.id));
   const canBatch = capability.canEdit || capability.canManage;
+  if (!capability.canEdit && importOpen) setImportOpen(false);
+  if (!canBatch && (batch || checkedIds.length)) {
+    setBatch(null);
+    setCheckedIds([]);
+  }
+  if (!capability.canManage && deleteEntry && !deletePending) setDeleteEntry(null);
   const errorMessage = (searchQuery ? searchError : listError) || citationError;
   const publishedCount = useMemo(() => rows.filter((entry) => entry.status === "published").length, [rows]);
   const draftCount = useMemo(() => rows.filter((entry) => entry.status === "draft").length, [rows]);
@@ -455,7 +466,8 @@ export function KnowledgePage({
   };
 
   const confirmDelete = async () => {
-    if (!deleteEntry || deletePending) return;
+    if (!capability.canManage || !deleteEntry || deletePending) return;
+    const routeRequest = citationRequest.current;
     setDeletePending(true);
     setDeleteError("");
     try {
@@ -465,7 +477,7 @@ export function KnowledgePage({
       latestEntrySnapshot.current = null;
       setSelectedId((current) => current === deleteEntry.id ? null : current);
       setDeleteEntry(null);
-      if (initialEntryId === deleteEntry.id) onNavigate?.("/knowledge");
+      if (initialEntryId === deleteEntry.id && citationRequest.current === routeRequest) onNavigate?.("/knowledge");
     } catch (error) {
       setDeleteError(presentError(error, "删除失败，请稍后重试。"));
     } finally {
@@ -509,7 +521,7 @@ export function KnowledgePage({
         <Button {...actionStyle("ghost", "sm")} htmlType="button" onClick={() => setCheckedIds([])}>取消选择</Button>
       </div> : null}
 
-      <AdminListPage label="知识检索" headerActions={<span className="ml-auto flex items-center gap-2">
+      <AdminListPage label="知识检索" headerActions={<div className="ml-auto flex items-center gap-2">
             {askXiaozeEnabled ? (
               <Button {...actionStyle("outline", "sm")} htmlType="button"
                 onClick={() => dispatchXiaozeOpenHandoff("knowledge-ask")}
@@ -526,21 +538,18 @@ export function KnowledgePage({
               刷新
             </Button>
             {capability.canEdit ? (
-              <DropdownMenu.Root modal={false}>
-                <DropdownMenu.Trigger asChild>
-                  <Button {...actionStyle("primary", "sm")} htmlType="button" ref={createTrigger}><SquarePen size={14} aria-hidden="true" />新建条目<ChevronDown size={14} aria-hidden="true" /></Button>
-                </DropdownMenu.Trigger>
-                <DropdownMenu.Portal>
-                  <DropdownMenu.Content className="row-action-menu__content" align="end"
-                    onCloseAutoFocus={(event) => { if (editorOpen || uploadOpen || importOpen) event.preventDefault(); }}>
-                    <DropdownMenu.Item className="row-action-menu__item button-size-sm" onSelect={() => { createTrigger.current?.focus(); setEditorEntry(null); setEditorOpen(true); }}>编写条目</DropdownMenu.Item>
-                    <DropdownMenu.Item className="row-action-menu__item button-size-sm" onSelect={() => { createTrigger.current?.focus(); setUploadEntry(null); setUploadOpen(true); }}>上传文件</DropdownMenu.Item>
-                    <DropdownMenu.Item className="row-action-menu__item button-size-sm" onSelect={() => { createTrigger.current?.focus(); setImportOpen(true); }}>批量导入</DropdownMenu.Item>
-                  </DropdownMenu.Content>
-                </DropdownMenu.Portal>
-              </DropdownMenu.Root>
+              <RowActionMenu label="创建知识条目"
+                renderTrigger={pending =>
+                  <Button {...actionStyle("primary", "sm")} htmlType="button" aria-disabled={pending || undefined}>
+                    <SquarePen size={14} aria-hidden="true" />新建条目<ChevronDown size={14} aria-hidden="true" />
+                  </Button>}
+                items={[
+                  { id: "write", label: "编写条目", onSelect: () => { setEditorEntry(null); setEditorOpen(true); } },
+                  { id: "upload", label: "上传文件", onSelect: () => { setUploadEntry(null); setUploadOpen(true); } },
+                  { id: "import", label: "批量导入", onSelect: () => setImportOpen(true) }
+                ]} />
             ) : null}
-          </span>} filterBar={
+          </div>} filterBar={
         <form
           className="flex w-full min-w-0 items-center gap-2"
           onSubmit={(event) => {
@@ -691,6 +700,7 @@ export function KnowledgePage({
 
       <KnowledgeEntryEditorDialog
         open={editorOpen}
+        readOnly={editorEntry ? !canGovernEntry(editorEntry, capability) : !capability.canEdit}
         entry={editorEntry}
         onSubmit={handleEditorSubmit}
         parameterReferencePicker={editorEntry?.status === "archived" ? undefined : parameterReferencePicker}
@@ -707,6 +717,7 @@ export function KnowledgePage({
         onClose={() => setImportOpen(false)} onComplete={() => { void loadEntries(); }} /> : null}
       <KnowledgeFileUploadDialog
         open={uploadOpen}
+        readOnly={uploadEntry ? !canGovernEntry(uploadEntry, capability) : !capability.canEdit}
         entry={uploadEntry}
         onSubmit={handleUploadSubmit}
         onClose={() => {

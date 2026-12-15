@@ -1,4 +1,4 @@
-import { Fragment, useContext, useRef, useState } from "react";
+import { Fragment, useContext, useRef, useState, type ReactElement } from "react";
 import { DropdownMenu } from "radix-ui";
 import { ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -32,11 +32,13 @@ export type RowActionMenuProps = {
   label: string;
   triggerLabel?: string;
   triggerText?: string;
+  /** Lazy pages can supply their primary action without importing Ant in the shell. */
+  renderTrigger?: (pending: boolean) => ReactElement;
   primaryAction?: RowAction & { destructive?: false };
   items: readonly (RowAction & { destructive?: false } | DestructiveRowAction | ConfirmedElsewhereRowAction)[];
 };
 
-export function RowActionMenu({ label, triggerLabel, triggerText = "更多", primaryAction, items }: RowActionMenuProps) {
+export function RowActionMenu({ label, triggerLabel, triggerText = "更多", renderTrigger, primaryAction, items }: RowActionMenuProps) {
   const modalPopup = useContext(ModalPopupContext);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const focusHandedOff = useRef(false);
@@ -95,9 +97,10 @@ export function RowActionMenu({ label, triggerLabel, triggerText = "更多", pri
         if (next) focusHandedOff.current = false;
         setOpen(next);
       }}>
-        <DropdownMenu.Trigger asChild>
-          <Button ref={triggerRef} type="button" size="sm" variant="outline" aria-disabled={pending || undefined}
-            aria-label={triggerLabel ?? `${label}：${triggerText}`}>{triggerText}<ChevronDown aria-hidden="true" className="size-3" /></Button>
+        <DropdownMenu.Trigger asChild ref={triggerRef}>
+          {renderTrigger ? renderTrigger(pending) :
+            <Button type="button" size="sm" variant="outline" aria-disabled={pending || undefined}
+              aria-label={triggerLabel ?? `${label}：${triggerText}`}>{triggerText}<ChevronDown aria-hidden="true" className="size-3" /></Button>}
         </DropdownMenu.Trigger>
         {open && <DropdownMenu.Portal>
           <DropdownMenu.Content className={`row-action-menu__content${modalPopup ? " row-action-menu__content--modal" : ""}`}

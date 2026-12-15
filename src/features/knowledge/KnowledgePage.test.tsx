@@ -32,6 +32,29 @@ function renderPage(
 }
 
 describe("KnowledgePage", () => {
+  it.each([
+    ["编写条目", "新建 Markdown 条目", "创建草稿"],
+    ["上传文件", "上传文件条目", "上传并创建草稿"]
+  ])("retains a read-only draft on permission loss and clears it across organizations (%s)", async (item, title, submit) => {
+    const { repository, rerender } = renderPage();
+    const user = userEvent.setup();
+    await screen.findByRole("table", { name: "知识条目列表" });
+    const trigger = screen.getByRole("button", { name: "新建条目" });
+    trigger.focus();
+    await user.keyboard("{ArrowDown}");
+    await user.click(screen.getByRole("menuitem", { name: item }));
+    const dialog = within(screen.getByRole("dialog", { name: title }));
+    await user.type(dialog.getByLabelText("条目标题"), "草稿");
+    rerender(<KnowledgePage repository={repository} capability={{ ...editorCapability, canEdit: false }} />);
+    expect(dialog.getByLabelText("条目标题")).toHaveValue("草稿");
+    expect(dialog.getByLabelText("条目标题")).toHaveAttribute("readonly");
+    expect(dialog.getByRole("button", { name: submit })).toBeDisabled();
+    expect(dialog.getByRole("status")).toHaveTextContent("编辑权限已失效");
+    rerender(<KnowledgePage repository={repository} capability={editorCapability} organizationId="other" />);
+    expect(screen.queryByRole("dialog", { name: title })).toBeNull();
+    await screen.findByRole("table", { name: "知识条目列表" });
+  });
+
   it("offers creation once and returns focus to its menu trigger after cancelling", async () => {
     renderPage();
     const user = userEvent.setup();
@@ -672,6 +695,48 @@ describe("KnowledgePage", () => {
       const entry = await repository.get("mock-kb-2");
       expect(entry?.status).toBe("published");
     });
+  });
+
+  it("invalidates an open restore confirmation even when edit permissions return", async () => {
+    const { repository, rerender } = renderPage();
+    const restore = vi.spyOn(repository, "restoreRevision");
+    const user = userEvent.setup();
+    const row = (await screen.findByText("快充温控调参经验")).closest("tr")!;
+    await user.click(within(row).getByRole("button", { name: /：更多$/ }));
+    await user.click(screen.getByRole("menuitem", { name: "修订历史" }));
+    const revisions = await screen.findByRole("dialog", { name: /修订历史/ });
+    await user.click(await within(revisions).findByRole("button", { name: "查看修订 #1" }));
+    await user.click(within(revisions).getByRole("button", { name: "恢复此版本" }));
+    const confirm = await screen.findByRole("dialog", { name: "恢复修订 #1" });
+    rerender(<KnowledgePage repository={repository} capability={{ ...editorCapability, canEdit: false }} />);
+    expect(confirm).not.toBeInTheDocument();
+    expect(within(revisions).queryByRole("button", { name: "恢复此版本" })).not.toBeInTheDocument();
+    rerender(<KnowledgePage repository={repository} capability={editorCapability} />);
+    expect(within(revisions).getByRole("button", { name: "恢复此版本" })).toBeEnabled();
+    expect(screen.queryByRole("dialog", { name: "恢复修订 #1" })).not.toBeInTheDocument();
+    expect(restore).not.toHaveBeenCalled();
+  });
+
+  it("ignores an old deep-link deletion when a different organization has taken over", async () => {
+    const repository = createMockKnowledgeRepository();
+    const onNavigate = vi.fn();
+    const pending = deferred<void>();
+    const remove = vi.spyOn(repository, "hardDelete").mockImplementationOnce(() => pending.promise);
+    const capability = { ...editorCapability, canManage: true };
+    const { rerender } = render(<KnowledgePage repository={repository} capability={capability}
+      organizationId="old" initialEntryId="mock-kb-1" onNavigate={onNavigate} />);
+    const user = userEvent.setup();
+    const detail = await screen.findByRole("dialog", { name: /快充温控调参经验/ });
+    await user.click(within(detail).getByRole("button", { name: "彻底删除" }));
+    const confirm = await screen.findByRole("dialog", { name: /彻底删除/ });
+    await user.click(within(confirm).getByRole("button", { name: "彻底删除" }));
+    expect(remove).toHaveBeenCalledWith("mock-kb-1");
+    rerender(<KnowledgePage repository={repository} capability={capability}
+      organizationId="new" initialEntryId="mock-kb-2" onNavigate={onNavigate} />);
+    const current = await screen.findByRole("dialog", { name: /SC8562 充电泵比率切换草稿/ });
+    await act(async () => pending.resolve());
+    expect(onNavigate).not.toHaveBeenCalled();
+    expect(current).toBeVisible();
   });
 
   it("shows revision history and restores a prior revision as a new one", async () => {

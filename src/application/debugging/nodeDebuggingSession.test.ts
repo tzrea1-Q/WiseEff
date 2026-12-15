@@ -10,6 +10,48 @@ import {
   type NodeDebuggingSessionActions
 } from "./nodeDebuggingSession";
 
+describe("rollback consent", () => {
+  const snapshot = {
+    id: "snapshot", createdAt: "2026-05-27T09:00:00.000Z", risk: "High" as const,
+    entries: [{ parameterId: "parameter", previousValue: "10", nextValue: "20" }]
+  };
+
+  it("rejects missing consent, changed evidence and consent predating a new detection", async () => {
+    const actions = createActions();
+    const session = createNodeDebuggingSession();
+    await session.detect(actions, offlineProbe);
+    await session.confirmRollback(actions, snapshot);
+    session.requestRollback(snapshot);
+    await session.confirmRollback(actions, { ...snapshot, entries: [] });
+    await session.detect(actions, offlineProbe);
+    expect(session.getSnapshot().rollbackPreview).toBeNull();
+    await session.confirmRollback(actions, snapshot);
+    expect(actions.rollbackSnapshot).not.toHaveBeenCalled();
+  });
+
+  it("locks duplicate submissions, handles an unknown result and requires fresh review", async () => {
+    const rollbackSnapshot = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue(undefined);
+    const actions = createActions({ rollbackSnapshot });
+    const session = createNodeDebuggingSession();
+    await session.detect(actions, offlineProbe);
+    session.requestRollback(snapshot);
+    const first = session.confirmRollback(actions, snapshot);
+    expect(session.getSnapshot().rollingBack).toBe(true);
+    session.cancelRollback();
+    session.requestRollback(snapshot);
+    await session.confirmRollback(actions, snapshot);
+    await first;
+    expect(session.getSnapshot().rollbackError).toContain("核对调试目标");
+    await session.confirmRollback(actions, snapshot);
+    expect(rollbackSnapshot).toHaveBeenCalledExactlyOnceWith({ snapshotId: snapshot.id, confirmationToken: "confirm-rollback" });
+    session.cancelRollback();
+    session.requestRollback(snapshot);
+    await session.confirmRollback(actions, snapshot);
+    expect(rollbackSnapshot).toHaveBeenCalledTimes(2);
+    expect(session.getSnapshot().rollbackPreview).toBeNull();
+  });
+});
+
 describe("automatic protocol selection", () => {
   it("ignores an empty-device failure when a newer detection finishes during its health probe", async () => {
     const health = { ok: true as const, paired: true, connected: true, bridgeId: "bridge-1", updatedAt: "2026-10-22T00:00:00Z" };
