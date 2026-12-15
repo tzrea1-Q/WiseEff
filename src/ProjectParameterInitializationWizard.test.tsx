@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { describe, expect, it, vi } from "vitest";
 import type { SemanticInitializationSnapshotItem } from "@/domain/parameters/initializationTypes";
 import { ProjectParameterInitializationWizard } from "./ProjectParameterInitializationWizard";
-import { initialState } from "./mockData";
+import { initialState } from "@/infrastructure/mock/prototypeState";
 import { declarationsFor, readStylesheet } from "./test/cssAssertions";
 
 describe("ProjectParameterInitializationWizard", () => {

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AppRuntime } from "@/app/appRuntime";
 import { TopBarActionsContext } from "@/components/layout";
-import { initialState } from "@/mockData";
+import { initialState } from "@/infrastructure/mock/prototypeState";
 import { ParameterSubmissionsPage } from "./ParameterSubmissionsPage";
 
 vi.mock("@/application/parameters/parameterFileRuntime", () => ({

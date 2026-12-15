@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { reducer } from "@/application/state/appState";
-import { createPrototypeState } from "./mockData";
+import { createPrototypeState } from "@/infrastructure/mock/prototypeState";
 
 const createDebuggingState = () => ({ ...createPrototypeState(), activeRoleId: "user" });
 const createAdminState = () => ({ ...createPrototypeState(), activeRoleId: "admin" });

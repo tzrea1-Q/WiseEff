@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { HotspotLeaderboard } from "@/features/parameter-home/components/HotspotLeaderboard";
 import type { DashboardHotspot } from "@/domain/parameters/dashboardTypes";
-import { initialState } from "@/mockData";
+import { initialState } from "@/infrastructure/mock/prototypeState";
 
 afterEach(() => {
   cleanup();

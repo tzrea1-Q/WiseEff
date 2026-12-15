@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import type { DebugAdminSearch } from "@/debugAdminLibraryFilters";
+import type { DebugAdminSearch } from "./debugAdminLibraryFilters";
 
 function parseRisk(value: string | null): DebugAdminSearch["risk"] {
   return value === "high" || value === "medium" || value === "low" ? value : "all";

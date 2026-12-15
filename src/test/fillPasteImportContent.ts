@@ -1,5 +1,4 @@
-import { fireEvent, within, type HTMLElement } from "@testing-library/react";
-import { screen } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 
 export function fillPasteImportContent(scope: HTMLElement, value: string) {
   const entryButton = within(scope).queryByRole("button", { name: "粘贴 JSON / CSV / DTS 内容" });

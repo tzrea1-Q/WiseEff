@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { LogsPage } from "@/features/log-analysis/LogsPage";
 import { ToastProvider } from "@/components/common/toast/ToastProvider";
 import { emptyCaseExpectations } from "@/features/log-skills/AnalysisCaseDialog";
-import { initialState } from "./mockData";
+import { initialState } from "@/infrastructure/mock/prototypeState";
 
 afterEach(cleanup);
 function setup({ admin = true, complete = true, bound = true } = {}) {

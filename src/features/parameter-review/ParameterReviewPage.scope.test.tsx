@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TopBarActionsContext } from "@/components/layout";
-import { initialState } from "@/mockData";
+import { initialState } from "@/infrastructure/mock/prototypeState";
 import type { PrototypeState } from "@/domain/prototype/types";
 import { ParameterReviewPage } from "./ParameterReviewPage";
 

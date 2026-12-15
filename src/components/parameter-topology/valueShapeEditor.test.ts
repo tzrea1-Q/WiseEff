@@ -5,7 +5,7 @@ import {
   shapeStateForNewKind,
   shapeStateFromValue,
   valueFromShapeState,
-} from "./valueShapeEditor";
+} from "@/test/retired-parameters/valueShapeEditor";
 
 describe("valueShapeEditor round-trip", () => {
   it("does not invent missing cell fields when reading an incomplete shape (SE-23)", () => {

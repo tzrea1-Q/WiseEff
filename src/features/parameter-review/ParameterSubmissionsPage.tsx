@@ -19,6 +19,7 @@ import { ReviewInbox, type ReviewInboxRow } from "./ReviewInbox";
 import { ReviewProvenance } from "./ReviewProvenance";
 import { presentError } from "@/infrastructure/http/presentError";
 import { getContextQuery } from "@/workbenchUi";
+import { WorkbenchLayout } from "@/components/layout/WorkbenchLayout";
 import { ArrowLeft, RotateCcw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import "./parameter-review.css";
@@ -294,9 +295,15 @@ export function ParameterSubmissionsPage({
     );
   };
 
+  if (!validProject) {
+    return <DesignProvider><div className="review-state"><p role="alert">项目链接无效，未加载其他项目的提交。</p>
+      <Button {...actionStyle("outline")} htmlType="button" onClick={() => onNavigate(changeCenterHref("mine", { project: state.configDraft.projects.some((project) => project.id === state.activeProjectId) ? state.activeProjectId : undefined }))}>返回我的提交</Button>
+    </div></DesignProvider>;
+  }
+
   return (
-    <DesignProvider><div className="submission-history-page">
-      {validProject ? <ReviewInbox
+    <DesignProvider><WorkbenchLayout title="提交记录">
+      <ReviewInbox
         projectId={canonicalProjectId} projectIds={projectIds}
         repository={isApiMode ? canonicalRepository : undefined}
         sourceRepository={sourceRepository}
@@ -316,9 +323,7 @@ export function ParameterSubmissionsPage({
         onNavigate={onNavigate}
         loading={isApiMode && (!projectionMatchesScope || submissionProjection.status === "loading")}
         error={(projectionMatchesScope ? submissionProjection.error : null) || (isApiMode && !canonicalRepository ? "新版参数提交暂不可用，请稍后重试。" : null)}
-      /> : <div className="review-state"><p role="alert">项目链接无效，未加载其他项目的提交。</p>
-        <Button {...actionStyle("outline")} htmlType="button" onClick={() => onNavigate(changeCenterHref("mine", { project: state.configDraft.projects.some((project) => project.id === state.activeProjectId) ? state.activeProjectId : undefined }))}>返回我的提交</Button>
-      </div>}
+      />
       <ConfirmDialog
         open={withdrawConfirmOpen && withdrawTarget !== null && withdrawScopeKey === projectionScopeKey}
         title="确认撤回本轮提交"
@@ -326,6 +331,6 @@ export function ParameterSubmissionsPage({
         confirmLabel="确认撤回" tone="danger" pending={withdrawingRound} error={withdrawError} pendingLabel="撤回中…"
         onCancel={() => setWithdrawConfirmOpen(false)} onConfirm={() => void withdrawSelectedRound()}
       />
-    </div></DesignProvider>
+    </WorkbenchLayout></DesignProvider>
   );
 }

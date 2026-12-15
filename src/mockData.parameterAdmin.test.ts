@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { auditEvents, initialState, roles, users } from "./mockData";
+import { auditEvents, initialState, roles, users } from "@/infrastructure/mock/prototypeState";
 import type { AuditEventKind, ImportBatch, RoleCapability, UndoEntry } from "@/domain/prototype/types";
 
 describe("parameter admin data contracts", () => {

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { requestSettingsLeave } from "@/application/settingsFormNavigation";
 import type { User } from "@/domain/prototype/types";
-import { createPrototypeState } from "@/mockData";
+import { createPrototypeState } from "@/infrastructure/mock/prototypeState";
 import { createTestUserGovernanceActions } from "@/test/harness";
 import type { UserGovernanceActions } from "@/UserPermissionsPage";
 import { MemberDetailsDialog } from "./MemberDetailsDialog";

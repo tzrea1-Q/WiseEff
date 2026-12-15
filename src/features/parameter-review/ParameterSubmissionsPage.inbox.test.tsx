@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AppRuntime } from "@/app/appRuntime";
 import { TopBarActionsContext } from "@/components/layout";
-import { initialState } from "@/mockData";
+import { initialState } from "@/infrastructure/mock/prototypeState";
 import { ParameterSubmissionsPage } from "./ParameterSubmissionsPage";
 
 vi.mock("@/application/parameters/parameterFileRuntime", () => ({
@@ -48,6 +48,7 @@ describe("ParameterSubmissionsPage unified inbox", () => {
         search="?project=missing-project" runtime={runtime} runtimeMode="api" />
     </TopBarActionsContext.Provider>);
     expect(screen.getByRole("alert")).toHaveTextContent("项目链接无效");
+    expect(screen.queryByRole("region", { name: "提交记录" })).not.toBeInTheDocument();
     expect(listSubmissionRounds).not.toHaveBeenCalled();
     expect(listProjectValueChangeRequests).not.toHaveBeenCalled();
     expect(onNavigate).not.toHaveBeenCalled();
@@ -137,6 +138,9 @@ describe("ParameterSubmissionsPage unified inbox", () => {
     expect(screen.getByRole("button", { name: /停用充电节点/ }).closest("tr")).toHaveTextContent("硬件MDE检视");
     expect(screen.queryByRole("region", { name: "旧版提交归档" })).not.toBeInTheDocument();
     expect(screen.getAllByRole("region", { name: "我的提交" })).toHaveLength(1);
+    expect(screen.getByRole("region", { name: "提交记录" })).toContainElement(
+      screen.getByRole("region", { name: "我的提交" })
+    );
     expect(listSubmissionRounds).toHaveBeenCalledWith({ projectId: "aurora", mine: true });
     expect(listProjectValueChangeRequests).toHaveBeenCalledWith("aurora", { mine: true });
     expect(listMemberRemovalRequests).toHaveBeenCalledWith("aurora", { mine: true });

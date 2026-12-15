@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildModuleTree } from "@/domain/modules/moduleTree";
 import { buildParameterModuleTree } from "@/parameterAdminLibrary";
-import { initialState } from "@/mockData";
+import { initialState } from "@/infrastructure/mock/prototypeState";
 import type { ModuleTreeNode } from "@/domain/modules/moduleTree";
 import {
   buildDefaultExpandedTreeIds,

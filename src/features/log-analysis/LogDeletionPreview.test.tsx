@@ -1,7 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { initialState } from "@/mockData";
+import { initialState } from "@/infrastructure/mock/prototypeState";
 import { createTestLogAnalysisRepository } from "@/test/harness/createTestLogAnalysisRepository";
 import type { LogDeletionPreview } from "@/domain/logs/deletionPreview";
 import { LogAdminPage } from "@/LogAdminPage";

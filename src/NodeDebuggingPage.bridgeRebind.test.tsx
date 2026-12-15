@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "./components/common/toast/ToastProvider";
 import { TopBarActionsContext } from "./components/layout";
 import { NodeDebuggingPage } from "./NodeDebuggingPage";
-import { initialState } from "./mockData";
+import { initialState } from "@/infrastructure/mock/prototypeState";
 import * as bridgeLauncher from "./infrastructure/http/bridgeConnectLauncher";
 import * as bridgeClient from "./infrastructure/http/deviceBridgeClient";
 import { FOREIGN_ACCOUNT_REBIND_HINT } from "./components/bridgePanelStatus";

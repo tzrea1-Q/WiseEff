@@ -4,7 +4,7 @@ import {
   mapProjectAdminSummaryDto,
   summarizeParameterAdminProjects
 } from "./parameterAdminProjects";
-import { initialState } from "./mockData";
+import { initialState } from "@/infrastructure/mock/prototypeState";
 
 describe("parameterAdminProjects", () => {
   it("keeps archived lifecycle visible even when initialization is incomplete", () => {

@@ -13,7 +13,7 @@ vi.mock("@copilotkit/react-core/v2", () => ({
 }));
 
 import App from "./App";
-import { initialState } from "./mockData";
+import { initialState } from "@/infrastructure/mock/prototypeState";
 import { LogsPage } from "@/features/log-analysis/LogsPage";
 import { createApiClient, WiseEffApiError } from "@/infrastructure/http/apiClient";
 import { createHttpLogAnalysisRepository } from "@/infrastructure/http/logClient";

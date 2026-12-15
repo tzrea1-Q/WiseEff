@@ -25,7 +25,7 @@ import * as appRuntime from "./app/appRuntime";
 import { currentSharedOperationSession } from "@/application/project-configuration/sharedOperationSession";
 import { reportUnsavedParameterWork, resetUnsavedParameterWork } from "@/application/parameters/unsavedParameterWork";
 import { appReducer } from "@/application/state/appState";
-import { initialState } from "./mockData";
+import { initialState } from "@/infrastructure/mock/prototypeState";
 import { platformRoles } from "@/domain/users/types";
 import {
   declarationFor,
@@ -2482,12 +2482,12 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
     expect(within(screen.getByRole("dialog", { name: "用户菜单" })).getByLabelText("版本信息")).toHaveTextContent("版本 v0.1.0");
   });
 
-  it.each(["hardware-user", "admin"])("hides submissions from the sidebar while retaining its direct route for %s", (activeRoleId) => {
+  it.each(["hardware-user", "admin"])("hides submissions from the sidebar while retaining its direct route for %s", async (activeRoleId) => {
     window.history.replaceState(null, "", "/parameter-submissions");
     renderApp({ initialAppState: { ...initialState, activeRoleId } });
     const nav = screen.getByRole("navigation", { name: "主导航" });
     expect(within(nav).queryByRole("link", { name: "我的提交" })).not.toBeInTheDocument();
-    expect(screen.getByRole("table", { name: "我的提交" })).toBeInTheDocument();
+    expect(await screen.findByRole("table", { name: "我的提交" })).toBeInTheDocument();
     if (activeRoleId === "hardware-user") expect(within(nav).queryByRole("link", { name: "变更审阅" })).not.toBeInTheDocument();
   });
 
@@ -4124,6 +4124,23 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
     expect(window.location.pathname).toBe("/parameter-home");
   });
 
+  it("only describes collapsed navigation links with keyboard hints and retains their focus", async () => {
+    window.history.replaceState(null, "", "/parameters");
+    renderAppForCurrentPath();
+    const link = within(screen.getByRole("navigation", { name: "主导航" })).getByRole("link", { name: "项目参数" });
+    act(() => link.focus());
+    expect(link).not.toHaveAttribute("aria-describedby");
+    fireEvent.click(screen.getByRole("button", { name: "收起侧边栏" }));
+    expect(link).toHaveFocus();
+    act(() => { link.blur(); link.focus(); });
+    const tooltip = await screen.findByRole("tooltip");
+    expect(tooltip).toHaveTextContent("项目参数");
+    expect(link).toHaveAttribute("aria-describedby", tooltip.id);
+    fireEvent.keyDown(link, { key: "Escape" });
+    expect(link).not.toHaveAttribute("aria-describedby");
+    expect(link).toHaveFocus();
+  });
+
   it("toggles and remembers the app sidebar collapsed state", () => {
     window.history.replaceState(null, "", "/parameters");
 
@@ -4449,7 +4466,7 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
     expect(within(parameterGroup).queryByRole("link", { name: /^(参数定义|模块|共享 DTSI|项目)$/ })).not.toBeInTheDocument();
   });
 
-  it("keeps the sidebar admin entry active on project-scoped deep links", () => {
+  it("keeps the sidebar admin entry active on project-scoped deep links", async () => {
     window.history.replaceState(null, "", "/parameter-admin/projects");
 
     renderApp({ initialAppState: adminState });
@@ -4459,7 +4476,7 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
       "aria-current",
       "page"
     );
-    const pageNav = screen.getByRole("navigation", { name: "参数管理后台导航" });
+    const pageNav = await screen.findByRole("navigation", { name: "参数管理后台导航" });
     expect(within(pageNav).getByRole("button", { name: "项目" })).toHaveAttribute("aria-current", "page");
   });
 

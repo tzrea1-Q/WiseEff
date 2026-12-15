@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   filterUnmappedCompatibles,
   toUnmappedCompatibleHint,
-} from "./moduleDiscovery";
+} from "@/test/retired-parameters/moduleDiscovery";
 import type { ParameterModuleMapping } from "./moduleRegistry";
 
 const mappings: ParameterModuleMapping[] = [

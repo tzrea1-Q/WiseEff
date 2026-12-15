@@ -96,17 +96,6 @@
   font-weight: 500;
 }
 
-.node-detail-editor .node-detail-protocol {
-  grid-column: 2;
-  grid-row: 1 / span 2;
-  align-self: center;
-  padding: var(--space-1) var(--space-2);
-  border: var(--stroke-hairline) solid var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--text-secondary);
-  font-family: var(--font-code);
-}
-
 .node-detail-editor .node-detail-meta-label,
 .node-detail-editor .node-detail-path__feedback {
   color: var(--text-muted);

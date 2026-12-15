@@ -10,7 +10,7 @@ import { jsonCatalogReleaseSource } from "../../../server/modules/catalog-kernel
 import { createApiParameterCatalogGovernanceRepository } from "../../../src/application/parameter-catalog/apiAdapter";
 import { createMockCatalogPorts } from "../../../src/application/parameter-catalog/mockAdapter";
 import { CATALOG_DEFINITION_ID, CATALOG_RELEASE_ID, CATALOG_REVISION_ID } from "../../../src/application/parameter-catalog/fixtures";
-import { proposalContractVectors } from "../../../src/application/parameter-catalog/proposalContractVectors";
+import { proposalContractVectors } from "../../../src/test/proposalContractVectors";
 import { createParameterCatalogClient } from "../../../src/infrastructure/http/parameterCatalogClient";
 import { registerGate0GeneratedSecrets } from "../../../scripts/gate0-secret-registry";
 import { acceptanceCast } from "./cast";
@@ -30,6 +30,15 @@ async function proposalBusinessSnapshot(pool: pg.Pool) {
     placements: (await pool.query("select * from parameter_catalog.subject_placements order by id")).rows,
     reviews: (await pool.query("select * from parameter_catalog.parameter_review_items order by id")).rows,
   };
+}
+
+async function disposeScenario(dispose: () => Promise<unknown>, primaryFailure: unknown, message: string) {
+  try {
+    await dispose();
+  } catch (cleanupError) {
+    if (primaryFailure) throw new AggregateError([primaryFailure, cleanupError], message);
+    throw cleanupError;
+  }
 }
 
 /** Catalog uses the production installer; identity uses password hashes and real session persistence. */
@@ -234,12 +243,7 @@ export async function verifyRealProposalConflict(page: Page, testInfo: TestInfo,
     throw error;
   } finally {
     await pool.end();
-    try {
-      await runtime.dispose(outcome);
-    } catch (error) {
-      if (primaryFailure) throw new AggregateError([primaryFailure, error], "Catalog conflict check and owned runtime cleanup both failed.");
-      throw error;
-    }
+    await disposeScenario(() => runtime.dispose(outcome), primaryFailure, "Catalog conflict check and owned runtime cleanup both failed.");
   }
 }
 
@@ -296,11 +300,7 @@ export async function verifyCommittedProposalResponseFailure(page: Page, testInf
     throw error;
   } finally {
     await pool.end();
-    try { await runtime.dispose(outcome); }
-    catch (cleanupError) {
-      if (primaryFailure) throw new AggregateError([primaryFailure, cleanupError], "Catalog response-failure check and cleanup both failed.");
-      throw cleanupError;
-    }
+    await disposeScenario(() => runtime.dispose(outcome), primaryFailure, "Catalog response-failure check and cleanup both failed.");
   }
 }
 
@@ -362,11 +362,7 @@ export async function collectProposalOperationTrace(page: Page, testInfo: TestIn
       await page.goto("about:blank");
     } finally {
       await pool.end();
-      try { await runtime.dispose(outcome); }
-      catch (cleanupError) {
-        if (primaryFailure) throw new AggregateError([primaryFailure, cleanupError], "Catalog operation trace and cleanup both failed.");
-        throw cleanupError;
-      }
+      await disposeScenario(() => runtime.dispose(outcome), primaryFailure, "Catalog operation trace and cleanup both failed.");
     }
   }
 }

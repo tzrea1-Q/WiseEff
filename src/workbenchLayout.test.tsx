@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { WorkbenchLayout } from "./workbenchUi";
+import { WorkbenchLayout } from "@/components/layout/WorkbenchLayout";
 
 describe("WorkbenchLayout", () => {
   it("uses the title as an accessible label without rendering a duplicate h1", () => {

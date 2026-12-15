@@ -4,7 +4,10 @@ import type { UiViolation } from "./check-ui-standards";
 import inventory from "./ui-legacy-usage.json" with { type: "json" };
 
 const limits: Record<string, Record<string, number>> = inventory;
-const layouts = new Set(["AdminListPage", "SettingsFormPage", "OverviewPage", "NavigatorWorkbench", "AccountAccessPage"]);
+const layouts = new Set([
+  "AdminListPage", "SettingsFormPage", "OverviewPage", "NavigatorWorkbench", "AccountAccessPage",
+  "AdminWorkspace", "WorkbenchLayout"
+]);
 const native = new Set(["button", "input", "textarea", "table"]);
 
 // Resolve relative siblings as well as aliases. A lazy load or re-export
@@ -42,9 +45,13 @@ export function legacyUsage(file: string, content: string) {
     if (clause?.isTypeOnly) continue;
     const bindings = clause?.namedBindings;
     const named = bindings && ts.isNamedImports(bindings) ? bindings.elements : [];
-    if (/\/components\/layout(?:\/|$)/.test(path)) {
+    const resolved = path.startsWith(".") ? posix.join(posix.dirname(file), path) : path.replace(/^@\//, "src/");
+    if (/^src\/components\/layout(?:\/|$)/.test(resolved)) {
       for (const item of named) {
-        if (layouts.has((item.propertyName ?? item.name).text)) templates.add(item.name.text);
+        const imported = (item.propertyName ?? item.name).text;
+        if (!item.isTypeOnly && layouts.has(imported) && [
+          "src/components/layout", "src/components/layout/index", "src/components/layout/" + imported
+        ].includes(resolved)) templates.add(item.name.text);
       }
     }
     const family = legacyFamily(file, node.moduleSpecifier.text);

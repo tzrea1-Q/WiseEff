@@ -9,7 +9,7 @@ import { ParametersPage } from "./ParametersPage";
 import { WiseEffApiError } from "./infrastructure/http/apiClient";
 import { declarationsFor, parseCssRules, readStylesheet } from "./test/cssAssertions";
 import { TopBarActionsContext } from "./components/layout";
-import { initialState } from "./mockData";
+import { initialState } from "@/infrastructure/mock/prototypeState";
 import type { ParameterPageActions } from "./app/routes";
 import type { ParameterTopologyRepository } from "./application/ports/ParameterTopologyRepository";
 import type {

@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { initialState } from "@/mockData";
+import { initialState } from "@/infrastructure/mock/prototypeState";
 import type { AppRuntime } from "@/app/appRuntime";
 import { useLayoutEffect, useMemo, useReducer } from "react";
 import { ParameterReviewPage } from "./ParameterReviewPage";

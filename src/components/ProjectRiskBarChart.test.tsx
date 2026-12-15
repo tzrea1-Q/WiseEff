@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ProjectRiskBarChart } from "./ProjectRiskBarChart";
+import { ProjectRiskBarChart } from "@/test/retired-dashboard/ProjectRiskBarChart";
 import type { ProjectRiskBucket } from "@/domain/parameters/dashboardTypes";
 
 afterEach(() => {

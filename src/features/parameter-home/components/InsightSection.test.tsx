@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { DashboardSummary } from "@/domain/parameters/dashboardTypes";
-import { initialState } from "@/mockData";
+import { initialState } from "@/infrastructure/mock/prototypeState";
 import { InsightSection } from "./InsightSection";
 
 const summary: DashboardSummary = {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createPrototypeState, projects, roles } from "@/mockData";
+import { createPrototypeState, projects, roles } from "@/infrastructure/mock/prototypeState";
 import { submitParameterRound, type BuildRuntimeReviewFields } from "./commands";
 
 const buildRuntimeReviewFields: BuildRuntimeReviewFields = (summary, module) => ({

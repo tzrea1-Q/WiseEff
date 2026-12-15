@@ -2,7 +2,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { PageRouter } from "./routes";
 import { getPageByPath } from "@/appConfig";
-import { createPrototypeState } from "@/mockData";
+import { createPrototypeState } from "@/infrastructure/mock/prototypeState";
 import { mockSkillWorkspace } from "@/infrastructure/mock/logSkills";
 import { WiseEffApiError } from "@/infrastructure/http/apiClient";
 import type { AppRuntime } from "./appRuntime";

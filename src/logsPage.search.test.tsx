@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "./App";
-import { initialState } from "./mockData";
+import { initialState } from "@/infrastructure/mock/prototypeState";
 import { LogsPage } from "@/features/log-analysis/LogsPage";
 
 const userState = { ...initialState, activeRoleId: "user", logs: initialState.logs.map((log, index) => index === 0 ? { ...log, status: "Complete" as const } : log) };

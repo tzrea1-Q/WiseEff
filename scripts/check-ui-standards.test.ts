@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { checkLegacyUsage } from "./ui-legacy-usage";
+import { checkUiSourceGraph } from "./ui-source-graph";
 import {
   buildBaseline,
   collectUiStandardsViolations,
@@ -361,6 +362,43 @@ describe("scanTsContent", () => {
 });
 
 describe("collectUiStandardsViolations", () => {
+  it("reports unused modules even in a disconnected cycle or when a test imports them", async () => {
+    const root = await createTempRoot();
+    await write(root, "src/main.tsx", 'import "./active";');
+    await write(root, "src/active.ts", "export const active = true;");
+    await write(root, "src/old.ts", 'export * from "./unused";');
+    await write(root, "src/unused.ts", 'import "./old";');
+    await write(root, "src/example.test.ts", 'import "./old";');
+    await write(root, "src/globals.d.ts", "declare const name: string;");
+    const findings = await collectUiStandardsViolations(root);
+    expect(findings.map(item => item.file)).toEqual(["src/old.ts", "src/unused.ts"]);
+    expect(findings.every(item => item.detail.includes("No source path"))).toBe(true);
+  });
+
+  it("follows lazy routes, re-exports, types, index files and worker URLs without following comments", () => {
+    const files = new Map([
+      ["src/main.tsx", 'import("@/feature"); // import("./dead")'],
+      ["src/feature/index.ts", 'export * from "./screen.js";'],
+      ["src/feature/screen.tsx", 'import type { T } from "../model"; new Worker(new URL("./fold.worker.ts", import.meta.url));'],
+      ["src/feature/fold.worker.ts", 'import "/src/model.ts";'],
+      ["src/model.ts", 'export type T = import("./api").T;'],
+      ["src/api.ts", 'export type T = number;'],
+      ["src/dead.ts", "export {};"]
+    ]);
+    expect(checkUiSourceGraph(files).map(item => item.file)).toEqual(["src/dead.ts"]);
+  });
+
+  it("blocks test-only modules before tree shaking and dynamic paths that hide dependencies", () => {
+    const findings = checkUiSourceGraph(new Map([
+      ["src/main.tsx", 'import "./view";'],
+      ["src/view.ts", 'import "@/test/retired-ui.css";\nexport * from "./A.test";\nimport(viewPath);'],
+      ["src/A.test.tsx", "export {};"]
+    ]));
+    expect(findings.map(item => item.line)).toEqual([1, 2, 3]);
+    expect(findings[0].detail).toContain("test fixture");
+    expect(findings[1].detail).toContain("test fixture");
+    expect(findings[2].detail).toContain("explicit module path");
+  });
   it("walks src css and ts/tsx files and reports repo-relative posix paths", async () => {
     const root = await createTempRoot();
     await write(root, "src/styles.css", ":root { --accent: #0052cc; }\n.a { color: #111827; }\n");
@@ -483,7 +521,8 @@ describe("Ant Design boundary", () => {
     }
     expect(scan(action, "src/components/admin/ModuleManagementTreeRows.tsx").length).toBeGreaterThan(0);
     const tip = 'import { Tooltip } from "antd"; const x = <DesignProvider><Tooltip /></DesignProvider>';
-    expect(scan(tip, "src/components/parameter-topology/FieldInfoTip.tsx")).toEqual([]);
+    expect(scan(tip, "src/components/parameter-topology/FieldInfoTip.tsx")).toHaveLength(1);
+    expect(scan(tip, "src/features/log-skills/SkillWorkspace.tsx")).toEqual([]);
     expect(scan(tip, "src/features/shared-dtsi/SharedDtsiPage.tsx")).toEqual([]);
     expect(scan(tip, "src/components/admin/ModuleDefinitionForm.tsx")).toHaveLength(1);
   });
@@ -596,6 +635,15 @@ describe("legacy UI inventory", () => {
     expect(checkLegacyUsage(page, layout + "const view = <Access />;")).toEqual([]);
     expect(checkLegacyUsage(page, layout + "const view = <main />;")[0]?.detail).toMatch(/shared page template/);
     expect(checkLegacyUsage("src/App.tsx", "const field = <input />;")[0]?.detail).toMatch(/Legacy input/);
+  });
+  it.each(["AdminWorkspace", "WorkbenchLayout"])("requires the real %s layout and a rendered instance", name => {
+    const page = "src/features/NewPage.tsx";
+    const declaration = `import { ${name} as Layout } from "@/components/layout/${name}";`;
+    const view = "const view = <Layout />;";
+    expect(checkLegacyUsage(page, declaration + view)).toEqual([]);
+    expect(checkLegacyUsage(page, declaration)).toHaveLength(1);
+    expect(checkLegacyUsage(page, declaration.replace("@/", "@/copy/") + view)).toHaveLength(1);
+    expect(checkLegacyUsage(page, declaration.replace("import {", "import { type") + view)).toHaveLength(1);
   });
   it("blocks indirect re-exports and reports lower limits without counting CSS", () => {
     expect(checkLegacyUsage("src/features/legacy.ts", 'export { Button } from "@/components/ui/button";')).toHaveLength(1);

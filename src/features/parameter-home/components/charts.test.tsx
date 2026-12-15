@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { UpdateTrendChart } from "./UpdateTrendChart";
-import { ProjectRiskChart } from "./ProjectRiskChart";
+import { ProjectRiskChart } from "@/test/retired-dashboard/ProjectRiskChart";
 
 describe("charts", () => {
   it("trend chart renders an accessible data table fallback", () => {

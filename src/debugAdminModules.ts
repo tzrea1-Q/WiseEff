@@ -146,35 +146,3 @@ export function filterDebugNodesByModuleTree<T extends DebugModuleSource>(
   const allowed = collectSubtreeModuleIds(moduleNodes, selectedModuleIds);
   return nodes.filter((node) => Array.from(allowed).some((moduleId) => debugNodeMatchesModuleId(node, moduleId, moduleNodes)));
 }
-
-/** @deprecated Use countDebugNodesByModuleId. */
-export function countDebugNodesByModule(nodes: readonly DebugNodeRegistryEntry[], moduleName: string) {
-  return nodes.filter((node) => node.module === moduleName).length;
-}
-
-/** @deprecated Use debugNodesInModuleId. */
-export function debugNodesInModule(nodes: readonly DebugNodeRegistryEntry[], moduleName: string) {
-  return nodes
-    .filter((node) => node.module === moduleName)
-    .sort((left, right) => left.name.localeCompare(right.name, "zh-CN"));
-}
-
-/** @deprecated Use buildDebugModuleTree for hierarchical module metadata. */
-export function buildDebugModulesFromNodes(
-  nodes: readonly DebugNodeRegistryEntry[],
-  existingModules: readonly PowerManagementParameterModule[] = []
-): PowerManagementParameterModule[] {
-  return buildDebugModuleTree(nodes, existingModules).map((node) => ({
-    name: node.name,
-    description: node.description ?? "",
-    scope: node.scope ?? ""
-  }));
-}
-
-export function buildModuleSelectOptions(modules: readonly string[], currentModule = "") {
-  const moduleSet = new Set(modules.map((moduleName) => moduleName.trim()).filter(Boolean));
-  if (currentModule.trim()) {
-    moduleSet.add(currentModule.trim());
-  }
-  return Array.from(moduleSet).sort((left, right) => left.localeCompare(right, "zh-CN"));
-}

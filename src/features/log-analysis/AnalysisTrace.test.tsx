@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
-import { initialState } from "@/mockData";
+import { initialState } from "@/infrastructure/mock/prototypeState";
 import { createTestAppPorts } from "@/test/harness/createTestAppPorts";
 import { createTestLogAnalysisRepository } from "@/test/harness/createTestLogAnalysisRepository";
 import type { AnalysisTraceStep } from "@/features/log-skills/types";

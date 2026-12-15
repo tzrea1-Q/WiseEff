@@ -40,7 +40,7 @@ export function deriveDebugParameterStatus(
   return "待下发";
 }
 
-export type DebugSessionMetrics = {
+type DebugSessionMetrics = {
   sessionDurationMinutes: number | null;
   pushedCount: number;
   pendingCount: number;

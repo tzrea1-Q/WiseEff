@@ -1,4 +1,4 @@
-import { createContext, Fragment, useCallback, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, Fragment, useCallback, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from "react";
 import { Check, ChevronDown, ChevronRight, Layers } from "lucide-react";
 import { Popover } from "radix-ui";
 import type { SelectControlProps, SelectOption } from "./SelectControl";
@@ -158,6 +158,35 @@ function navigateMenu(event: KeyboardEvent<HTMLDivElement>) {
   else rows[next]?.focus();
 }
 
+type PickerPopoverProps = Pick<ComponentProps<typeof Popover.Content>,
+  "id" | "aria-label" | "className" | "onKeyDown" | "onClickCapture" | "onCloseAutoFocus" | "children"> & {
+  open: boolean;
+  onOpenChange: (next: boolean) => void;
+  trigger: ReactNode;
+  triggerProps?: ComponentProps<typeof Popover.Trigger> & Record<`data-${string}`, unknown>;
+};
+
+// Searchable pickers share portal placement and keyboard ownership. The
+// caller owns the query, paging and selection rules, including remote data.
+export function PickerPopover({ open, onOpenChange, trigger, triggerProps, ...content }: PickerPopoverProps) {
+  return <Popover.Root open={open} onOpenChange={onOpenChange}>
+    <Popover.Trigger asChild={!triggerProps} {...triggerProps} onKeyDown={event => {
+      if (!open && !event.currentTarget.disabled && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229 &&
+          (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+        event.preventDefault();
+        onOpenChange(true);
+      }
+    }}>{trigger}</Popover.Trigger>
+    <Popover.Portal>
+      <Popover.Content align="start" sideOffset={4} collisionPadding={8} {...content}
+        onEscapeKeyDown={event => {
+          event.stopPropagation();
+          if (event.isComposing || event.keyCode === 229) event.preventDefault();
+        }} />
+    </Popover.Portal>
+  </Popover.Root>;
+}
+
 type PopupContent = {
   query: string;
   close: () => void;
@@ -206,43 +235,35 @@ export function SelectionPopup({
       changeOpen(true);
     } : undefined}
     ariaLabel={"搜索" + (ariaLabel ?? "选项")} placeholder={searchPlaceholder} />;
-  const control = <Popover.Root open={open && !disabled} onOpenChange={changeOpen}>
-    <Popover.Trigger type="button" ref={trigger} role="combobox" aria-haspopup="dialog"
-      aria-controls={open ? popupId : undefined} aria-expanded={open && !disabled} id={id} data-slot="select-trigger"
-      data-value={value} data-placeholder={!hasSelection || undefined} data-size={size}
-      data-compact-control={compactControl ?? (size === "filter" ? "filter" : undefined)}
-      disabled={disabled} data-disabled={disabled ? "" : undefined} onFocus={onFocus} onBlur={onBlur} aria-label={ariaLabel} aria-labelledby={ariaLabelledBy}
-      aria-invalid={ariaInvalid} aria-describedby={ariaDescribedBy} aria-required={ariaRequired}
-      title={title} className={["select-control", size === "filter" && "compact-filter-control", className].filter(Boolean).join(" ")}
-      onKeyDown={event => {
-        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-          event.preventDefault();
-          changeOpen(true);
-        }
-      }}>
+  const control = <PickerPopover open={open && !disabled} onOpenChange={changeOpen}
+    triggerProps={{
+      type: "button", ref: trigger, role: "combobox", "aria-haspopup": "dialog",
+      "aria-controls": open ? popupId : undefined, "aria-expanded": open && !disabled, id,
+      "data-slot": "select-trigger", "data-value": value, "data-placeholder": !hasSelection || undefined, "data-size": size,
+      "data-compact-control": compactControl ?? (size === "filter" ? "filter" : undefined),
+      disabled, "data-disabled": disabled ? "" : undefined, onFocus, onBlur,
+      "aria-label": ariaLabel, "aria-labelledby": ariaLabelledBy, "aria-invalid": ariaInvalid,
+      "aria-describedby": ariaDescribedBy, "aria-required": ariaRequired,
+      title, className: ["select-control", size === "filter" && "compact-filter-control", className].filter(Boolean).join(" ")
+    }}
+    trigger={<>
       <span className="project-tree__value">
         {prefix && <span>{prefix}</span>}<span data-slot="select-value">{selectedLabel ?? placeholder}</span>
       </span>
       <ChevronDown aria-hidden="true" className="select-control__chevron" />
-    </Popover.Trigger>
-    <Popover.Portal>
-      <Popover.Content id={popupId} className={"select-menu project-tree__menu" + (modal ? " select-menu--modal" : "")}
-        aria-label={(ariaLabel ?? "") + "选项"} align="start" sideOffset={4} collisionPadding={8}
-        onKeyDown={navigateMenu} onEscapeKeyDown={event => {
-          event.stopPropagation();
-          if (event.isComposing || event.keyCode === 229) event.preventDefault();
-        }}
-        onClickCapture={event => {
-          // A selection can immediately open a discard confirmation. Give it
-          // a stable return target before the selected option unmounts.
-          if ((event.target as Element).closest('[role="option"]:enabled')) trigger.current?.focus({ preventScroll: true });
-        }}
-        onCloseAutoFocus={() => { restore.current = trigger.current?.disabled ?? false; }}>
-        {!searchable && searchField}
-        {open && !disabled && children({ query, close: () => setOpen(false) })}
-      </Popover.Content>
-    </Popover.Portal>
-  </Popover.Root>;
+    </>}
+    id={popupId} className={"select-menu project-tree__menu" + (modal ? " select-menu--modal" : "")}
+    aria-label={(ariaLabel ?? "") + "选项"}
+    onKeyDown={navigateMenu}
+    onClickCapture={event => {
+      // A selection can immediately open a discard confirmation. Give it
+      // a stable return target before the selected option unmounts.
+      if ((event.target as Element).closest('[role="option"]:enabled')) trigger.current?.focus({ preventScroll: true });
+    }}
+    onCloseAutoFocus={() => { restore.current = trigger.current?.disabled ?? false; }}>
+    {!searchable && searchField}
+    {open && !disabled && children({ query, close: () => setOpen(false) })}
+  </PickerPopover>;
   return searchable ? <div className="space-y-2">{searchField}{control}
     {query && !open && hasMatches && !hasMatches(query) && <p role="status">没有匹配项。</p>}
   </div> : control;

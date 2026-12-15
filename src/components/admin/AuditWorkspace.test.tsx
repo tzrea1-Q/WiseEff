@@ -131,6 +131,20 @@ it("resets technical disclosure between events and restores keyboard focus on di
   expect(trigger).toHaveFocus();
 });
 
+it("keeps loading, error recovery and results in one named audit list", async () => {
+  const listAuditEvents = vi.fn().mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce({ items: [apiEvent], nextCursor: null });
+  vi.spyOn(auditHttp, "createAuditClient").mockReturnValue({ listAuditEvents });
+  render(<AuditWorkspace isApiMode mockEvents={[]} query={{ appGroup: "all", severity: "all", search: "", timeWindow: "all" }} />);
+  const list = screen.getByRole("region", { name: "组织审计中心" });
+  expect(within(list).getByLabelText("正在加载审计记录").closest("[aria-busy=true]")).toBeInTheDocument();
+  const error = await within(list).findByRole("alert");
+  expect(list.closest("[aria-busy=true]")).toBeNull();
+  await userEvent.click(within(error).getByRole("button", { name: "重试" }));
+  expect(await within(list).findByRole("button", { name: "查看" })).toBeVisible();
+  expect(within(list).queryByRole("alert")).not.toBeInTheDocument();
+});
+
 it("keeps the severity menu available while server filters reload so another level can be selected", async () => {
   const listAuditEvents = vi.fn().mockResolvedValueOnce({ items: [], nextCursor: null })
     .mockImplementation(() => new Promise(() => {}));

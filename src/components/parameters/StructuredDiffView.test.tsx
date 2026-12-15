@@ -2,7 +2,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import type { DtsCompareBaselineResult } from "@/application/ports/DtsStructuredRepository";
 import { aggregateStructuredChangeSet } from "@/application/parameters/structuredChangeSet";
-import { StructuredDiffView } from "./StructuredDiffView";
+import { StructuredDiffView } from "@/test/retired-parameters/StructuredDiffView";
 
 afterEach(() => {
   cleanup();

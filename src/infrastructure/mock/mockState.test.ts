@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createPrototypeState } from "@/mockData";
+import { createPrototypeState } from "@/infrastructure/mock/prototypeState";
 import { createMockRuntimeState, readMockState, writeMockState } from "./mockState";
 
 describe("mock runtime state", () => {

@@ -1,4 +1,5 @@
 import { FilePicker } from "@/components/common/FileDropZone";
+import { AdminWorkspace } from "@/components/layout/AdminWorkspace";
 import { Button } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
@@ -868,15 +869,18 @@ export function DebuggingAdminPage({
 
   const disableTarget = disableNodeId ? library.find((node) => node.id === disableNodeId) : null;
   const deleteTarget = deleteNodeId ? library.find((node) => node.id === deleteNodeId) : null;
+  const readOnlyNotice = isApiMode && !canEditAdminCatalog
+    ? <p className="debug-admin-error">缺少 debugging:admin 权限，目录仅可查看。</p>
+    : null;
 
   return (
-    <DesignProvider><div className={`debug-admin-shell param-admin-shell${area === "nodes" ? " debug-admin-nodes" : ""}`}>
-      <DebuggingAdminScopeNav active={area} onNavigate={onNavigate} />
+    <DesignProvider><AdminWorkspace
+      className={area === "nodes" ? "debug-admin-shell debug-admin-nodes" : "debug-admin-shell"}
+      navigation={<DebuggingAdminScopeNav active={area} onNavigate={onNavigate} />}
+    >
       {area === "parameter" ? (
         <main className="param-admin-main" aria-label="参数调试">
-          {isApiMode && !canEditAdminCatalog ? (
-            <p className="debug-admin-error">缺少 debugging:admin 权限，目录仅可查看。</p>
-          ) : null}
+          {readOnlyNotice}
           <ReloadConfigurationAdminPanel
             repository={isApiMode ? dtsReloadRepository ?? null : null}
             canEdit={canEditAdminCatalog}
@@ -906,9 +910,7 @@ export function DebuggingAdminPage({
               <Button {...actionStyle("outline")} htmlType="button" onClick={() => setCatalogLoadAttempt((attempt) => attempt + 1)}>重试</Button>
             </p> : null}
             {adminError && !editorMode && !moduleDialogOpen ? <p className="debug-admin-error" role="alert">{adminError}</p> : null}
-            {isApiMode && !canEditAdminCatalog ? (
-              <p className="debug-admin-error">缺少 debugging:admin 权限，目录仅可查看。</p>
-            ) : null}
+            {readOnlyNotice}
             {!importedCatalogStale && <DebugNodeLibraryTable
               nodes={library}
               moduleNodes={moduleNodes}
@@ -1027,6 +1029,6 @@ export function DebuggingAdminPage({
           />
         </>
       )}
-    </div></DesignProvider>
+    </AdminWorkspace></DesignProvider>
   );
 }

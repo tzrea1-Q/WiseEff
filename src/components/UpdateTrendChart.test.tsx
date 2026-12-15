@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { UpdateTrendChart } from "./UpdateTrendChart";
+import { UpdateTrendChart } from "@/test/retired-dashboard/UpdateTrendChart";
 
 type LegacyTrendPoint = {
   label: string;

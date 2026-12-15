@@ -76,32 +76,6 @@ export type DebugParameter = {
   protectedReferenceReason?: string;
 };
 
-export type DebugParameterArchiveState = "active" | "archived";
-
-export type DebugAdminParameterDraft = {
-  id?: string;
-  name: string;
-  key: string;
-  description: string;
-  module: string;
-  currentValue: string;
-  targetValue: string;
-  unit: string;
-  range: string;
-  minValue?: number | null;
-  maxValue?: number | null;
-  risk: RiskLevel;
-  nodePath: string;
-  accessMode: DebugParameterAccessMode;
-  sortOrder: number;
-  enabled: boolean;
-  bindings: DebugParameterNodeBinding[];
-  valueKind?: DebugValueKind;
-  valueFormat?: DebugValueFormat;
-  normalizationMode?: DebugNormalizationMode;
-  maxValueBytes?: number | null;
-};
-
 export type DebugSnapshotEntry = {
   parameterId: string;
   previousValue: string;

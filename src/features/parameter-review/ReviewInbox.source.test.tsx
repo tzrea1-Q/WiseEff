@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ParameterCatalogRepository } from "@/application/ports/ParameterCatalogRepository";
 import type { ParameterFileRepository, SourceRevisionRequest } from "@/application/ports/ParameterFileRepository";
-import { initialState } from "@/mockData";
+import { initialState } from "@/infrastructure/mock/prototypeState";
 import { ReviewInbox } from "./ReviewInbox";
 
 const request: SourceRevisionRequest = { id: "source-request", projectId: "aurora", candidateId: "candidate", fileId: "file", fileName: "board.dts", configSetId: "set", applicationMode: "separate_review",

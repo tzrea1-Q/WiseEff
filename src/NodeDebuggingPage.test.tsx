@@ -10,7 +10,7 @@ import { ToastProvider } from "./components/common/toast/ToastProvider";
 import type { DebuggingGateway, NodeOperationSnapshot, NodeReadResult } from "./application/ports/DebuggingGateway";
 import { TopBarActionsContext } from "./components/layout";
 import { NodeDebuggingPage } from "./NodeDebuggingPage";
-import { initialState } from "./mockData";
+import { initialState } from "@/infrastructure/mock/prototypeState";
 import type { PrototypeState } from "./domain/prototype/types";
 import type { DebugParameter } from "./domain/debugging/types";
 import { resolveLocalBridgeHealthUrl } from "./infrastructure/http/localBridgeHttpUrl";

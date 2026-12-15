@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   buildDebugModuleTree,
-  buildDebugModulesFromNodes,
-  buildModuleSelectOptions,
   buildRuntimeDebugModuleTree,
   countDebugNodesByModuleId,
   debugNodeModuleId,
@@ -40,7 +38,7 @@ const nodes = [
 describe("debugAdminModules", () => {
   it("builds module registry from nodes and preserves existing metadata", () => {
     expect(
-      buildDebugModulesFromNodes(nodes, [
+      buildDebugModuleTree(nodes, [
         createEmptyParameterModule("Battery Charging"),
         { name: "Battery Health", description: "Health metrics", scope: "Battery" }
       ])
@@ -120,7 +118,11 @@ describe("debugAdminModules", () => {
   });
 
   it("builds module select options and keeps the current module when missing from registry", () => {
-    expect(buildModuleSelectOptions(["Battery Charging", "Battery Health"], "Legacy Module")).toEqual([
+    const modules = buildDebugModuleTree(
+      [...nodes, { ...nodes[0], id: "legacy", module: "Legacy Module" }],
+      [createEmptyParameterModule("Battery Charging"), createEmptyParameterModule("Battery Health")]
+    );
+    expect(modules.map((module) => module.name)).toEqual([
       "Battery Charging",
       "Battery Health",
       "Legacy Module"

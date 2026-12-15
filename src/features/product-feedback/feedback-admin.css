@@ -18,8 +18,8 @@
 .feedback-admin-page .data-table-scroll > table { min-width: 44rem; table-layout: fixed; }
 .feedback-admin-page .admin-list-page th, .feedback-admin-page .admin-list-page td { white-space: normal; overflow-wrap: anywhere; }
 .feedback-admin-page .admin-list-page th:first-child, .feedback-admin-page .admin-list-page td:first-child { max-width: none; }
-.feedback-admin-page .feedback-admin-status-column { width: 8rem; }
-.feedback-admin-page .feedback-admin-triage-column { width: 8rem; }
+.feedback-admin-page .feedback-admin-status-column,
+.feedback-admin-page .feedback-admin-triage-column,
 .feedback-admin-page .feedback-admin-person-column { width: 8rem; }
 .feedback-admin-page .feedback-admin-date-column { width: 7rem; }
 .feedback-admin-page .admin-list-page th:last-child, .feedback-admin-page .admin-list-page td[data-label="操作"] { width: 4.5rem; }

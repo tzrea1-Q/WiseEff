@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { ParameterDraftDto } from "@/application/ports/ParameterRepository";
 import type { ParameterRecord } from "./types";
 
-import { buildDraftSubmissionRounds } from "./buildDraftSubmissionRounds";
+import { buildDraftSubmissionRounds } from "@/test/retired-parameters/buildDraftSubmissionRounds";
 
 const gpioParameter: ParameterRecord = {
   id: "aurora-dts-source-sc8562-6e-gpio-int-899a3e1c04",

@@ -121,11 +121,24 @@ styleTest("debugging installation context and multiline values cannot push task 
 
 for (const kind of ["detail", "compare"] as const) {
   styleTest(`portaled DTS ${kind} card keeps its footer visible while the body scrolls`, async ({ page, baseURL }) => {
-    await renderFixture(page, baseURL, `<div class="modal-backdrop dts-binding-${kind}-dialog__overlay">
-      <section class="dts-binding-${kind}-dialog" role="dialog" aria-label="Binding">
-      <header class="dts-binding-${kind}-dialog__header"><h2>Binding</h2></header>
-      <div class="dts-binding-${kind}-dialog__content">${"<p>Long binding history</p>".repeat(100)}</div>
-      <footer class="dts-binding-${kind}-dialog__footer"><button class="button primary">Confirm</button></footer></section></div>`);
+    const history = "<p>Long binding history</p>".repeat(100);
+    const actionButton = '<button class="button primary">Confirm</button>';
+    // Detail uses ParameterInspectorDialog. Compare still owns its footer.
+    const detail = kind === "detail";
+    const panel = detail
+      ? `<section class="dts-binding-detail-dialog parameter-inspector" role="dialog" aria-label="Binding">
+          <header class="parameter-inspector__header"><h2>Binding</h2></header>
+          <div class="parameter-inspector__content dts-binding-detail-dialog__content">${history}</div>
+          <footer class="parameter-inspector__footer"><div aria-live="polite"></div>
+            <div class="parameter-inspector__value-actions">${actionButton}</div></footer>
+        </section>`
+      : `<section class="dts-binding-compare-dialog" role="dialog" aria-label="Binding">
+          <header class="dts-binding-compare-dialog__header"><h2>Binding</h2></header>
+          <div class="dts-binding-compare-dialog__content">${history}</div>
+          <footer class="dts-binding-compare-dialog__footer">${actionButton}</footer>
+        </section>`;
+    await renderFixture(page, baseURL, `<div class="modal-backdrop dts-binding-${kind}-dialog__overlay">${panel}</div>`,
+      detail ? ["src/components/parameter-topology/parameter-inspector.css"] : []);
     const card = page.getByRole("dialog");
     const rect = await bounds(card);
     expect(rect.height).toBeLessThanOrEqual(852);
@@ -135,7 +148,7 @@ for (const kind of ["detail", "compare"] as const) {
     await expect(card).not.toHaveCSS("box-shadow", "none");
     const action = page.getByRole("button", { name: "Confirm" });
     const body = page.locator(`.dts-binding-${kind}-dialog__content`);
-    const footer = page.locator(`.dts-binding-${kind}-dialog__footer`);
+    const footer = card.locator("footer");
     const footerBefore = await expectFooterPlacement(footer, body, card);
     expect((await bounds(action)).right).toBeGreaterThan(rect.x + rect.width / 2);
     await expectScrollable(body);
@@ -630,7 +643,7 @@ styleTest("overview templates keep the shell gutter and settings controls keep t
 styleTest("risk tooltip is an overlay and button chrome survives permission, draft and user-management contexts", async ({ page, baseURL }) => {
   await renderFixture(page, baseURL, `<div class="project-risk-bar-chart" style="position: relative; height: 120px"><p>Chart</p><div class="project-risk-tooltip">Risk tooltip</div></div>
     <div class="permission-denied-page"><button class="button primary permission-denied-action">Return</button></div><div class="parameter-draft-dialog"><button class="button subtle">Save draft</button><a class="parameter-draft-dialog__submit-link" href="#submit">Submit</a></div>
-    <div class="user-permissions-page"><button class="button primary">Add member</button></div><label class="search-field"><input aria-label="Focus search"></label>`);
+    <div class="user-permissions-page"><button class="button primary">Add member</button></div><label class="search-field"><input aria-label="Focus search"></label>`, ["src/test/retired-ui.css"]);
   const chart = await bounds(page.locator(".project-risk-bar-chart"));
   const tooltip = await bounds(page.locator(".project-risk-tooltip"));
   expect(tooltip.bottom).toBe(chart.bottom);
@@ -698,7 +711,7 @@ styleTest("wizard project information stays two-column while source and scope us
 
 styleTest("shared button sizes, view switches, destructive menus and debugging search keep usable chrome", async ({ page, baseURL }) => {
   await renderFixture(page, baseURL, `<main><div>${["md", "sm", "lg"].map((size) => `<button class="button ${size === "md" ? "" : size}" data-legacy="${size}">Action</button><button class="button button-size-${size}" data-shared="${size}">Action</button>`).join("")}</div>
-    <div class="debugging-page"><label class="search-field"><input aria-label="Debug search"></label></div>
+    <div class="node-debugging-page"><label class="search-field"><input aria-label="Debug search"></label></div>
     <div class="view-switch view-switch--toggle"><button class="view-switch__item">Table</button></div>
     <div class="row-action-menu"><div role="menuitem" class="row-action-menu__item" data-destructive>Delete</div></div></main>`, ["src/components/ui/view-switch.css", "src/components/common/row-action-menu.css"]);
   for (const [size, height] of [["md", 32], ["sm", 28], ["lg", 36]] as const) {
@@ -717,7 +730,7 @@ styleTest("shared button sizes, view switches, destructive menus and debugging s
   const desktopHeight = (await bounds(search)).height;
   await page.setViewportSize({ width: 900, height: 900 });
   expect((await bounds(search)).height).toBe(desktopHeight);
-  expect((await bounds(search)).width).toBe((await bounds(page.locator(".debugging-page"))).width);
+  expect((await bounds(search)).width).toBe((await bounds(page.locator(".node-debugging-page"))).width);
 });
 
 styleTest("shared library rows wrap long identities, retain selection and scroll inside their task pane", async ({ page, baseURL }) => {

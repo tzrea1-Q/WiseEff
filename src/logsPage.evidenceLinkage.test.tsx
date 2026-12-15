@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, describe, expect, it, vi } from "vitest";
 import userEvent from "@testing-library/user-event";
 import App from "./App";
-import { initialState } from "./mockData";
+import { initialState } from "@/infrastructure/mock/prototypeState";
 import type { LogRecord } from "@/domain/prototype/types";
 import { LogsPage } from "@/features/log-analysis/LogsPage";
 import { createTestAppPorts } from "@/test/harness/createTestAppPorts";

@@ -7,7 +7,7 @@ import type {
   DeviceTarget,
   NodeOperationSnapshot
 } from "@/application/ports/DebuggingGateway";
-import { initialState } from "@/mockData";
+import { initialState } from "@/infrastructure/mock/prototypeState";
 import { createDebuggingRuntimeActions, debuggingRuntimeFailureNotification, formatDebuggingRuntimeError } from "./debuggingRuntime";
 import { WiseEffApiError } from "@/infrastructure/http/apiClient";
 import { createNodeDebuggingSession } from "./nodeDebuggingSession";

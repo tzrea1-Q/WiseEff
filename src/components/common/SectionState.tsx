@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { useRef, useState, type ReactNode } from "react";
 import { Inbox } from "lucide-react";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { cn } from "@/lib/utils";
 
 type SectionSkeletonProps = {
   label: string;
@@ -31,18 +31,26 @@ type SectionEmptyProps = {
 
 export function SectionEmpty({ className = "section-empty", icon, title, message, actionLabel, onAction }: SectionEmptyProps) {
   return (
-    <Empty className={className}>
-      <EmptyHeader>
-        <EmptyMedia variant="icon">{icon ?? <Inbox aria-hidden="true" />}</EmptyMedia>
-        {title ? <EmptyTitle>{title}</EmptyTitle> : null}
-        <EmptyDescription><p role="status">{message}</p></EmptyDescription>
-      </EmptyHeader>
+    <div data-slot="empty" className={cn(
+      "flex w-full min-w-0 flex-1 flex-col items-center justify-center gap-4 rounded-xl border-dashed p-6 text-center text-balance",
+      className
+    )}>
+      <div data-slot="empty-header" className="flex max-w-sm flex-col items-center gap-2">
+        <div data-slot="empty-icon" data-variant="icon"
+          className="mb-2 flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4">
+          {icon ?? <Inbox aria-hidden="true" />}
+        </div>
+        {title ? <div data-slot="empty-title" className="font-heading text-sm font-medium tracking-tight">{title}</div> : null}
+        <div data-slot="empty-description" className="text-sm/relaxed text-muted-foreground">
+          <p role="status">{message}</p>
+        </div>
+      </div>
       {actionLabel && onAction ? (
         <Button type="button" variant="outline" size="sm" onClick={onAction}>
           {actionLabel}
         </Button>
       ) : null}
-    </Empty>
+    </div>
   );
 }
 

@@ -51,7 +51,7 @@ const surfaces = new Set([
   "src/components/admin/DebugNodeCatalogImportDialog.tsx",
   "src/components/admin/DebugNodeEditorDialog.tsx",
   "src/components/admin/DebugNodeLibraryTable.tsx",
-  "src/components/admin/DriverUploadSummaryDialog.tsx",
+  "src/test/retired-parameters/DriverUploadSummaryDialog.tsx",
   "src/components/admin/LogRecordDrawer.tsx",
   "src/components/admin/MemberDetailsDialog.tsx",
   "src/components/admin/MemberOidcIdentityPanel.tsx",
@@ -77,7 +77,6 @@ const surfaces = new Set([
   "src/components/parameter-admin-next/ModuleStructureExport.tsx",
   "src/components/parameter-admin-next/ModuleStructureImport.tsx",
   "src/components/parameter-admin-next/ModuleStructureImportError.tsx",
-  "src/components/parameter-admin-next/ParamAdminEmptyState.tsx",
   "src/components/parameter-admin-next/ProjectDefinitionRevisionsPanel.tsx",
   "src/components/parameter-admin-next/ProjectReviewRolesPanel.tsx",
   "src/components/parameter-admin-next/ProjectValueBulkImportAction.tsx",
@@ -92,7 +91,6 @@ const surfaces = new Set([
   "src/components/parameter-topology/DtsNodeEnablementDialog.tsx",
   "src/components/parameter-topology/DtsParameterWorkbench.tsx",
   "src/components/parameter-topology/DtsParameterWorkbenchTable.tsx",
-  "src/components/parameter-topology/FieldInfoTip.tsx",
   "src/components/parameter-topology/JsonBindingPanel.tsx",
   "src/components/parameter-topology/ModuleAttributionRowActions.tsx",
   "src/components/parameter-topology/ModuleAttributionTree.tsx",
@@ -101,7 +99,6 @@ const surfaces = new Set([
   "src/components/parameter-topology/ParameterSpecDetail.tsx",
   "src/components/parameter-topology/ProjectTopologyWorkspace.tsx",
   "src/components/parameter-topology/UnclassifiedRootViewDialog.tsx",
-  "src/components/parameter-topology/ValueShapeFields.tsx",
   "src/components/parameters/ParameterInspectorDialog.tsx",
   "src/components/parameters/StructuredValueEditor.tsx",
   "src/components/project-configuration-workbench/ProjectConfigurationWorkbench.tsx",
@@ -110,9 +107,9 @@ const surfaces = new Set([
   "src/components/project-configuration-workbench/WorkbenchBaselineDialogs.tsx",
   "src/components/project-configuration-workbench/WorkbenchBaselineDock.tsx",
   "src/components/project-configuration-workbench/WorkbenchCandidateList.tsx",
-  "src/components/project-configuration-workbench/WorkbenchCandidateSourceReviewDialog.tsx",
+  "src/test/retired-parameters/WorkbenchCandidateSourceReviewDialog.tsx",
   "src/components/project-configuration-workbench/WorkbenchCanonicalConflictDecision.tsx",
-  "src/components/project-configuration-workbench/WorkbenchCanonicalManualSyncDialog.tsx",
+  "src/test/retired-parameters/WorkbenchCanonicalManualSyncDialog.tsx",
   "src/components/project-configuration-workbench/WorkbenchCommandBar.tsx",
   "src/components/project-configuration-workbench/WorkbenchConfigurationFilesDialog.tsx",
   "src/components/project-configuration-workbench/WorkbenchConflictArbitrationDock.tsx",
@@ -272,7 +269,6 @@ const components = new Set([
 
 const tooltipSurfaces = new Set([
   "src/features/log-skills/SkillWorkspace.tsx",
-  "src/components/parameter-topology/FieldInfoTip.tsx",
   "src/features/shared-dtsi/SharedDtsiPage.tsx"
 ]);
 

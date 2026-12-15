@@ -1,7 +1,7 @@
 import { selectControlOption } from "@/test/selectControlOption";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { initialState } from "@/mockData";
+import { initialState } from "@/infrastructure/mock/prototypeState";
 import type { ParameterCatalogRepository } from "@/application/ports/ParameterCatalogRepository";
 import { ReviewInbox, type ReviewInboxRow } from "./ReviewInbox";
 import { getContextQuery } from "@/workbenchUi";

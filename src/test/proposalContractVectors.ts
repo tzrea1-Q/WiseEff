@@ -1,4 +1,4 @@
-import type { CatalogCreateProposalRequest, ParameterCatalogGovernanceRepository } from "../ports/ParameterCatalogGovernanceRepository";
+import type { CatalogCreateProposalRequest, ParameterCatalogGovernanceRepository } from "../application/ports/ParameterCatalogGovernanceRepository";
 
 /** Shared executable semantics; no test framework or server implementation imports. */
 export type ProposalContractHarness = {

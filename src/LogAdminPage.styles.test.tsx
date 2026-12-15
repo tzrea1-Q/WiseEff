@@ -1,7 +1,7 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LogAdminPage } from "./LogAdminPage";
-import { createPrototypeState } from "./mockData";
+import { createPrototypeState } from "@/infrastructure/mock/prototypeState";
 import { createTestLogRuntimeActions } from "./test/harness";
 
 afterEach(cleanup);

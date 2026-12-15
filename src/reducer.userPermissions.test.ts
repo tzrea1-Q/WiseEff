@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { appReducer } from "@/application/state/appState";
 import { createApiInitialState } from "@/application/state/apiInitialState";
-import { createPrototypeState } from "./mockData";
+import { createPrototypeState } from "@/infrastructure/mock/prototypeState";
 
 const authenticatedUser = {
   id: "u-authenticated",

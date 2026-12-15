@@ -136,7 +136,7 @@ describe("shared consistency contracts", () => {
       ".page-content",
       ".workbench-sheet-head h2",
       ".parameters-table-heading h2",
-      ".permission-denied-page, .no-entry-page, .user-permissions-page, .organization-page",
+      ".permission-denied-page, .user-permissions-page, .organization-page",
       ".user-permissions-modal h3",
       ".reload-configuration-panel__header h3",
       ".reload-configuration-panel__section-title h3",
@@ -150,10 +150,6 @@ describe("shared consistency contracts", () => {
       ".xiaoze-welcome__title",
       ".param-admin-panel__section h3",
       ".project-operations-not-found h2",
-      ".dts-search-panel__head h3",
-      ".dts-structure-browser-panel__head h3",
-      ".dts-node-tree-view__item code, .dts-structure-browser-panel__detail h4 code",
-      ".dts-structure-browser-panel__detail h4",
       ".structured-value-editor button",
       ".dts-parameter-workbench-table__sort",
       ".dts-parameter-workbench-table",
@@ -170,7 +166,6 @@ describe("shared consistency contracts", () => {
       ".parameters-column-filter__trigger span",
       ".config-set-baseline-panel__section h3",
       ".governance-confirm-dialog h2, .delete-project-dialog h2",
-      ".structured-diff-view__file, .structured-diff-view__changeset h4",
       ".param-admin-confirm-dialog .submission-dialog-head h2",
       ".audit-event-detail-head h3",
       ".audit-center-page",
@@ -195,6 +190,21 @@ describe("shared consistency contracts", () => {
         const css = `${rule.selector} { ${Object.entries(rule.declarations).map(([property, value]) => `${property}: ${value};`).join(" ")} }`;
         expect(scanCssContent("src/styles.css", css), selector).toEqual([]);
       }
+    }
+  });
+
+  it("keeps retired fixture typography tokenized and out of the shared stylesheet", () => {
+    const file = "src/test/retired-ui.css";
+    const fixture = readStylesheet(file);
+    expect(scanCssContent(file, fixture)).toEqual([]);
+    for (const selector of [
+      ".no-entry-page", ".dts-search-panel__head h3", ".dts-structure-browser-panel__head h3",
+      ".dts-node-tree-view__item code", ".dts-structure-browser-panel__detail h4 code",
+      ".dts-structure-browser-panel__detail h4", ".structured-diff-view__file", ".structured-diff-view__changeset h4",
+      ".debug-admin-coverage-badge", ".project-risk-bar-chart", ".project-risk-tooltip"
+    ]) {
+      expect(parseCssRules(fixture).some((rule) => rule.selectors.includes(selector)), selector).toBe(true);
+      expect(parseCssRules(styles).some((rule) => rule.selectors.includes(selector)), selector).toBe(false);
     }
   });
 

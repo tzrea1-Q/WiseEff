@@ -6,7 +6,7 @@ import App from "./App";
 import { ToastProvider } from "@/components/common/toast/ToastProvider";
 import { LogsPage } from "@/features/log-analysis/LogsPage";
 import { createMockKnowledgeRepository } from "@/infrastructure/mock/mockKnowledgeRepository";
-import { initialState } from "./mockData";
+import { initialState } from "@/infrastructure/mock/prototypeState";
 
 const userState = { ...initialState, activeRoleId: "user" };
 

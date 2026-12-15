@@ -1,6 +1,6 @@
 import type { ParameterDraftDto, ProjectSummary } from "@/application/ports/ParameterRepository";
 
-import type { ParameterRecord, ParameterSubmissionItem, ParameterSubmissionRound } from "./types";
+import type { ParameterRecord, ParameterSubmissionItem, ParameterSubmissionRound } from "@/domain/parameters/types";
 
 /**
  * Project API drafts into synthetic "已暂存" submission rounds for history UI.

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { LogLineRange } from "@/application/ports/LogAnalysisRepository";
 import type { LogEvidence } from "@/domain/logs/types";
-import { initialState } from "@/mockData";
+import { initialState } from "@/infrastructure/mock/prototypeState";
 import { createTestAppPorts } from "@/test/harness/createTestAppPorts";
 import { createTestLogAnalysisRepository } from "@/test/harness/createTestLogAnalysisRepository";
 import { LogsPage } from "./LogsPage";

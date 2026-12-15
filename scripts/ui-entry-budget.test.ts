@@ -17,6 +17,8 @@ describe("production UI entry", () => {
 
   it.each([
     ["entry", "/repo/src/test/retired-debugging/DebuggingPage.tsx"],
+    ["lazy", "/repo/src/test/empty.css"],
+    ["lazy", "/repo/src/components/Tree.test.tsx?import"],
     ["lazy", "C:\\repo\\src\\test\\retired-debugging\\DebugParameterLibraryTable.tsx"],
     ["shared", "src/test/harness/fixture.ts"]
   ])("blocks test fixtures in the %s chunk", (name, moduleId) => {

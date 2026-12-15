@@ -29,7 +29,8 @@ import {
   shouldShowSubmissionRoundSummary
 } from "@/features/parameter-review/submissionHistoryDiff";
 import { shouldSummarizeReviewChange } from "@/parameterValueKind";
-import { EmptyState, SectionLabel, WorkbenchLayout, getContextQuery } from "@/workbenchUi";
+import { EmptyState, SectionLabel, getContextQuery } from "@/workbenchUi";
+import { WorkbenchLayout } from "@/components/layout/WorkbenchLayout";
 import { CheckCircle2, CircleOff, FileText, Link2 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import "./parameter-review.css";

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { initialState } from "@/mockData";
+import { initialState } from "@/infrastructure/mock/prototypeState";
 import { matchToLibrary } from "./matchToLibrary";
 import type { ParsedImportRow } from "./types";
 

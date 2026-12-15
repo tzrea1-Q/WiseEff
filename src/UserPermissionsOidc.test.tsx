@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { UserPermissionsPage, type UserGovernanceActions } from "./UserPermissionsPage";
-import { createPrototypeState } from "./mockData";
+import { createPrototypeState } from "@/infrastructure/mock/prototypeState";
 
 afterEach(cleanup);
 it("uses configured OIDC provisioning without local passwords, preserving subject and display input after failure", async () => {

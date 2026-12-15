@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createMockNotificationItem, createMockNotificationsGateway, createStateBackedNotificationsClient } from "./mockNotificationsGateway";
 import { createMockRuntimeState } from "./mockState";
-import { createPrototypeState } from "@/mockData";
+import { createPrototypeState } from "@/infrastructure/mock/prototypeState";
 
 describe("mockNotificationsGateway", () => {
   it("tracks unread counts and mark-read mutations", async () => {

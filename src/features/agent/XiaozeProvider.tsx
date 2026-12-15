@@ -7,7 +7,6 @@ import {
   CopilotChatView,
   CopilotKit
 } from "@copilotkit/react-core/v2";
-import "@copilotkit/react-core/v2/styles.css";
 import { AgentInsightBar } from "@/components/AgentInsightBar";
 import { ErrorBoundary } from "@/components/common/ErrorBoundary";
 import { xiaozePromptDebugEnabled } from "@/infrastructure/http/runtimeMode";

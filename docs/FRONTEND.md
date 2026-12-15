@@ -18,7 +18,7 @@ Catalog definition revisions distinguish omitted optional content (retain) from 
 - `src/application/bridge/`: shared C5 protocol / bridge / target types and helpers (`bridgeTargetSession`, #488) used by `/node-debugging` and `/dts-reload`. The two sessions stay separate; there is no hollow `BridgeGateway` HTTP port.
 - `src/application/debugging/`: `/node-debugging` session (`nodeDebuggingSession`, #485) on the same snapshot/subscribe/command shape as dts-reload.
 - `src/application/ports/`: frontend-facing business interfaces.
-- `src/infrastructure/mock/`: mock state and mock implementations for demos/tests. Failures throw `WiseEffApiError` via `mockApiError` so application `error.code` branches work in mock mode as well as API mode (TD-109; leftover `Object.assign` paths closed in #483). `createPrototypeState` lives in `prototypeState.ts` (#486); `src/mockData.ts` is a test-facing re-export.
+- `src/infrastructure/mock/`: mock state and mock implementations for demos/tests. Failures throw `WiseEffApiError` via `mockApiError` so application `error.code` branches work in mock mode as well as API mode (TD-109; leftover `Object.assign` paths closed in #483). `createPrototypeState` lives in `prototypeState.ts` (#486). Tests import it directly from `@/infrastructure/mock/prototypeState`.
 - `src/infrastructure/http/`: API client, DTOs, auth client, runtime mode.
 - `src/components/`: reusable UI, layout, tables, dialogs, filters, charts. Search inputs use `SearchField` (`src/components/common/SearchField.tsx`). Local structured filtering uses `src/lib/search/` plus a Search Profile in `src/lib/search/profiles.ts`. Catalog, Knowledge, Audit API, workbench unified search, and raw log / DTS source find keep their existing engines and only reuse the SearchField chrome.
 - `src/features/agent/`: Xiaoze CopilotKit surface (`XiaozeProvider`, `useXiaozePageContext`, `XiaozeApprovalCard`, frontend tools).
@@ -336,7 +336,7 @@ Parameter and debugging domains each maintain an independent org-scoped module t
 - `/parameter-admin/modules` — `ModuleAttributionTree` provides navigation and direct module editing, ordering, moving and leaf deletion for administrators. Canonical panels own Subject registration and identity; historical matching evidence remains read-only in `ModuleEditDialog`.
 - `/node-debugging` — the parameter table's module filter and the module navigator use the debugging module registry; the column filter is scoped to the visible parameter rows.
 - `/dts-reload` — the candidate table's module filter uses its own reload-candidate registry and preserves the existing handoff scope.
-- `/debugging-admin` — scope peers (same chrome as parameter-admin organization/projects): **Parameter debugging** at `/debugging-admin` hosts reload-configuration admin; **Node debugging** at `/debugging-admin/nodes` hosts the logical debug-node catalog. `DebugModuleManagementDialog` governs the debug node module tree; `DebugNodeLibraryTable`, `DebugParameterLibraryTable`, and `DebugNodeEditorDialog` pick modules via `ModuleTreeSelect`.
+- `/debugging-admin` — scope peers (same chrome as parameter-admin organization/projects): **Parameter debugging** at `/debugging-admin` hosts reload-configuration admin; **Node debugging** at `/debugging-admin/nodes` hosts the logical debug-node catalog. `DebugModuleManagementDialog` governs the debug node module tree; `DebugNodeLibraryTable` and `DebugNodeEditorDialog` pick modules via `ModuleTreeSelect`. The old parameter table, dialog, filters, draft and statistics live under `src/test/retired-debugging/` for regression tests only.
 
 API mode loads trees from `/api/v1/parameter-modules` and `/api/v1/debugging/admin/modules`. Mock mode derives trees from nested `parent`/`path` fields in `src/config/power-management.json` through `buildPowerManagementModuleTree()` in `src/powerManagementConfig.ts`.
 
@@ -768,12 +768,20 @@ Use the following exceptions only through their existing owners. The inventory c
 
 | Retained primitive | Owner and reason |
 | --- | --- |
-| button, empty | Startup controls, lazy route fallbacks, SectionState and shared layouts need actions or placeholders before the business bundle loads. |
+| button | Startup controls, lazy route fallbacks and shared layouts need actions before the business bundle loads. SectionEmpty renders its own placeholder. |
 | scroll-area, tooltip | App navigation needs scroll geometry, collapsed labels and focus hints during startup. |
 | select | SelectControl owns controlled value, disabled items, keyboard handling and the searchable long-list path. Use its public interface. |
 | view-switch, tab-panel | Route links, single-choice groups and tabs have distinct keyboard and history contracts. Pair tab IDs with panels and preserve mounted state where required. |
 
-Use the existing ModalDialog stack for focus and dismissal, ConfirmDialog for irreversible actions, DetailDrawer for side tasks and FormDialog for field groups. Keep the owner's pending, unsaved and permission checks. Prefer Ant controls inside DesignProvider on lazy screens. Keep semantic tables for dense comparisons. Do not regenerate the retired shadcn files. Tailwind handles Radix state and orientation selectors directly. Keep tw-animate-css for transitions, class-variance-authority for button and empty variants, clsx and tailwind-merge for class composition, and lucide-react for icons. Radix still supplies shell menus, navigation, keyboard selection and the workbench menu.
+Use the existing ModalDialog stack for focus and dismissal, ConfirmDialog for irreversible actions, DetailDrawer for side tasks and FormDialog for field groups. Keep the owner's pending, unsaved and permission checks. Prefer Ant controls inside DesignProvider on lazy screens. Keep semantic tables for dense comparisons. Do not regenerate the retired shadcn files. Tailwind handles Radix state and orientation selectors directly. Keep tw-animate-css for transitions, clsx and tailwind-merge for class composition, and lucide-react for icons. Radix still supplies shell menus, navigation, keyboard selection and the workbench menu. CopilotKit still brings in class-variance-authority transitively.
+
+### Maintenance after P5
+
+The source check follows local TypeScript modules from `src/main.tsx`. It includes static imports, type references, re-exports, literal lazy imports and worker module URLs. It detects unreachable files and isolated cycles. Unused exports within reachable files still need review. Update the check and tests when adding independent entry points. Keep fixtures in `src/test/`. The production build also checks emitted chunks. Historical dashboard, parameter and debugging regressions use retired-dashboard, retired-parameters and retired-debugging respectively.
+
+Project parameters, change review and personal submissions share WorkbenchLayout. Parameter and debugging administration use AdminWorkspace. Audit, device tree resources, parameter home and the change center delegate layout to their children. Retain those four indirect layout entries and check rendering, scrolling and focus on the child pages. Tighten legacy usage limits per file and control type.
+
+Before removing a selector, check dynamic classes, third-party markup, conditional rendering and fixtures. Preserve media conditions, selector order and declaration precedence when merging adjacent rules. Load historical styles explicitly in tests only. Run `npm run ui:check`, route style checks, a production build and desktop regressions for both themes.
 
 ### How to evaluate a migration
 

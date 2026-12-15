@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { findRetainedSubmissionRound, formatWorkflowDisplayText } from "./reviewUi";
-import { initialState } from "@/mockData";
+import { initialState } from "@/infrastructure/mock/prototypeState";
 
 describe("retained submission identity", () => {
   const request = { id: "request-retained", parameterId: "parameter-retained", projectId: "project-retained", submissionRoundId: "round-retained" };
