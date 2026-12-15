@@ -84,6 +84,7 @@ export type ProjectsOperationsPanelProps = {
   sessionRoles?: readonly AuthContextDto["roles"][number][] | null;
   projectMemberships?: AuthContextDto["projectMemberships"];
   onNewProject?: () => void;
+  projectCreationRevision?: number;
   parameterFileRepository?: ParameterFileRepository;
   parameterCatalogRepository?: ParameterCatalogRepository;
   dtsStructuredRepository?: DtsStructuredRepository;
@@ -108,6 +109,7 @@ export function ProjectsOperationsPanel({
   sessionRoles,
   projectMemberships,
   onNewProject,
+  projectCreationRevision,
   parameterFileRepository,
   parameterCatalogRepository,
   dtsStructuredRepository
@@ -174,14 +176,15 @@ export function ProjectsOperationsPanel({
   const deletionVersion = useRef(0);
   const [cleanupError, setCleanupError] = useState("");
   const listSearch = useMemo(() => parseParamAdminProjectsSearch(search), [search]);
-  const listReturnPath = resolveParamAdminProjectsReturnPath(search);
   const routeQuery = new URLSearchParams(search);
+  const organizationId = routeQuery.get("organizationId") || undefined;
+  const listReturnPath = withOrganizationScope(resolveParamAdminProjectsReturnPath(search), organizationId);
   const participationReturnPath = projectId && routeView === "review-roles" && routeQuery.get("from") === "project-participation"
-    ? withOrganizationScope(`/organization/projects?projectId=${encodeURIComponent(projectId)}`, routeQuery.get("organizationId") ?? undefined)
+    ? withOrganizationScope(`/organization/projects?projectId=${encodeURIComponent(projectId)}`, organizationId)
     : null;
   const enterProject = (id: string, nextView: "configuration" | "review-roles" | "definition-revisions") => {
     const listPath = buildParamAdminProjectsPath(listSearch);
-    onNavigate(withOrganizationScope(`/parameter-admin/projects/${encodeURIComponent(id)}/${nextView}${listPath === "/parameter-admin/projects" ? "" : `?returnTo=${encodeURIComponent(listPath)}`}`, routeQuery.get("organizationId") ?? undefined));
+    onNavigate(withOrganizationScope(`/parameter-admin/projects/${encodeURIComponent(id)}/${nextView}${listPath === "/parameter-admin/projects" ? "" : `?returnTo=${encodeURIComponent(listPath)}`}`, organizationId));
   };
 
   const stateRows = useMemo(() => {
@@ -196,7 +199,7 @@ export function ProjectsOperationsPanel({
     const erased = new Set(deletions.filter(record => record.database === "deleted").map(record => record.projectId));
     return apiRows.filter(row => !erased.has(row.id));
   }, [apiRows, canAdmin, deletions, isApiMode, stateRows]);
-  const projectIds = JSON.stringify(state.configDraft.projects.map((project) => project.id));
+  const loadVersion = useRef(0);
   const editingProject = rows.find((row) => row.id === editingProjectId) ?? null;
   const selectedProject = projectId ? rows.find((row) => row.id === projectId) ?? null : null;
   const projectPath = useProjectPath();
@@ -206,14 +209,16 @@ export function ProjectsOperationsPanel({
     if (!isApiMode || !canAdmin) {
       return;
     }
+    const request = ++loadVersion.current;
+    const version = ++deletionVersion.current;
     setLoading(true);
     setError("");
     try {
       const items = await adminClient.listProjects();
+      if (request !== loadVersion.current) return;
       setApiRows(items.map(mapProjectAdminSummaryDto));
       setProjectsLoaded(true);
-      if (canAdmin && adminClient.listProjectDeletions) {
-        const version = ++deletionVersion.current;
+      if (version === deletionVersion.current && adminClient.listProjectDeletions) {
         try {
           const records = await adminClient.listProjectDeletions();
           if (version === deletionVersion.current) {
@@ -225,15 +230,19 @@ export function ProjectsOperationsPanel({
         }
       }
     } catch (loadError) {
-      setError(presentError(loadError, "项目列表加载失败，请稍后重试。"));
+      if (request === loadVersion.current) setError(presentError(loadError, "项目列表加载失败，请稍后重试。"));
     } finally {
-      setLoading(false);
+      if (request === loadVersion.current) setLoading(false);
     }
   }, [adminClient, isApiMode, canAdmin]);
 
   useEffect(() => {
     void loadProjects();
-  }, [loadProjects, projectIds]);
+    return () => {
+      loadVersion.current++;
+      deletionVersion.current++;
+    };
+  }, [loadProjects, projectCreationRevision]);
 
   const updateDeletions = (records: ProjectDeletionStatus[]) => {
     deletionVersion.current++;
@@ -278,8 +287,8 @@ export function ProjectsOperationsPanel({
     if (!projectId || !legacyView) {
       return;
     }
-    onNavigate(buildCanonicalConfigurationPath(projectId, legacyView, search));
-  }, [legacyView, onNavigate, projectId, search]);
+    onNavigate(withOrganizationScope(buildCanonicalConfigurationPath(projectId, legacyView, search), organizationId));
+  }, [legacyView, onNavigate, organizationId, projectId, search]);
 
   useEffect(() => {
     adminDispatch({ type: "SET_SELECTED_PROJECT", projectId: projectId });
@@ -287,9 +296,9 @@ export function ProjectsOperationsPanel({
 
   const updateListSearch = useCallback(
     (patch: Partial<ParamAdminProjectsSearch>) => {
-      onNavigate(buildParamAdminProjectsPath({ ...listSearch, ...patch, page: patch.page ?? 1 }));
+      onNavigate(withOrganizationScope(buildParamAdminProjectsPath({ ...listSearch, ...patch, page: patch.page ?? 1 }), organizationId));
     },
-    [listSearch, onNavigate]
+    [listSearch, onNavigate, organizationId]
   );
 
   const submitForm = async (input: { name: string; code: string; status?: string }) => {
@@ -347,7 +356,7 @@ export function ProjectsOperationsPanel({
       await loadProjects();
       await refreshRecentAudits();
       if (projectId === deleteTarget.id) {
-        onNavigate("/parameter-admin/projects");
+        onNavigate(listReturnPath);
       }
       return;
     }
@@ -363,7 +372,7 @@ export function ProjectsOperationsPanel({
       }
     });
     if (projectId === deleteTarget.id) {
-      onNavigate("/parameter-admin/projects");
+      onNavigate(listReturnPath);
     }
   };
 
@@ -412,7 +421,7 @@ export function ProjectsOperationsPanel({
           </p>
           <Button
             {...actionStyle("primary")} htmlType="button"
-            onClick={() => onNavigate("/parameter-admin/projects")}
+            onClick={() => onNavigate(listReturnPath)}
           >
             返回项目清单
           </Button>
@@ -465,7 +474,7 @@ export function ProjectsOperationsPanel({
       {adoptionOpen && !projectMissing && selectedProject && projectId ? canAdopt ? (
         <ProjectDefinitionRevisionsPanel key={`${routeQuery.get("organizationId") ?? ""}/${projectId}`}
           projectId={projectId} projectName={selectedPath} client={adoptionClient}
-          onBack={() => onNavigate(withOrganizationScope(listReturnPath, routeQuery.get("organizationId") ?? undefined))} />
+          onBack={() => onNavigate(listReturnPath)} />
       ) : <p role="alert">采用定义修订需要使用管理员账号进入项目后台。</p> : null}
       {reviewRolesOpen && !projectMissing && selectedProject && projectId ? (
         <ProjectReviewRolesPanel

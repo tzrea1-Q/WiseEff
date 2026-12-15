@@ -53,6 +53,16 @@ type SectionErrorProps = {
 };
 
 export function SectionError({ message, detail, onRetry }: SectionErrorProps) {
+  return (
+    <div className="section-error" role="alert">
+      <p>{message}</p>
+      {detail && detail !== message ? <p>{detail}</p> : null}
+      <RetryAction onRetry={onRetry} />
+    </div>
+  );
+}
+
+export function RetryAction({ onRetry, size = "sm" }: Pick<SectionErrorProps, "onRetry"> & { size?: "sm" | "default" }) {
   const inFlight = useRef(false);
   const [retrying, setRetrying] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -75,13 +85,11 @@ export function SectionError({ message, detail, onRetry }: SectionErrorProps) {
     }
   }
   return (
-    <div className="section-error" role="alert">
-      <p>{message}</p>
-      {detail && detail !== message ? <p>{detail}</p> : null}
+    <>
       {failed ? <p>重试未成功，请稍后再试。</p> : null}
-      <Button type="button" variant="outline" size="sm" aria-disabled={retrying} aria-busy={retrying} onClick={retry}>
+      <Button type="button" variant="outline" size={size} aria-disabled={retrying} aria-busy={retrying} onClick={retry}>
         {retrying ? "正在重试…" : "重试"}
       </Button>
-    </div>
+    </>
   );
 }

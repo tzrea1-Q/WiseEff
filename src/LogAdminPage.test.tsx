@@ -663,6 +663,26 @@ describe("LogAdminPage 分析技能治理", () => {
     expect(logActions.updateLogDomain).toHaveBeenLastCalledWith({ domainId: chargingDomain.id, name: chargingDomain.name, status: "active" });
   });
 
+  it("keeps a failed archive retryable when the parent releases its own pending lock", async () => {
+    let reject!: (failure: Error) => void;
+    const archiveLogDomain = vi.fn().mockReturnValueOnce(new Promise((_, fail) => { reject = fail; }))
+      .mockResolvedValueOnce({ ...chargingDomain, status: "archived" });
+    const logActions = createLogActions({ archiveLogDomain, listLogDomains: vi.fn().mockResolvedValue([chargingDomain]) });
+    renderPage({ logActions });
+    await userEvent.click(await screen.findByRole("button", { name: "charging-power：更多" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "归档" }));
+    const dialog = screen.getByRole("dialog");
+    const confirm = within(dialog).getByRole("button", { name: "归档技能" });
+    await userEvent.click(confirm);
+    expect(confirm).toBeDisabled();
+    await act(async () => reject(new Error("技能服务繁忙，请重试。")));
+    expect(within(dialog).getByRole("alert")).toHaveTextContent("技能服务繁忙，请重试。");
+    expect(confirm).toBeEnabled();
+    await userEvent.click(confirm);
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(archiveLogDomain).toHaveBeenCalledTimes(2);
+  });
+
   it("confirms domain archival from overflow before writing", async () => {
     const logActions = createLogActions({ listLogDomains: vi.fn().mockResolvedValue([chargingDomain]) });
     renderPage({ logActions });

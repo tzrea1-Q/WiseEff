@@ -147,6 +147,7 @@ export type PageRouterProps = PageProps & {
   publicationAdministrator?: boolean;
   onFeedback: () => void;
   onNewProject?: () => void;
+  projectCreationRevision?: number;
   TopBarProjectId?: string;
   DebuggingAdminPage: (props: PageProps & { area?: "parameter" | "nodes" }) => ReactNode;
 };
@@ -191,6 +192,7 @@ function RoutedPage({
   projectMemberships,
   onFeedback,
   onNewProject,
+  projectCreationRevision,
   TopBarProjectId,
   DebuggingAdminPage
 }: PageRouterProps) {
@@ -423,6 +425,7 @@ function RoutedPage({
           parameterActions={parameterActions}
           state={state}
           onNewProject={onNewProject}
+          projectCreationRevision={projectCreationRevision}
           relatedKnowledge={specRelatedKnowledge}
           definitionRelatedKnowledge={definitionRelatedKnowledge}
           runtime={runtime}

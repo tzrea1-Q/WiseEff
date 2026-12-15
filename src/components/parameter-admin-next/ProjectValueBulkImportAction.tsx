@@ -13,6 +13,7 @@ import { useRefreshParameterAdminRecentAudits } from "./useRefreshParameterAdmin
 import type { ApiClient } from "@/infrastructure/http/apiClient";
 
 type ProjectValueBulkImportActionProps = {
+  onProjectCreated?: () => void;
   apiClient?: ApiClient;
   projects: Project[];
   parameters: ParameterRecord[];
@@ -24,6 +25,7 @@ type ProjectValueBulkImportActionProps = {
 };
 
 export function ProjectValueBulkImportAction({
+  onProjectCreated,
   apiClient,
   projects,
   parameters,
@@ -73,6 +75,7 @@ export function ProjectValueBulkImportAction({
       ) : null}
 
       <ParameterImportWizard
+        onProjectCreated={onProjectCreated}
         apiClient={apiClient}
         open={open}
         onClose={() => setOpen(false)}

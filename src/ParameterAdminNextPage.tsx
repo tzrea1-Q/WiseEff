@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, type Dispatch, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type Dispatch, type ReactNode } from "react";
 import type { AppRuntime } from "@/app/appRuntime";
 import type { AppAction } from "@/application/state/appState";
 import type { ParameterPageActions } from "@/app/routes";
@@ -72,6 +72,7 @@ export type ParameterAdminNextPageProps = {
   parameterActions?: ParameterPageActions;
   state?: PrototypeState;
   onNewProject?: () => void;
+  projectCreationRevision?: number;
   /** Published knowledge referencing a definition (相关知识); absent without knowledge:view. */
   relatedKnowledge?: SpecRelatedKnowledgeSource;
   definitionRelatedKnowledge?: SpecRelatedKnowledgeSource;
@@ -104,6 +105,7 @@ export function ParameterAdminNextPage({
   parameterActions,
   state,
   onNewProject,
+  projectCreationRevision,
   relatedKnowledge,
   definitionRelatedKnowledge,
   runtime,
@@ -113,6 +115,7 @@ export function ParameterAdminNextPage({
   projectMemberships,
   sessionRoles
 }: ParameterAdminNextPageProps) {
+  const [importCreationRevision, setImportCreationRevision] = useState(0);
   const topology = useMemo(
     () => parameterTopologyRepository ?? resolveParameterTopologyRepository(runtimeMode),
     [parameterTopologyRepository, runtimeMode]
@@ -236,6 +239,7 @@ export function ParameterAdminNextPage({
         ) : null}
         {area === "projects" && /^\/parameter-admin\/projects\/?$/.test(pathname) ? (
           <ProjectValueBulkImportAction
+            onProjectCreated={() => setImportCreationRevision(revision => revision + 1)}
             apiClient={runtime?.parameterApiClient}
             projects={projects}
             parameters={parameters}
@@ -259,6 +263,7 @@ export function ParameterAdminNextPage({
               apiClient={runtime?.parameterApiClient}
               parameterCatalogRepository={runtime?.parameterCatalogRepository}
               onNewProject={onNewProject}
+              projectCreationRevision={(projectCreationRevision ?? 0) + importCreationRevision}
               parameterFileRepository={fileRepository}
               dtsStructuredRepository={dtsRepository}
               configurationWorkbenchEnabled={configurationWorkbenchEnabled}
