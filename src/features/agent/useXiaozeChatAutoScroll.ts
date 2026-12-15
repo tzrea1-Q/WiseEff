@@ -16,6 +16,7 @@ export function useXiaozeChatAutoScroll(
   { enabled = true }: UseXiaozeChatAutoScrollOptions = {}
 ) {
   const pinnedRef = useRef(true);
+  const welcomeRef = useRef(false);
   const lastScrollTopRef = useRef(0);
   const lastScrollHeightRef = useRef(0);
   const programmaticRef = useRef(false);
@@ -53,7 +54,7 @@ export function useXiaozeChatAutoScroll(
 
   const followContentGrowth = useCallback(() => {
     const scrollEl = scrollRef.current;
-    if (!enabled || !scrollEl || !pinnedRef.current) {
+    if (!enabled || !scrollEl || !pinnedRef.current || welcomeRef.current) {
       return;
     }
 
@@ -144,11 +145,31 @@ export function useXiaozeChatAutoScroll(
     });
     resizeObserver.observe(contentEl);
 
-    const mutationObserver = new MutationObserver(() => {
-      scheduleFollowBottom();
+    // A new thread starts at the heading, even when the previous conversation
+    // was scrolled up. Only the transcript should follow streaming output.
+    const syncWelcome = () => {
+      const welcome = contentEl.querySelector(".xiaoze-message-view")?.getAttribute("data-empty") === "true";
+      if (welcome === welcomeRef.current) return;
+      welcomeRef.current = welcome;
+      pinnedRef.current = true;
+      stopFollowFrame();
+      if (welcome) {
+        scrollEl.scrollTop = 0;
+        lastScrollTopRef.current = 0;
+        lastScrollHeightRef.current = scrollEl.scrollHeight;
+        setShowScrollButton(false);
+      } else {
+        snapToBottom();
+      }
+    };
+    syncWelcome();
+    const mutationObserver = new MutationObserver((changes) => {
+      if (changes.some(change => change.type !== "characterData")) syncWelcome();
+      if (!welcomeRef.current) scheduleFollowBottom();
     });
     mutationObserver.observe(contentEl, {
       childList: true,
+      attributeFilter: ["data-empty"],
       subtree: true,
       characterData: true
     });
@@ -182,7 +203,7 @@ export function useXiaozeChatAutoScroll(
       runningObserver?.disconnect();
       stopFollowFrame();
     };
-  }, [contentRef, enabled, scheduleFollowBottom, scrollRef, stopFollowFrame, syncScrollButton]);
+  }, [contentRef, enabled, scheduleFollowBottom, scrollRef, snapToBottom, stopFollowFrame, syncScrollButton]);
 
   return {
     showScrollButton,

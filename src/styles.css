@@ -13369,7 +13369,7 @@ body.xiaoze-popup-drag-active {
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
-  gap: 18px;
+  gap: var(--space-3);
   padding: var(--space-2) var(--space-1) var(--space-4);
 }
 
@@ -13397,7 +13397,7 @@ body.xiaoze-popup-drag-active {
 .xiaoze-welcome__subtitle {
   margin: 0 auto;
   max-width: var(--xiaoze-welcome-copy-width);
-  color: #475569;
+  color: var(--text-muted);
   font-size: var(--text-base);
   line-height: 1.65;
 }
@@ -13415,7 +13415,7 @@ body.xiaoze-popup-drag-active {
   grid-template-columns: auto 1fr;
   gap: var(--space-3);
   align-items: start;
-  padding: var(--space-3) 14px;
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--xiaoze-border);
   border-radius: var(--xiaoze-radius-md);
   background: color-mix(in srgb, var(--surface) 72%, transparent);

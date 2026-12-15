@@ -43,6 +43,21 @@ describe("useXiaozeChatAutoScroll", () => {
     vi.restoreAllMocks();
   });
 
+  it("opens the welcome guide at its heading and resumes following actual messages", async () => {
+    const fixture = createScrollFixture(480);
+    fixture.pinToBottom();
+    const view = document.createElement("div");
+    view.className = "xiaoze-message-view";
+    view.dataset.empty = "true";
+    fixture.contentEl.appendChild(view);
+    renderHook(() => useXiaozeChatAutoScroll({ current: fixture.scrollEl }, { current: fixture.contentEl }));
+    expect(fixture.scrollEl.scrollTop).toBe(0);
+    view.dataset.empty = "false";
+    await waitFor(() => expect(fixture.scrollEl.scrollTop).toBe(280));
+    view.dataset.empty = "true";
+    await waitFor(() => expect(fixture.scrollEl.scrollTop).toBe(0));
+  });
+
   it("tracks content growth by applying the same scrollHeight delta when pinned", async () => {
     vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb: FrameRequestCallback) => {
       cb(0);
