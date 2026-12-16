@@ -5,7 +5,11 @@ export function normalizeSearchText(value: string): string {
 }
 
 export function compactSearchText(value: string): string {
-  return normalizeSearchText(value).replace(IDENTIFIER_SEPARATORS, "");
+  return compactNormalizedText(normalizeSearchText(value));
+}
+
+export function compactNormalizedText(normalized: string): string {
+  return normalized.replace(IDENTIFIER_SEPARATORS, "");
 }
 
 export function tokenizeFieldText(value: string): string[] {

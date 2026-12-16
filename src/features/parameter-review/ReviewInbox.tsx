@@ -2,7 +2,7 @@ import { useProjectPath } from "@/components/common/ProjectTree";
 import { SelectControl } from "@/components/common/SelectControl";
 import { SearchField } from "@/components/common/SearchField";
 import { ArrowRight, FolderKanban, Inbox, History, SearchX } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { PageProps } from "@/app/routes";
 import { canAccessPage } from "@/app/permissions";
 import type { ParameterCatalogRepository } from "@/application/ports/ParameterCatalogRepository";
@@ -115,6 +115,50 @@ function ReviewQueueTable({ label, empty, view, selectable, selectAll, children 
   </div>;
 }
 
+const QueueRow = memo(function QueueRow({ row, selected, projectLabel, interactionBusy, mineOnly, select, focusDetail,
+  renderRowSelection, renderRowTitle }: Pick<Props, "renderRowSelection" | "renderRowTitle"> & {
+    row: ReviewInboxRow;
+    selected: boolean;
+    projectLabel?: string;
+    interactionBusy: boolean;
+    mineOnly: boolean;
+    select: (id: string) => void;
+    focusDetail: () => void;
+  }) {
+  const view = row.view;
+  const time = view === "history" ? row.handledAt : row.createdAt;
+  return <tr data-review-row-id={row.id}
+    aria-selected={selected} tabIndex={selected ? 0 : -1} className={selected ? "selected-row" : ""}
+    onClick={() => select(row.id)} onKeyDown={(event) => {
+      if (interactionBusy || event.target !== event.currentTarget) return;
+      if (event.key === " " || event.key === "Enter") {
+        event.preventDefault(); select(row.id);
+        if (event.key === "Enter") focusDetail();
+      }
+    }}>
+    {renderRowSelection ? <td>{renderRowSelection(row)}</td> : null}
+    <td className="change-cell">
+      {projectLabel !== undefined ? <span className="review-inbox__project" title={projectLabel}><FolderKanban size={13} aria-hidden="true" />{projectLabel}</span> : null}
+      <span className="review-inbox__summary">
+      <ReviewDetailButton title={row.title} objectLabel={row.objectLabel} disabled={interactionBusy}
+        onOpen={() => { select(row.id); focusDetail(); }} />
+      {row.title && row.objectLabel ? <span className="review-inbox__reason">{row.objectLabel}</span> : null}
+      {row.kind === "legacy" && renderRowTitle ? <span className="review-inbox__change-preview">{renderRowTitle(row)}</span> : null}</span>
+      {row.changeSummary ? <span className="review-inbox__value" title={row.changeSummary}>{row.changeSummary}</span> : null}
+      <span className="review-inbox__row-meta"><span className="review-inbox__chip">{row.typeLabel ?? (row.kind === "legacy" ? "参数变更" : typeLabels[row.kind])}</span>
+        {row.module && row.module !== typeLabels[row.kind] ? <span title={row.module}>{row.module}</span> : null}
+      </span>
+      <span className="review-inbox__people" title={`提交人：${row.submitter}${row.view === "pending" && row.assignedTo ? `；指派给：${row.assignedTo}` : row.handledBy ? `；实际处理人：${row.handledBy}` : ""}`}>
+        {mineOnly ? "我" : row.submitter}{row.view === "pending" && row.assignedTo ? <> <ArrowRight size={12} aria-hidden="true" /> {row.assignedTo}</> : row.handledBy ? <> · {row.handledBy} 处理</> : null}
+      </span>
+    </td>
+    <td>{time ? <time dateTime={time}
+      title={formatAbsolute(time)}>{formatRelativeOrAbsolute(time)}</time>
+      : view === "history" ? "未记录" : "提交时间未记录"}</td>
+    <td><span className="review-inbox__status" data-tone={row.view === "pending" ? "pending" : /驳回|打回|拒绝/.test(row.status) ? "danger" : /通过|批准|合入/.test(row.status) ? "success" : "neutral"}>{row.status}</span></td>
+  </tr>;
+});
+
 const PAGE_SIZE = 50;
 const noParameters: Props["state"]["parameters"] = [];
 
@@ -162,11 +206,11 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
   const type = Object.hasOwn(typeLabels, rawType) ? rawType as keyof typeof typeLabels : "all";
   const requestedId = params.get("legacyRequest") || params.get("memberRequest") || params.get("request");
   const requestedKind = params.has("legacyRequest") ? "legacy" : params.has("memberRequest") ? "member" : null;
-  const writeQuery = (next: URLSearchParams) => {
+  const writeQuery = useCallback((next: URLSearchParams) => {
     const value = next.toString();
     window.history.pushState(null, "", `${window.location.pathname}${value ? `?${value}` : ""}${window.location.hash}`);
     setLocation({ query: value, replace: false });
-  };
+  }, []);
   // Automatic selection and deep-link normalization must only touch browser
   // history after the new queue is committed, never during a discarded render.
   useLayoutEffect(() => {
@@ -318,13 +362,15 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
   }, [state.configDraft.parameterModules, scopedRows, parameters]);
   const linked = requestedId ? allRows.find((row) => row.id === requestedId && (!requestedKind || row.kind === requestedKind)) : undefined;
   const visibleRows = useMemo(() => {
-    const selectedModules = collectTreeFilterSelectedDescendantIds(moduleNodes, filters.module ?? []);
+    const matches = searchQueue(searchText);
+    const selectedModules = filters.module?.length ? collectTreeFilterSelectedDescendantIds(moduleNodes, filters.module) : null;
     const criteria = Object.entries(filters).filter(([, values]) => values.length).map(([field, values]) =>
       [field, new Set(values)] as const);
-    return searchQueue(searchText).filter(row => (type === "all" || row.kind === type)
+    if (!criteria.length && type === "all" && (view !== "pending" || !assignedOnly)) return matches;
+    return matches.filter(row => (type === "all" || row.kind === type)
       && (view !== "pending" || !assignedOnly || row.assignedToId === state.currentUserId)
       && criteria.every(([field, values]) => field === "module"
-        ? selectedModules.has(moduleIdsByName.get(row.module) ?? legacyModuleIdFromName(row.module))
+        ? selectedModules?.has(moduleIdsByName.get(row.module) ?? legacyModuleIdFromName(row.module))
         : values.has(String(row[field as keyof ReviewInboxRow] ?? ""))));
   }, [moduleNodes, filters, searchQueue, searchText, type, view, assignedOnly, state.currentUserId, moduleIdsByName]);
   const contextProject = params.get("project");
@@ -359,21 +405,29 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
     next.set("type", type);
     setLocation({ query: next.toString(), replace: true });
   }
-  const visibleLegacyKey = useMemo(() => visibleRows.filter(row => row.kind === "legacy").map(row => row.id).join("\n"), [visibleRows]);
+  const trackLegacy = Boolean(onVisibleLegacyIds);
+  const visibleLegacyKey = useMemo(() => trackLegacy ? visibleRows.filter(row => row.kind === "legacy").map(row => row.id).join("\n") : "",
+    [trackLegacy, visibleRows]);
   useEffect(() => { onVisibleLegacyIds?.(visibleLegacyKey ? visibleLegacyKey.split("\n") : []); }, [visibleLegacyKey, onVisibleLegacyIds]);
   useEffect(() => {
     onLegacySelect?.(selected?.kind === "legacy" ? selected.id : null, view);
   }, [selected?.id, selected?.kind, view, projectId, state.currentUserId, onLegacySelect]);
-  const select = (id: string) => {
+  // Keep row callbacks stable while moving between requests in the same queue.
+  const selectionBase = useMemo(() => {
+    const next = new URLSearchParams(query);
+    next.delete("request"); next.delete("legacyRequest"); next.delete("memberRequest");
+    return next.toString();
+  }, [query]);
+  const focusDetail = useCallback(() => detailRef.current?.focus(), []);
+  const select = useCallback((id: string) => {
     if (interactionBusy) return;
     const row = visibleRows.find((item) => item.id === id);
     if (!row) return;
-    const next = new URLSearchParams(query);
-    next.delete("request"); next.delete("legacyRequest"); next.delete("memberRequest");
+    const next = new URLSearchParams(selectionBase);
     next.set(row.kind === "legacy" ? "legacyRequest" : "request", id);
     next.set("view", view); next.set("type", type);
     writeQuery(next);
-  };
+  }, [interactionBusy, visibleRows, selectionBase, view, type, writeQuery]);
   const changeContext = (key: "view" | "type", value: string) => {
     if (interactionBusy) return;
     const next = new URLSearchParams(query);
@@ -397,8 +451,9 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
     changed();
     void ensureProjectParameters?.([detailProject], { force: true });
   };
-  useReviewQueueKeyboard({ enabled: !interactionBusy, rowIds: visibleRows.map((row) => row.id), selectedId: selected?.id ?? "", onSelect: select,
-    onOpenSelected: () => detailRef.current?.focus(), queueRef, detailRef });
+  const rowIds = useMemo(() => visibleRows.map(row => row.id), [visibleRows]);
+  useReviewQueueKeyboard({ enabled: !interactionBusy, rowIds, selectedId: selected?.id ?? "", onSelect: select,
+    onOpenSelected: focusDetail, queueRef, detailRef });
   const filtered = type !== "all" || (view === "pending" && assignedOnly) || Boolean(searchText.trim()) || Object.values(filters).some((values) => values.length);
   const clearFilters = () => {
     if (interactionBusy) return;
@@ -411,11 +466,13 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
   const reading = loading || legacyLoading;
   const incomplete = Boolean(error || legacyError);
   const hasRecords = allRows.length > 0;
-  const historyCount = allRows.filter((row) => row.view === "history").length;
+  const historyCount = view === "history" ? scopedRows.length : allRows.length - scopedRows.length;
   const filterValues = useMemo(() => ({
+    multipleModules: scopedRows.some(row => row.module !== scopedRows[0].module),
+    projects: projectIds ? [] : uniqueFilterValues(scopedRows, row => row.projectId),
     submitter: uniqueFilterValues(scopedRows, (row) => row.submitter),
     status: uniqueFilterValues(scopedRows, (row) => row.status)
-  }), [scopedRows]);
+  }), [scopedRows, projectIds]);
   const appliedFilters = Object.entries(filters).flatMap(([field, values]) => values.map((value) => ({
     key: `${field}:${value}`,
     remove: () => setFilters((current) => ({ ...current, [field]: (current[field] ?? []).filter((item) => item !== value) })),
@@ -430,7 +487,7 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
   return <ReviewInboxLayout mineOnly={mineOnly} hasDetail={Boolean(selected || requestedId)} busy={interactionBusy}
     reading={reading} onRefresh={changed} toolbar={<>
       <ViewSwitch variant="tabs" ariaLabel={mineOnly ? "提交状态" : "审阅视角"} value={view} onValueChange={(value) => changeContext("view", value)} items={[
-        { value: "pending", label: <>{mineOnly ? "审核中" : "待处理"}<span aria-hidden="true">{reading ? "…" : incomplete ? "—" : allRows.filter((row) => row.view === "pending").length}</span></>, id: `${tabsId}-pending-tab`, panelId: `${tabsId}-pending-panel`, disabled: interactionBusy },
+        { value: "pending", label: <>{mineOnly ? "审核中" : "待处理"}<span aria-hidden="true">{reading ? "…" : incomplete ? "—" : allRows.length - historyCount}</span></>, id: `${tabsId}-pending-tab`, panelId: `${tabsId}-pending-panel`, disabled: interactionBusy },
         { value: "history", label: <>{mineOnly ? "已结束" : "已处理"}<span aria-hidden="true">{reading ? "…" : incomplete ? "—" : historyCount}</span></>, id: `${tabsId}-history-tab`, panelId: `${tabsId}-history-panel`, disabled: interactionBusy }
       ]} />
       {hasRecords || filtered ? <div className="review-inbox__filters">
@@ -443,15 +500,15 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
           <legend className="sr-only">按字段筛选</legend>
           <label>类型<SelectControl size="filter" disabled={interactionBusy} ariaLabel="变更类型" value={type} onValueChange={(value) => changeContext("type", value)}
             options={Object.entries(typeLabels).map(([value, label]) => ({ value, label }))} /></label>
-          {!projectIds && scopedRows.some((row) => row.projectId !== projectId) ? <div><span>项目</span><ColumnFilter label="项目" groupLabel="项目筛选" groupByPlatform
-            values={uniqueFilterValues(scopedRows, (row) => row.projectId)} selectedValues={filters.projectId ?? []}
+          {filterValues.projects.some(id => id !== projectId) ? <div><span>项目</span><ColumnFilter label="项目" groupLabel="项目筛选" groupByPlatform
+            values={filterValues.projects} selectedValues={filters.projectId ?? []}
             renderLabel={(id) => {
               const name = allRows.find((row) => row.projectId === id)?.project ?? id;
               return allRows.some((row) => row.project === name && row.projectId !== id) ? `${name}（${id}）` : name;
             }}
             onToggle={(value) => setFilters((current) => ({ ...current, projectId: toggleFilterValue(current.projectId ?? [], value) }))}
             onClear={() => setFilters((current) => ({ ...current, projectId: [] }))} /></div> : null}
-          {new Set(scopedRows.map((row) => row.module)).size > 1 || filters.module?.length ? <div><span>模块</span><ColumnFilter label="模块" groupLabel="模块筛选" mode="tree" treeNodes={moduleNodes} treeSearchable selectedTreeIds={filters.module ?? []}
+          {filterValues.multipleModules || filters.module?.length ? <div><span>模块</span><ColumnFilter label="模块" groupLabel="模块筛选" mode="tree" treeNodes={moduleNodes} treeSearchable selectedTreeIds={filters.module ?? []}
             onTreeChange={(values) => setFilters((current) => ({ ...current, module: values }))}
             onClear={() => setFilters((current) => ({ ...current, module: [] }))} /></div> : null}
           {!mineOnly && (filterValues.submitter.length > 1 || filters.submitter?.length) ? <div><span>提交人</span><ColumnFilter label="提交人" groupLabel="提交人筛选" values={filterValues.submitter}
@@ -477,36 +534,10 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
           disabled={interactionBusy} bulk={Boolean(selectAll)} onSelect={index => select(visibleRows[index].id)} />}
         {visibleRows.length > 0 || (!reading && !incomplete) ? <ReviewQueueTable label={queueLabel} view={view}
           empty={!visibleRows.length} selectable={Boolean(renderRowSelection)} selectAll={selectAll}>
-        {visibleRows.length ? pageRows.map((row) => <tr key={`${row.kind}:${row.id}`} data-review-row-id={row.id}
-          aria-selected={selected?.id === row.id} tabIndex={selected?.id === row.id ? 0 : -1} className={selected?.id === row.id ? "selected-row" : ""}
-          onClick={() => select(row.id)} onKeyDown={(event) => {
-            if (interactionBusy || event.target !== event.currentTarget) return;
-            if (event.key === " " || event.key === "Enter") {
-              event.preventDefault(); select(row.id);
-              if (event.key === "Enter") detailRef.current?.focus();
-            }
-          }}>
-          {renderRowSelection ? <td>{renderRowSelection(row)}</td> : null}
-          <td className="change-cell">
-            {row.projectId !== projectId ? <span className="review-inbox__project" title={projectPath(row.projectId, row.project)}><FolderKanban size={13} aria-hidden="true" />{projectPath(row.projectId, row.project)}</span> : null}
-            <span className="review-inbox__summary">
-            <ReviewDetailButton title={row.title} objectLabel={row.objectLabel} disabled={interactionBusy}
-              onOpen={() => { select(row.id); detailRef.current?.focus(); }} />
-            {row.title && row.objectLabel ? <span className="review-inbox__reason">{row.objectLabel}</span> : null}
-            {row.kind === "legacy" && renderRowTitle ? <span className="review-inbox__change-preview">{renderRowTitle(row)}</span> : null}</span>
-            {row.changeSummary ? <span className="review-inbox__value" title={row.changeSummary}>{row.changeSummary}</span> : null}
-            <span className="review-inbox__row-meta"><span className="review-inbox__chip">{row.typeLabel ?? (row.kind === "legacy" ? "参数变更" : typeLabels[row.kind])}</span>
-              {row.module && row.module !== typeLabels[row.kind === "legacy" ? "legacy" : row.kind] ? <span title={row.module}>{row.module}</span> : null}
-            </span>
-            <span className="review-inbox__people" title={`提交人：${row.submitter}${row.view === "pending" && row.assignedTo ? `；指派给：${row.assignedTo}` : row.handledBy ? `；实际处理人：${row.handledBy}` : ""}`}>
-              {mineOnly ? "我" : row.submitter}{row.view === "pending" && row.assignedTo ? <> <ArrowRight size={12} aria-hidden="true" /> {row.assignedTo}</> : row.handledBy ? <> · {row.handledBy} 处理</> : null}
-            </span>
-          </td>
-          <td>{(view === "history" ? row.handledAt : row.createdAt) ? <time dateTime={view === "history" ? row.handledAt : row.createdAt}
-            title={formatAbsolute((view === "history" ? row.handledAt : row.createdAt)!)}>{formatRelativeOrAbsolute((view === "history" ? row.handledAt : row.createdAt)!)}</time>
-            : view === "history" ? "未记录" : "提交时间未记录"}</td>
-          <td><span className="review-inbox__status" data-tone={row.view === "pending" ? "pending" : /驳回|打回|拒绝/.test(row.status) ? "danger" : /通过|批准|合入/.test(row.status) ? "success" : "neutral"}>{row.status}</span></td>
-        </tr>) : <tr><td>
+        {visibleRows.length ? pageRows.map(row => <QueueRow key={`${row.kind}:${row.id}`} row={row}
+          selected={selected?.id === row.id} projectLabel={row.projectId !== projectId ? projectPath(row.projectId, row.project) : undefined}
+          interactionBusy={interactionBusy} mineOnly={mineOnly} select={select} focusDetail={focusDetail}
+          renderRowSelection={renderRowSelection} renderRowTitle={renderRowTitle} />) : <tr><td>
           <SectionEmpty icon={filtered ? <SearchX aria-hidden="true" /> : view === "pending" ? <Inbox aria-hidden="true" /> : <History aria-hidden="true" />}
             message={filtered ? "没有符合当前筛选条件的请求" : view === "pending" ? mineOnly ? "暂无审核中的提交" : "暂无待审核请求" : mineOnly ? "暂无已处理提交" : "暂无已处理记录"}
             actionLabel={filtered ? "清除筛选" : view === "pending" && historyCount > 0 ? mineOnly ? "查看已处理提交" : "查看已处理记录" : undefined}
