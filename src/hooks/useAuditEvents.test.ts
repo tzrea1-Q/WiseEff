@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { auditTimeWindowFrom, useAuditEvents, useAuditEvent, useAuditTraceEvents, type AuditQueryState } from "./useAuditEvents";
 import type { AuditEventDto, AuditEventListResponse } from "@/domain/audit/types";
+import type { AuditEvent } from "@/domain/prototype/types";
 
 const { request } = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock("@/infrastructure/http/auditClient", () => ({ createAuditClient: () => ({ listAuditEvents: request }) }));
@@ -24,7 +25,9 @@ describe("audit request lifecycle", () => {
     }
   });
   it("applies the same OR semantics to mock records", () => {
-    const mockEvents = (["High", "Medium", "Low"] as const).map((severity) => ({ id: severity, severity, app: "parameters", kind: "parameter-update" as const, action: "更新", actor: "用户", time: "刚刚" }));
+    const mockEvents = (["High", "Medium", "Low"] as const).map<AuditEvent>((severity) => ({
+      id: severity, severity, app: "parameters", kind: "parameter-update", action: "更新", actor: "用户", time: "刚刚"
+    }));
     const multiQuery: AuditQueryState = { ...query, severity: ["High", "Medium"] };
     const { result } = renderHook(() => useAuditEvents({ isApiMode: false, mockEvents, query: multiQuery }));
     expect(result.current.events.map((event) => event.id)).toEqual(["High", "Medium"]);
