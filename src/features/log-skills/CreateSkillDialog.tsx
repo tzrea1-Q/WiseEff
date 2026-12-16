@@ -1,3 +1,4 @@
+import { useScopeChanged } from "@/hooks/useScopeKey";
 import { Button, Input, Radio } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
@@ -28,9 +29,12 @@ export function CreateSkillDialog({ repository, apiMode, skills, onDismiss, onNa
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
+  if (useScopeChanged(repository, apiMode, attempt)) {
+    setLoadError(false);
+    setTemplates(null);
+  }
   useEffect(() => {
     let active = true;
-    setLoadError(false);
     const load = apiMode ? repository?.listSkillTemplates?.() ?? Promise.reject(new Error("unavailable")) : Promise.resolve(mockSkillTemplates);
     void load.then((items) => { if (active) setTemplates(items); }).catch(() => { if (active) setLoadError(true); });
     return () => { active = false; };

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useScopeKey, useScopeChanged } from "@/hooks/useScopeKey";
 import type { Insight } from "@/components/AgentInsightBar";
 import { requestXiaozeSuggestions } from "@/infrastructure/http/xiaozeSuggestionsClient";
 import { supportsXiaozeProactiveInsightPage } from "./xiaozeProactiveInsights";
@@ -7,29 +8,26 @@ import { dispatchXiaozeOpenHandoff } from "./xiaozeOpenHandoff";
 import { createDefaultApiClient } from "@/infrastructure/http/defaultApiClient";
 
 export function useXiaozeSuggestions(options: { enabled: boolean; organizationId?: string }) {
-  const pageContext = useXiaozePageContextValue();
-  const [insights, setInsights] = useState<Insight[]>([]);
+  const { enabled, organizationId } = options;
+  const { path, pageKey, projectId, projectName } = useXiaozePageContextValue() ?? {};
+  const client = useMemo(() => createDefaultApiClient({ organizationId }), [organizationId]);
+  const scope = useScopeKey(enabled, client, path, pageKey, projectId, projectName);
+  const [result, setResult] = useState<{ scope: number; insights: Insight[] }>();
   const [dismissedIds, setDismissedIds] = useState<string[]>([]);
-  const client = useMemo(() => createDefaultApiClient({ organizationId: options.organizationId }), [options.organizationId]);
+  if (useScopeChanged(organizationId)) setDismissedIds([]);
 
-  const pageKeySupported = pageContext?.pageKey ? supportsXiaozeProactiveInsightPage(pageContext.pageKey) : false;
-
-  const fetchSuggestions = useCallback(async (signal: AbortSignal) => {
-    if (!options.enabled || !pageContext?.projectId || !pageKeySupported) {
-      if (!signal.aborted) setInsights([]);
-      return;
-    }
-
-    try {
-      const suggestions = await requestXiaozeSuggestions({
-        path: pageContext.path,
-        pageKey: pageContext.pageKey,
-        projectId: pageContext.projectId,
-        projectName: pageContext.projectName
-      }, client, signal);
+  useEffect(() => {
+    if (!enabled || !projectId || !pageKey || !supportsXiaozeProactiveInsightPage(pageKey)) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    // A full page unload may reject fetch without unmounting the hook.
+    const abort = () => controller.abort();
+    window.addEventListener("pagehide", abort);
+    void requestXiaozeSuggestions({ path, pageKey, projectId, projectName }, client, signal).then((suggestions) => {
       if (signal.aborted) return;
-      setInsights(
-        suggestions.map((item) => ({
+      setResult({
+        scope,
+        insights: suggestions.map((item) => ({
           id: item.id,
           variant: item.tone,
           headline: item.headline,
@@ -45,39 +43,21 @@ export function useXiaozeSuggestions(options: { enabled: boolean; organizationId
             }
           ]
         }))
-      );
-    } catch (error) {
-      // DOMException is not always an Error subclass, so check the name directly.
+      });
+    }).catch((error: unknown) => {
       if (signal.aborted || (error as { name?: unknown } | null)?.name === "AbortError") return;
-      setInsights([]);
+      setResult({ scope, insights: [] });
       console.error("Failed to load Xiaoze suggestions.", error);
-    }
-  }, [
-    options.enabled,
-    client,
-    pageContext?.path,
-    pageContext?.pageKey,
-    pageContext?.projectId,
-    pageContext?.projectName,
-    pageKeySupported
-  ]);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    // A full page unload (reload or link navigation) never unmounts the hook, and the browser then rejects the
-    // in-flight fetch with a TypeError; abort on pagehide so that is treated as cancellation, not a failure.
-    const abort = () => controller.abort();
-    window.addEventListener("pagehide", abort);
-    void fetchSuggestions(controller.signal);
+    });
     return () => {
       window.removeEventListener("pagehide", abort);
       controller.abort();
     };
-  }, [fetchSuggestions]);
+  }, [enabled, client, path, pageKey, projectId, projectName, scope]);
 
   const visibleInsights = useMemo(
-    () => insights.filter((item) => !dismissedIds.includes(item.id)),
-    [dismissedIds, insights]
+    () => result?.scope === scope ? result.insights.filter((item) => !dismissedIds.includes(item.id)) : [],
+    [dismissedIds, result, scope]
   );
 
   return {

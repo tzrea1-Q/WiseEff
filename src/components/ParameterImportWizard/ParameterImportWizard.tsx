@@ -3,7 +3,8 @@ import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
 import { useProjectPath } from "@/components/common/ProjectTree";
 import { CircleX } from "lucide-react";
-import { useEffect, useEffectEvent, useMemo, useRef, useState, type Dispatch } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type Dispatch } from "react";
+import { useScopeKey } from "@/hooks/useScopeKey";
 import type { AppAction } from "@/application/state/appState";
 import type { ParameterPageActions } from "@/app/routes";
 import { buildImportTemplateWorkbook } from "@/application/parameters/import/buildImportTemplate";
@@ -136,10 +137,14 @@ function downloadImportTemplate() {
   URL.revokeObjectURL(url);
 }
 
-export function ParameterImportWizard({
+export function ParameterImportWizard(props: ParameterImportWizardProps) {
+  const scope = useScopeKey(props.runtimeMode, props.apiClient);
+  return props.open ? <ImportSession key={scope} {...props} /> : null;
+}
+
+function ImportSession({
   onProjectCreated,
   apiClient,
-  open,
   onClose,
   projects,
   parameters,
@@ -153,7 +158,10 @@ export function ParameterImportWizard({
   const adminClient = useMemo(() => createParameterAdminClient(apiClient), [apiClient]);
   const [step, setStep] = useState<ParameterImportWizardStep>(1);
   const projectPath = useProjectPath();
-  const [targetProjectId, setTargetProjectId] = useState(activeProjectId);
+  // A shell refresh after project creation must not reset the selected import source.
+  const [targetProjectId, setTargetProjectId] = useState(() =>
+    projects.some(project => project.id === activeProjectId) ? activeProjectId : ""
+  );
   const [sourceName, setSourceName] = useState("");
   const [sourceText, setSourceText] = useState("");
   const [sourceBytes, setSourceBytes] = useState<Uint8Array | null>(null);
@@ -191,37 +199,7 @@ export function ParameterImportWizard({
     [projects, targetProjectId]
   );
 
-  // The active project seeds a new import. It may change while the wizard's
-  // own creation request refreshes the shell. Do not reset the user's source.
-  const openingTarget = useEffectEvent(() =>
-    projects.some(project => project.id === activeProjectId) ? activeProjectId : ""
-  );
-  useEffect(() => {
-    importRequestGeneration.current += 1;
-    if (!open) {
-      return;
-    }
-    setStep(1);
-    setTargetProjectId(openingTarget());
-    setSourceName("");
-    setSourceText("");
-    setSourceBytes(null);
-    setSourceFromFile(false);
-    setCreateProjectOpen(false);
-    setCreateProjectError("");
-    setCreationNotice("");
-    setParsedRows([]);
-    setReviewedRows([]);
-    setCanonicalLibrary(null);
-    setParseErrors([]);
-    setPreviewBatch(null);
-    setSelectedItemIds(new Set());
-    setApplyPending(false);
-    setParsePending(false);
-    setCompleted(false);
-    setCloseConfirmOpen(false);
-    return () => { importRequestGeneration.current += 1; };
-  }, [open]);
+  useLayoutEffect(() => () => { importRequestGeneration.current += 1; }, []);
 
   // Progress worth protecting: any step past the source picker, or parse /
   // review state already produced on step 1.
@@ -240,9 +218,6 @@ export function ParameterImportWizard({
     }
     onClose();
   };
-  if (!open) {
-    return null;
-  }
 
   const parseAndMatch = async (projectId: string) => {
     setPreviewBatch(null);
@@ -339,11 +314,14 @@ export function ParameterImportWizard({
     setCreateProjectError("");
     try {
       if (isApiMode) {
+        const generation = importRequestGeneration.current;
         const created = await adminClient.createProject({ name: input.name, code: input.code });
+        if (generation !== importRequestGeneration.current) return;
         onProjectCreated?.();
         // The creation committed. A failed selector refresh must not invite a second POST
         // or leave the old project selected for the upcoming import.
         const result = await parameterActions?.refresh({ notifyOnFailure: false }).catch(() => undefined);
+        if (generation !== importRequestGeneration.current) return;
         if (result && "projects" in result && result.projects.some(project => project.id === created.id)) {
           handleTargetProjectChange(created.id);
         } else {

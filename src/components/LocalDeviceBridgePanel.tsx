@@ -1,7 +1,8 @@
+import { useScopeChanged, useScopeKey } from "@/hooks/useScopeKey";
 import { Button, Input } from "antd";
 import { actionStyle } from "@/components/design-system/actionStyle";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { ModalDialog } from "@/components/common/ModalDialog";
 
@@ -109,7 +110,7 @@ export function LocalDeviceBridgePanel({
   const lastEmittedBridgeStateRef = useRef<LocalDeviceBridgePanelState | null>(null);
   const bridgesRef = useRef<DeviceBridgeRecord[]>(bridgesOverride ?? []);
   const localProbeFailedRef = useRef(false);
-  const refreshInFlightRef = useRef<Promise<BridgeRefreshResult> | null>(null);
+  const refreshInFlightRef = useRef<{ scope: number; request: Promise<BridgeRefreshResult> } | null>(null);
   const pairingRequestRef = useRef<Promise<void> | null>(null);
   const installRequestRef = useRef<Promise<void> | null>(null);
 
@@ -156,10 +157,20 @@ export function LocalDeviceBridgePanel({
     try { await request; } finally { installRequestRef.current = null; }
   }, []);
 
+  const refreshScope = useScopeKey(bridgesOverride, listBridges, probeHealth);
+  const liveScope = useRef<number | null>(refreshScope);
+  useLayoutEffect(() => {
+    liveScope.current = refreshScope;
+    return () => { liveScope.current = null; };
+  }, [refreshScope]);
+
   const refreshBridgeState = useCallback(
     async (options?: { silent?: boolean; connectionAttempt?: boolean }) => {
-      if (refreshInFlightRef.current) {
-        const snapshot = await refreshInFlightRef.current;
+      const currentScope = () => liveScope.current === refreshScope;
+      if (!currentScope()) return { connected: false };
+      if (refreshInFlightRef.current?.scope === refreshScope) {
+        const snapshot = await refreshInFlightRef.current.request;
+        if (!currentScope()) return { connected: false };
         if (!options?.connectionAttempt) return snapshot;
       }
       const request = (async (): Promise<BridgeRefreshResult> => {
@@ -175,6 +186,7 @@ export function LocalDeviceBridgePanel({
           } catch (error) {
             healthProbe = { health: null, reachability: "offline", error };
           }
+          if (!currentScope()) return { connected: false };
           if (healthProbe.error != null) {
             if (options?.connectionAttempt) localProbeFailedRef.current = true;
             setPanelError((current) => options?.connectionAttempt || current?.source === "local"
@@ -206,12 +218,14 @@ export function LocalDeviceBridgePanel({
                 ? bridgesOverride
                 : await (listBridges ?? (() => listMyBridges()))();
           } catch (error) {
+            if (!currentScope()) return { connected: false };
             listingFailed = true;
             listingError = presentError(error, "设备代理列表加载失败，请刷新代理状态后重试。");
             nextBridges = bridgesRef.current;
             setPanelError({ source: "server", error });
           }
 
+          if (!currentScope()) return { connected: false };
           if (!listingFailed) {
             setBridgeListLoaded(true);
             setBridges((current) =>
@@ -251,6 +265,7 @@ export function LocalDeviceBridgePanel({
           // compared with recommendedVersion. Silent polls must not re-hit /releases.
           if (!installReleasesLoadedRef.current && !options?.silent) {
             await loadInstallReleases();
+            if (!currentScope()) return { connected: false };
           }
           const registeredBridgeIds = nextBridges.filter((bridge) => !bridge.revokedAt).map((bridge) => bridge.id);
           return {
@@ -265,37 +280,40 @@ export function LocalDeviceBridgePanel({
             )
           };
         } catch (error) {
+          if (!currentScope()) return { connected: false };
           setPanelError({ source: "server", error });
           return { connected: false, listingFailed: true, listingError: presentError(error, "设备代理状态加载失败，请刷新代理状态后重试。") };
         } finally {
-          if (!options?.silent) {
+          if (currentScope() && !options?.silent) {
             setChecking(false);
           }
         }
       })();
-      refreshInFlightRef.current = request;
+      refreshInFlightRef.current = { scope: refreshScope, request };
       try { return await request; } finally {
-        if (refreshInFlightRef.current === request) refreshInFlightRef.current = null;
+        if (refreshInFlightRef.current?.request === request) refreshInFlightRef.current = null;
       }
     },
-    [bridgesOverride, listBridges, loadInstallReleases, probeHealth]
+    [bridgesOverride, listBridges, loadInstallReleases, probeHealth, refreshScope]
   );
 
   useEffect(() => {
     bridgesRef.current = bridges;
   }, [bridges]);
 
-  useEffect(() => {
-    if (bridgesOverride !== undefined && bridgesOverride !== null) {
-      setBridges(bridgesOverride);
-      setBridgeListLoaded(true);
-      setRenameDraftById((current) => Object.fromEntries(bridgesOverride.map((bridge) => {
-        const previous = bridgesRef.current.find((item) => item.id === bridge.id);
-        return [bridge.id, current[bridge.id] !== undefined && current[bridge.id] !== previous?.machineLabel
-          ? current[bridge.id] : bridge.machineLabel];
-      })));
-    }
-  }, [bridgesOverride]);
+  // Returning to server discovery is not a confirmed disconnect. Wait for its
+  // first real list before notifying a session that an existing bridge is gone.
+  if (useScopeChanged(bridgesOverride) && bridgesOverride != null) {
+    const next = bridgesOverride;
+    setBridges(next);
+    setBridgeListLoaded(true);
+    setRenameDraftById(Object.fromEntries(next.map((bridge) => {
+      const previous = bridges.find((item) => item.id === bridge.id);
+      const draft = renameDraftById[bridge.id];
+      return [bridge.id, draft !== undefined && draft !== previous?.machineLabel ? draft : bridge.machineLabel];
+    })));
+    if (revokeCandidate && !next.some(({ id }) => id === revokeCandidate.id)) setRevokeCandidate(null);
+  }
 
   useEffect(() => {
     void refreshBridgeState();

@@ -26,19 +26,8 @@
       }
     },
     "raw-z-index": {
-      "count": 20,
-      "note": "73 CSS declarations plus ColumnFilter.tsx zIndex literals (FA-06); migrate to the var(--z-*) ladder.",
-      "files": {
-        "src/linear-template/linear-template.css": 1,
-        "src/styles/account-home.css": 1,
-        "src/styles/dts-workbench.css": 2,
-        "src/styles/module-admin.css": 2,
-        "src/styles/module-mapping.css": 2,
-        "src/styles/parameter-import.css": 1,
-        "src/styles/parameter-tables.css": 8,
-        "src/styles/project-init.css": 2,
-        "src/styles/workbench-layout.css": 1
-      }
+      "count": 0,
+      "note": "73 CSS declarations plus ColumnFilter.tsx zIndex literals (FA-06); migrate to the var(--z-*) ladder."
     },
     "raw-font-size": {
       "count": 38,
@@ -74,11 +63,11 @@
       }
     },
     "raw-spacing": {
-      "count": 116,
+      "count": 107,
       "note": "Off-grid spacing stock after wave 3 exact --space-* burn; ratchet down as rem/em/off-grid px are migrated.",
       "files": {
         "src/features/agent/xiaozeAssistantMarkdown.css": 1,
-        "src/linear-template/linear-template.css": 24,
+        "src/linear-template/linear-template.css": 15,
         "src/styles/account-home.css": 3,
         "src/styles/admin-controls.css": 3,
         "src/styles/assistant.css": 7,
@@ -100,12 +89,12 @@
       }
     },
     "raw-radius": {
-      "count": 14,
+      "count": 12,
       "note": "Off-grid radius stock after wave 3 exact --radius-* burn; ratchet down as non-token radii are migrated.",
       "files": {
         "src/linear-template/linear-template.css": 1,
         "src/styles/account-home.css": 1,
-        "src/styles/assistant.css": 7,
+        "src/styles/assistant.css": 5,
         "src/styles/dialogs.css": 2,
         "src/styles/dts-workbench.css": 2,
         "src/styles/knowledge.css": 1

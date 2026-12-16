@@ -1,15 +1,8 @@
 /*
  * ESLint flat config (FA-24): jsx-a11y + react-hooks over src/**\/*.{ts,tsx}.
  *
- * Grading model (accessibility burn-down #1139):
- *   - rules with zero violations run at "error" (new debt is blocked),
- *   - rules with existing stock run at "warn" with the census count recorded
- *     next to them, so later waves can ratchet them to "error" as the stock
- *     burns down (same ratchet spirit as `npm run ui:check`).
- * Test files are included on purpose. Accessibility rules block new debt;
- * remaining react-hooks stock stays warning-level until its own burn-down.
- *
- * `npm run lint` fails on errors only; warnings do not block.
+ * App and test files share the same blocking rules. The lint runner also
+ * catches any new warning-level rules introduced by a Hooks plugin update.
  */
 import tsParser from "@typescript-eslint/parser";
 import jsxA11y from "eslint-plugin-jsx-a11y";
@@ -63,13 +56,12 @@ export default [
         controlComponents: ["Input", "Textarea", "SearchField", "SelectControl", "DebugAdminSelectControl"],
         depth: 3
       }],
-      // npm run lint enforces per-file and per-rule ceilings in scripts/react-hooks-baseline.json.
-      "react-hooks/set-state-in-effect": "warn",
-      "react-hooks/refs": "warn",
-      "react-hooks/preserve-manual-memoization": "warn",
-      "react-hooks/exhaustive-deps": "warn",
-      "react-hooks/immutability": "warn",
-      "react-hooks/purity": "warn"
+      "react-hooks/set-state-in-effect": "error",
+      "react-hooks/refs": "error",
+      "react-hooks/preserve-manual-memoization": "error",
+      "react-hooks/exhaustive-deps": "error",
+      "react-hooks/immutability": "error",
+      "react-hooks/purity": "error"
     }
   },
   {

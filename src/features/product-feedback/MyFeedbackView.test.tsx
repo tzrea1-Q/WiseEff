@@ -82,6 +82,23 @@ describe("MyFeedbackView", () => {
     await waitFor(() => expect(listMine).toHaveBeenLastCalledWith(expect.objectContaining({ q: "导出", status: "resolved", cursor: undefined })));
   });
 
+  it("keeps the new feedback URL when another repository's draft deletion finishes", async () => {
+    const draft = feedback({ id: "old", submittedAt: null });
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    const deleteDraft = vi.fn().mockReturnValue(pending);
+    const original = repository({ getMine: async () => draft, deleteDraft });
+    const page = render(<FeedbackCenterPage productFeedbackRepository={original} search="?id=old" />);
+    fireEvent.click(await screen.findByRole("button", { name: "删除草稿" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "确认删除草稿？" })).getByRole("button", { name: "确认删除" }));
+    expect(deleteDraft).toHaveBeenCalledWith("old");
+    window.history.replaceState(null, "", "/feedback?id=feedback-1");
+    page.rerender(<FeedbackCenterPage productFeedbackRepository={repository()} search="?id=feedback-1" />);
+    await screen.findByRole("heading", { name: "日志加载很慢" });
+    await act(async () => finish());
+    expect(window.location.search).toBe("?id=feedback-1");
+  });
+
   it("opens fresh details, refreshes them, and keeps draft deletion confirmation visible in detail", async () => {
     const draft = feedback({ id: "draft-1", submittedAt: null, description: "草稿描述" });
     const getMine = vi.fn().mockResolvedValueOnce({ ...draft, description: "服务端最新草稿" }).mockResolvedValue({ ...draft, description: "再次刷新后的描述" });

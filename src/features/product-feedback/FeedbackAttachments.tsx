@@ -1,3 +1,4 @@
+import { useScopeChanged } from "@/hooks/useScopeKey";
 import { useEffect, useState } from "react";
 import { Download, ImageIcon, RefreshCw, Trash2, X, ZoomIn } from "lucide-react";
 import type { ProductFeedbackAttachment } from "@/domain/productFeedback/types";
@@ -52,7 +53,7 @@ export function FeedbackAttachments({
   return (
     <DesignProvider><div className="feedback-attachments">
       {attachments.map((attachment) => (
-        <Attachment key={attachment.id} feedbackId={feedbackId} attachment={attachment}
+        <Attachment key={JSON.stringify([feedbackId, attachment.id])} feedbackId={feedbackId} attachment={attachment}
           getAttachmentObjectUrl={getAttachmentObjectUrl} onRemove={onRemove} onDelete={onDelete} disabled={disabled} />
       ))}
     </div></DesignProvider>
@@ -81,12 +82,15 @@ function Attachment({ feedbackId, attachment, getAttachmentObjectUrl, onRemove, 
     catch (error) { setDeleteError(presentError(error, attachment.deletedAt ? "文件清理失败，截图已移除，请重试。" : "删除截图失败，请重试。")); }
     finally { setDeleting(false); }
   };
-  useEffect(() => {
-    if (attachment.deletedAt) { setUrl(""); setExpanded(false); return; }
-    let active = true;
-    let objectUrl = "";
+  if (useScopeChanged(feedbackId, attachment.id, attachment.deletedAt, getAttachmentObjectUrl, attempt)) {
     setUrl("");
     setFailed(false);
+    setExpanded(false);
+  }
+  useEffect(() => {
+    if (attachment.deletedAt) return;
+    let active = true;
+    let objectUrl = "";
     void getAttachmentObjectUrl(feedbackId, attachment.id).then((value) => {
       objectUrl = value;
       if (active) setUrl(value);

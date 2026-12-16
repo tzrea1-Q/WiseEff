@@ -1,4 +1,5 @@
-import { createContext, useContext, useEffect } from "react";
+import { createContext, useContext, useEffect, useEffectEvent } from "react";
+import { useScopeKey } from "@/hooks/useScopeKey";
 import type { DependencyList, Dispatch, ReactNode, SetStateAction } from "react";
 
 export type TopBarActionsContextValue = {
@@ -8,28 +9,23 @@ export type TopBarActionsContextValue = {
 
 export const TopBarActionsContext = createContext<TopBarActionsContextValue | null>(null);
 
-export function useTopBarActions(actions: ReactNode, deps: DependencyList) {
-  const context = useContext(TopBarActionsContext);
-
+function useActionSlot(slot: keyof TopBarActionsContextValue, actions: ReactNode, deps: DependencyList) {
+  const setter = useContext(TopBarActionsContext)?.[slot];
+  // Callers declare when the slot changes. An inline JSX element alone must not
+  // keep updating the parent that renders it.
+  const revision = useScopeKey(...deps);
+  const currentActions = useEffectEvent(() => actions);
   useEffect(() => {
-    if (!context) {
-      return undefined;
-    }
+    if (!setter) return;
+    setter(currentActions());
+    return () => setter(null);
+  }, [setter, revision]);
+}
 
-    context.setActions(actions);
-    return () => context.setActions(null);
-  }, [context, ...deps]);
+export function useTopBarActions(actions: ReactNode, deps: DependencyList) {
+  useActionSlot("setActions", actions, deps);
 }
 
 export function useTopBarLeadingActions(actions: ReactNode, deps: DependencyList) {
-  const context = useContext(TopBarActionsContext);
-
-  useEffect(() => {
-    if (!context) {
-      return undefined;
-    }
-
-    context.setLeadingActions(actions);
-    return () => context.setLeadingActions(null);
-  }, [context, ...deps]);
+  useActionSlot("setLeadingActions", actions, deps);
 }

@@ -85,6 +85,12 @@ export function ReviewStartAction({ onStart }: { onStart: () => void }) {
   return <Button {...actionStyle("primary", "sm")} htmlType="button" onClick={onStart}>前往参数修改</Button>;
 }
 
+export function ReviewMoreRows({ remaining, onShow }: { remaining: number; onShow: () => void }) {
+  return <Button {...actionStyle("link", "sm")} htmlType="button" block onClick={onShow}>
+    显示本页剩余 {remaining} 条
+  </Button>;
+}
+
 export function ReviewQueuePager({ page, size, total, bulk, disabled, onSelect }: {
   page: number; size: number; total: number; bulk: boolean; disabled: boolean; onSelect: (index: number) => void;
 }) {

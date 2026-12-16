@@ -70,7 +70,7 @@
 .linear-header {
   position: fixed;
   inset: 0 0 auto;
-  z-index: 50;
+  z-index: var(--z-landing-header);
   border-bottom: 1px solid rgba(90, 115, 160, 0.16);
   background: color-mix(in srgb, var(--surface) 78%, transparent);
   backdrop-filter: blur(16px);
@@ -99,7 +99,7 @@
 }
 
 .linear-nav {
-  margin-left: 28px;
+  margin-left: var(--space-7);
 }
 
 .linear-nav ul {
@@ -135,7 +135,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: var(--space-2-5);
   border: 1px solid color-mix(in srgb, var(--accent-pressed) 18%, transparent);
   border-radius: var(--radius-full);
   background: var(--linear-primary-blue);
@@ -218,7 +218,7 @@
 }
 
 .linear-hero h1 {
-  margin: var(--space-6) 0 14px;
+  margin: var(--space-6) 0 var(--space-3-5);
   background: none;
   background-clip: border-box;
   color: var(--linear-primary-text);
@@ -265,7 +265,7 @@
   box-shadow:
     0 1px 0 color-mix(in srgb, var(--primary-foreground) 92%, transparent) inset,
     0 18px 46px rgba(16, 28, 45, 0.08);
-  padding: var(--space-6) var(--space-6) 22px;
+  padding: var(--space-6) var(--space-6) var(--space-5-5);
   color: var(--linear-primary-text);
   transition:
     border-color var(--duration-base) var(--ease-out),
@@ -310,7 +310,7 @@
   display: inline-flex;
   align-items: center;
   min-width: 0;
-  gap: 10px;
+  gap: var(--space-2-5);
 }
 
 .sub-app-card-icon {
@@ -342,7 +342,7 @@
 .sub-app-card-body {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--space-3-5);
 }
 
 .sub-app-card-title {
@@ -371,7 +371,7 @@
 }
 
 .sub-app-card-chips li {
-  padding: 5px 10px;
+  padding: 5px var(--space-2-5);
   border: 1px solid rgba(90, 115, 160, 0.12);
   border-radius: var(--radius-full);
   background: color-mix(in srgb, var(--surface) 74%, transparent);
@@ -385,7 +385,7 @@
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 10px;
+  gap: var(--space-2-5);
   margin-top: auto;
   padding-top: var(--space-4);
   border-top: 1px solid rgba(90, 115, 160, 0.1);
@@ -397,7 +397,7 @@
   justify-content: center;
   width: 100%;
   min-height: 42px;
-  padding: 0 18px;
+  padding: 0 var(--space-4-5);
   border-radius: var(--radius-md);
   background: linear-gradient(180deg, #075cd8 0%, var(--linear-primary-blue) 100%);
   box-shadow: 0 10px 22px color-mix(in srgb, var(--accent-pressed) 18%, transparent);
@@ -582,7 +582,7 @@
   display: grid;
   grid-template-columns: 100px minmax(0, 1fr) 120px;
   gap: var(--space-3);
-  padding: 10px 0;
+  padding: var(--space-2-5) 0;
   border-top: 1px solid rgba(90, 115, 160, 0.08);
   font-size: var(--text-md);
 }

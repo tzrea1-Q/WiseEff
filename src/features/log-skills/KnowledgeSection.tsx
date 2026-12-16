@@ -1,3 +1,4 @@
+import { useScopeChanged } from "@/hooks/useScopeKey";
 import { Button, Input } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
@@ -74,21 +75,31 @@ export function KnowledgeSection({ spec, setSpec, disabled, apiMode, knowledgeRe
     id, deleted, entry: canRead && capability && entry && canSeeEntry(entry, capability) ? entry : null
   }));
 
+  if (useScopeChanged(idsKey, repository, canRead, capability?.userId, capability?.canManage, refresh)) {
+    setLoadFailed(false);
+    setEntries(null);
+  }
   useEffect(() => {
+    if (!canRead) return;
     let active = true;
-    setLoadFailed(false); setEntries(null);
-    if (!canRead) { setEntries((JSON.parse(idsKey) as string[]).map((id) => ({ id, entry: null, deleted: false }))); return; }
     void Promise.all((JSON.parse(idsKey) as string[]).map(async (id) => ({ id, ...await repository!.getBinding(id) })))
       .then((items) => { if (active) setEntries(items); })
       .catch(() => { if (active) setLoadFailed(true); });
     return () => { active = false; };
   }, [idsKey, repository, canRead, capability?.userId, capability?.canManage, refresh]);
 
+  if (useScopeChanged(repository, capability?.userId, capability?.canManage, canRead, canOpenKnowledge, query, linkOpen)) {
+    setChoices(null);
+    setPage(0);
+    setHasMore(false);
+  }
+  if (useScopeChanged(linkOpen, canRead, canOpenKnowledge, repository, capability?.userId, capability?.canManage, query, page, refresh)) {
+    setSearchFailed(false);
+    setSearching(linkOpen && canRead && canOpenKnowledge);
+  }
   useEffect(() => {
     if (!linkOpen || !canRead || !canOpenKnowledge) return;
     let active = true;
-    if (!page) setChoices(null);
-    setSearchFailed(false); setSearching(true);
     void repository!.list({ status: "published", q: query.trim() || undefined, limit: 100, offset: page * 100 })
       .then(({ items }) => { if (active) {
         setChoices((previous) => [...new Map([...(page ? previous ?? [] : []), ...items.filter((entry) => entry.status === "published")].map((entry) => [entry.id, entry])).values()]);
@@ -174,7 +185,7 @@ export function KnowledgeSection({ spec, setSpec, disabled, apiMode, knowledgeRe
     {canOpenKnowledge && uploadReason ? <p id={reasonId}>{uploadReason}</p> : null}
     {!canRead ? <p>{apiMode ? <>查看知识条目需要知识查看权限{canOpenKnowledge ? "；仍可管理技能中保存的链接。" : "。"}</> : "请在 API 模式下管理知识链接。"}</p> : null}
     {loadFailed ? <SectionError message="无法加载已链接知识" onRetry={() => setRefresh((value) => value + 1)} />
-      : !entries ? <SectionSkeleton label="正在加载已链接知识" />
+      : canRead && !entries ? <SectionSkeleton label="正在加载已链接知识" />
       : <DataTable rows={visibleEntries} rowKey={(row) => row.id} ariaLabel="已链接知识条目" tableClassName="table-fixed"
         emptyState={<SectionEmpty title="尚未链接知识" message={canOpenKnowledge ? "链接已发布条目，或上传 Markdown / 文本 创建知识草稿。" : "该技能暂无知识参考。"} />}
         columns={[

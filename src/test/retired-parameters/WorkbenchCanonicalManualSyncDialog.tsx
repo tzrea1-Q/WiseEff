@@ -1,3 +1,4 @@
+import { useScopeChanged } from "@/hooks/useScopeKey";
 import { projectReviewHref } from "@/application/organization/organizationAdminPath";
 import { Button, Input, Radio } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
@@ -125,10 +126,18 @@ export function WorkbenchCanonicalManualSyncDialog({ context, sourceState, onDis
     setDecisions((current) => ({ ...current, [bindingId]: { choice, ...(draftId ? { draftId } : {}) } }));
   };
 
-  useEffect(() => {
-    let cancelled = false;
+  const reviewerOwnerChanged = useScopeChanged(context.currentUserId, context.projectId);
+  const refreshReviewers = useScopeChanged(governance, reviewerRetry);
+  if (reviewerOwnerChanged || refreshReviewers) {
     setLoadingReviewers(true);
     setReviewersError("");
+    if (reviewerOwnerChanged) {
+      setReviewers([]);
+      setReviewerId("");
+    }
+  }
+  useEffect(() => {
+    let cancelled = false;
     void governance.getProjectWorkflowRoleBindings(context.projectId).then((result) => {
       if (cancelled) return;
       const eligible = result.bindings.filter((item) => item.isActive

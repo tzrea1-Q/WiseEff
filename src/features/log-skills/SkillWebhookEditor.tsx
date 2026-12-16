@@ -1,7 +1,7 @@
 import { Button, Checkbox, Input, Tag } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { LogDomain, LogWebhookDelivery } from "@/domain/logs/types";
 import type { LogAnalysisRepository } from "@/application/ports/LogAnalysisRepository";
 import { formatAbsolute } from "@/domain/format/formatDateTime";
@@ -58,12 +58,19 @@ export function SkillWebhookEditor({
   useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
   useEffect(() => { onBusyChange?.(saving || testing); }, [saving, testing, onBusyChange]);
 
-  const refreshDeliveries = useCallback(async () => {
-    setDeliveries(await logActions.listLogDomainWebhookDeliveries(domain.id, 10));
+  const deliveryRequest = useRef(0);
+  const refreshDeliveries = useCallback(() => {
+    const request = ++deliveryRequest.current;
+    return logActions.listLogDomainWebhookDeliveries(domain.id, 10).then((items) => {
+      if (deliveryRequest.current === request) setDeliveries(items);
+    }).catch((error: unknown) => {
+      if (deliveryRequest.current === request) throw error;
+    });
   }, [domain.id, logActions]);
 
   useEffect(() => {
     void refreshDeliveries().catch(() => setErrorText("无法加载投递记录，请重试。"));
+    return () => { deliveryRequest.current += 1; };
   }, [refreshDeliveries]);
 
   const save = async () => {

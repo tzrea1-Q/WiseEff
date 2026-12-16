@@ -1,3 +1,4 @@
+import { useScopeChanged, useScopeKey } from "@/hooks/useScopeKey";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button, Input } from "antd";
 import { Download, RefreshCw, SlidersHorizontal, X } from "lucide-react";
@@ -61,7 +62,12 @@ function AuditKindField({ initialKind = "" }: { initialKind?: string }) {
   </label>;
 }
 
-export function AuditWorkspace({ mockEvents, isApiMode, query, onQueryChange, projects = [] }: AuditWorkspaceProps) {
+export function AuditWorkspace(props: AuditWorkspaceProps) {
+  const key = useScopeKey(props.isApiMode, props.query.organizationId);
+  return <AuditWorkspaceContent key={key} {...props} />;
+}
+
+function AuditWorkspaceContent({ mockEvents, isApiMode, query, onQueryChange, projects = [] }: AuditWorkspaceProps) {
   const projectPath = useProjectPath();
   const projectControlId = useId();
   const searchRef = useRef<HTMLInputElement>(null);
@@ -76,10 +82,13 @@ export function AuditWorkspace({ mockEvents, isApiMode, query, onQueryChange, pr
   const [, refreshClock] = useState(0);
   const exportQueryKey = buildAuditSearch({ ...query, eventId: undefined });
   const exportRevision = useRef(0);
-  useEffect(() => { exportRevision.current++; }, [exportQueryKey]);
+  useEffect(() => {
+    const revision = exportRevision;
+    return () => { revision.current++; };
+  }, [exportQueryKey]);
 
-  useEffect(() => { setLocalSearch(query.search); }, [query.search]);
-  useEffect(() => { setDetailEventId(query.eventId ?? null); }, [query.eventId]);
+  if (useScopeChanged(query.search)) setLocalSearch(query.search);
+  if (useScopeChanged(query.eventId)) setDetailEventId(query.eventId ?? null);
   useEffect(() => {
     const timer = window.setInterval(() => refreshClock((value) => value + 1), 60_000);
     return () => window.clearInterval(timer);

@@ -1,3 +1,4 @@
+import { useScopeChanged, useScopeKey } from "@/hooks/useScopeKey";
 import { Archive, ExternalLink, FileDown, RefreshCw, ThumbsUp, TriangleAlert } from "lucide-react";
 import { DecodedFields } from "@/features/log-analysis/DecodedFields";
 import { useEffect, useState } from "react";
@@ -120,7 +121,12 @@ export type LogRecordDrawerProps = {
   skillRepository?: Partial<SkillWorkspaceRepository>;
 };
 
-export function LogRecordDrawer({
+export function LogRecordDrawer(props: LogRecordDrawerProps) {
+  const key = useScopeKey(props.open, props.record?.id, props.canAct, props.canConfirmEvalCaseDraft);
+  return <LogRecordDrawerContent key={key} {...props} />;
+}
+
+function LogRecordDrawerContent({
   record: summaryRecord,
   loadRecord,
   open,
@@ -144,10 +150,10 @@ export function LogRecordDrawer({
   const [detailAttempt, setDetailAttempt] = useState(0);
   const recordId = summaryRecord?.id;
 
+  if (useScopeChanged(detailAttempt, loadRecord)) setDetail(null);
   useEffect(() => {
     if (!open || !recordId || !loadRecord) return;
     let active = true;
-    setDetail(null);
     void loadRecord(recordId).then((record) => {
       if (active) setDetail(record ? { id: recordId, record } : { id: recordId, failed: true });
     }).catch(() => {

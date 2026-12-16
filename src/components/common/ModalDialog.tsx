@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useBodyScrollLock } from "@/hooks/useBodyScrollLock";
 import { ModalPopupContext } from "./ModalPopupContext";
@@ -118,7 +118,7 @@ export function ModalDialog({
   const cardRef = useRef<HTMLDivElement | null>(null);
   const pressedBackdrop = useRef(false);
   const onDismissRef = useRef(onDismiss);
-  onDismissRef.current = onDismiss;
+  useLayoutEffect(() => { onDismissRef.current = onDismiss; }, [onDismiss]);
   const dismissible = typeof onDismiss === "function";
 
   useBodyScrollLock(open);

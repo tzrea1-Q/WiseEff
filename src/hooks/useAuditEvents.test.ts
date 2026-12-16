@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { auditTimeWindowFrom, useAuditEvents, useAuditEvent, useAuditTraceEvents, type AuditQueryState } from "./useAuditEvents";
 import type { AuditEventDto, AuditEventListResponse } from "@/domain/audit/types";
+import type { AuditEvent } from "@/domain/prototype/types";
 
 const { request } = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock("@/infrastructure/http/auditClient", () => ({ createAuditClient: () => ({ listAuditEvents: request }) }));
@@ -24,7 +25,9 @@ describe("audit request lifecycle", () => {
     }
   });
   it("applies the same OR semantics to mock records", () => {
-    const mockEvents = (["High", "Medium", "Low"] as const).map((severity) => ({ id: severity, severity, app: "parameters", kind: "parameter-update", action: "更新", actor: "用户", time: "刚刚" }));
+    const mockEvents = (["High", "Medium", "Low"] as const).map<AuditEvent>((severity) => ({
+      id: severity, severity, app: "parameters", kind: "parameter-update", action: "更新", actor: "用户", time: "刚刚"
+    }));
     const multiQuery: AuditQueryState = { ...query, severity: ["High", "Medium"] };
     const { result } = renderHook(() => useAuditEvents({ isApiMode: false, mockEvents, query: multiQuery }));
     expect(result.current.events.map((event) => event.id)).toEqual(["High", "Medium"]);
@@ -98,6 +101,23 @@ describe("audit request lifecycle", () => {
     expect(result.current.relatedEvents[0]?.id).toBe("one");
     expect(result.current.hasMore).toBe(true);
     expect(result.current.error).toBe("");
+  });
+
+  it("stops an export before another page can be requested from the old organization", async () => {
+    let finish!: (value: AuditEventListResponse) => void;
+    const pending = new Promise<AuditEventListResponse>((resolve) => { finish = resolve; });
+    request.mockImplementation((params) => params.limit === 100 ? pending : Promise.resolve({ items: [], nextCursor: null }));
+    const { result, rerender } = renderHook(({ organizationId }) => useAuditEvents({
+      isApiMode: true, mockEvents: [], query: { ...query, organizationId, severity: ["High", "info"] }
+    }), { initialProps: { organizationId: "first" } });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    const exported = result.current.fetchAllForExport();
+    rerender({ organizationId: "second" });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    finish({ items: [dto("old-event")], nextCursor: "next-page" });
+    await expect(exported).rejects.toThrow("本次导出已取消");
+    expect(request.mock.calls.filter(([params]) => params.limit === 100)).toHaveLength(1);
+    expect(result.current.events).toEqual([]);
   });
 
   it("reports export truncation explicitly at 2000 rows", async () => {

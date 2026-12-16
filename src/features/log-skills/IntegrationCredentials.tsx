@@ -1,3 +1,4 @@
+import { useScopeKey } from "@/hooks/useScopeKey";
 import { Button, Checkbox, Input, Tag } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
@@ -16,9 +17,16 @@ import type { IntegrationCredential, IntegrationCredentialSecret } from "./types
 import "./skill-workspace.css";
 
 const ignoreBusyChange = (_busy: boolean) => {};
-export function IntegrationCredentials({ skill, repository, apiMode, canEdit, canView = canEdit, disabled, onBusyChange = ignoreBusyChange }: Pick<SectionProps, "repository" | "apiMode" | "canEdit" | "disabled"> & Partial<Pick<SectionProps, "skill" | "onBusyChange">> & { canView?: boolean }) {
+type CredentialsProps = Pick<SectionProps, "repository" | "apiMode" | "canEdit" | "disabled"> & Partial<Pick<SectionProps, "skill" | "onBusyChange">> & { canView?: boolean };
+
+export function IntegrationCredentials(props: CredentialsProps) {
+  const scope = useScopeKey(props.skill?.id, props.repository, props.apiMode, props.canEdit, props.canView ?? props.canEdit);
+  return <CredentialManager key={scope} {...props} />;
+}
+
+function CredentialManager({ skill, repository, apiMode, canEdit, canView = canEdit, disabled, onBusyChange = ignoreBusyChange }: CredentialsProps) {
   const [items, setItems] = useState<IntegrationCredential[]>([]);
-  const [loading, setLoading] = useState(apiMode && canView);
+  const [loading, setLoading] = useState(Boolean(apiMode && canView && repository?.listIntegrationCredentials));
   const [loadError, setLoadError] = useState("");
   const [query, setQuery] = useState(""), [statusFilter, setStatusFilter] = useState("all");
   const [reload, setReload] = useState(0);
@@ -37,16 +45,19 @@ export function IntegrationCredentials({ skill, repository, apiMode, canEdit, ca
     onBusyChange(pending || !!reveal);
     return () => onBusyChange(false);
   }, [onBusyChange, pending, reveal]);
-  useEffect(() => { if (!canEdit) { setIssuing(false); setAction(null); } }, [canEdit]);
   useEffect(() => {
-    if (!apiMode || !canView || !repository?.listIntegrationCredentials) { setLoading(false); return; }
+    if (!apiMode || !canView || !repository?.listIntegrationCredentials) return;
     let active = true;
-    setLoading(true); setLoadError("");
     void repository.listIntegrationCredentials().then((next) => {
       if (active) { setItems(next); setLoading(false); }
     }).catch((failure: unknown) => { if (active) { setLoadError(presentError(failure, "无法加载集成凭据，请重试。")); setLoading(false); } });
     return () => { active = false; };
   }, [apiMode, canView, repository, reload]);
+  const retry = () => {
+    setLoading(true);
+    setLoadError("");
+    setReload((value) => value + 1);
+  };
   const save = async () => {
     if (pending || !canEdit || disabled || ((!action || action.kind === "rename") && !name.trim())) return;
     setPending(true); setError("");
@@ -84,7 +95,7 @@ export function IntegrationCredentials({ skill, repository, apiMode, canEdit, ca
           ]} /> : null}
           <SelectControl ariaLabel="筛选凭据状态" value={statusFilter} onValueChange={setStatusFilter} options={[{ value: "all", label: "全部状态" }, { value: "active", label: "有效" }, { value: "revoked", label: "已撤销" }]} />
         </div>
-        {loading ? <SectionSkeleton label="正在加载集成凭据" /> : loadError ? <SectionError message={loadError} onRetry={() => setReload((value) => value + 1)} />
+        {loading ? <SectionSkeleton label="正在加载集成凭据" /> : loadError ? <SectionError message={loadError} onRetry={retry} />
           : <DataTable fluid ariaLabel="集成凭据列表" rows={items.filter((item) => (skill ? !item.skillId || item.skillId === skill.id : skillFilter === "all" || (skillFilter === "unbound" ? !item.skillId : item.skillId === skillFilter))
             && (statusFilter === "all" || item.status === statusFilter) && `${item.name} ${item.skillName ?? ""}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
             .sort((a, b) => Number(b.status === "active") - Number(a.status === "active") || Date.parse(b.createdAt) - Date.parse(a.createdAt))}

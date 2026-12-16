@@ -331,9 +331,22 @@ export function TreeFilterOptions({
     [nodes, selectedIds]
   );
   const [query, setQuery] = useState("");
-  const [expandedIds, setExpandedIds] = useState<Set<string>>(() =>
-    collectTreeFilterExpandedIds(displayTree, initialExpandedDepth)
-  );
+  const selection = useMemo(() => {
+    const ancestors = new Set<string>();
+    for (const id of canonicalSelectedIds) {
+      for (const ancestor of collectTreeFilterAncestors(nodes, id)) ancestors.add(ancestor);
+    }
+    return { ancestors, key: JSON.stringify([canonicalSelectedIds, [...ancestors]]) };
+  }, [canonicalSelectedIds, nodes]);
+  const [expandedIds, setExpandedIds] = useState(() => new Set([
+    ...collectTreeFilterExpandedIds(displayTree, initialExpandedDepth), ...selection.ancestors
+  ]));
+  // Reveal a new selection without undoing a manual collapse on an equivalent rerender.
+  const [revealed, setRevealed] = useState(selection.key);
+  if (revealed !== selection.key) {
+    setRevealed(selection.key);
+    if (selection.ancestors.size) setExpandedIds(new Set([...expandedIds, ...selection.ancestors]));
+  }
   const filteredTree = useMemo(() => filterTreeFilterTree(displayTree, query), [displayTree, query]);
   const effectiveExpandedIds = query.trim()
     ? collectTreeFilterExpandedIdsForSearch(filteredTree)
@@ -352,17 +365,6 @@ export function TreeFilterOptions({
   const searchInputRef = useRef<HTMLInputElement>(null);
   const initialVisibleIdRef = useRef<string | null>(visibleIds[0] ?? null);
   const effectiveActiveId = activeId && visibleIds.includes(activeId) ? activeId : visibleIds[0] ?? null;
-
-  useEffect(() => {
-    const selectedAncestors = new Set<string>();
-    for (const selectedId of canonicalSelectedIds) {
-      for (const ancestorId of collectTreeFilterAncestors(nodes, selectedId)) {
-        selectedAncestors.add(ancestorId);
-      }
-    }
-    if (selectedAncestors.size === 0) return;
-    setExpandedIds((current) => new Set([...current, ...selectedAncestors]));
-  }, [canonicalSelectedIds, nodes]);
 
   const focusNode = useCallback((id: string) => {
     setActiveId(id);

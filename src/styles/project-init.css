@@ -350,7 +350,7 @@
 .project-init-source-table th {
   position: sticky;
   top: 0;
-  z-index: 1;
+  z-index: var(--z-content);
   background: var(--surface-sunken);
   color: var(--text-secondary);
   font-size: var(--text-sm);
@@ -619,7 +619,7 @@
 .project-init-footer {
   position: sticky;
   bottom: 0;
-  z-index: 3;
+  z-index: var(--z-content-panel);
   border-top: 1px solid var(--border);
   border-bottom: 0;
   background: var(--surface);

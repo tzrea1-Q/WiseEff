@@ -1,3 +1,4 @@
+import { useScopeKey } from "@/hooks/useScopeKey";
 import "./log-admin.css";
 import { withOrganizationScope } from "@/infrastructure/http/organizationScope";
 import { formatAbsolute } from "@/domain/format/formatDateTime";
@@ -8,7 +9,7 @@ import type { SkillDeletionStatus } from "@/features/log-skills/types";
 import type { LogDeletionStatus } from "@/domain/logs/deletionPreview";
 import type { AnalysisSkill } from "@/features/log-skills/types";
 import { Download, RefreshCw } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { LogRecordDrawer } from "@/components/admin/LogRecordDrawer";
 import { PageInsightBar } from "@/components/admin/PageInsightBar";
 import { TimeWindowSelect } from "@/components/admin/TimeWindowSelect";
@@ -143,7 +144,7 @@ function LogDomainGovernanceSection({
   organizationId?: string;
 }) {
   const [domains, setDomains] = useState<LogDomain[] | null>(null);
-  const domainsLoading = Boolean(logActions) && domains === null;
+  const domainsLoading = canGovern && Boolean(logActions) && domains === null;
   const [createOpen, setCreateOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [exportSkill, setExportSkill] = useState<AnalysisSkill | null>(null);
@@ -154,19 +155,33 @@ function LogDomainGovernanceSection({
   const [exportError, setExportError] = useState("");
   const [skillStatusFilter, setSkillStatusFilter] = useState<string[]>([]);
 
-  const refreshDomains = useCallback(async () => {
-    if (!logActions) {
-      return;
-    }
-    setDomains(await logActions.listLogDomains({ includeArchived: true }));
-    if (canGovern && skillRepository?.listSkillDeletions) {
-      try { setPendingDeletions(await skillRepository.listSkillDeletions()); }
-      catch { setExportError("无法加载未完成的技能对象清理，请刷新重试。"); }
-    }
+  const domainRequest = useRef<AbortController | null>(null);
+  const refreshDomains = useCallback(() => {
+    if (!canGovern || !logActions) return;
+    domainRequest.current?.abort();
+    const request = new AbortController();
+    domainRequest.current = request;
+    return logActions.listLogDomains({ includeArchived: true }).then(async (items) => {
+      if (request.signal.aborted) return;
+      setDomains(items);
+      if (skillRepository?.listSkillDeletions) {
+        try {
+          const receipts = await skillRepository.listSkillDeletions();
+          if (!request.signal.aborted) setPendingDeletions(receipts);
+        } catch {
+          if (!request.signal.aborted) setExportError("无法加载未完成的技能对象清理，请刷新重试。");
+        }
+      }
+    }).catch(() => {
+      if (request.signal.aborted) return;
+      setDomains((current) => current ?? []);
+      setExportError("无法加载分析技能，请刷新重试。");
+    });
   }, [logActions, skillRepository, canGovern]);
 
   useEffect(() => {
     void refreshDomains();
+    return () => domainRequest.current?.abort();
   }, [refreshDomains, refreshKey]);
 
   const openCreateForm = () => {
@@ -329,60 +344,22 @@ function feedbackInsightRowKey(row: LogFeedbackInsight): string {
 function FeedbackQualityInsightsSection({
   timeWindow,
   logActions,
-  refreshKey,
-  onRowsChange,
-  onLoadingChange,
-  onErrorChange,
+  rows,
+  loading,
+  unavailable,
   headerActions,
   onTimeWindowChange,
   onViewRecords
 }: {
   timeWindow: TimeWindow;
   logActions?: LogRuntimeActions;
-  refreshKey: number;
-  onRowsChange: (rows: LogFeedbackInsight[]) => void;
-  onLoadingChange: (loading: boolean) => void;
-  onErrorChange: (unavailable: boolean) => void;
+  rows: LogFeedbackInsight[];
+  loading: boolean;
+  unavailable: boolean;
   headerActions: ReactNode;
   onTimeWindowChange: (value: TimeWindow) => void;
   onViewRecords: () => void;
 }) {
-  const [rows, setRows] = useState<LogFeedbackInsight[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [unavailable, setUnavailable] = useState(false);
-
-
-  useEffect(() => {
-    if (!logActions) {
-      return;
-    }
-    let cancelled = false;
-    setLoading(true);
-    onLoadingChange(true);
-    setUnavailable(false);
-    onErrorChange(false);
-    void logActions
-      .listFeedbackInsights({ timeWindow })
-      .then((items) => {
-        if (!cancelled) {
-          setRows(items);
-          onRowsChange(items);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) { setRows([]); onRowsChange([]); setUnavailable(true); onErrorChange(true); }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setLoading(false);
-          onLoadingChange(false);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [logActions, onErrorChange, onLoadingChange, onRowsChange, refreshKey, timeWindow]);
-
   const columns: Column<LogFeedbackInsight>[] = [
     {
       key: "logDomainName",
@@ -448,7 +425,15 @@ function FeedbackQualityInsightsSection({
   );
 }
 
-export function LogAdminPage({ state, dispatch, onNavigate, search: _search, logActions, skillRepository, apiMode = false, sessionPermissions }: LogAdminPageProps) {
+export function LogAdminPage(props: LogAdminPageProps) {
+  const canGovern = props.sessionPermissions?.includes("logs:admin-domains")
+    ?? canPerform(props.state.activeRoleId, "logs.admin-domains");
+  const scope = useScopeKey(canGovern, props.state.currentUserId, props.logActions, props.skillRepository, props.apiMode,
+    new URLSearchParams(props.search).get("organizationId"));
+  return <LogAdminWorkspace key={scope} {...props} canGovern={canGovern} />;
+}
+
+function LogAdminWorkspace({ state, dispatch, onNavigate, search: _search, logActions, skillRepository, apiMode = false, sessionPermissions, canGovern }: LogAdminPageProps & { canGovern: boolean }) {
   const [collection, selectCollection] = useCollectionTab(collectionTabs, new URLSearchParams(window.location.search).get("tab") === "domains" ? "skills" : "overview");
   const [overviewTimeWindow, setOverviewTimeWindow] = useState<TimeWindow>("7d");
   const [recordsTimeWindow, setRecordsTimeWindow] = useState<TimeWindow>("all");
@@ -470,10 +455,27 @@ export function LogAdminPage({ state, dispatch, onNavigate, search: _search, log
   const [logView, setLogView] = useState<"active" | "archived">("active");
   const [archivedLoaded, setArchivedLoaded] = useState(false);
   const [skillsRefreshKey, setSkillsRefreshKey] = useState(0);
-  const [qualityRows, setQualityRows] = useState<LogFeedbackInsight[]>([]);
-  const [qualityLoading, setQualityLoading] = useState(Boolean(logActions));
-  const [qualityUnavailable, setQualityUnavailable] = useState(false);
   const [feedbackInsightsRefreshKey, setFeedbackInsightsRefreshKey] = useState(0);
+  // Overview and quality share one request and must never show different windows.
+  const qualityRequest = useMemo(() => ({ logActions, overviewTimeWindow, feedbackInsightsRefreshKey }),
+    [logActions, overviewTimeWindow, feedbackInsightsRefreshKey]);
+  const [quality, setQuality] = useState<{
+    request: typeof qualityRequest; rows: LogFeedbackInsight[]; unavailable: boolean
+  } | null>(null);
+  const qualityRows = quality?.request === qualityRequest ? quality.rows : [];
+  const qualityLoading = Boolean(logActions && quality?.request !== qualityRequest);
+  const qualityUnavailable = quality?.request === qualityRequest && quality.unavailable;
+  useEffect(() => {
+    const { logActions, overviewTimeWindow } = qualityRequest;
+    if (!logActions) return;
+    let active = true;
+    void logActions.listFeedbackInsights({ timeWindow: overviewTimeWindow }).then((rows) => {
+      if (active) setQuality({ request: qualityRequest, rows, unavailable: false });
+    }).catch(() => {
+      if (active) setQuality({ request: qualityRequest, rows: [], unavailable: true });
+    });
+    return () => { active = false; };
+  }, [qualityRequest]);
 
   const runPendingAction = async (kind: PendingLogAction, logId: string, action: () => Promise<void>) => {
     const key = pendingKey(kind, logId);
@@ -509,11 +511,14 @@ export function LogAdminPage({ state, dispatch, onNavigate, search: _search, log
     if (logView !== "archived" || archivedLoaded || !logActions) {
       return;
     }
-    setArchivedLoaded(true);
-    void logActions.refresh({ includeArchived: true }).catch(() => {
-      setArchivedLoaded(false);
+    let active = true;
+    void logActions.refresh({ includeArchived: true }).then(() => {
+      if (active) setArchivedLoaded(true);
+    }).catch((error: unknown) => {
+      if (active && !runtimeAlreadyNotified(error)) dispatch({ type: "ADD_NOTIFICATION", message: logRuntimeFailureNotification });
     });
-  }, [archivedLoaded, logActions, logView]);
+    return () => { active = false; };
+  }, [archivedLoaded, dispatch, logActions, logView]);
 
   const visibleLogs = useMemo(
     () => state.logs.filter((log) => !state.archivedLogIds.includes(log.id)),
@@ -532,7 +537,7 @@ export function LogAdminPage({ state, dispatch, onNavigate, search: _search, log
   );
   const insight = useMemo(() => deriveInsight(windowLogs, visibleLogs), [visibleLogs, windowLogs]);
   const canAct = canPerform(state.activeRoleId, "admin.access");
-  const canPreviewDeletion = apiMode && (sessionPermissions ? sessionPermissions.includes("logs:admin-domains") : canPerform(state.activeRoleId, "logs.admin-domains")) && !!skillRepository?.previewLogDeletion;
+  const canPreviewDeletion = apiMode && canGovern && !!skillRepository?.previewLogDeletion;
   useEffect(() => {
     if (!canPreviewDeletion || !skillRepository?.pendingLogDeletions) return;
     let active = true;
@@ -540,9 +545,15 @@ export function LogAdminPage({ state, dispatch, onNavigate, search: _search, log
       .catch(() => { if (active) setDeletionReceiptError("待清理对象的删除回执加载失败。"); });
     return () => { active = false; };
   }, [canPreviewDeletion, skillRepository, receiptRefresh]);
+  const committedLogs = useRef<typeof state.logs | null>(null);
+  useLayoutEffect(() => {
+    committedLogs.current = canPreviewDeletion ? state.logs : null;
+    return () => { committedLogs.current = null; };
+  }, [canPreviewDeletion, state.logs]);
   const deleted = (item: LogDeletionStatus) => {
+    if (!committedLogs.current) return;
     logActions?.forgetLog?.(item.logId);
-    dispatch({ type: "HYDRATE_LOG_RUNTIME", logs: state.logs.filter((record) => record.id !== item.logId) });
+    dispatch({ type: "HYDRATE_LOG_RUNTIME", logs: committedLogs.current.filter((record) => record.id !== item.logId) });
     setSelectedRecordId((id) => id === item.logId ? null : id);
     setPendingDeletions((items) => [...items.filter((entry) => entry.logId !== item.logId), ...(item.objects === "pending" ? [item] : [])]);
   };
@@ -762,11 +773,11 @@ export function LogAdminPage({ state, dispatch, onNavigate, search: _search, log
           controls={<><TimeWindowSelect value={timeWindow} onChange={setTimeWindow} /><div className="flex items-center gap-2">{refreshAction}<Button {...actionStyle("primary")} htmlType="button" onClick={() => onNavigate("/logs")}>前往智能分析</Button></div></>}
           onViewRecords={(filter) => { resetFilters(); setOverviewFilter(filter); setLogView("active"); setRecordsTimeWindow(timeWindow); selectCollection("records"); }} /> : null}
         <div hidden={collection !== "skills"}>
-          <LogDomainGovernanceSection canGovern={canPerform(state.activeRoleId, "logs.admin-domains")} logActions={logActions} refreshKey={skillsRefreshKey} onNavigate={onNavigate}
+          <LogDomainGovernanceSection canGovern={canGovern} logActions={logActions} refreshKey={skillsRefreshKey} onNavigate={onNavigate}
             skillRepository={skillRepository} organizationId={new URLSearchParams(_search).get("organizationId") ?? undefined} apiMode={apiMode} refreshAction={refreshAction} />
         </div>
         <div hidden={collection !== "quality"}>
-          <FeedbackQualityInsightsSection timeWindow={overviewTimeWindow} logActions={logActions} refreshKey={feedbackInsightsRefreshKey} onRowsChange={setQualityRows} onLoadingChange={setQualityLoading} onErrorChange={setQualityUnavailable}
+          <FeedbackQualityInsightsSection timeWindow={overviewTimeWindow} logActions={logActions} rows={qualityRows} loading={qualityLoading} unavailable={qualityUnavailable}
             headerActions={reportHeaderActions} onTimeWindowChange={setOverviewTimeWindow} onViewRecords={() => { resetFilters(); selectCollection("records"); }} />
         </div>
         {collection === "records" ? (
@@ -813,7 +824,7 @@ export function LogAdminPage({ state, dispatch, onNavigate, search: _search, log
         {pendingDeletions.map((item) => <div key={item.logId} className="flex items-center justify-between gap-3 text-sm"><span className="break-all">{item.logId}：数据库已删除，{item.pendingObjects} 个对象待清理</span>
           <Button {...actionStyle("outline")} htmlType="button" onClick={() => setDeletionPreviewLogId(item.logId)}>继续存储清理</Button></div>)}
       </section> : null}
-      {deletionPreviewLogId && skillRepository?.previewLogDeletion ? <LogDeletionPreviewDialog key={deletionPreviewLogId}
+      {canPreviewDeletion && deletionPreviewLogId && skillRepository?.previewLogDeletion ? <LogDeletionPreviewDialog key={deletionPreviewLogId}
         logId={deletionPreviewLogId} loadPreview={skillRepository.previewLogDeletion} purge={skillRepository.purgeLog}
         loadStatus={skillRepository.getLogDeletionStatus} onDeleted={deleted}
         initialStatus={pendingDeletions.find((item) => item.logId === deletionPreviewLogId)} onClose={() => setDeletionPreviewLogId(null)} /> : null}

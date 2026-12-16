@@ -1,4 +1,4 @@
-import { type ComponentProps, useMemo, useRef } from "react";
+import { type ComponentProps, createContext, useContext } from "react";
 import { CopilotChat, CopilotChatView } from "@copilotkit/react-core/v2";
 import { XiaozePopupChrome } from "./XiaozePopupChrome";
 import { XiaozePopupView } from "./XiaozePopupView";
@@ -12,6 +12,36 @@ type XiaozeCopilotPopupProps = ComponentProps<typeof CopilotChat> & {
   defaultOpen?: boolean;
 };
 
+type PopupOptions = Pick<XiaozeCopilotPopupProps, "header" | "toggleButton" | "width" | "height" | "clickOutsideToClose">;
+const PopupOptionsContext = createContext<PopupOptions>({});
+
+// Keep the view component stable so changing chrome does not remount the live chat.
+function PopupView(viewProps: ComponentProps<typeof CopilotChatView>) {
+  const options = useContext(PopupOptionsContext);
+  const {
+    header: viewHeader,
+    toggleButton: viewToggleButton,
+    width: viewWidth,
+    height: viewHeight,
+    clickOutsideToClose: viewClickOutsideToClose,
+    defaultOpen: viewDefaultOpen,
+    ...restProps
+  } = viewProps as ComponentProps<typeof XiaozePopupView> & { defaultOpen?: boolean };
+
+  return (
+    <XiaozePopupView
+      {...restProps}
+      header={options.header ?? viewHeader}
+      toggleButton={options.toggleButton ?? viewToggleButton}
+      width={options.width ?? viewWidth}
+      height={options.height ?? viewHeight}
+      clickOutsideToClose={options.clickOutsideToClose ?? viewClickOutsideToClose}
+    />
+  );
+}
+
+const PopupViewOverride = Object.assign(PopupView, CopilotChatView);
+
 export function XiaozeCopilotPopup({
   header,
   toggleButton,
@@ -21,47 +51,8 @@ export function XiaozeCopilotPopup({
   clickOutsideToClose,
   ...chatProps
 }: XiaozeCopilotPopupProps) {
-  const headerRef = useRef(header);
-  const toggleButtonRef = useRef(toggleButton);
-  const widthRef = useRef(width);
-  const heightRef = useRef(height);
-  const clickOutsideToCloseRef = useRef(clickOutsideToClose);
-
-  headerRef.current = header;
-  toggleButtonRef.current = toggleButton;
-  widthRef.current = width;
-  heightRef.current = height;
-  clickOutsideToCloseRef.current = clickOutsideToClose;
-
-  const PopupViewOverride = useMemo(() => {
-    const Component = (viewProps: ComponentProps<typeof CopilotChatView>) => {
-      const {
-        header: viewHeader,
-        toggleButton: viewToggleButton,
-        width: viewWidth,
-        height: viewHeight,
-        clickOutsideToClose: viewClickOutsideToClose,
-        defaultOpen: viewDefaultOpen,
-        ...restProps
-      } = viewProps as ComponentProps<typeof XiaozePopupView> & { defaultOpen?: boolean };
-
-      return (
-        <XiaozePopupView
-          {...restProps}
-          header={headerRef.current ?? viewHeader}
-          toggleButton={toggleButtonRef.current ?? viewToggleButton}
-          width={widthRef.current ?? viewWidth}
-          height={heightRef.current ?? viewHeight}
-          clickOutsideToClose={clickOutsideToCloseRef.current ?? viewClickOutsideToClose}
-        />
-      );
-    };
-
-    return Object.assign(Component, CopilotChatView);
-  }, []);
-
   return (
-    <>
+    <PopupOptionsContext.Provider value={{ header, toggleButton, width, height, clickOutsideToClose }}>
       <XiaozePopupChrome />
       <CopilotChat
         welcomeScreen={XiaozePopupView.WelcomeScreen}
@@ -69,7 +60,7 @@ export function XiaozeCopilotPopup({
         isModalDefaultOpen={defaultOpen ?? false}
         chatView={PopupViewOverride as typeof CopilotChatView}
       />
-    </>
+    </PopupOptionsContext.Provider>
   );
 }
 

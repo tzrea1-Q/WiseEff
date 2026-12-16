@@ -1,3 +1,4 @@
+import { useScopeChanged, useScopeKey } from "@/hooks/useScopeKey";
 import { Button, Input, Tag } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
@@ -70,7 +71,12 @@ function PanelShell({
   );
 }
 
-export function ReloadConfigurationAdminPanel({
+export function ReloadConfigurationAdminPanel(props: ReloadConfigurationAdminPanelProps) {
+  const key = useScopeKey(props.repository, props.canEdit);
+  return <ReloadConfigurationAdminPanelContent key={key} {...props} />;
+}
+
+function ReloadConfigurationAdminPanelContent({
   repository,
   canEdit,
   unavailableReason,
@@ -91,13 +97,7 @@ export function ReloadConfigurationAdminPanel({
   const [conflict, setConflict] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<keyof ReloadConfigurationContract, string>>>({});
 
-  useEffect(() => {
-    if (!repository || !canEdit) {
-      setOrganisationDraft(EMPTY_CONTRACT);
-      setSavedContract(EMPTY_CONTRACT);
-      return;
-    }
-    let cancelled = false;
+  if (useScopeChanged(loadAttempt)) {
     setLoading(true);
     setSavedConfiguration(null);
     setOrganisationDraft(EMPTY_CONTRACT);
@@ -106,6 +106,11 @@ export function ReloadConfigurationAdminPanel({
     setFieldErrors({});
     setErrorMessage("");
     setLoadError("");
+    setStatusMessage("");
+  }
+  useEffect(() => {
+    if (!repository || !canEdit) return;
+    let cancelled = false;
     void repository
       .getReloadConfiguration()
       .then((view) => {

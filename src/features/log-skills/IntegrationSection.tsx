@@ -1,3 +1,4 @@
+import { useScopeKey } from "@/hooks/useScopeKey";
 import { Button, Input } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
@@ -12,10 +13,15 @@ import { SkillWebhookEditor } from "./SkillWebhookEditor";
 import { buildSkillUploadExamples } from "./integrationExamples";
 import { IntegrationCredentials } from "./IntegrationCredentials";
 
-export function IntegrationSection({ skill, disabled, repository, apiMode, canEdit, onSkillUpdated, onBusyChange, onWebhookDirtyChange }: SectionProps) {
+export function IntegrationSection(props: SectionProps) {
+  const scope = useScopeKey(props.skill.id, props.repository, props.apiMode);
+  return <IntegrationSettings key={scope} {...props} />;
+}
+
+function IntegrationSettings({ skill, disabled, repository, apiMode, canEdit, onSkillUpdated, onBusyChange, onWebhookDirtyChange }: SectionProps) {
   const id = useId();
   const [domain, setDomain] = useState<LogDomain | null>(null);
-  const [loading, setLoading] = useState(apiMode);
+  const [loading, setLoading] = useState(Boolean(apiMode && repository?.listLogSkills));
   const [loadError, setLoadError] = useState(false);
   const [editing, setEditing] = useState(false);
   const [key, setKey] = useState(skill.skillKey);
@@ -26,11 +32,9 @@ export function IntegrationSection({ skill, disabled, repository, apiMode, canEd
   useEffect(() => {
     if (!apiMode) return;
     let active = true;
-    setLoading(true); setLoadError(false);
     void repository?.listLogSkills?.({ includeArchived: true }).then((items) => {
       if (active) { setDomain(items.find((item) => item.id === skill.id) ?? null); setLoading(false); }
     }).catch(() => { if (active) { setLoadError(true); setLoading(false); } });
-    if (!repository?.listLogSkills) setLoading(false);
     return () => { active = false; };
   }, [apiMode, repository, skill.id, reload]);
   const examples = buildSkillUploadExamples(import.meta.env.VITE_WISEEFF_API_BASE_URL?.trim() ? resolveWiseEffApiBaseUrl() : window.location.origin, skill.skillKey);
@@ -76,7 +80,7 @@ export function IntegrationSection({ skill, disabled, repository, apiMode, canEd
     </section>
     <IntegrationCredentials skill={skill} repository={repository} apiMode={apiMode} canEdit={canEdit} disabled={disabled} onBusyChange={onBusyChange} />
     <section aria-label="结果回调"><h3>结果回调</h3>
-      {loading ? <SectionSkeleton label="正在加载回调配置" /> : loadError ? <SectionError message="无法加载回调配置" onRetry={() => setReload((value) => value + 1)} />
+      {loading ? <SectionSkeleton label="正在加载回调配置" /> : loadError ? <SectionError message="无法加载回调配置" onRetry={() => { setLoading(true); setLoadError(false); setReload((value) => value + 1); }} />
         : domain && webhookRepository ? <SkillWebhookEditor key={domain.id} domain={domain} logActions={webhookRepository} disabled={disabled}
           onDirtyChange={onWebhookDirtyChange} onBusyChange={onBusyChange} onSaved={async () => undefined} /> : <p>{apiMode ? "当前无法加载回调配置。" : "请在 API 模式下配置结果回调。"}</p>}
     </section>

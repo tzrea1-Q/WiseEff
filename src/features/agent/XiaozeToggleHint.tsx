@@ -18,12 +18,15 @@ type XiaozeToggleHintProps = {
 export function XiaozeToggleHint({ userId, visible, onOpen }: XiaozeToggleHintProps) {
   const page = useXiaozePageContextValue();
   const hintVisible = visible && page?.pageKey !== "parameter-review" && page?.pageKey !== "parameter-submissions" && page?.pageKey !== "parameter-changes";
+  return <HintSession key={JSON.stringify([userId, hintVisible])} userId={userId} visible={hintVisible} onOpen={onOpen} />;
+}
+
+function HintSession({ userId, visible: hintVisible, onOpen }: XiaozeToggleHintProps) {
   const [dismissed, setDismissed] = useState(() => readXiaozeToggleHintDismissed(userId));
   const [revealed, setRevealed] = useState(false);
 
   useEffect(() => {
     if (!hintVisible || dismissed || readXiaozeToggleHintShown(userId)) {
-      setRevealed(false);
       return;
     }
 

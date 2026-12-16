@@ -1,5 +1,6 @@
+import { useScopeChanged } from "@/hooks/useScopeKey";
 import { Input } from "antd";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { FormDialog } from "@/components/design-system/FormDialog";
 import { SelectControl } from "@/components/common/SelectControl";
@@ -39,13 +40,11 @@ export function ProjectAdminFormDialog({
   const [code, setCode] = useState(initialCode);
   const [status, setStatus] = useState<string>(statusEditable ? initialStatus : "initialized");
 
-  useEffect(() => {
-    if (open) {
-      setName(initialName);
-      setCode(initialCode);
-      setStatus(isEditableProjectStatus(initialStatus) ? initialStatus : "initialized");
-    }
-  }, [initialCode, initialName, initialStatus, open]);
+  if (useScopeChanged(open, mode, initialProjectId, initialName, initialCode, initialStatus) && open) {
+    setName(initialName);
+    setCode(initialCode);
+    setStatus(statusEditable ? initialStatus : "initialized");
+  }
 
   const title = mode === "create" ? "新建项目" : "编辑项目详情";
   const description =

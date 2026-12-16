@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { NotificationItem } from "@/domain/notifications/types";
 import {
   createNotificationsClient,
@@ -20,7 +20,7 @@ export function useNotificationInbox(client: NotificationsClient = createNotific
   const counts = useRef(0);
   const lists = useRef(0);
   const clientRef = useRef(client);
-  clientRef.current = client;
+  useLayoutEffect(() => { clientRef.current = client; }, [client]);
 
   const refreshUnreadCount = useCallback(async () => {
     if (writing.current) return;
@@ -67,14 +67,15 @@ export function useNotificationInbox(client: NotificationsClient = createNotific
     };
   }, [refreshUnreadCount]);
 
+  const invalidateList = useCallback(() => {
+    lists.current += 1;
+    refreshAfterWrite.current = false;
+  }, []);
   useEffect(() => {
     if (!open) return;
     void refreshItems();
-    return () => {
-      ++lists.current;
-      refreshAfterWrite.current = false;
-    };
-  }, [open, refreshItems]);
+    return invalidateList;
+  }, [open, refreshItems, invalidateList]);
 
   const saveRead = useCallback(async (notificationId?: string) => {
     if (writing.current) return;

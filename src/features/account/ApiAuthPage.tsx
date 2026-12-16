@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useScopeKey } from "@/hooks/useScopeKey";
 import { Button, Input } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
@@ -34,15 +35,23 @@ const selfRegistrationRoleHints: Record<string, string> = {
   "software-committer": "软件MDE 注册后需管理员批准才能登录。"
 };
 
-export function ApiAuthPage({
-  authClient,
-  error,
-  onAuthenticated
-}: {
+type ApiAuthPageProps = {
   authClient: WiseEffAuthClient;
   error: string;
   onAuthenticated: (session: AuthSessionDto) => Promise<void>;
-}) {
+};
+
+export function ApiAuthPage(props: ApiAuthPageProps) {
+  const key = useScopeKey(props.authClient, props.authClient.getLocalAuthConfig);
+  return <AuthSession key={key} {...props} />;
+}
+
+function AuthSession({ authClient, error, onAuthenticated }: ApiAuthPageProps) {
+  const active = useRef(false);
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
   const [mode, setMode] = useState<"login" | "register">("login");
   const [name, setName] = useState("");
   const [roleId, setRoleId] = useState<PlatformRoleId>("hardware-user");
@@ -52,16 +61,9 @@ export function ApiAuthPage({
   const [formError, setFormError] = useState("");
   const [pendingRegistration, setPendingRegistration] = useState<PendingRegistrationDto | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [localConfig, setLocalConfig] = useState<LocalAuthPublicConfigDto | null>(
-    authClient.getLocalAuthConfig
-      ? null
-      : {
-          provider: "local",
-          selfRegisterEnabled: Boolean(authClient.register),
-          hasLocalAdmin: true,
-          evaluationOrganizationName: null
-        }
-  );
+  const [localConfig, setLocalConfig] = useState<LocalAuthPublicConfigDto | null>(() => authClient.getLocalAuthConfig
+    ? null
+    : { provider: "local", selfRegisterEnabled: Boolean(authClient.register), hasLocalAdmin: true, evaluationOrganizationName: null });
   const roleOptions = useMemo(
     () => platformRoles.filter((role) => selfRegistrationRoleIds.has(role.id)).map((role) => ({ value: role.id, label: role.name })),
     []
@@ -77,40 +79,23 @@ export function ApiAuthPage({
     (authClient.getLocalAuthConfig ? Boolean(localConfig?.selfRegisterEnabled) : true);
 
   useEffect(() => {
-    if (!authClient.getLocalAuthConfig) {
-      return;
-    }
+    if (!authClient.getLocalAuthConfig) return;
     let cancelled = false;
-    void authClient
-      .getLocalAuthConfig()
-      .then((config) => {
-        if (!cancelled) {
-          setLocalConfig(config);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setLocalConfig({
-            provider: "local",
-            selfRegisterEnabled: false,
-            hasLocalAdmin: true,
-            evaluationOrganizationName: null
-          });
-        }
-      });
-    return () => {
-      cancelled = true;
+    const accept = (config: LocalAuthPublicConfigDto) => {
+      if (!cancelled) setLocalConfig(config);
     };
+    void authClient.getLocalAuthConfig().then(accept).catch(() => accept({
+      provider: "local", selfRegisterEnabled: false, hasLocalAdmin: true, evaluationOrganizationName: null
+    }));
+    return () => { cancelled = true; };
   }, [authClient]);
 
-  useEffect(() => {
-    if (!canSelfRegister && mode === "register") {
-      setMode("login");
-      setPassword("");
-      setConfirmPassword("");
-      setPendingRegistration(null);
-    }
-  }, [canSelfRegister, mode]);
+  if (!canSelfRegister && mode === "register") {
+    setMode("login");
+    setPassword("");
+    setConfirmPassword("");
+    setPendingRegistration(null);
+  }
 
   function changeMode(nextMode: "login" | "register") {
     if (submitting || nextMode === mode) return;
@@ -134,7 +119,8 @@ export function ApiAuthPage({
         if (!authClient.login) {
           throw new Error("本地账号登录未启用。");
         }
-        await onAuthenticated(await authClient.login({ username, password }));
+        const session = await authClient.login({ username, password });
+        if (active.current) await onAuthenticated(session);
       } else {
         if (!authClient.register) {
           throw new Error("本地账号注册未启用。");
@@ -149,6 +135,7 @@ export function ApiAuthPage({
           roleId,
           password
         });
+        if (!active.current) return;
         if (isPendingRegistrationResponse(response)) {
           setPendingRegistration(response);
           setPassword("");
@@ -158,9 +145,9 @@ export function ApiAuthPage({
         await onAuthenticated(response);
       }
     } catch (submitError) {
-      setFormError(presentError(submitError, mode === "login" ? "登录失败，请稍后重试。" : "注册失败，请稍后重试。"));
+      if (active.current) setFormError(presentError(submitError, mode === "login" ? "登录失败，请稍后重试。" : "注册失败，请稍后重试。"));
     } finally {
-      setSubmitting(false);
+      if (active.current) setSubmitting(false);
     }
   }
 

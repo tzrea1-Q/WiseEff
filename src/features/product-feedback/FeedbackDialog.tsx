@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useScopeKey } from "@/hooks/useScopeKey";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ClipboardEvent as ReactClipboardEvent } from "react";
 import { CircleX, Download, Paperclip, Save, Trash2 } from "lucide-react";
 import type { ProductFeedbackRepository } from "@/application/ports/ProductFeedbackRepository";
@@ -29,27 +30,36 @@ const signature = (description: string, type: ProductFeedbackType, attachments: 
   JSON.stringify([description, type, attachments.map((item) => item.id), images.map((item) => item.id)]);
 const emptySignature = signature("", "experience", [], []);
 
-export function FeedbackDialog({ open, pagePath, pageTitle, productFeedbackRepository, onOpenChange, initialDraft }: {
+type FeedbackDialogProps = {
   open: boolean;
   pagePath: string;
   pageTitle: string;
   productFeedbackRepository: ProductFeedbackRepository;
   onOpenChange: (open: boolean) => void;
   initialDraft?: ProductFeedback | null;
-}) {
+};
+
+export function FeedbackDialog(props: FeedbackDialogProps) {
+  const scope = useScopeKey(props.productFeedbackRepository, props.initialDraft?.id);
+  return !props.open ? null : <FeedbackComposer key={scope} {...props} />;
+}
+
+function FeedbackComposer({ open, pagePath, pageTitle, productFeedbackRepository, onOpenChange, initialDraft }: FeedbackDialogProps) {
   const tabId = useId();
   const fileInputId = useId();
   const [activeTab, setActiveTab] = useState("compose");
   const [myFeedbackCount, setMyFeedbackCount] = useState(0);
   const [mineVisited, setMineVisited] = useState(false);
   const [mineState, setMineState] = useState({ dirty: false, pending: false });
-  const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
-  const [source, setSource] = useState({ pagePath, pageTitle });
-  const [savedBaseline, setSavedBaseline] = useState(emptySignature);
-  const [description, setDescription] = useState("");
-  const [feedbackType, setFeedbackType] = useState<ProductFeedbackType>("experience");
+  const [activeDraftId, setActiveDraftId] = useState<string | null>(initialDraft?.id ?? null);
+  const [source, setSource] = useState({ pagePath: initialDraft?.pagePath ?? pagePath, pageTitle: initialDraft?.pageTitle ?? pageTitle });
+  const [savedBaseline, setSavedBaseline] = useState(() => initialDraft
+    ? signature(initialDraft.description || "", initialDraft.feedbackType, initialDraft.attachments ?? [], [])
+    : emptySignature);
+  const [description, setDescription] = useState(initialDraft?.description ?? "");
+  const [feedbackType, setFeedbackType] = useState<ProductFeedbackType>(initialDraft?.feedbackType ?? "experience");
   const [images, setImages] = useState<LocalImage[]>([]);
-  const [existingAttachments, setExistingAttachments] = useState<ProductFeedbackAttachment[]>([]);
+  const [existingAttachments, setExistingAttachments] = useState<ProductFeedbackAttachment[]>(initialDraft?.attachments ?? []);
   const [submitStatus, setSubmitStatus] = useState<"idle" | "submitting" | "saving_draft">("idle");
   const [successMessage, setSuccessMessage] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
@@ -58,9 +68,14 @@ export function FeedbackDialog({ open, pagePath, pageTitle, productFeedbackRepos
   const [pendingNavigation, setPendingNavigation] = useState<string | null>(null);
   const [localPreview, setLocalPreview] = useState<LocalImage | null>(null);
   const imagesRef = useRef<LocalImage[]>([]);
+  const currentDraft = useRef<AbortController | null>(null);
+  useLayoutEffect(() => {
+    const session = new AbortController();
+    currentDraft.current = session;
+    return () => session.abort();
+  }, [activeDraftId]);
   const imageCounter = useRef(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const loadedInitialDraft = useRef<string | null>(null);
   const navigationConfirmed = useRef(false);
   const leaveDecision = useRef<{ promise: Promise<boolean>; resolve: (allowed: boolean) => void } | null>(null);
   const busy = submitStatus !== "idle";
@@ -97,16 +112,9 @@ export function FeedbackDialog({ open, pagePath, pageTitle, productFeedbackRepos
       leaveDecision.current?.resolve(false); leaveDecision.current = null;
     };
   }, [open, isDirty, mineState.dirty, anyPending]);
-  useEffect(() => {
-    if (open && !activeDraftId && !isDirty) setSource({ pagePath, pageTitle });
-  }, [open, pagePath, pageTitle, activeDraftId, isDirty]);
-  useEffect(() => {
-    if (open && initialDraft && loadedInitialDraft.current !== initialDraft.id) {
-      loadedInitialDraft.current = initialDraft.id;
-      loadDraft(initialDraft);
-    }
-    if (!open) loadedInitialDraft.current = null;
-  }, [open, initialDraft]);
+  if (!activeDraftId && !isDirty && (source.pagePath !== pagePath || source.pageTitle !== pageTitle)) {
+    setSource({ pagePath, pageTitle });
+  }
 
   const clearImages = () => {
     imagesRef.current.forEach((image) => URL.revokeObjectURL(image.objectUrl));
@@ -181,18 +189,22 @@ export function FeedbackDialog({ open, pagePath, pageTitle, productFeedbackRepos
   };
   const handleSaveDraft = async () => {
     if (busy) return;
+    const session = currentDraft.current;
+    if (!session || session.signal.aborted) return;
     setSubmitStatus("saving_draft");
     clearMessages();
     try {
       const created = !activeDraftId;
       const saved = await saveCurrentDraft();
-      if (saved) { loadDraft(saved); setSuccessMessage(created ? "草稿已创建并保存。" : "草稿已保存。"); }
+      if (!session.signal.aborted && saved) { loadDraft(saved); setSuccessMessage(created ? "草稿已创建并保存。" : "草稿已保存。"); }
     } catch (error) { setErrorMessage(presentError(error, "保存草稿失败，请稍后重试。")); }
     finally { setSubmitStatus("idle"); }
   };
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (busy || !trimmedDescription || description.length > 4000) return;
+    const session = currentDraft.current;
+    if (!session || session.signal.aborted) return;
     setSubmitStatus("submitting");
     clearMessages();
     try {
@@ -201,7 +213,9 @@ export function FeedbackDialog({ open, pagePath, pageTitle, productFeedbackRepos
         // Persist the complete attachment selection, including an empty retained set.
         if (productFeedbackRepository.saveDraft) {
           const saved = await saveCurrentDraft();
-          if (saved) loadDraft(saved);
+          if (session.signal.aborted) return;
+          if (!saved || saved.id !== activeDraftId) throw new Error("保存的草稿与当前反馈不匹配，请重新打开草稿。");
+          loadDraft(saved);
         } else if (isDirty) {
           throw new Error("当前环境暂不支持保存草稿变更，请稍后重试。");
         }
@@ -209,6 +223,7 @@ export function FeedbackDialog({ open, pagePath, pageTitle, productFeedbackRepos
       } else {
         await productFeedbackRepository.submit({ ...source, feedbackType, description: trimmedDescription, files: images.map((image) => image.file) });
       }
+      if (session.signal.aborted) return;
       resetComposer();
       setSuccessMessage(totalSent ? `反馈已记录，并附带 ${totalSent} 张截图。` : "反馈已记录，可在我的反馈中查看处理进展。");
     } catch (error) { setErrorMessage(presentError(error, "反馈提交失败，请稍后重试。")); }

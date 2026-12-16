@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 import type { Message } from "@ag-ui/core";
 import { UseAgentUpdate, useAgent } from "@copilotkit/react-core/v2";
 import { getXiaozeThread } from "@/infrastructure/http/xiaozeThreadsClient";
@@ -35,11 +35,9 @@ export function XiaozeThreadController() {
     updates: [UseAgentUpdate.OnMessagesChanged, UseAgentUpdate.OnRunStatusChanged]
   });
   const { activeThreadId, persistActiveThread, threads, threadsHydrated, apiClient } = useXiaozeThreads();
-  const persistActiveThreadRef = useRef(persistActiveThread);
+  const persistMessages = useEffectEvent(persistActiveThread);
   const loadedThreadRef = useRef<string | null>(null);
   const skipNextPersistRef = useRef(false);
-
-  persistActiveThreadRef.current = persistActiveThread;
 
   useEffect(() => {
     if (loadedThreadRef.current === activeThreadId) {
@@ -117,7 +115,7 @@ export function XiaozeThreadController() {
       skipNextPersistRef.current = false;
       return;
     }
-    persistActiveThreadRef.current(agent.messages);
+    persistMessages(agent.messages);
   }, [activeThreadId, agent.messages, agent.isRunning, agent.threadId]);
 
   return null;

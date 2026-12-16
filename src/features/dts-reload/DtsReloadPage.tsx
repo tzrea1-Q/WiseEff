@@ -4,7 +4,8 @@ import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { ProjectSelectControl, useProjectPath } from "@/components/common/ProjectTree";
 import { useCallback, useEffect, useMemo, useId, useRef, useState } from "react";
 import { X } from "lucide-react";
-import { detectDeviceTargets } from "@/application/bridge/detectDeviceTargets";
+import { useScopeChanged } from "@/hooks/useScopeKey";
+import { useDtsReloadTargetDetection } from "./useDtsReloadTargetDetection";
 import { NavigatorWorkbench } from "@/components/layout/NavigatorWorkbench";
 import { TabPanel } from "@/components/ui/tab-panel";
 import { ViewSwitch } from "@/components/ui/view-switch";
@@ -61,7 +62,7 @@ import type {
   DeviceBridgePairingCode,
   LocalBridgeHealthState
 } from "@/infrastructure/http/deviceBridgeClient";
-import { DEVICE_UNAVAILABLE_MESSAGE, toUserErrorMessage } from "@/infrastructure/http/userErrorMessage";
+import { DEVICE_UNAVAILABLE_MESSAGE } from "@/infrastructure/http/userErrorMessage";
 import { cn } from "@/lib/utils";
 import "./dts-reload-refinement.css";
 
@@ -130,6 +131,16 @@ export function DtsReloadPage({
   initialRunId,
   initialBindingIds
 }: DtsReloadPageProps) {
+  const snapshot = useDtsReloadRunSession({
+    // A run deep link is authoritative about its project. Start without a
+    // guessed/default project so the mount effects cannot query another
+    // project's candidates or history before `openHistoryRun` resolves it.
+    initialProjectId: initialRunId ? "" : initialProjectId ?? projects[0]?.id ?? "",
+    initialBridges: bridgesProp ?? [],
+    initialTargetRef: initialTargetRef ?? "",
+    initialBindingIds: initialBindingIds?.length ? initialBindingIds : undefined
+  });
+
   const {
     session,
     projectId,
@@ -146,7 +157,6 @@ export function DtsReloadPage({
     run,
     starting,
     bridges,
-    bridgeHealth,
     bridgeId,
     targetRef,
     protocol,
@@ -175,15 +185,7 @@ export function DtsReloadPage({
     deployDeviceId,
     canRetryDeploy,
     handoffBindingIds
-  } = useDtsReloadRunSession({
-    // A run deep link is authoritative about its project. Start without a
-    // guessed/default project so the mount effects cannot query another
-    // project's candidates or history before `openHistoryRun` resolves it.
-    initialProjectId: initialRunId ? "" : initialProjectId ?? projects[0]?.id ?? "",
-    initialBridges: bridgesProp ?? [],
-    initialTargetRef: initialTargetRef ?? "",
-    initialBindingIds: initialBindingIds?.length ? initialBindingIds : undefined
-  });
+  } = snapshot;
 
   const moduleRegistryRepo = useMemo(
     () =>
@@ -202,9 +204,7 @@ export function DtsReloadPage({
   const [activeTab, setActiveTab] = useState(initialRunId ? "result" : "candidates");
   const tabStartRef = useRef<HTMLDivElement>(null);
   // React only to an accepted run, not background candidate or history refreshes.
-  useEffect(() => {
-    if (run) setActiveTab("result");
-  }, [run]);
+  if (useScopeChanged(run) && run) setActiveTab("result");
   useEffect(() => {
     const start = tabStartRef.current?.parentElement;
     if (start && start.getBoundingClientRect().top < 0) start.scrollIntoView?.({ block: "start" });
@@ -261,12 +261,7 @@ export function DtsReloadPage({
     };
   }, [editorDirty, hasUnsavedBatch, starting, deploying, restoring, session]);
   useEffect(() => () => leaveDecisionRef.current?.(false), []);
-  const [reachableTargets, setReachableTargets] = useState<DtsReloadReachableTarget[]>([]);
-  const [detectingTargets, setDetectingTargets] = useState(false);
-  const [targetDetectionError, setTargetDetectionError] = useState("");
   const openedInitialRunRef = useRef(false);
-  const detectRequestSeqRef = useRef(0);
-  const previousConnectedBridgeIdRef = useRef("");
   const candidateTableRef = useRef<HTMLElement>(null);
   const editorTriggerRef = useRef<HTMLElement | null>(null);
   const pendingBatchFocusRef = useRef<string | null>(null);
@@ -296,28 +291,10 @@ export function DtsReloadPage({
     [bridges, bridgeId]
   );
 
-  const connectedBridgeId = useMemo(() => {
-    const healthBridgeId = bridgeHealth?.connected ? bridgeHealth.bridgeId?.trim() : "";
-    return healthBridgeId && bridges.some((bridge) => bridge.id === healthBridgeId)
-      ? healthBridgeId
-      : "";
-  }, [bridgeHealth, bridges]);
-
-  const targetsForSelectedBridge = useMemo(
-    () =>
-      connectedBridgeId
-        ? reachableTargets.filter(
-            (target) => !target.bridgeId || target.bridgeId === connectedBridgeId
-          )
-        : [],
-    [connectedBridgeId, reachableTargets]
-  );
+  if (useScopeChanged(moduleRegistryRepo)) setModuleRegistry(EMPTY_PARAMETER_MODULE_REGISTRY);
 
   useEffect(() => {
-    if (!moduleRegistryRepo) {
-      setModuleRegistry(EMPTY_PARAMETER_MODULE_REGISTRY);
-      return undefined;
-    }
+    if (!moduleRegistryRepo) return;
     let cancelled = false;
     moduleRegistryRepo
       .getRegistry()
@@ -411,12 +388,11 @@ export function DtsReloadPage({
     [candidates, editingBindingId]
   );
 
-  useEffect(() => {
-    if (editingBindingId && !editingCandidate) {
-      setEditingBindingId(null);
-      handleEditorDirtyChange(false);
-    }
-  }, [editingBindingId, editingCandidate, handleEditorDirtyChange]);
+  if (editingBindingId && !editingCandidate) {
+    setEditingBindingId(null);
+    setEditorDirty(false);
+  }
+  useEffect(() => { if (!editingBindingId) editorDirtyRef.current = false; }, [editingBindingId]);
 
   const bridgesOverride = useMemo(
     () => (bridgesProp ? asDeviceBridgeRecords(bridgesProp) : undefined),
@@ -454,120 +430,8 @@ export function DtsReloadPage({
     [session]
   );
 
-  useEffect(() => {
-    const previousBridgeId = previousConnectedBridgeIdRef.current;
-    if (previousBridgeId && previousBridgeId !== connectedBridgeId) {
-      detectRequestSeqRef.current += 1;
-      setReachableTargets([]);
-      setDetectingTargets(false);
-      if (session.getSnapshot().targetRef.trim()) {
-        session.setTargetRef("");
-      }
-      setTargetDetectionError(
-        connectedBridgeId
-          ? "本地 Device Bridge 已切换，请重新检测设备。"
-          : "本地 Device Bridge 已断开，请重新连接后再检测。"
-      );
-    }
-    previousConnectedBridgeIdRef.current = connectedBridgeId;
-  }, [connectedBridgeId, session]);
-
-  const runDetectTargets = useCallback(async (options: { manual?: boolean } = {}) => {
-    // A connect attempt can retain this callback while health/protocol changes during its awaits.
-    const snapshot = session.getSnapshot();
-    if (snapshot.historyRunLoading || snapshot.starting || snapshot.deploying || snapshot.restoring) return;
-    const requestSeq = detectRequestSeqRef.current + 1;
-    detectRequestSeqRef.current = requestSeq;
-    const healthBridgeId = snapshot.bridgeHealth?.connected ? snapshot.bridgeHealth.bridgeId?.trim() : "";
-    const requestBridgeId = healthBridgeId && snapshot.bridges.some((bridge) => bridge.id === healthBridgeId)
-      ? healthBridgeId
-      : "";
-
-    if (!detectTargets) {
-      setReachableTargets([]);
-      return;
-    }
-
-    if (!requestBridgeId) {
-      setReachableTargets([]);
-      if (session.getSnapshot().targetRef.trim()) {
-        session.setTargetRef("");
-      }
-      if (options.manual) {
-        setTargetDetectionError("本地 Device Bridge 未连接，请先连接本机后重新检测。");
-      }
-      setDetectingTargets(false);
-      return;
-    }
-
-    setReachableTargets([]);
-    if (session.getSnapshot().targetRef.trim()) session.setTargetRef("");
-    setTargetDetectionError("");
-    setDetectingTargets(true);
-    try {
-      const targets = await detectDeviceTargets(() => detectTargets(undefined, requestBridgeId));
-      const current = session.getSnapshot();
-      if (detectRequestSeqRef.current !== requestSeq || current.historyRunLoading || current.starting || current.deploying || current.restoring) return;
-
-      const scopedTargets = targets.filter(
-        (target) => !target.bridgeId || target.bridgeId === requestBridgeId
-      );
-      setReachableTargets(scopedTargets);
-      if (scopedTargets.length === 0) {
-        setTargetDetectionError(
-          "未检测到设备，请检查 USB 连接与调试授权后重新检测。"
-        );
-        if (session.getSnapshot().targetRef.trim()) {
-          session.setTargetRef("");
-        }
-      } else {
-        setTargetDetectionError("");
-        const currentTargetRef = session.getSnapshot().targetRef.trim();
-        const currentTargetStillAvailable = scopedTargets.some(
-          (target) => target.targetRef.trim() === currentTargetRef
-        );
-        if (currentTargetRef && !currentTargetStillAvailable) {
-          session.setTargetRef("");
-        }
-        if (scopedTargets.length === 1) {
-          const only = scopedTargets[0]!.targetRef.trim();
-          if (scopedTargets[0]!.protocol) session.setProtocol(scopedTargets[0]!.protocol);
-          if (only && session.getSnapshot().targetRef !== only) {
-            session.setTargetRef(only);
-          }
-        }
-      }
-    } catch (error) {
-      const current = session.getSnapshot();
-      if (detectRequestSeqRef.current !== requestSeq || current.historyRunLoading || current.starting || current.deploying || current.restoring) return;
-      setReachableTargets([]);
-      if (session.getSnapshot().targetRef.trim()) {
-        session.setTargetRef("");
-      }
-      const message = toUserErrorMessage(error, "设备检测失败，请稍后重试。");
-      setTargetDetectionError(message.startsWith(DEVICE_UNAVAILABLE_MESSAGE) ? "" : message);
-    } finally {
-      if (detectRequestSeqRef.current === requestSeq) {
-        setDetectingTargets(false);
-      }
-    }
-  }, [detectTargets, session]);
-
-  useEffect(() => {
-    if (historyRunLoading) {
-      detectRequestSeqRef.current += 1;
-      setDetectingTargets(false);
-      return;
-    }
-    if (!detectTargets || !connectedBridgeId) {
-      setReachableTargets([]);
-      if (detectTargets && session.getSnapshot().targetRef.trim()) {
-        session.setTargetRef("");
-      }
-      return;
-    }
-    void runDetectTargets();
-  }, [connectedBridgeId, detectTargets, historyRunLoading, runDetectTargets]);
+  const { connectedBridgeId, targetsForSelectedBridge, detectingTargets, targetDetectionError, runDetectTargets }
+    = useDtsReloadTargetDetection(session, detectTargets, snapshot);
 
   const connectedTargetRef = connectedBridgeId ? targetRef.trim() : "";
   const currentResidue = residue?.projectId === projectId && residue.deviceId === deviceId &&
@@ -586,7 +450,7 @@ export function DtsReloadPage({
           : "未连接设备"}
       <Button {...actionStyle("link", "sm")} htmlType="button" className="link-button"
         disabled={!detectTargets || historyRunLoading || deploying || restoring}
-        onClick={() => void runDetectTargets({ manual: true })}
+        onClick={() => void runDetectTargets()}
       >
         重新检测
       </Button>
@@ -598,9 +462,10 @@ export function DtsReloadPage({
     void session.loadResidue(repository);
   }, [repository, session, projectId, protocol, targetRef, deviceId, run?.id]);
 
+  const historyDeviceId = historyFilterDevice ? deviceId : "";
   useEffect(() => {
     void session.refreshHistory(repository);
-  }, [repository, session, projectId, protocol, targetRef, historyFilterDevice, historyFilterDevice ? deviceId : ""]);
+  }, [repository, session, projectId, protocol, targetRef, historyFilterDevice, historyDeviceId]);
 
   useEffect(() => {
     const refresh = () => { void session.loadCandidates(repository); };
@@ -744,7 +609,7 @@ export function DtsReloadPage({
           target={connectedBridgeId ? targetRef.trim() || undefined : undefined}
           detecting={detectingTargets}
           protocol={protocol}
-          onDetect={() => void runDetectTargets({ manual: true })}
+          onDetect={() => void runDetectTargets()}
           bridgesOverride={bridgesOverride}
           listBridges={listBridgesForPanel}
           probeHealth={probeHealthForPanel}

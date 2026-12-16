@@ -1,3 +1,4 @@
+import { useScopeChanged, useScopeKey } from "@/hooks/useScopeKey";
 import { Button, Checkbox, Input } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
@@ -95,7 +96,12 @@ function draftFromNode(node: DebugNodeRegistryEntry, moduleNodes: readonly FlatM
   };
 }
 
-export function DebugNodeEditorDialog({
+export function DebugNodeEditorDialog(props: DebugNodeEditorDialogProps) {
+  const key = useScopeKey(props.open, props.mode, props.node?.id, props.canEdit);
+  return <DebugNodeEditorDialogContent key={key} {...props} />;
+}
+
+function DebugNodeEditorDialogContent({
   open,
   mode,
   node,
@@ -110,54 +116,31 @@ export function DebugNodeEditorDialog({
 }: DebugNodeEditorDialogProps) {
   const descriptionId = useId();
   const writeHintId = useId();
-  const [draft, setDraft] = useState<DebugNodeDraft>(() => emptyDraft(moduleNodes));
+  const [draft, setDraft] = useState<DebugNodeDraft>(() =>
+    mode === "edit" && node ? draftFromNode(node, moduleNodes) : emptyDraft(moduleNodes));
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
-  const [projectId, setProjectId] = useState("");
+  const [projectId, setProjectId] = useState(mode === "edit" ? node?.canonicalBinding?.projectId ?? "" : "");
   const [parameters, setParameters] = useState<CatalogProtectedProjectBindingListResponse["items"]>([]);
-  const [associationLoading, setAssociationLoading] = useState(false);
+  const [associationLoading, setAssociationLoading] = useState(Boolean(open && parameterRepository));
   const [associationError, setAssociationError] = useState("");
   const [parameterSearch, setParameterSearch] = useState("");
-  const [initialDraft, setInitialDraft] = useState(draft);
+  const [initialDraft] = useState(draft);
   const [discardOpen, setDiscardOpen] = useState(false);
   const [archiveProtocol, setArchiveProtocol] = useState<DebugConnectionProtocol | null>(null);
   const [expandedProtocols, setExpandedProtocols] = useState<Partial<Record<DebugConnectionProtocol, boolean>>>({});
   const [associationOpen, setAssociationOpen] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [touched, setTouched] = useState<Record<string, boolean>>({});
-  const [invalidField, setInvalidField] = useState("");
+  const [invalidField, setInvalidField] = useState<{ name: string } | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const errorRef = useRef<HTMLParagraphElement>(null);
-  const session = useRef("");
-
-  useEffect(() => {
-    if (!open) {
-      session.current = "";
-      return;
-    }
-    const sessionKey = `${mode}:${node?.id ?? "new"}`;
-    if (session.current !== sessionKey) {
-      session.current = sessionKey;
-      const nextDraft = mode === "edit" && node ? draftFromNode(node, moduleNodes) : emptyDraft(moduleNodes);
-      setDraft(nextDraft);
-      setInitialDraft(nextDraft);
-      setProjectId(mode === "edit" ? node?.canonicalBinding?.projectId ?? "" : "");
-      setParameterSearch("");
-      setDiscardOpen(false);
-      setArchiveProtocol(null);
-      setExpandedProtocols({});
-      setAssociationOpen(false);
-      setSubmitted(false);
-      setTouched({});
-    }
-  }, [mode, moduleNodes, node, open]);
 
   useEffect(() => {
     if (!invalidField) return;
-    const field = bodyRef.current?.querySelector<HTMLElement>(`[data-editor-field="${invalidField}"]`);
+    const field = bodyRef.current?.querySelector<HTMLElement>(`[data-editor-field="${invalidField.name}"]`);
     const control = field?.querySelector<HTMLElement>('[aria-invalid="true"]') ?? field?.querySelector<HTMLElement>("input, button");
     control?.focus();
     control?.scrollIntoView?.({ block: "nearest" });
-    setInvalidField("");
   }, [invalidField]);
 
   useEffect(() => {
@@ -167,13 +150,15 @@ export function DebugNodeEditorDialog({
     }
   }, [error]);
 
-  useEffect(() => {
-    if (!open || !parameterRepository) return;
-    let cancelled = false;
-    setAssociationLoading(true);
+  if (useScopeChanged(projectId, parameterRepository, parameterCatalogRepository)) {
+    setAssociationLoading(Boolean(open && parameterRepository));
     setAssociationError("");
     setProjects([]);
     setParameters([]);
+  }
+  useEffect(() => {
+    if (!open || !parameterRepository) return;
+    let cancelled = false;
     Promise.all([
       parameterRepository.listProjects(),
       projectId ? parameterCatalogRepository?.listProtectedProjectBindings?.(projectId) ?? Promise.reject(new Error("Canonical binding reader unavailable")) : Promise.resolve({ items: [] })
@@ -213,7 +198,7 @@ export function DebugNodeEditorDialog({
     const firstInvalid = nameError ? "name" : moduleError ? "module" : pathErrors.hdc ? "hdc" : pathErrors.adb ? "adb" : associationValidationError ? "association" : "";
     if (firstInvalid) {
       if (firstInvalid === "association") setAssociationOpen(true);
-      setInvalidField(firstInvalid);
+      setInvalidField({ name: firstInvalid });
       return;
     }
     onSave({ ...draft, bindings: (draft.bindings ?? []).filter((binding) => !archives.includes(binding.protocol) && binding.nodePath.trim() &&

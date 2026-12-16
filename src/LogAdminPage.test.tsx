@@ -99,6 +99,27 @@ function renderPage({
   return { ...utils, state, dispatch, onNavigate };
 }
 
+it("closes the purge dialog on permission loss and prevents it from reopening when access returns", async () => {
+  const receipt = { logId: "old", version: "a".repeat(64), database: "deleted", objects: "pending", pendingObjects: 1 };
+  const purgeLog = vi.fn();
+  const props = {
+    state: { ...createPrototypeState(), activeRoleId: "admin" }, dispatch: vi.fn(), onNavigate: vi.fn(), search: "", apiMode: true,
+    logActions: createLogActions(), skillRepository: { previewLogDeletion: vi.fn(), pendingLogDeletions: vi.fn().mockResolvedValue([receipt]), purgeLog }
+  };
+  const page = render(<LogAdminPage {...props} sessionPermissions={["logs:admin-domains"]} />);
+  await userEvent.click(await screen.findByRole("button", { name: "继续存储清理" }));
+  expect(await screen.findByRole("button", { name: "重试存储清理" })).toBeEnabled();
+  page.rerender(<LogAdminPage {...props} sessionPermissions={[]} />);
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("tab", { name: "分析技能" }));
+  expect(screen.getByText("需要管理员权限才能管理分析技能。")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "新建技能" })).not.toBeInTheDocument();
+  page.rerender(<LogAdminPage {...props} sessionPermissions={["logs:admin-domains"]} />);
+  await screen.findByRole("button", { name: "继续存储清理" });
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(purgeLog).not.toHaveBeenCalled();
+});
+
 it("opens skill package import from the skill list toolbar and links to the imported workspace", async () => {
   window.history.replaceState(null, "", "/log-admin?tab=skills");
   const skillRepository = { importSkillPackage: vi.fn().mockResolvedValue(mockSkillWorkspace("skill-charging")) };

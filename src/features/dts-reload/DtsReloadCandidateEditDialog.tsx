@@ -1,3 +1,4 @@
+import { useScopeChanged } from "@/hooks/useScopeKey";
 import { Button, Input } from "antd";
 import { actionStyle } from "@/components/design-system/actionStyle";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
@@ -64,12 +65,13 @@ export function DtsReloadCandidateEditDialog({
   const [debugValue, setDebugValue] = useState(initialDebugValue);
   const [errorMessage, setErrorMessage] = useState("");
 
-  useEffect(() => {
+  if (useScopeChanged(candidate.bindingId, initialDebugValue)) {
     setTab("debug");
     setDebugValue(initialDebugValue);
     setErrorMessage("");
-    onDirtyChange(false);
-  }, [candidate.bindingId, initialDebugValue, onDirtyChange]);
+  }
+  const dirty = !dtsValuesEquivalent(debugValue, initialDebugValue);
+  useEffect(() => { onDirtyChange(dirty); }, [dirty, onDirtyChange]);
 
   const title = candidate.displayName.trim() || candidate.propertyKey;
   const { lastReload } = candidate;
@@ -162,7 +164,6 @@ export function DtsReloadCandidateEditDialog({
               onChange={(event) => {
                 setDebugValue(event.target.value);
                 setErrorMessage("");
-                onDirtyChange(!dtsValuesEquivalent(event.target.value, initialDebugValue));
               }}
             />
             {error ? <p id={`${fieldId}-error`} role="alert" className="parameter-inspector__error">{error}</p> : null}

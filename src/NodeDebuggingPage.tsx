@@ -1,3 +1,4 @@
+import { useScopeChanged } from "@/hooks/useScopeKey";
 import { Button, Checkbox, Input } from "antd";
 import { actionStyle } from "@/components/design-system/actionStyle";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
@@ -439,15 +440,16 @@ export function NodeDebuggingPage({
   );
   const [selfRuntimeError, setSelfRuntimeError] = useState("");
   const [runtimeReloadToken, setRuntimeReloadToken] = useState(0);
+  if (useScopeChanged(isApiRuntime, debuggingActions, state.currentUserId, state.activeRoleId)) {
+    setSelfRuntimeStatus(isApiRuntime ? "loading" : "ready");
+    setSelfRuntimeError("");
+  }
   useEffect(() => {
     if (!isApiRuntime || !canPerform(migrateLegacyRoleId(state.activeRoleId), "debugging.use")) {
       return;
     }
 
     let cancelled = false;
-    // First load / retry-after-error shows the skeleton; once hydrated,
-    // re-entering the page refreshes in the background without one.
-    setSelfRuntimeStatus((current) => (current === "ready" ? current : "loading"));
     void debuggingActions
       .refresh({ protocol: readInitialNodeDebuggingProtocol() })
       .then(() => {
@@ -466,10 +468,13 @@ export function NodeDebuggingPage({
     return () => {
       cancelled = true;
     };
-  }, [debuggingActions, isApiRuntime, runtimeReloadToken, state.activeRoleId]);
+  }, [debuggingActions, isApiRuntime, runtimeReloadToken, state.activeRoleId, state.currentUserId]);
   const runtimeStatus = runtimeStatusOverride ?? selfRuntimeStatus;
   const runtimeError = runtimeErrorOverride ?? selfRuntimeError;
-  const handleRuntimeRetry = onRuntimeRetry ?? (() => setRuntimeReloadToken((token) => token + 1));
+  const handleRuntimeRetry = onRuntimeRetry ?? (() => {
+    if (selfRuntimeStatus === "error") setSelfRuntimeStatus("loading");
+    setRuntimeReloadToken((token) => token + 1);
+  });
   const runtimeReady = runtimeStatus === "ready";
 
   const {
@@ -595,11 +600,15 @@ export function NodeDebuggingPage({
     if (editingDirty) setDiscardAction(() => action);
     else action();
   }, [editingDirty]);
-  const openEditor = useCallback((row: RuntimeRow) => guardEditorChange(() => {
-    setEditingValue(row.draftValue);
-    setPathCopyResult(null);
-    setEditingRowId(row.id);
-  }), [guardEditorChange]);
+  const openEditor = useCallback((row: RuntimeRow) => {
+    const open = () => {
+      setEditingValue(row.draftValue);
+      setPathCopyResult(null);
+      setEditingRowId(row.id);
+    };
+    if (editingDirty) setDiscardAction(() => open);
+    else open();
+  }, [editingDirty]);
   const copyNodePath = async (path: string) => {
     try {
       await navigator.clipboard.writeText(path);

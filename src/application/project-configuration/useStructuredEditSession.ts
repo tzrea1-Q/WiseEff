@@ -1,4 +1,4 @@
-import { useMemo, useRef, useSyncExternalStore } from "react";
+import { useLayoutEffect, useMemo, useSyncExternalStore } from "react";
 
 import {
   createStructuredEditSession,
@@ -8,6 +8,17 @@ import {
 } from "./structuredEditSession";
 
 type StorageLike = NonNullable<StructuredEditSessionOptions["storage"]>;
+
+function createSessionAdapter(storage: StorageLike | undefined) {
+  let onRecovered: StructuredEditSessionOptions["onDraftsRecovered"];
+  return {
+    session: createStructuredEditSession({ storage, onDraftsRecovered: () => onRecovered?.() }),
+    connect(callback: typeof onRecovered) {
+      onRecovered = callback;
+      return () => { onRecovered = undefined; };
+    }
+  };
+}
 
 export type UseStructuredEditSessionResult = StructuredEditSessionSnapshot & {
   session: StructuredEditSession;
@@ -21,18 +32,10 @@ export function useStructuredEditSession(options: {
   storage?: StorageLike;
   onDraftsRecovered?: () => void;
 } = {}): UseStructuredEditSessionResult {
-  const onDraftsRecoveredRef = useRef(options.onDraftsRecovered);
-  onDraftsRecoveredRef.current = options.onDraftsRecovered;
-
-  const storage = options.storage;
-  const session = useMemo(
-    () =>
-      createStructuredEditSession({
-        storage,
-        onDraftsRecovered: () => onDraftsRecoveredRef.current?.()
-      }),
-    [storage]
-  );
+  const { storage, onDraftsRecovered } = options;
+  const adapter = useMemo(() => createSessionAdapter(storage), [storage]);
+  const { session } = adapter;
+  useLayoutEffect(() => adapter.connect(onDraftsRecovered), [adapter, onDraftsRecovered]);
 
   const snapshot = useSyncExternalStore(
     session.subscribe,

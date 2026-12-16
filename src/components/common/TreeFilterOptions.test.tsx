@@ -14,6 +14,18 @@ const nodes = [
 afterEach(() => vi.restoreAllMocks());
 
 describe("TreeFilterOptions", () => {
+  it("reveals new selections while respecting manual collapse across equivalent renders", () => {
+    const tree = (id: string) => <TreeFilterOptions mode="multi" nodes={[...nodes]} selectedIds={[id]}
+      initialExpandedDepth={-1} onChange={vi.fn()} />;
+    const { rerender } = render(tree("battery-health"));
+    expect(screen.getByRole("treeitem", { name: "电池健康" })).toBeVisible();
+    fireEvent.keyDown(screen.getByRole("treeitem", { name: "电源" }), { key: "ArrowLeft" });
+    rerender(tree("battery-health"));
+    expect(screen.queryByRole("treeitem", { name: "电池健康" })).toBeNull();
+    rerender(tree("charging"));
+    expect(screen.getByRole("treeitem", { name: "充电" })).toBeVisible();
+  });
+
   it.each(["tree", "search"] as const)("still focuses %s on opening when focus has not moved", (focusOnOpen) => {
     let frame: FrameRequestCallback | undefined;
     vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => { frame = callback; return 1; });

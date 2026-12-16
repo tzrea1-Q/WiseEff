@@ -1,3 +1,4 @@
+import { useScopeChanged, useScopeKey } from "@/hooks/useScopeKey";
 import { useEffect, useState } from "react";
 import { Plus } from "lucide-react";
 import type { ProductFeedbackRepository } from "@/application/ports/ProductFeedbackRepository";
@@ -11,17 +12,25 @@ import { FeedbackDialog } from "./FeedbackDialog";
 import { MyFeedbackView } from "./MyFeedbackView";
 import "./feedback-user.css";
 
-export function FeedbackCenterPage({ productFeedbackRepository, search, onSearchChange }: {
+type FeedbackCenterPageProps = {
   productFeedbackRepository: ProductFeedbackRepository;
   search?: string;
   onSearchChange?: (search: string) => void;
-}) {
+};
+
+export function FeedbackCenterPage(props: FeedbackCenterPageProps) {
+  const scope = useScopeKey(props.productFeedbackRepository);
+  return <FeedbackCenter key={scope} {...props} />;
+}
+
+function FeedbackCenter({ productFeedbackRepository, search, onSearchChange }: FeedbackCenterPageProps) {
   const [selectedId, setSelectedId] = useState(() => new URLSearchParams(search ?? window.location.search).get("id"));
   const [editingDraft, setEditingDraft] = useState<ProductFeedback | null>(null);
   const [composerOpen, setComposerOpen] = useState(false);
   const [revision, setRevision] = useState(0);
+  if (useScopeChanged(search) && search !== undefined) setSelectedId(new URLSearchParams(search).get("id"));
   useEffect(() => {
-    if (search !== undefined) { setSelectedId(new URLSearchParams(search).get("id")); return; }
+    if (search !== undefined) return;
     const handleNavigation = () => setSelectedId(new URLSearchParams(window.location.search).get("id"));
     window.addEventListener("popstate", handleNavigation);
     return () => window.removeEventListener("popstate", handleNavigation);

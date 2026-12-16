@@ -2,7 +2,8 @@ import { Button, Input } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
 import { CircleX } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useScopeChanged } from "@/hooks/useScopeKey";
 
 import { ModalDialog } from "@/components/common/ModalDialog";
 
@@ -16,11 +17,7 @@ export type PasteImportContentDialogProps = {
 export function PasteImportContentDialog({ open, initialValue, onClose, onConfirm }: PasteImportContentDialogProps) {
   const [draft, setDraft] = useState(initialValue);
 
-  useEffect(() => {
-    if (open) {
-      setDraft(initialValue);
-    }
-  }, [initialValue, open]);
+  if (useScopeChanged(open, initialValue)) setDraft(initialValue);
 
   return (
     <DesignProvider><ModalDialog

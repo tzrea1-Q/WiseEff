@@ -176,6 +176,31 @@ describe("ParameterImportWizard", () => {
     expect(screen.queryByRole("dialog", { name: "项目值批量导入" })).not.toBeInTheDocument();
   });
 
+  it("keeps a reopened import independent of the previous session's late project creation", async () => {
+    const created = { id: "new", name: "新项目", code: "NEW" };
+    let finish!: (result: typeof created) => void;
+    const createProject = vi.fn(() => new Promise(resolve => { finish = resolve; }));
+    vi.spyOn(adminClient, "createParameterAdminClient").mockReturnValue({ createProject } as unknown as adminClient.ParameterAdminClient);
+    const onProjectCreated = vi.fn(), refresh = vi.fn().mockResolvedValue({ projects: [created] });
+    const page = (open: boolean) => <ParameterImportWizard open={open} activeProjectId="" projects={[]} parameters={[]}
+      onClose={vi.fn()} onProjectCreated={onProjectCreated} dispatch={vi.fn()} onNavigate={vi.fn()} runtimeMode="api"
+      parameterActions={{ refresh } as unknown as ComponentProps<typeof ParameterImportWizard>["parameterActions"]} />;
+    const { rerender } = render(page(true));
+    fireEvent.click(screen.getByRole("button", { name: "+ 新建项目" }));
+    const form = within(screen.getByRole("dialog", { name: "新建项目" }));
+    fireEvent.change(form.getByLabelText("项目名称"), { target: { value: created.name } });
+    fireEvent.change(form.getByLabelText("项目代号"), { target: { value: created.code } });
+    fireEvent.click(form.getByRole("button", { name: "创建项目" }));
+    expect(createProject).toHaveBeenCalledOnce();
+    rerender(page(false));
+    rerender(page(true));
+    await act(async () => finish(created));
+    expect(onProjectCreated).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "+ 新建项目" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "下一步" })).toBeDisabled();
+  });
+
   it.each([true, false])("keeps pasted input and never defaults to a different project after creation (visible %s)", async visible => {
     const created = { id: "new", name: "新项目", code: "NEW" };
     const fallback = { id: "other", name: "其他项目", code: "OTHER" };

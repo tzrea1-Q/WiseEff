@@ -325,6 +325,24 @@ describe("FeedbackDialog", () => {
     );
   });
 
+  it.each(["repository", "draft", "close"])("does not submit an old draft after a %s change during save", async (change) => {
+    const draft = feedback({ id: "before", submittedAt: null, description: "原草稿" });
+    let finish!: (saved: ProductFeedback) => void;
+    const pending = new Promise<ProductFeedback>((resolve) => { finish = resolve; });
+    const saveDraft = vi.fn().mockReturnValue(pending);
+    const submitDraft = vi.fn();
+    const repo = createFeedbackRepository({ saveDraft, submitDraft });
+    const props = { open: true, pagePath: "/feedback", pageTitle: "反馈", initialDraft: draft, productFeedbackRepository: repo, onOpenChange: vi.fn() };
+    const page = render(<FeedbackDialog {...props} />);
+    fireEvent.click(screen.getByRole("button", { name: "提交反馈" }));
+    expect(saveDraft).toHaveBeenCalledOnce();
+    page.rerender(<FeedbackDialog {...props} open={change !== "close"}
+      initialDraft={change === "draft" ? { ...draft, id: "after" } : draft}
+      productFeedbackRepository={change === "repository" ? { ...repo } : repo} />);
+    await act(async () => finish(draft));
+    expect(submitDraft).not.toHaveBeenCalled();
+  });
+
   it("saves the empty retained attachment set and preserves a draft's original page before submission", async () => {
     const draft = feedback({ id: "draft-origin", pagePath: "/feedback-admin", pageTitle: "反馈管理", description: "原页面的问题", submittedAt: null,
       attachments: [{ id: "shot-1", feedbackId: "draft-origin", fileName: "original.png", contentType: "image/png", sizeBytes: 100, sortOrder: 0, createdAt: "2026-07-08T00:00:00.000Z" }] });

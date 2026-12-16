@@ -27,6 +27,19 @@ beforeEach(() => window.history.replaceState(null, "", "/feedback-admin"));
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe("FeedbackAdminPage", () => {
+  it("discards the previous repository's detail even if both records have the same id", async () => {
+    const previous = createRepository([feedback({ description: "旧仓库反馈" })]);
+    let finish!: (value: ProductFeedback) => void;
+    const pending = new Promise<ProductFeedback>((resolve) => { finish = resolve; });
+    const current = createRepository([], { get: vi.fn().mockReturnValue(pending) });
+    const page = render(<FeedbackAdminPage productFeedbackRepository={previous} search="?id=feedback-1" />);
+    expect(await screen.findByRole("article", { name: "旧仓库反馈" })).toBeVisible();
+    page.rerender(<FeedbackAdminPage productFeedbackRepository={current} search="?id=feedback-1" />);
+    expect(screen.queryByRole("article", { name: "旧仓库反馈" })).not.toBeInTheDocument();
+    await act(async () => finish(feedback({ description: "当前仓库反馈" })));
+    expect(screen.getByRole("article", { name: "当前仓库反馈" })).toBeVisible();
+  });
+
   it("keeps the shared header action slot for the outlined refresh button", async () => {
     await renderPage();
     const actions = screen.getByRole("group", { name: "产品反馈记录操作" });

@@ -416,6 +416,36 @@ describe("/debugging-admin API mode", () => {
     expect(apiClient.patch).not.toHaveBeenCalled();
   });
 
+  it.each(["permission", "client", "organization"])("discards a delayed export after a %s change", async (change) => {
+    const client = createDebuggingAdminClient(createDebuggingAdminApiMock() as never);
+    const payload = await client.exportCatalog();
+    let finish!: (result: typeof payload) => void;
+    const exporting = vi.spyOn(client, "exportCatalog").mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    const replacement = createDebuggingAdminClient(createDebuggingAdminApiMock() as never);
+    const page = (changed: boolean) => (
+      <TopBarActionsContext.Provider value={{ setActions: vi.fn(), setLeadingActions: vi.fn() }}>
+        <DebuggingAdminPage state={adminState} dispatch={vi.fn()} onNavigate={vi.fn()} area="nodes" runtimeMode="api"
+          search={changed && change === "organization" ? "?organizationId=org-next" : "?organizationId=org-first"}
+          debuggingAdminClient={changed && change === "client" ? replacement : client}
+          apiAuthPermissions={changed && change === "permission" ? [] : ["debugging:admin"]} />
+      </TopBarActionsContext.Provider>
+    );
+    const { rerender } = render(page(false));
+    await screen.findByText("Fast charge current");
+    fireEvent.click(screen.getByRole("button", { name: "导出全部节点" }));
+    expect(exporting).toHaveBeenCalledOnce();
+    rerender(page(true));
+    await screen.findByText("Fast charge current");
+    const download = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    try {
+      await act(async () => finish(payload));
+      expect(download).not.toHaveBeenCalled();
+      expect(screen.queryByText(/已导出全部节点/)).not.toBeInTheDocument();
+    } finally {
+      download.mockRestore();
+    }
+  });
+
   it("exports the full node catalog from the library heading", async () => {
     const apiClient = renderDebuggingAdminPage();
 

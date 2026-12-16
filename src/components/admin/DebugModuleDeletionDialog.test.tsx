@@ -55,6 +55,30 @@ describe("DebugModuleDeletionDialog", () => {
     expect(onCancel).not.toHaveBeenCalled();
   });
 
+  it("does not close a different module's dialog when an earlier deletion finishes", async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    const onDelete = vi.fn(() => pending);
+    const onCancel = vi.fn();
+    const onPreview = vi.fn(async (moduleId: string): Promise<DebugModuleDeletionPreview> => ({
+      module: modules.find(item => item.id === moduleId)!, target: null, nodeCount: 0, legacyNodeCount: 0,
+      children: [], ambiguousNodes: [], canDelete: true, previewDigest: moduleId + "-proof"
+    }));
+    const dialog = (module: typeof modules[number]) => <DebugModuleDeletionDialog module={module} modules={modules}
+      onPreview={onPreview} onDelete={onDelete} onCancel={onCancel} onMoveChild={vi.fn()} onEditNode={vi.fn()} />;
+    const view = render(dialog(modules[0]!));
+    await userEvent.click(await screen.findByRole("button", { name: "删除模块" }));
+    expect(onDelete).toHaveBeenCalledExactlyOnceWith("source", {
+      targetModuleId: null, previewDigest: "source-proof", clientMutationId: expect.any(String)
+    });
+    view.rerender(dialog(modules[1]!));
+    await waitFor(() => expect(screen.getByRole("button", { name: "删除模块" })).toBeEnabled());
+    await act(async () => { finish(); await pending; });
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(onDelete).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "删除模块" })).toBeEnabled();
+  });
+
   it("deletes a module without nodes directly, without asking for a migration target", async () => {
     const user = userEvent.setup();
     const empty: DebugModuleDeletionPreview = {

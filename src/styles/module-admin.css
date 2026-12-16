@@ -606,7 +606,7 @@
 .param-admin-module-table thead th {
   position: sticky;
   top: 0;
-  z-index: 1;
+  z-index: var(--z-content);
   background: var(--surface);
 }
 
@@ -1232,7 +1232,7 @@
   cursor: pointer;
   flex: 0 0 auto;
   position: relative;
-  z-index: 1;
+  z-index: var(--z-content);
 }
 
 .module-tree-expand--spacer {

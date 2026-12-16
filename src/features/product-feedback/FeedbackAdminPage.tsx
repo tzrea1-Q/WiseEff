@@ -1,3 +1,4 @@
+import { useScopeChanged, useScopeKey } from "@/hooks/useScopeKey";
 import { RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ProductFeedbackAppendProgressInput, ProductFeedbackRepository, ProductFeedbackStats, ProductFeedbackUpdateInput } from "@/application/ports/ProductFeedbackRepository";
@@ -51,13 +52,18 @@ function submitterLabel(feedback: ProductFeedback) {
   return feedback.submitterUserId === null ? "已注销用户" : feedback.submitterUserId ?? "内测用户";
 }
 
-export function FeedbackAdminPage({ productFeedbackRepository, search, onSearchChange }: FeedbackAdminPageProps) {
+export function FeedbackAdminPage(props: FeedbackAdminPageProps) {
+  const scope = useScopeKey(props.productFeedbackRepository);
+  return <FeedbackInbox key={scope} {...props} />;
+}
+
+function FeedbackInbox({ productFeedbackRepository, search, onSearchChange }: FeedbackAdminPageProps) {
   const [location, setLocation] = useState(() => readLocation(search));
   const [rows, setRows] = useState<ProductFeedback[]>([]);
   const [stats, setStats] = useState<ProductFeedbackStats | null>(null);
   const [selectedFeedback, setSelectedFeedback] = useState<ProductFeedback | null>(null);
   const [loading, setLoading] = useState(true);
-  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailLoading, setDetailLoading] = useState(Boolean(location.id));
   const [errorMessage, setErrorMessage] = useState("");
   const [detailError, setDetailError] = useState("");
   const [statsError, setStatsError] = useState("");
@@ -95,9 +101,7 @@ export function FeedbackAdminPage({ productFeedbackRepository, search, onSearchC
     onSearchChange?.(url.search);
   };
 
-  useEffect(() => {
-    if (search !== undefined) setLocation(readLocation(search));
-  }, [search]);
+  if (useScopeChanged(search) && search !== undefined) setLocation(readLocation(search));
 
   useEffect(() => {
     if (search !== undefined) return undefined;
@@ -128,11 +132,9 @@ export function FeedbackAdminPage({ productFeedbackRepository, search, onSearchC
     }
   }, [productFeedbackRepository]);
 
-  const loadFeedback = useCallback(async () => {
+  const readFeedback = useCallback(async () => {
     const request = ++listRequest.current;
     const version = mutationVersion.current;
-    setLoading(true);
-    setErrorMessage("");
     try {
       const items: ProductFeedback[] = [];
       // ponytail: load the complete inbox for client filters; move filters and paging to the server if inbox volume grows.
@@ -164,36 +166,47 @@ export function FeedbackAdminPage({ productFeedbackRepository, search, onSearchC
     }
   }, [productFeedbackRepository, refreshStats]);
 
+  const loadFeedback = () => {
+    setLoading(true);
+    setErrorMessage("");
+    return readFeedback();
+  };
   useEffect(() => {
-    void loadFeedback();
+    void readFeedback();
     return () => { listRequest.current += 1; statsRequest.current += 1; };
-  }, [loadFeedback]);
+  }, [readFeedback]);
 
-  const refreshDetail = useCallback(async () => {
+  const readDetail = useCallback(async () => {
     if (!location.id) return null;
     const request = ++detailRequest.current;
-    setDetailLoading(true);
-    setDetailError("");
-    try {
-      const result = await productFeedbackRepository.get(location.id);
+    return productFeedbackRepository.get(location.id).then((item) => {
+      const result = item?.id === location.id ? item : null;
       if (request !== detailRequest.current) return null;
       setSelectedFeedback(result);
       if (!result) setDetailError("这条反馈不存在，或你没有查看权限。");
       return result;
-    } catch (error) {
+    }).catch((error: unknown) => {
       if (request === detailRequest.current) setDetailError(presentError(error, "反馈详情加载失败，请重试。"));
       return null;
-    } finally {
+    }).finally(() => {
       if (request === detailRequest.current) setDetailLoading(false);
-    }
+    });
   }, [location.id, productFeedbackRepository]);
 
-  useEffect(() => {
-    setSelectedFeedback(null);
+  const refreshDetail = () => {
+    setDetailLoading(true);
     setDetailError("");
-    if (location.id) void refreshDetail();
+    return readDetail();
+  };
+  if (useScopeChanged(location.id)) {
+    setSelectedFeedback(null);
+    setDetailLoading(Boolean(location.id));
+    setDetailError("");
+  }
+  useEffect(() => {
+    if (location.id) void readDetail();
     return () => { detailRequest.current += 1; };
-  }, [location.id, refreshDetail]);
+  }, [location.id, readDetail]);
 
   const filteredRows = useMemo(() => {
     const scoped = rows.filter((feedback) => (
@@ -215,7 +228,7 @@ export function FeedbackAdminPage({ productFeedbackRepository, search, onSearchC
   const recordMutation = async (updated: ProductFeedback) => {
     mutationVersion.current += 1;
     setRows((current) => current.some((item) => item.id === updated.id) ? current.map((item) => item.id === updated.id ? updated : item) : [updated, ...current]);
-    setSelectedFeedback(updated);
+    setSelectedFeedback((current) => current?.id === updated.id ? updated : current);
     await refreshStats();
     return updated;
   };

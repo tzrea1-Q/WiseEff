@@ -1,6 +1,7 @@
 import { Input } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
+import { useScopeChanged } from "@/hooks/useScopeKey";
 
 import type {
   ParameterFileCandidate,
@@ -31,9 +32,7 @@ export function WorkbenchCandidateSourceReviewDialog({
   const [reason, setReason] = useState("");
   const reasonId = useId();
 
-  useEffect(() => {
-    if (open) setReason("");
-  }, [open]);
+  if (useScopeChanged(open, activeCandidate?.projectId, activeCandidate?.id)) setReason("");
 
   const trimmedReason = reason.trim();
   return (

@@ -121,18 +121,19 @@ export function ParameterAdminNextPage({
     () => parameterTopologyRepository ?? resolveParameterTopologyRepository(runtimeMode),
     [parameterTopologyRepository, runtimeMode]
   );
+  const parameterApiClient = runtime?.parameterApiClient;
   const moduleRegistry = useMemo(
     () =>
-      parameterModuleRegistryRepository ?? (runtime?.parameterApiClient ? createHttpParameterModuleRegistryRepository(runtime.parameterApiClient) : resolveParameterModuleRegistryRepository(runtimeMode)),
-    [parameterModuleRegistryRepository, runtime?.parameterApiClient, runtimeMode]
+      parameterModuleRegistryRepository ?? (parameterApiClient ? createHttpParameterModuleRegistryRepository(parameterApiClient) : resolveParameterModuleRegistryRepository(runtimeMode)),
+    [parameterModuleRegistryRepository, parameterApiClient, runtimeMode]
   );
   const fileRepository = useMemo(
     () => parameterFileRepository ?? runtime?.parameterFileRepository,
     [parameterFileRepository, runtime?.parameterFileRepository]
   );
   const dtsRepository = useMemo(
-    () => dtsStructuredRepository ?? (runtime?.parameterApiClient ? createDtsStructuredClient(runtime.parameterApiClient) : undefined),
-    [dtsStructuredRepository, runtime?.parameterApiClient]
+    () => dtsStructuredRepository ?? (parameterApiClient ? createDtsStructuredClient(parameterApiClient) : undefined),
+    [dtsStructuredRepository, parameterApiClient]
   );
   const importActions = useMemo(() => {
     if (!parameterActions) {
