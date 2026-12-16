@@ -22,6 +22,39 @@ function mockOverflow(element: HTMLElement, scrollWidth = 800, clientWidth = 200
 }
 
 describe("useHorizontalDragScroll", () => {
+  it("only publishes actual overflow changes when the table resizes", () => {
+    let resize!: () => void;
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: () => void) { resize = callback; }
+      observe() {}
+      disconnect() {}
+    });
+    try {
+      const { getByTestId } = render(<DragSurface />);
+      const port = getByTestId("scrollport");
+      const changes = new MutationObserver(() => {});
+      changes.observe(port, { attributes: true, attributeFilter: ["data-overflow-x"] });
+      try {
+        expect(port.dataset.overflowX).toBe("false");
+        resize();
+        expect(changes.takeRecords()).toHaveLength(0);
+        mockOverflow(port);
+        resize();
+        resize();
+        expect(port.dataset.overflowX).toBe("true");
+        expect(changes.takeRecords()).toHaveLength(1);
+        mockOverflow(port, 200, 200);
+        resize();
+        expect(port.dataset.overflowX).toBe("false");
+        expect(changes.takeRecords()).toHaveLength(1);
+      } finally {
+        changes.disconnect();
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("drags an overflowed surface horizontally and suppresses the trailing click", () => {
     const onCellClick = vi.fn();
     const { getByTestId } = render(<DragSurface />);

@@ -100,7 +100,7 @@ function ReviewQueueTable({ label, empty, view, selectable, selectAll, rowCount,
   const more = count < rowCount;
   return <div className={empty ? "review-inbox__empty-table" : "table-wrap review-table-wrap"}>
     <HorizontalDragScroll data-slot="table-container" className="relative w-full overflow-x-auto">
-      <table aria-label={label} aria-rowcount={more ? rowCount + 1 : undefined} id="review-queue-table" className="text-sm">
+      <table aria-label={label} aria-rowcount={empty ? undefined : rowCount + 1} id="review-queue-table" className="text-sm">
         {!empty && <>
           <colgroup>
             {selectable && <col className="review-inbox__selection-column" />}

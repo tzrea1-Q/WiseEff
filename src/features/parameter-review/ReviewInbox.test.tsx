@@ -91,6 +91,8 @@ describe("unified review inbox", () => {
     fireEvent.change(search, { target: { value: "" } });
     act(stale);
     expect(mounted()).toHaveLength(12);
+    const table = container.querySelector("#review-queue-table")!;
+    expect(table).toHaveAttribute("aria-rowcount", "51");
     renderLegacyDetail.mockClear();
     renderRowTitle.mockClear();
     act(enter.at(-1)!);
@@ -102,6 +104,7 @@ describe("unified review inbox", () => {
     expect(mounted()).toHaveLength(50);
     expect(renderRowTitle).toHaveBeenCalledTimes(38);
     expect(renderLegacyDetail).not.toHaveBeenCalled();
+    expect(table).toHaveAttribute("aria-rowcount", "51");
     fireEvent.change(search, { target: { value: "变更" } });
     fireEvent.click(screen.getByRole("button", { name: "显示本页剩余 38 条" }));
     expect(mounted()).toHaveLength(50);
