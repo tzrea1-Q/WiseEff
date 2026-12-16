@@ -46,6 +46,7 @@ export type WorkbenchDtsEditorProps = {
   focusLine?: number | null;
   findQuery?: string;
   findNextToken?: number;
+  onFindStatusChange?: (status: { matchCount: number; activeIndex: number }) => void;
   onVisibleLineChange?: (line: number) => void;
   onDirtyChange?: (meta: WorkbenchDtsEditorMeta) => void;
   onChange?: (snapshot: WorkbenchDtsEditorSnapshot) => void;
@@ -367,10 +368,33 @@ export const WorkbenchDtsEditor = forwardRef<WorkbenchDtsEditorHandle, Workbench
     editor.dispatch({ effects: setSearchQuery.of(query) });
   }, [props.findQuery, props.sessionKey, props.resetKey, props.sessions]);
 
+  const { onFindStatusChange, findNextToken, findQuery } = props;
   useLayoutEffect(() => {
-    if (props.findNextToken !== lastFindToken.current && view.current) findNext(view.current);
-    lastFindToken.current = props.findNextToken;
-  }, [props.findNextToken]);
+    const editor = view.current;
+    if (!editor) return;
+    const advance = findNextToken !== lastFindToken.current;
+    lastFindToken.current = findNextToken;
+    if (!onFindStatusChange) {
+      if (advance) findNext(editor);
+      return;
+    }
+    const query = getSearchQuery(editor.state);
+    if (!query.valid) { onFindStatusChange({ matchCount: 0, activeIndex: 0 }); return; }
+    const cursor = query.getCursor(editor.state);
+    let activeIndex = 0, matchCount = 0;
+    let first, next;
+    for (let match = cursor.next(); !match.done; match = cursor.next()) {
+      matchCount++;
+      first ??= match.value;
+      if (advance && !next && match.value.from >= editor.state.selection.main.to) {
+        next = match.value;
+        activeIndex = matchCount;
+      }
+    }
+    const target = next ?? first;
+    if (target) editor.dispatch({ selection: { anchor: target.from, head: target.to }, scrollIntoView: true });
+    onFindStatusChange({ matchCount, activeIndex: target ? activeIndex || 1 : 0 });
+  }, [findNextToken, findQuery, onFindStatusChange, props.sessionKey, props.resetKey]);
 
   return <div ref={host} className={`workbench-dts-editor${props.className ? ` ${props.className}` : ""}`} data-testid="workbench-dts-editor" />;
 });

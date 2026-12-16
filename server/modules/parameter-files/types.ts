@@ -183,6 +183,7 @@ export type ProjectParameterFileCandidateDto = {
 export type SourceRevisionCandidateContext = {
   kind: "source_revision"; configSetId: string; baseConfigRevisionId: string;
   baseVersionId: string; clientMutationId: string;
+  projectSourceEdit?: { authorUserId: string };
   localOverride?: { input: import("zod").infer<typeof import("../contracts/dtoSchemas/sourceRevision").projectLocalOverrideRequestSchema>;
     driverDefault?: { definitionId: string; definitionRevisionId: string };
     bindingId?: string; definitionId?: string; oldValueId?: string; sourcePinId?: string; nodeOperation?: true; authorUserId: string };

@@ -3,10 +3,8 @@ import { Button } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { SlidersHorizontal } from "lucide-react";
 import { NavigatorWorkbench } from "@/components/layout/NavigatorWorkbench";
 import { SectionEmpty } from "@/components/common/SectionState";
-import { ViewSwitch } from "@/components/ui/view-switch";
 import type {
   SubmitParameterChangesInput,
   WorkflowAssigneeCandidates
@@ -80,6 +78,7 @@ import {
 
 export type ApiProjectTopologyWorkspaceProps = {
   projectId: string;
+  currentUserId?: string;
   organizationId?: string;
   projectName?: string;
   requestedBindingId?: string;
@@ -417,7 +416,7 @@ export function ApiProjectTopologyWorkspace(props: ApiProjectTopologyWorkspacePr
   return (
     <DesignProvider>
       <ProjectWorkspaceForConfigSet
-        key={JSON.stringify([props.organizationId, props.projectId, props.requestedConfigSetId])}
+        key={JSON.stringify([props.currentUserId, props.organizationId, props.projectId, props.requestedConfigSetId])}
         mutations={mutations}
         {...props} />
     </DesignProvider>
@@ -426,6 +425,7 @@ export function ApiProjectTopologyWorkspace(props: ApiProjectTopologyWorkspacePr
 
 function ProjectWorkspaceForConfigSet({
   mutations,
+  currentUserId,
   projectId,
   organizationId,
   projectName,
@@ -566,11 +566,11 @@ function ProjectWorkspaceForConfigSet({
   const [selectedDraftBindingIds, setSelectedDraftBindingIds] = useState<Set<string>>(new Set());
   const [activeFormatTab, setActiveFormatTab] = useState<"dts" | "json">(requestedFormat ?? "dts");
   const [editRequest, setEditRequest] = useState<{ bindingId: string; token: number } | null>(null);
-  const pendingFormatFocus = useRef<"dts" | "json" | null>(null);
+  const pendingDtsFocus = useRef(false);
   useEffect(() => {
-    if (!pendingFormatFocus.current) return;
-    document.getElementById(`format-tab-${pendingFormatFocus.current}`)?.focus();
-    pendingFormatFocus.current = null;
+    if (!pendingDtsFocus.current || activeFormatTab !== "dts") return;
+    document.querySelector<HTMLElement>('#format-panel-dts [role="tab"][aria-selected="true"]')?.focus();
+    pendingDtsFocus.current = false;
   }, [activeFormatTab]);
   const [enablementDialogTarget, setEnablementDialogTarget] = useState<{
     logicalNodeId: string;
@@ -1355,8 +1355,10 @@ function ProjectWorkspaceForConfigSet({
     const downloaded = await parameterFileRepo.downloadVersion(projectId, target.fileId, target.fileVersionId);
     return {
       fileName: target.sourceName,
+      fileId: target.fileId,
+      fileVersionId: target.fileVersionId,
       versionNumber: sourceFileName ? undefined : primaryDtsSource?.versionNumber,
-      text: new TextDecoder().decode(downloaded.bytes),
+      text: new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(downloaded.bytes),
       originalFile: new Blob([new Uint8Array(downloaded.bytes)], { type: downloaded.contentType })
     };
   }, [parameterFileRepo, projectId, primaryDtsSource]);
@@ -1527,26 +1529,14 @@ function ProjectWorkspaceForConfigSet({
     if (onlyJson) setActiveFormatTab("json");
   }
 
-  // The project parameters page no longer advertises a JSON format tab.
-  // Keep the DTS entry and allow existing JSON deep links to return to DTS.
-  const dtsLabel = (
-    <>
-      <SlidersHorizontal size={14} aria-hidden="true" />
-      <span>DTS 设备树参数</span>
-      <span className="parameter-workspace-format-switch__badge">{dtsBindingCount}</span>
-    </>
-  );
-  const showDts = () => {
-    if (activeFormatTab !== "dts") pendingFormatFocus.current = "dts";
-    setActiveFormatTab("dts");
-  };
+  // Legacy JSON links still need a way back to the default workbench.
   const formatSwitcher = activeFormatTab === "json" ? (
-    <Button {...actionStyle("outline")} htmlType="button" aria-controls="format-panel-dts" onClick={showDts}>
-      {dtsLabel}
+    <Button {...actionStyle("outline")} htmlType="button" aria-controls="format-panel-dts" onClick={() => {
+      pendingDtsFocus.current = true;
+      setActiveFormatTab("dts");
+    }}>
+      返回 DTS 参数
     </Button>
-  ) : jsonBindingCount > 0 || Boolean(canonicalRepository) ? (
-    <ViewSwitch variant="tabs" ariaLabel="参数配置格式" value="dts" onValueChange={showDts}
-      items={[{ value: "dts", id: "format-tab-dts", panelId: "format-panel-dts", label: dtsLabel }]} />
   ) : null;
 
   const jsonContent = jsonState?.state === "error" && (canonicalRepository || loadState.kind !== "ready" || (requestedBindingId && !requestedBinding)) ? (
@@ -1636,8 +1626,7 @@ function ProjectWorkspaceForConfigSet({
         <Button {...actionStyle("outline")} htmlType="button" onClick={retryWorkspace}>重试 JSON 参数</Button>
       </div> : null}
       {jsonFormatPanel}
-        <div id="format-panel-dts" role={activeFormatTab === "dts" && formatSwitcher ? "tabpanel" : undefined}
-          aria-labelledby={activeFormatTab === "dts" && formatSwitcher ? "format-tab-dts" : undefined} hidden={activeFormatTab === "json"}>
+        <div id="format-panel-dts" hidden={activeFormatTab === "json"}>
           <DtsParameterWorkbench
             key={projectId}
             remotePage={loadState.page ? {
@@ -1654,7 +1643,6 @@ function ProjectWorkspaceForConfigSet({
             projectId={projectId}
             organizationId={organizationId}
             projectName={projectName}
-            toolbarActions={activeFormatTab === "dts" ? formatSwitcher : undefined}
             notice={notice || unavailableBinding || jsonState?.state === "error" ? <>
               {notice}{unavailableBinding}
               {jsonState?.state === "error" && (canonicalRepository || (requestedBindingId && !requestedBinding)) ? jsonContent : null}
@@ -1687,6 +1675,17 @@ function ProjectWorkspaceForConfigSet({
             loadParameterSpec={loadParameterSpec}
             loadLatestParameterSpec={loadLatestParameterSpec}
             loadPrimaryDtsSource={loadPrimaryDtsSource}
+            sourceEditing={canEdit && currentUserId && organizationId && primaryDtsSource ? {
+              userId: currentUserId, primary: primaryDtsSource, repository: parameterFileRepo,
+              hasDrafts: hasProjectDrafts || serverDrafts.some(item => item.projectId === projectId),
+              ready: valueDraftRead.kind === "ready" && enablementDraftRead.kind === "ready",
+              refresh: () => {
+                releaseBrowseRevision(projectId);
+                setPreferredRevision(null);
+                setDraftsReloadToken(token => token + 1);
+                retryWorkspace();
+              }
+            } : undefined}
             currentEdits={currentEdits}
             expandAllNodesByDefault
             onExportRows={(rows) => {

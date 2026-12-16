@@ -357,6 +357,7 @@ function ApiParameters({
         ) : !resolvedProjectId ? <SectionEmpty message="请先选择项目，或由管理员创建项目。" /> : (
           <ApiProjectTopologyWorkspace
             projectId={resolvedProjectId}
+            currentUserId={state.currentUserId}
             organizationId={organizationId}
             projectName={activeProject?.name}
             notice={workbenchNotice || currentHandoff?.error ? <>{workbenchNotice}{currentHandoff?.error ? <p role="status">关联参数在当前项目中不可用。</p> : null}</> : undefined}

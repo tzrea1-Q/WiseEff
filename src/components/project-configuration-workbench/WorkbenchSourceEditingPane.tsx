@@ -52,6 +52,7 @@ type Props = {
   focusLine: number | null;
   findQuery: string;
   findNextToken: number;
+  onFindStatusChange?: (status: { matchCount: number; activeIndex: number }) => void;
   onVisibleLineChange: (line: number) => void;
 };
 
@@ -61,9 +62,11 @@ type Attempt = { saved: SourceEditSaveSnapshot; mutationId: string; candidate?: 
 export function WorkbenchSourceEditingPane({ scope: inputScope, fileName, baseVersionId, configRevisionId, revisionNotice,
   onRetryRevisions, onInitializeRoot, onEditInitialSource, source, changeSummary,
   session, editorSessions, repository, canEdit, canEditSource = canEdit, canDirectApply = canEdit, localOverrideIntent, visible, legacyDraftsDirty, onOpenLegacyDrafts, onDirtyChange,
-  onRefresh, focusSpan, focusLine, findQuery, findNextToken, onVisibleLineChange, flushRef }: Props) {
+  onRefresh, focusSpan, focusLine, findQuery, findNextToken, onFindStatusChange, onVisibleLineChange, flushRef }: Props) {
+  const projectSourceEdit = inputScope.projectSourceEdit;
   const scope = useMemo(() => ({ userId: inputScope.userId, organizationId: inputScope.organizationId, projectId: inputScope.projectId,
-    configSetId: inputScope.configSetId, fileId: inputScope.fileId }), [inputScope.userId, inputScope.organizationId, inputScope.projectId, inputScope.configSetId, inputScope.fileId]);
+    configSetId: inputScope.configSetId, fileId: inputScope.fileId, projectSourceEdit }),
+    [inputScope.userId, inputScope.organizationId, inputScope.projectId, inputScope.configSetId, inputScope.fileId, projectSourceEdit]);
   const key = sourceDraftKey(scope);
   const store = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot);
   const file = store.files[key];
@@ -130,7 +133,7 @@ export function WorkbenchSourceEditingPane({ scope: inputScope, fileName, baseVe
   }, [flushRef]);
 
   const beginSave = useCallback(async (editorSnapshot?: WorkbenchDtsEditorSnapshot) => {
-    if (!canEdit || busy || legacyDraftsDirty || !configRevisionId) return;
+    if (!canEdit || busy || legacyDraftsDirty || !configRevisionId || (projectSourceEdit && session.getFile(scope)?.submission?.requestId)) return;
     const epoch = ++operationEpoch.current;
     const current = editorSnapshot ?? editor.current?.flush();
     if (current) change(current);
@@ -147,7 +150,8 @@ export function WorkbenchSourceEditingPane({ scope: inputScope, fileName, baseVe
       setAttempt({ ...next }); setSaveOpen(true); setBusy(true);
       if (!next.candidate) next.candidate = await repository.createCandidate(scope.projectId, {
         fileName, fileId: scope.fileId, contentBase64: await fileToContentBase64(new File([saved.sourceText], fileName, { type: "text/plain" })),
-        intent: "source_revision", ...(localOverrideIntent ? { localOverride: localOverrideIntent } : {}), expectedCurrentVersionId: saved.base.fileVersionId,
+        intent: "source_revision", ...(projectSourceEdit ? { projectSourceEdit } : {}),
+        ...(localOverrideIntent ? { localOverride: localOverrideIntent } : {}), expectedCurrentVersionId: saved.base.fileVersionId,
         expectedConfigRevisionId: saved.base.configRevisionId, clientMutationId: next.mutationId
       });
       if (next.candidate.status === "failed") {
@@ -158,6 +162,12 @@ export function WorkbenchSourceEditingPane({ scope: inputScope, fileName, baseVe
         return;
       }
       next.preview = await repository.getCandidateSourcePreview(scope.projectId, next.candidate.id);
+      if (projectSourceEdit && (next.preview.kind !== "source_revision" || next.preview.fileId !== scope.fileId ||
+          next.preview.configSetId !== scope.configSetId || next.preview.configRevisionId !== saved.base.configRevisionId ||
+          next.preview.baseVersionId !== saved.base.fileVersionId || next.preview.after !== saved.sourceText || !next.preview.projectImpact)) {
+        next.preview = undefined;
+        throw new Error("预览与当前项目主 DTS 不一致，请刷新来源后重试。");
+      }
       if (latestScope.current === key && operationEpoch.current === epoch) {
         setAttempt({ ...next });
         const eligible = next.preview.reviewers ?? [];
@@ -172,9 +182,11 @@ export function WorkbenchSourceEditingPane({ scope: inputScope, fileName, baseVe
         }
       }
     } finally { if (latestScope.current === key && operationEpoch.current === epoch) setBusy(false); }
-  }, [busy, canEdit, change, configRevisionId, fileName, key, legacyDraftsDirty, localOverrideIntent, repository, scope, session]);
+  }, [busy, canEdit, change, configRevisionId, fileName, key, legacyDraftsDirty, localOverrideIntent, projectSourceEdit, repository, scope, session]);
 
   const submit = async () => {
+    if (!canEdit || legacyDraftsDirty || (projectSourceEdit && (attempt?.saved.base.configRevisionId !== configRevisionId ||
+        attempt.saved.base.fileVersionId !== baseVersionId || attempt.saved.sourceText !== session.getFile(scope)?.sourceText))) return;
     if (!attempt?.candidate || attempt.directApplication || !attempt.preview?.canSubmit || !attempt.preview.proofToken || !reason.trim() || !reviewerId || busy) return;
     const captured = attempt;
     const epoch = ++operationEpoch.current;
@@ -322,10 +334,13 @@ export function WorkbenchSourceEditingPane({ scope: inputScope, fileName, baseVe
     } finally { if (latestScope.current === key && operationEpoch.current === epoch) setBusy(false); }
   };
 
+  const impact = attempt?.preview?.projectImpact;
+  const pendingReview = Boolean(projectSourceEdit && requestId);
   return <DesignProvider><section className="workbench-source-editing" hidden={!visible} aria-label="DTS 编辑工作区">
     <div className="workbench-source-editing__toolbar">
+      {projectSourceEdit ? <strong title={fileName}>{fileName}</strong> : null}
       <ViewSwitch variant="toggle" ariaLabel="DTS 查看模式" value={isEditing ? "edit" : "preview"}
-        items={[{ value: "preview", label: "预览" }, { value: "edit", label: "编辑", disabled: !canEdit || !canEditSource || (!ready && !onEditInitialSource) }]}
+        items={[{ value: "preview", label: "预览" }, { value: "edit", label: "编辑", disabled: !canEdit || !canEditSource || pendingReview || (!ready && !onEditInitialSource) }]}
         onValueChange={(value) => {
           if (value === "edit" && onEditInitialSource) { onEditInitialSource(); return; }
           setEditingKeys((current) => { const next = new Set(current); if (value === "edit") next.add(key); else next.delete(key); return next; }); }} />
@@ -333,10 +348,11 @@ export function WorkbenchSourceEditingPane({ scope: inputScope, fileName, baseVe
       {onInitializeRoot ? <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={onInitializeRoot}>以此文件建立首条修订</Button> : null}
       {onRetryRevisions ? <Button {...actionStyle("outline", "sm")} htmlType="button" onClick={onRetryRevisions}>重试加载配置修订</Button> : null}
       <div className="workbench-source-editing__actions">
-        <Button {...actionStyle("outline", "sm")} htmlType="button" disabled={!canEdit || !dirty || busy || stale || file?.mergeConflicts || legacyDraftsDirty || !ready} onClick={() => void beginSave()}>保存修改</Button>
+        <Button {...actionStyle(projectSourceEdit ? "primary" : "outline", "sm")} htmlType="button" disabled={!canEdit || !dirty || busy || stale || file?.mergeConflicts || legacyDraftsDirty || !ready || pendingReview} onClick={() => void beginSave()}>{projectSourceEdit ? "校验并预览" : "保存修改"}</Button>
         <Button {...actionStyle("ghost", "sm")} htmlType="button" disabled={!dirty || busy} onClick={() => setDiscardOpen(true)}>放弃修改</Button>
       </div>
     </div>
+    {projectSourceEdit && isEditing && !pendingReview ? <p className="workbench-source-editing__notice">可修改参数、添加或删除驱动节点。启停请使用 status = "okay" 或 "disabled"。修改经审核后生效。</p> : null}
     {changeSummary && dirty ? <p className="workbench-source-editing__notice" role="status">{changeSummary}</p> : null}
     {!canEdit ? <p className="workbench-source-editing__notice">当前为只读预览，需要项目文件修改权限才能编辑。</p>
       : !canEditSource ? <p className="workbench-source-editing__notice">仅可保存已证明的项目差异；整份源码编辑另需文件管理权限。</p> : null}
@@ -353,7 +369,8 @@ export function WorkbenchSourceEditingPane({ scope: inputScope, fileName, baseVe
     <Suspense fallback={<p role="status">正在加载 DTS 编辑器…</p>}>
       <DtsEditor ref={editor} sessions={editorSessions} sessionKey={key} text={file?.sourceText ?? source} baseText={source}
         initialSelection={file ? { anchor: file.position.anchor, head: file.position.head } : undefined} initialVisibleLine={file?.position.firstVisibleLine}
-        resetKey={`${file?.base.fileVersionId ?? baseVersionId}:${Boolean(file && !file.loading)}:${resetKeys[key] ?? 0}`} readOnly={!canEdit || !canEditSource || !isEditing || !ready || discardPending}
+        resetKey={`${file?.base.fileVersionId ?? baseVersionId}:${Boolean(file && !file.loading)}:${resetKeys[key] ?? 0}`} readOnly={!canEdit || !canEditSource || !isEditing || !ready || discardPending || pendingReview}
+        onFindStatusChange={onFindStatusChange}
         focusSpan={focusSpan} focusLine={focusLine} findQuery={findQuery} findNextToken={findNextToken}
         onVisibleLineChange={onVisibleLineChange} onChange={change} onDirtyChange={(meta) => { if (meta.sessionKey === key) { setBufferDirty(meta.dirty); onDirtyChange(meta.dirty); } }}
         onSave={(value) => { void beginSave(value); }} />
@@ -393,6 +410,19 @@ export function WorkbenchSourceEditingPane({ scope: inputScope, fileName, baseVe
         {attempt?.preview ? <>
           <p className="workbench-source-save-dialog__summary">{attempt.preview.impact?.parameterChanges ?? 0} 项参数变化 · 新增 {attempt.preview.impact?.nodeAdditions ?? 0} 个节点 · 删除 {attempt.preview.impact?.nodeRemovals ?? 0} 个节点</p>
           {attempt.preview.impact?.restoredParameters ? <p>恢复 {attempt.preview.impact.restoredParameters} 个已删除参数，保留原身份及历史。</p> : null}
+          {impact ? <>
+            {impact.unmatchedParameters ? <p role="status">{impact.unmatchedParameters} 项未匹配当前驱动的定义，仅做源码校验，随本次修改送审。</p> : null}
+            {attempt.preview.impact?.nodeRemovals ? <p role="alert">将移除节点及其下属配置，请核对删除范围和引用关系。</p> : null}
+            <details className="project-dts-impact">
+              <summary>有效配置变化（{impact.totalChanges}）</summary>
+              {impact.changes.map((item, index) => <p key={index}>
+                {{ add: "新增", change: "修改", remove: "删除" }[item.action]}
+                {{ node: "节点", parameter: "参数", status: "启停状态", structural: "结构属性" }[item.kind]} · <code>{item.nodeLocator}{item.propertyName ? ` · ${item.propertyName}` : ""}</code>
+                {item.definitionId ? " · 已匹配定义" : item.kind === "parameter" && item.action !== "remove" ? " · 未匹配定义" : ""}
+              </p>)}
+              {impact.totalChanges > impact.changes.length ? <p>仅展示前 {impact.changes.length} 项，请核对完整源码差异。</p> : null}
+            </details>
+          </> : null}
           <div className="workbench-source-save-dialog__diff" role="region" aria-label="DTS 修改差异">
             <Suspense fallback={<p role="status">正在加载差异…</p>}><DtsEditor sessionKey={`${key}:save-diff`} resetKey={previewDiff}
               text={previewDiff} readOnly ariaLabel="DTS 修改差异源码" /></Suspense>
@@ -406,14 +436,14 @@ export function WorkbenchSourceEditingPane({ scope: inputScope, fileName, baseVe
         <section className="workbench-source-save-dialog__form" aria-label="保存方式">
         <h3>保存方式</h3>
         <label htmlFor={`${titleId}-reason`}>修改原因（必填）<Input.TextArea id={`${titleId}-reason`} aria-label="DTS 修改原因" aria-describedby={`${titleId}-reason-help`} required rows={4} placeholder="说明本次修改的原因和影响范围" value={reason} maxLength={2000} disabled={busy || Boolean(attempt?.submission || attempt?.directApplication)} onChange={(event) => setReason(event.target.value)} /></label>
-        <p id={`${titleId}-reason-help`} className="workbench-source-save-dialog__hint">直接应用和提交审核都需要填写，最多 2000 字。</p>
+        <p id={`${titleId}-reason-help`} className="workbench-source-save-dialog__hint">{canDirectApply ? "直接应用和提交审核都需要填写，最多 2000 字。" : "说明影响范围，最多 2000 字。审核通过后更新项目配置。"}</p>
         {canDirectApply && repository.applyCandidateSourceRevision ? <div className="workbench-source-save-dialog__method">
           <h4>管理员直接应用</h4><p>核对差异后立即更新当前工作配置，无需选择审核人。</p>
           <p id={`${titleId}-direct-help`} role="status">{directHint}</p>
         </div> : null}
         <div className="workbench-source-save-dialog__method">
         <h4>提交独立审核</h4>
-        <label>软件审核人（仅提交审核时需要）<SelectControl ariaLabel="DTS 软件审核人" ariaDescribedBy={`${titleId}-review-help`} value={reviewerId} onValueChange={setReviewerId} disabled={busy || !reviewers.length || Boolean(attempt?.submission || attempt?.directApplication)}
+        <label>软件审核人{canDirectApply ? "（仅提交审核时需要）" : "（必选）"}<SelectControl ariaLabel="DTS 软件审核人" ariaDescribedBy={`${titleId}-review-help`} value={reviewerId} onValueChange={setReviewerId} disabled={busy || !reviewers.length || Boolean(attempt?.submission || attempt?.directApplication)}
           placeholder="选择审核人" options={reviewers.map(({ userId, name }) => ({ value: userId, label: name }))} /></label>
         {attempt?.preview && !reviewers.length ? <p>当前没有其他可选软件审核人，请在「组织管理 → 项目权限」中配置。{canDirectApply ? "这不影响管理员直接应用。" : ""}</p> : null}
         <p id={`${titleId}-review-help`} role="status">{reviewHint}</p>
@@ -423,7 +453,7 @@ export function WorkbenchSourceEditingPane({ scope: inputScope, fileName, baseVe
         <footer className="workbench-source-save-dialog__footer"><Button {...actionStyle("outline")} htmlType="button" disabled={busy} onClick={() => setSaveOpen(false)}>返回编辑</Button>
           <div className="workbench-source-save-dialog__actions">
           {!attempt?.preview || error || previewBlocker ? <Button {...actionStyle("outline")} htmlType="button" disabled={busy} onClick={() => void beginSave()}>重新校验</Button> : null}
-          <Button {...actionStyle("outline")} htmlType="button" aria-describedby={`${titleId}-review-help`} disabled={busy || Boolean(attempt?.directApplication) || Boolean(previewBlocker) || !reviewerId || !reason.trim()} onClick={() => void submit()}>{attempt?.submission ? "重试同一提交" : "提交审核"}</Button>
+          <Button {...actionStyle(projectSourceEdit ? "primary" : "outline")} htmlType="button" aria-describedby={`${titleId}-review-help`} disabled={!canEdit || legacyDraftsDirty || busy || Boolean(attempt?.directApplication) || Boolean(previewBlocker) || !reviewerId || !reason.trim()} onClick={() => void submit()}>{attempt?.submission ? "重试同一提交" : "提交审核"}</Button>
           {canDirectApply && repository.applyCandidateSourceRevision ? <Button {...actionStyle("primary")} htmlType="button" aria-describedby={`${titleId}-direct-help`} disabled={busy || Boolean(attempt?.submission) || Boolean(previewBlocker) || !reason.trim()}
             onClick={() => void applyDirectly()}>{attempt?.directApplication ? "重试同一应用" : "直接应用修改"}</Button> : null}
           </div>

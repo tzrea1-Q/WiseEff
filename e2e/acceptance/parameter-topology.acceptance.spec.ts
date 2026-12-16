@@ -795,9 +795,10 @@ test.describe("Parameter topology / schema browser acceptance", () => {
     await expect(workspace.getByRole("tree", { name: "业务模块树" })).toBeVisible({
       timeout: 20_000
     });
-    await expect(workspace.locator(".project-primary-dts-viewer__body")).toBeVisible({
+    await expect(workspace.getByRole("textbox", { name: "DTS 源码", exact: true })).toBeVisible({
       timeout: 20_000
     });
+    await expect(workspace.getByRole("button", { name: "校验并预览" })).toBeDisabled();
     await expect(workspace.getByRole("tree", { name: "生效 DTS 拓扑" })).toHaveCount(0);
     await workspace.getByRole("tab", { name: "参数列表", exact: true }).click();
     await expect(workspace.getByRole("region", { name: "DTS 参数列表" })).toBeVisible({

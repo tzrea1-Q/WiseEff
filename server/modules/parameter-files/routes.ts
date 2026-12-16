@@ -155,6 +155,7 @@ const createCandidateBodySchema = z.object({
   contentBase64: z.string().min(1),
   fileId: z.string().min(1).optional(),
   intent: z.literal("source_revision").optional(),
+  projectSourceEdit: z.literal(true).optional(),
   localOverride: projectLocalOverrideRequestSchema.optional(),
   expectedCurrentVersionId: z.string().min(1).optional(),
   expectedConfigRevisionId: z.string().min(1).optional(),
@@ -985,7 +986,7 @@ export function registerParameterFileRoutes(
     const auth = await parameterRequestAccess(options.db, createUserInvocation(await options.getCurrentAuthContext(request)), request);
     const params = parseWithSchema(paramsWithProjectIdSchema, request.params);
     const body = parseWithSchema(createCandidateBodySchema, request.body, "Invalid candidate upload payload.");
-    if (!(body.intent === "source_revision" && body.localOverride)) requireCanAdmin(auth);
+    if (!(body.intent === "source_revision" && (body.localOverride || body.projectSourceEdit))) requireCanAdmin(auth);
     const item = await createCandidate(
       db,
       objectStore,
@@ -996,6 +997,7 @@ export function registerParameterFileRoutes(
         bytes: decodeContentBase64(body.contentBase64),
         fileId: body.fileId,
         intent: body.intent,
+        projectSourceEdit: body.projectSourceEdit,
         localOverride: body.intent === "source_revision" ? body.localOverride : undefined,
         expectedCurrentVersionId: body.expectedCurrentVersionId,
         expectedConfigRevisionId: body.expectedConfigRevisionId,
@@ -1213,7 +1215,7 @@ export function registerParameterFileRoutes(
     const params = parseWithSchema(paramsWithCandidateIdSchema, request.params);
     const body = parseWithSchema(canonicalSourceSubmitBodySchema, request.body, "Invalid canonical source submit payload.");
     const candidate = await getCandidate(db, auth, params);
-    if (!candidate.sourceRevisionContext?.localOverride) requireCanAdmin(auth);
+    if (!candidate.sourceRevisionContext?.localOverride && !candidate.sourceRevisionContext?.projectSourceEdit) requireCanAdmin(auth);
     if (candidate.sourceRevisionContext) {
       if (!body.assignedToUserId || !body.clientMutationId) throw new ApiError("VALIDATION_FAILED", "A source reviewer and mutation key are required.");
       const item = await submitSourceRevisionCandidate(db, objectStore, auth, {

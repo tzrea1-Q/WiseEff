@@ -32,6 +32,8 @@ import { requireCanonicalUserInvocation, type CanonicalSourceSecurityContext } f
 import { matchingDeletedSourceAnchors, prepareSourceRestorations, sourceRestorationNodes, type SourceRestoration } from "./sourceRestoration";
 import { assertProjectSourceOperationSensitiveWrites, prepareProjectLocalOverride } from "./projectLocalOverride";
 import type { SourceRevisionCandidateContext } from "./types";
+import { getRevisionPrimaryDtsSource } from "../parameter-topology/repository";
+import { projectSourceImpact, type ProjectSourceImpact } from "./projectSourceImpact";
 import { findSourceSuspension, type ExcludedSourceBinding } from "./sourceManagedScope";
 
 export const sourceRevisionDigest = (input: string | Buffer | object) => createHash("sha256")
@@ -72,6 +74,7 @@ export type SourceRevisionProof = {
   targets: SourceRevisionTarget[]; newProperties: SourceRevisionNewProperty[];
   originTransfers?: Array<{ bindingId: string; oldValueId: string; sourcePinId: string; fromFileId: string; toFileId: string }>;
   localOverride?: SourceRevisionCandidateContext["localOverride"];
+  projectSourceEdit?: SourceRevisionCandidateContext["projectSourceEdit"];
   restorations?: SourceRestoration[];
   excludedBindings: ExcludedSourceBinding[];
   resumptions: Array<{ bindingId: string; priorRequestId: string }>;
@@ -83,6 +86,7 @@ export type SourceRevisionPreview = {
   baseVersionId: string; configRevisionId: string; before: string; after: string;
   proofToken: string; baseDigest: string; proposedDigest: string; canSubmit: boolean; reason?: string;
   diagnostics: SourceRevisionDiagnostic[];
+  projectImpact?: ProjectSourceImpact;
   impact: { parameterChanges: number; nodeAdditions: number; nodeRemovals: number; restoredParameters?: number };
   reviewers: Array<{ userId: string; name: string }>;
   request?: { id: string; status: "pending" | "approved" | "rejected" | "withdrawn"; kind: "source_revision" };
@@ -180,6 +184,7 @@ export async function inspectSourceRevision(tx: Database, storage: ObjectStore, 
   input: { projectId: string; candidateId: string }, snapshot: CatalogSnapshot | null,
   options: { lock?: boolean; toolchain?: DtsToolchainRunner; snapshots?: ReadonlyMap<string, CatalogSnapshot> } = {}
 ): Promise<{ proof: SourceRevisionProof; before: string; after: string; diagnostics: SourceRevisionDiagnostic[];
+  projectImpact?: ProjectSourceImpact;
   preprocessing?: import("../dts/cppSources").PreparedDtsSources; configNodePaths: ReadonlySet<string> }> {
   const candidate = await getParameterFileCandidateById(tx, { organizationId: parameterOrganizationId(auth), ...input });
   const context = candidate?.sourceRevisionContext;
@@ -206,6 +211,13 @@ export async function inspectSourceRevision(tx: Database, storage: ObjectStore, 
     [context.configSetId, parameterOrganizationId(auth), input.projectId])).rows[0];
   if (!revision || revision.id !== context.baseConfigRevisionId || candidate.baseVersionId !== context.baseVersionId
     || !revision.entry_file) conflict("The source configuration advanced after editing started.");
+  if (context.projectSourceEdit) {
+    const primary = await getRevisionPrimaryDtsSource(tx, revision.id);
+    if (context.localOverride || primary?.fileId !== candidate.fileId || primary.fileVersionId !== context.baseVersionId ||
+        context.projectSourceEdit.authorUserId !== candidate.createdByUserId) {
+      throw new ApiError("FORBIDDEN", "项目主 DTS 文件或修改人不匹配。");
+    }
+  }
   const rows = (await tx.query<SourceRevisionMember & { storageKey: string; currentVersionId: string; currentRole: string; currentOrder: number }>(
     `select member.id as "memberId",member.file_id as "fileId",member.file_version_id as "fileVersionId",
        member.source_name as "sourceName",file.format,member.role,member.sort_order as "sortOrder",
@@ -252,10 +264,12 @@ export async function inspectSourceRevision(tx: Database, storage: ObjectStore, 
   }
   const changed = rows.find((row) => row.fileId === candidate.fileId)!;
   const platformPackageMounts = await loadDtsPlatformMounts(tx, parameterOrganizationId(auth), revision.platform_version_id, revision.id);
-  files.set(changed.sourceName, { content: after, fileVersionId: candidate.id });
-  const resolved = await resolveDtsConfigSetAsync({ entryFile: revision.entry_file, includeSearchPaths: revision.include_search_paths,
+  const resolve = () => resolveDtsConfigSetAsync({ entryFile: revision.entry_file, includeSearchPaths: revision.include_search_paths,
     platformPackageMounts, defines: revision.preprocessing?.defines,
-    overlayOrder: revision.overlay_order, requireExactOrigins: true, files });
+    overlayOrder: revision.overlay_order, requireExactOrigins: true, files: new Map(files) });
+  const previous = context.projectSourceEdit ? await resolve() : undefined;
+  files.set(changed.sourceName, { content: after, fileVersionId: candidate.id });
+  const resolved = await resolve();
   const diagnostics: SourceRevisionDiagnostic[] = resolved.diagnostics.map((row) => ({
     severity: row.severity, code: row.code, message: row.message, file: row.fileName
   }));
@@ -344,6 +358,8 @@ export async function inspectSourceRevision(tx: Database, storage: ObjectStore, 
         subjectId: subject.subjectId, payload });
     }
   }
+  const projectImpact = previous ? projectSourceImpact({ before: previous.effective.nodesByLocator,
+    after: resolved.effective.nodesByLocator, definitions: sourceProperties }) : undefined;
   const cohort: SourceRevisionCohort[] = [];
   const excludedBindings: ExcludedSourceBinding[] = [];
   const resumptions: SourceRevisionProof["resumptions"] = [];
@@ -467,6 +483,7 @@ export async function inspectSourceRevision(tx: Database, storage: ObjectStore, 
   const members = rows.map(({ memberId, fileId, fileVersionId, sourceName, format, role, sortOrder, checksum, sizeBytes }) =>
     ({ memberId, fileId, fileVersionId, sourceName, format, role, sortOrder, checksum, sizeBytes }));
   const base = { kind: "source_revision" as const, organizationId: parameterOrganizationId(auth), projectId: input.projectId,
+    ...(context.projectSourceEdit ? { projectSourceEdit: context.projectSourceEdit } : {}),
     candidateId: candidate.id, fileId: candidate.fileId, configSetId: context.configSetId, baseVersionId: context.baseVersionId,
     baseConfigRevisionId: revision.id, baseDigest: sourceRevisionDigest(Buffer.from(before)), proposedDigest: sourceRevisionDigest(bytes),
     entryFile: revision.entry_file, includeSearchPaths: revision.include_search_paths, overlayOrder: revision.overlay_order,
@@ -478,7 +495,7 @@ export async function inspectSourceRevision(tx: Database, storage: ObjectStore, 
       const pinned = options.snapshots?.get(id) ?? snapshot!;
       return { id, digest: pinned.release.digest };
     }), registrations, targets, newProperties: sourceProperties, ...(context.localOverride ? { localOverride: context.localOverride } : {}), ...(originTransfers.length ? { originTransfers } : {}), ...(restorations.length ? { restorations } : {}) };
-  return { proof: { ...base, proofDigest: sourceRevisionDigest(base) }, before, after, diagnostics,
+  return { proof: { ...base, proofDigest: sourceRevisionDigest(base) }, before, after, diagnostics, projectImpact,
     preprocessing: resolved.preprocessing, configNodePaths: new Set(resolved.effective.nodesByLocator.keys()) };
 }
 
@@ -486,7 +503,9 @@ export async function assertSourceRevisionWriteAllowed(tx: Database, auth: AuthC
   security: CanonicalSourceSecurityContext) {
   await requireCanonicalUserInvocation(auth, security, { projectId: proof.projectId, operation: "whole DTS source revision",
     targetType: "project-parameter-file", targetId: proof.fileId });
-  if ((!proof.localOverride && !canAdminParameters(auth)) || !canEditParameters(auth, proof.projectId)) throw new ApiError("FORBIDDEN", "Source administration or an exact project-local override and edit permission are required.");
+  if ((!proof.localOverride && !proof.projectSourceEdit && !canAdminParameters(auth)) || !canEditParameters(auth, proof.projectId)) {
+    throw new ApiError("FORBIDDEN", "需要项目编辑权限和对应的源码修改权限。");
+  }
   // Check every effective before/after node: unregistered source is still subject to sensitive-node policy.
   const before = (await tx.query<{ node_locator: string; compatible: string | null }>(
     "select node_locator,compatible from dts_logical_node_revisions where config_revision_id=$1", [proof.baseConfigRevisionId])).rows;
@@ -507,6 +526,9 @@ export async function previewSourceRevisionCandidate(db: Database, storage: Obje
   const candidate = await getParameterFileCandidateById(db, { organizationId: parameterOrganizationId(auth), ...input });
   const context = candidate?.sourceRevisionContext;
   if (!candidate?.fileId || !context) throw new ApiError("NOT_FOUND", "Whole-source candidate was not found.");
+  if (context.projectSourceEdit && (context.projectSourceEdit.authorUserId !== auth.user.id || !canEditParameters(auth, input.projectId))) {
+    throw new ApiError("FORBIDDEN", "只有具备项目编辑权限的原作者可以预览此候选。");
+  }
   const request = (await db.query<{ requestId: string; status: "pending" | "approved" | "rejected" | "withdrawn" }>(
     `select id as "requestId",status from public.project_parameter_value_change_requests where organization_id=$1 and project_id=$2
      and candidate_id=$3 and request_kind='source_revision' order by created_at desc limit 1`, [parameterOrganizationId(auth), input.projectId, input.candidateId])).rows[0];
@@ -516,13 +538,16 @@ export async function previewSourceRevisionCandidate(db: Database, storage: Obje
   const { proof, before, after, diagnostics } = inspected;
   const previousNodes = (await db.query<{ logical_node_id: string }>(
     "select logical_node_id from public.dts_logical_node_revisions where config_revision_id=$1", [proof.baseConfigRevisionId])).rows;
-  const removed = previousNodes.filter((row) => !proof.continuity.nodes.some((node) => node.logicalNodeId === row.logical_node_id)).length;
+  const beforeIds = new Set(previousNodes.map(row => row.logical_node_id));
+  const afterIds = new Set(proof.continuity.nodes.map(node => node.logicalNodeId));
+  const removed = previousNodes.filter(row => !afterIds.has(row.logical_node_id)).length;
   return { kind: "source_revision", format: "dts", candidateId: proof.candidateId, fileId: proof.fileId, configSetId: proof.configSetId,
     baseVersionId: proof.baseVersionId, configRevisionId: proof.baseConfigRevisionId, before, after, proofToken: proof.proofDigest,
     baseDigest: proof.baseDigest, proposedDigest: proof.proposedDigest, canSubmit: !request && before !== after,
     ...(!request && before === after ? { reason: "source-unchanged" } : {}), diagnostics,
+    ...(inspected.projectImpact ? { projectImpact: inspected.projectImpact } : {}),
     impact: { parameterChanges: proof.targets.length + proof.newProperties.length,
-      nodeAdditions: proof.continuity.nodes.filter((node) => !previousNodes.some((row) => row.logical_node_id === node.logicalNodeId)).length, nodeRemovals: removed,
+      nodeAdditions: proof.continuity.nodes.filter(node => !beforeIds.has(node.logicalNodeId)).length, nodeRemovals: removed,
       restoredParameters: proof.restorations?.length ?? 0 },
     reviewers: await sourceRevisionReviewers(db, auth, input.projectId),
     ...(request ? { request: { id: request.requestId, status: request.status, kind: "source_revision" as const } } : {}) };
@@ -561,7 +586,10 @@ export async function submitSourceRevisionCandidate(db: Database, storage: Objec
       throw new ApiError("VALIDATION_FAILED", "Choose another software reviewer with file administration permission.");
     }
     const { proof, before, after } = await inspectSourceRevision(tx, storage, auth, input, snapshot, { ...options, lock: true, snapshots });
-    auth = proof.localOverride ? await requireCurrentSourceEditor(tx, auth, input.projectId) : await requireCurrentSourceAdministrator(tx, auth, input.projectId);
+    auth = proof.localOverride || proof.projectSourceEdit ? await requireCurrentSourceEditor(tx, auth, input.projectId) : await requireCurrentSourceAdministrator(tx, auth, input.projectId);
+    if (proof.projectSourceEdit && proof.projectSourceEdit.authorUserId !== auth.user.id) {
+      throw new ApiError("FORBIDDEN", "只有原作者可以提交项目主 DTS 修改。");
+    }
     if (proof.localOverride && proof.localOverride.authorUserId !== auth.user.id) throw new ApiError("FORBIDDEN", "Only the local override author can submit this exact patch.");
     await assertSourceRevisionWriteAllowed(tx, auth, proof, security);
     if (proof.baseVersionId !== input.expectedCurrentVersionId || proof.proofDigest !== input.expectedProofToken) conflict("Source revision no longer matches the reviewed preview.");

@@ -6,6 +6,22 @@
   min-width: 0;
 }
 .workbench-source-editing[hidden] { display: none; }
+.dts-parameter-workbench .workbench-source-editing {
+  height: clamp(22rem, calc(100dvh - 19rem), 70rem);
+  border: var(--stroke-hairline) solid var(--configuration-source-outline);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+.dts-parameter-workbench .workbench-source-editing__toolbar strong {
+  font: var(--text-sm) var(--font-code);
+  max-width: 32%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.project-dts-impact { max-height: 10rem; overflow: auto; font-size: var(--text-sm); }
+.project-dts-impact summary { cursor: pointer; color: var(--accent); }
+.project-dts-impact p { padding-block: var(--space-1); }
 .workbench-source-editing__toolbar {
   display: flex;
   flex-wrap: wrap;

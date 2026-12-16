@@ -84,6 +84,9 @@ export async function commitSourceRevision(tx: Database, storage: ObjectStore, a
   }
   if (visible.status !== "pending") conflict("Source revision request is already closed.");
   const frozen = visible.source_revision_context;
+  if (frozen.projectSourceEdit && (direct || visible.submitter_user_id !== frozen.projectSourceEdit.authorUserId)) {
+    throw new ApiError("FORBIDDEN", "项目主 DTS 修改必须由原作者提交并由他人审核。");
+  }
   const inspected = await inspectSourceRevision(tx, storage, auth, { projectId: input.projectId, candidateId: frozen.candidateId }, snapshot,
     { lock: true, snapshots: input.catalogSnapshots, toolchain: input.toolchain });
   await assertSourceRevisionWriteAllowed(tx, auth, inspected.proof, security);
@@ -276,6 +279,7 @@ export async function applySourceRevisionCandidate(db: Database, storage: Object
       requestId = replay.id;
     } else {
       const { proof, before, after } = await inspectSourceRevision(tx, storage, auth, input, snapshot, { lock: true, snapshots, toolchain: options.toolchain });
+      if (proof.projectSourceEdit) throw new ApiError("FORBIDDEN", "项目主 DTS 修改必须提交审核，不能直接应用。");
       await assertSourceRevisionWriteAllowed(tx, auth, proof, security);
       if (proof.baseVersionId !== input.expectedCurrentVersionId || proof.proofDigest !== input.expectedProofToken) {
         conflict("Source revision no longer matches the confirmed preview.");

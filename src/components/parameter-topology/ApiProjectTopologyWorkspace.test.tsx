@@ -539,7 +539,9 @@ describe("ApiProjectTopologyWorkspace", () => {
       listConfigSets: vi.fn().mockResolvedValue([{ id: "config", name: "default" }]),
       canonicalRepository: protectedRepository(readProjectBindings), loadProjectParameters };
     const rendered = render(<StrictMode><ApiProjectTopologyWorkspace {...props} /></StrictMode>);
-    const formatTabs = await screen.findByRole("tablist", { name: "参数配置格式" });
+    const formatTabs = await screen.findByRole("tablist", { name: "结果模式" });
+    expect(screen.queryByRole("tablist", { name: "参数配置格式" })).not.toBeInTheDocument();
+    expect(screen.queryByText("DTS 设备树参数")).not.toBeInTheDocument();
     expect(formatTabs).toHaveClass("view-switch--tabs");
     expect(within(formatTabs).getByRole("tab", { selected: true })).toHaveClass("view-switch__item");
     expect(screen.queryByRole("tab", { name: /JSON 参数/ })).not.toBeInTheDocument();
@@ -597,14 +599,14 @@ describe("ApiProjectTopologyWorkspace", () => {
       canonicalRepository={protectedRepository(protectedRead)} />);
     const jsonDetail = await screen.findByRole("dialog");
     fireEvent.click(within(jsonDetail).getByRole("button", { name: "关闭参数详情" }));
-    fireEvent.click(await screen.findByRole("button", { name: /DTS 设备树参数/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "返回 DTS 参数" }));
     const workspace = screen.getByRole("region", { name: "DTS 参数工作台" });
     fireEvent.click(await within(workspace).findByRole("treeitem", { name: /未分类 · sc8562/ }));
     await createGpioDraftFromWorkbench(workspace, fireEvent, { reason: "Keep the user's selected format" });
     await waitFor(() => expect(protectedRead).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(workspace).toHaveAttribute("data-revision-id", "rev-candidate-2"));
     await act(async () => {});
-    expect(screen.getByRole("tab", { name: /DTS 设备树参数/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "参数列表" })).toHaveAttribute("aria-selected", "true");
   });
 
   it.each([true, false])("retains same-revision protected JSON editing only with the existing canEdit=%s prerequisite", async (canEdit) => {
@@ -2977,17 +2979,18 @@ describe("ApiProjectTopologyWorkspace", () => {
     const rendered = render(<ApiProjectTopologyWorkspace {...props} />);
     expect(await screen.findByRole("table", { name: "JSON 参数列表" })).toHaveTextContent(binding.propertyKey);
     expect(screen.queryByRole("tab", { name: /JSON 参数/ })).not.toBeInTheDocument();
-    const returnButton = screen.getByRole("button", { name: /DTS 设备树参数/ });
+    const returnButton = screen.getByRole("button", { name: "返回 DTS 参数" });
     expect(returnButton).toHaveAttribute("data-variant", "outline");
     fireEvent.click(returnButton);
-    expect(screen.getByRole("tab", { name: /DTS 设备树参数/ })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByRole("tab", { name: /DTS 设备树参数/ })).toHaveAttribute("aria-controls", "format-panel-dts");
-    expect(screen.getByRole("tabpanel", { name: /DTS 设备树参数/ })).toHaveAttribute("aria-labelledby", "format-tab-dts");
+    const tab = screen.getByRole("tab", { name: "参数列表", selected: true });
+    const panel = screen.getByRole("tabpanel", { name: "参数列表" });
+    expect(tab).toHaveAttribute("aria-controls", panel.id);
+    expect(panel).toHaveAttribute("aria-labelledby", tab.id);
     const readAgain = vi.fn().mockResolvedValue({ items: [{ ...binding }] });
     rendered.rerender(<ApiProjectTopologyWorkspace {...props} canonicalRepository={protectedRepository(readAgain)} />);
     await waitFor(() => expect(readAgain).toHaveBeenCalledTimes(1));
     await act(async () => {});
-    expect(screen.getByRole("tab", { name: /DTS 设备树参数/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "参数列表" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("keeps DTS as the default without a JSON button and supports explicit JSON links", async () => {
@@ -3018,7 +3021,7 @@ describe("ApiProjectTopologyWorkspace", () => {
     const props = { projectId: "aurora", canEdit: true, topologyRepository: repository, listConfigSets };
     const rendered = render(<ApiProjectTopologyWorkspace {...props} />);
 
-    const dtsTab = await screen.findByRole("tab", { name: /DTS 设备树参数/ });
+    const dtsTab = await screen.findByRole("tab", { name: "参数列表" });
     expect(dtsTab).toHaveAttribute("aria-selected", "true");
     expect(screen.queryByRole("tab", { name: /JSON 参数/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^JSON 参数/ })).not.toBeInTheDocument();
@@ -3032,9 +3035,8 @@ describe("ApiProjectTopologyWorkspace", () => {
     expect(screen.queryByRole("region", { name: "DTS 参数工作台" })).not.toBeInTheDocument();
     expect(screen.getAllByText("camera_tuning").length).toBeGreaterThan(0);
 
-    fireEvent.click(screen.getByRole("button", { name: /DTS 设备树参数/ }));
-    expect(screen.getByRole("tab", { name: /DTS 设备树参数/ })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByRole("tab", { name: /DTS 设备树参数/ })).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "返回 DTS 参数" }));
+    expect(screen.getByRole("tab", { name: "参数列表", selected: true })).toHaveFocus();
     expect(screen.getByRole("region", { name: "DTS 参数工作台" })).toBeInTheDocument();
   });
 });

@@ -33,6 +33,7 @@ import {
 import { buildDtsParsedIndex, buildJsonParsedIndex } from "./parseIndex";
 import { resolveDtsConfigSetAsync } from "../dts";
 import { prepareProjectLocalOverride } from "./projectLocalOverride";
+import { getRevisionPrimaryDtsSource } from "../parameter-topology/repository";
 import type { SourceRevisionCandidateContext } from "./types";
 import { getCanonicalSourceWorkflow } from "./canonicalFileWorkflow";
 import {
@@ -106,6 +107,7 @@ export type CreateCandidateInput = {
   bytes: Buffer;
   fileId?: string;
   intent?: "source_revision";
+  projectSourceEdit?: true;
   localOverride?: NonNullable<SourceRevisionCandidateContext["localOverride"]>["input"];
   expectedCurrentVersionId?: string;
   expectedConfigRevisionId?: string;
@@ -390,12 +392,16 @@ async function createCandidateInScope(
   callerOwnsTransaction: boolean
 ): Promise<ProjectParameterFileCandidateDto> {
   const trustedContext = normalizeCandidateCreationContext(auth, context, "parameter file candidate creation");
-  if (!(input.intent === "source_revision" && input.localOverride)) requireCandidateAdmin(auth);
+  if (input.projectSourceEdit && (input.intent !== "source_revision" || input.localOverride)) {
+    throw new ApiError("VALIDATION_FAILED", "项目主 DTS 修改不能与单项覆盖或文件上传混用。");
+  }
+  if (!(input.intent === "source_revision" && (input.localOverride || input.projectSourceEdit))) requireCandidateAdmin(auth);
 
   const sourceRevision = input.intent === "source_revision";
   const mutationDigest = sourceRevision ? createHash("sha256").update(JSON.stringify({
     fileId: input.fileId, fileName: input.fileName, baseVersionId: input.expectedCurrentVersionId,
     baseConfigRevisionId: input.expectedConfigRevisionId,
+    ...(input.projectSourceEdit ? { projectSourceEdit: true } : {}),
     content: createHash("sha256").update(input.bytes).digest("hex"), ...(input.localOverride ? { localOverride: input.localOverride } : {})
   })).digest("hex") : undefined;
   const replay = async (tx: Queryable) => {
@@ -460,8 +466,15 @@ async function createCandidateInScope(
       throw new ApiError("NOT_FOUND", "Project parameter file was not found.", { fileId });
     }
     await assertProjectSourceWritable(db, fileId);
+    if (input.projectSourceEdit) {
+      const primary = await getRevisionPrimaryDtsSource(db, input.expectedConfigRevisionId!);
+      if (primary?.fileId !== fileId || primary.fileVersionId !== input.expectedCurrentVersionId ||
+          (fileName !== primary.sourceName && fileName !== file.fileName)) {
+        throw new ApiError("FORBIDDEN", "仅允许编辑当前项目修订的唯一主 DTS 文件。");
+      }
+    }
     existingFileName = file.fileName;
-    if (fileName !== file.fileName) {
+    if (!input.projectSourceEdit && fileName !== file.fileName) {
       throw new ApiError("VALIDATION_FAILED", "fileName must match the existing file when fileId is provided.", {
         fileId,
         fileName,
@@ -538,6 +551,7 @@ async function createCandidateInScope(
       baseVersionId = current.current_version_id;
       sourceRevisionContext = { kind: "source_revision", configSetId: current.config_set_id,
         baseVersionId, baseConfigRevisionId: input.expectedConfigRevisionId!, clientMutationId: input.clientMutationId!,
+        ...(input.projectSourceEdit ? { projectSourceEdit: { authorUserId: auth.user.id } } : {}),
         ...(input.localOverride ? { localOverride: await verifyLocalOverride(tx, current.config_set_id) } : {}) };
     }
     const uploading = await insertParameterFileCandidate(tx, {

@@ -91,9 +91,11 @@ for (const theme of ["light", "dark"] as const) {
         for (const source of [false, true]) {
           if (source) await page.getByRole("tab", { name: `${format} 源码`, exact: true }).click();
           const toolbar = page.getByRole("group", { name: "工作台操作", exact: true });
+          await expect(toolbar.getByRole("tablist", { name: "参数配置格式" })).toHaveCount(0);
+          await expect(toolbar.getByText("DTS 设备树参数")).toHaveCount(0);
           const controls = [
             toolbar.getByRole("tablist", { name: "结果模式" }),
-            format === "DTS" ? toolbar.getByRole("tablist", { name: "参数配置格式" }) : toolbar.getByRole("button", { name: /^DTS 设备树参数/ }),
+            ...(format === "JSON" ? [toolbar.getByRole("button", { name: "返回 DTS 参数" })] : []),
             toolbar.getByRole("button", { name: source ? `下载 ${format}` : "导出当前结果", exact: true })
           ];
           const boxes = await Promise.all(controls.map(async (control) => {
