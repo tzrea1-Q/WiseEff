@@ -1,4 +1,5 @@
 export type SourceDraftScope = {
+  projectSourceEdit?: true;
   userId: string;
   organizationId: string;
   projectId: string;
@@ -57,7 +58,9 @@ export class SourceDraftConflictError extends Error {
 }
 
 export function sourceDraftKey(scope: SourceDraftScope): string {
-  return JSON.stringify([scope.userId, scope.organizationId, scope.projectId, scope.configSetId, scope.fileId]);
+  const key = [scope.userId, scope.organizationId, scope.projectId, scope.configSetId, scope.fileId];
+  if (scope.projectSourceEdit) key.push("project-source-review");
+  return JSON.stringify(key);
 }
 
 export function sameSourceDraftBase(left: SourceDraftBase, right: SourceDraftBase): boolean {

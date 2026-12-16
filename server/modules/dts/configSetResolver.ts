@@ -623,7 +623,7 @@ function ingestDocument(
   } catch (error) {
     if (error instanceof SourceProofLimit) throw error;
     if(error instanceof DtsPathReferenceError)reportSource({code:"target-unresolved",severity:"error",fileName:error.sourceName??fileName,offset:error.offset,message:error.message});
-    else if (input.platformPackageMounts && error instanceof DtsParseError) {
+    else if ((input.platformPackageMounts || input.requireExactOrigins) && error instanceof DtsParseError) {
       reportSource({code:"source-syntax", severity:"error", ...originalSourcePosition(builder.segments, error.offset, fileName), message:error.diagnostic});
     } else reportSource({ code: "source-syntax", severity: "error", fileName,
       message: error instanceof Error ? error.message : "设备树源码语法不受支持，请在原始源码中修正。" });

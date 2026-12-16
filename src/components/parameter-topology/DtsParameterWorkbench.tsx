@@ -2,7 +2,9 @@ import { Button } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { NavigatorWorkbench } from "@/components/layout/NavigatorWorkbench";
 import { SectionEmpty } from "@/components/common/SectionState";
-import { useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { createSourceEditSession } from "@/application/project-configuration/sourceEditSession";
+import type { WorkbenchDtsEditorSessions } from "@/components/project-configuration-workbench/WorkbenchDtsEditor";
 import {
   Download,
   FileCode,
@@ -29,6 +31,7 @@ import type {
   EffectiveTopologyEffect,
   EffectiveTopologyNode,
   ParameterSpecDetail,
+  RevisionDtsSource,
   SourceTopologyNode
 } from "@/domain/parameter-topology/types";
 import type { ParameterModuleRegistry } from "@/domain/parameter-topology/moduleRegistry";
@@ -51,9 +54,14 @@ import { DtsTopologyNavigator } from "./DtsTopologyNavigator";
 import { useModuleNodeSelection } from "@/hooks/useModuleNodeSelection";
 import { ProjectPrimaryDtsViewer } from "./ProjectPrimaryDtsViewer";
 
+const SourceEditingPane = lazy(() => import("@/components/project-configuration-workbench/WorkbenchSourceEditingPane")
+  .then(module => ({ default: module.WorkbenchSourceEditingPane })));
+
 type WorkbenchResultsMode = "parameters" | "dtsSource";
 
 type PrimaryDtsSource = {
+  fileId?: string;
+  fileVersionId?: string;
   fileName: string;
   versionNumber?: number;
   text: string;
@@ -61,6 +69,10 @@ type PrimaryDtsSource = {
 };
 
 export type DtsParameterWorkbenchProps = {
+  sourceEditing?: {
+    userId: string; primary: RevisionDtsSource; repository: ParameterFileRepository;
+    hasDrafts: boolean; ready: boolean; refresh: () => void;
+  };
   remotePage?: RemoteParameterPage;
   projectId?: string;
   organizationId?: string;
@@ -260,6 +272,7 @@ function useDefinitionReads(
 }
 
 export function DtsParameterWorkbench({
+  sourceEditing,
   remotePage,
   projectId,
   organizationId,
@@ -303,6 +316,25 @@ export function DtsParameterWorkbench({
   const [query, setQuery] = useState("");
   const [moduleFilter, setModuleFilter] = useState<string[]>([]);
   const [resultsMode, setResultsMode] = useState<WorkbenchResultsMode>("parameters");
+  const [sourceSession] = useState(() => createSourceEditSession());
+  const [editorSessions] = useState<WorkbenchDtsEditorSessions>(() => new Map());
+  const [sourceDirty, setSourceDirty] = useState(false);
+  const sourceFlushRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    reportUnsavedParameterWork("project-dts-source", Number(sourceDirty));
+    return () => clearUnsavedParameterWork("project-dts-source");
+  }, [sourceDirty]);
+  useEffect(() => {
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      if (!sourceDirty) return;
+      sourceFlushRef.current?.();
+      void sourceSession.flush();
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", beforeUnload);
+    return () => { window.removeEventListener("beforeunload", beforeUnload); void sourceSession.flush(); };
+  }, [sourceSession, sourceDirty]);
   const resultsId = useId();
   const [selectedBindingId, setSelectedBindingId] = useState<string | null>(null);
   const [uncontrolledSelectedBindingIds, setUncontrolledSelectedBindingIds] = useState<Set<string>>(new Set());
@@ -418,6 +450,9 @@ export function DtsParameterWorkbench({
   }, [dtsSourceLoadToken, loadPrimaryDtsSource, loadNodeEffects, resultsMode, sourceBindingId, sourceName, sourceLocation, revisionId]);
   const { data: dtsSource, status: dtsSourceStatus, error: dtsSourceErrorMessage } =
     usePanelRead(sourceRequest, "无法加载 DTS 源码，请稍后重试。");
+  const primaryEditor = sourceEditing && dtsSource && !sourceLocation?.sharedReference &&
+    dtsSource.fileId === sourceEditing.primary.fileId && dtsSource.fileVersionId === sourceEditing.primary.fileVersionId
+    ? sourceEditing : null;
 
   const enterDtsSourceMode = () => {
     setSourceBindingId(null);
@@ -715,6 +750,10 @@ export function DtsParameterWorkbench({
             <div><span title={scopeLabel}>{scopeLabel}</span><span role="status">{remotePage ? `本页 ${visibleRows.length} / 共 ${remotePage.total}` : `${visibleRows.length} / ${currentRows.length}`} 个参数</span>{activeModuleFilter.length ? <span>已筛选 {activeModuleFilter.length} 个模块</span> : null}</div>
             <div>
               {remotePage ? <Button onClick={remotePage.onLoadAll}>加载全部参数</Button> : null}
+              {resultsMode === "dtsSource" && sourceBindingId && !primaryEditor ?
+                <Button onClick={enterDtsSourceMode}>返回项目主 DTS</Button> : null}
+              {resultsMode === "parameters" && sourceDirty ?
+                <Button onClick={enterDtsSourceMode}>继续编辑 DTS</Button> : null}
               {localChangeCount ? <Button onClick={resumeUnsavedDraft}>继续未保存修改（{localChangeCount}）</Button> : null}
               {query || effectiveSelectedNodeId || activeModuleFilter.length ? (
                 <Button onClick={() => { setQuery(""); setModuleFilter([]); setSelectedNodeId(null); }}>清除筛选</Button>
@@ -791,6 +830,22 @@ export function DtsParameterWorkbench({
                 <div className="dts-workbench-list__h-rail-spacer" />
               </div>
             </>
+          ) : dtsSource && primaryEditor && organizationId && projectId && configSetId && revisionId ? (
+            <Suspense fallback={<p role="status">正在加载 DTS 编辑器…</p>}>
+              <SourceEditingPane
+                scope={{ userId: primaryEditor.userId, organizationId, projectId, configSetId,
+                  fileId: primaryEditor.primary.fileId, projectSourceEdit: true }}
+                fileName={primaryEditor.primary.sourceName} baseVersionId={primaryEditor.primary.fileVersionId}
+                configRevisionId={revisionId} source={dtsSource.text} session={sourceSession} editorSessions={editorSessions}
+                repository={primaryEditor.repository} canEdit={canEdit && primaryEditor.ready} canDirectApply={false}
+                visible legacyDraftsDirty={primaryEditor.hasDrafts || localChangeCount > 0}
+                onOpenLegacyDrafts={() => { remotePage?.onLoadAll(); setResultsMode("parameters"); }}
+                onDirtyChange={setSourceDirty} onRefresh={primaryEditor.refresh} flushRef={sourceFlushRef}
+                focusSpan={null} focusLine={(focusBindingSource ? sourceRow?.sourceLine : moduleFocusLine) ?? null}
+                findQuery={dtsFindQuery} findNextToken={findNextToken} onFindStatusChange={setFindStatus}
+                onVisibleLineChange={() => {}}
+              />
+            </Suspense>
           ) : dtsSource ? (
             <ProjectPrimaryDtsViewer
               fileName={dtsSource.fileName}

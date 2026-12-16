@@ -31,6 +31,8 @@ const author = makeTestAuthContext({ organizationId: ORG, userId: AUTHOR, roles:
 const reviewer = makeTestAuthContext({ organizationId: ORG, userId: REVIEWER, roles: [{ roleId: "admin", projectId: null }] });
 const outsider = makeTestAuthContext({ organizationId: ORG, userId: "user-source-http-outsider", roles: [{ roleId: "admin", projectId: null }] });
 const foreign = makeTestAuthContext({ organizationId: "org-source-http-foreign", userId: "user-source-http-foreign", roles: [{ roleId: "admin", projectId: null }] });
+const editor = makeTestAuthContext({ organizationId: ORG, userId: "user-source-http-editor",
+  roles: [{ roleId: "hardware-user", projectId: PROJECT }], projectMemberships: [{ projectId: PROJECT, roles: ["hardware-user"] }] });
 const source = `/dts-v1/;\n/ { compatible = "test,board"; model = "source HTTP";\n charger: charger { compatible = "acme,power"; iin_max = <36>; };\n};\n`;
 
 describe("whole-source HTTP through the real API database role", () => {
@@ -84,6 +86,11 @@ describe("whole-source HTTP through the real API database role", () => {
       ($1,$2,'Author','Admin',true),($3,$2,'Reviewer','Admin',true),($4,$2,'Outsider','Admin',true),($5,$6,'Foreign','Admin',true)`,
     [AUTHOR, ORG, REVIEWER, outsider.user.id, foreign.user.id, foreign.organization.id]);
     await db.query("insert into projects(id,organization_id,name,code,status) values ($1,$2,'Source HTTP','SRCHTTP','initialized')", [PROJECT, ORG]);
+    await db.query("insert into users(id,organization_id,name,title,is_active) values ($1,$2,'Editor','Engineer',true)", [editor.user.id, ORG]);
+    await db.query("insert into user_role_bindings(id,user_id,organization_id,project_id,role_id) values ('source-http-editor-role',$1,$2,$3,'hardware-user')",
+      [editor.user.id, ORG, PROJECT]);
+    await db.query("insert into project_members(organization_id,project_id,user_id,roles) values ($1,$2,$3,ARRAY['hardware-user']::text[])",
+      [ORG, PROJECT, editor.user.id]);
     await db.query(`insert into user_role_bindings(id,user_id,organization_id,project_id,role_id) values
       ('source-http-author-role',$1,$2,null,'admin'),('source-http-reviewer-role',$3,$2,null,'admin'),
       ('source-http-outsider-role',$4,$2,null,'admin'),('source-http-foreign-role',$5,$6,null,'admin'),
@@ -500,6 +507,106 @@ describe("whole-source HTTP through the real API database role", () => {
     versionId = applied.body.item.appliedSourceResult!.fileVersionId;
     revisionId = applied.body.item.appliedSourceResult!.configRevisionId;
   });
+
+  const candidates = `/api/v1/projects/${PROJECT}/parameter-file-candidates`;
+  function projectEdit(text: string, mutation: string) {
+    return { fileId, fileName: "board.dts", contentBase64: Buffer.from(text).toString("base64"), intent: "source_revision",
+      projectSourceEdit: true, expectedCurrentVersionId: versionId, expectedConfigRevisionId: revisionId, clientMutationId: mutation };
+  }
+  async function projectPreview(text: string, mutation: string) {
+    const created = await post<{ item: { id: string } }>(candidates, projectEdit(text, mutation), editor);
+    expect(created.status, created.bodyText).toBe(201);
+    const url = `${candidates}/${created.body.item.id}`;
+    const response = await requestJson<{ item: SourceRevisionPreview }>(route(editor), `${url}/source-preview`);
+    return { url, response };
+  }
+
+  it("restricts project source edits to the project editor and the revision's primary DTS", async () => {
+    const edit = projectEdit(source, "editor-scope");
+    expect((await post(candidates, { ...edit, projectSourceEdit: undefined }, editor)).status).toBe(403);
+    expect((await post(candidates, edit, { ...editor, projectMemberships: [] })).status).toBe(403);
+    expect((await post(candidates, edit, foreign)).status).toBe(404);
+    const member = await uploadProjectParameterFile(db, storage, author, {
+      projectId: PROJECT, fileName: "unrelated.dtsi", bytes: Buffer.from("/ { };")
+    });
+    expect((await post(candidates, { ...edit, fileId: member.file.id, fileName: "unrelated.dtsi",
+      expectedCurrentVersionId: member.version.id }, editor)).status).toBe(403);
+  });
+
+  it("validates existing and new driver parameters against their own definitions and checks status", async () => {
+    const texts = [
+      source.replace("<36>", '"invalid"'),
+      source.replace("\n};", '\n secondary { compatible = "acme,power"; iin_max = "invalid"; };\n};'),
+      source.replace("iin_max =", 'status = "typo"; iin_max =')
+    ];
+    for (const [index, text] of texts.entries()) {
+      const { response } = await projectPreview(text, `editor-invalid-${index}`);
+      expect(response.status, response.bodyText).toBe(400);
+      expect(response.bodyText).toContain(index === 2 ? "invalid-node-status" : "iin_max");
+    }
+  });
+
+  it("requires separate review for a project editor changing values, status and whole drivers", async () => {
+    const first = source.replace("iin_max = <36>", 'status = "disabled"; iin_max = <47>')
+      .replace("\n};", '\n secondary { compatible = "acme,power"; status = "okay"; iin_max = <53>; };' +
+        '\n standby { compatible = "acme,power"; };\n};');
+    async function review(text: string, mutation: string, changes: number, additions: number, removals: number) {
+      const { url, response } = await projectPreview(text, mutation);
+      expect(response.status, response.bodyText).toBe(200);
+      const preview = response.body.item;
+      expect(preview).toMatchObject({ canSubmit: true, after: text,
+        impact: { parameterChanges: changes, nodeAdditions: additions, nodeRemovals: removals } });
+      const body = { expectedCurrentVersionId: versionId, expectedProofToken: preview.proofToken,
+        clientMutationId: mutation + "-submit", reason: "Review project driver changes" };
+      const submit = { ...body, assignedToUserId: REVIEWER };
+      if (additions) {
+        expect((await requestJson(route(author), `${url}/source-preview`)).status).toBe(403);
+        for (const suffix of ["", "/content", "/impact"]) {
+          expect((await requestJson(route(author), url + suffix)).status).toBe(403);
+        }
+        const otherCandidates = await requestJson<{ items: { id: string }[] }>(route(author), candidates);
+        expect(otherCandidates.status).toBe(200);
+        expect(otherCandidates.body.items.some(item => url.endsWith("/" + item.id))).toBe(false);
+        expect((await post(`${url}/source-apply`, body, editor)).status).toBe(403);
+        expect((await post(`${url}/source-apply`, body, author)).status).toBe(403);
+        expect((await post(`${url}/source-submit`, submit, author)).status).toBe(403);
+        expect((await post(`${url}/source-submit`, { ...submit, assignedToUserId: editor.user.id }, editor)).status).toBe(400);
+        await db.query("delete from project_members where project_id=$1 and user_id=$2", [PROJECT, editor.user.id]);
+        try { expect((await post(`${url}/source-submit`, submit, editor)).status).toBe(403); }
+        finally {
+          await db.query("insert into project_members(organization_id,project_id,user_id,roles) values ($1,$2,$3,ARRAY['hardware-user']::text[])",
+            [ORG, PROJECT, editor.user.id]);
+        }
+      }
+      const pending = await post<{ item: { requestId: string; status: string } }>(`${url}/source-submit`, submit, editor);
+      expect(pending.status, pending.bodyText).toBe(200);
+      expect(pending.body.item.status).toBe("pending");
+      expect((await db.query("select current_version_id from project_parameter_files where id=$1", [fileId])).rows)
+        .toEqual([{ current_version_id: versionId }]);
+      const approval = await post<{ item: SourceRevisionRequestDto }>(`${path}/${pending.body.item.requestId}/review`,
+        { decision: "approve", proofDigest: preview.proofToken }, reviewer);
+      expect(approval.status, approval.bodyText).toBe(200);
+      expect(approval.body.item).toMatchObject({ applicationMode: "separate_review", submitterUserId: editor.user.id, reviewerUserId: REVIEWER });
+      const receipt = approval.body.item.appliedSourceResult!;
+      versionId = receipt.fileVersionId;
+      revisionId = receipt.configRevisionId;
+      return { bindings: await listCatalogBindingRowsForProject(api, author, { projectId: PROJECT }), impact: preview.projectImpact };
+    }
+    const added = await review(first, "editor-add-driver", 2, 2, 0);
+    expect(added.bindings.map(row => row.rawValue).sort()).toEqual(["<47>", "<53>"]);
+    expect(added.impact?.changes).toEqual(expect.arrayContaining([
+      expect.objectContaining({ nodeLocator: "/charger", kind: "status" }),
+      expect.objectContaining({ nodeLocator: "/secondary", kind: "node", action: "add" }),
+      expect.objectContaining({ nodeLocator: "/secondary", propertyName: "iin_max", definitionId: "pdef_acme_power_iin_max" })
+    ]));
+    const configured = await review(first.replace('standby {', 'standby { iin_max = <57>;'), "editor-first-value", 1, 0, 0);
+    expect(configured.bindings.map(row => row.rawValue).sort()).toEqual(["<47>", "<53>", "<57>"]);
+    expect(configured.impact?.changes).toMatchObject([{ nodeLocator: "/standby", propertyName: "iin_max", action: "add",
+      definitionId: "pdef_acme_power_iin_max" }]);
+    const removed = await review(source, "editor-remove-driver", 3, 0, 2);
+    expect(removed.bindings).toMatchObject([{ id: bindingId, rawValue: "<36>" }]);
+    expect(removed.impact?.changes).toContainEqual(expect.objectContaining({ nodeLocator: "/standby", kind: "node", action: "remove" }));
+  }, 120_000);
 
   it("reviews and applies a real CPP original source, retaining Binding identity and reproducible export", async () => {
     const text = `#define CPP_LIMIT (1U << (3))\n${source.replace("<36>", "<CPP_LIMIT>")}`;

@@ -27,6 +27,7 @@ export const sourceRevisionImpactSchema = z.object({
 const legacyCandidateRequestSchema = z.object({ fileName: id, contentBase64: id, fileId: id.optional() }).strict();
 export const sourceRevisionCandidateRequestSchema = legacyCandidateRequestSchema.extend({
   intent: z.literal("source_revision"), fileId: id,
+  projectSourceEdit: z.literal(true).optional(),
   localOverride: projectLocalOverrideRequestSchema.optional(),
   expectedCurrentVersionId: id, expectedConfigRevisionId: id, clientMutationId: mutationId
 });
@@ -48,6 +49,15 @@ export const sourceRevisionCandidatePreviewSchema = z.object({
   diagnostics: z.array(z.object({ severity: z.enum(["error", "warning"]), code: id, message: id,
     file: id.optional(), line: z.number().int().positive().optional(), column: z.number().int().positive().optional() }).strict()),
   impact: sourceRevisionImpactSchema,
+  projectImpact: z.object({
+    totalChanges: z.number().int().nonnegative(),
+    unmatchedParameters: z.number().int().nonnegative(),
+    changes: z.array(z.object({
+      nodeLocator: id, propertyName: id.optional(), definitionId: id.optional(),
+      kind: z.enum(["node", "parameter", "structural", "status"]),
+      action: z.enum(["add", "remove", "change"])
+    }).strict()).max(100)
+  }).strict().optional(),
   reviewers: z.array(z.object({ userId: id, name: z.string() }).strict()),
   request: z.object({ id, status: sourceRevisionStatusSchema, kind: z.literal("source_revision") }).strict().optional()
 }).strict();

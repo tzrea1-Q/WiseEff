@@ -272,6 +272,7 @@ export type CreateParameterFileCandidateInput = {
   contentBase64: string;
   fileId?: string;
   intent?: "source_revision";
+  projectSourceEdit?: true;
   localOverride?: ProjectLocalOverrideInput;
   expectedCurrentVersionId?: string;
   expectedConfigRevisionId?: string;
@@ -339,6 +340,12 @@ export type ParameterFileSourcePreview = {
   configSetId?: string;
   diagnostics?: ParameterFileCandidateDiagnostic[];
   impact?: { parameterChanges: number; nodeAdditions: number; nodeRemovals: number; restoredParameters?: number };
+  projectImpact?: {
+    totalChanges: number;
+    unmatchedParameters: number;
+    changes: Array<{ nodeLocator: string; propertyName?: string; definitionId?: string;
+      kind: "node" | "status" | "structural" | "parameter"; action: "add" | "change" | "remove" }>;
+  };
   reviewers?: Array<{ userId: string; name: string }>;
   /** Server-frozen cohort/source-pin proof; present for canonical previews. */
   proofToken?: string;

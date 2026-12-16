@@ -31,8 +31,9 @@ import {
   updateParameterFileCandidateParseResult
 } from "./candidateRepository";
 import { buildDtsParsedIndex, buildJsonParsedIndex } from "./parseIndex";
-import { resolveDtsConfigSetAsync } from "../dts";
+import { offsetToLineColumn, resolveDtsConfigSetAsync } from "../dts";
 import { prepareProjectLocalOverride } from "./projectLocalOverride";
+import { getRevisionPrimaryDtsSource } from "../parameter-topology/repository";
 import type { SourceRevisionCandidateContext } from "./types";
 import { getCanonicalSourceWorkflow } from "./canonicalFileWorkflow";
 import {
@@ -106,6 +107,7 @@ export type CreateCandidateInput = {
   bytes: Buffer;
   fileId?: string;
   intent?: "source_revision";
+  projectSourceEdit?: true;
   localOverride?: NonNullable<SourceRevisionCandidateContext["localOverride"]>["input"];
   expectedCurrentVersionId?: string;
   expectedConfigRevisionId?: string;
@@ -390,12 +392,16 @@ async function createCandidateInScope(
   callerOwnsTransaction: boolean
 ): Promise<ProjectParameterFileCandidateDto> {
   const trustedContext = normalizeCandidateCreationContext(auth, context, "parameter file candidate creation");
-  if (!(input.intent === "source_revision" && input.localOverride)) requireCandidateAdmin(auth);
+  if (input.projectSourceEdit && (input.intent !== "source_revision" || input.localOverride)) {
+    throw new ApiError("VALIDATION_FAILED", "项目主 DTS 修改不能与单项覆盖或文件上传混用。");
+  }
+  if (!(input.intent === "source_revision" && (input.localOverride || input.projectSourceEdit))) requireCandidateAdmin(auth);
 
   const sourceRevision = input.intent === "source_revision";
   const mutationDigest = sourceRevision ? createHash("sha256").update(JSON.stringify({
     fileId: input.fileId, fileName: input.fileName, baseVersionId: input.expectedCurrentVersionId,
     baseConfigRevisionId: input.expectedConfigRevisionId,
+    ...(input.projectSourceEdit ? { projectSourceEdit: true } : {}),
     content: createHash("sha256").update(input.bytes).digest("hex"), ...(input.localOverride ? { localOverride: input.localOverride } : {})
   })).digest("hex") : undefined;
   const replay = async (tx: Queryable) => {
@@ -460,8 +466,15 @@ async function createCandidateInScope(
       throw new ApiError("NOT_FOUND", "Project parameter file was not found.", { fileId });
     }
     await assertProjectSourceWritable(db, fileId);
+    if (input.projectSourceEdit) {
+      const primary = await getRevisionPrimaryDtsSource(db, input.expectedConfigRevisionId!);
+      if (primary?.fileId !== fileId || primary.fileVersionId !== input.expectedCurrentVersionId ||
+          (fileName !== primary.sourceName && fileName !== file.fileName)) {
+        throw new ApiError("FORBIDDEN", "仅允许编辑当前项目修订的唯一主 DTS 文件。");
+      }
+    }
     existingFileName = file.fileName;
-    if (fileName !== file.fileName) {
+    if (!input.projectSourceEdit && fileName !== file.fileName) {
       throw new ApiError("VALIDATION_FAILED", "fileName must match the existing file when fileId is provided.", {
         fileId,
         fileName,
@@ -538,6 +551,7 @@ async function createCandidateInScope(
       baseVersionId = current.current_version_id;
       sourceRevisionContext = { kind: "source_revision", configSetId: current.config_set_id,
         baseVersionId, baseConfigRevisionId: input.expectedConfigRevisionId!, clientMutationId: input.clientMutationId!,
+        ...(input.projectSourceEdit ? { projectSourceEdit: { authorUserId: auth.user.id } } : {}),
         ...(input.localOverride ? { localOverride: await verifyLocalOverride(tx, current.config_set_id) } : {}) };
     }
     const uploading = await insertParameterFileCandidate(tx, {
@@ -569,12 +583,14 @@ async function createCandidateInScope(
     });
 
     let parsedIndex = {};
+    let editedSourceName: string | undefined;
     try {
       if (sourceRevisionContext) {
         const snapshot = await loadConfigSetSnapshot(tx, objectStore, sourceRevisionContext.configSetId);
         const name = (await tx.query<{ sourceName: string }>("select source_name as \"sourceName\" from public.dts_config_revision_members where config_revision_id=$1 and file_id=$2",
           [sourceRevisionContext.baseConfigRevisionId, fileId])).rows[0]?.sourceName;
         if (!name || !snapshot.entryFile) throw new ApiError("CONFLICT", "完整原始工程来源已变化，请重新打开源码编辑器。");
+        editedSourceName = name;
         const files = new Map([...snapshot.toolchainFiles].map(([key, file]) => [key, { ...file, fileVersionId: key }]));
         const manifest = { entryFile: snapshot.entryFile, includeSearchPaths: snapshot.includeSearchPaths, overlayOrder: snapshot.overlayOrder,
           files, defines: snapshot.preprocessing?.defines, platformPackageMounts: snapshot.platformPackageMounts };
@@ -592,6 +608,8 @@ async function createCandidateInScope(
         {
           severity: "error",
           code: "parse-failed",
+          ...(error instanceof DtsPreprocessingError && error.hasSourceOffset && error.fileName === editedSourceName
+            ? { line: offsetToLineColumn(source, error.offset).line } : {}),
           message: error instanceof Error ? error.message : "Failed to parse candidate content."
         }
       ];
@@ -678,6 +696,11 @@ async function createCandidateInScope(
   }
 }
 
+function mayReadCandidate(auth: AuthContext, candidate: ProjectParameterFileCandidateDto) {
+  const edit = candidate.sourceRevisionContext?.projectSourceEdit;
+  return !edit || (edit.authorUserId === auth.user.id && canEditParameters(auth, candidate.projectId));
+}
+
 export async function getCandidate(
   db: Queryable,
   auth: AuthContext,
@@ -694,6 +717,7 @@ export async function getCandidate(
       candidateId: input.candidateId
     });
   }
+  if (!mayReadCandidate(auth, candidate)) throw new ApiError("FORBIDDEN", "仅修改人可读取项目源码候选。");
   return candidate;
 }
 
@@ -703,12 +727,13 @@ export async function listCandidates(
   input: { projectId: string; fileId?: string; includeAbandoned?: boolean }
 ): Promise<ProjectParameterFileCandidateDto[]> {
   requireCandidateViewer(auth);
-  return listParameterFileCandidates(db, {
+  const candidates = await listParameterFileCandidates(db, {
     organizationId: parameterOrganizationId(auth),
     projectId: input.projectId,
     fileId: input.fileId,
     includeAbandoned: input.includeAbandoned
   });
+  return candidates.filter(candidate => mayReadCandidate(auth, candidate));
 }
 
 export async function getCandidateImpact(
@@ -762,6 +787,7 @@ export async function abandonCandidate(
       candidateId: input.candidateId
     });
   }
+  if (!mayReadCandidate(auth, existing)) throw new ApiError("FORBIDDEN", "不能放弃他人的项目源码候选。");
   await assertNoCanonicalWorkflowMutation(db, existing, parameterOrganizationId(auth), input.projectId);
   if (!["ready", "blocked", "failed", "stale"].includes(existing.status)) {
     throw new ApiError("VALIDATION_FAILED", "Only ready, blocked, failed, or stale candidates can be abandoned.", {
