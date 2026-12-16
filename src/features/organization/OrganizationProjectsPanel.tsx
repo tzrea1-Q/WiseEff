@@ -1,5 +1,5 @@
 import { useScopeKey } from "@/hooks/useScopeKey";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { resolveParamAdminProjectsReturnPath } from "@/hooks/useParamAdminProjectsSearch";
 import { ORGANIZATION_ADMIN_PROJECTS_PATH } from "@/application/organization/organizationAdminPath";
 import { Button, Tag } from "antd";
@@ -84,6 +84,19 @@ function ProjectRoster({ toolbar, client, projectId, projectName, readOnly }: {
   const [reviewDuties, setReviewDuties] = useState<Map<string, ProjectWorkflowRoleBindingItem> | null>(null);
   const [reviewError, setReviewError] = useState(""), [reviewAttempt, setReviewAttempt] = useState(0);
   const [editing, setEditing] = useState<PermissionTarget | null>(null);
+  const returnFocus = useRef<HTMLElement | null>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+  function openPermissions(target: PermissionTarget) {
+    returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setEditing(target);
+  }
+  // Discarding a draft closes two stacked dialogs. Wait until both release background inertness.
+  useEffect(() => {
+    if (editing || !returnFocus.current) return;
+    const trigger = returnFocus.current;
+    returnFocus.current = null;
+    (trigger.isConnected && trigger !== document.body ? trigger : addButton.current)?.focus();
+  }, [editing]);
   const [bulk, setBulk] = useState(false);
   const [query, setQuery] = useState(""), [statusFilter, setStatusFilter] = useState("all");
   const [scope, setScope] = useState("all");
@@ -131,7 +144,7 @@ function ProjectRoster({ toolbar, client, projectId, projectName, readOnly }: {
   const reviewPlaceholder = reviewDuties ? "未配置审核职责" : reviewError ? "暂不可用" : "加载中…";
   return <><AdminListPage label="项目权限" headerActions={readOnly ? null : <>
     <Button {...actionStyle("outline")} disabled={!members} onClick={() => setBulk(true)}>批量授予项目角色</Button>
-    <Button {...actionStyle("primary")} disabled={loading} onClick={() => setEditing({})}>添加参与者</Button>
+    <Button ref={addButton} {...actionStyle("primary")} disabled={loading} onClick={() => openPermissions({})}>添加参与者</Button>
   </>} headerContent={toolbar} filterBar={
     <ListFilters search={{ ariaLabel: "搜索项目参与者", placeholder: "搜索姓名、用户名或职务", value: query, onValueChange: setQuery }}
       active={filtered} onReset={() => filterBy("all")} matched={visibleMembers.length} total={roster.size} loading={loading && !error}>
@@ -149,7 +162,7 @@ function ProjectRoster({ toolbar, client, projectId, projectName, readOnly }: {
             {item.members.length ? <Button type="link" size="small" aria-pressed={scope === item.key && statusFilter === "active"}
               aria-label={`筛选${item.label}人`} onClick={() => filterBy(scope === item.key && statusFilter === "active" ? "all" : item.key)}>
               {item.members.length} 人</Button> : !readOnly && <Button type="link" size="small" disabled={!members}
-              aria-label={`指定${item.label}人`} onClick={() => setEditing({ duty: item.key })}>指定成员</Button>}
+              aria-label={`指定${item.label}人`} onClick={() => openPermissions({ duty: item.key })}>指定成员</Button>}
           </div>
           {item.members.length ? <p title={item.members.map(person => person.name).join("、")}>
             {item.members.slice(0, 3).map(person => person.name).join("、")}{item.members.length > 3 ? " 等" : ""}
@@ -167,7 +180,7 @@ function ProjectRoster({ toolbar, client, projectId, projectName, readOnly }: {
       </span> },
       { key: "status", header: "账号状态", render: (member) => <Tag data-row-status="" color={member.isActive ? "success" : "default"}>{member.isActive ? "已启用" : "已停用"}</Tag> }
     ] }} emptyState={{ title: filtered ? "没有匹配的参与者" : "暂无项目参与者", message: filtered ? "请调整搜索或筛选条件。" : "组织成员仍可查看项目，管理员可直接管理。" }}
-    rowActions={readOnly ? undefined : (member) => ({ label: `${member.name} 项目参与操作`, primaryAction: { id: "edit", label: "配置权限", disabled: loading, ariaLabel: `配置 ${member.name} 的项目权限`, onSelect: () => setEditing({ member }) }, items: [] })} />
+    rowActions={readOnly ? undefined : (member) => ({ label: `${member.name} 项目参与操作`, primaryAction: { id: "edit", label: "配置权限", disabled: loading, ariaLabel: `配置 ${member.name} 的项目权限`, onSelect: () => openPermissions({ member }) }, items: [] })} />
     {editing && !readOnly && <ProjectPermissionDialog client={client} projectId={projectId} projectName={projectName}
       target={editing} roster={roster} duties={reviewDuties} onMembers={setMembers} onDuties={setReviewDuties}
       onClose={() => setEditing(null)} />}
