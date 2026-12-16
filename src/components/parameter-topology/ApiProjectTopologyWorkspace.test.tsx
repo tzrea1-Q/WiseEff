@@ -245,6 +245,66 @@ async function waitForDtsWorkspace(attribute: "data-config-set-id" | "data-revis
 }
 
 describe("ApiProjectTopologyWorkspace", () => {
+  it.each(["integer", "boolean"])("reviews an initial %s declaration separately from existing binding drafts", async shape => {
+    const binding = { ...TOPOLOGY_TEACHING_BINDINGS[0], id: "default-test", propertyKey: "optional_limit",
+      rawValue: "", effectiveValue: { kind: "empty" }, usesDriverDefault: true, driverDefaultShape: shape };
+    const disabled = { ...binding, id: "default-disabled", logicalNodeId: "logical-mt5788", propertyKey: "disabled_limit" };
+    const topology = createRepository({ listBindings: vi.fn().mockResolvedValue([binding, disabled]),
+      getTopology: async () => ({
+        projectId: "aurora", configSetId: "config", revisionId: "rev-real-1", view: "effective", status: "resolved",
+        nodes: TOPOLOGY_TEACHING_EFFECTIVE_NODES.map(node => node.logicalNodeId === binding.logicalNodeId
+          ? { ...node, parentLogicalNodeId: "logical-amba", enablement: undefined, effects: [] } : node)
+      }) });
+    const rawText = shape === "integer" ? "<0>" : "";
+    const before = "/ {};";
+    const after = before + "\n&sc8562 { optional_limit" + (rawText ? " = " + rawText : "") + "; };";
+    const draft = { fileId: "file", fileName: "overlay.dts", baseVersionId: "base", configRevisionId: "rev-real-1",
+      before, after, beforeValue: null, afterValue: rawText, action: "set" };
+    const prepare = vi.fn().mockResolvedValue(draft);
+    const createCandidate = vi.fn().mockResolvedValue({ id: "candidate", status: "ready" });
+    const submit = vi.fn().mockRejectedValueOnce(new Error("提交失败")).mockResolvedValue({ status: "pending" });
+    const files = createTestParameterFileRepository({ prepareProjectLocalOverride: prepare, createCandidate,
+      getCandidateSourcePreview: vi.fn().mockResolvedValue({ ...draft, configSetId: "config", kind: "source_revision",
+        candidateId: "candidate", proofToken: "proof", canSubmit: true, reviewers: [{ userId: "r", name: "审核人" }] }),
+      submitCandidateSourceReview: submit });
+    const view = render(<ApiProjectTopologyWorkspace projectId="aurora" canEdit topologyRepository={topology}
+      parameterFileRepository={files} listConfigSets={async () => [{ id: "config", name: "default" }]} />);
+    expect(await screen.findByText("驱动默认值")).toBeVisible();
+    expect(screen.queryByText("disabled_limit")).toBeNull();
+    const dialog = within(await openParameterEditor(view.container, /参数详情 optional_limit/));
+    expect(dialog.getByLabelText("当前生效值")).toHaveTextContent("驱动默认值");
+    expect(dialog.queryByText("移除属性")).toBeNull();
+    expect(dialog.queryByText("保存草稿")).toBeNull();
+    const preview = dialog.getByRole("button", { name: "预览首次配置" });
+    expect(preview).toBeDisabled();
+    fireEvent.change(dialog.getByLabelText("修改原因"), { target: { value: "首配" } });
+    if (shape === "integer") {
+      expect(preview).toBeDisabled();
+      const field = dialog.getByLabelText("目标值");
+      expect(field).toHaveValue("");
+      fireEvent.change(field, { target: { value: "0" } });
+    }
+    await waitFor(() => expect(preview).toBeEnabled());
+    fireEvent.click(preview);
+    const confirm = await screen.findByRole("dialog", { name: "核对首次配置" });
+    expect(await within(confirm).findByRole("region", { name: "项目 DTS 修改差异" })).toHaveTextContent("optional_limit");
+    const send = within(confirm).getByRole("button", { name: "提交审核" });
+    await waitFor(() => expect(send).toBeEnabled());
+    const intent = { action: "set", driverDefaultId: binding.id, expectedConfigRevisionId: draft.configRevisionId,
+      logicalNodeId: binding.logicalNodeId, propertyName: binding.propertyKey, rawText };
+    expect(prepare).toHaveBeenCalledWith("aurora", "config", intent);
+    expect(createCandidate).toHaveBeenCalledWith("aurora", expect.objectContaining({ localOverride: intent, intent: "source_revision" }));
+    expect(submit).not.toHaveBeenCalled();
+    fireEvent.click(send);
+    fireEvent.click(await within(confirm).findByRole("button", { name: "重试同一提交" }));
+    expect(await dialog.findByText(/首次配置已提交软件审核/)).toBeVisible();
+    expect(submit).toHaveBeenCalledWith("aurora", "candidate", expect.objectContaining({
+      expectedCurrentVersionId: "base", expectedProofToken: "proof", assignedToUserId: "r", reason: "首配"
+    }));
+    expect(submit.mock.calls[0]).toEqual(submit.mock.calls[1]);
+    expect(topology.createBindingDraft).not.toHaveBeenCalled();
+  });
+
   it("explains missing project editing access without presenting a temporary lock or draft controls", async () => {
     const view = render(<ApiProjectTopologyWorkspace projectId="aurora" canEdit={false} topologyRepository={createRepository()}
       listConfigSets={async () => [{ id: "config-1", name: "default" }]} />);
@@ -291,7 +351,7 @@ describe("ApiProjectTopologyWorkspace", () => {
       expect(topologyRepository.listBindings).not.toHaveBeenCalled();
       fireEvent.click(screen.getByRole("button", { name: /继续未保存修改/ }));
     }
-    await waitFor(() => expect(topologyRepository.listBindings).toHaveBeenCalledWith("aurora", "rev-real-1"));
+    await waitFor(() => expect(topologyRepository.listBindings).toHaveBeenCalledWith("aurora", "rev-real-1", true));
     expect(topologyRepository.getTopology).toHaveBeenCalledWith("aurora", "config-1", "rev-real-1", "effective", { scope: "managed" });
     await waitFor(() => expect(screen.queryByText("加载全部参数")).not.toBeInTheDocument());
     if (action === "resume") {
@@ -325,7 +385,7 @@ describe("ApiProjectTopologyWorkspace", () => {
     fireEvent.click(restore);
     const tray = await screen.findByRole("region", { name: "参数修改提交" });
     expect(within(tray).getByText(value.reason)).toBeVisible();
-    expect(topologyRepository.listBindings).toHaveBeenCalledWith("aurora", "rev-persisted");
+    expect(topologyRepository.listBindings).toHaveBeenCalledWith("aurora", "rev-persisted", true);
   });
 
   it("offers the handoff only for the eligible binding and its effective revision", async () => {
@@ -483,7 +543,7 @@ describe("ApiProjectTopologyWorkspace", () => {
     expect(formatTabs).toHaveClass("view-switch--tabs");
     expect(within(formatTabs).getByRole("tab", { selected: true })).toHaveClass("view-switch__item");
     expect(screen.queryByRole("tab", { name: /JSON 参数/ })).not.toBeInTheDocument();
-    expect(repository.listBindings).toHaveBeenCalledExactlyOnceWith("aurora", "rev-real-1");
+    expect(repository.listBindings).toHaveBeenCalledExactlyOnceWith("aurora", "rev-real-1", true);
     expect(loadProjectParameters).toHaveBeenCalledWith("aurora");
     expect(readProjectBindings).not.toHaveBeenCalled();
     rendered.rerender(<StrictMode><ApiProjectTopologyWorkspace {...props} requestedFormat="json" /></StrictMode>);
@@ -501,7 +561,7 @@ describe("ApiProjectTopologyWorkspace", () => {
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getAllByText(/321/).length).toBeGreaterThan(0);
     expect(within(dialog).getByRole("textbox", { name: "目标值" })).toBeDisabled();
-    expect(repository.listBindings).toHaveBeenCalledWith("aurora", "rev-real-1");
+    expect(repository.listBindings).toHaveBeenCalledWith("aurora", "rev-real-1", true);
     expect(repository.listMappingTasks).toHaveBeenCalledWith("aurora", "rev-real-1");
     expect(repository.createBindingDraft).not.toHaveBeenCalled();
   });
@@ -636,7 +696,7 @@ describe("ApiProjectTopologyWorkspace", () => {
     const rendered = render(<ApiProjectTopologyWorkspace {...props} />);
 
     expect(await screen.findByText("关联参数在当前项目中不可用。")).toBeInTheDocument();
-    await waitFor(() => expect(repository.listBindings).toHaveBeenCalledWith("aurora", "rev-real-1"));
+    await waitFor(() => expect(repository.listBindings).toHaveBeenCalledWith("aurora", "rev-real-1", true));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.queryByRole("tab", { name: /JSON 参数/ })).not.toBeInTheDocument();
     rendered.rerender(<ApiProjectTopologyWorkspace {...props} requestedFormat="json" />);
@@ -764,7 +824,7 @@ describe("ApiProjectTopologyWorkspace", () => {
     expect(listConfigSets).toHaveBeenCalledWith("aurora");
     expect(repository.getTopology).toHaveBeenCalledTimes(1);
     expect(repository.getTopology).toHaveBeenCalledWith("aurora", "dcs-default-aurora", "current", "effective", { scope: "managed" });
-    expect(repository.listBindings).toHaveBeenCalledWith("aurora", "rev-real-1");
+    expect(repository.listBindings).toHaveBeenCalledWith("aurora", "rev-real-1", true);
     expect(within(workspace).getByRole("treeitem", { name: /未分类 · sc8562/ })).toBeVisible();
   });
 

@@ -29,6 +29,17 @@ type Case = {
 };
 
 describe("DTS reload value comparisons", () => {
+  it.each(["boolean", "empty"])("requires an explicit first declaration of a %s property", kind => {
+    const candidate = { ...target({ kind }), usesDriverDefault: true };
+    for (const invalid of ["", " ", "false", "/delete-property/"]) {
+      expect(hasMeaningfulDebugChange(invalid, null, { kind })).toBe(false);
+      expect(validateDebugValue(invalid, candidate)).not.toBeNull();
+    }
+    expect(hasMeaningfulDebugChange("true", null, { kind })).toBe(true);
+    expect(validateDebugValue("true", candidate)).toBeNull();
+    expect(hasMeaningfulDebugChange("true", "", { kind })).toBe(false);
+  });
+
   it("ignores layout and comments without losing string contents, order, or cell groups", () => {
     const baseline = '"a  b",  "x,y",\n\t"0x10", "4"';
     expect(hasMeaningfulDebugChange('"a  b", "x,y", /* note */ "0x10","4"', baseline, { kind: "string-list" })).toBe(false);

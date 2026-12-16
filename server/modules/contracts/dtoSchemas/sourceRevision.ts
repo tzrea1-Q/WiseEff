@@ -9,7 +9,7 @@ const reason = z.string().trim().min(1).max(2000);
 export const projectLocalOverrideRequestSchema = z.object({
   expectedConfigRevisionId: id, logicalNodeId: id, propertyName: id.max(240),
   action: z.enum(["set", "remove-override", "delete-property", "enable-node", "disable-node", "remove-status-override", "delete-node"]), rawText: z.string().max(1024 * 1024).optional(),
-  propertyOccurrenceId: id.optional(), targetFileId: id.optional()
+  propertyOccurrenceId: id.optional(), targetFileId: id.optional(), driverDefaultId: id.max(160).optional()
 }).strict();
 export const projectLocalOverrideResponseSchema = z.object({ item: z.object({
   fileId: id, fileName: id, baseVersionId: id, configRevisionId: id,

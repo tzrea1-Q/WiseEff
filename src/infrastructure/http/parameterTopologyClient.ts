@@ -36,6 +36,8 @@ type ApiClient = ReturnType<typeof createApiClient>;
 
 export type ProjectBindingDto = {
   id: string;
+  usesDriverDefault?: boolean;
+  driverDefaultShape?: string;
   parameterSpecId: string;
   parameterSpecVersionId: string;
   /** Canonical Catalog identity; legacy spec fields above remain wire aliases. */
@@ -138,8 +140,9 @@ function appendQuery(path: string, params: URLSearchParams) {
   return query ? `${path}?${query}` : path;
 }
 
-function buildBindingsPath(projectId: string, revisionId: string) {
+function buildBindingsPath(projectId: string, revisionId: string, includeDriverDefaults?: boolean) {
   const params = new URLSearchParams({ revisionId });
+  if (includeDriverDefaults) params.set("includeDriverDefaults", "true");
   return appendQuery(
     `/api/v2/projects/${encodeURIComponent(projectId)}/parameter-bindings`,
     params,
@@ -187,6 +190,7 @@ export function bindingFromDto(
 ): ProjectParameterBinding {
   return {
     id: dto.id,
+    ...(dto.usesDriverDefault ? { usesDriverDefault: true, driverDefaultShape: dto.driverDefaultShape } : {}),
     parameterSpecId: dto.parameterSpecId,
     parameterSpecVersionId: dto.parameterSpecVersionId,
     ...(dto.definitionId !== undefined ? { definitionId: dto.definitionId } : {}),
@@ -518,9 +522,9 @@ export function createHttpParameterTopologyRepository(
       }
       return { ...item, bindings: item.bindings.map(bindingFromDto) };
     },
-    async listBindings(projectId, revisionId) {
+    async listBindings(projectId, revisionId, includeDriverDefaults) {
       const response = await apiClient.get<ItemsEnvelope<ProjectBindingDto>>(
-        buildBindingsPath(projectId, revisionId),
+        buildBindingsPath(projectId, revisionId, includeDriverDefaults),
       );
       return response.items.map(bindingFromDto);
     },

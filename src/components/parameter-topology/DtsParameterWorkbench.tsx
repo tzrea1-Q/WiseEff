@@ -22,6 +22,7 @@ import {
   reportUnsavedParameterWork
 } from "@/application/parameters/unsavedParameterWork";
 import type { DtsWorkbenchTreeNode } from "@/application/parameters/buildDtsTopologyTree";
+import type { ParameterFileRepository } from "@/application/ports/ParameterFileRepository";
 import type {
   BindingHistoryEntry,
   CanonicalDtsDefinitionDetail,
@@ -88,6 +89,7 @@ export type DtsParameterWorkbenchProps = {
   onEditBinding?: (bindingId: string) => void;
   onStartDtsReload?: (bindingId: string) => void;
   reloadableRevisions?: ReadonlyMap<string, string>;
+  defaultReviewRepository?: ParameterFileRepository;
   onCreateDraft?: (input: {
     bindingId: string;
     rawValue: string;
@@ -282,6 +284,7 @@ export function DtsParameterWorkbench({
   onStartDtsReload,
   reloadableRevisions,
   onCreateDraft,
+  defaultReviewRepository,
   onEditNodeEnablement,
   loadBindingHistory,
   loadNodeEffects,
@@ -808,13 +811,17 @@ export function DtsParameterWorkbench({
       ) : null}
       {selectedRow ? (
         <DtsBindingDetailDialog
-          key={selectedRow.bindingId}
+          key={selectedRow.usesDriverDefault ? JSON.stringify([selectedRow.bindingId, revisionId, configSetId]) : selectedRow.bindingId}
           row={selectedRow}
           loadNodeEffects={loadNodeEffects}
           organizationId={organizationId}
           canEdit={canEdit && Boolean(onCreateDraft)}
-          loadBindingHistory={loadBindingHistory}
-          loadBindingCompare={loadBindingCompare}
+          loadBindingHistory={selectedRow.usesDriverDefault ? undefined : loadBindingHistory}
+          loadBindingCompare={selectedRow.usesDriverDefault ? undefined : loadBindingCompare}
+          defaultReview={selectedRow.usesDriverDefault && projectId && configSetId && revisionId && defaultReviewRepository
+            ? { projectId, configSetId, revisionId, repository: defaultReviewRepository,
+                hasDrafts: pendingDrafts.some(draft => draft.baseRevisionId === revisionId || rowsByBindingId.has(draft.projectParameterBindingId)) }
+            : undefined}
           baseProjectId={projectId ?? "current"}
           baseProjectName={projectName || projectId || "当前项目"}
           specDetail={specDetail}
@@ -829,7 +836,7 @@ export function DtsParameterWorkbench({
           hasSavedDraft={draftBindingIds.has(selectedRow.bindingId) || Boolean(localDraftBag[selectedRow.bindingId]?.saved)}
           onDraftChange={onCreateDraft ? next => updateEdit(selectedRow.bindingId, next) : undefined}
           onResetDraft={() => setLocalDraftBag(current => { const next = { ...current }; delete next[selectedRow.bindingId]; return next; })}
-          onSaveDraft={onCreateDraft ? async input => {
+          onSaveDraft={!selectedRow.usesDriverDefault && onCreateDraft ? async input => {
             const result = await onCreateDraft(input);
             if (result.valid) setLocalDraftBag(current => {
               const local = current[input.bindingId];

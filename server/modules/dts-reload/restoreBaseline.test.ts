@@ -324,6 +324,22 @@ describe("startRestoreBaselineRun", () => {
     expect(calls.some(({ text }) => /delete from dts_reload_device_residue/i.test(text))).toBe(false);
   });
 
+  it("requires reboot instead of inventing a baseline for a driver default", async () => {
+    const { db, calls, inserts } = createRestoreDb({
+      residue: {
+        organization_id: "org-1", device_id: "bridge:lab-1", project_id: "project-1",
+        source_run_id: "run-residue", recorded_at: "2026-08-10T00:00:00.000Z",
+        parameters: [{ bindingId: "default-1", propertyKey: "watchdog_time",
+          nodePath: "/amba/i2c@1/dev@6E", baselineValue: null, debugValue: "<7000>" }]
+      }
+    });
+    await expect(startRestoreBaselineRun(db, objectStore(), auth(), {
+      projectId: "project-1", deviceId: "bridge:lab-1"
+    })).rejects.toMatchObject({ details: { code: "reload-residue-baseline-missing" } });
+    expect(inserts).toEqual([]);
+    expect(calls.some(({ text }) => /delete from dts_reload_device_residue/i.test(text))).toBe(false);
+  });
+
   it("rejects residue from another project", async () => {
     const { db } = createRestoreDb({
       residue: {

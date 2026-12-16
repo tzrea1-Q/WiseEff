@@ -10,6 +10,7 @@ import type { DtsReloadCandidate } from "@/domain/dtsReload/types";
 import type { TreeFilterNode } from "@/domain/tree-filter/treeFilter";
 import { candidateModuleLabel } from "@/features/dts-reload/dtsReloadPresentation";
 import { hasMeaningfulDebugChange } from "@/domain/dtsReload/debugValue";
+import { DRIVER_DEFAULT_LABEL } from "@/domain/parameter-topology/formatDtsRawValueForUi";
 
 import "./dts-reload-candidate-table.css";
 
@@ -68,6 +69,17 @@ export function DtsReloadCandidateTable({
   onEdit,
   pageSize = DTS_RELOAD_CANDIDATE_PAGE_SIZE
 }: DtsReloadCandidateTableProps) {
+  const firstPath = new Map<string, string>();
+  const multiplePaths = new Set<string>();
+  for (const row of rows) {
+    if (!row.nodePath) continue;
+    if (!firstPath.has(row.propertyKey)) firstPath.set(row.propertyKey, row.nodePath);
+    else if (firstPath.get(row.propertyKey) !== row.nodePath) multiplePaths.add(row.propertyKey);
+  }
+  const instance = (candidate: DtsReloadCandidate) =>
+    multiplePaths.has(candidate.propertyKey) ? candidate.nodePath : null;
+  const actionName = (candidate: DtsReloadCandidate) =>
+    [candidateName(candidate), instance(candidate)].filter(Boolean).join(" · ");
   const columns: Column<DtsReloadCandidate>[] = [
     {
       key: "select",
@@ -77,7 +89,7 @@ export function DtsReloadCandidateTable({
       render: (candidate) => (
         <Checkbox
           data-binding-id={candidate.bindingId}
-          aria-label={`选择 ${candidateName(candidate)}`}
+          aria-label={`选择 ${actionName(candidate)}`}
           checked={selectedBindingIds.includes(candidate.bindingId)}
           disabled={!canSelect}
           onChange={() => onToggle(candidate.bindingId)}
@@ -127,7 +139,11 @@ export function DtsReloadCandidateTable({
       ),
       render: (candidate) => {
         const label = candidateModuleLabel(candidate);
-        return <span title={label}>{label}</span>;
+        const path = instance(candidate);
+        return path ? <div className="dts-reload-candidate-table__identity">
+          <span title={label}>{label}</span>
+          <small title={path} dir="rtl"><bdi dir="ltr">{path}</bdi></small>
+        </div> : <span title={label}>{label}</span>;
       }
     },
     {
@@ -140,9 +156,9 @@ export function DtsReloadCandidateTable({
         const debugValue = debugValues[candidate.bindingId] ?? candidate.baselineValue ?? "";
         const changed = selected && hasMeaningfulDebugChange(debugValue, candidate.baselineValue, candidate.resolvedValueShape);
         return <div className="dts-reload-candidate-table__values">
-          <code title={candidate.baselineValue ?? undefined}>{candidate.baselineValue ?? "—"}</code>
+          <code title={candidate.baselineValue ?? undefined}>{candidate.usesDriverDefault ? DRIVER_DEFAULT_LABEL : candidate.baselineValue ?? "—"}</code>
           {selected ? <>
-            <code title={debugValue} className={changed ? "is-changed" : undefined}>→ {debugValue || "（空属性）"}</code>
+            <code title={debugValue} className={changed ? "is-changed" : undefined}>→ {debugValue || (candidate.usesDriverDefault ? "待输入" : "（空属性）")}</code>
             <small>{changed ? "本轮已修改" : "本轮未修改"}</small>
           </> : null}
         </div>;
@@ -183,7 +199,7 @@ export function DtsReloadCandidateTable({
         renderRowActions={(candidate) => (
             <Button {...actionStyle("outline")} htmlType="button"
               className="dts-parameter-workbench-table__icon-action dts-reload-candidate-table__edit"
-              aria-label={`编辑 ${candidateName(candidate)}`}
+              aria-label={`编辑 ${actionName(candidate)}`}
               title="编辑参数"
               onClick={(event) => {
                 event.currentTarget.focus();

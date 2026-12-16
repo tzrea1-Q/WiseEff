@@ -11,6 +11,10 @@ import { loadExactSourceRevisionForProof } from "./sourceVersion";
 import { loadDtsPlatformMounts } from "../parameter-topology/platformComposition";
 import { requireCurrentSourceEditor, sourceRevisionDigest } from "./sourceRevisionService";
 import { canAdminParameters } from "../parameter-kernel/policy";
+import { listDriverDefaults, readDefinitionContent } from "../parameter-bindings/queries/driverDefaults";
+import { DefinitionRevisionId, ParameterDefinitionId } from "../parameter-catalog-contract";
+import { checkDtsPropertyValue } from "./catalogDtsProperties";
+import { appendProjectParameter, nextOverlayFragment, writableParameterFile } from "./canonicalProjectOverlay";
 import { findCurrentSourceBindingId, readOwnedCurrentBinding, loadOwnedProjectValueSourcePin } from "../parameter-bindings/values";
 import { assertTrustedSensitiveNodeWriteAllowed } from "../parameter-kernel/sensitiveNode";
 import { canonicalizeLogicalNodeCompatible } from "../parameter-topology/writeLock";
@@ -54,22 +58,42 @@ export async function prepareProjectLocalOverride(db: Database, storage: ObjectS
     const first = (await tx.query<{ file_id: string; file_version_id: string }>(`select file_id,file_version_id
       from public.dts_config_revision_members where config_revision_id=$1 order by sort_order,id limit 1`, [current.id])).rows[0];
     if (!node || !first) throw new ApiError("NOT_FOUND", "此配置修订中没有所选节点。");
+    if (input.driverDefaultId && (input.action !== "set" || input.rawText === undefined
+      || input.targetFileId !== undefined || input.propertyOccurrenceId !== undefined)) {
+      throw new ApiError("VALIDATION_FAILED", "首次赋值只接受参数值，写入文件由项目覆盖顺序决定。");
+    }
     const bindingId = nodeOperation ? null : await findCurrentSourceBindingId(tx, { organizationId, projectId: input.projectId,
       configSetId: input.configSetId, logicalNodeId: input.logicalNodeId, propertyName: input.propertyName });
+    // A missing property has no Binding or source pin. Re-prove the selected catalog
+    // definition on this exact enabled instance every time the patch is rebuilt.
+    const driverDefault = input.driverDefaultId ? (await listDriverDefaults(tx, {
+      organizationId, projectId: input.projectId, configSetId: input.configSetId, logicalNodeId: input.logicalNodeId,
+      bindingIds: [input.driverDefaultId]
+    }))[0] : undefined;
+    if (input.driverDefaultId && (bindingId || !driverDefault || driverDefault.binding_id !== input.driverDefaultId
+      || driverDefault.config_revision_id !== current.id || driverDefault.node_path !== node.node_locator
+      || driverDefault.property_key !== input.propertyName)) {
+      throw new ApiError("CONFLICT", "参数已配置或驱动定义已变化，请刷新项目参数后重试。", { reason: "driver-default-stale" });
+    }
     const matched = bindingId ? await readOwnedCurrentBinding(tx, { organizationId, projectId: input.projectId, bindingId }) : null;
     const pin = matched?.status === "current" ? await loadOwnedProjectValueSourcePin(tx, { organizationId, projectId: input.projectId,
       bindingId: matched.binding.id, projectValueId: matched.binding.currentValueId }) : null;
     const binding = matched?.status === "current" && pin?.valueState === "present" && pin.configRevisionId === current.id
       ? { bindingId: matched.binding.id, definitionId: matched.binding.definitionId, oldValueId: matched.binding.currentValueId, sourcePinId: pin.sourcePinId } : undefined;
-    if (!canAdminParameters(auth) && !binding && !nodeOperation) throw new ApiError("FORBIDDEN", "此属性没有可编辑的正式参数关联，请由有权限的管理员通过项目原始源码修正。", { reason: "local-override-binding-required" });
+    if (!canAdminParameters(auth) && !binding && !nodeOperation && !driverDefault) throw new ApiError("FORBIDDEN", "此属性没有可编辑的正式参数关联，请由有权限的管理员通过项目原始源码修正。", { reason: "local-override-binding-required" });
     const exact = await loadExactSourceRevisionForProof(tx, storage, { organizationId, projectId: input.projectId,
       configSetId: input.configSetId, configRevisionId: current.id, fileId: first.file_id, fileVersionId: first.file_version_id });
     const { revision, members } = exact;
     const platformPackageMounts = await loadDtsPlatformMounts(tx, organizationId, revision.platformVersionId, current.id);
     if (!revision.entryFile) throw new ApiError("CONFLICT", "配置缺少真实项目入口。");
     const files = new Map(members.filter(member => member.format === "dts").map(member => [member.sourceName, { content: member.content, fileVersionId: member.fileVersionId }]));
+    const destination = driverDefault ? writableParameterFile({ ...revision, members }) : undefined;
+    let nextFragment: number | undefined;
     const resolve = () => resolveDtsConfigSetAsync({ entryFile: revision.entryFile!, includeSearchPaths: revision.includeSearchPaths,
-      defines: revision.preprocessing?.defines, platformPackageMounts,
+      defines: revision.preprocessing?.defines ?? revision.declaredBuildInputs?.defines, platformPackageMounts,
+      onExplicitOverlay(name, roots) {
+        if (name === destination?.sourceName) nextFragment = nextOverlayFragment(roots);
+      },
       overlayOrder: revision.overlayOrder, requireExactOrigins: true, files });
     const beforeGraph = await resolve();
     if (beforeGraph.diagnostics.some(row => row.severity === "error")) throw new ApiError("CONFLICT", "配置来源无法精确解析，请打开项目原始源码修正。", { reason: "override-origin-ambiguous" });
@@ -83,14 +107,15 @@ export async function prepareProjectLocalOverride(db: Database, storage: ObjectS
       { projectId: input.projectId, nodePath: node.node_locator, subtree: nodeOperation }, security);
     const origin = property?.sourceChain.at(-1);
     const originMember = members.find(member => member.sourceName === origin?.fileName);
-    if (!nodeOperation && (!property || property.deleted || !originMember)) throw new ApiError("CONFLICT", "所选属性没有可覆盖的生效声明。");
+    if (driverDefault && property) throw new ApiError("CONFLICT", "此属性已有配置或删除声明，请刷新项目参数。");
+    if (!driverDefault && !nodeOperation && (!property || property.deleted || !originMember)) throw new ApiError("CONFLICT", "所选属性没有可覆盖的生效声明。");
     const removeOverride = input.action === "remove-override" || input.action === "remove-status-override";
     const privateOrigin = originMember && !originMember.sharedReference && !(revision.platformVersionId && originMember.role === "base");
-    const target = removeOverride ? originMember
+    const target = destination ?? (removeOverride ? originMember
       : input.targetFileId ? members.find(member => member.fileId === input.targetFileId)
       : privateOrigin && input.action !== "delete-node" ? originMember
       : [...revision.overlayOrder].reverse().map(name => members.find(member => member.sourceName === name && !member.sharedReference)).find(Boolean)
-        ?? members.find(member => member.sourceName === revision.entryFile && !member.sharedReference);
+        ?? members.find(member => member.sourceName === revision.entryFile && !member.sharedReference));
     if (!target || target.format !== "dts" || target.sharedReference || /\.(h|hpp)$/u.test(target.sourceName)) {
       throw new ApiError("CONFLICT", "请在配置组成中提供项目自有 DTS 入口或覆盖成员后重试。", { reason: "project-override-target-required" });
     }
@@ -105,12 +130,22 @@ export async function prepareProjectLocalOverride(db: Database, storage: ObjectS
       order by effect.source_order desc limit 1`, [current.id, input.logicalNodeId, input.propertyName])).rows[0];
     if (input.propertyOccurrenceId && physical?.id !== input.propertyOccurrenceId) throw new ApiError("CONFLICT", "属性来源已变化，请重新选择。");
     const rawText = input.action === "enable-node" ? '"okay"' : input.action === "disable-node" ? '"disabled"' : input.rawText ?? "";
+    const declaration = `${input.propertyName}${rawText.trim() ? ` = ${rawText}` : ""};`;
     if (input.action === "set") {
-      let check;
-      try { check = parseDts(`/ { ${input.propertyName}${rawText.trim() ? ` = ${rawText}` : ""}; };`).topLevel[0]?.children; }
+      let probe;
+      try { probe = parseDts(`/ { ${declaration} };`); }
       catch { throw new ApiError("VALIDATION_FAILED", "请输入单个有效的 DTS 属性值。"); }
-      if (check?.length !== 1 || check[0]?.kind !== "property" || check[0].name !== input.propertyName || check[0].rawText.trim() !== rawText.trim()) {
+      const check = probe.topLevel[0]?.children;
+      if (probe.topLevel.length !== 1 || probe.directives.length || check?.length !== 1 || check[0]?.kind !== "property"
+        || check[0].name !== input.propertyName || check[0].rawText.trim() !== rawText.trim()) {
         throw new ApiError("VALIDATION_FAILED", "请输入单个有效的 DTS 属性值。");
+      }
+      if (driverDefault) {
+        const result = checkDtsPropertyValue(input.propertyName, rawText, {
+          id: DefinitionRevisionId(driverDefault.definition_revision_id), definitionId: ParameterDefinitionId(driverDefault.definition_id),
+          content: readDefinitionContent(driverDefault.definition_content)
+        });
+        if (!result.ok) throw new ApiError("VALIDATION_FAILED", result.message, { reason: result.code });
       }
     }
     const sameOrigin = input.action !== "delete-node" && !property?.deleted && target.fileId === originMember?.fileId;
@@ -120,7 +155,8 @@ export async function prepareProjectLocalOverride(db: Database, storage: ObjectS
     const patch = { propertyKey: input.propertyName, rawText, action: action as "set" | "delete" | "remove-override", targetRef: `{${node.node_locator}}` };
     const parent = node.node_locator.slice(0, node.node_locator.lastIndexOf("/")) || "/";
     const segment = node.node_locator.slice(node.node_locator.lastIndexOf("/") + 1);
-    const after = input.action === "delete-node" ? `${before}\n&{${parent}} {\n\t/delete-node/ ${segment};\n};\n`
+    const after = driverDefault ? appendProjectParameter(before, node.node_locator, declaration, nextFragment)
+      : input.action === "delete-node" ? `${before}\n&{${parent}} {\n\t/delete-node/ ${segment};\n};\n`
       : sameOrigin ? ensureOverlayProperty(before, { ...patch, expectedChecksum: sourceRevisionDigest(Buffer.from(before)),
       occurrenceSpan: origin!.origin!, expectedRawText: origin!.rawText,
       preparedDocument: beforeGraph.preprocessing?.originalDocuments.get(target.sourceName) })
@@ -140,7 +176,8 @@ export async function prepareProjectLocalOverride(db: Database, storage: ObjectS
     return { fileId: target.fileId, fileName: file.fileName, baseVersionId: target.fileVersionId, configRevisionId: current.id,
       before, after, beforeValue: property && !property.deleted ? property.rawText : null,
       afterValue: input.action !== "delete-node" && afterProperty && !afterProperty.deleted ? afterProperty.rawText : null,
-      action: input.action, binding: nodeOperation ? undefined : binding, nodeOperation };
+      action: input.action, binding: nodeOperation ? undefined : binding, nodeOperation,
+      driverDefault: driverDefault ? { definitionId: driverDefault.definition_id, definitionRevisionId: driverDefault.definition_revision_id } : undefined };
   };
   return inTransaction ? prepare(db) : db.transaction(prepare);
 }

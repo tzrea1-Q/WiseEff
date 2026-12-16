@@ -54,6 +54,7 @@ export type ReloadWritebackSourcePin = {
 };
 
 export interface ReloadCandidateDto {
+  usesDriverDefault?: true;
   bindingId: string;
   projectId: string;
   propertyKey: string;
@@ -242,6 +243,7 @@ export interface ReloadSnapshotDto {
 }
 
 export interface ReloadRunTargetDto {
+  usesDriverDefault?: true;
   bindingId: string;
   nodePath: string;
   propertyKey: string;

@@ -1,5 +1,7 @@
 import type { ParameterBindingValue } from "./types";
 
+export const DRIVER_DEFAULT_LABEL = "驱动默认值";
+
 /**
  * Present DTS property raw text for UI (detail, editor, diff).
  * Source CST spans often keep board-file indentation (tabs/spaces after newlines);

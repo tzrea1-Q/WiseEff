@@ -29,6 +29,7 @@ export type DtsReloadCandidate = {
   nodePath: string | null;
   compatible?: string | null;
   baselineValue: string | null;
+  usesDriverDefault?: boolean;
   /** Spec documentation, then description — shown as 参数含义 in the edit sheet. */
   description: string | null;
   /** Raw catalog shape kind, kept for display. */
@@ -168,6 +169,7 @@ export type DtsReloadRun = {
     propertyKey: string;
     baselineValue: string | null;
     debugValue: string;
+    usesDriverDefault?: boolean;
     canonicalBindingId?: string | null;
     canonicalDefinitionId?: string | null;
     canonicalDefinitionRevisionId?: string | null;

@@ -4,11 +4,13 @@ import { renderDtsValue, type DtsValue } from "../dts";
 export type DebugOverlayTarget = {
   /** Absolute device-tree path with unit addresses and exact case preserved. */
   nodePath: string;
-  properties: Array<{ name: string; value: DtsValue; deleteProperty?: boolean }>;
+  properties: Array<{ name: string; value: DtsValue; deleteProperty?: boolean; usesDriverDefault?: true }>;
 };
 
 /** One property binding before node grouping — several may share a node path. */
 export type DebugOverlayPropertyBinding = {
+  /** Set only after resolving a missing property on an enabled project node. */
+  usesDriverDefault?: true;
   nodePath: string;
   propertyKey: string;
   value: DtsValue;
@@ -32,26 +34,22 @@ export function groupDebugOverlayTargets(
   const indexByPath = new Map<string, number>();
 
   for (const binding of bindings) {
+    const property = {
+      name: binding.propertyKey,
+      value: binding.value,
+      ...(binding.usesDriverDefault ? { usesDriverDefault: true as const } : {}),
+      ...(binding.deleteProperty ? { deleteProperty: true } : {})
+    };
     const existing = indexByPath.get(binding.nodePath);
     if (existing === undefined) {
       indexByPath.set(binding.nodePath, targets.length);
       targets.push({
         nodePath: binding.nodePath,
-        properties: [
-          {
-            name: binding.propertyKey,
-            value: binding.value,
-            ...(binding.deleteProperty ? { deleteProperty: true } : {})
-          }
-        ]
+        properties: [property]
       });
       continue;
     }
-    targets[existing]!.properties.push({
-      name: binding.propertyKey,
-      value: binding.value,
-      ...(binding.deleteProperty ? { deleteProperty: true } : {})
-    });
+    targets[existing]!.properties.push(property);
   }
 
   return targets;

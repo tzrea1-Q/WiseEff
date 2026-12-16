@@ -41,7 +41,8 @@ export async function* registeredDtsProperties(
   }
 }
 
-export function checkDtsPropertyValue(name: string, rawText: string, definition: DefinitionRevisionSnapshot) {
+export function checkDtsPropertyValue(name: string, rawText: string,
+  definition: Pick<DefinitionRevisionSnapshot, "definitionId" | "id" | "content">) {
   let payload: ReturnType<typeof rawTextToPayload> | undefined;
   try {
     payload = rawTextToPayload(name, rawText);

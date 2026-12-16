@@ -84,6 +84,7 @@ const surfaces = new Set([
   "src/components/parameter-admin-next/SubjectRecognitionDialog.tsx",
   "src/components/parameter-topology/ApiProjectTopologyWorkspace.tsx",
   "src/components/parameter-topology/BindingDetailPanel.tsx",
+  "src/components/parameter-topology/DriverDefaultReview.tsx",
   "src/components/parameter-topology/DtsBindingCompareDialog.tsx",
   "src/components/parameter-topology/DtsBindingDetailDialog.tsx",
   "src/components/parameter-topology/DtsBindingDraftTray.tsx",

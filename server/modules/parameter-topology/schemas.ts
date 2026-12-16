@@ -61,6 +61,8 @@ export const projectBindingValueSchema = z.union([
 
 export const projectBindingDtoSchema = z.object({
   id: z.string(),
+  usesDriverDefault: z.literal(true).optional(),
+  driverDefaultShape: z.string().optional(),
   parameterSpecId: z.string(),
   parameterSpecVersionId: z.string(),
   definitionId: z.string().optional(),
@@ -132,6 +134,7 @@ export const projectBindingsParamsSchema = z.object({
 });
 
 export const projectBindingsQuerySchema = z.object({
+  includeDriverDefaults: z.enum(["true", "false"]).optional(),
   revisionId: nonEmptyString.optional()
 });
 

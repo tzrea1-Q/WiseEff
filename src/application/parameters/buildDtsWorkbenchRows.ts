@@ -21,6 +21,7 @@ import {
   type ParameterModuleRegistry
 } from "@/domain/parameter-topology/moduleRegistry";
 import { isParameterSurfaceRow } from "@/domain/parameter-topology/parameterSurface";
+import { DRIVER_DEFAULT_LABEL } from "@/domain/parameter-topology/formatDtsRawValueForUi";
 
 export type BuildDtsWorkbenchRowsInput = {
   projectId: string;
@@ -250,7 +251,9 @@ export function buildDtsWorkbenchRows({
       effectiveNode?.unitAddress ??
       source.node?.unitAddress ??
       null;
-    const valueShapeSummary = summarizeDtsValue(binding.effectiveValue);
+    const valueShapeSummary = binding.usesDriverDefault
+      ? `${DRIVER_DEFAULT_LABEL} · 未配置 · default · ${binding.driverDefaultShape ?? "DTS"}`
+      : summarizeDtsValue(binding.effectiveValue);
     const mappingOpen = binding.logicalNodeId ? openMappingLogicalIds.has(binding.logicalNodeId) : false;
     const governanceState = resolveGovernanceState(binding, mappingOpen);
     // Phase 2 §5.1: the persisted binding.moduleId is the browse source of truth — never
@@ -285,6 +288,7 @@ export function buildDtsWorkbenchRows({
 
     return {
       bindingId: binding.id,
+      ...(binding.usesDriverDefault ? { usesDriverDefault: true, driverDefaultShape: binding.driverDefaultShape } : {}),
       parameterSpecId: binding.parameterSpecId,
       parameterSpecVersionId: binding.parameterSpecVersionId,
       definitionId: binding.definitionId ?? binding.parameterSpecId,
