@@ -248,7 +248,7 @@
   gap: var(--space-3);
   width: 100%;
   min-height: 68px;
-  padding: 13px var(--space-3) 13px var(--space-3-5);
+  padding: var(--space-tight-3-5) var(--space-3) var(--space-tight-3-5) var(--space-3-5);
   color: var(--text);
   background: var(--surface);
   border: 1px solid #e2e8f4;
@@ -260,14 +260,14 @@
 
 [data-slot="button"].project-parameter-list-row.selected,
 [data-slot="button"].project-parameter-list-row:hover {
-  background-color: #eef4ff;
+  background-color: var(--canvas-selection);
   border-color: color-mix(in srgb, var(--accent) 28%, transparent);
 }
 
 [data-slot="button"].project-parameter-list-row.selected {
-  background-color: #eef4ff;
+  background-color: var(--canvas-selection);
   border-color: color-mix(in srgb, var(--accent) 28%, transparent);
-  box-shadow: inset 3px 0 0 var(--app-primary);
+  box-shadow: var(--shadow-status-accent);
 }
 
 .project-parameter-list-row strong {
@@ -283,7 +283,7 @@
 
 .project-parameter-list-row small {
   display: block;
-  margin-top: 5px;
+  margin-top: var(--space-tight-1-5);
   color: var(--app-muted);
   font-size: var(--text-xs);
   font-weight: 700;
@@ -727,8 +727,8 @@
 .device-pill {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
-  padding: 9px var(--space-3);
+  gap: var(--space-tight-2-5);
+  padding: var(--space-tight-2-5) var(--space-3);
   background: var(--surface);
   border: 1px solid var(--outline);
   border-radius: var(--radius-full);

@@ -25,6 +25,11 @@
   --text-lg: 16px;
   --text-xl: 20px;
   --text-2xl: 24px;
+  /* Relative text in editors and topology views follows the user's root size. */
+  --text-rem-xs: 0.6875rem;
+  --text-rem-sm: 0.75rem;
+  --text-rem-base: 0.8125rem;
+  --text-rem-md: 0.875rem;
   --leading-xs: 16px;
   --leading-sm: 18px;
   --leading-base: 20px;
@@ -50,11 +55,20 @@
   --dts-palette-border: #dbe3ef;
   --dts-palette-divider: #e8edf4;
   --dts-palette-track: #d5e0ef;
+  --dts-palette-scroll-track: #e7eef8;
+  --dts-palette-caption: #6b7c93;
+  --dts-palette-row-border: #edf1f6;
+  --dts-palette-hover-border: #c8dcf7;
+  --dts-palette-selected-border: #9ec0ef;
   --neutral-50: #f8fafc;
+  --neutral-100: #eef2f7;
   --neutral-400: #94a3b8;
   --neutral-600: #475569;
   --navy-ink: #101c2d;
   --navy-muted: #5a6b82;
+  --canvas-blue: #edf4ff;
+  --canvas-selection: #eef4ff;
+  --canvas-accent-border: #b2c5ff;
   --canvas-tint: #f4f7ff;
   --canvas-pale: #fbfcff;
   --blue-700: #1d4ed8;
@@ -123,9 +137,20 @@
   --space-5: 20px;
   --space-6: 24px;
   --space-8: 32px;
+  --space-9: 36px;
   --space-10: 40px;
+  --space-10-5: 42px;
+  --space-11: 44px;
   --space-12: 48px;
+  --space-14: 56px;
   --space-16: 64px;
+  /* Tight padding and adjacent gaps leave one hairline inside the grid. */
+  --space-tight-1: calc(var(--space-1) - var(--stroke-hairline));
+  --space-tight-1-5: calc(var(--space-1-5) - var(--stroke-hairline));
+  --space-tight-2: calc(var(--space-2) - var(--stroke-hairline));
+  --space-tight-2-5: calc(var(--space-2-5) - var(--stroke-hairline));
+  --space-tight-3: calc(var(--space-3) - var(--stroke-hairline));
+  --space-tight-3-5: calc(var(--space-3-5) - var(--stroke-hairline));
   --control-height-sm: 28px;
   --control-height-md: var(--space-8);
   --control-height-lg: 36px;
@@ -148,7 +173,10 @@
   --radius-panel: 14px;
   --radius-window: 16px;
   --shadow-focus-soft: 0 0 0 3px color-mix(in srgb, var(--accent) 10%, transparent);
-  --ring-outline: 0 0 0 2px var(--ring);
+  --radius-detail: 4px;
+  --radius-inner-md: calc(var(--radius-md) - var(--stroke-hairline));
+  --radius-inner-card: calc(var(--radius-card) - var(--stroke-hairline));
+  --radius-message: 18px;
   --radius-sm: 6px;
   --radius-md: 8px;
   --radius-lg: 12px;
@@ -165,6 +193,7 @@
   --shadow-3: 0 24px 56px rgba(15, 23, 42, 0.18), 0 8px 20px rgba(15, 23, 42, 0.08);
   --shadow-soft: var(--shadow-2);
   --shadow-sheet-above: 0 -12px 30px color-mix(in srgb, var(--text) 16%, transparent);
+  --ring-dts-selected: 0 0 0 var(--stroke-hairline) var(--dts-palette-selected-border);
   --shadow-status-warning: inset 3px 0 0 var(--warning);
   --shadow-status-accent: inset 3px 0 0 var(--accent);
   --shadow-status-accent-light: inset 3px 0 0 color-mix(in srgb, var(--accent) 65%, var(--surface));
@@ -307,13 +336,14 @@
   --feedback-entry-text-hover: #002d59;
 
   /* ── Xiaoze assistant tokens ── */
+  --xiaoze-insight-ink: #10315f;
   --xiaoze-brand: var(--app-primary);
   --xiaoze-accent: var(--app-secondary);
   --xiaoze-surface-muted: #eef3ff;
   --xiaoze-border: rgba(0, 61, 155, 0.12);
   --xiaoze-border-strong: rgba(0, 61, 155, 0.22);
-  --xiaoze-shadow: 0 28px 56px rgba(0, 32, 96, 0.18);
-  --xiaoze-shadow-soft: 0 10px 24px rgba(0, 61, 155, 0.08);
+  --shadow-xiaoze: 0 28px 56px rgba(0, 32, 96, 0.18);
+  --shadow-xiaoze-soft: 0 10px 24px rgba(0, 61, 155, 0.08);
   --xiaoze-radius-md: 12px;
   --xiaoze-radius-sm: 6px;
   --xiaoze-welcome-copy-width: 270px;
@@ -441,8 +471,8 @@
   --xiaoze-surface-muted: color-mix(in srgb, var(--accent) 12%, var(--bg));
   --xiaoze-border: rgba(140, 172, 255, 0.16);
   --xiaoze-border-strong: rgba(140, 172, 255, 0.3);
-  --xiaoze-shadow: 0 28px 56px rgba(0, 0, 0, 0.6);
-  --xiaoze-shadow-soft: 0 10px 24px rgba(0, 0, 0, 0.45);
+  --shadow-xiaoze: 0 28px 56px rgba(0, 0, 0, 0.6);
+  --shadow-xiaoze-soft: 0 10px 24px rgba(0, 0, 0, 0.45);
 
   /* Raw-literal utility keys (everything else re-derives via :root aliases) */
   --primary-foreground: #081226;

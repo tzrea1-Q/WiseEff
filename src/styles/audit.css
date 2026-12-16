@@ -261,7 +261,7 @@
 }
 
 .audit-timeline-severity {
-  margin-top: 1px;
+  margin-top: var(--stroke-hairline);
 }
 
 .audit-timeline-expand {

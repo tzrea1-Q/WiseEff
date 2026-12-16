@@ -3,17 +3,17 @@ import { shouldIgnoreAppShortcut } from "@/app/keyboardShortcuts";
 
 export function useReviewQueueKeyboard({
   enabled,
-  rowIds,
-  selectedId,
+  rows,
+  selectedIndex,
   onSelect,
   onOpenSelected,
   queueRef,
   detailRef
 }: {
   enabled: boolean;
-  rowIds: readonly string[];
-  selectedId: string;
-  onSelect: (id: string) => void;
+  rows: readonly { id: string }[];
+  selectedIndex: number;
+  onSelect: (index: number) => void;
   onOpenSelected: () => void;
   queueRef: RefObject<HTMLElement | null>;
   detailRef: RefObject<HTMLElement | null>;
@@ -21,12 +21,13 @@ export function useReviewQueueKeyboard({
   // Crossing a page boundary unmounts the old row. Move focus only after
   // React has committed the requested selection, never for a mouse click.
   const pendingFocus = useRef<string | null>(null);
+  const selectedId = rows[selectedIndex]?.id;
   useLayoutEffect(() => {
-    if (enabled && pendingFocus.current === selectedId) {
-      queueRef.current?.querySelector<HTMLElement>(`[data-review-row-id="${CSS.escape(selectedId)}"]`)?.focus();
+    if (enabled && selectedId && pendingFocus.current === selectedId) {
+      queueRef.current?.querySelector<HTMLElement>('[data-review-row-id][tabindex="0"]')?.focus();
     }
     pendingFocus.current = null;
-  }, [enabled, selectedId, queueRef]);
+  }, [enabled, selectedId, selectedIndex, queueRef]);
 
   useEffect(() => {
     if (!enabled) {
@@ -57,25 +58,13 @@ export function useReviewQueueKeyboard({
         return;
       }
 
-      const currentIndex = rowIds.indexOf(selectedId);
-      if (event.key === "j" || event.key === "ArrowDown") {
-        if (currentIndex < 0 || currentIndex >= rowIds.length - 1) {
-          return;
-        }
+      const down = event.key === "j" || event.key === "ArrowDown";
+      if (down || event.key === "k" || event.key === "ArrowUp") {
+        const next = selectedIndex + (down ? 1 : -1);
+        if (selectedIndex < 0 || !rows[next]) return;
         event.preventDefault();
-        const nextId = rowIds[currentIndex + 1];
-        pendingFocus.current = nextId;
-        onSelect(nextId);
-        return;
-      }
-      if (event.key === "k" || event.key === "ArrowUp") {
-        if (currentIndex <= 0) {
-          return;
-        }
-        event.preventDefault();
-        const nextId = rowIds[currentIndex - 1];
-        pendingFocus.current = nextId;
-        onSelect(nextId);
+        pendingFocus.current = rows[next].id;
+        onSelect(next);
         return;
       }
       if (event.key === "Enter") {
@@ -90,5 +79,5 @@ export function useReviewQueueKeyboard({
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [detailRef, enabled, onOpenSelected, onSelect, queueRef, rowIds, selectedId]);
+  }, [detailRef, enabled, onOpenSelected, onSelect, queueRef, rows, selectedIndex]);
 }

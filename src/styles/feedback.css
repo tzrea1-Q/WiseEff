@@ -38,7 +38,7 @@
 
 .feedback-attachment-preview-dialog-head-text p {
   margin-top: var(--space-1);
-  font-size: 0.75rem;
+  font-size: var(--text-rem-sm);
   color: var(--muted-foreground);
 }
 
@@ -100,7 +100,7 @@
 
 .feedback-context div {
   display: grid;
-  gap: 3px;
+  gap: var(--space-tight-1);
 }
 
 .feedback-context span {
@@ -155,7 +155,7 @@
   overflow: hidden;
   color: var(--app-muted);
   text-align: center;
-  background: linear-gradient(180deg, var(--shell-sidebar-bg) 0%, #edf4ff 100%);
+  background: linear-gradient(180deg, var(--shell-sidebar-bg) 0%, var(--canvas-blue) 100%);
   border: 1px dashed color-mix(in srgb, var(--accent) 32%, transparent);
   border-radius: var(--radius-md);
 }

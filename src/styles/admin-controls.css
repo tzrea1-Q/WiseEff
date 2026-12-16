@@ -6,7 +6,7 @@
 .chip,
 .clear-filters {
   min-height: 30px;
-  padding: 5px var(--space-2-5);
+  padding: var(--space-tight-1-5) var(--space-2-5);
   color: var(--app-muted);
   background: var(--surface);
   border: 1px solid var(--outline);
@@ -47,7 +47,7 @@
   align-items: center;
   gap: var(--space-2);
   width: 100%;
-  padding: 7px 9px;
+  padding: var(--space-tight-2) var(--space-tight-2-5);
   color: var(--text);
   background: transparent;
   border: 0;
@@ -100,7 +100,7 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 7px;
+  gap: var(--space-tight-2);
   color: var(--app-muted);
   font-size: var(--text-sm);
   font-weight: 700;

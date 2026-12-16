@@ -522,7 +522,7 @@
 .topbar .device-pill .link-button {
   height: 24px;
   margin-left: var(--space-0-5);
-  padding: 0 7px;
+  padding: 0 var(--space-tight-2);
   color: var(--app-primary);
   background: var(--accent-soft);
   border: 0;
@@ -798,7 +798,7 @@
 
 .topbar-user-menu__identity {
   display: grid;
-  gap: 3px;
+  gap: var(--space-tight-1);
   min-width: 0;
 }
 

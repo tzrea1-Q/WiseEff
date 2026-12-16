@@ -18,7 +18,7 @@
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
-  gap: 7px;
+  gap: var(--space-tight-2);
 }
 
 .strike {
@@ -201,7 +201,7 @@
 
 .parameters-table .dropdown-trigger:not(.select-control) {
   min-height: 30px;
-  padding: 5px var(--space-2-5);
+  padding: var(--space-tight-1-5) var(--space-2-5);
   color: var(--app-muted);
   background: var(--surface);
   border: 1px solid var(--outline);
@@ -226,7 +226,7 @@
   align-items: center;
   gap: var(--space-2);
   width: 100%;
-  padding: 7px 9px;
+  padding: var(--space-tight-2) var(--space-tight-2-5);
   color: var(--text);
   border-radius: var(--radius-sm);
   cursor: pointer;
@@ -288,7 +288,7 @@
 
 .parameters-table-grid th,
 .parameters-table-grid td {
-  padding: 11px var(--space-2-5);
+  padding: var(--space-tight-3) var(--space-2-5);
   border-bottom: 1px solid var(--border);
   border-right: 1px solid color-mix(in srgb, var(--border) 62%, var(--surface));
   vertical-align: middle;
@@ -444,7 +444,7 @@
 
 .parameter-value-summary {
   display: grid;
-  gap: 3px;
+  gap: var(--space-tight-1);
   max-width: 100%;
   color: var(--text-secondary);
   white-space: normal;
@@ -453,7 +453,7 @@
 .parameter-value-summary > span {
   width: fit-content;
   max-width: 100%;
-  padding: var(--space-0-5) 7px;
+  padding: var(--space-0-5) var(--space-tight-2);
   color: color-mix(in srgb, var(--info) 62%, var(--text));
   background: color-mix(in srgb, var(--info) 12%, var(--surface));
   border: 1px solid color-mix(in srgb, var(--info) 27%, var(--surface));
@@ -931,7 +931,7 @@
 .status-badge {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--space-tight-1-5);
   min-height: 24px;
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-full);
