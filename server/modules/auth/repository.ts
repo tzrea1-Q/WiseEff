@@ -36,7 +36,6 @@ const authContextSelect = `
     from users
     join organizations on organizations.id = users.organization_id
     left join user_role_bindings on user_role_bindings.user_id = users.id
-      and user_role_bindings.organization_id = users.organization_id
     left join user_password_credentials on user_password_credentials.user_id = users.id
 `;
 

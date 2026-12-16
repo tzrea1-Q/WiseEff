@@ -12,6 +12,7 @@ import { captureConfigurationSourceState } from "../../../testing/parameterCatal
 import { seedCanonicalParameterFixture } from "../../agent/testing/canonicalParameterFixture";
 import { createLocalObjectStore } from "../../logs/objectStore";
 import { createUserInvocation } from "../../auth/trustedInvocation";
+import { getAuthContext } from "../../auth/repository";
 import { createTrustedRefusalAuditSink } from "../../audit/trustedRefusalSink";
 import { parseDtsValue } from "../../dts";
 import { asValueClient, loadPublishedCatalog, syncPublishedCatalogProjectValuesInTransaction } from "../../parameter-bindings/catalogProjectValueSync";
@@ -129,9 +130,15 @@ describe("API LOGIN canonical source writes", () => {
       expect(after.pins).toHaveLength(before.pins.length + 1);
       const current = await readOwnedCurrentBinding(db, { ...scope, bindingId });
       expect(current).toMatchObject({ status: "current", binding: { currentValueId: approved.appliedValueId } });
-      const reference = await resolveDebugNodeCanonicalReference(db, fixture.editorAuth, {
-        projectId: fixture.projectId, bindingId, mode: "mutate",
+      const target = { projectId: fixture.projectId, bindingId, mode: "mutate" } as const;
+      // The editor's project merge duty and editing membership do not authorize device debugging.
+      await expect(resolveDebugNodeCanonicalReference(db, fixture.editorAuth, target)).resolves.toMatchObject({
+        protectedReferenceKind: "typed-block", protectedReferenceReason: "project-scope",
       });
+      await owner.query(`insert into user_role_bindings(id,user_id,organization_id,project_id,role_id)
+        values ('api-source-developer',$1,$2,null,'software-user')`, [fixture.editorAuth.user.id, fixture.organizationId]);
+      const developer = await getAuthContext(db, fixture.editorAuth.user.id);
+      const reference = await resolveDebugNodeCanonicalReference(db, developer, target);
       expect(reference.protectedReferenceKind).toBe("canonical-pin");
       const exact = reference as CanonicalDebugReference;
       expect(exact.sourcePinId).not.toBe(pins.sourcePinId);
@@ -142,8 +149,8 @@ describe("API LOGIN canonical source writes", () => {
         const identity = () => tx.query(`select current_user as actor, session_user as login, pg_backend_pid() as pid`);
         const started = (await identity()).rows[0];
         expect(started).toMatchObject({ actor: runtime.apiRole, login: runtime.apiRole });
-        await lockDebugNodeCanonicalAssociation(tx, fixture.editorAuth, node.id, exact);
-        await assertDebugNodeCanonicalReferenceCurrent(tx, fixture.editorAuth, exact);
+        await lockDebugNodeCanonicalAssociation(tx, developer, node.id, exact);
+        await assertDebugNodeCanonicalReferenceCurrent(tx, developer, exact);
         await loadSourceBindingCohort(tx, { ...scope, configSetId: set.id });
         for (const [relation, id] of [
           ["project_parameter_source_occurrences", exact.sourcePin.sourceOccurrenceId],

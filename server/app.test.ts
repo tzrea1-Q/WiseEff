@@ -123,7 +123,7 @@ function createObservabilityDb() {
   return db;
 }
 
-function createDebuggingDetectDb() {
+function createDebuggingDetectDb(projectId: string | null = null) {
   const calls: QueryCall[] = [];
   const db: Database = {
     query: async <Row,>(text: string, values: unknown[] = []): Promise<QueryResult<Row>> => {
@@ -144,7 +144,7 @@ function createDebuggingDetectDb() {
               email: "dev@example.com",
               title: "Developer",
               is_active: true,
-              project_id: "aurora",
+              project_id: projectId,
               role_id: "software-user"
             }
           ] as Row[],
@@ -509,6 +509,18 @@ describe("WiseEff API", () => {
 
     expect(response.status).toBe(200);
     expect(response.bodyText).toContain('wiseeff_log_analysis_job_duration_ms_sum{stage="report",status="complete"} 42');
+  });
+
+  it("blocks project-only software merge duties before gateway detection", async () => {
+    const { db } = createDebuggingDetectDb("aurora");
+    const adb = createAdbDebugGateway();
+    const response = await requestJson(
+      createWiseEffServer({ db, debugGatewayRegistry: createDebugDeviceGatewayRegistry({ adb }) }),
+      "/api/v1/debugging/targets/detect",
+      { method: "POST", body: JSON.stringify({ deviceId: "device-1", protocol: "adb" }) }
+    );
+    expect(response.status).toBe(403);
+    expect(adb.detectTargets).not.toHaveBeenCalled();
   });
 
   it("wires the debugging gateway registry through app-level routes", async () => {
