@@ -159,6 +159,17 @@ describe("parameterTopologyClient DTO mapping", () => {
 });
 
 describe("createHttpParameterTopologyRepository", () => {
+  it("opts into unconfigured definitions only for the project workbench", async () => {
+    const row = { ...bindingDto, id: "default-test", usesDriverDefault: true, driverDefaultShape: "integer",
+      rawValue: "", effectiveValue: { kind: "empty" } };
+    const fetchImpl = fetchQueue({ items: [row] });
+    const repository = createHttpParameterTopologyRepository(createApiClient({ baseUrl: "http://api.test", fetchImpl }));
+    expect(await repository.listBindings("project-1", "rev-1", true)).toMatchObject([{
+      id: row.id, usesDriverDefault: true, driverDefaultShape: "integer", rawValue: ""
+    }]);
+    expect(String(fetchImpl.mock.calls[0][0])).toContain("?revisionId=rev-1&includeDriverDefaults=true");
+  });
+
   it("reads a bounded managed page and rejects incomplete or mismatched responses", async () => {
     const tree = { view: EFFECTIVE_TOPOLOGY_VIEW, scope: "managed", nodes: [] };
     const item = { tree, bindings: [bindingDto], total: 101, offset: 100 };

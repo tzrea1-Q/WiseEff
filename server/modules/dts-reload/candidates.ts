@@ -9,6 +9,7 @@ import {
 export type { CandidateValueShape } from "./valueShape";
 
 export type CandidateClassificationInput = {
+  usesDriverDefault?: true;
   bindingId: string;
   projectId: string;
   propertyKey: string;
@@ -28,6 +29,7 @@ export type CandidateClassificationInput = {
 export function classifyReloadCandidate(input: CandidateClassificationInput): ReloadCandidateDto {
   const resolvedShape = resolveReloadValueShape(input.valueShape, input.baselineValue);
   const base = {
+    ...(input.usesDriverDefault ? { usesDriverDefault: true as const } : {}),
     bindingId: input.bindingId,
     projectId: input.projectId,
     propertyKey: input.propertyKey,
@@ -66,12 +68,16 @@ function classifyBlockReason(
   if (!input.nodePath || input.nodePath.trim().length === 0) {
     return "no-node-path";
   }
-  if (!isSupportedReloadValueShape(resolvedShape)) {
+  // Unconfigured integer arrays have no observed width. The pinned schema
+  // validates their lengths and elements before any overlay is generated.
+  const schemaArray = input.usesDriverDefault && resolvedShape?.kind === "cells" &&
+    resolvedShape.bits === 32 && resolvedShape.cellsPerGroup === undefined;
+  if (!schemaArray && !isSupportedReloadValueShape(resolvedShape)) {
     return "unsupported-value-shape";
   }
   const presenceShape =
     resolvedShape?.kind === "boolean" || resolvedShape?.kind === "empty" || resolvedShape?.kind === "delete";
-  if (!presenceShape && (input.baselineValue === null || input.baselineValue.trim().length === 0)) {
+  if (!input.usesDriverDefault && !presenceShape && (input.baselineValue === null || input.baselineValue.trim().length === 0)) {
     return "no-baseline-value";
   }
   return undefined;

@@ -32568,6 +32568,9 @@
           },
           "targetFileId": {
             "type": "string"
+          },
+          "driverDefaultId": {
+            "type": "string"
           }
         },
         "required": [
@@ -32658,6 +32661,9 @@
                     "type": "string"
                   },
                   "targetFileId": {
+                    "type": "string"
+                  },
+                  "driverDefaultId": {
                     "type": "string"
                   }
                 },
@@ -41677,6 +41683,9 @@
                   },
                   "targetFileId": {
                     "type": "string"
+                  },
+                  "driverDefaultId": {
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -47333,6 +47342,15 @@
                   "type": "object",
                   "properties": {
                     "id": {
+                      "type": "string"
+                    },
+                    "usesDriverDefault": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "driverDefaultShape": {
                       "type": "string"
                     },
                     "parameterSpecId": {

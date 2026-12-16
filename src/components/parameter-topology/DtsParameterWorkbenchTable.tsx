@@ -15,7 +15,7 @@ import {
 import { ColumnFilter } from "@/components/ColumnFilter";
 import type { ModuleImportance } from "@/domain/parameter-topology/moduleRegistry";
 import type { TreeFilterNode } from "@/domain/tree-filter/treeFilter";
-import { formatDtsValueForUi } from "@/domain/parameter-topology/formatDtsRawValueForUi";
+import { DRIVER_DEFAULT_LABEL, formatDtsValueForUi } from "@/domain/parameter-topology/formatDtsRawValueForUi";
 import type { DtsParameterWorkbenchRow } from "@/domain/parameter-topology/workbenchTypes";
 
 export type DtsWorkbenchSortKey = "propertyKey" | "importance";
@@ -389,7 +389,8 @@ const WorkbenchRow = memo(function WorkbenchRow({
   onSelectBinding: (id: string) => void;
 }) {
   const actionContext = bindingActionContext(row);
-  const displayRaw = useMemo(() => formatDtsValueForUi(row.rawValue, row.effectiveValue), [row.rawValue, row.effectiveValue]);
+  const displayRaw = useMemo(() => row.usesDriverDefault ? DRIVER_DEFAULT_LABEL
+    : formatDtsValueForUi(row.rawValue, row.effectiveValue), [row.rawValue, row.effectiveValue, row.usesDriverDefault]);
   const displayLines = displayRaw.split("\n");
   const displayName = row.currentDisplayName?.trim() || row.displayName?.trim();
   const hasDisplayName = Boolean(displayName && displayName !== row.propertyKey);

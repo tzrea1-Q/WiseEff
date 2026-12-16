@@ -45,7 +45,7 @@ export interface PreflightObservedValue {
   nodePath: string;
   propertyName: string;
   /** Value in the compiled base device tree, normalised to decimal cells. */
-  before: string;
+  before: string | null;
   /** Value after the overlay was dry-run merged, normalised to decimal cells. */
   after: string;
 }
@@ -314,7 +314,17 @@ function assertOverlayEffect(
 
     for (const property of target.properties) {
       const before = baseNode.properties.find((candidate) => candidate.name === property.name);
-      if (!before) {
+      if (property.usesDriverDefault && (before || property.deleteProperty)) {
+        diagnostics.push({
+          stage: "assert-effect",
+          code: "property-value-mismatch",
+          message: `Property ${property.name} on ${target.nodePath} must be absent before its first assignment.`,
+          nodePath: target.nodePath,
+          propertyName: property.name
+        });
+        continue;
+      }
+      if (!before && (!property.usesDriverDefault || property.deleteProperty)) {
         diagnostics.push({
           stage: "assert-effect",
           code: "property-absent-in-base",
@@ -325,7 +335,7 @@ function assertOverlayEffect(
         continue;
       }
 
-      if (property.deleteProperty) {
+      if (property.deleteProperty && before) {
         const after = mergedNode.properties.find((candidate) => candidate.name === property.name);
         if (after) {
           diagnostics.push({
@@ -369,7 +379,7 @@ function assertOverlayEffect(
       observedValues.push({
         nodePath: target.nodePath,
         propertyName: property.name,
-        before: canonicalizeReloadValue(before.cst.value, before.rawText, resolvePhandle),
+        before: before ? canonicalizeReloadValue(before.cst.value, before.rawText, resolvePhandle) : null,
         after: observed
       });
     }

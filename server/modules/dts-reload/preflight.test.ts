@@ -44,6 +44,22 @@ function target(nodePath: string, name: string, raw: string) {
 }
 
 describe("runDebugOverlayPreflight", () => {
+  it("permits a proven first assignment only when the compiled base also lacks that property", async () => {
+    const targets = [{ nodePath: NODE_PATH, properties: [
+      { name: "new_value", value: u32("11"), usesDriverDefault: true as const },
+      { name: "watchdog_time", value: u32("12") }
+    ] }];
+    const input = { targets, overlaySource: generateDebugOverlay(targets) };
+    const added = await runDebugOverlayPreflight({ ...input, baseSource: BASE_SOURCE });
+    expect(added.observedValues).toMatchObject([{ before: null, after: "<11>" }, { before: "<5000>", after: "<12>" }]);
+    const drift = await runDebugOverlayPreflight({
+      ...input, baseSource: BASE_SOURCE.replace("watchdog_time =", "new_value = <1>; watchdog_time =")
+    });
+    expect(drift.ok).toBe(false);
+    expect(drift.diagnostics).toContainEqual(expect.objectContaining({ propertyName: "new_value", code: "property-value-mismatch" }));
+    expect(drift.overlayBlob).toBeUndefined();
+  });
+
   const platformConfig = {
     platformPackageMounts: ["chip", "product"], entryFile: "board.dts", includeSearchPaths: [],
     overlayOrder: ["z-first.dts", "a-second.dts"], frozenPreprocessing: null,

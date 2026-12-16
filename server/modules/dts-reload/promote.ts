@@ -234,6 +234,11 @@ export async function promoteReloadRunToDrafts(
         });
       }
 
+      if (runTarget.usesDriverDefault) {
+        throw new ApiError("CONFLICT", "请在「项目参数」中为未配置的属性首次设值并提交审核。", {
+          code: "reload-promote-driver-default", bindingId
+        });
+      }
       const candidate = await getReloadCandidateRow(tx, {
         organizationId: auth.organization.id,
         projectId: row.project_id,

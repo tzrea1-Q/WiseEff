@@ -20,6 +20,7 @@ vi.mock("../audit/repository", () => ({
 
 import { createAuditEvent } from "../audit/repository";
 import * as reloadRepository from "./repository";
+import * as deploy from "./deploy";
 import { getReloadCandidateRow, insertReloadRun, insertReloadRunTarget, readLibraryFingerprint } from "./repository";
 import {
   deployReloadRun,
@@ -303,7 +304,8 @@ describe.skipIf(!databaseAvailable)("dts-reload service", () => {
       });
 
       const result = await listReloadCandidates(db, auth(), "project-1");
-      expect(result.items).toHaveLength(1);
+      expect(result.items.filter(item => !item.usesDriverDefault)).toHaveLength(1);
+      expect(result.items.filter(item => item.usesDriverDefault)).toHaveLength(7);
       expect(result.items.find((item) => item.bindingId === "binding-1")).toMatchObject({
         bindingId: "binding-1",
         baselineValue: "<6000>",
@@ -328,7 +330,9 @@ describe.skipIf(!databaseAvailable)("dts-reload service", () => {
         constraints: {},
         description: null
       });
-      expect((await listReloadCandidates(db, auth(), "project-1")).items).toEqual([]);
+      const blocked = (await listReloadCandidates(db, auth(), "project-1")).items;
+      expect(blocked).toHaveLength(7);
+      expect(blocked.every(item => item.usesDriverDefault && item.propertyKey !== "active_perf_limit")).toBe(true);
       await seedCandidate({
         bindingId: "binding-ok",
         propertyKey: "active_perf_limit",
@@ -351,7 +355,8 @@ describe.skipIf(!databaseAvailable)("dts-reload service", () => {
       });
 
       const result = await listReloadCandidates(db, auth(), "project-1");
-      expect(result.items).toHaveLength(1);
+      expect(result.items.filter(item => !item.usesDriverDefault)).toHaveLength(1);
+      expect(result.items.filter(item => item.propertyKey === "active_perf_limit")).toHaveLength(1);
       expect(result.items[0]).toMatchObject({
         bindingId: "binding-ok",
         debuggable: true,
@@ -436,10 +441,74 @@ describe.skipIf(!databaseAvailable)("dts-reload service", () => {
   });
 
   describe("startReloadRun", () => {
+    it("preflights an absent property with the exact node and definition, without manufacturing a baseline", async () => {
+      await seedCandidate({ bindingId: "binding-1" });
+      await seedBaseDtsFile();
+      const { objectStore } = makeObjectStore({ "org-1/board.dts": Buffer.from(BASE_DTS) });
+      const scope = { organizationId: "org-1", projectId: "project-1" };
+      const before = await readLibraryFingerprint(db, scope);
+      const list = () => listReloadCandidates(db, auth(), scope.projectId);
+      const { items } = await list();
+      const candidate = items.find(item => item.propertyKey === "vout_ovp_mv")!;
+      expect(candidate).toMatchObject({
+        usesDriverDefault: true, baselineValue: null, debuggable: true,
+        nodePath: "/amba/i2c@FDF5E000/sc8562@6E",
+        protectedReferencePin: { configRevisionId: canonicalFixture.configRevisionId("binding-1") }
+      });
+      expect(candidate.protectedReferencePin?.currentValueId).toBeUndefined();
+      expect(items.filter(item => item.propertyKey === "watchdog_time")).toHaveLength(1);
+      const target = {
+        ...candidate.protectedReferencePin, ...candidate.writebackSourcePin,
+        bindingId: candidate.bindingId, debugValue: "<7000>",
+        configRevisionId: candidate.protectedReferencePin!.configRevisionId!
+      };
+      const run = (change: Partial<typeof target>) => startReloadRunService(db, objectStore, auth(), {
+        projectId: scope.projectId, targets: [{ ...target, ...change }]
+      }, userContext(auth(), "req-dts-default"));
+      await expect(run({ sourceLocator: {} })).rejects.toMatchObject({ details: { code: "reload-canonical-pin-stale" } });
+      await expect(run({ debugValue: "/delete-property/" })).rejects.toMatchObject({ details: { code: "reload-default-delete" } });
+      await expect(run({ debugValue: "<20001>" })).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+      const result = await run({});
+      expect(result.status, JSON.stringify(result.diagnostics)).toBe("validated");
+      expect(result.overlaySource).toContain("vout_ovp_mv = <7000>");
+      expect(result.targets[0]).toMatchObject({
+        bindingId: target.bindingId, usesDriverDefault: true, baselineValue: null,
+        canonicalBindingId: null, canonicalCurrentValueId: null, canonicalSourceOccurrenceId: null,
+        canonicalSourceLocator: target.sourceLocator, canonicalDefinitionRevisionId: target.definitionRevisionId
+      });
+      const found = (await list()).items.find(item => item.bindingId === target.bindingId);
+      expect(found?.lastReload?.runId).toBe(result.id);
+      expect(await readLibraryFingerprint(db, scope)).toEqual(before);
+
+      const execute = vi.spyOn(deploy, "executeReloadDeploy").mockImplementation(async input => {
+        await input.beforeDeviceIo!();
+        return input.run;
+      });
+      const attempt = () => deployReloadRun(db, objectStore, auth(), {
+        runId: result.id, deviceId: "device-1", bridgeId: "br-1", targetRef: "device-1",
+        protocol: "hdc", confirmationTokens: ["confirm-dts-reload"]
+      }, { bridgeRpcClient: { call: vi.fn() }, bridgeConnectionPool: { isConnected: () => true } },
+      userContext(auth(), "req-default-deploy"));
+      try {
+        await attempt();
+        // Switching to another config revision invalidates the absence proof.
+        await db.query(`insert into dts_config_revisions
+            (id, organization_id, project_id, config_set_id, revision_number, status)
+          select 'replacement', organization_id, project_id, config_set_id, revision_number + 1, 'resolved'
+          from dts_config_revisions where id=$1`, [target.configRevisionId]);
+        await expect(attempt()).rejects.toMatchObject({ code: "CONFLICT" });
+        expect(execute).toHaveBeenCalledTimes(1);
+      } finally {
+        execute.mockRestore();
+      }
+    }, 60_000);
+
     it.each([false, null])("omits an unsupported declaration (%s) and rejects an exact direct pin", async (supportsDtsHotReload) => {
       await seedCandidate({ bindingId: "binding-off", supportsDtsHotReload });
       const { objectStore, put } = makeObjectStore();
-      expect((await listReloadCandidates(db, auth(), "project-1")).items).toEqual([]);
+      const items = (await listReloadCandidates(db, auth(), "project-1")).items;
+      expect(items).toHaveLength(7);
+      expect(items.every(item => item.usesDriverDefault && item.propertyKey !== "watchdog_time")).toBe(true);
       await expect(startReloadRun(db, objectStore, auth(), {
         projectId: "project-1", targets: [{ bindingId: "binding-off", debugValue: "<7000>" }]
       })).rejects.toMatchObject({

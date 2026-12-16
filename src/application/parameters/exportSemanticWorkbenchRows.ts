@@ -29,7 +29,8 @@ export function buildSemanticWorkbenchCsv(rows: DtsParameterWorkbenchRow[]): str
     "sourceFileName",
     "sourceNodePath",
     "sourceLine",
-    "parameterSpecId"
+    "parameterSpecId",
+    "usesDriverDefault"
   ];
 
   const escape = (value: string | number | boolean | null | undefined) => {
@@ -61,7 +62,8 @@ export function buildSemanticWorkbenchCsv(rows: DtsParameterWorkbenchRow[]): str
         row.sourceFileName,
         row.sourceNodePath,
         row.sourceLine,
-        row.parameterSpecId
+        row.parameterSpecId,
+        row.usesDriverDefault === true
       ]
         .map(escape)
         .join(",")

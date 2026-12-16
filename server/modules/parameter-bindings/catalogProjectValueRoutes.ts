@@ -29,7 +29,8 @@ import { getCanonicalMemberRemovalForAuth, listCanonicalMemberRemovalsForAuth,
   withdrawCanonicalMemberRemoval } from "./drafts/memberRemovalChangeService";
 import { assertSingleRequestReview } from "./drafts/changeService";
 import { withCanonicalSourceAttemptTransaction } from "../parameter-files/canonicalSourceAttemptTransaction";
-import { loadPublishedCatalog } from "./catalogProjectValueSync";
+import { listCatalogBindingRowsInSnapshot, loadPublishedCatalog, withBindingSnapshot } from "./catalogProjectValueSync";
+import { driverDefaultDto, readDriverDefaultPage } from "./queries/driverDefaults";
 import { getProjectParameterFileConfigSetId } from "../parameter-files/repository";
 import { getLatestConfigRevision, listConfigRevisionMembers } from "../parameter-topology/repository";
 import { requireCanViewProject } from "../parameter-topology/service";
@@ -327,10 +328,13 @@ export function registerCatalogProjectValueConsumerRoutes(
         projectId: params.projectId
       });
     }
-    const catalogRows = await listCatalogBindingRowsForProject(db, auth, {
-      projectId: params.projectId,
-      revisionId: query.revisionId
-    });
+    const scope = { projectId: params.projectId, revisionId: query.revisionId };
+    const pool = query.includeDriverDefaults === "true" && query.revisionId && getRootPostgresPool(db);
+    const [catalogRows, defaults] = pool ? await withBindingSnapshot(pool, async tx => {
+      const rows = await listCatalogBindingRowsInSnapshot(tx, auth, scope);
+      const missing = await readDriverDefaultPage(tx, { ...scope, organizationId: parameterOrganizationId(auth) }, undefined, tx);
+      return [rows, missing.items.map(driverDefaultDto)] as const;
+    }) : [await listCatalogBindingRowsForProject(db, auth, scope), []] as const;
     const catalogItems = catalogRows.map((row) =>
       projectBindingDtoSchema.parse({
         id: row.id,
@@ -359,7 +363,7 @@ export function registerCatalogProjectValueConsumerRoutes(
         documentation: row.documentation
       })
     );
-    return { status: 200, body: { items: catalogItems } };
+    return { status: 200, body: { items: [...catalogItems, ...defaults] } };
   });
 
   /**

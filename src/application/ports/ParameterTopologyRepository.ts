@@ -156,6 +156,7 @@ export interface ParameterTopologyRepository {
   listBindings(
     projectId: string,
     revisionId: string,
+    includeDriverDefaults?: boolean,
   ): Promise<ProjectParameterBinding[]>;
   /** Optional: per-binding revision history (Task 6). Absent implementations degrade to no history. */
   listBindingHistory?(

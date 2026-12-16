@@ -13,6 +13,7 @@ import { ViewSwitch } from "@/components/ui/view-switch";
 import type { DtsReloadRepository } from "@/application/ports/DtsReloadRepository";
 import type { DtsReloadCandidate } from "@/domain/dtsReload/types";
 import { reloadCandidateEditKey } from "@/domain/dtsReload/debugValue";
+import { DRIVER_DEFAULT_LABEL } from "@/domain/parameter-topology/formatDtsRawValueForUi";
 import { watchReloadCandidateChanges } from "@/application/dts-reload/watchReloadCandidateChanges";
 import type { SettingsLeaveRequest } from "@/application/settingsFormNavigation";
 import { useDtsReloadRunSession } from "@/application/dts-reload/useDtsReloadRunSession";
@@ -734,7 +735,7 @@ export function DtsReloadPage({
                     {selectedCandidates.map((candidate) => {
                       const sensitiveLabel = sensitiveBadgeLabel(candidate);
                       const debugValue = debugValues[candidate.bindingId] ?? "";
-                      const baselineValue = candidate.baselineValue ?? "—";
+                      const baselineValue = candidate.usesDriverDefault ? DRIVER_DEFAULT_LABEL : candidate.baselineValue ?? "—";
                       return (
                         <article className="dts-binding-draft-tray__item" key={candidate.bindingId}>
                           <div className="dts-binding-draft-tray__item-heading">

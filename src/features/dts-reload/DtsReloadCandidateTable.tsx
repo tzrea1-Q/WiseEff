@@ -10,6 +10,7 @@ import type { DtsReloadCandidate } from "@/domain/dtsReload/types";
 import type { TreeFilterNode } from "@/domain/tree-filter/treeFilter";
 import { candidateModuleLabel } from "@/features/dts-reload/dtsReloadPresentation";
 import { hasMeaningfulDebugChange } from "@/domain/dtsReload/debugValue";
+import { DRIVER_DEFAULT_LABEL } from "@/domain/parameter-topology/formatDtsRawValueForUi";
 
 import "./dts-reload-candidate-table.css";
 
@@ -140,9 +141,9 @@ export function DtsReloadCandidateTable({
         const debugValue = debugValues[candidate.bindingId] ?? candidate.baselineValue ?? "";
         const changed = selected && hasMeaningfulDebugChange(debugValue, candidate.baselineValue, candidate.resolvedValueShape);
         return <div className="dts-reload-candidate-table__values">
-          <code title={candidate.baselineValue ?? undefined}>{candidate.baselineValue ?? "—"}</code>
+          <code title={candidate.baselineValue ?? undefined}>{candidate.usesDriverDefault ? DRIVER_DEFAULT_LABEL : candidate.baselineValue ?? "—"}</code>
           {selected ? <>
-            <code title={debugValue} className={changed ? "is-changed" : undefined}>→ {debugValue || "（空属性）"}</code>
+            <code title={debugValue} className={changed ? "is-changed" : undefined}>→ {debugValue || (candidate.usesDriverDefault ? "待输入" : "（空属性）")}</code>
             <small>{changed ? "本轮已修改" : "本轮未修改"}</small>
           </> : null}
         </div>;

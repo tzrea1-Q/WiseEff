@@ -1269,7 +1269,7 @@ export async function listCatalogBindingRowsForProject(
   return withBindingSnapshot(pool, tx => listCatalogBindingRowsInSnapshot(tx, auth, input));
 }
 
-async function withBindingSnapshot<T>(pool: pg.Pool, read: (tx: CatalogReadTransaction) => Promise<T>): Promise<T> {
+export async function withBindingSnapshot<T>(pool: pg.Pool, read: (tx: CatalogReadTransaction) => Promise<T>): Promise<T> {
   const client = await pool.connect();
   let destroy = false;
   try {
@@ -1291,7 +1291,7 @@ export async function readManagedPage<T>(
   db: Database,
   auth: AuthContext,
   input: { projectId: string; configSetId: string; revisionId: string | null; offset: number; limit: number },
-  project: (tx: Queryable, page: {
+  project: (tx: CatalogReadTransaction, page: {
     revision: ManagedRevision;
     total: number; properties: ManagedTopologyProperty[]; bindings: CatalogBindingView[];
   }) => Promise<T>,
@@ -1319,7 +1319,7 @@ export async function readManagedPage<T>(
   });
 }
 
-async function readBindingCatalog(pool: CatalogReadTransaction | pg.Pool) {
+export async function readBindingCatalog(pool: CatalogReadTransaction | pg.Pool) {
   const pointer = await readCurrentCatalogPointer(pool);
   const current = pointer.kind === "installed"
     ? await createCatalogKernel(pool).loadCurrentCatalog(pinOf(pointer.current.id, pointer.current.digest))
@@ -1327,7 +1327,7 @@ async function readBindingCatalog(pool: CatalogReadTransaction | pg.Pool) {
   return current?.ok ? current.value : null;
 }
 
-async function listCatalogBindingRowsInSnapshot(
+export async function listCatalogBindingRowsInSnapshot(
   pool: CatalogReadTransaction,
   auth: AuthContext,
   input: CatalogBindingListInput,

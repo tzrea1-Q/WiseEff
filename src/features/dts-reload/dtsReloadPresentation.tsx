@@ -15,7 +15,7 @@ import {
   dtsReloadVerificationOutcomeLabels,
   isStreamingKernelLogCommand
 } from "@/domain/dtsReload/types";
-import { formatDtsRawValueForUi } from "@/domain/parameter-topology/formatDtsRawValueForUi";
+import { DRIVER_DEFAULT_LABEL, formatDtsRawValueForUi } from "@/domain/parameter-topology/formatDtsRawValueForUi";
 import type {
   DtsReloadCandidate,
   DtsReloadIntegrityCheck,
@@ -404,7 +404,7 @@ export function DeployConfirmBody({
                       <pre role="region" aria-label={`${target.propertyKey} 将部署的基线值`}>{value}</pre>
                     ) : (
                       <div role="region" aria-label={`${target.propertyKey} 值变更`}>
-                        <ParameterValueDiff baseValue={formatDtsRawValueForUi(target.baselineValue)} targetValue={value} />
+                        <ParameterValueDiff baseValue={target.usesDriverDefault ? DRIVER_DEFAULT_LABEL : formatDtsRawValueForUi(target.baselineValue)} targetValue={value} />
                       </div>
                     )}
                   </li>
@@ -506,7 +506,7 @@ export function RunResultSection({
               return <li key={target.bindingId}>
                 <strong>{candidate?.displayName || target.propertyKey}</strong>
                 <small>{target.propertyKey} · {target.nodePath}</small>
-                <ParameterValueDiff baseValue={formatDtsRawValueForUi(target.baselineValue)} targetValue={formatDtsRawValueForUi(target.debugValue)} />
+                <ParameterValueDiff baseValue={target.usesDriverDefault ? DRIVER_DEFAULT_LABEL : formatDtsRawValueForUi(target.baselineValue)} targetValue={formatDtsRawValueForUi(target.debugValue)} />
                 {target.canonicalDefinitionId && relatedKnowledge ? (
                   <SpecRelatedKnowledgeSection key={target.canonicalDefinitionId} specId={target.canonicalDefinitionId} source={relatedKnowledge} />
                 ) : null}

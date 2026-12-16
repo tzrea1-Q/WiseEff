@@ -21,6 +21,7 @@ import type {
 } from "./types";
 
 export type ReloadCandidateRow = {
+  usesDriverDefault?: false;
   binding_id: string;
   project_id: string;
   definition_id: string;
@@ -79,6 +80,7 @@ export type InsertReloadRunInput = {
 };
 
 export type InsertReloadRunTargetInput = {
+  driverDefaultId?: string;
   id: string;
   reloadRunId: string;
   /** Legacy binding_id is retained for old history and must stay null for canonical rows. */
@@ -147,6 +149,7 @@ type ReloadRunRow = {
 };
 
 type ReloadRunTargetRow = {
+  driver_default_id: string | null;
   binding_id: string | null;
   canonical_binding_id: string | null;
   canonical_definition_id: string | null;
@@ -225,12 +228,13 @@ function asReloadSnapshot(value: unknown): ReloadSnapshotDto | null {
 
 function toTargetDto(row: ReloadRunTargetRow): ReloadRunTargetDto {
   return {
-    bindingId: row.canonical_binding_id ?? row.binding_id ?? "",
+    bindingId: row.canonical_binding_id ?? row.driver_default_id ?? row.binding_id ?? "",
+    ...(row.driver_default_id ? { usesDriverDefault: true as const } : {}),
     nodePath: row.node_path,
     propertyKey: row.property_key,
     baselineValue: row.baseline_value,
     debugValue: row.debug_value,
-    ...(row.canonical_binding_id
+    ...(row.canonical_binding_id || row.driver_default_id
       ? {
           canonicalBindingId: row.canonical_binding_id,
           canonicalDefinitionId: row.canonical_definition_id,
@@ -463,10 +467,10 @@ export async function insertReloadRunTarget(db: Queryable, input: InsertReloadRu
       canonical_binding_id, canonical_definition_id, canonical_definition_revision_id,
       canonical_current_value_id, canonical_catalog_release_id, canonical_source_pin_id,
       canonical_source_occurrence_id, canonical_config_revision_id, canonical_source_ref,
-      canonical_source_format, canonical_source_locator
+      canonical_source_format, canonical_source_locator, driver_default_id
     ) values (
       $1, $2, $3, $4, $5, $6, $7, $8,
-      $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19::jsonb
+      $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19::jsonb, $20
     )
     `,
     [
@@ -488,7 +492,8 @@ export async function insertReloadRunTarget(db: Queryable, input: InsertReloadRu
       input.canonicalConfigRevisionId ?? null,
       input.canonicalSourceRef ?? null,
       input.canonicalSourceFormat ?? null,
-      input.canonicalSourceLocator === undefined ? null : JSON.stringify(input.canonicalSourceLocator)
+      input.canonicalSourceLocator === undefined ? null : JSON.stringify(input.canonicalSourceLocator),
+      input.driverDefaultId ?? null
     ]
   );
 }
@@ -826,8 +831,8 @@ export async function listLastReloadByBindingIds(
 
   const result = await db.query<LastReloadRow>(
     `
-    select distinct on (coalesce(t.canonical_binding_id, t.binding_id))
-      coalesce(t.canonical_binding_id, t.binding_id) as binding_id,
+    select distinct on (coalesce(t.canonical_binding_id, t.driver_default_id, t.binding_id))
+      coalesce(t.canonical_binding_id, t.driver_default_id, t.binding_id) as binding_id,
       r.id as run_id,
       t.debug_value,
       r.status,
@@ -837,8 +842,8 @@ export async function listLastReloadByBindingIds(
     join dts_reload_runs r on r.id = t.reload_run_id
     where r.organization_id = $1
       and r.project_id = $2
-      and coalesce(t.canonical_binding_id, t.binding_id) = any($3::text[])
-    order by coalesce(t.canonical_binding_id, t.binding_id), r.created_at desc, r.id desc
+      and coalesce(t.canonical_binding_id, t.driver_default_id, t.binding_id) = any($3::text[])
+    order by coalesce(t.canonical_binding_id, t.driver_default_id, t.binding_id), r.created_at desc, r.id desc
     `,
     [input.organizationId, input.projectId, input.bindingIds]
   );
@@ -861,6 +866,7 @@ export async function listReloadRunTargets(db: Queryable, reloadRunId: string): 
     select
       binding_id,
       canonical_binding_id,
+      driver_default_id,
       canonical_definition_id,
       canonical_definition_revision_id,
       canonical_current_value_id,

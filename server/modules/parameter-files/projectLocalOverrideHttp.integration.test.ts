@@ -405,6 +405,78 @@ describe("project local overrides through the real API role", () => {
     expect((await listCatalogBindingRowsForProject(api, admin, { projectId: A })).some(row => row.id === inherited.id)).toBe(false);
   }, 120_000);
 
+  it.each(["standalone", "plugin"])("reviews the first declaration on one enabled instance (%s)", async mode => {
+    const configSetId = (await createConfigSet(db, admin, { projectId: A, name: `Defaults ${mode}` })).id;
+    const entryFile = `defaults-${mode}.dts`;
+    const base = '/dts-v1/; / { first { compatible = "acme,power"; }; second { compatible = "acme,power"; }; };';
+    const overlay = '/dts-v1/;\n/plugin/;\n/ { fragment@0 { target-path = "/second"; __overlay__ { status = "okay"; }; }; };\n';
+    const files = [{ fileName: entryFile, role: "base" as const, content: base },
+      ...(mode === "plugin" ? [{ fileName: "defaults-overlay.dts", role: "overlay" as const, content: overlay }] : [])];
+    const members = [];
+    for (const [sortOrder, file] of files.entries()) {
+      const uploaded = await uploadProjectParameterFile(db, storage, admin, { projectId: A, fileName: file.fileName, bytes: Buffer.from(file.content) });
+      await addConfigSetFile(db, admin, { configSetId, fileId: uploaded.file.id, role: file.role, sortOrder });
+      members.push({ ...file, sortOrder, fileId: uploaded.file.id, fileVersionId: uploaded.version.id });
+    }
+    const revision = await ingestConfigRevision(db, { organizationId: ORG, projectId: A, configSetId, entryFile,
+      includeSearchPaths: ["."], overlayOrder: files.slice(1).map(file => file.fileName), members }, admin);
+    expect(revision.status).toBe("resolved");
+    const list = async (revisionId: string) => {
+      const result = await requestJson<{ items: Array<{ id: string; locator: string; logicalNodeId: string; usesDriverDefault?: boolean; rawValue: string }> }>(
+        server(editor), `/api/v2/projects/${A}/parameter-bindings?revisionId=${revisionId}&includeDriverDefaults=true`);
+      expect(result.status, result.bodyText).toBe(200);
+      return result.body.items;
+    };
+    const defaults = await list(revision.id);
+    expect(defaults).toHaveLength(2);
+    expect(defaults.every(row => row.usesDriverDefault)).toBe(true);
+    const first = defaults.find(row => row.locator === "/first")!;
+    const second = defaults.find(row => row.locator === "/second")!;
+    const input = { action: "set", expectedConfigRevisionId: revision.id, logicalNodeId: first.logicalNodeId,
+      propertyName: "iin_max", driverDefaultId: first.id, rawText: "<0>" };
+    const prepare = `/api/v1/projects/${A}/config-sets/${configSetId}/local-override/prepare`;
+    expect((await post(prepare, { ...input, driverDefaultId: undefined }, editor)).status).toBe(403);
+    expect((await post(prepare, { ...input, driverDefaultId: second.id }, editor)).status).toBe(409);
+    expect((await post(prepare, { ...input, propertyName: "other" }, editor)).status).toBe(409);
+    expect((await post(prepare, { ...input, targetFileId: members[0]!.fileId }, editor)).status).toBe(400);
+    expect((await post(prepare, { ...input, action: "delete-property" }, editor)).status).toBe(400);
+    expect((await post(prepare, { ...input, rawText: '"wrong type"' }, editor)).status).toBe(400);
+    expect((await post(prepare, { ...input, rawText: "<0x100000000>" }, editor)).status).toBe(400);
+    expect((await post(prepare, { ...input, rawText: "<1>; }; &{/second} { iin_max = <2>" }, editor)).status).toBe(400);
+    const prepared = await post<{ item: { fileId: string; fileName: string; baseVersionId: string; after: string } }>(prepare, input, editor);
+    expect(prepared.status, prepared.bodyText).toBe(200);
+    const draft = prepared.body.item;
+    expect(draft).toMatchObject({ fileId: members.at(-1)!.fileId, beforeValue: null, afterValue: "<0>", localOverride: input });
+    expect(draft.after.startsWith(files.at(-1)!.content)).toBe(true);
+    expect(draft.after).toContain(mode === "plugin" ? 'target-path = "/first";' : "&{/first}");
+    const path = `/api/v1/projects/${A}/parameter-file-candidates`;
+    const body = { intent: "source_revision", localOverride: input, fileId: draft.fileId, fileName: draft.fileName,
+      expectedCurrentVersionId: draft.baseVersionId, expectedConfigRevisionId: revision.id, clientMutationId: `defaults-${mode}` };
+    const forged = await post(path, { ...body, contentBase64: Buffer.from(draft.after + "\n&{/second} { iin_max = <2>; };").toString("base64") }, editor);
+    expect(forged.status, forged.bodyText).toBe(403);
+    const candidate = await post<{ item: { id: string } }>(path, { ...body, contentBase64: Buffer.from(draft.after).toString("base64") }, editor);
+    expect(candidate.status, candidate.bodyText).toBe(201);
+    const preview = await requestJson<{ item: SourceRevisionPreview }>(server(editor), `${path}/${candidate.body.item.id}/source-preview`);
+    expect(preview.status, preview.bodyText).toBe(200);
+    expect(preview.body.item.impact.parameterChanges).toBe(1);
+    const submit = await post<{ item: { requestId: string } }>(`${path}/${candidate.body.item.id}/source-submit`, {
+      expectedCurrentVersionId: draft.baseVersionId, expectedProofToken: preview.body.item.proofToken,
+      assignedToUserId: reviewer.user.id, reason: "Review first assignment", clientMutationId: `first-${mode}-submit`
+    }, editor);
+    expect(submit.status, submit.bodyText).toBe(200);
+    expect(await list(revision.id)).toEqual(defaults);
+    const review = await post(`/api/v2/projects/${A}/source-revision-requests/${submit.body.item.requestId}/review`, {
+      decision: "approve", proofDigest: preview.body.item.proofToken
+    }, reviewer);
+    expect(review.status, review.bodyText).toBe(200);
+    expect((await post(prepare, input, editor)).status).toBe(409);
+    const current = (await api.query<{ id: string }>("select id from dts_config_revisions where config_set_id=$1 order by revision_number desc limit 1", [configSetId])).rows[0]!;
+    const rows = await list(current.id);
+    expect(rows).toHaveLength(2);
+    expect(rows.find(row => row.logicalNodeId === first.logicalNodeId)).toMatchObject({ rawValue: "<0>", id: expect.not.stringMatching(/^default-/u) });
+    expect(rows.find(row => row.logicalNodeId === second.logicalNodeId)).toMatchObject({ usesDriverDefault: true });
+  }, 120_000);
+
   it("overrides and removes one inherited macro value without rewriting its header or sibling instance", async()=>{
     const macroSource='#include "limits.h"\n/ { cppFirst { compatible = "acme,power"; iin_max = <SHARED_CAP>; }; cppSecond { compatible = "acme,power"; iin_max = <SHARED_CAP>; }; };';
     const header='#define SHARED_CAP 25\n';

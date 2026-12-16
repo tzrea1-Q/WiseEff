@@ -16,6 +16,8 @@ export type DtsWorkbenchGovernanceState = "valid" | "attention" | "blocked";
  */
 export type DtsParameterWorkbenchRow = {
   bindingId: string;
+  usesDriverDefault?: boolean;
+  driverDefaultShape?: string;
   parameterSpecId: string;
   parameterSpecVersionId: string;
   /** Canonical definition identity; legacy fields remain as compatibility labels. */
