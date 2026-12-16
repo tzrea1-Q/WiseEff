@@ -414,12 +414,11 @@ export async function settleQualityRoute(page: Page, routePath: string, options:
   }
 
   if (routePath.split("?")[0] === "/parameter-admin/projects/aurora/review-roles") {
-    const form = page.getByRole("form", { name: "项目审核角色设置", exact: true });
-    await expect(form).toHaveAttribute("aria-busy", "false", { timeout });
-    await expect(form.getByRole("heading", { name: / 项目审核角色配置$/ })).toBeVisible({ timeout });
-    await expect(form.getByRole("group", { name: "审核职责候选池", exact: true }).getByRole("article")).toHaveCount(3, { timeout });
-    await expect(form.getByRole("heading", { name: "组织成员职责授权", exact: true })).toBeVisible({ timeout });
-    await expect(form.getByRole("table", { name: "组织成员职责授权", exact: true })).toBeVisible({ timeout });
+    await expect(page.getByRole("combobox", { name: "选择项目" })).toHaveAttribute("data-value", "aurora", { timeout });
+    const roster = page.getByRole("region", { name: "项目权限", exact: true });
+    await expect(roster.getByRole("group", { name: "审核与合入" }).getByRole("article")).toHaveCount(3, { timeout });
+    await expect(roster.getByRole("table", { name: "项目参与名单", exact: true })).toBeVisible({ timeout });
+    await expect(roster.getByRole("button", { name: "添加参与者" })).toBeEnabled({ timeout });
     return;
   }
 

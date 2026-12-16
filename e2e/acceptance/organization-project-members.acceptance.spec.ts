@@ -56,12 +56,16 @@ test.describe("explicit project participation roster", () => {
     await expect(table.getByRole("row").filter({ hasText: "存量项目编辑者" })).toContainText("未配置审核职责");
     await expect(table.getByRole("row").filter({ hasText: "停用项目编辑者" })).toContainText("软件审核与合入");
     await expect(table.getByRole("row").filter({ hasText: "停用项目编辑者" })).toContainText("已停用");
-    await expect(table.getByRole("button", { name: "修改 存量项目编辑者 的项目编辑角色", exact: true })).toBeVisible();
+    await expect(table.getByRole("button", { name: "配置 存量项目编辑者 的项目权限", exact: true })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("project-members-1440.png"), animations: "disabled" });
-    await page.getByRole("tab", { name: "审核与合入" }).click();
-    await expect(page.getByRole("heading", { name: "未绑定平台 / A 已有参与项目 项目审核角色配置", exact: true })).toBeVisible();
-    await expect(page).toHaveURL(/\/organization\/projects\?organizationId=roster-ui-target&projectId=roster-ui-one&tab=review/);
-    await page.getByRole("tab", { name: "成员与编辑权限" }).click();
+    await expect(page.getByRole("tab", { name: "审核与合入" })).toHaveCount(0);
+    await expect(page.getByRole("article", { name: "软件审核" })).toContainText("缺少审核人");
+    await page.getByRole("button", { name: "配置 存量项目编辑者 的项目权限" }).click();
+    const editor = page.getByRole("dialog", { name: "配置项目权限" });
+    await expect(editor.getByRole("checkbox", { name: "软件MDE" })).toBeChecked();
+    await expect(editor.getByRole("checkbox", { name: "软件审核与合入" })).not.toBeChecked();
+    await page.keyboard.press("Escape");
+    await expect(editor).toBeHidden();
     await expect(page.getByRole("combobox", { name: "选择项目" })).toContainText("A 已有参与项目");
     await expect(page.getByRole("region", { name: "当前操作组织" })).toContainText("项目参与目标组织");
 
@@ -132,25 +136,23 @@ test.describe("explicit project participation roster", () => {
     const selector = page.getByRole("combobox", { name: "选择项目" });
     await selector.click(); await page.getByRole("option", { name: "B 无参与项目", exact: true }).click();
     await page.getByRole("button", { name: "添加参与者", exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: "配置项目参与者", exact: true });
+    const dialog = page.getByRole("dialog", { name: "配置项目权限", exact: true });
     const person = dialog.getByRole("combobox", { name: "选择参与成员", exact: true });
     await expect(person).toBeEnabled();
     await person.focus(); await person.press("Enter");
     await page.getByRole("option", { name: "存量项目编辑者", exact: true }).click();
-    await dialog.getByRole("button", { name: "项目编辑角色", exact: true }).click();
     await page.getByRole("checkbox", { name: "软件MDE", exact: true }).check();
-    await dialog.getByRole("button", { name: "项目编辑角色 (1)", exact: true }).click();
     await page.screenshot({ path: testInfo.outputPath("project-members-edit-1440.png"), animations: "disabled" });
     const membershipUrl = (url: URL) => url.pathname === "/api/v1/projects/roster-ui-empty/members/roster-ui-editor";
     await page.route(membershipUrl, (route) => route.fulfill({ status: 503, contentType: "application/json",
       body: JSON.stringify({ error: { code: "INTERNAL_ERROR", message: "Membership temporarily unavailable." } }) }));
-    await dialog.getByRole("button", { name: "添加参与者", exact: true }).click();
+    await dialog.getByRole("button", { name: "保存", exact: true }).click();
     await expect(dialog.getByRole("alert", { name: "保存错误摘要", exact: true })).toBeVisible();
-    await expect(dialog.getByRole("button", { name: "项目编辑角色 (1)", exact: true })).toBeVisible();
+    await expect(dialog.getByRole("checkbox", { name: "软件MDE", exact: true })).toBeChecked();
     await page.screenshot({ path: testInfo.outputPath("project-members-save-error-1440.png"), animations: "disabled" });
     await page.unroute(membershipUrl);
     const saved = page.waitForResponse((response) => response.request().method() === "PUT" && new URL(response.url()).pathname === "/api/v1/projects/roster-ui-empty/members/roster-ui-editor");
-    await dialog.getByRole("button", { name: "添加参与者", exact: true }).click(); expect((await saved).status()).toBe(200);
+    await dialog.getByRole("button", { name: "保存", exact: true }).click(); expect((await saved).status()).toBe(200);
     await expect(dialog).toBeHidden();
     const table = page.getByRole("table", { name: "项目参与名单", exact: true });
     await expect(table).toContainText("软件MDE");
@@ -158,9 +160,10 @@ test.describe("explicit project participation roster", () => {
     await expect(page.getByRole("combobox", { name: "选择项目" })).toHaveText("未绑定平台 / B 无参与项目");
     await expect(page.getByRole("combobox", { name: "选择项目" })).toHaveAttribute("data-value", "roster-ui-empty");
     await expect(page).toHaveURL(/projectId=roster-ui-empty/);
-    await page.getByRole("button", { name: "修改 存量项目编辑者 的项目编辑角色", exact: true }).click();
-    await dialog.getByRole("button", { name: "移除项目编辑角色", exact: true }).click();
+    await page.getByRole("button", { name: "配置 存量项目编辑者 的项目权限", exact: true }).click();
+    await dialog.getByRole("checkbox", { name: "软件MDE", exact: true }).uncheck();
     await dialog.getByRole("button", { name: "保存", exact: true }).click();
+    await page.getByRole("button", { name: "确认保存" }).click();
     await expect(dialog).toBeHidden(); await expect(page.getByText("暂无项目参与者", { exact: true })).toBeVisible();
     await withPgClient(async (db) => {
       expect((await db.query("select roles from project_members where project_id='roster-ui-empty'")).rows).toEqual([]);

@@ -28,8 +28,7 @@ it("restores the URL project, preserves the organization and supports browser hi
   await waitFor(() => expect(client.getProjectMembers).toHaveBeenLastCalledWith("beta"));
   expect(client.getProjectMembers).toHaveBeenCalledTimes(1);
   expect(screen.getByRole("combobox", { name: "选择项目" })).toHaveTextContent("Beta");
-  await userEvent.click(screen.getByRole("tab", { name: "审核与合入" }));
-  expect(onNavigate).toHaveBeenCalledWith("/organization/projects?organizationId=target&projectId=beta&keep=yes&tab=review");
+  expect(screen.queryByRole("tab")).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole("combobox", { name: "选择项目" }));
   await userEvent.click(screen.getByRole("option", { name: "Alpha" }));
   expect(onNavigate).toHaveBeenCalledWith("/organization/projects?organizationId=target&projectId=alpha&keep=yes");
@@ -46,9 +45,9 @@ it("filters project participation by platform without changing the active projec
   ]);
   render(<OrganizationProjectsPanel client={client} search="?projectId=alpha" onNavigate={onNavigate} />);
   const trigger = await screen.findByRole("combobox", { name: "选择项目" });
+  await userEvent.click(trigger);
   await userEvent.type(screen.getByRole("searchbox", { name: "搜索选择项目" }), "芯片乙");
   expect(trigger).toHaveTextContent("芯片甲 / Alpha");
-  await userEvent.click(trigger);
   expect(screen.queryByRole("option", { name: "Alpha" })).not.toBeInTheDocument();
   expect(onNavigate).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole("option", { name: "Beta" }));
@@ -60,18 +59,16 @@ it("shows the project, participant label and fixed creation action before a draf
   const client = projectClient();
   render(<OrganizationProjectsPanel client={client} search="?projectId=beta" />);
   await userEvent.click(await screen.findByRole("button", { name: "添加参与者" }));
-  const dialog = screen.getByRole("dialog", { name: "配置项目参与者" });
+  const dialog = screen.getByRole("dialog", { name: "配置项目权限" });
   expect(within(dialog).getByText("项目：Beta")).toBeInTheDocument();
   expect(within(dialog).getByText("参与成员")).toBeInTheDocument();
-  expect(within(dialog).getByRole("button", { name: "添加参与者" })).toBeDisabled();
+  expect(within(dialog).getByRole("button", { name: "保存" })).toBeDisabled();
   expect(within(dialog).queryByRole("button", { name: "移除项目编辑角色" })).not.toBeInTheDocument();
   await waitFor(() => expect(within(dialog).getByRole("combobox", { name: "选择参与成员" })).toBeEnabled());
   await userEvent.click(within(dialog).getByRole("combobox", { name: "选择参与成员" }));
   await userEvent.click(screen.getByRole("option", { name: "Alice" }));
-  await userEvent.click(within(dialog).getByRole("button", { name: "项目编辑角色" }));
   await userEvent.click(await screen.findByRole("checkbox", { name: "软件开发" }));
-  await userEvent.keyboard("{Escape}");
-  await userEvent.click(within(dialog).getByRole("button", { name: "添加参与者" }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "保存" }));
   await waitFor(() => expect(client.updateProjectMember).toHaveBeenCalledWith("beta", "alice", { roles: ["software-user"], expectedRoles: [] }));
 });
 
@@ -94,7 +91,7 @@ it("keeps editing available and distinguishes an unread review roster from an un
   const row = await screen.findByRole("row", { name: /Alice/ });
   expect(within(row).getByText("软件MDE")).toBeVisible();
   expect(within(row).getByText("暂不可用")).toBeVisible();
-  expect(within(row).getByRole("button", { name: "修改 Alice 的项目编辑角色" })).toBeEnabled();
+  expect(within(row).getByRole("button", { name: "配置 Alice 的项目权限" })).toBeEnabled();
   await userEvent.click(within(screen.getByRole("alert")).getByRole("button", { name: "重试" }));
   expect(await within(row).findByText("未配置审核职责")).toBeVisible();
   expect(client.getProjectMembers).toHaveBeenCalledTimes(1);
@@ -110,14 +107,12 @@ it("includes reviewers without edit grants and grants editing without changing r
   const row = await screen.findByRole("row", { name: /Alice/ });
   expect(row).toHaveTextContent("未配置编辑角色");
   expect(row).toHaveTextContent("软件审核与合入");
-  await userEvent.click(within(row).getByRole("button", { name: "修改 Alice 的项目编辑角色" }));
+  await userEvent.click(within(row).getByRole("button", { name: "配置 Alice 的项目权限" }));
   const dialog = screen.getByRole("dialog");
   expect(within(dialog).getByText("Alice")).toBeVisible();
   expect(client.listUsers).not.toHaveBeenCalled();
   expect(within(dialog).queryByRole("button", { name: "移除项目编辑角色" })).not.toBeInTheDocument();
-  await userEvent.click(within(dialog).getByRole("button", { name: "项目编辑角色" }));
   await userEvent.click(await screen.findByRole("checkbox", { name: "软件开发" }));
-  await userEvent.keyboard("{Escape}");
   await userEvent.click(within(dialog).getByRole("button", { name: "保存" }));
   expect(client.updateProjectMember).toHaveBeenCalledWith("beta", "alice", { roles: ["software-user"], expectedRoles: [] });
   expect(client.updateProjectWorkflowRoleBindings).not.toHaveBeenCalled();
@@ -127,9 +122,9 @@ it("keeps a scoped review deep link on the requested project and sanitizes the r
   const client = projectClient(), onNavigate = vi.fn();
   const search = "?projectId=beta&tab=review&returnTo=" + encodeURIComponent("/parameter-admin/projects?q=test&page=2&organizationId=other");
   render(<OrganizationProjectsPanel client={client} search={search} organizationId="target" onNavigate={onNavigate} />);
-  expect(await screen.findByRole("heading", { name: "Beta 项目审核角色配置" })).toBeVisible();
+  expect(await screen.findByRole("group", { name: "审核与合入" })).toBeVisible();
   expect(client.getProjectWorkflowRoleBindings).toHaveBeenCalledWith("beta");
-  expect(client.getProjectMembers).not.toHaveBeenCalled();
+  expect(client.getProjectMembers).toHaveBeenCalledWith("beta");
   await userEvent.click(screen.getByRole("button", { name: "返回项目列表" }));
   expect(onNavigate).toHaveBeenCalledWith("/parameter-admin/projects?q=test&page=2&organizationId=target");
 });
@@ -144,6 +139,56 @@ it("does not substitute another project for an unavailable target or enable a su
   await screen.findByText("暂无项目参与者");
   expect(screen.queryByRole("form", { name: "项目审核角色设置" })).not.toBeInTheDocument();
   expect(client.listUsers).not.toHaveBeenCalled();
+});
+
+it("fills a gap from the roster, keeps the two grants separate and retries only the failed write", async () => {
+  const client = projectClient();
+  vi.mocked(client.updateProjectMember).mockResolvedValue({ projectId: "beta", members: [
+    { userId: "alice", name: "Alice", username: "alice", title: "", isActive: true, roles: ["software-committer"] }
+  ] });
+  vi.mocked(client.updateProjectWorkflowRoleBindings).mockRejectedValueOnce(new Error("暂时无法保存"))
+    .mockResolvedValue({ item: { projectId: "beta", userId: "alice", roles: ["software-committer"] } });
+  render(<OrganizationProjectsPanel client={client} search="?projectId=beta" />);
+  await userEvent.click(await screen.findByRole("button", { name: "指定软件审核人" }));
+  const dialog = screen.getByRole("dialog", { name: "配置项目权限" });
+  await userEvent.click(within(dialog).getByRole("combobox", { name: "选择参与成员" }));
+  await userEvent.click(screen.getByRole("option", { name: "Alice" }));
+  expect(within(dialog).getByRole("checkbox", { name: "软件审核与合入" })).toBeChecked();
+  const editor = within(dialog).getByRole("checkbox", { name: "软件MDE" });
+  expect(editor).not.toBeChecked();
+  await userEvent.click(editor);
+  for (const attempt of [1, 2]) {
+    await userEvent.click(within(dialog).getByRole("button", { name: "保存" }));
+    await userEvent.click(screen.getByRole("button", { name: "确认保存" }));
+    expect(client.updateProjectMember).toHaveBeenCalledTimes(1);
+    expect(client.updateProjectWorkflowRoleBindings).toHaveBeenCalledTimes(attempt);
+    if (attempt === 1) expect(await within(dialog).findByRole("alert")).toHaveTextContent("编辑角色已保存");
+  }
+  expect(client.updateProjectWorkflowRoleBindings).toHaveBeenCalledWith("beta", "alice", { roles: ["software-committer"], expectedRoles: [] });
+  expect(await screen.findByRole("row", { name: /Alice/ })).toHaveTextContent("软件审核与合入");
+  for (const name of ["软件审核", "软件合入"]) expect(screen.getByRole("article", { name })).toHaveTextContent("Alice");
+});
+
+it("requires confirmation for another person's pending edit and lets the operator undo it", async () => {
+  const client = projectClient();
+  vi.mocked(client.listUsers).mockResolvedValue([person, { ...person, id: "bob", name: "Bob" }]);
+  render(<OrganizationProjectsPanel client={client} search="?projectId=beta" />);
+  await screen.findByText("暂无项目参与者");
+  await userEvent.click(screen.getByRole("button", { name: "添加参与者" }));
+  const dialog = screen.getByRole("dialog");
+  for (const name of ["Alice", "Bob"]) {
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "选择参与成员" }));
+    await userEvent.click(screen.getByRole("option", { name }));
+    if (name === "Alice") await userEvent.click(within(dialog).getByRole("checkbox", { name: "硬件开发" }));
+  }
+  expect(within(dialog).getByRole("checkbox", { name: "硬件开发" })).not.toBeChecked();
+  await userEvent.click(within(dialog).getByRole("button", { name: "保存" }));
+  expect(screen.getByRole("dialog", { name: "确认更新项目权限" })).toHaveTextContent("Alice");
+  expect(client.updateProjectMember).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole("button", { name: "返回修改" }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Alice" }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "撤销当前成员修改" }));
+  expect(within(dialog).getByRole("button", { name: "保存" })).toBeDisabled();
 });
 
 it("allows direct member selection when no teams exist", async () => {

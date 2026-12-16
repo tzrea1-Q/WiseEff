@@ -886,7 +886,7 @@ describe("DtsBindingDraftTray", () => {
 
     const alert = screen.getByRole("alert");
     expect(alert).toHaveTextContent("当前项目尚无可用的软件审核人，暂时无法提交。");
-    expect(alert).toHaveTextContent("请联系管理员在「组织管理 → 项目权限 → 审核与合入」中为已启用成员分配「软件审核与合入」职责。");
+    expect(alert).toHaveTextContent("请联系管理员在「组织管理 → 项目权限」中为已启用成员分配「软件审核与合入」职责。");
     expect(screen.queryByRole("button", { name: "配置审核与合入" })).not.toBeInTheDocument();
     const submitBtn = screen.getByRole("button", { name: /^提交审核/ });
     expect(submitBtn).toBeDisabled();

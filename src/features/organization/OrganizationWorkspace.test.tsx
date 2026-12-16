@@ -144,12 +144,12 @@ describe("organization workspace target ownership", () => {
     expect(within(editor).getByText("硬件开发、软件MDE")).toBeInTheDocument();
     expect(await within(editor).findByText("未配置审核职责")).toBeInTheDocument();
     expect(within(editor).getByText("已启用")).toBeInTheDocument();
-    expect(within(editor).getByRole("button", { name: "修改 Existing editor 的项目编辑角色" })).toBeEnabled();
+    expect(within(editor).getByRole("button", { name: "配置 Existing editor 的项目权限" })).toBeEnabled();
     const inactive = within(table).getByRole("row", { name: /Inactive editor/ });
     expect(within(inactive).getByText("软件开发")).toBeInTheDocument();
     expect(within(inactive).getByText("软件审核与合入")).toBeInTheDocument();
     expect(within(inactive).getByText("已停用")).toBeInTheDocument();
-    expect(within(inactive).getByRole("button", { name: "修改 Inactive editor 的项目编辑角色" })).toBeEnabled();
+    expect(within(inactive).getByRole("button", { name: "配置 Inactive editor 的项目权限" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "批量授予项目角色" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("combobox", { name: "选择项目" }));
     expect(screen.queryByText(/Home platform/)).not.toBeInTheDocument();

@@ -415,7 +415,7 @@ export function WorkbenchSourceEditingPane({ scope: inputScope, fileName, baseVe
         <h4>提交独立审核</h4>
         <label>软件审核人（仅提交审核时需要）<SelectControl ariaLabel="DTS 软件审核人" ariaDescribedBy={`${titleId}-review-help`} value={reviewerId} onValueChange={setReviewerId} disabled={busy || !reviewers.length || Boolean(attempt?.submission || attempt?.directApplication)}
           placeholder="选择审核人" options={reviewers.map(({ userId, name }) => ({ value: userId, label: name }))} /></label>
-        {attempt?.preview && !reviewers.length ? <p>当前没有其他可选软件审核人，请在「组织管理 → 项目权限 → 审核与合入」中配置。{canDirectApply ? "这不影响管理员直接应用。" : ""}</p> : null}
+        {attempt?.preview && !reviewers.length ? <p>当前没有其他可选软件审核人，请在「组织管理 → 项目权限」中配置。{canDirectApply ? "这不影响管理员直接应用。" : ""}</p> : null}
         <p id={`${titleId}-review-help`} role="status">{reviewHint}</p>
         </div>
         </section>

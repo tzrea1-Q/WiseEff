@@ -2,21 +2,57 @@
   max-width: calc(var(--settings-form-max-width) * 0.75);
 }
 
-.project-permissions__toolbar > :first-child {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
 .project-permissions__toolbar .select-control {
-  width: min(100%, 16rem);
+  width: min(100%, 24rem);
   margin: 0;
 }
 
-.project-permissions .project-review-roles__header {
-  justify-content: flex-end;
+.project-permissions__coverage {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.project-permissions__coverage article {
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+  border: var(--stroke-hairline) solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+}
+
+.project-permissions__coverage article[data-selected="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.project-permissions__coverage article > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--space-6);
+  margin-bottom: var(--space-1);
+  color: var(--text);
+}
+
+.project-permissions__coverage p {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-permissions__coverage .project-permissions__missing {
+  color: var(--warning);
+  white-space: normal;
+}
+
+.user-permissions-modal-card.project-permissions-dialog {
+  width: min(100%, 36rem);
+}
+
+.project-permissions-dialog .select-control {
+  width: 100%;
+  margin: 0;
 }
 
 .organization-overview__metrics,

@@ -31,7 +31,7 @@ describe("view-switch consistency", () => {
       "/parameter-changes?scope=review", "/parameter-changes?scope=mine", "/parameters", "/user-permissions"
     ];
     expect(Object.keys(viewSwitchStyleExpectations).sort()).toEqual(auditPaths.sort());
-    expect(viewSwitchStyleExpectations["/parameter-admin/projects/aurora/review-roles"]).toEqual(["section", "tabs"]);
+    expect(viewSwitchStyleExpectations["/parameter-admin/projects/aurora/review-roles"]).toEqual(["section"]);
     expect(viewSwitchStyleExpectations["/user-permissions"]).toEqual(["section", "tabs"]);
     for (const path of auditPaths) {
       expect(consistencyRoutes.find((route) => route.path === path)?.required).toContain("viewSwitchSignatures");

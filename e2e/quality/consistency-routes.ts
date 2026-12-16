@@ -10,7 +10,7 @@ const projectConfigurationPaths = ["/configuration", "/files", "/config-sets", "
   .map((suffix) => `/parameter-admin/projects/aurora${suffix}`);
 const moduleGovernancePaths = ["/parameter-admin/modules"];
 const moduleListPaths = ["/parameter-admin/modules/queue", "/parameter-admin/modules/registry"];
-const adminListPaths = ["/parameter-admin/projects", "/organization/members", "/user-permissions",
+const adminListPaths = ["/parameter-admin/projects/aurora/review-roles", "/parameter-admin/projects", "/organization/members", "/user-permissions",
   "/debugging-admin/nodes", "/feedback-admin", "/audit", "/knowledge"];
 export const collectionPaths = ["/knowledge-admin", "/log-admin"];
 const collectionListPaths = ["/knowledge-admin", "/log-admin?tab=records", "/log-admin?tab=skills", "/log-admin?tab=quality"];
@@ -38,7 +38,7 @@ export const viewSwitchStyleExpectations: Readonly<Record<string, readonly ("pag
   "/parameter-admin/identity-mapping": ["page"],
   "/parameter-admin/spec-review": ["page"],
   "/parameter-admin/projects": ["page"],
-  "/parameter-admin/projects/aurora/review-roles": ["section", "tabs"],
+  "/parameter-admin/projects/aurora/review-roles": ["section"],
   "/parameter-changes?scope=review": ["tabs", "toggle-outline"],
   "/parameter-changes?scope=mine": ["tabs", "toggle-outline"],
   "/user-permissions": ["section", "tabs"]
@@ -47,21 +47,21 @@ export const viewSwitchStylePaths = Object.keys(viewSwitchStyleExpectations);
 const applicablePaths: Omit<Record<ConsistencyCategory, readonly string[]>, "xiaozeLaunchers" | "xiaozeHints" | "stickyActionAreas" | "unmarkedCompactControls" | "titles" | "buttons" | "typeScale" | "pageEdges" | "workbenchTables"> = {
   viewSwitches: viewSwitchStylePaths,
   viewSwitchSignatures: viewSwitchStylePaths,
-  primaryActions: ["/dts-reload", "/knowledge", "/log-admin", "/log-admin?tab=records", "/logs", "/node-debugging", "/organization/members", "/user-permissions", "/parameter-admin/projects", "/parameter-comparison", "/debugging"],
+  primaryActions: ["/parameter-admin/projects/aurora/review-roles", "/dts-reload", "/knowledge", "/log-admin", "/log-admin?tab=records", "/logs", "/node-debugging", "/organization/members", "/user-permissions", "/parameter-admin/projects", "/parameter-comparison", "/debugging"],
   rowActions: [...catalogPaths, "/parameters", ...adminListPaths],
   tableScrollports: [...catalogPaths, "/parameters", "/node-debugging", "/audit", "/logs", "/user-permissions", "/organization/members",
     // /debugging-admin defaults to the DTS reload settings form, which renders no table.
     "/debugging-admin/nodes", "/feedback-admin", ...collectionListPaths, "/dts-reload",
     "/parameter-admin/projects", "/parameter-admin/projects/aurora/review-roles", "/knowledge", "/parameter-admin/modules/registry"],
   moduleTreeLabels: [...catalogPaths, ...moduleGovernancePaths, "/parameters", "/node-debugging", "/dts-reload"],
-  filterControls: ["/audit", "/debugging-admin/nodes", "/dts-reload", "/feedback-admin", "/organization/members", "/parameter-home", "/user-permissions", "/parameter-admin/projects", ...moduleListPaths],
+  filterControls: ["/parameter-admin/projects/aurora/review-roles", "/audit", "/debugging-admin/nodes", "/dts-reload", "/feedback-admin", "/organization/members", "/parameter-home", "/user-permissions", "/parameter-admin/projects", ...moduleListPaths],
   sortControls: ["/parameter-admin/projects"],
   paginationControls: catalogPaths,
   navigatorWorkbenches: ["/parameters", "/logs", ...catalogPaths, "/node-debugging", "/dts-reload", ...moduleGovernancePaths, ...projectConfigurationPaths],
   adminLists: [...adminListPaths, ...collectionListPaths],
   overviewPages: ["/parameter-home", "/log-admin"],
   retiredNotices: ["/parameter-comparison", "/debugging"],
-  settingsForms: ["/organization/settings", "/debugging-admin", "/parameter-admin/projects/aurora/review-roles"]
+  settingsForms: ["/organization/settings", "/debugging-admin"]
 };
 const otherPhaseTwoPaths = [
   "/knowledge-admin",
