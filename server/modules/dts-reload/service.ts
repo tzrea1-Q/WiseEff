@@ -29,6 +29,7 @@ import {
 } from "../parameter-bindings/catalogProjectValueSync";
 import { ParameterDefinitionId } from "../parameter-catalog-contract";
 import { loadSourceBindingCohort } from "../parameter-bindings/values/repositories";
+import { tryLockDriverRecognitionRead } from "../parameter-modules/recognitionLock";
 import type { ProjectValuePayload } from "../parameter-bindings/values";
 import {
   describeReloadValueShapeAuthoring,
@@ -607,6 +608,13 @@ async function lockReloadCanonicalSourceCohorts(
   const defaultRevisions = new Set(run.targets.filter(target => target.usesDriverDefault)
     .map(target => target.canonicalConfigRevisionId));
   if (defaultRevisions.size) {
+    // An absent property follows the live catalog. Hold its read fences through
+    // device I/O so it cannot change after the last eligibility check.
+    if (!await tryLockDriverRecognitionRead(db, auth.organization.id)) {
+      throw new ApiError("CONFLICT", "参数目录或驱动识别规则正在变更，请稍后重试。", {
+        code: "reload-deploy-driver-default-busy", runId: run.id
+      });
+    }
     const revisions = await db.query<{ config_set_id: string }>(
       `select config_set_id from dts_config_revisions
         where organization_id=$1 and project_id=$2 and id=any($3::text[])`,

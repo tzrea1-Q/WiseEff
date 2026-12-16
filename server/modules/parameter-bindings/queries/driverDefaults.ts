@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import type pg from "pg";
 import { annotateNodeEnablements } from "../../../../src/domain/parameter-topology/nodeEnablement";
 import { getRootPostgresPool, isRootDatabase, type Queryable } from "../../../shared/database/client";
 import { catalogReadTransaction, type CatalogReadTransaction } from "../../catalog-kernel/runtime/readTransaction";
@@ -56,7 +56,7 @@ async function eligibleNodes(db: Queryable, scope: Scope, transaction?: CatalogR
     )
   `, [scope.organizationId,scope.projectId,scope.configSetId ?? null,[...CONTINUITY_BASELINE_STATUSES],scope.revisionId ?? null])).rows;
   if (!nodes.length) return [];
-  const catalog = await readBindingCatalog(transaction ?? catalogReadTransaction(asValueClient(db)));
+  const catalog = await readBindingCatalog(transaction ?? catalogReadTransaction(asValueClient(db) as pg.PoolClient));
   if (!catalog) return [];
   const snapshot = await loadOrganizationCatalogSnapshot(db, scope.organizationId, catalog);
   const byId = new Map(nodes.map(node => [node.logical_node_id, node]));
@@ -77,13 +77,12 @@ async function eligibleNodes(db: Queryable, scope: Scope, transaction?: CatalogR
   });
 }
 
-export async function readDriverDefaultPage(db: Queryable, scope: Scope,
-  page?: { offset: number; limit: number }, transaction?: CatalogReadTransaction) {
+async function missingQuery(db: Queryable, scope: Scope, transaction?: CatalogReadTransaction) {
   const nodes = await eligibleNodes(db, scope, transaction);
-  if (!nodes.length) return { total: 0, items: [] as DriverDefault[] };
+  if (!nodes.length) return null;
   // Keep the potentially large Definition content out of the count and paging step.
   // An unbound, inherited, or explicitly deleted declaration is still source evidence.
-  const result = await db.query<{ total: number; items: Omit<DriverDefault,"binding_id">[] }>(`
+  const sql = `
     with missing as materialized (
       select n.logical_node_id,n.config_revision_id,n.node_locator as node_path,n.compatible,
         r.config_set_id,r.project_id,d.property_key,d.id as definition_id,h.revision_id as definition_revision_id,
@@ -110,8 +109,34 @@ export async function readDriverDefaultPage(db: Queryable, scope: Scope,
           and e.logical_node_revision_id=n.id and e.property_name=d.property_key)
         and not exists (select 1 from parameter_catalog.project_parameter_bindings b
           where b.organization_id=$2 and b.project_id=$3 and b.logical_node_id=n.logical_node_id and b.definition_id=d.id)
+    )`;
+  return { sql, values: [JSON.stringify(nodes),scope.organizationId,scope.projectId,scope.reloadOnly === true,listStructuralPropertyKeys()] };
+}
+
+// Called inside the managed tree's repeatable-read, read-only transaction.
+export async function driverDefaultNodeIds(db: Queryable, scope: Scope, pool?: pg.Pool) {
+  const transaction = catalogReadTransaction(asValueClient(db) as pg.PoolClient, pool);
+  const query = await missingQuery(db, scope, transaction);
+  if (!query) return [];
+  const result = await db.query<{ logical_node_id: string }>(
+    query.sql + " select distinct logical_node_id from missing", query.values);
+  return result.rows.map(row => row.logical_node_id);
+}
+
+export async function readDriverDefaultPage(db: Queryable, scope: Scope,
+  page?: { offset: number; limit: number }, transaction?: CatalogReadTransaction) {
+  const query = await missingQuery(db, scope, transaction);
+  if (!query) return { total: 0, items: [] as DriverDefault[] };
+  // Pin the instance and both revisions. Filter requested identities before hydrating
+  // definitions, including repeated eligibility checks before a device write.
+  const result = await db.query<{ total: number; items: DriverDefault[] }>(query.sql + `,
+    identified as (
+      select missing.*, 'default-' || encode(sha256(convert_to(jsonb_build_array(
+        $2::text, project_id, config_set_id, config_revision_id, logical_node_id, catalog_release_id,
+        definition_id, definition_revision_id)::text, 'UTF8')), 'hex') as binding_id from missing
     ), selected as (
-      select * from missing order by config_set_id,node_path,property_key,definition_id limit $6 offset $7
+      select * from identified where ($8::text[] is null or binding_id=any($8))
+      order by config_set_id,node_path,property_key,definition_id limit $6 offset $7
     ), enriched as (
       select s.*,v.content as definition_content,p.module_id,coalesce(m.name,'') as module_name
       from selected s join parameter_catalog.definition_revisions v on v.id=s.definition_revision_id
@@ -120,16 +145,9 @@ export async function readDriverDefaultPage(db: Queryable, scope: Scope,
     )
     select (select count(*)::int from missing) as total,
       coalesce(json_agg(enriched order by config_set_id,node_path,property_key,definition_id),'[]') as items from enriched
-  `, [JSON.stringify(nodes),scope.organizationId,scope.projectId,scope.reloadOnly === true,listStructuralPropertyKeys(),
-    page?.limit ?? null,page?.offset ?? 0]);
+  `, [...query.values, page?.limit ?? null,page?.offset ?? 0,scope.bindingIds ?? null]);
   const { total, items } = result.rows[0]!;
-  const filter = scope.bindingIds && new Set(scope.bindingIds);
-  return { total, items: items.flatMap(row => {
-    const digest = createHash("sha256").update(JSON.stringify([scope.organizationId,row.project_id,row.config_set_id,
-      row.config_revision_id,row.logical_node_id,row.catalog_release_id,row.definition_id,row.definition_revision_id])).digest("hex");
-    const binding_id = `default-${digest}`;
-    return filter && !filter.has(binding_id) ? [] : [{ ...row, binding_id, compatible: parseCompatibles(row.compatible)[0] ?? "" }];
-  }) };
+  return { total, items: items.map(row => ({ ...row, compatible: parseCompatibles(row.compatible)[0] ?? "" })) };
 }
 
 export async function listDriverDefaults(db: Queryable, scope: Scope): Promise<DriverDefault[]> {

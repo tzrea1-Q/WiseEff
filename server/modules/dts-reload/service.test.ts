@@ -482,6 +482,11 @@ describe.skipIf(!databaseAvailable)("dts-reload service", () => {
 
       const execute = vi.spyOn(deploy, "executeReloadDeploy").mockImplementation(async input => {
         await input.beforeDeviceIo!();
+        // A different connection cannot change recognition or publish after the final check.
+        const writers = await db.query(`select pg_try_advisory_xact_lock(688004000041::bigint) as pointer,
+          pg_try_advisory_xact_lock(hashtextextended('parameter-module-recognition:org-1',0)) as recognition,
+          pg_try_advisory_xact_lock(hashtextextended('subject-registration:org-1',0)) as registration`);
+        expect(writers.rows[0]).toEqual({ pointer: false, recognition: false, registration: false });
         return input.run;
       });
       const attempt = () => deployReloadRun(db, objectStore, auth(), {
@@ -490,6 +495,11 @@ describe.skipIf(!databaseAvailable)("dts-reload service", () => {
       }, { bridgeRpcClient: { call: vi.fn() }, bridgeConnectionPool: { isConnected: () => true } },
       userContext(auth(), "req-default-deploy"));
       try {
+        await db.transaction(async tx => {
+          await tx.query("select pg_advisory_xact_lock(hashtextextended('subject-registration:org-1',0))");
+          await expect(attempt()).rejects.toMatchObject({ details: { code: "reload-deploy-driver-default-busy" } });
+          expect(execute).not.toHaveBeenCalled();
+        });
         await attempt();
         // Switching to another config revision invalidates the absence proof.
         await db.query(`insert into dts_config_revisions

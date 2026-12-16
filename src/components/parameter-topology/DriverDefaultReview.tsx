@@ -1,5 +1,5 @@
 import { Button, Select } from "antd";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ParameterFileRepository, ProjectLocalOverrideInput } from "@/application/ports/ParameterFileRepository";
 import { fileToContentBase64 } from "@/application/project-configuration/candidateVersionFlow";
 import { sourceReviewReason } from "@/application/project-configuration/sourceReviewReason";
@@ -40,6 +40,7 @@ export function DriverDefaultReview({ scope, row, rawText, reason, disabled, onS
   onSubmitted: () => void;
 }) {
   const { projectId, configSetId, revisionId, repository, hasDrafts } = scope;
+  const reviewerId = useId();
   const [review, setReview] = useState<Review>();
   const [reviewer, setReviewer] = useState("");
   const [pending, setPending] = useState(false);
@@ -134,10 +135,10 @@ export function DriverDefaultReview({ scope, row, rawText, reason, disabled, onS
             tabIndex={0 /* eslint-disable-line jsx-a11y/no-noninteractive-tabindex -- Allow keyboard scrolling of long DTS additions. */}>{review.diff}</pre>
         </> : null}
       </>}
-      extra={review ? review.reviewers.length ? <label>软件审核人<Select className="w-full" aria-label="软件审核人" placeholder="选择软件审核人"
+      extra={review ? review.reviewers.length ? <label htmlFor={reviewerId}>软件审核人<Select id={reviewerId} className="w-full" aria-label="软件审核人" placeholder="选择软件审核人"
         disabled={pending || attempted} value={reviewer || undefined} onChange={setReviewer}
         options={review.reviewers.map(item => ({ value: item.userId, label: item.name }))} /></label>
-        : <p role="alert">暂无可用审核人。请为另一名具备参数管理权限的成员配置本项目的编辑权限和软件审核职责。</p> : null}
+        : <p role="alert">暂无可用审核人。请为另一名组织管理员或平台管理员配置本项目的编辑权限和软件审核职责。</p> : null}
       error={error} pending={pending} pendingLabel={review ? "提交中…" : "校验中…"}
       confirmLabel={attempted ? "重试同一提交" : "提交审核"} confirmDisabled={blocked || !review || !reviewer}
       cancelLabel="返回编辑" onCancel={() => { setError(""); setReview(undefined); }} onConfirm={() => void submit()} />

@@ -28,7 +28,7 @@ import { ApiError, pinnedSourceGraphConflict } from "../../shared/http/errors";
 import { readCanonicalBindingChangeHistory, readManagedPage } from "../parameter-bindings/catalogProjectValueSync";
 import { disableBindingReadJit } from "../parameter-bindings/readTransaction";
 import { readManagedTopologyProperties } from "../parameter-bindings/queries/managedTopology";
-import { driverDefaultDto, readDriverDefaultPage } from "../parameter-bindings/queries/driverDefaults";
+import { driverDefaultDto, driverDefaultNodeIds, readDriverDefaultPage } from "../parameter-bindings/queries/driverDefaults";
 import {
   countBlockingIdentityMappingTasksForRevision,
   listCanonicalBindingCompareRows,
@@ -197,9 +197,9 @@ async function getManagedTopology(db: Database, organizationId: string, input: T
       revisionId: revision.id, current: revision.current, enablementSourceBase: revision.enablementSourceBase };
     const properties = await readManagedTopologyProperties(tx, { ...scope, logicalNodeId: input.logicalNodeId });
     const defaults = input.logicalNodeId && properties.length ? [] :
-      (await readDriverDefaultPage(tx, { ...scope, logicalNodeId: input.logicalNodeId })).items;
+      await driverDefaultNodeIds(tx, { ...scope, logicalNodeId: input.logicalNodeId }, getRootPostgresPool(db));
     const logicalNodeIds = input.logicalNodeId ? [input.logicalNodeId] : [...new Set([
-      ...properties.map(property => property.logicalNodeId), ...defaults.map(row => row.logical_node_id)
+      ...properties.map(property => property.logicalNodeId), ...defaults
     ])];
     const nodeRows = logicalNodeIds.length ? await listManagedTopologyNodes(tx, revision.id, logicalNodeIds) : [];
     if (input.logicalNodeId && !properties.length && !defaults.length) {
