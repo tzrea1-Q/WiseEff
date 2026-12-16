@@ -40,11 +40,14 @@ describe("canonical-only node debugging HTTP acceptance (#898)", () => {
   let pin: Record<string, unknown>;
   const nodePath = "/sys/devices/issue898/iin_max";
 
-  async function json(method: string, path: string, body?: unknown, bearer = token) {
+  type Identified = { id: string };
+  type Item = { item: Identified };
+  type List = { items: Identified[] };
+  async function json<T = unknown>(method: string, path: string, body?: unknown, bearer = token) {
     const response = await fetch(`${url}${path}`, { method,
       headers: { "content-type": "application/json", authorization: `Bearer ${bearer}` },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
-    return { status: response.status, body: await response.json() };
+    return { status: response.status, body: await response.json() as T };
   }
   beforeAll(async () => {
     database = await createManagedInstanceTestDatabase("898node");
@@ -75,7 +78,7 @@ describe("canonical-only node debugging HTTP acceptance (#898)", () => {
       [fixture.otherUsername, (value: string) => { foreignToken = value; }],
       [fixture.guestUsername, (value: string) => { sameOrgOtherProjectToken = value; }]
     ] as const) {
-      const loggedIn = await json("POST", "/api/v1/auth/login", { username, password: fixture.password });
+      const loggedIn = await json<{ token: string }>("POST", "/api/v1/auth/login", { username, password: fixture.password });
       expect(loggedIn.status).toBe(200);
       assign(loggedIn.body.token);
     }
@@ -92,7 +95,7 @@ describe("canonical-only node debugging HTTP acceptance (#898)", () => {
   });
 
   it("creates and reads an exact canonical node association without inventing a legacy row", async () => {
-    const created = await json("POST", "/api/v1/debugging/admin/nodes", {
+    const created = await json<Item>("POST", "/api/v1/debugging/admin/nodes", {
       name: "Canonical iin_max", module: "Issue 898", valueFormat: "raw",
       canonicalBinding: { projectId: fixture.projectId, bindingId: fixture.bindingId,
         expectedEffectiveRevisionId: fixture.definitionRevisionId, expectedCurrentValueId: fixture.currentValueId },
@@ -102,12 +105,12 @@ describe("canonical-only node debugging HTTP acceptance (#898)", () => {
     linkedNodeId = created.body.item.id;
     await expect(db.query("update debug_nodes set canonical_project_id=$1 where id=$2", [fixture.otherProjectId, linkedNodeId]))
       .rejects.toMatchObject({ code: "23503", constraint: "debug_nodes_canonical_binding_project_fk" });
-    const listed = await json("GET", "/api/v1/debugging/nodes?protocol=hdc");
+    const listed = await json<List>("GET", "/api/v1/debugging/nodes?protocol=hdc");
     expect(listed.status).toBe(200);
     const node = listed.body.items.find((item: { id: string }) => item.id === linkedNodeId);
     expect(node).toMatchObject({ bindingId: fixture.bindingId, currentValueId: fixture.currentValueId,
       effectiveRevisionId: fixture.definitionRevisionId, protectedReferenceKind: "canonical-pin" });
-    const edited = await json("PATCH", `/api/v1/debugging/admin/nodes/${linkedNodeId}`, {
+    const edited = await json<Item>("PATCH", `/api/v1/debugging/admin/nodes/${linkedNodeId}`, {
       name: "Canonical node edited with path",
       bindings: [{ protocol: "hdc", nodePath, accessMode: "RW", enabled: true, notes: "Saved together" }]
     }, adminToken);
@@ -120,16 +123,16 @@ describe("canonical-only node debugging HTTP acceptance (#898)", () => {
     });
     const legacy = (await db.query<{ count: string }>("select count(*)::text as count from public.project_parameter_bindings where organization_id=$1", [fixture.organizationId])).rows[0];
     expect(legacy!.count).toBe("0");
-    const detected = await json("POST", "/api/v1/debugging/targets/detect", {
+    const detected = await json<List>("POST", "/api/v1/debugging/targets/detect", {
       bridgeId: bridge.bridgeId, protocol: "hdc"
     });
     expect(detected.status, JSON.stringify(detected.body)).toBe(200);
-    const session = await json("POST", "/api/v1/debugging/sessions", {
+    const session = await json<Item>("POST", "/api/v1/debugging/sessions", {
       bridgeId: bridge.bridgeId, deviceId: bridge.deviceId, targetId: detected.body.items[0].id, protocol: "hdc"
     });
     expect(session.status, JSON.stringify(session.body)).toBe(201);
     sessionId = session.body.item.id;
-    const rival = await json("POST", "/api/v1/debugging/sessions", {
+    const rival = await json<Item>("POST", "/api/v1/debugging/sessions", {
       bridgeId: bridge.bridgeId, deviceId: bridge.deviceId, targetId: detected.body.items[0].id, protocol: "hdc"
     });
     expect(rival.status).toBe(201);
@@ -140,14 +143,14 @@ describe("canonical-only node debugging HTTP acceptance (#898)", () => {
     expect(leased.status, JSON.stringify(leased.body)).toBe(409);
     expect(bridge.calls).toHaveLength(callCount);
     await releaseDebugDeviceLease(db, { organizationId: fixture.organizationId, deviceId: bridge.deviceId, sessionId: rival.body.item.id });
-    const read = await json("POST", "/api/v1/debugging/nodes/read", { sessionId, nodeId: linkedNodeId });
+    const read = await json<{ operation: unknown }>("POST", "/api/v1/debugging/nodes/read", { sessionId, nodeId: linkedNodeId });
     expect(read.status, JSON.stringify(read.body)).toBe(200);
     expect(read.body.operation).toMatchObject({ bindingId: fixture.bindingId, currentValueId: fixture.currentValueId,
       effectiveRevisionId: fixture.definitionRevisionId, protectedReferenceKind: "canonical-pin" });
   });
 
   it("persists operation-time pins in snapshots and rollback while formal value stays unchanged", async () => {
-    const written = await json("POST", "/api/v1/debugging/nodes/write", { sessionId, nodeId: linkedNodeId, value: "6" });
+    const written = await json<{ operation: Identified; snapshot: Identified & { entries: { canonicalPin: unknown }[] } }>("POST", "/api/v1/debugging/nodes/write", { sessionId, nodeId: linkedNodeId, value: "6" });
     expect(written.status, JSON.stringify(written.body)).toBe(200);
     expect(written.body.operation).toMatchObject({ status: "succeeded", bindingId: fixture.bindingId,
       currentValueId: fixture.currentValueId, protectedReferenceKind: "canonical-pin" });
@@ -166,12 +169,12 @@ describe("canonical-only node debugging HTTP acceptance (#898)", () => {
     expect(JSON.stringify(written.body)).not.toContain('"sourcePin":');
     // Advance the formal tip through the product workflow while the device
     // still holds the trial value. Rollback must retain the old snapshot pin.
-    const draft = await json("POST", `/api/v2/projects/${fixture.projectId}/parameter-bindings/${fixture.bindingId}/drafts`, {
+    const draft = await json<{ item: { draftId: string } }>("POST", `/api/v2/projects/${fixture.projectId}/parameter-bindings/${fixture.bindingId}/drafts`, {
       baseRevisionId: fixture.configRevisionId, targetValue: parseDtsValue("iin_max", "<8>").value,
       action: "set", reason: "Product update independent of device rollback"
     });
     expect(draft.status, JSON.stringify(draft.body)).toBe(201);
-    const submitted = await json("POST", `/api/v2/projects/${fixture.projectId}/parameter-value-drafts/${draft.body.item.draftId}/submit`, {});
+    const submitted = await json<Item>("POST", `/api/v2/projects/${fixture.projectId}/parameter-value-drafts/${draft.body.item.draftId}/submit`, {});
     expect(submitted.status, JSON.stringify(submitted.body)).toBe(201);
     const reviewed = await json("POST", `/api/v2/projects/${fixture.projectId}/parameter-value-change-requests/${submitted.body.item.id}/review`, {
       decision: "approve", note: "Independent product reviewer"
@@ -184,7 +187,7 @@ describe("canonical-only node debugging HTTP acceptance (#898)", () => {
     expect(reviewedBinding.binding).toMatchObject({ id: scope.bindingId, organizationId: scope.organizationId, projectId: scope.projectId });
     const reviewedValueId = reviewedBinding.binding.currentValueId;
     expect(reviewedValueId).not.toBe(fixture.currentValueId);
-    const rolledBack = await json("POST", `/api/v1/debugging/snapshots/${written.body.snapshot.id}/rollback`, { confirmationToken: "confirm-rollback" });
+    const rolledBack = await json<{ operations: Identified[] }>("POST", `/api/v1/debugging/snapshots/${written.body.snapshot.id}/rollback`, { confirmationToken: "confirm-rollback" });
     expect(rolledBack.status, JSON.stringify(rolledBack.body)).toBe(200);
     expect(bridge.values.get(nodePath)).toBe("5");
     const rollback = (await db.query<{ canonical_pin: unknown }>("select canonical_pin from node_operations where id=$1", [rolledBack.body.operations[0].id])).rows[0]!;
@@ -202,11 +205,11 @@ describe("canonical-only node debugging HTTP acceptance (#898)", () => {
   });
 
   it("keeps unassociated nodes writable and rejects invalid/foreign/stale associations before device I/O", async () => {
-    const standalone = await json("POST", "/api/v1/debugging/admin/nodes", { name: "Standalone 898", module: "Issue 898",
+    const standalone = await json<Item>("POST", "/api/v1/debugging/admin/nodes", { name: "Standalone 898", module: "Issue 898",
       bindings: [{ protocol: "hdc", nodePath: "/sys/devices/issue898/standalone", accessMode: "RW", enabled: true }]
     }, adminToken);
     expect(standalone.status, JSON.stringify(standalone.body)).toBe(201);
-    const result = await json("POST", "/api/v1/debugging/nodes/write", { sessionId, nodeId: standalone.body.item.id, value: "7" });
+    const result = await json<{ operation: Identified & { protectedReferenceKind?: string } }>("POST", "/api/v1/debugging/nodes/write", { sessionId, nodeId: standalone.body.item.id, value: "7" });
     expect(result.status, JSON.stringify(result.body)).toBe(200);
     expect(result.body.operation.protectedReferenceKind).not.toBe("canonical-pin");
     const calls = bridge.calls.length;
@@ -221,15 +224,15 @@ describe("canonical-only node debugging HTTP acceptance (#898)", () => {
     const forbidden = await json("POST", "/api/v1/debugging/nodes/write", { sessionId, nodeId: linkedNodeId, value: "8" }, foreignToken);
     expect([403, 404], JSON.stringify(forbidden.body)).toContain(forbidden.status);
     expect(bridge.calls).toHaveLength(calls);
-    const current = await json("GET", "/api/v1/debugging/nodes?protocol=hdc");
+    const current = await json<List>("GET", "/api/v1/debugging/nodes?protocol=hdc");
     expect(current.body.items.find((item: { id: string }) => item.id === linkedNodeId)).toMatchObject({ bindingId: fixture.bindingId, protectedReferenceKind: "canonical-pin" });
-    const foreignNodes = await json("GET", "/api/v1/debugging/nodes?protocol=hdc", undefined, sameOrgOtherProjectToken);
+    const foreignNodes = await json<List>("GET", "/api/v1/debugging/nodes?protocol=hdc", undefined, sameOrgOtherProjectToken);
     expect(foreignNodes.status).toBe(200);
     expect(foreignNodes.body.items.find((item: { id: string }) => item.id === linkedNodeId))
       .toMatchObject({ protectedReferenceKind: "typed-block", protectedReferenceReason: "project-scope" });
     expect(JSON.stringify(foreignNodes.body)).not.toContain(fixture.bindingId);
     expect(JSON.stringify(foreignNodes.body)).not.toContain(fixture.currentValueId);
-    const foreignEvents = await json("GET", `/api/v1/debugging/sessions/${sessionId}/events`, undefined, sameOrgOtherProjectToken);
+    const foreignEvents = await json<List>("GET", `/api/v1/debugging/sessions/${sessionId}/events`, undefined, sameOrgOtherProjectToken);
     expect(foreignEvents.status).toBe(200);
     expect(foreignEvents.body.items.map((item: { id: string }) => item.id)).toEqual([result.body.operation.id]);
     expect(JSON.stringify(foreignEvents.body)).not.toContain(fixture.bindingId);

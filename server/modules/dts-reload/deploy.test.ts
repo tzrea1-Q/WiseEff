@@ -8,6 +8,7 @@ import { seedCanonicalParameterFixture } from "./testing/canonicalReloadFixture"
 
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { DeployReloadDeps } from "./deploy";
 import type { AuthContext } from "../auth/types";
 import { createAgentInvocation, createUserInvocation } from "../auth/trustedInvocation";
 import type { ObjectStore } from "../logs/objectStore";
@@ -287,11 +288,12 @@ describe.skipIf(!databaseAvailable)("deployReloadRun", () => {
     };
   }
 
+  type RpcResult = Awaited<ReturnType<DeployReloadDeps["bridgeRpcClient"]["call"]>>;
   function rpcCall(
-    handlers: Record<string, () => unknown | Promise<unknown>> = {}
-  ): { call: ReturnType<typeof vi.fn> } {
+    handlers: Record<string, () => RpcResult | Promise<RpcResult>> = {}
+  ) {
     return {
-      call: vi.fn(async (_bridgeId: string, method: string) => {
+      call: vi.fn<DeployReloadDeps["bridgeRpcClient"]["call"]>(async (_bridgeId, method) => {
         if (handlers[method]) return handlers[method]();
         if (method === "bridge.getCapabilities") {
           return {
@@ -321,7 +323,7 @@ describe.skipIf(!databaseAvailable)("deployReloadRun", () => {
   }
 
   async function deploy(
-    bridgeRpcClient: { call: ReturnType<typeof vi.fn> },
+    bridgeRpcClient: DeployReloadDeps["bridgeRpcClient"],
     input = deployInput()
   ) {
     return deployReloadRun(db, makeObjectStore(), auth(), input, {
