@@ -76,21 +76,17 @@ test.describe("project review role configuration", () => {
     );
     await dismissXiaozeHint(page);
 
-    await expect(page.getByRole("heading", { name: `未绑定平台 / ${projectName} 项目审核角色配置`, exact: true })).toBeVisible({
-      timeout: 30_000
-    });
-    await expect(page.getByRole("alert")).toContainText("审核职责未就绪");
-    await expect(page.getByText("硬件审核池")).toBeVisible();
-
-    const search = page.getByRole("searchbox", { name: "搜索成员" });
-    await search.fill(acceptanceCast.wangJie.name);
-    const hardwareCheckbox = page.getByRole("checkbox", {
-      name: `为 ${acceptanceCast.wangJie.name} 配置 硬件审核`
-    });
-    await expect(hardwareCheckbox).toBeVisible();
-    await hardwareCheckbox.check();
+    await expect(page.getByRole("combobox", { name: "选择项目" })).toContainText(projectName, { timeout: 30_000 });
+    await expect(page.getByRole("article", { name: "软件审核" })).toContainText("缺少审核人");
+    await page.getByRole("button", { name: "指定硬件审核人" }).click();
+    const dialog = page.getByRole("dialog", { name: "配置项目权限" });
+    await dialog.getByRole("combobox", { name: "选择参与成员" }).click();
+    await page.getByRole("searchbox", { name: "搜索选择参与成员" }).fill(acceptanceCast.wangJie.name);
+    await page.getByRole("option").filter({ hasText: acceptanceCast.wangJie.name }).click();
+    await expect(dialog.getByRole("checkbox", { name: "硬件审核" })).toBeChecked();
+    await expect(dialog.getByRole("checkbox", { name: "硬件MDE" })).not.toBeChecked();
     await page.getByRole("button", { name: "保存", exact: true }).click();
-    await expect(page.getByRole("dialog", { name: "确认更新项目审核角色" })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "确认更新项目权限" })).toBeVisible();
     const saved = page.waitForResponse(
       (response) =>
         response.request().method() === "PUT" &&
@@ -99,7 +95,9 @@ test.describe("project review role configuration", () => {
     await page.getByRole("button", { name: "确认保存" }).click();
     const saveResponse = await saved;
     expect(saveResponse.ok(), await saveResponse.text()).toBe(true);
-    await expect(page.getByText("1 人就绪")).toBeVisible();
+    await expect(page.getByRole("article", { name: "硬件审核" })).toContainText(acceptanceCast.wangJie.name);
+    await page.getByRole("button", { name: "筛选硬件审核人" }).click();
+    await expect(page.getByRole("row").filter({ hasText: acceptanceCast.wangJie.name })).toContainText("未配置编辑角色");
 
     await recordOperationEvidence({
       operationId: "PROJ-REVIEW-ROLES-001",
@@ -258,7 +256,7 @@ test.describe("project review role readiness on a canonical Catalog fixture", ()
     const softwareTray = page.getByRole("region", { name: "参数修改提交" });
     await expect(softwareTray).toBeVisible({ timeout: 30_000 });
     await expect(softwareTray.getByRole("alert")).toContainText("当前项目尚无可用的软件审核人，暂时无法提交。");
-    await expect(softwareTray.getByText("请联系管理员在「组织管理 → 项目权限 → 审核与合入」中为已启用成员分配「软件审核与合入」职责。")).toBeVisible();
+    await expect(softwareTray.getByText("请联系管理员在「组织管理 → 项目权限」中为已启用成员分配「软件审核与合入」职责。")).toBeVisible();
     await expect(softwareTray.getByRole("button", { name: "配置审核与合入" })).toHaveCount(0);
     await expect(softwareTray.getByRole("button", { name: /^提交审核/ })).toBeDisabled();
     await expect(softwareTray.getByText(`readiness software-user ${suffix}`)).toBeVisible();
@@ -276,11 +274,14 @@ test.describe("project review role readiness on a canonical Catalog fixture", ()
     await expect(adminTray.getByRole("button", { name: /^提交审核/ })).toBeDisabled();
     await adminTray.getByRole("button", { name: "配置审核与合入" }).click();
     await expect(page).toHaveURL(url => url.pathname === "/organization/projects" && url.searchParams.get("projectId") === projectId && url.searchParams.get("tab") === "review");
-    await expect(page.getByRole("heading", { name: `未绑定平台 / ${projectName} 项目审核角色配置`, exact: true })).toBeVisible();
-    await page.getByRole("checkbox", { name: `为 ${acceptanceCast.sunMei.name} 配置 软件审核与合入` }).check();
+    await expect(page.getByRole("combobox", { name: "选择项目" })).toContainText(projectName);
+    await page.getByRole("button", { name: "指定软件审核人" }).click();
+    await page.getByRole("combobox", { name: "选择参与成员" }).click();
+    await page.getByRole("option").filter({ hasText: acceptanceCast.sunMei.name }).click();
+    await expect(page.getByRole("checkbox", { name: "软件审核与合入" })).toBeChecked();
     await page.getByRole("button", { name: "保存", exact: true }).click();
     await page.getByRole("button", { name: "确认保存", exact: true }).click();
-    await expect(page.getByRole("article", { name: "软件审核池" })).toContainText(acceptanceCast.sunMei.name);
+    await expect(page.getByRole("article", { name: "软件审核" })).toContainText(acceptanceCast.sunMei.name);
 
     await page.goto(disposablePageUrl(runtime, `/parameters?project=${encodeURIComponent(projectId)}`));
     await dismissXiaozeHint(page);

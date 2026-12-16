@@ -951,19 +951,32 @@ for (const route of consistencyReadOnlyRoutes) {
           await expect(more).toBeFocused();
           await modules.getByRole("button", { name: "完成", exact: true }).click();
         }
+        if (routePath.endsWith("/review-roles")) {
+          await expect(page.getByRole("tab", { name: "审核与合入" })).toHaveCount(0);
+          const trigger = page.getByRole("button", { name: /^配置 .+ 的项目权限$/ }).first();
+          await trigger.click();
+          const dialog = page.getByRole("dialog", { name: "配置项目权限" });
+          await expect(dialog.getByRole("button", { name: "保存" })).toBeDisabled();
+          await expect(dialog.getByRole("checkbox")).toHaveCount(7);
+          await testInfo.attach(`permissions-clean-${theme}`, { contentType: "image/png", body: await test.step("quality:capture", () => page.screenshot({ animations: "disabled" })) });
+          await dialog.locator('input[type="checkbox"]:enabled').first().click();
+          await expect(dialog.getByRole("button", { name: "保存" })).toBeEnabled();
+          const dirty = await test.step("quality:capture", () => page.evaluate(collectConsistencyMeasurements));
+          requirePrimaryActionColors(dirty, route.path);
+          assertXiaozePlacement(dirty, route.path);
+          await testInfo.attach(`permissions-dirty-${theme}`, { contentType: "image/png", body: await test.step("quality:capture", () => page.screenshot({ animations: "disabled" })) });
+          await dialog.getByRole("button", { name: "取消" }).click();
+          await page.getByRole("button", { name: "放弃并离开" }).click();
+          await expect(dialog).toBeHidden();
+          await expect(trigger).toBeFocused();
+        }
         if (route.required.includes("settingsForms")) {
           const form = page.locator(".settings-form-page");
           await expect(form).toHaveAttribute("data-settings-dirty", "false");
           requireSettingsFormPresentation((await test.step("quality:capture", () => page.evaluate(collectConsistencyMeasurements))).settingsForms, route.path);
           await testInfo.attach(`settings-clean-${theme}`, { contentType: "image/png", body: await test.step("quality:capture", () => page.screenshot({ animations: "disabled" })) });
-          if (routePath.endsWith("/review-roles")) {
-            const checkbox = form.locator('input[type="checkbox"]:enabled').first();
-            await expect(checkbox).toBeVisible();
-            await checkbox.click();
-          } else {
-            const input = form.getByRole("textbox").first();
-            await input.fill(`${await input.inputValue()}质量检查`);
-          }
+          const input = form.getByRole("textbox").first();
+          await input.fill(`${await input.inputValue()}质量检查`);
           await expect(form).toHaveAttribute("data-settings-dirty", "true");
           await form.getByRole("group", { name: "未保存的更改" }).scrollIntoViewIfNeeded();
           const dirtyMeasurements = await test.step("quality:capture", () => page.evaluate(collectConsistencyMeasurements));
@@ -1043,7 +1056,7 @@ for (const route of consistencyReadOnlyRoutes) {
           }
           requirePrimaryActionColors(measurements, route.path);
           if (route.required.includes("adminLists")) {
-            const needsOverflow = !["/audit", "/feedback-admin"].includes(routePath) && (!collectionPaths.includes(routePath)
+            const needsOverflow = !["/audit", "/feedback-admin", "/parameter-admin/projects/aurora/review-roles"].includes(routePath) && (!collectionPaths.includes(routePath)
               || (routePath === "/knowledge-admin" && new URL(page.url()).searchParams.get("tab") !== "index"));
             requireAdminListGeometry(measurements.adminLists, route.path, needsOverflow);
             if (routePath === "/audit") {
@@ -1055,11 +1068,11 @@ for (const route of consistencyReadOnlyRoutes) {
                 await expect(actionCell.getByRole("button", { name: "查看", exact: true })).toHaveCount(1);
               }
             }
-            if (routePath === "/feedback-admin") {
+            if (routePath === "/feedback-admin" || routePath.endsWith("/review-roles")) {
               for (const list of measurements.adminLists) for (const row of list.rows) {
                 expect(row.actions).toEqual([expect.objectContaining({ overflow: false, destructive: false, height: 28 })]);
               }
-              await expect(page.getByRole("button", { name: "刷新", exact: true })).toHaveAttribute("data-variant", "outline");
+              if (routePath === "/feedback-admin") await expect(page.getByRole("button", { name: "刷新", exact: true })).toHaveAttribute("data-variant", "outline");
             }
             if (collectionPaths.includes(routePath)) {
               expect(measurements.adminLists).toHaveLength(1);

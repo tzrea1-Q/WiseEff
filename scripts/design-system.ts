@@ -198,6 +198,7 @@ const surfaces = new Set([
   "src/features/organization/OrganizationTeamsPage.tsx",
   "src/features/organization/OrganizationWorkspace.tsx",
   "src/features/organization/PlatformOrganizationsPage.tsx",
+  "src/features/organization/ProjectPermissionDialog.tsx",
   "src/features/organization/UserImportDialog.tsx",
   "src/features/parameter-catalog-governance/BatchRegistrationTable.tsx",
   "src/features/parameter-catalog-governance/CatalogOrganizationSurface.tsx",

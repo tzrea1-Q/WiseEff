@@ -239,7 +239,7 @@ export function DtsBindingDetailDialog({
                   {legacy?.schemaDefault != null ? <Field label="规格默认" value={JSON.stringify(legacy.schemaDefault)} /> : null}
                   {legacy?.policyTarget != null ? <Field label="策略目标" value={JSON.stringify(legacy.policyTarget)} /> : null}
                 </dl>
-                {!writable ? <p className="parameter-inspector__hint">你没有当前项目的参数编辑权限。请联系管理员在「组织管理 → 项目权限 → 成员与编辑权限」中分配编辑角色。</p> : <p className="parameter-inspector__hint">修改仅作用于当前项目；保存草稿后仍需提交审核。</p>}
+                {!writable ? <p className="parameter-inspector__hint">你没有当前项目的参数编辑权限。请联系管理员在「组织管理 → 项目权限」中分配编辑角色。</p> : <p className="parameter-inspector__hint">修改仅作用于当前项目；保存草稿后仍需提交审核。</p>}
               </section>
               {writable ? <section className="parameter-inspector__editor" aria-label="项目配置修改"><h3>项目配置</h3>
                 {!canEdit ? <p role="status">当前状态暂不可编辑。{hasLocalChanges ? "已有输入已保留。" : ""}</p> : null}

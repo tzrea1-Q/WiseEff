@@ -126,14 +126,16 @@ describe("settings form layout contract", () => {
     maxWidth: 960, widthToken: 960, direction: "column", sectionCount: 2, titledSections: 2, helpedSections: 2,
     dirty: false, saveBars: [] };
   const bar = { position: "sticky", bottom: 16, primaryCount: 1, saveLabel: "保存", discardLabel: "放弃", buttonCount: 2, saveDisabled: false };
-  it("collects section help and dirty actions, and requires coverage on all three routes", () => {
+  it("collects section help and dirty actions, and requires coverage on settings and project permission routes", () => {
     const measurements = collectMarkup(`<form class="settings-form-page" data-settings-dirty="true" style="display:flex;flex-direction:column;max-width:960px">
       <section class="settings-form-page__section"><header><h2>设置</h2><p>说明</p></header></section>
       <div class="settings-form-page__save-bar" style="position:sticky;bottom:16px"><button type="button">放弃</button><button type="submit" data-variant="default">保存</button></div>
     </form>`);
     expect(measurements.settingsForms).toEqual([expect.objectContaining({ direction: "column", sectionCount: 1,
       titledSections: 1, helpedSections: 1, dirty: true, saveBars: [bar] })]);
-    for (const path of ["/organization/settings", "/debugging-admin", "/parameter-admin/projects/aurora/review-roles"]) {
+    expect(consistencyRoutes.find(route => route.path === "/parameter-admin/projects/aurora/review-roles")?.required)
+      .toEqual(expect.arrayContaining(["adminLists", "filterControls", "rowActions", "primaryActions", "tableScrollports"]));
+    for (const path of ["/organization/settings", "/debugging-admin"]) {
       expect(consistencyRoutes.find((route) => route.path === path)?.required).toContain("settingsForms");
     }
   });
