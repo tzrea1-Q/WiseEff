@@ -607,7 +607,7 @@
 .module-move-dialog__label {
   font-size: var(--text-sm);
   font-weight: 700;
-  color: #5a6b82;
+  color: var(--navy-muted);
 }
 
 .module-move-dialog .dropdown-root {

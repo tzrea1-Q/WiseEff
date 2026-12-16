@@ -452,7 +452,7 @@
   background: var(--surface);
   border: 1px solid var(--outline);
   border-radius: var(--radius-md);
-  box-shadow: 0 24px 72px rgba(16, 28, 45, 0.22);
+  box-shadow: 0 24px 72px color-mix(in srgb, var(--navy-ink) 22%, transparent);
 }
 
 .workbench-sheet-head {
@@ -482,7 +482,7 @@
   justify-content: flex-end;
   gap: var(--space-2-5);
   padding: var(--space-3-5) var(--space-4-5);
-  background: #fbfcff;
+  background: var(--canvas-pale);
   border-top: 1px solid var(--outline);
 }
 

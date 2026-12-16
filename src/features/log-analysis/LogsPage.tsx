@@ -30,11 +30,12 @@ import { ModalDialog } from "@/components/common/ModalDialog";
 import { SearchField } from "@/components/common/SearchField";
 import { ViewSwitch } from "@/components/ui/view-switch";
 import { RelatedKnowledgeSection } from "@/features/log-analysis/RelatedKnowledgeSection";
-import { adaptivePollDelayMs } from "@/application/logs/logRuntime";
+import { useLogReport, type LogsAuxTab } from "./useLogReport";
+import { useUploadParameterPin } from "./useUploadParameterPin";
+import { createHistoryFilter, filterRawRows, indexLogEvidence, parseRawRows, type ParsedLogLine } from "./logViewerModel";
 import type { LogAnalysisRepository, LogRelatedParameterPin, LogSkillRecommendations } from "@/application/ports/LogAnalysisRepository";
-import type { ParameterRepository, ProjectSummary } from "@/application/ports/ParameterRepository";
+import type { ParameterRepository } from "@/application/ports/ParameterRepository";
 import type { ParameterCatalogRepository } from "@/application/ports/ParameterCatalogRepository";
-import type { CatalogProtectedProjectBindingListResponse } from "@/infrastructure/http/parameterCatalogDtos";
 import type { LogDomain, LogSkillRecommendationReason } from "@/domain/logs/types";
 import { isSupportedLogUploadFileName, mockLogUploadAccept } from "@/domain/logs/uploadExtensions";
 import { formatPercent, normalizePercentValue } from "@/domain/format/formatPercent";
@@ -75,46 +76,8 @@ const logStatusLabels: Record<LogRecord["status"], string> = {
   Failed: "失败"
 };
 
-const LOG_LINE_RE = /^(\S+)\s+(\w+)\s+\[([^\]]+)\]\s*(.*)/;
-
-function parseLogLine(line: string) {
-  const m = LOG_LINE_RE.exec(line);
-  if (m) {
-    return { time: m[1], module: `${m[2]} [${m[3]}]`, content: m[4] };
-  }
-  return { time: "", module: "", content: line };
-}
-
 function classNames(...values: Array<string | false | null | undefined>) {
   return values.filter(Boolean).join(" ");
-}
-
-type LogsAuxTab = "report" | "files" | "signals" | "trace";
-
-function createEmptyLogRecord(): LogRecord {
-  const nowIso = new Date(0).toISOString();
-
-  return {
-    id: "empty-log-selection",
-    reportId: "RPT-EMPTY",
-    fileName: "暂无日志",
-    source: "Empty State",
-    fileSizeMB: 0,
-    status: "Failed",
-    stage: "parse",
-    confidence: 0,
-    conclusion: "暂无日志记录",
-    impact: "上传日志后将生成分析结果。",
-    evidence: [],
-    suggestedActions: [],
-    severity: "Info",
-    rawLines: [],
-    capturedAt: "等待上传",
-    updatedAt: "等待上传",
-    updatedAtIso: nowIso,
-    submittedBy: "雷泽",
-    archiveState: "active"
-  };
 }
 
 export function LogsPage(props: PageProps) {
@@ -129,9 +92,8 @@ function LogsWorkspace({ state, dispatch, onNavigate, search, logActions, runtim
   const knowledgeRepository = runtime?.knowledgeRepository;
   const logRepository = runtime?.logAnalysisRepository;
   const canViewTrace = sessionPermissions ? sessionPermissions.includes("logs:admin-domains") : canPerform(state.activeRoleId, "logs.admin-domains");
-  const [pendingLink, setPendingLink] = useState(() => new URLSearchParams(window.location.search).get("logId"));
-  const [selectedLogId, setSelectedLogId] = useState(state.logs[0]?.id ?? "");
-  const [previousCount, setPreviousCount] = useState(state.logs.length);
+  const { activeLog, hasActiveLog, selectLog, afterDeletion, selectedAuxTab, setAuxTab } =
+    useLogReport(state.logs, logRepository, dispatch);
   const [uploadDialogOpen, setUploadDialogOpen] = useState(false);
   const [deletionLogId, setDeletionLogId] = useState<string | null>(null);
   const [pendingDeletions, setPendingDeletions] = useState<LogDeletionStatus[]>([]);
@@ -155,7 +117,6 @@ function LogsWorkspace({ state, dispatch, onNavigate, search, logActions, runtim
   const [feedbackPending, setFeedbackPending] = useState(false);
   const [feedbackError, setFeedbackError] = useState<string | null>(null);
   const [feedbackRatings, setFeedbackRatings] = useState<Record<string, "helpful" | "not_helpful">>({});
-  const [selectedAuxTab, setAuxTab] = useState<LogsAuxTab>("report");
   const auxTab = selectedAuxTab === "trace" && !canViewTrace ? "report" : selectedAuxTab;
   const [hoveredEvidenceId, setHoveredEvidenceId] = useState<string | null>(null);
   const [focusedEvidenceId, setFocusedEvidenceId] = useState<string | null>(null);
@@ -165,19 +126,6 @@ function LogsWorkspace({ state, dispatch, onNavigate, search, logActions, runtim
   const [searchQuery, setSearchQuery] = useState("");
   const [activeMatchIndex, setActiveMatchIndex] = useState(0);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
-  // Hydration may deliver a copied link's record after mount. Give it
-  // priority over the usual selection of the newest upload.
-  if (pendingLink && state.logs.some((log) => log.id === pendingLink)) {
-    setSelectedLogId(pendingLink);
-    setPendingLink(null);
-  } else if (state.logs.length > previousCount) {
-    setSelectedLogId(state.logs[0].id);
-    setAuxTab("report");
-  }
-  if (state.logs.length !== previousCount) setPreviousCount(state.logs.length);
-
-  const emptyLogRecord = useMemo(() => createEmptyLogRecord(), []);
-  const selectedLog = state.logs.find((log) => log.id === selectedLogId) ?? state.logs[0];
 
   useEffect(() => {
     if (!logRepository?.pendingLogDeletions) return;
@@ -190,63 +138,6 @@ function LogsWorkspace({ state, dispatch, onNavigate, search, logActions, runtim
     return () => { active = false; };
   }, [logRepository, receiptRefresh]);
 
-  const detailRequest = useMemo(() => ({ selectedLog, logRepository }), [selectedLog, logRepository]);
-  const [selectedLogDetail, setSelectedLogDetail] = useState<{ request: typeof detailRequest; record: LogRecord } | null>(null);
-  // The list contains summaries with empty evidence/raw lines. Hydrate only
-  // the selected record; a list refresh or job update invalidates this detail.
-  useEffect(() => {
-    if (!logRepository || !selectedLog || selectedLog.status === "Processing") return;
-    let cancelled = false;
-    logRepository.getLog(selectedLog.id).then((record) => {
-      if (!cancelled && record?.id === selectedLog.id && record.status === selectedLog.status
-        && record.updatedAtIso >= selectedLog.updatedAtIso) setSelectedLogDetail({ request: detailRequest, record });
-    }, (error: unknown) => {
-      if (!cancelled) dispatch({ type: "ADD_NOTIFICATION", message: presentError(error, "日志详情加载失败，请稍后重试。") });
-    });
-    return () => { cancelled = true; };
-  }, [detailRequest, logRepository, selectedLog, dispatch]);
-
-  // A reload loses the upload/rerun job poll; resume the selected report from its summary.
-  useEffect(() => {
-    if (!logRepository || !selectedLog || selectedLog.status !== "Processing") return;
-    let cancelled = false;
-    let timer: number | undefined;
-    let attempt = 0;
-    let scheduledMs = 0;
-    const schedule = () => {
-      const delayMs = adaptivePollDelayMs(attempt++);
-      if (scheduledMs + delayMs > 300_000) return;
-      scheduledMs += delayMs;
-      timer = window.setTimeout(() => {
-        void logRepository.getLog(selectedLog.id).then((record) => {
-          if (cancelled) return;
-          if (record?.id === selectedLog.id && record.status !== "Processing"
-            && record.updatedAtIso >= selectedLog.updatedAtIso) {
-            dispatch({ type: "UPSERT_LOG_RECORD", log: record });
-          } else schedule();
-        }, (error: unknown) => {
-          if (!cancelled) dispatch({ type: "ADD_NOTIFICATION", message: presentError(error, "日志详情加载失败，请稍后重试。") });
-        });
-      }, delayMs);
-    };
-    schedule();
-    return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [logRepository, selectedLog, dispatch]);
-
-  // Keep the address bar shareable (the 复制链接 target) without history spam.
-  useEffect(() => {
-    if (!selectedLogId || !window.location.pathname.startsWith("/logs") || pendingLink) {
-      return;
-    }
-    const params = new URLSearchParams(window.location.search);
-    if (params.get("logId") === selectedLogId) {
-      return;
-    }
-    params.set("logId", selectedLogId);
-    window.history.replaceState(null, "", `${window.location.pathname}?${params.toString()}`);
-  }, [selectedLogId, pendingLink]);
-  const hasActiveLog = Boolean(selectedLog);
-  const activeLog = selectedLogDetail?.request === detailRequest ? selectedLogDetail.record : selectedLog ?? emptyLogRecord;
   const rawFile = activeLog.files?.find((file) => file.status === "analyzed");
   const rawFilePath = rawFile?.path ?? activeLog.fileName;
   const readViewerLines = useCallback(async (startLine: number, endLine: number) => {
@@ -257,18 +148,10 @@ function LogsWorkspace({ state, dispatch, onNavigate, search, logActions, runtim
       lines: activeLog.rawLines.slice(startLine - 1, endLine).map((content, index) => ({ lineNumber: startLine + index, content })) };
   }, [logRepository, activeLog.id, activeLog.rawLines, rawFilePath, viewer?.file]);
   const relatedParameterUnlocated = Boolean(logActions && activeLog.relatedParameterId && !activeLog.relatedParameterProjectId);
-  const evidenceByLine = useMemo(() => {
-    const map = new Map<number, LogEvidence[]>();
-
-    for (const evidence of activeLog.evidence) {
-      if (evidence.filePath && evidence.filePath !== rawFilePath) continue;
-      for (const lineNumber of evidence.lineNumbers) {
-        map.set(lineNumber, [...(map.get(lineNumber) ?? []), evidence]);
-      }
-    }
-
-    return map;
-  }, [activeLog, rawFilePath]);
+  const evidenceByLine = useMemo(
+    () => indexLogEvidence(activeLog.evidence, rawFilePath),
+    [activeLog.evidence, rawFilePath]
+  );
   const matchLines = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     if (!query) {
@@ -555,7 +438,7 @@ function LogsWorkspace({ state, dispatch, onNavigate, search, logActions, runtim
         primaryAction={hasActiveLog ? <Button {...actionStyle("primary")} onClick={openUploadDialog}>
           <Upload size={16} />上传新日志
         </Button> : undefined}
-        navigator={<LogHistory logs={state.logs} activeId={activeLog.id} onSelect={setSelectedLogId} />}
+        navigator={<LogHistory logs={state.logs} activeId={activeLog.id} onSelect={selectLog} />}
       >
       <div className="logs-task-header" role="group" aria-label="日志视图">
         <ViewSwitch variant="tabs" ariaLabel="日志辅助信息" value={auxTab}
@@ -668,8 +551,7 @@ function LogsWorkspace({ state, dispatch, onNavigate, search, logActions, runtim
           setPendingDeletions((items) => [...items.filter((pending) => pending.logId !== item.logId), ...(item.objects === "pending" ? [item] : [])]);
           logActions?.forgetLog?.(deletionLogId);
           dispatch({ type: "HYDRATE_LOG_RUNTIME", logs: remaining });
-          setSelectedLogId(remaining[0]?.id ?? "");
-          setSelectedLogDetail(null);
+          afterDeletion(remaining);
         }} /> : null}
       {casePrefill ? <AnalysisCaseDialog title="存为分析用例" initial={casePrefill} availableFiles={casePrefill.files}
         originalUploads={casePrefill.originalUploads} sourceDegradation={casePrefill.sourceDegradation} onClose={() => setCasePrefill(null)} onSave={async (input) => {
@@ -719,13 +601,10 @@ const LogHistory = memo(function LogHistory({ logs, activeId, onSelect }: {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("all");
   const [browse, setBrowse] = useState<{ activeId: string; page: number } | null>(null);
-  const sorted = useMemo(() => [...logs].sort((a, b) => Date.parse(b.capturedAt) - Date.parse(a.capturedAt)), [logs]);
-  const query = search.trim().toLocaleLowerCase();
-  const filtered = useMemo(() => sorted.filter((log) =>
-    (status === "all" || log.status === status) && (!query || log.fileName.toLocaleLowerCase().includes(query))
-  ), [sorted, query, status]);
+  const filterHistory = useMemo(() => createHistoryFilter(logs), [logs]);
+  const filtered = useMemo(() => filterHistory(search, status), [filterHistory, search, status]);
   // New uploads and restored deep links open the page containing the selection.
-  const selectedIndex = filtered.findIndex((log) => log.id === activeId);
+  const selectedIndex = useMemo(() => filtered.findIndex((log) => log.id === activeId), [filtered, activeId]);
   const selectedPage = Math.floor(Math.max(0, selectedIndex) / historyPageSize) + 1;
   const pages = Math.max(1, Math.ceil(filtered.length / historyPageSize));
   const page = browse?.activeId === activeId ? Math.min(browse.page, pages) : selectedPage;
@@ -828,29 +707,10 @@ function UploadLogDialog({
   const readySourceVersions = domains.find((domain) => domain.id === resolvedDomainId)?.readySourceVersions ?? [];
   const [supported, setSupported] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [projectId, setProjectId] = useState("");
-  const [bindingRefresh, setBindingRefresh] = useState(0);
-  const projectRequest = useMemo(() => ({ parameterRepository, bindingRefresh }), [parameterRepository, bindingRefresh]);
-  const bindingRequest = useMemo(() => ({ projectRequest, parameterCatalogRepository, projectId }), [projectRequest, parameterCatalogRepository, projectId]);
-  const [projectResult, setProjectResult] = useState<{
-    request: typeof projectRequest; items: ProjectSummary[]; error?: string
-  } | null>(null);
-  const [bindingResult, setBindingResult] = useState<{
-    request: typeof bindingRequest; items: CatalogProtectedProjectBindingListResponse["items"]; error?: string
-  } | null>(null);
-  const [selection, setSelection] = useState<{ request: typeof bindingRequest; id: string } | null>(null);
-  const bindingId = selection?.request === bindingRequest ? selection.id : "";
-  const projects = projectResult?.request === projectRequest ? projectResult.items : [];
-  const bindings = bindingResult?.request === bindingRequest ? bindingResult.items : [];
-  const bindingLoading = Boolean(projectId && parameterRepository && bindingResult?.request !== bindingRequest);
-  const bindingError = (bindingResult?.request === bindingRequest && bindingResult.error)
-    || (projectResult?.request === projectRequest && projectResult.error);
-  const binding = bindings.find((item) => item.projectId === projectId && item.id === bindingId);
-  const relatedParameterPin: LogRelatedParameterPin | undefined = binding ? {
-    kind: "canonical-pin", projectId, bindingId: binding.id,
-    definitionRevisionId: binding.effectiveRevisionId!
-  } : undefined;
-  const associationReady = !projectId || Boolean(!bindingLoading && !bindingError && relatedParameterPin);
+  const {
+    projectControl, bindingControl, bindingLoading, bindingError, showNoBindings, retryBindings,
+    associationReady, relatedParameterPin
+  } = useUploadParameterPin(parameterRepository, parameterCatalogRepository);
 
   useEffect(() => {
     const { recommendationRepository, selectedFiles } = recommendationRequest;
@@ -868,33 +728,6 @@ function UploadLogDialog({
       .finally(() => window.clearTimeout(timeout));
     return () => { controller.abort(); window.clearTimeout(timeout); };
   }, [recommendationRequest]);
-
-  useEffect(() => {
-    const { parameterRepository } = projectRequest;
-    if (!parameterRepository) return;
-    let cancelled = false;
-    void parameterRepository.listProjects().then((items) => {
-      if (!cancelled) setProjectResult({ request: projectRequest, items });
-    }).catch((cause) => {
-      if (!cancelled) setProjectResult({ request: projectRequest, items: [], error: presentError(cause, "加载可关联项目失败；可以不关联参数上传。") });
-    });
-    return () => { cancelled = true; };
-  }, [projectRequest]);
-
-  useEffect(() => {
-    const { projectRequest, parameterCatalogRepository, projectId } = bindingRequest;
-    if (!projectId || !projectRequest.parameterRepository) return;
-    let cancelled = false;
-    void (parameterCatalogRepository?.listProtectedProjectBindings?.(projectId)
-      ?? Promise.reject(new Error("Canonical binding reader unavailable"))).then(({ items }) => {
-      if (cancelled) return;
-      setBindingResult({ request: bindingRequest, items: items.filter((item) =>
-        item.projectId === projectId && item.id && item.effectiveRevisionId && item.currentValueId) });
-    }).catch((cause) => {
-      if (!cancelled) setBindingResult({ request: bindingRequest, items: [], error: presentError(cause, "加载项目参数失败；请重试或取消关联。") });
-    });
-    return () => { cancelled = true; };
-  }, [bindingRequest]);
 
   const selectFiles = (files: File[]) => {
     setSelectedFiles(files);
@@ -975,22 +808,20 @@ function UploadLogDialog({
           <>
             <div className="upload-question-field">
               <label htmlFor="upload-parameter-project">关联参数的项目（可选）</label>
-              <ProjectSelectControl searchable id="upload-parameter-project" ariaLabel="关联参数的项目（可选）" value={projectId} disabled={uploading}
-                onValueChange={setProjectId}
-                options={[{ value: "", label: "不关联参数" }, ...projects.map((project) => ({ value: project.id, platformNames: project.platformNames, label: `${project.code} · ${project.name}` }))]} />
+              <ProjectSelectControl searchable id="upload-parameter-project" ariaLabel="关联参数的项目（可选）"
+                {...projectControl} disabled={uploading} />
             </div>
-            {projectId ? (
+            {projectControl.value ? (
               <div className="upload-question-field">
                 <label htmlFor="upload-parameter-binding">项目参数</label>
-                <SearchableSelectControl key={projectId} id="upload-parameter-binding" ariaLabel="项目参数" value={bindingId} disabled={uploading || bindingLoading}
-                  onValueChange={(id) => setSelection({ request: bindingRequest, id })}
-                  options={[{ value: "", label: bindingLoading ? "正在加载参数…" : "请选择项目参数" }, ...bindings.map((item) => ({ value: item.id, label: item.displayName || "未命名参数" }))]} />
-                {!bindingLoading && !bindingError && !bindings.length ? <span>该项目暂无可关联的当前参数。</span> : null}
+                <SearchableSelectControl key={projectControl.value} id="upload-parameter-binding" ariaLabel="项目参数"
+                  {...bindingControl} disabled={uploading || bindingLoading} />
+                {showNoBindings ? <span>该项目暂无可关联的当前参数。</span> : null}
               </div>
             ) : null}
             {bindingError ? <p role="alert">{bindingError}{" "}
               <Button {...actionStyle("outline")} htmlType="button" disabled={uploading || bindingLoading}
-                onClick={() => setBindingRefresh((value) => value + 1)}>重试加载关联参数</Button>
+                onClick={retryBindings}>重试加载关联参数</Button>
             </p> : null}
           </>
         ) : null}
@@ -1370,31 +1201,16 @@ function RawLogViewer({
   const matchLineSet = useMemo(() => new Set(matchLines), [matchLines]);
   const [rawLogColumnFilters, setRawLogColumnFilters] = useState<HeaderFilterState>({});
   const [wrapLines, setWrapLines] = useState(false);
-  const rawLogRows = useMemo(
-    () =>
-      rawLines.map((line, index) => ({
-        lineNumber: index + 1,
-        parsed: parseLogLine(line)
-      })),
-    [rawLines]
-  );
+  const rawLogRows = useMemo(() => parseRawRows(rawLines), [rawLines]);
   const filterValues = useMemo(() => ({
     time: uniqueFilterValues(rawLogRows, (row) => row.parsed.time),
     module: uniqueFilterValues(rawLogRows, (row) => row.parsed.module),
     content: uniqueFilterValues(rawLogRows, (row) => row.parsed.content)
   }), [rawLogRows]);
-  const visibleRawLogRows = useMemo(
-    () =>
-      rawLogRows.filter((row) =>
-        (["time", "module", "content"] as const).every((key) => {
-          const selectedValues = rawLogColumnFilters[key] ?? [];
-          return selectedValues.length === 0 || selectedValues.includes(row.parsed[key]);
-        })
-      ),
-    [rawLogColumnFilters, rawLogRows]
+  const { visibleRawLogRows, showTime, showModule } = useMemo(
+    () => filterRawRows(rawLogRows, rawLogColumnFilters),
+    [rawLogRows, rawLogColumnFilters]
   );
-  const showTime = visibleRawLogRows.some((row) => row.parsed.time);
-  const showModule = visibleRawLogRows.some((row) => row.parsed.module);
   const toggleRawLogColumnFilter = (key: "time" | "module" | "content", value: string) => {
     setRawLogColumnFilters((current) => ({
       ...current,
@@ -1515,7 +1331,7 @@ function RawLogViewer({
 // Hover, search and evidence focus change the row highlight, not its cells.
 const RawLogCells = memo(function RawLogCells({ lineNumber, parsed, showTime, showModule, linked, onClickLine, onHoverLine }: {
   lineNumber: number;
-  parsed: ReturnType<typeof parseLogLine>;
+  parsed: ParsedLogLine;
   showTime: boolean;
   showModule: boolean;
   linked: boolean;

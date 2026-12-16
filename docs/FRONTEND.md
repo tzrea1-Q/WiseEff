@@ -797,4 +797,6 @@ The review queue searches and selects across all matching rows. Its first nonemp
 
 With IntersectionObserver, the review queue mounts the first 12 rows and appends the remainder as the end approaches. Keyboard navigation and deep links mount a destination immediately. A button can reveal the rest manually. Browsers without the observer mount the whole page. Measure both clearing the search and scrolling to the last row, including focus across the page boundary.
 
+Index only parameter IDs referenced by legacy review requests. An explicit project ID must match that project. Only requests without a project may use the first matching parameter across projects. Build queue detail and module indexes on demand. Collapsing filters unmounts their controls but preserves the applied criteria.
+
 The former React Hooks warnings now fail ESLint directly in production and test files. Keep `scripts/react-hooks-baseline.json` empty. The lint runner also rejects new warning-level Hooks diagnostics. Verify ownership changes, StrictMode, unmount and delayed responses when modifying asynchronous UI.

@@ -2,9 +2,8 @@ import { Button, Checkbox, Tag } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
 import { SelectControl } from "@/components/common/SelectControl";
-import { ProjectPlatformProvider, ProjectSelectControl } from "@/components/common/ProjectTree";
-import { withOrganizationScope } from "@/infrastructure/http/organizationScope";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ProjectSelectControl } from "@/components/common/ProjectTree";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, CircleX } from "lucide-react";
 import { CatalogSearch } from "./CatalogSearch";
 import { NavigatorWorkbench } from "@/components/layout/NavigatorWorkbench";
@@ -22,12 +21,10 @@ import {
 import {
   CATALOG_DEFAULT_PAGE_SIZE,
   CATALOG_PAGE_SIZES,
-  CATALOG_READ_PAGE_PATH,
   buildCatalogHref,
   parseCatalogUrlAnchor,
   parseCatalogPageSize,
   readLegacyCatalogBookmark,
-  serializeCatalogUrlAnchor,
   type CatalogPageSize,
   type CatalogUrlAnchor
 } from "@/application/parameter-catalog/urlAnchor";
@@ -37,6 +34,8 @@ import type { ParameterModuleRegistryRepository } from "@/application/ports/Para
 import type { SettingsLeaveRequest } from "@/application/settingsFormNavigation";
 import { type Column } from "@/components/admin";
 import { useDefinitionSelection } from "./useDefinitionSelection";
+import { useCatalogHistory } from "./useCatalogHistory";
+import { useCatalogRead } from "./useCatalogRead";
 import { useCatalogNavigator, type CatalogNavigatorRead } from "./useCatalogNavigator";
 import { SectionEmpty, SectionError, SectionSkeleton } from "@/components/common/SectionState";
 import { ModalDialog } from "@/components/common/ModalDialog";
@@ -52,16 +51,15 @@ import type {
   CatalogDefinitionTimelineResponse,
   CatalogListQuery,
   CatalogReviewItemListResponse,
-  CatalogSubjectListResponse,
-  CatalogSubjectResponse
+  CatalogSubjectListResponse
 } from "@/infrastructure/http/parameterCatalogDtos";
 import { useCatalogLayoutMode, type CatalogLayoutMode } from "./catalogLayout";
 import { CatalogModuleNavigator } from "./CatalogModuleNavigator";
 import { DefinitionDeletionDialog } from "./DefinitionDeletionDialog";
 import { DefinitionTable } from "./DefinitionTable";
 import { DefinitionBatchBar } from "./DefinitionBatchBar";
-import { ProjectConfigurations } from "./ProjectConfigurations";
-import { ProjectComparison } from "./ProjectComparison";
+import { CatalogDetailBody, CatalogLibraryDefinition } from "./CatalogDefinitionContent";
+import { CatalogProjectPanels } from "./CatalogProjectPanels";
 import type { ParameterRepository, ProjectSummary } from "@/application/ports/ParameterRepository";
 import type { CatalogNavigatorNode } from "./catalogModuleScope";
 import {
@@ -96,7 +94,6 @@ import {
   catalogPendingWorkLabel,
   catalogPreviousPageLabel,
   catalogResultCountLabel,
-  catalogSelectDefinitionHint,
   catalogTimelineLabel
 } from "./copy";
 import "./parameter-catalog.css";
@@ -110,7 +107,6 @@ function libraryAnchor(value: CatalogUrlAnchor): CatalogUrlAnchor {
 }
 
 type DefinitionItem = CatalogDefinitionResponse["item"];
-type SubjectItem = CatalogSubjectResponse["item"];
 type RevisionItem = CatalogDefinitionRevisionResponse["item"];
 type TimelineItem = CatalogDefinitionTimelineResponse["items"][number];
 
@@ -197,33 +193,6 @@ export type CatalogPageProps = {
   ) => Promise<CatalogReviewItemListResponse>;
 };
 
-type HistoryData = {
-  revisions: RevisionItem[];
-  timeline: CatalogDefinitionTimelineResponse;
-  revisionCursor: string | null;
-  timelineCursor: string | null;
-};
-
-function useCatalogRead<T>(scope: object, load: ((isCurrent: () => boolean) => Promise<T>) | null, retry = 0) {
-  const [result, setResult] = useState<{ scope: object; load: typeof load; retry: number; data?: T; error?: unknown }>();
-  useEffect(() => {
-    if (!load) return;
-    let current = true;
-    void Promise.resolve().then(async () => {
-      if (!current) return;
-      try {
-        const data = await load(() => current);
-        if (current) setResult({ scope, load, retry, data });
-      } catch (error) {
-        if (current) setResult(previous => ({ scope, load, retry, error, data: previous?.scope === scope ? previous.data : undefined }));
-      }
-    });
-    return () => { current = false; };
-  }, [load, scope, retry]);
-  const matching = result?.scope === scope ? result : undefined;
-  const settled = Boolean(load && matching?.load === load && matching.retry === retry);
-  return { data: matching?.data, pending: Boolean(load && !settled), error: settled ? matching?.error : undefined };
-}
 
 function searchFromHref(href: string): string {
   const queryIndex = href.indexOf("?");
@@ -523,31 +492,14 @@ export function CatalogPage({
 
   const [historySelection, setHistorySelection] = useState<typeof detailScope | null>(null);
   const historyOpen = libraryMode ? anchor.history === "true" : historySelection === detailScope;
-  const [historyRetryEpoch, setHistoryRetryEpoch] = useState(0);
   const detailIsCurrent = detail.data?.pin === readPin && detail.data?.refreshEpoch === refreshEpoch && !detail.pending && detail.error === undefined;
-  const historyPin = detailIsCurrent ? readPin : null;
-  const loadHistory = useMemo(() => historyOpen && historyPin && definitionId ? async (): Promise<HistoryData> => {
-    const query = { ...historyPin, limit: 50 };
-    const [revisionList, timeline] = await Promise.all([
-      repository.listDefinitionRevisions(definitionId, query),
-      repository.listDefinitionTimeline(definitionId, query)
-    ]);
-    return {
-      revisions: revisionList.items, timeline,
-      revisionCursor: revisionList.hasMore ? revisionList.nextCursor : null,
-      timelineCursor: timeline.hasMore ? timeline.nextCursor : null
-    };
-  } : null, [historyOpen, historyPin, definitionId, repository]);
-  const history = useCatalogRead(detailScope, loadHistory, historyRetryEpoch);
-  const [historyPage, setHistoryPage] = useState<{ source: HistoryData; data: HistoryData; pending?: boolean; error?: string }>();
-  const historyGeneration = useRef(0);
-  useEffect(() => () => { historyGeneration.current += 1; }, [loadHistory, historyRetryEpoch]);
-  const historySource = loadHistory && !history.pending && history.error === undefined ? history.data : undefined;
-  const currentHistoryPage = historyPage?.source === historySource ? historyPage : undefined;
-  const historyData = currentHistoryPage?.data ?? historySource;
-  const historyPending = historyOpen && (detail.pending || history.pending || Boolean(currentHistoryPage?.pending));
-  const historyError = history.error !== undefined ? "修订历史读取失败，请重试。" : currentHistoryPage?.error ?? null;
-  const retryHistory = () => setHistoryRetryEpoch(epoch => epoch + 1);
+  const {
+    historyData, historyPending, historyError, historyHasMore, initialHistoryPending, initialHistoryError,
+    onLoadMoreHistory
+  } = useCatalogHistory({
+    repository, detailScope, definitionId, historyOpen, detailPending: detail.pending,
+    historyPin: detailIsCurrent ? readPin : null
+  });
 
   const loadReview = useMemo(() => readPin && organizationId && reviewItemsAvailable ? async () => {
     try {
@@ -862,55 +814,29 @@ export function CatalogPage({
     if (editorState.dirty) setLeaveEditorOpen(true);
     else closeEditor();
   };
-  const loadMoreHistory = async () => {
-    if (!historySource || !historyData || !definitionId || !historyPin || historyPending) return;
-    const generation = historyGeneration.current;
-    const { revisionCursor, timelineCursor } = historyData;
-    const query = { ...historyPin, limit: 50 };
-    setHistoryPage({ source: historySource, data: historyData, pending: true });
-    try {
-      const [revisionPage, timelinePage] = await Promise.all([
-        revisionCursor ? repository.listDefinitionRevisions(definitionId, { ...query, cursor: revisionCursor }) : null,
-        timelineCursor ? repository.listDefinitionTimeline(definitionId, { ...query, cursor: timelineCursor }) : null
-      ]);
-      if (generation !== historyGeneration.current) return;
-      if ((revisionPage?.hasMore && (!revisionPage.nextCursor || revisionPage.nextCursor === revisionCursor)) ||
-          (timelinePage?.hasMore && (!timelinePage.nextCursor || timelinePage.nextCursor === timelineCursor))) {
-        throw new Error("Invalid history cursor");
-      }
-      setHistoryPage({ source: historySource, data: {
-        revisions: revisionPage ? [...historyData.revisions, ...revisionPage.items] : historyData.revisions,
-        revisionCursor: revisionPage?.hasMore ? revisionPage.nextCursor : null,
-        timeline: timelinePage ? { ...timelinePage, items: [...historyData.timeline.items, ...timelinePage.items] } : historyData.timeline,
-        timelineCursor: timelinePage?.hasMore ? timelinePage.nextCursor : null
-      } });
-    } catch {
-      if (generation === historyGeneration.current) {
-        setHistoryPage({ source: historySource, data: historyData, error: "历史记录加载失败，已保留当前记录，请重试。" });
-      }
-    }
-  };
   const editorOpen = Boolean(definition && definitionId);
   const showListEmptyState =
     pageEmptyReason !== null &&
     pageEmptyReason !== "no-review-work" &&
     !(pageEmptyReason === "no-registrations" && subjects.length > 0);
 
+  const revisionCount = historyData?.revisions.length ?? 0;
   const detailBody = (
-    <CatalogDetailBody
-      definition={definition}
-      subject={subject}
-      revisions={historyData?.revisions ?? []}
-      historyOpen={historyOpen}
-      onToggleHistory={() => setHistorySelection(historyOpen ? null : detailScope)}
-    />
+    <CatalogDetailBody definition={definition} subject={subject}>
+      <Button {...actionStyle("outline", "sm")} htmlType="button"
+        data-catalog-history-toggle="true"
+        aria-expanded={historyOpen}
+        onClick={() => setHistorySelection(historyOpen ? null : detailScope)}
+      >
+        {historyOpen ? catalogHistoryCloseLabel : catalogHistoryOpenLabel}
+        {revisionCount > 0 ? <span className="parameter-catalog__badge">{revisionCount}</span> : null}
+      </Button>
+    </CatalogDetailBody>
   );
 
   if (libraryMode && anchor.definitionId) {
     const reading = definition?.id === anchor.definitionId ? definition : null;
     const revision = reading?.currentRevision;
-    const constraintLabels: Record<string, string> = { minimum: "最小值", maximum: "最大值", exclusiveMinimum: "大于", exclusiveMaximum: "小于", multipleOf: "倍数", enum: "可选值", minLength: "最短长度", maxLength: "最长长度", pattern: "格式", minItems: "最少项目", maxItems: "最多项目" };
-    const constraints = Object.entries(revision?.valueShape.schema ?? {}).filter(([key]) => key in constraintLabels);
     const detailPending = !reading && (navigator.pending || detail.pending);
     const detailError = detail.error ?? navigator.error;
     const activeTab = anchor.tab === "configurations" || anchor.tab === "compare" ? anchor.tab : "definition";
@@ -946,56 +872,19 @@ export function CatalogPage({
                 { value: "compare", label: "对比", id: "library-tab-compare", panelId: "library-panel-compare" }]} />
             <span className="parameter-library-detail__hint">视图按当前可查看范围读取，数据可能已变化。</span>
             </div>
-            {(["configurations", "compare"] as const).map((tab) => <TabPanel key={tab} className="parameter-library-detail__panel" hidden={activeTab !== tab}
-              id={`library-panel-${tab}`} aria-labelledby={`library-tab-${tab}`}>
-            {activeTab === tab ? <ProjectPlatformProvider projects={options?.items ?? []}>
-              <div className="parameter-library-detail__section-heading">
-                <h2>{tab === "compare" ? "跨项目对比" : "当前项目配置"}</h2>
-                <span className="parameter-catalog__muted">{`最新定义修订 #${revision.revisionNumber}`}</span>
-              </div>
-              {tab === "compare" ? <ProjectComparison key={`${organizationId ?? ""}:${reading.id}`} repository={repository} organizationId={organizationId} definitionId={reading.id}
-                baselineId={anchor.baseline} targetId={anchor.target}
-                onChange={(update, mode = "push") => commitAnchor({ ...anchor, ...update }, mode)}
-                onOpenProject={onOpenProject ? (row) => {
-                  const returnPath = `${CATALOG_READ_PAGE_PATH}${serializeCatalogUrlAnchor({ ...anchor, sourceReturn: undefined, createDefinition: false, reviewItemId: null })}`;
-                  const params = new URLSearchParams({ project: row.projectId, bindingId: row.bindingId, definitionId: reading.id, configSetId: row.configSetId, returnTo: returnPath });
-                  onOpenProject(`/parameters?${params}`);
-                } : undefined} /> : <ProjectConfigurations key={`${organizationId ?? ""}:${reading.id}`} repository={repository} organizationId={organizationId} definitionId={reading.id}
-                cursor={anchor.instanceCursor} selectedId={anchor.instance}
-                projectId={anchor.configProjectId} configSetId={anchor.configSetId} search={anchor.configSearch} includeUnconfigured={anchor.includeUnconfigured}
-                onOpenProject={onOpenProject ? (row) => {
-                  const returnPath = `${CATALOG_READ_PAGE_PATH}${serializeCatalogUrlAnchor({ ...anchor, sourceReturn: undefined, createDefinition: false, reviewItemId: null })}`;
-                  const params = new URLSearchParams({ project: row.projectId, bindingId: row.bindingId, definitionId: reading.id, configSetId: row.configSetId, returnTo: returnPath });
-                  onOpenProject(`/parameters?${params}`);
-                } : undefined}
-                onChange={(update) => commitAnchor({ ...anchor, ...update }, "push")} />}
-            </ProjectPlatformProvider> : null}</TabPanel>)}
+            <CatalogProjectPanels
+              activeTab={activeTab}
+              anchor={anchor}
+              commitAnchor={commitAnchor}
+              definition={reading}
+              projects={options?.items}
+              organizationId={organizationId}
+              repository={repository}
+              onOpenProject={onOpenProject}
+            />
             <TabPanel className="parameter-library-detail__panel" hidden={activeTab !== "definition"} id="library-panel-definition" aria-labelledby="library-tab-definition">
             {activeTab === "definition" ? <>
-            <div className="parameter-library-detail__definition">
-              <div className="parameter-library-detail__reading">
-                <section className="parameter-library-detail__section"><h2>定义说明</h2>
-                  {reading.recommendedDefinition ? <p>此定义已弃用。推荐使用 <a
-                    href={withOrganizationScope(`${CATALOG_READ_PAGE_PATH}?${new URLSearchParams({ definitionId: reading.recommendedDefinition.id })}`, organizationId)}>
-                    {reading.recommendedDefinition.displayName}</a>。</p> : null}
-                  <DefinitionDocumentation documentation={revision.documentation} empty={<p className="parameter-catalog__muted">该定义暂未提供说明。</p>} />
-                </section>
-                <section className="parameter-library-detail__section"><h2>{revision.dtsExamples?.length ? "DTS 示例" : "示例"}</h2>
-                  <p className="parameter-catalog__muted">仅用于理解定义，并非默认配置或推荐值。</p>
-                  {revision.dtsExamples?.length || revision.examples?.length ? <DefinitionExamples {...revision} showLabel={false} /> : <p className="parameter-library-detail__empty">该定义暂未提供示例。</p>}
-                </section>
-              </div>
-            <section className="parameter-library-detail__facts"><h2>类型与约束</h2>
-              <dl className="parameter-catalog__dl"><dt>类型</dt><dd>{catalogValueShapeLabel(revision.valueShape.schema as { type?: unknown })}</dd>
-                <dt>单位</dt><dd>{revision.unit?.symbol ?? "未说明"}</dd>
-                <dt>支持 DTS 热重载</dt><dd>{revision.supportsDtsHotReload ? "是" : "否"}</dd>
-                <dt>约束</dt><dd>{constraints.length ? <ul>{constraints.map(([key, value]) => <li key={key}>{constraintLabels[key]}：{JSON.stringify(value)}</li>)}</ul> : "未说明"}</dd></dl>
-            </section>
-            </div>
-            <details className="parameter-library-detail__technical"><summary>技术身份与完整 schema</summary><dl className="parameter-catalog__dl">
-              <dt>定义编号</dt><dd>{reading.id}</dd><dt>主体编号</dt><dd>{reading.subject.id}</dd>
-              <dt>当前修订</dt><dd>#{revision.revisionNumber} · {revision.id}</dd><dt>发布</dt><dd>{revision.publishedInCatalogReleaseId}</dd>
-              <dt>Schema</dt><dd><pre className="parameter-library-code">{JSON.stringify(revision.valueShape, null, 2)}</pre></dd></dl></details>
+            <CatalogLibraryDefinition reading={reading} organizationId={organizationId} />
             <section className="parameter-library-detail__history">
             <div className="parameter-library-detail__section-heading"><div><h2>修订历史</h2><p className="parameter-catalog__muted">查看定义变更与发布记录</p></div>
             <Button {...actionStyle("outline")} htmlType="button" aria-expanded={historyOpen} onClick={() => commitAnchor({ ...anchor, history: historyOpen ? null : "true" }, "push")}>
@@ -1003,9 +892,11 @@ export function CatalogPage({
             </Button>
             </div>
             {historyOpen ? <div role="region" aria-label={catalogTimelineLabel}>
-              {history.pending ? <SectionSkeleton label="正在加载修订历史" /> : history.error !== undefined && historyError ? <SectionError message={historyError} onRetry={retryHistory} /> : <CatalogHistoryBody timeline={historyData?.timeline ?? null}
-                revisions={historyData?.revisions ?? []} currentRevision={revision} hasMore={Boolean(historyData?.revisionCursor || historyData?.timelineCursor)}
-                pending={historyPending} error={historyError} onLoadMore={() => void loadMoreHistory()} />}
+              {initialHistoryPending ? <SectionSkeleton label="正在加载修订历史" />
+                : initialHistoryError ? <SectionError message={initialHistoryError} onRetry={onLoadMoreHistory} />
+                  : <CatalogHistoryBody timeline={historyData?.timeline ?? null}
+                    revisions={historyData?.revisions ?? []} currentRevision={revision} hasMore={historyHasMore}
+                    pending={historyPending} error={historyError} onLoadMore={onLoadMoreHistory} />}
             </div> : null}</section></> : null}</TabPanel>
           </article> : <SectionError message="定义不可用。" onRetry={retryDetail} />}
     </div></DesignProvider>;
@@ -1276,10 +1167,10 @@ export function CatalogPage({
                       onClose: requestCloseEditor,
                       onChanged: () => { changedDefinition.current = detailScope; },
                       onEditorStateChange: setEditorState,
-                      historyHasMore: Boolean(historyData?.revisionCursor || historyData?.timelineCursor),
+                      historyHasMore,
                       historyPending,
                       historyError,
-                      onLoadMoreHistory: history.error !== undefined ? retryHistory : () => void loadMoreHistory()
+                      onLoadMoreHistory
                     })}
                   </div>
                 ) : (
@@ -1293,10 +1184,10 @@ export function CatalogPage({
                           timeline={historyData?.timeline ?? null}
                           revisions={historyData?.revisions ?? []}
                           currentRevision={definition.currentRevision}
-                          hasMore={Boolean(historyData?.revisionCursor || historyData?.timelineCursor)}
+                          hasMore={historyHasMore}
                           pending={historyPending}
                           error={historyError}
-                          onLoadMore={history.error !== undefined ? retryHistory : () => void loadMoreHistory()}
+                          onLoadMore={onLoadMoreHistory}
                         />
                       </section>
                     ) : null}
@@ -1335,94 +1226,6 @@ export function CatalogPage({
   );
 }
 
-function CatalogDetailBody({
-  definition,
-  subject,
-  revisions,
-  historyOpen,
-  onToggleHistory
-}: {
-  definition: DefinitionItem | null;
-  subject: SubjectItem | null;
-  revisions: RevisionItem[];
-  historyOpen: boolean;
-  onToggleHistory: () => void;
-}) {
-  if (!definition) {
-    return <p className="parameter-catalog__muted">{catalogSelectDefinitionHint}</p>;
-  }
-
-  const registration = definition.registration;
-  const placement = registration.status === "unregistered" ? null : registration.placement;
-  const revision = definition.currentRevision;
-  const schema = revision.valueShape.schema as { type?: unknown } | undefined;
-
-  return (
-    <div className="parameter-catalog__identity">
-      <p className="parameter-catalog__subject-name">{definition.propertyKey}</p>
-      <span
-        className="parameter-catalog__badge"
-        data-tone={definition.lifecycle === "active" ? undefined : "retired"}
-      >
-        {catalogLifecycleLabel(definition.lifecycle)}
-      </span>
-      <dl className="parameter-catalog__dl">
-        <dt>主体</dt>
-        <dd>{definition.subject.canonicalName}</dd>
-        <dt>主体编号</dt>
-        <dd>{definition.subject.id}</dd>
-        <dt>定义编号</dt>
-        <dd>{definition.id}</dd>
-        <dt>显示名</dt>
-        <dd>{revision.displayName || "未设置"}</dd>
-        <dt>当前修订</dt>
-        <dd>{`修订 #${revision.revisionNumber}`}</dd>
-        <dt>纳入发布</dt>
-        <dd>{revision.publishedInCatalogReleaseId}</dd>
-        <dt>取值形状</dt>
-        <dd>{catalogValueShapeLabel(schema)}</dd>
-        <dt>单位</dt>
-        <dd>{revision.unit?.symbol ?? "未设置"}</dd>
-        <dt>支持 DTS 热重载</dt><dd>{revision.supportsDtsHotReload ? "是" : "否"}</dd>
-        <dt>说明</dt>
-        <dd><DefinitionDocumentation documentation={revision.documentation} empty="无" /></dd>
-        {revision.dtsExamples?.length || revision.examples?.length ? <>
-          <dt>{revision.dtsExamples?.length ? "DTS 示例" : "示例"}</dt>
-          <dd><DefinitionExamples {...revision} showLabel={false} /></dd>
-        </> : null}
-        <dt>使用</dt>
-        <dd>
-          {definition.usageSummary.policyCount === null
-            ? "策略使用量暂不可用"
-            : `策略 ${definition.usageSummary.policyCount}`} · 项目 {definition.usageSummary.projectCount} · 当前值{" "}
-          {definition.usageSummary.currentValueCount}
-        </dd>
-        <dt>登记</dt>
-        <dd>
-          {catalogRegistrationLabel(registration.status)}
-          {registration.status !== "unregistered" && registration.id ? ` · ${registration.id}` : ""}
-        </dd>
-        <dt>放置</dt>
-        <dd>{registration.status === "unregistered" ? "未建立" : placement && !placement.moduleId ? "unset（未分配）" : placement?.displayName ?? "未建立"}</dd>
-        {subject?.aliases?.length ? (
-          <>
-            <dt>别名</dt>
-            <dd>{subject.aliases.join("、")}</dd>
-          </>
-        ) : null}
-      </dl>
-      <Button {...actionStyle("outline", "sm")} htmlType="button"
-        data-catalog-history-toggle="true"
-        aria-expanded={historyOpen}
-        onClick={onToggleHistory}
-      >
-        {historyOpen ? catalogHistoryCloseLabel : catalogHistoryOpenLabel}
-        {revisions.length > 0 ? <span className="parameter-catalog__badge">{revisions.length}</span> : null}
-      </Button>
-    </div>
-  );
-}
-
 export function CatalogHistoryBody({
   timeline,
   revisions,
@@ -1440,6 +1243,12 @@ export function CatalogHistoryBody({
   error?: string | null;
   onLoadMore?: () => void;
 }) {
+  const current = useMemo(() => currentRevision ? {
+    revision: currentRevision,
+    fields: revisionFields(currentRevision),
+    examples: JSON.stringify(revisionExamples(currentRevision))
+  } : undefined, [currentRevision]);
+
   return (
     <DesignProvider><div className="parameter-catalog__history-body" aria-busy={pending}>
       <h3 className="parameter-catalog__muted">{catalogHistoryLabel}</h3>
@@ -1449,29 +1258,7 @@ export function CatalogHistoryBody({
       ) : (
         <ol className="parameter-catalog__revisions">
           {revisions.map((item) => (
-            <li key={item.id} className="parameter-catalog__revision">
-              <details>
-                <summary>{`修订 #${item.revisionNumber} · 查看内容${currentRevision ? "与当前比较" : ""}`}</summary>
-                <table className="definition-editor__table" aria-label={`修订 #${item.revisionNumber} 内容比较`}>
-                  <thead><tr><th>字段</th><th>该修订</th>{currentRevision ? <th>当前修订</th> : null}</tr></thead>
-                  <tbody>{revisionFields(item).map(([label, value], index) => {
-                    const currentValue = currentRevision ? revisionFields(currentRevision)[index][1] : undefined;
-                    const renderValue = (text: string | undefined) => label === "说明"
-                      ? <DefinitionDocumentation documentation={text} empty="无" /> : <pre>{text}</pre>;
-                    return <tr key={label} data-changed={currentValue !== undefined && value !== currentValue ? "true" : undefined}>
-                      <th scope="row">{label}</th><td>{renderValue(value)}</td>{currentRevision ? <td>{renderValue(currentValue)}</td> : null}
-                    </tr>;
-                  })}
-                    <tr data-changed={currentRevision && JSON.stringify(revisionExamples(item)) !== JSON.stringify(revisionExamples(currentRevision)) ? "true" : undefined}>
-                      <th scope="row">示例</th>
-                      <td>{renderRevisionExamples(item)}</td>
-                      {currentRevision ? <td>{renderRevisionExamples(currentRevision)}</td> : null}
-                    </tr>
-                  </tbody>
-                </table>
-                <p className="parameter-catalog__muted">历史修订 <code>{item.id}</code> · 发布记录 <code>{item.publishedInCatalogReleaseId}</code></p>
-              </details>
-            </li>
+            <CatalogRevision key={item.id} item={item} current={current} />
           ))}
         </ol>
       )}
@@ -1489,6 +1276,39 @@ export function CatalogHistoryBody({
     </div></DesignProvider>
   );
 }
+
+const CatalogRevision = memo(function CatalogRevision({ item, current }: {
+  item: RevisionItem;
+  current?: { revision: RevisionItem; fields: [string, string][]; examples: string };
+}) {
+  const currentRevision = current?.revision;
+
+  return (
+    <li className="parameter-catalog__revision">
+      <details>
+        <summary>{`修订 #${item.revisionNumber} · 查看内容${currentRevision ? "与当前比较" : ""}`}</summary>
+        <table className="definition-editor__table" aria-label={`修订 #${item.revisionNumber} 内容比较`}>
+          <thead><tr><th>字段</th><th>该修订</th>{currentRevision ? <th>当前修订</th> : null}</tr></thead>
+          <tbody>{revisionFields(item).map(([label, value], index) => {
+            const currentValue = current?.fields[index][1];
+            const renderValue = (text: string | undefined) => label === "说明"
+              ? <DefinitionDocumentation documentation={text} empty="无" /> : <pre>{text}</pre>;
+            return <tr key={label} data-changed={currentValue !== undefined && value !== currentValue ? "true" : undefined}>
+              <th scope="row">{label}</th><td>{renderValue(value)}</td>{currentRevision ? <td>{renderValue(currentValue)}</td> : null}
+            </tr>;
+          })}
+            <tr data-changed={current && JSON.stringify(revisionExamples(item)) !== current.examples ? "true" : undefined}>
+              <th scope="row">示例</th>
+              <td>{renderRevisionExamples(item)}</td>
+              {currentRevision ? <td>{renderRevisionExamples(currentRevision)}</td> : null}
+            </tr>
+          </tbody>
+        </table>
+        <p className="parameter-catalog__muted">历史修订 <code>{item.id}</code> · 发布记录 <code>{item.publishedInCatalogReleaseId}</code></p>
+      </details>
+    </li>
+  );
+});
 
 function revisionFields(revision: RevisionItem): [string, string][] {
   return [
