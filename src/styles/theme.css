@@ -18,6 +18,7 @@
   --font-code: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
 
   /* Type scale (size / line-height pairs) */
+  --text-2xs: 10px;
   --text-xs: 11px;
   --text-sm: 12px;
   --text-base: 13px;
@@ -60,6 +61,15 @@
   --dts-palette-row-border: #edf1f6;
   --dts-palette-hover-border: #c8dcf7;
   --dts-palette-selected-border: #9ec0ef;
+  --dts-palette-border-strong: #bac8dc;
+  --dts-palette-surface-soft: #f7f9fd;
+  --dts-palette-accent-soft: #e8f1ff;
+  --dts-palette-success: #117556;
+  --dts-palette-success-soft: #e8f7f0;
+  --dts-palette-warning: #9c5b08;
+  --dts-palette-warning-soft: #fff5df;
+  --dts-palette-danger: #b52a32;
+  --dts-palette-danger-soft: #fff0f1;
   --neutral-50: #f8fafc;
   --neutral-100: #eef2f7;
   --neutral-400: #94a3b8;
@@ -336,6 +346,10 @@
   --feedback-entry-text-hover: #002d59;
 
   /* ── Xiaoze assistant tokens ── */
+  --xiaoze-info: #3b82f6;
+  --xiaoze-danger: #ef4444;
+  --xiaoze-warning: #f59e0b;
+  --xiaoze-toggle-edge: #002864;
   --xiaoze-insight-ink: #10315f;
   --xiaoze-brand: var(--app-primary);
   --xiaoze-accent: var(--app-secondary);

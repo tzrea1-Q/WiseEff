@@ -10,8 +10,8 @@ import type {
 } from "@/application/ports/DtsStructuredRepository";
 import type { ParameterTopologyRepository } from "@/application/ports/ParameterTopologyRepository";
 import { useWorkbenchEffectiveTopology } from "./useWorkbenchEffectiveTopology";
-import { effectiveStructureNodes, WorkbenchEffectiveConfiguration } from "./WorkbenchEffectiveConfiguration";
-import { WorkbenchStructureTree } from "./WorkbenchStructureTree";
+import { WorkbenchEffectiveNavigation, WorkbenchEffectivePane } from "./WorkbenchEffectivePane";
+import { effectivePath, resolveEffectiveRead } from "./workbenchEffectiveView";
 import type { ParameterCatalogRepository } from "@/application/ports/ParameterCatalogRepository";
 import { WorkbenchMemberRemovalDialog } from "./WorkbenchMemberRemovalDialog";
 import { SharedMemberPendingOperations } from "./SharedMemberPendingOperations";
@@ -483,17 +483,22 @@ export function ProjectConfigurationWorkbench({
   } = route;
   const showContentTabs = Boolean(topologyRepository) || contentTab === "conflicts" || syncConflicts.length > 0 || Boolean(conflictsError);
   const sourceTabActive = contentTab !== "effective";
-  const currentEffectiveRevisionId = latestRevision?.id ?? null;
-  const effectiveReadReady = contentTab === "effective" && (!currentEffective ||
-    (!membersListLoading && !membersError && selectedMembers.length > 0 && !revisionsLoading && !revisionGate.error));
+  const effectiveRead = resolveEffectiveRead({
+    route, apiAvailable: Boolean(topologyRepository), canAdmin,
+    members: { loading: membersListLoading, error: membersError, count: selectedMembers.length,
+      retry: () => workspaceLoadSession.retryMembers() },
+    revisions: { loading: revisionsLoading, error: revisionGate.error, latestId: latestRevision?.id,
+      retry: () => {
+        if (selectedConfigSet && topologyRepository) void revisionGate.session.load(project.id, selectedConfigSet.id, topologyRepository);
+      } }
+  });
   const effective = useWorkbenchEffectiveTopology({
     repository: topologyRepository, projectId: project.id, configSetId: selectedConfigSet?.id,
-    revisionId: effectiveReadReady ? (currentEffective ? currentEffectiveRevisionId : effectiveRevision) : null,
+    revisionId: contentTab === "effective" && effectiveRead.state === "ready" ? effectiveRead.revisionId : null,
     principal: JSON.stringify([currentUserId, organizationId ?? selectedConfigSet?.organizationId])
   }, requestedTreeScope, requestedEffectiveNode, requestedProperty,
   requestedTab === "effective" && !requestedTreeScope && !!requestedEffectiveNode);
-  const { node: effectiveNode, nodePath: effectiveNodePath, summary: { key: effectiveKey, tree: effectiveTree, error: effectiveError } } = effective;
-  const effectiveNodes = useMemo(() => effectiveStructureNodes(effectiveTree?.nodes ?? []), [effectiveTree]);
+  const { nodePath: effectiveNodePath, summary: { key: effectiveKey, tree: effectiveTree } } = effective;
   const [localOverrideDraft, setLocalOverrideDraft] = useState<(ProjectLocalOverrideDraft & { input: ProjectLocalOverrideInput }) | null>(null);
   const selectedSourceOverride = Object.values(sourceEditSnapshot.files).find(file => file.scope.projectId === project.id
     && file.scope.configSetId === selectedConfigSet?.id && file.scope.fileId === selectedMember?.fileId)?.base.localOverride;
@@ -534,19 +539,9 @@ export function ProjectConfigurationWorkbench({
     onNavigate(formatWorkbenchPath(project.id, params.toString(), { configSet: selectedConfigSet.id, file: draft.fileId,
       sourceMode: "working", version: null, inspector: null }));
   };
-  const selectEffectiveNode = (node: string, property: string | null = null) => {
-    const params = new URLSearchParams(search);
-    params.set("tab", "effective"); params.set("node", node); params.set("treeScope", effective.scope);
-    params.delete("effectiveNode");
-    params.delete("inspector"); setInspectorOpen(false);
-    if (property) params.set("property", property); else params.delete("property");
-    onNavigate(`/parameter-admin/projects/${encodeURIComponent(project.id)}/configuration?${params}`);
-  };
-  const selectEffectiveScope = (value: string) => {
-    const params = new URLSearchParams(search);
-    params.set("tab", "effective"); params.set("treeScope", value);
-    params.delete("effectiveNode");
-    onNavigate(`/parameter-admin/projects/${encodeURIComponent(project.id)}/configuration?${params}`);
+  const effectiveView = {
+    effective, projectId: project.id, search, onNavigate,
+    selectScope: (scope: string) => onNavigate(effectivePath(project.id, search, scope))
   };
   const contentTabsWereVisible = useRef(showContentTabs);
   useEffect(() => {
@@ -1753,15 +1748,9 @@ export function ProjectConfigurationWorkbench({
       />
         </>}
         navigator={<>
-          {contentTab === "effective" ? <>
-            {selectedConfigSet && topologyRepository ? <div className="configuration-workbench__effective-scope">
-              <ViewSwitch variant="toggle" ariaLabel="设备树范围" value={effective.scope} onValueChange={selectEffectiveScope}
-                items={[{ value: "managed", label: "本项目纳管参数" }, { value: "full", label: "完整设备树" }]} />
-            </div> : null}
-            {effectiveTree?.nodes.length ? <div role="tree" aria-label="生效设备树"><WorkbenchStructureTree nodes={effectiveNodes} fileId="effective"
-              selectedNodePath={effectiveNodePath} selectedPropertyName={requestedProperty} sessionDrafts={{}} ariaLabel="生效节点"
-              onSelectNode={selectEffectiveNode} onSelectProperty={selectEffectiveNode} showValues includeRoot defaultExpandDepth={3} /></div> : null}
-          </> : selectedConfigSet ? <WorkbenchSourceTree
+          {contentTab === "effective" ? <WorkbenchEffectiveNavigation {...effectiveView}
+            showScope={Boolean(selectedConfigSet && topologyRepository)} requestedProperty={requestedProperty}
+            closeInspector={() => setInspectorOpen(false)} /> : selectedConfigSet ? <WorkbenchSourceTree
             showStructure={contentTab === "source"}
             treeRegionRef={treeRegionRef}
             selectedConfigSet={selectedConfigSet}
@@ -1808,32 +1797,9 @@ export function ProjectConfigurationWorkbench({
         inspector={inspectorLevel === "release" ? null : inspectorPanel}
       >
         {!selectedConfigSet ? <SectionEmpty message="选择或新建配置以查看项目配置。" /> : null}
-        {contentTab === "effective" && selectedConfigSet ? !topologyRepository
-          ? <SectionEmpty message="生效配置需要 API 模式。" />
-          : currentEffective && membersError ? <SectionError message={membersError} onRetry={() => workspaceLoadSession.retryMembers()} />
-          : currentEffective && membersListLoading ? <SectionSkeleton label="正在加载生效配置…" />
-          : currentEffective && selectedMembers.length === 0 ? <SectionEmpty message={canAdmin ? "此配置尚无来源文件。请通过「配置」菜单添加来源或导入完整配置。" : "此配置尚无来源文件，请联系项目管理员。"} />
-          : currentEffective && revisionGate.error ? <SectionError message={revisionGate.error} onRetry={() => revisionGate.session.load(project.id, selectedConfigSet.id, topologyRepository)} />
-          : currentEffective && revisionsLoading ? <SectionSkeleton label="正在加载生效配置…" />
-          : currentEffective && !currentEffectiveRevisionId ? <SectionEmpty message={canAdmin ? "此配置尚无已完成的修订。请在「源码」中选择项目入口文件，预览首条修订。" : "此配置尚无已解析的修订，请联系项目管理员。"} />
-          : effectiveError ? <SectionError message={effectiveError} onRetry={effective.summary.retry} />
-          : !effectiveTree ? <SectionSkeleton label="正在加载生效配置…" />
-          : effectiveTree.nodes.length === 0 && effective.scope === "managed" ? <SectionEmpty
-            title="此修订没有已纳管的设备树参数" message="可以在完整设备树中查看此次修订的其他驱动和属性。"
-            actionLabel="查看完整设备树" onAction={() => selectEffectiveScope("full")} />
-          : effectiveTree.nodes.length === 0 ? <SectionEmpty message="当前配置修订没有生效设备树节点。" />
-          : effective.detailError ? <SectionError message={effective.detailError} onRetry={effective.retryDetail} />
-          : effective.detailLoading ? <SectionSkeleton label="正在加载节点详情…" />
-          : effective.missingManagedProperty ? <SectionEmpty message="所选属性不在本项目纳管范围内。"
-            actionLabel="查看完整设备树" onAction={() => selectEffectiveScope("full")} />
-          : requestedEffectiveNode && !effectiveNode ? <SectionEmpty message="所选节点不在当前设备树范围内。"
-            actionLabel={effective.scope === "managed" ? "查看完整设备树" : undefined} onAction={() => selectEffectiveScope("full")} />
-          : <WorkbenchEffectiveConfiguration key={`${effectiveKey}/${effectiveNode?.logicalNodeId}`} node={effectiveNode} scope={effective.scope}
-            blockingAncestorPath={effectiveTree.nodes.find(node => node.logicalNodeId === effectiveNode?.enablement?.blockingAncestorId)?.locator}
-            projectId={project.id} configSetId={selectedConfigSet.id} revisionId={effectiveTree.revisionId} search={search} onNavigate={onNavigate}
-            overrideTargets={selectedMembers.filter(member => member.format === "dts" && !member.platformVersionId && !member.sharedReference && !/\.(h|hpp)$/u.test(member.fileName))
-              .sort((a,b) => (a.role === "overlay" ? -1 : 0) - (b.role === "overlay" ? -1 : 0)).map(member => ({fileId:member.fileId,fileName:member.fileName}))}
-            onPrepareOverride={apiMode && canEdit && effectiveRevision === "current" && fileRepository.prepareProjectLocalOverride ? prepareLocalOverride : undefined} /> : null}
+        {contentTab === "effective" && selectedConfigSet ? <WorkbenchEffectivePane {...effectiveView}
+          read={effectiveRead} configSetId={selectedConfigSet.id} members={selectedMembers} requestedNode={requestedEffectiveNode}
+          onPrepareOverride={apiMode && canEdit && effectiveRevision === "current" && fileRepository.prepareProjectLocalOverride ? prepareLocalOverride : undefined} /> : null}
         {contentTab === "source" && selectedConfigSet ? <WorkbenchSourceCanvas
             workingEditor={selectedMember?.format === "dts" && !selectedSourceReadOnly && selectedMember.currentVersionId && (source || initialConfiguration.canStart) && resolvedOrganizationId
               && !sourceLoading && !sourceError && sourceIdentity?.projectId === project.id
