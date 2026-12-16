@@ -267,7 +267,7 @@
 [data-slot="button"].project-parameter-list-row.selected {
   background-color: var(--canvas-selection);
   border-color: color-mix(in srgb, var(--accent) 28%, transparent);
-  box-shadow: var(--shadow-status-accent);
+  box-shadow: inset 3px 0 0 var(--app-primary);
 }
 
 .project-parameter-list-row strong {
