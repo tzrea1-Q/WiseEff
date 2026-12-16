@@ -5,6 +5,7 @@ import { initialState } from "@/infrastructure/mock/prototypeState";
 import type { ParameterCatalogRepository } from "@/application/ports/ParameterCatalogRepository";
 import { ReviewInbox, type ReviewInboxRow } from "./ReviewInbox";
 import { getContextQuery } from "@/workbenchUi";
+import { ProjectPlatformProvider } from "@/components/common/ProjectTree";
 
 vi.mock("./CanonicalProjectValueReviewPanel", () => ({
   CanonicalProjectValueReviewPanel: ({ initialRequestId }: { initialRequestId: string }) => <h3>软件详情 {initialRequestId}</h3>
@@ -80,8 +81,11 @@ describe("unified review inbox", () => {
     const rows = Array.from({ length: 60 }, (_, index) => ({ ...older, id: `r${index}`, title: `变更 ${index}` }));
     const renderLegacyDetail = vi.fn(() => <p>当前详情</p>);
     const renderRowTitle = vi.fn(() => null);
-    const { container } = render(<ReviewInbox projectId="aurora" state={initialState} search="?legacyRequest=r0"
-      legacyRows={rows} renderRowTitle={renderRowTitle} renderLegacyDetail={renderLegacyDetail} />);
+    const readPlatforms = vi.fn(() => ["平台"]);
+    const { container } = render(<ProjectPlatformProvider projects={[{ id: "aurora", get platformNames() { return readPlatforms(); } }]}>
+      <ReviewInbox projectId="" state={initialState} search="?legacyRequest=r0"
+        legacyRows={rows} renderRowTitle={renderRowTitle} renderLegacyDetail={renderLegacyDetail} />
+    </ProjectPlatformProvider>);
     const mounted = () => container.querySelectorAll("[data-review-row-id]");
     const search = screen.getByRole("searchbox", { name: "搜索审阅请求" });
     expect(mounted()).toHaveLength(12);
@@ -95,6 +99,7 @@ describe("unified review inbox", () => {
     expect(table).toHaveAttribute("aria-rowcount", "51");
     renderLegacyDetail.mockClear();
     renderRowTitle.mockClear();
+    readPlatforms.mockClear();
     const first = mounted()[0];
     for (const expected of [22, 32, 41, 50]) {
       const notify = enter.at(-1)!;
@@ -102,6 +107,7 @@ describe("unified review inbox", () => {
       expect(mounted()).toHaveLength(expected);
       expect(mounted()[0]).toBe(first);
       expect(renderRowTitle).toHaveBeenCalledTimes(expected - 12);
+      expect(readPlatforms).toHaveBeenCalledTimes(expected - 12);
     }
     expect(renderRowTitle).toHaveBeenCalledTimes(38);
     expect(renderLegacyDetail).not.toHaveBeenCalled();

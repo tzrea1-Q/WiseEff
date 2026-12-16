@@ -6,18 +6,19 @@ import { ReviewDetailButton } from "./ReviewInboxActions";
 
 export const reviewTypeLabels = { all: "全部类型", value: "软件配置", source: "DTS 来源修改", member: "配置文件移除", legacy: "参数与节点" };
 
-export const QueueRow = memo(function QueueRow({ row, selected, projectLabel, interactionBusy, mineOnly, select, focusDetail,
+export const QueueRow = memo(function QueueRow({ row, selected, projectPath, interactionBusy, mineOnly, select, focusDetail,
   renderRowSelection, renderRowTitle }: {
     renderRowSelection?: (row: ReviewInboxRow) => ReactNode;
     renderRowTitle?: (row: ReviewInboxRow) => ReactNode;
     row: ReviewInboxRow;
     selected: boolean;
-    projectLabel?: string;
+    projectPath?: (id: string, label: string) => string;
     interactionBusy: boolean;
     mineOnly: boolean;
     select: (row: ReviewInboxRow) => void;
     focusDetail: () => void;
   }) {
+  const projectLabel = projectPath?.(row.projectId, row.project);
   const view = row.view;
   const time = view === "history" ? row.handledAt : row.createdAt;
   return <tr data-review-row-id={row.id}

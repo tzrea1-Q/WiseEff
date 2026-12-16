@@ -1663,7 +1663,7 @@ body.xiaoze-popup-drag-active {
 
 .insight-item[data-tone="danger"] {
   background: linear-gradient(135deg, rgba(254, 242, 242, 0.98), rgba(255, 241, 242, 0.94));
-  border-color: rgba(248, 113, 113, 0.45);
+  border-color: color-mix(in srgb, var(--red-400) 45%, transparent);
   border-left-color: var(--danger);
 }
 

@@ -1,7 +1,7 @@
 import { useProjectPath } from "@/components/common/ProjectTree";
 import { SearchField } from "@/components/common/SearchField";
 import { Inbox, History, SearchX } from "lucide-react";
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type RefObject } from "react";
 import type { PageProps } from "@/app/routes";
 import { canAccessPage } from "@/app/permissions";
 import type { ParameterCatalogRepository } from "@/application/ports/ParameterCatalogRepository";
@@ -18,7 +18,8 @@ import { legacyModuleIdFromName } from "@/domain/modules/moduleTree";
 import { collectTreeFilterSelectedDescendantIds } from "@/domain/tree-filter/treeFilter";
 import { buildPowerManagementModuleTree } from "@/powerManagementConfig";
 import { presentError } from "@/infrastructure/http/presentError";
-import { buildReviewQueue, indexReviewParameters, reviewProjectLabels } from "./reviewQueueModel";
+import { buildReviewQueue, indexReviewParameters, matchBatchRequests, reviewProjectLabels } from "./reviewQueueModel";
+import type { ChangeRequest } from "@/domain/prototype/types";
 import { CanonicalMemberRemovalReviewPanel } from "./CanonicalMemberRemovalReviewPanel";
 import { CanonicalProjectValueReviewPanel } from "./CanonicalProjectValueReviewPanel";
 import { mapChangeProjects } from "./changeCenterProjects";
@@ -66,14 +67,17 @@ type Props = Pick<PageProps, "runtimeMode" | "sessionPermissions" | "sessionRole
   legacyRows: ReviewInboxRow[];
   renderLegacyDetail: (row: ReviewInboxRow) => ReactNode;
   onLegacySelect?: (id: string | null, view: "pending" | "history") => void;
-  renderRowSelection?: (row: ReviewInboxRow) => ReactNode;
+  batch?: {
+    candidates: ChangeRequest[];
+    selectedIds: ReadonlySet<string>;
+    renderSelection: (row: ReviewInboxRow) => ReactNode;
+    renderAll: (requests: ChangeRequest[], selectedCount: number) => ReactNode;
+    renderActions: (selected: ChangeRequest[]) => ReactNode;
+  };
   renderRowTitle?: (row: ReviewInboxRow) => ReactNode;
-  selectAll?: ReactNode;
-  queueActions?: ReactNode;
   onRequestsChanged?: () => void;
   loading?: boolean;
   error?: string | null;
-  onVisibleLegacyIds?: (ids: string[]) => void;
   onNavigate?: (path: string) => void;
   busy?: boolean;
   onBusyChange?: (busy: boolean) => void;
@@ -91,7 +95,7 @@ function ReviewQueueTable({ label, empty, view, selectable, selectAll, rowCount,
   selectedIndex: number;
   queueRef: RefObject<HTMLElement | null>;
   scope: readonly unknown[];
-  children: (count: number) => ReactNode;
+  children: ReactElement[] | ReactElement;
 }) {
   // Keep observer updates local. Appending a batch must not rerender the
   // selected detail, toolbar or pager, or re-evaluate full-queue selection.
@@ -115,7 +119,9 @@ function ReviewQueueTable({ label, empty, view, selectable, selectAll, rowCount,
             <th scope="col">状态</th>
           </tr></thead>
         </>}
-        <tbody>{children(count)}</tbody>
+        {/* Each append reuses the existing elements. Row content and project
+            paths are resolved only for newly mounted rows. */}
+        <tbody>{Array.isArray(children) ? children.slice(0, count) : children}</tbody>
       </table>
       {more && <div ref={moreRef}><ReviewMoreRows remaining={rowCount - count} onShow={show} /></div>}
     </HorizontalDragScroll>
@@ -126,8 +132,8 @@ const PAGE_SIZE = 50;
 const noParameters: Props["state"]["parameters"] = [];
 
 export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, repository, sourceRepository, state, search, runtimeMode, sessionPermissions, sessionRoles, parameterActions, mineOnly = false, canReview = false,
-  legacyRows, renderLegacyDetail, onLegacySelect, renderRowSelection, renderRowTitle, selectAll, queueActions,
-  onRequestsChanged, loading: legacyLoading = false, error: legacyError, onVisibleLegacyIds, onNavigate, busy = false, onBusyChange }: Props) {
+  legacyRows, renderLegacyDetail, onLegacySelect, renderRowTitle, batch,
+  onRequestsChanged, loading: legacyLoading = false, error: legacyError, onNavigate, busy = false, onBusyChange }: Props) {
   const projectPath = useProjectPath();
   const [{ query, replace }, setLocation] = useState({ query: search, replace: false });
   const canManageOrganization = canAccessPage(state.activeRoleId, "user-permissions", { path: "/organization",
@@ -383,10 +389,17 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
     next.set("type", type);
     setLocation({ query: next.toString(), replace: true });
   }
-  const trackLegacy = Boolean(onVisibleLegacyIds);
-  const visibleLegacyKey = useMemo(() => trackLegacy ? visibleRows.filter(row => row.kind === "legacy").map(row => row.id).join("\n") : "",
-    [trackLegacy, visibleRows]);
-  useEffect(() => { onVisibleLegacyIds?.(visibleLegacyKey ? visibleLegacyKey.split("\n") : []); }, [visibleLegacyKey, onVisibleLegacyIds]);
+  // Derive the toolbar and checkboxes from the same snapshot as the rows.
+  // Selection spans every matching page, independent of the mounted window.
+  const candidates = batch?.candidates;
+  const selectedIds = batch?.selectedIds;
+  const matches = useMemo(() => view === "pending" && candidates
+    ? matchBatchRequests(candidates, visibleRows === scopedRows ? null : visibleRows) : [],
+  [candidates, scopedRows, view, visibleRows]);
+  const checked = useMemo(() => selectedIds?.size ? matches.filter(item => selectedIds.has(item.id)) : [],
+    [matches, selectedIds]);
+  const renderRowSelection = matches.length ? batch?.renderSelection : undefined;
+  const selectAll = matches.length ? batch?.renderAll(matches, checked.length) : null;
   useEffect(() => {
     onLegacySelect?.(selected?.kind === "legacy" ? selected.id : null, view);
   }, [selected?.id, selected?.kind, view, projectId, state.currentUserId, onLegacySelect]);
@@ -491,15 +504,15 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
         {loading || legacyLoading ? <SectionSkeleton label={mineOnly ? "正在加载我的提交…" : "正在加载审核队列…"} /> : null}
         {metadataLoading ? <SectionSkeleton label="正在加载请求关联的项目参数…" /> : null}
         {failedMetadataProjects.length > 0 ? <SectionError message="部分请求的关联参数加载失败。" onRetry={refreshMetadata} /> : null}
-        {view === "pending" && visibleRows.some((row) => row.kind === "legacy") ? queueActions : null}
+        {batch && view === "pending" && visibleRows.some(row => row.kind === "legacy") ? batch.renderActions(checked) : null}
         {visibleRows.length > PAGE_SIZE && <ReviewQueuePager page={page} size={PAGE_SIZE} total={visibleRows.length}
           disabled={interactionBusy} bulk={Boolean(selectAll)} onSelect={selectAt} />}
         {visibleRows.length > 0 || (!reading && !incomplete) ? <ReviewQueueTable label={queueLabel} view={view}
           rowCount={pageCount} selectedIndex={selectedIndex - pageStart} queueRef={queueRef}
           scope={[page, view, type, searchText, filters, assignedOnly, identityScope]}
           empty={!visibleRows.length} selectable={Boolean(renderRowSelection)} selectAll={selectAll}>
-        {count => visibleRows.length ? visibleRows.slice(pageStart, pageStart + count).map(row => <QueueRow key={`${row.kind}:${row.id}`} row={row}
-          selected={selected === row} projectLabel={row.projectId !== projectId ? projectPath(row.projectId, row.project) : undefined}
+        {visibleRows.length ? visibleRows.slice(pageStart, pageStart + pageCount).map(row => <QueueRow key={`${row.kind}:${row.id}`} row={row}
+          selected={selected === row} projectPath={row.projectId !== projectId ? projectPath : undefined}
           interactionBusy={interactionBusy} mineOnly={mineOnly} select={select} focusDetail={focusDetail}
           renderRowSelection={renderRowSelection} renderRowTitle={renderRowTitle} />) : <tr><td>
           <SectionEmpty icon={filtered ? <SearchX aria-hidden="true" /> : view === "pending" ? <Inbox aria-hidden="true" /> : <History aria-hidden="true" />}
