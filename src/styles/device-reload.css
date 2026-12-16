@@ -629,9 +629,9 @@
 }
 
 .local-device-bridge-wizard__steps li[data-done="true"] {
-  color: #166534;
+  color: var(--green-800);
   border-color: #bbf7d0;
-  background: #f0fdf4;
+  background: var(--green-50);
 }
 
 .local-device-bridge-panel__install-options {
@@ -706,7 +706,7 @@
   border: 0;
   border-left: 1px solid var(--border);
   background: #eef2f7;
-  color: #1d4ed8;
+  color: var(--blue-700);
   font-size: var(--text-sm);
   white-space: nowrap;
   cursor: pointer;
@@ -924,11 +924,11 @@
 }
 
 .local-device-bridge-tools-panel__ok {
-  color: var(--status-success, #15803d);
+  color: var(--success);
 }
 
 .local-device-bridge-tools-panel__missing {
-  color: var(--status-danger, #b91c1c);
+  color: var(--danger);
 }
 
 .local-device-bridge-tools-panel__details {

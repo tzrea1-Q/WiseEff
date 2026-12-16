@@ -51,10 +51,22 @@
   --dts-palette-divider: #e8edf4;
   --dts-palette-track: #d5e0ef;
   --neutral-50: #f8fafc;
+  --neutral-400: #94a3b8;
   --neutral-600: #475569;
+  --navy-ink: #101c2d;
+  --navy-muted: #5a6b82;
+  --canvas-tint: #f4f7ff;
+  --canvas-pale: #fbfcff;
+  --blue-700: #1d4ed8;
+  --green-50: #f0fdf4;
+  --green-800: #166534;
+  --orange-100: #ffedd5;
+  --orange-800: #9a3412;
+  --amber-100: #fef3c7;
   --amber-700: #b45309;
   --amber-800: #92400e;
   --red-700: #b42318;
+  --red-900: #7f1d1d;
 
   --accent: #0052cc;
   --accent-hover: color-mix(in srgb, var(--accent) 88%, #000);
@@ -151,8 +163,6 @@
   --shadow-1: 0 1px 2px rgba(15, 23, 42, 0.06), 0 0 0 1px rgba(15, 23, 42, 0.04);
   --shadow-2: 0 8px 24px rgba(15, 23, 42, 0.08);
   --shadow-3: 0 24px 56px rgba(15, 23, 42, 0.18), 0 8px 20px rgba(15, 23, 42, 0.08);
-  /* Legacy shadow aliases (near-equivalent strength to the retired one-offs). */
-  --shadow: var(--shadow-2);
   --shadow-soft: var(--shadow-2);
   --shadow-sheet-above: 0 -12px 30px color-mix(in srgb, var(--text) 16%, transparent);
   --shadow-status-warning: inset 3px 0 0 var(--warning);

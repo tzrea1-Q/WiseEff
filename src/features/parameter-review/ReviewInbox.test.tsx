@@ -31,6 +31,42 @@ function inbox(rows: ReviewInboxRow[] = [], search = "") {
 }
 
 describe("unified review inbox", () => {
+  it("keeps the resolved module ID when filtering a legacy row with an unnormalized name", () => {
+    const parameter = { ...initialState.parameters[0], projectId: "aurora", moduleId: "custom-id", module: " 外接模块 " };
+    render(<ReviewInbox projectId="aurora" state={{ ...initialState, parameters: [parameter] }} search=""
+      legacyRows={[older, { ...newer, module: parameter.module }]} renderLegacyDetail={() => null} />);
+    const toggle = screen.getByRole("button", { name: "筛选" });
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole("button", { name: "筛选模块" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "外接模块" }));
+    fireEvent.click(toggle);
+    const table = screen.getByRole("table", { name: "审阅队列" });
+    expect(table).toHaveTextContent(newer.title);
+    expect(table).not.toHaveTextContent(older.title);
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole("button", { name: "筛选模块" }));
+    expect(screen.getByRole("checkbox", { name: "外接模块" })).toBeChecked();
+  });
+
+  it("does not scan parameters for a legacy queue or discard criteria when closing its filters", () => {
+    const readProject = vi.fn(() => "aurora");
+    const parameter = { ...initialState.parameters[0], get projectId() { return readProject(); } };
+    render(<ReviewInbox projectId="aurora" state={{ ...initialState, parameters: [parameter] }} search=""
+      legacyRows={[older, { ...newer, module: "显示", submitter: "王杰" }]} renderLegacyDetail={() => null} />);
+    expect(readProject).not.toHaveBeenCalled();
+    const toggle = screen.getByRole("button", { name: "筛选" });
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole("button", { name: "筛选提交人" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: older.submitter }));
+    fireEvent.click(toggle);
+    expect(screen.queryByRole("button", { name: "筛选提交人", hidden: true })).toBeNull();
+    expect(screen.getByRole("table", { name: "审阅队列" })).not.toHaveTextContent(newer.title);
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole("button", { name: "筛选提交人" }));
+    expect(screen.getByRole("checkbox", { name: older.submitter })).toBeChecked();
+    expect(readProject).not.toHaveBeenCalled();
+  });
+
   it("appends on approach, ignores obsolete observers and restores focus after manual reveal", () => {
     const enter: (() => void)[] = [];
     vi.stubGlobal("IntersectionObserver", class {

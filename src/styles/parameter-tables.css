@@ -270,6 +270,7 @@
 }
 
 .parameters-table-grid {
+  --shadow-frozen-divider: inset -1px 0 0 color-mix(in srgb, var(--border) 62%, var(--surface));
   width: 100%;
   min-width: 0;
   table-layout: fixed;
@@ -318,7 +319,7 @@
   min-width: 48px;
   background: var(--surface);
   text-align: center;
-  box-shadow: inset -1px 0 0 color-mix(in srgb, var(--border) 62%, var(--surface));
+  box-shadow: var(--shadow-frozen-divider);
 }
 
 .parameters-table-grid th:first-child {
@@ -511,7 +512,7 @@
 }
 
 .parameters-table-grid tbody tr.row-modified td:first-child {
-  box-shadow: inset 3px 0 0 var(--primary), inset -1px 0 0 color-mix(in srgb, var(--border) 62%, var(--surface));
+  box-shadow: var(--shadow-status-accent), var(--shadow-frozen-divider);
 }
 
 .parameters-table-grid tbody tr.row-stashed td {
@@ -519,7 +520,7 @@
 }
 
 .parameters-table-grid tbody tr.row-stashed td:first-child {
-  box-shadow: inset 3px 0 0 var(--warning), inset -1px 0 0 color-mix(in srgb, var(--border) 62%, var(--surface));
+  box-shadow: var(--shadow-status-warning), var(--shadow-frozen-divider);
 }
 
 .stash-badge {
@@ -783,7 +784,7 @@
 }
 
 .parameters-column-filter__options label:hover {
-  background: #f4f7ff;
+  background: var(--canvas-tint);
 }
 
 /* The canonical ColumnFilter tree mode keeps the same fixed menu shell as the

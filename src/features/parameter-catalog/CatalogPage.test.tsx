@@ -28,7 +28,7 @@ import type { CatalogActorKind } from "@/application/parameter-catalog/authority
 import { buildCatalogHref, EMPTY_CATALOG_URL_ANCHOR, parseCatalogUrlAnchor } from "@/application/parameter-catalog/urlAnchor";
 import type { ParameterCatalogRepository } from "@/application/ports/ParameterCatalogRepository";
 import type { CatalogListQuery, CatalogSubjectListResponse } from "@/infrastructure/http/parameterCatalogDtos";
-import { CatalogPage } from "./CatalogPage";
+import { CatalogHistoryBody, CatalogPage } from "./CatalogPage";
 import type { CatalogLayoutMode } from "./catalogLayout";
 import { catalogEmptyMessages } from "./copy";
 import { catalogApiFailure } from "@/application/parameter-catalog/errors";
@@ -202,13 +202,26 @@ it("uses the current published head for an old release link while comparing valu
     unit: null, definitionLifecycle: "active" as const, valueState: "present" as const, valueKind: "number" as const, valuePreview: "42", valuePreviewTruncated: false };
   repository.getProjectConfigurations = vi.fn().mockResolvedValue({ summary: { configuredProjectCount: 1, configuredInstanceCount: 1 }, totalCount: 1,
     readAt: "2026-11-05T00:00:00Z", nextCursor: null, continuedProjectId: null, selected: null, items: [item], baseline: { ...item, rawValue: "42" } });
-  render(<CatalogPage libraryMode repository={repository} actor="user" organizationId="org" search={`?definitionId=${CATALOG_DEFINITION_ID}&catalogReleaseId=crel_old&tab=compare&baseline=binding`} />);
+  const openProject = vi.fn<(href: string) => void>();
+  render(<CatalogPage libraryMode repository={repository} actor="user" organizationId="org" onOpenProject={openProject}
+    search={`?definitionId=${CATALOG_DEFINITION_ID}&catalogReleaseId=crel_old&tab=compare&baseline=binding`} />);
   expect(await screen.findByText(/当前发布 · 修订 #3/)).toBeVisible();
   expect(await screen.findByText(/最新定义修订 #3/)).toBeVisible();
   expect(await screen.findByRole("textbox", { name: "基准实例原值" })).toHaveTextContent("42");
   expect(repository.getProjectConfigurations).toHaveBeenCalledWith(CATALOG_DEFINITION_ID, { baselineBindingId: "binding" });
   expect(getCatalog).toHaveBeenCalledWith({ view: "library" });
   expect(getDefinition).toHaveBeenCalledWith(CATALOG_DEFINITION_ID, { catalogReleaseId: CATALOG_RELEASE_ID, view: "library" });
+  await userEvent.click(screen.getByRole("button", { name: "在项目中打开 基准实例" }));
+  const project = new URL(openProject.mock.calls[0][0], window.location.origin);
+  expect(project.pathname).toBe("/parameters");
+  expect(Object.fromEntries(project.searchParams)).toMatchObject({
+    project: item.projectId, bindingId: item.bindingId, definitionId: CATALOG_DEFINITION_ID, configSetId: item.configSetId
+  });
+  const back = new URL(project.searchParams.get("returnTo")!, window.location.origin);
+  expect(back.pathname).toBe("/parameters/definitions");
+  expect(parseCatalogUrlAnchor(back.search)).toMatchObject({
+    definitionId: CATALOG_DEFINITION_ID, tab: "compare", baseline: item.bindingId, catalogReleaseId: null
+  });
 });
 
 it("links to the recommended definition in the current operating organization", async () => {
@@ -894,6 +907,31 @@ describe("CatalogPage", { timeout: 15_000 }, () => {
     await user.click(screen.getByRole("button", { name: "关闭" }));
     await user.click(screen.getByRole("button", { name: "放弃修改" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("keeps expanded comparisons and reuses the current schema until the reference revision changes", async () => {
+    const user = userEvent.setup();
+    const base = activeDefinition.currentRevision;
+    const first = { ...base, id: "first", revisionNumber: 1 };
+    const second = { ...base, id: "second", revisionNumber: 2 };
+    const readSchema = vi.fn(() => ({ type: "integer", maximum: 42 }));
+    const current = { ...base, valueShape: { ...base.valueShape, get schema() { return readSchema(); } } };
+    const view = render(<CatalogHistoryBody timeline={null} revisions={[first]} currentRevision={current} />);
+    await user.click(screen.getByText("修订 #1 · 查看内容与当前比较"));
+    const constraintRow = () => within(screen.getByRole("table", { name: "修订 #1 内容比较" }))
+      .getByRole("rowheader", { name: "取值约束" }).closest("tr");
+    expect(constraintRow()).toHaveAttribute("data-changed", "true");
+    expect(constraintRow()).toHaveTextContent("42");
+    expect(readSchema).toHaveBeenCalledTimes(1);
+
+    view.rerender(<CatalogHistoryBody timeline={null} revisions={[first, second]} currentRevision={current} />);
+    expect(screen.getByText("修订 #2 · 查看内容与当前比较")).toBeVisible();
+    expect(constraintRow()).toBeVisible();
+    expect(readSchema).toHaveBeenCalledTimes(1);
+
+    view.rerender(<CatalogHistoryBody timeline={null} revisions={[first, second]} currentRevision={base} />);
+    expect(constraintRow()).not.toHaveAttribute("data-changed");
+    expect(constraintRow()).not.toHaveTextContent("42");
   });
 
   it("loads later revision and timeline pages and compares historical fields with the current revision", async () => {

@@ -345,7 +345,7 @@
 
 .app-footer--homepage {
   margin-top: var(--space-8);
-  color: var(--linear-grey);
+  color: var(--text-muted);
 }
 
 .home-content {
@@ -411,7 +411,7 @@
 .entry-card:hover {
   transform: translateY(-3px);
   border-color: #b2c5ff;
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-2);
 }
 
 .entry-card h2 {
@@ -433,8 +433,8 @@
   padding: var(--space-8);
   color: #ebf1ff;
   background:
-    linear-gradient(145deg, rgba(16, 28, 45, 0.98), rgba(37, 49, 67, 0.98) 52%, rgba(0, 80, 104, 0.96)),
-    #101c2d;
+    linear-gradient(145deg in srgb, color-mix(in srgb, var(--navy-ink) 98%, transparent), rgba(37, 49, 67, 0.98) 52%, rgba(0, 80, 104, 0.96)),
+    var(--navy-ink);
   border-radius: 18px;
   box-shadow: 0 20px 42px rgba(37, 49, 67, 0.18);
   overflow: hidden;

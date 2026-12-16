@@ -6,7 +6,6 @@ import { useWorkbenchFileVersions, useWorkbenchSourceWorkflows } from "./useWork
 import type {
   DtsReleaseReadinessIssue,
   DtsConfigSetMemberFile,
-  DtsSearchHit,
   DtsStructuredRepository
 } from "@/application/ports/DtsStructuredRepository";
 import type { ParameterTopologyRepository } from "@/application/ports/ParameterTopologyRepository";
@@ -93,8 +92,6 @@ import { WorkbenchConflictArbitrationDock } from "./WorkbenchConflictArbitration
 import { WorkbenchTaskDock } from "./WorkbenchTaskDock";
 import {
   formatWorkbenchPath,
-  locatorToFocusSpan,
-  indexWorkbenchStructure,
   queryValue,
   type PendingConfirmation
 } from "./workbenchShellHelpers";
@@ -112,6 +109,8 @@ import { useConflictLocateFacade } from "@/application/project-configuration/use
 import { useConfigSetOpsSession } from "@/application/project-configuration/useConfigSetOpsSession";
 import { useWorkbenchNavigationSession } from "@/application/project-configuration/useWorkbenchNavigationSession";
 import { useWorkbenchWorkspaceLoadSession } from "@/application/project-configuration/useWorkbenchWorkspaceLoadSession";
+import { useWorkbenchSelection } from "./useWorkbenchSelection";
+import { useWorkbenchSourceNavigation } from "./useWorkbenchSourceNavigation";
 import { useWorkbenchCanvasHistorySession } from "@/application/project-configuration/useWorkbenchCanvasHistorySession";
 import { useWorkbenchActivitySession } from "@/application/project-configuration/useWorkbenchActivitySession";
 import {
@@ -247,17 +246,16 @@ export function ProjectConfigurationWorkbench({
   const [sourceUpdateReviewTarget, setSourceUpdateReviewTarget] = useState<HTMLDivElement | null>(null);
   const [singleConflictReview, setSingleConflictReview] = useState<{ candidateId: string; active: boolean } | null>(null);
   const showToast = useCallback((message: string) => toast({ tone: "success", message }), [toast]);
+  const workspace = useWorkbenchWorkspaceLoadSession();
   const {
     session: workspaceLoadSession,
     configSets,
     projectFiles,
     members,
-    membersBoundConfigSetId,
     source,
     sourceIdentity,
     configSetsLoading,
     filesLoading,
-    membersLoading,
     sourceLoading,
     configSetsError,
     filesError,
@@ -266,14 +264,12 @@ export function ProjectConfigurationWorkbench({
     configRetry,
     filesRetry,
     membersRetry,
-    sourceRetry,
     structureNodes,
     structureNavigation,
     structureNavigationError,
     structureLoading,
-    structureError,
-    structureRetry
-  } = useWorkbenchWorkspaceLoadSession();
+    structureError
+  } = workspace;
   const {
     session: releaseBaselineSession,
     baselines,
@@ -419,20 +415,19 @@ export function ProjectConfigurationWorkbench({
     error: conflictsError,
     locateTarget
   } = useConflictLocateFacade();
+  const navigation = useWorkbenchNavigationSession();
   const {
     session: navigationSession,
     selectedNodePath,
     selectedPropertyName,
-    sourceFocusTarget,
     searchDraft,
     searchQuery,
     searchHits,
     searchError,
     searchLoading,
     findQuery,
-    pendingFocusLine,
-    suppressScrollSync
-  } = useWorkbenchNavigationSession();
+    pendingFocusLine
+  } = navigation;
   const {
     session: canvasHistorySession,
     historySource,
@@ -443,7 +438,6 @@ export function ProjectConfigurationWorkbench({
     workingSnapshot
   } = useWorkbenchCanvasHistorySession();
   const sourceRegionRef = useRef<HTMLElement | null>(null);
-  const scrollSyncTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
@@ -469,97 +463,19 @@ export function ProjectConfigurationWorkbench({
     void conflictLocateFacade.load(project.id, fileRepository);
   }, [conflictLocateFacade, fileRepository, filesRetry, project.id]);
 
-  const selectedConfigSet = useMemo(
-    () => navigationSession.resolveSelectedConfigSet({ search, configSets }),
-    [configSets, navigationSession, search]
-  );
-  const selectedConfigSetId = selectedConfigSet?.id;
-  const currentRevisions = useMemo(() => revisionGate.revisions
-    .filter(revision => revision.configSetId === selectedConfigSetId)
-    .sort((a, b) => b.revisionNumber - a.revisionNumber), [revisionGate.revisions, selectedConfigSetId]);
-  const latestRevision = currentRevisions.find(revision => revision.status !== "resolving");
-  const platformVersionId = latestRevision?.platformVersionId;
-  const platformRoot = platformVersionId ? latestRevision?.entryFile : undefined;
-  const revisionsLoading = Boolean(topologyRepository && selectedConfigSet && revisionGate.configSetId !== selectedConfigSet.id) || revisionGate.loading;
-  const hasNoListedRevisions = Boolean(topologyRepository && !revisionsLoading && !revisionGate.error && currentRevisions.length === 0);
-  const sourceRevisionId = revisionsLoading || revisionGate.error ? null : currentRevisions
-    .find(revision => ["resolved", "validated", "compiled", "pending_approval"].includes(revision.status))?.id ?? null;
-  const revisionNotice = revisionsLoading ? "正在加载配置修订…"
-    : revisionGate.error ? `仅预览：${revisionGate.error}`
-    : hasNoListedRevisions ? "尚无已完成的配置修订。"
-    : "仅预览：没有可用于编辑的配置修订。";
+  const selection = useWorkbenchSelection({
+    projectId: project.id, search, workspace, navigationSession, revisionGate, topologyRepository, dtsRepository
+  });
+  const {
+    selectedConfigSet, selectedConfigSetId, latestRevision, platformVersionId, productOverlayName, revisionsLoading,
+    hasNoListedRevisions, sourceRevisionId, revisionNotice, loadRevisions,
+    selectedMembers, membersListLoading, sourceWorkflowMemberVersionKey,
+    selectedMember, selectedMemberFileId, selectedMemberVersionId
+  } = selection;
   const configBaselines = useMemo(
     () => baselines.filter((item) => item.configSetId === selectedConfigSet?.id),
     [baselines, selectedConfigSet?.id]
   );
-
-  useEffect(() => {
-    void workspaceLoadSession.loadMembers(project.id, selectedConfigSetId ?? null, dtsRepository);
-  }, [dtsRepository, membersRetry, project.id, selectedConfigSetId, workspaceLoadSession]);
-
-  const loadRevisions = useCallback(() => {
-    if (!topologyRepository) return;
-    void revisionGate.session.load(project.id, selectedConfigSet?.id ?? null, topologyRepository);
-  }, [project.id, revisionGate.session, selectedConfigSet?.id, topologyRepository]);
-  useEffect(loadRevisions, [loadRevisions]);
-
-  const selectedMembers = useMemo(() => {
-    if (!selectedConfigSet) return [];
-    const filesById = new Map(projectFiles.map((file) => [file.id, file]));
-
-    return members
-      .filter((item) => item.configSetId === selectedConfigSet.id)
-      .map((item) => {
-        const file = filesById.get(item.fileId);
-        return {
-          ...item,
-          ...(platformVersionId && item.role === "base" && (item.fileName === platformRoot || file?.fileName === platformRoot) ? {platformVersionId} : {}),
-          fileName: file?.fileName ?? item.fileName,
-          format: file?.format ?? item.format,
-          currentVersionId: item.currentVersionId ?? file?.currentVersionId,
-          currentVersionNumber: item.currentVersionNumber ?? file?.currentVersionNumber
-        };
-      });
-  }, [members, projectFiles, selectedConfigSet, platformVersionId, platformRoot]);
-
-  const membersListLoading =
-    membersLoading ||
-    (selectedConfigSet != null && membersBoundConfigSetId !== selectedConfigSet.id);
-
-  const sourceWorkflowMemberVersionKey = useMemo(() => JSON.stringify(
-    selectedMembers.map(member => [member.fileId, member.currentVersionId])
-  ), [selectedMembers]);
-
-  const productOverlayName = platformVersionId ? latestRevision?.overlayOrder?.[0] : undefined;
-  const selectedMember = useMemo(
-    () => revisionsLoading && !queryValue(search, "file") ? null :
-      navigationSession.resolveSelectedMember(
-        {
-          productOverlayName, search,
-          projectId: project.id,
-          configSets,
-          selectedMembers,
-          projectFiles,
-          membersLoading: membersListLoading,
-          membersError
-        },
-        selectedConfigSet
-      ),
-    [
-      revisionsLoading, productOverlayName, configSets,
-      membersError,
-      membersListLoading,
-      navigationSession,
-      project.id,
-      projectFiles,
-      search,
-      selectedConfigSet,
-      selectedMembers
-    ]
-  );
-
-  const selectedMemberFileId = selectedMember?.fileId ?? null;
-  const selectedMemberVersionId = selectedMember?.currentVersionId ?? null;
 
   const canvasMode: WorkbenchCanvasMode = parseCanvasMode(queryValue(search, "sourceMode"));
   const requestedTab = queryValue(search, "tab");
@@ -975,88 +891,17 @@ export function ProjectConfigurationWorkbench({
     void candidateFlow.load(project.id, candidateId, fileRepository);
   }, [candidateFlow, candidateId, canvasMode, fileRepository, project.id, sourceTabActive]);
 
-  useEffect(() => {
-    const path = navigationSession.applyConfigSetUrl({
-      projectId: project.id,
-      search,
-      configSetsLoading,
-      selectedConfigSet
-    });
-    if (path) onNavigate(path);
-  }, [configSetsLoading, navigationSession, onNavigate, project.id, search, selectedConfigSet]);
-
-  useEffect(() => {
-    const path = navigationSession.applyFileUrl({
-      projectId: project.id,
-      search,
-      membersLoading: membersListLoading,
-      filesLoading,
-      selectedConfigSet,
-      selectedMemberFileId,
-      selectedMembers,
-      projectFiles
-    });
-    if (path) onNavigate(contentTab === "effective" && !queryValue(search, "tab") ? `${path}&tab=effective` : path);
-  }, [
-    contentTab,
-    filesLoading,
-    membersListLoading,
-    navigationSession,
-    onNavigate,
-    project.id,
-    projectFiles,
-    search,
-    selectedConfigSet,
-    selectedMemberFileId,
-    selectedMembers
-  ]);
-
-  useEffect(() => {
-    void workspaceLoadSession.loadSource(
-      project.id,
-      sourceTabActive ? selectedMemberFileId : null,
-      selectedMemberVersionId,
-      fileRepository
-    );
-  }, [
-    sourceTabActive,
-    fileRepository,
-    project.id,
-    selectedMemberFileId,
-    selectedMemberVersionId,
-    sourceRetry,
-    workspaceLoadSession
-  ]);
-
-  useEffect(() => {
-    void workspaceLoadSession.loadStructure(
-      project.id,
-      sourceTabActive ? selectedMemberFileId : null,
-      canvasMode === "history" && historyVersionId ? historyVersionId : selectedMemberVersionId,
-      dtsRepository,
-      apiMode ? { navigationScope: "organization" } : undefined
-    );
-  }, [
-    sourceTabActive,
-    apiMode,
-    canvasMode,
-    dtsRepository,
-    project.id,
-    historyVersionId,
-    selectedMemberFileId,
-    selectedMemberVersionId,
-    structureRetry,
-    workspaceLoadSession
-  ]);
-
-  useEffect(() => {
-    navigationSession.applyNodePropertyFromUrl({
-      search,
-      structureNodes,
-      structureLoading,
-      structureError
-    });
-  }, [navigationSession, search, structureError, structureLoading, structureNodes]);
+  const openSelectionInspector = useCallback(() => {
+    setInspectorLevelOverride(null);
+    setInspectorOpen(true);
+    releaseBaselineSession.clearCompare();
+  }, [releaseBaselineSession]);
+  const {
+    structureIndex, focusSpan, selectStructureTarget, runUnifiedSearch, handleSearchHit, handleVisibleLineChange
+  } = useWorkbenchSourceNavigation({
+    projectId: project.id, search, apiMode, onNavigate, navigation, workspace, selection, fileRepository,
+    dtsRepository, contentTab, canvasMode, historyVersionId, openSelectionInspector, setLastVisibleLine
+  });
 
   const matchedTarget = locateTarget && selectedMemberFileId === locateTarget.fileId &&
     selectedNodePath === locateTarget.nodePath && selectedPropertyName === locateTarget.propertyName
@@ -1074,91 +919,6 @@ export function ProjectConfigurationWorkbench({
   useEffect(() => {
     if (matchedTarget) conflictLocateFacade.consumeLocateTargetIfMatched(matchedTarget);
   }, [conflictLocateFacade, matchedTarget]);
-
-  const structureIndex = useMemo(() => indexWorkbenchStructure(structureNodes), [structureNodes]);
-
-  const focusSpan = useMemo(() => {
-    if (!sourceFocusTarget) return null;
-    const node = structureIndex.byPath(sourceFocusTarget.nodePath);
-    if (!node) return null;
-    if (sourceFocusTarget.propertyName) {
-      const property = node.properties.find((item) => item.name === sourceFocusTarget.propertyName);
-      return locatorToFocusSpan(property?.source ?? node.source);
-    }
-    return locatorToFocusSpan(node.source);
-  }, [sourceFocusTarget, structureIndex]);
-
-  const selectStructureTarget = useCallback(
-    (fileId: string, nodePath: string | null, propertyName: string | null = null, showSource = false) => {
-      if (!selectedConfigSet) return;
-      setInspectorLevelOverride(null);
-      setInspectorOpen(true);
-      releaseBaselineSession.clearCompare();
-      const params = new URLSearchParams(search);
-      params.set("inspector", "selection");
-      params.delete("candidate");
-      if (showSource) params.set("tab", "source");
-      const targetPath = navigationSession.selectStructureTarget(project.id, params.toString(), {
-          configSetId: selectedConfigSet.id,
-          fileId,
-          nodePath,
-          propertyName,
-          sourceMode: null,
-          versionId: null
-        });
-      if (targetPath !== `/parameter-admin/projects/${encodeURIComponent(project.id)}/configuration?${search.replace(/^\?/, "")}`) onNavigate(targetPath);
-    },
-    [navigationSession, onNavigate, project.id, releaseBaselineSession, search, selectedConfigSet]
-  );
-
-  const runUnifiedSearch = useCallback(async () => {
-    await navigationSession.runSearch(project.id, dtsRepository, apiMode ? { navigationScope: "organization" } : undefined);
-  }, [apiMode, dtsRepository, navigationSession, project.id]);
-
-  const handleSearchHit = useCallback(
-    (hit: DtsSearchHit) => {
-      if (!selectedConfigSet) return;
-      setInspectorLevelOverride(null);
-      setInspectorOpen(true);
-      releaseBaselineSession.clearCompare();
-      const params = new URLSearchParams(search);
-      params.set("inspector", "selection");
-      params.delete("candidate");
-      params.set("tab", "source");
-      onNavigate(
-        navigationSession.selectSearchHit(project.id, params.toString(), {
-          configSetId: selectedConfigSet.id,
-          hit,
-          sourceMode: null,
-          versionId: null
-        })
-      );
-    },
-    [navigationSession, onNavigate, project.id, releaseBaselineSession, search, selectedConfigSet]
-  );
-
-  useLayoutEffect(() => () => {
-    if (scrollSyncTimerRef.current != null) window.clearTimeout(scrollSyncTimerRef.current);
-    scrollSyncTimerRef.current = null;
-  }, [canvasMode, selectedMemberFileId, selectedMemberVersionId, structureIndex, contentTab]);
-
-  const handleVisibleLineChange = useCallback(
-    (line: number) => {
-      setLastVisibleLine(line);
-      if (suppressScrollSync || !selectedMember || canvasMode !== "working") return;
-      if (scrollSyncTimerRef.current != null) {
-        window.clearTimeout(scrollSyncTimerRef.current);
-      }
-      scrollSyncTimerRef.current = window.setTimeout(() => {
-        // Keep the editing target stable when focusing or scrolling its source.
-        if (navigationSession.suppressScrollSync || navigationSession.selectedPropertyName) return;
-        const nearest = structureIndex.nearestNodeForLine(line);
-        if (!nearest || nearest.nodePath === navigationSession.selectedNodePath) return;
-        navigationSession.setStructureSelection(nearest.nodePath, null, false);
-      }, 80);
-    },
-    [canvasMode, navigationSession, selectedMember, structureIndex, suppressScrollSync]
-  );
 
   const memberIds = useMemo(
     () => new Set(selectedMembers.map((item) => item.fileId)),

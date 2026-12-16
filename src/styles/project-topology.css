@@ -136,7 +136,7 @@
 .project-topology-workspace__footer {
   margin-top: var(--space-2-5);
   padding-top: var(--space-2);
-  border-top: 1px solid color-mix(in srgb, var(--outline, #d6dde8) 70%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--outline) 70%, transparent);
 }
 
 .identity-mapping-review {
@@ -158,7 +158,7 @@
   display: grid;
   gap: var(--space-2);
   padding: var(--space-3);
-  border: 1px solid var(--border, #d4d4d8);
+  border: 1px solid var(--border);
   border-radius: var(--radius-md);
   min-width: 0;
 }
@@ -187,11 +187,11 @@
 
 .identity-mapping-review__task-kind--identity-ambiguity {
   color: #7c2d12;
-  background: #ffedd5;
+  background: var(--orange-100);
 }
 
 .identity-mapping-review__task-kind--singleton-cardinality {
-  color: #7f1d1d;
+  color: var(--red-900);
   background: #fee2e2;
 }
 
@@ -199,8 +199,8 @@
   margin: 0;
   padding: var(--space-2-5) var(--space-3);
   border-radius: var(--radius-md);
-  border: 1px solid color-mix(in srgb, var(--outline, #d6dde8) 80%, transparent);
-  background: color-mix(in srgb, var(--surface-muted, #f4f4f5) 90%, transparent);
+  border: 1px solid color-mix(in srgb, var(--outline) 80%, transparent);
+  background: color-mix(in srgb, var(--surface-muted) 90%, transparent);
 }
 
 .topology-tree {
@@ -280,7 +280,7 @@
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--app-primary, #155eef);
+  color: var(--app-primary);
   font-size: 0.75rem;
   text-decoration: underline;
   cursor: pointer;
