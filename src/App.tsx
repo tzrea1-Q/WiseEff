@@ -453,7 +453,8 @@ function AppShell({
   const handleBusinessScopeError = useCallback((failed: boolean) => setFailedBusinessScope(failed ? businessScopeKey : null), [businessScopeKey]);
   const visibleWorkflows = WORKFLOW_IDS.filter((id) =>
     (isPublicationAdministrator || publication.status === "ready" && publication.publication?.workflows[id] === true) &&
-    navigationItems.some((item) => workflowForGroup(item.group) === id && canAccessPage(currentRoleId, item.key))
+    navigationItems.some((item) => workflowForGroup(item.group) === id &&
+      canAccessPage(currentRoleId, item.key, { path: item.path, runtimeMode, permissions: apiAuthPermissions, roles: apiAuthRoles, projectMemberships: apiProjectMemberships }))
   );
   const currentWorkflow = workflowForGroup(page.group);
   const canEnterPublishedPage = currentWorkflow === null || isPublicationAdministrator ||
@@ -646,7 +647,7 @@ function AppShell({
   const runtimeDomains = useRuntimeDomains({
     enabled: runtimeMode === "api" && apiAuthStatus === "authenticated" && businessScopeReady && page.key !== "home",
     nodeDebugging: page.key === "node-debugging",
-    canUseDebugging: canPerform(currentRoleId, "debugging.use"),
+    canUseDebugging: canAccessPage(currentRoleId, "node-debugging", { path: "/node-debugging", runtimeMode, permissions: apiAuthPermissions }),
     parameterActions, logActions, debuggingActions, dispatch
   });
 
@@ -1051,6 +1052,7 @@ function AppShell({
               operatingOrganizationId={operatingOrganizationId}
               currentRoleId={currentRoleId}
               runtimeMode={runtimeMode}
+              permissions={apiAuthPermissions}
               projectMemberships={apiProjectMemberships}
               visibleWorkflows={visibleWorkflows}
               canManageOrganization={canManageOrganization}
@@ -1286,6 +1288,7 @@ function Sidebar({
   operatingOrganizationId,
   currentRoleId,
   runtimeMode,
+  permissions,
   projectMemberships,
   visibleWorkflows,
   canManageOrganization,
@@ -1300,6 +1303,7 @@ function Sidebar({
   operatingOrganizationId?: string;
   currentRoleId: string;
   runtimeMode: string;
+  permissions: readonly string[];
   projectMemberships: AuthContextDto["projectMemberships"];
   visibleWorkflows: readonly WorkflowId[];
   canManageOrganization: boolean;
@@ -1319,7 +1323,7 @@ function Sidebar({
   if (!managementOpen && managementAnchor !== null) setManagementAnchor(null);
   const setManagementOpen = (open: boolean) => setManagementAnchor(open ? isCollapsed : null);
   const visibleNavigationItems = navigationItems.filter(
-    (item) => canAccessPage(currentRoleId, item.key, { path: item.path, runtimeMode, projectMemberships }) && isDiscoveryGroupVisible(item.group, visibleWorkflows)
+    (item) => canAccessPage(currentRoleId, item.key, { path: item.path, runtimeMode, permissions, projectMemberships }) && isDiscoveryGroupVisible(item.group, visibleWorkflows)
   );
   const groups = visibleNavigationItems.reduce<Record<string, PageConfig[]>>((acc, item) => {
     acc[item.group] = [...(acc[item.group] ?? []), item];

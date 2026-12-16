@@ -178,7 +178,7 @@ describe.skipIf(!databaseAvailable)("deployReloadRun", () => {
         isActive: true
       },
       organization: { id: "org-898-canonical", name: "ChargeLab" },
-      roles: [{ projectId: "project-898-canonical", roleId: "hardware-committer" }],
+      roles: [{ projectId: null, roleId: "software-user" }],
       permissions: ["debugging:dts-reload"],
       ...overrides
     };

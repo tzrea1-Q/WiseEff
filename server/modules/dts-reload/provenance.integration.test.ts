@@ -89,7 +89,7 @@ function auth(): AuthContext {
       isActive: true
     },
     organization: { id: "org-1", name: "ChargeLab" },
-    roles: [{ projectId: "project-1", roleId: "hardware-committer" }],
+    roles: [{ projectId: null, roleId: "hardware-user" }],
     projectMemberships: [{ projectId: "project-1", roles: ["hardware-committer"] }],
     permissions: ["debugging:admin", "debugging:dts-reload", "debugging:view", "parameter:edit"]
   };

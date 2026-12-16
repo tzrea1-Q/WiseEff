@@ -1,7 +1,7 @@
 import type { Queryable } from "../../shared/database/client";
 import { ApiError } from "../../shared/http/errors";
 import { catalogTestCapabilitiesForUser } from "./catalogTestCapabilities";
-import { compareRoles, permissionsForRoles } from "./policy";
+import { compareRoles, permissionsForBindings } from "./policy";
 import type { AuthContext, BackendPermission, BackendRoleId } from "./types";
 
 type AuthRow = {
@@ -36,6 +36,7 @@ const authContextSelect = `
     from users
     join organizations on organizations.id = users.organization_id
     left join user_role_bindings on user_role_bindings.user_id = users.id
+      and user_role_bindings.organization_id = users.organization_id
     left join user_password_credentials on user_password_credentials.user_id = users.id
 `;
 
@@ -84,7 +85,7 @@ function authContextFromRows(rows: AuthRow[], externalToken?: { issuedAt?: numbe
     roles,
     permissions: uniquePermissions([
       "parameter:view",
-      ...permissionsForRoles(roles.map((role) => role.roleId)),
+      ...permissionsForBindings(roles),
       ...catalogTestCapabilitiesForUser(first.user_id)
     ])
   };

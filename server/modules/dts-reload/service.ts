@@ -8,6 +8,7 @@ import {
   writeTrustedMilestoneAudit
 } from "../audit/auditedWrite";
 import type { AuthContext } from "../auth/types";
+import { grantsDebugPermission } from "../auth/policy";
 import { assertTrustedInvocationMatchesScope, type UserInvocationContext, type AgentInvocationContext } from "../auth/trustedInvocation";
 import type { DtsValue } from "../dts";
 import type { ObjectStore } from "../logs/objectStore";
@@ -191,7 +192,7 @@ function sha256Hex(bytes: Buffer | string): string {
 
 function hasReloadProjectScope(auth: AuthContext, projectId: string): boolean {
   return auth.user.isActive && auth.roles.some((role) =>
-    ["admin", "platform-admin", "hardware-user", "software-user", "hardware-committer", "software-committer"].includes(role.roleId) &&
+    grantsDebugPermission(role, "debugging:view") &&
     (role.projectId === null || role.projectId === projectId));
 }
 

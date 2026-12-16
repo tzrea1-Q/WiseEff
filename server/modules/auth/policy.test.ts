@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { makeTestAuthContext } from "../../testing/authContext";
 import { requireDebugRollback, requireDebugWrite } from "../debugging/policy";
 import { baselinePlatformRoles } from "./baselineCatalog";
-import { canPerform, compareRoles, permissionsForRoles } from "./policy";
+import { canPerform, compareRoles, permissionsForBindings, permissionsForRoles } from "./policy";
+import { requireDtsReload, requireDtsReloadProjectMutation } from "../dts-reload/policy";
 import { BACKEND_PERMISSIONS, BACKEND_ROLE_IDS } from "./types";
 
 describe("auth policy", () => {
@@ -88,18 +89,31 @@ describe("auth policy", () => {
     expect(canPerform("admin", "logs:archive")).toBe(true);
   });
 
-  it.each(["hardware-user", "software-user"] as const)("allows %s node writes and rollback without extra privileges", (roleId) => {
+  it.each(["hardware-committer", "software-committer", "software-user"] as const)("never grants debugging through project duty %s", (roleId) => {
+    const duty = { projectId: "a", roleId };
+    expect(permissionsForBindings([duty]).filter(p => p.startsWith("debugging:"))).toEqual([]);
+    const mixed = [duty, { projectId: "b", roleId: "hardware-user" } as const];
+    expect(permissionsForBindings(mixed)).not.toContain("debugging:dts-reload");
+    const stale = makeTestAuthContext({ roles: mixed, permissions: ["debugging:dts-reload"] });
+    for (const project of ["a", "b"]) expect(() => requireDtsReloadProjectMutation(stale, project)).toThrow(/in this project/);
+    expect(permissionsForBindings([...mixed, { projectId: null, roleId: "software-user" }])).toContain("debugging:dts-reload");
+  });
+
+  it.each(["hardware-user", "software-user"] as const)("allows %s node operations and reload without extra privileges", (roleId) => {
     const auth = makeTestAuthContext({ roleId });
+    expect(() => requireDtsReload(auth)).not.toThrow();
+    expect(() => requireDtsReloadProjectMutation(auth, "a")).not.toThrow();
     expect(() => requireDebugWrite(auth)).not.toThrow();
     expect(() => requireDebugRollback(auth)).not.toThrow();
     expect(auth.permissions.filter((permission) => permission.startsWith("debugging:"))).toEqual([
-      "debugging:use", "debugging:view", "debugging:read", "debugging:write", "debugging:rollback"
+      "debugging:use", "debugging:view", "debugging:read", "debugging:write", "debugging:rollback", "debugging:dts-reload"
     ]);
     expect(baselinePlatformRoles.find(([id]) => id === roleId)?.[3]).toEqual(auth.permissions);
     for (const permission of ["parameter:edit-critical", "parameter:review", "admin:access", "users:manage"] as const) {
       expect(auth.permissions).not.toContain(permission);
     }
     const inactiveAuth = { ...auth, user: { ...auth.user, isActive: false } };
+    expect(() => requireDtsReload(inactiveAuth)).toThrow(/Missing permission/);
     expect(() => requireDebugWrite(inactiveAuth)).toThrow(/Missing permission: debugging:write/);
     expect(() => requireDebugRollback(inactiveAuth)).toThrow(/Missing permission: debugging:rollback/);
   });

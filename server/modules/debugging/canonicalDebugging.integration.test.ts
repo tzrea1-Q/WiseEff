@@ -52,8 +52,7 @@ describe("canonical-only node debugging HTTP acceptance (#898)", () => {
     storageRoot = await mkdtemp(join(tmpdir(), "wiseeff-898-node-"));
     const objectStore = createLocalObjectStore(storageRoot);
     fixture = await seedCanonicalParameterFixture(db, objectStore);
-    // A separate real administrator configures catalog nodes. The editor keeps
-    // only its existing project-scoped hardware-committer role.
+    // A separate administrator configures nodes. The editor debugs as an organization developer.
     await db.query(`insert into user_role_bindings(id,user_id,organization_id,project_id,role_id)
       values ('urb-898-node-admin',$1,$2,null,'admin')`, [fixture.reviewerAuth.user.id, fixture.organizationId]);
     await db.query(`insert into user_role_bindings(id,user_id,organization_id,project_id,role_id)

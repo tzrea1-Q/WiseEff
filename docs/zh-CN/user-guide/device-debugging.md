@@ -4,9 +4,9 @@
 
 ## 谁可以使用
 
-硬件开发（`hardware-user`）和软件开发（`software-user`）可以进入节点调试（`/node-debugging`），具备 `debugging:view`、`debugging:read` 时可查看和读取节点。写入需要 `debugging:write`，回滚需要 `debugging:rollback`。默认的硬件MDE、软件MDE、管理员（`admin`）和平台超级管理员（`platform-admin`）拥有这些写权限；普通硬件开发、软件开发没有。访客不能使用此工作流。
+组织角色为硬件开发、软件开发、硬件 MDE、软件 MDE、管理员或平台超级管理员的成员，可以进入「节点调试」（`/node-debugging`）和「参数调试」（`/dts-reload`）。访客以及仅承担项目审核或合入职责的成员没有这两项权限。需要调试时，请管理员在「成员与权限」中配置相应的组织角色。
 
-参数调试（`/dts-reload`）页面仅向 MDE 及以上角色开放。启动、部署或恢复 DTS 重载，还需要所选项目范围内的 `debugging:dts-reload` 权限，默认由上述 MDE 和管理员角色持有。服务端支持凭 `debugging:view` 只读查询历史；页面访问和设备写入仍需各自的授权。敏感参数可能另需专项权限和明确确认。即使角色符合要求，也必须有权访问当前组织、项目、会话和设备。
+节点读写和回滚分别需要 `debugging:read`、`debugging:write` 和 `debugging:rollback`。参数预检、部署和恢复基线需要 `debugging:dts-reload`，还会核对项目范围。上述组织角色默认具备这些权限。查看历史接口也接受 `debugging:view`。操作仍须符合组织、项目、会话及设备的访问要求，敏感参数另需相应权限和确认。调试不授予正式参数编辑、审核或合入权限。
 
 在「调试平台」导航分组中选择：
 

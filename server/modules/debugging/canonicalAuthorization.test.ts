@@ -19,7 +19,7 @@ function auth(overrides: Partial<AuthContext> = {}): AuthContext {
       isActive: true
     },
     organization: { id: "org-1", name: "ChargeLab" },
-    roles: [{ roleId: "software-user", projectId: "project-a" }],
+    roles: [{ roleId: "hardware-user", projectId: "project-a" }],
     permissions: ["parameter:view", "debugging:view"],
     ...overrides
   };
@@ -38,6 +38,14 @@ const pin: CanonicalDebugPin = {
 };
 
 describe("canonical debugging authorization and HTTP projection", () => {
+  it.each(["hardware-committer", "software-committer", "software-user"] as const)(
+    "does not extend a project node grant through a %s duty elsewhere", (roleId) => {
+      const mixed = auth({ roles: [...auth().roles, { roleId, projectId: "project-b" }] });
+      expect(canViewCanonicalDebugProject(mixed, "project-a")).toBe(true);
+      expect(canViewCanonicalDebugProject(mixed, "project-b")).toBe(false);
+      expect(isCanonicalDebugHistoryVisible(mixed, { ...pin, projectId: "project-b" })).toBe(false);
+    }
+  );
   it("keeps canonical history project-scoped while allowing organization admins", () => {
     expect(canViewCanonicalDebugProject(auth(), "project-a")).toBe(true);
     expect(canViewCanonicalDebugProject(auth(), "project-b")).toBe(false);

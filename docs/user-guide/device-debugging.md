@@ -4,9 +4,9 @@
 
 ## Who can do this
 
-Hardware users and software users can open Node debugging (`/node-debugging`) and read nodes with `debugging:view` and `debugging:read`. Writing requires `debugging:write`; rolling back requires `debugging:rollback`. The default hardware/software committer, Organization Admin (`admin`), and Platform Admin (`platform-admin`) roles have these write permissions; ordinary hardware/software users do not. Guests cannot access this workflow.
+Organization roles for hardware and software users, hardware and software committers, Organization Admins and Platform Admins can open Node debugging (`/node-debugging`) and Parameter debugging (`/dts-reload`). Guests and members with only project review or merge duties have no debugging access. An administrator can assign the appropriate organization role under Members and permissions.
 
-Parameter debugging (`/dts-reload`) is open only to Committers and higher roles. Starting, deploying, or restoring a DTS reload also requires `debugging:dts-reload` in the selected project's scope, normally held by the same committer/Admin roles. The server supports read-only history queries with `debugging:view`; page access and device writes still require their own authorization. Sensitive parameters can require additional capabilities and explicit confirmation. Even with an eligible role, you must have access to the selected Organization, project, session, and device.
+These roles include `debugging:read`, `debugging:write` and `debugging:rollback` for nodes. Preflight, deployment and baseline restoration require `debugging:dts-reload` within the selected project scope. History queries also accept `debugging:view`. Organization, project, session and device checks still apply. Sensitive parameters can require additional capabilities and explicit confirmation. Debugging does not grant formal editing, review or merge rights.
 
 Use the two entries under the Debugging platform navigation group:
 

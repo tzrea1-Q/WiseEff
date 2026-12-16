@@ -123,6 +123,7 @@ async function insertUsersAndRoles(root: RootDatabase): Promise<void> {
   await pool.query(
     `insert into user_role_bindings (id, user_id, organization_id, project_id, role_id)
      values
+       ('urb-898-developer', $1, $5, null, 'software-user'),
        ('urb-898-editor', $1, $5, $7, 'hardware-committer'),
        ('urb-898-reviewer', $2, $5, $7, 'software-committer'),
        ('urb-898-guest', $3, $5, $7, 'guest'),
@@ -259,7 +260,7 @@ export async function seedCanonicalParameterFixture(
     name: "Issue 898 Editor",
     title: "Software User",
     organizationName: "Issue 898 Canonical",
-    roles: [{ projectId: fixture.projectId, roleId: "hardware-committer" }],
+    roles: [{ projectId: null, roleId: "software-user" }, { projectId: fixture.projectId, roleId: "hardware-committer" }],
   });
   const configSetId = "dcs-898-canonical";
   const fileId = "file-898-canonical";
@@ -406,7 +407,7 @@ export async function seedCanonicalParameterFixture(
     name: "Issue 898 Editor",
     title: "Software User",
     organizationName: "Issue 898 Canonical",
-    roles: [{ projectId: fixture.projectId, roleId: "hardware-committer" }],
+    roles: [{ projectId: null, roleId: "software-user" }, { projectId: fixture.projectId, roleId: "hardware-committer" }],
   });
   const reviewerAuth = makeTestAuthContext({
     projectMemberships: [{ projectId: fixture.projectId, roles: ["software-committer"] }],

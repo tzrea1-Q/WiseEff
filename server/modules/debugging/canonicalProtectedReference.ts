@@ -1,6 +1,7 @@
 import { getRootPostgresPool, type Database, type Queryable } from "../../shared/database/client";
 import { ApiError } from "../../shared/http/errors";
 import type { AuthContext } from "../auth/types";
+import { grantsDebugPermission } from "../auth/policy";
 import { canEditParameters, canViewParameters } from "../parameter-kernel/policy";
 import { createCatalogKernel } from "../catalog-kernel/interface";
 import { readProtectedReference } from "../parameter-bindings/adapters";
@@ -61,12 +62,7 @@ function storedBindingId(record: object): string | undefined {
 function hasProjectScope(auth: AuthContext, projectId: string) {
   return auth.roles.some(
     (role) =>
-      (role.roleId === "admin" ||
-        role.roleId === "platform-admin" ||
-        role.roleId === "hardware-user" ||
-        role.roleId === "software-user" ||
-        role.roleId === "hardware-committer" ||
-        role.roleId === "software-committer") &&
+      grantsDebugPermission(role, "debugging:view") &&
       (role.projectId === null || role.projectId === projectId)
   );
 }

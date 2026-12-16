@@ -42,6 +42,9 @@ test("workbench handoff reaches canonical target, promotion survives re-entry an
     try {
       const objectStore = createLocalObjectStore(storageRoot);
       const fixture = await seedCanonicalParameterFixture(db, objectStore);
+      // Exercise the complete workflow as an organization developer with no review duties.
+      await db.query("delete from user_role_bindings where user_id=$1 and project_id=$2",
+        [fixture.editorAuth.user.id, fixture.projectId]);
       await db.query(`insert into user_role_bindings(id,user_id,organization_id,project_id,role_id)
         values ('urb-898-browser-admin',$1,$2,null,'admin')`, [fixture.reviewerAuth.user.id, fixture.organizationId]);
       bridge = await createControlledReloadBridge(db, { organizationId: fixture.organizationId,
@@ -96,6 +99,9 @@ test("workbench handoff reaches canonical target, promotion survives re-entry an
       await page.goto(`${frontendUrl}/parameters?project=${fixture.projectId}`);
       const bindingRow = page.getByRole("row").filter({ has: page.getByText("iin_max", { exact: true }) });
       await expect(bindingRow).toBeVisible();
+      await expect(page.getByRole("link", { name: "参数调试", exact: true })).toBeVisible();
+      await expect(page.getByRole("link", { name: "节点调试", exact: true })).toBeVisible();
+      await expect(page.getByRole("link", { name: "调试管理后台", exact: true })).toHaveCount(0);
       const hint = page.getByRole("button", { name: "不再提示" });
       if (await hint.isVisible()) await hint.click();
       const candidateResponse = page.waitForResponse((response) => new URL(response.url()).pathname === `/api/v1/dts-reload/projects/${fixture.projectId}/candidates`);

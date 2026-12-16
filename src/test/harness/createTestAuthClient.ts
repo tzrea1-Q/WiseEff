@@ -28,7 +28,7 @@ export const TEST_ADMIN_AUTH: AuthContextDto = {
   },
   organization: { id: "org-chargelab", name: "ChargeLab" },
   roles: [{ projectId: null, roleId: "admin" }],
-  permissions: ["admin:access", "users:manage", "debugging:admin", "debugging:view"]
+  permissions: ["admin:access", "users:manage", "debugging:admin", "debugging:view", "debugging:use", "debugging:dts-reload"]
 };
 
 function isAuthContext(value: object): value is AuthContextDto {

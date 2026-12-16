@@ -1,4 +1,4 @@
-import { permissionsForRoles } from "../modules/auth/policy";
+import { permissionsForBindings } from "../modules/auth/policy";
 import type {
   AuthContext,
   BackendPermission,
@@ -19,7 +19,7 @@ export type TestAuthContextOverrides = {
   /** Convenience for the common single org-wide role case. Defaults to "admin". */
   roleId?: BackendRoleId;
   /**
-   * Explicit permission list. Defaults to `permissionsForRoles` over the bound roles so
+   * Explicit permission list. Defaults to `permissionsForBindings` over the bound roles so
    * fixtures track the production RBAC policy instead of hand-copied arrays. Accepts
    * plain strings so suites probing unknown-permission edges can keep their literals.
    */
@@ -38,7 +38,7 @@ export function makeTestAuthContext(overrides: TestAuthContextOverrides = {}): A
     { projectId: null, roleId: overrides.roleId ?? "admin" }
   ];
   const permissions = (overrides.permissions ??
-    permissionsForRoles(roles.map((binding) => binding.roleId))) as BackendPermission[];
+    permissionsForBindings(roles)) as BackendPermission[];
 
   return {
     user: {
