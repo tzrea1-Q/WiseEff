@@ -1,5 +1,5 @@
 import { deferred } from "@/test/deferred";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import {
   XIAOZE_APPROVAL_DEFAULT_REJECT_REASON,
@@ -25,8 +25,9 @@ describe("XiaozeApprovalCard", () => {
     fireEvent.click(approve);
     fireEvent.click(screen.getByRole("button", { name: "拒绝" }));
     expect(resolve).toHaveBeenCalledTimes(1);
-    pending.reject(new Error("network"));
-    expect(await screen.findByRole("alert")).toHaveTextContent("重试");
+    // Flush the failed request and its focus effect before checking the alert.
+    await act(async () => { pending.reject(new Error("network")); });
+    expect(screen.getByRole("alert")).toHaveTextContent("重试");
     expect(screen.getByRole("alert")).toHaveFocus();
     expect(screen.getByLabelText("草稿标题")).toHaveValue("已核对");
     fireEvent.click(approve);
