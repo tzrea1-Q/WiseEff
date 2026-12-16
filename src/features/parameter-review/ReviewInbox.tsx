@@ -18,7 +18,7 @@ import { legacyModuleIdFromName } from "@/domain/modules/moduleTree";
 import { collectTreeFilterSelectedDescendantIds } from "@/domain/tree-filter/treeFilter";
 import { buildPowerManagementModuleTree } from "@/powerManagementConfig";
 import { presentError } from "@/infrastructure/http/presentError";
-import { buildReviewQueue, indexReviewParameters, matchBatchRequests, reviewProjectLabels } from "./reviewQueueModel";
+import { buildReviewQueue, indexBatchSelection, indexReviewParameters, matchBatchRequests, reviewProjectLabels } from "./reviewQueueModel";
 import type { ChangeRequest } from "@/domain/prototype/types";
 import { CanonicalMemberRemovalReviewPanel } from "./CanonicalMemberRemovalReviewPanel";
 import { CanonicalProjectValueReviewPanel } from "./CanonicalProjectValueReviewPanel";
@@ -70,9 +70,9 @@ type Props = Pick<PageProps, "runtimeMode" | "sessionPermissions" | "sessionRole
   batch?: {
     candidates: ChangeRequest[];
     selectedIds: ReadonlySet<string>;
-    renderSelection: (row: ReviewInboxRow) => ReactNode;
+    renderSelection: (row: ReviewInboxRow, checked: boolean) => ReactNode;
     renderAll: (requests: ChangeRequest[], selectedCount: number) => ReactNode;
-    renderActions: (selected: ChangeRequest[]) => ReactNode;
+    renderActions: (selectedCount: number, targets: () => ChangeRequest[]) => ReactNode;
   };
   renderRowTitle?: (row: ReviewInboxRow) => ReactNode;
   onRequestsChanged?: () => void;
@@ -396,10 +396,14 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
   const matches = useMemo(() => view === "pending" && candidates
     ? matchBatchRequests(candidates, visibleRows === scopedRows ? null : visibleRows) : [],
   [candidates, scopedRows, view, visibleRows]);
-  const checked = useMemo(() => selectedIds?.size ? matches.filter(item => selectedIds.has(item.id)) : [],
-    [matches, selectedIds]);
+  // Clearing a filter returns to the original candidates. Keep their index
+  // independent of the short-lived search results.
+  const allSelection = useMemo(() => candidates && indexBatchSelection(candidates), [candidates]);
+  const selection = useMemo(() => matches === candidates && allSelection ? allSelection : indexBatchSelection(matches),
+    [matches, candidates, allSelection]);
+  const checkedCount = useMemo(() => selectedIds?.size ? selection.count(selectedIds) : 0, [selection, selectedIds]);
   const renderRowSelection = matches.length ? batch?.renderSelection : undefined;
-  const selectAll = matches.length ? batch?.renderAll(matches, checked.length) : null;
+  const selectAll = matches.length ? batch?.renderAll(matches, checkedCount) : null;
   useEffect(() => {
     onLegacySelect?.(selected?.kind === "legacy" ? selected.id : null, view);
   }, [selected?.id, selected?.kind, view, projectId, state.currentUserId, onLegacySelect]);
@@ -407,6 +411,9 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
   const selectionBase = useMemo(() => {
     const next = new URLSearchParams(query);
     next.delete("request"); next.delete("legacyRequest"); next.delete("memberRequest");
+    // select() always writes the resolved values. A link that omits defaults
+    // must share the same callback after the first keyboard move.
+    next.delete("view"); next.delete("type");
     return next.toString();
   }, [query]);
   const focusDetail = useCallback(() => detailRef.current?.focus(), []);
@@ -504,7 +511,8 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
         {loading || legacyLoading ? <SectionSkeleton label={mineOnly ? "正在加载我的提交…" : "正在加载审核队列…"} /> : null}
         {metadataLoading ? <SectionSkeleton label="正在加载请求关联的项目参数…" /> : null}
         {failedMetadataProjects.length > 0 ? <SectionError message="部分请求的关联参数加载失败。" onRetry={refreshMetadata} /> : null}
-        {batch && view === "pending" && visibleRows.some(row => row.kind === "legacy") ? batch.renderActions(checked) : null}
+        {batch && view === "pending" && visibleRows.some(row => row.kind === "legacy")
+          ? batch.renderActions(checkedCount, () => selection.targets(batch.selectedIds)) : null}
         {visibleRows.length > PAGE_SIZE && <ReviewQueuePager page={page} size={PAGE_SIZE} total={visibleRows.length}
           disabled={interactionBusy} bulk={Boolean(selectAll)} onSelect={selectAt} />}
         {visibleRows.length > 0 || (!reading && !incomplete) ? <ReviewQueueTable label={queueLabel} view={view}
@@ -514,6 +522,7 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
         {visibleRows.length ? visibleRows.slice(pageStart, pageStart + pageCount).map(row => <QueueRow key={`${row.kind}:${row.id}`} row={row}
           selected={selected === row} projectPath={row.projectId !== projectId ? projectPath : undefined}
           interactionBusy={interactionBusy} mineOnly={mineOnly} select={select} focusDetail={focusDetail}
+          checked={row.kind === "legacy" && selection.has(row.id) ? selectedIds?.has(row.id) : undefined}
           renderRowSelection={renderRowSelection} renderRowTitle={renderRowTitle} />) : <tr><td>
           <SectionEmpty icon={filtered ? <SearchX aria-hidden="true" /> : view === "pending" ? <Inbox aria-hidden="true" /> : <History aria-hidden="true" />}
             message={filtered ? "没有符合当前筛选条件的请求" : view === "pending" ? mineOnly ? "暂无审核中的提交" : "暂无待审核请求" : mineOnly ? "暂无已处理提交" : "暂无已处理记录"}

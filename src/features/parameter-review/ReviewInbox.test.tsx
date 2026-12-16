@@ -32,6 +32,32 @@ function inbox(rows: ReviewInboxRow[] = [], search = "") {
 }
 
 describe("unified review inbox", () => {
+  it("updates only the toggled checkbox and reuses previews on select-all and keyboard navigation", () => {
+    const rows = [older, newer];
+    const candidates = rows.map(({ id }) => ({ ...initialState.changeRequests[0], id }));
+    const renderRowTitle = vi.fn((row: ReviewInboxRow) => row.title);
+    const renderSelection = vi.fn((row: ReviewInboxRow, checked: boolean) => checked ? row.id : null);
+    const page = (selectedIds: Set<string>, legacyRows = rows) =>
+      <ReviewInbox projectId="aurora" state={initialState} legacyRows={legacyRows} search="?legacyRequest=older"
+        renderLegacyDetail={() => null} renderRowTitle={renderRowTitle}
+        batch={{ candidates, selectedIds, renderSelection, renderActions: () => null, renderAll: () => null }} />;
+    const { rerender, container } = render(page(new Set()));
+    renderRowTitle.mockClear();
+    renderSelection.mockClear();
+    rerender(page(new Set(["newer"])));
+    expect(renderSelection).toHaveBeenCalledExactlyOnceWith(newer, true);
+    rerender(page(new Set(["older", "newer"])));
+    expect(renderSelection).toHaveBeenCalledTimes(2);
+    const first = container.querySelector<HTMLElement>('[data-review-row-id="older"]')!;
+    first.focus();
+    fireEvent.keyDown(first, { key: "ArrowDown" });
+    expect(container.querySelector('[data-review-row-id="newer"]')).toHaveFocus();
+    expect(renderRowTitle).not.toHaveBeenCalled();
+    const changed = { ...newer, title: "已更新的电流" };
+    rerender(page(new Set(), [older, changed]));
+    expect(renderRowTitle).toHaveBeenCalledExactlyOnceWith(changed);
+  });
+
   it("keeps the resolved module ID when filtering a legacy row with an unnormalized name", () => {
     const parameter = { ...initialState.parameters[0], projectId: "aurora", moduleId: "custom-id", module: " 外接模块 " };
     render(<ReviewInbox projectId="aurora" state={{ ...initialState, parameters: [parameter] }} search=""

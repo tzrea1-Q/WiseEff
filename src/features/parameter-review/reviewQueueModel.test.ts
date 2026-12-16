@@ -2,13 +2,35 @@ import { describe, expect, it, vi } from "vitest";
 import { initialState } from "@/infrastructure/mock/prototypeState";
 import type { ReviewInboxRow } from "./ReviewInbox";
 import { indexLegacyReviewParameters } from "./legacyReviewIndex";
-import { indexReviewParameters, matchBatchRequests, reviewProjectLabels } from "./reviewQueueModel";
+import { indexBatchSelection, indexReviewParameters, matchBatchRequests, reviewProjectLabels } from "./reviewQueueModel";
 
 const first = { ...initialState.parameters[0], id: "shared", projectId: "a", module: "充电" };
 const second = { ...first, projectId: "b" };
 const duplicate = { ...first, name: "第二条" };
 
 describe("review metadata lookups", () => {
+  it("counts sparse selections without rereading candidates and resolves in request order on demand", () => {
+    const read = vi.fn();
+    const requests = Array.from({ length: 10000 }, (_, index) => ({
+      get id() { read(); return `request-${index}`; }
+    }));
+    const selection = indexBatchSelection(requests);
+    read.mockClear();
+    const selected = new Set(["request-9999", "hidden", "request-2"]);
+    expect(selection.count(selected)).toBe(2);
+    expect(selection.has("hidden")).toBe(false);
+    expect(selection.count(new Set())).toBe(0);
+    expect(read).not.toHaveBeenCalled();
+    expect(selection.targets(selected)).toEqual([requests[2], requests[9999]]);
+  });
+
+  it("keeps the displayed count equal to the confirmation when many checked items are hidden", () => {
+    const selection = indexBatchSelection([{ id: "a" }, { id: "b" }]);
+    const selected = new Set(["c", "d", "b"]);
+    expect(selection.count(selected)).toBe(1);
+    expect(selection.targets(selected)).toEqual([{ id: "b" }]);
+  });
+
   it("reuses unfiltered candidates and matches only legacy rows without parsing IDs", () => {
     const candidates = [{ id: "r1" }, { id: "r2" }, { id: "r3" }, { id: "r4" }];
     expect(matchBatchRequests(candidates, null)).toBe(candidates);
