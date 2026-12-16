@@ -1,6 +1,6 @@
 import { createPublicKey, verify, type JsonWebKey } from "node:crypto";
 import { ApiError } from "../../shared/http/errors";
-import { permissionsForRoles } from "./policy";
+import { permissionsForBindings } from "./policy";
 import type { AuthContext, BackendRoleId, RoleBinding } from "./types";
 import type { TokenVerifier } from "./tokenVerifier";
 
@@ -226,7 +226,7 @@ export function createOidcVerifier(options: OidcVerifierOptions): TokenVerifier 
           name: stringClaim(parsed.claims, "organization_name") ?? organizationId
         },
         roles,
-        permissions: permissionsForRoles(roles.map((role) => role.roleId))
+        permissions: permissionsForBindings(roles)
       };
     }
   };

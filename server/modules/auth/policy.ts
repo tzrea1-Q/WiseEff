@@ -1,4 +1,4 @@
-import type { AuthContext, BackendPermission, BackendRoleId } from "./types";
+import type { AuthContext, BackendPermission, BackendRoleId, RoleBinding } from "./types";
 
 const roleRank: Record<BackendRoleId, number> = {
   guest: 0,
@@ -20,6 +20,7 @@ const rolePermissions: Record<BackendRoleId, BackendPermission[]> = {
     "debugging:read",
     "debugging:write",
     "debugging:rollback",
+    "debugging:dts-reload",
     "logs:view",
     "logs:upload",
     "logs:feedback",
@@ -34,6 +35,7 @@ const rolePermissions: Record<BackendRoleId, BackendPermission[]> = {
     "debugging:read",
     "debugging:write",
     "debugging:rollback",
+    "debugging:dts-reload",
     "logs:view",
     "logs:upload",
     "logs:feedback",
@@ -138,6 +140,22 @@ export function compareRoles(left: BackendRoleId, right: BackendRoleId) {
 
 export function permissionsForRoles(roleIds: BackendRoleId[]): BackendPermission[] {
   return Array.from(new Set(roleIds.flatMap((roleId) => rolePermissions[roleId] ?? [])));
+}
+
+// Project review/merge duties reuse organization role IDs. They never grant device access.
+export function grantsDebugPermission(binding: RoleBinding, permission: BackendPermission) {
+  if (binding.projectId !== null) {
+    if (binding.roleId === "software-user" || binding.roleId === "hardware-committer" ||
+        binding.roleId === "software-committer") return false;
+    // Legacy project hardware viewers retain their existing access, without a new write grant.
+    if (binding.roleId === "hardware-user" && permission === "debugging:dts-reload") return false;
+  }
+  return canPerform(binding.roleId, permission);
+}
+
+export function permissionsForBindings(bindings: readonly RoleBinding[]): BackendPermission[] {
+  return permissionsForRoles(bindings.map(({ roleId }) => roleId)).filter((permission) =>
+    !permission.startsWith("debugging:") || bindings.some((binding) => grantsDebugPermission(binding, permission)));
 }
 
 export function canPerform(roleId: BackendRoleId, permission: BackendPermission) {

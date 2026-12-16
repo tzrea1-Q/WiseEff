@@ -108,6 +108,24 @@ describe("canonical-only DTS reload HTTP acceptance (#898)", () => {
     if (storageRoot) await rm(storageRoot, { recursive: true, force: true });
   });
 
+  it("separates organization development from project review on an existing session", async () => {
+    const me = () => json<{ permissions: string[] }>("GET", "/api/v1/me", undefined, reviewerToken);
+    const project = `/api/v1/dts-reload/projects/${fixture.projectId}`;
+    const reviewer = await me();
+    expect(reviewer.body.permissions).toContain("parameter:review");
+    expect(reviewer.body.permissions.filter(p => p.startsWith("debugging:"))).toEqual([]);
+    expect((await json("GET", project + "/candidates", undefined, reviewerToken)).status).toBe(403);
+    await db.query(`insert into user_role_bindings(id,user_id,organization_id,project_id,role_id)
+      values ('urb-898-developer-test',$1,$2,null,'hardware-user')`, [fixture.reviewerAuth.user.id, fixture.organizationId]);
+    try {
+      expect((await me()).body.permissions).toContain("debugging:dts-reload");
+      expect((await json("GET", project + "/candidates", undefined, reviewerToken)).status).toBe(200);
+    } finally {
+      await db.query("delete from user_role_bindings where id='urb-898-developer-test'");
+    }
+    expect((await me()).body.permissions).not.toContain("debugging:dts-reload");
+  });
+
   it("returns an actual canonical Binding and exact source pin without semantic parameter rows", async () => {
     const response = await fetch(`${url}/api/v1/dts-reload/projects/${fixture.projectId}/candidates`, {
       headers: { authorization: `Bearer ${token}` }
@@ -206,12 +224,10 @@ describe("canonical-only DTS reload HTTP acceptance (#898)", () => {
       const result = await json<Record<string, unknown>>("POST", `/api/v1/dts-reload/projects/${fixture.projectId}/runs`, { targets: [target] });
       expect([400, 404, 409], JSON.stringify(result.body)).toContain(result.status);
     }
-    for (const bearer of [guestToken, foreignToken]) {
+    for (const bearer of [guestToken, foreignToken, reviewerToken]) {
       const result = await json<Record<string, unknown>>("POST", `/api/v1/dts-reload/projects/${fixture.projectId}/runs`, { targets: [originalTarget] }, bearer);
       expect([403, 404], JSON.stringify(result.body)).toContain(result.status);
     }
-    const wrongProject = await json<Record<string, unknown>>("GET", `/api/v1/dts-reload/projects/${fixture.otherProjectId}/candidates`);
-    expect([403, 404], JSON.stringify(wrongProject.body)).toContain(wrongProject.status);
     // Permissions are aggregated across roles; a role in another project must
     // not turn this project's guest membership into canonical read access.
     await db.query(`insert into user_role_bindings(id,user_id,organization_id,project_id,role_id)
@@ -223,6 +239,8 @@ describe("canonical-only DTS reload HTTP acceptance (#898)", () => {
     await db.query("update user_role_bindings set role_id='hardware-user' where id='urb-898-guest'");
     await db.query("update user_role_bindings set role_id='hardware-committer' where id='urb-898-reload-other-project'");
     const mixedWriter = await json<{ token: string }>("POST", "/api/v1/auth/login", { username: fixture.guestUsername, password: fixture.password });
+    const wrongProject = await json("GET", `/api/v1/dts-reload/projects/${fixture.otherProjectId}/candidates`, undefined, mixedWriter.body.token);
+    expect(wrongProject.status, JSON.stringify(wrongProject.body)).toBe(403);
     expect((await json("GET", `/api/v1/dts-reload/projects/${fixture.projectId}/candidates`, undefined, mixedWriter.body.token)).status).toBe(200);
     for (const [path, body] of [
       [`projects/${fixture.projectId}/runs`, { targets: [originalTarget] }],

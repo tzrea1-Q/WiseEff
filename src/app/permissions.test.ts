@@ -9,6 +9,19 @@ import {
 } from "./permissions";
 
 describe("app permission policy", () => {
+  it("uses the effective debug grants even when review duties raise the primary role", () => {
+    const scope = { path: "/dts-reload", runtimeMode: "api", permissions: ["parameter:review"] };
+    for (const page of ["dts-reload", "node-debugging"] as const) {
+      expect(canAccessPage("guest", page)).toBe(false);
+      expect(canAccessPage("software-committer", page, scope)).toBe(false);
+      for (const role of ["hardware-user", "software-user", "hardware-committer", "software-committer", "admin", "platform-admin"]) {
+        expect(canAccessPage(role, page)).toBe(true);
+        expect(canAccessPage(role, page, { ...scope, permissions: ["debugging:use", "debugging:dts-reload"] })).toBe(true);
+      }
+    }
+    expect(canAccessPage("hardware-user", "dts-reload", { ...scope, permissions: ["debugging:use", "debugging:view"] })).toBe(false);
+    expect(canAccessPage("software-user", "debugging-admin", { ...scope, permissions: ["debugging:dts-reload"] })).toBe(false);
+  });
   it("opens change center for existing submission or review access, including API project membership", () => {
     expect(canAccessPage("hardware-user", "parameter-changes")).toBe(true);
     expect(canAccessPage("software-user", "parameter-changes")).toBe(true);

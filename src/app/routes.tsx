@@ -322,8 +322,14 @@ function RoutedPage({
       <section className="permission-denied-page" aria-label="无权访问">
         <span className="eyebrow">访问控制</span>
         <h2>无权访问该页面</h2>
-        <p>当前角色：{getRequiredRoleLabel(currentRoleId)}</p>
-        <p>所需角色：{getRequiredRoleLabel(requiredRole)}</p>
+        {runtimeMode === "api" && (page.key === "dts-reload" || page.key === "node-debugging") ? (
+          <p>请联系管理员核对组织角色。硬件开发、软件开发、MDE 和管理员可使用调试功能。仅有项目审核或合入职责无法调试。</p>
+        ) : (
+          <>
+            <p>当前角色：{getRequiredRoleLabel(currentRoleId)}</p>
+            <p>所需角色：{getRequiredRoleLabel(requiredRole)}</p>
+          </>
+        )}
         <button
           className="button primary permission-denied-action"
           type="button"

@@ -7,7 +7,7 @@ import type { DtsReloadRepository } from "@/application/ports/DtsReloadRepositor
 import type { DtsReloadCandidate, DtsReloadRun } from "@/domain/dtsReload/types";
 import { DTS_RELOAD_CONFIRMATION_TOKEN } from "@/domain/dtsReload/types";
 import { DtsReloadPage, type DtsReloadReachableTarget } from "./DtsReloadPage";
-import { getRequiredRoleForPage } from "@/app/permissions";
+import { canAccessPage, getRequiredRoleForPage } from "@/app/permissions";
 import { TopBarActionsContext } from "@/components/layout";
 import { WiseEffApiError } from "@/infrastructure/http/apiClient";
 import { DEVICE_UNAVAILABLE_MESSAGE } from "@/infrastructure/http/userErrorMessage";
@@ -690,8 +690,14 @@ describe("DtsReloadPage", () => {
     expect(screen.queryByText(/配对已失效/)).not.toBeInTheDocument();
   });
 
-  it("requires committer role for the page", () => {
-    expect(getRequiredRoleForPage("dts-reload")).toBe("hardware-committer");
+  it("opens parameter debugging to developers and keeps guests and review-only sessions out", () => {
+    expect(getRequiredRoleForPage("dts-reload")).toBe("hardware-user");
+    expect(canAccessPage("guest", "dts-reload")).toBe(false);
+    const scope = { path: "/dts-reload", runtimeMode: "api" };
+    for (const role of ["hardware-user", "software-user"]) {
+      expect(canAccessPage(role, "dts-reload", { ...scope, permissions: ["debugging:dts-reload"] })).toBe(true);
+    }
+    expect(canAccessPage("software-committer", "dts-reload", { ...scope, permissions: ["parameter:review"] })).toBe(false);
   });
 
   it("does not render device-unavailable copy as a detect banner", async () => {

@@ -1,7 +1,7 @@
 import type { Queryable } from "../../shared/database/client";
 import { ApiError } from "../../shared/http/errors";
 import { catalogTestCapabilitiesForUser } from "./catalogTestCapabilities";
-import { compareRoles, permissionsForRoles } from "./policy";
+import { compareRoles, permissionsForBindings } from "./policy";
 import type { AuthContext, BackendPermission, BackendRoleId } from "./types";
 
 type AuthRow = {
@@ -84,7 +84,7 @@ function authContextFromRows(rows: AuthRow[], externalToken?: { issuedAt?: numbe
     roles,
     permissions: uniquePermissions([
       "parameter:view",
-      ...permissionsForRoles(roles.map((role) => role.roleId)),
+      ...permissionsForBindings(roles),
       ...catalogTestCapabilitiesForUser(first.user_id)
     ])
   };

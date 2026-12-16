@@ -15,10 +15,10 @@
 | 你的角色 | 从这里开始 |
 | --- | --- |
 | 访客（`guest`） | 查询和对比[参数](parameter-management.md)、检索[工程知识](knowledge.md)，以及向[小泽](xiaoze.md)提出只读问题。 |
-| 硬件开发（`hardware-user`） | 提交[参数变更](parameter-management.md)、在[设备调试](device-debugging.md)中读取节点、分析[日志](log-analysis.md)、编写[工程知识](knowledge.md)，并使用[小泽](xiaoze.md)。 |
+| 硬件开发（`hardware-user`） | 提交[参数变更](parameter-management.md)、在[设备调试](device-debugging.md)中读写和回滚节点、执行参数热重载和恢复基线、分析[日志](log-analysis.md)、编写[工程知识](knowledge.md)，并使用[小泽](xiaoze.md)。 |
 | 软件开发（`software-user`） | 可进行硬件开发行中列出的操作。获得授权后，还可处理分配给自己的[参数合入任务](parameter-management.md#推进分阶段请求)。 |
-| 硬件MDE（`hardware-committer`） | [申请获批](account-and-access.md#等待-mde-申请获批)后，可进行硬件开发行中列出的操作，并处理分配给自己的[硬件检视](parameter-management.md#推进分阶段请求)。获得授权后，还可在[设备调试](device-debugging.md)中写入节点、执行重载和恢复。 |
-| 软件MDE（`software-committer`） | [申请获批](account-and-access.md#等待-mde-申请获批)后，可进行硬件开发行中列出的操作，并处理分配给自己的[软件审阅与合入](parameter-management.md)。获得授权后，还可在[设备调试](device-debugging.md)中写入节点、执行重载和恢复。 |
+| 硬件MDE（`hardware-committer`） | [申请获批](account-and-access.md#等待-mde-申请获批)后，可进行硬件开发行中列出的操作，并处理分配给自己的[硬件检视](parameter-management.md#推进分阶段请求)。 |
+| 软件MDE（`software-committer`） | [申请获批](account-and-access.md#等待-mde-申请获批)后，可进行硬件开发行中列出的操作，并处理分配给自己的[软件审阅与合入](parameter-management.md)。 |
 | 管理员（`admin`） | 按[组织管理与业务治理](organization-and-governance.md)管理成员、审批注册申请、查询审计和维护业务模块，也可管理[参数与配置](parameter-management.md)及[工程知识](knowledge.md)，并在授权范围内进行上述工程操作。 |
 | 平台超级管理员（`platform-admin`） | 可在各篇指南规定的范围内进行上述管理员操作。受保护角色和注册申请队列的跨组织注意事项见[组织管理与业务治理](organization-and-governance.md)。 |
 

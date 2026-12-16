@@ -27,7 +27,7 @@ const pageRequiredRoles: Record<PageKey, PlatformRoleId> = {
   "log-admin": "admin",
   debugging: "hardware-user",
   "node-debugging": "hardware-user",
-  "dts-reload": "hardware-committer",
+  "dts-reload": "hardware-user",
   "debugging-admin": "admin",
   "user-permissions": "admin",
   "feedback-admin": "admin",
@@ -84,6 +84,11 @@ export function projectReviewRoles<T extends { projectId: string | null; roleId:
 export function canAccessPage(roleId: string, pageKey: PageKey, scope?: { path: string; runtimeMode: string;
   permissions?: readonly string[] | null; roles?: readonly { projectId: string | null; roleId: string }[] | null;
   projectMemberships?: readonly { projectId: string; roles: readonly string[] }[] | null }): boolean {
+  if (scope?.runtimeMode === "api") {
+    // The primary role may come solely from a project's review or merge assignment.
+    if (pageKey === "dts-reload") return Boolean(scope.permissions?.includes("debugging:dts-reload"));
+    if (pageKey === "node-debugging") return Boolean(scope.permissions?.includes("debugging:use"));
+  }
   if (pageKey === "user-permissions" && scope?.runtimeMode === "api") {
     return Boolean(scope.permissions?.includes("users:manage") && scope.roles?.some(role => role.projectId === null && (role.roleId === "admin" || role.roleId === "platform-admin")));
   }

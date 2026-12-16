@@ -1511,6 +1511,19 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
     });
   });
 
+  it.each(["/dts-reload", "/node-debugging"])("denies a review-only session at %s without loading devices", async (path) => {
+    const debuggingGateway = createAppDebuggingGateway();
+    renderApp({ path, runtimeMode: "api", ports: {
+      authClient: createTestAuthClient({ ...TEST_ADMIN_AUTH,
+        roles: [{ projectId: "aurora", roleId: "software-committer" }], permissions: ["parameter:view", "parameter:review"] }),
+      debuggingGateway
+    } });
+    expect(await screen.findByText(/仅有项目审核或合入职责无法调试/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "参数调试" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "节点调试" })).not.toBeInTheDocument();
+    expect(debuggingGateway.listDevices).not.toHaveBeenCalled();
+  });
+
   it("skips debugging runtime hydration for roles without debugging access", async () => {
     window.history.replaceState(null, "", "/parameters");
     const debuggingGateway = createAppDebuggingGateway();

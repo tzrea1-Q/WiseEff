@@ -43,7 +43,7 @@ function auth(overrides: Partial<AuthContext> = {}): AuthContext {
       isActive: true
     },
     organization: { id: "org-1", name: "ChargeLab" },
-    roles: [{ projectId: "project-1", roleId: "hardware-committer" }],
+    roles: [{ projectId: null, roleId: "hardware-user" }],
     permissions: ["debugging:dts-reload"],
     ...overrides
   };
