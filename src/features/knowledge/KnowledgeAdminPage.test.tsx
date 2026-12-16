@@ -12,6 +12,26 @@ const editorCapability: KnowledgeCapability = { userId: "u-xu-yun", canView: tru
 describe("KnowledgeAdminPage", () => {
   beforeEach(() => window.history.replaceState(null, "", "/knowledge-admin"));
 
+  it("ignores a late index response after switching repositories", async () => {
+    window.history.replaceState(null, "", "/knowledge-admin?tab=index");
+    const previous = createMockKnowledgeRepository();
+    const current = createMockKnowledgeRepository();
+    const health = await current.getIndexHealth();
+    let finish!: (value: typeof health) => void;
+    const pending = new Promise<typeof health>((resolve) => { finish = resolve; });
+    vi.spyOn(previous, "getIndexHealth").mockReturnValue(pending);
+    vi.spyOn(current, "getIndexHealth").mockResolvedValue({
+      ...health, items: [{ ...health.items[0], title: "当前知识索引" }]
+    });
+    const page = render(<KnowledgeAdminPage repository={previous} capability={manageCapability} />);
+    expect(previous.getIndexHealth).toHaveBeenCalled();
+    page.rerender(<KnowledgeAdminPage repository={current} capability={manageCapability} />);
+    expect(await screen.findByText("当前知识索引")).toBeVisible();
+    await act(async () => finish({ ...health, items: [{ ...health.items[0], title: "旧知识索引" }] }));
+    expect(screen.getByText("当前知识索引")).toBeVisible();
+    expect(screen.queryByText("旧知识索引")).not.toBeInTheDocument();
+  });
+
   it.each([
     ["drafts", "小泽知识草稿", "暂无待审阅的小泽知识草稿。"],
     ["index", "知识索引状态", "暂无索引记录。"],

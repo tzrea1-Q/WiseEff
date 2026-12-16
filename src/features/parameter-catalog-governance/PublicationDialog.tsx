@@ -19,7 +19,7 @@ import "@/features/parameter-catalog/parameter-catalog.css";
 
 import { createGovernanceIdempotencyKey } from "./governanceState";
 import { clearStoredPublicationJob } from "./publicationJobStorage";
-import { usePublicationFlow } from "./usePublicationFlow";
+import { usePublicationFlow, usePublicationSessionKey } from "./usePublicationFlow";
 import { PublicationConfirmation } from "./PublicationConfirmation";
 import { DefinitionDraftPicker } from "./DefinitionDraftPicker";
 import { DefinitionFields } from "./DefinitionFields";
@@ -77,7 +77,12 @@ export type PublicationDialogProps = {
   onRefreshEvidence?: () => void | Promise<void>;
 };
 
-export function PublicationDialog({
+export function PublicationDialog(props: PublicationDialogProps) {
+  const key = usePublicationSessionKey(props, props.intent, props.initialSubjectId, props.initialOwnerSubjectId, props.sourcePrefill);
+  return props.open ? <PublicationSession key={key} {...props} /> : null;
+}
+
+function PublicationSession({
   open,
   intent = "create-definition",
   initialSubjectId = "",
@@ -114,6 +119,7 @@ export function PublicationDialog({
   const flow = usePublicationFlow({
     catalog, catalogReleaseId, currentPersonId, organizationId,
     createIdempotencyKey, onCompleted, onRefreshEvidence,
+    fingerprint: record => fingerprintPublicationDraft({ ...emptyPublicationDraft(), ...record.draft }),
   });
   const {
     candidate, candidateVerified, previewFingerprint, job, pending, setPending,
@@ -127,7 +133,8 @@ export function PublicationDialog({
   const initialDraft = (): PublicationDraft => ({ ...emptyPublicationDraft(), mode: intent, subjectId: initialSubjectId,
     ...(intent === "create-subject" ? { nature: "", cardinality: "", selectorValue: sourcePrefill?.compatible ?? "",
       ...(initialOwnerSubjectId ? { subjectKind: "node-type", ownerSubjectId: initialOwnerSubjectId } : {}) } : {}) });
-  const [draft, setDraft] = useState<PublicationDraft>(initialDraft);
+  const [draft, setDraft] = useState<PublicationDraft>(() => flow.stored
+    ? { ...emptyPublicationDraft(), ...flow.stored.draft } : initialDraft());
   const [subjects, setSubjects] = useState<SubjectItem[]>([]);
   const [subjectReadEpoch, setSubjectReadEpoch] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -160,9 +167,7 @@ export function PublicationDialog({
     (draft.mode === "create-definition" && publishedSubjectIds.has(draft.subjectId)));
   const targetUnavailable = !loading && !loadError && draft.mode === "create-definition" &&
     Boolean(draft.subjectId) && !targetAllowed;
-  useEffect(() => {
-    if (!targetAllowed) setConfirm(null);
-  }, [targetAllowed]);
+  if (!targetAllowed && confirm) setConfirm(null);
   const mustRePreview = publicationMustRePreview({
     previewStale,
     jobStatus: job?.status,
@@ -204,31 +209,20 @@ export function PublicationDialog({
     setFailure(null);
     setFieldError(null);
   };
-  useEffect(() => {
-    if (!open) {
-      flow.stopPolling();
-      return undefined;
+  const [previousRead, setPreviousRead] = useState({ catalogReleaseId, subjectReadEpoch });
+  if (previousRead.catalogReleaseId !== catalogReleaseId || previousRead.subjectReadEpoch !== subjectReadEpoch) {
+    if (previousRead.catalogReleaseId !== catalogReleaseId) {
+      setProposalId(null);
+      setDraftSaved(false);
     }
-    setFieldError(null);
-    setProposalId(null);
-    setDraftSaved(false);
-    const stored = flow.restore(false, (record) =>
-      fingerprintPublicationDraft({ ...emptyPublicationDraft(), ...record.draft }));
-    if (stored) {
-      const restoredDraft = { ...emptyPublicationDraft(), ...stored.draft };
-      setDraft(restoredDraft);
-    } else {
-      setDraft(initialDraft());
-    }
-    return flow.stopPolling;
-  }, [open, catalog, currentPersonId, organizationId, intent, initialSubjectId, initialOwnerSubjectId, sourcePrefill]);
-
-  useEffect(() => {
-    if (!open) return;
-    let cancelled = false;
+    setPreviousRead({ catalogReleaseId, subjectReadEpoch });
     setLoading(true);
     setLoadError(null);
     setSubjects([]);
+  }
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
     void (async () => {
       try {
         const listed = await listAllCanonicalPages((query) => catalog.listSubjects(query), { catalogReleaseId });
@@ -245,11 +239,6 @@ export function PublicationDialog({
       cancelled = true;
     };
   }, [open, catalog, catalogReleaseId, subjectReadEpoch]);
-
-  useEffect(() => {
-    setProposalId(null);
-    setDraftSaved(false);
-  }, [catalogReleaseId]);
 
   const retryPublicationState = async () => {
     setPending(true);

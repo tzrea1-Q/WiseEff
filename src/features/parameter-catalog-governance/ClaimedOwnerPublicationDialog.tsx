@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { ParameterCatalogRepository } from "@/application/ports/ParameterCatalogRepository";
 import type { CatalogActorKind } from "@/application/parameter-catalog/authority";
 import { ModalDialog } from "@/components/common/ModalDialog";
@@ -6,15 +6,22 @@ import { Button, Input } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
 import { PublicationConfirmation } from "./PublicationConfirmation";
-import { usePublicationFlow } from "./usePublicationFlow";
+import { usePublicationFlow, usePublicationSessionKey } from "./usePublicationFlow";
 import { emptyPublicationDraft, publicationJobIsPending, publicationStatusCopy, publicationSuccessKind } from "./publicationState";
 import { publicationSurfaceAdvisory, type PublicationSurfaceItem } from "./publicationSurface";
 
-export function ClaimedOwnerPublicationDialog(props: {
+type ClaimedOwnerPublicationDialogProps = {
   catalog: ParameterCatalogRepository; catalogReleaseId: string; currentPersonId: string; organizationId: string;
   actor: CatalogActorKind; surface: PublicationSurfaceItem | null; runtimeMode?: string;
   onClose: () => void; onRefreshEvidence: () => void | Promise<void>;
-}) {
+};
+
+export function ClaimedOwnerPublicationDialog(props: ClaimedOwnerPublicationDialogProps) {
+  const key = usePublicationSessionKey(props);
+  return <ClaimedOwnerPublicationDialogSession key={key} {...props} />;
+}
+
+function ClaimedOwnerPublicationDialogSession(props: ClaimedOwnerPublicationDialogProps) {
   const flow = usePublicationFlow({ ...props, claimedOwners: true });
   const { candidate, job, pending, failure, confirm, setConfirm } = flow;
   const [noChange, setNoChange] = useState(false);
@@ -34,15 +41,16 @@ export function ClaimedOwnerPublicationDialog(props: {
     && !inFlight && !pending && !job;
   const advisory = props.surface ? publicationSurfaceAdvisory(props.surface) : null;
 
+  const { stored, setCandidate, setCandidateVerified } = flow;
+  const captureRestoreError = useEffectEvent(flow.captureError);
   useEffect(() => {
     const generation = ++requestGeneration.current;
-    const stored = flow.restore(false, () => null);
     let active = true;
     if (stored) void props.catalog.getPublicationCandidate(stored.candidateId).then(result => {
-      if (active && generation === requestGeneration.current) { flow.setCandidate(result.item); flow.setCandidateVerified(result.item.impactSummary.ownerPublicationOnly === true); }
-    }).catch(error => { if (active && generation === requestGeneration.current) flow.captureError(error); });
-    return () => { active = false; flow.stopPolling(); };
-  }, [props.catalog, props.currentPersonId, props.organizationId]);
+      if (active && generation === requestGeneration.current) { setCandidate(result.item); setCandidateVerified(result.item.impactSummary.ownerPublicationOnly === true); }
+    }).catch(error => { if (active && generation === requestGeneration.current) captureRestoreError(error); });
+    return () => { active = false; };
+  }, [props.catalog, stored, setCandidate, setCandidateVerified]);
 
   const preview = async () => {
     if (!canPreview || pending || inFlight) return;

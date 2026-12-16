@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
+import { useScopeChanged } from "@/hooks/useScopeKey";
+import { useMemo, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 
 import type { DtsStructuralNode } from "@/application/ports/DtsStructuredRepository";
@@ -58,14 +59,12 @@ export function WorkbenchStructureTree({
     return initial;
   });
 
-  useEffect(() => {
-    setExpandedIds((current) => {
-      const next = new Set([...current].filter((id) => byId.has(id)));
-      for (const id of workbenchIdsToExpandUpToDepth(roots, defaultExpandDepth)) next.add(id);
-      for (const id of workbenchExpansionPath(byId, selectedNodePath)) next.add(id);
-      return next;
-    });
-  }, [byId, defaultExpandDepth, roots, selectedNodePath]);
+  if (useScopeChanged(byId, defaultExpandDepth, roots, selectedNodePath)) {
+    const next = new Set([...expandedIds].filter((id) => byId.has(id)));
+    for (const id of workbenchIdsToExpandUpToDepth(roots, defaultExpandDepth)) next.add(id);
+    for (const id of workbenchExpansionPath(byId, selectedNodePath)) next.add(id);
+    setExpandedIds(next);
+  }
 
   const setExpanded = (nodeId: string, expanded: boolean) => {
     setExpandedIds((current) => {

@@ -125,11 +125,13 @@ export function ParameterModuleMappingPanel({
     : [...collectSubtreeModuleIds(toAttributionFlatNodes(registry.modules), visibleModuleIds)], [registry.modules, visibleModuleIds]);
   const [createRootRequest, setCreateRootRequest] = useState(0);
   const [localHistorySearch, setLocalHistorySearch] = useState<{ location: string; params: string } | null>(null);
-  useEffect(() => {
+  const [selectionLocation, setSelectionLocation] = useState(pathname + search);
+  if (selectionLocation !== pathname + search) {
+    setSelectionLocation(pathname + search);
     setLocalSelection(null);
     setLocalSubjectSelection(null);
     setLocalHistorySearch(null);
-  }, [pathname, search]);
+  }
   const historyParams = new URLSearchParams(localHistorySearch?.location === pathname + search ? localHistorySearch.params : search);
   const historyQuery = historyParams.get("historyQ") ?? "";
   const historyCategory = historyParams.get("historyCategory") ?? "all";

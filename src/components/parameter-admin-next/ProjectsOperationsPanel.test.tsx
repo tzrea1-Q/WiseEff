@@ -154,6 +154,43 @@ describe("project operations recovery and navigation", () => {
     } finally { vi.useRealTimers(); }
   });
 
+  it("keeps a completed deletion out of an older list response while retaining new projects", async () => {
+    const job = { ...receipt, projectId: item.id, database: "pending", objects: "pending", phase: "checking" };
+    const listProjectDeletions = vi.fn().mockResolvedValueOnce([job]).mockResolvedValue([{ ...receipt, projectId: item.id }]);
+    let finish!: (rows: Array<typeof item>) => void;
+    const pending = new Promise<Array<typeof item>>((resolve) => { finish = resolve; });
+    const listProjects = vi.fn().mockResolvedValueOnce([item]).mockReturnValueOnce(pending);
+    vi.spyOn(adminClient, "createParameterAdminClient").mockReturnValue({
+      listProjects, listProjectDeletions
+    } as unknown as adminClient.ParameterAdminClient);
+    const props = {
+      parameterTopologyRepository: createTestParameterTopologyRepository(),
+      parameterModuleRegistryRepository: createMockParameterModuleRegistryRepository(),
+      onNavigate: vi.fn(), state: initialState, dispatch: vi.fn()
+    };
+    const page = (revision: number) => <ParameterAdminNextPage {...props} area="projects" pathname="/parameter-admin/projects"
+      search="" runtimeMode="api" projectCreationRevision={revision} />;
+    vi.useFakeTimers();
+    try {
+      const view = render(page(0));
+      await act(async () => { await Promise.resolve(); });
+      expect(screen.getByText(item.name)).toBeVisible();
+      view.rerender(page(1));
+      expect(listProjects).toHaveBeenCalledTimes(2);
+      await act(() => vi.advanceTimersByTimeAsync(3000));
+      expect(listProjectDeletions).toHaveBeenCalledTimes(2);
+      await act(async () => {
+        finish([item, { ...item, id: "nova", name: "Nova", code: "NOVA" }]);
+        await pending;
+      });
+      expect(screen.getByText("Nova")).toBeVisible();
+      expect(screen.queryByText(item.name)).not.toBeInTheDocument();
+      expect(screen.getByRole("table", { name: "项目清理记录" })).toHaveTextContent("清理完成");
+      await act(() => vi.advanceTimersByTimeAsync(6000));
+      expect(listProjectDeletions).toHaveBeenCalledTimes(2);
+    } finally { vi.useRealTimers(); }
+  });
+
   it("uses a newer receipt when a project disappears between the two initial reads", async () => {
     setup("/parameter-admin/projects", undefined, undefined, {
       listProjectDeletions: vi.fn().mockResolvedValue([{ ...receipt, projectId: item.id }])
@@ -209,6 +246,33 @@ describe("project operations recovery and navigation", () => {
     fireEvent.click(screen.getByRole("button", { name: confirmLabel }));
     await waitFor(() => expect(updateProject).toHaveBeenCalledWith(item.id, { status: nextStatus }));
   });
+  it("stops follow-up reads when the user changes during an archive write", async () => {
+    let finish!: (value: typeof item) => void;
+    const pending = new Promise<typeof item>((resolve) => { finish = resolve; });
+    const updateProject = vi.fn().mockReturnValue(pending);
+    const listProjects = vi.fn().mockResolvedValueOnce([item]).mockResolvedValue([]);
+    vi.spyOn(adminClient, "createParameterAdminClient").mockReturnValue({
+      listProjects, updateProject
+    } as unknown as adminClient.ParameterAdminClient);
+    const props = {
+      parameterTopologyRepository: createTestParameterTopologyRepository(),
+      parameterModuleRegistryRepository: createMockParameterModuleRegistryRepository(),
+      onNavigate: vi.fn(), dispatch: vi.fn()
+    };
+    const page = (currentUserId: string) => <ParameterAdminNextPage {...props} area="projects" pathname="/parameter-admin/projects"
+      search="" runtimeMode="api" state={{ ...initialState, currentUserId }} />;
+    const view = render(page(initialState.currentUserId));
+    await userEvent.click(await screen.findByRole("button", { name: `${item.name}操作：更多` }));
+    await userEvent.click(screen.getByRole("menuitem", { name: `归档 ${item.name}` }));
+    fireEvent.click(screen.getByRole("button", { name: "确认归档" }));
+    await waitFor(() => expect(updateProject).toHaveBeenCalledOnce());
+    view.rerender(page("another-user"));
+    await waitFor(() => expect(listProjects).toHaveBeenCalledTimes(2));
+    await act(async () => { finish({ ...item, status: "archived" }); await pending; });
+    expect(listProjects).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(item.name)).not.toBeInTheDocument();
+  });
+
   it("offers a retry on API failure without falsely reporting a missing project", async () => {
     const listProjects = vi.fn().mockRejectedValueOnce(new Error("Connection unavailable")).mockResolvedValueOnce([item]);
     setup("/parameter-admin/projects/aurora/configuration", listProjects);

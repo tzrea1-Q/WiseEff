@@ -46,10 +46,14 @@ function RelatedKnowledge({ specId, source, allowLink }: RelatedKnowledgeProps) 
   const [pickerOpen, setPickerOpen] = useState(false);
   const [refresh, setRefresh] = useState(0);
 
-  useEffect(() => {
-    let cancelled = false;
+  const [request, setRequest] = useState({ source, refresh });
+  if (request.source !== source || request.refresh !== refresh) {
+    setRequest({ source, refresh });
     setLoading(true);
     setError("");
+  }
+  useEffect(() => {
+    let cancelled = false;
     source
       .load(specId)
       .then((loaded) => {
@@ -123,11 +127,15 @@ function ExistingKnowledgePicker({ link, definitionId, onClose, onLinked }: {
   const submitting = useRef(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState("");
-  useEffect(() => {
-    let cancelled = false;
+  const [request, setRequest] = useState({ link, search });
+  if (request.link !== link || request.search !== search) {
+    setRequest({ link, search });
     setLoading(true);
     setItems([]);
     setError("");
+  }
+  useEffect(() => {
+    let cancelled = false;
     link.search(search.q).then((loaded) => { if (!cancelled) setItems(loaded); })
       .catch((failure: unknown) => { if (!cancelled) setError(presentError(failure, "知识条目加载失败，请重试。")); })
       .finally(() => { if (!cancelled) setLoading(false); });

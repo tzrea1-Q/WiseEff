@@ -455,6 +455,34 @@ it("refreshes the release pin before retrying after the catalog changes", async 
   await waitFor(() => expect(listUnregisteredSubjects).toHaveBeenLastCalledWith("org", "organization", "release-2"));
 });
 
+it("keeps the newer release usable when a previous batch completes late", async () => {
+  const listUnregisteredSubjects = vi.fn().mockImplementation(async (_org: string, _source: string, release: string) => ({
+    catalogReleaseId: release,
+    items: [{ id: release, kind: "driver" as const, canonicalName: release, availableModuleIds: ["root"] }],
+    modules: [rootModule],
+  }));
+  let finish!: () => void;
+  const createBatchRegistration = vi.fn().mockImplementation(() => new Promise<void>(resolve => { finish = resolve; }));
+  const repository = { listUnregisteredSubjects, createBatchRegistration };
+  const onCompleted = vi.fn();
+  const ui = (release: string) => <BatchRegistrationTable repository={repository}
+    organizationId="org" catalogReleaseId={release} onCompleted={onCompleted} />;
+  const view = render(ui("release-1"));
+  const user = userEvent.setup();
+  await selectControlOption(await screen.findByRole("combobox", { name: "release-1 的业务分类" }), "root");
+  await user.click(screen.getByRole("button", { name: "继续确认（1）" }));
+  await user.click(within(screen.getByRole("dialog", { name: "确认批量登记" })).getByRole("button", { name: "确认登记" }));
+  expect(createBatchRegistration).toHaveBeenCalledTimes(1);
+
+  view.rerender(ui("release-2"));
+  await screen.findByRole("checkbox", { name: "选择 release-2" });
+  await act(async () => finish());
+  expect(screen.getByRole("button", { name: "重新读取" })).toBeEnabled();
+  expect(screen.queryByRole("checkbox", { name: "选择 release-1" })).not.toBeInTheDocument();
+  expect(listUnregisteredSubjects).toHaveBeenCalledTimes(2);
+  expect(onCompleted).not.toHaveBeenCalled();
+});
+
 it("shows the server row failure and requires fresh evidence before retry", async () => {
   const response = { catalogReleaseId: "release-1", items: [{ id: "csub_a", kind: "driver" as const, canonicalName: "vendor,a", availableModuleIds: ["root"] }],
     modules: [{ id: "root", name: "未分类", parentId: null, kind: "unclassified", occupied: false }] };

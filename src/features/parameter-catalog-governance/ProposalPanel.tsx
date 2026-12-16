@@ -1,3 +1,4 @@
+import { useGovernanceListRead } from "./useGovernanceListRead";
 import { Button, Input } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
@@ -81,38 +82,33 @@ export function ProposalPanel({
   const activeSourceProposal=Boolean(source && items.some(item=>item.status==="draft"||item.status==="submitted"));
   useEffect(()=>{onDirtyChange?.(Boolean(source && reason.trim() && !activeSourceProposal));},[source,reason,activeSourceProposal,onDirtyChange]);
 
-  const load = useCallback(async () => {
+  // Older releases must remain reachable for withdrawal. Reload the bounded
+  // organization list when the source or the active release changes.
+  const requestProposals = useCallback(async () => {
+    const response = await repository.listProposals({ limit: 50 });
+    return [...response.items].filter(item => {
+      if (!source) return true;
+      const reference = item.requestedChange.sourceReference;
+      return reference && typeof reference === "object" && !Array.isArray(reference)
+        && Object.entries(source.reference).every(([key,value]) => (reference as Record<string,unknown>)[key] === value);
+    }).sort((left, right) => (right.createdAt ?? "").localeCompare(left.createdAt ?? ""));
+  }, [repository, source]);
+  const onReadError = useCallback(() => {
+    setError("定义修订加载失败，请稍后重试。");
+    setItems([]);
+  }, []);
+  const { read: readProposals } = useGovernanceListRead(requestProposals, setItems, onReadError, setLoading, catalogReleaseId);
+  const [previous, setPrevious] = useState({ requestProposals, catalogReleaseId });
+  if (previous.requestProposals !== requestProposals || previous.catalogReleaseId !== catalogReleaseId) {
+    setPrevious({ requestProposals, catalogReleaseId });
+    setItems([]);
     setLoading(true);
     setError(null);
-    try {
-      // Bounded, organization-wide: a proposal raised against an earlier
-      // release must stay reachable so its author can still withdraw it after
-      // the catalog advances. The bound is what keeps the list from growing
-      // past the panel's own pagination.
-      const response = await repository.listProposals({ limit: 50 });
-      // Order by the authoritative creation time so the newest draft is the
-      // first actionable row, matching the persisted projection order.
-      setItems(
-        [...response.items].filter(item=>{
-          if(!source)return true;
-          const reference=item.requestedChange.sourceReference;
-          return reference && typeof reference==="object" && !Array.isArray(reference)
-            && Object.entries(source.reference).every(([key,value])=>(reference as Record<string,unknown>)[key]===value);
-        }).sort((left, right) =>
-          (right.createdAt ?? "").localeCompare(left.createdAt ?? "")
-        )
-      );
-    } catch {
-      setError("定义修订加载失败，请稍后重试。");
-      setItems([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [catalogReleaseId, repository,source]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  }
+  const load = () => readProposals(() => {
+    setLoading(true);
+    setError(null);
+  });
 
   const submit = async () => {
     if (!confirmAction || pending) {

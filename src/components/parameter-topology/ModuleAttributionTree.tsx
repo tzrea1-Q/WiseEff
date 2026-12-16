@@ -493,14 +493,14 @@ export function ModuleAttributionTree({
   const [dialogMutationError, setDialogMutationError] = useState<string | null>(null);
   const [focusedModuleId, setFocusedModuleId] = useState<string | null>(selectedModuleId ?? modules[0]?.id ?? null);
   const treeRef = useRef<HTMLUListElement>(null);
-  const lastCreateRootRequest = useRef(createRootRequest);
-  useEffect(() => {
-    if (createRootRequest <= 0 || createRootRequest === lastCreateRootRequest.current) return;
-    lastCreateRootRequest.current = createRootRequest;
-    if (!canAdmin) return;
-    setDialogMutationError(null);
-    setCreateParentId(null);
-  }, [createRootRequest, canAdmin]);
+  const [lastCreateRootRequest, setLastCreateRootRequest] = useState(createRootRequest);
+  if (lastCreateRootRequest !== createRootRequest) {
+    setLastCreateRootRequest(createRootRequest);
+    if (createRootRequest > 0 && canAdmin) {
+      setDialogMutationError(null);
+      setCreateParentId(null);
+    }
+  }
 
   useEffect(() => {
     const previousKnownIds = knownModuleIds.current;

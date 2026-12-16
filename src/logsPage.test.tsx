@@ -174,6 +174,29 @@ describe("LogsPage · Header", () => {
     expect(screen.getByText("还没有日志")).toBeInTheDocument();
   });
 
+  it("ignores a late deletion receipt after the operating organization changes", async () => {
+    const log = { ...initialState.logs[1], status: "Failed" as const, canDelete: true };
+    const receipt = { logId: log.id, version: "a".repeat(64), database: "deleted" as const, objects: "complete" as const, pendingObjects: 0 };
+    let resolve!: (item: typeof receipt) => void;
+    const purgeLog = vi.fn().mockReturnValue(new Promise<typeof receipt>((finish) => { resolve = finish; }));
+    const repository = createTestLogAnalysisRepository([log], {
+      previewLogDeletion: vi.fn().mockResolvedValue({ organizationId: "old", logId: log.id, fileName: log.fileName,
+        version: receipt.version, generatedAt: "2026-10-22T10:00:00Z", inventory: [], objects: { total: 0, shared: 0, exclusive: 0 }, conditions: [], notes: [] }),
+      purgeLog
+    });
+    const runtime = createTestAppPorts({ overrides: { logAnalysisRepository: repository } });
+    const props = { search: "", state: { ...userState, logs: [log] }, dispatch: vi.fn(), onNavigate: vi.fn() };
+    const page = render(<LogsPage {...props} runtime={{ ...runtime, operatingOrganizationId: "old" }} />);
+    await userEvent.click(screen.getByRole("button", { name: "删除日志" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "彻底删除" })).toBeEnabled());
+    await userEvent.click(screen.getByRole("button", { name: "彻底删除" }));
+    expect(purgeLog).toHaveBeenCalledWith(log.id, receipt.version);
+    page.rerender(<LogsPage {...props} runtime={{ ...runtime, operatingOrganizationId: "current" }} />);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await act(async () => resolve(receipt));
+    expect(props.dispatch).not.toHaveBeenCalledWith(expect.objectContaining({ type: "HYDRATE_LOG_RUNTIME" }));
+  });
+
   it("存储清理失败后关闭并重载页面，仍可继续清理且不再预览已删除日志", async () => {
     const log = { ...initialState.logs[1], status: "Failed" as const, canDelete: true };
     const receipt = { logId: log.id, version: "a".repeat(64), database: "deleted" as const, objects: "pending" as const, pendingObjects: 1 };
@@ -282,6 +305,24 @@ describe("LogsPage · Header", () => {
     if (admin) expect(within(header).getByRole("link", { name: "技能：设备诊断 v3" })).toHaveAttribute("href", "/log-admin/skills/skill-1");
     else expect(within(header).queryByRole("link")).not.toBeInTheDocument();
     expect(screen.getByRole("tablist").textContent).toBe(admin ? "报告信号文件分析轨迹" : "报告信号文件");
+  });
+
+  it("removes a previous repository's detail immediately even when the log summary is reused", async () => {
+    const summary = { ...initialState.logs[1], status: "Complete" as const, conclusion: "当前摘要" };
+    const firstDetail = { ...summary, conclusion: "旧仓库详情" };
+    const first = createTestLogAnalysisRepository([summary], { getLog: vi.fn().mockResolvedValue(firstDetail) });
+    let resolve!: (record: typeof summary) => void;
+    const second = createTestLogAnalysisRepository([summary], {
+      getLog: vi.fn().mockReturnValue(new Promise<typeof summary>((finish) => { resolve = finish; }))
+    });
+    const props = { search: "", state: { ...userState, logs: [summary] }, dispatch: vi.fn(), onNavigate: vi.fn() };
+    const page = render(<LogsPage {...props} runtime={createTestAppPorts({ overrides: { logAnalysisRepository: first } })} />);
+    expect(await screen.findByRole("heading", { name: firstDetail.conclusion })).toBeVisible();
+    page.rerender(<LogsPage {...props} runtime={createTestAppPorts({ overrides: { logAnalysisRepository: second } })} />);
+    expect(screen.queryByRole("heading", { name: firstDetail.conclusion })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: summary.conclusion })).toBeVisible();
+    await act(async () => resolve({ ...summary, conclusion: "当前仓库详情" }));
+    expect(screen.getByRole("heading", { name: "当前仓库详情" })).toBeVisible();
   });
 
   it("resumes a hydrated processing report without an upload and stops refreshing after completion", async () => {

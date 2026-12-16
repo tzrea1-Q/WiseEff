@@ -1,3 +1,4 @@
+import { useScopeChanged } from "@/hooks/useScopeKey";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "antd";
 import { actionStyle } from "@/components/design-system/actionStyle";
@@ -42,11 +43,13 @@ export function useWorkbenchCandidates({ projectId, fileId, repository, reloadTo
   }>({ projectId, statuses: {}, error: "" });
   const listSingleReviews = reviewRepository?.listProjectValueChangeRequests;
   const listBatchReviews = reviewRepository?.listProjectValueBatchChangeRequests;
-  useEffect(() => {
-    let cancelled = false;
+  if (useScopeChanged(fileId, projectId, reloadToken, repository, retryToken)) {
     setItems([]);
     setLoading(true);
     setError("");
+  }
+  useEffect(() => {
+    let cancelled = false;
     void repository.listCandidates(projectId, { fileId, includeAbandoned: true }).then((next) => {
       if (!cancelled) setItems(next.filter((item) => item.projectId === projectId && (!fileId || item.fileId === fileId))
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
@@ -55,9 +58,11 @@ export function useWorkbenchCandidates({ projectId, fileId, repository, reloadTo
     }).finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [fileId, projectId, reloadToken, repository, retryToken]);
+  if (useScopeChanged(projectId, reloadToken, retryToken, listSingleReviews, listBatchReviews)) {
+    setSourceIndex({ projectId, statuses: {}, error: "" });
+  }
   useEffect(() => {
     let cancelled = false;
-    setSourceIndex({ projectId, statuses: {}, error: "" });
     if (!listSingleReviews && !listBatchReviews) return;
     void Promise.all([
       listSingleReviews?.(projectId, { mine: true }) ?? Promise.resolve({ items: [] }),

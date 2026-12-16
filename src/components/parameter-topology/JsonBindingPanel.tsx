@@ -7,7 +7,7 @@ import { NavigatorWorkbench } from "@/components/layout/NavigatorWorkbench";
 import { withOrganizationScope } from "@/infrastructure/http/organizationScope";
 import { SectionEmpty } from "@/components/common/SectionState";
 import { DefinitionDocumentation } from "@/components/parameters/DefinitionDocumentation";
-import { memo, useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpRight, Boxes, CircleX, Download, FileCode } from "lucide-react";
 import type {
   CanonicalDtsDefinitionDetail,
@@ -211,10 +211,15 @@ export function JsonBindingPanel({
   const [findStatus, setFindStatus] = useState({ matchCount: 0, activeIndex: 0 });
 
   // Source viewer states
-  const [jsonSourceStatus, setJsonSourceStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
-  const [jsonSource, setJsonSource] = useState<PrimaryJsonSource | null>(null);
+  const [remoteStatus, setJsonSourceStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const [remoteSource, setJsonSource] = useState<PrimaryJsonSource | null>(null);
   const [jsonSourceErrorMessage, setJsonSourceErrorMessage] = useState<string | null>(null);
   const [jsonSourceLoadToken, setJsonSourceLoadToken] = useState(0);
+  const snapshot = useMemo(() => !loadPrimaryJsonSource && jsonSourceLoadToken > 0
+    ? synthesizeJsonSource(jsonBindings, projectName) : null,
+  [jsonBindings, projectName, loadPrimaryJsonSource, jsonSourceLoadToken]);
+  const jsonSource = snapshot ?? remoteSource;
+  const jsonSourceStatus = snapshot ? "ready" : remoteStatus;
 
   // Dialog states
   const [viewingBindingId, setViewingBindingId] = useState<string | null>(null);
@@ -226,20 +231,24 @@ export function JsonBindingPanel({
     [viewingBindingId, jsonBindings]
   );
   const [latestDefinition, setLatestDefinition] = useState<CanonicalDtsDefinitionDetail | null>(null);
-  const [latestStatus, setLatestStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
-  useEffect(() => {
-    if (!activeViewBinding?.definitionId || !loadLatestParameterSpec) {
-      setLatestDefinition(null);
-      setLatestStatus("idle");
-      return undefined;
-    }
-    let cancelled = false;
+  const definitionId = activeViewBinding?.definitionId;
+  const propertyKey = activeViewBinding?.propertyKey;
+  const [latestRequest, setLatestRequest] = useState({ definitionId, propertyKey, loadLatestParameterSpec });
+  const initialStatus = definitionId && loadLatestParameterSpec ? "loading" : "idle";
+  const [latestStatus, setLatestStatus] = useState<"idle" | "loading" | "ready" | "error">(initialStatus);
+  if (latestRequest.definitionId !== definitionId || latestRequest.propertyKey !== propertyKey
+    || latestRequest.loadLatestParameterSpec !== loadLatestParameterSpec) {
+    setLatestRequest({ definitionId, propertyKey, loadLatestParameterSpec });
     setLatestDefinition(null);
-    setLatestStatus("loading");
-    void loadLatestParameterSpec(activeViewBinding.definitionId, activeViewBinding.propertyKey)
+    setLatestStatus(initialStatus);
+  }
+  useEffect(() => {
+    if (!definitionId || propertyKey == null || !loadLatestParameterSpec) return;
+    let cancelled = false;
+    void loadLatestParameterSpec(definitionId, propertyKey)
       .then((detail) => {
         if (cancelled) return;
-        if (detail.definitionId !== activeViewBinding.definitionId || detail.propertyKey !== activeViewBinding.propertyKey) {
+        if (detail.definitionId !== definitionId || detail.propertyKey !== propertyKey) {
           setLatestStatus("error");
           return;
         }
@@ -248,35 +257,32 @@ export function JsonBindingPanel({
       })
       .catch(() => { if (!cancelled) setLatestStatus("error"); });
     return () => { cancelled = true; };
-  }, [activeViewBinding?.definitionId, activeViewBinding?.propertyKey, loadLatestParameterSpec]);
+  }, [definitionId, propertyKey, loadLatestParameterSpec]);
   const visibleLatestDefinition = latestStatus === "ready" && latestDefinition?.definitionId === activeViewBinding?.definitionId &&
     latestDefinition?.propertyKey === activeViewBinding?.propertyKey ? latestDefinition : null;
 
   type Draft = { rawValue: string; reason: string; action: "set" | "delete" };
   const [localDrafts, setLocalDrafts] = useState<Record<string, Draft>>({});
   const [savedDrafts, setSavedDrafts] = useState<Record<string, Draft>>({});
-  useEffect(() => {
+  if (Object.keys(savedDrafts).length) {
     const acknowledged = Object.keys(savedDrafts).filter((id) => {
       const pending = pendingDrafts?.find((draft) => draft.projectParameterBindingId === id);
       const saved = savedDrafts[id]!;
       return pending && pending.rawText === saved.rawValue && pending.reason === saved.reason && pending.action === saved.action;
     });
-    if (!acknowledged.length) return;
-    setSavedDrafts((current) => {
-      const next = { ...current };
-      for (const id of acknowledged) delete next[id];
-      return next;
-    });
-    setLocalDrafts((current) => {
-      const next = { ...current };
+    if (acknowledged.length) {
+      const remaining = { ...savedDrafts };
+      const next = { ...localDrafts };
       for (const id of acknowledged) {
+        delete remaining[id];
         const local = next[id];
         const saved = savedDrafts[id]!;
         if (local && local.rawValue === saved.rawValue && local.reason === saved.reason && local.action === saved.action) delete next[id];
       }
-      return next;
-    });
-  }, [pendingDrafts, savedDrafts]);
+      setSavedDrafts(remaining);
+      setLocalDrafts(next);
+    }
+  }
   const pendingFor = (id: string): Draft | undefined => {
     const pending = pendingDrafts?.find((draft) => draft.projectParameterBindingId === id);
     return pending ? { rawValue: pending.rawText, reason: pending.reason, action: pending.action } : undefined;
@@ -314,9 +320,13 @@ export function JsonBindingPanel({
   // Focus restore ref
   const openerRef = useRef<HTMLElement | null>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    historyRequest.current += 1;
+  }, [viewingBindingId]);
+  const [detailId, setDetailId] = useState(viewingBindingId);
+  if (detailId !== viewingBindingId) {
+    setDetailId(viewingBindingId);
     if (viewingBindingId) {
-      historyRequest.current += 1;
       setDetailTab("configuration");
       setHistory([]);
       setHistoryError(null);
@@ -325,7 +335,7 @@ export function JsonBindingPanel({
       setDiagnostics([]);
       setSaveMessage(null);
     }
-  }, [viewingBindingId]);
+  }
 
   const unsavedCount = jsonBindings.filter((binding) => localDrafts[binding.id]
     && !sameDraft(localDrafts[binding.id]!, baselineFor(binding))).length;
@@ -514,12 +524,7 @@ export function JsonBindingPanel({
     }
     let cancelled = false;
 
-    if (!loadPrimaryJsonSource) {
-      setJsonSource(synthesizeJsonSource(jsonBindings, projectName));
-      setJsonSourceStatus("ready");
-      setJsonSourceErrorMessage(null);
-      return undefined;
-    }
+    if (!loadPrimaryJsonSource) return;
 
     void loadPrimaryJsonSource()
       .then((source) => {

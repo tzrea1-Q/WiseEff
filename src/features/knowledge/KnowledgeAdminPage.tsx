@@ -3,7 +3,7 @@ import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
 import { knowledgeEntryHref } from "@/domain/knowledge/citations";
 import { historicalIdentityLabel } from "@/domain/identity/historicalAttribution";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DatabaseZap, ExternalLink, RefreshCw, BookOpen } from "lucide-react";
 
 import type { KnowledgeRepository, UpdateKnowledgeInput } from "@/application/ports/KnowledgeRepository";
@@ -22,6 +22,7 @@ import { TabPanel } from "@/components/ui/tab-panel";
 import { useCollectionTab } from "@/hooks/useCollectionTab";
 import { PageInsightBar, type Column } from "@/components/admin";
 import { presentError, presentErrorMessage } from "@/infrastructure/http/presentError";
+import { useScopeKey } from "@/hooks/useScopeKey";
 import { KnowledgeTagList, KnowledgeUnsearchableBadge } from "./badges";
 import { KnowledgeEntryEditorDialog, type KnowledgeParameterReferencePicker } from "./KnowledgeEntryEditorDialog";
 import { KnowledgeFileUploadDialog } from "./KnowledgeFileUploadDialog";
@@ -48,28 +49,66 @@ function formatDateTime(value: string | null) {
   }).format(new Date(value));
 }
 
+function useGovernanceQuery<T>(initial: T, read: (() => Promise<T>) | null, failure: string) {
+  const [data, setData] = useState(initial);
+  const [loading, setLoading] = useState(Boolean(read));
+  const [error, setError] = useState("");
+  const latest = useRef<AbortController | null>(null);
+  const load = useCallback(() => {
+    if (!read) return;
+    latest.current?.abort();
+    const request = new AbortController();
+    latest.current = request;
+    return read().then((result) => {
+      if (!request.signal.aborted) setData(result);
+    }).catch((cause: unknown) => {
+      if (!request.signal.aborted) setError(presentError(cause, failure));
+    }).finally(() => {
+      if (!request.signal.aborted) setLoading(false);
+    });
+  }, [failure, read]);
+
+  useEffect(() => {
+    void load();
+    return () => latest.current?.abort();
+  }, [load]);
+
+  const reload = () => {
+    if (!read) return;
+    setLoading(true);
+    setError("");
+    return load();
+  };
+  return { data, setData, loading, error, setError, reload };
+}
+
 /**
  * Knowledge governance: the agent-draft publish queue (review, publish,
  * archive-reject), archived-entry management, manage-gated hard delete, and
  * retrieval index health (per-entry status, retry, rebuild-all).
  */
-export function KnowledgeAdminPage({ repository, capability, onNavigate, organizationId, searchArchivedDefinitions }: KnowledgeAdminPageProps) {
+export function KnowledgeAdminPage(props: KnowledgeAdminPageProps) {
+  const scope = useScopeKey(props.repository, props.organizationId, props.capability.userId);
+  return <KnowledgeGovernance key={JSON.stringify([scope, props.capability.canManage])} {...props} />;
+}
+
+function KnowledgeGovernance({ repository, capability, onNavigate, organizationId, searchArchivedDefinitions }: KnowledgeAdminPageProps) {
   const canManage = capability.canManage;
   const [collection, selectCollection] = useCollectionTab(collectionTabs, "drafts");
-  const [rows, setRows] = useState<KnowledgeEntry[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [errorMessage, setErrorMessage] = useState("");
+  const readArchived = useCallback(async () => (await repository.list({ status: "archived" })).items, [repository]);
+  const readDrafts = useCallback(async () => (await repository.list({ status: "draft", sourceType: "agent" })).items, [repository]);
+  const readHealth = useCallback(() => repository.getIndexHealth(), [repository]);
+  const { data: rows, setData: setRows, loading, error: errorMessage, setError: setErrorMessage, reload: loadArchived } =
+    useGovernanceQuery<KnowledgeEntry[]>([], readArchived, "已归档条目加载失败，请稍后重试。");
+  const { data: agentDrafts, setData: setAgentDrafts, loading: agentDraftsLoading, error: agentDraftError, setError: setAgentDraftError, reload: loadAgentDrafts } =
+    useGovernanceQuery<KnowledgeEntry[]>([], readDrafts, "小泽草稿加载失败，请稍后重试。");
+  const { data: indexHealth, loading: indexLoading, error: indexError, setError: setIndexError, reload: loadIndexHealth } =
+    useGovernanceQuery<KnowledgeIndexHealth | null>(null, canManage ? readHealth : null, "索引健康加载失败，请稍后重试。");
   const [restorePendingId, setRestorePendingId] = useState<string | null>(null);
-  const [indexHealth, setIndexHealth] = useState<KnowledgeIndexHealth | null>(null);
-  const [indexLoading, setIndexLoading] = useState(false);
-  const [indexError, setIndexError] = useState("");
   const [indexActionPendingId, setIndexActionPendingId] = useState<string | null>(null);
   const [rebuildPending, setRebuildPending] = useState(false);
   const [rebuildNotice, setRebuildNotice] = useState("");
   const [rescanPending, setRescanPending] = useState(false);
-  const [agentDrafts, setAgentDrafts] = useState<KnowledgeEntry[]>([]);
-  const [agentDraftsLoading, setAgentDraftsLoading] = useState(true);
-  const [agentDraftError, setAgentDraftError] = useState("");
   const [agentActionPendingId, setAgentActionPendingId] = useState<string | null>(null);
   const [editingEntry, setEditingEntry] = useState<KnowledgeEntry | null>(null);
   const [correctingEntry, setCorrectingEntry] = useState<KnowledgeEntry | null>(null);
@@ -86,53 +125,6 @@ export function KnowledgeAdminPage({ repository, capability, onNavigate, organiz
         ? updateArchivedReferences(await repository.removeDefinitionReference(entryId, reference.definitionId))
         : correctingEntry?.parameterReferences ?? []
     } : undefined;
-
-  const loadArchived = useCallback(async () => {
-    setLoading(true);
-    setErrorMessage("");
-    try {
-      const result = await repository.list({ status: "archived" });
-      setRows(result.items);
-    } catch (error) {
-      setErrorMessage(presentError(error, "已归档条目加载失败，请稍后重试。"));
-    } finally {
-      setLoading(false);
-    }
-  }, [repository]);
-
-  const loadIndexHealth = useCallback(async () => {
-    if (!canManage) {
-      return;
-    }
-    setIndexLoading(true);
-    setIndexError("");
-    try {
-      setIndexHealth(await repository.getIndexHealth());
-    } catch (error) {
-      setIndexError(presentError(error, "索引健康加载失败，请稍后重试。"));
-    } finally {
-      setIndexLoading(false);
-    }
-  }, [repository, canManage]);
-
-  const loadAgentDrafts = useCallback(async () => {
-    setAgentDraftsLoading(true);
-    setAgentDraftError("");
-    try {
-      const result = await repository.list({ status: "draft", sourceType: "agent" });
-      setAgentDrafts(result.items);
-    } catch (error) {
-      setAgentDraftError(presentError(error, "小泽草稿加载失败，请稍后重试。"));
-    } finally {
-      setAgentDraftsLoading(false);
-    }
-  }, [repository]);
-
-  useEffect(() => {
-    void loadAgentDrafts();
-    void loadArchived();
-    void loadIndexHealth();
-  }, [loadAgentDrafts, loadArchived, loadIndexHealth]);
 
   const archivedCount = useMemo(() => rows.length, [rows]);
   const knowledgeNextStep = <Button {...actionStyle("outline", "sm")} href={withOrganizationScope("/knowledge", organizationId)}>前往知识库</Button>;

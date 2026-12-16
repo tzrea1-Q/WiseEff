@@ -31,6 +31,7 @@ import { AdminListPage } from "@/components/layout/AdminListPage";
 import { SectionSkeleton } from "@/components/common/SectionState";
 import { SearchField } from "@/components/common/SearchField";
 import { presentError } from "@/infrastructure/http/presentError";
+import { useScopeKey } from "@/hooks/useScopeKey";
 import { KnowledgeExtractionBadge, KnowledgeOriginBadge, KnowledgeStatusBadge, KnowledgeTagList, KnowledgeUnsearchableBadge } from "./badges";
 import { KnowledgeEntryDetailDialog } from "./KnowledgeEntryDetailDialog";
 import type { WorkflowId } from "@/domain/workflowDiscovery";
@@ -75,7 +76,8 @@ function formatDateTime(value: string) {
 
 export function KnowledgePage(props: KnowledgePageProps) {
   // Discard transient menus, selections and in-flight callbacks across identities.
-  return <KnowledgeWorkspace key={JSON.stringify([props.organizationId, props.capability.userId])} {...props} />;
+  const scope = useScopeKey(props.repository, props.organizationId, props.capability.userId);
+  return <KnowledgeWorkspace key={scope} {...props} />;
 }
 
 function KnowledgeWorkspace({
@@ -102,7 +104,7 @@ function KnowledgeWorkspace({
   const [searchError, setSearchError] = useState("");
   const [citationError, setCitationError] = useState("");
   const [citationLoading, setCitationLoading] = useState(Boolean(initialEntryId));
-  const citationRequest = useRef(0);
+  const citationRequest = useRef<AbortController | null>(null);
   const [statusFilter, setStatusFilter] = useState<string[]>([]);
   const [pendingSuggestions, setPendingSuggestions] = useState(false);
   const [originFilter, setOriginFilter] = useState<string[]>([]);
@@ -124,76 +126,65 @@ function KnowledgeWorkspace({
   const [deleteEntry, setDeleteEntry] = useState<KnowledgeEntry | null>(null);
   const [deletePending, setDeletePending] = useState(false);
   const [deleteError, setDeleteError] = useState("");
-  const listRequest = useRef(0);
+  const [listVersion, setListVersion] = useState(0);
   const searchRequest = useRef(0);
   const latestEntrySnapshot = useRef<{ entry: KnowledgeEntry } | null>(null);
   const loadRevisions = useCallback((entryId: string) => repository.listRevisions(entryId), [repository]);
 
-  const loadEntries = useCallback(async () => {
-    const request = ++listRequest.current;
-    const entrySnapshotAtStart = latestEntrySnapshot.current;
+  const loadEntries = () => {
     setLoading(true);
     setListError("");
-    try {
-      const result = await repository.list(pendingSuggestions ? { pendingSuggestions: true } : undefined);
-      if (request !== listRequest.current) return;
+    setListVersion((version) => version + 1);
+  };
+
+  useEffect(() => {
+    let active = true;
+    const entrySnapshotAtStart = latestEntrySnapshot.current;
+    void repository.list(pendingSuggestions ? { pendingSuggestions: true } : undefined).then((result) => {
+      if (!active) return;
       // Preserve a detail read or lifecycle update completed after this list started, never an older snapshot.
       const freshEntry = latestEntrySnapshot.current !== entrySnapshotAtStart ? latestEntrySnapshot.current?.entry : null;
       setRows(freshEntry
         ? [freshEntry, ...result.items.filter((entry) => entry.id !== freshEntry.id)]
         : result.items);
-    } catch (error) {
-      if (request === listRequest.current) setListError(presentError(error, "知识条目加载失败，请稍后重试。"));
-    } finally {
-      if (request === listRequest.current) setLoading(false);
-    }
-  }, [repository, pendingSuggestions]);
+    }).catch((error: unknown) => {
+      if (active) setListError(presentError(error, "知识条目加载失败，请稍后重试。"));
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
+  }, [repository, pendingSuggestions, listVersion]);
 
-  useEffect(() => {
-    setRows([]);
-    setCheckedIds([]);
-    setBatch(null);
-    setSearchInput("");
-    setSearchQuery("");
-    setSearchResults([]);
-    setSearchRetrieval(null);
-    setSearchError("");
-    setSearching(false);
-    setEditorOpen(false);
-    setEditorEntry(null);
-    setUploadOpen(false);
-    setUploadEntry(null);
-    setImportOpen(false);
-    setRevisionsEntry(null);
-    setDeleteEntry(null);
-    setDeleteError("");
-    void loadEntries();
-    return () => {
-      ++listRequest.current;
-      ++searchRequest.current;
-    };
-  }, [loadEntries]);
-
-  // Citation deep link (/knowledge?entryId=…) opens the entry detail directly.
-  const loadCitation = useCallback(async () => {
-    const request = ++citationRequest.current;
-    latestEntrySnapshot.current = null;
+  // Reopening the same link must fetch it again, including local search links.
+  const [citationVersion, setCitationVersion] = useState(0);
+  const loadCitation = () => setCitationVersion((version) => version + 1);
+  const target = useMemo(() => ({
+    linkedEntryId, linkedRevisionId, linkedPage, citationVersion
+  }), [linkedEntryId, linkedRevisionId, linkedPage, citationVersion]);
+  const [previousTarget, setPreviousTarget] = useState(target);
+  if (previousTarget !== target) {
+    setPreviousTarget(target);
     setCitationError("");
     setCitationLoading(Boolean(linkedEntryId));
     setSelectedId(null);
     setCitation(null);
-    if (!linkedEntryId) {
-      return;
-    }
-    await repository.get(linkedEntryId).then(async (entry) => {
-      if (request !== citationRequest.current) return;
+  }
+
+  useEffect(() => {
+    const { linkedEntryId, linkedRevisionId, linkedPage } = target;
+    const request = new AbortController();
+    citationRequest.current = request;
+    latestEntrySnapshot.current = null;
+    if (!linkedEntryId) return () => request.abort();
+    void repository.get(linkedEntryId).then(async (entry) => {
+      if (request.signal.aborted) return;
       if (!entry || entry.id !== linkedEntryId) {
         setCitationError("引用的知识条目不存在或不可访问。");
         return;
       }
       if (linkedRevisionId || linkedPage) {
         const revisions = await repository.listRevisions(entry.id);
-        if (request !== citationRequest.current) return;
+        if (request.signal.aborted) return;
         const revision = linkedRevisionId ? revisions.find((item) => item.id === linkedRevisionId) : revisions.find((item) => item.revisionNumber === entry.headRevisionNumber);
         if (!revision) {
           setCitationError("引用的知识条目不存在或不可访问。");
@@ -208,16 +199,20 @@ function KnowledgeWorkspace({
         : [entry, ...current]));
       setSelectedId(entry.id);
     }).catch((error: unknown) => {
-      if (request === citationRequest.current) setCitationError(presentError(error, "知识条目加载失败，请稍后重试。"));
+      if (!request.signal.aborted) setCitationError(presentError(error, "知识条目加载失败，请稍后重试。"));
     }).finally(() => {
-      if (request === citationRequest.current) setCitationLoading(false);
+      if (!request.signal.aborted) setCitationLoading(false);
     });
-  }, [linkedEntryId, linkedRevisionId, linkedPage, repository, searchCitation]);
+    return () => request.abort();
+  }, [target, repository]);
 
-  useEffect(() => {
-    void loadCitation();
-    return () => { ++citationRequest.current; };
-  }, [loadCitation]);
+  const viewEntry = (entry: KnowledgeEntry) => {
+    if (citationLoading) citationRequest.current?.abort();
+    setCitationLoading(false);
+    setCitationError("");
+    setCitation(null);
+    setSelectedId(entry.id);
+  };
 
   const runSearch = async () => {
     const request = ++searchRequest.current;
@@ -251,6 +246,15 @@ function KnowledgeWorkspace({
     setSearchQuery("");
     setSearchResults([]);
     setSearchRetrieval(null);
+  };
+
+  const filterSuggestions = (checked: boolean) => {
+    clearSearch();
+    setRows([]);
+    setCheckedIds([]);
+    setBatch(null);
+    setPendingSuggestions(checked);
+    loadEntries();
   };
 
   const refreshEntry = async (entryId: string) => {
@@ -477,7 +481,7 @@ function KnowledgeWorkspace({
       latestEntrySnapshot.current = null;
       setSelectedId((current) => current === deleteEntry.id ? null : current);
       setDeleteEntry(null);
-      if (initialEntryId === deleteEntry.id && citationRequest.current === routeRequest) onNavigate?.("/knowledge");
+      if (initialEntryId === deleteEntry.id && routeRequest && !routeRequest.signal.aborted) onNavigate?.("/knowledge");
     } catch (error) {
       setDeleteError(presentError(error, "删除失败，请稍后重试。"));
     } finally {
@@ -531,8 +535,8 @@ function KnowledgeWorkspace({
               </Button>
             ) : null}
             <Button {...actionStyle(capability.canEdit ? "outline" : "primary", "sm")} htmlType="button" onClick={() => {
-              void loadEntries();
-              if (citationError || (linkedEntryId && selectedId === linkedEntryId)) void loadCitation();
+              loadEntries();
+              if (citationError || (linkedEntryId && selectedId === linkedEntryId)) loadCitation();
             }} disabled={loading || citationLoading} aria-busy={loading || citationLoading || undefined}>
               <RefreshCw size={14} aria-hidden="true" />
               刷新
@@ -568,7 +572,7 @@ function KnowledgeWorkspace({
           <Button {...actionStyle("outline", "sm")} htmlType="submit" className="shrink-0" disabled={searching} aria-busy={searching || undefined}>
             检索
           </Button>
-          {!searchQuery && canBatch ? <Checkbox className="shrink-0" checked={pendingSuggestions} onChange={(event) => { setCheckedIds([]); setPendingSuggestions(event.target.checked); }}>
+          {!searchQuery && canBatch ? <Checkbox className="shrink-0" checked={pendingSuggestions} onChange={(event) => { filterSuggestions(event.target.checked); }}>
             待处理建议
           </Checkbox> : null}
           {searchQuery ? (
@@ -600,9 +604,12 @@ function KnowledgeWorkspace({
                       if (onNavigate) {
                         onNavigate(event.currentTarget.pathname + event.currentTarget.search);
                         if (linkedEntryId === result.entryId && linkedRevisionId === (result.pageStart ? result.revisionId : null)
-                          && linkedPage === (result.pageStart ? String(result.pageStart) : null)) void loadCitation();
+                          && linkedPage === (result.pageStart ? String(result.pageStart) : null)) loadCitation();
                       }
-                      else setSearchCitation({ entryId: result.entryId, revisionId: result.pageStart ? result.revisionId : null, page: result.pageStart ? String(result.pageStart) : null });
+                      else {
+                        setSearchCitation({ entryId: result.entryId, revisionId: result.pageStart ? result.revisionId : null, page: result.pageStart ? String(result.pageStart) : null });
+                        loadCitation();
+                      }
                     }}
                     className="block w-full rounded-md border border-border bg-card px-4 py-3 text-left transition-colors hover:bg-muted/40"
                   >
@@ -628,10 +635,10 @@ function KnowledgeWorkspace({
           (loading || citationLoading) && rows.length === 0 ? <SectionSkeleton label="正在加载知识条目" /> : (listError || citationError) && rows.length === 0 ? <></> : undefined
         )}
         table={{ ariaLabel: "知识条目列表", rows: filteredRows, rowKey: (entry) => entry.id, columns,
-          onRowClick: (entry) => { setCitation(null); setSelectedId(entry.id); }, selectedRowKeys: checkedEntries.length ? checkedIds : undefined,
+          onRowClick: viewEntry, selectedRowKeys: checkedEntries.length ? checkedIds : undefined,
           selectedRowKey: selectedId ?? undefined, pageSize: 10, emptyState: <Empty image={<Search />} styles={{ image: { height: 24 } }} description={rows.length === 0 ? "暂无知识条目。" : "当前筛选条件下没有条目。"} /> }}
         rowActions={(entry) => ({ label: `${entry.title} 操作`,
-          primaryAction: { id: "view", label: "查看", onSelect: () => { setCitation(null); setSelectedId(entry.id); } },
+          primaryAction: { id: "view", label: "查看", onSelect: () => viewEntry(entry) },
           items: [
             { id: "revisions", label: "修订历史", onSelect: () => setRevisionsEntry(entry) },
             ...(capability.canManage ? [{ id: "delete", label: "彻底删除", destructive: true as const, onRequestConfirmation: () => requestDelete(entry) }] : [])
@@ -642,7 +649,7 @@ function KnowledgeWorkspace({
 
       {batch ? <KnowledgeBatchDialog {...batch} repository={repository} onClose={() => {
         setBatch(null);
-        void loadEntries();
+        loadEntries();
       }} onComplete={(report) => {
         const updates = new Map(report.results.map((row) => [row.entryId, row.entry]));
         setRows((current) => current.map((entry) => updates.get(entry.id) ?? entry));
@@ -709,12 +716,12 @@ function KnowledgeWorkspace({
         onClose={() => {
           setEditorOpen(false);
           setEditorEntry(null);
-          void loadEntries();
+          loadEntries();
         }}
       />
 
       {capability.canEdit ? <KnowledgeImportDialog open={importOpen} repository={repository} organizationId={organizationId}
-        onClose={() => setImportOpen(false)} onComplete={() => { void loadEntries(); }} /> : null}
+        onClose={() => setImportOpen(false)} onComplete={() => { loadEntries(); }} /> : null}
       <KnowledgeFileUploadDialog
         open={uploadOpen}
         readOnly={uploadEntry ? !canGovernEntry(uploadEntry, capability) : !capability.canEdit}

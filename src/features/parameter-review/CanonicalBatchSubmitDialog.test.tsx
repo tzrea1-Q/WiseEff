@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { ParameterCatalogRepository } from "@/application/ports/ParameterCatalogRepository";
 import type { ParameterFileCandidate, ParameterFileSourcePreview } from "@/application/ports/ParameterFileRepository";
@@ -103,6 +103,25 @@ function batchProps(submit = vi.fn().mockResolvedValue(mixedResponse()), conflic
 }
 
 describe("canonical DTS batch submit dialog", () => {
+  it("does not submit a catalog lookup that crossed a workflow block, even if reopened", async () => {
+    const props = batchProps();
+    let finish!: (value: unknown) => void;
+    props.repository.getCatalog.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    const { rerender } = render(<CanonicalBatchSubmitDialog {...props} />);
+    fireEvent.click(await screen.findByRole("radio", { name: /采用界面草稿 1/ }));
+    fireEvent.change(screen.getByRole("textbox", { name: "修改原因" }), { target: { value: "reason" } });
+    const submit = screen.getByRole("button", { name: "提交 2 项审核" });
+    fireEvent.click(submit);
+    fireEvent.click(submit);
+    expect(props.repository.getCatalog).toHaveBeenCalledOnce();
+    rerender(<CanonicalBatchSubmitDialog {...props} submissionBlockedReason="正在核对" />);
+    rerender(<CanonicalBatchSubmitDialog {...props} />);
+    await act(async () => { finish({ item: { catalogReleaseId: "release" } }); });
+    expect(props.repository.submitProjectValueBatchChangeRequest).not.toHaveBeenCalled();
+    expect(props.onSubmitted).not.toHaveBeenCalled();
+    expect(submit).toBeEnabled();
+  });
+
   it("resumes an existing candidate with mixed choices even though a batch preview cannot submit singly", async () => {
     const props = batchProps();
     render(<CanonicalBatchSubmitDialog {...props} />);

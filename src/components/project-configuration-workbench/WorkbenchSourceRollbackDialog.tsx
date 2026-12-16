@@ -1,3 +1,4 @@
+import { useScopeChanged } from "@/hooks/useScopeKey";
 import { projectReviewHref } from "@/application/organization/organizationAdminPath";
 import { Button, Checkbox, Input } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
@@ -92,9 +93,7 @@ export function WorkbenchSourceRollbackDialog({
   const submitRequestId = useRef(crypto.randomUUID());
   const submittedBody = useRef<Parameters<BatchRollback["client"]["submit"]>[2] | null>(null);
 
-  useEffect(() => {
-    if (open) setReason("");
-  }, [open, version?.id]);
+  if (useScopeChanged(open, version?.id) && open) setReason("");
 
   const batchClient = batch?.client;
   const batchProjectId = batch?.projectId;
@@ -113,14 +112,17 @@ export function WorkbenchSourceRollbackDialog({
     submittedBody.current = null;
   };
 
+  if (useScopeChanged(batchClient, batchProjectId, batchFileId, batchCurrentUserId,
+    batchWorkflowProofToken, conflictClient, governanceClient, currentVersionId, open, retry, version) && open && batchClient) {
+    setLoading(true);
+    setLoadingReviewers(true);
+    setReviewersError("");
+  }
   useEffect(() => {
     if (!open || !batchClient || !batchProjectId || !batchFileId || !batchWorkflowProofToken
       || !version || !currentVersionId) return;
     let cancelled = false;
     const governance = governanceClient ?? createUserGovernanceClient();
-    setLoading(true);
-    setLoadingReviewers(true);
-    setReviewersError("");
     void governance.getProjectWorkflowRoleBindings(batchProjectId).then((roles) => {
       if (cancelled) return;
       const eligible = roles.bindings.filter((item) => item.isActive

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useScopeKey } from "@/hooks/useScopeKey";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, CircleAlert, CircleCheck, RefreshCw } from "lucide-react";
 import type { PrototypeState } from "@/domain/prototype/types";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
@@ -39,7 +40,12 @@ const defaultUserGovernanceClient = createUserGovernanceClient();
 
 type RoleChange = { user: UserAccount; currentRoles: ProjectWorkflowRoleId[]; nextRoles: ProjectWorkflowRoleId[] };
 
-export function ProjectReviewRolesPanel({ projectId, projectName = projectId, userId, backLabel = "返回项目列表", onBack, userGovernanceClient = defaultUserGovernanceClient }: ProjectReviewRolesPanelProps) {
+export function ProjectReviewRolesPanel(props: ProjectReviewRolesPanelProps) {
+  const key = useScopeKey(props.userGovernanceClient, props.projectId, props.userId);
+  return <ProjectReviewRolesContent key={key} {...props} />;
+}
+
+function ProjectReviewRolesContent({ projectId, projectName = projectId, userId, backLabel = "返回项目列表", onBack, userGovernanceClient = defaultUserGovernanceClient }: ProjectReviewRolesPanelProps) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [bindingsDto, setBindingsDto] = useState<ProjectWorkflowRoleBindingsDto | null>(null);
@@ -51,26 +57,39 @@ export function ProjectReviewRolesPanel({ projectId, projectName = projectId, us
   const [confirmDialog, setConfirmDialog] = useState<RoleChange[] | null>(null);
   const [failedUserId, setFailedUserId] = useState<string | null>(null);
 
-  const loadData = useCallback(async (preserveError = false, pendingChanges: RoleChange[] = []) => {
-    setLoading(true);
-    if (!preserveError) setError(null);
-    try {
-      const [usersList, projectBindings] = await Promise.all([
-        userGovernanceClient.listUsers(), userGovernanceClient.getProjectWorkflowRoleBindings(projectId)
-      ]);
+  const generation = useRef({ version: 0, active: false });
+  const fetchData = useCallback((pendingChanges: RoleChange[] = []) => {
+    const requests = generation.current;
+    const request = ++requests.version;
+    return Promise.all([
+      userGovernanceClient.listUsers(), userGovernanceClient.getProjectWorkflowRoleBindings(projectId)
+    ]).then(([usersList, projectBindings]) => {
+      if (request !== requests.version) return null;
       setUsers(usersList);
       setBindingsDto(projectBindings);
       const savedDrafts = Object.fromEntries(projectBindings.bindings.map((binding) => [binding.userId, [...binding.roles]]));
       setDraftRoles({ ...savedDrafts, ...Object.fromEntries(pendingChanges.map((change) => [change.user.id, change.nextRoles])) });
       return null;
-    } catch (loadError) {
+    }).catch((loadError: unknown) => {
+      if (request !== requests.version) return null;
       const message = presentError(loadError, "加载项目审核角色失败，请稍后重试。");
       setError(message);
       return message;
-    } finally { setLoading(false); }
+    }).finally(() => { if (request === requests.version) setLoading(false); });
   }, [projectId, userGovernanceClient]);
 
-  useEffect(() => { void loadData(); }, [loadData]);
+  useEffect(() => {
+    const requests = generation.current;
+    requests.active = true;
+    void fetchData();
+    return () => { requests.active = false; requests.version++; };
+  }, [fetchData]);
+
+  const loadData = (preserveError = false, pendingChanges: RoleChange[] = []) => {
+    setLoading(true);
+    if (!preserveError) setError(null);
+    return fetchData(pendingChanges);
+  };
 
   const currentRolesMap = useMemo(() => new Map(bindingsDto?.bindings.map((binding) => [binding.userId, binding.roles])), [bindingsDto]);
   const savedRoles = users.map((user) => ALL_WORKFLOW_ROLES.filter((role) => currentRolesMap.get(user.id)?.includes(role)));
@@ -104,6 +123,7 @@ export function ProjectReviewRolesPanel({ projectId, projectName = projectId, us
     setError(null);
     setSaveSuccessMessage(null);
     for (const [index, change] of confirmDialog.entries()) {
+      if (!generation.current.active) return;
       const { user, currentRoles, nextRoles } = change;
       setSavingUserId(user.id);
       try {
@@ -114,6 +134,7 @@ export function ProjectReviewRolesPanel({ projectId, projectName = projectId, us
           { userId: user.id, name: user.name, username: user.username ?? null, email: user.email ?? null, title: user.title, isActive: user.isActive, roles: saved.item.roles }
         ] } : current);
       } catch (saveError) {
+        if (!generation.current.active) return;
         setFailedUserId(user.id);
         if ((saveError as { details?: { code?: string } })?.details?.code === "role-bindings-stale") {
           const refreshError = await loadData(true, confirmDialog.slice(index + 1));

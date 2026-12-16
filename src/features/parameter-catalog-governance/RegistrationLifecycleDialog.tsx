@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { isCatalogActionEnabled, type CatalogActorKind } from "@/application/parameter-catalog/authority";
 import { catalogStateFromFailure, deriveCatalogDomainState } from "@/application/parameter-catalog/states";
 import type { ParameterCatalogGovernanceRepository } from "@/application/ports/ParameterCatalogGovernanceRepository";
@@ -43,60 +43,66 @@ export function RegistrationLifecycleDialog({ intent, subject, registrationId, a
     ifMatch?: string;
     catalogReleaseId: string;
   } | null>(null);
-  const generation = useRef(0);
+  const [retry, setRetry] = useState(0);
   const gate = useRef(createGovernanceSubmitGate());
 
-  const refresh = useCallback(async () => {
-    const current = ++generation.current;
+  const scope = useMemo(() => ({ actor, catalog, governance, intent, organizationId, registrationId, removing, subjectId: subject.id, retry }),
+    [actor, catalog, governance, intent, organizationId, registrationId, removing, subject.id, retry]);
+  const [previousScope, setPreviousScope] = useState(scope);
+  if (previousScope !== scope) {
+    setPreviousScope(scope);
     setLoading(true);
     setEvidence(null);
     setError("");
-    gate.current.reset();
-    try {
-      const document = await catalog.getCatalog();
-      if (!document.item || !isCatalogActionEnabled(actor, intent, deriveCatalogDomainState({ document }))) {
-        throw new Error("当前目录状态不允许操作，请稍后刷新。");
-      }
-      const catalogReleaseId = document.item.catalogReleaseId;
-      const [registration, owner] = await Promise.all([
-        registrationId ? governance.getRegistration(organizationId, registrationId) as Promise<CatalogResponseWithEtag<CatalogRegistrationResponse>> : Promise.resolve(null),
-        catalog.getSubject(subject.id, { catalogReleaseId })
-      ]);
-      if (current !== generation.current) return;
-      if (owner.item.id !== subject.id) throw new Error("主体已变化，请关闭弹窗并刷新列表。");
-      if (!registration) {
-        if (!removing || owner.item.registration.status !== "unregistered" || owner.item.membership.status !== "active") {
-          throw new Error("登记或目录状态已变化，请关闭弹窗并刷新列表。");
-        }
-        setEvidence({ registration: null, subject: owner.item, catalogReleaseId });
-        return;
-      }
-      const ifMatch = registration.etag?.trim();
-      if (!ifMatch || !registration.item.impact) throw new Error("缺少登记版本或引用影响数据，请刷新后重试。");
-      if (registration.item.subjectId !== subject.id || registration.item.organizationId !== organizationId) throw new Error("登记与当前主体不匹配，请关闭后重新选择。");
-      if (registration.item.status !== (removing ? "active" : "retired")) throw new Error("登记状态已变化，请关闭弹窗并刷新列表。");
-      if (!removing && owner.item.membership.status !== "active") throw new Error("平台主体已退役，当前无法恢复登记。");
-      const ownerSubjectId = registration.item.ownerSubjectId;
-      if (!removing && owner.item.ownerSubjectId && !ownerSubjectId) throw new Error("缺少本组织的所属驱动信息，请刷新后重试。");
-      if (!removing && ownerSubjectId) {
-        const parent = await catalog.getSubject(ownerSubjectId, { catalogReleaseId });
-        if (current !== generation.current) return;
-        if (parent.item.id !== ownerSubjectId || parent.item.membership.status !== "active" || parent.item.registration.status !== "active") {
-          throw new Error("所属驱动未启用，请先恢复所属驱动。");
-        }
-      }
-      setEvidence({ registration: registration.item, subject: owner.item, ifMatch, catalogReleaseId });
-    } catch (failure) {
-      if (current === generation.current) setError(presentError(failure, "无法读取登记与引用影响，请刷新后重试。"));
-    } finally {
-      if (current === generation.current) setLoading(false);
-    }
-  }, [actor, catalog, governance, intent, organizationId, registrationId, removing, subject.id]);
-
+  }
   useEffect(() => {
-    void refresh();
-    return () => { generation.current += 1; };
-  }, [refresh]);
+    let current = true;
+    gate.current.reset();
+    const readEvidence = async () => {
+      try {
+        const document = await catalog.getCatalog();
+        if (!document.item || !isCatalogActionEnabled(actor, intent, deriveCatalogDomainState({ document }))) {
+          throw new Error("当前目录状态不允许操作，请稍后刷新。");
+        }
+        const catalogReleaseId = document.item.catalogReleaseId;
+        const [registration, owner] = await Promise.all([
+          registrationId ? governance.getRegistration(organizationId, registrationId) as Promise<CatalogResponseWithEtag<CatalogRegistrationResponse>> : Promise.resolve(null),
+          catalog.getSubject(subject.id, { catalogReleaseId })
+        ]);
+        if (!current) return;
+        if (owner.item.id !== subject.id) throw new Error("主体已变化，请关闭弹窗并刷新列表。");
+        if (!registration) {
+          if (!removing || owner.item.registration.status !== "unregistered" || owner.item.membership.status !== "active") {
+            throw new Error("登记或目录状态已变化，请关闭弹窗并刷新列表。");
+          }
+          setEvidence({ registration: null, subject: owner.item, catalogReleaseId });
+          return;
+        }
+        const ifMatch = registration.etag?.trim();
+        if (!ifMatch || !registration.item.impact) throw new Error("缺少登记版本或引用影响数据，请刷新后重试。");
+        if (registration.item.subjectId !== subject.id || registration.item.organizationId !== organizationId) throw new Error("登记与当前主体不匹配，请关闭后重新选择。");
+        if (registration.item.status !== (removing ? "active" : "retired")) throw new Error("登记状态已变化，请关闭弹窗并刷新列表。");
+        if (!removing && owner.item.membership.status !== "active") throw new Error("平台主体已退役，当前无法恢复登记。");
+        const ownerSubjectId = registration.item.ownerSubjectId;
+        if (!removing && owner.item.ownerSubjectId && !ownerSubjectId) throw new Error("缺少本组织的所属驱动信息，请刷新后重试。");
+        if (!removing && ownerSubjectId) {
+          const parent = await catalog.getSubject(ownerSubjectId, { catalogReleaseId });
+          if (!current) return;
+          if (parent.item.id !== ownerSubjectId || parent.item.membership.status !== "active" || parent.item.registration.status !== "active") {
+            throw new Error("所属驱动未启用，请先恢复所属驱动。");
+          }
+        }
+        setEvidence({ registration: registration.item, subject: owner.item, ifMatch, catalogReleaseId });
+      } catch (failure) {
+        if (current) setError(presentError(failure, "无法读取登记与引用影响，请刷新后重试。"));
+      } finally {
+        if (current) setLoading(false);
+      }
+    };
+    void readEvidence();
+    return () => { current = false; };
+  }, [actor, catalog, governance, intent, organizationId, registrationId, removing, subject.id, retry]);
+  const refresh = () => setRetry(value => value + 1);
 
   const submit = async () => {
     if (!evidence || loading || pending || !reason.trim()) return;

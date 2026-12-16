@@ -1,3 +1,4 @@
+import { useScopeChanged } from "@/hooks/useScopeKey";
 import { WorkbenchRootSourceChange } from "./WorkbenchRootSourceChange";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ModalDialog } from "@/components/common/ModalDialog";
@@ -32,10 +33,13 @@ export function WorkbenchSetRootDialog({ projectId, configSetId, fileId, fileNam
     setDiagnostics(Array.isArray(items) ? items.flatMap((item: unknown) =>
       item && typeof item === "object" && "message" in item && typeof item.message === "string" ? [item.message] : []) : []);
   }
+  if (useScopeChanged(client, projectId, configSetId, body, refresh, editingPins) && !editingPins) {
+    setLoading(true); setPreview(null); setError(""); setDiagnostics([]); setPlatformRequired(false);
+  }
   useEffect(() => {
     if (editingPins) return;
     let active = true;
-    setLoading(true); setPreview(null); setError(""); setDiagnostics([]); setPlatformRequired(false); mutation.current = null;
+    mutation.current = null;
     void client.preview(projectId, configSetId, body).then((value) => { if (active) setPreview(value); })
       .catch((cause) => { if (active) showError(cause); }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };

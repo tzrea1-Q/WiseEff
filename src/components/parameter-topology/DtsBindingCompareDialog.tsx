@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { Button } from "antd";
 import { CircleX } from "lucide-react";
 
@@ -45,13 +45,12 @@ export function DtsBindingCompareDialog({
   onUseCompareAsDraft
 }: DtsBindingCompareDialogProps) {
   const projectPath = useProjectPath();
-  const [targetBindingId, setTargetBindingId] = useState<string | null>(null);
+  const [selection, setSelection] = useState<{ peers: typeof peers; id: string | null } | null>(null);
+  if (selection && selection.peers !== peers) setSelection(null);
+  const targetBindingId = selection ? selection.id : defaultBindingCompareTargetId(peers);
+  const setTargetBindingId = (id: string | null) => setSelection({ peers, id });
   const targetSelectRef = useRef<HTMLButtonElement | null>(null);
   const targetSelectId = useId();
-
-  useEffect(() => {
-    setTargetBindingId(defaultBindingCompareTargetId(peers));
-  }, [peers]);
 
   const comparison = useMemo(
     () =>

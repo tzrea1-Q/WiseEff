@@ -1,3 +1,4 @@
+import { useScopeKey } from "@/hooks/useScopeKey";
 import { changeCenterHref } from "@/domain/parameters/changeCenterUrl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createDefaultApiClient } from "@/infrastructure/http/defaultApiClient";
@@ -19,10 +20,17 @@ type Kind = keyof typeof labels;
 type Work = { id: string; kind: Kind; projectId: string; projectName: string; platformNames?: string[]; title: string; responsibleUserId: string | null; responsibleUserName: string | null; pending: boolean; version: string; historicalAttribution: HistoricalAttribution; candidates: Array<{ id: string; name: string }> };
 const originalAuthor = (item: Work) => historicalIdentityLabel(item.historicalAttribution.actors[item.kind === "source-draft" ? "created_by_user_id" : item.kind.endsWith("draft") ? "user_id" : "submitter_user_id"]);
 
-export function OrganizationProjectHandoverPanel({ organizationId, currentUserId, pendingOnly, onNavigate, refreshSignal, hideEmpty = false, onVisibleCountChange, readOnly = false, allowAssignment = !readOnly }: {
+type OrganizationProjectHandoverPanelProps = {
   organizationId?: string; currentUserId: string; pendingOnly: boolean; onNavigate: (path: string) => void; refreshSignal: number;
   hideEmpty?: boolean; onVisibleCountChange?: (count: number | null) => void; readOnly?: boolean; allowAssignment?: boolean;
-}) {
+};
+
+export function OrganizationProjectHandoverPanel(props: OrganizationProjectHandoverPanelProps) {
+  const key = useScopeKey(props.organizationId, props.currentUserId, props.readOnly ?? false, props.allowAssignment);
+  return <OrganizationProjectHandoverPanelContent key={key} {...props} />;
+}
+
+function OrganizationProjectHandoverPanelContent({ organizationId, currentUserId, pendingOnly, onNavigate, refreshSignal, hideEmpty = false, onVisibleCountChange, readOnly = false, allowAssignment = !readOnly }: OrganizationProjectHandoverPanelProps) {
   const client = useMemo(() => createDefaultApiClient({ organizationId }), [organizationId]);
   const projectPath = useProjectPath();
   const projectLabel = (work: Work) => projectPath(work.projectId, work.projectName, work.platformNames);
@@ -30,15 +38,20 @@ export function OrganizationProjectHandoverPanel({ organizationId, currentUserId
   const [loading, setLoading] = useState(true);
   const [attempt, setAttempt] = useState(0), [assignment, setAssignment] = useState<Work | null>(null), [successor, setSuccessor] = useState("");
   const [continueAfter, setContinueAfter] = useState(false), [saving, setSaving] = useState(false), [assignmentError, setAssignmentError] = useState("");
-  const [continuation, setContinuation] = useState<Work | null>(null);
-  const generation = useRef(0);
-  const reload = () => setAttempt(value => value + 1);
+  const continuation = useRef<Work | null>(null);
+  const [previousRefresh, setPreviousRefresh] = useState(refreshSignal);
+  if (previousRefresh !== refreshSignal) {
+    setPreviousRefresh(refreshSignal);
+    setError("");
+    setLoading(true);
+  }
+  const reload = () => { setError(""); setLoading(true); setAttempt(value => value + 1); };
   useEffect(() => {
-    const current = ++generation.current; setError(""); setLoading(true);
-    void client.get<{ items: Work[] }>("/api/v1/organization/project-handovers").then(result => { if (generation.current === current) setItems(result.items); })
-      .catch((failure: unknown) => { if (generation.current === current) setError(presentError(failure, "项目交接清单加载失败。")); })
-      .finally(() => { if (generation.current === current) setLoading(false); });
-    return () => { generation.current++; };
+    let cancelled = false;
+    void client.get<{ items: Work[] }>("/api/v1/organization/project-handovers").then(result => { if (!cancelled) setItems(result.items); })
+      .catch((failure: unknown) => { if (!cancelled) setError(presentError(failure, "项目交接清单加载失败。")); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
   }, [client, attempt, refreshSignal]);
   const navigate = useCallback(async (item: Work) => {
     if (item.kind === "source-draft") {
@@ -49,11 +62,13 @@ export function OrganizationProjectHandoverPanel({ organizationId, currentUserId
     onNavigate(withOrganizationScope(item.kind.endsWith("draft") ? `/parameters?${params}` : changeCenterHref("review", Object.fromEntries(params)), organizationId));
   }, [onNavigate, organizationId]);
   useEffect(() => {
-    if (continuation && !saving && !assignment) {
-      setContinuation(null);
-      void navigate(continuation);
+    // Wait for the saving guard to close before navigating to the draft.
+    if (continuation.current && !saving && !assignment) {
+      const item = continuation.current;
+      continuation.current = null;
+      void navigate(item);
     }
-  }, [continuation, saving, assignment, navigate]);
+  }, [saving, assignment, navigate]);
   const openAssignment = (item: Work, takeOver = false) => {
     setAssignment(item); setSuccessor(takeOver ? currentUserId : item.responsibleUserId ?? "");
     setContinueAfter(takeOver); setAssignmentError("");
@@ -64,7 +79,7 @@ export function OrganizationProjectHandoverPanel({ organizationId, currentUserId
     setSaving(true); setAssignmentError("");
     try {
       await client.patch(`/api/v1/organization/project-handovers/${assignment.kind}/${encodeURIComponent(assignment.id)}`, { responsibleUserId: successor || null, expectedVersion: assignment.version });
-      setAssignment(null); reload(); if (continueAfter) setContinuation(assignment);
+      setAssignment(null); reload(); if (continueAfter) continuation.current = assignment;
     } catch (failure) { setAssignmentError(presentError(failure, "项目交接失败，请刷新后重试。")); }
     finally { setSaving(false); }
   };

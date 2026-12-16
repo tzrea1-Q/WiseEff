@@ -70,7 +70,26 @@ export type CatalogOrganizationSurfaceProps = {
   taskContent?: ReactNode;
 };
 
-export function CatalogOrganizationSurface({
+// Handoffs can arrive before navigation finishes. Subscribe before draining the owner-specific buffer.
+function subscribeToHandoff<T>(
+  subscribe: (listener: () => void) => () => void,
+  take: () => T | undefined,
+  receive: (value: T) => void,
+) {
+  const drain = () => {
+    const value = take();
+    if (value !== undefined) receive(value);
+  };
+  const unsubscribe = subscribe(drain);
+  drain();
+  return unsubscribe;
+}
+
+export function CatalogOrganizationSurface(props: CatalogOrganizationSurfaceProps) {
+  return <CatalogOrganizationSession key={JSON.stringify([props.currentPersonId, props.organizationId])} {...props} />;
+}
+
+function CatalogOrganizationSession({
   catalog,
   runtimeMode,
   governance,
@@ -96,9 +115,17 @@ export function CatalogOrganizationSurface({
   const cleanupGeneration = useRef(0);
   const pendingCleanup = definitionDeletionAllowed && cleanupState.key === cleanupKey ? cleanupState.entries : [];
   const cleanupError = definitionDeletionAllowed && cleanupState.key === cleanupKey ? cleanupState.error : "";
+  const [previousCleanup, setPreviousCleanup] = useState({ catalog, definitionDeletionAllowed, cleanupEpoch });
+  if (previousCleanup.catalog !== catalog || previousCleanup.definitionDeletionAllowed !== definitionDeletionAllowed
+    || previousCleanup.cleanupEpoch !== cleanupEpoch) {
+    if (previousCleanup.catalog !== catalog || !definitionDeletionAllowed) {
+      setCleanupState({ key: "", entries: [], error: "" });
+    }
+    setPreviousCleanup({ catalog, definitionDeletionAllowed, cleanupEpoch });
+    setCleanupRetry({ key: cleanupKey, definitionId: "", error: "" });
+  }
   useEffect(() => {
     const generation = ++cleanupGeneration.current;
-    setCleanupRetry({ key: cleanupKey, definitionId: "", error: "" });
     if (definitionDeletionAllowed && catalog.listDefinitionErasures) {
       void catalog.listDefinitionErasures().then(({ items }) => {
         if (generation === cleanupGeneration.current) setCleanupState({ key: cleanupKey, entries: items, error: "" });
@@ -115,13 +142,12 @@ export function CatalogOrganizationSurface({
   const registrationAllowed = mayRegisterInOrganization(actor, sessionPermissions, undefined, reviewActor);
   const [batchEntry, setBatchEntry] = useState<BatchRegistrationEntry | null>(null);
   const [batchEpoch, setBatchEpoch] = useState(0);
-  const [batchHandoffEpoch, setBatchHandoffEpoch] = useState(0);
-  useEffect(() => onBatchRegistrationHandoff(() => setBatchHandoffEpoch((value) => value + 1)), []);
   useEffect(() => {
     if (!registrationAllowed || !organizationId) return;
-    const handoff = takeBatchRegistrationHandoff(organizationId, currentPersonId);
-    if (handoff) { setBatchEntry(handoff); setBatchEpoch((value) => value + 1); }
-  }, [batchHandoffEpoch, registrationAllowed, organizationId, currentPersonId]);
+    return subscribeToHandoff(onBatchRegistrationHandoff,
+      () => takeBatchRegistrationHandoff(organizationId, currentPersonId),
+      (entry) => { setBatchEntry(entry); setBatchEpoch((value) => value + 1); });
+  }, [registrationAllowed, organizationId, currentPersonId]);
   const anchor = parseCatalogUrlAnchor(search);
   const reviewQueueRequested = new URLSearchParams(search).get("review") === "open";
   const [domainState, setDomainState] = useState<CatalogDomainState | null>(null);
@@ -129,8 +155,6 @@ export function CatalogOrganizationSurface({
   const [importOpen, setImportOpen] = useState(false);
   const [claimedOwnersOpen, setClaimedOwnersOpen] = useState(false);
   const [importDocument, setImportDocument] = useState<string | undefined>();
-  const [handoffEpoch, setHandoffEpoch] = useState(0);
-  useEffect(() => onDefinitionImportHandoff(() => setHandoffEpoch((value) => value + 1)), []);
   const [actionRegistrationId, setActionRegistrationId] = useState<string | null>(null);
   const [surfaceEpoch, setSurfaceEpoch] = useState(0);
   const [deletionOpen, setDeletionOpen] = useState(false);
@@ -144,9 +168,12 @@ export function CatalogOrganizationSurface({
   const [publicationSurface, setPublicationSurface] = useState<PublicationSurfaceItem | null>(null);
   const [publicationSurfaceLoad, setPublicationSurfaceLoad] = useState<"loading" | "ready" | "error">("loading");
   const definitionCreationRequested = anchor.createDefinition === true;
-  useEffect(() => {
-    if (definitionCreationRequested && publicationSurface?.authoringAllowed && domainState) setAction("preview-publication");
-  }, [definitionCreationRequested, publicationSurface?.authoringAllowed, domainState]);
+  const openCreation = Boolean(definitionCreationRequested && publicationSurface?.authoringAllowed && domainState);
+  const [previousCreation, setPreviousCreation] = useState(false);
+  if (previousCreation !== openCreation) {
+    setPreviousCreation(openCreation);
+    if (openCreation) setAction("preview-publication");
+  }
   const [lifecycle, setLifecycle] = useState<{
     intent: DefinitionLifecycleIntent;
     mode: "single" | "batch";
@@ -161,14 +188,20 @@ export function CatalogOrganizationSurface({
     && sessionPermissions.includes("catalog:review-high-risk");
   useEffect(() => {
     if (importOpen || !canImportDefinitions || !organizationId) return;
-    const document = takeDefinitionImportHandoff(organizationId, currentPersonId);
-    if (document !== undefined) { setImportDocument(document); setImportOpen(true); }
-  }, [handoffEpoch, importOpen, canImportDefinitions, organizationId, currentPersonId]);
-  useEffect(() => { setReviewCount(undefined); }, [organizationId, catalogReleaseId]);
-
-  useEffect(() => {
+    return subscribeToHandoff(onDefinitionImportHandoff,
+      () => takeDefinitionImportHandoff(organizationId, currentPersonId),
+      (document) => { setImportDocument(document); setImportOpen(true); });
+  }, [importOpen, canImportDefinitions, organizationId, currentPersonId]);
+  const [previousRelease, setPreviousRelease] = useState(catalogReleaseId);
+  if (previousRelease !== catalogReleaseId) {
+    setPreviousRelease(catalogReleaseId);
+    setReviewCount(undefined);
+  }
+  const [previousReview, setPreviousReview] = useState({ id: anchor.reviewItemId, reviewQueueRequested });
+  if (previousReview.id !== anchor.reviewItemId || previousReview.reviewQueueRequested !== reviewQueueRequested) {
+    setPreviousReview({ id: anchor.reviewItemId, reviewQueueRequested });
     if (anchor.reviewItemId || reviewQueueRequested) setPendingWorkOpen(true);
-  }, [anchor.reviewItemId, reviewQueueRequested]);
+  }
   const subjectId = anchor.subjectId ?? "";
   const navigator = useCatalogNavigator({
     repository: catalog, moduleRegistry, organizationId, releaseId: anchor.catalogReleaseId, refreshEpoch: surfaceEpoch,

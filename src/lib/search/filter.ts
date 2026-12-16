@@ -1,5 +1,5 @@
 import { flattenSearchValues, tokenizeQuery } from "./normalize";
-import { KIND_SCORE, matchPreparedToken, prepareToken, prepareValue, type PreparedValue } from "./match";
+import { compileTokenFilter, KIND_SCORE, matchPreparedToken, prepareToken, prepareValue, type PreparedValue } from "./match";
 import type { FieldMatch, SearchHit, SearchOptions, SearchProfile } from "./types";
 
 type PreparedField = {
@@ -111,25 +111,33 @@ export function createSearchIndex<T>(items: readonly T[], profile: SearchProfile
 // Filter only, in input order. A large queue repeats project names, people
 // and statuses. Intern prepared values within this snapshot only.
 export function createOrderedFilter<T>(items: readonly T[], profile: SearchProfile<T>) {
-  const prepared = new Map<string, PreparedValue>();
+  const ids = new Map<string, number>();
+  const values: ReturnType<typeof prepareToken>[] = [];
   const documents = items.map(item => {
-    const values: PreparedValue[] = [];
+    const document: number[] = [];
     for (const field of profile.fields) {
       for (const text of flattenSearchValues(field.getValues(item))) {
-        let value = prepared.get(text);
-        if (!value) {
-          value = prepareValue(text);
-          prepared.set(text, value);
+        let id = ids.get(text);
+        if (id === undefined) {
+          id = values.length;
+          ids.set(text, id);
+          const value = prepareToken(text);
+          // A combining mark can recompose on the field-token normalization pass.
+          values.push(/\p{M}/u.test(value.normalized) ? prepareValue(text) : value);
         }
-        values.push(value);
+        document.push(id);
       }
     }
-    return values;
+    return document;
   });
   return (query: string) => {
-    const tokens = tokenizeQuery(query).map(prepareToken);
-    return items.filter((_, i) => tokens.every(token =>
-      documents[i].some(value => matchPreparedToken(token, value) !== null)));
+    let result = documents.map((_, i) => i);
+    for (const token of tokenizeQuery(query)) {
+      const matches = values.map(compileTokenFilter(token));
+      result = result.filter(i => documents[i].some(id => matches[id]));
+      if (!result.length) break;
+    }
+    return result.map(i => items[i]);
   };
 }
 

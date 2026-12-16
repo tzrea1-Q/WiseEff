@@ -2,7 +2,7 @@ import { Button } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
 import { CircleX } from "lucide-react";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
@@ -23,7 +23,12 @@ export type ModuleMoveDialogProps = {
 /**
  * Move a business category under another business parent (or to root).
  */
-export function ModuleMoveDialog({
+export function ModuleMoveDialog(props: ModuleMoveDialogProps) {
+  const { id, parentId } = props.module;
+  return <ModuleMoveForm key={JSON.stringify([id, parentId])} {...props} />;
+}
+
+function ModuleMoveForm({
   module,
   modules,
   busy = false,
@@ -49,11 +54,6 @@ export function ModuleMoveDialog({
     const allowed = new Set(modules.filter((candidate) => candidate.kind === "business").map((candidate) => candidate.id));
     return flat.filter((item) => allowed.has(item.id) && item.id !== module.id && !item.path.startsWith(blocked));
   }, [module.id, modules]);
-
-  useEffect(() => {
-    setParentId(module.parentId ?? "");
-    setConfirmDiscard(false);
-  }, [module.id, module.parentId]);
 
   return (
     <DesignProvider>

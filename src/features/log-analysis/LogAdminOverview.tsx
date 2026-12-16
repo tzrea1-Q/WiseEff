@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { SectionEmpty } from "@/components/common/SectionState";
 import { Button } from "antd";
 import { actionStyle } from "@/components/design-system/actionStyle";
@@ -46,7 +46,12 @@ export function LogAdminOverview({ logs, allLogs, timeWindow, feedback, feedback
   controls: ReactNode;
   onViewRecords: (filter: OverviewRecordFilter | null) => void;
 }) {
-  const metrics = deriveMetrics(logs, timeWindow, allLogs);
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const metrics = deriveMetrics(logs, timeWindow, allLogs, now);
   const complete = logs.filter((log) => log.status === "Complete");
   const quality = complete.filter((log) => log.confidence > 0);
   const review = quality.filter((log) => log.confidence < 90);
@@ -75,7 +80,7 @@ export function LogAdminOverview({ logs, allLogs, timeWindow, feedback, feedback
   const skills = Array.from(bySkill, ([id, group]) => ({
     id, ...group, helpful: share(group.helpful, group.feedbackCount)
   }));
-  const stalled = logs.filter((log) => log.status === "Processing" && Date.now() - Date.parse(log.updatedAtIso) > 10 * 60_000);
+  const stalled = logs.filter((log) => log.status === "Processing" && now.getTime() - Date.parse(log.updatedAtIso) > 10 * 60_000);
 
   return <DesignProvider><section aria-label="日志概览" data-testid="log-admin-overview" aria-busy={feedbackLoading} className="flex flex-col gap-4">
     <div className="flex flex-wrap items-center justify-between gap-2">{controls}</div>

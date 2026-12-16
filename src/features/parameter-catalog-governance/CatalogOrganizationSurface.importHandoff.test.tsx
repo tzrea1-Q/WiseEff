@@ -19,6 +19,23 @@ it("opens the pending handoff only after the authorized catalog surface is ready
   expect(publish).not.toHaveBeenCalled();
 });
 
+it("keeps a consumed handoff private across organization and user switches", async () => {
+  const ports = createMockCatalogPorts({ scenario: "ready" });
+  const ui = (organizationId: string, currentPersonId: string) => <CatalogOrganizationSurface {...ports}
+    actor="org-admin" sessionPermissions={["catalog:author"]} search="" organizationId={organizationId}
+    currentPersonId={currentPersonId} onAnchorChange={vi.fn()} />;
+  dispatchDefinitionImportHandoff({ organizationId: CATALOG_ORGANIZATION_ID, userId: "admin", document: "仅限原会话" });
+  const view = render(ui(CATALOG_ORGANIZATION_ID, "admin"));
+  expect(await screen.findByLabelText("Markdown 文档")).toHaveValue("仅限原会话");
+  for (const [org, user] of [["org_other", "admin"], [CATALOG_ORGANIZATION_ID, "other"], [CATALOG_ORGANIZATION_ID, "admin"]] as const) {
+    view.rerender(ui(org, user));
+    await screen.findByRole("button", { name: "批量导入定义" });
+    expect(screen.queryByLabelText("Markdown 文档")).not.toBeInTheDocument();
+  }
+  await userEvent.click(screen.getByRole("button", { name: "批量导入定义" }));
+  expect(await screen.findByLabelText("Markdown 文档")).toHaveValue("");
+});
+
 it("does not open or prefill for a user without author permission", async () => {
   const ports = createMockCatalogPorts({ scenario: "ready" });
   const view = render(<CatalogOrganizationSurface {...ports} actor="user" sessionPermissions={[]}

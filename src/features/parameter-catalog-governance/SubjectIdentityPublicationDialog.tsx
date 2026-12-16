@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import type { ParameterCatalogRepository } from "@/application/ports/ParameterCatalogRepository";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { SelectControl } from "@/components/common/SelectControl";
@@ -12,7 +12,7 @@ import type { SubjectIdentityChange, SubjectRulesImpact } from "../../../server/
 import { PublicationConfirmation } from "./PublicationConfirmation";
 import { publicationSurfaceAdvisory, type PublicationSurfaceItem } from "./publicationSurface";
 import { emptyPublicationDraft, publicationJobIsPending, publicationStatusCopy, publicationSuccessKind } from "./publicationState";
-import { usePublicationFlow } from "./usePublicationFlow";
+import { usePublicationFlow, usePublicationSessionKey } from "./usePublicationFlow";
 
 type Subject = CatalogSubjectResponse["item"];
 const identityActions = [
@@ -103,12 +103,19 @@ function SubjectRulesPreview({ rules, organizationId }: { rules: SubjectRulesImp
   </>;
 }
 
-export function SubjectIdentityPublicationDialog(props: {
+type SubjectIdentityPublicationDialogProps = {
   subject: Subject; subjects: readonly Subject[]; catalog: ParameterCatalogRepository;
   catalogReleaseId: string; currentPersonId: string; organizationId: string;
   surface: PublicationSurfaceItem | null;
   onClose: () => void; onRefreshEvidence: () => void | Promise<void>;
-}) {
+};
+
+export function SubjectIdentityPublicationDialog(props: SubjectIdentityPublicationDialogProps) {
+  const key = usePublicationSessionKey(props, props.subject.id);
+  return <SubjectIdentityPublicationDialogSession key={key} {...props} />;
+}
+
+function SubjectIdentityPublicationDialogSession(props: SubjectIdentityPublicationDialogProps) {
   const { subject, catalog, catalogReleaseId, surface } = props;
   const flow = usePublicationFlow({ ...props, subjectIdentityId: subject.id });
   const { candidate, pending, job, failure, confirm, setConfirm } = flow;
@@ -150,14 +157,15 @@ export function SubjectIdentityPublicationDialog(props: {
   const canPublish = surface?.reviewHighRiskAllowed === true && flow.candidateVerified && Boolean(impact)
     && !rules?.conflictCounts.length && !stale && !busy && !job;
 
+  const { stored, setCandidate } = flow;
+  const captureRestoreError = useEffectEvent(flow.captureError);
   useEffect(() => {
-    const stored = flow.restore(false, () => null);
     let active = true;
     if (stored) void catalog.getPublicationCandidate(stored.candidateId).then(({ item }) => {
-      if (active) flow.setCandidate(item);
-    }).catch(error => { if (active) flow.captureError(error); });
-    return () => { active = false; flow.stopPolling(); };
-  }, [catalog, props.currentPersonId, props.organizationId, subject.id]);
+      if (active) setCandidate(current => current?.id === stored.candidateId ? item : current);
+    }).catch(error => { if (active) captureRestoreError(error); });
+    return () => { active = false; };
+  }, [catalog, stored, setCandidate]);
 
   const preview = () => {
     if (!canPreview) return;

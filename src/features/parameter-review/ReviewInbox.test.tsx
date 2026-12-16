@@ -52,6 +52,10 @@ describe("unified review inbox", () => {
     fireEvent.change(screen.getByRole("searchbox", { name: "搜索审阅请求" }), { target: { value: "跨页搜索结果" } });
     expect(mounted()).toHaveLength(1);
     expect(mounted()[0]).toHaveAttribute("data-review-row-id", "change-9999");
+    fireEvent.change(screen.getByRole("searchbox", { name: "搜索审阅请求" }), { target: { value: "" } });
+    expect(mounted()).toHaveLength(50);
+    expect(mounted()[49]).toHaveAttribute("aria-selected", "true");
+    expect(mounted()[49]).toHaveAttribute("data-review-row-id", "change-9999");
   });
 
   it("uses personal submission language and gives an empty queue the full width", () => {

@@ -134,25 +134,16 @@ export function WorkbenchConflictArbitrationDock({
   const activeSourceGuard = sourceGuardFor(activeConflict);
   const guardedOpenConflict = openConflicts.find((conflict) => sourceGuardFor(conflict).blocked);
 
-  const onLocateRef = useRef(onLocateConflict);
-  onLocateRef.current = onLocateConflict;
   const lastLocatedIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!autoLocate || !activeConflict) return;
     if (lastLocatedIdRef.current === activeConflict.id) return;
     lastLocatedIdRef.current = activeConflict.id;
-    onLocateRef.current?.(activeConflict);
-  }, [activeConflict, autoLocate]);
+    onLocateConflict?.(activeConflict);
+  }, [activeConflict, autoLocate, onLocateConflict]);
 
-  useEffect(() => {
-    if (!controlled) {
-      setInternalIndex((current) => {
-        if (openConflicts.length === 0) return 0;
-        return Math.min(current, openConflicts.length - 1);
-      });
-    }
-  }, [controlled, openConflicts.length]);
+  if (!controlled && activeIndex !== internalIndex) setInternalIndex(activeIndex);
 
   const setActiveByIndex = (nextIndex: number) => {
     if (openConflicts.length === 0) {

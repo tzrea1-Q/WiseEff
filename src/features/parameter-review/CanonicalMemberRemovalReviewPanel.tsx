@@ -1,3 +1,5 @@
+import { useScopeKey } from "@/hooks/useScopeKey";
+import { useCurrentReviewScope } from "./useReviewScope";
 import { Button, Input, Tag } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
@@ -46,9 +48,7 @@ function proofMatchesRequest(request: MemberRequest): boolean {
     && proof.cohort.some((entry) => entry.fileId !== request.fileId);
 }
 
-export function CanonicalMemberRemovalReviewPanel({ projectId, repository, currentUserId, canReview = false,
-  mineOnly = false, initialRequestId, onSelectRequest, detailOnly = false, externalView,
-  onRequestsChanged, onBusyChange, refreshVersion = 0, users = [] }: {
+type CanonicalMemberRemovalReviewPanelProps = {
   projectId: string;
   repository?: ParameterCatalogRepository;
   currentUserId?: string;
@@ -62,12 +62,21 @@ export function CanonicalMemberRemovalReviewPanel({ projectId, repository, curre
   onBusyChange?: (busy: boolean) => void;
   refreshVersion?: number;
   users?: Array<{ id: string; name: string }>;
-}) {
+};
+
+export function CanonicalMemberRemovalReviewPanel(props: CanonicalMemberRemovalReviewPanelProps) {
+  const key = useScopeKey(props.projectId, props.currentUserId, props.repository, props.canReview, props.mineOnly, props.detailOnly, props.initialRequestId, props.externalView);
+  return <CanonicalMemberRemovalReviewPanelContent key={key} {...props} />;
+}
+
+function CanonicalMemberRemovalReviewPanelContent({ projectId, repository, currentUserId, canReview = false,
+  mineOnly = false, initialRequestId, onSelectRequest, detailOnly = false, externalView,
+  onRequestsChanged, onBusyChange, refreshVersion = 0, users = [] }: CanonicalMemberRemovalReviewPanelProps) {
   const [view, setView] = useState<View>(externalView ?? "pending");
   const tabsId = useId();
   const [items, setItems] = useState<MemberRequest[]>([]);
   const [selected, setSelected] = useState<MemberRequest | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     onBusyChange?.(busy);
@@ -81,51 +90,38 @@ export function CanonicalMemberRemovalReviewPanel({ projectId, repository, curre
   const [error, setError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
   const requestedRef = useRef(initialRequestId ?? null);
-  const mountedRef = useRef(false);
-  const scopeRef = useRef({ projectId, currentUserId });
-  const currentScope = () => mountedRef.current && scopeRef.current.projectId === projectId && scopeRef.current.currentUserId === currentUserId;
+  const currentScope = useCurrentReviewScope();
+  const selection = useRef(0);
   const userName = (id: string | null | undefined) => users.find((user) => user.id === id)?.name ?? (id ? "项目成员（姓名暂不可用）" : "未指派");
 
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => { mountedRef.current = false; };
-  }, []);
-
-  useEffect(() => { scopeRef.current = { projectId, currentUserId }; }, [projectId, currentUserId]);
-
-  useEffect(() => {
-    setRejectOpen(false);
-    setApproveOpen(false);
-    setWithdrawOpen(false);
-    setRejectReason("");
-  }, [initialRequestId, projectId, currentUserId, view]);
-
-  useEffect(() => {
-    if (externalView) {
-      requestedRef.current = initialRequestId ?? null;
-      setView(externalView);
+  const [previous, setPrevious] = useState({ view, reload, refreshVersion });
+  if (previous.view !== view || previous.reload !== reload || previous.refreshVersion !== refreshVersion) {
+    setPrevious({ view, reload, refreshVersion });
+    setLoading(true);
+    setItems([]);
+    setSelected(null);
+    setError(null);
+    if (previous.view !== view) {
+      setRejectOpen(false);
+      setApproveOpen(false);
+      setWithdrawOpen(false);
+      setRejectReason("");
     }
-  }, [externalView, initialRequestId]);
-
-  useEffect(() => {
-    requestedRef.current = initialRequestId ?? null;
-  }, [initialRequestId, projectId]);
+  }
 
   useEffect(() => {
     if (!repository?.listMemberRemovalRequests || !repository.getMemberRemovalRequest) return;
     let cancelled = false;
-    setLoading(true);
-    setSelected(null);
-    setError(null);
+    const ticket = ++selection.current;
     const requestedId = requestedRef.current ?? (detailOnly ? initialRequestId ?? null : null);
     void repository.listMemberRemovalRequests(projectId, {
       ...(view === "pending" ? { status: "pending" } : {}), mine: mineOnly
     }).then(async (response) => {
-      if (cancelled) return;
+      if (cancelled || ticket !== selection.current) return;
       const visible = response.items.filter((item) => view === "pending" ? item.status === "pending" : item.status !== "pending");
       const id = requestedId ?? visible[0]?.id;
       const detail = id ? (await repository.getMemberRemovalRequest!(projectId, id)).item : null;
-      if (cancelled) return;
+      if (cancelled || ticket !== selection.current) return;
       if (detail && (detail.id !== id || detail.projectId !== projectId)) {
         throw new Error("请求详情与当前选择不一致，已阻止显示。");
       }
@@ -138,7 +134,7 @@ export function CanonicalMemberRemovalReviewPanel({ projectId, repository, curre
       if (detail && proofMatchesRequest(detail)) setBlocked(false);
       requestedRef.current = null;
     }).catch((cause) => {
-      if (!cancelled) {
+      if (!cancelled && ticket === selection.current) {
         setItems([]);
         setSelected(null);
         setError(presentError(cause, "加载配置文件移除请求失败，请刷新重试。"));
@@ -158,7 +154,8 @@ export function CanonicalMemberRemovalReviewPanel({ projectId, repository, curre
     setReload((value) => value + 1);
   };
   const select = async (id: string) => {
-    if (busy) return;
+    if (busy || loading) return;
+    const ticket = ++selection.current;
     setRejectOpen(false);
     setApproveOpen(false);
     setWithdrawOpen(false);
@@ -167,14 +164,14 @@ export function CanonicalMemberRemovalReviewPanel({ projectId, repository, curre
     setSelected(null);
     try {
       const detail = (await repository.getMemberRemovalRequest!(projectId, id)).item;
-      if (!currentScope()) return;
+      if (!currentScope() || ticket !== selection.current) return;
       if (detail.id !== id || detail.projectId !== projectId) throw new Error("请求详情与当前选择不一致，已阻止显示。");
       if (!proofMatchesRequest(detail)) throw new Error("文件快照或来源证明不完整，暂不能审核。");
       setSelected(detail);
       setBlocked(false);
       onSelectRequest?.(id);
     } catch (cause) {
-      if (currentScope()) setError(presentError(cause, "读取配置文件移除证明失败。"));
+      if (currentScope() && ticket === selection.current) setError(presentError(cause, "读取配置文件移除证明失败。"));
     }
   };
   const refreshDecision = async () => {

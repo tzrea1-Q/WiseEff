@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 
 import type { ParameterCatalogRepository } from "@/application/ports/ParameterCatalogRepository";
 import type {
@@ -21,6 +21,18 @@ import {
 type Candidate = CatalogPublicationCandidateResponse["item"];
 type Job = CatalogPublicationJobResponse["item"];
 
+/** A repository or identity change starts a fresh dialog, while a release change preserves edits. */
+export function usePublicationSessionKey(
+  { catalog, organizationId, currentPersonId }: {
+    catalog: ParameterCatalogRepository; organizationId: string; currentPersonId: string;
+  },
+  ...context: unknown[]
+) {
+  const [owner, setOwner] = useState({ catalog, version: 0 });
+  if (owner.catalog !== catalog) setOwner({ catalog, version: owner.version + 1 });
+  return JSON.stringify([organizationId, currentPersonId, owner.version, ...context]);
+}
+
 /** Shared lifecycle for freezing, confirming, publishing and restoring publication jobs. */
 export function usePublicationFlow(input: {
   catalog: ParameterCatalogRepository;
@@ -28,6 +40,8 @@ export function usePublicationFlow(input: {
   currentPersonId: string;
   organizationId: string;
   claimedOwners?: boolean;
+  markdownImport?: boolean;
+  fingerprint?: (record: StoredPublicationJob) => string;
   subjectIdentityId?: string;
   createIdempotencyKey?: () => string;
   onCompleted?: () => void;
@@ -36,11 +50,28 @@ export function usePublicationFlow(input: {
   const { catalog, catalogReleaseId, currentPersonId, organizationId } = input;
   const gateRef = useRef<PublicationSubmitGate>(createPublicationSubmitGate());
   const completedRef = useRef(false);
-  const [candidate, setCandidate] = useState<Candidate | null>(null);
+  const active = useRef(false);
+  const [stored] = useState(() => {
+    const record = readStoredPublicationJob({ userId: currentPersonId, organizationId });
+    if (!record || Boolean(record.markdownImport) !== Boolean(input.markdownImport)
+      || Boolean(record.claimedOwners) !== Boolean(input.claimedOwners)
+      || record.subjectIdentityId !== input.subjectIdentityId) return null;
+    return record;
+  });
+  const [candidate, setCandidate] = useState<Candidate | null>(() => stored ? {
+      id: stored.candidateId, expectedBaseReleaseId: stored.catalogReleaseId,
+      expectedBaseReleaseDigest: "", riskClass: "low",
+      impactSummary: { addedDefinitionCount: 1, changedDefinitionCount: 0, addedSubjectCount: 0,
+        ...(Array.isArray(stored.addedSubjectIds) ? { addedSubjectIds: stored.addedSubjectIds.filter((id): id is string => typeof id === "string") } : {}) },
+      capabilityContract: { revision: "", allowListId: "" },
+  } : null);
   const [candidateVerified, setCandidateVerified] = useState(false);
-  const [previewFingerprint, setPreviewFingerprint] = useState<string | null>(null);
-  const [job, setJob] = useState<Job | null>(null);
-  const [idempotencyKey, setIdempotencyKey] = useState<string | null>(null);
+  const [previewFingerprint, setPreviewFingerprint] = useState<string | null>(() => stored ? input.fingerprint?.(stored) ?? null : null);
+  const [job, setJob] = useState<Job | null>(() => stored ? {
+      id: stored.jobId, candidateId: stored.candidateId, status: "queued", attemptCount: 0,
+      effective: false, isCurrent: false, currentness: null, failure: null,
+  } : null);
+  const [idempotencyKey, setIdempotencyKey] = useState<string | null>(stored?.idempotencyKey ?? null);
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<"preview" | "publish" | null>(null);
@@ -49,7 +80,9 @@ export function usePublicationFlow(input: {
     setJob(next);
     if (publicationSuccessKind(next) && !completedRef.current) {
       completedRef.current = true;
-      clearStoredPublicationJob();
+      if (readStoredPublicationJob({ userId: currentPersonId, organizationId })?.jobId === next.id) {
+        clearStoredPublicationJob();
+      }
       input.onCompleted?.();
       void Promise.resolve().then(() => input.onRefreshEvidence?.())
         .catch((error: unknown) => setFailure(publicationFailureCopy(error)));
@@ -69,28 +102,14 @@ export function usePublicationFlow(input: {
     setFailure(null);
     setConfirm(null);
   };
-  const restore = (markdownImport: boolean, fingerprint: (stored: StoredPublicationJob) => string | null) => {
-    reset();
-    const stored = readStoredPublicationJob({ userId: currentPersonId, organizationId });
-    if (!stored || Boolean(stored.markdownImport) !== markdownImport
-      || Boolean(stored.claimedOwners) !== Boolean(input.claimedOwners)
-      || stored.subjectIdentityId !== input.subjectIdentityId) return null;
-    setCandidate({
-      id: stored.candidateId, expectedBaseReleaseId: stored.catalogReleaseId,
-      expectedBaseReleaseDigest: "", riskClass: "low",
-      impactSummary: { addedDefinitionCount: 1, changedDefinitionCount: 0, addedSubjectCount: 0,
-        ...(Array.isArray(stored.addedSubjectIds) ? { addedSubjectIds: stored.addedSubjectIds.filter((id): id is string => typeof id === "string") } : {}) },
-      capabilityContract: { revision: "", allowListId: "" },
-    });
-    setJob({
-      id: stored.jobId, candidateId: stored.candidateId, status: "queued", attemptCount: 0,
-      effective: false, isCurrent: false, currentness: null, failure: null,
-    });
-    setPreviewFingerprint(fingerprint(stored));
-    setIdempotencyKey(stored.idempotencyKey);
-    startPolling(stored.jobId);
-    return stored;
-  };
+  const resumeJob = useEffectEvent((jobId: string) => startPolling(jobId));
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => { active.current = false; stopPolling(); };
+  }, [stopPolling]);
+  useEffect(() => {
+    if (stored) resumeJob(stored.jobId);
+  }, [stored]);
   const captureError = (error: unknown) => {
     const reason = error instanceof WiseEffApiError ? catalogFailureReason(error) : null;
     if (reason === "needs-rebase") {
@@ -111,10 +130,13 @@ export function usePublicationFlow(input: {
     fingerprint: string,
     onError: (error: unknown) => void,
   ) => {
-    if (!gateRef.current.begin()) return;
+    const gate = gateRef.current;
+    if (!active.current || !gate.begin()) return;
     setPending(true);
     try {
-      setCandidate(await request());
+      const next = await request();
+      if (!active.current || gate !== gateRef.current) return;
+      setCandidate(next);
       completedRef.current = false;
       setCandidateVerified(true);
       setPreviewFingerprint(fingerprint);
@@ -122,11 +144,13 @@ export function usePublicationFlow(input: {
       setIdempotencyKey(null);
       setFailure(null);
     } catch (error) {
-      onError(error);
+      if (active.current && gate === gateRef.current) onError(error);
     } finally {
-      gateRef.current.finish();
-      setPending(false);
-      setConfirm(null);
+      gate.finish();
+      if (active.current && gate === gateRef.current) {
+        setPending(false);
+        setConfirm(null);
+      }
     }
   };
   const publish = async (
@@ -134,7 +158,8 @@ export function usePublicationFlow(input: {
     markdownImport: boolean,
     onError: (error: unknown) => void,
   ) => {
-    if (!candidate || !gateRef.current.begin()) return;
+    const gate = gateRef.current;
+    if (!active.current || !candidate || !gate.begin()) return;
     setPending(true);
     const key = idempotencyKey ?? (input.createIdempotencyKey ?? createGovernanceIdempotencyKey)();
     setIdempotencyKey(key);
@@ -142,6 +167,7 @@ export function usePublicationFlow(input: {
       const published = await catalog.publishPublicationCandidate(
         candidate.id, { idempotencyKey: key }, { catalogReleaseId },
       );
+      if (!active.current || gate !== gateRef.current) return;
       writeStoredPublicationJob({
         jobId: published.item.id, candidateId: candidate.id, catalogReleaseId,
         userId: currentPersonId, organizationId, draft,
@@ -154,16 +180,18 @@ export function usePublicationFlow(input: {
       if (publicationJobIsPending(published.item)) startPolling(published.item.id);
       setFailure(null);
     } catch (error) {
-      onError(error);
+      if (active.current && gate === gateRef.current) onError(error);
     } finally {
-      gateRef.current.finish();
-      setPending(false);
-      setConfirm(null);
+      gate.finish();
+      if (active.current && gate === gateRef.current) {
+        setPending(false);
+        setConfirm(null);
+      }
     }
   };
   return {
     candidate, setCandidate, candidateVerified, setCandidateVerified, previewFingerprint, setPreviewFingerprint,
     job, setJob, idempotencyKey, setIdempotencyKey, pending, setPending, failure: failure ?? pollFailure, setFailure,
-    confirm, setConfirm, gateRef, stopPolling, pollJob, pollFailure, reset, restore, preview, publish, captureError,
+    confirm, setConfirm, gateRef, stopPolling, pollJob, pollFailure, reset, stored, preview, publish, captureError,
   };
 }

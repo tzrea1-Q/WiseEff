@@ -1,3 +1,4 @@
+import { useScopeKey } from "@/hooks/useScopeKey";
 import { formatKnowledgePageLabel, knowledgeEntryHref } from "@/domain/knowledge/citations";
 import { SelectControl } from "@/components/common/SelectControl";
 import { ProjectSelectControl } from "@/components/common/ProjectTree";
@@ -59,6 +60,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -115,24 +117,33 @@ function createEmptyLogRecord(): LogRecord {
   };
 }
 
-export function LogsPage({ state, dispatch, onNavigate, search, logActions, runtime, knowledgeCapability, sessionPermissions, canOpenKnowledge = true, canOpenParameters = true }: PageProps) {
+export function LogsPage(props: PageProps) {
+  const repository = props.runtime?.logAnalysisRepository;
+  // Upload files, confirmations and receipts belong only to the originating session.
+  const scope = useScopeKey(repository, props.state.currentUserId,
+    props.runtime?.operatingOrganizationId ?? props.organizationId ?? new URLSearchParams(props.search).get("organizationId"));
+  return <LogsWorkspace key={scope} {...props} />;
+}
+
+function LogsWorkspace({ state, dispatch, onNavigate, search, logActions, runtime, knowledgeCapability, sessionPermissions, canOpenKnowledge = true, canOpenParameters = true }: PageProps) {
   const knowledgeRepository = runtime?.knowledgeRepository;
   const logRepository = runtime?.logAnalysisRepository;
   const canViewTrace = sessionPermissions ? sessionPermissions.includes("logs:admin-domains") : canPerform(state.activeRoleId, "logs.admin-domains");
-  const [selectedLogDetail, setSelectedLogDetail] = useState<{ summary: LogRecord; record: LogRecord } | null>(null);
-  const [selectedLogId, setSelectedLogId] = useState(() => {
-    // Deep link: /logs?logId=<id> (the target of 复制链接) restores the selection.
-    const requested = new URLSearchParams(window.location.search).get("logId");
-    if (requested && state.logs.some((log) => log.id === requested)) {
-      return requested;
-    }
-    return state.logs[0]?.id ?? "";
-  });
+  const [pendingLink, setPendingLink] = useState(() => new URLSearchParams(window.location.search).get("logId"));
+  const [selectedLogId, setSelectedLogId] = useState(state.logs[0]?.id ?? "");
+  const [previousCount, setPreviousCount] = useState(state.logs.length);
   const [uploadDialogOpen, setUploadDialogOpen] = useState(false);
   const [deletionLogId, setDeletionLogId] = useState<string | null>(null);
   const [pendingDeletions, setPendingDeletions] = useState<LogDeletionStatus[]>([]);
   const [deletionReceiptError, setDeletionReceiptError] = useState("");
   const [receiptRefresh, setReceiptRefresh] = useState(0);
+  // A purge may finish after a refresh or a scope change. Only update the
+  // currently mounted workspace, preserving any logs added since confirmation.
+  const committedLogs = useRef<typeof state.logs | null>(null);
+  useLayoutEffect(() => {
+    committedLogs.current = state.logs;
+    return () => { committedLogs.current = null; };
+  }, [state.logs]);
   const [retryPending, setRetryPending] = useState(false);
   const [retryError, setRetryError] = useState<{ logId: string; message: string } | null>(null);
   const [uploadLogDomains, setUploadLogDomains] = useState<LogDomain[]>([]);
@@ -153,9 +164,18 @@ export function LogsPage({ state, dispatch, onNavigate, search, logActions, runt
   const [viewer, setViewer] = useState<{ file: string; lines: number[] } | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [activeMatchIndex, setActiveMatchIndex] = useState(0);
-  const [liveMessage, setLiveMessage] = useState("");
   const searchInputRef = useRef<HTMLInputElement | null>(null);
-  const prevLogCount = useRef(state.logs.length);
+  // Hydration may deliver a copied link's record after mount. Give it
+  // priority over the usual selection of the newest upload.
+  if (pendingLink && state.logs.some((log) => log.id === pendingLink)) {
+    setSelectedLogId(pendingLink);
+    setPendingLink(null);
+  } else if (state.logs.length > previousCount) {
+    setSelectedLogId(state.logs[0].id);
+    setAuxTab("report");
+  }
+  if (state.logs.length !== previousCount) setPreviousCount(state.logs.length);
+
   const emptyLogRecord = useMemo(() => createEmptyLogRecord(), []);
   const selectedLog = state.logs.find((log) => log.id === selectedLogId) ?? state.logs[0];
 
@@ -170,6 +190,8 @@ export function LogsPage({ state, dispatch, onNavigate, search, logActions, runt
     return () => { active = false; };
   }, [logRepository, receiptRefresh]);
 
+  const detailRequest = useMemo(() => ({ selectedLog, logRepository }), [selectedLog, logRepository]);
+  const [selectedLogDetail, setSelectedLogDetail] = useState<{ request: typeof detailRequest; record: LogRecord } | null>(null);
   // The list contains summaries with empty evidence/raw lines. Hydrate only
   // the selected record; a list refresh or job update invalidates this detail.
   useEffect(() => {
@@ -177,12 +199,12 @@ export function LogsPage({ state, dispatch, onNavigate, search, logActions, runt
     let cancelled = false;
     logRepository.getLog(selectedLog.id).then((record) => {
       if (!cancelled && record?.id === selectedLog.id && record.status === selectedLog.status
-        && record.updatedAtIso >= selectedLog.updatedAtIso) setSelectedLogDetail({ summary: selectedLog, record });
+        && record.updatedAtIso >= selectedLog.updatedAtIso) setSelectedLogDetail({ request: detailRequest, record });
     }, (error: unknown) => {
       if (!cancelled) dispatch({ type: "ADD_NOTIFICATION", message: presentError(error, "日志详情加载失败，请稍后重试。") });
     });
     return () => { cancelled = true; };
-  }, [logRepository, selectedLog, dispatch]);
+  }, [detailRequest, logRepository, selectedLog, dispatch]);
 
   // A reload loses the upload/rerun job poll; resume the selected report from its summary.
   useEffect(() => {
@@ -211,28 +233,9 @@ export function LogsPage({ state, dispatch, onNavigate, search, logActions, runt
     return () => { cancelled = true; window.clearTimeout(timer); };
   }, [logRepository, selectedLog, dispatch]);
 
-  // API mode hydrates logs after mount, so a deep-linked id may not exist yet
-  // at first render; consume it once the record arrives.
-  const pendingDeepLinkLogIdRef = useRef<string | null>(
-    new URLSearchParams(window.location.search).get("logId")
-  );
-  useEffect(() => {
-    const wanted = pendingDeepLinkLogIdRef.current;
-    if (!wanted) {
-      return;
-    }
-    if (state.logs.some((log) => log.id === wanted)) {
-      setSelectedLogId(wanted);
-      pendingDeepLinkLogIdRef.current = null;
-      // The hydration that delivered this record must not trigger the
-      // newest-upload auto-selection below and override the deep link.
-      prevLogCount.current = state.logs.length;
-    }
-  }, [state.logs]);
-
   // Keep the address bar shareable (the 复制链接 target) without history spam.
   useEffect(() => {
-    if (!selectedLogId || !window.location.pathname.startsWith("/logs") || pendingDeepLinkLogIdRef.current) {
+    if (!selectedLogId || !window.location.pathname.startsWith("/logs") || pendingLink) {
       return;
     }
     const params = new URLSearchParams(window.location.search);
@@ -241,9 +244,9 @@ export function LogsPage({ state, dispatch, onNavigate, search, logActions, runt
     }
     params.set("logId", selectedLogId);
     window.history.replaceState(null, "", `${window.location.pathname}?${params.toString()}`);
-  }, [selectedLogId]);
+  }, [selectedLogId, pendingLink]);
   const hasActiveLog = Boolean(selectedLog);
-  const activeLog = selectedLogDetail && selectedLogDetail.summary === selectedLog ? selectedLogDetail.record : selectedLog ?? emptyLogRecord;
+  const activeLog = selectedLogDetail?.request === detailRequest ? selectedLogDetail.record : selectedLog ?? emptyLogRecord;
   const rawFile = activeLog.files?.find((file) => file.status === "analyzed");
   const rawFilePath = rawFile?.path ?? activeLog.fileName;
   const readViewerLines = useCallback(async (startLine: number, endLine: number) => {
@@ -280,19 +283,9 @@ export function LogsPage({ state, dispatch, onNavigate, search, logActions, runt
     }, []);
   }, [activeLog.rawLines, searchQuery]);
 
-  useEffect(() => {
-    if (state.logs.length > prevLogCount.current) {
-      setSelectedLogId(state.logs[0].id);
-      setAuxTab("report");
-    }
-    prevLogCount.current = state.logs.length;
-  }, [state.logs]);
-
-  // Reducer notifications render through the global AppToastLayer in both
-  // runtime modes (the API-mode inbox never receives ADD_NOTIFICATION), so no
-  // per-page bridge is needed here.
-
-  useEffect(() => {
+  const [viewerLogId, setViewerLogId] = useState(activeLog.id);
+  if (viewerLogId !== activeLog.id) {
+    setViewerLogId(activeLog.id);
     setSearchQuery("");
     setActiveMatchIndex(0);
     setHoveredEvidenceId(null);
@@ -300,7 +293,7 @@ export function LogsPage({ state, dispatch, onNavigate, search, logActions, runt
     setHoveredLine(null);
     setFocusedSignalLine(null);
     setViewer(null);
-  }, [activeLog.id]);
+  }
 
   useEffect(() => {
     if (auxTab !== "report" || focusedSignalLine === null) return;
@@ -309,31 +302,18 @@ export function LogsPage({ state, dispatch, onNavigate, search, logActions, runt
     row?.focus({ preventScroll: true });
   }, [auxTab, focusedSignalLine]);
 
-  useEffect(() => {
-    setLiveMessage(hasActiveLog ? `已切换到 ${activeLog.fileName}，${logStatusLabels[activeLog.status]}${activeLog.status === "Complete" ? `，置信度 ${formatPercent(activeLog.confidence)}` : ""}` : "暂无日志记录，请上传日志。");
-  }, [activeLog.confidence, activeLog.fileName, activeLog.id, activeLog.status, hasActiveLog]);
-
-  useEffect(() => {
+  const liveMessage = hasActiveLog ? `已切换到 ${activeLog.fileName}，${logStatusLabels[activeLog.status]}${activeLog.status === "Complete" ? `，置信度 ${formatPercent(activeLog.confidence)}` : ""}` : "暂无日志记录，请上传日志。";
+  const changeSearchQuery = (value: string) => {
+    setSearchQuery(value);
     setActiveMatchIndex(0);
-  }, [searchQuery]);
+  };
+  const lastMatch = Math.max(matchLines.length - 1, 0);
+  if (activeMatchIndex > lastMatch) setActiveMatchIndex(lastMatch);
 
-  useEffect(() => {
-    if (activeMatchIndex > Math.max(matchLines.length - 1, 0)) {
-      setActiveMatchIndex(Math.max(matchLines.length - 1, 0));
-    }
-  }, [activeMatchIndex, matchLines.length]);
-
-  useEffect(() => {
-    if (!pendingUpload) {
-      return;
-    }
-
-    const createdLog = state.logs.find((log) => !pendingUpload.previousLogIds.has(log.id));
-    if (createdLog) {
-      setPendingUpload(null);
-      setUploadDialogOpen(false);
-    }
-  }, [pendingUpload, state.logs]);
+  if (pendingUpload && state.logs.some((log) => !pendingUpload.previousLogIds.has(log.id))) {
+    setPendingUpload(null);
+    setUploadDialogOpen(false);
+  }
 
   useEffect(() => {
     const focusSearch = (event: KeyboardEvent) => {
@@ -487,7 +467,7 @@ export function LogsPage({ state, dispatch, onNavigate, search, logActions, runt
       setFeedbackPending(false);
     }
   };
-  const openUploadDialog = useCallback(() => setUploadDialogOpen(true), []);
+  const openUploadDialog = useCallback(() => setUploadDialogOpen(true), [setUploadDialogOpen]);
 
   useEffect(() => {
     if (!uploadDialogOpen || !logActions) {
@@ -526,7 +506,7 @@ export function LogsPage({ state, dispatch, onNavigate, search, logActions, runt
         throw error;
       }
     },
-    [dispatch, logActions, state.logs]
+    [dispatch, logActions, state.logs, setUploadDialogOpen]
   );
   const handleRetryLog = useCallback(() => {
     if (!logActions) {
@@ -548,7 +528,7 @@ export function LogsPage({ state, dispatch, onNavigate, search, logActions, runt
         setRetryError({ logId: activeLog.id, message: `${message}${error instanceof WiseEffApiError && error.requestId ? `（请求编号 ${error.requestId}）` : ""}` });
       })
       .finally(() => setRetryPending(false));
-  }, [activeLog.analysisQuestion, activeLog.id, logActions, retryPending]);
+  }, [activeLog.analysisQuestion, activeLog.id, logActions, retryPending, setUploadDialogOpen]);
 
   return (
     <DesignProvider><div className="logs-v2">
@@ -621,7 +601,7 @@ export function LogsPage({ state, dispatch, onNavigate, search, logActions, runt
         allFilesAvailable={Boolean(logRepository?.getLogLines)}
         onAnchor={(anchor) => {
           if (logRepository?.getLogLines) { setViewer({ file: anchor.file, lines: [anchor.line] }); return; }
-          setSearchQuery(""); setFocusedSignalLine(anchor.line); setAuxTab("report");
+          changeSearchQuery(""); setFocusedSignalLine(anchor.line); setAuxTab("report");
         }} />
         : auxTab === "files" ? <LogFilesTable log={activeLog} /> : <div className="logs-v2-main">
 
@@ -651,7 +631,7 @@ export function LogsPage({ state, dispatch, onNavigate, search, logActions, runt
                   onActiveMatchIndexChange={setActiveMatchIndex}
                   onClickLine={focusLineEvidence}
                   onHoverLine={setHoveredLine}
-                  onSearchQueryChange={setSearchQuery}
+                  onSearchQueryChange={changeSearchQuery}
                 />
                 <EvidenceChainPanel
                   loadSourceExcerpt={logRepository?.getSourceEvidence ? (evidenceId) => logRepository.getSourceEvidence!(activeLog.id, evidenceId) : undefined}
@@ -682,11 +662,13 @@ export function LogsPage({ state, dispatch, onNavigate, search, logActions, runt
         initialStatus={pendingDeletions.find((item) => item.logId === deletionLogId)}
         loadStatus={logRepository.getLogDeletionStatus} onClose={() => setDeletionLogId(null)}
         onDeleted={(item) => {
+          if (!committedLogs.current) return;
+          const remaining = committedLogs.current.filter((log) => log.id !== deletionLogId);
           setReceiptRefresh((value) => value + 1);
           setPendingDeletions((items) => [...items.filter((pending) => pending.logId !== item.logId), ...(item.objects === "pending" ? [item] : [])]);
           logActions?.forgetLog?.(deletionLogId);
-          dispatch({ type: "HYDRATE_LOG_RUNTIME", logs: state.logs.filter((log) => log.id !== deletionLogId) });
-          setSelectedLogId(state.logs.find((log) => log.id !== deletionLogId)?.id ?? "");
+          dispatch({ type: "HYDRATE_LOG_RUNTIME", logs: remaining });
+          setSelectedLogId(remaining[0]?.id ?? "");
           setSelectedLogDetail(null);
         }} /> : null}
       {casePrefill ? <AnalysisCaseDialog title="存为分析用例" initial={casePrefill} availableFiles={casePrefill.files}
@@ -831,24 +813,38 @@ function UploadLogDialog({
   const [selectionError, setSelectionError] = useState("");
   const [question, setQuestion] = useState("");
   const [selectedDomainId, setSelectedDomainId] = useState<string>(AUTO_LOG_SKILL_VALUE);
-  const [recommendation, setRecommendation] = useState<LogSkillRecommendations | null>(null);
-  const [recommending, setRecommending] = useState(false);
-  const manualSelection = useRef(false);
+  const recommendationRequest = useMemo(() => ({ selectedFiles, recommendationRepository }), [selectedFiles, recommendationRepository]);
+  const [recommendationResult, setRecommendationResult] = useState<{
+    request: typeof recommendationRequest; value: LogSkillRecommendations | null
+  } | null>(null);
+  const recommendation = recommendationResult?.request === recommendationRequest ? recommendationResult.value : null;
+  const recommending = selectedFiles.length > 0 && recommendationRepository?.recommendLogSkills && recommendationResult?.request !== recommendationRequest;
   const recommended = recommendation?.recommendations.find((item) => item.skillId === recommendation.recommendedSkillId);
   const recommendedDomain = domains.find((domain) => domain.id === recommended?.skillId);
   const resolvedDomainId = selectedDomainId === AUTO_LOG_SKILL_VALUE ? recommendedDomain?.id
     : selectedDomainId === UNCATEGORIZED_LOG_DOMAIN_VALUE ? undefined : selectedDomainId;
+  const manualSelection = selectedDomainId !== AUTO_LOG_SKILL_VALUE;
   const [sourceVersion, setSourceVersion] = useState("");
   const readySourceVersions = domains.find((domain) => domain.id === resolvedDomainId)?.readySourceVersions ?? [];
   const [supported, setSupported] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [projectId, setProjectId] = useState("");
-  const [bindings, setBindings] = useState<CatalogProtectedProjectBindingListResponse["items"]>([]);
-  const [bindingId, setBindingId] = useState("");
-  const [bindingLoading, setBindingLoading] = useState(false);
-  const [bindingError, setBindingError] = useState("");
   const [bindingRefresh, setBindingRefresh] = useState(0);
+  const projectRequest = useMemo(() => ({ parameterRepository, bindingRefresh }), [parameterRepository, bindingRefresh]);
+  const bindingRequest = useMemo(() => ({ projectRequest, parameterCatalogRepository, projectId }), [projectRequest, parameterCatalogRepository, projectId]);
+  const [projectResult, setProjectResult] = useState<{
+    request: typeof projectRequest; items: ProjectSummary[]; error?: string
+  } | null>(null);
+  const [bindingResult, setBindingResult] = useState<{
+    request: typeof bindingRequest; items: CatalogProtectedProjectBindingListResponse["items"]; error?: string
+  } | null>(null);
+  const [selection, setSelection] = useState<{ request: typeof bindingRequest; id: string } | null>(null);
+  const bindingId = selection?.request === bindingRequest ? selection.id : "";
+  const projects = projectResult?.request === projectRequest ? projectResult.items : [];
+  const bindings = bindingResult?.request === bindingRequest ? bindingResult.items : [];
+  const bindingLoading = Boolean(projectId && parameterRepository && bindingResult?.request !== bindingRequest);
+  const bindingError = (bindingResult?.request === bindingRequest && bindingResult.error)
+    || (projectResult?.request === projectRequest && projectResult.error);
   const binding = bindings.find((item) => item.projectId === projectId && item.id === bindingId);
   const relatedParameterPin: LogRelatedParameterPin | undefined = binding ? {
     kind: "canonical-pin", projectId, bindingId: binding.id,
@@ -857,57 +853,52 @@ function UploadLogDialog({
   const associationReady = !projectId || Boolean(!bindingLoading && !bindingError && relatedParameterPin);
 
   useEffect(() => {
+    const { recommendationRepository, selectedFiles } = recommendationRequest;
     const recommend = recommendationRepository?.recommendLogSkills;
-    setRecommendation(null);
-    if (!manualSelection.current) { setSelectedDomainId(AUTO_LOG_SKILL_VALUE); setSourceVersion(""); }
-    if (!recommend || !selectedFiles.length) { setRecommending(false); return; }
+    if (!recommend || !selectedFiles.length) return;
     const controller = new AbortController();
-    setRecommending(true);
+    const finish = (value: LogSkillRecommendations | null) => {
+      if (!controller.signal.aborted) setRecommendationResult({ request: recommendationRequest, value });
+    };
     // Advisory only: reading archives and scoring share a three-second deadline.
-    const timeout = window.setTimeout(() => { controller.abort(); setRecommending(false); }, 3000);
+    const timeout = window.setTimeout(() => { finish(null); controller.abort(); }, 3000);
     void readRecommendationHeads(selectedFiles, controller.signal)
       .then((files) => controller.signal.aborted ? null : recommend(files, controller.signal))
-      .then((result) => { if (!controller.signal.aborted) setRecommendation(result); })
-      .catch(() => {})
-      .finally(() => { if (!controller.signal.aborted) setRecommending(false); window.clearTimeout(timeout); });
+      .then(finish, () => finish(null))
+      .finally(() => window.clearTimeout(timeout));
     return () => { controller.abort(); window.clearTimeout(timeout); };
-  }, [selectedFiles, recommendationRepository]);
+  }, [recommendationRequest]);
 
   useEffect(() => {
+    const { parameterRepository } = projectRequest;
     if (!parameterRepository) return;
     let cancelled = false;
-    setBindingError("");
     void parameterRepository.listProjects().then((items) => {
-      if (!cancelled) setProjects(items);
+      if (!cancelled) setProjectResult({ request: projectRequest, items });
     }).catch((cause) => {
-      if (!cancelled) setBindingError(presentError(cause, "加载可关联项目失败；可以不关联参数上传。"));
+      if (!cancelled) setProjectResult({ request: projectRequest, items: [], error: presentError(cause, "加载可关联项目失败；可以不关联参数上传。") });
     });
     return () => { cancelled = true; };
-  }, [parameterRepository, bindingRefresh]);
+  }, [projectRequest]);
 
   useEffect(() => {
-    setBindings([]);
-    setBindingId("");
-    if (!projectId || !parameterRepository) {
-      setBindingLoading(false);
-      return;
-    }
+    const { projectRequest, parameterCatalogRepository, projectId } = bindingRequest;
+    if (!projectId || !projectRequest.parameterRepository) return;
     let cancelled = false;
-    setBindingLoading(true);
-    setBindingError("");
     void (parameterCatalogRepository?.listProtectedProjectBindings?.(projectId)
       ?? Promise.reject(new Error("Canonical binding reader unavailable"))).then(({ items }) => {
       if (cancelled) return;
-      setBindings(items.filter((item) =>
-        item.projectId === projectId && item.id && item.effectiveRevisionId && item.currentValueId));
+      setBindingResult({ request: bindingRequest, items: items.filter((item) =>
+        item.projectId === projectId && item.id && item.effectiveRevisionId && item.currentValueId) });
     }).catch((cause) => {
-      if (!cancelled) setBindingError(presentError(cause, "加载项目参数失败；请重试或取消关联。"));
-    }).finally(() => { if (!cancelled) setBindingLoading(false); });
+      if (!cancelled) setBindingResult({ request: bindingRequest, items: [], error: presentError(cause, "加载项目参数失败；请重试或取消关联。") });
+    });
     return () => { cancelled = true; };
-  }, [parameterRepository, parameterCatalogRepository, projectId, bindingRefresh]);
+  }, [bindingRequest]);
 
   const selectFiles = (files: File[]) => {
     setSelectedFiles(files);
+    if (!manualSelection) setSourceVersion("");
     const limitError = files.length > 2000 ? "文件数超过默认 2000 个上限，实际以服务端配置为准。"
       : files.reduce((sum, file) => sum + file.size, 0) > 100 * 1024 * 1024 ? "上传总大小超过默认 100 MiB 上限，实际以服务端配置为准。"
       : files.length > 1 && files.some((file) => /\.(gz|tgz|zip|tar)$/i.test(file.name)) ? "请选择多个文本文件或一个压缩包。"
@@ -924,9 +915,9 @@ function UploadLogDialog({
       return;
     }
     setUploading(true);
-    void Promise.resolve(onUpload(selectedFiles, supported, question, manualSelection.current ? resolvedDomainId : undefined, relatedParameterPin,
+    void Promise.resolve(onUpload(selectedFiles, supported, question, manualSelection ? resolvedDomainId : undefined, relatedParameterPin,
       readySourceVersions.includes(sourceVersion) ? sourceVersion : undefined,
-      manualSelection.current && !resolvedDomainId ? "generic" : undefined))
+      manualSelection && !resolvedDomainId ? "generic" : undefined))
       .catch((error) => setUploadError(presentError(error, "上传失败，请重试。")))
       .finally(() => setUploading(false));
   };
@@ -955,7 +946,6 @@ function UploadLogDialog({
             value={selectedDomainId}
             disabled={uploading}
             onValueChange={(value) => {
-              manualSelection.current = value !== AUTO_LOG_SKILL_VALUE;
               setSelectedDomainId(value);
               setSourceVersion("");
             }}
@@ -993,7 +983,7 @@ function UploadLogDialog({
               <div className="upload-question-field">
                 <label htmlFor="upload-parameter-binding">项目参数</label>
                 <SearchableSelectControl key={projectId} id="upload-parameter-binding" ariaLabel="项目参数" value={bindingId} disabled={uploading || bindingLoading}
-                  onValueChange={setBindingId}
+                  onValueChange={(id) => setSelection({ request: bindingRequest, id })}
                   options={[{ value: "", label: bindingLoading ? "正在加载参数…" : "请选择项目参数" }, ...bindings.map((item) => ({ value: item.id, label: item.displayName || "未命名参数" }))]} />
                 {!bindingLoading && !bindingError && !bindings.length ? <span>该项目暂无可关联的当前参数。</span> : null}
               </div>

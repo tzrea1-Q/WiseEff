@@ -1,3 +1,4 @@
+import { useScopeKey } from "@/hooks/useScopeKey";
 import { useEffect, useState } from "react";
 import { AdminListPage } from "@/components/layout/AdminListPage";
 import { SettingsLeaveGuard } from "@/components/layout/SettingsFormPage";
@@ -13,7 +14,14 @@ import { ListFilters } from "@/components/design-system/ListFilters";
 import { presentError } from "@/infrastructure/http/presentError";
 import type { OrganizationTeamDto, OrganizationTeamsClient } from "@/infrastructure/http/userGovernanceClient";
 
-export function OrganizationTeamsPage({ client, readOnly = false, search = "" }: { client?: OrganizationTeamsClient; readOnly?: boolean; search?: string }) {
+type OrganizationTeamsPageProps = { client?: OrganizationTeamsClient; readOnly?: boolean; search?: string };
+
+export function OrganizationTeamsPage(props: OrganizationTeamsPageProps) {
+  const key = useScopeKey(props.client, props.readOnly ?? false);
+  return <OrganizationTeamsPageContent key={key} {...props} />;
+}
+
+function OrganizationTeamsPageContent({ client, readOnly = false, search = "" }: OrganizationTeamsPageProps) {
   const [teams, setTeams] = useState<OrganizationTeamDto[]>([]), [users, setUsers] = useState<Awaited<ReturnType<OrganizationTeamsClient["listUsers"]>>>([]);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading"), [loadError, setLoadError] = useState(""), [attempt, setAttempt] = useState(0);
   const [editing, setEditing] = useState<{ kind: "create" | "rename" | "members"; team?: OrganizationTeamDto } | null>(null);
@@ -23,11 +31,15 @@ export function OrganizationTeamsPage({ client, readOnly = false, search = "" }:
   const memberId = new URLSearchParams(search).get("memberId");
   const [onlyMemberTeams, setOnlyMemberTeams] = useState(Boolean(memberId));
   const member = users.find((user) => user.id === memberId);
-  useEffect(() => { setOnlyMemberTeams(Boolean(memberId)); }, [memberId]);
+  const [previousMember, setPreviousMember] = useState(memberId);
+  if (previousMember !== memberId) {
+    setPreviousMember(memberId);
+    setOnlyMemberTeams(Boolean(memberId));
+  }
+  const reload = () => { setStatus("loading"); setLoadError(""); setAttempt(value => value + 1); };
   useEffect(() => {
     if (!client) return;
     let cancelled = false;
-    setStatus("loading"); setLoadError("");
     void Promise.all([client.listTeams(), client.listUsers()]).then(([nextTeams, nextUsers]) => {
       if (!cancelled) { setTeams(nextTeams); setUsers(nextUsers); setStatus("ready"); }
     }).catch((failure: unknown) => { if (!cancelled) { setLoadError(presentError(failure, "团队加载失败，请重试。")); setStatus("error"); } });
@@ -76,7 +88,7 @@ export function OrganizationTeamsPage({ client, readOnly = false, search = "" }:
         </Checkbox> : null}
       </ListFilters> : null}
       notice={<p className="member-details__hint">团队用于成员分组；加入或离开团队不会改变项目权限。</p>}
-      tableState={status === "loading" ? <SectionSkeleton label="正在加载团队" /> : status === "error" ? <SectionError message={loadError} onRetry={() => setAttempt((value) => value + 1)} /> : undefined}
+      tableState={status === "loading" ? <SectionSkeleton label="正在加载团队" /> : status === "error" ? <SectionError message={loadError} onRetry={reload} /> : undefined}
       table={{ ariaLabel: "组织团队", rows: visibleTeams, rowKey: (team) => team.id, columns: [
         { key: "name", header: "团队名称", render: (team) => <><strong>{team.name}</strong>{memberId ? <Tag>{team.memberIds.includes(memberId) ? "已加入" : "未加入"}</Tag> : null}</> },
         { key: "members", header: "成员", render: (team) => team.memberIds.length ? `${names(team).slice(0, 3).join("、")}${team.memberIds.length > 3 ? " 等" : " ·"} ${team.memberIds.length} 人` : <span className="member-list-meta">暂无成员</span> }

@@ -1,3 +1,4 @@
+import { useScopeKey } from "@/hooks/useScopeKey";
 import { useEffect, useState } from "react";
 import { SectionEmpty, SectionError, SectionSkeleton } from "@/components/common/SectionState";
 import { OverviewPage } from "@/components/layout/OverviewPage";
@@ -11,19 +12,25 @@ import { isWorkflowVisible, VISIBLE_WORKFLOWS, type WorkflowId } from "@/domain/
 import type { WorkflowPublicationView } from "@/application/workflow-publication/useWorkflowPublication";
 import { WorkflowPublicationNotice } from "@/components/layout/WorkflowPublicationNotice";
 
-export function OrganizationOverviewPanel({ load, onNavigate, organizationId, visibleWorkflows = VISIBLE_WORKFLOWS }: {
+type OrganizationOverviewPanelProps = {
   load?: () => Promise<OrganizationWorkspaceSummary>; onNavigate: (path: string) => void; organizationId?: string;
   visibleWorkflows?: readonly WorkflowId[];
-}) {
+};
+
+export function OrganizationOverviewPanel(props: OrganizationOverviewPanelProps) {
+  const key = useScopeKey(props.load, props.organizationId);
+  return <OrganizationOverviewPanelContent key={key} {...props} />;
+}
+
+function OrganizationOverviewPanelContent({ load, onNavigate, organizationId, visibleWorkflows = VISIBLE_WORKFLOWS }: OrganizationOverviewPanelProps) {
   const [summary, setSummary] = useState<OrganizationWorkspaceSummary | null>(null), [error, setError] = useState(""), [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let cancelled = false;
-    setSummary(null); setError("");
     void load?.().then(next => { if (!cancelled) setSummary(next); }).catch((failure: unknown) => { if (!cancelled) setError(presentError(failure, "无法加载组织概览，请重试。")); });
     return () => { cancelled = true; };
   }, [load, attempt]);
   if (!load) return <SectionEmpty message="组织概览需要连接真实 API。" />;
-  if (error) return <SectionError message={error} onRetry={() => setAttempt(value => value + 1)} />;
+  if (error) return <SectionError message={error} onRetry={() => { setError(""); setAttempt((value) => value + 1); }} />;
   if (!summary) return <SectionSkeleton label="正在加载组织概览" />;
   const go = (path: string) => onNavigate(withOrganizationScope(path, organizationId));
   const admin = summary.administration;

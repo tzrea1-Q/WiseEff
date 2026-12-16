@@ -1,3 +1,5 @@
+import { useScopeKey } from "@/hooks/useScopeKey";
+import { useCurrentReviewScope } from "./useReviewScope";
 import { Button, Input, Tag } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
@@ -173,7 +175,12 @@ function idempotencyKey(): string {
 }
 
 /** Canonical v2 review queue. It deliberately does not translate requests to legacy rounds or IDs. */
-export function CanonicalProjectValueReviewPanel({
+export function CanonicalProjectValueReviewPanel(props: CanonicalProjectValueReviewPanelProps) {
+  const key = useScopeKey(props.projectId, props.currentUserId, props.repository, props.canReview, props.mineOnly, props.allowBatchList, props.detailOnly, props.requestKind, props.initialRequestId, props.externalView);
+  return <CanonicalProjectValueReviewPanelContent key={key} {...props} />;
+}
+
+function CanonicalProjectValueReviewPanelContent({
   projectId,
   repository,
   canReview = true,
@@ -206,7 +213,7 @@ export function CanonicalProjectValueReviewPanel({
   const [batchSelected, setBatchSelected] = useState(false);
   const [batchRefresh, setBatchRefresh] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(listAvailable);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     onBusyChange?.(busy);
@@ -227,75 +234,53 @@ export function CanonicalProjectValueReviewPanel({
   const [conflictDecisionError, setConflictDecisionError] = useState<string | null>(null);
   const [staleRequestId, setStaleRequestId] = useState<string | null>(null);
   const deepLinkRequestRef = useRef<string | null>(initialRequestId ?? null);
-  const mountedRef = useRef(false);
-  const scopeRef = useRef({ projectId, currentUserId });
-  scopeRef.current = { projectId, currentUserId };
-  const isCurrentScope = () => mountedRef.current && scopeRef.current.projectId === projectId && scopeRef.current.currentUserId === currentUserId;
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => { mountedRef.current = false; };
-  }, []);
+  const isCurrentScope = useCurrentReviewScope();
   const userName = (id: string | null | undefined) => users.find((user) => user.id === id)?.name ?? (id ? "项目成员（姓名暂不可用）" : "未指派");
   const selected = batchSelected ? null : requests.find((request) => request.id === selectedId) ?? null;
   const selectedRequestId = selected?.id ?? null;
   const effectiveSelectedId = batchSelected ? batchRequest?.id ?? null : selected?.id ?? null;
   const selectionScope = effectiveSelectedId ? JSON.stringify([projectId, currentUserId, view, effectiveSelectedId]) : null;
-  // Exact-request refreshes temporarily clear loaded detail, but retain their explicit target.
-  const intendedRequestId = effectiveSelectedId ?? deepLinkRequestRef.current ?? initialRequestId ?? null;
-  const rejectionScope = intendedRequestId ? JSON.stringify([projectId, currentUserId, view, intendedRequestId]) : null;
+  const rejectionScope = selectionScope;
   const rejectReason = rejection && rejection.scope === rejectionScope ? rejection.reason : "";
   const approveOpen = Boolean(approveRequestScope && approveRequestScope === selectionScope);
   const rejectOpen = Boolean(rejectRequestScope && rejectRequestScope === selectionScope);
   const withdrawOpen = Boolean(withdrawRequestScope && withdrawRequestScope === selectionScope);
   const withdrawBlocked = Boolean(withdrawBlockedScope && withdrawBlockedScope === selectionScope);
   const batchWriteBlocked = Boolean(batchWriteBlockedScope && batchWriteBlockedScope === selectionScope);
-  useEffect(() => {
-    // A first-commit click may precede this passive effect; keep dialogs opened for this same scope.
-    setRejectRequestScope((scope) => scope === selectionScope ? scope : null);
-    setApproveRequestScope((scope) => scope === selectionScope ? scope : null);
-    setWithdrawRequestScope((scope) => scope === selectionScope ? scope : null);
-  }, [selectionScope]);
-  useEffect(() => {
-    setRejection((value) => value?.scope === rejectionScope ? value : null);
-  }, [rejectionScope]);
+  if (rejectRequestScope && rejectRequestScope !== selectionScope) setRejectRequestScope(null);
+  if (approveRequestScope && approveRequestScope !== selectionScope) setApproveRequestScope(null);
+  if (withdrawRequestScope && withdrawRequestScope !== selectionScope) setWithdrawRequestScope(null);
+  // While refreshing the exact same request there is temporarily no loaded detail.
+  if (rejection && selectionScope && rejection.scope !== selectionScope) setRejection(null);
   const canReviewSelected = Boolean(
     !mineOnly && canReview && currentUserId && selected && selected.submitterUserId !== currentUserId
       && (conflictDecisionState === "ordinary" || (conflictDecisionState === "ready"
         && selected.assignedToUserId === currentUserId))
   );
 
-  useEffect(() => {
-    setBusy(false);
-  }, [projectId, currentUserId]);
-
-  useEffect(() => {
-    if (externalView) {
-      deepLinkRequestRef.current = initialRequestId ?? null;
-      setView(externalView);
-    }
-  }, [externalView, initialRequestId]);
-
-  useEffect(() => {
-    deepLinkRequestRef.current = initialRequestId ?? null;
-    setStaleRequestId(null);
-    setSelectedId(null);
-  }, [initialRequestId, projectId, detailKind]);
-
-  useEffect(() => {
-    if (!canonicalRepository || !listAvailable) return;
-    let cancelled = false;
+  const [previous, setPrevious] = useState({ view, batchRefresh, refreshVersion, receipt: null as BatchRequest | null });
+  if (previous.view !== view || previous.batchRefresh !== batchRefresh || previous.refreshVersion !== refreshVersion) {
+    // Keep the confirmed terminal receipt visible while the history list catches up.
+    const receipt = previous.view !== view && view === "history" && batchSelected && batchRequest?.status !== "pending"
+      ? batchRequest : null;
+    setPrevious({ view, batchRefresh, refreshVersion, receipt });
+    if (previous.view !== view) setRejection(null);
     setLoading(true);
     setError(null);
     setRequests([]);
     setBatchRequests([]);
-    setBatchRequest(null);
-    setBatchDetailLoadedId(null);
-    setBatchSelected(false);
+    if (!receipt) {
+      setBatchRequest(null);
+      setBatchDetailLoadedId(null);
+      setBatchSelected(false);
+    }
     setSelectedId(null);
     setStaleRequestId(null);
-    setSourceDiff(null);
-    setSourceDiffError(null);
-    setSourceDiffState("idle");
+  }
+
+  useEffect(() => {
+    if (!canonicalRepository || !listAvailable) return;
+    let cancelled = false;
     const deepLinkRequestId = deepLinkRequestRef.current ?? (detailOnly ? initialRequestId ?? null : null);
     const query = {
       ...(deepLinkRequestId || view !== "pending" ? {} : { status: "pending" as const }),
@@ -327,6 +312,11 @@ export function CanonicalProjectValueReviewPanel({
         const requested = requestedCandidate && (!mineOnly || requestedCandidate.submitterUserId === currentUserId)
           ? requestedCandidate
           : undefined;
+        if (previous.receipt && previous.receipt.id === deepLinkRequestId) {
+          setRequests(nextRequests);
+          deepLinkRequestRef.current = null;
+          return;
+        }
         if (deepLinkRequestId && !requested) {
           const listedBatch = batchResponse.items.find((request) => request.id === deepLinkRequestId
             && (!mineOnly || request.submitterUserId === currentUserId));
@@ -406,7 +396,7 @@ export function CanonicalProjectValueReviewPanel({
     return () => {
       cancelled = true;
     };
-  }, [batchRefresh, canListBatches, canonicalRepository, currentUserId, detailKind, detailOnly, initialRequestId, listAvailable, mineOnly, projectId, refreshVersion, view]);
+  }, [previous.receipt, batchRefresh, canListBatches, canonicalRepository, currentUserId, detailKind, detailOnly, initialRequestId, listAvailable, mineOnly, projectId, refreshVersion, view]);
 
   useEffect(() => {
     if (!batchSelected || !batchRequest || batchDetailLoadedId === batchRequest.id) return;
@@ -429,22 +419,20 @@ export function CanonicalProjectValueReviewPanel({
     return () => { cancelled = true; };
   }, [batchSelected, batchRequest, batchDetailLoadedId, canonicalRepository, currentUserId, mineOnly, projectId]);
 
-  useEffect(() => {
-    const requestId = effectiveSelectedId;
-    const loadSourceDiff = canonicalRepository?.getProjectValueChangeSourceDiff;
+  const sourceTarget = batchSelected && batchDetailLoadedId !== effectiveSelectedId ? null : effectiveSelectedId;
+  const [sourceOwner, setSourceOwner] = useState<string | null>(null);
+  const loadSourceDiff = canonicalRepository?.getProjectValueChangeSourceDiff;
+  if (sourceOwner !== sourceTarget) {
+    setSourceOwner(sourceTarget);
     setSourceDiff(null);
-    setSourceDiffError(null);
-    if (!requestId || (batchSelected && batchDetailLoadedId !== requestId)) {
-      setSourceDiffState("idle");
-      return undefined;
-    }
-    if (!loadSourceDiff) {
-      setSourceDiffState("error");
-      setSourceDiffError("固定源差异接口未配置，已阻止批准。");
-      return undefined;
-    }
+    setSourceDiffError(sourceTarget && !loadSourceDiff ? "固定源差异接口未配置，已阻止批准。" : null);
+    setSourceDiffState(!sourceTarget ? "idle" : loadSourceDiff ? "loading" : "error");
+  }
+
+  useEffect(() => {
+    const requestId = sourceTarget;
+    if (!requestId || !loadSourceDiff) return;
     let cancelled = false;
-    setSourceDiffState("loading");
     void loadSourceDiff(projectId, requestId)
       .then((response) => {
         if (cancelled) return;
@@ -459,17 +447,19 @@ export function CanonicalProjectValueReviewPanel({
     return () => {
       cancelled = true;
     };
-  }, [canonicalRepository, projectId, effectiveSelectedId, batchSelected, batchDetailLoadedId]);
+  }, [loadSourceDiff, projectId, sourceTarget]);
 
-  useEffect(() => {
+  const [conflictOwner, setConflictOwner] = useState<string | null>(null);
+  if (conflictOwner !== selectedRequestId) {
+    setConflictOwner(selectedRequestId);
     setConflictDecision(null);
     setConflictDecisionError(null);
-    if (!selectedRequestId || !canonicalRepository?.getProjectValueConflictDecision) {
-      setConflictDecisionState(selectedRequestId ? "ordinary" : "idle");
-      return;
-    }
+    setConflictDecisionState(!selectedRequestId ? "idle" : canonicalRepository?.getProjectValueConflictDecision ? "loading" : "ordinary");
+  }
+
+  useEffect(() => {
+    if (!selectedRequestId || !canonicalRepository?.getProjectValueConflictDecision) return;
     let cancelled = false;
-    setConflictDecisionState("loading");
     void canonicalRepository.getProjectValueConflictDecision(projectId, selectedRequestId).then(({ item }) => {
       if (cancelled) return;
       setConflictDecision(item);

@@ -74,9 +74,10 @@ export function KnowledgeEntryDetailDialog({
 }: KnowledgeEntryDetailDialogProps) {
   const [pendingAction, setPendingAction] = useState<"publish" | "archive" | "restore" | "download" | "open-page" | null>(null);
   const [error, setError] = useState("");
+  const markdown = entry?.contentMarkdown;
   const previewHtml = useMemo(
-    () => (entry?.contentMarkdown ? renderMarkdownPreview(entry.contentMarkdown) : ""),
-    [entry?.contentMarkdown]
+    () => (markdown ? renderMarkdownPreview(markdown) : ""),
+    [markdown]
   );
 
   if (!entry) {

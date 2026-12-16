@@ -12,7 +12,7 @@ import { ParameterSubmissionsPage } from "./ParameterSubmissionsPage";
 
 export function ParameterChangesPage(props: PageProps) {
   const { state, search, runtimeMode, sessionRoles, sessionPermissions, projectMemberships, onNavigate } = props;
-  const params = new URLSearchParams(search);
+  const params = useMemo(() => new URLSearchParams(search), [search]);
   const projectId = params.get("project") ?? params.get("projectId");
   const currentUser = state.users.find((user) => user.id === state.currentUserId);
   const projects = state.configDraft.projects;

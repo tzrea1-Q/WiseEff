@@ -28,7 +28,6 @@ function InvitationForm({ token }: { token: string }) {
     window.history.replaceState(window.history.state, "", "/invite");
     if (!token) return;
     let cancelled = false;
-    setError("");
     void client.preview(token).then((item) => { if (!cancelled) setInvitation(item); })
       .catch((failure: unknown) => { if (!cancelled) setError(presentError(failure, "无法加载邀请，请重试。")); });
     return () => { cancelled = true; };
@@ -41,7 +40,7 @@ function InvitationForm({ token }: { token: string }) {
     finally { setPending(false); }
   }
   return <AccountAccessPage titleId="invitation-title" title="加入组织">
-    {accepted ? <><p role="status">账号已创建，可直接登录。</p><Button {...actionStyle("outline")} href="/">前往登录</Button></> : !token ? <SectionEmpty message="请使用管理员提供的完整邀请链接。链接仅可使用一次。" /> : !invitation ? error ? <SectionError message={error} onRetry={() => setAttempt((value) => value + 1)} /> : <SectionSkeleton label="正在加载邀请" /> : invitation.status !== "pending" ? <SectionEmpty message="邀请已接受、撤销或过期，请联系管理员获取新链接。" /> : <>
+    {accepted ? <><p role="status">账号已创建，可直接登录。</p><Button {...actionStyle("outline")} href="/">前往登录</Button></> : !token ? <SectionEmpty message="请使用管理员提供的完整邀请链接。链接仅可使用一次。" /> : !invitation ? error ? <SectionError message={error} onRetry={() => { setError(""); setAttempt((value) => value + 1); }} /> : <SectionSkeleton label="正在加载邀请" /> : invitation.status !== "pending" ? <SectionEmpty message="邀请已接受、撤销或过期，请联系管理员获取新链接。" /> : <>
       <p className="auth-help">你将加入 <strong>{invitation.organizationName}</strong>，接受后权限立即生效。</p>
       <p className="auth-help">组织角色：{invitation.roles.map((role) => roleLabels[role]).join("、")}<br />有效期至 {formatAbsolute(invitation.expiresAt)}</p>
       <div className="auth-help">团队：{invitation.teams.length ? <ul>{invitation.teams.map((team) => <li key={team.id}>{team.name}</li>)}</ul> : "未预设"}</div>

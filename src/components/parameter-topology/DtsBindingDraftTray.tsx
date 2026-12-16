@@ -3,7 +3,7 @@ import { Button } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
 import { changeCenterHref } from "@/domain/parameters/changeCenterUrl";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CircleCheck, Pencil, Send, X } from "lucide-react";
 
 import type {
@@ -256,7 +256,9 @@ export function DtsBindingDraftTray({
     [submitBatchSignature, hardwareCommitterId, softwareCommitterId, softwareUserId]
   );
   const currentRequestSignatureRef = useRef(requestSignature);
-  currentRequestSignatureRef.current = requestSignature;
+  useLayoutEffect(() => {
+    currentRequestSignatureRef.current = requestSignature;
+  }, [requestSignature]);
 
   useEffect(() => {
     if (activeRequestRef.current) return;

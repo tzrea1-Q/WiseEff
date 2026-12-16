@@ -28,7 +28,7 @@ import {
   publicationFailureCopy, publicationJobIsPending, publicationMustRePreview,
   publicationStatusCopy, publicationSuccessKind,
 } from "./publicationState";
-import { usePublicationFlow } from "./usePublicationFlow";
+import { usePublicationFlow, usePublicationSessionKey } from "./usePublicationFlow";
 import { openBatchRegistration } from "./batchRegistrationHandoff";
 import { DEFINITION_IMPORT_TEMPLATE } from "@/domain/parameter-catalog/definitionImportTemplate";
 import { formatUsageSummary } from "./formatUsageSummary";
@@ -65,11 +65,16 @@ export type DefinitionImportDialogProps = {
 };
 
 export function DefinitionImportDialog(props: DefinitionImportDialogProps) {
+  const key = usePublicationSessionKey(props);
+  return props.open ? <DefinitionImportSession key={key} {...props} /> : null;
+}
+
+function DefinitionImportSession(props: DefinitionImportDialogProps) {
   const { open, actor, sessionPermissions, domainState, catalog, catalogReleaseId } = props;
-  const flow = usePublicationFlow(props);
+  const flow = usePublicationFlow({ ...props, markdownImport: true });
   const { candidate, job, pending, failure, confirm, setConfirm } = flow;
   const documentId = useId();
-  const [document, setDocument] = useState("");
+  const [document, setDocument] = useState(props.initialDocument ?? "");
   const [fileName, setFileName] = useState("粘贴.md");
   const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
   const [additionalDocuments, setAdditionalDocuments] = useState<{ document: string; fileName: string }[]>([]);
@@ -127,30 +132,7 @@ export function DefinitionImportDialog(props: DefinitionImportDialogProps) {
   const canRefresh = Boolean(props.onRefreshEvidence
     && (failure || job?.status === "needs-rebase" || job?.failure?.reason === "needs-rebase" || advisory));
 
-  useEffect(() => {
-    if (!open) { flow.stopPolling(); return undefined; }
-    flow.restore(true, () => null);
-    setDocument(props.initialDocument ?? "");
-    setFileName("粘贴.md");
-    setUploadedFileName(null);
-    setAdditionalDocuments([]);
-    setActiveFile(0);
-    setOrganizationSubjectSelections([]);
-    setEntries(null);
-    setParsedFingerprint(null);
-    setNoChange(false);
-    setErrorsOnly(false);
-    setPlacementHints([]);
-    setNewSubjects([]);
-    setRegistrationRoots([]);
-    setChildRegistration(null);
-    setRegistrationPending(false);
-    setRegistrationError("");
-    setRegistrationSuccess(false);
-    setRegistrationStale(false);
-    registrationGate.current.reset();
-    return () => { registrationEpoch.current += 1; flow.stopPolling(); };
-  }, [open, catalog, props.currentPersonId, props.organizationId]);
+  useEffect(() => () => { registrationEpoch.current += 1; }, []);
 
   useEffect(() => {
     if (entries) resultsRef.current?.focus();
@@ -170,12 +152,17 @@ export function DefinitionImportDialog(props: DefinitionImportDialogProps) {
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [open, dirty]);
 
-  useEffect(() => {
-    if (!open || !succeeded || !candidate) return undefined;
-    let cancelled = false;
+  const [previousRead, setPreviousRead] = useState({ candidate, succeeded, verified: flow.candidateVerified, subjectEpoch });
+  if (previousRead.candidate !== candidate || previousRead.succeeded !== succeeded
+    || previousRead.verified !== flow.candidateVerified || previousRead.subjectEpoch !== subjectEpoch) {
+    setPreviousRead({ candidate, succeeded, verified: flow.candidateVerified, subjectEpoch });
     setSubjectError(false);
     setNewSubjects([]);
     setRegistrationRoots([]);
+  }
+  useEffect(() => {
+    if (!open || !succeeded || !candidate) return undefined;
+    let cancelled = false;
     void (async () => {
       try {
         const resolved = flow.candidateVerified ? candidate : (await catalog.getPublicationCandidate(candidate.id)).item;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { isCatalogActionEnabled, type CatalogActorKind } from "@/application/parameter-catalog/authority";
 import { listAllCanonicalPages } from "@/application/parameter-catalog/listAllCanonicalPages";
 import { catalogStateFromFailure, deriveCatalogDomainState } from "@/application/parameter-catalog/states";
@@ -36,7 +36,7 @@ export function RegistrationOwnerDialog({ editor, subject, registrationId, actor
   const [pending, setPending] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [leaveOpen, setLeaveOpen] = useState(false);
+  const [leaveAction, setLeaveAction] = useState<(() => void) | null>(null);
   const [evidence, setEvidence] = useState<{
     registration: CatalogRegistrationResponse["item"];
     subject: CatalogSubjectResponse["item"];
@@ -45,61 +45,66 @@ export function RegistrationOwnerDialog({ editor, subject, registrationId, actor
     ifMatch: string;
     catalogReleaseId: string;
   } | null>(null);
-  const generation = useRef(0);
+  const [retry, setRetry] = useState(0);
   const gate = useRef(createGovernanceSubmitGate());
-  const leaveAction = useRef<(() => void) | null>(null);
 
-  const refresh = useCallback(async () => {
-    const current = ++generation.current;
+  const scope = useMemo(() => ({ actor, catalog, governance, organizationId, registrationId, sessionPermissions, subjectId: subject.id, retry }),
+    [actor, catalog, governance, organizationId, registrationId, sessionPermissions, subject.id, retry]);
+  const [previousScope, setPreviousScope] = useState(scope);
+  if (previousScope !== scope) {
+    setPreviousScope(scope);
     setLoading(true);
     setEvidence(null);
     setError("");
-    gate.current.reset();
-    try {
-      const document = await catalog.getCatalog();
-      if (!document.item || !isCatalogActionEnabled(actor, "update-placement", deriveCatalogDomainState({ document }), sessionPermissions)) {
-        throw new Error("当前身份或目录状态不允许调整归属。");
-      }
-      const catalogReleaseId = document.item.catalogReleaseId;
-      const [registration, currentSubject, drivers, registrations] = await Promise.all([
-        governance.getRegistration(organizationId, registrationId) as Promise<CatalogResponseWithEtag<CatalogRegistrationResponse>>,
-        catalog.getSubject(subject.id, { catalogReleaseId }),
-        listAllCanonicalPages(query => catalog.listSubjects(query), { type: "driver", lifecycle: "active", catalogReleaseId }),
-        listAllCanonicalPages(query => governance.listRegistrations(organizationId, query), { catalogReleaseId })
-      ]);
-      if (current !== generation.current) return;
-      const ifMatch = registration.etag?.trim();
-      // Pinned Catalog ownership may be shared; this registration carries the organization's current owner.
-      const ownerId = registration.item.ownerSubjectId;
-      const projectedOwnerId = currentSubject.item.registration.status === "unregistered"
-        ? undefined : currentSubject.item.registration.placement?.ownerSubjectId;
-      if (!ifMatch || !registration.item.impact) throw new Error("缺少登记版本或引用影响数据，请刷新后重试。");
-      if (registration.item.id !== registrationId || registration.item.organizationId !== organizationId || registration.item.subjectId !== subject.id ||
-        registration.item.status !== "active" || !ownerId || currentSubject.item.id !== subject.id || currentSubject.item.type !== "node-type" ||
-        currentSubject.item.membership.status !== "active" || (projectedOwnerId && projectedOwnerId !== ownerId)) {
-        throw new Error("节点登记或归属已变化，请关闭弹窗并刷新列表。");
-      }
-      const owner = drivers.find(driver => driver.id === ownerId) ?? (await catalog.getSubject(ownerId, { catalogReleaseId })).item;
-      if (current !== generation.current) return;
-      const activeRegistrations = new Map(registrations.filter(item => item.organizationId === organizationId && item.status === "active")
-        .map(item => [item.subjectId, item]));
-      const targets = drivers.flatMap(driver => {
-        const targetRegistration = activeRegistrations.get(driver.id);
-        return driver.type === "driver" && (driver.canonicalType ?? driver.type) === "driver" && driver.membership.status === "active" && !driver.ownerSubjectId && driver.id !== ownerId && targetRegistration
-          ? [{ id: driver.id, name: driver.canonicalName, registrationId: targetRegistration.id }] : [];
-      });
-      setEvidence({ registration: registration.item, subject: currentSubject.item, ownerName: owner.canonicalName, targets, ifMatch, catalogReleaseId });
-    } catch (failure) {
-      if (current === generation.current) setError(presentError(failure, "无法读取节点归属与影响，请重试。"));
-    } finally {
-      if (current === generation.current) setLoading(false);
-    }
-  }, [actor, catalog, governance, organizationId, registrationId, sessionPermissions, subject.id]);
-
+  }
   useEffect(() => {
-    void refresh();
-    return () => { generation.current += 1; };
-  }, [refresh]);
+    let current = true;
+    gate.current.reset();
+    const readEvidence = async () => {
+      try {
+        const document = await catalog.getCatalog();
+        if (!document.item || !isCatalogActionEnabled(actor, "update-placement", deriveCatalogDomainState({ document }), sessionPermissions)) {
+          throw new Error("当前身份或目录状态不允许调整归属。");
+        }
+        const catalogReleaseId = document.item.catalogReleaseId;
+        const [registration, currentSubject, drivers, registrations] = await Promise.all([
+          governance.getRegistration(organizationId, registrationId) as Promise<CatalogResponseWithEtag<CatalogRegistrationResponse>>,
+          catalog.getSubject(subject.id, { catalogReleaseId }),
+          listAllCanonicalPages(query => catalog.listSubjects(query), { type: "driver", lifecycle: "active", catalogReleaseId }),
+          listAllCanonicalPages(query => governance.listRegistrations(organizationId, query), { catalogReleaseId })
+        ]);
+        if (!current) return;
+        const ifMatch = registration.etag?.trim();
+        // Pinned Catalog ownership may be shared; this registration carries the organization's current owner.
+        const ownerId = registration.item.ownerSubjectId;
+        const projectedOwnerId = currentSubject.item.registration.status === "unregistered"
+          ? undefined : currentSubject.item.registration.placement?.ownerSubjectId;
+        if (!ifMatch || !registration.item.impact) throw new Error("缺少登记版本或引用影响数据，请刷新后重试。");
+        if (registration.item.id !== registrationId || registration.item.organizationId !== organizationId || registration.item.subjectId !== subject.id ||
+          registration.item.status !== "active" || !ownerId || currentSubject.item.id !== subject.id || currentSubject.item.type !== "node-type" ||
+          currentSubject.item.membership.status !== "active" || (projectedOwnerId && projectedOwnerId !== ownerId)) {
+          throw new Error("节点登记或归属已变化，请关闭弹窗并刷新列表。");
+        }
+        const owner = drivers.find(driver => driver.id === ownerId) ?? (await catalog.getSubject(ownerId, { catalogReleaseId })).item;
+        if (!current) return;
+        const activeRegistrations = new Map(registrations.filter(item => item.organizationId === organizationId && item.status === "active")
+          .map(item => [item.subjectId, item]));
+        const targets = drivers.flatMap(driver => {
+          const targetRegistration = activeRegistrations.get(driver.id);
+          return driver.type === "driver" && (driver.canonicalType ?? driver.type) === "driver" && driver.membership.status === "active" && !driver.ownerSubjectId && driver.id !== ownerId && targetRegistration
+            ? [{ id: driver.id, name: driver.canonicalName, registrationId: targetRegistration.id }] : [];
+        });
+        setEvidence({ registration: registration.item, subject: currentSubject.item, ownerName: owner.canonicalName, targets, ifMatch, catalogReleaseId });
+      } catch (failure) {
+        if (current) setError(presentError(failure, "无法读取节点归属与影响，请重试。"));
+      } finally {
+        if (current) setLoading(false);
+      }
+    };
+    void readEvidence();
+    return () => { current = false; };
+  }, [actor, catalog, governance, organizationId, registrationId, sessionPermissions, subject.id, retry]);
+  const refresh = () => setRetry(value => value + 1);
 
   const target = evidence?.targets.find(item => item.id === targetId);
   const submit = async () => {
@@ -135,7 +140,7 @@ export function RegistrationOwnerDialog({ editor, subject, registrationId, actor
   };
   const requestLeave = (action: () => void) => {
     if (pending) return;
-    if (targetId || reason.trim()) { leaveAction.current = action; setLeaveOpen(true); }
+    if (targetId || reason.trim()) { setLeaveAction(() => action); }
     else action();
   };
   const requestClose = () => requestLeave(onClose);
@@ -163,9 +168,9 @@ export function RegistrationOwnerDialog({ editor, subject, registrationId, actor
           disabled={pending} onChange={event => setReason(event.target.value)} /></label>
         {!loading && (!evidence || error) ? <Button {...actionStyle("outline")} htmlType="button" disabled={pending} onClick={() => void refresh()}>刷新影响数据</Button> : null}
       </section>} />
-    <ConfirmDialog open={leaveOpen} title="放弃未保存的归属调整？" description="目标驱动与操作原因尚未提交。" confirmLabel="放弃修改"
+    <ConfirmDialog open={Boolean(leaveAction)} title="放弃未保存的归属调整？" description="目标驱动与操作原因尚未提交。" confirmLabel="放弃修改"
       cancelLabel="继续编辑" onConfirm={() => {
-        const action = leaveAction.current; leaveAction.current = null; setLeaveOpen(false); (action ?? onClose)();
-      }} onCancel={() => { leaveAction.current = null; setLeaveOpen(false); }} />
+        setLeaveAction(null); (leaveAction ?? onClose)();
+      }} onCancel={() => setLeaveAction(null)} />
   </DesignProvider>;
 }

@@ -38,7 +38,11 @@ function snippet(value: string | null) {
   return flat.length > 80 ? `${flat.slice(0, 80)}…` : flat || "（空内容）";
 }
 
-export function KnowledgeRevisionsDialog({
+export function KnowledgeRevisionsDialog(props: KnowledgeRevisionsDialogProps) {
+  return props.open ? <RevisionHistory key={JSON.stringify([props.entry?.id, props.entry?.headRevisionNumber])} {...props} /> : null;
+}
+
+function RevisionHistory({
   open,
   entry,
   loadRevisions,
@@ -48,8 +52,8 @@ export function KnowledgeRevisionsDialog({
   onClose
 }: KnowledgeRevisionsDialogProps) {
   const [revisions, setRevisions] = useState<KnowledgeRevision[]>([]);
-  const { visible, reset, page, pager } = useKnowledgePagination(revisions, "修订历史分页");
-  const [loading, setLoading] = useState(false);
+  const { visible, page, pager } = useKnowledgePagination(revisions, "修订历史分页");
+  const [loading, setLoading] = useState(Boolean(entry));
   const [error, setError] = useState("");
   const [restoreTarget, setRestoreTarget] = useState<KnowledgeRevision | null>(null);
   const [restorePending, setRestorePending] = useState(false);
@@ -63,14 +67,6 @@ export function KnowledgeRevisionsDialog({
       return;
     }
     let cancelled = false;
-    reset();
-    setRevisions([]);
-    setViewedRevision(null);
-    setViewedFileRevisionId(null);
-    setRestoreTarget(null);
-    setRestoreError("");
-    setLoading(true);
-    setError("");
     loadRevisions(entry.id)
       .then((items) => {
         if (!cancelled) setRevisions(items);
@@ -86,7 +82,7 @@ export function KnowledgeRevisionsDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, entry, loadRevisions, reset]);
+  }, [open, entry, loadRevisions]);
 
   const restoreAllowed = open && canRestore && entry && entry.status !== "archived";
   if (!restoreAllowed && restoreTarget && !restorePending) setRestoreTarget(null);

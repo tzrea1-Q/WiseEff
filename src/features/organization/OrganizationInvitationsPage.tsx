@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useScopeKey } from "@/hooks/useScopeKey";
+import { useCallback, useEffect, useId, useState } from "react";
 import { AdminListPage } from "@/components/layout/AdminListPage";
 import { SettingsLeaveGuard } from "@/components/layout/SettingsFormPage";
 import { requestSettingsLeave } from "@/application/settingsFormNavigation";
@@ -20,21 +21,38 @@ import { presentError } from "@/infrastructure/http/presentError";
 import type { InvitationProjectPreset, OrganizationInvitationDto, OrganizationInvitationsClient } from "@/infrastructure/http/organizationInvitationsClient";
 
 const statusNames = { pending: "待接受", expired: "已过期", revoked: "已撤销", accepted: "已接受" };
-export function OrganizationInvitationsPage({ client, canGrantPlatformAdmin, onBack, onViewMember, readOnly = false, search = "" }: { client?: OrganizationInvitationsClient; canGrantPlatformAdmin: boolean; onBack(): void; onViewMember?: (userId: string) => void; readOnly?: boolean; search?: string }) {
+function invitationStatus(search: string) {
+  const value = new URLSearchParams(search).get("status");
+  return value && Object.hasOwn(statusNames, value) ? value : "all";
+}
+
+type OrganizationInvitationsPageProps = { client?: OrganizationInvitationsClient; canGrantPlatformAdmin: boolean; onBack(): void; onViewMember?: (userId: string) => void; readOnly?: boolean; search?: string };
+
+export function OrganizationInvitationsPage(props: OrganizationInvitationsPageProps) {
+  const key = useScopeKey(props.client, props.readOnly ?? false, props.canGrantPlatformAdmin);
+  return <OrganizationInvitationsPageContent key={key} {...props} />;
+}
+
+function OrganizationInvitationsPageContent({ client, canGrantPlatformAdmin, onBack, onViewMember, readOnly = false, search = "" }: OrganizationInvitationsPageProps) {
   const [invitations, setInvitations] = useState<OrganizationInvitationDto[]>([]), [status, setStatus] = useState<"loading" | "ready" | "error" | "external">("loading"), [attempt, setAttempt] = useState(0), [loadError, setLoadError] = useState("");
   const [editing, setEditing] = useState<{ item?: OrganizationInvitationDto } | null>(null), [label, setLabel] = useState(""), [roles, setRoles] = useState<PlatformRoleId[]>(["hardware-user"]), [daysInput, setDaysInput] = useState("7");
   const [teams, setTeams] = useState<Array<{ id: string; name: string }>>([]), [projectChoices, setProjectChoices] = useState<OrganizationProjectCandidate[]>([]);
   const [teamIds, setTeamIds] = useState<string[]>([]), [projects, setProjects] = useState<InvitationProjectPreset[]>([]);
   const [pending, setPending] = useState(false), [error, setError] = useState(""), [revoking, setRevoking] = useState<OrganizationInvitationDto | null>(null), [link, setLink] = useState(""), [copied, setCopied] = useState(false);
-  const [query, setQuery] = useState(""), [statusFilter, setStatusFilter] = useState(() => new URLSearchParams(search).get("status") ?? "all");
-  const openedFromLink = useRef(false);
+  const [query, setQuery] = useState(""), [statusFilter, setStatusFilter] = useState(() => invitationStatus(search));
+  const [openedFromLink, setOpenedFromLink] = useState(false);
   const daysHintId = useId();
   const days = Number(daysInput);
   const validDays = Number.isInteger(days) && days >= 1 && days <= 30;
-  useEffect(() => { const value = new URLSearchParams(search).get("status"); setStatusFilter(value && value in statusNames ? value : "all"); }, [search]);
+  const [previousSearch, setPreviousSearch] = useState(search);
+  if (previousSearch !== search) {
+    setPreviousSearch(search);
+    setStatusFilter(invitationStatus(search));
+  }
+  const reload = () => { setStatus("loading"); setLoadError(""); setAttempt(value => value + 1); };
   useEffect(() => {
     if (!client) return;
-    let cancelled = false; setStatus("loading"); setLoadError("");
+    let cancelled = false;
     void client.getAuthenticationConfig().then(async (config) => {
       if (cancelled) return;
       if (config.provider !== "local") { setStatus("external"); return; }
@@ -44,10 +62,13 @@ export function OrganizationInvitationsPage({ client, canGrantPlatformAdmin, onB
     return () => { cancelled = true; };
   }, [client, attempt]);
   const reset = useCallback((item?: OrganizationInvitationDto) => { setLabel(item?.label ?? ""); setRoles(item?.roles ?? ["hardware-user"]); setTeamIds(item?.teams.map((team) => team.id) ?? []); setProjects(item?.projects.map(({ projectId, roles: projectRoles }) => ({ projectId, roles: projectRoles })) ?? []); setDaysInput("7"); setError(""); }, []);
-  useEffect(() => {
-    if (new URLSearchParams(search).get("create") !== "1") { openedFromLink.current = false; return; }
-    if (!readOnly && status === "ready" && !openedFromLink.current) { openedFromLink.current = true; reset(); setEditing({}); }
-  }, [search, readOnly, status, reset]);
+  const createRequested = new URLSearchParams(search).get("create") === "1";
+  if (!createRequested && openedFromLink) setOpenedFromLink(false);
+  if (createRequested && !readOnly && status === "ready" && !openedFromLink) {
+    setOpenedFromLink(true);
+    reset();
+    setEditing({});
+  }
   const start = (item?: OrganizationInvitationDto) => { if (!readOnly) { setEditing({ item }); reset(item); } };
   const dismiss = async () => { if (!pending && await requestSettingsLeave()) { setEditing(null); setError(""); } };
   const dirty = Boolean(editing && (label !== (editing.item?.label ?? "") || roles.join() !== (editing.item?.roles ?? ["hardware-user"]).join() || days !== 7 ||
@@ -88,7 +109,7 @@ export function OrganizationInvitationsPage({ client, canGrantPlatformAdmin, onB
   const resetFilters = () => { setQuery(""); setStatusFilter("all"); };
   return <DesignProvider><section className="user-permissions-page" aria-label="邀请管理">
     <AdminListPage label="成员邀请" headerContent={false} headerActions={<>
-      <Button {...actionStyle("outline")} htmlType="button" disabled={pending || status === "loading"} onClick={() => setAttempt((value) => value + 1)}>刷新</Button>
+      <Button {...actionStyle("outline")} htmlType="button" disabled={pending || status === "loading"} onClick={reload}>刷新</Button>
       {!readOnly && invitations.length > 0 ? <Button {...actionStyle("primary")} htmlType="button" disabled={status !== "ready"} onClick={() => start()}>创建邀请</Button> : null}
     </>} filterBar={invitations.length > 0 ? <ListFilters
       search={{ value: query, onValueChange: setQuery, ariaLabel: "搜索邀请", placeholder: "搜索备注、团队、平台或项目" }}
@@ -97,7 +118,7 @@ export function OrganizationInvitationsPage({ client, canGrantPlatformAdmin, onB
       <SelectControl ariaLabel="邀请状态" size="filter" value={statusFilter} onValueChange={setStatusFilter} options={[{ value: "all", label: "全部状态" }, ...Object.entries(statusNames).map(([value, label]) => ({ value, label }))]} />
     </ListFilters> : null}
       notice={<p className="member-details__hint">受邀人通过一次性链接加入，接受后预设权限立即生效。</p>}
-      tableState={status === "loading" ? <SectionSkeleton label="正在加载邀请" /> : status === "error" ? <SectionError message={loadError} onRetry={() => setAttempt((value) => value + 1)} /> : undefined}
+      tableState={status === "loading" ? <SectionSkeleton label="正在加载邀请" /> : status === "error" ? <SectionError message={loadError} onRetry={reload} /> : undefined}
       table={{ ariaLabel: "成员邀请", rows: visibleInvitations, rowKey: (item) => item.id, columns: [
         { key: "label", header: "备注", render: (item) => <strong>{item.label}</strong> },
         { key: "roles", header: "预设权限与分组", render: (item) => <>
@@ -144,7 +165,7 @@ export function OrganizationInvitationsPage({ client, canGrantPlatformAdmin, onB
           </div>}
         </ProjectTree>
         <p className="member-details__hint">团队仅用于分组；项目参与角色单独授予，不包含审核或合入职责。预设目标失效时须修正并重新生成邀请。</p>
-        <Button {...actionStyle("ghost")} htmlType="button" disabled={pending || status === "loading"} onClick={() => setAttempt((value) => value + 1)}>刷新可选团队和项目</Button>
+        <Button {...actionStyle("ghost")} htmlType="button" disabled={pending || status === "loading"} onClick={reload}>刷新可选团队和项目</Button>
         <div className="grid gap-2">
           <label className="user-permissions-modal-field"><span>有效天数</span><Input type="number" className="user-permissions-modal-control" required min={1} max={30} value={daysInput} disabled={pending} aria-invalid={!validDays} aria-describedby={daysHintId} onChange={(event) => setDaysInput(event.target.value)} /></label>
           <p id={daysHintId} className={validDays ? "member-details__hint" : "text-sm text-destructive"}>{validDays ? "可设置 1–30 天。" : "请输入 1–30 之间的整数天数。"}</p>

@@ -57,8 +57,9 @@ export function OrganizationAssetHandoverPanel({ organizationId, enabled, curren
   }, [client]);
   useEffect(() => {
     if (!enabled) return;
+    const requests = generation.current;
     void loadGroup("knowledge"); void loadGroup("feedback");
-    return () => { generation.current.knowledge++; generation.current.feedback++; };
+    return () => { requests.knowledge++; requests.feedback++; };
   }, [enabled, loadGroup]);
   const reload = () => { setError(""); void loadGroup("knowledge"); void loadGroup("feedback"); setAttempt(value => value + 1); };
   const closeAssignment = async () => { if (await requestSettingsLeave()) setAssignment(null); };

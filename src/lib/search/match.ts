@@ -1,4 +1,4 @@
-import { compactSearchText, isIdentifierToken, normalizeSearchText, tokenizeFieldText } from "./normalize";
+import { compactNormalizedText, compactSearchText, isIdentifierToken, normalizeSearchText, tokenizeFieldText } from "./normalize";
 import type { MatchKind } from "./types";
 
 export const KIND_SCORE: Record<MatchKind, number> = {
@@ -29,9 +29,25 @@ export function prepareValue(raw: string): PreparedValue {
 }
 
 export function prepareToken(token: string): { normalized: string; compact: string } {
-  return {
-    normalized: normalizeSearchText(token),
-    compact: compactSearchText(token)
+  const normalized = normalizeSearchText(token);
+  return { normalized, compact: compactNormalizedText(normalized) };
+}
+
+// Unranked filtering only needs membership. Substrings cover exact and prefix
+// hits too, except short compact prefixes and tokens recomposed after casing.
+export function compileTokenFilter(text: string) {
+  const token = prepareToken(text);
+  const { normalized, compact } = token;
+  const shortPrefix = compact.length > 0 && compact.length < 3 && compact !== normalized;
+  const subsequence = compact.length >= 4 && isIdentifierToken(normalized);
+  return (value: ReturnType<typeof prepareToken> | PreparedValue) => {
+    if ("tokens" in value) return matchPreparedToken(token, value) !== null;
+    if (!normalized) return false;
+    if (value.normalized.includes(normalized)) return true;
+    if (compact.length >= 3 && value.compact.includes(compact)) return true;
+    if (compact && value.compact.startsWith(compact)) return true;
+    if (shortPrefix) return tokenizeFieldText(value.normalized).some(part => part.startsWith(compact));
+    return subsequence && !value.normalized.includes(" ") && isOrderedSubsequence(compact, value.compact);
   };
 }
 

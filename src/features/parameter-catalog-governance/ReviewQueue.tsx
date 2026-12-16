@@ -1,9 +1,10 @@
+import { useGovernanceListRead } from "./useGovernanceListRead";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { CatalogActorKind } from "@/application/parameter-catalog/authority";
 import type { CatalogDomainState } from "@/application/parameter-catalog/states";
 import type { ParameterCatalogGovernanceRepository } from "@/application/ports/ParameterCatalogGovernanceRepository";
-import type { CatalogReviewItemResponse } from "@/infrastructure/http/parameterCatalogDtos";
+import type { CatalogReviewItemListResponse, CatalogReviewItemResponse } from "@/infrastructure/http/parameterCatalogDtos";
 import { DataTable, type Column } from "@/components/admin";
 import { SectionEmpty, SectionError, SectionSkeleton } from "@/components/common/SectionState";
 
@@ -90,55 +91,69 @@ export function ReviewQueue({
   const [pageError, setPageError] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [selectionError, setSelectionError] = useState<string | null>(null);
-  const [selectionLoading, setSelectionLoading] = useState(false);
-  const [selectionRetry, setSelectionRetry] = useState(0);
+  const [selectionLoading, setSelectionLoading] = useState(Boolean(selectedReviewItemId));
   const searchRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [showOutOfScope, setShowOutOfScope] = useState(false);
   const [reasonFilter, setReasonFilter] = useState("all");
   const [projectFilter, setProjectFilter] = useState("");
-  const selectedCache = useRef(new Map<string, ReviewItem>());
+  const [selectedCache, setSelectedCache] = useState(() => new Map<string, ReviewItem>());
+  const rememberSelection = (item: ReviewItem) => {
+    setSelectedCache(current => new Map(current).set(item.id, item));
+    setSelected(item);
+    setSelectionLoading(false);
+    setSelectionError(null);
+  };
   const countCallback = useRef(onCountChange);
   useEffect(() => { countCallback.current = onCountChange; }, [onCountChange]);
-  const generation = useRef(0);
   const canResolve = canExecuteGovernanceAction(actor, "resolve-review-item", domainState);
 
-  const load = useCallback(async () => {
-    const request = ++generation.current;
+  const resetList = () => {
     setLoading(true);
     setLoadingMore(false);
     setError(null);
     setPageError(null);
     setItems([]);
     setNextCursor(null);
-    try {
-      const response = showOutOfScope ? await repository.listReviewItems(organizationId, { status: "out-of-scope" })
-        : await repository.listReviewItems(organizationId);
-      if (request !== generation.current) return;
-      if (response.catalogReleaseId !== catalogReleaseId) throw new Error("目录发布已变化");
+  };
+  const requestList = useCallback(async () => {
+    const response = showOutOfScope ? await repository.listReviewItems(organizationId, { status: "out-of-scope" })
+      : await repository.listReviewItems(organizationId);
+    if (response.catalogReleaseId !== catalogReleaseId) throw new Error("目录发布已变化");
+    return response;
+  }, [catalogReleaseId, organizationId, repository, showOutOfScope]);
+  const { read: readList, generation } = useGovernanceListRead(requestList,
+    useCallback((response: CatalogReviewItemListResponse) => {
       setItems([...response.items]);
       if (!showOutOfScope) countCallback.current?.(response.totalCount ?? (response.nextCursor ? null : response.items.length));
       setNextCursor(response.nextCursor);
       setEmptyReason(response.items.length === 0 ? (response.emptyReason ?? "no-review-work") : null);
-    } catch {
-      if (request !== generation.current) return;
+    }, [showOutOfScope]),
+    useCallback(() => {
       setError("审核队列加载失败，请稍后重试。");
       if (!showOutOfScope) countCallback.current?.(null);
       setItems([]);
-    } finally {
-      if (request === generation.current) setLoading(false);
-    }
-  }, [catalogReleaseId, organizationId, repository, showOutOfScope]);
+    }, [showOutOfScope]),
+    setLoading);
 
-  useEffect(() => {
-    selectedCache.current.clear();
-    setSelected(null);
-    setQuery("");
-    setReasonFilter("all");
-    setProjectFilter("");
-    void load();
-    return () => { generation.current += 1; };
-  }, [load]);
+  const [previous, setPrevious] = useState({ requestList, selectedReviewItemId });
+  if (previous.requestList !== requestList || previous.selectedReviewItemId !== selectedReviewItemId) {
+    setPrevious({ requestList, selectedReviewItemId });
+    const sameQueue = previous.requestList === requestList;
+    if (!sameQueue) {
+      resetList();
+      setSelectedCache(new Map());
+      setQuery("");
+      setReasonFilter("all");
+      setProjectFilter("");
+    }
+    const cached = sameQueue && selectedReviewItemId ? selectedCache.get(selectedReviewItemId) : null;
+    const next = cached?.catalogReleaseId === catalogReleaseId ? cached : null;
+    setSelected(next);
+    setSelectionLoading(Boolean(selectedReviewItemId && !next));
+    setSelectionError(null);
+  }
+  const load = () => readList(resetList);
 
   const loadMore = async () => {
     if (!nextCursor || loadingMore) return;
@@ -165,31 +180,17 @@ export function ReviewQueue({
   };
 
   useEffect(() => {
+    if (!selectedReviewItemId || !selectionLoading) return;
     let cancelled = false;
-    setSelectionError(null);
-    if (!selectedReviewItemId) {
-      setSelected(null);
-      setSelectionLoading(false);
-      return;
-    }
-    const cached = selectedCache.current.get(`${organizationId}:${selectedReviewItemId}`);
-    if (cached?.catalogReleaseId === catalogReleaseId) {
-      setSelected(cached);
-      setSelectionLoading(false);
-      return;
-    }
-    setSelected(null);
-    setSelectionLoading(true);
     void repository.getReviewItem(organizationId, selectedReviewItemId).then((response) => {
       if (cancelled) return;
       if (response.item.id !== selectedReviewItemId) throw new Error("审核项证据已变化");
-      selectedCache.current.set(`${organizationId}:${response.item.id}`, response.item);
-      setSelected(response.item);
+      rememberSelection(response.item);
     }).catch(() => {
       if (!cancelled) setSelectionError("链接中的审核项不存在、无权访问，或证据已变化。请重试读取。");
     }).finally(() => { if (!cancelled) setSelectionLoading(false); });
     return () => { cancelled = true; };
-  }, [catalogReleaseId, organizationId, repository, selectedReviewItemId, selectionRetry]);
+  }, [catalogReleaseId, organizationId, repository, selectedReviewItemId, selectionLoading, showOutOfScope]);
 
   useEffect(() => {
     onEditorActiveChange?.(Boolean(selected || selectionLoading));
@@ -217,7 +218,11 @@ export function ReviewQueue({
       if (!open) { setSelected(null); onSelectReviewItem?.(null); }
     }}
     onCompleted={() => {
-      selectedCache.current.delete(`${organizationId}:${selected.id}`);
+      setSelectedCache(current => {
+        const next = new Map(current);
+        next.delete(selected.id);
+        return next;
+      });
       void load();
       onResolved?.();
     }}
@@ -228,9 +233,7 @@ export function ReviewQueue({
       if (request !== generation.current || response.item.id !== selected.id ||
         response.item.catalogReleaseId !== catalogReleaseId ||
         reviewItemGovernanceState(response.item, domainState).kind === "conflict") throw new Error("审核项或发布版本已变化");
-      selectedCache.current.set(`${organizationId}:${response.item.id}`, response.item);
-      setSelected(response.item);
-      setSelectionError(null);
+      rememberSelection(response.item);
       return response.item;
     }} /> : null;
 
@@ -298,7 +301,7 @@ export function ReviewQueue({
         <><SectionEmpty message={governanceCopy.reviewEmpty} /><p>需要核对来源识别结果时，可在「来源识别」查看当前项目的记录；这里仅显示已进入审核流程的事项。</p><Button {...actionStyle("outline", "sm")} className="self-start" href="/parameter-admin/modules/queue">查看来源识别</Button></>
       ) : null}
       {selectionLoading ? <SectionSkeleton label="正在读取链接中的审核项…" /> : null}
-      {selectionError ? <SectionError message={selectionError} onRetry={() => setSelectionRetry((value) => value + 1)} /> : null}
+      {selectionError ? <SectionError message={selectionError} onRetry={() => { setSelectionError(null); setSelectionLoading(true); }} /> : null}
       {pageError ? <p role="alert">{pageError}</p> : null}
       {!loading && !error && items.length > 0 ? <>
         <div className="review-queue__filters">
@@ -329,8 +332,7 @@ export function ReviewQueue({
                 disabled={row.status === "open" && stale}
                 title={row.status === "open" && stale ? governanceCopy.staleReview : undefined}
                 onClick={() => {
-                  selectedCache.current.set(`${organizationId}:${row.id}`, row);
-                  setSelected(row);
+                  rememberSelection(row);
                   onSelectReviewItem?.(row.id);
                 }}
               >

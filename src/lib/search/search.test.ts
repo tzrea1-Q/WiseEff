@@ -223,13 +223,15 @@ describe("hierarchical path list", () => {
 });
 
 it("preserves unranked search results and order for repeated and mixed field values", () => {
-  const rows = ["充电 _Temp", "temp", "FOO_bar-v2", "ＦＯＯ bar", "fooxyzbar", "充电 _Temp"];
+  const rows = ["充电 _Temp", "temp", "FOO_bar-v2", "ＦＯＯ bar", "fooxyzbar", "充电 _Temp",
+    "abc xy12", "abc x_y", "x_y", "foox yzbar", "J\u030c", "a.b:c", "a_b_c_d", ""];
   const profile: SearchProfile<string> = { fields: [
     { name: "name", weight: 4, getValues: row => [row, null, row] },
     { name: "project", weight: 2, getValues: () => [["设备", 123]] }
   ] };
   const filter = createOrderedFilter(rows, profile);
-  for (const query of ["", "   ", "充电 设备", "TEMP", "foo-bar", "fobr", "１２３", "_", "v2", "bar 123", "missing"]) {
-    expect(filter(query)).toEqual(filterItems(rows, query, profile));
+  for (const query of ["", "   ", "充电 设备", "TEMP", "foo-bar", "fobr", "１２３", "_", "v2", "bar 123", "missing",
+    "x-y", "xy", "x_", "abc", "ab-cd", "ǰ", "设备123", "123 设备", "a.b:", "temp 设备 123", "foo foo"]) {
+    expect(filter(query), query).toEqual(filterItems(rows, query, profile));
   }
 });

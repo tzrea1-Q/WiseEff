@@ -4,6 +4,22 @@ import { declarationsFor, readStylesheet } from "@/test/cssAssertions";
 import { ProjectPrimaryDtsViewer } from "./ProjectPrimaryDtsViewer";
 
 describe("ProjectPrimaryDtsViewer", () => {
+  it("advances across multiple hits per line and resets a retained find token on file and query changes", () => {
+    const view = (fileName: string, findQuery: string, findNextToken: number) =>
+      <ProjectPrimaryDtsViewer fileName={fileName} text={"abc abc\nabc\ndef def"} findQuery={findQuery} findNextToken={findNextToken} />;
+    const { container, rerender } = render(view("a.dts", "abc", 0));
+    const activeIndex = () => Array.from(container.querySelectorAll("mark")).findIndex(mark => mark.classList.contains("is-active"));
+    expect(activeIndex()).toBe(0);
+    rerender(view("a.dts", "abc", 1));
+    expect(activeIndex()).toBe(1);
+    rerender(view("a.dts", "abc", 2));
+    expect(activeIndex()).toBe(2);
+    rerender(view("b.dts", "abc", 2));
+    expect(activeIndex()).toBe(0);
+    rerender(view("b.dts", "def", 2));
+    expect(activeIndex()).toBe(0);
+  });
+
   it("renders line numbers, source text and read-only source provenance", () => {
     render(
       <ProjectPrimaryDtsViewer

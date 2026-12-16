@@ -39,6 +39,42 @@ function repository() {
 }
 
 describe("canonical JSON member removal review", () => {
+  it("keeps the newest manual selection when details arrive out of order", async () => {
+    const repo = repository();
+    const other = { ...pending, id: "other-request", reason: "另一项申请" };
+    const onSelectRequest = vi.fn();
+    vi.mocked(repo.listMemberRemovalRequests!).mockResolvedValue({ items: [pending, other] } as never);
+    render(<CanonicalMemberRemovalReviewPanel projectId="project-1" repository={repo} currentUserId="reviewer"
+      canReview onSelectRequest={onSelectRequest} />);
+    await screen.findByRole("button", { name: "批准移除" });
+    const choices = within(screen.getByRole("table", { name: "配置文件移除请求列表" })).getAllByRole("button", { name: "removed.json" });
+    let finish!: (value: never) => void;
+    vi.mocked(repo.getMemberRemovalRequest!).mockReturnValueOnce(new Promise<never>((resolve) => { finish = resolve; }));
+    fireEvent.click(choices[1]);
+    fireEvent.click(choices[0]);
+    await waitFor(() => expect(onSelectRequest).toHaveBeenCalledWith(pending.id));
+    await act(async () => { finish({ item: other } as never); });
+    expect(onSelectRequest).toHaveBeenCalledOnce();
+    expect(screen.getByRole("article")).not.toHaveTextContent(other.reason);
+  });
+
+  it("discards an approval when permissions are revoked and restored during the release lookup", async () => {
+    const repo = repository();
+    let finish!: (value: never) => void;
+    vi.mocked(repo.getCatalog).mockReturnValueOnce(new Promise<never>((resolve) => { finish = resolve; }));
+    const panel = (canReview: boolean) => <CanonicalMemberRemovalReviewPanel projectId="project-1" repository={repo}
+      currentUserId="reviewer" canReview={canReview} detailOnly initialRequestId={pending.id} />;
+    const { rerender } = render(panel(true));
+    fireEvent.click(await screen.findByRole("button", { name: "批准移除" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "确认从配置移除文件" })).getByRole("button", { name: "批准移除" }));
+    expect(repo.getCatalog).toHaveBeenCalledOnce();
+    rerender(panel(false));
+    rerender(panel(true));
+    await act(async () => { finish({ item: { catalogReleaseId: "release" } } as never); });
+    expect(repo.reviewMemberRemovalRequest).not.toHaveBeenCalled();
+    expect(await screen.findByRole("button", { name: "批准移除" })).toBeEnabled();
+  });
+
   it("never unblocks an old member proof when selecting another request fails", async () => {
     const repo = repository();
     const other = { ...pending, id: "other-request", reason: "另一项申请" };

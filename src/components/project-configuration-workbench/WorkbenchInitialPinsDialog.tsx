@@ -1,3 +1,4 @@
+import { useScopeChanged } from "@/hooks/useScopeKey";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { ModalDialog } from "@/components/common/ModalDialog";
@@ -53,15 +54,15 @@ export function WorkbenchInitialPinsDialog(props: Props) {
 }
 
 function InitialPinsDialog({ projectId, configSetId, configName, client, sharedClient, seed, backgroundSourceDirty, platformDraft, onDismiss, onSaved }: Props) {
-  const [base, setBase] = useState<Awaited<ReturnType<InitialClient["getPins"]>> | null>(null);
-  const [pins, setPins] = useState<InitialSharedPin[]>([]);
+  const [base, setBase] = useState<Awaited<ReturnType<InitialClient["getPins"]>> | null>(platformDraft ? { pins: platformDraft.pins, digest: "" } : null);
+  const [pins, setPins] = useState<InitialSharedPin[]>(platformDraft?.pins ?? []);
   const [labels, setLabels] = useState<Record<string, string>>({});
   const [picker, setPicker] = useState<{ seed?: PinSelection } | null>(seed ? { seed } : null);
   const [pickerDirty, setPickerDirty] = useState(false), [reason, setReason] = useState("");
   const [readError, setReadError] = useState<{ message: string; terminal: boolean } | null>(null);
   const [saveError, setSaveError] = useState<{ message: string; recovery: "reload" | "close" | "edit" } | null>(null);
   const [request, setRequest] = useState({ attempt: 0, discardDraft: false });
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!platformDraft);
   const [confirmation, setConfirmation] = useState<"close" | "reload" | null>(null);
   const [saving, setSaving] = useState(false);
   const mounted = useRef(false), inFlight = useRef(false);
@@ -72,11 +73,14 @@ function InitialPinsDialog({ projectId, configSetId, configName, client, sharedC
   const restoreListFocus = useRef(false);
   const id = useId();
   useLayoutEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  if (useScopeChanged(platformDraft?.pins)) {
+    setBase(platformDraft ? { pins: platformDraft.pins, digest: "" } : null);
+    setPins(platformDraft?.pins ?? []);
+    setLoading(!platformDraft);
+    setReadError(null);
+  }
   useEffect(() => {
-    if (platformDraft) {
-      setBase({pins: platformDraft.pins, digest: ""}); setPins(platformDraft.pins); setLoading(false);
-      return;
-    }
+    if (platformDraft) return;
     let active = true;
     void client.getPins(projectId, configSetId).then(snapshot => {
       if (!active) return;
