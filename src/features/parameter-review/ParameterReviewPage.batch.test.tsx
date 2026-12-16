@@ -185,6 +185,34 @@ describe("ParameterReviewPage deep link", () => {
 });
 
 describe("ParameterReviewPage batch advance", () => {
+  it("rebuilds the project summary and request list after cancelling and narrowing the batch", () => {
+    const state = hardwareCommitterState();
+    const projects = ["星河", "明月"].map((name, index) => ({
+      ...state.configDraft.projects[0], id: `project-${index}`, name
+    }));
+    const changeRequests = projects.map(({ id, name }) => ({
+      ...state.changeRequests[0], id: `change-${id}`, projectId: id, title: `${name}电流`,
+      status: "硬件Committer检视" as const
+    }));
+    const reviewChange = vi.fn();
+    render(<TopBarActionsContext.Provider value={{ setActions: () => {}, setLeadingActions: () => {} }}>
+      <ParameterReviewPage state={{ ...state, configDraft: { ...state.configDraft, projects }, changeRequests,
+        parameterSubmissionRounds: [] }} dispatch={vi.fn()} onNavigate={() => {}} search="" runtimeMode="mock"
+        projectIds={projects.map(project => project.id)} parameterActions={{ reviewChange } as never} />
+    </TopBarActionsContext.Provider>);
+    fireEvent.click(screen.getByRole("checkbox", { name: "全选可批量通过的变更" }));
+    fireEvent.click(screen.getByRole("button", { name: "批量通过（2 项）" }));
+    const dialog = () => screen.getByRole("dialog", { name: "确认批量通过" });
+    expect(dialog()).toHaveTextContent("星河、明月");
+    fireEvent.click(within(dialog()).getByRole("button", { name: "取消" }));
+    fireEvent.change(screen.getByRole("searchbox", { name: "搜索审阅请求" }), { target: { value: "明月电流" } });
+    fireEvent.click(screen.getByRole("button", { name: "批量通过（1 项）" }));
+    expect(dialog()).toHaveTextContent("涉及项目为 明月");
+    expect(dialog()).not.toHaveTextContent("星河");
+    expect(within(dialog()).getByRole("button", { name: "通过 1 项" })).toBeEnabled();
+    expect(reviewChange).not.toHaveBeenCalled();
+  });
+
   it("stops a confirmed batch before the next write when the authenticated scope changes", async () => {
     const requests = ["scope-one", "scope-two"].map((id) => ({ ...initialState.changeRequests[0], id, status: "硬件Committer检视" as const }));
     let finish!: () => void;

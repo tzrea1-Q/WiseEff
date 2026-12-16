@@ -148,9 +148,11 @@ export function ParameterReviewPage({
   const [detailOpenScope, setDetailOpenScope] = useState<typeof reviewScope | null>(null);
   const [mergeDraft, setMergeDraft] = useState({ scope: reviewScope, requestId: selectedId, value: "" });
   const [batchSelectedIds, setBatchSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
-  const [batchConfirmOpen, setBatchConfirmOpen] = useState(false);
-  const [batchTargets, setBatchTargets] = useState<ChangeRequest[]>([]);
-  const [batchScopeKey, setBatchScopeKey] = useState<typeof reviewScope | null>(null);
+  const [confirmation, setConfirmation] = useState<{
+    scope: typeof reviewScope;
+    targets: ChangeRequest[];
+    projects: string | null;
+  } | null>(null);
   const [batchProgress, setBatchProgress] = useState<{ done: number; total: number } | null>(null);
   const [batchFailures, setBatchFailures] = useState<Array<{ requestId: string; title: string; notification: string }>>([]);
   const [reviewMode, setReviewMode] = useState<ParameterReviewMode>(requestedLegacyIsHistory ? "history" : "pending");
@@ -166,10 +168,9 @@ export function ParameterReviewPage({
     setPreviousScope(reviewScope);
     setBatchProgress(null);
     setActionPending(false);
-    setBatchTargets([]);
+    setConfirmation(null);
     setBatchSelectedIds(new Set());
     setBatchFailures([]);
-    setBatchConfirmOpen(false);
     setRejectOpen(false);
     setAdvanceConfirmOpen(false);
     setActionTarget(null);
@@ -364,7 +365,6 @@ export function ParameterReviewPage({
   const batchableRequests = useMemo(() => pendingRequests.filter(request =>
     request.status !== "软件User合入" && canActOnReviewRequest(reviewerFor(request), request)),
   [pendingRequests, reviewerFor]);
-  const batchableIds = useMemo(() => new Set(batchableRequests.map((request) => request.id)), [batchableRequests]);
   const toggleBatchId = useCallback((requestId: string) => {
     setBatchSelectedIds((current) => {
       const next = new Set(current);
@@ -377,11 +377,11 @@ export function ParameterReviewPage({
     });
   }, []);
   const batchBusy = actionPending || batchProgress !== null;
-  const renderRowSelection = useCallback((row: ReviewInboxRow) => row.kind === "legacy" && batchableIds.has(row.id) ?
+  const renderRowSelection = useCallback((row: ReviewInboxRow, checked: boolean) =>
     <span role="presentation" onClick={(event) => event.stopPropagation()}>
-      <Checkbox aria-label={`选择 ${row.title} 加入批量通过`} checked={batchSelectedIds.has(row.id)}
+      <Checkbox aria-label={`选择 ${row.title} 加入批量通过`} checked={checked}
         disabled={batchBusy} onChange={() => toggleBatchId(row.id)} />
-    </span> : null, [batchableIds, batchSelectedIds, batchBusy, toggleBatchId]);
+    </span>, [batchBusy, toggleBatchId]);
   const renderRowTitle = useCallback((row: ReviewInboxRow) => {
     const request = row.kind === "legacy" ? requestsById.get(row.id) : undefined;
     return request ? <ReviewChangeValueSummary parameter={parameterFor(request)} request={request} /> : row.title;
@@ -393,11 +393,18 @@ export function ParameterReviewPage({
         : new Set(matching.map((request) => request.id))
     );
   };
+  const openBatch = (targets: ChangeRequest[]) => {
+    if (!targets.length || batchBusy) return;
+    // Freeze the project summary alongside the ordered requests. Updating
+    // progress for each decision must not traverse the entire batch again.
+    const projects = projectIds && projectIds.length > 1
+      ? [...new Set(targets.map(request => projectPath(request.projectId ?? "", projectLabel(request))))].join("、")
+      : null;
+    setConfirmation({ scope: currentActionScopeKey, targets, projects });
+  };
   const runBatchAdvance = async () => {
-    const targets = batchTargets;
-    if (targets.length === 0 || batchProgress || batchScopeKey !== currentActionScopeKey) {
-      return;
-    }
+    if (!confirmation || batchBusy || confirmation.scope !== currentActionScopeKey) return;
+    const { targets, scope: batchScopeKey } = confirmation;
     setBatchProgress({ done: 0, total: targets.length });
     setBatchFailures([]);
     const failures: Array<{ requestId: string; title: string; notification: string }> = [];
@@ -429,7 +436,7 @@ export function ParameterReviewPage({
       if (actionScopeRef.current === batchScopeKey) {
         setRefreshVersion((version) => version + 1);
         setBatchProgress(null);
-        setBatchConfirmOpen(false);
+        setConfirmation(null);
       }
     }
     const succeeded = targets.length - failures.length;
@@ -518,23 +525,19 @@ export function ParameterReviewPage({
           renderAll: (matching, count) => <Checkbox aria-label="全选可批量通过的变更"
             disabled={batchBusy} checked={count === matching.length}
             indeterminate={count > 0 && count < matching.length} onChange={() => toggleBatchAll(matching)} />,
-          renderActions: selectedBatchRequests => <>
-            {reviewMode === "pending" && (selectedBatchRequests.length > 0 || batchFailures.length > 0) ? (
+          renderActions: (count, targets) => <>
+            {reviewMode === "pending" && (count > 0 || batchFailures.length > 0) ? (
               <div className="review-batch-toolbar" role="toolbar" aria-label="批量审阅操作">
                 <span className="review-batch-toolbar__hint">
-                  已选 {selectedBatchRequests.length} 项待检视变更
+                  已选 {count} 项待检视变更
                 </span>
                 <Button
                   {...actionStyle("primary")}
                   htmlType="button"
-                  disabled={selectedBatchRequests.length === 0 || batchProgress !== null || actionPending}
-                  onClick={() => {
-                    setBatchTargets(selectedBatchRequests);
-                    setBatchScopeKey(currentActionScopeKey);
-                    setBatchConfirmOpen(true);
-                  }}
+                  disabled={count === 0 || batchBusy}
+                  onClick={() => openBatch(targets())}
                 >
-                  {batchProgress ? `通过中 ${batchProgress.done}/${batchProgress.total}…` : `批量通过（${selectedBatchRequests.length} 项）`}
+                  {batchProgress ? `通过中 ${batchProgress.done}/${batchProgress.total}…` : `批量通过（${count} 项）`}
                 </Button>
               </div>
           ) : null}
@@ -543,20 +546,20 @@ export function ParameterReviewPage({
               <ul>{batchFailures.map((failure) => <li key={failure.requestId}>{failure.title}：{failure.notification}</li>)}</ul>
             </details> : null}
             <ConfirmDialog
-              open={batchConfirmOpen && batchScopeKey === currentActionScopeKey}
+              open={confirmation?.scope === currentActionScopeKey}
               title="确认批量通过"
               description={
                 <p>
-                  将通过选中的 {batchTargets.length} 项当前检视，失败项会保留在列表。合入阶段的请求不在批量范围内。
-                  {projectIds && projectIds.length > 1 ? <>涉及项目为 {[...new Set(batchTargets.map(request => projectPath(request.projectId ?? "", projectLabel(request))))].join("、")}。</> : null}
+                  将通过选中的 {confirmation?.targets.length ?? 0} 项当前检视，失败项会保留在列表。合入阶段的请求不在批量范围内。
+                  {confirmation?.projects ? <>涉及项目为 {confirmation.projects}。</> : null}
                 </p>
               }
-              confirmLabel={`通过 ${batchTargets.length} 项`}
+              confirmLabel={`通过 ${confirmation?.targets.length ?? 0} 项`}
               pending={batchProgress !== null}
               pendingLabel={batchProgress ? `通过中 ${batchProgress.done}/${batchProgress.total}…` : "通过中…"}
               onCancel={() => {
                 if (batchProgress) return;
-                setBatchConfirmOpen(false);
+                setConfirmation(null);
               }}
               onConfirm={() => void runBatchAdvance()}
             />

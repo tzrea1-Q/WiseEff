@@ -15,6 +15,26 @@ export function matchBatchRequests<T extends { id: string }>(
   return candidates.filter(request => ids.has(request.id));
 }
 
+// Reuse the index while individual boxes change. Resolve the ordered list only
+// when the user opens the confirmation, from the same filtered snapshot.
+export function indexBatchSelection<T extends { id: string }>(matches: readonly T[]) {
+  const counts = new Map<string, number>();
+  for (const { id } of matches) counts.set(id, (counts.get(id) ?? 0) + 1);
+  return {
+    has: (id: string) => counts.has(id),
+    count(selected: ReadonlySet<string>) {
+      let total = 0;
+      if (selected.size < counts.size) {
+        for (const id of selected) total += counts.get(id) ?? 0;
+      } else {
+        for (const [id, count] of counts) if (selected.has(id)) total += count;
+      }
+      return total;
+    },
+    targets: (selected: ReadonlySet<string>) => matches.filter(request => selected.has(request.id))
+  };
+}
+
 function projectParameters() {
   const list: Parameter[] = [];
   let ids: Map<string, Parameter> | undefined;
