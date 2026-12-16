@@ -9,17 +9,17 @@
   --dts-workbench-ink: var(--dts-palette-ink);
   --dts-workbench-muted: var(--dts-palette-muted);
   --dts-workbench-border: var(--dts-palette-border);
-  --dts-workbench-border-strong: #bac8dc;
+  --dts-workbench-border-strong: var(--dts-palette-border-strong);
   --dts-workbench-surface: var(--surface);
-  --dts-workbench-surface-soft: #f7f9fd;
+  --dts-workbench-surface-soft: var(--dts-palette-surface-soft);
   --dts-workbench-blue: var(--dts-palette-accent);
-  --dts-workbench-blue-soft: #e8f1ff;
-  --dts-workbench-green: #117556;
-  --dts-workbench-green-soft: #e8f7f0;
-  --dts-workbench-amber: #9c5b08;
-  --dts-workbench-amber-soft: #fff5df;
-  --dts-workbench-red: #b52a32;
-  --dts-workbench-red-soft: #fff0f1;
+  --dts-workbench-blue-soft: var(--dts-palette-accent-soft);
+  --dts-workbench-green: var(--dts-palette-success);
+  --dts-workbench-green-soft: var(--dts-palette-success-soft);
+  --dts-workbench-amber: var(--dts-palette-warning);
+  --dts-workbench-amber-soft: var(--dts-palette-warning-soft);
+  --dts-workbench-red: var(--dts-palette-danger);
+  --dts-workbench-red-soft: var(--dts-palette-danger-soft);
   /* Plain layout container: the toolbar / tray / navigator / list are the single
      visible card level, so the page stays within the two-level nesting budget. */
   display: grid;
@@ -163,7 +163,7 @@
   box-sizing: border-box;
   height: 100%;
   max-height: 100%;
-  min-width: 680px;
+  min-width: var(--dts-workbench-table-min-width);
   width: max(100%, 840px);
   overflow-x: hidden;
   overflow-y: auto;
@@ -172,7 +172,7 @@
 }
 
 .dts-workbench-list__scroll-y::-webkit-scrollbar {
-  width: 12px;
+  width: var(--dts-workbench-scrollbar-width);
 }
 
 .dts-parameter-workbench .dts-workbench-list__scroll-y {
@@ -202,7 +202,7 @@
 
 .dts-workbench-list__h-rail-spacer {
   height: 1px;
-  min-width: 680px;
+  min-width: var(--dts-workbench-table-min-width);
   width: max(100%, 840px);
 }
 
@@ -341,7 +341,7 @@ button.dts-topology-navigator__disclosure:focus-visible {
   max-width: 100%;
   overflow: hidden;
   color: var(--navy-muted);
-  font-size: 10px;
+  font-size: var(--text-2xs);
   line-height: 1.3;
   text-align: right;
   white-space: nowrap;
@@ -406,8 +406,8 @@ button.dts-topology-navigator__disclosure:focus-visible {
 
 .dts-parameter-workbench-table {
   /* Sum of column mins + gaps + row padding so narrow rails scroll instead of crushing cells. */
-  min-width: 680px;
-  width: max(100%, 680px);
+  min-width: var(--dts-workbench-table-min-width);
+  width: max(100%, var(--dts-workbench-table-min-width));
   font-size: var(--text-base);
 }
 
@@ -418,7 +418,7 @@ button.dts-topology-navigator__disclosure:focus-visible {
   grid-template-columns: 36px minmax(120px, .9fr) minmax(120px, .95fr) minmax(145px, 1.05fr) minmax(160px, 1.2fr) 68px 76px;
   gap: var(--space-2-5);
   align-items: center;
-  min-width: 680px;
+  min-width: var(--dts-workbench-table-min-width);
   width: 100%;
   box-sizing: border-box;
 }
@@ -1244,7 +1244,7 @@ button.dts-topology-navigator__disclosure:focus-visible {
 
 .dts-binding-detail-dialog__content dt {
   color: #58677a;
-  font-size: 10px;
+  font-size: var(--text-2xs);
   font-weight: 700;
   letter-spacing: .03em;
   text-transform: uppercase;

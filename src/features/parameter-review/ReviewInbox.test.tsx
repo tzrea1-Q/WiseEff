@@ -95,18 +95,23 @@ describe("unified review inbox", () => {
     expect(table).toHaveAttribute("aria-rowcount", "51");
     renderLegacyDetail.mockClear();
     renderRowTitle.mockClear();
-    act(enter.at(-1)!);
-    expect(mounted()).toHaveLength(24);
-    expect(renderRowTitle).toHaveBeenCalledTimes(12);
-    act(enter.at(-1)!);
-    expect(mounted()).toHaveLength(36);
-    act(enter.at(-1)!);
-    expect(mounted()).toHaveLength(50);
+    const first = mounted()[0];
+    for (const expected of [22, 32, 41, 50]) {
+      const notify = enter.at(-1)!;
+      act(() => { notify(); notify(); });
+      expect(mounted()).toHaveLength(expected);
+      expect(mounted()[0]).toBe(first);
+      expect(renderRowTitle).toHaveBeenCalledTimes(expected - 12);
+    }
     expect(renderRowTitle).toHaveBeenCalledTimes(38);
     expect(renderLegacyDetail).not.toHaveBeenCalled();
     expect(table).toHaveAttribute("aria-rowcount", "51");
     fireEvent.change(search, { target: { value: "变更" } });
-    fireEvent.click(screen.getByRole("button", { name: "显示本页剩余 38 条" }));
+    const reveal = screen.getByRole("button", { name: "显示本页剩余 38 条" });
+    reveal.focus();
+    act(enter.at(-1)!);
+    expect(mounted()).toHaveLength(12);
+    fireEvent.click(reveal);
     expect(mounted()).toHaveLength(50);
     expect(mounted()[12]).toContainElement(document.activeElement as HTMLElement);
   });
@@ -119,6 +124,10 @@ describe("unified review inbox", () => {
     last.focus();
     fireEvent.keyDown(last, { key: "ArrowDown" });
     expect(container.querySelector('[data-review-row-id="r12"]')).toHaveFocus();
+    expect(container.querySelectorAll("[data-review-row-id]")).toHaveLength(22);
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    expect(container.querySelector('[data-review-row-id="r13"]')).toHaveFocus();
+    expect(container.querySelectorAll("[data-review-row-id]")).toHaveLength(22);
   });
 
   it("bounds a ten-thousand row queue, follows deep links and moves keyboard focus across pages", () => {

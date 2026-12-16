@@ -1,7 +1,17 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { useScopeKey } from "@/hooks/useScopeKey";
 
-const BATCH_SIZE = 12;
+const INITIAL_ROWS = 12;
+const MAX_APPEND = 10;
+
+// Spread the remaining rows evenly. A full page grows by 10, 10, 9 and 9,
+// without a large final commit or a separate scroll for one leftover row.
+export function nextReviewRowCount(count: number, total: number) {
+  const remaining = total - count;
+  if (remaining <= 0) return total;
+  const batches = Math.ceil(remaining / MAX_APPEND);
+  return count + Math.ceil(remaining / batches);
+}
 
 // Append in batches. Existing rows never unmount on scroll, and
 // the selected row must exist before the keyboard hook restores focus.
@@ -10,10 +20,13 @@ export function useReviewPageWindow(
   moreRef: RefObject<HTMLDivElement | null>, ...scope: readonly unknown[]
 ) {
   const page = useScopeKey(...scope);
-  const [rendered, setRendered] = useState({ page, limit: BATCH_SIZE });
+  const [rendered, setRendered] = useState({ page, limit: INITIAL_ROWS });
   const focusAfterReveal = useRef<{ page: number; index: number } | null>(null);
-  const limit = rendered.page === page ? rendered.limit : BATCH_SIZE;
-  const needed = Math.max(limit, Math.ceil((selected + 1) / BATCH_SIZE) * BATCH_SIZE);
+  const limit = rendered.page === page ? rendered.limit : INITIAL_ROWS;
+  // Jump to the target batch in one render, including deep links. Moving
+  // inside an already mounted batch should never cause another append.
+  let needed = limit;
+  while (needed < total && selected >= needed) needed = nextReviewRowCount(needed, total);
   if (needed > limit) setRendered({ page, limit: needed });
   const count = typeof IntersectionObserver === "undefined" ? total : Math.min(needed, total);
   const partial = count < total;
@@ -24,9 +37,8 @@ export function useReviewPageWindow(
     let active = true;
     const observer = new IntersectionObserver(entries => {
       if (active && entries.some(entry => entry.isIntersecting) && !target.contains(document.activeElement)) {
-        // Avoid a final batch of just two rows on a 50-row page.
-        const next = total - count <= BATCH_SIZE + 2 ? total : count + BATCH_SIZE;
-        setRendered({ page, limit: next });
+        const next = nextReviewRowCount(count, total);
+        setRendered(current => current.page === page && current.limit >= next ? current : { page, limit: next });
       }
     }, { root: target.closest('[data-slot="table-container"]'), rootMargin: "0px 0px 240px" });
     observer.observe(target);
