@@ -237,7 +237,7 @@ export type BindingPolicyState = "pass" | "fail" | "not_applicable";
 export type ProjectParameterBinding = {
   id: string;
   /** Projected definition on an enabled node, without an effective DTS declaration. */
-  usesDriverDefault?: boolean;
+  usesDriverDefault?: true;
   driverDefaultShape?: string;
   parameterSpecId: string;
   parameterSpecVersionId: string;

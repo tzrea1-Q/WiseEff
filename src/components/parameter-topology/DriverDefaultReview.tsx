@@ -4,6 +4,7 @@ import type { ParameterFileRepository, ProjectLocalOverrideInput } from "@/appli
 import { fileToContentBase64 } from "@/application/project-configuration/candidateVersionFlow";
 import { sourceReviewReason } from "@/application/project-configuration/sourceReviewReason";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
+import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
 import { buildUnifiedDiff } from "@/components/project-configuration-workbench/workbenchInspectorModel";
 import type { DtsParameterWorkbenchRow } from "@/domain/parameter-topology/workbenchTypes";
@@ -121,7 +122,7 @@ export function DriverDefaultReview({ scope, row, rawText, reason, disabled, onS
     }
   }
 
-  return <>
+  return <DesignProvider>
     <Button {...actionStyle("primary")} htmlType="button" disabled={blocked || pending} onClick={() => void preview()}>
       预览首次配置
     </Button>
@@ -142,5 +143,5 @@ export function DriverDefaultReview({ scope, row, rawText, reason, disabled, onS
       error={error} pending={pending} pendingLabel={review ? "提交中…" : "校验中…"}
       confirmLabel={attempted ? "重试同一提交" : "提交审核"} confirmDisabled={blocked || !review || !reviewer}
       cancelLabel="返回编辑" onCancel={() => { setError(""); setReview(undefined); }} onConfirm={() => void submit()} />
-  </>;
+  </DesignProvider>;
 }
