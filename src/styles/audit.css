@@ -298,7 +298,7 @@
 }
 
 .audit-panel-severity-medium {
-  background: #fef3c7;
+  background: var(--amber-100);
   color: var(--amber-800);
 }
 

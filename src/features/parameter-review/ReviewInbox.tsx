@@ -1,5 +1,4 @@
 import { useProjectPath } from "@/components/common/ProjectTree";
-import { SelectControl } from "@/components/common/SelectControl";
 import { SearchField } from "@/components/common/SearchField";
 import { Inbox, History, SearchX } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -8,8 +7,7 @@ import { canAccessPage } from "@/app/permissions";
 import type { ParameterCatalogRepository } from "@/application/ports/ParameterCatalogRepository";
 import type { ParameterFileRepository } from "@/application/ports/ParameterFileRepository";
 import { buildParameterModuleFilterNodes } from "@/application/parameters/buildModuleFilterNodes";
-import { ColumnFilter } from "@/components/ColumnFilter";
-import { toggleFilterValue, uniqueFilterValues } from "@/components/tableFilterUtils";
+import { ReviewQueueFilters } from "./ReviewQueueFilters";
 import { SectionEmpty, SectionError, SectionSkeleton } from "@/components/common/SectionState";
 import { HorizontalDragScroll } from "@/components/HorizontalDragScroll";
 import { TabPanel } from "@/components/ui/tab-panel";
@@ -20,7 +18,7 @@ import { legacyModuleIdFromName } from "@/domain/modules/moduleTree";
 import { collectTreeFilterSelectedDescendantIds } from "@/domain/tree-filter/treeFilter";
 import { buildPowerManagementModuleTree } from "@/powerManagementConfig";
 import { presentError } from "@/infrastructure/http/presentError";
-import { buildReviewQueue, indexReviewParameters } from "./reviewQueueModel";
+import { buildReviewQueue, indexReviewParameters, reviewProjectLabels } from "./reviewQueueModel";
 import { CanonicalMemberRemovalReviewPanel } from "./CanonicalMemberRemovalReviewPanel";
 import { CanonicalProjectValueReviewPanel } from "./CanonicalProjectValueReviewPanel";
 import { mapChangeProjects } from "./changeCenterProjects";
@@ -307,37 +305,47 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
   const metadataStatuses = metadataProjectIds.map((id) => state.projectParameterStatuses?.[id] ?? "idle");
   const metadataLoading = Boolean(ensureProjectParameters && metadataStatuses.some((status) => status === "idle" || status === "loading"));
   const failedMetadataProjects = metadataProjectIds.filter((id) => state.projectParameterStatuses?.[id] === "error");
-  const { moduleRegistry, moduleIdsByName, moduleNodes } = useMemo(() => {
+  const needModules = Boolean(filtersOpen || filters.module?.length);
+  const moduleOptions = useMemo(() => {
+    if (!needModules) return null;
     const moduleRegistry = buildPowerManagementModuleTree(state.configDraft.parameterModules, scopedRows.map(row => row.module));
     const moduleIdsByName = new Map(moduleRegistry.map(node => [node.name, node.id]));
+    const fallbackIds = new Map<ReviewInboxRow, string>();
     const moduleNodes = buildParameterModuleFilterNodes(scopedRows.map(row => {
+      // Registered modules already supply the path. Only unresolved rows
+      // need parameter metadata to recover a module ID or path.
+      const registeredId = moduleIdsByName.get(row.module);
+      if (registeredId) return { moduleId: registeredId, moduleName: row.module };
       const project = parameters.get(row.projectId);
       const parameter = row.parameterId ? project?.byId.get(row.parameterId) : project?.byModule.get(row.module);
-      return { moduleId: moduleIdsByName.get(row.module) ?? parameter?.moduleId ?? legacyModuleIdFromName(row.module),
-        moduleName: row.module, modulePath: parameter?.modulePath };
+      const moduleId = parameter?.moduleId?.trim() || legacyModuleIdFromName(row.module);
+      fallbackIds.set(row, moduleId);
+      return { moduleId, moduleName: row.module, modulePath: parameter?.modulePath };
     }), moduleRegistry);
-    return { moduleRegistry, moduleIdsByName, moduleNodes };
-  }, [state.configDraft.parameterModules, scopedRows, parameters]);
+    const idFor = (row: ReviewInboxRow) => moduleIdsByName.get(row.module) || fallbackIds.get(row) || "";
+    return { moduleRegistry, moduleNodes, idFor };
+  }, [needModules, state.configDraft.parameterModules, scopedRows, parameters]);
   const linked = requestedId ? allRows.find((row) => row.id === requestedId && (!requestedKind || row.kind === requestedKind)) : undefined;
   const visibleRows = useMemo(() => {
     const matches = searchQueue(searchText);
-    const selectedModules = filters.module?.length ? collectTreeFilterSelectedDescendantIds(moduleNodes, filters.module) : null;
+    const selectedModules = filters.module?.length && moduleOptions
+      ? collectTreeFilterSelectedDescendantIds(moduleOptions.moduleNodes, filters.module) : null;
     const criteria = Object.entries(filters).filter(([, values]) => values.length).map(([field, values]) =>
       [field, new Set(values)] as const);
     if (!criteria.length && type === "all" && (view !== "pending" || !assignedOnly)) return matches;
     return matches.filter(row => (type === "all" || row.kind === type)
       && (view !== "pending" || !assignedOnly || row.assignedToId === state.currentUserId)
       && criteria.every(([field, values]) => field === "module"
-        ? selectedModules?.has(moduleIdsByName.get(row.module) ?? legacyModuleIdFromName(row.module))
+        ? moduleOptions && selectedModules?.has(moduleOptions.idFor(row))
         : values.has(String(row[field as keyof ReviewInboxRow] ?? ""))));
-  }, [moduleNodes, filters, searchQueue, searchText, type, view, assignedOnly, state.currentUserId, moduleIdsByName]);
+  }, [moduleOptions, filters, searchQueue, searchText, type, view, assignedOnly, state.currentUserId]);
   const contextProject = params.get("project");
   const contextModule = params.get("module");
   const selected = requestedId ? visibleRows.find((row) => row.id === requestedId && (!requestedKind || row.kind === requestedKind))
     : visibleRows.find((row) => (!contextProject || row.projectId === contextProject) && (!contextModule || row.module === contextModule)) ?? visibleRows[0];
   const detailProject = selected?.projectId ?? projectId;
   const detailCanReview = !mineOnly && (canReviewProjectIds?.includes(detailProject) ?? canReview);
-  const detailParameters = parameters.get(detailProject)?.list ?? noParameters;
+  const detailParameters = selected?.kind === "value" ? parameters.get(detailProject)?.list ?? noParameters : noParameters;
   const selectedIndex = selected ? visibleRows.indexOf(selected) : -1;
   const page = Math.floor(Math.max(0, selectedIndex) / PAGE_SIZE);
   const pageStart = page * PAGE_SIZE;
@@ -430,18 +438,14 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
   const incomplete = Boolean(error || legacyError);
   const hasRecords = allRows.length > 0;
   const historyCount = view === "history" ? scopedRows.length : allRows.length - scopedRows.length;
-  const filterValues = useMemo(() => ({
-    multipleModules: scopedRows.some(row => row.module !== scopedRows[0].module),
-    showProjects: !projectIds && scopedRows.some(row => row.projectId !== projectId),
-    projects: projectIds ? [] : uniqueFilterValues(scopedRows, row => row.projectId),
-    submitter: uniqueFilterValues(scopedRows, (row) => row.submitter),
-    status: uniqueFilterValues(scopedRows, (row) => row.status)
-  }), [scopedRows, projectIds, projectId]);
+  const needProjects = Boolean((filtersOpen && !projectIds) || filters.projectId?.length);
+  const projectLabels = useMemo(() => needProjects ? reviewProjectLabels(allRows) : null, [needProjects, allRows]);
   const appliedFilters = Object.entries(filters).flatMap(([field, values]) => values.map((value) => ({
     key: `${field}:${value}`,
     remove: () => setFilters((current) => ({ ...current, [field]: (current[field] ?? []).filter((item) => item !== value) })),
-    label: field === "projectId" ? projectPath(value, allRows.find((row) => row.projectId === value)?.project ?? value)
-      : field === "module" ? moduleRegistry.find((node) => node.id === value)?.name ?? value : value })));
+    label: field === "projectId" ? projectPath(value, projectLabels?.names.get(value) ?? value)
+      : field === "module" ? moduleOptions?.moduleNodes.find(node => node.id === value)?.label
+        ?? moduleOptions?.moduleRegistry.find(node => node.id === value)?.name ?? value : value })));
   if (type !== "all") appliedFilters.unshift({ key: "type", label: typeLabels[type], remove: () => {
     const next = new URLSearchParams(query);
     next.set("type", "all");
@@ -461,26 +465,10 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
           disabled={interactionBusy} onToggle={() => setFiltersOpen((open) => !open)} />
         {filtered || reading || incomplete ? <span className="review-inbox__count" role="status">{reading ? "正在加载…" : incomplete ? "部分结果" : `${visibleRows.length} 项 / ${scopedRows.length} 项`}</span> : null}
         <fieldset id={`${tabsId}-filters`} className="review-inbox__column-filters" disabled={interactionBusy} hidden={!filtersOpen}>
-          <legend className="sr-only">按字段筛选</legend>
-          <label>类型<SelectControl size="filter" disabled={interactionBusy} ariaLabel="变更类型" value={type} onValueChange={(value) => changeContext("type", value)}
-            options={Object.entries(typeLabels).map(([value, label]) => ({ value, label }))} /></label>
-          {filterValues.showProjects ? <div><span>项目</span><ColumnFilter label="项目" groupLabel="项目筛选" groupByPlatform
-            values={filterValues.projects} selectedValues={filters.projectId ?? []}
-            renderLabel={(id) => {
-              const name = allRows.find((row) => row.projectId === id)?.project ?? id;
-              return allRows.some((row) => row.project === name && row.projectId !== id) ? `${name}（${id}）` : name;
-            }}
-            onToggle={(value) => setFilters((current) => ({ ...current, projectId: toggleFilterValue(current.projectId ?? [], value) }))}
-            onClear={() => setFilters((current) => ({ ...current, projectId: [] }))} /></div> : null}
-          {filterValues.multipleModules || filters.module?.length ? <div><span>模块</span><ColumnFilter label="模块" groupLabel="模块筛选" mode="tree" treeNodes={moduleNodes} treeSearchable selectedTreeIds={filters.module ?? []}
-            onTreeChange={(values) => setFilters((current) => ({ ...current, module: values }))}
-            onClear={() => setFilters((current) => ({ ...current, module: [] }))} /></div> : null}
-          {!mineOnly && (filterValues.submitter.length > 1 || filters.submitter?.length) ? <div><span>提交人</span><ColumnFilter label="提交人" groupLabel="提交人筛选" values={filterValues.submitter}
-            selectedValues={filters.submitter ?? []} onToggle={(value) => setFilters((current) => ({ ...current, submitter: toggleFilterValue(current.submitter ?? [], value) }))}
-            onClear={() => setFilters((current) => ({ ...current, submitter: [] }))} /></div> : null}
-          {filterValues.status.length > 1 || filters.status?.length ? <div><span>状态</span><ColumnFilter label="状态" groupLabel="状态筛选" values={filterValues.status} selectedValues={filters.status ?? []}
-            onToggle={(value) => setFilters((current) => ({ ...current, status: toggleFilterValue(current.status ?? [], value) }))}
-            onClear={() => setFilters((current) => ({ ...current, status: [] }))} /></div> : null}
+          {filtersOpen && <ReviewQueueFilters rows={scopedRows} type={type} onType={value => changeContext("type", value)}
+            projectId={projectId} projectLabel={projectIds ? undefined : projectLabels?.option}
+            moduleNodes={moduleOptions?.moduleNodes ?? []} mineOnly={mineOnly} disabled={interactionBusy}
+            filters={filters} setFilters={setFilters} />}
         </fieldset>
         {filtered ? <ReviewFilterSummary filters={appliedFilters} disabled={interactionBusy}
           onClear={visibleRows.length > 0 ? clearFilters : undefined} /> : null}

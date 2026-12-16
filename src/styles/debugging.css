@@ -383,7 +383,7 @@
   border: 1px solid var(--outline);
   border-radius: var(--radius-card);
   background: color-mix(in srgb, var(--surface) 78%, transparent);
-  box-shadow: 0 10px 24px rgba(16, 28, 45, 0.05);
+  box-shadow: 0 10px 24px color-mix(in srgb, var(--navy-ink) 5%, transparent);
 }
 
 .workspace-header__title {

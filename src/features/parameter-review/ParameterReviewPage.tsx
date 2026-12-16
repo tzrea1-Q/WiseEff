@@ -1,4 +1,4 @@
-import { latestDecisionsByRequest } from "./legacyReviewIndex";
+import { indexLegacyReviewParameters, latestDecisionsByRequest } from "./legacyReviewIndex";
 import { Button, Checkbox, Input } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
@@ -184,20 +184,10 @@ export function ParameterReviewPage({
   }, [currentUser, queryProjects, sessionPermissions, sessionRoles]);
   const userNames = useMemo(() => new Map(state.users.map((user) => [user.id, user.name])), [state.users]);
   const requestsById = useMemo(() => new Map(state.changeRequests.map((request) => [request.id, request])), [state.changeRequests]);
-  type Parameter = typeof state.parameters[number];
-  const parametersById = useMemo(() => {
-    const byId = new Map<string, Parameter>();
-    for (const parameter of state.parameters) {
-      const key = JSON.stringify([parameter.id, parameter.projectId]);
-      if (!byId.has(key)) byId.set(key, parameter);
-      const fallback = JSON.stringify([parameter.id]);
-      if (!byId.has(fallback)) byId.set(fallback, parameter);
-    }
-    return byId;
-  }, [state.parameters]);
-  const parameterFor = useCallback((request: ChangeRequest) => parametersById.get(
-    JSON.stringify(request.projectId ? [request.parameterId, request.projectId] : [request.parameterId])
-  ), [parametersById]);
+  const parametersById = useMemo(() => indexLegacyReviewParameters(state.parameters, state.changeRequests),
+    [state.parameters, state.changeRequests]);
+  const parameterFor = useCallback((request: ChangeRequest) =>
+    parametersById(request.parameterId, request.projectId), [parametersById]);
   const retainedRoundFor = useMemo(() => {
     const roundsById = new Map<string, ParameterSubmissionRound[]>();
     for (const round of state.parameterSubmissionRounds) {
@@ -215,7 +205,7 @@ export function ParameterReviewPage({
     for (const item of state.changeRequests) {
       const projectId = item.projectId
         ?? retainedRoundFor(item)?.projectId
-        ?? parametersById.get(JSON.stringify([item.parameterId]))?.projectId;
+        ?? parametersById(item.parameterId)?.projectId;
       if (projectIds && (!projectId || !allowed.has(projectId))) continue;
       const request = item.projectId || !projectId ? item : { ...item, projectId };
       const role = reviewerFor(request);

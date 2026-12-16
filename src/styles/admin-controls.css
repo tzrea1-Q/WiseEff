@@ -60,7 +60,7 @@
 
 .param-admin-shell .dropdown-item:hover,
 .param-admin-module-dialog .dropdown-item:hover {
-  background: rgba(16, 28, 45, 0.04);
+  background: color-mix(in srgb, var(--navy-ink) 4%, transparent);
 }
 
 .def-group {
