@@ -10,7 +10,7 @@ import { TabPanel } from "@/components/ui/tab-panel";
 import { ViewSwitch } from "@/components/ui/view-switch";
 import { complexEditorRows } from "@/parameterValueKind";
 import { dtsValuesEquivalent } from "@/domain/parameter-topology/dtsValueEquality";
-import { formatDtsRawValueForUi } from "@/domain/parameter-topology/formatDtsRawValueForUi";
+import { DRIVER_DEFAULT_LABEL, formatDtsRawValueForUi } from "@/domain/parameter-topology/formatDtsRawValueForUi";
 import { hasMeaningfulDebugChange, validateDebugValue } from "@/domain/dtsReload/debugValue";
 import {
   dtsReloadBlockReasonLabels,
@@ -85,12 +85,13 @@ export function DtsReloadCandidateEditDialog({
         : null;
   const editable = canEdit && candidate.debuggable;
   const validationError = editable && debugValue !== initialDebugValue ? validateDebugValue(debugValue, candidate) : null;
-  const baseline = candidate.baselineValue ?? "";
-  const changed = hasMeaningfulDebugChange(debugValue, baseline, candidate.resolvedValueShape);
+  const baseline = candidate.usesDriverDefault ? DRIVER_DEFAULT_LABEL : candidate.baselineValue ?? "";
+  const changed = hasMeaningfulDebugChange(debugValue, candidate.baselineValue, candidate.resolvedValueShape);
   const canSubmit = editable && changed;
   const previewValue = !changed && debugValue.trim() && !validationError ? baseline : formatDtsRawValueForUi(debugValue);
   const submitLabel = alreadyInBatch ? "更新本轮" : "加入本轮重载";
-  const example = candidate.baselineValue?.trim() || describeReloadValueShapeAuthoring(candidate.resolvedValueShape).placeholder;
+  const addPresence = candidate.usesDriverDefault && (candidate.resolvedValueShape?.kind === "boolean" || candidate.resolvedValueShape?.kind === "empty");
+  const example = addPresence ? "true" : candidate.baselineValue?.trim() || describeReloadValueShapeAuthoring(candidate.resolvedValueShape).placeholder;
 
   const submit = () => {
     if (!canSubmit) return;
@@ -140,7 +141,7 @@ export function DtsReloadCandidateEditDialog({
           <section className="parameter-inspector__definition">
             <DtsReloadCandidateMeaning meaning={candidate.description} headingId={`${fieldId}-meaning`} />
             <dl>
-              <div><dt>库基线</dt><dd><pre className="parameter-value-content" role="region" aria-label="库基线" tabIndex={0 /* eslint-disable-line jsx-a11y/no-noninteractive-tabindex -- Long DTS values scroll by keyboard. */}>{candidate.baselineValue || "（空属性）"}</pre></dd></div>
+              <div><dt>库基线</dt><dd><pre className="parameter-value-content" role="region" aria-label="库基线" tabIndex={0 /* eslint-disable-line jsx-a11y/no-noninteractive-tabindex -- Long DTS values scroll by keyboard. */}>{baseline || "（空属性）"}</pre></dd></div>
               <div><dt>单位</dt><dd>{candidate.unit || "未声明"}</dd></div>
               <div><dt>约束</dt><dd>{constraintSummary(candidate.constraints)}</dd></div>
             </dl>
@@ -172,7 +173,7 @@ export function DtsReloadCandidateEditDialog({
               <ParameterValueDiff baseValue={baseline} targetValue={previewValue} />
             </div>
             <div id={`${fieldId}-format`} className="parameter-inspector__hint">
-              {example ? <>
+              {addPresence ? "输入 true 在本轮调试中添加该属性。" : example ? <>
                 <p>语法参照（仅供格式参考，不是业务取值建议）</p>
                 <pre className="parameter-value-content" role="region" aria-label="语法参照" tabIndex={0 /* eslint-disable-line jsx-a11y/no-noninteractive-tabindex -- Long DTS values scroll by keyboard. */}>{example}</pre>
               </> : "空属性不需要赋值，可输入 /delete-property/ 删除该属性。"}

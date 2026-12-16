@@ -22,12 +22,14 @@ import { ApiError } from "../../shared/http/errors";
 import { reloadCompletionDatabase, requireCurrentReloadLifecycle } from "./lifecycle";
 import { loadReloadBaseInput } from "./baseSource";
 import { classifyReloadCandidate, normalizeReloadCandidates } from "./candidates";
+import { assertDefaultReloadValue, listDefaultReloadRows, reloadTargetReader, type DefaultReloadRow } from "./driverDefaults";
 import {
   loadPublishedCatalog,
   payloadToBindingView
 } from "../parameter-bindings/catalogProjectValueSync";
 import { ParameterDefinitionId } from "../parameter-catalog-contract";
 import { loadSourceBindingCohort } from "../parameter-bindings/values/repositories";
+import { tryLockDriverRecognitionRead } from "../parameter-modules/recognitionLock";
 import type { ProjectValuePayload } from "../parameter-bindings/values";
 import {
   describeReloadValueShapeAuthoring,
@@ -249,22 +251,18 @@ function constraintsFromDefinition(value: unknown): Record<string, unknown> {
   );
 }
 
-export function rowToCandidate(row: ReloadCandidateRow): {
+export function rowToCandidate(row: ReloadCandidateRow | DefaultReloadRow): {
   candidate: ReloadCandidateDto;
   resolvedShape: CandidateValueShape;
 } {
   const content = row.definition_content;
-  const payload = {
-    kind: row.value_kind,
-    value: row.value_payload
-  } as ProjectValuePayload;
-  const view = payloadToBindingView(
-    payload,
+  const view = row.usesDriverDefault ? null : payloadToBindingView(
+    { kind: row.value_kind, value: row.value_payload } as ProjectValuePayload,
     row.source_format,
     row.source_raw_text
   );
-  const baselineValue = view.rawValue;
-  const inferredValueShape = view.typedValue.kind === "json" ? null : inferReloadValueShape(view.typedValue);
+  const baselineValue = view?.rawValue ?? null;
+  const inferredValueShape = !view || view.typedValue.kind === "json" ? null : inferReloadValueShape(view.typedValue);
   const valueShape = asValueShape(row.value_shape) ?? inferredValueShape;
   const resolvedShape = resolveReloadValueShape(valueShape, baselineValue);
   const contentRecord =
@@ -275,6 +273,7 @@ export function rowToCandidate(row: ReloadCandidateRow): {
     textFromDefinitionField(contentRecord.documentation) ?? textFromDefinitionField(contentRecord.description);
   const unit = textFromDefinitionField(contentRecord.unit);
   const classified = classifyReloadCandidate({
+    usesDriverDefault: row.usesDriverDefault || undefined,
     bindingId: row.binding_id,
     projectId: row.project_id,
     propertyKey: row.property_key,
@@ -464,12 +463,9 @@ async function assertDeploySensitiveReloadAllowed(
   context: DtsReloadServiceContext
 ): Promise<void> {
   const sensitiveTargets = [];
+  const readTarget = await reloadTargetReader(db, { organizationId: auth.organization.id, projectId: run.projectId }, run.targets);
   for (const target of run.targets) {
-    const candidate = await getReloadCandidateRow(db, {
-      organizationId: auth.organization.id,
-      projectId: run.projectId,
-      bindingId: target.bindingId
-    });
+    const candidate = await readTarget(target.bindingId);
     sensitiveTargets.push({
       bindingId: target.bindingId,
       propertyKey: target.propertyKey,
@@ -495,15 +491,14 @@ async function assertReloadRunCanonicalPinsCurrent(
   auth: AuthContext,
   run: ReloadRunDto
 ): Promise<void> {
+  const readTarget = await reloadTargetReader(db, { organizationId: auth.organization.id, projectId: run.projectId }, run.targets);
   for (const target of run.targets) {
     if (
-      !target.canonicalBindingId ||
+      (!target.usesDriverDefault && (!target.canonicalBindingId || !target.canonicalCurrentValueId ||
+        !target.canonicalSourcePinId || !target.canonicalSourceOccurrenceId)) ||
       !target.canonicalDefinitionId ||
       !target.canonicalDefinitionRevisionId ||
-      !target.canonicalCurrentValueId ||
       !target.canonicalCatalogReleaseId ||
-      !target.canonicalSourcePinId ||
-      !target.canonicalSourceOccurrenceId ||
       !target.canonicalConfigRevisionId ||
       !target.canonicalSourceRef ||
       target.canonicalSourceFormat !== "dts"
@@ -514,11 +509,7 @@ async function assertReloadRunCanonicalPinsCurrent(
         { code: "reload-deploy-legacy-target", runId: run.id, bindingId: target.bindingId }
       );
     }
-    const current = await getReloadCandidateRow(db, {
-      organizationId: auth.organization.id,
-      projectId: run.projectId,
-      bindingId: target.canonicalBindingId
-    });
+    const current = await readTarget(target.bindingId);
     if (!current) {
       throw new ApiError(
         "CONFLICT",
@@ -527,13 +518,15 @@ async function assertReloadRunCanonicalPinsCurrent(
       );
     }
     const exact: Array<[string, unknown, unknown]> = [
-      ["canonicalBindingId", target.canonicalBindingId, current.binding_id],
+      ["driverDefault", Boolean(target.usesDriverDefault), Boolean(current.usesDriverDefault)],
+      ["bindingId", target.bindingId, current.binding_id],
+      ["canonicalBindingId", target.canonicalBindingId, current.usesDriverDefault ? null : current.binding_id],
       ["canonicalDefinitionId", target.canonicalDefinitionId, current.definition_id],
       ["canonicalDefinitionRevisionId", target.canonicalDefinitionRevisionId, current.definition_revision_id],
-      ["canonicalCurrentValueId", target.canonicalCurrentValueId, current.current_value_id],
+      ["canonicalCurrentValueId", target.canonicalCurrentValueId, current.current_value_id ?? null],
       ["canonicalCatalogReleaseId", target.canonicalCatalogReleaseId, current.catalog_release_id],
-      ["canonicalSourcePinId", target.canonicalSourcePinId, current.source_pin_id],
-      ["canonicalSourceOccurrenceId", target.canonicalSourceOccurrenceId, current.source_occurrence_id],
+      ["canonicalSourcePinId", target.canonicalSourcePinId, current.source_pin_id ?? null],
+      ["canonicalSourceOccurrenceId", target.canonicalSourceOccurrenceId, current.source_occurrence_id ?? null],
       ["canonicalConfigRevisionId", target.canonicalConfigRevisionId, current.config_revision_id],
       ["canonicalSourceRef", target.canonicalSourceRef, current.source_ref],
       ["canonicalSourceFormat", target.canonicalSourceFormat, current.source_format],
@@ -580,7 +573,8 @@ async function lockReloadCanonicalSourceCohorts(
   auth: AuthContext,
   run: ReloadRunDto
 ): Promise<void> {
-  const targetSourceOccurrenceIds = run.targets.map((target) => target.canonicalSourceOccurrenceId);
+  const configured = run.targets.filter(target => !target.usesDriverDefault);
+  const targetSourceOccurrenceIds = configured.map((target) => target.canonicalSourceOccurrenceId);
   if (targetSourceOccurrenceIds.some((sourceOccurrenceId) => !sourceOccurrenceId)) {
     throw new ApiError(
       "CONFLICT",
@@ -608,13 +602,35 @@ async function lockReloadCanonicalSourceCohorts(
       { code: "reload-deploy-source-cohort-missing", runId: run.id }
     );
   }
-  const configSetIds = [...new Set(occurrences.rows.map((row) => row.config_set_id))].sort();
+  const configSetIds = new Set(occurrences.rows.map((row) => row.config_set_id));
+  // No source occurrence exists yet. Lock the owning configuration itself,
+  // including when it has zero configured bindings, before rechecking absence.
+  const defaultRevisions = new Set(run.targets.filter(target => target.usesDriverDefault)
+    .map(target => target.canonicalConfigRevisionId));
+  if (defaultRevisions.size) {
+    // An absent property follows the live catalog. Hold its read fences through
+    // device I/O so it cannot change after the last eligibility check.
+    if (!await tryLockDriverRecognitionRead(db, auth.organization.id)) {
+      throw new ApiError("CONFLICT", "参数目录或驱动识别规则正在变更，请稍后重试。", {
+        code: "reload-deploy-driver-default-busy", runId: run.id
+      });
+    }
+    const revisions = await db.query<{ config_set_id: string }>(
+      `select config_set_id from dts_config_revisions
+        where organization_id=$1 and project_id=$2 and id=any($3::text[])`,
+      [auth.organization.id, run.projectId, [...defaultRevisions]]
+    );
+    if (revisions.rows.length !== defaultRevisions.size) {
+      throw new ApiError("CONFLICT", "调试配置已变化，请重新预检。", { code: "reload-deploy-source-cohort-missing" });
+    }
+    revisions.rows.forEach(row => configSetIds.add(row.config_set_id));
+  }
   const sourceOccurrenceConfigSets = new Map(
     occurrences.rows.map((row) => [row.id, row.config_set_id])
   );
 
   try {
-    for (const configSetId of configSetIds) {
+    for (const configSetId of [...configSetIds].sort()) {
       // The parent FK lock also fences new occurrence/Binding membership.
       await db.query(
         "select id from dts_config_set where id=$1 and organization_id=$2 and project_id=$3 for update nowait",
@@ -626,7 +642,7 @@ async function lockReloadCanonicalSourceCohorts(
         configSetId
       });
       const cohortBindingIds = new Set(cohort.map((row) => row.bindingId));
-      const scopedTargets = run.targets.filter(
+      const scopedTargets = configured.filter(
         (target) => sourceOccurrenceConfigSets.get(target.canonicalSourceOccurrenceId!) === configSetId
       );
       const targetBindingIds = scopedTargets
@@ -663,10 +679,8 @@ export async function listReloadCandidates(
 ): Promise<{ items: ReloadCandidateDto[] }> {
   requireDtsReloadView(auth);
   requireReloadProjectScope(auth, projectId);
-  const rows = await listReloadCandidateRows(db, {
-    organizationId: auth.organization.id,
-    projectId
-  });
+  const scope = { organizationId: auth.organization.id, projectId };
+  const rows = [...await listReloadCandidateRows(db, scope), ...await listDefaultReloadRows(db, scope)];
   const candidates = normalizeReloadCandidates(
     rows.map((row) => rowToCandidate(row).candidate).filter((candidate) => candidate.debuggable)
   );
@@ -852,6 +866,7 @@ async function resolveStartTargets(
   const seen = new Set<string>();
   const seenOverlayIdentity = new Set<string>();
   const resolved: ResolvedReloadTarget[] = [];
+  const readTarget = await reloadTargetReader(db, { organizationId: auth.organization.id, projectId: input.projectId }, input.targets);
 
   for (const target of input.targets) {
     if (seen.has(target.bindingId)) {
@@ -863,11 +878,7 @@ async function resolveStartTargets(
     }
     seen.add(target.bindingId);
 
-    const row = await getReloadCandidateRow(db, {
-      organizationId: auth.organization.id,
-      projectId: input.projectId,
-      bindingId: target.bindingId
-    });
+    const row = await readTarget(target.bindingId);
     if (!row) {
       throw new ApiError("NOT_FOUND", "Parameter binding was not found for this project.", {
         bindingId: target.bindingId,
@@ -919,13 +930,14 @@ async function resolveStartTargets(
 
     const validated = validateAuthoredDebugValue(
       candidate.propertyKey,
-      target.debugValue,
+      row.usesDriverDefault && resolvedShape?.kind === "empty" && target.debugValue === "true" ? "" : target.debugValue,
       resolvedShape
     );
     if (!validated.ok) {
       throwAuthoringIssue(validated.issue, resolvedShape, candidate.bindingId, target.debugValue);
     }
     const parsedValue = validated.parsed;
+    if (row.usesDriverDefault) assertDefaultReloadValue(row, parsedValue, validated.deleteProperty);
     if (!validated.deleteProperty) {
       assertDebugValueConstraints(parsedValue, candidate.constraints);
     }
@@ -936,6 +948,7 @@ async function resolveStartTargets(
       debugValue: target.debugValue,
       parsedValue,
       binding: {
+        usesDriverDefault: candidate.usesDriverDefault,
         nodePath: candidate.nodePath,
         propertyKey: candidate.propertyKey,
         value: parsedValue,
@@ -1199,6 +1212,11 @@ export async function startRestoreBaselineRun(
 
   const targets: StartReloadRunTargetInput[] = [];
   for (const parameter of residue.parameters) {
+    if (parameter.bindingId.startsWith("default-") && parameter.baselineValue === null) {
+      throw new ApiError("CONFLICT", `参数 ${parameter.propertyKey} 原先使用驱动默认值，请重启设备恢复。`, {
+        code: "reload-residue-baseline-missing", bindingId: parameter.bindingId
+      });
+    }
     const candidate = await getReloadCandidateRow(db, {
       organizationId: auth.organization.id,
       projectId: input.projectId,
@@ -1362,14 +1380,12 @@ async function persistRunOutcome(
         if (
           !pin?.definitionId ||
           !pin.definitionRevisionId ||
-          !pin.currentValueId ||
           !pin.catalogReleaseId ||
-          !pin.sourcePinId ||
-          !pin.sourceOccurrenceId ||
+          !pin.configRevisionId ||
           pin.sourceFormat !== "dts" ||
           !source?.sourceRef ||
-          !source.sourcePinId ||
-          !source.sourceOccurrenceId ||
+          (!target.candidate.usesDriverDefault && (!pin.currentValueId || !pin.sourcePinId ||
+            !pin.sourceOccurrenceId || !source.sourcePinId || !source.sourceOccurrenceId)) ||
           source.format !== "dts"
         ) {
           throw new ApiError(
@@ -1387,7 +1403,7 @@ async function persistRunOutcome(
           baselineValue: target.candidate.baselineValue,
           debugValue: target.debugValue,
           sortOrder: index,
-          canonicalBindingId: pin.bindingId,
+          ...(target.candidate.usesDriverDefault ? { driverDefaultId: pin.bindingId } : { canonicalBindingId: pin.bindingId }),
           canonicalDefinitionId: pin.definitionId,
           canonicalDefinitionRevisionId: pin.definitionRevisionId,
           canonicalCurrentValueId: pin.currentValueId,

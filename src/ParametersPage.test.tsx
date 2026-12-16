@@ -1856,7 +1856,7 @@ describe("ParametersPage API topology workspace", () => {
       "effective",
       { scope: "managed" }
     );
-    expect(topologyRepository.listBindings).toHaveBeenCalledWith("aurora", API_SENTINEL_REVISION_ID);
+    expect(topologyRepository.listBindings).toHaveBeenCalledWith("aurora", API_SENTINEL_REVISION_ID, true);
     expect(screen.queryByRole("button", { name: "导出 Excel" })).not.toBeInTheDocument();
     expect(screen.queryByText("当前 → 推荐", { exact: false })).not.toBeInTheDocument();
     expect(screen.queryByText("推荐值", { exact: false })).not.toBeInTheDocument();

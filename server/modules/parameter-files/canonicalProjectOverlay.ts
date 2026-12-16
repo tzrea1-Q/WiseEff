@@ -1,6 +1,6 @@
 import type { Queryable } from "../../shared/database/client";
 import { ApiError } from "../../shared/http/errors";
-import { parseDts, resolveDtsConfigSetAsync, type DtsDocument } from "../dts";
+import { parseDts, resolveDtsConfigSetAsync, type DtsDocument, type DtsNodeCst } from "../dts";
 import { indentDtsRawValueForWriteback } from "../dts/rawValueWriteback";
 import { loadDtsPlatformMounts } from "../parameter-topology/platformComposition";
 import { isStructuralPropertyKey } from "../parameter-topology/parameterSurface";
@@ -16,17 +16,42 @@ function targetRequired(): never {
 }
 
 /** Choose from the frozen product build, never from a project-wide filename search. */
-export function projectParameterOverlay(manifest: CanonicalSourceManifest): Member | undefined {
-  if (manifest.format !== "dts") return undefined;
-  const origin = manifest.members.find(member => member.fileId === manifest.fileId);
+export function writableParameterFile<T extends Pick<Member, "role" | "format" | "sourceName" | "sharedReference">>(
+  manifest: { members: readonly T[]; entryFile: string | null; overlayOrder: readonly string[]; platformVersionId?: string | null },
+  origin?: T
+): T {
   const overlays = manifest.overlayOrder.flatMap(name => manifest.members.filter(member =>
     member.sourceName === name && DTS_OVERLAY_ROLES.has(member.role) && member.format === "dts"
     && !member.sharedReference && /\.dts$/iu.test(member.sourceName)));
   const target = overlays.find(member => member === origin) ?? overlays.at(-1);
   if (target) return target;
-  if (!origin || origin.sharedReference || manifest.platformVersionId || manifest.overlayOrder.length
-    || origin.sourceName !== manifest.entryFile || origin.role !== "base" || !/\.dts$/iu.test(origin.sourceName)) targetRequired();
+  const base = origin ?? manifest.members.find(member => member.sourceName === manifest.entryFile);
+  if (!base || base.sharedReference || manifest.platformVersionId || manifest.overlayOrder.length
+    || base.sourceName !== manifest.entryFile || base.role !== "base" || base.format !== "dts" || !/\.dts$/iu.test(base.sourceName)) targetRequired();
+  return base;
+}
+
+export function projectParameterOverlay(manifest: CanonicalSourceManifest): Member | undefined {
+  if (manifest.format !== "dts") return undefined;
+  const origin = manifest.members.find(member => member.fileId === manifest.fileId);
+  const file = writableParameterFile(manifest, origin);
+  if (file.role !== "base") return file;
+  if (!origin) targetRequired();
   return undefined;
+}
+
+export function nextOverlayFragment(roots: readonly DtsNodeCst[]) {
+  const occupied = new Set(roots.filter(root => root.isOverlayRoot).flatMap(root => root.children.flatMap(child =>
+    child.kind === "node" && child.name === "fragment" ? [child.unitAddress] : [])));
+  let index = roots.length; // dtc also numbers the shorthand references from zero.
+  while (occupied.has(String(index))) index++;
+  return index;
+}
+
+export function appendProjectParameter(source: string, nodePath: string, declaration: string, fragment?: number) {
+  // The effective logical path distinguishes instances with the same compatible and property name.
+  if (fragment === undefined) return source + `\n&{${nodePath}} {\n\t${declaration}\n};\n`;
+  return source + `\n/ {\n\tfragment@${fragment} {\n\t\ttarget-path = ${JSON.stringify(nodePath)};\n\t\t__overlay__ {\n\t\t\t${declaration}\n\t\t};\n\t};\n};\n`;
 }
 
 export function canonicalDraftMembers(manifest: CanonicalSourceManifest, overlay?: Member) {
@@ -77,11 +102,7 @@ export async function renderProjectParameterOverlay(db: Queryable, manifest: Can
   const before = await resolveDtsConfigSetAsync({ ...input, preprocessing: manifest.preprocessing,
     onExplicitOverlay(fileName, roots) {
       if (fileName !== overlay.sourceName) return;
-      const occupied = new Set(roots.filter(root => root.isOverlayRoot).flatMap(root => root.children.flatMap(child =>
-        child.kind === "node" && child.name === "fragment" ? [child.unitAddress] : [])));
-      let index = roots.length; // dtc also numbers the shorthand references from zero.
-      while (occupied.has(String(index))) index++;
-      nextFragment = index;
+      nextFragment = nextOverlayFragment(roots);
     }
   });
   const node = before.effective.nodesByLocator.get(pinned.logical_node_locator);
@@ -105,11 +126,8 @@ export async function renderProjectParameterOverlay(db: Queryable, manifest: Can
       if (span.mode === "expanded-v1" && original !== property.rawText) stale();
       after = source.slice(0, span.start) + indentDtsRawValueForWriteback(rawText, source, span.start, original) + source.slice(span.end);
     }
-  } else if (nextFragment !== undefined) {
-    after = source + `\n/ {\n\tfragment@${nextFragment} {\n\t\ttarget-path = ${JSON.stringify(node.nodeLocator)};\n\t\t__overlay__ {\n\t\t\t${declaration}\n\t\t};\n\t};\n};\n`;
   } else {
-    // The effective logical path distinguishes instances even when they share a compatible, name or property.
-    after = source + `\n&{${node.nodeLocator}} {\n\t${declaration}\n};\n`;
+    after = appendProjectParameter(source, node.nodeLocator, declaration, nextFragment);
   }
   files.set(overlay.sourceName, { content: after, fileVersionId: overlay.fileVersionId });
   const resolved = await resolveDtsConfigSetAsync(input);

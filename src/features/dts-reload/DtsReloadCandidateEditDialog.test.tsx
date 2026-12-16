@@ -13,6 +13,26 @@ const candidate: DtsReloadCandidate = {
 };
 
 describe("DtsReloadCandidateEditDialog", () => {
+  it("leaves the driver default blank until the user supplies an explicit debug value", async () => {
+    const user = userEvent.setup();
+    const onConfirm = vi.fn(() => null);
+    render(<DtsReloadCandidateEditDialog candidate={{ ...candidate, usesDriverDefault: true, baselineValue: null }}
+      initialDebugValue="" alreadyInBatch={false} onClose={vi.fn()} onDirtyChange={vi.fn()} onConfirm={onConfirm} />);
+    expect(screen.getByRole("region", { name: "库基线" })).toHaveTextContent("驱动默认值");
+    const field = screen.getByLabelText("FCP 支持 调试值");
+    const add = screen.getByRole("button", { name: "加入本轮重载" });
+    expect(field).toHaveValue("");
+    expect(add).toBeDisabled();
+    await user.click(field);
+    await user.paste("/delete-property/");
+    expect(screen.getByRole("alert")).toHaveTextContent("无需删除");
+    expect(add).toBeDisabled();
+    await user.clear(field);
+    await user.paste("<0>");
+    await user.click(add);
+    expect(onConfirm).toHaveBeenCalledWith("<0>");
+  });
+
   it("preserves the full multiline syntax reference and previous reload value", () => {
     const value = `<${"12345678 ".repeat(40)}>\n<123 456>\n<789 012>`;
     render(<DtsReloadCandidateEditDialog candidate={{ ...candidate, baselineValue: value, lastReload: { runId: "run-1", debugValue: value, attemptedAt: "2026-10-19T00:00:00.000Z", outcome: "verified", purpose: "ordinary" } }} initialDebugValue={value} alreadyInBatch={false} onClose={vi.fn()} onDirtyChange={vi.fn()} onConfirm={vi.fn()} />);

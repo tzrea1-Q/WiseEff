@@ -130,6 +130,28 @@ function deferred<T>() {
 }
 
 describe("dtsReloadRunSession", () => {
+  it("keeps a default property inert until explicitly assigned and sends only its project and definition pins", async () => {
+    const bindingId = "default-optional";
+    const pin = { kind: "canonical-pin" as const, bindingId, definitionId: "definition", definitionRevisionId: "rev",
+      catalogReleaseId: "release", configRevisionId: "config" };
+    const session = await createReadySession([candidate({ bindingId, usesDriverDefault: true, baselineValue: null,
+      protectedReferencePin: pin, resolvedValueShape: { kind: "boolean" } })]);
+    const startRun = vi.fn(async () => run());
+    expect(session.getSnapshot().hasUnsavedBatch).toBe(false);
+    await session.start({ startRun });
+    expect(startRun).not.toHaveBeenCalled();
+    expect(session.confirmCandidateDebugValue(bindingId, "true")).toBeNull();
+    expect(session.getSnapshot().hasUnsavedBatch).toBe(true);
+    session.resetBatchToBaseline();
+    expect(session.getSnapshot().hasUnsavedBatch).toBe(false);
+    expect(session.confirmCandidateDebugValue(bindingId, "true")).toBeNull();
+    await session.start({ startRun });
+    expect(startRun).toHaveBeenCalledWith({ projectId: "project-1", targets: [{
+      bindingId, debugValue: "true", definitionId: "definition", definitionRevisionId: "rev",
+      catalogReleaseId: "release", configRevisionId: "config"
+    }] });
+  });
+
   describe("context isolation and completed-run refresh", () => {
     it("clears the previous project immediately even when the next candidate load fails", async () => {
       const session = await createReadySession();

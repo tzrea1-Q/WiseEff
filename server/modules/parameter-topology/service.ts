@@ -28,6 +28,7 @@ import { ApiError, pinnedSourceGraphConflict } from "../../shared/http/errors";
 import { readCanonicalBindingChangeHistory, readManagedPage } from "../parameter-bindings/catalogProjectValueSync";
 import { disableBindingReadJit } from "../parameter-bindings/readTransaction";
 import { readManagedTopologyProperties } from "../parameter-bindings/queries/managedTopology";
+import { driverDefaultDto, driverDefaultNodeIds, readDriverDefaultPage } from "../parameter-bindings/queries/driverDefaults";
 import {
   countBlockingIdentityMappingTasksForRevision,
   listCanonicalBindingCompareRows,
@@ -162,14 +163,20 @@ export async function getManagedPage(db: Database, auth: AuthContext, input: {
   return readManagedPage(db, auth, {
     ...input, revisionId: CURRENT_REVISION_ALIASES.has(input.revisionId) ? null : input.revisionId,
   }, async (tx, { revision, properties, bindings, total }) => {
-    const ids = [...new Set(properties.map(property => property.logicalNodeId))];
+    const defaults = await readDriverDefaultPage(tx, {
+      organizationId: parameterOrganizationId(auth), projectId: input.projectId,
+      configSetId: input.configSetId, revisionId: revision.id
+    }, { offset: Math.max(input.offset - total, 0), limit: input.limit - bindings.length }, tx);
+    const ids = [...new Set([...properties.map(property => property.logicalNodeId),
+      ...defaults.items.map(row => row.logical_node_id)])];
     const nodeRows = ids.length ? await listManagedTopologyNodes(tx, revision.id, ids) : [];
     const nodes = await buildManagedTopology(tx, revision.id, nodeRows, properties);
     const primaryDtsSource = await getRevisionPrimaryDtsSource(tx, revision.id);
     const diagnostics = topologyDiagnostics(await listRevisionDiagnostics(tx, revision.id));
     return {
-      offset: input.offset, total,
-      bindings: bindings.map(({ typedValue, ...row }) => projectBindingDtoSchema.parse({ ...row, effectiveValue: typedValue })),
+      offset: input.offset, total: total + defaults.total,
+      bindings: [...bindings.map(({ typedValue, ...row }) => projectBindingDtoSchema.parse({ ...row, effectiveValue: typedValue })),
+        ...defaults.items.map(driverDefaultDto)],
       tree: {
         view: EFFECTIVE_TOPOLOGY_VIEW, scope: "managed" as const, revisionId: revision.id,
         configSetId: input.configSetId, projectId: input.projectId, status: revision.status,
@@ -189,9 +196,13 @@ async function getManagedTopology(db: Database, organizationId: string, input: T
     const scope = { organizationId, projectId: input.projectId, configSetId: input.configSetId,
       revisionId: revision.id, current: revision.current, enablementSourceBase: revision.enablementSourceBase };
     const properties = await readManagedTopologyProperties(tx, { ...scope, logicalNodeId: input.logicalNodeId });
-    const logicalNodeIds = input.logicalNodeId ? [input.logicalNodeId] : [...new Set(properties.map(property => property.logicalNodeId))];
+    const defaults = input.logicalNodeId && properties.length ? [] :
+      await driverDefaultNodeIds(tx, { ...scope, logicalNodeId: input.logicalNodeId }, getRootPostgresPool(db));
+    const logicalNodeIds = input.logicalNodeId ? [input.logicalNodeId] : [...new Set([
+      ...properties.map(property => property.logicalNodeId), ...defaults
+    ])];
     const nodeRows = logicalNodeIds.length ? await listManagedTopologyNodes(tx, revision.id, logicalNodeIds) : [];
-    if (input.logicalNodeId && !properties.length) {
+    if (input.logicalNodeId && !properties.length && !defaults.length) {
       // One proven descendant admits its structural ancestor. An unknown ID
       // never loads other instances or their property/source/status payloads.
       if (!nodeRows.length || !(await readManagedTopologyProperties(tx, {

@@ -10,7 +10,7 @@ import { DefinitionDocumentation } from "@/components/parameters/DefinitionDocum
 import { ViewSwitch } from "@/components/ui/view-switch";
 import { TabPanel } from "@/components/ui/tab-panel";
 import { formatModulePathLabel } from "@/domain/modules/moduleTree";
-import { formatDtsRawValueForUi, formatDtsValueForUi, isDtsEmptyValueAllowed } from "@/domain/parameter-topology/formatDtsRawValueForUi";
+import { DRIVER_DEFAULT_LABEL, formatDtsRawValueForUi, formatDtsValueForUi, isDtsEmptyValueAllowed } from "@/domain/parameter-topology/formatDtsRawValueForUi";
 import { parseDtsValue } from "@/domain/parameter-topology/parseDtsValue";
 import type { BindingCompareEntry, BindingHistoryEntry, CanonicalDtsDefinitionDetail, EffectiveTopologyEffect, ParameterSpecDetail } from "@/domain/parameter-topology/types";
 import type { DtsParameterWorkbenchRow } from "@/domain/parameter-topology/workbenchTypes";
@@ -21,6 +21,7 @@ import type { BindingEditValidation } from "./BindingDetailPanel";
 import { DtsBindingCompareDialog } from "./DtsBindingCompareDialog";
 import { DtsBindingHistoryDiffDialog } from "./DtsBindingHistoryDiffDialog";
 import { DefinitionExamples } from "./DefinitionExamples";
+import { DriverDefaultReview, type DriverDefaultReviewScope } from "./DriverDefaultReview";
 
 export type { BindingCompareEntry, BindingHistoryEntry } from "@/domain/parameter-topology/types";
 export type BindingComparePeerEntry = BindingCompareEntry;
@@ -36,6 +37,7 @@ export type DtsBindingDetailDialogProps = {
   onDraftChange?: (draft: DtsParameterEdit) => void;
   onResetDraft?: () => void;
   onSaveDraft?: (input: DtsParameterEdit & { bindingId: string }) => Promise<BindingEditValidation>;
+  defaultReview?: DriverDefaultReviewScope;
   onStartDtsReload?: () => void;
   onOpenSource?: () => void;
   loadNodeEffects?: (logicalNodeId: string) => Promise<EffectiveTopologyEffect[]>;
@@ -99,7 +101,7 @@ function Field({ label, value }: { label: string; value: string | null | undefin
 
 export function DtsBindingDetailDialog({
   row, organizationId, canEdit, onClose, draft, hasLocalChanges = false, hasSavedDraft = false,
-  onDraftChange, onResetDraft, onSaveDraft, onStartDtsReload, onOpenSource, loadNodeEffects,
+  onDraftChange, onResetDraft, onSaveDraft, defaultReview, onStartDtsReload, onOpenSource, loadNodeEffects,
   onUseCompareAsDraft, loadBindingHistory, loadBindingCompare, baseProjectId = "current",
   baseProjectName = "当前项目", specDetail = null, latestDefinition = null, latestStatus = "idle", specDetailStatus = "idle", specDetailErrorMessage,
   onRetrySpecDetail, ...provided
@@ -129,7 +131,7 @@ export function DtsBindingDetailDialog({
     error?: string;
   }>();
   const logicalNodeId = row.logicalNodeId;
-  const sourceRequested = visited.has("source");
+  const sourceRequested = !row.usesDriverDefault && visited.has("source");
   useEffect(() => {
     if (!sourceRequested || !loadNodeEffects || !logicalNodeId) return;
     let cancelled = false;
@@ -150,7 +152,9 @@ export function DtsBindingDetailDialog({
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const value = draft ?? { rawValue: formatDtsRawValueForUi(row.rawValue), reason: "", action: "set" as const };
   const isDelete = value.action === "delete";
-  const emptyProperty = isDtsEmptyValueAllowed(row.effectiveValue);
+  const emptyProperty = row.usesDriverDefault
+    ? ["boolean", "null"].includes(row.driverDefaultShape ?? "")
+    : isDtsEmptyValueAllowed(row.effectiveValue);
   let syntaxError: string | null = null;
   if (!isDelete) {
     if (!value.rawValue.trim() && !emptyProperty) syntaxError = "请填写目标值。";
@@ -159,14 +163,16 @@ export function DtsBindingDetailDialog({
       catch { syntaxError = "目标值不符合 DTS 格式，请检查引号、括号和数值。"; }
     }
   }
-  const writable = Boolean(onDraftChange && onSaveDraft);
-  const locked = pending || !canEdit;
+  const writable = Boolean(onDraftChange && (row.usesDriverDefault ? defaultReview : onSaveDraft));
+  const submitted = Boolean(row.usesDriverDefault && feedback && !feedback.error);
+  const locked = pending || !canEdit || submitted;
+  const showSyntaxError = Boolean(syntaxError && (!row.usesDriverDefault || value.rawValue.trim()));
   const targetField = {
     id: `${id}-target`,
     "aria-label": "目标值",
-    "aria-invalid": Boolean(syntaxError),
-    "aria-describedby": syntaxError ? `${id}-syntax` : undefined,
-    status: syntaxError ? "error" : undefined,
+    "aria-invalid": showSyntaxError,
+    "aria-describedby": showSyntaxError ? `${id}-syntax` : undefined,
+    status: showSyntaxError ? "error" : undefined,
     disabled: locked
   } as const;
   const canonical = specDetail && "revisionId" in specDetail ? specDetail : null;
@@ -180,9 +186,12 @@ export function DtsBindingDetailDialog({
   const description = row.description?.trim() || legacy?.description?.trim();
   const unit = canonical?.unit || legacy?.units;
   const constraints = formatParameterConstraints(specDetail?.constraints);
-  const currentDisplay = formatDtsValueForUi(row.rawValue, row.effectiveValue);
-  const targetDisplay = formatDtsValueForUi(value.rawValue, row.effectiveValue, isDelete ? "deleted" : "present");
-  const scalar = row.effectiveValue.kind === "cells" && row.effectiveValue.groups.length === 1
+  const currentDisplay = row.usesDriverDefault ? DRIVER_DEFAULT_LABEL : formatDtsValueForUi(row.rawValue, row.effectiveValue);
+  const targetDisplay = row.usesDriverDefault
+    ? emptyProperty ? `${row.propertyKey};` : formatDtsRawValueForUi(value.rawValue) || currentDisplay
+    : formatDtsValueForUi(value.rawValue, row.effectiveValue, isDelete ? "deleted" : "present");
+  const scalar = row.usesDriverDefault ? ["integer", "number"].includes(row.driverDefaultShape ?? "")
+    : row.effectiveValue.kind === "cells" && row.effectiveValue.groups.length === 1
     && row.effectiveValue.groups[0].length === 1 && row.effectiveValue.groups[0][0].kind === "integer";
   let scalarText = value.rawValue;
   if (scalar) scalarText = value.rawValue.match(/<\s*([^<>]*)\s*>/)?.[1]?.trim() ?? value.rawValue;
@@ -202,22 +211,27 @@ export function DtsBindingDetailDialog({
     if (hasLocalChanges) { setCompareReplacement(input); return; }
     onUseCompareAsDraft?.(input); setFeedback(null); setTab("configuration");
   };
-  const tabs = [["configuration", "配置"], ["history", "变更历史"], ["compare", "跨项目对比"], ["source", "配置来源"]];
+  const tabs = [["configuration", "配置"], ...(row.usesDriverDefault ? [] : [["history", "变更历史"], ["compare", "跨项目对比"]]), ["source", "配置来源"]];
   return <DesignProvider>
     <ParameterInspectorDialog
       title={`${name} · 参数详情`} propertyKey={row.propertyKey}
       subtitle={`${baseProjectName} · ${row.instanceName || row.driverModule || "项目配置"}`}
       closeLabel="关闭参数详情" pending={pending} onClose={onClose}
       context={formatModulePathLabel(row.modulePath, row.moduleName)}
-      status={hasLocalChanges ? "有未保存修改" : hasSavedDraft || feedback && !feedback.error ? "已保存草稿 · 待提交" : "当前生效配置"}
+      status={submitted ? "已提交审核" : hasLocalChanges ? "有未保存修改" : row.usesDriverDefault ? "项目未配置" : hasSavedDraft || feedback && !feedback.error ? "已保存草稿 · 待提交" : "当前生效配置"}
       notice={row.nodeEnablementNotice}
       tabs={<ViewSwitch variant="tabs" ariaLabel="参数详情内容" value={tab} onValueChange={selectTab} items={tabs.map(([key, label]) => ({ value: key, label, id: `${id}-${key}-tab`, panelId: `${id}-${key}-panel` }))} />}
-      feedback={feedback ? <p role={feedback.error ? "alert" : "status"} className={feedback.error ? "parameter-inspector__error" : "parameter-inspector__success"}>{feedback.message}</p> : writable ? <p>关闭会保留本次输入，草稿不会直接改变生效配置。</p> : null}
+      feedback={feedback ? <p role={feedback.error ? "alert" : "status"} className={feedback.error ? "parameter-inspector__error" : "parameter-inspector__success"}>{feedback.message}</p>
+        : writable && row.usesDriverDefault ? <p>{defaultReview?.hasDrafts ? "请先处理已有参数草稿，再提交首次配置。" : "首次配置单独提交审核，审核通过后写入项目 DTS。"}</p>
+        : writable ? <p>关闭会保留本次输入，草稿不会直接改变生效配置。</p> : null}
       actions={<>
         <Button {...actionStyle("outline")} htmlType="button" onClick={onClose} disabled={pending}>关闭</Button>
         {writable ? <>
           <Button {...actionStyle("ghost")} htmlType="button" onClick={() => { onResetDraft?.(); setFeedback(null); }} disabled={locked || !hasLocalChanges}>放弃本地修改</Button>
-          <Button {...actionStyle("primary")} htmlType="button" disabled={locked || !hasLocalChanges || Boolean(syntaxError) || !value.reason.trim()} onClick={() => void save()}>{pending ? "保存中…" : "保存草稿"}</Button>
+          {row.usesDriverDefault && defaultReview ? <DriverDefaultReview scope={defaultReview} row={row}
+            rawText={value.rawValue} reason={value.reason.trim()} disabled={locked || Boolean(syntaxError)}
+            onSubmitted={() => { onResetDraft?.(); setFeedback({ error: false, message: "首次配置已提交软件审核，可在变更中心查看进度。" }); }} />
+            : <Button {...actionStyle("primary")} htmlType="button" disabled={locked || !hasLocalChanges || Boolean(syntaxError) || !value.reason.trim()} onClick={() => void save()}>{pending ? "保存中…" : "保存草稿"}</Button>}
         </> : null}
       </>}
     >
@@ -239,11 +253,11 @@ export function DtsBindingDetailDialog({
                   {legacy?.schemaDefault != null ? <Field label="规格默认" value={JSON.stringify(legacy.schemaDefault)} /> : null}
                   {legacy?.policyTarget != null ? <Field label="策略目标" value={JSON.stringify(legacy.policyTarget)} /> : null}
                 </dl>
-                {!writable ? <p className="parameter-inspector__hint">你没有当前项目的参数编辑权限。请联系管理员在「组织管理 → 项目权限」中分配编辑角色。</p> : <p className="parameter-inspector__hint">修改仅作用于当前项目；保存草稿后仍需提交审核。</p>}
+                {!writable ? <p className="parameter-inspector__hint">你没有当前项目的参数编辑权限。请联系管理员在「组织管理 → 项目权限」中分配编辑角色。</p> : !row.usesDriverDefault ? <p className="parameter-inspector__hint">修改仅作用于当前项目；保存草稿后仍需提交审核。</p> : null}
               </section>
               {writable ? <section className="parameter-inspector__editor" aria-label="项目配置修改"><h3>项目配置</h3>
                 {!canEdit ? <p role="status">当前状态暂不可编辑。{hasLocalChanges ? "已有输入已保留。" : ""}</p> : null}
-                {emptyProperty ? <fieldset disabled={locked}>
+                {row.usesDriverDefault && emptyProperty ? <p>将添加属性 <code>{row.propertyKey};</code>，无需填写字面值。</p> : emptyProperty ? <fieldset disabled={locked}>
                   <legend>目标属性状态</legend>
                   <div className="parameter-inspector__value-actions">
                     <Button {...actionStyle("outline")} htmlType="button" disabled={locked} aria-pressed={!isDelete}
@@ -262,11 +276,12 @@ export function DtsBindingDetailDialog({
                     }} />
                   ) : (
                     <Input.TextArea {...targetField} data-slot="textarea" value={value.rawValue} rows={complexEditorRows(value.rawValue)}
+                      placeholder={row.usesDriverDefault ? '输入 DTS 值，例如 <1 2> 或 "text"' : undefined}
                       spellCheck={false} onChange={event => update({ rawValue: event.target.value, action: "set" })} />
                   )}
-                  <details className="parameter-inspector__technical"><summary>更多修改操作</summary><Button {...actionStyle("outline")} htmlType="button" disabled={locked} onClick={() => update({ action: isDelete ? "set" : "delete", rawValue: isDelete ? row.rawValue : "" })}>{isDelete ? "保留属性" : "移除属性"}</Button></details>
+                  {!row.usesDriverDefault ? <details className="parameter-inspector__technical"><summary>更多修改操作</summary><Button {...actionStyle("outline")} htmlType="button" disabled={locked} onClick={() => update({ action: isDelete ? "set" : "delete", rawValue: isDelete ? row.rawValue : "" })}>{isDelete ? "保留属性" : "移除属性"}</Button></details> : null}
                 </>}
-                {syntaxError ? <p id={`${id}-syntax`} className="parameter-inspector__error">{syntaxError}</p> : null}
+                {showSyntaxError ? <p id={`${id}-syntax`} className="parameter-inspector__error">{syntaxError}</p> : null}
                 <label htmlFor={`${id}-reason`}>修改原因</label>
                 <Input.TextArea data-slot="textarea" id={`${id}-reason`} value={value.reason} disabled={locked}
                   placeholder="说明修改目的及依据" rows={3} onChange={event => update({ reason: event.target.value })} />
@@ -282,6 +297,7 @@ export function DtsBindingDetailDialog({
           </TabPanel>
           <TabPanel id={`${id}-source-panel`} aria-labelledby={`${id}-source-tab`} hidden={tab !== "source"}>
             <h3>配置来源</h3><dl><Field label="来源文件" value={row.sourceFileName || "未提供"} /><Field label="节点路径" value={row.sourceNodePath || row.topologyPath || "未提供"} /><Field label="源码行" value={row.sourceLine ? String(row.sourceLine) : null} /><Field label="器件 / 驱动" value={[row.instanceName, row.driverModule, row.compatible].filter(Boolean).join(" · ")} /></dl>
+            {row.usesDriverDefault ? <p>当前项目未声明该属性，使用驱动默认值。</p> : <>
             <h4>当前参数配置片段</h4><pre><code>{`${row.propertyKey}${row.rawValue.trim() ? ` = ${formatDtsRawValueForUi(row.rawValue)}` : ""};`}</code></pre>
             <h4>配置生效顺序</h4>
             {loadingProof ? <p role="status">正在加载配置来源…</p> : proof?.error ? <div role="alert"><p>{proof.error}</p><Button {...actionStyle("outline")} htmlType="button" onClick={() => setProvenanceRetry(token => token + 1)}>重试配置来源</Button></div>
@@ -290,6 +306,7 @@ export function DtsBindingDetailDialog({
                 {effect.source ? <span>{effect.source.sourceName}{effect.source.startLine != null ? `:${effect.source.startLine}` : ""}</span> : null}{" "}
                 {effect.effectKind !== "delete" && (effect.rawText ?? effect.valueText) != null ? <code>{formatDtsRawValueForUi((effect.rawText ?? effect.valueText)!)}</code> : null}
               </li>)}</ol> : <p>当前修订未记录此属性的配置来源。</p>}
+            </>}
             <div className="parameter-inspector__value-actions">{onOpenSource ? <Button {...actionStyle("outline")} htmlType="button" disabled={pending} onClick={onOpenSource}>在源码中定位</Button> : null}{onStartDtsReload ? <Button {...actionStyle("outline")} htmlType="button" disabled={pending} onClick={onStartDtsReload}><FlaskConical size={16} aria-hidden="true" />带入 DTS 调试</Button> : null}</div>
             <details className="parameter-inspector__technical"><summary>技术详情</summary><dl><Field label="绑定标识" value={row.bindingId} /><Field label="定义标识" value={row.definitionId || row.parameterSpecId} /><Field label="固定修订" value={row.effectiveRevisionId || row.parameterSpecVersionId} /><Field label="来源实例" value={row.sourceOccurrenceId} /></dl></details>
           </TabPanel>

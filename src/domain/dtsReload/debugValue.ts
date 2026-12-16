@@ -24,13 +24,13 @@ import {
 /** The candidate slice the authoring pre-check actually reads. */
 export type DtsReloadDebugValueTarget = Pick<
   DtsReloadCandidate,
-  "resolvedValueShape" | "constraints"
+  "resolvedValueShape" | "constraints" | "usesDriverDefault"
 >;
 
 /** Identity of the exact source, value and definition for which an input was authored. */
 export function reloadCandidateEditKey(candidate: DtsReloadCandidate): string {
   const pin = candidate.protectedReferencePin;
-  return JSON.stringify([candidate.bindingId, pin?.definitionRevisionId, pin?.currentValueId,
+  return JSON.stringify([candidate.bindingId, candidate.usesDriverDefault, pin?.definitionRevisionId, pin?.currentValueId,
     pin?.catalogReleaseId, pin?.configRevisionId, pin?.sourcePinId, pin?.sourceOccurrenceId]);
 }
 
@@ -41,6 +41,12 @@ export function hasMeaningfulDebugChange(
   valueShape?: ReloadValueShape
 ): boolean {
   const trimmed = debugValue.trim();
+  if (baselineValue === null) {
+    // A handoff or reset starts blank. An absent attribute needs an explicit value,
+    // including an explicit "true" for a presence-only property.
+    if (valueShape?.kind === "boolean" || valueShape?.kind === "empty") return trimmed === "true";
+    return Boolean(trimmed) && !isReloadDeletePropertyToken(trimmed);
+  }
   if (valueShape?.kind === "boolean" || valueShape?.kind === "empty") {
     const debugPresent = trimmed !== "false" && !isReloadDeletePropertyToken(trimmed);
     const baseline = (baselineValue ?? "").trim();
@@ -148,6 +154,13 @@ export function validateDebugValue(
   const trimmed = stripDtsComments(raw).trim();
   const shape = candidate.resolvedValueShape;
   const example = describeReloadValueShapeAuthoring(shape).placeholder;
+
+  if (candidate.usesDriverDefault) {
+    if (isReloadDeletePropertyToken(trimmed)) return "项目未配置该参数，无需删除。";
+    if (shape?.kind === "boolean" || shape?.kind === "empty") {
+      return trimmed === "true" ? null : "请输入 true 添加该属性。";
+    }
+  }
 
   if (isReloadDeletePropertyToken(trimmed)) return null;
 

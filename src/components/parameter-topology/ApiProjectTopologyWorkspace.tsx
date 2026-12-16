@@ -314,7 +314,7 @@ async function loadWorkspace(
   }
   const revisionId = effectiveTree.revisionId;
   const [bindings, mappingTasks] = await Promise.all([
-    managed?.bindings ?? topology.listBindings(projectId, revisionId),
+    managed?.bindings ?? topology.listBindings(projectId, revisionId, true),
     topology.listMappingTasks(projectId, revisionId)
   ]);
 
@@ -1290,7 +1290,9 @@ function ProjectWorkspaceForConfigSet({
       effectiveNodes: loadState.effectiveNodes,
       mappingTasks: loadState.mappingTasks,
       moduleRegistry
-    }).filter(row => row.effects.length > 0);
+    }).filter(row => row.usesDriverDefault
+      ? row.topologyNodeId && (!row.nodeEnablement || (row.nodeEnablement.selfEnabled && row.nodeEnablement.reachable))
+      : row.effects.length > 0);
   }, [loadState, projectId, moduleRegistry]);
 
   // Selection is owned by the semantic workbench. These stable seams allow the
@@ -1677,6 +1679,7 @@ function ProjectWorkspaceForConfigSet({
             reloadableRevisions={reloadEligibility && reloadEligibility.workspace === loadedWorkspace && reloadEligibility.repository === reloadRepository
               ? reloadEligibility.revisions : undefined}
             onCreateDraft={canEdit ? handleValidateEdit : undefined}
+            defaultReviewRepository={canEdit ? parameterFileRepo : undefined}
             onEditNodeEnablement={canEditSemantic && !loadState.page ? handleOpenNodeEnablement : undefined}
             loadBindingHistory={loadBindingHistory}
             loadNodeEffects={loadNodeEffects}

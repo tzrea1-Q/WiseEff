@@ -63,6 +63,18 @@ function renderTable(
 }
 
 describe("DtsReloadCandidateTable", () => {
+  it("disambiguates the same property on two enabled instances before selecting either", async () => {
+    const configured = candidate({ nodePath: "/bus/a" });
+    const missing = candidate({ bindingId: "default-b", nodePath: "/bus/b", baselineValue: null, usesDriverDefault: true });
+    const onEdit = vi.fn();
+    renderTable({ rows: [configured, missing], onEdit });
+    expect(screen.getByText("/bus/a")).toBeVisible();
+    expect(screen.getByText("/bus/b")).toBeVisible();
+    const row = screen.getByRole("row", { name: /驱动默认值/ });
+    await userEvent.setup().click(within(row).getByRole("button", { name: "编辑 Watchdog · /bus/b" }));
+    expect(onEdit).toHaveBeenCalledWith(missing);
+  });
+
   it("pairs the parameter display name with its property key, never the driver path", () => {
     renderTable({ rows: [candidate({ displayName: " 看门狗超时 " }), { ...compatible, displayName: "compatible" }] });
     const row = screen.getByRole("row", { name: /看门狗超时/ });

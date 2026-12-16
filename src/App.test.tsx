@@ -1403,7 +1403,7 @@ describe("WiseEff app shell", { timeout: 20_000 }, () => {
     expect(parameterRepository.listParameters).not.toHaveBeenCalled();
     expect(parameterCatalogRepository.listProtectedProjectBindings).not.toHaveBeenCalled();
     expect(parameterTopologyRepository.listBindings).toHaveBeenCalledTimes(1);
-    expect(parameterTopologyRepository.listBindings).toHaveBeenCalledWith(firstId, "revision-teaching-1");
+    expect(parameterTopologyRepository.listBindings).toHaveBeenCalledWith(firstId, "revision-teaching-1", true);
     // Legacy history is no longer prefetched organization-wide; consumers load it through scoped calls.
     expect(parameterRepository.listChangeRequests).not.toHaveBeenCalled();
     expect(parameterRepository.listSubmissionRounds).not.toHaveBeenCalled();

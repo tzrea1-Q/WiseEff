@@ -279,6 +279,7 @@ export type CreateParameterFileCandidateInput = {
 };
 
 export type ProjectLocalOverrideInput = {
+  driverDefaultId?: string;
   expectedConfigRevisionId: string; logicalNodeId: string; propertyName: string;
   action: "set" | "remove-override" | "delete-property" | "enable-node" | "disable-node" | "remove-status-override" | "delete-node";
   rawText?: string; propertyOccurrenceId?: string; targetFileId?: string;

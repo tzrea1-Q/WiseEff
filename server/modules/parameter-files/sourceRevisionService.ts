@@ -245,6 +245,8 @@ export async function inspectSourceRevision(tx: Database, storage: ObjectStore, 
       projectId: input.projectId, configSetId: context.configSetId }, undefined, true);
     if (generated.after !== after || generated.before !== before || generated.fileId !== candidate.fileId
       || generated.nodeOperation !== context.localOverride.nodeOperation
+      || generated.driverDefault?.definitionId !== context.localOverride.driverDefault?.definitionId
+      || generated.driverDefault?.definitionRevisionId !== context.localOverride.driverDefault?.definitionRevisionId
       || generated.binding?.bindingId !== context.localOverride.bindingId || generated.binding?.oldValueId !== context.localOverride.oldValueId
       || generated.binding?.definitionId !== context.localOverride.definitionId || generated.binding?.sourcePinId !== context.localOverride.sourcePinId) conflict("The local override differs from its exact authorized property patch.");
   }
@@ -446,6 +448,15 @@ export async function inspectSourceRevision(tx: Database, storage: ObjectStore, 
     const { format: _format, ...identity } = restored;
     cohort.push({ ...identity, valueState: "deleted", locator: restored.locator as Record<string, ContractJsonValue> });
     targets.push({ bindingId: restored.bindingId, action: "set", payload: restored.payload, afterFileId: restored.fileId, propertyName: restored.propertyName });
+  }
+  if (context.localOverride?.driverDefault) {
+    const { driverDefault, input: selected } = context.localOverride;
+    const [created] = sourceProperties;
+    if (targets.length || sourceProperties.length !== 1 || !created || created.fileId !== candidate.fileId
+      || created.logicalNodeId !== selected.logicalNodeId || created.propertyName !== selected.propertyName
+      || created.definitionId !== driverDefault.definitionId || created.definitionRevisionId !== driverDefault.definitionRevisionId) {
+      conflict("首次赋值必须仅新增所选节点的一个参数，请刷新项目配置后重试。");
+    }
   }
   for (const property of sourceProperties) {
     const definition = snapshot!.getDefinitionRevision({ definitionId: ParameterDefinitionId(property.definitionId),
