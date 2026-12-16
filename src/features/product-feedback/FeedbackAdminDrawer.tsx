@@ -1,3 +1,4 @@
+import { useScopeChanged } from "@/hooks/useScopeKey";
 import { ArrowLeft, CheckCircle2, ChevronRight, CircleX, LockKeyhole, MessageSquare, Pencil, PlayCircle, RefreshCw, RotateCcw, Send } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { ProductFeedbackAppendProgressInput, ProductFeedbackUpdateInput } from "@/application/ports/ProductFeedbackRepository";
@@ -41,7 +42,11 @@ export type FeedbackAdminDrawerProps = {
   listAssignees?: () => Promise<Assignee[]>;
 };
 
-export function FeedbackAdminDrawer({ feedback, open, onClose, backLabel = "返回反馈列表", readOnly = false, onUpdate, onAppendProgress, getAttachmentObjectUrl, onRefresh, onDeleteAttachment, loading = false, loadError = "", listAssignees }: FeedbackAdminDrawerProps) {
+export function FeedbackAdminDrawer(props: FeedbackAdminDrawerProps) {
+  return props.open ? <FeedbackRecord key={props.feedback?.id} {...props} /> : null;
+}
+
+function FeedbackRecord({ feedback, open, onClose, backLabel = "返回反馈列表", readOnly = false, onUpdate, onAppendProgress, getAttachmentObjectUrl, onRefresh, onDeleteAttachment, loading = false, loadError = "", listAssignees }: FeedbackAdminDrawerProps) {
   const [action, setAction] = useState<Action | null>(null);
   const [actionMessage, setActionMessage] = useState("");
   const [resolutionCode, setResolutionCode] = useState<ProductFeedbackResolutionCode>("completed");
@@ -71,20 +76,23 @@ export function FeedbackAdminDrawer({ feedback, open, onClose, backLabel = "返�
     || priority !== (feedback.priority ?? "normal") || assigneeUserId !== (feedback.assigneeUserId ?? "")));
   const dirty = !readOnly && Boolean(replies.public.trim() || replies.internal.trim() || triageDirty || (action && actionMessage.trim()));
 
-  useEffect(() => {
-    setAction(null); setActionMessage(""); setReplies({ public: "", internal: "" }); setReplyOpen(false); setReplyMode("public");
-    setEditingTriage(false); setErrorMessage(""); setTaskError(""); setTriageError(""); setSuccessMessage(""); setDiscardTarget(null);
-    if (open) headingRef.current?.focus();
-  }, [feedback?.id, open]);
-  useEffect(() => {
+  useEffect(() => { headingRef.current?.focus(); }, []);
+  const beginTriage = () => {
     setFeedbackType(effectiveFeedbackType);
-    setPriority(feedback?.priority ?? "normal"); setAssigneeUserId(feedback?.assigneeUserId ?? "");
-  }, [feedback?.id, feedback?.priority, feedback?.assigneeUserId, effectiveFeedbackType]);
+    setPriority(feedback?.priority ?? "normal");
+    setAssigneeUserId(feedback?.assigneeUserId ?? "");
+    setEditingTriage(true);
+    setTriageError("");
+  };
   useEffect(() => { if (replyOpen) replyRef.current?.focus(); }, [replyOpen, replyMode]);
+  if (useScopeChanged(editingTriage, listAssignees, assigneesAttempt)) {
+    setAssignees([]);
+    setAssigneesLoading(Boolean(editingTriage && listAssignees));
+    setAssigneesError("");
+  }
   useEffect(() => {
     let active = true;
     if (!open || !editingTriage || !listAssignees) return;
-    setAssigneesLoading(true); setAssigneesError("");
     void listAssignees().then((result) => { if (active) setAssignees(result); })
       .catch(() => { if (active) setAssigneesError("负责人列表加载失败，请重试。"); })
       .finally(() => { if (active) setAssigneesLoading(false); });
@@ -220,7 +228,7 @@ export function FeedbackAdminDrawer({ feedback, open, onClose, backLabel = "返�
           </section>
         </div>
         <aside className="feedback-record-aside" aria-label="反馈信息">
-          <section><div className="feedback-record-section-heading"><h3>处理安排</h3>{!readOnly && <Button {...actionStyle("ghost", "sm")} htmlType="button" disabled={locked || editingTriage} onClick={() => { setEditingTriage(true); setTriageError(""); }}><Pencil size={15} aria-hidden="true" />编辑</Button>}</div>
+          <section><div className="feedback-record-section-heading"><h3>处理安排</h3>{!readOnly && <Button {...actionStyle("ghost", "sm")} htmlType="button" disabled={locked || editingTriage} onClick={beginTriage}><Pencil size={15} aria-hidden="true" />编辑</Button>}</div>
             {!readOnly && editingTriage ? <div className="feedback-record-triage-editor">
               <div className="feedback-admin-field"><label htmlFor="feedback-effective-type">处理分类</label><SelectControl id="feedback-effective-type" ariaLabel="处理分类" value={feedbackType} onValueChange={setFeedbackType} disabled={locked} options={productFeedbackTypes.map((value) => ({ value, label: productFeedbackTypeLabels[value] }))} /></div>
               <div className="feedback-admin-field"><label htmlFor="feedback-priority">优先级</label><SelectControl id="feedback-priority" ariaLabel="优先级" value={priority} onValueChange={setPriority} disabled={locked} options={Object.entries(priorityLabels).map(([value, label]) => ({ value: value as typeof priority, label }))} /></div>

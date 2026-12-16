@@ -1,8 +1,9 @@
+import { useScopeChanged } from "@/hooks/useScopeKey";
 import { Button } from "antd";
 import { actionStyle } from "@/components/design-system/actionStyle";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { CircleX } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { ModuleImportance } from "@/domain/parameter-topology/moduleRegistry";
 import type { ParameterModuleDraft } from "@/powerManagementConfig";
 import { ModalDialog } from "@/components/common/ModalDialog";
@@ -56,10 +57,11 @@ export function ModuleCreateDialog({
       ? "填写根模块名称、重要性、描述与适用范围。创建后会出现在模块列表顶层。"
       : "填写根模块名称、描述与适用范围。创建后会出现在模块列表顶层。";
 
-  useEffect(() => {
+  if (useScopeChanged(parentName, initialImportance)) {
     setDraft(emptyModuleDraft());
     setImportance(initialImportance);
-  }, [parentName, initialImportance]);
+    setConfirmDiscard(false);
+  }
 
   const canCreate = canSubmitModuleDraft(draft, existingNames);
   const isDirty = [draft.name, draft.description, draft.scope].some((value) => value.trim()) || (showImportance && importance !== initialImportance);

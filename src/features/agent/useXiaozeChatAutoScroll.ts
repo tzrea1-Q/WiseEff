@@ -73,7 +73,7 @@ export function useXiaozeChatAutoScroll(
 
     lastScrollHeightRef.current = nextScrollHeight;
     syncScrollButton();
-  }, [enabled, snapToBottom, syncScrollButton]);
+  }, [enabled, scrollRef, snapToBottom, syncScrollButton]);
 
   const scheduleFollowBottom = useCallback(() => {
     if (!enabled || !pinnedRef.current || followFrameRef.current !== null) {

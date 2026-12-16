@@ -57,12 +57,9 @@ export function XiaozeTurnReasoningPanel({
     return () => clearInterval(timer);
   }, [isStreaming]);
 
+  if (isOpen && !mounted) setMounted(true);
   useEffect(() => {
-    if (isOpen) {
-      setMounted(true);
-      return;
-    }
-    if (!mounted) return;
+    if (isOpen || !mounted) return;
     const timer = window.setTimeout(() => setMounted(false), 320);
     return () => window.clearTimeout(timer);
   }, [isOpen, mounted]);

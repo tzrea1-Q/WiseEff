@@ -127,9 +127,9 @@ export function XiaozePopupView({
   const layerRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const restoreFocusRef = useRef<HTMLElement | null>(null);
-  const wasOpenRef = useRef(false);
+  const [previousOpen, setPreviousOpen] = useState(isPopupOpen);
   const [isMounted, setIsMounted] = useState(isPopupOpen);
-  const [motion, setMotion] = useState<XiaozePopupMotionPhase>(isPopupOpen ? "visible" : "leaving");
+  const [motion, setMotion] = useState<XiaozePopupMotionPhase>(isPopupOpen ? "entering" : "leaving");
   const [isDesktop, setIsDesktop] = useState(() => isXiaozePopupDesktop());
   const { openMs, closeMs } = readXiaozePopupMotionDurations();
 
@@ -144,35 +144,23 @@ export function XiaozePopupView({
     return () => window.removeEventListener("resize", handleResize);
   }, []);
 
+  if (isPopupOpen !== previousOpen) {
+    setPreviousOpen(isPopupOpen);
+    if (isPopupOpen) setIsMounted(true);
+    setMotion(isPopupOpen ? "entering" : "leaving");
+  }
   useEffect(() => {
-    const wasOpen = wasOpenRef.current;
-    wasOpenRef.current = isPopupOpen;
-
-    if (isPopupOpen && !wasOpen) {
-      setIsMounted(true);
-      setMotion("entering");
+    if (!isMounted) return;
+    if (isPopupOpen) {
       let frame = 0;
       frame = window.requestAnimationFrame(() => {
-        frame = window.requestAnimationFrame(() => {
-          setMotion("visible");
-        });
+        frame = window.requestAnimationFrame(() => setMotion("visible"));
       });
       return () => window.cancelAnimationFrame(frame);
     }
-
-    if (!isPopupOpen && wasOpen) {
-      setMotion("leaving");
-      const timeout = window.setTimeout(() => {
-        setIsMounted(false);
-      }, closeMs);
-      return () => window.clearTimeout(timeout);
-    }
-
-    if (isPopupOpen) {
-      setIsMounted(true);
-      setMotion("visible");
-    }
-  }, [closeMs, isPopupOpen]);
+    const timeout = window.setTimeout(() => setIsMounted(false), closeMs);
+    return () => window.clearTimeout(timeout);
+  }, [closeMs, isMounted, isPopupOpen]);
 
   useEffect(() => {
     if (!isPopupOpen) {

@@ -504,6 +504,25 @@ const olderBridgeProps = {
   listBridges: async () => [olderBridge]
 };
 
+it("ignores a pending server listing after a different bridge override takes ownership", async () => {
+  vi.mocked(listReleases).mockResolvedValue({ items: [] } as never);
+  const pending = deferred<DeviceBridgeRecord[]>();
+  const onState = vi.fn();
+  const listBridges = vi.fn(() => pending.promise);
+  const props = { ...olderBridgeProps, listBridges, onBridgeStateChange: onState,
+    createPairingCode: async () => ({ code: "123456", expiresAt: "2099-01-01T00:00:00Z" }) };
+  const view = render(<LocalDeviceBridgePanel {...props}
+    probeHealth={async () => ({ health: olderHealth, reachability: "ok" })} />);
+  await waitFor(() => expect(listBridges).toHaveBeenCalledOnce());
+  const replacement = { ...olderBridge, id: "br-B", machineLabel: "新代理" };
+  view.rerender(<LocalDeviceBridgePanel {...props} bridgesOverride={[replacement]}
+    probeHealth={async () => ({ health: { ...olderHealth, bridgeId: replacement.id }, reachability: "ok" })} />);
+  await waitFor(() => expect(onState.mock.lastCall?.[0].health?.bridgeId).toBe(replacement.id));
+  await act(async () => pending.resolve([olderBridge]));
+  expect(onState.mock.lastCall?.[0].bridges).toEqual([replacement]);
+  expect(listBridges).toHaveBeenCalledOnce();
+});
+
 it("keeps an upgrade click made as the Bridge becomes connected on the install step", () => {
   function Wizard({ connected }: { connected: boolean }) {
     useLayoutEffect(() => {

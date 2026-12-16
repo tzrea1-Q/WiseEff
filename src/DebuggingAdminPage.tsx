@@ -1,9 +1,10 @@
+import { useScopeChanged, useScopeKey } from "@/hooks/useScopeKey";
 import { FilePicker } from "@/components/common/FileDropZone";
 import { AdminWorkspace } from "@/components/layout/AdminWorkspace";
 import { Button } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PageProps } from "@/app/routes";
 import { readDebugNodeCatalogSearch, writeDebugNodeCatalogSearch } from "@/application/debugging/debugNodeCatalogSearch";
 import { ArchiveDebugNodeDialog } from "@/components/admin/ArchiveDebugNodeDialog";
@@ -226,7 +227,24 @@ function mergeNodeBinding(
   return [...next, { ...current, ...patch, protocol }];
 }
 
-export function DebuggingAdminPage({
+type DebuggingAdminPageProps = PageProps & {
+  area?: "parameter" | "nodes";
+  runtimeMode?: WiseEffRuntimeMode;
+  debuggingAdminClient?: ReturnType<typeof createDebuggingAdminClient>;
+  parameterRepository?: Pick<ParameterRepository, "listProjects">;
+  parameterCatalogRepository?: Pick<ParameterCatalogRepository, "listProtectedProjectBindings">;
+  dtsReloadRepository?: DtsReloadRepository;
+  apiAuthPermissions?: string[];
+};
+
+export function DebuggingAdminPage(props: DebuggingAdminPageProps) {
+  const organizationId = props.runtime?.operatingOrganizationId ?? new URLSearchParams(props.search).get("organizationId");
+  const key = useScopeKey(props.area, props.runtimeMode, props.debuggingAdminClient, organizationId,
+    props.state.currentUserId, props.state.activeRoleId, props.apiAuthPermissions?.includes("debugging:admin") ?? false);
+  return <DebuggingAdminContent key={key} {...props} />;
+}
+
+function DebuggingAdminContent({
   state,
   dispatch,
   onNavigate,
@@ -238,19 +256,12 @@ export function DebuggingAdminPage({
   parameterCatalogRepository,
   dtsReloadRepository,
   apiAuthPermissions = []
-}: PageProps & {
-  area?: "parameter" | "nodes";
-  runtimeMode?: WiseEffRuntimeMode;
-  debuggingAdminClient?: ReturnType<typeof createDebuggingAdminClient>;
-  parameterRepository?: Pick<ParameterRepository, "listProjects">;
-  parameterCatalogRepository?: Pick<ParameterCatalogRepository, "listProtectedProjectBindings">;
-  dtsReloadRepository?: DtsReloadRepository;
-  apiAuthPermissions?: string[];
-}) {
+}: DebuggingAdminPageProps) {
   const [adminNodes, setAdminNodes] = useState<DebugNodeRegistryEntry[]>([]);
-  const [adminLoading, setAdminLoading] = useState(false);
+  const needsCatalog = area === "nodes" && runtimeMode === "api";
+  const [adminLoading, setAdminLoading] = useState(needsCatalog && Boolean(debuggingAdminClient));
   const [catalogRuntimeState, setCatalogRuntimeState] = useState<"loading" | "ready" | "error">(
-    () => area === "nodes" && runtimeMode === "api" ? "loading" : "ready"
+    () => !needsCatalog ? "ready" : debuggingAdminClient ? "loading" : "error"
   );
   const [catalogLoadAttempt, setCatalogLoadAttempt] = useState(0);
   const [importNeedsRefresh, setImportNeedsRefresh] = useState(false);
@@ -259,7 +270,7 @@ export function DebuggingAdminPage({
   const [saveStatus, setSaveStatus] = useState("");
   const [saveFlash, setSaveFlash] = useState(false);
   const [nodeSearch, setNodeSearch] = useState<DebugNodeLibrarySearch>(() => readDebugNodeCatalogSearch(search));
-  useEffect(() => setNodeSearch(readDebugNodeCatalogSearch(search)), [search]);
+  if (useScopeChanged(search)) setNodeSearch(readDebugNodeCatalogSearch(search));
   const updateNodeSearch = (patch: Partial<DebugNodeLibrarySearch>) => {
     const next = { ...nodeSearch, ...patch, page: patch.page ?? 1 };
     setNodeSearch(next);
@@ -310,12 +321,13 @@ export function DebuggingAdminPage({
     return buildDebugModuleTree(library, state.configDraft.parameterModules);
   }, [adminModuleNodes, isApiMode, library, state.configDraft.parameterModules]);
 
+  const mounted = useRef(false);
   const reloadAdminModules = useCallback(async () => {
-    if (!debuggingAdminClient) {
+    if (!mounted.current || !debuggingAdminClient) {
       return;
     }
     const items = await debuggingAdminClient.listModules();
-    setAdminModuleNodes(items);
+    if (mounted.current) setAdminModuleNodes(items);
   }, [debuggingAdminClient]);
 
   const resolveModuleName = useCallback(
@@ -323,20 +335,15 @@ export function DebuggingAdminPage({
     [moduleNodes]
   );
 
-  useLayoutEffect(() => {
-    if (area !== "nodes" || !isApiMode) {
-      setCatalogRuntimeState("ready");
-      return;
-    }
-    if (!debuggingAdminClient) {
-      setCatalogRuntimeState("error");
-      return;
-    }
-
-    let cancelled = false;
+  if (useScopeChanged(catalogLoadAttempt) && needsCatalog && debuggingAdminClient) {
     setAdminLoading(true);
     setCatalogRuntimeState("loading");
     setAdminError("");
+  }
+
+  useLayoutEffect(() => {
+    if (!needsCatalog || !debuggingAdminClient) return;
+    let cancelled = false;
     Promise.all([
       debuggingAdminClient.listNodes({ includeArchived: true }),
       debuggingAdminClient.listModules()
@@ -362,21 +369,21 @@ export function DebuggingAdminPage({
     return () => {
       cancelled = true;
     };
-  }, [area, catalogLoadAttempt, debuggingAdminClient, isApiMode]);
+  }, [needsCatalog, catalogLoadAttempt, debuggingAdminClient]);
 
   const saveFlashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(
-    () => () => {
-      // The flash timer must not fire setState after unmount (it leaks into torn-down
-      // jsdom environments as "window is not defined" unhandled errors in CI).
-      if (saveFlashTimer.current) {
-        clearTimeout(saveFlashTimer.current);
-      }
-    },
-    []
-  );
+  // A new user, organization, client or permission set owns a different subtree.
+  // Invalidate pending side effects as soon as this one leaves the committed tree.
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      if (saveFlashTimer.current) clearTimeout(saveFlashTimer.current);
+    };
+  }, []);
 
   const flashSaved = (nextStatus: string) => {
+    if (!mounted.current) return;
     setSaveStatus(nextStatus);
     setSaveFlash(true);
     if (saveFlashTimer.current) {
@@ -397,7 +404,7 @@ export function DebuggingAdminPage({
     if (!editorNodeId) return null;
     return library.find((node) => node.id === editorNodeId) ?? null;
   }, [editorNodeId, library]);
-  editorNodeRef.current = editorNode;
+  useLayoutEffect(() => { editorNodeRef.current = editorNode; }, [editorNode]);
 
   const saveMockNode = (draft: DebugNodeDraft, existingNode?: DebugNodeRegistryEntry | null) => {
     let bindings = existingNode?.bindings ?? [];
@@ -542,7 +549,9 @@ export function DebuggingAdminPage({
           scope: patch.scope
         });
         await reloadAdminModules();
+        if (!mounted.current) return;
         const nodes = await debuggingAdminClient.listNodes({ includeArchived: true });
+        if (!mounted.current) return;
         setAdminNodes(nodes);
         flashSaved("模块已更新");
       } catch (error) {
@@ -613,7 +622,9 @@ export function DebuggingAdminPage({
       setAdminError("");
       try {
         await debuggingAdminClient.deleteModule(moduleId, confirmation);
+        if (!mounted.current) return;
         const [modules, nodes] = await Promise.all([debuggingAdminClient.listModules(), debuggingAdminClient.listNodes({ includeArchived: true })]);
+        if (!mounted.current) return;
         setAdminModuleNodes(modules);
         setAdminNodes(nodes);
         flashSaved("模块已删除");
@@ -651,14 +662,15 @@ export function DebuggingAdminPage({
       setAdminError("");
       try {
         const exported = await debuggingAdminClient.exportCatalog();
+        if (!mounted.current) return;
         downloadJson("debug-node-catalog.json", exported.document);
         flashSaved(
           `已导出全部节点：节点 ${exported.counts.nodes}，模块 ${exported.counts.modules}，绑定 ${exported.counts.bindings}`
         );
       } catch (error) {
-        setAdminError(describeCatalogTransferError(error, "导出全部节点失败。"));
+        if (mounted.current) setAdminError(describeCatalogTransferError(error, "导出全部节点失败。"));
       } finally {
-        setAdminLoading(false);
+        if (mounted.current) setAdminLoading(false);
       }
       return;
     }
@@ -829,16 +841,19 @@ export function DebuggingAdminPage({
       setSaveStatus("");
       try {
         await debuggingAdminClient.deleteNode(node.id);
+        if (!mounted.current) return;
         setAdminNodes((nodes) => nodes.filter((item) => item.id !== node.id));
         setDeleteNodeId(null);
         flashSaved("节点已删除");
       } catch (error) {
+        if (!mounted.current) return;
         if (error instanceof WiseEffApiError && error.code === "NOT_FOUND") {
           try {
             const [nodes, loadedModules] = await Promise.all([
               debuggingAdminClient.listNodes({ includeArchived: true }),
               debuggingAdminClient.listModules()
             ]);
+            if (!mounted.current) return;
             setAdminNodes(nodes);
             setAdminModuleNodes(loadedModules);
             setDeleteNodeId(null);

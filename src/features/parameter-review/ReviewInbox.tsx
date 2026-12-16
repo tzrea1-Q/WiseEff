@@ -1,8 +1,8 @@
 import { useProjectPath } from "@/components/common/ProjectTree";
 import { SelectControl } from "@/components/common/SelectControl";
 import { SearchField } from "@/components/common/SearchField";
-import { ArrowRight, FolderKanban, Inbox, History, SearchX } from "lucide-react";
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Inbox, History, SearchX } from "lucide-react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { PageProps } from "@/app/routes";
 import { canAccessPage } from "@/app/permissions";
 import type { ParameterCatalogRepository } from "@/application/ports/ParameterCatalogRepository";
@@ -14,7 +14,8 @@ import { SectionEmpty, SectionError, SectionSkeleton } from "@/components/common
 import { HorizontalDragScroll } from "@/components/HorizontalDragScroll";
 import { TabPanel } from "@/components/ui/tab-panel";
 import { ViewSwitch } from "@/components/ui/view-switch";
-import { formatAbsolute, formatRelativeOrAbsolute } from "@/domain/format/formatDateTime";
+import { QueueRow, reviewTypeLabels as typeLabels } from "./ReviewQueueRow";
+import { useReviewPageWindow } from "./useReviewPageWindow";
 import { legacyModuleIdFromName } from "@/domain/modules/moduleTree";
 import { collectTreeFilterSelectedDescendantIds } from "@/domain/tree-filter/treeFilter";
 import { buildPowerManagementModuleTree } from "@/powerManagementConfig";
@@ -27,7 +28,7 @@ import { canonicalStatusLabels } from "./canonicalSubmissionTracking";
 import { useReviewQueueKeyboard } from "./useReviewQueueKeyboard";
 import { SourceRevisionReviewPanel } from "./SourceRevisionReviewPanel";
 import {
-  ReviewDetailBar, ReviewDetailButton, ReviewFilterSummary, ReviewFilterToggles,
+  ReviewDetailBar, ReviewMoreRows, ReviewFilterSummary, ReviewFilterToggles,
   ReviewInboxLayout, ReviewMissingDetail, ReviewQueuePager, ReviewStartAction
 } from "./ReviewInboxActions";
 
@@ -80,21 +81,21 @@ type Props = Pick<PageProps, "runtimeMode" | "sessionPermissions" | "sessionRole
   onBusyChange?: (busy: boolean) => void;
 };
 
-const typeLabels = { all: "全部类型", value: "软件配置", source: "DTS 来源修改", member: "配置文件移除", legacy: "参数与节点" };
-
 // The queue navigates the full filtered set with one tab stop and a separate
 // Enter target in the detail pane. Keep its rows in one scrollport.
-function ReviewQueueTable({ label, empty, view, selectable, selectAll, children }: {
+function ReviewQueueTable({ label, empty, view, selectable, selectAll, more, rowCount, children }: {
   label: string;
   empty: boolean;
   view: ReviewInboxRow["view"];
   selectable: boolean;
   selectAll: ReactNode;
+  more: ReactNode;
+  rowCount: number;
   children: ReactNode;
 }) {
   return <div className={empty ? "review-inbox__empty-table" : "table-wrap review-table-wrap"}>
     <HorizontalDragScroll data-slot="table-container" className="relative w-full overflow-x-auto">
-      <table aria-label={label} id="review-queue-table" className="text-sm">
+      <table aria-label={label} aria-rowcount={more ? rowCount + 1 : undefined} id="review-queue-table" className="text-sm">
         {!empty && <>
           <colgroup>
             {selectable && <col className="review-inbox__selection-column" />}
@@ -111,53 +112,10 @@ function ReviewQueueTable({ label, empty, view, selectable, selectAll, children 
         </>}
         <tbody>{children}</tbody>
       </table>
+      {more}
     </HorizontalDragScroll>
   </div>;
 }
-
-const QueueRow = memo(function QueueRow({ row, selected, projectLabel, interactionBusy, mineOnly, select, focusDetail,
-  renderRowSelection, renderRowTitle }: Pick<Props, "renderRowSelection" | "renderRowTitle"> & {
-    row: ReviewInboxRow;
-    selected: boolean;
-    projectLabel?: string;
-    interactionBusy: boolean;
-    mineOnly: boolean;
-    select: (id: string) => void;
-    focusDetail: () => void;
-  }) {
-  const view = row.view;
-  const time = view === "history" ? row.handledAt : row.createdAt;
-  return <tr data-review-row-id={row.id}
-    aria-selected={selected} tabIndex={selected ? 0 : -1} className={selected ? "selected-row" : ""}
-    onClick={() => select(row.id)} onKeyDown={(event) => {
-      if (interactionBusy || event.target !== event.currentTarget) return;
-      if (event.key === " " || event.key === "Enter") {
-        event.preventDefault(); select(row.id);
-        if (event.key === "Enter") focusDetail();
-      }
-    }}>
-    {renderRowSelection ? <td>{renderRowSelection(row)}</td> : null}
-    <td className="change-cell">
-      {projectLabel !== undefined ? <span className="review-inbox__project" title={projectLabel}><FolderKanban size={13} aria-hidden="true" />{projectLabel}</span> : null}
-      <span className="review-inbox__summary">
-      <ReviewDetailButton title={row.title} objectLabel={row.objectLabel} disabled={interactionBusy}
-        onOpen={() => { select(row.id); focusDetail(); }} />
-      {row.title && row.objectLabel ? <span className="review-inbox__reason">{row.objectLabel}</span> : null}
-      {row.kind === "legacy" && renderRowTitle ? <span className="review-inbox__change-preview">{renderRowTitle(row)}</span> : null}</span>
-      {row.changeSummary ? <span className="review-inbox__value" title={row.changeSummary}>{row.changeSummary}</span> : null}
-      <span className="review-inbox__row-meta"><span className="review-inbox__chip">{row.typeLabel ?? (row.kind === "legacy" ? "参数变更" : typeLabels[row.kind])}</span>
-        {row.module && row.module !== typeLabels[row.kind] ? <span title={row.module}>{row.module}</span> : null}
-      </span>
-      <span className="review-inbox__people" title={`提交人：${row.submitter}${row.view === "pending" && row.assignedTo ? `；指派给：${row.assignedTo}` : row.handledBy ? `；实际处理人：${row.handledBy}` : ""}`}>
-        {mineOnly ? "我" : row.submitter}{row.view === "pending" && row.assignedTo ? <> <ArrowRight size={12} aria-hidden="true" /> {row.assignedTo}</> : row.handledBy ? <> · {row.handledBy} 处理</> : null}
-      </span>
-    </td>
-    <td>{time ? <time dateTime={time}
-      title={formatAbsolute(time)}>{formatRelativeOrAbsolute(time)}</time>
-      : view === "history" ? "未记录" : "提交时间未记录"}</td>
-    <td><span className="review-inbox__status" data-tone={row.view === "pending" ? "pending" : /驳回|打回|拒绝/.test(row.status) ? "danger" : /通过|批准|合入/.test(row.status) ? "success" : "neutral"}>{row.status}</span></td>
-  </tr>;
-});
 
 const PAGE_SIZE = 50;
 const noParameters: Props["state"]["parameters"] = [];
@@ -382,7 +340,12 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
   const detailParameters = parameters.get(detailProject)?.list ?? noParameters;
   const selectedIndex = selected ? visibleRows.indexOf(selected) : -1;
   const page = Math.floor(Math.max(0, selectedIndex) / PAGE_SIZE);
-  const pageRows = visibleRows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+  const pageStart = page * PAGE_SIZE;
+  const pageCount = Math.min(PAGE_SIZE, visibleRows.length - pageStart);
+  const moreRef = useRef<HTMLDivElement>(null);
+  const windowed = useReviewPageWindow(pageCount, selectedIndex - pageStart, queueRef, moreRef,
+    page, view, type, searchText, filters, assignedOnly, identityScope);
+  const pageRows = visibleRows.slice(pageStart, pageStart + windowed.count);
   useLayoutEffect(() => {
     const scroll = queueRef.current?.querySelector<HTMLElement>('[data-slot="table-container"]');
     if (scroll) scroll.scrollTop = 0;
@@ -534,6 +497,9 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
         {visibleRows.length > PAGE_SIZE && <ReviewQueuePager page={page} size={PAGE_SIZE} total={visibleRows.length}
           disabled={interactionBusy} bulk={Boolean(selectAll)} onSelect={index => select(visibleRows[index].id)} />}
         {visibleRows.length > 0 || (!reading && !incomplete) ? <ReviewQueueTable label={queueLabel} view={view}
+          rowCount={pageCount} more={pageCount > windowed.count ? <div ref={moreRef}>
+            <ReviewMoreRows remaining={pageCount - windowed.count} onShow={windowed.show} />
+          </div> : null}
           empty={!visibleRows.length} selectable={Boolean(renderRowSelection)} selectAll={selectAll}>
         {visibleRows.length ? pageRows.map(row => <QueueRow key={`${row.kind}:${row.id}`} row={row}
           selected={selected?.id === row.id} projectLabel={row.projectId !== projectId ? projectPath(row.projectId, row.project) : undefined}

@@ -1,3 +1,4 @@
+import { useScopeChanged, useScopeKey } from "@/hooks/useScopeKey";
 import { Button, Input, Tag, Tooltip } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
@@ -145,9 +146,12 @@ function Overview({ skill, spec, setSpec, disabled, stats, fieldErrors, sample, 
   const id = useId();
   const [cases, setCases] = useState<AnalysisCaseList | null>(null);
   const [casesError, setCasesError] = useState(false);
+  if (useScopeChanged(apiMode, repository, skill.id, skill.draft?.id)) {
+    setCases(null);
+    setCasesError(false);
+  }
   useEffect(() => {
     let active = true;
-    setCases(null); setCasesError(false);
     if (apiMode && repository?.listAnalysisCases) void repository.listAnalysisCases(skill.id)
       .then((result) => { if (active) setCases(result); }).catch(() => { if (active) setCasesError(true); });
     return () => { active = false; };
@@ -238,12 +242,19 @@ export const skillSections: Array<{ id: string; label: string; component?: Compo
   { id: "integration", label: "集成", component: IntegrationSection, inspectorHidden: true }, { id: "versions", label: "版本", component: Versions, inspectorHidden: true }
 ];
 
-export function SkillWorkspace({ skillId, search, repository, apiMode, canEdit, knowledgeRepository, knowledgeCapability, canOpenKnowledge = true, onNavigate, onPublished }: {
+type SkillWorkspaceProps = {
   skillId: string; search: string; repository?: Partial<LogAnalysisRepository>; apiMode: boolean; canEdit: boolean;
   onNavigate: (path: string) => void; onPublished: (message: string) => void;
   knowledgeRepository?: KnowledgeRepository; knowledgeCapability?: KnowledgeCapability;
   canOpenKnowledge?: boolean;
-}) {
+};
+
+export function SkillWorkspace(props: SkillWorkspaceProps) {
+  const scope = useScopeKey(props.skillId, props.repository, props.apiMode, props.canEdit, new URLSearchParams(props.search).get("organizationId"));
+  return <SkillEditor key={scope} {...props} />;
+}
+
+function SkillEditor({ skillId, search, repository, apiMode, canEdit, knowledgeRepository, knowledgeCapability, canOpenKnowledge = true, onNavigate, onPublished }: SkillWorkspaceProps) {
   const [skill, setSkill] = useState<AnalysisSkill | null>(null);
   const [loadedSample, setSample] = useState<{ sample: SkillSample; repository: typeof repository; apiMode: boolean } | null>(null);
   const sample = loadedSample?.sample.skillId === skillId && loadedSample.repository === repository && loadedSample.apiMode === apiMode
@@ -308,14 +319,13 @@ export function SkillWorkspace({ skillId, search, repository, apiMode, canEdit, 
   const dirty = !deleted && !!base && (specKey !== baseKey || parsingYamlDraft !== null || !formatValid);
   const disabled = !apiMode || !canEdit || pending;
   const [lastTestTab, setLastTestTab] = useState<"parse" | "cases">("parse");
-  useEffect(() => {
-    const query = new URLSearchParams(search);
-    if (query.get("section") === "tests") setLastTestTab(query.get("tab") === "cases" ? "cases" : "parse");
-  }, [search]);
-  const selected = skillSections.find((s) => s.id === new URLSearchParams(search).get("section") && s.component) ?? skillSections[0];
-  useEffect(() => {
-    if (selected.id === "parsing" || selected.id === "integration") setRetainedSections((ids) => ids.includes(selected.id) ? ids : [...ids, selected.id]);
-  }, [selected.id]);
+  const query = new URLSearchParams(search);
+  const selected = skillSections.find((s) => s.id === query.get("section") && s.component) ?? skillSections[0];
+  const testTab = query.get("tab") === "cases" ? "cases" : "parse";
+  if (selected.id === "tests" && lastTestTab !== testTab) setLastTestTab(testTab);
+  if ((selected.id === "parsing" || selected.id === "integration") && !retainedSections.includes(selected.id)) {
+    setRetainedSections([...retainedSections, selected.id]);
+  }
   const highlightSpec = useMemo(() => {
     const parsed = parseParsingYaml(parsingYaml);
     const result = parsingSpecSchema.safeParse(parsed.value);
@@ -336,16 +346,34 @@ export function SkillWorkspace({ skillId, search, repository, apiMode, canEdit, 
     }, 200);
     return () => { active = false; clearTimeout(timer); };
   }, [apiMode, skillId, sample, sampleSkillMatched, spec.files, highlightSpec, parsingYaml, repository]);
-  const loadGeneration = useRef(0);
-  const refresh = useCallback(async () => {
-    const generation = ++loadGeneration.current;
-    setLoadError(null);
-    try {
+  const activeLoad = useRef<AbortController | null>(null);
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      activeLoad.current?.abort();
+    };
+  }, []);
+  // A completed save does not authorize a follow-up write in an old workspace.
+  const requireEditing = () => {
+    if (!mounted.current || !canEdit || !apiMode) throw new Error("技能编辑上下文已变更。");
+  };
+  const load = useCallback(() => {
+    activeLoad.current?.abort();
+    const request = new AbortController();
+    activeLoad.current = request;
+    const readSkill = async () => {
       const found = apiMode ? await repository!.getLogSkill!(skillId) : mockSkillWorkspace(skillId);
-      if (!found) { if (generation === loadGeneration.current) setLoadError("missing"); return; }
+      if (!mounted.current || !found || found.id !== skillId) return null;
       const [history, summaries] = apiMode ? await Promise.all([repository!.listSkillRevisions!(skillId), repository!.listLogSkills?.({ includeArchived: true })])
         : [[found.currentRevision], mockLogSkills];
-      if (generation !== loadGeneration.current) return;
+      return { found, history, summaries };
+    };
+    return readSkill().then((result) => {
+      if (request.signal.aborted) return;
+      if (!result) { setLoadError("missing"); return; }
+      const { found, history, summaries } = result;
       setSkill(found); setSpec(structuredClone((found.draft ?? found.currentRevision).spec)); setRevisions(history); setProcedureEdited(false);
       setParsingYamlDraft(null); setFormatValid(true); setEditorReset((value) => value + 1);
       setEditReset((generation) => generation + 1);
@@ -353,14 +381,27 @@ export function SkillWorkspace({ skillId, search, repository, apiMode, canEdit, 
       setTestExecution(loadedRevision.parseTestRun ? { specKey: specJson(loadedRevision.spec), run: loadedRevision.parseTestRun } : null);
       setTestError(null);
       setStats(summaries?.find((s) => s.id === skillId)); setConflict(false); setError("");
-    } catch (cause) {
-      if (cause instanceof WiseEffApiError && cause.code === "NOT_FOUND" && repository?.getSkillDeletionStatus) {
-        try { const item = await repository.getSkillDeletionStatus(skillId); if (generation === loadGeneration.current) setDeleted(item); return; } catch { /* A missing receipt retains the normal missing state. */ }
+    }).catch(async (cause: unknown) => {
+      if (request.signal.aborted) return;
+      if (apiMode && canEdit && cause instanceof WiseEffApiError && cause.code === "NOT_FOUND" && repository?.getSkillDeletionStatus) {
+        try {
+          const item = await repository.getSkillDeletionStatus(skillId);
+          if (!request.signal.aborted) setDeleted(item);
+          return;
+        } catch { /* A missing receipt retains the normal missing state. */ }
       }
-      if (generation === loadGeneration.current) setLoadError(cause instanceof WiseEffApiError && cause.code === "NOT_FOUND" ? "missing" : "error");
-    }
-  }, [apiMode, repository, skillId]);
-  useEffect(() => { void refresh(); return () => { loadGeneration.current++; }; }, [refresh]);
+      if (!request.signal.aborted) setLoadError(cause instanceof WiseEffApiError && cause.code === "NOT_FOUND" ? "missing" : "error");
+    });
+  }, [apiMode, repository, skillId, canEdit]);
+  const refresh = () => {
+    if (!mounted.current) return Promise.resolve();
+    setLoadError(null);
+    return load();
+  };
+  useEffect(() => {
+    void load();
+    return () => activeLoad.current?.abort();
+  }, [load]);
   useLayoutEffect(() => {
     if (!dirty && !webhookDirty && !pending) return;
     const guard = (event: Event) => {
@@ -384,7 +425,8 @@ export function SkillWorkspace({ skillId, search, repository, apiMode, canEdit, 
   }, [dirty, webhookDirty, pending]);
   const run = async (action: () => Promise<void>) => {
     setPending(true); setError(""); setFieldErrors({});
-    try { await action(); return true; } catch (cause) {
+    try { await action(); return mounted.current; } catch (cause) {
+      if (!mounted.current) return false;
       setPublishOpen(false);
       if (cause instanceof WiseEffApiError && Array.isArray(cause.details.issues)) {
         setFieldErrors(Object.fromEntries(cause.details.issues.map((item: { path?: string[]; message?: string }) => {
@@ -398,17 +440,20 @@ export function SkillWorkspace({ skillId, search, repository, apiMode, canEdit, 
     } finally { setPending(false); }
   };
   const save = async () => {
+    requireEditing();
     const cleaned = { ...spec, ...(spec.description !== undefined ? { description: spec.description.trim() } : {}) };
     if (cleaned.modelOverride?.trim()) cleaned.modelOverride = cleaned.modelOverride.trim(); else delete cleaned.modelOverride;
     if (cleaned.parseTests) { setTestsRunning(true); setTestError(null); }
     try {
       const draft = await repository!.saveSkillDraft!(skillId, cleaned, skill!.draft?.id ?? null, skill!.currentRevision.id);
+      requireEditing();
       setSkill({ ...skill!, draft, currentRevision: skill!.currentRevision.status === "draft" ? draft : skill!.currentRevision }); setSpec(draft.spec);
       setParsingYamlDraft(null);
       setRevisions([draft, ...revisions.filter((r) => r.status !== "draft")]);
       if (draft.parseTestRun) setTestExecution({ specKey: specJson(draft.spec), run: draft.parseTestRun });
       else if (draft.spec.parseTests && repository?.runSkillParseTests) {
         const result = await repository.runSkillParseTests(skillId, draft.spec);
+        requireEditing();
         setTestExecution({ specKey: specJson(draft.spec), run: result });
       }
       return draft;
@@ -437,13 +482,15 @@ export function SkillWorkspace({ skillId, search, repository, apiMode, canEdit, 
   const startDryRun = async () => {
     if (dryRunReason) throw new Error(dryRunReason);
     if (dirty || !skill!.draft) await save();
+    requireEditing();
     const started = await repository!.startSkillDryRun!(skillId);
+    requireEditing();
     setDryRun(started); setDryRunOpen(true);
     return started;
   };
   if (deleted) return <DesignProvider><SectionEmpty title="实验技能已删除" message={deleted.objects === "pending" ? "数据库已删除，仍有对象待清理。" : "数据库及独占对象已清理完成。"} actionLabel="返回分析技能" onAction={back} />
-    {deleted.objects === "pending" && !deletionOpen ? <Button {...actionStyle("primary")} htmlType="button" onClick={() => setDeletionOpen(true)}>继续清理对象</Button> : null}
-    {deletionOpen && repository ? <SkillDeletionDialog key={skillId} skillId={skillId} repository={repository} initialStatus={deleted} onDeleted={setDeleted} onDismiss={() => setDeletionOpen(false)} onNavigate={onNavigate} /> : null}</DesignProvider>;
+    {apiMode && canEdit && deleted.objects === "pending" && !deletionOpen ? <Button {...actionStyle("primary")} htmlType="button" onClick={() => setDeletionOpen(true)}>继续清理对象</Button> : null}
+    {apiMode && canEdit && deletionOpen && repository ? <SkillDeletionDialog key={skillId} skillId={skillId} repository={repository} initialStatus={deleted} onDeleted={setDeleted} onDismiss={() => setDeletionOpen(false)} onNavigate={onNavigate} /> : null}</DesignProvider>;
   if (loadError === "missing") return <SectionEmpty title="未找到分析技能" message="该技能不存在或不可访问。" actionLabel="返回分析技能" onAction={back} />;
   if (loadError) return <SectionError message="无法加载分析技能" onRetry={() => void refresh()} />;
   if (!skill) return <SectionSkeleton label="正在加载分析技能" />;
@@ -472,7 +519,7 @@ export function SkillWorkspace({ skillId, search, repository, apiMode, canEdit, 
           {skill.currentRevision.status === "draft" && repository?.previewSkillDeletion ? <Button {...actionStyle("ghost")} htmlType="button" disabled={disabled} onClick={() => setDeletionOpen(true)}>彻底删除…</Button> : <Button {...actionStyle("ghost")} htmlType="button" disabled={disabled || (skill.currentRevision.status === "draft" && !dirty)} onClick={() => ask("放弃草稿？", skill.currentRevision.status === "draft" ? "将放弃未保存的更改，保留已导入的首个草稿。" : skill.draft ? "将删除已保存的草稿并放弃未保存的更改，当前发布版本不受影响。" : "将放弃未保存的更改，当前发布版本不受影响。", () => {
             if (skill.currentRevision.status === "draft") { setSpec(structuredClone((skill.draft ?? skill.currentRevision).spec)); setProcedureEdited(false); setParsingYamlDraft(null); setFormatValid(true); setEditorReset((value) => value + 1); setEditReset((generation) => generation + 1); return; }
             if (!skill.draft) { setSpec(structuredClone(skill.currentRevision.spec)); setProcedureEdited(false); setParsingYamlDraft(null); setFormatValid(true); setEditorReset((value) => value + 1); setEditReset((generation) => generation + 1); return; }
-            void run(async () => { await repository!.discardSkillDraft!(skillId, skill.draft!.id); await refresh(); });
+            void run(async () => { requireEditing(); await repository!.discardSkillDraft!(skillId, skill.draft!.id); await refresh(); });
           }, "放弃草稿")}>放弃草稿</Button>}
           <Button {...actionStyle("outline")} htmlType="button" disabled={disabled || conflict || !dirty || yamlInvalid || budgetInvalid || testsInvalid || signalsInvalid || !formatValid} onClick={() => void run(async () => { await save(); })}>保存草稿</Button>
           <Button {...actionStyle("primary")} htmlType="button" disabled={disabled || conflict || yamlInvalid || budgetInvalid || testsInvalid || signalsInvalid || !formatValid} onClick={() => { setPublishOpen(true); if (repository?.runSkillParseTests) void run(executeTests); }}>发布</Button>
@@ -499,15 +546,20 @@ export function SkillWorkspace({ skillId, search, repository, apiMode, canEdit, 
         }}
         repository={repository} apiMode={apiMode} canEdit={canEdit} dirty={dirty} onBusyChange={setPending} onWebhookDirtyChange={setWebhookDirty} onNavigate={onNavigate}
         beforeCaseRun={async () => {
+          requireEditing();
           if (pending || yamlInvalid || testsInvalid || !formatValid || conflict) throw new Error("请先修正草稿错误再运行用例。");
           if ((dirty || !skill.draft) && !await run(async () => { await save(); })) throw new Error("草稿保存失败，请重试后再运行用例。");
+          requireEditing();
         }}
         knowledgeRepository={knowledgeRepository} knowledgeCapability={knowledgeCapability} canOpenKnowledge={canOpenKnowledge} organizationId={new URLSearchParams(search).get("organizationId") ?? undefined}
         onSkillUpdated={(updated) => { setSkill(updated); if (updated.currentRevision !== skill.currentRevision || updated.draft !== skill.draft) setSpec(structuredClone((updated.draft ?? updated.currentRevision).spec));
           setRevisions((history) => [...(updated.draft ? [updated.draft] : []), ...history.filter((revision) => revision.status !== "draft")]); }}
         onRestore={(revision) => {
           ask(`回滚到 v${revision.number}？`, "回滚将替换当前未发布的草稿，并放弃本地未保存的更改。此版本将发布为新的版本，历史记录保持不变。", () => void run(async () => {
-            const restored = await repository!.restoreSkillRevision!(skillId, revision.id); setRetainedSections((ids) => ids.filter((id) => id !== "integration")); setWebhookDirty(false); onPublished(`已发布 v${restored.currentRevision.number}`); await refresh();
+            requireEditing();
+            const restored = await repository!.restoreSkillRevision!(skillId, revision.id);
+            requireEditing();
+            setRetainedSections((ids) => ids.filter((id) => id !== "integration")); setWebhookDirty(false); onPublished(`已发布 v${restored.currentRevision.number}`); await refresh();
           })); }} /></div>;
       })}
     </NavigatorWorkbench>
@@ -517,7 +569,7 @@ export function SkillWorkspace({ skillId, search, repository, apiMode, canEdit, 
         if (!await run(async () => { started = await startDryRun(); })) throw new Error("无法开始试运行，请检查草稿后重试。");
         return started;
       }} retryDisabled={!!dryRunReason} /> : null}
-    <ModalDialog open={publishOpen} onDismiss={pending ? undefined : () => setPublishOpen(false)} className="skill-publish-dialog modal-card--lg">
+    <ModalDialog open={apiMode && canEdit && publishOpen} onDismiss={pending ? undefined : () => setPublishOpen(false)} className="skill-publish-dialog modal-card--lg">
       {({ titleId }) => <><h2 id={titleId}>发布技能</h2>
         <section className="skill-publish-test-summary" aria-label="发布前测试"><h3>发布前测试</h3>
           <section aria-label="发布前解析测试" aria-busy={testsRunning}>
@@ -534,12 +586,15 @@ export function SkillWorkspace({ skillId, search, repository, apiMode, canEdit, 
         <div className="dialog-actions"><Button {...actionStyle("outline")} htmlType="button" disabled={pending} onClick={() => setPublishOpen(false)}>取消</Button>
           <Button {...actionStyle("primary")} htmlType="button" disabled={disabled || conflict || yamlInvalid || budgetInvalid || testsInvalid || signalsInvalid || !formatValid} aria-busy={pending} onClick={() => void run(async () => {
             const draft = dirty ? await save() : skill.draft!;
-            const published = await repository!.publishSkill!(skillId, draft.id); setPublishOpen(false);
+            requireEditing();
+            const published = await repository!.publishSkill!(skillId, draft.id);
+            requireEditing();
+            setPublishOpen(false);
             onPublished(`已发布 v${published.currentRevision.number}`); await refresh();
           })}>{testsRunning ? "测试运行中…" : pending ? "发布中…" : "发布"}</Button></div></>}
     </ModalDialog>
     <ConfirmDialog open={!!confirm} title={confirm?.title ?? "确认"} description={confirm?.description ?? ""} confirmLabel={confirm?.confirmLabel ?? "确认"} tone={confirm?.tone} pending={pending}
       onCancel={() => { leaveDecision.current?.resolve(false); leaveDecision.current = null; setConfirm(null); }} onConfirm={() => { const action = confirm?.action; setConfirm(null); action?.(); }} />
-    {deletionOpen && repository ? <SkillDeletionDialog key={skillId} skillId={skillId} repository={repository} onDeleted={setDeleted} onDismiss={() => setDeletionOpen(false)} onNavigate={onNavigate} /> : null}
+    {apiMode && canEdit && deletionOpen && repository ? <SkillDeletionDialog key={skillId} skillId={skillId} repository={repository} onDeleted={setDeleted} onDismiss={() => setDeletionOpen(false)} onNavigate={onNavigate} /> : null}
   </div></DesignProvider>;
 }

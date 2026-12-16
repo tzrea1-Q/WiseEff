@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
+import { useScopeChanged } from "@/hooks/useScopeKey";
 
 import type {
   ConfigSetRole,
@@ -90,9 +91,10 @@ export function useWorkbenchConfigSetOrchestration(params: UseWorkbenchConfigSet
     setConfirmation
   } = params;
 
-  const [memberFileId, setMemberFileId] = useState("");
+  const firstFileId = ungroupedFiles[0]?.id ?? "";
+  const [memberFileId, setMemberFileId] = useState(firstFileId);
   const [memberRole, setMemberRole] = useState<ConfigSetRole>("base");
-  const [memberSortOrder, setMemberSortOrder] = useState(0);
+  const [memberSortOrder, setMemberSortOrder] = useState(selectedMembers.length);
   const [syncEvidence, setSyncEvidence] = useState("");
   const [canonicalSyncCheck, setCanonicalSyncCheck] = useState(false);
   const [exportEvidence, setExportEvidence] = useState("");
@@ -106,16 +108,13 @@ export function useWorkbenchConfigSetOrchestration(params: UseWorkbenchConfigSet
     setExportEvidence("");
   }, [configSetOpsSession, exportEvidence, syncEvidence]);
 
-  useEffect(() => {
-    const available = ungroupedFiles[0]?.id ?? "";
-    setMemberFileId((current) =>
-      current && ungroupedFiles.some((item) => item.id === current) ? current : available
-    );
-  }, [ungroupedFiles]);
-
-  useEffect(() => {
-    setMemberSortOrder(selectedMembers.length);
-  }, [selectedMembers.length]);
+  const targetChanged = useScopeChanged(projectId, selectedConfigSet?.id);
+  const countChanged = useScopeChanged(selectedMembers.length);
+  if (targetChanged) setMemberRole("base");
+  if (targetChanged || (memberFileId !== firstFileId && !ungroupedFiles.some(file => file.id === memberFileId))) {
+    setMemberFileId(firstFileId);
+  }
+  if (targetChanged || countChanged) setMemberSortOrder(selectedMembers.length);
 
   const handleCreateConfigSet = useCallback(
     async (name: string): Promise<string | null | undefined> => {

@@ -109,11 +109,7 @@ export function PlatformFlowSection({ visibleWorkflows = VISIBLE_WORKFLOWS }: { 
   const activeTab = tabs.find((tab) => tab.key === activeKey) ?? tabs[0];
   const activeIndex = activeTab ? tabs.indexOf(activeTab) : -1;
 
-  useEffect(() => {
-    if (activeTab && activeTab.key !== activeKey) {
-      setActiveKey(activeTab.key);
-    }
-  }, [activeKey, activeTab]);
+  if (activeTab && activeTab.key !== activeKey) setActiveKey(activeTab.key);
 
   const clearTimer = useCallback(() => {
     if (timerRef.current) {

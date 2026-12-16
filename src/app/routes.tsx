@@ -197,9 +197,10 @@ function RoutedPage({
   DebuggingAdminPage
 }: PageRouterProps) {
   const navigateParameters = useCallback((href: string) => onNavigate(withOrganizationScope(href, runtime?.operatingOrganizationId)), [onNavigate, runtime?.operatingOrganizationId]);
-  const libraryModules = useMemo(() => runtime?.parameterApiClient
-    ? createHttpParameterModuleRegistryRepository(runtime.parameterApiClient)
-    : resolveParameterModuleRegistryRepository(runtimeMode), [runtime?.parameterApiClient, runtimeMode]);
+  const parameterClient = runtime?.parameterApiClient;
+  const libraryModules = useMemo(() => parameterClient
+    ? createHttpParameterModuleRegistryRepository(parameterClient)
+    : resolveParameterModuleRegistryRepository(runtimeMode), [parameterClient, runtimeMode]);
   const debuggingGateway = runtime?.debuggingGateway;
   const parameterTopologyRepository = runtime?.parameterTopologyRepository;
   const listParameterConfigSets = runtime?.listParameterConfigSets;
@@ -261,13 +262,13 @@ function RoutedPage({
 
   // Entry-editor definition picker: searching needs parameter:view (the same
   // read API the caller uses elsewhere); absent hides the picker section.
-  const canViewParameterDefinitions = canPerform(currentRoleId, "parameter.view");
+  const readableCatalog = canPerform(currentRoleId, "parameter.view") ? runtime?.parameterCatalogRepository : undefined;
   const searchParameterDefinitions = useMemo<((q: string, cursor?: string, catalogReleaseId?: string) => Promise<KnowledgeDefinitionPickerPage>) | undefined>(() => {
-    if (!runtime?.parameterCatalogRepository || !canViewParameterDefinitions) {
+    if (!readableCatalog) {
       return undefined;
     }
     return async (q, cursor, catalogReleaseId) => {
-      const page = await runtime.parameterCatalogRepository!.listDefinitions({
+      const page = await readableCatalog.listDefinitions({
         search: q.trim(), limit: 50, ...(cursor ? { cursor } : {}),
         ...(catalogReleaseId ? { catalogReleaseId } : {})
       });
@@ -284,7 +285,7 @@ function RoutedPage({
         catalogReleaseId: page.catalogReleaseId
       };
     };
-  }, [runtime?.parameterCatalogRepository, canViewParameterDefinitions]);
+  }, [readableCatalog]);
 
   const detectDtsReloadTargets = useMemo(() => {
     if (!debuggingGateway) {
@@ -493,7 +494,7 @@ function RoutedPage({
           initialPage={citation.page?.toString()}
           searchParameterDefinitions={searchParameterDefinitions}
           visibleWorkflows={visibleWorkflows}
-          onOpenDefinition={canOpenParameters && canViewParameterDefinitions && runtime?.parameterCatalogRepository
+          onOpenDefinition={canOpenParameters && readableCatalog
             ? (definitionId) => onNavigate(buildCatalogHref({ ...EMPTY_CATALOG_URL_ANCHOR, definitionId })
               .replace(CATALOG_PAGE_PATH, canAccessPage(currentRoleId, "parameter-admin") ? CATALOG_PAGE_PATH : CATALOG_READ_PAGE_PATH))
             : undefined}

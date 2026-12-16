@@ -1,8 +1,9 @@
+import { useScopeChanged } from "@/hooks/useScopeKey";
 import { Button, Input } from "antd";
 import { actionStyle } from "@/components/design-system/actionStyle";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { CircleX } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
 import type {
   ModuleImportance,
   ModuleKind
@@ -30,6 +31,7 @@ export type ModuleEditSavePatch = ParameterModuleDraft & {
 };
 
 type EditableModule = {
+  id?: string;
   name: string;
   description?: string;
   scope?: string;
@@ -103,7 +105,8 @@ export function ModuleEditDialog({
   const showCanonicalPlacementEntry =
     canAdmin && onManageCanonicalPlacement !== undefined;
 
-  useEffect(() => {
+  if (useScopeChanged(module.id, module.name, module.description, module.scope, initialImportance,
+    initialCompatibleText, initialNature, initialCardinality, initialNodeTypeName, readOnly)) {
     setDraft({
       name: module.name,
       description: module.description ?? "",
@@ -114,8 +117,8 @@ export function ModuleEditDialog({
     setNature(initialNature);
     setCardinality(initialCardinality);
     setNodeTypeName(initialNodeTypeName);
-  }, [module.name, module.description, module.scope, initialImportance, initialCompatibleText,
-    initialNature, initialCardinality, initialNodeTypeName]);
+    setConfirmDiscard(false);
+  }
 
   const canSubmit = canSubmitModuleDraft(draft, existingNames, module.name);
   const importanceVisible = showImportance;

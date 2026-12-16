@@ -1,3 +1,4 @@
+import { useScopeChanged } from "@/hooks/useScopeKey";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { matchesAuditAppGroup, getAuditAppGroup, getAuditAppLabel, type AuditAppGroupId } from "@/domain/audit/auditApps";
 import { mapApiAuditEventToView, mapMockAuditEventToView } from "@/domain/audit/mapAuditEventView";
@@ -84,49 +85,55 @@ function buildApiParams(query: AuditQueryState, limit: number): ListAuditEventsP
 export function useAuditEvents({ isApiMode, mockEvents, query, limit = 20, enabled = true }: UseAuditEventsOptions) {
   const [apiEvents, setApiEvents] = useState<AuditEventView[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(enabled && isApiMode);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState("");
   const [updatedAt, setUpdatedAt] = useState<string>();
   const generation = useRef(0);
   const morePending = useRef(false);
   const { appGroup, projectId, severity, timeWindow, traceId, search, from, to, kind, targetId, organizationId } = query;
+  // Equivalent severity arrays may be reconstructed on every render.
+  const severityKey = JSON.stringify(severity);
   const params = useMemo(() => buildApiParams(
-    { appGroup, projectId, severity, timeWindow, traceId, search, from, to, kind, targetId, organizationId }, limit
-  ), [appGroup, projectId, severity, timeWindow, traceId, search, from, to, kind, targetId, organizationId, limit]);
+    { appGroup, projectId, severity: JSON.parse(severityKey), timeWindow, traceId, search, from, to, kind, targetId, organizationId }, limit
+  ), [appGroup, projectId, severityKey, timeWindow, traceId, search, from, to, kind, targetId, organizationId, limit]);
   const activeParams = useRef(params);
 
-  const reload = useCallback(async () => {
-    const requestGeneration = ++generation.current;
-    morePending.current = false;
+  const reset = useCallback(() => {
     setLoadingMore(false);
-    setLoading(false);
+    setLoading(enabled && isApiMode);
     setError("");
     setApiEvents([]);
     setNextCursor(null);
+    setUpdatedAt(undefined);
+  }, [enabled, isApiMode]);
+  if (useScopeChanged(enabled, isApiMode, params)) reset();
+
+  const read = useCallback(async () => {
+    const requestGeneration = ++generation.current;
+    morePending.current = false;
     if (!enabled || !isApiMode) return;
-    setLoading(true);
     // Refresh relative windows now; keep this same boundary for pagination/export.
     const snapshot = { ...params, ...(timeWindow !== "custom" ? { from: auditTimeWindowFrom(timeWindow) } : {}) };
     activeParams.current = snapshot;
-    try {
-      const response = await createAuditClient().listAuditEvents(snapshot);
+    return createAuditClient().listAuditEvents(snapshot).then(response => {
       if (requestGeneration !== generation.current) return;
       setApiEvents(response.items.map(mapApiAuditEventToView));
       setNextCursor(response.nextCursor);
       setUpdatedAt(new Date().toISOString());
-    } catch (cause) {
+    }).catch((cause: unknown) => {
       if (requestGeneration === generation.current) setError(presentError(cause, "加载审计记录失败，请重试。"));
-    } finally {
+    }).finally(() => {
       if (requestGeneration === generation.current) setLoading(false);
-    }
+    });
   }, [enabled, isApiMode, params, timeWindow]);
 
+  const reload = useCallback(() => { reset(); return read(); }, [reset, read]);
   const invalidate = useCallback(() => { generation.current++; }, []);
   useEffect(() => {
-    void reload();
+    void read();
     return invalidate;
-  }, [reload, invalidate]);
+  }, [read, invalidate]);
 
   const loadMore = useCallback(async () => {
     if (!enabled || !isApiMode || !nextCursor || loading || morePending.current) return;
@@ -160,9 +167,11 @@ export function useAuditEvents({ isApiMode, mockEvents, query, limit = 20, enabl
     if (!isApiMode) return { rows: events.slice(0, AUDIT_EXPORT_MAX_ROWS), truncated: events.length > AUDIT_EXPORT_MAX_ROWS };
     const rows: AuditEventView[] = [];
     const exportParams = activeParams.current;
+    const exportGeneration = generation.current;
     let cursor: string | undefined;
     while (rows.length < AUDIT_EXPORT_MAX_ROWS) {
       const response = await createAuditClient().listAuditEvents({ ...exportParams, limit: 100, cursor });
+      if (generation.current !== exportGeneration) throw new Error("筛选条件已变化，本次导出已取消；请按当前条件重新导出。");
       rows.push(...response.items.map(mapApiAuditEventToView));
       if (!response.nextCursor) return { rows, truncated: false };
       if (response.nextCursor === cursor) throw new Error("导出分页未能继续，请刷新后重试。");
@@ -183,15 +192,17 @@ export function useAuditTraceEvents(traceId: string | undefined, isApiMode: bool
 export function useAuditEvent(eventId: string | null, cachedEvent: AuditEventView | undefined, isApiMode: boolean, mockEvents: AuditEvent[], organizationId?: string) {
   const [remoteEvent, setRemoteEvent] = useState<AuditEventView>();
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
+  const needsDetail = Boolean(eventId && cachedEvent?.id !== eventId && isApiMode);
+  const [loading, setLoading] = useState(needsDetail);
   const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    let cancelled = false;
+  if (useScopeChanged(eventId, organizationId, needsDetail, attempt)) {
     setError("");
-    setLoading(false);
+    setLoading(needsDetail);
     setRemoteEvent(undefined);
-    if (!eventId || cachedEvent?.id === eventId || !isApiMode) return;
-    setLoading(true);
+  }
+  useEffect(() => {
+    if (!eventId || !needsDetail) return;
+    let cancelled = false;
     createAuditClient().listAuditEvents({ eventId, limit: 1, ...(organizationId ? { organizationId } : {}) }).then((response) => {
       if (cancelled) return;
       setRemoteEvent(response.items[0] ? mapApiAuditEventToView(response.items[0]) : undefined);
@@ -200,7 +211,7 @@ export function useAuditEvent(eventId: string | null, cachedEvent: AuditEventVie
       if (!cancelled) setError(presentError(cause, "加载事件详情失败，请重试。"));
     }).finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [eventId, cachedEvent, isApiMode, attempt, organizationId]);
+  }, [eventId, needsDetail, attempt, organizationId]);
   const mockEvent = !isApiMode ? mockEvents.find((event) => event.id === eventId) : undefined;
   const event = cachedEvent?.id === eventId ? cachedEvent : remoteEvent?.id === eventId ? remoteEvent : mockEvent ? mapMockAuditEventToView(mockEvent) : undefined;
   return { event, error, loading, retry: () => setAttempt((value) => value + 1) };

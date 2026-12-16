@@ -108,6 +108,20 @@ describe("XiaozeToggleHint", () => {
     expect(screen.queryByTestId("xiaoze-toggle-hint")).not.toBeInTheDocument();
   });
 
+  it("does not carry a revealed or dismissed hint across a user switch in the same view", () => {
+    const ui = (userId: string) => <XiaozeToggleHint userId={userId} visible onOpen={vi.fn()} />;
+    const view = render(ui("A"));
+    act(() => vi.advanceTimersByTime(XIAOZE_TOGGLE_HINT_DELAY_MS));
+    expect(screen.getByTestId("xiaoze-toggle-hint")).toBeVisible();
+    view.rerender(ui("B"));
+    expect(screen.queryByTestId("xiaoze-toggle-hint")).not.toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(XIAOZE_TOGGLE_HINT_DELAY_MS));
+    fireEvent.click(screen.getByLabelText("不再提示"));
+    view.rerender(ui("C"));
+    act(() => vi.advanceTimersByTime(XIAOZE_TOGGLE_HINT_DELAY_MS));
+    expect(screen.getByTestId("xiaoze-toggle-hint")).toBeVisible();
+  });
+
   it("does not dismiss the hint for another user", () => {
     const firstUser = render(<XiaozeToggleHint userId="first-user" visible onOpen={vi.fn()} />);
     act(() => vi.advanceTimersByTime(XIAOZE_TOGGLE_HINT_DELAY_MS));

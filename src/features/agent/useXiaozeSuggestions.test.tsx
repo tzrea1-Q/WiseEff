@@ -1,3 +1,4 @@
+import { deferred } from "@/test/deferred";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
 import { WiseEffApiError } from "@/infrastructure/http/apiClient";
@@ -72,6 +73,29 @@ describe("useXiaozeSuggestions", () => {
     await waitFor(() => expect(screen.getByText("有 3 条参数变更待审阅")).toBeInTheDocument());
     expect(defaultApiClient.createDefaultApiClient).toHaveBeenCalledWith({ organizationId: "target-organization" });
     expect(vi.mocked(requestXiaozeSuggestions).mock.calls[0]?.[1]).toBe(vi.mocked(defaultApiClient.createDefaultApiClient).mock.results[0]?.value);
+  });
+
+  it("hides old suggestions immediately and ignores responses from a previous visit to the same organization", async () => {
+    type Suggestions = Awaited<ReturnType<typeof requestXiaozeSuggestions>>;
+    const first = deferred<Suggestions>();
+    const latest = deferred<Suggestions>();
+    const old = { id: "old", tone: "warning" as const, headline: "上次请求", meta: "原项目", citations: [] };
+    vi.mocked(requestXiaozeSuggestions)
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce([{ ...old, headline: "第二个组织" }])
+      .mockReturnValueOnce(latest.promise);
+    const ui = (org: string) => <XiaozePageContext.Provider value={{ path: "/parameters", pageKey: "parameters", projectId: "p1" }}>
+      <SuggestionsProbe enabled organizationId={org} />
+    </XiaozePageContext.Provider>;
+    const view = render(ui("A"));
+    view.rerender(ui("B"));
+    expect(await screen.findByText("第二个组织")).toBeInTheDocument();
+    view.rerender(ui("A"));
+    expect(screen.queryByText("第二个组织")).not.toBeInTheDocument();
+    await act(async () => latest.resolve([{ ...old, headline: "当前访问" }]));
+    await act(async () => first.resolve([old]));
+    expect(screen.getByText("当前访问")).toBeInTheDocument();
+    expect(screen.queryByText("上次请求")).not.toBeInTheDocument();
   });
 
   it("fetches nothing when disabled", async () => {

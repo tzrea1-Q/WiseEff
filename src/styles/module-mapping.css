@@ -580,7 +580,7 @@
 }
 
 .module-create-dialog .dropdown-root {
-  z-index: 2;
+  z-index: var(--z-content-sticky);
 }
 
 .module-create-dialog .module-tree-trigger {
@@ -611,7 +611,7 @@
 }
 
 .module-move-dialog .dropdown-root {
-  z-index: 2;
+  z-index: var(--z-content-sticky);
 }
 
 .module-move-dialog .module-tree-trigger {

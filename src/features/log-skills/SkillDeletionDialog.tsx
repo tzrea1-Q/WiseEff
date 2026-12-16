@@ -1,35 +1,61 @@
+import { useScopeKey } from "@/hooks/useScopeKey";
 import { Button } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { WiseEffApiError } from "@/infrastructure/http/apiClient";
 import type { SkillDeletionPreview, SkillDeletionStatus, SkillWorkspaceRepository } from "./types";
 
-export function SkillDeletionDialog({ skillId, repository, initialStatus, onDismiss, onDeleted, onArchive, onNavigate }: {
+type SkillDeletionDialogProps = {
   skillId: string; repository: Partial<SkillWorkspaceRepository>; initialStatus?: SkillDeletionStatus;
   onDismiss: () => void; onDeleted: (status: SkillDeletionStatus) => void; onArchive?: () => Promise<void>; onNavigate: (path: string) => void;
-}) {
+};
+
+export function SkillDeletionDialog(props: SkillDeletionDialogProps) {
+  const scope = useScopeKey(props.skillId, props.repository, props.initialStatus?.version);
+  return <SkillDeletion key={scope} {...props} />;
+}
+
+function SkillDeletion({ skillId, repository, initialStatus, onDismiss, onDeleted, onArchive, onNavigate }: SkillDeletionDialogProps) {
   const [preview, setPreview] = useState<SkillDeletionPreview>();
   const [receipt, setReceipt] = useState(initialStatus);
-  const [pending, setPending] = useState(false);
+  const [pending, setPending] = useState(!initialStatus);
+  const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState("");
   const closeRef = useRef<HTMLButtonElement>(null);
-  const load = useCallback(async () => {
-    setPending(true); setError("");
-    try {
-      if (!repository.previewSkillDeletion) throw new Error("unavailable");
-      setPreview(await repository.previewSkillDeletion(skillId));
-    } catch { setError("无法加载删除预览，请重试。"); } finally { setPending(false); }
-  }, [repository, skillId]);
-  useEffect(() => { if (!initialStatus) void load(); }, [initialStatus, load]);
+  const active = useRef(false);
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
+  useEffect(() => {
+    if (initialStatus) return;
+    let current = true;
+    const previewRequest = repository.previewSkillDeletion?.(skillId) ?? Promise.reject(new Error("unavailable"));
+    void previewRequest.then((item) => {
+      if (item.skillId !== skillId) throw new Error("技能删除预览不匹配");
+      if (current) setPreview(item);
+    }).catch(() => {
+      if (current) setError("无法加载删除预览，请重试。");
+    }).finally(() => { if (current) setPending(false); });
+    return () => { current = false; };
+  }, [initialStatus, repository, skillId, attempt]);
+  const load = () => {
+    setPreview(undefined);
+    setPending(true);
+    setError("");
+    setAttempt((value) => value + 1);
+  };
   const purge = async () => {
     const version = receipt?.version ?? preview?.version;
     if (!version || pending) return;
     setPending(true); setError("");
     try {
       if (!repository.purgeSkill) throw new Error("unavailable");
-      const item = await repository.purgeSkill(skillId, version); setReceipt(item); onDeleted(item);
+      const item = await repository.purgeSkill(skillId, version);
+      if (item.skillId !== skillId) throw new Error("技能删除回执不匹配");
+      if (active.current) { setReceipt(item); onDeleted(item); }
     } catch (cause) { setError(cause instanceof WiseEffApiError ? `${cause.message} 请重试或刷新预览。` : "删除未完成，请重试；已提交的删除会安全续接。"); }
     finally { setPending(false); }
   };
@@ -50,7 +76,7 @@ export function SkillDeletionDialog({ skillId, repository, initialStatus, onDism
       </> : <p role="status">{pending ? "正在加载预览…" : "预览尚未加载。"}</p>}
       {error ? <p role="alert" className="text-destructive">{error}</p> : null}
       <div className="dialog-actions"><Button {...actionStyle("outline")} htmlType="button" ref={closeRef} disabled={pending} onClick={onDismiss}>{receipt ? "关闭" : "取消"}</Button>
-        {!receipt ? <Button {...actionStyle("outline")} htmlType="button" disabled={pending} onClick={() => void load()}>刷新预览</Button> : null}
+        {!receipt ? <Button {...actionStyle("outline")} htmlType="button" disabled={pending} onClick={load}>刷新预览</Button> : null}
         {receipt?.objects === "pending" ? <Button {...actionStyle("primary")} htmlType="submit" disabled={pending}>{pending ? "清理中…" : "重试对象清理"}</Button>
           : !receipt && preview?.canDelete ? <Button {...actionStyle("destructive")} htmlType="submit" disabled={pending}>{pending ? "删除中…" : "彻底删除"}</Button> : null}
         {!receipt && preview && !preview.canDelete && preview.status === "active" ? <Button {...actionStyle("primary")} htmlType="button" disabled={pending} onClick={() => {

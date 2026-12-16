@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useScopeChanged } from "@/hooks/useScopeKey";
+import { useState } from "react";
 import { bindingForProtocol } from "@/debugAdminDraft";
 import type { DebugConnectionProtocol, DebugParameterNodeBinding } from "@/domain/debugging/types";
 import { getBindingNodePathValidationError } from "@/domain/debugging/bindingNodePath";
@@ -40,9 +41,7 @@ export function DebugParameterBindingsDialog({
 }: DebugParameterBindingsDialogProps) {
   const [touchedPaths, setTouchedPaths] = useState<Partial<Record<DebugConnectionProtocol, boolean>>>({});
 
-  useEffect(() => {
-    setTouchedPaths({});
-  }, [parameterId, parameterName]);
+  if (useScopeChanged(parameterId, parameterName)) setTouchedPaths({});
 
   const fieldsDisabled = isApiMode ? !canEdit || loading : false;
   const canRunProtocolActions = Boolean(parameterId) && isApiMode;

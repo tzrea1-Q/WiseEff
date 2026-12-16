@@ -1,8 +1,9 @@
+import { useScopeKey } from "@/hooks/useScopeKey";
 import { Button } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
 import { CircleX } from "lucide-react";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { modulePathSegments } from "@/components/admin/moduleManagementTreeUtils";
 import { ModalDialog } from "@/components/common/ModalDialog";
@@ -18,7 +19,12 @@ export type DebugModuleMoveDialogProps = {
 };
 
 /** Move a debugging module while keeping its subtree attached to the module. */
-export function DebugModuleMoveDialog({
+export function DebugModuleMoveDialog(props: DebugModuleMoveDialogProps) {
+  const key = useScopeKey(props.module.id, props.module.parentId);
+  return <DebugModuleMoveDialogContent key={key} {...props} />;
+}
+
+function DebugModuleMoveDialogContent({
   module,
   modules,
   onConfirm,
@@ -62,10 +68,11 @@ export function DebugModuleMoveDialog({
     else onCancel();
   };
 
+  const active = useRef(false);
   useEffect(() => {
-    setParentId(module.parentId ?? "");
-    setError(null);
-  }, [module.id, module.parentId]);
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
 
   const confirmMove = async () => {
     if (busy || unchanged) {
@@ -76,7 +83,7 @@ export function DebugModuleMoveDialog({
     setError(null);
     try {
       await onConfirm(parentId || null);
-      onCancel();
+      if (active.current) onCancel();
     } catch {
       setError("移动模块失败，请重试。");
     } finally {

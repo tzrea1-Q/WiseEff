@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useScopeKey } from "@/hooks/useScopeKey";
 
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { SectionError, SectionSkeleton } from "@/components/common/SectionState";
@@ -27,7 +28,17 @@ type WorkflowPublicationPageProps = {
   onSaved?: (state: WorkflowPublicationAdminState) => void;
 };
 
-export function WorkflowPublicationPage({ client, onSaved }: WorkflowPublicationPageProps) {
+export function WorkflowPublicationPage(props: WorkflowPublicationPageProps) {
+  const scope = useScopeKey(props.client);
+  return <PublicationForm key={scope} {...props} />;
+}
+
+function PublicationForm({ client, onSaved }: WorkflowPublicationPageProps) {
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const [saved, setSaved] = useState<WorkflowPublicationAdminState | null>(null);
   const [draft, setDraft] = useState<WorkflowPublicationAdminState["workflows"] | null>(null);
   const [loading, setLoading] = useState(true);
@@ -42,8 +53,6 @@ export function WorkflowPublicationPage({ client, onSaved }: WorkflowPublication
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
-    setLoadError("");
     void client.getAdministration().then((next) => {
       if (cancelled) return;
       setSaved(next);
@@ -59,10 +68,16 @@ export function WorkflowPublicationPage({ client, onSaved }: WorkflowPublication
     return () => { cancelled = true; };
   }, [client, loadAttempt]);
 
+  const reloadConfiguration = () => {
+    setLoading(true);
+    setLoadError("");
+    setLoadAttempt((attempt) => attempt + 1);
+  };
+
   const reload = () => {
     if (loading || saving) return;
     if (dirty) setReloadConfirmOpen(true);
-    else setLoadAttempt((attempt) => attempt + 1);
+    else reloadConfiguration();
   };
 
   const save = async () => {
@@ -86,7 +101,7 @@ export function WorkflowPublicationPage({ client, onSaved }: WorkflowPublication
     } finally {
       setSaving(false);
     }
-    onSaved?.(next);
+    if (mounted.current) onSaved?.(next);
   };
 
   return <DesignProvider><div className="workflow-publication-page">
@@ -149,7 +164,7 @@ export function WorkflowPublicationPage({ client, onSaved }: WorkflowPublication
       description="读取最新发布配置后，将替换本页尚未保存的修改。" confirmLabel="放弃并重新加载" cancelLabel="保留当前修改" tone="danger"
       onCancel={() => setReloadConfirmOpen(false)} onConfirm={() => {
         setReloadConfirmOpen(false);
-        setLoadAttempt((attempt) => attempt + 1);
+        reloadConfiguration();
       }} />
   </div></DesignProvider>;
 }

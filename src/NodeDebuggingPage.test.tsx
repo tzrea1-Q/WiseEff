@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps, ReactNode } from "react";
-import { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useEffect, useMemo, useReducer, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { appReducer } from "@/application/state/appState";
 import { createDebuggingRuntimeActions, debuggingRuntimeFailureNotification } from "./application/debugging/debuggingRuntime";
@@ -247,19 +247,20 @@ function StatefulNodeDebuggingHarness({
   pageProps?: Omit<NodeDebuggingPageProps, "state" | "debuggingActions">;
 }) {
   const [state, dispatch] = useReducer(appReducer, initialAppState);
-  const stateRef = useRef(state);
-  useEffect(() => {
-    stateRef.current = state;
-  }, [state]);
+  const [store] = useState(() => {
+    let current = initialAppState;
+    return { getState: () => current, update: (next: PrototypeState) => { current = next; } };
+  });
+  useEffect(() => { store.update(state); }, [state, store]);
   const debuggingActions = useMemo(
     () =>
       createDebuggingRuntimeActions({
         mode: pageProps.runtimeMode ?? "api",
         gateway,
         dispatch,
-        getState: () => stateRef.current
+        getState: store.getState
       }),
-    [gateway, pageProps.runtimeMode]
+    [gateway, pageProps.runtimeMode, store]
   );
   return <NodeDebuggingPageHarness pageProps={{ ...pageProps, state, debuggingActions }} />;
 }

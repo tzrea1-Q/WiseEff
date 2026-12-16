@@ -1,3 +1,4 @@
+import { useScopeChanged, useScopeKey } from "@/hooks/useScopeKey";
 import { SelectControl } from "@/components/common/SelectControl";
 import { TabPanel } from "@/components/ui/tab-panel";
 import { useEffect, useMemo, useRef, useState, type Dispatch, type FormEvent } from "react";
@@ -233,7 +234,13 @@ function registrationOutcomeOf(request: RegistrationRoleRequest) {
           : request.status === "approved" ? "已通过" : "已拒绝提升（未记录账号结果）";
 }
 
-export function UserPermissionsPage({
+export function UserPermissionsPage(props: UserPermissionsPageProps) {
+  const key = useScopeKey(props.directoryScope, props.state.currentUserId, props.state.activeRoleId,
+    props.userGovernanceActions, props.teamActions, props.readOnly ?? false);
+  return <UserPermissionsPageContent key={key} {...props} />;
+}
+
+function UserPermissionsPageContent({
   state,
   dispatch,
   onNavigate,
@@ -251,6 +258,11 @@ export function UserPermissionsPage({
   onUserDirectoryRetry,
   onCurrentAccountChanged
 }: UserPermissionsPageProps) {
+  const active = useRef(false);
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
   const [scopedUsers, setScopedUsers] = useState<User[]>([]);
   const [transferringUser, setTransferringUser] = useState<User | null>(null);
   const [transferResult, setTransferResult] = useState<{ name: string; userId: string; target: { id: string; name: string } } | null>(null);
@@ -271,10 +283,15 @@ export function UserPermissionsPage({
   const [selfDirectoryError, setSelfDirectoryError] = useState("");
   const [directoryReloadToken, setDirectoryReloadToken] = useState(0);
   const [teams, setTeams] = useState<OrganizationTeamDto[] | null>(null), [teamError, setTeamError] = useState("");
+  if (useScopeChanged(directoryReloadToken)) {
+    setTeams(null);
+    setTeamError("");
+    // Keep a hydrated directory visible during a background refresh.
+    if (selfDirectoryStatus !== "ready") setSelfDirectoryStatus("loading");
+  }
   useEffect(() => {
     if (!teamActions) return;
     let cancelled = false;
-    setTeams(null); setTeamError("");
     void teamActions.listTeams().then((items) => { if (!cancelled) setTeams(items); })
       .catch((failure: unknown) => { if (!cancelled) setTeamError(presentError(failure, "团队归属加载失败，请刷新名录。")); });
     return () => { cancelled = true; };
@@ -287,9 +304,6 @@ export function UserPermissionsPage({
     }
 
     let cancelled = false;
-    // First load / retry-after-error shows the skeleton; once hydrated,
-    // re-entering the page refreshes in the background without one.
-    setSelfDirectoryStatus((current) => (current === "ready" ? current : "loading"));
     Promise.all([userGovernanceActions.listUsers(), userGovernanceActions.getAuthenticationConfig?.()])
       .then(([users, config]) => {
         if (!cancelled) {
@@ -340,12 +354,14 @@ export function UserPermissionsPage({
   const [registrationRoleRequests, setRegistrationRoleRequests] = useState<RegistrationRoleRequest[]>([]);
   const [registrationRoleRequestError, setRegistrationRoleRequestError] = useState("");
   const [decidingRequestId, setDecidingRequestId] = useState("");
-  const [workspace, setWorkspace] = useState<UserPermissionsWorkspace>(() => new URLSearchParams(search).get("tab") === "approvals" ? "approvals" : "accounts");
+  const [requestedWorkspace, setWorkspace] = useState<UserPermissionsWorkspace>(() => new URLSearchParams(search).get("tab") === "approvals" ? "approvals" : "accounts");
   const [approvalView, setApprovalView] = useState<"pending" | "decided">(() => new URLSearchParams(search).get("requests") === "decided" ? "decided" : "pending");
   const [requestStatus, setRequestStatus] = useState<UserDirectoryStatus>("loading");
   const [requestReloadToken, setRequestReloadToken] = useState(0);
   const [pendingRequestDecision, setPendingRequestDecision] = useState<{ request: RegistrationRoleRequest; decision: "approve" | "reject" | "enable-basic" } | null>(null);
   const [memberId, setMemberId] = useState<string | null>(() => new URLSearchParams(search).get("memberId"));
+  const approvalWorkflowEnabled = Boolean(userGovernanceActions?.listRegistrationRoleRequests);
+  const workspace = approvalWorkflowEnabled ? requestedWorkspace : "accounts";
   const selectedMember = users.find((user) => user.id === memberId);
   const inactiveWorkspace = workspace === "accounts" ? "approvals" : "accounts";
   const [pendingGovernance, setPendingGovernance] = useState<PendingGovernanceAction | null>(null);
@@ -357,7 +373,6 @@ export function UserPermissionsPage({
   const [resetPasswordError, setResetPasswordError] = useState("");
   const [resetPasswordPending, setResetPasswordPending] = useState(false);
 
-  const approvalWorkflowEnabled = Boolean(userGovernanceActions?.listRegistrationRoleRequests);
   const [pendingApprovalCount, setPendingApprovalCount] = useState<number | null>(null);
   const [historyQuery, setHistoryQuery] = useState("");
   const [historyPage, setHistoryPage] = useState(1);
@@ -442,21 +457,13 @@ export function UserPermissionsPage({
     };
   }
 
-  useEffect(() => {
-    if (!approvalWorkflowEnabled && workspace === "approvals") {
-      setWorkspace("accounts");
-    }
-  }, [approvalWorkflowEnabled, workspace]);
-
-  useEffect(() => {
-    if (!userGovernanceActions?.listRegistrationRoleRequests) {
-      setRegistrationRoleRequests([]);
-      return;
-    }
-
-    let cancelled = false;
+  if (useScopeChanged(approvalView, requestReloadToken)) {
     setRequestStatus("loading");
     setRegistrationRoleRequestError("");
+  }
+  useEffect(() => {
+    if (!userGovernanceActions?.listRegistrationRoleRequests) return;
+    let cancelled = false;
     userGovernanceActions
       .listRegistrationRoleRequests(approvalView)
       .then((items) => {
@@ -494,6 +501,7 @@ export function UserPermissionsPage({
           throw new Error("注册角色申请审批尚未启用。");
         }
         result = await userGovernanceActions.approveRegistrationRoleRequest(request.id);
+        if (!active.current) return;
         if (!directoryScope) {
           dispatch({ type: "ASSIGN_USER_ROLE", userId: request.userId, roleId: request.requestedRoleId });
           dispatch({ type: "TOGGLE_USER_ACTIVE", userId: request.userId, isActive: true });
@@ -501,6 +509,7 @@ export function UserPermissionsPage({
       } else if (decision === "enable-basic") {
         if (!userGovernanceActions?.enableBasicRegistrationRoleRequest) throw new Error("普通成员启用尚未启用。");
         result = await userGovernanceActions.enableBasicRegistrationRoleRequest(request.id);
+        if (!active.current) return;
         if (!directoryScope) {
           dispatch({ type: "ASSIGN_USER_ROLE", userId: request.userId, roleId: request.currentRoleId });
           dispatch({ type: "TOGGLE_USER_ACTIVE", userId: request.userId, isActive: true });
@@ -510,6 +519,7 @@ export function UserPermissionsPage({
           throw new Error("注册角色申请拒绝尚未启用。");
         }
         result = await userGovernanceActions.rejectRegistrationRoleRequest(request.id);
+        if (!active.current) return;
       }
       setRegistrationRoleRequests((items) => items.filter((item) => item.id !== request.id));
       setPendingApprovalCount((count) => count === null ? null : Math.max(0, count - 1));
@@ -535,6 +545,7 @@ export function UserPermissionsPage({
       const self = pendingGovernance.user.id === state.currentUserId;
       if (pendingGovernance.kind === "active") {
         await userGovernanceActions?.setUserActive(pendingGovernance.user.id, pendingGovernance.nextActive);
+        if (!active.current) return;
         if (self && !pendingGovernance.nextActive && onCurrentAccountChanged) {
           setPendingGovernance(null);
           await onCurrentAccountChanged(true);
@@ -549,6 +560,7 @@ export function UserPermissionsPage({
         dispatch({ type: "ADD_NOTIFICATION", message: pendingGovernance.nextActive ? `已启用用户 ${pendingGovernance.user.name}，请重新登录；原会话和设备配对不会恢复` : `已停用用户 ${pendingGovernance.user.name}，个人会话和设备配对已撤销，业务交接可随后完成` });
       } else {
         await userGovernanceActions?.deleteUser(pendingGovernance.user.id);
+        if (!active.current) return;
         if (self && onCurrentAccountChanged) {
           setPendingGovernance(null);
           await onCurrentAccountChanged(true);
@@ -597,6 +609,7 @@ export function UserPermissionsPage({
         password,
         roleId: initialRoleId
       });
+      if (!active.current) return;
       if (directoryScope && createdUser) setScopedUsers((users) => [...users.filter((user) => user.id !== createdUser.id), createdUser]);
       else if (oidc && createdUser) dispatch({ type: "HYDRATE_USERS", users: [...state.users.filter((user) => user.id !== createdUser.id), createdUser] });
       else dispatch({
@@ -668,6 +681,7 @@ export function UserPermissionsPage({
     setResetPasswordError("");
     try {
       await userGovernanceActions.resetUserPassword(resetPasswordUser.id, resetPassword);
+      if (!active.current) return;
       dispatch({ type: "ADD_NOTIFICATION", message: `已重置 ${resetPasswordUser.name} 的密码，其全部会话已退出` });
       const self = resetPasswordUser.id === state.currentUserId;
       setResetPasswordUser(null);
@@ -937,6 +951,7 @@ export function UserPermissionsPage({
       ) : null}
 
       {transferringUser && accountTransferClient ? <AccountTransferDialog user={transferringUser} client={accountTransferClient} onClose={() => setTransferringUser(null)} onOpenOrganizations={() => onNavigate("/platform/organizations")} onTransferred={async (target) => {
+        if (!active.current) return;
         const self = transferringUser.id === state.currentUserId;
         setTransferResult({ name: transferringUser.name, userId: transferringUser.id, target }); setTransferringUser(null); setDirectoryReloadToken(value => value + 1);
         if (self) await onCurrentAccountChanged?.(true);
@@ -956,14 +971,16 @@ export function UserPermissionsPage({
               ...selectedMember, roleId: pickPrimaryPlatformRoleId(roles),
               roles: [...(selectedMember.roles ?? []).filter((role) => role.projectId !== null), ...roles.map((roleId) => ({ projectId: null, roleId }))]
             };
+            if (!active.current) return updated;
             applyUpdatedUser(updated);
             dispatch({ type: "ADD_NOTIFICATION", message: `已更新 ${selectedMember.name} 的组织角色` });
             return updated;
           }}
-          onSaved={async (updated) => { if (updated.id === state.currentUserId) await onCurrentAccountChanged?.(false); }}
+          onSaved={async (updated) => { if (active.current && updated.id === state.currentUserId) await onCurrentAccountChanged?.(false); }}
           onReload={async () => {
             const updated = userGovernanceActions ? (await userGovernanceActions.listUsers()).find((user) => user.id === selectedMember.id) : selectedMember;
             if (!updated) throw new Error("该成员已不存在，请关闭成员资料并刷新名录。");
+            if (!active.current) return updated;
             applyUpdatedUser(updated);
             return updated;
           }} />} /> : null}

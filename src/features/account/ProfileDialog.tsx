@@ -1,3 +1,4 @@
+import { useScopeKey } from "@/hooks/useScopeKey";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button, Input } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
@@ -12,30 +13,43 @@ import type {
 } from "@/infrastructure/http/authClient";
 import { userAccountIdentifier } from "./userAccountIdentifier";
 
-export function ProfileDialog({
-  user,
-  onCancel,
-  onSave,
-  onChangePassword,
-  getAuthConfig
-}: {
+type ProfileDialogProps = {
   user: User;
   onCancel: () => void;
   onSave: (input: UpdateCurrentUserProfileInput) => Promise<void>;
   onChangePassword?: (input: ChangeCurrentUserPasswordInput) => Promise<void>;
   getAuthConfig?: WiseEffAuthClient["getLocalAuthConfig"];
-}) {
+};
+
+export function ProfileDialog(props: ProfileDialogProps) {
+  const key = useScopeKey(props.user.id, props.getAuthConfig, props.onChangePassword);
+  return <ProfileSession key={key} {...props} />;
+}
+
+function ProfileSession({
+  user,
+  onCancel,
+  onSave,
+  onChangePassword,
+  getAuthConfig
+}: ProfileDialogProps) {
   const heading = useRef<HTMLHeadingElement>(null);
-  const [provider, setProvider] = useState<LocalAuthPublicConfigDto["provider"] | null>(getAuthConfig ? null : onChangePassword ? "local" : "development");
-  const [capabilityError, setCapabilityError] = useState(false);
   const [capabilityAttempt, setCapabilityAttempt] = useState(0);
+  const scope = capabilityAttempt;
+  const [capability, setCapability] = useState<{ scope: number; provider: LocalAuthPublicConfigDto["provider"] | null }>();
+  const result = capability?.scope === scope ? capability : undefined;
+  const provider = getAuthConfig ? result?.provider ?? null : onChangePassword ? "local" : "development";
+  const capabilityError = result?.provider === null;
   useEffect(() => {
     if (!getAuthConfig) return;
     let active = true;
-    setProvider(null); setCapabilityError(false);
-    void getAuthConfig().then((config) => { if (active) setProvider(config.provider); }).catch(() => { if (active) setCapabilityError(true); });
+    void getAuthConfig().then((config) => {
+      if (active) setCapability({ scope, provider: config.provider });
+    }).catch(() => {
+      if (active) setCapability({ scope, provider: null });
+    });
     return () => { active = false; };
-  }, [getAuthConfig, capabilityAttempt]);
+  }, [getAuthConfig, scope]);
   const [name, setName] = useState(user.name);
   const [title, setTitle] = useState(user.title);
   const [error, setError] = useState("");

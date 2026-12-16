@@ -8,18 +8,18 @@ import { writeXiaozePopupOpenSession } from "./xiaozePopupOpenState";
  * the surrounding provider and page-context flow.
  */
 export function XiaozePopupOpenPolicy() {
-  const configuration = useCopilotChatConfiguration();
+  const setModalOpen = useCopilotChatConfiguration()?.setModalOpen;
   const initializedRef = useRef(false);
 
   useEffect(() => {
-    if (initializedRef.current || !configuration?.setModalOpen) {
+    if (initializedRef.current || !setModalOpen) {
       return;
     }
 
     initializedRef.current = true;
     writeXiaozePopupOpenSession(false);
-    configuration.setModalOpen(false);
-  }, [configuration?.setModalOpen]);
+    setModalOpen(false);
+  }, [setModalOpen]);
 
   return null;
 }

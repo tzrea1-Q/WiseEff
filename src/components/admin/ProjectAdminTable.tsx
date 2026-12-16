@@ -75,7 +75,7 @@ export function ProjectAdminTable({
   primaryActionLabel = "管理文件",
   detailDrawer
 }: ProjectAdminTableProps) {
-  const selectedStatuses = search.statuses ?? [];
+  const selectedStatuses = useMemo(() => search.statuses ?? [], [search.statuses]);
   const filteredRows = useMemo(
     () => {
       const searched = filterItems(rows, search.q, projectAdminSearchProfile);

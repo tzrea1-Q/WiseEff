@@ -1,3 +1,4 @@
+import { useScopeChanged } from "@/hooks/useScopeKey";
 import { Button, Checkbox, Input } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
@@ -72,9 +73,11 @@ export function SignalsSection({ skillId, spec, onChange, disabled, sample, repo
   const [deleting, setDeleting] = useState<{ label: string; remove: () => void } | null>(null);
   const validation = useMemo(() => logSkillSpecSchema.safeParse(spec), [spec]);
   const issues = validation.success ? [] : validation.error.issues.filter((issue) => issue.path[0] === "signalRules");
+  if (useScopeChanged(skillId, spec, sample, repository)) {
+    setPreview(null); setPending(false); setError("");
+  }
   useEffect(() => {
     let active = true;
-    setPreview(null); setPending(false); setError("");
     const signalRules = spec.signalRules;
     if (!validation.success || !sample || !signalRules || !repository?.signalPreview) return;
     const timer = window.setTimeout(() => {

@@ -212,23 +212,24 @@ function ApiXiaozeThreadProvider({ children, scopeKey, organizationId }: { child
     generation.current += 1; current.current = next; setStore(next);
     writeApiActiveThreadId(next.activeThreadId, sessionStorage, storageKey);
   }, [storageKey]);
-  const refreshThreads = useCallback(async () => {
-    const request = ++generation.current;
-    setHistoryError(false);
-    try {
-      const items = await fetchXiaozeThreads(apiClient);
+  const readThreads = useCallback((request: number) =>
+    fetchXiaozeThreads(apiClient).then((items) => {
       if (request !== generation.current) return;
       commit(mergeApiThreadList(items, current.current.activeThreadId));
-    } catch {
+      setThreadsHydrated(true);
+    }).catch(() => {
       if (request !== generation.current) return;
       setHistoryError(true);
-    }
-    setThreadsHydrated(true);
-  }, [apiClient, commit]);
+      setThreadsHydrated(true);
+    }), [apiClient, commit]);
+  const refreshThreads = useCallback(() => {
+    setHistoryError(false);
+    return readThreads(++generation.current);
+  }, [readThreads]);
   useEffect(() => {
-    void refreshThreads();
+    void readThreads(++generation.current);
     return () => { generation.current += 1; pendingArchive.current = undefined; };
-  }, [refreshThreads]);
+  }, [readThreads]);
   const createNewThread = useCallback((messages: Message[]) => {
     const next = createThreadId();
     const snapshot = messages.length ? finalizeActiveThread(current.current, messages) : current.current;
@@ -281,7 +282,7 @@ function ApiXiaozeThreadProvider({ children, scopeKey, organizationId }: { child
 }
 
 export function XiaozeThreadProvider({ children, scopeKey = "home", organizationId }: { children: ReactNode; scopeKey?: string; organizationId?: string }) {
-  return isApiRuntime ? <ApiXiaozeThreadProvider key={scopeKey} scopeKey={scopeKey} organizationId={organizationId}>{children}</ApiXiaozeThreadProvider>
+  return isApiRuntime ? <ApiXiaozeThreadProvider key={JSON.stringify([scopeKey, organizationId])} scopeKey={scopeKey} organizationId={organizationId}>{children}</ApiXiaozeThreadProvider>
     : <LegacyXiaozeThreadProvider>{children}</LegacyXiaozeThreadProvider>;
 }
 

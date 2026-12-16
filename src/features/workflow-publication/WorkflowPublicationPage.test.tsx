@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { WorkflowPublicationAdminState } from "@/domain/workflowPublication";
@@ -31,6 +31,25 @@ async function knowledgeOptions() {
 }
 
 describe("WorkflowPublicationPage", () => {
+  it("isolates an old save even when returning to the original client", async () => {
+    const first = createClient(), second = createClient(), onSaved = vi.fn();
+    let finish!: (saved: WorkflowPublicationAdminState) => void;
+    vi.mocked(first.updatePublication).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const page = (client: WorkflowPublicationClient) => <WorkflowPublicationPage client={client} onSaved={onSaved} />;
+    const { rerender } = render(page(first));
+    fireEvent.click((await knowledgeOptions()).getByRole("radio", { name: "不开放" }));
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+    expect(first.updatePublication).toHaveBeenCalledOnce();
+    rerender(page(second));
+    expect((await knowledgeOptions()).getByRole("radio", { name: "开放" })).toBeChecked();
+    rerender(page(first));
+    const current = await knowledgeOptions();
+    await act(async () => finish({ ...configuration(), version: 8, workflows: { ...configuration().workflows, knowledge: false } }));
+    expect(current.getByRole("radio", { name: "开放" })).toBeChecked();
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(first.getAdministration).toHaveBeenCalledTimes(2);
+  });
+
   it("keeps changes local until save, sends the loaded version, and discards to the latest saved state", async () => {
     const client = createClient();
     const onSaved = vi.fn();

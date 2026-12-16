@@ -455,13 +455,13 @@ button.dts-topology-navigator__disclosure:focus-visible {
 }
 
 .dts-parameter-workbench-table__row:hover {
-  z-index: 1;
+  z-index: var(--z-content);
   background: #fbfdff;
   box-shadow: inset 3px 0 0 #abc9f0;
 }
 
 .dts-parameter-workbench-table__row.is-selected {
-  z-index: 2;
+  z-index: var(--z-content-sticky);
   background: #f1f7ff;
   box-shadow: inset 3px 0 0 var(--dts-workbench-blue);
 }

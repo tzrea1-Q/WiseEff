@@ -281,7 +281,7 @@
 .parameters-table-grid thead {
   position: sticky;
   top: 0;
-  z-index: 4;
+  z-index: var(--z-content-toolbar);
   background: var(--surface-low);
 }
 
@@ -313,7 +313,7 @@
 .parameters-table-grid td:first-child {
   position: sticky;
   left: 0;
-  z-index: 3;
+  z-index: var(--z-content-panel);
   width: 48px;
   min-width: 48px;
   background: var(--surface);
@@ -322,7 +322,7 @@
 }
 
 .parameters-table-grid th:first-child {
-  z-index: 6;
+  z-index: var(--z-table-corner);
   background: var(--surface-low);
 }
 
@@ -330,7 +330,7 @@
 .parameters-table-grid td:nth-child(2) {
   position: sticky;
   left: 48px;
-  z-index: 3;
+  z-index: var(--z-content-panel);
   width: clamp(140px, 26vw, 240px);
   min-width: 140px;
   max-width: 240px;
@@ -378,7 +378,7 @@
 .parameters-table-grid td:last-child {
   position: sticky;
   right: 0;
-  z-index: 3;
+  z-index: var(--z-content-panel);
   width: 72px;
   min-width: 72px;
   text-align: center;
@@ -387,12 +387,12 @@
 }
 
 .parameters-table-grid th:nth-child(2) {
-  z-index: 5;
+  z-index: var(--z-content-menu);
   background: var(--surface-low);
 }
 
 .parameters-table-grid th:last-child {
-  z-index: 6;
+  z-index: var(--z-table-corner);
   background: var(--surface-low);
 }
 
@@ -1056,7 +1056,7 @@
 
 .timeline div {
   position: relative;
-  z-index: 1;
+  z-index: var(--z-content);
   display: flex;
   flex-direction: column;
   align-items: center;

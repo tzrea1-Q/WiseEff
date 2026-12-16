@@ -185,6 +185,72 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
     () => Array.from(new Set(scopePool.map((parameter) => parameter.module))).sort(),
     [scopePool]
   );
+  const {
+    getCandidateRisk, getCandidateModuleLabel, formatCandidateSource, getCandidateDisplayName,
+    getCandidatePropertyKey, getCandidateRecommendedValue, getCandidateFilterValue
+  } = useMemo(() => {
+    function getCandidateRisk(candidate: WizardCandidate): RiskLevel | null {
+      return apiSnapshotByBindingId.get(candidate.parameterId)?.risk ?? candidate.risk;
+    }
+
+    function getCandidateModuleLabel(candidate: WizardCandidate) {
+      return moduleNameById.get(candidate.module) ?? (isApiMode ? "未归类" : candidate.module);
+    }
+
+    function formatCandidateSource(candidate: WizardCandidate) {
+      const snapshot = apiSnapshotByBindingId.get(candidate.parameterId);
+      if (snapshot) {
+        const sourceProject = projectNameById.get(snapshot.sourceProjectId) ?? snapshot.sourceProjectId;
+        const sourceLocator = [snapshot.sourceName, snapshot.sourceLocatorLabel].filter(Boolean).join(" · ");
+        return `${sourceProject} (${sourceRoleLabels[snapshot.sourceRole]})${sourceLocator ? ` · ${sourceLocator}` : ""}`;
+      }
+      if (candidate.sourceRole === "library") {
+        return sourceRoleLabels.library;
+      }
+
+      return `${projectNameById.get(candidate.sourceProjectId) ?? candidate.sourceProjectId} (${sourceRoleLabels[candidate.sourceRole]})`;
+    }
+
+    function getCandidateDisplayName(candidate: WizardCandidate) {
+      const snapshot = apiSnapshotByBindingId.get(candidate.parameterId);
+      return snapshot?.displayName?.trim() || (parameterNameById.get(candidate.parameterId)
+        ?? snapshot?.propertyKey
+        ?? candidate.parameterId);
+    }
+
+    function getCandidatePropertyKey(candidate: WizardCandidate) {
+      return apiSnapshotByBindingId.get(candidate.parameterId)?.propertyKey ?? "";
+    }
+
+    function getCandidateRecommendedValue(candidate: WizardCandidate) {
+      if (candidate.needsRecommendedValueConfirmation) return "需确认";
+      const snapshot = apiSnapshotByBindingId.get(candidate.parameterId);
+      if (snapshot?.sourceFormat === "dts") return formatDtsValueForUi(snapshot.rawValue, snapshot.effectiveValue as ParameterBindingValue | null);
+      return candidate.recommendedValue || "未知";
+    }
+
+    function getCandidateFilterValue(candidate: WizardCandidate, key: CandidateColumnFilterKey) {
+      if (key === "parameter") {
+        return getCandidateDisplayName(candidate);
+      }
+      if (key === "module") {
+        return candidate.module;
+      }
+      if (key === "risk") {
+        return getCandidateRisk(candidate) ?? "";
+      }
+      if (key === "recommendedValue") {
+        return getCandidateRecommendedValue(candidate);
+      }
+      return formatCandidateSource(candidate);
+    }
+
+    return {
+      getCandidateRisk, getCandidateModuleLabel, formatCandidateSource, getCandidateDisplayName,
+      getCandidatePropertyKey, getCandidateRecommendedValue, getCandidateFilterValue
+    };
+  }, [apiSnapshotByBindingId, isApiMode, moduleNameById, parameterNameById, projectNameById]);
+
   const candidates = useMemo(() => {
     const selectedModuleSet = new Set(selectedModules);
     const selectedRiskSet = new Set<RiskLevel>(selectedRisks);
@@ -202,7 +268,11 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
 
       return matchesModule && matchesRisk && matchesColumnFilters;
     });
-  }, [scopePool, parameterSearchQuery, columnFilters, parameterNameById, projectNameById, selectedModules, selectedRisks, apiSnapshotByBindingId, moduleNameById]);
+  }, [
+    scopePool, parameterSearchQuery, columnFilters, selectedModules, selectedRisks,
+    getCandidateRisk, getCandidateModuleLabel, formatCandidateSource, getCandidateDisplayName,
+    getCandidatePropertyKey, getCandidateRecommendedValue, getCandidateFilterValue
+  ]);
   // Page only the rendered rows. Selection, review and submission use the entire source snapshot.
   const availableScopeParameterIds = useMemo(() => new Set(scopePool.map((candidate) => candidate.parameterId)), [scopePool]);
   const selectedAvailableParameterIds = selectedParameterIds.filter((parameterId) => availableScopeParameterIds.has(parameterId));
@@ -707,46 +777,6 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
     );
   }
 
-  function getCandidateRisk(candidate: WizardCandidate): RiskLevel | null {
-    return apiSnapshotByBindingId.get(candidate.parameterId)?.risk ?? candidate.risk;
-  }
-
-  function getCandidateModuleLabel(candidate: WizardCandidate) {
-    return moduleNameById.get(candidate.module) ?? (isApiMode ? "未归类" : candidate.module);
-  }
-
-  function formatCandidateSource(candidate: WizardCandidate) {
-    const snapshot = apiSnapshotByBindingId.get(candidate.parameterId);
-    if (snapshot) {
-      const sourceProject = projectNameById.get(snapshot.sourceProjectId) ?? snapshot.sourceProjectId;
-      const sourceLocator = [snapshot.sourceName, snapshot.sourceLocatorLabel].filter(Boolean).join(" · ");
-      return `${sourceProject} (${sourceRoleLabels[snapshot.sourceRole]})${sourceLocator ? ` · ${sourceLocator}` : ""}`;
-    }
-    if (candidate.sourceRole === "library") {
-      return sourceRoleLabels.library;
-    }
-
-    return `${projectNameById.get(candidate.sourceProjectId) ?? candidate.sourceProjectId} (${sourceRoleLabels[candidate.sourceRole]})`;
-  }
-
-  function getCandidateDisplayName(candidate: WizardCandidate) {
-    const snapshot = apiSnapshotByBindingId.get(candidate.parameterId);
-    return snapshot?.displayName?.trim() || (parameterNameById.get(candidate.parameterId)
-      ?? snapshot?.propertyKey
-      ?? candidate.parameterId);
-  }
-
-  function getCandidatePropertyKey(candidate: WizardCandidate) {
-    return apiSnapshotByBindingId.get(candidate.parameterId)?.propertyKey ?? "";
-  }
-
-  function getCandidateRecommendedValue(candidate: WizardCandidate) {
-    if (candidate.needsRecommendedValueConfirmation) return "需确认";
-    const snapshot = apiSnapshotByBindingId.get(candidate.parameterId);
-    if (snapshot?.sourceFormat === "dts") return formatDtsValueForUi(snapshot.rawValue, snapshot.effectiveValue as ParameterBindingValue | null);
-    return candidate.recommendedValue || "未知";
-  }
-
   function getAlternativeSourceNotice(candidate: WizardCandidate) {
     const snapshot = apiSnapshotByBindingId.get(candidate.parameterId);
     const alternativeCount = snapshot?.alternativeSourceValueIds?.length
@@ -755,22 +785,6 @@ export function ProjectParameterInitializationWizard({ state, dispatch, onClose,
     return alternativeCount > 0
       ? `多来源同定义：${alternativeCount} 个独立来源值待确认；来源配置集保持独立。`
       : null;
-  }
-
-  function getCandidateFilterValue(candidate: WizardCandidate, key: CandidateColumnFilterKey) {
-    if (key === "parameter") {
-      return getCandidateDisplayName(candidate);
-    }
-    if (key === "module") {
-      return candidate.module;
-    }
-    if (key === "risk") {
-      return getCandidateRisk(candidate) ?? "";
-    }
-    if (key === "recommendedValue") {
-      return getCandidateRecommendedValue(candidate);
-    }
-    return formatCandidateSource(candidate);
   }
 
   function toggleColumnFilter(key: CandidateColumnFilterKey, value: string) {

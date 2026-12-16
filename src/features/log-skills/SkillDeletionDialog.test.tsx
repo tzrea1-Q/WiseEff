@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { SkillDeletionDialog } from "./SkillDeletionDialog";
 import type { SkillDeletionPreview, SkillDeletionStatus } from "./types";
@@ -8,6 +8,24 @@ const preview: SkillDeletionPreview = { skillId: "experiment", name: "实验技�
 const pending: SkillDeletionStatus = { skillId: preview.skillId, name: preview.name, skillKey: preview.skillKey, version: preview.version,
   database: "deleted", objects: "pending", pendingObjects: 1, retainedObjects: 1 };
 describe("SkillDeletionDialog", () => {
+  it("ignores the previous skill's preview after switching the deletion target", async () => {
+    let finish!: (item: SkillDeletionPreview) => void;
+    const earlier = new Promise<SkillDeletionPreview>((resolve) => { finish = resolve; });
+    const current = { ...preview, skillId: "current", version: "b".repeat(64), name: "当前技能" };
+    const repository = {
+      previewSkillDeletion: vi.fn().mockReturnValueOnce(earlier).mockResolvedValue(current),
+      purgeSkill: vi.fn().mockResolvedValue({ ...pending, skillId: current.skillId })
+    };
+    const props = { repository, onDismiss: vi.fn(), onDeleted: vi.fn(), onNavigate: vi.fn() };
+    const page = render(<SkillDeletionDialog {...props} skillId={preview.skillId} />);
+    page.rerender(<SkillDeletionDialog {...props} skillId={current.skillId} />);
+    expect(await screen.findByText(/当前技能：删除后无法恢复/)).toBeVisible();
+    await act(async () => finish(preview));
+    fireEvent.click(screen.getByRole("button", { name: "彻底删除" }));
+    expect(repository.purgeSkill).toHaveBeenCalledWith(current.skillId, current.version);
+    await waitFor(() => expect(props.onDeleted).toHaveBeenCalledOnce());
+  });
+
   it("summarizes deleted data and retained history without an acknowledgement checkbox", async () => {
     render(<SkillDeletionDialog skillId={preview.skillId} repository={{ previewSkillDeletion: async () => ({ ...preview,
       inventory: [{ key: "revisions", label: "版本、草稿及解析测试", count: 3, disposition: "delete" },

@@ -15,6 +15,7 @@ vi.mock("./CanonicalMemberRemovalReviewPanel", () => ({
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   window.history.replaceState(null, "", "/parameter-review");
 });
 
@@ -30,6 +31,49 @@ function inbox(rows: ReviewInboxRow[] = [], search = "") {
 }
 
 describe("unified review inbox", () => {
+  it("appends on approach, ignores obsolete observers and restores focus after manual reveal", () => {
+    const enter: (() => void)[] = [];
+    vi.stubGlobal("IntersectionObserver", class {
+      constructor(private notify: (entries: { isIntersecting: boolean }[]) => void) {}
+      observe(el: Element) {
+        if (el.textContent?.includes("显示本页剩余")) enter.push(() => this.notify([{ isIntersecting: true }]));
+      }
+      disconnect() {}
+      unobserve() {}
+    });
+    const rows = Array.from({ length: 60 }, (_, index) => ({ ...older, id: `r${index}`, title: `变更 ${index}` }));
+    const { container } = inbox(rows, "?legacyRequest=r0");
+    const mounted = () => container.querySelectorAll("[data-review-row-id]");
+    const search = screen.getByRole("searchbox", { name: "搜索审阅请求" });
+    expect(mounted()).toHaveLength(12);
+    const stale = enter.at(-1)!;
+    fireEvent.change(search, { target: { value: "变更 59" } });
+    expect(mounted()).toHaveLength(1);
+    fireEvent.change(search, { target: { value: "" } });
+    act(stale);
+    expect(mounted()).toHaveLength(12);
+    act(enter.at(-1)!);
+    expect(mounted()).toHaveLength(24);
+    act(enter.at(-1)!);
+    expect(mounted()).toHaveLength(36);
+    act(enter.at(-1)!);
+    expect(mounted()).toHaveLength(50);
+    fireEvent.change(search, { target: { value: "变更" } });
+    fireEvent.click(screen.getByRole("button", { name: "显示本页剩余 38 条" }));
+    expect(mounted()).toHaveLength(50);
+    expect(mounted()[12]).toContainElement(document.activeElement as HTMLElement);
+  });
+
+  it("mounts a keyboard destination immediately even before the scroll observer runs", () => {
+    vi.stubGlobal("IntersectionObserver", class { observe() {} disconnect() {} unobserve() {} });
+    const rows = Array.from({ length: 50 }, (_, index) => ({ ...older, id: `r${index}` }));
+    const { container } = inbox(rows, "?legacyRequest=r11");
+    const last = container.querySelector<HTMLElement>('[data-review-row-id="r11"]')!;
+    last.focus();
+    fireEvent.keyDown(last, { key: "ArrowDown" });
+    expect(container.querySelector('[data-review-row-id="r12"]')).toHaveFocus();
+  });
+
   it("bounds a ten-thousand row queue, follows deep links and moves keyboard focus across pages", () => {
     const rows = Array.from({ length: 10_000 }, (_, index) => ({
       ...older, id: `change-${index}`, title: index === 9999 ? "跨页搜索结果" : `记录 ${index}`

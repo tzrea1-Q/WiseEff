@@ -1,3 +1,4 @@
+import { useScopeChanged, useScopeKey } from "@/hooks/useScopeKey";
 import { Button } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
@@ -40,7 +41,12 @@ export type DebugModuleManagementDialogProps = {
   onDeleteNode: (nodeId: string) => void;
 };
 
-export function DebugModuleManagementDialog({
+export function DebugModuleManagementDialog(props: DebugModuleManagementDialogProps) {
+  const key = useScopeKey(props.open, props.canEdit);
+  return <DebugModuleManagementDialogContent key={key} {...props} />;
+}
+
+function DebugModuleManagementDialogContent({
   open,
   moduleNodes,
   nodes,
@@ -59,12 +65,10 @@ export function DebugModuleManagementDialog({
   const [addParentId, setAddParentId] = useState<string | null>(null);
   const [editingModuleId, setEditingModuleId] = useState<string | null>(null);
   const [expandedDetailId, setExpandedDetailId] = useState<string | null>(null);
-  const [expandedTreeIds, setExpandedTreeIds] = useState<Set<string>>(() => new Set());
   const [moveModuleId, setMoveModuleId] = useState<string | null>(null);
   const [deleteModuleId, setDeleteModuleId] = useState<string | null>(null);
   const [mutationBusy, setMutationBusy] = useState(false);
   const [mutationError, setMutationError] = useState<string | null>(null);
-  const wasOpen = useRef(false);
   const returnFocusModuleId = useRef<string | null>(null);
   const childOpen = showCreateDialog || Boolean(editingModuleId || moveModuleId || deleteModuleId);
 
@@ -75,22 +79,13 @@ export function DebugModuleManagementDialog({
   const deleteTarget = moduleNodes.find((module) => module.id === deleteModuleId) ?? null;
   const createParentName = addParentId ? moduleNodes.find((node) => node.id === addParentId)?.name ?? addParentId : null;
 
-  useEffect(() => {
-    const justOpened = open && !wasOpen.current;
-    wasOpen.current = open;
-    if (!justOpened) {
-      return;
-    }
-    setModuleQuery("");
-    setShowCreateDialog(false);
-    setAddParentId(null);
-    setEditingModuleId(null);
-    setExpandedDetailId(null);
-    setMoveModuleId(null);
-    setDeleteModuleId(null);
-    setMutationError(null);
-    setExpandedTreeIds(buildDefaultExpandedTreeIds(moduleTree));
-  }, [open, moduleTree]);
+  const defaultExpansion = useMemo(() => {
+    const defaults = buildDefaultExpandedTreeIds(moduleTree);
+    if (!moduleQuery.trim()) return defaults;
+    return new Set([...defaults, ...collectExpandedIdsForFilteredTree(filteredTree)]);
+  }, [filteredTree, moduleQuery, moduleTree]);
+  const [expandedTreeIds, setExpandedTreeIds] = useState(defaultExpansion);
+  if (useScopeChanged(defaultExpansion)) setExpandedTreeIds(defaultExpansion);
 
   useEffect(() => {
     if (!open || childOpen || returnFocusModuleId.current === null) return;
@@ -105,18 +100,6 @@ export function DebugModuleManagementDialog({
     return () => cancelAnimationFrame(frame);
   }, [open, childOpen]);
 
-  useEffect(() => {
-    if (!open) {
-      return;
-    }
-    const defaults = buildDefaultExpandedTreeIds(moduleTree);
-    if (!moduleQuery.trim()) {
-      setExpandedTreeIds(defaults);
-      return;
-    }
-    const searchExpanded = collectExpandedIdsForFilteredTree(filteredTree);
-    setExpandedTreeIds(new Set([...defaults, ...searchExpanded]));
-  }, [filteredTree, moduleQuery, moduleTree, open]);
 
   const getItemCount = useCallback(
     (moduleId: string) => countDebugNodesByModuleId(nodes, moduleId, moduleNodes),

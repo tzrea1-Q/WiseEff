@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useScopeChanged, useScopeKey } from "@/hooks/useScopeKey";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { ArrowLeft, Edit3, ExternalLink, MessageSquarePlus, Paperclip, RefreshCw, RotateCcw, Send, Trash2 } from "lucide-react";
 import type { ProductFeedbackRepository } from "@/application/ports/ProductFeedbackRepository";
 import type { SettingsLeaveRequest } from "@/application/settingsFormNavigation";
@@ -27,7 +28,7 @@ const dateFormatter = new Intl.DateTimeFormat("zh-CN", { month: "2-digit", day: 
 function formatDateTime(value: string) { return dateFormatter.format(new Date(value)); }
 function summary(feedback: ProductFeedback) { return feedback.description.trim().split("\n")[0]?.slice(0, 100) || "未填写描述的草稿"; }
 
-export function MyFeedbackView({ productFeedbackRepository, onEditDraft, onFeedbackCountChange, selectedId, onSelectedIdChange, onStateChange, active = true, guardNavigation = true }: {
+type MyFeedbackViewProps = {
   productFeedbackRepository: ProductFeedbackRepository;
   onEditDraft: (draft: ProductFeedback) => void;
   onFeedbackCountChange?: (count: number) => void;
@@ -36,11 +37,17 @@ export function MyFeedbackView({ productFeedbackRepository, onEditDraft, onFeedb
   onStateChange?: (state: { dirty: boolean; pending: boolean }) => void;
   active?: boolean;
   guardNavigation?: boolean;
-}) {
+};
+
+export function MyFeedbackView(props: MyFeedbackViewProps) {
+  const scope = useScopeKey(props.productFeedbackRepository);
+  return <FeedbackHistory key={scope} {...props} />;
+}
+
+function FeedbackHistory({ productFeedbackRepository, onEditDraft, onFeedbackCountChange, selectedId, onSelectedIdChange, onStateChange, active = true, guardNavigation = true }: MyFeedbackViewProps) {
   const [items, setItems] = useState<ProductFeedback[]>([]);
   const itemsRef = useRef<ProductFeedback[]>([]);
-  const listRequest = useRef(0);
-  const detailRequest = useRef(0);
+  const requests = useRef({ list: 0, detail: 0, reply: 0, edit: 0 });
   const [nextCursor, setNextCursor] = useState<string | undefined>();
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<"all" | FeedbackDisplayStatus>("all");
@@ -51,9 +58,9 @@ export function MyFeedbackView({ productFeedbackRepository, onEditDraft, onFeedb
   const [cleaningUploads, setCleaningUploads] = useState(false);
   const [cleanupNotice, setCleanupNotice] = useState("");
   const [detailId, setDetailId] = useState<string | null>(selectedId ?? null);
-  const [selectedFeedback, setSelectedFeedback] = useState<ProductFeedback | null>(null);
-  const [detailLoading, setDetailLoading] = useState(false);
-  const [detailError, setDetailError] = useState("");
+  const [loadedDetail, setSelectedFeedback] = useState<ProductFeedback | null>(null);
+  const [readingDetail, setDetailLoading] = useState(Boolean(detailId));
+  const [readError, setDetailError] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<ProductFeedback | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
@@ -70,9 +77,6 @@ export function MyFeedbackView({ productFeedbackRepository, onEditDraft, onFeedb
   const leaveDecision = useRef<{ promise: Promise<boolean>; resolve: (allowed: boolean) => void } | null>(null);
   const navigationConfirmed = useRef(false);
   const replyDirty = Boolean(replyMessage.trim() || replyFiles.length);
-  const replyRequest = useRef(0);
-  const previousActive = useRef(active);
-  const editRequest = useRef(0);
   const onEditDraftRef = useRef(onEditDraft);
   const operationPending = replyPending || Boolean(editingDraftId) || deleting;
   const replyId = useId();
@@ -83,12 +87,12 @@ export function MyFeedbackView({ productFeedbackRepository, onEditDraft, onFeedb
 
   const loadMyFeedback = useCallback(async (cursor?: string) => {
     if (!productFeedbackRepository.listMine) { setLoading(false); return; }
-    const request = ++listRequest.current;
+    const request = ++requests.current.list;
     if (cursor) setLoadingMore(true); else { setLoading(true); setItems([]); itemsRef.current = []; }
     setErrorMessage("");
     try {
       const response = await productFeedbackRepository.listMine({ cursor, limit: 30, q: query.trim() || undefined, status: status === "all" ? undefined : status });
-      if (request !== listRequest.current) return;
+      if (request !== requests.current.list) return;
       const next = cursor ? [...itemsRef.current, ...response.items.filter((item) => !itemsRef.current.some((current) => current.id === item.id))] : response.items;
       itemsRef.current = next;
       setItems(next);
@@ -97,21 +101,27 @@ export function MyFeedbackView({ productFeedbackRepository, onEditDraft, onFeedb
       if (response.pendingAttachmentCleanupCount) setCleanupNotice("");
       onFeedbackCountChange?.(next.length);
     } catch (error) {
-      if (request === listRequest.current) setErrorMessage(presentError(error, "加载我的反馈失败，请稍后重试。"));
+      if (request === requests.current.list) setErrorMessage(presentError(error, "加载我的反馈失败，请稍后重试。"));
     } finally {
-      if (request === listRequest.current) { setLoading(false); setLoadingMore(false); }
+      if (request === requests.current.list) { setLoading(false); setLoadingMore(false); }
     }
   }, [productFeedbackRepository, query, status, onFeedbackCountChange]);
   useEffect(() => {
     if (!active) return;
+    const current = requests.current;
     const timer = window.setTimeout(() => void loadMyFeedback(), query ? 250 : 0);
-    return () => { window.clearTimeout(timer); ++listRequest.current; };
+    return () => { window.clearTimeout(timer); ++current.list; };
   }, [loadMyFeedback, query, active]);
   useEffect(() => { onStateChange?.({ dirty: replyDirty, pending: operationPending }); }, [replyDirty, operationPending, onStateChange]);
   useEffect(() => () => { onStateChange?.({ dirty: false, pending: false }); }, [onStateChange]);
-  useEffect(() => () => { ++editRequest.current; }, []);
+
   useEffect(() => { onEditDraftRef.current = onEditDraft; }, [onEditDraft]);
-  useEffect(() => { if (!active) { ++editRequest.current; setEditingDraftId(null); } }, [active]);
+  const activeChanged = useScopeChanged(active);
+  if (activeChanged && !active) setEditingDraftId(null);
+  useEffect(() => {
+    const current = requests.current;
+    return () => { ++current.edit; };
+  }, [active, detailId]);
   useEffect(() => {
     if (replyOpen) replyInputRef.current?.focus();
     else if (replyWasOpen.current) replyTriggerRef.current?.focus();
@@ -160,61 +170,85 @@ export function MyFeedbackView({ productFeedbackRepository, onEditDraft, onFeedb
     }
     leaveTarget.current = null;
   };
-  useEffect(() => { if (selectedId !== undefined) setDetailId(selectedId); }, [selectedId]);
-  const loadDetail = useCallback(async (id: string) => {
-    const request = ++detailRequest.current;
-    setDetailLoading(true);
-    setDetailError("");
-    try {
-      const fresh = productFeedbackRepository.getMine ? await productFeedbackRepository.getMine(id) : itemsRef.current.find((item) => item.id === id) ?? null;
-      if (request !== detailRequest.current) return;
-      if (!fresh) { setSelectedFeedback(null); setDetailError("此反馈不存在或当前账号无权查看。"); }
-      else { setSelectedFeedback(fresh); }
-    } catch (error) {
-      if (request === detailRequest.current) setDetailError(presentError(error, "加载反馈详情失败，请重试。"));
-    } finally { if (request === detailRequest.current) setDetailLoading(false); }
-  }, [productFeedbackRepository]);
-  useEffect(() => {
-    ++replyRequest.current;
-    ++editRequest.current;
+  if (useScopeChanged(selectedId) && selectedId !== undefined) setDetailId(selectedId);
+  const detailChanged = useScopeChanged(detailId);
+  if (detailChanged) {
+    setEditingDraftId(null);
+    setDeleteTarget(null); setDeleteError(""); setDeleting(false);
     setReplyPending(false);
     setSelectedFeedback(null);
-    setDetailError("");
     setReplyMessage(""); setReplyFiles([]); setReopen(false); setReplyOpen(false); setReplyError(""); setReplySuccess("");
-    if (detailId) void loadDetail(detailId);
-    return () => { ++detailRequest.current; ++replyRequest.current; };
-  }, [detailId, loadDetail]);
-  useEffect(() => {
-    if (active && !previousActive.current && detailId) void loadDetail(detailId);
-    previousActive.current = active;
-  }, [active, detailId, loadDetail]);
+  }
+  if (detailChanged || (activeChanged && active)) {
+    setDetailError("");
+    setDetailLoading(Boolean(detailId));
+  }
 
+  const selectedFeedback = productFeedbackRepository.getMine ? loadedDetail
+    : items.find((item) => item.id === detailId) ?? null;
+  const detailLoading = productFeedbackRepository.getMine ? readingDetail : loading;
+  const detailError = readError || (detailId && !detailLoading && !selectedFeedback ? "此反馈不存在或当前账号无权查看。" : "");
+  const readDetail = useCallback((id: string) => {
+    if (!productFeedbackRepository.getMine) return;
+    const request = ++requests.current.detail;
+    return productFeedbackRepository.getMine(id).then((fresh) => {
+      if (request !== requests.current.detail) return;
+      setSelectedFeedback(fresh?.id === id ? fresh : null);
+    }).catch((error: unknown) => {
+      if (request === requests.current.detail) setDetailError(presentError(error, "加载反馈详情失败，请重试。"));
+    }).finally(() => { if (request === requests.current.detail) setDetailLoading(false); });
+  }, [productFeedbackRepository]);
+  const loadDetail = (id: string) => {
+    setDetailLoading(true);
+    setDetailError("");
+    return productFeedbackRepository.getMine ? readDetail(id) : loadMyFeedback();
+  };
+  useEffect(() => {
+    const current = requests.current;
+    if (active && detailId) void readDetail(detailId);
+    return () => { ++current.detail; };
+  }, [active, detailId, readDetail]);
+  useEffect(() => {
+    const current = requests.current;
+    return () => { ++current.reply; };
+  }, [detailId]);
+
+  const selection = useRef<AbortController | null>(null);
+  useLayoutEffect(() => {
+    const session = new AbortController();
+    selection.current = session;
+    return () => session.abort();
+  }, [detailId]);
   const handleDeleteDraft = async () => {
+    const session = selection.current;
+    if (!session || session.signal.aborted) return;
     if (!deleteTarget || !productFeedbackRepository.deleteDraft || deleting) return;
     setDeleting(true); setDeleteError("");
     try {
       await productFeedbackRepository.deleteDraft(deleteTarget.id);
+      if (session.signal.aborted) return;
       const remaining = itemsRef.current.filter((item) => item.id !== deleteTarget.id);
       itemsRef.current = remaining; setItems(remaining); onFeedbackCountChange?.(remaining.length);
       if (detailId === deleteTarget.id) applySelection(null);
       setDeleteTarget(null);
       void loadMyFeedback();
-    } catch (error) { setDeleteError(presentError(error, "删除草稿失败，请稍后重试。")); }
-    finally { setDeleting(false); }
+    } catch (error) { if (!session.signal.aborted) setDeleteError(presentError(error, "删除草稿失败，请稍后重试。")); }
+    finally { if (!session.signal.aborted) setDeleting(false); }
   };
   const editDraft = async (draft: ProductFeedback) => {
     if (editingDraftId) return;
-    const request = ++editRequest.current;
+    const request = ++requests.current.edit;
     setEditingDraftId(draft.id);
     try {
       const fresh = productFeedbackRepository.getMine ? await productFeedbackRepository.getMine(draft.id) : draft;
-      if (request !== editRequest.current) return;
+      if (request !== requests.current.edit) return;
       if (!fresh || getFeedbackDisplayStatus(fresh) !== "draft") throw new Error("此草稿已提交或不存在，请刷新列表后重试。");
       onEditDraftRef.current(fresh);
     } catch (error) {
+      if (request !== requests.current.edit) return;
       const message = presentError(error, "加载草稿失败，请重试。");
       if (detailId) setDetailError(message); else setErrorMessage(message);
-    } finally { if (request === editRequest.current) setEditingDraftId(null); }
+    } finally { if (request === requests.current.edit) setEditingDraftId(null); }
   };
   const addReplyFiles = (files: File[]) => {
     if (replyPending || !selectedFeedback) return;
@@ -232,19 +266,19 @@ export function MyFeedbackView({ productFeedbackRepository, onEditDraft, onFeedb
   const handleReply = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!selectedFeedback || !productFeedbackRepository.replyToMine || replyPending || !replyMessage.trim() || (selectedFeedback.status === "closed" && !reopen) || (reopen && selectedFeedback.status !== "resolved" && selectedFeedback.status !== "closed")) return;
-    ++detailRequest.current;
+    ++requests.current.detail;
     setDetailLoading(false);
     setReplyPending(true); setReplyError(""); setReplySuccess("");
-    const request = ++replyRequest.current;
+    const request = ++requests.current.reply;
     try {
       const updated = await productFeedbackRepository.replyToMine(selectedFeedback.id, { message: replyMessage.trim(), files: replyFiles, reopen });
-      if (request !== replyRequest.current) return;
-      ++detailRequest.current;
+      if (request !== requests.current.reply) return;
+      ++requests.current.detail;
       setSelectedFeedback(updated); setReplyMessage(""); setReplyFiles([]); setReopen(false); setReplyOpen(false);
       setReplySuccess(reopen ? "反馈已重新打开，团队会继续跟进。" : "补充说明已发送。");
       void loadMyFeedback();
-    } catch (error) { if (request === replyRequest.current) { setReplyError(presentError(error, "发送补充说明失败，请重试。")); void loadMyFeedback(); } }
-    finally { if (request === replyRequest.current) setReplyPending(false); }
+    } catch (error) { if (request === requests.current.reply) { setReplyError(presentError(error, "发送补充说明失败，请重试。")); void loadMyFeedback(); } }
+    finally { if (request === requests.current.reply) setReplyPending(false); }
   };
   const isDraft = selectedFeedback && getFeedbackDisplayStatus(selectedFeedback) === "draft";
   const descriptionLines = selectedFeedback?.description.trim().split("\n") ?? [];
@@ -253,7 +287,7 @@ export function MyFeedbackView({ productFeedbackRepository, onEditDraft, onFeedb
   const canReopen = selectedFeedback?.status === "resolved" || selectedFeedback?.status === "closed";
   const deleteAttachment = productFeedbackRepository.deleteAttachment && selectedFeedback && !isDraft ? async (attachmentId: string) => {
     const updated = await productFeedbackRepository.deleteAttachment!(selectedFeedback.id, attachmentId);
-    setSelectedFeedback(updated);
+    setSelectedFeedback((current) => current?.id === updated.id ? updated : current);
     setItems((current) => current.map((item) => item.id === updated.id ? updated : item));
     itemsRef.current = itemsRef.current.map((item) => item.id === updated.id ? updated : item);
   } : undefined;

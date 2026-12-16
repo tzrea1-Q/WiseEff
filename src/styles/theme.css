@@ -186,11 +186,13 @@
   --z-content-panel: 3;
   --z-content-toolbar: 4;
   --z-content-menu: 5;
+  --z-table-corner: 6;
   --z-content-overlay: 10;
   --z-sticky: 20;
   --z-topbar: 30;
   --z-drawer-backdrop: 35;
   --z-sidebar: 40;
+  --z-landing-header: 50;
   --z-dropdown: 60;
   --z-xiaoze-fab: 1100;
   --z-workbench-sheet: 1120;

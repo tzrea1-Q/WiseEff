@@ -1,7 +1,8 @@
+import { useScopeChanged } from "@/hooks/useScopeKey";
 import { Button, Input } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { DataTable } from "@/components/admin/DataTable";
 import { SelectControl } from "@/components/common/SelectControl";
 import { formatProfileCode, parseFormatProfileCode, type FormatProfile } from "./formatProfileFields";
@@ -22,21 +23,26 @@ export function FormatProfileForm({ skillId, profile, onChange, disabled = false
   const [sampleText, setSampleText] = useState("");
   const [preview, setPreview] = useState<FormatPreview | null>(null);
   const [previewError, setPreviewError] = useState("");
-  const [pending, setPending] = useState(false);
-  const emitted = useRef(formatProfileCode(profile));
+  const incoming = formatProfileCode(profile);
+  const [emitted, setEmitted] = useState(incoming);
+  if (useScopeChanged(incoming) && incoming !== emitted) {
+    setEmitted(incoming);
+    setCode(incoming);
+  }
   const parsed = parseFormatProfileCode(code);
   const valid = !parsed.error;
   const activeProfile = parsed.profile ?? {};
-  useEffect(() => {
-    const incoming = formatProfileCode(profile);
-    if (incoming !== emitted.current) { emitted.current = incoming; setCode(incoming); }
-  }, [profile]);
   useEffect(() => { onValidityChange?.(valid); }, [valid, onValidityChange]);
+  const canPreview = Boolean(previewEnabled && valid && repository?.previewFormat && sample !== null);
+  const [pending, setPending] = useState(canPreview);
+  if (useScopeChanged(code, repository, skillId, sample, sampleText, canPreview)) {
+    setPreview(null);
+    setPreviewError("");
+    setPending(canPreview);
+  }
   useEffect(() => {
     let active = true;
-    setPreview(null); setPreviewError("");
-    if (!previewEnabled || !valid || !repository?.previewFormat || sample === null) { setPending(false); return; }
-    setPending(true);
+    if (!previewEnabled || !valid || !repository?.previewFormat || sample === null) return;
     const timer = setTimeout(() => {
       const lines: string[] = []; let bytes = 0;
       for (const line of (sample?.content ?? sampleText).split(/\r\n|\n|\r/).slice(0, 500)) {
@@ -55,7 +61,7 @@ export function FormatProfileForm({ skillId, profile, onChange, disabled = false
     setCode(next); setPreview(null);
     const result = parseFormatProfileCode(next);
     onValidityChange?.(!result.error);
-    if (!result.error) { emitted.current = formatProfileCode(result.profile); onChange(result.profile); }
+    if (!result.error) { setEmitted(formatProfileCode(result.profile)); onChange(result.profile); }
   };
   const update = (next: FormatProfile) => updateCode(formatProfileCode(next));
   // Invalid patterns still need editable form fields; preserve their draft object.

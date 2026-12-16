@@ -1,6 +1,7 @@
+import { useScopeChanged } from "@/hooks/useScopeKey";
 import { Button } from "antd";
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ChevronsUpDown } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { HorizontalDragScroll } from "@/components/HorizontalDragScroll";
 import { SectionEmpty } from "@/components/common/SectionState";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
@@ -151,10 +152,10 @@ export function DataTable<TData>({
   const [generatedFilters, setGeneratedFilters] = useState<HeaderFilterState>({});
   const [page, setPage] = useState(1);
   const rowsSignature = useMemo(() => rows.map(rowKey).join("\0"), [rowKey, rows]);
-  useEffect(() => {
-    setPage(1);
-  }, [rowsSignature]);
-  const activeSort = controlledSort ? { key: controlledSort.key, dir: controlledSort.direction } : sort;
+  if (useScopeChanged(rowsSignature)) setPage(1);
+  const activeSort = useMemo(() => controlledSort
+    ? { key: controlledSort.key, dir: controlledSort.direction }
+    : sort, [controlledSort, sort]);
   const tableLabel = ariaLabelProp ?? ariaLabel;
   const hasActions = Boolean(renderRowActions);
   const columnCount = columns.length + (hasActions ? 1 : 0);

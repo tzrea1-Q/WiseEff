@@ -1,14 +1,15 @@
+import { useScopeChanged, useScopeKey } from "@/hooks/useScopeKey";
 import { Button } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { FlatModuleNode } from "@/domain/modules/moduleTree";
 import type { DebugModuleDeletionInput, DebugModuleDeletionPreview } from "@/infrastructure/http/debuggingAdminClient";
 import { presentError } from "@/infrastructure/http/presentError";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { ModuleTreeSelect } from "@/components/common/ModuleTreeSelect";
 
-export function DebugModuleDeletionDialog({ module, modules, onPreview, onDelete, onCancel, onMoveChild, onEditNode }: {
+type DebugModuleDeletionDialogProps = {
   module: FlatModuleNode;
   modules: readonly FlatModuleNode[];
   onPreview: (moduleId: string, targetModuleId: string | null) => Promise<DebugModuleDeletionPreview>;
@@ -16,7 +17,14 @@ export function DebugModuleDeletionDialog({ module, modules, onPreview, onDelete
   onCancel: () => void;
   onMoveChild: (moduleId: string) => void;
   onEditNode: (nodeId: string) => void;
-}) {
+};
+
+export function DebugModuleDeletionDialog(props: DebugModuleDeletionDialogProps) {
+  const key = useScopeKey(props.module.id);
+  return <DebugModuleDeletionDialogContent key={key} {...props} />;
+}
+
+function DebugModuleDeletionDialogContent({ module, modules, onPreview, onDelete, onCancel, onMoveChild, onEditNode }: DebugModuleDeletionDialogProps) {
   const [targetId, setTargetId] = useState("");
   const [preview, setPreview] = useState<DebugModuleDeletionPreview | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -25,20 +33,26 @@ export function DebugModuleDeletionDialog({ module, modules, onPreview, onDelete
   const [error, setError] = useState("");
   const [mutationId] = useState(() => crypto.randomUUID());
   const targetLabelId = useId();
+  const active = useRef(false);
+  if (useScopeChanged(targetId, attempt, onPreview)) {
+    setLoading(true);
+    setPreview(null);
+    setError("");
+  }
   useEffect(() => {
+    active.current = true;
     let cancelled = false;
-    setLoading(true); setPreview(null); setError("");
     onPreview(module.id, targetId || null).then(value => { if (!cancelled) setPreview(value); })
       .catch(failure => { if (!cancelled) setError(presentError(failure, "读取删除影响失败，请重试。")); })
       .finally(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; };
+    return () => { cancelled = true; active.current = false; };
   }, [module.id, targetId, attempt, onPreview]);
   const confirm = async () => {
     if (!preview?.canDelete || pending) return;
     setPending(true); setError("");
     try {
       await onDelete(module.id, { targetModuleId: targetId || null, previewDigest: preview.previewDigest, clientMutationId: mutationId });
-      onCancel();
+      if (active.current) onCancel();
     } catch (failure) {
       setPreview(null); setError(presentError(failure, "删除失败，迁移目标已保留，请重新预览后重试。"));
     } finally { setPending(false); }
@@ -56,7 +70,7 @@ export function DebugModuleDeletionDialog({ module, modules, onPreview, onDelete
           value={targetId} onChange={value => {
             const nextTargetId = typeof value === "string" ? value : "";
             if (nextTargetId === targetId) return;
-            setLoading(true); setPreview(null); setTargetId(nextTargetId);
+            setTargetId(nextTargetId);
           }} disabled={pending}
           placeholder="未分类" includeRootOption rootOptionLabel="未分类" portalMenu />
       </div>}

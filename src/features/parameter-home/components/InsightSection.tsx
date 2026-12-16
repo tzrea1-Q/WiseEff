@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useScopeChanged } from "@/hooks/useScopeKey";
 import type { SectionStatus } from "@/application/parameters/dashboardState";
 import type { DashboardHotspot, DashboardSummary, HotspotDimension } from "@/domain/parameters/dashboardTypes";
 import type { PrototypeState } from "@/domain/prototype/types";
@@ -45,10 +46,10 @@ export function InsightSection({
           ? `${summary.windowLabel} · 不可用`
           : `${summary.windowLabel} · ${hotspots.length} 个热区`;
 
-  useEffect(() => {
+  if (useScopeChanged(dimension)) {
     setExpandedHotspotIds([]);
     setSelectedHotspotId(null);
-  }, [dimension]);
+  }
 
   const toggleHotspotExpanded = (id: string) => {
     setExpandedHotspotIds((current) =>

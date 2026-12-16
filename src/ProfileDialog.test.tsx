@@ -62,6 +62,24 @@ describe("authentication-aware profile dialog", () => {
     await waitFor(() => expect(screen.getByLabelText("当前密码")).toHaveValue(""));
     expect(onChangePassword).toHaveBeenCalledTimes(2);
   });
+  it("clears passwords when the same user switches authentication clients and returns", async () => {
+    const config = { provider: "local" as const, selfRegisterEnabled: true, hasLocalAdmin: true, evaluationOrganizationName: null };
+    const first = async () => config;
+    const second = async () => config;
+    const onChangePassword = vi.fn();
+    const ui = (getAuthConfig: typeof first) => <ProfileDialog user={user} onCancel={vi.fn()}
+      onSave={vi.fn()} onChangePassword={onChangePassword} getAuthConfig={getAuthConfig} />;
+    const view = render(ui(first));
+    fireEvent.change(await screen.findByLabelText("当前密码"), { target: { value: "first-password" } });
+    view.rerender(ui(second));
+    expect(await screen.findByLabelText("当前密码")).toHaveValue("");
+    fireEvent.change(screen.getByLabelText("新密码"), { target: { value: "second-password" } });
+    view.rerender(ui(first));
+    expect(await screen.findByLabelText("新密码")).toHaveValue("");
+    expect(screen.getByLabelText("当前密码")).toHaveValue("");
+    expect(onChangePassword).not.toHaveBeenCalled();
+  });
+
   it("keeps profile editing usable while capability loading fails, and retries without assuming a local password service", async () => {
     const getAuthConfig = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ provider: "oidc", selfRegisterEnabled: false, hasLocalAdmin: true, evaluationOrganizationName: null });
     render(<ProfileDialog user={user} onCancel={vi.fn()} onSave={vi.fn()} onChangePassword={vi.fn()} getAuthConfig={getAuthConfig} />);

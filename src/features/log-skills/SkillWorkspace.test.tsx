@@ -470,6 +470,29 @@ describe("skill workspace", () => {
     expect(actions.getByRole("button", { name: "发布" })).toBeEnabled();
   });
 
+  it.each(["publish", "dry run"])("stops %s when the editor loses access during a pending save", async (operation) => {
+    const { repository, skill, changeContext, onPublished } = setup({ procedure: "Original procedure" });
+    let finish!: (draft: SkillRevision) => void;
+    const pending = new Promise<SkillRevision>((resolve) => { finish = resolve; });
+    repository.saveSkillDraft.mockReturnValueOnce(pending);
+    fireEvent.change(await screen.findByRole("textbox", { name: "描述" }), { target: { value: "等待保存" } });
+    if (operation === "publish") {
+      fireEvent.click(screen.getByRole("button", { name: "发布" }));
+      fireEvent.click(within(screen.getByRole("dialog", { name: "发布技能" })).getByRole("button", { name: "发布" }));
+    } else {
+      const start = screen.getByRole("button", { name: "试运行" });
+      await waitFor(() => expect(start).toBeEnabled());
+      fireEvent.click(start);
+    }
+    expect(repository.saveSkillDraft).toHaveBeenCalledOnce();
+    changeContext(operation === "publish" ? repository : { ...repository }, operation !== "publish");
+    expect(screen.queryByRole("dialog", { name: "发布技能" })).not.toBeInTheDocument();
+    await act(async () => finish({ ...skill.currentRevision, id: "old-draft", status: "draft" }));
+    expect(repository.publishSkill).not.toHaveBeenCalled();
+    expect(repository.startSkillDryRun).not.toHaveBeenCalled();
+    expect(onPublished).not.toHaveBeenCalled();
+  });
+
   it("saves current edits before running the draft against the stored sample", async () => {
     const { repository, skill } = setup({ procedure: "Original procedure" });
     const description = await screen.findByRole("textbox", { name: "描述" });

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useScopeKey } from "@/hooks/useScopeKey";
+import { useEffect, useRef, useState } from "react";
 
 import type { OrganizationAdminArea } from "@/application/organization/organizationAdminPath";
 import { OrganizationAdminScopeNav } from "@/components/admin/OrganizationAdminScopeNav";
@@ -71,6 +72,7 @@ export function OrganizationPage({
   ...memberProps
 }: OrganizationPageProps) {
   const administrator = canPerform(memberProps.state.activeRoleId, "users.manage");
+  const profileKey = useScopeKey(organizationActions, memberProps.directoryScope, memberProps.state.currentUserId, administrator, readOnly);
 
   return (
     <div className="organization-page">
@@ -90,7 +92,7 @@ export function OrganizationPage({
         : area === "integrations" ? <div className="skill-section"><IntegrationCredentials repository={credentialRepository} apiMode={apiMode} canView={administrator && canPerform(memberProps.state.activeRoleId, "logs.admin-domains")} canEdit={!readOnly && canPerform(memberProps.state.activeRoleId, "logs.admin-domains")} disabled={false} /></div>
         : area === "projects" ? <OrganizationProjectsPanel client={projectMembershipClient} readOnly={readOnly} search={memberProps.search} onNavigate={memberProps.onNavigate} organizationId={memberProps.directoryScope} />
         : area === "members" ? (membersState || <UserPermissionsPage {...memberProps} readOnly={readOnly} onInvite={invitationActions ? () => memberProps.onNavigate(withOrganizationScope("/organization/invitations?create=1", memberProps.directoryScope)) : undefined} />)
-        : <OrganizationProfile organizationActions={organizationActions} onOrganizationUpdated={onOrganizationUpdated} readOnly={readOnly} administrator={administrator} />}
+        : <OrganizationProfile key={profileKey} organizationActions={organizationActions} onOrganizationUpdated={onOrganizationUpdated} readOnly={readOnly} administrator={administrator} />}
     </div>
   );
 }
@@ -101,7 +103,7 @@ function OrganizationProfile({ organizationActions, onOrganizationUpdated, readO
 }) {
   const [organization, setOrganization] = useState<OrganizationRecord | null>(null);
   const [displayName, setDisplayName] = useState("");
-  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [status, setStatus] = useState<"loading" | "ready" | "error">(organizationActions ? "loading" : "ready");
   const [error, setError] = useState("");
   const [saveError, setSaveError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -109,27 +111,24 @@ function OrganizationProfile({ organizationActions, onOrganizationUpdated, readO
   const [saved, setSaved] = useState(false);
   const nameInput = useRef<InputRef>(null);
 
-  const loadOrganization = useCallback(async () => {
-    if (!organizationActions) {
-      setStatus("ready");
-      return;
-    }
-    setStatus("loading");
-    setError("");
-    try {
-      const next = await organizationActions.getOrganization();
+  const [attempt, setAttempt] = useState(0);
+  const active = useRef(false);
+  useEffect(() => {
+    if (!organizationActions) return;
+    active.current = true;
+    let cancelled = false;
+    void organizationActions.getOrganization().then(next => {
+      if (cancelled) return;
       setOrganization(next);
       setDisplayName(next.name);
       setStatus("ready");
-    } catch (loadError) {
+    }).catch((loadError: unknown) => {
+      if (cancelled) return;
       setError(presentError(loadError, "无法加载组织档案。"));
       setStatus("error");
-    }
-  }, [organizationActions]);
-
-  useEffect(() => {
-    void loadOrganization();
-  }, [loadOrganization]);
+    });
+    return () => { cancelled = true; active.current = false; };
+  }, [organizationActions, attempt]);
 
   async function submitRename() {
     if (!organizationActions || !organization || saving || readOnly || !administrator) {
@@ -147,6 +146,7 @@ function OrganizationProfile({ organizationActions, onOrganizationUpdated, readO
     setSaved(false);
     try {
       const next = await organizationActions.updateOrganization({ name });
+      if (!active.current) return;
       setOrganization(next);
       setDisplayName(next.name);
       setSaved(true);
@@ -168,7 +168,7 @@ function OrganizationProfile({ organizationActions, onOrganizationUpdated, readO
     <DesignProvider><section className="organization-profile" aria-label="组织档案">
       {!administrator ? <p>显示名称由组织管理员维护。</p> : null}
       {status === "loading" ? <SectionSkeleton label="正在加载组织档案" /> : null}
-      {status === "error" ? <SectionError message={error} onRetry={() => void loadOrganization()} /> : null}
+      {status === "error" ? <SectionError message={error} onRetry={() => { setStatus("loading"); setError(""); setAttempt(value => value + 1); }} /> : null}
       {status === "ready" && organizationActions && organization ? (
         <SettingsFormPage label="组织资料" saveLabel="保存组织名称" dirty={dirty} saving={saving} error={saveError}
           onSave={() => void submitRename()} onDiscard={() => {
