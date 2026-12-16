@@ -294,7 +294,9 @@ describe("canonical JSON member removal review", () => {
     expect(within(dialog).getByLabelText("驳回原因")).toHaveValue("需要保留");
     fireEvent.click(within(dialog).getByRole("button", { name: "驳回申请" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(screen.getByRole("article")).toHaveTextContent("已驳回");
+    // Switching to history reloads the detail after the dialog has closed.
+    await waitFor(() => expect(screen.getByRole("article", { name: "JSON 配置文件移除请求详情" }))
+      .toHaveTextContent("已驳回"));
     expect(repo.reviewMemberRemovalRequest).toHaveBeenCalledTimes(2);
   });
 

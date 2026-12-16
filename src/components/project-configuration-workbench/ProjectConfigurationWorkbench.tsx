@@ -14,8 +14,7 @@ import { WorkbenchEffectiveNavigation, WorkbenchEffectivePane } from "./Workbenc
 import { effectivePath, resolveEffectiveRead } from "./workbenchEffectiveView";
 import type { ParameterCatalogRepository } from "@/application/ports/ParameterCatalogRepository";
 import { WorkbenchMemberRemovalDialog } from "./WorkbenchMemberRemovalDialog";
-import { SharedMemberPendingOperations } from "./SharedMemberPendingOperations";
-import { createMemberAdditionIntentClient, type MemberAdditionIntent } from "@/infrastructure/http/memberAdditionIntentClient";
+import { useWorkbenchMemberOperations } from "./useWorkbenchMemberOperations";
 import { useInitialConfigurationDialogs } from "./useInitialConfigurationDialogs";
 import { WorkbenchPlatformBaselineDialog } from "./WorkbenchPlatformBaselineDialog";
 import { WorkbenchDtsProgress } from "./WorkbenchDtsProgress";
@@ -69,7 +68,6 @@ import { WorkbenchInspectorPanel } from "./WorkbenchInspectorPanel";
 import { WorkbenchConfigurationFilesDialog } from "./WorkbenchConfigurationFilesDialog";
 import { WorkbenchCorrectionDialog, type WorkbenchCorrection } from "./WorkbenchCorrectionDialog";
 import { WorkbenchMemberAdditionDialog } from "./WorkbenchMemberAdditionDialog";
-import type { SharedSwitchConflict } from "@wiseeff/dto-schemas";
 import { WorkbenchRevisionGate } from "./WorkbenchRevisionGate";
 import { WorkbenchSourceCanvas } from "./WorkbenchSourceCanvas";
 import { WorkbenchSourceEditingPane } from "./WorkbenchSourceEditingPane";
@@ -130,23 +128,6 @@ export type ProjectConfigurationWorkbenchProject = {
   code: string;
   statusLabel: string;
 };
-
-type SwitchTask = {
-  scope: string;
-  operation?: "remove";
-  reference: { resourceId: string; versionId: string; version: number };
-  draft: { versionId: string; reason: string };
-};
-
-function readSwitchTask(scope: string) {
-  try {
-    const saved = JSON.parse(sessionStorage.getItem(scope) ?? "null") as SwitchTask | null;
-    if (saved?.scope === scope && typeof saved.reference?.resourceId === "string" &&
-        typeof saved.reference.versionId === "string" && typeof saved.reference.version === "number" &&
-        typeof saved.draft?.versionId === "string" && typeof saved.draft.reason === "string") return saved;
-  } catch { /* Recovery drafts are optional and never supply a preview proof. */ }
-  return null;
-}
 
 export type ProjectConfigurationWorkbenchProps = {
   apiClient?: ApiClient;
@@ -586,9 +567,6 @@ export function ProjectConfigurationWorkbench({
   const sourceWorkflowSetReady = !sourceWorkflowSetLoading && membersVerified;
   const canRequestReviewedMemberRemoval = apiMode && sourceWorkflowSetCanonical;
   const canRequestLegacyMemberRemoval = apiMode && allCanonicalJson;
-  const [memberAdditionOpen, setMemberAdditionOpen] = useState(false);
-  const [switchSharedMember,setSwitchSharedMember]=useState<DtsConfigSetMemberFile|null>(null);
-  const [conversionSource,setConversionSource]=useState<{configRevisionId:string;fileId:string;fileVersionId:string;sourceName:string}|undefined>();
   const commandOwner = JSON.stringify([organizationId ?? requestedOrganization, currentUserId, project.id, apiMode, canAdmin, canEdit]);
   const commandScope = JSON.stringify([commandOwner, resolvedOrganizationId]);
   // The first configuration read can supply the organization after the
@@ -624,15 +602,26 @@ export function ProjectConfigurationWorkbench({
     && !selectedMember.platformVersionId && selectedMembers.some(member => member.fileId === selectedMember.fileId)
     && isPluginOverlay(source ?? "");
   const pluginWaiting = hasNoListedRevisions && productOverlaySelected;
+  const refreshMembers = () => {
+    workspaceLoadSession.retryFiles();
+    workspaceLoadSession.retryMembers();
+  };
+  const refreshSources = () => {
+    refreshMembers();
+    workspaceLoadSession.retrySource();
+    workspaceLoadSession.retryStructure();
+  };
+  const refreshWorkspace = () => {
+    refreshSources();
+    setSourceWorkflowReloadToken(value => value + 1);
+    setVersionsReloadToken(value => value + 1);
+  };
   const initialConfiguration = useInitialConfigurationDialogs({
     api: apiClient, sharedClient: sharedDtsiClient, organizationId: resolvedOrganizationId, userId: currentUserId, projectId: project.id,
     configSetId: selectedConfigSet?.id, configName: selectedConfigSet?.name,
     canManage: apiMode && canAdmin && canEdit && resolvedOrganizationId === selectedConfigSet?.organizationId,
     empty: hasNoListedRevisions, search, repository: fileRepository,
-    refreshWorkspace: () => {
-      workspaceLoadSession.retryMembers(); workspaceLoadSession.retryFiles(); workspaceLoadSession.retrySource();
-      workspaceLoadSession.retryStructure(); setVersionsReloadToken(value => value + 1); setSourceWorkflowReloadToken(value => value + 1);
-    },
+    refreshWorkspace,
     onSourceSaved: plugin => showToast(plugin ? "产品 overlay 源码版本已保存，待关联平台基线。" : "已保存新的项目文件版本，可继续预览首条修订。"),
     onPinsSaved: () => showToast("已保存初始化依赖，可继续预览首条修订。")
   });
@@ -648,82 +637,18 @@ export function ProjectConfigurationWorkbench({
   const openPlatform = (fileId?:string) => { if (canManagePlatform) setPlatformDialog({scope:platformScope,fileId}); };
   const openProjectSources = () => {setSourceArchive(undefined); setPlatformDialog(null); setProjectSourceScope(platformScope);};
   const memberTargetMode = platformVersionId ? "platform" : revisionsLoading || revisionGate.error || hasNoListedRevisions ? "initial" : "standalone";
-  const intentClient=useMemo(()=>apiClient&&resolvedOrganizationId&&apiMode?createMemberAdditionIntentClient(apiClient,resolvedOrganizationId):null,[apiClient,resolvedOrganizationId,apiMode]);
-  const [intentRefresh,setIntentRefresh]=useState(0);
-  const [pendingIntentFocus,setPendingIntentFocus]=useState<{projectId:string;configSetId:string}|undefined>();
-  const currentIntent=useRef<MemberAdditionIntent|null>(null);
-  const switchTaskKey=`wiseeff.shared-switch:${currentUserId}:${resolvedOrganizationId}:${project.id}:${selectedConfigSet?.id}`;
-  const [memberAdditionScope,setMemberAdditionScope]=useState("");
-  // The storage key can repeat after A → B → A. A pending registration must
-  // never replace a new operation's intent after the original scope has left.
-  const operationScope = useMemo(() => ({ switchTaskKey, canAdmin, intentClient }), [switchTaskKey, canAdmin, intentClient]);
-  const currentMemberAdditionScope = useRef<typeof operationScope | null>(null);
-  useLayoutEffect(() => {
-    currentMemberAdditionScope.current = operationScope;
-    return () => { currentMemberAdditionScope.current = null; currentIntent.current = null; };
-  }, [operationScope]);
-  const canContinueOperation = useCallback(() =>
-    operationScope.canAdmin && currentMemberAdditionScope.current === operationScope, [operationScope]);
-  const openMemberAddition = useCallback(() => {
-    setMemberAdditionScope(switchTaskKey);
-    setMemberAdditionOpen(true);
-  }, [switchTaskKey, setMemberAdditionOpen]);
-  const [switchOwner, setSwitchOwner] = useState(switchTaskKey);
-  const [switchTask, setSwitchTask] = useState(() => readSwitchTask(switchTaskKey));
-  if (switchOwner !== switchTaskKey) {
-    setSwitchOwner(switchTaskKey);
-    setPendingIntentFocus(undefined);
-    setMemberAdditionOpen(false);
-    setConversionSource(undefined);
-    setSwitchSharedMember(null);
-    setSwitchTask(readSwitchTask(switchTaskKey));
-  }
-  const activeSwitchTask = memberTargetMode === "standalone" && switchTask?.scope === switchTaskKey ? switchTask : null;
-  const saveSwitchTask = useCallback((task: SwitchTask) => {
-    sessionStorage.setItem(switchTaskKey, JSON.stringify(task));
-    setSwitchTask(task);
-  }, [switchTaskKey, setSwitchTask]);
-  const updateSwitchDraft = useCallback((draft: SwitchTask["draft"]) => {
-    setSwitchTask(current => {
-      if (!current || current.scope !== switchTaskKey ||
-          (current.draft.versionId === draft.versionId && current.draft.reason === draft.reason)) return current;
-      return { ...current, draft };
-    });
-  }, [switchTaskKey, setSwitchTask]);
-  useEffect(() => {
-    if (switchTask?.scope !== switchTaskKey) return;
-    try {
-      sessionStorage.setItem(switchTaskKey, JSON.stringify(switchTask));
-    } catch { /* Keep the in-page draft when browser storage is unavailable. */ }
-  }, [switchTask, switchTaskKey]);
-  const dismissSwitchTask=()=>{setMemberAdditionOpen(false);setConversionSource(undefined);setSwitchSharedMember(null);setSwitchTask(null);try{sessionStorage.removeItem(switchTaskKey);}catch{/* Cancellation remains available when browser storage is unavailable. */}};
-  const resumedSwitch=useRef("");
-  useEffect(()=>{
-    if(resumeSwitch && activeSwitchTask && canAdmin && resumedSwitch.current!==switchTaskKey){
-      resumedSwitch.current=switchTaskKey;openMemberAddition();
-    }
-  },[resumeSwitch,activeSwitchTask,canAdmin,switchTaskKey,openMemberAddition]);
-  const recoverSwitch=(location:SharedSwitchConflict,draft:SwitchTask["draft"])=>{
-    const reference=activeSwitchTask?.reference??switchSharedMember?.sharedReference;
-    if(!reference || !selectedConfigSet)return;
-    try{saveSwitchTask({scope:switchTaskKey,...(activeSwitchTask?.operation?{operation:activeSwitchTask.operation}:{}),reference,draft});}catch{toast({tone:"danger",message:"无法保存引用变更任务，请检查浏览器存储后重试。"});return;}
-    setMemberAdditionOpen(false);resumedSwitch.current="";
-    const params=new URLSearchParams({organizationId:resolvedOrganizationId??"",configSet:selectedConfigSet.id,tab:"source",sourceMode:"working",sharedSwitch:"paused"});
-    const usageReturn=resolveSharedDtsiUsageReturnPath(search);if(usageReturn)params.set("returnTo",usageReturn);
-    if(location.fileId&&!location.resourceId)params.set("file",location.fileId);
-    if(location.node)params.set("node",location.node);
-    if(location.property)params.set("property",location.property);
-    if(location.line){params.set("line",String(location.line));setFocusLineOverride(location.line);}
-    const returnPath=`/parameter-admin/projects/${encodeURIComponent(project.id)}/configuration?${params}`;
-    if(location.resourceId && location.versionId){
-      params.set("sharedSwitch","resume");
-      const sharedParams=new URLSearchParams({organization:resolvedOrganizationId??"",resource:location.resourceId,version:location.versionId,
-        tab:location.identity?"recognition":"source",projectContext:`/parameter-admin/projects/${encodeURIComponent(project.id)}/configuration?${params}`});
-      if(location.memberId)sharedParams.set("member",location.memberId);
-      if(location.line)sharedParams.set("line",String(location.line));
-      onNavigate(`/parameter-admin/sources?${sharedParams}`);
-    }else onNavigate(returnPath);
-  };
+  const sharedUsageReturnPath = resolveSharedDtsiUsageReturnPath(search);
+  const memberOperations = useWorkbenchMemberOperations({
+    apiClient, apiMode, canAdmin, currentUserId, organizationId: resolvedOrganizationId,
+    projectId: project.id, configSetId: selectedConfigSet?.id
+  }, {
+    targetMode: memberTargetMode, sourceRevisionId, resumeSwitch, returnTo: sharedUsageReturnPath,
+    onLocate: (path, line) => {
+      if (line) setFocusLineOverride(line);
+      onNavigate(path);
+    },
+    onError: message => toast({ tone: "danger", message }), refreshMembers, refreshSources
+  });
   const candidateFileId = activeCandidate?.fileId;
   const updateFile = useMemo(() => candidateFileId ? projectFiles.find(file => file.id === candidateFileId) : undefined,
     [projectFiles, candidateFileId]);
@@ -1328,7 +1253,6 @@ export function ProjectConfigurationWorkbench({
     setTasksOpen(true);
   }, [structuredEditSession]);
 
-  const sharedUsageReturnPath=resolveSharedDtsiUsageReturnPath(search);
   const workbenchReturnPath = sharedUsageReturnPath ?? withOrganizationScope(
     canAdmin ? resolveParamAdminProjectsReturnPath(search) : `/parameters?project=${encodeURIComponent(project.id)}`,
     requestedOrganization || undefined
@@ -1664,12 +1588,16 @@ export function ProjectConfigurationWorkbench({
 
   return (
     <DesignProvider><section className="configuration-workbench" aria-label="项目配置工作台" ref={workbenchBodyRef}>
-      {intentClient&&canAdmin?<SharedMemberPendingOperations client={intentClient} scope={JSON.stringify([currentUserId,resolvedOrganizationId])} refresh={intentRefresh} focus={pendingIntentFocus} onClearFocus={()=>setPendingIntentFocus(undefined)} onResolved={()=>{workspaceLoadSession.retryFiles();workspaceLoadSession.retryMembers();}}/>:null}
-      {activeSwitchTask && !memberAdditionOpen && canAdmin?<div role="group" aria-label="待重新预览的版本切换">
-        <Button {...actionStyle("outline")} htmlType="button" onClick={openMemberAddition}>{activeSwitchTask.operation==="remove"?"返回移除引用":"返回版本切换"}</Button>
-        <Button {...actionStyle("outline")} htmlType="button" onClick={dismissSwitchTask}>{activeSwitchTask.operation==="remove"?"取消移除引用":"取消版本切换"}</Button>
-        <span>{activeSwitchTask.operation==="remove"?"待移除引用与变更说明已保留；修正生效后重新预览。":"目标版本与变更说明已保留；修正生效后重新预览。"}</span>
-      </div>:null}
+      {memberOperations.pending}
+      {memberOperations.recovery && <div role="group" aria-label="待重新预览的版本切换">
+        <Button {...actionStyle("outline")} htmlType="button" onClick={memberOperations.recovery.resume}>
+          {memberOperations.recovery.remove ? "返回移除引用" : "返回版本切换"}
+        </Button>
+        <Button {...actionStyle("outline")} htmlType="button" onClick={memberOperations.recovery.cancel}>
+          {memberOperations.recovery.remove ? "取消移除引用" : "取消版本切换"}
+        </Button>
+        <span>{memberOperations.recovery.remove ? "待移除引用与变更说明已保留；修正生效后重新预览。" : "目标版本与变更说明已保留；修正生效后重新预览。"}</span>
+      </div>}
       <NavigatorWorkbench
         pageKey={`project-configuration:${project.id}`}
         navigatorLabel={contentTab === "effective" ? "设备树" : "配置导航"}
@@ -1821,8 +1749,7 @@ export function ProjectConfigurationWorkbench({
               visible={canvasMode === "working"} legacyDraftsDirty={sessionDraftsDirty} onOpenLegacyDrafts={() => setTasksOpen(true)}
               onDirtyChange={setSourceBufferDirty} onRefresh={() => {
                 setLocalOverrideDraft(null);
-                workspaceLoadSession.retryFiles(); workspaceLoadSession.retryMembers(); workspaceLoadSession.retrySource();
-                workspaceLoadSession.retryStructure(); setSourceWorkflowReloadToken((value) => value + 1); setVersionsReloadToken((value) => value + 1);
+                refreshWorkspace();
                 if (topologyRepository) void revisionGate.session.load(project.id, selectedConfigSet.id, topologyRepository);
               }} focusSpan={focusSpan} focusLine={focusLineOverride ?? restoredScrollLine}
               findQuery={findQuery} findNextToken={findNextToken} onVisibleLineChange={handleVisibleLineChange}
@@ -1884,7 +1811,7 @@ export function ProjectConfigurationWorkbench({
       {inspectorLevel === "release" ? inspectorPanel : null}
 
       {selectedConfigSet ? <WorkbenchConfigurationFilesDialog
-        open={inspectorOpen && inspectorLevel === "config-set" && !createConfigSetOpen && !memberAdditionOpen}
+        open={inspectorOpen && inspectorLevel === "config-set" && !createConfigSetOpen && !memberOperations.dialog}
         onClose={closeInspector}
         configSet={selectedConfigSet}
         members={selectedMembers}
@@ -1926,15 +1853,12 @@ export function ProjectConfigurationWorkbench({
         onUpdateFile={(fileId) => openInspector("candidates", fileId)}
         onOpenVersions={(fileId) => openInspector("versions", fileId)}
         onAddSourceFile={() => openInspector("candidates")}
-        onCanonicalAdd={apiMode ? () => {dismissSwitchTask();openMemberAddition();} : undefined}
-        onSwitchSharedVersion={apiMode?member=>{setSwitchSharedMember(member);if(member.sharedReference){const task={scope:switchTaskKey,reference:member.sharedReference,draft:{versionId:"",reason:""}};try{saveSwitchTask(task);}catch{setSwitchTask(task);}}openMemberAddition();}:undefined}
-        onRemoveSharedReference={apiMode?member=>{if(member.sharedReference){const task:SwitchTask={scope:switchTaskKey,operation:"remove",reference:member.sharedReference,draft:{versionId:"",reason:""}};try{saveSwitchTask(task);}catch{setSwitchTask(task);}openMemberAddition();}}:undefined}
+        {...memberOperations.actions}
         onSetRoot={apiMode ? member => setSetRootTarget({ member, initialize: hasNoListedRevisions }) : undefined}
         onCorrectConfigSet={correctionClient ? () => setCorrection({ kind: "config", item: selectedConfigSet }) : undefined}
         onCorrectFile={correctionClient ? (kind, member) => setCorrection({
           kind, configSetId: selectedConfigSet.id, fileId: member.fileId, fileName: member.fileName
         }) : undefined}
-        onConvertShared={apiMode&&sourceRevisionId?member=>{if(!member.currentVersionId)return;dismissSwitchTask();setConversionSource({configRevisionId:sourceRevisionId,fileId:member.fileId,fileVersionId:member.currentVersionId,sourceName:member.fileName});openMemberAddition();}:undefined}
         onCreateShared={apiMode && sharedDtsiClient && sourceRevisionId ? member => {
           void runAction("create-shared",async () => {
             if(!member.currentVersionId) throw new Error("请先重新核对配置修订与文件版本。");
@@ -1963,73 +1887,17 @@ export function ProjectConfigurationWorkbench({
           }
           showToast("已保存更正。");
         }} /> : null}
-      {memberAdditionOpen && memberAdditionScope===switchTaskKey && canAdmin && selectedConfigSet
-        && (memberTargetMode === "standalone" || (!switchSharedMember && !conversionSource && !switchTask)) ? <WorkbenchMemberAdditionDialog key={switchTaskKey} projectId={project.id} configSets={configSets}
-        client={additionClient} sharedClient={sharedDtsiClient}
-        initialTargetMode={memberTargetMode} topologyRepository={topologyRepository}
-        canContinueOperation={canContinueOperation}
-        switchReference={activeSwitchTask?.operation==="remove"?undefined:activeSwitchTask?.reference??switchSharedMember?.sharedReference}
-        removeReference={activeSwitchTask?.operation==="remove"?activeSwitchTask.reference:undefined}
-        conversionSource={conversionSource}
-        preserveUncertain={Boolean(activeSwitchTask||switchSharedMember)} onUncertainDismiss={()=>{dismissSwitchTask();setIntentRefresh(value=>value+1);workspaceLoadSession.retryFiles();workspaceLoadSession.retryMembers();workspaceLoadSession.retrySource();workspaceLoadSession.retryStructure();toast({tone:"danger",message:"应用结果尚未确认，请核对项目配置后再操作。"});}}
-        onOperationStart={apiMode ? async (_operation, registrationId, targetConfigSetId) => {
-          if (!intentClient || !canContinueOperation()) throw new Error("Missing operation scope");
-          let registered: MemberAdditionIntent;
-          try {
-            registered = await intentClient.register(project.id, targetConfigSetId, registrationId);
-            if (registered.projectId !== project.id || registered.configSetId !== targetConfigSetId) throw new Error("Mismatched operation target");
-          } catch (error) {
-            if (canContinueOperation()) {
-              setPendingIntentFocus({ projectId: project.id, configSetId: targetConfigSetId });
-              setIntentRefresh(value => value + 1);
-            }
-            throw error;
-          }
-          if (!canContinueOperation()) throw new Error("Operation scope changed");
-          if (registered.status === "stopped" || registered.status === "applied" && !registered.result) {
-            setIntentRefresh(value => value + 1);
-            return { resolved: registered.status };
-          }
-          currentIntent.current = registered;
-          return registered.clientMutationId;
-        } : undefined}
-        checkPending={apiMode ? async configSetId => {
-          if (!intentClient || !canContinueOperation()) throw new Error("Missing operation scope");
-          const result = await intentClient.target(project.id, configSetId);
-          if (!canContinueOperation()) throw new Error("Operation scope changed");
-          if (result.total) {
-            setPendingIntentFocus({ projectId: project.id, configSetId });
-            setIntentRefresh(value => value + 1);
-          }
-          return result.total > 0;
-        } : undefined}
-        onOperationResolved={() => {
-          const done = currentIntent.current;
-          if (done && intentClient && canContinueOperation()) {
-            void intentClient.acknowledge(done).catch(() => {}).finally(() => {
-              if (canContinueOperation()) setIntentRefresh(value => value + 1);
-            });
-          }
-        }}
-        onDefinitiveRejection={async () => {
-          const current = currentIntent.current;
-          if (!current || !intentClient || !canContinueOperation()) throw new Error("Missing operation");
-          const stopped = await intentClient.stop(current);
-          if (!canContinueOperation() || stopped.status === "pending") throw new Error("Unconfirmed operation");
-          if (stopped.status === "stopped") await intentClient.acknowledge(stopped);
-          if (canContinueOperation()) setIntentRefresh(value => value + 1);
-          return stopped.status;
-        }}
-        switchDraft={activeSwitchTask?.draft} onSwitchDraftChange={updateSwitchDraft} onRecoverSwitch={recoverSwitch}
-        projectRoot={projectRoot}
+      {memberOperations.dialog && selectedConfigSet ? <WorkbenchMemberAdditionDialog
+        key={memberOperations.dialogKey}
+        {...memberOperations.dialog}
+        projectId={project.id} configSets={configSets} initialConfigSetId={selectedConfigSet.id}
+        client={additionClient} sharedClient={sharedDtsiClient} topologyRepository={topologyRepository}
         catalogRepository={memberRemovalRepository} fileRepository={fileRepository}
-        initialConfigSetId={selectedConfigSet.id} availableFiles={ungroupedFiles} onDismiss={()=>{if(activeSwitchTask?.operation==="remove"){workspaceLoadSession.retryFiles();workspaceLoadSession.retryMembers();}dismissSwitchTask();}}
+        projectRoot={projectRoot} availableFiles={ungroupedFiles}
         onApplied={(configSetId, fileId) => {
-          if (!canContinueOperation()) return;
+          if (!memberOperations.dialog?.canContinueOperation()) return;
           if (configSetId === selectedConfigSet.id) refreshComposition();
-          dismissSwitchTask(); setInspectorOpen(false); workspaceLoadSession.retryFiles(); workspaceLoadSession.retryMembers();
-          workspaceLoadSession.retrySource(); workspaceLoadSession.retryStructure(); setSourceWorkflowReloadToken((value) => value + 1);
-          setVersionsReloadToken((value) => value + 1);
+          memberOperations.finish(); setInspectorOpen(false); refreshWorkspace();
           if (topologyRepository) void revisionGate.session.load(project.id, configSetId, topologyRepository);
           onNavigate(formatWorkbenchPath(project.id, canvasSearch, { configSet: configSetId, file: fileId, inspector: null,
             sourceMode: null, version: null, candidate: null, baseline: null, node: null, property: null }));
@@ -2137,8 +2005,9 @@ export function ProjectConfigurationWorkbench({
         drafts={projectSourceClient} savedDraft={platformDialog.draft} suggestedPlatformId={platformDialog.suggestedPlatformId}
         onProjectSources={openProjectSources}
         onDismiss={()=>setPlatformDialog(null)}
-        onApplied={()=>{setPlatformDialog(null);onPlatformApplied?.();refreshComposition();workspaceLoadSession.retryMembers();workspaceLoadSession.retryFiles();workspaceLoadSession.retrySource();
-          workspaceLoadSession.retryStructure();setSourceWorkflowReloadToken(value=>value+1);setVersionsReloadToken(value=>value+1);loadRevisions();}} /> : null}
+        onApplied={() => {
+          setPlatformDialog(null); onPlatformApplied?.(); refreshComposition(); refreshWorkspace(); loadRevisions();
+        }} /> : null}
       {setRootTarget && selectedConfigSet && !platformVersionId && setRootTarget.member.configSetId === selectedConfigSet.id ? <WorkbenchSetRootDialog projectId={project.id} configSetId={selectedConfigSet.id}
         initialize={setRootTarget.initialize}
         editingPins={initialConfiguration.pinsOpen}
@@ -2150,9 +2019,7 @@ export function ProjectConfigurationWorkbench({
         client={additionClient}
         fileId={setRootTarget.member.fileId} fileName={setRootTarget.member.fileName} onDismiss={() => setSetRootTarget(null)}
         onApplied={() => {
-          setSetRootTarget(null); refreshComposition(); workspaceLoadSession.retryMembers(); workspaceLoadSession.retryFiles();
-          workspaceLoadSession.retrySource(); workspaceLoadSession.retryStructure();
-          setSourceWorkflowReloadToken((value) => value + 1); setVersionsReloadToken((value) => value + 1);
+          setSetRootTarget(null); refreshComposition(); refreshWorkspace();
           if (topologyRepository) void revisionGate.session.load(project.id, selectedConfigSet.id, topologyRepository);
         }} /> : null}
       {memberRemovalTarget && selectedConfigSet ? <WorkbenchMemberRemovalDialog
@@ -2165,11 +2032,8 @@ export function ProjectConfigurationWorkbench({
         onApplied={() => {
           setMemberRemovalTarget(null);
           refreshComposition();
-          workspaceLoadSession.retryMembers();
-          workspaceLoadSession.retryFiles();
+          refreshSources();
           setSourceWorkflowReloadToken((value) => value + 1);
-          workspaceLoadSession.retrySource();
-          workspaceLoadSession.retryStructure();
         }}
       /> : null}
       {reviewedMemberRemovalTarget && selectedConfigSet ? <CanonicalMemberRemovalSubmitDialog projectId={project.id}

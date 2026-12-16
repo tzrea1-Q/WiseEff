@@ -2,13 +2,23 @@ import { describe, expect, it, vi } from "vitest";
 import { initialState } from "@/infrastructure/mock/prototypeState";
 import type { ReviewInboxRow } from "./ReviewInbox";
 import { indexLegacyReviewParameters } from "./legacyReviewIndex";
-import { indexReviewParameters, reviewProjectLabels } from "./reviewQueueModel";
+import { indexReviewParameters, matchBatchRequests, reviewProjectLabels } from "./reviewQueueModel";
 
 const first = { ...initialState.parameters[0], id: "shared", projectId: "a", module: "充电" };
 const second = { ...first, projectId: "b" };
 const duplicate = { ...first, name: "第二条" };
 
 describe("review metadata lookups", () => {
+  it("reuses unfiltered candidates and matches only legacy rows without parsing IDs", () => {
+    const candidates = [{ id: "r1" }, { id: "r2" }, { id: "r3" }, { id: "r4" }];
+    expect(matchBatchRequests(candidates, null)).toBe(candidates);
+    expect(matchBatchRequests(candidates, [])).toEqual([]);
+    expect(matchBatchRequests(candidates, [
+      { kind: "source", id: "r1" }, { kind: "legacy", id: "r4" },
+      { kind: "legacy", id: "r2\nr3" }, { kind: "legacy", id: "r2" }
+    ])).toEqual([candidates[1], candidates[3]]);
+  });
+
   it("skips unrelated parameters and preserves first matching legacy records", () => {
     const unrelated = { ...first, id: "other" };
     const lookup = indexLegacyReviewParameters([first, second, duplicate, unrelated], [{ parameterId: first.id }]);

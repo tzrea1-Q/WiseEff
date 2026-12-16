@@ -62,7 +62,7 @@
   max-width: 100%;
   max-height: min(980px, calc(100dvh - 48px));
   overflow: hidden;
-  border-radius: 18px;
+  border-radius: var(--radius-surface-lg);
   background: var(--surface);
   box-shadow: 0 24px 80px color-mix(in srgb, var(--text) 24%, transparent);
   display: grid;
@@ -492,7 +492,7 @@
 }
 
 .parameter-diff-summary__card[data-side="base"] {
-  border-color: rgba(248, 113, 113, 0.34);
+  border-color: color-mix(in srgb, var(--red-400) 34%, transparent);
   background: #fff7f7;
 }
 

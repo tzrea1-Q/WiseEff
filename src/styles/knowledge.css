@@ -24,12 +24,12 @@
 }
 
 .knowledge-markdown-preview p {
-  margin: 0.4em 0;
+  margin: var(--space-prose-paragraph) 0;
 }
 
 .knowledge-markdown-preview ul,
 .knowledge-markdown-preview ol {
-  margin: 0.4em 0;
+  margin: var(--space-prose-paragraph) 0;
   padding-left: 1.4em;
 }
 
@@ -42,7 +42,7 @@
 }
 
 .knowledge-markdown-preview blockquote {
-  margin: 0.5em 0;
+  margin: var(--space-prose-block) 0;
   padding: 0.25em 0.8em;
   border-left: 3px solid var(--app-border, var(--border-strong));
   color: var(--app-muted, var(--text-muted));
@@ -57,7 +57,7 @@
 }
 
 .knowledge-markdown-preview pre {
-  margin: 0.5em 0;
+  margin: var(--space-prose-block) 0;
   padding: 0.7em 0.9em;
   border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--text) 6%, transparent);

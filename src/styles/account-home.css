@@ -415,7 +415,7 @@
 }
 
 .entry-card h2 {
-  margin: 34px 0 var(--space-2);
+  margin: calc(var(--space-8) + var(--space-0-5)) 0 var(--space-2);
   font-size: 22px;
 }
 
@@ -429,13 +429,13 @@
   display: grid;
   grid-template-columns: minmax(340px, 0.9fr) minmax(520px, 1.1fr);
   align-items: stretch;
-  gap: 26px;
+  gap: calc(var(--space-6) + var(--space-0-5));
   padding: var(--space-8);
   color: #ebf1ff;
   background:
     linear-gradient(145deg in srgb, color-mix(in srgb, var(--navy-ink) 98%, transparent), rgba(37, 49, 67, 0.98) 52%, rgba(0, 80, 104, 0.96)),
     var(--navy-ink);
-  border-radius: 18px;
+  border-radius: var(--radius-surface-lg);
   box-shadow: 0 20px 42px rgba(37, 49, 67, 0.18);
   overflow: hidden;
   scroll-margin-top: calc(var(--topbar-height) + 18px);
@@ -473,7 +473,7 @@
 .ai-scenario-slide h3 {
   margin: 0;
   color: var(--primary-foreground);
-  font-size: 23px;
+  font-size: var(--text-landing-subhead);
   line-height: 1.25;
 }
 

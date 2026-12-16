@@ -94,7 +94,7 @@
   width: calc(100% - 48px);
   padding: var(--space-3) var(--space-3-5);
   background: var(--shell-sidebar-bg);
-  border: 1px solid rgba(115, 118, 133, 0.2);
+  border: var(--stroke-hairline) solid color-mix(in srgb, var(--feedback-outline) 20%, transparent);
   border-radius: var(--radius-md);
 }
 
@@ -230,7 +230,7 @@
   margin: 0;
   padding: var(--space-4) var(--space-6) var(--space-6);
   overflow: hidden;
-  border-top: 1px solid rgba(115, 118, 133, 0.18);
+  border-top: var(--stroke-hairline) solid color-mix(in srgb, var(--feedback-outline) 18%, transparent);
 }
 
 .empty-state {

@@ -422,7 +422,7 @@
   }
 
   .dark-ai-band h2 {
-    font-size: 23px;
+    font-size: var(--text-landing-subhead);
   }
 
   .ai-scenario-slide {

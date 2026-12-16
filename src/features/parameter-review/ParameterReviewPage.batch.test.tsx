@@ -223,6 +223,28 @@ describe("ParameterReviewPage batch advance", () => {
     expect(armed.textContent).not.toContain("（0 项）");
   });
 
+  it("selects across matching pages and excludes hidden requests from the confirmation", () => {
+    const state = hardwareCommitterState();
+    const changeRequests = Array.from({ length: 64 }, (_, i) => ({
+      ...state.changeRequests[0], id: `request-${i}`, title: `${i < 53 ? "电流" : "电压"}变更 ${i}`,
+      status: "硬件Committer检视" as const
+    }));
+    renderReview({ ...state, changeRequests });
+    const search = screen.getByRole("searchbox", { name: "搜索审阅请求" });
+    const filter = (value: string) => fireEvent.change(search, { target: { value } });
+    filter("电流变更");
+    fireEvent.click(screen.getByRole("checkbox", { name: "全选可批量通过的变更" }));
+    expect(screen.getByRole("button", { name: "批量通过（53 项）" })).toBeEnabled();
+    filter("电压变更");
+    expect(screen.queryByRole("toolbar", { name: "批量审阅操作" })).not.toBeInTheDocument();
+    filter("");
+    expect(screen.getByRole("checkbox", { name: "全选可批量通过的变更" })).toBePartiallyChecked();
+    filter("电流变更 52");
+    fireEvent.click(screen.getByRole("button", { name: "批量通过（1 项）" }));
+    const dialog = screen.getByRole("dialog", { name: "确认批量通过" });
+    expect(within(dialog).getByRole("button", { name: "通过 1 项" })).toBeEnabled();
+  });
+
   it("keeps the selected request and URL while toggling a different row through its checkbox label", () => {
     renderReview(hardwareCommitterState());
     const table = screen.getByRole("table", { name: "审阅队列" });

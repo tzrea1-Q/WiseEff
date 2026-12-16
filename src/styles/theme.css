@@ -26,6 +26,7 @@
   --text-lg: 16px;
   --text-xl: 20px;
   --text-2xl: 24px;
+  --text-landing-subhead: 23px;
   /* Relative text in editors and topology views follows the user's root size. */
   --text-rem-xs: 0.6875rem;
   --text-rem-sm: 0.75rem;
@@ -76,6 +77,7 @@
   --neutral-600: #475569;
   --navy-ink: #101c2d;
   --navy-muted: #5a6b82;
+  --feedback-outline: #737685;
   --canvas-blue: #edf4ff;
   --canvas-selection: #eef4ff;
   --canvas-accent-border: #b2c5ff;
@@ -89,6 +91,7 @@
   --amber-100: #fef3c7;
   --amber-700: #b45309;
   --amber-800: #92400e;
+  --red-400: #f87171;
   --red-700: #b42318;
   --red-900: #7f1d1d;
 
@@ -161,6 +164,9 @@
   --space-tight-2-5: calc(var(--space-2-5) - var(--stroke-hairline));
   --space-tight-3: calc(var(--space-3) - var(--stroke-hairline));
   --space-tight-3-5: calc(var(--space-3-5) - var(--stroke-hairline));
+  /* Markdown spacing follows the local font size. */
+  --space-prose-paragraph: 0.4em;
+  --space-prose-block: 0.5em;
   --control-height-sm: 28px;
   --control-height-md: var(--space-8);
   --control-height-lg: 36px;
@@ -186,7 +192,8 @@
   --radius-detail: 4px;
   --radius-inner-md: calc(var(--radius-md) - var(--stroke-hairline));
   --radius-inner-card: calc(var(--radius-card) - var(--stroke-hairline));
-  --radius-message: 18px;
+  --radius-surface-lg: 18px;
+  --radius-message: var(--radius-surface-lg);
   --radius-sm: 6px;
   --radius-md: 8px;
   --radius-lg: 12px;

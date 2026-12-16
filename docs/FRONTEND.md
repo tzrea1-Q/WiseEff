@@ -801,6 +801,8 @@ The review queue searches and selects across all matching rows. Its first nonemp
 
 With IntersectionObserver, the review queue mounts the first 12 rows. As the user approaches the end, it adds evenly sized batches of at most 10 rows. A full page grows to 22, 32, 41 and 50 rows. Keyboard navigation and deep links mount a destination immediately. A button can reveal the rest manually. Browsers without the observer mount the whole page. Measure each append, total time to the last row and clearing the search. Check focus across the page boundary.
 
+Keep batch actions in sync with the filtered result across pages. Only eligible legacy requests can be selected. Reuse the page’s row elements on append and defer project path formatting until each row mounts.
+
 Index only parameter IDs referenced by legacy review requests. An explicit project ID must match that project. Only requests without a project may use the first matching parameter across projects. Build queue detail and module indexes on demand. Collapsing filters unmounts their controls but preserves the applied criteria.
 
 Keep progressive mounting inside the queue table. The inbox test checks that expanding from 12 to 50 rows renders only the 38 additional row titles and does not rerender the selected detail. Keyboard navigation reuses the selected index in the full filtered result. The tab panel test checks that focus discovery skips inactive subtrees and stops at the first reachable control. These tests constrain work independently of CI machine speed. Use paired production builds for latency comparisons.

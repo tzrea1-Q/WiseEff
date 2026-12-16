@@ -4,6 +4,17 @@ import type { ReviewInboxRow } from "./ReviewInbox";
 
 type Parameter = PrototypeState["parameters"][number];
 
+// Approval order comes from the authorized requests, not the queue's date sort.
+// An unfiltered pending view already contains every candidate.
+export function matchBatchRequests<T extends { id: string }>(
+  candidates: T[], filtered: readonly Pick<ReviewInboxRow, "id" | "kind">[] | null
+) {
+  if (!filtered || !candidates.length) return candidates;
+  const ids = new Set<string>();
+  for (const row of filtered) if (row.kind === "legacy") ids.add(row.id);
+  return candidates.filter(request => ids.has(request.id));
+}
+
 function projectParameters() {
   const list: Parameter[] = [];
   let ids: Map<string, Parameter> | undefined;

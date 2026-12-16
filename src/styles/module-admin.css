@@ -956,12 +956,12 @@
 }
 
 .param-admin-shell .dropdown-item--danger:disabled {
-  color: rgba(180, 35, 24, 0.45);
+  color: color-mix(in srgb, var(--red-700) 45%, transparent);
   cursor: not-allowed;
 }
 
 .param-admin-shell .dropdown-item--danger:not(:disabled):hover {
-  background: rgba(180, 35, 24, 0.08);
+  background: color-mix(in srgb, var(--red-700) 8%, transparent);
 }
 
 .param-admin-module-parameters-row td {
