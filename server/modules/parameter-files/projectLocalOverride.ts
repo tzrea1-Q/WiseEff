@@ -16,7 +16,7 @@ import { DefinitionRevisionId, ParameterDefinitionId } from "../parameter-catalo
 import { checkDtsPropertyValue } from "./catalogDtsProperties";
 import { appendProjectParameter, nextOverlayFragment, writableParameterFile } from "./canonicalProjectOverlay";
 import { findCurrentSourceBindingId, readOwnedCurrentBinding, loadOwnedProjectValueSourcePin } from "../parameter-bindings/values";
-import { assertTrustedSensitiveNodeWriteAllowed } from "../parameter-kernel/sensitiveNode";
+import { assertTrustedRevisionNodesAllowed } from "../parameter-kernel/sensitiveNode";
 import { canonicalizeLogicalNodeCompatible } from "../parameter-topology/writeLock";
 import { requireCanonicalUserInvocation, type CanonicalSourceSecurityContext } from "./canonicalSource";
 import type { z } from "zod";
@@ -27,12 +27,13 @@ export async function assertProjectSourceOperationSensitiveWrites(db: Database, 
   nodes: Iterable<readonly [string, string | null]>, input: { projectId: string; nodePath?: string; subtree?: boolean },
   security: CanonicalSourceSecurityContext) {
   const prefix = input.nodePath === "/" ? "/" : `${input.nodePath}/`;
+  const selected = [];
   for (const [nodePath, compatible] of nodes) {
     if (input.nodePath && nodePath !== input.nodePath && (!input.subtree || !nodePath.startsWith(prefix))) continue;
-    await assertTrustedSensitiveNodeWriteAllowed(db, auth, { organizationId: parameterOrganizationId(auth), projectId: input.projectId,
-      nodePath, sourcePath: { kind: "node-locator", value: nodePath }, compatible: canonicalizeLogicalNodeCompatible(compatible),
-      compatibleIsAuthoritative: true, invocation: security.invocation, requestId: security.requestId, refusalSink: security.refusalSink });
+    selected.push({ nodeLocator: nodePath, compatible: canonicalizeLogicalNodeCompatible(compatible) });
   }
+  await assertTrustedRevisionNodesAllowed(db, auth, { organizationId: parameterOrganizationId(auth), projectId: input.projectId,
+    invocation: security.invocation, requestId: security.requestId, refusalSink: security.refusalSink }, selected);
 }
 
 /** Prepare an ordinary project source draft. Existing candidate/review/apply owns every durable write. */

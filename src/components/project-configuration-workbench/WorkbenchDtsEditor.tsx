@@ -40,6 +40,7 @@ export type WorkbenchDtsEditorProps = {
   initialVisibleLine?: number;
   resetKey?: string | number;
   readOnly: boolean;
+  highlightDiff?: boolean;
   ariaLabel?: string;
   className?: string;
   focusSpan?: DtsViewerFocusSpan | null;
@@ -75,6 +76,19 @@ type EditorSession = {
 export type WorkbenchDtsEditorSessions = Map<string, EditorSession>;
 
 const focusedRange = StateEffect.define<{ from: number; to: number } | null>();
+const diffLines = EditorView.decorations.compute(["doc"], ({ doc }) => {
+  const added = Decoration.line({ class: "project-dts-diff-add" });
+  const removed = Decoration.line({ class: "project-dts-diff-remove" });
+  const lines = [];
+  let from = 0;
+  for (const line of doc.iterLines()) {
+    if (line.startsWith("+") && !line.startsWith("+++ ")) lines.push(added.range(from));
+    if (line.startsWith("-") && !line.startsWith("--- ")) lines.push(removed.range(from));
+    from += line.length + 1;
+  }
+  return Decoration.set(lines);
+});
+
 const focusDecoration = StateField.define<DecorationSet>({
   create: () => Decoration.none,
   update(value, transaction) {
@@ -291,6 +305,7 @@ export const WorkbenchDtsEditor = forwardRef<WorkbenchDtsEditorHandle, Workbench
           lineNumbers(), highlightActiveLineGutter(), highlightActiveLine(), drawSelection(), history(),
           dtsEditorLanguage, dtsEditorFolding, foldGutter(), bracketMatching(), indentOnInput(), syntaxHighlighting(highlighting),
           focusDecoration, search({ top: true }),
+          ...(initial.highlightDiff ? [diffLines] : []),
           keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, ...foldKeymap, indentWithTab]),
           runtime.of(runtimeExtensions())
         ]

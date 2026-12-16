@@ -337,13 +337,15 @@ export async function inspectSourceRevision(tx: Database, storage: ObjectStore, 
     // deleted siblings on that same historical identity are restored.
     restorationNodes: [...retainedNodes, ...sourceRestorationNodes(anchors)] });
   const sourceProperties: SourceRevisionNewProperty[] = [];
+  const byLocator = new Map(continuity.nodes.map(row => [row.nodeLocator, row]));
+  const byLogicalId = new Map(continuity.nodes.map(row => [row.logicalNodeId, row]));
   if (snapshot) for (const node of resolved.effective.nodesByLocator.values()) {
     if (node.deleted) continue;
     const compatible = node.properties.get("compatible");
     const subject = resolveObservedSubject(snapshot, { compatibles: parseCompatibles(compatible && !compatible.deleted ? compatible.rawText : null), nodeName: node.name,
       ownerCompatibles: nearestAncestorCompatibles(resolved.effective.nodesByLocator, node.nodeLocator) });
     if (!subject || !registered.has(subject.subjectId) || !ownerActive(subject.subjectId)) continue;
-    const logical = continuity.nodes.find((row) => row.nodeLocator === node.nodeLocator)!;
+    const logical = byLocator.get(node.nodeLocator)!;
     for (const [propertyName, property] of node.properties) {
       if (property.deleted || isStructuralPropertyKey(propertyName)) continue;
       const definition = snapshot.getDefinition({ subjectId: CatalogSubjectId(subject.subjectId), propertyKey: PropertyKey(propertyName) });
@@ -360,6 +362,17 @@ export async function inspectSourceRevision(tx: Database, storage: ObjectStore, 
   }
   const projectImpact = previous ? projectSourceImpact({ before: previous.effective.nodesByLocator,
     after: resolved.effective.nodesByLocator, definitions: sourceProperties }) : undefined;
+  const constraintIssues: Array<{ severity: "error"; code: string; message: string }> = [];
+  const validateProperty = (revision: Parameters<typeof assertCanonicalValueConstraints>[0],
+    payload: Parameters<typeof assertCanonicalValueConstraints>[1], locator: string, name: string) => {
+    try {
+      assertCanonicalValueConstraints(revision, payload, true);
+    } catch (error) {
+      if (!projectImpact || !(error instanceof ApiError) || error.details.reason !== "definition-value-constraint") throw error;
+      if (constraintIssues.length < 100) constraintIssues.push({ severity: "error", code: "definition-value-constraint",
+        message: `${locator} · ${name} 不符合参数定义。 ${error.details.constraintMessage ?? ""}`.trim() });
+    }
+  };
   const cohort: SourceRevisionCohort[] = [];
   const excludedBindings: ExcludedSourceBinding[] = [];
   const resumptions: SourceRevisionProof["resumptions"] = [];
@@ -417,7 +430,7 @@ export async function inspectSourceRevision(tx: Database, storage: ObjectStore, 
     if (!pin.logicalNodeId || typeof pin.locator.propertyName !== "string" || pin.locator.kind !== "dts-property") {
       conflict("A current DTS Binding has unsupported provenance.");
     }
-    const logical = continuity.nodes.find((row) => row.logicalNodeId === pin.logicalNodeId);
+    const logical = byLogicalId.get(pin.logicalNodeId);
     const node = logical ? resolved.effective.nodesByLocator.get(logical.nodeLocator) : undefined;
     const property = node?.properties.get(pin.locator.propertyName);
     const originMember = rows.find((row) => row.sourceName === property?.sourceChain.at(-1)?.fileName);
@@ -446,7 +459,7 @@ export async function inspectSourceRevision(tx: Database, storage: ObjectStore, 
     if (priorRequestId) resumptions.push({ bindingId: entry.bindingId, priorRequestId });
     if (source) {
       // Existing Bindings retain their pinned revision, never migrate to a newly selected Definition implicitly.
-      assertCanonicalValueConstraints(definition.revision, source.payload, true);
+      validateProperty(definition.revision, source.payload, node!.nodeLocator, source.propertyName);
       if (priorRequestId || !sameSourceRevision(old.value.payload, source.payload) || source.fileId !== pin.fileId) targets.push({
         bindingId: entry.bindingId, action: "set", payload: source.payload, afterFileId: source.fileId, propertyName: source.propertyName
       });
@@ -478,7 +491,12 @@ export async function inspectSourceRevision(tx: Database, storage: ObjectStore, 
     const definition = snapshot!.getDefinitionRevision({ definitionId: ParameterDefinitionId(property.definitionId),
       revisionId: DefinitionRevisionId(property.definitionRevisionId) });
     if (definition.status !== "found") conflict("New source property Definition is unavailable.");
-    assertCanonicalValueConstraints(definition.revision, property.payload, true);
+    validateProperty(definition.revision, property.payload, property.nodeLocator, property.propertyName);
+  }
+  if (constraintIssues.length) {
+    throw new ApiError("VALIDATION_FAILED", "请修正不符合驱动定义的参数。", {
+      reason: "definition-value-constraint", diagnostics: constraintIssues
+    });
   }
   const members = rows.map(({ memberId, fileId, fileVersionId, sourceName, format, role, sortOrder, checksum, sizeBytes }) =>
     ({ memberId, fileId, fileVersionId, sourceName, format, role, sortOrder, checksum, sizeBytes }));

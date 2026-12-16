@@ -41651,6 +41651,12 @@
                   "source_revision"
                 ]
               },
+              "projectSourceEdit": {
+                "type": "boolean",
+                "enum": [
+                  true
+                ]
+              },
               "localOverride": {
                 "type": "object",
                 "properties": {
@@ -92681,6 +92687,63 @@
                       "parameterChanges",
                       "nodeAdditions",
                       "nodeRemovals"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "projectImpact": {
+                    "type": "object",
+                    "properties": {
+                      "totalChanges": {
+                        "type": "number"
+                      },
+                      "unmatchedParameters": {
+                        "type": "number"
+                      },
+                      "changes": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "nodeLocator": {
+                              "type": "string"
+                            },
+                            "propertyName": {
+                              "type": "string"
+                            },
+                            "definitionId": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "node",
+                                "parameter",
+                                "structural",
+                                "status"
+                              ]
+                            },
+                            "action": {
+                              "type": "string",
+                              "enum": [
+                                "add",
+                                "remove",
+                                "change"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "nodeLocator",
+                            "kind",
+                            "action"
+                          ],
+                          "additionalProperties": false
+                        }
+                      }
+                    },
+                    "required": [
+                      "totalChanges",
+                      "unmatchedParameters",
+                      "changes"
                     ],
                     "additionalProperties": false
                   },

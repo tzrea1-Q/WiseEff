@@ -319,15 +319,22 @@ export function DtsParameterWorkbench({
   const [sourceSession] = useState(() => createSourceEditSession());
   const [editorSessions] = useState<WorkbenchDtsEditorSessions>(() => new Map());
   const [sourceDirty, setSourceDirty] = useState(false);
+  const sourceFlushRef = useRef<(() => void) | null>(null);
   useEffect(() => {
     reportUnsavedParameterWork("project-dts-source", Number(sourceDirty));
     return () => clearUnsavedParameterWork("project-dts-source");
   }, [sourceDirty]);
   useEffect(() => {
-    const flush = () => { void sourceSession.flush(); };
-    window.addEventListener("beforeunload", flush);
-    return () => { window.removeEventListener("beforeunload", flush); flush(); };
-  }, [sourceSession]);
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      if (!sourceDirty) return;
+      sourceFlushRef.current?.();
+      void sourceSession.flush();
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", beforeUnload);
+    return () => { window.removeEventListener("beforeunload", beforeUnload); void sourceSession.flush(); };
+  }, [sourceSession, sourceDirty]);
   const resultsId = useId();
   const [selectedBindingId, setSelectedBindingId] = useState<string | null>(null);
   const [uncontrolledSelectedBindingIds, setUncontrolledSelectedBindingIds] = useState<Set<string>>(new Set());
@@ -833,7 +840,7 @@ export function DtsParameterWorkbench({
                 repository={primaryEditor.repository} canEdit={canEdit && primaryEditor.ready} canDirectApply={false}
                 visible legacyDraftsDirty={primaryEditor.hasDrafts || localChangeCount > 0}
                 onOpenLegacyDrafts={() => { remotePage?.onLoadAll(); setResultsMode("parameters"); }}
-                onDirtyChange={setSourceDirty} onRefresh={primaryEditor.refresh}
+                onDirtyChange={setSourceDirty} onRefresh={primaryEditor.refresh} flushRef={sourceFlushRef}
                 focusSpan={null} focusLine={(focusBindingSource ? sourceRow?.sourceLine : moduleFocusLine) ?? null}
                 findQuery={dtsFindQuery} findNextToken={findNextToken} onFindStatusChange={setFindStatus}
                 onVisibleLineChange={() => {}}

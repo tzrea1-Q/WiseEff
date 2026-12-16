@@ -33,6 +33,8 @@
 .workbench-source-editing__toolbar > [role="status"] { font-size: var(--text-xs); color: var(--configuration-source-text-muted); }
 .workbench-source-editing__actions { display: flex; gap: var(--space-2); margin-left: auto; }
 .workbench-source-editing__notice { margin: 0; padding: var(--space-2) var(--space-3); font-size: var(--text-sm); }
+.workbench-source-editing__request { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.workbench-source-editing__request a { color: var(--primary); text-decoration: underline; }
 .workbench-source-save-dialog {
   display: flex;
   flex-direction: column;
@@ -239,3 +241,5 @@
 }
 .workbench-platform-diagnostics details > ul { margin: var(--space-2) 0 0 var(--space-4); }
 .workbench-platform-diagnostics code { color: var(--text-muted); }
+.workbench-dts-editor .cm-line.project-dts-diff-add { background: color-mix(in srgb, var(--success) 14%, transparent); }
+.workbench-dts-editor .cm-line.project-dts-diff-remove { background: color-mix(in srgb, var(--danger) 14%, transparent); }

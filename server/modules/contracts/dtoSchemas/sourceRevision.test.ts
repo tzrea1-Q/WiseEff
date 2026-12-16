@@ -36,6 +36,8 @@ describe("whole-source public contracts", () => {
     expect(createParameterFileCandidateRequestSchema.parse(legacy)).toEqual(legacy);
     const source = { ...legacy, fileId: "file", intent: "source_revision", expectedCurrentVersionId: "v1", expectedConfigRevisionId: "revision", clientMutationId: "mutation" };
     expect(createParameterFileCandidateRequestSchema.safeParse(source).success).toBe(true);
+    expect(createParameterFileCandidateRequestSchema.parse({ ...source, projectSourceEdit: true })).toMatchObject({ projectSourceEdit: true });
+    expect(createParameterFileCandidateRequestSchema.safeParse({ ...source, projectSourceEdit: { authorUserId: "other" } }).success).toBe(false);
     for (const field of ["fileId", "expectedCurrentVersionId", "expectedConfigRevisionId", "clientMutationId"]) {
       const missing: Record<string, unknown> = { ...source };
       delete missing[field];
@@ -47,6 +49,9 @@ describe("whole-source public contracts", () => {
 
   it("admits explicit zero-target source previews while preserving legacy/canonical variants", () => {
     expect(canonicalSourceCandidatePreviewResponseSchema.parse({ item: preview }).item).toEqual(preview);
+    const projectImpact = { totalChanges: 1, unmatchedParameters: 0,
+      changes: [{ nodeLocator: "/power", kind: "parameter", propertyName: "limit", action: "add", definitionId: "limit-definition" }] };
+    expect(canonicalSourceCandidatePreviewResponseSchema.parse({ item: { ...preview, projectImpact } }).item).toMatchObject({ projectImpact });
     for (const kind of ["legacy", "canonical"]) {
       expect(canonicalSourceCandidatePreviewResponseSchema.safeParse({ item: { kind, candidateId: "candidate", format: "dts", canSubmit: false } }).success).toBe(true);
     }

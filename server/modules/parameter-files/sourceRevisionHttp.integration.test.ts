@@ -542,6 +542,7 @@ describe("whole-source HTTP through the real API database role", () => {
     for (const [index, text] of texts.entries()) {
       const { response } = await projectPreview(text, `editor-invalid-${index}`);
       expect(response.status, response.bodyText).toBe(400);
+      expect(response.bodyText).toContain(index === 2 ? "invalid-node-status" : "iin_max");
     }
   });
 
@@ -560,6 +561,12 @@ describe("whole-source HTTP through the real API database role", () => {
       const submit = { ...body, assignedToUserId: REVIEWER };
       if (additions) {
         expect((await requestJson(route(author), `${url}/source-preview`)).status).toBe(403);
+        for (const suffix of ["", "/content", "/impact"]) {
+          expect((await requestJson(route(author), url + suffix)).status).toBe(403);
+        }
+        const otherCandidates = await requestJson<{ items: { id: string }[] }>(route(author), candidates);
+        expect(otherCandidates.status).toBe(200);
+        expect(otherCandidates.body.items.some(item => url.endsWith("/" + item.id))).toBe(false);
         expect((await post(`${url}/source-apply`, body, editor)).status).toBe(403);
         expect((await post(`${url}/source-apply`, body, author)).status).toBe(403);
         expect((await post(`${url}/source-submit`, submit, author)).status).toBe(403);

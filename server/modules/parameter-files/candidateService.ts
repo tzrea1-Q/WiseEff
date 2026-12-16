@@ -31,7 +31,7 @@ import {
   updateParameterFileCandidateParseResult
 } from "./candidateRepository";
 import { buildDtsParsedIndex, buildJsonParsedIndex } from "./parseIndex";
-import { resolveDtsConfigSetAsync } from "../dts";
+import { offsetToLineColumn, resolveDtsConfigSetAsync } from "../dts";
 import { prepareProjectLocalOverride } from "./projectLocalOverride";
 import { getRevisionPrimaryDtsSource } from "../parameter-topology/repository";
 import type { SourceRevisionCandidateContext } from "./types";
@@ -583,12 +583,14 @@ async function createCandidateInScope(
     });
 
     let parsedIndex = {};
+    let editedSourceName: string | undefined;
     try {
       if (sourceRevisionContext) {
         const snapshot = await loadConfigSetSnapshot(tx, objectStore, sourceRevisionContext.configSetId);
         const name = (await tx.query<{ sourceName: string }>("select source_name as \"sourceName\" from public.dts_config_revision_members where config_revision_id=$1 and file_id=$2",
           [sourceRevisionContext.baseConfigRevisionId, fileId])).rows[0]?.sourceName;
         if (!name || !snapshot.entryFile) throw new ApiError("CONFLICT", "完整原始工程来源已变化，请重新打开源码编辑器。");
+        editedSourceName = name;
         const files = new Map([...snapshot.toolchainFiles].map(([key, file]) => [key, { ...file, fileVersionId: key }]));
         const manifest = { entryFile: snapshot.entryFile, includeSearchPaths: snapshot.includeSearchPaths, overlayOrder: snapshot.overlayOrder,
           files, defines: snapshot.preprocessing?.defines, platformPackageMounts: snapshot.platformPackageMounts };
@@ -606,6 +608,8 @@ async function createCandidateInScope(
         {
           severity: "error",
           code: "parse-failed",
+          ...(error instanceof DtsPreprocessingError && error.hasSourceOffset && error.fileName === editedSourceName
+            ? { line: offsetToLineColumn(source, error.offset).line } : {}),
           message: error instanceof Error ? error.message : "Failed to parse candidate content."
         }
       ];
@@ -692,6 +696,11 @@ async function createCandidateInScope(
   }
 }
 
+function mayReadCandidate(auth: AuthContext, candidate: ProjectParameterFileCandidateDto) {
+  const edit = candidate.sourceRevisionContext?.projectSourceEdit;
+  return !edit || (edit.authorUserId === auth.user.id && canEditParameters(auth, candidate.projectId));
+}
+
 export async function getCandidate(
   db: Queryable,
   auth: AuthContext,
@@ -708,6 +717,7 @@ export async function getCandidate(
       candidateId: input.candidateId
     });
   }
+  if (!mayReadCandidate(auth, candidate)) throw new ApiError("FORBIDDEN", "仅修改人可读取项目源码候选。");
   return candidate;
 }
 
@@ -717,12 +727,13 @@ export async function listCandidates(
   input: { projectId: string; fileId?: string; includeAbandoned?: boolean }
 ): Promise<ProjectParameterFileCandidateDto[]> {
   requireCandidateViewer(auth);
-  return listParameterFileCandidates(db, {
+  const candidates = await listParameterFileCandidates(db, {
     organizationId: parameterOrganizationId(auth),
     projectId: input.projectId,
     fileId: input.fileId,
     includeAbandoned: input.includeAbandoned
   });
+  return candidates.filter(candidate => mayReadCandidate(auth, candidate));
 }
 
 export async function getCandidateImpact(
@@ -776,6 +787,7 @@ export async function abandonCandidate(
       candidateId: input.candidateId
     });
   }
+  if (!mayReadCandidate(auth, existing)) throw new ApiError("FORBIDDEN", "不能放弃他人的项目源码候选。");
   await assertNoCanonicalWorkflowMutation(db, existing, parameterOrganizationId(auth), input.projectId);
   if (!["ready", "blocked", "failed", "stale"].includes(existing.status)) {
     throw new ApiError("VALIDATION_FAILED", "Only ready, blocked, failed, or stale candidates can be abandoned.", {
