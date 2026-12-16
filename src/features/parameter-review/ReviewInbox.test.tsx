@@ -78,7 +78,10 @@ describe("unified review inbox", () => {
       unobserve() {}
     });
     const rows = Array.from({ length: 60 }, (_, index) => ({ ...older, id: `r${index}`, title: `变更 ${index}` }));
-    const { container } = inbox(rows, "?legacyRequest=r0");
+    const renderLegacyDetail = vi.fn(() => <p>当前详情</p>);
+    const renderRowTitle = vi.fn(() => null);
+    const { container } = render(<ReviewInbox projectId="aurora" state={initialState} search="?legacyRequest=r0"
+      legacyRows={rows} renderRowTitle={renderRowTitle} renderLegacyDetail={renderLegacyDetail} />);
     const mounted = () => container.querySelectorAll("[data-review-row-id]");
     const search = screen.getByRole("searchbox", { name: "搜索审阅请求" });
     expect(mounted()).toHaveLength(12);
@@ -88,12 +91,20 @@ describe("unified review inbox", () => {
     fireEvent.change(search, { target: { value: "" } });
     act(stale);
     expect(mounted()).toHaveLength(12);
+    const table = container.querySelector("#review-queue-table")!;
+    expect(table).toHaveAttribute("aria-rowcount", "51");
+    renderLegacyDetail.mockClear();
+    renderRowTitle.mockClear();
     act(enter.at(-1)!);
     expect(mounted()).toHaveLength(24);
+    expect(renderRowTitle).toHaveBeenCalledTimes(12);
     act(enter.at(-1)!);
     expect(mounted()).toHaveLength(36);
     act(enter.at(-1)!);
     expect(mounted()).toHaveLength(50);
+    expect(renderRowTitle).toHaveBeenCalledTimes(38);
+    expect(renderLegacyDetail).not.toHaveBeenCalled();
+    expect(table).toHaveAttribute("aria-rowcount", "51");
     fireEvent.change(search, { target: { value: "变更" } });
     fireEvent.click(screen.getByRole("button", { name: "显示本页剩余 38 条" }));
     expect(mounted()).toHaveLength(50);
@@ -319,6 +330,28 @@ describe("unified review inbox", () => {
     expect(screen.getByRole("heading", { name: "调整电压详情" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "筛选" }));
     expect(screen.getByRole("combobox", { name: "变更类型" })).toHaveAttribute("data-value", "all");
+  });
+
+  it("keeps selection, focus and detail together across a shared legacy and canonical ID", async () => {
+    const request = { id: older.id, bindingId: "binding", reason: "新版变更", submitterUserId: "author",
+      createdAt: "2026-10-10T02:00:00Z", status: "pending" };
+    const repository = {
+      listProjectValueChangeRequests: vi.fn().mockResolvedValue({ items: [request] }),
+      listProjectValueBatchChangeRequests: vi.fn().mockResolvedValue({ items: [] }),
+      listMemberRemovalRequests: vi.fn().mockResolvedValue({ items: [] })
+    } as unknown as ParameterCatalogRepository;
+    render(<ReviewInbox projectId="aurora" state={initialState} search="?legacyRequest=older" repository={repository}
+      canReview legacyRows={[older]} renderLegacyDetail={row => <h3>{row.title}详情</h3>} />);
+    const canonical = await screen.findByRole("row", { name: /新版变更/ });
+    const legacy = screen.getByRole("row", { selected: true });
+    legacy.focus();
+    fireEvent.keyDown(legacy, { key: "ArrowDown" });
+    expect(screen.getByRole("row", { selected: true })).toBe(canonical);
+    expect(canonical).toHaveFocus();
+    expect(screen.getByRole("heading", { name: "软件详情 older" })).toBeInTheDocument();
+    fireEvent.keyDown(canonical, { key: "ArrowUp" });
+    expect(legacy).toHaveFocus();
+    expect(screen.getByRole("heading", { name: "调整电压详情" })).toBeInTheDocument();
   });
 
   it("combines canonical and legacy requests by age and restores member deep links", async () => {

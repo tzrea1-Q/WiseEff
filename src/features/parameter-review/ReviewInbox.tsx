@@ -1,7 +1,7 @@
 import { useProjectPath } from "@/components/common/ProjectTree";
 import { SearchField } from "@/components/common/SearchField";
 import { Inbox, History, SearchX } from "lucide-react";
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { PageProps } from "@/app/routes";
 import { canAccessPage } from "@/app/permissions";
 import type { ParameterCatalogRepository } from "@/application/ports/ParameterCatalogRepository";
@@ -81,19 +81,26 @@ type Props = Pick<PageProps, "runtimeMode" | "sessionPermissions" | "sessionRole
 
 // The queue navigates the full filtered set with one tab stop and a separate
 // Enter target in the detail pane. Keep its rows in one scrollport.
-function ReviewQueueTable({ label, empty, view, selectable, selectAll, more, rowCount, children }: {
+function ReviewQueueTable({ label, empty, view, selectable, selectAll, rowCount, selectedIndex, queueRef, scope, children }: {
   label: string;
   empty: boolean;
   view: ReviewInboxRow["view"];
   selectable: boolean;
   selectAll: ReactNode;
-  more: ReactNode;
   rowCount: number;
-  children: ReactNode;
+  selectedIndex: number;
+  queueRef: RefObject<HTMLElement | null>;
+  scope: readonly unknown[];
+  children: (count: number) => ReactNode;
 }) {
+  // Keep observer updates local. Appending a batch must not rerender the
+  // selected detail, toolbar or pager, or re-evaluate full-queue selection.
+  const moreRef = useRef<HTMLDivElement>(null);
+  const { count, show } = useReviewPageWindow(rowCount, selectedIndex, queueRef, moreRef, ...scope);
+  const more = count < rowCount;
   return <div className={empty ? "review-inbox__empty-table" : "table-wrap review-table-wrap"}>
     <HorizontalDragScroll data-slot="table-container" className="relative w-full overflow-x-auto">
-      <table aria-label={label} aria-rowcount={more ? rowCount + 1 : undefined} id="review-queue-table" className="text-sm">
+      <table aria-label={label} aria-rowcount={empty ? undefined : rowCount + 1} id="review-queue-table" className="text-sm">
         {!empty && <>
           <colgroup>
             {selectable && <col className="review-inbox__selection-column" />}
@@ -108,9 +115,9 @@ function ReviewQueueTable({ label, empty, view, selectable, selectAll, more, row
             <th scope="col">状态</th>
           </tr></thead>
         </>}
-        <tbody>{children}</tbody>
+        <tbody>{children(count)}</tbody>
       </table>
-      {more}
+      {more && <div ref={moreRef}><ReviewMoreRows remaining={rowCount - count} onShow={show} /></div>}
     </HorizontalDragScroll>
   </div>;
 }
@@ -341,19 +348,19 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
   }, [moduleOptions, filters, searchQueue, searchText, type, view, assignedOnly, state.currentUserId]);
   const contextProject = params.get("project");
   const contextModule = params.get("module");
-  const selected = requestedId ? visibleRows.find((row) => row.id === requestedId && (!requestedKind || row.kind === requestedKind))
-    : visibleRows.find((row) => (!contextProject || row.projectId === contextProject) && (!contextModule || row.module === contextModule)) ?? visibleRows[0];
+  // Resolve the link against the unfiltered queue first. Sorting or hiding
+  // a canonical request must not redirect it to a legacy row with the same ID.
+  const selectedIndex = requestedId
+    ? visibleRows.findIndex(row => row.id === requestedId && row.kind === linked?.kind)
+    : visibleRows.length ? Math.max(0, visibleRows.findIndex(row =>
+      (!contextProject || row.projectId === contextProject) && (!contextModule || row.module === contextModule))) : -1;
+  const selected = visibleRows[selectedIndex];
   const detailProject = selected?.projectId ?? projectId;
   const detailCanReview = !mineOnly && (canReviewProjectIds?.includes(detailProject) ?? canReview);
   const detailParameters = selected?.kind === "value" ? parameters.get(detailProject)?.list ?? noParameters : noParameters;
-  const selectedIndex = selected ? visibleRows.indexOf(selected) : -1;
   const page = Math.floor(Math.max(0, selectedIndex) / PAGE_SIZE);
   const pageStart = page * PAGE_SIZE;
   const pageCount = Math.min(PAGE_SIZE, visibleRows.length - pageStart);
-  const moreRef = useRef<HTMLDivElement>(null);
-  const windowed = useReviewPageWindow(pageCount, selectedIndex - pageStart, queueRef, moreRef,
-    page, view, type, searchText, filters, assignedOnly, identityScope);
-  const pageRows = visibleRows.slice(pageStart, pageStart + windowed.count);
   useLayoutEffect(() => {
     const scroll = queueRef.current?.querySelector<HTMLElement>('[data-slot="table-container"]');
     if (scroll) scroll.scrollTop = 0;
@@ -390,15 +397,19 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
     return next.toString();
   }, [query]);
   const focusDetail = useCallback(() => detailRef.current?.focus(), []);
-  const select = useCallback((id: string) => {
+  const select = useCallback((row: ReviewInboxRow) => {
     if (interactionBusy) return;
-    const row = visibleRows.find((item) => item.id === id);
-    if (!row) return;
     const next = new URLSearchParams(selectionBase);
-    next.set(row.kind === "legacy" ? "legacyRequest" : "request", id);
+    next.set(row.kind === "legacy" ? "legacyRequest" : "request", row.id);
     next.set("view", view); next.set("type", type);
     writeQuery(next);
-  }, [interactionBusy, visibleRows, selectionBase, view, type, writeQuery]);
+  }, [interactionBusy, selectionBase, view, type, writeQuery]);
+  const selectAt = useCallback((index: number) => {
+    if (visibleRows[index]) select(visibleRows[index]);
+  }, [select, visibleRows]);
+  const selectRequest = useCallback((id: string | null) => {
+    if (id) selectAt(visibleRows.findIndex(row => row.id === id && row.kind !== "legacy"));
+  }, [selectAt, visibleRows]);
   const changeContext = (key: "view" | "type", value: string) => {
     if (interactionBusy) return;
     const next = new URLSearchParams(query);
@@ -422,8 +433,7 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
     changed();
     void ensureProjectParameters?.([detailProject], { force: true });
   };
-  const rowIds = useMemo(() => visibleRows.map(row => row.id), [visibleRows]);
-  useReviewQueueKeyboard({ enabled: !interactionBusy, rowIds, selectedId: selected?.id ?? "", onSelect: select,
+  useReviewQueueKeyboard({ enabled: !interactionBusy, rows: visibleRows, selectedIndex, onSelect: selectAt,
     onOpenSelected: focusDetail, queueRef, detailRef });
   const filtered = type !== "all" || (view === "pending" && assignedOnly) || Boolean(searchText.trim()) || Object.values(filters).some((values) => values.length);
   const clearFilters = () => {
@@ -483,14 +493,13 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
         {failedMetadataProjects.length > 0 ? <SectionError message="部分请求的关联参数加载失败。" onRetry={refreshMetadata} /> : null}
         {view === "pending" && visibleRows.some((row) => row.kind === "legacy") ? queueActions : null}
         {visibleRows.length > PAGE_SIZE && <ReviewQueuePager page={page} size={PAGE_SIZE} total={visibleRows.length}
-          disabled={interactionBusy} bulk={Boolean(selectAll)} onSelect={index => select(visibleRows[index].id)} />}
+          disabled={interactionBusy} bulk={Boolean(selectAll)} onSelect={selectAt} />}
         {visibleRows.length > 0 || (!reading && !incomplete) ? <ReviewQueueTable label={queueLabel} view={view}
-          rowCount={pageCount} more={pageCount > windowed.count ? <div ref={moreRef}>
-            <ReviewMoreRows remaining={pageCount - windowed.count} onShow={windowed.show} />
-          </div> : null}
+          rowCount={pageCount} selectedIndex={selectedIndex - pageStart} queueRef={queueRef}
+          scope={[page, view, type, searchText, filters, assignedOnly, identityScope]}
           empty={!visibleRows.length} selectable={Boolean(renderRowSelection)} selectAll={selectAll}>
-        {visibleRows.length ? pageRows.map(row => <QueueRow key={`${row.kind}:${row.id}`} row={row}
-          selected={selected?.id === row.id} projectLabel={row.projectId !== projectId ? projectPath(row.projectId, row.project) : undefined}
+        {count => visibleRows.length ? visibleRows.slice(pageStart, pageStart + count).map(row => <QueueRow key={`${row.kind}:${row.id}`} row={row}
+          selected={selected === row} projectLabel={row.projectId !== projectId ? projectPath(row.projectId, row.project) : undefined}
           interactionBusy={interactionBusy} mineOnly={mineOnly} select={select} focusDetail={focusDetail}
           renderRowSelection={renderRowSelection} renderRowTitle={renderRowTitle} />) : <tr><td>
           <SectionEmpty icon={filtered ? <SearchX aria-hidden="true" /> : view === "pending" ? <Inbox aria-hidden="true" /> : <History aria-hidden="true" />}
@@ -509,7 +518,7 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
     {selected ? <aside className="review-detail" ref={detailRef} tabIndex={-1} aria-labelledby={`${tabsId}-detail-heading`}>
       <h2 id={`${tabsId}-detail-heading`} className="sr-only">{mineOnly ? "提交详情" : "审阅详情"}</h2>
       <ReviewDetailBar project={projectPath(selected.projectId, selected.project)} type={selected.typeLabel ?? typeLabels[selected.kind]}
-        index={selectedIndex} count={visibleRows.length} disabled={interactionBusy} onSelect={(index) => select(visibleRows[index].id)} />
+        index={selectedIndex} count={visibleRows.length} disabled={interactionBusy} onSelect={selectAt} />
       {selected.kind === "source" && sourceRepository ? <SourceRevisionReviewPanel key={JSON.stringify([detailProject, state.currentUserId, state.activeRoleId, mineOnly, detailCanReview, selected.id])}
         projectId={detailProject} requestId={selected.id} repository={sourceRepository} currentUserId={state.currentUserId} canReview={detailCanReview}
         canViewOrganization={canManageOrganization} refreshVersion={detailRefresh} onRequestsChanged={changedCanonicalProject} onBusyChange={setDetailBusy} />
@@ -518,9 +527,9 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
         mineOnly={mineOnly} requestKind={selected.requestKind} allowBatchList={batchProjects.has(detailProject)}
         initialRequestId={selected.id} detailOnly externalView={view} users={state.users} parameters={detailParameters}
         onRequestsChanged={changedCanonicalProject} onBusyChange={setDetailBusy}
-        onSelectRequest={(id) => { if (id) select(id); }} /> : <CanonicalMemberRemovalReviewPanel key={JSON.stringify([detailProject, state.currentUserId, state.activeRoleId, mineOnly, detailCanReview, selected.kind, selected.id])} refreshVersion={detailRefresh}
+        onSelectRequest={selectRequest} /> : <CanonicalMemberRemovalReviewPanel key={JSON.stringify([detailProject, state.currentUserId, state.activeRoleId, mineOnly, detailCanReview, selected.kind, selected.id])} refreshVersion={detailRefresh}
           projectId={detailProject} repository={repository} currentUserId={state.currentUserId} canReview={detailCanReview} mineOnly={mineOnly}
-          initialRequestId={selected.id} detailOnly externalView={view} users={state.users} onRequestsChanged={changedCanonicalProject} onSelectRequest={select} onBusyChange={setDetailBusy} />}
+          initialRequestId={selected.id} detailOnly externalView={view} users={state.users} onRequestsChanged={changedCanonicalProject} onSelectRequest={selectRequest} onBusyChange={setDetailBusy} />}
     </aside> : requestedId && !loading && !legacyLoading && !error && !legacyError ? <ReviewMissingDetail
       hiddenSelection={hiddenSelection} onRecover={hiddenSelection ? clearFilters : () => {
         const next = new URLSearchParams(query); next.delete("request"); next.delete("legacyRequest"); next.delete("memberRequest"); writeQuery(next);

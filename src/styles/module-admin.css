@@ -19,7 +19,7 @@
 }
 
 .parameter-admin-specs-subnav__count.is-loading {
-  background: #eef2f7;
+  background: var(--neutral-100);
   color: var(--navy-muted);
   font-weight: 600;
 }
@@ -222,7 +222,7 @@
   border-radius: var(--radius-sm);
   background: var(--surface);
   font: inherit;
-  font-size: 0.875rem;
+  font-size: var(--text-rem-md);
 }
 
 .structured-value-editor input[aria-invalid="true"] {
@@ -271,7 +271,7 @@
 
 .structured-value-editor .field-error {
   color: var(--red-700);
-  font-size: 0.75rem;
+  font-size: var(--text-rem-sm);
 }
 
 .config-set-baseline-panel__section {
@@ -335,7 +335,7 @@
   border: 1px solid var(--outline);
   border-radius: var(--radius-md);
   background: var(--surface-low);
-  font-size: 0.875rem;
+  font-size: var(--text-rem-md);
   cursor: pointer;
 }
 
@@ -384,7 +384,7 @@
 
 .parameter-file-conflict-panel__count {
   min-width: 22px;
-  padding: 1px 7px;
+  padding: var(--stroke-hairline) var(--space-tight-2);
   border-radius: var(--radius-full);
   background: #fee4e2;
   color: var(--red-700);
@@ -424,7 +424,7 @@
 .parameter-file-conflict-panel__reason {
   display: grid;
   gap: var(--space-1);
-  font-size: 0.875rem;
+  font-size: var(--text-rem-md);
 }
 
 .parameter-file-conflict-panel__reason textarea {
@@ -432,7 +432,7 @@
   border: 1px solid var(--outline);
   border-radius: var(--radius-sm);
   font: inherit;
-  font-size: 0.875rem;
+  font-size: var(--text-rem-md);
   resize: vertical;
 }
 
@@ -442,7 +442,7 @@
   border: 1px solid var(--outline);
   border-radius: var(--radius-sm);
   background: var(--surface-low);
-  font-size: 0.8125rem;
+  font-size: var(--text-rem-base);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -633,7 +633,7 @@
 
 .param-admin-module-name-stack {
   display: grid;
-  gap: 3px;
+  gap: var(--space-tight-1);
   min-width: 0;
   flex: 1;
 }
@@ -652,7 +652,7 @@
   justify-content: center;
   width: 1.35rem;
   height: 1.35rem;
-  margin-top: 1px;
+  margin-top: var(--stroke-hairline);
   padding: 0;
   border: none;
   background: transparent;
@@ -688,7 +688,7 @@
 .param-admin-module-child-count {
   display: inline-flex;
   align-items: center;
-  padding: 1px 7px;
+  padding: var(--stroke-hairline) var(--space-tight-2);
   border-radius: var(--radius-full);
   background: color-mix(in srgb, var(--navy-ink) 6%, transparent);
   color: var(--app-muted);
@@ -1355,7 +1355,7 @@
 .module-tree-empty {
   padding: 0.5rem 0.75rem;
   color: var(--text-muted, var(--text-muted));
-  font-size: 0.875rem;
+  font-size: var(--text-rem-md);
 }
 
 @media (max-width: 900px) {

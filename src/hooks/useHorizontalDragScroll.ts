@@ -14,7 +14,10 @@ function canScrollHorizontally(element: HTMLElement) {
 }
 
 function syncOverflowState(element: HTMLElement) {
-  element.dataset.overflowX = canScrollHorizontally(element) ? "true" : "false";
+  // Appending table rows resizes the content vertically. Rewriting the same
+  // horizontal state would invalidate observers such as TabPanel's focus check.
+  const overflow = canScrollHorizontally(element) ? "true" : "false";
+  if (element.dataset.overflowX !== overflow) element.dataset.overflowX = overflow;
 }
 
 /** Pointer-drag pan for overflowed table scrollports. Touch/trackpad keep native scrolling. */

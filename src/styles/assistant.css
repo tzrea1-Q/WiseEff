@@ -185,7 +185,7 @@
     radial-gradient(circle at 12% 0%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 42%),
     linear-gradient(180deg, color-mix(in srgb, var(--surface) 94%, var(--bg)) 0%, var(--surface) 36%, var(--surface) 100%);
   border: 1px solid var(--xiaoze-border);
-  box-shadow: var(--xiaoze-shadow);
+  box-shadow: var(--shadow-xiaoze);
 }
 
 .copilotKitPopup.copilotKitWindow.xiaoze-popup-is-dragging,
@@ -417,7 +417,7 @@ body:has([role="dialog"]) .xiaoze-toggle-hint {
   border-radius: var(--radius-panel);
   background: var(--surface);
   border: 1px solid var(--xiaoze-border-strong);
-  box-shadow: var(--xiaoze-shadow-soft);
+  box-shadow: var(--shadow-xiaoze-soft);
   animation: xiaoze-toggle-hint-in var(--duration-slow) var(--ease-out);
   pointer-events: auto;
 }
@@ -631,7 +631,7 @@ body.xiaoze-popup-drag-active {
 .copilotKitPopup .copilotKitInput {
   border: 1px solid var(--xiaoze-border-strong) !important;
   background: color-mix(in srgb, var(--surface) 96%, transparent) !important;
-  box-shadow: var(--xiaoze-shadow-soft) !important;
+  box-shadow: var(--shadow-xiaoze-soft) !important;
   transition: border-color var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out);
 }
 
@@ -776,7 +776,7 @@ body.xiaoze-popup-drag-active {
   display: inline-block;
   width: 2px;
   height: 1em;
-  margin-left: 1px;
+  margin-left: var(--stroke-hairline);
   vertical-align: text-bottom;
   border-radius: 1px;
   background: color-mix(in srgb, var(--app-secondary) 85%, transparent);
@@ -889,7 +889,7 @@ body.xiaoze-popup-drag-active {
 
 .xiaoze-welcome__capability-copy {
   display: grid;
-  gap: 3px;
+  gap: var(--space-tight-1);
 }
 
 .xiaoze-welcome__capability-copy strong {
@@ -1087,7 +1087,7 @@ body.xiaoze-popup-drag-active {
   justify-content: center;
   min-width: 22px;
   height: 22px;
-  padding: 0 7px;
+  padding: 0 var(--space-tight-2);
   border-radius: var(--radius-full);
   background: color-mix(in srgb, var(--accent-pressed) 8%, transparent);
   color: var(--xiaoze-brand);
@@ -1198,9 +1198,9 @@ body.xiaoze-popup-drag-active {
 
 .xiaoze-user-message__bubble {
   max-width: min(88%, 320px) !important;
-  padding: 11px var(--space-3-5) !important;
+  padding: var(--space-tight-3) var(--space-3-5) !important;
   border: 1px solid color-mix(in srgb, var(--accent-pressed) 12%, transparent) !important;
-  border-radius: 18px 18px 4px 18px !important;
+  border-radius: var(--radius-message) var(--radius-message) var(--radius-detail) var(--radius-message) !important;
   background: linear-gradient(135deg, var(--xiaoze-brand), #0050bf) !important;
   color: var(--primary-foreground) !important;
   box-shadow: 0 10px 24px color-mix(in srgb, var(--accent-pressed) 18%, transparent) !important;
@@ -1221,9 +1221,9 @@ body.xiaoze-popup-drag-active {
 .xiaoze-assistant-message.copilotKitAssistantMessage {
   padding: var(--space-3) var(--space-3-5);
   border: 1px solid var(--xiaoze-border);
-  border-radius: 4px 18px 18px 18px;
+  border-radius: var(--radius-detail) var(--radius-message) var(--radius-message) var(--radius-message);
   background: color-mix(in srgb, var(--surface) 88%, transparent);
-  box-shadow: var(--xiaoze-shadow-soft);
+  box-shadow: var(--shadow-xiaoze-soft);
   max-width: 100%;
   min-width: 0;
   box-sizing: border-box;
@@ -1295,7 +1295,7 @@ body.xiaoze-popup-drag-active {
 /* ── Reasoning ── */
 .xiaoze-reasoning-message {
   margin: var(--space-2) 0 var(--space-2-5);
-  padding: 11px var(--space-3);
+  padding: var(--space-tight-3) var(--space-3);
   border: 1px solid color-mix(in srgb, var(--app-secondary) 18%, transparent);
   border-radius: var(--xiaoze-radius-md);
   background: linear-gradient(135deg, color-mix(in srgb, var(--surface) 88%, var(--app-secondary) 12%), color-mix(in srgb, var(--surface) 94%, var(--app-secondary) 6%));
@@ -1645,7 +1645,7 @@ body.xiaoze-popup-drag-active {
   gap: var(--space-3-5);
   align-items: center;
   padding: var(--space-3-5) var(--space-4);
-  color: #10315f;
+  color: var(--xiaoze-insight-ink);
   background: linear-gradient(135deg, rgba(255, 251, 235, 0.96), rgba(255, 247, 237, 0.92));
   border: 1px solid rgba(251, 191, 36, 0.45);
   border-left: 3px solid #f59e0b;
@@ -1728,7 +1728,7 @@ body.xiaoze-popup-drag-active {
   justify-content: center;
   gap: var(--space-1-5);
   min-height: 34px;
-  padding: 7px var(--space-3-5);
+  padding: var(--space-tight-2) var(--space-3-5);
   border: 1px solid transparent;
   border-radius: var(--radius-full);
   font: inherit;
@@ -1763,7 +1763,7 @@ body.xiaoze-popup-drag-active {
 }
 
 .insight-action--secondary {
-  color: #10315f;
+  color: var(--xiaoze-insight-ink);
   background: var(--surface);
   border-color: color-mix(in srgb, var(--accent) 22%, transparent);
 }

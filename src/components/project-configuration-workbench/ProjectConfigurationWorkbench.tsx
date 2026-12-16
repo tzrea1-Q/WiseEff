@@ -32,7 +32,6 @@ import type {
   ProjectLocalOverrideInput,
   ProjectLocalOverrideDraft,
   ParameterFileSourceReviewStatus,
-  ParameterFileSourceWorkflow,
   ProjectParameterFileVersion
 } from "@/application/ports/ParameterFileRepository";
 import { NavigatorWorkbench } from "@/components/layout/NavigatorWorkbench";
@@ -63,14 +62,9 @@ import type { createCanonicalBatchRollbackClient } from "@/infrastructure/http/c
 import { WorkbenchShellChrome } from "./WorkbenchShellChrome";
 import { isCriticalDtsNodePath } from "@/components/parameters/dtsCriticalPath";
 import type { StructuredValueChange } from "@/components/parameters/StructuredValueEditor";
-import {
-  buildUnifiedDiff,
-  canvasModeQueryValue,
-  parseCanvasMode,
-  resolveInspectorLevel,
-  type InspectorLevel,
-  type WorkbenchCanvasMode
-} from "./workbenchInspectorModel";
+import { buildUnifiedDiff } from "./workbenchInspectorModel";
+import { useWorkbenchPanels } from "./useWorkbenchPanels";
+import { summarizeWorkbenchSources } from "./workbenchSourceWorkflowModel";
 import { WorkbenchInspectorPanel } from "./WorkbenchInspectorPanel";
 import { WorkbenchConfigurationFilesDialog } from "./WorkbenchConfigurationFilesDialog";
 import { WorkbenchCorrectionDialog, type WorkbenchCorrection } from "./WorkbenchCorrectionDialog";
@@ -92,7 +86,6 @@ import { WorkbenchConflictArbitrationDock } from "./WorkbenchConflictArbitration
 import { WorkbenchTaskDock } from "./WorkbenchTaskDock";
 import {
   formatWorkbenchPath,
-  queryValue,
   type PendingConfirmation
 } from "./workbenchShellHelpers";
 import {
@@ -291,7 +284,6 @@ export function ProjectConfigurationWorkbench({
     releasedTip: releasedBaseline
   } = useReleaseBaselineSession();
   const revisionGate = useConfigRevisionGateSession();
-  const [inspectorOpen, setInspectorOpen] = useState(false);
   const sourceDiscarding = useRef(false);
   const sourceEditSession = useMemo(() => {
     const session = createSourceEditSession();
@@ -318,7 +310,6 @@ export function ProjectConfigurationWorkbench({
     window.addEventListener("beforeunload", beforeUnload);
     return () => { window.removeEventListener("beforeunload", beforeUnload); void sourceEditSession.flush(); };
   }, [sourceDraftsDirty, sourceEditSession]);
-  const [inspectorLevelOverride, setInspectorLevelOverride] = useState<InspectorLevel | null>(null);
   const [versionsReloadToken, setVersionsReloadToken] = useState(0);
   const [sourceWorkflowReloadToken, setSourceWorkflowReloadToken] = useState(0);
   const [rollbackReviewVersion, setRollbackReviewVersion] = useState<ProjectParameterFileVersion | null>(null);
@@ -367,9 +358,11 @@ export function ProjectConfigurationWorkbench({
   } = useWorkbenchActivitySession();
   const activityRows = useMemo(
     () => {
-      const names = new Map([...projectFiles.map((file) => [file.id, file.fileName] as const),
-        ...configSets.map((set) => [set.id, set.name === "default" ? "默认配置" : set.name] as const),
-        ...baselines.map((baseline) => [baseline.id, baseline.name] as const)]);
+      if (!activityEvents.length) return [];
+      const names = new Map<string, string>();
+      for (const file of projectFiles) names.set(file.id, file.fileName);
+      for (const set of configSets) names.set(set.id, set.name === "default" ? "默认配置" : set.name);
+      for (const baseline of baselines) names.set(baseline.id, baseline.name);
       return activityEvents.map((event) => presentWorkbenchActivity(event, names));
     },
     [activityEvents, baselines, configSets, projectFiles]
@@ -477,22 +470,20 @@ export function ProjectConfigurationWorkbench({
     [baselines, selectedConfigSet?.id]
   );
 
-  const canvasMode: WorkbenchCanvasMode = parseCanvasMode(queryValue(search, "sourceMode"));
-  const requestedTab = queryValue(search, "tab");
-  const contentTab = requestedTab === "conflicts" ? "conflicts"
-    : requestedTab === "effective" ? "effective"
-    : requestedTab === "source" || requestedTab === "structure" ? "source"
-    : queryValue(search, "tasks") === "conflicts" || queryValue(search, "dock") === "conflicts" ? "conflicts"
-    : apiMode && topologyRepository && !queryValue(search, "file") && !queryValue(search, "sourceMode")
-      && !["file", "versions", "candidates"].includes(queryValue(search, "inspector") ?? "") ? "effective" : "source";
+  const {
+    route, selectionKey, inspectorOpen, setInspectorOpen, inspectorLevel, setInspectorLevelOverride,
+    openInspector, closeInspector, openActivityInspector, selectContentTab
+  } = useWorkbenchPanels({
+    projectId: project.id, search, defaultEffective: apiMode && Boolean(topologyRepository), selectedConfigSetId,
+    selectedMemberFileId, selectedNodePath, selectedPropertyName, onNavigate, setTasksOpen, activitySession
+  });
+  const {
+    canvasMode, canvasSearch, candidateId, historyVersionId, contentTab, requestedTab, effectiveRevision,
+    currentEffective, requestedTreeScope, requestedEffectiveNode, requestedProperty, requestedOrganization, resumeSwitch
+  } = route;
   const showContentTabs = Boolean(topologyRepository) || contentTab === "conflicts" || syncConflicts.length > 0 || Boolean(conflictsError);
   const sourceTabActive = contentTab !== "effective";
-  const effectiveRevision = queryValue(search, "revision") ?? "current";
-  const currentEffective = ["current", "latest", "head"].includes(effectiveRevision);
   const currentEffectiveRevisionId = latestRevision?.id ?? null;
-  const requestedTreeScope = queryValue(search, "treeScope");
-  const requestedEffectiveNode = queryValue(search, "node");
-  const requestedProperty = queryValue(search, "property");
   const effectiveReadReady = contentTab === "effective" && (!currentEffective ||
     (!membersListLoading && !membersError && selectedMembers.length > 0 && !revisionsLoading && !revisionGate.error));
   const effective = useWorkbenchEffectiveTopology({
@@ -564,66 +555,6 @@ export function ProjectConfigurationWorkbench({
     }
     contentTabsWereVisible.current = showContentTabs;
   }, [showContentTabs]);
-  const canvasSearchParams = new URLSearchParams(search);
-  if (contentTab !== "source") canvasSearchParams.set("tab", "source");
-  const canvasSearch = canvasSearchParams.toString();
-  const selectContentTab = (tab: string) => {
-    const params = new URLSearchParams(search);
-    params.set("tab", tab);
-    if (tab === "effective") {
-      setInspectorOpen(false); params.delete("inspector");
-      if (params.has("effectiveNode")) { params.set("node", params.get("effectiveNode")!); params.delete("effectiveNode"); }
-      if (!params.has("treeScope")) params.set("treeScope", "managed");
-    }
-    onNavigate(`/parameter-admin/projects/${encodeURIComponent(project.id)}/configuration?${params.toString()}`);
-  };
-
-  const candidateId = queryValue(search, "candidate");
-  const historyVersionId = queryValue(search, "version");
-
-  const derivedInspectorLevel = resolveInspectorLevel({
-    fileSelected: Boolean(selectedMember),
-    nodePath: selectedNodePath,
-    propertyName: selectedPropertyName
-  });
-  const requestedInspectorLevel: InspectorLevel = canvasMode === "candidate" && (!inspectorLevelOverride || inspectorLevelOverride === "file")
-    ? "candidates" : inspectorLevelOverride ?? derivedInspectorLevel;
-  const inspectorLevel = requestedInspectorLevel === "file" ? "versions" : requestedInspectorLevel;
-  const openInspector = useCallback((level: InspectorLevel, fileId?: string) => {
-    setInspectorLevelOverride(level);
-    setInspectorOpen(true);
-    if (!selectedConfigSet) return;
-    const switchingFile = fileId && fileId !== selectedMember?.fileId;
-    const targetPath = formatWorkbenchPath(project.id, ["file", "versions", "candidates"].includes(level) ? canvasSearch : search, { configSet: selectedConfigSet.id, inspector: level,
-      ...(switchingFile ? { file: fileId, node: null, property: null, sourceMode: null, version: null, candidate: null } : {}) });
-    if (targetPath !== `/parameter-admin/projects/${encodeURIComponent(project.id)}/configuration?${search.replace(/^\?/, "")}`) onNavigate(targetPath);
-  }, [onNavigate, project.id, search, canvasSearch, selectedConfigSet, selectedMember?.fileId]);
-  const closeInspector = () => {
-    setInspectorOpen(false);
-    if (selectedConfigSet && queryValue(search, "inspector")) onNavigate(formatWorkbenchPath(project.id, search, {
-      configSet: selectedConfigSet.id, inspector: null
-    }));
-  };
-
-  // Apply URL changes before children render. Re-applying on selection changes
-  // also covers the default member becoming available after hydration.
-  const selectionKey = JSON.stringify([selectedMemberFileId, selectedNodePath, selectedPropertyName]);
-  const [panelRoute, setPanelRoute] = useState<{ search: string; selectionKey: string }>();
-  if (panelRoute?.search !== search || panelRoute.selectionKey !== selectionKey) {
-    setPanelRoute({ search, selectionKey });
-    const inspector = queryValue(search, "inspector");
-    if (inspector === "selection") {
-      setInspectorLevelOverride(null);
-      setInspectorOpen(true);
-    } else if (["activity", "file", "config-set", "release", "versions", "candidates"].includes(inspector ?? "")) {
-      setInspectorLevelOverride(inspector as InspectorLevel);
-      setInspectorOpen(true);
-    } else if (panelRoute?.selectionKey !== selectionKey) {
-      setInspectorLevelOverride(null);
-    }
-    if (panelRoute?.search !== search &&
-      (queryValue(search, "tasks") === "conflicts" || queryValue(search, "dock") === "conflicts")) setTasksOpen(true);
-  }
 
   const resolvedOrganizationId = organizationId ?? selectedConfigSet?.organizationId ?? null;
   const readScope = {
@@ -650,17 +581,20 @@ export function ProjectConfigurationWorkbench({
     sourceWorkflow?.canonical === false &&
     !sourceWorkflowLoading &&
     !sourceWorkflowError;
-  const sourceWorkflowByFileId = useMemo(() => {
-    const result: Record<string, ParameterFileSourceWorkflow | null> = {};
-    for (const file of projectFiles) {
-      result[file.id] = sourceWorkflowsByFileId[file.id] ?? null;
-    }
-    return result;
-  }, [projectFiles, sourceWorkflowsByFileId]);
+  const {
+    sourceWorkflowByFileId, memberAddErrorsByFileId, ungroupedFiles, projectRoot,
+    sourceWorkflowSetCanonical, sourceWorkflowSetError, membersVerified, allCanonicalJson
+  } = useMemo(() => summarizeWorkbenchSources(selectedMembers, projectFiles, {
+    sourceWorkflowsByFileId, sourceWorkflowErrorsByFileId
+  }), [selectedMembers, projectFiles, sourceWorkflowsByFileId, sourceWorkflowErrorsByFileId]);
+  const sourceWorkflowSetLoading = sourceWorkflowLoading || filesLoading || membersListLoading;
+  const sourceWorkflowSetReady = !sourceWorkflowSetLoading && membersVerified;
+  const canRequestReviewedMemberRemoval = apiMode && sourceWorkflowSetCanonical;
+  const canRequestLegacyMemberRemoval = apiMode && allCanonicalJson;
   const [memberAdditionOpen, setMemberAdditionOpen] = useState(false);
   const [switchSharedMember,setSwitchSharedMember]=useState<DtsConfigSetMemberFile|null>(null);
   const [conversionSource,setConversionSource]=useState<{configRevisionId:string;fileId:string;fileVersionId:string;sourceName:string}|undefined>();
-  const commandOwner = JSON.stringify([organizationId ?? queryValue(search, "organizationId"), currentUserId, project.id, apiMode, canAdmin, canEdit]);
+  const commandOwner = JSON.stringify([organizationId ?? requestedOrganization, currentUserId, project.id, apiMode, canAdmin, canEdit]);
   const commandScope = JSON.stringify([commandOwner, resolvedOrganizationId]);
   // The first configuration read can supply the organization after the
   // toolbar is already interactive. Keep its version trigger and live status
@@ -770,10 +704,10 @@ export function ProjectConfigurationWorkbench({
   const dismissSwitchTask=()=>{setMemberAdditionOpen(false);setConversionSource(undefined);setSwitchSharedMember(null);setSwitchTask(null);try{sessionStorage.removeItem(switchTaskKey);}catch{/* Cancellation remains available when browser storage is unavailable. */}};
   const resumedSwitch=useRef("");
   useEffect(()=>{
-    if(queryValue(search,"sharedSwitch")==="resume" && activeSwitchTask && canAdmin && resumedSwitch.current!==switchTaskKey){
+    if(resumeSwitch && activeSwitchTask && canAdmin && resumedSwitch.current!==switchTaskKey){
       resumedSwitch.current=switchTaskKey;openMemberAddition();
     }
-  },[search,activeSwitchTask,canAdmin,switchTaskKey,openMemberAddition]);
+  },[resumeSwitch,activeSwitchTask,canAdmin,switchTaskKey,openMemberAddition]);
   const recoverSwitch=(location:SharedSwitchConflict,draft:SwitchTask["draft"])=>{
     const reference=activeSwitchTask?.reference??switchSharedMember?.sharedReference;
     if(!reference || !selectedConfigSet)return;
@@ -795,31 +729,9 @@ export function ProjectConfigurationWorkbench({
       onNavigate(`/parameter-admin/sources?${sharedParams}`);
     }else onNavigate(returnPath);
   };
-  const sourceWorkflowSetCanonical = selectedMembers.some(
-    (member) => sourceWorkflowsByFileId[member.fileId]?.canonical === true
-  );
-  const sourceWorkflowSetError = selectedMembers
-    .map((member) => sourceWorkflowErrorsByFileId[member.fileId])
-    .find(Boolean) ?? "";
-  const sourceWorkflowSetReady =
-    !membersListLoading &&
-    !filesLoading &&
-    !sourceWorkflowLoading &&
-    selectedMembers.every(
-      (member) =>
-        Boolean(sourceWorkflowsByFileId[member.fileId]) ||
-        Boolean(sourceWorkflowErrorsByFileId[member.fileId])
-    ) &&
-    !sourceWorkflowSetError;
-  const memberAddErrorsByFileId = useMemo(() => Object.fromEntries(projectFiles.map((file) => [file.id,
-    sourceWorkflowErrorsByFileId[file.id] || (sourceWorkflowsByFileId[file.id]?.canonical === false
-      ? "" : sourceWorkflowsByFileId[file.id]?.canonical
-        ? "此文件的配置归属变更需要审核，不能直接加入配置。"
-        : "正在校验文件来源，请稍候。")
-  ])), [projectFiles, sourceWorkflowErrorsByFileId, sourceWorkflowsByFileId]);
-  const sourceWorkflowSetLoading =
-    sourceWorkflowLoading || filesLoading || membersListLoading;
-  const updateFile = projectFiles.find((file) => file.id === activeCandidate?.fileId);
+  const candidateFileId = activeCandidate?.fileId;
+  const updateFile = useMemo(() => candidateFileId ? projectFiles.find(file => file.id === candidateFileId) : undefined,
+    [projectFiles, candidateFileId]);
   const updateWorkflow = activeCandidate?.fileId ? sourceWorkflowsByFileId[activeCandidate.fileId] : null;
   const updateWorkflowError = activeCandidate?.fileId ? sourceWorkflowErrorsByFileId[activeCandidate.fileId] : "";
   const sourceUpdateBlockedReason = !apiMode || !activeCandidate?.fileId ? ""
@@ -830,9 +742,6 @@ export function ProjectConfigurationWorkbench({
         || sourcePreview?.cohortProofToken && updateWorkflow?.proofToken !== sourcePreview.cohortProofToken
         ? "文件版本或来源证明已变化，旧更新不能继续提交；请刷新工作台后重新核对。"
         : "";
-  const canRequestReviewedMemberRemoval = apiMode && sourceWorkflowSetCanonical;
-  const canRequestLegacyMemberRemoval = apiMode && selectedMembers.length >= 2 && selectedMembers.every((member) => member.format === "json"
-    && sourceWorkflowsByFileId[member.fileId]?.canonical === true);
   useEffect(() => {
     if (
       canvasMode !== "working" &&
@@ -895,7 +804,7 @@ export function ProjectConfigurationWorkbench({
     setInspectorLevelOverride(null);
     setInspectorOpen(true);
     releaseBaselineSession.clearCompare();
-  }, [releaseBaselineSession]);
+  }, [releaseBaselineSession, setInspectorLevelOverride, setInspectorOpen]);
   const {
     structureIndex, focusSpan, selectStructureTarget, runUnifiedSearch, handleSearchHit, handleVisibleLineChange
   } = useWorkbenchSourceNavigation({
@@ -920,12 +829,6 @@ export function ProjectConfigurationWorkbench({
     if (matchedTarget) conflictLocateFacade.consumeLocateTargetIfMatched(matchedTarget);
   }, [conflictLocateFacade, matchedTarget]);
 
-  const memberIds = useMemo(
-    () => new Set(selectedMembers.map((item) => item.fileId)),
-    [selectedMembers]
-  );
-  const ungroupedFiles = useMemo(() => projectFiles.filter(item => !memberIds.has(item.id)
-    && !sourceWorkflowsByFileId[item.id]?.configSetId), [memberIds, projectFiles, sourceWorkflowsByFileId]);
 
   const [actionStatus, setActionStatus] = useState<{
     session: typeof configSetOpsSession;
@@ -1262,36 +1165,6 @@ export function ProjectConfigurationWorkbench({
     void refreshActivityTimeline();
   }, [inspectorLevel, inspectorOpen, refreshActivityTimeline, activityRefreshToken]);
 
-  const openActivityInspector = useCallback(() => {
-    if (!selectedConfigSet) return;
-    activitySession.setMissingNotice("");
-    setInspectorLevelOverride("activity");
-    setInspectorOpen(true);
-    onNavigate(
-      formatWorkbenchPath(project.id, search, {
-        configSet: selectedConfigSet.id,
-        file: selectedMember?.fileId ?? queryValue(search, "file"),
-        node: selectedNodePath,
-        property: selectedPropertyName,
-        sourceMode: canvasModeQueryValue(canvasMode),
-        version: historyVersionId,
-        candidate: candidateId,
-        inspector: "activity"
-      })
-    );
-  }, [
-    activitySession,
-    canvasMode,
-    candidateId,
-    historyVersionId,
-    onNavigate,
-    project.id,
-    search,
-    selectedConfigSet,
-    selectedMember?.fileId,
-    selectedNodePath,
-    selectedPropertyName
-  ]);
 
   const handleActivityEventSelect = useCallback(
     (eventId: string) => {
@@ -1347,6 +1220,8 @@ export function ProjectConfigurationWorkbench({
       selectStructureTarget,
       selectedConfigSet,
       selectedMemberFileId,
+      setInspectorLevelOverride,
+      setInspectorOpen,
       structureNodes
     ]
   );
@@ -1461,7 +1336,7 @@ export function ProjectConfigurationWorkbench({
   const sharedUsageReturnPath=resolveSharedDtsiUsageReturnPath(search);
   const workbenchReturnPath = sharedUsageReturnPath ?? withOrganizationScope(
     canAdmin ? resolveParamAdminProjectsReturnPath(search) : `/parameters?project=${encodeURIComponent(project.id)}`,
-    queryValue(search, "organizationId") || undefined
+    requestedOrganization || undefined
   );
   const handleLeaveWorkbench = useCallback(() => {
     sourceFlushRef.current?.();
@@ -1581,13 +1456,9 @@ export function ProjectConfigurationWorkbench({
 
   const unifiedDiffText = useMemo(() => {
     if (canvasMode !== "unified-diff" || !historySourceAvailable) return "";
-    return buildUnifiedDiff(
-      compareSource,
-      historySource,
-      "工作配置",
-      fileVersions.find((version) => version.id === historyVersionId)?.versionNumber
-        ? `历史版本 v${fileVersions.find((version) => version.id === historyVersionId)?.versionNumber}` : "历史版本"
-    );
+    const versionNumber = fileVersions.find(version => version.id === historyVersionId)?.versionNumber;
+    return buildUnifiedDiff(compareSource, historySource, "工作配置",
+      versionNumber ? `历史版本 v${versionNumber}` : "历史版本");
   }, [canvasMode, compareSource, fileVersions, historySource, historySourceAvailable, historyVersionId]);
 
   const taskDock = (
@@ -1888,7 +1759,7 @@ export function ProjectConfigurationWorkbench({
                 items={[{ value: "managed", label: "本项目纳管参数" }, { value: "full", label: "完整设备树" }]} />
             </div> : null}
             {effectiveTree?.nodes.length ? <div role="tree" aria-label="生效设备树"><WorkbenchStructureTree nodes={effectiveNodes} fileId="effective"
-              selectedNodePath={effectiveNodePath} selectedPropertyName={queryValue(search, "property")} sessionDrafts={{}} ariaLabel="生效节点"
+              selectedNodePath={effectiveNodePath} selectedPropertyName={requestedProperty} sessionDrafts={{}} ariaLabel="生效节点"
               onSelectNode={selectEffectiveNode} onSelectProperty={selectEffectiveNode} showValues includeRoot defaultExpandDepth={3} /></div> : null}
           </> : selectedConfigSet ? <WorkbenchSourceTree
             showStructure={contentTab === "source"}
@@ -2016,8 +1887,8 @@ export function ProjectConfigurationWorkbench({
             candidateLoading={candidateLoading}
             compareSource={compareSource}
             unifiedDiffText={unifiedDiffText}
-            focusSpan={queryValue(search, "line") ? null : focusSpan}
-            focusLineOverride={/^[1-9]\d*$/.test(queryValue(search, "line") ?? "") ? Number(queryValue(search, "line")) : focusLineOverride}
+            focusSpan={route.hasLine ? null : focusSpan}
+            focusLineOverride={route.focusLine ?? focusLineOverride}
             restoredScrollLine={restoredScrollLine}
             findQuery={findQuery}
             findNextToken={findNextToken}
@@ -2184,7 +2055,7 @@ export function ProjectConfigurationWorkbench({
           return stopped.status;
         }}
         switchDraft={activeSwitchTask?.draft} onSwitchDraftChange={updateSwitchDraft} onRecoverSwitch={recoverSwitch}
-        projectRoot={selectedMembers.find(member=>member.role==="base")?{fileId:selectedMembers.find(member=>member.role==="base")!.fileId,sourceName:selectedMembers.find(member=>member.role==="base")!.fileName}:undefined}
+        projectRoot={projectRoot}
         catalogRepository={memberRemovalRepository} fileRepository={fileRepository}
         initialConfigSetId={selectedConfigSet.id} availableFiles={ungroupedFiles} onDismiss={()=>{if(activeSwitchTask?.operation==="remove"){workspaceLoadSession.retryFiles();workspaceLoadSession.retryMembers();}dismissSwitchTask();}}
         onApplied={(configSetId, fileId) => {

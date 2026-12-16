@@ -38,7 +38,7 @@
 }
 
 .auth-brand h1 {
-  margin: 3px 0 0;
+  margin: var(--space-tight-1) 0 0;
   color: var(--text);
   font-size: var(--text-2xl);
   line-height: 1.1;
@@ -410,7 +410,7 @@
 
 .entry-card:hover {
   transform: translateY(-3px);
-  border-color: #b2c5ff;
+  border-color: var(--canvas-accent-border);
   box-shadow: var(--shadow-2);
 }
 

@@ -78,13 +78,13 @@
   border: none;
   border-radius: 0;
   background: transparent;
-  color: var(--dts-workbench-muted, #6b7c93);
+  color: var(--dts-workbench-muted, var(--dts-palette-caption));
 }
 
 .workbench-diagnostics__dangling-summary {
   cursor: pointer;
   list-style: none;
-  font-size: 0.8125rem;
+  font-size: var(--text-rem-base);
   line-height: 1.45;
   font-weight: 400;
   color: inherit;
@@ -123,8 +123,8 @@
 }
 
 .workbench-diagnostics__dangling-list code {
-  font-size: 0.75rem;
-  color: var(--dts-workbench-muted, #6b7c93);
+  font-size: var(--text-rem-sm);
+  color: var(--dts-workbench-muted, var(--dts-palette-caption));
 }
 
 .dts-parameter-workbench__footer {
@@ -232,12 +232,12 @@
 }
 
 .topology-tree__item code {
-  font-size: 0.8125rem;
+  font-size: var(--text-rem-base);
 }
 
 .topology-tree__item small {
   color: var(--text-muted);
-  font-size: 0.75rem;
+  font-size: var(--text-rem-sm);
 }
 
 .topology-tree__item code,
@@ -251,9 +251,9 @@
   align-items: center;
   width: fit-content;
   margin-top: var(--space-0-5);
-  padding: 1px var(--space-1-5);
+  padding: var(--stroke-hairline) var(--space-1-5);
   border-radius: var(--radius-full);
-  font-size: 0.6875rem;
+  font-size: var(--text-rem-xs);
   font-weight: 600;
   line-height: 1.4;
 }
@@ -281,7 +281,7 @@
   border: 0;
   background: transparent;
   color: var(--app-primary);
-  font-size: 0.75rem;
+  font-size: var(--text-rem-sm);
   text-decoration: underline;
   cursor: pointer;
 }
@@ -307,7 +307,7 @@
   padding: var(--space-2);
   border-bottom: 1px solid var(--outline);
   text-align: left;
-  font-size: 0.875rem;
+  font-size: var(--text-rem-md);
 }
 
 .binding-property-table tr {

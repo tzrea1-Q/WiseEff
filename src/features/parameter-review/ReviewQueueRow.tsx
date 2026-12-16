@@ -15,17 +15,17 @@ export const QueueRow = memo(function QueueRow({ row, selected, projectLabel, in
     projectLabel?: string;
     interactionBusy: boolean;
     mineOnly: boolean;
-    select: (id: string) => void;
+    select: (row: ReviewInboxRow) => void;
     focusDetail: () => void;
   }) {
   const view = row.view;
   const time = view === "history" ? row.handledAt : row.createdAt;
   return <tr data-review-row-id={row.id}
     aria-selected={selected} tabIndex={selected ? 0 : -1} className={selected ? "selected-row" : ""}
-    onClick={() => select(row.id)} onKeyDown={(event) => {
+    onClick={() => select(row)} onKeyDown={(event) => {
       if (interactionBusy || event.target !== event.currentTarget) return;
       if (event.key === " " || event.key === "Enter") {
-        event.preventDefault(); select(row.id);
+        event.preventDefault(); select(row);
         if (event.key === "Enter") focusDetail();
       }
     }}>
@@ -34,7 +34,7 @@ export const QueueRow = memo(function QueueRow({ row, selected, projectLabel, in
       {projectLabel !== undefined ? <span className="review-inbox__project" title={projectLabel}><FolderKanban size={13} aria-hidden="true" />{projectLabel}</span> : null}
       <span className="review-inbox__summary">
       <ReviewDetailButton title={row.title} objectLabel={row.objectLabel} disabled={interactionBusy}
-        onOpen={() => { select(row.id); focusDetail(); }} />
+        onOpen={() => { select(row); focusDetail(); }} />
       {row.title && row.objectLabel ? <span className="review-inbox__reason">{row.objectLabel}</span> : null}
       {row.kind === "legacy" && renderRowTitle ? <span className="review-inbox__change-preview">{renderRowTitle(row)}</span> : null}</span>
       {row.changeSummary ? <span className="review-inbox__value" title={row.changeSummary}>{row.changeSummary}</span> : null}

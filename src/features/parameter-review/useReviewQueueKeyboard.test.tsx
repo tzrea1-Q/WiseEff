@@ -7,8 +7,9 @@ function Queue() {
   const [selected, setSelected] = useState("first");
   const queueRef = useRef<HTMLElement>(null);
   const detailRef = useRef<HTMLElement>(null);
-  useReviewQueueKeyboard({ enabled: true, rowIds: ["first", "second"], selectedId: selected,
-    onSelect: setSelected, onOpenSelected: () => detailRef.current?.focus(), queueRef, detailRef });
+  const rows = [{ id: "first" }, { id: "second" }];
+  useReviewQueueKeyboard({ enabled: true, rows, selectedIndex: rows.findIndex(row => row.id === selected),
+    onSelect: index => setSelected(rows[index].id), onOpenSelected: () => detailRef.current?.focus(), queueRef, detailRef });
   return <>
     <section ref={queueRef} aria-label="队列" tabIndex={-1}>
       {["first", "second"].map((id) => <div key={id} data-review-row-id={id} tabIndex={selected === id ? 0 : -1}

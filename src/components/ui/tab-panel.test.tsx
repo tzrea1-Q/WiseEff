@@ -5,6 +5,32 @@ import { describe, expect, it, vi } from "vitest";
 import { TabPanel } from "./tab-panel";
 
 describe("TabPanel keyboard entry", () => {
+  it("skips inactive subtrees and stops at the first keyboard entry in a long panel", async () => {
+    const { container } = render(<TabPanel aria-label="Queue"><section hidden />
+      <button disabled>Previous</button><button>Next</button><section /></TabPanel>);
+    const panel = container.firstElementChild!;
+    const [hidden, rest] = panel.querySelectorAll("section");
+    const next = panel.querySelectorAll("button")[1];
+    const all = vi.spyOn(panel, "querySelectorAll");
+    const style = vi.spyOn(window, "getComputedStyle");
+    try {
+      await act(async () => {
+        hidden.append(...Array.from({ length: 500 }, () => document.createElement("button")));
+        rest.append(...Array.from({ length: 500 }, () => document.createElement("button")));
+        next.disabled = true;
+      });
+      expect(panel).not.toHaveAttribute("tabindex");
+      expect(style.mock.calls.some(([node]) => node === rest.firstChild)).toBe(true);
+      expect(style.mock.calls.some(([node]) => hidden.contains(node) || node === rest.lastChild)).toBe(false);
+      expect(all).not.toHaveBeenCalled();
+    } finally {
+      style.mockRestore();
+      all.mockRestore();
+    }
+    await act(async () => { rest.setAttribute("inert", ""); });
+    expect(panel).toHaveAttribute("tabindex", "0");
+  });
+
   it.each(["tabpanel", "region"])("lets keyboard users reach a text-only %s", async (role) => {
     const user = userEvent.setup();
     render(<><button>Before</button><TabPanel role={role} aria-label="Details">No requests</TabPanel></>);

@@ -15,7 +15,7 @@
 
 .table-actionbar div {
   display: flex;
-  gap: 9px;
+  gap: var(--space-tight-2-5);
 }
 
 .round-draft-panel {
@@ -35,7 +35,7 @@
 }
 
 .round-draft-panel span {
-  margin-top: 3px;
+  margin-top: var(--space-tight-1);
   color: var(--app-muted);
   font-size: var(--text-sm);
   line-height: 1.45;
@@ -158,7 +158,7 @@
 .focused-draft-editor textarea {
   width: 100%;
   min-width: 0;
-  padding: 9px var(--space-2-5);
+  padding: var(--space-tight-2-5) var(--space-2-5);
   color: var(--text);
   background: var(--surface);
   border: 1px solid var(--outline);

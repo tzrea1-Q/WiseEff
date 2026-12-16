@@ -55,7 +55,7 @@
   color: var(--text-secondary);
   font-size: var(--text-sm);
   font-weight: 700;
-  padding: 7px var(--space-2-5);
+  padding: var(--space-tight-2) var(--space-2-5);
   text-align: center;
 }
 
@@ -202,7 +202,7 @@
 
 .project-init-form-card__header {
   display: grid;
-  gap: 5px;
+  gap: var(--space-tight-1-5);
 }
 
 .project-init-form-card__header strong {

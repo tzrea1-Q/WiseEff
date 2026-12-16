@@ -261,7 +261,7 @@
 
 .rollback-confirm-name small {
   display: block;
-  margin-top: 3px;
+  margin-top: var(--space-tight-1);
   color: var(--app-muted);
   font-family: var(--font-mono);
   font-size: var(--text-xs);
@@ -329,7 +329,7 @@
   grid-template-columns: 28px minmax(0, 1fr) auto;
   gap: var(--space-3);
   align-items: center;
-  padding: 11px var(--space-4);
+  padding: var(--space-tight-3) var(--space-4);
   border-bottom: 1px solid #e7ecf7;
 }
 
@@ -374,7 +374,7 @@
 .section-label {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: var(--space-tight-2);
   color: var(--app-secondary);
 }
 
@@ -396,7 +396,7 @@
 }
 
 .segmented button {
-  padding: 9px var(--space-2-5);
+  padding: var(--space-tight-2-5) var(--space-2-5);
   color: var(--app-muted);
   background: var(--surface);
   border: 1px solid var(--outline);
@@ -407,7 +407,7 @@
 .segmented button.selected {
   color: var(--app-primary);
   background: var(--primary-soft);
-  border-color: #b2c5ff;
+  border-color: var(--canvas-accent-border);
   font-weight: 700;
 }
 
@@ -517,7 +517,7 @@ th {
 }
 
 td {
-  padding: 13px var(--space-3-5);
+  padding: var(--space-tight-3-5) var(--space-3-5);
   border-bottom: 1px solid var(--table-row-border);
   font-size: var(--text-base);
   vertical-align: middle;
