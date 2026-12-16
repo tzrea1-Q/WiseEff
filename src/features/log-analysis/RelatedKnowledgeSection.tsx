@@ -2,7 +2,7 @@ import { Button } from "antd";
 import { actionStyle } from "@/components/design-system/actionStyle";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { knowledgeEntryHref } from "@/domain/knowledge/citations";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { BookOpen } from "lucide-react";
 
 import type { KnowledgeRepository } from "@/application/ports/KnowledgeRepository";
@@ -24,31 +24,33 @@ export function RelatedKnowledgeSection({
   repository: Pick<KnowledgeRepository, "relatedToLog">;
   onNavigate?: (path: string) => void;
 }) {
-  const [items, setItems] = useState<KnowledgeSearchResult[]>([]);
-  const [phase, setPhase] = useState<"loading" | "ready" | "error">("loading");
-  const [errorMessage, setErrorMessage] = useState("");
   const [reloadToken, setReloadToken] = useState(0);
+  const request = useMemo(() => ({ logId, repository, reloadToken }), [logId, repository, reloadToken]);
+  const [result, setResult] = useState<{
+    request: typeof request; items: KnowledgeSearchResult[]; error?: string
+  } | null>(null);
+  const current = result?.request === request ? result : null;
+  const items = current?.items ?? [];
+  const errorMessage = current?.error;
+  const phase = !current ? "loading" : errorMessage ? "error" : "ready";
 
   useEffect(() => {
     let cancelled = false;
-    setPhase("loading");
-    setErrorMessage("");
+    const { repository, logId } = request;
     repository.relatedToLog(logId).then(
       (response) => {
         if (cancelled) return;
-        setItems(response.items);
-        setPhase("ready");
+        setResult({ request, items: response.items });
       },
       (error: unknown) => {
         if (cancelled) return;
-        setErrorMessage(presentError(error, "服务暂时不可用，请稍后重试。"));
-        setPhase("error");
+        setResult({ request, items: [], error: presentError(error, "服务暂时不可用，请稍后重试。") });
       }
     );
     return () => {
       cancelled = true;
     };
-  }, [logId, reloadToken, repository]);
+  }, [request]);
 
   if (phase === "ready" && items.length === 0) return null;
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Button, Input } from "antd";
 
 import type { CatalogActorKind } from "@/application/parameter-catalog/authority";
@@ -16,7 +16,7 @@ import type {
 } from "@/infrastructure/http/parameterCatalogDtos";
 
 import { canExecutePublicationAction, publicationJobIsPending, publicationStatusCopy } from "./publicationState";
-import { createGovernanceIdempotencyKey, createGovernanceSubmitGate } from "./governanceState";
+import { createGovernanceIdempotencyKey } from "./governanceState";
 import { catalogFailureReason } from "@/infrastructure/http/parameterCatalogClient";
 import type { WiseEffRuntimeMode } from "@/infrastructure/http/runtimeMode";
 import { catalogErrorCopy } from "@/features/parameter-catalog/copy";
@@ -85,7 +85,11 @@ function lifecycleContentOf(definition: CatalogDefinitionResponse["item"]): Life
  * governed pipeline, and the dialog reports the actual activation result rather
  * than the accepted request. Edits after the preview invalidate it.
  */
-export function DefinitionLifecycleDialog({
+export function DefinitionLifecycleDialog(props: DefinitionLifecycleDialogProps) {
+  return props.open ? <DefinitionLifecycleSession {...props} /> : null;
+}
+
+function DefinitionLifecycleSession({
   open,
   intent,
   actor,
@@ -101,7 +105,7 @@ export function DefinitionLifecycleDialog({
   onCompleted,
   onRefreshEvidence
 }: DefinitionLifecycleDialogProps) {
-  const gateRef = useRef(createGovernanceSubmitGate());
+  const active = useRef(false);
   const [reason, setReason] = useState("");
   const [candidate, setCandidate] = useState<CatalogPublicationCandidateResponse["item"] | null>(null);
   const [job, setJob] = useState<CatalogPublicationJobResponse["item"] | null>(null);
@@ -122,23 +126,10 @@ export function DefinitionLifecycleDialog({
 
   const { startPolling, stopPolling, pollJob, pollFailure } = usePublicationJobPolling(catalog, setJob);
 
-  useEffect(() => stopPolling, [stopPolling]);
-
-  useEffect(() => {
-    if (!open) {
-      stopPolling();
-      return;
-    }
-    gateRef.current = createGovernanceSubmitGate();
-    setReason("");
-    setCandidate(null);
-    setJob(null);
-    setConfirmOpen(false);
-    setPending(false);
-    setFieldError("");
-    setFailure("");
-    setIdempotencyKey(null);
-  }, [open, stopPolling]);
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => { active.current = false; stopPolling(); };
+  }, [stopPolling]);
 
   const captureCandidate = async () => {
     if (!allowed || pending) {
@@ -186,6 +177,7 @@ export function DefinitionLifecycleDialog({
         { idempotencyKey: key },
         { catalogReleaseId }
       );
+      if (!active.current) return;
       setJob(published.item);
       setConfirmOpen(false);
       if (publicationJobIsPending(published.item)) {
@@ -207,6 +199,7 @@ export function DefinitionLifecycleDialog({
       setPending(true);
       try {
         await onRefreshEvidence?.();
+        if (!active.current) return;
         onCompleted?.();
       } catch (error) {
         setFailure(publicationFailureText(error));

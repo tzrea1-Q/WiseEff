@@ -1,3 +1,4 @@
+import { useScopeKey } from "@/hooks/useScopeKey";
 import { useEffect, useState } from "react";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { SelectControl } from "@/components/common/SelectControl";
@@ -12,14 +13,21 @@ import type { AccountTransferClient, AccountTransferInput, AccountTransferPrevie
 
 const roles = [{ id: "guest", label: "访客" }, { id: "hardware-user", label: "硬件开发" }, { id: "software-user", label: "软件开发" },
   { id: "hardware-committer", label: "硬件MDE" }, { id: "software-committer", label: "软件MDE" }, { id: "admin", label: "组织管理员" }] as const;
-export function AccountTransferDialog({ user, client, onClose, onTransferred, onOpenOrganizations }: {
+type AccountTransferDialogProps = {
   user: { id: string; name: string }; client: AccountTransferClient; onClose(): void; onTransferred(target: { id: string; name: string }): void | Promise<void>; onOpenOrganizations?: () => void;
-}) {
+};
+
+export function AccountTransferDialog(props: AccountTransferDialogProps) {
+  const key = useScopeKey(props.client, props.user.id);
+  return <AccountTransferDialogContent key={key} {...props} />;
+}
+
+function AccountTransferDialogContent({ user, client, onClose, onTransferred, onOpenOrganizations }: AccountTransferDialogProps) {
   const [targets, setTargets] = useState<Array<{ id: string; name: string }> | null>(null), [attempt, setAttempt] = useState(0);
   const [target, setTarget] = useState(""), [targetRoles, setTargetRoles] = useState<AccountTransferInput["targetRoles"]>(["guest"]);
   const [preview, setPreview] = useState<AccountTransferPreview | null>(null), [pending, setPending] = useState(false), [error, setError] = useState("");
   useEffect(() => {
-    let cancelled = false; setError("");
+    let cancelled = false;
     void client.listTargets().then(result => { if (!cancelled) setTargets(result); }).catch(failure => { if (!cancelled) setError(presentError(failure, "目标组织加载失败。")); });
     return () => { cancelled = true; };
   }, [client, attempt]);

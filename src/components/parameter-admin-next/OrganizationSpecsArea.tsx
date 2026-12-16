@@ -51,9 +51,13 @@ export function OrganizationSpecsArea({
     [applyMappingCounts]
   );
 
+  const [previous, setPrevious] = useState(application);
+  if (previous !== application) {
+    setPrevious(application);
+    setMappingCounts({ status: "loading" });
+  }
   useEffect(() => {
     let cancelled = false;
-    setMappingCounts({ status: "loading" });
     void application
       .listMappingTasks()
       .then((tasks) => {

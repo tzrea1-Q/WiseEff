@@ -469,10 +469,11 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
   const historyCount = view === "history" ? scopedRows.length : allRows.length - scopedRows.length;
   const filterValues = useMemo(() => ({
     multipleModules: scopedRows.some(row => row.module !== scopedRows[0].module),
+    showProjects: !projectIds && scopedRows.some(row => row.projectId !== projectId),
     projects: projectIds ? [] : uniqueFilterValues(scopedRows, row => row.projectId),
     submitter: uniqueFilterValues(scopedRows, (row) => row.submitter),
     status: uniqueFilterValues(scopedRows, (row) => row.status)
-  }), [scopedRows, projectIds]);
+  }), [scopedRows, projectIds, projectId]);
   const appliedFilters = Object.entries(filters).flatMap(([field, values]) => values.map((value) => ({
     key: `${field}:${value}`,
     remove: () => setFilters((current) => ({ ...current, [field]: (current[field] ?? []).filter((item) => item !== value) })),
@@ -500,7 +501,7 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
           <legend className="sr-only">按字段筛选</legend>
           <label>类型<SelectControl size="filter" disabled={interactionBusy} ariaLabel="变更类型" value={type} onValueChange={(value) => changeContext("type", value)}
             options={Object.entries(typeLabels).map(([value, label]) => ({ value, label }))} /></label>
-          {filterValues.projects.some(id => id !== projectId) ? <div><span>项目</span><ColumnFilter label="项目" groupLabel="项目筛选" groupByPlatform
+          {filterValues.showProjects ? <div><span>项目</span><ColumnFilter label="项目" groupLabel="项目筛选" groupByPlatform
             values={filterValues.projects} selectedValues={filters.projectId ?? []}
             renderLabel={(id) => {
               const name = allRows.find((row) => row.projectId === id)?.project ?? id;

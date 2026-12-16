@@ -1,7 +1,8 @@
+import { useScopeChanged } from "@/hooks/useScopeKey";
 import { Button } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useRef, useState, type ReactNode, type RefObject } from "react";
 import { CheckCircle2, Info } from "lucide-react";
 import { SectionEmpty } from "@/components/common/SectionState";
 import { presentErrorMessage } from "@/infrastructure/http/presentError";
@@ -120,7 +121,7 @@ export function WorkbenchSourceCanvas({
   const changeStartSet = new Set(changeStarts);
   const diffLineRefs = useRef<Map<number, HTMLSpanElement>>(new Map());
   const [activeChange, setActiveChange] = useState(-1);
-  useEffect(() => setActiveChange(-1), [displayedDiff]);
+  if (useScopeChanged(displayedDiff)) setActiveChange(-1);
   function focusChange(index: number) {
     const line = diffLineRefs.current.get(changeStarts[index]);
     if (!line) return;

@@ -1,3 +1,4 @@
+import { useScopeKey } from "@/hooks/useScopeKey";
 import { Button, Input } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
@@ -28,7 +29,7 @@ const isReleaseDrift = (cause: unknown) =>
 const discoveryErrorMessage = (cause: unknown) =>
   isReleaseDrift(cause) ? unavailableText["release-drift"] : presentError(cause, "发现结果加载失败，请刷新。");
 
-export function CanonicalDriverDiscovery({ governance, catalog, projects = [], organizationId, onNavigate, refreshKey = 0, managedRefresh = false }: {
+type CanonicalDriverDiscoveryProps = {
   governance: ParameterCatalogGovernanceRepository;
   catalog?: ParameterCatalogRepository;
   projects?: readonly { id: string; name: string }[];
@@ -36,12 +37,19 @@ export function CanonicalDriverDiscovery({ governance, catalog, projects = [], o
   onNavigate?: (path: string) => void;
   refreshKey?: number;
   managedRefresh?: boolean;
-}) {
+};
+
+export function CanonicalDriverDiscovery(props: CanonicalDriverDiscoveryProps) {
+  const key = useScopeKey(props.governance, props.organizationId, props.catalog);
+  return <CanonicalDriverDiscoveryContent key={key} {...props} />;
+}
+
+function CanonicalDriverDiscoveryContent({ governance, catalog, projects = [], organizationId, onNavigate, refreshKey = 0, managedRefresh = false }: CanonicalDriverDiscoveryProps) {
   const generation = useRef(0);
   const [page, setPage] = useState<ReadyPage | null>(null);
   const [items, setItems] = useState<DiscoveryItem[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [search, setSearch] = useState("");
@@ -52,14 +60,18 @@ export function CanonicalDriverDiscovery({ governance, catalog, projects = [], o
   const [subjectNames, setSubjectNames] = useState<Record<string, string>>({});
   const nameCache = useRef<{ pin: string; names: Record<string, string> }>({ pin: "", names: {} });
 
-  useEffect(() => {
-    const request = ++generation.current;
+  const [previous, setPrevious] = useState({ projectId, refreshKey, refresh });
+  if (previous.projectId !== projectId || previous.refreshKey !== refreshKey || previous.refresh !== refresh) {
+    setPrevious({ projectId, refreshKey, refresh });
     setLoading(true);
     setError(null);
     setPage(null);
     setItems([]);
     setSubjectNames({});
     setCursor(null);
+  }
+  useEffect(() => {
+    const request = ++generation.current;
     void governance.listDriverCompatibleDiscovery(organizationId, { limit: 50, ...(projectId ? { projectId } : {}) })
       .then((result) => {
         if (request !== generation.current) return;
@@ -86,7 +98,6 @@ export function CanonicalDriverDiscovery({ governance, catalog, projects = [], o
     const pin = `${organizationId}:${page.catalogRelease.id}:${page.catalogRelease.digest}`;
     if (nameCache.current.pin !== pin) {
       nameCache.current = { pin, names: {} };
-      setSubjectNames({});
     }
     const subjectIds = [...new Set(items.flatMap((item) => item.compatibles.flatMap((entry) =>
       entry.candidate.kind === "recognized" && !nameCache.current.names[entry.candidate.subjectId] ? [entry.candidate.subjectId] : [])))];

@@ -1,9 +1,10 @@
+import { useScopeChanged } from "@/hooks/useScopeKey";
 import { Button } from "antd";
 import { actionStyle } from "@/components/design-system/actionStyle";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { RowActionMenu } from "@/components/common/RowActionMenu";
 import { historicalIdentityLabel } from "@/domain/identity/historicalAttribution";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { candidateStatusLabels } from "./WorkbenchCandidateList";
 import { Lock, TriangleAlert, X } from "lucide-react";
@@ -242,7 +243,7 @@ export function WorkbenchInspectorPanel({
   const editorIdentity = JSON.stringify([selectedMember?.fileId, selectedStructureNode?.nodePath, selectedStructureProperty?.name]);
   const [showPropertyErrors, setShowPropertyErrors] = useState(false);
   const editorRegionRef = useRef<HTMLElement>(null);
-  useEffect(() => { setShowPropertyErrors(false); }, [editorIdentity]);
+  if (useScopeChanged(editorIdentity)) setShowPropertyErrors(false);
   const propertyEditor = selectedStructureProperty && selectedStructureNode ? <section ref={editorRegionRef} className="configuration-workbench__property-editor" aria-label="当前属性">
     <div className="configuration-workbench__property-summary"><code>{selectedStructureNode.nodePath || "/"}</code></div>
     {propertyDefinition}

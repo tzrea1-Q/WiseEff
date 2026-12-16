@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
 import { Button, Input } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
@@ -38,7 +38,12 @@ export type BindingDetailPanelProps = {
   titleId?: string;
 };
 
-export function BindingDetailPanel({
+export function BindingDetailPanel(props: BindingDetailPanelProps) {
+  const { id, rawValue } = props.binding;
+  return <BindingDetailForm key={JSON.stringify([id, rawValue])} {...props} />;
+}
+
+function BindingDetailForm({
   binding,
   view,
   sourceNode,
@@ -55,12 +60,6 @@ export function BindingDetailPanel({
   const [diagnostics, setDiagnostics] = useState<TopologyDiagnostic[]>([]);
   const [validating, setValidating] = useState(false);
   const diagnosticId = useId();
-
-  useEffect(() => {
-    setDraftRaw(binding.rawValue);
-    setDraftReason("");
-    setDiagnostics([]);
-  }, [binding.id, binding.rawValue]);
 
   const openMappings = mappingTasks.filter((task) => task.status === "open");
   const submitDraft = (action: "set" | "delete") => {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import type { IdentityMappingTask } from "@/domain/parameter-topology/types";
 import { presentError } from "@/infrastructure/http/presentError";
 import { IdentityMappingReview } from "@/components/parameter-topology/IdentityMappingReview";
@@ -23,28 +23,32 @@ export function OrganizationIdentityMappingPanel({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const reload = useCallback(async () => {
+  const [attempt, setAttempt] = useState(0);
+  const [previous, setPrevious] = useState(application);
+  if (previous !== application) {
+    setPrevious(application);
+    setTasks([]);
     setLoading(true);
     setError(null);
-    try {
-      const next = await application.listMappingTasks();
+  }
+  const notify = useEffectEvent((counts: { openCount: number; historyCount: number }) => onTasksLoaded?.(counts));
+  useEffect(() => {
+    let cancelled = false;
+    void application.listMappingTasks().then((next) => {
+      if (cancelled) return;
       setTasks(next);
       const openCount = next.filter((task) => task.status === "open" || task.status === "dismissed").length;
       const historyCount = next.length - openCount;
       dispatch({ type: "SET_QUEUE_COUNTS", counts: { identityMapping: openCount } });
-      onTasksLoaded?.({ openCount, historyCount });
-    } catch (loadError) {
+      notify({ openCount, historyCount });
+    }).catch((loadError: unknown) => {
+      if (cancelled) return;
       setTasks([]);
       // IA-R2: do not overwrite a known open count with zero on transient failure.
       setError(presentError(loadError, PARAMETER_ADMIN_UI.identityMappingLoadError));
-    } finally {
-      setLoading(false);
-    }
-  }, [application, dispatch, onTasksLoaded]);
-
-  useEffect(() => {
-    void reload();
-  }, [reload]);
+    }).finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [application, dispatch, attempt]);
 
   const openTasks = tasks.filter((task) => task.status === "open");
   const historyTasks = tasks.filter((task) => task.status !== "open");
@@ -70,7 +74,7 @@ export function OrganizationIdentityMappingPanel({
         <SectionSkeleton label={PARAMETER_ADMIN_UI.identityMappingLoading} />
       ) : null}
       {error ? (
-        <SectionError message={error} onRetry={() => void reload()} />
+        <SectionError message={error} onRetry={() => { setLoading(true); setError(null); setAttempt(value => value + 1); }} />
       ) : null}
       {!loading && !error && openTasks.length === 0 && historyTasks.length === 0 ? (
         <>

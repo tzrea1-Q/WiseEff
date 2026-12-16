@@ -39,6 +39,23 @@ it("offers one empty-team action and protects an unfinished creation with a fixe
   expect(client.createTeam).not.toHaveBeenCalled();
 });
 
+it("drops the team editor and its draft when access becomes read-only", async () => {
+  const client = teamsClient();
+  const view = render(<OrganizationTeamsPage client={client} />);
+  await userEvent.click(await screen.findByRole("button", { name: "创建团队" }));
+  await userEvent.type(screen.getByLabelText("团队名称"), "临时团队");
+
+  view.rerender(<OrganizationTeamsPage client={client} readOnly />);
+  await screen.findByText(team.name);
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "创建团队" })).not.toBeInTheDocument();
+
+  view.rerender(<OrganizationTeamsPage client={client} />);
+  await userEvent.click(await screen.findByRole("button", { name: "创建团队" }));
+  expect(screen.getByLabelText("团队名称")).toHaveValue("");
+  expect(client.createTeam).not.toHaveBeenCalled();
+});
+
 it("freezes the complete member picker during save and retains other team members", async () => {
   const client = teamsClient(); let resolve!: (value: typeof team) => void;
   vi.mocked(client.replaceTeamMembers).mockImplementation(() => new Promise((done) => { resolve = done; }));

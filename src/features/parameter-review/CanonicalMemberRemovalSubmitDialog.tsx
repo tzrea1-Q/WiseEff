@@ -1,3 +1,5 @@
+import { useScopeKey } from "@/hooks/useScopeKey";
+import { useCurrentReviewScope } from "./useReviewScope";
 import { projectReviewHref } from "@/application/organization/organizationAdminPath";
 import { Button, Input } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
@@ -12,8 +14,7 @@ import { WiseEffApiError } from "@/infrastructure/http/apiClient";
 import { presentError } from "@/infrastructure/http/presentError";
 import { createUserGovernanceClient } from "@/infrastructure/http/userGovernanceClient";
 
-export function CanonicalMemberRemovalSubmitDialog({ projectId, configSetId, configSetName, member,
-  members, currentUserId, repository, onDismiss, onSubmitted, onReloadMembers, governanceClient }: {
+type CanonicalMemberRemovalSubmitDialogProps = {
   projectId: string;
   configSetId: string;
   configSetName: string;
@@ -25,7 +26,16 @@ export function CanonicalMemberRemovalSubmitDialog({ projectId, configSetId, con
   onSubmitted: (requestId: string) => void;
   onReloadMembers?: () => Promise<readonly DtsConfigSetMemberFile[]>;
   governanceClient?: ReturnType<typeof createUserGovernanceClient>;
-}) {
+};
+
+export function CanonicalMemberRemovalSubmitDialog(props: CanonicalMemberRemovalSubmitDialogProps) {
+  const key = useScopeKey(props.projectId, props.configSetId, props.member.fileId, props.currentUserId, props.repository, props.governanceClient);
+  return <CanonicalMemberRemovalSubmitDialogContent key={key} {...props} />;
+}
+
+function CanonicalMemberRemovalSubmitDialogContent({ projectId, configSetId, configSetName, member,
+  members, currentUserId, repository, onDismiss, onSubmitted, onReloadMembers, governanceClient }: CanonicalMemberRemovalSubmitDialogProps) {
+  const isCurrent = useCurrentReviewScope();
   const client = useMemo(() => governanceClient ?? createUserGovernanceClient(), [governanceClient]);
   const [reviewers, setReviewers] = useState<Array<{ userId: string; name: string }>>([]);
   const [reviewerId, setReviewerId] = useState("");
@@ -44,8 +54,6 @@ export function CanonicalMemberRemovalSubmitDialog({ projectId, configSetId, con
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
-    setReviewerError(null);
     void client.getProjectWorkflowRoleBindings(projectId).then((result) => {
       if (cancelled) return;
       const eligible = result.bindings.filter((item) => item.isActive
@@ -67,18 +75,21 @@ export function CanonicalMemberRemovalSubmitDialog({ projectId, configSetId, con
     try {
       if (!submission.current) {
         const catalogReleaseId = (await repository.getCatalog()).item?.catalogReleaseId;
+        if (!isCurrent()) return;
         if (!catalogReleaseId) throw new Error("当前发布信息不可用，暂不能提交。");
         submission.current = { body: { configSetId, fileId: member.fileId, reason: reason.trim(), assignedToUserId: reviewerId },
           context: { catalogReleaseId, idempotencyKey: crypto.randomUUID() } };
       }
       setUncertain(true);
       const { item } = await repository.submitMemberRemovalRequest(projectId, submission.current.body, submission.current.context);
+      if (!isCurrent()) return;
       if (item.status !== "pending" || item.frozenProof.proofDigest !== item.proofDigest
         || item.assignedToUserId !== reviewerId || item.submitterUserId !== currentUserId) {
         throw new Error("服务端冻结证明不完整；请从提交记录刷新核对。");
       }
       onSubmitted(item.id);
     } catch (cause) {
+      if (!isCurrent()) return;
       if (cause instanceof WiseEffApiError && ["CONFLICT", "VALIDATION_FAILED", "FORBIDDEN", "NOT_FOUND", "UNAUTHORIZED"].includes(cause.code)) {
         setUncertain(false);
         submission.current = null;
@@ -87,7 +98,7 @@ export function CanonicalMemberRemovalSubmitDialog({ projectId, configSetId, con
       setError(cause instanceof WiseEffApiError && cause.code === "CONFLICT"
         ? `来源过期或请求冲突（409）：${presentError(cause, "请刷新配置后重试。")}`
         : presentError(cause, submission.current ? "提交结果尚未确认，填写内容已保留。请重试同一提交。" : "提交前核对失败，填写内容已保留。"));
-    } finally { setBusy(false); }
+    } finally { if (isCurrent()) setBusy(false); }
   };
 
   const ordered = [...currentMembers].sort((left, right) => left.sortOrder - right.sortOrder || left.fileId.localeCompare(right.fileId));
@@ -96,7 +107,9 @@ export function CanonicalMemberRemovalSubmitDialog({ projectId, configSetId, con
     if (!onReloadMembers || busy || loading || reloadingMembers) return;
     setReloadingMembers(true);
     try {
-      setCurrentMembers(await onReloadMembers());
+      const updated = await onReloadMembers();
+      if (!isCurrent()) return;
+      setCurrentMembers(updated);
       setStale(false);
       setError(null);
     } catch (cause) { setError(presentError(cause, "重新核对文件失败，请重试。")); }
@@ -121,7 +134,7 @@ export function CanonicalMemberRemovalSubmitDialog({ projectId, configSetId, con
       {!repository?.submitMemberRemovalRequest ? <p role="alert">文件移除审核暂不可用，请稍后重试。</p> : null}
       {error ? <p role="alert">{error}</p> : null}
       {reviewerError ? <p role="alert">{reviewerError}</p> : null}
-      {reviewerError ? <Button {...actionStyle("outline")} htmlType="button" disabled={busy || loading || uncertain} onClick={() => setRefresh((value) => value + 1)}>重新加载审核人</Button> : null}
+      {reviewerError ? <Button {...actionStyle("outline")} htmlType="button" disabled={busy || loading || uncertain} onClick={() => { setLoading(true); setReviewerError(null); setRefresh((value) => value + 1); }}>重新加载审核人</Button> : null}
       {!loading && !reviewerError && !reviewers.length ? <p role="status">需要另一名软件审核人。<a href={projectReviewHref(projectId, window.location.search)} target="_blank" rel="noreferrer">配置审核角色</a></p> : null}
       {stale && onReloadMembers ? <Button {...actionStyle("outline")} htmlType="button" disabled={busy || loading || reloadingMembers} onClick={() => void reloadMembers()}>重新核对配置文件</Button> : null}
       <ReviewProvenance entries={[{ label: "配置 ID", value: configSetId }, { label: "文件 ID", value: member.fileId }, { label: "当前文件", value: currentMembers }]} />

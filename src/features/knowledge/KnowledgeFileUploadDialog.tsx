@@ -2,7 +2,7 @@ import { Button, Input } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
 import { FilePicker } from "@/components/common/FileDropZone";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { KnowledgeRevisionConflictError } from "@/application/ports/KnowledgeRepository";
 import { KNOWLEDGE_MARKDOWN_CHARACTER_LIMIT, KNOWLEDGE_TITLE_CHARACTER_LIMIT, KNOWLEDGE_TAG_LIMIT, KNOWLEDGE_TAG_CHARACTER_LIMIT } from "@/domain/knowledge/limits";
@@ -32,23 +32,17 @@ export type KnowledgeFileUploadDialogProps = {
 const ACCEPTED = ".pdf,.docx,.doc,.txt,.md";
 
 /** The server chooses the new entry's content form; existing file entries keep their form. */
-export function KnowledgeFileUploadDialog({ open, entry, onSubmit, onClose, readOnly = false }: KnowledgeFileUploadDialogProps) {
+export function KnowledgeFileUploadDialog(props: KnowledgeFileUploadDialogProps) {
+  return props.open ? <FileUpload key={JSON.stringify([props.entry?.id, props.entry?.headRevisionNumber])} {...props} /> : null;
+}
+
+function FileUpload({ open, entry, onSubmit, onClose, readOnly = false }: KnowledgeFileUploadDialogProps) {
   const requestClose = () => { const decision = requestSettingsLeave(); if (decision instanceof Promise) void decision.then((allowed) => { if (allowed) onClose(); }); else if (decision) onClose(); };
-  const [title, setTitle] = useState("");
-  const [tagsText, setTagsText] = useState("");
+  const [title, setTitle] = useState(entry?.title ?? "");
+  const [tagsText, setTagsText] = useState(() => entry?.tags.join(", ") ?? "");
   const [file, setFile] = useState<File | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
-
-  useEffect(() => {
-    if (open) {
-      setTitle(entry?.title ?? "");
-      setTagsText(entry?.tags.join(", ") ?? "");
-      setFile(null);
-      setError("");
-      setPending(false);
-    }
-  }, [open, entry]);
 
   const submit = async () => {
     if (pending || readOnly) return;

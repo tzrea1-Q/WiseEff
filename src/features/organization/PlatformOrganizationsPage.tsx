@@ -1,3 +1,4 @@
+import { useScopeKey } from "@/hooks/useScopeKey";
 import { useEffect, useState } from "react";
 import { Button, Input, Tag } from "antd";
 import { AdminListPage } from "@/components/layout/AdminListPage";
@@ -20,11 +21,19 @@ import { ExperienceRegistrationSettings } from "./ExperienceRegistrationSettings
 import { OrganizationDeletionPreviewDialog } from "./OrganizationDeletionPreviewDialog";
 import { OrganizationErasureDialog } from "./OrganizationErasureDialog";
 
-export function PlatformOrganizationsPage({ client, authClient, onNavigate }: { client: PlatformOrganizationsClient; authClient: WiseEffAuthClient; onNavigate: (path: string) => void }) {
+type PlatformOrganizationsPageProps = { client: PlatformOrganizationsClient; authClient: WiseEffAuthClient; onNavigate: (path: string) => void };
+
+export function PlatformOrganizationsPage(props: PlatformOrganizationsPageProps) {
+  const key = useScopeKey(props.client, props.authClient);
+  return <PlatformOrganizationsPageContent key={key} {...props} />;
+}
+
+function PlatformOrganizationsPageContent({ client, authClient, onNavigate }: PlatformOrganizationsPageProps) {
   const [items, setItems] = useState<PlatformOrganization[]>([]), [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true), [error, setError] = useState(""), [attempt, setAttempt] = useState(0);
   const [authentication, setAuthentication] = useState<LocalAuthPublicConfigDto | null>(null);
-  const [authenticationError, setAuthenticationError] = useState(""), [authenticationAttempt, setAuthenticationAttempt] = useState(0);
+  const [authenticationFailure, setAuthenticationError] = useState(""), [authenticationAttempt, setAuthenticationAttempt] = useState(0);
+  const authenticationError = authClient.getLocalAuthConfig ? authenticationFailure : "当前连接无法读取登录配置，暂不能创建组织或管理员。";
   const [administratorOpen, setAdministratorOpen] = useState(false);
   const [creating, setCreating] = useState(false), [saving, setSaving] = useState(false), [saveError, setSaveError] = useState("");
   const [selected, setSelected] = useState<PlatformOrganization | null>(null), [notice, setNotice] = useState("");
@@ -49,11 +58,7 @@ export function PlatformOrganizationsPage({ client, authClient, onNavigate }: { 
   }, [client, query, attempt]);
   useEffect(() => {
     let cancelled = false;
-    setAuthentication(null); setAuthenticationError("");
-    if (!authClient.getLocalAuthConfig) {
-      setAuthenticationError("当前连接无法读取登录配置，暂不能创建组织或管理员。");
-      return;
-    }
+    if (!authClient.getLocalAuthConfig) return;
     void authClient.getLocalAuthConfig().then(config => {
       if (!cancelled) setAuthentication(config);
     }).catch((failure: unknown) => { if (!cancelled) setAuthenticationError(presentError(failure, "无法加载登录配置，暂不能创建组织或管理员。")); });
@@ -79,7 +84,7 @@ export function PlatformOrganizationsPage({ client, authClient, onNavigate }: { 
         setName(""); setAdministratorName(""); setUsername(""); setPassword(""); setSubject(""); setSaveError(""); setCreating(true);
       }}>创建组织</Button></>}
       filterBar={<SearchField value={query} onValueChange={setQuery} ariaLabel="搜索组织" placeholder="搜索组织名称或编号" loading={loading} maxLength={200} />}
-      notice={<>{notice ? <p role="status">{notice}</p> : null}{authenticationError ? <SectionError message={authenticationError} onRetry={() => setAuthenticationAttempt(value => value + 1)} /> : null}</>}
+      notice={<>{notice ? <p role="status">{notice}</p> : null}{authenticationError ? <SectionError message={authenticationError} onRetry={() => { setAuthenticationError(""); setAuthenticationAttempt(value => value + 1); }} /> : null}</>}
       tableState={loading ? <SectionSkeleton label="正在加载组织目录" /> : error ? <SectionError message={error} onRetry={() => setAttempt((value) => value + 1)} /> : undefined}
       table={{ fluid: true, rows: items, rowKey: (row) => row.id, ariaLabel: "平台组织目录", columns: [
         { key: "name", header: "组织", render: (row) => <div className="whitespace-normal [overflow-wrap:anywhere]"><strong>{row.name}</strong><div className="platform-organizations__id">{row.id}</div></div> },

@@ -1,3 +1,4 @@
+import { useScopeKey } from "@/hooks/useScopeKey";
 import { useEffect, useState } from "react";
 import { Checkbox } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
@@ -9,14 +10,20 @@ import type { PlatformOrganization, PlatformOrganizationsClient } from "@/infras
 import { SettingsLeaveGuard } from "@/components/layout/SettingsFormPage";
 import { requestSettingsLeave } from "@/application/settingsFormNavigation";
 
-export function ExperienceRegistrationSettings({ client, local, onClose }: { client: PlatformOrganizationsClient; local: boolean; onClose: () => void }) {
+type ExperienceRegistrationSettingsProps = { client: PlatformOrganizationsClient; local: boolean; onClose: () => void };
+
+export function ExperienceRegistrationSettings(props: ExperienceRegistrationSettingsProps) {
+  const key = useScopeKey(props.client);
+  return <ExperienceRegistrationSettingsContent key={key} {...props} />;
+}
+
+function ExperienceRegistrationSettingsContent({ client, local, onClose }: ExperienceRegistrationSettingsProps) {
   const [settings, setSettings] = useState<Awaited<ReturnType<PlatformOrganizationsClient["getExperienceRegistration"]>> | null>(null);
   const [organizations, setOrganizations] = useState<PlatformOrganization[]>([]);
   const [enabled, setEnabled] = useState(false), [organizationId, setOrganizationId] = useState("");
   const [loading, setLoading] = useState(true), [saving, setSaving] = useState(false), [error, setError] = useState(""), [attempt, setAttempt] = useState(0), [notice, setNotice] = useState("");
   useEffect(() => {
     let cancelled = false;
-    setLoading(true); setError("");
     void Promise.all([client.getExperienceRegistration(), client.list()]).then(([item, rows]) => {
       if (cancelled) return;
       setSettings(item); setEnabled(item.enabled); setOrganizationId(item.organizationId ?? ""); setOrganizations(rows);

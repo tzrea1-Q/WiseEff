@@ -1,3 +1,4 @@
+import { useScopeChanged } from "@/hooks/useScopeKey";
 import { Button, Input } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
@@ -91,9 +92,11 @@ export function WorkbenchSourceEditingPane({ scope: inputScope, fileName, baseVe
   const refresh = useRef(onRefresh);
   useLayoutEffect(() => { latestScope.current = key; refresh.current = onRefresh; }, [key, onRefresh]);
 
+  if (useScopeChanged(baseVersionId, configRevisionId, key, openRetry, scope, session, source)) {
+    setOpenError("");
+  }
   useEffect(() => {
     let cancelled = false;
-    setOpenError("");
     if (!configRevisionId) return;
     void Promise.resolve().then(() => digestSourceText(source)).then(async (sourceDigest) => {
       if (cancelled) return;
@@ -103,9 +106,12 @@ export function WorkbenchSourceEditingPane({ scope: inputScope, fileName, baseVe
     return () => { cancelled = true; };
   }, [baseVersionId, configRevisionId, key, openRetry, scope, session, source]);
 
-  useEffect(() => {
-    operationEpoch.current += 1;
+  if (useScopeChanged(key)) {
     setError(""); setDiagnostics([]); setBusy(false); setBufferDirty(false); setSaveOpen(false); setDiscardOpen(false); setDiscardPending(false); setCompareOpen(false); setAttempt(null);
+    setReason(""); setReviewerId("");
+  }
+  useLayoutEffect(() => {
+    operationEpoch.current += 1;
     return () => { operationEpoch.current += 1; };
   }, [key]);
   useLayoutEffect(() => { discarding.current = false; }, [key, resetKeys]);
@@ -237,28 +243,36 @@ export function WorkbenchSourceEditingPane({ scope: inputScope, fileName, baseVe
   const preparationStatus = !configRevisionId ? (revisionNotice ?? "仅预览：没有可用于编辑的配置修订。")
     : openError ? "仅预览：读取 DTS 草稿失败。" : "正在准备源码…";
   const requestId = file?.submission?.requestId;
-  const checkRequest = useCallback(async () => {
+  const checkRequest = useCallback(() => {
     const current = session.getFile(scope);
     if (!current?.submission?.requestId || !repository.getSourceRevisionRequest) { refresh.current(); return; }
-    try {
-      const request = await repository.getSourceRevisionRequest(scope.projectId, current.submission.requestId);
+    const submission = current.submission;
+    const requested = current.submission.requestId;
+    return repository.getSourceRevisionRequest(scope.projectId, requested).then((request) => {
+      if (session.getFile(scope)?.submission?.requestId !== requested) return;
       if (request.status === "approved" && request.appliedSourceResult && request.after !== undefined) {
         const sourceDigest = digestSourceText(request.after);
-        const buffered = editor.current?.flush();
+        const buffered = latestScope.current === key ? editor.current?.flush() : undefined;
         if (buffered?.sessionKey === key) change(buffered);
-        session.acknowledgeApplied({ scope, base: current.base, sourceText: request.after, generation: current.submission.submittedGeneration }, {
+        session.acknowledgeApplied({ scope, base: current.base, sourceText: request.after, generation: submission.submittedGeneration }, {
           fileVersionId: request.appliedSourceResult.fileVersionId, configRevisionId: request.appliedSourceResult.configRevisionId,
           sourceDigest
         });
         attempts.current.delete(key);
-        if (latestScope.current === key) onDirtyChange(session.getFile(scope)?.dirty ?? false);
-        refresh.current();
+        if (latestScope.current === key) {
+          onDirtyChange(session.getFile(scope)?.dirty ?? false);
+          refresh.current();
+        }
       } else if (request.status === "rejected" || request.status === "withdrawn") {
         attempts.current.delete(key);
-        session.markSubmitted({ scope, base: current.base, sourceText: current.sourceText, generation: current.generation }, { candidateId: current.submission.candidateId });
+        session.markSubmitted({ scope, base: current.base, sourceText: current.sourceText, generation: current.generation }, { candidateId: submission.candidateId });
         if (latestScope.current === key) setError(request.status === "rejected" ? "来源审核已驳回，文本仍保留，可修改后重新提交。" : "来源审核已撤回，文本仍保留。");
       }
-    } catch (cause) { if (latestScope.current === key) setError(presentError(cause, "读取审核状态失败。")); }
+    }).catch((cause) => {
+      if (latestScope.current === key && session.getFile(scope)?.submission?.requestId === requested) {
+        setError(presentError(cause, "读取审核状态失败。"));
+      }
+    });
   }, [change, key, onDirtyChange, repository, scope, session]);
   useEffect(() => { if (visible && requestId) void checkRequest(); }, [checkRequest, requestId, visible]);
   const previewDiff = useMemo(() => attempt?.preview

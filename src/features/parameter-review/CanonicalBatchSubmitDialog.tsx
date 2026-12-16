@@ -1,3 +1,5 @@
+import { useScopeKey } from "@/hooks/useScopeKey";
+import { useCurrentReviewScope } from "./useReviewScope";
 import { projectReviewHref } from "@/application/organization/organizationAdminPath";
 import { Button, Input, Radio } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
@@ -20,8 +22,7 @@ type BatchBody = Parameters<NonNullable<ParameterCatalogRepository["submitProjec
   targetDecisions: NonNullable<Parameters<NonNullable<ParameterCatalogRepository["submitProjectValueBatchChangeRequest"]>>[1]["targetDecisions"]>;
 };
 
-export function CanonicalBatchSubmitDialog({ projectId, currentUserId, candidate, preview, repository,
-  fileRepository, conflictClient, onDismiss, onSubmitted, governanceClient, inlineTarget, submissionBlockedReason = "", onSelectSingleConflict }: {
+type CanonicalBatchSubmitDialogProps = {
   projectId: string;
   currentUserId: string;
   candidate: ParameterFileCandidate;
@@ -35,7 +36,17 @@ export function CanonicalBatchSubmitDialog({ projectId, currentUserId, candidate
   inlineTarget?: HTMLElement | null;
   submissionBlockedReason?: string;
   onSelectSingleConflict?: () => void;
-}) {
+};
+
+export function CanonicalBatchSubmitDialog(props: CanonicalBatchSubmitDialogProps) {
+  const key = useScopeKey(props.projectId, props.currentUserId, props.candidate.id, props.repository, props.fileRepository, props.conflictClient, props.governanceClient, props.preview);
+  return <CanonicalBatchSubmitDialogContent key={key} {...props} />;
+}
+
+function CanonicalBatchSubmitDialogContent({ projectId, currentUserId, candidate, preview, repository,
+  fileRepository, conflictClient, onDismiss, onSubmitted, governanceClient, inlineTarget, submissionBlockedReason = "", onSelectSingleConflict }: CanonicalBatchSubmitDialogProps) {
+  const isCurrent = useCurrentReviewScope();
+  const canStartWrite = useCurrentReviewScope(useScopeKey(submissionBlockedReason, candidate.status));
   const inlineId = useId();
   const client = useMemo(() => governanceClient ?? createUserGovernanceClient(), [governanceClient]);
   const sourceConflicts = useMemo(() => conflictClient ?? createCanonicalConflictClient(), [conflictClient]);
@@ -105,9 +116,6 @@ export function CanonicalBatchSubmitDialog({ projectId, currentUserId, candidate
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
-    setLoadingReviewers(true);
-    setReviewerError(null);
     void client.getProjectWorkflowRoleBindings(projectId).then((result) => {
       if (cancelled) return;
       const eligible = result.bindings.filter((item) => item.isActive
@@ -144,6 +152,7 @@ export function CanonicalBatchSubmitDialog({ projectId, currentUserId, candidate
     try {
       const catalogReleaseId = frozenReleaseId.current
         ?? (await repository.getCatalog()).item?.catalogReleaseId;
+      if (!canStartWrite()) return;
       if (!catalogReleaseId) throw new Error("当前参数发布信息不可用，暂不能提交。");
       frozenReleaseId.current = catalogReleaseId;
       const body = frozenBody.current ?? {
@@ -160,6 +169,7 @@ export function CanonicalBatchSubmitDialog({ projectId, currentUserId, candidate
       setAttempted(true);
       const { item } = await repository.submitProjectValueBatchChangeRequest(projectId, body,
         { catalogReleaseId, idempotencyKey: requestId.current });
+      if (!isCurrent()) return;
       const mixed = body.targetDecisions.some((decision) => decision.choice === "draft");
       const composition = item.compositionProof;
       const selectedTargets = bindings.map((binding) => {
@@ -240,6 +250,7 @@ export function CanonicalBatchSubmitDialog({ projectId, currentUserId, candidate
       }
       onSubmitted(item.id);
     } catch (cause) {
+      if (!isCurrent()) return;
       if (!writeStarted || cause instanceof WiseEffApiError && ["VALIDATION_FAILED", "FORBIDDEN", "NOT_FOUND", "UNAUTHORIZED"].includes(cause.code)) {
         setAttempted(false);
         frozenBody.current = null;
@@ -250,7 +261,7 @@ export function CanonicalBatchSubmitDialog({ projectId, currentUserId, candidate
       setError(cause instanceof WiseEffApiError && cause.code === "CONFLICT"
         ? `来源过期或请求冲突（409）：${presentError(cause, "请刷新候选来源后重试。")}`
         : presentError(cause, writeStarted ? "提交结果尚未确认；请用同一请求重试，核对完成前已保留并锁定填写内容。" : "提交前核对失败，填写内容已保留，可稍后重试。"));
-    } finally { setBusy(false); }
+    } finally { if (isCurrent()) setBusy(false); }
   };
 
   const body = ({ titleId, descriptionId }: { titleId: string; descriptionId: string }) => <DesignProvider>
@@ -296,6 +307,7 @@ export function CanonicalBatchSubmitDialog({ projectId, currentUserId, candidate
         <Button {...actionStyle("outline")} htmlType="button" onClick={() => onSubmitted(current.request!.id)}>查看已有审核</Button> : null}
       {(error || reviewerError) && (!attempted || stale) ? <Button {...actionStyle("outline")} htmlType="button" disabled={loading || loadingReviewers || busy}
         onClick={() => { setFreshPreview(null); setConflicts(null); setLoading(true); setError(null);
+          setLoadingReviewers(true); setReviewerError(null);
           setStale(false); setAttempted(false);
           requestId.current = crypto.randomUUID(); frozenBody.current = null; frozenReleaseId.current = null;
           setRefresh((value) => value + 1); }}>重新核对提交内容</Button> : null}

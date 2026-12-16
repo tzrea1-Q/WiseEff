@@ -1,3 +1,4 @@
+import { useScopeChanged } from "@/hooks/useScopeKey";
 import { Button, Input } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
@@ -109,11 +110,14 @@ export function WorkbenchMemberAdditionDialog({ projectId, configSets, initialCo
   const [mountPath,setMountPath]=useState(initialAdditionDraft?.mountPath??"");
   const [query, setQuery] = useState(""), [resourceOffset, setResourceOffset] = useState(0), [versionOffset, setVersionOffset] = useState(0);
   const [resourceTotal, setResourceTotal] = useState(0), [versionTotal, setVersionTotal] = useState(0);
-  const [sharedLoading, setSharedLoading] = useState(false), [sharedError, setSharedError] = useState(""), [sharedRetry, setSharedRetry] = useState(0);
+  const browseShared = source === "shared" && !removeReference && !initialSharedSource;
+  const [sharedLoading, setSharedLoading] = useState(browseShared), [sharedError, setSharedError] = useState(""), [sharedRetry, setSharedRetry] = useState(0);
+  if (useScopeChanged(browseShared, sharedClient, resourceId, query, resourceOffset, versionOffset, sharedRetry, sharedOnly)) {
+    setSharedLoading(browseShared); setSharedError("");
+  }
   useEffect(() => {
-    if (source !== "shared"||removeReference||initialSharedSource) return;
+    if (!browseShared) return;
     let active = true;
-    setSharedLoading(true); setSharedError("");
     void (resourceId ? sharedClient.versions(resourceId, versionOffset).then(result => {
       if (active) { setVersions(result.items); setVersionTotal(result.total); }
     }) : sharedClient.list({ q: query, offset: resourceOffset, limit: 20, ...(sharedOnly?{eligible:"1" as const}:{}) }).then(result => {
@@ -121,7 +125,7 @@ export function WorkbenchMemberAdditionDialog({ projectId, configSets, initialCo
     })).catch(failure => { if (active) setSharedError(presentError(failure, "无法读取共享资源，请重试。")); })
       .finally(() => { if (active) setSharedLoading(false); });
     return () => { active = false; };
-  }, [source, sharedClient, resourceId, query, resourceOffset, versionOffset, sharedRetry,removeReference,initialSharedSource]);
+  }, [browseShared, sharedClient, resourceId, query, resourceOffset, versionOffset, sharedRetry, sharedOnly]);
   const format = source === "existing" ? availableFiles.find((item) => item.id === fileId)?.format : candidate?.format ?? (file?.name.toLowerCase().endsWith(".json") ? "json" : "dts");
   const invalidate = () => { setPreview(null); setPreparedBody(null); setError(""); setRefreshError(""); setErrorDiagnostics([]); setSwitchConflicts([]);setCompositionError(null); mutationId.current = null;registrationId.current=null; mutationReason.current=null;setUncertain(false); };
   function showError(failure: unknown, fallback: string) {

@@ -11,8 +11,13 @@ vi.mock("./WorkbenchDtsEditor", async () => {
   const React = await import("react");
   return { WorkbenchDtsEditor: React.forwardRef<import("./WorkbenchDtsEditor").WorkbenchDtsEditorHandle, import("./WorkbenchDtsEditor").WorkbenchDtsEditorProps>((props, ref) => {
     const [text, setText] = React.useState(props.text);
-    const latest = React.useRef(text); latest.current = text;
-    React.useEffect(() => { setText(props.text); }, [props.sessionKey, props.resetKey]);
+    const latest = React.useRef(text);
+    React.useLayoutEffect(() => { latest.current = text; }, [text]);
+    const [identity, setIdentity] = React.useState({ key: props.sessionKey, reset: props.resetKey });
+    if (identity.key !== props.sessionKey || identity.reset !== props.resetKey) {
+      setIdentity({ key: props.sessionKey, reset: props.resetKey });
+      setText(props.text);
+    }
     const snapshot = () => ({ sessionKey: props.sessionKey, generation: 1, dirty: latest.current !== props.baseText,
       text: latest.current, selection: { anchor: 0, head: 0 }, firstVisibleLine: 1, normalizedLineEndings: false });
     React.useImperativeHandle(ref, () => ({ getSnapshot: snapshot, flush() { const value = snapshot(); props.onChange?.(value); return value; },
@@ -59,6 +64,36 @@ describe.each([
   { context: "HTTP", crypto: { getRandomValues: webcrypto.getRandomValues.bind(webcrypto) } }
 ])("DTS whole-source workbench integration ($context)", ({ crypto }) => {
   beforeEach(() => { vi.stubGlobal("crypto", crypto); });
+  it("ignores a superseded review and reconciles a late approval only in its own file", async () => {
+    const { props, session, rerender } = setup();
+    await waitFor(() => expect(session.getFile(props.scope)?.loading).toBe(false));
+    let resolveFirst!: (value: object) => void;
+    let resolveSecond!: (value: object) => void;
+    const getSourceRevisionRequest = vi.fn()
+      .mockImplementationOnce(() => new Promise(done => { resolveFirst = done; }))
+      .mockImplementationOnce(() => new Promise(done => { resolveSecond = done; }));
+    const repository = { ...props.repository, getSourceRevisionRequest };
+    rerender(<WorkbenchSourceEditingPane {...props} repository={repository} />);
+    const submit = (requestId: string) => {
+      session.change(props.scope, "/ { submitted; };");
+      session.markSubmitted(session.captureSave(props.scope), { candidateId: "candidate", requestId });
+    };
+    act(() => submit("first"));
+    act(() => submit("second"));
+    expect(getSourceRevisionRequest.mock.calls).toEqual([["p", "first"], ["p", "second"]]);
+    await act(async () => { resolveFirst({ status: "rejected" }); });
+    expect(session.getFile(props.scope)?.submission?.requestId).toBe("second");
+    const next = { ...props, repository, scope: { ...props.scope, fileId: "other" }, onRefresh: vi.fn() };
+    rerender(<WorkbenchSourceEditingPane {...next} />);
+    await waitFor(() => expect(session.getFile(next.scope)?.loading).toBe(false));
+    await act(async () => { resolveSecond({ status: "approved", after: "/ { submitted; };",
+      appliedSourceResult: { fileVersionId: "v2", configRevisionId: "c2" } }); });
+    expect(session.getFile(props.scope)?.base.fileVersionId).toBe("v2");
+    expect(session.getFile(next.scope)?.base.fileVersionId).toBe("v1");
+    expect(next.onRefresh).not.toHaveBeenCalled();
+    await session.close();
+  });
+
   it("reconciles an approved review with the applied source digest", async () => {
     const { props, session, rerender } = setup();
     await waitFor(() => expect(screen.getByRole("radio", { name: "编辑" })).toBeEnabled());

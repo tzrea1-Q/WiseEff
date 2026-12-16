@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProjectReviewRolesPanel } from "./ProjectReviewRolesPanel";
@@ -59,7 +59,8 @@ function createMockClient(overrides: Partial<any> = {}) {
     listUsers: vi.fn(async () => mockUsers),
     getProjectWorkflowRoleBindings: vi.fn(async () => mockBindings),
     updateProjectWorkflowRoleBindings: vi.fn(async () => ({
-      item: { projectId: "aurora", userId: "u-1", roles: ["hardware-committer", "software-committer"] }
+      item: { projectId: "aurora", userId: "u-1",
+        roles: ["hardware-committer", "software-committer"] satisfies ProjectWorkflowRoleBindingsDto["bindings"][number]["roles"] }
     })),
     ...overrides
   };
@@ -77,6 +78,23 @@ function roleCheckbox(matrix: HTMLElement, member: string, role: string) {
 }
 
 describe("ProjectReviewRolesPanel", () => {
+  it("ignores an earlier project's duties when its response arrives after a switch", async () => {
+    let finishFirst!: (value: ProjectWorkflowRoleBindingsDto) => void;
+    const first = new Promise<ProjectWorkflowRoleBindingsDto>((resolve) => { finishFirst = resolve; });
+    const client = createMockClient({
+      getProjectWorkflowRoleBindings: vi.fn((projectId: string) => projectId === "aurora" ? first
+        : Promise.resolve({ ...mockBindings, projectId, bindings: [] }))
+    });
+    const view = render(<ProjectReviewRolesPanel projectId="aurora" userGovernanceClient={client} />);
+    expect(client.getProjectWorkflowRoleBindings).toHaveBeenCalledWith("aurora");
+    view.rerender(<ProjectReviewRolesPanel projectId="next" userGovernanceClient={client} />);
+    await screen.findByRole("table", { name: "组织成员职责授权" });
+    const role = () => roleCheckbox(screen.getByRole("table", { name: "组织成员职责授权" }), "User One", "硬件审核");
+    expect(role()).not.toBeChecked();
+    await act(async () => { finishFirst(mockBindings); await first; });
+    expect(role()).not.toBeChecked();
+  });
+
   it("retains a keyboard edit through an empty search and keeps the accessible matrix unpaginated", async () => {
     const user = userEvent.setup();
     const members = Array.from({ length: 12 }, (_, index) => ({

@@ -1,5 +1,5 @@
 import { selectControlOption } from "@/test/selectControlOption";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { cloneElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -99,6 +99,7 @@ function renderDialog(
   );
   const view = render(element);
   return { ...view, ports, createProposal, createCandidate, publish, getPublication, completed, refreshed,
+    changeOrganization: (organizationId: string) => view.rerender(cloneElement(element, { organizationId })),
     changeRelease: (catalogReleaseId: string) => view.rerender(cloneElement(element, { catalogReleaseId })) };
 }
 
@@ -584,6 +585,32 @@ describe("PublicationDialog", () => {
     );
     expect(await screen.findByText("低风险变更可由具备发布或高风险复核权限的人员确认。")).toBeVisible();
     expect(screen.getByLabelText("发布预览")).toHaveTextContent("新增定义");
+  });
+
+  it("ignores a late publish after switching organizations and returning to the original one", async () => {
+    const { publish, changeOrganization, getPublication, completed, refreshed } = renderDialog();
+    let resolve!: (response: { item: typeof catalogPublicationJob }) => void;
+    publish.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+    const user = userEvent.setup();
+    await fillSupportedDefinition(user);
+    await user.click(screen.getByRole("button", { name: "预览发布" }));
+    await confirm("确认预览");
+    await screen.findByLabelText("发布预览");
+    await user.click(screen.getByRole("button", { name: "发布到目录" }));
+    await confirm("确认发布");
+    await waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
+
+    changeOrganization("org_other");
+    changeOrganization(CATALOG_ORGANIZATION_ID);
+    const otherJob = JSON.stringify({ userId: CATALOG_AUTHOR_PERSON_ID, organizationId: "org_other",
+      jobId: "other-job", candidateId: "other-candidate", catalogReleaseId: CATALOG_RELEASE_ID,
+      draft: emptyPublicationDraft(), idempotencyKey: "other-key" });
+    window.localStorage.setItem(PUBLICATION_JOB_STORAGE_KEY, otherJob);
+    await act(async () => resolve({ item: catalogPublicationJob }));
+    expect(window.localStorage.getItem(PUBLICATION_JOB_STORAGE_KEY)).toBe(otherJob);
+    expect(getPublication).not.toHaveBeenCalled();
+    expect(completed).not.toHaveBeenCalled();
+    expect(refreshed).not.toHaveBeenCalled();
   });
 
   it("publishes once with idempotencyKey and shows queued processing", async () => {

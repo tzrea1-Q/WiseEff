@@ -1,3 +1,4 @@
+import { useScopeChanged } from "@/hooks/useScopeKey";
 import { useEffect, useId, useRef, useState } from "react";
 import type { DtsPlatformVersionSummary } from "@wiseeff/dto-schemas";
 import type { DtsConfigSetMemberFile } from "@/application/ports/DtsStructuredRepository";
@@ -56,9 +57,11 @@ export function WorkbenchPlatformBaselineDialog({ projectId, configSetId, organi
       .catch(cause => {if (active) setSourceFailure(presentError(cause, "无法核对本项目的源码草稿。"));});
     return () => {active = false;};
   }, [drafts, projectId, configSetId, savedDraft, sourceReload]);
+  if (useScopeChanged(registry, offset, reload, currentVersionId, suggestedPlatformId)) {
+    setLoading(true); setError(""); setListFailed(false);
+  }
   useEffect(() => {
     let active = true;
-    setLoading(true); setError(""); setListFailed(false);
     void registry.list(offset).then(async page => {
       if (!active) return;
       setVersions(page.items); setTotal(page.total);

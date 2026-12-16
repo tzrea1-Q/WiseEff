@@ -1,3 +1,4 @@
+import { useScopeKey } from "@/hooks/useScopeKey";
 import { useEffect, useMemo, useState } from "react";
 import { OrganizationPage, type OrganizationPageProps } from "@/OrganizationPage";
 import { SectionEmpty, SectionError, SectionSkeleton } from "@/components/common/SectionState";
@@ -17,8 +18,9 @@ import { createAccountTransferClient } from "@/infrastructure/http/accountTransf
 export function OrganizationWorkspace({ workspaceClient, homeOrganizationId, onAuthorityLost, ...props }: OrganizationPageProps & { workspaceClient?: OrganizationWorkspaceClient; homeOrganizationId?: string; onAuthorityLost?: (context: AuthContextDto) => void }) {
   const urlOrganizationId = new URLSearchParams(props.search).get("organizationId") ?? undefined;
   const scopeId = urlOrganizationId === homeOrganizationId ? undefined : urlOrganizationId;
+  const key = useScopeKey(workspaceClient, scopeId, homeOrganizationId, props.state.currentUserId);
   if (!workspaceClient) return urlOrganizationId === undefined ? <OrganizationPage {...props} /> : <SectionEmpty message="当前组织管理连接不支持切换组织。" actionLabel="返回所属组织" onAction={() => props.onNavigate("/organization")} />;
-  return <ResolvedOrganizationWorkspace key={JSON.stringify(scopeId ?? null)} {...props} requestedId={urlOrganizationId} workspaceClient={workspaceClient} onAuthorityLost={onAuthorityLost} />;
+  return <ResolvedOrganizationWorkspace key={key} {...props} requestedId={urlOrganizationId} workspaceClient={workspaceClient} onAuthorityLost={onAuthorityLost} />;
 }
 
 function ResolvedOrganizationWorkspace({ requestedId, workspaceClient, onAuthorityLost, ...props }: OrganizationPageProps & { requestedId?: string; workspaceClient: OrganizationWorkspaceClient; onAuthorityLost?: (context: AuthContextDto) => void }) {
@@ -42,27 +44,33 @@ function ResolvedOrganizationWorkspace({ requestedId, workspaceClient, onAuthori
 
   useEffect(() => {
     let cancelled = false;
-    setError("");
     void workspaceClient.enterOperatingContext(entryOrganizationId).then((next) => {
       if (cancelled) return;
       if (!next.actor.permissions.includes("users:manage") || !next.actor.roles.some(role => role.projectId === null && (role.roleId === "admin" || role.roleId === "platform-admin"))) {
         setScope(null); setError("当前账号无法访问此页面。"); onAuthorityLost?.(next.actor); return;
       }
-      setScope(next);
+      setError(""); setScope(next);
     })
       .catch((failure: unknown) => { if (!cancelled) setError(presentError(failure, "无法进入该组织，请返回组织目录重试。")); });
     return () => { cancelled = true; };
   }, [workspaceClient, entryOrganizationId, attempt, onAuthorityLost]);
+  const reload = () => { setError(""); setAttempt(value => value + 1); };
+  const memberClient = props.area === "members" && administrator ? client : null;
+  const [previousClient, setPreviousClient] = useState(memberClient);
+  if (previousClient !== memberClient) {
+    setPreviousClient(memberClient);
+    setProjects(null);
+    setProjectError("");
+  }
   useEffect(() => {
-    if (props.area !== "members" || !client || !administrator) return;
+    if (!memberClient) return;
     let cancelled = false;
-    setProjects(null); setProjectError("");
-    void client.listProjectCandidates().then((next) => { if (!cancelled) setProjects(next); })
+    void memberClient.listProjectCandidates().then((next) => { if (!cancelled) setProjects(next); })
       .catch((failure: unknown) => { if (!cancelled) setProjectError(presentError(failure, "无法加载该组织的项目，请重试。")); });
     return () => { cancelled = true; };
-  }, [client, props.area, attempt, administrator]);
+  }, [memberClient, attempt]);
 
-  if (error) return <SectionError message={error} onRetry={() => setAttempt((value) => value + 1)} />;
+  if (error) return <SectionError message={error} onRetry={reload} />;
   if (!scope || !client) return <SectionSkeleton label="正在进入组织" />;
   return <DesignProvider><div>
     <section className="organization-operating-scope" aria-label="当前操作组织">
@@ -75,7 +83,7 @@ function ResolvedOrganizationWorkspace({ requestedId, workspaceClient, onAuthori
     <ProjectPlatformProvider projects={projects ?? []}>
     <OrganizationPage key={scope.organization.id} {...props} apiMode readOnly={scope.organization.status === "suspended" || !administrator} directoryScope={scope.organization.id}
             allowHandoverMaintenance={platform && scope.actor.user.isActive && scope.actor.user.organizationId === scope.actor.organization.id && scope.actor.permissions.includes("platform:access")}
-            membersState={administrator && (projectError ? <SectionError message={projectError} onRetry={() => setAttempt((value) => value + 1)} />
+            membersState={administrator && (projectError ? <SectionError message={projectError} onRetry={() => { setProjectError(""); reload(); }} />
               : !projects ? <SectionSkeleton label="正在加载组织成员工作区" /> : null)}
             userGovernanceActions={client} teamActions={client} accountTransferClient={accountTransferClient} invitationActions={client} organizationActions={client} reviewRolesClient={client} projectCandidates={projects ?? []} bridgeActions={bridgeActions} credentialRepository={credentialRepository} projectMembershipClient={client}
             onOrganizationUpdated={async (organization) => {

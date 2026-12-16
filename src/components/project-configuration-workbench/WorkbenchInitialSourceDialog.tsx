@@ -1,3 +1,4 @@
+import { useScopeChanged } from "@/hooks/useScopeKey";
 import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import type { ParameterFileRepository } from "@/application/ports/ParameterFileRepository";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
@@ -33,9 +34,11 @@ export function WorkbenchInitialSourceDialog({ target, client, projectId, config
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
 
+  if (useScopeChanged(projectId, configSetId, target, repository, client, retry)) {
+    setError(""); setSource(null);
+  }
   useEffect(() => {
     let active = true;
-    setError(""); setSource(null);
     // The ordinary revision list omits resolving revisions. Check the initial-configuration endpoint before opening the editor.
     void Promise.all([client.getPins(projectId, configSetId), target.loadedText !== undefined ? target.loadedText :
       repository.downloadVersion(projectId, target.fileId, target.versionId).then(result => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(result.bytes))])

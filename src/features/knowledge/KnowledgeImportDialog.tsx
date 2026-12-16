@@ -20,9 +20,15 @@ const labels = { created: "已创建草稿", duplicate_skipped: "重复，已跳
   extraction_failed: "提取失败，草稿已保留", rejected: "导入失败" };
 const isZip = (file: File) => /\.zip$/i.test(file.name);
 
-export function KnowledgeImportDialog({ open, repository, onClose, onComplete, organizationId, resumeBatchId, readOnly = false }: {
+type KnowledgeImportDialogProps = {
   open: boolean; repository: KnowledgeRepository; onClose: () => void; onComplete: () => void; organizationId?: string; resumeBatchId?: string; readOnly?: boolean;
-}) {
+};
+
+export function KnowledgeImportDialog(props: KnowledgeImportDialogProps) {
+  return props.open ? <ImportBatch key={props.resumeBatchId} {...props} /> : null;
+}
+
+function ImportBatch({ open, repository, onClose, onComplete, organizationId, resumeBatchId, readOnly = false }: KnowledgeImportDialogProps) {
   const requestClose = () => { const decision = requestSettingsLeave(); if (decision instanceof Promise) void decision.then((allowed) => { if (allowed) onClose(); }); else if (decision) onClose(); };
   const [files, setFiles] = useState<File[]>([]);
   const [tags, setTags] = useState("");
@@ -30,7 +36,7 @@ export function KnowledgeImportDialog({ open, repository, onClose, onComplete, o
   const [current, setCurrent] = useState(-1);
   const [pending, setPending] = useState(false);
   const [finished, setFinished] = useState(false);
-  const [batchId, setBatchId] = useState<string | null>(null);
+  const [batchId, setBatchId] = useState<string | null>(resumeBatchId ?? null);
   const [summaryPending, setSummaryPending] = useState(false);
   const [error, setError] = useState("");
   const mounted = useRef(true);
@@ -38,7 +44,6 @@ export function KnowledgeImportDialog({ open, repository, onClose, onComplete, o
   useEffect(() => {
     if (!open || !resumeBatchId) return;
     let cancelled = false;
-    setBatchId(resumeBatchId);
     void repository.getImport(resumeBatchId).then(report => {
       if (cancelled) return;
       setRows(report.outcomes.map(outcome => ({ name: outcome.relativePath, outcome }))); setFinished(true); setSummaryPending(!report.completed);

@@ -1,3 +1,4 @@
+import { latestDecisionsByRequest } from "./legacyReviewIndex";
 import { Button, Checkbox, Input } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
@@ -41,15 +42,18 @@ import { ReviewImpactList } from "@/components/parameters/ReviewImpactList";
 
 type ParameterReviewMode = "pending" | "history";
 
+const emptyRequests: ChangeRequest[] = [];
+const emptyRounds: ParameterSubmissionRound[] = [];
+
 function resolveRetainedUserName(
-  users: ReadonlyArray<{ id: string; name: string }>,
+  users: ReadonlyMap<string, string>,
   userId: string | null | undefined,
   historicalName?: string | null
 ) {
   if (historicalName !== undefined) return historicalName ?? "历史署名未记录";
   if (userId === undefined) return "未指派";
   if (userId === null) return "已注销用户";
-  return users.find((user) => user.id === userId)?.name ?? "成员姓名暂不可用";
+  return users.get(userId) ?? "成员姓名暂不可用";
 }
 
 export function ParameterReviewPage({
@@ -74,13 +78,14 @@ export function ParameterReviewPage({
   const queryProjects = useMemo(() => projectIds ?? [canonicalProjectId], [projectIds, canonicalProjectId]);
   const parameterRepository = runtime?.parameterRepository;
   const currentUser = initialState.users.find((user) => user.id === initialState.currentUserId);
-  const permissionKey = JSON.stringify([currentUser?.isActive, currentUser?.roles, sessionPermissions]);
+  const permissionKey = JSON.stringify([currentUser?.isActive, currentUser?.roles, sessionPermissions, sessionRoles, runtime?.operatingOrganizationId]);
   const reviewScope = useMemo(() => ({ parameterRepository, queryProjects, runtimeMode,
     userId: initialState.currentUserId, activeRoleId: initialState.activeRoleId, permissionKey }),
   [parameterRepository, queryProjects, runtimeMode, initialState.currentUserId, initialState.activeRoleId, permissionKey]);
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [reviewProjection, setReviewProjection] = useState<{
     scope: typeof reviewScope;
+    refreshVersion: number;
     requests: ChangeRequest[];
     rounds: ParameterSubmissionRound[];
     error: string | null;
@@ -88,7 +93,6 @@ export function ParameterReviewPage({
   useEffect(() => {
     if (runtimeMode !== "api" || !parameterRepository) return;
     let cancelled = false;
-    setReviewProjection(null);
     void mapChangeProjects(queryProjects, async (projectId) => {
       const [requests, rounds] = await Promise.all([
         parameterRepository.listChangeRequests({ projectId }),
@@ -105,17 +109,17 @@ export function ParameterReviewPage({
     }, () => cancelled).then(({ results, errors }) => {
       if (cancelled) return;
       const error = errors.length ? presentError(errors[0], "审阅记录加载失败，请稍后重试。") : null;
-      setReviewProjection({ scope: reviewScope, requests: results.flatMap((item) => item.requests),
+      setReviewProjection({ scope: reviewScope, refreshVersion, requests: results.flatMap((item) => item.requests),
         rounds: results.flatMap((item) => item.rounds), error });
       if (error) dispatch({ type: "ADD_NOTIFICATION", message: error });
     });
     return () => { cancelled = true; };
   }, [dispatch, reviewScope, refreshVersion, runtimeMode, parameterRepository, projectIds, queryProjects]);
-  const currentReviewProjection = reviewProjection?.scope === reviewScope ? reviewProjection : null;
+  const currentReviewProjection = reviewProjection?.scope === reviewScope && reviewProjection.refreshVersion === refreshVersion ? reviewProjection : null;
   const state = runtimeMode === "api" && parameterRepository ? {
     ...initialState,
-    changeRequests: currentReviewProjection?.requests ?? [],
-    parameterSubmissionRounds: currentReviewProjection?.rounds ?? []
+    changeRequests: currentReviewProjection?.requests ?? emptyRequests,
+    parameterSubmissionRounds: currentReviewProjection?.rounds ?? emptyRounds
   } : initialState;
   const searchParams = new URLSearchParams(search);
   const requestedUrlRequestId = searchParams.get("request") ?? "";
@@ -139,7 +143,7 @@ export function ParameterReviewPage({
   const [actionMergeLink, setActionMergeLink] = useState("");
   const [actionScopeKey, setActionScopeKey] = useState<typeof reviewScope | null>(null);
   const [detailOpenScope, setDetailOpenScope] = useState<typeof reviewScope | null>(null);
-  const [mergeLinkValue, setMergeLink] = useState("");
+  const [mergeDraft, setMergeDraft] = useState({ scope: reviewScope, requestId: selectedId, value: "" });
   const [batchSelectedIds, setBatchSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [visibleLegacyIds, setVisibleLegacyIds] = useState<string[] | null>(null);
   const [batchConfirmOpen, setBatchConfirmOpen] = useState(false);
@@ -150,17 +154,17 @@ export function ParameterReviewPage({
   const [reviewMode, setReviewMode] = useState<ParameterReviewMode>(requestedLegacyIsHistory ? "history" : "pending");
   const reviewProjectionPending = runtimeMode === "api" && parameterRepository && !currentReviewProjection;
   const currentActionScopeKey = reviewScope;
-  const mergeLinkTargetRef = useRef({ scopeKey: currentActionScopeKey, requestId: selectedId });
-  const mergeLink = mergeLinkTargetRef.current.scopeKey === currentActionScopeKey
-    && (!selectedId || mergeLinkTargetRef.current.requestId === selectedId) ? mergeLinkValue : "";
-  const invalidMergeLink = mergeLink.trim().length > 0 && !isValidMergeLink(mergeLink);
   const actionScopeRef = useRef<typeof currentActionScopeKey | null>(currentActionScopeKey);
-  actionScopeRef.current = currentActionScopeKey;
   useLayoutEffect(() => {
     actionScopeRef.current = currentActionScopeKey;
     return () => { actionScopeRef.current = null; };
   }, [currentActionScopeKey]);
-  useEffect(() => {
+  const [previousScope, setPreviousScope] = useState(reviewScope);
+  if (previousScope !== reviewScope) {
+    setPreviousScope(reviewScope);
+    setBatchProgress(null);
+    setActionPending(false);
+    setBatchTargets([]);
     setBatchSelectedIds(new Set());
     setBatchFailures([]);
     setBatchConfirmOpen(false);
@@ -169,7 +173,7 @@ export function ParameterReviewPage({
     setActionTarget(null);
     setActionMergeLink("");
     setDetailOpenScope(null);
-  }, [currentActionScopeKey]);
+  }
   // The canonical API accepts only an organization administrator or a
   // software committer bound to this project. Scoped admin is insufficient.
   const canReviewProjectIds = useMemo(() => {
@@ -177,15 +181,41 @@ export function ParameterReviewPage({
     const roles = sessionRoles ?? currentUser.roles ?? [];
     return queryProjects.filter((id) => projectReviewRoles(roles, id).some((role) =>
       (role.roleId === "admin" && role.projectId === null) || role.roleId === "software-committer"));
-  }, [currentUser?.isActive, currentUser?.roles, queryProjects, sessionPermissions, sessionRoles]);
+  }, [currentUser, queryProjects, sessionPermissions, sessionRoles]);
+  const userNames = useMemo(() => new Map(state.users.map((user) => [user.id, user.name])), [state.users]);
+  const requestsById = useMemo(() => new Map(state.changeRequests.map((request) => [request.id, request])), [state.changeRequests]);
+  type Parameter = typeof state.parameters[number];
+  const parametersById = useMemo(() => {
+    const byId = new Map<string, Parameter>();
+    for (const parameter of state.parameters) {
+      const key = JSON.stringify([parameter.id, parameter.projectId]);
+      if (!byId.has(key)) byId.set(key, parameter);
+      const fallback = JSON.stringify([parameter.id]);
+      if (!byId.has(fallback)) byId.set(fallback, parameter);
+    }
+    return byId;
+  }, [state.parameters]);
+  const parameterFor = useCallback((request: ChangeRequest) => parametersById.get(
+    JSON.stringify(request.projectId ? [request.parameterId, request.projectId] : [request.parameterId])
+  ), [parametersById]);
+  const retainedRoundFor = useMemo(() => {
+    const roundsById = new Map<string, ParameterSubmissionRound[]>();
+    for (const round of state.parameterSubmissionRounds) {
+      const bucket = roundsById.get(round.id);
+      if (bucket) bucket.push(round);
+      else roundsById.set(round.id, [round]);
+    }
+    return (request: ChangeRequest) => request.submissionRoundId
+      ? findRetainedSubmissionRound(roundsById.get(request.submissionRoundId) ?? [], request) : null;
+  }, [state.parameterSubmissionRounds]);
   const { pending: pendingRequests, history: historyRequests } = useMemo(() => {
     const pending: ChangeRequest[] = [];
     const history: ChangeRequest[] = [];
     const allowed = new Set(queryProjects);
     for (const item of state.changeRequests) {
       const projectId = item.projectId
-        ?? findRetainedSubmissionRound(state.parameterSubmissionRounds, item)?.projectId
-        ?? state.parameters.find((parameter) => parameter.id === item.parameterId)?.projectId;
+        ?? retainedRoundFor(item)?.projectId
+        ?? parametersById.get(JSON.stringify([item.parameterId]))?.projectId;
       if (projectIds && (!projectId || !allowed.has(projectId))) continue;
       const request = item.projectId || !projectId ? item : { ...item, projectId };
       const role = reviewerFor(request);
@@ -197,25 +227,28 @@ export function ParameterReviewPage({
         && (request.assignedTo === state.currentUserId || role === "admin")))) pending.push(request);
     }
     return { pending, history };
-  }, [reviewerFor, runtimeMode, projectIds, queryProjects, state.changeRequests, state.currentUserId, state.parameterSubmissionRounds, state.parameters]);
+  }, [reviewerFor, runtimeMode, projectIds, queryProjects, state.changeRequests, state.currentUserId, retainedRoundFor, parametersById]);
   const visibleRequests = reviewMode === "history" ? historyRequests : pendingRequests;
   const projectPath = useProjectPath();
   const projectNames = useMemo(() => new Map(state.configDraft.projects.map((project) => [project.id, project.name])), [state.configDraft.projects]);
   const projectLabel = useCallback((request: ChangeRequest) =>
-    projectNames.get(request.projectId ?? "") ?? findRetainedSubmissionRound(state.parameterSubmissionRounds, request)?.projectName
-      ?? request.projectId ?? "未关联项目", [projectNames, state.parameterSubmissionRounds]);
+    projectNames.get(request.projectId ?? "") ?? retainedRoundFor(request)?.projectName
+      ?? request.projectId ?? "未关联项目", [projectNames, retainedRoundFor]);
   const selected = visibleRequests.find((request) => request.id === selectedId) ?? visibleRequests[0] ?? null;
+  // A refresh briefly clears selection. Keep the draft until the real target changes.
+  if (mergeDraft.scope !== reviewScope || (selected && selected.id !== mergeDraft.requestId)) {
+    setMergeDraft({ scope: reviewScope, requestId: selected?.id ?? "", value: "" });
+  }
+  const mergeLink = mergeDraft.value;
+  const invalidMergeLink = mergeLink.trim().length > 0 && !isValidMergeLink(mergeLink);
   const selectedCreatedAt = selected?.createdAtTs || selected?.createdAt || "";
 
-  const selectedRound = useMemo(() => {
-    if (!selected?.submissionRoundId) return null;
-    return findRetainedSubmissionRound(state.parameterSubmissionRounds, selected);
-  }, [selected, state.parameterSubmissionRounds]);
+  const selectedRound = useMemo(() => selected ? retainedRoundFor(selected) : null, [selected, retainedRoundFor]);
   const selectedDetailRound = useMemo((): ParameterSubmissionRound | null => {
     if (!selected) return null;
     if (selectedRound) return selectedRound;
 
-    const parameter = state.parameters.find((item) => item.id === selected.parameterId && (!selected.projectId || item.projectId === selected.projectId));
+    const parameter = parameterFor(selected);
 
     return {
       id: selected.submissionRoundId ?? selected.id,
@@ -244,14 +277,11 @@ export function ParameterReviewPage({
         }
       ]
     };
-  }, [projectLabel, selected, selectedRound, state.parameters]);
+  }, [projectLabel, selected, selectedRound, parameterFor]);
   const selectedDetailItem = selectedDetailRound?.items.find((item) => selected && item.requestId === selected.id && item.parameterId === selected.parameterId);
   const otherRoundItems = selectedDetailRound?.items.filter((item) => item !== selectedDetailItem) ?? [];
   const canExpandSubmission = otherRoundItems.length > 0 || Boolean(selectedDetailItem && isComplexSubmissionHistoryItem(selectedDetailItem));
-  const selectedReviewParameter = useMemo(
-    () => (selected ? state.parameters.find((item) => item.id === selected.parameterId && (!selected.projectId || item.projectId === selected.projectId)) : undefined),
-    [selected, state.parameters]
-  );
+  const selectedReviewParameter = selected ? parameterFor(selected) : undefined;
   const historicalMetadataNotice = reviewMode === "history" && selected && selected.editSubjectKind !== "node-enablement" && !selectedReviewParameter && !selectedRound
     ? <p role="note">历史参数引用缺少精确的显示元数据，仅展示归档记录，不推测当前参数。</p>
     : null;
@@ -260,17 +290,6 @@ export function ParameterReviewPage({
     selected?.parameterDescription?.trim() ||
     selectedReviewParameter?.description?.trim() ||
     "";
-  useEffect(() => {
-    const previous = mergeLinkTargetRef.current;
-    // A refresh briefly clears selection; only a real target or scope change discards the draft.
-    if (previous.scopeKey !== currentActionScopeKey || (selectedId && previous.requestId !== selectedId)) {
-      setMergeLink("");
-      mergeLinkTargetRef.current = { scopeKey: currentActionScopeKey, requestId: selectedId };
-    }
-  }, [selectedId, currentActionScopeKey]);
-
-
-
   const dispatchParameterActionFailure = (result: Awaited<ReturnType<NonNullable<PageProps["parameterActions"]>["reviewChange"]>>) => {
     if (result && "notification" in result) {
       if (!result.alreadyNotified) {
@@ -290,6 +309,7 @@ export function ParameterReviewPage({
       const result = parameterActions
         ? await parameterActions.reviewChange({ requestId: selected.id, decision: "reject", note: reason })
         : await Promise.resolve(dispatch({ type: "REJECT_REVIEW", requestId: selected.id, reason }));
+      if (actionScopeRef.current !== actionScopeKey) return;
       if (dispatchParameterActionFailure(result)) {
         if (result && "notification" in result) setActionError(result.notification);
         return;
@@ -298,9 +318,9 @@ export function ParameterReviewPage({
       setRejectOpen(false);
       setActionTarget(null);
     } catch (error) {
-      setActionError(presentError(error, "打回失败，请稍后重试。"));
+      if (actionScopeRef.current === actionScopeKey) setActionError(presentError(error, "打回失败，请稍后重试。"));
     } finally {
-      setActionPending(false);
+      if (actionScopeRef.current === actionScopeKey) setActionPending(false);
     }
   };
   const advanceSelected = async () => {
@@ -322,6 +342,7 @@ export function ParameterReviewPage({
         ? await parameterActions.reviewChange(input)
         : await Promise.resolve(dispatch({ type: "ADVANCE_REVIEW", requestId: selected.id,
           ...(requiresMergeLink ? { note: trimmedMergeLink } : {}) }));
+      if (actionScopeRef.current !== actionScopeKey) return;
       if (dispatchParameterActionFailure(result)) {
         if (result && "notification" in result) setActionError(result.notification);
       } else {
@@ -329,9 +350,9 @@ export function ParameterReviewPage({
         setAdvanceConfirmOpen(false);
       }
     } catch (error) {
-      setActionError(presentError(error, "处理失败，请稍后重试。"));
+      if (actionScopeRef.current === actionScopeKey) setActionError(presentError(error, "处理失败，请稍后重试。"));
     } finally {
-      setActionPending(false);
+      if (actionScopeRef.current === actionScopeKey) setActionPending(false);
     }
   };
   const openDecision = (decision: "advance" | "reject") => {
@@ -355,8 +376,9 @@ export function ParameterReviewPage({
       && request.status !== "软件User合入" && canActOnReviewRequest(reviewerFor(request), request));
   }, [reviewMode, visibleRequests, reviewerFor, visibleLegacyIds]);
   const batchableIds = useMemo(() => new Set(batchableRequests.map((request) => request.id)), [batchableRequests]);
-  const selectedBatchRequests = batchableRequests.filter((request) => batchSelectedIds.has(request.id));
-  const toggleBatchId = (requestId: string) => {
+  const selectedBatchRequests = useMemo(() => batchableRequests.filter((request) => batchSelectedIds.has(request.id)),
+    [batchableRequests, batchSelectedIds]);
+  const toggleBatchId = useCallback((requestId: string) => {
     setBatchSelectedIds((current) => {
       const next = new Set(current);
       if (next.has(requestId)) {
@@ -366,7 +388,17 @@ export function ParameterReviewPage({
       }
       return next;
     });
-  };
+  }, []);
+  const batchBusy = actionPending || batchProgress !== null;
+  const renderRowSelection = useCallback((row: ReviewInboxRow) => batchableIds.has(row.id) ?
+    <span role="presentation" onClick={(event) => event.stopPropagation()}>
+      <Checkbox aria-label={`选择 ${row.title} 加入批量通过`} checked={batchSelectedIds.has(row.id)}
+        disabled={batchBusy} onChange={() => toggleBatchId(row.id)} />
+    </span> : null, [batchableIds, batchSelectedIds, batchBusy, toggleBatchId]);
+  const renderRowTitle = useCallback((row: ReviewInboxRow) => {
+    const request = row.kind === "legacy" ? requestsById.get(row.id) : undefined;
+    return request ? <ReviewChangeValueSummary parameter={parameterFor(request)} request={request} /> : row.title;
+  }, [requestsById, parameterFor]);
   const toggleBatchAll = () => {
     setBatchSelectedIds((current) =>
       batchableRequests.every((request) => current.has(request.id))
@@ -403,12 +435,15 @@ export function ParameterReviewPage({
         } catch (error) {
           failures.push({ requestId: request.id, title: request.title, notification: presentError(error, "处理失败，请重试。") });
         }
+        if (actionScopeRef.current !== batchScopeKey) break;
         setBatchProgress({ done: index + 1, total: targets.length });
       }
     } finally {
-      setRefreshVersion((version) => version + 1);
-      setBatchProgress(null);
-      setBatchConfirmOpen(false);
+      if (actionScopeRef.current === batchScopeKey) {
+        setRefreshVersion((version) => version + 1);
+        setBatchProgress(null);
+        setBatchConfirmOpen(false);
+      }
     }
     const succeeded = targets.length - failures.length;
     if (actionScopeRef.current !== batchScopeKey) return;
@@ -433,7 +468,8 @@ export function ParameterReviewPage({
     setSelectedId(id ?? "");
     setReviewMode(view);
   }, []);
-  const inboxLegacyRows: ReviewInboxRow[] = [
+  const decisionsByRequest = useMemo(() => latestDecisionsByRequest(state.parameterReviewDecisions), [state.parameterReviewDecisions]);
+  const inboxLegacyRows = useMemo<ReviewInboxRow[]>(() => [
     ...pendingRequests.map((request) => ({ request, view: "pending" as const })),
     ...historyRequests.map((request) => ({ request, view: "history" as const }))
   ].map(({ request, view }) => ({
@@ -447,11 +483,11 @@ export function ParameterReviewPage({
     handledAt: view === "history" ? request.updatedAt : undefined,
     assignedToId: request.assignedTo,
     handledBy: view === "history" ? (() => {
-      const decision = state.parameterReviewDecisions.filter((item) => item.requestId === request.id).sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0];
-      return decision ? resolveRetainedUserName(state.users, decision.reviewerUserId, decision.reviewerName) : undefined;
+      const decision = decisionsByRequest.get(request.id);
+      return decision ? resolveRetainedUserName(userNames, decision.reviewerUserId, decision.reviewerName) : undefined;
     })() : undefined,
-    assignedTo: resolveRetainedUserName(state.users, request.assignedTo)
-  }));
+    assignedTo: resolveRetainedUserName(userNames, request.assignedTo)
+  })), [pendingRequests, historyRequests, runtimeMode, projectLabel, decisionsByRequest, userNames]);
   const mergeUrl =
     selected?.status === "已合入" && selected.reviewerNote && isValidMergeLink(selected.reviewerNote)
       ? selected.reviewerNote.trim()
@@ -464,7 +500,7 @@ export function ParameterReviewPage({
             .sort((left, right) => left.createdAt.localeCompare(right.createdAt))
             .map((decision) => ({ time: formatRelativeOrAbsolute(decision.createdAt), titleHint: formatAbsolute(decision.createdAt),
               title: decision.decision === "reject" ? "打回修改" : "通过检视",
-              body: `${resolveRetainedUserName(state.users, decision.reviewerUserId, decision.reviewerName)}：${decision.fromStatus} → ${decision.toStatus}` }))
+              body: `${resolveRetainedUserName(userNames, decision.reviewerUserId, decision.reviewerName)}：${decision.fromStatus} → ${decision.toStatus}` }))
         ];
         if (reviewMode === "history") {
           return [...recordedItems, { time: selected.updatedAt ? formatRelativeOrAbsolute(selected.updatedAt) : "处理结果",
@@ -487,13 +523,7 @@ export function ParameterReviewPage({
         loading={Boolean(reviewProjectionPending)} error={currentReviewProjection?.error}
         onRequestsChanged={() => setRefreshVersion((version) => version + 1)}
         onVisibleLegacyIds={setVisibleLegacyIds}
-        renderRowTitle={(row) => {
-          if (row.kind !== "legacy") return row.title;
-          const request = state.changeRequests.find((item) => item.id === row.id);
-          if (!request) return row.title;
-          const parameter = state.parameters.find((item) => item.id === request.parameterId && (!request.projectId || item.projectId === request.projectId));
-          return <ReviewChangeValueSummary parameter={parameter} request={request} />;
-        }}
+        renderRowTitle={renderRowTitle}
         onLegacySelect={selectLegacyRequest}
         queueActions={<>
           {reviewMode === "pending" && (selectedBatchRequests.length > 0 || batchFailures.length > 0) ? (
@@ -541,11 +571,7 @@ export function ParameterReviewPage({
         selectAll={batchableRequests.length ? <Checkbox aria-label="全选可批量通过的变更"
           disabled={actionPending || batchProgress !== null} checked={selectedBatchRequests.length === batchableRequests.length}
           indeterminate={selectedBatchRequests.length > 0 && selectedBatchRequests.length < batchableRequests.length} onChange={toggleBatchAll} /> : null}
-        renderRowSelection={batchableRequests.length ? (row) => batchableIds.has(row.id) ?
-          <span role="presentation" onClick={(event) => event.stopPropagation()}>
-            <Checkbox aria-label={`选择 ${row.title} 加入批量通过`} checked={batchSelectedIds.has(row.id)}
-              disabled={actionPending || batchProgress !== null} onChange={() => toggleBatchId(row.id)} />
-          </span> : null : undefined}
+        renderRowSelection={batchableRequests.length ? renderRowSelection : undefined}
         renderLegacyDetail={(row) => row.id === selected?.id && row.projectId === (selected.projectId ?? "") ? <>
         {selected ? (
           <>
@@ -555,7 +581,7 @@ export function ParameterReviewPage({
                 <StatusBadge status={selected.status} />
                 <p className="review-detail-hero__meta">
                   提交人 {selected.submitter}
-                  {isActiveSubmissionRound(selected.status) ? <><span aria-hidden="true"> · </span>指定处理人 {resolveRetainedUserName(state.users, selected.assignedTo)}</> : null}
+                  {isActiveSubmissionRound(selected.status) ? <><span aria-hidden="true"> · </span>指定处理人 {resolveRetainedUserName(userNames, selected.assignedTo)}</> : null}
                   <span aria-hidden="true"> · </span>
                   提交时间 <time dateTime={selectedCreatedAt} title={formatAbsolute(selectedCreatedAt)}>{formatRelativeOrAbsolute(selectedCreatedAt)}</time>
                 </p>
@@ -625,7 +651,7 @@ export function ParameterReviewPage({
                       placeholder="https://"
                       value={mergeLink}
                       disabled={actionPending}
-                      onChange={(event) => setMergeLink(event.target.value)}
+                      onChange={(event) => setMergeDraft({ scope: reviewScope, requestId: selected.id, value: event.target.value })}
                       status={invalidMergeLink ? "error" : undefined}
                       aria-invalid={invalidMergeLink}
                       aria-describedby="review-merge-link-hint"

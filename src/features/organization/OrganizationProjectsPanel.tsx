@@ -1,3 +1,4 @@
+import { useScopeKey } from "@/hooks/useScopeKey";
 import { useEffect, useId, useState } from "react";
 import { ProjectReviewRolesPanel } from "@/components/parameter-admin-next/ProjectReviewRolesPanel";
 import { ViewSwitch } from "@/components/ui/view-switch";
@@ -27,9 +28,16 @@ import { OrganizationProjectBulkGrants } from "./OrganizationProjectBulkGrants";
 
 export type ProjectMembershipClient = Pick<ReturnType<typeof createUserGovernanceClient>, "listProjectCandidates" | "getProjectMembers" | "getProjectWorkflowRoleBindings" | "updateProjectWorkflowRoleBindings" | "listUsers" | "updateProjectMember" | "listTeams">;
 
-export function OrganizationProjectsPanel({ client, search = "", onNavigate, organizationId, readOnly = false }: {
+type OrganizationProjectsPanelProps = {
   client?: ProjectMembershipClient; search?: string; onNavigate?: (path: string) => void; organizationId?: string; readOnly?: boolean;
-}) {
+};
+
+export function OrganizationProjectsPanel(props: OrganizationProjectsPanelProps) {
+  const key = useScopeKey(props.client, props.organizationId);
+  return <OrganizationProjectsPanelContent key={key} {...props} />;
+}
+
+function OrganizationProjectsPanelContent({ client, search = "", onNavigate, organizationId, readOnly = false }: OrganizationProjectsPanelProps) {
   const [projects, setProjects] = useState<OrganizationProjectCandidate[] | null>(null);
   const projectPath = useProjectPath();
   const params = new URLSearchParams(search);
@@ -41,7 +49,6 @@ export function OrganizationProjectsPanel({ client, search = "", onNavigate, org
   useEffect(() => {
     if (!client) return;
     let cancelled = false;
-    setProjects(null); setError("");
     void client.listProjectCandidates().then((next) => {
       if (cancelled) return;
       setProjects(next);
@@ -50,7 +57,7 @@ export function OrganizationProjectsPanel({ client, search = "", onNavigate, org
   }, [client, attempt]);
 
   if (!client) return <SectionEmpty message="项目参与名单需要连接真实 API。" />;
-  if (error) return <SectionError message={error} onRetry={() => setAttempt((value) => value + 1)} />;
+  if (error) return <SectionError message={error} onRetry={() => { setError(""); setAttempt((value) => value + 1); }} />;
   if (!projects) return <SectionSkeleton label="正在加载组织项目" />;
   if (!projects.length) return <SectionEmpty title="暂无项目" message="创建项目后可在此管理项目编辑角色。" actionLabel={!readOnly && onNavigate ? "前往项目管理" : undefined} onAction={() => onNavigate?.(`/parameter-admin/projects${organizationId ? `?organizationId=${encodeURIComponent(organizationId)}` : ""}`)} />;
   const selected = requestedId == null ? projects[0] : projects.find(project => project.id === requestedId);
@@ -83,7 +90,7 @@ export function OrganizationProjectsPanel({ client, search = "", onNavigate, org
     {!selected ? <SectionEmpty title="项目不可用" message="该项目不在当前组织的可选范围内，请重新选择。" /> : <>
       <TabPanel id={`${id}-members`} role={readOnly || !onNavigate ? undefined : "tabpanel"}
         aria-labelledby={readOnly || !onNavigate ? undefined : `${id}-members-tab`} hidden={review}>
-        {!review && <ProjectRoster key={selected.id} client={client} projectId={selected.id} projectName={projectName ?? selected.id} readOnly={readOnly} />}
+        {!review && <ProjectRoster key={JSON.stringify([selected.id, readOnly])} client={client} projectId={selected.id} projectName={projectName ?? selected.id} readOnly={readOnly} />}
       </TabPanel>
       {!readOnly && onNavigate && <TabPanel id={`${id}-review`} role="tabpanel" aria-labelledby={`${id}-review-tab`} hidden={!review}>
         {review && <ProjectReviewRolesPanel key={selected.id} userGovernanceClient={client} projectId={selected.id} projectName={projectName} />}
@@ -106,18 +113,14 @@ function ProjectRoster({ client, projectId, projectName, readOnly }: {
   const [bulk, setBulk] = useState(false);
   const [loadingUsers, setLoadingUsers] = useState(false), [query, setQuery] = useState(""), [statusFilter, setStatusFilter] = useState("all");
   const participantFormId = useId(), participantId = useId();
-  useEffect(() => { if (readOnly) { setEditing(null); setBulk(false); } }, [readOnly]);
   useEffect(() => {
     let cancelled = false;
-    setMembers(null); setError("");
     void client.getProjectMembers(projectId).then((next) => { if (!cancelled) setMembers(next.members); })
       .catch((failure: unknown) => { if (!cancelled) setError(presentError(failure, "无法加载项目参与名单，请重试。")); });
     return () => { cancelled = true; };
   }, [client, projectId, attempt]);
   useEffect(() => {
     let cancelled = false;
-    setReviewDuties(null);
-    setReviewError("");
     void client.getProjectWorkflowRoleBindings(projectId).then(({ bindings }) => {
       if (!cancelled) setReviewDuties(new Map(bindings.filter(binding => binding.roles.length).map(binding => [binding.userId, binding])));
     }).catch((failure: unknown) => {
@@ -162,8 +165,8 @@ function ProjectRoster({ client, projectId, projectName, readOnly }: {
       <SelectControl ariaLabel="筛选参与者账号状态" value={statusFilter} onValueChange={setStatusFilter} options={[{ value: "all", label: "全部账号" }, { value: "active", label: "已启用" }, { value: "inactive", label: "已停用" }]} />
     </ListFilters>}
     notice={<><p>{readOnly ? "当前组织仅可查看。" : "编辑角色决定谁能修改参数。请在「审核与合入」中单独指定审核人和合入人。"}</p>
-      {reviewError && <SectionError message={reviewError} onRetry={() => setReviewAttempt(value => value + 1)} />}</>}
-    tableState={error ? <SectionError message={error} onRetry={() => setAttempt((value) => value + 1)} /> : members === null ? <SectionSkeleton label="正在加载项目参与名单" /> : undefined}
+      {reviewError && <SectionError message={reviewError} onRetry={() => { setReviewError(""); setReviewAttempt(value => value + 1); }} />}</>}
+    tableState={error ? <SectionError message={error} onRetry={() => { setError(""); setAttempt((value) => value + 1); }} /> : members === null ? <SectionSkeleton label="正在加载项目参与名单" /> : undefined}
     table={{ fluid: true, rows: visibleMembers, rowKey: (member) => member.userId, ariaLabel: "项目参与名单", columns: [
       { key: "name", header: "成员", render: (member) => <span className="whitespace-normal [overflow-wrap:anywhere]">{member.name}</span> },
       { key: "username", header: "用户名", render: (member) => <span className="whitespace-normal [overflow-wrap:anywhere]">{member.username ?? "未设置"}</span> },

@@ -1,3 +1,4 @@
+import { useScopeChanged } from "@/hooks/useScopeKey";
 import { Button, Input } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
@@ -20,9 +21,12 @@ export function WorkbenchMemberRemovalDialog({ projectId, configSetId, fileId, f
   const [refresh, setRefresh] = useState(0);
   const cancel = useRef<HTMLButtonElement>(null);
   const mutation = useRef<{ expectedProofToken: string; reason: string; clientMutationId: string } | null>(null);
+  if (useScopeChanged(client, configSetId, fileId, projectId, refresh)) {
+    setLoading(true); setPreview(null); setError("");
+  }
   useEffect(() => {
     let active = true;
-    setLoading(true); setPreview(null); setError(""); mutation.current = null;
+    mutation.current = null;
     void client.preview(projectId, configSetId, fileId).then((item) => { if (active) setPreview(item); })
       .catch((cause) => { if (active) setError(presentError(cause, "无法预览移除影响，请修复配置文件后重试。")); })
       .finally(() => { if (active) setLoading(false); });

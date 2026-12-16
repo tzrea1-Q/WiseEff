@@ -17,9 +17,10 @@ import { forgetDefinitionPublication, listDefinitionPublications } from "./defin
 vi.mock("@/features/parameter-catalog", () => ({
   CatalogPage: function EditorHost(props: CatalogPageProps) {
     const [open, setOpen] = useState(false);
+    const { onDomainStateChange } = props;
     useEffect(() => {
-      props.onDomainStateChange?.(deriveCatalogDomainState({ document: readyCatalogDocument }));
-    }, [props.onDomainStateChange]);
+      onDomainStateChange?.(deriveCatalogDomainState({ document: readyCatalogDocument }));
+    }, [onDomainStateChange]);
     return <>
       <button onClick={() => setOpen(true)}>打开定义编辑器</button>
       <button onClick={() => props.onAction?.("preview-publication")}>新增定义</button>

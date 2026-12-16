@@ -1,3 +1,4 @@
+import { useScopeChanged } from "@/hooks/useScopeKey";
 import { projectReviewHref } from "@/application/organization/organizationAdminPath";
 import { Button, Input, Radio } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
@@ -69,14 +70,16 @@ export function WorkbenchCanonicalConflictDecision({ projectId, currentUserId, c
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
 
-  useEffect(() => {
-    let cancelled = false;
+  if (useScopeChanged(candidate.id, client, conflictClient, currentUserId, projectId, reload)) {
     setLoading(true);
     setLoadingReviewers(true);
     setReviewerError("");
     setConflicts(null);
     setSelected(null);
     setError("");
+  }
+  useEffect(() => {
+    let cancelled = false;
     void conflictClient.listCandidateSourceConflicts(projectId, candidate.id).then((next) => {
       if (cancelled) return;
       setConflicts(next);

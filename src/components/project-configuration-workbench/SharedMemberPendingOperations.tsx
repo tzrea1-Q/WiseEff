@@ -1,7 +1,8 @@
 import { Button } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
-import { useEffect, useRef, useState } from "react";
+import { useScopeChanged } from "@/hooks/useScopeKey";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useProjectPath } from "@/components/common/ProjectTree";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import type { createMemberAdditionIntentClient, MemberAdditionIntent } from "@/infrastructure/http/memberAdditionIntentClient";
@@ -14,14 +15,38 @@ export function SharedMemberPendingOperations({client,scope,refresh,onResolved,f
   const [page,setPage]=useState(0),[reload,setReload]=useState(0),[loaded,setLoaded]=useState<{scope:string;focusKey:string;page:number;items:MemberAdditionIntent[];total:number}|null>(null);
   const [error,setError]=useState(""),[selected,setSelected]=useState<MemberAdditionIntent|null>(null),[busy,setBusy]=useState(false),[actionError,setActionError]=useState("");
   const viewKey=JSON.stringify([scope,focusKey,page]);
-  const active=useRef(viewKey);active.current=viewKey;
-  useEffect(()=>{let current=true;const session=currentSharedOperationSession();setError("");const request=focus?client.target(focus.projectId,focus.configSetId):client.list(page*50);void request.then(result=>{if(current&&session===currentSharedOperationSession()){if(!focus&&page>0&&result.items.length===0)setPage(Math.max(0,Math.ceil(result.total/50)-1));else setLoaded({scope,focusKey,page,...result});}}).catch(()=>{if(current&&session===currentSharedOperationSession())setError("无法读取待核对操作，请重试。");});return()=>{current=false;};},[client,scope,page,reload,refresh,focus,focusKey]);
-  useEffect(()=>{setSelected(null);setBusy(false);setActionError("");},[viewKey]);
-  useEffect(()=>{setPage(0);},[scope]);
+  // Returning to the same configuration must not revive a prior stop or acknowledgement.
+  const view = useMemo(() => ({ client, viewKey }), [client, viewKey]);
+  const active = useRef<typeof view | null>(null);
+  useLayoutEffect(() => {
+    active.current = view;
+    return () => { active.current = null; };
+  }, [view]);
+  if (useScopeChanged(scope)) setPage(0);
+  if (useScopeChanged(view)) {
+    setSelected(null);
+    setBusy(false);
+    setActionError("");
+    setLoaded(null);
+  }
+  if (useScopeChanged(client, scope, page, reload, refresh, focus, focusKey)) setError("");
+  useEffect(() => {
+    let current = true;
+    const session = currentSharedOperationSession();
+    const request = focus ? client.target(focus.projectId, focus.configSetId) : client.list(page * 50);
+    void request.then(result => {
+      if (!current || active.current !== view || session !== currentSharedOperationSession()) return;
+      if (!focus && page > 0 && result.items.length === 0) setPage(Math.max(0, Math.ceil(result.total / 50) - 1));
+      else setLoaded({ scope, focusKey, page, ...result });
+    }).catch(() => {
+      if (current && active.current === view && session === currentSharedOperationSession()) setError("无法读取待核对操作，请重试。");
+    });
+    return () => { current = false; };
+  }, [client, scope, page, reload, refresh, focus, focusKey, view]);
   const list=loaded?.scope===scope&&loaded.focusKey===focusKey&&loaded.page===page?loaded:null;
   if (!error && (!list || (!focus && !list.items.length))) return null;
   const act=async(item:MemberAdditionIntent,action:"stop"|"ack")=>{
-    if(busy)return;const started=viewKey,session=currentSharedOperationSession();setBusy(true);setActionError("");
+    if(busy)return;const started=view,session=currentSharedOperationSession();setBusy(true);setActionError("");
     try{
       const result=action==="stop"?await client.stop(item):await client.acknowledge(item);
       if(active.current!==started||session!==currentSharedOperationSession())return;

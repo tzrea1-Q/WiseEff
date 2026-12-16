@@ -1,3 +1,4 @@
+import { useScopeKey } from "@/hooks/useScopeKey";
 import { useEffect, useState } from "react";
 import { ModalDialog } from "@/components/common/ModalDialog";
 import { SectionError, SectionSkeleton } from "@/components/common/SectionState";
@@ -15,16 +16,23 @@ const categories: Record<string, string> = {
   "shared-references": "保留的共享资源关联", "shared-provenance": "保留的共享来源记录", "platform-catalog": "平台共享 Catalog（保留）", unclassified: "尚未核实归属的关系"
 };
 
-export function OrganizationDeletionPreviewDialog({ organizationId, client, onClose, onNavigate, onRequestDelete, onOpenRegistrationSettings }: {
+type OrganizationDeletionPreviewDialogProps = {
   organizationId: string; client: Pick<PlatformOrganizationsClient, "previewDeletion">; onClose: () => void; onNavigate: (path: string) => void;
   onRequestDelete?: (preview: OrganizationDeletionPreview) => void;
   onOpenRegistrationSettings?: () => void;
-}) {
+};
+
+export function OrganizationDeletionPreviewDialog(props: OrganizationDeletionPreviewDialogProps) {
+  const key = useScopeKey(props.client, props.organizationId);
+  return <OrganizationDeletionPreviewDialogContent key={key} {...props} />;
+}
+
+function OrganizationDeletionPreviewDialogContent({ organizationId, client, onClose, onNavigate, onRequestDelete, onOpenRegistrationSettings }: OrganizationDeletionPreviewDialogProps) {
   const [preview, setPreview] = useState<OrganizationDeletionPreview | null>(null), [error, setError] = useState("");
   const [loading, setLoading] = useState(true), [attempt, setAttempt] = useState(0);
+  const reload = () => { setLoading(true); setError(""); setPreview(null); setAttempt(value => value + 1); };
   useEffect(() => {
     let cancelled = false;
-    setLoading(true); setError(""); setPreview(null);
     void client.previewDeletion(organizationId).then(item => { if (!cancelled) setPreview(item); })
       .catch((failure: unknown) => { if (!cancelled) setError(presentError(failure, "无法加载删除影响，请重试。")); })
       .finally(() => { if (!cancelled) setLoading(false); });
@@ -39,7 +47,7 @@ export function OrganizationDeletionPreviewDialog({ organizationId, client, onCl
   const zeroRows = [...impactRows.filter(row => !row.count), ...(preview?.producers.filter(row => !row.count).map(row => ({ ...row, key: `producer:${row.key}`, unit: "项" })) ?? [])];
   return <DesignProvider><ModalDialog open onDismiss={onClose} className="platform-organizations__dialog organization-deletion-dialog modal-card--lg">
     {({ titleId }) => <><h3 id={titleId}>组织删除影响预览</h3>
-      <div className="platform-organizations__body">{loading ? <SectionSkeleton label="正在核对组织删除影响" /> : error ? <SectionError message={error} onRetry={() => setAttempt(value => value + 1)} /> : preview ? <>
+      <div className="platform-organizations__body">{loading ? <SectionSkeleton label="正在核对组织删除影响" /> : error ? <SectionError message={error} onRetry={reload} /> : preview ? <>
         <p><strong>{preview.organizationName}</strong>（{preview.organizationId}）</p>
         <p>本页仅查看影响，不会执行删除。需保留的平台账号请先调离。</p>
         {onRequestDelete && !executionAvailable && !preview.blockers.length ? <p>当前预览未允许执行删除，请核对影响明细。</p> : null}
@@ -62,7 +70,7 @@ export function OrganizationDeletionPreviewDialog({ organizationId, client, onCl
       </> : null}</div>
       <div className="platform-organizations__actions platform-organizations__footer">
         {preview && onRequestDelete && preview.admissionAvailable && executionAvailable && ["active", "suspended"].includes(preview.status) ? <Button {...actionStyle("destructive")} htmlType="button" onClick={() => onRequestDelete(preview)}>开始彻底删除</Button> : null}
-        <Button {...actionStyle("outline")} htmlType="button" disabled={loading} onClick={() => setAttempt(value => value + 1)}>刷新影响</Button>
+        <Button {...actionStyle("outline")} htmlType="button" disabled={loading} onClick={reload}>刷新影响</Button>
         <Button {...actionStyle("primary")} htmlType="button" onClick={onClose}>关闭预览</Button>
       </div>
     </>}

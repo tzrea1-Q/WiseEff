@@ -65,11 +65,20 @@ vi.mock("./WorkbenchDtsEditor", async () => {
     const snapshot = () => ({ sessionKey: props.sessionKey, generation: generation.current, dirty: latest.current !== (props.baseText ?? props.text),
       text: latest.current, selection: { anchor: 0, head: 0 }, firstVisibleLine: 1, normalizedLineEndings: false });
     const flush = () => { if (pending.current) clearTimeout(pending.current); pending.current = null; const value = snapshot(); props.onChange?.(value); return value; };
-    React.useEffect(() => { latest.current = props.text; setText(props.text); generation.current = 0; }, [props.sessionKey, props.resetKey]);
-    React.useEffect(() => () => {
-      if (currentIdentity.current.key !== props.sessionKey || currentIdentity.current.resetKey === props.resetKey) flush();
-      else if (pending.current) { clearTimeout(pending.current); pending.current = null; }
-    }, [props.sessionKey, props.resetKey]);
+    // Keep the outgoing session's flush callback until cleanup, even after the new props commit.
+    const [session, setSession] = React.useState({ key: props.sessionKey, resetKey: props.resetKey, text: props.text, flush });
+    if (session.key !== props.sessionKey || session.resetKey !== props.resetKey) {
+      setSession({ key: props.sessionKey, resetKey: props.resetKey, text: props.text, flush });
+      setText(props.text);
+    }
+    React.useEffect(() => {
+      latest.current = session.text;
+      generation.current = 0;
+      return () => {
+        if (currentIdentity.current.key !== session.key || currentIdentity.current.resetKey === session.resetKey) session.flush();
+        else if (pending.current) { clearTimeout(pending.current); pending.current = null; }
+      };
+    }, [session]);
     React.useImperativeHandle(ref, () => ({ getSnapshot: snapshot, flush, focus() {}, revealLine() {}, openSearch() {} }));
     return <div data-focused={Boolean(props.focusSpan || props.focusLine)} data-focus-start={props.focusSpan?.startLine}>
       <textarea aria-label={props.ariaLabel ?? "DTS 源码"} value={text} readOnly={props.readOnly}

@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
 import { Button, Checkbox, Input, Radio } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
@@ -64,15 +64,17 @@ export function DtsNodeEnablementDialog({
   const [acknowledgeNonstandard, setAcknowledgeNonstandard] = useState(false);
   const [spellingOverride, setSpellingOverride] = useState<"ok" | "okay">(measuredSpelling);
 
-  useEffect(() => {
-    if (!open) return;
+  const scope = JSON.stringify([open, nodeLabel, enablement.selfEnabled, measuredSpelling, isNonstandard]);
+  const [formScope, setFormScope] = useState(scope);
+  if (formScope !== scope) {
+    setFormScope(scope);
     setNonstandardRevealed(false);
     setTarget(enablement.selfEnabled ? "force-enabled" : "force-disabled");
     setReason("");
     setDisableConfirmed(false);
     setAcknowledgeNonstandard(false);
     setSpellingOverride(measuredSpelling);
-  }, [enablement.selfEnabled, measuredSpelling, nodeLabel, open]);
+  }
 
   const showEditForm = !isNonstandard || nonstandardRevealed;
   const reasonReady = reason.trim().length > 0;

@@ -1,3 +1,4 @@
+import { useScopeKey } from "@/hooks/useScopeKey";
 import { Button, Input } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
@@ -13,11 +14,18 @@ import type { SubjectEditorOptions } from "@/features/parameter-catalog-governan
 
 type Settings = CatalogRegistrationRecognitionResponse["item"];
 
-export function SubjectRecognitionDialog({ editor, governance, organizationId, registrationId, catalogReleaseId, name, canAdmin, onClose, onChanged }: {
+type SubjectRecognitionDialogProps = {
   editor?: SubjectEditorOptions;
   governance: ParameterCatalogGovernanceRepository; organizationId: string; registrationId: string; name: string;
   catalogReleaseId: string; canAdmin: boolean; onClose: () => void; onChanged?: () => void | Promise<void>;
-}) {
+};
+
+export function SubjectRecognitionDialog(props: SubjectRecognitionDialogProps) {
+  const key = useScopeKey(props.governance, props.organizationId, props.registrationId, props.catalogReleaseId, props.canAdmin);
+  return <SubjectRecognitionDialogContent key={key} {...props} />;
+}
+
+function SubjectRecognitionDialogContent({ editor, governance, organizationId, registrationId, catalogReleaseId, name, canAdmin, onClose, onChanged }: SubjectRecognitionDialogProps) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [compatibles, setCompatibles] = useState("");
   const [nodeTypeName, setNodeTypeName] = useState("");
@@ -31,16 +39,21 @@ export function SubjectRecognitionDialog({ editor, governance, organizationId, r
   const compatibleHintId = useId();
   const write = useRef<{ fingerprint: string; key: string } | null>(null);
   const leaveAction = useRef<(() => void) | null>(null);
-  useEffect(() => {
-    let cancelled = false;
+  const active = useRef(false);
+  const reload = () => {
     setSettings(null); setInitialSettings(null); setEtag(""); setError("");
     write.current = null;
+    setAttempt(current => current + 1);
+  };
+  useEffect(() => {
+    active.current = true;
+    let cancelled = false;
     governance.getRegistrationRecognition(organizationId, registrationId).then(({ item, etag: nextEtag }) => {
       if (cancelled) return;
       setSettings(item); setInitialSettings(item); setEtag(nextEtag ?? ""); setCompatibles(item.compatibles.join("\n")); setNodeTypeName(item.nodeTypeName ?? "");
       if (!nextEtag) setError("无法读取识别规则版本，请重新加载后编辑。");
     }).catch(reason => { if (!cancelled) setError(presentError(reason, "无法加载识别规则，请重试。")); });
-    return () => { cancelled = true; };
+    return () => { cancelled = true; active.current = false; };
   }, [governance, organizationId, registrationId, attempt]);
   const isDirty = Boolean(settings && initialSettings && (settings.kind === "driver"
     ? JSON.stringify(compatibles.split(/\r?\n/).map(value => value.trim()).filter(Boolean)) !== JSON.stringify(initialSettings.compatibles)
@@ -65,8 +78,9 @@ export function SubjectRecognitionDialog({ editor, governance, organizationId, r
       if (write.current?.fingerprint !== fingerprint) write.current = { fingerprint, key: createGovernanceIdempotencyKey() };
       await governance.updateRegistrationRecognition(organizationId, registrationId, body,
         { catalogReleaseId, ifMatch: etag, idempotencyKey: write.current.key });
+      if (!active.current) return;
       await onChanged?.();
-      onClose();
+      if (active.current) onClose();
     } catch (reason) { setError(presentError(reason, "保存识别规则失败，请重试。")); }
     finally { setBusy(false); }
   };
@@ -79,7 +93,7 @@ export function SubjectRecognitionDialog({ editor, governance, organizationId, r
       <div className={editor ? "confirm-dialog__scroll governance-confirm-dialog__body" : "param-admin-module-edit-body"}
         id={editor ? "subject-editor-panel" : undefined} role={editor ? "tabpanel" : undefined} aria-label={editor ? "识别规则" : undefined}>
       <p id={descriptionId}>保存的识别规则作用于当前组织中此主体的所有实例。共享规范标识和正式目录别名由目录发布管理。</p>
-      {error ? <div role="alert"><p>{error}</p>{!settings || !etag ? <Button {...actionStyle("outline")} htmlType="button" onClick={() => setAttempt(current => current + 1)}>重新加载</Button> : null}</div> : null}
+      {error ? <div role="alert"><p>{error}</p>{!settings || !etag ? <Button {...actionStyle("outline")} htmlType="button" onClick={reload}>重新加载</Button> : null}</div> : null}
       {!settings && !error ? <p>正在加载识别规则…</p> : null}
       {settings ? <p className="muted">{settings.overridden ? "当前使用组织覆盖规则" : "当前继承目录规则"}</p> : null}
       {!canAdmin ? <p className="muted">当前账号可查看规则，请联系组织管理员修改。</p> : null}

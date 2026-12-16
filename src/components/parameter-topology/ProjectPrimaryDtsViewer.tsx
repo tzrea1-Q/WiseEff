@@ -35,6 +35,7 @@ export type ProjectPrimaryDtsViewerProps = {
 };
 
 type FindMatch = {
+  index: number;
   lineNumber: number;
   start: number;
   end: number;
@@ -55,6 +56,7 @@ function collectFindMatches(lines: string[], query: string): FindMatch[] {
         break;
       }
       matches.push({
+        index: matches.length,
         lineNumber: index + 1,
         start: foundAt,
         end: foundAt + trimmed.length
@@ -68,27 +70,24 @@ function collectFindMatches(lines: string[], query: string): FindMatch[] {
 function renderLineText(
   line: string,
   lineNumber: number,
-  matches: FindMatch[],
-  activeMatchIndex: number,
-  globalMatchOffset: number
+  lineMatches: FindMatch[],
+  activeMatchIndex: number
 ) {
-  const lineMatches = matches.filter((match) => match.lineNumber === lineNumber);
   if (lineMatches.length === 0) {
     return line;
   }
 
   const segments: ReactNode[] = [];
   let cursor = 0;
-  lineMatches.forEach((match, matchIndex) => {
+  lineMatches.forEach((match) => {
     if (cursor < match.start) {
       segments.push(line.slice(cursor, match.start));
     }
-    const globalIndex = globalMatchOffset + matchIndex;
     segments.push(
       <mark
         key={`${lineNumber}-${match.start}`}
         className={
-          globalIndex === activeMatchIndex
+          match.index === activeMatchIndex
             ? "project-primary-dts-viewer__find-match is-active"
             : "project-primary-dts-viewer__find-match"
         }
@@ -135,18 +134,23 @@ export function ProjectPrimaryDtsViewer({
     }
     return map;
   }, [sessionChangeMarkers]);
-  const [activeMatchIndex, setActiveMatchIndex] = useState(0);
-
-  useEffect(() => {
-    setActiveMatchIndex(0);
-  }, [findQuery, text]);
-
-  useEffect(() => {
-    if (findNextToken <= 0 || findMatches.length === 0) {
-      return;
+  const matchesByLine = useMemo(() => {
+    const byLine = new Map<number, FindMatch[]>();
+    for (const match of findMatches) {
+      const group = byLine.get(match.lineNumber);
+      if (group) group.push(match);
+      else byLine.set(match.lineNumber, [match]);
     }
-    setActiveMatchIndex((current) => (current + 1) % findMatches.length);
-  }, [findMatches.length, findNextToken]);
+    return byLine;
+  }, [findMatches]);
+  const [cursor, setCursor] = useState({ fileName, versionNumber, text, findQuery, findNextToken, index: 0 });
+  const changed = cursor.fileName !== fileName || cursor.versionNumber !== versionNumber
+    || cursor.text !== text || cursor.findQuery !== findQuery;
+  if (changed || cursor.findNextToken !== findNextToken) {
+    const index = changed || !findMatches.length || findNextToken <= 0 ? 0 : (cursor.index + 1) % findMatches.length;
+    setCursor({ fileName, versionNumber, text, findQuery, findNextToken, index });
+  }
+  const activeMatchIndex = cursor.index;
 
   useEffect(() => {
     onFindStatusChange?.({
@@ -209,7 +213,6 @@ export function ProjectPrimaryDtsViewer({
   }, [activeMatchIndex, findMatches]);
 
   const rootClassName = ["project-primary-dts-viewer", className].filter(Boolean).join(" ");
-  let globalMatchOffset = 0;
 
   return (
     <section className={rootClassName} aria-label={versionNumber == null ? fileName : `${fileName} · v${versionNumber}`}>
@@ -233,11 +236,9 @@ export function ProjectPrimaryDtsViewer({
           const renderedLine = renderLineText(
             line,
             lineNumber,
-            findMatches,
-            activeMatchIndex,
-            globalMatchOffset
+            matchesByLine.get(lineNumber) ?? [],
+            activeMatchIndex
           );
-          globalMatchOffset += findMatches.filter((match) => match.lineNumber === lineNumber).length;
 
           return (
             <div

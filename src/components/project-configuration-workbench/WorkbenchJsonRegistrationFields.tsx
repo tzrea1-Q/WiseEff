@@ -1,3 +1,4 @@
+import { useScopeChanged } from "@/hooks/useScopeKey";
 import { Button, Input } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
@@ -40,9 +41,11 @@ export function WorkbenchJsonRegistrationFields({ projectId, file, existingFile,
   const [specLoading, setSpecLoading] = useState(true), [definitionLoading, setDefinitionLoading] = useState(false), [pathLoading, setPathLoading] = useState(true);
   const [retry, setRetry] = useState(0);
   const spec = specs.find((item) => item.canonicalName === value.configurationSchemaId);
+  if (useScopeChanged(catalog, retry)) {
+    setSpecLoading(true); setSpecError("");
+  }
   useEffect(() => {
     let cancelled = false;
-    setSpecLoading(true); setSpecError("");
     void (async () => {
       if (!catalog) throw new Error("配置规范读取服务不可用。");
       const items = await listAllCanonicalPages((query) => catalog.listSubjects(query), { registration: "active", subjectLifecycle: "active" });
@@ -51,20 +54,24 @@ export function WorkbenchJsonRegistrationFields({ projectId, file, existingFile,
       .finally(() => { if (!cancelled) setSpecLoading(false); });
     return () => { cancelled = true; };
   }, [catalog, retry]);
+  if (useScopeChanged(catalog, spec, retry)) {
+    setDefinitions([]); setDefinitionError("");
+    setDefinitionLoading(Boolean(spec && catalog));
+  }
   useEffect(() => {
     let cancelled = false;
-    setDefinitions([]); setDefinitionError("");
-    if (!spec || !catalog) { setDefinitionLoading(false); return; }
-    setDefinitionLoading(true);
+    if (!spec || !catalog) return;
     void listAllCanonicalPages((query) => catalog.listSubjectDefinitions(spec.id, query), { catalogReleaseId: spec.membership.catalogReleaseId, lifecycle: "active" })
       .then((items) => { if (!cancelled) setDefinitions(items.filter((item) => item.subject.id === spec.id && item.lifecycle === "active")); })
       .catch((error) => { if (!cancelled) setDefinitionError(presentError(error, "无法加载参数定义，可手动填写映射。")); })
       .finally(() => { if (!cancelled) setDefinitionLoading(false); });
     return () => { cancelled = true; };
   }, [catalog, spec, retry]);
+  if (useScopeChanged(existingFile?.id, existingFile?.currentVersionId, file, files, projectId, retry)) {
+    setPaths([]); setPathError(""); setPathLoading(true);
+  }
   useEffect(() => {
     let cancelled = false;
-    setPaths([]); setPathError(""); setPathLoading(true);
     void (async () => {
       let text: string;
       if (file) text = await file.text();

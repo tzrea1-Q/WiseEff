@@ -551,6 +551,21 @@ describe("KnowledgePage", () => {
     expect(screen.queryByText("当前筛选条件下没有数据。")).not.toBeInTheDocument();
   });
 
+  it("keeps the selected row open when a pending citation resolves later", async () => {
+    const repository = createMockKnowledgeRepository();
+    const cited = await repository.get("mock-kb-2");
+    const pending = deferred<KnowledgeEntry | null>();
+    vi.spyOn(repository, "get").mockReturnValueOnce(pending.promise);
+    render(<KnowledgePage repository={repository} capability={viewerCapability} initialEntryId="mock-kb-2" />);
+    expect(repository.get).toHaveBeenCalledWith("mock-kb-2");
+    const table = await screen.findByRole("table", { name: "知识条目列表" });
+    await userEvent.setup().click(within(table).getByText("快充温控调参经验"));
+    const selected = await screen.findByRole("dialog", { name: /快充温控调参经验/ });
+    await act(async () => pending.resolve(cited));
+    expect(selected).toHaveAccessibleName(/快充温控调参经验/);
+    expect(selected).toBeVisible();
+  });
+
   it.each(["resolve", "reject"])("ignores a superseded citation's late %s", async (outcome) => {
     const repository = createMockKnowledgeRepository();
     const oldEntry = await repository.get("mock-kb-1");

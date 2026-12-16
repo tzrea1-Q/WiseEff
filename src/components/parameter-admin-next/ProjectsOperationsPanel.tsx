@@ -1,3 +1,4 @@
+import { useScopeKey } from "@/hooks/useScopeKey";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type Dispatch } from "react";
 import type { AppAction } from "@/application/state/appState";
 import { canPerform } from "@/app/permissions";
@@ -95,7 +96,17 @@ export type ProjectsOperationsPanelProps = {
  * Project list and the canonical configuration workbench. Legacy four-view deep links
  * redirect to equivalent workbench contexts for one compatibility release (#240).
  */
-export function ProjectsOperationsPanel({
+export function ProjectsOperationsPanel(props: ProjectsOperationsPanelProps) {
+  const organizationId = new URLSearchParams(props.search).get("organizationId");
+  const key = useScopeKey(props.apiClient, props.runtimeMode, props.state.currentUserId, props.state.activeRoleId, organizationId);
+  return <ProjectsOperationsContent key={key} {...props} />;
+}
+
+function mockAuditId() {
+  return `mock-audit-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function ProjectsOperationsContent({
   pathname,
   search,
   onNavigate,
@@ -160,7 +171,7 @@ export function ProjectsOperationsPanel({
   const auditQuery = useMemo(() => resolveAuditQuery({ mode: runtimeMode, createHttp: () => createAuditClient(apiClient) }), [runtimeMode, apiClient]);
 
   const [apiRows, setApiRows] = useState<ParameterAdminProjectRow[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(isApiMode && canAdmin);
   const [error, setError] = useState("");
   const [editingProjectId, setEditingProjectId] = useState<string | null>(null);
   const [formPending, setFormPending] = useState(false);
@@ -171,7 +182,7 @@ export function ProjectsOperationsPanel({
   const [archiveError, setArchiveError] = useState("");
   const [deletionPreviewProjectId, setDeletionPreviewProjectId] = useState<string | null>(null);
   const [deletions, setDeletions] = useState<ProjectDeletionStatus[]>([]);
-  const deletionVersion = useRef(0);
+  const requests = useRef({ projects: 0, deletions: 0, active: false, removed: new Set<string>() });
   const [cleanupError, setCleanupError] = useState("");
   const listSearch = useMemo(() => parseParamAdminProjectsSearch(search), [search]);
   const routeQuery = new URLSearchParams(search);
@@ -194,56 +205,73 @@ export function ProjectsOperationsPanel({
     const erased = new Set(deletions.filter(record => record.database === "deleted").map(record => record.projectId));
     return apiRows.filter(row => !erased.has(row.id));
   }, [apiRows, canAdmin, deletions, isApiMode, stateRows]);
-  const loadVersion = useRef(0);
   const editingProject = rows.find((row) => row.id === editingProjectId) ?? null;
   const selectedProject = projectId ? rows.find((row) => row.id === projectId) ?? null : null;
   const projectPath = useProjectPath();
   const selectedPath = selectedProject ? projectPath(selectedProject.id, selectedProject.name, selectedProject.platformNames) : "";
 
-  const loadProjects = useCallback(async () => {
+  const [previousRevision, setPreviousRevision] = useState(projectCreationRevision);
+  if (previousRevision !== projectCreationRevision) {
+    setPreviousRevision(projectCreationRevision);
+    setLoading(isApiMode && canAdmin);
+    setError("");
+  }
+  const fetchProjects = useCallback(() => {
     if (!isApiMode || !canAdmin) {
       return;
     }
-    const request = ++loadVersion.current;
-    const version = ++deletionVersion.current;
-    setLoading(true);
-    setError("");
-    try {
-      const items = await adminClient.listProjects();
-      if (request !== loadVersion.current) return;
-      setApiRows(items.map(mapProjectAdminSummaryDto));
+    const request = ++requests.current.projects;
+    const version = ++requests.current.deletions;
+    // Polling can confirm deletion while this list snapshot is in flight.
+    requests.current.removed.clear();
+    return adminClient.listProjects().then(async (items) => {
+      if (request !== requests.current.projects) return;
+      const removed = requests.current.removed;
+      setApiRows(items.filter(item => !removed.has(item.id)).map(mapProjectAdminSummaryDto));
       setProjectsLoaded(true);
-      if (version === deletionVersion.current && adminClient.listProjectDeletions) {
+      if (version === requests.current.deletions && adminClient.listProjectDeletions) {
         try {
           const records = await adminClient.listProjectDeletions();
-          if (version === deletionVersion.current) {
+          if (version === requests.current.deletions) {
             setDeletions(records);
             setCleanupError("");
           }
         } catch (cause) {
-          if (version === deletionVersion.current) setCleanupError(presentError(cause, "项目清理记录加载失败，请重试。"));
+          if (version === requests.current.deletions) setCleanupError(presentError(cause, "项目清理记录加载失败，请重试。"));
         }
       }
-    } catch (loadError) {
-      if (request === loadVersion.current) setError(presentError(loadError, "项目列表加载失败，请稍后重试。"));
-    } finally {
-      if (request === loadVersion.current) setLoading(false);
-    }
-  }, [adminClient, isApiMode, canAdmin]);
+    }).catch((loadError: unknown) => {
+      if (request === requests.current.projects) setError(presentError(loadError, "项目列表加载失败，请稍后重试。"));
+    }).finally(() => {
+      if (request === requests.current.projects) setLoading(false);
+    });
+  }, [adminClient, isApiMode, canAdmin, setApiRows]);
 
   useEffect(() => {
-    void loadProjects();
+    const versions = requests.current;
+    versions.active = true;
+    void fetchProjects();
     return () => {
-      loadVersion.current++;
-      deletionVersion.current++;
+      versions.active = false;
+      versions.projects++;
+      versions.deletions++;
     };
-  }, [loadProjects, projectCreationRevision]);
+  }, [fetchProjects, projectCreationRevision]);
+
+  const loadProjects = () => {
+    if (!isApiMode || !canAdmin) return;
+    setLoading(true);
+    setError("");
+    return fetchProjects();
+  };
 
   const updateDeletions = (records: ProjectDeletionStatus[]) => {
-    deletionVersion.current++;
+    if (!requests.current.active) return;
+    requests.current.deletions++;
     setDeletions(records);
     setCleanupError("");
     const removed = new Set(records.filter(record => record.database === "deleted").map(record => record.projectId));
+    for (const id of removed) requests.current.removed.add(id);
     if (apiRows.some(row => removed.has(row.id))) {
       setApiRows(current => current.filter(row => !removed.has(row.id)));
       void Promise.all([parameterActions?.refresh(), refreshRecentAudits()]).catch(cause => {
@@ -259,7 +287,7 @@ export function ProjectsOperationsPanel({
     let timer: ReturnType<typeof setTimeout>;
     // Only one read in flight. Never repeat the destructive POST during recovery.
     const poll = async () => {
-      const version = deletionVersion.current;
+      const version = requests.current.deletions;
       try {
         let records: ProjectDeletionStatus[];
         if (selectedDeletion && isProjectDeletionRunning(selectedDeletion)) {
@@ -268,9 +296,9 @@ export function ProjectsOperationsPanel({
         } else {
           records = await adminClient.listProjectDeletions();
         }
-        if (!stopped && version === deletionVersion.current) applyProgress(records);
+        if (!stopped && version === requests.current.deletions) applyProgress(records);
       } catch (cause) {
-        if (!stopped && version === deletionVersion.current) setCleanupError(presentError(cause, "清理进度暂时无法更新，稍后自动重试。"));
+        if (!stopped && version === requests.current.deletions) setCleanupError(presentError(cause, "清理进度暂时无法更新，稍后自动重试。"));
       }
       if (!stopped) timer = setTimeout(poll, 3000);
     };
@@ -289,12 +317,19 @@ export function ProjectsOperationsPanel({
     adminDispatch({ type: "SET_SELECTED_PROJECT", projectId: projectId });
   }, [adminDispatch, projectId]);
 
-  const updateListSearch = useCallback(
-    (patch: Partial<ParamAdminProjectsSearch>) => {
-      onNavigate(withOrganizationScope(buildParamAdminProjectsPath({ ...listSearch, ...patch, page: patch.page ?? 1 }), organizationId));
-    },
-    [listSearch, onNavigate, organizationId]
-  );
+  const updateListSearch = (patch: Partial<ParamAdminProjectsSearch>) => {
+    onNavigate(withOrganizationScope(buildParamAdminProjectsPath({ ...listSearch, ...patch, page: patch.page ?? 1 }), organizationId));
+  };
+
+  const refreshAfterWrite = async () => {
+    if (!requests.current.active) return false;
+    await parameterActions?.refresh();
+    if (!requests.current.active) return false;
+    await loadProjects();
+    if (!requests.current.active) return false;
+    await refreshRecentAudits();
+    return requests.current.active;
+  };
 
   const submitForm = async (input: { name: string; code: string; status?: string }) => {
     if (!editingProject) {
@@ -305,9 +340,7 @@ export function ProjectsOperationsPanel({
       setFormError("");
       try {
         await adminClient.updateProject(editingProject.id, input);
-        await parameterActions?.refresh();
-        await loadProjects();
-        await refreshRecentAudits();
+        if (!await refreshAfterWrite()) return;
         setEditingProjectId(null);
       } catch (submitError) {
         setFormError(presentError(submitError, "更新项目失败，请稍后重试。"));
@@ -330,7 +363,7 @@ export function ProjectsOperationsPanel({
     adminDispatch({
       type: "PREPEND_RECENT_AUDIT_EVENT",
       event: {
-        id: `mock-audit-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        id: mockAuditId(),
         kind: "project-updated",
         summary: `已更新项目 ${input.name}`,
         reason: "",
@@ -347,9 +380,7 @@ export function ProjectsOperationsPanel({
     }
     if (isApiMode) {
       await adminClient.deleteProject(deleteTarget.id);
-      await parameterActions?.refresh();
-      await loadProjects();
-      await refreshRecentAudits();
+      if (!await refreshAfterWrite()) return;
       if (projectId === deleteTarget.id) {
         onNavigate(listReturnPath);
       }
@@ -359,7 +390,7 @@ export function ProjectsOperationsPanel({
     adminDispatch({
       type: "PREPEND_RECENT_AUDIT_EVENT",
       event: {
-        id: `mock-audit-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        id: mockAuditId(),
         kind: "project-deleted",
         summary: `已删除项目 ${deleteTarget.name}`,
         reason: "",
@@ -377,9 +408,7 @@ export function ProjectsOperationsPanel({
     setArchiveError("");
     try {
       await adminClient.updateProject(archiveTarget.id, { status: archiveTarget.archive ? "archived" : "initialized" });
-      await parameterActions?.refresh();
-      await loadProjects();
-      await refreshRecentAudits();
+      if (!await refreshAfterWrite()) return;
       setArchiveTarget(null);
     } catch (failure) {
       setArchiveError(presentError(failure, "更新项目归档状态失败，请重试。"));

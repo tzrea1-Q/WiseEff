@@ -1,3 +1,4 @@
+import { useGovernanceListRead } from "./useGovernanceListRead";
 import { memo, useCallback, useEffect, useId, useRef, useState } from "react";
 import { SelectControl, type SelectOption } from "@/components/common/SelectControl";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
@@ -60,17 +61,14 @@ export function BatchRegistrationTable({ repository, organizationId, catalogRele
   const [confirm, setConfirm] = useState(false);
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [editedSubjects, setEditedSubjects] = useState<ReadonlySet<string>>(() => new Set());
-  const generation = useRef(0);
   const entry = useRef(initial);
   const checkInitialSource = useRef(Boolean(initial?.subjectIds?.length));
   const submitGate = useRef(false);
   const requestKey = useRef<{ fingerprint: string; key: string } | null>(null);
-  const load = useCallback(async () => {
-    const current = ++generation.current;
-    setLoading(true); setEvidenceFresh(false); setError("");
-    try {
-      const data = await repository.listUnregisteredSubjects(organizationId, source, release);
-      if (current !== generation.current) return;
+  const requestSubjects = useCallback(() => repository.listUnregisteredSubjects(organizationId, source, release),
+    [release, organizationId, repository, source]);
+  const { read: readSubjects, isCurrent } = useGovernanceListRead(requestSubjects,
+    useCallback((data: CatalogUnregisteredSubjectsResponse) => {
       if (data.catalogReleaseId !== release) throw new Error("目录版本已变化。");
       const visibleIds = new Set(data.items.map((subject) => subject.id));
       if (source === "organization" && checkInitialSource.current) {
@@ -112,19 +110,32 @@ export function BatchRegistrationTable({ repository, organizationId, catalogRele
         });
       });
       setEvidenceFresh(true);
-    } catch (reason) {
-      if (current === generation.current) setError(visibleError(reason, "无法读取待登记主体，请重试。"));
-    } finally { if (current === generation.current) setLoading(false); }
-  }, [release, organizationId, repository, source]);
-  useEffect(() => { void load(); return () => { generation.current += 1; }; }, [load]);
-  useEffect(() => { setRelease(catalogReleaseId); }, [catalogReleaseId]);
+    }, [release, source]),
+    useCallback((reason) => setError(visibleError(reason, "无法读取待登记主体，请重试。")), []),
+    setLoading);
+  const [previousRelease, setPreviousRelease] = useState(catalogReleaseId);
+  if (previousRelease !== catalogReleaseId) {
+    setPreviousRelease(catalogReleaseId);
+    setRelease(catalogReleaseId);
+  }
+  const [previousRead, setPreviousRead] = useState(() => requestSubjects);
+  const resetEvidence = () => {
+    setLoading(true); setEvidenceFresh(false); setError(""); setConfirm(false);
+  };
+  if (previousRead !== requestSubjects) {
+    setPreviousRead(() => requestSubjects);
+    resetEvidence();
+  }
+  const load = () => readSubjects(resetEvidence);
   const refresh = async () => {
     if (!onRefreshEvidence) { await load(); return; }
     setLoading(true); setEvidenceFresh(false);
     try {
       const latest = await onRefreshEvidence();
+      if (!isCurrent()) return;
       if (latest === release) await load(); else setRelease(latest);
     } catch (reason) {
+      if (!isCurrent()) return;
       setLoading(false); setError(visibleError(reason, "无法读取当前目录版本，请重试。"));
     }
   };
@@ -186,10 +197,13 @@ export function BatchRegistrationTable({ repository, organizationId, catalogRele
       const fingerprint = JSON.stringify([release, body]);
       if (requestKey.current?.fingerprint !== fingerprint) requestKey.current = { fingerprint, key: createGovernanceIdempotencyKey() };
       await repository.createBatchRegistration(organizationId, body, { catalogReleaseId: release, idempotencyKey: requestKey.current.key });
+      if (!isCurrent()) return;
       const submitted = new Set(batch.map((row) => row.subject.id));
       setEditedSubjects((current) => new Set([...current].filter((id) => !submitted.has(id))));
-      requestKey.current = null; setConfirm(false); entry.current = undefined; setSuccessCount(batch.length); await load(); onCompleted?.();
+      requestKey.current = null; setConfirm(false); entry.current = undefined; setSuccessCount(batch.length); await load();
+      if (isCurrent()) onCompleted?.();
     } catch (reason) {
+      if (!isCurrent()) return;
       setConfirm(false); setEvidenceFresh(false);
       const failures = reason instanceof WiseEffApiError && Array.isArray(reason.details.rows) ? reason.details.rows as Array<{ index: number; code: string }> : [];
       if (failures.length) {

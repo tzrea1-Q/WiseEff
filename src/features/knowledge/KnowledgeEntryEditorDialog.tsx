@@ -81,7 +81,11 @@ export function parseTagsInput(value: string): string[] {
  * of a silent overwrite. Parameter-definition references are edited here too,
  * as immediate audited calls independent of the markdown save.
  */
-export function KnowledgeEntryEditorDialog({
+export function KnowledgeEntryEditorDialog(props: KnowledgeEntryEditorDialogProps) {
+  return props.open ? <EntryEditor key={JSON.stringify([props.entry?.id, props.entry?.headRevisionNumber])} {...props} /> : null;
+}
+
+function EntryEditor({
   open,
   entry,
   onSubmit,
@@ -95,13 +99,13 @@ export function KnowledgeEntryEditorDialog({
   const parameterReferencePicker = readOnly ? undefined : picker;
   const suggestionRepository = readOnly ? undefined : suggestionsSource;
   const requestClose = () => { const decision = requestSettingsLeave(); if (decision instanceof Promise) void decision.then((allowed) => { if (allowed) onClose(); }); else if (decision) onClose(); };
-  const [title, setTitle] = useState("");
-  const [tagsText, setTagsText] = useState("");
-  const [content, setContent] = useState("");
+  const [title, setTitle] = useState(entry?.title ?? "");
+  const [tagsText, setTagsText] = useState(() => entry?.tags.join(", ") ?? "");
+  const [content, setContent] = useState(entry?.contentMarkdown ?? "");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [conflict, setConflict] = useState<KnowledgeRevisionConflictError | null>(null);
-  const [references, setReferences] = useState<KnowledgeParameterReference[]>([]);
+  const [references, setReferences] = useState<KnowledgeParameterReference[]>(entry?.parameterReferences ?? []);
   const [specQuery, setSpecQuery] = useState("");
   const [specOptions, setSpecOptions] = useState<KnowledgeDefinitionPickerOption[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -111,7 +115,7 @@ export function KnowledgeEntryEditorDialog({
   const [referenceError, setReferenceError] = useState("");
   const [referencePendingSpecId, setReferencePendingSpecId] = useState<string | null>(null);
   const [suggestions, setSuggestions] = useState<KnowledgeReferenceSuggestion[]>([]);
-  const [suggestionLoading, setSuggestionLoading] = useState(false);
+  const [suggestionLoading, setSuggestionLoading] = useState(Boolean(entry && suggestionRepository));
   const [suggestionPending, setSuggestionPending] = useState(false);
   const [suggestionError, setSuggestionError] = useState("");
   const [suggestionReload, setSuggestionReload] = useState(0);
@@ -126,20 +130,31 @@ export function KnowledgeEntryEditorDialog({
   }, [suggestions]);
   const { page, visible, pager, reset } = useKnowledgePagination(groupedSuggestions, "建议关联分页");
 
-  useEffect(() => {
-    if (!open || !entry || !suggestionRepository) return;
-    let cancelled = false;
+  const [suggestionSource, setSuggestionSource] = useState(suggestionRepository);
+  if (suggestionSource !== suggestionRepository) {
+    setSuggestionSource(suggestionRepository);
+    reset();
+    setSuggestions([]);
+    setSuggestionError("");
+    setSuggestionLoading(Boolean(entry && suggestionRepository));
+  }
+  const retrySuggestions = () => {
     reset();
     setSuggestions([]);
     setSuggestionError("");
     setSuggestionLoading(true);
+    setSuggestionReload((value) => value + 1);
+  };
+  useEffect(() => {
+    if (!open || !entry || !suggestionRepository) return;
+    let cancelled = false;
     void suggestionRepository.listReferenceSuggestions(entry.id).then((items) => {
       if (!cancelled) setSuggestions(items);
     }).catch((error: unknown) => {
       if (!cancelled) setSuggestionError(presentError(error, "建议读取失败，请重试。"));
     }).finally(() => { if (!cancelled) setSuggestionLoading(false); });
     return () => { cancelled = true; };
-  }, [open, entry, suggestionRepository, suggestionReload, reset]);
+  }, [open, entry, suggestionRepository, suggestionReload]);
 
   async function decideSuggestions(item?: KnowledgeReferenceSuggestion, accept = true) {
     if (!entry || !suggestionRepository || suggestionPending) return;
@@ -167,26 +182,6 @@ export function KnowledgeEntryEditorDialog({
       setSuggestionError(presentError(error, "建议处理失败，请重试。"));
     } finally { setSuggestionPending(false); }
   }
-
-  useEffect(() => {
-    if (open) {
-      setTitle(entry?.title ?? "");
-      setTagsText(entry?.tags.join(", ") ?? "");
-      setContent(entry?.contentMarkdown ?? "");
-      setError("");
-      setConflict(null);
-      setPending(false);
-      setReferences(entry?.parameterReferences ?? []);
-      setSpecQuery("");
-      setSpecOptions([]);
-      setNextCursor(null);
-      setCatalogReleaseId(null);
-      setSpecSearchRan(false);
-      setSpecSearching(false);
-      setReferenceError("");
-      setReferencePendingSpecId(null);
-    }
-  }, [open, entry]);
 
   const previewHtml = useMemo(() => renderMarkdownPreview(content), [content]);
   const referencedDefinitionIds = useMemo(() => new Set(references
@@ -350,7 +345,7 @@ export function KnowledgeEntryEditorDialog({
               </div>
               {suggestionLoading ? <p role="status" className="text-xs text-muted-foreground">加载建议中…</p> : null}
               {suggestionError ? <div role="alert" className="text-sm text-destructive">{suggestionError}
-                <Button {...actionStyle("ghost", "sm")} htmlType="button" disabled={suggestionPending} onClick={() => setSuggestionReload((value) => value + 1)}>重试</Button>
+                <Button {...actionStyle("ghost", "sm")} htmlType="button" disabled={suggestionPending} onClick={retrySuggestions}>重试</Button>
               </div> : null}
               {!suggestionLoading && !suggestionError && suggestions.length === 0 ? <Empty image={<Search />} styles={{ image: { height: 24 } }} description="暂无建议关联。" /> : null}
               <div key={page} className="min-h-0 space-y-2 overflow-y-auto">

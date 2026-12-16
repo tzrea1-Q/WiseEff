@@ -115,20 +115,16 @@ export function ModuleAttributionRowActions({
     setMenuPosition({ top, left });
   }, [onReorder]);
 
+  if (menuOpen && busy) setMenuOpen(false);
+  if (!menuOpen && menuPosition) setMenuPosition(null);
+  const previouslyOpen = useRef(false);
   useLayoutEffect(() => {
-    if (!menuOpen) {
-      setMenuPosition(null);
-      return;
-    }
-    updateMenuPosition();
-  }, [menuOpen, updateMenuPosition]);
-
-  useEffect(() => {
-    if (busy && menuOpen) {
-      setMenuOpen(false);
+    if (menuOpen) updateMenuPosition();
+    else if (busy && previouslyOpen.current) {
       triggerRef.current?.closest<HTMLElement>('[role="treeitem"]')?.focus({ preventScroll: true });
     }
-  }, [busy, menuOpen]);
+    previouslyOpen.current = menuOpen;
+  }, [busy, menuOpen, updateMenuPosition]);
 
   useEffect(() => {
     if (!menuOpen || !menuPosition) return;

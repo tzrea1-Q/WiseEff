@@ -29,7 +29,6 @@ export function OrganizationProjectBulkGrants({ client, projectId, projectName, 
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   useEffect(() => {
     let cancelled = false;
-    setError("");
     void Promise.all([client.listTeams(), client.listUsers()]).then(([teams, users]) => { if (!cancelled) setData({ teams, users }); })
       .catch((failure: unknown) => { if (!cancelled) setError(presentError(failure, "无法加载团队与成员，请重试。")); });
     return () => { cancelled = true; };
@@ -96,7 +95,7 @@ export function OrganizationProjectBulkGrants({ client, projectId, projectName, 
     <div className="member-details">
       <p>项目：{projectName}</p>
       <p className="member-details__hint">选择成员并增加项目编辑角色，保留已有角色。可按团队选择人员；审核与合入职责另行配置。</p>
-      {error && <SectionError message={error} onRetry={() => { if (data) void preview(Boolean(rows)); else setAttempt((value) => value + 1); }} />}
+      {error && <SectionError message={error} onRetry={() => { if (data) void preview(Boolean(rows)); else { setError(""); setAttempt((value) => value + 1); } }} />}
       {!data && !error ? <SectionSkeleton label="正在加载团队与成员" /> : data && !rows ? <div className="member-details__section" inert={pending}>
         <SelectControl ariaLabel="选择来源团队" value={teamId} options={[{ value: "", label: "全部组织成员" }, ...data.teams.map((team) => ({ value: team.id, label: team.name }))]} onValueChange={(id) => { setTeamId(id); setUserIds(data.teams.find((team) => team.id === id)?.memberIds ?? []); }} />
         <MultiSelectDropdown key={teamId} label="选择实际授权成员" searchable allowBulk disabled={pending} value={userIds} options={[...new Set([...(teamId ? data.teams.find((team) => team.id === teamId)?.memberIds ?? [] : data.users.map(user => user.id)), ...userIds])].map((id) => {

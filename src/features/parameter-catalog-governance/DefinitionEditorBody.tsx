@@ -182,11 +182,11 @@ export function DefinitionEditorBody({
   const [editingDefinition, setEditingDefinition] = useState<ReviewDefinition>(definition);
   const [recovery, setRecovery] = useState<{ target: string | null } | null>(null);
   const recoveryRead = useRef(0);
-  const [loadingLatest, setLoadingLatest] = useState(false);
-  useEffect(() => {
-    setLoadingLatest(false);
-    return () => { recoveryRead.current += 1; };
-  }, [catalog, definition.id, organizationId, currentPersonId, recoveryAllowed]);
+  const recoveryScope = useMemo(() => ({ catalog, definitionId: definition.id, organizationId, currentPersonId, recoveryAllowed }),
+    [catalog, definition.id, organizationId, currentPersonId, recoveryAllowed]);
+  const [loadingScope, setLoadingScope] = useState<typeof recoveryScope | null>(null);
+  const loadingLatest = loadingScope === recoveryScope;
+  useEffect(() => () => { recoveryRead.current += 1; }, [recoveryScope]);
   const [reason, setReason] = useState("");
   const [selectedProjects, setSelectedProjects] = useState<string[]>([]);
   const [preview, setPreview] = useState<CatalogReplacementPreview | null>(null);
@@ -298,9 +298,7 @@ export function DefinitionEditorBody({
   const canPublish = editable && targetSubjectAllowed && publishingAllowed && canExecutePublicationAction(
     actor, "publish-publication", publicationState, sessionPermissions
   );
-  useEffect(() => {
-    if (!editable || !targetSubjectAllowed) setConfirmOpen(false);
-  }, [editable, targetSubjectAllowed]);
+  if (confirmOpen && (!editable || !targetSubjectAllowed)) setConfirmOpen(false);
 
   /** The form edits identity and content, so "unchanged" is a real state. */
   const identityChanged =
@@ -377,7 +375,7 @@ export function DefinitionEditorBody({
   const loadLatestRevision = async () => {
     if (pending || !onSelectRelease) return;
     const attempt = ++recoveryRead.current;
-    setLoadingLatest(true);
+    setLoadingScope(recoveryScope);
     setError("");
     setRecovery({ target: null });
     try {
@@ -389,7 +387,7 @@ export function DefinitionEditorBody({
     } catch {
       if (attempt === recoveryRead.current) setError("加载最新修订失败，当前输入已保留。请重试。");
     } finally {
-      if (attempt === recoveryRead.current) setLoadingLatest(false);
+      if (attempt === recoveryRead.current) setLoadingScope(null);
     }
   };
 

@@ -1,3 +1,6 @@
+import { latestDecisionsByRequest } from "./legacyReviewIndex";
+import { useScopeKey } from "@/hooks/useScopeKey";
+import { useCurrentReviewScope } from "./useReviewScope";
 import { Button } from "antd";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
@@ -25,7 +28,8 @@ import { useEffect, useMemo, useState } from "react";
 import "./parameter-review.css";
 
 type SubmissionProjectionState = {
-  scopeKey: string;
+  scopeKey: number;
+  refreshVersion: number;
   status: "idle" | "loading" | "ready" | "error";
   rounds: LegacySubmissionRound[];
   error: string | null;
@@ -66,10 +70,20 @@ export function ParameterSubmissionsPage({
   const allowedProjects = useMemo(() => new Set(projectIds ?? (canonicalProject ? [canonicalProject.id] : [])), [projectIds, canonicalProject]);
   const validProject = Boolean(canonicalProject || (projectIds && !canonicalProjectId));
   const currentUser = state.users.find((user) => user.id === state.currentUserId);
-  const projectionScopeKey = JSON.stringify([state.currentUserId, canonicalProjectId, projectIds, runtime?.operatingOrganizationId]);
-  const [submissionProjection, setSubmissionProjection] = useState<SubmissionProjectionState>({ scopeKey: projectionScopeKey, status: "idle", rounds: [], error: null });
-  const projectionMatchesScope = submissionProjection.scopeKey === projectionScopeKey;
+  const parameterRepository = runtime?.parameterRepository;
+  const projectionScopeKey = useScopeKey(isApiMode, parameterRepository, state.currentUserId, canonicalProjectId,
+    validProject, allowedProjects.size, runtime?.operatingOrganizationId,
+    JSON.stringify([projectIds, currentUser?.isActive, currentUser?.roles, sessionRoles, sessionPermissions]));
+  const isCurrentScope = useCurrentReviewScope(projectionScopeKey);
   const [refreshVersion, setRefreshVersion] = useState(0);
+  const [result, setSubmissionProjection] = useState<SubmissionProjectionState | null>(null);
+  const projectionMatchesScope = result?.scopeKey === projectionScopeKey;
+  const canLoad = isApiMode && parameterRepository && validProject && allowedProjects.size > 0;
+  const submissionProjection = projectionMatchesScope && result.refreshVersion === refreshVersion ? result : {
+    status: canLoad ? "loading" : "idle",
+    rounds: projectionMatchesScope ? result.rounds : [],
+    error: isApiMode && !parameterRepository ? "提交记录接口未配置，暂时无法加载。" : null
+  };
   // API mode uses the server-side exact-owner archive projection below; the
   // reducer's legacy rounds never decide personal ownership by display name.
   const myRounds = useMemo(() => {
@@ -81,44 +95,49 @@ export function ParameterSubmissionsPage({
     return state.parameterSubmissionRounds.filter((round) => allowedProjects.has(round.projectId) && submitterAliases.has(round.submitter));
   }, [allowedProjects, currentUser, isApiMode, projectionMatchesScope, state.activeRoleId, state.parameterSubmissionRounds, submissionProjection.rounds]);
   const [withdrawTarget, setWithdrawTarget] = useState<LegacySubmissionRound | null>(null);
-  const [locationSearch, setLocationSearch] = useState(search);
+  const [location, setLocation] = useState({ source: search, current: search });
+  if (location.source !== search) setLocation({ source: search, current: search });
   const [withdrawingRound, setWithdrawingRound] = useState(false);
   const [withdrawConfirmOpen, setWithdrawConfirmOpen] = useState(false);
   const [withdrawError, setWithdrawError] = useState("");
-  const [withdrawScopeKey, setWithdrawScopeKey] = useState("");
+  const [withdrawScopeKey, setWithdrawScopeKey] = useState(projectionScopeKey);
+  if (withdrawScopeKey !== projectionScopeKey) {
+    setWithdrawScopeKey(projectionScopeKey);
+    setWithdrawTarget(null);
+    setWithdrawConfirmOpen(false);
+    setWithdrawingRound(false);
+    setWithdrawError("");
+  }
   const selectedRound = withdrawTarget;
-  const legacyRows: ReviewInboxRow[] = myRounds.map((round) => ({
-    id: round.id,
-    kind: "legacy",
-    typeLabel: round.items.some((item) => item.editSubjectKind === "node-enablement") ? "节点状态" : isApiMode ? "历史参数" : "参数变更",
-    projectId: round.projectId,
-    project: round.projectName,
-    module: [...new Set(round.items.map((item) => item.module))].join("、"),
-    title: shouldShowSubmissionRoundSummary(round) ? round.summary
-      : `${round.items[0]?.name || round.projectName}${round.items.length > 1 ? ` 等 ${round.items.length} 项变更` : ""}`,
-    submitter: round.submitter,
-    createdAt: round.createdAt,
-    assignedTo: isActiveSubmissionRound(round.status) ? round.workflowTrail?.find((stage) => stage.state === "active")?.assigneeName : undefined,
-    handledBy: (() => {
-      const decision = state.parameterReviewDecisions.filter((item) => round.items.some((entry) => entry.requestId === item.requestId))
-        .sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0];
-      return decision?.reviewerName ?? (decision?.reviewerUserId ? state.users.find((user) => user.id === decision.reviewerUserId)?.name || "处理人姓名未记录" : undefined);
-    })(),
-    handledAt: state.parameterReviewDecisions.filter((decision) => round.items.some((item) => item.requestId === decision.requestId))
-      .map((decision) => decision.createdAt).sort().at(-1),
-    status: formatWorkflowDisplayText(round.status),
-    view: isActiveSubmissionRound(round.status)
-      && (!isApiMode || round.items.some((item) => item.editSubjectKind === "node-enablement")) ? "pending" : "history"
-  }));
-  const inboxParams = new URLSearchParams(locationSearch);
+  const decisions = useMemo(() => latestDecisionsByRequest(state.parameterReviewDecisions), [state.parameterReviewDecisions]);
+  const names = useMemo(() => new Map(state.users.map((user) => [user.id, user.name])), [state.users]);
+  const legacyRows = useMemo<ReviewInboxRow[]>(() => myRounds.map((round) => {
+    const decision = round.items.flatMap(({ requestId }) => decisions.get(requestId) ?? [])
+      .sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0];
+    return {
+      id: round.id,
+      kind: "legacy",
+      typeLabel: round.items.some((item) => item.editSubjectKind === "node-enablement") ? "节点状态" : isApiMode ? "历史参数" : "参数变更",
+      projectId: round.projectId,
+      project: round.projectName,
+      module: [...new Set(round.items.map((item) => item.module))].join("、"),
+      title: shouldShowSubmissionRoundSummary(round) ? round.summary
+        : `${round.items[0]?.name || round.projectName}${round.items.length > 1 ? ` 等 ${round.items.length} 项变更` : ""}`,
+      submitter: round.submitter,
+      createdAt: round.createdAt,
+      assignedTo: isActiveSubmissionRound(round.status) ? round.workflowTrail?.find((stage) => stage.state === "active")?.assigneeName : undefined,
+      handledBy: decision?.reviewerName ?? (decision?.reviewerUserId ? names.get(decision.reviewerUserId) || "处理人姓名未记录" : undefined),
+      handledAt: decision?.createdAt,
+      status: formatWorkflowDisplayText(round.status),
+      view: isActiveSubmissionRound(round.status)
+        && (!isApiMode || round.items.some((item) => item.editSubjectKind === "node-enablement")) ? "pending" : "history"
+    };
+  }), [myRounds, decisions, names, isApiMode]);
+  const inboxParams = new URLSearchParams(location.current);
   const legacyRequestId = inboxParams.get("legacyRequest");
   const linkedRound = myRounds.find((round) => round.id === legacyRequestId
     || round.items.some((item) => item.requestId === legacyRequestId));
   if (linkedRound) inboxParams.set("legacyRequest", linkedRound.id);
-
-  useEffect(() => {
-    setLocationSearch(search);
-  }, [search]);
 
   useEffect(() => {
     const onPopState = () => {
@@ -129,30 +148,15 @@ export function ParameterSubmissionsPage({
         params.set("legacyRequest", round.id);
         window.history.replaceState(window.history.state, "", `${window.location.pathname}?${params.toString()}${window.location.hash}`);
       }
-      setLocationSearch(window.location.search);
+      setLocation({ source: search, current: window.location.search });
     };
     window.addEventListener("popstate", onPopState, true);
     return () => window.removeEventListener("popstate", onPopState, true);
-  }, [myRounds]);
+  }, [myRounds, search]);
 
   useEffect(() => {
-    if (!isApiMode) {
-      setSubmissionProjection({ scopeKey: projectionScopeKey, status: "idle", rounds: [], error: null });
-      return;
-    }
-    const parameterRepository = runtime?.parameterRepository;
-    if (!parameterRepository) {
-      setSubmissionProjection({ scopeKey: projectionScopeKey, status: "error", rounds: [], error: "提交记录接口未配置，暂时无法加载。" });
-      return;
-    }
-    if (!validProject || !allowedProjects.size) {
-      setSubmissionProjection({ scopeKey: projectionScopeKey, status: "idle", rounds: [], error: null });
-      return;
-    }
-
+    if (!canLoad || !parameterRepository) return;
     let cancelled = false;
-    setSubmissionProjection((current) => ({ scopeKey: projectionScopeKey, status: "loading",
-      rounds: current.scopeKey === projectionScopeKey ? current.rounds : [], error: null }));
     type SubmissionRoundListMethod = NonNullable<typeof parameterRepository>["listSubmissionRounds"];
     const listSubmissionRounds = parameterRepository.listSubmissionRounds as (
       query: Parameters<SubmissionRoundListMethod>[0] & { mine: true }
@@ -161,7 +165,7 @@ export function ParameterSubmissionsPage({
       .then((rounds) => {
         if (cancelled) return;
         setSubmissionProjection({
-          scopeKey: projectionScopeKey,
+          scopeKey: projectionScopeKey, refreshVersion,
           status: "ready",
           // `mine=true` is a server-owned projection. Legacy round DTOs do not
           // expose submitter IDs, so the API client must trust this response.
@@ -171,13 +175,13 @@ export function ParameterSubmissionsPage({
       })
       .catch((error) => {
         if (!cancelled) {
-          setSubmissionProjection({ scopeKey: projectionScopeKey, status: "error", rounds: [], error: presentError(error, "提交记录加载失败，请稍后重试。") });
+          setSubmissionProjection({ scopeKey: projectionScopeKey, refreshVersion, status: "error", rounds: [], error: presentError(error, "提交记录加载失败，请稍后重试。") });
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [canonicalProjectId, validProject, allowedProjects.size, isApiMode, projectionScopeKey, runtime?.parameterRepository, refreshVersion]);
+  }, [canonicalProjectId, canLoad, projectionScopeKey, parameterRepository, refreshVersion]);
 
   useTopBarActions(
     myRounds.length > 0 ? <DesignProvider><Button
@@ -201,6 +205,7 @@ export function ParameterSubmissionsPage({
     try {
       if (parameterActions) {
         const result = await parameterActions.withdrawSubmissionRound(selectedRound.id);
+        if (!isCurrentScope()) return;
         if (result && "notification" in result && !result.alreadyNotified) {
           dispatch({ type: "ADD_NOTIFICATION", message: result.notification });
         }
@@ -216,9 +221,9 @@ export function ParameterSubmissionsPage({
       dispatch({ type: "WITHDRAW_PARAMETER_SUBMISSION_ROUND", roundId: selectedRound.id });
       setWithdrawConfirmOpen(false);
     } catch (error) {
-      setWithdrawError(presentError(error, "撤回失败，请稍后重试。"));
+      if (isCurrentScope()) setWithdrawError(presentError(error, "撤回失败，请稍后重试。"));
     } finally {
-      setWithdrawingRound(false);
+      if (isCurrentScope()) setWithdrawingRound(false);
     }
   };
 
@@ -321,8 +326,8 @@ export function ParameterSubmissionsPage({
         renderLegacyDetail={renderLegacyDetail}
         onRequestsChanged={() => setRefreshVersion((version) => version + 1)}
         onNavigate={onNavigate}
-        loading={isApiMode && (!projectionMatchesScope || submissionProjection.status === "loading")}
-        error={(projectionMatchesScope ? submissionProjection.error : null) || (isApiMode && !canonicalRepository ? "新版参数提交暂不可用，请稍后重试。" : null)}
+        loading={isApiMode && submissionProjection.status === "loading"}
+        error={submissionProjection.error || (isApiMode && !canonicalRepository ? "新版参数提交暂不可用，请稍后重试。" : null)}
       />
       <ConfirmDialog
         open={withdrawConfirmOpen && withdrawTarget !== null && withdrawScopeKey === projectionScopeKey}
