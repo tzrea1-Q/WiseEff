@@ -99,6 +99,7 @@ export type StructuredEditSession = StructuredEditSessionSnapshot & {
   setStructure(nodes: DtsStructuralNode[], fileId: string): void;
   hydrate(scope: SessionDraftScope | null): Promise<void>;
   change(identity: StructuredEditIdentity, next: StructuredEditChangeInput): void;
+  updateValidation(key: string, expected: SessionPropertyDraft, valid: boolean, error?: string): void;
   selectSubset(keys: Iterable<string>): void;
   setReason(reason: string): void;
   validate(): { ok: boolean; message: string };
@@ -129,16 +130,22 @@ function emptySnapshot(): StructuredEditSessionSnapshot {
 function pruneSelectedKeys(
   selected: ReadonlySet<string>,
   rows: SessionDraftRow[],
-  drafts: Record<string, SessionPropertyDraft>
+  drafts: Record<string, SessionPropertyDraft>,
+  fileId?: string
 ): Set<string> {
-  if (rows.length === 0) return new Set([...selected].filter((key) => key in drafts));
-  const valid = new Set(rows.map((row) => row.key));
-  if (selected.size === 0 && Object.keys(drafts).length > 0) {
-    return valid;
-  }
+  // A v1 property patch may omit the file prefix even if the selection has it.
+  // Preserve that association while the structure is still loading.
   const next = new Set<string>();
-  for (const key of selected) {
-    if (valid.has(key)) next.add(key);
+  if (rows.length === 0) {
+    const prefix = fileId && `${fileId}::`;
+    for (const key of selected) {
+      if (Object.hasOwn(drafts, key) || (prefix && Object.hasOwn(drafts,
+        key.startsWith(prefix) ? key.slice(prefix.length) : prefix + key))) next.add(key);
+    }
+    return next;
+  }
+  for (const row of rows) {
+    if (selected.has(row.key) || selected.has(row.identity)) next.add(row.key);
   }
   return next;
 }
@@ -216,7 +223,7 @@ export function createStructuredEditSession(
       if (unchangedKeys.length) drafts = clearSubmittedDrafts(drafts, unchangedKeys);
     }
     const rows = computeRows(structureFileId, structureNodes, drafts);
-    selectedKeys = pruneSelectedKeys(selectedKeys, rows, drafts);
+    selectedKeys = pruneSelectedKeys(selectedKeys, rows, drafts, currentScope?.fileId);
     const isDirty = Object.keys(drafts).length > 0 || rows.length > 0;
     const isStaleBase = recoveryStatus === "stale-base";
     return {
@@ -250,12 +257,12 @@ export function createStructuredEditSession(
       reportStorageResult(removeSessionDraftBucket(scope, storage));
       return;
     }
-    const selected = selectedKeys.size > 0 ? Array.from(selectedKeys) : draftKeys;
     reportStorageResult(upsertSessionDraftBucket(
       {
         scope,
         drafts,
-        selectedKeys: selected,
+        selectedKeys: Array.from(selectedKeys),
+        ...(selectedKeys.size === 0 ? { selectionEmpty: true } : {}),
         reason,
         updatedAt: now()
       },
@@ -371,12 +378,10 @@ export function createStructuredEditSession(
       if (generation !== hydrateGeneration) return;
 
       if (recovered) {
-        const draftKeys = Object.keys(recovered.bucket.drafts);
-        const restoredSelected =
-          recovered.bucket.selectedKeys.length > 0 ? recovered.bucket.selectedKeys : draftKeys;
+        const { selectedKeys: saved, selectionEmpty } = recovered.bucket;
         drafts = Object.fromEntries(Object.entries(recovered.bucket.drafts)
           .map(([key, draft]) => [key, restoreDraft(key, draft)]));
-        selectedKeys = new Set(restoredSelected);
+        selectedKeys = new Set(saved.length || selectionEmpty ? saved : Object.keys(drafts));
         reason = recovered.bucket.reason;
         recoveryStatus = recovered.classification;
         persistScope = recovered.bucket.scope;
@@ -416,6 +421,15 @@ export function createStructuredEditSession(
       const nextKeys = new Set(selectedKeys);
       nextKeys.add(key);
       selectedKeys = nextKeys;
+      clearStatuses();
+      emit();
+      persist();
+    },
+
+    // A schema arriving after a user edit must not count as another edit.
+    updateValidation(key, expected, valid, error) {
+      if (drafts[key] !== expected || (expected.valid === valid && expected.error === error)) return;
+      drafts = { ...drafts, [key]: { ...expected, valid, error } };
       clearStatuses();
       emit();
       persist();

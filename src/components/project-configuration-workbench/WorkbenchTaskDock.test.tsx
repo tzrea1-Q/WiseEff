@@ -23,6 +23,21 @@ function renderDock(overrides: Partial<WorkbenchTaskDockProps> = {}) {
 }
 
 describe("workbench tasks", () => {
+  it("blocks saving critical selections without disabling the reason or checkbox", () => {
+    const key = "file::/thermal::limit";
+    const props = renderDock({ tasksOpen: true, criticalSelectionLocked: true, selectedDraftKeys: new Set([key]),
+      sessionDraftRows: [{ fileId: "file", nodePath: "/thermal", propertyName: "limit", identity: "/thermal::limit",
+        key, beforeRawText: "<1>", rawText: "<2>", normalizedValue: "2", startLine: 1, valid: true }] });
+    const save = screen.getByRole("button", { name: "保存为待审核草稿（1）" });
+    expect(save).toBeDisabled();
+    expect(save).toHaveAccessibleDescription(/安全关键节点/);
+    expect(screen.getByLabelText("变更原因")).toBeEnabled();
+    fireEvent.click(screen.getByLabelText("/thermal/limit"));
+    expect(props.onToggleDraftKey).toHaveBeenCalledWith(key);
+    props.rerender(<WorkbenchTaskDock {...props} criticalSelectionLocked={false} />);
+    expect(save).toBeEnabled();
+  });
+
   it("limits rendered drafts, keeps cross-page selections and reveals an error beyond page one", () => {
     const rows = Array.from({ length: 51 }, (_, index) => ({
       fileId: "file", nodePath: "/board", propertyName: "p" + index, identity: "/board::p" + index,

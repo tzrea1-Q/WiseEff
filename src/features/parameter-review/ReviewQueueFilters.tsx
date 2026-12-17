@@ -1,4 +1,4 @@
-import { useMemo, type Dispatch, type SetStateAction } from "react";
+import { memo, useMemo, type Dispatch, type SetStateAction } from "react";
 import { ColumnFilter } from "@/components/ColumnFilter";
 import { SelectControl } from "@/components/common/SelectControl";
 import { toggleFilterValue, uniqueFilterValues, type HeaderFilterState } from "@/components/tableFilterUtils";
@@ -10,7 +10,7 @@ const typeOptions = Object.entries(reviewTypeLabels).map(([value, label]) => ({ 
 
 // Mount only while expanded. The inbox owns applied filters so closing this
 // panel discards open popovers and search text, never the selected criteria.
-export function ReviewQueueFilters({ rows, type, onType, projectId, projectLabel, moduleNodes,
+export const ReviewQueueFilters = memo(function ReviewQueueFilters({ rows, type, onType, projectId, projectLabel, moduleNodes,
   mineOnly, disabled, filters, setFilters }: {
   rows: readonly ReviewInboxRow[];
   type: string;
@@ -56,4 +56,4 @@ export function ReviewQueueFilters({ rows, type, onType, projectId, projectLabel
       ? flat("submitter", "提交人", options.submitters) : null}
     {options.statuses.length > 1 || filters.status?.length ? flat("status", "状态", options.statuses) : null}
   </>;
-}
+});

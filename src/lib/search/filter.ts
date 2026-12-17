@@ -1,4 +1,4 @@
-import { flattenSearchValues, tokenizeQuery } from "./normalize";
+import { flattenSearchValues, tokenizeQuery, visitSearchValues } from "./normalize";
 import { compileTokenFilter, KIND_SCORE, matchPreparedToken, prepareToken, prepareValue, type PreparedValue } from "./match";
 import type { FieldMatch, SearchHit, SearchOptions, SearchProfile } from "./types";
 
@@ -112,29 +112,43 @@ export function createSearchIndex<T>(items: readonly T[], profile: SearchProfile
 // and statuses. Intern prepared values within this snapshot only.
 export function createOrderedFilter<T>(items: readonly T[], profile: SearchProfile<T>) {
   const ids = new Map<string, number>();
-  const values: ReturnType<typeof prepareToken>[] = [];
+  const values: (string | ReturnType<typeof prepareToken>)[] = [];
   const documents = items.map(item => {
     const document: number[] = [];
-    for (const field of profile.fields) {
-      for (const text of flattenSearchValues(field.getValues(item))) {
-        let id = ids.get(text);
-        if (id === undefined) {
-          id = values.length;
-          ids.set(text, id);
-          const value = prepareToken(text);
-          // A combining mark can recompose on the field-token normalization pass.
-          values.push(/\p{M}/u.test(value.normalized) ? prepareValue(text) : value);
-        }
-        document.push(id);
+    // Membership ignores field weights and duplicates. Intern directly without
+    // allocating a set and a flattened string array for each field of each row.
+    const add = (text: string) => {
+      let id = ids.get(text);
+      if (id === undefined) {
+        id = values.length;
+        ids.set(text, id);
+        values.push(text);
       }
-    }
+      document.push(id);
+    };
+    for (const field of profile.fields) visitSearchValues(field.getValues(item), add);
     return document;
   });
+  function prepared(id: number) {
+    const text = values[id];
+    if (typeof text !== "string") return text;
+    const value = prepareToken(text);
+    // A combining mark can recompose on the field-token normalization pass.
+    values[id] = /\p{M}/u.test(value.normalized) ? prepareValue(text) : value;
+    return values[id];
+  }
+  const indexes = documents.map((_, i) => i);
   return (query: string) => {
-    let result = documents.map((_, i) => i);
+    let result = indexes;
     for (const token of tokenizeQuery(query)) {
-      const matches = values.map(compileTokenFilter(token));
-      result = result.filter(i => documents[i].some(id => matches[id]));
+      const test = compileTokenFilter(token);
+      // Memoize only for this token. Later terms visit the surviving rows only.
+      const hits = new Uint8Array(values.length);
+      const matches = (id: number) => {
+        if (!hits[id]) hits[id] = test(prepared(id)) ? 1 : 2;
+        return hits[id] === 1;
+      };
+      result = result.filter(i => documents[i].some(matches));
       if (!result.length) break;
     }
     return result.map(i => items[i]);

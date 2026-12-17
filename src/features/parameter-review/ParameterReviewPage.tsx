@@ -386,13 +386,6 @@ export function ParameterReviewPage({
     const request = row.kind === "legacy" ? requestsById.get(row.id) : undefined;
     return request ? <ReviewChangeValueSummary parameter={parameterFor(request)} request={request} /> : row.title;
   }, [requestsById, parameterFor]);
-  const toggleBatchAll = (matching: ChangeRequest[]) => {
-    setBatchSelectedIds((current) =>
-      matching.every((request) => current.has(request.id))
-        ? new Set()
-        : new Set(matching.map((request) => request.id))
-    );
-  };
   const openBatch = (targets: ChangeRequest[]) => {
     if (!targets.length || batchBusy) return;
     // Freeze the project summary alongside the ordered requests. Updating
@@ -522,9 +515,9 @@ export function ParameterReviewPage({
           candidates: batchableRequests,
           selectedIds: batchSelectedIds,
           renderSelection: renderRowSelection,
-          renderAll: (matching, count) => <Checkbox aria-label="全选可批量通过的变更"
-            disabled={batchBusy} checked={count === matching.length}
-            indeterminate={count > 0 && count < matching.length} onChange={() => toggleBatchAll(matching)} />,
+          renderAll: (total, count, toggle) => <Checkbox aria-label="全选可批量通过的变更"
+            disabled={batchBusy} checked={count === total}
+            indeterminate={count > 0 && count < total} onChange={() => setBatchSelectedIds(toggle)} />,
           renderActions: (count, targets) => <>
             {reviewMode === "pending" && (count > 0 || batchFailures.length > 0) ? (
               <div className="review-batch-toolbar" role="toolbar" aria-label="批量审阅操作">

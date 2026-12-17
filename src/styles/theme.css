@@ -166,6 +166,7 @@
   /* Markdown spacing follows the local font size. */
   --space-prose-paragraph: 0.4em;
   --space-prose-block: 0.5em;
+  --space-list-indent: 1.25rem;
   --control-height-sm: 28px;
   --control-height-md: var(--space-8);
   --control-height-lg: 36px;

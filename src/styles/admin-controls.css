@@ -3,7 +3,6 @@
 }
 
 .param-admin-shell .dropdown-trigger:not(.select-control),
-.chip,
 .clear-filters {
   min-height: 30px;
   padding: var(--space-tight-1-5) var(--space-2-5);
@@ -19,12 +18,6 @@
 .clear-filters {
   border-color: transparent;
   background: transparent;
-}
-
-.chip-active {
-  color: var(--app-primary);
-  background: #eef5ff;
-  border-color: color-mix(in srgb, var(--accent) 26%, transparent);
 }
 
 .param-admin-shell .dropdown-menu,

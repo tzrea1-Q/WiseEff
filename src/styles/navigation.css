@@ -413,11 +413,7 @@
   min-width: 0;
 }
 
-/* Non-.button topbar controls keep their own chrome; .button geometry and
-   colors come from the base contract. */
-.topbar .topbar-page-actions .project-chip__trigger,
-.topbar .topbar-page-actions .device-pill,
-.topbar .topbar-page-actions .dirty-indicator {
+.topbar .topbar-page-actions .device-pill {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -453,11 +449,6 @@
   border-radius: var(--radius-md);
 }
 
-.topbar .topbar-page-actions .project-chip__trigger:hover {
-  background: #f7f9ff;
-  border-color: var(--border-strong);
-}
-
 .topbar .topbar-page-actions [role="group"] {
   min-height: 32px;
   border-radius: var(--radius-md);
@@ -469,44 +460,6 @@
   font-size: var(--text-base);
   font-weight: 600;
   line-height: 1;
-}
-
-.topbar .topbar-page-actions .debug-admin-strip--topbar {
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: var(--space-1-5);
-  padding: 0;
-  background: transparent;
-  border: 0;
-}
-
-.topbar .debug-admin-strip--topbar .debug-admin-stat {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  height: 32px;
-  padding: 0 var(--space-2-5);
-  color: var(--text-secondary);
-  background: var(--surface);
-  border: 1px solid var(--shell-sidebar-border);
-  border-radius: var(--radius-md);
-  font-size: 12.8px;
-  font-weight: 600;
-  line-height: 1;
-  white-space: nowrap;
-}
-
-.topbar .debug-admin-strip--topbar .debug-admin-stat strong {
-  margin-left: 0;
-  color: var(--text);
-  font-weight: 700;
-}
-
-.topbar .topbar-page-actions .device-pill {
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-md);
 }
 
 .topbar .device-pill .live-dot,

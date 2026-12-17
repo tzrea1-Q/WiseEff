@@ -1339,25 +1339,6 @@
   white-space: nowrap;
 }
 
-.module-tree-trigger-path {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--text-xs);
-  color: var(--app-muted);
-}
-
-.module-tree-trigger-caret {
-  flex: 0 0 auto;
-  color: var(--app-muted);
-}
-
-.module-tree-empty {
-  padding: 0.5rem 0.75rem;
-  color: var(--text-muted, var(--text-muted));
-  font-size: var(--text-rem-md);
-}
-
 @media (max-width: 900px) {
   .topbar-actions .button svg {
     flex-shrink: 0;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FIELD_WEIGHT, type SearchProfile } from "./types";
-import { compactSearchText, normalizeSearchText } from "./normalize";
+import { compactSearchText, flattenSearchValues, normalizeSearchText } from "./normalize";
 import { createOrderedFilter, createSearchIndex, filterItems, formatMatchHint, searchItems } from "./filter";
 import { filterHierarchicalList, filterTree } from "./tree";
 
@@ -220,6 +220,23 @@ describe("hierarchical path list", () => {
     const filtered = filterHierarchicalList(nodes, "chip@6E", pathProfile, (node) => node.path);
     expect(filtered.map((node) => node.path)).toEqual(["/soc", "/soc/i2c@1", "/soc/i2c@1/chip@6E"]);
   });
+});
+
+it("interns a snapshot once and keeps later terms independent of earlier queries", () => {
+  const values = [["  模块 ", null, "模块", 42, "４２"], ["J\u030c", "dev_foo"], ["dev_foo", "other"]];
+  expect(flattenSearchValues([values[0], "42", undefined, " "])).toEqual(["模块", "42", "４２"]);
+  const items = [0, 1, 2];
+  let reads = 0;
+  const search = createOrderedFilter(items, { fields: [{
+    name: "fields", weight: 1, getValues: index => { reads++; return ["common", values[index]]; }
+  }] });
+  expect(search("common")).toEqual(items);
+  expect(search("not-found dev")).toEqual([]);
+  expect(search("dev ǰ")).toEqual([1]);
+  expect(search("dev")).toEqual([1, 2]);
+  expect(search("42 模块 42")).toEqual([0]);
+  expect(search("")).toEqual(items);
+  expect(reads).toBe(items.length);
 });
 
 it("preserves unranked search results and order for repeated and mixed field values", () => {

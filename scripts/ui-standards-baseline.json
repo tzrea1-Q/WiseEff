@@ -2,21 +2,17 @@
   "description": "Ratchet baseline for `npm run ui:check`. Counts may only go down: when a rule's live count drops below its baseline, run `npm run ui:check -- --update-baseline` in the same change. Rules at 0 are hard-forbidden and must never ratchet up. Structure: rule id -> { count, note?, files? }.",
   "rules": {
     "raw-color": {
-      "count": 106,
+      "count": 102,
       "note": "Stock from the pre-P3 monolith; P3 (motion/chart/dark wiring) reduces it in parallel. Ratchet down after each merge.",
       "files": {
         "src/linear-template/linear-template.css": 6,
         "src/styles/account-home.css": 4,
-        "src/styles/admin-controls.css": 1,
-        "src/styles/admin-shell.css": 1,
         "src/styles/assistant.css": 10,
         "src/styles/debugging.css": 3,
         "src/styles/device-reload.css": 3,
         "src/styles/dialogs.css": 14,
         "src/styles/dts-workbench.css": 34,
-        "src/styles/feedback.css": 1,
         "src/styles/module-admin.css": 8,
-        "src/styles/navigation.css": 1,
         "src/styles/parameter-tables.css": 7,
         "src/styles/permissions.css": 4,
         "src/styles/project-topology.css": 8,
@@ -28,14 +24,13 @@
       "note": "73 CSS declarations plus ColumnFilter.tsx zIndex literals (FA-06); migrate to the var(--z-*) ladder."
     },
     "raw-font-size": {
-      "count": 13,
+      "count": 12,
       "note": "Stock outside the type scale; migrate to var(--text-xs..2xl).",
       "files": {
         "src/linear-template/linear-template.css": 9,
         "src/styles/account-home.css": 1,
         "src/styles/dialogs.css": 1,
-        "src/styles/knowledge.css": 1,
-        "src/styles/navigation.css": 1
+        "src/styles/knowledge.css": 1
       }
     },
     "raw-shadow": {
@@ -56,7 +51,7 @@
       }
     },
     "raw-spacing": {
-      "count": 17,
+      "count": 14,
       "note": "Off-grid spacing stock after wave 3 exact --space-* burn; ratchet down as rem/em/off-grid px are migrated.",
       "files": {
         "src/features/agent/xiaozeAssistantMarkdown.css": 1,
@@ -64,8 +59,8 @@
         "src/styles/assistant.css": 1,
         "src/styles/debugging.css": 1,
         "src/styles/knowledge.css": 5,
-        "src/styles/module-admin.css": 3,
-        "src/styles/project-topology.css": 4
+        "src/styles/module-admin.css": 2,
+        "src/styles/project-topology.css": 2
       }
     },
     "raw-radius": {

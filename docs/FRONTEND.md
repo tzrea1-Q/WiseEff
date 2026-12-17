@@ -212,6 +212,8 @@ React hooks (`useStructuredEditSession`, `useCandidateVersionFlow`, `useReleaseB
 
 `useWorkbenchSourceDrafts` owns the source edit session and editor cache for one workbench owner and project. The shell supplies the return path and renders the dialog. A pending leave action must not discard structured changes or navigate after a file, version or owner switch. If removing local recovery data fails, keep the dialog open for retry.
 
+`useWorkbenchStructuredDrafts` connects file recovery and task selection to the shared structured session. The v1 recovery bucket uses `selectionEmpty: true` to distinguish a cleared selection from the legacy empty list that defaulted to all drafts. `useWorkbenchPropertyEditor` applies late validation only to the original draft without changing the selection. The task dock and submit handler must both block a selection containing a critical node when the current user lacks critical-edit access. Deselecting those drafts leaves ordinary changes available.
+
 - `ProjectParameterFilesPanel` and `ParameterFileConflictPanel` accept a `repository` prop only; they must **not** call `createParameterFileClient()` inside the component.
 - `/parameter-admin/projects` and `/parameter-admin` resolve the port once and pass it down (including mock mode demos that list fixture files / open conflicts without HTTP).
 - `ParameterFileConflictPanel` gives both arbitration sides equal emphasis, shows each conflict's provenance (time, source file version), counts the open queue in its heading, and confirms the chosen side through `ConfirmDialog` with an optional reason recorded in the audit hint.
@@ -808,6 +810,8 @@ Start the next batch within 600 CSS pixels of the reveal button. Use the latest 
 Keep batch actions in sync with the filtered result across pages. Only eligible legacy requests can be selected. Reuse the page’s row elements on append and defer project path formatting until each row mounts.
 
 Use per-row checkbox state so that toggling a selection does not rebuild change previews. Capture the ordered requests, project summary and scope together when opening the confirmation. Discard that snapshot on cancellation, completion or a scope change.
+
+During search, intersect matching legacy IDs with the current authorized candidate index. Count duplicate requests once per candidate, regardless of repeated queue rows. Build the ordered request list only at confirmation. Unranked filtering prepares each distinct field value on demand and evaluates subsequent terms only for rows that matched the preceding terms.
 
 Index only parameter IDs referenced by legacy review requests. An explicit project ID must match that project. Only requests without a project may use the first matching parameter across projects. Build queue detail and module indexes on demand. Collapsing filters unmounts their controls but preserves the applied criteria.
 

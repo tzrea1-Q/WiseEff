@@ -129,7 +129,8 @@ describe("shared consistency contracts", () => {
       ".utility-nav",
       ".topbar",
       ".topbar-title",
-      ".topbar .topbar-page-actions .project-chip__trigger, .topbar .topbar-page-actions .device-pill, .topbar .topbar-page-actions .dirty-indicator",
+      ".topbar .topbar-page-actions .device-pill",
+      ".topbar .device-pill .link-button",
       ".topbar .topbar-page-actions [role=\"group\"] button",
       ".auth-pending-notice h2",
       ".main-content",
@@ -251,7 +252,7 @@ describe("shared consistency contracts", () => {
 
   it("keeps specialized toolbar, select and line-number actions on the same scale", () => {
     expect(declarationsFor(styles, ".dts-parameter-workbench-table__sort")["font-size"]).toBe("var(--text-xs)");
-    for (const selector of [".topbar .topbar-page-actions .project-chip__trigger", '.reload-configuration-form [data-slot="select-trigger"]', ".project-init-source-empty-toggle"]) {
+    for (const selector of [".topbar .topbar-page-actions .device-pill", ".topbar .device-pill .link-button", '.reload-configuration-form [data-slot="select-trigger"]', ".project-init-source-empty-toggle"]) {
       expect(declarationsFor(styles, selector)["font-size"]).toMatch(/^var\(--text-(?:xs|sm|base|md|lg|xl|2xl)\)$/);
     }
     for (const [file, selector] of [
