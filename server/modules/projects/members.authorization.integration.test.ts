@@ -152,7 +152,8 @@ describe("explicit project authorization cutover (real HTTP/PostgreSQL)", () => 
         ('hardware','cutover-editor','cutover','cutover-old','hardware-committer')`);
       await db.query("insert into project_members values('cutover','cutover-old','cutover-editor',array['software-user'],now())");
       const oldDuties = await db.query("select * from user_role_bindings order by id");
-      const oldMembers = await db.query("select organization_id,project_id,user_id,created_at from project_members order by project_id,user_id");
+      const oldMembers = await db.query<{ organization_id: string; project_id: string; user_id: string; created_at: Date }>(
+        "select organization_id,project_id,user_id,created_at from project_members order by project_id,user_id");
       await applyTestMigrations(db, migrationsDir);
       expect((await db.query("select * from user_role_bindings order by id")).rows).toEqual(oldDuties.rows);
       expect((await db.query("select * from project_members order by project_id,user_id")).rows)
