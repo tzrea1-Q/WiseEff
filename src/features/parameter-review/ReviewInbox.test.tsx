@@ -148,6 +148,39 @@ describe("unified review inbox", () => {
     expect(mounted()[12]).toContainElement(document.activeElement as HTMLElement);
   });
 
+  it("rechecks the reveal button after focus leaves and ignores superseded intersections", () => {
+    let notify!: (entries: { isIntersecting: boolean }[]) => void;
+    const observed = vi.fn();
+    vi.stubGlobal("IntersectionObserver", class {
+      constructor(private callback: typeof notify) {}
+      observe(el: Element) {
+        if (el.textContent?.includes("显示本页剩余")) {
+          observed(el);
+          notify = this.callback;
+        }
+      }
+      disconnect() {}
+      unobserve() {}
+    });
+    const rows = Array.from({ length: 50 }, (_, index) => ({ ...older, id: `r${index}` }));
+    const { container } = inbox(rows, "?legacyRequest=r0");
+    const mounted = () => container.querySelectorAll("[data-review-row-id]");
+    const reveal = screen.getByRole("button", { name: "显示本页剩余 38 条" });
+    reveal.focus();
+    act(() => notify([{ isIntersecting: true }]));
+    expect(reveal).toHaveFocus();
+    expect(mounted()).toHaveLength(12);
+    observed.mockClear();
+    const search = screen.getByRole("searchbox", { name: "搜索审阅请求" });
+    search.focus();
+    expect(observed).toHaveBeenCalledWith(reveal.parentElement);
+    act(() => notify([{ isIntersecting: true }, { isIntersecting: false }]));
+    expect(mounted()).toHaveLength(12);
+    act(() => notify([{ isIntersecting: true }]));
+    expect(mounted()).toHaveLength(22);
+    expect(search).toHaveFocus();
+  });
+
   it("mounts a keyboard destination immediately even before the scroll observer runs", () => {
     vi.stubGlobal("IntersectionObserver", class { observe() {} disconnect() {} unobserve() {} });
     const rows = Array.from({ length: 50 }, (_, index) => ({ ...older, id: `r${index}` }));

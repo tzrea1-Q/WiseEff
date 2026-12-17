@@ -2100,6 +2100,36 @@ describe("ProjectConfigurationWorkbench", () => {
     expect(screen.getByRole("button", { name: "保存修改" })).toBeDisabled(); expect(screen.getByRole("button", { name: "下载草稿" })).toBeEnabled();
   });
 
+  it("preserves the first project's draft when history switches projects and the second is discarded", async () => {
+    const repository = createDtsRepository();
+    const list = repository.listConfigSets;
+    repository.listConfigSets = async projectId => (await list(projectId)).map(set => ({ ...set, projectId }));
+    const props = {
+      apiMode: true, currentUserId: "actor", organizationId: "org-1", search: "?tab=source",
+      topologyRepository: createTopologyRepository(), dtsRepository: repository,
+      fileRepository: createFileRepository(), onNavigate: vi.fn(),
+      listAuditEvents: vi.fn(async () => ({ items: [], nextCursor: null }))
+    };
+    const page = (id: string) => <ToastProvider>
+      <ProjectConfigurationWorkbench {...props} project={{ ...PROJECT, id }} />
+    </ToastProvider>;
+    const view = render(page(PROJECT.id));
+    const first = '/ { model = "first project"; };';
+    fireEvent.blur(await enterSourceEdit(first));
+    await waitFor(() => expect(sourceDrafts.records.size).toBe(1));
+    fireEvent.click(screen.getByRole("button", { name: "项目清单" }));
+    await screen.findByRole("dialog", { name: "离开配置工作台" });
+    view.rerender(page("project-2"));
+    expect(screen.queryByRole("dialog", { name: "离开配置工作台" })).not.toBeInTheDocument();
+    fireEvent.blur(await enterSourceEdit('/ { model = "second project"; };'));
+    fireEvent.click(screen.getByRole("button", { name: "项目清单" }));
+    const dialog = await screen.findByRole("dialog", { name: "离开配置工作台" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "丢弃并离开" }));
+    await waitFor(() => expect(props.onNavigate).toHaveBeenCalledWith("/parameter-admin/projects"));
+    view.rerender(page(PROJECT.id));
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "DTS 源码" })).toHaveValue(first));
+  });
+
   it("keeps an undebounced source draft when leaving and restores it on return", async () => {
     const { onNavigate } = renderSourceWorkbench();
     const input = await enterSourceEdit();
