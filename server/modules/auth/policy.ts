@@ -167,6 +167,10 @@ export function permissionsForBindings(bindings: readonly RoleBinding[]): Backen
     }))));
 }
 
+export function permissionsForProjectMemberships(memberships: AuthContext["projectMemberships"]): BackendPermission[] {
+  return memberships?.some(member => member.roles.length > 0) ? ["parameter:edit", "parameter:edit-critical"] : [];
+}
+
 export function canPerform(roleId: BackendRoleId, permission: BackendPermission) {
   return rolePermissions[roleId].includes(permission);
 }

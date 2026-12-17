@@ -1,7 +1,7 @@
 import type { Queryable } from "../../shared/database/client";
 import { ApiError } from "../../shared/http/errors";
 import { catalogTestCapabilitiesForUser } from "./catalogTestCapabilities";
-import { compareRoles, permissionsForBindings } from "./policy";
+import { compareRoles, permissionsForBindings, permissionsForProjectMemberships } from "./policy";
 import type { AuthContext, BackendPermission, BackendRoleId } from "./types";
 
 type AuthRow = {
@@ -130,12 +130,10 @@ async function withCatalogCapabilityGrants(
   const projectMemberships = (await db.query<NonNullable<AuthContext["projectMemberships"]>[number]>(
     'select project_id as "projectId", roles from project_members where user_id=$1 and organization_id=$2 order by project_id',
     [userId, context.organization.id])).rows;
-  const editGrants: BackendPermission[] = projectMemberships.some(member => member.roles.length > 0)
-    ? ["parameter:edit", "parameter:edit-critical"] : [];
   return {
     ...context,
     projectMemberships,
-    permissions: uniquePermissions([...context.permissions, ...grants, ...editGrants])
+    permissions: uniquePermissions([...context.permissions, ...grants, ...permissionsForProjectMemberships(projectMemberships)])
   };
 }
 

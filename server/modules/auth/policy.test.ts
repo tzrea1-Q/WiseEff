@@ -102,6 +102,15 @@ describe("auth policy", () => {
     expect(permissionsForBindings([...mixed, { projectId: null, roleId: "software-user" }])).toContain("debugging:dts-reload");
   });
 
+  it("projects only explicit memberships as editing grants and preserves explicit permission overrides", () => {
+    const roles = [{ projectId: "a", roleId: "software-user" } as const];
+    const projectMemberships = [{ projectId: "a", roles: ["software-user" as const] }];
+    expect(makeTestAuthContext({ roles }).permissions).toEqual(["parameter:view"]);
+    expect(makeTestAuthContext({ roles, projectMemberships }).permissions)
+      .toEqual(["parameter:view", "parameter:edit", "parameter:edit-critical"]);
+    expect(makeTestAuthContext({ roles, projectMemberships, permissions: [] }).permissions).toEqual([]);
+  });
+
   it.each(["hardware-user", "software-user"] as const)("allows %s node operations and reload without extra privileges", (roleId) => {
     const auth = makeTestAuthContext({ roleId });
     expect(() => requireDtsReload(auth)).not.toThrow();
