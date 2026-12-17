@@ -1,6 +1,7 @@
 import { changeCenterHref } from "@/domain/parameters/changeCenterUrl";
+import { useScopeKey } from "@/hooks/useScopeKey";
 import { digestSourceText } from "@/application/project-configuration/sourceDigest";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useWorkbenchFileVersions, useWorkbenchSourceWorkflows } from "./useWorkbenchFileReads";
 
 import type {
@@ -71,9 +72,8 @@ import { WorkbenchMemberAdditionDialog } from "./WorkbenchMemberAdditionDialog";
 import { WorkbenchRevisionGate } from "./WorkbenchRevisionGate";
 import { WorkbenchSourceCanvas } from "./WorkbenchSourceCanvas";
 import { WorkbenchSourceEditingPane } from "./WorkbenchSourceEditingPane";
-import { createSourceEditSession } from "@/application/project-configuration/sourceEditSession";
+import { useWorkbenchSourceDrafts } from "./useWorkbenchSourceDrafts";
 import { sourceDraftKey } from "@/application/project-configuration/sourceDraftStorage";
-import type { WorkbenchDtsEditorSessions } from "./WorkbenchDtsEditor";
 import { WorkbenchSourceTree } from "./WorkbenchSourceTree";
 import { WorkbenchSetupGate } from "./WorkbenchSetupGate";
 import { WorkbenchPackageImportDialog } from "./WorkbenchPackageImportDialog";
@@ -164,7 +164,14 @@ export type ProjectConfigurationWorkbenchProps = {
   >;
 };
 
-export function ProjectConfigurationWorkbench({
+export function ProjectConfigurationWorkbench(props: ProjectConfigurationWorkbenchProps) {
+  // Browser history can switch projects without unmounting the operations panel.
+  // Never share a project's in-memory source buffers or discard list with the next one.
+  const owner = useScopeKey(props.apiClient, props.apiMode, props.currentUserId, props.organizationId, props.project.id);
+  return <WorkbenchSession key={owner} {...props} />;
+}
+
+function WorkbenchSession({
   apiClient,
   onPlatformApplied,
   project,
@@ -265,32 +272,6 @@ export function ProjectConfigurationWorkbench({
     releasedTip: releasedBaseline
   } = useReleaseBaselineSession();
   const revisionGate = useConfigRevisionGateSession();
-  const sourceDiscarding = useRef(false);
-  const sourceEditSession = useMemo(() => {
-    const session = createSourceEditSession();
-    return { ...session, change: (...args: Parameters<typeof session.change>) => {
-      if (!sourceDiscarding.current) session.change(...args);
-    } };
-  }, []);
-  // Editor sessions are mutable CodeMirror resources owned by this mount.
-  const [editorCache] = useState(() => {
-    const sessions: WorkbenchDtsEditorSessions = new Map();
-    return { sessions, drop: (key: string) => sessions.delete(key), clear: () => sessions.clear() };
-  });
-  const sourceFlushRef = useRef<(() => void) | null>(null);
-  const sourceEditSnapshot = useSyncExternalStore(sourceEditSession.subscribe, sourceEditSession.getSnapshot, sourceEditSession.getSnapshot);
-  const [sourceBufferDirty, setSourceBufferDirty] = useState(false);
-  const sourceDraftsDirty = sourceBufferDirty || Object.values(sourceEditSnapshot.files).some((file) => file.dirty);
-  useEffect(() => {
-    const beforeUnload = (event: BeforeUnloadEvent) => {
-      if (!sourceDraftsDirty) return;
-      void sourceEditSession.flush();
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    window.addEventListener("beforeunload", beforeUnload);
-    return () => { window.removeEventListener("beforeunload", beforeUnload); void sourceEditSession.flush(); };
-  }, [sourceDraftsDirty, sourceEditSession]);
   const [versionsReloadToken, setVersionsReloadToken] = useState(0);
   const [sourceWorkflowReloadToken, setSourceWorkflowReloadToken] = useState(0);
   const [rollbackReviewVersion, setRollbackReviewVersion] = useState<ProjectParameterFileVersion | null>(null);
@@ -352,9 +333,6 @@ export function ProjectConfigurationWorkbench({
   const [lastVisibleLine, setLastVisibleLine] = useState<number | null>(null);
   const [restoredScrollLine, setRestoredScrollLine] = useState<number | null>(null);
   const [tasksOpen, setTasksOpen] = useState(false);
-  const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
-  const [leaveError, setLeaveError] = useState("");
-  const [leavePending, setLeavePending] = useState(false);
   const sessionDraftStorage = draftStorage ?? localStorage;
   const {
     session: structuredEditSession,
@@ -462,6 +440,19 @@ export function ProjectConfigurationWorkbench({
     canvasMode, canvasSearch, candidateId, historyVersionId, contentTab, requestedTab, effectiveRevision,
     currentEffective, requestedTreeScope, requestedEffectiveNode, requestedProperty, requestedOrganization, resumeSwitch
   } = route;
+  const sharedUsageReturnPath = resolveSharedDtsiUsageReturnPath(search);
+  const workbenchReturnPath = sharedUsageReturnPath ?? withOrganizationScope(
+    canAdmin ? resolveParamAdminProjectsReturnPath(search) : `/parameters?project=${encodeURIComponent(project.id)}`,
+    requestedOrganization || undefined
+  );
+  const {
+    sourceEditSession, sourceFiles, editorCache, sourceFlushRef, setSourceBufferDirty,
+    draftsDirty, handleLeaveWorkbench, leaveDialogProps
+  } = useWorkbenchSourceDrafts({
+    structuredEditSession, sessionDraftsDirty, returnPath: workbenchReturnPath, onNavigate,
+    draftScope: JSON.stringify([organizationId ?? selectedConfigSet?.organizationId, selectedConfigSetId,
+      selectedMemberFileId, selectedMemberVersionId])
+  });
   const showContentTabs = Boolean(topologyRepository) || contentTab === "conflicts" || syncConflicts.length > 0 || Boolean(conflictsError);
   const sourceTabActive = contentTab !== "effective";
   const effectiveRead = resolveEffectiveRead({
@@ -481,7 +472,7 @@ export function ProjectConfigurationWorkbench({
   requestedTab === "effective" && !requestedTreeScope && !!requestedEffectiveNode);
   const { nodePath: effectiveNodePath, summary: { key: effectiveKey, tree: effectiveTree } } = effective;
   const [localOverrideDraft, setLocalOverrideDraft] = useState<(ProjectLocalOverrideDraft & { input: ProjectLocalOverrideInput }) | null>(null);
-  const selectedSourceOverride = Object.values(sourceEditSnapshot.files).find(file => file.scope.projectId === project.id
+  const selectedSourceOverride = sourceFiles.find(file => file.scope.projectId === project.id
     && file.scope.configSetId === selectedConfigSet?.id && file.scope.fileId === selectedMember?.fileId)?.base.localOverride;
   const describeLocalChange = (action: ProjectLocalOverrideInput["action"], value: string | null) => {
     const label = { set: "本项目覆盖后", "remove-override": "撤销本项目覆盖后", "delete-property": "显式删除属性后",
@@ -637,7 +628,6 @@ export function ProjectConfigurationWorkbench({
   const openPlatform = (fileId?:string) => { if (canManagePlatform) setPlatformDialog({scope:platformScope,fileId}); };
   const openProjectSources = () => {setSourceArchive(undefined); setPlatformDialog(null); setProjectSourceScope(platformScope);};
   const memberTargetMode = platformVersionId ? "platform" : revisionsLoading || revisionGate.error || hasNoListedRevisions ? "initial" : "standalone";
-  const sharedUsageReturnPath = resolveSharedDtsiUsageReturnPath(search);
   const memberOperations = useWorkbenchMemberOperations({
     apiClient, apiMode, canAdmin, currentUserId, organizationId: resolvedOrganizationId,
     projectId: project.id, configSetId: selectedConfigSet?.id
@@ -938,7 +928,7 @@ export function ProjectConfigurationWorkbench({
     candidateId,
     selectedNodePath,
     selectedPropertyName,
-    sessionDraftsDirty: sessionDraftsDirty || sourceDraftsDirty,
+    sessionDraftsDirty: draftsDirty,
     notifyMutation,
     setInspectorOpen,
     setTasksOpen
@@ -1253,56 +1243,6 @@ export function ProjectConfigurationWorkbench({
     setTasksOpen(true);
   }, [structuredEditSession]);
 
-  const workbenchReturnPath = sharedUsageReturnPath ?? withOrganizationScope(
-    canAdmin ? resolveParamAdminProjectsReturnPath(search) : `/parameters?project=${encodeURIComponent(project.id)}`,
-    requestedOrganization || undefined
-  );
-  const handleLeaveWorkbench = useCallback(() => {
-    sourceFlushRef.current?.();
-    if (sessionDraftsDirty || sourceDraftsDirty) {
-      setLeaveConfirmOpen(true);
-      return;
-    }
-    onNavigate(workbenchReturnPath);
-  }, [onNavigate, workbenchReturnPath, sessionDraftsDirty, sourceDraftsDirty]);
-
-  const handleKeepDraftsAndLeave = useCallback(() => {
-    if (sourceDiscarding.current) return;
-    sourceFlushRef.current?.();
-    sourceDiscarding.current = true;
-    setLeavePending(true); setLeaveError("");
-    void sourceEditSession.flush().then((ok) => {
-      if (!ok) throw new Error("无法保存本地恢复草稿，请重试或先下载草稿。");
-      if (structuredEditSession.getSnapshot().storageError) throw new Error("参数恢复草稿保存失败，请留在本页重试或复制草稿。");
-      setLeaveConfirmOpen(false);
-      onNavigate(workbenchReturnPath);
-    }).catch((cause) => {
-      sourceDiscarding.current = false;
-      setLeaveError(presentError(cause, "保留草稿失败，请重试。"));
-    }).finally(() => setLeavePending(false));
-  }, [onNavigate, workbenchReturnPath, sourceEditSession, structuredEditSession]);
-
-  const handleDiscardAndLeave = useCallback(() => {
-    if (sourceDiscarding.current) return;
-    sourceDiscarding.current = true;
-    setLeavePending(true);
-    setLeaveError("");
-    void (async () => {
-      try {
-        const results = await Promise.all(Object.values(sourceEditSession.getSnapshot().files).map((file) => sourceEditSession.discard(file.scope)));
-        if (results.some((ok) => !ok)) throw new Error("无法清除本地恢复副本，请重试或先下载草稿。");
-        editorCache.clear();
-        structuredEditSession.discard();
-        setSourceBufferDirty(false);
-        setLeaveConfirmOpen(false);
-        onNavigate(workbenchReturnPath);
-      } catch (cause) {
-        sourceDiscarding.current = false;
-        setLeaveError(presentError(cause, "放弃本地修改失败，请重试。"));
-      } finally { setLeavePending(false); }
-    })();
-  }, [onNavigate, workbenchReturnPath, sourceEditSession, editorCache, structuredEditSession]);
-
   const handleStructuredValueChange = useCallback(
     (next: StructuredValueChange) => {
       if (
@@ -1487,7 +1427,7 @@ export function ProjectConfigurationWorkbench({
               onRetryBaselineMembers={() => { void releaseBaselineSession.loadPinnedMembers(project.id, dtsRepository); }}
               canAdmin={canAdmin && (inspectorLevel === "release" || !selectedSourceReadOnly)}
               releaseReadiness={readinessError ? null : releaseReadiness}
-              sessionDraftsDirty={sessionDraftsDirty || sourceDraftsDirty}
+              sessionDraftsDirty={draftsDirty}
               sourceEditing={selectedMember?.format === "dts"}
               readinessLoading={readinessLoading}
               onOpenCreateBaseline={handleOpenCreateBaseline}
@@ -1606,7 +1546,7 @@ export function ProjectConfigurationWorkbench({
         tabId={showContentTabs ? `project-configuration-${contentTab}-tab` : undefined}
         inspectorLabel="检查器面板"
         inspectorOverlay={narrowViewport}
-        primaryAction={<WorkbenchReleaseReadinessSummary readiness={releaseReadiness} loading={readinessLoading} error={readinessError} localSessionDirty={sessionDraftsDirty || sourceDraftsDirty}
+        primaryAction={<WorkbenchReleaseReadinessSummary readiness={releaseReadiness} loading={readinessLoading} error={readinessError} localSessionDirty={draftsDirty}
               readOnly={!canAdmin}
               pressed={inspectorOpen && inspectorLevel === "release"} disabled={!selectedConfigSet}
               onRetry={() => setReadinessRetry((value) => value + 1)} onOpenIssues={() => openInspector("release")} />}
@@ -2049,10 +1989,8 @@ export function ProjectConfigurationWorkbench({
         createOpen={createBaselineOpen}
         releaseOpen={releaseBaselineOpen}
         restoreOpen={restoreBaselineOpen}
-        leaveOpen={leaveConfirmOpen}
-        leaveError={leaveError}
-        leavePending={leavePending}
-        sessionDraftsDirty={sessionDraftsDirty || sourceDraftsDirty}
+        {...leaveDialogProps}
+        sessionDraftsDirty={draftsDirty}
         baselineActionError={baselineActionError}
         newBaselineName={newBaselineName}
         onNewBaselineNameChange={setNewBaselineName}
@@ -2090,9 +2028,6 @@ export function ProjectConfigurationWorkbench({
         onRefreshRestorePreview={(id) => {
           void runAction("restore-preview", async () => { await releaseBaselineSession.previewRestore(project.id,dtsRepository,id ? { sourceConfigRevisionId: id } : undefined); });
         }}
-        onCancelLeave={() => setLeaveConfirmOpen(false)}
-        onConfirmLeave={handleDiscardAndLeave}
-        onKeepDraftsAndLeave={handleKeepDraftsAndLeave}
         confirmation={confirmation}
         onCancelConfirmation={() => {
           if (pendingAction) return;

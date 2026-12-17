@@ -1,8 +1,4 @@
 @media (max-width: 1280px) {
-  .dark-ai-band {
-    grid-template-columns: 1fr;
-  }
-
   .workbench-grid {
     grid-template-columns: 250px minmax(0, 1fr);
   }
@@ -404,29 +400,8 @@
     padding: var(--space-4) var(--space-3) calc(var(--space-16) + var(--space-12) + var(--space-2));
   }
 
-  .hero-copy h1 {
-    font-size: 34px;
-  }
-
-  .hero-copy p {
-    font-size: var(--text-md);
-  }
-
   .workbench-grid {
     grid-template-columns: 1fr;
-  }
-
-  .dark-ai-band {
-    grid-template-columns: 1fr;
-    padding: var(--space-5-5);
-  }
-
-  .dark-ai-band h2 {
-    font-size: var(--text-landing-subhead);
-  }
-
-  .ai-scenario-slide {
-    min-height: 430px;
   }
 
   .page-header {
@@ -491,10 +466,6 @@
 }
 
 @media (max-width: 520px) {
-  .hero-copy h1 {
-    font-size: 29px;
-  }
-
   .feedback-dialog-header,
   .feedback-context,
   .feedback-layout,

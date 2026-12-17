@@ -210,6 +210,8 @@ Domain acts for the configuration workbench live as Workbench sessions under `sr
 
 React hooks (`useStructuredEditSession`, `useCandidateVersionFlow`, `useReleaseBaselineSession`, `useConfigRevisionGateSession`, `useConflictLocateFacade`, `useConfigSetOpsSession`, `useWorkbenchNavigationSession`, `useWorkbenchWorkspaceLoadSession`, `useWorkbenchCanvasHistorySession`, `useWorkbenchActivitySession`) are thin `useSyncExternalStore` adapters. Prefer unit-testing the session command interfaces. The shell (`ProjectConfigurationWorkbench`) keeps ConfirmDialog ownership, cross-session bridges, and presentation-adapter wiring (`WorkbenchCommandBar`, `WorkbenchInspectorPanel`, `WorkbenchSourceTree`, `WorkbenchSourceCanvas`, `WorkbenchTaskDock`); navigation/load/canvas/activity lifecycle state machines live in the sessions above (wave-3 / #258).
 
+`useWorkbenchSourceDrafts` owns the source edit session and editor cache for one workbench owner and project. The shell supplies the return path and renders the dialog. A pending leave action must not discard structured changes or navigate after a file, version or owner switch. If removing local recovery data fails, keep the dialog open for retry.
+
 - `ProjectParameterFilesPanel` and `ParameterFileConflictPanel` accept a `repository` prop only; they must **not** call `createParameterFileClient()` inside the component.
 - `/parameter-admin/projects` and `/parameter-admin` resolve the port once and pass it down (including mock mode demos that list fixture files / open conflicts without HTTP).
 - `ParameterFileConflictPanel` gives both arbitration sides equal emphasis, shows each conflict's provenance (time, source file version), counts the open queue in its heading, and confirms the chosen side through `ConfirmDialog` with an optional reason recorded in the audit hint.
@@ -800,6 +802,8 @@ Use `useScopeKey` to remount a workspace when its owner or client changes. Pass 
 The review queue searches and selects across all matching rows. Its first nonempty query indexes distinct field values within the current snapshot. Each token can match a different field, but a single token cannot span two values. The unranked matcher must keep the same hits and order as the default search. Each page mounts at most 50 data rows. Deep links and keyboard navigation move the page with the selection. This bounds rendered rows, while network payloads and the in-memory collection still depend on the full result size.
 
 With IntersectionObserver, the review queue mounts the first 12 rows. As the user approaches the end, it adds evenly sized batches of at most 10 rows. A full page grows to 22, 32, 41 and 50 rows. Keyboard navigation and deep links mount a destination immediately. A button can reveal the rest manually. Browsers without the observer mount the whole page. Measure each append, total time to the last row and clearing the search. Check focus across the page boundary.
+
+Start the next batch within 600 CSS pixels of the reveal button. Use the latest intersection when a user reverses direction. While the button has focus, keep it in place. On focus exit, observe it again to check its current position.
 
 Keep batch actions in sync with the filtered result across pages. Only eligible legacy requests can be selected. Reuse the page’s row elements on append and defer project path formatting until each row mounts.
 

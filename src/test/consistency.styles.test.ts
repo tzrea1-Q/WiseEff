@@ -240,8 +240,7 @@ describe("shared consistency contracts", () => {
       for (const rule of parseCssRules(readStylesheet(`src/${file}`))) {
         const size = rule.declarations["font-size"];
         const appHeadingOrButton = rule.selectors.some((selector) =>
-          /(?:title|heading|\bh[1-6]\b|button|btn)/.test(selector)
-          && !/^\.(?:hero-copy|entry-card|dark-ai-band|ai-scenario-slide)\b/.test(selector));
+          /(?:title|heading|\bh[1-6]\b|button|btn)/.test(selector));
         if (appHeadingOrButton && size && !/^var\(--text-(?:xs|sm|base|md|lg|xl|2xl)\)$/.test(size)) {
           offScale.push(`${file}: ${rule.selectors.join(", ")} => ${size}`);
         }

@@ -3,6 +3,8 @@ import { useScopeKey } from "@/hooks/useScopeKey";
 
 const INITIAL_ROWS = 12;
 const MAX_APPEND = 10;
+// Leave about one desktop viewport for the next batch to render while scrolling.
+const PRELOAD_PX = 600;
 
 // Spread the remaining rows evenly. A full page grows by 10, 10, 9 and 9,
 // without a large final commit or a separate scroll for one leftover row.
@@ -34,15 +36,27 @@ export function useReviewPageWindow(
   useLayoutEffect(() => {
     const target = moreRef.current;
     if (!partial || !target) return;
+    const root = target.closest('[data-slot="table-container"]');
     let active = true;
     const observer = new IntersectionObserver(entries => {
-      if (active && entries.some(entry => entry.isIntersecting) && !target.contains(document.activeElement)) {
-        const next = nextReviewRowCount(count, total);
-        setRendered(current => current.page === page && current.limit >= next ? current : { page, limit: next });
-      }
-    }, { root: target.closest('[data-slot="table-container"]'), rootMargin: "0px 0px 240px" });
+      // A fast reversal can enqueue both entry and exit before delivery.
+      if (!active || !entries.at(-1)?.isIntersecting || target.contains(document.activeElement)) return;
+      const next = nextReviewRowCount(count, total);
+      setRendered(current => current.page === page && current.limit >= next ? current : { page, limit: next });
+    }, { root, rootMargin: `0px 0px ${PRELOAD_PX}px` });
+    // Focus protects the manual action. Leaving it may not cross the threshold
+    // again, so ask for a fresh measurement instead of replaying an old entry.
+    const recheck = () => {
+      observer.unobserve(target);
+      observer.observe(target);
+    };
+    target.addEventListener("focusout", recheck);
     observer.observe(target);
-    return () => { active = false; observer.disconnect(); };
+    return () => {
+      active = false;
+      target.removeEventListener("focusout", recheck);
+      observer.disconnect();
+    };
   }, [page, partial, total, count, moreRef]);
 
   useLayoutEffect(() => {
