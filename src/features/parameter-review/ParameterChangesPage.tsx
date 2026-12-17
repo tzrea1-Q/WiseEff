@@ -22,8 +22,8 @@ export function ParameterChangesPage(props: PageProps) {
       const roles = runtimeMode === "api"
         ? currentUser?.isActive ? projectReviewRoles(sessionRoles ?? [], project.id)
           .map((role) => migrateLegacyRoleId(role.roleId))
-          .filter((role) => !sessionPermissions || sessionPermissions.includes("parameter:review")
-            || (role === "software-user" && sessionPermissions.includes("parameter:edit"))) : []
+          .filter((role) => !sessionPermissions ||
+            sessionPermissions.includes(role === "software-user" ? "parameter:view" : "parameter:review")) : []
         : [migrateLegacyRoleId(state.activeRoleId)];
       const duties = roles.filter(canAccessParameterReviewPage);
       if (duties.length) result.set(project.id, duties);

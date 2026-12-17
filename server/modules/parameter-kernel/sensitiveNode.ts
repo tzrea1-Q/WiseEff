@@ -8,6 +8,7 @@ import {
   type TrustedInvocationContext
 } from "../auth/trustedInvocation";
 import type { Database } from "../../shared/database/client";
+import { canPerform } from "../auth/policy";
 import type { AuthContext, BackendPermission } from "../auth/types";
 import type { Queryable } from "../../shared/database/client";
 import { ApiError } from "../../shared/http/errors";
@@ -485,9 +486,14 @@ async function checkTrustedNode(db: Queryable, auth: AuthContext, input: Trusted
     });
   }
 
+  // A software reviewer may approve the proposed edit in this project without
+  // receiving a personal editing grant. Other rule capabilities stay mandatory.
   const reviewAllowed = input.authorization === "review" && invocation.initiator === "user"
     && canReviewParameters(auth) && canReviewParameterStage(auth, input.projectId, "software_review")
-    && auth.permissions.includes(matched.requiredCapability);
+    && (auth.permissions.includes(matched.requiredCapability)
+      || ((matched.requiredCapability === "parameter:edit" || matched.requiredCapability === "parameter:edit-critical")
+        && auth.roles.some(role => role.projectId === input.projectId && role.roleId === "software-committer"
+          && canPerform(role.roleId, matched.requiredCapability))));
   if (input.authorization === "review" ? !reviewAllowed : !hasRequiredCapability(auth, matched.requiredCapability, input.projectId)) {
     throw new ApiError("FORBIDDEN", `Missing permission: ${matched.requiredCapability}.`, {
       riskTier: matched.riskTier,

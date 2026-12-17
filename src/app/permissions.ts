@@ -1,5 +1,5 @@
 import type { PageKey } from "@/appConfig";
-import { comparePlatformRoles, migrateLegacyRoleId, type PlatformRoleId } from "@/domain/users/types";
+import { comparePlatformRoles, migrateLegacyRoleId, roleSupportsWorkflowSlot, type PlatformRoleId } from "@/domain/users/types";
 
 export type ActionKey =
   | "parameter.view"
@@ -113,7 +113,7 @@ export function canAccessPage(roleId: string, pageKey: PageKey, scope?: { path: 
 export function canPerform(roleId: string, actionKey: ActionKey): boolean {
   const normalizedRole = migrateLegacyRoleId(roleId);
   if (actionKey === "parameter.merge") {
-    return normalizedRole === "software-user" || normalizedRole === "admin" || normalizedRole === "platform-admin";
+    return roleSupportsWorkflowSlot(normalizedRole, "softwareUser");
   }
   return comparePlatformRoles(normalizedRole, getRequiredRoleForAction(actionKey)) >= 0;
 }
