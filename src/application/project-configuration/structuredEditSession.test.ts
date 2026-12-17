@@ -114,6 +114,57 @@ async function editedCanonicalSession(paths = ["board", "sibling"], storage = cr
 }
 
 describe("canonical structured staging", () => {
+  it("retains an empty selection through hydration, delayed structure and status updates", async () => {
+    const storage = createMemoryStorage();
+    const first = await editedCanonicalSession(["board"], storage);
+    first.selectSubset([]);
+    first.setReason("No selection");
+    expect(first.selectedKeys.size).toBe(0);
+    const restored = createStructuredEditSession({ storage });
+    await restored.hydrate(SCOPE);
+    restored.setStructure(NODES, SCOPE.fileId);
+    expect(restored.rows).toHaveLength(1);
+    expect(restored.selectedKeys.size).toBe(0);
+    expect(restored.validate().ok).toBe(false);
+    const submitStructuredEdits = vi.fn();
+    await expect(restored.submit({ projectId: SCOPE.projectId, fileId: SCOPE.fileId,
+      fileName: "board.dts", dtsRepository: { submitStructuredEdits } })).rejects.toThrow("请先勾选");
+    expect(submitStructuredEdits).not.toHaveBeenCalled();
+    restored.change({ fileId: SCOPE.fileId, nodePath: "board", propertyName: "compatible" },
+      { rawText: '"new"', normalizedValue: "new", valid: true });
+    expect(restored.selectedKeys).toEqual(new Set(["file-board::board::compatible"]));
+    restored.discard("file-board::board::compatible");
+    expect(restored.rows).toHaveLength(1);
+    expect(restored.selectedKeys.size).toBe(0);
+    const again = createStructuredEditSession({ storage });
+    again.setStructure(NODES, SCOPE.fileId);
+    await again.hydrate(SCOPE);
+    expect(again.selectedKeys.size).toBe(0);
+  });
+
+  it.each([
+    { selected: [], expected: ["model", "compatible"] },
+    { selected: ["board::model"], expected: ["model"] },
+    { selected: ["file-board::board::model"], expected: ["model"] }
+  ])("restores an unmarked v1 subset before the structure arrives ($selected)", async ({ selected, expected }) => {
+    const storage = createMemoryStorage({ [SESSION_DRAFT_STORAGE_KEY]: JSON.stringify({ version: 1, buckets: [{
+      scope: SCOPE, drafts: {
+        "board::model": { rawText: '"updated"', normalizedValue: "updated" },
+        "board::compatible": { rawText: '"changed"', normalizedValue: "changed" }
+      }, selectedKeys: selected, reason: "restored", updatedAt: "2026-10-19T00:00:00.000Z"
+    }] }) });
+    const session = createStructuredEditSession({ storage });
+    await session.hydrate(SCOPE);
+    session.setStructure(NODES, SCOPE.fileId);
+    expect(session.selectedKeys).toEqual(new Set(expected.map(name => `file-board::board::${name}`)));
+    session.selectSubset([]);
+    const again = createStructuredEditSession({ storage });
+    await again.hydrate(SCOPE);
+    again.setStructure(NODES, SCOPE.fileId);
+    expect(again.rows).toHaveLength(2);
+    expect(again.selectedKeys.size).toBe(0);
+  });
+
   it("checks the pinned schema for every restored draft before creating an unopened out-of-range value", async () => {
     const storage = createMemoryStorage();
     const original = await editedCanonicalSession(["board"], storage);
@@ -909,6 +960,7 @@ describe("createStructuredEditSession", () => {
     expect(submitStructuredEdits.mock.calls[0][1].edits).toHaveLength(1);
     expect(session.rows.map((row) => row.propertyName)).toEqual(["compatible"]);
     expect(session.submitStatus).toMatch(/已提交变更请求/);
+    expect(session.selectedKeys.size).toBe(0);
   });
 
   it("stages canonical drafts through the repository and does not call legacy structured edits", async () => {

@@ -50,6 +50,7 @@ export type WorkbenchTaskDockProps = {
   getDraftCopyText: () => string | null;
   onReconfirmStaleDrafts: () => void;
   selectedDraftKeys: ReadonlySet<string>;
+  criticalSelectionLocked?: boolean;
   onToggleDraftKey: (key: string) => void;
   onDiscardDraft?: (key: string) => void;
   onDiscardAllDrafts?: () => void;
@@ -87,6 +88,7 @@ export function WorkbenchTaskDock({
   getDraftCopyText,
   onReconfirmStaleDrafts,
   selectedDraftKeys,
+  criticalSelectionLocked = false,
   onToggleDraftKey,
   onDiscardDraft,
   onDiscardAllDrafts,
@@ -108,6 +110,9 @@ export function WorkbenchTaskDock({
   onLocateConflict
 }: WorkbenchTaskDockProps) {
   const reasonId = useId();
+  const saveError = criticalSelectionLocked
+    ? "所选变更包含安全关键节点，你的角色没有修改它的权限。请取消勾选相关变更后再保存。"
+    : submitError;
   const [requestedPage, setPage] = useState(1);
   const listRef = useRef<HTMLUListElement>(null);
   const pendingError = useRef<number | null>(null);
@@ -233,7 +238,7 @@ export function WorkbenchTaskDock({
               <Button {...actionStyle("primary")} htmlType="button" onClick={onSubmitReview}>前往提交审核</Button>
             </section>
           ) : null}
-          {submitError ? <p role="alert">{submitError}</p> : null}
+          {saveError ? <p id={`${reasonId}-submit-error`} role="alert">{saveError}</p> : null}
           {hasEvidence ? <div className="configuration-workbench__task-actions">
             <strong>操作结果</strong>
             {onDismissOperationResults ? <Button {...actionStyle("outline")} htmlType="button" onClick={onDismissOperationResults}>关闭操作结果</Button> : null}
@@ -258,8 +263,10 @@ export function WorkbenchTaskDock({
               <div className="configuration-workbench__task-actions configuration-workbench__submit-actions">
                 <Button {...actionStyle("primary")} htmlType="button"
                   onClick={() => void onSubmitSelected()}
+                  aria-describedby={saveError ? `${reasonId}-submit-error` : undefined}
                   disabled={
                     !canEdit ||
+                    criticalSelectionLocked ||
                     submittingEdits ||
                     selectedDraftKeys.size === 0 ||
                     draftRecoveryStatus === "stale-base"

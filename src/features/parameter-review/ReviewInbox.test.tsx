@@ -32,6 +32,23 @@ function inbox(rows: ReviewInboxRow[] = [], search = "") {
 }
 
 describe("unified review inbox", () => {
+  it("does not rescan batch candidates while searching or clearing a large queue", () => {
+    const read = vi.fn();
+    const rows = Array.from({ length: 10000 }, (_, i) => ({ ...older, id: `q${i}`, title: i ? "电压" : "电流" }));
+    const candidates = rows.map(row => ({ ...initialState.changeRequests[0], get id() { read(); return row.id; } }));
+    const { container } = render(<ReviewInbox projectId="aurora" state={initialState} search="?legacyRequest=q0"
+      legacyRows={rows} renderLegacyDetail={() => null}
+      batch={{ candidates, selectedIds: new Set(["q0", "q1"]), renderSelection: () => null,
+        renderAll: () => null, renderActions: count => <output data-selected>{count}</output> }} />);
+    const search = screen.getByRole("searchbox", { name: "搜索审阅请求" });
+    read.mockClear();
+    for (const [value, count] of [["电流", "1"], ["电压", "1"], ["电", "2"], ["", "2"]]) {
+      fireEvent.change(search, { target: { value } });
+      expect(container.querySelector("[data-selected]")).toHaveTextContent(count);
+    }
+    expect(read).not.toHaveBeenCalled();
+  });
+
   it("updates only the toggled checkbox and reuses previews on select-all and keyboard navigation", () => {
     const rows = [older, newer];
     const candidates = rows.map(({ id }) => ({ ...initialState.changeRequests[0], id }));

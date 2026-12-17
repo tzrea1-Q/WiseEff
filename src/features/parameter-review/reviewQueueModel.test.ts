@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { initialState } from "@/infrastructure/mock/prototypeState";
 import type { ReviewInboxRow } from "./ReviewInbox";
 import { indexLegacyReviewParameters } from "./legacyReviewIndex";
-import { indexBatchSelection, indexReviewParameters, matchBatchRequests, reviewProjectLabels } from "./reviewQueueModel";
+import { indexBatchSelection, indexReviewParameters, reviewProjectLabels } from "./reviewQueueModel";
 
 const first = { ...initialState.parameters[0], id: "shared", projectId: "a", module: "充电" };
 const second = { ...first, projectId: "b" };
@@ -33,12 +33,28 @@ describe("review metadata lookups", () => {
 
   it("reuses unfiltered candidates and matches only legacy rows without parsing IDs", () => {
     const candidates = [{ id: "r1" }, { id: "r2" }, { id: "r3" }, { id: "r4" }];
-    expect(matchBatchRequests(candidates, null)).toBe(candidates);
-    expect(matchBatchRequests(candidates, [])).toEqual([]);
-    expect(matchBatchRequests(candidates, [
+    const index = indexBatchSelection(candidates);
+    const all = index.toggleAll(new Set());
+    expect(index.targets(all)).toEqual(candidates);
+    expect(index.forRows([]).targets(all)).toEqual([]);
+    const filtered = index.forRows([
       { kind: "source", id: "r1" }, { kind: "legacy", id: "r4" },
       { kind: "legacy", id: "r2\nr3" }, { kind: "legacy", id: "r2" }
-    ])).toEqual([candidates[1], candidates[3]]);
+    ]);
+    expect(filtered.targets(all)).toEqual([candidates[1], candidates[3]]);
+    expect(filtered.toggleAll(new Set(["r1"]))).toEqual(new Set(["r2", "r4"]));
+    expect(filtered.toggleAll(all)).toEqual(new Set());
+  });
+
+  it("counts each eligible request once even for repeated matching rows and IDs", () => {
+    const requests = [{ id: "a" }, { id: "b" }, { id: "a" }];
+    const selection = indexBatchSelection(requests).forRows([
+      { kind: "legacy", id: "a" }, { kind: "legacy", id: "a" }, { kind: "member", id: "b" }
+    ]);
+    const selected = selection.toggleAll(new Set());
+    expect(selection.size).toBe(2);
+    expect(selection.count(selected)).toBe(2);
+    expect(selection.targets(selected)).toEqual([requests[0], requests[2]]);
   });
 
   it("skips unrelated parameters and preserves first matching legacy records", () => {

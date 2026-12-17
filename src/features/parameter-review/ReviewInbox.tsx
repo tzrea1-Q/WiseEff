@@ -18,7 +18,7 @@ import { legacyModuleIdFromName } from "@/domain/modules/moduleTree";
 import { collectTreeFilterSelectedDescendantIds } from "@/domain/tree-filter/treeFilter";
 import { buildPowerManagementModuleTree } from "@/powerManagementConfig";
 import { presentError } from "@/infrastructure/http/presentError";
-import { buildReviewQueue, indexBatchSelection, indexReviewParameters, matchBatchRequests, reviewProjectLabels } from "./reviewQueueModel";
+import { buildReviewQueue, indexBatchSelection, indexReviewParameters, reviewProjectLabels } from "./reviewQueueModel";
 import type { ChangeRequest } from "@/domain/prototype/types";
 import { CanonicalMemberRemovalReviewPanel } from "./CanonicalMemberRemovalReviewPanel";
 import { CanonicalProjectValueReviewPanel } from "./CanonicalProjectValueReviewPanel";
@@ -71,7 +71,7 @@ type Props = Pick<PageProps, "runtimeMode" | "sessionPermissions" | "sessionRole
     candidates: ChangeRequest[];
     selectedIds: ReadonlySet<string>;
     renderSelection: (row: ReviewInboxRow, checked: boolean) => ReactNode;
-    renderAll: (requests: ChangeRequest[], selectedCount: number) => ReactNode;
+    renderAll: (total: number, selectedCount: number, toggle: (selected: ReadonlySet<string>) => Set<string>) => ReactNode;
     renderActions: (selectedCount: number, targets: () => ChangeRequest[]) => ReactNode;
   };
   renderRowTitle?: (row: ReviewInboxRow) => ReactNode;
@@ -393,17 +393,12 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
   // Selection spans every matching page, independent of the mounted window.
   const candidates = batch?.candidates;
   const selectedIds = batch?.selectedIds;
-  const matches = useMemo(() => view === "pending" && candidates
-    ? matchBatchRequests(candidates, visibleRows === scopedRows ? null : visibleRows) : [],
-  [candidates, scopedRows, view, visibleRows]);
-  // Clearing a filter returns to the original candidates. Keep their index
-  // independent of the short-lived search results.
-  const allSelection = useMemo(() => candidates && indexBatchSelection(candidates), [candidates]);
-  const selection = useMemo(() => matches === candidates && allSelection ? allSelection : indexBatchSelection(matches),
-    [matches, candidates, allSelection]);
+  const allSelection = useMemo(() => indexBatchSelection(view === "pending" && candidates ? candidates : []), [candidates, view]);
+  const selection = useMemo(() => !allSelection.size || visibleRows === scopedRows
+    ? allSelection : allSelection.forRows(visibleRows), [allSelection, visibleRows, scopedRows]);
   const checkedCount = useMemo(() => selectedIds?.size ? selection.count(selectedIds) : 0, [selection, selectedIds]);
-  const renderRowSelection = matches.length ? batch?.renderSelection : undefined;
-  const selectAll = matches.length ? batch?.renderAll(matches, checkedCount) : null;
+  const renderRowSelection = selection.size ? batch?.renderSelection : undefined;
+  const selectAll = selection.size ? batch?.renderAll(selection.size, checkedCount, selection.toggleAll) : null;
   useEffect(() => {
     onLegacySelect?.(selected?.kind === "legacy" ? selected.id : null, view);
   }, [selected?.id, selected?.kind, view, projectId, state.currentUserId, onLegacySelect]);
@@ -430,7 +425,7 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
   const selectRequest = useCallback((id: string | null) => {
     if (id) selectAt(visibleRows.findIndex(row => row.id === id && row.kind !== "legacy"));
   }, [selectAt, visibleRows]);
-  const changeContext = (key: "view" | "type", value: string) => {
+  const changeContext = useCallback((key: "view" | "type", value: string) => {
     if (interactionBusy) return;
     const next = new URLSearchParams(query);
     next.set(key, value);
@@ -438,7 +433,8 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
     setFilters({});
     if (key === "view") setAssignedOnly(false);
     writeQuery(next);
-  };
+  }, [interactionBusy, query, writeQuery]);
+  const changeType = useCallback((value: string) => changeContext("type", value), [changeContext]);
   const changed = () => {
     setRefresh((version) => version + 1);
     setDetailRefresh((version) => version + 1);
@@ -495,7 +491,7 @@ export function ReviewInbox({ projectId, projectIds, canReviewProjectIds, reposi
           disabled={interactionBusy} onToggle={() => setFiltersOpen((open) => !open)} />
         {filtered || reading || incomplete ? <span className="review-inbox__count" role="status">{reading ? "正在加载…" : incomplete ? "部分结果" : `${visibleRows.length} 项 / ${scopedRows.length} 项`}</span> : null}
         <fieldset id={`${tabsId}-filters`} className="review-inbox__column-filters" disabled={interactionBusy} hidden={!filtersOpen}>
-          {filtersOpen && <ReviewQueueFilters rows={scopedRows} type={type} onType={value => changeContext("type", value)}
+          {filtersOpen && <ReviewQueueFilters rows={scopedRows} type={type} onType={changeType}
             projectId={projectId} projectLabel={projectIds ? undefined : projectLabels?.option}
             moduleNodes={moduleOptions?.moduleNodes ?? []} mineOnly={mineOnly} disabled={interactionBusy}
             filters={filters} setFilters={setFilters} />}

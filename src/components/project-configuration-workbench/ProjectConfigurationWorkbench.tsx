@@ -42,9 +42,8 @@ import { actionStyle } from "@/components/design-system/actionStyle";
 import { WorkbenchDriverDiscovery } from "./WorkbenchDriverDiscovery";
 import { SectionEmpty, SectionError, SectionSkeleton } from "@/components/common/SectionState";
 import { WorkbenchCandidateList, useWorkbenchCandidates } from "./WorkbenchCandidateList";
-import { WorkbenchPropertyDefinitionContent, useWorkbenchPropertyDefinition } from "./WorkbenchPropertyDefinition";
-import { validateDtsValueAgainstSchema } from "@/domain/dts/dtsValueSchema";
-import { validateDtsValue } from "@/domain/dts/dtsValueClient";
+import { WorkbenchPropertyDefinitionContent } from "./WorkbenchPropertyDefinition";
+import { useWorkbenchPropertyEditor, useWorkbenchStructuredDrafts } from "./useWorkbenchStructuredDrafts";
 import { useToast } from "@/components/common/toast/ToastProvider";
 import { presentError } from "@/infrastructure/http/presentError";
 import type { AuditEventListResponse, ListAuditEventsParams } from "@/domain/audit/types";
@@ -60,8 +59,6 @@ import { WorkbenchCanonicalConflictDecision } from "./WorkbenchCanonicalConflict
 import { WorkbenchSourceRollbackDialog } from "./WorkbenchSourceRollbackDialog";
 import type { createCanonicalBatchRollbackClient } from "@/infrastructure/http/canonicalBatchRollbackClient";
 import { WorkbenchShellChrome } from "./WorkbenchShellChrome";
-import { isCriticalDtsNodePath } from "@/components/parameters/dtsCriticalPath";
-import type { StructuredValueChange } from "@/components/parameters/StructuredValueEditor";
 import { buildUnifiedDiff } from "./workbenchInspectorModel";
 import { useWorkbenchPanels } from "./useWorkbenchPanels";
 import { summarizeWorkbenchSources } from "./workbenchSourceWorkflowModel";
@@ -86,12 +83,6 @@ import {
   formatWorkbenchPath,
   type PendingConfirmation
 } from "./workbenchShellHelpers";
-import {
-  sessionDraftKey
-} from "@/application/project-configuration/sessionDrafts";
-import {
-  type SessionDraftScope
-} from "@/application/project-configuration/sessionDraftStorage";
 import { useStructuredEditSession } from "@/application/project-configuration/useStructuredEditSession";
 import { useCandidateVersionFlow } from "@/application/project-configuration/useCandidateVersionFlow";
 import { useReleaseBaselineSession } from "@/application/project-configuration/useReleaseBaselineSession";
@@ -333,26 +324,11 @@ function WorkbenchSession({
   const [lastVisibleLine, setLastVisibleLine] = useState<number | null>(null);
   const [restoredScrollLine, setRestoredScrollLine] = useState<number | null>(null);
   const [tasksOpen, setTasksOpen] = useState(false);
-  const sessionDraftStorage = draftStorage ?? localStorage;
-  const {
-    session: structuredEditSession,
-    drafts: sessionDrafts,
-    selectedKeys: selectedDraftKeys,
-    reason: submitReason,
-    recoveryStatus: draftRecoveryStatus,
-    validateStatus,
-    submitError,
-    submitStatus,
-    storageError,
-    stagedDrafts,
-    submitting: submittingEdits,
-    rows: sessionDraftRows,
-    isDirty: sessionDraftsDirty,
-    isStaleBase: staleDraftLocked
-  } = useStructuredEditSession({
-    storage: sessionDraftStorage,
+  const edits = useStructuredEditSession({
+    storage: draftStorage ?? localStorage,
     onDraftsRecovered: () => setTasksOpen(true)
   });
+  const { session: structuredEditSession, isDirty: sessionDraftsDirty } = edits;
   const [narrowViewport, setNarrowViewport] = useState(false);
   const [findNextToken, setFindNextToken] = useState(0);
   const [focusLineOverride, setFocusLineOverride] = useState<number | null>(null);
@@ -1136,85 +1112,19 @@ function WorkbenchSession({
     ]
   );
 
-  const selectedStructureNode = selectedNodePath === null ? null : structureIndex.byPath(selectedNodePath) ?? null;
-  const selectedStructureProperty = useMemo(() => {
-    if (!selectedStructureNode || !selectedPropertyName) return null;
-    return selectedStructureNode.properties.find((item) => item.name === selectedPropertyName) ?? null;
-  }, [selectedPropertyName, selectedStructureNode]);
-
-  useEffect(() => {
-    if (selectedMember?.fileId) {
-      structuredEditSession.setStructure(structureNodes, selectedMember.fileId);
-      return;
-    }
-    structuredEditSession.setStructure([], "");
-  }, [selectedMember?.fileId, structureNodes, structuredEditSession]);
-
-  const sessionChangeMarkers = useMemo(
-    () =>
-      sessionDraftRows
-        .filter((row) => row.startLine != null)
-        .map((row) => ({
-          propertyIdentity: row.identity,
-          startLine: row.startLine as number
-        })),
-    [sessionDraftRows]
-  );
-
-  const criticalLocked =
-    Boolean(selectedStructureNode) &&
-    !canEditCritical &&
-    isCriticalDtsNodePath(selectedStructureNode!.nodePath);
-  const editorLocked = !canEdit || selectedSourceReadOnly || criticalLocked || staleDraftLocked;
-
-  const activePropertyDraftKey =
-    selectedMember && selectedStructureNode && selectedStructureProperty
-      ? sessionDraftKey({
-          fileId: selectedMember.fileId,
-          nodePath: selectedStructureNode.nodePath,
-          propertyName: selectedStructureProperty.name
-        })
-      : null;
-  const activePropertyDraft = activePropertyDraftKey
-    ? sessionDrafts[activePropertyDraftKey]
-    : undefined;
-
-  const propertyDefinition = useWorkbenchPropertyDefinition({
-    projectId: project.id, revisionId: revisionGate.selectedRevisionId,
-    fileId: selectedMember?.fileId ?? null, nodePath: selectedStructureNode?.nodePath ?? null,
-    propertyName: selectedStructureProperty?.name ?? null,
-    topologyRepository, catalogRepository: memberRemovalRepository
+  const draftTarget = {
+    projectId: project.id, revisionId: revisionGate.selectedRevisionId, member: selectedMember,
+    editable: canEdit && !selectedSourceReadOnly, canEditCritical, topologyRepository, catalogRepository: memberRemovalRepository
+  };
+  const structuredDrafts = useWorkbenchStructuredDrafts({
+    edits, target: draftTarget, workspace, dtsRepository,
+    userId: currentUserId, organizationId: resolvedOrganizationId, configSetId: selectedConfigSetId
   });
-  const valueShape = propertyDefinition.detail?.valueShape;
-  const propertyValueSchema = valueShape && typeof valueShape === "object" && "schema" in valueShape ? valueShape.schema : undefined;
-
-  // A late definition response revalidates the same draft, never replaces its input.
-  useEffect(() => {
-    if (propertyDefinition.status !== "ready" || !activePropertyDraft || !selectedMember || !selectedStructureNode || !selectedStructureProperty || activePropertyDraft.editorState || activePropertyDraft.present === false) return;
-    const syntax = validateDtsValue(activePropertyDraft.rawText, selectedStructureProperty.name);
-    const error = syntax.error ?? validateDtsValueAgainstSchema(selectedStructureProperty.name, activePropertyDraft.rawText, propertyValueSchema);
-    const valid = syntax.valid && !error;
-    if (activePropertyDraft.valid === valid && activePropertyDraft.error === error) return;
-    structuredEditSession.change({ fileId: selectedMember.fileId, nodePath: selectedStructureNode.nodePath, propertyName: selectedStructureProperty.name }, {
-      ...activePropertyDraft, valid, error
-    });
-  }, [activePropertyDraft, propertyDefinition.status, propertyValueSchema, selectedMember, selectedStructureNode, selectedStructureProperty, structuredEditSession]);
-
-  const sessionDraftScope = useMemo<SessionDraftScope | null>(() => {
-    if (!currentUserId || !resolvedOrganizationId || !selectedConfigSetId || !selectedMemberFileId || !selectedMemberVersionId) return null;
-    return {
-      userId: currentUserId,
-      organizationId: resolvedOrganizationId,
-      projectId: project.id,
-      configSetId: selectedConfigSetId,
-      fileId: selectedMemberFileId,
-      baseVersionId: selectedMemberVersionId
-    };
-  }, [currentUserId, project.id, resolvedOrganizationId, selectedConfigSetId, selectedMemberFileId, selectedMemberVersionId]);
-
-  useEffect(() => {
-    void structuredEditSession.hydrate(sessionDraftScope);
-  }, [sessionDraftScope, structuredEditSession]);
+  const { definition: propertyDefinition, inspectorProps } = useWorkbenchPropertyEditor({
+    edits, target: draftTarget, propertyName: selectedPropertyName,
+    node: selectedNodePath === null ? null : structureIndex.byPath(selectedNodePath) ?? null
+  });
+  const { selectedStructureProperty } = inspectorProps;
 
   const handleSelectReadinessIssue = useCallback(
     (issue: DtsReleaseReadinessIssue) => {
@@ -1243,76 +1153,6 @@ function WorkbenchSession({
     setTasksOpen(true);
   }, [structuredEditSession]);
 
-  const handleStructuredValueChange = useCallback(
-    (next: StructuredValueChange) => {
-      if (
-        !selectedMember ||
-        !selectedStructureNode ||
-        !selectedStructureProperty ||
-        editorLocked
-      ) {
-        return;
-      }
-      structuredEditSession.change(
-        {
-          fileId: selectedMember.fileId,
-          nodePath: selectedStructureNode.nodePath,
-          propertyName: selectedStructureProperty.name
-        },
-        {
-          rawText: next.rawText,
-          normalizedValue: next.normalizedValue,
-          valid: next.valid,
-          ...(next.error ? { error: next.error } : {}),
-          ...(typeof next.present === "boolean" ? { present: next.present } : {}),
-          ...(next.editorState ? { editorState: next.editorState } : {})
-        }
-      );
-    },
-    [
-      editorLocked,
-      selectedMember,
-      selectedStructureNode,
-      selectedStructureProperty,
-      structuredEditSession
-    ]
-  );
-
-  const handleSubmitSelected = useCallback(async () => {
-    if (!selectedMember || selectedSourceReadOnly || !canEdit || submittingEdits) return;
-    try {
-      await structuredEditSession.submit({
-        projectId: project.id,
-        fileId: selectedMember.fileId,
-        fileName: selectedMember.fileName,
-        dtsRepository,
-        catalogRepository: topologyRepository,
-        definitionRepository: memberRemovalRepository,
-        revisionId: revisionGate.selectedRevisionId,
-        configSetId: selectedConfigSet?.id
-      });
-      workspaceLoadSession.retryMembers();
-      workspaceLoadSession.retryStructure();
-      workspaceLoadSession.retrySource();
-      workspaceLoadSession.retryFiles();
-    } catch {
-      // submitError is projected from the session snapshot
-    }
-  }, [
-    canEdit,
-    dtsRepository,
-    memberRemovalRepository,
-    project.id,
-    revisionGate.selectedRevisionId,
-    selectedConfigSet,
-    selectedMember,
-    selectedSourceReadOnly,
-    structuredEditSession,
-    submittingEdits,
-    topologyRepository,
-    workspaceLoadSession
-  ]);
-
   const unifiedDiffText = useMemo(() => {
     if (canvasMode !== "unified-diff" || !historySourceAvailable) return "";
     const versionNumber = fileVersions.find(version => version.id === historyVersionId)?.versionNumber;
@@ -1322,13 +1162,10 @@ function WorkbenchSession({
 
   const taskDock = (
       <WorkbenchTaskDock
-        key={JSON.stringify(sessionDraftScope)}
+        key={JSON.stringify(structuredDrafts.scope)}
+        {...structuredDrafts.taskProps}
         tasksOpen={tasksOpen}
-        onTasksOpenChange={(open) => {
-          setTasksOpen(open);
-        }}
-        sessionDraftRows={sessionDraftRows}
-        storageError={storageError}
+        onTasksOpenChange={setTasksOpen}
         onLocateDraft={(row) => {
           setTasksOpen(false);
           selectStructureTarget(row.fileId, row.nodePath, row.propertyName, true);
@@ -1340,28 +1177,9 @@ function WorkbenchSession({
         syncConflicts={syncConflicts}
         showConflictArbitration={false}
         autoLocateConflicts={contentTab !== "conflicts"}
-        draftRecoveryStatus={draftRecoveryStatus}
-        getDraftCopyText={structuredEditSession.copyText}
-        onDiscardDraft={(key) => structuredEditSession.discard(key)}
-        onDiscardAllDrafts={() => structuredEditSession.discard()}
         onReconfirmStaleDrafts={handleReconfirmStaleDrafts}
-        selectedDraftKeys={selectedDraftKeys}
-        onToggleDraftKey={(key) => {
-          const next = new Set(selectedDraftKeys);
-          if (next.has(key)) next.delete(key);
-          else next.add(key);
-          structuredEditSession.selectSubset(next);
-        }}
-        submitReason={submitReason}
-        onSubmitReasonChange={(value) => structuredEditSession.setReason(value)}
         canEdit={canEdit}
-        onSubmitSelected={handleSubmitSelected}
-        submittingEdits={submittingEdits}
-        validateStatus={validateStatus}
-        submitStatus={submitStatus}
-        stagedDrafts={stagedDrafts}
         onSubmitReview={() => onNavigate(`/parameters?project=${encodeURIComponent(project.id)}`)}
-        submitError={submitError}
         projectId={project.id}
         fileRepository={fileRepository}
         sourceWorkflowByFileId={sourceWorkflowByFileId}
@@ -1408,9 +1226,7 @@ function WorkbenchSession({
                 }} />}
               propertyDefinition={selectedStructureProperty ? <WorkbenchPropertyDefinitionContent state={propertyDefinition}
                 propertyName={selectedStructureProperty.name} organizationId={resolvedOrganizationId ?? undefined} /> : null}
-              propertyValueSchema={propertyValueSchema}
-              draftStorageError={storageError}
-              onDiscardPropertyDraft={() => { if (activePropertyDraftKey) structuredEditSession.discard(activePropertyDraftKey); }}
+              {...inspectorProps}
               onOpenDrafts={() => setTasksOpen(true)}
               onRetryVersions={() => setVersionsReloadToken((value) => value + 1)}
               baselines={configBaselines}
@@ -1495,13 +1311,6 @@ function WorkbenchSession({
               onDownloadVersion={(version) => void handleDownloadVersion(version)}
               onRequestRollbackVersion={handleRequestRollbackVersion}
               downloadMessage={downloadMessage}
-              selectedStructureNode={selectedStructureNode}
-              selectedStructureProperty={selectedStructureProperty}
-              activePropertyDraft={activePropertyDraft}
-              editorLocked={editorLocked}
-              criticalLocked={criticalLocked}
-              staleDraftLocked={staleDraftLocked}
-              onStructuredValueChange={handleStructuredValueChange}
               revisionGate={
                 topologyRepository ? (
                   <WorkbenchRevisionGate
@@ -1651,7 +1460,7 @@ function WorkbenchSession({
             structureNavigationError={structureNavigationError}
             selectedNodePath={selectedNodePath}
             selectedPropertyName={selectedPropertyName}
-            sessionDrafts={sessionDrafts}
+            sessionDrafts={edits.drafts}
             onSelectStructureTarget={selectStructureTarget}
             canAdmin={canAdmin}
             filesLoading={filesLoading}
@@ -1726,7 +1535,7 @@ function WorkbenchSession({
             findQuery={findQuery}
             findNextToken={findNextToken}
             onVisibleLineChange={handleVisibleLineChange}
-            sessionChangeMarkers={sessionChangeMarkers}
+            sessionChangeMarkers={structuredDrafts.markers}
           /> : null}
         {contentTab === "conflicts" ? (
           <div className="configuration-workbench__conflicts" aria-label="冲突处理">

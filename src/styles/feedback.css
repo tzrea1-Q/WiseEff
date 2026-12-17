@@ -178,13 +178,6 @@
   line-height: 1.55;
 }
 
-.feedback-screenshot-preview.has-image {
-  display: block;
-  min-height: 0;
-  background: #0f1d2c;
-  border-style: solid;
-}
-
 .feedback-screenshot-preview img {
   display: block;
   width: 100%;

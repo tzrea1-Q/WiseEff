@@ -60,7 +60,7 @@
 
 .project-topology-workspace__publish-block ul {
   margin: var(--space-1) 0 0;
-  padding-left: 1.25rem;
+  padding-left: var(--space-list-indent);
 }
 
 .workbench-diagnostics {
@@ -110,7 +110,7 @@
 .workbench-diagnostics__dangling-list,
 .workbench-diagnostics__other {
   margin: var(--space-2) 0 0;
-  padding-left: 1.25rem;
+  padding-left: var(--space-list-indent);
 }
 
 .workbench-diagnostics__dangling-list {

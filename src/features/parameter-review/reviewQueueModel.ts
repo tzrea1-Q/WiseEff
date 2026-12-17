@@ -4,34 +4,47 @@ import type { ReviewInboxRow } from "./ReviewInbox";
 
 type Parameter = PrototypeState["parameters"][number];
 
-// Approval order comes from the authorized requests, not the queue's date sort.
-// An unfiltered pending view already contains every candidate.
-export function matchBatchRequests<T extends { id: string }>(
-  candidates: T[], filtered: readonly Pick<ReviewInboxRow, "id" | "kind">[] | null
-) {
-  if (!filtered || !candidates.length) return candidates;
-  const ids = new Set<string>();
-  for (const row of filtered) if (row.kind === "legacy") ids.add(row.id);
-  return candidates.filter(request => ids.has(request.id));
-}
-
-// Reuse the index while individual boxes change. Resolve the ordered list only
-// when the user opens the confirmation, from the same filtered snapshot.
-export function indexBatchSelection<T extends { id: string }>(matches: readonly T[]) {
+// The candidate index belongs to one authorized snapshot. Intersect matching
+// rows with its IDs while typing. Only a confirmation needs the request order.
+export function indexBatchSelection<T extends { id: string }>(candidates: readonly T[]) {
   const counts = new Map<string, number>();
-  for (const { id } of matches) counts.set(id, (counts.get(id) ?? 0) + 1);
-  return {
-    has: (id: string) => counts.has(id),
-    count(selected: ReadonlySet<string>) {
+  for (const { id } of candidates) counts.set(id, (counts.get(id) ?? 0) + 1);
+
+  function selection(matches: ReadonlyMap<string, number>, size: number) {
+    function count(selected: ReadonlySet<string>) {
       let total = 0;
-      if (selected.size < counts.size) {
-        for (const id of selected) total += counts.get(id) ?? 0;
+      if (selected.size < matches.size) {
+        for (const id of selected) total += matches.get(id) ?? 0;
       } else {
-        for (const [id, count] of counts) if (selected.has(id)) total += count;
+        for (const [id, amount] of matches) if (selected.has(id)) total += amount;
       }
       return total;
-    },
-    targets: (selected: ReadonlySet<string>) => matches.filter(request => selected.has(request.id))
+    }
+    return {
+      size, count,
+      has: (id: string) => matches.has(id),
+      toggleAll: (selected: ReadonlySet<string>) =>
+        count(selected) === size ? new Set<string>() : new Set(matches.keys()),
+      targets: (selected: ReadonlySet<string>) =>
+        candidates.filter(request => matches.has(request.id) && selected.has(request.id))
+    };
+  }
+
+  const all = selection(counts, candidates.length);
+  return {
+    ...all,
+    forRows(rows: readonly Pick<ReviewInboxRow, "id" | "kind">[]) {
+      const matches = new Map<string, number>();
+      let size = 0;
+      for (const { id, kind } of rows) {
+        if (kind !== "legacy" || matches.has(id)) continue;
+        const amount = counts.get(id);
+        if (!amount) continue;
+        matches.set(id, amount);
+        size += amount;
+      }
+      return size === candidates.length ? all : selection(matches, size);
+    }
   };
 }
 
@@ -86,7 +99,7 @@ export function indexReviewParameters(parameters: readonly Parameter[], scope?: 
 }
 
 const searchProfile: SearchProfile<ReviewInboxRow> = { fields: [
-  { name: "request", weight: 5, getValues: (row) => [row.id, row.title, row.objectLabel, row.changeSummary] },
+  { name: "request", weight: 5, getValues: (row) => [row.title, row.id, row.objectLabel, row.changeSummary] },
   { name: "context", weight: 2, getValues: (row) => [row.project, row.module, row.submitter, row.assignedTo, row.status] }
 ] };
 
@@ -121,6 +134,7 @@ export function buildReviewQueue(rows: ReviewInboxRow[], view: ReviewInboxRow["v
   return (text: string) => {
     if (!text.trim()) return ordered;
     index ??= createOrderedFilter(ordered, searchProfile);
-    return index(text);
+    const matches = index(text);
+    return matches.length === ordered.length ? ordered : matches;
   };
 }

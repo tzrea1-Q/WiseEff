@@ -17,6 +17,8 @@ export type PersistedSessionDraftBucket = {
   /** Property-keyed patches only — never full DTS source text. */
   drafts: Record<string, SessionPropertyDraft>;
   selectedKeys: string[];
+  /** Older v1 writers used an empty list to mean the default selection. */
+  selectionEmpty?: true;
   reason: string;
   updatedAt: string;
 };
@@ -83,6 +85,7 @@ function parseBucket(value: unknown): PersistedSessionDraftBucket | null {
     scope: { ...value.scope },
     drafts,
     selectedKeys: value.selectedKeys.filter((item): item is string => typeof item === "string"),
+    ...(value.selectionEmpty === true ? { selectionEmpty: true } : {}),
     reason: value.reason,
     updatedAt: value.updatedAt
   };
@@ -161,6 +164,7 @@ export function upsertSessionDraftBucket(
       scope: { ...bucket.scope },
       drafts: { ...bucket.drafts },
       selectedKeys: [...bucket.selectedKeys],
+      ...(bucket.selectionEmpty ? { selectionEmpty: true } : {}),
       reason: bucket.reason,
       updatedAt: bucket.updatedAt
     });
