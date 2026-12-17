@@ -1,6 +1,7 @@
 import type { Queryable } from "../../shared/database/client";
+import type { ProjectMemberRoleId } from "../auth/types";
 
-export type ProjectMemberRoleId = "hardware-user" | "software-user" | "hardware-committer" | "software-committer";
+export type { ProjectMemberRoleId };
 export type ProjectMemberDto = {
   userId: string;
   name: string;

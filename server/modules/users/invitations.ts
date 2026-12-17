@@ -25,7 +25,9 @@ async function membershipPresets(tx: Queryable, organizationId: string, input: P
   const teams = (await tx.query<{ id: string; name: string }>("select id,name from public.organization_teams where organization_id=$1 and id=any($2::text[]) order by id for share", [organizationId, input.teamIds])).rows;
   const projects = (await tx.query<{ id: string; name: string }>("select id,name from public.projects where organization_id=$1 and id=any($2::text[]) order by id for share", [organizationId, input.projects.map((item) => item.projectId)])).rows;
   if (teams.length !== input.teamIds.length || projects.length !== input.projects.length) throw new ApiError("CONFLICT", "邀请预设的团队或项目已删除、移动或不属于当前组织，请管理员修正并重新生成邀请。");
-  return { teams, projects: projects.map((project) => ({ projectId: project.id, name: project.name, roles: input.projects.find((item) => item.projectId === project.id)!.roles })) };
+  // Validated pre-upgrade edit presets and new invitations carry the same grant.
+  // A preset never writes to the project's review or merge bindings.
+  return { teams, projects: projects.map(project => ({ projectId: project.id, name: project.name, roles: ["parameter-editor"] })) };
 }
 
 async function currentGrantor(tx: Queryable, userId: string | null, organizationId: string, roles: BackendRoleId[]) {
@@ -107,7 +109,7 @@ export async function acceptOrganizationInvitation(db: Database, token: string, 
         teamIds: invitation.teams.map((team) => team.id), projects: invitation.projects.map(({ projectId, roles }) => ({ projectId, roles })) });
       if (!presetInput.success) throw new ApiError("CONFLICT", "邀请预设的角色或目标已不可用，请管理员修正并重新生成邀请。");
       await currentGrantor(tx, invitation.createdByUserId, invitation.organizationId, invitation.roles);
-      await membershipPresets(tx, invitation.organizationId, presetInput.data);
+      const presets = await membershipPresets(tx, invitation.organizationId, presetInput.data);
       // now() is fixed at BEGIN, including time spent waiting for a competing consumer or role change.
       if (!(await tx.query<{ valid: boolean }>("select expires_at>clock_timestamp() as valid from public.organization_invitations where id=$1", [invitation.id])).rows[0]?.valid) throw new ApiError("CONFLICT", "邀请已过期，请联系管理员重新生成。");
       const existing = await tx.query<{ organization_id: string }>("select u.organization_id from public.users u join public.user_password_credentials c on c.user_id=u.id where lower(c.username)=lower($1)", [input.username]);
@@ -116,9 +118,9 @@ export async function acceptOrganizationInvitation(db: Database, token: string, 
       await insertPasswordCredential(tx, { userId: user.id, username: input.username, passwordHash });
       await updateOrganizationRoles(tx, { organizationId: invitation.organizationId, userId: user.id, roles: invitation.roles });
       await tx.query("insert into public.organization_team_members(team_id,organization_id,user_id) select unnest($1::text[]),$2,$3", [invitation.teams.map((team) => team.id), invitation.organizationId, user.id]);
-      for (const project of invitation.projects) await tx.query("insert into public.project_members(organization_id,project_id,user_id,roles) values($1,$2,$3,$4)", [invitation.organizationId, project.projectId, user.id, project.roles]);
+      for (const project of presets.projects) await tx.query("insert into public.project_members(organization_id,project_id,user_id,roles) values($1,$2,$3,$4)", [invitation.organizationId, project.projectId, user.id, project.roles]);
       await tx.query("update public.organization_invitations set status='accepted',accepted_user_id=$2,accepted_at=now() where id=$1", [invitation.id, user.id]);
-      await writeAuditEventInTx(asAuditTx(tx), createUserInvocation(await getAuthContext(tx, user.id)), { requestId }, { app: "user-governance", kind: "organization-invitation", action: "accept", severity: "Medium", projectId: null, targetType: "invitation", targetId: invitation.id, metadata: { invitedByUserId: invitation.createdByUserId, roles: invitation.roles, teams: invitation.teams, projects: invitation.projects } });
+      await writeAuditEventInTx(asAuditTx(tx), createUserInvocation(await getAuthContext(tx, user.id)), { requestId }, { app: "user-governance", kind: "organization-invitation", action: "accept", severity: "Medium", projectId: null, targetType: "invitation", targetId: invitation.id, metadata: { invitedByUserId: invitation.createdByUserId, roles: invitation.roles, ...presets } });
       return { userId: user.id, organizationId: invitation.organizationId };
     });
   } catch (error) {

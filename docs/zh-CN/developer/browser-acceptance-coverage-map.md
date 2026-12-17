@@ -123,7 +123,7 @@
 - `BRIDGE-TOOLS-001`：Bridge 已连接但 `tools.adb.available: false` 时，Step ③ 显示缺少 ADB 与 **安装调试工具** CTA（非「Bridge 未安装」）。覆盖：`src/NodeDebuggingPage.test.tsx`。
 - `PARAM-HOME-001`：PC 1440×900 下，`/parameter-home` 通过 `ParameterDashboardRepository` 加载 summary/hotspots API 数据，支持页面内时间窗口与热榜维度切换，并保持现有 Xiaoze 悬浮球不遮挡 dashboard 内容（`e2e/acceptance/parameter-home.acceptance.spec.ts`）。
 - `PARAM-ADMIN-003`：PC 1440×900 下，Admin 项目 DataTable 在 URL 的 `q`/`status`/`sort` 经刷新、`popstate`、后退与前进后保持，支持搜索/筛选/排序、分页、键盘进入行及隔离的编辑/删除操作，页面不横向溢出。自动化见 `e2e/acceptance/parameter-admin-projects.acceptance.spec.ts`。
-- `PROJ-REVIEW-ROLES-001`：Admin 在 `/parameter-admin/projects/:projectId/review-roles` 配置项目审核工作流角色（`hardware-committer`、`software-committer`、`software-user`），支持深链访问、搜索与确认保存。自动化见 `e2e/acceptance/project-review-roles.acceptance.spec.ts`。
+- `PROJ-REVIEW-ROLES-001`：管理员通过 `/parameter-admin/projects/:projectId/review-roles` 深链进入项目权限，搜索成员并确认变更硬件审核权限和软件权限。单元测试覆盖冲突处理和仅重试未保存的修改。自动化见 `e2e/acceptance/project-review-roles.acceptance.spec.ts`、`src/features/organization/ProjectPermissionDialog.test.tsx`、`server/modules/users/projectWorkflowRoles.integration.test.ts`。
 - `PROJ-REVIEW-READINESS-001`：参数工作台检测三个角色池完备性；角色缺失时精准阻止提交并保留草稿，为 Admin 显示配置入口，非 Admin 提示联系管理员。自动化见 `e2e/acceptance/project-review-roles.acceptance.spec.ts`。
 - `PARAM-INIT-WIZARD-001` 选择来源和参数，确认后在同一事务中完成创建与复制。见 `e2e/acceptance/issue902-canonical-initialization.acceptance.spec.ts`。
 - `PARAM-INIT-EMPTY-001` 创建空项目，验证项目直接在研、没有绑定和初始化审批。见 `e2e/acceptance/organization-project-scope.acceptance.spec.ts`。

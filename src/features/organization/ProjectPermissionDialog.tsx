@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Button, Checkbox } from "antd";
-import { roleLabels } from "@/UserPermissionsPage";
+import { Button } from "antd";
+import { X } from "lucide-react";
 import { requestSettingsLeave } from "@/application/settingsFormNavigation";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { ModalDialog } from "@/components/common/ModalDialog";
@@ -9,39 +9,44 @@ import { SelectControl } from "@/components/common/SelectControl";
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
 import { SettingsLeaveGuard } from "@/components/layout/SettingsFormPage";
-import { projectWorkflowRoleLabels, type UserAccount } from "@/domain/users/types";
+import { permissionLabels, projectPermissions, sameProjectPermissions, type ProjectPermissions } from "@/domain/users/projectPermissions";
+import type { UserAccount } from "@/domain/users/types";
 import { presentError } from "@/infrastructure/http/presentError";
-import type { ProjectMember, ProjectMemberRoleId, ProjectWorkflowRoleBindingItem, ProjectWorkflowRoleId } from "@/infrastructure/http/userGovernanceClient";
+import type { ProjectMember, ProjectWorkflowRoleBindingItem, ProjectWorkflowRoleId } from "@/infrastructure/http/userGovernanceClient";
 import type { ProjectMembershipClient } from "./OrganizationProjectsPanel";
+import { ProjectPermissionFields } from "./ProjectPermissionFields";
 
-const editors: ProjectMemberRoleId[] = ["hardware-user", "hardware-committer", "software-user", "software-committer"];
-const reviewers: ProjectWorkflowRoleId[] = ["hardware-committer", "software-committer", "software-user"];
 type Duties = Map<string, ProjectWorkflowRoleBindingItem>;
 export type PermissionTarget = { member?: ProjectMember; duty?: ProjectWorkflowRoleId };
+export type ProjectPermissionClient = Pick<ProjectMembershipClient, "getProjectMembers" | "getProjectWorkflowRoleBindings" | "updateProjectMember" | "listUsers">;
 type Draft = {
   person: ProjectMember;
-  edits: ProjectMemberRoleId[];
-  review: ProjectWorkflowRoleId[];
-  savedReview: ProjectWorkflowRoleId[];
+  permissions: ProjectPermissions;
+  expectedPermissions: ProjectPermissions;
 };
 
-function different<T>(a: T[], b: T[]) {
-  return a.length !== b.length || a.some(value => !b.includes(value));
+function changed({ permissions, expectedPermissions }: Draft) {
+  return !sameProjectPermissions(permissions, expectedPermissions);
 }
-function toggle<T>(values: T[], value: T) {
-  return values.includes(value) ? values.filter(item => item !== value) : [...values, value];
+function grantsInactiveMember({ person, permissions, expectedPermissions }: Draft) {
+  return !person.isActive && ((permissions.editAll && !expectedPermissions.editAll)
+    || (permissions.hardwareReview && !expectedPermissions.hardwareReview)
+    || (permissions.software === "review" && expectedPermissions.software !== "review")
+    || (permissions.software === "merge" && expectedPermissions.software === "none"));
 }
-function changed(draft: Draft) {
-  return different(draft.edits, draft.person.roles) || different(draft.review, draft.savedReview);
+function describePermissions(value: ProjectPermissions) {
+  return permissionLabels(value).join("、") || "无";
 }
 function initial(person: ProjectMember, duties: Duties | null, duty?: ProjectWorkflowRoleId): Draft {
-  const savedReview = duties?.get(person.userId)?.roles ?? [];
-  const review = duty && person.isActive && !savedReview.includes(duty) ? [...savedReview, duty] : savedReview;
-  return { person, edits: person.roles, review, savedReview };
+  const roles = duties?.get(person.userId)?.roles ?? [];
+  const expectedPermissions = projectPermissions(person.roles, roles);
+  const permissions = duty && person.isActive && duties ? projectPermissions(person.roles, [...roles, duty]) : expectedPermissions;
+  return { person, permissions, expectedPermissions };
 }
 
 export function ProjectPermissionDialog({ client, projectId, projectName, target, roster, duties, onMembers, onDuties, onClose }: {
-  client: ProjectMembershipClient; projectId: string; projectName: string; target: PermissionTarget;
+  client: ProjectPermissionClient;
+  projectId: string; projectName: string; target: PermissionTarget;
   roster: Map<string, ProjectMember>; duties: Duties | null;
   onMembers: (members: ProjectMember[]) => void; onDuties: (next: Duties) => void; onClose: () => void;
 }) {
@@ -65,11 +70,13 @@ export function ProjectPermissionDialog({ client, projectId, projectName, target
 
   const current = drafts.get(userId);
   const changes = [...drafts.values()].filter(changed);
+  const blocked = changes.find(grantsInactiveMember);
   const update = (draft: Draft) => setDrafts(previous => new Map(previous).set(draft.person.userId, draft));
   function select(nextId: string) {
-    const user = users?.find(item => item.id === nextId);
-    if (!user || pending) return;
+    if (pending) return;
     if (!drafts.has(nextId)) {
+      const user = users?.find(item => item.id === nextId);
+      if (!user) return;
       const person = { userId: nextId, name: user.name, username: user.username ?? null, title: user.title,
         isActive: user.isActive, roles: roster.get(nextId)?.roles ?? [] };
       update(initial(person, duties, target.duty));
@@ -81,57 +88,71 @@ export function ProjectPermissionDialog({ client, projectId, projectName, target
   }
 
   async function save() {
-    if (pending || !changes.length) return;
+    if (pending || blocked || !changes.length) return;
     setPending(true); setError("");
     const nextDuties = new Map(duties);
-    for (const [index, draft] of changes.entries()) {
-      const { person, edits, review, savedReview } = draft;
-      let saved = draft;
-      let writingEdit = different(edits, person.roles);
+    // Save replacement reviewers before any removals, including when a later write fails.
+    const ordered = [...changes].sort((a, b) => Number(b.permissions.software === "review") - Number(a.permissions.software === "review"));
+    for (const [index, draft] of ordered.entries()) {
+      const { person, permissions, expectedPermissions } = draft;
       try {
-        if (writingEdit) {
-          const result = await client.updateProjectMember(projectId, person.userId, { roles: edits, expectedRoles: person.roles });
-          if (!alive.current) return;
-          onMembers(result.members);
-          saved = { ...saved, person: { ...person, roles: edits } };
-          update(saved);
-          writingEdit = false;
+        // An unread duty roster is unknown, never an empty set to send back.
+        const result = await client.updateProjectMember(projectId, person.userId, duties
+          ? { permissions, expectedPermissions }
+          : { roles: permissions.editAll ? ["parameter-editor"] : [], expectedRoles: person.roles });
+        if (!alive.current) return;
+        const saved = result.members.find(member => member.userId === person.userId) ?? { ...person, roles: [] };
+        if (result.projectId !== projectId || !sameProjectPermissions(permissions, projectPermissions(saved.roles, result.workflowRoles ?? []))) {
+          throw new Error("返回的权限与所选权限不同，请重新加载项目权限。");
         }
-        if (different(review, savedReview)) {
-          const { item } = await client.updateProjectWorkflowRoleBindings(projectId, person.userId, { roles: review, expectedRoles: savedReview });
-          if (!alive.current) return;
-          if (item.roles.length) nextDuties.set(person.userId, { ...person, email: null, roles: item.roles });
+        if (duties) {
+          if (!result.workflowRoles) throw new Error("未收到审核与合入权限，请重新加载项目权限。");
+          if (result.workflowRoles.length) nextDuties.set(person.userId, { ...saved, email: null, roles: result.workflowRoles });
           else nextDuties.delete(person.userId);
           onDuties(new Map(nextDuties));
-          update({ ...saved, savedReview: item.roles, review: item.roles });
         }
+        onMembers(result.members);
+        update(initial(saved, nextDuties));
       } catch (failure) {
         if (!alive.current) return;
         setUserId(person.userId);
-        const receipt = (index ? `前 ${index} 人已保存。` : "") + (saved !== draft ? "编辑角色已保存。" : "");
+        const receipt = index ? `已保存 ${index} 人。` : "";
         const code = failure as { code?: string; details?: { code?: string } };
         let message = presentError(failure, "保存失败，请重试。");
         if (code?.code === "CONFLICT" || code?.details?.code === "role-bindings-stale") {
           try {
-            if (writingEdit) {
-              const { members } = await client.getProjectMembers(projectId);
-              if (!alive.current) return;
-              onMembers(members);
-              const roles = members.find(member => member.userId === person.userId)?.roles ?? [];
-              update({ ...saved, person: { ...person, roles }, edits: roles });
-            } else {
-              const { bindings } = await client.getProjectWorkflowRoleBindings(projectId);
-              if (!alive.current) return;
-              const latest = new Map(bindings.filter(item => item.roles.length).map(item => [item.userId, item]));
-              onDuties(latest);
-              const roles = latest.get(person.userId)?.roles ?? [];
-              update({ ...saved, review: roles, savedReview: roles });
-            }
-            const intended = writingEdit ? edits.map(role => roleLabels[role]) : review.map(role => projectWorkflowRoleLabels[role]);
-            message = `其他管理员已修改此项。你原计划设为「${intended.join("、") || "无"}」。已加载最新权限，请重新勾选并核对。`;
-          } catch { message = "权限已变化，刷新失败。选择已保留，请重试。"; }
+            const [{ members }, workflow, directory] = await Promise.all([client.getProjectMembers(projectId),
+              duties ? client.getProjectWorkflowRoleBindings(projectId) : null, target.member ? null : client.listUsers()]);
+            if (!alive.current) return;
+            if (directory) setUsers(directory);
+            onMembers(members);
+            const latest = workflow && new Map(workflow.bindings.filter(item => item.roles.length).map(item => [item.userId, item]));
+            if (latest) onDuties(latest);
+            const editors = new Map(members.map(item => [item.userId, item]));
+            const accounts = directory && new Map(directory.map(item => [item.id, item]));
+            setDrafts(previous => {
+              const next = new Map<string, Draft>();
+              for (const [id, existing] of previous) {
+                const editor = editors.get(id);
+                const isActive = accounts ? accounts.get(id)?.isActive === true
+                  : editor?.isActive ?? latest?.get(id)?.isActive ?? existing.person.isActive;
+                // Keep the original comparison values for other pending edits. Rebasing
+                // them silently could overwrite a concurrent change on the next save.
+                if (id !== person.userId && changed(existing)) {
+                  next.set(id, { ...existing, person: { ...existing.person, isActive } });
+                } else {
+                  next.set(id, initial({ ...existing.person, ...editor, isActive, roles: editor?.roles ?? [] }, latest));
+                }
+              }
+              return next;
+            });
+            message = `其他管理员已修改此项。你原计划设为「${describePermissions(permissions)}」。已加载最新权限，请重新选择并核对。`;
+          } catch (refreshFailure) {
+            message = `权限已变化，刷新失败。选择已保留。${presentError(refreshFailure, "请重试。")}`;
+          }
         }
-        setError(`${person.name}：${receipt}${writingEdit ? "编辑角色" : "审核与合入职责"}未保存。${message}`);
+        if (!alive.current) return;
+        setError(`${receipt}${person.name} 的权限未保存。${message}`);
         setConfirm(false); setPending(false);
         return;
       }
@@ -140,19 +161,28 @@ export function ProjectPermissionDialog({ client, projectId, projectName, target
   }
 
   const inactive = current && !current.person.isActive;
-  const losesReviewer = duties && changes.some(({ person, savedReview, review }) =>
-    person.isActive && savedReview.includes("software-committer") && !review.includes("software-committer"))
-    && ![...duties.values()].some(item => item.isActive && (drafts.get(item.userId)?.review ?? item.roles).includes("software-committer"))
-    && !changes.some(({ person, review }) => person.isActive && review.includes("software-committer"));
-  const needsConfirmation = changes.length > 1 || changes.some(draft => draft.person.userId !== userId || different(draft.review, draft.savedReview)
-    || draft.person.roles.some(role => !draft.edits.includes(role)));
+  const losesReviewer = duties && changes.some(({ person, expectedPermissions, permissions }) =>
+    person.isActive && expectedPermissions.software === "review" && permissions.software !== "review")
+    && ![...duties.values()].some(item => item.isActive && item.roles.includes("software-committer") && !drafts.has(item.userId))
+    && ![...drafts.values()].some(({ person, permissions }) => person.isActive && permissions.software === "review");
+  const needsConfirmation = changes.length > 1 || changes.some(({ person, permissions, expectedPermissions }) =>
+    person.userId !== userId || !sameProjectPermissions(permissions, { ...expectedPermissions, editAll: true }));
   return <DesignProvider><ModalDialog open className="user-permissions-modal-card member-details-card modal-card--md project-permissions-dialog"
     onDismiss={pending ? undefined : () => void dismiss()}>{({ titleId }) => <>
-    <h2 id={titleId}>配置项目权限</h2>
+    <div className="project-permissions-dialog__title">
+      <h2 id={titleId}>项目权限配置</h2>
+      <Button type="text" aria-label="关闭配置" icon={<X size={18} aria-hidden="true" />} disabled={pending} onClick={() => void dismiss()} />
+    </div>
     <div className="member-details" aria-busy={pending}>
       <div className="member-details__section">
         <p className="member-details__hint">项目：{projectName}</p>
-        {target.member ? <div><strong>{target.member.name}</strong> {target.member.username}</div> : <>
+        {target.member ? <div className="project-permissions-dialog__member">
+          <span className="member-details__hint">成员</span>
+          <span className="project-permissions-dialog__avatar" aria-hidden="true">{Array.from(target.member.name)[0]}</span>
+          <strong>{target.member.name}</strong>
+          {target.member.title && <span className="member-details__hint">· {target.member.title}</span>}
+          {target.member.username && <span className="member-details__hint">（{target.member.username}）</span>}
+        </div> : <>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label htmlFor={id}>参与成员</label>
             <span className="member-details__hint">切换成员会保留待保存的修改</span>
@@ -169,41 +199,29 @@ export function ProjectPermissionDialog({ client, projectId, projectName, target
             {changes.map(({ person }) => <Button key={person.userId} size="small" type={person.userId === userId ? "default" : "link"}
               disabled={pending} onClick={() => select(person.userId)}>{person.name}</Button>)}
             {current && changed(current) && <Button type="link" size="small" disabled={pending}
-              onClick={() => update({ ...current, edits: current.person.roles, review: current.savedReview })}>撤销当前成员修改</Button>}
+              onClick={() => update({ ...current, permissions: current.expectedPermissions })}>撤销当前成员修改</Button>}
           </div>}
         </>}
         {inactive && <p className="member-details__hint">账号已停用，仅可移除现有权限。</p>}
+        {blocked && <p className="settings-form-page__error">{blocked.person.name} 的账号已不可用，请撤销对该成员的新增授权。</p>}
+        {!duties && <p className="member-details__hint">审核与合入权限暂不可用，本次仅修改参数编辑权限。</p>}
       </div>
-      <div className="member-details__section" role="group" aria-label="项目编辑角色">
-        <h3>项目编辑角色</h3>
-        <p className="member-details__hint">允许修改项目参数。选择 MDE 不会自动授予审核职责。</p>
-        <div className="grid grid-cols-2 gap-3">{editors.map(role => <Checkbox key={role}
-          disabled={pending || !current || (inactive && !current.person.roles.includes(role))}
-          checked={current?.edits.includes(role) ?? false}
-          onChange={() => current && update({ ...current, edits: toggle(current.edits, role) })}>{roleLabels[role]}</Checkbox>)}</div>
-      </div>
-      <div className="member-details__section" role="group" aria-label="审核与合入职责">
-        <h3>审核与合入</h3>
-        <p className="member-details__hint">{duties ? "软件审核人也可合入。只负责合入时，选择「软件合入」即可。" : "审核职责暂不可用，本次只能修改编辑角色。"}</p>
-        <div className="flex flex-wrap gap-4">{reviewers.map(role => <Checkbox key={role}
-          disabled={pending || !current || !duties || (inactive && !current.savedReview.includes(role))}
-          checked={current?.review.includes(role) ?? (!current && target.duty === role)}
-          onChange={() => current && update({ ...current, review: toggle(current.review, role) })}>{projectWorkflowRoleLabels[role]}</Checkbox>)}</div>
-      </div>
+      <ProjectPermissionFields value={current?.permissions ?? projectPermissions([], target.duty ? [target.duty] : [])}
+        onChange={permissions => current && update({ ...current, permissions })} disabled={pending || !current}
+        inactive={inactive ? current.expectedPermissions : undefined} dutiesUnavailable={!duties} />
       {error && <div role="alert" aria-label="保存错误摘要" className="settings-form-page__error">{error}</div>}
     </div>
     <div className="user-permissions-modal-actions">
       <Button {...actionStyle("outline")} disabled={pending} onClick={() => void dismiss()}>取消</Button>
-      <Button {...actionStyle("primary")} disabled={pending || !changes.length}
+      <Button {...actionStyle("primary")} disabled={pending || !!blocked || !changes.length}
         onClick={() => needsConfirmation ? setConfirm(true) : void save()}>{pending ? "保存中…" : "保存"}</Button>
     </div>
     <SettingsLeaveGuard dirty={changes.length > 0 || pending} saving={pending} />
     {confirm && <ConfirmDialog open title="确认更新项目权限" tone="primary" confirmLabel="确认保存" cancelLabel="返回修改"
       description={`${projectName} · ${changes.length} 人`} pending={pending} onConfirm={() => void save()} onCancel={() => setConfirm(false)}
-      extra={<div className="grid gap-3">{losesReviewer && <strong className="settings-form-page__error">移除最后一名软件审核人后，参数草稿将无法提交。</strong>}{changes.map(({ person, edits, savedReview, review }) => <div key={person.userId}>
+      extra={<div className="grid gap-3">{losesReviewer && <strong className="settings-form-page__error">移除最后一名软件审核人后，参数草稿将无法提交。</strong>}{changes.map(({ person, permissions, expectedPermissions }) => <div key={person.userId}>
         <strong>{person.name}</strong> {person.username}
-        {different(edits, person.roles) && <div>编辑角色：{person.roles.map(role => roleLabels[role]).join("、") || "无"} → {edits.map(role => roleLabels[role]).join("、") || "无"}</div>}
-        {different(review, savedReview) && <div>审核与合入：{savedReview.map(role => projectWorkflowRoleLabels[role]).join("、") || "无"} → {review.map(role => projectWorkflowRoleLabels[role]).join("、") || "无"}</div>}
+        <div>{describePermissions(expectedPermissions)} → {describePermissions(permissions)}</div>
       </div>)}</div>} />}
   </>}</ModalDialog></DesignProvider>;
 }

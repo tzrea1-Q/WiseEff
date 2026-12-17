@@ -52,7 +52,6 @@ import "@/features/dts-reload/dts-reload-presentation.css";
 import "@/features/dts-reload/dts-reload-candidate-table.css";
 import "@/features/dts-reload/dts-reload-refinement.css";
 import "@/components/parameter-topology/json-binding-detail.css";
-import "@/components/parameter-admin-next/project-review-roles.css";
 import "@/user-permissions-page.css";
 import "@/components/multi-select-dropdown.css";
 import "@/organization-page.css";

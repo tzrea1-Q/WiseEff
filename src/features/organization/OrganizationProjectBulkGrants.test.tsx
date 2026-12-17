@@ -5,19 +5,29 @@ import { OrganizationProjectsPanel } from "./OrganizationProjectsPanel";
 import { createUserGovernanceClient } from "@/infrastructure/http/userGovernanceClient";
 import { createApiClient } from "@/infrastructure/http/apiClient";
 import { requestSettingsLeave } from "@/application/settingsFormNavigation";
+import type { ProjectPermissions } from "@/domain/users/projectPermissions";
 
 afterEach(() => vi.unstubAllGlobals());
 const person = (id: string, isActive = true) => ({ id, name: id, title: "Engineer", isActive, organizationId: "target", roles: [], createdAt: "2026-01-01", lastActiveAt: null });
 const member = (userId: string, roles: string[]) => ({ userId, name: userId, username: null, title: "Engineer", isActive: true, roles });
-function setup(mode: "normal" | "retry" = "normal", holdWrite?: () => Promise<void>) {
+const noPermissions: ProjectPermissions = { editAll: false, hardwareReview: false, software: "none" };
+const editing: ProjectPermissions = { ...noPermissions, editAll: true };
+const requested: ProjectPermissions = { editAll: true, hardwareReview: true, software: "merge" };
+function setup(mode: "normal" | "retry" | "reviewer" | "unavailable" | "partial" = "normal", holdWrite?: () => Promise<void>) {
   let members = [member("Alice", ["hardware-user"])], writes = 0;
+  const duties = new Map<string, string[]>();
+  if (mode === "reviewer") duties.set("Alice", ["software-committer", "software-user"]);
+  let workflowReads = 0;
   const bodies: unknown[] = [];
   const fetcher = vi.fn<typeof fetch>(async (input, init) => {
     const url = new URL(String(input));
     expect(url.searchParams.get("organizationId")).toBe("target");
     let body: unknown;
     if (url.pathname.endsWith("project-candidates")) body = { items: [{ id: "project", name: "Target project" }] };
-    else if (url.pathname.endsWith("/workflow-role-bindings")) body = { projectId: "project", bindings: [] };
+    else if (url.pathname.endsWith("/workflow-role-bindings")) {
+      if (++workflowReads > 1 && mode === "unavailable") throw new TypeError("Failed to fetch");
+      body = { projectId: "project", bindings: [...duties].map(([userId, roles]) => ({ userId, userName: userId, username: null, isActive: true, roles })) };
+    }
     else if (url.pathname.endsWith("/teams")) body = { items: [{ id: "team", organizationId: "target", name: "Engineering", memberIds: ["Alice", "Bob", "Inactive", "Gone"] }] };
     else if (url.pathname.endsWith("/users")) body = { items: [person("Alice"), person("Bob"), person("Inactive", false)] };
     else if (init?.method === "PUT") {
@@ -25,13 +35,20 @@ function setup(mode: "normal" | "retry" = "normal", holdWrite?: () => Promise<vo
       await holdWrite?.();
       const id = url.pathname.split("/").at(-1)!;
       if (mode === "retry" && writes === 1) {
-        members = [member("Alice", ["hardware-user", "hardware-committer"])];
-        return new Response(JSON.stringify({ error: { code: "CONFLICT", message: "项目参与角色已更新，请刷新后重试。" } }), { status: 409 });
+        duties.set("Alice", ["software-committer"]);
+        return new Response(JSON.stringify({ error: { code: "CONFLICT", message: "项目权限已更新，请刷新后重试。" } }), { status: 409 });
       }
-      const roles = (JSON.parse(String(init.body)) as { roles: string[] }).roles;
-      members = [...members.filter((item) => item.userId !== id), member(id, roles)];
+      if (mode === "partial" && writes === 2) return new Response(JSON.stringify({ projectId: "project", members, workflowRoles: [] }));
+      const { permissions } = JSON.parse(String(init.body)) as { permissions: ProjectPermissions };
+      const workflowRoles = [
+        ...(permissions.hardwareReview ? ["hardware-committer"] : []),
+        ...(permissions.software === "review" ? ["software-committer"] : permissions.software === "merge" ? ["software-user"] : [])
+      ];
+      duties.set(id, workflowRoles);
+      members = members.filter(item => item.userId !== id);
+      if (permissions.editAll) members.push(member(id, ["parameter-editor"]));
       if (mode === "retry" && writes === 2) throw new TypeError("Failed to fetch");
-      body = { projectId: "project", members };
+      body = { projectId: "project", members, workflowRoles };
     } else body = { projectId: "project", members };
     return new Response(JSON.stringify(body), { status: 200 });
   });
@@ -39,14 +56,13 @@ function setup(mode: "normal" | "retry" = "normal", holdWrite?: () => Promise<vo
   const view = render(<OrganizationProjectsPanel client={createUserGovernanceClient(createApiClient({ baseUrl: "http://localhost" }), "target")} />);
   return { bodies, unmount: view.unmount };
 }
-async function preview() {
-  await userEvent.click(await screen.findByRole("button", { name: "批量授予项目角色" }));
-  const dialog = screen.getByRole("dialog", { name: "批量授予项目角色" });
+async function preview(choices = ["全部参数", "有", "仅合入"]) {
+  await userEvent.click(await screen.findByRole("button", { name: "批量授予项目权限" }));
+  const dialog = screen.getByRole("dialog", { name: "批量授予项目权限" });
   await userEvent.click(await within(dialog).findByRole("combobox", { name: "选择来源团队" }));
   await userEvent.click(screen.getByRole("option", { name: "Engineering" }));
-  await userEvent.click(within(dialog).getByRole("button", { name: "授予项目编辑角色" }));
-  await userEvent.click(await screen.findByRole("checkbox", { name: "软件开发" }));
-  await userEvent.keyboard("{Escape}");
+  expect(within(dialog).getByRole("button", { name: "预览授权" })).toBeDisabled();
+  for (const name of choices) await userEvent.click(within(dialog).getByRole("radio", { name }));
   await userEvent.click(within(dialog).getByRole("button", { name: "预览授权" }));
   return dialog;
 }
@@ -68,28 +84,63 @@ it("resets project roster filters together and returns focus to participant sear
   expect(screen.queryByRole("button", { name: "重置" })).not.toBeInTheDocument();
   expect(bodies).toEqual([]);
 });
-it("previews concrete team members and adds roles without replacing existing participation", async () => {
+it("previews concrete team members and grants all three dimensions together", async () => {
   const { bodies } = setup();
   const dialog = await preview();
   const table = within(dialog).getByRole("table", { name: "批量项目授权结果" });
   expect(table).toHaveTextContent("Target project");
-  expect(within(table).getByRole("row", { name: /Alice/ })).toHaveTextContent("硬件开发、软件开发");
+  expect(within(table).getByRole("row", { name: /Alice/ })).toHaveTextContent("编辑全部参数、硬件审核、软件合入");
   expect(within(table).getByRole("row", { name: /Inactive/ })).toHaveTextContent("已跳过：账号已停用");
   expect(within(table).getByRole("row", { name: /Gone/ })).toHaveTextContent("成员已不存在或不属于当前组织");
   await userEvent.click(within(dialog).getByRole("button", { name: "确认授予 2 人" }));
   expect(await within(dialog).findByText("已生效 2 人，需重试 0 人，已跳过 2 人")).toBeInTheDocument();
   expect(bodies).toEqual([
-    { roles: ["hardware-user", "software-user"], expectedRoles: ["hardware-user"] },
-    { roles: ["software-user"], expectedRoles: [] }
+    { permissions: requested, expectedPermissions: editing },
+    { permissions: requested, expectedPermissions: noPermissions }
   ]);
   expect(requestSettingsLeave()).toBe(true);
   await userEvent.click(within(dialog).getByRole("button", { name: "关闭" }));
   expect(dialog).not.toBeInTheDocument();
+  expect(screen.getByRole("row", { name: /Bob/ })).toHaveTextContent("仅合入");
+});
+it("never downgrades reviewers or rewrites satisfied grants and supports merge-only members without editing", async () => {
+  const { bodies } = setup("reviewer");
+  const dialog = await preview(["仅合入"]);
+  const alice = within(dialog).getByRole("row", { name: /Alice/ });
+  expect(alice).toHaveTextContent("已核实生效");
+  expect(within(alice).getAllByText("编辑全部参数、软件审核、软件合入")).toHaveLength(2);
+  await userEvent.click(within(dialog).getByRole("button", { name: "确认授予 1 人" }));
+  expect(await within(dialog).findByText("已生效 2 人，需重试 0 人，已跳过 2 人")).toBeInTheDocument();
+  expect(bodies).toEqual([{ permissions: { ...noPermissions, software: "merge" }, expectedPermissions: noPermissions }]);
+  await userEvent.click(within(dialog).getByRole("button", { name: "关闭" }));
+  expect(screen.getByRole("row", { name: /Bob/ })).toHaveTextContent("仅合入");
+  expect(screen.getByRole("row", { name: /Bob/ })).not.toHaveTextContent("全部参数");
+});
+it("does not assume empty duties if preview cannot refresh the current workflow bindings", async () => {
+  const { bodies } = setup("unavailable");
+  const dialog = await preview(["全部参数"]);
+  expect(await within(dialog).findByText("网络连接失败，请稍后重试。")).toBeVisible();
+  expect(within(dialog).queryByRole("button", { name: /确认授予/ })).not.toBeInTheDocument();
+  expect(bodies).toEqual([]);
+});
+it("reconciles a mismatched success response without replaying a granted reviewer", async () => {
+  const { bodies } = setup("partial");
+  const dialog = await preview(["审核与合入"]);
+  await userEvent.click(within(dialog).getByRole("button", { name: "确认授予 2 人" }));
+  expect(await within(dialog).findByText("已生效 1 人，需重试 1 人，已跳过 2 人")).toBeInTheDocument();
+  await userEvent.click(within(dialog).getByRole("button", { name: "重新核对可重试项" }));
+  await userEvent.click(await within(dialog).findByRole("button", { name: "确认授予 1 人" }));
+  expect(await within(dialog).findByText("已生效 2 人，需重试 0 人，已跳过 2 人")).toBeInTheDocument();
+  expect(bodies).toEqual([
+    { permissions: { ...editing, software: "review" }, expectedPermissions: editing },
+    { permissions: { ...noPermissions, software: "review" }, expectedPermissions: noPermissions },
+    { permissions: { ...noPermissions, software: "review" }, expectedPermissions: noPermissions }
+  ]);
 });
 it("retains draft selections until the administrator confirms leaving", async () => {
   setup();
-  await userEvent.click(await screen.findByRole("button", { name: "批量授予项目角色" }));
-  const dialog = screen.getByRole("dialog", { name: "批量授予项目角色" });
+  await userEvent.click(await screen.findByRole("button", { name: "批量授予项目权限" }));
+  const dialog = screen.getByRole("dialog", { name: "批量授予项目权限" });
   await userEvent.click(await within(dialog).findByRole("combobox", { name: "选择来源团队" }));
   await userEvent.click(screen.getByRole("option", { name: "Engineering" }));
   await userEvent.click(within(dialog).getByRole("button", { name: "关闭" }));
@@ -115,7 +166,7 @@ it("retains mixed results and reconciles conflict and uncertain writes before re
   await userEvent.click(within(dialog).getByRole("button", { name: "确认授予 1 人" }));
   expect(await within(dialog).findByText("已生效 2 人，需重试 0 人，已跳过 2 人")).toBeInTheDocument();
   expect(bodies).toHaveLength(3);
-  expect(bodies[2]).toEqual({ roles: ["hardware-user", "hardware-committer", "software-user"], expectedRoles: ["hardware-user", "hardware-committer"] });
+  expect(bodies[2]).toEqual({ permissions: { ...requested, software: "review" }, expectedPermissions: { ...editing, software: "review" } });
 });
 it("stops the remaining batch when its target workspace is left during a pending write", async () => {
   let release!: () => void;

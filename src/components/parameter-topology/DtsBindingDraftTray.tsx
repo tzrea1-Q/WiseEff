@@ -481,7 +481,7 @@ export function DtsBindingDraftTray({
           {blocker === roleError && missingAssignees.length > 0 ? (
             <>
               <p className="form-help">
-                {canManageRoles ? "请" : "请联系管理员"}在「组织管理 → 项目权限」中为已启用成员分配{missingAssignees.length === 1 && missingAssignees[0].role === "software-committer" ? "「软件审核与合入」" : "相应的审核或合入"}职责。
+                {canManageRoles ? "请" : "请联系管理员"}在「组织管理 → 项目权限」中为已启用成员分配{missingAssignees.length === 1 && missingAssignees[0].role === "software-committer" ? "「软件权限」中的「审核与合入」" : "相应的审核或合入"}职责。
               </p>
               {canManageRoles && (
                 <Button

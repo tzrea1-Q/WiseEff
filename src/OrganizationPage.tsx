@@ -91,7 +91,7 @@ export function OrganizationPage({
         : area === "bridges" ? <OrganizationBridgePanel enabled={apiMode && administrator} readOnly={readOnly} onNavigate={memberProps.onNavigate} actions={bridgeActions} />
         : area === "integrations" ? <div className="skill-section"><IntegrationCredentials repository={credentialRepository} apiMode={apiMode} canView={administrator && canPerform(memberProps.state.activeRoleId, "logs.admin-domains")} canEdit={!readOnly && canPerform(memberProps.state.activeRoleId, "logs.admin-domains")} disabled={false} /></div>
         : area === "projects" ? <OrganizationProjectsPanel client={projectMembershipClient} readOnly={readOnly} search={memberProps.search} onNavigate={memberProps.onNavigate} organizationId={memberProps.directoryScope} />
-        : area === "members" ? (membersState || <UserPermissionsPage {...memberProps} readOnly={readOnly} onInvite={invitationActions ? () => memberProps.onNavigate(withOrganizationScope("/organization/invitations?create=1", memberProps.directoryScope)) : undefined} />)
+        : area === "members" ? (membersState || <UserPermissionsPage {...memberProps} projectPermissionsClient={projectMembershipClient} readOnly={readOnly} onInvite={invitationActions ? () => memberProps.onNavigate(withOrganizationScope("/organization/invitations?create=1", memberProps.directoryScope)) : undefined} />)
         : <OrganizationProfile key={profileKey} organizationActions={organizationActions} onOrganizationUpdated={onOrganizationUpdated} readOnly={readOnly} administrator={administrator} />}
     </div>
   );

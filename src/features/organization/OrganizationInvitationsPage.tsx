@@ -37,7 +37,7 @@ function OrganizationInvitationsPageContent({ client, canGrantPlatformAdmin, onB
   const [invitations, setInvitations] = useState<OrganizationInvitationDto[]>([]), [status, setStatus] = useState<"loading" | "ready" | "error" | "external">("loading"), [attempt, setAttempt] = useState(0), [loadError, setLoadError] = useState("");
   const [editing, setEditing] = useState<{ item?: OrganizationInvitationDto } | null>(null), [label, setLabel] = useState(""), [roles, setRoles] = useState<PlatformRoleId[]>(["hardware-user"]), [daysInput, setDaysInput] = useState("7");
   const [teams, setTeams] = useState<Array<{ id: string; name: string }>>([]), [projectChoices, setProjectChoices] = useState<OrganizationProjectCandidate[]>([]);
-  const [teamIds, setTeamIds] = useState<string[]>([]), [projects, setProjects] = useState<InvitationProjectPreset[]>([]);
+  const [teamIds, setTeamIds] = useState<string[]>([]), [projectIds, setProjectIds] = useState<string[]>([]);
   const [pending, setPending] = useState(false), [error, setError] = useState(""), [revoking, setRevoking] = useState<OrganizationInvitationDto | null>(null), [link, setLink] = useState(""), [copied, setCopied] = useState(false);
   const [query, setQuery] = useState(""), [statusFilter, setStatusFilter] = useState(() => invitationStatus(search));
   const [openedFromLink, setOpenedFromLink] = useState(false);
@@ -61,7 +61,14 @@ function OrganizationInvitationsPageContent({ client, canGrantPlatformAdmin, onB
     }).catch((failure: unknown) => { if (!cancelled) { setLoadError(presentError(failure, "邀请列表加载失败。")); setStatus("error"); } });
     return () => { cancelled = true; };
   }, [client, attempt]);
-  const reset = useCallback((item?: OrganizationInvitationDto) => { setLabel(item?.label ?? ""); setRoles(item?.roles ?? ["hardware-user"]); setTeamIds(item?.teams.map((team) => team.id) ?? []); setProjects(item?.projects.map(({ projectId, roles: projectRoles }) => ({ projectId, roles: projectRoles })) ?? []); setDaysInput("7"); setError(""); }, []);
+  const reset = useCallback((item?: OrganizationInvitationDto) => {
+    setLabel(item?.label ?? "");
+    setRoles(item?.roles ?? ["hardware-user"]);
+    setTeamIds(item?.teams.map((team) => team.id) ?? []);
+    setProjectIds(item?.projects.map(project => project.projectId) ?? []);
+    setDaysInput("7");
+    setError("");
+  }, []);
   const createRequested = new URLSearchParams(search).get("create") === "1";
   if (!createRequested && openedFromLink) setOpenedFromLink(false);
   if (createRequested && !readOnly && status === "ready" && !openedFromLink) {
@@ -73,20 +80,21 @@ function OrganizationInvitationsPageContent({ client, canGrantPlatformAdmin, onB
   const dismiss = async () => { if (!pending && await requestSettingsLeave()) { setEditing(null); setError(""); } };
   const dirty = Boolean(editing && (label !== (editing.item?.label ?? "") || roles.join() !== (editing.item?.roles ?? ["hardware-user"]).join() || days !== 7 ||
     [...teamIds].sort().join() !== (editing.item?.teams.map((team) => team.id).sort() ?? []).join() ||
-    JSON.stringify(projects) !== JSON.stringify(editing.item?.projects.map(({ projectId, roles: projectRoles }) => ({ projectId, roles: projectRoles })) ?? [])));
+    JSON.stringify(projectIds) !== JSON.stringify(editing.item?.projects.map(project => project.projectId) ?? [])));
   const candidates = new Map(projectChoices.map(project => [project.id, project]));
   // Only retain unavailable presets while they are selected, so that removing
   // one and selecting all remaining teams cannot add it back.
   const availableTeams = new Set(teams.map(team => team.id));
   const unavailableTeamIds = teamIds.filter(id => !availableTeams.has(id));
+  const unavailableProjectIds = projectIds.filter(id => !candidates.has(id));
   const projectName = (id: string) => candidates.get(id)?.name ?? editing?.item?.projects.find(item => item.projectId === id)?.name ?? id;
   const platformNames = (project: InvitationProjectPreset) => candidates.get(project.projectId)?.platformNames;
   async function save() {
-    if (!client || !editing || pending || readOnly || status !== "ready" || unavailableTeamIds.length) return;
+    if (!client || !editing || pending || readOnly || status !== "ready" || unavailableTeamIds.length || unavailableProjectIds.length) return;
     if (!label.trim() || !roles.length || !validDays) { setError("请填写邀请备注、至少一个角色及 1–30 天有效期。"); return; }
-    if (projects.some((project) => !project.roles.length)) { setError("请为每个预设项目选择至少一个参与角色。"); return; }
     setPending(true); setError("");
     try {
+      const projects: InvitationProjectPreset[] = projectIds.map(projectId => ({ projectId, roles: ["parameter-editor"] }));
       const result = await client.issueInvitation({ label: label.trim(), roles, expiresInDays: days, teamIds, projects }, editing.item?.id);
       setInvitations((current) => [result.item, ...current.filter((item) => item.id !== result.item.id)]); setEditing(null); setCopied(false);
       setLink(`${window.location.origin}/invite#${result.token}`);
@@ -101,7 +109,7 @@ function OrganizationInvitationsPageContent({ client, canGrantPlatformAdmin, onB
   if (!client) return <SectionEmpty message="邀请管理需要 API 连接。" />;
   if (status === "external") return <SectionEmpty message="当前使用外部身份认证，请在成员管理中直接绑定身份。密码邀请仅适用于本地账号。" actionLabel="返回成员管理" onAction={onBack} />;
   const title = editing?.item ? "修改并重新生成邀请" : "创建邀请";
-  const valid = Boolean(status === "ready" && !unavailableTeamIds.length && label.trim() && roles.length && validDays && projects.every((project) => project.roles.length > 0));
+  const valid = Boolean(status === "ready" && !unavailableTeamIds.length && !unavailableProjectIds.length && label.trim() && roles.length && validDays);
   const needle = query.trim().toLocaleLowerCase();
   const visibleInvitations = invitations.filter((item) => (statusFilter === "all" || item.status === statusFilter) &&
     [item.label, ...item.teams.map(team => team.name), ...item.projects.flatMap(project => [project.name, ...(platformNames(project) ?? [])])]
@@ -125,7 +133,7 @@ function OrganizationInvitationsPageContent({ client, canGrantPlatformAdmin, onB
           <div>组织角色：{item.roles.map(role => roleLabels[role]).join("、")}</div>
           {item.teams.length ? <div className="member-list-meta">团队：{item.teams.map(team => team.name).join("、")}</div> : null}
           <ProjectTree items={item.projects} projectId={project => project.projectId} platformNames={platformNames} query={query}>
-            {project => <div className="text-sm text-muted-foreground">{project.name} · 编辑角色：{project.roles.map(role => roleLabels[role]).join("、")}</div>}
+            {project => <div className="text-sm text-muted-foreground">{project.name} · 编辑全部参数</div>}
           </ProjectTree>
         </> },
         { key: "status", header: "状态", render: (item) => statusNames[item.status] },
@@ -146,25 +154,21 @@ function OrganizationInvitationsPageContent({ client, canGrantPlatformAdmin, onB
             }))
           ]} onChange={setTeamIds} />
         {unavailableTeamIds.length > 0 && status === "ready" && <p role="alert">请先移除已不可用的预设团队。</p>}
-        <MultiSelectDropdown label="预设项目" value={projects.map(project => project.projectId)} disabled={pending || readOnly} searchable
+        <MultiSelectDropdown label="预设项目" value={projectIds} disabled={pending || readOnly || status !== "ready"} searchable
           options={[
             ...projectChoices.map(project => ({ value: project.id, label: project.name, keywords: project.platformNames })),
-            ...projects.filter(project => !candidates.has(project.projectId))
-              .map(project => ({ value: project.projectId, label: `${projectName(project.projectId)}（已不可用，请移除）` }))
+            ...unavailableProjectIds.map(id => ({ value: id, label: `${projectName(id)}（已不可用，请移除）` }))
           ]}
           renderOptions={(options, renderOption, search) => <ProjectTree items={options} projectId={option => option.value}
-            platformNames={option => candidates.get(option.value)?.platformNames} query={search} selectedId={projects.at(-1)?.projectId}>
+            platformNames={option => candidates.get(option.value)?.platformNames} query={search} selectedId={projectIds.at(-1)}>
             {renderOption}
           </ProjectTree>}
-          onChange={ids => setProjects(ids.map(projectId => projects.find(project => project.projectId === projectId) ?? { projectId, roles: ["software-user"] }))} />
-        <ProjectTree items={projects} projectId={project => project.projectId} platformNames={platformNames} selectedId={projects.at(-1)?.projectId}>
-          {project => <div className="member-details__section">
-            <MultiSelectDropdown label={`${projectName(project.projectId)} 的项目编辑角色`} value={project.roles} disabled={pending || readOnly}
-              options={platformRoles.filter(role => role.level === "user" || role.level === "committer").map(role => ({ value: role.id, label: roleLabels[role.id] }))}
-              onChange={values => setProjects(current => current.map(item => item.projectId === project.projectId ? { ...item, roles: values as InvitationProjectPreset["roles"] } : item))} />
-          </div>}
+          onChange={setProjectIds} />
+        <p className="member-details__hint">受邀人可编辑所选项目的全部参数，包括关键参数。审核与合入权限需另行配置。</p>
+        {unavailableProjectIds.length > 0 && status === "ready" && <p role="alert">请先移除已不可用的预设项目。</p>}
+        <ProjectTree items={projectIds} projectId={id => id} platformNames={id => candidates.get(id)?.platformNames} selectedId={projectIds.at(-1)}>
+          {id => <div>{projectName(id)} · {candidates.has(id) ? "编辑全部参数" : "项目不可用"}</div>}
         </ProjectTree>
-        <p className="member-details__hint">团队仅用于分组；项目参与角色单独授予，不包含审核或合入职责。预设目标失效时须修正并重新生成邀请。</p>
         <Button {...actionStyle("ghost")} htmlType="button" disabled={pending || status === "loading"} onClick={reload}>刷新可选团队和项目</Button>
         <div className="grid gap-2">
           <label className="user-permissions-modal-field"><span>有效天数</span><Input type="number" className="user-permissions-modal-control" required min={1} max={30} value={daysInput} disabled={pending} aria-invalid={!validDays} aria-describedby={daysHintId} onChange={(event) => setDaysInput(event.target.value)} /></label>

@@ -710,7 +710,7 @@ The [P2–P4 plan](exec-plans/completed/2026-12-13-design-system.md) builds on t
 | Choose by task | Reuse | Reference and invariant |
 | --- | --- | --- |
 | Browse and filter | AdminListPage with ListFilters and DataTable | FeedbackAdminPage owns URL/search state. Return focus to search on reset. |
-| Change settings | SettingsFormPage | ProjectReviewRolesPanel keeps member edits through filtering and uses one leave decision. |
+| Change settings | SettingsFormPage | ProjectPermissionDialog keeps pending edits when switching members and uses one leave decision. |
 | Edit in place | FormDialog with ModalDialog | ExperienceRegistrationSettings owns the draft and catches failed writes. Omit submit for read-only views. Keep pending writes non-dismissible. |
 | Inspect and edit | NavigatorWorkbench | DtsParameterWorkbench retains server paging and adjustable navigation. DefinitionEditorBody keeps a single revision draft. |
 | Summarize | OverviewPage | Supply the summary, content and quick actions. Distinguish missing data from zero. |

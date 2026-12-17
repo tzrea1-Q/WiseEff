@@ -85,7 +85,7 @@ function ResolvedOrganizationWorkspace({ requestedId, workspaceClient, onAuthori
             allowHandoverMaintenance={platform && scope.actor.user.isActive && scope.actor.user.organizationId === scope.actor.organization.id && scope.actor.permissions.includes("platform:access")}
             membersState={administrator && (projectError ? <SectionError message={projectError} onRetry={() => { setProjectError(""); reload(); }} />
               : !projects ? <SectionSkeleton label="正在加载组织成员工作区" /> : null)}
-            userGovernanceActions={client} teamActions={client} accountTransferClient={accountTransferClient} invitationActions={client} organizationActions={client} reviewRolesClient={client} projectCandidates={projects ?? []} bridgeActions={bridgeActions} credentialRepository={credentialRepository} projectMembershipClient={client}
+            userGovernanceActions={client} teamActions={client} accountTransferClient={accountTransferClient} invitationActions={client} organizationActions={client} projectCandidates={projects ?? []} bridgeActions={bridgeActions} credentialRepository={credentialRepository} projectMembershipClient={client}
             onOrganizationUpdated={async (organization) => {
               setScope((current) => current ? { ...current, organization: { ...current.organization, id: organization.id, name: organization.name } } : current);
               if (organization.id === scope.actor.organization.id) await props.onOrganizationUpdated?.(organization);

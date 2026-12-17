@@ -1,3 +1,4 @@
+import type { ProjectPermissions } from "@/domain/users/projectPermissions";
 import { pickPrimaryPlatformRoleId, type PlatformRoleId, type ProjectWorkflowRoleId, type UserAccount } from "@/domain/users/types";
 import { createApiClient } from "./apiClient";
 import { createDefaultApiClient, type DefaultApiClientOptions } from "./defaultApiClient";
@@ -86,9 +87,12 @@ export type CreateGovernedUserInput = {
 
 export type { ProjectWorkflowRoleId } from "@/domain/users/types";
 
-export type ProjectMemberRoleId = "hardware-user" | "software-user" | "hardware-committer" | "software-committer";
+export type ProjectMemberRoleId = "parameter-editor" | "hardware-user" | "software-user" | "hardware-committer" | "software-committer";
+export type UpdateProjectMemberInput =
+  | { roles: ProjectMemberRoleId[]; expectedRoles: ProjectMemberRoleId[] }
+  | { permissions: ProjectPermissions; expectedPermissions: ProjectPermissions };
 export type ProjectMember = { userId: string; name: string; username: string | null; title: string; isActive: boolean; roles: ProjectMemberRoleId[] };
-export type ProjectMembers = { projectId: string; members: ProjectMember[] };
+export type ProjectMembers = { projectId: string; members: ProjectMember[]; workflowRoles?: ProjectWorkflowRoleId[] };
 
 export type ProjectWorkflowRoleBindingItem = {
   userId: string;
@@ -177,7 +181,7 @@ export function createUserGovernanceClient(
       return (await apiClient.get<ItemsEnvelope<OrganizationProjectCandidate>>(scoped("/api/v1/organization/project-candidates"))).items;
     },
     getProjectMembers: (projectId: string) => apiClient.get<ProjectMembers>(scoped(`/api/v1/projects/${encodeURIComponent(projectId)}/members`)),
-    updateProjectMember: (projectId: string, userId: string, input: { roles: ProjectMemberRoleId[]; expectedRoles: ProjectMemberRoleId[] }) =>
+    updateProjectMember: (projectId: string, userId: string, input: UpdateProjectMemberInput) =>
       apiClient.put<ProjectMembers>(scoped(`/api/v1/projects/${encodeURIComponent(projectId)}/members/${encodeURIComponent(userId)}`), input),
     async listUsers() {
       const response = await apiClient.get<ItemsEnvelope<UserGovernanceDto>>(scoped("/api/v1/users"));
@@ -212,11 +216,11 @@ export function createUserGovernanceClient(
     },
     async getProjectWorkflowRoleBindings(projectId: string): Promise<ProjectWorkflowRoleBindingsDto> {
       const response = await apiClient.get<Omit<ProjectWorkflowRoleBindingsDto, "bindings"> & {
-        bindings: Array<Omit<ProjectWorkflowRoleBindingItem, "name" | "email" | "title"> & { userName: string }>;
+        bindings: Array<Omit<ProjectWorkflowRoleBindingItem, "name" | "email" | "title"> & { userName: string; title?: string }>;
       }>(
         scoped(`/api/v1/projects/${encodeURIComponent(projectId)}/workflow-role-bindings`)
       );
-      return { ...response, bindings: response.bindings.map((binding) => ({ ...binding, name: binding.userName, email: null, title: "" })) };
+      return { ...response, bindings: response.bindings.map((binding) => ({ ...binding, name: binding.userName, email: null, title: binding.title ?? "" })) };
     },
     async updateProjectWorkflowRoleBindings(
       projectId: string,

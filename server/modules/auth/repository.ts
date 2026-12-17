@@ -130,8 +130,8 @@ async function withCatalogCapabilityGrants(
   const projectMemberships = (await db.query<NonNullable<AuthContext["projectMemberships"]>[number]>(
     'select project_id as "projectId", roles from project_members where user_id=$1 and organization_id=$2 order by project_id',
     [userId, context.organization.id])).rows;
-  const editGrants: BackendPermission[] = projectMemberships.length ? ["parameter:edit"] : [];
-  if (projectMemberships.some((member) => member.roles.some((role) => role === "hardware-committer" || role === "software-committer"))) editGrants.push("parameter:edit-critical");
+  const editGrants: BackendPermission[] = projectMemberships.some(member => member.roles.length > 0)
+    ? ["parameter:edit", "parameter:edit-critical"] : [];
   return {
     ...context,
     projectMemberships,

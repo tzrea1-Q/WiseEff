@@ -51,7 +51,7 @@ OIDC token 必须包含身份和组织声明。只有当 token 包含 `email_ver
 
 - `parameter:view`
 - `parameter:edit`
-- `parameter:edit-critical`（敏感/安全关键节点写；Hardware/Software Committer 与 Admin 默认具备）
+- `parameter:edit-critical` 用于关键参数与敏感节点写入。显式项目编辑者同时获得普通与关键参数编辑能力，写入时仍校验目标项目与账号状态，管理员权限和敏感节点保护规则继续生效。仅配置项目审核或合入职责不会附带参数编辑、设备操作、知识编辑或日志上传权限。
 - `debugging:use`
 - `logs:upload`
 - `knowledge:view`（组织成员默认可读）

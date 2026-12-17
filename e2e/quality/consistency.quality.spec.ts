@@ -957,11 +957,13 @@ for (const route of consistencyReadOnlyRoutes) {
           await expect(page.getByRole("tab", { name: "审核与合入" })).toHaveCount(0);
           const trigger = page.getByRole("button", { name: /^配置 .+ 的项目权限$/ }).first();
           await trigger.click();
-          const dialog = page.getByRole("dialog", { name: "配置项目权限" });
+          const dialog = page.getByRole("dialog", { name: "项目权限配置" });
           await expect(dialog.getByRole("button", { name: "保存" })).toBeDisabled();
-          await expect(dialog.getByRole("checkbox")).toHaveCount(7);
+          await expect(dialog.getByRole("radiogroup")).toHaveCount(3);
+          await expect(dialog.getByRole("radio")).toHaveCount(7);
+          await expect(dialog.getByRole("radio", { checked: true })).toHaveCount(3);
           await testInfo.attach(`permissions-clean-${theme}`, { contentType: "image/png", body: await test.step("quality:capture", () => page.screenshot({ animations: "disabled" })) });
-          await dialog.locator('input[type="checkbox"]:enabled').first().click();
+          await dialog.locator('input[type="radio"]:enabled:not(:checked)').first().click();
           await expect(dialog.getByRole("button", { name: "保存" })).toBeEnabled();
           const dirty = await test.step("quality:capture", () => page.evaluate(collectConsistencyMeasurements));
           requirePrimaryActionColors(dirty, route.path);

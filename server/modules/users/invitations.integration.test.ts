@@ -8,6 +8,7 @@ import { seedBaselineAuthCatalog } from "../auth/baselineCatalog";
 import { createLocalAuthService } from "../auth/localAuth";
 import { hashLocalAccountPassword } from "../auth/localAccountCredentials";
 import type { AuthContext } from "../auth/types";
+import { canEditCriticalParameters, canMergeParameters, canReviewParameterStage } from "../parameter-kernel/policy";
 
 type Invitation = { id: string; organizationId: string; roles: string[]; status: string; expiresAt: string; acceptedUserId: string | null };
 type Created = { item: Invitation; token: string };
@@ -43,21 +44,41 @@ describe("one-time organization invitations through HTTP and PostgreSQL", () => 
     return requestJson<{ userId: string; organizationId: string }>(server(), "/api/v1/auth/invitations/accept", { method: "POST", body: JSON.stringify({ token, ...input }) });
   }
 
-  it("previews and atomically applies explicit teams and project editing roles without granting review duties", async () => {
+  it("previews and atomically applies explicit teams and all-parameter editing without granting review duties", async () => {
     await seedCoreGraph(db, { organization: target, projects: [{ id: "invited-project", name: "Invited project" }, { id: "unselected-project" }] });
     await db.query("insert into organization_teams(id,organization_id,name) values('invited-team',$1,'Invited team')", [target.id]);
     const created = await manage<Created>("", "POST", { label: "Project engineer", roles: ["software-user"], expiresInDays: 7,
       teamIds: ["invited-team"], projects: [{ projectId: "invited-project", roles: ["software-committer"] }] });
     expect(created.status).toBe(201);
     const preview = await requestJson<{ item: unknown }>(server(), "/api/v1/auth/invitations/preview", { method: "POST", body: JSON.stringify({ token: created.body.token }) });
-    expect(preview.body.item).toMatchObject({ teams: [{ id: "invited-team", name: "Invited team" }], projects: [{ projectId: "invited-project", name: "Invited project", roles: ["software-committer"] }] });
+    expect(preview.body.item).toMatchObject({ teams: [{ id: "invited-team", name: "Invited team" }], projects: [{ projectId: "invited-project", name: "Invited project", roles: ["parameter-editor"] }] });
     const joined = await accept(created.body.token); expect(joined.status).toBe(201);
     const login = await requestJson<{ auth: AuthContext }>(server(), "/api/v1/auth/login", { method: "POST", body: JSON.stringify({ username: account.username, password: account.password }) });
-    expect(login.body.auth.projectMemberships).toEqual([{ projectId: "invited-project", roles: ["software-committer"] }]);
+    expect(login.body.auth.projectMemberships).toEqual([{ projectId: "invited-project", roles: ["parameter-editor"] }]);
     expect(login.body.auth.roles).toEqual([{ projectId: null, roleId: "software-user" }]);
+    expect(canEditCriticalParameters(login.body.auth, "invited-project")).toBe(true);
+    expect(canEditCriticalParameters(login.body.auth, "unselected-project")).toBe(false);
+    expect(canReviewParameterStage(login.body.auth, "invited-project", "software_review")).toBe(false);
+    expect(canMergeParameters(login.body.auth, "invited-project")).toBe(false);
     const teams = await requestJson<{ items: Array<{ id: string; memberIds: string[] }> }>(server(), `/api/v1/organization/teams?organizationId=${target.id}`, { headers: { Authorization: `Bearer ${platformToken}` } });
     expect(teams.body.items).toEqual([expect.objectContaining({ id: "invited-team", memberIds: [joined.body.userId] })]);
-    expect((await manage<{ items: unknown[] }>()).body.items).toEqual([expect.objectContaining({ projects: [{ projectId: "invited-project", name: "Invited project", roles: ["software-committer"] }] })]);
+    expect((await manage<{ items: unknown[] }>()).body.items).toEqual([expect.objectContaining({ projects: [{ projectId: "invited-project", name: "Invited project", roles: ["parameter-editor"] }] })]);
+  });
+
+  it("accepts pending legacy ordinary edit presets as full editing without changing organization or workflow roles", async () => {
+    await seedCoreGraph(db, { organization: target, projects: [{ id: "legacy-project" }] });
+    const issued = await manage<Created>("", "POST", { label: "Legacy invitation", roles: ["guest"], expiresInDays: 7,
+      projects: [{ projectId: "legacy-project", roles: ["parameter-editor"] }] });
+    expect(issued.status).toBe(201);
+    const legacy = [{ projectId: "legacy-project", name: "Legacy project", roles: ["hardware-user", "software-user"] }];
+    await db.query("update organization_invitations set project_presets=$2 where id=$1", [issued.body.item.id, JSON.stringify(legacy)]);
+    const joined = await accept(issued.body.token);
+    expect(joined.status).toBe(201);
+    const userId = joined.body.userId;
+    expect((await db.query("select project_id,roles from project_members where user_id=$1", [userId])).rows)
+      .toEqual([{ project_id: "legacy-project", roles: ["parameter-editor"] }]);
+    expect((await db.query("select project_id,role_id from user_role_bindings where user_id=$1", [userId])).rows)
+      .toEqual([{ project_id: null, role_id: "guest" }]);
   });
 
   it("lets an invited account join with its exact roles and immediately use existing local login without approval", async () => {
@@ -102,6 +123,8 @@ describe("one-time organization invitations through HTTP and PostgreSQL", () => 
     for (const roles of [["admin"], ["platform-admin"], ["reviewer"], []]) {
       expect((await manage("", "POST", { ...input, projects: [{ projectId: "foreign-project", roles }] })).status).toBe(400);
     }
+    expect((await manage("", "POST", { ...input, roles: ["parameter-editor"] })).status).toBe(400);
+    expect((await manage("", "POST", { ...input, projects: [{ projectId: "foreign-project", roles: ["parameter-editor"], software: "review" }] })).status).toBe(400);
     expect((await manage<{ items: Invitation[] }>()).body.items).toEqual([]);
   });
 

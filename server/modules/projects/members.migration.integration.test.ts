@@ -3,6 +3,7 @@ import { applyTestMigrations, migrationsDir, withTempDatabase } from "../../test
 import { createWiseEffServer } from "../../app";
 import { requestJson } from "../../test/testClient";
 import { getAuthContext } from "../auth/repository";
+import { grantsDebugPermission, permissionsForRoles } from "../auth/policy";
 import { canEditParameters, canMergeParameters, canReviewParameterStage } from "../parameter-kernel/policy";
 import { makeTestAuthContext } from "../../testing/authContext";
 
@@ -38,7 +39,10 @@ describe("existing project participation expansion (real PostgreSQL)", () => {
           // auth reader also needs newer credential columns and is not a historical reader.
           const roles = legacy ? (await db.query<{ projectId: string | null; roleId: "admin" | "guest" | "hardware-user" | "software-user" | "hardware-committer" | "software-committer" }>(
             'select project_id as "projectId",role_id as "roleId" from user_role_bindings where user_id=$1', [userId])).rows : [];
-          const auth = legacy ? makeTestAuthContext({ userId, organizationId: "members-a", roles }) : await getAuthContext(db, userId);
+          const auth = legacy ? makeTestAuthContext({ userId, organizationId: "members-a", roles,
+            permissions: permissionsForRoles(roles.map(role => role.roleId)).filter(p => !p.startsWith("debugging:") ||
+              roles.some(role => grantsDebugPermission(role, p)))
+          }) : await getAuthContext(db, userId);
           return { userId, permissions: auth.permissions, projects: ["members-one", "members-two"].map((id) => ({ id,
             edit: legacy ? auth.permissions.includes("parameter:edit") && roles.some((role) => role.roleId === "admin" ||
               role.roleId !== "guest" && (role.projectId === null || role.projectId === id)) : canEditParameters(auth, id), hardwareReview: canReviewParameterStage(auth, id, "hardware_review"),
@@ -71,16 +75,23 @@ describe("existing project participation expansion (real PostgreSQL)", () => {
         api(), "/api/v1/projects/members-one/members", { headers: { Authorization: "Bearer fixture" } });
       expect(roster.status).toBe(200);
       expect(roster.body).toMatchObject({ projectId: "members-one", members: [
-        { userId: "members-global", isActive: true, roles: ["hardware-user", "software-committer"] },
-        { userId: "members-inactive", isActive: false, roles: ["software-user"] },
-        { userId: "members-scoped", isActive: true, roles: ["software-user"] }
+        { userId: "members-global", isActive: true, roles: ["parameter-editor"] },
+        { userId: "members-inactive", isActive: false, roles: ["parameter-editor"] },
+        { userId: "members-scoped", isActive: true, roles: ["parameter-editor"] }
       ] });
-      expect((await qualifications()).map((item) => ({ ...item, permissions: [...item.permissions].sort() }))).toEqual(before.map((item) => ({ ...item, permissions: [...item.permissions].sort() })));
+      const after = await qualifications();
+      expect(after.map(({ userId, projects }) => ({ userId, projects }))).toEqual(before.map(({ userId, projects }) => ({ userId, projects })));
+      for (const item of after) {
+        const expected = item.userId === "members-scoped"
+          ? ["parameter:view", "parameter:edit", "parameter:edit-critical", "parameter:review"]
+          : before.find(entry => entry.userId === item.userId)!.permissions;
+        expect([...item.permissions].sort()).toEqual([...expected].sort());
+      }
       expect((await db.query("select * from user_role_bindings order by id")).rows).toEqual(bindingsBefore.rows);
       expect((await db.query("select id,organization_id,is_active from users order by id")).rows).toEqual(usersBefore.rows);
       const second = await requestJson<{ members: Array<{ userId: string; roles: string[] }> }>(
         api(), "/api/v1/projects/members-two/members", { headers: { Authorization: "Bearer fixture" } });
-      expect(second.body.members.find((member) => member.userId === "members-scoped")?.roles).toEqual(["hardware-committer"]);
+      expect(second.body.members.find((member) => member.userId === "members-scoped")?.roles).toEqual(["parameter-editor"]);
       const rosters = [roster.body.members, second.body.members];
       for (const qualification of before) {
         for (const [index, project] of qualification.projects.entries()) {

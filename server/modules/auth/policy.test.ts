@@ -89,9 +89,12 @@ describe("auth policy", () => {
     expect(canPerform("admin", "logs:archive")).toBe(true);
   });
 
-  it.each(["hardware-committer", "software-committer", "software-user"] as const)("never grants debugging through project duty %s", (roleId) => {
+  it.each(["hardware-committer", "software-committer", "software-user"] as const)("isolates project duty %s from editing and organization tools", (roleId) => {
     const duty = { projectId: "a", roleId };
-    expect(permissionsForBindings([duty]).filter(p => p.startsWith("debugging:"))).toEqual([]);
+    expect(permissionsForBindings([duty])).toEqual(roleId === "software-user"
+      ? ["parameter:view"] : ["parameter:view", "parameter:review"]);
+    expect(permissionsForBindings([duty, { projectId: null, roleId: "hardware-user" }]))
+      .toEqual(expect.arrayContaining(["knowledge:edit", "logs:upload", "logs:feedback", "debugging:dts-reload"]));
     const mixed = [duty, { projectId: "b", roleId: "hardware-user" } as const];
     expect(permissionsForBindings(mixed)).not.toContain("debugging:dts-reload");
     const stale = makeTestAuthContext({ roles: mixed, permissions: ["debugging:dts-reload"] });

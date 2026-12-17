@@ -19,6 +19,7 @@ import { SectionEmpty, SectionError, SectionSkeleton } from "@/components/common
 import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
 import { MemberDetailsDialog } from "@/components/admin/MemberDetailsDialog";
+import type { ProjectPermissionClient } from "@/features/organization/ProjectPermissionDialog";
 import { AccountTransferDialog } from "@/features/organization/AccountTransferDialog";
 import { UserImportDialog } from "@/features/organization/UserImportDialog";
 import type { AccountTransferClient } from "@/infrastructure/http/accountTransferClient";
@@ -37,7 +38,8 @@ import { formatLastActive, normalizeTimestampInput } from "@/domain/format/forma
 import { presentError } from "@/infrastructure/http/presentError";
 import { requestSettingsLeave } from "@/application/settingsFormNavigation";
 import { withOrganizationScope } from "@/infrastructure/http/organizationScope";
-import { isProjectWorkflowRoleId, migrateLegacyRoleId, organizationRoleIds, pickPrimaryPlatformRoleId, platformRoles, projectWorkflowRoleLabels, type PlatformRoleId } from "@/domain/users/types";
+import { isProjectWorkflowRoleId, migrateLegacyRoleId, organizationRoleIds, pickPrimaryPlatformRoleId, platformRoles, type PlatformRoleId } from "@/domain/users/types";
+import { permissionLabels, projectPermissions } from "@/domain/users/projectPermissions";
 import type { CreateGovernedUserInput, UpdateOrganizationRolesInput, OrganizationTeamsClient, OrganizationTeamDto } from "@/infrastructure/http/userGovernanceClient";
 import type { OrganizationProjectCandidate, UserImportPreview, UserImportReceipt } from "@/infrastructure/http/userGovernanceClient";
 import type { UserImportRow } from "@/application/userImportWorkbook";
@@ -61,7 +63,7 @@ export type UserPermissionsPageProps = {
   /** Directory state belongs to this explicit organization, never to the shell identity. */
   directoryScope?: string;
   projectCandidates?: OrganizationProjectCandidate[];
-  reviewRolesClient?: import("@/components/parameter-admin-next/ProjectReviewRolesPanel").ProjectReviewRolesPanelProps["userGovernanceClient"];
+  projectPermissionsClient?: ProjectPermissionClient;
   /** API-mode user-directory hydration lifecycle; mock mode stays "ready". */
   userDirectoryStatus?: UserDirectoryStatus;
   userDirectoryError?: string;
@@ -122,10 +124,10 @@ export const roleLabels: Record<PlatformRoleId, string> = {
 
 export const roleCapabilityDescriptions: Record<PlatformRoleId, string> = {
   guest: "仅可查看参数页面。",
-  "hardware-user": "可查看组织项目，使用参数调试和日志分析；参数修改需配置项目参与和编辑角色。",
-  "software-user": "可查看组织项目，使用参数调试和日志分析；参数修改需配置项目参与和编辑角色，合入职责单独配置。",
-  "hardware-committer": "包含硬件开发工具权限；参数修改需项目编辑角色，硬件审核职责单独配置。",
-  "software-committer": "包含软件开发工具权限；参数修改需项目编辑角色，软件审核职责单独配置。",
+  "hardware-user": "可查看组织项目，使用参数调试和日志分析。参数编辑权限按项目授予。",
+  "software-user": "可查看组织项目，使用参数调试和日志分析。参数编辑和软件合入权限按项目授予。",
+  "hardware-committer": "包含硬件开发工具权限。参数编辑和硬件审核权限按项目授予。",
+  "software-committer": "包含软件开发工具权限。参数编辑、软件审核与合入权限按项目授予。",
   admin: "包含全部提交人权限，并可访问各应用后台和组织管理。",
   "platform-admin": "平台运营角色，在本组织内拥有管理员能力，并可管理平台超级管理员授权。"
 };
@@ -252,7 +254,7 @@ function UserPermissionsPageContent({
   accountTransferClient,
   directoryScope,
   projectCandidates,
-  reviewRolesClient,
+  projectPermissionsClient,
   userDirectoryStatus: userDirectoryStatusOverride,
   userDirectoryError: userDirectoryErrorOverride,
   onUserDirectoryRetry,
@@ -739,11 +741,15 @@ function UserPermissionsPageContent({
       header: "项目职责",
       widthClass: "w-[96px]",
       render: (user) => {
-        const projectBindings = (user.roles ?? []).flatMap(({ projectId, roleId }) =>
-          projectId !== null && isProjectWorkflowRoleId(roleId) ? [{ projectId, label: projectWorkflowRoleLabels[roleId] }] : []);
+        const duties = new Map<string, string[]>();
+        for (const { projectId, roleId } of user.roles ?? []) {
+          if (projectId !== null && isProjectWorkflowRoleId(roleId)) duties.set(projectId, [...(duties.get(projectId) ?? []), roleId]);
+        }
+        const titles = [...duties].map(([projectId, roles]) =>
+          `${projectLabels.get(projectId) ?? projectId} · ${permissionLabels(projectPermissions([], roles)).join("、")}`);
         return (
-          <span title={projectBindings.map(binding => `${projectLabels.get(binding.projectId) ?? binding.projectId}：${binding.label}`).join("；")}>
-            {projectBindings.length ? `${new Set(projectBindings.map((binding) => binding.projectId)).size} 个项目` : "未分配"}
+          <span title={titles.join("；")}>
+            {duties.size ? `${duties.size} 个项目` : "未分配"}
           </span>
         );
       }
@@ -957,7 +963,7 @@ function UserPermissionsPageContent({
         if (self) await onCurrentAccountChanged?.(true);
       }} /> : null}
       {memberId && !selectedMember && userDirectoryStatus === "ready" ? <SectionEmpty message="该成员已不存在或已调离当前组织。" actionLabel="返回成员列表" onAction={() => setMemberId(null)} /> : null}
-      {selectedMember ? <MemberDetailsDialog key={selectedMember.id} user={selectedMember} state={state} actions={userGovernanceActions} projects={projects} reviewRolesClient={reviewRolesClient} readOnly={readOnly}
+      {selectedMember ? <MemberDetailsDialog key={selectedMember.id} user={selectedMember} state={state} actions={userGovernanceActions} projects={projects} projectPermissionsClient={projectPermissionsClient} readOnly={readOnly}
         onManageTeams={!readOnly && teamActions ? () => onNavigate(`/organization/teams?${new URLSearchParams({ ...(directoryScope ? { organizationId: directoryScope } : {}), memberId: selectedMember.id })}`) : undefined}
         teamMembership={teamActions ? <section className="member-details__section" aria-label="团队归属"><h3>团队</h3><p>{teamError || (teams ? teamNames(selectedMember.id) : "正在加载团队归属")}</p></section> : undefined}
         oidcIssuer={authentication.provider === "oidc" ? authentication.oidcIssuer : undefined}

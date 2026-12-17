@@ -48,7 +48,7 @@ Current frontend permissions include:
 
 - `parameter:view`
 - `parameter:edit`
-- `parameter:edit-critical` (safety-critical / sensitive-node writes; Hardware/Software Committer and Admin have it by default)
+- `parameter:edit-critical` covers sensitive writes. Explicit project editors receive both edit capabilities. A project write checks the target project and active account, retaining administrator access and existing sensitive-node safeguards. Project review and merge duties alone grant no editing, device, knowledge editing or log upload permissions.
 - `debugging:use`
 - `logs:upload`
 - `knowledge:view` (default for all organization members)

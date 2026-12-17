@@ -60,6 +60,7 @@ export type UpdateOrganizationRolesInput = {
 export type ProjectWorkflowRoleBindingItem = {
   userId: string;
   userName: string;
+  title: string;
   username: string | null;
   isActive: boolean;
   roles: ProjectWorkflowRoleId[];

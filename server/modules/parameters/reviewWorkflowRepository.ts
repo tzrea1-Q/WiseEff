@@ -976,9 +976,9 @@ export async function listEligibleWorkflowAssignees(
     softwareCommitters: result.rows
       .filter((row) => row.role_id === "software-committer")
       .map(candidate),
-    softwareUsers: result.rows
+    softwareUsers: [...new Map(result.rows
       .filter((row) => row.role_id === "software-user" || row.role_id === "software-committer")
-      .map(candidate),
+      .map(row => [row.id, candidate(row)])).values()],
   };
 }
 

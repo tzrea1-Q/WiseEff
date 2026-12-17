@@ -16,10 +16,14 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const organization: PlatformOrganization = { id: "target", name: "目标组织", status: "active", createdAt: "2026-10-01T00:00:00Z", administrators: [{ id: "admin", name: "管理员", isActive: true, canLogin: true }] };
 const authentication = { provider: "local" as const, selfRegisterEnabled: false, hasLocalAdmin: true, evaluationOrganizationName: null };
 const person = { id: "alice", name: "Alice", title: "工程师", roleId: "software-user" as const, roles: [], isActive: true, createdAt: "2026-10-01", lastActive: "never" };
+const noPermissions = { editAll: false, hardwareReview: false, software: "none" as const };
+const editor = { userId: "alice", name: "Alice", username: "alice", title: "工程师", isActive: true };
 function projectClient(): ProjectMembershipClient {
   return { listProjectCandidates: vi.fn().mockResolvedValue([{ id: "alpha", name: "Alpha" }, { id: "beta", name: "Beta" }]), getProjectMembers: vi.fn().mockResolvedValue({ projectId: "beta", members: [] }),
     getProjectWorkflowRoleBindings: vi.fn().mockResolvedValue({ bindings: [] }), updateProjectWorkflowRoleBindings: vi.fn(),
-    listUsers: vi.fn().mockResolvedValue([person]), listTeams: vi.fn().mockResolvedValue([]), updateProjectMember: vi.fn().mockResolvedValue({ projectId: "beta", members: [] }) };
+    listUsers: vi.fn().mockResolvedValue([person]), listTeams: vi.fn().mockResolvedValue([]), updateProjectMember: vi.fn().mockResolvedValue({
+      projectId: "beta", members: [{ ...editor, roles: ["parameter-editor"] }], workflowRoles: []
+    }) };
 }
 
 it("restores the URL project, preserves the organization and supports browser history changes", async () => {
@@ -59,7 +63,7 @@ it("shows the project, participant label and fixed creation action before a draf
   const client = projectClient();
   render(<OrganizationProjectsPanel client={client} search="?projectId=beta" />);
   await userEvent.click(await screen.findByRole("button", { name: "添加参与者" }));
-  const dialog = screen.getByRole("dialog", { name: "配置项目权限" });
+  const dialog = screen.getByRole("dialog", { name: "项目权限配置" });
   expect(within(dialog).getByText("项目：Beta")).toBeInTheDocument();
   expect(within(dialog).getByText("参与成员")).toBeInTheDocument();
   expect(within(dialog).getByRole("button", { name: "保存" })).toBeDisabled();
@@ -67,9 +71,14 @@ it("shows the project, participant label and fixed creation action before a draf
   await waitFor(() => expect(within(dialog).getByRole("combobox", { name: "选择参与成员" })).toBeEnabled());
   await userEvent.click(within(dialog).getByRole("combobox", { name: "选择参与成员" }));
   await userEvent.click(screen.getByRole("option", { name: "Alice" }));
-  await userEvent.click(await screen.findByRole("checkbox", { name: "软件开发" }));
+  expect(within(dialog).getAllByRole("radiogroup")).toHaveLength(3);
+  expect(within(dialog).getAllByRole("radio", { name: "无", checked: true })).toHaveLength(3);
+  expect(within(dialog).queryByRole("checkbox")).not.toBeInTheDocument();
+  await userEvent.click(within(dialog).getByRole("radio", { name: "全部参数" }));
   await userEvent.click(within(dialog).getByRole("button", { name: "保存" }));
-  await waitFor(() => expect(client.updateProjectMember).toHaveBeenCalledWith("beta", "alice", { roles: ["software-user"], expectedRoles: [] }));
+  await waitFor(() => expect(client.updateProjectMember).toHaveBeenCalledWith("beta", "alice", {
+    permissions: { ...noPermissions, editAll: true }, expectedPermissions: noPermissions
+  }));
 });
 
 it("shows project participation without write controls in read-only mode", async () => {
@@ -77,7 +86,7 @@ it("shows project participation without write controls in read-only mode", async
   render(<OrganizationProjectsPanel client={client} onNavigate={vi.fn()} readOnly />);
   await screen.findByText("暂无项目参与者");
   expect(screen.queryByRole("button", { name: "添加参与者" })).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "批量授予项目角色" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "批量授予项目权限" })).not.toBeInTheDocument();
   expect(screen.queryByRole("tab", { name: "审核与合入" })).not.toBeInTheDocument();
 });
 
@@ -89,33 +98,109 @@ it("keeps editing available and distinguishes an unread review roster from an un
   vi.mocked(client.getProjectWorkflowRoleBindings).mockRejectedValueOnce(new Error("暂时无法读取审核职责"));
   render(<OrganizationProjectsPanel client={client} />);
   const row = await screen.findByRole("row", { name: /Alice/ });
-  expect(within(row).getByText("软件MDE")).toBeVisible();
-  expect(within(row).getByText("暂不可用")).toBeVisible();
+  expect(within(row).getByText("全部参数")).toBeVisible();
+  expect(within(row).getAllByText("暂不可用")).toHaveLength(2);
   expect(within(row).getByRole("button", { name: "配置 Alice 的项目权限" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "批量授予项目权限" })).toBeDisabled();
   await userEvent.click(within(screen.getByRole("alert")).getByRole("button", { name: "重试" }));
-  expect(await within(row).findByText("未配置审核职责")).toBeVisible();
+  expect(await within(row).findAllByText("无")).toHaveLength(2);
   expect(client.getProjectMembers).toHaveBeenCalledTimes(1);
+});
+
+it("does not send assumed workflow grants when only the editing roster is available", async () => {
+  const client = projectClient();
+  vi.mocked(client.getProjectWorkflowRoleBindings).mockRejectedValueOnce(new Error("暂时无法读取审核职责"));
+  render(<OrganizationProjectsPanel client={client} search="?projectId=beta" />);
+  await userEvent.click(await screen.findByRole("button", { name: "添加参与者" }));
+  const dialog = screen.getByRole("dialog", { name: "项目权限配置" });
+  await userEvent.click(within(dialog).getByRole("combobox", { name: "选择参与成员" }));
+  await userEvent.click(screen.getByRole("option", { name: "Alice" }));
+  for (const name of ["硬件审核权限", "软件权限"]) {
+    const group = within(dialog).getByRole("radiogroup", { name });
+    expect(within(group).queryByRole("radio", { checked: true })).not.toBeInTheDocument();
+    within(group).getAllByRole("radio").forEach(radio => expect(radio).toBeDisabled());
+  }
+  await userEvent.click(within(dialog).getByRole("radio", { name: "全部参数" }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "保存" }));
+  expect(client.updateProjectMember).toHaveBeenCalledWith("beta", "alice", { roles: ["parameter-editor"], expectedRoles: [] });
+  expect(client.updateProjectWorkflowRoleBindings).not.toHaveBeenCalled();
 });
 
 it("includes reviewers without edit grants and grants editing without changing review duties", async () => {
   const client = projectClient();
+  vi.mocked(client.updateProjectMember).mockResolvedValue({ projectId: "beta", members: [{ ...editor, roles: ["parameter-editor"] }],
+    workflowRoles: ["software-committer", "software-user"] });
   vi.mocked(client.getProjectWorkflowRoleBindings).mockResolvedValue({
     projectId: "beta", ready: false, missingRoles: ["hardware-committer"],
-    bindings: [{ userId: "alice", name: "Alice", username: "alice", title: "", email: null, isActive: true, roles: ["software-committer"] }]
+    bindings: [{ ...editor, email: null, roles: ["software-user", "software-committer"] }]
   });
   render(<OrganizationProjectsPanel client={client} search="?projectId=beta" onNavigate={vi.fn()} />);
   const row = await screen.findByRole("row", { name: /Alice/ });
-  expect(row).toHaveTextContent("未配置编辑角色");
-  expect(row).toHaveTextContent("软件审核与合入");
+  expect(within(row).getAllByText("无")).toHaveLength(2);
+  expect(within(row).getByText("审核与合入")).toBeVisible();
+  expect(screen.getByRole("article", { name: "软件合入" })).toHaveTextContent("1 人");
   await userEvent.click(within(row).getByRole("button", { name: "配置 Alice 的项目权限" }));
   const dialog = screen.getByRole("dialog");
   expect(within(dialog).getByText("Alice")).toBeVisible();
   expect(client.listUsers).not.toHaveBeenCalled();
   expect(within(dialog).queryByRole("button", { name: "移除项目编辑角色" })).not.toBeInTheDocument();
-  await userEvent.click(await screen.findByRole("checkbox", { name: "软件开发" }));
+  expect(within(dialog).getByRole("radio", { name: "审核与合入" })).toBeChecked();
+  expect(within(dialog).getByRole("radio", { name: "仅合入" })).not.toBeChecked();
+  await userEvent.click(within(dialog).getByRole("radio", { name: "全部参数" }));
   await userEvent.click(within(dialog).getByRole("button", { name: "保存" }));
-  expect(client.updateProjectMember).toHaveBeenCalledWith("beta", "alice", { roles: ["software-user"], expectedRoles: [] });
+  expect(client.updateProjectMember).toHaveBeenCalledWith("beta", "alice", {
+    permissions: { ...noPermissions, editAll: true, software: "review" }, expectedPermissions: { ...noPermissions, software: "review" }
+  });
   expect(client.updateProjectWorkflowRoleBindings).not.toHaveBeenCalled();
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(screen.getByRole("row", { name: /Alice/ })).toHaveTextContent("全部参数");
+  expect(screen.getByRole("row", { name: /Alice/ })).toHaveTextContent("审核与合入");
+});
+
+it("rechecks both sources on conflict and requires a fresh choice before saving", async () => {
+  const client = projectClient();
+  vi.mocked(client.getProjectMembers).mockResolvedValueOnce({ projectId: "beta", members: [{ ...editor, roles: ["hardware-user"] }] });
+  vi.mocked(client.getProjectWorkflowRoleBindings)
+    .mockResolvedValueOnce({ projectId: "beta", ready: false, missingRoles: ["hardware-committer"], bindings: [
+      { ...editor, email: null, roles: ["software-committer"] }
+    ] })
+    .mockResolvedValueOnce({ projectId: "beta", ready: false, missingRoles: ["software-committer"], bindings: [
+      { ...editor, email: null, roles: ["hardware-committer"] }
+    ] });
+  vi.mocked(client.updateProjectMember).mockRejectedValueOnce({ code: "CONFLICT" });
+  render(<OrganizationProjectsPanel client={client} search="?projectId=beta" />);
+  await userEvent.click(await screen.findByRole("button", { name: "配置 Alice 的项目权限" }));
+  const dialog = screen.getByRole("dialog", { name: "项目权限配置" });
+  await userEvent.click(within(dialog).getByRole("radio", { name: "仅合入" }));
+  expect(within(dialog).getByRole("radio", { name: "审核与合入" })).not.toBeChecked();
+  await userEvent.click(within(dialog).getByRole("button", { name: "保存" }));
+  expect(screen.getByRole("dialog", { name: "确认更新项目权限" })).toHaveTextContent("移除最后一名软件审核人");
+  await userEvent.click(screen.getByRole("button", { name: "确认保存" }));
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent("你原计划设为「编辑全部参数、软件合入」");
+  expect(client.getProjectMembers).toHaveBeenCalledTimes(2);
+  expect(client.getProjectWorkflowRoleBindings).toHaveBeenCalledTimes(2);
+  expect(within(dialog).getByRole("radio", { name: "有" })).toBeChecked();
+  expect(within(dialog).getByRole("radio", { name: "全部参数" })).not.toBeChecked();
+  expect(within(dialog).getByRole("radio", { name: "仅合入" })).not.toBeChecked();
+  expect(within(dialog).getByRole("button", { name: "保存" })).toBeDisabled();
+});
+
+it("only allows revoking existing grants from an inactive account", async () => {
+  const client = projectClient();
+  vi.mocked(client.getProjectWorkflowRoleBindings).mockResolvedValue({
+    projectId: "beta", ready: false, missingRoles: ["hardware-committer","software-committer","software-user"],
+    bindings: [{ ...editor, isActive: false, email: null, roles: ["software-user"] }]
+  });
+  render(<OrganizationProjectsPanel client={client} search="?projectId=beta" />);
+  await userEvent.click(await screen.findByRole("button", { name: "配置 Alice 的项目权限" }));
+  const dialog = screen.getByRole("dialog", { name: "项目权限配置" });
+  for (const name of ["有", "全部参数", "审核与合入"]) {
+    expect(within(dialog).getByRole("radio", { name })).toBeDisabled();
+  }
+  expect(within(dialog).getByRole("radio", { name: "仅合入" })).toBeChecked();
+  const software = within(dialog).getByRole("radiogroup", { name: "软件权限" });
+  await userEvent.click(within(software).getByRole("radio", { name: "无" }));
+  expect(within(dialog).getByRole("button", { name: "保存" })).toBeEnabled();
 });
 
 it("keeps a scoped review deep link on the requested project and sanitizes the return path", async () => {
@@ -141,31 +226,34 @@ it("does not substitute another project for an unavailable target or enable a su
   expect(client.listUsers).not.toHaveBeenCalled();
 });
 
-it("fills a gap from the roster, keeps the two grants separate and retries only the failed write", async () => {
+it("fills a review gap and retries an atomic update without exposing a partial grant", async () => {
   const client = projectClient();
-  vi.mocked(client.updateProjectMember).mockResolvedValue({ projectId: "beta", members: [
-    { userId: "alice", name: "Alice", username: "alice", title: "", isActive: true, roles: ["software-committer"] }
-  ] });
-  vi.mocked(client.updateProjectWorkflowRoleBindings).mockRejectedValueOnce(new Error("暂时无法保存"))
-    .mockResolvedValue({ item: { projectId: "beta", userId: "alice", roles: ["software-committer"] } });
+  vi.mocked(client.updateProjectMember).mockRejectedValueOnce(new Error("暂时无法保存"))
+    .mockResolvedValue({ projectId: "beta", members: [{ ...editor, roles: ["parameter-editor"] }], workflowRoles: ["software-committer"] });
   render(<OrganizationProjectsPanel client={client} search="?projectId=beta" />);
   await userEvent.click(await screen.findByRole("button", { name: "指定软件审核人" }));
-  const dialog = screen.getByRole("dialog", { name: "配置项目权限" });
+  const dialog = screen.getByRole("dialog", { name: "项目权限配置" });
   await userEvent.click(within(dialog).getByRole("combobox", { name: "选择参与成员" }));
   await userEvent.click(screen.getByRole("option", { name: "Alice" }));
-  expect(within(dialog).getByRole("checkbox", { name: "软件审核与合入" })).toBeChecked();
-  const editor = within(dialog).getByRole("checkbox", { name: "软件MDE" });
-  expect(editor).not.toBeChecked();
-  await userEvent.click(editor);
+  expect(within(dialog).getByRole("radio", { name: "审核与合入" })).toBeChecked();
+  const editRadio = within(dialog).getByRole("radio", { name: "全部参数" });
+  expect(editRadio).not.toBeChecked();
+  await userEvent.click(editRadio);
   for (const attempt of [1, 2]) {
     await userEvent.click(within(dialog).getByRole("button", { name: "保存" }));
     await userEvent.click(screen.getByRole("button", { name: "确认保存" }));
-    expect(client.updateProjectMember).toHaveBeenCalledTimes(1);
-    expect(client.updateProjectWorkflowRoleBindings).toHaveBeenCalledTimes(attempt);
-    if (attempt === 1) expect(await within(dialog).findByRole("alert")).toHaveTextContent("编辑角色已保存");
+    expect(client.updateProjectMember).toHaveBeenCalledTimes(attempt);
+    expect(client.updateProjectWorkflowRoleBindings).not.toHaveBeenCalled();
+    if (attempt === 1) {
+      expect(await within(dialog).findByRole("alert")).toHaveTextContent("Alice 的权限未保存");
+      expect(editRadio).toBeChecked();
+      expect(screen.queryByRole("row", { name: /Alice/ })).not.toBeInTheDocument();
+    }
   }
-  expect(client.updateProjectWorkflowRoleBindings).toHaveBeenCalledWith("beta", "alice", { roles: ["software-committer"], expectedRoles: [] });
-  expect(await screen.findByRole("row", { name: /Alice/ })).toHaveTextContent("软件审核与合入");
+  expect(client.updateProjectMember).toHaveBeenCalledWith("beta", "alice", {
+    permissions: { ...noPermissions, editAll: true, software: "review" }, expectedPermissions: noPermissions
+  });
+  expect(await screen.findByRole("row", { name: /Alice/ })).toHaveTextContent("审核与合入");
   for (const name of ["软件审核", "软件合入"]) expect(screen.getByRole("article", { name })).toHaveTextContent("Alice");
 });
 
@@ -179,9 +267,9 @@ it("requires confirmation for another person's pending edit and lets the operato
   for (const name of ["Alice", "Bob"]) {
     await userEvent.click(within(dialog).getByRole("combobox", { name: "选择参与成员" }));
     await userEvent.click(screen.getByRole("option", { name }));
-    if (name === "Alice") await userEvent.click(within(dialog).getByRole("checkbox", { name: "硬件开发" }));
+    if (name === "Alice") await userEvent.click(within(dialog).getByRole("radio", { name: "全部参数" }));
   }
-  expect(within(dialog).getByRole("checkbox", { name: "硬件开发" })).not.toBeChecked();
+  expect(within(dialog).getByRole("radio", { name: "全部参数" })).not.toBeChecked();
   await userEvent.click(within(dialog).getByRole("button", { name: "保存" }));
   expect(screen.getByRole("dialog", { name: "确认更新项目权限" })).toHaveTextContent("Alice");
   expect(client.updateProjectMember).not.toHaveBeenCalled();
@@ -193,15 +281,13 @@ it("requires confirmation for another person's pending edit and lets the operato
 
 it("allows direct member selection when no teams exist", async () => {
   const client = projectClient();
-  render(<OrganizationProjectBulkGrants client={client} projectId="beta" projectName="Beta" onUpdated={vi.fn()} onClose={vi.fn()} />);
+  render(<OrganizationProjectBulkGrants client={client} projectId="beta" projectName="Beta" onUpdated={vi.fn()} onDuties={vi.fn()} onClose={vi.fn()} />);
   await screen.findByRole("combobox", { name: "选择来源团队" });
   await userEvent.click(screen.getByRole("button", { name: "选择实际授权成员" }));
   expect(screen.getByRole("checkbox", { name: /Alice/ })).toBeInTheDocument();
   await userEvent.click(screen.getByRole("checkbox", { name: /Alice/ }));
   await userEvent.keyboard("{Escape}");
-  await userEvent.click(screen.getByRole("button", { name: "授予项目编辑角色" }));
-  await userEvent.click(screen.getByRole("checkbox", { name: "软件开发" }));
-  await userEvent.keyboard("{Escape}");
+  await userEvent.click(screen.getByRole("radio", { name: "全部参数" }));
   expect(screen.getByRole("button", { name: "预览授权" })).toBeEnabled();
 });
 

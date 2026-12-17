@@ -167,6 +167,7 @@ describe.skipIf(!databaseAvailable)("review workflow repository", () => {
   }
 
   it("lists active workflow assignees only from the requested organization and project", async () => {
+    await seedRoleBinding("u-software-committer", PROJECT, "software-user");
     const assignees = await listEligibleWorkflowAssignees(db, {
       organizationId: ORG,
       projectId: PROJECT

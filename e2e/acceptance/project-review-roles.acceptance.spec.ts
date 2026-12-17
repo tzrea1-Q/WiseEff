@@ -79,25 +79,28 @@ test.describe("project review role configuration", () => {
     await expect(page.getByRole("combobox", { name: "选择项目" })).toContainText(projectName, { timeout: 30_000 });
     await expect(page.getByRole("article", { name: "软件审核" })).toContainText("缺少审核人");
     await page.getByRole("button", { name: "指定硬件审核人" }).click();
-    const dialog = page.getByRole("dialog", { name: "配置项目权限" });
+    const dialog = page.getByRole("dialog", { name: "项目权限配置" });
     await dialog.getByRole("combobox", { name: "选择参与成员" }).click();
     await page.getByRole("searchbox", { name: "搜索选择参与成员" }).fill(acceptanceCast.wangJie.name);
     await page.getByRole("option").filter({ hasText: acceptanceCast.wangJie.name }).click();
-    await expect(dialog.getByRole("checkbox", { name: "硬件审核" })).toBeChecked();
-    await expect(dialog.getByRole("checkbox", { name: "硬件MDE" })).not.toBeChecked();
+    await expect(dialog.getByRole("radiogroup", { name: "硬件审核权限" }).getByRole("radio", { name: "有" })).toBeChecked();
+    await expect(dialog.getByRole("radio", { name: "全部参数" })).not.toBeChecked();
     await page.getByRole("button", { name: "保存", exact: true }).click();
     await expect(page.getByRole("dialog", { name: "确认更新项目权限" })).toBeVisible();
     const saved = page.waitForResponse(
       (response) =>
         response.request().method() === "PUT" &&
-        response.url().includes(`/api/v1/projects/${projectId}/workflow-role-bindings/`)
+        response.url().includes(`/api/v1/projects/${projectId}/members/${acceptanceCast.wangJie.userId}`)
     );
     await page.getByRole("button", { name: "确认保存" }).click();
     const saveResponse = await saved;
     expect(saveResponse.ok(), await saveResponse.text()).toBe(true);
     await expect(page.getByRole("article", { name: "硬件审核" })).toContainText(acceptanceCast.wangJie.name);
     await page.getByRole("button", { name: "筛选硬件审核人" }).click();
-    await expect(page.getByRole("row").filter({ hasText: acceptanceCast.wangJie.name })).toContainText("未配置编辑角色");
+    const reviewer = page.getByRole("row").filter({ hasText: acceptanceCast.wangJie.name });
+    await expect(reviewer.getByText("无", { exact: true })).toHaveCount(2);
+    await expect(reviewer.getByText("有", { exact: true })).toBeVisible();
+    await expect(reviewer.getByText("全部参数", { exact: true })).toHaveCount(0);
 
     await recordOperationEvidence({
       operationId: "PROJ-REVIEW-ROLES-001",
@@ -114,7 +117,7 @@ test.describe("project review role configuration", () => {
         }),
         summarizeApiResponse(saveResponse, {
           method: "PUT",
-          path: `/api/v1/projects/${projectId}/workflow-role-bindings`
+          path: `/api/v1/projects/${projectId}/members/${acceptanceCast.wangJie.userId}`
         })
       ]
     });
@@ -256,7 +259,7 @@ test.describe("project review role readiness on a canonical Catalog fixture", ()
     const softwareTray = page.getByRole("region", { name: "参数修改提交" });
     await expect(softwareTray).toBeVisible({ timeout: 30_000 });
     await expect(softwareTray.getByRole("alert")).toContainText("当前项目尚无可用的软件审核人，暂时无法提交。");
-    await expect(softwareTray.getByText("请联系管理员在「组织管理 → 项目权限」中为已启用成员分配「软件审核与合入」职责。")).toBeVisible();
+    await expect(softwareTray.getByText("请联系管理员在「组织管理 → 项目权限」中为已启用成员分配「软件权限」中的「审核与合入」职责。")).toBeVisible();
     await expect(softwareTray.getByRole("button", { name: "配置审核与合入" })).toHaveCount(0);
     await expect(softwareTray.getByRole("button", { name: /^提交审核/ })).toBeDisabled();
     await expect(softwareTray.getByText(`readiness software-user ${suffix}`)).toBeVisible();
@@ -278,7 +281,7 @@ test.describe("project review role readiness on a canonical Catalog fixture", ()
     await page.getByRole("button", { name: "指定软件审核人" }).click();
     await page.getByRole("combobox", { name: "选择参与成员" }).click();
     await page.getByRole("option").filter({ hasText: acceptanceCast.sunMei.name }).click();
-    await expect(page.getByRole("checkbox", { name: "软件审核与合入" })).toBeChecked();
+    await expect(page.getByRole("radio", { name: "审核与合入" })).toBeChecked();
     await page.getByRole("button", { name: "保存", exact: true }).click();
     await page.getByRole("button", { name: "确认保存", exact: true }).click();
     await expect(page.getByRole("article", { name: "软件审核" })).toContainText(acceptanceCast.sunMei.name);

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { BACKEND_PERMISSIONS, BACKEND_ROLE_IDS } from "../../auth/types";
+import { projectMemberRoleSchema } from "./projectMembers";
 
 const organizationSchema = z.object({ id: z.string().min(1), name: z.string().min(1), status: z.enum(["active", "suspended"]).optional() }).strict();
 
@@ -15,7 +16,7 @@ export const operatingContextResponseSchema = z.object({
     }).strict(),
     organization: organizationSchema,
     roles: z.array(z.object({ projectId: z.string().nullable(), roleId: z.enum(BACKEND_ROLE_IDS) }).strict()),
-    projectMemberships: z.array(z.object({ projectId: z.string(), roles: z.array(z.enum(["hardware-user", "software-user", "hardware-committer", "software-committer"])) }).strict()).optional(),
+    projectMemberships: z.array(z.object({ projectId: z.string(), roles: z.array(projectMemberRoleSchema) }).strict()).optional(),
     permissions: z.array(z.enum(BACKEND_PERMISSIONS))
   }).strict(),
   organization: organizationSchema

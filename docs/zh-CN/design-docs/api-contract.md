@@ -207,7 +207,11 @@ ADR-0038 为敏感写定义服务端内部可信调用上下文，#610 已实现
 
 ## 3. Auth 与用户
 
-`GET /api/v1/projects/:projectId/members?organizationId=...` 要求已启用的组织管理员或平台超级管理员具备 `users:manage`，返回授权操作组织的 `{ projectId, members: [{ userId, name, username, title, isActive, roles }] }`。项目不存在或不在范围内返回 `404`，无管理权限返回 `403`。`project_members` 只保存明确的项目参与关系，`user_role_bindings` 继续独立保存审核、合入职责。迁移 `0266` 将四种现有业务编辑角色展开到对应存量项目，保留停用账号、原角色记录及现有授权，不激活账号。本轮兼容展开不提供参与关系修改接口。
+`GET /api/v1/projects/:projectId/members?organizationId=...` 要求已启用的组织管理员或平台超级管理员具备 `users:manage`，返回授权操作组织的项目编辑者名单 `{ projectId, members: [{ userId, name, username, title, isActive, roles }] }`。`GET /api/v1/projects/:projectId/workflow-role-bindings` 独立返回审核与合入名单，含无编辑权限的成员。项目不存在或超出范围返回 `404`，无管理权限返回 `403`。
+
+`PUT /api/v1/projects/:projectId/members/:userId` 接收 `{ permissions, expectedPermissions }`。两个对象均须包含布尔值 `editAll`、`hardwareReview` 和枚举 `software`。软件权限依次为 `none`（无）、`merge`（仅合入）、`review`（审核与合入）。服务端锁定目标成员并核对项目及三项预期值，冲突返回 `409`。同一成员的权限与审计记录在一个事务内写入，返回更新后的名单和该成员的 `workflowRoles`。停用账号仅可撤权。旧请求 `{ roles, expectedRoles }` 只更新编辑权限，合法的非空角色数组统一保存为 `["parameter-editor"]`。
+
+迁移 `0410` 仅转换 `project_members` 的已有记录，包含停用账号和归档项目，不改变 `user_role_bindings` 或账号状态。旧邀请预设的编辑角色在接受时转换为全部参数编辑权限。旧版服务无法识别新标识，迁移时请同步更新所有 API 实例。回退时应配套恢复升级前的备份和服务版本。
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |

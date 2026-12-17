@@ -528,6 +528,7 @@ export async function getProjectWorkflowRoleBindings(
   const result = await db.query<{
     user_id: string;
     user_name: string;
+    title: string;
     username: string | null;
     is_active: boolean;
     roles: ProjectWorkflowRoleId[];
@@ -536,6 +537,7 @@ export async function getProjectWorkflowRoleBindings(
     select
       users.id as user_id,
       users.name as user_name,
+      users.title,
       user_password_credentials.username,
       users.is_active,
       coalesce(
@@ -565,6 +567,7 @@ export async function getProjectWorkflowRoleBindings(
   return result.rows.map((row) => ({
     userId: row.user_id,
     userName: row.user_name,
+    title: row.title,
     username: row.username,
     isActive: row.is_active,
     roles: Array.isArray(row.roles) ? row.roles : []
