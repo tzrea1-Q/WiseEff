@@ -50,6 +50,7 @@ import type {
 } from "./types";
 import { organizationNameMaxLength } from "./schemas";
 import { listProjectMembers, type ProjectMemberRoleId } from "../projects/members";
+import type { UpdateProjectMemberInput } from "../contracts/dtoSchemas/projectMembers";
 import { listProjectCandidates } from "../projects/platforms";
 import { setOidcIdentity } from "../auth/oidcIdentity";
 import { assertAdministratorContinuity, hasOrganizationRole, lockAdministratorMutation, type AdministratorMutationContext } from "./administratorContinuity";
@@ -276,25 +277,92 @@ export async function getGovernedProjectMembers(db: Queryable, caller: Governanc
   return { projectId, members: await listProjectMembers(db, organizationId, projectId) };
 }
 
+type Permissions = Extract<UpdateProjectMemberInput, { permissions: unknown }>["permissions"];
+
+function effectivePermissions(editAll: boolean, duties: ProjectWorkflowRoleId[]): Permissions {
+  return {
+    editAll,
+    hardwareReview: duties.includes("hardware-committer"),
+    software: duties.includes("software-committer") ? "review" : duties.includes("software-user") ? "merge" : "none"
+  };
+}
+
+function workflowRolesFor(permissions: Permissions): ProjectWorkflowRoleId[] {
+  const roles: ProjectWorkflowRoleId[] = [];
+  if (permissions.hardwareReview) roles.push("hardware-committer");
+  if (permissions.software === "review") roles.push("software-committer");
+  if (permissions.software === "merge") roles.push("software-user");
+  return roles;
+}
+
+function addsAuthority(current: Permissions, next: Permissions) {
+  return (next.editAll && !current.editAll) || (next.hardwareReview && !current.hardwareReview)
+    || (next.software === "review" && current.software !== "review")
+    || (next.software === "merge" && current.software === "none");
+}
+
+async function saveWorkflowRoles(tx: Database, invocation: UserInvocationContext, requestId: string,
+  scope: { organizationId: string; projectId: string; userId: string }, targetUserName: string,
+  previousRoles: ProjectWorkflowRoleId[], roles: ProjectWorkflowRoleId[]) {
+  await updateProjectWorkflowRoles(tx, { ...scope, roles });
+  await writeAuditEventInTx(asAuditTx(tx), invocation, { requestId }, {
+    app: "user-governance", kind: "project-role-update", action: "update-roles",
+    severity: "Medium", projectId: scope.projectId, targetType: "project", targetId: scope.projectId,
+    metadata: { userId: scope.userId, targetUserName, previousRoles, roles }
+  });
+}
+
 export async function updateGovernedProjectMember(db: Database, caller: GovernanceCaller, projectId: string, userId: string,
-  input: { roles: ProjectMemberRoleId[]; expectedRoles: ProjectMemberRoleId[] }, requestId: string) {
+  input: UpdateProjectMemberInput, requestId: string) {
   const { auth, organizationId, invocation } = governanceScope(caller);
   requireOrgAdmin(auth);
-  const roles = [...new Set(input.roles)].sort(), expectedRoles = [...new Set(input.expectedRoles)].sort();
+  const scope = { organizationId, projectId, userId };
   return db.transaction(async (tx) => {
-    const project = await tx.query("select id from projects where id=$1 and organization_id=$2 for update", [projectId, organizationId]);
+    // Serialize with account transfers, activation changes and the existing workflow-only writer.
+    const person = (await tx.query<{ name: string; is_active: boolean }>(
+      "select name, is_active from users where id=$1 and organization_id=$2 for no key update", [userId, organizationId])).rows[0];
+    if (!person) throw new ApiError("NOT_FOUND", "Member was not found in this organization.");
+    const project = await tx.query("select id from projects where id=$1 and organization_id=$2 for key share", [projectId, organizationId]);
     if (!project.rowCount) throw new ApiError("NOT_FOUND", "Project was not found.");
-    const person = await tx.query("select id from users where id=$1 and organization_id=$2 for key share", [userId, organizationId]);
-    if (!person.rowCount) throw new ApiError("NOT_FOUND", "Member was not found in this organization.");
     const previous = (await tx.query<{ roles: ProjectMemberRoleId[] }>(
-      "select roles from project_members where organization_id=$1 and project_id=$2 and user_id=$3", [organizationId, projectId, userId])).rows[0]?.roles ?? [];
-    if (JSON.stringify([...previous].sort()) !== JSON.stringify(expectedRoles)) throw new ApiError("CONFLICT", "项目参与角色已更新，请刷新后重试。");
-    if (roles.length) await tx.query(`insert into project_members(organization_id,project_id,user_id,roles) values($1,$2,$3,$4)
-      on conflict(organization_id,project_id,user_id) do update set roles=excluded.roles`, [organizationId, projectId, userId, roles]);
-    else await tx.query("delete from project_members where organization_id=$1 and project_id=$2 and user_id=$3", [organizationId, projectId, userId]);
-    await writeAuditEventInTx(asAuditTx(tx), invocation, { requestId }, { app: "user-governance", kind: "project-membership", action: roles.length ? "update" : "remove",
-      severity: "High", projectId, targetType: "user", targetId: userId, metadata: { previousRoles: previous, roles } });
-    return { projectId, members: await listProjectMembers(tx, organizationId, projectId) };
+      "select roles from project_members where organization_id=$1 and project_id=$2 and user_id=$3 for update",
+      [organizationId, projectId, userId])).rows[0]?.roles ?? [];
+    const duties = "permissions" in input ? await getUserProjectWorkflowRoles(tx, scope) : [];
+    const current = effectivePermissions(previous.length > 0, duties);
+    const desired = "permissions" in input ? input.permissions : { ...current, editAll: input.roles.length > 0 };
+    if ("expectedPermissions" in input) {
+      const expected = input.expectedPermissions;
+      if (current.editAll !== expected.editAll || current.hardwareReview !== expected.hardwareReview || current.software !== expected.software) {
+        throw new ApiError("CONFLICT", "项目权限已更新，请刷新后重试。", { code: "project-permissions-stale", currentPermissions: current });
+      }
+    } else if (!arraysEqual([...previous].sort(), [...new Set(input.expectedRoles)].sort())) {
+      throw new ApiError("CONFLICT", "项目参与角色已更新，请刷新后重试。");
+    }
+    if (!person.is_active && addsAuthority(current, desired)) {
+      throw new ApiError("VALIDATION_FAILED", "账号已停用，仅可移除现有权限。", { code: "target-user-inactive", userId });
+    }
+
+    if (desired.editAll !== current.editAll || (desired.editAll && !arraysEqual(previous, ["parameter-editor"]))) {
+      const roles = desired.editAll ? ["parameter-editor"] : [];
+      if (desired.editAll) {
+        await tx.query(`insert into project_members(organization_id,project_id,user_id,roles) values($1,$2,$3,$4)
+          on conflict(organization_id,project_id,user_id) do update set roles=excluded.roles`, [organizationId, projectId, userId, roles]);
+      } else {
+        await tx.query("delete from project_members where organization_id=$1 and project_id=$2 and user_id=$3", [organizationId, projectId, userId]);
+      }
+      await writeAuditEventInTx(asAuditTx(tx), invocation, { requestId }, {
+        app: "user-governance", kind: "project-membership", action: roles.length ? "update" : "remove",
+        severity: "High", projectId, targetType: "user", targetId: userId, metadata: { previousRoles: previous, roles }
+      });
+    }
+    // Never rewrite an unchanged workflow (including pre-existing dual software bindings).
+    let workflowRoles = duties;
+    if (current.hardwareReview !== desired.hardwareReview || current.software !== desired.software) {
+      workflowRoles = workflowRolesFor(desired);
+      await saveWorkflowRoles(tx, invocation, requestId, scope, person.name, duties, workflowRoles);
+    }
+    return { projectId, members: await listProjectMembers(tx, organizationId, projectId),
+      ...("permissions" in input ? { workflowRoles } : {}) };
   });
 }
 
@@ -807,33 +875,8 @@ export async function replaceProjectWorkflowRoles(
       });
     }
 
-    await updateProjectWorkflowRoles(tx, {
-      organizationId,
-      projectId,
-      userId,
-      roles: sortedDesired
-    });
-
-    await writeAuditEventInTx(
-      asAuditTx(tx),
-      invocation,
-      { requestId: context.requestId ?? randomUUID() },
-      {
-        app: "user-governance",
-        kind: "project-role-update",
-        action: "update-roles",
-        severity: "Medium",
-        projectId,
-        targetType: "project",
-        targetId: projectId,
-        metadata: {
-          userId,
-          targetUserName: targetUser.name,
-          previousRoles: sortedCurrent,
-          roles: sortedDesired
-        }
-      }
-    );
+    await saveWorkflowRoles(tx, invocation, context.requestId ?? randomUUID(),
+      { organizationId, projectId, userId }, targetUser.name, sortedCurrent, sortedDesired);
 
     return { projectId, userId, roles: sortedDesired };
   });

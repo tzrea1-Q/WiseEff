@@ -29,8 +29,8 @@ const selfRegistrationRoleIds = new Set<PlatformRoleId>([
 
 const selfRegistrationRoleHints: Record<string, string> = {
   guest: "访客只能查看参数页面。",
-  "hardware-user": "注册后可登录；参数修改需由管理员配置项目参与和编辑角色。",
-  "software-user": "注册后可登录；参数修改需由管理员配置项目参与和编辑角色。",
+  "hardware-user": "注册后可登录。修改参数需要管理员授予对应项目的参数编辑权限。",
+  "software-user": "注册后可登录。修改参数需要管理员授予对应项目的参数编辑权限。",
   "hardware-committer": "硬件MDE 注册后需管理员批准才能登录。",
   "software-committer": "软件MDE 注册后需管理员批准才能登录。"
 };

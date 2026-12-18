@@ -47,7 +47,70 @@
 }
 
 .user-permissions-modal-card.project-permissions-dialog {
-  width: min(100%, 36rem);
+  width: min(100%, 32rem);
+}
+
+.project-permissions-dialog__title,
+.project-permissions-dialog__member {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.project-permissions-dialog__title {
+  justify-content: space-between;
+  padding: var(--space-4) var(--space-5) 0;
+}
+
+.project-permissions-dialog__title h2 {
+  margin: 0;
+  font-size: var(--text-xl);
+  line-height: var(--leading-xl);
+  font-weight: 600;
+}
+
+.project-permissions-dialog__member {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+
+.project-permissions-dialog__avatar {
+  display: grid;
+  place-items: center;
+  width: var(--space-8);
+  height: var(--space-8);
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-radius: var(--radius-full);
+}
+
+.project-permissions-dialog > .member-details {
+  padding-top: var(--space-2);
+  gap: var(--space-4);
+}
+
+.project-permission-fields {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.project-permission-fields .member-details__section {
+  gap: var(--space-2);
+  border-top: var(--stroke-hairline) solid var(--border);
+  padding-top: var(--space-3);
+}
+
+.project-permission-fields .member-details__section h3 {
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+
+.project-permission-fields [role="radiogroup"] {
+  display: grid;
+  grid-template-columns: 28% 36% 36%;
+  align-items: center;
+  min-height: var(--control-height-md);
 }
 
 .project-permissions-dialog .select-control {

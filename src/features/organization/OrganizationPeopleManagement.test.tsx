@@ -150,7 +150,7 @@ it("cannot restore an unavailable team by selecting all after removing the obsol
   expect(client.issueInvitation).toHaveBeenCalledWith(expect.objectContaining({ teamIds: [team.id] }), invitation.id);
 });
 
-it("groups invitation presets by platform and sends only selected project IDs and roles across searches", async () => {
+it("groups invitation presets by platform and grants full editing only on selected projects across searches", async () => {
   const client = invitationsClient();
   vi.mocked(client.listProjectCandidates).mockResolvedValue([
     { id: "a", name: "同名项目", platformNames: ["平台甲"] },
@@ -168,12 +168,30 @@ it("groups invitation presets by platform and sends only selected project IDs an
   expect(options.queryByRole("group", { name: "平台甲" })).not.toBeInTheDocument();
   await userEvent.click(options.getByRole("checkbox", { name: "同名项目" }));
   await userEvent.keyboard("{Escape}");
-  expect(within(dialog).getByRole("group", { name: "平台乙" })).toHaveTextContent("同名项目");
-  expect(within(dialog).getByRole("group", { name: "未绑定平台" })).toHaveTextContent("独立项目");
+  expect(within(dialog).getByRole("group", { name: "平台乙" })).toHaveTextContent("同名项目 · 编辑全部参数");
+  expect(within(dialog).getByRole("group", { name: "未绑定平台" })).toHaveTextContent("独立项目 · 编辑全部参数");
+  expect(within(dialog).getByText(/包括关键参数。审核与合入权限需另行配置/)).toBeVisible();
+  expect(within(dialog).queryByRole("button", { name: /项目编辑角色/ })).not.toBeInTheDocument();
   await userEvent.click(within(dialog).getByRole("button", { name: "生成邀请链接" }));
   expect(client.issueInvitation).toHaveBeenCalledWith(expect.objectContaining({
-    projects: [{ projectId: "c", roles: ["software-user"] }, { projectId: "b", roles: ["software-user"] }]
+    projects: [{ projectId: "c", roles: ["parameter-editor"] }, { projectId: "b", roles: ["parameter-editor"] }]
   }), undefined);
+  await screen.findByRole("dialog", { name: "邀请链接已生成" });
+});
+
+it("displays a legacy invitation as full editing and keeps its organization roles when regenerating", async () => {
+  const client = invitationsClient();
+  vi.mocked(client.listInvitations).mockResolvedValue([{ ...invitation, projects: [{ projectId: "a", name: "旧项目", roles: ["software-user"] }] }]);
+  vi.mocked(client.listProjectCandidates).mockResolvedValue([{ id: "a", name: "旧项目", platformNames: [] }]);
+  render(<OrganizationInvitationsPage client={client} canGrantPlatformAdmin={false} onBack={vi.fn()} />);
+  expect(await screen.findByText("旧项目 · 编辑全部参数")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "重新生成" }));
+  const dialog = within(screen.getByRole("dialog", { name: "修改并重新生成邀请" }));
+  expect(dialog.getByText("旧项目 · 编辑全部参数")).toBeVisible();
+  await userEvent.click(dialog.getByRole("button", { name: "重新生成邀请链接" }));
+  expect(client.issueInvitation).toHaveBeenCalledWith(expect.objectContaining({
+    roles: ["hardware-user"], projects: [{ projectId: "a", roles: ["parameter-editor"] }]
+  }), invitation.id);
   await screen.findByRole("dialog", { name: "邀请链接已生成" });
 });
 

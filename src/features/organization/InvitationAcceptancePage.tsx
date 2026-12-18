@@ -44,7 +44,7 @@ function InvitationForm({ token }: { token: string }) {
       <p className="auth-help">你将加入 <strong>{invitation.organizationName}</strong>，接受后权限立即生效。</p>
       <p className="auth-help">组织角色：{invitation.roles.map((role) => roleLabels[role]).join("、")}<br />有效期至 {formatAbsolute(invitation.expiresAt)}</p>
       <div className="auth-help">团队：{invitation.teams.length ? <ul>{invitation.teams.map((team) => <li key={team.id}>{team.name}</li>)}</ul> : "未预设"}</div>
-      <div className="auth-help">项目编辑角色：{invitation.projects.length ? <ul>{invitation.projects.map((project) => <li key={project.projectId}>{project.name} · {project.roles.map((role) => roleLabels[role]).join("、")}</li>)}</ul> : "未预设"}</div>
+      <div className="auth-help">参数编辑：{invitation.projects.length ? <ul>{invitation.projects.map((project) => <li key={project.projectId}>{project.name} · 编辑全部参数（含关键参数）</li>)}</ul> : "未预设"}</div>
       <form className="auth-form" onSubmit={(event) => void accept(event)}>
         <label className="auth-field"><span>姓名</span><Input autoComplete="name" value={name} maxLength={120} required disabled={pending} onChange={(event) => setName(event.target.value)} /></label>
         <label className="auth-field"><span>用户名</span><Input autoComplete="username" value={username} minLength={3} maxLength={64} pattern={"[a-zA-Z0-9._\\-]+"} required disabled={pending} onChange={(event) => setUsername(event.target.value)} /></label>

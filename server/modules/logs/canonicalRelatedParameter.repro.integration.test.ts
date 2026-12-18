@@ -73,7 +73,18 @@ describe("project-scoped canonical related-parameter analysis", () => {
       (select count(*)::int from public.parameter_specs where id=$2) as specs`,
     [fixture.projectId, fixture.definitionId])).rows).toEqual([{ bindings: 0, specs: 0 }]);
 
+    // A project editing membership and a merge duty alone do not grant
+    // log upload. Use a separate legacy project role for the log tools,
+    // since an organization-wide role also makes every report visible.
+    const projectOnly = await getAuthContext(db, fixture.editorAuth.user.id);
+    expect(projectOnly.permissions).not.toContain("logs:upload");
+    await db.query(
+      `insert into user_role_bindings (id, user_id, organization_id, project_id, role_id)
+       values ('urb-904-log-uploader', $1, $2, $3, 'hardware-user')`,
+      [fixture.editorAuth.user.id, fixture.organizationId, fixture.otherProjectId]
+    );
     const authorizedAuth = await getAuthContext(db, fixture.editorAuth.user.id);
+    expect(authorizedAuth.permissions).toContain("logs:upload");
     const readable = await readProjectProtectedParameters(pool, {
       invocation: createUserInvocation(authorizedAuth),
       projectId: fixture.projectId
@@ -570,8 +581,8 @@ describe("project-scoped canonical related-parameter analysis", () => {
     ]);
     requestAuth = authorizedAuth;
 
-    // This same-organization software user keeps logs:view/feedback and
-    // parameter:view but holds only an unrelated project role.
+    // The uploader keeps log access, but every binding now points only
+    // at the unrelated project.
     await db.query("update user_role_bindings set project_id = $2 where id = $1", [
       "urb-905-editor",
       fixture.otherProjectId
@@ -584,6 +595,7 @@ describe("project-scoped canonical related-parameter analysis", () => {
     expect(unrelatedProjectViewerAuth.permissions).toContain("logs:feedback");
     expect(unrelatedProjectViewerAuth.permissions).toContain("parameter:view");
     expect(unrelatedProjectViewerAuth.roles).not.toContainEqual({ projectId: fixture.projectId, roleId: "software-user" });
+    expect(unrelatedProjectViewerAuth.roles.every(role => role.projectId === fixture.otherProjectId)).toBe(true);
     expect(await readProjectProtectedParameters(pool, {
         invocation: createUserInvocation(unrelatedProjectViewerAuth),
         projectId: fixture.projectId

@@ -82,7 +82,9 @@ describe("explicit project authorization cutover (real HTTP/PostgreSQL)", () => 
         expect(participant.organization.id).toBe("edit-target");
         expect(canEditParameters(participant, "edit-one")).toBe(true);
         expect(canEditParameters(participant, "edit-two")).toBe(false);
-        expect(canEditCriticalParameters(participant, "edit-one")).toBe(false);
+        expect(canEditCriticalParameters(participant, "edit-one")).toBe(true);
+        expect(canEditCriticalParameters(participant, "edit-two")).toBe(false);
+        expect(participant.projectMemberships).toEqual([{ projectId: "edit-one", roles: ["parameter-editor"] }]);
         expect(canReviewParameterStage(participant, "edit-one", "software_review")).toBe(false);
         expect(canMergeParameters(participant, "edit-one")).toBe(false);
         const draft = await api("edit-person", draftPath, "POST", draftBody);
@@ -90,9 +92,10 @@ describe("explicit project authorization cutover (real HTTP/PostgreSQL)", () => 
         const draftId = (draft.body.item as { draftId: string }).draftId;
         const submission = await api("edit-person", `/api/v2/projects/edit-one/parameter-value-drafts/${draftId}/submit`, "POST", { assignedToUserId: "edit-reviewer" });
         expect(submission.status, JSON.stringify(submission.body)).toBe(201);
+        expect((await api("edit-platform", membershipPath, "PUT", { roles: [], expectedRoles: ["parameter-editor"] })).status).toBe(200);
         const concurrent = await Promise.all([
-          api("edit-platform", membershipPath, "PUT", { roles: ["software-user"], expectedRoles: ["hardware-user"] }),
-          api("edit-platform", membershipPath, "PUT", { roles: ["software-committer"], expectedRoles: ["hardware-user"] })
+          api("edit-platform", membershipPath, "PUT", { roles: ["software-user"], expectedRoles: [] }),
+          api("edit-platform", membershipPath, "PUT", { roles: ["software-committer"], expectedRoles: [] })
         ]);
         expect(concurrent.map((result) => result.status).sort()).toEqual([200, 409]);
         const current = await getAuthContext(db, "edit-person");
@@ -120,8 +123,8 @@ describe("explicit project authorization cutover (real HTTP/PostgreSQL)", () => 
         await db.query(`create function membership_audit_failure() returns trigger language plpgsql as $$ begin
           if new.kind='project-membership' then raise exception 'membership audit unavailable'; end if; return new; end $$;
           create trigger membership_audit_failure before insert on audit_events for each row execute function membership_audit_failure()`);
-        expect((await api("edit-platform", readerPath, "PUT", { roles: [], expectedRoles: ["software-committer"] })).status).toBe(500);
-        expect((await getAuthContext(db, "edit-reader")).projectMemberships).toEqual([{ projectId: "edit-one", roles: ["software-committer"] }]);
+        expect((await api("edit-platform", readerPath, "PUT", { roles: [], expectedRoles: ["parameter-editor"] })).status).toBe(500);
+        expect((await getAuthContext(db, "edit-reader")).projectMemberships).toEqual([{ projectId: "edit-one", roles: ["parameter-editor"] }]);
       } finally { await db.close(); await rm(directory, { recursive: true, force: true }); }
     });
   }, 120_000);
@@ -134,11 +137,35 @@ describe("explicit project authorization cutover (real HTTP/PostgreSQL)", () => 
       await db.query("insert into projects(id,organization_id,name,code) values('cutover-old','cutover','Old','OLD'),('cutover-new','cutover','New','NEW')");
       await db.query("insert into project_members values('cutover','cutover-old','cutover-editor',array['software-user'],now())");
       await db.query("insert into user_role_bindings(id,user_id,organization_id,role_id) values('cutover-revoked','cutover-editor','cutover','guest'),('cutover-still','cutover-inactive','cutover','hardware-user')");
-      await applyTestMigrations(db, migrationsDir);
+      await applyTestMigrations(db, migrationsDir, { through: "0409_driver_default_reload.sql" });
       expect((await db.query("select project_id,user_id,roles from project_members where organization_id='cutover' order by project_id")).rows).toEqual([
         { project_id: "cutover-new", user_id: "cutover-inactive", roles: ["hardware-user"] }, { project_id: "cutover-old", user_id: "cutover-inactive", roles: ["hardware-user"] }
       ]);
       expect((await db.query("select is_active from users where id='cutover-inactive'")).rows).toEqual([{ is_active: false }]);
+      // Only existing explicit editors are upgraded, including inactive users.
+      // Review-only and merge-only project bindings must not create membership.
+      await db.query(`insert into users(id,organization_id,name,title,is_active) values
+        ('cutover-review','cutover','Review','Engineer',true),('cutover-merge','cutover','Merge','Engineer',true)`);
+      await db.query(`insert into user_role_bindings(id,user_id,organization_id,project_id,role_id) values
+        ('review','cutover-review','cutover','cutover-old','software-committer'),
+        ('merge','cutover-merge','cutover','cutover-new','software-user'),
+        ('hardware','cutover-editor','cutover','cutover-old','hardware-committer')`);
+      await db.query("insert into project_members values('cutover','cutover-old','cutover-editor',array['software-user'],now())");
+      const oldDuties = await db.query("select * from user_role_bindings order by id");
+      const oldMembers = await db.query<{ organization_id: string; project_id: string; user_id: string; created_at: Date }>(
+        "select organization_id,project_id,user_id,created_at from project_members order by project_id,user_id");
+      await applyTestMigrations(db, migrationsDir);
+      expect((await db.query("select * from user_role_bindings order by id")).rows).toEqual(oldDuties.rows);
+      expect((await db.query("select * from project_members order by project_id,user_id")).rows)
+        .toEqual(oldMembers.rows.map(member => ({ ...member, roles: ["parameter-editor"] })));
+      const upgraded = await getAuthContext(db, "cutover-editor");
+      expect(canEditCriticalParameters(upgraded, "cutover-old")).toBe(true);
+      expect(canEditCriticalParameters(upgraded, "cutover-new")).toBe(false);
+      expect(canReviewParameterStage(upgraded, "cutover-old", "hardware_review")).toBe(true);
+      expect(canMergeParameters(upgraded, "cutover-old")).toBe(false);
+      expect(canEditCriticalParameters(await getAuthContext(db, "cutover-review"), "cutover-old")).toBe(false);
+      expect(canEditParameters(await getAuthContext(db, "cutover-merge"), "cutover-new")).toBe(false);
+      await expect(getAuthContext(db, "cutover-inactive")).rejects.toThrow("User is inactive.");
     });
   }, 120_000);
 });

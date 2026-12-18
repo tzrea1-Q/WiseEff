@@ -78,7 +78,6 @@ const surfaces = new Set([
   "src/components/parameter-admin-next/ModuleStructureImport.tsx",
   "src/components/parameter-admin-next/ModuleStructureImportError.tsx",
   "src/components/parameter-admin-next/ProjectDefinitionRevisionsPanel.tsx",
-  "src/components/parameter-admin-next/ProjectReviewRolesPanel.tsx",
   "src/components/parameter-admin-next/ProjectValueBulkImportAction.tsx",
   "src/components/parameter-admin-next/ProjectsOperationsPanel.tsx",
   "src/components/parameter-admin-next/SubjectRecognitionDialog.tsx",
@@ -200,6 +199,7 @@ const surfaces = new Set([
   "src/features/organization/OrganizationWorkspace.tsx",
   "src/features/organization/PlatformOrganizationsPage.tsx",
   "src/features/organization/ProjectPermissionDialog.tsx",
+  "src/features/organization/ProjectPermissionFields.tsx",
   "src/features/organization/UserImportDialog.tsx",
   "src/features/parameter-catalog-governance/BatchRegistrationTable.tsx",
   "src/features/parameter-catalog-governance/CatalogOrganizationSurface.tsx",
@@ -357,7 +357,7 @@ export function scanDesignSystem(file: string, content: string): UiViolation[] {
       if (selection) selectionClass = undefined;
       // Definition previews intentionally retain semantic tables with ProjectTree row groups.
       if ((!picker && !selection && ["button", "input", "textarea"].includes(tag)) ||
-          (tag === "table" && file.endsWith("/ProjectReviewRolesPanel.tsx"))) {
+          (tag === "table" && /\/(OrganizationProjectsPanel|ProjectPermissionDialog|ProjectPermissionFields)\.tsx$/.test(file))) {
         report(node, "Native control " + tag);
       }
     }

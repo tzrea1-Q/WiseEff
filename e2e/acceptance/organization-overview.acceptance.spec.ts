@@ -81,7 +81,7 @@ test("organization overview retains administrator scope while ordinary members u
     await expect(page.getByRole("button", { name: "成员 0", exact: true })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath("organization-overview-empty-1440.png"), animations: "disabled" });
     await page.getByRole("button", { name: "项目 0", exact: true }).click();
-    await expect(page.getByText("创建项目后可在此管理项目编辑角色。", { exact: false })).toBeVisible();
+    await expect(page.getByText("创建项目后可在此管理项目权限。", { exact: false })).toBeVisible();
     await expect(page.getByRole("button", { name: "前往项目管理", exact: true })).toBeVisible();
     await page.goto(`/parameters?organizationId=${empty}`);
     await prepareInteractionSurface(page);

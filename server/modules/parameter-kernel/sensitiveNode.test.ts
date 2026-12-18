@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AuthContext } from "../auth/types";
+import { permissionsForBindings } from "../auth/policy";
 import { createAgentInvocation, createUserInvocation } from "../auth/trustedInvocation";
 import { createTrustedRefusalAuditSink } from "../audit/trustedRefusalSink";
 import { createPostgresDatabase, type Queryable } from "../../shared/database/client";
@@ -603,6 +604,7 @@ describe("assertTrustedSensitiveNodeWriteAllowed", () => {
         const principal = auth({
           permissions: ["parameter:view", "parameter:edit", "parameter:edit-critical"], projectMemberships: [{ projectId: "project-1", roles: ["software-committer"] }]
         });
+        let capability = "parameter:edit-critical";
         const db = {
           query: vi.fn(async () => ({
             rows: [
@@ -613,7 +615,7 @@ describe("assertTrustedSensitiveNodeWriteAllowed", () => {
                 match_type: "path",
                 pattern: "safety/*",
                 risk_tier: "critical",
-                required_capability: "parameter:edit-critical",
+                required_capability: capability,
                 enabled: true
               }
             ],
@@ -639,6 +641,17 @@ describe("assertTrustedSensitiveNodeWriteAllowed", () => {
         await expect(assertTrustedSensitiveNodeWriteAllowed(db, reviewer, review)).resolves.toBeUndefined();
         await expect(assertTrustedSensitiveNodeWriteAllowed(db, reviewer, { ...review, authorization: undefined }))
           .rejects.toMatchObject({ code: "FORBIDDEN" });
+        const reviewOnly = { ...reviewer, permissions: permissionsForBindings(reviewer.roles) };
+        const reviewOnlyInput = { ...review, invocation: createUserInvocation(reviewOnly) };
+        for (capability of ["parameter:edit-critical", "parameter:edit"]) {
+          await expect(assertTrustedSensitiveNodeWriteAllowed(db, reviewOnly, reviewOnlyInput)).resolves.toBeUndefined();
+          await expect(assertTrustedSensitiveNodeWriteAllowed(db, reviewOnly, { ...reviewOnlyInput, authorization: undefined }))
+            .rejects.toMatchObject({ code: "FORBIDDEN" });
+        }
+        capability = "users:manage";
+        await expect(assertTrustedSensitiveNodeWriteAllowed(db, reviewOnly, reviewOnlyInput))
+          .rejects.toMatchObject({ code: "FORBIDDEN" });
+        capability = "parameter:edit-critical";
         for (const role of [
           { projectId: "project-1", roleId: "software-user" as const },
           { projectId: "other-project", roleId: "software-committer" as const }

@@ -527,7 +527,7 @@ VITE_WISEEFF_RUNTIME_MODE=mock npm test
 | 任务 | 复用入口 | 参考与约束 |
 | --- | --- | --- |
 | 浏览和筛选 | AdminListPage、ListFilters 和 DataTable | FeedbackAdminPage 持有 URL 和查询状态，重置后焦点回到搜索框。 |
-| 修改设置 | SettingsFormPage | ProjectReviewRolesPanel 在筛选时保留成员编辑，共用离开保护。 |
+| 修改设置 | SettingsFormPage | ProjectPermissionDialog 在切换成员时保留待保存的修改，统一确认是否放弃。 |
 | 弹窗编辑 | FormDialog 和 ModalDialog | ExperienceRegistrationSettings 持有草稿并处理写入错误。只读时省略 submit，保存中禁止关闭。 |
 | 对照和编辑 | NavigatorWorkbench | DtsParameterWorkbench 保留远端分页和可调导航。DefinitionEditorBody 只保留一份修订草稿。 |
 | 概览 | OverviewPage | 依次提供摘要、内容和快捷操作，区分无样本和零值。 |

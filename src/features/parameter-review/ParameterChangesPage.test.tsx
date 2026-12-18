@@ -216,7 +216,12 @@ it.each(["?project=missing", "?project=", "?projectId="])("reports invalid proje
   expect(listSubmissionRounds).not.toHaveBeenCalled();
 });
 
-it("keeps merge actions when a project user also holds a same-rank hardware role", async () => {
+it.each([
+  { label: "a same-rank hardware role", primary: "hardware-user", permissions: ["parameter:view", "parameter:edit"],
+    roles: [{ projectId: "aurora", roleId: "hardware-user" }, { projectId: "aurora", roleId: "software-user" }] },
+  { label: "a merge-only project duty without editing or review", primary: "software-user", permissions: ["parameter:view"],
+    roles: [{ projectId: null, roleId: "guest" }, { projectId: "aurora", roleId: "software-user" }] }
+])("keeps assigned merge actions for $label", async ({ primary, permissions, roles }) => {
   const request = { ...initialState.changeRequests[0], id: "merge-request", projectId: "aurora",
     title: "待合入节点", status: "软件User合入" as const, editSubjectKind: "node-enablement" as const,
     logicalNodeId: "merge-node", assignedTo: initialState.currentUserId };
@@ -225,10 +230,11 @@ it("keeps merge actions when a project user also holds a same-rank hardware role
     listProjectValueChangeRequests: vi.fn().mockResolvedValue({ items: [] }),
     listMemberRemovalRequests: vi.fn().mockResolvedValue({ items: [] }) } } as unknown as AppRuntime;
   window.history.replaceState(null, "", "/parameter-changes?project=aurora&legacyRequest=merge-request");
-  render(<ParameterChangesPage state={{ ...initialState, activeRoleId: "hardware-user" }} dispatch={vi.fn()} onNavigate={vi.fn()}
-    search={window.location.search} runtime={runtime} runtimeMode="api" sessionPermissions={["parameter:view", "parameter:edit"]}
-    sessionRoles={[{ projectId: "aurora", roleId: "hardware-user" }, { projectId: "aurora", roleId: "software-user" }]} />);
+  render(<ParameterChangesPage state={{ ...initialState, activeRoleId: primary }} dispatch={vi.fn()} onNavigate={vi.fn()}
+    search={window.location.search} runtime={runtime} runtimeMode="api" sessionPermissions={permissions}
+    sessionRoles={roles} />);
   expect(await screen.findByLabelText("合入链接")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "通过检视" })).not.toBeInTheDocument();
 });
 
 it("filters mock requests by project and ignores stale initialization queues", () => {

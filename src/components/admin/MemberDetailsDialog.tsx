@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { z } from "zod";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import type { UserGovernanceActions } from "@/UserPermissionsPage";
@@ -8,16 +8,18 @@ import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { actionStyle } from "@/components/design-system/actionStyle";
 import { SettingsFormPage } from "@/components/layout/SettingsFormPage";
 import { Button, Input } from "antd";
-import { ProjectReviewRolesPanel, type ProjectReviewRolesPanelProps } from "@/components/parameter-admin-next/ProjectReviewRolesPanel";
+import { ProjectPermissionDialog, type ProjectPermissionClient } from "@/features/organization/ProjectPermissionDialog";
+import { useScopeKey } from "@/hooks/useScopeKey";
 import { requestSettingsLeave } from "@/application/settingsFormNavigation";
 import { presentError } from "@/infrastructure/http/presentError";
 import { MemberOidcIdentityPanel } from "./MemberOidcIdentityPanel";
-import { isProjectWorkflowRoleId, organizationRoleIds, projectWorkflowRoleLabels } from "@/domain/users/types";
+import { isProjectWorkflowRoleId, organizationRoleIds } from "@/domain/users/types";
+import { permissionLabels, projectPermissions } from "@/domain/users/projectPermissions";
 import { ViewSwitch } from "@/components/ui/view-switch";
-import { SectionEmpty } from "@/components/common/SectionState";
+import { SectionEmpty, SectionError, SectionSkeleton } from "@/components/common/SectionState";
 import { ProjectTree, useProjectPath } from "@/components/common/ProjectTree";
 import { SearchField } from "@/components/common/SearchField";
-import type { OrganizationProjectCandidate } from "@/infrastructure/http/userGovernanceClient";
+import type { OrganizationProjectCandidate, ProjectMember, ProjectWorkflowRoleBindingItem } from "@/infrastructure/http/userGovernanceClient";
 
 type Props = {
   user: User;
@@ -29,12 +31,52 @@ type Props = {
   onClose: () => void;
   oidcIssuer?: string;
   projects?: OrganizationProjectCandidate[];
-  reviewRolesClient?: ProjectReviewRolesPanelProps["userGovernanceClient"];
+  projectPermissionsClient?: ProjectPermissionClient;
   readOnly?: boolean;
   onManageTeams?: () => void;
 };
 
-export function MemberDetailsDialog({ user, state, actions, roleEditor, teamMembership, onUpdated, onClose, oidcIssuer, projects = state.configDraft.projects, reviewRolesClient, readOnly = false, onManageTeams }: Props) {
+function MemberProjectPermissions({ client, user, projectId, projectName, onUpdated, onClose }: {
+  client: ProjectPermissionClient; user: User; projectId: string; projectName: string;
+  onUpdated: (user: User) => void; onClose: () => void;
+}) {
+  const [members, setMembers] = useState<ProjectMember[] | null>(null);
+  const [duties, setDuties] = useState<Map<string, ProjectWorkflowRoleBindingItem> | null>(null);
+  const [error, setError] = useState(""), [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let active = true;
+    void Promise.all([client.getProjectMembers(projectId), client.getProjectWorkflowRoleBindings(projectId)])
+      .then(([roster, workflow]) => {
+        if (!active) return;
+        setMembers(roster.members);
+        setDuties(new Map(workflow.bindings.map(item => [item.userId, item])));
+      })
+      .catch(failure => { if (active) setError(presentError(failure, "无法加载项目权限，请重试。")); });
+    return () => { active = false; };
+  }, [client, projectId, attempt]);
+
+  if (!members || !duties) return <DetailDrawer title={projectName} onDismiss={onClose} pending={false}>
+    {error ? <SectionError message={error} onRetry={() => { setError(""); setAttempt(n => n + 1); }} />
+      : <SectionSkeleton label="正在加载项目权限" />}
+  </DetailDrawer>;
+
+  const roster = new Map(members.map(person => [person.userId, person]));
+  const member = roster.get(user.id) ?? { userId: user.id, name: user.name, title: user.title,
+    username: user.username ?? null, isActive: duties.get(user.id)?.isActive ?? user.isActive, roles: [] };
+  return <ProjectPermissionDialog client={client} projectId={projectId} projectName={projectName}
+    target={{ member }} roster={roster} duties={duties} onClose={onClose} onMembers={setMembers}
+    onDuties={next => {
+      setDuties(next);
+      // Only workflow bindings belong in the directory. Editing is scoped to the project roster.
+      const current = user.roles ?? [{ projectId: null, roleId: user.roleId }];
+      onUpdated({ ...user, roles: [
+        ...current.filter(binding => binding.projectId !== projectId || !isProjectWorkflowRoleId(binding.roleId)),
+        ...(next.get(user.id)?.roles ?? []).map(roleId => ({ projectId, roleId }))
+      ] });
+    }} />;
+}
+
+export function MemberDetailsDialog({ user, state, actions, roleEditor, teamMembership, onUpdated, onClose, oidcIssuer, projects = state.configDraft.projects, projectPermissionsClient, readOnly = false, onManageTeams }: Props) {
   const [name, setName] = useState(user.name);
   const [title, setTitle] = useState(user.title);
   const [email, setEmail] = useState(user.email ?? "");
@@ -47,6 +89,7 @@ export function MemberDetailsDialog({ user, state, actions, roleEditor, teamMemb
   const [projectQuery, setProjectQuery] = useState("");
   const projectPath = useProjectPath();
   const selectedProject = projects.find(project => project.id === projectId);
+  const permissionScope = useScopeKey(projectPermissionsClient, projectId, user.id);
   const needle = projectQuery.trim().toLocaleLowerCase();
   const visibleProjects = projects.filter(project => !needle ||
     projectPath(project.id, project.name, project.platformNames).toLocaleLowerCase().includes(needle));
@@ -88,15 +131,15 @@ export function MemberDetailsDialog({ user, state, actions, roleEditor, teamMemb
     } finally { setPending(false); }
   }
 
+  if (selectedProject && projectPermissionsClient && !readOnly) {
+    return <MemberProjectPermissions key={permissionScope} client={projectPermissionsClient} user={user}
+      projectId={selectedProject.id} projectName={projectPath(selectedProject.id, selectedProject.name, selectedProject.platformNames)}
+      onUpdated={onUpdated} onClose={() => setProjectId(null)} />;
+  }
+
   return <DesignProvider>
-    <DetailDrawer title={`${user.name} · 成员资料`} wide={Boolean(projectId)} pending={pending} onDismiss={() => void dismiss()}>
+    <DetailDrawer title={`${user.name} · 成员资料`} pending={pending} onDismiss={() => void dismiss()}>
         <div className="member-details">
-          {projectId ? <ProjectReviewRolesPanel projectId={projectId} projectName={selectedProject && projectPath(projectId, selectedProject.name, selectedProject.platformNames)} userId={user.id} backLabel="返回成员资料" userGovernanceClient={reviewRolesClient}
-            onBack={() => { void (async () => { if (await requestSettingsLeave()) {
-              setProjectId(null);
-              try { const updated = (await actions?.listUsers())?.find((item) => item.id === user.id); if (updated) onUpdated(updated); }
-              catch (failure) { setError(presentError(failure, "成员职责刷新失败，请关闭后刷新成员列表。")); }
-            } })(); }} /> : <>
             <ViewSwitch variant="tabs" ariaLabel="成员资料分区" value={area} onValueChange={setArea} items={[
               { value: "profile", label: "基本资料", id: "member-details-profile", panelId: "member-details-profile-panel" },
               { value: "access", label: "访问权限", id: "member-details-access", panelId: "member-details-access-panel" },
@@ -136,22 +179,21 @@ export function MemberDetailsDialog({ user, state, actions, roleEditor, teamMemb
             <div hidden={area !== "projects"} role="tabpanel" id="member-details-projects-panel" aria-labelledby="member-details-projects">
             {projects.length ?
             <div className="member-details__section">
-              <p className="member-details__hint">审核与合入职责按项目配置，独立于组织工具权限及项目编辑角色。</p>
+              <p className="member-details__hint">下方列出审核与合入职责。{projectPermissionsClient && !readOnly && "选择项目可配置参数编辑、硬件审核和软件权限。"}</p>
               <SearchField ariaLabel="搜索平台或项目" placeholder="搜索平台或项目" value={projectQuery} onValueChange={setProjectQuery} />
               {!visibleProjects.length && <p role="status">没有匹配的项目。</p>}
               <div className="member-details__projects"><ProjectTree items={visibleProjects} projectId={project => project.id}
                 platformNames={project => project.platformNames} query={projectQuery}>{project => {
-                const duties = (user.roles ?? []).flatMap(({ projectId, roleId }) =>
-                  projectId === project.id && isProjectWorkflowRoleId(roleId) ? [projectWorkflowRoleLabels[roleId]] : []);
+                const roles = (user.roles ?? []).filter(binding => binding.projectId === project.id).map(binding => binding.roleId);
+                const duties = permissionLabels(projectPermissions([], roles));
                 return <div className="member-details__project" key={project.id}><div><strong>{project.name}</strong>
                   <span className="member-details__hint">{duties.join("、") || "未分配审核与合入职责"}</span></div>
-                  {actions && !readOnly ? <Button {...actionStyle("outline", "sm")} htmlType="button" aria-label={`配置 ${user.name} 在 ${project.name} 的职责`}
-                    onClick={() => { void (async () => { if (await requestSettingsLeave()) { setName(user.name); setTitle(user.title); setEmail(user.email ?? ""); setError(""); setProjectId(project.id); } })(); }}>配置</Button> : null}
+                  {projectPermissionsClient && !readOnly ? <Button {...actionStyle("outline", "sm")} htmlType="button" aria-label={`配置 ${user.name} 在 ${project.name} 的项目权限`}
+                    onClick={() => { void (async () => { if (await requestSettingsLeave()) { setName(user.name); setTitle(user.title); setEmail(user.email ?? ""); setError(""); setProjectId(project.id); } })(); }}>配置权限</Button> : null}
                 </div>;
               }}</ProjectTree></div>
             </div> : <SectionEmpty message="本组织暂无可配置的项目。" />}
             </div>
-          </>}
         </div>
     </DetailDrawer>
     <ConfirmDialog open={username !== null && !!canCorrectUsername} title="更正本地登录名" confirmLabel="保存登录名" pending={pending} error={usernameError}

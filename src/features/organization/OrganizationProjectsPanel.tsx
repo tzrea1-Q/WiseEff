@@ -10,8 +10,7 @@ import { DesignProvider } from "@/components/design-system/DesignProvider";
 import { ListFilters } from "@/components/design-system/ListFilters";
 import { actionStyle } from "@/components/design-system/actionStyle";
 import { SectionEmpty, SectionError, SectionSkeleton } from "@/components/common/SectionState";
-import { roleLabels } from "@/UserPermissionsPage";
-import { projectWorkflowRoleLabels } from "@/domain/users/types";
+import { projectPermissions } from "@/domain/users/projectPermissions";
 import { withOrganizationScope } from "@/infrastructure/http/organizationScope";
 import { presentError } from "@/infrastructure/http/presentError";
 import type { createUserGovernanceClient, OrganizationProjectCandidate, ProjectMember } from "@/infrastructure/http/userGovernanceClient";
@@ -51,7 +50,7 @@ function OrganizationProjectsPanelContent({ client, search = "", onNavigate, org
   if (!client) return <SectionEmpty message="项目参与名单需要连接真实 API。" />;
   if (error) return <SectionError message={error} onRetry={() => { setError(""); setAttempt((value) => value + 1); }} />;
   if (!projects) return <SectionSkeleton label="正在加载组织项目" />;
-  if (!projects.length) return <SectionEmpty title="暂无项目" message="创建项目后可在此管理项目编辑角色。" actionLabel={!readOnly && onNavigate ? "前往项目管理" : undefined} onAction={() => onNavigate?.(`/parameter-admin/projects${organizationId ? `?organizationId=${encodeURIComponent(organizationId)}` : ""}`)} />;
+  if (!projects.length) return <SectionEmpty title="暂无项目" message="创建项目后可在此管理项目权限。" actionLabel={!readOnly && onNavigate ? "前往项目管理" : undefined} onAction={() => onNavigate?.(`/parameter-admin/projects${organizationId ? `?organizationId=${encodeURIComponent(organizationId)}` : ""}`)} />;
   const selected = requestedId == null ? projects[0] : projects.find(project => project.id === requestedId);
   const projectName = selected?.platformNames ? projectPath(selected.id, selected.name, selected.platformNames) : selected?.name;
   function navigate(projectId: string) {
@@ -126,7 +125,11 @@ function ProjectRoster({ toolbar, client, projectId, projectName, readOnly }: {
     { key: "software-user", label: "软件合入", members: active.filter(person => person.roles.some(role => role === "software-user" || role === "software-committer")) }
   ] as const;
   const pool = pools.find(item => item.key === scope);
+  function permissionsFor(member: ProjectMember) {
+    return projectPermissions(member.roles, reviewDuties?.get(member.userId)?.roles ?? []);
+  }
   function matchesScope(member: ProjectMember) {
+    if (scope === "merge-only") return permissionsFor(member).software === "merge";
     if (!pool) return scope === "all" || member.roles.length > 0;
     const roles = reviewDuties?.get(member.userId)?.roles ?? [];
     return roles.includes(pool.key) || (pool.key === "software-user" && roles.includes("software-committer"));
@@ -141,16 +144,18 @@ function ProjectRoster({ toolbar, client, projectId, projectName, readOnly }: {
     setQuery(""); setStatusFilter(value === "all" ? "all" : "active"); setScope(value);
   }
   const loading = members === null || (!reviewDuties && !reviewError);
-  const reviewPlaceholder = reviewDuties ? "未配置审核职责" : reviewError ? "暂不可用" : "加载中…";
+  const reviewPlaceholder = reviewError ? "暂不可用" : "加载中…";
+  const softwareLabels = { none: "无", merge: "仅合入", review: "审核与合入" };
   return <><AdminListPage label="项目权限" headerActions={readOnly ? null : <>
-    <Button {...actionStyle("outline")} disabled={!members} onClick={() => setBulk(true)}>批量授予项目角色</Button>
+    <Button {...actionStyle("outline")} disabled={!members || !reviewDuties} onClick={() => setBulk(true)}>批量授予项目权限</Button>
     <Button ref={addButton} {...actionStyle("primary")} disabled={loading} onClick={() => openPermissions({})}>添加参与者</Button>
   </>} headerContent={toolbar} filterBar={
     <ListFilters search={{ ariaLabel: "搜索项目参与者", placeholder: "搜索姓名、用户名或职务", value: query, onValueChange: setQuery }}
       active={filtered} onReset={() => filterBy("all")} matched={visibleMembers.length} total={roster.size} loading={loading && !error}>
       <SelectControl size="filter" ariaLabel="筛选项目权限" value={scope} onValueChange={setScope} options={[
-        { value: "all", label: "全部权限" }, { value: "edit", label: "有编辑角色" },
-        ...pools.map(item => ({ value: item.key, label: item.label + "人", disabled: !reviewDuties }))
+        { value: "all", label: "全部权限" }, { value: "edit", label: "可编辑全部参数" },
+        ...pools.map(item => ({ value: item.key, label: item.label + "人", disabled: !reviewDuties })),
+        { value: "merge-only", label: "软件仅合入", disabled: !reviewDuties }
       ]} />
       <SelectControl size="filter" ariaLabel="筛选参与者账号状态" value={statusFilter} onValueChange={setStatusFilter} options={[{ value: "all", label: "全部账号" }, { value: "active", label: "已启用" }, { value: "inactive", label: "已停用" }]} />
     </ListFilters>}
@@ -174,15 +179,15 @@ function ProjectRoster({ toolbar, client, projectId, projectName, readOnly }: {
       { key: "name", header: "成员", render: (member) => <div className="whitespace-normal [overflow-wrap:anywhere]"><strong>{member.name}</strong>
         {member.username && <div className="text-muted-foreground">{member.username}</div>}</div> },
       { key: "title", header: "职务", render: (member) => <span className="whitespace-normal [overflow-wrap:anywhere]">{member.title || "—"}</span> },
-      { key: "roles", header: "项目编辑角色", render: (member) => <span className="whitespace-normal">{member.roles.map((role) => roleLabels[role]).join("、") || "未配置编辑角色"}</span> },
-      { key: "reviewRoles", header: "审核与合入", render: (member) => <span className="whitespace-normal">
-        {reviewDuties?.get(member.userId)?.roles.map(role => projectWorkflowRoleLabels[role]).join("、") || reviewPlaceholder}
-      </span> },
+      { key: "edit", header: "参数编辑", render: (member) => member.roles.length ? "全部参数" : "无" },
+      { key: "hardware", header: "硬件审核权限", render: (member) => !reviewDuties ? reviewPlaceholder : permissionsFor(member).hardwareReview ? "有" : "无" },
+      { key: "software", header: "软件权限", render: (member) => reviewDuties ? softwareLabels[permissionsFor(member).software] : reviewPlaceholder },
       { key: "status", header: "账号状态", render: (member) => <Tag data-row-status="" color={member.isActive ? "success" : "default"}>{member.isActive ? "已启用" : "已停用"}</Tag> }
     ] }} emptyState={{ title: filtered ? "没有匹配的参与者" : "暂无项目参与者", message: filtered ? "请调整搜索或筛选条件。" : "组织成员仍可查看项目，管理员可直接管理。" }}
     rowActions={readOnly ? undefined : (member) => ({ label: `${member.name} 项目参与操作`, primaryAction: { id: "edit", label: "配置权限", disabled: loading, ariaLabel: `配置 ${member.name} 的项目权限`, onSelect: () => openPermissions({ member }) }, items: [] })} />
     {editing && !readOnly && <ProjectPermissionDialog client={client} projectId={projectId} projectName={projectName}
       target={editing} roster={roster} duties={reviewDuties} onMembers={setMembers} onDuties={setReviewDuties}
       onClose={() => setEditing(null)} />}
-    {bulk && !readOnly && <OrganizationProjectBulkGrants client={client} projectId={projectId} projectName={projectName} onUpdated={setMembers} onClose={() => setBulk(false)} />}</>;
+    {bulk && !readOnly && <OrganizationProjectBulkGrants client={client} projectId={projectId} projectName={projectName}
+      onUpdated={setMembers} onDuties={setReviewDuties} onClose={() => setBulk(false)} />}</>;
 }

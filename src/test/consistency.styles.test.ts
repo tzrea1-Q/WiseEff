@@ -41,13 +41,14 @@ describe("shared consistency contracts", () => {
     expect(declarationsFor(settings, ".settings-form-page")["max-width"]).toBe("var(--settings-form-max-width)");
     expect(declarationsFor(settings, ".settings-form-page__section h2")["font-size"]).toBe("var(--text-lg)");
     expect(declarationsFor(settings, ".settings-form-page__section h2")["line-height"]).toBe("var(--leading-lg)");
-    const roleStyles = readStylesheet("src/components/parameter-admin-next/project-review-roles.css");
-    expect(declarationsFor(roleStyles, ".project-review-roles__pools").gap).toBe("var(--space-3)");
+    const roleStyles = readStylesheet("src/organization-page.css");
+    expect(declarationsFor(roleStyles, ".project-permissions__coverage").gap).toBe("var(--space-3)");
+    expect(declarationsFor(roleStyles, ".project-permission-fields").gap).toBe("var(--space-3)");
     const formStyles = parseCssRules(styles).filter((rule) => /organization-profile|reload-configuration/.test(rule.selector))
       .map((rule) => `${rule.selector} { ${Object.entries(rule.declarations).map(([property, value]) => `${property}: ${value};`).join(" ")} }`).join("\n");
     expect(scanCssContent("src/styles.css", formStyles)).toEqual([]);
     expect(scanCssContent("src/components/layout/settings-form-page.css", settings)).toEqual([]);
-    expect(scanCssContent("src/components/parameter-admin-next/project-review-roles.css", readStylesheet("src/components/parameter-admin-next/project-review-roles.css"))).toEqual([]);
+    expect(scanCssContent("src/organization-page.css", roleStyles)).toEqual([]);
   });
   it("keeps all workbench table and shared column-filter typography on scale, including inherited header controls", () => {
     const rules = parseCssRules(styles).filter((rule) => /dts-parameter-workbench-table|parameters-column-filter/.test(rule.selector));

@@ -176,7 +176,8 @@ describe("UserPermissionsPage", () => {
       setUserActive: vi.fn(async () => undefined), deleteUser: vi.fn(async () => undefined)
     };
     const dispatch = vi.fn();
-    render(<UserPermissionsPage state={state} dispatch={dispatch} onNavigate={vi.fn()} search="" userGovernanceActions={actions} />);
+    const projectPermissionsClient = { listUsers: actions.listUsers, getProjectMembers: vi.fn(), getProjectWorkflowRoleBindings: vi.fn(), updateProjectMember: vi.fn() };
+    render(<UserPermissionsPage state={state} dispatch={dispatch} onNavigate={vi.fn()} search="" userGovernanceActions={actions} projectPermissionsClient={projectPermissionsClient} />);
     await screen.findByRole("table");
     const dialog = await openMemberDetails("Liu Min");
     await userEvent.click(within(dialog).getByRole("tab", { name: "访问权限" }));
@@ -186,6 +187,7 @@ describe("UserPermissionsPage", () => {
     await userEvent.click(within(dialog).getByRole("tab", { name: "项目职责" }));
     await userEvent.click(within(dialog).getAllByRole("button", { name: /^配置 Liu Min 在/ })[0]);
     await userEvent.click(within(screen.getByRole("dialog", { name: "放弃未保存的更改？" })).getByRole("button", { name: "继续编辑" }));
+    expect(projectPermissionsClient.getProjectMembers).not.toHaveBeenCalled();
     await userEvent.click(within(dialog).getByRole("tab", { name: "访问权限" }));
     expect(within(roles).getByRole("checkbox", { name: "软件MDE" })).toBeChecked();
     await userEvent.click(within(within(dialog).getByRole("form", { name: "组织角色设置" })).getByRole("button", { name: "保存组织角色" }));
@@ -196,6 +198,60 @@ describe("UserPermissionsPage", () => {
     expect(actions.assignUserRole).not.toHaveBeenCalled();
     expect(dispatch).toHaveBeenCalledWith({ type: "HYDRATE_USERS", users: state.users.map((user) => user.id === updated.id ? updated : user) });
     expect(await within(dialog).findByRole("status")).toHaveTextContent("组织角色已保存");
+  });
+
+  it("opens the unified permission dialog with the selected project and member, retrying failed reads before saving", async () => {
+    const state = { ...createPrototypeState(), activeRoleId: "admin" };
+    const member = state.users.find(user => user.id === "u-liu-min")!;
+    const editor = { userId: member.id, name: member.name, username: member.username, title: member.title, isActive: true, roles: ["parameter-editor"] };
+    const client = {
+      listUsers: vi.fn(),
+      getProjectMembers: vi.fn().mockResolvedValue({ projectId: "north", members: [editor] }),
+      getProjectWorkflowRoleBindings: vi.fn().mockRejectedValueOnce(new Error("加载失败")).mockResolvedValue({
+        projectId: "north", bindings: [{ ...editor, roles: ["hardware-committer"] }]
+      }),
+      updateProjectMember: vi.fn().mockResolvedValue({ projectId: "north", members: [editor], workflowRoles: ["hardware-committer", "software-user"] })
+    };
+    const dispatch = vi.fn();
+    render(<UserPermissionsPage state={state} dispatch={dispatch} onNavigate={vi.fn()} search="" projectPermissionsClient={client}
+      projectCandidates={[{ id: "north", name: "North" }]} />);
+    const details = await openMemberDetails(member.name);
+    await userEvent.click(within(details).getByRole("tab", { name: "项目职责" }));
+    await userEvent.click(within(details).getByRole("button", { name: "配置 Liu Min 在 North 的项目权限" }));
+    await userEvent.click(await screen.findByRole("button", { name: "重试" }));
+    const dialog = await screen.findByRole("dialog", { name: "项目权限配置" });
+    expect(client.getProjectMembers).toHaveBeenCalledWith("north");
+    expect(client.getProjectWorkflowRoleBindings).toHaveBeenCalledWith("north");
+    expect(within(dialog).getByRole("radio", { name: "全部参数" })).toBeChecked();
+    expect(within(dialog).getByRole("radio", { name: "有" })).toBeChecked();
+    await userEvent.click(within(dialog).getByRole("radio", { name: "仅合入" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "保存" }));
+    await userEvent.click(within(screen.getByRole("dialog", { name: "确认更新项目权限" })).getByRole("button", { name: "确认保存" }));
+    expect(client.updateProjectMember).toHaveBeenCalledWith("north", member.id, {
+      expectedPermissions: { editAll: true, hardwareReview: true, software: "none" },
+      permissions: { editAll: true, hardwareReview: true, software: "merge" }
+    });
+    expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: "HYDRATE_USERS", users: expect.arrayContaining([
+      expect.objectContaining({ id: member.id, roles: expect.arrayContaining([{ projectId: "north", roleId: "software-user" }]) })
+    ]) }));
+    expect(await screen.findByRole("tabpanel", { name: "项目职责" })).toBeVisible();
+  });
+
+  it("deduplicates software duties and keeps configuration unavailable in read-only directories", async () => {
+    const state = { ...createPrototypeState(), activeRoleId: "admin" };
+    const member = state.users.find(user => user.id === "u-liu-min")!;
+    state.users = state.users.map(user => user.id === member.id
+      ? { ...user, roles: [{ projectId: "north", roleId: "software-committer" }, { projectId: "north", roleId: "software-user" }] }
+      : user);
+    const client = { listUsers: vi.fn(), getProjectMembers: vi.fn(), getProjectWorkflowRoleBindings: vi.fn(), updateProjectMember: vi.fn() };
+    render(<UserPermissionsPage state={state} dispatch={vi.fn()} onNavigate={vi.fn()} search="" projectPermissionsClient={client}
+      projectCandidates={[{ id: "north", name: "North" }]} readOnly />);
+    expect(screen.getByTitle("North · 软件审核、软件合入")).toHaveTextContent("1 个项目");
+    const details = await openMemberDetails(member.name);
+    await userEvent.click(within(details).getByRole("tab", { name: "项目职责" }));
+    expect(within(details).getByText("软件审核、软件合入")).toBeVisible();
+    expect(within(details).queryByRole("button", { name: /^配置 Liu Min 在/ })).not.toBeInTheDocument();
+    expect(client.getProjectMembers).not.toHaveBeenCalled();
   });
 
   it("can clear all organization roles while keeping project duties visible", async () => {
@@ -334,7 +390,7 @@ describe("UserPermissionsPage", () => {
     await userEvent.click(within(dialog).getByRole("tab", { name: "访问权限" }));
     expect(within(dialog).getByRole("checkbox", { name: "软件开发" })).toBeChecked();
     expect(
-      within(dialog).getByText("可查看组织项目，使用参数调试和日志分析；参数修改需配置项目参与和编辑角色，合入职责单独配置。")
+      within(dialog).getByText("可查看组织项目，使用参数调试和日志分析。参数编辑和软件合入权限按项目授予。")
     ).toBeInTheDocument();
     expect(within(dialog).queryByText("parameter:view")).not.toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "关闭" }));
@@ -354,7 +410,7 @@ describe("UserPermissionsPage", () => {
     expect(roleSelect).toBeChecked();
     act(() => roleSelect.focus());
     expect(roleSelect).toHaveFocus();
-    expect(within(dialog).getByText("包含硬件开发工具权限；参数修改需项目编辑角色，硬件审核职责单独配置。")).toBeInTheDocument();
+    expect(within(dialog).getByText("包含硬件开发工具权限。参数编辑和硬件审核权限按项目授予。")).toBeInTheDocument();
     await userEvent.keyboard(" ");
     expect(roleSelect).not.toBeChecked();
     await userEvent.click(within(dialog).getByRole("button", { name: "关闭" }));

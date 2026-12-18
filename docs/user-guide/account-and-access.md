@@ -17,7 +17,7 @@ The screen shows the experience Organization selected in the platform's saved se
 
 ## Accept an invitation
 
-Open the one-time link supplied by your Organization administrator and check the Organization, roles, Teams and project editing roles. Enter your name, choose a local username and password, then select **Accept invitation and create account**. After success, follow **Go to sign in** and use those credentials. Valid presets take effect together; project participation does not grant independent review, merge or device duties.
+Open the one-time link supplied by your Organization administrator and check the Organization, roles, Teams and selected projects. Accepting a project grant allows you to edit all parameters in that project, including critical ones. Review, merge and device access are independent. Enter your name, choose a local username and password, then select **Accept invitation and create account**. After success, follow **Go to sign in** and use those credentials. All valid presets take effect together.
 
 An accepted, expired, revoked or replaced link cannot be reused. If the offer's projects, Teams or authority are no longer valid, no partial account is created: ask the administrator to correct and regenerate the invitation. Do not use an invitation to move an existing account to another Organization.
 

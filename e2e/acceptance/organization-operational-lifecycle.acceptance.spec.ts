@@ -124,7 +124,7 @@ test("operates one Organization from invitation and handover through transfer, s
   const successorDiagnostics = installBrowserDiagnostics(successorPage, testInfo, { expectedApiFailures });
   await successorPage.goto(`/invite${new URL(link).hash}`);
   await expect(successorPage.getByText("闭环研发团队", { exact: true })).toBeVisible();
-  await expect(successorPage.getByText(/闭环项目.*软件开发/)).toBeVisible();
+  await expect(successorPage.getByText(/闭环项目.*编辑全部参数/)).toBeVisible();
   await successorPage.getByLabel("姓名", { exact: true }).fill("受邀接任者");
   await successorPage.getByLabel("用户名", { exact: true }).fill(successorUsername);
   await successorPage.getByLabel("设置密码", { exact: true }).fill(LOCAL_DEMO_SHARED_PASSWORD);
@@ -134,7 +134,7 @@ test("operates one Organization from invitation and handover through transfer, s
   const successor = await signIn(successorPage, successorUsername, "/organization");
   expect((await page.request.post(apiRoute("/api/v1/auth/invitations/accept"), { data: { token: new URL(link).hash.slice(1), username: `replayed.${suffix}`, password: LOCAL_DEMO_SHARED_PASSWORD, name: "不应重复创建" } })).status()).toBe(409);
   expect(successor.auth.roles).toEqual([{ projectId: null, roleId: "software-user" }]);
-  expect(successor.auth.projectMemberships).toEqual([{ projectId: project, roles: ["software-user"] }]);
+  expect(successor.auth.projectMemberships).toEqual([{ projectId: project, roles: ["parameter-editor"] }]);
   expect((await page.request.get(apiRoute(`/api/v1/organization?organizationId=${platform.auth.organization.id}`), { headers: { Authorization: `Bearer ${successor.token}` } })).status()).toBe(403);
   await call("PUT", scope(`/api/v1/organization/teams/${team}/members`), { userIds: [successor.auth.user.id, people.observer.auth.user.id] }, admin);
   const candidateRoute = `/api/v1/projects/${project}/parameter-file-candidates`;
@@ -146,14 +146,13 @@ test("operates one Organization from invitation and handover through transfer, s
   });
   expect((await submitDraft(people.observer)).status()).toBe(403);
   await page.goto(`/organization/projects?organizationId=${org}`); await prepareInteractionSurface(page);
-  await page.getByRole("button", { name: "批量授予项目角色", exact: true }).click();
-  const grants = page.getByRole("dialog", { name: "批量授予项目角色", exact: true });
+  await page.getByRole("button", { name: "批量授予项目权限", exact: true }).click();
+  const grants = page.getByRole("dialog", { name: "批量授予项目权限", exact: true });
   await grants.getByRole("combobox", { name: "选择来源团队" }).click(); await page.getByRole("option", { name: "闭环研发团队", exact: true }).click();
-  await grants.getByRole("button", { name: "授予项目编辑角色", exact: true }).click();
-  await page.getByRole("checkbox", { name: "软件开发", exact: true }).check(); await page.keyboard.press("Escape");
+  await grants.getByRole("radio", { name: "全部参数", exact: true }).check();
   await grants.getByRole("button", { name: "预览授权", exact: true }).click();
   await expect(grants.getByRole("table", { name: "批量项目授权结果" })).toContainText("未参与工程师");
-  await grants.getByRole("button", { name: /确认授予/ }).click();
+  await grants.getByRole("button", { name: "确认授予 1 人", exact: true }).click();
   await expect(grants.getByRole("status")).toContainText("已生效 2 人");
   await grants.getByRole("button", { name: "关闭", exact: true }).click();
   const permitted = await submitDraft(people.observer);
@@ -162,7 +161,7 @@ test("operates one Organization from invitation and handover through transfer, s
   await call("PUT", scope(`/api/v1/organization/teams/${team}/members`), { userIds: [people.transfer.auth.user.id] }, admin);
   expect((await login(`operations.transfer.${suffix}`)).auth.projectMemberships).toEqual([]);
   expect((await submitDraft(people.transfer)).status()).toBe(403);
-  expect((await login(`operations.observer.${suffix}`)).auth.projectMemberships).toEqual([{ projectId: project, roles: ["software-user"] }]);
+  expect((await login(`operations.observer.${suffix}`)).auth.projectMemberships).toEqual([{ projectId: project, roles: ["parameter-editor"] }]);
   const candidate = (await call<{ item: { id: string } }>("POST", candidateRoute, candidateInput, people.departing, 201)).item;
   const draft = (await call<{ item: { id: string; historicalAttribution: unknown } }>("POST", "/api/v1/knowledge/entries", { contentForm: "markdown", title: "闭环原始知识草稿", tags: [], contentMarkdown: "离职前的原始内容" }, people.departing, 201)).item;
   const movedDraft = (await call<{ item: { id: string } }>("POST", "/api/v1/knowledge/entries", { contentForm: "markdown", title: "调动前草稿", tags: [], contentMarkdown: "保留在 B" }, people.transfer, 201)).item;

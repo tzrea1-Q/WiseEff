@@ -66,17 +66,16 @@ test("manages one-time invitations and joins with an immediately usable local ac
   const projectOptions = page.getByRole("dialog", { name: "预设项目选项", exact: true });
   await projectOptions.getByRole("checkbox", { name: "研发项目", exact: true }).check();
   await projectOptions.getByRole("checkbox", { name: "待移除项目", exact: true }).check(); await page.keyboard.press("Escape");
-  await dialog.getByRole("button", { name: "研发项目 的项目编辑角色 (1)", exact: true }).click();
-  const projectRoles = page.getByRole("dialog", { name: "研发项目 的项目编辑角色选项", exact: true });
-  await projectRoles.getByRole("checkbox", { name: "软件开发", exact: true }).uncheck();
-  await projectRoles.getByRole("checkbox", { name: "软件MDE", exact: true }).check(); await page.keyboard.press("Escape");
+  await expect(dialog.getByText("研发项目 · 编辑全部参数", { exact: true })).toBeVisible();
+  await expect(dialog.getByText(/包括关键参数。审核与合入权限需另行配置/)).toBeVisible();
+  await expect(dialog.getByRole("button", { name: /项目编辑角色/ })).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath("invitation-project-presets-1440.png"), animations: "disabled" });
   await dialog.getByRole("button", { name: "生成邀请链接", exact: true }).click();
   dialog = page.getByRole("dialog", { name: "邀请链接已生成", exact: true });
   const oldLink = await dialog.getByLabel("一次性邀请链接", { exact: true }).inputValue();
   await dialog.getByRole("button", { name: "关闭", exact: true }).click();
   const table = page.getByRole("table", { name: "成员邀请", exact: true }), row = table.getByRole("row").filter({ hasText: label });
-  await expect(row).toContainText("待接受"); await expect(row).toContainText("软件MDE"); await expect(row).toContainText("研发团队");
+  await expect(row).toContainText("待接受"); await expect(row).toContainText("研发项目 · 编辑全部参数"); await expect(row).toContainText("研发团队");
   await row.getByRole("button", { name: "重新生成", exact: true }).click();
   dialog = page.getByRole("dialog", { name: "修改并重新生成邀请", exact: true });
   await expect(dialog).toContainText("旧链接立即失效");
@@ -99,7 +98,7 @@ test("manages one-time invitations and joins with an immediately usable local ac
   try {
     await recipient.goto(`/invite${new URL(link).hash}`);
     await expect(recipient.getByText("邀请目标组织", { exact: true })).toBeVisible();
-    await expect(recipient.getByText("研发团队", { exact: true })).toBeVisible(); await expect(recipient.getByText(/研发项目.*软件MDE/)).toBeVisible();
+    await expect(recipient.getByText("研发团队", { exact: true })).toBeVisible(); await expect(recipient.getByText(/研发项目.*编辑全部参数（含关键参数）/)).toBeVisible();
     await expect(recipient).toHaveURL(/\/invite$/);
     await recipient.screenshot({ path: testInfo.outputPath("invitation-acceptance-1440.png"), animations: "disabled" });
     await recipient.getByLabel("姓名", { exact: true }).fill(`受邀工程师-${suffix}`);
@@ -112,6 +111,7 @@ test("manages one-time invitations and joins with an immediately usable local ac
     dialog = page.getByRole("dialog", { name: "修改并重新生成邀请", exact: true });
     await dialog.getByRole("button", { name: "刷新可选团队和项目", exact: true }).click();
     await expect(dialog.getByRole("button", { name: "刷新可选团队和项目", exact: true })).toBeEnabled();
+    await expect(dialog.getByRole("button", { name: "重新生成邀请链接", exact: true })).toBeDisabled();
     await dialog.getByRole("button", { name: "预设项目 (2)", exact: true }).click();
     await projectOptions.getByRole("checkbox", { name: "待移除项目（已不可用，请移除）", exact: true }).click(); await page.keyboard.press("Escape");
     await expect(dialog.getByRole("button", { name: "预设项目 (1)", exact: true })).toBeVisible();
@@ -136,7 +136,7 @@ test("manages one-time invitations and joins with an immediately usable local ac
     registerToken(session.token);
     expect(session.auth.organization.id).toBe(target);
     expect(session.auth.roles).toEqual([{ projectId: null, roleId: "software-user" }]);
-    expect(session.auth.projectMemberships).toEqual([{ projectId, roles: ["software-committer"] }]);
+    expect(session.auth.projectMemberships).toEqual([{ projectId, roles: ["parameter-editor"] }]);
     await withPgClient(async (client) => {
       expect((await client.query("select team_id from organization_team_members where user_id=$1", [session.auth.user.id])).rows).toEqual([{ team_id: teamId }]);
       expect((await client.query("select project_id,role_id from user_role_bindings where user_id=$1", [session.auth.user.id])).rows).toEqual([{ project_id: null, role_id: "software-user" }]);

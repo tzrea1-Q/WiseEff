@@ -92,6 +92,8 @@ describe("app permission policy", () => {
     expect(canPerform("hardware-user", "parameter.review")).toBe(false);
     expect(canPerform("software-user", "parameter.review")).toBe(false);
     expect(canPerform("software-user", "parameter.merge")).toBe(true);
+    expect(canPerform("software-committer", "parameter.merge")).toBe(true);
+    expect(canPerform("hardware-committer", "parameter.merge")).toBe(false);
     expect(canPerform("hardware-committer", "parameter.review")).toBe(true);
     expect(canPerform("software-committer", "parameter.review")).toBe(true);
     expect(canPerform("admin", "parameter.review")).toBe(true);

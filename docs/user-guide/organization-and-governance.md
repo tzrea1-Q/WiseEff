@@ -14,7 +14,7 @@ An Organization is an independent collaboration and data space. Use Teams for ha
 
 Platform administrators open **Organization management** to reach the directory (`/platform/organizations`). Search by name or identifier, or select **Create organization** and provide the initial administrator's identity. On a local deployment, supply a username and initial password; an OIDC deployment requires an explicit provider subject. Confirm creation, then check the resulting Organization and administrator before sharing their sign-in details.
 
-Select **View**, then **Enter organization**. The workspace provides Overview, Members and permissions, Teams, Project participation, Resources and Settings. Check **Current operating organization** before changing data. Each tab keeps its own target; **Organization directory** returns to the directory and **Return to home organization** ends the selected scope. Your profile, password and sessions continue to belong to your real account.
+Select **View**, then **Enter organization**. The workspace provides Overview, Members and permissions, Teams, Project permissions, Resources and Settings. Check **Current operating organization** before changing data. Each tab keeps its own target; **Organization directory** returns to the directory and **Return to home organization** ends the selected scope. Your profile, password and sessions continue to belong to your real account.
 
 Use **Resources** to open the existing parameter, knowledge, log, device-pairing and integration-credential consoles in the displayed scope. Resource links do not grant additional access. Ordinary members continue to use their home Organization without a scope selector.
 
@@ -60,17 +60,23 @@ Check pending, accepted, revoked and expired states in the invitation list. Rege
 
 *Seeded member management as an Organization Admin; no role or account is changed.*
 
-## Manage project participation
+## Configure project permissions
 
-In **Manage invitations**, select Organization roles, Teams, projects and the editing roles for each project before generating the one-time link. The invitation list and recipient preview show the complete offer. Acceptance applies all current grants together. If a Team or project was deleted or moved, or the sender lost authority, acceptance creates no account: an administrator must correct the preset and regenerate the link. Regeneration invalidates the old link. Teams do not confer project access, and project editing roles do not grant independent review or merge duties.
+In **Manage invitations**, choose Organization roles, Teams and projects. The recipient can edit all parameters, including critical ones, in the selected projects after acceptance. This also applies to pending invitations with legacy project editing roles. Assign review and merge separately after joining. The preview lists all presets. If any preset becomes invalid or the sender loses authority, acceptance creates no account. Correct the presets and regenerate the invitation to invalidate the old link.
 
-Open **Project participation** (`/organization/projects`) and choose a project. Use **Add participant** or **Modify** to select a member and editing roles. Clearing the roles and saving removes participation. Disabled accounts stay marked and are never activated by changing participation. Platform administrators can use the target Organization shown on the page; each tab keeps its own target.
+Open **Project permissions** (`/organization/projects`), select a project and choose **Add participant** or **Configure permissions**. Member details opens the same dialog. Verify the current Organization, project, member and job title. Each tab keeps its own operating Organization. Set the three choices independently.
 
-The roster shows each participant’s project editing roles alongside their review duties. If a parameter value draft reports that the project has no available software reviewer, open the selected project's review settings. Assign **Software review and merge** to an active member, confirm the change and check that their name appears in the software review pool.
+| Setting | Choices | Effect |
+| --- | --- | --- |
+| Parameter editing | None / All parameters | All parameters includes critical parameters in this project. |
+| Hardware review | No / Yes | Yes makes the member eligible for hardware review. |
+| Software permissions | None / Merge only / Review and merge | Only the last option qualifies an active member for software review. Both grant merge eligibility. |
 
-Use **Bulk grant project roles** to select a Team, choose concrete members and preview their existing and proposed roles. Grants add roles while preserving existing ones; disabled or unavailable members are marked and skipped. Each person is saved separately, so a failed operation does not undo other successful grants. Review the per-person results and **Recheck unfinished items** before retrying. Later Team membership changes neither inherit nor withdraw these individual grants.
+Review the changes and save. Setting all three to None or No removes these explicit permissions. Changing one setting preserves the other two. A disabled account can only lose privileges. An intervening change requires a fresh check. If a draft reports a missing software reviewer, select **Review and merge** for an active member and verify the review pool.
 
-Organization members can view projects. Editing requires participation and an editing role in that project; committer editing roles can edit critical parameters there. Organization and platform administrators manage directly. Review, merge and device duties remain separate and are not granted by editing roles. Existing editing eligibility is migrated once; organization business roles do not grant implicit access to future projects.
+Under **Bulk grant project permissions**, select a Team and individual members, then compare current and proposed permissions. Grants are additive. None preserves existing rights and Merge only preserves an existing reviewer. Disabled or unavailable members are skipped. Each member is saved independently. Check individual results and recheck unfinished items before retrying. Later Team changes do not affect these grants.
+
+Upgrade promotes every existing project editor to all parameters in that project and preserves review and merge assignments. Organization job titles, including MDE, confer no project review duty. Organization and platform administrators retain their existing administrative access. Project permissions grant no independent device access. Changes still follow the existing review process.
 
 ## Group members into teams
 

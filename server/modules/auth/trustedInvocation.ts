@@ -1,4 +1,4 @@
-import { BACKEND_PERMISSIONS, BACKEND_ROLE_IDS, type AuthContext } from "./types";
+import { BACKEND_PERMISSIONS, BACKEND_ROLE_IDS, PROJECT_MEMBER_ROLE_IDS, type AuthContext } from "./types";
 import { canOperateInOrganization } from "./policy";
 
 const trustedInvocationBrand = Symbol("wiseeff.trusted-invocation");
@@ -176,7 +176,7 @@ function validateAuthContext(value: unknown): asserts value is AuthContext {
   }
   if (value.projectMemberships !== undefined && (!Array.isArray(value.projectMemberships) || !value.projectMemberships.every((member) =>
     isRecord(member) && typeof member.projectId === "string" && member.projectId.length > 0 && Array.isArray(member.roles) && member.roles.length > 0 &&
-    member.roles.every((role) => typeof role === "string" && ["hardware-user", "software-user", "hardware-committer", "software-committer"].includes(role))))) {
+    member.roles.every((role) => typeof role === "string" && PROJECT_MEMBER_ROLE_IDS.some(id => id === role))))) {
     invalid("principal project participation is malformed");
   }
 }

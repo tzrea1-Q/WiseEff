@@ -89,14 +89,26 @@ describe("auth policy", () => {
     expect(canPerform("admin", "logs:archive")).toBe(true);
   });
 
-  it.each(["hardware-committer", "software-committer", "software-user"] as const)("never grants debugging through project duty %s", (roleId) => {
+  it.each(["hardware-committer", "software-committer", "software-user"] as const)("isolates project duty %s from editing and organization tools", (roleId) => {
     const duty = { projectId: "a", roleId };
-    expect(permissionsForBindings([duty]).filter(p => p.startsWith("debugging:"))).toEqual([]);
+    expect(permissionsForBindings([duty])).toEqual(roleId === "software-user"
+      ? ["parameter:view"] : ["parameter:view", "parameter:review"]);
+    expect(permissionsForBindings([duty, { projectId: null, roleId: "hardware-user" }]))
+      .toEqual(expect.arrayContaining(["knowledge:edit", "logs:upload", "logs:feedback", "debugging:dts-reload"]));
     const mixed = [duty, { projectId: "b", roleId: "hardware-user" } as const];
     expect(permissionsForBindings(mixed)).not.toContain("debugging:dts-reload");
     const stale = makeTestAuthContext({ roles: mixed, permissions: ["debugging:dts-reload"] });
     for (const project of ["a", "b"]) expect(() => requireDtsReloadProjectMutation(stale, project)).toThrow(/in this project/);
     expect(permissionsForBindings([...mixed, { projectId: null, roleId: "software-user" }])).toContain("debugging:dts-reload");
+  });
+
+  it("projects only explicit memberships as editing grants and preserves explicit permission overrides", () => {
+    const roles = [{ projectId: "a", roleId: "software-user" } as const];
+    const projectMemberships = [{ projectId: "a", roles: ["software-user" as const] }];
+    expect(makeTestAuthContext({ roles }).permissions).toEqual(["parameter:view"]);
+    expect(makeTestAuthContext({ roles, projectMemberships }).permissions)
+      .toEqual(["parameter:view", "parameter:edit", "parameter:edit-critical"]);
+    expect(makeTestAuthContext({ roles, projectMemberships, permissions: [] }).permissions).toEqual([]);
   });
 
   it.each(["hardware-user", "software-user"] as const)("allows %s node operations and reload without extra privileges", (roleId) => {

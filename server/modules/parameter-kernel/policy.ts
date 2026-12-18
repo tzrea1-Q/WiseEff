@@ -40,19 +40,18 @@ export function canViewParameters(auth: AuthContext) {
   return hasPermission(auth, "parameter:view");
 }
 
-export function canEditParameters(auth: AuthContext, projectId?: string) {
-  if (!isActive(auth) || !hasPermission(auth, "parameter:edit")) return false;
+function hasProjectEditScope(auth: AuthContext, projectId?: string) {
   if (projectId === undefined) return true;
   if (hasRole(auth, ["admin", "platform-admin"])) return true;
   return auth.projectMemberships?.some((member) => member.projectId === projectId && member.roles.length > 0) ?? false;
 }
 
+export function canEditParameters(auth: AuthContext, projectId?: string) {
+  return isActive(auth) && hasPermission(auth, "parameter:edit") && hasProjectEditScope(auth, projectId);
+}
+
 export function canEditCriticalParameters(auth: AuthContext, projectId?: string) {
-  if (!isActive(auth) || !hasPermission(auth, "parameter:edit-critical")) return false;
-  if (projectId === undefined) return true;
-  if (hasRole(auth, ["admin", "platform-admin"])) return true;
-  return auth.projectMemberships?.some((member) => member.projectId === projectId &&
-    member.roles.some((role) => role === "hardware-committer" || role === "software-committer")) ?? false;
+  return isActive(auth) && hasPermission(auth, "parameter:edit-critical") && hasProjectEditScope(auth, projectId);
 }
 
 export function canReviewParameters(auth: AuthContext) {

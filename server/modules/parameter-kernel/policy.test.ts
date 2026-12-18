@@ -34,7 +34,10 @@ describe("parameter policy", () => {
     const participant = { ...editor, projectMemberships: [{ projectId: "aurora", roles: ["hardware-user" as const] }] };
     expect(canEditParameters(participant, "aurora")).toBe(true);
     expect(canEditParameters(participant, "zephyr")).toBe(false);
-    expect(canEditCriticalParameters(participant, "aurora")).toBe(false);
+    expect(canEditCriticalParameters(participant, "aurora")).toBe(true);
+    expect(canEditCriticalParameters(participant, "zephyr")).toBe(false);
+    expect(canEditCriticalParameters({ ...participant, permissions: ["parameter:edit"] }, "aurora")).toBe(false);
+    expect(canEditCriticalParameters({ ...participant, projectMemberships: [{ projectId: "aurora", roles: ["parameter-editor"] }] }, "aurora")).toBe(true);
     expect(canEditCriticalParameters({ ...participant, projectMemberships: [{ projectId: "aurora", roles: ["software-committer" as const] }] }, "aurora")).toBe(true);
     expect(canEditCriticalParameters({ ...participant, projectMemberships: [{ projectId: "aurora", roles: ["software-committer" as const] }] }, "zephyr")).toBe(false);
     expect(canReviewParameterStage(participant, "aurora", "software_review")).toBe(false);

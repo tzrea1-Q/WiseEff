@@ -10,6 +10,10 @@ export const BACKEND_ROLE_IDS = [
 
 export type BackendRoleId = (typeof BACKEND_ROLE_IDS)[number];
 
+/** Project edit grants are never organization or workflow roles. Legacy inputs remain readable. */
+export const PROJECT_MEMBER_ROLE_IDS = ["parameter-editor", "hardware-user", "software-user", "hardware-committer", "software-committer"] as const;
+export type ProjectMemberRoleId = (typeof PROJECT_MEMBER_ROLE_IDS)[number];
+
 export const BACKEND_PERMISSIONS = [
   "parameter:view",
   "parameter:edit",
@@ -67,6 +71,6 @@ export type AuthContext = {
   };
   roles: RoleBinding[];
   /** Project editing participation; never review duties or organization roles. */
-  projectMemberships?: Array<{ projectId: string; roles: Array<"hardware-user" | "software-user" | "hardware-committer" | "software-committer"> }>;
+  projectMemberships?: Array<{ projectId: string; roles: ProjectMemberRoleId[] }>;
   permissions: BackendPermission[];
 };

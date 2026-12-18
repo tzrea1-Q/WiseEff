@@ -142,11 +142,15 @@ export function permissionsForRoles(roleIds: BackendRoleId[]): BackendPermission
   return Array.from(new Set(roleIds.flatMap((roleId) => rolePermissions[roleId] ?? [])));
 }
 
-// Project review/merge duties reuse organization role IDs. They never grant device access.
+// The same IDs have different meanings on an organization and on a project.
+function isWorkflowDuty(binding: RoleBinding) {
+  return binding.projectId !== null && (binding.roleId === "software-user" ||
+    binding.roleId === "hardware-committer" || binding.roleId === "software-committer");
+}
+
 export function grantsDebugPermission(binding: RoleBinding, permission: BackendPermission) {
   if (binding.projectId !== null) {
-    if (binding.roleId === "software-user" || binding.roleId === "hardware-committer" ||
-        binding.roleId === "software-committer") return false;
+    if (isWorkflowDuty(binding)) return false;
     // Legacy project hardware viewers retain their existing access, without a new write grant.
     if (binding.roleId === "hardware-user" && permission === "debugging:dts-reload") return false;
   }
@@ -154,8 +158,17 @@ export function grantsDebugPermission(binding: RoleBinding, permission: BackendP
 }
 
 export function permissionsForBindings(bindings: readonly RoleBinding[]): BackendPermission[] {
-  return permissionsForRoles(bindings.map(({ roleId }) => roleId)).filter((permission) =>
-    !permission.startsWith("debugging:") || bindings.some((binding) => grantsDebugPermission(binding, permission)));
+  // Editing comes from project_members. Workflow actions also check the exact
+  // project and stage. Never expand a duty into organization-wide tool access.
+  return Array.from(new Set(bindings.flatMap(binding =>
+    (rolePermissions[binding.roleId] ?? []).filter(permission => {
+      if (isWorkflowDuty(binding)) return permission === "parameter:view" || permission === "parameter:review";
+      return !permission.startsWith("debugging:") || grantsDebugPermission(binding, permission);
+    }))));
+}
+
+export function permissionsForProjectMemberships(memberships: AuthContext["projectMemberships"]): BackendPermission[] {
+  return memberships?.some(member => member.roles.length > 0) ? ["parameter:edit", "parameter:edit-critical"] : [];
 }
 
 export function canPerform(roleId: BackendRoleId, permission: BackendPermission) {
